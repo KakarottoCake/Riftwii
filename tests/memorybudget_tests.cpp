@@ -58,7 +58,8 @@ static void test_classic_without_adapter() {
     } forms[] = {{"classic", kBudgetClassicFull},
                  {"nunchuk", kBudgetNunchukFull},
                  {"sideways", kBudgetSidewaysFull},
-                 {"pointing", kBudgetPointingFull}};
+                 {"pointing", kBudgetPointingFull},
+                 {"gamecube", kBudgetGameCubeFull}};
     // The stand-in's code is in MEM2 with its state, only its jumps at the
     // MEM1 arena's top, and the crash recorder stays (it stepped aside for
     // the stand-in while its code was in MEM1: JackW6809 on #651).
@@ -72,12 +73,16 @@ static void test_classic_without_adapter() {
         EXPECT_TRUE(standin.list().find("crash recorder") != std::string::npos);
     }
     // A Wii U has no GameCube ports of its own: with no adapter a form takes
-    // nothing and the crash recorder stays.
+    // nothing and the crash recorder stays; except the GameCube controller
+    // choice, whose Classic Controllers need no adapter (counted as on a Wii).
     wii_u = true;
     for (const auto& f : forms) {
         state.model.game.gc_controllers = f.form;
         const ExtrasBudget wii_u_off = EstimateExtras(state);
-        EXPECT_EQ(wii_u_off.total(), off.total());
+        if (std::string(f.form) == "gamecube")
+            EXPECT_EQ(wii_u_off.mem2() - off.mem2(), f.bytes + state_bytes);
+        else
+            EXPECT_EQ(wii_u_off.total(), off.total());
         EXPECT_TRUE(wii_u_off.list().find("crash recorder") != std::string::npos);
     }
     wii_u = false;

@@ -4,7 +4,7 @@
 #define RIFTWII_PLUGIN_PADS_H
 
 /* The pads plugin's request (docs/PLUGINS.md, "The pads plugin"): the
- * in-game pad code (runtime/pad) is fourteen builds, carried by the plugin
+ * in-game pad code (runtime/pad) is sixteen builds, carried by the plugin
  * instead of the DOL. At a Wii game's launch the DOL asks for the one
  * the game takes (wii/hooks/padhook.cpp picks it); the plugin copies it
  * into the DOL's buffer and is shut down before the game starts. */
@@ -20,8 +20,9 @@ extern "C" {
  * by the controller, then the full and adapter-only ones with the Wii
  * controller stand-ins (#587), for a game whose setting is on: as Classic
  * Controllers, then as a Wii Remote + Nunchuk, then as a sideways Wii
- * Remote, then as a pointing Wii Remote. */
-#define RWP_PAD_BUILDS 14u
+ * Remote, then as a pointing Wii Remote; then Classic Controllers as
+ * GameCube controllers (#658). */
+#define RWP_PAD_BUILDS 16u
 
 #define RWP_PADS_ERROR_BYTES 160u
 

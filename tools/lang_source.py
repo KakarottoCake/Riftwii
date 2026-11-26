@@ -1259,6 +1259,11 @@ T = {
         "標準: ゲームキューブコントローラーは対応するゲームでのみ使えます。Wiiのコントローラーを選ぶと、このゲームではそのコントローラーとして遊べます。",
         "Padrão: os controles de GameCube só funcionam nos jogos feitos para eles. Escolha um controle de Wii para que joguem como um neste jogo.",
         "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro. Scegli un controller Wii per farli giocare come tale in questo gioco."),
+    "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. The game sees its Wii Remote with nothing attached, and HOME still opens the HOME Menu.": (
+        "Cada Mando Clásico juega como un mando de GameCube en el primer puerto libre, para juegos que aceptan mandos de GameCube pero no el Mando Clásico. ZR y ZL son Z, + y - son Start. El juego ve su mando de Wii sin nada conectado, y HOME sigue abriendo el menú HOME.",
+        "各クラシックコントローラが、空いている最初のポートのゲームキューブコントローラーとして動きます。ゲームキューブコントローラーに対応していてクラシックコントローラに対応していないゲーム用です。ZRとZLがZ、+と-がスタートです。ゲームからはWiiリモコンに何もつながっていないように見え、HOMEでHOMEメニューも開けます。",
+        "Cada Classic Controller joga como um controle de GameCube na primeira porta livre, para jogos que aceitam controles de GameCube mas não o Classic Controller. ZR e ZL são o Z, + e - são o Start. O jogo vê o Wii Remote sem nada conectado, e o HOME ainda abre o menu HOME.",
+        "Ogni Controller tradizionale gioca come un controller GameCube nella prima porta libera, per i giochi che accettano i controller GameCube ma non il Controller tradizionale. ZR e ZL sono Z, + e - sono Start. Il gioco vede il telecomando Wii senza nulla collegato, e HOME apre ancora il menu HOME."),
     "Wii Remote + Nunchuk": ("Mando de Wii + Nunchuk", "Wiiリモコン＋ヌンチャク", "Wii Remote + Nunchuk",
         "Telecomando Wii + Nunchuk"),
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.": (
@@ -2911,6 +2916,8 @@ KO = {
         "각 게임큐브 컨트롤러가 클래식 컨트롤러로 작동합니다(포트 1은 Wii 리모컨 1 등). 지원하는 게임용입니다.",
     "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.":
         "기본: 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. Wii 컨트롤러를 고르면 이 게임에서 그 컨트롤러처럼 쓸 수 있습니다.",
+    "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. The game sees its Wii Remote with nothing attached, and HOME still opens the HOME Menu.":
+        "각 클래식 컨트롤러가 비어 있는 첫 포트의 게임큐브 컨트롤러로 작동합니다. 게임큐브 컨트롤러는 지원하지만 클래식 컨트롤러는 지원하지 않는 게임용입니다. ZR과 ZL은 Z, +와 -는 START입니다. 게임에서는 Wii 리모컨에 아무것도 연결되지 않은 것으로 보이며, HOME으로 홈 메뉴도 열 수 있습니다.",
     "Wii Remote + Nunchuk":
         "Wii 리모컨 + 눈차크",
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
@@ -4584,6 +4591,8 @@ FR = {
         "Chaque manette GameCube joue comme une manette Classic (le port 1 comme la Télécommande Wii 1, et ainsi de suite), dans les jeux qui l'acceptent.",
     "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.":
         "Par défaut : les manettes GameCube ne fonctionnent que dans les jeux faits pour elles. Choisissez une manette Wii pour qu'elles jouent comme elle dans ce jeu.",
+    "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. The game sees its Wii Remote with nothing attached, and HOME still opens the HOME Menu.":
+        "Chaque Manette Classique joue comme une manette GameCube dans le premier port libre, pour les jeux qui acceptent les manettes GameCube mais pas la Manette Classique. ZR et ZL sont Z, + et - sont Start. Le jeu voit sa Télécommande Wii sans rien de branché, et HOME ouvre toujours le menu HOME.",
     "Wii Remote + Nunchuk":
         "Télécommande Wii + Nunchuk",
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":

@@ -189,6 +189,10 @@ struct PadHook {
     bool pack_reads_ports = false;  // a pack reads the Wii's own GameCube ports itself: the pad code leaves them to it
     // ...or a pointing Wii Remote (RT_PAD_FORM_POINTING).
     bool standin_pointing = false;
+    // ...or the other way round (#658, RT_PAD_FORM_GAMECUBE): real Classic
+    // Controllers as GameCube controllers, through the game's PADRead; the
+    // GameCube controllers stay as they are.
+    bool standin_gamecube = false;
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on
     // the info's answer before it uses a Wii Remote), 0: not hooked.
     std::uint32_t wpad_info = 0;
@@ -285,7 +289,9 @@ AdapterSeen ogc_adapter(std::int32_t& dev_id, std::string& devices);
 // `nunchuk`, `sideways` and `pointing` its form, as a Wii Remote +
 // Nunchuk, a sideways or a pointing Wii Remote (PadHook::standin_nunchuk,
 // standin_sideways, standin_pointing; only a Wii Remote form takes a 2006
-// KPAD game, whose KPAD knows no Classic Controller); `usb` false: no adapter is wanted and /dev/usb/hid is never
+// KPAD game, whose KPAD knows no Classic Controller); `gamecube`: the other
+// way round, Classic Controllers as GameCube controllers (#658,
+// PadHook::standin_gamecube; the game needs a PADRead); `usb` false: no adapter is wanted and /dev/usb/hid is never
 // opened (the Wii's own ports only). `native_home`: with no adapter, a
 // GameCube controller was in the Wii's own port as the launch started, so
 // the hook may go in for the combo alone. False (with a reason) turns the
@@ -294,7 +300,7 @@ AdapterSeen ogc_adapter(std::int32_t& dev_id, std::string& devices);
 // search them (empty: the DOL's sections).
 bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<MemoryPatch>& patches,
                         const std::vector<MemoryRegion>& loaded, bool program_from_pack, bool standin, bool nunchuk,
-                        bool sideways, bool pointing, bool usb, bool native_home, PadHook& out,
+                        bool sideways, bool pointing, bool gamecube, bool usb, bool native_home, PadHook& out,
                         std::string& why);
 
 // Before the <memory> patches, on the game as loaded: what their plain

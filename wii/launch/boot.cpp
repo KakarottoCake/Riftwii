@@ -1511,7 +1511,8 @@ bool prepare_gc_pads(const DolHeader& dol, bool gc_adapter, bool gx_protected, b
         // (CodeRabbit on #609).
         if (!find_pad_functions(dol, g_extras.gc_adapter == GcAdapterMode::Demo, patches, loaded, program_from_pack,
                                 classic_without_usb, g_extras.gc_standin_nunchuk, g_extras.gc_standin_sideways,
-                                g_extras.gc_standin_pointing, usb, home_without_usb, pad, why)) {
+                                g_extras.gc_standin_pointing, g_extras.gc_standin_gamecube, usb, home_without_usb, pad,
+                                why)) {
             logf("GameCube adapter: off: %s\n", why.c_str());
             gc_adapter = false;
         }

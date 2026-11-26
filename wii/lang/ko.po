@@ -1350,6 +1350,9 @@ msgstr "코드 빌드에서는 사용되지 않습니다."
 msgid "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game."
 msgstr "기본: 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. Wii 컨트롤러를 고르면 이 게임에서 그 컨트롤러처럼 쓸 수 있습니다."
 
+msgid "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. The game sees its Wii Remote with nothing attached, and HOME still opens the HOME Menu."
+msgstr "각 클래식 컨트롤러가 비어 있는 첫 포트의 게임큐브 컨트롤러로 작동합니다. 게임큐브 컨트롤러는 지원하지만 클래식 컨트롤러는 지원하지 않는 게임용입니다. ZR과 ZL은 Z, +와 -는 START입니다. 게임에서는 Wii 리모컨에 아무것도 연결되지 않은 것으로 보이며, HOME으로 홈 메뉴도 열 수 있습니다."
+
 msgid "Wii Remote + Nunchuk"
 msgstr "Wii 리모컨 + 눈차크"
 

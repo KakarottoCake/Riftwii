@@ -49,16 +49,19 @@ std::uint32_t blob_bytes(const std::uint8_t* blob) {
 // The pad code's full build, or with the game's GameCube controllers
 // setting on its stand-in's full build (the pads plugin carries the builds;
 // the DOL keeps their sizes, Makefile.runtime's riftwii_pad_sizes.h, in
-// padhook.cpp's order: the full Classic Controller, Wii Remote + Nunchuk
-// and sideways Wii Remote builds are the seventh, ninth and eleventh).
+// padhook.cpp's order: the full Classic Controller, Wii Remote + Nunchuk,
+// sideways and pointing Wii Remote builds are the seventh, ninth, eleventh
+// and thirteenth, Classic Controllers as GameCube controllers' the fifteenth).
 std::uint32_t pad_build_bytes(const std::string& gc_controllers) {
     constexpr std::uint32_t kBytes[] = RIFTWII_PAD_BUILD_BYTES;
-    constexpr std::size_t kClassicFull = 6, kNunchukFull = 8, kSidewaysFull = 10, kPointingFull = 12;
-    static_assert(sizeof(kBytes) / sizeof(kBytes[0]) > kPointingFull, "the pad builds' sizes miss a stand-in's");
+    constexpr std::size_t kClassicFull = 6, kNunchukFull = 8, kSidewaysFull = 10, kPointingFull = 12,
+                          kGameCubeFull = 14;
+    static_assert(sizeof(kBytes) / sizeof(kBytes[0]) > kGameCubeFull, "the pad builds' sizes miss a stand-in's");
     const std::size_t kind = gc_controllers == "classic"    ? kClassicFull
                              : gc_controllers == "nunchuk"  ? kNunchukFull
                              : gc_controllers == "sideways" ? kSidewaysFull
                              : gc_controllers == "pointing" ? kPointingFull
+                             : gc_controllers == "gamecube" ? kGameCubeFull
                                                             : 0;
     return align(kBytes[kind]);
 }
@@ -133,10 +136,11 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     // takes the chosen stand-in's build and its state.
     const std::string gc_controllers = state.model.effective_gc_controllers();  // a pack's form too
     // A Wii U has no GameCube ports of its own: with no adapter the
-    // stand-in's hook doesn't go in (padhook.cpp).
-    const bool standin = (gc_controllers == "classic" || gc_controllers == "nunchuk" ||
-                          gc_controllers == "sideways" || gc_controllers == "pointing") &&
-                         (adapter || !is_wii_u());
+    // stand-in's hook doesn't go in (padhook.cpp), except the GameCube
+    // controller choice's: its Classic Controllers need no adapter.
+    const bool wii_form = gc_controllers == "classic" || gc_controllers == "nunchuk" ||
+                          gc_controllers == "sideways" || gc_controllers == "pointing";
+    const bool standin = (wii_form && (adapter || !is_wii_u())) || gc_controllers == "gamecube";
     // Where the pad code goes (riftwii/padplace.hpp, as boot.cpp picks it;
     // settings.txt's debug_off = padmem2 test switch isn't counted).
     PadPlaceInput place_input;
