@@ -91,6 +91,15 @@ struct rtgcwii {
     /* The Wii's own GameCube ports in a game with no PADRead: the pad code
      * polls them itself (rtnative.h; `native.on` loader-filled). */
     struct rtnative native;
+    /* The "GameCube controller" choice (#658, RT_PAD_FORM_GAMECUBE): each
+     * channel's real Classic Controller, the source its port's PADStatus
+     * comes from (rtsrc.h). Unused in the other forms. */
+    struct rtsrc_classic classic;
+    /* And the game's WPADSetDataFormat, called for a Classic Controller
+     * reporting in a bare Wii Remote's format (rtsrc_classic_format), 0: not
+     * found (the Classic Controller then plays only where the game itself
+     * asks for its data). Loader-filled in that form only. */
+    uint32_t classic_set_format;
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game

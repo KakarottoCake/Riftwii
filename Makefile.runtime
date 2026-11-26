@@ -130,13 +130,16 @@ PADNOHOME := $(OUT)/riftwii_padn.bin $(OUT)/riftwii_padan.bin $(OUT)/riftwii_pad
 # runtime/rtgcwii.c), built with RT_PAD_STANDIN: the full one and the
 # adapter-only one, for each form (GameCube controllers as Classic
 # Controllers, padc and padac; as a Wii Remote + Nunchuk, padw and padaw; as a sideways Wii
-# Remote, padsw and padasw; as a pointing Wii Remote, padpt and padapt). Only a game whose
+# Remote, padsw and padasw; as a pointing Wii Remote, padpt and padapt; and the
+# other way round, Classic Controllers as GameCube controllers, padgc and padagc;
+# #658). Only a game whose
 # GameCube controllers setting is on takes one (padhook.cpp picks); every
 # other game keeps the builds above, byte for byte as before the stand-ins.
 # $(1): its folder and name, $(2): its defines, $(3): rthid.o for the one
 # with other USB pads, $(4): the form's (none for the Classic Controller,
 # -DRT_PAD_FORM_NUNCHUK for the Wii Remote + Nunchuk, -DRT_PAD_FORM_SIDEWAYS for the sideways
-# Wii Remote, -DRT_PAD_FORM_POINTING for the pointing Wii Remote).
+# Wii Remote, -DRT_PAD_FORM_POINTING for the pointing Wii Remote, -DRT_PAD_FORM_GAMECUBE for
+# Classic Controllers as GameCube controllers).
 # The stand-in's layer headers (rtgcwii.h includes them): every object that
 # includes rtgcwii.h depends on these too, or a field moved in one of them
 # leaves an object reading the old layout (Super Mario Galaxy 2's Nunchuk
@@ -206,7 +209,7 @@ $(OUT)/riftwii_$(1).bin: $(OUT)/$(1)/riftwii_$(1).elf $(OUT)/$(1)/riftwii_$(1)_a
 $(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o rthome.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o rtrestart.o rtnative.o riftwii_$(1).elf riftwii_$(1)_alt.elf): Makefile.runtime
 endef
 PADSTANDIN := $(OUT)/riftwii_padc.bin $(OUT)/riftwii_padac.bin $(OUT)/riftwii_padw.bin $(OUT)/riftwii_padaw.bin \
-              $(OUT)/riftwii_padsw.bin $(OUT)/riftwii_padasw.bin               $(OUT)/riftwii_padpt.bin $(OUT)/riftwii_padapt.bin
+              $(OUT)/riftwii_padsw.bin $(OUT)/riftwii_padasw.bin               $(OUT)/riftwii_padpt.bin $(OUT)/riftwii_padapt.bin               $(OUT)/riftwii_padgc.bin $(OUT)/riftwii_padagc.bin
 
 
 # The GameCube disc blob (runtime/gc): a GameCube game's DVDLow*
@@ -332,7 +335,7 @@ $(RVZOUT)/rt_zstd.o: private ZSTDFLAGS += -flto=auto
 $(FAULTOBJS) $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf: private CFLAGS += -fstack-usage
 $(LTO_OBJS) $(LTO_ELFS): Makefile.runtime
 
-# The fourteen pad builds (six, and the stand-ins' eight) are the pads
+# The sixteen pad builds (six, and the stand-ins' ten) are the pads
 # plugin's (plugins/pads, docs/PLUGINS.md),
 # not the DOL's. The DOL keeps only their sizes, to size its copy of the one
 # a game takes and for the game page's memory budget: this header, in
@@ -577,6 +580,8 @@ $(eval $(call PAD_STANDIN_BLOB,padsw,,rthid.o,-DRT_PAD_FORM_SIDEWAYS))
 $(eval $(call PAD_STANDIN_BLOB,padasw,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_SIDEWAYS))
 $(eval $(call PAD_STANDIN_BLOB,padpt,,rthid.o,-DRT_PAD_FORM_POINTING))
 $(eval $(call PAD_STANDIN_BLOB,padapt,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_POINTING))
+$(eval $(call PAD_STANDIN_BLOB,padgc,,rthid.o,-DRT_PAD_FORM_GAMECUBE))
+$(eval $(call PAD_STANDIN_BLOB,padagc,-DGCAD_ADAPTER_ONLY,,-DRT_PAD_FORM_GAMECUBE))
 
 
 

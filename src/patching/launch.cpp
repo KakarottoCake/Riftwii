@@ -416,7 +416,7 @@ std::string LaunchModel::pack_gc_controllers() const {
 
 std::string LaunchModel::effective_gc_controllers() const {
     if (game.gc_controllers == "classic" || game.gc_controllers == "nunchuk" || game.gc_controllers == "sideways" ||
-        game.gc_controllers == "pointing")
+        game.gc_controllers == "pointing" || game.gc_controllers == "gamecube")
         return game.gc_controllers;
     const std::string from_pack = pack_gc_controllers();
     return from_pack.empty() ? "off" : from_pack;
@@ -540,7 +540,7 @@ std::string LaunchModel::save(const std::string& existing) const {
     if (game.rumble == "off") text += "*riftwii*\trumble\toff\n";
     if (game.speaker == "off") text += "*riftwii*\tspeaker\toff\n";
     if (game.gc_controllers == "classic" || game.gc_controllers == "nunchuk" || game.gc_controllers == "sideways" ||
-        game.gc_controllers == "pointing")
+        game.gc_controllers == "pointing" || game.gc_controllers == "gamecube")
         text += "*riftwii*\tgccontrollers\t" + game.gc_controllers + "\n";
     if (game.region_strings == "on") text += "*riftwii*\tregionstrings\ton\n";
     if (game.nand_source == "real" || game.nand_source == "emu")
@@ -669,8 +669,10 @@ void LaunchModel::restore(const std::string& text) {
             } else if (key == "speaker") {
                 game.speaker = value == "off" ? "off" : "on";
             } else if (key == "gccontrollers") {
-                game.gc_controllers =
-                    value == "classic" || value == "nunchuk" || value == "sideways" || value == "pointing" ? value : "off";
+                game.gc_controllers = value == "classic" || value == "nunchuk" || value == "sideways" ||
+                                              value == "pointing" || value == "gamecube"
+                                          ? value
+                                          : "off";
             } else if (key == "regionstrings") {
                 game.region_strings = value == "on" ? "on" : "off";
             } else if (key == "nandsource") {

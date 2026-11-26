@@ -33,6 +33,11 @@ _pad_blob_start:
      * Classic Controller form has none (zeros). */
     .long pad_hook_wread - _pad_blob_start, pad_replay_wread - _pad_blob_start, pad_continue_wread - _pad_blob_start
     .long pad_hook_format - _pad_blob_start, pad_replay_format - _pad_blob_start, pad_continue_format - _pad_blob_start
+#elif defined(RT_PAD_FORM_GAMECUBE)
+    /* Classic Controllers as GameCube controllers (#658): no WPADRead,
+     * WPADSetDataFormat's own (a Classic Controller's data asked for). */
+    .long 0, 0, 0
+    .long pad_hook_format - _pad_blob_start, pad_replay_format - _pad_blob_start, pad_continue_format - _pad_blob_start
 #else
     .long 0, 0, 0, 0, 0, 0
 #endif
@@ -490,6 +495,32 @@ pad_hook_format:
     addi 1, 1, 0x20
     blr
 #endif
+#ifdef RT_PAD_FORM_GAMECUBE
+/* s32 WPADSetDataFormat(chan, format), with Classic Controllers as GameCube
+ * controllers (#658): pad_on_format_ask(ctx, chan, format) picks the
+ * format first (a Classic Controller's own where the game, shown a bare Wii
+ * Remote, asks for a bare Wii Remote's), then the original runs with it.
+ * Frame: 8 chan. */
+    .globl pad_hook_format
+pad_hook_format:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    stw 3, 0x08(1)
+    mr 5, 4
+    mr 4, 3
+    bl 15f
+15: mflr 3
+    addi 3, 3, pad_context_data - 15b
+    bl pad_on_format_ask
+    mr 4, 3
+    lwz 3, 0x08(1)
+    bl pad_replay_format
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+#endif
 #endif
 
 #endif
@@ -530,6 +561,8 @@ pad_continue_\name:
     PAD_REPLAY info
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
     PAD_REPLAY wread
+    PAD_REPLAY format
+#elif defined(RT_PAD_FORM_GAMECUBE)
     PAD_REPLAY format
 #endif
 #endif

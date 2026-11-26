@@ -204,7 +204,9 @@ bool own_list(std::int32_t fd, s32& count) {
 // (PadHook::standin_nunchuk), with the sideways Wii Remote form
 // (kBlobSideways, RT_PAD_FORM_SIDEWAYS; PadHook::standin_sideways), and with
 // the pointing Wii Remote form (kBlobPointing, RT_PAD_FORM_POINTING;
-// PadHook::standin_pointing).
+// PadHook::standin_pointing). And the other way round, Classic Controllers as
+// GameCube controllers (kBlobGameCube, RT_PAD_FORM_GAMECUBE;
+// PadHook::standin_gamecube, #658).
 enum BlobKind {
     kBlobFull = 0,
     kBlobAdapter = 1,
@@ -214,20 +216,23 @@ enum BlobKind {
     kBlobNunchuk = 8,
     kBlobSideways = 10,
     kBlobPointing = 12,
-    kBlobKinds = 14
+    kBlobGameCube = 14,
+    kBlobKinds = 16
 };
-int kind_of(bool adapter_only, bool pads_only, bool home, bool standin, bool nunchuk, bool sideways, bool pointing) {
+int kind_of(bool adapter_only, bool pads_only, bool home, bool standin, bool nunchuk, bool sideways, bool pointing,
+            bool gamecube) {
     if (home && standin)
         return (nunchuk     ? kBlobNunchuk
                 : sideways ? kBlobSideways
                 : pointing ? kBlobPointing
+                : gamecube ? kBlobGameCube
                            : kBlobClassic) +
                (adapter_only ? 1 : 0);
     return (adapter_only ? kBlobAdapter : pads_only ? kBlobPads : kBlobFull) + (home ? 0 : kBlobNoHome);
 }
 int kind_of(const PadHook& hook) {
     return kind_of(hook.adapter_only, hook.pads_only, hook.home_blob, hook.standin, hook.standin_nunchuk,
-                   hook.standin_sideways, hook.standin_pointing);
+                   hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
 }
 // A build without the HOME Menu (its smaller context and header).
 bool no_home(int kind) { return kind >= kBlobNoHome && kind < kBlobClassic; }
@@ -247,7 +252,9 @@ const char* build_name(int kind) {
                                                   "full build with the stand-ins as a sideways Wii Remote",
                                                   "adapter's build with the stand-ins as a sideways Wii Remote",
                                                   "full build with the stand-ins as a pointing Wii Remote",
-                                                  "adapter's build with the stand-ins as a pointing Wii Remote"};
+                                                  "adapter's build with the stand-ins as a pointing Wii Remote",
+                                                  "full build with Classic Controllers as GameCube controllers",
+                                                  "adapter's build with Classic Controllers as GameCube controllers"};
     return names[kind];
 }
 // The builds are the pads plugin's (plugins/pads, docs/PLUGINS.md "The
@@ -432,7 +439,11 @@ bool blob_whole(int kind) {
         return false;
     // Every Wii Remote form's build has both (pad_entry.S): one with none
     // would leave a game that reads WPAD itself without the stand-in's
-    // reports (CodeRabbit on #650).
+    // reports (CodeRabbit on #650). The GameCube controller choice's builds,
+    // after them, hook WPADSetDataFormat only (the Classic Controller's data
+    // format, #658): one with none would leave the Classic Controller's
+    // sticks and buttons out of a game that asks for a bare Wii Remote's.
+    if (kind >= kBlobGameCube) return sh.hook_format != 0;
     return kind < kBlobNunchuk || (sh.hook_wread != 0 && sh.hook_format != 0);
 }
 
@@ -1853,13 +1864,14 @@ void read_patched_code(const std::vector<MemoryPatch>& patches, PatchedCode& out
 
 bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<MemoryPatch>& patches,
                         const std::vector<MemoryRegion>& loaded, bool program_from_pack, bool standin, bool nunchuk,
-                        bool sideways, bool pointing, bool usb, PadHook& out, std::string& why) {
+                        bool sideways, bool pointing, bool gamecube, bool usb, PadHook& out, std::string& why) {
     out = PadHook{};
     out.demo = demo;
     out.standin = standin;
     out.standin_nunchuk = standin && nunchuk;
     out.standin_sideways = standin && sideways;
     out.standin_pointing = standin && pointing;
+    out.standin_gamecube = standin && gamecube;
     std::vector<CodeRange> text;
     for (std::size_t i = 0; i < kDolTextSections; ++i) {
         const DolSection& s = dol.sections[i];
@@ -1886,7 +1898,9 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         logf("GameCube adapter: %s and no PADRead: the stand-in goes in without GameCube rumble\n", error.c_str());
         pad.control_motor = 0;
     }
-    if (pad.read == 0 && !standin) {
+    // Classic Controllers as GameCube controllers feed the game's PADRead:
+    // a game with none has nothing for them to feed (#658).
+    if (pad.read == 0 && (!standin || out.standin_gamecube)) {
         why = "this game has no GameCube controller support (no PADRead)";
         return false;
     }
@@ -2141,7 +2155,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
             ProgressNote(tr("Controls from a pack: 'Controllers act as' is off."),
                          "Controls from a pack: 'Controllers act as' is off.");
         standin = false;
-        out.standin = out.standin_nunchuk = out.standin_sideways = out.standin_pointing = false;
+        out.standin = out.standin_nunchuk = out.standin_sideways = out.standin_pointing = out.standin_gamecube = false;
     } else if (pack_ports) {
         // A pack that reads the GameCube ports straight from the hardware
         // over the game's own program (quatric's GameCube controller patches)
@@ -2256,16 +2270,19 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         }
         // A Wii U has no GameCube ports of its own: with no adapter nothing
         // would ever reach the stand-in, so no hook, no memory taken and the
-        // crash recorder stays (JackW6809 on #651).
-        if (is_wii_u()) {
+        // crash recorder stays (JackW6809 on #651). The GameCube controller
+        // choice's source is the Classic Controllers, which need no adapter.
+        if (is_wii_u() && !out.standin_gamecube) {
             why = "no adapter, and a Wii U has no GameCube ports of its own for the GameCube controllers' stand-in";
             return false;
         }
         // The Wii's own ports play as Classic Controllers, and
         // USB is never asked anything (on some d2x a USB check broke the
         // game's disc reads, settle_gc_adapter).
-        logf("GameCube adapter: none in use; the hook goes in for the GameCube controllers' stand-in (the "
-             "Wii's own GameCube ports)\n");
+        logf(out.standin_gamecube
+                 ? "GameCube adapter: none in use; the hook goes in for Classic Controllers as GameCube controllers\n"
+                 : "GameCube adapter: none in use; the hook goes in for the GameCube controllers' stand-in (the "
+                   "Wii's own GameCube ports)\n");
         out.fd = -1;
         out.version = 5;
         out.no_usb = true;
@@ -2548,7 +2565,7 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     decide_pad_inputs(hook, code_build, true);
     const int kind =
         kind_of(hook.adapter_only, hook.pads_only, wants_home_build(hook, code_build), hook.standin, hook.standin_nunchuk,
-                hook.standin_sideways, hook.standin_pointing);
+                hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
     const std::uint32_t bytes = kBuildBytes[kind];
     g_build = static_cast<std::uint8_t*>(memalign(32, (bytes + 31u) & ~31u));
     if (g_build == nullptr) {
@@ -3106,6 +3123,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->info_answers = out.info_answers;
         // The Wii's own ports read by the pad code (`native`, above).
         state->native.on = native ? 1u : 0u;
+        // Classic Controllers as GameCube controllers (#658): the game's
+        // WPADSetDataFormat, which the blob calls for a Classic Controller
+        // reporting in a bare Wii Remote's format (rtsrc_classic_format).
+        state->classic_set_format = out.standin_gamecube ? out.wpad_set_format : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;
@@ -3696,7 +3717,12 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     ctx->home_calc_selects = home && hook.hbm_calc_selects ? 1u : 0u;
     DCFlushRange(ctx, context_bytes(kind));
     logf("GameCube adapter: hooked%s\n", motor_site.function == 0 ? " (PADRead only)" : "");
-    if (ctx->gcwii != 0) {
+    if (ctx->gcwii != 0 && hook.standin_gamecube) {
+        logf("GameCube adapter: Classic Controllers are GameCube controllers in this game (each plays in the "
+             "first free port, kept for the session, where no GameCube controller is; the game sees their Wii Remotes "
+             "with nothing attached; state at 0x%08x)\n",
+             ctx->gcwii);
+    } else if (ctx->gcwii != 0) {
         logf("GameCube adapter: GameCube controllers are %s in this game (port 1 plays as Wii Remote 1 and so on; "
              "state at 0x%08x)%s\n",
              hook.standin_nunchuk    ? "Wii Remotes + Nunchuks"
@@ -3706,8 +3732,11 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
              ctx->gcwii,
              hook.kpad_connect != 0 ? "; the game's connect callback hears of each" : "");
     } else if (hook.standin && hook.gcwii_base != 0) {
-        logf("GameCube adapter: GameCube controllers don't stand in for Wii controllers here: the KPAD read's or WPADProbe's "
-             "hook didn't go in\n");
+        logf(hook.standin_gamecube
+                 ? "GameCube adapter: Classic Controllers don't play as GameCube controllers here: the KPAD read's or "
+                   "WPADProbe's hook didn't go in\n"
+                 : "GameCube adapter: GameCube controllers don't stand in for Wii controllers here: the KPAD read's or "
+                   "WPADProbe's hook didn't go in\n");
     }
     // What the combo does as the context has it (ctx->home_on), not which
     // hooks went in: the KPAD read and WPADProbe also go in for Classic

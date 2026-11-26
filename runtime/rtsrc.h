@@ -70,4 +70,85 @@ void rtsrc_decode(const uint8_t* status, struct rtsrc_sample* out);
  * dropped report within grace included); all zero for a port with nothing. */
 void rtsrc_latest(const struct rtsrc* s, uint32_t port, struct rtsrc_sample* out);
 
+/* --- A real Classic Controller as a source: the "GameCube controller"
+ * choice, for a game that reads GameCube controllers but not a Classic
+ * Controller. Each Classic Controller plays as the GameCube controller in
+ * the first free port (rtsrc_classic_fill), read from the game's own KPAD
+ * reads (KPAD has already calibrated and dead-zoned it) and given to the
+ * game's PADRead, as the adapter's controllers are. */
+
+/* A sample as a GameCube controller's PADStatus (12 bytes, no error): the
+ * inverse of rtsrc_decode, so a sample read back is the one given (within
+ * a step of the stick's range). The analog L and R are at least a full
+ * press while their click is held (a Classic Controller Pro has the click
+ * alone). */
+void rtsrc_encode(const struct rtsrc_sample* sample, uint8_t* status);
+
+/* A KPAD float (its bits, as the status holds them) as a numerator over
+ * RTHOME_AXIS_FULL, rounded, clamped to -RTHOME_AXIS_FULL..RTHOME_AXIS_FULL
+ * (KPAD's sticks run -1 to 1, its triggers 0 to 1). No floating point: the
+ * blob's code is integers only. */
+int32_t rtsrc_float_numerator(uint32_t bits);
+
+/* A Classic Controller as KPAD reads it, as a sample: `hold` its buttons
+ * (KPAD's Classic Controller bits, RTHOME_CL_*), `axes_bits` its left stick
+ * x and y, right stick x and y, L and R as KPAD's floats. A, B, X and Y as
+ * themselves; L and R as L and R (digital and analog); ZR and ZL both as Z;
+ * + and - both as Start; the D-pad as the D-pad; the left stick as the
+ * control stick, the right stick as the C-stick. HOME has no GameCube
+ * button: dropped here (it still reaches the game as the Wii Remote's own,
+ * pad_hook.c). */
+void rtsrc_classic_decode(uint32_t hold, const uint32_t axes_bits[6], struct rtsrc_sample* out);
+
+/* Each channel's Classic Controller as the game's last KPAD read had it. */
+struct rtsrc_classic {
+    uint32_t present;                           /* channels with a Classic Controller, one bit each */
+    uint32_t seen[RTSRC_PORTS];                 /* when its last sample came (low bit set), 0: none */
+    uint32_t taken[RTSRC_PORTS];                /* samples taken from the game's KPAD reads */
+    uint32_t filled;                            /* PADStatus ports filled from one */
+    uint8_t pad[RTSRC_PORTS][RTSRC_PAD_BYTES];  /* each one's last sample as a PADStatus */
+    uint32_t asked[RTSRC_PORTS];                /* when its Classic Controller data format was last asked for (low bit set), 0: never */
+    uint8_t port[RTSRC_PORTS];                  /* the GameCube port it plays in, plus 1; 0: none given yet */
+};
+
+/* What the game's KPAD read on `channel` found: `found` 1, a Classic
+ * Controller's sample (`sample`); 0, nothing new (no sample this read, or
+ * an error other than "no controller"): the last one stands; -1, no Classic
+ * Controller there (no controller, or another device). */
+enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, int found,
+                                    const struct rtsrc_sample* sample, uint32_t now);
+
+/* The Wii Remote on `channel` has a Classic Controller attached but reports
+ * in a bare Wii Remote's data format (`format` 0 to 2: buttons, with
+ * acceleration, with the camera too), so its reports carry none of the
+ * Classic Controller's data. A game asks for that format when it sees no
+ * Classic Controller (Mario Kart Wii, once the KPAD read shows it a bare Wii
+ * Remote), and a game made without Classic Controller support may ask for it
+ * anyway. Returns the matching Classic Controller format (6 to 8: the same
+ * with the Classic Controller's data) to ask WPAD for, at most once every
+ * `interval` ticks per channel; RTSRC_NO_FORMAT when there is nothing to
+ * ask (a format that has it already, or asked too lately). */
+#define RTSRC_NO_FORMAT 0xFFFFFFFFu
+#define RTSRC_FORMAT_CLASSIC_OFFSET 6u
+uint32_t rtsrc_classic_format(struct rtsrc_classic* c, uint32_t channel, uint32_t format, uint32_t interval,
+                              uint32_t now);
+
+/* At PADRead: each Classic Controller plays in its port. A channel's port
+ * is given the first time its Classic Controller is there at a PADRead: the
+ * lowest port with no controller of its own (its error byte not 0: nothing
+ * in the console's port, nothing from the adapter or a USB pad) and no
+ * other Classic Controller, so a GameCube controller and a Classic
+ * Controller can play together. It is kept for the session (taken off and
+ * put back, it comes back to the same port); while a GameCube controller is
+ * in that port it comes first. None free: the next PADRead looks again.
+ * One whose last sample is `grace`
+ * ticks old or more (the game has paused its Wii Remote reads, as Mario Kart
+ * Wii does between screens) stays plugged in with nothing pressed and its
+ * sticks at rest: its buttons let go rather than stay held, and the game
+ * doesn't see its GameCube controller pulled out (Mario Kart Wii then stops
+ * with "Communication with the controller has been interrupted"). Only
+ * rtsrc_classic_read's "none" takes it away. Returns the ports filled, one
+ * bit each. */
+uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t grace, uint32_t now);
+
 #endif
