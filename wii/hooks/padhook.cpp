@@ -353,7 +353,10 @@ bool blob_whole(int kind) {
         };
         add(h.hook_read, h.replay_read, h.continue_read, true);
         add(h.hook_motor, h.replay_motor, h.continue_motor, true);
-        if (h.complete != 0) entries[entry_count++] = h.complete;  // a callback: no replay of its own
+        // The IPC callback has no replay of its own, and every build has it:
+        // a zero one would have IOS call the blob's header (CodeRabbit on #651).
+        if (h.complete == 0) return false;
+        entries[entry_count++] = h.complete;
         add(h.hook_submit, h.replay_submit, h.continue_submit, true);
         add(h.hook_sleep, h.replay_sleep, h.continue_sleep, true);
         add(h.hook_suspend, h.replay_suspend, h.continue_suspend, true);
@@ -374,6 +377,11 @@ bool blob_whole(int kind) {
             add(own.hook_format, own.replay_format, own.continue_format, false);
         }
         if (!whole) return false;
+        // Each hook and the IPC callback has its own entry: two at one place
+        // would have one game call run the other's code (CodeRabbit on #651).
+        for (std::size_t e = 0; e < entry_count; ++e)
+            for (std::size_t f = 0; f < e; ++f)
+                if (entries[e] == entries[f]) return false;
         for (std::size_t i = 0; i < count; ++i) {
             for (std::size_t j = 0; j < i; ++j)
                 if (slots[i] < std::uint64_t(slots[j]) + kSiteBytes && slots[j] < std::uint64_t(slots[i]) + kSiteBytes)
