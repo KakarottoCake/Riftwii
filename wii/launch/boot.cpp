@@ -1345,15 +1345,20 @@ bool prepare_gc_pads(const DolHeader& dol, bool gc_adapter, bool gx_protected, b
     // hook is not put on it then).
     if (g_extras.gc_rumble_off && allow_game_patch(GamePatchKind::Rumble, "GameCube rumble")) {
         std::uint32_t motor = gc_adapter ? pad.motor : 0;
-        // A PADControlMotor in a pack's write isn't there yet, and a pack's
-        // search may still need the game's own one as it is: neither is
-        // touched now. Each returns at once after the patches and cheats are
-        // in, where its first bytes are still the ones expected
+        // With a PADRead a pack's search patch adds, a PADControlMotor in a
+        // pack's write isn't there yet, and the pack's searches may still
+        // need the game's own one as it is (one may match its first bytes):
+        // neither is touched now. Each returns at once after the patches and
+        // cheats are in, where its first bytes are still the ones expected
         // (install_game_extras; CodeRabbit on #651).
-        const bool late = motor != 0 && pad.motor_in_patch;
+        const bool late = motor != 0 && (pad.read_by_search || pad.motor_in_patch);
         if (late) {
             pad.motor_off_late[0].at = motor;
-            std::memcpy(pad.motor_off_late[0].expect, pad.motor_patch_start, sizeof(pad.motor_patch_start));
+            if (pad.motor_in_patch)
+                std::memcpy(pad.motor_off_late[0].expect, pad.motor_patch_start, sizeof(pad.motor_patch_start));
+            else
+                std::memcpy(pad.motor_off_late[0].expect, reinterpret_cast<const void*>(motor),
+                            sizeof(pad.motor_off_late[0].expect));
             pad.motor = 0;
             motor = 0;
         }
@@ -1375,9 +1380,13 @@ bool prepare_gc_pads(const DolHeader& dol, bool gc_adapter, bool gx_protected, b
                 std::memcpy(pad.motor_off_late[1].expect, reinterpret_cast<const void*>(motor),
                             sizeof(pad.motor_off_late[1].expect));
             }
-            logf("GameCube rumble: off once the patches are in (the pack's PADControlMotor at 0x%08x, the game's at "
-                 "0x%08x)\n",
-                 pad.motor_off_late[0].at, pad.motor_off_late[1].at);
+            if (pad.motor_in_patch)
+                logf("GameCube rumble: off once the patches are in (the pack's PADControlMotor at 0x%08x, the game's "
+                     "at 0x%08x)\n",
+                     pad.motor_off_late[0].at, pad.motor_off_late[1].at);
+            else
+                logf("GameCube rumble: off once the patches are in (the game's PADControlMotor at 0x%08x)\n",
+                     pad.motor_off_late[0].at);
         } else if (motor != 0) {
             *reinterpret_cast<volatile std::uint32_t*>(motor) = 0x4E800020;  // blr
             DCFlushRange(reinterpret_cast<void*>(motor), 32);

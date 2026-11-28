@@ -1779,25 +1779,6 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     PackWrites plan;
     if (standin && image_held) plan = plan_pack_writes(patches, image);
     else if (standin) plan.incomplete = true;
-    // The Wii Remotes' dimming reset found above, as all the pack's writes
-    // leave it: the view it was found in has the plain patches only, so a
-    // search patch's write over it (or a file patch's, whose bytes aren't
-    // read yet) means it isn't the game's any more, and none is used
-    // (CodeRabbit on #651).
-    if (pad.idle_reset != 0) {
-        constexpr std::uint64_t kResetBytes = 5 * 4;  // the longest one-store reset
-        const std::uint64_t lo = pad.idle_reset, hi = lo + kResetBytes;
-        bool written_over = plan.incomplete;
-        for (const PackWrite& w : plan.writes)
-            written_over = written_over || (w.at < hi && std::uint64_t(w.at) + patches[w.patch].value.size() > lo);
-        for (const PackWrites::File& f : plan.files)
-            written_over = written_over || (f.at < hi && std::uint64_t(f.at) + kMaxMemoryValueBytes > lo);
-        if (written_over) {
-            logf("GameCube adapter: a pack writes over the Wii Remotes' dimming reset at 0x%08x, so none is used\n",
-                 pad.idle_reset);
-            pad.idle_reset = 0;
-        }
-    }
     // The pack's writes as they end up, in order, joined (pack_spans): where
     // a PADRead they write is looked for, and its port reads and SIProbe.
     // Past their byte limit the checks can't follow the plan (as with too
@@ -1843,11 +1824,94 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         }
         out.read = pad.read;
         out.read_in_patch = true;
+        out.read_by_search = true;
         // Sized by the pack (AGENTS.md's rule; CodeRabbit on #650): where it
         // can't be held, SIProbe isn't looked for (below).
         written_held = try_reserve(written, all_spans.size());
         if (written_held)
             for (const auto& span : all_spans) written.push_back({span.first, span.second.data(), span.second.size()});
+    }
+    // The screen-dimming reset, as all the pack's writes leave it
+    // (CodeRabbit on #651). A ports' reset is checked with the 16 bytes
+    // before it, whose flag find_idle_reset reads too.
+    constexpr std::uint64_t kResetBytes = 5 * 4;  // the longest one-store reset
+    constexpr std::uint64_t kFlagBytes = 16;
+    // Whether a file patch may write over [lo, hi): its bytes aren't read
+    // yet, so that code can't be vouched for.
+    const auto file_over = [&](std::uint64_t lo, std::uint64_t hi) {
+        for (const PackWrites::File& f : plan.files) {
+            if (f.at < hi && std::uint64_t(f.at) + kMaxMemoryValueBytes > lo) return true;
+        }
+        return false;
+    };
+    if (searched.read != 0) {
+        // A PADRead a search patch adds: the reset it calls, in the game's
+        // code as the writes leave it (a call to the game's own reset
+        // included), as a plain patch's PADRead gets in
+        // find_pad_symbols_with_patches. None found there, none is used.
+        PadSymbols final_pad;
+        bool final_from_patch = false;
+        std::string final_error;
+        const bool final_found = written_held &&
+                                 find_pad_symbols_with_patches(text, written, final_pad, final_from_patch, final_error) &&
+                                 final_pad.read == searched.read;
+        pad.idle_reset = final_found ? final_pad.idle_reset : 0;
+        // A file patch over it, as below (CodeRabbit CLI).
+        if (pad.idle_reset != 0 &&
+            file_over(pad.idle_reset >= kFlagBytes ? pad.idle_reset - kFlagBytes : 0,
+                      std::uint64_t(pad.idle_reset) + kResetBytes)) {
+            logf("GameCube adapter: a pack's file patch may write over the screen-dimming reset at 0x%08x, so none is "
+                 "used\n",
+                 pad.idle_reset);
+            pad.idle_reset = 0;
+        }
+    } else if (pad.idle_reset != 0 && standin) {
+        // The one found above stays where its bytes are still the ones it
+        // was found in: the plain patches' view (a pack's PADRead, or no
+        // PADRead), or the game's own code. A write that changes them (a
+        // search patch's, or a plain one an earlier search let through)
+        // means it isn't that reset any more; so does a file patch over it
+        // or a plan the checks can't follow.
+        const bool ports_reset = pad.read != 0;
+        const std::uint64_t lo = ports_reset && pad.idle_reset >= kFlagBytes ? pad.idle_reset - kFlagBytes
+                                                                             : pad.idle_reset;
+        const std::uint64_t hi = std::uint64_t(pad.idle_reset) + kResetBytes;
+        bool written_over = plan.incomplete || (!plan.writes.empty() && !spans_fit) || file_over(lo, hi);
+        std::vector<CodeRange> seen_view;   // where it was found
+        std::vector<CodeRange> final_view;  // the game's code as all the writes leave it
+        std::vector<CodeRange> span_ranges;
+        if (!written_over) {
+            const bool seen_patched = from_patch || pad.read == 0;
+            const bool seen_held = seen_patched ? code_with_patches(text, patched, seen_view)
+                                                : try_reserve(seen_view, text.size());
+            if (seen_held && !seen_patched) seen_view.insert(seen_view.end(), text.begin(), text.end());
+            const bool spans_held = try_reserve(span_ranges, all_spans.size());
+            if (spans_held)
+                for (const auto& span : all_spans)
+                    span_ranges.push_back({span.first, span.second.data(), span.second.size()});
+            written_over = !seen_held || !spans_held || !code_with_patches(text, span_ranges, final_view);
+        }
+        const auto byte_in = [](const std::vector<CodeRange>& view, std::uint64_t at, std::uint8_t& byte) {
+            for (const CodeRange& r : view) {
+                if (at >= r.address && at - r.address < r.size) {
+                    byte = r.bytes[at - r.address];
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (std::uint64_t at = lo; at < hi && !written_over; ++at) {
+            std::uint8_t was = 0;
+            std::uint8_t now = 0;
+            const bool had = byte_in(seen_view, at, was);
+            const bool has = byte_in(final_view, at, now);
+            written_over = had != has || was != now;
+        }
+        if (written_over) {
+            logf("GameCube adapter: a pack writes over the screen-dimming reset at 0x%08x, so none is used\n",
+                 pad.idle_reset);
+            pad.idle_reset = 0;
+        }
     }
     const bool program_pad = standin && !pack_reads_pad && program_from_pack && pad.read != 0;
     // (Below: a pack with more memory writes than the checks follow counts

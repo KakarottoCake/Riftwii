@@ -78,6 +78,7 @@ struct PadHook {
     bool demo = false;               // no adapter: the first empty port presses A (Dolphin tests)
     std::uint32_t read = 0;          // PADRead
     bool read_in_patch = false;      // found in the packs' memory patches (checked again once they're in)
+    bool read_by_search = false;     // ... where a search patch writes it (not before the patches are in)
     unsigned read_sites = 0;         // its error stores
     std::uint32_t motor = 0;         // PADControlMotor, 0: no rumble
     bool motor_in_patch = false;     // found beside a PADRead in the packs' memory patches (there once they're in)
