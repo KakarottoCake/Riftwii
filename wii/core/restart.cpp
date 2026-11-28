@@ -87,6 +87,9 @@ constexpr unsigned kReadOnlyMarker = 0x52575244;  // "RWRD"
 
 // Copies one section to `to` from `from` when the marker is there.
 // Returns where the next one loads.
+// The loop must stay a loop: as a call to memcpy it would jump into MEM2
+// code this very copy has yet to fill.
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
 unsigned* take_section(unsigned* to, unsigned* to_end, unsigned* from, unsigned marker) {
     const unsigned words = static_cast<unsigned>(to_end - to);
     unsigned* next = reinterpret_cast<unsigned*>((reinterpret_cast<unsigned>(from + words) + 31) & ~31u);

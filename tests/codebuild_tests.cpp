@@ -398,6 +398,21 @@ void test_keeps_clear_of() {
     Bytes rex = gct({0xC2001000, 0x00000002, 0x3C60CC00, 0x80636814, 0x60000000, 0x00000000});
     EXPECT_FALSE(switch_off_slot_b_codes(rex, nullptr).empty());
     EXPECT_TRUE(clear(rex));
+    // A zero-byte string writes nothing, even strictly inside the range.
+    EXPECT_TRUE(gct_keeps_clear_of(gct({0xE0000000, 0x90000000, 0x06900000, 0x00000000}), loader));
+    // A goto that isn't the unconditional one, a return and a gosub.
+    EXPECT_FALSE(clear(gct({0x66000001, 0x00000000, 0x04001000, 0x00000001, 0x04001000, 0x00000001})));
+    EXPECT_FALSE(clear(gct({0x64200000, 0x00000000})));
+    // DE is a one-line condition, like CE.
+    EXPECT_TRUE(clear(gct({0xDE000000, 0x80000000, 0x04001000, 0x00000001, 0xE0000000, 0x00000000})));
+    // An execute block needs an instruction.
+    EXPECT_FALSE(clear(gct({0xC0000000, 0x00000000, 0x04001000, 0x00000001})));
+    // 4401 stores through the pointer: a pointer set into MEM2 is held back.
+    EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0x44010000, 0x00000000})));
+    // A conditional 4A leaves the old pointer possible: held back.
+    EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0x28000000, 0x00000000, 0x4A000000, 0x80000000, 0xE0000000,
+                            0x00000000, 0x14000010, 0x00000001})));
+    EXPECT_TRUE(clear(gct({0xE0000000, 0x00009080, 0x4A000000, 0x80000000, 0x14000010, 0x00000001})));
 }
 
 }  // namespace

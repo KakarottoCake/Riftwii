@@ -671,8 +671,11 @@ void UpdateBackdrop(const std::string& id, const std::string& cover_name, bool s
     const std::string key =
         art ? (tile_box ? cover_name : id) + "#box" : (own ? cover_name + "#own" : id) + "#" + std::to_string(fill);
     if (g_backId[g_backCur] != key && still && !id.empty()) {
-        if (g_backPx == nullptr) g_backPx = reinterpret_cast<BackdropPixels*>(skin::Mem2Alloc(2 * sizeof(BackdropPixels)));
-        if (g_backPx != nullptr && (art || cover || (disc && skin::discCase.data))) {
+        // Nothing is made, or allocated for, a backdrop DrawBackdrop won't show.
+        const bool source = art || cover || (disc && skin::discCase.data);
+        if (g_backPx == nullptr && source && !riftwii::wii::MenuTheme().clock_dials)
+            g_backPx = reinterpret_cast<BackdropPixels*>(skin::Mem2Alloc(2 * sizeof(BackdropPixels)));
+        if (g_backPx != nullptr && source) {
             const int next = 1 - g_backCur;
             if (disc)
                 riftwii::make_backdrop(skin::discCase.data, skin::discCase.w, skin::discCase.h, 0, skin::discCase.w,

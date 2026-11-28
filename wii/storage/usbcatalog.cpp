@@ -1229,7 +1229,11 @@ bool slot_title_is_launchable(int slot, std::string& why) {
     // Taken for the check (MEM1 heap) instead of 4 KiB of MEM2 for the whole run.
     std::unique_ptr<tmd_view, void (*)(void*)> g_tmd_view(static_cast<tmd_view*>(memalign(32, kTmdViewBytes)),
                                                          std::free);
-    if (!g_tmd_view) return true;  // no evidence the slot is bad
+    if (!g_tmd_view) {
+        // Not trusted without a look: a ticketed stub would hang the launch.
+        why = "no memory to check its title metadata";
+        return false;
+    }
     std::memset(g_tmd_view.get(), 0, kTmdViewBytes);
     const s32 got = ES_GetTMDView(title, g_tmd_view.get(), size);
     if (got < 0) {

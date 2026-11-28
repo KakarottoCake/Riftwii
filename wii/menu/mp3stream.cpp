@@ -131,9 +131,10 @@ void* StreamThread(void*) {
         }
         buffer ^= 1;
     }
-    // The last two buffers still play: the song ends when they have.
-    const unsigned tail_ms = static_cast<unsigned>(2 * kFrames * 1000 / (g_rate ? g_rate : 48000));
-    for (unsigned waited = 0; waited < tail_ms && g_running.load(); waited += 10) usleep(10000);
+    // The last two buffers still play: the song ends when the mixer has let
+    // go of both (a paused voice keeps them; Mp3Stop ends the wait).
+    while (g_running.load() && (ASND_TestPointer(0, g_state->out[0]) != 0 || ASND_TestPointer(0, g_state->out[1]) != 0))
+        usleep(10000);
     g_ended.store(true, std::memory_order_release);
     return nullptr;
 }

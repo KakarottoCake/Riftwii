@@ -5,6 +5,7 @@
 #include <gccore.h>
 #include <ogc/cache.h>
 
+#include <cstdint>
 #include <cstring>
 
 #include "log.hpp"
@@ -43,11 +44,17 @@ Note* note() { return reinterpret_cast<Note*>(mem::StashArea()); }
 u8* image() { return reinterpret_cast<u8*>(mem::StashArea() + sizeof(Note)); }
 constexpr u32 kAvailable = kStashMaxBytes;
 
+// The linker symbols are separate objects: subtract their addresses as
+// integers, not as pointers.
+u32 Span(const char* start, const char* end) {
+    return static_cast<u32>(reinterpret_cast<std::uintptr_t>(end) - reinterpret_cast<std::uintptr_t>(start));
+}
+
 u32 Mem1Address() {
     const u32 code = (reinterpret_cast<u32>(__bss_end) + 31) & ~31u;
-    const u32 code_bytes = static_cast<u32>(__riftwii_mem2text_end - __riftwii_mem2text_start);
+    const u32 code_bytes = Span(__riftwii_mem2text_start, __riftwii_mem2text_end);
     const u32 read_only_data = (code + code_bytes + 31) & ~31u;
-    const u32 read_only_bytes = static_cast<u32>(__riftwii_mem2rodata_end - __riftwii_mem2rodata_start);
+    const u32 read_only_bytes = Span(__riftwii_mem2rodata_start, __riftwii_mem2rodata_end);
     return (read_only_data + read_only_bytes + 31) & ~31u;
 }
 

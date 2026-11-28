@@ -613,6 +613,7 @@ bool gct_runs_before_start(const std::vector<std::uint8_t>& gct,
     // as the cached one 0x40000000 below it; anything else is no memory,
     // and a write there would fault before the game starts.
     const auto clear = [&](std::uint64_t address, std::uint64_t bytes) {
+        if (bytes == 0) return true;  // writes nothing
         if (address >= 0xC0000000u) address -= 0x40000000u;
         const std::uint64_t last = address + bytes;
         const bool mem1 = address >= 0x80000000u && last <= 0x81800000u;
@@ -838,13 +839,13 @@ bool lines_after(std::uint32_t type, std::uint32_t value, std::size_t& extra) {
     // One line each: writes (00 to 04), conditions (20 to 2E), base and
     // pointer codes (40 to 5E), repeats, gotos and gosubs (60 to 6E),
     // Gecko registers and memory copies (80 to 8E), register conditions
-    // (A0 to AE), branches and switches (C6, CC, CE) and the ends (E0, E2).
+    // (A0 to AE), branches and switches (C6, CC, CE, DE) and the ends (E0, E2).
     if (type <= 0x04) return true;
     if (type >= 0x20 && type <= 0x2E) return true;
     if (type >= 0x40 && type <= 0x6E) return true;
     if (type >= 0x80 && type <= 0x8E) return true;
     if (type >= 0xA0 && type <= 0xAE) return true;
-    if (type == 0xC6 || type == 0xCC || type == 0xCE || type == 0xE0 || type == 0xE2) return true;
+    if (type == 0xC6 || type == 0xCC || type == 0xCE || type == 0xDE || type == 0xE0 || type == 0xE2) return true;
     return false;
 }
 
@@ -858,6 +859,7 @@ bool gct_keeps_clear_of(const std::vector<std::uint8_t>& gct,
     // so nothing wraps round). An uncached address is the same memory as
     // the cached one 0x40000000 below it.
     const auto misses = [&](std::uint64_t address, std::uint64_t bytes) {
+        if (bytes == 0) return true;  // writes nothing
         if (address >= 0xC0000000u && address < 0xE0000000u) address -= 0x40000000u;
         const std::uint64_t last = address + bytes;
         for (const auto& range : keep_out) {
@@ -867,8 +869,21 @@ bool gct_keeps_clear_of(const std::vector<std::uint8_t>& gct,
     };
     // The handler's base address and pointer, both 0x80000000 at the start;
     // unknown once read from memory (where the game's own data is).
-    std::uint64_t ba = 0x80000000u, po = 0x80000000u;
+    // Each holds every value it can have: a set made under a condition the
+    // handler may skip leaves the old value possible too.
+    std::vector<std::uint64_t> bas{0x80000000u}, pos{0x80000000u};
     bool ba_known = true, po_known = true;
+    bool conditional = false;  // after a condition, until an E0
+    const auto assign = [&](std::vector<std::uint64_t>& values, bool& known, std::uint64_t v, bool now_known) {
+        if (!now_known) {
+            known = false;
+        } else if (!conditional) {
+            values.assign(1, v);
+            known = true;
+        } else if (known) {
+            values.push_back(v);
+        }
+    };
     std::size_t at = 8;
     while (at < end) {
         const std::uint32_t first = get32(gct, at);
@@ -894,17 +909,21 @@ bool gct_keeps_clear_of(const std::vector<std::uint8_t>& gct,
             extra = first & 0xFFu;
         } else if (type == 0xD6) {
             extra = 0;
+        } else if (type >= 0x64 && type <= 0x68) {
+            return false;  // a return, a goto or a gosub this doesn't follow
         } else if (!lines_after(type, value, extra)) {
             return false;
         }
         if (extra > lines_left) return false;
+        // The handler branches into these blocks as instructions: one needs
+        // at least one.
+        if ((type == 0xC0 || type == 0xC2 || type == 0xD2 || type == 0xF2 || type == 0xF4) && extra == 0) return false;
         // Where a write of this code lands: through the pointer for the po
         // forms (bit 0x10 below 0x40, and D2, D6, F4), else the base, of
         // which the handler keeps only the top seven bits.
         const bool through_po = (type < 0x40 && (type & 0x10u) != 0) || type == 0xD2 || type == 0xD6 || type == 0xF4;
         const bool known = through_po ? po_known : ba_known;
-        const std::uint64_t address =
-            (through_po ? po : (ba & 0xFE000000u)) + (first & 0x01FFFFFFu);
+        const std::vector<std::uint64_t>& bases = through_po ? pos : bas;
         const std::uint32_t plain = type < 0x40 ? (type & ~0x10u) : type;
         bool writes = true;
         bool word = false;  // written as a word, aligned down as the handler does
@@ -931,38 +950,46 @@ bool gct_keeps_clear_of(const std::vector<std::uint8_t>& gct,
         } else {
             writes = false;
         }
-        if (writes && known && !misses(word ? address & ~std::uint64_t(3) : address, bytes)) return false;
-        // 44 and 4C store the base or the pointer, a word at the base (its
-        // top seven bits, as for a write) plus the value, cut to 32 bits as
-        // the handler's stwx adds them (codehandleronly.s: 440Y0000 and
-        // 4C0Y0000). Only the plain form, the first word's low bits all
-        // zero; the one through the pointer (Y) isn't followed.
-        if ((type == 0x44 || type == 0x4C) && (first & 0x00FFFFFFu) == 0 && ba_known) {
-            const std::uint32_t store = static_cast<std::uint32_t>((ba & 0xFE000000u) + value);
-            if (!misses(store, 4)) return false;
+        if (writes && known) {
+            for (std::uint64_t base : bases) {
+                const std::uint64_t address = (through_po ? base : (base & 0xFE000000u)) + (first & 0x01FFFFFFu);
+                if (!misses(word ? address & ~std::uint64_t(3) : address, bytes)) return false;
+            }
+        }
+        // 44 and 4C store the base or the pointer, a word at the base or the
+        // pointer (Y, the first word's bit 16; the base keeps only its top
+        // seven bits, as for a write) plus the value, cut to 32 bits as the
+        // handler's stwx adds them (codehandleronly.s: 440Y0000, 4C0Y0000).
+        // Not followed when a Gecko register is added (Z, bit 12).
+        if ((type == 0x44 || type == 0x4C) && (first & 0x1000u) == 0) {
+            const bool by_po = (first & 0x10000u) != 0;
+            if (by_po ? po_known : ba_known) {
+                for (std::uint64_t base : by_po ? pos : bas) {
+                    const std::uint32_t store =
+                        static_cast<std::uint32_t>((by_po ? base : (base & 0xFE000000u)) + value);
+                    if (!misses(store, 4)) return false;
+                }
+            }
         }
         // What sets the base or the pointer.
         if (type == 0xE0 || type == 0xE2) {
-            // A nonzero top half sets the base, a nonzero low half the pointer.
-            if ((value >> 16) != 0) {
-                ba = value & 0xFFFF0000u;
-                ba_known = true;
-            }
-            if ((value & 0xFFFFu) != 0) {
-                po = (value & 0xFFFFu) << 16;
-                po_known = true;
-            }
+            // The ends run whatever the conditions were (an E2 may end only
+            // some of them). A nonzero top half sets the base, a nonzero low
+            // half the pointer.
+            const bool still = conditional && type == 0xE2;
+            conditional = false;
+            if ((value >> 16) != 0) assign(bas, ba_known, value & 0xFFFF0000u, true);
+            if ((value & 0xFFFFu) != 0) assign(pos, po_known, (value & 0xFFFFu) << 16, true);
+            conditional = still;
         } else if (type == 0x42 || type == 0x4A) {
             // 42 sets the base, 4A the pointer; to the value when nothing is
             // added to it (the first word's low bits all zero), else to a
             // sum this doesn't follow.
             const bool plain_set = (first & 0x00FFFFFFu) == 0;
             if (type == 0x42) {
-                ba = value;
-                ba_known = plain_set;
+                assign(bas, ba_known, value, plain_set);
             } else {
-                po = value;
-                po_known = plain_set;
+                assign(pos, po_known, value, plain_set);
             }
         } else if (type == 0x40 || type == 0x46) {
             ba_known = false;
@@ -970,6 +997,10 @@ bool gct_keeps_clear_of(const std::vector<std::uint8_t>& gct,
             // F6 points the pointer at what its search found.
             po_known = false;
         }
+        // Conditions the handler may skip the codes after (the 20s and 30s,
+        // A0 to AE, CE and DE).
+        if (plain >= 0x20 && plain <= 0x2E) conditional = true;
+        if ((type >= 0xA0 && type <= 0xAE) || type == 0xCE || type == 0xDE) conditional = true;
         at += (1 + extra) * 8;
     }
     return at == end;

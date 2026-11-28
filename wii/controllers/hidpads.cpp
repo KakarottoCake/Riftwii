@@ -28,6 +28,9 @@ std::atomic<unsigned> g_published_count{0};
 rthid_device g_checked[RTHID_DEVICE_MAX]{};
 unsigned g_checked_count = 0;
 bool g_preloaded = false;
+// Set when a config could not be read for want of memory: not the pad's fault,
+// so the next scan tries it again.
+bool g_config_no_memory = false;
 
 void StoreMapping(const rthid_mapping& mapping) {
     if (g_catalog.count >= RTHID_CONFIG_MAX) return;
@@ -49,7 +52,10 @@ void StoreMapping(const rthid_mapping& mapping) {
 // GUI thread's 24 KiB stack (a preload runs there), and no MEM1 kept for
 // cards with no controller files. False on a read error or no memory.
 bool ReadConfigText(FILE* file, std::vector<char>& text) {
-    if (!try_resize(text, kHidConfigMaxBytes + 1)) return false;
+    if (!try_resize(text, kHidConfigMaxBytes + 1)) {
+        g_config_no_memory = true;
+        return false;
+    }
     const std::size_t size = std::fread(text.data(), 1, text.size(), file);
     text.resize(size);
     return std::ferror(file) == 0;
@@ -143,6 +149,7 @@ void HidPadsRemember(const rthid_device* devices, unsigned count) {
         checked[checked_count++] = devices[i];
         if (attempted || rthid_find(&g_catalog, id)) continue;
         rthid_mapping mapping{};
+        g_config_no_memory = false;
         if (LoadConfig(id, mapping)) {
             if (g_catalog.count == RTHID_CONFIG_MAX) {
                 logf("USB controller %04x:%04x: the limit of %u controller mappings was reached.\n",
@@ -151,6 +158,7 @@ void HidPadsRemember(const rthid_device* devices, unsigned count) {
                 StoreMapping(mapping);
             }
         } else {
+            if (g_config_no_memory) --checked_count;  // not attempted: retry on the next scan
             logf("USB controller %04x:%04x: no usable config; put one in sd:/riftwii/controllers/%04X_%04X.ini.\n",
                  static_cast<unsigned>(id >> 16), static_cast<unsigned>(id & 65535u),
                  static_cast<unsigned>(id >> 16), static_cast<unsigned>(id & 65535u));
