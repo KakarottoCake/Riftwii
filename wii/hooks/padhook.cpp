@@ -1167,6 +1167,33 @@ PackWrites plan_pack_writes(const std::vector<MemoryPatch>& patches, const std::
     constexpr std::uint64_t kMaxWriteLooks = std::uint64_t(1) << 24;
     std::uint64_t write_looks = 0;
     bool overworked = false;
+    // The low-memory globals the handover writes (boot.cpp) go in after this
+    // plan and before the patches: the fixed ones read as the handover leaves
+    // them, both for a disc and a channel; the rest (console type, arenas,
+    // BI2, the launch's place and code) can't be judged here, so a guard
+    // that reads one leaves the plan incomplete (CodeRabbit on #651).
+    struct HandoverWord {
+        std::uint32_t at, value;
+    };
+    static constexpr HandoverWord kHandoverFixed[] = {{0x80000020, 0x0D15EA5E}, {0x80000024, 1},
+                                                      {0x80000028, 0x01800000}, {0x800000EC, 0x81800000},
+                                                      {0x800000F0, 0x01800000}, {0x800000F8, 0x0E7BE2C0},
+                                                      {0x800000FC, 0x2B73A840}};
+    static constexpr std::uint32_t kHandoverUnknown[][2] = {{0x8000002C, 0x80000030}, {0x80000034, 0x80000038},
+                                                            {0x800000F4, 0x800000F8}, {0x80003110, 0x80003114},
+                                                            {0x80003124, 0x8000312C}, {0x80003140, 0x80003144},
+                                                            {0x80003180, 0x8000319C}};
+    bool unjudged = false;
+    // No game's program is loaded over those words: one that is would have
+    // its searches read them as they are before the handover, so its plan
+    // can't be judged (CodeRabbit CLI).
+    for (const CodeRange& r : image) {
+        const std::uint64_t lo = r.address, hi = lo + r.size;
+        if ((lo < 0x80000100u && hi > 0x80000000u) || (lo < 0x800031A0u && hi > 0x80003100u)) {
+            out.incomplete = true;
+            return out;
+        }
+    }
     const auto byte_at = [&](std::uint32_t address, std::uint8_t& value) {
         const std::uint32_t ram_end = address < 0x90000000u ? 0x81800000u : 0x94000000u;
         if (address < 0x80000000u || address >= ram_end) return false;
@@ -1178,9 +1205,25 @@ PackWrites plan_pack_writes(const std::vector<MemoryPatch>& patches, const std::
         // libogc's exception stubs at 0x80001000-0x800012ff are cleared
         // before the patches go in (boot.cpp), so a guard there reads 0.
         value = address - 0x80001000u < 0x300u ? 0 : *reinterpret_cast<const volatile std::uint8_t*>(address);
+        for (const HandoverWord& h : kHandoverFixed) {
+            if (address - h.at < 4u) value = static_cast<std::uint8_t>(h.value >> (8 * (3 - (address - h.at))));
+        }
+        bool unknown = false;
+        for (const auto& range : kHandoverUnknown) {
+            if (address >= range[0] && address < range[1]) unknown = true;
+        }
+        // The pack's writes go in after the handover, so an earlier one over
+        // it settles the byte (CodeRabbit CLI).
         for (const PackWrite& w : out.writes) {  // the latest write over it wins
             const std::vector<std::uint8_t>& bytes = patches[w.patch].value;
-            if (address >= w.at && address - w.at < bytes.size()) value = bytes[address - w.at];
+            if (address >= w.at && address - w.at < bytes.size()) {
+                value = bytes[address - w.at];
+                unknown = false;
+            }
+        }
+        if (unknown) {
+            unjudged = true;
+            return false;
         }
         return true;
     };
@@ -1388,7 +1431,7 @@ PackWrites plan_pack_writes(const std::vector<MemoryPatch>& patches, const std::
             return out;
         }
     }
-    out.incomplete = out.incomplete || overworked;
+    out.incomplete = out.incomplete || overworked || unjudged;
     return out;
 }
 
