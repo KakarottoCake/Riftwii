@@ -112,3 +112,22 @@ int rtnative_port(struct rtnative_port* p, uint32_t high, uint32_t low, uint32_t
     }
     return RTNATIVE_PRESENT | (moved ? RTNATIVE_MOVED : 0);
 }
+
+int rtnative_ask(struct rtnative* n, uint32_t i, uint32_t now, uint32_t ticks_per_ms) {
+    if ((n->high[i] & RTNATIVE_ALWAYS) && !(n->high[i] & RTNATIVE_ERRSTAT)) return 1;
+    /* The wait starts only from a probe that was answered "no controller"
+     * (rtnative_take): one the serial interface was too busy to send is
+     * tried again at the next read (CodeRabbit CLI). */
+    return n->probe_at[i] == 0 || elapsed(now, n->probe_at[i]) >= RTNATIVE_PROBE_MS * ticks_per_ms;
+}
+
+void rtnative_take(struct rtnative* n, uint32_t i, int result, uint32_t high, uint32_t low, uint32_t now) {
+    if (result == RTNATIVE_ANSWERED) {
+        n->high[i] = high;
+        n->low[i] = low;
+    } else if (result == RTNATIVE_NO_ANSWER) {
+        n->high[i] = RTNATIVE_ERRSTAT;
+        n->low[i] = 0;
+        n->probe_at[i] = now | 1u;
+    }
+}

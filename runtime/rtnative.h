@@ -16,14 +16,21 @@
 #define RTNATIVE_PORTS 4u
 #define RTNATIVE_STATUS_BYTES 12u  /* PADStatus: buttons, sticks, triggers, analog A/B, err, pad */
 
-/* Each port's command while polled: read the controller, analog mode 3
- * (sticks, C-stick, both triggers in full), its motor off. */
-#define RTNATIVE_POLL_COMMAND 0x00400300u
-/* The serial interface's polling: every 0xF7 lines, twice a frame, all four
- * channels on (bits 7-4), no copy at the vertical blank (the SDK's NTSC
- * setting, as libogc's PAD_Init leaves it). */
-#define RTNATIVE_SIPOLL 0x00F702F0u
-#define RTNATIVE_SIPOLL_CHANNELS 0x000000F0u  /* the polling's channel bits */
+/* Each channel is asked directly: a transfer, the read command out and
+ * eight bytes back, as libogc's SI_Transfer asks a controller for its type
+ * and origin, and nothing is left to the serial interface's own polling,
+ * which is turned off. Set up three ways, that polling lagged and missed
+ * presses on a tester's Wii every time (29 Nov), while Dolphin polls
+ * whatever it is told, so the difference never showed there. */
+#define RTNATIVE_READ_COMMAND 0x40030000u  /* its three bytes: read, analog mode 3, motor off */
+#define RTNATIVE_SIPOLL_OFF 0x00F70200u     /* the polling's timing (the SDK's NTSC setting), every channel off */
+/* An empty port is asked again after this long, so a controller plugged in
+ * mid-game is found. */
+#define RTNATIVE_PROBE_MS 500u
+/* rtnative_take's result: what the transfer brought. */
+#define RTNATIVE_ANSWERED 1   /* the controller's eight bytes */
+#define RTNATIVE_NO_ANSWER 0  /* no controller in the port */
+#define RTNATIVE_NOT_ASKED (-1) /* busy or no reply in time: the last reading stands */
 
 /* The return value's bits. */
 #define RTNATIVE_PRESENT 1  /* a controller answered: `status` holds its reading */
@@ -42,9 +49,28 @@ struct rtnative_port {
 
 struct rtnative {
     uint32_t on;      /* loader-filled: the game has no PADRead, so the pad code reads the ports */
-    uint32_t polling; /* the serial interface's polling has been set up */
+    uint32_t polling; /* the serial interface's polling has been turned off */
     struct rtnative_port port[RTNATIVE_PORTS];
+    /* Each channel's eight bytes as last brought (0: no controller yet). */
+    uint32_t high[RTNATIVE_PORTS];
+    uint32_t low[RTNATIVE_PORTS];
+    /* When an empty port last answered "no controller" (low bit set), 0: not yet. */
+    uint32_t probe_at[RTNATIVE_PORTS];
+    /* Each port's PADStatus from its last fresh answer (or "no controller"),
+     * given again when a read brings nothing new, so a reading kept from an
+     * earlier transfer never counts as a new one (an X+Y+Start hold's
+     * recentring, the origin's steady readings; CodeRabbit CLI). */
+    uint8_t status[RTNATIVE_PORTS][RTNATIVE_STATUS_BYTES];
+    uint32_t has_status;  /* ports whose `status` is filled, one bit each */
 };
+
+/* Whether channel `i` is asked at this read (`now`): a port with a
+ * controller every read, an empty one every RTNATIVE_PROBE_MS. */
+int rtnative_ask(struct rtnative* n, uint32_t i, uint32_t now, uint32_t ticks_per_ms);
+
+/* Channel `i`'s words after a transfer (`result`, RTNATIVE_ANSWERED with
+ * `high` and `low`), kept in n->high/low for rtnative_port. */
+void rtnative_take(struct rtnative* n, uint32_t i, int result, uint32_t high, uint32_t low, uint32_t now);
 
 /* One port's polled input words (`high`, `low`, its SI input buffer) read at
  * `now` (the time base's low word; `ticks_per_ms` its rate): fills `status`

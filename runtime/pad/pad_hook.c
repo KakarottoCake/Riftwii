@@ -791,39 +791,90 @@ static uint32_t pad_gcwii_own(const struct rt_pad_context* c) {
  * (PADRead and WPADProbe turn them off themselves anyway). */
 /* The Wii's own GameCube ports, read as the SDK's PAD library would, for a
  * game with no PADRead (rtnative.h). The serial interface sits at
- * 0xCD006400 in Wii mode; each channel's output buffer, then its two input
- * words, 12 bytes apart. Its polling is set up once: each channel's command
- * (read, analog mode 3, motor off), the polling on all four, and the
- * output buffers copied out now (the status register's write bit). No
- * interrupt is asked for: the input words are read here, as the crash
- * screen reads port 1's (gc_rt.c). On a Wii U the ports are absent: every
- * channel reports no answer, and nothing is filled. */
+ * 0xCD006400 in Wii mode. Each port is asked directly, one transfer at a
+ * time as libogc's SI_Transfer sends one (__si_transfer and
+ * __si_completetransfer): the channel's old error bits cleared, the read
+ * command in the I/O buffer, the channel and lengths (three bytes out,
+ * eight back) with the start bit in the communication register, then a
+ * wait of well under a millisecond for the start bit to clear, the error
+ * bit checked and the eight bytes taken from the I/O buffer. The serial
+ * interface's own polling is turned off once, so nothing else talks to the
+ * controllers; on a real Wii it lagged and missed presses however it was
+ * set up (29 Nov). No interrupt is asked for. On a Wii U the ports are
+ * absent and this never runs (native.on stays 0). */
 #define PAD_SI_BASE 0xCD006400u
 #define PAD_SI_POLL (PAD_SI_BASE + 0x30u)
+#define PAD_SI_COMCSR (PAD_SI_BASE + 0x34u)
 #define PAD_SI_SR (PAD_SI_BASE + 0x38u)
-#define PAD_SI_SR_WR 0x80000000u
+#define PAD_SI_IOBUF (PAD_SI_BASE + 0x80u)
+#define PAD_SI_COMCSR_TCINT 0x80000000u      /* a transfer finished (written back to clear) */
+#define PAD_SI_COMCSR_COMERR 0x20000000u     /* the transfer failed */
+#define PAD_SI_COMCSR_RDSTINTMSK 0x08000000u /* kept as it is */
+#define PAD_SI_COMCSR_TSTART 0x00000001u
+#define PAD_SI_COMCSR_READ ((3u << 16) | (8u << 8))  /* three bytes out, eight back */
+#define PAD_SI_SR_ERRORS(chan) (0x0F000000u >> (8u * (chan)))
+#define PAD_SI_SR_NO_ANSWER(chan) (0x08000000u >> (8u * (chan)))
+static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t* high, uint32_t* low) {
+    volatile uint32_t* const csr = (volatile uint32_t*)(uintptr_t)PAD_SI_COMCSR;
+    volatile uint32_t* const sr = (volatile uint32_t*)(uintptr_t)PAD_SI_SR;
+    volatile uint32_t* const io = (volatile uint32_t*)(uintptr_t)PAD_SI_IOBUF;
+    uint32_t v, begun, msr;
+    /* The check and the start with interrupts off, as libogc's
+     * __si_transfer does, so nothing else's transfer starts in between
+     * (CodeRabbit CLI). A game with native.on has no PADRead and no other
+     * serial interface code: the pad code is the only one using it. */
+    msr = interrupts_off();
+    if (*csr & PAD_SI_COMCSR_TSTART) {  /* one still running (an earlier one late) */
+        interrupts_restore(msr);
+        return RTNATIVE_NOT_ASKED;
+    }
+    *sr = *sr & PAD_SI_SR_ERRORS(chan);
+    io[0] = RTNATIVE_READ_COMMAND;
+    *csr = (*csr & PAD_SI_COMCSR_RDSTINTMSK) | PAD_SI_COMCSR_TCINT | PAD_SI_COMCSR_READ | (chan << 1) | PAD_SI_COMCSR_TSTART;
+    interrupts_restore(msr);
+    begun = now();
+    while (*csr & PAD_SI_COMCSR_TSTART) {
+        /* A transfer takes a fraction of a millisecond; one still going
+         * after two is left to finish and found at the next read. */
+        if (now() - begun > 2u * c->ticks_per_ms) return RTNATIVE_NOT_ASKED;
+    }
+    v = *csr;
+    *csr = (v & PAD_SI_COMCSR_RDSTINTMSK) | PAD_SI_COMCSR_TCINT;
+    if (v & PAD_SI_COMCSR_COMERR) {
+        const uint32_t errors = *sr & PAD_SI_SR_ERRORS(chan);
+        *sr = errors;
+        return (errors & PAD_SI_SR_NO_ANSWER(chan)) ? RTNATIVE_NO_ANSWER : RTNATIVE_NOT_ASKED;
+    }
+    *high = io[0];
+    *low = io[1];
+    return RTNATIVE_ANSWERED;
+}
+
 static void pad_native_read(struct rt_pad_context* c, struct rtgcwii* w, uint8_t* status) {
     struct rtnative* n = &w->native;
     uint32_t i;
     int moved = 0;
     const uint32_t t = now();
     if (!n->on) return;
-    /* Set up again whenever the polling is found off (the game's own start-up
-     * or a reset may clear it; CodeRabbit CLI). */
-    if (n->polling && (*(volatile uint32_t*)(uintptr_t)PAD_SI_POLL & RTNATIVE_SIPOLL_CHANNELS) != RTNATIVE_SIPOLL_CHANNELS)
-        n->polling = 0;
     if (!n->polling) {
-        for (i = 0; i < RTNATIVE_PORTS; ++i)
-            *(volatile uint32_t*)(uintptr_t)(PAD_SI_BASE + i * 12u) = RTNATIVE_POLL_COMMAND;
-        *(volatile uint32_t*)(uintptr_t)PAD_SI_POLL = RTNATIVE_SIPOLL;
-        *(volatile uint32_t*)(uintptr_t)PAD_SI_SR = PAD_SI_SR_WR;
+        *(volatile uint32_t*)(uintptr_t)PAD_SI_POLL = RTNATIVE_SIPOLL_OFF;
         n->polling = 1;
     }
     for (i = 0; i < RTNATIVE_PORTS && i < GCAD_PORTS; ++i) {
-        const uint32_t high = *(volatile uint32_t*)(uintptr_t)(PAD_SI_BASE + 4u + i * 12u);
-        const uint32_t low = *(volatile uint32_t*)(uintptr_t)(PAD_SI_BASE + 8u + i * 12u);
-        if (rtnative_port(&n->port[i], high, low, t, c->ticks_per_ms, status + i * PAD_STATUS_BYTES) & RTNATIVE_MOVED)
-            moved = 1;
+        uint32_t high = 0, low = 0;
+        int result = RTNATIVE_NOT_ASKED;
+        if (rtnative_ask(n, i, t, c->ticks_per_ms)) result = pad_si_ask(c, i, &high, &low);
+        uint8_t* const out = status + i * PAD_STATUS_BYTES;
+        uint32_t k;
+        rtnative_take(n, i, result, high, low, t);
+        if (result == RTNATIVE_NOT_ASKED && ((n->has_status >> i) & 1u)) {
+            /* Nothing new from this port: its last status again. */
+            for (k = 0; k < RTNATIVE_STATUS_BYTES; ++k) out[k] = n->status[i][k];
+            continue;
+        }
+        if (rtnative_port(&n->port[i], n->high[i], n->low[i], t, c->ticks_per_ms, out) & RTNATIVE_MOVED) moved = 1;
+        for (k = 0; k < RTNATIVE_STATUS_BYTES; ++k) n->status[i][k] = out[k];
+        n->has_status |= 1u << i;
     }
     /* A player on the Wii's own ports keeps the screen lit, as one on the
      * adapter does in pad_on_read. */

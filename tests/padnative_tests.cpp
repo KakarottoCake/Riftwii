@@ -126,12 +126,58 @@ void TestMoved() {
 
 }  // namespace
 
+// A port with a controller is asked at every read; an empty one (or one
+// never asked) every RTNATIVE_PROBE_MS, so a controller plugged in is found.
+void TestAsk() {
+    struct rtnative n;
+    std::memset(&n, 0, sizeof(n));
+    EXPECT_TRUE(rtnative_ask(&n, 0, 10 * kTicksPerMs, kTicksPerMs));   // never asked
+    rtnative_take(&n, 0, RTNATIVE_NO_ANSWER, 0, 0, 10 * kTicksPerMs);
+    EXPECT_FALSE(rtnative_ask(&n, 0, 20 * kTicksPerMs, kTicksPerMs));
+    EXPECT_FALSE(rtnative_ask(&n, 0, (10 + RTNATIVE_PROBE_MS - 1) * kTicksPerMs, kTicksPerMs));
+    EXPECT_TRUE(rtnative_ask(&n, 0, (10 + RTNATIVE_PROBE_MS) * kTicksPerMs, kTicksPerMs));
+    // Too busy to send: tried again at the next read, no wait.
+    rtnative_take(&n, 0, RTNATIVE_NOT_ASKED, 0, 0, (10 + RTNATIVE_PROBE_MS) * kTicksPerMs);
+    EXPECT_TRUE(rtnative_ask(&n, 0, (11 + RTNATIVE_PROBE_MS) * kTicksPerMs, kTicksPerMs));
+    // Answered "no controller" just now: not again until the next probe time.
+    rtnative_take(&n, 0, RTNATIVE_NO_ANSWER, 0, 0, (11 + RTNATIVE_PROBE_MS) * kTicksPerMs);
+    EXPECT_FALSE(rtnative_ask(&n, 0, (20 + RTNATIVE_PROBE_MS) * kTicksPerMs, kTicksPerMs));
+    // A controller answers: asked at every read from then on.
+    rtnative_take(&n, 0, RTNATIVE_ANSWERED, High(0, 128, 128), Low(128, 128, 0, 0), (21 + RTNATIVE_PROBE_MS) * kTicksPerMs);
+    EXPECT_TRUE(rtnative_ask(&n, 0, (22 + RTNATIVE_PROBE_MS) * kTicksPerMs, kTicksPerMs));
+    EXPECT_TRUE(rtnative_ask(&n, 0, (23 + RTNATIVE_PROBE_MS) * kTicksPerMs, kTicksPerMs));
+    // Another port is its own.
+    EXPECT_TRUE(rtnative_ask(&n, 1, (23 + RTNATIVE_PROBE_MS) * kTicksPerMs, kTicksPerMs));
+}
+
+// A port's words after a transfer: an answer kept, no answer as no
+// controller, not asked (busy, or late) the last words standing.
+void TestTake() {
+    struct rtnative n;
+    std::memset(&n, 0, sizeof(n));
+    const std::uint32_t h = High(0x0100, 128, 128), l = Low(128, 128, 0, 0);
+    rtnative_take(&n, 2, RTNATIVE_ANSWERED, h, l, 10 * kTicksPerMs);
+    EXPECT_EQ(n.high[2], h);
+    EXPECT_EQ(n.low[2], l);
+    rtnative_take(&n, 2, RTNATIVE_NOT_ASKED, 0, 0, 20 * kTicksPerMs);
+    EXPECT_EQ(n.high[2], h);
+    EXPECT_EQ(n.low[2], l);
+    rtnative_take(&n, 2, RTNATIVE_NO_ANSWER, 0, 0, 30 * kTicksPerMs);
+    Port port;
+    EXPECT_EQ(port.Read(n.high[2], n.low[2], 30), 0);
+    EXPECT_EQ(port.status[10], 0xFF);
+    // Gone: the port waits for the next probe.
+    EXPECT_FALSE(rtnative_ask(&n, 2, 40 * kTicksPerMs, kTicksPerMs));
+}
+
 int main() {
     TestNoController();
     TestOriginAtRest();
     TestOriginWait();
     TestRecalibrate();
     TestMoved();
+    TestAsk();
+    TestTake();
     if (g_failures == 0) {
         std::cout << "ALL PAD NATIVE TESTS PASSED" << std::endl;
         return 0;
