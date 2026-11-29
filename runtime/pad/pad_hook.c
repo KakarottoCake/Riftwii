@@ -433,8 +433,8 @@ uint32_t pad_on_suspend(struct rt_pad_context* c, uint32_t thread) {
  * sleep, a call from the game's own code, where OSReturnToMenu can take
  * over. The same quiet-save rule as pad_on_sleep's. */
 uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
-    int resident_wrote, quiet;
-    uint32_t resident_last_write, msr, t;
+    int resident_wrote, quiet, from_thread;
+    uint32_t resident_last_write, msr, t, running;
     if (c->leave_asked != RT_PAD_LEAVE_ASKED) return 0;  /* every read: the quick way out */
     /* A fresh sample first, when one is due: a combo let go while the game
      * wasn't polling cancels the ask there (pad_leave_check) before this
@@ -446,9 +446,19 @@ uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
     if (c->gcwii && (msr & 0x8000u) != 0) pad_gcwii_read_pads(c);
     msr = interrupts_off();
     t = now();
+    /* Interrupts off is fine in the thread's own code: Donkey Kong Country
+     * Returns reads its Wii Remotes inside OSDisableInterrupts, and its main
+     * thread never sleeps, so this is its only way back (console 28 Nov). */
+    running = *(volatile uint32_t*)(uintptr_t)0x800000E4u;
+    /* With interrupts off no fresh sample was taken above, so only on a
+     * recent one (at most RT_PAD_LEAVE_SAMPLE_MS old): a combo let go is
+     * seen there and takes the ask back first (CodeRabbit CLI). */
+    from_thread = (msr & 0x8000u) != 0 ||
+                  (rtleave_own_context(running, *(volatile uint32_t*)(uintptr_t)0x800000D4u) &&
+                   rtleave_sample_fresh(t, c->last_pad_read, RT_PAD_LEAVE_SAMPLE_MS * c->ticks_per_ms));
     if (c->leave_asked != RT_PAD_LEAVE_ASKED ||
-        !rtleave_read_leaves(*(volatile uint32_t*)(uintptr_t)0x800000E4u, c->leave_thread, c->leave_asked_at, t,
-                             RT_PAD_LEAVE_FALLBACK_MS * c->ticks_per_ms, (msr & 0x8000u) != 0)) {
+        !rtleave_read_leaves(running, c->leave_thread, c->leave_asked_at, t, RT_PAD_LEAVE_FALLBACK_MS * c->ticks_per_ms,
+                             from_thread)) {
         interrupts_restore(msr);
         return 0;
     }

@@ -218,6 +218,28 @@ void TestReadLeaves() {
     EXPECT_TRUE(rtleave_read_leaves(kMain, kMain, 0xFFFFFF01u, 0x00000200u, kFallback, 1));
 }
 
+// Donkey Kong Country Returns reads its Wii Remotes inside
+// OSDisableInterrupts and its main thread never sleeps (console 28 Nov): a
+// read with interrupts off counts as the thread's own while the current
+// context is the running thread's; an interrupt's callback, run in the
+// handler's own context, never does; no thread, never.
+void TestOwnContext() {
+    const std::uint32_t kMain = 0x805cdbb8u, kHandler = 0x80601234u;
+    EXPECT_TRUE(rtleave_own_context(kMain, kMain));
+    EXPECT_FALSE(rtleave_own_context(kMain, kHandler));
+    EXPECT_FALSE(rtleave_own_context(0, 0));
+    const std::uint32_t kAsked = 1000u | 1u, kFallback = 500u;
+    EXPECT_TRUE(rtleave_read_leaves(kMain, kMain, kAsked, 1500, kFallback, rtleave_own_context(kMain, kMain)));
+    EXPECT_FALSE(rtleave_read_leaves(kMain, kMain, kAsked, 1500, kFallback, rtleave_own_context(kMain, kHandler)));
+    // It can't take a fresh sample with interrupts off: only a recent one
+    // counts (a let-go combo would have taken the ask back there).
+    EXPECT_TRUE(rtleave_sample_fresh(1500, 1460u | 1u, 50));
+    EXPECT_TRUE(rtleave_sample_fresh(1500, 1450u | 1u, 50));
+    EXPECT_FALSE(rtleave_sample_fresh(1500, 1440u | 1u, 50));
+    EXPECT_FALSE(rtleave_sample_fresh(1500, 0, 50));
+    EXPECT_TRUE(rtleave_sample_fresh(0x00000010u, 0xFFFFFFF1u, 50));  // across the time base's wrap
+}
+
 void TestSleepLeaves() {
     const std::uint32_t kMain = 0x8018df78u, kPadThread = 0x80186048u, kOther = 0x80184af0u;
     const std::uint32_t kAsked = 1000u | 1u, kFallback = 500u;
@@ -431,6 +453,7 @@ int main() {
     TestQuietAtLeave();
     TestSleepLeaves();
     TestReadLeaves();
+    TestOwnContext();
     TestPendingSave();
     TestHeldThrough();
     if (g_failures == 0) {

@@ -51,6 +51,9 @@
  * leaves from the sleep of the thread that read the pads instead. Normal
  * games sleep their main thread every frame, so they never get this far. */
 #define RT_PAD_LEAVE_FALLBACK_MS 500u
+/* A KPAD read with interrupts off leaves only on a sample at most this old
+ * (about three frames): it can't take a fresh one (rtleave_sample_fresh). */
+#define RT_PAD_LEAVE_SAMPLE_MS 50u
 
 /* rt_pad_context.flags */
 #define RT_PAD_FLAG_DEMO 1u  /* no adapter needed: the first empty port presses A about once a second (Dolphin tests) */
