@@ -248,6 +248,21 @@ void TestTilt() {
     t += 16;
     rtgcwii_pointing(&w, 0, &f);
     EXPECT_TRUE(f.acc[0] > 0 && f.acc[0] < RTGCWII_TILT_SIN);
+    // Nose dipped (C-stick up): KPAD's acc_vertical turns with it, -z over
+    // acc's length; a roll alone leaves its sin at 0.
+    s[4] = 0;
+    s[5] = 72;
+    rtgcwii_pads(&w, p.s, t);
+    t += 16;
+    rtgcwii_pointing(&w, 0, &f);
+    EXPECT_TRUE(f.vertical[1] <= -RTGCWII_TILT_SIN && f.vertical[1] >= -RTGCWII_TILT_SIN - 1);
+    s[4] = 72;
+    s[5] = 0;
+    rtgcwii_pads(&w, p.s, t);
+    t += 16;
+    rtgcwii_pointing(&w, 0, &f);
+    EXPECT_EQ(f.vertical[1], 0);
+    EXPECT_EQ(f.vertical[0], RTHOME_AXIS_FULL);
     // With the camera on it still tilts (the pointer is the control stick's).
     rtgcwii_camera(&w, 0, 1);
     s[4] = 72;

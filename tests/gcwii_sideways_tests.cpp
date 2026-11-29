@@ -100,11 +100,20 @@ void TestTilt() {
     EXPECT_EQ(f.acc[0], 0);
     EXPECT_EQ(f.acc[1], -RTHOME_AXIS_FULL);
     EXPECT_EQ(f.acc[2], 0);
+    // KPAD's acc_vertical level too (cos 1, sin 0).
+    EXPECT_EQ(f.vertical[0], RTHOME_AXIS_FULL);
+    EXPECT_EQ(f.vertical[1], 0);
     s[4] = 72;  // C-stick full right
     rtgcwii_pads(&w, p.s, 17);
     rtgcwii_sideways(&w, 0, &f);
     EXPECT_EQ(f.acc[0], 0);
     EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);
+    // acc_vertical turns with the tilt, as KPAD works it out from acc:
+    // (sqrt(x^2 + y^2), -z) over acc's length (New Super Mario Bros. Wii's
+    // tilting platforms read it; awesome, console 29 Nov).
+    EXPECT_TRUE(f.vertical[1] >= RTGCWII_TILT_SIN && f.vertical[1] <= RTGCWII_TILT_SIN + 1);
+    EXPECT_TRUE(f.vertical[0] > 0 && f.vertical[0] < RTHOME_AXIS_FULL);
+    EXPECT_TRUE(f.vertical[0] >= -f.acc[1] && f.vertical[0] <= -f.acc[1] + 1);
     EXPECT_TRUE(f.acc[1] < 0);
     const int len2 = f.acc[1] * f.acc[1] + f.acc[2] * f.acc[2];
     EXPECT_TRUE(len2 <= RTHOME_AXIS_FULL * RTHOME_AXIS_FULL && len2 > (RTHOME_AXIS_FULL - 1) * (RTHOME_AXIS_FULL - 1));
@@ -114,6 +123,7 @@ void TestTilt() {
     rtgcwii_pads(&w, p.s, 33);
     rtgcwii_sideways(&w, 0, &f);
     EXPECT_EQ(f.acc[2], RTGCWII_TILT_SIN);
+    EXPECT_TRUE(f.vertical[1] <= -RTGCWII_TILT_SIN && f.vertical[1] >= -RTGCWII_TILT_SIN - 1);
     s[4] = static_cast<std::uint8_t>(-36);  // half left: about half as far
     rtgcwii_pads(&w, p.s, 49);
     rtgcwii_sideways(&w, 0, &f);

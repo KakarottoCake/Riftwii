@@ -257,6 +257,8 @@ void rtshape_rest(struct rtshape_out* out) {
     out->stick[0] = out->stick[1] = 0;
     out->pointer[0] = out->pointer[1] = 0;
     out->pointer_shown = 0;
+    out->vertical[0] = RTHOME_AXIS_FULL;  /* level */
+    out->vertical[1] = 0;
 #ifdef RT_PAD_FORM_POINTING
     out->horizon[0] = RTHOME_AXIS_FULL;  /* level */
     out->horizon[1] = 0;
@@ -299,6 +301,19 @@ static int32_t rtshape_isqrt(int32_t v) {
     return r;
 }
 
+/* KPAD's acc_vertical from the Wii Remote's acc as it stands (the tilt, before
+ * any shake): (sqrt(x^2 + y^2), -z) over acc's length, as the 2007 and later
+ * KPAD works it out (Super Mario Galaxy 2's KPAD, 0x805487b0). Without it a
+ * game that reads acc_vertical sees a level Wii Remote whatever the tilt
+ * (New Super Mario Bros. Wii's tilting platforms; awesome, console 29 Nov). */
+static void rtshape_vertical(struct rtshape_out* out) {
+    const int32_t x = out->acc[0], y = out->acc[1], z = out->acc[2];
+    const int32_t len = rtshape_isqrt(x * x + y * y + z * z);
+    if (len == 0) return;
+    out->vertical[0] = rtshape_isqrt(x * x + y * y) * RTHOME_AXIS_FULL / len;
+    out->vertical[1] = -z * RTHOME_AXIS_FULL / len;
+}
+
 void rtshape_nunchuk(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p, uint32_t now,
                      struct rtshape_out* out) {
     uint32_t shake;
@@ -338,6 +353,7 @@ void rtshape_sideways(const struct rtshape* sh, uint32_t port, const struct rtsr
         s = -p->axes[2] * RTSHAPE_TILT_SIN / RTHOME_AXIS_FULL;
         out->acc[2] = s;
         out->acc[1] = -rtshape_isqrt(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL - s * s);
+        rtshape_vertical(out);
     }
     if (sh->shake[port] == 0 && ((sh->shake_jump >> port) & 1u)) out->acc_speed = RTSHAPE_SHAKE_SPEED;
     if (sh->shake[port] != 0) {
@@ -373,6 +389,7 @@ void rtshape_pointing(const struct rtshape* sh, uint32_t port, const struct rtsr
     out->acc[0] = x;
     out->acc[2] = z;
     out->acc[1] = -rtshape_isqrt(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL - r2);
+    rtshape_vertical(out);
     /* The roll alone (the nose's dip doesn't turn the lights' line): rolled
      * right, the line turns the same way. */
     r = rtshape_isqrt(x * x + out->acc[1] * out->acc[1]);

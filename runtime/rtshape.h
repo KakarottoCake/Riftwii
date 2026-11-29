@@ -89,6 +89,13 @@ struct rtshape_out {
     int32_t fs_acc[3], fs_acc_value, fs_acc_speed;  /* the Nunchuk's */
     int32_t pointer[2];
     int pointer_shown;  /* the game has the camera on, or the C-stick moved it within pointer_show ticks */
+    /* The Wii Remote's tilt as the 2007 and later KPAD reports it beside
+     * acc (KPADStatus' acc_vertical), cos and sin over RTHOME_AXIS_FULL:
+     * KPAD works it out from acc as (sqrt(x^2 + y^2), -z) over acc's length,
+     * so a game that reads it (New Super Mario Bros. Wii's tilting platforms,
+     * Fluidity) sees the tilt acc has. From the tilt alone, not the shake:
+     * KPAD skips samples far from 1 g. Level: (RTHOME_AXIS_FULL, 0). */
+    int32_t vertical[2];
 #ifdef RT_PAD_FORM_POINTING
     /* The pointing form's roll as the camera sees it (KPAD's horizon: the
      * line between the sensor bar's lights), cos and sin over

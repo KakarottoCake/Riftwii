@@ -902,7 +902,16 @@ static void pad_gcwii_status(struct rt_pad_context* c, uint32_t chan, uint8_t* s
     pad_put32(status + PAD_KPAD_HORIZON_X, PAD_FLOAT_ONE);
 #endif
     pad_put32(status + PAD_KPAD_DIST, rtgcwii_float_bits(PAD_DIST_AT_REST));
-    pad_put32(status + PAD_KPAD_VERTICAL_Y, PAD_FLOAT_ONE);
+    if (c->kpad_status_bytes == PAD_KPAD_2006_BYTES) {
+        /* The 2006 status has no acc_vertical (its games read acc: Excite
+         * Truck's steering); its word here stays as before. */
+        pad_put32(status + PAD_KPAD_VERTICAL_Y, PAD_FLOAT_ONE);
+    } else {
+        /* acc_vertical, cos then sin, turning with the tilt (rtshape_vertical):
+         * New Super Mario Bros. Wii's tilting platforms read it, not acc. */
+        pad_put32(status + PAD_KPAD_VERTICAL_Y, rthome_float_bits(f.vertical[0]));
+        pad_put32(status + PAD_KPAD_VERTICAL_Y + 4, rthome_float_bits(f.vertical[1]));
+    }
     /* The camera's format only while the stand-in is on there, as the
      * unified report has it (a HOME claim kept after its GameCube controller
      * left; CodeRabbit, fork #23). */
