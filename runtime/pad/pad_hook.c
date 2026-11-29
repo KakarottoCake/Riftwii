@@ -879,6 +879,10 @@ static void pad_gcwii_camera_now(struct rt_pad_context* c, uint32_t chan) {
     /* KPAD's camera switch not found, or this channel's isn't in RAM: a
      * pointing game wants its pointer, so the camera counts as on. */
     rtgcwii_camera(w, chan, 1u);
+#else
+    /* No switch to read: the WPAD format the game asked for decides, as in
+     * a WPAD report (CodeRabbit on #616). */
+    if (chan < RTGCWII_CHANNELS) rtgcwii_camera(w, chan, rtdeliver_format_has_camera(w->format[chan]));
 #endif
 }
 
