@@ -407,8 +407,12 @@ void test_keeps_clear_of() {
     EXPECT_TRUE(clear(gct({0xDE000000, 0x80000000, 0x04001000, 0x00000001, 0xE0000000, 0x00000000})));
     // An execute block needs an instruction.
     EXPECT_FALSE(clear(gct({0xC0000000, 0x00000000, 0x04001000, 0x00000001})));
-    // 4401 stores through the pointer: a pointer set into MEM2 is held back.
-    EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0x44010000, 0x00000000})));
+    // 5400 stores through the pointer: a pointer set into MEM2 is held back.
+    EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0x54000000, 0x00000000})));
+    EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0x5C000000, 0x00000000})));
+    // 4401 still stores at the base (Y doesn't pick the register): the pointer is no matter.
+    EXPECT_TRUE(clear(gct({0xE0000000, 0x00009080, 0x44010000, 0x00000000})));
+    EXPECT_FALSE(clear(gct({0xE0000000, 0x90000000, 0x44010000, 0x00900000})));
     // A conditional 4A leaves the old pointer possible: held back.
     EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0x28000000, 0x00000000, 0x4A000000, 0x80000000, 0xE0000000,
                             0x00000000, 0x14000010, 0x00000001})));

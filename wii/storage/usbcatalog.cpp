@@ -1208,6 +1208,10 @@ bool post_reload_failure(const char* log_path, std::string& error) {
 // console. Only positive evidence of a bad slot rejects it.
 constexpr std::size_t kTmdViewBytes = ((4096 + sizeof(tmd_view)) / sizeof(tmd_view)) * sizeof(tmd_view);
 
+// Set when a slot check could not allocate its TMD buffer: the slot is then
+// unknown, not absent. readiness_slots clears it, the scans read it.
+static bool g_slot_check_no_memory = false;
+
 bool slot_title_is_launchable(int slot, std::string& why) {
     const u64 title = 0x100000000ull | static_cast<u64>(slot);
     u32 views = 0;
@@ -1232,6 +1236,7 @@ bool slot_title_is_launchable(int slot, std::string& why) {
     if (!g_tmd_view) {
         // Not trusted without a look: a ticketed stub would hang the launch.
         why = "no memory to check its title metadata";
+        g_slot_check_no_memory = true;
         return false;
     }
     std::memset(g_tmd_view.get(), 0, kTmdViewBytes);
@@ -2331,6 +2336,7 @@ bool wait_for_usb_drive(int seconds) {
 // image games could not boot. For the SD card's scan, only the extras
 // an SD game falls back to (bases 56-60) count.
 static std::vector<CiosSlotState> readiness_slots(bool sd_card) {
+    g_slot_check_no_memory = false;
     std::vector<CiosSlotState> slots = {{249, slot_has_ticket(249)}, {250, slot_has_ticket(250)},
                                         {251, slot_has_ticket(251)}};
     for (const D2xSlot& d2x : d2x_slots()) {
@@ -2415,7 +2421,9 @@ bool scan_usb_games(ImageCatalog& out, std::string& error) {
         const std::vector<CiosSlotState> slots = readiness_slots(every_game_reads_sd);
         out.cios = cios_readiness(slots.data(), slots.size());
         if (out.cios == CiosReadiness::Missing)
-            logf("USB games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
+            logf(g_slot_check_no_memory
+                     ? "USB: could not check the cIOS slots: out of memory.\n"
+                     : "USB games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
     }
     error.clear(); return true;
 }
@@ -2466,7 +2474,9 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
         const std::vector<CiosSlotState> slots = readiness_slots(true);
         out.cios = cios_readiness(slots.data(), slots.size());
         if (out.cios == CiosReadiness::Missing)
-            logf("SD games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
+            logf(g_slot_check_no_memory
+                     ? "SD: could not check the cIOS slots: out of memory.\n"
+                     : "SD games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
     }
     error.clear(); return true;
 }

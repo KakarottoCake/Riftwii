@@ -956,13 +956,14 @@ bool gct_keeps_clear_of(const std::vector<std::uint8_t>& gct,
                 if (!misses(word ? address & ~std::uint64_t(3) : address, bytes)) return false;
             }
         }
-        // 44 and 4C store the base or the pointer, a word at the base or the
-        // pointer (Y, the first word's bit 16; the base keeps only its top
-        // seven bits, as for a write) plus the value, cut to 32 bits as the
-        // handler's stwx adds them (codehandleronly.s: 440Y0000, 4C0Y0000).
-        // Not followed when a Gecko register is added (Z, bit 12).
-        if ((type == 0x44 || type == 0x4C) && (first & 0x1000u) == 0) {
-            const bool by_po = (first & 0x10000u) != 0;
+        // 44 and 4C store the base or the pointer, 54 and 5C the same through
+        // the pointer: a word at the base (top seven bits, as for a write) or,
+        // when the type's pointer bit (0x10) is set, the pointer, plus the
+        // value, cut to 32 bits as the handler's stwx adds them. Y (bit 16)
+        // doesn't pick the register. Not followed when a Gecko register is
+        // added (Z, bit 12).
+        if ((type == 0x44 || type == 0x4C || type == 0x54 || type == 0x5C) && (first & 0x1000u) == 0) {
+            const bool by_po = (type & 0x10) != 0;
             if (by_po ? po_known : ba_known) {
                 for (std::uint64_t base : by_po ? pos : bas) {
                     const std::uint32_t store =
