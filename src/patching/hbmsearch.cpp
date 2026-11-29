@@ -907,6 +907,62 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
     return 0;
 }
 
+// Whether HBMCalc itself returns the button the menu ended on: after its
+// one call (into the menu), `li r3,-1` for a menu still running and a
+// load into r3 from the menu object (`lwz r3,d(r3)`: the button, once its
+// state says it ended), before its `blr` (the 2007 C++ HOME Menu: Wii
+// Sports, Wii Play, Wario Land: Shake It!, Mario Super Sluggers, Donkey
+// Kong Barrel Blast, all the same ten instructions). Once both have come,
+// nothing else may write r3 before the `blr`, so what HBMCalc returns is
+// one of those two (CodeRabbit CLI); the menu's pointer loaded into r3
+// before them (to test its state) is fine.
+static bool writes_r3(std::uint32_t insn) {
+    const std::uint32_t op = opcode(insn);
+    const std::uint32_t d = reg_d(insn), a = (insn >> 16) & 31u;
+    switch (op) {
+    case 7: case 8: case 12: case 13: case 14: case 15:  // mulli, subfic, addic(.), addi, addis
+    case 32: case 33: case 34: case 35: case 40: case 41: case 42: case 43:  // the loads
+        return d == 3;
+    case 24: case 25: case 26: case 27: case 28: case 29:  // ori, oris, xori, xoris, andi., andis. (into rA)
+    case 21: case 23:  // rlwinm, rlwnm (into rA)
+        return a == 3;
+    case 31: {
+        const std::uint32_t xo = (insn >> 1) & 1023u;
+        if (xo == 444 || xo == 28 || xo == 60 || xo == 124 || xo == 316 || xo == 412 || xo == 476 ||
+            xo == 24 || xo == 536 || xo == 792 || xo == 824 || xo == 26 || xo == 922 || xo == 954)
+            return a == 3;  // or (mr), and, andc, nor, xor, orc, nand, shifts, cntlzw, extsh, extsb: into rA
+        const bool store = xo == 151 || xo == 183 || xo == 215 || xo == 247 || xo == 407 || xo == 439 ||
+                           xo == 662 || xo == 918 || xo == 150;
+        return !store && d == 3;
+    }
+    default:
+        return false;
+    }
+}
+
+static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc) {
+    constexpr std::uint32_t kLiR3MinusOne = 0x3860FFFFu;
+    unsigned calls = 0;
+    bool minus_one = false, loads_button = false, written_after = false, ended = false;
+    each_word(text, calc, 40, [&](std::uint32_t, std::uint32_t w) {
+        if (ended) return true;
+        if (is_call(w)) {
+            ++calls;
+            minus_one = loads_button = written_after = false;  // only what follows the last call counts
+        } else if (w == kLiR3MinusOne) {
+            minus_one = true;
+        } else if (opcode(w) == 32 && reg_d(w) == 3 && reg_a(w) == 3) {
+            loads_button = true;
+        } else if (w == kBlr) {
+            ended = true;
+        } else if (minus_one && loads_button && writes_r3(w)) {
+            written_after = true;
+        }
+        return true;
+    });
+    return ended && calls == 1 && minus_one && loads_button && !written_after;
+}
+
 HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::vector<CodeRange>& sections,
                                 std::uint32_t small_data_base) {
     static const char kBanner[] = "<< RVL_SDK - HBM";
@@ -1000,7 +1056,9 @@ HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::v
         const std::uint32_t candidate = next_function(text, draw, 256);
         if (looks_like_select(text, candidate)) select = candidate;
     }
-    return HbmFunctions{init, calc, select};
+    HbmFunctions found{init, calc, select};
+    if (select == 0) found.calc_selects = calc_returns_select(text, calc);
+    return found;
 }
 
 }  // namespace riftwii

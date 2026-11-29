@@ -216,6 +216,10 @@ struct rt_pad_context {
      * Independent of home_on: a game that can't take the HOME Menu's
      * stand-in may still take this one. */
     uint32_t gcwii;
+    /* No HBMGetSelectBtnNum to hook: HBMCalc returns the button the menu
+     * ended on itself (the 2007 C++ HOME Menu: Wii Sports, Wii Play), so
+     * HBMCalc's hook passes its answer on (pad_on_menu_result). Loader-filled. */
+    uint32_t home_calc_selects;
 };
 
 #ifdef RT_TARGET_PPC

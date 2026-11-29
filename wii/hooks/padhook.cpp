@@ -931,7 +931,9 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
                                : old_kpad && !takes_old_kpad    ? "a KPAD read for Classic Controllers (the 2006 KPAD's)"
                                : probe == 0                     ? "WPADProbe"
                                                                 : nullptr;
-    const char* missing_menu = hbm.calc == 0 ? "HBMCalc" : hbm.select == 0 ? "HBMGetSelectBtnNum" : nullptr;
+    const char* missing_menu = hbm.calc == 0                          ? "HBMCalc"
+                               : hbm.select == 0 && !hbm.calc_selects ? "HBMGetSelectBtnNum"
+                                                                      : nullptr;
     // GameCube controllers as Classic Controllers need only the KPAD read
     // and WPADProbe: without the HOME Menu's functions (Donkey Kong Country
     // Returns' HBMCalc isn't found) they still go in, and the combo stays
@@ -999,10 +1001,14 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     } else {
         out.hbm_calc = hbm.calc;
         out.hbm_select = hbm.select;
+        out.hbm_calc_selects = hbm.calc_selects;
         logf("GameCube adapter: the HOME Menu by the controller: the KPAD read at 0x%08x (%u-byte statuses%s), "
              "WPADProbe at 0x%08x, HBMCalc at 0x%08x, HBMGetSelectBtnNum at 0x%08x\n",
              kpad.address, kpad.status_bytes, kpad.takes_error ? ", with the error's address" : "", probe, hbm.calc,
              hbm.select);
+        if (hbm.calc_selects)
+            logf("GameCube adapter: no HBMGetSelectBtnNum in this game: HBMCalc returns the button the HOME Menu "
+                 "ended on itself, so its hook takes it there\n");
     }
     // Optional, for the Wii Remote + Nunchuk form: KPAD's camera switch,
     // which a game turns on for its pointer menus, shows the stand-in's
@@ -2368,7 +2374,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
 // read and WPADProbe, which are among them).
 bool wants_home_build(const PadHook& out, bool code_build) {
     return !code_build && out.kpad_read != 0 && out.wpad_probe != 0 &&
-           ((out.hbm_calc != 0 && out.hbm_select != 0) || out.standin);
+           ((out.hbm_calc != 0 && (out.hbm_select != 0 || out.hbm_calc_selects)) || out.standin);
 }
 
 }  // namespace
@@ -2864,7 +2870,8 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // The HOME Menu needs all four of its hooks: without one, none goes in
     // and the combo stays the way back (find_home_menu says why
     // HBMGetSelectBtnNum is one of them).
-    bool home = hook.kpad_read != 0 && hook.wpad_probe != 0 && hook.hbm_calc != 0 && hook.hbm_select != 0;
+    bool home = hook.kpad_read != 0 && hook.wpad_probe != 0 && hook.hbm_calc != 0 &&
+                (hook.hbm_select != 0 || hook.hbm_calc_selects);
     // GameCube controllers as Classic Controllers: the KPAD read's and
     // WPADProbe's hooks alone, with or without the HOME Menu's.
     bool standin_reads = hook.standin && hook.kpad_read != 0 && hook.wpad_probe != 0;
@@ -3127,6 +3134,8 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         DCFlushRange(state, sizeof(*state));
     }
     ctx->home_on = home && !hook.home_combo_off ? 1u : 0u;
+    // The 2007 C++ HOME Menu: HBMCalc's own answer is the button.
+    ctx->home_calc_selects = home && hook.hbm_calc_selects ? 1u : 0u;
     DCFlushRange(ctx, context_bytes(kind));
     logf("GameCube adapter: hooked%s\n", motor_site.function == 0 ? " (PADRead only)" : "");
     if (ctx->gcwii != 0) {

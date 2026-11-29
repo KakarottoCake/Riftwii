@@ -49,6 +49,7 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
 int32_t pad_replay_probe(int32_t chan, uint32_t* type);
 void pad_on_menu(struct rt_pad_context* c);
 int32_t pad_on_select(struct rt_pad_context* c, int32_t result);
+int32_t pad_on_menu_result(struct rt_pad_context* c, int32_t result);
 void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int32_t count);
 #ifdef RT_PAD_STANDIN
 int32_t pad_info_first(struct rt_pad_context* c, int32_t chan);
@@ -1362,6 +1363,14 @@ void pad_on_menu(struct rt_pad_context* c) {
     const uint32_t msr = interrupts_off();
     if (c->home_on) rthome_menu_frame(&c->home, now());
     interrupts_restore(msr);
+}
+
+/* HBMCalc's answer, passed back as it was: where it's the button the menu
+ * ended on (home_calc_selects: no HBMGetSelectBtnNum in the game), noted as
+ * that function's would be. */
+int32_t pad_on_menu_result(struct rt_pad_context* c, int32_t result) {
+    if (c->home_calc_selects) return pad_on_select(c, result);
+    return result;
 }
 
 /* HBMGetSelectBtnNum: the game asks which button its menu ended on (-1:

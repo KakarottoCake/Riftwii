@@ -322,8 +322,10 @@ pad_hook_probe:
     blr
 
 /* HBMCalc(controller data), once a frame while the HOME Menu is open:
- * pad_on_menu(ctx) notes it, then HBMCalc runs from its first word, as if
- * called directly. Frame: 8 r3, 12 r4. */
+ * pad_on_menu(ctx) notes it, then HBMCalc runs from its first word, then
+ * pad_on_menu_result(ctx, its answer) passes the answer back (and, in a
+ * game whose HBMCalc returns the button the menu ended on, notes it as
+ * HBMGetSelectBtnNum's would be). Frame: 8 r3, 12 r4. */
     .globl pad_hook_menu
 pad_hook_menu:
     stwu 1, -0x20(1)
@@ -337,10 +339,16 @@ pad_hook_menu:
     bl pad_on_menu
     lwz 3, 0x08(1)
     lwz 4, 0x0C(1)
+    bl pad_replay_menu
+    mr 4, 3
+    bl 19f
+19: mflr 3
+    addi 3, 3, pad_context_data - 19b
+    bl pad_on_menu_result
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
-    b pad_replay_menu
+    blr
 
 /* int HBMGetSelectBtnNum(void): the original first, then
  * pad_on_select(ctx, its result) notes the button the menu ends on and
