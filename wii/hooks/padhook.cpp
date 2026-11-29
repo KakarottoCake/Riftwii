@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "boot.hpp"
 #include "hidsession.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
@@ -1778,8 +1779,8 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         why = "this game has no GameCube controller support (no PADRead)";
         return false;
     }
-    // (With no PADRead and no adapter nothing reads the Wii's own GameCube
-    // ports, unless a pack's search patch adds one: decided below, once the
+    // (With no PADRead the pad code reads the Wii's own GameCube ports
+    // itself, unless a pack's search patch adds one: decided below, once the
     // pack's writes are planned; CodeRabbit, fork #25.)
     if (pad.read == 0) {
         // GameCube controllers as Classic Controllers: the hook reads the
@@ -1792,9 +1793,8 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         std::vector<CodeRange> view;
         pad.idle_reset =
             code_with_patches(text, patched, view) ? find_wii_remote_idle_reset(view, find_wpad_probe(view)) : 0;
-        if (usb)
-            logf("GameCube adapter: no PADRead in this game; the hook reads the GameCube controllers itself for "
-                 "their stand-in\n");
+        logf("GameCube adapter: no PADRead in this game; the hook reads the GameCube controllers itself for "
+             "their stand-in, on the adapter and on the Wii's own ports\n");
     }
     out.read = pad.read;
     out.read_in_patch = from_patch;
@@ -2026,15 +2026,10 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         logf("GameCube adapter: a pack reads the GameCube controller ports itself, which the adapter and USB pads "
              "don't answer; the GameCube controllers' stand-in keeps the controls for this launch\n");
     }
-    // The Wii's own ports are read only through a PADRead (the game's, or
-    // one a pack's patch adds, plain or search): with none and no adapter,
-    // nothing could read a GameCube controller. Asked after the pack's own
-    // code is decided, so a pack that reads the ports itself still has its
-    // launch note (CodeRabbit on #650).
-    if (pad.read == 0 && !usb && standin) {
-        why = "this game has no GameCube controller code, and with no adapter nothing reads the Wii's own GameCube ports";
-        return false;
-    }
+    // With no PADRead (the game's, or one a pack's patch adds) the pad code
+    // reads the Wii's own ports itself (rtnative.h), so the stand-in goes in
+    // with no adapter too: a real Wii's GameCube controllers play every game
+    // the stand-in can (Grant, console 28 Nov).
     // No PADRead and the stand-in off for the pack: nothing to hook, so no
     // adapter handle is taken (the caller starts the game without one).
     if (pad.read == 0 && !standin) {
@@ -2733,6 +2728,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->wpad_ext_table = out.wpad_ext_table;
         state->wpad_ext_offset = out.wpad_ext_offset;
         state->info_answers = out.info_answers;
+        // No PADRead to read the Wii's own ports: the pad code does, on a
+        // Wii (a Wii U has no GameCube ports, so its serial interface is left
+        // alone).
+        state->native.on = out.read == 0 && !is_wii_u() ? 1u : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;

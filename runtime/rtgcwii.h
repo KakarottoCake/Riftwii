@@ -25,6 +25,7 @@
 #include "rtsrc.h"
 #include "rtshape.h"
 #include "rtdeliver.h"
+#include "rtnative.h"
 
 #define RTGCWII_CHANNELS 4u
 #define RTGCWII_PAD_BYTES 12u
@@ -87,6 +88,9 @@ struct rtgcwii {
      * one (just before the connect callback's), 0: none. Told the stand-in's
      * attachment after its "connected" (pad_tell_extension). Loader-filled. */
     uint32_t wpad_ext_table, wpad_ext_offset;
+    /* The Wii's own GameCube ports in a game with no PADRead: the pad code
+     * polls them itself (rtnative.h; `native.on` loader-filled). */
+    struct rtnative native;
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game

@@ -12,6 +12,7 @@
 #endif
 #include "rthome.h"
 #include "rtsiprobe.h"
+#include "rtnative.h"
 
 /* Built twice (Makefile.runtime): with the HOME Menu by the controller
  * (#387), for ordinary Wii games; and with RT_PAD_NO_HOME, without it and
@@ -787,6 +788,43 @@ static uint32_t pad_gcwii_own(const struct rt_pad_context* c) {
  * the game's sleeps (pad_on_sleep). Interrupts as the caller had them: on
  * at a KPAD read or WPADProbe, off at the sleep VIWaitForRetrace makes
  * (PADRead and WPADProbe turn them off themselves anyway). */
+/* The Wii's own GameCube ports, read as the SDK's PAD library would, for a
+ * game with no PADRead (rtnative.h). The serial interface sits at
+ * 0xCD006400 in Wii mode; each channel's output buffer, then its two input
+ * words, 12 bytes apart. Its polling is set up once: each channel's command
+ * (read, analog mode 3, motor off), the polling on all four, and the
+ * output buffers copied out now (the status register's write bit). No
+ * interrupt is asked for: the input words are read here, as the crash
+ * screen reads port 1's (gc_rt.c). On a Wii U the ports are absent: every
+ * channel reports no answer, and nothing is filled. */
+#define PAD_SI_BASE 0xCD006400u
+#define PAD_SI_POLL (PAD_SI_BASE + 0x30u)
+#define PAD_SI_SR (PAD_SI_BASE + 0x38u)
+#define PAD_SI_SR_WR 0x80000000u
+static void pad_native_read(struct rt_pad_context* c, struct rtgcwii* w, uint8_t* status) {
+    struct rtnative* n = &w->native;
+    uint32_t i;
+    int moved = 0;
+    const uint32_t t = now();
+    if (!n->on) return;
+    if (!n->polling) {
+        for (i = 0; i < RTNATIVE_PORTS; ++i)
+            *(volatile uint32_t*)(uintptr_t)(PAD_SI_BASE + i * 12u) = RTNATIVE_POLL_COMMAND;
+        *(volatile uint32_t*)(uintptr_t)PAD_SI_POLL = RTNATIVE_SIPOLL;
+        *(volatile uint32_t*)(uintptr_t)PAD_SI_SR = PAD_SI_SR_WR;
+        n->polling = 1;
+    }
+    for (i = 0; i < RTNATIVE_PORTS && i < GCAD_PORTS; ++i) {
+        const uint32_t high = *(volatile uint32_t*)(uintptr_t)(PAD_SI_BASE + 4u + i * 12u);
+        const uint32_t low = *(volatile uint32_t*)(uintptr_t)(PAD_SI_BASE + 8u + i * 12u);
+        if (rtnative_port(&n->port[i], high, low, t, c->ticks_per_ms, status + i * PAD_STATUS_BYTES) & RTNATIVE_MOVED)
+            moved = 1;
+    }
+    /* A player on the Wii's own ports keeps the screen lit, as one on the
+     * adapter does in pad_on_read. */
+    if (moved) keep_screen_lit(c);
+}
+
 static void pad_gcwii_read_pads(struct rt_pad_context* c) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr, i;
@@ -831,11 +869,13 @@ static void pad_gcwii_read_pads(struct rt_pad_context* c) {
         ((uint32_t(*)(uint8_t*))(uintptr_t)c->pad_read)(c->pad_scratch);
     } else {
         /* A game with no PADRead at all (#587's question 4: LEGO Star Wars
-         * III, Batman): the hook's own side is run as if PADRead had found
-         * no controller in any of the console's ports, and the adapter
-         * fills them as it would. */
+         * III, Batman): the hook's own side is run as PADRead would be, the
+         * Wii's own ports read by the pad code itself (pad_native_read: no
+         * controller in any of them on a Wii U), and the adapter fills the
+         * ports with none as it would. */
         for (i = 0; i < sizeof(c->pad_scratch); ++i) c->pad_scratch[i] = 0;
         for (i = 0; i < GCAD_PORTS; ++i) c->pad_scratch[i * PAD_STATUS_BYTES + 10] = 0xFF;  /* no controller */
+        pad_native_read(c, w, c->pad_scratch);
         (void)pad_on_read(c, c->pad_scratch, 0);
     }
     w->reading = 0;
