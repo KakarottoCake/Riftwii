@@ -282,7 +282,7 @@ void TestShake() {
     // Still held: the swing moves on down its ramp, not stuck at the peak
     // (CodeRabbit on #650).
     rtgcwii_pads(&w, p.s, 81);
-    rtgcwii_sideways(&w, 0, &f);
+    rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc[0], -RTGCWII_SHAKE_G * 5 / 6);
 }
 
