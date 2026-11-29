@@ -1978,6 +1978,9 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
                                                  wpad_read_hooked, program_from_pack);
     const bool pack_ports =
         standin && !pack_reads_pad && !program_pad && !too_many && !pack_wraps && pack_reads_gc_ports(all_spans);
+    // A pack that reads the Wii's own ports itself has them: the pad code
+    // doesn't read them too, or one press would count twice (CodeRabbit CLI).
+    out.pack_reads_ports = pack_ports;
     // With no USB controller wanted (the Wii's own ports only), a pack that
     // reads the ports itself has its GameCube controllers already, so the
     // stand-in steps aside then too (CodeRabbit on #650). With the adapter
@@ -2730,8 +2733,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->info_answers = out.info_answers;
         // No PADRead to read the Wii's own ports: the pad code does, on a
         // Wii (a Wii U has no GameCube ports, so its serial interface is left
-        // alone).
-        state->native.on = out.read == 0 && !is_wii_u() ? 1u : 0u;
+        // alone), unless a pack reads them itself.
+        state->native.on = out.read == 0 && !out.pack_reads_ports && !is_wii_u() ? 1u : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;

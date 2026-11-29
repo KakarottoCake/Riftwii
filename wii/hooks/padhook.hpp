@@ -154,6 +154,7 @@ struct PadHook {
     // itself, once RiftWii routes the adapter into it (not yet: until then
     // the stand-in keeps the controls, find_pad_functions).
     bool standin_inputless = false;
+    bool pack_reads_ports = false;  // a pack reads the Wii's own GameCube ports itself: the pad code leaves them to it
     // ...or a pointing Wii Remote (RT_PAD_FORM_POINTING).
     bool standin_pointing = false;
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on

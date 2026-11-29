@@ -807,6 +807,10 @@ static void pad_native_read(struct rt_pad_context* c, struct rtgcwii* w, uint8_t
     int moved = 0;
     const uint32_t t = now();
     if (!n->on) return;
+    /* Set up again whenever the polling is found off (the game's own start-up
+     * or a reset may clear it; CodeRabbit CLI). */
+    if (n->polling && (*(volatile uint32_t*)(uintptr_t)PAD_SI_POLL & RTNATIVE_SIPOLL_CHANNELS) != RTNATIVE_SIPOLL_CHANNELS)
+        n->polling = 0;
     if (!n->polling) {
         for (i = 0; i < RTNATIVE_PORTS; ++i)
             *(volatile uint32_t*)(uintptr_t)(PAD_SI_BASE + i * 12u) = RTNATIVE_POLL_COMMAND;

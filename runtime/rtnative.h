@@ -23,6 +23,7 @@
  * channels on (bits 7-4), no copy at the vertical blank (the SDK's NTSC
  * setting, as libogc's PAD_Init leaves it). */
 #define RTNATIVE_SIPOLL 0x00F702F0u
+#define RTNATIVE_SIPOLL_CHANNELS 0x000000F0u  /* the polling's channel bits */
 
 /* The return value's bits. */
 #define RTNATIVE_PRESENT 1  /* a controller answered: `status` holds its reading */
