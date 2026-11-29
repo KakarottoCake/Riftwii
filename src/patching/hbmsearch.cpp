@@ -912,19 +912,19 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
 // load into r3 from the menu object (`lwz r3,d(r3)`: the button, once its
 // state says it ended), before its `blr` (the 2007 C++ HOME Menu: Wii
 // Sports, Wii Play, Wario Land: Shake It!, Mario Super Sluggers, Donkey
-// Kong Barrel Blast, all the same ten instructions). Once both have come,
-// nothing else may write r3 before the `blr`, so what HBMCalc returns is
-// one of those two (CodeRabbit CLI); the menu's pointer loaded into r3
-// before them (to test its state) is fine.
+// Kong Barrel Blast, all the same ten instructions), matched exactly. Only
+// the epilogue may follow, and nothing there may write r3 (writes_r3).
 static bool writes_r3(std::uint32_t insn) {
     const std::uint32_t op = opcode(insn);
     const std::uint32_t d = reg_d(insn), a = (insn >> 16) & 31u;
     switch (op) {
+    case 46:  // lmw rD: rD through r31
+        return d <= 3;
     case 7: case 8: case 12: case 13: case 14: case 15:  // mulli, subfic, addic(.), addi, addis
     case 32: case 33: case 34: case 35: case 40: case 41: case 42: case 43:  // the loads
         return d == 3;
     case 24: case 25: case 26: case 27: case 28: case 29:  // ori, oris, xori, xoris, andi., andis. (into rA)
-    case 21: case 23:  // rlwinm, rlwnm (into rA)
+    case 20: case 21: case 23:  // rlwimi, rlwinm, rlwnm (into rA)
         return a == 3;
     case 31: {
         const std::uint32_t xo = (insn >> 1) & 1023u;
@@ -941,26 +941,41 @@ static bool writes_r3(std::uint32_t insn) {
 }
 
 static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc) {
-    constexpr std::uint32_t kLiR3MinusOne = 0x3860FFFFu;
+    // After its one call, exactly the five games' tail: the menu's pointer
+    // back into r3 (`lwz r3,d(rX)`), then its state tested and either -1 or
+    // the button returned, then only the epilogue to the `blr` (nothing
+    // more writes r3). Nothing looser is taken (CodeRabbit CLI).
+    static const std::uint32_t kTail[] = {
+        0x80030010u,  // lwz r0,16(r3): the menu's state
+        0x2C000012u,  // cmpwi r0,18: ended?
+        0x4182000Cu,  // beq: to the button
+        0x3860FFFFu,  // li r3,-1: still running
+        0x48000008u,  // b: to the epilogue
+        0x806300B0u,  // lwz r3,176(r3): the button
+    };
+    std::uint32_t call = 0;
     unsigned calls = 0;
-    bool minus_one = false, loads_button = false, written_after = false, ended = false;
-    each_word(text, calc, 40, [&](std::uint32_t, std::uint32_t w) {
-        if (ended) return true;
+    each_word(text, calc, 40, [&](std::uint32_t at, std::uint32_t w) {
         if (is_call(w)) {
+            call = at;
             ++calls;
-            minus_one = loads_button = written_after = false;  // only what follows the last call counts
-        } else if (w == kLiR3MinusOne) {
-            minus_one = true;
-        } else if (opcode(w) == 32 && reg_d(w) == 3 && reg_a(w) == 3) {
-            loads_button = true;
-        } else if (w == kBlr) {
-            ended = true;
-        } else if (minus_one && loads_button && writes_r3(w)) {
-            written_after = true;
         }
         return true;
     });
-    return ended && calls == 1 && minus_one && loads_button && !written_after;
+    if (calls != 1) return false;
+    std::uint32_t at = call + 4, w = 0;
+    if (!word_at(text, at, w) || opcode(w) != 32 || reg_d(w) != 3) return false;  // the pointer reloaded
+    for (const std::uint32_t expected : kTail) {
+        at += 4;
+        if (!word_at(text, at, w) || w != expected) return false;
+    }
+    for (unsigned k = 0; k < 8; ++k) {
+        at += 4;
+        if (!word_at(text, at, w)) return false;
+        if (w == kBlr) return true;
+        if (writes_r3(w)) return false;
+    }
+    return false;
 }
 
 HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::vector<CodeRange>& sections,
