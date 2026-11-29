@@ -928,9 +928,9 @@ static bool writes_r3(std::uint32_t insn) {
         return a == 3;
     case 31: {
         const std::uint32_t xo = (insn >> 1) & 1023u;
-        if (xo == 444 || xo == 28 || xo == 60 || xo == 124 || xo == 316 || xo == 412 || xo == 476 ||
+        if (xo == 444 || xo == 28 || xo == 60 || xo == 124 || xo == 284 || xo == 316 || xo == 412 || xo == 476 ||
             xo == 24 || xo == 536 || xo == 792 || xo == 824 || xo == 26 || xo == 922 || xo == 954)
-            return a == 3;  // or (mr), and, andc, nor, xor, orc, nand, shifts, cntlzw, extsh, extsb: into rA
+            return a == 3;  // or (mr), and, andc, nor, eqv, xor, orc, nand, shifts, cntlzw, extsh, extsb: into rA
         const bool store = xo == 151 || xo == 183 || xo == 215 || xo == 247 || xo == 407 || xo == 439 ||
                            xo == 662 || xo == 918 || xo == 150;
         return !store && d == 3;

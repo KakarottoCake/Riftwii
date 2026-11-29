@@ -1865,6 +1865,7 @@ int main() {
     TestCalcSelects(0x3860FFFFu);  // li r3,-1 again
     TestCalcSelects(0xB8610008u);  // lmw r3,8(r1)
     TestCalcSelects(0x5083003Eu);  // rlwimi r3,r4,0,0,31
+    TestCalcSelects(0x7C832238u);  // eqv r3,r4,r4
     TestCalcSelectsLoose();
     TestNoBanner();
     TestKpadUnified();
