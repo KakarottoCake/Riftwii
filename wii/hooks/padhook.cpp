@@ -1582,8 +1582,10 @@ bool pack_reads_gc_ports(const SearchSpans& spans) {
 // can't (quatric's Kirby's Return to Dream Land patch hooks both there),
 // or over WPADRead's (`wpad_read`, 0 for a form that doesn't hook it), which
 // the Wii Remote forms' stand-in hooks too (CodeRabbit, fork #25).
-bool pack_wraps_wii_reads(const std::vector<MemoryPatch>& patches, const PackWrites& plan, std::uint32_t kpad_read,
-                          std::uint32_t wpad_probe, std::uint32_t wpad_read, bool program_from_pack) {
+// `spans`: the plan's writes joined (pack_spans; called only where they fit).
+bool pack_wraps_wii_reads(const std::vector<MemoryPatch>& patches, const PackWrites& plan, const SearchSpans& spans,
+                          std::uint32_t kpad_read, std::uint32_t wpad_probe, std::uint32_t wpad_read,
+                          bool program_from_pack) {
     constexpr std::uint32_t kReadEntry = 0x20;  // KPADRead's few words ahead of the read itself
     const auto is_bl = [](std::uint32_t w) { return (w & 0xFC000003u) == 0x48000001u; };
     const auto bl_target = [](std::uint32_t at, std::uint32_t w) {
@@ -1686,23 +1688,26 @@ bool pack_wraps_wii_reads(const std::vector<MemoryPatch>& patches, const PackWri
         }
     }
     // Every word a write touches (a call rerouted inside a longer write
-    // counts as much as a 4-byte one), as it ends up after all the writes.
-    for (const PackWrite& w : plan.writes) {
-        const std::size_t size = patches[w.patch].value.size();
-        for (std::uint32_t at = w.at & ~3u; at < w.at + size && at < 0x81800000u - 4; at += 4) {
-            // Only a word that called either can be rerouted: the others
-            // aren't rebuilt (each rebuild looks through every write).
+    // counts as much as a 4-byte one), as it ends up after all the writes:
+    // the spans (pack_spans) hold exactly those words, each built once, so
+    // each is checked once however many writes repeat over it (CodeRabbit
+    // on #650).
+    for (const auto& span : spans) {
+        const std::vector<std::uint8_t>& bytes = span.second;
+        for (std::size_t x = 0; x + 4 <= bytes.size(); x += 4) {
+            const std::uint32_t at = span.first + static_cast<std::uint32_t>(x);
+            // Only a word that called either can be rerouted.
             const std::uint32_t old = *reinterpret_cast<const volatile std::uint32_t*>(at);
             if (!is_bl(old)) continue;
             const std::uint32_t target = bl_target(at, old);
             if (!((wpad_probe != 0 && target == wpad_probe) || (wpad_read != 0 && target == wpad_read) ||
                   (kpad_read != 0 && target <= kpad_read && kpad_read - target <= kReadEntry)))
                 continue;
-            bool written = false;
-            const std::uint32_t now = final_word(at, written);
+            const std::uint32_t now = (std::uint32_t(bytes[x]) << 24) | (std::uint32_t(bytes[x + 1]) << 16) |
+                                      (std::uint32_t(bytes[x + 2]) << 8) | bytes[x + 3];
             // A call the pack sends into its own code: the same call written
             // back, or one moved to other game code, reroutes nothing.
-            if (!written || !is_bl(now) || bl_target(at, now) == target) continue;
+            if (!is_bl(now) || bl_target(at, now) == target) continue;
             if (pack_code(bl_target(at, now))) return true;
         }
     }
@@ -1799,9 +1804,11 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     // program file with one that has a PADRead (our LEGO Star Wars and
     // Batman: The Brave and the Bold packs: a PADRead added to their own
     // main.dol, already loaded here; their code beside it is in a file
-    // that isn't) or whose code reads the GameCube ports. A port-reading
-    // patch over the game's own program (quatric's) isn't one, though the
-    // game links a PADRead it never calls (Kirby's Return to Dream Land).
+    // that isn't). A pack whose patches read the GameCube ports themselves
+    // counts only where no USB controller is wanted (the Wii's own ports
+    // only), with its program file or over the game's own (quatric's),
+    // though the game links a PADRead it never calls (Kirby's Return to
+    // Dream Land).
     // What the packs' memory patches will write, with search patches found
     // in the game's program as loaded: the regions the patcher searches, in
     // the order it searches them (the apploader's loads), as a search's match
@@ -1964,7 +1971,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     const std::uint32_t wpad_read_hooked =
         standin && (nunchuk || sideways || pointing) ? find_wpad_read(text) : 0u;
     const bool pack_wraps = standin && !pack_reads_pad && !program_pad && !too_many &&
-                            pack_wraps_wii_reads(patches, plan, find_kpad_read(text).address, find_wpad_probe(text),
+                            pack_wraps_wii_reads(patches, plan, all_spans, find_kpad_read(text).address, find_wpad_probe(text),
                                                  wpad_read_hooked, program_from_pack);
     const bool pack_ports =
         standin && !pack_reads_pad && !program_pad && !too_many && !pack_wraps && pack_reads_gc_ports(all_spans);
@@ -1973,8 +1980,11 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     // stand-in steps aside then too (CodeRabbit on #650). With the adapter
     // or a mapped USB pad (an Xbox 360 one too), or the setting On (one may
     // be plugged in during the game), it keeps the controls, below: the pack
-    // reads only the Wii's ports, so the stand-in is their only way in.
-    const bool pack_ports_own = pack_ports && (program_from_pack || !usb);
+    // reads only the Wii's ports, so the stand-in is their only way in. The
+    // same where it brings a program file: the port reads looked at are its
+    // memory patches' either way, and its program has no PADRead (that's
+    // program_pad) (CodeRabbit on #650).
+    const bool pack_ports_own = pack_ports && !usb;
     if (pack_reads_pad || program_pad || too_many || pack_wraps || pack_ports_own) {
         // (Its own code wins over the game's setting and over a pack's
         // riftwii-gc-controllers request alike: one input, never both.)
@@ -1987,8 +1997,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
                  pack_reads_pad ? "its PADRead is in its memory patches"
                  : program_pad  ? "the program file it brings has a PADRead"
                  : pack_wraps   ? "it hooks or reroutes the game's Wii controller reads"
-                 : program_from_pack ? "it reads the GameCube ports, in the program file it brings"
-                                     : "it reads the Wii's own GameCube ports itself");
+                                : "it reads the Wii's own GameCube ports itself");
         // The menu can't know this before the game's code is in memory:
         // said on the launch screen too, apart for a pack the checks can't
         // follow, which may bring none (CodeRabbit on #650).
