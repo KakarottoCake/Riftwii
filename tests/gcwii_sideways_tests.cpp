@@ -186,6 +186,11 @@ void TestShake() {
     EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
     EXPECT_EQ(f.acc[1], f.acc[0]);
     EXPECT_EQ(f.acc[2], -f.acc[0]);
+    // Still held: the swing moves on down its ramp, not stuck at the peak
+    // (CodeRabbit on #650).
+    rtgcwii_pads(&w, p.s, 81);
+    rtgcwii_sideways(&w, 0, &f);
+    EXPECT_EQ(f.acc[0], -RTGCWII_SHAKE_G * 5 / 6);
 }
 
 // The words, and a channel with no stand-in.
@@ -335,6 +340,7 @@ void TestRetell() {
     rtgcwii_retell(&w, 200);  // notes when
     rtgcwii_retell(&w, 299);
     EXPECT_EQ(w.slot.told, 1u);
+    EXPECT_EQ(w.slot.retell, 0u);  // not due yet, a tick short (CodeRabbit on #650)
     rtgcwii_retell(&w, 300);
     EXPECT_EQ(w.slot.told, 1u);  // still told...
     EXPECT_EQ(w.slot.retell, 1u);  // ...and due to be told again

@@ -347,6 +347,11 @@ void TestShake() {
     EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
     EXPECT_EQ(f.acc[1], f.acc[0]);
     EXPECT_EQ(f.acc[2], -f.acc[0]);
+    // Still held: the swing moves on down its ramp, not stuck at the peak
+    // (CodeRabbit on #650).
+    rtgcwii_pads(&w, p.s, 81);
+    rtgcwii_pointing(&w, 0, &f);
+    EXPECT_EQ(f.acc[0], -RTGCWII_SHAKE_G * 5 / 6);
 }
 
 // The words (newly pressed once), and a channel with no stand-in.

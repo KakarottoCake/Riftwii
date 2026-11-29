@@ -868,7 +868,10 @@ static void pad_gcwii_camera_now(struct rt_pad_context* c, uint32_t chan) {
     if (w->kpad_dpd != 0 && chan < RTGCWII_CHANNELS) {
         const uint8_t* wants = (const uint8_t*)(uintptr_t)(w->kpad_dpd + chan * w->kpad_dpd_stride + w->kpad_dpd_offset);
         if (pad_in_ram(wants)) {
-            rtgcwii_camera(w, chan, *(const volatile uint8_t*)wants);
+            /* On with KPAD's switch or with the camera in the WPAD format the
+             * game asked for, the rule rtgcwii_report uses, so a KPAD read
+             * and a WPAD report see the same camera (CodeRabbit on #650). */
+            rtgcwii_camera(w, chan, *(const volatile uint8_t*)wants || rtdeliver_format_has_camera(w->format[chan]));
             return;
         }
     }
@@ -1698,6 +1701,17 @@ static void pad_tell_extension(const struct rt_pad_context* c, uint32_t chan) {
     if (!pad_in_ram((const void*)(uintptr_t)block)) return;
     callback = *(const volatile uint32_t*)(uintptr_t)(block + w->wpad_ext_offset);
     if (callback == 0 || !pad_in_ram((const void*)(uintptr_t)callback)) return;
+    {
+        /* Only while the stand-in still holds the channel and its
+         * "connected" still stands: a PADRead in between (an SI callback's,
+         * with interrupts back on) may have found a real Wii Remote there.
+         * A change after this check and before the callback runs isn't
+         * caught; that window is left (CodeRabbit on #650). */
+        const uint32_t msr = interrupts_off();
+        const int holds = rtslot_on(&w->slot, chan) && ((w->slot.told >> chan) & 1u);
+        interrupts_restore(msr);
+        if (!holds) return;
+    }
     ((void (*)(int32_t, int32_t))(uintptr_t)callback)((int32_t)chan, PAD_EXTENSION_TYPE);
 #else
     (void)c;
