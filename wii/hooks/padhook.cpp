@@ -1778,8 +1778,17 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     bool from_patch = false;
     std::string error;
     if (!find_pad_symbols_with_patches(text, patched, pad, from_patch, error)) {
-        why = "the PAD search is unsure: " + error;
-        return false;
+        // Only the rumble routine unsure, in a game with no PADRead: the
+        // stand-in needs no rumble hook, so it goes in without one; an
+        // unsure PADRead, or one found beside it, still stops the launch's
+        // hook (CodeRabbit on #651).
+        const bool motor_only = error.find("PADRead") == std::string::npos;
+        if (!(standin && motor_only && pad.read == 0)) {
+            why = "the PAD search is unsure: " + error;
+            return false;
+        }
+        logf("GameCube adapter: %s and no PADRead: the stand-in goes in without GameCube rumble\n", error.c_str());
+        pad.control_motor = 0;
     }
     if (pad.read == 0 && !standin) {
         why = "this game has no GameCube controller support (no PADRead)";
