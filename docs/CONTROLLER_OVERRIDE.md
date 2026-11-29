@@ -98,7 +98,7 @@ Games that already support GameCube controllers don't need the override at all: 
 
 - The screen doesn't dim while you play: moving a GameCube controller counts as using the Wii Remote for the Wii's Screen Burn-In Reduction. That needs RiftWii to find the game's own dimming reset, which it has in every game checked so far; `sd:/riftwii/boot.log` gives its address, and where none is found (0) the screen can still dim.
 - Most games that ask the Wii Remote for its battery are told it's full; a few still show a low-battery message (they're in the games list).
-- If a game has no GameCube controller code of its own, RiftWii reads the adapter for it. On a Wii's own GameCube ports this needs the game to have that code (the ports can only be read through it); the log says so when it's missing.
+- If a game has no GameCube controller code of its own, RiftWii reads the controllers for it: on the adapter, and on a Wii's own GameCube ports.
 
 ## Helping test
 

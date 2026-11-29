@@ -1613,11 +1613,11 @@ T = {
         "Ogni controller GameCube gioca come un telecomando Wii con Nunchuk (la porta 1 come il telecomando Wii 1 e così via): X lo scuote, la levetta C muove il puntatore."),
     "Sideways Wii Remote": ("Mando de Wii de lado", "横持ちWiiリモコン", "Wii Remote na horizontal",
         "Telecomando Wii in orizzontale"),
-    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or moves its pointer, a tap of L shows or hides the pointer, R shakes it.": (
-        "Cada mando de GameCube juega como un mando de Wii en horizontal (el puerto 1 como el mando de Wii 1, y así sucesivamente): A es 2, B es 1, la palanca de control es su cruceta, la palanca C lo inclina o mueve su puntero, un toque de L muestra u oculta el puntero, R lo agita.",
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.": (
+        "Cada mando de GameCube juega como un mando de Wii en horizontal (el puerto 1 como el mando de Wii 1, y así sucesivamente): A es 2, B es 1, la palanca de control es su cruceta, la palanca C lo inclina o apunta, un toque de L muestra u oculta el puntero, R lo agita.",
         "各ゲームキューブコントローラーが横に持ったWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。Aが2、Bが1、コントロールスティックが十字ボタン、Cスティックで傾けるかポインターを動かし、Lを押すたびにポインターを出したり消したりし、Rで振ります。",
-        "Cada controle de GameCube joga como um Wii Remote segurado na horizontal (a porta 1 como o Wii Remote 1 e assim por diante): A é o 2, B é o 1, o control stick é o seu direcional, o C-stick o inclina ou move o seu ponteiro, um toque em L mostra ou esconde o ponteiro, R o sacode.",
-        "Ogni controller GameCube gioca come un telecomando Wii tenuto in orizzontale (la porta 1 come il telecomando Wii 1 e così via): A è il 2, B è l'1, la levetta di controllo è la sua croce direzionale, la levetta C lo inclina o ne muove il puntatore, un tocco di L mostra o nasconde il puntatore, R lo scuote."),
+        "Cada controle de GameCube joga como um Wii Remote segurado na horizontal (a porta 1 como o Wii Remote 1 e assim por diante): A é o 2, B é o 1, o control stick é o seu direcional, o C-stick o inclina ou mira, um toque em L mostra ou esconde o ponteiro, R o sacode.",
+        "Ogni controller GameCube gioca come un telecomando Wii tenuto in orizzontale (la porta 1 come il telecomando Wii 1 e così via): A è il 2, B è l'1, la levetta di controllo è la sua croce direzionale, la levetta C lo inclina o mira, un tocco di L mostra o nasconde il puntatore, R lo scuote."),
     "Pointing Wii Remote": ("Mando de Wii apuntando", "画面に向けたWiiリモコン", "Wii Remote apontado",
         "Telecomando Wii puntato"),
     "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.": (
@@ -3520,7 +3520,7 @@ KO = {
         "각 게임큐브 컨트롤러가 눈차크를 연결한 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). X로 흔들기, C스틱으로 포인터 이동.",
     "Sideways Wii Remote":
         "가로로 든 Wii 리모컨",
-    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or moves its pointer, a tap of L shows or hides the pointer, R shakes it.":
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
         "각 게임큐브 컨트롤러가 가로로 든 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). A는 2, B는 1, 컨트롤 스틱은 십자 버튼, C 스틱으로 기울이거나 포인터를 움직이고, L을 누를 때마다 포인터를 표시하거나 숨기며, R로 흔듭니다.",
     "A code build doesn't use it.":
         "코드 빌드에서는 사용되지 않습니다.",
@@ -5424,8 +5424,8 @@ FR = {
         "Chaque manette GameCube joue comme une Télécommande Wii avec un Nunchuk (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : X la secoue, le stick C déplace le pointeur.",
     "Sideways Wii Remote":
         "Télécommande Wii à l'horizontale",
-    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or moves its pointer, a tap of L shows or hides the pointer, R shakes it.":
-        "Chaque manette GameCube joue comme une Télécommande Wii tenue à l'horizontale (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : A est le 2, B est le 1, le stick de contrôle est sa croix directionnelle, le stick C l'incline ou déplace son pointeur, un appui sur L affiche ou masque le pointeur, R la secoue.",
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
+        "Chaque manette GameCube joue comme une Télécommande Wii tenue à l'horizontale (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : A est le 2, B est le 1, le stick de contrôle est sa croix directionnelle, le stick C l'incline ou vise, un appui sur L affiche ou masque le pointeur, R la secoue.",
     "A code build doesn't use it.":
         "Une build de code ne l'utilise pas.",
     "Pointing Wii Remote":
@@ -10871,19 +10871,10 @@ FR.update({
     'Emulated + Wii': 'Émulée + Wii',
 })
 T.update({
-    "In a game with no GameCube controller code, only the adapter's controllers play.": (
-        "En un juego sin código para mandos de GameCube, solo juegan los mandos del adaptador.",
-        "ゲームキューブコントローラーに対応していないゲームでは、アダプターのコントローラーだけが使えます。",
-        "Num jogo sem código para controles de GameCube, só jogam os controles do adaptador.",
-        "In un gioco senza codice per i controller GameCube, giocano solo i controller dell'adattatore."),
 })
 KO.update({
-    "In a game with no GameCube controller code, only the adapter's controllers play.":
-        "게임큐브 컨트롤러 코드가 없는 게임에서는 어댑터의 컨트롤러만 쓸 수 있습니다.",
 })
 FR.update({
-    "In a game with no GameCube controller code, only the adapter's controllers play.":
-        "Dans un jeu sans code pour les manettes GameCube, seules les manettes de l'adaptateur jouent.",
 })
 
 # Downloaded saves. Keep these messages short enough for the existing row
