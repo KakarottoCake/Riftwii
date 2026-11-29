@@ -2870,6 +2870,29 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
              reason.c_str());
         home = false;
     };
+    // WPADGetInfoAsync's hook (or the blocking WPADGetInfo's, its request
+    // built in) not going in, a pack's write over it or a branch out of
+    // reach: a blocking WPADGetInfo on the stand-in's channel would then
+    // sleep for a reply the stand-in never sends (Scarface: The World Is
+    // Yours), so that game launches without the stand-in, and without the
+    // HOME Menu's (which sets the stand-in's state too; the combo is then
+    // the way back). A 2006 KPAD game may not take the stand-in without it
+    // either (CodeRabbit on #650).
+    const auto info_missing = [&](const std::string& reason) {
+        if (hook.info_answers == RTGCWII_INFO_BLOCKING) {
+            if (standin_reads)
+                logf("GameCube adapter: WPADGetInfo %s; no stand-in this time (the game would wait forever asking "
+                     "the stand-in's Wii Remote for its info)\n",
+                     reason.c_str());
+            home_off("WPADGetInfo", reason);
+            standin_reads = false;
+            // The stand-in's own WPAD hooks stay out with it.
+            wread_site.function = 0;
+            format_site.function = 0;
+            return;
+        }
+        logf("GameCube adapter: WPADGetInfoAsync %s; the 2006 KPAD game may not take the stand-in\n", reason.c_str());
+    };
     // The way back needs both of its hooks: without either it stays off
     // (the one that went in is harmless alone).
     const auto way_back_off = [&](const char* name, const std::string& reason) {
@@ -2918,9 +2941,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                 logf("GameCube adapter: SIProbe cannot be hooked (%s); a game that asks it sees no controller there\n",
                      reason.c_str());
             } else if (&s == &info_site) {
-                logf("GameCube adapter: WPADGetInfoAsync cannot be hooked (%s); the 2006 KPAD game may not take the "
-                     "stand-in\n",
-                     reason.c_str());
+                info_missing("cannot be hooked (" + reason + ")");
             } else if (is_wpad_site(s)) {
                 logf("GameCube adapter: %s cannot be hooked (%s); a game that reads WPAD itself may not take the "
                      "stand-in\n",
@@ -2935,6 +2956,16 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         store_words(hook.code_base + s.replay, replay, 4);
         const auto resume = encode_absolute_jump(kScratchRegister, s.function + 4);
         store_words(hook.code_base + s.resume, resume.data(), 4);
+    }
+    // WPADGetInfo's reach, checked before anything is hooked: out of it, a
+    // blocking one turns the stand-in off here (info_missing), so the
+    // stand-in's hooks are left out below rather than half in.
+    if (info_site.function != 0) {
+        std::uint32_t branch = 0;
+        if (!encode_branch(info_site.function, hook.code_base + info_site.hook, branch)) {
+            info_missing("is out of a branch's reach");
+            info_site.function = 0;
+        }
     }
     if (!home && !standin_reads) {
         for (Site* s : home_sites) s->function = 0;
@@ -3026,9 +3057,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                      "out of a branch's reach\n");
             if (&s == &probe_site)
                 logf("GameCube adapter: SIProbe is out of a branch's reach; a game that asks it sees no controller there\n");
-            if (&s == &info_site)
-                logf("GameCube adapter: WPADGetInfoAsync is out of a branch's reach; the 2006 KPAD game may not take "
-                     "the stand-in\n");
+            if (&s == &info_site) info_missing("is out of a branch's reach");
             if (is_wpad_site(s))
                 logf("GameCube adapter: %s is out of a branch's reach; a game that reads WPAD itself may not take the "
                      "stand-in\n",
