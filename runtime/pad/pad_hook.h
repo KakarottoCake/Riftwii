@@ -51,6 +51,9 @@
  * leaves from the sleep of the thread that read the pads instead. Normal
  * games sleep their main thread every frame, so they never get this far. */
 #define RT_PAD_LEAVE_FALLBACK_MS 500u
+/* How long the way back waits for the disc to be idle after the ask before
+ * it leaves anyway (pad_disc_busy). */
+#define RT_PAD_LEAVE_DISC_MS 3000u
 /* A KPAD read with interrupts off leaves only on a sample at most this old
  * (about three frames): it can't take a fresh one (rtleave_sample_fresh). */
 #define RT_PAD_LEAVE_SAMPLE_MS 50u
@@ -187,6 +190,11 @@ struct rt_pad_context {
      * after the driver's state), 0: none stored. The Wii's own ports take
      * theirs here, the adapter's and the USB pads' in the driver. */
     uint32_t cal;
+    /* The disc library's running command, at the game's r13 plus this (an
+     * SDA offset, find_disc_running_sda), 0: not found. Loader-filled. The
+     * way back leaves only when no disc command is running, for up to
+     * RT_PAD_LEAVE_DISC_MS after the ask (pad_disc_busy). */
+    int32_t disc_running_sda;
     /* The HOME Menu (#224 part 1); home_on 0: off, the combo is the way
      * back. Loader-filled: the KPAD status's size, whether the read takes
      * the error's address, the game's PADRead (hooked: read again when the

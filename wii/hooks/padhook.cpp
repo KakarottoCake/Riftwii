@@ -919,6 +919,14 @@ void find_way_back(const DolHeader& dol, const std::vector<CodeRange>& text, Pad
         return;
     }
     out.return_to_menu = menu;
+    // Where the disc library keeps the command it's running: the way back
+    // waits for none before it leaves (Excite Truck froze leaving mid-race
+    // from the SD card, its OSReturnToMenu cancelling a read in flight and
+    // waiting, console 29 Nov). Optional.
+    out.disc_running_sda = find_disc_running_sda(text);
+    if (out.disc_running_sda == 0)
+        logf("GameCube adapter: the disc library's running command was not found; the way back doesn't wait for "
+             "the disc\n");
     out.sleep_thread = sleep;
     out.ipc_submit = api.submit;
     // Optional: without it, a thread that suspends itself to wait (N64
@@ -3181,6 +3189,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     ctx->resident_busy = hook.resident_busy;
     ctx->resident_queued = hook.resident_queued;
     ctx->return_to_menu = hook.return_to_menu;
+    ctx->disc_running_sda = hook.disc_running_sda;
     // The HOME Menu's words, home_on (which turns it on) last; the blob
     // without it has no room for them.
     if (!hook.home_blob) {
