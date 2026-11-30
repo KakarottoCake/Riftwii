@@ -522,7 +522,8 @@ pad_hook_format:
 /* s32 WPADSetDataFormat(chan, format), with Classic Controllers as GameCube
  * controllers (#658): pad_on_format_ask(ctx, chan, format) picks the
  * format first (a Classic Controller's own where the game, shown a bare Wii
- * Remote, asks for a bare Wii Remote's), then the original runs with it.
+ * Remote, asks for a bare Wii Remote's), then the original runs with it, and a refusal is noted
+ * (pad_classic_format_result).
  * Frame: 8 chan. */
     .globl pad_hook_format
 pad_hook_format:
@@ -539,6 +540,12 @@ pad_hook_format:
     mr 4, 3
     lwz 3, 0x08(1)
     bl pad_replay_format
+    mr 5, 3
+    lwz 4, 0x08(1)
+    bl 16f
+16: mflr 3
+    addi 3, 3, pad_context_data - 16b
+    bl pad_classic_format_result
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20

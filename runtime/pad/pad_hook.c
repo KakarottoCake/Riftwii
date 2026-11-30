@@ -71,7 +71,11 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
 #if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) ||     defined(RT_PAD_FORM_POINTING)
 #define RT_PAD_CLASSIC_SOURCE 1
 static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w);
+static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w);
 int32_t pad_replay_format(int32_t chan, uint32_t format);
+#ifdef RT_PAD_FORM_GAMECUBE
+int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_t result);
+#endif
 #endif
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status);
@@ -412,7 +416,12 @@ uint32_t pad_on_sleep(struct rt_pad_context* c) {
 #ifdef RT_PAD_CLASSIC_SOURCE
     /* A Classic Controller the game no longer reads, through KPAD's read
      * (pad_classic_kpad_poll), once a frame from the main loop's sleep. */
-    if (c->gcwii != 0 && running == main_thread) pad_classic_kpad_poll(c, (struct rtgcwii*)(uintptr_t)c->gcwii);
+    if (c->gcwii != 0 && running == main_thread) {
+        pad_classic_kpad_poll(c, (struct rtgcwii*)(uintptr_t)c->gcwii);
+        /* And its format asks, for a game that has stopped its KPAD reads
+         * and probes (CodeRabbit CLI). */
+        pad_classic_formats(c, (struct rtgcwii*)(uintptr_t)c->gcwii);
+    }
 #endif
 #endif
     if (c->leave_asked != RT_PAD_LEAVE_ASKED) return 0;  /* every sleep: the quick way out */
@@ -1631,10 +1640,40 @@ static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
             ask = rtsrc_classic_format(&w->classic, chan, w->classic.format[chan],
                                        PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, now());
         }
+#ifndef RT_PAD_FORM_GAMECUBE
+        /* One the stand-in no longer plays for (four GameCube controllers
+         * took every number) but still in its own format: the game's own
+         * back (pad_on_set_format noted it), as its own WPADRead reads the
+         * channel again (CodeRabbit CLI). */
+        if (ask == RTSRC_NO_FORMAT && ((w->classic.present >> chan) & 1u) && !pad_classic_hidden(c, w, chan) &&
+            rtsrc_classic_format_for(w->classic.format[chan]) == RTSRC_NO_FORMAT &&
+            w->classic.format[chan] >= RTSRC_FORMAT_CLASSIC_OFFSET)
+            ask = w->format[chan] < RTSRC_FORMAT_CLASSIC_OFFSET ? w->format[chan] : 1u;
+#endif
         interrupts_restore(msr);
         if (ask != RTSRC_NO_FORMAT) pad_classic_ask_format(w, chan, ask);
     }
 }
+
+/* WPADSetDataFormat refused a format on `chan` (the game's call, with ours
+ * in its place, or busy): the channel is noted as not reporting the
+ * Classic Controller's yet, so the polls ask again (CodeRabbit CLI). */
+static void pad_classic_format_refused(struct rtgcwii* w, int32_t chan) {
+    uint32_t msr;
+    if (chan < 0 || (uint32_t)chan >= RTSRC_PORTS) return;
+    msr = interrupts_off();
+    w->classic.format[chan] = 0;
+    interrupts_restore(msr);
+}
+
+#ifdef RT_PAD_FORM_GAMECUBE
+/* After the game's WPADSetDataFormat (pad_hook_format): its result, a
+ * refusal noted (pad_classic_format_refused). */
+int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_t result) {
+    if (result != 0 && c->gcwii) pad_classic_format_refused((struct rtgcwii*)(uintptr_t)c->gcwii, chan);
+    return result;
+}
+#endif
 
 /* The game's KPAD read on `chan` brought `result` statuses, newest first,
  * into `status` (room for `count`), with `err` its error output
@@ -1977,12 +2016,19 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
         /* A channel the game is shown nothing on (pad_classic_hidden) is
          * empty, for the slots and the HOME Menu's stand-in too, which
          * answers there while it is up (below). */
-        if (pad_classic_hidden(c, w, (uint32_t)chan)) {
+        /* (Not inside RiftWii's own KPAD read, pad_classic_kpad_poll: KPAD
+         * may probe the channel it reads, and must find the Classic
+         * Controller there; CodeRabbit CLI.) */
+        const int hidden = pad_classic_hidden(c, w, (uint32_t)chan);
+        if (hidden && !w->classic_kpad_busy) {
             result = PAD_WPAD_NO_CONTROLLER;
             if (pad_in_ram(type)) *type = PAD_DEV_NONE;
         }
-#endif
+        /* The slots see it empty either way. */
+        rtslot_probed(&w->slot, (uint32_t)chan, hidden ? PAD_WPAD_NO_CONTROLLER : result);
+#else
         rtslot_probed(&w->slot, (uint32_t)chan, result);
+#endif
         interrupts_restore(msr);
 #ifdef RT_PAD_CLASSIC_SOURCE
         pad_classic_formats(c, w);
@@ -2496,6 +2542,9 @@ int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t forma
     uint32_t msr;
     int on;
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return result;
+#ifdef RT_PAD_CLASSIC_SOURCE
+    if (result != 0) pad_classic_format_refused(w, chan);
+#endif
     if (result == 0) {
         /* A real Wii Remote took it: noted all the same, so the stand-in's
          * reports keep the format the game last asked for if it leaves. */
