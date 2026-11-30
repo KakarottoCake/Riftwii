@@ -36,6 +36,8 @@ _pad_blob_start:
 #else
     .long 0, 0, 0, 0, 0, 0
 #endif
+    /* Where the Wii's own ports' code starts (rt_pad_standin_header.native_from). */
+    .long _pad_native_start - _pad_blob_start
 #endif
 #endif
     /* Without the HOME Menu (RT_PAD_NO_HOME) the header ends before its

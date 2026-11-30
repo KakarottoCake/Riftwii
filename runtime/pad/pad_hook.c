@@ -814,7 +814,14 @@ static uint32_t pad_gcwii_own(const struct rt_pad_context* c) {
 #define PAD_SI_COMCSR_READ ((3u << 16) | (8u << 8))  /* three bytes out, eight back */
 #define PAD_SI_SR_ERRORS(chan) (0x0F000000u >> (8u * (chan)))
 #define PAD_SI_SR_NO_ANSWER(chan) (0x08000000u >> (8u * (chan)))
-static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t* high, uint32_t* low) {
+/* The Wii's own ports' code sits at the end of the blob (.native, pad.ld)
+ * and is left out of a copy where it can't run (native.on 0: a Wii U, a
+ * game with its own PADRead, a pack that reads the ports): the extra
+ * 2.8 KB at the top of MEM1 left New Super Mario Bros. Wii no room for its
+ * HOME Menu (29 Nov). Only pad_gcwii_read_pads calls in, after checking
+ * native.on. */
+#define PAD_NATIVE_CODE __attribute__((noinline, section(".native")))
+PAD_NATIVE_CODE static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t* high, uint32_t* low) {
     volatile uint32_t* const csr = (volatile uint32_t*)(uintptr_t)PAD_SI_COMCSR;
     volatile uint32_t* const sr = (volatile uint32_t*)(uintptr_t)PAD_SI_SR;
     volatile uint32_t* const io = (volatile uint32_t*)(uintptr_t)PAD_SI_IOBUF;
@@ -852,12 +859,11 @@ static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t* high, u
     return RTNATIVE_ANSWERED;
 }
 
-static void pad_native_read(struct rt_pad_context* c, struct rtgcwii* w, uint8_t* status) {
+PAD_NATIVE_CODE static void pad_native_read(struct rt_pad_context* c, struct rtgcwii* w, uint8_t* status) {
     struct rtnative* n = &w->native;
     uint32_t i;
     int moved = 0;
     const uint32_t t = now();
-    if (!n->on) return;
     if (!n->polling) {
         *(volatile uint32_t*)(uintptr_t)PAD_SI_POLL = RTNATIVE_SIPOLL_OFF;
         n->polling = 1;
@@ -933,7 +939,8 @@ static void pad_gcwii_read_pads(struct rt_pad_context* c) {
          * ports with none as it would. */
         for (i = 0; i < sizeof(c->pad_scratch); ++i) c->pad_scratch[i] = 0;
         for (i = 0; i < GCAD_PORTS; ++i) c->pad_scratch[i * PAD_STATUS_BYTES + 10] = 0xFF;  /* no controller */
-        pad_native_read(c, w, c->pad_scratch);
+        /* Not in the copy unless it can run (PAD_NATIVE_CODE). */
+        if (w->native.on) pad_native_read(c, w, c->pad_scratch);
         (void)pad_on_read(c, c->pad_scratch, 0);
     }
     w->reading = 0;

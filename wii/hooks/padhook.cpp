@@ -430,6 +430,32 @@ bool blob_whole(int kind) {
     return kind < kBlobNunchuk || (sh.hook_wread != 0 && sh.hook_format != 0);
 }
 
+// The bytes a launch copies of the build: all of it, or, in a stand-in
+// build where the Wii's own ports' code can't run (`native` false: a Wii U,
+// a game with its own PADRead, a pack that reads the ports), only up to that
+// code, which sits at the blob's end (rt_pad_standin_header.native_from) and
+// is called only when it runs. Its 2.8 KB more at the top of MEM1 left New
+// Super Mario Bros. Wii no room for its HOME Menu on a console (29 Nov). The
+// whole blob unless the context and every hook, replay, way back and the IPC
+// callback lie before that point.
+std::uint32_t copy_bytes(int kind, bool native) {
+    const rt_pad_header& h = header(kind);
+    if (native || !standin_kind(kind)) return h.size;
+    const rt_pad_standin_header& sh =
+        *reinterpret_cast<const rt_pad_standin_header*>(blob(kind) + sizeof(rt_pad_header));
+    const std::uint32_t from = sh.native_from;
+    if (from == 0 || from >= h.size || from % 32 != 0 || h.context_offset > from ||
+        context_bytes(kind) > from - h.context_offset)
+        return h.size;
+    constexpr std::uint32_t kSiteBytes = 16;
+    const auto* words = reinterpret_cast<const std::uint32_t*>(blob(kind));
+    const std::size_t first = offsetof(rt_pad_header, hook_read) / sizeof(std::uint32_t);
+    const std::size_t last = (sizeof(rt_pad_header) + offsetof(rt_pad_standin_header, native_from)) / sizeof(std::uint32_t);
+    for (std::size_t i = first; i < last; ++i)
+        if (words[i] != 0 && (words[i] > from || from - words[i] < kSiteBytes)) return h.size;
+    return from;
+}
+
 void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
     volatile std::uint32_t* p = reinterpret_cast<volatile std::uint32_t*>(address);
     for (std::size_t i = 0; i < count; ++i) p[i] = words[i];
@@ -2588,7 +2614,13 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
     const rt_pad_header& h = header(kind);
-    out.code_bytes = align_up(h.size);
+    // No PADRead to read the Wii's own ports: the pad code does, on a Wii (a
+    // Wii U has no GameCube ports, so its serial interface is left alone),
+    // unless a pack reads them itself. Where it doesn't, that code isn't
+    // copied (copy_bytes).
+    const bool native = out.standin && out.read == 0 && !out.pack_reads_ports && !is_wii_u();
+    const std::uint32_t copied = copy_bytes(kind, native);
+    out.code_bytes = align_up(copied);
     out.state_bytes = align_up(out.adapter_only ? GCAD_OWNER_BYTES(version) : layout.bytes);
     // The game's own Reset (#458): its block follows the driver's state, in
     // MEM2 (a code build, whose blob is in MEM2 out of OSRestart's reach,
@@ -2703,7 +2735,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
 
     // 4. The blob and its context; the hooks come after the patches.
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
-    std::memcpy(reinterpret_cast<void*>(out.code_base), blob(kind), h.size);
+    std::memcpy(reinterpret_cast<void*>(out.code_base), blob(kind), copied);
+    if (copied != h.size)
+        logf("GameCube adapter: the Wii's own ports' code is left out (%u bytes): it doesn't run in this launch\n",
+             static_cast<unsigned>(h.size - copied));
     rt_pad_context* ctx = reinterpret_cast<rt_pad_context*>(out.code_base + h.context_offset);
     if (ctx->magic != RT_PAD_CONTEXT_MAGIC) {
         why = "the pad blob's context is not where its header says";
@@ -2746,10 +2781,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->wpad_ext_table = out.wpad_ext_table;
         state->wpad_ext_offset = out.wpad_ext_offset;
         state->info_answers = out.info_answers;
-        // No PADRead to read the Wii's own ports: the pad code does, on a
-        // Wii (a Wii U has no GameCube ports, so its serial interface is left
-        // alone), unless a pack reads them itself.
-        state->native.on = out.read == 0 && !out.pack_reads_ports && !is_wii_u() ? 1u : 0u;
+        // The Wii's own ports read by the pad code (`native`, above).
+        state->native.on = native ? 1u : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;

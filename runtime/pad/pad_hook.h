@@ -132,6 +132,9 @@ struct rt_pad_standin_header {
     uint32_t hook_format;
     uint32_t replay_format;
     uint32_t continue_format;
+    /* Where the Wii's own ports' code starts (.native, at the blob's end):
+     * a copy for a launch where it can't run (rtnative.on 0) ends here. */
+    uint32_t native_from;
 };
 
 struct rt_pad_context {

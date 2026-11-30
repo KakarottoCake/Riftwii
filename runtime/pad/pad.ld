@@ -12,7 +12,13 @@ SECTIONS
     . = RT_BASE;
     .text : {
         KEEP(*(.text.pad_entry))
-        *(.text .text.*)
+        *(EXCLUDE_FILE(*rtnative.o) .text EXCLUDE_FILE(*rtnative.o) .text.*)
+        /* The Wii's own ports' code last (the stand-in builds'), so a copy
+         * where it can't run can end before it (rt_pad_standin_header). */
+        . = ALIGN(32);
+        _pad_native_start = .;
+        *(.native .native.*)
+        *rtnative.o(.text .text.*)
         . = ALIGN(32);
         _pad_blob_end = .;
     }
