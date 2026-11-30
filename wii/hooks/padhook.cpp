@@ -1969,24 +1969,10 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         const bool ports_reset = pad.read != 0;
         const std::uint64_t lo = ports_reset && pad.idle_reset >= kFlagBytes ? pad.idle_reset - kFlagBytes
                                                                              : pad.idle_reset;
-        // Its own words only, so a write to the code just after it doesn't
-        // count: a ports' reset is four words (find_idle_reset), a Wii
-        // Remotes' one four or five, by where its blr is in the game's code
-        // (CodeRabbit on #651).
-        const auto word_in_text = [&](std::uint64_t at, std::uint32_t& word) {
-            for (const CodeRange& r : text)
-                if (r.bytes != nullptr && at >= r.address && at - r.address + 4 <= r.size) {
-                    const std::uint8_t* b = r.bytes + (at - r.address);
-                    word = (std::uint32_t(b[0]) << 24) | (std::uint32_t(b[1]) << 16) | (std::uint32_t(b[2]) << 8) | b[3];
-                    return true;
-                }
-            return false;
-        };
-        std::uint32_t fourth = 0;
-        const bool four_words =
-            ports_reset || (word_in_text(std::uint64_t(pad.idle_reset) + 12, fourth) && fourth == 0x4E800020u);
-        const std::uint64_t hi = std::uint64_t(pad.idle_reset) + (four_words ? 16u : kResetBytes);
-        bool written_over = plan.incomplete || (!plan.writes.empty() && !spans_fit) || file_over(lo, hi);
+        // A file patch anywhere over the longest reset counts (its bytes
+        // aren't known yet).
+        bool written_over = plan.incomplete || (!plan.writes.empty() && !spans_fit) ||
+                            file_over(lo, std::uint64_t(pad.idle_reset) + kResetBytes);
         std::vector<CodeRange> seen_view;   // where it was found
         std::vector<CodeRange> final_view;  // the game's code as all the writes leave it
         std::vector<CodeRange> span_ranges;
@@ -2010,6 +1996,19 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
             }
             return false;
         };
+        // The writes compared over the reset's own words only, so a write
+        // to the code just after it doesn't count: a ports' reset is four
+        // words (find_idle_reset), a Wii Remotes' one four or five, by where
+        // its blr is in the bytes it was found in (seen_view: a plain patch
+        // may have put a four-word one over a five-word one; CodeRabbit on
+        // #651).
+        std::uint8_t blr[4] = {};
+        bool blr_seen = !written_over;
+        for (std::uint32_t k = 0; k < 4 && blr_seen; ++k)
+            blr_seen = byte_in(seen_view, std::uint64_t(pad.idle_reset) + 12 + k, blr[k]);
+        const bool four_words =
+            ports_reset || (blr_seen && blr[0] == 0x4E && blr[1] == 0x80 && blr[2] == 0x00 && blr[3] == 0x20);
+        const std::uint64_t hi = std::uint64_t(pad.idle_reset) + (four_words ? 16u : kResetBytes);
         for (std::uint64_t at = lo; at < hi && !written_over; ++at) {
             std::uint8_t was = 0;
             std::uint8_t now = 0;
