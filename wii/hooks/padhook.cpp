@@ -2190,6 +2190,13 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
                   "wasn't found";
             return false;
         }
+        // A Wii U has no GameCube ports of its own: with no adapter nothing
+        // would ever reach the stand-in, so no hook, no memory taken and the
+        // crash recorder stays (JackW6809 on #651).
+        if (is_wii_u()) {
+            why = "no adapter, and a Wii U has no GameCube ports of its own for the GameCube controllers' stand-in";
+            return false;
+        }
         // The Wii's own ports play as Classic Controllers, and
         // USB is never asked anything (on some d2x a USB check broke the
         // game's disc reads, settle_gc_adapter).
