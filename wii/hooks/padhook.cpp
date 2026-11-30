@@ -2874,17 +2874,20 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // built in) not going in, a pack's write over it or a branch out of
     // reach: a blocking WPADGetInfo on the stand-in's channel would then
     // sleep for a reply the stand-in never sends (Scarface: The World Is
-    // Yours), so that game launches without the stand-in, and without the
-    // HOME Menu's (which sets the stand-in's state too; the combo is then
-    // the way back). A 2006 KPAD game may not take the stand-in without it
-    // either (CodeRabbit on #650).
+    // Yours; in a later game, Mario Strikers Charged's after its title,
+    // with WPADGetInfoAsync not busy), so that game launches without the
+    // stand-in, and without the HOME Menu's (which sets the stand-in's state
+    // too; the combo is then the way back; CodeRabbit on #650 and #651). A
+    // 2006 KPAD game may not take the stand-in without it either.
     const auto info_missing = [&](const std::string& reason) {
-        if (hook.info_answers == RTGCWII_INFO_BLOCKING) {
+        if (hook.info_answers != RTGCWII_INFO_ANSWER) {
+            const char* const name =
+                hook.info_answers == RTGCWII_INFO_BLOCKING ? "WPADGetInfo" : "WPADGetInfoAsync";
             if (standin_reads)
-                logf("GameCube adapter: WPADGetInfo %s; no stand-in this time (the game would wait forever asking "
+                logf("GameCube adapter: %s %s; no stand-in this time (the game would wait forever asking "
                      "the stand-in's Wii Remote for its info)\n",
-                     reason.c_str());
-            home_off("WPADGetInfo", reason);
+                     name, reason.c_str());
+            home_off(name, reason);
             standin_reads = false;
             // The stand-in's own WPAD hooks stay out with it.
             wread_site.function = 0;
@@ -2958,7 +2961,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         store_words(hook.code_base + s.resume, resume.data(), 4);
     }
     // WPADGetInfo's reach, checked before anything is hooked: out of it, a
-    // blocking one turns the stand-in off here (info_missing), so the
+    // later game's turns the stand-in off here (info_missing), so the
     // stand-in's hooks are left out below rather than half in.
     if (info_site.function != 0) {
         std::uint32_t branch = 0;
