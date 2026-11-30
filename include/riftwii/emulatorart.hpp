@@ -45,6 +45,17 @@ constexpr std::size_t kEmulatorMirrorListMax = 6u << 20;
 // Reads that listing (a GitHub git tree): the PNG files' names, sorted.
 // A truncated, malformed or oversized listing leaves no partial result.
 bool parse_libretro_mirror_list(std::string_view json, std::vector<std::string>& names);
+// How asking for one picture ended.
+enum class ArtAnswer { Found, Missing, Unanswered };
+// One picture asked of libretro's server (`own`) and of its GitHub copy
+// (`mirror`, Unanswered when it was not asked or could not be): found if
+// either has it. Otherwise the source whose cover list was read decides,
+// so a failure of one never turns into a week-long miss on the other's
+// word: with libretro's own list (its server works), its answer stands
+// exactly as before the copy existed; with the copy's list (libretro's
+// server gave none, as on 2026-11-30), the copy's answer does.
+ArtAnswer libretro_answer(ArtAnswer own, ArtAnswer mirror, bool list_from_mirror);
+
 // Some pictures are links to another (git symlinks); raw.githubusercontent
 // then answers with the target's file name, not a PNG. Returns that name
 // when `body` is such an answer: a lone PNG name in the same folder.

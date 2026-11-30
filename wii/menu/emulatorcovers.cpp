@@ -49,6 +49,7 @@ std::atomic<bool> g_showDownloaded{true};
 std::string g_indexSystem;
 std::vector<std::string> g_indexNames;
 std::time_t g_indexTime = 0;
+bool g_indexFromMirror = false;  // the list came from libretro's copy on GitHub
 
 bool FindGame(const std::string& id, CoverGame& game) {
     if (g_gamesLock == LWP_MUTEX_NULL) return false;
@@ -212,7 +213,7 @@ bool LocalCover(const CoverGame& game, std::vector<std::uint8_t>& file, bool ban
     return false;
 }
 
-enum class Download { Found, Missing, Unanswered };
+using Download = ArtAnswer;
 
 Download DownloadPng(const std::string& url, std::vector<std::uint8_t>& file, std::string& error, bool banner, bool wide) {
     std::vector<std::uint8_t> png;
@@ -257,31 +258,29 @@ Download MirrorPng(const CoverGame& game, const std::string& name, std::vector<s
     return Download::Unanswered;
 }
 
+// What libretro's server and its copy on GitHub said about one picture.
+struct Asked {
+    Download own = Download::Unanswered;
+    Download mirror = Download::Unanswered;  // also when it could not be asked
+    bool found() const { return own == Download::Found || mirror == Download::Found; }
+};
+
 // One picture by its file name: from thumbnails.libretro.com, else from
-// libretro's copy on GitHub. The copy only adds pictures: when it cannot
-// be reached (or GitHub cannot hold the system's name), libretro's own
-// answer stands as it did before the copy was asked. When it answers, it
-// decides, as it holds the same library (libretro's server answered 404
-// for everything on 2026-11-30).
-Download NamedCover(const CoverGame& game, const std::string& name, std::vector<std::uint8_t>& file,
-                    std::string& error, const char*& source) {
+// libretro's copy on GitHub. Which answer counts when neither has it is
+// libretro_answer's choice, once the cover list says which source works.
+Asked NamedCover(const CoverGame& game, const std::string& name, std::vector<std::uint8_t>& file,
+                 std::string& error, const char*& source) {
+    Asked asked;
     source = "libretro";
-    const auto own = DownloadPng(game.banner ? libretro_title_url(game.covers, name) : libretro_cover_url(game.covers, name),
-                                 file, error, game.banner, game.wide);
-    if (own == Download::Found || libretro_mirror_repo(game.covers).empty()) return own;
+    asked.own = DownloadPng(game.banner ? libretro_title_url(game.covers, name) : libretro_cover_url(game.covers, name),
+                            file, error, game.banner, game.wide);
+    if (asked.own == Download::Found || libretro_mirror_repo(game.covers).empty()) return asked;
     const std::string own_error = error;
     error.clear();
-    const auto mirror = MirrorPng(game, name, file, error);
-    if (mirror == Download::Found) {
-        source = "libretro's copy on GitHub";
-        return mirror;
-    }
-    if (mirror == Download::Unanswered && own == Download::Missing) {
-        error = own_error;
-        return own;
-    }
-    if (own == Download::Unanswered) error = own_error + "; libretro's GitHub copy: " + error;
-    return mirror;
+    asked.mirror = MirrorPng(game, name, file, error);
+    if (asked.mirror == Download::Found) source = "libretro's copy on GitHub";
+    else error = own_error + "; libretro's GitHub copy: " + error;
+    return asked;
 }
 
 bool LoadMirrorIndex(const std::string& system, std::string& error, bool banner) {
@@ -297,23 +296,36 @@ bool LoadMirrorIndex(const std::string& system, std::string& error, bool banner)
     return true;
 }
 
-bool LoadIndex(const std::string& system, std::string& error, bool banner) {
+// The system's cover list, a week old at most: libretro's own (on the card,
+// else from its server), else its GitHub copy's. `from_mirror` says which,
+// as that source then decides a picture neither has (libretro_answer); the
+// two are kept on the card as separate files for the same reason.
+bool LoadIndex(const std::string& system, std::string& error, bool banner, bool& from_mirror) {
     const std::string identity = system + (banner ? "/titles" : "/boxarts");
     const std::time_t now = std::time(nullptr);
-    if (g_indexSystem == identity && !g_indexNames.empty() && now >= g_indexTime && now - g_indexTime < kEmulatorArtWeek) return true;
-    g_indexNames.clear();
-    g_indexSystem.clear();
-    const std::string path = std::string(banner ? "sd:/riftwii/banners/emulators/index-" :
-                                               "sd:/riftwii/covers/emulators/index-") + Hash(system) + ".txt";
-    struct stat info {};
-    std::string text;
-    if (stat(path.c_str(), &info) == 0 && now >= info.st_mtime && now - info.st_mtime < kEmulatorArtWeek &&
-        ReadTextFile(path, text, kEmulatorIndexMax) && parse_emulator_index(text, g_indexNames)) {
-        g_indexSystem = identity;
-        g_indexTime = info.st_mtime;
+    if (g_indexSystem == identity && !g_indexNames.empty() && now >= g_indexTime && now - g_indexTime < kEmulatorArtWeek) {
+        from_mirror = g_indexFromMirror;
         return true;
     }
-    text.clear();
+    g_indexNames.clear();
+    g_indexSystem.clear();
+    const std::string stem = std::string(banner ? "sd:/riftwii/banners/emulators/index-" :
+                                               "sd:/riftwii/covers/emulators/index-") + Hash(system);
+    const std::string own_path = stem + ".txt", mirror_path = stem + ".github.txt";
+    std::string text;
+    for (const bool mirror : {false, true}) {
+        const std::string& path = mirror ? mirror_path : own_path;
+        struct stat info {};
+        if (stat(path.c_str(), &info) == 0 && now >= info.st_mtime && now - info.st_mtime < kEmulatorArtWeek &&
+            ReadTextFile(path, text, kEmulatorIndexMax) && parse_emulator_index(text, g_indexNames)) {
+            g_indexSystem = identity;
+            g_indexTime = info.st_mtime;
+            g_indexFromMirror = from_mirror = mirror;
+            return true;
+        }
+        text.clear();
+        g_indexNames.clear();
+    }
     const char* source = "libretro";
     std::vector<std::uint8_t> body;
     bool listed = HttpGet(banner ? libretro_title_url(system) : libretro_cover_url(system), body, error,
@@ -329,7 +341,9 @@ bool LoadIndex(const std::string& system, std::string& error, bool banner) {
         if (!listed) error = "Libretro's cover list was invalid or exceeded its limits.";
     }
     std::vector<std::uint8_t>().swap(body);
+    from_mirror = !listed;
     if (!listed) {
+        std::string().swap(text);  // the failed list's memory, before the larger GitHub one
         const std::string own_error = error;
         error.clear();
         logf("Emulator %s: libretro's server gave no list for %s (%s); reading the list of libretro's copy on GitHub.\n",
@@ -342,8 +356,10 @@ bool LoadIndex(const std::string& system, std::string& error, bool banner) {
     }
     g_indexSystem = identity;
     g_indexTime = now;
+    g_indexFromMirror = from_mirror;
     text.clear();
-    if (serialize_emulator_index(g_indexNames, text)) WriteAtomic(path, text.data(), text.size());
+    if (serialize_emulator_index(g_indexNames, text))
+        WriteAtomic(from_mirror ? mirror_path : own_path, text.data(), text.size());
     logf("Emulator %s: read %u %s names for %s from %s.\n", banner ? "banners" : "covers",
          static_cast<unsigned>(g_indexNames.size()), banner ? "title-screen" : "cover", system.c_str(), source);
     return true;
@@ -353,14 +369,21 @@ Download LibretroCover(const CoverGame& game, std::vector<std::uint8_t>& file, s
                        const char*& source) {
     source = "libretro";
     const std::string exact = libretro_cover_name(game.name);
+    Asked exact_asked;
     if (!exact.empty()) {
-        const auto got = NamedCover(game, exact, file, error, source);
-        if (got != Download::Missing) return got;
+        exact_asked = NamedCover(game, exact, file, error, source);
+        if (exact_asked.found()) return Download::Found;
     }
-    if (!LoadIndex(game.covers, error, game.banner)) return Download::Unanswered;
+    bool from_mirror = false;
+    if (!LoadIndex(game.covers, error, game.banner, from_mirror)) return Download::Unanswered;
+    // The source that answered the list decides; one that could not be
+    // reached for the exact name means asking again later, not a miss.
+    if (!exact.empty() && libretro_answer(exact_asked.own, exact_asked.mirror, from_mirror) == Download::Unanswered)
+        return Download::Unanswered;
     const std::string match = match_emulator_cover(game.name, g_indexNames);
     if (match.empty() || match == exact) return Download::Missing;
-    return NamedCover(game, match, file, error, source);
+    const auto asked = NamedCover(game, match, file, error, source);
+    return libretro_answer(asked.own, asked.mirror, from_mirror);
 }
 
 bool ApiJson(const std::string& path, const std::string& key, std::string& json, std::string& error) {

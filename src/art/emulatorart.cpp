@@ -435,6 +435,11 @@ bool parse_libretro_mirror_list(std::string_view json, std::vector<std::string>&
     return true;
 }
 
+ArtAnswer libretro_answer(ArtAnswer own, ArtAnswer mirror, bool list_from_mirror) {
+    if (own == ArtAnswer::Found || mirror == ArtAnswer::Found) return ArtAnswer::Found;
+    return list_from_mirror ? mirror : own;
+}
+
 bool libretro_mirror_link(const std::vector<std::uint8_t>& body, std::string& target) {
     target.clear();
     static constexpr std::uint8_t kPngSignature[] = {0x89, 'P', 'N', 'G'};

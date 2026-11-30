@@ -123,6 +123,21 @@ void mirror() {
     EXPECT(parse_libretro_mirror_list(large, names));
     EXPECT(names.size() == 9500);
 
+    // Found anywhere wins; otherwise the source whose list was read decides.
+    using A = ArtAnswer;
+    EXPECT(libretro_answer(A::Missing, A::Found, false) == A::Found);
+    EXPECT(libretro_answer(A::Found, A::Unanswered, true) == A::Found);
+    // libretro's server works (its list was read): its answer stands as
+    // before, whatever the copy said.
+    EXPECT(libretro_answer(A::Missing, A::Unanswered, false) == A::Missing);
+    EXPECT(libretro_answer(A::Unanswered, A::Missing, false) == A::Unanswered);
+    EXPECT(libretro_answer(A::Missing, A::Missing, false) == A::Missing);
+    // Only the copy's list could be read (libretro served 404 for all):
+    // its answer decides, so a copy that could not be reached is retried.
+    EXPECT(libretro_answer(A::Missing, A::Unanswered, true) == A::Unanswered);
+    EXPECT(libretro_answer(A::Missing, A::Missing, true) == A::Missing);
+    EXPECT(libretro_answer(A::Unanswered, A::Unanswered, true) == A::Unanswered);
+
     // A git link arrives as its target's name.
     std::string target;
     const std::string link = "007 - The World Is Not Enough (USA).png";
