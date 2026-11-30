@@ -21,7 +21,7 @@ To add a game or correct one, open a **Controller override: a game report** on t
 | Donkey Kong: Barrel Blast | RDKE01 | Wii Remote + Nunchuk | Works, some moves need a pack | Menus work. Racing wants the Wii Remote and the Nunchuk shaken in turn, which the shake button can't do. It shows "P1's batteries are running low" before every race | Dolphin |
 | Donkey Kong Country Returns | SF8E01 | Wii Remote + Nunchuk | Works | X at "shake to start", X while running rolls, X while standing pounds | Dolphin |
 | Elebits | RELEA4 | Wii Remote + Nunchuk | Works | The C-stick turns the view and B fires the capture beam. Holding the view level is hard with a stick | Dolphin |
-| Excite Truck | REXE01 | Sideways Wii Remote | Works | The C-stick steers | Console |
+| Excite Truck | REXE01 | Sideways Wii Remote | Works | The C-stick steers. Known issue: holding L + R + Z + Start in the middle of a race freezes the game (from the SD card, on a console). Hold it at the title screen instead, or quit the race from the game's pause menu first | Console |
 | The Godfather: Blackhand Edition | RGFE69 | Wii Remote + Nunchuk | Works, some moves need a pack | Walking, the camera and the lock-on (L) work. The jabs want a forward flick of each hand, which the shake doesn't give | Dolphin |
 | Kamen Rider: Dragon Knight | SKREG9 | Classic Controller | Works | | Console |
 | LEGO Star Wars III: The Clone Wars | SC4E64 | Wii Remote + Nunchuk | Works | X swings the lightsaber | Dolphin |
