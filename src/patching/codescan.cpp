@@ -272,7 +272,9 @@ RegTrack::RegTrack(const std::vector<CodeRange>& text, const CodeRange& range, s
 }
 
 RegTrack::RegTrack(const std::uint8_t* bytes, std::size_t words, std::size_t start, std::size_t end, unsigned what)
-    : bytes_(bytes), words_(words), start_(start), end_(end), what_(what) {}
+    : bytes_(bytes), words_(words), end_(end), what_(what) {
+    (void)start;  // the scan starts where the caller's step()s do; kept for the call sites' shape
+}
 
 void RegTrack::follow(unsigned reg) {
     reg &= 31u;

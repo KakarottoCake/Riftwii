@@ -120,7 +120,7 @@ private:
     std::size_t words_;
     const std::vector<CodeRange>* text_ = nullptr;  // the game's code, for a call's target elsewhere
     std::uint32_t base_ = 0;                         // bytes_' address
-    std::size_t start_, end_;
+    std::size_t end_;
     unsigned what_;
     std::uint32_t followed_ = 0;  // registers whose copies are followed, one bit each
     std::uint32_t copies_[32] = {};
