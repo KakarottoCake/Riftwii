@@ -178,6 +178,7 @@ KpadRead find_kpad_read_2006(const std::vector<CodeRange>& text) {
                 if (opcode(insn) == 38 && value == kWpadErr2006Offset) error = true;       // stb
             }
             if (!multiplied || back_steps < kMinBackSteps || !dev_type || !error) continue;
+            if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
             found.address = r.address + static_cast<std::uint32_t>(4 * start);
             found.status_bytes = static_cast<std::uint32_t>(kStatus2006Bytes);
             ++matches;
@@ -227,6 +228,7 @@ KpadRead find_kpad_read(const std::vector<CodeRange>& text) {
             for (unsigned m = 0; m < multiplied; ++m)
                 if (back_steps[m] >= kMinBackSteps) size = sizes_multiplied[m];
             if (size == 0) continue;
+            if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
             found.address = r.address + static_cast<std::uint32_t>(4 * start);
             found.status_bytes = static_cast<std::uint32_t>(size);
             ++matches;
@@ -263,16 +265,20 @@ std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
             const std::size_t start = i++;
             while (i < words && !is_stwu_r1(be32(r.bytes + 4 * i))) ++i;
             bool index = false, report = false, busy = false, command = false;
-            int info_reg = -1, callback_reg = -1;
-            // The copies stored to the stack after they were made (the
-            // request's own fields): a prologue saving the same registers
-            // before the copies doesn't count (CodeRabbit on #616).
+            // The copies of r4 and r5 (the info and the callback) stored to
+            // the stack (the request's own fields): a prologue saving the
+            // same registers before the copies doesn't count (CodeRabbit on
+            // #616), nor a copy written over first. The copies are followed
+            // as the other finders follow them (RegTrack: a `mr rX,r4` after
+            // r4 was written copies something else, and an early return's
+            // restore a branch goes around doesn't end a copy; JackW6809 on
+            // #651).
             bool info_kept = false, callback_kept = false;
-            // r4 and r5 hold the arguments until something writes them: a
-            // `mr rX,r4` after that copies something else (JackW6809 on #651).
-            bool r4_live = true, r5_live = true;
             const std::size_t end = function_end(r.bytes, start, i);
-            if (lr_saved_before_frame(r.bytes, start)) continue;
+            if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
+            RegTrack regs(text, r, start, end, RegTrack::kArguments);
+            regs.follow(4);
+            regs.follow(5);
             for (std::size_t k = start; k < end; ++k) {
                 const std::uint32_t insn = be32(r.bytes + 4 * k);
                 const std::int32_t value = simm(insn);
@@ -281,35 +287,12 @@ std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
                 report = report || (li && value == kStatusReport);
                 busy = busy || (li && value == kBusy);
                 command = command || (opcode(insn) == 7 && value == kCommandBytes);  // mulli
-                const bool mr = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 444 && (insn & 1u) == 0 &&
-                                ((insn >> 21) & 31u) == ((insn >> 11) & 31u);
-                const bool copy4 = r4_live && mr && ((insn >> 21) & 31u) == 4,
-                           copy5 = r5_live && mr && ((insn >> 21) & 31u) == 5;
-                // A copy written over after it was made (`li r27,0`) no
-                // longer holds the argument (CodeRabbit CLI, #616).
-                // A store made before that still counts, and an early
-                // return's restore (epilogue_restore) a branch goes around
-                // doesn't end the copy (CodeRabbit CLI).
-                const bool restore = epilogue_restore(r.bytes, k, end);
-                if (!copy4 && !restore && info_reg >= 0 && writes_register(insn, static_cast<std::uint32_t>(info_reg)))
-                    info_reg = -1;
-                if (!copy5 && !restore && callback_reg >= 0 &&
-                    writes_register(insn, static_cast<std::uint32_t>(callback_reg)))
-                    callback_reg = -1;
-                if (copy4) {
-                    info_reg = static_cast<int>(reg_a(insn));
-                    info_kept = false;
+                if (opcode(insn) == 36 && reg_a(insn) == 1) {  // stw rS,d(r1): a copy, not r4 or r5 itself
+                    const std::uint32_t s = reg_d(insn);
+                    if (s != 4 && ((regs.copies(4) >> s) & 1u)) info_kept = true;
+                    if (s != 5 && ((regs.copies(5) >> s) & 1u)) callback_kept = true;
                 }
-                if (copy5) {
-                    callback_reg = static_cast<int>(reg_a(insn));
-                    callback_kept = false;
-                }
-                if (opcode(insn) == 36 && reg_a(insn) == 1) {  // stw rS,d(r1)
-                    if (static_cast<int>(reg_d(insn)) == info_reg) info_kept = true;
-                    if (static_cast<int>(reg_d(insn)) == callback_reg) callback_kept = true;
-                }
-                if (!restore && writes_register(insn, 4)) r4_live = false;
-                if (!restore && writes_register(insn, 5)) r5_live = false;
+                regs.step(k);
             }
             const bool keeps = info_kept && callback_kept;
             if (!(index && report && busy && command && keeps)) continue;
@@ -586,6 +569,7 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
         for (std::int32_t queue : queues)
             for (std::uint32_t handler : built)
                 if (wakes(handler, queue)) {
+                    if (lr_saved_before_frame(r.bytes, start)) break;  // its entry is earlier: not hooked
                     const std::uint32_t here = r.address + static_cast<std::uint32_t>(4 * start);
                     if (here != found) ++matches;
                     found = here;
@@ -742,6 +726,7 @@ std::uint32_t find_wpad_read(const std::vector<CodeRange>& text) {
             regs.step(k);
         }
         if (!(index && copy && corrupt && busy && error)) return;
+        if (lr_saved_before_frame(r.bytes, start)) return;  // its entry is earlier: not hooked
         found = r.address + static_cast<std::uint32_t>(4 * start);
         ++matches;
     });
@@ -772,6 +757,7 @@ std::uint32_t find_wpad_set_format(const std::vector<CodeRange>& text) {
             stores = stores || (opcode(insn) == 36 && simm(insn) >= kBlockFields && ((copies >> reg_d(insn)) & 1u));
         }
         if (!(none && busy && compares && stores)) return;
+        if (lr_saved_before_frame(r.bytes, start)) return;  // its entry is earlier: not hooked
         found = r.address + static_cast<std::uint32_t>(4 * start);
         ++matches;
     });
