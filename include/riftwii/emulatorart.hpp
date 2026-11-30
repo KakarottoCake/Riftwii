@@ -74,7 +74,7 @@ private:
     bool in_string_ = false, escape_ = false, string_is_key_ = false, in_scalar_ = false;
     unsigned unicode_digits_ = 0;      // \uXXXX digits still to come
     unsigned unicode_ = 0, high_surrogate_ = 0;
-    bool truncated_ = false, saw_truncated_ = false;
+    bool truncated_ = false, saw_truncated_ = false, saw_tree_ = false;
     std::string path_, type_;  // the tree entry being read
     std::vector<std::string> names_;
 };
@@ -111,8 +111,10 @@ std::string match_emulator_cover(const std::string& game, const std::vector<std:
 
 // Separate miss files for each source mean enabling a fallback (or changing
 // its system/key) does not inherit a miss from another source.
-bool emulator_art_miss_fresh(const std::string& text, const std::string& source, std::int64_t now);
-std::string emulator_art_miss(const std::string& source, std::int64_t now);
+enum class EmulatorArtMissSource { Libretro, SteamGrid };
+bool emulator_art_miss_fresh(const std::string& text, EmulatorArtMissSource source,
+                             const std::string& identity, std::int64_t now);
+std::string emulator_art_miss(EmulatorArtMissSource source, const std::string& identity, std::int64_t now);
 
 struct SteamGridGame {
     std::uint32_t id = 0;

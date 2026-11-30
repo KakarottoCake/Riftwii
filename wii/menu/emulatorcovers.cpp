@@ -51,6 +51,9 @@ std::string g_indexSystem;
 std::vector<std::string> g_indexNames;
 std::time_t g_indexTime = 0;
 bool g_indexFromMirror = false;  // the list came from libretro's copy on GitHub
+// Keep these checks when the worker switches systems. Box art and title
+// screens have separate lists, and either folder can recover on its own.
+std::vector<std::string> g_checkedOwnIndexes;
 
 bool FindGame(const std::string& id, CoverGame& game) {
     if (g_gamesLock == LWP_MUTEX_NULL) return false;
@@ -83,8 +86,8 @@ std::string Hash(const std::string& text) {
 std::string CoverPath(const std::string& id) {
     return emulator_art_cache_path(id);
 }
-std::string MissPath(const std::string& id, const char* source) {
-    return emulator_art_miss_path(id, source);
+std::string MissPath(const std::string& id, EmulatorArtMissSource source) {
+    return emulator_art_miss_path(id, source == EmulatorArtMissSource::Libretro ? "libretro" : "steamgrid");
 }
 
 bool SavedCoverThere(const std::string& id) {
@@ -119,14 +122,15 @@ bool WriteAtomic(const std::string& path, const void* data, std::size_t size) {
     return true;
 }
 
-bool MissFresh(const std::string& id, const char* source, const std::string& identity) {
+bool MissFresh(const std::string& id, EmulatorArtMissSource source, const std::string& identity) {
     std::string text;
     return ReadTextFile(MissPath(id, source), text, 256) &&
-           emulator_art_miss_fresh(text, identity, std::time(nullptr));
+           emulator_art_miss_fresh(text, source, identity, std::time(nullptr));
 }
 
-bool RememberMiss(const std::string& id, const char* source, const std::string& identity, std::string& error) {
-    const std::string text = emulator_art_miss(identity, std::time(nullptr));
+bool RememberMiss(const std::string& id, EmulatorArtMissSource source, const std::string& identity,
+                  std::string& error) {
+    const std::string text = emulator_art_miss(source, identity, std::time(nullptr));
     if (!text.empty() && WriteAtomic(MissPath(id, source), text.data(), text.size())) return true;
     error = "The missing picture could not be remembered on the SD card.";
     return false;
@@ -318,6 +322,31 @@ bool LoadMirrorIndex(const std::string& system, std::string& error, bool banner)
     return true;
 }
 
+bool ReadCachedIndex(const std::string& path, std::time_t now, std::time_t& modified) {
+    struct stat info {};
+    std::string text;
+    if (stat(path.c_str(), &info) != 0 || now < info.st_mtime || now - info.st_mtime >= kEmulatorArtWeek ||
+        !ReadTextFile(path, text, kEmulatorIndexCacheMax) || !parse_emulator_index(text, g_indexNames)) return false;
+    modified = info.st_mtime;
+    return true;
+}
+
+bool LoadOwnIndex(const std::string& system, bool banner, std::vector<std::string>& names, std::string& error) {
+    std::vector<std::uint8_t> body;
+    const std::string url = banner ? libretro_title_url(system) : libretro_cover_url(system);
+    if (!HttpGet(url, body, error, kEmulatorIndexMax, 10000, nullptr, HttpRedirects::Never)) return false;
+    std::string text;
+    if (!try_reserve(text, body.size())) {
+        error = "There was not enough memory for libretro's cover list.";
+        return false;
+    }
+    text.assign(body.begin(), body.end());
+    std::vector<std::uint8_t>().swap(body);
+    if (parse_libretro_index(text, names)) return true;
+    error = "Libretro's cover list was invalid or exceeded its limits.";
+    return false;
+}
+
 // The system's cover list, a week old at most: libretro's own (on the card,
 // else from its server), else its GitHub copy's. `from_mirror` says which,
 // as that source then decides a picture neither has (libretro_answer); the
@@ -334,56 +363,46 @@ bool LoadIndex(const std::string& system, std::string& error, bool banner, bool&
     const std::string stem = std::string(banner ? "sd:/riftwii/banners/emulators/index-" :
                                                "sd:/riftwii/covers/emulators/index-") + Hash(system);
     const std::string own_path = stem + ".txt", mirror_path = stem + ".github.txt";
-    std::string text;
-    for (const bool mirror : {false, true}) {
-        const std::string& path = mirror ? mirror_path : own_path;
-        struct stat info {};
-        if (stat(path.c_str(), &info) == 0 && now >= info.st_mtime && now - info.st_mtime < kEmulatorArtWeek &&
-            ReadTextFile(path, text, kEmulatorIndexCacheMax) && parse_emulator_index(text, g_indexNames)) {
-            g_indexSystem = identity;
-            g_indexTime = info.st_mtime;
-            g_indexFromMirror = from_mirror = mirror;
-            return true;
+    const char* source = nullptr;
+    std::time_t index_time = now;
+    from_mirror = false;
+    if (!ReadCachedIndex(own_path, now, index_time)) {
+        const bool checked_own = std::find(g_checkedOwnIndexes.begin(), g_checkedOwnIndexes.end(), identity) !=
+                                 g_checkedOwnIndexes.end();
+        if (checked_own && ReadCachedIndex(mirror_path, now, index_time)) {
+            from_mirror = true;
+        } else {
+            // A saved GitHub list can outlast the outage. Ask libretro's
+            // server first this session, before loading the saved names.
+            std::string own_error;
+            if (LoadOwnIndex(system, banner, g_indexNames, own_error)) {
+                source = "libretro";
+            } else if (!checked_own && ReadCachedIndex(mirror_path, now, index_time)) {
+                from_mirror = true;
+            } else {
+                logf("Emulator %s: libretro's server gave no list for %s (%s); reading the list of libretro's copy on GitHub.\n",
+                     banner ? "banners" : "covers", system.c_str(), own_error.c_str());
+                error.clear();
+                if (!LoadMirrorIndex(system, error, banner)) {
+                    error = own_error + "; libretro's GitHub copy: " + (error.empty() ? "no copy for this system" : error);
+                    return false;
+                }
+                from_mirror = true;
+                source = "libretro's copy on GitHub";
+            }
+            if (!checked_own) try_push_back(g_checkedOwnIndexes, identity);
         }
-        text.clear();
-        g_indexNames.clear();
-    }
-    const char* source = "libretro";
-    std::vector<std::uint8_t> body;
-    bool listed = HttpGet(banner ? libretro_title_url(system) : libretro_cover_url(system), body, error,
-                          kEmulatorIndexMax, 10000, nullptr, HttpRedirects::Never);
-    if (listed && !try_reserve(text, body.size())) {
-        error = "There was not enough memory for libretro's cover list.";
-        listed = false;
-    }
-    if (listed) {
-        text.assign(body.begin(), body.end());
-        std::vector<std::uint8_t>().swap(body);
-        listed = parse_libretro_index(text, g_indexNames);
-        if (!listed) error = "Libretro's cover list was invalid or exceeded its limits.";
-    }
-    std::vector<std::uint8_t>().swap(body);
-    from_mirror = !listed;
-    if (!listed) {
-        std::string().swap(text);  // the failed list's memory, before the larger GitHub one
-        const std::string own_error = error;
-        error.clear();
-        logf("Emulator %s: libretro's server gave no list for %s (%s); reading the list of libretro's copy on GitHub.\n",
-             banner ? "banners" : "covers", system.c_str(), own_error.c_str());
-        if (!LoadMirrorIndex(system, error, banner)) {
-            error = own_error + "; libretro's GitHub copy: " + (error.empty() ? "no copy for this system" : error);
-            return false;
-        }
-        source = "libretro's copy on GitHub";
     }
     g_indexSystem = identity;
-    g_indexTime = now;
+    g_indexTime = source ? now : index_time;
     g_indexFromMirror = from_mirror;
-    text.clear();
-    if (serialize_emulator_index(g_indexNames, text))
-        WriteAtomic(from_mirror ? mirror_path : own_path, text.data(), text.size());
-    logf("Emulator %s: read %u %s names for %s from %s.\n", banner ? "banners" : "covers",
-         static_cast<unsigned>(g_indexNames.size()), banner ? "title-screen" : "cover", system.c_str(), source);
+    if (source) {
+        std::string text;
+        if (serialize_emulator_index(g_indexNames, text))
+            WriteAtomic(from_mirror ? mirror_path : own_path, text.data(), text.size());
+        logf("Emulator %s: read %u %s names for %s from %s.\n", banner ? "banners" : "covers",
+             static_cast<unsigned>(g_indexNames.size()), banner ? "title-screen" : "cover", system.c_str(), source);
+    }
     return true;
 }
 
@@ -398,14 +417,21 @@ Download LibretroCover(const CoverGame& game, std::vector<std::uint8_t>& file, s
     }
     bool from_mirror = false;
     if (!LoadIndex(game.covers, error, game.banner, from_mirror)) return Download::Unanswered;
-    // The source that answered the list decides; one that could not be
-    // reached for the exact name means asking again later, not a miss.
-    if (!exact.empty() && libretro_answer(exact_asked.own, exact_asked.mirror, from_mirror) == Download::Unanswered)
-        return Download::Unanswered;
+    const auto exact_answer = exact.empty() ? Download::Missing :
+        libretro_answer(exact_asked.own, exact_asked.mirror, from_mirror);
     const std::string match = match_emulator_cover(game.name, g_indexNames);
-    if (match.empty() || match == exact) return Download::Missing;
+    if (match.empty() || match == exact) return exact_answer;
+
+    // A listed name can still give us a picture when the exact request
+    // failed. If the match is missing, the exact request still needs a retry.
+    const std::string exact_error = exact_answer == Download::Unanswered ? error : "";
     const auto asked = NamedCover(game, match, file, error, source);
-    return libretro_answer(asked.own, asked.mirror, from_mirror);
+    const auto match_answer = libretro_answer(asked.own, asked.mirror, from_mirror);
+    if (exact_answer == Download::Unanswered && match_answer == Download::Missing) {
+        error = exact_error;
+        return Download::Unanswered;
+    }
+    return match_answer;
 }
 
 bool ApiJson(const std::string& path, const std::string& key, std::string& json, std::string& error) {
@@ -514,15 +540,15 @@ bool EmulatorCoverWanted(const std::string& id) {
     CoverGame game;
     if (!FindGame(id, game) || !Settings().online || !Settings().emulator_covers) return false;
     if (ArtFileThere(CoverPath(id))) return false;
-    if (!game.covers.empty() && !MissFresh(id, "libretro", game.covers)) return true;
+    if (!game.covers.empty() && !MissFresh(id, EmulatorArtMissSource::Libretro, game.covers)) return true;
     std::string key;
-    return Settings().steamgrid_covers && ReadKey(key) && !MissFresh(id, "steamgrid", Hash(key));
+    return Settings().steamgrid_covers && ReadKey(key) && !MissFresh(id, EmulatorArtMissSource::SteamGrid, Hash(key));
 }
 
 void ForgetEmulatorCoverMiss(const std::string& id) {
     if (!emulator_cover_id(id) && !emulator_banner_id(id)) return;
-    std::remove(MissPath(id, "libretro").c_str());
-    std::remove(MissPath(id, "steamgrid").c_str());
+    std::remove(MissPath(id, EmulatorArtMissSource::Libretro).c_str());
+    std::remove(MissPath(id, EmulatorArtMissSource::SteamGrid).c_str());
 }
 
 bool ReadEmulatorLocalCover(const std::string& id, std::vector<std::uint8_t>& file) {
@@ -663,7 +689,7 @@ CoverFetch FetchEmulatorCover(const std::string& id, std::string& error) {
     }
     if (game.banner) logf("Emulator banners: no readable local picture was found for %s.\n", game.name.c_str());
     if (!game.downloads) return CoverFetch::NotFound;
-    if (!game.covers.empty() && !MissFresh(id, "libretro", game.covers)) {
+    if (!game.covers.empty() && !MissFresh(id, EmulatorArtMissSource::Libretro, game.covers)) {
         if (game.banner) logf("Emulator banners: looking for %s's title picture on libretro.\n", game.name.c_str());
         const char* source = "libretro";
         const auto got = LibretroCover(game, file, error, source);
@@ -672,16 +698,16 @@ CoverFetch FetchEmulatorCover(const std::string& id, std::string& error) {
         // request. Try it again after the usual download retry.
         if (got == Download::Unanswered) return CoverFetch::NoAnswer;
         if (game.banner) logf("Emulator banners: libretro has no title picture for %s; trying the next source.\n", game.name.c_str());
-        if (!RememberMiss(id, "libretro", game.covers, error)) return CoverFetch::Failed;
+        if (!RememberMiss(id, EmulatorArtMissSource::Libretro, game.covers, error)) return CoverFetch::Failed;
     }
     std::string key;
-    if (game.steamgrid && ReadKey(key) && !MissFresh(id, "steamgrid", Hash(key))) {
+    if (game.steamgrid && ReadKey(key) && !MissFresh(id, EmulatorArtMissSource::SteamGrid, Hash(key))) {
         if (game.banner) logf("Emulator banners: looking for %s's wide picture on SteamGridDB.\n", game.name.c_str());
         const auto got = SteamGridCover(game, key, file, error);
         if (got == Download::Found) return StoreCover(game, file, "SteamGridDB", error);
         if (got == Download::Unanswered) return CoverFetch::NoAnswer;
         if (game.banner) logf("Emulator banners: SteamGridDB has no wide picture for %s; keeping its cover if available.\n", game.name.c_str());
-        if (!RememberMiss(id, "steamgrid", Hash(key), error)) return CoverFetch::Failed;
+        if (!RememberMiss(id, EmulatorArtMissSource::SteamGrid, Hash(key), error)) return CoverFetch::Failed;
     }
     logf("Emulator %s: no matching picture was found for %s; checked sources will be tried again in a week.\n",
          game.banner ? "banners" : "covers", game.name.c_str());

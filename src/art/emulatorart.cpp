@@ -10,6 +10,7 @@
 #include "riftwii/emulatorbanner.hpp"
 #include "riftwii/homebrewmatch.hpp"
 #include "riftwii/http.hpp"
+#include "riftwii/jsonreader.hpp"
 
 namespace riftwii {
 namespace {
@@ -24,6 +25,33 @@ int hex_digit(char c) {
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
+}
+
+bool json_digit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+// Read one number without converting it. The caller checks what follows it.
+bool read_json_number(std::string_view text, std::size_t& at) {
+    const auto take = [&](char c) {
+        if (at == text.size() || text[at] != c) return false;
+        ++at;
+        return true;
+    };
+    const auto take_digits = [&]() {
+        const auto start = at;
+        while (at < text.size() && json_digit(text[at])) ++at;
+        return at != start;
+    };
+
+    take('-');
+    if (!take('0') && !take_digits()) return false;
+    if (take('.') && !take_digits()) return false;
+    if (take('e') || take('E')) {
+        if (!take('+')) take('-');
+        if (!take_digits()) return false;
+    }
+    return true;
 }
 
 bool decode_link(std::string_view link, std::string& name) {
@@ -247,24 +275,6 @@ private:
         }
         return true;
     }
-    bool number() {
-        take('-');
-        if (!take('0')) {
-            if (at_ == text_.size() || text_[at_] < '1' || text_[at_] > '9') return false;
-            while (at_ < text_.size() && text_[at_] >= '0' && text_[at_] <= '9') ++at_;
-        }
-        const auto digits_after = [&]() {
-            const auto start = at_;
-            while (at_ < text_.size() && text_[at_] >= '0' && text_[at_] <= '9') ++at_;
-            return at_ != start;
-        };
-        if (take('.') && !digits_after()) return false;
-        if (take('e') || take('E')) {
-            if (!take('+')) take('-');
-            if (!digits_after()) return false;
-        }
-        return true;
-    }
     bool value(unsigned depth) {
         if (depth > 16 || ++tokens_ > 32768) return false;
         space();
@@ -296,7 +306,7 @@ private:
                 return true;
             }
         }
-        return number();
+        return read_json_number(text_, at_);
     }
     std::string_view text_;
     std::size_t at_ = 0;
@@ -461,9 +471,20 @@ bool LibretroMirrorListReader::string_char(char c) {
         return true;
     }
     if (c == '"') {
+        // The completed string may contain UTF-8 assembled across chunks.
+        if (!utf8_ok(text_)) return false;
         in_string_ = false;
         if (!string_is_key_) return value_done(true, text_);
-        if (stack_.size() == 1) top_key_ = text_;
+        if (stack_.size() == 1) {
+            // A second file list would be merged into the first one, so a
+            // listing that repeats "tree" is refused like a repeated
+            // "truncated" (DeepSeek on #659).
+            if (text_ == "tree") {
+                if (saw_tree_) return false;
+                saw_tree_ = true;
+            }
+            top_key_ = text_;
+        }
         else if (in_tree_entry()) entry_key_ = text_;
         expect_ = Expect::Colon;
         return true;
@@ -475,6 +496,7 @@ bool LibretroMirrorListReader::string_char(char c) {
 
 bool LibretroMirrorListReader::value_done(bool is_string, const std::string& text) {
     if (stack_.size() == 1 && top_key_ == "truncated") {
+        if (saw_truncated_) return false;
         saw_truncated_ = true;
         // Anything but a plain false counts as cut short.
         truncated_ = is_string || text != "false";
@@ -503,8 +525,8 @@ bool LibretroMirrorListReader::close(char bracket) {
 bool LibretroMirrorListReader::scalar_done() {
     in_scalar_ = false;
     const bool literal = text_ == "true" || text_ == "false" || text_ == "null";
-    const bool number = !text_.empty() && (text_[0] == '-' || (text_[0] >= '0' && text_[0] <= '9')) &&
-                        text_.find_first_not_of("0123456789+-.eE") == std::string::npos;
+    std::size_t end = 0;
+    const bool number = !literal && read_json_number(text_, end) && end == text_.size();
     return (literal || number) && value_done(false, text_);
 }
 
@@ -724,15 +746,23 @@ std::string match_emulator_cover(const std::string& game, const std::vector<std:
     return best;
 }
 
-std::string emulator_art_miss(const std::string& source, std::int64_t now) {
-    if (source.empty() || source.size() > 128 || source.find_first_of("\r\n\0", 0, 3) != std::string::npos || now <= 0) return "";
-    return "RIFTWII-ART-MISS-1\n" + source + "\n" + std::to_string(now) + "\n";
+static const char* miss_header(EmulatorArtMissSource source) {
+    // Older libretro misses predate the GitHub lookup. SteamGridDB still
+    // accepts the records it already wrote.
+    return source == EmulatorArtMissSource::Libretro ? "RIFTWII-ART-MISS-2\n" : "RIFTWII-ART-MISS-1\n";
 }
 
-bool emulator_art_miss_fresh(const std::string& text, const std::string& source, std::int64_t now) {
-    if (text.size() > 256 || source.empty() || source.size() > 128 ||
-        source.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
-    const std::string prefix = "RIFTWII-ART-MISS-1\n" + source + "\n";
+std::string emulator_art_miss(EmulatorArtMissSource source, const std::string& identity, std::int64_t now) {
+    if (identity.empty() || identity.size() > 128 ||
+        identity.find_first_of("\r\n\0", 0, 3) != std::string::npos || now <= 0) return "";
+    return miss_header(source) + identity + "\n" + std::to_string(now) + "\n";
+}
+
+bool emulator_art_miss_fresh(const std::string& text, EmulatorArtMissSource source,
+                             const std::string& identity, std::int64_t now) {
+    if (text.size() > 256 || identity.empty() || identity.size() > 128 ||
+        identity.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
+    const std::string prefix = miss_header(source) + identity + "\n";
     if (text.compare(0, prefix.size(), prefix) != 0 || text.empty() || text.back() != '\n') return false;
     const auto stamp = std::string_view(text).substr(prefix.size(), text.size() - prefix.size() - 1);
     std::int64_t when = 0;

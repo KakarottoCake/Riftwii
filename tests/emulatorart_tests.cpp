@@ -105,6 +105,11 @@ void mirror() {
     cut.replace(cut.find("\"truncated\":false"), 17, "\"truncated\":true");
     EXPECT(!parse_libretro_mirror_list(cut, names));
     EXPECT(names.empty());
+    // Two file lists in one listing: refused, never merged.
+    EXPECT(!parse_libretro_mirror_list(
+        "{\"tree\":[{\"path\":\"a.png\",\"type\":\"blob\"}],\"tree\":[{\"path\":\"b.png\",\"type\":\"blob\"}],"
+        "\"truncated\":false}", names));
+    EXPECT(names.empty());
     EXPECT(!parse_libretro_mirror_list("{\"message\":\"API rate limit exceeded\"}", names));
     EXPECT(!parse_libretro_mirror_list("{\"tree\":[],\"truncated\":false}", names));
     EXPECT(!parse_libretro_mirror_list(tree.substr(0, tree.size() - 1), names));
@@ -139,10 +144,40 @@ void mirror() {
     EXPECT(names.size() == 1 && names[0] == "Smile \xF0\x9F\x98\x80.png");
     EXPECT(!parse_libretro_mirror_list(
         "{\"tree\":[{\"path\":\"Half \\ud83d.png\",\"type\":\"blob\"}],\"truncated\":false}", names));
-    // No "truncated" at all, trailing text, or nesting past 16 levels: refused.
+
+    const std::string utf8_path = "Caf\xC3\xA9 \xE6\x97\xA5 \xF0\x9F\x98\x80.png";
+    const auto tree_with_path = [](const std::string& path) {
+        return "{\"tree\":[{\"path\":\"" + path + "\",\"type\":\"blob\"}],\"truncated\":false}";
+    };
+    LibretroMirrorListReader utf8_reader;
+    for (const char& byte : tree_with_path(utf8_path)) EXPECT(utf8_reader.feed(&byte, 1));
+    EXPECT(utf8_reader.finish(names));
+    EXPECT(names.size() == 1 && names[0] == utf8_path);
+    for (const char* bytes : {"\x80", "\xC0\xAF", "\xE0\x80\xAF", "\xF0\x80\x80\xAF",
+                              "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xC3", "\xC3x"}) {
+        EXPECT(!parse_libretro_mirror_list(tree_with_path(std::string(bytes) + ".png"), names));
+        EXPECT(names.empty());
+    }
+
+    const auto tree_with_extra = [&](const std::string& value) {
+        return tree.substr(0, tree.size() - 1) + ",\"extra\":" + value + "}";
+    };
+    for (const char* number : {"0", "-1", "1.5", "1e2", "1E-3", "-0.25e+3"}) {
+        EXPECT(parse_libretro_mirror_list(tree_with_extra(number), names));
+    }
+    for (const char* number : {"1e", "1.", "-", "01", "1e+", "+1", "1e--2", "1.2.3"}) {
+        EXPECT(!parse_libretro_mirror_list(tree_with_extra(number), names));
+        EXPECT(names.empty());
+    }
+
     EXPECT(!parse_libretro_mirror_list("{\"tree\":[{\"path\":\"a.png\",\"type\":\"blob\"}]}", names));
     EXPECT(!parse_libretro_mirror_list(tree + "x", names));
-    EXPECT(!parse_libretro_mirror_list(std::string(20, '[') + std::string(20, ']'), names));
+    EXPECT(!parse_libretro_mirror_list(tree.substr(0, tree.size() - 1) + ",\"truncated\":false}", names));
+    EXPECT(!parse_libretro_mirror_list(cut.substr(0, cut.size() - 1) + ",\"truncated\":false}", names));
+    // The top-level object counts as one open container.
+    EXPECT(parse_libretro_mirror_list(tree_with_extra(std::string(15, '[') + "0" + std::string(15, ']')), names));
+    EXPECT(!parse_libretro_mirror_list(tree_with_extra(std::string(16, '[') + "0" + std::string(16, ']')), names));
+    EXPECT(names.empty());
 
     // The card's copy holds a list as large as GitHub's can be (CodeRabbit:
     // 12,000 names of 180 bytes are over libretro's 2 MB).
@@ -213,24 +248,32 @@ void matching() {
 
 void misses() {
     using namespace riftwii;
+    constexpr auto libretro = EmulatorArtMissSource::Libretro;
+    constexpr auto steamgrid = EmulatorArtMissSource::SteamGrid;
     const std::int64_t now = 1800000000;
-    const auto miss = emulator_art_miss("Sega - Dreamcast", now);
-    EXPECT(emulator_art_miss_fresh(miss, "Sega - Dreamcast", now));
-    EXPECT(emulator_art_miss_fresh(miss, "Sega - Dreamcast", now + kEmulatorArtWeek - 1));
-    EXPECT(!emulator_art_miss_fresh(miss, "Sega - Dreamcast", now + kEmulatorArtWeek));
-    EXPECT(!emulator_art_miss_fresh(miss, "Other system", now));
-    EXPECT(!emulator_art_miss_fresh(miss, "Sega - Dreamcast", now - 1));
-    EXPECT(!emulator_art_miss_fresh(miss + "junk", "Sega - Dreamcast", now));
-    EXPECT(!emulator_art_miss_fresh("", "Sega - Dreamcast", now));
-    EXPECT(emulator_art_miss("x\ny", now).empty());
-    EXPECT(emulator_art_miss("x", 0).empty());
+    const std::string system = "Sega - Dreamcast";
+    const auto miss = emulator_art_miss(libretro, system, now);
+    EXPECT(emulator_art_miss_fresh(miss, libretro, system, now));
+    EXPECT(emulator_art_miss_fresh(miss, libretro, system, now + kEmulatorArtWeek - 1));
+    EXPECT(!emulator_art_miss_fresh(miss, libretro, system, now + kEmulatorArtWeek));
+    EXPECT(!emulator_art_miss_fresh(miss, libretro, "Other system", now));
+    EXPECT(!emulator_art_miss_fresh(miss, libretro, system, now - 1));
+    EXPECT(!emulator_art_miss_fresh(miss + "junk", libretro, system, now));
+    EXPECT(!emulator_art_miss_fresh("", libretro, system, now));
+    EXPECT(emulator_art_miss(libretro, "x\ny", now).empty());
+    EXPECT(emulator_art_miss(libretro, "x", 0).empty());
+    const std::string legacy = "RIFTWII-ART-MISS-1\nSega - Dreamcast\n1800000000\n";
+    EXPECT(!emulator_art_miss_fresh(legacy, libretro, system, now));
     // Each source retains its own answer across restarts. A changed API
     // key or libretro system gets a fresh search; neither expires a picture.
-    const auto fallback = emulator_art_miss(std::string(64, 'a'), now);
-    EXPECT(emulator_art_miss_fresh(fallback, std::string(64, 'a'), now + 60));
-    EXPECT(!emulator_art_miss_fresh(fallback, std::string(64, 'b'), now + 60));
+    const std::string key_hash(64, 'a');
+    const auto fallback = emulator_art_miss(steamgrid, key_hash, now);
+    EXPECT(fallback == "RIFTWII-ART-MISS-1\n" + key_hash + "\n1800000000\n");
+    EXPECT(emulator_art_miss_fresh(fallback, steamgrid, key_hash, now + 60));
+    EXPECT(!emulator_art_miss_fresh(fallback, steamgrid, std::string(64, 'b'), now + 60));
     for (const auto* stamp : {"0", "-1", "1800000000junk", "99999999999999999999", "1800000000\nextra"}) {
-        EXPECT(!emulator_art_miss_fresh(std::string("RIFTWII-ART-MISS-1\nx\n") + stamp + "\n", "x", now));
+        const std::string invalid = std::string("RIFTWII-ART-MISS-1\nx\n") + stamp + "\n";
+        EXPECT(!emulator_art_miss_fresh(invalid, steamgrid, "x", now));
     }
 }
 

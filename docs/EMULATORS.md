@@ -212,6 +212,10 @@ RiftWii checks these sources in order:
    come from libretro's copy on GitHub
    (`raw.githubusercontent.com/libretro-thumbnails/<system>`, the list from
    GitHub's API), so covers keep coming; the log says which one answered.
+   The first time RiftWii needs a saved GitHub list for a system in each
+   menu session, it asks libretro's server for its own list. If libretro
+   provides one, RiftWii saves and uses it. Otherwise it keeps using the
+   saved GitHub list. Title screens have their own list and work the same way.
 3. SteamGridDB, only when enabled and you supply your own API key. Sign in
    at [steamgriddb.com](https://www.steamgriddb.com/) and open
    [Preferences > API](https://www.steamgriddb.com/profile/preferences/api).
