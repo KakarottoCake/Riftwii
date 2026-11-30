@@ -7100,7 +7100,9 @@ static bool EditEmulator(const riftwii::wii::EmulatorAddon& addon, const riftwii
 		play.kind = FlowRow::Kind::Action;
 		play.label = tr("Play");
 		rows.push_back(play);
-		help.push_back(about);
+		// An emulator game has no Wii play log: the same status the game page's facts give (#642).
+		const std::string playTime = riftwii::wii::PlayTimeNote(game->key, true);
+		help.push_back(playTime.empty() ? about : about + " \xC2\xB7 " + playTime);
 		FlowRow picture;
 		picture.kind = FlowRow::Kind::Action;
 		picture.label = tr("Picture");
