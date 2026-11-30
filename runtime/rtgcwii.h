@@ -110,11 +110,16 @@ struct rtgcwii {
      * read instead (its original, through the hook's replay slot, from the
      * game's thread: pad_classic_kpad_poll), 0: not. Loader-filled. When it
      * last did (low bit set), whether it is doing so now, and the room for
-     * the one status it asks for (KPAD's biggest is 0xB0 bytes). */
+     * the one status it asks for (KPAD's biggest is 240 bytes, 2009-2010:
+     * hbmsearch). */
     uint32_t classic_kpad;
     uint32_t classic_kpad_at;
     uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
-    uint8_t classic_kpad_status[192];
+    /* The format the game's WPADSetDataFormat call is asking for on each
+     * channel (pad_on_format_ask, after its change), noted as the
+     * channel's (classic.format) only once WPAD takes it. */
+    uint8_t classic_asking[4];
+    uint8_t classic_kpad_status[240];
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game

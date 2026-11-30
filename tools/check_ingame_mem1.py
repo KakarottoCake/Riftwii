@@ -57,18 +57,21 @@ CAPS = {
     "padac": 28 * KIB,   # 27,584
     # The Wii Remote choices, raised 30 Nov: they read Classic Controllers as
     # Wii Remotes too (#658, Grant: grow these builds), from WPAD or, where
-    # WPADRead isn't found, through KPAD's read: about 4.6 KB each.
-    "padw": 50 * KIB,    # 49,920
-    "padaw": 38 * KIB,   # 37,888
-    "padsw": 51 * KIB,   # 50,304
-    "padasw": 39 * KIB,  # 38,240
-    "padpt": 51 * KIB,   # 50,208
-    "padapt": 39 * KIB,  # 38,176
+    # WPADRead isn't found, through KPAD's read: about 4.9 KB each, after
+    # four CodeRabbit CLI rounds (data formats, the KPAD read's 240-byte
+    # status).
+    "padw": 51 * KIB,    # 50,400
+    "padaw": 39 * KIB,   # 38,368
+    "padsw": 51 * KIB,   # 50,784
+    "padasw": 39 * KIB,  # 38,720
+    "padpt": 51 * KIB,   # 50,688
+    "padapt": 39 * KIB,  # 38,656
     # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
     # reading the Classic Controllers from WPAD (or through KPAD), their Wii Remotes hidden,
-    # after five CodeRabbit CLI rounds (HOME, ports, data formats).
-    "padgc": 45 * KIB,   # 44,864
-    "padagc": 34 * KIB,  # 32,800
+    # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
+    # Wii Remote choices' four.
+    "padgc": 46 * KIB,   # 45,248
+    "padagc": 34 * KIB,  # 33,184
 }
 
 # The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,
