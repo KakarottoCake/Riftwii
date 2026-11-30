@@ -2047,6 +2047,32 @@ static void TestRemotesIdleReset() {
     code = both.bytes();
     text = {{both.base, code.data(), code.size()}};
     EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe), 0u);
+    // A game helper of the reset's shape with two call sites of the game's
+    // own in the window, beside the library's reset and a once-called one
+    // (the Reset button's): the once-called one is left out, which leaves
+    // two called twice, so still none (JackW6809 on #651: dropping the
+    // once-called ones must not turn two candidates into a pick).
+    Asm helper{0x80200000u, {}};
+    helper.blr();
+    const std::uint32_t helper_library = idle_reset_function(helper, -0x6034, false);
+    const std::uint32_t helper_button = idle_reset_function(helper, -0x6038, false);
+    const std::uint32_t helper_game = idle_reset_function(helper, -0x6040, false);
+    const std::uint32_t probe_helper = helper.here();
+    helper.prologue();
+    helper.bl(helper_library);
+    helper.op(0x60000000u);
+    helper.bl(helper_library);
+    helper.op(0x60000000u);
+    helper.bl(helper_button);
+    helper.blr();
+    helper.prologue();  // the game's own function, still within 64 KiB
+    helper.bl(helper_game);
+    helper.op(0x60000000u);
+    helper.bl(helper_game);
+    helper.blr();
+    code = helper.bytes();
+    text = {{helper.base, code.data(), code.size()}};
+    EXPECT_EQ(riftwii::find_wii_remote_idle_reset(text, probe_helper), 0u);
     // A once-called second reset alongside one the game also calls from far
     // away: neither is the library's, so none.
     Asm far_two{0x80200000u, {}};
