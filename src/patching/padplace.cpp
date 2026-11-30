@@ -4,6 +4,8 @@
 
 #include <cstdio>
 
+#include "riftwii/checkedalloc.hpp"
+
 namespace riftwii {
 
 namespace {
@@ -79,7 +81,6 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
                 runs = true;
                 site.words = 3;
                 for (unsigned i = 0; i < 3; ++i) site.original[i] = site.patched[i] = word_at(r, k + 3 + i);
-                out.sites.push_back(site);
             } else if (cleared) {
                 data_only = true;
                 site.words = 2;
@@ -89,10 +90,17 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
                 // older SDKs' own writes.
                 site.patched[0] = mtspr(kIbat4l, static_cast<unsigned>(low));
                 site.patched[1] = mtspr(kIbat4u, static_cast<unsigned>(upper));
-                out.sites.push_back(site);
             } else {
                 out.verdict = Mem2Code::Unknown;
                 out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
+                out.sites.clear();
+                return out;
+            }
+            // A list the memory can't hold leaves MEM2 unknown, not passed
+            // over (AGENTS.md's rule; CodeRabbit on fork #28).
+            if (!try_push_back(out.sites, site)) {
+                out.verdict = Mem2Code::Unknown;
+                out.no_memory = true;
                 out.sites.clear();
                 return out;
             }

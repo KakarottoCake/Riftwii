@@ -467,9 +467,13 @@ void sync_code(std::uint32_t address, std::uint32_t bytes) {
     ICInvalidateRange(reinterpret_cast<void*>(address), bytes);
 }
 
+// Its address as the patcher takes it (0xC0..., 0x80... or a short one:
+// memory_patch_target), so every spelling of one place is judged the same
+// (CodeRabbit on fork #28).
 bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
     if (!p.has_offset || p.value.empty()) return false;
-    return p.offset < static_cast<std::uint64_t>(start) + bytes && p.offset + p.value.size() > start;
+    const std::uint64_t at = memory_patch_target(p);
+    return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
 }
 
 }  // namespace
@@ -2620,28 +2624,60 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     //     adapter goes off instead).
     out.mem2_code_sites.clear();
     if (out.place == PadPlace::Mem2 || out.place == PadPlace::Mem2Top) {
-        const Mem2CodeScan scan = scan_mem2_code(text);
+        Mem2CodeScan scan = scan_mem2_code(text);
         char reason[160] = "";
         // A pack's patch on a set-up (one that maps MEM2 for code already
         // too: it could turn that off; CodeRabbit CLI). At MEM2's top
         // (code builds, Resident Evil 4) such a game is left as before.
         const bool check_sites = scan.verdict == Mem2Code::DataOnly ||
                                  (scan.verdict == Mem2Code::Runs && out.place == PadPlace::Mem2);
-        if (check_sites) {
-            // The patch's own address form (0xC0..., 0x80... or a short
-            // one) as it is written (CodeRabbit CLI).
-            constexpr std::uint32_t kWindowBytes = Mem2CodeSite::kWindowWords * 4;
-            for (const Mem2CodeSite& site : scan.sites) {
-                for (const MemoryPatch& p : patches) {
-                    if (!p.has_offset || p.value.empty()) continue;
-                    const std::uint32_t at = memory_patch_target(p);
-                    const bool on_it = at < site.window_at + kWindowBytes && at + p.value.size() > site.window_at;
-                    if (reason[0] == '\0' && on_it)
+        if (check_sites && !patches.empty()) {
+            // Where the pack's patches will write, as the patcher goes
+            // (plan_pack_writes): a plain patch only where its guard
+            // matches, in the address form it's written in, and a search
+            // patch wherever its pattern is found (CodeRabbit on fork #28).
+            // The program as loaded: the regions the patcher searches.
+            std::vector<CodeRange> image;
+            const bool held = try_reserve(image, std::size_t(kDolSections));
+            for (std::size_t i = 0; held && i < kDolSections; ++i) {
+                const DolSection& s = dol.sections[i];
+                if (s.used()) image.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
+            }
+            PackWrites plan;
+            if (held) plan = plan_pack_writes(patches, image);
+            constexpr std::uint64_t kWindowBytes = Mem2CodeSite::kWindowWords * 4;
+            const auto on_site = [&](std::uint32_t at, std::uint64_t bytes) -> const Mem2CodeSite* {
+                for (const Mem2CodeSite& site : scan.sites) {
+                    if (at < site.window_at + kWindowBytes && at + bytes > site.window_at) return &site;
+                }
+                return nullptr;
+            };
+            if (!held || plan.incomplete) {
+                // In MEM2 the old place is left; at MEM2's top, where there
+                // is none, the set-ups are checked at install as always.
+                if (out.place == PadPlace::Mem2)
+                    std::snprintf(reason, sizeof(reason),
+                                  "the pack's memory patches can't all be followed here, and they may change the "
+                                  "game's MEM2 set-up");
+            } else {
+                for (const PackWrite& w : plan.writes) {
+                    const Mem2CodeSite* site = on_site(w.at, patches[w.patch].value.size());
+                    if (reason[0] == '\0' && site != nullptr)
                         std::snprintf(reason, sizeof(reason),
                                       "a pack's memory patch (0x%08x) is on the game's MEM2 set-up at 0x%08x",
-                                      static_cast<unsigned>(at), static_cast<unsigned>(site.window_at));
+                                      static_cast<unsigned>(w.at), static_cast<unsigned>(site->window_at));
+                }
+                // A file patch's bytes aren't read yet: as long as a file may be.
+                for (const PackWrites::File& f : plan.files) {
+                    const Mem2CodeSite* site = on_site(f.at, kMaxMemoryValueBytes);
+                    if (reason[0] == '\0' && site != nullptr)
+                        std::snprintf(reason, sizeof(reason),
+                                      "a pack's file patch (0x%08x) may be on the game's MEM2 set-up at 0x%08x",
+                                      static_cast<unsigned>(f.at), static_cast<unsigned>(site->window_at));
                 }
             }
+        } else if (scan.verdict == Mem2Code::Unknown && scan.no_memory) {
+            std::snprintf(reason, sizeof(reason), "no memory to list the game's MEM2 set-ups");
         } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0) {
             std::snprintf(reason, sizeof(reason),
                           "the game's MEM2 set-up at 0x%08x isn't in a shape RiftWii knows, so it may keep MEM2 "
@@ -2651,11 +2687,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             std::snprintf(reason, sizeof(reason), "the game's MEM2 set-up wasn't found");
         }
         if (reason[0] == '\0') {
-            if (check_sites) out.mem2_code_sites = scan.sites;
             if (scan.verdict == Mem2Code::DataOnly)
                 logf("GameCube adapter: the game keeps MEM2 for data only (a 2009 or later SDK); its %u MEM2 "
                      "set-up(s) will map it for code too, as older games' do\n",
                      static_cast<unsigned>(scan.sites.size()));
+            if (check_sites) out.mem2_code_sites = std::move(scan.sites);  // no second copy
         } else if (out.place == PadPlace::Mem2) {
             logf("GameCube adapter: its code in MEM1 below the arena's top, as before: %s\n", reason);
             out.place = PadPlace::Mem1;
@@ -2774,10 +2810,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // The controllers' calibrations after the driver's state, which the
     // driver never zeroes past its own end; only when one is stored, as a
     // code build may have no room to spare.
-    const std::uint32_t calibration_at = out.calibration != nullptr ? out.state_bytes : 0;
+    std::uint32_t calibration_at = out.calibration != nullptr ? out.state_bytes : 0;
     if (out.calibration != nullptr) out.state_bytes += align_up(sizeof(rtpadcal_table));
     // GameCube controllers as Classic Controllers, after them.
-    const std::uint32_t gcwii_at = gcwii ? out.state_bytes : 0;
+    std::uint32_t gcwii_at = gcwii ? out.state_bytes : 0;
     out.state_bytes += gcwii_bytes;
     if (gcwii)
         logf("GameCube adapter: GameCube controllers as Wii controllers (the game's setting): %u bytes of MEM2 "
@@ -2817,7 +2853,30 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     where.state_bytes = out.state_bytes;
     PadLayout placed;
     std::string mem2_why;
-    if (!lay_out_pad(where, placed, why, &mem2_why)) {
+    bool laid = lay_out_pad(where, placed, why, &mem2_why);
+    // The Reset's block is the first to go: where the layout (this loader's
+    // MEM2 kept out too, which the room check above doesn't see) has no room
+    // with it, or only in MEM1, but room without it, the controllers keep
+    // their place and the game's Reset stays its own (CodeRabbit on fork #28).
+    if (out.restart_block_bytes != 0 && (!laid || placed.fell_back)) {
+        PadLayoutInput without = where;
+        without.state_bytes -= out.restart_block_bytes;
+        PadLayout lighter;
+        std::string lighter_why, lighter_mem2_why;
+        if (lay_out_pad(without, lighter, lighter_why, &lighter_mem2_why) && (!laid || !lighter.fell_back)) {
+            logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: no room in MEM2 for "
+                 "its request block beside this loader's memory (the controllers still work)\n");
+            if (out.calibration != nullptr) calibration_at -= out.restart_block_bytes;
+            if (gcwii) gcwii_at -= out.restart_block_bytes;
+            out.state_bytes = without.state_bytes;
+            out.restart_block_bytes = 0;
+            out.restart_os = 0;
+            placed = lighter;
+            mem2_why = lighter_mem2_why;
+            laid = true;
+        }
+    }
+    if (!laid) {
         close_pad_handles(out);
         return false;
     }
@@ -2831,14 +2890,17 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.state_base = placed.state_base;
     out.veneer = placed.veneer;
     out.new_arena2_hi = placed.new_arena2_hi;
-    // In MEM2 the veneers' room at the MEM1 arena's top is its too.
-    const std::uint32_t veneer_room = out.place == PadPlace::Mem2 ? kPadVeneerRoom : 0u;
+    // Its veneers are its too: in MEM2 their room at the MEM1 arena's top,
+    // at MEM2's top the 15 in low memory (CodeRabbit on fork #28).
+    const std::uint32_t veneer_room = out.place == PadPlace::Mem2      ? kPadVeneerRoom
+                                      : out.place == PadPlace::Mem2Top ? kPadVeneerBytes
+                                                                       : 0u;
     for (const MemoryPatch& p : patches) {
         if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes) ||
             (veneer_room != 0 && overlaps(p, out.veneer, veneer_room))) {
             char buf[128];
             std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
-                          static_cast<unsigned>(p.offset));
+                          static_cast<unsigned>(memory_patch_target(p)));
             why = buf;
             close_pad_handles(out);
             return false;
@@ -2990,15 +3052,6 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
             return false;
         }
     }
-    unsigned rewritten = 0;
-    for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
-        if (!site.rewrites()) continue;
-        store_words(site.at, site.patched, site.words);
-        sync_code(site.at, site.words * 4);
-        ++rewritten;
-    }
-    if (rewritten != 0)
-        logf("GameCube adapter: the game's %u MEM2 set-up(s) now map MEM2 for code too\n", rewritten);
     const int kind = kind_of(hook);
     const rt_pad_header& h = header(kind);
     // The screen-dimming reset, checked again in place now the patches and
@@ -3251,6 +3304,25 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         }
     }
     sync_code(hook.code_base, hook.code_bytes);
+    // The game's MEM2 set-ups rewritten (checked unchanged above) only now
+    // that nothing above can turn the adapter off, and before any branch
+    // into MEM2 goes in (CodeRabbit on fork #28). PADRead's reach, the one
+    // refusal the loop below has, is checked first.
+    if (read_site.function != 0 && !reaches(read_site)) {
+        why = "PADRead is out of a branch's reach";
+        hook.active = false;
+        close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
+        return false;
+    }
+    unsigned rewritten = 0;
+    for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        if (!site.rewrites()) continue;
+        store_words(site.at, site.patched, site.words);
+        sync_code(site.at, site.words * 4);
+        ++rewritten;
+    }
+    if (rewritten != 0)
+        logf("GameCube adapter: the game's %u MEM2 set-up(s) now map MEM2 for code too\n", rewritten);
     unsigned veneers = 0;
     bool unified = false, wpad_read_in = false;
     std::uint32_t restart_branch_to = 0;  // where OSRestart's branch goes: the blob, or its veneer in MEM2
