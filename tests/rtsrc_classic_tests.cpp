@@ -274,17 +274,20 @@ void TestNoFreePort() {
     rtsrc_classic c = fresh();
     const rtsrc_sample a = classic(RTHOME_CL_A, rest());
     rtsrc_classic_read(&c, 0, 1, &a, 10);
-    // Four GameCube controllers: no port for it yet, and none given.
+    // Four GameCube controllers: no port for it yet, and none given; it
+    // isn't playing (its Wii Remote then stays the game's, pad_hook.c).
     Ports full;
     for (std::uint32_t p = 0; p < RTSRC_PORTS; ++p) full.port(p)[RTSRC_PAD_ERR] = 0;
     EXPECT_EQ(rtsrc_classic_fill(&c, full.b, kGrace, 20), 0u);
     EXPECT_EQ(c.port[0], 0u);
+    EXPECT_EQ(c.playing, 0u);
     for (std::uint32_t p = 0; p < RTSRC_PORTS; ++p) EXPECT_EQ(full.buttons(p), 0u);
     // Port 4 frees up: it takes that one.
     Ports three;
     for (std::uint32_t p = 0; p < 3; ++p) three.port(p)[RTSRC_PAD_ERR] = 0;
     EXPECT_EQ(rtsrc_classic_fill(&c, three.b, kGrace, 30), 8u);
     EXPECT_EQ(c.port[0], 4u);
+    EXPECT_EQ(c.playing, 1u);
     EXPECT_EQ(three.buttons(3), static_cast<std::uint32_t>(RTSRC_A));
 }
 
@@ -490,6 +493,10 @@ void TestRawDevices() {
     EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 0);
     r.b[RTSRC_RAW_DEVICE] = RTSRC_RAW_CLASSIC;
     r.b[RTSRC_RAW_ERROR] = 0xFE;
+    EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 0);
+    // Such an error with any device byte (stale or unwritten then) is
+    // nothing new, not a Classic Controller taken off (CodeRabbit CLI).
+    r.b[RTSRC_RAW_DEVICE] = 0;
     EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 0);
 }
 

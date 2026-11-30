@@ -118,6 +118,7 @@ struct rtsrc_classic {
     uint8_t format[RTSRC_PORTS];  /* the channel's data format as last asked for (the game's, or ours); 0 at first */
     uint32_t due;                 /* channels whose Classic Controller's data format is to be asked for, one bit each */
     uint32_t home;                /* channels whose Classic Controller newly pressed HOME, for after the ports are filled */
+    uint32_t playing;             /* channels whose Classic Controller filled its port at the last PADRead */
 };
 
 /* A Wii Remote's newest report as WPADRead gives it (WPADCLStatus, with a
@@ -174,7 +175,8 @@ uint32_t rtsrc_classic_format(struct rtsrc_classic* c, uint32_t channel, uint32_
  * lowest port with no controller of its own (its error byte not 0: nothing
  * in the console's port, nothing from the adapter or a USB pad) and no
  * other Classic Controller, so a GameCube controller and a Classic
- * Controller can play together. It is kept for the session (taken off and
+ * Controller can play together (`playing` has a bit for each channel that
+ * filled one this time). It is kept for the session (taken off and
  * put back, it comes back to the same port), unless a GameCube controller
  * turns up in that port, which comes first: the Classic Controller moves to
  * the lowest free port. None free: the next PADRead looks again.

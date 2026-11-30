@@ -228,9 +228,11 @@ int rtsrc_classic_raw(const uint8_t* status, struct rtsrc_sample* out, uint32_t*
     const uint8_t device = status[RTSRC_RAW_DEVICE];
     const int8_t error = (int8_t)status[RTSRC_RAW_ERROR];
     if (error == RTSRC_RAW_NO_CONTROLLER) return -1;
+    /* Any other error says nothing about the device (its byte may be stale
+     * or unwritten then): nothing new. */
+    if (error != 0) return 0;
     if (device >= RTSRC_RAW_WORKING_OUT) return 0;
     if (device != RTSRC_RAW_CLASSIC) return -1;
-    if (error != 0) return 0;
     *hold = ((uint32_t)status[RTSRC_RAW_CL] << 8) | status[RTSRC_RAW_CL + 1];
     out->buttons = rtsrc_classic_buttons(*hold);
     rtsrc_raw_stick(status + RTSRC_RAW_CL + 2, &out->axes[0]);
@@ -266,6 +268,7 @@ enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, i
 
 uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t grace, uint32_t now) {
     uint32_t chan, port, k, mask = 0, given = 0;
+    c->playing = 0;
     for (chan = 0; chan < RTSRC_PORTS; ++chan)
         if (c->port[chan] != 0) given |= 1u << (c->port[chan] - 1u);
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
@@ -296,6 +299,7 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
             for (k = 0; k < RTSRC_PAD_BYTES; ++k) own[k] = c->pad[chan][k];
         }
         mask |= 1u << port;
+        c->playing |= 1u << chan;
         ++c->filled;
     }
     return mask;
