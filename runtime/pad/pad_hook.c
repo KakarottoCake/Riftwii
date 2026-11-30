@@ -1346,16 +1346,39 @@ static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32
         if (found < 0 && ((w->classic.present >> chan) & 1u) &&
             t - (w->classic.seen[chan] & ~1u) < PAD_CLASSIC_GONE_MS * c->ticks_per_ms)
             found = 0;
-        if (found > 0 && pad_classic_home_up(c, chan) && (hold & RTHOME_CL_HOME)) sample.buttons |= RTSRC_START;
+        if (found > 0 && pad_classic_home_up(c, chan) && (hold & RTHOME_CL_HOME)) {
+            sample.buttons |= RTSRC_START;
+            /* Still no combo (rtsrc_classic_decode): L, R, Z and HOME held
+             * give the menu L, R and Z. */
+            if ((sample.buttons & RTSRC_COMBO) == RTSRC_COMBO) sample.buttons &= ~RTSRC_START;
+        }
         (void)rtsrc_classic_read(&w->classic, chan, found, found > 0 ? &sample : 0, t);
         if (found < 0) w->classic.hold[chan] = 0;
         if (found <= 0) continue;
+        /* HOME newly pressed: the HOME Menu once the ports are filled
+         * (pad_classic_homes), so its stand-in carries the port the
+         * Classic Controller plays in after this read, not one a GameCube
+         * controller has just taken. */
         if ((hold & ~w->classic.hold[chan] & RTHOME_CL_HOME) && pad_classic_hidden(c, w, chan))
-            pad_classic_home(c, w, chan, t);
+            w->classic.home |= 1u << chan;
         w->classic.hold[chan] = hold;
-        if (w->classic_set_format != 0 && w->classic.format[chan] < RTSRC_FORMAT_CLASSIC_OFFSET)
+        if (w->classic_set_format != 0 && rtsrc_classic_format_for(w->classic.format[chan]) != RTSRC_NO_FORMAT)
             w->classic.due |= 1u << chan;
     }
+}
+
+/* At PADRead, once the ports are filled (rtsrc_classic_fill): the HOME
+ * Menu for each Classic Controller that newly pressed HOME
+ * (pad_classic_poll), and the stand-in kept on its Classic Controller's
+ * port if that has moved (a GameCube controller turned up in it).
+ * Interrupts off. */
+static void pad_classic_homes(struct rt_pad_context* c, struct rtgcwii* w, uint32_t t) {
+    uint32_t chan;
+    for (chan = 0; chan < RTSRC_PORTS; ++chan) {
+        if ((w->classic.home >> chan) & 1u) pad_classic_home(c, w, chan, t);
+        if (pad_classic_home_up(c, chan) && w->classic.port[chan] != 0) c->home.port = w->classic.port[chan] - 1u;
+    }
+    w->classic.home = 0;
 }
 
 /* From the game's KPAD read or WPADProbe, interrupts on (the game's
@@ -1366,16 +1389,21 @@ static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
     uint32_t chan;
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         uint32_t ask = RTSRC_NO_FORMAT;
-        const uint32_t msr = interrupts_off();
-        if ((w->classic.due >> chan) & 1u) {
+        uint32_t msr = interrupts_off();
+        /* Not while the HOME Menu runs: its own format stands then
+         * (pad_on_format_ask); the ask stays due for after it. */
+        if (((w->classic.due >> chan) & 1u) && !pad_classic_menu_runs(c, now())) {
             w->classic.due &= ~(1u << chan);
             ask = rtsrc_classic_format(&w->classic, chan, w->classic.format[chan],
                                        PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, now());
-            if (ask != RTSRC_NO_FORMAT) w->classic.format[chan] = (uint8_t)ask;
         }
         interrupts_restore(msr);
-        if (ask != RTSRC_NO_FORMAT)
-            (void)((int32_t(*)(int32_t, uint32_t))(uintptr_t)w->classic_set_format)((int32_t)chan, ask);
+        if (ask == RTSRC_NO_FORMAT) continue;
+        /* Noted only once WPAD took it (busy: the next poll asks again). */
+        if (((int32_t(*)(int32_t, uint32_t))(uintptr_t)w->classic_set_format)((int32_t)chan, ask) != 0) continue;
+        msr = interrupts_off();
+        w->classic.format[chan] = (uint8_t)ask;
+        interrupts_restore(msr);
     }
 }
 
@@ -1415,7 +1443,7 @@ static uint32_t pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, ui
     }
     /* A Classic Controller whose Wii Remote reports in a bare Wii Remote's
      * format brings no buttons or sticks: its own format is asked for. */
-    if (found >= 0 && result > 0 && w->classic_set_format != 0) {
+    if (found >= 0 && result > 0 && w->classic_set_format != 0 && !pad_classic_menu_runs(c, t)) {
         ask = rtsrc_classic_format(&w->classic, chan, status[PAD_KPAD_DATA_FORMAT],
                                    PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
         w->classic.format[chan] = (uint8_t)(ask != RTSRC_NO_FORMAT ? ask : status[PAD_KPAD_DATA_FORMAT]);
@@ -1442,11 +1470,10 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr;
     int classic;
-    if (!c->gcwii || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || format >= RTSRC_FORMAT_CLASSIC_OFFSET)
-        return format;
+    if (!c->gcwii || chan < 0 || (uint32_t)chan >= RTSRC_PORTS) return format;
     msr = interrupts_off();
     classic = ((w->classic.present >> chan) & 1u) && !pad_classic_menu_runs(c, now());
-    if (classic) format += RTSRC_FORMAT_CLASSIC_OFFSET;
+    if (classic && rtsrc_classic_format_for(format) != RTSRC_NO_FORMAT) format = rtsrc_classic_format_for(format);
     /* What the channel reports in from now on (pad_classic_poll). */
     ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic.format[chan] = (uint8_t)format;
     interrupts_restore(msr);
@@ -2431,9 +2458,11 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
     /* Read from WPAD itself first, where WPADRead was found (pad_classic_poll). */
     if (c->gcwii && ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_wpad_read != 0)
         pad_classic_poll(c, (struct rtgcwii*)(uintptr_t)c->gcwii, t);
-    if (c->gcwii)
+    if (c->gcwii) {
         mask |= rtsrc_classic_fill(&((struct rtgcwii*)(uintptr_t)c->gcwii)->classic, status,
                                    PAD_CLASSIC_GRACE_MS * c->ticks_per_ms, t);
+        pad_classic_homes(c, (struct rtgcwii*)(uintptr_t)c->gcwii, t);
+    }
 #endif
     c->overlay_mask = mask;
     ++c->reads;

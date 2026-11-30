@@ -301,10 +301,20 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
     return mask;
 }
 
+uint32_t rtsrc_classic_format_for(uint32_t format) {
+    /* A bare Wii Remote's (0 to 2) or a Nunchuk's (3 to 5): buttons, with
+     * acceleration, with the camera too, each as the Classic Controller's
+     * (6 to 8). Anything else (the Classic Controller's own, or a later
+     * device's) has nothing to change. */
+    if (format >= RTSRC_FORMAT_CLASSIC_OFFSET) return RTSRC_NO_FORMAT;
+    return RTSRC_FORMAT_CLASSIC_OFFSET + format % 3u;
+}
+
 uint32_t rtsrc_classic_format(struct rtsrc_classic* c, uint32_t channel, uint32_t format, uint32_t interval,
                               uint32_t now) {
-    if (channel >= RTSRC_PORTS || format >= RTSRC_FORMAT_CLASSIC_OFFSET) return RTSRC_NO_FORMAT;
+    const uint32_t classic = rtsrc_classic_format_for(format);
+    if (channel >= RTSRC_PORTS || classic == RTSRC_NO_FORMAT) return RTSRC_NO_FORMAT;
     if (c->asked[channel] != 0 && rtsrc_elapsed(now, c->asked[channel]) < interval) return RTSRC_NO_FORMAT;
     c->asked[channel] = now | 1u;
-    return format + RTSRC_FORMAT_CLASSIC_OFFSET;
+    return classic;
 }

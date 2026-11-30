@@ -343,6 +343,15 @@ void TestAsksForItsFormat() {
     EXPECT_EQ(c.asked[3], 0u);
     // No such channel.
     EXPECT_EQ(rtsrc_classic_format(&c, 4, 1, kGrace, 10), RTSRC_NO_FORMAT);
+    // A Nunchuk's formats (3 to 5) match the Classic Controller's too, never
+    // past its last (8); a later device's format isn't changed (CodeRabbit
+    // CLI: 3 became 9).
+    EXPECT_EQ(rtsrc_classic_format_for(3), 6u);
+    EXPECT_EQ(rtsrc_classic_format_for(4), 7u);
+    EXPECT_EQ(rtsrc_classic_format_for(5), 8u);
+    for (std::uint32_t f = 6; f < 20; ++f) EXPECT_EQ(rtsrc_classic_format_for(f), RTSRC_NO_FORMAT);
+    rtsrc_classic n = fresh();
+    EXPECT_EQ(rtsrc_classic_format(&n, 0, 5, kGrace, 10), 8u);
 }
 
 }  // namespace

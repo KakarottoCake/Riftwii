@@ -2328,6 +2328,18 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         return false;
     }
     if (!take_adapter_handle(out.fd, out.version, out.known_dev, why, &out.devices_unknown)) {
+        // Classic Controllers as GameCube controllers need no adapter: with
+        // the functions they need, the hook goes in without one, as with
+        // no adapter in use (above; CodeRabbit CLI on #658's first piece).
+        if (out.standin_gamecube && out.kpad_read != 0 && out.wpad_probe != 0) {
+            logf("GameCube adapter: %s; Classic Controllers as GameCube controllers go on without it\n",
+                 why.c_str());
+            out.fd = -1;
+            out.version = 5;
+            out.no_usb = true;
+            out.ven_fd = -1;
+            return true;
+        }
         if (!demo) return false;
         logf("GameCube adapter: %s; demo mode goes on without it\n", why.c_str());
         out.fd = -1;
