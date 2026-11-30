@@ -174,10 +174,28 @@ void TestWritesRegisterFloat() {
     EXPECT_TRUE(!writes_register(lfsux, 3));
 }
 
+// A function that saves LR before its `stwu` (its entry is earlier) is
+// left out of each_framed_function's walk; an ordinary one is visited
+// (JackW6809 on #651).
+void TestLrSavedBeforeFrame() {
+    const std::uint32_t kBlr = 0x4E800020u, kAddiR1 = 0x38210020u, kMflr = 0x7C0802A6u, kStwLr = 0x90010004u;
+    const auto bytes = code({kMflr, kStwLr, kStwu, kLiR3, kAddiR1, kBlr, kStwu, kMflr, kLiR3, kAddiR1, kBlr});
+    const std::vector<riftwii::CodeRange> text = {{0x80004000u, bytes.data(), static_cast<std::uint32_t>(bytes.size())}};
+    std::vector<std::size_t> starts;
+    riftwii::codescan::each_framed_function(text, 64, [&](const riftwii::CodeRange&, std::size_t start, std::size_t) {
+        starts.push_back(start);
+    });
+    EXPECT_EQ(starts.size(), std::size_t(1));
+    if (!starts.empty()) EXPECT_EQ(starts[0], std::size_t(6));
+    EXPECT_TRUE(riftwii::codescan::lr_saved_before_frame(bytes.data(), 2));
+    EXPECT_TRUE(!riftwii::codescan::lr_saved_before_frame(bytes.data(), 6));
+}
+
 }  // namespace
 
 int main() {
     TestWritesRegisterFloat();
+    TestLrSavedBeforeFrame();
     TestCopiesAndCalls();
     TestSaveHelperKeeps();
     TestEarlyReturnKeepsArgument();
