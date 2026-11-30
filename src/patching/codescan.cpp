@@ -6,41 +6,54 @@
 namespace riftwii {
 namespace codescan {
 
-// Whether `insn` writes register `reg`, for the common integer instructions:
-// the D-form arithmetic and loads write rD; the logical immediates and the
-// rotates write rA; among the opcode-31 forms, the logical and shift ones
-// write rA, the stores write nothing, and the rest (arithmetic, indexed
-// loads, mfspr) write rD.
+// Whether `insn` writes general register `reg`. The D-form arithmetic and
+// integer loads write rD (lmw: rD through r31); the logical immediates and
+// rotates write rA; every update form (integer and floating-point loads and
+// stores) writes its base, rA. Among the opcode-31 forms, the logical and
+// shift ones write rA; the stores, the floating-point loads and stores, the
+// compares, traps, cache, sync and move-to ones write no general register
+// (beyond an update form's base); the rest (arithmetic, indexed integer
+// loads, mfspr and the like) write rD.
+// One reading for every finder (symsearch.cpp's writes_gpr calls it):
+// the floating-point update forms write their base, and lfsx..stfdx write
+// no general register (JackW6809 on #651).
 bool writes_register(std::uint32_t insn, std::uint32_t reg) {
-    const std::uint32_t op = opcode(insn);
-    // The update forms (lwzu, lbzu, lhzu, lhau and the stores stwu, stbu,
-    // sthu) also write their base, rA.
-    const bool update = op == 33 || op == 35 || op == 37 || op == 39 || op == 41 || op == 43 || op == 45;
-    if (update && reg_a(insn) == reg) return true;
-    if (op == 46) return reg >= reg_d(insn);  // lmw: rD through r31
-    const bool d_form = op == 7 || op == 8 || op == 12 || op == 13 || op == 14 || op == 15 ||
-                        (op >= 32 && op <= 35) || (op >= 40 && op <= 43);  // mulli..addis, the loads
-    if (d_form) return reg_d(insn) == reg;
-    const bool a_form = op == 20 || op == 21 || op == 23 || (op >= 24 && op <= 29);  // rlwimi..andis.
-    if (a_form) return reg_a(insn) == reg;
+    const std::uint32_t op = opcode(insn), rd = (insn >> 21) & 31u, ra = (insn >> 16) & 31u;
+    const bool update = op == 33 || op == 35 || op == 37 || op == 39 || op == 41 || op == 43 || op == 45 ||
+                        op == 49 || op == 51 || op == 53 || op == 55;  // lwzu..sthu, lfsu..stfdu
+    if (update && ra == reg) return true;
+    if (op == 46) return reg >= rd;  // lmw
+    if (op == 7 || op == 8 || op == 12 || op == 13 || op == 14 || op == 15 || (op >= 32 && op <= 35) ||
+        (op >= 40 && op <= 43)) {
+        return rd == reg;  // mulli..addis, the integer loads
+    }
+    if (op == 20 || op == 21 || op == 23 || (op >= 24 && op <= 29)) return ra == reg;  // rlwimi..andis.
     if (op != 31) return false;
-    const std::uint32_t xo = (insn >> 1) & 0x3FFu;
-    switch (xo) {
+    switch ((insn >> 1) & 0x3FFu) {
         case 28: case 60: case 124: case 284: case 316: case 412: case 444: case 476:  // and..nand
         case 24: case 536: case 792: case 824: case 26: case 922: case 954:            // shifts, cntlzw, extsh/b
-            return reg_a(insn) == reg;
-        case 183: case 247: case 439:  // stwux, stbux, sthux: their base
-            return reg_a(insn) == reg;
+            return ra == reg;
+        case 183: case 247: case 439:            // stwux, stbux, sthux: their base
+        case 567: case 631: case 695: case 759:  // lfsux, lfdux, stfsux, stfdux: their base
+            return ra == reg;
         case 55: case 119: case 311: case 375:  // lwzux, lbzux, lhzux, lhaux: rD and their base
-            return reg_d(insn) == reg || reg_a(insn) == reg;
-        case 151: case 215: case 407: case 662: case 918: case 150:  // the other stores
-            return false;
-        case 0: case 32: case 4:                          // cmp, cmpl, tw: compare only
-        case 144: case 146: case 467:                     // mtcrf, mtmsr, mtspr: rS is read
-        case 54: case 86: case 470: case 982: case 1014:  // dcbst, dcbf, dcbi, icbi, dcbz
+            return rd == reg || ra == reg;
+        case 597: {  // lswi: as many registers as its byte count needs, from rD, wrapping past r31
+            const std::uint32_t bytes = ((insn >> 11) & 31u) != 0 ? (insn >> 11) & 31u : 32u;
+            return ((reg - rd) & 31u) < (bytes + 3u) / 4u;
+        }
+        case 533:  // lswx: its count is known only when it runs
+            return true;
+        case 150: case 151: case 215: case 407: case 662: case 918:  // the other integer stores
+        case 661: case 725: case 438:                                // stswx, stswi, ecowx
+        case 535: case 599: case 663: case 727: case 983:            // lfsx, lfdx, stfsx, stfdx, stfiwx
+        case 0: case 32: case 4: case 512:                           // cmp, cmpl, tw, mcrxr
+        case 144: case 146: case 210: case 242: case 467:            // mtcrf, mtmsr, mtsr, mtsrin, mtspr
+        case 54: case 86: case 246: case 278: case 470: case 982: case 1014:  // dcbst, dcbf, dcbtst, dcbt, dcbi, icbi, dcbz
+        case 306: case 566: case 598: case 854:                               // tlbie, tlbsync, sync, eieio
             return false;
         default:
-            return reg_d(insn) == reg;
+            return rd == reg;
     }
 }
 
@@ -259,7 +272,9 @@ RegTrack::RegTrack(const std::vector<CodeRange>& text, const CodeRange& range, s
 }
 
 RegTrack::RegTrack(const std::uint8_t* bytes, std::size_t words, std::size_t start, std::size_t end, unsigned what)
-    : bytes_(bytes), words_(words), start_(start), end_(end), what_(what) {}
+    : bytes_(bytes), words_(words), end_(end), what_(what) {
+    (void)start;  // the scan starts where the caller's step()s do; kept for the call sites' shape
+}
 
 void RegTrack::follow(unsigned reg) {
     reg &= 31u;

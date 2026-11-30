@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <iostream>
 
+#include "fault_hook.h"
 #include "gcadapter.hpp"
 #include "loadersettings.hpp"
 #include "memorybudget.hpp"
@@ -15,6 +16,9 @@ static int g_failures = 0;
 namespace riftwii::wii {
 static LoaderSettings settings;
 static bool adapter_plugged = false;
+static bool wii_u = false;
+
+bool is_wii_u() { return wii_u; }
 
 LoaderSettings& Settings() { return settings; }
 const char* tr(const char* english) { return english; }
@@ -54,13 +58,29 @@ static void test_classic_without_adapter() {
                  {"nunchuk", kBudgetNunchukFull},
                  {"sideways", kBudgetSidewaysFull},
                  {"pointing", kBudgetPointingFull}};
+    // The stand-in's hook takes the crash recorder's place (boot.cpp), so
+    // the recorder isn't counted with a form (JackW6809 on #651).
+    const auto fault_mem2 = (sizeof(rt_fault_state) + 31) & ~std::size_t(31);
+    EXPECT_TRUE(off.list().find("crash recorder") != std::string::npos);
     for (const auto& f : forms) {
         state.model.game.gc_controllers = f.form;
         const ExtrasBudget standin = EstimateExtras(state);
-        EXPECT_EQ(standin.pieces.size(), off.pieces.size() + 1);
-        EXPECT_EQ(standin.mem1() - off.mem1(), f.bytes);
-        EXPECT_EQ(standin.mem2() - off.mem2(), state_bytes);
+        EXPECT_EQ(standin.pieces.size(), off.pieces.size());
+        EXPECT_EQ(standin.mem1() + budget_fault.size - off.mem1(), f.bytes);
+        EXPECT_EQ(standin.mem2() + fault_mem2 - off.mem2(), state_bytes);
+        EXPECT_TRUE(standin.list().find("crash recorder") == std::string::npos);
     }
+    // A Wii U has no GameCube ports of its own: with no adapter a form takes
+    // nothing and the crash recorder stays.
+    wii_u = true;
+    for (const auto& f : forms) {
+        state.model.game.gc_controllers = f.form;
+        const ExtrasBudget wii_u_off = EstimateExtras(state);
+        EXPECT_EQ(wii_u_off.total(), off.total());
+        EXPECT_TRUE(wii_u_off.list().find("crash recorder") != std::string::npos);
+    }
+    wii_u = false;
+    state.model.game.gc_controllers.clear();
 }
 
 static void test_adapter_budget() {

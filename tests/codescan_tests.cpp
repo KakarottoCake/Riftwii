@@ -158,9 +158,44 @@ void TestClobbers() {
     EXPECT_TRUE(!e.clobbers(2, 5));
 }
 
+// The floating-point loads and stores write no general register, except an
+// update form's base (JackW6809 on #651: the two finders' checks agreed on
+// neither).
+void TestWritesRegisterFloat() {
+    using riftwii::codescan::writes_register;
+    const std::uint32_t lfsu = 0xC4250008u;   // lfsu f1,8(r5)
+    const std::uint32_t lfsx = 0x7C642C2Eu;   // lfsx f3,r4,r5
+    const std::uint32_t lfsux = 0x7C642C6Eu;  // lfsux f3,r4,r5
+    EXPECT_TRUE(writes_register(lfsu, 5));
+    EXPECT_TRUE(!writes_register(lfsu, 1));
+    EXPECT_TRUE(!writes_register(lfsx, 3));
+    EXPECT_TRUE(!writes_register(lfsx, 4));
+    EXPECT_TRUE(writes_register(lfsux, 4));
+    EXPECT_TRUE(!writes_register(lfsux, 3));
+}
+
+// A function that saves LR before its `stwu` (its entry is earlier) is told
+// from an ordinary one; each_framed_function still visits both, for the
+// finders that only read a table from them (JackW6809 on #651).
+void TestLrSavedBeforeFrame() {
+    const std::uint32_t kBlr = 0x4E800020u, kAddiR1 = 0x38210020u, kMflr = 0x7C0802A6u, kStwLr = 0x90010004u;
+    const auto bytes = code({kMflr, kStwLr, kStwu, kLiR3, kAddiR1, kBlr, kStwu, kMflr, kLiR3, kAddiR1, kBlr});
+    const std::vector<riftwii::CodeRange> text = {{0x80004000u, bytes.data(), static_cast<std::uint32_t>(bytes.size())}};
+    std::vector<std::size_t> starts;
+    riftwii::codescan::each_framed_function(text, 64, [&](const riftwii::CodeRange&, std::size_t start, std::size_t) {
+        starts.push_back(start);
+    });
+    EXPECT_EQ(starts.size(), std::size_t(2));
+    if (starts.size() == 2) EXPECT_EQ(starts[1], std::size_t(6));
+    EXPECT_TRUE(riftwii::codescan::lr_saved_before_frame(bytes.data(), 2));
+    EXPECT_TRUE(!riftwii::codescan::lr_saved_before_frame(bytes.data(), 6));
+}
+
 }  // namespace
 
 int main() {
+    TestWritesRegisterFloat();
+    TestLrSavedBeforeFrame();
     TestCopiesAndCalls();
     TestSaveHelperKeeps();
     TestEarlyReturnKeepsArgument();

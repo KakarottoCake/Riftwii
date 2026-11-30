@@ -1548,11 +1548,11 @@ msgstr "I controller fanno da"
 msgid "Classic"
 msgstr "Tradizionale"
 
-msgid "A pack brings its own controls: 'Controllers act as' is off."
-msgstr "Un pacchetto ha i suoi comandi: 'I controller fanno da' ignorato."
+msgid "Controls from a pack: 'Controllers act as' is off."
+msgstr "Pacchetto con comandi: senza 'I controller fanno da'."
 
-msgid "A pack couldn't be checked: 'Controllers act as' is off."
-msgstr "Pacchetto non verificabile: 'I controller fanno da' ignorato."
+msgid "Pack not checked: 'Controllers act as' is off."
+msgstr "Pacchetto non letto: senza 'I controller fanno da'."
 
 msgid "Sideways"
 msgstr "Di lato"
@@ -1581,8 +1581,8 @@ msgstr "Ogni controller GameCube gioca come un telecomando Wii con Nunchuk (la p
 msgid "Sideways Wii Remote"
 msgstr "Telecomando Wii in orizzontale"
 
-msgid "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it, R shakes it."
-msgstr "Ogni controller GameCube gioca come un telecomando Wii tenuto in orizzontale (la porta 1 come il telecomando Wii 1 e così via): A è il 2, B è l'1, la levetta di controllo è la sua croce direzionale, la levetta C lo inclina, R lo scuote."
+msgid "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it."
+msgstr "Ogni controller GameCube gioca come un telecomando Wii tenuto in orizzontale (la porta 1 come il telecomando Wii 1 e così via): A è il 2, B è l'1, la levetta di controllo è la sua croce direzionale, la levetta C lo inclina o mira, un tocco di L mostra o nasconde il puntatore, R lo scuote."
 
 msgid "Pointing Wii Remote"
 msgstr "Telecomando Wii puntato"
@@ -5486,9 +5486,6 @@ msgstr "Altri titoli"
 
 msgid "Emulated + Wii"
 msgstr "Emulata + Wii"
-
-msgid "In a game with no GameCube controller code, only the adapter's controllers play."
-msgstr "In un gioco senza codice per i controller GameCube, giocano solo i controller dell'adattatore."
 
 msgid "Get a save"
 msgstr "Scarica un salvataggio"

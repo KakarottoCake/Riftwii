@@ -32,6 +32,17 @@ constexpr std::uint32_t kMtlrR0 = 0x7C0803A6u;
 constexpr std::uint32_t kVolatileRegisters = 1u | (0x3FFu << 3);  // r0, r3-r12
 
 inline bool is_stwu_r1(std::uint32_t insn) { return (insn & 0xFFFF0000u) == 0x94210000u; }  // stwu r1,d(r1)
+// Whether the function whose `stwu r1` is word `start` saved LR before it
+// (`mflr r0` or `stw r0,4(r1)` just before): its entry is earlier, and a
+// hook on the `stwu` would have the replayed original return through a
+// slot of the hook's own frame that nobody wrote (JackW6809 on #651). The
+// finders whose match is hooked where its `stwu` is pass over such a
+// function; the ones that only read a table from it don't need to.
+inline bool lr_saved_before_frame(const std::uint8_t* bytes, std::size_t start) {
+    if (start == 0) return false;
+    const std::uint32_t before = be32(bytes + 4 * (start - 1));
+    return before == 0x7C0802A6u || before == 0x90010004u;  // mflr r0; stw r0,4(r1)
+}
 inline bool is_call(std::uint32_t insn) { return opcode(insn) == 18 && (insn & 3u) == 1u; }    // bl
 
 // Whether `insn` writes register `reg`, for the common integer instructions.
@@ -120,7 +131,7 @@ private:
     std::size_t words_;
     const std::vector<CodeRange>* text_ = nullptr;  // the game's code, for a call's target elsewhere
     std::uint32_t base_ = 0;                         // bytes_' address
-    std::size_t start_, end_;
+    std::size_t end_;
     unsigned what_;
     std::uint32_t followed_ = 0;  // registers whose copies are followed, one bit each
     std::uint32_t copies_[32] = {};

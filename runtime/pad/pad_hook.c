@@ -12,6 +12,7 @@
 #endif
 #include "rthome.h"
 #include "rtsiprobe.h"
+#include "rtnative.h"
 
 /* Built twice (Makefile.runtime): with the HOME Menu by the controller
  * (#387), for ordinary Wii games; and with RT_PAD_NO_HOME, without it and
@@ -50,6 +51,7 @@ void pad_on_menu(struct rt_pad_context* c);
 int32_t pad_on_select(struct rt_pad_context* c, int32_t result);
 void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int32_t count);
 #ifdef RT_PAD_STANDIN
+int32_t pad_on_menu_result(struct rt_pad_context* c, int32_t result);
 int32_t pad_info_first(struct rt_pad_context* c, int32_t chan);
 int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint32_t callback, int32_t result);
 uint32_t pad_on_kpad_enter(struct rt_pad_context* c);
@@ -384,8 +386,11 @@ uint32_t pad_on_sleep(struct rt_pad_context* c) {
      * announces it; its sleeps do (the main loop's every frame, waiting
      * for the retrace), through the same throttle as the reads' (at most
      * every 8 ms, and only while the game's own PADRead hasn't run in
-     * 50 ms). */
-    if (c->gcwii != 0 && pad_reads_at_sleep(c)) pad_gcwii_read_pads(c);
+     * 50 ms). The main thread's sleeps only: another thread may be going
+     * to sleep inside OSLockMutex or OSReceiveMessage, and a connect
+     * callback run there that locks or posts to what it waits on could
+     * leave it asleep until its next wake-up (JackW6809 on #651). */
+    if (c->gcwii != 0 && running == main_thread && pad_reads_at_sleep(c)) pad_gcwii_read_pads(c);
 #endif
     if (c->leave_asked != RT_PAD_LEAVE_ASKED) return 0;  /* every sleep: the quick way out */
     msr = interrupts_off();
@@ -787,6 +792,106 @@ static uint32_t pad_gcwii_own(const struct rt_pad_context* c) {
  * the game's sleeps (pad_on_sleep). Interrupts as the caller had them: on
  * at a KPAD read or WPADProbe, off at the sleep VIWaitForRetrace makes
  * (PADRead and WPADProbe turn them off themselves anyway). */
+/* The Wii's own GameCube ports, read as the SDK's PAD library would, for a
+ * game with no PADRead (rtnative.h). The serial interface sits at
+ * 0xCD006400 in Wii mode. Each port is asked directly, one transfer at a
+ * time as libogc's SI_Transfer sends one (__si_transfer and
+ * __si_completetransfer): the channel's old error bits cleared, the read
+ * command in the I/O buffer, the channel and lengths (three bytes out,
+ * eight back) with the start bit in the communication register, then a
+ * wait of well under a millisecond for the start bit to clear, the error
+ * bit checked and the eight bytes taken from the I/O buffer. The serial
+ * interface's own polling is turned off once, so nothing else talks to the
+ * controllers; on a real Wii it lagged and missed presses however it was
+ * set up (29 Nov). No interrupt is asked for. On a Wii U the ports are
+ * absent and this never runs (native.on stays 0). */
+#define PAD_SI_BASE 0xCD006400u
+#define PAD_SI_POLL (PAD_SI_BASE + 0x30u)
+#define PAD_SI_COMCSR (PAD_SI_BASE + 0x34u)
+#define PAD_SI_SR (PAD_SI_BASE + 0x38u)
+#define PAD_SI_IOBUF (PAD_SI_BASE + 0x80u)
+#define PAD_SI_COMCSR_TCINT 0x80000000u      /* a transfer finished (written back to clear) */
+#define PAD_SI_COMCSR_COMERR 0x20000000u     /* the transfer failed */
+#define PAD_SI_COMCSR_RDSTINTMSK 0x08000000u /* kept as it is */
+#define PAD_SI_COMCSR_TSTART 0x00000001u
+#define PAD_SI_COMCSR_READ ((3u << 16) | (8u << 8))  /* three bytes out, eight back */
+#define PAD_SI_SR_ERRORS(chan) (0x0F000000u >> (8u * (chan)))
+#define PAD_SI_SR_NO_ANSWER(chan) (0x08000000u >> (8u * (chan)))
+/* The Wii's own ports' code sits at the end of the blob (.native, pad.ld)
+ * and is left out of a copy where it can't run (native.on 0: a Wii U, a
+ * game with its own PADRead, a pack that reads the ports): the extra
+ * 2.8 KB at the top of MEM1 left New Super Mario Bros. Wii no room for its
+ * HOME Menu (29 Nov). Only pad_gcwii_read_pads calls in, after checking
+ * native.on. */
+#define PAD_NATIVE_CODE __attribute__((noinline, section(".native")))
+PAD_NATIVE_CODE static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t* high, uint32_t* low) {
+    volatile uint32_t* const csr = (volatile uint32_t*)(uintptr_t)PAD_SI_COMCSR;
+    volatile uint32_t* const sr = (volatile uint32_t*)(uintptr_t)PAD_SI_SR;
+    volatile uint32_t* const io = (volatile uint32_t*)(uintptr_t)PAD_SI_IOBUF;
+    uint32_t v, begun, msr;
+    /* The check and the start with interrupts off, as libogc's
+     * __si_transfer does, so nothing else's transfer starts in between
+     * (CodeRabbit CLI). A game with native.on has no PADRead and no other
+     * serial interface code: the pad code is the only one using it. */
+    msr = interrupts_off();
+    if (*csr & PAD_SI_COMCSR_TSTART) {  /* one still running (an earlier one late) */
+        interrupts_restore(msr);
+        return RTNATIVE_NOT_ASKED;
+    }
+    *sr = *sr & PAD_SI_SR_ERRORS(chan);
+    io[0] = RTNATIVE_READ_COMMAND;
+    *csr = (*csr & PAD_SI_COMCSR_RDSTINTMSK) | PAD_SI_COMCSR_TCINT | PAD_SI_COMCSR_READ | (chan << 1) | PAD_SI_COMCSR_TSTART;
+    interrupts_restore(msr);
+    begun = now();
+    while (*csr & PAD_SI_COMCSR_TSTART) {
+        /* A transfer takes a fraction of a millisecond; one still going
+         * after two is left to finish, its answer unused: the next read
+         * finds it done (or skips that port while it isn't) and asks
+         * again, for the controller as it is by then. */
+        if (now() - begun > 2u * c->ticks_per_ms) return RTNATIVE_NOT_ASKED;
+    }
+    v = *csr;
+    *csr = (v & PAD_SI_COMCSR_RDSTINTMSK) | PAD_SI_COMCSR_TCINT;
+    if (v & PAD_SI_COMCSR_COMERR) {
+        const uint32_t errors = *sr & PAD_SI_SR_ERRORS(chan);
+        *sr = errors;
+        return (errors & PAD_SI_SR_NO_ANSWER(chan)) ? RTNATIVE_NO_ANSWER : RTNATIVE_NOT_ASKED;
+    }
+    *high = io[0];
+    *low = io[1];
+    return RTNATIVE_ANSWERED;
+}
+
+PAD_NATIVE_CODE static void pad_native_read(struct rt_pad_context* c, struct rtgcwii* w, uint8_t* status) {
+    struct rtnative* n = &w->native;
+    uint32_t i;
+    int moved = 0;
+    const uint32_t t = now();
+    if (!n->polling) {
+        *(volatile uint32_t*)(uintptr_t)PAD_SI_POLL = RTNATIVE_SIPOLL_OFF;
+        n->polling = 1;
+    }
+    for (i = 0; i < RTNATIVE_PORTS && i < GCAD_PORTS; ++i) {
+        uint32_t high = 0, low = 0;
+        int result = RTNATIVE_NOT_ASKED;
+        if (rtnative_ask(n, i, t, c->ticks_per_ms)) result = pad_si_ask(c, i, &high, &low);
+        uint8_t* const out = status + i * PAD_STATUS_BYTES;
+        uint32_t k;
+        rtnative_take(n, i, result, high, low, t);
+        if (result == RTNATIVE_NOT_ASKED && ((n->has_status >> i) & 1u)) {
+            /* Nothing new from this port: its last status again. */
+            for (k = 0; k < RTNATIVE_STATUS_BYTES; ++k) out[k] = n->status[i][k];
+            continue;
+        }
+        if (rtnative_port(&n->port[i], n->high[i], n->low[i], t, c->ticks_per_ms, out) & RTNATIVE_MOVED) moved = 1;
+        for (k = 0; k < RTNATIVE_STATUS_BYTES; ++k) n->status[i][k] = out[k];
+        n->has_status |= 1u << i;
+    }
+    /* A player on the Wii's own ports keeps the screen lit, as one on the
+     * adapter does in pad_on_read. */
+    if (moved) keep_screen_lit(c);
+}
+
 static void pad_gcwii_read_pads(struct rt_pad_context* c) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr, i;
@@ -831,11 +936,14 @@ static void pad_gcwii_read_pads(struct rt_pad_context* c) {
         ((uint32_t(*)(uint8_t*))(uintptr_t)c->pad_read)(c->pad_scratch);
     } else {
         /* A game with no PADRead at all (#587's question 4: LEGO Star Wars
-         * III, Batman): the hook's own side is run as if PADRead had found
-         * no controller in any of the console's ports, and the adapter
-         * fills them as it would. */
+         * III, Batman): the hook's own side is run as PADRead would be, the
+         * Wii's own ports read by the pad code itself (pad_native_read: no
+         * controller in any of them on a Wii U), and the adapter fills the
+         * ports with none as it would. */
         for (i = 0; i < sizeof(c->pad_scratch); ++i) c->pad_scratch[i] = 0;
         for (i = 0; i < GCAD_PORTS; ++i) c->pad_scratch[i * PAD_STATUS_BYTES + 10] = 0xFF;  /* no controller */
+        /* Not in the copy unless it can run (PAD_NATIVE_CODE). */
+        if (w->native.on) pad_native_read(c, w, c->pad_scratch);
         (void)pad_on_read(c, c->pad_scratch, 0);
     }
     w->reading = 0;
@@ -856,10 +964,12 @@ static void pad_gcwii_read_pads(struct rt_pad_context* c) {
 
 /* The permanent stand-in's status on `chan`: a Wii Remote with a Nunchuk
  * (rtgcwii_nunchuk), its stick, both accelerometers (still, or the Wii
- * Remote shaking while X is held) and the pointer, shown while the C-stick
- * moves it and for a while after; or a sideways Wii Remote
- * (rtgcwii_sideways), tilted or shaking, its pointer while the game has
- * the camera on. Every other field 0, as pad_classic_status. */
+ * Remote shaking while X is held) and the pointer, shown while the game
+ * has the camera on (or has no switch for it) and for a while after the
+ * C-stick moves it; or a sideways Wii Remote (rtgcwii_sideways), tilted or
+ * shaking, with the camera on its pointer, shown while L's switch has it
+ * on or just after the C-stick moved it. Every other field 0, as
+ * pad_classic_status. */
 /* KPAD's camera switch for `chan`, as the game set it, noted in the
  * stand-in (rtgcwii_camera): before the KPAD status and the raw status
  * alike, so their format doesn't depend on which the game reads first
@@ -876,9 +986,15 @@ static void pad_gcwii_camera_now(struct rt_pad_context* c, uint32_t chan) {
             return;
         }
     }
-#ifdef RT_PAD_FORM_POINTING
+#if defined(RT_PAD_FORM_POINTING) || defined(RT_PAD_FORM_NUNCHUK)
     /* KPAD's camera switch not found, or this channel's isn't in RAM: a
-     * pointing game wants its pointer, so the camera counts as on. */
+     * pointing game wants its pointer, so the camera counts as on. So does
+     * a Wii Remote + Nunchuk game's: the 2006 KPAD has no switch (its
+     * camera works whenever the game's data format has it), and Red Steel's
+     * fish, Rayman Raving Rabbids' profile list and Trauma Center: Second
+     * Opinion's sutures need the pointer to stay where the C-stick left it,
+     * not to go 2 s after (the new-games sweep, 26 Nov). The sideways form
+     * keeps its tilt. */
     rtgcwii_camera(w, chan, 1u);
 #else
     /* No switch to read: the WPAD format the game asked for decides, as in
@@ -1312,6 +1428,16 @@ void pad_on_menu(struct rt_pad_context* c) {
     interrupts_restore(msr);
 }
 
+#ifdef RT_PAD_STANDIN
+/* HBMCalc's answer, passed back as it was: where it's the button the menu
+ * ended on (home_calc_selects: no HBMGetSelectBtnNum in the game), noted as
+ * that function's would be. Stand-in builds only (pad_hook_menu). */
+int32_t pad_on_menu_result(struct rt_pad_context* c, int32_t result) {
+    if (c->home_calc_selects) return pad_on_select(c, result);
+    return result;
+}
+#endif
+
 /* HBMGetSelectBtnNum: the game asks which button its menu ended on (-1:
  * none yet), every frame the menu runs. */
 int32_t pad_on_select(struct rt_pad_context* c, int32_t result) {
@@ -1439,13 +1565,29 @@ void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
             const int32_t* own = (uint32_t)chan < RTGCWII_CHANNELS && ((w->shape.camera >> (uint32_t)chan) & 1u)
                                      ? w->shape.pointer[chan]
                                      : 0;
+            /* Held sideways, the pointer is off the screen unless the player
+             * has it up (L, or a C-stick move): no dots then either, as in
+             * KPAD's status, but the camera's format stays, as a Wii Remote
+             * with its camera on and nothing in view (CodeRabbit on #651).
+             * Looked at, nothing taken. */
+            int unseen = 0;
+#ifdef RT_PAD_FORM_SIDEWAYS
+            if (own) {
+                struct rtshape_out look;
+                rtgcwii_wii_remote((struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan, t, &look, 0);
+                if (!look.pointer_shown) {
+                    own = 0;
+                    unseen = 1;
+                }
+            }
+#endif
             /* KPAD's raw samples, each at its own time (a sample every
              * 5 ms, rtgcwii_unified): a shake swings through them as a
              * real Wii Remote's do, which Donkey Kong Country Returns'
              * "shake to start" reads; then the device and format as the
              * KPAD read has them. */
             rtgcwii_unified((struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan, status, c->kpad_unified_bytes,
-                            (uint32_t)count, t, 5u * c->ticks_per_ms, own != 0);
+                            (uint32_t)count, t, 5u * c->ticks_per_ms, own != 0 || unseen);
             for (i = 0; i < count; ++i) {
                 uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
                 uint8_t raw[RTHOME_WPAD_STATUS_BYTES];
@@ -1458,6 +1600,7 @@ void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
                  * over the sample's buttons, accelerometer and dots. */
                 const uint8_t written = entry[c->kpad_unified_bytes - 2u];
                 pad_gcwii_wpad_status(raw, hold, own, 0);
+                if (unseen) raw[RTHOME_WPAD_STATUS_BYTES - 2u] = PAD_FORMAT_STANDIN_DPD;
                 entry[40] = raw[40];
                 for (k = RTHOME_WPAD_STATUS_BYTES - 2u; k < c->kpad_unified_bytes; ++k) entry[k] = 0;
                 entry[c->kpad_unified_bytes - 2u] = written != 0 ? written : raw[RTHOME_WPAD_STATUS_BYTES - 2u];
@@ -1489,6 +1632,20 @@ void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
             rthome_menu_open(&c->home) ? pointer
             : (rtslot_on(&w->slot, (uint32_t)chan) && ((w->shape.camera >> (uint32_t)chan) & 1u)) ? w->shape.pointer[chan]
                                                                                                    : 0;
+        /* Outside the open HOME Menu, the sideways pointer's own rule, as
+         * in the permanent report: no dots, the camera's format kept
+         * (CodeRabbit on #651). */
+        int at_unseen = 0;
+#ifdef RT_PAD_FORM_SIDEWAYS
+        if (at && !rthome_menu_open(&c->home)) {
+            struct rtshape_out look;
+            rtgcwii_wii_remote((struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan, t, &look, 0);
+            if (!look.pointer_shown) {
+                at = 0;
+                at_unseen = 1;
+            }
+        }
+#endif
         const int32_t* level = 0;
 #ifdef RT_PAD_FORM_POINTING
         /* The pointing form's roll, as the KPAD status under the HOME claim
@@ -1502,6 +1659,7 @@ void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
 #endif
         for (i = 0; i < count; ++i) {
             pad_gcwii_wpad_status(status + (uint32_t)i * c->kpad_unified_bytes, remote_hold, at, level);
+            if (at_unseen) status[(uint32_t)i * c->kpad_unified_bytes + RTHOME_WPAD_STATUS_BYTES - 2u] = PAD_FORMAT_STANDIN_DPD;
             pad_unified_format(c, status + (uint32_t)i * c->kpad_unified_bytes);
         }
         interrupts_restore(msr);
@@ -1631,10 +1789,10 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
      * WPADProbe finds one); otherwise the stand-in's report goes in only
      * if the channel is still its after the poll (rtgcwii_wpad_status). */
     if (real) return;
-#ifdef RT_PAD_FORM_POINTING
-    /* The pointing form with no camera switch found (or not in RAM): the
-     * camera counts as on, as at a KPAD read (pad_gcwii_camera_now;
-     * CodeRabbit CLI, fork #24). */
+#if defined(RT_PAD_FORM_POINTING) || defined(RT_PAD_FORM_NUNCHUK)
+    /* The pointing and Nunchuk forms with no camera switch found (or not
+     * in RAM): the camera counts as on, as at a KPAD read
+     * (pad_gcwii_camera_now; CodeRabbit CLI, fork #24). */
     camera = 1;
 #endif
     if (w->kpad_dpd != 0) {
@@ -1649,11 +1807,26 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
      * controller came to that port): WPADProbe and the KPAD read answer in
      * its shape, so this form's report isn't given here either, and the
      * game's own report stays (CodeRabbit on #616). */
-    if (pad_owner(c, (uint32_t)chan, now()) == RTSLOT_HOME && !pad_home_keeps_shape(c, (uint32_t)chan)) {
+    const enum rtslot_owner owner = pad_owner(c, (uint32_t)chan, now());
+    if (owner == RTSLOT_HOME && !pad_home_keeps_shape(c, (uint32_t)chan)) {
         interrupts_restore(msr);
         return;
     }
-    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera) != 0) rtgcwii_heard(w, (uint32_t)chan);
+    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera) != 0) {
+        rtgcwii_heard(w, (uint32_t)chan);
+        if (owner == RTSLOT_HOME) {
+            /* Under the HOME Menu's stand-in, its buttons (HOME among
+             * them), as the KPAD read gives them (pad_gcwii_home_status):
+             * a game that reads its buttons from WPAD itself looks for
+             * HOME there (Punch-Out!! refused every press without it,
+             * console and Dolphin, 29 Nov). */
+            uint32_t hold, trig, release;
+            int32_t pointer[2];
+            rthome_remote(&c->home, &hold, &trig, &release, pointer);
+            status[0] = (uint8_t)(hold >> 8);
+            status[1] = (uint8_t)hold;
+        }
+    }
     interrupts_restore(msr);
 }
 

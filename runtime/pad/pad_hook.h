@@ -132,6 +132,9 @@ struct rt_pad_standin_header {
     uint32_t hook_format;
     uint32_t replay_format;
     uint32_t continue_format;
+    /* Where the Wii's own ports' code starts (.native, at the blob's end):
+     * a copy for a launch where it can't run (rtnative.on 0) ends here. */
+    uint32_t native_from;
 };
 
 struct rt_pad_context {
@@ -216,6 +219,10 @@ struct rt_pad_context {
      * Independent of home_on: a game that can't take the HOME Menu's
      * stand-in may still take this one. */
     uint32_t gcwii;
+    /* No HBMGetSelectBtnNum to hook: HBMCalc returns the button the menu
+     * ended on itself (the 2007 C++ HOME Menu: Wii Sports, Wii Play), so
+     * HBMCalc's hook passes its answer on (pad_on_menu_result). Loader-filled. */
+    uint32_t home_calc_selects;
 };
 
 #ifdef RT_TARGET_PPC

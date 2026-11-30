@@ -154,6 +154,7 @@ struct PadHook {
     // itself, once RiftWii routes the adapter into it (not yet: until then
     // the stand-in keeps the controls, find_pad_functions).
     bool standin_inputless = false;
+    bool pack_reads_ports = false;  // a pack reads the Wii's own GameCube ports itself: the pad code leaves them to it
     // ...or a pointing Wii Remote (RT_PAD_FORM_POINTING).
     bool standin_pointing = false;
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on
@@ -183,13 +184,15 @@ struct PadHook {
     // but the HOME Menu's stand-in stays off (the combo leaves nothing).
     bool home_combo_off = false;
     // The HOME Menu; any of the four required (kpad_read, wpad_probe,
-    // hbm_calc, hbm_select) 0: off.
+    // hbm_calc, hbm_select) 0: off, but hbm_select may be 0 where
+    // hbm_calc_selects says HBMCalc gives the button itself.
     std::uint32_t kpad_read = 0;          // the KPAD read (KPADReadEx in newer SDKs)
     std::uint32_t kpad_status_bytes = 0;  // its status's size
     bool kpad_takes_error = false;        // its fourth argument is the error's address
     std::uint32_t wpad_probe = 0;         // WPADProbe
     std::uint32_t hbm_calc = 0;           // HBMCalc
-    std::uint32_t hbm_select = 0;         // HBMGetSelectBtnNum, which tells the Operations Guide from Close (required)
+    std::uint32_t hbm_select = 0;         // HBMGetSelectBtnNum, which tells the Operations Guide from Close (required, unless hbm_calc_selects)
+    bool hbm_calc_selects = false;        // no HBMGetSelectBtnNum: HBMCalc returns the button itself (its hook takes it)
     std::uint32_t kpad_unified = 0;       // KPADGetUnifiedWpadStatus (optional: Mario Kart Wii reads a Classic there)
     KpadDpd kpad_dpd;                     // KPAD's camera switch (optional: the Wii Remote + Nunchuk form's pointer shows while it's on)
     std::uint32_t kpad_unified_bytes = 0; // its statuses' size

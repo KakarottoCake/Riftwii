@@ -45,7 +45,7 @@ Which one to pick: the one the game itself is played with. The back of the box, 
 | L, R | Nunchuk Z and C (a light pull counts) |
 | D-pad | D-pad |
 | X | Shake the Wii Remote |
-| C-stick | Move the pointer (it shows while the game has a pointer up, and for 2 seconds after the C-stick moves) |
+| C-stick | Move the pointer (it shows while the game has a pointer up, and for 2 seconds after the C-stick moves; in a game whose pointer switch RiftWii doesn't find, the 2006 games among them, it stays where you left it) |
 
 **Sideways Wii Remote** (held like a NES pad, D-pad on the left)
 
@@ -59,7 +59,8 @@ Which one to pick: the one the game itself is played with. The back of the box, 
 | Start | + |
 | D-pad, control stick | D-pad, turned the way it reads held sideways (right is right on screen) |
 | R | Shake the Wii Remote |
-| C-stick | Tilt it like a steering wheel, or move the pointer while the game shows one |
+| C-stick | Tilt it like a steering wheel, or move the pointer while the game uses one |
+| L (tap) | Tapped on its own, with nothing else held: show the pointer and keep it up, or hide it again, in games that use one (a C-stick move also shows it for 2 seconds) |
 
 **Pointing Wii Remote** (aimed at the screen)
 
@@ -75,7 +76,7 @@ Which one to pick: the one the game itself is played with. The back of the box, 
 | C-stick | Twist it (roll) |
 | R | Shake it |
 
-In every choice, holding **L + R + Z + Start** together opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), it goes back to RiftWii instead. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing.
+In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing.
 
 A real Wii Remote that's turned on for the same player takes over from the GameCube controller, and the GameCube controller gets the player back when the Wii Remote is turned off.
 
@@ -88,16 +89,17 @@ A real Wii Remote that's turned on for the same player takes over from the GameC
 - **Swings, throws and gestures** (Wii Sports' tennis and bowling, a pitch in Mario Super Sluggers, The Godfather's jabs) don't happen from the shake button. Each game reads its own motion in its own way; giving those moves a button takes a mod pack made for that game.
 - **The Nunchuk can't be shaken** separately from the Wii Remote, so a game that wants both shaken in turn (Donkey Kong: Barrel Blast's racing) needs a pack.
 - **The pointer moves from a stick**, so pointing is slower and less exact than a real Wii Remote. Fine for menus and most aiming, harder for fast pointer games.
+- **No crash log.** With a choice picked in **Controllers act as**, RiftWii's game crash recorder is off for that game: the override uses the same memory, and some games (New Super Mario Bros. Wii) have no room for both. If a game crashes with the override on, set it back to Default and turn off any pack that asks for a controller form (Default follows such a pack), then play to the crash again for a crash log for your report.
 
-Packs that bring their own GameCube controls (like quatric's controller patches, or packs made for one game) still work. When a pack you turned on brings its own controller code, it keeps the controls, and the launch screen says "A pack brings its own controls: 'Controllers act as' is off." You don't have to change the setting back. One exception: a pack that uses the game's own GameCube controller code without adding any of its own (quatric's Sonic and the Secret Rings patch, for example) isn't recognised, so for a game with such a pack, leave **Controllers act as** on Default. One more exception, with a GameCube controller adapter or a USB controller RiftWii has a mapping for plugged in (or the GameCube adapter setting On, so one can be plugged in during the game): a pack whose only controller code reads the GameCube ports straight from the hardware (like quatric's) sees just the Wii's own ports, so its controls can't reach the adapter or the USB controller, and RiftWii doesn't turn the override off for it. To play such a game on the adapter or the USB controller, pick a form in **Controllers act as** (or use a pack that asks for one): the override then plays it with that form's controls, not the pack's, and the launch screen says nothing. On Default with no form asked for, the override stays off.
+Packs that bring their own GameCube controls (like quatric's controller patches, or packs made for one game) still work. When a pack you turned on brings its own controller code, it keeps the controls, and the launch screen says "Controls from a pack: 'Controllers act as' is off." You don't have to change the setting back. One exception: a pack that uses the game's own GameCube controller code without adding any of its own (quatric's Sonic and the Secret Rings patch, for example) isn't recognised, so for a game with such a pack, leave **Controllers act as** on Default. One more exception, with a GameCube controller adapter or a USB controller RiftWii has a mapping for plugged in (or the GameCube adapter setting On, so one can be plugged in during the game): a pack whose only controller code reads the GameCube ports straight from the hardware (like quatric's) sees just the Wii's own ports, so its controls can't reach the adapter or the USB controller, and RiftWii doesn't turn the override off for it. To play such a game on the adapter or the USB controller, pick a form in **Controllers act as** (or use a pack that asks for one): the override then plays it with that form's controls, not the pack's, and the launch screen says nothing. On Default with no form asked for, the override stays off.
 
 Games that already support GameCube controllers don't need the override at all: leave them on Default. Default still follows a pack you turned on that asks for a form, so to play such a game with its own GameCube controls, turn that pack off.
 
 ## A few things RiftWii does for you
 
-- The screen doesn't dim while you play: in most games, moving a GameCube controller counts as using the Wii Remote for the Wii's Screen Burn-In Reduction (the games where it doesn't yet are in the games list).
+- The screen doesn't dim while you play: moving a GameCube controller counts as using the Wii Remote for the Wii's Screen Burn-In Reduction. That needs RiftWii to find the game's own dimming reset, which it has in every game checked so far; `sd:/riftwii/boot.log` gives its address, and where none is found (0) the screen can still dim.
 - Most games that ask the Wii Remote for its battery are told it's full; a few still show a low-battery message (they're in the games list).
-- If a game has no GameCube controller code of its own, RiftWii reads the adapter for it. On a Wii's own GameCube ports this needs the game to have that code (the ports can only be read through it); the log says so when it's missing.
+- If a game has no GameCube controller code of its own, RiftWii reads the controllers for it: on the adapter, and on a Wii's own GameCube ports.
 
 ## Helping test
 

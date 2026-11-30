@@ -178,6 +178,7 @@ KpadRead find_kpad_read_2006(const std::vector<CodeRange>& text) {
                 if (opcode(insn) == 38 && value == kWpadErr2006Offset) error = true;       // stb
             }
             if (!multiplied || back_steps < kMinBackSteps || !dev_type || !error) continue;
+            if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
             found.address = r.address + static_cast<std::uint32_t>(4 * start);
             found.status_bytes = static_cast<std::uint32_t>(kStatus2006Bytes);
             ++matches;
@@ -227,6 +228,7 @@ KpadRead find_kpad_read(const std::vector<CodeRange>& text) {
             for (unsigned m = 0; m < multiplied; ++m)
                 if (back_steps[m] >= kMinBackSteps) size = sizes_multiplied[m];
             if (size == 0) continue;
+            if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
             found.address = r.address + static_cast<std::uint32_t>(4 * start);
             found.status_bytes = static_cast<std::uint32_t>(size);
             ++matches;
@@ -263,12 +265,20 @@ std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
             const std::size_t start = i++;
             while (i < words && !is_stwu_r1(be32(r.bytes + 4 * i))) ++i;
             bool index = false, report = false, busy = false, command = false;
-            int info_reg = -1, callback_reg = -1;
-            // The copies stored to the stack after they were made (the
-            // request's own fields): a prologue saving the same registers
-            // before the copies doesn't count (CodeRabbit on #616).
+            // The copies of r4 and r5 (the info and the callback) stored to
+            // the stack (the request's own fields): a prologue saving the
+            // same registers before the copies doesn't count (CodeRabbit on
+            // #616), nor a copy written over first. The copies are followed
+            // as the other finders follow them (RegTrack: a `mr rX,r4` after
+            // r4 was written copies something else, and an early return's
+            // restore a branch goes around doesn't end a copy; JackW6809 on
+            // #651).
             bool info_kept = false, callback_kept = false;
             const std::size_t end = function_end(r.bytes, start, i);
+            if (lr_saved_before_frame(r.bytes, start)) continue;  // its entry is earlier: not hooked
+            RegTrack regs(text, r, start, end, RegTrack::kArguments);
+            regs.follow(4);
+            regs.follow(5);
             for (std::size_t k = start; k < end; ++k) {
                 const std::uint32_t insn = be32(r.bytes + 4 * k);
                 const std::int32_t value = simm(insn);
@@ -277,32 +287,12 @@ std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
                 report = report || (li && value == kStatusReport);
                 busy = busy || (li && value == kBusy);
                 command = command || (opcode(insn) == 7 && value == kCommandBytes);  // mulli
-                const bool mr = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 444 && (insn & 1u) == 0 &&
-                                ((insn >> 21) & 31u) == ((insn >> 11) & 31u);
-                const bool copy4 = mr && ((insn >> 21) & 31u) == 4, copy5 = mr && ((insn >> 21) & 31u) == 5;
-                // A copy written over after it was made (`li r27,0`) no
-                // longer holds the argument (CodeRabbit CLI, #616).
-                // A store made before that still counts, and an early
-                // return's restore (epilogue_restore) a branch goes around
-                // doesn't end the copy (CodeRabbit CLI).
-                const bool restore = epilogue_restore(r.bytes, k, end);
-                if (!copy4 && !restore && info_reg >= 0 && writes_register(insn, static_cast<std::uint32_t>(info_reg)))
-                    info_reg = -1;
-                if (!copy5 && !restore && callback_reg >= 0 &&
-                    writes_register(insn, static_cast<std::uint32_t>(callback_reg)))
-                    callback_reg = -1;
-                if (copy4) {
-                    info_reg = static_cast<int>(reg_a(insn));
-                    info_kept = false;
+                if (opcode(insn) == 36 && reg_a(insn) == 1) {  // stw rS,d(r1): a copy, not r4 or r5 itself
+                    const std::uint32_t s = reg_d(insn);
+                    if (s != 4 && ((regs.copies(4) >> s) & 1u)) info_kept = true;
+                    if (s != 5 && ((regs.copies(5) >> s) & 1u)) callback_kept = true;
                 }
-                if (copy5) {
-                    callback_reg = static_cast<int>(reg_a(insn));
-                    callback_kept = false;
-                }
-                if (opcode(insn) == 36 && reg_a(insn) == 1) {  // stw rS,d(r1)
-                    if (static_cast<int>(reg_d(insn)) == info_reg) info_kept = true;
-                    if (static_cast<int>(reg_d(insn)) == callback_reg) callback_kept = true;
-                }
+                regs.step(k);
             }
             const bool keeps = info_kept && callback_kept;
             if (!(index && report && busy && command && keeps)) continue;
@@ -494,6 +484,15 @@ std::uint32_t find_wpad_get_info_later(const std::vector<CodeRange>& text, std::
             }
         }
         if (!table || target == 0) return;
+        // Two different busy-checked calls in a function that makes the
+        // table: not guessed, whether or not the last one's target is in
+        // the game's code (recorded before that check, so the answer
+        // doesn't depend on the order the functions come in; JackW6809 on
+        // #651).
+        if (several) {
+            two = true;
+            return;
+        }
         // The target is in the game's code, or it isn't a function to hook
         // (CodeRabbit CLI, #616).
         bool in_code = false;
@@ -570,6 +569,7 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
         for (std::int32_t queue : queues)
             for (std::uint32_t handler : built)
                 if (wakes(handler, queue)) {
+                    if (lr_saved_before_frame(r.bytes, start)) break;  // its entry is earlier: not hooked
                     const std::uint32_t here = r.address + static_cast<std::uint32_t>(4 * start);
                     if (here != found) ++matches;
                     found = here;
@@ -726,6 +726,7 @@ std::uint32_t find_wpad_read(const std::vector<CodeRange>& text) {
             regs.step(k);
         }
         if (!(index && copy && corrupt && busy && error)) return;
+        if (lr_saved_before_frame(r.bytes, start)) return;  // its entry is earlier: not hooked
         found = r.address + static_cast<std::uint32_t>(4 * start);
         ++matches;
     });
@@ -756,6 +757,7 @@ std::uint32_t find_wpad_set_format(const std::vector<CodeRange>& text) {
             stores = stores || (opcode(insn) == 36 && simm(insn) >= kBlockFields && ((copies >> reg_d(insn)) & 1u));
         }
         if (!(none && busy && compares && stores)) return;
+        if (lr_saved_before_frame(r.bytes, start)) return;  // its entry is earlier: not hooked
         found = r.address + static_cast<std::uint32_t>(4 * start);
         ++matches;
     });
@@ -907,6 +909,77 @@ std::uint32_t find_small_data_base(const std::vector<CodeRange>& sections, std::
     return 0;
 }
 
+// Whether HBMCalc itself returns the button the menu ended on: after its
+// one call (into the menu), `li r3,-1` for a menu still running and a
+// load into r3 from the menu object (`lwz r3,d(r3)`: the button, once its
+// state says it ended), before its `blr` (the 2007 C++ HOME Menu: Wii
+// Sports, Wii Play, Wario Land: Shake It!, Mario Super Sluggers, Donkey
+// Kong Barrel Blast, all the same ten instructions), matched exactly. Only
+// the epilogue may follow, and nothing there may write r3 (writes_r3).
+static bool writes_r3(std::uint32_t insn) {
+    const std::uint32_t op = opcode(insn);
+    const std::uint32_t d = reg_d(insn), a = (insn >> 16) & 31u;
+    switch (op) {
+    case 46:  // lmw rD: rD through r31
+        return d <= 3;
+    case 7: case 8: case 12: case 13: case 14: case 15:  // mulli, subfic, addic(.), addi, addis
+    case 32: case 33: case 34: case 35: case 40: case 41: case 42: case 43:  // the loads
+        return d == 3;
+    case 24: case 25: case 26: case 27: case 28: case 29:  // ori, oris, xori, xoris, andi., andis. (into rA)
+    case 20: case 21: case 23:  // rlwimi, rlwinm, rlwnm (into rA)
+        return a == 3;
+    case 31: {
+        const std::uint32_t xo = (insn >> 1) & 1023u;
+        if (xo == 444 || xo == 28 || xo == 60 || xo == 124 || xo == 284 || xo == 316 || xo == 412 || xo == 476 ||
+            xo == 24 || xo == 536 || xo == 792 || xo == 824 || xo == 26 || xo == 922 || xo == 954)
+            return a == 3;  // or (mr), and, andc, nor, eqv, xor, orc, nand, shifts, cntlzw, extsh, extsb: into rA
+        const bool store = xo == 151 || xo == 183 || xo == 215 || xo == 247 || xo == 407 || xo == 439 ||
+                           xo == 662 || xo == 918 || xo == 150;
+        return !store && d == 3;
+    }
+    default:
+        return false;
+    }
+}
+
+static bool calc_returns_select(const std::vector<CodeRange>& text, std::uint32_t calc) {
+    // After its one call, exactly the five games' tail: the menu's pointer
+    // back into r3 (`lwz r3,d(rX)`), then its state tested and either -1 or
+    // the button returned, then only the epilogue to the `blr` (nothing
+    // more writes r3). Nothing looser is taken (CodeRabbit CLI).
+    static const std::uint32_t kTail[] = {
+        0x80030010u,  // lwz r0,16(r3): the menu's state
+        0x2C000012u,  // cmpwi r0,18: ended?
+        0x4182000Cu,  // beq: to the button
+        0x3860FFFFu,  // li r3,-1: still running
+        0x48000008u,  // b: to the epilogue
+        0x806300B0u,  // lwz r3,176(r3): the button
+    };
+    std::uint32_t call = 0;
+    unsigned calls = 0;
+    each_word(text, calc, 40, [&](std::uint32_t at, std::uint32_t w) {
+        if (is_call(w)) {
+            call = at;
+            ++calls;
+        }
+        return true;
+    });
+    if (calls != 1) return false;
+    std::uint32_t at = call + 4, w = 0;
+    if (!word_at(text, at, w) || opcode(w) != 32 || reg_d(w) != 3) return false;  // the pointer reloaded
+    for (const std::uint32_t expected : kTail) {
+        at += 4;
+        if (!word_at(text, at, w) || w != expected) return false;
+    }
+    for (unsigned k = 0; k < 8; ++k) {
+        at += 4;
+        if (!word_at(text, at, w)) return false;
+        if (w == kBlr) return true;
+        if (writes_r3(w)) return false;
+    }
+    return false;
+}
+
 HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::vector<CodeRange>& sections,
                                 std::uint32_t small_data_base) {
     static const char kBanner[] = "<< RVL_SDK - HBM";
@@ -1000,7 +1073,9 @@ HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::v
         const std::uint32_t candidate = next_function(text, draw, 256);
         if (looks_like_select(text, candidate)) select = candidate;
     }
-    return HbmFunctions{init, calc, select};
+    HbmFunctions found{init, calc, select};
+    if (select == 0) found.calc_selects = calc_returns_select(text, calc);
+    return found;
 }
 
 }  // namespace riftwii

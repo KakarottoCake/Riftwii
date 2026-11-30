@@ -1587,6 +1587,100 @@ void TestCalcAnswers(bool calc_returns) {
     EXPECT_EQ(found.init, init);
     EXPECT_EQ(found.calc, calc);
     EXPECT_EQ(found.select, calc_returns ? leaf : 0u);
+    EXPECT_TRUE(!found.calc_selects);
+}
+
+// The 2007 C++ HOME Menu (Wii Sports, Wii Play, Wario Land: Shake It!):
+// no HBMGetSelectBtnNum, but HBMCalc returns the button itself after its
+// one call (the button from the menu, or -1 while it runs), so no select is
+// found and calc_selects says HBMCalc's own answer is the one.
+// `overwrite`: 0 none; else a made-up last word that writes r3 after both
+// alternatives (li r3,0; li r3,-1 again; lmw r3,8(r1)), which isn't the button.
+void TestCalcSelects(std::uint32_t overwrite = 0) {
+    const bool overwritten = overwrite != 0;
+    Section data{0x80300000, {}};
+    const std::uint32_t banner = data.here();
+    data.put_text("<< RVL_SDK - HBM \trelease build: Jul  9 2007 12:47:26 >>");
+    while (data.bytes.size() % 4) data.bytes.push_back(0);
+    const std::uint32_t pointer = data.here();
+    data.put(banner);
+    const std::uint32_t small_data = pointer + 0x100;
+
+    Section text{0x80100000, {}};
+    text.put(stwu_r1(0x10));  // what the calls reach
+    text.put(kBlr);
+    const std::uint32_t init = text.here();
+    text.put(stwu_r1(0x10));
+    text.put(kMflrR0);
+    text.put(lwz(3, 13, static_cast<std::int32_t>(pointer - small_data)));
+    text.put(bl(text.here(), 0x80100000));
+    text.put(kBlr);
+    const std::uint32_t calc = text.here();
+    text.put(stwu_r1(0x10));
+    text.put(kMflrR0);
+    text.put(mr(4, 3));
+    text.put(lwz(3, 13, -8));
+    text.put(bl(text.here(), 0x80100000));
+    text.put(lwz(3, 13, -8));
+    text.put(lwz(0, 3, 16));
+    text.put(0x2C000012u);  // cmpwi r0,18: the menu has ended
+    text.put(0x4182000Cu);  // beq: to the button
+    text.put(li(3, -1));
+    text.put(0x48000008u);  // b: to the epilogue
+    text.put(lwz(3, 3, 176));
+    if (overwritten) text.put(overwrite);
+    text.put(lwz(0, 1, 20));
+    text.put(0x7C0803A6u);  // mtlr r0
+    text.put(addi(1, 1, 16));
+    text.put(kBlr);
+    text.put(stwu_r1(0x10));  // HBMDraw
+    text.put(kMflrR0);
+    text.put(bl(text.here(), 0x80100000));
+    text.put(kBlr);
+    const riftwii::HbmFunctions found = riftwii::find_hbm_functions({text.range()}, {text.range(), data.range()}, small_data);
+    EXPECT_EQ(found.init, init);
+    EXPECT_EQ(found.calc, calc);
+    EXPECT_EQ(found.select, 0u);
+    EXPECT_TRUE(found.calc_selects == !overwritten);
+}
+
+// A tail that isn't the five games' (a write to r3 between the two
+// answers, so the running menu's answer is 0): not taken.
+void TestCalcSelectsLoose() {
+    Section data{0x80300000, {}};
+    const std::uint32_t banner = data.here();
+    data.put_text("<< RVL_SDK - HBM \trelease build: Jul  9 2007 12:47:26 >>");
+    while (data.bytes.size() % 4) data.bytes.push_back(0);
+    const std::uint32_t pointer = data.here();
+    data.put(banner);
+    const std::uint32_t small_data = pointer + 0x100;
+    Section text{0x80100000, {}};
+    text.put(stwu_r1(0x10));
+    text.put(kBlr);
+    text.put(stwu_r1(0x10));  // HBMInit
+    text.put(kMflrR0);
+    text.put(lwz(3, 13, static_cast<std::int32_t>(pointer - small_data)));
+    text.put(bl(text.here(), 0x80100000));
+    text.put(kBlr);
+    text.put(stwu_r1(0x10));  // HBMCalc
+    text.put(kMflrR0);
+    text.put(mr(4, 3));
+    text.put(lwz(3, 13, -8));
+    text.put(bl(text.here(), 0x80100000));
+    text.put(lwz(3, 13, -8));
+    text.put(lwz(0, 3, 16));
+    text.put(0x2C000012u);
+    text.put(0x41820010u);  // beq: past the extra word
+    text.put(li(3, -1));
+    text.put(li(3, 0));     // the running menu's answer replaced
+    text.put(0x48000008u);
+    text.put(lwz(3, 3, 176));
+    text.put(lwz(0, 1, 20));
+    text.put(0x7C0803A6u);
+    text.put(addi(1, 1, 16));
+    text.put(kBlr);
+    const riftwii::HbmFunctions found = riftwii::find_hbm_functions({text.range()}, {text.range(), data.range()}, small_data);
+    EXPECT_TRUE(!found.calc_selects);
 }
 
 void TestNoBanner() {
@@ -1766,6 +1860,13 @@ int main() {
     TestHbmFunctions(true, false);
     TestCalcAnswers(true);
     TestCalcAnswers(false);
+    TestCalcSelects();
+    TestCalcSelects(0x38600000u);  // li r3,0
+    TestCalcSelects(0x3860FFFFu);  // li r3,-1 again
+    TestCalcSelects(0xB8610008u);  // lmw r3,8(r1)
+    TestCalcSelects(0x5083003Eu);  // rlwimi r3,r4,0,0,31
+    TestCalcSelects(0x7C832238u);  // eqv r3,r4,r4
+    TestCalcSelectsLoose();
     TestNoBanner();
     TestKpadUnified();
     TestKpadConnect();

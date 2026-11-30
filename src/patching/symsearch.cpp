@@ -3,6 +3,7 @@
 #include "riftwii/symsearch.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "codescan.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -655,43 +656,69 @@ std::uint32_t find_wii_remote_idle_reset(const std::vector<CodeRange>& text, std
     // Remotes' one on each report (LEGO Star Wars III: 0x8080B700 from
     // 0x807C1578 and 0x807C35F8, WPADProbe at 0x807C3A10; Kamen Rider:
     // Dragon Knight: 0x8026C520 from 0x8026F988 and 0x80271864, WPADProbe
-    // at 0x80271CB0). One such target, or none.
+    // at 0x80271CB0).
     constexpr std::uint32_t kWpadReach = 0x10000;
-    std::uint32_t found = 0;
+    const auto within_reach = [&](std::uint32_t at) {
+        return at + kWpadReach >= wpad_probe && at <= wpad_probe + kWpadReach;
+    };
+    std::vector<std::uint32_t> candidates;
     for (const CodeRange& r : text) {
         if (r.bytes == nullptr) continue;  // a range with no bytes behind it (CodeRabbit on #616)
         const std::size_t words = r.size / 4;
         for (std::size_t i = 0; i < words; ++i) {
             const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
-            if (at + kWpadReach < wpad_probe || at > wpad_probe + kWpadReach) continue;
+            if (!within_reach(at)) continue;
             const std::uint32_t w = be32(r.bytes + i * 4);
             if (!is_bl(w)) continue;
             const std::uint32_t target = bl_target(at, w);
             if (!one_store_reset(text, target)) continue;
-            if (found != 0 && found != target) return 0;  // two: not guessed
-            found = target;
+            // Their number comes from the game's code: the checked push
+            // (AGENTS.md); with no room, none is guessed (CodeRabbit on #651).
+            if (std::find(candidates.begin(), candidates.end(), target) == candidates.end() &&
+                !try_push_back(candidates, target))
+                return 0;
         }
     }
-    if (found == 0) return 0;
-    // It must be the Wii Remote library's own: called from inside it (near
-    // WPADProbe) at least twice, and from nowhere else, as in every one of
-    // 32 dumped games that have it (two calls each, both there). A game
-    // helper of the same shape that the window happens to reach is called
-    // from the game's own code too (CodeRabbit on #609).
-    unsigned near = 0;
-    for (const CodeRange& r : text) {
-        if (r.bytes == nullptr) continue;
-        const std::size_t words = r.size / 4;
-        for (std::size_t i = 0; i < words; ++i) {
-            const std::uint32_t w = be32(r.bytes + i * 4);
-            if (!is_bl(w)) continue;
-            const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
-            if (bl_target(at, w) != found) continue;
-            if (at + kWpadReach < wpad_probe || at > wpad_probe + kWpadReach) return 0;
-            ++near;
+    // The one that is the Wii Remote library's own: called from inside it
+    // (near WPADProbe) at least twice, and from nowhere else, as in every
+    // one of 32 dumped games that have it (two calls each, both there). A
+    // game helper of the same shape that the window happens to reach is
+    // called from the game's own code too (CodeRabbit on #609). The window
+    // often reaches a second reset that is called once: the console's own
+    // Reset button's (lis form; Metroid: Other M, Punch-Out!!) or the 2006
+    // KPAD's for a moved pointer (WarioWare: Smooth Moves, Rayman Raving
+    // Rabbids). Either clears a flag the same dimming check reads, but it
+    // isn't the library's, so it's left out rather than ending the search.
+    // One such reset, or none (two: not guessed).
+    std::uint32_t found = 0;
+    for (const std::uint32_t candidate : candidates) {
+        unsigned near = 0;
+        bool called_from_outside = false;
+        for (const CodeRange& r : text) {
+            if (r.bytes == nullptr) continue;
+            const std::size_t words = r.size / 4;
+            for (std::size_t i = 0; i < words && !called_from_outside; ++i) {
+                const std::uint32_t w = be32(r.bytes + i * 4);
+                if (!is_bl(w)) continue;
+                const std::uint32_t at = r.address + static_cast<std::uint32_t>(i * 4);
+                if (bl_target(at, w) != candidate) continue;
+                if (within_reach(at))
+                    ++near;
+                else
+                    called_from_outside = true;
+            }
         }
+        if (called_from_outside || near < 2) continue;
+        if (found != 0) return 0;
+        found = candidate;
     }
-    return near >= 2 ? found : 0;
+    return found;
+}
+
+bool is_idle_reset(const std::vector<CodeRange>& text, std::uint32_t address, bool ports) {
+    if (!ports) return one_store_reset(text, address);
+    const std::int32_t flag = idle_reset_flag(text, address);
+    return flag != kNoIdleReset && address >= 16 && idle_reset_flag(text, address - 16) == flag + 4;
 }
 
 namespace {
@@ -1671,53 +1698,9 @@ std::int32_t find_gc_pad_enabled_offset(const std::vector<CodeRange>& text, std:
 
 namespace {
 
-// Whether `insn` writes general register `reg`. The D-form arithmetic and
-// integer loads write rD (lmw: rD through r31); the logical immediates and
-// rotates write rA; every update form (integer and floating-point loads and
-// stores) writes its base, rA. Among the opcode-31 forms, the logical and
-// shift ones write rA; the stores, the floating-point loads and stores, the
-// compares, traps, cache, sync and move-to ones write no general register
-// (beyond an update form's base); the rest (arithmetic, indexed integer
-// loads, mfspr and the like) write rD.
-bool writes_gpr(std::uint32_t insn, std::uint32_t reg) {
-    const std::uint32_t op = insn >> 26, rd = (insn >> 21) & 31u, ra = (insn >> 16) & 31u;
-    const bool update = op == 33 || op == 35 || op == 37 || op == 39 || op == 41 || op == 43 || op == 45 ||
-                        op == 49 || op == 51 || op == 53 || op == 55;  // lwzu..sthu, lfsu..stfdu
-    if (update && ra == reg) return true;
-    if (op == 46) return reg >= rd;  // lmw
-    if (op == 7 || op == 8 || op == 12 || op == 13 || op == 14 || op == 15 || (op >= 32 && op <= 35) ||
-        (op >= 40 && op <= 43)) {
-        return rd == reg;  // mulli..addis, the integer loads
-    }
-    if (op == 20 || op == 21 || op == 23 || (op >= 24 && op <= 29)) return ra == reg;  // rlwimi..andis.
-    if (op != 31) return false;
-    switch ((insn >> 1) & 0x3FFu) {
-        case 28: case 60: case 124: case 284: case 316: case 412: case 444: case 476:  // and..nand
-        case 24: case 536: case 792: case 824: case 26: case 922: case 954:            // shifts, cntlzw, extsh/b
-            return ra == reg;
-        case 183: case 247: case 439:            // stwux, stbux, sthux: their base
-        case 567: case 631: case 695: case 759:  // lfsux, lfdux, stfsux, stfdux: their base
-            return ra == reg;
-        case 55: case 119: case 311: case 375:  // lwzux, lbzux, lhzux, lhaux: rD and their base
-            return rd == reg || ra == reg;
-        case 597: {  // lswi: as many registers as its byte count needs, from rD, wrapping past r31
-            const std::uint32_t bytes = ((insn >> 11) & 31u) != 0 ? (insn >> 11) & 31u : 32u;
-            return ((reg - rd) & 31u) < (bytes + 3u) / 4u;
-        }
-        case 533:  // lswx: its count is known only when it runs
-            return true;
-        case 150: case 151: case 215: case 407: case 662: case 918:  // the other integer stores
-        case 661: case 725: case 438:                                // stswx, stswi, ecowx
-        case 535: case 599: case 663: case 727: case 983:            // lfsx, lfdx, stfsx, stfdx, stfiwx
-        case 0: case 32: case 4: case 512:                           // cmp, cmpl, tw, mcrxr
-        case 144: case 146: case 210: case 242: case 467:            // mtcrf, mtmsr, mtsr, mtsrin, mtspr
-        case 54: case 86: case 246: case 278: case 470: case 982: case 1014:  // dcbst, dcbf, dcbtst, dcbt, dcbi, icbi, dcbz
-        case 306: case 566: case 598: case 854:                               // tlbie, tlbsync, sync, eieio
-            return false;
-        default:
-            return rd == reg;
-    }
-}
+// Whether `insn` writes general register `reg` (codescan.cpp, shared with
+// the controller finders).
+bool writes_gpr(std::uint32_t insn, std::uint32_t reg) { return codescan::writes_register(insn, reg); }
 
 // Whether `insn` is an update form whose base is `reg` and that leaves it
 // the address it used (the base plus an offset, as an add does), with no

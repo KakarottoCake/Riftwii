@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "boot.hpp"
 #include "hidsession.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
@@ -427,6 +428,32 @@ bool blob_whole(int kind) {
     // would leave a game that reads WPAD itself without the stand-in's
     // reports (CodeRabbit on #650).
     return kind < kBlobNunchuk || (sh.hook_wread != 0 && sh.hook_format != 0);
+}
+
+// The bytes a launch copies of the build: all of it, or, in a stand-in
+// build where the Wii's own ports' code can't run (`native` false: a Wii U,
+// a game with its own PADRead, a pack that reads the ports), only up to that
+// code, which sits at the blob's end (rt_pad_standin_header.native_from) and
+// is called only when it runs. Its 2.8 KB more at the top of MEM1 left New
+// Super Mario Bros. Wii no room for its HOME Menu on a console (29 Nov). The
+// whole blob unless the context and every hook, replay, way back and the IPC
+// callback lie before that point.
+std::uint32_t copy_bytes(int kind, bool native) {
+    const rt_pad_header& h = header(kind);
+    if (native || !standin_kind(kind)) return h.size;
+    const rt_pad_standin_header& sh =
+        *reinterpret_cast<const rt_pad_standin_header*>(blob(kind) + sizeof(rt_pad_header));
+    const std::uint32_t from = sh.native_from;
+    if (from == 0 || from >= h.size || from % 32 != 0 || h.context_offset > from ||
+        context_bytes(kind) > from - h.context_offset)
+        return h.size;
+    constexpr std::uint32_t kSiteBytes = 16;
+    const auto* words = reinterpret_cast<const std::uint32_t*>(blob(kind));
+    const std::size_t first = offsetof(rt_pad_header, hook_read) / sizeof(std::uint32_t);
+    const std::size_t last = (sizeof(rt_pad_header) + offsetof(rt_pad_standin_header, native_from)) / sizeof(std::uint32_t);
+    for (std::size_t i = first; i < last; ++i)
+        if (words[i] != 0 && (words[i] > from || from - words[i] < kSiteBytes)) return h.size;
+    return from;
 }
 
 void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
@@ -917,7 +944,13 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     }
     const KpadRead kpad = find_kpad_read(text);
     const std::uint32_t probe = find_wpad_probe(text);
-    const HbmFunctions hbm = find_hbm_functions(text, all, find_small_data_base(all, dol.entry));
+    HbmFunctions hbm = find_hbm_functions(text, all, find_small_data_base(all, dol.entry));
+    // HBMCalc giving the button itself (no HBMGetSelectBtnNum) counts only
+    // in a stand-in launch: only the stand-in builds' HBMCalc hook passes
+    // its answer on (pad_hook_menu), so with "Controllers act as" on
+    // Default and no pack, those games keep the combo as the way back, as
+    // before (JackW6809 on #651).
+    if (!out.standin) hbm.calc_selects = false;
     // The 2006 KPAD's 136-byte status lays its last fields out apart from
     // the later ones', and only the stand-in builds write it that way: the
     // pad builds without a stand-in never get its read. Nor does the
@@ -930,7 +963,9 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
                                : old_kpad && !takes_old_kpad    ? "a KPAD read for Classic Controllers (the 2006 KPAD's)"
                                : probe == 0                     ? "WPADProbe"
                                                                 : nullptr;
-    const char* missing_menu = hbm.calc == 0 ? "HBMCalc" : hbm.select == 0 ? "HBMGetSelectBtnNum" : nullptr;
+    const char* missing_menu = hbm.calc == 0                          ? "HBMCalc"
+                               : hbm.select == 0 && !hbm.calc_selects ? "HBMGetSelectBtnNum"
+                                                                      : nullptr;
     // GameCube controllers as Classic Controllers need only the KPAD read
     // and WPADProbe: without the HOME Menu's functions (Donkey Kong Country
     // Returns' HBMCalc isn't found) they still go in, and the combo stays
@@ -998,10 +1033,14 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     } else {
         out.hbm_calc = hbm.calc;
         out.hbm_select = hbm.select;
+        out.hbm_calc_selects = hbm.calc_selects;
         logf("GameCube adapter: the HOME Menu by the controller: the KPAD read at 0x%08x (%u-byte statuses%s), "
              "WPADProbe at 0x%08x, HBMCalc at 0x%08x, HBMGetSelectBtnNum at 0x%08x\n",
              kpad.address, kpad.status_bytes, kpad.takes_error ? ", with the error's address" : "", probe, hbm.calc,
              hbm.select);
+        if (hbm.calc_selects)
+            logf("GameCube adapter: no HBMGetSelectBtnNum in this game: HBMCalc returns the button the HOME Menu "
+                 "ended on itself, so its hook takes it there\n");
     }
     // Optional, for the Wii Remote + Nunchuk form: KPAD's camera switch,
     // which a game turns on for its pointer menus, shows the stand-in's
@@ -1025,6 +1064,9 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
                  "has no KPADEnableDPD): the pointer shows while it's on\n",
                  out.kpad_dpd.base, out.kpad_dpd.stride, out.kpad_dpd.offset, out.kpad_dpd.enable);
     }
+    if (out.kpad_dpd.enable == 0)
+        logf("GameCube adapter: no KPAD camera switch (the 2006 KPAD has none): the pointing and Nunchuk forms keep "
+             "the pointer on, the sideways form tilts\n");
     // Optional: where the game has it (Mario Kart Wii), it reads a Classic
     // Controller's buttons from there, and the stand-in fills it too.
     const KpadUnified unified = find_kpad_unified(text);
@@ -1768,15 +1810,24 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     bool from_patch = false;
     std::string error;
     if (!find_pad_symbols_with_patches(text, patched, pad, from_patch, error)) {
-        why = "the PAD search is unsure: " + error;
-        return false;
+        // Only the rumble routine unsure, in a game with no PADRead: the
+        // stand-in needs no rumble hook, so it goes in without one; an
+        // unsure PADRead, or one found beside it, still stops the launch's
+        // hook (CodeRabbit on #651).
+        const bool motor_only = error.find("PADRead") == std::string::npos;
+        if (!(standin && motor_only && pad.read == 0)) {
+            why = "the PAD search is unsure: " + error;
+            return false;
+        }
+        logf("GameCube adapter: %s and no PADRead: the stand-in goes in without GameCube rumble\n", error.c_str());
+        pad.control_motor = 0;
     }
     if (pad.read == 0 && !standin) {
         why = "this game has no GameCube controller support (no PADRead)";
         return false;
     }
-    // (With no PADRead and no adapter nothing reads the Wii's own GameCube
-    // ports, unless a pack's search patch adds one: decided below, once the
+    // (With no PADRead the pad code reads the Wii's own GameCube ports
+    // itself, unless a pack's search patch adds one: decided below, once the
     // pack's writes are planned; CodeRabbit, fork #25.)
     if (pad.read == 0) {
         // GameCube controllers as Classic Controllers: the hook reads the
@@ -1789,9 +1840,8 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         std::vector<CodeRange> view;
         pad.idle_reset =
             code_with_patches(text, patched, view) ? find_wii_remote_idle_reset(view, find_wpad_probe(view)) : 0;
-        if (usb)
-            logf("GameCube adapter: no PADRead in this game; the hook reads the GameCube controllers itself for "
-                 "their stand-in\n");
+        logf("GameCube adapter: no PADRead in this game; the hook reads the GameCube controllers itself for "
+             "their stand-in, on the adapter and on the Wii's own ports\n");
     }
     out.read = pad.read;
     out.read_in_patch = from_patch;
@@ -1925,8 +1975,10 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         const bool ports_reset = pad.read != 0;
         const std::uint64_t lo = ports_reset && pad.idle_reset >= kFlagBytes ? pad.idle_reset - kFlagBytes
                                                                              : pad.idle_reset;
-        const std::uint64_t hi = std::uint64_t(pad.idle_reset) + kResetBytes;
-        bool written_over = plan.incomplete || (!plan.writes.empty() && !spans_fit) || file_over(lo, hi);
+        // A file patch anywhere over the longest reset counts (its bytes
+        // aren't known yet).
+        bool written_over = plan.incomplete || (!plan.writes.empty() && !spans_fit) ||
+                            file_over(lo, std::uint64_t(pad.idle_reset) + kResetBytes);
         std::vector<CodeRange> seen_view;   // where it was found
         std::vector<CodeRange> final_view;  // the game's code as all the writes leave it
         std::vector<CodeRange> span_ranges;
@@ -1950,6 +2002,19 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
             }
             return false;
         };
+        // The writes compared over the reset's own words only, so a write
+        // to the code just after it doesn't count: a ports' reset is four
+        // words (find_idle_reset), a Wii Remotes' one four or five, by where
+        // its blr is in the bytes it was found in (seen_view: a plain patch
+        // may have put a four-word one over a five-word one; CodeRabbit on
+        // #651).
+        std::uint8_t blr[4] = {};
+        bool blr_seen = !written_over;
+        for (std::uint32_t k = 0; k < 4 && blr_seen; ++k)
+            blr_seen = byte_in(seen_view, std::uint64_t(pad.idle_reset) + 12 + k, blr[k]);
+        const bool four_words =
+            ports_reset || (blr_seen && blr[0] == 0x4E && blr[1] == 0x80 && blr[2] == 0x00 && blr[3] == 0x20);
+        const std::uint64_t hi = std::uint64_t(pad.idle_reset) + (four_words ? 16u : kResetBytes);
         for (std::uint64_t at = lo; at < hi && !written_over; ++at) {
             std::uint8_t was = 0;
             std::uint8_t now = 0;
@@ -1975,6 +2040,9 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
                                                  wpad_read_hooked, program_from_pack);
     const bool pack_ports =
         standin && !pack_reads_pad && !program_pad && !too_many && !pack_wraps && pack_reads_gc_ports(all_spans);
+    // A pack that reads the Wii's own ports itself has them: the pad code
+    // doesn't read them too, or one press would count twice (CodeRabbit CLI).
+    out.pack_reads_ports = pack_ports;
     // With no USB controller wanted (the Wii's own ports only), a pack that
     // reads the ports itself has its GameCube controllers already, so the
     // stand-in steps aside then too (CodeRabbit on #650). With the adapter
@@ -2003,11 +2071,11 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         // follow, which may bring none (CodeRabbit on #650).
         // (Written out twice: tools/lang_source.py finds tr's literals.)
         if (too_many)
-            ProgressNote(tr("A pack couldn't be checked: 'Controllers act as' is off."),
-                         "A pack couldn't be checked: 'Controllers act as' is off.");
+            ProgressNote(tr("Pack not checked: 'Controllers act as' is off."),
+                         "Pack not checked: 'Controllers act as' is off.");
         else
-            ProgressNote(tr("A pack brings its own controls: 'Controllers act as' is off."),
-                         "A pack brings its own controls: 'Controllers act as' is off.");
+            ProgressNote(tr("Controls from a pack: 'Controllers act as' is off."),
+                         "Controls from a pack: 'Controllers act as' is off.");
         standin = false;
         out.standin = out.standin_nunchuk = out.standin_sideways = out.standin_pointing = false;
     } else if (pack_ports) {
@@ -2023,15 +2091,10 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         logf("GameCube adapter: a pack reads the GameCube controller ports itself, which the adapter and USB pads "
              "don't answer; the GameCube controllers' stand-in keeps the controls for this launch\n");
     }
-    // The Wii's own ports are read only through a PADRead (the game's, or
-    // one a pack's patch adds, plain or search): with none and no adapter,
-    // nothing could read a GameCube controller. Asked after the pack's own
-    // code is decided, so a pack that reads the ports itself still has its
-    // launch note (CodeRabbit on #650).
-    if (pad.read == 0 && !usb && standin) {
-        why = "this game has no GameCube controller code, and with no adapter nothing reads the Wii's own GameCube ports";
-        return false;
-    }
+    // With no PADRead (the game's, or one a pack's patch adds) the pad code
+    // reads the Wii's own ports itself (rtnative.h), so the stand-in goes in
+    // with no adapter too: a real Wii's GameCube controllers play every game
+    // the stand-in can (Grant, console 28 Nov).
     // No PADRead and the stand-in off for the pack: nothing to hook, so no
     // adapter handle is taken (the caller starts the game without one).
     if (pad.read == 0 && !standin) {
@@ -2125,6 +2188,13 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         if (out.kpad_read == 0 || out.wpad_probe == 0) {
             why = "no adapter, and the game's KPAD read or WPADProbe that the GameCube controllers' stand-in needs "
                   "wasn't found";
+            return false;
+        }
+        // A Wii U has no GameCube ports of its own: with no adapter nothing
+        // would ever reach the stand-in, so no hook, no memory taken and the
+        // crash recorder stays (JackW6809 on #651).
+        if (is_wii_u()) {
+            why = "no adapter, and a Wii U has no GameCube ports of its own for the GameCube controllers' stand-in";
             return false;
         }
         // The Wii's own ports play as Classic Controllers, and
@@ -2367,7 +2437,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
 // read and WPADProbe, which are among them).
 bool wants_home_build(const PadHook& out, bool code_build) {
     return !code_build && out.kpad_read != 0 && out.wpad_probe != 0 &&
-           ((out.hbm_calc != 0 && out.hbm_select != 0) || out.standin);
+           ((out.hbm_calc != 0 && (out.hbm_select != 0 || out.hbm_calc_selects)) || out.standin);
 }
 
 }  // namespace
@@ -2572,7 +2642,13 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
     const rt_pad_header& h = header(kind);
-    out.code_bytes = align_up(h.size);
+    // No PADRead to read the Wii's own ports: the pad code does, on a Wii (a
+    // Wii U has no GameCube ports, so its serial interface is left alone),
+    // unless a pack reads them itself. Where it doesn't, that code isn't
+    // copied (copy_bytes).
+    const bool native = out.standin && out.read == 0 && !out.pack_reads_ports && !is_wii_u();
+    const std::uint32_t copied = copy_bytes(kind, native);
+    out.code_bytes = align_up(copied);
     out.state_bytes = align_up(out.adapter_only ? GCAD_OWNER_BYTES(version) : layout.bytes);
     // The game's own Reset (#458): its block follows the driver's state, in
     // MEM2 (a code build, whose blob is in MEM2 out of OSRestart's reach,
@@ -2687,7 +2763,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
 
     // 4. The blob and its context; the hooks come after the patches.
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
-    std::memcpy(reinterpret_cast<void*>(out.code_base), blob(kind), h.size);
+    std::memcpy(reinterpret_cast<void*>(out.code_base), blob(kind), copied);
+    if (copied != h.size)
+        logf("GameCube adapter: the Wii's own ports' code is left out (%u bytes): it doesn't run in this launch\n",
+             static_cast<unsigned>(h.size - copied));
     rt_pad_context* ctx = reinterpret_cast<rt_pad_context*>(out.code_base + h.context_offset);
     if (ctx->magic != RT_PAD_CONTEXT_MAGIC) {
         why = "the pad blob's context is not where its header says";
@@ -2730,6 +2809,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->wpad_ext_table = out.wpad_ext_table;
         state->wpad_ext_offset = out.wpad_ext_offset;
         state->info_answers = out.info_answers;
+        // The Wii's own ports read by the pad code (`native`, above).
+        state->native.on = native ? 1u : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;
@@ -2798,6 +2879,29 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     }
     const int kind = kind_of(hook);
     const rt_pad_header& h = header(kind);
+    // The screen-dimming reset, checked again in place now the patches and
+    // cheats are in: the plan doesn't follow a pack's ocarina patches (each
+    // writes a branch wherever its pattern is found), and one that lands on
+    // the reset would have the pad code call the pack's code instead
+    // (CodeRabbit on #651). Not the reset any more: none is used.
+    if (hook.idle_reset != 0) {
+        const std::uint32_t at = hook.idle_reset;
+        const std::uint32_t ram_end = at < 0x90000000u ? 0x81800000u : 0x94000000u;
+        bool there = false;
+        if (at >= 0x80000000u + 16 && (at & 3u) == 0 && at < ram_end && ram_end - at >= 5 * 4) {
+            const std::vector<CodeRange> code = {{at - 16, reinterpret_cast<const std::uint8_t*>(at - 16), 16 + 5 * 4}};
+            there = is_idle_reset(code, at, hook.read != 0);
+        }
+        if (!there) {
+            logf("GameCube adapter: the screen-dimming reset at 0x%08x isn't there once the patches are in, so none is "
+                 "used\n",
+                 at);
+            hook.idle_reset = 0;
+            rt_pad_context* const ctx = reinterpret_cast<rt_pad_context*>(hook.code_base + h.context_offset);
+            ctx->idle_reset = 0;
+            DCFlushRange(&ctx->idle_reset, sizeof(ctx->idle_reset));
+        }
+    }
     // The HOME Menu's hooks, read only from the blob that has them.
     static const rt_pad_header none{};
     const rt_pad_header& hh = hook.home_blob ? h : none;
@@ -2859,7 +2963,8 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // The HOME Menu needs all four of its hooks: without one, none goes in
     // and the combo stays the way back (find_home_menu says why
     // HBMGetSelectBtnNum is one of them).
-    bool home = hook.kpad_read != 0 && hook.wpad_probe != 0 && hook.hbm_calc != 0 && hook.hbm_select != 0;
+    bool home = hook.kpad_read != 0 && hook.wpad_probe != 0 && hook.hbm_calc != 0 &&
+                (hook.hbm_select != 0 || hook.hbm_calc_selects);
     // GameCube controllers as Classic Controllers: the KPAD read's and
     // WPADProbe's hooks alone, with or without the HOME Menu's.
     bool standin_reads = hook.standin && hook.kpad_read != 0 && hook.wpad_probe != 0;
@@ -3122,6 +3227,8 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         DCFlushRange(state, sizeof(*state));
     }
     ctx->home_on = home && !hook.home_combo_off ? 1u : 0u;
+    // The 2007 C++ HOME Menu: HBMCalc's own answer is the button.
+    ctx->home_calc_selects = home && hook.hbm_calc_selects ? 1u : 0u;
     DCFlushRange(ctx, context_bytes(kind));
     logf("GameCube adapter: hooked%s\n", motor_site.function == 0 ? " (PADRead only)" : "");
     if (ctx->gcwii != 0) {

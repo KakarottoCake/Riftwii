@@ -186,6 +186,11 @@ struct HbmFunctions {
     std::uint32_t init = 0;
     std::uint32_t calc = 0;
     std::uint32_t select = 0;
+    // No HBMGetSelectBtnNum to hook, but HBMCalc returns the button the
+    // menu ended on itself (-1 while it runs): the 2007 C++ HOME Menu's
+    // wrapper (Wii Sports, Wii Play, Wario Land: Shake It!, Mario Super
+    // Sluggers, Donkey Kong Barrel Blast), so HBMCalc's own hook takes it.
+    bool calc_selects = false;
 };
 HbmFunctions find_hbm_functions(const std::vector<CodeRange>& text, const std::vector<CodeRange>& sections,
                                 std::uint32_t small_data_base);

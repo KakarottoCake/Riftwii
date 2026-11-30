@@ -129,11 +129,18 @@ bool code_with_patches(const std::vector<CodeRange>& text, const std::vector<Cod
 // PADRead to start from: the one-store reset (a flag cleared, 1 returned,
 // the flag r13- or lis-based) that the Wii Remote library calls, from
 // within 64 KiB of `wpad_probe`. Clearing it keeps the picture on, as the
-// ports' reset does in games that read GameCube controllers. 0 when none,
-// or two different ones, are called there; and 0 as unsupported (not
-// ambiguous) when the one found is called fewer than twice from within that
-// reach, or from anywhere outside it.
+// ports' reset does in games that read GameCube controllers. Of the resets
+// called from within that reach, the one called there at least twice and
+// from nowhere outside it; a reset called there only once (the Reset
+// button's, the 2006 KPAD's) is not the library's and is left out. 0 when
+// none is, or two are.
 std::uint32_t find_wii_remote_idle_reset(const std::vector<CodeRange>& text, std::uint32_t wpad_probe);
+
+// Whether a screen-dimming reset of the kind found is still at `address`:
+// the controller ports' (`ports`: find_idle_reset's, with the Wii Remotes'
+// one 16 bytes before it for the flag 4 bytes below) or the Wii Remotes'
+// (find_wii_remote_idle_reset's one-store shapes).
+bool is_idle_reset(const std::vector<CodeRange>& text, std::uint32_t address, bool ports);
 
 // KPADEnableDPD(chan), which sets KPAD's camera switch for a channel, and
 // where that switch is: it is `mulli r0,r3,stride; lis r3,hi; li r4,1;
@@ -162,10 +169,13 @@ KpadDpd find_kpad_dpd_switch(const std::vector<CodeRange>& text);
 // Whether `size` bytes of code (a pack's memory patch, word-aligned) read
 // the GameCube controller ports straight from the hardware: `lis rX,0xCD00`
 // (or 0xCC00, the same registers as a GameCube sees them) and, within the
-// next 8 words, an address or access through rX inside the serial
+// next 8 words, an address formed from rX with an immediate (`addi`,
+// `ori`) or a displacement-form load or store through rX, inside the serial
 // interface's registers (0x6400 to 0x64FF). A pack that does this handles
 // the GameCube controller itself (quatric's GameCube controller patches
-// poll the ports this way, as their games link no PAD library).
+// poll the ports this way, as their games link no PAD library). Indexed
+// accesses (the offset in a second register) aren't recognised, so false
+// doesn't rule out a pack reading the ports (CodeRabbit on #651).
 bool reads_gc_ports(const std::uint8_t* bytes, std::size_t size);
 
 // PADControlMotor(chan, command) in a GameCube game's own SDK (the one the

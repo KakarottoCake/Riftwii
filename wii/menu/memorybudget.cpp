@@ -27,6 +27,8 @@
 #include "zstd.h"
 
 namespace riftwii::wii {
+
+bool is_wii_u();  // boot.hpp
 namespace {
 
 std::uint32_t align(std::uint64_t n) { return static_cast<std::uint32_t>((n + 31) & ~31ull); }
@@ -129,10 +131,17 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     // the Wii's own GameCube ports even with no adapter or USB pads, and
     // takes the chosen stand-in's build and its state.
     const std::string gc_controllers = state.model.effective_gc_controllers();  // a pack's form too
-    const bool standin = gc_controllers == "classic" || gc_controllers == "nunchuk" || gc_controllers == "sideways" ||
-                         gc_controllers == "pointing";
+    // A Wii U has no GameCube ports of its own: with no adapter the
+    // stand-in's hook doesn't go in (padhook.cpp).
+    const bool standin = (gc_controllers == "classic" || gc_controllers == "nunchuk" ||
+                          gc_controllers == "sideways" || gc_controllers == "pointing") &&
+                         (adapter || !is_wii_u());
     if (!protected_game && !whole_mem1) {
-        b.add(tr("crash recorder"), blob_bytes<rt_fault_header>(riftwii_fault_bin), align(sizeof(rt_fault_state)));
+        // The stand-in's hook takes the crash recorder's place (boot.cpp; it
+        // stays only for an image whose BCA read it answers, which the menu
+        // can't tell, so it isn't counted then either; JackW6809 on #651).
+        if (!standin)
+            b.add(tr("crash recorder"), blob_bytes<rt_fault_header>(riftwii_fault_bin), align(sizeof(rt_fault_state)));
         if (settings.screenshots != "off")
             b.add(tr("screenshots"), blob_bytes<rt_shot_header>(riftwii_shot_bin), align(sizeof(rt_shot_state)));
         if (adapter || standin)
