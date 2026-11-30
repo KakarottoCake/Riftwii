@@ -3156,6 +3156,18 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                                      out.wpad_read != 0 && out.wpad_set_format != 0);
         state->classic_set_format = classic_source ? out.wpad_set_format : 0u;
         state->classic_wpad_read = classic_source ? out.wpad_read : 0u;
+        // Where WPADRead isn't found, the game's own KPAD read instead
+        // (pad_classic_kpad_poll): its hook is in wherever the stand-in is,
+        // and only the 2007 KPAD on knows a Classic Controller. In the Wii
+        // Remote choices only with WPADSetDataFormat's hook, which keeps
+        // the Classic Controller's data coming.
+        const bool remote_form = out.standin_nunchuk || out.standin_sideways || out.standin_pointing;
+        state->classic_kpad = state->classic_wpad_read == 0 && out.kpad_read != 0 &&
+                                      out.kpad_status_bytes != 136u &&  // the 2006 KPAD's status (pad_hook.c)
+                                      (out.standin_gamecube || (remote_form && out.wpad_set_format != 0))
+                                  ? 1u
+                                  : 0u;
+        if (remote_form && out.wpad_set_format != 0) state->classic_set_format = out.wpad_set_format;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;

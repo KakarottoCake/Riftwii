@@ -105,6 +105,16 @@ struct rtgcwii {
      * from itself (pad_classic_poll), 0: not found (then from the game's own
      * KPAD reads). Loader-filled in that form only. */
     uint32_t classic_wpad_read;
+    /* Where WPADRead isn't found: 1 when the pad code reads each Classic
+     * Controller the game is shown nothing on through the game's own KPAD
+     * read instead (its original, through the hook's replay slot, from the
+     * game's thread: pad_classic_kpad_poll), 0: not. Loader-filled. When it
+     * last did (low bit set), whether it is doing so now, and the room for
+     * the one status it asks for (KPAD's biggest is 0xB0 bytes). */
+    uint32_t classic_kpad;
+    uint32_t classic_kpad_at;
+    uint32_t classic_kpad_busy;
+    uint8_t classic_kpad_status[192];
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game
