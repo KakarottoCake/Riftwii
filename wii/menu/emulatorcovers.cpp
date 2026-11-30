@@ -14,6 +14,7 @@
 
 #include "artfolder.hpp"
 #include "homescan.hpp"
+#include "httpmem.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "online.hpp"
@@ -244,7 +245,10 @@ Download MirrorPng(const CoverGame& game, const std::string& name, std::vector<s
         }
         std::string target;
         if (libretro_mirror_link(png, target)) {
-            if (target == wanted) break;
+            if (target == wanted) {
+                error = "libretro's GitHub copy has " + wanted + " as a link to itself.";
+                return Download::Unanswered;
+            }
             wanted = target;
             continue;
         }
@@ -283,14 +287,32 @@ Asked NamedCover(const CoverGame& game, const std::string& name, std::vector<std
     return asked;
 }
 
+// GitHub's listing is read as it arrives and only its PNG names kept
+// (JackW on #659): PlayStation's is 3.1 MB, and the menu's heap and MEM2
+// only grow, so a whole copy (twice that while it grew) would stay taken.
+constexpr std::size_t kMirrorListWindow = (64u << 10) + (8u << 10);
+
 bool LoadMirrorIndex(const std::string& system, std::string& error, bool banner) {
     const std::string url = libretro_mirror_list_url(system, banner);
     if (url.empty()) return false;
-    std::vector<std::uint8_t> body;
-    if (!HttpGet(url, body, error, kEmulatorMirrorListMax, 20000, nullptr, HttpRedirects::Never)) return false;
-    const std::string_view json(reinterpret_cast<const char*>(body.data()), body.size());
-    if (!parse_libretro_mirror_list(json, g_indexNames)) {
-        error = "libretro's GitHub file list was invalid, cut short or exceeded its limits.";
+    std::vector<std::uint8_t> window;
+    if (!try_resize(window, kMirrorListWindow)) {
+        error = "There was not enough memory to read libretro's GitHub file list.";
+        return false;
+    }
+    LibretroMirrorListReader reader;
+    StreamGet get;
+    get.buffer = window.data();
+    get.capacity = window.size();
+    get.max_body = kEmulatorMirrorListMax;
+    get.sink = [&](const std::uint8_t* data, std::size_t size) {
+        if (reader.feed(reinterpret_cast<const char*>(data), size)) return true;
+        error = "libretro's GitHub file list was invalid or exceeded its limits.";
+        return false;
+    };
+    if (!HttpGetStream(url, get, error, 20000, nullptr, HttpRedirects::Never)) return false;
+    if (!reader.finish(g_indexNames)) {
+        error = "libretro's GitHub file list was incomplete, cut short by GitHub or named no pictures.";
         return false;
     }
     return true;
@@ -317,7 +339,7 @@ bool LoadIndex(const std::string& system, std::string& error, bool banner, bool&
         const std::string& path = mirror ? mirror_path : own_path;
         struct stat info {};
         if (stat(path.c_str(), &info) == 0 && now >= info.st_mtime && now - info.st_mtime < kEmulatorArtWeek &&
-            ReadTextFile(path, text, kEmulatorIndexMax) && parse_emulator_index(text, g_indexNames)) {
+            ReadTextFile(path, text, kEmulatorIndexCacheMax) && parse_emulator_index(text, g_indexNames)) {
             g_indexSystem = identity;
             g_indexTime = info.st_mtime;
             g_indexFromMirror = from_mirror = mirror;

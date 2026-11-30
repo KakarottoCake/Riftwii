@@ -123,6 +123,41 @@ void mirror() {
     EXPECT(parse_libretro_mirror_list(large, names));
     EXPECT(names.size() == 9500);
 
+    // Read as it arrives: any split of the text gives the same names.
+    for (const std::size_t piece : {std::size_t(1), std::size_t(7), std::size_t(4096)}) {
+        LibretroMirrorListReader reader;
+        bool fed = true;
+        for (std::size_t at = 0; at < tree.size() && fed; at += piece)
+            fed = reader.feed(tree.data() + at, std::min(piece, tree.size() - at));
+        std::vector<std::string> pieces;
+        EXPECT(fed && reader.finish(pieces));
+        EXPECT(pieces.size() == 3 && pieces[1] == "A&B.png");
+    }
+    // Escapes: a surrogate pair is one character; half of one is refused.
+    EXPECT(parse_libretro_mirror_list(
+        "{\"tree\":[{\"path\":\"Smile \\ud83d\\ude00.png\",\"type\":\"blob\"}],\"truncated\":false}", names));
+    EXPECT(names.size() == 1 && names[0] == "Smile \xF0\x9F\x98\x80.png");
+    EXPECT(!parse_libretro_mirror_list(
+        "{\"tree\":[{\"path\":\"Half \\ud83d.png\",\"type\":\"blob\"}],\"truncated\":false}", names));
+    // No "truncated" at all, trailing text, or nesting past 16 levels: refused.
+    EXPECT(!parse_libretro_mirror_list("{\"tree\":[{\"path\":\"a.png\",\"type\":\"blob\"}]}", names));
+    EXPECT(!parse_libretro_mirror_list(tree + "x", names));
+    EXPECT(!parse_libretro_mirror_list(std::string(20, '[') + std::string(20, ']'), names));
+
+    // The card's copy holds a list as large as GitHub's can be (CodeRabbit:
+    // 12,000 names of 180 bytes are over libretro's 2 MB).
+    std::vector<std::string> long_names;
+    for (int i = 0; i < 12000; ++i) {
+        std::string name = std::to_string(100000 + i) + std::string(170, 'x') + ".png";
+        long_names.push_back(name);
+    }
+    std::string saved;
+    EXPECT(serialize_emulator_index(long_names, saved));
+    EXPECT(saved.size() > kEmulatorIndexMax && saved.size() <= kEmulatorIndexCacheMax);
+    std::vector<std::string> read_back;
+    EXPECT(parse_emulator_index(saved, read_back));
+    EXPECT(read_back == long_names);
+
     // Found anywhere wins; otherwise the source whose list was read decides.
     using A = ArtAnswer;
     EXPECT(libretro_answer(A::Missing, A::Found, false) == A::Found);

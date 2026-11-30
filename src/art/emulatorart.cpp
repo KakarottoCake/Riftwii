@@ -136,21 +136,12 @@ int region_rank(const std::string& name, const std::string& game) {
 // Streaming JSON validation: no tree, bounded nesting, strings and tokens.
 // Views point into the caller's bounded response and allocate no input-sized
 // objects. Known fields are read only after the whole document is valid.
-// How much a Json reader takes: SteamGridDB's answers by default, larger
-// for GitHub's folder listings (one entry of about 330 bytes per file).
-struct JsonLimits {
-    std::size_t bytes = kSteamGridJsonMax;
-    std::size_t items = 256;
-    unsigned tokens = 32768;
-};
-constexpr JsonLimits kMirrorListLimits{kEmulatorMirrorListMax, kEmulatorIndexNamesMax, 400000};
-
 class Json {
 public:
-    explicit Json(std::string_view text, JsonLimits limits = {}) : text_(text), limits_(limits) {}
+    explicit Json(std::string_view text) : text_(text) {}
 
     bool whole() {
-        if (text_.size() > limits_.bytes || !value(0)) return false;
+        if (text_.size() > kSteamGridJsonMax || !value(0)) return false;
         space();
         return at_ == text_.size();
     }
@@ -225,7 +216,7 @@ public:
         do {
             space();
             const auto start = at_;
-            if (items.size() >= limits_.items || !value(0) ||
+            if (items.size() >= 256 || !value(0) ||
                 !try_push_back(items, text_.substr(start, at_ - start))) return false;
             space();
             if (take(']')) return true;
@@ -275,7 +266,7 @@ private:
         return true;
     }
     bool value(unsigned depth) {
-        if (depth > 16 || ++tokens_ > limits_.tokens) return false;
+        if (depth > 16 || ++tokens_ > 32768) return false;
         space();
         if (at_ == text_.size()) return false;
         if (text_[at_] == '"') {
@@ -308,7 +299,6 @@ private:
         return number();
     }
     std::string_view text_;
-    JsonLimits limits_;
     std::size_t at_ = 0;
     unsigned tokens_ = 0;
 };
@@ -409,30 +399,216 @@ std::string libretro_mirror_list_url(const std::string& system, bool titles) {
            (titles ? "Named_Titles" : "Named_Boxarts");
 }
 
-bool parse_libretro_mirror_list(std::string_view json, std::vector<std::string>& names) {
-    names.clear();
-    if (json.size() > kEmulatorMirrorListMax || !Json(json, kMirrorListLimits).whole()) return false;
+namespace {
+constexpr std::size_t kMirrorStringMax = 2048;
+constexpr std::size_t kMirrorDepthMax = 16;
+
+void append_utf8(std::string& out, unsigned code) {
+    if (code < 0x80) {
+        out += static_cast<char>(code);
+        return;
+    }
+    if (code >= 0x10000) out += static_cast<char>(0xF0 | (code >> 18));
+    if (code >= 0x800) out += static_cast<char>((code >= 0x10000 ? 0x80 : 0xE0) | ((code >> 12) & 63));
+    out += static_cast<char>((code >= 0x800 ? 0x80 : 0xC0) | ((code >> 6) & 63));
+    out += static_cast<char>(0x80 | (code & 63));
+}
+
+bool json_space(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; }
+bool scalar_char(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '-' || c == '+' || c == '.' || c == 'E';
+}
+}  // namespace
+
+bool LibretroMirrorListReader::string_char(char c) {
+    if (unicode_digits_ > 0) {
+        const int digit = hex_digit(c);
+        if (digit < 0) return false;
+        unicode_ = unicode_ * 16 + static_cast<unsigned>(digit);
+        if (--unicode_digits_ > 0) return true;
+        const unsigned code = unicode_;
+        if (high_surrogate_) {
+            if (code < 0xDC00 || code > 0xDFFF) return false;
+            append_utf8(text_, 0x10000 + ((high_surrogate_ - 0xD800) << 10) + code - 0xDC00);
+            high_surrogate_ = 0;
+        } else if (code >= 0xD800 && code <= 0xDBFF) {
+            high_surrogate_ = code;  // its low half must follow at once
+        } else if (code >= 0xDC00 && code <= 0xDFFF) {
+            return false;
+        } else {
+            append_utf8(text_, code);
+        }
+        return text_.size() <= kMirrorStringMax;
+    }
+    if (escape_) {
+        escape_ = false;
+        if (c == 'u') {
+            unicode_digits_ = 4;
+            unicode_ = 0;
+            return true;
+        }
+        if (high_surrogate_) return false;
+        const char* plain = "\"\\/bfnrt";
+        const char* meant = "\"\\/\b\f\n\r\t";
+        const char* at = std::char_traits<char>::find(plain, 8, c);
+        if (!at) return false;
+        text_ += meant[at - plain];
+        return text_.size() <= kMirrorStringMax;
+    }
+    if (high_surrogate_ && c != '\\') return false;
+    if (c == '\\') {
+        escape_ = true;
+        return true;
+    }
+    if (c == '"') {
+        in_string_ = false;
+        if (!string_is_key_) return value_done(true, text_);
+        if (stack_.size() == 1) top_key_ = text_;
+        else if (in_tree_entry()) entry_key_ = text_;
+        expect_ = Expect::Colon;
+        return true;
+    }
+    if (static_cast<unsigned char>(c) < 32) return false;
+    text_ += c;
+    return text_.size() <= kMirrorStringMax;
+}
+
+bool LibretroMirrorListReader::value_done(bool is_string, const std::string& text) {
+    if (stack_.size() == 1 && top_key_ == "truncated") {
+        saw_truncated_ = true;
+        // Anything but a plain false counts as cut short.
+        truncated_ = is_string || text != "false";
+    } else if (in_tree_entry() && is_string) {
+        if (entry_key_ == "path") path_ = text;
+        else if (entry_key_ == "type") type_ = text;
+    }
+    expect_ = stack_.empty() ? Expect::Done : Expect::CommaOrEnd;
+    return true;
+}
+
+bool LibretroMirrorListReader::close(char bracket) {
+    if (stack_.empty() || stack_.back() != (bracket == '}' ? '{' : '[')) return false;
+    if (bracket == '}' && in_tree_entry()) {
+        // A blob is a file or a link to one; a "tree" entry is a folder.
+        if (type_ == "blob" && png_name(path_)) {
+            if (names_.size() >= kEmulatorIndexNamesMax || !try_push_back(names_, path_)) return false;
+        }
+        path_.clear();
+        type_.clear();
+    }
+    stack_.pop_back();
+    return value_done(false, "");
+}
+
+bool LibretroMirrorListReader::scalar_done() {
+    in_scalar_ = false;
+    const bool literal = text_ == "true" || text_ == "false" || text_ == "null";
+    const bool number = !text_.empty() && (text_[0] == '-' || (text_[0] >= '0' && text_[0] <= '9')) &&
+                        text_.find_first_not_of("0123456789+-.eE") == std::string::npos;
+    return (literal || number) && value_done(false, text_);
+}
+
+bool LibretroMirrorListReader::feed(const char* data, std::size_t size) {
+    if (failed_) return false;
+    if (size > kEmulatorMirrorListMax - bytes_) {
+        failed_ = true;
+        return false;
+    }
+    bytes_ += size;
+    for (std::size_t i = 0; i < size; ++i) {
+        const char c = data[i];
+        bool ok = true;
+        if (in_string_) {
+            ok = string_char(c);
+        } else {
+            if (in_scalar_) {
+                if (scalar_char(c)) {
+                    text_ += c;
+                    if (text_.size() > 32) ok = false;
+                    if (!ok) {
+                        failed_ = true;
+                        return false;
+                    }
+                    continue;
+                }
+                if (!scalar_done()) {
+                    failed_ = true;
+                    return false;
+                }
+            }
+            if (json_space(c)) continue;
+            switch (expect_) {
+                case Expect::Value:
+                case Expect::ValueOrEnd:
+                    if (c == '{' || c == '[') {
+                        if (stack_.size() >= kMirrorDepthMax) ok = false;
+                        stack_ += c;
+                        if (c == '{' && in_tree_entry()) entry_key_.clear();
+                        expect_ = c == '{' ? Expect::KeyOrEnd : Expect::ValueOrEnd;
+                    } else if (c == '"') {
+                        in_string_ = true;
+                        string_is_key_ = false;
+                        text_.clear();
+                    } else if (c == ']' && expect_ == Expect::ValueOrEnd) {
+                        ok = close(c);
+                    } else if (c == '-' || (c >= '0' && c <= '9') || c == 't' || c == 'f' || c == 'n') {
+                        in_scalar_ = true;
+                        text_.assign(1, c);
+                    } else {
+                        ok = false;
+                    }
+                    break;
+                case Expect::KeyOrEnd:
+                case Expect::Key:
+                    if (c == '"') {
+                        in_string_ = true;
+                        string_is_key_ = true;
+                        text_.clear();
+                    } else if (c == '}' && expect_ == Expect::KeyOrEnd) {
+                        ok = close(c);
+                    } else {
+                        ok = false;
+                    }
+                    break;
+                case Expect::Colon:
+                    ok = c == ':';
+                    expect_ = Expect::Value;
+                    break;
+                case Expect::CommaOrEnd:
+                    if (c == ',') expect_ = stack_.back() == '{' ? Expect::Key : Expect::Value;
+                    else if (c == '}' || c == ']') ok = close(c);
+                    else ok = false;
+                    break;
+                case Expect::Done:
+                    ok = false;  // only white space may follow the listing
+                    break;
+            }
+        }
+        if (!ok) {
+            failed_ = true;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool LibretroMirrorListReader::finish(std::vector<std::string>& names) {
+    if (!failed_ && in_scalar_ && !scalar_done()) failed_ = true;
     // GitHub cuts a very large listing short and says so; half a list would
     // pass most games over as missing, so it is not used at all.
-    std::string_view truncated, tree;
-    if (Json(json, kMirrorListLimits).field("truncated", truncated) && truncated != "false") return false;
-    std::vector<std::string_view> entries;
-    if (!Json(json, kMirrorListLimits).field("tree", tree) || !Json(tree, kMirrorListLimits).array(entries))
+    if (failed_ || in_string_ || expect_ != Expect::Done || !saw_truncated_ || truncated_ || names_.empty())
         return false;
-    std::vector<std::string> parsed;
-    if (!try_reserve(parsed, entries.size())) return false;
-    for (const auto entry : entries) {
-        std::string type, path;
-        // A blob is a file or a link to one; a "tree" entry is a folder.
-        if (!string_field(entry, "type", type) || !string_field(entry, "path", path)) return false;
-        if (type != "blob" || !png_name(path)) continue;
-        parsed.push_back(std::move(path));
-    }
-    if (parsed.empty()) return false;
-    std::sort(parsed.begin(), parsed.end());
-    parsed.erase(std::unique(parsed.begin(), parsed.end()), parsed.end());
-    names = std::move(parsed);
+    std::sort(names_.begin(), names_.end());
+    names_.erase(std::unique(names_.begin(), names_.end()), names_.end());
+    names = std::move(names_);
+    names_.clear();
     return true;
+}
+
+bool parse_libretro_mirror_list(std::string_view json, std::vector<std::string>& names) {
+    names.clear();
+    LibretroMirrorListReader reader;
+    return reader.feed(json.data(), json.size()) && reader.finish(names);
 }
 
 ArtAnswer libretro_answer(ArtAnswer own, ArtAnswer mirror, bool list_from_mirror) {
@@ -485,7 +661,7 @@ bool serialize_emulator_index(const std::vector<std::string>& names, std::string
     if (names.empty() || names.size() > kEmulatorIndexNamesMax) return false;
     std::string ready = "RIFTWII-EMULATOR-INDEX-1\n";
     for (const auto& name : names) {
-        if (!png_name(name) || name.size() + 1 > kEmulatorIndexMax - ready.size() ||
+        if (!png_name(name) || name.size() + 1 > kEmulatorIndexCacheMax - ready.size() ||
             !try_append(ready, name.data(), name.size()) || !try_append(ready, "\n", 1)) return false;
     }
     text = std::move(ready);
@@ -495,7 +671,7 @@ bool serialize_emulator_index(const std::vector<std::string>& names, std::string
 bool parse_emulator_index(const std::string& text, std::vector<std::string>& names) {
     names.clear();
     constexpr std::string_view header = "RIFTWII-EMULATOR-INDEX-1\n";
-    if (text.size() > kEmulatorIndexMax || text.compare(0, header.size(), header) != 0) return false;
+    if (text.size() > kEmulatorIndexCacheMax || text.compare(0, header.size(), header) != 0) return false;
     std::vector<std::string> ready;
     std::size_t at = header.size();
     while (at < text.size()) {

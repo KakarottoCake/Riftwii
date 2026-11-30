@@ -13,6 +13,7 @@
 #include <zlib.h>
 
 #include "loadersettings.hpp"
+#include "httpmem.hpp"
 #include "online.hpp"
 #include "textfile.hpp"
 #include "riftwii/emulatorart.hpp"
@@ -29,6 +30,7 @@ using namespace riftwii::wii;
 int failures = 0;
 unsigned api_calls = 0;
 unsigned image_calls = 0;
+unsigned stream_calls = 0;
 std::string logs;
 std::vector<std::uint8_t> picture;
 const std::string key = "Example_0123456789-CaseSensitive";
@@ -233,6 +235,14 @@ bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::strin
         return true;
     }
     error = "thumbnails.libretro.com answered 404 Not Found";
+    return false;
+}
+
+// The GitHub copy's file list (LoadMirrorIndex): never asked in these
+// cases, as the mock libretro server answers every folder list.
+bool HttpGetStream(const std::string&, StreamGet&, std::string& error, int, const HttpProgress&, HttpRedirects) {
+    ++stream_calls;
+    error = "api.github.com answered 404";
     return false;
 }
 
