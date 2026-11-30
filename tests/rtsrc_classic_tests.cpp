@@ -102,7 +102,9 @@ void TestButtons() {
         all_classic |= m.classic;
         all_gamecube |= m.gamecube;
     }
-    EXPECT_EQ(classic(all_classic, rest()).buttons, all_gamecube);
+    // Every button at once holds L, R, Z and Start: the combo, which a
+    // Classic Controller doesn't have, so Start goes (TestNoCombo).
+    EXPECT_EQ(classic(all_classic, rest()).buttons, all_gamecube & ~static_cast<std::uint32_t>(RTSRC_START));
     EXPECT_EQ(classic(0, rest()).buttons, 0u);
     // Written as PADStatus' word, high byte first.
     rtsrc_sample s = classic(RTHOME_CL_A | RTHOME_CL_PLUS | RTHOME_CL_ZR, rest());
@@ -206,14 +208,42 @@ void TestPlaysBesideAGameCubeController() {
     EXPECT_EQ(rtsrc_classic_fill(&c, free_now.b, kGrace, 30), 2u);
     EXPECT_EQ(free_now.port(0)[RTSRC_PAD_ERR], 0xFF);
     // A GameCube controller plugged into port 2 later comes first; the
-    // Classic Controller waits there (present) rather than move.
+    // Classic Controller moves to the lowest free port, port 1.
     Ports taken;
     taken.port(1)[RTSRC_PAD_ERR] = 0;
-    EXPECT_EQ(rtsrc_classic_fill(&c, taken.b, kGrace, 40), 0u);
+    EXPECT_EQ(rtsrc_classic_fill(&c, taken.b, kGrace, 40), 1u);
     EXPECT_EQ(taken.buttons(1), 0u);
+    EXPECT_EQ(taken.buttons(0), static_cast<std::uint32_t>(RTSRC_B));
     EXPECT_EQ(c.present, 1u);
+    EXPECT_EQ(c.port[0], 1u);
+    EXPECT_EQ(c.filled, 3u);
+    // Every port taken by GameCube controllers: it waits, still plugged in,
+    // and keeps its port for when one is free.
+    Ports full;
+    for (std::uint32_t p = 0; p < RTSRC_PORTS; ++p) full.port(p)[RTSRC_PAD_ERR] = 0;
+    EXPECT_EQ(rtsrc_classic_fill(&c, full.b, kGrace, 50), 0u);
+    EXPECT_EQ(c.port[0], 1u);
+    EXPECT_EQ(c.present, 1u);
+}
+
+void TestAdapterAfterClassic() {
+    // The Classic Controller seen before the adapter's controller came up
+    // (the adapter starts after the game's Wii Remotes): it took port 1;
+    // once the adapter's controller is there, it moves to port 2 and both
+    // play (Dolphin, Mario Kart Wii, 30 Nov: it never played before this).
+    rtsrc_classic c = fresh();
+    const rtsrc_sample a = classic(RTHOME_CL_A, rest());
+    rtsrc_classic_read(&c, 0, 1, &a, 10);
+    Ports early;
+    EXPECT_EQ(rtsrc_classic_fill(&c, early.b, kGrace, 20), 1u);
+    EXPECT_EQ(c.port[0], 1u);
+    Ports later;
+    later.port(0)[RTSRC_PAD_ERR] = 0;
+    later.port(0)[0] = static_cast<std::uint8_t>(RTSRC_X >> 8);
+    EXPECT_EQ(rtsrc_classic_fill(&c, later.b, kGrace, 30), 2u);
+    EXPECT_EQ(later.buttons(0), static_cast<std::uint32_t>(RTSRC_X));
+    EXPECT_EQ(later.buttons(1), static_cast<std::uint32_t>(RTSRC_A));
     EXPECT_EQ(c.port[0], 2u);
-    EXPECT_EQ(c.filled, 2u);
 }
 
 void TestPortsInChannelOrder() {
@@ -317,14 +347,156 @@ void TestAsksForItsFormat() {
 
 }  // namespace
 
+void TestNoCombo() {
+    // L, R, Z and Start together never reach the port (the HOME Menu and
+    // the way back are HOME's on a Classic Controller): Start goes, by
+    // either of its buttons and either Z.
+    const std::uint32_t lrz = RTSRC_L | RTSRC_R | RTSRC_Z;
+    EXPECT_EQ(classic(RTHOME_CL_L | RTHOME_CL_R | RTHOME_CL_ZR | RTHOME_CL_PLUS, rest()).buttons, lrz);
+    EXPECT_EQ(classic(RTHOME_CL_L | RTHOME_CL_R | RTHOME_CL_ZL | RTHOME_CL_MINUS, rest()).buttons, lrz);
+    // Any three of them stay as they are.
+    EXPECT_EQ(classic(RTHOME_CL_L | RTHOME_CL_R | RTHOME_CL_PLUS, rest()).buttons,
+              static_cast<std::uint32_t>(RTSRC_L | RTSRC_R | RTSRC_START));
+    EXPECT_EQ(classic(RTHOME_CL_R | RTHOME_CL_ZR | RTHOME_CL_PLUS, rest()).buttons,
+              static_cast<std::uint32_t>(RTSRC_R | RTSRC_Z | RTSRC_START));
+}
+
+void TestHomeAsk() {
+    // A Classic Controller's HOME starts the HOME Menu's stand-in at once on
+    // its own channel, carrying its port's status, with the buttons held at
+    // the press ignored until let go.
+    rthome h;
+    std::memset(&h, 0, sizeof(h));
+    h.press = 50;
+    h.wait = 1000;
+    h.linger = 100;
+    h.channel = RTHOME_NO_CHANNEL;
+    std::uint8_t pad[RTSRC_PAD_BYTES] = {};
+    pad[0] = static_cast<std::uint8_t>((RTSRC_START | RTSRC_A) >> 8);  // HOME held, as Start, and A
+    EXPECT_EQ(rthome_ask(&h, 4, 0, pad, RTSRC_START, 10), 0);  // no such channel
+    EXPECT_EQ(rthome_ask(&h, 2, 1, pad, RTSRC_START | RTSRC_A, 10), 1);
+    EXPECT_EQ(h.phase, static_cast<std::uint32_t>(RTHOME_PRESSING));
+    EXPECT_EQ(h.channel, 2u);
+    EXPECT_EQ(h.port, 1u);
+    EXPECT_EQ(h.stale, static_cast<std::uint32_t>(RTSRC_START | RTSRC_A));
+    EXPECT_EQ(h.pad[0], pad[0]);
+    EXPECT_EQ(rthome_stand_in(&h, 20), 2u);
+    // One at a time: another ask while it is up changes nothing.
+    EXPECT_EQ(rthome_ask(&h, 0, 0, pad, 0, 30), 0);
+    EXPECT_EQ(h.channel, 2u);
+    // Stale buttons not held at the press aren't kept stale.
+    rthome other;
+    std::memset(&other, 0, sizeof(other));
+    std::uint8_t start_only[RTSRC_PAD_BYTES] = {};
+    start_only[0] = static_cast<std::uint8_t>(RTSRC_START >> 8);
+    EXPECT_EQ(rthome_ask(&other, 0, 3, start_only, RTSRC_START | RTSRC_A, 10), 1);
+    EXPECT_EQ(other.stale, static_cast<std::uint32_t>(RTSRC_START));
+}
+
+// A WPAD report (WPADCLStatus) with a Classic Controller: buttons, the
+// left and right sticks' x and y, the analog L and R.
+struct Report {
+    std::uint8_t b[RTSRC_RAW_BYTES + 2] = {};
+    Report(std::uint32_t hold = 0, int lx = 0, int ly = 0, int rx = 0, int ry = 0, int lt = 0, int rt = 0) {
+        b[RTSRC_RAW_DEVICE] = RTSRC_RAW_CLASSIC;
+        put(RTSRC_RAW_CL, static_cast<int>(hold));
+        put(RTSRC_RAW_CL + 2, lx);
+        put(RTSRC_RAW_CL + 4, ly);
+        put(RTSRC_RAW_CL + 6, rx);
+        put(RTSRC_RAW_CL + 8, ry);
+        b[RTSRC_RAW_CL + 10] = static_cast<std::uint8_t>(lt);
+        b[RTSRC_RAW_CL + 11] = static_cast<std::uint8_t>(rt);
+    }
+    void put(std::uint32_t at, int v) {
+        b[at] = static_cast<std::uint8_t>((v >> 8) & 0xFF);
+        b[at + 1] = static_cast<std::uint8_t>(v & 0xFF);
+    }
+};
+
+// The PADStatus a report gives (rtsrc_classic_raw, then rtsrc_encode).
+static void Encoded(const Report& r, std::uint8_t pad[RTSRC_PAD_BYTES]) {
+    rtsrc_sample s;
+    std::uint32_t hold = 0;
+    EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 1);
+    rtsrc_encode(&s, pad);
+}
+
+void TestRawAsKpadReadsIt() {
+    // Each reading taken from WPAD comes out as the game's own KPAD read of
+    // the same Classic Controller gave it (Dolphin, Mario Kart Wii, 30 Nov:
+    // WPAD's raw value beside KPAD's, both as port 1's PADStatus).
+    std::uint8_t pad[RTSRC_PAD_BYTES];
+    const struct {
+        int raw;
+        int control, cstick;  // the bytes KPAD's reading gave
+    } sticks[] = {{496, 72, 59}, {-512, -72, -59}, {368, 72, 59}, {256, 59, 49}, {128, 27, 24}, {48, 0, 0}, {0, 0, 0}};
+    for (const auto& k : sticks) {
+        Encoded(Report(0, k.raw, 0, 0, 0), pad);
+        EXPECT_EQ(static_cast<int8_t>(pad[2]), k.control);
+        Encoded(Report(0, 0, k.raw, 0, 0), pad);
+        EXPECT_EQ(static_cast<int8_t>(pad[3]), k.control);
+        Encoded(Report(0, 0, 0, k.raw, 0), pad);
+        EXPECT_EQ(static_cast<int8_t>(pad[4]), k.cstick);
+        Encoded(Report(0, 0, 0, 0, k.raw), pad);
+        EXPECT_EQ(static_cast<int8_t>(pad[5]), k.cstick);
+    }
+    // A diagonal is kept inside the circle: 352 each way read as 54 each.
+    Encoded(Report(0, 352, 352), pad);
+    EXPECT_EQ(static_cast<int8_t>(pad[2]), 54);
+    EXPECT_EQ(static_cast<int8_t>(pad[3]), 54);
+    // The analog triggers: 248 full (180), 128 at 118, 64 at 41, 20 at rest.
+    const struct {
+        int raw, byte;
+    } triggers[] = {{248, 180}, {128, 118}, {64, 41}, {20, 0}};
+    for (const auto& k : triggers) {
+        Encoded(Report(0, 0, 0, 0, 0, k.raw, k.raw), pad);
+        EXPECT_EQ(pad[6], k.byte);
+        EXPECT_EQ(pad[7], k.byte);
+    }
+    // Buttons as the KPAD read's (TestButtons), the combo's Start dropped.
+    rtsrc_sample s;
+    std::uint32_t hold = 0;
+    EXPECT_EQ(rtsrc_classic_raw(Report(RTHOME_CL_A | RTHOME_CL_ZL | RTHOME_CL_MINUS | RTHOME_CL_HOME).b, &s, &hold), 1);
+    EXPECT_EQ(s.buttons, static_cast<std::uint32_t>(RTSRC_A | RTSRC_Z | RTSRC_START));
+    EXPECT_EQ(hold, static_cast<std::uint32_t>(RTHOME_CL_A | RTHOME_CL_ZL | RTHOME_CL_MINUS | RTHOME_CL_HOME));
+    EXPECT_EQ(rtsrc_classic_raw(Report(RTHOME_CL_L | RTHOME_CL_R | RTHOME_CL_ZR | RTHOME_CL_PLUS).b, &s, &hold), 1);
+    EXPECT_EQ(s.buttons, static_cast<std::uint32_t>(RTSRC_L | RTSRC_R | RTSRC_Z));
+}
+
+void TestRawDevices() {
+    rtsrc_sample s;
+    std::uint32_t hold = 0;
+    Report r(RTHOME_CL_A);
+    // No controller: gone; a bare Wii Remote or a Nunchuk: gone.
+    r.b[RTSRC_RAW_ERROR] = 0xFF;
+    EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), -1);
+    r.b[RTSRC_RAW_ERROR] = 0;
+    r.b[RTSRC_RAW_DEVICE] = 0;
+    EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), -1);
+    r.b[RTSRC_RAW_DEVICE] = 1;
+    EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), -1);
+    // A device WPAD is still working out, or a report with another error
+    // (busy: Dolphin showed one): nothing new.
+    r.b[RTSRC_RAW_DEVICE] = 253;
+    EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 0);
+    r.b[RTSRC_RAW_DEVICE] = RTSRC_RAW_CLASSIC;
+    r.b[RTSRC_RAW_ERROR] = 0xFE;
+    EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 0);
+}
+
 int main() {
     TestFloats();
     TestButtons();
     TestSticksAndTriggers();
     TestFillsEmptyPorts();
     TestPlaysBesideAGameCubeController();
+    TestAdapterAfterClassic();
     TestPortsInChannelOrder();
     TestNoFreePort();
+    TestNoCombo();
+    TestHomeAsk();
+    TestRawAsKpadReadsIt();
+    TestRawDevices();
     TestGoneAndStale();
     TestAsksForItsFormat();
     if (g_failures != 0) {

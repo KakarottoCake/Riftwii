@@ -61,9 +61,10 @@ CAPS = {
     "padasw": 34 * KIB,  # 33,568
     "padpt": 46 * KIB,   # 45,536
     "padapt": 34 * KIB,  # 33,504
-    # Classic Controllers as GameCube controllers (#658), its size on 30 Nov.
-    "padgc": 42 * KIB,   # 41,536
-    "padagc": 30 * KIB,  # 29,472
+    # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
+    # reading the Classic Controllers from WPAD, their Wii Remotes hidden.
+    "padgc": 44 * KIB,   # 43,296
+    "padagc": 32 * KIB,  # 31,264
 }
 
 # The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,

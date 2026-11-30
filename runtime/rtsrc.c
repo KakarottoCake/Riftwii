@@ -131,8 +131,10 @@ int32_t rtsrc_float_numerator(uint32_t bits) {
     return (bits & 0x80000000u) ? -(int32_t)magnitude : (int32_t)magnitude;
 }
 
-void rtsrc_classic_decode(uint32_t hold, const uint32_t axes_bits[6], struct rtsrc_sample* out) {
-    uint32_t buttons = 0, k;
+/* A Classic Controller's buttons (RTHOME_CL_*) as a GameCube controller's
+ * (rtsrc.h, rtsrc_classic_decode). */
+static uint32_t rtsrc_classic_buttons(uint32_t hold) {
+    uint32_t buttons = 0;
     if (hold & RTHOME_CL_A) buttons |= RTSRC_A;
     if (hold & RTHOME_CL_B) buttons |= RTSRC_B;
     if (hold & RTHOME_CL_X) buttons |= RTSRC_X;
@@ -147,14 +149,97 @@ void rtsrc_classic_decode(uint32_t hold, const uint32_t axes_bits[6], struct rts
     if (hold & RTHOME_CL_DOWN) buttons |= RTSRC_DOWN;
     if (hold & RTHOME_CL_LEFT) buttons |= RTSRC_LEFT;
     if (hold & RTHOME_CL_RIGHT) buttons |= RTSRC_RIGHT;
-    /* HOME: no GameCube button (rtsrc.h). */
-    out->buttons = buttons;
+    /* HOME: no GameCube button (rtsrc.h). And never L, R, Z and Start all
+     * at once: that is RiftWii's combo (the HOME Menu, the way back), which
+     * a Classic Controller doesn't have; its HOME does that job. */
+    if ((buttons & RTSRC_COMBO) == RTSRC_COMBO) buttons &= ~RTSRC_START;
+    return buttons;
+}
+
+void rtsrc_classic_decode(uint32_t hold, const uint32_t axes_bits[6], struct rtsrc_sample* out) {
+    uint32_t k;
+    out->buttons = rtsrc_classic_buttons(hold);
     for (k = 0; k < 6; ++k) out->axes[k] = rtsrc_float_numerator(axes_bits[k]);
     /* The triggers run 0 to 1: a negative reading (none expected) is rest. */
     for (k = 4; k < 6; ++k)
         if (out->axes[k] < 0) out->axes[k] = 0;
     out->trigger[0] = (uint8_t)(out->axes[4] * 255 / RTHOME_AXIS_FULL);
     out->trigger[1] = (uint8_t)(out->axes[5] * 255 / RTHOME_AXIS_FULL);
+}
+
+/* WPAD's Classic Controller sticks come centred, the left stick from -512
+ * to 496 and the right from -512 to 480, its analog triggers from 0 to 248
+ * (Dolphin, Mario Kart Wii, 30 Nov). KPAD reads a stick as 0 up to 60 from
+ * the centre and 1 at 308, the pair kept inside the circle, and a trigger
+ * as 0 up to 30 and 1 at 180: read the same way here, a sample comes out as
+ * the one the game's own KPAD read gives (rtsrc_classic_decode). */
+#define RTSRC_CL_STICK_DEAD 60
+#define RTSRC_CL_STICK_SPAN 248
+#define RTSRC_CL_TRIGGER_REST 30
+#define RTSRC_CL_TRIGGER_SPAN 150
+
+/* `value` past `rest` over `span`, as a numerator over RTHOME_AXIS_FULL,
+ * rounded, signed as `value` (not clamped: rtsrc_raw_stick keeps a pair in
+ * the circle). */
+static int32_t rtsrc_raw_axis(int32_t value, int32_t rest, int32_t span) {
+    int32_t magnitude = value < 0 ? -value : value;
+    if (magnitude <= rest) return 0;
+    magnitude = ((magnitude - rest) * RTHOME_AXIS_FULL + span / 2) / span;
+    return value < 0 ? -magnitude : magnitude;
+}
+
+/* The integer square root, rounded down. */
+static uint32_t rtsrc_isqrt(uint32_t value) {
+    uint32_t root = 0, bit = 1u << 30;
+    while (bit > value) bit >>= 2;
+    while (bit != 0) {
+        if (value >= root + bit) {
+            value -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
+}
+
+/* A stick's x and y (two big-endian signed words at `p`) as two numerators,
+ * kept inside the circle KPAD keeps it in. */
+static void rtsrc_raw_stick(const uint8_t* p, int32_t* out) {
+    int32_t x = rtsrc_raw_axis((int16_t)(((uint32_t)p[0] << 8) | p[1]), RTSRC_CL_STICK_DEAD, RTSRC_CL_STICK_SPAN);
+    int32_t y = rtsrc_raw_axis((int16_t)(((uint32_t)p[2] << 8) | p[3]), RTSRC_CL_STICK_DEAD, RTSRC_CL_STICK_SPAN);
+    const uint32_t length2 = (uint32_t)(x * x + y * y);
+    if (length2 > (uint32_t)(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL)) {
+        const int32_t length = (int32_t)rtsrc_isqrt(length2);
+        x = x * RTHOME_AXIS_FULL / length;
+        y = y * RTHOME_AXIS_FULL / length;
+    }
+    out[0] = x;
+    out[1] = y;
+}
+
+static int32_t rtsrc_raw_trigger(uint8_t value) {
+    const int32_t numerator = rtsrc_raw_axis(value, RTSRC_CL_TRIGGER_REST, RTSRC_CL_TRIGGER_SPAN);
+    return numerator > RTHOME_AXIS_FULL ? RTHOME_AXIS_FULL : numerator;
+}
+
+int rtsrc_classic_raw(const uint8_t* status, struct rtsrc_sample* out, uint32_t* hold) {
+    const uint8_t device = status[RTSRC_RAW_DEVICE];
+    const int8_t error = (int8_t)status[RTSRC_RAW_ERROR];
+    if (error == RTSRC_RAW_NO_CONTROLLER) return -1;
+    if (device >= RTSRC_RAW_WORKING_OUT) return 0;
+    if (device != RTSRC_RAW_CLASSIC) return -1;
+    if (error != 0) return 0;
+    *hold = ((uint32_t)status[RTSRC_RAW_CL] << 8) | status[RTSRC_RAW_CL + 1];
+    out->buttons = rtsrc_classic_buttons(*hold);
+    rtsrc_raw_stick(status + RTSRC_RAW_CL + 2, &out->axes[0]);
+    rtsrc_raw_stick(status + RTSRC_RAW_CL + 6, &out->axes[2]);
+    out->axes[4] = rtsrc_raw_trigger(status[RTSRC_RAW_CL + 10]);
+    out->axes[5] = rtsrc_raw_trigger(status[RTSRC_RAW_CL + 11]);
+    out->trigger[0] = (uint8_t)(out->axes[4] * 255 / RTHOME_AXIS_FULL);
+    out->trigger[1] = (uint8_t)(out->axes[5] * 255 / RTHOME_AXIS_FULL);
+    return 1;
 }
 
 enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, int found,
@@ -186,19 +271,24 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         uint8_t* own;
         if (!(c->present & (1u << chan))) continue;
-        if (c->port[chan] == 0) {
-            /* First seen: the lowest port with no GameCube controller and
-             * no other Classic Controller, kept for the session. */
+        /* First seen, or a GameCube controller in its port (which comes
+         * first): the lowest port with no GameCube controller and no other
+         * Classic Controller. Kept for the session otherwise. A GameCube
+         * controller can turn up after the Classic Controller has its port:
+         * the adapter starts after the game's Wii Remotes (Dolphin, Mario
+         * Kart Wii: the Classic Controller took port 1, then the adapter's
+         * controller came up there and it never played). */
+        if (c->port[chan] == 0 ||
+            (int8_t)status[(c->port[chan] - 1u) * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] == 0) {
             for (port = 0; port < RTSRC_PORTS; ++port)
                 if (!(given & (1u << port)) && (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0) break;
             if (port == RTSRC_PORTS) continue;  /* none free: looked for again at the next read */
+            if (c->port[chan] != 0) given &= ~(1u << (c->port[chan] - 1u));
             c->port[chan] = (uint8_t)(port + 1u);
             given |= 1u << port;
         }
         port = c->port[chan] - 1u;
         own = status + port * RTSRC_PAD_BYTES;
-        /* A GameCube controller plugged in there since comes first. */
-        if ((int8_t)own[RTSRC_PAD_ERR] == 0) continue;
         if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
             /* Stale: plugged in, nothing pressed (no error, all else 0). */
             for (k = 0; k < RTSRC_PAD_BYTES; ++k) own[k] = 0;

@@ -100,6 +100,10 @@ struct rtgcwii {
      * found (the Classic Controller then plays only where the game itself
      * asks for its data). Loader-filled in that form only. */
     uint32_t classic_set_format;
+    /* And the game's WPADRead, which the blob reads each Classic Controller
+     * from itself (pad_classic_poll), 0: not found (then from the game's own
+     * KPAD reads). Loader-filled in that form only. */
+    uint32_t classic_wpad_read;
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game

@@ -3148,6 +3148,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // WPADSetDataFormat, which the blob calls for a Classic Controller
         // reporting in a bare Wii Remote's format (rtsrc_classic_format).
         state->classic_set_format = out.standin_gamecube ? out.wpad_set_format : 0u;
+        state->classic_wpad_read = out.standin_gamecube ? out.wpad_read : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;
@@ -3740,8 +3741,9 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     logf("GameCube adapter: hooked%s\n", motor_site.function == 0 ? " (PADRead only)" : "");
     if (ctx->gcwii != 0 && hook.standin_gamecube) {
         logf("GameCube adapter: Classic Controllers are GameCube controllers in this game (each plays in the "
-             "first free port, kept for the session, where no GameCube controller is; the game sees their Wii Remotes "
-             "with nothing attached; state at 0x%08x)\n",
+             "first free port, kept for the session, where no GameCube controller is; %s; state at 0x%08x)\n",
+             ctx->home_on ? "the game doesn't see their Wii Remotes, and a Classic Controller's HOME opens the HOME Menu"
+                          : "the game sees their Wii Remotes with nothing attached, whose own HOME opens the HOME Menu",
              ctx->gcwii);
     } else if (ctx->gcwii != 0) {
         logf("GameCube adapter: GameCube controllers are %s in this game (port 1 plays as Wii Remote 1 and so on; "
