@@ -256,6 +256,19 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
 #endif
 }
 
+void rtshape_arrived(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s) {
+#ifdef RT_PAD_FORM_SIDEWAYS
+    if (i < RTSHAPE_PORTS && rtshape_l_down(s)) {
+        sh->pointer_l |= 1u << i;
+        sh->pointer_l_spoiled |= 1u << i;
+    }
+#else
+    (void)sh;
+    (void)i;
+    (void)s;
+#endif
+}
+
 void rtshape_reset(struct rtshape* sh, uint32_t i) {
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
     if (i >= RTSHAPE_PORTS) return;
@@ -285,6 +298,9 @@ void rtshape_camera(struct rtshape* sh, uint32_t port, uint32_t mode) {
         }
         sh->camera |= 1u << port;
     } else {
+        /* Turned off: an L hold under way counts for nothing, even if the
+         * camera is back on before the next report (CodeRabbit on #651). */
+        if ((sh->camera >> port) & 1u) sh->pointer_l_spoiled |= sh->pointer_l & (1u << port);
         sh->camera &= ~(1u << port);
     }
 }

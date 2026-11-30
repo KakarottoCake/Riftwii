@@ -152,6 +152,9 @@ void rtshape_step(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* 
 
 /* `port`'s controller unplugged: its shake and pointer's last move are
  * forgotten (an old mark never reads as recent after the time base wraps). */
+/* A controller newly plugged in on `port`, its first sample `s`: in the
+ * sideways form, an L already held is no tap of the pointer switch. */
+void rtshape_arrived(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* s);
 void rtshape_reset(struct rtshape* sh, uint32_t port);
 
 /* The game wants `port`'s Wii Remote camera on (`mode` not 0) or off, as

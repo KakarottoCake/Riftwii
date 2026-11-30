@@ -251,6 +251,17 @@ void TestPointerOnDemand() {
     rtgcwii_pads(&w, p.s, 61140);
     rtgcwii_sideways(&w, 0, 61140, &f);
     EXPECT_EQ(f.pointer_shown, 0);
+    // The camera off and on again between two reports while L is held: the
+    // hold counts for nothing either.
+    p.plug(0, kGcL);
+    rtgcwii_pads(&w, p.s, 61150);
+    rtgcwii_sideways(&w, 0, 61150, &f);
+    rtgcwii_camera(&w, 0, 0);
+    rtgcwii_camera(&w, 0, 1);
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 61160);
+    rtgcwii_sideways(&w, 0, 61160, &f);
+    EXPECT_EQ(f.pointer_shown, 0);
     // On, then the controller unplugged and back: off again.
     p.plug(0, kGcL);
     rtgcwii_pads(&w, p.s, 61200);
@@ -264,6 +275,15 @@ void TestPointerOnDemand() {
     rtgcwii_pads(&w, p.s, 62100);
     rtgcwii_sideways(&w, 0, 62100, &f);
     EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    EXPECT_EQ(f.pointer_shown, 0);
+    // Plugged in with L already held: letting go of it is no tap.
+    rtgcwii_pads(&w, none.s, 62100 + 2 * kGrace);
+    p.plug(0, kGcL);
+    rtgcwii_pads(&w, p.s, 63000);
+    rtgcwii_sideways(&w, 0, 63000, &f);
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 63100);
+    rtgcwii_sideways(&w, 0, 63100, &f);
     EXPECT_EQ(f.pointer_shown, 0);
 }
 

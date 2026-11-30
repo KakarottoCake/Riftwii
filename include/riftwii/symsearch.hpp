@@ -169,10 +169,13 @@ KpadDpd find_kpad_dpd_switch(const std::vector<CodeRange>& text);
 // Whether `size` bytes of code (a pack's memory patch, word-aligned) read
 // the GameCube controller ports straight from the hardware: `lis rX,0xCD00`
 // (or 0xCC00, the same registers as a GameCube sees them) and, within the
-// next 8 words, an address or access through rX inside the serial
+// next 8 words, an address formed from rX with an immediate (`addi`,
+// `ori`) or a displacement-form load or store through rX, inside the serial
 // interface's registers (0x6400 to 0x64FF). A pack that does this handles
 // the GameCube controller itself (quatric's GameCube controller patches
-// poll the ports this way, as their games link no PAD library).
+// poll the ports this way, as their games link no PAD library). Indexed
+// accesses (the offset in a second register) aren't recognised, so false
+// doesn't rule out a pack reading the ports (CodeRabbit on #651).
 bool reads_gc_ports(const std::uint8_t* bytes, std::size_t size);
 
 // PADControlMotor(chan, command) in a GameCube game's own SDK (the one the

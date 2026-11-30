@@ -1582,7 +1582,7 @@ void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
              * "shake to start" reads; then the device and format as the
              * KPAD read has them. */
             rtgcwii_unified((struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan, status, c->kpad_unified_bytes,
-                            (uint32_t)count, t, 5u * c->ticks_per_ms, own != 0);
+                            (uint32_t)count, t, 5u * c->ticks_per_ms, own != 0 || unseen);
             for (i = 0; i < count; ++i) {
                 uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
                 uint8_t raw[RTHOME_WPAD_STATUS_BYTES];

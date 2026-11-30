@@ -58,8 +58,11 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
 #else
             w->hold[i] = rtshape_classic_buttons(&p);
 #endif
+            /* Newly plugged in: what it holds already isn't newly pressed,
+             * nor is an L held already a tap of the pointer switch
+             * (CodeRabbit on #651). */
+            if (event == RTSRC_ARRIVED) rtshape_arrived(&w->shape, i, &p);
             rtshape_step(&w->shape, i, &p, now);
-            /* Newly plugged in: what it holds already isn't newly pressed. */
             if (event == RTSRC_ARRIVED) rtdeliver_arrived(&w->deliver, i, w->hold[i]);
             w->slot.present |= bit;
         } else if (event == RTSRC_GONE) {

@@ -42,7 +42,7 @@ struct rtnative_port {
     uint8_t active[6];   /* the reading last counted as a player's move, for the screen's dimming */
     uint16_t last_buttons;
     uint8_t has_origin;  /* 0: still waiting for one */
-    uint8_t steady;      /* readings at rest in a row, each close to the last */
+    uint8_t steady[6];   /* each axis's readings at rest in a row, each close to the last (as rtgcad's) */
     uint32_t since;      /* when the wait for a reading at rest began (low bit set), 0: not waiting */
     uint32_t recal_since; /* when X+Y+Start began to be held (low bit set), 0: not held */
     uint32_t recal_done; /* this hold has taken its new origin already */

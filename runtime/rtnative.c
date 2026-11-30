@@ -26,7 +26,7 @@ static void forget(struct rtnative_port* p) {
     for (i = 0; i < 6; ++i) p->origin[i] = p->last[i] = p->active[i] = 0;
     p->last_buttons = 0;
     p->has_origin = 0;
-    p->steady = 0;
+    for (i = 0; i < 6; ++i) p->steady[i] = 0;
     p->since = p->recal_since = p->recal_done = 0;
 }
 
@@ -46,7 +46,7 @@ int rtnative_port(struct rtnative_port* p, uint32_t high, uint32_t low, uint32_t
     uint8_t a[6];
     uint32_t i;
     uint16_t buttons;
-    int all_rest = 1, close = 1, moved = 0;
+    int all_steady = 1, moved = 0;
     /* No answer, or words no controller sends (all zeros): no controller. */
     if ((high & RTNATIVE_ERRSTAT) || !(high & RTNATIVE_ALWAYS)) {
         forget(p);
@@ -66,24 +66,30 @@ int rtnative_port(struct rtnative_port* p, uint32_t high, uint32_t low, uint32_t
          * eased along a little each read still counts once it has gone
          * far enough, as the adapter's does (CodeRabbit on #651). */
         const int32_t m = (int32_t)a[i] - (int32_t)p->active[i];
-        if (!at_rest(i, a[i])) all_rest = 0;
-        if (d > (int32_t)GCAD_ORIGIN_STEADY_STEP || d < -(int32_t)GCAD_ORIGIN_STEADY_STEP) close = 0;
+        /* Each axis's steady readings at rest in a row, as the adapter
+         * counts them (rtgcad's count_steady): only an axis that settled
+         * keeps its reading as the origin when the wait ends (CodeRabbit on
+         * #651). */
+        if (!at_rest(i, a[i]))
+            p->steady[i] = 0;
+        else if (p->steady[i] != 0 && d <= (int32_t)GCAD_ORIGIN_STEADY_STEP && d >= -(int32_t)GCAD_ORIGIN_STEADY_STEP)
+            p->steady[i] = (uint8_t)(p->steady[i] < GCAD_ORIGIN_STEADY_READS ? p->steady[i] + 1 : p->steady[i]);
+        else
+            p->steady[i] = 1;
+        if (p->steady[i] < GCAD_ORIGIN_STEADY_READS) all_steady = 0;
         if (m >= GCAD_ACTIVE_STEP || m <= -GCAD_ACTIVE_STEP) moved = 1;
     }
     if (buttons != p->last_buttons) moved = 1;
     if (!p->has_origin) {
         /* A port that just answered: an origin from steady readings at
          * rest, or, after the wait, the middle for any axis never at rest. */
-        if (p->since == 0) {
-            p->since = now | 1u;
-            p->steady = 0;
-        }
-        p->steady = all_rest ? (uint8_t)(p->steady != 0 && close ? p->steady + 1 : 1) : 0;
-        if (p->steady >= GCAD_ORIGIN_STEADY_READS) {
+        if (p->since == 0) p->since = now | 1u;
+        if (all_steady) {
             for (i = 0; i < 6; ++i) p->origin[i] = a[i];
             p->has_origin = 1;
         } else if (elapsed(now, p->since) >= GCAD_ORIGIN_WAIT_MS * ticks_per_ms) {
-            for (i = 0; i < 6; ++i) p->origin[i] = at_rest(i, a[i]) ? a[i] : (uint8_t)(i < 4 ? 128 : 0);
+            for (i = 0; i < 6; ++i)
+                p->origin[i] = p->steady[i] >= GCAD_ORIGIN_STEADY_READS ? a[i] : (uint8_t)(i < 4 ? 128 : 0);
             p->has_origin = 1;
         }
         moved = 0;  /* a controller just plugged in isn't a player yet */

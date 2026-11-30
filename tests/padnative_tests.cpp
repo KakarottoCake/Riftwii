@@ -132,6 +132,19 @@ void TestMoved() {
     EXPECT_FALSE(port.Read(High(0x0200, 172, 127), low, ms + 16) & RTNATIVE_MOVED);
 }
 
+// The wait's end: an axis that only just came to rest (never steady) takes
+// the middle, not its reading; the steady ones keep theirs.
+void TestOriginUnsettledAxis() {
+    Port port;
+    const std::uint32_t low = Low(128, 128, 0, 0);
+    port.Read(High(0, 250, 130), low, 0);
+    port.Read(High(0, 250, 130), low, 200);
+    port.Read(High(0, 150, 130), low, 520);  // X at rest at last, Y steady throughout
+    port.Read(High(0, 128, 130), low, 540);
+    EXPECT_EQ(port.StickX(), 0);  // X's origin the middle
+    EXPECT_EQ(port.StickY(), 0);  // Y's origin its steady 130
+}
+
 }  // namespace
 
 // A port with a controller is asked at every read; an empty one (or one
@@ -184,6 +197,7 @@ int main() {
     TestOriginWait();
     TestRecalibrate();
     TestMoved();
+    TestOriginUnsettledAxis();
     TestAsk();
     TestTake();
     if (g_failures == 0) {
