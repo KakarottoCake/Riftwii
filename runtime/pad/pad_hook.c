@@ -14,27 +14,6 @@
 #include "rtsiprobe.h"
 #include "rtnative.h"
 
-
-/* Whether the disc library is running a command now (its running-command
- * word, at the game's r13 plus disc_running_sda, not 0), for up to
- * RT_PAD_LEAVE_DISC_MS after the ask. OSReturnToMenu cancels a read in
- * flight and waits for the cancel to end; Excite Truck, streaming its music
- * from the SD card through d2x, froze there leaving mid-race (console,
- * 29 Nov), while the game's own HOME Menu, which pauses the race first,
- * left fine. So the way back leaves between two reads. */
-static int pad_disc_busy(const struct rt_pad_context* c, uint32_t t) {
-    uint32_t sda;
-    const uint32_t* running;
-    if (c->disc_running_sda == 0 || c->leave_asked_at == 0) return 0;
-    if (t - (c->leave_asked_at & ~1u) >= RT_PAD_LEAVE_DISC_MS * c->ticks_per_ms) return 0;
-    __asm__ volatile("mr %0, 13" : "=r"(sda));
-    running = (const uint32_t*)(uintptr_t)(sda + (uint32_t)c->disc_running_sda);
-    /* In MEM1, where the game's small data is (every build has this
-     * check; pad_in_ram is only in the HOME Menu's). */
-    if ((uintptr_t)running < 0x80000000u || (uintptr_t)running > 0x817FFFFCu || ((uintptr_t)running & 3u)) return 0;
-    return *(const volatile uint32_t*)running != 0;
-}
-
 /* Built twice (Makefile.runtime): with the HOME Menu by the controller
  * (#387), for ordinary Wii games; and with RT_PAD_NO_HOME, without it and
  * with the context as small as before it, for code builds and with
@@ -424,11 +403,6 @@ uint32_t pad_on_sleep(struct rt_pad_context* c) {
         interrupts_restore(msr);
         return 0;
     }
-    /* A disc command running: not yet; a later sleep tries again. */
-    if (pad_disc_busy(c, t)) {
-        interrupts_restore(msr);
-        return 0;
-    }
     /* A save this very thread is waiting for sleeps it here: its request
      * is still pending, so this sleep doesn't leave. */
     pad_check_pending(c, t);
@@ -488,11 +462,6 @@ uint32_t pad_on_kpad_enter(struct rt_pad_context* c) {
     if (c->leave_asked != RT_PAD_LEAVE_ASKED ||
         !rtleave_read_leaves(running, c->leave_thread, c->leave_asked_at, t, RT_PAD_LEAVE_FALLBACK_MS * c->ticks_per_ms,
                              from_thread)) {
-        interrupts_restore(msr);
-        return 0;
-    }
-    /* A disc command running: not yet; the next read tries again. */
-    if (pad_disc_busy(c, t)) {
         interrupts_restore(msr);
         return 0;
     }

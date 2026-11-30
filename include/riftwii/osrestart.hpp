@@ -38,14 +38,6 @@ std::uint32_t find_os_restart(const std::vector<CodeRange>& text);
 // (the function's `stwu`), or 0. Found in Mario Kart Wii.
 std::uint32_t find_os_sleep_thread(const std::vector<CodeRange>& text);
 
-// Where the SDK's disc library keeps the command it is running: the r13
-// offset of the word its reset preparation (which OSReturnToMenu calls)
-// tests and clears the callback of (`lwz r3,d(r13)`, `cmpwi r3,0`, `beq`
-// over the next word, `stw rX,0x28(r3)`). 0 when there is not exactly one
-// such offset. Found once in each of 60 dumped Wii games (Excite Truck:
-// -0x3038); the way back waits for no disc command before it leaves.
-std::int32_t find_disc_running_sda(const std::vector<CodeRange>& text);
-
 // The SDK's OSSuspendThread(thread): the one function that adds 1 to a
 // thread's suspend count (`lwz rX,0x2CC(rT)`, `addi rY,rX,1`, `stw
 // rY,0x2CC(rT)`: OSThread.suspend; OSResumeThread takes 1 away). Its

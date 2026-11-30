@@ -119,32 +119,6 @@ std::vector<std::uint32_t> sleep_thread_shape() {
     };
 }
 
-// The disc library's reset preparation, as in Excite Truck (0x80039bd0):
-// the running command at r13-0x3038, its callback cleared.
-void disc_running_sda_is_found() {
-    const std::vector<std::uint32_t> shape = {
-        0x806DC7C8,  // lwz r3,-0x3838(r13)... (another load first)
-        0x806DCFC8,  // lwz r3,-0x3038(r13)
-        0x2C030000,  // cmpwi r3,0
-        0x41820008,  // beq +8
-        0x93E30028,  // stw r31,0x28(r3)
-        0x4E800020,  // blr
-    };
-    EXPECT_EQ(riftwii::find_disc_running_sda(one_range(words_to_bytes(shape))), -0x3038);
-    // The same offset twice: still it.
-    std::vector<std::uint32_t> twice = shape;
-    twice.insert(twice.end(), shape.begin() + 1, shape.begin() + 5);
-    EXPECT_EQ(riftwii::find_disc_running_sda(one_range(words_to_bytes(twice))), -0x3038);
-    // Two different offsets: not sure, none.
-    std::vector<std::uint32_t> two = twice;
-    two[6] = 0x806DD000;  // lwz r3,-0x3000(r13)
-    EXPECT_EQ(riftwii::find_disc_running_sda(one_range(words_to_bytes(two))), 0);
-    // Another field stored: not it.
-    std::vector<std::uint32_t> other = shape;
-    other[4] = 0x93E3002C;
-    EXPECT_EQ(riftwii::find_disc_running_sda(one_range(words_to_bytes(other))), 0);
-}
-
 void os_sleep_thread_is_found() {
     const Bytes text = words_to_bytes(sleep_thread_shape());
     EXPECT_EQ(riftwii::find_os_sleep_thread(one_range(text)), kBase + 4);
@@ -295,7 +269,6 @@ void the_pad_hook_takes_the_reset() {
 int main() {
     os_restart_is_found();
     os_sleep_thread_is_found();
-    disc_running_sda_is_found();
     os_suspend_thread_is_found();
     the_trigger_stub();
     the_pad_hook_takes_the_reset();

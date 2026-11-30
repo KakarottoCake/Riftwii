@@ -115,7 +115,6 @@ struct PadHook {
     std::int32_t ven_fd = -1;        // /dev/usb/ven for Xbox 360 pads, -1: none
     // The way back; return_to_menu 0: off (missing, or a hook failed).
     std::uint32_t return_to_menu = 0;  // OSReturnToMenu
-    std::int32_t disc_running_sda = 0;  // the disc library's running command at r13 + this, 0: not found
     std::uint32_t sleep_thread = 0;    // OSSleepThread
     std::uint32_t suspend_thread = 0;  // OSSuspendThread, 0: only sleeps leave (N64 VC's pad thread suspends itself)
     std::uint32_t ipc_submit = 0;      // the SDK's IPC submit routine

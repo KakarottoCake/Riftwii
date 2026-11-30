@@ -40,26 +40,6 @@ std::uint32_t function_start(const CodeRange& r, std::size_t i) {
 
 }  // namespace
 
-std::int32_t find_disc_running_sda(const std::vector<CodeRange>& text) {
-    std::int32_t found = 0;
-    for (const CodeRange& r : text) {
-        if (r.bytes == nullptr) continue;
-        const std::size_t words = r.size / 4;
-        for (std::size_t i = 0; i + 4 <= words; ++i) {
-            const std::uint32_t load = be32(r.bytes + 4 * i);  // lwz r3,d(r13)
-            if ((load & 0xFFFF0000u) != 0x806D0000u) continue;
-            if (be32(r.bytes + 4 * (i + 1)) != 0x2C030000u) continue;  // cmpwi r3,0
-            if (be32(r.bytes + 4 * (i + 2)) != 0x41820008u) continue;  // beq over the store
-            if ((be32(r.bytes + 4 * (i + 3)) & 0xFC1FFFFFu) != 0x90030028u) continue;  // stw rX,0x28(r3)
-            const std::int32_t offset = static_cast<std::int16_t>(load & 0xFFFFu);
-            if (offset == 0) continue;
-            if (found != 0 && found != offset) return 0;  // two different ones: not sure which
-            found = offset;
-        }
-    }
-    return found;
-}
-
 std::uint32_t find_os_sleep_thread(const std::vector<CodeRange>& text) {
     constexpr std::uint32_t kLiR0Waiting = 0x38000004u;  // li r0,4 (OS_THREAD_STATE_WAITING)
     constexpr std::uint32_t kStateOffset = 0x2C8;        // OSThread.state, past its OSContext
