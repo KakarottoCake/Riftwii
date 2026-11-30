@@ -158,9 +158,26 @@ void TestClobbers() {
     EXPECT_TRUE(!e.clobbers(2, 5));
 }
 
+// The floating-point loads and stores write no general register, except an
+// update form's base (JackW6809 on #651: the two finders' checks agreed on
+// neither).
+void TestWritesRegisterFloat() {
+    using riftwii::codescan::writes_register;
+    const std::uint32_t lfsu = 0xC4250008u;   // lfsu f1,8(r5)
+    const std::uint32_t lfsx = 0x7C642C2Eu;   // lfsx f3,r4,r5
+    const std::uint32_t lfsux = 0x7C642C6Eu;  // lfsux f3,r4,r5
+    EXPECT_TRUE(writes_register(lfsu, 5));
+    EXPECT_TRUE(!writes_register(lfsu, 1));
+    EXPECT_TRUE(!writes_register(lfsx, 3));
+    EXPECT_TRUE(!writes_register(lfsx, 4));
+    EXPECT_TRUE(writes_register(lfsux, 4));
+    EXPECT_TRUE(!writes_register(lfsux, 3));
+}
+
 }  // namespace
 
 int main() {
+    TestWritesRegisterFloat();
     TestCopiesAndCalls();
     TestSaveHelperKeeps();
     TestEarlyReturnKeepsArgument();
