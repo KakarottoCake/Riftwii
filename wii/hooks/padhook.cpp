@@ -77,6 +77,9 @@ constexpr std::uint32_t kGcwiiGraceMs = 500;
 // C-stick last moved it, then hides (games that hide the cursor when
 // nothing points still do).
 constexpr std::uint32_t kGcwiiPointerShowMs = 2000;
+// A game that reads WPAD itself and hasn't read the stand-in since it was
+// told of it hears "connected" again after this long (rtgcwii_retell).
+constexpr std::uint32_t kGcwiiRetellMs = 1000;
 // The stand-in's shake steps every this many ms: a half-swing of about
 // 2.5 frames, as Dolphin's 15 Hz shake measures (rtgcwii.shake_flip).
 constexpr std::uint32_t kGcwiiShakeFlipMs = 40;
@@ -218,6 +221,8 @@ int kind_of(const PadHook& hook) {
 }
 // A build without the HOME Menu (its smaller context and header).
 bool no_home(int kind) { return kind >= kBlobNoHome && kind < kBlobClassic; }
+// A build with the stand-ins (its own header after rt_pad_header).
+bool standin_kind(int kind) { return kind >= kBlobClassic; }
 const char* build_name(int kind) {
     static const char* const names[kBlobKinds] = {"full build",
                                                   "adapter's build",
@@ -278,9 +283,12 @@ bool blob_whole(int kind) {
     const std::uint32_t size = blob_size(kind);
     // The blob without the HOME Menu has a header that ends before its
     // hooks (rt_pad_header's last five, after SIProbe's), which are never
-    // read from it.
+    // read from it. The stand-in builds' own header follows rt_pad_header,
+    // so it counts as header too: its offsets are checked with the rest
+    // below (CodeRabbit CLI on the stack's rebase onto #593).
     const std::uint32_t header_bytes =
-        !no_home(kind) ? sizeof(rt_pad_header) : offsetof(rt_pad_header, hook_kpad);
+        no_home(kind) ? offsetof(rt_pad_header, hook_kpad)
+                      : sizeof(rt_pad_header) + (standin_kind(kind) ? sizeof(rt_pad_standin_header) : 0u);
     // The context's end checked by subtraction, so a huge offset can't wrap
     // round the sum and pass (CodeRabbit on #610); the build's own size must
     // hold its header too.
@@ -300,16 +308,122 @@ bool blob_whole(int kind) {
     // back the install writes 16 bytes at, the IPC callback) must name a
     // word inside the blob with room for those 16 bytes: a damaged one
     // would have the install write outside the blob's code (CodeRabbit on
-    // #593). A hook a blob doesn't have is 0, which passes.
+    // #593). A hook a blob doesn't have is 0, which passes; any other must
+    // be past the header, or the install would write over it (CodeRabbit
+    // on #651), and clear of the context, which is set up before those
+    // writes (CodeRabbit on #650).
     constexpr std::uint32_t kSiteBytes = 16;
     const std::uint32_t* words = reinterpret_cast<const std::uint32_t*>(&h);
     const std::size_t first_site = offsetof(rt_pad_header, hook_read) / sizeof(std::uint32_t);
+    const std::uint64_t context_end = std::uint64_t(h.context_offset) + context_bytes(kind);
     for (std::size_t index = first_site; index < header_bytes / sizeof(std::uint32_t); ++index) {
         const std::uint32_t offset = words[index];
-        if (offset % sizeof(std::uint32_t) != 0 || offset > h.size || h.size - offset < kSiteBytes) return false;
+        if (offset % sizeof(std::uint32_t) != 0 || offset > h.size || h.size - offset < kSiteBytes ||
+            (offset != 0 && offset < header_bytes) ||
+            (offset != 0 && offset < context_end && h.context_offset < std::uint64_t(offset) + kSiteBytes))
+            return false;
     }
-    return no_home(kind) || (h.hook_kpad != 0 && h.hook_probe != 0 && h.hook_menu != 0 && h.hook_select != 0 &&
-                                   h.hook_unified != 0);
+    // The install writes 16 bytes at each replay and each way back: two that
+    // overlap would have the second write over the first, so each must stay
+    // clear of every other, and of every hook's entry and the IPC callback
+    // (their first word, where the game's branch lands), which a write over
+    // would leave the game branching into replaced code (CodeRabbit on #650).
+    // A site's replay falls through into its own way back, so the way back
+    // is the 16 bytes right after it: one paired with another site's would
+    // have the game's call resume in the wrong function (CodeRabbit on #650).
+    // And a site is whole (its hook, replay and way back) or absent: a hook
+    // with no replay would have the install write at the blob's start. The
+    // sites the install uses in every game (PADRead, PADControlMotor, the
+    // IPC submit routine, OSSleepThread, OSSuspendThread, SIProbe) are in
+    // every build, so one missing there is a damaged build (CodeRabbit on
+    // #651); OSRestart's is optional, and the HOME Menu's and the
+    // stand-in's are checked below.
+    {
+        std::uint32_t slots[30];    // two for each of the 15 sites a build may have
+        std::uint32_t entries[16];  // each site's hook, and the IPC callback
+        std::size_t count = 0, entry_count = 0;
+        bool whole = true;
+        const auto add = [&](std::uint32_t hook, std::uint32_t replay, std::uint32_t resume, bool needed) {
+            if (hook != 0) entries[entry_count++] = hook;
+            if (replay != 0) slots[count++] = replay;
+            if (resume != 0) slots[count++] = resume;
+            const bool absent = hook == 0 && replay == 0 && resume == 0;
+            if (absent ? needed : hook == 0 || replay == 0 || resume != std::uint64_t(replay) + kSiteBytes)
+                whole = false;
+        };
+        add(h.hook_read, h.replay_read, h.continue_read, true);
+        add(h.hook_motor, h.replay_motor, h.continue_motor, true);
+        // The IPC callback has no replay of its own, and every build has it:
+        // a zero one would have IOS call the blob's header (CodeRabbit on #651).
+        if (h.complete == 0) return false;
+        entries[entry_count++] = h.complete;
+        add(h.hook_submit, h.replay_submit, h.continue_submit, true);
+        add(h.hook_sleep, h.replay_sleep, h.continue_sleep, true);
+        add(h.hook_suspend, h.replay_suspend, h.continue_suspend, true);
+        add(h.hook_restart, h.replay_restart, h.continue_restart, false);
+        add(h.hook_si_probe, h.replay_si_probe, h.continue_si_probe, true);
+        if (!no_home(kind)) {
+            add(h.hook_kpad, h.replay_kpad, h.continue_kpad, false);
+            add(h.hook_probe, h.replay_probe, h.continue_probe, false);
+            add(h.hook_menu, h.replay_menu, h.continue_menu, false);
+            add(h.hook_select, h.replay_select, h.continue_select, false);
+            add(h.hook_unified, h.replay_unified, h.continue_unified, false);
+        }
+        if (standin_kind(kind)) {
+            const rt_pad_standin_header& own =
+                *reinterpret_cast<const rt_pad_standin_header*>(blob(kind) + sizeof(rt_pad_header));
+            add(own.hook_info, own.replay_info, own.continue_info, false);
+            add(own.hook_wread, own.replay_wread, own.continue_wread, false);
+            add(own.hook_format, own.replay_format, own.continue_format, false);
+        }
+        if (!whole) return false;
+        // Each hook and the IPC callback has its own entry: two at one place
+        // would have one game call run the other's code (CodeRabbit on #651).
+        for (std::size_t e = 0; e < entry_count; ++e)
+            for (std::size_t f = 0; f < e; ++f)
+                if (entries[e] == entries[f]) return false;
+        for (std::size_t i = 0; i < count; ++i) {
+            for (std::size_t j = 0; j < i; ++j)
+                if (slots[i] < std::uint64_t(slots[j]) + kSiteBytes && slots[j] < std::uint64_t(slots[i]) + kSiteBytes)
+                    return false;
+            for (std::size_t e = 0; e < entry_count; ++e)
+                if (entries[e] < std::uint64_t(slots[i]) + kSiteBytes && slots[i] < std::uint64_t(entries[e]) + 4)
+                    return false;
+        }
+    }
+    if (no_home(kind)) return true;
+    // The HOME Menu's five sites, each with its replay and way back: one
+    // without them would have the install write at the blob's start
+    // (CodeRabbit on #616).
+    const std::uint32_t home_sites[][3] = {{h.hook_kpad, h.replay_kpad, h.continue_kpad},
+                                           {h.hook_probe, h.replay_probe, h.continue_probe},
+                                           {h.hook_menu, h.replay_menu, h.continue_menu},
+                                           {h.hook_select, h.replay_select, h.continue_select},
+                                           {h.hook_unified, h.replay_unified, h.continue_unified}};
+    for (const auto& site : home_sites)
+        if (site[0] == 0 || site[1] == 0 || site[2] == 0) return false;
+    // Every stand-in build has WPADGetInfoAsync's site (the 2006 KPAD games
+    // wait for its answer); a copy with none would have the install write at
+    // the blob's start (CodeRabbit CLI). WPADRead's and WPADSetDataFormat's
+    // are 0 in the Classic Controller's builds, so they stay optional.
+    if (!standin_kind(kind)) return true;
+    const rt_pad_standin_header& sh =
+        *reinterpret_cast<const rt_pad_standin_header*>(blob(kind) + sizeof(rt_pad_header));
+    if (sh.hook_info == 0 || sh.replay_info == 0 || sh.continue_info == 0) return false;
+    // WPADRead's and WPADSetDataFormat's: all three of each or none (the
+    // Classic Controller's builds have none); a hook with no replay or way
+    // back would have the install write at the blob's start (CodeRabbit on
+    // #616).
+    const auto whole_or_none = [](std::uint32_t hook, std::uint32_t replay, std::uint32_t resume) {
+        return hook == 0 ? replay == 0 && resume == 0 : replay != 0 && resume != 0;
+    };
+    if (!whole_or_none(sh.hook_wread, sh.replay_wread, sh.continue_wread) ||
+        !whole_or_none(sh.hook_format, sh.replay_format, sh.continue_format))
+        return false;
+    // Every Wii Remote form's build has both (pad_entry.S): one with none
+    // would leave a game that reads WPAD itself without the stand-in's
+    // reports (CodeRabbit on #650).
+    return kind < kBlobNunchuk || (sh.hook_wread != 0 && sh.hook_format != 0);
 }
 
 void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
@@ -801,7 +915,18 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     const KpadRead kpad = find_kpad_read(text);
     const std::uint32_t probe = find_wpad_probe(text);
     const HbmFunctions hbm = find_hbm_functions(text, all, find_small_data_base(all, dol.entry));
-    const char* missing_read = kpad.address == 0 ? "the KPAD read" : probe == 0 ? "WPADProbe" : nullptr;
+    // The 2006 KPAD's 136-byte status lays its last fields out apart from
+    // the later ones', and only the stand-in builds write it that way: the
+    // pad builds without a stand-in never get its read. Nor does the
+    // Classic Controller stand-in: that KPAD knows no Classic Controller,
+    // so only the Wii Remote forms take it.
+    const bool old_kpad = kpad.status_bytes == 136;
+    const bool takes_old_kpad = out.standin_nunchuk || out.standin_sideways || out.standin_pointing;
+    const char* missing_read = kpad.address == 0                ? "the KPAD read"
+                               : old_kpad && !out.standin       ? "a KPAD read for the HOME Menu (the 2006 KPAD's)"
+                               : old_kpad && !takes_old_kpad    ? "a KPAD read for Classic Controllers (the 2006 KPAD's)"
+                               : probe == 0                     ? "WPADProbe"
+                                                                : nullptr;
     const char* missing_menu = hbm.calc == 0 ? "HBMCalc" : hbm.select == 0 ? "HBMGetSelectBtnNum" : nullptr;
     // GameCube controllers as Classic Controllers need only the KPAD read
     // and WPADProbe: without the HOME Menu's functions (Donkey Kong Country
@@ -816,6 +941,40 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     out.kpad_status_bytes = kpad.status_bytes;
     out.kpad_takes_error = kpad.takes_error;
     out.wpad_probe = probe;
+    // WPADGetInfoAsync for every stand-in launch: a 2006 KPAD game waits on
+    // its answer (the stand-in gives one); a later game's blocking
+    // WPADGetInfo would sleep for a real Wii Remote's reply (Mario Strikers
+    // Charged after its title), so there it's busy and returns at once.
+    // The 2006 WPAD's by its marks; a later one's through its blocking
+    // caller, which loads WPAD's control-block table (the 2006 marks also
+    // fit another function there: Mario Strikers Charged).
+    // One scan of the later WPAD's connect table serves both its uses
+    // (here and the callback slot below; CodeRabbit on #616).
+    WpadConnect2006 later_connect;
+    if (out.standin && !old_kpad) later_connect = find_wpad_connect_later(text);
+    out.wpad_info = !out.standin ? 0
+                    : old_kpad   ? find_wpad_get_info(text)
+                                 : find_wpad_get_info_later(text, later_connect.table);
+    out.info_answers = old_kpad;
+    if (out.standin) {
+        if (out.wpad_info != 0)
+            logf("GameCube adapter: WPADGetInfoAsync at 0x%08x (%s)\n", out.wpad_info,
+                 old_kpad ? "the 2006 KPAD game waits on its answer; the stand-in gives one"
+                          : "busy on the stand-in's channel, so a blocking WPADGetInfo doesn't sleep");
+        else
+            logf("GameCube adapter: WPADGetInfoAsync not found: %s\n",
+                 old_kpad ? "a 2006 KPAD game may not take the stand-in"
+                          : "a game that waits on a Wii Remote's info may stop there");
+    }
+    if (old_kpad) {
+        const WpadConnect2006 connect06 = find_wpad_connect_2006(text);
+        out.wpad_connect_table = connect06.table;
+        out.wpad_connect_offset = connect06.offset;
+        if (connect06.table != 0)
+            logf("GameCube adapter: the 2006 WPAD's connect callbacks (blocks from the table at 0x%08x, the callback "
+                 "at +%u): the stand-in is reported connected to the game's callback\n",
+                 connect06.table, connect06.offset);
+    }
     if (missing_menu != nullptr) {
         logf("GameCube adapter: no HOME Menu by the controller (the combo is the way back): %s was not found; the "
              "KPAD read at 0x%08x (%u-byte statuses%s) and WPADProbe at 0x%08x go in for the GameCube "
@@ -871,6 +1030,48 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
              "is reported connected to the game's callback\n",
              connect.address, out.kpad_connect, connect.stride);
     }
+    // The stand-in below KPAD, for a game that reads WPAD itself and hears
+    // of its controllers through WPAD's own connect callback (Punch-Out!!):
+    // WPADRead gives the stand-in's report and WPADSetDataFormat is answered
+    // for it (in the Wii Remote forms' builds only: the form is picked after
+    // this, and install_pad_hook leaves them out of the others), and WPAD's
+    // callback is told where KPAD has none of its own.
+    if (out.standin) {
+        out.wpad_read = find_wpad_read(text);
+        out.wpad_set_format = find_wpad_set_format(text);
+        logf("GameCube adapter: WPADRead %s0x%08x, WPADSetDataFormat %s0x%08x (with GameCube controllers as Wii "
+             "Remotes, a game that reads WPAD itself gets the stand-in's reports)\n",
+             out.wpad_read != 0 ? "at " : "not found, ", out.wpad_read,
+             out.wpad_set_format != 0 ? "at " : "not found, ", out.wpad_set_format);
+        // WPAD's connect callback slot: the 2006 one (find_home_menu), else
+        // the later one, which is told only where KPAD has no callback of
+        // its own; the extension callback's sits beside it either way.
+        WpadConnect2006 slot;
+        slot.table = out.wpad_connect_table;
+        slot.offset = out.wpad_connect_offset;
+        if (slot.table == 0) slot = old_kpad ? find_wpad_connect_later(text) : later_connect;
+        if (out.kpad_connect == 0 && out.wpad_connect_table == 0) {
+            out.wpad_connect_table = slot.table;
+            out.wpad_connect_offset = slot.offset;
+            out.wpad_connect_later = slot.table != 0;
+            if (slot.table != 0)
+                logf("GameCube adapter: WPAD's connect callbacks (blocks from the table at 0x%08x, the callback at "
+                     "+%u): the stand-in is reported connected to the game's callback\n",
+                     slot.table, slot.offset);
+        }
+        // The game's WPAD extension callback, told the stand-in's attachment
+        // after each "connected" (Super Mario Galaxy 2 asks for a Nunchuk
+        // until it hears).
+        const WpadConnect2006 ext = find_wpad_extension(text, slot);
+        out.wpad_ext_table = ext.table;
+        out.wpad_ext_offset = ext.offset;
+        if (ext.table != 0)
+            logf("GameCube adapter: WPAD's extension callbacks (blocks from the table at 0x%08x, the callback at "
+                 "+%u): the game hears of the stand-in's attachment\n",
+                 ext.table, ext.offset);
+        else
+            logf("GameCube adapter: WPAD's extension callbacks not found\n");
+    }
 }
 
 // The game as loaded, read in place (nothing here writes to it).
@@ -905,10 +1106,13 @@ void read_patched_code(const std::vector<MemoryPatch>& patches, PatchedCode& out
 }
 
 bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<MemoryPatch>& patches, bool standin,
-                        bool usb, PadHook& out, std::string& why) {
+                        bool nunchuk, bool sideways, bool pointing, bool usb, PadHook& out, std::string& why) {
     out = PadHook{};
     out.demo = demo;
     out.standin = standin;
+    out.standin_nunchuk = standin && nunchuk;
+    out.standin_sideways = standin && sideways;
+    out.standin_pointing = standin && pointing;
     std::vector<CodeRange> text;
     for (std::size_t i = 0; i < kDolTextSections; ++i) {
         const DolSection& s = dol.sections[i];
@@ -1611,6 +1815,12 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->kpad_dpd = out.kpad_dpd.base;
         state->kpad_dpd_stride = out.kpad_dpd.stride;
         state->kpad_dpd_offset = out.kpad_dpd.offset;
+        state->wpad_connect_table = out.wpad_connect_table;
+        state->wpad_connect_offset = out.wpad_connect_offset;
+        state->wpad_connect_later = out.wpad_connect_later ? 1u : 0u;
+        state->wpad_ext_table = out.wpad_ext_table;
+        state->wpad_ext_offset = out.wpad_ext_offset;
+        state->info_answers = out.info_answers ? 1u : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;
@@ -1682,10 +1892,14 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // The HOME Menu's hooks, read only from the blob that has them.
     static const rt_pad_header none{};
     const rt_pad_header& hh = hook.home_blob ? h : none;
+    // The stand-in builds' own header, after rt_pad_header (the others have none).
+    const rt_pad_standin_header sh =
+        standin_kind(kind) ? *reinterpret_cast<const rt_pad_standin_header*>(blob(kind) + sizeof(rt_pad_header))
+                           : rt_pad_standin_header{};
     struct Site {
         std::uint32_t function, hook, replay, resume;
         const char* name;
-    } sites[kPadHookSites + 1] = {{hook.read, h.hook_read, h.replay_read, h.continue_read, "PADRead"},
+    } sites[kPadHookSites + 4] = {{hook.read, h.hook_read, h.replay_read, h.continue_read, "PADRead"},
                               {hook.motor, h.hook_motor, h.replay_motor, h.continue_motor, "PADControlMotor"},
                               {hook.ipc_submit, h.hook_submit, h.replay_submit, h.continue_submit, "the IPC submit routine"},
                               {hook.sleep_thread, h.hook_sleep, h.replay_sleep, h.continue_sleep, "OSSleepThread"},
@@ -1700,7 +1914,16 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                                "HBMGetSelectBtnNum"},
                               {hook.kpad_unified, hh.hook_unified, hh.replay_unified, hh.continue_unified,
                                "KPADGetUnifiedWpadStatus"},
-                              {hook.si_probe, h.hook_si_probe, h.replay_si_probe, h.continue_si_probe, "SIProbe"}};
+                              {hook.si_probe, h.hook_si_probe, h.replay_si_probe, h.continue_si_probe, "SIProbe"},
+                              // A stand-in build is never in MEM2 (the HOME Menu's builds
+                              // aren't), so this hook never needs a twelfth veneer.
+                              {standin_kind(kind) && hook.veneer == 0 ? hook.wpad_info : 0u, sh.hook_info,
+                               sh.replay_info, sh.continue_info, "WPADGetInfoAsync"},
+                              // The stand-in below KPAD: only the Wii Remote forms' builds have them.
+                              {standin_kind(kind) && hook.veneer == 0 && sh.hook_wread != 0 ? hook.wpad_read : 0u,
+                               sh.hook_wread, sh.replay_wread, sh.continue_wread, "WPADRead"},
+                              {standin_kind(kind) && hook.veneer == 0 && sh.hook_format != 0 ? hook.wpad_set_format : 0u,
+                               sh.hook_format, sh.replay_format, sh.continue_format, "WPADSetDataFormat"}};
     Site& read_site = sites[0];
     Site& motor_site = sites[1];
     Site& submit_site = sites[2];
@@ -1713,6 +1936,12 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     Site& unified_site = sites[10];
     // In either blob (#510).
     Site& probe_site = sites[11];
+    // The stand-in builds', for a 2006 KPAD game.
+    Site& info_site = sites[12];
+    // The stand-in below KPAD's, in the Wii Remote forms.
+    Site& wread_site = sites[13];
+    Site& format_site = sites[14];
+    const auto is_wpad_site = [&](const Site& s) { return &s == &wread_site || &s == &format_site; };
     const auto is_home_site = [&](const Site& s) {
         for (const Site* home_site : home_sites)
             if (&s == home_site) return true;
@@ -1779,6 +2008,14 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
             } else if (&s == &probe_site) {
                 logf("GameCube adapter: SIProbe cannot be hooked (%s); a game that asks it sees no controller there\n",
                      reason.c_str());
+            } else if (&s == &info_site) {
+                logf("GameCube adapter: WPADGetInfoAsync cannot be hooked (%s); the 2006 KPAD game may not take the "
+                     "stand-in\n",
+                     reason.c_str());
+            } else if (is_wpad_site(s)) {
+                logf("GameCube adapter: %s cannot be hooked (%s); a game that reads WPAD itself may not take the "
+                     "stand-in\n",
+                     s.name, reason.c_str());
             } else {
                 way_back_off(s.name, "cannot be hooked (" + reason + ")");
             }
@@ -1823,9 +2060,27 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
             return false;
         }
     }
+    // WPADRead's hook goes in only with WPADSetDataFormat's (CodeRabbit on
+    // #650): with WPADRead's in, a game that reads WPAD itself is told of the
+    // stand-in again until it reads it, and only WPADSetDataFormat's hook
+    // answers the format the game then asks for on the stand-in's channel.
+    // So where WPADSetDataFormat's can't go in, WPADRead's stays out too,
+    // before either is hooked; the KPAD read's hooks don't depend on them,
+    // and WPADSetDataFormat's alone still answers a KPAD game's format.
+    if (wread_site.function != 0) {
+        std::uint32_t branch = 0;
+        const bool format_in = format_site.function != 0 &&
+                               encode_branch(format_site.function, hook.code_base + format_site.hook, branch);
+        if (!format_in) {
+            logf("GameCube adapter: WPADRead isn't hooked, as WPADSetDataFormat %s; a game that reads WPAD itself may "
+                 "not take the stand-in\n",
+                 format_site.function == 0 ? "isn't" : "is out of a branch's reach");
+            wread_site.function = 0;
+        }
+    }
     sync_code(hook.code_base, hook.code_bytes);
     unsigned veneers = 0;
-    bool unified = false;
+    bool unified = false, wpad_read_in = false;
     for (const Site& s : sites) {
         if (s.function == 0) continue;
         std::uint32_t target = hook.code_base + s.hook;
@@ -1862,11 +2117,19 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                      "out of a branch's reach\n");
             if (&s == &probe_site)
                 logf("GameCube adapter: SIProbe is out of a branch's reach; a game that asks it sees no controller there\n");
+            if (&s == &info_site)
+                logf("GameCube adapter: WPADGetInfoAsync is out of a branch's reach; the 2006 KPAD game may not take "
+                     "the stand-in\n");
+            if (is_wpad_site(s))
+                logf("GameCube adapter: %s is out of a branch's reach; a game that reads WPAD itself may not take the "
+                     "stand-in\n",
+                     s.name);
             continue;
         }
         store_words(s.function, &branch, 1);
         sync_code(s.function & ~31u, 32);
         if (&s == &unified_site) unified = true;
+        if (&s == &wread_site) wpad_read_in = true;
     }
     // The loop above stored a branch on OSRestart's first word when it hooked it.
     if (hook.restart_os != 0 && restart_site.function != 0) {
@@ -1910,6 +2173,13 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // The permanent stand-in needs the KPAD read's and WPADProbe's hooks,
     // in with the HOME Menu's or, without its functions, alone.
     ctx->gcwii = home || standin_reads ? hook.gcwii_base : 0u;
+    if (ctx->gcwii != 0 && wpad_read_in) {
+        // A game that reads WPAD itself is told of the stand-in again until
+        // it reads it (rtgcwii_retell); every other game is told once.
+        auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
+        state->slot.retell_ticks = kGcwiiRetellMs * ctx->ticks_per_ms;
+        DCFlushRange(state, sizeof(*state));
+    }
     ctx->home_on = home && !hook.home_combo_off ? 1u : 0u;
     DCFlushRange(ctx, context_bytes(kind));
     logf("GameCube adapter: hooked%s\n", motor_site.function == 0 ? " (PADRead only)" : "");

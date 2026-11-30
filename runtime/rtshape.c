@@ -257,6 +257,8 @@ void rtshape_rest(struct rtshape_out* out) {
     out->stick[0] = out->stick[1] = 0;
     out->pointer[0] = out->pointer[1] = 0;
     out->pointer_shown = 0;
+    out->vertical[0] = RTHOME_AXIS_FULL;  /* level */
+    out->vertical[1] = 0;
 #ifdef RT_PAD_FORM_POINTING
     out->horizon[0] = RTHOME_AXIS_FULL;  /* level */
     out->horizon[1] = 0;
@@ -299,6 +301,19 @@ static int32_t rtshape_isqrt(int32_t v) {
     return r;
 }
 
+/* KPAD's acc_vertical from the Wii Remote's acc as it stands (the tilt, before
+ * any shake): (sqrt(x^2 + y^2), -z) over acc's length, as the 2007 and later
+ * KPAD works it out (Super Mario Galaxy 2's KPAD, 0x805487b0). Without it a
+ * game that reads acc_vertical sees a level Wii Remote whatever the tilt
+ * (New Super Mario Bros. Wii's tilting platforms; awesome, console 29 Nov). */
+static void rtshape_vertical(struct rtshape_out* out) {
+    const int32_t x = out->acc[0], y = out->acc[1], z = out->acc[2];
+    const int32_t len = rtshape_isqrt(x * x + y * y + z * z);
+    if (len == 0) return;
+    out->vertical[0] = rtshape_isqrt(x * x + y * y) * RTHOME_AXIS_FULL / len;
+    out->vertical[1] = -z * RTHOME_AXIS_FULL / len;
+}
+
 void rtshape_nunchuk(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p, uint32_t now,
                      struct rtshape_out* out) {
     uint32_t shake;
@@ -312,9 +327,15 @@ void rtshape_nunchuk(const struct rtshape* sh, uint32_t port, const struct rtsrc
                          (sh->pointer_moved[port] != 0 && rtshape_elapsed(now, sh->pointer_moved[port]) < sh->pointer_show);
     shake = sh->shake[port];
     if (shake != 0) {
+        /* Both hands: Donkey Kong Country Returns' Nunchuk play starts a
+         * level only when the Nunchuk shakes too (Dolphin, a real Wii Remote
+         * and Nunchuk shaken together). */
         rtshape_shake(shake, out->acc, &out->acc_value, &out->acc_speed);
+        rtshape_shake(shake, out->fs_acc, &out->fs_acc_value, &out->fs_acc_speed);
     } else if ((sh->shake_jump >> port) & 1u) {
-        out->acc_speed = RTSHAPE_SHAKE_SPEED;  /* the last step, let go before a read took it */
+        /* The last step, let go before a read took it: both hands' speed. */
+        out->acc_speed = RTSHAPE_SHAKE_SPEED;
+        out->fs_acc_speed = RTSHAPE_SHAKE_SPEED;
     }
 }
 
@@ -332,6 +353,7 @@ void rtshape_sideways(const struct rtshape* sh, uint32_t port, const struct rtsr
         s = -p->axes[2] * RTSHAPE_TILT_SIN / RTHOME_AXIS_FULL;
         out->acc[2] = s;
         out->acc[1] = -rtshape_isqrt(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL - s * s);
+        rtshape_vertical(out);
     }
     if (sh->shake[port] == 0 && ((sh->shake_jump >> port) & 1u)) out->acc_speed = RTSHAPE_SHAKE_SPEED;
     if (sh->shake[port] != 0) {
@@ -367,6 +389,7 @@ void rtshape_pointing(const struct rtshape* sh, uint32_t port, const struct rtsr
     out->acc[0] = x;
     out->acc[2] = z;
     out->acc[1] = -rtshape_isqrt(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL - r2);
+    rtshape_vertical(out);
     /* The roll alone (the nose's dip doesn't turn the lights' line): rolled
      * right, the line turns the same way. */
     r = rtshape_isqrt(x * x + out->acc[1] * out->acc[1]);
@@ -378,6 +401,25 @@ void rtshape_pointing(const struct rtshape* sh, uint32_t port, const struct rtsr
         out->acc_speed = RTSHAPE_SHAKE_SPEED;
 }
 #endif
+
+int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3]) {
+    uint32_t since, quarter;
+    int32_t value, speed;
+    if (port >= RTSHAPE_PORTS || sh->shake[port] == 0 || sh->shake_flip == 0 || sh->shake_from[port] == 0) return 0;
+    since = rtshape_elapsed(now, sh->shake_from[port]);
+    if (ago > since) {
+        /* Before the shake began: at rest. */
+        acc[0] = 0;
+        acc[1] = -RTHOME_AXIS_FULL;
+        acc[2] = 0;
+        return 1;
+    }
+    /* The count as rtshape_count_shake keeps it, at that moment. */
+    quarter = sh->shake_flip / RTSHAPE_SHAKE_FLIP;
+    if (quarter == 0) quarter = 1;
+    rtshape_shake((since - ago) / quarter + 1u, acc, &value, &speed);
+    return 2;
+}
 
 void rtshape_take_step(struct rtshape* sh, uint32_t port) {
     if (port < RTSHAPE_PORTS) sh->shake_jump &= ~(1u << port);
