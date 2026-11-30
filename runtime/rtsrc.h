@@ -117,6 +117,7 @@ struct rtsrc_classic {
     uint32_t hold[RTSRC_PORTS];   /* its buttons at the last read (RTHOME_CL_*), for what is newly pressed */
     uint8_t format[RTSRC_PORTS];  /* the channel's data format as last asked for (the game's, or ours); 0 at first */
     uint32_t due;                 /* channels whose Classic Controller's data format is to be asked for, one bit each */
+    uint32_t home;                /* channels whose Classic Controller newly pressed HOME, for after the ports are filled */
 };
 
 /* A Wii Remote's newest report as WPADRead gives it (WPADCLStatus, with a
@@ -160,6 +161,11 @@ enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, i
  * ask (a format that has it already, or asked too lately). */
 #define RTSRC_NO_FORMAT 0xFFFFFFFFu
 #define RTSRC_FORMAT_CLASSIC_OFFSET 6u
+/* The Classic Controller's data format matching `format`: a bare Wii
+ * Remote's (0 to 2) or a Nunchuk's (3 to 5), buttons, with acceleration,
+ * with the camera too, as 6 to 8; RTSRC_NO_FORMAT for any other (one of
+ * its own already, or a later device's, which isn't changed). */
+uint32_t rtsrc_classic_format_for(uint32_t format);
 uint32_t rtsrc_classic_format(struct rtsrc_classic* c, uint32_t channel, uint32_t format, uint32_t interval,
                               uint32_t now);
 
