@@ -71,6 +71,7 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
 #if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) ||     defined(RT_PAD_FORM_POINTING)
 #define RT_PAD_CLASSIC_SOURCE 1
 static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w);
+int32_t pad_replay_format(int32_t chan, uint32_t format);
 #endif
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status);
@@ -1591,6 +1592,33 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
  * thread): the Classic Controllers' data formats pad_classic_poll found
  * due, through the game's WPADSetDataFormat (at most every
  * PAD_CLASSIC_FORMAT_MS on a channel). */
+/* Whether a Classic Controller's own data format may be asked for on
+ * `chan`. In the Wii Remote choices only while the stand-in plays there
+ * (its WPADRead keeps the larger report from the game, pad_classic_keeps_read):
+ * one with no number to play as (four GameCube controllers) is the game's
+ * own, in the format the game asked for (CodeRabbit CLI). */
+static int pad_classic_asks(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan) {
+#ifdef RT_PAD_FORM_GAMECUBE
+    (void)c;
+    return (w->classic.present >> chan) & 1u;
+#else
+    return pad_classic_hidden(c, w, chan);
+#endif
+}
+
+/* A Classic Controller's data format asked of WPAD for `chan` (interrupts
+ * on): through WPADSetDataFormat's original (its hook's replay slot), not
+ * the hooked entry, so the format the game asked for (the stand-in's
+ * reports follow it, pad_on_set_format) isn't taken for ours (CodeRabbit
+ * CLI: a Nunchuk's 3 became 6). Noted when WPAD takes it; refused (busy),
+ * noted as not reported yet, so the next poll asks again. */
+static void pad_classic_ask_format(struct rtgcwii* w, uint32_t chan, uint32_t ask) {
+    const int32_t result = pad_replay_format((int32_t)chan, ask);
+    const uint32_t msr = interrupts_off();
+    w->classic.format[chan] = (uint8_t)(result == 0 ? ask : 0u);
+    interrupts_restore(msr);
+}
+
 static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
     uint32_t chan;
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
@@ -1598,21 +1626,13 @@ static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
         uint32_t msr = interrupts_off();
         /* Not while the HOME Menu runs: its own format stands then
          * (pad_on_format_ask); the ask stays due for after it. */
-        if (((w->classic.due >> chan) & 1u) && ((w->classic.present >> chan) & 1u) && !pad_classic_menu_runs(c, now())) {
+        if (((w->classic.due >> chan) & 1u) && pad_classic_asks(c, w, chan) && !pad_classic_menu_runs(c, now())) {
             w->classic.due &= ~(1u << chan);
             ask = rtsrc_classic_format(&w->classic, chan, w->classic.format[chan],
                                        PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, now());
         }
         interrupts_restore(msr);
-        if (ask == RTSRC_NO_FORMAT) continue;
-        /* The call goes through the game's WPADSetDataFormat, hooked
-         * (pad_on_format_ask notes the format there): refused (busy), the
-         * channel is noted as not reporting it yet, so the next poll asks
-         * again (CodeRabbit CLI). */
-        if (((int32_t(*)(int32_t, uint32_t))(uintptr_t)w->classic_set_format)((int32_t)chan, ask) == 0) continue;
-        msr = interrupts_off();
-        w->classic.format[chan] = 0;
-        interrupts_restore(msr);
+        if (ask != RTSRC_NO_FORMAT) pad_classic_ask_format(w, chan, ask);
     }
 }
 
@@ -1637,7 +1657,8 @@ static uint32_t pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, ui
     if (w->classic_wpad_read == 0) pad_classic_sample(c, w, chan, found, &sample, hold, t);
     /* A Classic Controller whose Wii Remote reports in a bare Wii Remote's
      * format brings no buttons or sticks: its own format is asked for. */
-    if (found >= 0 && result > 0 && w->classic_set_format != 0 && !pad_classic_menu_runs(c, t)) {
+    if (found >= 0 && result > 0 && w->classic_set_format != 0 && !pad_classic_menu_runs(c, t) &&
+        pad_classic_asks(c, w, chan)) {
         ask = rtsrc_classic_format(&w->classic, chan, status[PAD_KPAD_DATA_FORMAT],
                                    PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
         /* What the channel reports in now; an ask WPAD refuses (busy) is
@@ -1833,8 +1854,7 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * WPADSetDataFormat (interrupts on, as the game calls it): its
          * next reports carry its buttons and sticks, which the game, shown
          * a bare Wii Remote, never asks for. */
-        if (ask != RTSRC_NO_FORMAT)
-            (void)((int32_t(*)(int32_t, uint32_t))(uintptr_t)w->classic_set_format)(chan, ask);
+        if (ask != RTSRC_NO_FORMAT) pad_classic_ask_format(w, (uint32_t)chan, ask);
         pad_classic_formats(c, w);
         pad_classic_kpad_poll(c, w);
 #endif

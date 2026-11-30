@@ -3610,7 +3610,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     if (rewritten != 0)
         logf("GameCube adapter: the game's %u MEM2 mapping(s) now let code run there too\n", rewritten);
     unsigned veneers = 0;
-    bool unified = false, wpad_read_in = false;
+    bool unified = false, wpad_read_in = false, wpad_format_in = false;
     std::uint32_t restart_branch_to = 0;  // where OSRestart's branch goes: the blob, or its veneer in MEM2
     int site_record[kPadHookSites];       // each site's hook in the ledger, -1: not hooked
     for (int& record : site_record) record = -1;
@@ -3676,6 +3676,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         sync_code(s.function & ~31u, 32);
         if (&s == &unified_site) unified = true;
         if (&s == &wread_site) wpad_read_in = true;
+        if (&s == &format_site) wpad_format_in = true;
         if (&s == &restart_site) restart_branch_to = target;
     }
     // Which hooks are no use without which, as decided above, for the
@@ -3751,6 +3752,23 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         // it reads it (rtgcwii_retell); every other game is told once.
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
         state->slot.retell_ticks = kGcwiiRetellMs * ctx->ticks_per_ms;
+        DCFlushRange(state, sizeof(*state));
+    }
+    if (ctx->gcwii != 0) {
+        // The Classic Controllers read only through hooks that went in
+        // (CodeRabbit CLI): their format is asked of WPADSetDataFormat's
+        // replay, and in the Wii Remote choices WPAD is read through
+        // WPADRead's; without the one, none of it (the Classic Controller
+        // is then the game's own); without the other, KPAD's read instead.
+        auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
+        const bool remote_form = hook.standin_nunchuk || hook.standin_sideways || hook.standin_pointing;
+        if (!wpad_format_in) {
+            state->classic_set_format = 0;
+            if (remote_form) state->classic_wpad_read = state->classic_kpad = 0;
+        } else if (remote_form && !wpad_read_in && state->classic_wpad_read != 0) {
+            state->classic_wpad_read = 0;
+            state->classic_kpad = hook.kpad_read != 0 && hook.kpad_status_bytes != 136u ? 1u : 0u;
+        }
         DCFlushRange(state, sizeof(*state));
     }
     ctx->home_on = home && !hook.home_combo_off ? 1u : 0u;
