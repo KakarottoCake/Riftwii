@@ -1959,7 +1959,8 @@ screen, only the highlighted tile or row answers to A.
 In a question box, **+** (**Start** on a GameCube controller) presses
 the first button, as A does: Start on a homebrew app's question starts
 it. A question whose second button can't be undone (a delete) keeps A
-and B on the safe first button, and + presses the second one.
+and B on the safe first button, and + presses the second one (as does
+A with the pointer on it).
 
 The power button, on the Wii or on a Wii Remote, turns the Wii off from
 the menu: the screen fades out, then the Wii goes to standby or fully
