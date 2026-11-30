@@ -100,6 +100,12 @@ enum class Mem2Code {
 // in (a pack's change there would leave MEM2 without code), and rewritten
 // where they clear it.
 struct Mem2CodeSite {
+    // The whole set-up from DBAT4's first write to the isync after IBAT4's:
+    // IBAT4 gets DBAT4's own registers only while nothing between them
+    // changes (CodeRabbit CLI), so all of it is checked, not just IBAT4's.
+    static constexpr unsigned kWindowWords = 7;
+    std::uint32_t window_at = 0;
+    std::uint32_t window[kWindowWords] = {};
     std::uint32_t at = 0;            // the first IBAT4 write
     unsigned words = 0;              // 3 (mtspr IBAT4U,rZ; IBAT4L,rL; IBAT4U,rU) or 2 (IBAT4U,rZ; IBAT4L,rZ)
     std::uint32_t original[3] = {};

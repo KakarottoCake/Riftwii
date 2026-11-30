@@ -72,6 +72,8 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
                                  mtspr_from(word_at(r, k + 3), kIbat4u) == zero &&
                                  mtspr_from(word_at(r, k + 4), kIbat4l) == zero && word_at(r, k + 5) == kIsync;
             Mem2CodeSite site;
+            site.window_at = r.address + static_cast<std::uint32_t>((k - 1) * 4);
+            for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i) site.window[i] = word_at(r, k - 1 + i);
             site.at = r.address + static_cast<std::uint32_t>((k + 3) * 4);
             if (same) {
                 runs = true;
