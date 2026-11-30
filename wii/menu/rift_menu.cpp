@@ -10178,7 +10178,7 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 	if (choice == "gamecube")
 		// The other way round (#658): its own help, as it is about Classic
 		// Controllers.
-		return std::string(tr("Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. The game sees its Wii Remote with nothing attached, and HOME still opens the HOME Menu.")) + " " + tr("A code build doesn't use it.");
+		return std::string(tr("Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. The game doesn't see the Wii Remote it's plugged into, and its HOME opens the HOME Menu.")) + " " + tr("A code build doesn't use it.");
 	if (choice == "nunchuk" || choice == "sideways" || choice == "pointing" || choice == "classic") {
 		const std::string form = choice == "nunchuk"
 			? tr("Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.")

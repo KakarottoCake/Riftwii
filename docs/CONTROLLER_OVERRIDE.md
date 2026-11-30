@@ -93,15 +93,15 @@ Pick **GameCube controller** for a game that takes GameCube controllers but not 
 | +, − | Start |
 | D-pad | D-pad |
 | Left stick, right stick | Control stick, C-stick |
-| HOME | Opens the game's HOME Menu, as the Wii Remote's HOME does |
+| HOME | Opens the game's HOME Menu (and closes it again) |
 
-- **Which port:** each Classic Controller takes the first free GameCube port the first time it's seen in the game, and keeps it until you leave the game. A GameCube controller (on the adapter or a Wii's own ports) keeps its own port, so a GameCube controller and a Classic Controller can play together. If a GameCube controller is plugged into a Classic Controller's port later, the GameCube controller plays there.
-- **The game sees the Wii Remote with nothing attached**, so a game that reads both kinds (Mario Kart Wii, Super Smash Bros. Brawl) doesn't count one person as two players.
+- **Which port:** each Classic Controller takes the first free GameCube port the first time it's seen in the game, and keeps it until you leave the game. A GameCube controller (on the adapter or a Wii's own ports) keeps its own port, so a GameCube controller and a Classic Controller can play together. If a GameCube controller turns up in a Classic Controller's port later (the adapter can start after the Wii Remotes), the GameCube controller plays there and the Classic Controller moves to the next free port.
+- **The game doesn't see the Wii Remote the Classic Controller is plugged into**, so each person is one player, as with a real Classic Controller: a game that reads both kinds (Mario Kart Wii, Super Smash Bros. Brawl) doesn't count them twice. Where RiftWii can't open the game's HOME Menu for it (a game whose HOME Menu RiftWii doesn't find), the game sees the Wii Remote as a Wii Remote with nothing attached instead, so its own HOME button still works.
 - **GameCube controllers stay GameCube controllers** with this choice: none of them plays as a Wii controller.
 - **No adapter needed:** it works on a Wii U with no GameCube controller adapter.
-- **L + R + Z + Start** (L, R, ZR or ZL, and + or −) held together works as on a GameCube controller.
+- **No L + R + Z + Start on a Classic Controller:** its HOME does that job. Held together on it, those four buttons give the game L, R and Z only. GameCube controllers keep the combo.
 - **No rumble** for that player yet.
-- The Classic Controller comes through the game's own Wii Remote reads, so a game that stops reading its Wii Remotes for a while (between screens) holds that player still until it reads them again.
+- RiftWii reads the Classic Controller itself, so it plays even while a game isn't reading its Wii Remotes.
 
 ## What it is, and what it isn't
 

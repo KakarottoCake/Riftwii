@@ -1208,15 +1208,20 @@ static enum rtslot_owner pad_owner(struct rt_pad_context* c, uint32_t chan, uint
  * controllers themselves stay GameCube controllers (none stands in for a
  * Wii controller in this build).
  *
- * Who holds the channel: its Wii Remote stays the game's, as a real
- * controller's channel always is, but the game sees it with nothing
- * attached. The Classic Controller's part of its status is taken away, so a
- * game that reads both kinds (Mario Kart Wii, Brawl) doesn't get one player
- * twice and a game with no Classic Controller support sees nothing it
- * doesn't know. Its HOME is given as the Wii Remote's own HOME, so the
- * game's HOME Menu still opens; while that menu runs, the Classic
- * Controller is shown as it is, so its buttons work the menu. */
+ * Who holds the channel: the game is shown nothing there (Grant, 30 Nov),
+ * so each person is one player, the GameCube controller, as a game that
+ * takes a Classic Controller shows one player and not the Wii Remote
+ * besides (pad_classic_hidden). The Classic Controller's HOME opens the
+ * game's HOME Menu through the HOME Menu's stand-in on that channel
+ * (pad_classic_home); it has no combo. Where the HOME Menu by the
+ * controller isn't in, the Wii Remote stays the game's, with the Classic
+ * Controller's part of its status taken away (a game that reads both kinds,
+ * Mario Kart Wii or Brawl, doesn't get one player twice) and its HOME given
+ * as the Wii Remote's own, so the game's HOME Menu still opens; while that
+ * menu runs, the Classic Controller is shown as it is, so its buttons work
+ * the menu. */
 #define PAD_CLASSIC_GRACE_MS 100u   /* no KPAD sample for this long: the Classic Controller's buttons let go */
+#define PAD_CLASSIC_GONE_MS 250u    /* WPAD reporting no Classic Controller for this long: taken off */
 #define PAD_WPAD_NO_CONTROLLER (-1) /* WPAD_ERR_NO_CONTROLLER */
 #define PAD_DEV_WORKING_OUT 250u    /* WPAD's device types from here up: not a device yet (unknown, not found, ...) */
 /* The Classic Controller's data formats (6 to 8: buttons, with acceleration,
@@ -1267,10 +1272,118 @@ static void pad_classic_hide(uint8_t* s) {
  * Wii Remote takes a few reports to switch). */
 #define PAD_CLASSIC_FORMAT_MS 100u
 
+/* What WPAD reports for an empty channel: WPAD_DEV_NOT_FOUND, and the raw
+ * status's error byte (after its device, PAD_RAW_DEV). */
+#define PAD_DEV_NONE 253u
+#define PAD_RAW_ERR 41u
+
+/* Whether the game is shown nothing at all on `chan` (Grant, 30 Nov): its
+ * Wii Remote has a Classic Controller playing as a GameCube controller, so
+ * the player is that GameCube controller only, as a game that takes a
+ * Classic Controller shows one player, not the Wii Remote besides (Brawl
+ * showed the bare Wii Remote as a player of its own). Only while the HOME
+ * Menu by the controller is in: its stand-in is how the Classic
+ * Controller's HOME opens the game's HOME Menu on this channel
+ * (pad_classic_home). Without it (no HOME Menu found, or the game refused
+ * the stand-in) the Wii Remote stays, with its Classic Controller taken
+ * off, and its HOME is the Wii Remote's own. */
+static int pad_classic_hidden(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan) {
+    return c->home_on && w->classic_wpad_read != 0 && chan < RTSRC_PORTS && ((w->classic.present >> chan) & 1u);
+}
+
+/* The HOME Menu's stand-in is up on `chan`, started by its Classic
+ * Controller's HOME (from the press until the stand-in is gone). */
+static int pad_classic_home_up(const struct rt_pad_context* c, uint32_t chan) {
+    const uint32_t phase = c->home.phase;
+    return c->home_on && c->home.channel == chan && phase != RTHOME_IDLE && phase != RTHOME_DONE;
+}
+
+/* The Classic Controller on `chan`, on a channel the game is shown nothing
+ * on, newly pressed HOME: the HOME Menu at once, its stand-in on this
+ * channel (rthome_ask), carrying the Classic Controller as the GameCube
+ * controller it plays as (its port's status). HOME, held, plays as Start
+ * there (pad_classic_poll), which the stand-in gives the menu as HOME, so
+ * HOME closes the menu too, once let go and pressed again. A Classic
+ * Controller with no port yet (none free) has nothing to carry it. */
+static void pad_classic_home(struct rt_pad_context* c, struct rtgcwii* w, uint32_t chan, uint32_t t) {
+    uint8_t pad[RTSRC_PAD_BYTES];
+    uint32_t k;
+    const uint32_t port = w->classic.port[chan];
+    if (port == 0) return;
+    for (k = 0; k < RTSRC_PAD_BYTES; ++k) pad[k] = w->classic.pad[chan][k];
+    pad[0] |= (uint8_t)(RTSRC_START >> 8);
+    if (!rthome_ask(&c->home, chan, port - 1u, pad, ((uint32_t)pad[0] << 8) | pad[1], t)) return;
+    /* As pad_home_check does for the combo's stand-in. */
+    c->home_writes = 0;
+    c->home_buffer = 0;
+    c->home_fresh = 0;
+    c->home_judged = 0;
+}
+
+/* At PADRead, before the ports are filled: each channel's Classic
+ * Controller read from WPAD itself (WPADRead, its newest report), so it
+ * plays whether or not the game reads its Wii Remotes: a game shown nothing
+ * on a channel stops reading it (Brawl and Mario Kart Wii, Dolphin, 30
+ * Nov), and others pause their reads between screens. A Classic Controller
+ * whose channel's data format isn't one of its own brings no buttons or
+ * sticks: its own is asked for from the game's next KPAD read or
+ * WPADProbe (pad_classic_formats), where the game's thread runs. Interrupts
+ * off. */
+static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32_t t) {
+    uint32_t report[(RTSRC_RAW_BYTES + 3u) / 4u + 8u];  /* room for any of WPAD's statuses */
+    uint32_t chan, k;
+    for (chan = 0; chan < RTSRC_PORTS; ++chan) {
+        struct rtsrc_sample sample;
+        uint32_t hold = 0;
+        int found;
+        for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
+        ((void (*)(int32_t, void*))(uintptr_t)w->classic_wpad_read)((int32_t)chan, report);
+        found = rtsrc_classic_raw((const uint8_t*)report, &sample, &hold);
+        /* WPAD reports no Classic Controller for a frame or two now and then
+         * (as HOME is pressed, Dolphin): only one gone for PAD_CLASSIC_GONE_MS
+         * since its last report is taken off, so the game's GameCube
+         * controller isn't pulled out and put back. */
+        if (found < 0 && ((w->classic.present >> chan) & 1u) &&
+            t - (w->classic.seen[chan] & ~1u) < PAD_CLASSIC_GONE_MS * c->ticks_per_ms)
+            found = 0;
+        if (found > 0 && pad_classic_home_up(c, chan) && (hold & RTHOME_CL_HOME)) sample.buttons |= RTSRC_START;
+        (void)rtsrc_classic_read(&w->classic, chan, found, found > 0 ? &sample : 0, t);
+        if (found < 0) w->classic.hold[chan] = 0;
+        if (found <= 0) continue;
+        if ((hold & ~w->classic.hold[chan] & RTHOME_CL_HOME) && pad_classic_hidden(c, w, chan))
+            pad_classic_home(c, w, chan, t);
+        w->classic.hold[chan] = hold;
+        if (w->classic_set_format != 0 && w->classic.format[chan] < RTSRC_FORMAT_CLASSIC_OFFSET)
+            w->classic.due |= 1u << chan;
+    }
+}
+
+/* From the game's KPAD read or WPADProbe, interrupts on (the game's
+ * thread): the Classic Controllers' data formats pad_classic_poll found
+ * due, through the game's WPADSetDataFormat (at most every
+ * PAD_CLASSIC_FORMAT_MS on a channel). */
+static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
+    uint32_t chan;
+    for (chan = 0; chan < RTSRC_PORTS; ++chan) {
+        uint32_t ask = RTSRC_NO_FORMAT;
+        const uint32_t msr = interrupts_off();
+        if ((w->classic.due >> chan) & 1u) {
+            w->classic.due &= ~(1u << chan);
+            ask = rtsrc_classic_format(&w->classic, chan, w->classic.format[chan],
+                                       PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, now());
+            if (ask != RTSRC_NO_FORMAT) w->classic.format[chan] = (uint8_t)ask;
+        }
+        interrupts_restore(msr);
+        if (ask != RTSRC_NO_FORMAT)
+            (void)((int32_t(*)(int32_t, uint32_t))(uintptr_t)w->classic_set_format)((int32_t)chan, ask);
+    }
+}
+
 /* The game's KPAD read on `chan` brought `result` statuses, newest first,
  * into `status` (room for `count`), with `err` its error output
- * (RTGCWII_NO_ERROR: none): the newest Classic Controller sample is the
- * source's, then each Classic Controller status is hidden (above).
+ * (RTGCWII_NO_ERROR: none): where WPADRead wasn't found
+ * (pad_classic_poll), the newest Classic Controller sample is the
+ * source's; then each Classic Controller status is hidden (above).
  * Interrupts off. The 2006 KPAD knows no Classic Controller. Returns the
  * data format to ask WPAD for on `chan` once interrupts are back on
  * (rtsrc_classic_format), RTSRC_NO_FORMAT for none. */
@@ -1293,16 +1406,20 @@ static uint32_t pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, ui
     } else {
         found = err == PAD_WPAD_NO_CONTROLLER ? -1 : 0;
     }
-    if (found > 0) {
-        for (k = 0; k < 6; ++k) axes[k] = pad_get32(status + PAD_KPAD_CL_AXES + 4u * k);
-        rtsrc_classic_decode(pad_get32(status + PAD_KPAD_CL_HOLD), axes, &sample);
+    if (w->classic_wpad_read == 0) {
+        if (found > 0) {
+            for (k = 0; k < 6; ++k) axes[k] = pad_get32(status + PAD_KPAD_CL_AXES + 4u * k);
+            rtsrc_classic_decode(pad_get32(status + PAD_KPAD_CL_HOLD), axes, &sample);
+        }
+        (void)rtsrc_classic_read(&w->classic, chan, found, found > 0 ? &sample : 0, t);
     }
-    (void)rtsrc_classic_read(&w->classic, chan, found, found > 0 ? &sample : 0, t);
     /* A Classic Controller whose Wii Remote reports in a bare Wii Remote's
      * format brings no buttons or sticks: its own format is asked for. */
-    if (found >= 0 && result > 0 && w->classic_set_format != 0)
+    if (found >= 0 && result > 0 && w->classic_set_format != 0) {
         ask = rtsrc_classic_format(&w->classic, chan, status[PAD_KPAD_DATA_FORMAT],
                                    PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
+        w->classic.format[chan] = (uint8_t)(ask != RTSRC_NO_FORMAT ? ask : status[PAD_KPAD_DATA_FORMAT]);
+    }
     if (result <= 0 || pad_classic_menu_runs(c, t)) return ask;
     statuses = (uint32_t)(result < count ? result : count);
     for (k = 0; k < statuses; ++k) {
@@ -1329,8 +1446,11 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
         return format;
     msr = interrupts_off();
     classic = ((w->classic.present >> chan) & 1u) && !pad_classic_menu_runs(c, now());
+    if (classic) format += RTSRC_FORMAT_CLASSIC_OFFSET;
+    /* What the channel reports in from now on (pad_classic_poll). */
+    ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic.format[chan] = (uint8_t)format;
     interrupts_restore(msr);
-    return classic ? format + RTSRC_FORMAT_CLASSIC_OFFSET : format;
+    return format;
 }
 
 /* WPADProbe found a Classic Controller on `chan`: a bare Wii Remote, as the
@@ -1344,10 +1464,21 @@ static void pad_classic_probe(const struct rt_pad_context* c, int32_t chan, uint
 
 /* KPADGetUnifiedWpadStatus's raw statuses with a Classic Controller, as a
  * bare Wii Remote's (Mario Kart Wii takes a Classic Controller's buttons
- * from there). */
-static void pad_classic_unified(const struct rt_pad_context* c, uint8_t* status, int32_t count, uint32_t t) {
+ * from there); on a channel the game is shown nothing on
+ * (pad_classic_hidden), as an empty channel's. */
+static void pad_classic_unified(const struct rt_pad_context* c, uint32_t chan, uint8_t* status, int32_t count,
+                                uint32_t t) {
     int32_t i;
     uint32_t k;
+    if (pad_classic_hidden(c, (const struct rtgcwii*)(uintptr_t)c->gcwii, chan)) {
+        for (i = 0; i < count; ++i) {
+            uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
+            for (k = 0; k < PAD_RAW_DEV; ++k) entry[k] = 0;
+            entry[PAD_RAW_DEV] = PAD_DEV_NONE;
+            entry[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
+        }
+        return;
+    }
     if (pad_classic_menu_runs(c, t)) return;
     for (i = 0; i < count; ++i) {
         uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
@@ -1369,6 +1500,9 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
                     int32_t count) {
     uint32_t msr, t;
     enum rtslot_owner owner;
+#ifdef RT_PAD_FORM_GAMECUBE
+    int hidden = 0;
+#endif
     if (!c->home_on && !c->gcwii) return result;
     if (chan < 0 || !pad_in_ram(status) || c->kpad_status_bytes < PAD_KPAD_END) return result;
     /* A read asking for no samples (`count`, the caller's room for them)
@@ -1382,11 +1516,18 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
         struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
         const int32_t err = c->kpad_takes_error && pad_in_ram(error) ? *error : RTGCWII_NO_ERROR;
         msr = interrupts_off();
-        rtgcwii_kpad_read(w, (uint32_t)chan, result, err, now());
 #ifdef RT_PAD_FORM_GAMECUBE
         /* The Classic Controller's sample, before the blob's PADRead below
-         * (which may give it to the game at once), and hidden. */
+         * (which may give it to the game at once), and hidden. Where the
+         * game is shown nothing on the channel (pad_classic_hidden), the
+         * read found no controller for the slots too, so the HOME Menu's
+         * stand-in may take the channel. */
         const uint32_t ask = pad_classic_take(c, w, (uint32_t)chan, status, result, count, err, now());
+        hidden = pad_classic_hidden(c, w, (uint32_t)chan);
+        if (hidden) result = 0;
+        rtgcwii_kpad_read(w, (uint32_t)chan, result, hidden ? PAD_WPAD_NO_CONTROLLER : err, now());
+#else
+        rtgcwii_kpad_read(w, (uint32_t)chan, result, err, now());
 #endif
 #ifdef RT_PAD_FORM_REMOTE
         /* Connected only: a read that brought the pack's samples on a slot
@@ -1405,6 +1546,7 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * a bare Wii Remote, never asks for. */
         if (ask != RTSRC_NO_FORMAT)
             (void)((int32_t(*)(int32_t, uint32_t))(uintptr_t)w->classic_set_format)(chan, ask);
+        pad_classic_formats(c, w);
 #endif
         if ((uint32_t)chan < RTGCWII_CHANNELS) {
             /* A 2006 KPAD game's info request answered for the stand-in
@@ -1442,6 +1584,9 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
             interrupts_restore(msr);
             return 1;
         }
+#ifdef RT_PAD_FORM_GAMECUBE
+        if (hidden && c->kpad_takes_error && pad_in_ram(error)) *error = PAD_WPAD_NO_CONTROLLER;
+#endif
         interrupts_restore(msr);
         return result;
     }
@@ -1518,8 +1663,20 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
     if (c->gcwii && chan >= 0) {
         struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
         msr = interrupts_off();
+#ifdef RT_PAD_FORM_GAMECUBE
+        /* A channel the game is shown nothing on (pad_classic_hidden) is
+         * empty, for the slots and the HOME Menu's stand-in too, which
+         * answers there while it is up (below). */
+        if (pad_classic_hidden(c, w, (uint32_t)chan)) {
+            result = PAD_WPAD_NO_CONTROLLER;
+            if (pad_in_ram(type)) *type = PAD_DEV_NONE;
+        }
+#endif
         rtslot_probed(&w->slot, (uint32_t)chan, result);
         interrupts_restore(msr);
+#ifdef RT_PAD_FORM_GAMECUBE
+        pad_classic_formats(c, w);
+#endif
         pad_gcwii_wii_read(c);
         pad_gcwii_read_pads(c);
     }
@@ -1800,7 +1957,7 @@ void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
         }
 #ifdef RT_PAD_FORM_GAMECUBE
         /* A real Classic Controller's raw statuses, as a bare Wii Remote's. */
-        if (c->gcwii) pad_classic_unified(c, status, count, t);
+        if (c->gcwii) pad_classic_unified(c, (uint32_t)chan, status, count, t);
 #endif
         interrupts_restore(msr);
         return;
@@ -2274,6 +2431,9 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
     /* The Classic Controllers (#658), after the console's ports and the
      * adapter's: a GameCube controller in a port comes first. Counted in
      * the mask, so SIProbe answers a controller there too (#510). */
+    /* Read from WPAD itself first, where WPADRead was found (pad_classic_poll). */
+    if (c->gcwii && ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_wpad_read != 0)
+        pad_classic_poll(c, (struct rtgcwii*)(uintptr_t)c->gcwii, t);
     if (c->gcwii)
         mask |= rtsrc_classic_fill(&((struct rtgcwii*)(uintptr_t)c->gcwii)->classic, status,
                                    PAD_CLASSIC_GRACE_MS * c->ticks_per_ms, t);
@@ -2331,6 +2491,17 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
         if (c->gcwii && now_channel != RTHOME_NO_CHANNEL)
             now_channel = rtslot_home_announced(&((const struct rtgcwii*)(uintptr_t)c->gcwii)->slot, now_channel,
                                                 remote_shapes);
+#ifdef RT_PAD_FORM_GAMECUBE
+        /* On a channel the game is shown nothing on (pad_classic_hidden),
+         * WPAD told the game of the Wii Remote when it came and tells it
+         * when it goes: the HOME Menu's stand-in there is told neither
+         * connected nor gone. A "gone" after the menu would have a game
+         * that reads only connected channels stop reading this one, and
+         * the Classic Controller's samples with it. */
+        if (c->gcwii && now_channel != RTHOME_NO_CHANNEL &&
+            pad_classic_hidden(c, (const struct rtgcwii*)(uintptr_t)c->gcwii, now_channel))
+            now_channel = RTHOME_NO_CHANNEL;
+#endif
 #else
         /* The stand-in comes and goes as a Wii Remote would, for a game
          * that reads only the channels its connect callback heard of. */
