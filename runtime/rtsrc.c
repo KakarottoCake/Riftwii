@@ -323,8 +323,10 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
         port = c->port[chan] - 1u;
         own = status + port * RTSRC_PAD_BYTES;
         if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
-            /* Stale: plugged in, nothing pressed (no error, all else 0). */
-            for (k = 0; k < RTSRC_PAD_BYTES; ++k) own[k] = 0;
+            /* Stale: plugged in, nothing pressed (no error, all else 0). The
+             * sample kept is cleared too, so a clock that wraps round with
+             * no new one since never brings it back (CodeRabbit). */
+            for (k = 0; k < RTSRC_PAD_BYTES; ++k) own[k] = c->pad[chan][k] = 0;
         } else {
             for (k = 0; k < RTSRC_PAD_BYTES; ++k) own[k] = c->pad[chan][k];
         }

@@ -17,6 +17,9 @@ extern "C" {
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
+// As EXPECT_EQ, and the test stops there on a failure (what follows
+// depends on it).
+#define ASSERT_EQ(a, b) do { const int assert_failures_ = g_failures; EXPECT_EQ(a, b); if (g_failures != assert_failures_) return; } while (0)
 #define EXPECT_EQ(a, b) do { const auto expect_a_ = (a); const auto expect_b_ = (b); if (expect_a_ != expect_b_) { std::cerr << "FAILED: " #a " == " #b " (" << expect_a_ << " != " << expect_b_ << ") at line " << __LINE__ << std::endl; g_failures++; } } while (0)
 
 namespace {
@@ -454,9 +457,10 @@ struct Report {
 
 // The PADStatus a report gives (rtsrc_classic_raw, then rtsrc_encode).
 static void Encoded(const Report& r, std::uint8_t pad[RTSRC_PAD_BYTES]) {
-    rtsrc_sample s;
+    rtsrc_sample s{};
     std::uint32_t hold = 0;
-    EXPECT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 1);
+    for (unsigned k = 0; k < RTSRC_PAD_BYTES; ++k) pad[k] = 0;
+    ASSERT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 1);
     rtsrc_encode(&s, pad);
 }
 
@@ -493,12 +497,12 @@ void TestRawAsKpadReadsIt() {
         EXPECT_EQ(pad[7], k.byte);
     }
     // Buttons as the KPAD read's (TestButtons), the combo's Start dropped.
-    rtsrc_sample s;
+    rtsrc_sample s{};
     std::uint32_t hold = 0;
-    EXPECT_EQ(rtsrc_classic_raw(Report(RTHOME_CL_A | RTHOME_CL_ZL | RTHOME_CL_MINUS | RTHOME_CL_HOME).b, &s, &hold), 1);
+    ASSERT_EQ(rtsrc_classic_raw(Report(RTHOME_CL_A | RTHOME_CL_ZL | RTHOME_CL_MINUS | RTHOME_CL_HOME).b, &s, &hold), 1);
     EXPECT_EQ(s.buttons, static_cast<std::uint32_t>(RTSRC_A | RTSRC_Z | RTSRC_START));
     EXPECT_EQ(hold, static_cast<std::uint32_t>(RTHOME_CL_A | RTHOME_CL_ZL | RTHOME_CL_MINUS | RTHOME_CL_HOME));
-    EXPECT_EQ(rtsrc_classic_raw(Report(RTHOME_CL_L | RTHOME_CL_R | RTHOME_CL_ZR | RTHOME_CL_PLUS).b, &s, &hold), 1);
+    ASSERT_EQ(rtsrc_classic_raw(Report(RTHOME_CL_L | RTHOME_CL_R | RTHOME_CL_ZR | RTHOME_CL_PLUS).b, &s, &hold), 1);
     EXPECT_EQ(s.buttons, static_cast<std::uint32_t>(RTSRC_L | RTSRC_R | RTSRC_Z));
 }
 
