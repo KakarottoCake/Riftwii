@@ -20,7 +20,80 @@ std::string hex(std::uint32_t n) {
     return buf;
 }
 
+// The BAT registers' SPR numbers (Broadway: IBAT4-7 and DBAT4-7 with HID4's
+// extra BATs on, which every Wii SDK turns on).
+constexpr unsigned kIbat4u = 560, kIbat4l = 561, kDbat4u = 568, kDbat4l = 569;
+constexpr std::uint32_t kIsync = 0x4C00012Cu;
+
+std::uint32_t mtspr(unsigned spr, unsigned rs) {
+    return 0x7C0003A6u | (rs << 21) | ((spr & 31u) << 16) | (((spr >> 5) & 31u) << 11);
+}
+
+// The register an "mtspr <spr>, rS" writes from, or -1 when it isn't one.
+int mtspr_from(std::uint32_t word, unsigned spr) {
+    if ((word & 0xFC0007FFu) != 0x7C0003A6u) return -1;
+    const unsigned found = ((word >> 16) & 31u) | (((word >> 11) & 31u) << 5);
+    return found == spr ? static_cast<int>((word >> 21) & 31u) : -1;
+}
+
+std::uint32_t word_at(const CodeRange& r, std::size_t index) {
+    const std::uint8_t* b = r.bytes + index * 4;
+    return (std::uint32_t{b[0]} << 24) | (std::uint32_t{b[1]} << 16) | (std::uint32_t{b[2]} << 8) | b[3];
+}
+
 }  // namespace
+
+Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
+    Mem2CodeScan out;
+    bool runs = false, data_only = false;
+    for (const CodeRange& r : text) {
+        const std::size_t count = r.size / 4;
+        for (std::size_t k = 1; k + 5 < count; ++k) {
+            const int low = mtspr_from(word_at(r, k), kDbat4l);
+            if (low < 0) continue;
+            // DBAT4: upper cleared (rZ), lower (rL), upper (rU), then isync.
+            const int zero = mtspr_from(word_at(r, k - 1), kDbat4u);
+            const int upper = mtspr_from(word_at(r, k + 1), kDbat4u);
+            const bool dbat = zero >= 0 && upper >= 0 && word_at(r, k + 2) == kIsync;
+            // IBAT4 as DBAT4 (2006-2008): rZ, rL, rU.
+            const bool same = dbat && mtspr_from(word_at(r, k + 3), kIbat4u) == zero &&
+                              mtspr_from(word_at(r, k + 4), kIbat4l) == low &&
+                              mtspr_from(word_at(r, k + 5), kIbat4u) == upper;
+            // IBAT4 cleared (2009 on): rZ, rZ, isync.
+            const bool cleared = dbat && !same &&
+                                 mtspr_from(word_at(r, k + 3), kIbat4u) == zero &&
+                                 mtspr_from(word_at(r, k + 4), kIbat4l) == zero && word_at(r, k + 5) == kIsync;
+            if (same) {
+                runs = true;
+            } else if (cleared) {
+                data_only = true;
+                Mem2CodeSite site;
+                site.at = r.address + static_cast<std::uint32_t>((k + 3) * 4);
+                site.original[0] = word_at(r, k + 3);
+                site.original[1] = word_at(r, k + 4);
+                // The lower word first: translation is off here, as in the
+                // older SDKs' own writes.
+                site.patched[0] = mtspr(kIbat4l, static_cast<unsigned>(low));
+                site.patched[1] = mtspr(kIbat4u, static_cast<unsigned>(upper));
+                out.sites.push_back(site);
+            } else {
+                out.verdict = Mem2Code::Unknown;
+                out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
+                out.sites.clear();
+                return out;
+            }
+        }
+    }
+    if (runs && data_only) {
+        out.verdict = Mem2Code::Unknown;  // two SDKs' set-ups in one game: not a shape this knows
+        out.sites.clear();
+    } else if (runs) {
+        out.verdict = Mem2Code::Runs;
+    } else if (data_only) {
+        out.verdict = Mem2Code::DataOnly;
+    }
+    return out;
+}
 
 PadPlace choose_pad_place(const PadPlaceInput& in) {
     // A game that clears MEM1's top (Resident Evil 4) wipes anything there,

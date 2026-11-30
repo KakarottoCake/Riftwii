@@ -30,6 +30,10 @@
 // A game that can't run code from MEM2 (game_runs_no_mem2_code), or a
 // launch with settings.txt debug_off = padmem2, or one with no room in MEM2,
 // keeps the blob below the MEM1 arena's top instead, as before the move.
+// A game built with a 2009 or later SDK maps MEM2 for data only (its
+// start-up clears IBAT4): its MEM2 set-ups are rewritten to map MEM2 for code
+// too, as the older SDKs do (riftwii/padplace.hpp, scan_mem2_code); one in a
+// shape this doesn't know, or a pack's patch on one, keeps the blob in MEM1.
 //
 // A code build (Project+, PMEX Remix) sizes Brawl's heaps to all of MEM1
 // and reads its MEM2 data at fixed addresses from the arena's start, and a
@@ -102,6 +106,10 @@ struct PadHook {
     // where plan_pad_hook put it coming out (MEM2 falls back to MEM1
     // without room there).
     PadPlace place = PadPlace::Mem1;
+    // In MEM2, a game whose SDK keeps MEM2 for data only (2009 on): its MEM2
+    // set-ups, each rewritten by install_pad_hook to map MEM2 for code too
+    // (riftwii/padplace.hpp, scan_mem2_code). Empty: nothing to change.
+    std::vector<riftwii::Mem2CodeSite> mem2_code_sites;
     std::uint32_t code_base = 0;     // the blob (MEM2, or MEM1 on the fallback)
     std::uint32_t code_bytes = 0;
     std::uint32_t state_base = 0;    // the driver state (MEM2)

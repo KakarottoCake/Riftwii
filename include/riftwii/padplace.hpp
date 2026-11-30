@@ -4,6 +4,9 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
+
+#include "riftwii/symsearch.hpp"
 
 // Where the in-game pad code (the GameCube adapter's driver, and with
 // "Controllers act as" the stand-in, runtime/pad) goes on a launch, and the
@@ -76,5 +79,35 @@ struct PadLayout {
 // The addresses for `in.place`, or false with `why` (no room anywhere).
 // `mem2_why` says why MEM2 was given up when it falls back to MEM1.
 bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std::string* mem2_why = nullptr);
+
+// Whether a game lets code run from MEM2. The SDK's memory set-up
+// (ConfigMEM2_*, run by OSInit with address translation off) writes MEM2's
+// mapping into DBAT4: three mtsprs, the upper word cleared first. The 2006-
+// 2008 SDKs then write the same values into IBAT4, so code runs from MEM2
+// (Mario Kart Wii, Brawl, Wii Sports); from 2009 on they clear IBAT4 instead,
+// "mtspr IBAT4U,rZ; mtspr IBAT4L,rZ", and a jump into MEM2 is an instruction
+// fault (New Super Mario Bros. Wii, Punch-Out!!, Donkey Kong Country Returns
+// at their start in Dolphin, 30 Nov 2026; Ghostbusters' runtime earlier).
+// Each such pair is rewritten to "mtspr IBAT4L,rL; mtspr IBAT4U,rU" with
+// DBAT4's own registers, as the older SDKs do.
+enum class Mem2Code {
+    Runs,      // every set-up maps MEM2 for code too
+    DataOnly,  // every set-up clears IBAT4, each in the known shape: `sites` turn it back on
+    Unknown,   // none found, or one in another shape: MEM2 can't be counted on for code
+};
+
+struct Mem2CodeSite {
+    std::uint32_t at = 0;           // the IBAT4U write that clears it
+    std::uint32_t original[2] = {}; // mtspr IBAT4U,rZ; mtspr IBAT4L,rZ
+    std::uint32_t patched[2] = {};  // mtspr IBAT4L,rL; mtspr IBAT4U,rU
+};
+
+struct Mem2CodeScan {
+    Mem2Code verdict = Mem2Code::Unknown;
+    std::vector<Mem2CodeSite> sites;  // DataOnly: every set-up's pair
+    std::uint32_t odd_at = 0;         // Unknown: the DBAT4L write whose set-up isn't in either shape, 0: none found
+};
+
+Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text);
 
 }  // namespace riftwii

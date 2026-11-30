@@ -2612,6 +2612,52 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
 
+    // 2b. Whether the game runs code from MEM2 (riftwii/padplace.hpp). A
+    //     2009+ SDK keeps MEM2 for data only: its set-ups are rewritten at
+    //     install to map it for code too, as the older SDKs do. A set-up of
+    //     another shape, or a pack's patch on one, keeps the blob in MEM1 as
+    //     before the move (at MEM2's top, where MEM1 is the game's, the
+    //     adapter goes off instead).
+    out.mem2_code_sites.clear();
+    if (out.place == PadPlace::Mem2 || out.place == PadPlace::Mem2Top) {
+        const Mem2CodeScan scan = scan_mem2_code(text);
+        char reason[160] = "";
+        if (scan.verdict == Mem2Code::DataOnly) {
+            for (const Mem2CodeSite& site : scan.sites) {
+                for (const MemoryPatch& p : patches) {
+                    if (reason[0] == '\0' && overlaps(p, site.at, 8))
+                        std::snprintf(reason, sizeof(reason),
+                                      "a pack's memory patch (0x%08x) is on the game's MEM2 set-up at 0x%08x",
+                                      static_cast<unsigned>(p.offset), static_cast<unsigned>(site.at));
+                }
+            }
+        } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0) {
+            std::snprintf(reason, sizeof(reason),
+                          "the game's MEM2 set-up at 0x%08x isn't in a shape RiftWii knows, so it may keep MEM2 "
+                          "for data only",
+                          static_cast<unsigned>(scan.odd_at));
+        } else if (scan.verdict == Mem2Code::Unknown) {
+            std::snprintf(reason, sizeof(reason), "the game's MEM2 set-up wasn't found");
+        }
+        if (reason[0] == '\0') {
+            out.mem2_code_sites = scan.sites;
+            if (scan.verdict == Mem2Code::DataOnly)
+                logf("GameCube adapter: the game keeps MEM2 for data only (a 2009 or later SDK); its %u MEM2 "
+                     "set-up(s) will map it for code too, as older games' do\n",
+                     static_cast<unsigned>(scan.sites.size()));
+        } else if (out.place == PadPlace::Mem2) {
+            logf("GameCube adapter: its code in MEM1 below the arena's top, as before: %s\n", reason);
+            out.place = PadPlace::Mem1;
+        } else if (scan.verdict == Mem2Code::DataOnly) {
+            why = std::string("no room for its code: the game keeps MEM2 for data only, and ") + reason;
+            close_pad_handles(out);
+            return false;
+        } else {
+            // At MEM2's top as always (code builds, Resident Evil 4).
+            logf("GameCube adapter: at MEM2's top as before, although %s\n", reason);
+        }
+    }
+
     // 3. Memory (riftwii/padplace.hpp): the blob and then its state at the
     //    bottom of the MEM2 arena, reached through veneers just below the
     //    MEM1 arena's top; on the MEM1 fallback the blob below the MEM1
@@ -2908,6 +2954,32 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
         return false;
     }
+    // MEM2 mapped for code in a game whose SDK keeps it for data only
+    // (plan_pad_hook found the set-ups): checked again now the patches and
+    // cheats are in, then rewritten, before anything branches into MEM2. A
+    // set-up changed since can't be trusted, and the blob is already placed
+    // in MEM2, so the adapter stays off rather than crash the game.
+    for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        const auto* now = reinterpret_cast<const std::uint32_t*>(site.at);
+        if (now[0] != site.original[0] || now[1] != site.original[1]) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf),
+                          "the game's MEM2 set-up at 0x%08x changed after the patches and codes, so MEM2 can't be "
+                          "mapped for its code",
+                          static_cast<unsigned>(site.at));
+            why = buf;
+            hook.active = false;
+            close_pad_handles(hook);
+            return false;
+        }
+    }
+    for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        store_words(site.at, site.patched, 2);
+        sync_code(site.at, 8);
+    }
+    if (!hook.mem2_code_sites.empty())
+        logf("GameCube adapter: the game's %u MEM2 set-up(s) now map MEM2 for code too\n",
+             static_cast<unsigned>(hook.mem2_code_sites.size()));
     const int kind = kind_of(hook);
     const rt_pad_header& h = header(kind);
     // The screen-dimming reset, checked again in place now the patches and
