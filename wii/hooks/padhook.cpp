@@ -1898,9 +1898,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         logf("GameCube adapter: %s and no PADRead: the stand-in goes in without GameCube rumble\n", error.c_str());
         pad.control_motor = 0;
     }
-    // Classic Controllers as GameCube controllers feed the game's PADRead:
-    // a game with none has nothing for them to feed (#658).
-    if (pad.read == 0 && (!standin || out.standin_gamecube)) {
+    if (pad.read == 0 && !standin) {
         why = "this game has no GameCube controller support (no PADRead)";
         return false;
     }
@@ -1918,8 +1916,9 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         std::vector<CodeRange> view;
         pad.idle_reset =
             code_with_patches(text, patched, view) ? find_wii_remote_idle_reset(view, find_wpad_probe(view)) : 0;
-        logf("GameCube adapter: no PADRead in this game; the hook reads the GameCube controllers itself for "
-             "their stand-in, on the adapter and on the Wii's own ports\n");
+        if (!out.standin_gamecube)
+            logf("GameCube adapter: no PADRead in this game; the hook reads the GameCube controllers itself for "
+                 "their stand-in, on the adapter and on the Wii's own ports\n");
     }
     out.read = pad.read;
     out.read_in_patch = from_patch;
@@ -2008,6 +2007,14 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         written_held = try_reserve(written, all_spans.size());
         if (written_held)
             for (const auto& span : all_spans) written.push_back({span.first, span.second.data(), span.second.size()});
+    }
+    // Classic Controllers as GameCube controllers feed the game's PADRead,
+    // its own or one a pack's search patch adds (found just above, so a
+    // pack's still gets USB controllers and the adapter; CodeRabbit CLI):
+    // with neither there is nothing for them to feed (#658).
+    if (out.standin_gamecube && pad.read == 0) {
+        why = "this game has no GameCube controller support (no PADRead)";
+        return false;
     }
     // The screen-dimming reset, as all the pack's writes leave it
     // (CodeRabbit on #651). A ports' reset is checked with the 16 bytes
