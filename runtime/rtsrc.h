@@ -80,11 +80,12 @@ void rtsrc_latest(const struct rtsrc* s, uint32_t port, struct rtsrc_sample* out
  * game's own KPAD reads (rtsrc_classic_decode), and given to the game's
  * PADRead, as the adapter's controllers are. */
 
-/* A sample as a GameCube controller's PADStatus (12 bytes, no error): the
- * inverse of rtsrc_decode, so a sample read back is the one given (within
- * a step of the stick's range). The analog L and R are at least a full
- * press while their click is held (a Classic Controller Pro has the click
- * alone). */
+/* A sample as a GameCube controller's PADStatus (12 bytes, no error), from
+ * its buttons and axes (its `trigger` bytes aren't read): read back with
+ * rtsrc_decode, its buttons and axes are the ones given (within a step of
+ * the stick's range). The analog L and R are written over rthome's range (a
+ * full press at 180), and at least a full press while their click is held
+ * (a Classic Controller Pro has the click alone). */
 void rtsrc_encode(const struct rtsrc_sample* sample, uint8_t* status);
 
 /* A KPAD float (its bits, as the status holds them) as a numerator over

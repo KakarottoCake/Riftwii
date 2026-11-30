@@ -1383,8 +1383,7 @@ static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32
          * (pad_classic_homes), so its stand-in carries the port the
          * Classic Controller plays in after this read, not one a GameCube
          * controller has just taken. */
-        if ((hold & ~w->classic.hold[chan] & RTHOME_CL_HOME) && pad_classic_hidden(c, w, chan))
-            w->classic.home |= 1u << chan;
+        if (hold & ~w->classic.hold[chan] & RTHOME_CL_HOME) w->classic.home |= 1u << chan;
         w->classic.hold[chan] = hold;
         if (w->classic_set_format != 0 && rtsrc_classic_format_for(w->classic.format[chan]) != RTSRC_NO_FORMAT)
             w->classic.due |= 1u << chan;
@@ -1399,11 +1398,21 @@ static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32
 static void pad_classic_homes(struct rt_pad_context* c, struct rtgcwii* w, uint32_t t) {
     uint32_t chan;
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
-        if ((w->classic.home >> chan) & 1u) pad_classic_home(c, w, chan, t);
+        /* Hidden as the ports now stand (playing this read). */
+        if (((w->classic.home >> chan) & 1u) && pad_classic_hidden(c, w, chan)) pad_classic_home(c, w, chan, t);
         if (pad_classic_home_up(c, w, chan) && w->classic.port[chan] != 0) c->home.port = w->classic.port[chan] - 1u;
     }
     w->classic.home = 0;
     if (c->home.phase == RTHOME_IDLE || c->home.phase == RTHOME_DONE) w->classic.home_by = 0;
+}
+
+/* After the HOME check (keep_pad): the HOME Menu's stand-in of a Classic
+ * Controller that filled no port this read sees nothing pressed. */
+static void pad_classic_home_lost(struct rt_pad_context* c, const struct rtgcwii* w) {
+    uint32_t chan, k;
+    for (chan = 0; chan < RTSRC_PORTS; ++chan)
+        if (pad_classic_home_up(c, w, chan) && !((w->classic.playing >> chan) & 1u))
+            for (k = 0; k < sizeof(c->home.pad); ++k) c->home.pad[k] = 0;
 }
 
 /* The port whose status the HOME Menu's stand-in is to see with Start held
@@ -1422,6 +1431,9 @@ static uint32_t pad_classic_home_start(const struct rt_pad_context* c, const str
         if (!pad_classic_home_up(c, w, chan) || !((w->classic.playing >> chan) & 1u)) continue;
         if (!(w->classic.hold[chan] & RTHOME_CL_HOME) || port >= RTSRC_PORTS || w->classic.port[chan] != port + 1u)
             continue;
+        /* A HOME from a sample past its grace (reports lost since) isn't
+         * held any more: the port shows nothing pressed then. */
+        if (now() - (w->classic.seen[chan] & ~1u) >= PAD_CLASSIC_GRACE_MS * c->ticks_per_ms) continue;
         own = status + port * RTSRC_PAD_BYTES;
         buttons = ((uint32_t)own[0] << 8) | own[1];
         if (((buttons | RTSRC_START) & RTSRC_COMBO) == RTSRC_COMBO) continue;
@@ -1525,12 +1537,14 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
     msr = interrupts_off();
     classic = ((w->classic.present >> chan) & 1u) && !pad_classic_menu_runs(c, now());
     if (classic && rtsrc_classic_format_for(format) != RTSRC_NO_FORMAT) format = rtsrc_classic_format_for(format);
-    /* A format without the Classic Controller's data (the HOME Menu's own,
-     * while it runs) is noted, so the polls ask for its own again after.
-     * One with it isn't: WPAD may refuse the game's call (busy), and the
-     * last one noted stays the one the polls go by (CodeRabbit CLI). */
-    if (rtsrc_classic_format_for(format) != RTSRC_NO_FORMAT)
-        ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic.format[chan] = (uint8_t)format;
+    /* Noted as the one the channel reports in from now on, and any ask of
+     * ours due there dropped: the game's own (with the camera, say) stands
+     * rather than ours overriding it (CodeRabbit CLI). One without the
+     * Classic Controller's data (the HOME Menu's own, while it runs) has the
+     * polls ask for its own again after. Where WPAD refuses the game's call
+     * (busy), the game's next KPAD read notes what the reports show. */
+    ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic.format[chan] = (uint8_t)format;
+    ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic.due &= ~(1u << chan);
     interrupts_restore(msr);
     return format;
 }
@@ -2562,6 +2576,10 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
         pad_leave_check(c, status, t);
         /* The game's own byte back (+ or - held with HOME is its Start). */
         if (start_port < RTSRC_PORTS) status[start_port * RTSRC_PAD_BYTES] = game_byte;
+        /* A Classic Controller whose HOME Menu is up but which plays in no
+         * port now (a GameCube controller took its, none free): the menu
+         * gets nothing pressed, not that GameCube controller's buttons. */
+        if (c->gcwii) pad_classic_home_lost(c, (const struct rtgcwii*)(uintptr_t)c->gcwii);
     }
 #else
     pad_leave_check(c, status, t);
