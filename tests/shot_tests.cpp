@@ -551,6 +551,23 @@ void test_wide() {
         EXPECT_EQ(rgba[853 * 4], 0);
         EXPECT_EQ(rgba[854 * 4], 255);  // row 1
     }
+
+    // The largest picture a shot holds, widened, with only the encoder's
+    // own work area (as the menu passes it): 960x576.
+    Bytes big(std::size_t(riftwii::kShotMaxWidth) * 2 * riftwii::kShotMaxLines, 128);
+    std::vector<std::uint64_t> work((riftwii::PngWriter::work_bytes() + 7) / 8);
+    png.clear();
+    EXPECT_TRUE(riftwii::write_yuyv_png(big.data(), riftwii::kShotMaxWidth, riftwii::kShotMaxLines,
+                                        std::size_t(riftwii::kShotMaxWidth) * 2, false, true,
+                                        [](void* u, const std::uint8_t* d, std::size_t n) {
+                                            auto* o = static_cast<Bytes*>(u);
+                                            o->insert(o->end(), d, d + n);
+                                            return true;
+                                        },
+                                        &png, work.data()));
+    EXPECT_TRUE(riftwii::decode_png(png.data(), png.size(), TestInflate, 4096, rgba, w, h, error));
+    EXPECT_EQ(w, 960u);
+    EXPECT_EQ(h, 576u);
 }
 
 }  // namespace
