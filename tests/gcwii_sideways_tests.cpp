@@ -234,6 +234,23 @@ void TestPointerOnDemand() {
     rtgcwii_pads(&w, p.s, 61100);
     rtgcwii_sideways(&w, 0, 61100, &f);
     EXPECT_EQ(f.pointer_shown, 0);
+    // L still down as the camera comes back on (the combo's L+R, then R let
+    // go with the camera off): letting go of it turns nothing; it takes a
+    // new tap.
+    rtgcwii_camera(&w, 0, 0);
+    p.plug(0, kGcL | kGcR);
+    rtgcwii_pads(&w, p.s, 61110);
+    rtgcwii_sideways(&w, 0, 61110, &f);
+    p.plug(0, kGcL);
+    rtgcwii_pads(&w, p.s, 61120);
+    rtgcwii_sideways(&w, 0, 61120, &f);
+    rtgcwii_camera(&w, 0, 1);
+    rtgcwii_pads(&w, p.s, 61130);
+    rtgcwii_sideways(&w, 0, 61130, &f);
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 61140);
+    rtgcwii_sideways(&w, 0, 61140, &f);
+    EXPECT_EQ(f.pointer_shown, 0);
     // On, then the controller unplugged and back: off again.
     p.plug(0, kGcL);
     rtgcwii_pads(&w, p.s, 61200);

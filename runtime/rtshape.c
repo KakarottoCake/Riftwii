@@ -174,9 +174,13 @@ static void rtshape_pointing_step(struct rtshape* sh, uint32_t i, const struct r
  * past a third) tapped alone turns it on or off as it is let go. Anything
  * else pressed while L is down (the GameCube combo: L, R, Z and Start)
  * leaves it as it was. */
+static int rtshape_l_down(const struct rtsrc_sample* s) {
+    return (s->buttons & RTSRC_L) || s->trigger[0] >= RTSHAPE_TRIGGER_ON;
+}
+
 static void rtshape_pointer_switch(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s) {
     const uint32_t bit = 1u << i;
-    const int l = (s->buttons & RTSRC_L) || s->trigger[0] >= RTSHAPE_TRIGGER_ON;
+    const int l = rtshape_l_down(s);
     const int other = (s->buttons & ~RTSRC_L) != 0 || s->trigger[1] >= RTSHAPE_TRIGGER_ON;
     if (l) {
         if (!(sh->pointer_l & bit)) {
@@ -207,10 +211,17 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
     rtshape_count_shake(sh, i, shaking, now);
     if (!((sh->camera >> i) & 1u)) {
         /* Camera off: L's tap counts for nothing (no half-pressed switch
-         * waits for the camera), and an old C-stick move's mark still
-         * expires, so it can't read as recent once the time base wraps and
-         * show the pointer when the camera comes back on (CodeRabbit CLI). */
-        sh->pointer_l &= ~(1u << i);
+         * waits for the camera; an L still down when it comes back on
+         * counts only once let go and pressed again, CodeRabbit on #651),
+         * and an old C-stick move's mark still expires, so it can't read as
+         * recent once the time base wraps and show the pointer when the
+         * camera comes back on (CodeRabbit CLI). */
+        if (rtshape_l_down(s)) {
+            sh->pointer_l |= 1u << i;
+            sh->pointer_l_spoiled |= 1u << i;
+        } else {
+            sh->pointer_l &= ~(1u << i);
+        }
         if (sh->pointer_moved[i] != 0 && rtshape_elapsed(now, sh->pointer_moved[i]) >= sh->pointer_show)
             sh->pointer_moved[i] = 0;
         return;
