@@ -1460,10 +1460,13 @@ static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
         }
         interrupts_restore(msr);
         if (ask == RTSRC_NO_FORMAT) continue;
-        /* Noted only once WPAD took it (busy: the next poll asks again). */
-        if (((int32_t(*)(int32_t, uint32_t))(uintptr_t)w->classic_set_format)((int32_t)chan, ask) != 0) continue;
+        /* The call goes through the game's WPADSetDataFormat, hooked
+         * (pad_on_format_ask notes the format there): refused (busy), the
+         * channel is noted as not reporting it yet, so the next poll asks
+         * again (CodeRabbit CLI). */
+        if (((int32_t(*)(int32_t, uint32_t))(uintptr_t)w->classic_set_format)((int32_t)chan, ask) == 0) continue;
         msr = interrupts_off();
-        w->classic.format[chan] = (uint8_t)ask;
+        w->classic.format[chan] = 0;
         interrupts_restore(msr);
     }
 }

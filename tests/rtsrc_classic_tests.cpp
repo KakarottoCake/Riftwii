@@ -270,6 +270,33 @@ void TestPortsInChannelOrder() {
     EXPECT_EQ(back.buttons(2), static_cast<std::uint32_t>(RTSRC_Y));
 }
 
+void TestAbsentPortReclaimed() {
+    // Wii Remote 1's Classic Controller holds port 1, then is taken off;
+    // with GameCube controllers in ports 2 to 4, Wii Remote 2's takes port 1
+    // rather than wait for ever, and Wii Remote 1's, put back, finds none
+    // free (CodeRabbit CLI).
+    rtsrc_classic c = fresh();
+    const rtsrc_sample a = classic(RTHOME_CL_A, rest());
+    const rtsrc_sample b = classic(RTHOME_CL_B, rest());
+    rtsrc_classic_read(&c, 0, 1, &a, 10);
+    Ports first;
+    EXPECT_EQ(rtsrc_classic_fill(&c, first.b, kGrace, 20), 1u);
+    EXPECT_EQ(rtsrc_classic_read(&c, 0, -1, nullptr, 30), RTSRC_GONE);
+    rtsrc_classic_read(&c, 1, 1, &b, 40);
+    Ports three;
+    for (std::uint32_t p = 1; p < RTSRC_PORTS; ++p) three.port(p)[RTSRC_PAD_ERR] = 0;
+    EXPECT_EQ(rtsrc_classic_fill(&c, three.b, kGrace, 50), 1u);
+    EXPECT_EQ(three.buttons(0), static_cast<std::uint32_t>(RTSRC_B));
+    EXPECT_EQ(c.port[1], 1u);
+    EXPECT_EQ(c.port[0], 0u);
+    rtsrc_classic_read(&c, 0, 1, &a, 60);
+    Ports again;
+    for (std::uint32_t p = 1; p < RTSRC_PORTS; ++p) again.port(p)[RTSRC_PAD_ERR] = 0;
+    EXPECT_EQ(rtsrc_classic_fill(&c, again.b, kGrace, 70), 1u);
+    EXPECT_EQ(again.buttons(0), static_cast<std::uint32_t>(RTSRC_B));
+    EXPECT_EQ(c.playing, 2u);
+}
+
 void TestNoFreePort() {
     rtsrc_classic c = fresh();
     const rtsrc_sample a = classic(RTHOME_CL_A, rest());
@@ -508,6 +535,7 @@ int main() {
     TestPlaysBesideAGameCubeController();
     TestAdapterAfterClassic();
     TestPortsInChannelOrder();
+    TestAbsentPortReclaimed();
     TestNoFreePort();
     TestNoCombo();
     TestHomeAsk();
