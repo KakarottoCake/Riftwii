@@ -32,8 +32,12 @@
 // keeps the blob below the MEM1 arena's top instead, as before the move.
 // A game built with a 2009 or later SDK maps MEM2 for data only (its
 // start-up clears IBAT4): its MEM2 set-ups are rewritten to map MEM2 for code
-// too, as the older SDKs do (riftwii/padplace.hpp, scan_mem2_code); one in a
-// shape this doesn't know, or a pack's patch on one, keeps the blob in MEM1.
+// too, as the older SDKs do (riftwii/padplace.hpp, scan_mem2_code). Found
+// while planning, a set-up in a shape this doesn't know, or a pack's patch
+// on one, keeps the blob in MEM1 (at MEM2's top, which has no MEM1 to fall
+// back to, the adapter goes off instead where it would need the rewrite).
+// Found changed at install, after the patches and codes have run, a set-up
+// turns the adapter off: the blob is in MEM2 by then.
 //
 // A code build (Project+, PMEX Remix) sizes Brawl's heaps to all of MEM1
 // and reads its MEM2 data at fixed addresses from the arena's start, and a
@@ -123,7 +127,7 @@ struct PadHook {
     bool hid_dormant = false;        // a code build with only Xbox 360 pads: the /dev/usb/hid list owner lies dormant
     std::uint32_t new_arena1_hi = 0; // the veneers in MEM2, code_base in MEM1 (unchanged at MEM2's top)
     std::uint32_t new_arena2_lo = 0; // the end of the state (unchanged at MEM2's top)
-    std::uint32_t veneer = 0;        // in MEM2: the first veneer's address in MEM1, else 0
+    std::uint32_t veneer = 0;        // the first veneer: below the MEM1 arena's top (MEM2), in low MEM1 (MEM2's top), 0 in MEM1
     std::uint32_t new_arena2_hi = 0; // at MEM2's top: the MEM2 arena's new end (== code_base), else 0
     std::int32_t fd = -1;            // /dev/usb/hid
     std::uint32_t version = 0;       // 4 or 5

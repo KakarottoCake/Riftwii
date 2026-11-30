@@ -1461,8 +1461,10 @@ struct GameExtras {
         if (pad.active) {
             out.push_back(MemoryRegion{pad.code_base, pad.code_bytes});
             if (with_state) out.push_back(MemoryRegion{pad.state_base, pad.state_bytes});
-            // In MEM2 its veneers at the MEM1 arena's top are code too.
+            // Its veneers are code too: at the MEM1 arena's top in MEM2, in
+            // low memory at MEM2's top (CodeRabbit on fork #28).
             if (pad.place == PadPlace::Mem2) out.push_back(MemoryRegion{pad.veneer, kPadVeneerRoom});
+            if (pad.place == PadPlace::Mem2Top) out.push_back(MemoryRegion{pad.veneer, kPadVeneerBytes});
         }
         if (shot.active) {
             out.push_back(MemoryRegion{shot.code_base, shot.code_bytes});
