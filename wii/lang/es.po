@@ -3777,23 +3777,11 @@ msgstr "Devuelve las opciones de este juego a las de Ajustes."
 msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
 msgstr "Muestra las opciones que casi nadie necesita: el cIOS, los arreglos de región y la velocidad de carga. Las que cambiaste siempre se muestran."
 
-msgid "Settings show each value and what it does"
-msgstr "Ajustes muestra cada valor y qué hace"
+msgid "GameCube controllers play Wii games"
+msgstr "Los mandos de GameCube juegan a juegos de Wii"
 
-msgid "Search all settings"
-msgstr "Buscar en todos los ajustes"
-
-msgid "Get more mods and Get a save"
-msgstr "Obtener más mods y Obtener una partida"
-
-msgid "Miis in Manage emulated NAND"
-msgstr "Miis en Gestionar NAND emulada"
-
-msgid "F-Zero GX and the Zelda disc start"
-msgstr "F-Zero GX y el disco de Zelda arrancan"
-
-msgid "LEGO games get the adapter back"
-msgstr "Los juegos LEGO recuperan el adaptador"
+msgid "Options > Controllers act as"
+msgstr "Opciones > Los mandos actúan como"
 
 msgid "Channel background"
 msgstr "Fondo de los canales"

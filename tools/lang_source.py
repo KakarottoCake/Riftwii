@@ -7523,30 +7523,18 @@ FR.update({
     'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': "Affiche les options dont presque personne n'a besoin : le cIOS, les corrections de région et la vitesse de chargement. Celles que vous avez changées restent affichées.",
 })
 
-# What's new in 2611-268.
+# What's new in 2611-361.
 T.update({
-    'Settings show each value and what it does': ('Ajustes muestra cada valor y qué hace', '設定で値と内容がわかるように', 'Configurações mostram cada valor e o que faz', 'Le impostazioni mostrano valore e funzione'),
-    'Search all settings': ('Buscar en todos los ajustes', '設定を検索', 'Buscar em todas as configurações', 'Cerca in tutte le impostazioni'),
-    'Get more mods and Get a save': ('Obtener más mods y Obtener una partida', 'MODとセーブデータをダウンロード', 'Obter mais mods e Obter um save', 'Altre mod e Scarica un salvataggio'),
-    'Miis in Manage emulated NAND': ('Miis en Gestionar NAND emulada', '仮想NANDの管理でMiiを管理', 'Miis em Gerenciar NAND emulada', 'Mii in Gestisci NAND emulata'),
-    'F-Zero GX and the Zelda disc start': ('F-Zero GX y el disco de Zelda arrancan', 'F-Zero GXとゼルダのディスクが起動', 'F-Zero GX e o disco de Zelda iniciam', 'F-Zero GX e il disco di Zelda partono'),
-    'LEGO games get the adapter back': ('Los juegos LEGO recuperan el adaptador', 'LEGOゲームでアダプターが使える', 'Jogos LEGO voltam a usar o adaptador', "I giochi LEGO riavranno l'adattatore"),
+    'GameCube controllers play Wii games': ('Los mandos de GameCube juegan a juegos de Wii', 'ゲームキューブコントローラでWiiのゲームを遊べる', 'Controles de GameCube jogam jogos de Wii', 'I controller GameCube giocano ai giochi Wii'),
+    'Options > Controllers act as': ('Opciones > Los mandos actúan como', 'オプション > コントローラーの役割', 'Opções > Os controles agem como', 'Opzioni > I controller fanno da'),
 })
 KO.update({
-    'Settings show each value and what it does': '설정에 값과 설명 표시',
-    'Search all settings': '모든 설정 검색',
-    'Get more mods and Get a save': '모드 더 받기와 세이브 받기',
-    'Miis in Manage emulated NAND': '가상 NAND 관리에서 Mii 관리',
-    'F-Zero GX and the Zelda disc start': 'F-Zero GX와 젤다 디스크 실행',
-    'LEGO games get the adapter back': 'LEGO 게임에서 어댑터 다시 사용',
+    'GameCube controllers play Wii games': '게임큐브 컨트롤러로 Wii 게임 플레이',
+    'Options > Controllers act as': '옵션 > 컨트롤러 역할',
 })
 FR.update({
-    'Settings show each value and what it does': 'Les réglages montrent leur valeur et leur rôle',
-    'Search all settings': 'Rechercher dans tous les réglages',
-    'Get more mods and Get a save': 'Obtenir des mods et une sauvegarde',
-    'Miis in Manage emulated NAND': 'Les Mii dans Gérer la NAND émulée',
-    'F-Zero GX and the Zelda disc start': 'F-Zero GX et le disque Zelda démarrent',
-    'LEGO games get the adapter back': "Les jeux LEGO retrouvent l'adaptateur",
+    'GameCube controllers play Wii games': 'Les manettes GameCube jouent aux jeux Wii',
+    'Options > Controllers act as': 'Options > Les manettes jouent comme',
 })
 
 def escape(s):

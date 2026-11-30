@@ -33,62 +33,40 @@ release, then delete the line below: the workflow refuses notes that still
 have it, or that haven't changed since the last release's tag.
 
 -->
-**RiftWii {{VERSION}}.** Settings is easier to read and search, and a game's Mods and Saves pages can download mods and saves. Every RiftWii offers this update by itself (Settings > Check for a new version).
+**RiftWii {{VERSION}}.** GameCube controllers can now play Wii games that want a Wii controller. Every RiftWii offers this update by itself (Settings > Check for a new version).
 
-It replaces 2611-268, which was taken down the same day: on a real Wii it refused to start every game ("RiftWii's memory was damaged"). The change behind that is out of this release.
+![A game's Options: the new Controllers act as row]({{SCREENSHOTS}}2611-361-controllers-act-as.png)
 
-![A Settings page: each setting's value, a line on what it does, and when it takes effect]({{SCREENSHOTS}}2611-268-settings.png)
+![The choices: Classic Controller, Wii Remote + Nunchuk, Sideways Wii Remote, Pointing Wii Remote]({{SCREENSHOTS}}2611-361-controllers-choices.png)
 
 ## What changed
 
-### Settings
-- **Every setting shows its value and says what it does.** Under each one is a short line in plain words, and a tag says when a change takes effect: *Next game* or *After a restart* (no tag: at once).
-- **A on a setting with several choices opens a list** of them, with the one in use marked. The arrows still step through them.
-- **On/off settings are switches, and things that do something are buttons** (Import, Test, Rescan...).
-- **Search every setting** with the new search button beside the version (or press 1, or Y on a Classic or GameCube controller). Accented letters count as plain ones, so *ecran* finds *écran*.
-- **Show advanced settings**, at the end of a page, hides what most players never need (cIOS, the copy of the Wii's memory, debugging, network packs). Search always finds them.
-- **A game's own settings (Options on its page) work the same way.** Its cIOS, region fixes, loading speed and memory row sit behind the same switch, unless you changed one.
-- Long setting names no longer get cut off beside short values (Drives' *Games on the SD card*).
-
-![Search finds a setting in any section]({{SCREENSHOTS}}2611-268-settings-search.png)
-
-![A game's own settings]({{SCREENSHOTS}}2611-268-game-options.png)
-
-### Mods and saves
-- **Get more mods** on a Wii game's Mods page downloads Riivolution mods from GameBanana, and RiftWii's own copies of Luma's Workshop mods, with icons and full names. A mod already on the card asks before it's replaced.
-- **Get a save** on a game's Saves page downloads a save from GameBanana: a Wii save goes into the game's SD or emulated NAND save folder, a GameCube save onto its RiftWii memory card, each with a backup of what it replaces.
-
-![Get more mods on a game's Mods page]({{SCREENSHOTS}}2611-268-get-more-mods.png)
-
-![Get a save on a game's Saves page]({{SCREENSHOTS}}2611-268-get-a-save.png)
-
-### Miis and the emulated NAND
-- **Manage emulated NAND > Miis** shows the Wii's Miis and the emulated NAND's side by side, A to Z. Copy one either way (it asks first), take one out of the emulated NAND, or Copy all.
-- **Install WAD files** moved into Manage emulated NAND, and its lists are A to Z.
-
-### Games
-- **F-Zero GX (USA)** gets past its save page: it restarts itself after making the save, and RiftWii now lets that restart run.
-- **The Zelda: Ocarina of Time / Master Quest disc** starts the game you pick on its menu, and bonus discs with many demos (Mario Kart: Double Dash!! bonus disc, demo discs) can start all of them.
-- **LEGO Batman and both LEGO Indiana Jones games** get the GameCube adapter, screenshots, crash recording and cheats back.
-- After an IOS reload, RiftWii waits until the console's second memory answers before going on.
-
-### Menu
-- **Home's Layout button also sets Home's order.**
-- **Japanese text wraps at better places**, and chooser names shrink to fit.
-- Buttons that open another page end in ">", the hints along the bottom are no longer pressable, theme names show whole, and the Rift Store lists RiftWii itself.
-- The controllers' in-game code now comes as an add-on (the pads plugin), loaded only when a game needs it. Keep the plugins folder when you update; the update does this for you.
+### GameCube controllers in Wii games
+- **Turn it on with Controllers act as on a game's page > Options, under Other.** The choice is kept for each game.
+- **Four choices: Classic Controller, Wii Remote + Nunchuk, Sideways Wii Remote, Pointing Wii Remote.** Pick the one the game itself is played with, as listed on the box or on the game's About tile.
+- **Default changes nothing.** If a pack you turned on asks for one of the choices, Default follows it and the row says so, for example Default (Classic). A choice you make always wins over what a pack asks for.
+- **Works on the GameCube controller adapter and on a Wii's own GameCube ports.** Port 1 plays as Wii Remote 1, port 2 as Wii Remote 2, and so on.
+- **Hold L + R + Z + Start for two seconds to open the game's HOME Menu.** Where the game has none, the same hold goes back to RiftWii instead.
+- **A real Wii Remote that's turned on takes over its player.** The GameCube controller gets the player back when the Wii Remote is turned off.
+- **Swings, punches, throws and other motion-heavy moves need a controls pack.** The shake button gives a short, steady shake, which covers most shake-to-do moves but not gestures that each game reads in its own way.
+- **What each button does, and how each game plays.** The buttons for each choice are in the [controller guide](https://github.com/KakarottoCake/Riftwii/blob/main/docs/CONTROLLER_OVERRIDE.md), and how each game plays is in the [games table](https://github.com/KakarottoCake/Riftwii/blob/main/docs/CONTROLLER_OVERRIDE_GAMES.md). Most games were checked in Dolphin and some on a Wii U in Wii mode with the GameCube adapter. It hasn't been tried on a Wii's own GameCube ports yet.
+- **Thanks to grantendo.**
 
 ## What to test
 
-1. **If you had 2611-268:** does a game start again? Try a Wii game from disc, USB and SD, and a GameCube game.
-2. **Settings**: change a few settings, open a choice's list with A, try Search and Show advanced settings, in 4:3 and 16:9.
-3. **Get more mods** and **Get a save** on a real Wii: does the list load, and does a download install?
-4. **Manage emulated NAND > Miis**: copy a Mii each way.
-5. **F-Zero GX (USA)**: make a save, then play. **The Zelda OoT / Master Quest disc**: pick each game on its menu.
+1. **Pick a choice for a game from the table and play.** Use the choice the game itself is played with, with a GameCube controller and no Wii Remote.
+2. **Hold L + R + Z + Start for two seconds.** Check it opens the game's HOME Menu, or goes back to RiftWii where it has none.
+3. **Turn on a real Wii Remote for the same player, then turn it off.** Check it takes over, and the GameCube controller gets the player back.
+4. **If you have a Wii with GameCube ports, play on them.** Most checks so far were in Dolphin or on a Wii U with the adapter.
+5. **Anything that doesn't work: send a problem report.** Say the game, the choice picked, and what happened.
 
 ## Known issues
 
-- **The Zelda OoT / Master Quest disc**: picking a game went black in one Dolphin setup today, on this build and on the one before. It worked when the fix was made. A problem report from a real Wii helps.
+- **No crash log for a game while a Controllers act as choice is picked.** Set it back to Default to get one, as the guide says.
+- **Super Monkey Ball: Banana Blitz and WarioWare: Smooth Moves don't work with it yet.**
+- **Ghostbusters: The Video Game and 007: Quantum of Solace don't get it.** RiftWii keeps its controller code out of these games for now.
+- **Excite Truck freezes if L + R + Z + Start is held mid-race.** Hold it at the title screen instead, or quit the race from the game's pause menu first.
+- **The Zelda OoT / Master Quest disc**: picking a game went black in one Dolphin setup on 2611-270 and the build before it. It worked when the fix was made. A problem report from a real Wii helps.
 - **Get more mods, Get a save and Miis** were tried in Dolphin only.
 - **The way back from a WAD game or a game with emulated-NAND saves** hasn't been tried on a real Wii or vWii yet.
 - **The Rift Store** hasn't been tried on a real Wii yet: its downloads, a full SD card, and Stop while files are being put in place.

@@ -5408,12 +5408,8 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"Settings show each value and what it does",
-	"Search all settings",
-	"Get more mods and Get a save",
-	"Miis in Manage emulated NAND",
-	"F-Zero GX and the Zelda disc start",
-	"LEGO games get the adapter back",
+	"GameCube controllers play Wii games",
+	"Options > Controllers act as",
 };
 
 static std::string WhatsNewText()

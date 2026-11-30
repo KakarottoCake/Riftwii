@@ -3777,23 +3777,11 @@ msgstr "이 게임의 옵션을 설정 값으로 되돌립니다."
 msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
 msgstr "대부분 필요 없는 옵션을 표시합니다: cIOS, 지역 수정, 읽기 속도. 바꾼 옵션은 항상 표시됩니다."
 
-msgid "Settings show each value and what it does"
-msgstr "설정에 값과 설명 표시"
+msgid "GameCube controllers play Wii games"
+msgstr "게임큐브 컨트롤러로 Wii 게임 플레이"
 
-msgid "Search all settings"
-msgstr "모든 설정 검색"
-
-msgid "Get more mods and Get a save"
-msgstr "모드 더 받기와 세이브 받기"
-
-msgid "Miis in Manage emulated NAND"
-msgstr "가상 NAND 관리에서 Mii 관리"
-
-msgid "F-Zero GX and the Zelda disc start"
-msgstr "F-Zero GX와 젤다 디스크 실행"
-
-msgid "LEGO games get the adapter back"
-msgstr "LEGO 게임에서 어댑터 다시 사용"
+msgid "Options > Controllers act as"
+msgstr "옵션 > 컨트롤러 역할"
 
 msgid "Channel background"
 msgstr "채널 배경"
