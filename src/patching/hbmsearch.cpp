@@ -268,7 +268,11 @@ std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
             // request's own fields): a prologue saving the same registers
             // before the copies doesn't count (CodeRabbit on #616).
             bool info_kept = false, callback_kept = false;
+            // r4 and r5 hold the arguments until something writes them: a
+            // `mr rX,r4` after that copies something else (JackW6809 on #651).
+            bool r4_live = true, r5_live = true;
             const std::size_t end = function_end(r.bytes, start, i);
+            if (lr_saved_before_frame(r.bytes, start)) continue;
             for (std::size_t k = start; k < end; ++k) {
                 const std::uint32_t insn = be32(r.bytes + 4 * k);
                 const std::int32_t value = simm(insn);
@@ -279,7 +283,8 @@ std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
                 command = command || (opcode(insn) == 7 && value == kCommandBytes);  // mulli
                 const bool mr = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 444 && (insn & 1u) == 0 &&
                                 ((insn >> 21) & 31u) == ((insn >> 11) & 31u);
-                const bool copy4 = mr && ((insn >> 21) & 31u) == 4, copy5 = mr && ((insn >> 21) & 31u) == 5;
+                const bool copy4 = r4_live && mr && ((insn >> 21) & 31u) == 4,
+                           copy5 = r5_live && mr && ((insn >> 21) & 31u) == 5;
                 // A copy written over after it was made (`li r27,0`) no
                 // longer holds the argument (CodeRabbit CLI, #616).
                 // A store made before that still counts, and an early
@@ -303,6 +308,8 @@ std::uint32_t find_wpad_get_info(const std::vector<CodeRange>& text) {
                     if (static_cast<int>(reg_d(insn)) == info_reg) info_kept = true;
                     if (static_cast<int>(reg_d(insn)) == callback_reg) callback_kept = true;
                 }
+                if (!restore && writes_register(insn, 4)) r4_live = false;
+                if (!restore && writes_register(insn, 5)) r5_live = false;
             }
             const bool keeps = info_kept && callback_kept;
             if (!(index && report && busy && command && keeps)) continue;
@@ -494,6 +501,15 @@ std::uint32_t find_wpad_get_info_later(const std::vector<CodeRange>& text, std::
             }
         }
         if (!table || target == 0) return;
+        // Two different busy-checked calls in a function that makes the
+        // table: not guessed, whether or not the last one's target is in
+        // the game's code (recorded before that check, so the answer
+        // doesn't depend on the order the functions come in; JackW6809 on
+        // #651).
+        if (several) {
+            two = true;
+            return;
+        }
         // The target is in the game's code, or it isn't a function to hook
         // (CodeRabbit CLI, #616).
         bool in_code = false;
