@@ -1353,6 +1353,9 @@ msgstr "Padrão: os controles de GameCube só funcionam nos jogos feitos para el
 msgid "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. The game doesn't see the Wii Remote it's plugged into, and its HOME opens the HOME Menu."
 msgstr "Cada Classic Controller joga como um controle de GameCube na primeira porta livre, para jogos que aceitam controles de GameCube mas não o Classic Controller. ZR e ZL são o Z, + e - são o Start. O jogo não vê o Wii Remote em que ele está conectado, e o HOME dele abre o menu HOME."
 
+msgid "A Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), as the first Wii Remote no GameCube controller uses."
+msgstr "Um Classic Controller joga do mesmo jeito (o analógico direito como o C-stick, - como -, HOME como HOME), como o primeiro Wii Remote que nenhum controle de GameCube usa."
+
 msgid "Wii Remote + Nunchuk"
 msgstr "Wii Remote + Nunchuk"
 

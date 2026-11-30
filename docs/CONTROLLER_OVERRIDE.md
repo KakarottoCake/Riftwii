@@ -2,7 +2,7 @@
 
 The controller override lets another controller stand in for a Wii controller, so a Wii game that wants a Wii Remote, a Nunchuk or a Classic Controller can be played without one. The game sees the Wii controller it expects; RiftWii fills it in from the controller in your hand.
 
-**Today it works with GameCube controllers**: on the Wii U's GameCube controller adapter (or a copy that works like it) and on a Wii's own GameCube ports. A USB controller RiftWii has a mapping for works too, as the GameCube controller it plays as. It also works the other way round: a real Classic Controller can play as a GameCube controller, for games that take GameCube controllers but not a Classic Controller (the **GameCube controller** choice, below). A Classic Controller standing in for a Wii Remote is planned to use the same setting; this page will grow with it.
+**Today it works with GameCube controllers**: on the Wii U's GameCube controller adapter (or a copy that works like it) and on a Wii's own GameCube ports. A USB controller RiftWii has a mapping for works too, as the GameCube controller it plays as. It also works the other way round: a real Classic Controller can play as a GameCube controller, for games that take GameCube controllers but not a Classic Controller (the **GameCube controller** choice, below). A real Classic Controller can also play as a Wii Remote, with the same Wii Remote choices (below).
 
 This page says what the override does, what it doesn't, and how to help test it. How each game does is in [CONTROLLER_OVERRIDE_GAMES.md](CONTROLLER_OVERRIDE_GAMES.md).
 
@@ -82,6 +82,14 @@ In every choice, holding **L + R + Z + Start** together for two seconds opens th
 The combo opens the HOME Menu without the adapter too, in a Wii game that reads the Wii's own GameCube ports itself (Mario Kart Wii, Super Smash Bros. Brawl), when a GameCube controller is plugged into one of those ports as the game starts. Plugging it in later, after the game has started, doesn't add the combo; a Wii U has no GameCube ports.
 
 A real Wii Remote that's turned on for the same player takes over from the GameCube controller, and the GameCube controller gets the player back when the Wii Remote is turned off.
+
+## Classic Controllers as Wii Remotes
+
+With **Wii Remote + Nunchuk**, **Sideways Wii Remote** or **Pointing Wii Remote** picked, each Classic Controller (or Classic Controller Pro) plays as that Wii controller too, for games that don't take a Classic Controller.
+
+- **The buttons** are where a GameCube controller's are in the tables above: a, b, x, y as A, B, X, Y; L and R as L and R; ZR and ZL as Z; + as Start; the left stick as the control stick and the right stick as the C-stick. On top of that, − is the Wii Remote's −, + its +, and HOME its HOME (it opens the game's HOME Menu; a Classic Controller has no L + R + Z + Start).
+- **Player numbers:** a GameCube controller keeps its port's number (port 1 is Wii Remote 1, and so on), since the port is yours to pick. Each Classic Controller plays as its own Wii Remote's number where that's free, otherwise as the first number no GameCube controller and no other Wii Remote uses. So with a GameCube controller in port 1 and a Classic Controller on the only Wii Remote, the GameCube controller is player 1 and the Classic Controller player 2.
+- **Only the Classic Controller counts:** the Wii Remote it's plugged into is just its link. Its own buttons, pointing and shaking don't reach the game, and the game doesn't see it as a controller of its own.
 
 ## Classic Controllers as GameCube controllers
 

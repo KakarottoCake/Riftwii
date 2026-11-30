@@ -3169,8 +3169,14 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // Classic Controllers as GameCube controllers (#658): the game's
         // WPADSetDataFormat, which the blob calls for a Classic Controller
         // reporting in a bare Wii Remote's format (rtsrc_classic_format).
-        state->classic_set_format = out.standin_gamecube ? out.wpad_set_format : 0u;
-        state->classic_wpad_read = out.standin_gamecube ? out.wpad_read : 0u;
+        // In the Wii Remote choices too, where they play as Wii Remotes:
+        // WPADRead there is hooked (its own report the game's), and the
+        // pad code reads them through its replay; 0 where it isn't hooked.
+        const bool classic_source = out.standin_gamecube ||
+                                    ((out.standin_nunchuk || out.standin_sideways || out.standin_pointing) &&
+                                     out.wpad_read != 0 && out.wpad_set_format != 0);
+        state->classic_set_format = classic_source ? out.wpad_set_format : 0u;
+        state->classic_wpad_read = classic_source ? out.wpad_read : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;

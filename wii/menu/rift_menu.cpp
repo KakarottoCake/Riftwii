@@ -10621,7 +10621,9 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 			: choice == "sideways"
 			? tr("Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.")
 			: tr("Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.");
-		return form + " " + tr("A code build doesn't use it.");
+		// Classic Controllers play the Wii Remote choices too (#658).
+		const std::string classic = choice == "classic" ? std::string() : " " + std::string(tr("A Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), as the first Wii Remote no GameCube controller uses."));
+		return form + classic + " " + tr("A code build doesn't use it.");
 	}
 	if (!fromPack.empty())
 		// Default, with a pack that asks for a form (riftwii-gc-controllers).

@@ -55,12 +55,14 @@ CAPS = {
     "padpn": 20 * KIB,   # 19,200
     "padc": 40 * KIB,    # 39,648
     "padac": 28 * KIB,   # 27,584
-    "padw": 46 * KIB,    # 45,248
-    "padaw": 34 * KIB,   # 33,216
-    "padsw": 46 * KIB,   # 45,632
-    "padasw": 34 * KIB,  # 33,568
-    "padpt": 46 * KIB,   # 45,536
-    "padapt": 34 * KIB,  # 33,504
+    # The Wii Remote choices, raised 30 Nov: they read Classic Controllers as
+    # Wii Remotes too (#658, Grant: grow these builds), about 3.4 KB each.
+    "padw": 49 * KIB,    # 48,704
+    "padaw": 37 * KIB,   # 36,672
+    "padsw": 49 * KIB,   # 49,088
+    "padasw": 38 * KIB,  # 37,024
+    "padpt": 49 * KIB,   # 48,992
+    "padapt": 38 * KIB,  # 36,960
     # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
     # reading the Classic Controllers from WPAD, their Wii Remotes hidden,
     # after five CodeRabbit CLI rounds (HOME, ports, data formats).
