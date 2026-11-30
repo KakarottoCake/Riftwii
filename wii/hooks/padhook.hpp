@@ -9,6 +9,7 @@
 
 #include "riftwii/dol.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/padplace.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/symsearch.hpp"
 #include "rtpadcal.h"
@@ -17,19 +18,25 @@
 // GameCube controller: the game's PADRead and PADControlMotor are hooked
 // (riftwii/symsearch.hpp finds them) and the adapter's controllers fill
 // the ports that have none plugged in, rumble included. The blob
-// (runtime/pad, embedded as riftwii_pad_bin) goes just below the MEM1
-// arena's top, below the resident runtime when there is one; the driver
-// state (runtime/rtgcad.h, buffers IOS reaches) at the MEM2 arena's
-// bottom, above the resident's data. The driver zeroes its state at the
-// game's first PADRead, so nothing is staged there. /dev/usb/hid is
-// opened here, after the last IOS reload, and handed to the game.
+// (runtime/pad, from the pads plugin) and its driver state (runtime/rtgcad.h,
+// buffers IOS reaches) go at the MEM2 arena's bottom, above the resident's
+// data, the blob first; its hooks reach it through veneers (kPadHookSites,
+// 16 bytes each) just below the MEM1 arena's top, below the resident runtime
+// when there is one: MEM2 is out of a relative branch's reach. Only those
+// 256 bytes come out of the game's MEM1 (riftwii/padplace.hpp). The driver
+// zeroes its state at the game's first PADRead. /dev/usb/hid is opened
+// here, after the last IOS reload, and handed to the game.
+//
+// A game that can't run code from MEM2 (game_runs_no_mem2_code), or a
+// launch with settings.txt debug_off = padmem2, or one with no room in MEM2,
+// keeps the blob below the MEM1 arena's top instead, as before the move.
 //
 // A code build (Project+, PMEX Remix) sizes Brawl's heaps to all of MEM1
-// and reads its MEM2 data at fixed addresses from the arena's start, so
+// and reads its MEM2 data at fixed addresses from the arena's start, and a
+// game that clears MEM1's top (Resident Evil 4) wipes what is there, so
 // there the blob and its state go together at the top of the MEM2 arena,
 // whose end comes down (as the virtual SD card and the crash recorder do),
-// and its hooks reach the blob through veneers in low MEM1 (kPadHookSites,
-// 16 bytes each): MEM2 is out of a relative branch's reach.
+// and the veneers are in low MEM1.
 //
 // The way back (#224): with OSReturnToMenu, OSSleepThread and the SDK's
 // IPC submit routine found and hooked, L, R, Z and Start held on a
@@ -67,11 +74,9 @@ namespace riftwii::wii {
 // Connects the shared pad driver's events to the game's saved controller log.
 void log_pad_diagnostics(std::uint32_t code_base, std::uint32_t print_entry);
 
-// The blob's hooks: PADRead, PADControlMotor, the IPC submit routine,
-// OSSleepThread, OSSuspendThread, the KPAD read, WPADProbe, HBMCalc,
-// HBMGetSelectBtnNum, KPADGetUnifiedWpadStatus and SIProbe (a code
-// build's veneers, one each).
-constexpr std::uint32_t kPadHookSites = 11;
+// The blob's hooks, one veneer each in MEM2: riftwii/padplace.hpp.
+using riftwii::kPadHookSites;
+using riftwii::PadPlace;
 
 struct PadHook {
     bool active = false;             // planned; install_pad_hook hooks it
@@ -93,7 +98,11 @@ struct PadHook {
     LateReturn motor_off_late[2];
     std::uint32_t idle_reset = 0;    // the screen-dimming reset PADRead calls, 0: adapter pads don't keep the screen lit
     std::uint32_t si_probe = 0;      // SIProbe, 0: not found (a game that asks it which ports have a controller sees none, #510)
-    std::uint32_t code_base = 0;     // the blob (MEM1)
+    // Where the blob goes: the launch's choice (choose_pad_place) going in,
+    // where plan_pad_hook put it coming out (MEM2 falls back to MEM1
+    // without room there).
+    PadPlace place = PadPlace::Mem1;
+    std::uint32_t code_base = 0;     // the blob (MEM2, or MEM1 on the fallback)
     std::uint32_t code_bytes = 0;
     std::uint32_t state_base = 0;    // the driver state (MEM2)
     std::uint32_t state_bytes = 0;
@@ -104,10 +113,10 @@ struct PadHook {
     std::uint32_t map_count = 0;     // the catalog's layouts the game keeps
     std::uint32_t map_bytes = 0;     // and their bytes (packed, #506)
     bool hid_dormant = false;        // a code build with only Xbox 360 pads: the /dev/usb/hid list owner lies dormant
-    std::uint32_t new_arena1_hi = 0; // == code_base (unchanged with a veneer)
-    std::uint32_t new_arena2_lo = 0; // the end of the state (unchanged with a veneer)
-    std::uint32_t veneer = 0;        // in MEM2: the two veneers' address in low MEM1, else 0
-    std::uint32_t new_arena2_hi = 0; // in MEM2: the MEM2 arena's new end (== code_base), else 0
+    std::uint32_t new_arena1_hi = 0; // the veneers in MEM2, code_base in MEM1 (unchanged at MEM2's top)
+    std::uint32_t new_arena2_lo = 0; // the end of the state (unchanged at MEM2's top)
+    std::uint32_t veneer = 0;        // in MEM2: the first veneer's address in MEM1, else 0
+    std::uint32_t new_arena2_hi = 0; // at MEM2's top: the MEM2 arena's new end (== code_base), else 0
     std::int32_t fd = -1;            // /dev/usb/hid
     std::uint32_t version = 0;       // 4 or 5
     std::int32_t known_dev = -1;     // the adapter's v5 device id from libogc's list, -1: none
@@ -336,10 +345,11 @@ std::int32_t open_usb_ven_for_game();
 // Before the <memory> patches, on what find_pad_functions filled in.
 // `arena1_hi` and `arena2_lo` are the arena ends left by the resident
 // runtime (or the game's own without it); the IOS entries are the
-// resident's unhooked ones, 0 to search the game. `mem1_veneer`, for a
-// code build, puts the blob at the top of MEM2 with its veneers there
-// (kPadHookSites * 16 bytes); the caller then lowers the MEM2 arena's end to
-// `new_arena2_hi`. A nonzero `stage_base` keeps that blob below the
+// resident's unhooked ones, 0 to search the game. `out.place` says where:
+// PadPlace::Mem2Top (a code build, a game that clears MEM1's top) puts the
+// blob at the top of MEM2 with its veneers at `mem1_veneer` in low memory
+// (kPadHookSites * 16 bytes); the caller then lowers the MEM2 arena's end
+// to `new_arena2_hi`. A nonzero `stage_base` keeps that blob below the
 // resident runtime's staging area until the handover copies it down.
 bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    std::uint32_t ioctl_async, std::uint32_t ioctlv_async,

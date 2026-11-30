@@ -345,6 +345,19 @@ $(PADSIZES): $(PADBUILDS) Makefile.runtime
 	   for f in $(PADBUILDS); do n=$$(wc -c < $$f | tr -d ' ') && [ -n "$$n" ] || exit 1; printf '%su, ' $$n; done; \
 	   echo '}'; } > $@.tmp && mv $@.tmp $@
 
+# The cap on how much of a game's memory the in-game code may take
+# (tools/check_ingame_mem1.py): fails the build when a blob, or the MEM1 of
+# the heaviest ordinary launch, passes it. The pad builds by their names in
+# padhook.cpp's order.
+MEMCAP := $(OUT)/ingame-memory.ok
+MEMCAP_BLOBS := rt=$(BLOB) rt_rvz=$(RVZBLOB) vsd=$(VSDBLOB) fault=$(FAULTBLOB) shot=$(SHOTBLOB) \
+                wlog=$(WLOGBLOB) wlog_trace=$(WLOGTRACEBLOB) wlog_translate=$(WLOGTRANSLATEBLOB) \
+                $(foreach f,$(PADBUILDS),$(patsubst riftwii_%.bin,%,$(notdir $(f)))=$(f))
+$(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) \
+           $(PADBUILDS) tools/check_ingame_mem1.py include/riftwii/padplace.hpp
+	$(PYTHON) tools/check_ingame_mem1.py include/riftwii/padplace.hpp $(MEMCAP_BLOBS)
+	@touch $@
+
 .PHONY: all clean
 # The pads plugin's copies of the pad builds, each a zstd frame (with its
 # size): fourteen builds outgrew the plugin arena as plain bytes, and pack
@@ -352,7 +365,7 @@ $(PADSIZES): $(PADBUILDS) Makefile.runtime
 PADZST := $(patsubst %.bin,%.zst,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN))
 
 all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
-     $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB)
+     $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP)
 
 $(DPOUT):
 	mkdir -p $@

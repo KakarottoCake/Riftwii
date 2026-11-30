@@ -11,6 +11,7 @@
 #include "loadersettings.hpp"
 #include "resident.hpp"
 #include "riftwii/gxpatches.hpp"
+#include "riftwii/padplace.hpp"
 #include "riftwii_fault_bin.h"
 #include "riftwii_pad_sizes.h"
 #include "riftwii_rt_rvz_zst.h"
@@ -136,22 +137,37 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     const bool standin = (gc_controllers == "classic" || gc_controllers == "nunchuk" ||
                           gc_controllers == "sideways" || gc_controllers == "pointing") &&
                          (adapter || !is_wii_u());
+    // Where the pad code goes (riftwii/padplace.hpp, as boot.cpp picks it;
+    // settings.txt's debug_off = padmem2 test switch isn't counted).
+    PadPlaceInput place_input;
+    place_input.code_build = code_build;
+    place_input.clears_mem1_top = clears_mem1_top;
+    place_input.runs_no_mem2_code = game_runs_no_mem2_code(id);
+    const PadPlace pad_place = choose_pad_place(place_input);
     if (!protected_game && !whole_mem1) {
-        // The stand-in's hook takes the crash recorder's place (boot.cpp; it
-        // stays only for an image whose BCA read it answers, which the menu
-        // can't tell, so it isn't counted then either; JackW6809 on #651).
-        if (!standin)
+        // The stand-in's hook takes the crash recorder's place where its
+        // code is in MEM1 (boot.cpp; it stays only for an image whose BCA
+        // read it answers, which the menu can't tell, so it isn't counted
+        // then either; JackW6809 on #651). With the code in MEM2 it's back.
+        if (!standin || pad_place != PadPlace::Mem1)
             b.add(tr("crash recorder"), blob_bytes<rt_fault_header>(riftwii_fault_bin), align(sizeof(rt_fault_state)));
         if (settings.screenshots != "off")
             b.add(tr("screenshots"), blob_bytes<rt_shot_header>(riftwii_shot_bin), align(sizeof(rt_shot_state)));
-        if (adapter || standin)
-            b.add(tr("GameCube adapter"), pad_build_bytes(gc_controllers),
-                  align(sizeof(gcad_hub)) + (standin ? align(sizeof(rtgcwii)) : 0));
-    } else if (!protected_game && code_build && !clears_mem1_top && adapter) {
-        // A code build keeps all of MEM1: the adapter's code and state both
+        // In MEM2 the code goes with its state, only its jumps at the MEM1
+        // arena's top (wii/hooks/padhook.cpp); on the MEM1 fallback the code
+        // is below that top, as before.
+        const std::uint32_t code = pad_build_bytes(gc_controllers);
+        const std::uint32_t state = align(sizeof(gcad_hub)) + (standin ? align(sizeof(rtgcwii)) : 0);
+        if ((adapter || standin) && pad_place == PadPlace::Mem2)
+            b.add(tr("GameCube adapter"), kPadVeneerRoom, code + state);
+        else if (adapter || standin)
+            b.add(tr("GameCube adapter"), code, state);
+    } else if (!protected_game && pad_place == PadPlace::Mem2Top && adapter) {
+        // A code build keeps all of MEM1, and a game that clears MEM1's top
+        // (Resident Evil 4) would wipe it: the adapter's code and state both
         // go to the top of the MEM2 arena, reached through veneers in low
-        // memory (wii/hooks/padhook.cpp). A game that clears MEM1's top
-        // gets no adapter at all (boot.cpp), code build or not.
+        // memory (wii/hooks/padhook.cpp). A game that clears MEM1's top and
+        // runs no code from MEM2 (Ghostbusters) gets no adapter at all.
         b.add(tr("GameCube adapter"), 0,
               pad_build_bytes(std::string()) + align(sizeof(gcad_hub)));
     }

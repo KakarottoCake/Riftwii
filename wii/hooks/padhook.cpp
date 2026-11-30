@@ -23,6 +23,7 @@
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
+#include "memlimits.hpp"
 #include "pad_hook.h"
 #include "rtgcwii.h"
 #include "pentablet.h"
@@ -2591,10 +2592,13 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
 
-    // 3. Memory: the blob below the MEM1 arena's top, the state at the
-    //    bottom of the MEM2 arena. For a code build both at the top of
-    //    the MEM2 arena instead, the arena's start (and the build's fixed
-    //    addresses) left alone. A pack's patch there turns it off.
+    // 3. Memory (riftwii/padplace.hpp): the blob and then its state at the
+    //    bottom of the MEM2 arena, reached through veneers just below the
+    //    MEM1 arena's top; on the MEM1 fallback the blob below the MEM1
+    //    arena's top instead. For a code build or a game that clears MEM1's
+    //    top both at the top of the MEM2 arena, the arena's start (and the
+    //    build's fixed addresses) left alone, the veneers in low memory. A
+    //    pack's patch there turns it off.
     // Only the adapter's own state when no other USB pad could be used in
     // the game: a pad's mapping is loaded in the menu when it is plugged
     // in there, and an Xbox 360 pad needs /dev/usb/ven opened before the
@@ -2602,7 +2606,14 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // the catalog and the ven list are about 26 KB the game never uses
     // (Project+ with the adapter had 512 bytes to spare).
     const std::uint32_t version = out.version == 4 ? 4u : 5u;
-    const bool code_build = mem1_veneer != 0;
+    // A code build or a game that clears MEM1's top: the game's heaps take
+    // all of MEM1, and the pad code takes what was plugged in at the start.
+    if (out.place == PadPlace::Mem2Top && mem1_veneer == 0) {
+        why = "no veneers for the pad code at MEM2's top";
+        close_pad_handles(out);
+        return false;
+    }
+    const bool code_build = out.place == PadPlace::Mem2Top;
     decide_pad_inputs(out, code_build, false);  // the catalog fetch_pad_build took
     const rthid_catalog& kept = g_pad_kept;
     gcad_layout layout{};
@@ -2651,25 +2662,27 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.code_bytes = align_up(copied);
     out.state_bytes = align_up(out.adapter_only ? GCAD_OWNER_BYTES(version) : layout.bytes);
     // The game's own Reset (#458): its block follows the driver's state, in
-    // MEM2 (a code build, whose blob is in MEM2 out of OSRestart's reach,
-    // never has one).
+    // MEM2 (a code build or a game that clears MEM1's top never has one:
+    // the Reset there goes without the adapter, boot.cpp).
     // GameCube controllers as Classic Controllers keep their state after
     // all of it (below); only with the HOME Menu's blob, whose KPAD read and
     // WPADProbe hooks it takes.
     const bool gcwii = out.standin && out.home_blob;
     const std::uint32_t gcwii_bytes = gcwii ? align_up(sizeof(rtgcwii)) : 0;
     std::uint32_t restart_block_at = 0;
-    if (out.restart_os != 0 && mem1_veneer == 0 && out.restart_armed.size() == RTRESTART_SECTOR &&
+    if (out.restart_os != 0 && !code_build && out.restart_armed.size() == RTRESTART_SECTOR &&
         out.restart_idle.size() == RTRESTART_SECTOR && h.hook_restart != 0) {
         const std::uint32_t block_bytes = align_up(sizeof(rtrestart_block));
         const std::uint32_t calibration_bytes = out.calibration != nullptr ? align_up(sizeof(rtpadcal_table)) : 0;
         const std::uint32_t mem2_start = align_up(arena2_lo);
         const std::uint32_t mem2_end = read32(kMem2ArenaEndField);
         // The block is the Reset's alone: where it is the bytes that would
-        // not let the controllers' own state fit (the stand-in's included),
-        // the controllers win and the game's Reset stays its own.
-        if (mem2_end >= mem2_start &&
-            mem2_end - mem2_start >= out.state_bytes + block_bytes + calibration_bytes + gcwii_bytes) {
+        // not let the controllers' own state fit (the stand-in's included,
+        // and in MEM2 the blob beside it), the controllers win and the
+        // game's Reset stays its own.
+        const std::uint32_t code_in_mem2 = out.place == PadPlace::Mem2 ? out.code_bytes : 0u;
+        if (mem2_end >= mem2_start && mem2_end - mem2_start >= code_in_mem2 + out.state_bytes + block_bytes +
+                                                                     calibration_bytes + gcwii_bytes) {
             restart_block_at = out.state_bytes;
             out.restart_block_bytes = block_bytes;
             out.state_bytes += out.restart_block_bytes;
@@ -2707,47 +2720,42 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
          static_cast<unsigned>(out.map_bytes),
          out.ven_fd >= 0 ? " and the Xbox 360 list" : "", static_cast<unsigned>(out.state_bytes),
          code_build ? " (a code build: what was plugged in at the start)" : "");
-    // A code build puts this blob at MEM2's top. The resident runtime's
-    // staged data is still there until the jump, so keep below it too.
-    const std::uint32_t arena2_end = stage_base != 0 && mem1_veneer != 0
+    // At MEM2's top the resident runtime's staged data is still there until
+    // the jump, so keep below it too.
+    const std::uint32_t arena2_end = stage_base != 0 && code_build
                                        ? std::min(read32(kMem2ArenaEndField), stage_base)
                                        : read32(kMem2ArenaEndField);
-    if (mem1_veneer != 0) {
-        const std::uint32_t bytes = out.code_bytes + out.state_bytes;
-        const std::uint32_t base = (arena2_end - bytes) & ~31u;
-        // Below this loader's own MEM2 the blob would be overwritten before
-        // the jump; below the arena's start it would be the game's heap.
-        const std::uint32_t loader_top = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
-        const bool fits = arena2_end >= bytes && base >= loader_top && base >= align_up(arena2_lo);
-        if (!fits) {
-            char buf[160];
-            std::snprintf(buf, sizeof(buf),
-                          "no room in the MEM2 arena (0x%08x-0x%08x, this loader's memory ends at 0x%08x)", arena2_lo,
-                          arena2_end, loader_top);
-            why = buf;
-            close_pad_handles(out);
-            return false;
-        }
-        out.code_base = base;
-        out.state_base = base + out.code_bytes;
-        out.veneer = mem1_veneer;
-        out.new_arena2_hi = base;
-    } else {
-        out.code_base = (arena1_hi - out.code_bytes) & ~31u;
-        out.state_base = align_up(arena2_lo);
-        const bool fits = arena1_hi >= out.code_bytes && out.code_base >= mem1_floor &&
-                          out.state_base + out.state_bytes <= arena2_end;
-        if (!fits) {
-            char buf[160];
-            std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
-                          arena1_hi, mem1_floor, arena2_lo, arena2_end);
-            why = buf;
-            close_pad_handles(out);
-            return false;
-        }
+    PadLayoutInput where;
+    where.place = out.place;
+    where.arena1_hi = arena1_hi;
+    where.mem1_floor = mem1_floor;
+    where.arena2_lo = arena2_lo;
+    where.arena2_end = arena2_end;
+    // This loader's own MEM2 (wii/core/memlimits.hpp): from kMem2Floor up
+    // to its arena's end. Written before the jump, the blob stays out of it.
+    where.loader_mem2_lo = mem::kMem2Floor;
+    where.loader_mem2_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    where.low_veneers = mem1_veneer;
+    where.code_bytes = out.code_bytes;
+    where.state_bytes = out.state_bytes;
+    PadLayout placed;
+    std::string mem2_why;
+    if (!lay_out_pad(where, placed, why, &mem2_why)) {
+        close_pad_handles(out);
+        return false;
     }
+    if (placed.fell_back)
+        logf("GameCube adapter: its code in MEM1 below the arena's top, as before: %s\n", mem2_why.c_str());
+    out.place = placed.place;
+    out.code_base = placed.code_base;
+    out.state_base = placed.state_base;
+    out.veneer = placed.veneer;
+    out.new_arena2_hi = placed.new_arena2_hi;
+    // In MEM2 the veneers' room at the MEM1 arena's top is its too.
+    const std::uint32_t veneer_room = out.place == PadPlace::Mem2 ? kPadVeneerRoom : 0u;
     for (const MemoryPatch& p : patches) {
-        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes)) {
+        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes) ||
+            (veneer_room != 0 && overlaps(p, out.veneer, veneer_room))) {
             char buf[128];
             std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
                           static_cast<unsigned>(p.offset));
@@ -2756,10 +2764,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             return false;
         }
     }
-    // In MEM2 the MEM1 arena and the MEM2 arena's start stay as they were.
+    // At MEM2's top the MEM1 arena and the MEM2 arena's start stay as they were.
     if (out.restart_os != 0) out.restart_block = out.state_base + restart_block_at;
-    out.new_arena1_hi = mem1_veneer != 0 ? arena1_hi : out.code_base;
-    out.new_arena2_lo = mem1_veneer != 0 ? arena2_lo : out.state_base + out.state_bytes;
+    out.new_arena1_hi = placed.new_arena1_hi;
+    out.new_arena2_lo = placed.new_arena2_lo;
 
     // 4. The blob and its context; the hooks come after the patches.
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
@@ -2847,10 +2855,13 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         ctx->restart = out.restart_block;
     }
     out.active = true;
+    char reached[96] = "";
+    if (out.veneer != 0)
+        std::snprintf(reached, sizeof(reached), "; in %s, through veneers at 0x%08x", pad_place_name(out.place),
+                      out.veneer);
     logf("GameCube adapter: blob %u bytes at 0x%08x, state %u bytes at 0x%08x%s%s%s\n", h.size, out.code_base,
          out.state_bytes, out.state_base, out.adapter_only ? " (the adapter alone: no other USB pad)" : "",
-         demo ? " (demo)" : "",
-         mem1_veneer != 0 ? "; in MEM2, through veneers (a code build)" : "");
+         demo ? " (demo)" : "", reached);
     return true;
 }
 
@@ -2912,7 +2923,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     struct Site {
         std::uint32_t function, hook, replay, resume;
         const char* name;
-    } sites[kPadHookSites + 4] = {{hook.read, h.hook_read, h.replay_read, h.continue_read, "PADRead"},
+    } sites[kPadHookSites] = {{hook.read, h.hook_read, h.replay_read, h.continue_read, "PADRead"},
                               {hook.motor, h.hook_motor, h.replay_motor, h.continue_motor, "PADControlMotor"},
                               {hook.ipc_submit, h.hook_submit, h.replay_submit, h.continue_submit, "the IPC submit routine"},
                               {hook.sleep_thread, h.hook_sleep, h.replay_sleep, h.continue_sleep, "OSSleepThread"},
@@ -2928,15 +2939,16 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                               {hook.kpad_unified, hh.hook_unified, hh.replay_unified, hh.continue_unified,
                                "KPADGetUnifiedWpadStatus"},
                               {hook.si_probe, h.hook_si_probe, h.replay_si_probe, h.continue_si_probe, "SIProbe"},
-                              // A stand-in build is never in MEM2 (the HOME Menu's builds
-                              // aren't), so this hook never needs a twelfth veneer.
-                              {standin_kind(kind) && hook.veneer == 0 ? hook.wpad_info : 0u, sh.hook_info,
+                              // The stand-in builds' own, through veneers too when the
+                              // blob is in MEM2 (riftwii/padplace.hpp counts them).
+                              {standin_kind(kind) ? hook.wpad_info : 0u, sh.hook_info,
                                sh.replay_info, sh.continue_info, "WPADGetInfoAsync"},
                               // The stand-in below KPAD: only the Wii Remote forms' builds have them.
-                              {standin_kind(kind) && hook.veneer == 0 && sh.hook_wread != 0 ? hook.wpad_read : 0u,
+                              {standin_kind(kind) && sh.hook_wread != 0 ? hook.wpad_read : 0u,
                                sh.hook_wread, sh.replay_wread, sh.continue_wread, "WPADRead"},
-                              {standin_kind(kind) && hook.veneer == 0 && sh.hook_format != 0 ? hook.wpad_set_format : 0u,
+                              {standin_kind(kind) && sh.hook_format != 0 ? hook.wpad_set_format : 0u,
                                sh.hook_format, sh.replay_format, sh.continue_format, "WPADSetDataFormat"}};
+    static_assert(sizeof(sites) / sizeof(sites[0]) == kPadHookSites, "one veneer for each hook site");
     Site& read_site = sites[0];
     Site& motor_site = sites[1];
     Site& submit_site = sites[2];
@@ -2954,6 +2966,15 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // The stand-in below KPAD's, in the Wii Remote forms.
     Site& wread_site = sites[13];
     Site& format_site = sites[14];
+    // Whether a site's branch reaches what it branches to: the blob in MEM1,
+    // or in MEM2 the veneers' room in MEM1 (each veneer is within it).
+    const auto reaches = [&](const Site& s) {
+        std::uint32_t branch = 0;
+        if (hook.veneer != 0)
+            return encode_branch(s.function, hook.veneer, branch) &&
+                   encode_branch(s.function, hook.veneer + kPadVeneerBytes - 16, branch);
+        return encode_branch(s.function, hook.code_base + s.hook, branch);
+    };
     const auto is_wpad_site = [&](const Site& s) { return &s == &wread_site || &s == &format_site; };
     const auto is_home_site = [&](const Site& s) {
         for (const Site* home_site : home_sites)
@@ -3068,12 +3089,9 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // WPADGetInfo's reach, checked before anything is hooked: out of it, a
     // later game's turns the stand-in off here (info_missing), so the
     // stand-in's hooks are left out below rather than half in.
-    if (info_site.function != 0) {
-        std::uint32_t branch = 0;
-        if (!encode_branch(info_site.function, hook.code_base + info_site.hook, branch)) {
-            info_missing("is out of a branch's reach");
-            info_site.function = 0;
-        }
+    if (info_site.function != 0 && !reaches(info_site)) {
+        info_missing("is out of a branch's reach");
+        info_site.function = 0;
     }
     if (!home && !standin_reads) {
         for (Site* s : home_sites) s->function = 0;
@@ -3088,14 +3106,11 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // the KPAD read's and WPADProbe's hooks are its only way in (the HOME
     // Menu's own two are optional, as for any game), so one of those that
     // can't go in turns the adapter off here, before anything is hooked.
-    // Their reach is checked now too (the HOME Menu's build is never in
-    // MEM2, so there are no veneers to go through).
+    // Their reach is checked now too (to the veneers when the blob is in MEM2).
     if (hook.read == 0) {
         bool reachable = standin_reads;
         for (Site* s : home_sites) {
-            std::uint32_t branch = 0;
-            if (reachable && reads_site(*s) && s->function != 0 &&
-                !encode_branch(s->function, hook.code_base + s->hook, branch)) {
+            if (reachable && reads_site(*s) && s->function != 0 && !reaches(*s)) {
                 why = std::string(s->name) + " is out of a branch's reach";
                 reachable = false;
             }
@@ -3116,9 +3131,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // before either is hooked; the KPAD read's hooks don't depend on them,
     // and WPADSetDataFormat's alone still answers a KPAD game's format.
     if (wread_site.function != 0) {
-        std::uint32_t branch = 0;
-        const bool format_in = format_site.function != 0 &&
-                               encode_branch(format_site.function, hook.code_base + format_site.hook, branch);
+        const bool format_in = format_site.function != 0 && reaches(format_site);
         if (!format_in) {
             logf("GameCube adapter: WPADRead isn't hooked, as WPADSetDataFormat %s; a game that reads WPAD itself may "
                  "not take the stand-in\n",
