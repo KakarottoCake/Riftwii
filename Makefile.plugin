@@ -76,7 +76,8 @@ ctgpupd_SRC := src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgphashupdate.cpp src/ctgpr/c
                src/data/sha1.cpp
 ctgpupd_CXX := yes
 
-# The in-game pad code's six builds (docs/PLUGINS.md, "The pads plugin"):
+# The in-game pad code's fourteen builds (docs/PLUGINS.md, "The pads plugin":
+# six plain ones and eight with the Wii controller stand-ins):
 # plain C and the builds by .incbin (plugins/pads/padsblobs.S), from
 # Makefile.runtime's folder like the gamecube plugin's blobs.
 
