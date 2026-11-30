@@ -1575,6 +1575,13 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     } else if (whole_mem1) {
         logf("Game crashes: not recorded: %s%s\n", whole_mem1_why,
              ctx.retail_bca && resident == nullptr ? " (and the BCA read not answered)" : "");
+    } else if (out.pad.active && out.pad.standin && !(ctx.retail_bca && resident == nullptr && !debug_off("bca"))) {
+        // The GameCube controllers' stand-in already takes its share of the
+        // top of MEM1; the recorder's 2.5 KB more there left New Super Mario
+        // Bros. Wii no room for its HOME Menu (on a console from the SD
+        // card: the combo went back to RiftWii instead, 29 Nov). Kept where
+        // it answers the image's BCA read, which a game needs to start.
+        logf("Game crashes: not recorded: the GameCube controllers' stand-in uses that memory\n");
     } else {
         std::string why;
         const bool answer_bca = ctx.retail_bca && resident == nullptr && !debug_off("bca");
