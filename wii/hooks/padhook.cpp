@@ -2117,9 +2117,12 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     // (Below: a pack with more memory writes than the checks follow counts
     // as bringing its own controller code: they can't vouch that it doesn't.)
     const bool too_many = standin && !pack_reads_pad && !program_pad && (plan.incomplete || !spans_fit);
-    // WPADRead's entry counts where the stand-in's form hooks it.
+    // WPADRead's entry counts where the stand-in's form hooks it, or reads
+    // the Classic Controllers through it (the GameCube controller choice:
+    // a pack's WPADRead would hand the pad code its reports, not WPAD's;
+    // CodeRabbit CLI).
     const std::uint32_t wpad_read_hooked =
-        standin && (nunchuk || sideways || pointing) ? find_wpad_read(text) : 0u;
+        standin && (nunchuk || sideways || pointing || gamecube) ? find_wpad_read(text) : 0u;
     const bool pack_wraps = standin && !pack_reads_pad && !program_pad && !too_many &&
                             pack_wraps_wii_reads(patches, plan, all_spans, find_kpad_read(text).address, find_wpad_probe(text),
                                                  wpad_read_hooked, program_from_pack);
