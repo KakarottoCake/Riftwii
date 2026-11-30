@@ -3354,6 +3354,10 @@ public:
 	// as hotkeys, so a press that is not aimed at the second button never
 	// answers it; the second is pressed only by pointing at it and
 	// pressing A, or by + (START on a GameCube controller).
+	// Any other box: + (START) presses the first button, as A does, so the
+	// Start a player reaches for to start a game also answers "Start this
+	// app?" and the like on whatever controller is in hand (the game
+	// banner's Start already takes a GameCube controller's START).
 	PopupBox(const std::string& title, const std::string& body, const std::string& ok = "",
 		 const std::string& cancel = "", bool safeFirst = false)
 		: extra(PopupExtra()), panel(skin::popup, 34, 102, extra), titleTxt(title.c_str(), 24, skin::kInk),
@@ -3361,9 +3365,10 @@ public:
 		  okBtn(skin::pill, skin::pillOver, 4, cancel.empty() ? 198 : kPairLeftX, kButtonY, ok.c_str(),
 			safeFirst ? (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A | WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B |
 				     WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME)
-				  : (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A),
-			safeFirst ? (PAD_BUTTON_A | PAD_BUTTON_B) : PAD_BUTTON_A,
-			safeFirst ? (WIIDRC_BUTTON_A | WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME) : WIIDRC_BUTTON_A),
+				  : (WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A | WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS),
+			safeFirst ? (PAD_BUTTON_A | PAD_BUTTON_B) : (PAD_BUTTON_A | PAD_BUTTON_START),
+			safeFirst ? (WIIDRC_BUTTON_A | WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME)
+				  : (WIIDRC_BUTTON_A | WIIDRC_BUTTON_PLUS)),
 		  cancelBtn(skin::pill, skin::pillOver, 4, kPairRightX, kButtonY, cancel.c_str(),
 			safeFirst ? (WPAD_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_PLUS)
 				  : (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME),
