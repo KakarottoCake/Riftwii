@@ -113,7 +113,7 @@ struct rtgcwii {
      * the one status it asks for (KPAD's biggest is 0xB0 bytes). */
     uint32_t classic_kpad;
     uint32_t classic_kpad_at;
-    uint32_t classic_kpad_busy;
+    uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
     uint8_t classic_kpad_status[192];
 };
 

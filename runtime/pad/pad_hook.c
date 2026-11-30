@@ -1339,6 +1339,14 @@ static void pad_classic_hide(uint8_t* s) {
  * (pad_classic_home). Without it (no HOME Menu found, or the game refused
  * the stand-in) the Wii Remote stays, with its Classic Controller taken
  * off, and its HOME is the Wii Remote's own. */
+/* RiftWii's own KPAD read (pad_classic_kpad_poll) is under way on this
+ * thread: a WPADProbe the KPAD read makes inside it gets the real answer
+ * (the Classic Controller as it is), another thread's probe meanwhile the
+ * game's usual one (CodeRabbit CLI). */
+static int pad_classic_own_read(const struct rtgcwii* w) {
+    return w->classic_kpad_busy != 0 && w->classic_kpad_busy == *(volatile uint32_t*)(uintptr_t)0x800000E4u;
+}
+
 /* (Only while it plays in a port: one with no port to play in, every port
  * taken by GameCube controllers, keeps its Wii Remote, so the person still
  * has a controller; CodeRabbit CLI.) */
@@ -1587,7 +1595,12 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
     int hidden;
     if (!w || chan < 0 || !pad_in_ram(status) || !pad_in_ram(status + PAD_RAW_ERR)) return 0;
     msr = interrupts_off();
-    hidden = pad_classic_hidden(c, w, (uint32_t)chan);
+    /* Also while a Classic Controller that lost its number still reports in
+     * its own, larger format, until the game's is back (pad_classic_formats;
+     * CodeRabbit CLI). */
+    hidden = pad_classic_hidden(c, w, (uint32_t)chan) ||
+             ((uint32_t)chan < RTSRC_PORTS && ((w->classic.present >> chan) & 1u) &&
+              w->classic.format[chan] >= RTSRC_FORMAT_CLASSIC_OFFSET);
     interrupts_restore(msr);
     if (!hidden) return 0;
     for (k = 0; k < PAD_RAW_DEV; ++k) status[k] = 0;
@@ -1624,7 +1637,12 @@ static int pad_classic_asks(const struct rt_pad_context* c, const struct rtgcwii
 static void pad_classic_ask_format(struct rtgcwii* w, uint32_t chan, uint32_t ask) {
     const int32_t result = pad_replay_format((int32_t)chan, ask);
     const uint32_t msr = interrupts_off();
-    w->classic.format[chan] = (uint8_t)(result == 0 ? ask : 0u);
+    if (result == 0)
+        w->classic.format[chan] = (uint8_t)ask;
+    else if (ask >= RTSRC_FORMAT_CLASSIC_OFFSET)
+        w->classic.format[chan] = 0;
+    /* (A refused way back to the game's own format leaves the Classic
+     * Controller's noted, so it is asked again: CodeRabbit CLI.) */
     interrupts_restore(msr);
 }
 
@@ -1739,7 +1757,7 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         interrupts_restore(msr);
         return;
     }
-    w->classic_kpad_busy = 1;
+    w->classic_kpad_busy = *(volatile uint32_t*)(uintptr_t)0x800000E4u;  /* this thread */
     w->classic_kpad_at = t | 1u;
     interrupts_restore(msr);
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
@@ -2020,7 +2038,8 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
          * may probe the channel it reads, and must find the Classic
          * Controller there; CodeRabbit CLI.) */
         const int hidden = pad_classic_hidden(c, w, (uint32_t)chan);
-        if (hidden && !w->classic_kpad_busy) {
+        const int own_read = pad_classic_own_read(w);
+        if (hidden && !own_read) {
             result = PAD_WPAD_NO_CONTROLLER;
             if (pad_in_ram(type)) *type = PAD_DEV_NONE;
         }
@@ -2046,7 +2065,8 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
             return 0;
         }
 #ifdef RT_PAD_FORM_GAMECUBE
-        if (c->gcwii) pad_classic_probe(c, chan, type, result, now());
+        if (c->gcwii && !pad_classic_own_read((const struct rtgcwii*)(uintptr_t)c->gcwii))
+            pad_classic_probe(c, chan, type, result, now());
 #endif
         return result;
     }
@@ -2088,7 +2108,8 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
             return 0;
         }
 #ifdef RT_PAD_FORM_GAMECUBE
-        if (c->gcwii) pad_classic_probe(c, chan, type, result, t);
+        if (c->gcwii && !pad_classic_own_read((const struct rtgcwii*)(uintptr_t)c->gcwii))
+            pad_classic_probe(c, chan, type, result, t);
 #endif
         interrupts_restore(msr);
         return result;
