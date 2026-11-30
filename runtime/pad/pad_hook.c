@@ -1310,10 +1310,13 @@ static int pad_classic_hidden(const struct rt_pad_context* c, const struct rtgcw
 }
 
 /* The HOME Menu's stand-in is up on `chan`, started by its Classic
- * Controller's HOME (from the press until the stand-in is gone). */
-static int pad_classic_home_up(const struct rt_pad_context* c, uint32_t chan) {
+ * Controller's HOME (from the press until the stand-in is gone); not one a
+ * GameCube controller's combo started there before a Classic Controller came
+ * (CodeRabbit CLI). */
+static int pad_classic_home_up(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan) {
     const uint32_t phase = c->home.phase;
-    return c->home_on && c->home.channel == chan && phase != RTHOME_IDLE && phase != RTHOME_DONE;
+    return c->home_on && c->home.channel == chan && phase != RTHOME_IDLE && phase != RTHOME_DONE &&
+           ((w->classic.home_by >> chan) & 1u);
 }
 
 /* The Classic Controller on `chan`, on a channel the game is shown nothing
@@ -1331,6 +1334,7 @@ static void pad_classic_home(struct rt_pad_context* c, struct rtgcwii* w, uint32
     for (k = 0; k < RTSRC_PAD_BYTES; ++k) pad[k] = w->classic.pad[chan][k];
     pad[0] |= (uint8_t)(RTSRC_START >> 8);
     if (!rthome_ask(&c->home, chan, port - 1u, pad, ((uint32_t)pad[0] << 8) | pad[1], t)) return;
+    w->classic.home_by = 1u << chan;
     /* As pad_home_check does for the combo's stand-in. */
     c->home_writes = 0;
     c->home_buffer = 0;
@@ -1370,6 +1374,9 @@ static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32
              * on in its place keeps its format). */
             w->classic.hold[chan] = 0;
             w->classic.due &= ~(1u << chan);
+            /* Put back on, it may report in WPAD's first format again: asked
+             * for anew (CodeRabbit CLI). */
+            w->classic.format[chan] = 0;
         }
         if (found <= 0) continue;
         /* HOME newly pressed: the HOME Menu once the ports are filled
@@ -1393,9 +1400,10 @@ static void pad_classic_homes(struct rt_pad_context* c, struct rtgcwii* w, uint3
     uint32_t chan;
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         if ((w->classic.home >> chan) & 1u) pad_classic_home(c, w, chan, t);
-        if (pad_classic_home_up(c, chan) && w->classic.port[chan] != 0) c->home.port = w->classic.port[chan] - 1u;
+        if (pad_classic_home_up(c, w, chan) && w->classic.port[chan] != 0) c->home.port = w->classic.port[chan] - 1u;
     }
     w->classic.home = 0;
+    if (c->home.phase == RTHOME_IDLE || c->home.phase == RTHOME_DONE) w->classic.home_by = 0;
 }
 
 /* The port whose status the HOME Menu's stand-in is to see with Start held
@@ -1411,7 +1419,7 @@ static uint32_t pad_classic_home_start(const struct rt_pad_context* c, const str
         const uint32_t port = c->home.port;
         const uint8_t* own;
         uint32_t buttons;
-        if (!pad_classic_home_up(c, chan) || !((w->classic.playing >> chan) & 1u)) continue;
+        if (!pad_classic_home_up(c, w, chan) || !((w->classic.playing >> chan) & 1u)) continue;
         if (!(w->classic.hold[chan] & RTHOME_CL_HOME) || port >= RTSRC_PORTS || w->classic.port[chan] != port + 1u)
             continue;
         own = status + port * RTSRC_PAD_BYTES;
@@ -1517,8 +1525,12 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
     msr = interrupts_off();
     classic = ((w->classic.present >> chan) & 1u) && !pad_classic_menu_runs(c, now());
     if (classic && rtsrc_classic_format_for(format) != RTSRC_NO_FORMAT) format = rtsrc_classic_format_for(format);
-    /* What the channel reports in from now on (pad_classic_poll). */
-    ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic.format[chan] = (uint8_t)format;
+    /* A format without the Classic Controller's data (the HOME Menu's own,
+     * while it runs) is noted, so the polls ask for its own again after.
+     * One with it isn't: WPAD may refuse the game's call (busy), and the
+     * last one noted stays the one the polls go by (CodeRabbit CLI). */
+    if (rtsrc_classic_format_for(format) != RTSRC_NO_FORMAT)
+        ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic.format[chan] = (uint8_t)format;
     interrupts_restore(msr);
     return format;
 }
@@ -2548,9 +2560,11 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
          * port, and taken off again before the game sees the status. */
         const uint32_t start_port =
             c->gcwii ? pad_classic_home_start(c, (const struct rtgcwii*)(uintptr_t)c->gcwii, status) : RTSRC_PORTS;
-        if (start_port < RTSRC_PORTS) status[start_port * RTSRC_PAD_BYTES] |= (uint8_t)(RTSRC_START >> 8);
+        const uint8_t game_byte = start_port < RTSRC_PORTS ? status[start_port * RTSRC_PAD_BYTES] : 0u;
+        if (start_port < RTSRC_PORTS) status[start_port * RTSRC_PAD_BYTES] = (uint8_t)(game_byte | (RTSRC_START >> 8));
         pad_leave_check(c, status, t);
-        if (start_port < RTSRC_PORTS) status[start_port * RTSRC_PAD_BYTES] &= (uint8_t)~(RTSRC_START >> 8);
+        /* The game's own byte back (+ or - held with HOME is its Start). */
+        if (start_port < RTSRC_PORTS) status[start_port * RTSRC_PAD_BYTES] = game_byte;
     }
 #else
     pad_leave_check(c, status, t);

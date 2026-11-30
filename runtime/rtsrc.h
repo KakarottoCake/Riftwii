@@ -119,6 +119,7 @@ struct rtsrc_classic {
     uint32_t due;                 /* channels whose Classic Controller's data format is to be asked for, one bit each */
     uint32_t home;                /* channels whose Classic Controller newly pressed HOME, for after the ports are filled */
     uint32_t playing;             /* channels whose Classic Controller filled its port at the last PADRead */
+    uint32_t home_by;             /* the channel whose Classic Controller's HOME started the HOME Menu's stand-in, one bit */
 };
 
 /* A Wii Remote's newest report as WPADRead gives it (WPADCLStatus, with a
