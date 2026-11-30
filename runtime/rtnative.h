@@ -38,7 +38,8 @@
 
 struct rtnative_port {
     uint8_t origin[6];   /* stick x, y, substick x, y, L, R at rest */
-    uint8_t last[6];     /* the last reading's raw values, for the steadiness and the movement */
+    uint8_t last[6];     /* the last reading's raw values, for the steadiness */
+    uint8_t active[6];   /* the reading last counted as a player's move, for the screen's dimming */
     uint16_t last_buttons;
     uint8_t has_origin;  /* 0: still waiting for one */
     uint8_t steady;      /* readings at rest in a row, each close to the last */

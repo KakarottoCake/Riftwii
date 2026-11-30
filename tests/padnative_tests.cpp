@@ -122,6 +122,14 @@ void TestMoved() {
     EXPECT_FALSE(port.Read(High(0, 130, 127), low, 96) & RTNATIVE_MOVED);
     EXPECT_TRUE(port.Read(High(0, 160, 127), low, 112) & RTNATIVE_MOVED);
     EXPECT_TRUE(port.Read(High(0x0200, 160, 127), low, 128) & RTNATIVE_MOVED);
+    // Eased along two steps a read: it counts once it has gone ten from the
+    // reading last counted, then starts again from there.
+    std::uint32_t ms = 144;
+    int moved = 0;
+    for (std::uint8_t x = 162; x <= 168; x += 2, ms += 16) moved |= port.Read(High(0x0200, x, 127), low, ms);
+    EXPECT_FALSE(moved & RTNATIVE_MOVED);  // 168: eight from 160
+    EXPECT_TRUE(port.Read(High(0x0200, 170, 127), low, ms) & RTNATIVE_MOVED);
+    EXPECT_FALSE(port.Read(High(0x0200, 172, 127), low, ms + 16) & RTNATIVE_MOVED);
 }
 
 }  // namespace

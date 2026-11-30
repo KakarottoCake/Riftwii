@@ -23,7 +23,7 @@ static int at_rest(uint32_t axis, uint8_t value) {
 
 static void forget(struct rtnative_port* p) {
     uint32_t i;
-    for (i = 0; i < 6; ++i) p->origin[i] = p->last[i] = 0;
+    for (i = 0; i < 6; ++i) p->origin[i] = p->last[i] = p->active[i] = 0;
     p->last_buttons = 0;
     p->has_origin = 0;
     p->steady = 0;
@@ -62,9 +62,13 @@ int rtnative_port(struct rtnative_port* p, uint32_t high, uint32_t low, uint32_t
     a[5] = (uint8_t)low;
     for (i = 0; i < 6; ++i) {
         const int32_t d = (int32_t)a[i] - (int32_t)p->last[i];
+        /* Movement against the reading last counted as one, so a stick
+         * eased along a little each read still counts once it has gone
+         * far enough, as the adapter's does (CodeRabbit on #651). */
+        const int32_t m = (int32_t)a[i] - (int32_t)p->active[i];
         if (!at_rest(i, a[i])) all_rest = 0;
         if (d > (int32_t)GCAD_ORIGIN_STEADY_STEP || d < -(int32_t)GCAD_ORIGIN_STEADY_STEP) close = 0;
-        if (d >= GCAD_ACTIVE_STEP || d <= -GCAD_ACTIVE_STEP) moved = 1;
+        if (m >= GCAD_ACTIVE_STEP || m <= -GCAD_ACTIVE_STEP) moved = 1;
     }
     if (buttons != p->last_buttons) moved = 1;
     if (!p->has_origin) {
@@ -83,6 +87,7 @@ int rtnative_port(struct rtnative_port* p, uint32_t high, uint32_t low, uint32_t
             p->has_origin = 1;
         }
         moved = 0;  /* a controller just plugged in isn't a player yet */
+        for (i = 0; i < 6; ++i) p->active[i] = a[i];
     } else if ((buttons & RTNATIVE_RECAL_BUTTONS) == RTNATIVE_RECAL_BUTTONS) {
         /* X+Y+Start held: the sticks where they are now become the middle,
          * once per hold. */
@@ -95,7 +100,10 @@ int rtnative_port(struct rtnative_port* p, uint32_t high, uint32_t low, uint32_t
         p->recal_since = 0;
         p->recal_done = 0;
     }
-    for (i = 0; i < 6; ++i) p->last[i] = a[i];
+    for (i = 0; i < 6; ++i) {
+        p->last[i] = a[i];
+        if (moved) p->active[i] = a[i];
+    }
     p->last_buttons = buttons;
     for (i = 0; i < RTNATIVE_STATUS_BYTES; ++i) status[i] = 0;
     /* Until there's an origin the controller reads as at rest: no jump the
