@@ -944,7 +944,13 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     }
     const KpadRead kpad = find_kpad_read(text);
     const std::uint32_t probe = find_wpad_probe(text);
-    const HbmFunctions hbm = find_hbm_functions(text, all, find_small_data_base(all, dol.entry));
+    HbmFunctions hbm = find_hbm_functions(text, all, find_small_data_base(all, dol.entry));
+    // HBMCalc giving the button itself (no HBMGetSelectBtnNum) counts only
+    // in a stand-in launch: only the stand-in builds' HBMCalc hook passes
+    // its answer on (pad_hook_menu), so with "Controllers act as" on
+    // Default and no pack, those games keep the combo as the way back, as
+    // before (JackW6809 on #651).
+    if (!out.standin) hbm.calc_selects = false;
     // The 2006 KPAD's 136-byte status lays its last fields out apart from
     // the later ones', and only the stand-in builds write it that way: the
     // pad builds without a stand-in never get its read. Nor does the
