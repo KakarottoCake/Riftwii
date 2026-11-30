@@ -835,7 +835,9 @@ static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t* high, u
     begun = now();
     while (*csr & PAD_SI_COMCSR_TSTART) {
         /* A transfer takes a fraction of a millisecond; one still going
-         * after two is left to finish and found at the next read. */
+         * after two is left to finish, its answer unused: the next read
+         * finds it done (or skips that port while it isn't) and asks
+         * again, for the controller as it is by then. */
         if (now() - begun > 2u * c->ticks_per_ms) return RTNATIVE_NOT_ASKED;
     }
     v = *csr;
