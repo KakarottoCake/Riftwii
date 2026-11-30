@@ -242,7 +242,7 @@ void test_yuyv() {
     // A 4x2 picture, doubled to 4x4, through the PNG writer.
     Bytes yuyv = {235, 128, 235, 128, 16, 128, 16, 128, 16, 128, 16, 128, 235, 128, 235, 128};
     Bytes png;
-    EXPECT_TRUE(riftwii::write_yuyv_png(yuyv.data(), 4, 2, 8, true,
+    EXPECT_TRUE(riftwii::write_yuyv_png(yuyv.data(), 4, 2, 8, true, false,
                                         [](void* u, const std::uint8_t* d, std::size_t n) {
                                             auto* o = static_cast<Bytes*>(u);
                                             o->insert(o->end(), d, d + n);
@@ -480,6 +480,77 @@ void test_shot_file() {
     EXPECT_TRUE(info.game_id == "SB4E01");
     EXPECT_EQ(info.index, 2u);
     EXPECT_EQ(std::size_t(RTSHOT_FRAME_BYTES), riftwii::kShotHeaderBytes + 720 * 2 * 576);
+    // A shot taken with the console set to 16:9 (the blob's RT_SHOT_FLAG_WIDE).
+    EXPECT_EQ(std::uint32_t(RTSHOT_WIDE), riftwii::kShotFlagWide);
+    f.flags |= RTSHOT_WIDE;
+    rtshot_header(h, &f, reinterpret_cast<const std::uint8_t*>("SB4E01"), 3, 12345);
+    EXPECT_TRUE(riftwii::parse_shot_header(h, RTSHOT_HEADER_BYTES + 640 * 2 * 240, info, error));
+    EXPECT_EQ(info.flags, riftwii::kShotFlagDoubleLines | riftwii::kShotFlagWide);
+}
+
+// 16:9: the PNG a third wider than the stored picture, as the TV showed it.
+void test_wide() {
+    EXPECT_EQ(riftwii::shot_png_width(640, false), 640u);
+    EXPECT_EQ(riftwii::shot_png_width(640, true), 854u);
+    EXPECT_EQ(riftwii::shot_png_width(720, true), 960u);
+    EXPECT_EQ(riftwii::shot_png_width(704, true), 938u);  // 938.67: the nearest even width
+    EXPECT_EQ(riftwii::shot_png_width(4, true), 6u);  // 5.33
+
+    // A flat row stays flat; the ends keep the edge pixels.
+    const std::uint8_t flat[6] = {10, 20, 30, 10, 20, 30};
+    std::uint8_t out[3 * 8];
+    riftwii::stretch_rgb_row(flat, 2, out, 8);
+    for (int i = 0; i < 8; ++i) {
+        EXPECT_EQ(out[i * 3 + 0], 10);
+        EXPECT_EQ(out[i * 3 + 1], 20);
+        EXPECT_EQ(out[i * 3 + 2], 30);
+    }
+    // Black to white over 3 pixels, stretched to 4: rising, black and
+    // white at the ends, nothing outside the two.
+    const std::uint8_t ramp[9] = {0, 0, 0, 128, 128, 128, 255, 255, 255};
+    std::uint8_t wide[12];
+    riftwii::stretch_rgb_row(ramp, 3, wide, 4);
+    EXPECT_EQ(wide[0], 0);
+    EXPECT_EQ(wide[9], 255);
+    EXPECT_TRUE(wide[3] > wide[0] && wide[6] > wide[3] && wide[9] > wide[6]);
+    for (int i = 0; i < 12; i += 3) {
+        EXPECT_EQ(wide[i], wide[i + 1]);
+        EXPECT_EQ(wide[i], wide[i + 2]);
+    }
+
+    // A 640x2 picture, half white and half black, as a 16:9 PNG: 854 wide,
+    // the edge still in the middle.
+    Bytes yuyv(640 * 2 * 2);
+    for (std::size_t y = 0; y < 2; ++y)
+        for (std::size_t x = 0; x < 640; x += 2) {
+            const std::uint8_t luma = x < 320 ? 235 : 16;
+            std::uint8_t* p = &yuyv[y * 1280 + x * 2];
+            p[0] = luma;
+            p[1] = 128;
+            p[2] = luma;
+            p[3] = 128;
+        }
+    Bytes png;
+    EXPECT_TRUE(riftwii::write_yuyv_png(yuyv.data(), 640, 2, 1280, false, true,
+                                        [](void* u, const std::uint8_t* d, std::size_t n) {
+                                            auto* o = static_cast<Bytes*>(u);
+                                            o->insert(o->end(), d, d + n);
+                                            return true;
+                                        },
+                                        &png));
+    Bytes rgba;
+    std::uint32_t w = 0, h = 0;
+    std::string error;
+    EXPECT_TRUE(riftwii::decode_png(png.data(), png.size(), TestInflate, 4096, rgba, w, h, error));
+    EXPECT_EQ(w, 854u);
+    EXPECT_EQ(h, 2u);
+    if (rgba.size() == std::size_t(854) * 2 * 4) {
+        EXPECT_EQ(rgba[0], 255);
+        EXPECT_EQ(rgba[425 * 4], 255);  // just left of the middle (427)
+        EXPECT_EQ(rgba[429 * 4], 0);    // just right of it
+        EXPECT_EQ(rgba[853 * 4], 0);
+        EXPECT_EQ(rgba[854 * 4], 255);  // row 1
+    }
 }
 
 }  // namespace
@@ -494,6 +565,7 @@ int main() {
     test_pad_combo();
     test_vi_frame();
     test_shot_file();
+    test_wide();
     if (g_failures == 0) {
         std::cout << "ALL SHOT TESTS PASSED" << std::endl;
         return 0;
