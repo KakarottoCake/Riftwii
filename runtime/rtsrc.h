@@ -181,7 +181,9 @@ uint32_t rtsrc_classic_format(struct rtsrc_classic* c, uint32_t channel, uint32_
  * filled one this time). It is kept for the session (taken off and
  * put back, it comes back to the same port), unless a GameCube controller
  * turns up in that port, which comes first: the Classic Controller moves to
- * the lowest free port. None free: the next PADRead looks again.
+ * the lowest free port; or, while it is taken off, another Classic
+ * Controller with no other port free takes it (put back, it gets a free
+ * one). None free: the next PADRead looks again.
  * `own_first`: a Classic Controller's own Wii Remote's number is its first
  * choice where free (the Wii Remote choices, where port N plays as Wii
  * Remote N); `taken`: ports it may never take, one bit each (a real Wii
