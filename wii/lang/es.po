@@ -1548,11 +1548,11 @@ msgstr "Los mandos actúan como"
 msgid "Classic"
 msgstr "Clásico"
 
-msgid "A pack brings its own controls: 'Controllers act as' is off."
-msgstr "Un paquete trae sus controles: se ignora 'Los mandos actúan como'."
+msgid "Controls from a pack: 'Controllers act as' is off."
+msgstr "Paquete con controles: sin 'Los mandos actúan como'."
 
-msgid "A pack couldn't be checked: 'Controllers act as' is off."
-msgstr "Paquete sin comprobar: se ignora 'Los mandos actúan como'."
+msgid "Pack not checked: 'Controllers act as' is off."
+msgstr "Paquete no comprobado: sin 'Los mandos actúan como'."
 
 msgid "Sideways"
 msgstr "De lado"

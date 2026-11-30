@@ -1548,11 +1548,11 @@ msgstr "Les manettes jouent comme"
 msgid "Classic"
 msgstr "Classique"
 
-msgid "A pack brings its own controls: 'Controllers act as' is off."
-msgstr "Un pack a ses contrôles : 'Les manettes jouent comme' ignoré."
+msgid "Controls from a pack: 'Controllers act as' is off."
+msgstr "Contrôles du pack : sans 'Les manettes jouent comme'."
 
-msgid "A pack couldn't be checked: 'Controllers act as' is off."
-msgstr "Pack non vérifiable : 'Les manettes jouent comme' ignoré."
+msgid "Pack not checked: 'Controllers act as' is off."
+msgstr "Pack non vérifié : sans 'Les manettes jouent comme'."
 
 msgid "Sideways"
 msgstr "À l'horizontale"

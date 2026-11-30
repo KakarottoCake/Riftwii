@@ -1575,16 +1575,16 @@ T = {
         "Os controles agem como",
         "I controller fanno da"),
     "Classic": ("Clásico", "クラシック", "Clássico", "Tradizionale"),
-    "A pack brings its own controls: 'Controllers act as' is off.": (
-        "Un paquete trae sus controles: se ignora 'Los mandos actúan como'.",
+    "Controls from a pack: 'Controllers act as' is off.": (
+        "Paquete con controles: sin 'Los mandos actúan como'.",
         "パックが独自の操作を使うため、「コントローラーの役割」はオフです。",
-        "Um pacote traz seus controles: 'Os controles agem como' ignorado.",
-        "Un pacchetto ha i suoi comandi: 'I controller fanno da' ignorato."),
-    "A pack couldn't be checked: 'Controllers act as' is off.": (
-        "Paquete sin comprobar: se ignora 'Los mandos actúan como'.",
+        "Controles do pacote: sem 'Os controles agem como'.",
+        "Pacchetto con comandi: senza 'I controller fanno da'."),
+    "Pack not checked: 'Controllers act as' is off.": (
+        "Paquete no comprobado: sin 'Los mandos actúan como'.",
         "パックを確認できないため、「コントローラーの役割」はオフです。",
-        "Pacote não verificado: 'Os controles agem como' ignorado.",
-        "Pacchetto non verificabile: 'I controller fanno da' ignorato."),
+        "Pacote não verificado: sem 'Os controles agem como'.",
+        "Pacchetto non letto: senza 'I controller fanno da'."),
     "Sideways": ("De lado", "横持ち", "De lado", "Di lato"),
     "Pointing": ("Apuntando", "ポインター", "Apontando", "Puntamento"),
     "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.": (
@@ -3502,9 +3502,9 @@ KO = {
         "컨트롤러 역할",
     "Classic":
         "클래식",
-    "A pack brings its own controls: 'Controllers act as' is off.":
+    "Controls from a pack: 'Controllers act as' is off.":
         "팩이 자체 조작을 사용하므로 '컨트롤러 역할'은 꺼집니다.",
-    "A pack couldn't be checked: 'Controllers act as' is off.":
+    "Pack not checked: 'Controllers act as' is off.":
         "팩을 확인할 수 없어 '컨트롤러 역할'은 꺼집니다.",
     "Sideways":
         "가로",
@@ -5406,10 +5406,10 @@ FR = {
         "Les manettes jouent comme",
     "Classic":
         "Classique",
-    "A pack brings its own controls: 'Controllers act as' is off.":
-        "Un pack a ses contrôles : 'Les manettes jouent comme' ignoré.",
-    "A pack couldn't be checked: 'Controllers act as' is off.":
-        "Pack non vérifiable : 'Les manettes jouent comme' ignoré.",
+    "Controls from a pack: 'Controllers act as' is off.":
+        "Contrôles du pack : sans 'Les manettes jouent comme'.",
+    "Pack not checked: 'Controllers act as' is off.":
+        "Pack non vérifié : sans 'Les manettes jouent comme'.",
     "Sideways":
         "À l'horizontale",
     "Pointing":

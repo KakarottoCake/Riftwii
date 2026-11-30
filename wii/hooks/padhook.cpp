@@ -2071,11 +2071,11 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         // follow, which may bring none (CodeRabbit on #650).
         // (Written out twice: tools/lang_source.py finds tr's literals.)
         if (too_many)
-            ProgressNote(tr("A pack couldn't be checked: 'Controllers act as' is off."),
-                         "A pack couldn't be checked: 'Controllers act as' is off.");
+            ProgressNote(tr("Pack not checked: 'Controllers act as' is off."),
+                         "Pack not checked: 'Controllers act as' is off.");
         else
-            ProgressNote(tr("A pack brings its own controls: 'Controllers act as' is off."),
-                         "A pack brings its own controls: 'Controllers act as' is off.");
+            ProgressNote(tr("Controls from a pack: 'Controllers act as' is off."),
+                         "Controls from a pack: 'Controllers act as' is off.");
         standin = false;
         out.standin = out.standin_nunchuk = out.standin_sideways = out.standin_pointing = false;
     } else if (pack_ports) {

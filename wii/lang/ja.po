@@ -1548,10 +1548,10 @@ msgstr "コントローラーの役割"
 msgid "Classic"
 msgstr "クラシック"
 
-msgid "A pack brings its own controls: 'Controllers act as' is off."
+msgid "Controls from a pack: 'Controllers act as' is off."
 msgstr "パックが独自の操作を使うため、「コントローラーの役割」はオフです。"
 
-msgid "A pack couldn't be checked: 'Controllers act as' is off."
+msgid "Pack not checked: 'Controllers act as' is off."
 msgstr "パックを確認できないため、「コントローラーの役割」はオフです。"
 
 msgid "Sideways"

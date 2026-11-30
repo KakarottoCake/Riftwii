@@ -1548,11 +1548,11 @@ msgstr "I controller fanno da"
 msgid "Classic"
 msgstr "Tradizionale"
 
-msgid "A pack brings its own controls: 'Controllers act as' is off."
-msgstr "Un pacchetto ha i suoi comandi: 'I controller fanno da' ignorato."
+msgid "Controls from a pack: 'Controllers act as' is off."
+msgstr "Pacchetto con comandi: senza 'I controller fanno da'."
 
-msgid "A pack couldn't be checked: 'Controllers act as' is off."
-msgstr "Pacchetto non verificabile: 'I controller fanno da' ignorato."
+msgid "Pack not checked: 'Controllers act as' is off."
+msgstr "Pacchetto non letto: senza 'I controller fanno da'."
 
 msgid "Sideways"
 msgstr "Di lato"
