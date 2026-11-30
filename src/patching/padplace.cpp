@@ -1,0 +1,127 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/padplace.hpp"
+
+#include <cstdio>
+
+namespace riftwii {
+
+namespace {
+
+std::uint32_t align_up(std::uint32_t n) { return (n + 31u) & ~31u; }
+
+bool overlaps(std::uint32_t a, std::uint32_t a_end, std::uint32_t b, std::uint32_t b_end) {
+    return a < b_end && b < a_end;
+}
+
+std::string hex(std::uint32_t n) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "0x%08x", static_cast<unsigned>(n));
+    return buf;
+}
+
+}  // namespace
+
+PadPlace choose_pad_place(const PadPlaceInput& in) {
+    // A game that clears MEM1's top (Resident Evil 4) wipes anything there,
+    // and a code build's heaps take all of MEM1: both keep the pad code at
+    // the MEM2 arena's top, as their runtime does, with no room for even the
+    // veneers at the MEM1 arena's top. Without code from MEM2 (Ghostbusters)
+    // there is nowhere left.
+    if (in.code_build) return PadPlace::Mem2Top;
+    if (in.clears_mem1_top) return in.runs_no_mem2_code ? PadPlace::Off : PadPlace::Mem2Top;
+    if (in.runs_no_mem2_code || in.mem1_asked) return PadPlace::Mem1;
+    return PadPlace::Mem2;
+}
+
+const char* pad_place_name(PadPlace place) {
+    switch (place) {
+    case PadPlace::Mem2: return "MEM2";
+    case PadPlace::Mem2Top: return "MEM2's top";
+    case PadPlace::Mem1: return "MEM1";
+    case PadPlace::Off: break;
+    }
+    return "off";
+}
+
+bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std::string* mem2_why) {
+    out = PadLayout{};
+    const std::uint32_t code = in.code_bytes, state = in.state_bytes;
+    const auto in_loader = [&](std::uint32_t lo, std::uint32_t hi) {
+        return in.loader_mem2_hi > in.loader_mem2_lo && overlaps(lo, hi, in.loader_mem2_lo, in.loader_mem2_hi);
+    };
+    // The words the MEM1 placement's refusal always had.
+    const std::string arenas = "MEM1 arena top " + hex(in.arena1_hi) + ", floor " + hex(in.mem1_floor) +
+                               "; MEM2 arena " + hex(in.arena2_lo) + "-" + hex(in.arena2_end);
+    if (in.place == PadPlace::Off) {
+        why = "the game clears the top of MEM1 and runs no code from MEM2";
+        return false;
+    }
+    if (in.place == PadPlace::Mem2Top) {
+        // Code and state together below the arena's end, which comes down;
+        // above this loader's MEM2, or the loader would overwrite them before
+        // the jump, and above the arena's start, the game's heap.
+        const std::uint64_t bytes = static_cast<std::uint64_t>(code) + state;
+        const std::uint32_t base = in.arena2_end >= bytes ? (in.arena2_end - static_cast<std::uint32_t>(bytes)) & ~31u : 0;
+        const bool above_loader = in.loader_mem2_hi == 0 || base >= in.loader_mem2_hi;
+        if (in.low_veneers == 0 || in.arena2_end < bytes || base < align_up(in.arena2_lo) || !above_loader) {
+            why = "no room in the MEM2 arena (" + hex(in.arena2_lo) + "-" + hex(in.arena2_end) +
+                  ", this loader's memory ends at " + hex(in.loader_mem2_hi) + ")";
+            return false;
+        }
+        out.place = PadPlace::Mem2Top;
+        out.code_base = base;
+        out.state_base = base + code;
+        out.veneer = in.low_veneers;
+        out.new_arena1_hi = in.arena1_hi;
+        out.new_arena2_lo = in.arena2_lo;
+        out.new_arena2_hi = base;
+        return true;
+    }
+    if (in.place == PadPlace::Mem2) {
+        // Code then state at the MEM2 arena's start, which goes up; the
+        // veneers just below the MEM1 arena's top, which comes down by them.
+        const std::uint32_t base = align_up(in.arena2_lo);
+        const std::uint64_t end = static_cast<std::uint64_t>(base) + code + state;
+        const std::uint32_t veneer = in.arena1_hi >= kPadVeneerRoom ? (in.arena1_hi - kPadVeneerRoom) & ~31u : 0;
+        std::string reason;
+        if (end > in.arena2_end) {
+            reason = "no room in the MEM2 arena (" + hex(in.arena2_lo) + "-" + hex(in.arena2_end) + ")";
+        } else if (in_loader(base, static_cast<std::uint32_t>(end))) {
+            reason = "the MEM2 arena's start is this loader's memory (" + hex(in.loader_mem2_lo) + "-" +
+                     hex(in.loader_mem2_hi) + ")";
+        } else if (veneer == 0 || veneer < in.mem1_floor) {
+            reason = "no room for its jumps at the MEM1 arena's top (" + hex(in.arena1_hi) + ", floor " +
+                     hex(in.mem1_floor) + ")";
+        }
+        if (reason.empty()) {
+            out.place = PadPlace::Mem2;
+            out.code_base = base;
+            out.state_base = base + code;
+            out.veneer = veneer;
+            out.new_arena1_hi = veneer;
+            out.new_arena2_lo = static_cast<std::uint32_t>(end);
+            return true;
+        }
+        if (mem2_why != nullptr) *mem2_why = reason;
+        out.fell_back = true;
+    }
+    // MEM1: the code below the arena's top, the state at the MEM2 arena's
+    // start, as before the move (the same checks, byte for byte).
+    const std::uint32_t base = in.arena1_hi >= code ? (in.arena1_hi - code) & ~31u : 0;
+    const std::uint32_t state_base = align_up(in.arena2_lo);
+    const std::uint64_t state_end = static_cast<std::uint64_t>(state_base) + state;
+    if (in.arena1_hi < code || base < in.mem1_floor || state_end > in.arena2_end) {
+        why = "no room (" + arenas + ")";
+        out.fell_back = false;
+        return false;
+    }
+    out.place = PadPlace::Mem1;
+    out.code_base = base;
+    out.state_base = state_base;
+    out.new_arena1_hi = base;
+    out.new_arena2_lo = static_cast<std::uint32_t>(state_end);
+    return true;
+}
+
+}  // namespace riftwii
