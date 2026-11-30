@@ -714,6 +714,12 @@ std::uint32_t find_wii_remote_idle_reset(const std::vector<CodeRange>& text, std
     return found;
 }
 
+bool is_idle_reset(const std::vector<CodeRange>& text, std::uint32_t address, bool ports) {
+    if (!ports) return one_store_reset(text, address);
+    const std::int32_t flag = idle_reset_flag(text, address);
+    return flag != kNoIdleReset && address >= 16 && idle_reset_flag(text, address - 16) == flag + 4;
+}
+
 namespace {
 
 // KPAD's camera setter at `address` (riftwii/symsearch.hpp), storing

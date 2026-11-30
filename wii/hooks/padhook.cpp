@@ -2818,6 +2818,29 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     }
     const int kind = kind_of(hook);
     const rt_pad_header& h = header(kind);
+    // The screen-dimming reset, checked again in place now the patches and
+    // cheats are in: the plan doesn't follow a pack's ocarina patches (each
+    // writes a branch wherever its pattern is found), and one that lands on
+    // the reset would have the pad code call the pack's code instead
+    // (CodeRabbit on #651). Not the reset any more: none is used.
+    if (hook.idle_reset != 0) {
+        const std::uint32_t at = hook.idle_reset;
+        const std::uint32_t ram_end = at < 0x90000000u ? 0x81800000u : 0x94000000u;
+        bool there = false;
+        if (at >= 0x80000000u + 16 && (at & 3u) == 0 && at < ram_end && ram_end - at >= 5 * 4) {
+            const std::vector<CodeRange> code = {{at - 16, reinterpret_cast<const std::uint8_t*>(at - 16), 16 + 5 * 4}};
+            there = is_idle_reset(code, at, hook.read != 0);
+        }
+        if (!there) {
+            logf("GameCube adapter: the screen-dimming reset at 0x%08x isn't there once the patches are in, so none is "
+                 "used\n",
+                 at);
+            hook.idle_reset = 0;
+            rt_pad_context* const ctx = reinterpret_cast<rt_pad_context*>(hook.code_base + h.context_offset);
+            ctx->idle_reset = 0;
+            DCFlushRange(&ctx->idle_reset, sizeof(ctx->idle_reset));
+        }
+    }
     // The HOME Menu's hooks, read only from the blob that has them.
     static const rt_pad_header none{};
     const rt_pad_header& hh = hook.home_blob ? h : none;

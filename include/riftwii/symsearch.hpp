@@ -136,6 +136,12 @@ bool code_with_patches(const std::vector<CodeRange>& text, const std::vector<Cod
 // none is, or two are.
 std::uint32_t find_wii_remote_idle_reset(const std::vector<CodeRange>& text, std::uint32_t wpad_probe);
 
+// Whether a screen-dimming reset of the kind found is still at `address`:
+// the controller ports' (`ports`: find_idle_reset's, with the Wii Remotes'
+// one 16 bytes before it for the flag 4 bytes below) or the Wii Remotes'
+// (find_wii_remote_idle_reset's one-store shapes).
+bool is_idle_reset(const std::vector<CodeRange>& text, std::uint32_t address, bool ports);
+
 // KPADEnableDPD(chan), which sets KPAD's camera switch for a channel, and
 // where that switch is: it is `mulli r0,r3,stride; lis r3,hi; li r4,1;
 // addi r3,r3,lo; add r3,r3,r0; stb r4,offset(r3); blr`, right after
