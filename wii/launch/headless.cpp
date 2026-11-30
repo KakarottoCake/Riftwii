@@ -336,15 +336,21 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
     // run of headless launches would otherwise never collect the sessions between (#642).
     // A Reset continuation collects too, and before boot_game replaces play_rec.dat with a
     // record stamped at this launch; it re-arms the note without RecordPlay (no new play).
-    std::string reset_nand;
+    // The re-armed note keeps the original note's key (a mod tile's key, not
+    // only the game's ID) and its emulated NAND. With the Message Board off
+    // nothing rewrites play_rec.dat, so nothing is counted, as at any launch.
+    std::string reset_key = state.game_id, reset_nand;
     if (h.reset) {
         std::string note_text;
         PlayMarker note;
-        if (ReadTextFile(kPlayMarkerPath, note_text, 512) && parse_play_marker(note_text, note)) reset_nand = note.emu_nand;
+        if (ReadTextFile(kPlayMarkerPath, note_text, 512) && parse_play_marker(note_text, note)) {
+            if (!note.key.empty()) reset_key = note.key;
+            reset_nand = note.emu_nand;
+        }
     }
     CollectPlayTime();
     if (h.reset) {
-        PlayTimeLaunch(state.game_id);
+        PlayTimeLaunch(reset_key);
         if (!reset_nand.empty()) PlayTimeLaunchNand(reset_nand);  // the original launch's emulated NAND
     } else {
         RecordPlay(state.game_id);
