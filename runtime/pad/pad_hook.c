@@ -386,8 +386,11 @@ uint32_t pad_on_sleep(struct rt_pad_context* c) {
      * announces it; its sleeps do (the main loop's every frame, waiting
      * for the retrace), through the same throttle as the reads' (at most
      * every 8 ms, and only while the game's own PADRead hasn't run in
-     * 50 ms). */
-    if (c->gcwii != 0 && pad_reads_at_sleep(c)) pad_gcwii_read_pads(c);
+     * 50 ms). The main thread's sleeps only: another thread may be going
+     * to sleep inside OSLockMutex or OSReceiveMessage, and a connect
+     * callback run there that locks or posts to what it waits on could
+     * leave it asleep until its next wake-up (JackW6809 on #651). */
+    if (c->gcwii != 0 && running == main_thread && pad_reads_at_sleep(c)) pad_gcwii_read_pads(c);
 #endif
     if (c->leave_asked != RT_PAD_LEAVE_ASKED) return 0;  /* every sleep: the quick way out */
     msr = interrupts_off();
