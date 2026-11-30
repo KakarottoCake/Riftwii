@@ -267,10 +267,20 @@ enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, i
 }
 
 uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t grace, uint32_t now) {
-    uint32_t chan, port, k, mask = 0, given = 0;
+    uint32_t chan, port, k, mask = 0, given = 0, kept = 0;
     c->playing = 0;
-    for (chan = 0; chan < RTSRC_PORTS; ++chan)
-        if (c->port[chan] != 0) given |= 1u << (c->port[chan] - 1u);
+    /* Ports held by Classic Controllers that are here (`given`), and by ones
+     * taken off (`kept`): one taken off keeps its port to come back to
+     * while another Classic Controller finds a port nobody holds; with none
+     * such, it gives its up (CodeRabbit CLI: it had kept a free port from
+     * another for good). */
+    for (chan = 0; chan < RTSRC_PORTS; ++chan) {
+        if (c->port[chan] == 0) continue;
+        if ((c->present >> chan) & 1u)
+            given |= 1u << (c->port[chan] - 1u);
+        else
+            kept |= 1u << (c->port[chan] - 1u);
+    }
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         uint8_t* own;
         if (!(c->present & (1u << chan))) continue;
@@ -284,9 +294,18 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
         if (c->port[chan] == 0 ||
             (int8_t)status[(c->port[chan] - 1u) * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] == 0) {
             for (port = 0; port < RTSRC_PORTS; ++port)
-                if (!(given & (1u << port)) && (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0) break;
+                if (!((given | kept) & (1u << port)) && (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
+                    break;
+            if (port == RTSRC_PORTS)
+                for (port = 0; port < RTSRC_PORTS; ++port)
+                    if (!(given & (1u << port)) && (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0) break;
             if (port == RTSRC_PORTS) continue;  /* none free: looked for again at the next read */
+            kept &= ~(1u << port);
             if (c->port[chan] != 0) given &= ~(1u << (c->port[chan] - 1u));
+            /* A Classic Controller taken off that held this port loses it
+             * (put back, it gets a free one). */
+            for (k = 0; k < RTSRC_PORTS; ++k)
+                if (k != chan && c->port[k] == port + 1u) c->port[k] = 0;
             c->port[chan] = (uint8_t)(port + 1u);
             given |= 1u << port;
         }
