@@ -2608,12 +2608,18 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         const bool check_sites = scan.verdict == Mem2Code::DataOnly ||
                                  (scan.verdict == Mem2Code::Runs && out.place == PadPlace::Mem2);
         if (check_sites) {
+            // The patch's own address form (0xC0..., 0x80... or a short
+            // one) as it is written (CodeRabbit CLI).
+            constexpr std::uint32_t kWindowBytes = Mem2CodeSite::kWindowWords * 4;
             for (const Mem2CodeSite& site : scan.sites) {
                 for (const MemoryPatch& p : patches) {
-                    if (reason[0] == '\0' && overlaps(p, site.at, site.words * 4))
+                    if (!p.has_offset || p.value.empty()) continue;
+                    const std::uint32_t at = memory_patch_target(p);
+                    const bool on_it = at < site.window_at + kWindowBytes && at + p.value.size() > site.window_at;
+                    if (reason[0] == '\0' && on_it)
                         std::snprintf(reason, sizeof(reason),
                                       "a pack's memory patch (0x%08x) is on the game's MEM2 set-up at 0x%08x",
-                                      static_cast<unsigned>(p.offset), static_cast<unsigned>(site.at));
+                                      static_cast<unsigned>(at), static_cast<unsigned>(site.window_at));
                 }
             }
         } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0) {
@@ -2948,15 +2954,16 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // set-up changed since can't be trusted, and the blob is already placed
     // in MEM2, so the adapter stays off rather than crash the game.
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
-        const auto* now = reinterpret_cast<const std::uint32_t*>(site.at);
+        // The whole set-up, IBAT4's writes and what feeds them.
+        const auto* now = reinterpret_cast<const std::uint32_t*>(site.window_at);
         bool same = true;
-        for (unsigned i = 0; i < site.words; ++i) same = same && now[i] == site.original[i];
+        for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) same = same && now[i] == site.window[i];
         if (!same) {
             char buf[160];
             std::snprintf(buf, sizeof(buf),
                           "the game's MEM2 set-up at 0x%08x changed after the patches and codes, so MEM2 can't be "
                           "mapped for its code",
-                          static_cast<unsigned>(site.at));
+                          static_cast<unsigned>(site.window_at));
             why = buf;
             hook.active = false;
             close_pad_handles(hook);

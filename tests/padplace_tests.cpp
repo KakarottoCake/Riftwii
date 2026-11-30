@@ -276,6 +276,13 @@ static void test_mem2_code_scan() {
     if (scan.sites.size() == 2) {
         EXPECT_EQ(scan.sites[0].words, 2u);
         EXPECT_TRUE(scan.sites[0].rewrites());
+        // The window: DBAT4's three writes, the isync, IBAT4's two, the isync.
+        EXPECT_EQ(scan.sites[0].window_at, 0x805BA6B0u + 4 * (1 + 6));
+        EXPECT_EQ(scan.sites[0].window[0], mtspr_word(kDbat4u, 7));
+        EXPECT_EQ(scan.sites[0].window[1], mtspr_word(kDbat4l, 4));
+        EXPECT_EQ(scan.sites[0].window[3], kIsyncWord);
+        EXPECT_EQ(scan.sites[0].window[5], mtspr_word(kIbat4l, 7));
+        EXPECT_EQ(scan.sites[0].window[6], kIsyncWord);
         // The IBAT4U write is the 11th word of a set-up, after one nop.
         EXPECT_EQ(scan.sites[0].at, 0x805BA6B0u + 4 * (1 + 10));
         EXPECT_EQ(scan.sites[0].original[0], mtspr_word(kIbat4u, 7));
