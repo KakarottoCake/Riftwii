@@ -3201,6 +3201,35 @@ void TestPlayTime() {
     EXPECT_TRUE(judge_play_session(ran, got.key, totals.find("RMCE01")->session_start, got.launch, secs) ==
                 SessionVerdict::counted_already);
     EXPECT_EQ(totals.find("RMCE01")->seconds, 3725u);
+
+    // A Reset continuation (headless.cpp): the interval before the Reset is collected from the record
+    // while it is still that launch's, then the note is re-armed (the original launch's emulated NAND kept,
+    // no new play) and the time after the Reset, from the record the new launch writes, is added on top.
+    PlayTotals reset_totals;
+    PlayMarker first;
+    first.key = "RMCE01";
+    first.launch = kLaunch;
+    first.emu_nand = "sd:/nand/RMCE01";
+    PlayMarker pending;
+    EXPECT_TRUE(parse_play_marker(serialize_play_marker(first), pending));
+    PlayLogSession before_reset = s;
+    before_reset.start = (static_cast<std::uint64_t>(kLaunch) + 30 - kWiiEpochUnix) * kTick;
+    before_reset.last = before_reset.start + 900 * kTick;
+    EXPECT_TRUE(judge_play_session(before_reset, pending.key, 0, pending.launch, secs) == SessionVerdict::counted);
+    reset_totals.add(pending.key, secs, before_reset.start);
+    PlayMarker rearmed;
+    rearmed.key = pending.key;
+    rearmed.launch = kLaunch + 950;
+    rearmed.emu_nand = pending.emu_nand;
+    EXPECT_TRUE(parse_play_marker(serialize_play_marker(rearmed), got));
+    EXPECT_EQ(got.emu_nand, std::string("sd:/nand/RMCE01"));
+    PlayLogSession after_reset = s;  // the record boot_game wrote at the continuation's launch
+    after_reset.start = (static_cast<std::uint64_t>(got.launch) + 10 - kWiiEpochUnix) * kTick;
+    after_reset.last = after_reset.start + 600 * kTick;
+    EXPECT_TRUE(judge_play_session(after_reset, got.key, reset_totals.find("RMCE01")->session_start, got.launch,
+                                   secs) == SessionVerdict::counted);
+    reset_totals.add(got.key, secs, after_reset.start);
+    EXPECT_EQ(reset_totals.find("RMCE01")->seconds, 1500u);
 }
 
 void TestHistory() {

@@ -21,6 +21,8 @@
 #include "gclaunch.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
+#include "playtimemark.hpp"
+#include "riftwii/playtime.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
 #include "menuios.hpp"
@@ -330,11 +332,21 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
     }
     if (!CheckCodeBuilds(state, error)) return false;
     PrepareLaunchExtras(state, &h);
-    // Not for the same play started again by its own Reset.
-    if (!h.reset) {
-        // The previous launch's play time first: RecordPlay replaces its note, so a
-        // run of headless launches would otherwise never collect the sessions between (#642).
-        CollectPlayTime();
+    // The previous launch's play time first: RecordPlay replaces its note, so a
+    // run of headless launches would otherwise never collect the sessions between (#642).
+    // A Reset continuation collects too, and before boot_game replaces play_rec.dat with a
+    // record stamped at this launch; it re-arms the note without RecordPlay (no new play).
+    std::string reset_nand;
+    if (h.reset) {
+        std::string note_text;
+        PlayMarker note;
+        if (ReadTextFile(kPlayMarkerPath, note_text, 512) && parse_play_marker(note_text, note)) reset_nand = note.emu_nand;
+    }
+    CollectPlayTime();
+    if (h.reset) {
+        PlayTimeLaunch(state.game_id);
+        if (!reset_nand.empty()) PlayTimeLaunchNand(reset_nand);  // the original launch's emulated NAND
+    } else {
         RecordPlay(state.game_id);
         TagGame(state.game_id, false);  // before the cIOS reload takes the network
     }
