@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <iostream>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "riftwii/padplace.hpp"
 
@@ -189,7 +191,112 @@ static void test_off() {
     EXPECT_TRUE(why.find("runs no code from MEM2") != std::string::npos);
 }
 
+// The SDK's MEM2 set-up as the games have it (Brawl's ConfigMEM2_52MB at
+// 0x801de51c; Super Mario Galaxy 2's at 0x805ba6b0), as words.
+namespace {
+
+std::uint32_t mtspr_word(unsigned spr, unsigned rs) {
+    return 0x7C0003A6u | (rs << 21) | ((spr & 31u) << 16) | (((spr >> 5) & 31u) << 11);
+}
+
+constexpr unsigned kIbat4u = 560, kIbat4l = 561, kDbat4u = 568, kDbat4l = 569, kDbat5u = 570;
+constexpr std::uint32_t kIsyncWord = 0x4C00012Cu, kNopWord = 0x60000000u;
+
+// li r7,0 ... isync; DBAT4 (r7, r4, r3); isync; then IBAT4 as asked; isync; DBAT5U.
+std::vector<std::uint32_t> mem2_setup(bool runs) {
+    std::vector<std::uint32_t> w = {0x38E00000u, 0x3C801000u, 0x38840002u, 0x3C609000u, 0x386303FFu, kIsyncWord,
+                                    mtspr_word(kDbat4u, 7), mtspr_word(kDbat4l, 4), mtspr_word(kDbat4u, 3), kIsyncWord};
+    if (runs) {
+        w.push_back(mtspr_word(kIbat4u, 7));
+        w.push_back(mtspr_word(kIbat4l, 4));
+        w.push_back(mtspr_word(kIbat4u, 3));
+    } else {
+        w.push_back(mtspr_word(kIbat4u, 7));
+        w.push_back(mtspr_word(kIbat4l, 7));
+    }
+    w.push_back(kIsyncWord);
+    w.push_back(mtspr_word(kDbat5u, 7));
+    return w;
+}
+
+struct Code {
+    std::vector<std::uint8_t> bytes;
+    void add(const std::vector<std::uint32_t>& words) {
+        for (std::uint32_t v : words) {
+            bytes.push_back(static_cast<std::uint8_t>(v >> 24));
+            bytes.push_back(static_cast<std::uint8_t>(v >> 16));
+            bytes.push_back(static_cast<std::uint8_t>(v >> 8));
+            bytes.push_back(static_cast<std::uint8_t>(v));
+        }
+    }
+    std::vector<CodeRange> text(std::uint32_t at = 0x805BA6B0) const {
+        return {CodeRange{at, bytes.data(), bytes.size()}};
+    }
+};
+
+}  // namespace
+
+static void test_mem2_code_scan() {
+    // The older SDK: IBAT4 = DBAT4 in every set-up (Brawl has five).
+    Code older;
+    for (int i = 0; i < 5; ++i) {
+        older.add({kNopWord, kNopWord});
+        older.add(mem2_setup(true));
+    }
+    Mem2CodeScan scan = scan_mem2_code(older.text());
+    EXPECT_TRUE(scan.verdict == Mem2Code::Runs);
+    EXPECT_EQ(scan.sites.size(), 0u);
+
+    // The newer SDK: IBAT4 cleared; each pair becomes DBAT4's own values,
+    // the lower word first.
+    Code newer;
+    newer.add({kNopWord});
+    newer.add(mem2_setup(false));
+    newer.add({kNopWord, kNopWord, kNopWord});
+    newer.add(mem2_setup(false));
+    scan = scan_mem2_code(newer.text(0x805BA6B0));
+    EXPECT_TRUE(scan.verdict == Mem2Code::DataOnly);
+    EXPECT_EQ(scan.sites.size(), 2u);
+    if (scan.sites.size() == 2) {
+        // The IBAT4U write is the 11th word of a set-up, after one nop.
+        EXPECT_EQ(scan.sites[0].at, 0x805BA6B0u + 4 * (1 + 10));
+        EXPECT_EQ(scan.sites[0].original[0], mtspr_word(kIbat4u, 7));
+        EXPECT_EQ(scan.sites[0].original[1], mtspr_word(kIbat4l, 7));
+        EXPECT_EQ(scan.sites[0].patched[0], mtspr_word(kIbat4l, 4));
+        EXPECT_EQ(scan.sites[0].patched[1], mtspr_word(kIbat4u, 3));
+        EXPECT_EQ(scan.sites[1].at, 0x805BA6B0u + 4 * (1 + 14 + 3 + 10));
+        // Brawl's encodings, read from its main.dol: mtspr IBAT4L,r4 = 0x7c918ba6, mtspr IBAT4U,r3 = 0x7c708ba6 (0x801de558, 0x801de55c).
+        EXPECT_EQ(scan.sites[0].patched[0], 0x7C918BA6u);
+        EXPECT_EQ(scan.sites[0].patched[1], 0x7C708BA6u);
+    }
+
+    // Both shapes in one program: not a shape it knows, so nothing to patch.
+    Code mixed = older;
+    mixed.add(mem2_setup(false));
+    scan = scan_mem2_code(mixed.text());
+    EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
+    EXPECT_EQ(scan.sites.size(), 0u);
+
+    // A DBAT4L write in another shape (here IBAT4 left alone): unknown, and where.
+    Code odd;
+    odd.add({kNopWord});
+    std::vector<std::uint32_t> w = mem2_setup(false);
+    w[10] = kNopWord;  // no IBAT4U write
+    odd.add(w);
+    scan = scan_mem2_code(odd.text(0x80100000));
+    EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
+    EXPECT_EQ(scan.odd_at, 0x80100000u + 4 * (1 + 7));
+
+    // None at all (a program without the SDK's set-up).
+    Code none;
+    none.add({kNopWord, kNopWord, kNopWord, kNopWord, kNopWord, kNopWord, kNopWord, kNopWord});
+    scan = scan_mem2_code(none.text());
+    EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
+    EXPECT_EQ(scan.odd_at, 0u);
+}
+
 int main() {
+    test_mem2_code_scan();
     test_veneer_room();
     test_choose();
     test_mem2();
