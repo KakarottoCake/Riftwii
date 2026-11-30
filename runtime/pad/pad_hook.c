@@ -1802,11 +1802,26 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
      * controller came to that port): WPADProbe and the KPAD read answer in
      * its shape, so this form's report isn't given here either, and the
      * game's own report stays (CodeRabbit on #616). */
-    if (pad_owner(c, (uint32_t)chan, now()) == RTSLOT_HOME && !pad_home_keeps_shape(c, (uint32_t)chan)) {
+    const enum rtslot_owner owner = pad_owner(c, (uint32_t)chan, now());
+    if (owner == RTSLOT_HOME && !pad_home_keeps_shape(c, (uint32_t)chan)) {
         interrupts_restore(msr);
         return;
     }
-    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera) != 0) rtgcwii_heard(w, (uint32_t)chan);
+    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera) != 0) {
+        rtgcwii_heard(w, (uint32_t)chan);
+        if (owner == RTSLOT_HOME) {
+            /* Under the HOME Menu's stand-in, its buttons (HOME among
+             * them), as the KPAD read gives them (pad_gcwii_home_status):
+             * a game that reads its buttons from WPAD itself looks for
+             * HOME there (Punch-Out!! refused every press without it,
+             * console and Dolphin, 29 Nov). */
+            uint32_t hold, trig, release;
+            int32_t pointer[2];
+            rthome_remote(&c->home, &hold, &trig, &release, pointer);
+            status[0] = (uint8_t)(hold >> 8);
+            status[1] = (uint8_t)hold;
+        }
+    }
     interrupts_restore(msr);
 }
 
