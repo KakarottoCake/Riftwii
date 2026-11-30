@@ -65,6 +65,81 @@ void index_parsing() {
     EXPECT(!serialize_emulator_index({"../escape.png"}, cache));
 }
 
+// libretro's copy on GitHub (used when thumbnails.libretro.com fails).
+void mirror() {
+    using namespace riftwii;
+    EXPECT(libretro_mirror_repo("Nintendo - Nintendo 64") == "Nintendo_-_Nintendo_64");
+    EXPECT(libretro_mirror_repo("Sega - Mega Drive - Genesis") == "Sega_-_Mega_Drive_-_Genesis");
+    for (const auto* system : {"", "../x", "x/y", "Atari - 7800 (ProSystem)", "A&B", "Wii+"}) {
+        EXPECT(libretro_mirror_repo(system).empty());
+    }
+    EXPECT(libretro_mirror_url("Nintendo - Nintendo 64", "GoldenEye 007 (USA).png") ==
+           "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/Named_Boxarts/"
+           "GoldenEye%20007%20%28USA%29.png");
+    EXPECT(libretro_mirror_url("Nintendo - Nintendo 64", "Title.png", true).find("/master/Named_Titles/Title.png") !=
+           std::string::npos);
+    EXPECT(libretro_mirror_url("Nintendo - Nintendo 64", "../x.png").empty());
+    EXPECT(libretro_mirror_url("Nintendo - Nintendo 64", "x.jpg").empty());
+    EXPECT(libretro_mirror_url("x/y", "x.png").empty());
+    EXPECT(libretro_mirror_list_url("Nintendo - Nintendo 64") ==
+           "https://api.github.com/repos/libretro-thumbnails/Nintendo_-_Nintendo_64/git/trees/master:Named_Boxarts");
+    EXPECT(libretro_mirror_list_url("Nintendo - Nintendo 64", true).find(":Named_Titles") != std::string::npos);
+
+    // A git tree as GitHub's API gives it: files, a link, a folder, junk.
+    const std::string tree =
+        "{\"sha\":\"abc\",\"url\":\"https://api.github.com/x\",\"tree\":["
+        "{\"path\":\"GoldenEye 007 (USA).png\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"1\",\"size\":255512,\"url\":\"u\"},"
+        "{\"path\":\"007 - The World Is Not Enough (USA) (v2) (Beta).png\",\"mode\":\"120000\",\"type\":\"blob\",\"sha\":\"2\",\"size\":39,\"url\":\"u\"},"
+        "{\"path\":\"A\\u0026B.png\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"3\",\"size\":1,\"url\":\"u\"},"
+        "{\"path\":\"folder.png\",\"mode\":\"040000\",\"type\":\"tree\",\"sha\":\"4\",\"url\":\"u\"},"
+        "{\"path\":\"notes.txt\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"5\",\"size\":1,\"url\":\"u\"},"
+        "{\"path\":\"../escape.png\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"6\",\"size\":1,\"url\":\"u\"},"
+        "{\"path\":\"GoldenEye 007 (USA).png\",\"mode\":\"100644\",\"type\":\"blob\",\"sha\":\"1\",\"size\":255512,\"url\":\"u\"}"
+        "],\"truncated\":false}";
+    std::vector<std::string> names;
+    EXPECT(parse_libretro_mirror_list(tree, names));
+    EXPECT(names.size() == 3);
+    EXPECT(names.size() == 3 && names[0] == "007 - The World Is Not Enough (USA) (v2) (Beta).png" &&
+           names[1] == "A&B.png" && names[2] == "GoldenEye 007 (USA).png");
+    std::string cut = tree;
+    cut.replace(cut.find("\"truncated\":false"), 17, "\"truncated\":true");
+    EXPECT(!parse_libretro_mirror_list(cut, names));
+    EXPECT(names.empty());
+    EXPECT(!parse_libretro_mirror_list("{\"message\":\"API rate limit exceeded\"}", names));
+    EXPECT(!parse_libretro_mirror_list("{\"tree\":[],\"truncated\":false}", names));
+    EXPECT(!parse_libretro_mirror_list(tree.substr(0, tree.size() - 1), names));
+    EXPECT(!parse_libretro_mirror_list(std::string(kEmulatorMirrorListMax + 1, ' '), names));
+    // A listing as large as PlayStation's (9,500 files) is read whole.
+    std::string large = "{\"tree\":[";
+    for (int i = 0; i < 9500; ++i) {
+        if (i) large += ",";
+        large += "{\"path\":\"Game " + std::to_string(i) + " (USA).png\",\"mode\":\"100644\",\"type\":\"blob\","
+                 "\"sha\":\"0123456789abcdef0123456789abcdef01234567\",\"size\":123456,"
+                 "\"url\":\"https://api.github.com/repos/libretro-thumbnails/Sony_-_PlayStation/git/blobs/"
+                 "0123456789abcdef0123456789abcdef01234567\"}";
+    }
+    large += "],\"truncated\":false}";
+    EXPECT(large.size() > (2u << 20) && large.size() < kEmulatorMirrorListMax);
+    EXPECT(parse_libretro_mirror_list(large, names));
+    EXPECT(names.size() == 9500);
+
+    // A git link arrives as its target's name.
+    std::string target;
+    const std::string link = "007 - The World Is Not Enough (USA).png";
+    EXPECT(libretro_mirror_link(std::vector<std::uint8_t>(link.begin(), link.end()), target));
+    EXPECT(target == link);
+    const std::string with_newline = link + "\n";
+    EXPECT(libretro_mirror_link(std::vector<std::uint8_t>(with_newline.begin(), with_newline.end()), target));
+    EXPECT(target == link);
+    for (const std::string bad : {"../secret.png", "Named_Titles/x.png", "x.jpg", "two\nlines.png", ""}) {
+        EXPECT(!libretro_mirror_link(std::vector<std::uint8_t>(bad.begin(), bad.end()), target));
+        EXPECT(target.empty());
+    }
+    const std::vector<std::uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', '.', 'p', 'n', 'g'};
+    EXPECT(!libretro_mirror_link(png, target));
+    EXPECT(!libretro_mirror_link(std::vector<std::uint8_t>(kEmulatorArtNameMax + 2, 'a'), target));
+}
+
 void matching() {
     using namespace riftwii;
     const std::vector<std::string> names = {
@@ -215,6 +290,7 @@ void settings_and_manifest() {
 int main() {
     names_and_urls();
     index_parsing();
+    mirror();
     matching();
     misses();
     cache_paths();

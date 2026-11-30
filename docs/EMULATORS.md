@@ -207,7 +207,11 @@ RiftWii checks these sources in order:
    system's covers to match the title. Close sequels and ambiguous names
    are left without a cover; region variants prefer the filename's region,
    then USA, Europe, Japan. Use standard No-Intro or Redump names for the
-   best results.
+   best results. When thumbnails.libretro.com has no answer (as on
+   2026-11-30, when it served an empty library), the same picture and list
+   come from libretro's copy on GitHub
+   (`raw.githubusercontent.com/libretro-thumbnails/<system>`, the list from
+   GitHub's API), so covers keep coming; the log says which one answered.
 3. SteamGridDB, only when enabled and you supply your own API key. Sign in
    at [steamgriddb.com](https://www.steamgriddb.com/) and open
    [Preferences > API](https://www.steamgriddb.com/profile/preferences/api).

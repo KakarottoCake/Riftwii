@@ -136,12 +136,21 @@ int region_rank(const std::string& name, const std::string& game) {
 // Streaming JSON validation: no tree, bounded nesting, strings and tokens.
 // Views point into the caller's bounded response and allocate no input-sized
 // objects. Known fields are read only after the whole document is valid.
+// How much a Json reader takes: SteamGridDB's answers by default, larger
+// for GitHub's folder listings (one entry of about 330 bytes per file).
+struct JsonLimits {
+    std::size_t bytes = kSteamGridJsonMax;
+    std::size_t items = 256;
+    unsigned tokens = 32768;
+};
+constexpr JsonLimits kMirrorListLimits{kEmulatorMirrorListMax, kEmulatorIndexNamesMax, 400000};
+
 class Json {
 public:
-    explicit Json(std::string_view text) : text_(text) {}
+    explicit Json(std::string_view text, JsonLimits limits = {}) : text_(text), limits_(limits) {}
 
     bool whole() {
-        if (text_.size() > kSteamGridJsonMax || !value(0)) return false;
+        if (text_.size() > limits_.bytes || !value(0)) return false;
         space();
         return at_ == text_.size();
     }
@@ -216,7 +225,7 @@ public:
         do {
             space();
             const auto start = at_;
-            if (items.size() >= 256 || !value(0) ||
+            if (items.size() >= limits_.items || !value(0) ||
                 !try_push_back(items, text_.substr(start, at_ - start))) return false;
             space();
             if (take(']')) return true;
@@ -266,7 +275,7 @@ private:
         return true;
     }
     bool value(unsigned depth) {
-        if (depth > 16 || ++tokens_ > 32768) return false;
+        if (depth > 16 || ++tokens_ > limits_.tokens) return false;
         space();
         if (at_ == text_.size()) return false;
         if (text_[at_] == '"') {
@@ -299,6 +308,7 @@ private:
         return number();
     }
     std::string_view text_;
+    JsonLimits limits_;
     std::size_t at_ = 0;
     unsigned tokens_ = 0;
 };
@@ -371,6 +381,73 @@ std::string libretro_cover_name(const std::string& game) {
 std::string libretro_cover_url(const std::string& system, const std::string& name) {
     if (!emulator_art_component(system) || system.size() > 64 || (!name.empty() && !png_name(name))) return "";
     return "https://thumbnails.libretro.com/" + url_encode(system) + "/Named_Boxarts/" + url_encode(name);
+}
+
+std::string libretro_mirror_repo(const std::string& system) {
+    if (!emulator_art_component(system) || system.size() > 64) return "";
+    std::string repo = system;
+    for (char& c : repo) {
+        const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                           c == '-' || c == '_' || c == '.';
+        if (c == ' ') c = '_';
+        else if (!plain) return "";  // GitHub repository names hold nothing else
+    }
+    return repo;
+}
+
+std::string libretro_mirror_url(const std::string& system, const std::string& name, bool titles) {
+    const std::string repo = libretro_mirror_repo(system);
+    if (repo.empty() || !png_name(name)) return "";
+    return "https://raw.githubusercontent.com/libretro-thumbnails/" + repo + "/master/" +
+           (titles ? "Named_Titles/" : "Named_Boxarts/") + url_encode(name);
+}
+
+std::string libretro_mirror_list_url(const std::string& system, bool titles) {
+    const std::string repo = libretro_mirror_repo(system);
+    if (repo.empty()) return "";
+    return "https://api.github.com/repos/libretro-thumbnails/" + repo + "/git/trees/master:" +
+           (titles ? "Named_Titles" : "Named_Boxarts");
+}
+
+bool parse_libretro_mirror_list(std::string_view json, std::vector<std::string>& names) {
+    names.clear();
+    if (json.size() > kEmulatorMirrorListMax || !Json(json, kMirrorListLimits).whole()) return false;
+    // GitHub cuts a very large listing short and says so; half a list would
+    // pass most games over as missing, so it is not used at all.
+    std::string_view truncated, tree;
+    if (Json(json, kMirrorListLimits).field("truncated", truncated) && truncated != "false") return false;
+    std::vector<std::string_view> entries;
+    if (!Json(json, kMirrorListLimits).field("tree", tree) || !Json(tree, kMirrorListLimits).array(entries))
+        return false;
+    std::vector<std::string> parsed;
+    if (!try_reserve(parsed, entries.size())) return false;
+    for (const auto entry : entries) {
+        std::string type, path;
+        // A blob is a file or a link to one; a "tree" entry is a folder.
+        if (!string_field(entry, "type", type) || !string_field(entry, "path", path)) return false;
+        if (type != "blob" || !png_name(path)) continue;
+        parsed.push_back(std::move(path));
+    }
+    if (parsed.empty()) return false;
+    std::sort(parsed.begin(), parsed.end());
+    parsed.erase(std::unique(parsed.begin(), parsed.end()), parsed.end());
+    names = std::move(parsed);
+    return true;
+}
+
+bool libretro_mirror_link(const std::vector<std::uint8_t>& body, std::string& target) {
+    target.clear();
+    static constexpr std::uint8_t kPngSignature[] = {0x89, 'P', 'N', 'G'};
+    if (body.empty() || body.size() > kEmulatorArtNameMax + 1) return false;
+    if (body.size() >= sizeof(kPngSignature) && std::equal(kPngSignature, kPngSignature + 4, body.begin()))
+        return false;
+    std::string name(body.begin(), body.end());
+    if (name.back() == '\n') name.pop_back();
+    // emulator_art_component refuses slashes and control characters, so the
+    // link can only name another picture in the same folder.
+    if (!png_name(name)) return false;
+    target = std::move(name);
+    return true;
 }
 
 bool parse_libretro_index(const std::string& html, std::vector<std::string>& names) {

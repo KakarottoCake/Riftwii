@@ -228,6 +228,75 @@ Download DownloadPng(const std::string& url, std::vector<std::uint8_t>& file, st
     return Download::Found;
 }
 
+// One picture from libretro's copy on GitHub. A picture that is a link to
+// another arrives as that other's file name; it is asked for once.
+Download MirrorPng(const CoverGame& game, const std::string& name, std::vector<std::uint8_t>& file,
+                   std::string& error) {
+    std::string wanted = name;
+    for (int hop = 0; hop < 2; ++hop) {
+        const std::string url = libretro_mirror_url(game.covers, wanted, game.banner);
+        if (url.empty()) return Download::Unanswered;
+        std::vector<std::uint8_t> png;
+        if (!HttpGet(url, png, error, kEmulatorCoverMax, 10000, nullptr, HttpRedirects::Never)) {
+            const int status = http_answered_status(error);
+            return status == 404 || status == 410 ? Download::Missing : Download::Unanswered;
+        }
+        std::string target;
+        if (libretro_mirror_link(png, target)) {
+            if (target == wanted) break;
+            wanted = target;
+            continue;
+        }
+        if (!MakeCover(png, file, game.banner, game.wide)) {
+            error = "The cover is not a readable PNG of at most 1024 pixels per side.";
+            return Download::Unanswered;
+        }
+        return Download::Found;
+    }
+    error = "libretro's GitHub copy linked " + name + " to another link; it was not followed further.";
+    return Download::Unanswered;
+}
+
+// One picture by its file name: from thumbnails.libretro.com, else from
+// libretro's copy on GitHub. The copy only adds pictures: when it cannot
+// be reached (or GitHub cannot hold the system's name), libretro's own
+// answer stands as it did before the copy was asked. When it answers, it
+// decides, as it holds the same library (libretro's server answered 404
+// for everything on 2026-11-30).
+Download NamedCover(const CoverGame& game, const std::string& name, std::vector<std::uint8_t>& file,
+                    std::string& error, const char*& source) {
+    source = "libretro";
+    const auto own = DownloadPng(game.banner ? libretro_title_url(game.covers, name) : libretro_cover_url(game.covers, name),
+                                 file, error, game.banner, game.wide);
+    if (own == Download::Found || libretro_mirror_repo(game.covers).empty()) return own;
+    const std::string own_error = error;
+    error.clear();
+    const auto mirror = MirrorPng(game, name, file, error);
+    if (mirror == Download::Found) {
+        source = "libretro's copy on GitHub";
+        return mirror;
+    }
+    if (mirror == Download::Unanswered && own == Download::Missing) {
+        error = own_error;
+        return own;
+    }
+    if (own == Download::Unanswered) error = own_error + "; libretro's GitHub copy: " + error;
+    return mirror;
+}
+
+bool LoadMirrorIndex(const std::string& system, std::string& error, bool banner) {
+    const std::string url = libretro_mirror_list_url(system, banner);
+    if (url.empty()) return false;
+    std::vector<std::uint8_t> body;
+    if (!HttpGet(url, body, error, kEmulatorMirrorListMax, 20000, nullptr, HttpRedirects::Never)) return false;
+    const std::string_view json(reinterpret_cast<const char*>(body.data()), body.size());
+    if (!parse_libretro_mirror_list(json, g_indexNames)) {
+        error = "libretro's GitHub file list was invalid, cut short or exceeded its limits.";
+        return false;
+    }
+    return true;
+}
+
 bool LoadIndex(const std::string& system, std::string& error, bool banner) {
     const std::string identity = system + (banner ? "/titles" : "/boxarts");
     const std::time_t now = std::time(nullptr);
@@ -245,34 +314,53 @@ bool LoadIndex(const std::string& system, std::string& error, bool banner) {
         return true;
     }
     text.clear();
+    const char* source = "libretro";
     std::vector<std::uint8_t> body;
-    if (!HttpGet(banner ? libretro_title_url(system) : libretro_cover_url(system), body, error, kEmulatorIndexMax, 10000, nullptr, HttpRedirects::Never)) return false;
-    if (!try_reserve(text, body.size())) return false;
-    text.assign(body.begin(), body.end());
+    bool listed = HttpGet(banner ? libretro_title_url(system) : libretro_cover_url(system), body, error,
+                          kEmulatorIndexMax, 10000, nullptr, HttpRedirects::Never);
+    if (listed && !try_reserve(text, body.size())) {
+        error = "There was not enough memory for libretro's cover list.";
+        listed = false;
+    }
+    if (listed) {
+        text.assign(body.begin(), body.end());
+        std::vector<std::uint8_t>().swap(body);
+        listed = parse_libretro_index(text, g_indexNames);
+        if (!listed) error = "Libretro's cover list was invalid or exceeded its limits.";
+    }
     std::vector<std::uint8_t>().swap(body);
-    if (!parse_libretro_index(text, g_indexNames)) {
-        error = "Libretro's cover list was invalid or exceeded its limits.";
-        return false;
+    if (!listed) {
+        const std::string own_error = error;
+        error.clear();
+        logf("Emulator %s: libretro's server gave no list for %s (%s); reading the list of libretro's copy on GitHub.\n",
+             banner ? "banners" : "covers", system.c_str(), own_error.c_str());
+        if (!LoadMirrorIndex(system, error, banner)) {
+            error = own_error + "; libretro's GitHub copy: " + (error.empty() ? "no copy for this system" : error);
+            return false;
+        }
+        source = "libretro's copy on GitHub";
     }
     g_indexSystem = identity;
     g_indexTime = now;
     text.clear();
     if (serialize_emulator_index(g_indexNames, text)) WriteAtomic(path, text.data(), text.size());
-    logf("Emulator %s: read %u %s names for %s from libretro.\n", banner ? "banners" : "covers",
-         static_cast<unsigned>(g_indexNames.size()), banner ? "title-screen" : "cover", system.c_str());
+    logf("Emulator %s: read %u %s names for %s from %s.\n", banner ? "banners" : "covers",
+         static_cast<unsigned>(g_indexNames.size()), banner ? "title-screen" : "cover", system.c_str(), source);
     return true;
 }
 
-Download LibretroCover(const CoverGame& game, std::vector<std::uint8_t>& file, std::string& error) {
+Download LibretroCover(const CoverGame& game, std::vector<std::uint8_t>& file, std::string& error,
+                       const char*& source) {
+    source = "libretro";
     const std::string exact = libretro_cover_name(game.name);
     if (!exact.empty()) {
-        const auto got = DownloadPng(game.banner ? libretro_title_url(game.covers, exact) : libretro_cover_url(game.covers, exact), file, error, game.banner, game.wide);
+        const auto got = NamedCover(game, exact, file, error, source);
         if (got != Download::Missing) return got;
     }
     if (!LoadIndex(game.covers, error, game.banner)) return Download::Unanswered;
     const std::string match = match_emulator_cover(game.name, g_indexNames);
     if (match.empty() || match == exact) return Download::Missing;
-    return DownloadPng(game.banner ? libretro_title_url(game.covers, match) : libretro_cover_url(game.covers, match), file, error, game.banner, game.wide);
+    return NamedCover(game, match, file, error, source);
 }
 
 bool ApiJson(const std::string& path, const std::string& key, std::string& json, std::string& error) {
@@ -532,8 +620,9 @@ CoverFetch FetchEmulatorCover(const std::string& id, std::string& error) {
     if (!game.downloads) return CoverFetch::NotFound;
     if (!game.covers.empty() && !MissFresh(id, "libretro", game.covers)) {
         if (game.banner) logf("Emulator banners: looking for %s's title picture on libretro.\n", game.name.c_str());
-        const auto got = LibretroCover(game, file, error);
-        if (got == Download::Found) return StoreCover(game, file, "libretro", error);
+        const char* source = "libretro";
+        const auto got = LibretroCover(game, file, error, source);
+        if (got == Download::Found) return StoreCover(game, file, source, error);
         // A service failure is not a miss and does not authorize a fallback
         // request. Try it again after the usual download retry.
         if (got == Download::Unanswered) return CoverFetch::NoAnswer;

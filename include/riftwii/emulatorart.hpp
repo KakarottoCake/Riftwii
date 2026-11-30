@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace riftwii {
@@ -26,6 +27,28 @@ std::string emulator_art_cache_path(const std::string& id);
 std::string emulator_art_miss_path(const std::string& id, const std::string& source);
 std::string libretro_cover_name(const std::string& game);
 std::string libretro_cover_url(const std::string& system, const std::string& name = "");
+
+// libretro keeps the same pictures in its libretro-thumbnails repositories
+// on GitHub, one per system ("Nintendo - Nintendo 64" is
+// Nintendo_-_Nintendo_64). When thumbnails.libretro.com has no answer
+// (on 2026-11-30 it served an empty library), covers come from there.
+// The repository name, or "" for a system name GitHub could not hold.
+std::string libretro_mirror_repo(const std::string& system);
+// A picture's raw.githubusercontent.com address (`titles`: the title
+// screens a banner is made from, else the box art), or "" if invalid.
+std::string libretro_mirror_url(const std::string& system, const std::string& name, bool titles = false);
+// The GitHub API address listing that folder's files, or "".
+std::string libretro_mirror_list_url(const std::string& system, bool titles = false);
+// The largest folder listing taken: PlayStation's box art was 3.1 MB
+// (about 9,500 files) in 2026-11.
+constexpr std::size_t kEmulatorMirrorListMax = 6u << 20;
+// Reads that listing (a GitHub git tree): the PNG files' names, sorted.
+// A truncated, malformed or oversized listing leaves no partial result.
+bool parse_libretro_mirror_list(std::string_view json, std::vector<std::string>& names);
+// Some pictures are links to another (git symlinks); raw.githubusercontent
+// then answers with the target's file name, not a PNG. Returns that name
+// when `body` is such an answer: a lone PNG name in the same folder.
+bool libretro_mirror_link(const std::vector<std::uint8_t>& body, std::string& target);
 
 // Only relative, percent-encoded PNG links from the directory listing are
 // accepted. A malformed/oversized list leaves no partial result.
