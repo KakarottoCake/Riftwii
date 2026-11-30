@@ -452,7 +452,10 @@ pad_hook_info:
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 /* void WPADRead(chan, status), for a game that reads WPAD itself: the
  * original first, then pad_on_wpad_read(ctx, chan, status) puts the
- * stand-in's report there. Frame: 8 chan, 12 status. */
+ * stand-in's report there. On a channel a Classic Controller plays from,
+ * pad_classic_keeps_read(ctx, chan, status) has the original left out (its
+ * report is larger than the one the game asked for, #658). Frame: 8 chan,
+ * 12 status. */
     .globl pad_hook_wread
 pad_hook_wread:
     stwu 1, -0x20(1)
@@ -460,8 +463,18 @@ pad_hook_wread:
     stw 0, 0x24(1)
     stw 3, 0x08(1)
     stw 4, 0x0C(1)
+    mr 5, 4
+    mr 4, 3
+    bl 17f
+17: mflr 3
+    addi 3, 3, pad_context_data - 17b
+    bl pad_classic_keeps_read
+    cmpwi 3, 0
+    lwz 3, 0x08(1)
+    lwz 4, 0x0C(1)
+    bne 18f
     bl pad_replay_wread
-    lwz 4, 0x08(1)
+18: lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
     bl 13f
 13: mflr 3
@@ -472,9 +485,11 @@ pad_hook_wread:
     addi 1, 1, 0x20
     blr
 
-/* s32 WPADSetDataFormat(chan, format): the original first, then
- * pad_on_set_format(ctx, chan, format, its result) answers for the
- * stand-in's channel. Frame: 8 chan, 12 format. */
+/* s32 WPADSetDataFormat(chan, format): pad_on_format_ask(ctx, chan,
+ * format) picks the format the Wii Remote gets (a Classic Controller's own
+ * where one plays from that channel, #658), the original runs with it, then
+ * pad_on_set_format(ctx, chan, the game's format, its result) answers for
+ * the stand-in's channel. Frame: 8 chan, 12 format. */
     .globl pad_hook_format
 pad_hook_format:
     stwu 1, -0x20(1)
@@ -482,6 +497,14 @@ pad_hook_format:
     stw 0, 0x24(1)
     stw 3, 0x08(1)
     stw 4, 0x0C(1)
+    mr 5, 4
+    mr 4, 3
+    bl 19f
+19: mflr 3
+    addi 3, 3, pad_context_data - 19b
+    bl pad_on_format_ask
+    mr 4, 3
+    lwz 3, 0x08(1)
     bl pad_replay_format
     mr 6, 3
     lwz 4, 0x08(1)

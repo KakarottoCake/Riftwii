@@ -93,7 +93,8 @@ struct rtgcwii {
     struct rtnative native;
     /* The "GameCube controller" choice (#658, RT_PAD_FORM_GAMECUBE): each
      * channel's real Classic Controller, the source its port's PADStatus
-     * comes from (rtsrc.h). Unused in the other forms. */
+     * comes from (rtsrc.h); in the Wii Remote forms, each one that plays as
+     * a Wii Remote (pad_classic_place). Unused in the Classic Controller form. */
     struct rtsrc_classic classic;
     /* And the game's WPADSetDataFormat, called for a Classic Controller
      * reporting in a bare Wii Remote's format (rtsrc_classic_format), 0: not

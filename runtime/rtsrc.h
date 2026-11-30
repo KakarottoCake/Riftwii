@@ -182,6 +182,10 @@ uint32_t rtsrc_classic_format(struct rtsrc_classic* c, uint32_t channel, uint32_
  * put back, it comes back to the same port), unless a GameCube controller
  * turns up in that port, which comes first: the Classic Controller moves to
  * the lowest free port. None free: the next PADRead looks again.
+ * `own_first`: a Classic Controller's own Wii Remote's number is its first
+ * choice where free (the Wii Remote choices, where port N plays as Wii
+ * Remote N); `taken`: ports it may never take, one bit each (a real Wii
+ * Remote plays on that number), and leaves if one turns up there.
  * One whose last sample is `grace`
  * ticks old or more (the game has paused its Wii Remote reads, as Mario Kart
  * Wii does between screens) stays plugged in with nothing pressed and its
@@ -190,6 +194,7 @@ uint32_t rtsrc_classic_format(struct rtsrc_classic* c, uint32_t channel, uint32_
  * with "Communication with the controller has been interrupted"). Only
  * rtsrc_classic_read's "none" takes it away. Returns the ports filled, one
  * bit each. */
-uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t grace, uint32_t now);
+uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t grace, uint32_t now, int own_first,
+                            uint32_t taken);
 
 #endif

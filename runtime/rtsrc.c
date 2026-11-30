@@ -266,7 +266,8 @@ enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, i
     return RTSRC_REPEAT;
 }
 
-uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t grace, uint32_t now) {
+uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t grace, uint32_t now, int own_first,
+                            uint32_t taken) {
     uint32_t chan, port, k, mask = 0, given = 0, kept = 0;
     c->playing = 0;
     /* Ports held by Classic Controllers that are here (`given`), and by ones
@@ -291,14 +292,24 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
          * the adapter starts after the game's Wii Remotes (Dolphin, Mario
          * Kart Wii: the Classic Controller took port 1, then the adapter's
          * controller came up there and it never played). */
-        if (c->port[chan] == 0 ||
+        if (c->port[chan] == 0 || ((taken >> (c->port[chan] - 1u)) & 1u) ||
             (int8_t)status[(c->port[chan] - 1u) * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] == 0) {
-            for (port = 0; port < RTSRC_PORTS; ++port)
-                if (!((given | kept) & (1u << port)) && (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
-                    break;
+            /* Its own number first where asked (the Wii Remote choices), then
+             * the lowest nobody holds, then one a Classic Controller taken
+             * off held; never one in `taken`. */
+            port = RTSRC_PORTS;
+            if (own_first && !(((given | kept | taken) >> chan) & 1u) &&
+                (int8_t)status[chan * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
+                port = chan;
             if (port == RTSRC_PORTS)
                 for (port = 0; port < RTSRC_PORTS; ++port)
-                    if (!(given & (1u << port)) && (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0) break;
+                    if (!((given | kept | taken) & (1u << port)) &&
+                        (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
+                        break;
+            if (port == RTSRC_PORTS)
+                for (port = 0; port < RTSRC_PORTS; ++port)
+                    if (!((given | taken) & (1u << port)) && (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
+                        break;
             if (port == RTSRC_PORTS) continue;  /* none free: looked for again at the next read */
             kept &= ~(1u << port);
             if (c->port[chan] != 0) given &= ~(1u << (c->port[chan] - 1u));
