@@ -96,15 +96,24 @@ enum class Mem2Code {
     Unknown,   // none found, or one in another shape: MEM2 can't be counted on for code
 };
 
+// One set-up's IBAT4 writes: checked unchanged once the patches and codes are
+// in (a pack's change there would leave MEM2 without code), and rewritten
+// where they clear it.
 struct Mem2CodeSite {
-    std::uint32_t at = 0;           // the IBAT4U write that clears it
-    std::uint32_t original[2] = {}; // mtspr IBAT4U,rZ; mtspr IBAT4L,rZ
-    std::uint32_t patched[2] = {};  // mtspr IBAT4L,rL; mtspr IBAT4U,rU
+    std::uint32_t at = 0;            // the first IBAT4 write
+    unsigned words = 0;              // 3 (mtspr IBAT4U,rZ; IBAT4L,rL; IBAT4U,rU) or 2 (IBAT4U,rZ; IBAT4L,rZ)
+    std::uint32_t original[3] = {};
+    std::uint32_t patched[3] = {};   // the 2009+ pair as mtspr IBAT4L,rL; IBAT4U,rU; else the original
+    bool rewrites() const {
+        for (unsigned i = 0; i < words; ++i)
+            if (patched[i] != original[i]) return true;
+        return false;
+    }
 };
 
 struct Mem2CodeScan {
     Mem2Code verdict = Mem2Code::Unknown;
-    std::vector<Mem2CodeSite> sites;  // DataOnly: every set-up's pair
+    std::vector<Mem2CodeSite> sites;  // Runs and DataOnly: every set-up's IBAT4 writes
     std::uint32_t odd_at = 0;         // Unknown: the DBAT4L write whose set-up isn't in either shape, 0: none found
 };
 

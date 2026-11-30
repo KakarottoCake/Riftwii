@@ -48,9 +48,17 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
     bool runs = false, data_only = false;
     for (const CodeRange& r : text) {
         const std::size_t count = r.size / 4;
-        for (std::size_t k = 1; k + 5 < count; ++k) {
+        for (std::size_t k = 0; k < count; ++k) {
             const int low = mtspr_from(word_at(r, k), kDbat4l);
             if (low < 0) continue;
+            // A set-up cut off by the range's start or end isn't one this
+            // knows (CodeRabbit CLI).
+            if (k == 0 || k + 5 >= count) {
+                out.verdict = Mem2Code::Unknown;
+                out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
+                out.sites.clear();
+                return out;
+            }
             // DBAT4: upper cleared (rZ), lower (rL), upper (rU), then isync.
             const int zero = mtspr_from(word_at(r, k - 1), kDbat4u);
             const int upper = mtspr_from(word_at(r, k + 1), kDbat4u);
@@ -63,12 +71,16 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
             const bool cleared = dbat && !same &&
                                  mtspr_from(word_at(r, k + 3), kIbat4u) == zero &&
                                  mtspr_from(word_at(r, k + 4), kIbat4l) == zero && word_at(r, k + 5) == kIsync;
+            Mem2CodeSite site;
+            site.at = r.address + static_cast<std::uint32_t>((k + 3) * 4);
             if (same) {
                 runs = true;
+                site.words = 3;
+                for (unsigned i = 0; i < 3; ++i) site.original[i] = site.patched[i] = word_at(r, k + 3 + i);
+                out.sites.push_back(site);
             } else if (cleared) {
                 data_only = true;
-                Mem2CodeSite site;
-                site.at = r.address + static_cast<std::uint32_t>((k + 3) * 4);
+                site.words = 2;
                 site.original[0] = word_at(r, k + 3);
                 site.original[1] = word_at(r, k + 4);
                 // The lower word first: translation is off here, as in the
@@ -180,11 +192,14 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
         out.fell_back = true;
     }
     // MEM1: the code below the arena's top, the state at the MEM2 arena's
-    // start, as before the move (the same checks, byte for byte).
+    // start, as before the move; that state is written before the jump too,
+    // so it stays out of this loader's MEM2 as the code in MEM2 does
+    // (CodeRabbit CLI).
     const std::uint32_t base = in.arena1_hi >= code ? (in.arena1_hi - code) & ~31u : 0;
     const std::uint32_t state_base = align_up(in.arena2_lo);
     const std::uint64_t state_end = static_cast<std::uint64_t>(state_base) + state;
-    if (in.arena1_hi < code || base < in.mem1_floor || state_end > in.arena2_end) {
+    if (in.arena1_hi < code || base < in.mem1_floor || state_end > in.arena2_end ||
+        in_loader(state_base, static_cast<std::uint32_t>(state_end))) {
         why = "no room (" + arenas + ")";
         out.fell_back = false;
         return false;

@@ -149,6 +149,14 @@ static void test_mem1() {
     EXPECT_EQ(out.new_arena1_hi, out.code_base);
     EXPECT_EQ(out.new_arena2_lo, 0x90000800u + 2880u);
     EXPECT_EQ(out.veneer, 0u);
+    // Its state is written before the jump too: never into this loader's MEM2
+    // (CodeRabbit CLI), as the code in MEM2 isn't either.
+    PadLayoutInput loader = in;
+    loader.arena2_lo = 0x90900000;
+    loader.loader_mem2_hi = 0x91000000;
+    EXPECT_FALSE(lay_out_pad(loader, out, why));
+    loader.place = PadPlace::Mem2;  // and MEM2 falling back to it the same
+    EXPECT_FALSE(lay_out_pad(loader, out, why));
     // Below the floor: refused, with the arenas in the reason.
     PadLayoutInput tight = in;
     tight.mem1_floor = in.arena1_hi - 1024;
@@ -245,7 +253,15 @@ static void test_mem2_code_scan() {
     }
     Mem2CodeScan scan = scan_mem2_code(older.text());
     EXPECT_TRUE(scan.verdict == Mem2Code::Runs);
-    EXPECT_EQ(scan.sites.size(), 0u);
+    // Each set-up's three IBAT4 writes, kept to be checked at install, none
+    // rewritten.
+    EXPECT_EQ(scan.sites.size(), 5u);
+    for (const Mem2CodeSite& site : scan.sites) {
+        EXPECT_EQ(site.words, 3u);
+        EXPECT_FALSE(site.rewrites());
+        EXPECT_EQ(site.original[1], mtspr_word(kIbat4l, 4));
+    }
+    if (!scan.sites.empty()) EXPECT_EQ(scan.sites[0].at, 0x805BA6B0u + 4 * (2 + 10));
 
     // The newer SDK: IBAT4 cleared; each pair becomes DBAT4's own values,
     // the lower word first.
@@ -258,6 +274,8 @@ static void test_mem2_code_scan() {
     EXPECT_TRUE(scan.verdict == Mem2Code::DataOnly);
     EXPECT_EQ(scan.sites.size(), 2u);
     if (scan.sites.size() == 2) {
+        EXPECT_EQ(scan.sites[0].words, 2u);
+        EXPECT_TRUE(scan.sites[0].rewrites());
         // The IBAT4U write is the 11th word of a set-up, after one nop.
         EXPECT_EQ(scan.sites[0].at, 0x805BA6B0u + 4 * (1 + 10));
         EXPECT_EQ(scan.sites[0].original[0], mtspr_word(kIbat4u, 7));
@@ -286,6 +304,17 @@ static void test_mem2_code_scan() {
     scan = scan_mem2_code(odd.text(0x80100000));
     EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
     EXPECT_EQ(scan.odd_at, 0x80100000u + 4 * (1 + 7));
+
+    // A set-up cut off by the end of its range (the DBAT4 writes there, the
+    // IBAT4 ones not): unknown, not passed over (CodeRabbit CLI).
+    Code cut = older;
+    std::vector<std::uint32_t> tail = mem2_setup(true);
+    tail.resize(10);  // up to the isync after DBAT4
+    cut.add(tail);
+    scan = scan_mem2_code(cut.text(0x80200000));
+    EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
+    EXPECT_EQ(scan.odd_at, 0x80200000u + 4 * (5 * (2 + 15) + 7));
+    EXPECT_EQ(scan.sites.size(), 0u);
 
     // None at all (a program without the SDK's set-up).
     Code none;

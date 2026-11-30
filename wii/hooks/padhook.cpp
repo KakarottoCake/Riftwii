@@ -2602,10 +2602,15 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     if (out.place == PadPlace::Mem2 || out.place == PadPlace::Mem2Top) {
         const Mem2CodeScan scan = scan_mem2_code(text);
         char reason[160] = "";
-        if (scan.verdict == Mem2Code::DataOnly) {
+        // A pack's patch on a set-up (one that maps MEM2 for code already
+        // too: it could turn that off; CodeRabbit CLI). At MEM2's top
+        // (code builds, Resident Evil 4) such a game is left as before.
+        const bool check_sites = scan.verdict == Mem2Code::DataOnly ||
+                                 (scan.verdict == Mem2Code::Runs && out.place == PadPlace::Mem2);
+        if (check_sites) {
             for (const Mem2CodeSite& site : scan.sites) {
                 for (const MemoryPatch& p : patches) {
-                    if (reason[0] == '\0' && overlaps(p, site.at, 8))
+                    if (reason[0] == '\0' && overlaps(p, site.at, site.words * 4))
                         std::snprintf(reason, sizeof(reason),
                                       "a pack's memory patch (0x%08x) is on the game's MEM2 set-up at 0x%08x",
                                       static_cast<unsigned>(p.offset), static_cast<unsigned>(site.at));
@@ -2620,7 +2625,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             std::snprintf(reason, sizeof(reason), "the game's MEM2 set-up wasn't found");
         }
         if (reason[0] == '\0') {
-            out.mem2_code_sites = scan.sites;
+            if (check_sites) out.mem2_code_sites = scan.sites;
             if (scan.verdict == Mem2Code::DataOnly)
                 logf("GameCube adapter: the game keeps MEM2 for data only (a 2009 or later SDK); its %u MEM2 "
                      "set-up(s) will map it for code too, as older games' do\n",
@@ -2793,6 +2798,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     if (placed.fell_back)
         logf("GameCube adapter: its code in MEM1 below the arena's top, as before: %s\n", mem2_why.c_str());
     out.place = placed.place;
+    // In MEM1 the game's MEM2 set-ups don't matter: left as they are, and
+    // not checked at install (CodeRabbit CLI).
+    if (out.place == PadPlace::Mem1) out.mem2_code_sites.clear();
     out.code_base = placed.code_base;
     out.state_base = placed.state_base;
     out.veneer = placed.veneer;
@@ -2941,7 +2949,9 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // in MEM2, so the adapter stays off rather than crash the game.
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
         const auto* now = reinterpret_cast<const std::uint32_t*>(site.at);
-        if (now[0] != site.original[0] || now[1] != site.original[1]) {
+        bool same = true;
+        for (unsigned i = 0; i < site.words; ++i) same = same && now[i] == site.original[i];
+        if (!same) {
             char buf[160];
             std::snprintf(buf, sizeof(buf),
                           "the game's MEM2 set-up at 0x%08x changed after the patches and codes, so MEM2 can't be "
@@ -2953,13 +2963,15 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
             return false;
         }
     }
+    unsigned rewritten = 0;
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
-        store_words(site.at, site.patched, 2);
-        sync_code(site.at, 8);
+        if (!site.rewrites()) continue;
+        store_words(site.at, site.patched, site.words);
+        sync_code(site.at, site.words * 4);
+        ++rewritten;
     }
-    if (!hook.mem2_code_sites.empty())
-        logf("GameCube adapter: the game's %u MEM2 set-up(s) now map MEM2 for code too\n",
-             static_cast<unsigned>(hook.mem2_code_sites.size()));
+    if (rewritten != 0)
+        logf("GameCube adapter: the game's %u MEM2 set-up(s) now map MEM2 for code too\n", rewritten);
     const int kind = kind_of(hook);
     const rt_pad_header& h = header(kind);
     // The screen-dimming reset, checked again in place now the patches and
@@ -3214,6 +3226,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     sync_code(hook.code_base, hook.code_bytes);
     unsigned veneers = 0;
     bool unified = false, wpad_read_in = false;
+    std::uint32_t restart_branch_to = 0;  // where OSRestart's branch goes: the blob, or its veneer in MEM2
     for (const Site& s : sites) {
         if (s.function == 0) continue;
         std::uint32_t target = hook.code_base + s.hook;
@@ -3261,13 +3274,17 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         sync_code(s.function & ~31u, 32);
         if (&s == &unified_site) unified = true;
         if (&s == &wread_site) wpad_read_in = true;
+        if (&s == &restart_site) restart_branch_to = target;
     }
-    // The loop above stored a branch on OSRestart's first word when it hooked it.
-    if (hook.restart_os != 0 && restart_site.function != 0) {
+    // The loop above stored a branch on OSRestart's first word when it hooked
+    // it: to the blob, or with the blob in MEM2 to the veneer that jumps
+    // there (CodeRabbit CLI: compared with the blob alone, the Reset never
+    // went on in MEM2).
+    if (hook.restart_os != 0 && restart_site.function != 0 && restart_branch_to != 0) {
         const std::uint32_t word = *reinterpret_cast<const std::uint32_t*>(hook.restart_os);
         std::uint32_t offset = word & 0x03FFFFFCu;
         if (offset & 0x02000000u) offset |= 0xFC000000u;
-        hook.restart_hooked = (word >> 26) == 18 && hook.restart_os + offset == hook.code_base + h.hook_restart;
+        hook.restart_hooked = (word >> 26) == 18 && hook.restart_os + offset == restart_branch_to;
     }
     // The way back's words in the context, last: return_to_menu, which
     // turns it on, only once both its hooks are in.
