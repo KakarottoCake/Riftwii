@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "filedevice.hpp"
 #include "nandchannels.hpp"
 #include "riftwii/ctgplaunch.hpp"
 #include "riftwii/disc.hpp"
@@ -171,6 +172,8 @@ struct BootOptions {
     // root whenever the runtime is installed and the card is up after the
     // IOS reload; otherwise left off with a log line.
     bool file_device = true;
+    // Set by the game page when it launches selected Riivolution packs.
+    FileDeviceConfirmation confirm_file_device;
     // The native CTGP-R launch (wii/launch/ctgpr.hpp): the plan the loader
     // places right before the jump. Set, the launch carries nothing else of
     // RiftWii's into the game (no runtime, packs, codes, online server,

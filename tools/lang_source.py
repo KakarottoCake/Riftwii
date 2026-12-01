@@ -8405,6 +8405,92 @@ FR.update({
 })
 
 
+# A pack's own files on the SD card are unavailable for this launch.
+T.update({
+    "This pack can't save to the SD card": (
+        "El pack no puede guardar en la SD",
+        "このパックはSDカードに保存できません",
+        "O pacote não pode salvar no cartão SD",
+        "Il pacchetto non può salvare sulla SD"),
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": (
+        "Los mods que usan la tarjeta SD, como los packs de Pulsar, no podrán leer ni guardar sus ajustes, fantasmas ni clasificaciones esta vez. Tus archivos de la tarjeta SD están a salvo.",
+        "Pulsarパックなど、SDカードを使うMODは、今回は設定、ゴースト、ランキングを読み込んだり保存したりできません。SDカードにあるファイルはそのままです。",
+        "Mods que usam o cartão SD, como os pacotes Pulsar, não vão ler nem salvar suas configurações, fantasmas ou rankings desta vez. Seus arquivos no cartão SD estão seguros.",
+        "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."),
+    "This launch has no SD file support for packs.": (
+        "Los packs no tienen acceso a los archivos de la SD en este inicio.",
+        "今回はパックからSDカードのファイルを使えません。",
+        "Os pacotes não têm acesso aos arquivos do cartão SD nesta partida.",
+        "Stavolta i pacchetti non possono accedere ai file sulla scheda SD."),
+    "RiftWii couldn't connect the pack's program to the SD card.": (
+        "RiftWii no pudo conectar el programa del pack a la tarjeta SD.",
+        "RiftWiiはパックのプログラムからSDカードを使えるようにできませんでした。",
+        "O RiftWii não conseguiu conectar o programa do pacote ao cartão SD.",
+        "RiftWii non è riuscito a collegare il programma del pacchetto alla scheda SD."),
+    "The selected code mod uses the SD card directly.": (
+        "El mod de códigos seleccionado usa la tarjeta SD directamente.",
+        "選んだコードMODはSDカードを直接使います。",
+        "O mod de códigos selecionado usa o cartão SD diretamente.",
+        "La mod di codici selezionata usa direttamente la scheda SD."),
+    "RiftWii couldn't open the SD card for the game.": (
+        "RiftWii no pudo abrir la tarjeta SD para el juego.",
+        "RiftWiiはゲーム用にSDカードを開けませんでした。",
+        "O RiftWii não conseguiu abrir o cartão SD para o jogo.",
+        "RiftWii non è riuscito ad aprire la scheda SD per il gioco."),
+    "RiftWii couldn't find the SD card's main folder.": (
+        "RiftWii no encontró la carpeta principal de la tarjeta SD.",
+        "RiftWiiはSDカードの一番上のフォルダを見つけられませんでした。",
+        "O RiftWii não encontrou a pasta principal do cartão SD.",
+        "RiftWii non ha trovato la cartella principale della scheda SD."),
+    "RiftWii couldn't find how this game opens files.": (
+        "RiftWii no pudo identificar cómo abre archivos este juego.",
+        "RiftWiiはこのゲームがファイルを開く方法を見つけられませんでした。",
+        "O RiftWii não descobriu como este jogo abre arquivos.",
+        "RiftWii non è riuscito a capire come questo gioco apre i file."),
+    "The game is missing some functions needed for SD card access.": (
+        "Al juego le faltan funciones necesarias para acceder a la tarjeta SD.",
+        "このゲームにはSDカードを使うための機能が一部ありません。",
+        "Faltam no jogo algumas funções necessárias para acessar o cartão SD.",
+        "Al gioco mancano alcune funzioni per accedere alla scheda SD."),
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": (
+        "RiftWii no pudo conectar una función de archivos del juego a la tarjeta SD.",
+        "RiftWiiはゲームのファイル機能の一部をSDカードにつなげませんでした。",
+        "O RiftWii não conseguiu conectar uma função de arquivos do jogo ao cartão SD.",
+        "RiftWii non è riuscito a collegare una funzione del gioco per i file alla scheda SD."),
+    "A test switch turned off SD card access for packs.": (
+        "Una opción de prueba desactivó el acceso de los packs a la tarjeta SD.",
+        "テスト設定でパックからのSDカードへのアクセスを止めました。",
+        "Uma opção de teste desativou o acesso dos pacotes ao cartão SD.",
+        "Un'opzione di prova ha disattivato l'accesso dei pacchetti alla scheda SD."),
+})
+KO.update({
+    "This pack can't save to the SD card": "이 팩은 SD 카드에 저장할 수 없습니다",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Pulsar 팩처럼 SD 카드에 파일을 보관하는 모드는 이번에 설정, 고스트, 순위표를 읽거나 저장할 수 없습니다. SD 카드에 있는 파일은 그대로 남습니다.",
+    "This launch has no SD file support for packs.": "이번 실행에서는 팩이 SD 카드의 파일을 사용할 수 없습니다.",
+    "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii가 팩의 프로그램을 SD 카드에 연결하지 못했습니다.",
+    "The selected code mod uses the SD card directly.": "선택한 코드 모드는 SD 카드를 직접 사용합니다.",
+    "RiftWii couldn't open the SD card for the game.": "RiftWii가 게임에 사용할 SD 카드를 열지 못했습니다.",
+    "RiftWii couldn't find the SD card's main folder.": "RiftWii가 SD 카드의 최상위 폴더를 찾지 못했습니다.",
+    "RiftWii couldn't find how this game opens files.": "RiftWii가 이 게임에서 파일을 여는 방법을 찾지 못했습니다.",
+    "The game is missing some functions needed for SD card access.": "게임에 SD 카드 접근에 필요한 기능이 일부 없습니다.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": "RiftWii가 게임의 파일 기능 중 하나를 SD 카드에 연결하지 못했습니다.",
+    "A test switch turned off SD card access for packs.": "테스트 설정으로 팩의 SD 카드 접근이 꺼졌습니다.",
+})
+FR.update({
+    "This pack can't save to the SD card": "Le pack ne peut pas écrire sur la carte SD",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Les mods qui utilisent la carte SD, comme les packs Pulsar, ne pourront pas lire ni enregistrer leurs réglages, fantômes ou classements cette fois. Vos fichiers sur la carte SD sont en sécurité.",
+    "This launch has no SD file support for packs.": "Les packs ne peuvent pas utiliser les fichiers de la carte SD cette fois.",
+    "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii n'a pas pu relier le programme du pack à la carte SD.",
+    "The selected code mod uses the SD card directly.": "Le mod de codes choisi utilise directement la carte SD.",
+    "RiftWii couldn't open the SD card for the game.": "RiftWii n'a pas pu ouvrir la carte SD pour le jeu.",
+    "RiftWii couldn't find the SD card's main folder.": "RiftWii n'a pas trouvé le dossier principal de la carte SD.",
+    "RiftWii couldn't find how this game opens files.": "RiftWii n'a pas trouvé comment ce jeu ouvre les fichiers.",
+    "The game is missing some functions needed for SD card access.": "Il manque au jeu des fonctions pour accéder à la carte SD.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": "RiftWii n'a pas pu relier à la carte SD une fonction du jeu qui gère les fichiers.",
+    "A test switch turned off SD card access for packs.": "Une option de test a coupé l'accès des packs à la carte SD.",
+})
+
+
 # Clear errors for memory cards, mod preparation and missing d2x.
 T.update({
     "Memory card could not be read": (

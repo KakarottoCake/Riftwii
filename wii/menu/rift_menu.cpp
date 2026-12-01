@@ -4181,7 +4181,46 @@ static const char* MissingModExplanation()
 	return tr("Some mod files are missing. Their file or memory changes will be left out. Copy the files and try again, or review the list to play anyway.");
 }
 
-static void CacheMissingModPopupText(const FrontendState& state)
+static const char* FileDeviceTitle()
+{
+	return tr("This pack can't save to the SD card");
+}
+
+static const char* FileDeviceExplanation()
+{
+	return tr("Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.");
+}
+
+using riftwii::wii::FileDeviceOffReason;
+
+static const char* FileDeviceReason(FileDeviceOffReason reason)
+{
+	switch (reason) {
+	case FileDeviceOffReason::NoRuntime:
+		return tr("This launch has no SD file support for packs.");
+	case FileDeviceOffReason::PackExecutable:
+		return tr("RiftWii couldn't connect the pack's program to the SD card.");
+	case FileDeviceOffReason::CodeBuild:
+		return tr("The selected code mod uses the SD card directly.");
+	case FileDeviceOffReason::CardOpen:
+		return tr("RiftWii couldn't open the SD card for the game.");
+	case FileDeviceOffReason::CardRoot:
+		return tr("RiftWii couldn't find the SD card's main folder.");
+	case FileDeviceOffReason::GameIpc:
+		return tr("RiftWii couldn't find how this game opens files.");
+	case FileDeviceOffReason::GameIpcFunctions:
+		return tr("The game is missing some functions needed for SD card access.");
+	case FileDeviceOffReason::GameHook:
+		return tr("RiftWii couldn't connect one of the game's file functions to the SD card.");
+	case FileDeviceOffReason::TestSwitch:
+		return tr("A test switch turned off SD card access for packs.");
+	case FileDeviceOffReason::None:
+		return "";
+	}
+	return "";
+}
+
+static void CacheLaunchPopupText(const FrontendState& state)
 {
 	// Image launches ask after a reload, when external fonts must stay closed.
 	// Measuring loads the translated glyphs into the font cache beforehand.
@@ -4196,6 +4235,14 @@ static void CacheMissingModPopupText(const FrontendState& state)
 		cache(label, 22);
 	for (const auto& pack : state.model.selections())
 		cache(tr("Missing for {1}:", {pack.xml_sd_path}).c_str(), kMissingModTextSize);
+	cache(FileDeviceTitle(), 24);
+	cache(FileDeviceExplanation(), 16);
+	cache(tr("Cancel"), 22);
+	for (FileDeviceOffReason reason : {FileDeviceOffReason::NoRuntime, FileDeviceOffReason::PackExecutable,
+		FileDeviceOffReason::CodeBuild, FileDeviceOffReason::CardOpen, FileDeviceOffReason::CardRoot,
+		FileDeviceOffReason::GameIpc, FileDeviceOffReason::GameIpcFunctions, FileDeviceOffReason::GameHook,
+		FileDeviceOffReason::TestSwitch})
+		cache(FileDeviceReason(reason), 16);
 }
 
 static int MissingModQuestion(const std::string& title, const std::string& body, const char* proceed)
@@ -22580,7 +22627,7 @@ static int MenuNeedsSd()
 // Launch frame: stays on screen while the boot log prints into its card.
 
 // `logOnly`: the log is what comes next on the card whatever the setting
-// (back from the missing-files question, wii/main.cpp).
+// (back from a launch question, wii/main.cpp).
 static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly = false)
 {
 	const bool homebrew = action == MENU_HOMEBREW;
@@ -22679,18 +22726,34 @@ void RefreshLaunchFrame(const FrontendState& state, int action)
 	ShowLaunchFrame(state, action);
 }
 
-bool ConfirmLaunchMissingModInputs(const FrontendState& state,
-	const std::vector<riftwii::MissingModInput>& missing)
+template <typename Question>
+static bool ConfirmDuringLaunch(const FrontendState& state, const Question& question)
 {
 	launchPopup = true;
 	ResetVideo_Menu();
 	hidePointers = false;
-	const bool play = ConfirmMissingModInputs(missing);
+	const bool play = question();
 	// The launch goes on with its log on the card (wii/main.cpp): no box
 	// to flash up and be cleared at once.
 	ShowLaunchFrame(state, MENU_LAUNCH, true);
 	launchPopup = false;
 	return play;
+}
+
+bool ConfirmLaunchMissingModInputs(const FrontendState& state,
+	const std::vector<riftwii::MissingModInput>& missing)
+{
+	return ConfirmDuringLaunch(state, [&] { return ConfirmMissingModInputs(missing); });
+}
+
+bool ConfirmLaunchFileDeviceOff(const FrontendState& state, FileDeviceOffReason reason)
+{
+	return ConfirmDuringLaunch(state, [&] {
+		const std::string body = std::string(FileDeviceReason(reason)) + "\n" + FileDeviceExplanation();
+		PopupBox box(FileDeviceTitle(), body, tr("Cancel"), tr("Play anyway"), true);
+		box.BodySize(16, PopupBox::kBodyLines);
+		return box.Wait() == 1;
+	});
 }
 
 int MainMenu(int menu, FrontendState& state)
@@ -22792,7 +22855,7 @@ int MainMenu(int menu, FrontendState& state)
 		currentMenu == MENU_PLAY_CHANNEL || currentMenu == MENU_HOMEBREW) {
 		if (currentMenu == MENU_LAUNCH) {
 			HaltGui();
-			CacheMissingModPopupText(state);
+			CacheLaunchPopupText(state);
 		}
 		if (riftwii::wii::Settings().wii_menu_sounds && currentMenu != MENU_DUMP)
 			riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Start);

@@ -4197,6 +4197,39 @@ msgstr "Les données {1} n'ont pas pu être lues."
 msgid "RiftWii could not read this partition as FAT32, NTFS or WBFS."
 msgstr "RiftWii n'a pas pu lire cette partition en FAT32, NTFS ou WBFS."
 
+msgid "This pack can't save to the SD card"
+msgstr "Le pack ne peut pas écrire sur la carte SD"
+
+msgid "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe."
+msgstr "Les mods qui utilisent la carte SD, comme les packs Pulsar, ne pourront pas lire ni enregistrer leurs réglages, fantômes ou classements cette fois. Vos fichiers sur la carte SD sont en sécurité."
+
+msgid "This launch has no SD file support for packs."
+msgstr "Les packs ne peuvent pas utiliser les fichiers de la carte SD cette fois."
+
+msgid "RiftWii couldn't connect the pack's program to the SD card."
+msgstr "RiftWii n'a pas pu relier le programme du pack à la carte SD."
+
+msgid "The selected code mod uses the SD card directly."
+msgstr "Le mod de codes choisi utilise directement la carte SD."
+
+msgid "RiftWii couldn't open the SD card for the game."
+msgstr "RiftWii n'a pas pu ouvrir la carte SD pour le jeu."
+
+msgid "RiftWii couldn't find the SD card's main folder."
+msgstr "RiftWii n'a pas trouvé le dossier principal de la carte SD."
+
+msgid "RiftWii couldn't find how this game opens files."
+msgstr "RiftWii n'a pas trouvé comment ce jeu ouvre les fichiers."
+
+msgid "The game is missing some functions needed for SD card access."
+msgstr "Il manque au jeu des fonctions pour accéder à la carte SD."
+
+msgid "RiftWii couldn't connect one of the game's file functions to the SD card."
+msgstr "RiftWii n'a pas pu relier à la carte SD une fonction du jeu qui gère les fichiers."
+
+msgid "A test switch turned off SD card access for packs."
+msgstr "Une option de test a coupé l'accès des packs à la carte SD."
+
 msgid "Memory card could not be read"
 msgstr "Impossible de lire la carte mémoire"
 

@@ -1414,6 +1414,10 @@ leaderboards to the SD card, as they do under Riivolution. CT-CODE
 packs that replace the game's `main.dol` (CTGP Revolution 1.02) work
 too.
 
+If a pack can't use its files on the SD card, RiftWii says why before
+starting the game. You can cancel or play anyway, and the files already
+on the card stay safe.
+
 CTGP Revolution 1.03 can start from RiftWii **offline only**: online
 play, LAN play and ghost uploads are off, and nothing in RiftWii turns
 them on. Ghosts are saved with a key RiftWii made that can't sign
