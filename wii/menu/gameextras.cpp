@@ -312,15 +312,20 @@ std::string LastGameKey() {
 }
 
 bool ForgetPlays(const std::string& game_id) {
-    if (!History().find(game_id)) return true;
-    // The total goes first: when it cannot be saved, the history entry stays
-    // too, so the two still agree and forgetting can be tried again, instead
-    // of the old total on the card coming back under a later session.
+    // The total goes first, whether or not the history lists the game (an
+    // unreadable history.txt reads as empty): when it cannot be removed, the
+    // history entry stays too, so the two still agree and forgetting can be
+    // tried again, instead of the old total on the card coming back under a
+    // later session or a new tile of the same name.
     Totals();
     if (g_totals_blocked) {
         // The file is there but unreadable: its total for this game would
-        // come back once it reads again, so nothing is forgotten yet.
+        // come back once it reads again, so nothing is forgotten yet. The
+        // next try reads the card again rather than this run's verdict.
         logf("Play time: %s could not be read, so %s is not forgotten\n", kPlayTotalsPath, game_id.c_str());
+        g_totals_loaded = false;
+        g_totals_blocked = false;
+        g_totals = PlayTotals{};
         return false;
     }
     if (g_totals.find(game_id)) {
@@ -332,8 +337,10 @@ bool ForgetPlays(const std::string& game_id) {
             return false;
         }
     }
-    g_history.forget(game_id);
-    WriteHistory();
+    if (History().find(game_id)) {
+        g_history.forget(game_id);
+        WriteHistory();
+    }
     return true;
 }
 
