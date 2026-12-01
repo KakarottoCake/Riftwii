@@ -469,11 +469,13 @@ void sync_code(std::uint32_t address, std::uint32_t bytes) {
 
 // Its address as the patcher takes it (0xC0..., 0x80... or a short one:
 // memory_patch_target), so every spelling of one place is judged the same
-// (CodeRabbit on fork #28). An ocarina patch writes nothing there: its
-// address is the branch's target, and its one write is a blr in the game's
-// own code, which the pad code's memory never is (CodeRabbit on #669).
+// (CodeRabbit on fork #28). An ocarina or search patch writes nothing
+// there: an ocarina patch's address is its branch's target and its one
+// write is a blr in the game's own code, a search patch writes where its
+// pattern is found in the game's loaded image; the pad code's memory is
+// neither (CodeRabbit on #669).
 bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
-    if (!p.has_offset || p.value.empty() || p.ocarina) return false;
+    if (!p.has_offset || p.value.empty() || p.ocarina || p.search) return false;
     const std::uint64_t at = memory_patch_target(p);
     return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
 }
@@ -2871,11 +2873,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                                                                           : 0u;
         for (const MemoryPatch& p : patches) {
             if (overlaps(p, at.code_base, out.code_bytes) || overlaps(p, at.state_base, state_bytes) ||
-                (veneer_room != 0 && overlaps(p, at.veneer, veneer_room)) ||
-                patch_exposes_pad_arena(p, at.place, at.code_base, at.new_arena2_lo, loaded))
+                (veneer_room != 0 && overlaps(p, at.veneer, veneer_room)))
                 return &p;
         }
-        return nullptr;
+        // The arena's bound as the pack's writes leave it, in their order.
+        return pack_exposes_pad_arena(patches, at.place, at.code_base, at.new_arena2_lo, loaded);
     };
     const auto clash_reason = [](const MemoryPatch& p) {
         char buf[128];
