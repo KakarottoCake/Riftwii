@@ -2611,7 +2611,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // (code builds, Resident Evil 4) such a game is left as before.
         const bool check_sites = scan.verdict == Mem2Code::DataOnly ||
                                  (scan.verdict == Mem2Code::Runs && out.place == PadPlace::Mem2);
-        if (check_sites && !patches.empty()) {
+        if (check_sites && scan.sites.size() > Mem2Keep::kMax) {
+            // More than are kept for after the codes' run (mem2_keep_of).
+            std::snprintf(reason, sizeof(reason), "the game has %u MEM2 set-ups, more than RiftWii follows (%u)",
+                          static_cast<unsigned>(scan.sites.size()), Mem2Keep::kMax);
+        } else if (check_sites && !patches.empty()) {
             // Where the pack's patches will write, as the patcher goes
             // (plan_pack_writes): a plain patch only where its guard
             // matches, in the address form it's written in, and a search
@@ -3008,10 +3012,23 @@ void log_pad_diagnostics(std::uint32_t code_base, std::uint32_t print_entry) {
     DCFlushRange(ctx, RT_PAD_CONTEXT_BASE_BYTES);  // its words are in either blob's context
 }
 
-unsigned keep_mem2_setups(const PadHook& hook) {
-    if (!hook.active) return 0;
-    unsigned kept = 0;
+Mem2Keep mem2_keep_of(const PadHook& hook) {
+    Mem2Keep keep;
+    if (!hook.active) return keep;
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        if (keep.count == Mem2Keep::kMax) break;  // plan_pad_hook keeps the list within it
+        keep.sites[keep.count++] = site;
+    }
+    return keep;
+}
+
+unsigned keep_mem2_setups(const Mem2Keep& keep) {
+    unsigned kept = 0;
+    // The windows never overlap: each holds one set-up's DBAT4 writes, isync
+    // and IBAT4 writes, none of them another set-up's DBAT4L write
+    // (scan_mem2_code), so putting one back leaves the others' rewrites.
+    for (unsigned n = 0; n < keep.count; ++n) {
+        const riftwii::Mem2CodeSite& site = keep.sites[n];
         // The set-up as installed: the planned window with the rewrite over it.
         std::uint32_t want[riftwii::Mem2CodeSite::kWindowWords];
         for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) want[i] = site.window[i];
