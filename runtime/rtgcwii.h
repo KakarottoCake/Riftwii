@@ -97,7 +97,7 @@ struct rtgcwii {
      * a Wii Remote (pad_classic_place). Unused in the Classic Controller form. */
     struct rtsrc_classic classic;
     /* And the game's WPADSetDataFormat, called for a Classic Controller
-     * reporting in a bare Wii Remote's format (rtsrc_classic_format), 0: not
+     * reporting in a bare Wii Remote's format (rtslot_classic_ask), 0: not
      * found (the Classic Controller then plays only where the game itself
      * asks for its data). Loader-filled in that form only. */
     uint32_t classic_set_format;
@@ -115,19 +115,9 @@ struct rtgcwii {
     uint32_t classic_kpad;
     uint32_t classic_kpad_at;
     uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
-    /* Channels whose data format is RiftWii's (its own ask, or the game's
-     * ask changed to a Classic Controller's), one bit each; a format the
-     * game asked for itself and WPAD took isn't. */
-    uint32_t classic_ours;
-    /* The data format the game itself last had WPAD take on each channel
-     * (0, WPAD's first, until it asks): the GameCube controller choice's
-     * WPADRead hands the game no more than its size (pad_classic_wread). */
-    uint8_t classic_game_format[4];
-    /* And the one its latest WPADSetDataFormat call asked for, noted as the
-     * call starts (pad_on_format_ask): two calls at once may be taken in
-     * either order, so that read copies no more than the smaller of the two
-     * (CodeRabbit on fork #27). */
-    uint8_t classic_game_asking[4];
+    /* Each channel's data format, who set it and what the game asked for
+     * (slot ownership's rules for slots RiftWii reads itself: rtslot.h). */
+    struct rtslot_wpad classic_wpad;
     uint8_t classic_kpad_status[240];
 };
 

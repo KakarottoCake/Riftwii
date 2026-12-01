@@ -423,6 +423,14 @@ if(BUILD_TESTING)
         target_compile_options(rtslot_tests PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME rtslot COMMAND rtslot_tests)
+    # Slots RiftWii reads itself (runtime/rtslot.h, #658): each past review
+    # finding on the Classic Controller data format rules.
+    add_executable(rtslot_wpad_tests tests/rtslot_wpad_tests.cpp runtime/rtslot.c)
+    target_include_directories(rtslot_wpad_tests PRIVATE runtime)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(rtslot_wpad_tests PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME rtslot_wpad COMMAND rtslot_wpad_tests)
     # Sources (runtime/rtsrc.h): each player's controller, one sample a report.
     add_executable(rtsrc_tests tests/rtsrc_tests.cpp runtime/rtsrc.c runtime/rthome.c)
     target_include_directories(rtsrc_tests PRIVATE runtime)

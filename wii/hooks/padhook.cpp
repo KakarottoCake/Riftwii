@@ -3170,7 +3170,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->native.on = native ? 1u : 0u;
         // Classic Controllers as GameCube controllers (#658): the game's
         // WPADSetDataFormat, which the blob calls for a Classic Controller
-        // reporting in a bare Wii Remote's format (rtsrc_classic_format).
+        // reporting in a bare Wii Remote's format (rtslot_classic_ask).
         // In the Wii Remote choices too, where they play as Wii Remotes:
         // WPADRead there is hooked (its own report the game's), and the
         // pad code reads them through its replay; 0 where it isn't hooked.

@@ -112,12 +112,9 @@ struct rtsrc_classic {
     uint32_t taken[RTSRC_PORTS];                /* samples taken from the game's KPAD reads */
     uint32_t filled;                            /* PADStatus ports filled from one */
     uint8_t pad[RTSRC_PORTS][RTSRC_PAD_BYTES];  /* each one's last sample as a PADStatus */
-    uint32_t asked[RTSRC_PORTS];                /* when its Classic Controller data format was last asked for (low bit set), 0: never */
     uint8_t port[RTSRC_PORTS];                  /* the GameCube port it plays in, plus 1; 0: none given yet */
     /* Read from WPAD itself (rtsrc_classic_raw): */
     uint32_t hold[RTSRC_PORTS];   /* its buttons at the last read (RTHOME_CL_*), for what is newly pressed */
-    uint8_t format[RTSRC_PORTS];  /* the channel's data format as last asked for (the game's, or ours); 0 at first */
-    uint32_t due;                 /* channels whose Classic Controller's data format is to be asked for, one bit each */
     uint32_t home;                /* channels whose Classic Controller newly pressed HOME, for after the ports are filled */
     uint32_t playing;             /* channels whose Classic Controller filled its port at the last PADRead */
     uint32_t home_by;             /* the channel whose Classic Controller's HOME started the HOME Menu's stand-in, one bit */
@@ -152,25 +149,8 @@ int rtsrc_classic_raw(const uint8_t* status, struct rtsrc_sample* out, uint32_t*
 enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, int found,
                                     const struct rtsrc_sample* sample, uint32_t now);
 
-/* The Wii Remote on `channel` has a Classic Controller attached but reports
- * in a bare Wii Remote's data format (`format` 0 to 2: buttons, with
- * acceleration, with the camera too), so its reports carry none of the
- * Classic Controller's data. A game asks for that format when it sees no
- * Classic Controller (Mario Kart Wii, once the KPAD read shows it a bare Wii
- * Remote), and a game made without Classic Controller support may ask for it
- * anyway. Returns the matching Classic Controller format (6 to 8: the same
- * with the Classic Controller's data) to ask WPAD for, at most once every
- * `interval` ticks per channel; RTSRC_NO_FORMAT when there is nothing to
- * ask (a format that has it already, or asked too lately). */
-#define RTSRC_NO_FORMAT 0xFFFFFFFFu
-#define RTSRC_FORMAT_CLASSIC_OFFSET 6u
-/* The Classic Controller's data format matching `format`: a bare Wii
- * Remote's (0 to 2) or a Nunchuk's (3 to 5), buttons, with acceleration,
- * with the camera too, as 6 to 8; RTSRC_NO_FORMAT for any other (one of
- * its own already, or a later device's, which isn't changed). */
-uint32_t rtsrc_classic_format_for(uint32_t format);
-uint32_t rtsrc_classic_format(struct rtsrc_classic* c, uint32_t channel, uint32_t format, uint32_t interval,
-                              uint32_t now);
+/* Its data format (what to ask WPAD for, and who set it) is slot
+ * ownership's: rtslot.h, struct rtslot_wpad. */
 
 /* At PADRead: each Classic Controller plays in its port. A channel's port
  * is given the first time its Classic Controller is there at a PADRead: the
