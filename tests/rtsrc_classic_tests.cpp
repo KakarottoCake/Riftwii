@@ -348,6 +348,21 @@ void TestGoneAndStale() {
     // its last sample's time can't bring its -, + or HOME back (CodeRabbit
     // on #670).
     EXPECT_EQ(c.hold[2], 0u);
+    {
+        // The same with every port taken (no port to play in): cleared all
+        // the same, so a port freed after the clock wraps back to the old
+        // sample's time gets nothing pressed (CodeRabbit on #670).
+        rtsrc_classic f = fresh();
+        rtsrc_classic_read(&f, 0, 1, &a, 5000);
+        f.hold[0] = RTHOME_CL_MINUS | RTHOME_CL_HOME;
+        Ports full;
+        for (std::uint32_t p = 0; p < RTSRC_PORTS; ++p) full.port(p)[RTSRC_PAD_ERR] = 0;
+        EXPECT_EQ(rtsrc_classic_fill(&f, full.b, kGrace, 5000 + kGrace, 0, 0u), 0u);
+        EXPECT_EQ(f.hold[0], 0u);
+        Ports freed;
+        EXPECT_EQ(rtsrc_classic_fill(&f, freed.b, kGrace, 5000, 0, 0u), 1u);  // the clock back at the sample's time
+        EXPECT_EQ(freed.buttons(0), 0u);
+    }
     EXPECT_EQ(c.present, 4u);
     // A new sample: its buttons again.
     rtsrc_classic_read(&c, 2, 1, &a, 9000);

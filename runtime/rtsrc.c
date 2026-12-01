@@ -303,6 +303,14 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         uint8_t* out;
         if (!(c->present & (1u << chan))) continue;
+        /* Stale (no sample for `grace`): the sample kept and its raw buttons
+         * (its HOME, - and +) are cleared now, whether or not it gets a port
+         * this read, so a port freed after the clock wraps back to the old
+         * sample's time can't bring them back (CodeRabbit on #670). */
+        if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
+            for (k = 0; k < RTSRC_PAD_BYTES; ++k) c->pad[chan][k] = 0;
+            c->hold[chan] = 0;
+        }
         /* First seen, or a GameCube controller in its port (which comes
          * first): the lowest port with no GameCube controller and no other
          * Classic Controller. Kept for the session otherwise. A GameCube
@@ -340,13 +348,9 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
         port = c->port[chan] - 1u;
         out = status + port * RTSRC_PAD_BYTES;
         if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
-            /* Stale: plugged in, nothing pressed (no error, all else 0). The
-             * sample kept is cleared too, so a clock that wraps round with
-             * no new one since never brings it back (CodeRabbit), and its
-             * raw buttons with it (its HOME, - and + as a Wii Remote's, and
-             * HOME for the HOME Menu: CodeRabbit on #670). */
-            for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = c->pad[chan][k] = 0;
-            c->hold[chan] = 0;
+            /* Stale: plugged in, nothing pressed (no error, all else 0; its
+             * kept sample was cleared above, CodeRabbit). */
+            for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = 0;
         } else {
             for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = c->pad[chan][k];
         }
