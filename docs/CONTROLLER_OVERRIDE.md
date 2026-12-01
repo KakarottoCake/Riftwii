@@ -109,7 +109,7 @@ Pick **GameCube controller** for a game that takes GameCube controllers but not 
 - **No adapter needed:** it works on a Wii U with no GameCube controller adapter.
 - **No L + R + Z + Start on a Classic Controller:** its HOME does that job. Held together on it, those four buttons give the game L, R and Z only. GameCube controllers keep the combo.
 - **No rumble** for that player yet.
-- RiftWii reads the Classic Controller itself, so it plays even while a game isn't reading its Wii Remotes.
+- RiftWii reads the Classic Controller itself in most games, so it plays even while a game isn't reading its Wii Remotes. Where RiftWii doesn't find what it needs for that (the game's WPADRead, or its KPAD read together with its HOME Menu), the Classic Controller plays only while the game reads its Wii Remotes; the log says which.
 
 ## What it is, and what it isn't
 
