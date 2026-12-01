@@ -11063,5 +11063,51 @@ FR.update({
 })
 
 
+# A GameCube launch without its SD memory card.
+T.update({
+    "A game couldn't use its memory card": (
+        "Un juego no pudo usar su tarjeta de memoria", "メモリーカードを使えなかったゲームがあります",
+        "Um jogo não pôde usar seu cartão de memória", "Un gioco non ha potuto usare la sua Memory Card"),
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.": (
+        "La última vez que jugaste a {1}, RiftWii no pudo conectar su tarjeta de memoria y el juego no pudo cargar ni guardar. Tus partidas siguen a salvo. Envía un informe desde Ajustes > Ayuda para que podamos corregirlo.",
+        "前回{1}で遊んだとき、RiftWiiはメモリーカードを接続できず、ゲームはセーブを読み込むことも保存することもできませんでした。カードのセーブは残っています。修正のため、設定 > ヘルプから問題を報告してください。",
+        "Na última vez que você jogou {1}, o RiftWii não conseguiu conectar o cartão de memória. O jogo não pôde carregar nem salvar. Seus saves estão seguros. Envie um relatório em Configurações > Ajuda para que possamos corrigir o problema.",
+        "L'ultima volta che hai giocato a {1}, RiftWii non ha potuto collegare la Memory Card e il gioco non ha potuto caricare o salvare. I tuoi salvataggi sono al sicuro. Invia una segnalazione da Impostazioni > Aiuto per aiutarci a risolvere il problema."),
+    "This game can't use its memory card yet": (
+        "Este juego aún no puede usar su tarjeta de memoria", "このゲームはまだメモリーカードを使えません",
+        "Este jogo ainda não pode usar seu cartão de memória", "Questo gioco non può ancora usare la sua Memory Card"),
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.": (
+        "La última vez, RiftWii no pudo conectar la tarjeta de memoria a {1} y el juego no pudo guardar. Tus partidas están a salvo.",
+        "前回、RiftWiiは{1}にメモリーカードを接続できず、ゲームは保存できませんでした。セーブは残っています。",
+        "Da última vez, o RiftWii não conseguiu conectar o cartão de memória a {1} e o jogo não pôde salvar. Seus saves estão seguros.",
+        "L'ultima volta RiftWii non ha potuto collegare la Memory Card a {1} e il gioco non ha potuto salvare. I tuoi salvataggi sono al sicuro."),
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.": (
+        "La última vez que jugaste con una tarjeta de memoria en la SD, RiftWii no pudo conectarla. Tus partidas están a salvo. Envía un informe del problema.",
+        "前回SDカード上のメモリーカードで遊んだとき、RiftWiiはカードを接続できませんでした。セーブは残っています。問題を報告してください。",
+        "Na última vez que você jogou com um cartão de memória no SD, o RiftWii não conseguiu conectá-lo. Seus saves estão seguros. Envie um relatório do problema.",
+        "L'ultima volta che hai giocato con una Memory Card sulla scheda SD, RiftWii non è riuscito a collegarla. I tuoi salvataggi sono al sicuro. Invia una segnalazione."),
+})
+KO.update({
+    "A game couldn't use its memory card": "메모리 카드를 사용하지 못한 게임이 있습니다",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "지난번 {1} 플레이 중 RiftWii가 메모리 카드를 연결하지 못해 불러오거나 저장할 수 없었습니다. 카드의 세이브는 그대로 있습니다. 문제를 해결할 수 있도록 설정 > 도움말에서 신고해 주세요.",
+    "This game can't use its memory card yet": "이 게임은 아직 메모리 카드를 사용할 수 없습니다",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "지난번 RiftWii가 {1}에 메모리 카드를 연결하지 못해 게임에서 저장할 수 없었습니다. 기존 세이브는 그대로 있습니다.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "지난번에 SD 카드의 메모리 카드로 플레이할 때 RiftWii가 카드를 연결하지 못했습니다. 세이브는 그대로 있습니다. 문제를 신고해 주세요.",
+})
+FR.update({
+    "A game couldn't use its memory card": "Un jeu n’a pas pu utiliser sa carte mémoire",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "Lors de votre dernière partie de {1}, RiftWii n’a pas pu connecter la carte mémoire. Le jeu n’a donc pas pu charger ni sauvegarder. Vos sauvegardes sont intactes. Signalez le problème dans Paramètres > Aide pour que nous puissions le corriger.",
+    "This game can't use its memory card yet": "Ce jeu ne peut pas encore utiliser sa carte mémoire",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "La dernière fois, RiftWii n’a pas pu connecter la carte mémoire à {1} et le jeu n’a pas pu sauvegarder. Vos sauvegardes sont intactes.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "Lors de votre dernière partie avec une carte mémoire sur SD, RiftWii n’a pas pu la connecter. Vos sauvegardes sont intactes. Signalez le problème.",
+})
+
+
 if __name__ == "__main__":
     main()

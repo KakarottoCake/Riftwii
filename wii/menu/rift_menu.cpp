@@ -5521,6 +5521,53 @@ static void ShowSdWriteNoticeOnce()
 	riftwii::wii::SdWriteNoticeMarkShown();
 }
 
+static std::string GcCardOffGameName(const FrontendState& state, const std::string& id)
+{
+	for (const auto* catalog : {&state.sd_catalog, &state.usb_catalog}) {
+		for (const auto& game : catalog->games) {
+			if (game.gamecube && game.id == id) return GameName(game);
+		}
+	}
+	return riftwii::game_page_name(riftwii::wii::Settings(), id, riftwii::wii::GameDisplayName(id, id));
+}
+
+static void ShowGcCardOffOnce(const FrontendState& state)
+{
+	static bool checked = false;
+	if (checked) return;
+	checked = true;
+	DIR* dir = opendir(riftwii::kGcCardOffDirectory);
+	if (!dir) return;
+
+	std::string id;
+	std::string path;
+	// Home shows one warning per startup. Cap the scan in case the SD
+	// card's directory chain is damaged.
+	unsigned entries = 0;
+	while (dirent* entry = readdir(dir)) {
+		if (++entries > 4096) break;
+		id = riftwii::gc_card_off_id(entry->d_name);
+		if (id.empty()) continue;
+		const std::string candidate = riftwii::gc_card_off_path(id);
+		if (riftwii::gc_card_off_read(candidate) != riftwii::GcCardOffRecord::New) continue;
+		path = candidate;
+		break;
+	}
+	closedir(dir);
+	if (path.empty()) return;
+
+	const std::string game = FlatCappedChars(GcCardOffGameName(state, id), 60);
+	const std::string title = tr("A game couldn't use its memory card");
+	const std::string body = tr("Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.", {game});
+	{
+		PopupBox box(title, body, tr("OK"));
+		box.SetTitleFitted(title);
+		box.Wait();
+	}
+	if (!riftwii::gc_card_off_write(path, riftwii::GcCardOffRecord::Seen))
+		logf("GameCube: the memory card warning at %s could not be marked as seen.\n", path.c_str());
+}
+
 // Hidden files macOS writes on a FAT card ("._name" beside every copied
 // file): counted in the folders RiftWii reads. The game scan and the mod
 // folders skip them; this only suggests dot_clean. "Don't show again"
@@ -8586,8 +8633,10 @@ static int MenuSource(FrontendState& state)
 			toast.Show(fontNote, true);
 			showStatus();
 		}
-		if (!g_askAfterScan && !g_scanning && menu == MENU_NONE && !g_sdGone && !g_sdRemovalPending)
+		if (!g_askAfterScan && !g_scanning && menu == MENU_NONE && !g_sdGone && !g_sdRemovalPending) {
 			ShowSdWriteNoticeOnce();
+			ShowGcCardOffOnce(state);
+		}
 		if (!g_scanning && grid.Channels()) {
 			const auto& apps = riftwii::wii::HomebrewApps();
 			const int first = grid.PageFirst();
@@ -12106,10 +12155,18 @@ static bool GcDolphinImport(const FrontendState& state, const std::string& cardP
 	return true;
 }
 
+static std::string GcCardOffNote(const std::string& gameId)
+{
+	const std::string path = riftwii::gc_card_off_path(gameId);
+	if (riftwii::gc_card_off_read(path) == riftwii::GcCardOffRecord::Missing) return {};
+	return tr("The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.");
+}
+
 // The game's memory card: its saves, how full it is, and adding a save.
 static void MenuGcSdCard(FrontendState& state)
 {
 	const std::string path = GcCardPath(state);
+	const std::string cardOffNote = GcCardOffNote(state.game_id);
 	const bool shared = GcCardShared(state);
 	std::vector<std::uint8_t> card;
 	bool missing = false;
@@ -12331,7 +12388,8 @@ static void MenuGcSdCard(FrontendState& state)
 	const auto space = [&] {
 		return tr("{1} of {2} blocks free", {std::to_string(info.free_blocks), std::to_string(info.blocks - 5)});
 	};
-	RunRowPage(shared ? tr("Shared Memory Card") : tr("Memory Card"), GameTitle(state), rows, note, act, space);
+	RunRowPage(shared ? tr("Shared Memory Card") : tr("Memory Card"), GameTitle(state), rows,
+		[&](int row) { return cardOffNote.empty() ? note(row) : cardOffNote + "\n" + note(row); }, act, space);
 }
 
 // ---------------------------------------------------------------------------
@@ -13000,7 +13058,9 @@ static void MenuGcCard(FrontendState& state)
 	rows[2].label = tr("Save a copy of the whole card");
 	rows[3].label = tr("Get a save");
 	rows[1].dim = rows[2].dim = noSlots;
+	const std::string cardOffNote = GcCardOffNote(state.game_id);
 	const auto note = [&](int row) -> std::string {
+		if (row == 0 && !cardOffNote.empty()) return cardOffNote;
 		if (row == 3) return tr("Download a save for this game. The current save is backed up first.");
 		if (row > 0 && noSlots) return tr("Wii U has no GameCube memory card slots.");
 		if (real) return GcRealSlotANote(used);
@@ -13301,6 +13361,24 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 		wide ? " 3/4 as wide for 16:9" : "", headerSize, headerLines >= 1 ? "" : " (cut short)", hintSize, hintLines,
 		hintLines >= 1 ? "" : ", not all of it fits", dumpSize, cell, next, GC_CRASH_STRIP_W, missing);
 	riftwii::wii::SetGcCrashScreen(std::move(screen), wayBack);
+}
+
+static bool ConfirmGcCardOff(const FrontendState& state)
+{
+	const auto* game = SelectedGcGame(state);
+	if (!game) return true;
+	const std::string used = EffectiveGcCard(state);
+	if (used != "own" && used != "shared" && used != "named") return true;
+
+	const std::string path = riftwii::gc_card_off_path(state.game_id);
+	if (riftwii::gc_card_off_read(path) == riftwii::GcCardOffRecord::Missing) return true;
+
+	const std::string name = FlatCappedChars(GameName(*game), 60);
+	const std::string title = tr("This game can't use its memory card yet");
+	const std::string body = tr("Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.", {name});
+	PopupBox box(title, body, tr("Play anyway"), tr("Cancel"));
+	box.SetTitleFitted(title);
+	return box.Wait() == 0;
 }
 
 // Before a GameCube game starts: a real memory card it uses checked (with
@@ -18197,6 +18275,8 @@ static int MenuHome(FrontendState& state)
 			} else if (std::string codes_error; !riftwii::wii::CheckCodeBuilds(state, codes_error)) {
 				// In a popup: what to do takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), codes_error, tr("OK"));
+			} else if (!ConfirmGcCardOff(state)) {
+				// Cancel stays on the game's page.
 			} else if (!PrepareGcGameInMenu(state)) {
 				// stopped or failed: the popup said why; stays on the page
 			} else if (!ReadyGcStart(state)) {

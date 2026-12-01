@@ -2445,8 +2445,26 @@ static void gc_progress(const char* stage, int percent) {
     if (RWP_HOST_HAS(&host, progress) && host.progress != nullptr) host.progress(stage, percent);
 }
 
+static void record_card_connection(const std::string& path, bool connected) {
+    if (path.empty()) return;
+
+    // A folder at the record's path must never be removed by the host.
+    struct stat info;
+    const bool exists = stat(path.c_str(), &info) == 0;
+    if (exists && !S_ISREG(info.st_mode)) return;
+
+    const bool updated = connected ? !exists || plugin::host().remove_path(path.c_str()) == 0
+                                   : gc_card_off_write(path, GcCardOffRecord::New);
+    if (!updated) {
+        logf("GameCube: the memory card warning could not be %s at %s.\n", connected ? "cleared" : "saved",
+             path.c_str());
+    }
+}
+
 bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLaunchExtras& extras, std::string& error,
                      std::uint32_t* error_code) {
+    const bool uses_sd_card = !image.real_card && !image.real_card_b && !image.real_card_b_as_a &&
+                              image.external_card == nullptr;
     const std::uint32_t card_bytes = image.external_card == nullptr ? GC_CARD_BYTES
         : image.external_card_bytes;
     const std::uint32_t dirty_bytes = GC_CARD_FILE_SECTORS / 8;
@@ -2482,6 +2500,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         return false;
     };
     const bool test_presses = player_test_switch("press");
+#ifdef RT_TEST_BUILD
+    const bool test_card_off = uses_sd_card && player_test_switch("cardoff");
+#else
+    constexpr bool test_card_off = false;
+#endif
     // Repeated traces add SD traffic. Enable them only for a diagnostic
     // run, never as part of normal controller polling.
     const bool test_trace = stat("sd:/riftwii/gc/test/trace", &st_press) == 0;
@@ -2546,6 +2569,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         bool on;
         const char* name;
     } test_switches[] = {{test_presses, "press"},
+#ifdef RT_TEST_BUILD
+                         {test_card_off, "cardoff"},
+#endif
                          {test_sd_slow, "sd_slow"},
                          {test_trace, "trace"},
                          {test_leave, "leave"},
@@ -4098,7 +4124,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // own EXI half way through a card command. Only an EXIProbeEx the
             // finder says the SDK has none of may stay unhooked.
             const GcExiDecision decision = decide_gc_exi_hooks(found_exi, code.ranges());
-            if (decision.verdict == GcExiVerdict::Hook) {
+            if (decision.verdict == GcExiVerdict::Hook && !test_card_off) {
                 for (unsigned i = 0; i < GC_EXI_HOOKS; ++i) {
                     if (exi[i] == 0) continue;  // an EXIProbeEx the game's SDK does not have
                     const std::uint32_t entry = h.exi_hooks + 12 * i;
@@ -4121,6 +4147,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // problem report shows the cause.
             switch (decision.verdict) {
             case GcExiVerdict::Hook:
+                if (test_card_off) {
+                    logf("GameCube: memory card off: the test switch left the EXI functions unhooked.\n");
+                    break;
+                }
                 logf("GameCube: memory card in slot A (EXI blocks 0x%08x, EXIImm 0x%08x, EXIGetID 0x%08x)%s\n", ecb,
                      exi[GC_EXI_IMM], exi[GC_EXI_GET_ID],
                      image.real_card_b_as_a ? ": the real card in slot B, through EXI channel 1" : "");
@@ -4370,7 +4400,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     std::vector<std::vector<GcResidentRegion>> resident_programs;
     std::vector<GcDiscPatch> program_patches;
     std::uint32_t program_flags = ctx->flags;
-    bool card_hooked = ctx->card != 0;
+    const bool main_card_hooked = ctx->card != 0;
+    bool card_hooked = main_card_hooked;
     {
         const char* programs_off = pack != nullptr ? "the packs move the disc's files"
                                    : tgc_offset != 0 ? "the game came from a TGC image"
@@ -4670,6 +4701,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     } else {
         mem2_image.swap(mem2_stage);
     }
+    // A loader can have no card functions of its own (EA's loader, for
+    // example). Count an ELF's hooks only if its table made it into the game.
+    const bool card_connected = main_card_hooked || (ctx->programs != 0 && card_hooked);
     // The console's TV format the game reads (0x800000CC): its own region
     // always, even in PAL 60: the VI it sets up for that is the same, and
     // a game told PAL might pick its 576-line modes or refuse to start.
@@ -4697,6 +4731,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                                                          : "NTSC 480i");
     // Last, while the frame on screen is still the launch screen.
     gc_progress("Starting the game", 100);
+    if (uses_sd_card) record_card_connection(gc_card_off_path(image.id), card_connected);
     logf("Releasing the SD card (the log ends here; the rest is on screen)\n");
     LogClose();
     rwp_sd_card card{};
