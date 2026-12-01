@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "riftwii/mempatch.hpp"
+#include "riftwii/patch.hpp"
 #include "riftwii/symsearch.hpp"
 
 // Where the in-game pad code (the GameCube adapter's driver, and with
@@ -127,5 +129,24 @@ struct Mem2CodeScan {
 };
 
 Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text);
+
+// The MEM2 arena's bounds in low memory, which the game's heap starts and
+// ends at.
+constexpr std::uint32_t kMem2ArenaStartWord = 0x80003124;
+constexpr std::uint32_t kMem2ArenaEndWord = 0x80003128;
+
+// Whether a pack's memory patch may move the MEM2 arena's start (at MEM2's
+// top, its end) so the game's heap takes the pad code's memory: below
+// `pad_hi` (the arena's start the layout leaves, past the pad's state), or at
+// MEM2's top above `pad_lo` (its code's base). The patches go in after
+// RiftWii sets the arena, so the pack's word would win (CodeRabbit on
+// #669). A write of part of the word counts, as its value can't be told; a
+// guarded write whose original would itself expose the pad memory can't
+// match the word RiftWii sets and is skipped; a search patch counts only
+// where the game's loaded image (`loaded`, which it searches) covers the
+// word, as where its pattern matches isn't known before the patcher runs;
+// an ocarina patch writes only a blr in the game's code.
+bool patch_exposes_pad_arena(const MemoryPatch& p, PadPlace place, std::uint32_t pad_lo, std::uint32_t pad_hi,
+                             const std::vector<MemoryRegion>& loaded);
 
 }  // namespace riftwii

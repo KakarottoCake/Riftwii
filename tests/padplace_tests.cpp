@@ -361,8 +361,64 @@ static void test_mem2_code_scan() {
     EXPECT_EQ(scan.odd_at, 0u);
 }
 
+// A pack's write to the MEM2 arena's bounds that would give the game's heap
+// the pad code's memory (CodeRabbit on #669).
+static void test_arena_patches() {
+    // The pad's state ends, and the arena starts, at 0x9000a040; at MEM2's
+    // top its code starts at 0x933d0000.
+    const std::uint32_t pad_lo = 0x90000800, pad_hi = 0x9000a040, top_lo = 0x933d0000;
+    const std::vector<MemoryRegion> none;
+    const auto patch = [](std::uint64_t offset, std::vector<std::uint8_t> value) {
+        MemoryPatch p;
+        p.offset = offset;
+        p.has_offset = true;
+        p.value = std::move(value);
+        return p;
+    };
+    // The start lowered onto the state: exposes it, in every address spelling.
+    EXPECT_TRUE(patch_exposes_pad_arena(patch(0x80003124, {0x90, 0x00, 0x00, 0x00}), PadPlace::Mem2, pad_lo, pad_hi, none));
+    EXPECT_TRUE(patch_exposes_pad_arena(patch(0xC0003124, {0x90, 0x00, 0x00, 0x00}), PadPlace::Mem2, pad_lo, pad_hi, none));
+    EXPECT_TRUE(patch_exposes_pad_arena(patch(0x00003124, {0x90, 0x00, 0x00, 0x00}), PadPlace::Mem1, pad_lo, pad_hi, none));
+    // A wider write that covers the word, with its value inside.
+    EXPECT_TRUE(patch_exposes_pad_arena(patch(0x80003120, {0x93, 0x40, 0x00, 0x00, 0x90, 0x00, 0x08, 0x00}),
+                                        PadPlace::Mem2, pad_lo, pad_hi, none));
+    // Raised past the state, or a neighbouring word: left alone.
+    EXPECT_FALSE(patch_exposes_pad_arena(patch(0x80003124, {0x90, 0x01, 0x00, 0x00}), PadPlace::Mem2, pad_lo, pad_hi, none));
+    EXPECT_FALSE(patch_exposes_pad_arena(patch(0x80003120, {0x00, 0x00, 0x00, 0x00}), PadPlace::Mem2, pad_lo, pad_hi, none));
+    // Part of the word: its value can't be told, so it counts.
+    EXPECT_TRUE(patch_exposes_pad_arena(patch(0x80003126, {0xFF, 0xFF}), PadPlace::Mem2, pad_lo, pad_hi, none));
+    // Guarded: an original that would itself expose the state can't match
+    // the word RiftWii sets, so the patch is skipped; one that might match
+    // counts.
+    MemoryPatch guarded = patch(0x80003124, {0x90, 0x00, 0x00, 0x00});
+    guarded.original = {0x00, 0x00, 0x00, 0x00};
+    EXPECT_FALSE(patch_exposes_pad_arena(guarded, PadPlace::Mem2, pad_lo, pad_hi, none));
+    guarded.original = {0x90, 0x00, 0xA0, 0x40};
+    EXPECT_TRUE(patch_exposes_pad_arena(guarded, PadPlace::Mem2, pad_lo, pad_hi, none));
+    // At MEM2's top the end word counts, raised above the code; the start
+    // word doesn't.
+    EXPECT_TRUE(patch_exposes_pad_arena(patch(0x80003128, {0x93, 0x40, 0x00, 0x00}), PadPlace::Mem2Top, top_lo, 0, none));
+    EXPECT_FALSE(patch_exposes_pad_arena(patch(0x80003128, {0x93, 0x00, 0x00, 0x00}), PadPlace::Mem2Top, top_lo, 0, none));
+    EXPECT_FALSE(patch_exposes_pad_arena(patch(0x80003124, {0x90, 0x00, 0x00, 0x00}), PadPlace::Mem2Top, top_lo, 0, none));
+    // An ocarina patch writes only a blr in the game's code.
+    MemoryPatch ocarina = patch(0x80003124, {0x90, 0x00, 0x00, 0x00});
+    ocarina.ocarina = true;
+    EXPECT_FALSE(patch_exposes_pad_arena(ocarina, PadPlace::Mem2, pad_lo, pad_hi, none));
+    // A search patch lands only where the loaded image is: it counts only
+    // where that image covers the word.
+    MemoryPatch search;
+    search.search = true;
+    search.value = {0x90, 0x00, 0x00, 0x00};
+    search.original = {0x81, 0x80, 0x00, 0x00};
+    const std::vector<MemoryRegion> program = {MemoryRegion{0x80004000, 0x00400000}};
+    EXPECT_FALSE(patch_exposes_pad_arena(search, PadPlace::Mem2, pad_lo, pad_hi, program));
+    const std::vector<MemoryRegion> low = {MemoryRegion{0x80003100, 0x40}};
+    EXPECT_TRUE(patch_exposes_pad_arena(search, PadPlace::Mem2, pad_lo, pad_hi, low));
+}
+
 int main() {
     test_mem2_code_scan();
+    test_arena_patches();
     test_veneer_room();
     test_choose();
     test_mem2();
