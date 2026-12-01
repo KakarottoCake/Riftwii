@@ -60,19 +60,20 @@ CAPS = {
     # WPADRead isn't found, through KPAD's read: about 4.9 KB each, after
     # four CodeRabbit CLI rounds (data formats, the KPAD read's 240-byte
     # status) and the review copy's (formats asked per call, the HOME
-    # Menu's buttons).
-    "padw": 51 * KIB,    # 50,656
-    "padaw": 39 * KIB,   # 38,592
-    "padsw": 51 * KIB,   # 51,008
-    "padasw": 40 * KIB,  # 38,976
-    "padpt": 51 * KIB,   # 50,944
-    "padapt": 39 * KIB,  # 38,880
+    # Menu's buttons, whose data formats are RiftWii's, a Classic Controller
+    # taken off by WPADProbe).
+    "padw": 51 * KIB,    # 50,880
+    "padaw": 39 * KIB,   # 38,816
+    "padsw": 52 * KIB,   # 51,232
+    "padasw": 40 * KIB,  # 39,200
+    "padpt": 51 * KIB,   # 51,168
+    "padapt": 40 * KIB,  # 39,104
     # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
     # reading the Classic Controllers from WPAD (or through KPAD), their Wii Remotes hidden,
     # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
     # Wii Remote choices' four.
-    "padgc": 46 * KIB,   # 45,696
-    "padagc": 34 * KIB,  # 33,632
+    "padgc": 46 * KIB,   # 45,920
+    "padagc": 35 * KIB,  # 33,888
 }
 
 # The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,

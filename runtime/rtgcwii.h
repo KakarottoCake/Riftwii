@@ -115,6 +115,10 @@ struct rtgcwii {
     uint32_t classic_kpad;
     uint32_t classic_kpad_at;
     uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
+    /* Channels whose data format is RiftWii's (its own ask, or the game's
+     * ask changed to a Classic Controller's), one bit each; a format the
+     * game asked for itself and WPAD took isn't. */
+    uint32_t classic_ours;
     uint8_t classic_kpad_status[240];
 };
 

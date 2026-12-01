@@ -527,13 +527,15 @@ pad_hook_format:
  * format first (a Classic Controller's own where the game, shown a bare Wii
  * Remote, asks for a bare Wii Remote's), then the original runs with it, and its result is noted
  * with the format WPAD got (pad_classic_format_result).
- * Frame: 8 chan, 12 the format WPAD got (this call's own, CodeRabbit CLI). */
+ * Frame: 8 chan, 12 the format WPAD got (this call's own, CodeRabbit CLI),
+ * 16 the game's own (a format it asked for itself is the game's: CodeRabbit). */
     .globl pad_hook_format
 pad_hook_format:
     stwu 1, -0x20(1)
     mflr 0
     stw 0, 0x24(1)
     stw 3, 0x08(1)
+    stw 4, 0x10(1)
     mr 5, 4
     mr 4, 3
     bl 15f
@@ -547,6 +549,7 @@ pad_hook_format:
     mr 5, 3
     lwz 4, 0x08(1)
     lwz 6, 0x0C(1)
+    lwz 7, 0x10(1)
     bl 16f
 16: mflr 3
     addi 3, 3, pad_context_data - 16b

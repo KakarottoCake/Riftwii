@@ -142,7 +142,12 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) { rthome
  * GameCube controller choice stay as they were). */
 int rthome_ask(struct rthome* h, uint32_t channel, uint32_t port, const uint8_t* pad, uint32_t stale, uint32_t now) {
     uint32_t i;
-    if (h->phase != RTHOME_IDLE || channel >= RTHOME_CHANNELS || port >= RTHOME_CHANNELS) return 0;
+    if (channel >= RTHOME_CHANNELS || port >= RTHOME_CHANNELS) return 0;
+    /* Done (the last menu closed, or the game refused): a new HOME press is
+     * a fresh ask, as the combo's once let go is, not one to wait out
+     * until the next check moves it on (CodeRabbit). */
+    if (h->phase == RTHOME_DONE) h->phase = RTHOME_IDLE;
+    if (h->phase != RTHOME_IDLE) return 0;
     h->channel = channel;
     h->port = port;
     h->stale = stale;
