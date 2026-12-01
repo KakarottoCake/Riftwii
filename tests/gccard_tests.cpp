@@ -715,6 +715,21 @@ static void test_card_paths() {
     EXPECT_FALSE(gc_card_shift_jis("GMS"));
 }
 
+static void test_card_off_paths() {
+    EXPECT_EQ(gc_card_off_path("GALE01"), std::string("sd:/riftwii/gc/GALE01.card-off"));
+    EXPECT_EQ(gc_card_off_path("GALJ01"), std::string("sd:/riftwii/gc/GALJ01.card-off"));
+    EXPECT_EQ(gc_card_off_path("../A01"), std::string("sd:/riftwii/gc/x2e2e2f413031.card-off"));
+    EXPECT_TRUE(gc_card_off_path("").empty());
+    EXPECT_TRUE(gc_card_off_path("GALE").empty());
+    EXPECT_TRUE(gc_card_off_path("GALE010").empty());
+    EXPECT_EQ(gc_card_off_id("GALE01.card-off"), std::string("GALE01"));
+    EXPECT_EQ(gc_card_off_id("x2e2e2f413031.card-off"), std::string("../A01"));
+    EXPECT_TRUE(gc_card_off_id("GALE01.raw").empty());
+    EXPECT_TRUE(gc_card_off_id("../A01.card-off").empty());
+    EXPECT_TRUE(gc_card_off_id("x2g2e2f413031.card-off").empty());
+    EXPECT_TRUE(gc_card_off_id("x47414c453031.card-off").empty());  // GALE01 has a plain filename
+}
+
 // A card's text as UTF-8: Shift-JIS on a Japanese card, Windows-1252 on
 // any other, '?' for what is not a character.
 static void test_card_text() {
@@ -825,6 +840,42 @@ static void write_file(const std::filesystem::path& path, const Bytes& bytes) {
 static Bytes read_file(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     return Bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+static void test_card_off_record() {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "riftwii_gc_card_off_test";
+    fs::create_directories(root);
+    const fs::path file = root / "GALE01.card-off";
+    const std::string path = file.string();
+    fs::remove(file);
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::Missing);
+    EXPECT_TRUE(gc_card_off_read(root.string()) == GcCardOffRecord::Missing);
+
+    EXPECT_TRUE(gc_card_off_write(path, GcCardOffRecord::New));
+    EXPECT_TRUE(read_file(file) == Bytes({'n', 'e', 'w'}));
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::New);
+    EXPECT_TRUE(gc_card_off_write(path, GcCardOffRecord::Seen));
+    EXPECT_TRUE(read_file(file) == Bytes({'s', 'e', 'e', 'n'}));
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::Seen);
+    EXPECT_TRUE(gc_card_off_write(path, GcCardOffRecord::New));
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::New);
+
+    write_file(file, {});
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::Seen);  // the old empty marker
+    write_file(file, {'n', 'e'});
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::Seen);
+    write_file(file, {'n', 'e', 0});
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::Seen);
+    write_file(file, {'n', 'e', 'w', '\n'});
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::Seen);
+
+    Bytes oversized(1u << 20, 0);
+    std::memcpy(oversized.data(), "new", 3);
+    write_file(file, oversized);
+    EXPECT_TRUE(gc_card_off_read(path) == GcCardOffRecord::Seen);
+    fs::remove(file);
+    fs::remove(root);
 }
 
 // Backups on disk: made from a card, skipped while nothing changed, the
@@ -1740,6 +1791,8 @@ int main() {
     test_backup_files();
     test_card_text();
     test_card_paths();
+    test_card_off_paths();
+    test_card_off_record();
     test_icon_texture();
     test_flash_id();
     test_flash_id_of_blank_card();

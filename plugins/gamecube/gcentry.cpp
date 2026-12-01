@@ -37,10 +37,8 @@ riftwii::wii::GcImage image_of(const rwp_gc_launch& request) {
         image.external_card = request.external_card;
         image.external_card_bytes = request.external_card_bytes;
         image.card_on_usb = request.card_on_usb != 0;
-        for (std::uint32_t i = 0; i < request.card_fragment_count; ++i) {
-            const rwp_fragment& part = request.card_fragments[i];
-            image.card_fragments.push_back({part.sector, part.sector_count});
-        }
+        image.card_fragments = request.card_fragments;
+        image.card_fragment_count = request.card_fragment_count;
     }
     image.drive_timing = request.drive_timing != 0;
     image.progressive = request.progressive != 0;

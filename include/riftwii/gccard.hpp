@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace riftwii {
@@ -154,6 +155,18 @@ std::string gc_card_text_utf8(const std::string& raw, bool shift_jis);
 // formats as Shift-JIS), shared-jp.raw. A card holds one encoding's
 // file names, so Western and Japanese games cannot share one file.
 std::string gc_card_path(const std::string& game_id, bool shared);
+// A file here records a launch without the game's SD memory card.
+// Returns an empty path unless the ID has the six bytes of a disc ID.
+constexpr char kGcCardOffDirectory[] = "sd:/riftwii/gc/";
+std::string gc_card_off_path(const std::string& game_id);
+// The ID from a record's filename, or empty for any other filename.
+std::string gc_card_off_id(std::string_view filename);
+
+enum class GcCardOffRecord { Missing, New, Seen };
+// Only the exact bytes "new" prompt on Home. Any other regular file,
+// including an empty record from an older build, still warns at Play.
+GcCardOffRecord gc_card_off_read(const std::string& path);
+bool gc_card_off_write(const std::string& path, GcCardOffRecord record);
 // The name gc_card_path gave this game's card before MIN-04 (only the ID's
 // capitals and digits), when it differs from today's and is not empty;
 // "" otherwise. Two odd IDs could share it, so it is copied, never moved.

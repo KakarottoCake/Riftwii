@@ -4190,7 +4190,44 @@ static const char* MissingModExplanation()
 	return tr("Some mod files are missing. Their file or memory changes will be left out. Copy the files and try again, or review the list to play anyway.");
 }
 
-static void CacheMissingModPopupText(const FrontendState& state)
+static const char* FileDeviceTitle()
+{
+	return tr("This pack can't save to the SD card");
+}
+
+static const char* FileDeviceExplanation()
+{
+	return tr("Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.");
+}
+
+using riftwii::wii::FileDeviceOffReason;
+
+static const char* FileDeviceReason(FileDeviceOffReason reason)
+{
+	switch (reason) {
+	case FileDeviceOffReason::PackExecutable:
+		return tr("RiftWii couldn't connect the pack's program to the SD card.");
+	case FileDeviceOffReason::CodeBuild:
+		return tr("The selected code mod uses the SD card directly.");
+	case FileDeviceOffReason::CardOpen:
+		return tr("RiftWii couldn't open the SD card for the game.");
+	case FileDeviceOffReason::CardRoot:
+		return tr("RiftWii couldn't find the SD card's main folder.");
+	case FileDeviceOffReason::GameIpc:
+		return tr("RiftWii couldn't find how this game opens files.");
+	case FileDeviceOffReason::GameIpcFunctions:
+		return tr("The game is missing some functions needed for SD card access.");
+	case FileDeviceOffReason::GameHook:
+		return tr("RiftWii couldn't connect one of the game's file functions to the SD card.");
+	case FileDeviceOffReason::TestSwitch:
+		return tr("A test switch turned off SD card access for packs.");
+	case FileDeviceOffReason::None:
+		return "";
+	}
+	return "";
+}
+
+static void CacheLaunchPopupText(const FrontendState& state)
 {
 	// Image launches ask after a reload, when external fonts must stay closed.
 	// Measuring loads the translated glyphs into the font cache beforehand.
@@ -4205,6 +4242,14 @@ static void CacheMissingModPopupText(const FrontendState& state)
 		cache(label, 22);
 	for (const auto& pack : state.model.selections())
 		cache(tr("Missing for {1}:", {pack.xml_sd_path}).c_str(), kMissingModTextSize);
+	cache(FileDeviceTitle(), 24);
+	cache(FileDeviceExplanation(), 16);
+	cache(tr("Cancel"), 22);
+	for (FileDeviceOffReason reason : {FileDeviceOffReason::PackExecutable,
+		FileDeviceOffReason::CodeBuild, FileDeviceOffReason::CardOpen, FileDeviceOffReason::CardRoot,
+		FileDeviceOffReason::GameIpc, FileDeviceOffReason::GameIpcFunctions, FileDeviceOffReason::GameHook,
+		FileDeviceOffReason::TestSwitch})
+		cache(FileDeviceReason(reason), 16);
 }
 
 static int MissingModQuestion(const std::string& title, const std::string& body, const char* proceed)
@@ -5528,6 +5573,53 @@ static void ShowSdWriteNoticeOnce()
 		break;
 	}
 	riftwii::wii::SdWriteNoticeMarkShown();
+}
+
+static std::string GcCardOffGameName(const FrontendState& state, const std::string& id)
+{
+	for (const auto* catalog : {&state.sd_catalog, &state.usb_catalog}) {
+		for (const auto& game : catalog->games) {
+			if (game.gamecube && game.id == id) return GameName(game);
+		}
+	}
+	return riftwii::game_page_name(riftwii::wii::Settings(), id, riftwii::wii::GameDisplayName(id, id));
+}
+
+static void ShowGcCardOffOnce(const FrontendState& state)
+{
+	static bool checked = false;
+	if (checked) return;
+	checked = true;
+	DIR* dir = opendir(riftwii::kGcCardOffDirectory);
+	if (!dir) return;
+
+	std::string id;
+	std::string path;
+	// Home shows one warning per startup. Cap the scan in case the SD
+	// card's directory chain is damaged.
+	unsigned entries = 0;
+	while (dirent* entry = readdir(dir)) {
+		if (++entries > 4096) break;
+		id = riftwii::gc_card_off_id(entry->d_name);
+		if (id.empty()) continue;
+		const std::string candidate = riftwii::gc_card_off_path(id);
+		if (riftwii::gc_card_off_read(candidate) != riftwii::GcCardOffRecord::New) continue;
+		path = candidate;
+		break;
+	}
+	closedir(dir);
+	if (path.empty()) return;
+
+	const std::string game = FlatCappedChars(GcCardOffGameName(state, id), 60);
+	const std::string title = tr("A game couldn't use its memory card");
+	const std::string body = tr("Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.", {game});
+	{
+		PopupBox box(title, body, tr("OK"));
+		box.SetTitleFitted(title);
+		box.Wait();
+	}
+	if (!riftwii::gc_card_off_write(path, riftwii::GcCardOffRecord::Seen))
+		logf("GameCube: the memory card warning at %s could not be marked as seen.\n", path.c_str());
 }
 
 // Hidden files macOS writes on a FAT card ("._name" beside every copied
@@ -8595,8 +8687,10 @@ static int MenuSource(FrontendState& state)
 			toast.Show(fontNote, true);
 			showStatus();
 		}
-		if (!g_askAfterScan && !g_scanning && menu == MENU_NONE && !g_sdGone && !g_sdRemovalPending)
+		if (!g_askAfterScan && !g_scanning && menu == MENU_NONE && !g_sdGone && !g_sdRemovalPending) {
 			ShowSdWriteNoticeOnce();
+			ShowGcCardOffOnce(state);
+		}
 		if (!g_scanning && grid.Channels()) {
 			const auto& apps = riftwii::wii::HomebrewApps();
 			const int first = grid.PageFirst();
@@ -12115,10 +12209,18 @@ static bool GcDolphinImport(const FrontendState& state, const std::string& cardP
 	return true;
 }
 
+static std::string GcCardOffNote(const std::string& gameId)
+{
+	const std::string path = riftwii::gc_card_off_path(gameId);
+	if (riftwii::gc_card_off_read(path) == riftwii::GcCardOffRecord::Missing) return {};
+	return tr("The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.");
+}
+
 // The game's memory card: its saves, how full it is, and adding a save.
 static void MenuGcSdCard(FrontendState& state)
 {
 	const std::string path = GcCardPath(state);
+	const std::string cardOffNote = GcCardOffNote(state.game_id);
 	const bool shared = GcCardShared(state);
 	std::vector<std::uint8_t> card;
 	bool missing = false;
@@ -12340,7 +12442,8 @@ static void MenuGcSdCard(FrontendState& state)
 	const auto space = [&] {
 		return tr("{1} of {2} blocks free", {std::to_string(info.free_blocks), std::to_string(info.blocks - 5)});
 	};
-	RunRowPage(shared ? tr("Shared Memory Card") : tr("Memory Card"), GameTitle(state), rows, note, act, space);
+	RunRowPage(shared ? tr("Shared Memory Card") : tr("Memory Card"), GameTitle(state), rows,
+		[&](int row) { return cardOffNote.empty() ? note(row) : cardOffNote + "\n" + note(row); }, act, space);
 }
 
 // ---------------------------------------------------------------------------
@@ -13009,7 +13112,9 @@ static void MenuGcCard(FrontendState& state)
 	rows[2].label = tr("Save a copy of the whole card");
 	rows[3].label = tr("Get a save");
 	rows[1].dim = rows[2].dim = noSlots;
+	const std::string cardOffNote = GcCardOffNote(state.game_id);
 	const auto note = [&](int row) -> std::string {
+		if (row == 0 && !cardOffNote.empty()) return cardOffNote;
 		if (row == 3) return tr("Download a save for this game. The current save is backed up first.");
 		if (row > 0 && noSlots) return tr("Wii U has no GameCube memory card slots.");
 		if (real) return GcRealSlotANote(used);
@@ -13312,6 +13417,27 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	riftwii::wii::SetGcCrashScreen(std::move(screen), wayBack);
 }
 
+// `sdCard`: the launch uses an SD card in slot A whatever the saved choice
+// says (a real card's fallback to the game's own SD card).
+static bool ConfirmGcCardOff(const FrontendState& state, bool sdCard = false)
+{
+	const auto* game = SelectedGcGame(state);
+	if (!game) return true;
+	const std::string used = EffectiveGcCard(state);
+	// Real card in slot B plays with the game's own SD card in slot A.
+	if (!sdCard && used != "own" && used != "shared" && used != "named" && used != "real_b") return true;
+
+	const std::string path = riftwii::gc_card_off_path(state.game_id);
+	if (riftwii::gc_card_off_read(path) == riftwii::GcCardOffRecord::Missing) return true;
+
+	const std::string name = FlatCappedChars(GameName(*game), 60);
+	const std::string title = tr("This game can't use its memory card yet");
+	const std::string body = tr("Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.", {name});
+	PopupBox box(title, body, tr("Play anyway"), tr("Cancel"));
+	box.SetTitleFitted(title);
+	return box.Wait() == 0;
+}
+
 // Before a GameCube game starts: a real memory card it uses checked (with
 // the game's SD card offered when it can't be used), its controls the
 // first time, and its crash screen. False: Back.
@@ -13373,6 +13499,9 @@ static bool ReadyGcStart(FrontendState& state)
 			else if (result == CARD_ERROR_NOCARD || result == CARD_ERROR_WRONGDEVICE)
 				why = tr("The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.");
 			if (ShowPopup(GcCardName(used), why, tr("Use this game's SD card"), tr("Cancel")) != 0) return false;
+			// That SD card may be the one that couldn't be connected last
+			// time (CodeRabbit on #666): ask as Play does for it.
+			if (!ConfirmGcCardOff(state, true)) return false;
 			state.gc_card_fallback = true;
 			logf("GameCube: the player chose this game's SD card for this launch because slot %c could not be mounted; the saved real-card choice is kept.\n",
 				'A' + slot);
@@ -18206,6 +18335,8 @@ static int MenuHome(FrontendState& state)
 			} else if (std::string codes_error; !riftwii::wii::CheckCodeBuilds(state, codes_error)) {
 				// In a popup: what to do takes more than the status line's two rows.
 				ShowPopup(tr("This code mod can't start"), codes_error, tr("OK"));
+			} else if (!ConfirmGcCardOff(state)) {
+				// Cancel stays on the game's page.
 			} else if (!PrepareGcGameInMenu(state)) {
 				// stopped or failed: the popup said why; stays on the page
 			} else if (!ReadyGcStart(state)) {
@@ -22507,7 +22638,7 @@ static int MenuNeedsSd()
 // Launch frame: stays on screen while the boot log prints into its card.
 
 // `logOnly`: the log is what comes next on the card whatever the setting
-// (back from the missing-files question, wii/main.cpp).
+// (back from a launch question, wii/main.cpp).
 static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly = false)
 {
 	const bool homebrew = action == MENU_HOMEBREW;
@@ -22606,18 +22737,34 @@ void RefreshLaunchFrame(const FrontendState& state, int action)
 	ShowLaunchFrame(state, action);
 }
 
-bool ConfirmLaunchMissingModInputs(const FrontendState& state,
-	const std::vector<riftwii::MissingModInput>& missing)
+template <typename Question>
+static bool ConfirmDuringLaunch(const FrontendState& state, const Question& question)
 {
 	launchPopup = true;
 	ResetVideo_Menu();
 	hidePointers = false;
-	const bool play = ConfirmMissingModInputs(missing);
+	const bool play = question();
 	// The launch goes on with its log on the card (wii/main.cpp): no box
 	// to flash up and be cleared at once.
 	ShowLaunchFrame(state, MENU_LAUNCH, true);
 	launchPopup = false;
 	return play;
+}
+
+bool ConfirmLaunchMissingModInputs(const FrontendState& state,
+	const std::vector<riftwii::MissingModInput>& missing)
+{
+	return ConfirmDuringLaunch(state, [&] { return ConfirmMissingModInputs(missing); });
+}
+
+bool ConfirmLaunchFileDeviceOff(const FrontendState& state, FileDeviceOffReason reason)
+{
+	return ConfirmDuringLaunch(state, [&] {
+		const std::string body = std::string(FileDeviceReason(reason)) + "\n" + FileDeviceExplanation();
+		PopupBox box(FileDeviceTitle(), body, tr("Cancel"), tr("Play anyway"), true);
+		box.BodySize(16, PopupBox::kBodyLines);
+		return box.Wait() == 1;
+	});
 }
 
 // Asks CTGP-R's update server whether an update is waiting for the
@@ -23523,7 +23670,7 @@ menu_loop:
 		currentMenu == MENU_PLAY_CHANNEL || currentMenu == MENU_HOMEBREW) {
 		if (currentMenu == MENU_LAUNCH) {
 			HaltGui();
-			CacheMissingModPopupText(state);
+			CacheLaunchPopupText(state);
 		}
 		if (riftwii::wii::Settings().wii_menu_sounds && currentMenu != MENU_DUMP)
 			riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Start);

@@ -4197,6 +4197,36 @@ msgstr "{1} 데이터를 읽지 못했습니다."
 msgid "RiftWii could not read this partition as FAT32, NTFS or WBFS."
 msgstr "RiftWii가 이 파티션을 FAT32, NTFS 또는 WBFS로 읽지 못했습니다."
 
+msgid "This pack can't save to the SD card"
+msgstr "이 팩은 SD 카드에 저장할 수 없습니다"
+
+msgid "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe."
+msgstr "Pulsar 팩처럼 SD 카드에 파일을 보관하는 모드는 이번에 설정, 고스트, 순위표를 읽거나 저장할 수 없습니다. SD 카드에 있는 파일은 그대로 남습니다."
+
+msgid "RiftWii couldn't connect the pack's program to the SD card."
+msgstr "RiftWii가 팩의 프로그램을 SD 카드에 연결하지 못했습니다."
+
+msgid "The selected code mod uses the SD card directly."
+msgstr "선택한 코드 모드는 SD 카드를 직접 사용합니다."
+
+msgid "RiftWii couldn't open the SD card for the game."
+msgstr "RiftWii가 게임에 사용할 SD 카드를 열지 못했습니다."
+
+msgid "RiftWii couldn't find the SD card's main folder."
+msgstr "RiftWii가 SD 카드의 최상위 폴더를 찾지 못했습니다."
+
+msgid "RiftWii couldn't find how this game opens files."
+msgstr "RiftWii가 이 게임에서 파일을 여는 방법을 찾지 못했습니다."
+
+msgid "The game is missing some functions needed for SD card access."
+msgstr "게임에 SD 카드 접근에 필요한 기능이 일부 없습니다."
+
+msgid "RiftWii couldn't connect one of the game's file functions to the SD card."
+msgstr "RiftWii가 게임의 파일 기능 중 하나를 SD 카드에 연결하지 못했습니다."
+
+msgid "A test switch turned off SD card access for packs."
+msgstr "테스트 설정으로 팩의 SD 카드 접근이 꺼졌습니다."
+
 msgid "Memory card could not be read"
 msgstr "메모리 카드를 읽을 수 없습니다"
 
@@ -5750,3 +5780,18 @@ msgstr "다음 업데이트를 업데이트 서버에 요청할 수 없었습니
 
 msgid "A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time."
 msgstr "대기 중인 CTGP-R 업데이트를 되돌릴 수 없었습니다. SD 카드의 ctgpr 폴더에서 update.dif.held의 이름을 update.dif로 바꾸면 다음에 설치됩니다."
+
+msgid "A game couldn't use its memory card"
+msgstr "메모리 카드를 사용하지 못한 게임이 있습니다"
+
+msgid "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed."
+msgstr "지난번 {1} 플레이 중 RiftWii가 메모리 카드를 연결하지 못해 불러오거나 저장할 수 없었습니다. 카드의 세이브는 그대로 있습니다. 문제를 해결할 수 있도록 설정 > 도움말에서 신고해 주세요."
+
+msgid "This game can't use its memory card yet"
+msgstr "이 게임은 아직 메모리 카드를 사용할 수 없습니다"
+
+msgid "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe."
+msgstr "지난번 RiftWii가 {1}에 메모리 카드를 연결하지 못해 게임에서 저장할 수 없었습니다. 기존 세이브는 그대로 있습니다."
+
+msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
+msgstr "지난번에 SD 카드의 메모리 카드로 플레이할 때 RiftWii가 카드를 연결하지 못했습니다. 세이브는 그대로 있습니다. 문제를 신고해 주세요."

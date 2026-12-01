@@ -24,7 +24,8 @@ bool ProbeInserted(std::string& game_id, std::string& title, std::string& error,
 bool CompileSelection(const std::vector<PackageChoices>& packages, CompiledMod& out, std::string& error,
                       const LaunchSource& source = LaunchSource());
 bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& source = LaunchSource(),
-                    const std::string& save_mode = "nand", const std::string& game_id = "");
+                  const std::string& save_mode = "nand", const std::string& game_id = "",
+                  const FileDeviceConfirmation& confirm_file_device = {});
 // Whether this choice is the CTGP-R pack (CTGP-R's own channel app standing in
 // for the game): such a launch, the channel's or the native one, goes through
 // RunLaunch, not the packs compiled in the menu.
@@ -42,6 +43,7 @@ bool CtgprNativeOptedIn();  // kept; asked on every redraw
 void CtgprNativeForget();   // the next ask looks at the card again
 bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error,
                const LaunchSource& source = LaunchSource(), const std::string& save_mode = "nand",
-               const std::string& game_id = "", const MissingModConfirmation& confirm_missing = {});
+               const std::string& game_id = "", const MissingModConfirmation& confirm_missing = {},
+               const FileDeviceConfirmation& confirm_file_device = {});
 
 }  // namespace riftwii::wii

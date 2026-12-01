@@ -4197,6 +4197,36 @@ msgstr "Impossibile leggere i dati {1}."
 msgid "RiftWii could not read this partition as FAT32, NTFS or WBFS."
 msgstr "RiftWii non ha potuto leggere questa partizione come FAT32, NTFS o WBFS."
 
+msgid "This pack can't save to the SD card"
+msgstr "Il pacchetto non può salvare sulla SD"
+
+msgid "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe."
+msgstr "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."
+
+msgid "RiftWii couldn't connect the pack's program to the SD card."
+msgstr "RiftWii non è riuscito a collegare il programma del pacchetto alla scheda SD."
+
+msgid "The selected code mod uses the SD card directly."
+msgstr "La mod di codici selezionata usa direttamente la scheda SD."
+
+msgid "RiftWii couldn't open the SD card for the game."
+msgstr "RiftWii non è riuscito ad aprire la scheda SD per il gioco."
+
+msgid "RiftWii couldn't find the SD card's main folder."
+msgstr "RiftWii non ha trovato la cartella principale della scheda SD."
+
+msgid "RiftWii couldn't find how this game opens files."
+msgstr "RiftWii non è riuscito a capire come questo gioco apre i file."
+
+msgid "The game is missing some functions needed for SD card access."
+msgstr "Al gioco mancano alcune funzioni per accedere alla scheda SD."
+
+msgid "RiftWii couldn't connect one of the game's file functions to the SD card."
+msgstr "RiftWii non è riuscito a collegare una funzione del gioco per i file alla scheda SD."
+
+msgid "A test switch turned off SD card access for packs."
+msgstr "Un'opzione di prova ha disattivato l'accesso dei pacchetti alla scheda SD."
+
 msgid "Memory card could not be read"
 msgstr "Impossibile leggere la scheda di memoria"
 
@@ -5750,3 +5780,18 @@ msgstr "non è stato possibile chiedere al server degli aggiornamenti il success
 
 msgid "A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time."
 msgstr "Non è stato possibile ripristinare un aggiornamento di CTGP-R in attesa. Rinomina update.dif.held in update.dif nella cartella ctgpr della scheda SD e verrà installato la prossima volta."
+
+msgid "A game couldn't use its memory card"
+msgstr "Un gioco non ha potuto usare la sua Memory Card"
+
+msgid "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed."
+msgstr "L'ultima volta che hai giocato a {1}, RiftWii non ha potuto collegare la Memory Card e il gioco non ha potuto caricare o salvare. I tuoi salvataggi sono al sicuro. Invia una segnalazione da Impostazioni > Aiuto per aiutarci a risolvere il problema."
+
+msgid "This game can't use its memory card yet"
+msgstr "Questo gioco non può ancora usare la sua Memory Card"
+
+msgid "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe."
+msgstr "L'ultima volta RiftWii non ha potuto collegare la Memory Card a {1} e il gioco non ha potuto salvare. I tuoi salvataggi sono al sicuro."
+
+msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
+msgstr "L'ultima volta che hai giocato con una Memory Card sulla scheda SD, RiftWii non è riuscito a collegarla. I tuoi salvataggi sono al sicuro. Invia una segnalazione."

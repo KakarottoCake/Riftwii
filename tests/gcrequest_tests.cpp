@@ -359,6 +359,7 @@ static void test_external_card_request() {
     EXPECT_TRUE(fixture.check(why));
     part.sector_count--;
     EXPECT_FALSE(fixture.check(why));
+    EXPECT_TRUE(why.find("too short") != std::string::npos);
     part.sector_count++;
     fixture.request.card_on_usb = 1;
     fixture.request.usb_fd = -1;
@@ -379,6 +380,25 @@ static void test_external_card_request() {
     part.sector = 100;
     fixture.request.external_card_bytes++;
     EXPECT_FALSE(fixture.check(why));
+}
+
+static void test_external_card_piece_limit() {
+    Fixture fixture;
+    std::string why;
+    const std::vector<std::uint8_t> card(16u << 20);
+    const auto sectors = static_cast<std::uint32_t>(card.size() / 512);
+    std::vector<rwp_fragment> pieces(sectors + 1);
+    for (std::uint32_t i = 0; i <= sectors; ++i) {
+        pieces[i] = {2u * (sectors - i) + 100, 1};
+    }
+    fixture.request.external_card = card.data();
+    fixture.request.external_card_bytes = static_cast<std::uint32_t>(card.size());
+    fixture.request.card_fragments = pieces.data();
+    fixture.request.card_fragment_count = sectors;
+    EXPECT_TRUE(fixture.check(why));
+    fixture.request.card_fragment_count++;
+    EXPECT_FALSE(fixture.check(why));
+    EXPECT_TRUE(why.find("too many pieces") != std::string::npos);
 }
 
 static void test_screen_offset_request() {
@@ -460,6 +480,7 @@ static void test_pad_calibration_request() {
 
 int main() {
     test_external_card_request();
+    test_external_card_piece_limit();
     test_picture_lines_request();
     test_screen_offset_request();
     test_volume_boost_request();

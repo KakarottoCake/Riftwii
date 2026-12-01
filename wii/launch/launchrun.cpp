@@ -540,6 +540,12 @@ void SetOwnSaves(Session& s, const std::string& save_mode, const std::string& ga
     s.own_saves_whole = !shared_nand.empty() && own.dir == shared_nand && Settings().emunand_keeps == "all";
 }
 
+// Riivolution's "file" device is there for a pack's code: Pulsar's loader
+// and the like, put in by memory patches, or a pack's own main.dol.
+static bool PacksCarryCode(const CompiledMod& mod) {
+    return !mod.memory.empty() || !mod.main_dol.empty();
+}
+
 // d2x keeps the save (the runtime leaves it alone), else the runtime
 // serves the folder's title/<type>/<id>/data. A pack's <savegame> as
 // before.
@@ -558,7 +564,8 @@ void KeepOwnSaves(const Session& s, bool xml_saves, BootOptions& options) {
 }
 
 bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& source,
-                    const std::string& save_mode, const std::string& game_id) {
+                  const std::string& save_mode, const std::string& game_id,
+                  const FileDeviceConfirmation& confirm_file_device) {
     DiscLightActivity discLight;
     Session s(source, "sd:/riftwii/boot.log");
     std::string shared_nand;
@@ -581,6 +588,9 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     options.allow_ios_fallback = true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0;
     options.install_resident = !mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !dir.empty();
+    // Only a pack's own code (memory patches, a replaced main.dol) opens the
+    // "file" device, so a pack of tracks or textures alone needs no question.
+    if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
     options.resident_gecko = false;
     // Moved, not copied: the menu's compiled mod is not needed again.
     options.table_entries = std::move(mod.entries);
@@ -630,7 +640,7 @@ void ForceCtgprNativeLaunch(bool on) {
 
 bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, const LaunchSource& source,
                const std::string& save_mode, const std::string& game_id,
-               const MissingModConfirmation& confirm_missing) {
+               const MissingModConfirmation& confirm_missing, const FileDeviceConfirmation& confirm_file_device) {
     DiscLightActivity discLight;
     // A GameCube game: RiftWii's own loader, its packs served past the image.
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), packages, error);
@@ -837,6 +847,9 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     BootOptions options; options.allow_ios_fallback=true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0 || s.on_cios;
     options.install_resident=!mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !dir.empty();
+    // Only a pack's own code (memory patches, a replaced main.dol) opens the
+    // "file" device, so a pack of tracks or textures alone needs no question.
+    if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
     // Moved, not copied: the compiled mod is not needed again, and a pack's
     // main.dol and replacements can be megabytes.
     options.table_entries=std::move(mod.entries); options.replacements=std::move(mod.mem);

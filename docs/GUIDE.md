@@ -1056,12 +1056,23 @@ switches their picture to 480p itself.
 **Memory cards** are files on the SD card, in `sd:/riftwii/gc/cards/`:
 one for each game (`GMSE01.raw`), or with **Memory card** set to
 *Shared* one for every game that shares it (`shared.raw`, and
-`shared-jp.raw` for Japanese games). Switching copies no saves: move
+`shared-jp.raw` for Japanese games). These files can be scattered across the
+SD card and still work. Switching copies no saves: move
 them on the game's **Saves** page. With **Settings > Games > Back up
 GameCube saves** on (it is at first), the card is copied to
 `sd:/riftwii/gc/backups/` before the game starts, when it has changed;
 the newest five copies are kept, and **Restore an older save** on the
 Saves page puts one back.
+
+If RiftWii can't connect an SD memory card, the game starts and can't
+load or save on that card. Your existing saves stay safe. When you return
+to Home, RiftWii names the game and asks you to send a problem report from
+**Settings > Help** (one game per start: if several games had this
+happen, the others are named at later starts). The next time that game
+starts with an SD card in slot A (its own, shared or named card, **Real
+card in slot B**, or the SD card offered when a real card can't be read),
+you can choose **Play anyway** or **Cancel**. The warning and the note on the game's **Saves** and
+**Memory Card** pages clear once RiftWii connects the SD card again.
 
 **Named cards** are extra cards with names you choose, for more than one
 card per game (a card for each player, a card for trading) or one card
@@ -1402,6 +1413,10 @@ Pulsar packs (Retro Rewind and others) save their settings, ghosts and
 leaderboards to the SD card, as they do under Riivolution. CT-CODE
 packs that replace the game's `main.dol` (CTGP Revolution 1.02) work
 too.
+
+If a pack can't use its files on the SD card, RiftWii says why before
+starting the game. You can cancel or play anyway, and the files already
+on the card stay safe.
 
 CTGP Revolution 1.03 can start from RiftWii **offline only**: online
 play, LAN play and ghost uploads are off, and nothing in RiftWii turns
@@ -2224,7 +2239,8 @@ still be brought in with **Bring your Dolphin saves**.
 Choosing either card lets the game write to that existing file in place.
 RiftWii checks the card and keeps a backup under
 `sd:/riftwii/gc/backups/<game>/external` before starting; if it cannot make
-the backup, it does not start the game. USB cards need FAT32. The separate
+the backup, it does not start the game. USB cards need FAT32. These files
+can be scattered across the SD card or USB drive. The separate
 **Bring your Nintendont saves** tool still only reads Nintendont's cards.
 Larger cards leave less memory for Reset's restart copy; when it cannot
 fit, Reset returns to RiftWii.

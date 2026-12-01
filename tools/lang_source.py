@@ -8405,6 +8405,85 @@ FR.update({
 })
 
 
+# A pack's own files on the SD card are unavailable for this launch.
+T.update({
+    "This pack can't save to the SD card": (
+        "El pack no puede guardar en la SD",
+        "このパックはSDカードに保存できません",
+        "O pacote não pode salvar no cartão SD",
+        "Il pacchetto non può salvare sulla SD"),
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": (
+        "Los mods que usan la tarjeta SD, como los packs de Pulsar, no podrán leer ni guardar sus ajustes, fantasmas ni clasificaciones esta vez. Tus archivos de la tarjeta SD están a salvo.",
+        "Pulsarパックなど、SDカードを使うMODは、今回は設定、ゴースト、ランキングを読み込んだり保存したりできません。SDカードにあるファイルはそのままです。",
+        "Mods que usam o cartão SD, como os pacotes Pulsar, não vão ler nem salvar suas configurações, fantasmas ou rankings desta vez. Seus arquivos no cartão SD estão seguros.",
+        "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."),
+    "RiftWii couldn't connect the pack's program to the SD card.": (
+        "RiftWii no pudo conectar el programa del pack a la tarjeta SD.",
+        "RiftWiiはパックのプログラムからSDカードを使えるようにできませんでした。",
+        "O RiftWii não conseguiu conectar o programa do pacote ao cartão SD.",
+        "RiftWii non è riuscito a collegare il programma del pacchetto alla scheda SD."),
+    "The selected code mod uses the SD card directly.": (
+        "El mod de códigos seleccionado usa la tarjeta SD directamente.",
+        "選んだコードMODはSDカードを直接使います。",
+        "O mod de códigos selecionado usa o cartão SD diretamente.",
+        "La mod di codici selezionata usa direttamente la scheda SD."),
+    "RiftWii couldn't open the SD card for the game.": (
+        "RiftWii no pudo abrir la tarjeta SD para el juego.",
+        "RiftWiiはゲーム用にSDカードを開けませんでした。",
+        "O RiftWii não conseguiu abrir o cartão SD para o jogo.",
+        "RiftWii non è riuscito ad aprire la scheda SD per il gioco."),
+    "RiftWii couldn't find the SD card's main folder.": (
+        "RiftWii no encontró la carpeta principal de la tarjeta SD.",
+        "RiftWiiはSDカードの一番上のフォルダを見つけられませんでした。",
+        "O RiftWii não encontrou a pasta principal do cartão SD.",
+        "RiftWii non ha trovato la cartella principale della scheda SD."),
+    "RiftWii couldn't find how this game opens files.": (
+        "RiftWii no pudo identificar cómo abre archivos este juego.",
+        "RiftWiiはこのゲームがファイルを開く方法を見つけられませんでした。",
+        "O RiftWii não descobriu como este jogo abre arquivos.",
+        "RiftWii non è riuscito a capire come questo gioco apre i file."),
+    "The game is missing some functions needed for SD card access.": (
+        "Al juego le faltan funciones necesarias para acceder a la tarjeta SD.",
+        "このゲームにはSDカードを使うための機能が一部ありません。",
+        "Faltam no jogo algumas funções necessárias para acessar o cartão SD.",
+        "Al gioco mancano alcune funzioni per accedere alla scheda SD."),
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": (
+        "RiftWii no pudo conectar una función de archivos del juego a la tarjeta SD.",
+        "RiftWiiはゲームのファイル機能の一部をSDカードにつなげませんでした。",
+        "O RiftWii não conseguiu conectar uma função de arquivos do jogo ao cartão SD.",
+        "RiftWii non è riuscito a collegare una funzione del gioco per i file alla scheda SD."),
+    "A test switch turned off SD card access for packs.": (
+        "Una opción de prueba desactivó el acceso de los packs a la tarjeta SD.",
+        "テスト設定でパックからのSDカードへのアクセスを止めました。",
+        "Uma opção de teste desativou o acesso dos pacotes ao cartão SD.",
+        "Un'opzione di prova ha disattivato l'accesso dei pacchetti alla scheda SD."),
+})
+KO.update({
+    "This pack can't save to the SD card": "이 팩은 SD 카드에 저장할 수 없습니다",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Pulsar 팩처럼 SD 카드에 파일을 보관하는 모드는 이번에 설정, 고스트, 순위표를 읽거나 저장할 수 없습니다. SD 카드에 있는 파일은 그대로 남습니다.",
+    "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii가 팩의 프로그램을 SD 카드에 연결하지 못했습니다.",
+    "The selected code mod uses the SD card directly.": "선택한 코드 모드는 SD 카드를 직접 사용합니다.",
+    "RiftWii couldn't open the SD card for the game.": "RiftWii가 게임에 사용할 SD 카드를 열지 못했습니다.",
+    "RiftWii couldn't find the SD card's main folder.": "RiftWii가 SD 카드의 최상위 폴더를 찾지 못했습니다.",
+    "RiftWii couldn't find how this game opens files.": "RiftWii가 이 게임에서 파일을 여는 방법을 찾지 못했습니다.",
+    "The game is missing some functions needed for SD card access.": "게임에 SD 카드 접근에 필요한 기능이 일부 없습니다.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": "RiftWii가 게임의 파일 기능 중 하나를 SD 카드에 연결하지 못했습니다.",
+    "A test switch turned off SD card access for packs.": "테스트 설정으로 팩의 SD 카드 접근이 꺼졌습니다.",
+})
+FR.update({
+    "This pack can't save to the SD card": "Le pack ne peut pas écrire sur la carte SD",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Les mods qui utilisent la carte SD, comme les packs Pulsar, ne pourront pas lire ni enregistrer leurs réglages, fantômes ou classements cette fois. Vos fichiers sur la carte SD sont en sécurité.",
+    "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii n'a pas pu relier le programme du pack à la carte SD.",
+    "The selected code mod uses the SD card directly.": "Le mod de codes choisi utilise directement la carte SD.",
+    "RiftWii couldn't open the SD card for the game.": "RiftWii n'a pas pu ouvrir la carte SD pour le jeu.",
+    "RiftWii couldn't find the SD card's main folder.": "RiftWii n'a pas trouvé le dossier principal de la carte SD.",
+    "RiftWii couldn't find how this game opens files.": "RiftWii n'a pas trouvé comment ce jeu ouvre les fichiers.",
+    "The game is missing some functions needed for SD card access.": "Il manque au jeu des fonctions pour accéder à la carte SD.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": "RiftWii n'a pas pu relier à la carte SD une fonction du jeu qui gère les fichiers.",
+    "A test switch turned off SD card access for packs.": "Une option de test a coupé l'accès des packs à la carte SD.",
+})
+
+
 # Clear errors for memory cards, mod preparation and missing d2x.
 T.update({
     "Memory card could not be read": (
@@ -11413,6 +11492,52 @@ KO.update({
 FR.update({
     'A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time.': "Une mise à jour de CTGP-R en attente n'a pas pu être remise en place. Renommez update.dif.held en update.dif dans le dossier ctgpr de la carte SD, et elle s'installera la prochaine fois.",
 })
+
+# A GameCube launch without its SD memory card.
+T.update({
+    "A game couldn't use its memory card": (
+        "Un juego no pudo usar su tarjeta de memoria", "メモリーカードを使えなかったゲームがあります",
+        "Um jogo não pôde usar seu cartão de memória", "Un gioco non ha potuto usare la sua Memory Card"),
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.": (
+        "La última vez que jugaste a {1}, RiftWii no pudo conectar su tarjeta de memoria y el juego no pudo cargar ni guardar. Tus partidas siguen a salvo. Envía un informe desde Ajustes > Ayuda para que podamos corregirlo.",
+        "前回{1}で遊んだとき、RiftWiiはメモリーカードを接続できず、ゲームはセーブを読み込むことも保存することもできませんでした。カードのセーブは残っています。修正のため、設定 > ヘルプから問題を報告してください。",
+        "Na última vez que você jogou {1}, o RiftWii não conseguiu conectar o cartão de memória. O jogo não pôde carregar nem salvar. Seus saves estão seguros. Envie um relatório em Configurações > Ajuda para que possamos corrigir o problema.",
+        "L'ultima volta che hai giocato a {1}, RiftWii non ha potuto collegare la Memory Card e il gioco non ha potuto caricare o salvare. I tuoi salvataggi sono al sicuro. Invia una segnalazione da Impostazioni > Aiuto per aiutarci a risolvere il problema."),
+    "This game can't use its memory card yet": (
+        "Este juego aún no puede usar su tarjeta de memoria", "このゲームはまだメモリーカードを使えません",
+        "Este jogo ainda não pode usar seu cartão de memória", "Questo gioco non può ancora usare la sua Memory Card"),
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.": (
+        "La última vez, RiftWii no pudo conectar la tarjeta de memoria a {1} y el juego no pudo guardar. Tus partidas están a salvo.",
+        "前回、RiftWiiは{1}にメモリーカードを接続できず、ゲームは保存できませんでした。セーブは残っています。",
+        "Da última vez, o RiftWii não conseguiu conectar o cartão de memória a {1} e o jogo não pôde salvar. Seus saves estão seguros.",
+        "L'ultima volta RiftWii non ha potuto collegare la Memory Card a {1} e il gioco non ha potuto salvare. I tuoi salvataggi sono al sicuro."),
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.": (
+        "La última vez que jugaste con una tarjeta de memoria en la SD, RiftWii no pudo conectarla. Tus partidas están a salvo. Envía un informe del problema.",
+        "前回SDカード上のメモリーカードで遊んだとき、RiftWiiはカードを接続できませんでした。セーブは残っています。問題を報告してください。",
+        "Na última vez que você jogou com um cartão de memória no SD, o RiftWii não conseguiu conectá-lo. Seus saves estão seguros. Envie um relatório do problema.",
+        "L'ultima volta che hai giocato con una Memory Card sulla scheda SD, RiftWii non è riuscito a collegarla. I tuoi salvataggi sono al sicuro. Invia una segnalazione."),
+})
+KO.update({
+    "A game couldn't use its memory card": "메모리 카드를 사용하지 못한 게임이 있습니다",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "지난번 {1} 플레이 중 RiftWii가 메모리 카드를 연결하지 못해 불러오거나 저장할 수 없었습니다. 카드의 세이브는 그대로 있습니다. 문제를 해결할 수 있도록 설정 > 도움말에서 신고해 주세요.",
+    "This game can't use its memory card yet": "이 게임은 아직 메모리 카드를 사용할 수 없습니다",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "지난번 RiftWii가 {1}에 메모리 카드를 연결하지 못해 게임에서 저장할 수 없었습니다. 기존 세이브는 그대로 있습니다.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "지난번에 SD 카드의 메모리 카드로 플레이할 때 RiftWii가 카드를 연결하지 못했습니다. 세이브는 그대로 있습니다. 문제를 신고해 주세요.",
+})
+FR.update({
+    "A game couldn't use its memory card": "Un jeu n’a pas pu utiliser sa carte mémoire",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "Lors de votre dernière partie de {1}, RiftWii n’a pas pu connecter la carte mémoire. Le jeu n’a donc pas pu charger ni sauvegarder. Vos sauvegardes sont intactes. Signalez le problème dans Paramètres > Aide pour que nous puissions le corriger.",
+    "This game can't use its memory card yet": "Ce jeu ne peut pas encore utiliser sa carte mémoire",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "La dernière fois, RiftWii n’a pas pu connecter la carte mémoire à {1} et le jeu n’a pas pu sauvegarder. Vos sauvegardes sont intactes.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "Lors de votre dernière partie avec une carte mémoire sur SD, RiftWii n’a pas pu la connecter. Vos sauvegardes sont intactes. Signalez le problème.",
+})
+
 
 if __name__ == "__main__":
     main()

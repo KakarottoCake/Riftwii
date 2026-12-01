@@ -265,6 +265,13 @@ bool game_needs_runtime_code_in_mem2(const std::string& id) { return id_is(id, "
 // MEM2 than it gets from a disc.
 bool game_needs_most_of_mem2(const std::string& id) { return id_is(id, "SMN"); }
 
+// Sonic Adventure 2 Battle (USA) clears MEM1 in 32 KiB steps after the
+// title screen, then fills it despite the lower ArenaHi. In Felk Dolphin
+// (2611-362, around frame 4990), writes through 0x800d37c0 and 0x80021b04
+// took out the runtime, DI stand-in and FST (at least 0x817b0000 to the end
+// of MEM1). A tester's Wii stopped before the first level loaded.
+bool gc_game_clears_mem1_top(const std::string& id) { return id == "GSNE8P"; }
+
 // Mario Party 4 (GMP), every region: its sound manager's ARAM check
 // (gxpatches.hpp), learned from the game's decompilation (marioparty4's
 // src/msm/msmsys.c and src/game/audio.c). Mario Party 5 (GP5), 6 (GP6),
