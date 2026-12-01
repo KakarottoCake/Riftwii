@@ -2551,8 +2551,8 @@ namespace {
 
 bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    std::uint32_t ioctl_async, std::uint32_t ioctlv_async,
-                   const std::vector<MemoryPatch>& patches, PadHook& out, std::string& why,
-                   std::uint32_t mem1_veneer, std::uint32_t stage_base) {
+                   const std::vector<MemoryPatch>& patches, const std::vector<MemoryRegion>& loaded,
+                   PadHook& out, std::string& why, std::uint32_t mem1_veneer, std::uint32_t stage_base) {
     const bool demo = out.demo;
     // Without PADRead only GameCube controllers as Classic Controllers can
     // go on (checked again once their KPAD hooks are known, below).
@@ -2616,10 +2616,16 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             // (plan_pack_writes): a plain patch only where its guard
             // matches, in the address form it's written in, and a search
             // patch wherever its pattern is found (CodeRabbit on fork #28).
-            // The program as loaded: the regions the patcher searches.
+            // The program as loaded: the regions the patcher searches, in
+            // its order (a search's cursor carries from one to the next;
+            // CodeRabbit CLI), or the DOL's sections without that list, as
+            // find_pad_functions takes them.
             std::vector<CodeRange> image;
-            const bool held = try_reserve(image, std::size_t(kDolSections));
-            for (std::size_t i = 0; held && i < kDolSections; ++i) {
+            const bool held = try_reserve(image, loaded.empty() ? std::size_t(kDolSections) : loaded.size());
+            for (std::size_t i = 0; held && i < loaded.size(); ++i)
+                image.push_back({loaded[i].address, reinterpret_cast<const std::uint8_t*>(loaded[i].address),
+                                 loaded[i].length});
+            for (std::size_t i = 0; held && loaded.empty() && i < kDolSections; ++i) {
                 const DolSection& s = dol.sections[i];
                 if (s.used()) image.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
             }
@@ -2677,6 +2683,12 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             out.place = PadPlace::Mem1;
         } else if (scan.verdict == Mem2Code::DataOnly) {
             why = std::string("no room for its code: the game keeps MEM2 for data only, and ") + reason;
+            close_pad_handles(out);
+            return false;
+        } else if (scan.no_memory) {
+            // At MEM2's top, where there's no MEM1 to fall back to: the
+            // set-ups that might need rewriting weren't kept (CodeRabbit CLI).
+            why = std::string("no room for its code: ") + reason;
             close_pad_handles(out);
             return false;
         } else {
