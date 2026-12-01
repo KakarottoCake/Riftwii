@@ -3306,33 +3306,42 @@ static uint32_t gc_card_at(const uint8_t* card, int32_t x, int32_t y) {
     if (x < 0 || y < 0 || x >= (int32_t)GC_CRASH_CARD_W || y >= (int32_t)GC_CRASH_CARD_H) return 0;
     return gc_crash_level(card, GC_CRASH_CARD_W, (uint32_t)x, (uint32_t)y) * 85u;
 }
-/* RiftWii's own memory at MEM1's top starts this far below the context
- * at most (BI2, then the blob, the context near its start); the crash
- * screen draws nothing there, as the blob is running and the memory
- * card's sectors are still to be written back. */
+/* With the usual layout, RiftWii's memory starts at most this far below
+ * the context. With a lower reservation, a frame can be drawn on either
+ * side of it, up to the FST or BI2 at the top. */
 #define GC_CRASH_KEEP_BELOW_CONTEXT 0x8000u
+static uint32_t gc_crash_frame_limit(const struct gc_rt_context* ctx, uint32_t base) {
+    const struct gc_rt_cold* const cold = gc_cold(ctx);
+    if (cold->crash_resident_end == 0) return gc_physical((uint32_t)(uintptr_t)ctx) - GC_CRASH_KEEP_BELOW_CONTEXT;
+    if (base < cold->crash_resident_start) return cold->crash_resident_start;
+    if (base < cold->crash_resident_end) return 0;
+    return cold->crash_top_reserved;
+}
+
 /* The picture the VI shows now, both fields: blue, with the card in the
  * middle, or all black when `black` is 1. 0 when the VI's registers give
  * no frame to draw in. */
 static int gc_crash_frame(const struct gc_rt_context* ctx, const uint8_t* card, int black) {
-    const uint32_t keep_from = gc_physical((uint32_t)(uintptr_t)ctx) - GC_CRASH_KEEP_BELOW_CONTEXT;
     const uint32_t top = gc_vi_fb(GC_VI_TFBL), bottom = gc_vi_fb(GC_VI_BFBL);
+    const uint32_t top_limit = gc_crash_frame_limit(ctx, top);
+    const uint32_t bottom_limit = gc_crash_frame_limit(ctx, bottom);
     const uint16_t hsw = *(volatile uint16_t*)(uintptr_t)GC_VI_HSW;
     const uint32_t stride = (hsw & 0xFFu) * 32u, words = ((hsw >> 8) & 0x7Fu) * 32u / 4u;
     const uint32_t lines = GC_VI_ACTIVE_LINES(*(volatile uint16_t*)(uintptr_t)GC_VI_VTR);
     /* A bottom field only when its register holds a frame buffer too. */
-    const uint32_t fields = bottom != top && bottom != 0 && bottom < keep_from ? 2u : 1u;
+    const uint32_t fields = bottom != top && bottom != 0 && bottom < bottom_limit ? 2u : 1u;
     const int32_t width = (int32_t)(words * 2u), height = (int32_t)(lines * fields);
     const int32_t card_left = (width - (int32_t)GC_CRASH_CARD_W) / 2;
     const int32_t card_top = (height - (int32_t)GC_CRASH_CARD_H) / 2;
     uint32_t field, k, w;
-    if (top == 0 || top >= keep_from || stride == 0 || words == 0 || lines == 0) return 0;
+    if (top == 0 || top >= top_limit || stride == 0 || words == 0 || lines == 0) return 0;
     for (field = 0; field < fields; ++field) {
         const uint32_t base = field == 0 ? top : bottom;
+        const uint32_t limit = field == 0 ? top_limit : bottom_limit;
         for (k = 0; k < lines; ++k) {
             volatile uint32_t* row = (volatile uint32_t*)(uintptr_t)((base + k * stride) | 0xC0000000u);
             const int32_t y = (int32_t)(k * fields + field) - card_top;
-            if (base + k * stride + words * 4u > keep_from) break;
+            if (base + k * stride + words * 4u > limit) break;
             for (w = 0; w < words; ++w) {
                 /* Two pixels a word: Y0 Cb Y1 Cr. */
                 const int32_t x = (int32_t)(w * 2u) - card_left;
@@ -3348,14 +3357,15 @@ static int gc_crash_frame(const struct gc_rt_context* ctx, const uint8_t* card, 
  * drawing into a frame the VI does not scan out left the TV black. */
 static void gc_crash_draw(const struct gc_rt_context* ctx) {
     const uint8_t* card = (const uint8_t*)(uintptr_t)ctx->crash_card;
-    const uint32_t keep_from = gc_physical((uint32_t)(uintptr_t)ctx) - GC_CRASH_KEEP_BELOW_CONTEXT;
+    const uint32_t base = gc_physical(ctx->xfb);
+    const uint32_t limit = gc_crash_frame_limit(ctx, base);
     volatile uint32_t* p;
     uint32_t i;
     if (!gc_vi_showing()) gc_vi_put_back(ctx);
     if (gc_crash_frame(ctx, card, 0)) return;
     /* No frame in the VI's registers: the one on screen at the jump. */
-    if (ctx->xfb == 0 || gc_physical(ctx->xfb) + ctx->xfb_bytes > keep_from) return;
-    p = (volatile uint32_t*)(uintptr_t)(gc_physical(ctx->xfb) | 0xC0000000u);
+    if (ctx->xfb == 0 || base >= limit || ctx->xfb_bytes > limit - base) return;
+    p = (volatile uint32_t*)(uintptr_t)(base | 0xC0000000u);
     for (i = 0; i < ctx->xfb_bytes / 4; ++i) p[i] = gc_crash_yuyv(0, 0);
 }
 /* The SDK's OSContext: the GPRs from 0, then CR, LR, CTR and XER; SRR0

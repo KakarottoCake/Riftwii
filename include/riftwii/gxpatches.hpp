@@ -91,6 +91,10 @@ bool game_needs_runtime_code_in_mem2(const std::string& game_id);
 // takes in game can be too much (the menu says so before an RVZ launch).
 bool game_needs_most_of_mem2(const std::string& game_id);
 
+// GameCube games that write past ArenaHi into MEM1's top. The loader
+// raises ArenaLo and keeps its runtime below the game's arena instead.
+bool gc_game_clears_mem1_top(const std::string& game_id);
+
 // GameCube games (the native loader, gcnative.cpp) whose ARAM addresses
 // must stay as the SDK gives them: raising them to 0x10004000, for the
 // sound program to read MEM2, breaks a check or a size sum of their own

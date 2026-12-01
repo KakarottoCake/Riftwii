@@ -2,13 +2,14 @@
 
 A design for giving GameCube games back the part of their 24 MB that
 RiftWii's GameCube code takes today, by running that code from the Wii's
-extra memory (MEM2) instead. The code move is a proposal.
+extra memory (MEM2) instead. The split into a small front and a MEM2 body
+is still a proposal.
 
 ## Why
 
 A GameCube game owns MEM1, the console's 24 MB. A real GameCube keeps only
 the game's file table (FST) and the disc header's boot info (BI2) at its
-top. RiftWii keeps more there, under the FST, and moves the game's arena top
+top. RiftWii usually keeps more there, under the FST, and moves the game's arena top
 (ArenaHi) down to make room:
 
 | Piece | Size | Why it is in MEM1 today |
@@ -19,6 +20,22 @@ top. RiftWii keeps more there, under the FST, and moves the game's arena top
 | Memory card struct, way back, code from IOS's counter, ARAM stubs | a few KiB | the game or the blob reaches them by `b` or a short address |
 | libogc DI start slots | only for libogc games | branched to from the game's stores |
 | FST | the disc's | a real GameCube has it there |
+
+Sonic Adventure 2 Battle (USA, `GSNE8P`) writes past ArenaHi after the
+title screen. In Felk Dolphin on 2611-362 it overwrote the blob, the disc
+registers' stand-in and the FST. For that disc ID, RiftWii reserves space
+at the bottom of the arena, starting at the higher of the original
+ArenaLo and the stack top, rounded up to 32 bytes. The stand-in takes
+the first address ending in `0x6000`, with the other pieces around it.
+The planner checks for room under the FST and clear of the game's code,
+data, zeroed data (BSS), and the running loader. Boot info at `0x80000030`
+tells OSInit to start the arena above the reservation. The FST stays at
+the top, and its address is the boot ArenaHi.
+
+Sonic's US disc has no BI2 arguments, so BI2 is in the lower reservation
+too. If a launch supplies arguments, BI2 goes just below the FST. The
+SDK's startup code can then move ArenaHi into BI2 without the arena
+clear touching the runtime or wrapping past the end of memory.
 
 A tester's SpongeBob SquarePants: The Movie (PAL) shows the game's arena top
 at 0x817E27E0, about 115 KiB under where a GameCube would leave it. A game
@@ -134,8 +151,8 @@ KiB of the card, the way back and the stubs.
 1. **A GameCube memory squeeze for the test build.** `game_mem1_kib` in
    `test_limits.txt` takes that many KiB off the top of MEM1, as it does for
    Wii games. It is taken out above the FST, before the layout is planned,
-   so the FST, BI2's copy and RiftWii's pieces all move down with the
-   arena's top: a game that works out its memory from the FST's address
+   so the FST and any pieces at the top move down with the arena's top.
+   A game that works out its memory from the FST's address
    (libogc) or BI2's (boot arguments) is squeezed too. RiftWii's pieces
    fill gaps, so the room taken is checked against the layout without it
    and grown until the arena's top is at least that much lower; the log

@@ -2174,10 +2174,10 @@ bool unpack_gc_rvz_blob(std::vector<std::uint8_t>& out, std::string& error) {
 // Cheats (riftwii/cheats.hpp), picked on the game page as for a Wii game:
 // the Gecko code handler at kCodeHandlerAddress and the code list after it
 // (to kCodeListEnd), in the GameCube's debugger area. Nothing of RiftWii's
-// is there in a GameCube launch (the blob, the DI registers' stand-in and
-// BI2 are at MEM1's top, the buffers in MEM2, the early exception stubs
-// below 0x80000E00), no game section loads under kGameFloor, and the
-// game's OS leaves the area alone. The handler runs at the end of the
+// is there in a GameCube launch (the resident pieces sit outside the arena,
+// the buffers in MEM2, the early exception stubs below 0x80000E00), no
+// game section loads under kGameFloor, and the game's OS leaves the area
+// alone. The handler runs at the end of the
 // game's __VIRetraceHandler, once per frame, as in a Wii game.
 //
 // Some images come patched to run a code handler that Dolphin or another
@@ -2371,18 +2371,21 @@ static void place_gc_handler_return() {
 
 // The packs' <memory> patches worked out against the game as it stands,
 // RiftWii's own changes to its code made (riftwii/gcmempatch.hpp): they
-// may write anywhere in MEM1 below `loader_floor`, where RiftWii's own
-// parts of the launch start (BI2, the blob, the FST at MEM1's top), but
-// not into the code handler's area when cheats run, nor over the return
-// a game's own branch to it lands on. False, with `error`, for a patch
-// that writes elsewhere: the launch stops, never a partly applied mod.
-static bool plan_pack_memory(const Dol& dol, const std::vector<MemoryPatch>& patches, std::uint32_t loader_floor,
-                             const GcCheats& cheats, std::vector<GcMemoryWrite>& writes, std::string& error) {
+// may write in MEM1 below `top_reserved`, except in the bottom reservation
+// and its arena bounds, or in the code handler's area when it is in use.
+// A patch that writes elsewhere stops the launch before any are applied.
+static bool plan_pack_memory(const Dol& dol, const std::vector<MemoryPatch>& patches, std::uint32_t top_reserved,
+                             const GcMem1Plan& mem1, const GcCheats& cheats, std::vector<GcMemoryWrite>& writes,
+                             std::string& error) {
     std::vector<GcStagedSection> sections;
     for (const Section& s : dol.text) sections.push_back(GcStagedSection{s.address, s.data(), s.size()});
     for (const Section& s : dol.data) sections.push_back(GcStagedSection{s.address, s.data(), s.size()});
-    std::vector<MemoryRegion> writable{{0x80000000u, loader_floor - 0x80000000u}};
+    std::vector<MemoryRegion> writable{{0x80000000u, top_reserved - 0x80000000u}};
     std::vector<MemoryRegion> exclusions;
+    if (mem1.arena_lo != 0) {
+        exclusions.push_back({mem1.bottom_start, mem1.arena_lo - mem1.bottom_start});
+        exclusions.push_back({0x80000030, 8});
+    }
     if (!cheats.gct.empty()) {
         exclusions.push_back(MemoryRegion{kCodeHandlerAddress, kCodeListEnd - kCodeHandlerAddress});
     } else if (cheats.builtin != 0) {
@@ -2779,7 +2782,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
          low.read, low.seek, low.disk_id, low.inquiry, low.stop_motor, low.request_error, low.audio_stream,
          low.audio_status, low.audio_config, low.reset, low.set_alarm);
 
-    // Where RiftWii's part goes. MEM1's top, as the apploader leaves it:
+    // Where RiftWii's part usually goes. MEM1's top, as the apploader leaves it:
     // the FST, then (ours) the blob with its context, the code moved from
     // IOS's counter, the ARAM stubs, the memory card's struct and the way
     // back's block, packed around the DI registers' stand-in
@@ -2789,7 +2792,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // argument offset 0x1FCC) has the SDK's __start set ArenaHi to BI2
     // plus that offset, and OSInit then clears the arena up to there.
     // Above everything of ours, that wiped the blob; below it, the new
-    // ArenaHi stays inside BI2's own copy.
+    // ArenaHi stays inside BI2's own copy. Games that use the top of MEM1
+    // get RiftWii's pieces below a raised ArenaLo. If BI2 has arguments,
+    // its copy goes up by the FST so __start can still lower ArenaHi into it.
     //
     // The blob's data buffers live in MEM2 after the memory card's image
     // (kGcMem2Data): IOS reads and writes MEM2 as well as MEM1, the game
@@ -3188,7 +3193,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         error = "This RVZ's chunks are too large to read during play: convert it again in Dolphin with 128 KiB chunks.";
         return false;
     }
-    // The game's own layout at the top of MEM1: its stack's top (the r1
+    // The game's own layout in MEM1: its stack's top (the r1
     // that __init_registers sets) and ArenaLo (OSInit's __ArenaLo). The
     // arena's top has to stay at or above both, or OSInit's clear wraps
     // and the stack runs down into RiftWii's part.
@@ -3203,13 +3208,28 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const GcStackTop stack = find_gc_stack_top(read_code, dol.entry);
     const std::uint32_t arena_lo = find_gc_arena_lo(read_code, text_ranges);
     const std::uint32_t game_floor = std::max(stack.address, arena_lo);
+    const bool bottom_mem1 = gc_game_clears_mem1_top(game_id);
+    const std::uint32_t bi2_arg_offset = be32(&bi2[8]);
+    std::vector<GcAddressRange> occupied_mem1;
+    if (bottom_mem1) {
+        if (arena_lo == 0 || stack.address == 0 || ogc) {
+            error = "RiftWii could not verify where the game's stack and arena start in MEM1";
+            return false;
+        }
+        occupied_mem1 = text_ranges;
+        for (const Section& s : dol.data)
+            occupied_mem1.push_back({s.address, s.address + static_cast<std::uint32_t>(s.size())});
+        if (dol.bss_size != 0) occupied_mem1.push_back({dol.bss, dol.bss + dol.bss_size});
+        occupied_mem1.push_back({0x80000000, kGameFloor});
+        occupied_mem1.push_back({kLoaderStart, kLoaderCeiling});
+    }
     // Test builds: sd:/riftwii/test_limits.txt's "game_mem1_kib = N" takes
     // N KiB more off the top of the game's memory, as it does for a Wii game,
     // to find out whether a game's crash is one of memory (docs/GCMEM2.md).
-    // Taken out above the FST, before the plan: the FST, BI2's copy and
-    // RiftWii's pieces all move down by it, so a game that reads its limit
-    // from the FST's address (libogc) or BI2's (boot arguments) sees it as
-    // well as one that reads ArenaHi. `squeeze` is what was asked for,
+    // Taken out above the FST, before the plan: the FST and any pieces at
+    // the top move down by it, so a game that reads its limit from the
+    // FST's address (libogc) or BI2's (boot arguments) sees it as well as
+    // one that reads ArenaHi. `squeeze` is what was asked for,
     // `squeeze_room` the room above the FST that takes it from the arena's
     // top: RiftWii's pieces fill gaps, so the two can differ.
     std::uint32_t squeeze = 0;
@@ -3275,6 +3295,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // arena's top above RiftWii's heap and the game's own floor.
     auto plan_mem1 = [&](std::uint32_t room) {
         fst_addr = (kMem1Top - room - squeeze_room) & ~31u;
+        if (bottom_mem1) {
+            mem1 = plan_gc_mem1_bottom(fst_addr, arena_lo, stack.address, occupied_mem1, mem1_pieces, kBi2Bytes,
+                                       bi2_arg_offset);
+            arena_hi = mem1.arena_hi;
+            return arena_hi >= kLoaderCeiling;
+        }
         mem1 = plan_gc_mem1(fst_addr, mem1_pieces, kBi2Bytes);
         arena_hi = mem1.arena_hi;
         // A refused layout (arena top 0) stays refused: the libogc
@@ -3303,7 +3329,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         if (planned) fst_max = two_disc_room;
         else drop_second("its FST leaves the game no room at the top of MEM1");
     }
-    if (!planned) plan_mem1(fst_max);
+    if (!planned) planned = plan_mem1(fst_max);
+    if (bottom_mem1 && !planned) {
+        error = "RiftWii's code and data do not fit safely above the game's arena start in MEM1";
+        return false;
+    }
     // The room above the FST that lowers the arena's top by at least the
     // squeeze, against this same layout (a two-disc game's too) without it:
     // a gap RiftWii's pieces fill can swallow a small one. One that leaves
@@ -3340,6 +3370,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const std::uint32_t di_slots_addr = di_slots_bytes != 0 ? mem1_pieces[kPieceDiSlots].address : 0;
     const std::uint32_t di_regs = mem1.di_regs;
     const std::uint32_t bi2_addr = mem1.bi2;
+    const std::uint32_t top_reserved = bottom_mem1 && bi2_arg_offset == 0 ? fst_addr : bi2_addr;
     if (arena_hi < kLoaderCeiling) {
         error = "the game's FST is too large";
         return false;
@@ -3361,7 +3392,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                           static_cast<unsigned>(stack.set_at));
         if (arena_lo != 0) std::snprintf(arena_text, sizeof(arena_text), "0x%08x", static_cast<unsigned>(arena_lo));
         logf("GameCube: the game's stack top %s, its ArenaLo %s\n", stack_text, arena_text);
-        logf("GameCube: MEM1 from the arena's top 0x%08x: BI2 0x%08x, DI stand-in 0x%08x, blob 0x%08x (%u bytes, "
+        if (bottom_mem1)
+            logf("GameCube: %s is on the list of games that use the top of MEM1. RiftWii put its code and data "
+                 "at the bottom from 0x%08x, and the game's arena now starts at 0x%08x.\n",
+                 game_id.c_str(), mem1.bottom_start, mem1.arena_lo);
+        logf("GameCube: MEM1, arena top 0x%08x: BI2 0x%08x, DI stand-in 0x%08x, blob 0x%08x (%u bytes, "
              "context 0x%08x), memory card 0x%08x (%u bytes), way back 0x%08x, code at IOS's counter 0x%08x, ARAM stubs "
              "0x%08x, FST 0x%08x (%u bytes)\n",
              arena_hi, bi2_addr, di_regs, blob_addr, static_cast<unsigned>(h.size), blob_addr + h.context_offset,
@@ -3395,7 +3430,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         }
     }
 
-    // The blob straight into place (above RiftWii's heap), its table to
+    // The blob straight into place (clear of RiftWii's heap), its table to
     // MEM2's stage.
     std::memcpy(reinterpret_cast<void*>(blob_addr), blob_bytes, h.size);
     // The RVZ build's references to Zstandard's tables, for where it now is.
@@ -3415,6 +3450,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         return false;
     }
     ctx->cold = cold_addr;
+    if (bottom_mem1) {
+        auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
+        cold->crash_resident_start = mem1.bottom_start - 0x80000000u;
+        cold->crash_resident_end = mem1.arena_lo - 0x80000000u;
+        cold->crash_top_reserved = top_reserved - 0x80000000u;
+    }
     if (test_mem2_code) {
         // lis r3,"RU"; ori r3,r3,"N!"; blr: what the first pad read calls in MEM2.
         auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
@@ -3433,7 +3474,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     std::memcpy(reinterpret_cast<void*>(bi2_addr), bi2.data(), bi2.size());
     // Developer arguments left in bi2.bin move the game's ArenaHi (see the
     // layout above): worth a line, as a disc with them clears up to there.
-    const std::uint32_t bi2_arg_offset = be32(&bi2[8]);
     // What else of bi2.bin the game's start-up reads: the debug flag (2 or
     // 3 has __start start the MetroTRK debugger), the simulated memory
     // size and the controllers' spec, which a disc left with developer
@@ -3442,7 +3482,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
          static_cast<unsigned>(be32(&bi2[4])), static_cast<unsigned>(bi2_arg_offset),
          static_cast<unsigned>(be32(&bi2[0xC])), static_cast<unsigned>(be32(&bi2[0x24])));
     if (bi2_arg_offset != 0)
-        logf("GameCube: bi2 argument offset 0x%x: the game's __start sets ArenaHi from it (0x%08x), below the blob\n",
+        logf("GameCube: bi2 argument offset 0x%x: the game's __start sets ArenaHi to 0x%08x\n",
              static_cast<unsigned>(bi2_arg_offset), static_cast<unsigned>((bi2_addr + bi2_arg_offset + 4) & ~31u));
     // A simulated memory size above a retail console's 24 MB (a development
     // kit's 48 MB left in bi2.bin) is brought down to 24 MB, as Swiss does
@@ -4377,7 +4417,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                    : second.on       ? "the game has a second disc"
                                                      : nullptr;
         const std::vector<GcFstFile> elf_files = find_gc_fst_files_ending(fst, ".elf", GC_PROGRAMS_MAX);
-        if (programs_off == nullptr && !elf_files.empty()) park_main_program(dol, arena_hi);
+        std::uint32_t park_ceiling = std::min(arena_hi, top_reserved);
+        if (bottom_mem1 && mem1.bottom_start >= kLoaderCeiling)
+            park_ceiling = std::min(park_ceiling, mem1.bottom_start);
+        if (programs_off == nullptr && !elf_files.empty()) park_main_program(dol, park_ceiling);
         if (!elf_files.empty() && programs_off != nullptr)
             logf("GameCube: the disc's %u ELF program(s) run as made, unpatched: %s\n",
                  static_cast<unsigned>(elf_files.size()), programs_off);
@@ -4394,7 +4437,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             GcElfProgram elf;
             Dol program;
             std::string why;
-            bool patched = read_elf_program(f, file, arena_hi, elf, program, why);
+            // A second executable's sections may grow into the reservation
+            // made for the main DOL. Only patch programs that fit below it.
+            const std::uint32_t program_ceiling = bottom_mem1 ? mem1.bottom_start : arena_hi;
+            bool patched = read_elf_program(f, file, program_ceiling, elf, program, why);
             log_elf_memory("after reading");
             // Keep one untouched copy for the changed words and the checks
             // of calls before the entry hook. Code only borrows its sections;
@@ -4417,10 +4463,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 const GcStackTop program_stack = find_gc_stack_top(read_program, elf.entry);
                 const std::uint32_t program_floor =
                     std::max(program_stack.address, find_gc_arena_lo(read_program, program_text));
-                if (program_floor > arena_hi) {
+                if (program_floor > program_ceiling) {
                     char text[96];
-                    std::snprintf(text, sizeof(text), "its stack or arena starts at 0x%08x, above the arena's top 0x%08x",
-                                  static_cast<unsigned>(program_floor), static_cast<unsigned>(arena_hi));
+                    std::snprintf(text, sizeof(text), "its stack or arena starts at 0x%08x, above its limit 0x%08x",
+                                  static_cast<unsigned>(program_floor), static_cast<unsigned>(program_ceiling));
                     why = text;
                     patched = false;
                 }
@@ -4643,7 +4689,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // The packs' memory patches, after every change of RiftWii's above
     // and the cheats' choice (their area is not the packs' to write).
     std::vector<GcMemoryWrite> pack_writes;
-    if (!extras.pack_memory.empty() && !plan_pack_memory(dol, extras.pack_memory, bi2_addr, cheats, pack_writes, error))
+    if (!extras.pack_memory.empty() &&
+        !plan_pack_memory(dol, extras.pack_memory, top_reserved, mem1, cheats, pack_writes, error))
         return false;
 
     // The SD card goes to the blob only now, after every patch above, so
@@ -4708,7 +4755,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     logf("GameCube: entry 0x%08x, FST 0x%08x, blob 0x%08x (%u bytes), %u run(s), arena top 0x%08x, card fd %d %s\n",
          dol.entry, fst_addr, blob_addr, static_cast<unsigned>(h.size), static_cast<unsigned>(placed.size()),
          arena_hi, card.fd, card.sdhc ? "SDHC" : "SDSC");
-    DCFlushRange(reinterpret_cast<void*>(bi2_addr), kMem1Top - bi2_addr);
+    DCFlushRange(reinterpret_cast<void*>(top_reserved), kMem1Top - top_reserved);
+    if (bottom_mem1)
+        DCFlushRange(reinterpret_cast<void*>(mem1.bottom_start), mem1.arena_lo - mem1.bottom_start);
     ICInvalidateRange(reinterpret_cast<void*>(blob_addr), h.size);
     if (di_slots_bytes != 0) ICInvalidateRange(reinterpret_cast<void*>(di_slots_addr), di_slots_bytes);
     ICInvalidateRange(memcard->landing, sizeof(memcard->landing));
@@ -4753,6 +4802,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     store32(0x80000024, 1);
     store32(0x80000028, 0x01800000);
     store32(0x8000002C, 0x00000003);  // a retail console
+    store32(0x80000030, mem1.arena_lo);
     store32(0x80000034, arena_hi);
     store32(0x80000038, fst_addr);
     store32(0x8000003C, fst_max);
