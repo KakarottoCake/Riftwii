@@ -2463,8 +2463,10 @@ static void record_card_connection(const std::string& path, bool connected) {
 
 bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLaunchExtras& extras, std::string& error,
                      std::uint32_t* error_code) {
-    const bool uses_sd_card = !image.real_card && !image.real_card_b && !image.real_card_b_as_a &&
-                              image.external_card == nullptr;
+    // Real card in slot B keeps the game's own SD card in slot A, so it
+    // counts too (DeepSeek on #666); only the modes with a real card as
+    // slot A, and a card used in place from another loader, do not.
+    const bool uses_sd_card = !image.real_card && !image.real_card_b_as_a && image.external_card == nullptr;
     const std::uint32_t card_bytes = image.external_card == nullptr ? GC_CARD_BYTES
         : image.external_card_bytes;
     const std::uint32_t dirty_bytes = GC_CARD_FILE_SECTORS / 8;

@@ -13368,7 +13368,8 @@ static bool ConfirmGcCardOff(const FrontendState& state)
 	const auto* game = SelectedGcGame(state);
 	if (!game) return true;
 	const std::string used = EffectiveGcCard(state);
-	if (used != "own" && used != "shared" && used != "named") return true;
+	// Real card in slot B plays with the game's own SD card in slot A.
+	if (used != "own" && used != "shared" && used != "named" && used != "real_b") return true;
 
 	const std::string path = riftwii::gc_card_off_path(state.game_id);
 	if (riftwii::gc_card_off_read(path) == riftwii::GcCardOffRecord::Missing) return true;
