@@ -5643,6 +5643,9 @@ msgstr "{1} min"
 msgid "under 1 min"
 msgstr "meno di 1 min"
 
+msgid "Could not remove the tile's play time from the SD card, so the tile was kept. Try again."
+msgstr "Impossibile rimuovere il tempo di gioco del riquadro dalla scheda SD, quindi il riquadro è stato mantenuto. Riprova."
+
 msgid "A game couldn't use its memory card"
 msgstr "Un gioco non ha potuto usare la sua Memory Card"
 

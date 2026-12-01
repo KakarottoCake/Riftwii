@@ -137,6 +137,16 @@ bool SetProfileGameTdbEntry(FrontendState& state, const std::string& id, const s
 
 bool RemoveProfile(FrontendState& state, std::string& error) {
     const std::string key = state.profile_key;
+    if (!Profiles().find(key)) {
+        error = tr("This tile is not on the list any more.");
+        return false;
+    }
+    // Its play time first, while the tile is still there to remove again: a
+    // total left on the card would come back for a new tile of the same name.
+    if (!ForgetPlays(key)) {
+        error = tr("Could not remove the tile's play time from the SD card, so the tile was kept. Try again.");
+        return false;
+    }
     if (!Profiles().remove(key)) {
         error = tr("This tile is not on the list any more.");
         return false;
@@ -155,7 +165,6 @@ bool RemoveProfile(FrontendState& state, std::string& error) {
     if (OwnPictureState(cover) == OwnPicture::Picker) RemovePickedPicture(cover);
     ForgetCover(key);
     if (Settings().favorites.erase(key) != 0) SaveSettings();
-    ForgetPlays(key);
     ForgetProfilePictures();
     logf("Home tiles: %s removed\n", key.c_str());
     state.profile_key.clear();

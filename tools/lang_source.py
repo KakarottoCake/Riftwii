@@ -11149,6 +11149,11 @@ T.update({
     '{1} h {2} min': ('{1} h {2} min', '{1}時間{2}分', '{1} h {2} min', '{1} h {2} min'),
     '{1} min': ('{1} min', '{1}分', '{1} min', '{1} min'),
     'under 1 min': ('menos de 1 min', '1分未満', 'menos de 1 min', 'meno di 1 min'),
+    "Could not remove the tile's play time from the SD card, so the tile was kept. Try again.": (
+        'No se pudo quitar el tiempo de juego de la casilla de la tarjeta SD, así que la casilla se ha conservado. Inténtalo de nuevo.',
+        'SDカードからタイルのプレイ時間を削除できなかったため、タイルは残しました。もう一度お試しください。',
+        'Não foi possível remover o tempo de jogo do bloco do cartão SD, então o bloco foi mantido. Tente novamente.',
+        "Impossibile rimuovere il tempo di gioco del riquadro dalla scheda SD, quindi il riquadro è stato mantenuto. Riprova."),
 })
 KO.update({
     'Play time {1}': '플레이 시간 {1}',
@@ -11156,6 +11161,8 @@ KO.update({
     '{1} h {2} min': '{1}시간 {2}분',
     '{1} min': '{1}분',
     'under 1 min': '1분 미만',
+    "Could not remove the tile's play time from the SD card, so the tile was kept. Try again.":
+        'SD 카드에서 타일의 플레이 시간을 지우지 못해 타일을 그대로 두었습니다. 다시 시도해 주세요.',
 })
 FR.update({
     'Play time {1}': 'Temps de jeu {1}',
@@ -11163,6 +11170,8 @@ FR.update({
     '{1} h {2} min': '{1} h {2} min',
     '{1} min': '{1} min',
     'under 1 min': 'moins de 1 min',
+    "Could not remove the tile's play time from the SD card, so the tile was kept. Try again.":
+        "Impossible de retirer de la carte SD le temps de jeu de la tuile, la tuile a donc été conservée. Réessayez.",
 })
 
 # A GameCube launch without its SD memory card.

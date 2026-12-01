@@ -60,7 +60,7 @@ std::string PlayTimeNote(const std::string& game_id, bool gamecube);
 // The last game's key for automatic start, including when Play history is off.
 std::string LastGameKey();
 // Drops a tile from the history (a profile removed).
-void ForgetPlays(const std::string& game_id);
+bool ForgetPlays(const std::string& game_id);
 // "Played 3 times, last on 9/21" for the game page; empty when never.
 // `compact` leaves the date out (the page line is too wide).
 std::string PlayNote(const std::string& game_id, bool compact = false);

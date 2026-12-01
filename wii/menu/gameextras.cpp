@@ -311,23 +311,30 @@ std::string LastGameKey() {
     return last_game_key(history_enabled ? History() : g_history, history_enabled, last_tile);
 }
 
-void ForgetPlays(const std::string& game_id) {
-    if (!History().find(game_id)) return;
+bool ForgetPlays(const std::string& game_id) {
+    if (!History().find(game_id)) return true;
     // The total goes first: when it cannot be saved, the history entry stays
     // too, so the two still agree and forgetting can be tried again, instead
     // of the old total on the card coming back under a later session.
     Totals();
-    if (!g_totals_blocked && g_totals.find(game_id)) {
+    if (g_totals_blocked) {
+        // The file is there but unreadable: its total for this game would
+        // come back once it reads again, so nothing is forgotten yet.
+        logf("Play time: %s could not be read, so %s is not forgotten\n", kPlayTotalsPath, game_id.c_str());
+        return false;
+    }
+    if (g_totals.find(game_id)) {
         g_totals.forget(game_id);
         if (!WriteTotals()) {
             logf("Play time: %s could not be written, so %s is not forgotten\n", kPlayTotalsPath, game_id.c_str());
             g_totals_loaded = false;  // read again from the card, not the unsaved removal
             g_totals = PlayTotals{};
-            return;
+            return false;
         }
     }
     g_history.forget(game_id);
     WriteHistory();
+    return true;
 }
 
 namespace {
