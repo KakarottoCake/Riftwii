@@ -736,9 +736,8 @@ GC_FLAG_CHECK(gc_rt_context_fits, sizeof(struct gc_rt_context) <= GC_RT_CONTEXT_
  * projection by the game's GXSetProjection, which reads MEM2 as well as
  * MEM1. None of it differs between the programs a game loads
  * (gc_programs.h), so it needs no part in their switch, and the loader
- * sets none of it but the MEM2 probe (mem2_code, written only with the
- * gc/test/mem2code switch, docs/GCMEM2.md) and whether a bonus disc
- * menu's start routine is hooked (tgc_start_hooked). */
+ * sets the MEM2 probe (mem2_code, docs/GCMEM2.md), the bonus disc menu's
+ * hook and TGC locations, and the crash screen's MEM1 bounds. */
 struct gc_rt_cold {
     uint32_t ipc[16] __attribute__((aligned(32)));      /* the IPC request */
     uint32_t vec[8] __attribute__((aligned(32)));       /* three vectors */
@@ -793,6 +792,11 @@ struct gc_rt_cold {
     uint32_t tgc_offset[GC_TGC_MAX];
     uint32_t tgc_dol_start[GC_TGC_MAX];
     uint32_t tgc_dol_end[GC_TGC_MAX];
+    /* Physical addresses for the crash screen when the resident pieces
+     * are at the bottom of the arena. These fit in the tail padding. */
+    uint32_t crash_resident_start;
+    uint32_t crash_resident_end;
+    uint32_t crash_top_reserved;
 };
 #define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache

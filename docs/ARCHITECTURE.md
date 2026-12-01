@@ -399,12 +399,17 @@ instructions, not by per-game addresses: `DVDLow*`, `PADRead`,
 `OSGetProgressiveMode`, `OSGetLanguage`, `VIConfigure` and
 `GXSetProjection`. Each found function is branched to the blob; one not
 found leaves its feature off, with a `boot.log` line. Then it places the
-blob under the FST and its data buffers in MEM2 (see Memory), checks
+blob, usually under the FST, and its data buffers in MEM2 (see Memory), checks
 that the game's own stack top and ArenaLo (found in `__init_registers`
 and `OSInit`, `src/patching/gclayout.cpp`) stay under the arena's top,
 opens `/dev/sdio/slot0` and `/dev/es`
 (IOS keeps both open across the jump), writes low memory as a GameCube's
-start-up leaves it, and jumps to the game.
+start-up leaves it, and jumps to the game. Sonic Adventure 2 Battle (USA,
+`GSNE8P`) overwrites the top of MEM1, so RiftWii puts its pieces above the
+game's stack top and linked ArenaLo. It tells OSInit to start the arena
+above those pieces through boot info at `0x80000030` and uses the FST's
+address for the boot ArenaHi. [GCMEM2.md](GCMEM2.md) describes how BI2's
+arguments affect that layout.
 
 **Games built with GCC and libogc** (Sonic Riders Tournament Edition, a
 rebuild of the game; `runtime/gc/gc_rt.h`, "libogc"). Nintendo's
@@ -948,7 +953,8 @@ ID, including this change, consistently.
 | `0x91200000`–`0x91300000` | A GameCube game's data buffers: the SD bounce buffer, the I/O worker's stack and staging buffer, the disc audio ring, the trace record, the Wii Remotes' state, the crash screen (its card and the strip of glyphs the register dump is made from) and the disc runs (and an RVZ's reader) |
 | `0x91300000`–`0x91500000` | A GameCube game from an RVZ: Zstandard's workspace, a group as stored, and two decoded groups (about 430 KB with 128 KiB chunks) |
 | `0x91500000`–`0x92D00000` | A GameCube game's restart (Reset): the table of what MEM1 gets back, then MEM1's pieces as they were at the jump (the game's sections, BI2, the FST, low memory: about 4 MB for Super Mario Eclipse), and the 4 KB stack the blob puts them back on at the top |
-| Under a GameCube game's FST | The GameCube blob and its context, the code moved from IOS's counter, the ARAM stubs, the memory card's struct, the way back's block and the DI registers' stand-in (an address ending in `0x6000`), then BI2's copy (`plugins/gamecube/gcnative.cpp`); the game's arena ends below them. Mario Golf and Mario Power Tennis put their stack and ArenaLo at `0x817dc000`, so this stays small |
+| Above the GameCube arena, usually below the FST | The GameCube blob and its context, the code moved from IOS's counter, the ARAM stubs, the memory card's struct, the way back's block and the DI registers' stand-in (an address ending in `0x6000`), then BI2's copy (`plugins/gamecube/gcnative.cpp`). Mario Golf and Mario Power Tennis put their stack and ArenaLo at `0x817dc000`, so this stays small |
+| Below the GameCube arena for games that overwrite MEM1's top | The same resident pieces, packed above the higher of the game's original ArenaLo and stack top. The new ArenaLo is after them. BI2 goes just below the FST if its startup arguments move ArenaHi |
 | The top 384 KiB of the loader's MEM2 (below `0x933E0000` under IOS58), once a plugin is used | The plugin arena: the loaded plugins' images, `.bss` and state (`wii/core/plugins.cpp`, [PLUGINS.md](PLUGINS.md)); arena 2's high end is lowered under it, and given back when the plugins shut down at the menu's close. A GameCube launch loads the `gamecube` plugin there after that, and its code runs from there to the jump, above everything the launch writes in MEM2 (it checks) |
 | `0x933E0000` and up | IOS |
 

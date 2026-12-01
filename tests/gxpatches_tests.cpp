@@ -79,6 +79,10 @@ void test_protected() {
     EXPECT_TRUE(game_needs_most_of_mem2("SMNE01"));
     EXPECT_TRUE(game_needs_most_of_mem2("SMNP01"));
     EXPECT_FALSE(game_needs_most_of_mem2("RMCE01"));
+    EXPECT_TRUE(gc_game_clears_mem1_top("GSNE8P"));
+    EXPECT_FALSE(gc_game_clears_mem1_top("GSNP8P"));
+    EXPECT_FALSE(gc_game_clears_mem1_top("GSNJ8M"));
+    EXPECT_FALSE(gc_game_clears_mem1_top("GMSE01"));
     // Mario Party 4 to 7 and DDR Mario Mix, in every region, keep their
     // ARAM addresses; Super Mario Sunshine and Melee have them raised.
     EXPECT_TRUE(gc_keeps_aram_addresses("GMPE01"));

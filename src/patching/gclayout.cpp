@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gclayout.hpp"
 
+#include <algorithm>
+
 namespace riftwii {
 
 namespace {
@@ -143,6 +145,72 @@ GcMem1Plan plan_gc_mem1(std::uint32_t fst_addr, std::vector<GcMem1Piece>& pieces
     }
     plan.bi2 = (lower_next - bi2_bytes) & ~31u;
     plan.arena_hi = plan.bi2;
+    return plan;
+}
+
+GcMem1Plan plan_gc_mem1_bottom(std::uint32_t fst_addr, std::uint32_t arena_lo, std::uint32_t stack_top,
+                               const std::vector<GcAddressRange>& occupied, std::vector<GcMem1Piece>& pieces,
+                               std::uint32_t bi2_bytes, std::uint32_t bi2_arg_offset) {
+    if (!in_mem1(fst_addr) || fst_addr == kMem1End || !in_mem1(arena_lo) || !in_mem1(stack_top)) return {};
+
+    const std::uint32_t start = (std::max(arena_lo, stack_top) + 31u) & ~31u;
+    std::uint32_t limit = fst_addr & ~31u;
+    std::uint32_t bi2 = 0;
+    if (bi2_arg_offset != 0) {
+        // A copy below the raised ArenaLo would let __start set ArenaHi
+        // below ArenaLo and make the SDK's arena clear wrap around MEM1.
+        if ((bi2_arg_offset & 3u) != 0 || bi2_arg_offset >= bi2_bytes || bi2_bytes > limit - kMem1Start)
+            return {};
+        bi2 = (limit - bi2_bytes) & ~31u;
+        limit = bi2;
+    }
+    for (const GcAddressRange& range : occupied) {
+        if (range.start >= range.end) continue;
+        if (bi2 != 0 && range.start < fst_addr && range.end > bi2) return {};
+        if (range.end <= start || range.start >= limit) continue;
+        if (range.start <= start) return {};
+        limit = range.start & ~31u;
+    }
+
+    constexpr std::uint32_t kDiOffset = 0x6000;
+    constexpr std::uint32_t kDiStride = 0x10000;
+    std::uint32_t di_regs = (start & ~(kDiStride - 1)) + kDiOffset;
+    if (di_regs < start) di_regs += kDiStride;
+    if (di_regs > limit || kGcDiRegsBytes > limit - di_regs) return {};
+
+    std::uint32_t lower_next = start;
+    std::uint32_t upper_next = di_regs + kGcDiRegsBytes;
+    auto take = [&](std::uint32_t bytes) -> std::uint32_t {
+        if (bytes == 0) return 0;
+        if (bytes <= di_regs - lower_next) {
+            const std::uint32_t address = lower_next;
+            lower_next = (address + bytes + 31u) & ~31u;
+            return address;
+        }
+        if (bytes > limit - upper_next) return 0;
+        const std::uint32_t address = upper_next;
+        upper_next = (address + bytes + 31u) & ~31u;
+        return address;
+    };
+    if (bi2 == 0) {
+        bi2 = take(bi2_bytes);
+        if (bi2 == 0) return {};
+    }
+    std::vector<std::uint32_t> addresses;
+    addresses.reserve(pieces.size());
+    for (const GcMem1Piece& piece : pieces) {
+        const std::uint32_t address = take(piece.bytes);
+        if (address == 0 && piece.bytes != 0) return {};
+        addresses.push_back(address);
+    }
+    for (std::size_t i = 0; i < pieces.size(); ++i) pieces[i].address = addresses[i];
+
+    GcMem1Plan plan;
+    plan.di_regs = di_regs;
+    plan.bi2 = bi2;
+    plan.arena_hi = fst_addr;
+    plan.arena_lo = upper_next;
+    plan.bottom_start = start;
     return plan;
 }
 
