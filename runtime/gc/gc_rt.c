@@ -3308,7 +3308,7 @@ static uint32_t gc_card_at(const uint8_t* card, int32_t x, int32_t y) {
 }
 /* With the usual layout, RiftWii's memory starts at most this far below
  * the context. With a lower reservation, a frame can be drawn on either
- * side of it, up to the FST or BI2 at the top. */
+ * side of it, up to MEM1's end. */
 #define GC_CRASH_KEEP_BELOW_CONTEXT 0x8000u
 static uint32_t gc_crash_frame_limit(const struct gc_rt_context* ctx, uint32_t base) {
     const struct gc_rt_cold* const cold = gc_cold(ctx);

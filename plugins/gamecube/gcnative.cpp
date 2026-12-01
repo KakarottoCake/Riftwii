@@ -3141,6 +3141,23 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             disc_change_addr = runs2_addr = rvz2_addr = fst_copy_addr = 0;
         }
     }
+    // A game that takes all of MEM1's top (gc_game_clears_mem1_top) wipes
+    // the FST there after its title (Sonic Adventure 2), so the packs' FST
+    // is served from a copy in MEM2, as a two-disc game's is (DeepSeek on
+    // #665: a pack's file list read later would have been the wiped bytes).
+    const bool fst_copy_for_top = fst_copy_addr == 0 && gc_game_clears_mem1_top(game_id) &&
+                                  std::any_of(placed.begin(), placed.end(),
+                                              [](const GcRun& r) { return r.kind == GcRun::Kind::Fst; });
+    if (fst_copy_for_top) {
+        const std::uint32_t mem2_before = mem2_next;
+        fst_copy_addr = mem2_take(static_cast<std::uint32_t>(fst.size()));
+        if (mem2_next - kGcMem2Data > kGcMem2DataMax) {
+            mem2_next = mem2_before;
+            fst_copy_addr = 0;
+            error = "the packs' FST does not fit in the MEM2 set aside for it";
+            return false;
+        }
+    }
     // Disc 2 dropped after its MEM2 was planned (the RVZ's buffers, MEM1's
     // layout): what MEM2 holds for it stays unused, disc 1 runs as before.
     auto drop_second = [&](const char* why) {
@@ -3148,7 +3165,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
              why);
         second.on = false;
         disc_change_addr = 0;
-        fst_copy_addr = 0;
+        if (!fst_copy_for_top) fst_copy_addr = 0;
     };
     // Grows once more for the programs the game loads itself, at the end.
     std::uint32_t mem2_bytes = mem2_next - kGcMem2Data;
@@ -3454,7 +3471,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
         cold->crash_resident_start = mem1.bottom_start - 0x80000000u;
         cold->crash_resident_end = mem1.arena_lo - 0x80000000u;
-        cold->crash_top_reserved = top_reserved - 0x80000000u;
+        // The game owns MEM1 up to its end (that is why it is on the
+        // list), so its picture may sit above the FST: a crash may draw up
+        // to the end, as the FST and BI2 need not survive it (DeepSeek on
+        // #665). RiftWii's own part below stays excluded.
+        cold->crash_top_reserved = kMem1Top - 0x80000000u;
     }
     if (test_mem2_code) {
         // lis r3,"RU"; ori r3,r3,"N!"; blr: what the first pad read calls in MEM2.
