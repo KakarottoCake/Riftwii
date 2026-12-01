@@ -87,6 +87,9 @@ struct FrontendState {
     // starts it.
     std::string launch_warning;
     bool warning_shown = false;
+    // launch_warning is only the plain "RVZ is experimental" note, which
+    // the player may turn off (Don't show again).
+    bool rvz_note_hideable = false;
     // Picked at Start for a code mod: without RiftWii's extras (as the
     // mod's own loader would start it).
     bool code_build_plain = false;

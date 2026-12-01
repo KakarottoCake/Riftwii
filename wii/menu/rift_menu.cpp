@@ -18340,6 +18340,14 @@ static int MenuHome(FrontendState& state)
 					// Start on the banner screen: Play goes on with it.
 					if (ShowPopup(tr("Before you play"), LaunchNote(state), tr("Play"), tr("Not now")) == 0)
 						startBtn.button.SetState(STATE::CLICKED);
+				} else if (state.rvz_note_hideable) {
+					// Safe first: B or a stray A only closes it.
+					if (ShowPopupSafeFirst(tr("Before you play"), LaunchNote(state) + " " + tr("Press Start again to play."),
+						tr("OK"), tr("Don't show again")) == 1) {
+						riftwii::wii::Settings().other["rvz_note"] = "off";
+						riftwii::wii::SaveSettings();
+						logf("RVZ: the experimental note before a game starts is turned off\n");
+					}
 				} else {
 					ShowPopup(tr("Before you play"), LaunchNote(state) + " " + tr("Press Start again to play."), tr("OK"));
 				}
