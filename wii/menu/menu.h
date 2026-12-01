@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "filedevice.hpp"
 #include "frontend.hpp"
 
 using riftwii::wii::FrontendState;
@@ -22,6 +23,7 @@ void RefreshLaunchFrame(const FrontendState& state, int action);
 bool ConfirmMissingModInputs(const std::vector<riftwii::MissingModInput>& missing);
 bool ConfirmLaunchMissingModInputs(const FrontendState& state,
     const std::vector<riftwii::MissingModInput>& missing);
+bool ConfirmLaunchFileDeviceOff(const FrontendState& state, riftwii::wii::FileDeviceOffReason reason);
 
 // Stops the GUI thread drawing, for the crash screen (wii/core/crash.cpp).
 void MenuHaltForCrash();
