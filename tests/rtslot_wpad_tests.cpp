@@ -189,6 +189,15 @@ void TestSameFormatCallsOverlap() {
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
     rtslot_game_format_result(&s, 0, 1, newer, -2, 1, 12);  // both refused: the taken one again
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
+    // An older call for 7 and a newer for 1: the newer refused first, then
+    // the older taken: once neither is under way, the taken 7 bounds the
+    // reads again, not the refused 1 (CodeRabbit CLI).
+    const std::uint32_t old7 = rtslot_game_asks(&s, 0, 7, 0);
+    const std::uint32_t new1 = rtslot_game_asks(&s, 0, 1, 0);
+    rtslot_game_format_result(&s, 0, 1, new1, -2, 1, 13);
+    EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);  // the older still under way
+    rtslot_game_format_result(&s, 0, 7, old7, 0, 1, 14);
+    EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
 }
 
 // A due ask the interval holds back stays due, and goes once the interval
