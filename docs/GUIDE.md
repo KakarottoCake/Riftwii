@@ -526,7 +526,11 @@ USB drive: choose another Saves option on its page.
   visits.
 - **Favourite** (under the box) puts the game in Home's Favourites view.
 - **Options** opens the game's own settings, a list of rows; the tile
-  says how many differ from Settings:
+  says how many differ from Settings. The rows look and work as on
+  Settings' pages: a short line under each, *Next game* on the ones read
+  when the game starts, A on a choice for its list of values, and
+  **Show advanced settings** at the end for the cIOS, the region fixes
+  and the loading speed (one you changed is shown either way):
 - **Picture width**, **Deflicker** and **Black borders** change how the
   game draws its picture, like USB Loader GX's video settings:
   - *Picture width*: 720 fills the TV from side to side; many games
@@ -653,8 +657,27 @@ showing what it is set to now. *Picture* and *Games* are the defaults for
 every game; then *Controllers*, *Home*, *Menu* (language, theme, font,
 sounds, music), *Online*, *Drives* (finding games), *Help* (reports,
 tutorial, the channel, reset, credits) and *Exit*. Each opens a short
-list; the note under it explains the row you are on, and B goes back to
-the tiles.
+list; B goes back to the tiles.
+
+Each row shows what it is set to now, with a line under it that says
+what it does in plain words; the note under the list explains the row you
+are on in more detail. A small tag at the end of that line says when a
+change shows: *Next game*, or *After a restart* of RiftWii; without one it
+changes at once.
+
+- **Switches** turn something on or off.
+- **Choices** with arrows step through their values with the arrows (or
+  Left and Right); **A opens a list** of every value, the one in use
+  marked, with a note on each.
+- **Buttons** (*Test*, *Rescan*, *Import*, *Send*) do something at once.
+- **Show advanced settings**, at the end of a page, shows the settings
+  most players never need: system software (cIOS), the emulated NAND's
+  folder and contents, debugging and network packs. It is remembered.
+- **Search**: the magnifier at the top right of the tiles (or **1**, **Y**
+  on a Classic or GameCube controller) searches every setting by name,
+  what it does and words like *memory card* or *video*. The results are
+  the rows themselves, each with its section, and change as they do on
+  their page; advanced settings are found too.
 
 - **Language**: English, Español, 日本語, Português, Italiano, Français,
   한국어 (Korean) or *Wii* to follow the console. Korean needs **Menu font** set
@@ -1033,12 +1056,23 @@ switches their picture to 480p itself.
 **Memory cards** are files on the SD card, in `sd:/riftwii/gc/cards/`:
 one for each game (`GMSE01.raw`), or with **Memory card** set to
 *Shared* one for every game that shares it (`shared.raw`, and
-`shared-jp.raw` for Japanese games). Switching copies no saves: move
+`shared-jp.raw` for Japanese games). These files can be scattered across the
+SD card and still work. Switching copies no saves: move
 them on the game's **Saves** page. With **Settings > Games > Back up
 GameCube saves** on (it is at first), the card is copied to
 `sd:/riftwii/gc/backups/` before the game starts, when it has changed;
 the newest five copies are kept, and **Restore an older save** on the
 Saves page puts one back.
+
+If RiftWii can't connect an SD memory card, the game starts and can't
+load or save on that card. Your existing saves stay safe. When you return
+to Home, RiftWii names the game and asks you to send a problem report from
+**Settings > Help** (one game per start: if several games had this
+happen, the others are named at later starts). The next time that game
+starts with an SD card in slot A (its own, shared or named card, **Real
+card in slot B**, or the SD card offered when a real card can't be read),
+you can choose **Play anyway** or **Cancel**. The warning and the note on the game's **Saves** and
+**Memory Card** pages clear once RiftWii connects the SD card again.
 
 **Named cards** are extra cards with names you choose, for more than one
 card per game (a card for each player, a card for trading) or one card
@@ -1379,6 +1413,10 @@ Pulsar packs (Retro Rewind and others) save their settings, ghosts and
 leaderboards to the SD card, as they do under Riivolution. CT-CODE
 packs that replace the game's `main.dol` (CTGP Revolution 1.02) work
 too.
+
+If a pack can't use its files on the SD card, RiftWii says why before
+starting the game. You can cancel or play anyway, and the files already
+on the card stay safe.
 
 CTGP Revolution 1.03 can start from RiftWii **offline only**: online
 play, LAN play and ghost uploads are off, and nothing in RiftWii turns
@@ -1971,12 +2009,11 @@ launch:
   title screen, where RiftWii keeps the code for in-game screenshots,
   the GameCube adapter and crash recording. It gets none of them, and
   *Return to RiftWii* goes to the Wii Menu instead. Its ordinary cheats
-  stay off too, and so do those of LEGO Indiana Jones 1 and 2, LEGO
-  Batman, Ghostbusters: The Video Game and 007 Quantum of Solace,
-  which RiftWii starts the same way: its hooks then use the memory the
-  cheat list would go in, and the game starts without cheats (boot.log:
-  "Codes are off"). A code build whose gameconfig.txt moves the list
-  elsewhere can still run codes.
+  stay off too, and so do those of Ghostbusters: The Video Game and 007
+  Quantum of Solace, which RiftWii starts the same way: its hooks then
+  use the memory the cheat list would go in, and the game starts without
+  cheats (boot.log: "Codes are off"). A code build whose gameconfig.txt
+  moves the list elsewhere can still run codes.
 - **New Super Mario Bros. Wii** (its disc check), **Resident Evil 4**
   (GameCube controllers), **Excite Truck** and Kirby from the SD card.
 - Every game: the older error #002 check, and the wrong 480p setting some
@@ -2202,7 +2239,8 @@ still be brought in with **Bring your Dolphin saves**.
 Choosing either card lets the game write to that existing file in place.
 RiftWii checks the card and keeps a backup under
 `sd:/riftwii/gc/backups/<game>/external` before starting; if it cannot make
-the backup, it does not start the game. USB cards need FAT32. The separate
+the backup, it does not start the game. USB cards need FAT32. These files
+can be scattered across the SD card or USB drive. The separate
 **Bring your Nintendont saves** tool still only reads Nintendont's cards.
 Larger cards leave less memory for Reset's restart copy; when it cannot
 fit, Reset returns to RiftWii.

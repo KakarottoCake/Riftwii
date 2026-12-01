@@ -1569,6 +1569,62 @@ T = {
         "オフ: このゲームではWiiリモコンのスピーカーから音が出ません。",
         "Desligado: sem som dos alto-falantes dos Wii Remotes neste jogo.",
         "Disattivato: nessun suono dagli altoparlanti dei telecomandi Wii in questo gioco."),
+    "Controllers act as": (
+        "Los mandos actúan como",
+        "コントローラーの役割",
+        "Os controles agem como",
+        "I controller fanno da"),
+    "Classic": ("Clásico", "クラシック", "Clássico", "Tradizionale"),
+    "Controls from a pack: 'Controllers act as' is off.": (
+        "Paquete con controles: sin 'Los mandos actúan como'.",
+        "パックが独自の操作を使うため、「コントローラーの役割」はオフです。",
+        "Controles do pacote: sem 'Os controles agem como'.",
+        "Pacchetto con comandi: senza 'I controller fanno da'."),
+    "Pack not checked: 'Controllers act as' is off.": (
+        "Paquete no comprobado: sin 'Los mandos actúan como'.",
+        "パックを確認できないため、「コントローラーの役割」はオフです。",
+        "Pacote não verificado: sem 'Os controles agem como'.",
+        "Pacchetto non letto: senza 'I controller fanno da'."),
+    "Sideways": ("De lado", "横持ち", "De lado", "Di lato"),
+    "Pointing": ("Apuntando", "ポインター", "Apontando", "Puntamento"),
+    "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.": (
+        "Cada mando de GameCube juega como un mando clásico (el puerto 1 como el mando de Wii 1, y así sucesivamente), en los juegos que lo admiten.",
+        "各ゲームキューブコントローラーがクラシックコントローラーとして動きます（ポート1はWiiリモコン1、以下同様）。対応するゲーム用です。",
+        "Cada controle de GameCube joga como um Classic Controller (a porta 1 como o Wii Remote 1 e assim por diante), nos jogos que aceitam um.",
+        "Ogni controller GameCube gioca come un controller tradizionale (la porta 1 come il telecomando Wii 1 e così via), nei giochi che lo supportano."),
+    "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.": (
+        "Predeterminado: un paquete activado pide {1}, así que los mandos de GameCube juegan así. Elige otra opción para cambiarlo.",
+        "標準: 有効なパックが{1}を求めているので、ゲームキューブコントローラーはそのように動きます。変えるにはほかの選択肢を選んでください。",
+        "Padrão: um pacote ativado pede {1}, então os controles de GameCube jogam assim. Escolha outra opção para mudar isso.",
+        "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."),
+    "A code build doesn't use it.": ("Una compilación de código no lo usa.", "コードビルドでは使われません。", "Uma build de código não o usa.",
+        "Una build di codice non lo usa."),
+    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.": (
+        "Predeterminado: los mandos de GameCube solo funcionan en los juegos hechos para ellos, salvo que un paquete activado pida un mando de Wii. Las otras opciones los hacen jugar como uno. Por ahora, esto es solo para mandos de GameCube.",
+        "標準: 有効なパックがWiiのコントローラーを求めない限り、ゲームキューブコントローラーは対応するゲームでのみ使えます。ほかの選択肢では、Wiiのコントローラーとして動きます。今のところ、ゲームキューブコントローラー専用です。",
+        "Padrão: os controles de GameCube só funcionam nos jogos feitos para eles, a menos que um pacote ativado peça um controle de Wii. As outras opções fazem com que joguem como um. Por enquanto, isto é só para controles de GameCube.",
+        "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro, a meno che un pacchetto attivo chieda un controller Wii. Le altre scelte li fanno giocare come uno di questi. Per ora vale solo per i controller GameCube."),
+    "Wii Remote + Nunchuk": ("Mando de Wii + Nunchuk", "Wiiリモコン＋ヌンチャク", "Wii Remote + Nunchuk",
+        "Telecomando Wii + Nunchuk"),
+    "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.": (
+        "Cada mando de GameCube juega como un mando de Wii con Nunchuk (el puerto 1 como el mando de Wii 1, y así sucesivamente): X lo agita, la palanca C mueve el puntero.",
+        "各ゲームキューブコントローラーがヌンチャク付きのWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。Xで振る、Cスティックでポインターを動かします。",
+        "Cada controle de GameCube joga como um Wii Remote com Nunchuk (a porta 1 como o Wii Remote 1 e assim por diante): X o sacode, o C-stick move o ponteiro.",
+        "Ogni controller GameCube gioca come un telecomando Wii con Nunchuk (la porta 1 come il telecomando Wii 1 e così via): X lo scuote, la levetta C muove il puntatore."),
+    "Sideways Wii Remote": ("Mando de Wii de lado", "横持ちWiiリモコン", "Wii Remote na horizontal",
+        "Telecomando Wii in orizzontale"),
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.": (
+        "Cada mando de GameCube juega como un mando de Wii en horizontal (el puerto 1 como el mando de Wii 1, y así sucesivamente): A es 2, B es 1, la palanca de control es su cruceta, la palanca C lo inclina o apunta, un toque de L muestra u oculta el puntero, R lo agita.",
+        "各ゲームキューブコントローラーが横に持ったWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。Aが2、Bが1、コントロールスティックが十字ボタン、Cスティックで傾けるかポインターを動かし、Lを押すたびにポインターを出したり消したりし、Rで振ります。",
+        "Cada controle de GameCube joga como um Wii Remote segurado na horizontal (a porta 1 como o Wii Remote 1 e assim por diante): A é o 2, B é o 1, o control stick é o seu direcional, o C-stick o inclina ou mira, um toque em L mostra ou esconde o ponteiro, R o sacode.",
+        "Ogni controller GameCube gioca come un telecomando Wii tenuto in orizzontale (la porta 1 come il telecomando Wii 1 e così via): A è il 2, B è l'1, la levetta di controllo è la sua croce direzionale, la levetta C lo inclina o mira, un tocco di L mostra o nasconde il puntatore, R lo scuote."),
+    "Pointing Wii Remote": ("Mando de Wii apuntando", "画面に向けたWiiリモコン", "Wii Remote apontado",
+        "Telecomando Wii puntato"),
+    "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.": (
+        "Cada mando de GameCube juega como un mando de Wii apuntando a la pantalla (el puerto 1 como el mando de Wii 1, y así sucesivamente): la palanca de control mueve el puntero, X es 1, Y es 2, la palanca C lo inclina, R lo agita.",
+        "各ゲームキューブコントローラーが画面に向けて持ったWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。コントロールスティックでポインターを動かし、Xが1、Yが2、Cスティックで傾け、Rで振ります。",
+        "Cada controle de GameCube joga como um Wii Remote apontado para a tela (a porta 1 como o Wii Remote 1 e assim por diante): o control stick move o ponteiro, X é o 1, Y é o 2, o C-stick o inclina, R o sacode.",
+        "Ogni controller GameCube gioca come un telecomando Wii puntato verso lo schermo (la porta 1 come il telecomando Wii 1 e così via): la levetta di controllo muove il puntatore, X è l'1, Y è il 2, la levetta C lo inclina, R lo scuote."),
     "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.": (
         "Para un juego de otra región (importado): el juego ve los nombres de país de su región donde busca los de la consola.",
         "ほかの地域のゲーム（輸入版）用: 本体の国名を探す場所で、ゲームは自分の地域の国名を見ます。",
@@ -3442,6 +3498,38 @@ KO = {
         "끔: 이 게임에서는 Wii 리모컨이 절대 진동하지 않습니다.",
     "Off: no sound from the Wii Remotes' speakers in this game.":
         "끔: 이 게임에서는 Wii 리모컨 스피커에서 소리가 나지 않습니다.",
+    "Controllers act as":
+        "컨트롤러 역할",
+    "Classic":
+        "클래식",
+    "Controls from a pack: 'Controllers act as' is off.":
+        "팩이 자체 조작을 사용하므로 '컨트롤러 역할'은 꺼집니다.",
+    "Pack not checked: 'Controllers act as' is off.":
+        "팩을 확인할 수 없어 '컨트롤러 역할'은 꺼집니다.",
+    "Sideways":
+        "가로",
+    "Pointing":
+        "포인팅",
+    "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.":
+        "각 게임큐브 컨트롤러가 클래식 컨트롤러로 작동합니다(포트 1은 Wii 리모컨 1 등). 지원하는 게임용입니다.",
+    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.":
+        "기본: 켜진 팩이 Wii 컨트롤러를 요청하지 않으면 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. 다른 선택지에서는 Wii 컨트롤러로 작동합니다. 지금은 게임큐브 컨트롤러 전용입니다.",
+    "Wii Remote + Nunchuk":
+        "Wii 리모컨 + 눈차크",
+    "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
+        "각 게임큐브 컨트롤러가 눈차크를 연결한 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). X로 흔들기, C스틱으로 포인터 이동.",
+    "Sideways Wii Remote":
+        "가로로 든 Wii 리모컨",
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
+        "각 게임큐브 컨트롤러가 가로로 든 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). A는 2, B는 1, 컨트롤 스틱은 십자 버튼, C 스틱으로 기울이거나 포인터를 움직이고, L을 누를 때마다 포인터를 표시하거나 숨기며, R로 흔듭니다.",
+    "A code build doesn't use it.":
+        "코드 빌드에서는 사용되지 않습니다.",
+    "Pointing Wii Remote":
+        "화면을 가리키는 Wii 리모컨",
+    "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":
+        "각 게임큐브 컨트롤러가 화면을 가리키는 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). 컨트롤 스틱으로 포인터를 움직이고, X는 1, Y는 2, C 스틱으로 기울이고 R로 흔듭니다.",
+    "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.":
+        "기본: 켜진 팩이 {1}을(를) 요청하므로 게임큐브 컨트롤러가 그렇게 작동합니다. 바꾸려면 다른 선택지를 고르세요.",
     "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.":
         "타 지역 게임(수입판)의 경우: 해당 게임은 콘솔의 지역 정보를 확인해야 할 위치에서 자사 지역의 국가명을 인식합니다.",
     "Don't show again":
@@ -5314,6 +5402,38 @@ FR = {
         "Désactivé : désactive totalement les vibrations de la Télécommande Wii sur ce jeu.",
     "Off: no sound from the Wii Remotes' speakers in this game.":
         "Désactivé : coupe le haut-parleur intégré des Télécommandes Wii pour ce jeu.",
+    "Controllers act as":
+        "Les manettes jouent comme",
+    "Classic":
+        "Classique",
+    "Controls from a pack: 'Controllers act as' is off.":
+        "Contrôles du pack : sans 'Les manettes jouent comme'.",
+    "Pack not checked: 'Controllers act as' is off.":
+        "Pack non vérifié : sans 'Les manettes jouent comme'.",
+    "Sideways":
+        "À l'horizontale",
+    "Pointing":
+        "Pointage",
+    "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.":
+        "Chaque manette GameCube joue comme une manette Classic (le port 1 comme la Télécommande Wii 1, et ainsi de suite), dans les jeux qui l'acceptent.",
+    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.":
+        "Par défaut : les manettes GameCube ne fonctionnent que dans les jeux faits pour elles, sauf si un pack activé demande une manette Wii. Les autres choix les font jouer comme une manette Wii. Pour l'instant, ceci ne concerne que les manettes GameCube.",
+    "Wii Remote + Nunchuk":
+        "Télécommande Wii + Nunchuk",
+    "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
+        "Chaque manette GameCube joue comme une Télécommande Wii avec un Nunchuk (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : X la secoue, le stick C déplace le pointeur.",
+    "Sideways Wii Remote":
+        "Télécommande Wii à l'horizontale",
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
+        "Chaque manette GameCube joue comme une Télécommande Wii tenue à l'horizontale (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : A est le 2, B est le 1, le stick de contrôle est sa croix directionnelle, le stick C l'incline ou vise, un appui sur L affiche ou masque le pointeur, R la secoue.",
+    "A code build doesn't use it.":
+        "Une build de code ne l'utilise pas.",
+    "Pointing Wii Remote":
+        "Télécommande Wii pointée",
+    "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":
+        "Chaque manette GameCube joue comme une Télécommande Wii pointée vers l'écran (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : le stick de contrôle déplace le pointeur, X est le 1, Y est le 2, le stick C l'incline, R la secoue.",
+    "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.":
+        "Par défaut : un pack activé demande {1}, donc les manettes GameCube jouent ainsi. Choisissez une autre option pour changer cela.",
     "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.":
         "Pour les jeux importés d'une autre région : transmet au jeu les identifiants de pays correspondant à sa zone d'origine.",
     "Don't show again":
@@ -7021,6 +7141,402 @@ FR.update({
     "If your kid is a hacker, they're going to guess the passcode correctly. Are you sure you want to use it?": "Si votre enfant est un hacker, il va deviner ce code. Voulez-vous vraiment l'utiliser ?",
 })
 
+
+# Settings pages: each row's line in plain words, when a change takes
+# effect, advanced settings and Settings' search.
+T.update({
+    '1 setting': ('1 ajuste', '1件の設定', '1 configuração', '1 impostazione'),
+    '{1} settings': ('{1} ajustes', '{1}件の設定', '{1} configurações', '{1} impostazioni'),
+    '12-hour or 24-hour time.': ('Hora de 12 o de 24 horas.', '12時間表示か24時間表示か。', 'Hora de 12 ou de 24 horas.', 'Orario a 12 o a 24 ore.'),
+    'A short tour of RiftWii.': ('Un breve recorrido por RiftWii.', 'RiftWiiの簡単な案内です。', 'Um breve tour pelo RiftWii.', 'Un breve giro di RiftWii.'),
+    'A white box behind channel banners.': ('Un cuadro blanco detrás de los banners de canales.', 'チャンネルのバナーの後ろに白い枠を表示します。', 'Uma caixa branca atrás dos banners dos canais.', 'Un riquadro bianco dietro i banner dei canali.'),
+    'After a restart': ('Tras reiniciar', '再起動後', 'Após reiniciar', 'Dopo il riavvio'),
+    'Blinks the disc slot while a game loads.': ('La ranura del disco parpadea mientras carga un juego.', 'ゲームの読み込み中にディスクスロットを点滅させます。', 'A entrada de disco pisca enquanto um jogo carrega.', 'La fessura del disco lampeggia mentre un gioco si carica.'),
+    'Checks that the Wii is online.': ('Comprueba que la Wii está conectada.', 'Wiiがオンラインかどうか確認します。', 'Verifica se o Wii está online.', 'Controlla che la Wii sia online.'),
+    'Copies GameCube saves before each game starts.': ('Copia las partidas de GameCube antes de iniciar cada juego.', 'ゲームを始める前にゲームキューブのセーブをコピーします。', 'Copia os saves do GameCube antes de cada jogo começar.', 'Copia i salvataggi GameCube prima che parta ogni gioco.'),
+    'Copies a Wii disc to your USB drive or SD card.': ('Copia un disco de Wii a tu unidad USB o tarjeta SD.', 'Wiiのディスクを USBドライブかSDカードにコピーします。', 'Copia um disco de Wii para seu drive USB ou cartão SD.', "Copia un disco Wii sull'unità USB o sulla scheda SD."),
+    'Copies network packs again on the next launch.': ('Vuelve a copiar los packs de red en el próximo inicio.', '次の起動時にネットワークパックを再コピーします。', 'Copia os pacotes de rede de novo na próxima inicialização.', 'Ricopia i pacchetti di rete al prossimo avvio.'),
+    'Copy controller layouts from Nintendont.': ('Copia las configuraciones de mando de Nintendont.', 'Nintendontのコントローラー設定をコピーします。', 'Copie os layouts de controle do Nintendont.', 'Copia le configurazioni dei controller da Nintendont.'),
+    'Copy your saves over from Nintendont.': ('Trae tus partidas de Nintendont.', 'Nintendontのセーブをコピーします。', 'Traga seus saves do Nintendont.', 'Copia i tuoi salvataggi da Nintendont.'),
+    'Counts the games you play, for Recently played.': ('Cuenta los juegos que juegas, para Jugados recientemente.', '遊んだゲームを数えます（最近遊んだゲーム用）。', 'Conta os jogos que você joga, para Jogados recentemente.', 'Conta i giochi a cui giochi, per Giocati di recente.'),
+    'Default options for installed emulators.': ('Opciones por defecto de los emuladores instalados.', 'インストールしたエミュレーターの標準の設定です。', 'Opções padrão dos emuladores instalados.', 'Opzioni predefinite degli emulatori installati.'),
+    'Download themes made by the community.': ('Descarga temas hechos por la comunidad.', 'コミュニティが作ったテーマをダウンロードします。', 'Baixe temas feitos pela comunidade.', 'Scarica temi creati dalla comunità.'),
+    "Downloads covers Home doesn't have yet.": ('Descarga las carátulas que Inicio aún no tiene.', 'ホームにまだないカバーをダウンロードします。', 'Baixa as capas que o Início ainda não tem.', 'Scarica le copertine che la Home non ha ancora.'),
+    'Downloads covers for emulator games.': ('Descarga carátulas para los juegos de emuladores.', 'エミュレーターのゲームのカバーをダウンロードします。', 'Baixa capas para jogos de emuladores.', 'Scarica le copertine dei giochi per emulatori.'),
+    'Downloads the newest game names.': ('Descarga los nombres de juegos más recientes.', '最新のゲーム名をダウンロードします。', 'Baixa os nomes de jogos mais recentes.', 'Scarica i nomi dei giochi più recenti.'),
+    'Draws the menu for a 4:3 or a 16:9 TV.': ('Dibuja el menú para una TV 4:3 o 16:9.', '4:3か16:9のテレビに合わせてメニューを表示します。', 'Desenha o menu para uma TV 4:3 ou 16:9.', 'Disegna il menu per una TV 4:3 o 16:9.'),
+    'Extra covers from SteamGridDB.': ('Carátulas extra de SteamGridDB.', 'SteamGridDBの追加のカバーです。', 'Capas extras do SteamGridDB.', 'Copertine extra da SteamGridDB.'),
+    'Finds mod packs shared from a PC.': ('Encuentra packs de mods compartidos desde un PC.', 'PCから共有されたModパックを探します。', 'Encontra pacotes de mods compartilhados de um PC.', 'Trova i pacchetti di mod condivisi da un PC.'),
+    'Fix worn sticks and triggers.': ('Corrige palancas y gatillos desgastados.', 'すり減ったスティックやトリガーを直します。', 'Corrija direcionais e gatilhos gastos.', 'Correggi levette e grilletti usurati.'),
+    'GameCube controllers through a USB adapter.': ('Mandos de GameCube con un adaptador USB.', 'USBアダプター経由のゲームキューブコントローラーです。', 'Controles de GameCube por um adaptador USB.', 'Controller GameCube tramite un adattatore USB.'),
+    'Homebrew apps, checked by the RiftWii team.': ('Apps homebrew revisadas por el equipo de RiftWii.', 'RiftWiiチームが確認した自作アプリです。', 'Apps homebrew verificados pela equipe do RiftWii.', 'App homebrew controllate dal team di RiftWii.'),
+    'How games look on Home.': ('Cómo se ven los juegos en Inicio.', 'ホームでのゲームの見た目です。', 'Como os jogos aparecem no Início.', 'Come appaiono i giochi nella Home.'),
+    "How loud the menu's clicks are.": ('El volumen de los clics del menú.', 'メニューのクリック音の大きさです。', 'O volume dos cliques do menu.', 'Il volume dei clic del menu.'),
+    "How round the Channels view's tiles are.": ('Lo redondeadas que son las fichas de la vista Canales.', 'チャンネル表示のタイルの角の丸さです。', 'O quanto os blocos da visão Canais são arredondados.', 'Quanto sono arrotondati i riquadri della vista Canali.'),
+    'How to set up a USB drive.': ('Cómo preparar una unidad USB.', 'USBドライブの準備のしかたです。', 'Como preparar um drive USB.', "Come preparare un'unità USB."),
+    "How wide the game's picture is drawn.": ('El ancho con que se dibuja la imagen del juego.', 'ゲーム画面を描く横幅です。', 'A largura com que a imagem do jogo é desenhada.', "La larghezza con cui viene disegnata l'immagine del gioco."),
+    'Install WADs, or copy saves and Miis.': ('Instala WAD o copia partidas y Miis.', 'WADのインストールや、セーブとMiiのコピーをします。', 'Instale WADs ou copie saves e Miis.', 'Installa WAD o copia salvataggi e Mii.'),
+    'Keeps the music playing while a game starts.': ('Sigue la música mientras arranca un juego.', 'ゲームの起動中も音楽を流し続けます。', 'Mantém a música tocando enquanto um jogo inicia.', 'Continua la musica mentre parte un gioco.'),
+    'Lets GameCube controllers rumble.': ('Permite que los mandos de GameCube vibren.', 'ゲームキューブコントローラーを振動させます。', 'Permite que os controles de GameCube vibrem.', 'Permette ai controller GameCube di vibrare.'),
+    'Lets RiftWii download names, covers and updates.': ('Permite a RiftWii descargar nombres, carátulas y actualizaciones.', 'RiftWiiがゲーム名やカバー、更新をダウンロードできるようにします。', 'Permite que o RiftWii baixe nomes, capas e atualizações.', 'Permette a RiftWii di scaricare nomi, copertine e aggiornamenti.'),
+    'Lets Wii Remotes rumble.': ('Permite que los mandos de Wii vibren.', 'Wiiリモコンを振動させます。', 'Permite que os Wii Remotes vibrem.', 'Permette ai Wii Remote di vibrare.'),
+    "Lists the Wii's own channels on Home too.": ('Muestra también los canales propios de la Wii en Inicio.', 'Wii本体のチャンネルもホームに並べます。', 'Mostra também os canais do próprio Wii no Início.', 'Mostra anche i canali della Wii nella Home.'),
+    'Lock games by age rating with a PIN.': ('Bloquea juegos por edad con un PIN.', '年齢区分ごとにゲームを暗証番号でロックします。', 'Bloqueie jogos por classificação etária com um PIN.', 'Blocca i giochi per età con un PIN.'),
+    'Looks for a newer RiftWii.': ('Busca una versión más nueva de RiftWii.', '新しいRiftWiiを探します。', 'Procura uma versão mais nova do RiftWii.', 'Cerca una versione più recente di RiftWii.'),
+    'Makes games use 4:3 or widescreen.': ('Hace que los juegos usen 4:3 o pantalla ancha.', 'ゲームを4:3かワイドで表示させます。', 'Faz os jogos usarem 4:3 ou tela larga.', 'Fa usare ai giochi il 4:3 o il formato largo.'),
+    'More folders to look for games in.': ('Más carpetas donde buscar juegos.', 'ゲームを探す追加のフォルダーです。', 'Mais pastas onde procurar jogos.', 'Altre cartelle in cui cercare giochi.'),
+    'Next game': ('Próximo juego', '次のゲームから', 'Próximo jogo', 'Prossimo gioco'),
+    'No d2x cIOS was found.': ('No se encontró ningún cIOS d2x.', 'd2x cIOSが見つかりませんでした。', 'Nenhum cIOS d2x foi encontrado.', 'Nessun cIOS d2x trovato.'),
+    'No settings match "{1}".': ('Ningún ajuste coincide con "{1}".', '「{1}」に合う設定はありません。', 'Nenhuma configuração corresponde a "{1}".', 'Nessuna impostazione corrisponde a "{1}".'),
+    "Plays a game's banner music on its page.": ('Reproduce la música del banner de un juego en su página.', 'ゲームのページでバナーの音楽を流します。', 'Toca a música do banner de um jogo na página dele.', 'Riproduce la musica del banner di un gioco nella sua pagina.'),
+    'Plays music while the menu is open.': ('Reproduce música mientras el menú está abierto.', 'メニューを開いている間、音楽を流します。', 'Toca música enquanto o menu está aberto.', 'Riproduce musica mentre il menu è aperto.'),
+    'Puts every setting back as it came.': ('Devuelve todos los ajustes a como venían.', 'すべての設定を最初の状態に戻します。', 'Volta todas as configurações ao padrão.', "Riporta ogni impostazione com'era all'inizio."),
+    'Reads your drives again.': ('Vuelve a leer tus unidades.', 'ドライブをもう一度読み込みます。', 'Lê seus drives de novo.', 'Rilegge le tue unità.'),
+    "Removes black bars at the picture's edges.": ('Quita las barras negras de los bordes de la imagen.', '画面の端の黒い帯を取り除きます。', 'Remove as barras pretas nas bordas da imagem.', "Rimuove le bande nere ai bordi dell'immagine."),
+    'Removes your SteamGridDB key.': ('Borra tu clave de SteamGridDB.', 'SteamGridDBのキーを削除します。', 'Remove sua chave do SteamGridDB.', 'Rimuove la tua chiave SteamGridDB.'),
+    'Search settings': ('Buscar ajustes', '設定を検索', 'Buscar configurações', 'Cerca impostazioni'),
+    'See what your USB controllers are pressing.': ('Mira qué pulsan tus mandos USB.', 'USBコントローラーで押しているボタンを見ます。', 'Veja o que seus controles USB estão apertando.', 'Guarda cosa premono i tuoi controller USB.'),
+    "Sends RiftWii's log to a USB Gecko.": ('Envía el registro de RiftWii a un USB Gecko.', 'RiftWiiのログをUSB Geckoに送ります。', 'Envia o registro do RiftWii para um USB Gecko.', 'Invia il registro di RiftWii a un USB Gecko.'),
+    'Sends a report to help fix a problem.': ('Envía un informe para ayudar a arreglar un problema.', '問題を直すための報告を送ります。', 'Envia um relatório para ajudar a corrigir um problema.', 'Invia una segnalazione per aiutare a risolvere un problema.'),
+    'Settings for experienced players.': ('Ajustes para jugadores con experiencia.', '上級者向けの設定です。', 'Configurações para jogadores experientes.', 'Impostazioni per giocatori esperti.'),
+    'Show advanced settings': ('Mostrar ajustes avanzados', '詳細設定を表示', 'Mostrar configurações avançadas', 'Mostra impostazioni avanzate'),
+    'Shows the disc drive on Home.': ('Muestra la unidad de disco en Inicio.', 'ホームにディスクドライブを表示します。', 'Mostra o leitor de disco no Início.', "Mostra l'unità disco nella Home."),
+    'Shows the edges of the next and previous pages.': ('Muestra los bordes de la página anterior y la siguiente.', '前と次のページの端を表示します。', 'Mostra as bordas da página anterior e da próxima.', 'Mostra i bordi della pagina precedente e successiva.'),
+    "Shows the game's disc on its page.": ('Muestra el disco del juego en su página.', 'ゲームのページにディスクを表示します。', 'Mostra o disco do jogo na página dele.', 'Mostra il disco del gioco nella sua pagina.'),
+    'Shows the games you hid from Home.': ('Muestra los juegos que ocultaste de Inicio.', 'ホームから隠したゲームを表示します。', 'Mostra os jogos que você escondeu do Início.', 'Mostra i giochi che hai nascosto dalla Home.'),
+    "Shows the settings most players never need: system software (cIOS), the copy of the Wii's memory, debugging and network packs. Settings' search always finds them.": ('Muestra los ajustes que casi nadie necesita: software del sistema (cIOS), la copia de la memoria de la Wii, depuración y packs de red. La búsqueda de Ajustes siempre los encuentra.', 'ほとんどの人が使わない設定を表示します：システムソフト（cIOS）、Wiiのメモリーのコピー、デバッグ、ネットワークパック。設定の検索ではいつでも見つかります。', 'Mostra as configurações que quase ninguém precisa: software do sistema (cIOS), a cópia da memória do Wii, depuração e pacotes de rede. A busca das Configurações sempre as encontra.', 'Mostra le impostazioni che quasi nessuno usa: software di sistema (cIOS), la copia della memoria della Wii, il debug e i pacchetti di rete. La ricerca delle Impostazioni le trova sempre.'),
+    'Shows your RiiTag.': ('Muestra tu RiiTag.', 'あなたのRiiTagを表示します。', 'Mostra seu RiiTag.', 'Mostra il tuo RiiTag.'),
+    'Shrinks the menu if your TV cuts off its edges.': ('Reduce el menú si tu TV corta los bordes.', 'テレビで端が切れるときにメニューを小さくします。', 'Diminui o menu se sua TV corta as bordas.', 'Rimpicciolisce il menu se la TV ne taglia i bordi.'),
+    'Smaller tiles with more room between them.': ('Fichas más pequeñas con más espacio entre ellas.', 'タイルを小さくして間隔を広げます。', 'Blocos menores com mais espaço entre eles.', 'Riquadri più piccoli con più spazio tra loro.'),
+    'Softens the picture to hide flicker.': ('Suaviza la imagen para ocultar el parpadeo.', '画面を柔らかくしてちらつきを隠します。', 'Suaviza a imagem para esconder a cintilação.', "Ammorbidisce l'immagine per nascondere lo sfarfallio."),
+    'Some USB partitions could not be read.': ('Algunas particiones USB no se pudieron leer.', '読み込めなかったUSBのパーティションがあります。', 'Algumas partições USB não puderam ser lidas.', 'Alcune partizioni USB non sono state lette.'),
+    'Start RiftWii from the Wii Menu.': ('Inicia RiftWii desde el Menú Wii.', 'WiiメニューからRiftWiiを起動します。', 'Inicie o RiftWii pelo Menu Wii.', 'Avvia RiftWii dal Menu Wii.'),
+    'Starts games with the WiiRD debugger.': ('Inicia los juegos con el depurador WiiRD.', 'WiiRDデバッガーでゲームを起動します。', 'Inicia os jogos com o depurador WiiRD.', 'Avvia i giochi con il debugger WiiRD.'),
+    'Starts your last game after a short countdown.': ('Inicia tu último juego tras una breve cuenta atrás.', '短いカウントダウンの後、最後に遊んだゲームを起動します。', 'Inicia seu último jogo após uma breve contagem.', 'Avvia il tuo ultimo gioco dopo un breve conto alla rovescia.'),
+    'Take pictures while you play.': ('Haz capturas mientras juegas.', '遊びながら画面を撮影します。', 'Tire fotos enquanto joga.', 'Scatta foto mentre giochi.'),
+    'Test switches are turning parts of RiftWii off.': ('Hay interruptores de prueba desactivando partes de RiftWii.', 'テスト用スイッチがRiftWiiの一部をオフにしています。', 'Chaves de teste estão desligando partes do RiftWii.', 'Degli interruttori di prova stanno spegnendo parti di RiftWii.'),
+    'The TV signal games use: 60 Hz, 50 Hz, 480p or 240p.': ('La señal de TV que usan los juegos: 60 Hz, 50 Hz, 480p o 240p.', 'ゲームのテレビ信号：60Hz、50Hz、480p、240p。', 'O sinal de TV dos jogos: 60 Hz, 50 Hz, 480p ou 240p.', 'Il segnale TV dei giochi: 60 Hz, 50 Hz, 480p o 240p.'),
+    'The language games are told to use.': ('El idioma que se indica a los juegos.', 'ゲームに伝える言語です。', 'O idioma que os jogos devem usar.', 'La lingua che viene indicata ai giochi.'),
+    'The language the menu is written in.': ('El idioma en que está escrito el menú.', 'メニューの言語です。', 'O idioma em que o menu está escrito.', 'La lingua in cui è scritto il menu.'),
+    'The letters the menu is written in.': ('Las letras con que está escrito el menú.', 'メニューの文字の書体です。', 'As letras em que o menu está escrito.', 'I caratteri con cui è scritto il menu.'),
+    "The menu's colors, pictures and sounds.": ('Los colores, imágenes y sonidos del menú.', 'メニューの色、画像、音です。', 'As cores, imagens e sons do menu.', 'I colori, le immagini e i suoni del menu.'),
+    "The online service that replaces Nintendo's.": ('El servicio en línea que reemplaza al de Nintendo.', '任天堂の代わりのオンラインサービスです。', 'O serviço online que substitui o da Nintendo.', 'Il servizio online che sostituisce quello di Nintendo.'),
+    'The order games are listed in.': ('El orden en que aparecen los juegos.', 'ゲームの並び順です。', 'A ordem em que os jogos aparecem.', "L'ordine in cui sono elencati i giochi."),
+    'The system software games run under.': ('El software del sistema con el que se ejecutan los juegos.', 'ゲームを動かすシステムソフトです。', 'O software do sistema em que os jogos rodam.', 'Il software di sistema con cui girano i giochi.'),
+    'The system software the menu runs under.': ('El software del sistema con el que se ejecuta el menú.', 'メニューを動かすシステムソフトです。', 'O software do sistema em que o menu roda.', 'Il software di sistema con cui gira il menu.'),
+    'Use USB controllers, keyboards and mice.': ('Usa mandos, teclados y ratones USB.', 'USBのコントローラー、キーボード、マウスを使います。', 'Use controles, teclados e mouses USB.', 'Usa controller, tastiere e mouse USB.'),
+    "Uses this Wii's own menu music.": ('Usa la música del menú de esta Wii.', 'このWiiのメニューの音楽を使います。', 'Usa a música do menu deste Wii.', 'Usa la musica del menu di questa Wii.'),
+    "Uses this Wii's own menu sounds.": ('Usa los sonidos del menú de esta Wii.', 'このWiiのメニューの効果音を使います。', 'Usa os sons do menu deste Wii.', 'Usa i suoni del menu di questa Wii.'),
+    'What changed in this version.': ('Qué cambió en esta versión.', 'このバージョンで変わった点です。', 'O que mudou nesta versão.', 'Cosa è cambiato in questa versione.'),
+    "What the copy of the Wii's memory keeps.": ('Qué guarda la copia de la memoria de la Wii.', 'Wiiのメモリーのコピーに残すものです。', 'O que a cópia da memória do Wii guarda.', 'Cosa tiene la copia della memoria della Wii.'),
+    'What you see while a game starts.': ('Lo que ves mientras arranca un juego.', 'ゲームの起動中に表示されるものです。', 'O que você vê enquanto um jogo inicia.', 'Cosa vedi mentre parte un gioco.'),
+    'Where Wii games keep their saves.': ('Dónde guardan sus partidas los juegos de Wii.', 'Wiiのゲームのセーブの保存先です。', 'Onde os jogos de Wii guardam os saves.', 'Dove i giochi Wii tengono i salvataggi.'),
+    'Where you go when you quit a game.': ('Adónde vas al salir de un juego.', 'ゲームをやめたときの行き先です。', 'Para onde você vai ao sair de um jogo.', 'Dove vai quando esci da un gioco.'),
+    'Whether games are looked for on the SD card.': ('Si se buscan juegos en la tarjeta SD.', 'SDカードでゲームを探すかどうかです。', 'Se os jogos são procurados no cartão SD.', 'Se cercare i giochi sulla scheda SD.'),
+    'Which buttons take you out of a game.': ('Qué botones te sacan de un juego.', 'ゲームから抜けるボタンです。', 'Quais botões tiram você de um jogo.', 'Quali pulsanti ti fanno uscire da un gioco.'),
+    "Which drive holds the copy of the Wii's memory.": ('Qué unidad guarda la copia de la memoria de la Wii.', 'Wiiのメモリーのコピーを置くドライブです。', 'Qual drive guarda a cópia da memória do Wii.', 'Quale unità tiene la copia della memoria della Wii.'),
+    'Which games Home shows.': ('Qué juegos muestra Inicio.', 'ホームに表示するゲームです。', 'Quais jogos o Início mostra.', 'Quali giochi mostra la Home.'),
+    'Which memory card GameCube games use.': ('Qué tarjeta de memoria usan los juegos de GameCube.', 'ゲームキューブのゲームが使うメモリーカードです。', 'Qual cartão de memória os jogos de GameCube usam.', 'Quale memory card usano i giochi GameCube.'),
+    'Which page Home opens on.': ('En qué página se abre Inicio.', 'ホームを開いたときのページです。', 'Em qual página o Início abre.', 'Su quale pagina si apre la Home.'),
+    'Which song the menu plays.': ('Qué canción suena en el menú.', 'メニューで流す曲です。', 'Qual música o menu toca.', 'Quale brano suona il menu.'),
+    "Who made RiftWii's parts, and its license.": ('Quién hizo las partes de RiftWii y su licencia.', 'RiftWiiの各部分の作者とライセンスです。', 'Quem fez as partes do RiftWii e sua licença.', 'Chi ha creato le parti di RiftWii e la sua licenza.'),
+    'Your SteamGridDB key.': ('Tu clave de SteamGridDB.', 'あなたのSteamGridDBのキーです。', 'Sua chave do SteamGridDB.', 'La tua chiave SteamGridDB.'),
+})
+KO.update({
+    '1 setting': '설정 1개',
+    '{1} settings': '설정 {1}개',
+    '12-hour or 24-hour time.': '12시간 또는 24시간 표시.',
+    'A short tour of RiftWii.': 'RiftWii를 간단히 둘러봅니다.',
+    'A white box behind channel banners.': '채널 배너 뒤에 흰색 상자를 둡니다.',
+    'After a restart': '다시 시작한 뒤',
+    'Blinks the disc slot while a game loads.': '게임을 불러오는 동안 디스크 슬롯이 깜박입니다.',
+    'Checks that the Wii is online.': 'Wii가 온라인인지 확인합니다.',
+    'Copies GameCube saves before each game starts.': '게임을 시작하기 전에 게임큐브 세이브를 복사합니다.',
+    'Copies a Wii disc to your USB drive or SD card.': 'Wii 디스크를 USB 드라이브나 SD 카드로 복사합니다.',
+    'Copies network packs again on the next launch.': '다음 실행 때 네트워크 팩을 다시 복사합니다.',
+    'Copy controller layouts from Nintendont.': 'Nintendont의 컨트롤러 배치를 복사합니다.',
+    'Copy your saves over from Nintendont.': 'Nintendont의 세이브를 가져옵니다.',
+    'Counts the games you play, for Recently played.': '플레이한 게임을 셉니다(최근 플레이용).',
+    'Default options for installed emulators.': '설치된 에뮬레이터의 기본 옵션입니다.',
+    'Download themes made by the community.': '커뮤니티가 만든 테마를 내려받습니다.',
+    "Downloads covers Home doesn't have yet.": '홈에 아직 없는 커버를 내려받습니다.',
+    'Downloads covers for emulator games.': '에뮬레이터 게임의 커버를 내려받습니다.',
+    'Downloads the newest game names.': '최신 게임 이름을 내려받습니다.',
+    'Draws the menu for a 4:3 or a 16:9 TV.': '4:3 또는 16:9 TV에 맞게 메뉴를 그립니다.',
+    'Extra covers from SteamGridDB.': 'SteamGridDB의 추가 커버입니다.',
+    'Finds mod packs shared from a PC.': 'PC에서 공유한 모드 팩을 찾습니다.',
+    'Fix worn sticks and triggers.': '닳은 스틱과 트리거를 보정합니다.',
+    'GameCube controllers through a USB adapter.': 'USB 어댑터로 연결한 게임큐브 컨트롤러입니다.',
+    'Homebrew apps, checked by the RiftWii team.': 'RiftWii 팀이 확인한 홈브류 앱입니다.',
+    'How games look on Home.': '홈에서 게임이 보이는 모습입니다.',
+    "How loud the menu's clicks are.": '메뉴 클릭 소리의 크기입니다.',
+    "How round the Channels view's tiles are.": '채널 보기 타일의 모서리 둥글기입니다.',
+    'How to set up a USB drive.': 'USB 드라이브를 준비하는 방법입니다.',
+    "How wide the game's picture is drawn.": '게임 화면을 그리는 너비입니다.',
+    'Install WADs, or copy saves and Miis.': 'WAD를 설치하거나 세이브와 Mii를 복사합니다.',
+    'Keeps the music playing while a game starts.': '게임이 시작되는 동안 음악을 계속 재생합니다.',
+    'Lets GameCube controllers rumble.': '게임큐브 컨트롤러가 진동하게 합니다.',
+    'Lets RiftWii download names, covers and updates.': 'RiftWii가 이름, 커버, 업데이트를 내려받게 합니다.',
+    'Lets Wii Remotes rumble.': 'Wii 리모컨이 진동하게 합니다.',
+    "Lists the Wii's own channels on Home too.": 'Wii 자체 채널도 홈에 표시합니다.',
+    'Lock games by age rating with a PIN.': '연령 등급별로 게임을 PIN으로 잠급니다.',
+    'Looks for a newer RiftWii.': '더 새로운 RiftWii를 찾습니다.',
+    'Makes games use 4:3 or widescreen.': '게임을 4:3 또는 와이드로 표시하게 합니다.',
+    'More folders to look for games in.': '게임을 찾을 추가 폴더입니다.',
+    'Next game': '다음 게임부터',
+    'No d2x cIOS was found.': 'd2x cIOS를 찾지 못했습니다.',
+    'No settings match "{1}".': '"{1}"에 맞는 설정이 없습니다.',
+    "Plays a game's banner music on its page.": '게임 페이지에서 배너 음악을 재생합니다.',
+    'Plays music while the menu is open.': '메뉴가 열려 있는 동안 음악을 재생합니다.',
+    'Puts every setting back as it came.': '모든 설정을 처음 상태로 되돌립니다.',
+    'Reads your drives again.': '드라이브를 다시 읽습니다.',
+    "Removes black bars at the picture's edges.": '화면 가장자리의 검은 띠를 없앱니다.',
+    'Removes your SteamGridDB key.': 'SteamGridDB 키를 지웁니다.',
+    'Search settings': '설정 검색',
+    'See what your USB controllers are pressing.': 'USB 컨트롤러가 누르는 버튼을 봅니다.',
+    "Sends RiftWii's log to a USB Gecko.": 'RiftWii의 로그를 USB Gecko로 보냅니다.',
+    'Sends a report to help fix a problem.': '문제 해결을 돕는 보고서를 보냅니다.',
+    'Settings for experienced players.': '숙련된 사용자를 위한 설정입니다.',
+    'Show advanced settings': '고급 설정 표시',
+    'Shows the disc drive on Home.': '홈에 디스크 드라이브를 표시합니다.',
+    'Shows the edges of the next and previous pages.': '이전 페이지와 다음 페이지의 가장자리를 보여 줍니다.',
+    "Shows the game's disc on its page.": '게임 페이지에 디스크를 보여 줍니다.',
+    'Shows the games you hid from Home.': '홈에서 숨긴 게임을 보여 줍니다.',
+    "Shows the settings most players never need: system software (cIOS), the copy of the Wii's memory, debugging and network packs. Settings' search always finds them.": '대부분 필요 없는 설정을 보여 줍니다: 시스템 소프트웨어(cIOS), Wii 메모리 사본, 디버깅, 네트워크 팩. 설정 검색에서는 항상 찾을 수 있습니다.',
+    'Shows your RiiTag.': '내 RiiTag를 보여 줍니다.',
+    'Shrinks the menu if your TV cuts off its edges.': 'TV가 가장자리를 자르면 메뉴를 줄입니다.',
+    'Smaller tiles with more room between them.': '타일을 작게 하고 간격을 넓힙니다.',
+    'Softens the picture to hide flicker.': '화면을 부드럽게 해 깜박임을 줄입니다.',
+    'Some USB partitions could not be read.': '일부 USB 파티션을 읽지 못했습니다.',
+    'Start RiftWii from the Wii Menu.': 'Wii 메뉴에서 RiftWii를 시작합니다.',
+    'Starts games with the WiiRD debugger.': 'WiiRD 디버거로 게임을 시작합니다.',
+    'Starts your last game after a short countdown.': '짧은 카운트다운 뒤 마지막 게임을 시작합니다.',
+    'Take pictures while you play.': '플레이 중에 스크린샷을 찍습니다.',
+    'Test switches are turning parts of RiftWii off.': '테스트 스위치가 RiftWii 일부를 끄고 있습니다.',
+    'The TV signal games use: 60 Hz, 50 Hz, 480p or 240p.': '게임의 TV 신호: 60Hz, 50Hz, 480p, 240p.',
+    'The language games are told to use.': '게임에 알려 주는 언어입니다.',
+    'The language the menu is written in.': '메뉴에 쓰이는 언어입니다.',
+    'The letters the menu is written in.': '메뉴에 쓰이는 글꼴입니다.',
+    "The menu's colors, pictures and sounds.": '메뉴의 색, 그림, 소리입니다.',
+    "The online service that replaces Nintendo's.": '닌텐도 서비스를 대신하는 온라인 서비스입니다.',
+    'The order games are listed in.': '게임이 나열되는 순서입니다.',
+    'The system software games run under.': '게임을 실행하는 시스템 소프트웨어입니다.',
+    'The system software the menu runs under.': '메뉴를 실행하는 시스템 소프트웨어입니다.',
+    'Use USB controllers, keyboards and mice.': 'USB 컨트롤러, 키보드, 마우스를 사용합니다.',
+    "Uses this Wii's own menu music.": '이 Wii의 메뉴 음악을 사용합니다.',
+    "Uses this Wii's own menu sounds.": '이 Wii의 메뉴 효과음을 사용합니다.',
+    'What changed in this version.': '이 버전에서 바뀐 점입니다.',
+    "What the copy of the Wii's memory keeps.": 'Wii 메모리 사본에 보관할 내용입니다.',
+    'What you see while a game starts.': '게임이 시작되는 동안 보이는 화면입니다.',
+    'Where Wii games keep their saves.': 'Wii 게임의 세이브를 보관하는 곳입니다.',
+    'Where you go when you quit a game.': '게임을 그만두었을 때 가는 곳입니다.',
+    'Whether games are looked for on the SD card.': 'SD 카드에서 게임을 찾을지 정합니다.',
+    'Which buttons take you out of a game.': '게임에서 나가는 버튼입니다.',
+    "Which drive holds the copy of the Wii's memory.": 'Wii 메모리 사본을 두는 드라이브입니다.',
+    'Which games Home shows.': '홈에 보이는 게임입니다.',
+    'Which memory card GameCube games use.': '게임큐브 게임이 쓰는 메모리 카드입니다.',
+    'Which page Home opens on.': '홈이 열리는 페이지입니다.',
+    'Which song the menu plays.': '메뉴에서 재생할 곡입니다.',
+    "Who made RiftWii's parts, and its license.": 'RiftWii 구성 요소의 제작자와 라이선스입니다.',
+    'Your SteamGridDB key.': '내 SteamGridDB 키입니다.',
+})
+FR.update({
+    '1 setting': '1 réglage',
+    '{1} settings': '{1} réglages',
+    '12-hour or 24-hour time.': 'Heure sur 12 ou 24 heures.',
+    'A short tour of RiftWii.': 'Une courte visite de RiftWii.',
+    'A white box behind channel banners.': 'Un cadre blanc derrière les bannières des chaînes.',
+    'After a restart': 'Après redémarrage',
+    'Blinks the disc slot while a game loads.': "La fente du disque clignote pendant le chargement d'un jeu.",
+    'Checks that the Wii is online.': 'Vérifie que la Wii est en ligne.',
+    'Copies GameCube saves before each game starts.': 'Copie les sauvegardes GameCube avant chaque partie.',
+    'Copies a Wii disc to your USB drive or SD card.': 'Copie un disque Wii sur votre clé USB ou carte SD.',
+    'Copies network packs again on the next launch.': 'Recopie les packs réseau au prochain lancement.',
+    'Copy controller layouts from Nintendont.': 'Copiez les configurations de manettes de Nintendont.',
+    'Copy your saves over from Nintendont.': 'Récupérez vos sauvegardes de Nintendont.',
+    'Counts the games you play, for Recently played.': 'Compte les jeux joués, pour Joués récemment.',
+    'Default options for installed emulators.': 'Options par défaut des émulateurs installés.',
+    'Download themes made by the community.': 'Téléchargez des thèmes faits par la communauté.',
+    "Downloads covers Home doesn't have yet.": "Télécharge les jaquettes qui manquent à l'Accueil.",
+    'Downloads covers for emulator games.': "Télécharge les jaquettes des jeux d'émulateurs.",
+    'Downloads the newest game names.': 'Télécharge les noms de jeux les plus récents.',
+    'Draws the menu for a 4:3 or a 16:9 TV.': 'Affiche le menu pour une télé 4:3 ou 16:9.',
+    'Extra covers from SteamGridDB.': 'Jaquettes en plus depuis SteamGridDB.',
+    'Finds mod packs shared from a PC.': 'Trouve les packs de mods partagés depuis un PC.',
+    'Fix worn sticks and triggers.': 'Corrigez les sticks et gâchettes usés.',
+    'GameCube controllers through a USB adapter.': 'Manettes GameCube via un adaptateur USB.',
+    'Homebrew apps, checked by the RiftWii team.': "Applis homebrew vérifiées par l'équipe RiftWii.",
+    'How games look on Home.': "L'apparence des jeux à l'Accueil.",
+    "How loud the menu's clicks are.": 'Le volume des clics du menu.',
+    "How round the Channels view's tiles are.": "L'arrondi des tuiles de la vue Chaînes.",
+    'How to set up a USB drive.': 'Comment préparer une clé USB.',
+    "How wide the game's picture is drawn.": "La largeur de l'image du jeu.",
+    'Install WADs, or copy saves and Miis.': 'Installez des WAD ou copiez sauvegardes et Mii.',
+    'Keeps the music playing while a game starts.': "Garde la musique pendant le lancement d'un jeu.",
+    'Lets GameCube controllers rumble.': 'Permet aux manettes GameCube de vibrer.',
+    'Lets RiftWii download names, covers and updates.': 'Permet à RiftWii de télécharger noms, jaquettes et mises à jour.',
+    'Lets Wii Remotes rumble.': 'Permet aux Wiimotes de vibrer.',
+    "Lists the Wii's own channels on Home too.": "Affiche aussi les chaînes de la Wii à l'Accueil.",
+    'Lock games by age rating with a PIN.': 'Verrouillez les jeux par âge avec un code.',
+    'Looks for a newer RiftWii.': 'Cherche une version plus récente de RiftWii.',
+    'Makes games use 4:3 or widescreen.': 'Fait passer les jeux en 4:3 ou en large.',
+    'More folders to look for games in.': "D'autres dossiers où chercher des jeux.",
+    'Next game': 'Prochain jeu',
+    'No d2x cIOS was found.': 'Aucun cIOS d2x trouvé.',
+    'No settings match "{1}".': 'Aucun réglage ne correspond à « {1} ».',
+    "Plays a game's banner music on its page.": "Joue la musique de la bannière d'un jeu sur sa page.",
+    'Plays music while the menu is open.': 'Joue de la musique pendant que le menu est ouvert.',
+    'Puts every setting back as it came.': "Remet tous les réglages d'origine.",
+    'Reads your drives again.': 'Relit vos supports.',
+    "Removes black bars at the picture's edges.": "Retire les bandes noires sur les bords de l'image.",
+    'Removes your SteamGridDB key.': 'Supprime votre clé SteamGridDB.',
+    'Search settings': 'Chercher un réglage',
+    'See what your USB controllers are pressing.': 'Voyez ce que pressent vos manettes USB.',
+    "Sends RiftWii's log to a USB Gecko.": 'Envoie le journal de RiftWii à un USB Gecko.',
+    'Sends a report to help fix a problem.': 'Envoie un rapport pour aider à corriger un problème.',
+    'Settings for experienced players.': 'Réglages pour joueurs avertis.',
+    'Show advanced settings': 'Afficher les réglages avancés',
+    'Shows the disc drive on Home.': "Affiche le lecteur de disque à l'Accueil.",
+    'Shows the edges of the next and previous pages.': 'Affiche les bords des pages précédente et suivante.',
+    "Shows the game's disc on its page.": 'Affiche le disque du jeu sur sa page.',
+    'Shows the games you hid from Home.': "Affiche les jeux masqués de l'Accueil.",
+    "Shows the settings most players never need: system software (cIOS), the copy of the Wii's memory, debugging and network packs. Settings' search always finds them.": 'Affiche les réglages dont peu de joueurs ont besoin : logiciel système (cIOS), la copie de la mémoire de la Wii, le débogage et les packs réseau. La recherche des Réglages les trouve toujours.',
+    'Shows your RiiTag.': 'Affiche votre RiiTag.',
+    'Shrinks the menu if your TV cuts off its edges.': 'Réduit le menu si votre télé en coupe les bords.',
+    'Smaller tiles with more room between them.': 'Des tuiles plus petites, plus espacées.',
+    'Softens the picture to hide flicker.': "Adoucit l'image pour cacher le scintillement.",
+    'Some USB partitions could not be read.': "Certaines partitions USB n'ont pas pu être lues.",
+    'Start RiftWii from the Wii Menu.': 'Lancez RiftWii depuis le Menu Wii.',
+    'Starts games with the WiiRD debugger.': 'Lance les jeux avec le débogueur WiiRD.',
+    'Starts your last game after a short countdown.': 'Lance votre dernier jeu après un court compte à rebours.',
+    'Take pictures while you play.': 'Prenez des captures pendant que vous jouez.',
+    'Test switches are turning parts of RiftWii off.': 'Des réglages de test désactivent une partie de RiftWii.',
+    'The TV signal games use: 60 Hz, 50 Hz, 480p or 240p.': 'Le signal télé des jeux : 60 Hz, 50 Hz, 480p ou 240p.',
+    'The language games are told to use.': 'La langue indiquée aux jeux.',
+    'The language the menu is written in.': 'La langue du menu.',
+    'The letters the menu is written in.': 'La police du menu.',
+    "The menu's colors, pictures and sounds.": 'Les couleurs, images et sons du menu.',
+    "The online service that replaces Nintendo's.": 'Le service en ligne qui remplace celui de Nintendo.',
+    'The order games are listed in.': "L'ordre des jeux.",
+    'The system software games run under.': 'Le logiciel système des jeux.',
+    'The system software the menu runs under.': 'Le logiciel système du menu.',
+    'Use USB controllers, keyboards and mice.': 'Utilisez manettes, claviers et souris USB.',
+    "Uses this Wii's own menu music.": 'Utilise la musique du menu de cette Wii.',
+    "Uses this Wii's own menu sounds.": 'Utilise les sons du menu de cette Wii.',
+    'What changed in this version.': 'Ce qui a changé dans cette version.',
+    "What the copy of the Wii's memory keeps.": 'Ce que garde la copie de la mémoire de la Wii.',
+    'What you see while a game starts.': "Ce que vous voyez au lancement d'un jeu.",
+    'Where Wii games keep their saves.': 'Où les jeux Wii gardent leurs sauvegardes.',
+    'Where you go when you quit a game.': 'Où vous allez en quittant un jeu.',
+    'Whether games are looked for on the SD card.': 'Chercher ou non des jeux sur la carte SD.',
+    'Which buttons take you out of a game.': 'Les boutons pour quitter un jeu.',
+    "Which drive holds the copy of the Wii's memory.": 'Le support qui garde la copie de la mémoire de la Wii.',
+    'Which games Home shows.': "Les jeux affichés à l'Accueil.",
+    'Which memory card GameCube games use.': 'La carte mémoire des jeux GameCube.',
+    'Which page Home opens on.': "La page où s'ouvre l'Accueil.",
+    'Which song the menu plays.': 'Le morceau joué par le menu.',
+    "Who made RiftWii's parts, and its license.": 'Les auteurs des parties de RiftWii et sa licence.',
+    'Your SteamGridDB key.': 'Votre clé SteamGridDB.',
+})
+
+
+# The game's own Settings page, made like Settings' pages.
+T.update({
+    'The TV signal this game uses.': ('La señal de TV que usa este juego.', 'このゲームが使うテレビ信号です。', 'O sinal de TV que este jogo usa.', 'Il segnale TV usato da questo gioco.'),
+    'A picture for a game from another region.': ('Imagen para un juego de otra región.', 'ほかの地域のゲームの画面を映します。', 'Imagem para um jogo de outra região.', "Immagine per un gioco di un'altra regione."),
+    'Makes this game use 4:3 or widescreen.': ('Hace que este juego use 4:3 o pantalla panorámica.', 'このゲームを4:3かワイドにします。', 'Faz este jogo usar 4:3 ou tela panorâmica.', 'Fa usare a questo gioco il 4:3 o il panoramico.'),
+    'Lets the Wii Remotes rumble in this game.': ('Deja vibrar los mandos de Wii en este juego.', 'このゲームでWiiリモコンを振動させます。', 'Deixa os Wii Remotes vibrarem neste jogo.', 'Fa vibrare i telecomandi Wii in questo gioco.'),
+    "Sound from the Wii Remotes' speakers.": ('Sonido de los altavoces de los mandos de Wii.', 'Wiiリモコンのスピーカーの音です。', 'Som dos alto-falantes dos Wii Remotes.', 'Suono dagli altoparlanti dei telecomandi Wii.'),
+    'GameCube controllers as a Wii controller in this game.': ('Los mandos de GameCube como un mando de Wii en este juego.', 'このゲームでゲームキューブコントローラーをWiiのコントローラーとして使います。', 'Os controles de GameCube como um controle de Wii neste jogo.', 'I controller GameCube come un controller Wii in questo gioco.'),
+    'Country names for a game from another region.': ('Nombres de países para un juego de otra región.', 'ほかの地域のゲームの国名です。', 'Nomes de países para um jogo de outra região.', "Nomi dei paesi per un gioco di un'altra regione."),
+    'The language this game is told to use.': ('El idioma que se indica a este juego.', 'このゲームに伝える言語です。', 'O idioma informado a este jogo.', 'La lingua comunicata a questo gioco.'),
+    'The system software this game runs under.': ('El software de sistema con el que funciona este juego.', 'このゲームを動かすシステムソフトです。', 'O software de sistema em que este jogo roda.', 'Il software di sistema con cui gira questo gioco.'),
+    "Which copy of the Wii's memory starts it.": ('Qué copia de la memoria de la Wii lo inicia.', 'どのWii本体メモリーから起動するかです。', 'Qual cópia da memória do Wii o inicia.', 'Quale copia della memoria della Wii lo avvia.'),
+    "Downloads this game's box art now.": ('Descarga ahora la carátula de este juego.', 'このゲームのパッケージ画像を今ダウンロードします。', 'Baixa agora a capa deste jogo.', 'Scarica ora la copertina di questo gioco.'),
+    'Some games have a second GameTDB cover.': ('Algunos juegos tienen una segunda carátula en GameTDB.', 'GameTDBに2つ目のパッケージがあるゲームもあります。', 'Alguns jogos têm uma segunda capa no GameTDB.', 'Alcuni giochi hanno una seconda copertina su GameTDB.'),
+    "Pick any of GameTDB's covers.": ('Elige cualquier carátula de GameTDB.', 'GameTDBのパッケージから選べます。', 'Escolha qualquer capa do GameTDB.', 'Scegli una delle copertine di GameTDB.'),
+    "Where this tile's cover and About page come from.": ('De dónde salen la carátula y la página Acerca de este icono.', 'このタイルのパッケージと情報ページの元です。', 'De onde vêm a capa e a página Sobre deste bloco.', 'Da dove vengono copertina e pagina Info di questo riquadro.'),
+    "How fast the game's disc is read.": ('Lo rápido que se lee el disco del juego.', 'ゲームのディスクを読む速さです。', 'A velocidade de leitura do disco do jogo.', 'Quanto velocemente si legge il disco del gioco.'),
+    'Which memory card this game uses.': ('Qué tarjeta de memoria usa este juego.', 'このゲームが使うメモリーカードです。', 'Qual cartão de memória este jogo usa.', 'Quale scheda di memoria usa questo gioco.'),
+    "480p, 240p or the game's own picture.": ('480p, 240p o la imagen propia del juego.', '480p、240p、またはゲーム本来の画面です。', '480p, 240p ou a imagem própria do jogo.', "480p, 240p o l'immagine originale del gioco."),
+    'Fills a widescreen TV with the game world.': ('Llena una TV panorámica con el mundo del juego.', 'ワイドテレビいっぱいにゲームの世界を映します。', 'Preenche uma TV widescreen com o mundo do jogo.', 'Riempie una TV panoramica con il mondo del gioco.'),
+    '60 Hz plays smoother on a TV that takes it.': ('60 Hz va más fluido en una TV que lo admite.', '対応テレビなら60 Hzでなめらかに動きます。', '60 Hz fica mais suave numa TV compatível.', 'A 60 Hz è più fluido su una TV che lo supporta.'),
+    'Makes a quiet game louder.': ('Sube el volumen de un juego bajo.', '音の小さいゲームを大きくします。', 'Aumenta o volume de um jogo baixo.', 'Alza il volume di un gioco troppo basso.'),
+    'The language this game plays in.': ('El idioma en que se juega este juego.', 'このゲームを遊ぶ言語です。', 'O idioma em que este jogo é jogado.', 'La lingua in cui si gioca questo gioco.'),
+    "Which buttons act as the GameCube controller's.": ('Qué botones hacen de mando de GameCube.', 'ゲームキューブコントローラーの代わりになるボタンです。', 'Quais botões fazem as vezes do controle de GameCube.', 'Quali tasti fanno da controller GameCube.'),
+    "What RiftWii's extras take from the game.": ('Lo que los extras de RiftWii le quitan al juego.', 'RiftWiiの追加機能がゲームから使う分です。', 'O que os extras do RiftWii tiram do jogo.', 'Quanto gli extra di RiftWii tolgono al gioco.'),
+    "Puts this game's options back to Settings.": ('Devuelve las opciones de este juego a las de Ajustes.', 'このゲームのオプションを設定の内容に戻します。', 'Volta as opções deste jogo às das Configurações.', 'Riporta le opzioni di questo gioco a quelle delle Impostazioni.'),
+    'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': ('Muestra las opciones que casi nadie necesita: el cIOS, los arreglos de región y la velocidad de carga. Las que cambiaste siempre se muestran.', 'ほとんどの人が使わないオプションを表示します: cIOS、地域の修正、読み込み速度。変更したものは常に表示されます。', 'Mostra as opções que quase ninguém precisa: o cIOS, as correções de região e a velocidade de carregamento. As que você mudou aparecem sempre.', 'Mostra le opzioni che quasi nessuno usa: il cIOS, le correzioni di regione e la velocità di caricamento. Quelle che hai cambiato si vedono sempre.'),
+})
+KO.update({
+    'The TV signal this game uses.': '이 게임이 사용하는 TV 신호입니다.',
+    'A picture for a game from another region.': '다른 지역 게임의 화면을 표시합니다.',
+    'Makes this game use 4:3 or widescreen.': '이 게임을 4:3 또는 와이드로 표시합니다.',
+    'Lets the Wii Remotes rumble in this game.': '이 게임에서 Wii 리모컨 진동을 켭니다.',
+    "Sound from the Wii Remotes' speakers.": 'Wii 리모컨 스피커의 소리입니다.',
+    'GameCube controllers as a Wii controller in this game.': '이 게임에서 게임큐브 컨트롤러를 Wii 컨트롤러로 씁니다.',
+    'Country names for a game from another region.': '다른 지역 게임의 국가 이름입니다.',
+    'The language this game is told to use.': '이 게임에 알려 주는 언어입니다.',
+    'The system software this game runs under.': '이 게임이 실행되는 시스템 소프트웨어입니다.',
+    "Which copy of the Wii's memory starts it.": '어느 Wii 메모리 사본으로 시작할지입니다.',
+    "Downloads this game's box art now.": '이 게임의 표지를 지금 내려받습니다.',
+    'Some games have a second GameTDB cover.': '일부 게임은 GameTDB에 두 번째 표지가 있습니다.',
+    "Pick any of GameTDB's covers.": 'GameTDB의 표지 중에서 고릅니다.',
+    "Where this tile's cover and About page come from.": '이 타일의 표지와 정보 페이지를 가져오는 곳입니다.',
+    "How fast the game's disc is read.": '게임 디스크를 읽는 속도입니다.',
+    'Which memory card this game uses.': '이 게임이 사용하는 메모리 카드입니다.',
+    "480p, 240p or the game's own picture.": '480p, 240p 또는 게임 원래의 화면입니다.',
+    'Fills a widescreen TV with the game world.': '와이드 TV를 게임 세계로 가득 채웁니다.',
+    '60 Hz plays smoother on a TV that takes it.': '지원하는 TV에서는 60 Hz가 더 부드럽습니다.',
+    'Makes a quiet game louder.': '소리가 작은 게임을 크게 합니다.',
+    'The language this game plays in.': '이 게임을 플레이하는 언어입니다.',
+    "Which buttons act as the GameCube controller's.": '게임큐브 컨트롤러 대신 쓰는 버튼입니다.',
+    "What RiftWii's extras take from the game.": 'RiftWii의 추가 기능이 게임에서 쓰는 양입니다.',
+    "Puts this game's options back to Settings.": '이 게임의 옵션을 설정 값으로 되돌립니다.',
+    'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': '대부분 필요 없는 옵션을 표시합니다: cIOS, 지역 수정, 읽기 속도. 바꾼 옵션은 항상 표시됩니다.',
+})
+FR.update({
+    'The TV signal this game uses.': 'Le signal TV utilisé par ce jeu.',
+    'A picture for a game from another region.': "Une image pour un jeu d'une autre région.",
+    'Makes this game use 4:3 or widescreen.': 'Fait passer ce jeu en 4:3 ou en écran large.',
+    'Lets the Wii Remotes rumble in this game.': 'Fait vibrer les Wiimotes dans ce jeu.',
+    "Sound from the Wii Remotes' speakers.": 'Le son des haut-parleurs des Wiimotes.',
+    'GameCube controllers as a Wii controller in this game.': 'Les manettes GameCube comme une manette Wii dans ce jeu.',
+    'Country names for a game from another region.': "Les noms de pays pour un jeu d'une autre région.",
+    'The language this game is told to use.': 'La langue indiquée à ce jeu.',
+    'The system software this game runs under.': 'Le logiciel système sous lequel tourne ce jeu.',
+    "Which copy of the Wii's memory starts it.": 'La copie de la mémoire de la Wii qui le lance.',
+    "Downloads this game's box art now.": 'Télécharge la jaquette de ce jeu maintenant.',
+    'Some games have a second GameTDB cover.': 'Certains jeux ont une seconde jaquette sur GameTDB.',
+    "Pick any of GameTDB's covers.": 'Choisissez une des jaquettes de GameTDB.',
+    "Where this tile's cover and About page come from.": "D'où viennent la jaquette et la page À propos de cette tuile.",
+    "How fast the game's disc is read.": 'La vitesse de lecture du disque du jeu.',
+    'Which memory card this game uses.': 'La carte mémoire utilisée par ce jeu.',
+    "480p, 240p or the game's own picture.": "480p, 240p ou l'image d'origine du jeu.",
+    'Fills a widescreen TV with the game world.': 'Remplit une TV écran large avec le monde du jeu.',
+    '60 Hz plays smoother on a TV that takes it.': "60 Hz est plus fluide sur une TV qui l'accepte.",
+    'Makes a quiet game louder.': 'Rend un jeu trop discret plus fort.',
+    'The language this game plays in.': 'La langue dans laquelle se joue ce jeu.',
+    "Which buttons act as the GameCube controller's.": 'Les boutons qui servent de manette GameCube.',
+    "What RiftWii's extras take from the game.": 'Ce que les extras de RiftWii prennent au jeu.',
+    "Puts this game's options back to Settings.": 'Remet les options de ce jeu à celles des Réglages.',
+    'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': "Affiche les options dont presque personne n'a besoin : le cIOS, les corrections de région et la vitesse de chargement. Celles que vous avez changées restent affichées.",
+})
+
+# What's new in 2611-361.
+T.update({
+    'GameCube controllers play Wii games': ('Los mandos de GameCube juegan a juegos de Wii', 'ゲームキューブコントローラでWiiのゲームを遊べる', 'Controles de GameCube jogam jogos de Wii', 'I controller GameCube giocano ai giochi Wii'),
+    'Options > Controllers act as': ('Opciones > Los mandos actúan como', 'オプション > コントローラーの役割', 'Opções > Os controles agem como', 'Opzioni > I controller fanno da'),
+})
+KO.update({
+    'GameCube controllers play Wii games': '게임큐브 컨트롤러로 Wii 게임 플레이',
+    'Options > Controllers act as': '옵션 > 컨트롤러 역할',
+})
+FR.update({
+    'GameCube controllers play Wii games': 'Les manettes GameCube jouent aux jeux Wii',
+    'Options > Controllers act as': 'Options > Les manettes jouent comme',
+})
+
 def escape(s):
     return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
@@ -7889,6 +8405,85 @@ FR.update({
 })
 
 
+# A pack's own files on the SD card are unavailable for this launch.
+T.update({
+    "This pack can't save to the SD card": (
+        "El pack no puede guardar en la SD",
+        "このパックはSDカードに保存できません",
+        "O pacote não pode salvar no cartão SD",
+        "Il pacchetto non può salvare sulla SD"),
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": (
+        "Los mods que usan la tarjeta SD, como los packs de Pulsar, no podrán leer ni guardar sus ajustes, fantasmas ni clasificaciones esta vez. Tus archivos de la tarjeta SD están a salvo.",
+        "Pulsarパックなど、SDカードを使うMODは、今回は設定、ゴースト、ランキングを読み込んだり保存したりできません。SDカードにあるファイルはそのままです。",
+        "Mods que usam o cartão SD, como os pacotes Pulsar, não vão ler nem salvar suas configurações, fantasmas ou rankings desta vez. Seus arquivos no cartão SD estão seguros.",
+        "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."),
+    "RiftWii couldn't connect the pack's program to the SD card.": (
+        "RiftWii no pudo conectar el programa del pack a la tarjeta SD.",
+        "RiftWiiはパックのプログラムからSDカードを使えるようにできませんでした。",
+        "O RiftWii não conseguiu conectar o programa do pacote ao cartão SD.",
+        "RiftWii non è riuscito a collegare il programma del pacchetto alla scheda SD."),
+    "The selected code mod uses the SD card directly.": (
+        "El mod de códigos seleccionado usa la tarjeta SD directamente.",
+        "選んだコードMODはSDカードを直接使います。",
+        "O mod de códigos selecionado usa o cartão SD diretamente.",
+        "La mod di codici selezionata usa direttamente la scheda SD."),
+    "RiftWii couldn't open the SD card for the game.": (
+        "RiftWii no pudo abrir la tarjeta SD para el juego.",
+        "RiftWiiはゲーム用にSDカードを開けませんでした。",
+        "O RiftWii não conseguiu abrir o cartão SD para o jogo.",
+        "RiftWii non è riuscito ad aprire la scheda SD per il gioco."),
+    "RiftWii couldn't find the SD card's main folder.": (
+        "RiftWii no encontró la carpeta principal de la tarjeta SD.",
+        "RiftWiiはSDカードの一番上のフォルダを見つけられませんでした。",
+        "O RiftWii não encontrou a pasta principal do cartão SD.",
+        "RiftWii non ha trovato la cartella principale della scheda SD."),
+    "RiftWii couldn't find how this game opens files.": (
+        "RiftWii no pudo identificar cómo abre archivos este juego.",
+        "RiftWiiはこのゲームがファイルを開く方法を見つけられませんでした。",
+        "O RiftWii não descobriu como este jogo abre arquivos.",
+        "RiftWii non è riuscito a capire come questo gioco apre i file."),
+    "The game is missing some functions needed for SD card access.": (
+        "Al juego le faltan funciones necesarias para acceder a la tarjeta SD.",
+        "このゲームにはSDカードを使うための機能が一部ありません。",
+        "Faltam no jogo algumas funções necessárias para acessar o cartão SD.",
+        "Al gioco mancano alcune funzioni per accedere alla scheda SD."),
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": (
+        "RiftWii no pudo conectar una función de archivos del juego a la tarjeta SD.",
+        "RiftWiiはゲームのファイル機能の一部をSDカードにつなげませんでした。",
+        "O RiftWii não conseguiu conectar uma função de arquivos do jogo ao cartão SD.",
+        "RiftWii non è riuscito a collegare una funzione del gioco per i file alla scheda SD."),
+    "A test switch turned off SD card access for packs.": (
+        "Una opción de prueba desactivó el acceso de los packs a la tarjeta SD.",
+        "テスト設定でパックからのSDカードへのアクセスを止めました。",
+        "Uma opção de teste desativou o acesso dos pacotes ao cartão SD.",
+        "Un'opzione di prova ha disattivato l'accesso dei pacchetti alla scheda SD."),
+})
+KO.update({
+    "This pack can't save to the SD card": "이 팩은 SD 카드에 저장할 수 없습니다",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Pulsar 팩처럼 SD 카드에 파일을 보관하는 모드는 이번에 설정, 고스트, 순위표를 읽거나 저장할 수 없습니다. SD 카드에 있는 파일은 그대로 남습니다.",
+    "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii가 팩의 프로그램을 SD 카드에 연결하지 못했습니다.",
+    "The selected code mod uses the SD card directly.": "선택한 코드 모드는 SD 카드를 직접 사용합니다.",
+    "RiftWii couldn't open the SD card for the game.": "RiftWii가 게임에 사용할 SD 카드를 열지 못했습니다.",
+    "RiftWii couldn't find the SD card's main folder.": "RiftWii가 SD 카드의 최상위 폴더를 찾지 못했습니다.",
+    "RiftWii couldn't find how this game opens files.": "RiftWii가 이 게임에서 파일을 여는 방법을 찾지 못했습니다.",
+    "The game is missing some functions needed for SD card access.": "게임에 SD 카드 접근에 필요한 기능이 일부 없습니다.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": "RiftWii가 게임의 파일 기능 중 하나를 SD 카드에 연결하지 못했습니다.",
+    "A test switch turned off SD card access for packs.": "테스트 설정으로 팩의 SD 카드 접근이 꺼졌습니다.",
+})
+FR.update({
+    "This pack can't save to the SD card": "Le pack ne peut pas écrire sur la carte SD",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Les mods qui utilisent la carte SD, comme les packs Pulsar, ne pourront pas lire ni enregistrer leurs réglages, fantômes ou classements cette fois. Vos fichiers sur la carte SD sont en sécurité.",
+    "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii n'a pas pu relier le programme du pack à la carte SD.",
+    "The selected code mod uses the SD card directly.": "Le mod de codes choisi utilise directement la carte SD.",
+    "RiftWii couldn't open the SD card for the game.": "RiftWii n'a pas pu ouvrir la carte SD pour le jeu.",
+    "RiftWii couldn't find the SD card's main folder.": "RiftWii n'a pas trouvé le dossier principal de la carte SD.",
+    "RiftWii couldn't find how this game opens files.": "RiftWii n'a pas trouvé comment ce jeu ouvre les fichiers.",
+    "The game is missing some functions needed for SD card access.": "Il manque au jeu des fonctions pour accéder à la carte SD.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": "RiftWii n'a pas pu relier à la carte SD une fonction du jeu qui gère les fichiers.",
+    "A test switch turned off SD card access for packs.": "Une option de test a coupé l'accès des packs à la carte SD.",
+})
+
+
 # Clear errors for memory cards, mod preparation and missing d2x.
 T.update({
     "Memory card could not be read": (
@@ -8705,25 +9300,6 @@ T["Game's box: the game's box while it starts; press any button to see what Rift
 MORE["ko"]["Game's box: the game's box while it starts; press any button to see what RiftWii is doing. Log: every step, line by line. A launch that fails always shows the log."] = "게임 패키지: 게임이 시작되는 동안 게임 패키지를 보여 줍니다. 아무 버튼이나 누르면 RiftWii가 하는 일을 볼 수 있습니다. 로그: 모든 단계를 한 줄씩 보여 줍니다. 실행에 실패하면 항상 로그가 나타납니다."
 MORE["fr"]["Game's box: the game's box while it starts; press any button to see what RiftWii is doing. Log: every step, line by line. A launch that fails always shows the log."] = "Boîte du jeu : la boîte du jeu pendant son lancement ; appuyez sur un bouton pour voir ce que fait RiftWii. Journal : chaque étape, ligne par ligne. Un lancement qui échoue affiche toujours le journal."
 
-# What's new in the release after 2611-179.
-T['Get more themes works again'] = ('Obtener más temas vuelve a funcionar', 'テーマの追加がまた使える', 'Obter mais temas funciona de novo', 'Scarica altri temi funziona di nuovo')
-MORE["ko"]['Get more themes works again'] = '테마 받기가 다시 작동함'
-MORE["fr"]['Get more themes works again'] = 'Obtenir d\'autres thèmes refonctionne'
-T['A only presses what the pointer is on'] = ('A solo pulsa lo que señala el puntero', 'Aはポインターが指すものだけを押す', 'A só aperta o que o ponteiro aponta', 'A preme solo ciò che indica il puntatore')
-MORE["ko"]['A only presses what the pointer is on'] = 'A는 포인터가 가리키는 것만 누름'
-MORE["fr"]['A only presses what the pointer is on'] = 'A n\'appuie que sur ce que vise le pointeur'
-T['Themes can draw the back of the box'] = ('Los temas pueden dibujar el dorso de la caja', 'テーマでケースの裏も描ける', 'Temas podem desenhar o verso da caixa', 'I temi possono disegnare il retro della custodia')
-MORE["ko"]['Themes can draw the back of the box'] = '테마가 케이스 뒷면도 그릴 수 있음'
-MORE["fr"]['Themes can draw the back of the box'] = 'Les thèmes peuvent dessiner le dos de la boîte'
-T['The menu no longer freezes with big themes'] = ('El menú ya no se congela con temas grandes', '大きなテーマでもメニューが止まらない', 'O menu não trava mais com temas grandes', 'Il menu non si blocca più con i temi grandi')
-MORE["ko"]['The menu no longer freezes with big themes'] = '큰 테마에서도 메뉴가 멈추지 않음'
-MORE["fr"]['The menu no longer freezes with big themes'] = 'Le menu ne se fige plus avec les gros thèmes'
-T['Emulated NAND games go back to RiftWii'] = ('Los juegos con NAND emulada vuelven a RiftWii', 'エミュレートNANDのゲームからRiftWiiに戻れる', 'Jogos com NAND emulada voltam ao RiftWii', 'I giochi con NAND emulata tornano a RiftWii')
-MORE["ko"]['Emulated NAND games go back to RiftWii'] = '에뮬레이트 NAND 게임에서 RiftWii로 돌아옴'
-MORE["fr"]['Emulated NAND games go back to RiftWii'] = 'Les jeux en NAND émulée reviennent à RiftWii'
-T['The GameCube pointer hides when unplugged'] = ('El puntero de GameCube se oculta al desconectarlo', 'GCコントローラーを抜くとポインターが消える', 'O ponteiro do GameCube some ao desconectar', 'Il puntatore GameCube sparisce se scollegato')
-MORE["ko"]['The GameCube pointer hides when unplugged'] = '게임큐브 컨트롤러를 빼면 포인터가 사라짐'
-MORE["fr"]['The GameCube pointer hides when unplugged'] = 'Le pointeur GameCube disparaît une fois débranché'
 
 # Game management: own display names and visibility, never file renames.
 T['Manage game'] = ('Gestionar juego', 'ゲームの管理', 'Gerenciar jogo', 'Gestisci gioco')
@@ -10361,6 +10937,12 @@ FR.update({
     'Other titles': 'Autres titres',
     'Emulated + Wii': 'Émulée + Wii',
 })
+T.update({
+})
+KO.update({
+})
+FR.update({
+})
 
 # Downloaded saves. Keep these messages short enough for the existing row
 # pages and progress popups on both television aspect ratios.
@@ -10557,6 +11139,52 @@ KO.update({
 FR.update({
     'Layout and order': 'Disposition et ordre',
     'Home order: {1}': "Ordre de l'accueil : {1}",
+})
+
+
+# A GameCube launch without its SD memory card.
+T.update({
+    "A game couldn't use its memory card": (
+        "Un juego no pudo usar su tarjeta de memoria", "メモリーカードを使えなかったゲームがあります",
+        "Um jogo não pôde usar seu cartão de memória", "Un gioco non ha potuto usare la sua Memory Card"),
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.": (
+        "La última vez que jugaste a {1}, RiftWii no pudo conectar su tarjeta de memoria y el juego no pudo cargar ni guardar. Tus partidas siguen a salvo. Envía un informe desde Ajustes > Ayuda para que podamos corregirlo.",
+        "前回{1}で遊んだとき、RiftWiiはメモリーカードを接続できず、ゲームはセーブを読み込むことも保存することもできませんでした。カードのセーブは残っています。修正のため、設定 > ヘルプから問題を報告してください。",
+        "Na última vez que você jogou {1}, o RiftWii não conseguiu conectar o cartão de memória. O jogo não pôde carregar nem salvar. Seus saves estão seguros. Envie um relatório em Configurações > Ajuda para que possamos corrigir o problema.",
+        "L'ultima volta che hai giocato a {1}, RiftWii non ha potuto collegare la Memory Card e il gioco non ha potuto caricare o salvare. I tuoi salvataggi sono al sicuro. Invia una segnalazione da Impostazioni > Aiuto per aiutarci a risolvere il problema."),
+    "This game can't use its memory card yet": (
+        "Este juego aún no puede usar su tarjeta de memoria", "このゲームはまだメモリーカードを使えません",
+        "Este jogo ainda não pode usar seu cartão de memória", "Questo gioco non può ancora usare la sua Memory Card"),
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.": (
+        "La última vez, RiftWii no pudo conectar la tarjeta de memoria a {1} y el juego no pudo guardar. Tus partidas están a salvo.",
+        "前回、RiftWiiは{1}にメモリーカードを接続できず、ゲームは保存できませんでした。セーブは残っています。",
+        "Da última vez, o RiftWii não conseguiu conectar o cartão de memória a {1} e o jogo não pôde salvar. Seus saves estão seguros.",
+        "L'ultima volta RiftWii non ha potuto collegare la Memory Card a {1} e il gioco non ha potuto salvare. I tuoi salvataggi sono al sicuro."),
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.": (
+        "La última vez que jugaste con una tarjeta de memoria en la SD, RiftWii no pudo conectarla. Tus partidas están a salvo. Envía un informe del problema.",
+        "前回SDカード上のメモリーカードで遊んだとき、RiftWiiはカードを接続できませんでした。セーブは残っています。問題を報告してください。",
+        "Na última vez que você jogou com um cartão de memória no SD, o RiftWii não conseguiu conectá-lo. Seus saves estão seguros. Envie um relatório do problema.",
+        "L'ultima volta che hai giocato con una Memory Card sulla scheda SD, RiftWii non è riuscito a collegarla. I tuoi salvataggi sono al sicuro. Invia una segnalazione."),
+})
+KO.update({
+    "A game couldn't use its memory card": "메모리 카드를 사용하지 못한 게임이 있습니다",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "지난번 {1} 플레이 중 RiftWii가 메모리 카드를 연결하지 못해 불러오거나 저장할 수 없었습니다. 카드의 세이브는 그대로 있습니다. 문제를 해결할 수 있도록 설정 > 도움말에서 신고해 주세요.",
+    "This game can't use its memory card yet": "이 게임은 아직 메모리 카드를 사용할 수 없습니다",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "지난번 RiftWii가 {1}에 메모리 카드를 연결하지 못해 게임에서 저장할 수 없었습니다. 기존 세이브는 그대로 있습니다.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "지난번에 SD 카드의 메모리 카드로 플레이할 때 RiftWii가 카드를 연결하지 못했습니다. 세이브는 그대로 있습니다. 문제를 신고해 주세요.",
+})
+FR.update({
+    "A game couldn't use its memory card": "Un jeu n’a pas pu utiliser sa carte mémoire",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "Lors de votre dernière partie de {1}, RiftWii n’a pas pu connecter la carte mémoire. Le jeu n’a donc pas pu charger ni sauvegarder. Vos sauvegardes sont intactes. Signalez le problème dans Paramètres > Aide pour que nous puissions le corriger.",
+    "This game can't use its memory card yet": "Ce jeu ne peut pas encore utiliser sa carte mémoire",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "La dernière fois, RiftWii n’a pas pu connecter la carte mémoire à {1} et le jeu n’a pas pu sauvegarder. Vos sauvegardes sont intactes.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "Lors de votre dernière partie avec une carte mémoire sur SD, RiftWii n’a pas pu la connecter. Vos sauvegardes sont intactes. Signalez le problème.",
 })
 
 

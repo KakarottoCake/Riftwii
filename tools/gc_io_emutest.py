@@ -43,8 +43,7 @@ FIELDS = (
     "read_length", "read_generation", "io_pending", "io_reply", "sd_requests", "cold",
     "stream", "stream_generation", "card", "beat_alarm", "drive_timing", "rvz",
     "card_rca", "ipc_sending", "bt", "gcad", "disc_id_offset", "read_drive_ticks",
-    "last_read_end", "reads", "read_tgc_watch", "tgc_count", "tgc_offset", "tgc_dol_start",
-    "tgc_dol_end", "disc_change", "di_regs", "leave_buf", "leave_fd",
+    "last_read_end", "reads", "read_tgc_watch", "tgc_count", "disc_change", "di_regs", "leave_buf", "leave_fd",
     "trace_buf", "xfb", "xfb_bytes", "crash_card", "restart_count", "exec_sector", "tgc_sector",
     "leave_since", "leave_hold", "leave_card_quiet", "leave_card_activity", "last_error",
     "io_buffers_idle", "io_stream_restart", "io_sp", "read_started", "read_addr", "read_offset",
@@ -53,9 +52,9 @@ FIELDS = (
 EXTRA_FIELDS = {
     # ipc, vec and request are 64, 32 and 64 bytes, one after another: the
     # 160 bytes the tests compare start at cold.ipc.
-    "cold": ("ipc", "vec", "request", "response", "crash_chain"),
+    "cold": ("ipc", "vec", "request", "response", "crash_chain", "tgc_offset", "tgc_dol_start", "tgc_dol_end"),
     "stream": ("buf", "buf_bytes", "playing", "start", "length", "pos", "fetched", "consumed", "refills"),
-    "card": ("image", "run_count", "runs", "dirty", "dirty_count", "activity", "seen_activity", "flushes",
+    "card": ("image", "bytes", "run_count", "runs", "dirty", "dirty_count", "activity", "seen_activity", "flushes",
              "flush_error"),
     "rvz": ("disc_bytes", "chunk_bytes", "group_count", "stored_buffer", "stored_bytes", "dctx_buffer",
             "dctx_bytes", "extent_count", "table_extent_count", "slots", "entry_sector",
@@ -72,6 +71,14 @@ EXTRA_FIELDS = {
 # struct gc_card's dirty map is a pointer to a bit per sector (gc_card.h),
 # loader-placed in MEM2. The tests give each card one at DIRTY_MAP.
 DIRTY_MAP = 0x900E0000
+CARD_RUNS = 0x900E1000
+
+
+def set_single_sector_card_run(machine, card):
+    machine.put_object(card, "card", "bytes", 512)
+    machine.put_object(card, "card", "run_count", 1)
+    machine.put_object(card, "card", "runs", CARD_RUNS)
+    machine.uc.mem_write(CARD_RUNS, struct.pack(">3I", 0, 300, 1))
 
 
 def mark_first_sector_dirty(machine, card):
@@ -671,7 +678,7 @@ def test_disk_id(layout):
         machine.put("tgc_count", 1)
         for name, value in {"tgc_offset": offset, "tgc_dol_start": offset,
                             "tgc_dol_end": offset + 0x100}.items():
-            machine.put(name, value)
+            machine.put_object(machine.cold, "cold", name, value)
         machine.call("gc_on_disk_id", machine.ctx, 0x80020000, CALLBACK)
         assert not machine.callbacks and machine.get("sd_requests") == 1
         machine.drain()
@@ -764,10 +771,10 @@ def test_card(layout):
     image = 0x90080000
     machine.put("card", card)
     machine.put("card_rca", 1)
-    for name, value in {"image": image, "run_count": 1, "dirty_count": 1,
+    for name, value in {"image": image, "dirty_count": 1,
                         "activity": 1, "seen_activity": 1}.items():
         machine.put_object(card, "card", name, value)
-    machine.uc.mem_write(card + layout["card.runs"], struct.pack(">3I", 0, 300, 1))
+    set_single_sector_card_run(machine, card)
     mark_first_sector_dirty(machine, card)
     machine.uc.mem_write(image, b"A" * 512)
 
@@ -798,9 +805,9 @@ def test_card_status_error(layout):
     card = 0x90040000
     image = 0x90080000
     machine.put("card_rca", 1)
-    for name, value in {"image": image, "run_count": 1, "dirty_count": 1}.items():
+    for name, value in {"image": image, "dirty_count": 1}.items():
         machine.put_object(card, "card", name, value)
-    machine.uc.mem_write(card + layout["card.runs"], struct.pack(">3I", 0, 300, 1))
+    set_single_sector_card_run(machine, card)
     mark_first_sector_dirty(machine, card)
     machine.uc.mem_write(image, b"S" * 512)
     machine.sd_status_result = -5
@@ -1202,8 +1209,7 @@ def test_forced_save_timeout(layout):
     prepare_stalled_leave(machine)
     card = machine.get("card")
     machine.put_object(card, "card", "image", 0x90080000)
-    machine.put_object(card, "card", "run_count", 1)
-    machine.uc.mem_write(card + layout["card.runs"], struct.pack(">3I", 0, 300, 1))
+    set_single_sector_card_run(machine, card)
     machine.uc.mem_write(0x90080000, b"S" * 512)
     machine.send_timeout_at = machine.ticks
     guarded = []
@@ -1232,9 +1238,9 @@ def prepare_returning_leave(machine, failed_save, card_saves=False):
     if failed_save or card_saves:
         card = 0x90040000
         machine.put("card", card)
-        for name, value in {"image": 0x90080000, "run_count": 1, "dirty_count": 1}.items():
+        for name, value in {"image": 0x90080000, "dirty_count": 1}.items():
             machine.put_object(card, "card", name, value)
-        machine.uc.mem_write(card + machine.layout["card.runs"], struct.pack(">3I", 0, 300, 1))
+        set_single_sector_card_run(machine, card)
         mark_first_sector_dirty(machine, card)
         machine.uc.mem_write(0x90080000, b"S" * 512)
         machine.sd_write_result = -5 if failed_save else 0

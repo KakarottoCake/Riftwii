@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "filedevice.hpp"
 #include "nandchannels.hpp"
 #include "riftwii/ctgplaunch.hpp"
 #include "riftwii/disc.hpp"
@@ -171,6 +172,8 @@ struct BootOptions {
     // root whenever the runtime is installed and the card is up after the
     // IOS reload; otherwise left off with a log line.
     bool file_device = true;
+    // Set by the game page when it launches selected Riivolution packs.
+    FileDeviceConfirmation confirm_file_device;
     // The native CTGP-R launch (wii/launch/ctgpr.hpp): the plan the loader
     // places right before the jump. Set, the launch carries nothing else of
     // RiftWii's into the game (no runtime, packs, codes, online server,
@@ -239,6 +242,10 @@ struct LaunchExtras {
     int aspect = -1;              // -1 the game's own, 0 4:3, 1 16:9 (gx_force_aspect)
     bool rumble_off = false;      // gx_rumble_off
     bool speaker_off = false;     // gx_speaker_off
+    bool gc_standin = false;   // GameCube controllers as Wii controllers (#587, runtime/rtgcwii.h)
+    bool gc_standin_nunchuk = false;  // ...as a Wii Remote + Nunchuk, else as Classic Controllers
+    bool gc_standin_sideways = false;  // ...as a sideways Wii Remote
+    bool gc_standin_pointing = false;  // ...as a pointing Wii Remote
     bool region_strings = false;  // the Region strings fix (gx_country_strings)
     bool pack_keeps_saves = false;  // a pack's <savegame> decides where the saves go
     // The launch that starts this game again after its own Reset (the HOME

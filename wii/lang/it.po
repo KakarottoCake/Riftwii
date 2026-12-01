@@ -1542,6 +1542,54 @@ msgstr "Disattivato: i telecomandi Wii non vibrano mai in questo gioco."
 msgid "Off: no sound from the Wii Remotes' speakers in this game."
 msgstr "Disattivato: nessun suono dagli altoparlanti dei telecomandi Wii in questo gioco."
 
+msgid "Controllers act as"
+msgstr "I controller fanno da"
+
+msgid "Classic"
+msgstr "Tradizionale"
+
+msgid "Controls from a pack: 'Controllers act as' is off."
+msgstr "Pacchetto con comandi: senza 'I controller fanno da'."
+
+msgid "Pack not checked: 'Controllers act as' is off."
+msgstr "Pacchetto non letto: senza 'I controller fanno da'."
+
+msgid "Sideways"
+msgstr "Di lato"
+
+msgid "Pointing"
+msgstr "Puntamento"
+
+msgid "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one."
+msgstr "Ogni controller GameCube gioca come un controller tradizionale (la porta 1 come il telecomando Wii 1 e così via), nei giochi che lo supportano."
+
+msgid "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it."
+msgstr "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."
+
+msgid "A code build doesn't use it."
+msgstr "Una build di codice non lo usa."
+
+msgid "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only."
+msgstr "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro, a meno che un pacchetto attivo chieda un controller Wii. Le altre scelte li fanno giocare come uno di questi. Per ora vale solo per i controller GameCube."
+
+msgid "Wii Remote + Nunchuk"
+msgstr "Telecomando Wii + Nunchuk"
+
+msgid "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer."
+msgstr "Ogni controller GameCube gioca come un telecomando Wii con Nunchuk (la porta 1 come il telecomando Wii 1 e così via): X lo scuote, la levetta C muove il puntatore."
+
+msgid "Sideways Wii Remote"
+msgstr "Telecomando Wii in orizzontale"
+
+msgid "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it."
+msgstr "Ogni controller GameCube gioca come un telecomando Wii tenuto in orizzontale (la porta 1 come il telecomando Wii 1 e così via): A è il 2, B è l'1, la levetta di controllo è la sua croce direzionale, la levetta C lo inclina o mira, un tocco di L mostra o nasconde il puntatore, R lo scuote."
+
+msgid "Pointing Wii Remote"
+msgstr "Telecomando Wii puntato"
+
+msgid "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it."
+msgstr "Ogni controller GameCube gioca come un telecomando Wii puntato verso lo schermo (la porta 1 come il telecomando Wii 1 e così via): la levetta di controllo muove il puntatore, X è l'1, Y è il 2, la levetta C lo inclina, R lo scuote."
+
 msgid "For a game from another region (an import): the game sees its own region's country names where it looks for the console's."
 msgstr "Per un gioco di un'altra regione (d'importazione): il gioco vede i nomi dei paesi della sua regione dove cerca quelli della console."
 
@@ -3366,6 +3414,375 @@ msgstr "Penso che i tuoi figli indovineranno questo codice. Vuoi davvero usarlo?
 msgid "If your kid is a hacker, they're going to guess the passcode correctly. Are you sure you want to use it?"
 msgstr "Se tuo figlio è un hacker, indovinerà questo codice. Vuoi davvero usarlo?"
 
+msgid "1 setting"
+msgstr "1 impostazione"
+
+msgid "{1} settings"
+msgstr "{1} impostazioni"
+
+msgid "12-hour or 24-hour time."
+msgstr "Orario a 12 o a 24 ore."
+
+msgid "A short tour of RiftWii."
+msgstr "Un breve giro di RiftWii."
+
+msgid "A white box behind channel banners."
+msgstr "Un riquadro bianco dietro i banner dei canali."
+
+msgid "After a restart"
+msgstr "Dopo il riavvio"
+
+msgid "Blinks the disc slot while a game loads."
+msgstr "La fessura del disco lampeggia mentre un gioco si carica."
+
+msgid "Checks that the Wii is online."
+msgstr "Controlla che la Wii sia online."
+
+msgid "Copies GameCube saves before each game starts."
+msgstr "Copia i salvataggi GameCube prima che parta ogni gioco."
+
+msgid "Copies a Wii disc to your USB drive or SD card."
+msgstr "Copia un disco Wii sull'unità USB o sulla scheda SD."
+
+msgid "Copies network packs again on the next launch."
+msgstr "Ricopia i pacchetti di rete al prossimo avvio."
+
+msgid "Copy controller layouts from Nintendont."
+msgstr "Copia le configurazioni dei controller da Nintendont."
+
+msgid "Copy your saves over from Nintendont."
+msgstr "Copia i tuoi salvataggi da Nintendont."
+
+msgid "Counts the games you play, for Recently played."
+msgstr "Conta i giochi a cui giochi, per Giocati di recente."
+
+msgid "Default options for installed emulators."
+msgstr "Opzioni predefinite degli emulatori installati."
+
+msgid "Download themes made by the community."
+msgstr "Scarica temi creati dalla comunità."
+
+msgid "Downloads covers Home doesn't have yet."
+msgstr "Scarica le copertine che la Home non ha ancora."
+
+msgid "Downloads covers for emulator games."
+msgstr "Scarica le copertine dei giochi per emulatori."
+
+msgid "Downloads the newest game names."
+msgstr "Scarica i nomi dei giochi più recenti."
+
+msgid "Draws the menu for a 4:3 or a 16:9 TV."
+msgstr "Disegna il menu per una TV 4:3 o 16:9."
+
+msgid "Extra covers from SteamGridDB."
+msgstr "Copertine extra da SteamGridDB."
+
+msgid "Finds mod packs shared from a PC."
+msgstr "Trova i pacchetti di mod condivisi da un PC."
+
+msgid "Fix worn sticks and triggers."
+msgstr "Correggi levette e grilletti usurati."
+
+msgid "GameCube controllers through a USB adapter."
+msgstr "Controller GameCube tramite un adattatore USB."
+
+msgid "Homebrew apps, checked by the RiftWii team."
+msgstr "App homebrew controllate dal team di RiftWii."
+
+msgid "How games look on Home."
+msgstr "Come appaiono i giochi nella Home."
+
+msgid "How loud the menu's clicks are."
+msgstr "Il volume dei clic del menu."
+
+msgid "How round the Channels view's tiles are."
+msgstr "Quanto sono arrotondati i riquadri della vista Canali."
+
+msgid "How to set up a USB drive."
+msgstr "Come preparare un'unità USB."
+
+msgid "How wide the game's picture is drawn."
+msgstr "La larghezza con cui viene disegnata l'immagine del gioco."
+
+msgid "Install WADs, or copy saves and Miis."
+msgstr "Installa WAD o copia salvataggi e Mii."
+
+msgid "Keeps the music playing while a game starts."
+msgstr "Continua la musica mentre parte un gioco."
+
+msgid "Lets GameCube controllers rumble."
+msgstr "Permette ai controller GameCube di vibrare."
+
+msgid "Lets RiftWii download names, covers and updates."
+msgstr "Permette a RiftWii di scaricare nomi, copertine e aggiornamenti."
+
+msgid "Lets Wii Remotes rumble."
+msgstr "Permette ai Wii Remote di vibrare."
+
+msgid "Lists the Wii's own channels on Home too."
+msgstr "Mostra anche i canali della Wii nella Home."
+
+msgid "Lock games by age rating with a PIN."
+msgstr "Blocca i giochi per età con un PIN."
+
+msgid "Looks for a newer RiftWii."
+msgstr "Cerca una versione più recente di RiftWii."
+
+msgid "Makes games use 4:3 or widescreen."
+msgstr "Fa usare ai giochi il 4:3 o il formato largo."
+
+msgid "More folders to look for games in."
+msgstr "Altre cartelle in cui cercare giochi."
+
+msgid "Next game"
+msgstr "Prossimo gioco"
+
+msgid "No d2x cIOS was found."
+msgstr "Nessun cIOS d2x trovato."
+
+msgid "No settings match \"{1}\"."
+msgstr "Nessuna impostazione corrisponde a \"{1}\"."
+
+msgid "Plays a game's banner music on its page."
+msgstr "Riproduce la musica del banner di un gioco nella sua pagina."
+
+msgid "Plays music while the menu is open."
+msgstr "Riproduce musica mentre il menu è aperto."
+
+msgid "Puts every setting back as it came."
+msgstr "Riporta ogni impostazione com'era all'inizio."
+
+msgid "Reads your drives again."
+msgstr "Rilegge le tue unità."
+
+msgid "Removes black bars at the picture's edges."
+msgstr "Rimuove le bande nere ai bordi dell'immagine."
+
+msgid "Removes your SteamGridDB key."
+msgstr "Rimuove la tua chiave SteamGridDB."
+
+msgid "Search settings"
+msgstr "Cerca impostazioni"
+
+msgid "See what your USB controllers are pressing."
+msgstr "Guarda cosa premono i tuoi controller USB."
+
+msgid "Sends RiftWii's log to a USB Gecko."
+msgstr "Invia il registro di RiftWii a un USB Gecko."
+
+msgid "Sends a report to help fix a problem."
+msgstr "Invia una segnalazione per aiutare a risolvere un problema."
+
+msgid "Settings for experienced players."
+msgstr "Impostazioni per giocatori esperti."
+
+msgid "Show advanced settings"
+msgstr "Mostra impostazioni avanzate"
+
+msgid "Shows the disc drive on Home."
+msgstr "Mostra l'unità disco nella Home."
+
+msgid "Shows the edges of the next and previous pages."
+msgstr "Mostra i bordi della pagina precedente e successiva."
+
+msgid "Shows the game's disc on its page."
+msgstr "Mostra il disco del gioco nella sua pagina."
+
+msgid "Shows the games you hid from Home."
+msgstr "Mostra i giochi che hai nascosto dalla Home."
+
+msgid "Shows the settings most players never need: system software (cIOS), the copy of the Wii's memory, debugging and network packs. Settings' search always finds them."
+msgstr "Mostra le impostazioni che quasi nessuno usa: software di sistema (cIOS), la copia della memoria della Wii, il debug e i pacchetti di rete. La ricerca delle Impostazioni le trova sempre."
+
+msgid "Shows your RiiTag."
+msgstr "Mostra il tuo RiiTag."
+
+msgid "Shrinks the menu if your TV cuts off its edges."
+msgstr "Rimpicciolisce il menu se la TV ne taglia i bordi."
+
+msgid "Smaller tiles with more room between them."
+msgstr "Riquadri più piccoli con più spazio tra loro."
+
+msgid "Softens the picture to hide flicker."
+msgstr "Ammorbidisce l'immagine per nascondere lo sfarfallio."
+
+msgid "Some USB partitions could not be read."
+msgstr "Alcune partizioni USB non sono state lette."
+
+msgid "Start RiftWii from the Wii Menu."
+msgstr "Avvia RiftWii dal Menu Wii."
+
+msgid "Starts games with the WiiRD debugger."
+msgstr "Avvia i giochi con il debugger WiiRD."
+
+msgid "Starts your last game after a short countdown."
+msgstr "Avvia il tuo ultimo gioco dopo un breve conto alla rovescia."
+
+msgid "Take pictures while you play."
+msgstr "Scatta foto mentre giochi."
+
+msgid "Test switches are turning parts of RiftWii off."
+msgstr "Degli interruttori di prova stanno spegnendo parti di RiftWii."
+
+msgid "The TV signal games use: 60 Hz, 50 Hz, 480p or 240p."
+msgstr "Il segnale TV dei giochi: 60 Hz, 50 Hz, 480p o 240p."
+
+msgid "The language games are told to use."
+msgstr "La lingua che viene indicata ai giochi."
+
+msgid "The language the menu is written in."
+msgstr "La lingua in cui è scritto il menu."
+
+msgid "The letters the menu is written in."
+msgstr "I caratteri con cui è scritto il menu."
+
+msgid "The menu's colors, pictures and sounds."
+msgstr "I colori, le immagini e i suoni del menu."
+
+msgid "The online service that replaces Nintendo's."
+msgstr "Il servizio online che sostituisce quello di Nintendo."
+
+msgid "The order games are listed in."
+msgstr "L'ordine in cui sono elencati i giochi."
+
+msgid "The system software games run under."
+msgstr "Il software di sistema con cui girano i giochi."
+
+msgid "The system software the menu runs under."
+msgstr "Il software di sistema con cui gira il menu."
+
+msgid "Use USB controllers, keyboards and mice."
+msgstr "Usa controller, tastiere e mouse USB."
+
+msgid "Uses this Wii's own menu music."
+msgstr "Usa la musica del menu di questa Wii."
+
+msgid "Uses this Wii's own menu sounds."
+msgstr "Usa i suoni del menu di questa Wii."
+
+msgid "What changed in this version."
+msgstr "Cosa è cambiato in questa versione."
+
+msgid "What the copy of the Wii's memory keeps."
+msgstr "Cosa tiene la copia della memoria della Wii."
+
+msgid "What you see while a game starts."
+msgstr "Cosa vedi mentre parte un gioco."
+
+msgid "Where Wii games keep their saves."
+msgstr "Dove i giochi Wii tengono i salvataggi."
+
+msgid "Where you go when you quit a game."
+msgstr "Dove vai quando esci da un gioco."
+
+msgid "Whether games are looked for on the SD card."
+msgstr "Se cercare i giochi sulla scheda SD."
+
+msgid "Which buttons take you out of a game."
+msgstr "Quali pulsanti ti fanno uscire da un gioco."
+
+msgid "Which drive holds the copy of the Wii's memory."
+msgstr "Quale unità tiene la copia della memoria della Wii."
+
+msgid "Which games Home shows."
+msgstr "Quali giochi mostra la Home."
+
+msgid "Which memory card GameCube games use."
+msgstr "Quale memory card usano i giochi GameCube."
+
+msgid "Which page Home opens on."
+msgstr "Su quale pagina si apre la Home."
+
+msgid "Which song the menu plays."
+msgstr "Quale brano suona il menu."
+
+msgid "Who made RiftWii's parts, and its license."
+msgstr "Chi ha creato le parti di RiftWii e la sua licenza."
+
+msgid "Your SteamGridDB key."
+msgstr "La tua chiave SteamGridDB."
+
+msgid "The TV signal this game uses."
+msgstr "Il segnale TV usato da questo gioco."
+
+msgid "A picture for a game from another region."
+msgstr "Immagine per un gioco di un'altra regione."
+
+msgid "Makes this game use 4:3 or widescreen."
+msgstr "Fa usare a questo gioco il 4:3 o il panoramico."
+
+msgid "Lets the Wii Remotes rumble in this game."
+msgstr "Fa vibrare i telecomandi Wii in questo gioco."
+
+msgid "Sound from the Wii Remotes' speakers."
+msgstr "Suono dagli altoparlanti dei telecomandi Wii."
+
+msgid "GameCube controllers as a Wii controller in this game."
+msgstr "I controller GameCube come un controller Wii in questo gioco."
+
+msgid "Country names for a game from another region."
+msgstr "Nomi dei paesi per un gioco di un'altra regione."
+
+msgid "The language this game is told to use."
+msgstr "La lingua comunicata a questo gioco."
+
+msgid "The system software this game runs under."
+msgstr "Il software di sistema con cui gira questo gioco."
+
+msgid "Which copy of the Wii's memory starts it."
+msgstr "Quale copia della memoria della Wii lo avvia."
+
+msgid "Downloads this game's box art now."
+msgstr "Scarica ora la copertina di questo gioco."
+
+msgid "Some games have a second GameTDB cover."
+msgstr "Alcuni giochi hanno una seconda copertina su GameTDB."
+
+msgid "Pick any of GameTDB's covers."
+msgstr "Scegli una delle copertine di GameTDB."
+
+msgid "Where this tile's cover and About page come from."
+msgstr "Da dove vengono copertina e pagina Info di questo riquadro."
+
+msgid "How fast the game's disc is read."
+msgstr "Quanto velocemente si legge il disco del gioco."
+
+msgid "Which memory card this game uses."
+msgstr "Quale scheda di memoria usa questo gioco."
+
+msgid "480p, 240p or the game's own picture."
+msgstr "480p, 240p o l'immagine originale del gioco."
+
+msgid "Fills a widescreen TV with the game world."
+msgstr "Riempie una TV panoramica con il mondo del gioco."
+
+msgid "60 Hz plays smoother on a TV that takes it."
+msgstr "A 60 Hz è più fluido su una TV che lo supporta."
+
+msgid "Makes a quiet game louder."
+msgstr "Alza il volume di un gioco troppo basso."
+
+msgid "The language this game plays in."
+msgstr "La lingua in cui si gioca questo gioco."
+
+msgid "Which buttons act as the GameCube controller's."
+msgstr "Quali tasti fanno da controller GameCube."
+
+msgid "What RiftWii's extras take from the game."
+msgstr "Quanto gli extra di RiftWii tolgono al gioco."
+
+msgid "Puts this game's options back to Settings."
+msgstr "Riporta le opzioni di questo gioco a quelle delle Impostazioni."
+
+msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
+msgstr "Mostra le opzioni che quasi nessuno usa: il cIOS, le correzioni di regione e la velocità di caricamento. Quelle che hai cambiato si vedono sempre."
+
+msgid "GameCube controllers play Wii games"
+msgstr "I controller GameCube giocano ai giochi Wii"
+
+msgid "Options > Controllers act as"
+msgstr "Opzioni > I controller fanno da"
+
 msgid "Channel background"
 msgstr "Sfondo dei canali"
 
@@ -3780,6 +4197,36 @@ msgstr "Impossibile leggere i dati {1}."
 msgid "RiftWii could not read this partition as FAT32, NTFS or WBFS."
 msgstr "RiftWii non ha potuto leggere questa partizione come FAT32, NTFS o WBFS."
 
+msgid "This pack can't save to the SD card"
+msgstr "Il pacchetto non può salvare sulla SD"
+
+msgid "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe."
+msgstr "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."
+
+msgid "RiftWii couldn't connect the pack's program to the SD card."
+msgstr "RiftWii non è riuscito a collegare il programma del pacchetto alla scheda SD."
+
+msgid "The selected code mod uses the SD card directly."
+msgstr "La mod di codici selezionata usa direttamente la scheda SD."
+
+msgid "RiftWii couldn't open the SD card for the game."
+msgstr "RiftWii non è riuscito ad aprire la scheda SD per il gioco."
+
+msgid "RiftWii couldn't find the SD card's main folder."
+msgstr "RiftWii non ha trovato la cartella principale della scheda SD."
+
+msgid "RiftWii couldn't find how this game opens files."
+msgstr "RiftWii non è riuscito a capire come questo gioco apre i file."
+
+msgid "The game is missing some functions needed for SD card access."
+msgstr "Al gioco mancano alcune funzioni per accedere alla scheda SD."
+
+msgid "RiftWii couldn't connect one of the game's file functions to the SD card."
+msgstr "RiftWii non è riuscito a collegare una funzione del gioco per i file alla scheda SD."
+
+msgid "A test switch turned off SD card access for packs."
+msgstr "Un'opzione di prova ha disattivato l'accesso dei pacchetti alla scheda SD."
+
 msgid "Memory card could not be read"
 msgstr "Impossibile leggere la scheda di memoria"
 
@@ -4142,24 +4589,6 @@ msgstr "Premi un tasto qualsiasi per vedere cosa sta facendo RiftWii."
 
 msgid "Game's box: the game's box while it starts; press any button to see what RiftWii is doing. Log: every step, line by line. A launch that fails always shows the log."
 msgstr "Confezione del gioco: la confezione del gioco mentre si avvia; premi un tasto qualsiasi per vedere cosa sta facendo RiftWii. Registro: ogni passo, riga per riga. Se l'avvio non riesce, il registro appare sempre."
-
-msgid "Get more themes works again"
-msgstr "Scarica altri temi funziona di nuovo"
-
-msgid "A only presses what the pointer is on"
-msgstr "A preme solo ciò che indica il puntatore"
-
-msgid "Themes can draw the back of the box"
-msgstr "I temi possono disegnare il retro della custodia"
-
-msgid "The menu no longer freezes with big themes"
-msgstr "Il menu non si blocca più con i temi grandi"
-
-msgid "Emulated NAND games go back to RiftWii"
-msgstr "I giochi con NAND emulata tornano a RiftWii"
-
-msgid "The GameCube pointer hides when unplugged"
-msgstr "Il puntatore GameCube sparisce se scollegato"
 
 msgid "Manage game"
 msgstr "Gestisci gioco"
@@ -5198,3 +5627,18 @@ msgstr "Layout e ordine"
 
 msgid "Home order: {1}"
 msgstr "Ordine della Home: {1}"
+
+msgid "A game couldn't use its memory card"
+msgstr "Un gioco non ha potuto usare la sua Memory Card"
+
+msgid "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed."
+msgstr "L'ultima volta che hai giocato a {1}, RiftWii non ha potuto collegare la Memory Card e il gioco non ha potuto caricare o salvare. I tuoi salvataggi sono al sicuro. Invia una segnalazione da Impostazioni > Aiuto per aiutarci a risolvere il problema."
+
+msgid "This game can't use its memory card yet"
+msgstr "Questo gioco non può ancora usare la sua Memory Card"
+
+msgid "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe."
+msgstr "L'ultima volta RiftWii non ha potuto collegare la Memory Card a {1} e il gioco non ha potuto salvare. I tuoi salvataggi sono al sicuro."
+
+msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
+msgstr "L'ultima volta che hai giocato con una Memory Card sulla scheda SD, RiftWii non è riuscito a collegarla. I tuoi salvataggi sono al sicuro. Invia una segnalazione."

@@ -10,6 +10,7 @@
 #include "riftwii/emulatorbanner.hpp"
 #include "riftwii/homebrewmatch.hpp"
 #include "riftwii/http.hpp"
+#include "riftwii/jsonreader.hpp"
 
 namespace riftwii {
 namespace {
@@ -24,6 +25,33 @@ int hex_digit(char c) {
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
+}
+
+bool json_digit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+// Read one number without converting it. The caller checks what follows it.
+bool read_json_number(std::string_view text, std::size_t& at) {
+    const auto take = [&](char c) {
+        if (at == text.size() || text[at] != c) return false;
+        ++at;
+        return true;
+    };
+    const auto take_digits = [&]() {
+        const auto start = at;
+        while (at < text.size() && json_digit(text[at])) ++at;
+        return at != start;
+    };
+
+    take('-');
+    if (!take('0') && !take_digits()) return false;
+    if (take('.') && !take_digits()) return false;
+    if (take('e') || take('E')) {
+        if (!take('+')) take('-');
+        if (!take_digits()) return false;
+    }
+    return true;
 }
 
 bool decode_link(std::string_view link, std::string& name) {
@@ -247,24 +275,6 @@ private:
         }
         return true;
     }
-    bool number() {
-        take('-');
-        if (!take('0')) {
-            if (at_ == text_.size() || text_[at_] < '1' || text_[at_] > '9') return false;
-            while (at_ < text_.size() && text_[at_] >= '0' && text_[at_] <= '9') ++at_;
-        }
-        const auto digits_after = [&]() {
-            const auto start = at_;
-            while (at_ < text_.size() && text_[at_] >= '0' && text_[at_] <= '9') ++at_;
-            return at_ != start;
-        };
-        if (take('.') && !digits_after()) return false;
-        if (take('e') || take('E')) {
-            if (!take('+')) take('-');
-            if (!digits_after()) return false;
-        }
-        return true;
-    }
     bool value(unsigned depth) {
         if (depth > 16 || ++tokens_ > 32768) return false;
         space();
@@ -296,7 +306,7 @@ private:
                 return true;
             }
         }
-        return number();
+        return read_json_number(text_, at_);
     }
     std::string_view text_;
     std::size_t at_ = 0;
@@ -373,6 +383,276 @@ std::string libretro_cover_url(const std::string& system, const std::string& nam
     return "https://thumbnails.libretro.com/" + url_encode(system) + "/Named_Boxarts/" + url_encode(name);
 }
 
+std::string libretro_mirror_repo(const std::string& system) {
+    if (!emulator_art_component(system) || system.size() > 64) return "";
+    std::string repo = system;
+    for (char& c : repo) {
+        const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                           c == '-' || c == '_' || c == '.';
+        if (c == ' ') c = '_';
+        else if (!plain) return "";  // GitHub repository names hold nothing else
+    }
+    return repo;
+}
+
+std::string libretro_mirror_url(const std::string& system, const std::string& name, bool titles) {
+    const std::string repo = libretro_mirror_repo(system);
+    if (repo.empty() || !png_name(name)) return "";
+    return "https://raw.githubusercontent.com/libretro-thumbnails/" + repo + "/master/" +
+           (titles ? "Named_Titles/" : "Named_Boxarts/") + url_encode(name);
+}
+
+std::string libretro_mirror_list_url(const std::string& system, bool titles) {
+    const std::string repo = libretro_mirror_repo(system);
+    if (repo.empty()) return "";
+    return "https://api.github.com/repos/libretro-thumbnails/" + repo + "/git/trees/master:" +
+           (titles ? "Named_Titles" : "Named_Boxarts");
+}
+
+namespace {
+constexpr std::size_t kMirrorStringMax = 2048;
+constexpr std::size_t kMirrorDepthMax = 16;
+
+void append_utf8(std::string& out, unsigned code) {
+    if (code < 0x80) {
+        out += static_cast<char>(code);
+        return;
+    }
+    if (code >= 0x10000) out += static_cast<char>(0xF0 | (code >> 18));
+    if (code >= 0x800) out += static_cast<char>((code >= 0x10000 ? 0x80 : 0xE0) | ((code >> 12) & 63));
+    out += static_cast<char>((code >= 0x800 ? 0x80 : 0xC0) | ((code >> 6) & 63));
+    out += static_cast<char>(0x80 | (code & 63));
+}
+
+bool json_space(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; }
+bool scalar_char(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '-' || c == '+' || c == '.' || c == 'E';
+}
+}  // namespace
+
+bool LibretroMirrorListReader::string_char(char c) {
+    if (unicode_digits_ > 0) {
+        const int digit = hex_digit(c);
+        if (digit < 0) return false;
+        unicode_ = unicode_ * 16 + static_cast<unsigned>(digit);
+        if (--unicode_digits_ > 0) return true;
+        const unsigned code = unicode_;
+        if (high_surrogate_) {
+            if (code < 0xDC00 || code > 0xDFFF) return false;
+            append_utf8(text_, 0x10000 + ((high_surrogate_ - 0xD800) << 10) + code - 0xDC00);
+            high_surrogate_ = 0;
+        } else if (code >= 0xD800 && code <= 0xDBFF) {
+            high_surrogate_ = code;  // its low half must follow at once
+        } else if (code >= 0xDC00 && code <= 0xDFFF) {
+            return false;
+        } else {
+            append_utf8(text_, code);
+        }
+        return text_.size() <= kMirrorStringMax;
+    }
+    if (escape_) {
+        escape_ = false;
+        if (c == 'u') {
+            unicode_digits_ = 4;
+            unicode_ = 0;
+            return true;
+        }
+        if (high_surrogate_) return false;
+        const char* plain = "\"\\/bfnrt";
+        const char* meant = "\"\\/\b\f\n\r\t";
+        const char* at = std::char_traits<char>::find(plain, 8, c);
+        if (!at) return false;
+        text_ += meant[at - plain];
+        return text_.size() <= kMirrorStringMax;
+    }
+    if (high_surrogate_ && c != '\\') return false;
+    if (c == '\\') {
+        escape_ = true;
+        return true;
+    }
+    if (c == '"') {
+        // The completed string may contain UTF-8 assembled across chunks.
+        if (!utf8_ok(text_)) return false;
+        in_string_ = false;
+        if (!string_is_key_) return value_done(true, text_);
+        if (stack_.size() == 1) {
+            // A second file list would be merged into the first one, so a
+            // listing that repeats "tree" is refused like a repeated
+            // "truncated" (DeepSeek on #659).
+            if (text_ == "tree") {
+                if (saw_tree_) return false;
+                saw_tree_ = true;
+            }
+            top_key_ = text_;
+        }
+        else if (in_tree_entry()) entry_key_ = text_;
+        expect_ = Expect::Colon;
+        return true;
+    }
+    if (static_cast<unsigned char>(c) < 32) return false;
+    text_ += c;
+    return text_.size() <= kMirrorStringMax;
+}
+
+bool LibretroMirrorListReader::value_done(bool is_string, const std::string& text) {
+    if (stack_.size() == 1 && top_key_ == "truncated") {
+        if (saw_truncated_) return false;
+        saw_truncated_ = true;
+        // Anything but a plain false counts as cut short.
+        truncated_ = is_string || text != "false";
+    } else if (in_tree_entry() && is_string) {
+        if (entry_key_ == "path") path_ = text;
+        else if (entry_key_ == "type") type_ = text;
+    }
+    expect_ = stack_.empty() ? Expect::Done : Expect::CommaOrEnd;
+    return true;
+}
+
+bool LibretroMirrorListReader::close(char bracket) {
+    if (stack_.empty() || stack_.back() != (bracket == '}' ? '{' : '[')) return false;
+    if (bracket == '}' && in_tree_entry()) {
+        // A blob is a file or a link to one; a "tree" entry is a folder.
+        if (type_ == "blob" && png_name(path_)) {
+            if (names_.size() >= kEmulatorIndexNamesMax || !try_push_back(names_, path_)) return false;
+        }
+        path_.clear();
+        type_.clear();
+    }
+    stack_.pop_back();
+    return value_done(false, "");
+}
+
+bool LibretroMirrorListReader::scalar_done() {
+    in_scalar_ = false;
+    const bool literal = text_ == "true" || text_ == "false" || text_ == "null";
+    std::size_t end = 0;
+    const bool number = !literal && read_json_number(text_, end) && end == text_.size();
+    return (literal || number) && value_done(false, text_);
+}
+
+bool LibretroMirrorListReader::feed(const char* data, std::size_t size) {
+    if (failed_) return false;
+    if (size > kEmulatorMirrorListMax - bytes_) {
+        failed_ = true;
+        return false;
+    }
+    bytes_ += size;
+    for (std::size_t i = 0; i < size; ++i) {
+        const char c = data[i];
+        bool ok = true;
+        if (in_string_) {
+            ok = string_char(c);
+        } else {
+            if (in_scalar_) {
+                if (scalar_char(c)) {
+                    text_ += c;
+                    if (text_.size() > 32) ok = false;
+                    if (!ok) {
+                        failed_ = true;
+                        return false;
+                    }
+                    continue;
+                }
+                if (!scalar_done()) {
+                    failed_ = true;
+                    return false;
+                }
+            }
+            if (json_space(c)) continue;
+            switch (expect_) {
+                case Expect::Value:
+                case Expect::ValueOrEnd:
+                    if (c == '{' || c == '[') {
+                        if (stack_.size() >= kMirrorDepthMax) ok = false;
+                        stack_ += c;
+                        if (c == '{' && in_tree_entry()) entry_key_.clear();
+                        expect_ = c == '{' ? Expect::KeyOrEnd : Expect::ValueOrEnd;
+                    } else if (c == '"') {
+                        in_string_ = true;
+                        string_is_key_ = false;
+                        text_.clear();
+                    } else if (c == ']' && expect_ == Expect::ValueOrEnd) {
+                        ok = close(c);
+                    } else if (c == '-' || (c >= '0' && c <= '9') || c == 't' || c == 'f' || c == 'n') {
+                        in_scalar_ = true;
+                        text_.assign(1, c);
+                    } else {
+                        ok = false;
+                    }
+                    break;
+                case Expect::KeyOrEnd:
+                case Expect::Key:
+                    if (c == '"') {
+                        in_string_ = true;
+                        string_is_key_ = true;
+                        text_.clear();
+                    } else if (c == '}' && expect_ == Expect::KeyOrEnd) {
+                        ok = close(c);
+                    } else {
+                        ok = false;
+                    }
+                    break;
+                case Expect::Colon:
+                    ok = c == ':';
+                    expect_ = Expect::Value;
+                    break;
+                case Expect::CommaOrEnd:
+                    if (c == ',') expect_ = stack_.back() == '{' ? Expect::Key : Expect::Value;
+                    else if (c == '}' || c == ']') ok = close(c);
+                    else ok = false;
+                    break;
+                case Expect::Done:
+                    ok = false;  // only white space may follow the listing
+                    break;
+            }
+        }
+        if (!ok) {
+            failed_ = true;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool LibretroMirrorListReader::finish(std::vector<std::string>& names) {
+    if (!failed_ && in_scalar_ && !scalar_done()) failed_ = true;
+    // GitHub cuts a very large listing short and says so; half a list would
+    // pass most games over as missing, so it is not used at all.
+    if (failed_ || in_string_ || expect_ != Expect::Done || !saw_truncated_ || truncated_ || names_.empty())
+        return false;
+    std::sort(names_.begin(), names_.end());
+    names_.erase(std::unique(names_.begin(), names_.end()), names_.end());
+    names = std::move(names_);
+    names_.clear();
+    return true;
+}
+
+bool parse_libretro_mirror_list(std::string_view json, std::vector<std::string>& names) {
+    names.clear();
+    LibretroMirrorListReader reader;
+    return reader.feed(json.data(), json.size()) && reader.finish(names);
+}
+
+ArtAnswer libretro_answer(ArtAnswer own, ArtAnswer mirror, bool list_from_mirror) {
+    if (own == ArtAnswer::Found || mirror == ArtAnswer::Found) return ArtAnswer::Found;
+    return list_from_mirror ? mirror : own;
+}
+
+bool libretro_mirror_link(const std::vector<std::uint8_t>& body, std::string& target) {
+    target.clear();
+    static constexpr std::uint8_t kPngSignature[] = {0x89, 'P', 'N', 'G'};
+    if (body.empty() || body.size() > kEmulatorArtNameMax + 1) return false;
+    if (body.size() >= sizeof(kPngSignature) && std::equal(kPngSignature, kPngSignature + 4, body.begin()))
+        return false;
+    std::string name(body.begin(), body.end());
+    if (name.back() == '\n') name.pop_back();
+    // emulator_art_component refuses slashes and control characters, so the
+    // link can only name another picture in the same folder.
+    if (!png_name(name)) return false;
+    target = std::move(name);
+    return true;
+}
+
 bool parse_libretro_index(const std::string& html, std::vector<std::string>& names) {
     names.clear();
     if (html.size() > kEmulatorIndexMax) return false;
@@ -403,7 +683,7 @@ bool serialize_emulator_index(const std::vector<std::string>& names, std::string
     if (names.empty() || names.size() > kEmulatorIndexNamesMax) return false;
     std::string ready = "RIFTWII-EMULATOR-INDEX-1\n";
     for (const auto& name : names) {
-        if (!png_name(name) || name.size() + 1 > kEmulatorIndexMax - ready.size() ||
+        if (!png_name(name) || name.size() + 1 > kEmulatorIndexCacheMax - ready.size() ||
             !try_append(ready, name.data(), name.size()) || !try_append(ready, "\n", 1)) return false;
     }
     text = std::move(ready);
@@ -413,7 +693,7 @@ bool serialize_emulator_index(const std::vector<std::string>& names, std::string
 bool parse_emulator_index(const std::string& text, std::vector<std::string>& names) {
     names.clear();
     constexpr std::string_view header = "RIFTWII-EMULATOR-INDEX-1\n";
-    if (text.size() > kEmulatorIndexMax || text.compare(0, header.size(), header) != 0) return false;
+    if (text.size() > kEmulatorIndexCacheMax || text.compare(0, header.size(), header) != 0) return false;
     std::vector<std::string> ready;
     std::size_t at = header.size();
     while (at < text.size()) {
@@ -466,15 +746,23 @@ std::string match_emulator_cover(const std::string& game, const std::vector<std:
     return best;
 }
 
-std::string emulator_art_miss(const std::string& source, std::int64_t now) {
-    if (source.empty() || source.size() > 128 || source.find_first_of("\r\n\0", 0, 3) != std::string::npos || now <= 0) return "";
-    return "RIFTWII-ART-MISS-1\n" + source + "\n" + std::to_string(now) + "\n";
+static const char* miss_header(EmulatorArtMissSource source) {
+    // Older libretro misses predate the GitHub lookup. SteamGridDB still
+    // accepts the records it already wrote.
+    return source == EmulatorArtMissSource::Libretro ? "RIFTWII-ART-MISS-2\n" : "RIFTWII-ART-MISS-1\n";
 }
 
-bool emulator_art_miss_fresh(const std::string& text, const std::string& source, std::int64_t now) {
-    if (text.size() > 256 || source.empty() || source.size() > 128 ||
-        source.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
-    const std::string prefix = "RIFTWII-ART-MISS-1\n" + source + "\n";
+std::string emulator_art_miss(EmulatorArtMissSource source, const std::string& identity, std::int64_t now) {
+    if (identity.empty() || identity.size() > 128 ||
+        identity.find_first_of("\r\n\0", 0, 3) != std::string::npos || now <= 0) return "";
+    return miss_header(source) + identity + "\n" + std::to_string(now) + "\n";
+}
+
+bool emulator_art_miss_fresh(const std::string& text, EmulatorArtMissSource source,
+                             const std::string& identity, std::int64_t now) {
+    if (text.size() > 256 || identity.empty() || identity.size() > 128 ||
+        identity.find_first_of("\r\n\0", 0, 3) != std::string::npos) return false;
+    const std::string prefix = miss_header(source) + identity + "\n";
     if (text.compare(0, prefix.size(), prefix) != 0 || text.empty() || text.back() != '\n') return false;
     const auto stamp = std::string_view(text).substr(prefix.size(), text.size() - prefix.size() - 1);
     std::int64_t when = 0;

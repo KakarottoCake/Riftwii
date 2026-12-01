@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <iostream>
 
+#include "fault_hook.h"
 #include "gcadapter.hpp"
 #include "loadersettings.hpp"
 #include "memorybudget.hpp"
 #include "memorybudget_blobs.hpp"
+#include "rtgcwii.h"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -14,6 +16,9 @@ static int g_failures = 0;
 namespace riftwii::wii {
 static LoaderSettings settings;
 static bool adapter_plugged = false;
+static bool wii_u = false;
+
+bool is_wii_u() { return wii_u; }
 
 LoaderSettings& Settings() { return settings; }
 const char* tr(const char* english) { return english; }
@@ -30,6 +35,53 @@ bool GcAdapterMenuLastView(GcAdapterView& view) {
 
 using namespace riftwii;
 using namespace riftwii::wii;
+
+// GameCube controllers as Classic Controllers with the adapter off and no
+// USB pads (the Wii's own GameCube ports): the hook is counted, with the
+// stand-in's state (#609).
+static void test_classic_without_adapter() {
+    FrontendState state;
+    state.game_id = "SKREG9";
+    state.model.save_mode = "nand";
+    state.use_sd = true;
+    state.sd_catalog.games.push_back(ImageGame{});
+    settings.gc_adapter = "off";
+    adapter_plugged = false;
+    const ExtrasBudget off = EstimateExtras(state);
+    const auto state_bytes = ((sizeof(gcad_hub) + 31) & ~std::size_t(31)) + ((sizeof(rtgcwii) + 31) & ~std::size_t(31));
+    // Each stand-in form, with the adapter off (#609, #610), at its own
+    // build's size.
+    const struct {
+        const char* form;
+        std::uint32_t bytes;
+    } forms[] = {{"classic", kBudgetClassicFull},
+                 {"nunchuk", kBudgetNunchukFull},
+                 {"sideways", kBudgetSidewaysFull},
+                 {"pointing", kBudgetPointingFull}};
+    // The stand-in's hook takes the crash recorder's place (boot.cpp), so
+    // the recorder isn't counted with a form (JackW6809 on #651).
+    const auto fault_mem2 = (sizeof(rt_fault_state) + 31) & ~std::size_t(31);
+    EXPECT_TRUE(off.list().find("crash recorder") != std::string::npos);
+    for (const auto& f : forms) {
+        state.model.game.gc_controllers = f.form;
+        const ExtrasBudget standin = EstimateExtras(state);
+        EXPECT_EQ(standin.pieces.size(), off.pieces.size());
+        EXPECT_EQ(standin.mem1() + budget_fault.size - off.mem1(), f.bytes);
+        EXPECT_EQ(standin.mem2() + fault_mem2 - off.mem2(), state_bytes);
+        EXPECT_TRUE(standin.list().find("crash recorder") == std::string::npos);
+    }
+    // A Wii U has no GameCube ports of its own: with no adapter a form takes
+    // nothing and the crash recorder stays.
+    wii_u = true;
+    for (const auto& f : forms) {
+        state.model.game.gc_controllers = f.form;
+        const ExtrasBudget wii_u_off = EstimateExtras(state);
+        EXPECT_EQ(wii_u_off.total(), off.total());
+        EXPECT_TRUE(wii_u_off.list().find("crash recorder") != std::string::npos);
+    }
+    wii_u = false;
+    state.model.game.gc_controllers.clear();
+}
 
 static void test_adapter_budget() {
     for (bool usb : {false, true}) {
@@ -99,6 +151,7 @@ static void test_code_build_adapter_budget() {
 int main() {
     test_adapter_budget();
     test_code_build_adapter_budget();
+    test_classic_without_adapter();
     if (g_failures != 0) return 1;
     std::cout << "ALL MEMORYBUDGET TESTS PASSED" << std::endl;
     return 0;

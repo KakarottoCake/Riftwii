@@ -25,7 +25,13 @@ inline const std::uint8_t riftwii_hooks_bin[] = {0, 0, 0x24, 0, 0, 0, 0x10, 0, 0
 
 // The pad builds' sizes (Makefile.runtime's riftwii_pad_sizes.h): the full
 // one first, budget_pad's size.
-#define RIFTWII_PAD_BUILD_BYTES {8192u, 8192u, 8192u, 8192u, 8192u, 8192u}
+// Each build its own size (multiples of 32, so aligning keeps them), so a
+// wrong build index shows in the figures (CodeRabbit on #610): the full
+// Classic Controller, Wii Remote + Nunchuk and sideways stand-ins are the
+// seventh, ninth, eleventh and thirteenth.
+#define RIFTWII_PAD_BUILD_BYTES {8192u, 7168u, 6144u, 7680u, 6656u, 5632u, 8448u, 7424u, 8704u, 7936u, 8960u, 8000u, 9216u, 8064u}
+inline constexpr std::uint32_t kBudgetClassicFull = 8448u, kBudgetNunchukFull = 8704u, kBudgetSidewaysFull = 8960u,
+                                 kBudgetPointingFull = 9216u;
 
 // The runtime builds' big-endian size table (wii/core/packedblobs.cpp):
 // the plain build 96 KiB, the RVZ one 160 KiB.

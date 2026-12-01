@@ -235,14 +235,15 @@ bool gx_patch_allowed(const std::string& game_id, GamePatchKind kind) {
     return false;
 }
 
-// Resident Evil 4, and (a guess from a tester's RVZ black screens, 2610-329)
-// the older LEGO games of TT's 2007-2009 engine: Indiana Jones 1 (RLI?64)
-// and 2 (RL4), Batman (RLB?WR). LEGO Harry Potter and Star Wars III, a
-// newer engine, started. The Complete Saga (RLG), on the same guess, came
-// off: on a Wii U from an RVZ (2611-198 plus this change) it played
-// through a level load with the GameCube adapter's code at MEM1's top and
-// a pack's controllers in use, and in Dolphin through the menus and the
-// hub. The other three are untested since.
+// Resident Evil 4 clears the top of MEM1 at its title screen, taking the
+// code RiftWii keeps there with it. The older LEGO games of TT's 2007-2009
+// engine were here too, on a guess from a tester's RVZ black screens
+// (2610-329), and came off once tested: The Complete Saga (RLG) on a Wii U from an RVZ (2611-198)
+// through a level load with the GameCube adapter's code at MEM1's top;
+// LEGO Batman (RLB?WR), LEGO Indiana Jones (RLI?64) and LEGO Indiana Jones 2
+// (RL4) in Dolphin, from the disc and from an RVZ through the resident
+// runtime, through the intro, title, menus, a new game's first level and a
+// level change to the hub, with the adapter's code unchanged.
 // Ghostbusters: The Video Game (RGQ) hung in the Sedgewick Hotel, at the
 // PKE meter's tutorial, from a WBFS and an ISO, and the crash recorder
 // alone below its FST did it: without it (debug_off = fault) a tester's
@@ -253,9 +254,7 @@ bool gx_patch_allowed(const std::string& game_id, GamePatchKind kind) {
 // Dolphin, 2610-769); with the runtime in MEM2 it plays.
 bool game_clears_mem1_top(const std::string& id) {
     const bool by_publisher = id.size() >= 6;
-    return id_is(id, "RB4") || id_is(id, "RL4") || id_is(id, "RGQ") ||
-           (by_publisher && id_is(id, "RLI") && id.compare(4, 2, "64") == 0) ||
-           (by_publisher && id_is(id, "RLB") && id.compare(4, 2, "WR") == 0) ||
+    return id_is(id, "RB4") || id_is(id, "RGQ") ||
            (by_publisher && id_is(id, "RJ2") && id.compare(4, 2, "52") == 0);
 }
 
@@ -277,6 +276,13 @@ bool game_needs_runtime_code_in_mem2(const std::string& id) { return id_is(id, "
 // Wii U (2610-408), and in Dolphin it dies at its start with 352 KiB less
 // MEM2 than it gets from a disc.
 bool game_needs_most_of_mem2(const std::string& id) { return id_is(id, "SMN"); }
+
+// Sonic Adventure 2 Battle (USA) clears MEM1 in 32 KiB steps after the
+// title screen, then fills it despite the lower ArenaHi. In Felk Dolphin
+// (2611-362, around frame 4990), writes through 0x800d37c0 and 0x80021b04
+// took out the runtime, DI stand-in and FST (at least 0x817b0000 to the end
+// of MEM1). A tester's Wii stopped before the first level loaded.
+bool gc_game_clears_mem1_top(const std::string& id) { return id == "GSNE8P"; }
 
 // Mario Party 4 (GMP), every region: its sound manager's ARAM check
 // (gxpatches.hpp), learned from the game's decompilation (marioparty4's

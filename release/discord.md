@@ -7,11 +7,16 @@ by the release workflow after the GitHub release is up. Discord's own
 markdown: at most 2000 characters once filled in (the workflow counts).
 
 -->
-RiftWii {{VERSION}} is out. {{RELEASE_URL}}
+{{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
 
-* **Get more themes works again.** The theme list hadn't loaded since the website moved to riftwii.com in mid-November, on any version.
-* **A only presses what the pointer is on.** In the Rift Store, A on empty space no longer opens the lit item, and a GameCube controller's A on Search opens Search.
+* **GameCube controllers can play Wii games**: pick Controllers act as on a game's page > Options, under Other, as Classic Controller, Wii Remote + Nunchuk, Sideways Wii Remote or Pointing Wii Remote.
+* **Works on the GameCube adapter and a Wii's own ports**: port 1 as Wii Remote 1, and so on. L + R + Z + Start opens HOME, and a real Wii Remote takes over.
+* **Motion moves need a pack**: swings, punches, throws. How each game plays: <https://github.com/KakarottoCake/Riftwii/blob/main/docs/CONTROLLER_OVERRIDE_GAMES.md>
+* **Thanks to grantendo.**
+
+Please test: pick a game from the table and play, try the HOME combo, a real Wii Remote taking over, and Wii ports if you have them.
 
 Sending logs (you don't need to take out your SD card): in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here.
 
-![Get more themes](docs/screenshots/2611-252-themes.png)
+![Controllers act as](docs/screenshots/2611-361-controllers-act-as.png)
+![The choices](docs/screenshots/2611-361-controllers-choices.png)

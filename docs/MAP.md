@@ -203,7 +203,7 @@ The build compiles every folder into one, so no two files share a name.
 | `memorybudget.cpp` | The game page's estimate of memory used by RiftWii's extras |
 | `vsdmake.cpp` | Planning and copying a code build into a virtual SD image, with progress and cancellation |
 | `ftnobrotli.c` | Keeps FreeType from linking Brotli support |
-| `emulatorcovers.cpp` | Emulator games' covers (the player's own PNGs, libretro's, SteamGridDB's) and the player's own cover for a Wii or GameCube game or a mod tile |
+| `emulatorcovers.cpp` | Emulator games' covers (the player's own PNGs, libretro's or its GitHub copy's, SteamGridDB's) and the player's own cover for a Wii or GameCube game or a mod tile |
 | `picturepicker.cpp`, `emupicture.cpp` | The cover picker popup (six thumbnails, paging, cancel) and its emulator-picture source, on the network's worker thread |
 
 ### `wii/launch/`: starting a game: IOS, the disc, the apploader, patches, the runtime, the jump
@@ -422,7 +422,7 @@ reader helpers stay beside their source.
 | `modart` | Candidate picture paths for XML packs, code builds and virtual SD images |
 | `ratingmark` | Choosing the age-rating board's picture from a game's rating |
 | `themelist`, `themepack` | Community theme listings and the built-in themes/apps update-pack format |
-| `emulatorart`, `emulatorbanner` | Emulator games' covers: safe names, libretro's listing and the best match for a game; the Channels view's banner crop |
+| `emulatorart`, `emulatorbanner` | Emulator games' covers: safe names, libretro's listing (or its GitHub copy's) and the best match for a game; the Channels view's banner crop |
 | `picturepick` | The cover picker's sources: GameTDB's four cover sets and a mod tile's own entry |
 
 ### `src/data/`: RiftWii's own files: settings, history, cheats, titles, reports
