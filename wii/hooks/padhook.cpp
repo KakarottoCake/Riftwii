@@ -2862,29 +2862,73 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     PadLayout placed;
     std::string mem2_why;
     bool laid = lay_out_pad(where, placed, why, &mem2_why);
-    // The Reset's block is the first to go: where the layout (this loader's
-    // MEM2 kept out too, which the room check above doesn't see) has no room
-    // with it, or only in MEM1, but room without it, the controllers keep
-    // their place and the game's Reset stays its own (CodeRabbit on fork #28).
+    // The Reset's block is the first to go: the calibrations and the
+    // stand-in's state after it move down, and the game's Reset stays its own.
+    PadLayoutInput without = where;
+    without.state_bytes -= out.restart_block_bytes;
+    const auto drop_restart_block = [&](const PadLayout& lighter, const std::string& lighter_mem2_why,
+                                        const char* because) {
+        logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: %s (the controllers "
+             "still work)\n",
+             because);
+        if (out.calibration != nullptr) calibration_at -= out.restart_block_bytes;
+        if (gcwii) gcwii_at -= out.restart_block_bytes;
+        out.state_bytes = without.state_bytes;
+        out.restart_block_bytes = 0;
+        out.restart_os = 0;
+        placed = lighter;
+        mem2_why = lighter_mem2_why;
+    };
+    // Where the layout (this loader's MEM2 kept out too, which the room check
+    // above doesn't see) has no room with it, or only in MEM1, but room
+    // without it, the controllers keep their place (CodeRabbit on fork #28).
     if (out.restart_block_bytes != 0 && (!laid || placed.fell_back)) {
-        PadLayoutInput without = where;
-        without.state_bytes -= out.restart_block_bytes;
         PadLayout lighter;
         std::string lighter_why, lighter_mem2_why;
         if (lay_out_pad(without, lighter, lighter_why, &lighter_mem2_why) && (!laid || !lighter.fell_back)) {
-            logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: no room in MEM2 for "
-                 "its request block beside this loader's memory (the controllers still work)\n");
-            if (out.calibration != nullptr) calibration_at -= out.restart_block_bytes;
-            if (gcwii) gcwii_at -= out.restart_block_bytes;
-            out.state_bytes = without.state_bytes;
-            out.restart_block_bytes = 0;
-            out.restart_os = 0;
-            placed = lighter;
-            mem2_why = lighter_mem2_why;
+            drop_restart_block(lighter, lighter_mem2_why,
+                               "no room in MEM2 for its request block beside this loader's memory");
             laid = true;
         }
     }
     if (!laid) {
+        close_pad_handles(out);
+        return false;
+    }
+    // A pack's patch on what it needs: its code, its state and its veneers
+    // (in MEM2 their room at the MEM1 arena's top, at MEM2's top the 15 in
+    // low memory; CodeRabbit on fork #28).
+    const auto patch_on = [&](const PadLayout& at, std::uint32_t state_bytes) -> const MemoryPatch* {
+        const std::uint32_t veneer_room = at.place == PadPlace::Mem2      ? kPadVeneerRoom
+                                          : at.place == PadPlace::Mem2Top ? kPadVeneerBytes
+                                                                          : 0u;
+        for (const MemoryPatch& p : patches) {
+            if (overlaps(p, at.code_base, out.code_bytes) || overlaps(p, at.state_base, state_bytes) ||
+                (veneer_room != 0 && overlaps(p, at.veneer, veneer_room)))
+                return &p;
+        }
+        return nullptr;
+    };
+    const MemoryPatch* clash = patch_on(placed, out.state_bytes);
+    // Where only the Reset's block is in a patch's way, the block goes and
+    // the controllers stay (CodeRabbit CLI on #669).
+    if (clash != nullptr && out.restart_block_bytes != 0) {
+        PadLayout lighter;
+        std::string lighter_why, lighter_mem2_why;
+        if (lay_out_pad(without, lighter, lighter_why, &lighter_mem2_why) &&
+            patch_on(lighter, without.state_bytes) == nullptr) {
+            char because[96];
+            std::snprintf(because, sizeof(because), "a pack's memory patch at 0x%08x is where its request block goes",
+                          static_cast<unsigned>(memory_patch_target(*clash)));
+            drop_restart_block(lighter, lighter_mem2_why, because);
+            clash = nullptr;
+        }
+    }
+    if (clash != nullptr) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
+                      static_cast<unsigned>(memory_patch_target(*clash)));
+        why = buf;
         close_pad_handles(out);
         return false;
     }
@@ -2898,22 +2942,6 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.state_base = placed.state_base;
     out.veneer = placed.veneer;
     out.new_arena2_hi = placed.new_arena2_hi;
-    // Its veneers are its too: in MEM2 their room at the MEM1 arena's top,
-    // at MEM2's top the 15 in low memory (CodeRabbit on fork #28).
-    const std::uint32_t veneer_room = out.place == PadPlace::Mem2      ? kPadVeneerRoom
-                                      : out.place == PadPlace::Mem2Top ? kPadVeneerBytes
-                                                                       : 0u;
-    for (const MemoryPatch& p : patches) {
-        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes) ||
-            (veneer_room != 0 && overlaps(p, out.veneer, veneer_room))) {
-            char buf[128];
-            std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
-                          static_cast<unsigned>(memory_patch_target(p)));
-            why = buf;
-            close_pad_handles(out);
-            return false;
-        }
-    }
     // At MEM2's top the MEM1 arena and the MEM2 arena's start stay as they were.
     if (out.restart_os != 0) out.restart_block = out.state_base + restart_block_at;
     out.new_arena1_hi = placed.new_arena1_hi;
