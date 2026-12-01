@@ -381,8 +381,17 @@ bool install_pad_hook(PadHook& hook, std::string& why);
 // comes after install_pad_hook's check: a code that changed a MEM2 set-up the
 // hooks rely on gets it back as installed, or the game's first hooked call
 // would fault (CodeRabbit on fork #28). Libogc is shut down by then, so
-// nothing is logged; returns how many set-ups were put back.
-unsigned keep_mem2_setups(const PadHook& hook);
+// nothing is logged. The set-ups are copied out (mem2_keep_of, onto the
+// stack) before the resident's data goes over this loader's MEM2, where the
+// hook's list may have been allocated (CodeRabbit CLI); keep_mem2_setups
+// returns how many were put back.
+struct Mem2Keep {
+    static constexpr unsigned kMax = 16;  // plan_pad_hook takes no more (every dumped game has 5)
+    unsigned count = 0;
+    riftwii::Mem2CodeSite sites[kMax];
+};
+Mem2Keep mem2_keep_of(const PadHook& hook);
+unsigned keep_mem2_setups(const Mem2Keep& keep);
 
 // After Return to RiftWii has been patched in for the channel (the Reset
 // leaves through the game's OSReturnToMenu, which starts it): turns the
