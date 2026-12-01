@@ -1864,20 +1864,23 @@ void read_patched_code(const std::vector<MemoryPatch>& patches, PatchedCode& out
         logf("GameCube adapter: a PADRead in the packs' memory patches isn't looked for: %s\n", error.c_str());
 }
 
-// Whether Classic Controllers can play in this launch with no adapter
-// (#658): in the GameCube controller choice, and in the Wii Remote choices
-// where the pad code can read them (WPADSetDataFormat, and the game's
-// WPADRead or a KPAD read that knows a Classic Controller, as
-// install_pad_hook sets them up). Not where the game's WPADRead can't be
-// hooked (they stay the game's own there). A Wii U with no adapter, or an
-// adapter whose handle can't be taken, still has them (CodeRabbit on #670).
-static bool classic_without_adapter(const PadHook& out) {
-    if (out.wpad_read_unusable) return false;
-    if (out.standin_gamecube) return true;
-    const bool remote_form = out.standin_nunchuk || out.standin_sideways || out.standin_pointing;
-    if (!remote_form || out.wpad_set_format == 0) return false;
-    return out.wpad_read != 0 || (out.kpad_read != 0 && out.kpad_status_bytes != 136u);
+// What classic_route needs from the search (classicroute.hpp).
+static ClassicRouteFacts classic_route_facts(const PadHook& out) {
+    ClassicRouteFacts facts;
+    facts.gamecube_form = out.standin_gamecube;
+    facts.remote_form = out.standin_nunchuk || out.standin_sideways || out.standin_pointing;
+    facts.wpad_read = out.wpad_read;
+    facts.wpad_set_format = out.wpad_set_format;
+    facts.kpad_read = out.kpad_read;
+    facts.kpad_status_bytes = out.kpad_status_bytes;
+    facts.wpad_read_unusable = out.wpad_read_unusable;
+    return facts;
 }
+
+// Classic Controllers need no adapter, as GameCube controllers or as Wii
+// Remotes, wherever the pad code reads them: a Wii U with no adapter, or an
+// adapter whose handle can't be taken, still has them (CodeRabbit on #670).
+static bool classic_without_adapter(const PadHook& out) { return out.classic.route != ClassicRoute::Off; }
 
 bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<MemoryPatch>& patches,
                         const std::vector<MemoryRegion>& loaded, bool program_from_pack, bool standin, bool nunchuk,
@@ -2269,6 +2272,14 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
                    : !written.empty() ? find_gc_si_probe_with_patches(text_and_written, written, out.read)
                    : from_patch       ? find_gc_si_probe_with_patches(text, patched, out.read)
                                       : find_gc_si_probe(text, out.read);
+    // The real Classic Controllers: whether the pad code reads them, and
+    // how, decided once here (classicroute.hpp).
+    {
+        const ClassicRouteFacts facts = classic_route_facts(out);
+        out.classic = classic_route(facts);
+        if ((facts.gamecube_form || facts.remote_form) && out.classic.route == ClassicRoute::Off)
+            logf("GameCube adapter: Classic Controllers stay the game's own: %s\n", out.classic.why);
+    }
     // Where SIProbe is missing the adapter still plays: only a game that
     // asks it before reading a port misses the adapter's ports (#510).
     if (out.si_probe != 0)
@@ -3189,40 +3200,16 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->info_answers = out.info_answers;
         // The Wii's own ports read by the pad code (`native`, above).
         state->native.on = native ? 1u : 0u;
-        // Classic Controllers as GameCube controllers (#658): the game's
-        // WPADSetDataFormat, which the blob calls for a Classic Controller
-        // reporting in a bare Wii Remote's format (rtslot_classic_ask).
-        // In the Wii Remote choices too, where they play as Wii Remotes:
-        // WPADRead there is hooked (its own report the game's), and the
-        // pad code reads them through its replay; 0 where it isn't hooked.
-        const bool classic_source = out.standin_gamecube ||
-                                    ((out.standin_nunchuk || out.standin_sideways || out.standin_pointing) &&
-                                     out.wpad_read != 0 && out.wpad_set_format != 0);
-        state->classic_set_format = classic_source ? out.wpad_set_format : 0u;
-        state->classic_wpad_read = classic_source ? out.wpad_read : 0u;
-        // Where WPADRead isn't found, the game's own KPAD read instead
-        // (pad_classic_kpad_poll): its hook is in wherever the stand-in is,
-        // and only the 2007 KPAD on knows a Classic Controller. In the Wii
-        // Remote choices only with WPADSetDataFormat's hook, which keeps
-        // the Classic Controller's data coming.
-        const bool remote_form = out.standin_nunchuk || out.standin_sideways || out.standin_pointing;
-        state->classic_kpad = state->classic_wpad_read == 0 && out.kpad_read != 0 &&
-                                      out.kpad_status_bytes != 136u &&  // the 2006 KPAD's status (pad_hook.c)
-                                      (out.standin_gamecube || (remote_form && out.wpad_set_format != 0))
-                                  ? 1u
-                                  : 0u;
-        if (remote_form && out.wpad_set_format != 0) state->classic_set_format = out.wpad_set_format;
-        // A WPADRead found twice, or that can't be hooked: the game still
-        // reads WPAD itself, unguarded, so no Classic Controller format may
-        // be asked for under it and the KPAD route stays off; Classic
-        // Controllers are the game's own (CodeRabbit on #670).
-        if (out.wpad_read_unusable && (classic_source || state->classic_kpad != 0)) {
-            logf("GameCube adapter: the game's WPADRead can't be hooked (found twice, or its entry is earlier); "
-                 "Classic Controllers stay the game's own\n");
-            state->classic_set_format = 0;
-            state->classic_wpad_read = 0;
-            state->classic_kpad = 0;
-        }
+        // The real Classic Controllers (#658), as classic_route decided:
+        // the game's WPADSetDataFormat, which the pad code calls for a
+        // Classic Controller reporting in a bare Wii Remote's format
+        // (rtslot_classic_ask), and how it reads them, through WPADRead's
+        // replay or the game's own KPAD read (pad_classic_kpad_poll). All 0
+        // where it doesn't: they stay the game's own (pad_classic_on).
+        const bool classic_on = out.classic.route != ClassicRoute::Off;
+        state->classic_set_format = classic_on ? out.wpad_set_format : 0u;
+        state->classic_wpad_read = out.classic.route == ClassicRoute::WpadRead ? out.wpad_read : 0u;
+        state->classic_kpad = out.classic.route == ClassicRoute::KpadRead ? 1u : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;
@@ -3677,7 +3664,8 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         // game that reads WPAD itself never gets its larger report there
         // (CodeRabbit on fork #27); the Classic Controllers stay the game's
         // own (no WPADSetDataFormat hook: none of them read, below).
-        if (&s == &format_site && hook.standin_gamecube && hook.wpad_read != 0 && !wpad_read_in) {
+        if (&s == &format_site && hook.standin_gamecube && hook.classic.route == ClassicRoute::WpadRead &&
+            !wpad_read_in) {
             logf("GameCube adapter: WPADSetDataFormat isn't hooked, as the game's WPADRead isn't; Classic Controllers "
                  "stay the game's own\n");
             continue;
@@ -3823,24 +3811,17 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     }
     if (ctx->gcwii != 0) {
         // The Classic Controllers read only through hooks that went in
-        // (CodeRabbit CLI): their format is asked of WPADSetDataFormat's
-        // replay, and WPAD is read through WPADRead's (in the GameCube
-        // controller choice too, CodeRabbit on fork #27); without the one,
-        // none of it in either choice (the
-        // Classic Controller is then the game's own: a report in a bare Wii
-        // Remote's format, which nothing would switch, carries none of its
-        // buttons or sticks; CodeRabbit CLI). And none of it where the game's
-        // WPADRead was found but its hook didn't go in, in either choice: a
-        // game that reads WPAD itself there would get the Classic
-        // Controller's larger report (CodeRabbit on fork #27). With
-        // classic_set_format 0 the pad code leaves Classic Controllers
-        // alone (no format asks, no reads of its own, the game's KPAD
-        // statuses as they are: pad_classic_on). Where WPADRead isn't found
-        // at all, KPAD's read instead (KPAD's own buffer takes any report).
+        // (classic_route_installed): their format is asked of
+        // WPADSetDataFormat's replay, and WPAD is read through WPADRead's.
+        // With classic_set_format 0 the pad code leaves them alone (no
+        // format asks, no reads of its own, the game's KPAD statuses as they
+        // are: pad_classic_on).
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
-        if (!wpad_format_in || (!wpad_read_in && state->classic_wpad_read != 0)) {
-            if (wpad_format_in)
-                logf("GameCube adapter: the game's WPADRead isn't hooked; Classic Controllers stay the game's own\n");
+        const ClassicRouteChoice installed = classic_route_installed(hook.classic, wpad_format_in, wpad_read_in);
+        if (installed.route == ClassicRoute::Off && hook.classic.route != ClassicRoute::Off)
+            logf("GameCube adapter: Classic Controllers stay the game's own: %s\n", installed.why);
+        hook.classic = installed;
+        if (installed.route == ClassicRoute::Off) {
             state->classic_set_format = 0;
             state->classic_wpad_read = state->classic_kpad = 0;
         }
