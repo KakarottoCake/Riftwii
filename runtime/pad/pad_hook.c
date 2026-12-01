@@ -1797,6 +1797,27 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
 }
 #endif
 
+#ifdef RT_PAD_FORM_GAMECUBE
+/* The KPAD read's Classic Controller statuses on `chan` (`result` of them,
+ * room for `count`) as a bare Wii Remote's, where its Classic Controller
+ * plays in a port as a GameCube controller (one with none is the game's
+ * own) and the game's HOME Menu isn't running (it sees the Classic
+ * Controller then). Interrupts off. */
+static void pad_classic_hide_kpad(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan,
+                                  uint8_t* status, int32_t result, int32_t count, uint32_t t) {
+    uint32_t k, statuses;
+    if (result <= 0 || c->kpad_status_bytes == PAD_KPAD_2006_BYTES || !pad_classic_on(w) ||
+        pad_classic_menu_runs(c, t) || !pad_classic_plays(w, chan))
+        return;
+    statuses = (uint32_t)(result < count ? result : count);
+    for (k = 0; k < statuses; ++k) {
+        uint8_t* s = status + k * c->kpad_status_bytes;
+        if (!pad_in_ram(s + c->kpad_status_bytes - 1u)) break;
+        if (s[PAD_KPAD_DEV_TYPE] == PAD_DEV_CLASSIC) pad_classic_hide(s);
+    }
+}
+#endif
+
 /* The game's KPAD read on `chan` brought `result` statuses, newest first,
  * into `status` (room for `count`), with `err` its error output
  * (RTGCWII_NO_ERROR: none): where WPADRead wasn't found
@@ -1809,9 +1830,6 @@ static uint32_t pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, ui
                                  int32_t result, int32_t count, int32_t err, uint32_t t) {
     struct rtsrc_sample sample;
     uint32_t hold = 0, ask = RTSLOT_NO_FORMAT;
-#ifdef RT_PAD_FORM_GAMECUBE
-    uint32_t k, statuses;
-#endif
     int found;
     if (chan >= RTSRC_PORTS || c->kpad_status_bytes == PAD_KPAD_2006_BYTES || !pad_classic_on(w)) return RTSLOT_NO_FORMAT;
     found = pad_classic_kpad_found(status, result, err, &sample, &hold);
@@ -1827,14 +1845,7 @@ static uint32_t pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, ui
         pad_classic_kpad_format(c, w, chan, status[PAD_KPAD_DATA_FORMAT], t);
     }
 #ifdef RT_PAD_FORM_GAMECUBE
-    /* One with no port to play in is the game's own (pad_classic_plays). */
-    if (result <= 0 || pad_classic_menu_runs(c, t) || !pad_classic_plays(w, chan)) return ask;
-    statuses = (uint32_t)(result < count ? result : count);
-    for (k = 0; k < statuses; ++k) {
-        uint8_t* s = status + k * c->kpad_status_bytes;
-        if (!pad_in_ram(s + c->kpad_status_bytes - 1u)) break;
-        if (s[PAD_KPAD_DEV_TYPE] == PAD_DEV_CLASSIC) pad_classic_hide(s);
-    }
+    pad_classic_hide_kpad(c, w, chan, status, result, count, t);
 #else
     (void)count;  /* the stand-in's statuses go there instead (pad_on_kpad) */
 #endif
@@ -2064,6 +2075,13 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
         if (result > 0 && !hidden) {
             msr = interrupts_off();
             hidden = pad_classic_hidden(c, w, (uint32_t)chan);
+#ifdef RT_PAD_FORM_GAMECUBE
+            /* Not hidden (the HOME Menu by the controller off) but given a
+             * port by that refresh: its statuses hidden as later reads hide
+             * them (pad_classic_take), so its input reaches the game only
+             * through the port (CodeRabbit on #670). */
+            if (!hidden) pad_classic_hide_kpad(c, w, (uint32_t)chan, status, result, count, now());
+#endif
             interrupts_restore(msr);
             if (hidden) result = 0;
         }
