@@ -1451,6 +1451,13 @@ static void pad_classic_sample(const struct rt_pad_context* c, struct rtgcwii* w
         w->classic.due |= 1u << chan;
 }
 
+/* Whether the pad code reads Classic Controllers in this game at all: the
+ * loader leaves classic_set_format 0 where WPAD's hooks didn't all go in
+ * (no WPADSetDataFormat hook, or the game's WPADRead found but not hooked),
+ * and Classic Controllers are then the game's own, its KPAD statuses and
+ * WPADProbe answers as they are (CodeRabbit on fork #27). */
+static int pad_classic_on(const struct rtgcwii* w) { return w->classic_set_format != 0; }
+
 /* What a KPAD read on a channel found (`result` statuses, newest first, in
  * `status`, with `err` its error output, RTGCWII_NO_ERROR: none), as
  * rtsrc_classic_read takes it, and with a Classic Controller its sample and
@@ -1849,7 +1856,7 @@ static uint32_t pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, ui
     uint32_t k, statuses;
 #endif
     int found;
-    if (chan >= RTSRC_PORTS || c->kpad_status_bytes == PAD_KPAD_2006_BYTES) return RTSRC_NO_FORMAT;
+    if (chan >= RTSRC_PORTS || c->kpad_status_bytes == PAD_KPAD_2006_BYTES || !pad_classic_on(w)) return RTSRC_NO_FORMAT;
     found = pad_classic_kpad_found(status, result, err, &sample, &hold);
     if (w->classic_wpad_read == 0) pad_classic_sample(c, w, chan, found, &sample, hold, t);
     /* A Classic Controller whose Wii Remote reports in a bare Wii Remote's
@@ -1963,7 +1970,9 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
  * answer its callers give). */
 static void pad_classic_probe(const struct rt_pad_context* c, int32_t chan, uint32_t* type, int32_t result,
                               uint32_t t) {
-    if (result != 0 || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(type)) return;
+    if (result != 0 || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(type) ||
+        !pad_classic_on((const struct rtgcwii*)(uintptr_t)c->gcwii))
+        return;
     if (*type == PAD_DEV_CLASSIC && !pad_classic_menu_runs(c, t)) *type = PAD_DEV_CORE;
 }
 
@@ -1975,6 +1984,7 @@ static void pad_classic_unified(const struct rt_pad_context* c, uint32_t chan, u
                                 uint32_t t) {
     int32_t i;
     uint32_t k;
+    if (!pad_classic_on((const struct rtgcwii*)(uintptr_t)c->gcwii)) return;
     if (pad_classic_hidden(c, (const struct rtgcwii*)(uintptr_t)c->gcwii, chan)) {
         for (i = 0; i < count; ++i) {
             uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
