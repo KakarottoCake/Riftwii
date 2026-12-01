@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "riftwii/codeledger.hpp"
+#include "riftwii/classicroute.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/padplace.hpp"
@@ -216,6 +217,10 @@ struct PadHook {
     // is earlier: find_wpad_read): Classic Controllers then stay the game's
     // own (no format change, no KPAD route; CodeRabbit on #670).
     bool wpad_read_unusable = false;
+    // Whether the pad code reads the real Classic Controllers, and how
+    // (classic_route): decided once the search is done, and read by the
+    // no-adapter checks, the install and the launch log alike.
+    ClassicRouteChoice classic;
     std::uint32_t gcwii_base = 0;           // where the state went, 0: none
     // For it with no adapter (a Wii's own ports): the hook goes in, USB
     // untouched (RT_PAD_FLAG_NO_USB).
