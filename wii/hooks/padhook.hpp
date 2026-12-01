@@ -155,6 +155,19 @@ struct PadHook {
     std::uint32_t restart_block = 0;        // planned: the block in MEM2, at the end of the state
     std::uint32_t restart_block_bytes = 0;  // and its bytes (part of state_bytes)
     bool restart_hooked = false;            // install_pad_hook put the hook on OSRestart
+    // Its memory as plan_pad_hook left it (a checksum of the code and the
+    // state), which install_pad_hook checks unchanged before it hooks
+    // anything (CodeRabbit on #669).
+    std::uint32_t planned_sum = 0;
+    // Each function install_pad_hook branched from, with the instruction the
+    // branch replaced: what keep_pad_after_codes puts back if a code changes
+    // the pad code's memory after all.
+    struct Hooked {
+        std::uint32_t at = 0;
+        std::uint32_t original = 0;
+    };
+    Hooked hooked[riftwii::kPadHookSites];
+    unsigned hooked_count = 0;
     // The GameCube controllers' calibrations (Settings > Controllers), put
     // after the driver's state in MEM2; nullptr: none stored, none placed.
     const rtpadcal_table* calibration = nullptr;
@@ -378,20 +391,30 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
 bool install_pad_hook(PadHook& hook, std::string& why);
 
 // After the codes' run before the game starts (run_codes_before_game), which
-// comes after install_pad_hook's check: a code that changed a MEM2 set-up the
-// hooks rely on gets it back as installed, or the game's first hooked call
-// would fault (CodeRabbit on fork #28). Libogc is shut down by then, so
-// nothing is logged. The set-ups are copied out (mem2_keep_of, onto the
-// stack) before the resident's data goes over this loader's MEM2, where the
-// hook's list may have been allocated (CodeRabbit CLI); keep_mem2_setups
-// returns how many were put back.
-struct Mem2Keep {
-    static constexpr unsigned kMax = 16;  // plan_pad_hook takes no more (every dumped game has 5)
-    unsigned count = 0;
-    riftwii::Mem2CodeSite sites[kMax];
+// comes after install_pad_hook's checks. A code that changed a MEM2 set-up
+// the hooks rely on gets it back as installed, or the game's first hooked
+// call would fault (CodeRabbit on fork #28). A code that changed the pad
+// code's memory (its code, state or veneers) or the game's arena bounds so
+// its heap takes that memory has the hooks taken out again, each function's
+// first instruction put back, so the game runs as if the adapter were off
+// (CodeRabbit on #669). Libogc is shut down by then, so nothing is logged.
+// Everything needed is copied out (pad_keep_of, onto the stack) after
+// RiftWii's last write to the pad code's memory and before the resident's
+// data goes over this loader's MEM2, where the hook's list may have been
+// allocated (CodeRabbit CLI). keep_pad_after_codes returns false when it
+// took the hooks out.
+struct PadKeep {
+    static constexpr unsigned kMaxSetups = 16;  // plan_pad_hook takes no more (every dumped game has 5)
+    bool active = false;
+    unsigned setup_count = 0;
+    riftwii::Mem2CodeSite setups[kMaxSetups];
+    riftwii::PadSpans spans;
+    std::uint32_t sum = 0;  // the pad code's memory as installed, veneers included
+    unsigned hooked_count = 0;
+    PadHook::Hooked hooked[riftwii::kPadHookSites];
 };
-Mem2Keep mem2_keep_of(const PadHook& hook);
-unsigned keep_mem2_setups(const Mem2Keep& keep);
+PadKeep pad_keep_of(const PadHook& hook);
+bool keep_pad_after_codes(const PadKeep& keep);
 
 // After Return to RiftWii has been patched in for the channel (the Reset
 // leaves through the game's OSReturnToMenu, which starts it): turns the

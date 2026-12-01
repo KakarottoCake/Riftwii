@@ -361,114 +361,88 @@ static void test_mem2_code_scan() {
     EXPECT_EQ(scan.odd_at, 0u);
 }
 
-// A pack's writes to the MEM2 arena's bounds that would give the game's heap
-// the pad code's memory (CodeRabbit on #669).
-static void test_arena_patches() {
-    // The pad's state ends, and the arena starts, at 0x9000a040; at MEM2's
-    // top its code starts at 0x933d0000.
-    const std::uint32_t pad_lo = 0x90000800, pad_hi = 0x9000a040, top_lo = 0x933d0000;
-    const std::vector<MemoryRegion> none;
-    const auto patch = [](std::uint64_t offset, std::vector<std::uint8_t> value) {
-        MemoryPatch p;
-        p.offset = offset;
-        p.has_offset = true;
-        p.value = std::move(value);
-        return p;
-    };
-    const auto exposed = [&](const std::vector<MemoryPatch>& pack, PadPlace place = PadPlace::Mem2,
-                             const std::vector<MemoryRegion>& loaded = {}) {
-        const bool top = place == PadPlace::Mem2Top;
-        return pack_exposes_pad_arena(pack, place, top ? top_lo : pad_lo, top ? 0 : pad_hi, loaded) != nullptr;
-    };
-    const MemoryPatch low = patch(0x80003124, {0x90, 0x00, 0x00, 0x00});
-    const MemoryPatch high = patch(0x80003124, {0x90, 0x01, 0x00, 0x00});
-    // The start lowered onto the state: exposes it, in every address spelling.
-    EXPECT_TRUE(exposed({low}));
-    EXPECT_TRUE(exposed({patch(0xC0003124, {0x90, 0x00, 0x00, 0x00})}));
-    EXPECT_TRUE(exposed({patch(0x00003124, {0x90, 0x00, 0x00, 0x00})}, PadPlace::Mem1));
-    const std::vector<MemoryPatch> high_then_low = {high, low};
-    const MemoryPatch* who = pack_exposes_pad_arena(high_then_low, PadPlace::Mem2, pad_lo, pad_hi, none);
-    EXPECT_TRUE(who == &high_then_low[1]);
-    // A wider write that covers the word, with its value inside.
-    EXPECT_TRUE(exposed({patch(0x80003120, {0x93, 0x40, 0x00, 0x00, 0x90, 0x00, 0x08, 0x00})}));
-    // Raised past the state, or a neighbouring word: left alone.
-    EXPECT_FALSE(exposed({high}));
-    EXPECT_FALSE(exposed({patch(0x80003120, {0x00, 0x00, 0x00, 0x00})}));
-    // Part of the word: its value can't be told, so it counts.
-    EXPECT_TRUE(exposed({patch(0x80003126, {0xFF, 0xFF})}));
-    // In the pack's order: a later write that puts it back past the state
-    // wins, an earlier one doesn't (CodeRabbit on #669).
-    EXPECT_FALSE(exposed({low, high}));
-    EXPECT_TRUE(exposed({high, low}));
-    EXPECT_FALSE(exposed({patch(0x80003126, {0xFF, 0xFF}), high}));
-    // Guarded: an original that would itself expose the state can't match
-    // the word RiftWii sets, so the patch is skipped; one that might match
-    // counts.
-    MemoryPatch guarded = low;
-    guarded.original = {0x00, 0x00, 0x00, 0x00};
-    EXPECT_FALSE(exposed({guarded}));
-    guarded.original = {0x90, 0x00, 0xA0, 0x40};
-    EXPECT_TRUE(exposed({guarded}));
-    // After a known write, a guard matches only that value.
-    MemoryPatch after_high = low;
-    after_high.original = {0x90, 0x01, 0x00, 0x00};
-    EXPECT_TRUE(exposed({high, after_high}));
-    after_high.original = {0x90, 0x02, 0x00, 0x00};
-    EXPECT_FALSE(exposed({high, after_high}));
-    // A guarded write that puts it back may not go in, so the earlier one stays.
-    MemoryPatch maybe_back = high;
-    maybe_back.original = {0x12, 0x34, 0x56, 0x78};
-    EXPECT_TRUE(exposed({patch(0x80003126, {0xFF, 0xFF}), maybe_back}));
-    // At MEM2's top the end word counts, raised above the code; the start
-    // word doesn't.
-    EXPECT_TRUE(exposed({patch(0x80003128, {0x93, 0x40, 0x00, 0x00})}, PadPlace::Mem2Top));
-    EXPECT_FALSE(exposed({patch(0x80003128, {0x93, 0x00, 0x00, 0x00})}, PadPlace::Mem2Top));
-    EXPECT_FALSE(exposed({low}, PadPlace::Mem2Top));
-    // An ocarina patch writes only a blr in the game's code.
-    MemoryPatch ocarina = low;
-    ocarina.ocarina = true;
-    EXPECT_FALSE(exposed({ocarina}));
-    // A search patch lands only where the loaded image is: it counts only
-    // where its replacement can reach the word from there.
+// Search patches' reach (CodeRabbit CLI and CodeRabbit on #669).
+static void test_search_reach() {
     MemoryPatch search;
     search.search = true;
     search.value = {0x90, 0x00, 0x00, 0x00};
     search.original = {0x81, 0x80, 0x00, 0x00};
-    EXPECT_FALSE(exposed({search}, PadPlace::Mem2, {MemoryRegion{0x80004000, 0x00400000}}));
-    EXPECT_TRUE(exposed({search}, PadPlace::Mem2, {MemoryRegion{0x80003100, 0x40}}));
-    // An image that ends just before the word: a replacement as long as its
+    // A region over the span, or none near it.
+    EXPECT_TRUE(search_patch_may_write(search, {MemoryRegion{0x80003100, 0x40}}, 0x80003124, 4));
+    EXPECT_FALSE(search_patch_may_write(search, {MemoryRegion{0x80004000, 0x00400000}}, 0x80003124, 4));
+    // An image that ends just before the span: a replacement as long as its
     // pattern stops short of it, a longer one can run onto it from a match
     // at the end.
-    const std::vector<MemoryRegion> below = {MemoryRegion{0x80003100, 0x24}};
-    EXPECT_FALSE(exposed({search}, PadPlace::Mem2, below));
+    EXPECT_FALSE(search_patch_may_write(search, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
     search.value = {0x60, 0x00, 0x00, 0x00, 0x90, 0x00, 0x00, 0x00};
-    EXPECT_TRUE(exposed({search}, PadPlace::Mem2, below));
-    EXPECT_FALSE(exposed({search}, PadPlace::Mem2, {MemoryRegion{0x80003100, 0x1C}}));
-    // The same reach for the pad code's own memory: a replacement longer
-    // than its pattern runs from the image's end into code right after it.
-    MemoryPatch longer = search;
-    EXPECT_TRUE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
-    longer.value = {0x90, 0x00, 0x00, 0x00};
-    EXPECT_FALSE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
+    EXPECT_TRUE(search_patch_may_write(search, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
+    EXPECT_FALSE(search_patch_may_write(search, {MemoryRegion{0x90000000, 0x7F8}}, 0x90000800, 0x100));
     // Only starts on the patch's alignment are tried: with 8, the last one
     // that fits is 0x900007F8, and an eight-byte replacement stops at the
-    // region's end; with 4 it runs on into the code (CodeRabbit on #669).
-    longer.value = {0x60, 0x00, 0x00, 0x00, 0x90, 0x00, 0x00, 0x00};
-    longer.align = 8;
-    EXPECT_FALSE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
-    longer.align = 4;
-    EXPECT_TRUE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
+    // region's end; with 4 it runs on into the span.
+    search.align = 8;
+    EXPECT_FALSE(search_patch_may_write(search, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
+    search.align = 4;
+    EXPECT_TRUE(search_patch_may_write(search, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
     // A region with no aligned start the pattern fits in can't be written.
-    longer.align = 0x100;
-    EXPECT_FALSE(search_patch_may_write(longer, {MemoryRegion{0x90000704, 0xF8}}, 0x90000700, 0x200));
-    // A search that may land there, then a plain write that settles it.
-    search.value = {0x90, 0x00, 0x00, 0x00};
-    EXPECT_FALSE(exposed({search, high}, PadPlace::Mem2, {MemoryRegion{0x80003100, 0x40}}));
+    search.align = 0x100;
+    EXPECT_FALSE(search_patch_may_write(search, {MemoryRegion{0x90000704, 0xF8}}, 0x90000700, 0x200));
+    // Not a search patch: not judged here.
+    MemoryPatch plain = search;
+    plain.search = false;
+    EXPECT_FALSE(search_patch_may_write(plain, {MemoryRegion{0x90000000, 0x1000}}, 0x90000800, 0x100));
+}
+
+// The game's arenas as they are when it starts must leave the pad code's
+// memory out of its heaps (CodeRabbit on #669).
+static void test_arenas_clear() {
+    PadSpans mem2;
+    mem2.place = PadPlace::Mem2;
+    mem2.code_base = 0x90000800;
+    mem2.code_bytes = 0x8000;
+    mem2.state_base = 0x90008800;
+    mem2.state_bytes = 0x1840;
+    mem2.veneer = 0x817FFF00;
+    mem2.veneer_bytes = 0x100;
+    const std::uint32_t mem2_end = 0x9000A040;
+    // As RiftWii leaves them, and with other extras above.
+    EXPECT_TRUE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, mem2_end, 0x935E0000));
+    EXPECT_TRUE(pad_arenas_clear(mem2, 0x817F0000, 0x817F0000, 0x90010000, 0x935E0000));
+    // MEM2's start put back below the state, or MEM1's top (either copy)
+    // put back over the veneers.
+    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, 0x90000800, 0x935E0000));
+    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x817FFF00, mem2_end - 0x20, 0x935E0000));
+    EXPECT_FALSE(pad_arenas_clear(mem2, 0x81800000, 0x817FFF00, mem2_end, 0x935E0000));
+    EXPECT_FALSE(pad_arenas_clear(mem2, 0x817FFF00, 0x81800000, mem2_end, 0x935E0000));
+    // The MEM1 fallback: the code below MEM1's top, the state at MEM2's start.
+    PadSpans mem1 = mem2;
+    mem1.place = PadPlace::Mem1;
+    mem1.code_base = 0x817F8000;
+    mem1.state_base = 0x90000800;
+    mem1.veneer = 0;
+    mem1.veneer_bytes = 0;
+    EXPECT_TRUE(pad_arenas_clear(mem1, 0x817F8000, 0x817F8000, 0x90002040, 0x935E0000));
+    EXPECT_FALSE(pad_arenas_clear(mem1, 0x817F8020, 0x817F8000, 0x90002040, 0x935E0000));
+    EXPECT_FALSE(pad_arenas_clear(mem1, 0x817F8000, 0x817F8000, 0x90002000, 0x935E0000));
+    // MEM2's top: the end at or below the code; MEM1's top and MEM2's start
+    // don't touch it (its veneers are in low memory).
+    PadSpans top = mem2;
+    top.place = PadPlace::Mem2Top;
+    top.code_base = 0x933D0000;
+    top.state_base = 0x933D8000;
+    top.veneer = 0x80002EF0;
+    top.veneer_bytes = 0xF0;
+    EXPECT_TRUE(pad_arenas_clear(top, 0x81800000, 0x81800000, 0x90000800, 0x933D0000));
+    EXPECT_FALSE(pad_arenas_clear(top, 0x81800000, 0x81800000, 0x90000800, 0x933D0020));
+    // No pad code: nothing to keep clear.
+    PadSpans off;
+    EXPECT_TRUE(pad_arenas_clear(off, 0x81800000, 0x81800000, 0x90000000, 0x93600000));
 }
 
 int main() {
     test_mem2_code_scan();
-    test_arena_patches();
+    test_search_reach();
+    test_arenas_clear();
     test_veneer_room();
     test_choose();
     test_mem2();
