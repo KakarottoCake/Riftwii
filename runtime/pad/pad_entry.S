@@ -34,9 +34,10 @@ _pad_blob_start:
     .long pad_hook_wread - _pad_blob_start, pad_replay_wread - _pad_blob_start, pad_continue_wread - _pad_blob_start
     .long pad_hook_format - _pad_blob_start, pad_replay_format - _pad_blob_start, pad_continue_format - _pad_blob_start
 #elif defined(RT_PAD_FORM_GAMECUBE)
-    /* Classic Controllers as GameCube controllers (#658): no WPADRead,
-     * WPADSetDataFormat's own (a Classic Controller's data asked for). */
-    .long 0, 0, 0
+    /* Classic Controllers as GameCube controllers (#658): WPADRead's own
+     * (no report larger than the game's format, pad_classic_wread) and
+     * WPADSetDataFormat's (a Classic Controller's data asked for). */
+    .long pad_hook_wread - _pad_blob_start, pad_replay_wread - _pad_blob_start, pad_continue_wread - _pad_blob_start
     .long pad_hook_format - _pad_blob_start, pad_replay_format - _pad_blob_start, pad_continue_format - _pad_blob_start
 #else
     .long 0, 0, 0, 0, 0, 0
@@ -522,6 +523,26 @@ pad_hook_format:
     blr
 #endif
 #ifdef RT_PAD_FORM_GAMECUBE
+/* void WPADRead(chan, status), with Classic Controllers as GameCube
+ * controllers (#658): pad_classic_wread(ctx, chan, status) runs the
+ * original itself (its replay slot), and hands the game no report larger
+ * than the format it asked for. */
+    .globl pad_hook_wread
+pad_hook_wread:
+    stwu 1, -0x10(1)
+    mflr 0
+    stw 0, 0x14(1)
+    mr 5, 4
+    mr 4, 3
+    bl 22f
+22: mflr 3
+    addi 3, 3, pad_context_data - 22b
+    bl pad_classic_wread
+    lwz 0, 0x14(1)
+    mtlr 0
+    addi 1, 1, 0x10
+    blr
+
 /* s32 WPADSetDataFormat(chan, format), with Classic Controllers as GameCube
  * controllers (#658): pad_on_format_ask(ctx, chan, format) picks the
  * format first (a Classic Controller's own where the game, shown a bare Wii
@@ -601,6 +622,7 @@ pad_continue_\name:
     PAD_REPLAY wread
     PAD_REPLAY format
 #elif defined(RT_PAD_FORM_GAMECUBE)
+    PAD_REPLAY wread
     PAD_REPLAY format
 #endif
 #endif

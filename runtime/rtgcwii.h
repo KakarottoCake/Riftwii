@@ -119,6 +119,10 @@ struct rtgcwii {
      * ask changed to a Classic Controller's), one bit each; a format the
      * game asked for itself and WPAD took isn't. */
     uint32_t classic_ours;
+    /* The data format the game itself last had WPAD take on each channel
+     * (0, WPAD's first, until it asks): the GameCube controller choice's
+     * WPADRead hands the game no more than its size (pad_classic_wread). */
+    uint8_t classic_game_format[4];
     uint8_t classic_kpad_status[240];
 };
 

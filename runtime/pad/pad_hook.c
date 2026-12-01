@@ -80,6 +80,11 @@ int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_
 #endif
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status);
+#endif
+#ifdef RT_PAD_FORM_GAMECUBE
+void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status);
+#endif
+#ifdef RT_PAD_CLASSIC_SOURCE
 void pad_replay_wread(int32_t chan, void* status);
 #endif
 #endif
@@ -1485,13 +1490,10 @@ static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32
         uint32_t hold = 0;
         int found;
         for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
-#ifdef RT_PAD_FORM_GAMECUBE
-        ((void (*)(int32_t, void*))(uintptr_t)w->classic_wpad_read)((int32_t)chan, report);
-#else
-        /* The Wii Remote choices hook WPADRead (the game gets the stand-in's
-         * report there): the original, through its replay slot. */
+        /* WPADRead is hooked (the game gets the stand-in's report there, or
+         * in the GameCube controller choice no more than its own format's,
+         * pad_classic_wread): the original, through its replay slot. */
         pad_replay_wread((int32_t)chan, report);
-#endif
         found = rtsrc_classic_raw((const uint8_t*)report, &sample, &hold);
         pad_classic_sample(c, w, chan, found, &sample, hold, t);
     }
@@ -1723,6 +1725,7 @@ static void pad_classic_format_taken(struct rtgcwii* w, int32_t chan, uint32_t g
             w->classic_ours |= 1u << (uint32_t)chan;
         else
             w->classic_ours &= ~(1u << (uint32_t)chan);
+        w->classic_game_format[chan] = (uint8_t)game;
         if (asked >= RTSRC_FORMAT_CLASSIC_OFFSET) w->classic.asked[chan] = now() | 1u;
     } else if ((w->classic.present >> (uint32_t)chan) & 1u) {
         w->classic.due |= 1u << (uint32_t)chan;
@@ -1750,6 +1753,55 @@ int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_
                                   uint32_t game) {
     if (c->gcwii) pad_classic_format_taken((struct rtgcwii*)(uintptr_t)c->gcwii, chan, game, asked, result);
     return result;
+}
+
+/* The game's WPADRead on `chan` (pad_hook_wread), with Classic Controllers
+ * as GameCube controllers. WPAD copies the report the channel sends, so
+ * once RiftWii has it in a Classic Controller's format, a game that asked
+ * for a bare Wii Remote's (or a Nunchuk's) and reads WPAD itself would get
+ * a report larger than its buffer (CodeRabbit). So there the game gets the
+ * report as its own format has it, through RiftWii's buffer: every
+ * format's first 42 bytes, the device a Wii Remote (as WPADProbe shows it,
+ * pad_classic_probe), the Classic Controller's HOME as the Wii Remote's,
+ * the rest of its format's bytes 0. A channel the game is shown nothing on
+ * (pad_classic_hidden) reads as empty. Anywhere else (a format the game
+ * asked for itself, no Classic Controller) the original runs as it is. */
+void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
+    uint32_t report[(RTSRC_RAW_BYTES + 3u) / 4u + 8u];  /* room for any of WPAD's statuses */
+    const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
+    const uint8_t* raw = (const uint8_t*)report;
+    uint32_t k, bytes, msr;
+    uint8_t game;
+    int empty, ours;
+    if (!w || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(status) ||
+        !pad_in_ram(status + RTGCWII_WPAD_FS_BYTES - 1u)) {
+        pad_replay_wread(chan, status);
+        return;
+    }
+    msr = interrupts_off();
+    empty = pad_classic_hidden(c, w, (uint32_t)chan) && !pad_classic_own_read(w);
+    ours = ((w->classic_ours >> chan) & 1u) && w->classic.format[chan] >= RTSRC_FORMAT_CLASSIC_OFFSET;
+    game = w->classic_game_format[chan];
+    interrupts_restore(msr);
+    if (empty) {
+        for (k = 0; k < PAD_RAW_DEV; ++k) status[k] = 0;
+        status[PAD_RAW_DEV] = PAD_DEV_NONE;
+        status[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
+        return;
+    }
+    if (!ours) {
+        pad_replay_wread(chan, status);
+        return;
+    }
+    for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
+    pad_replay_wread(chan, report);
+    bytes = game >= 3u && game <= 5u ? RTGCWII_WPAD_FS_BYTES : RTGCWII_WPAD_CORE_BYTES;
+    for (k = 0; k < bytes; ++k) status[k] = k < RTGCWII_WPAD_CORE_BYTES ? raw[k] : 0u;
+    if (raw[PAD_RAW_DEV] == PAD_DEV_CLASSIC) {
+        status[PAD_RAW_DEV] = PAD_DEV_CORE;
+        if (((((uint32_t)raw[PAD_RAW_CL_FIRST] << 8) | raw[PAD_RAW_CL_FIRST + 1]) & RTHOME_CL_HOME) != 0)
+            status[0] = (uint8_t)(status[0] | (RTHOME_WR_HOME >> 8));
+    }
 }
 #endif
 

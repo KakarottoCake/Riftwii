@@ -440,10 +440,12 @@ bool blob_whole(int kind) {
     // Every Wii Remote form's build has both (pad_entry.S): one with none
     // would leave a game that reads WPAD itself without the stand-in's
     // reports (CodeRabbit on #650). The GameCube controller choice's builds,
-    // after them, hook WPADSetDataFormat only (the Classic Controller's data
-    // format, #658): one with none would leave the Classic Controller's
-    // sticks and buttons out of a game that asks for a bare Wii Remote's.
-    if (kind >= kBlobGameCube) return sh.hook_format != 0;
+    // after them, hook both too (#658): WPADSetDataFormat for the Classic
+    // Controller's data format (one with none would leave its sticks and
+    // buttons out of a game that asks for a bare Wii Remote's), WPADRead so
+    // a game that reads WPAD itself never gets a report larger than the
+    // format it asked for (CodeRabbit on fork #27).
+    if (kind >= kBlobGameCube) return sh.hook_format != 0 && sh.hook_wread != 0;
     return kind < kBlobNunchuk || (sh.hook_wread != 0 && sh.hook_format != 0);
 }
 
@@ -3768,9 +3770,10 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     // The permanent stand-in needs the KPAD read's and WPADProbe's hooks,
     // in with the HOME Menu's or, without its functions, alone.
     ctx->gcwii = home || standin_reads ? hook.gcwii_base : 0u;
-    if (ctx->gcwii != 0 && wpad_read_in) {
+    if (ctx->gcwii != 0 && wpad_read_in && !hook.standin_gamecube) {
         // A game that reads WPAD itself is told of the stand-in again until
-        // it reads it (rtgcwii_retell); every other game is told once.
+        // it reads it (rtgcwii_retell); every other game is told once. (The
+        // GameCube controller choice has no Wii stand-in to tell of.)
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
         state->slot.retell_ticks = kGcwiiRetellMs * ctx->ticks_per_ms;
         DCFlushRange(state, sizeof(*state));
@@ -3778,18 +3781,18 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     if (ctx->gcwii != 0) {
         // The Classic Controllers read only through hooks that went in
         // (CodeRabbit CLI): their format is asked of WPADSetDataFormat's
-        // replay, and in the Wii Remote choices WPAD is read through
-        // WPADRead's; without the one, none of it in either choice (the
+        // replay, and WPAD is read through WPADRead's (in the GameCube
+        // controller choice too, CodeRabbit on fork #27); without the one,
+        // none of it in either choice (the
         // Classic Controller is then the game's own: a report in a bare Wii
         // Remote's format, which nothing would switch, carries none of its
         // buttons or sticks; CodeRabbit CLI); without the other, KPAD's read
         // instead.
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
-        const bool remote_form = hook.standin_nunchuk || hook.standin_sideways || hook.standin_pointing;
         if (!wpad_format_in) {
             state->classic_set_format = 0;
             state->classic_wpad_read = state->classic_kpad = 0;
-        } else if (remote_form && !wpad_read_in && state->classic_wpad_read != 0) {
+        } else if (!wpad_read_in && state->classic_wpad_read != 0) {
             state->classic_wpad_read = 0;
             state->classic_kpad = hook.kpad_read != 0 && hook.kpad_status_bytes != 136u ? 1u : 0u;
         }
