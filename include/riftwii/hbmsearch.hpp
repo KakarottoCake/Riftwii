@@ -150,7 +150,12 @@ WpadConnect2006 find_wpad_extension(const std::vector<CodeRange>& text, const Wp
 // status, for a report whose error is -2 or -7: `cmpwi` with both) and
 // stores the error into the game's status (`stb` at 41 through its second
 // argument, kept with `mr` from r4). 0 when not exactly one.
-std::uint32_t find_wpad_read(const std::vector<CodeRange>& text);
+// `unusable` (when given) is set where the game has WPADRead but it can't
+// be hooked: more than one function matches, or the one that does has its
+// entry earlier (it saves LR before its frame). A game there still calls
+// WPADRead itself, so nothing may count on reading WPAD under it
+// (CodeRabbit on #670).
+std::uint32_t find_wpad_read(const std::vector<CodeRange>& text, bool* unusable = nullptr);
 
 // WPADSetDataFormat(chan, format): the one function that answers no
 // controller (`li rX,-1`, or `cmpwi` with -1 where it returns the probe's

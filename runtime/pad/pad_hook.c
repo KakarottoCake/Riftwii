@@ -1746,7 +1746,8 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     /* Slot ownership says how, and how much at most: the game's format's
      * size, the smaller of the one WPAD last took for it and the one it
      * last asked for (rtslot_game_read). */
-    how = rtslot_game_read(&w->classic_wpad, (uint32_t)chan, empty, present, &bytes);
+    how = rtslot_game_read(&w->classic_wpad, (uint32_t)chan, empty, present, ((w->classic.playing >> chan) & 1u) != 0,
+                           &bytes);
     interrupts_restore(msr);
     if (how == RTSLOT_READ_EMPTY) {
         for (k = 0; k < PAD_RAW_DEV; ++k) status[k] = 0;

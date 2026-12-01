@@ -132,8 +132,10 @@ void rthome_pads_own(struct rthome* h, const uint8_t* status, uint32_t now, uint
  * Classic Controller as the GameCube controller it plays as) with `stale`
  * buttons ignored until let go. A Classic Controller has no combo: its
  * HOME does the combo's job, without the hold. Nothing while another
- * stand-in is up or the combo's last one hasn't been let go (returns 0);
- * 1: started. */
+ * stand-in is up (returns 0); a finished one (done, or refused by the game)
+ * doesn't hold it back, even while a GameCube controller's combo that
+ * started it is still held: the Classic Controller's HOME is a press of its
+ * own (CodeRabbit on #670). 1: started. */
 int rthome_ask(struct rthome* h, uint32_t channel, uint32_t port, const uint8_t* pad, uint32_t stale, uint32_t now);
 #endif
 

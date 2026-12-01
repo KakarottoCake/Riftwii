@@ -266,9 +266,18 @@ enum rtsrc_event rtsrc_classic_read(struct rtsrc_classic* c, uint32_t channel, i
     return RTSRC_REPEAT;
 }
 
+/* Whether the Classic Controller on `chan` needs a port this read: it has
+ * none yet, or a real Wii Remote (`taken`) or a GameCube controller turned
+ * up in its own (which come first). */
+static int rtsrc_classic_needs_port(const struct rtsrc_classic* c, const uint8_t* status, uint32_t chan,
+                                    uint32_t taken) {
+    const uint32_t port = c->port[chan];
+    return port == 0 || ((taken >> (port - 1u)) & 1u) || (int8_t)status[(port - 1u) * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] == 0;
+}
+
 uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t grace, uint32_t now, int own_first,
                             uint32_t taken) {
-    uint32_t chan, port, k, mask = 0, given = 0, kept = 0;
+    uint32_t chan, port, k, mask = 0, given = 0, kept = 0, own = 0;
     c->playing = 0;
     /* Ports held by Classic Controllers that are here (`given`), and by ones
      * taken off (`kept`): one taken off keeps its port to come back to
@@ -282,8 +291,17 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
         else
             kept |= 1u << (c->port[chan] - 1u);
     }
+    /* The Wii Remote choices: each Classic Controller that needs a number
+     * this read and whose own is free keeps that one for itself before any
+     * other takes a number, so one that came in the same read on a lower
+     * channel doesn't take it as its first free (CodeRabbit on #670). */
+    if (own_first)
+        for (chan = 0; chan < RTSRC_PORTS; ++chan)
+            if (((c->present >> chan) & 1u) && rtsrc_classic_needs_port(c, status, chan, taken) &&
+                !(((given | kept | taken) >> chan) & 1u) && (int8_t)status[chan * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
+                own |= 1u << chan;
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
-        uint8_t* own;
+        uint8_t* out;
         if (!(c->present & (1u << chan))) continue;
         /* First seen, or a GameCube controller in its port (which comes
          * first): the lowest port with no GameCube controller and no other
@@ -292,23 +310,22 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
          * the adapter starts after the game's Wii Remotes (Dolphin, Mario
          * Kart Wii: the Classic Controller took port 1, then the adapter's
          * controller came up there and it never played). */
-        if (c->port[chan] == 0 || ((taken >> (c->port[chan] - 1u)) & 1u) ||
-            (int8_t)status[(c->port[chan] - 1u) * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] == 0) {
+        if (rtsrc_classic_needs_port(c, status, chan, taken)) {
             /* Its own number first where asked (the Wii Remote choices), then
-             * the lowest nobody holds, then one a Classic Controller taken
-             * off held; never one in `taken`. */
+             * the lowest nobody holds or keeps as its own, then one a Classic
+             * Controller taken off held; never one in `taken`. */
+            const uint32_t others = own & ~(1u << chan);
             port = RTSRC_PORTS;
-            if (own_first && !(((given | kept | taken) >> chan) & 1u) &&
-                (int8_t)status[chan * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
-                port = chan;
+            if ((own >> chan) & 1u) port = chan;
             if (port == RTSRC_PORTS)
                 for (port = 0; port < RTSRC_PORTS; ++port)
-                    if (!((given | kept | taken) & (1u << port)) &&
+                    if (!((given | kept | taken | others) & (1u << port)) &&
                         (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
                         break;
             if (port == RTSRC_PORTS)
                 for (port = 0; port < RTSRC_PORTS; ++port)
-                    if (!((given | taken) & (1u << port)) && (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
+                    if (!((given | taken | others) & (1u << port)) &&
+                        (int8_t)status[port * RTSRC_PAD_BYTES + RTSRC_PAD_ERR] != 0)
                         break;
             if (port == RTSRC_PORTS) continue;  /* none free: looked for again at the next read */
             kept &= ~(1u << port);
@@ -321,14 +338,14 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
             given |= 1u << port;
         }
         port = c->port[chan] - 1u;
-        own = status + port * RTSRC_PAD_BYTES;
+        out = status + port * RTSRC_PAD_BYTES;
         if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
             /* Stale: plugged in, nothing pressed (no error, all else 0). The
              * sample kept is cleared too, so a clock that wraps round with
              * no new one since never brings it back (CodeRabbit). */
-            for (k = 0; k < RTSRC_PAD_BYTES; ++k) own[k] = c->pad[chan][k] = 0;
+            for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = c->pad[chan][k] = 0;
         } else {
-            for (k = 0; k < RTSRC_PAD_BYTES; ++k) own[k] = c->pad[chan][k];
+            for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = c->pad[chan][k];
         }
         mask |= 1u << port;
         c->playing |= 1u << chan;

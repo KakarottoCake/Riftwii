@@ -1330,6 +1330,9 @@ void TestWpadRead() {
         const std::uint32_t read = t.here();
         put_wpad_read(t, true, false);
         EXPECT_EQ(riftwii::find_wpad_read({t.range()}), read);
+        bool unusable = true;
+        EXPECT_EQ(riftwii::find_wpad_read({t.range()}, &unusable), read);
+        EXPECT_TRUE(!unusable);
     }
     {
         Section t{0x80333000, {}};
@@ -1342,6 +1345,19 @@ void TestWpadRead() {
         put_wpad_read(t, true, false);
         put_wpad_read(t, true, false);
         EXPECT_EQ(riftwii::find_wpad_read({t.range()}), 0u);
+        // ...but there: nothing may count on WPAD reads under it
+        // (CodeRabbit on #670).
+        bool unusable = false;
+        EXPECT_EQ(riftwii::find_wpad_read({t.range()}, &unusable), 0u);
+        EXPECT_TRUE(unusable);
+    }
+    {
+        // None at all: not there, so nothing to keep away from.
+        Section t{0x80218000, {}};
+        put_wpad_read(t, false, false);
+        bool unusable = true;
+        EXPECT_EQ(riftwii::find_wpad_read({t.range()}, &unusable), 0u);
+        EXPECT_TRUE(!unusable);
     }
 }
 

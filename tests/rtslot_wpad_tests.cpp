@@ -39,7 +39,7 @@ void game_call(rtslot_wpad& s, std::uint32_t slot, std::uint32_t format, int cla
 
 std::uint32_t read_bytes(const rtslot_wpad& s, std::uint32_t slot, int present, rtslot_read* how) {
     std::uint32_t bytes = 0;
-    *how = rtslot_game_read(&s, slot, 0, present, &bytes);
+    *how = rtslot_game_read(&s, slot, 0, present, 0, &bytes);
     return bytes;
 }
 
@@ -204,7 +204,7 @@ void TestGameRead() {
     rtslot_wpad s = fresh();
     rtslot_read how;
     std::uint32_t bytes = 0;
-    EXPECT_EQ(rtslot_game_read(&s, 0, 1, 1, &bytes), RTSLOT_READ_EMPTY);
+    EXPECT_EQ(rtslot_game_read(&s, 0, 1, 1, 0, &bytes), RTSLOT_READ_EMPTY);
     (void)read_bytes(s, 0, 0, &how);
     EXPECT_EQ(how, RTSLOT_READ_GAMES);
     game_call(s, 0, 4, 1, 0, 10);  // a Nunchuk's, changed to the Classic Controller's 7
@@ -212,7 +212,23 @@ void TestGameRead() {
     EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
     EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);  // taken off, format still ours
     EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
-    EXPECT_EQ(rtslot_game_read(&s, 4, 0, 1, &bytes), RTSLOT_READ_GAMES);  // past the four slots
+    EXPECT_EQ(rtslot_game_read(&s, 4, 0, 1, 0, &bytes), RTSLOT_READ_GAMES);  // past the four slots
+}
+
+// A Classic Controller playing as a GameCube controller in a port, with the
+// game's own Classic Controller format and the HOME Menu by the controller
+// off (so the slot isn't hidden): the game's WPADRead gets a bare Wii
+// Remote's look, not the Classic Controller's input a second time beside
+// the port's (CodeRabbit on #670). With no port to play in, the game's
+// copy is the Classic Controller as it is.
+void TestPlayingNotTwice() {
+    rtslot_wpad s = fresh();
+    std::uint32_t bytes = 0;
+    game_call(s, 0, 7, 1, 0, 10);  // the game's own 7
+    EXPECT_EQ(rtslot_game_read(&s, 0, 0, 1, 1, &bytes), RTSLOT_READ_AS_REMOTE);
+    EXPECT_EQ(bytes, (std::uint32_t)RTSLOT_REPORT_CLASSIC);
+    EXPECT_EQ(rtslot_game_read(&s, 0, 0, 1, 0, &bytes), RTSLOT_READ_COPY);
+    EXPECT_EQ(rtslot_game_read(&s, 0, 0, 0, 1, &bytes), RTSLOT_READ_GAMES);  // gone: nothing to hide
 }
 
 // RiftWii's own ask: taken, the slot's (RiftWii's for a Classic
@@ -332,6 +348,7 @@ int main() {
     TestRefusedCallStopsBounding();
     TestLaterDeviceFormat();
     TestGameRead();
+    TestPlayingNotTwice();
     TestOwnFormatResult();
     TestBareSampleAfterSwitch();
     TestFoundAndGone();
