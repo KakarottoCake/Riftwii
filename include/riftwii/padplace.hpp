@@ -122,6 +122,7 @@ struct Mem2CodeScan {
     std::vector<Mem2CodeSite> sites;  // Runs and DataOnly: every set-up's IBAT4 writes
     std::uint32_t odd_at = 0;         // Unknown: the DBAT4L write whose set-up isn't in either shape, 0: none found
     bool no_memory = false;           // Unknown: the sites' list couldn't be held (CodeRabbit on fork #28)
+    bool mixed = false;               // Unknown: set-ups of both shapes in one game (CodeRabbit on fork #28)
 };
 
 Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text);
