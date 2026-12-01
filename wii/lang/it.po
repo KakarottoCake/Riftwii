@@ -4203,9 +4203,6 @@ msgstr "Il pacchetto non può salvare sulla SD"
 msgid "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe."
 msgstr "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."
 
-msgid "This launch has no SD file support for packs."
-msgstr "Stavolta i pacchetti non possono accedere ai file sulla scheda SD."
-
 msgid "RiftWii couldn't connect the pack's program to the SD card."
 msgstr "RiftWii non è riuscito a collegare il programma del pacchetto alla scheda SD."
 

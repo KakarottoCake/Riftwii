@@ -4291,10 +4291,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             logf("Riivolution's \"file\" device is off: %s\n", why.c_str());
             file_device_off = FileDeviceOffReason::CardRoot;
         }
-    } else if (effective.confirm_file_device && file_device_off == FileDeviceOffReason::None) {
-        file_device_off = FileDeviceOffReason::NoRuntime;
-        logf("Riivolution's \"file\" device is off: this launch has no resident runtime\n");
     }
+    // No resident runtime and no reason above: the packs change only memory
+    // values (60 fps, widescreen) and have no files on the card, so they
+    // never wanted the file device and are not asked (DeepSeek on #668).
 
     prepare_restart_request(effective);
 

@@ -8417,11 +8417,6 @@ T.update({
         "Pulsarパックなど、SDカードを使うMODは、今回は設定、ゴースト、ランキングを読み込んだり保存したりできません。SDカードにあるファイルはそのままです。",
         "Mods que usam o cartão SD, como os pacotes Pulsar, não vão ler nem salvar suas configurações, fantasmas ou rankings desta vez. Seus arquivos no cartão SD estão seguros.",
         "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."),
-    "This launch has no SD file support for packs.": (
-        "Los packs no tienen acceso a los archivos de la SD en este inicio.",
-        "今回はパックからSDカードのファイルを使えません。",
-        "Os pacotes não têm acesso aos arquivos do cartão SD nesta partida.",
-        "Stavolta i pacchetti non possono accedere ai file sulla scheda SD."),
     "RiftWii couldn't connect the pack's program to the SD card.": (
         "RiftWii no pudo conectar el programa del pack a la tarjeta SD.",
         "RiftWiiはパックのプログラムからSDカードを使えるようにできませんでした。",
@@ -8466,7 +8461,6 @@ T.update({
 KO.update({
     "This pack can't save to the SD card": "이 팩은 SD 카드에 저장할 수 없습니다",
     "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Pulsar 팩처럼 SD 카드에 파일을 보관하는 모드는 이번에 설정, 고스트, 순위표를 읽거나 저장할 수 없습니다. SD 카드에 있는 파일은 그대로 남습니다.",
-    "This launch has no SD file support for packs.": "이번 실행에서는 팩이 SD 카드의 파일을 사용할 수 없습니다.",
     "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii가 팩의 프로그램을 SD 카드에 연결하지 못했습니다.",
     "The selected code mod uses the SD card directly.": "선택한 코드 모드는 SD 카드를 직접 사용합니다.",
     "RiftWii couldn't open the SD card for the game.": "RiftWii가 게임에 사용할 SD 카드를 열지 못했습니다.",
@@ -8479,7 +8473,6 @@ KO.update({
 FR.update({
     "This pack can't save to the SD card": "Le pack ne peut pas écrire sur la carte SD",
     "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Les mods qui utilisent la carte SD, comme les packs Pulsar, ne pourront pas lire ni enregistrer leurs réglages, fantômes ou classements cette fois. Vos fichiers sur la carte SD sont en sécurité.",
-    "This launch has no SD file support for packs.": "Les packs ne peuvent pas utiliser les fichiers de la carte SD cette fois.",
     "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii n'a pas pu relier le programme du pack à la carte SD.",
     "The selected code mod uses the SD card directly.": "Le mod de codes choisi utilise directement la carte SD.",
     "RiftWii couldn't open the SD card for the game.": "RiftWii n'a pas pu ouvrir la carte SD pour le jeu.",

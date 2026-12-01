@@ -4203,9 +4203,6 @@ msgstr "이 팩은 SD 카드에 저장할 수 없습니다"
 msgid "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe."
 msgstr "Pulsar 팩처럼 SD 카드에 파일을 보관하는 모드는 이번에 설정, 고스트, 순위표를 읽거나 저장할 수 없습니다. SD 카드에 있는 파일은 그대로 남습니다."
 
-msgid "This launch has no SD file support for packs."
-msgstr "이번 실행에서는 팩이 SD 카드의 파일을 사용할 수 없습니다."
-
 msgid "RiftWii couldn't connect the pack's program to the SD card."
 msgstr "RiftWii가 팩의 프로그램을 SD 카드에 연결하지 못했습니다."
 

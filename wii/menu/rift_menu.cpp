@@ -4196,8 +4196,6 @@ using riftwii::wii::FileDeviceOffReason;
 static const char* FileDeviceReason(FileDeviceOffReason reason)
 {
 	switch (reason) {
-	case FileDeviceOffReason::NoRuntime:
-		return tr("This launch has no SD file support for packs.");
 	case FileDeviceOffReason::PackExecutable:
 		return tr("RiftWii couldn't connect the pack's program to the SD card.");
 	case FileDeviceOffReason::CodeBuild:
@@ -4238,7 +4236,7 @@ static void CacheLaunchPopupText(const FrontendState& state)
 	cache(FileDeviceTitle(), 24);
 	cache(FileDeviceExplanation(), 16);
 	cache(tr("Cancel"), 22);
-	for (FileDeviceOffReason reason : {FileDeviceOffReason::NoRuntime, FileDeviceOffReason::PackExecutable,
+	for (FileDeviceOffReason reason : {FileDeviceOffReason::PackExecutable,
 		FileDeviceOffReason::CodeBuild, FileDeviceOffReason::CardOpen, FileDeviceOffReason::CardRoot,
 		FileDeviceOffReason::GameIpc, FileDeviceOffReason::GameIpcFunctions, FileDeviceOffReason::GameHook,
 		FileDeviceOffReason::TestSwitch})
