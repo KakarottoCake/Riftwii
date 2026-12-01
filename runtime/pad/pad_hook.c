@@ -1358,8 +1358,8 @@ static int pad_classic_own_read(const struct rtgcwii* w) {
  * Controller taken off, and its HOME is the Wii Remote's own; the launch
  * log says which.
  * (Only while it plays in a port: one with no port to play in, every port
- * taken by GameCube controllers, keeps its Wii Remote, so the person still
- * has a controller; CodeRabbit CLI.) */
+ * taken by GameCube controllers, is the game's own Classic Controller, so
+ * the person still has a controller; CodeRabbit CLI and on #670.) */
 static int pad_classic_hidden(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan) {
     /* Slot ownership decides (rtslot_classic_hidden); the Wii Remote choices
      * hide wherever a Classic Controller plays (it has a player number,
@@ -1451,6 +1451,18 @@ static void pad_classic_sample(const struct rt_pad_context* c, struct rtgcwii* w
  * and Classic Controllers are then the game's own, its KPAD statuses and
  * WPADProbe answers as they are (CodeRabbit on fork #27). */
 static int pad_classic_on(const struct rtgcwii* w) { return w->classic_set_format != 0; }
+
+/* Whether the Classic Controller on `chan` plays as one of the game's
+ * controllers at the last PADRead (a port as a GameCube controller, a
+ * number as a Wii Remote). One with nowhere to play (four GameCube
+ * controllers take every port or number) is the game's own: the game sees
+ * it as it is, in the format the game asked for (Grant, 1 Dec; CodeRabbit
+ * on #670). */
+#ifdef RT_PAD_FORM_GAMECUBE
+static int pad_classic_plays(const struct rtgcwii* w, uint32_t chan) {
+    return chan < RTSRC_PORTS && ((w->classic.playing >> chan) & 1u) != 0;
+}
+#endif
 
 /* What a KPAD read on a channel found (`result` statuses, newest first, in
  * `status`, with `err` its error output, RTGCWII_NO_ERROR: none), as
@@ -1635,8 +1647,9 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
  * own, in the format the game asked for (CodeRabbit CLI). */
 static int pad_classic_asks(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan) {
 #ifdef RT_PAD_FORM_GAMECUBE
+    /* Where it plays in a port; one with none is the game's own. */
     (void)c;
-    return (w->classic.present >> chan) & 1u;
+    return pad_classic_plays(w, chan);
 #else
     return pad_classic_hidden(c, w, chan);
 #endif
@@ -1672,6 +1685,13 @@ static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
          * channel again (CodeRabbit CLI). */
         way_back = ((w->classic.present >> chan) & 1u) && !pad_classic_hidden(c, w, chan);
         back = w->format[chan];
+#else
+        /* One that lost its port (four GameCube controllers took every one)
+         * but still in the Classic Controller format RiftWii set: the
+         * format the game last had WPAD take back, as it's the game's own
+         * there now (pad_classic_plays). */
+        way_back = ((w->classic.present >> chan) & 1u) && !pad_classic_plays(w, chan);
+        back = w->classic_wpad.game[chan];
 #endif
         ask = rtslot_due_format(&w->classic_wpad, chan, may_ask, way_back, back,
                                 PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, now());
@@ -1807,7 +1827,8 @@ static uint32_t pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, ui
         pad_classic_kpad_format(c, w, chan, status[PAD_KPAD_DATA_FORMAT], t);
     }
 #ifdef RT_PAD_FORM_GAMECUBE
-    if (result <= 0 || pad_classic_menu_runs(c, t)) return ask;
+    /* One with no port to play in is the game's own (pad_classic_plays). */
+    if (result <= 0 || pad_classic_menu_runs(c, t) || !pad_classic_plays(w, chan)) return ask;
     statuses = (uint32_t)(result < count ? result : count);
     for (k = 0; k < statuses; ++k) {
         uint8_t* s = status + k * c->kpad_status_bytes;
@@ -1880,7 +1901,7 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
     if (!c->gcwii || chan < 0 || (uint32_t)chan >= RTSRC_PORTS) return format;
     msr = interrupts_off();
 #ifdef RT_PAD_FORM_GAMECUBE
-    classic = ((w->classic.present >> chan) & 1u) && !pad_classic_menu_runs(c, now());
+    classic = pad_classic_plays(w, (uint32_t)chan) && !pad_classic_menu_runs(c, now());
 #else
     /* The stand-in plays there, the HOME Menu's time included: the Wii
      * Remote keeps the Classic Controller's data (the game's ask, for the
@@ -1905,7 +1926,10 @@ static void pad_classic_probe(const struct rt_pad_context* c, int32_t chan, uint
     if (result != 0 || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(type) ||
         !pad_classic_on((const struct rtgcwii*)(uintptr_t)c->gcwii))
         return;
-    if (*type == PAD_DEV_CLASSIC && !pad_classic_menu_runs(c, t)) *type = PAD_DEV_CORE;
+    /* Not one with no port to play in: the game's own (pad_classic_plays). */
+    if (*type == PAD_DEV_CLASSIC && !pad_classic_menu_runs(c, t) &&
+        pad_classic_plays((const struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan))
+        *type = PAD_DEV_CORE;
 }
 
 /* KPADGetUnifiedWpadStatus's raw statuses with a Classic Controller, as a
@@ -1926,7 +1950,8 @@ static void pad_classic_unified(const struct rt_pad_context* c, uint32_t chan, u
         }
         return;
     }
-    if (pad_classic_menu_runs(c, t)) return;
+    /* One with no port to play in is the game's own (pad_classic_plays). */
+    if (pad_classic_menu_runs(c, t) || !pad_classic_plays((const struct rtgcwii*)(uintptr_t)c->gcwii, chan)) return;
     for (i = 0; i < count; ++i) {
         uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
         uint32_t buttons;

@@ -342,8 +342,11 @@ uint32_t rtsrc_classic_fill(struct rtsrc_classic* c, uint8_t* status, uint32_t g
         if (rtsrc_elapsed(now, c->seen[chan]) >= grace) {
             /* Stale: plugged in, nothing pressed (no error, all else 0). The
              * sample kept is cleared too, so a clock that wraps round with
-             * no new one since never brings it back (CodeRabbit). */
+             * no new one since never brings it back (CodeRabbit), and its
+             * raw buttons with it (its HOME, - and + as a Wii Remote's, and
+             * HOME for the HOME Menu: CodeRabbit on #670). */
             for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = c->pad[chan][k] = 0;
+            c->hold[chan] = 0;
         } else {
             for (k = 0; k < RTSRC_PAD_BYTES; ++k) out[k] = c->pad[chan][k];
         }
