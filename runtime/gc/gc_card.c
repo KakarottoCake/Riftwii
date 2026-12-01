@@ -456,9 +456,24 @@ GC_EMUTEST_ENTRY void gc_card_flush(struct gc_rt_context* ctx, struct gc_card* c
             if (bits & (1u << (s & 7u))) break;
             s = bits ? s + 1 : (s | 7u) + 1;
         }
-        if (s == sectors) return;
+        if (s == sectors) {
+            /* A forced flush past a write left dirty for a retry: done. */
+            if (start != card->dirty_start) return;
+            /* Counted dirty, but nothing from dirty_start on: look once more
+             * from the card's start before giving up. */
+            if (start != 0) {
+                card->dirty_start = 0;
+                start = 0;
+                continue;
+            }
+            card->flush_error = GC_CARD_FLUSH_LOST;
+            return;
+        }
         run = card_find_run(card, s);
-        if (run == 0) return;
+        if (run == 0) {
+            card->flush_error = GC_CARD_FLUSH_UNMAPPED;
+            return;
+        }
         offset = s - run->card_sector;
         while (offset + n < run->count && n < 16 && (card->dirty[(s + n) >> 3] & (1u << ((s + n) & 7u)))) ++n;
         activity = card->activity;
