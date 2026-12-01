@@ -450,6 +450,17 @@ static void test_arena_patches() {
     EXPECT_TRUE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
     longer.value = {0x90, 0x00, 0x00, 0x00};
     EXPECT_FALSE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
+    // Only starts on the patch's alignment are tried: with 8, the last one
+    // that fits is 0x900007F8, and an eight-byte replacement stops at the
+    // region's end; with 4 it runs on into the code (CodeRabbit on #669).
+    longer.value = {0x60, 0x00, 0x00, 0x00, 0x90, 0x00, 0x00, 0x00};
+    longer.align = 8;
+    EXPECT_FALSE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
+    longer.align = 4;
+    EXPECT_TRUE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
+    // A region with no aligned start the pattern fits in can't be written.
+    longer.align = 0x100;
+    EXPECT_FALSE(search_patch_may_write(longer, {MemoryRegion{0x90000704, 0xF8}}, 0x90000700, 0x200));
     // A search that may land there, then a plain write that settles it.
     search.value = {0x90, 0x00, 0x00, 0x00};
     EXPECT_FALSE(exposed({search, high}, PadPlace::Mem2, {MemoryRegion{0x80003100, 0x40}}));

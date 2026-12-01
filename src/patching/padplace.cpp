@@ -239,10 +239,15 @@ bool search_patch_may_write(const MemoryPatch& p, const std::vector<MemoryRegion
                             std::uint32_t bytes) {
     if (!p.search || p.value.empty() || bytes == 0) return false;
     const std::uint64_t end = std::uint64_t{start} + bytes;
+    // The patcher tries only starts on the patch's alignment (find_pattern).
+    const std::uint64_t stride = search_stride(p.align);
     for (const MemoryRegion& r : loaded) {
         if (p.original.size() > r.length) continue;
-        const std::uint64_t reach = std::uint64_t{r.address} + r.length - p.original.size() + p.value.size();
-        if (r.address < end && reach > start) return true;
+        const std::uint64_t first = (std::uint64_t{r.address} + stride - 1) / stride * stride;
+        const std::uint64_t last = (std::uint64_t{r.address} + r.length - p.original.size()) / stride * stride;
+        if (first > last) continue;
+        const std::uint64_t reach = last + p.value.size();
+        if (first < end && reach > start) return true;
     }
     return false;
 }
