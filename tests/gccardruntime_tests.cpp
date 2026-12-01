@@ -243,6 +243,44 @@ static int test_fragmented_card_flush() {
     return 0;
 }
 
+// The write-back's own lost track (JackW on #664): a dirty sector no piece
+// covers, or a count the bitmap doesn't show, sets flush_error instead of
+// returning without a word.
+static int test_flush_lost_track() {
+    gc_card card{};
+    gc_rt_context context{};
+    card.bytes = GC_CARD_BYTES;
+    card.image = GC_CARD_IMAGE;
+    std::uint8_t dirty[GC_CARD_BYTES / 512 / 8] = {};
+    card.dirty = dirty;
+    std::vector<gc_card_run> runs{{0, 5000, 8}};  // only the first 8 sectors
+    card.runs = runs.data();
+    card.run_count = 1;
+    active_card = &card;
+    write_result = 0;
+    const unsigned writes_before = sd_writes;
+    card_dirty(&card, 100 * 512, 512);
+    gc_card_flush(&context, &card, 1);
+    CHECK(sd_writes == writes_before && card.flush_error == GC_CARD_FLUSH_UNMAPPED && card.dirty_count == 1);
+
+    // A count with no bit behind it: looked for from the start, then said.
+    for (auto& byte : dirty) byte = 0;
+    card.flush_error = 0;
+    card.dirty_count = 1;
+    card.dirty_start = 50;
+    gc_card_flush(&context, &card, 1);
+    CHECK(sd_writes == writes_before && card.flush_error == GC_CARD_FLUSH_LOST);
+
+    // A bit below dirty_start is still found and written.
+    card.flush_error = 0;
+    card.dirty_count = 1;
+    card.dirty_start = 50;
+    dirty[0] = 1;  // sector 0
+    gc_card_flush(&context, &card, 1);
+    CHECK(sd_writes == writes_before + 1 && written_sector == 5000 && card.dirty_count == 0 && card.flush_error == 0);
+    return 0;
+}
+
 int main() {
     static gc_card card{};
     static std::uint8_t dirty[GC_CARD_FILE_SECTORS / 8];
@@ -294,5 +332,6 @@ int main() {
     CHECK(usb_writes == 19);
     if (test_maximum_card_run_lookup() != 0) return 1;
     if (test_fragmented_card_flush() != 0) return 1;
+    if (test_flush_lost_track() != 0) return 1;
     return test_real_slot_b();
 }

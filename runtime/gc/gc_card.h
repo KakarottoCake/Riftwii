@@ -51,6 +51,13 @@ enum gc_exi_fn {
 #define GC_CARD_MAX_RUNS GC_CARD_FILE_SECTORS
 #define GC_CARD_IMAGE 0x91000000u  /* MEM2, cached, after the ARAM (gc_rt.c) */
 
+/* flush_error when the write-back itself lost track, which the launch's
+ * checks rule out: a dirty sector no piece of the file covers, or sectors
+ * counted dirty that the bitmap no longer shows. Saves stop reaching the
+ * file then, so the trace shows it instead of nothing (JackW on #664). */
+#define GC_CARD_FLUSH_UNMAPPED (-1001)
+#define GC_CARD_FLUSH_LOST (-1002)
+
 /* Card sectors [card_sector, card_sector + count) are stored starting at
  * sd_sector, on SD or USB. */
 struct gc_card_run {
@@ -97,7 +104,7 @@ struct gc_card {
     uint32_t programs;
     uint32_t erases;
     uint32_t flushes;
-    int32_t flush_error;
+    int32_t flush_error;    /* the last failed write's IOS result, or GC_CARD_FLUSH_* */
     uint32_t last_cmd;
     /* The real card in slot B, seen as slot A (loader-filled, 1: on). The
      * game's slot A card commands go to EXI channel 1's registers as they
