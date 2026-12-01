@@ -128,6 +128,113 @@ int ms_since(u64 from) { return static_cast<int>(ticks_to_millisecs(gettime() - 
     for (;;) ++g_terminal_spin;
 }
 
+// Everything that runs while MEM2 reads back as zeros must itself be in MEM1:
+// its code, its stack and its variables. The program's code, main stack and
+// buffers run from MEM2 (wii/core/memlimits.hpp), where a Wii's CPU would
+// fetch zeros for 10 to 30 ms after ES_LaunchTitleBackground and stop (the
+// launch froze at the IOS reload on a real Wii; Dolphin never zeroes MEM2).
+// So the wait is its own function (wait_for_new_ios), on a stack here in MEM1,
+// reading its inputs from g_window, also in MEM1. wii/core/mem2sections.ld
+// keeps this file's code and .bss, libogc's __ES_Reset and udelay, and the
+// 64-bit divides of libgcc out of MEM2. Nothing in it may call anything else.
+struct ReloadWindow {
+    u64 launched;
+    u64 returned;
+    raw_irq_handler_t handler;
+    int mem2_wrong_from;
+    int mem2_wrong_to;
+    int started_ms;
+    int announced_ms;
+    int mem2_back_ms;
+    bool start_timed_out;
+};
+ReloadWindow g_window;
+constexpr std::size_t kWindowStackBytes = 4096;
+alignas(16) unsigned char g_window_stack[kWindowStackBytes];
+
+}  // namespace
+
+// Calls fn on the stack that ends at stack_top (16-byte aligned) and comes back
+// to the caller's own. r31 keeps the caller's stack pointer across the call.
+extern "C" void riftwii_call_on_stack(void (*fn)(), void* stack_top);
+asm(R"(
+    .pushsection .text,"ax",@progbits
+    .globl riftwii_call_on_stack
+    .type riftwii_call_on_stack,@function
+riftwii_call_on_stack:
+    mflr 0
+    stw 0,4(1)
+    stwu 1,-16(1)
+    stw 31,8(1)
+    mr 31,1
+    mr 12,3
+    mr 1,4
+    li 0,0
+    stwu 0,-16(1)
+    mtctr 12
+    bctrl
+    mr 1,31
+    lwz 31,8(1)
+    addi 1,1,16
+    lwz 0,4(1)
+    mtlr 0
+    blr
+    .size riftwii_call_on_stack,.-riftwii_call_on_stack
+    .popsection
+)");
+
+namespace {
+
+__attribute__((noinline)) void wait_for_new_ios() {
+    ReloadWindow& w = g_window;
+    w.mem2_wrong_from = -1;
+    w.mem2_wrong_to = -1;
+    w.start_timed_out = false;
+    __ES_Reset();
+    // IOS is gone until it comes back up: hold the IPC interrupt, wait for
+    // the new kernel to announce its version and open the IPC registers.
+    __MaskIrq(IM_PI_ACR);
+    w.handler = IRQ_Free(IRQ_PI_ACR);
+    w.started_ms = 0;
+    for (; (read32(kIosVersionAddress) >> 16) == 0; ++w.started_ms) {
+        if (w.started_ms >= kIosStartTimeoutMs) {
+            // The message allocates: only once MEM2 reads back steadily.
+            for (int i = 0; i < kMem2SteadyReads; ++i) {
+                if (!mem2_reads_back()) halt_mem2_wrong();
+                udelay(1000);
+            }
+            w.start_timed_out = true;
+            return;
+        }
+        if (!mem2_reads_back()) {
+            if (w.mem2_wrong_from < 0) w.mem2_wrong_from = ms_since(w.launched);
+            w.mem2_wrong_to = ms_since(w.launched);
+            if (ms_since(w.returned) >= kMem2WrongLimitMs) halt_mem2_wrong();
+        }
+        udelay(1000);
+    }
+    w.announced_ms = ms_since(w.launched);
+    w.mem2_back_ms = -1;
+    int steady = 0;
+    for (int waited = 0; waited <= kMem2BackTimeoutMs; ++waited) {
+        if (mem2_reads_back()) {
+            if (++steady >= kMem2SteadyReads && ms_since(w.returned) >= kMem2MinWaitMs) {
+                w.mem2_back_ms = ms_since(w.launched);
+                break;
+            }
+        } else {
+            steady = 0;
+            if (w.mem2_wrong_from < 0) w.mem2_wrong_from = ms_since(w.launched);
+            w.mem2_wrong_to = ms_since(w.launched);
+            if (ms_since(w.returned) >= kMem2WrongLimitMs) halt_mem2_wrong();
+        }
+        udelay(1000);
+    }
+    // MEM2 still wrong half a second on: going on, or even showing the
+    // failure (it allocates), would be the damage this wait is for.
+    if (w.mem2_back_ms < 0) halt_mem2_wrong();
+}
+
 void restore_subsystems() {
     __ES_Close();
     __IOS_InitializeSubsystems();
@@ -299,61 +406,28 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // about 10 ms after the call returned on a Wii.
     u32 level;
     _CPU_ISR_Disable(level);
-    int mem2_wrong_from = -1, mem2_wrong_to = -1;
-    __ES_Reset();
+    g_window.launched = launched;
+    g_window.returned = returned;
+    riftwii_call_on_stack(wait_for_new_ios, g_window_stack + kWindowStackBytes);
+    // MEM2 reads back again (or the 10 s start-up limit passed with it
+    // reading right). The old IOS is gone from here, and d2x's FAT module and
+    // NAND emulation with it: RiftWii may use the card again. A reload refused
+    // before this point leaves them running, and the card held. These only
+    // set flags, but they are RiftWii's code, in MEM2, so they run here.
     forget_d2x_return_to();
     forget_d2x_nand_emulation();
-    // The old IOS is gone from here, and d2x's FAT module and NAND
-    // emulation with it: RiftWii may use the card again. A reload refused
-    // before this point leaves them running, and the card held.
     hold_sd_for_d2x_fat(false);
-
-    // IOS is gone until it comes back up: hold the IPC interrupt, wait for
-    // the new kernel to announce its version and open the IPC registers,
-    // then hand the interrupt back and re-arm libogc's IPC layer.
-    __MaskIrq(IM_PI_ACR);
-    raw_irq_handler_t handler = IRQ_Free(IRQ_PI_ACR);
-    int started_ms = 0;
-    for (; (read32(kIosVersionAddress) >> 16) == 0; ++started_ms) {
-        if (started_ms >= kIosStartTimeoutMs) {
-            // The message allocates: only once MEM2 reads back steadily.
-            for (int i = 0; i < kMem2SteadyReads; ++i) {
-                if (!mem2_reads_back()) halt_mem2_wrong();
-                udelay(1000);
-            }
-            _CPU_ISR_Restore(level);
-            restore_priority();
-            return terminal_startup_failure(version, "did not start within 10 s", error);
-        }
-        if (!mem2_reads_back()) {
-            if (mem2_wrong_from < 0) mem2_wrong_from = ms_since(launched);
-            mem2_wrong_to = ms_since(launched);
-            if (ms_since(returned) >= kMem2WrongLimitMs) halt_mem2_wrong();
-        }
-        udelay(1000);
+    if (g_window.start_timed_out) {
+        _CPU_ISR_Restore(level);
+        restore_priority();
+        return terminal_startup_failure(version, "did not start within 10 s", error);
     }
-    const int announced_ms = ms_since(launched);
-    int mem2_back_ms = -1;
-    int steady = 0;
-    for (int waited = 0; waited <= kMem2BackTimeoutMs; ++waited) {
-        if (mem2_reads_back()) {
-            if (++steady >= kMem2SteadyReads && ms_since(returned) >= kMem2MinWaitMs) {
-                mem2_back_ms = ms_since(launched);
-                break;
-            }
-        } else {
-            steady = 0;
-            if (mem2_wrong_from < 0) mem2_wrong_from = ms_since(launched);
-            mem2_wrong_to = ms_since(launched);
-            if (ms_since(returned) >= kMem2WrongLimitMs) halt_mem2_wrong();
-        }
-        udelay(1000);
-    }
-    // MEM2 still wrong half a second on: going on, or even showing the
-    // failure (it allocates), would be the damage this wait is for.
-    if (mem2_back_ms < 0) halt_mem2_wrong();
-    // Interrupts back; the priority stays at the top until libogc's IPC
-    // layer is re-armed below, so no other thread runs on a dead one.
+    const raw_irq_handler_t handler = g_window.handler;
+    const int mem2_wrong_from = g_window.mem2_wrong_from;
+    const int mem2_wrong_to = g_window.mem2_wrong_to;
+    const int started_ms = g_window.started_ms;
+    const int announced_ms = g_window.announced_ms;
+    const int mem2_back_ms = g_window.mem2_back_ms;
     _CPU_ISR_Restore(level);
     // What the new kernel's staging does to low MEM2 on a Wii, in Dolphin.
     mem::PoisonReloadArea();

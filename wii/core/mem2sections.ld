@@ -53,7 +53,7 @@ SECTIONS {
 		/* RiftWii's own buffers but libwiigui's GX FIFO (video.o), the
 		 * exception stack (mainstack.o) and what start-up runs before it
 		 * is zeroed. */
-		*(EXCLUDE_FILE(*.a:* video.o mainstack.o restart.o *crtbegin.o *crtend.o) .bss EXCLUDE_FILE(*.a:* video.o mainstack.o restart.o *crtbegin.o *crtend.o) .bss.* EXCLUDE_FILE(*.a:* video.o mainstack.o restart.o *crtbegin.o *crtend.o) COMMON)
+		*(EXCLUDE_FILE(*.a:* video.o mainstack.o restart.o ios_reload.o *crtbegin.o *crtend.o) .bss EXCLUDE_FILE(*.a:* video.o mainstack.o restart.o ios_reload.o *crtbegin.o *crtend.o) .bss.* EXCLUDE_FILE(*.a:* video.o mainstack.o restart.o ios_reload.o *crtbegin.o *crtend.o) COMMON)
 		. = ALIGN(32);
 	} :mem2bss
 	__riftwii_mem2bss_start = ADDR(.mem2bss);
@@ -113,10 +113,13 @@ SECTIONS {
 		__riftwii_mem2text_start = .;
 		LONG(0x52575458)
 		LONG(__riftwii_mem2text_end - __riftwii_mem2text_start)
+		/* Also in MEM1: what runs while the new IOS starts and MEM2 reads back
+		 * as zeros (wii/launch/ios_reload.cpp, wait_for_new_ios): that file,
+		 * libogc's __ES_Reset and udelay, and libgcc's 64-bit divides. */
 		/* EXCLUDE_FILE holds for the one pattern after it, hence three. */
-		*(EXCLUDE_FILE(*libogc.a:early_init.o *libogc.a:cache.o *libogc.a:*_asm.o *libogc.a:exception.o *libogc.a:interrupt.o *libogc.a:thread.o *libogc.a:system.o *libc.a:libc_a-memset.o *crtbegin.o *crtend.o restart.o) .text
-		  EXCLUDE_FILE(*libogc.a:early_init.o *libogc.a:cache.o *libogc.a:*_asm.o *libogc.a:exception.o *libogc.a:interrupt.o *libogc.a:thread.o *libogc.a:system.o *libc.a:libc_a-memset.o *crtbegin.o *crtend.o restart.o) .text.*
-		  EXCLUDE_FILE(*libogc.a:early_init.o *libogc.a:cache.o *libogc.a:*_asm.o *libogc.a:exception.o *libogc.a:interrupt.o *libogc.a:thread.o *libogc.a:system.o *libc.a:libc_a-memset.o *crtbegin.o *crtend.o restart.o) .gnu.linkonce.t.*)
+		*(EXCLUDE_FILE(*libogc.a:early_init.o *libogc.a:cache.o *libogc.a:*_asm.o *libogc.a:exception.o *libogc.a:interrupt.o *libogc.a:thread.o *libogc.a:system.o *libc.a:libc_a-memset.o *crtbegin.o *crtend.o restart.o ios_reload.o *libogc.a:es.o *libogc.a:timesupp.o *libgcc.a:_udivdi3.o *libgcc.a:_umoddi3.o *libgcc.a:_udivmoddi4.o) .text
+		  EXCLUDE_FILE(*libogc.a:early_init.o *libogc.a:cache.o *libogc.a:*_asm.o *libogc.a:exception.o *libogc.a:interrupt.o *libogc.a:thread.o *libogc.a:system.o *libc.a:libc_a-memset.o *crtbegin.o *crtend.o restart.o ios_reload.o *libogc.a:es.o *libogc.a:timesupp.o *libgcc.a:_udivdi3.o *libgcc.a:_umoddi3.o *libgcc.a:_udivmoddi4.o) .text.*
+		  EXCLUDE_FILE(*libogc.a:early_init.o *libogc.a:cache.o *libogc.a:*_asm.o *libogc.a:exception.o *libogc.a:interrupt.o *libogc.a:thread.o *libogc.a:system.o *libc.a:libc_a-memset.o *crtbegin.o *crtend.o restart.o ios_reload.o *libogc.a:es.o *libogc.a:timesupp.o *libgcc.a:_udivdi3.o *libgcc.a:_umoddi3.o *libgcc.a:_udivmoddi4.o) .gnu.linkonce.t.*)
 		. = ALIGN(32);
 		__riftwii_mem2text_end = .;
 	} :mem2text
