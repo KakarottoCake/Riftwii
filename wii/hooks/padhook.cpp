@@ -516,10 +516,23 @@ std::uint32_t pad_memory_sum(const riftwii::PadSpans& pad, bool veneers) {
     return sum;
 }
 
-// The game's arenas as the words in low memory hold them now.
+// The game's arena bounds as the words in low memory hold them now: MEM1's
+// top twice, MEM2's start and end.
+void read_arena_bounds(std::uint32_t (&bounds)[4]) {
+    bounds[0] = read32(kArena1HiField);
+    bounds[1] = read32(kOsArena1HiField);
+    bounds[2] = read32(kMem2ArenaStartField);
+    bounds[3] = read32(kMem2ArenaEndField);
+}
+
+bool arenas_clear(const riftwii::PadSpans& pad, const std::uint32_t (&bounds)[4]) {
+    return riftwii::pad_arenas_clear(pad, bounds[0], bounds[1], bounds[2], bounds[3]);
+}
+
 bool arenas_clear_now(const riftwii::PadSpans& pad) {
-    return riftwii::pad_arenas_clear(pad, read32(kArena1HiField), read32(kOsArena1HiField),
-                                     read32(kMem2ArenaStartField), read32(kMem2ArenaEndField));
+    std::uint32_t bounds[4];
+    read_arena_bounds(bounds);
+    return arenas_clear(pad, bounds);
 }
 
 }  // namespace
@@ -3141,10 +3154,15 @@ PadKeep pad_keep_of(const PadHook& hook) {
         keep.setups[keep.setup_count++] = site;
     }
     keep.spans = spans_of(hook);
-    keep.sum = pad_memory_sum(keep.spans, true);
     keep.hooked_count = hook.hooked_count;
     for (unsigned n = 0; n < hook.hooked_count; ++n) keep.hooked[n] = hook.hooked[n];
     return keep;
+}
+
+void note_pad_before_codes(PadKeep& keep) {
+    if (!keep.active) return;
+    keep.sum = pad_memory_sum(keep.spans, true);
+    read_arena_bounds(keep.bounds);
 }
 
 bool keep_pad_after_codes(const PadKeep& keep) {
@@ -3167,7 +3185,15 @@ bool keep_pad_after_codes(const PadKeep& keep) {
         store_words(site.window_at, want, riftwii::Mem2CodeSite::kWindowWords);
         sync_code(site.window_at, riftwii::Mem2CodeSite::kWindowWords * 4);
     }
-    if (pad_memory_sum(keep.spans, true) == keep.sum && arenas_clear_now(keep.spans)) return true;
+    // Judged against the memory and the bounds just before the codes: a
+    // bound only where a code changed it and it now gives the pad code's
+    // memory to the game's heap.
+    std::uint32_t bounds[4];
+    read_arena_bounds(bounds);
+    const bool bounds_kept = (bounds[0] == keep.bounds[0] && bounds[1] == keep.bounds[1] &&
+                              bounds[2] == keep.bounds[2] && bounds[3] == keep.bounds[3]) ||
+                             arenas_clear(keep.spans, bounds);
+    if (pad_memory_sum(keep.spans, true) == keep.sum && bounds_kept) return true;
     // A code wrote the pad code's memory, or the arena bounds so the game's
     // heap takes it: the hooks come out, each function's own first
     // instruction back, and the game runs as without the adapter.

@@ -395,22 +395,26 @@ bool install_pad_hook(PadHook& hook, std::string& why);
 // its heap takes that memory has the hooks taken out again, each function's
 // first instruction put back, so the game runs as if the adapter were off
 // (CodeRabbit on #669). Libogc is shut down by then, so nothing is logged.
-// Everything needed is copied out (pad_keep_of, onto the stack) after
-// RiftWii's last write to the pad code's memory and before the resident's
-// data goes over this loader's MEM2, where the hook's list may have been
-// allocated (CodeRabbit CLI). keep_pad_after_codes returns false when it
-// took the hooks out.
+// The hook's set-ups, spans and replaced instructions are copied out
+// (pad_keep_of, onto the stack) before the resident's data goes over this
+// loader's MEM2, where the hook's list may have been allocated (CodeRabbit
+// CLI); note_pad_before_codes takes the memory's checksum and the arena
+// bounds just before the codes run, so only the codes are judged (libogc's
+// shutdown and the steps after it are RiftWii's). keep_pad_after_codes
+// returns false when it took the hooks out.
 struct PadKeep {
     static constexpr unsigned kMaxSetups = 16;  // plan_pad_hook takes no more (every dumped game has 5)
     bool active = false;
     unsigned setup_count = 0;
     riftwii::Mem2CodeSite setups[kMaxSetups];
     riftwii::PadSpans spans;
-    std::uint32_t sum = 0;  // the pad code's memory as installed, veneers included
+    std::uint32_t sum = 0;        // the pad code's memory just before the codes, veneers included
+    std::uint32_t bounds[4] = {};  // and the arena bounds then (MEM1's top twice, MEM2's start and end)
     unsigned hooked_count = 0;
     PadHook::Hooked hooked[riftwii::kPadHookSites];
 };
 PadKeep pad_keep_of(const PadHook& hook);
+void note_pad_before_codes(PadKeep& keep);
 bool keep_pad_after_codes(const PadKeep& keep);
 
 // After Return to RiftWii has been patched in for the channel (the Reset
