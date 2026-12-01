@@ -37,6 +37,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/gxpatches.hpp"
+#include "riftwii/imagecache.hpp"
 #include "riftwii/launch.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/titles.hpp"
@@ -53,6 +54,7 @@
 #include "usbinput.hpp"
 #include "netsock.hpp"
 #include "skin.hpp"
+#include "textfile.hpp"
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
 #include "textfile.hpp"
@@ -932,14 +934,82 @@ bool open_game(const ImageVolume& volume, const std::string& prefix, const std::
     pieces = static_cast<unsigned>(image.pieces.size());
     return open_disc(image, game, error);
 }
+// What opening an image without an ID in its name found, kept on the card
+// for the next start (riftwii/imagecache.hpp). Read at the first scan of a
+// run and written after a scan that opened a new image; only the scan
+// thread uses it.
+constexpr const char* kImageCachePath = "sd:/riftwii/imagecache.txt";
+std::vector<CachedImage> g_image_cache;
+bool g_image_cache_read = false;
+bool g_image_cache_changed = false;
+unsigned g_image_cache_hits = 0;  // this scan's images listed from the cache
+
+const CachedImage* cached_image(const std::string& path, std::uint64_t size) {
+    if (!g_image_cache_read) {
+        g_image_cache_read = true;
+        std::string text;
+        if (ReadTextFile(kImageCachePath, text, kImageCacheMaxBytes) && !parse_image_cache(text, g_image_cache))
+            logf("Scan: %s is not whole, so every image without an ID in its name is opened again\n", kImageCachePath);
+    }
+    for (const CachedImage& entry : g_image_cache) {
+        if (entry.size == size && entry.path == path) return &entry;
+    }
+    return nullptr;
+}
+
+void remember_image(const ImageGame& game, std::uint64_t size) {
+    // The image that had this path before (another size) is gone.
+    g_image_cache.erase(std::remove_if(g_image_cache.begin(), g_image_cache.end(),
+                                       [&](const CachedImage& entry) { return entry.path == game.path; }),
+                        g_image_cache.end());
+    CachedImage entry;
+    entry.size = size;
+    entry.id = game.id;
+    entry.revision = game.revision;
+    entry.disc_number = game.disc_number;
+    entry.gamecube = game.gamecube;
+    entry.title = game.title;
+    entry.path = game.path;
+    // Out of memory: the image is simply opened again next time.
+    if (try_push_back(g_image_cache, std::move(entry))) g_image_cache_changed = true;
+}
+
+// After a drive's scan: the images it found listed from the cache, and the
+// cache written to the card when the scan opened a new one.
+void finish_image_cache(ImageDevice device) {
+    if (g_image_cache_hits > 0)
+        logf("%s: %u image(s) without an ID in their name listed from %s, without opening them\n",
+             device_name(device), g_image_cache_hits, kImageCachePath);
+    g_image_cache_hits = 0;
+    if (!g_image_cache_changed) return;
+    g_image_cache_changed = false;
+    const std::string text = serialize_image_cache(g_image_cache);
+    mkdir("sd:/riftwii", 0777);
+    if (!WriteWholeFile(kImageCachePath, text.data(), text.size()))
+        logf("Scan: %s could not be written, so the next start opens those images again\n", kImageCachePath);
+}
+
 bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& path,
-              const std::vector<std::string>& siblings, UsbImageFormat fmt, ImageCatalog& catalog, std::string& failure) {
+              std::uint64_t size, const std::vector<std::string>& siblings, UsbImageFormat fmt, ImageCatalog& catalog,
+              std::string& failure) {
     ImageGame game; game.device=device; game.path=path; game.format=fmt;
     // Named "Title [ID]/ID.wbfs" by a backup manager: listed as it is and
     // opened when picked (check_image_game), so hundreds of games list in
     // seconds.
     game.id = id_from_image_path(path);
     if (!game.id.empty()) { catalog.games.push_back(std::move(game)); return true; }
+    // Opened at an earlier start and unchanged since: listed the same way,
+    // with what its header said then. Picking it opens it again.
+    if (const CachedImage* cached = cached_image(path, size)) {
+        ++g_image_cache_hits;
+        if (cached->gamecube) return true;  // the GameCube scan lists it
+        game.id = cached->id;
+        game.title = cached->title;
+        game.revision = cached->revision;
+        game.disc_number = cached->disc_number;
+        catalog.games.push_back(std::move(game));
+        return true;
+    }
     // Logged before the work, so a scan that never ends names its image.
     logf("%s scan: %s\n", device_name(device), path.c_str());
     std::string error; unsigned pieces = 0;
@@ -948,6 +1018,7 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
         failure = error;
         return false;
     }
+    remember_image(game, size);
     if (game.gamecube) return true;
     logf("  %s \"%s\", %u piece(s)\n", game.id.c_str(), game.title.c_str(), pieces);
     catalog.games.push_back(std::move(game)); return true;
@@ -1019,22 +1090,22 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
             for (const VolumeEntry& x : subentries) subnames.push_back(x.name);
             const UsbImageFormat inner = fmt == UsbImageFormat::Rvz ? fmt : UsbImageFormat::Wbfs;
             bool found_image = false;
-            for (const std::string& x : subnames) {
+            for (const VolumeEntry& x : subentries) {
                 if (c.games.size() >= kMaxGames) return;
                 std::string p;
                 UsbImageFormat f;
-                if (!catalog_image_format(x, inner, f)) {
-                    if (is_ciso_image_name(x) && join(path, x, p)) c.ciso.note(p);
+                if (!catalog_image_format(x.name, inner, f)) {
+                    if (is_ciso_image_name(x.name) && join(path, x.name, p)) c.ciso.note(p);
                     continue;
                 }
                 found_image = true;
-                if (join(path, x, p)) add_game(volume, prefix, device, p, subnames, f, c, failure);
+                if (join(path, x.name, p)) add_game(volume, prefix, device, p, x.size, subnames, f, c, failure);
             }
             // Not for a game_folders folder of the user's own, which may hold anything.
             if (!found_image && fmt != UsbImageFormat::Rvz) log_folder_without_image(device, path, subentries);
         } else if (!e.is_directory) {
             UsbImageFormat f;
-            if (catalog_image_format(e.name, fmt, f)) add_game(volume, prefix, device, path, siblings, f, c, failure);
+            if (catalog_image_format(e.name, fmt, f)) add_game(volume, prefix, device, path, e.size, siblings, f, c, failure);
             else if (is_ciso_image_name(e.name)) c.ciso.note(path);
         }
     }
@@ -2377,6 +2448,7 @@ bool scan_usb_games(ImageCatalog& out, std::string& error) {
         }
         ScanUsbGcImages(out.games, &out.ciso);
     }
+    finish_image_cache(ImageDevice::Usb);
     apply_titles(out);
     const std::string empty_drive = g_usb_volumes.empty() ? std::string("No Wii games on the WBFS drive") : std::string("No valid Wii images in wbfs or games on the USB partitions");
     const std::string unreadable = (g_usb_volumes.empty() ? "Cannot read the WBFS drive: " : "No valid USB images: ") + failure;
@@ -2439,6 +2511,7 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     std::string failure; scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure); scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure);
     scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure);
     ScanGcImages(out.games, &out.ciso);
+    finish_image_cache(ImageDevice::Sd);
     apply_titles(out);
     out.status = out.games.empty() ? (failure.empty() ? "No valid Wii images under sd:/wbfs or sd:/games" : "No valid SD images: " + failure) : "SD: " + std::to_string(out.games.size()) + " valid game(s)";
     logf("%s\n", out.status.c_str());

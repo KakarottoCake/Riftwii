@@ -1,0 +1,62 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// What the scan learned from opening a game image whose name does not carry
+// its ID ("sd:/games/Mario Kart.iso"), kept on the card
+// (sd:/riftwii/imagecache.txt) so the next start lists the image without
+// opening it again.
+//
+// An image named with its ID ("RMCE01.wbfs") is listed as it is and opened
+// only when picked. One without had its disc header read, its partition
+// table and TMD read and its whole cluster chain walked at every start,
+// which on a drive of large ISOs added seconds before the player could
+// play. With this cache such an image is listed like a named one: picking
+// it still opens it and reads its header again (check_image_game), so a
+// stale entry can never start the wrong game.
+//
+// An entry counts only while the image's path and size both match, so a
+// file replaced by another game of a different size is opened again.
+//
+//     imagecache 1
+//     4699979776 <tab> RMCE01 <tab> 0 <tab> 0 <tab> - <tab> MARIO KART WII <tab> usb:/games/Mario Kart.iso
+//     1459978240 <tab> GALE01 <tab> 2 <tab> 0 <tab> g <tab> SUPER SMASH BROS MELEE <tab> sd:/wbfs/Melee/game.iso
+//     end 2
+//
+// The file's size in bytes, the game's ID, revision and disc number, "g"
+// for a GameCube image (the Wii scan leaves those to the GameCube scan) or
+// "-", the disc header's own name, and the path. The last line counts the
+// entries: a file cut short is not used.
+namespace riftwii {
+
+struct CachedImage {
+    std::uint64_t size = 0;
+    std::string id;
+    std::uint8_t revision = 0;
+    std::uint8_t disc_number = 0;
+    bool gamecube = false;
+    std::string title;  // the disc header's internal name
+    std::string path;   // sd:/..., usb:/... or usb<N>:/...
+};
+
+// Two drives' worth of scans (4000 games each), and room for their lines.
+constexpr std::size_t kImageCacheMaxEntries = 8000;
+constexpr std::size_t kImageCacheMaxBytes = 2u << 20;
+
+// Entries that cannot be written as a line and read back the same (an ID
+// that is not one to six plain characters, a tab or line break in the title
+// or path, an empty path) are left out; at most kImageCacheMaxEntries, the
+// last ones kept.
+std::string serialize_image_cache(const std::vector<CachedImage>& entries);
+
+// The entries of a file serialize_image_cache wrote. Any line that is not
+// an entry, or a missing or wrong last line, gives none (false, `out`
+// empty): the scan then opens every image, as it did before.
+bool parse_image_cache(const std::string& text, std::vector<CachedImage>& out);
+
+}  // namespace riftwii
