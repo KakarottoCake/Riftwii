@@ -315,8 +315,9 @@ uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format,
  * where the game asked for `game`. Taken: `asked` is the slot's, RiftWii's
  * where it differs from the game's, and the game's noted. Refused (busy):
  * the slot still reports in the format noted before, and a Classic
- * Controller there (`present`) has its own asked for again; with no other
- * call under way, the game's refused ask stops bounding its reads. */
+ * Controller there (`present`) has its own asked for again. Once no other
+ * call is under way, only the format WPAD took for the game bounds its
+ * reads. */
 void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t game, uint32_t asked, int32_t result,
                                int present, uint32_t now);
 

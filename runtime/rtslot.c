@@ -371,10 +371,13 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
         /* A Classic Controller's just taken: a KPAD sample from before the
          * switch doesn't undo it (rtslot_format_seen). */
         if (asked >= RTSLOT_FORMAT_CLASSIC) s->asked[slot] = now | 1u;
-        return;
+    } else if (present) {
+        s->due |= bit;
     }
+    /* The last call under way has come back, taken or refused: the game's
+     * reads are bounded by what WPAD took for it alone again (CodeRabbit
+     * CLI); while another is under way, its ask still bounds them. */
     if (s->pending[slot] == 0) s->asking[slot] = s->game[slot];
-    if (present) s->due |= bit;
 }
 
 void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask, int32_t result) {
