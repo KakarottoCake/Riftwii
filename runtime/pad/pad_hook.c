@@ -1727,8 +1727,12 @@ static void pad_classic_format_taken(struct rtgcwii* w, int32_t chan, uint32_t g
             w->classic_ours &= ~(1u << (uint32_t)chan);
         w->classic_game_format[chan] = (uint8_t)game;
         if (asked >= RTSRC_FORMAT_CLASSIC_OFFSET) w->classic.asked[chan] = now() | 1u;
-    } else if ((w->classic.present >> (uint32_t)chan) & 1u) {
-        w->classic.due |= 1u << (uint32_t)chan;
+    } else {
+        /* Refused, and no newer call since: the game's ask no longer
+         * bounds its reads (CodeRabbit CLI). */
+        if (w->classic_game_asking[chan] == (uint8_t)game)
+            w->classic_game_asking[chan] = w->classic_game_format[chan];
+        if ((w->classic.present >> (uint32_t)chan) & 1u) w->classic.due |= 1u << (uint32_t)chan;
     }
     interrupts_restore(msr);
 }
@@ -1796,7 +1800,11 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
         status[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
         return;
     }
-    if ((!present && !ours) || game > RTSRC_FORMAT_CLASSIC_OFFSET + 2u || asking > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) {
+    /* A later device's format (past 8, size unknown here) bounds nothing;
+     * the other one does where it is known (CodeRabbit CLI). */
+    if (game > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) game = asking;
+    if (asking > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) asking = game;
+    if ((!present && !ours) || game > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) {
         pad_replay_wread(chan, status);
         return;
     }
