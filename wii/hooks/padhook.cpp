@@ -3758,13 +3758,16 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         // The Classic Controllers read only through hooks that went in
         // (CodeRabbit CLI): their format is asked of WPADSetDataFormat's
         // replay, and in the Wii Remote choices WPAD is read through
-        // WPADRead's; without the one, none of it (the Classic Controller
-        // is then the game's own); without the other, KPAD's read instead.
+        // WPADRead's; without the one, none of it in either choice (the
+        // Classic Controller is then the game's own: a report in a bare Wii
+        // Remote's format, which nothing would switch, carries none of its
+        // buttons or sticks; CodeRabbit CLI); without the other, KPAD's read
+        // instead.
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
         const bool remote_form = hook.standin_nunchuk || hook.standin_sideways || hook.standin_pointing;
         if (!wpad_format_in) {
             state->classic_set_format = 0;
-            if (remote_form) state->classic_wpad_read = state->classic_kpad = 0;
+            state->classic_wpad_read = state->classic_kpad = 0;
         } else if (remote_form && !wpad_read_in && state->classic_wpad_read != 0) {
             state->classic_wpad_read = 0;
             state->classic_kpad = hook.kpad_read != 0 && hook.kpad_status_bytes != 136u ? 1u : 0u;

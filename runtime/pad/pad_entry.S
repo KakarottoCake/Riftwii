@@ -488,8 +488,9 @@ pad_hook_wread:
 /* s32 WPADSetDataFormat(chan, format): pad_on_format_ask(ctx, chan,
  * format) picks the format the Wii Remote gets (a Classic Controller's own
  * where one plays from that channel, #658), the original runs with it, then
- * pad_on_set_format(ctx, chan, the game's format, its result) answers for
- * the stand-in's channel. Frame: 8 chan, 12 format. */
+ * pad_on_set_format(ctx, chan, the game's format, its result, the format
+ * WPAD got) answers for the stand-in's channel. Frame: 8 chan, 12 format,
+ * 16 the format WPAD got (this call's own, CodeRabbit CLI). */
     .globl pad_hook_format
 pad_hook_format:
     stwu 1, -0x20(1)
@@ -503,12 +504,14 @@ pad_hook_format:
 19: mflr 3
     addi 3, 3, pad_context_data - 19b
     bl pad_on_format_ask
+    stw 3, 0x10(1)
     mr 4, 3
     lwz 3, 0x08(1)
     bl pad_replay_format
     mr 6, 3
     lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
+    lwz 7, 0x10(1)
     bl 14f
 14: mflr 3
     addi 3, 3, pad_context_data - 14b
@@ -522,9 +525,9 @@ pad_hook_format:
 /* s32 WPADSetDataFormat(chan, format), with Classic Controllers as GameCube
  * controllers (#658): pad_on_format_ask(ctx, chan, format) picks the
  * format first (a Classic Controller's own where the game, shown a bare Wii
- * Remote, asks for a bare Wii Remote's), then the original runs with it, and a refusal is noted
- * (pad_classic_format_result).
- * Frame: 8 chan. */
+ * Remote, asks for a bare Wii Remote's), then the original runs with it, and its result is noted
+ * with the format WPAD got (pad_classic_format_result).
+ * Frame: 8 chan, 12 the format WPAD got (this call's own, CodeRabbit CLI). */
     .globl pad_hook_format
 pad_hook_format:
     stwu 1, -0x20(1)
@@ -537,11 +540,13 @@ pad_hook_format:
 15: mflr 3
     addi 3, 3, pad_context_data - 15b
     bl pad_on_format_ask
+    stw 3, 0x0C(1)
     mr 4, 3
     lwz 3, 0x08(1)
     bl pad_replay_format
     mr 5, 3
     lwz 4, 0x08(1)
+    lwz 6, 0x0C(1)
     bl 16f
 16: mflr 3
     addi 3, 3, pad_context_data - 16b

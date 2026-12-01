@@ -115,10 +115,6 @@ struct rtgcwii {
     uint32_t classic_kpad;
     uint32_t classic_kpad_at;
     uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
-    /* The format the game's WPADSetDataFormat call is asking for on each
-     * channel (pad_on_format_ask, after its change), noted as the
-     * channel's (classic.format) only once WPAD takes it. */
-    uint8_t classic_asking[4];
     uint8_t classic_kpad_status[240];
 };
 
