@@ -47,6 +47,11 @@ namespace riftwii::wii {
 namespace {
 
 constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
+// The game's arena bounds in low memory, checked at install and after the
+// codes' run (riftwii::pad_arenas_clear).
+constexpr std::uint32_t kArena1HiField = 0x80000034;
+constexpr std::uint32_t kOsArena1HiField = 0x80003110;
+constexpr std::uint32_t kMem2ArenaStartField = 0x80003124;
 // A constant: boot.cpp writes the bus clock to 0x800000F8 only at the handover, after this is planned (read there,
 // a launch from the RiftWii channel got 0, leaving the adapter's timeouts at a few microseconds and its ports empty).
 constexpr std::uint32_t kBusClock = 0x0E7BE2C0;  // the time base runs at a quarter of it
@@ -479,6 +484,42 @@ bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes, co
     if (!p.has_offset || p.value.empty() || p.ocarina) return false;
     const std::uint64_t at = memory_patch_target(p);
     return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
+}
+
+// The pad code's memory as a plan or an install left it.
+riftwii::PadSpans spans_of(const PadHook& hook) {
+    riftwii::PadSpans spans;
+    spans.place = hook.place;
+    spans.code_base = hook.code_base;
+    spans.code_bytes = hook.code_bytes;
+    spans.state_base = hook.state_base;
+    spans.state_bytes = hook.state_bytes;
+    spans.veneer = hook.veneer;
+    spans.veneer_bytes = hook.veneer == 0                       ? 0u
+                         : hook.place == PadPlace::Mem2Top     ? kPadVeneerBytes
+                                                               : kPadVeneerRoom;
+    return spans;
+}
+
+// A checksum (FNV-1a) of the pad code's memory: its code and state, and
+// with `veneers` the veneers too (written only at install). Its writers are
+// RiftWii's own steps, so any other change is a pack's patch or a code.
+std::uint32_t pad_memory_sum(const riftwii::PadSpans& pad, bool veneers) {
+    std::uint32_t sum = 2166136261u;
+    const auto add = [&sum](std::uint32_t base, std::uint32_t bytes) {
+        const auto* p = reinterpret_cast<const std::uint8_t*>(base);
+        for (std::uint32_t i = 0; i < bytes; ++i) sum = (sum ^ p[i]) * 16777619u;
+    };
+    add(pad.code_base, pad.code_bytes);
+    add(pad.state_base, pad.state_bytes);
+    if (veneers && pad.veneer != 0) add(pad.veneer, pad.veneer_bytes);
+    return sum;
+}
+
+// The game's arenas as the words in low memory hold them now.
+bool arenas_clear_now(const riftwii::PadSpans& pad) {
+    return riftwii::pad_arenas_clear(pad, read32(kArena1HiField), read32(kOsArena1HiField),
+                                     read32(kMem2ArenaStartField), read32(kMem2ArenaEndField));
 }
 
 }  // namespace
@@ -2616,10 +2657,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // MEM2's top too, where a game whose set-ups can't be vouched for
         // gets no adapter (CodeRabbit on fork #28).
         const bool check_sites = scan.verdict == Mem2Code::DataOnly || scan.verdict == Mem2Code::Runs;
-        if (check_sites && scan.sites.size() > Mem2Keep::kMax) {
-            // More than are kept for after the codes' run (mem2_keep_of).
+        if (check_sites && scan.sites.size() > PadKeep::kMaxSetups) {
+            // More than are kept for after the codes' run (pad_keep_of).
             std::snprintf(reason, sizeof(reason), "the game has %u MEM2 set-ups, more than RiftWii follows (%u)",
-                          static_cast<unsigned>(scan.sites.size()), Mem2Keep::kMax);
+                          static_cast<unsigned>(scan.sites.size()), PadKeep::kMaxSetups);
         } else if (check_sites && !patches.empty()) {
             // Where the pack's patches will write, as the patcher goes
             // (plan_pack_writes): a plain patch only where its guard
@@ -2866,8 +2907,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     where.state_bytes = out.state_bytes;
     // A pack's patch on what it needs: its code, its state and its veneers
     // (in MEM2 their room at the MEM1 arena's top, at MEM2's top the 15 in
-    // low memory; CodeRabbit on fork #28), or a write to the arena's bounds
-    // that hands them to the game's heap (CodeRabbit on #669).
+    // low memory; CodeRabbit on fork #28). The patcher keeps every patch out
+    // of them (add_ranges), so this picks a layout the pack's patches can go
+    // in beside; what a patch or a code does to the game's arena bounds is
+    // checked as it is, at install and after the codes' run (CodeRabbit on
+    // #669).
     const auto patch_on = [&](const PadLayout& at, std::uint32_t state_bytes) -> const MemoryPatch* {
         const std::uint32_t veneer_room = at.place == PadPlace::Mem2      ? kPadVeneerRoom
                                           : at.place == PadPlace::Mem2Top ? kPadVeneerBytes
@@ -2877,8 +2921,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                 (veneer_room != 0 && overlaps(p, at.veneer, veneer_room, loaded)))
                 return &p;
         }
-        // The arena's bound as the pack's writes leave it, in their order.
-        return pack_exposes_pad_arena(patches, at.place, at.code_base, at.new_arena2_lo, loaded);
+        return nullptr;
     };
     // The patch in the log: a search patch's offset isn't where it writes,
     // so it's named by what it is (CodeRabbit on #669).
@@ -3067,6 +3110,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         DCFlushRange(block, sizeof(*block));
         ctx->restart = out.restart_block;
     }
+    // Its memory as placed, for install_pad_hook to find unchanged.
+    out.planned_sum = pad_memory_sum(spans_of(out), false);
     out.active = true;
     char reached[96] = "";
     if (out.veneer != 0)
@@ -3087,23 +3132,28 @@ void log_pad_diagnostics(std::uint32_t code_base, std::uint32_t print_entry) {
     DCFlushRange(ctx, RT_PAD_CONTEXT_BASE_BYTES);  // its words are in either blob's context
 }
 
-Mem2Keep mem2_keep_of(const PadHook& hook) {
-    Mem2Keep keep;
+PadKeep pad_keep_of(const PadHook& hook) {
+    PadKeep keep;
     if (!hook.active) return keep;
+    keep.active = true;
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
-        if (keep.count == Mem2Keep::kMax) break;  // plan_pad_hook keeps the list within it
-        keep.sites[keep.count++] = site;
+        if (keep.setup_count == PadKeep::kMaxSetups) break;  // plan_pad_hook keeps the list within it
+        keep.setups[keep.setup_count++] = site;
     }
+    keep.spans = spans_of(hook);
+    keep.sum = pad_memory_sum(keep.spans, true);
+    keep.hooked_count = hook.hooked_count;
+    for (unsigned n = 0; n < hook.hooked_count; ++n) keep.hooked[n] = hook.hooked[n];
     return keep;
 }
 
-unsigned keep_mem2_setups(const Mem2Keep& keep) {
-    unsigned kept = 0;
+bool keep_pad_after_codes(const PadKeep& keep) {
+    if (!keep.active) return true;
     // The windows never overlap: each holds one set-up's DBAT4 writes, isync
     // and IBAT4 writes, none of them another set-up's DBAT4L write
     // (scan_mem2_code), so putting one back leaves the others' rewrites.
-    for (unsigned n = 0; n < keep.count; ++n) {
-        const riftwii::Mem2CodeSite& site = keep.sites[n];
+    for (unsigned n = 0; n < keep.setup_count; ++n) {
+        const riftwii::Mem2CodeSite& site = keep.setups[n];
         // The set-up as installed: the planned window with the rewrite over it.
         std::uint32_t want[riftwii::Mem2CodeSite::kWindowWords];
         for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) want[i] = site.window[i];
@@ -3116,13 +3166,41 @@ unsigned keep_mem2_setups(const Mem2Keep& keep) {
         if (same) continue;
         store_words(site.window_at, want, riftwii::Mem2CodeSite::kWindowWords);
         sync_code(site.window_at, riftwii::Mem2CodeSite::kWindowWords * 4);
-        ++kept;
     }
-    return kept;
+    if (pad_memory_sum(keep.spans, true) == keep.sum && arenas_clear_now(keep.spans)) return true;
+    // A code wrote the pad code's memory, or the arena bounds so the game's
+    // heap takes it: the hooks come out, each function's own first
+    // instruction back, and the game runs as without the adapter.
+    for (unsigned n = 0; n < keep.hooked_count; ++n) {
+        store_words(keep.hooked[n].at, &keep.hooked[n].original, 1);
+        sync_code(keep.hooked[n].at & ~31u, 32);
+    }
+    return false;
 }
 
 bool install_pad_hook(PadHook& hook, std::string& why) {
     if (!hook.active) return false;
+    hook.hooked_count = 0;
+    // Its memory as plan_pad_hook left it, and the game's arena bounds still
+    // clear of it, now the patches and the cheats' list are in. The patcher
+    // keeps patches out of that memory, but not out of the bounds, which a
+    // pack may write; checking what is there, rather than foreseeing every
+    // kind of patch at planning, leaves the adapter off where anything
+    // changed (CodeRabbit on #669).
+    {
+        const riftwii::PadSpans spans = spans_of(hook);
+        const char* changed = nullptr;
+        if (pad_memory_sum(spans, false) != hook.planned_sum)
+            changed = "its memory changed after it was placed (a pack's patch?)";
+        else if (!arenas_clear_now(spans))
+            changed = "the game's arena bounds, as the patches left them, give its memory to the game's heap";
+        if (changed != nullptr) {
+            why = changed;
+            hook.active = false;
+            close_pad_handles(hook);
+            return false;
+        }
+    }
     // A PADRead from the packs' memory patches was chosen from a preview
     // that doesn't run search patches: checked again now they're all in,
     // before anything is hooked.
@@ -3474,6 +3552,10 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                      s.name);
             continue;
         }
+        // The instruction the branch replaces, for keep_pad_after_codes.
+        hook.hooked[hook.hooked_count].at = s.function;
+        hook.hooked[hook.hooked_count].original = *reinterpret_cast<const std::uint32_t*>(s.function);
+        ++hook.hooked_count;
         store_words(s.function, &branch, 1);
         sync_code(s.function & ~31u, 32);
         if (&s == &unified_site) unified = true;

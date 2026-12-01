@@ -252,82 +252,19 @@ bool search_patch_may_write(const MemoryPatch& p, const std::vector<MemoryRegion
     return false;
 }
 
-const MemoryPatch* pack_exposes_pad_arena(const std::vector<MemoryPatch>& patches, PadPlace place,
-                                          std::uint32_t pad_lo, std::uint32_t pad_hi,
-                                          const std::vector<MemoryRegion>& loaded) {
-    const bool at_top = place == PadPlace::Mem2Top;
-    const std::uint32_t word_at = at_top ? kMem2ArenaEndWord : kMem2ArenaStartWord;
-    const std::uint64_t word_end = std::uint64_t{word_at} + 4;
-    // At MEM2's top the arena must still end below the pad code; elsewhere
-    // it must still start past its state.
-    const auto exposes = [&](std::uint32_t value) { return at_top ? value > pad_lo : value < pad_hi; };
-    // What the word may hold so far: RiftWii's own value to start with
-    // (never exposing, its exact number not needed), then a known value, or
-    // anything once a write can't be settled.
-    bool known = false;
-    std::uint32_t exact = 0;
-    bool may_expose = false;
-    const MemoryPatch* culprit = nullptr;
-    const auto may_leave = [&](const MemoryPatch& p, std::uint32_t value) {
-        // The write may or may not go in: the word holds either.
-        known = false;
-        if (exposes(value)) {
-            may_expose = true;
-            culprit = &p;
-        }
-    };
-    const auto unknown = [&](const MemoryPatch& p) {
-        known = false;
-        may_expose = true;
-        culprit = &p;
-    };
-    for (const MemoryPatch& p : patches) {
-        if (p.ocarina || p.value.empty()) continue;
-        if (p.search) {
-            if (search_patch_may_write(p, loaded, word_at, 4)) unknown(p);
-            continue;
-        }
-        if (!p.has_offset) continue;
-        const std::uint64_t start = memory_patch_target(p);
-        const std::uint64_t end = start + p.value.size();
-        if (end <= word_at || start >= word_end) continue;
-        if (start > word_at || end < word_end) {
-            unknown(p);
-            continue;
-        }
-        const std::size_t k = static_cast<std::size_t>(word_at - start);
-        const auto word = [k](const std::vector<std::uint8_t>& bytes) {
-            return (std::uint32_t{bytes[k]} << 24) | (std::uint32_t{bytes[k + 1]} << 16) |
-                   (std::uint32_t{bytes[k + 2]} << 8) | bytes[k + 3];
-        };
-        const std::uint32_t value = word(p.value);
-        if (p.original.empty()) {
-            known = true;
-            exact = value;
-            may_expose = exposes(value);
-            culprit = may_expose ? &p : nullptr;
-            continue;
-        }
-        // A guard that doesn't read the word can't be settled here.
-        if (p.original.size() < k + 4) {
-            may_leave(p, value);
-            continue;
-        }
-        const std::uint32_t original = word(p.original);
-        const bool can_match = known ? original == exact : (may_expose || !exposes(original));
-        if (!can_match) continue;
-        // Sure to go in only where the guard reads nothing but the word and
-        // the word's value is known.
-        const bool sure = known && p.original.size() == 4 && p.value.size() == 4;
-        if (sure) {
-            exact = value;
-            may_expose = exposes(value);
-            culprit = may_expose ? &p : nullptr;
-        } else {
-            may_leave(p, value);
-        }
-    }
-    return may_expose ? culprit : nullptr;
+bool pad_arenas_clear(const PadSpans& pad, std::uint32_t arena1_hi, std::uint32_t os_arena1_hi,
+                      std::uint32_t arena2_lo, std::uint32_t arena2_hi) {
+    if (pad.place == PadPlace::Off) return true;
+    // Its part of MEM1 below the arena's top: the code on the fallback, the
+    // veneers in MEM2. At MEM2's top the veneers are in low memory, outside
+    // any arena.
+    const std::uint32_t mem1_part = pad.place == PadPlace::Mem1   ? pad.code_base
+                                    : pad.place == PadPlace::Mem2 ? pad.veneer
+                                                                  : 0u;
+    if (mem1_part != 0 && (arena1_hi > mem1_part || os_arena1_hi > mem1_part)) return false;
+    if (pad.place == PadPlace::Mem2Top) return arena2_hi <= pad.code_base;
+    // The state is last at the bottom of MEM2 (after the code in MEM2).
+    return std::uint64_t{arena2_lo} >= std::uint64_t{pad.state_base} + pad.state_bytes;
 }
 
 }  // namespace riftwii

@@ -130,11 +130,6 @@ struct Mem2CodeScan {
 
 Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text);
 
-// The MEM2 arena's bounds in low memory, which the game's heap starts and
-// ends at.
-constexpr std::uint32_t kMem2ArenaStartWord = 0x80003124;
-constexpr std::uint32_t kMem2ArenaEndWord = 0x80003128;
-
 // Whether a search patch may write anywhere in [start, start + bytes): its
 // pattern (`original`) is looked for whole inside one region of the game's
 // loaded image (`loaded`, which it searches), at starts on the patch's
@@ -145,22 +140,25 @@ constexpr std::uint32_t kMem2ArenaEndWord = 0x80003128;
 bool search_patch_may_write(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded, std::uint32_t start,
                             std::uint32_t bytes);
 
-// Whether a pack's memory patches may leave the MEM2 arena's start (at
-// MEM2's top, its end) where the game's heap takes the pad code's memory:
-// below `pad_hi` (the arena's start the layout leaves, past the pad's state),
-// or at MEM2's top above `pad_lo` (its code's base). The patches go in after
-// RiftWii sets the arena, so the pack's word would win (CodeRabbit on
-// #669). The word is followed through the patches in the pack's order and
-// judged by what it holds after them: a plain write sets it; a guarded write
-// counts where its original can match what the word holds (RiftWii's own
-// value never exposes the pad memory); a write of part of the word, or one
-// whose guard can't be settled, may leave anything, as may a search patch
-// whose replacement can reach the word from the game's loaded image
-// (`loaded`, which it searches; its whole pattern must fit in one region);
-// an ocarina patch writes only a blr in the game's code. Returns the patch
-// that may leave it exposed, or null.
-const MemoryPatch* pack_exposes_pad_arena(const std::vector<MemoryPatch>& patches, PadPlace place,
-                                          std::uint32_t pad_lo, std::uint32_t pad_hi,
-                                          const std::vector<MemoryRegion>& loaded);
+// The pad code's memory, as install_pad_hook and the codes' run check it:
+// its code, its state, and its veneers (0 bytes: none).
+struct PadSpans {
+    PadPlace place = PadPlace::Off;
+    std::uint32_t code_base = 0, code_bytes = 0;
+    std::uint32_t state_base = 0, state_bytes = 0;
+    std::uint32_t veneer = 0, veneer_bytes = 0;
+};
+
+// Whether the game's arenas, as the words in low memory give them when it
+// starts, leave the pad code's memory out of its heaps: the MEM1 arena's top
+// (both copies, 0x80000034 and 0x80003110) at or below the pad's part of
+// MEM1 (its code on the MEM1 fallback, its veneers below the arena's top for
+// MEM2), the MEM2 arena's start (0x80003124) at or past the end of its state
+// (MEM2 and the MEM1 fallback), and at MEM2's top the arena's end
+// (0x80003128) at or below its code. A pack's patch or a code can write any
+// of these words, which the patcher doesn't keep out, so they are read as
+// they are at install and again after the codes' run (CodeRabbit on #669).
+bool pad_arenas_clear(const PadSpans& pad, std::uint32_t arena1_hi, std::uint32_t os_arena1_hi,
+                      std::uint32_t arena2_lo, std::uint32_t arena2_hi);
 
 }  // namespace riftwii
