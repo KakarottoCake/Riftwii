@@ -1361,16 +1361,15 @@ static int pad_classic_own_read(const struct rtgcwii* w) {
  * taken by GameCube controllers, keeps its Wii Remote, so the person still
  * has a controller; CodeRabbit CLI.) */
 static int pad_classic_hidden(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan) {
+    /* Slot ownership decides (rtslot_classic_hidden); the Wii Remote choices
+     * hide wherever a Classic Controller plays (it has a player number,
+     * pad_classic_place). */
+    const int reads = w->classic_wpad_read != 0 || w->classic_kpad != 0;
 #ifdef RT_PAD_FORM_GAMECUBE
-    return c->home_on && (w->classic_wpad_read != 0 || w->classic_kpad != 0) && chan < RTSRC_PORTS &&
-           ((w->classic.playing >> chan) & 1u);
+    return rtslot_classic_hidden(w->classic.playing, chan, reads, 1, c->home_on);
 #else
-    /* The Wii Remote choices: wherever a Classic Controller plays (it has a
-     * player number, pad_classic_place), the game is shown stand-ins only,
-     * the HOME Menu's time included (its HOME is its stand-in's). */
     (void)c;
-    return (w->classic_wpad_read != 0 || w->classic_kpad != 0) && chan < RTSRC_PORTS &&
-           ((w->classic.playing >> chan) & 1u);
+    return rtslot_classic_hidden(w->classic.playing, chan, reads, 0, 0);
 #endif
 }
 
@@ -1429,14 +1428,10 @@ static void pad_classic_sample(const struct rt_pad_context* c, struct rtgcwii* w
         found = 0;
     (void)rtsrc_classic_read(&w->classic, chan, found, found > 0 ? sample : 0, t);
     if (found < 0) {
-        /* Gone: nothing of its own is asked for any more (a Nunchuk put on
-         * in its place keeps its format). */
+        /* Gone: nothing of its own is asked for any more, and put back on
+         * it is asked for anew (rtslot_classic_gone). */
         w->classic.hold[chan] = 0;
-        w->classic.due &= ~(1u << chan);
-        /* Put back on, it may report in WPAD's first format again: asked
-         * for anew (CodeRabbit CLI). */
-        w->classic.format[chan] = 0;
-        w->classic_ours &= ~(1u << chan);
+        rtslot_classic_gone(&w->classic_wpad, chan);
     }
     if (found <= 0) return;
     /* HOME newly pressed: the HOME Menu once the ports are filled
@@ -1447,8 +1442,7 @@ static void pad_classic_sample(const struct rt_pad_context* c, struct rtgcwii* w
     if (hold & ~w->classic.hold[chan] & RTHOME_CL_HOME) w->classic.home |= 1u << chan;
 #endif
     w->classic.hold[chan] = hold;
-    if (w->classic_set_format != 0 && rtsrc_classic_format_for(w->classic.format[chan]) != RTSRC_NO_FORMAT)
-        w->classic.due |= 1u << chan;
+    rtslot_classic_found(&w->classic_wpad, chan, w->classic_set_format != 0);
 }
 
 /* Whether the pad code reads Classic Controllers in this game at all: the
@@ -1619,9 +1613,8 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
      * its own, larger format RiftWii set, until the game's is back
      * (pad_classic_formats; CodeRabbit CLI). One the game asked for itself
      * is the game's to read (CodeRabbit). */
-    hidden = pad_classic_hidden(c, w, (uint32_t)chan) ||
-             ((uint32_t)chan < RTSRC_PORTS && ((w->classic.present >> chan) & 1u) &&
-              w->classic.format[chan] >= RTSRC_FORMAT_CLASSIC_OFFSET && ((w->classic_ours >> chan) & 1u));
+    hidden = rtslot_keeps_read(&w->classic_wpad, (uint32_t)chan, pad_classic_hidden(c, w, (uint32_t)chan),
+                               (uint32_t)chan < RTSRC_PORTS && ((w->classic.present >> chan) & 1u));
     interrupts_restore(msr);
     if (!hidden) return 0;
     for (k = 0; k < PAD_RAW_DEV; ++k) status[k] = 0;
@@ -1658,103 +1651,56 @@ static int pad_classic_asks(const struct rt_pad_context* c, const struct rtgcwii
 static void pad_classic_ask_format(struct rtgcwii* w, uint32_t chan, uint32_t ask) {
     const int32_t result = pad_replay_format((int32_t)chan, ask);
     const uint32_t msr = interrupts_off();
-    /* Refused, a Classic format's bare match is noted (8 from 2, with the
-     * camera's data), so the next poll asks for the same one again, not
-     * the plain 6 (CodeRabbit). */
-    if (result == 0) {
-        w->classic.format[chan] = (uint8_t)ask;
-        /* A Classic Controller's is RiftWii's; the way back is the game's. */
-        if (ask >= RTSRC_FORMAT_CLASSIC_OFFSET)
-            w->classic_ours |= 1u << chan;
-        else
-            w->classic_ours &= ~(1u << chan);
-    } else if (ask >= RTSRC_FORMAT_CLASSIC_OFFSET)
-        w->classic.format[chan] = (uint8_t)((ask - RTSRC_FORMAT_CLASSIC_OFFSET) % 3u);
-    /* (A refused way back to the game's own format leaves the Classic
-     * Controller's noted, so it is asked again: CodeRabbit CLI.) */
+    rtslot_own_format_result(&w->classic_wpad, chan, ask, result);
     interrupts_restore(msr);
 }
 
 static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w) {
     uint32_t chan;
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
-        uint32_t ask = RTSRC_NO_FORMAT;
+        uint32_t ask;
+        int may_ask, way_back = 0;
+        uint32_t back = 0;
         uint32_t msr = interrupts_off();
         /* Not while the HOME Menu runs: its own format stands then
          * (pad_on_format_ask); the ask stays due for after it. */
-        if (((w->classic.due >> chan) & 1u) && pad_classic_asks(c, w, chan) && !pad_classic_menu_runs(c, now())) {
-            w->classic.due &= ~(1u << chan);
-            ask = rtsrc_classic_format(&w->classic, chan, w->classic.format[chan],
-                                       PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, now());
-        }
+        may_ask = pad_classic_asks(c, w, chan) && !pad_classic_menu_runs(c, now());
 #ifndef RT_PAD_FORM_GAMECUBE
         /* One the stand-in no longer plays for (four GameCube controllers
          * took every number) but still in its own format: the game's own
          * back (pad_on_set_format noted it), as its own WPADRead reads the
          * channel again (CodeRabbit CLI). */
-        /* Only from a Classic Controller's own 6 to 8 that RiftWii set (a
-         * later device's, or one the game asked for itself, stays;
-         * CodeRabbit), and at most every PAD_CLASSIC_FORMAT_MS, as the asks
-         * for its own (CodeRabbit CLI). */
-        if (ask == RTSRC_NO_FORMAT && ((w->classic.present >> chan) & 1u) && !pad_classic_hidden(c, w, chan) &&
-            (uint32_t)(w->classic.format[chan] - RTSRC_FORMAT_CLASSIC_OFFSET) < 3u && ((w->classic_ours >> chan) & 1u) &&
-            (w->classic.asked[chan] == 0 ||
-             now() - (w->classic.asked[chan] & ~1u) >= PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms)) {
-            ask = w->format[chan] < RTSRC_FORMAT_CLASSIC_OFFSET ? w->format[chan] : 1u;
-            w->classic.asked[chan] = now() | 1u;
-        }
+        way_back = ((w->classic.present >> chan) & 1u) && !pad_classic_hidden(c, w, chan);
+        back = w->format[chan];
 #endif
+        ask = rtslot_due_format(&w->classic_wpad, chan, may_ask, way_back, back,
+                                PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, now());
         interrupts_restore(msr);
-        if (ask != RTSRC_NO_FORMAT) pad_classic_ask_format(w, chan, ask);
+        if (ask != RTSLOT_NO_FORMAT) pad_classic_ask_format(w, chan, ask);
     }
 }
 
 /* The game's WPADSetDataFormat call on `chan` asked WPAD for `asked`
  * (ours in its place, pad_on_format_ask; the call's own, kept on its
  * stack, so two calls at once each note theirs: CodeRabbit CLI) and came
- * back `result` (`game`: the format the game itself asked for): taken,
- * `asked` is the channel's (a Classic Controller's
- * own noted as just asked for, which a KPAD sample from before the switch
- * doesn't undo, pad_classic_kpad_format); refused (busy), the channel
- * still reports in the one noted before (a Classic Controller's larger
- * report stays kept from the game's WPADRead, pad_classic_keeps_read), and
- * the polls ask for the Classic Controller's again where it is due
- * (CodeRabbit CLI). */
+ * back `result` (`game`: the format the game itself asked for): slot
+ * ownership notes it (rtslot_game_format_result). */
 static void pad_classic_format_taken(struct rtgcwii* w, int32_t chan, uint32_t game, uint32_t asked, int32_t result) {
     uint32_t msr;
+    int present;
     if (chan < 0 || (uint32_t)chan >= RTSRC_PORTS) return;
     msr = interrupts_off();
-    if (result == 0) {
-        w->classic.format[chan] = (uint8_t)asked;
-        /* RiftWii's where the game's `game` was changed, the game's own
-         * otherwise (CodeRabbit). */
-        if (asked != game)
-            w->classic_ours |= 1u << (uint32_t)chan;
-        else
-            w->classic_ours &= ~(1u << (uint32_t)chan);
-        w->classic_game_format[chan] = (uint8_t)game;
-        if (asked >= RTSRC_FORMAT_CLASSIC_OFFSET) w->classic.asked[chan] = now() | 1u;
-    } else {
-        /* Refused, and no newer call since: the game's ask no longer
-         * bounds its reads (CodeRabbit CLI). */
-        if (w->classic_game_asking[chan] == (uint8_t)game)
-            w->classic_game_asking[chan] = w->classic_game_format[chan];
-        if ((w->classic.present >> (uint32_t)chan) & 1u) w->classic.due |= 1u << (uint32_t)chan;
-    }
+    present = ((w->classic.present >> (uint32_t)chan) & 1u) != 0;
+    rtslot_game_format_result(&w->classic_wpad, (uint32_t)chan, game, asked, result, present, now());
     interrupts_restore(msr);
 }
 
 /* The data format a KPAD status shows for `chan` noted as the channel's
- * (for the polls' asks), but not a bare one within PAD_CLASSIC_FORMAT_MS
- * of a Classic Controller's own being taken: KPAD may still hold a sample
- * from before the switch, and the larger report is what the channel sends
- * (pad_classic_keeps_read; CodeRabbit CLI). Interrupts off. */
+ * (for the polls' asks; rtslot_format_seen: not a bare one just after a
+ * Classic Controller's was taken). Interrupts off. */
 static void pad_classic_kpad_format(const struct rt_pad_context* c, struct rtgcwii* w, uint32_t chan,
                                     uint8_t format, uint32_t t) {
-    if (format < RTSRC_FORMAT_CLASSIC_OFFSET && w->classic.format[chan] >= RTSRC_FORMAT_CLASSIC_OFFSET &&
-        w->classic.asked[chan] != 0 && t - (w->classic.asked[chan] & ~1u) < PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms)
-        return;
-    w->classic.format[chan] = format;
+    rtslot_format_seen(&w->classic_wpad, chan, format, PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
 }
 
 #ifdef RT_PAD_FORM_GAMECUBE
@@ -1786,9 +1732,9 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     uint32_t report[(RTSRC_RAW_BYTES + 3u) / 4u + 8u];  /* room for any of WPAD's statuses */
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     const uint8_t* raw = (const uint8_t*)report;
-    uint32_t k, bytes, msr;
-    uint8_t game, asking;
-    int empty, ours, present;
+    uint32_t k, bytes = RTGCWII_WPAD_CORE_BYTES, msr;
+    enum rtslot_read how;
+    int empty, present;
     if (!w || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(status) ||
         !pad_in_ram(status + RTGCWII_WPAD_CORE_BYTES - 1u)) {
         pad_replay_wread(chan, status);
@@ -1796,38 +1742,28 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     }
     msr = interrupts_off();
     empty = pad_classic_hidden(c, w, (uint32_t)chan) && !pad_classic_own_read(w);
-    ours = ((w->classic_ours >> chan) & 1u) && w->classic.format[chan] >= RTSRC_FORMAT_CLASSIC_OFFSET;
     present = ((w->classic.present >> chan) & 1u) != 0;
-    game = w->classic_game_format[chan];
-    asking = w->classic_game_asking[chan];
+    /* Slot ownership says how, and how much at most: the game's format's
+     * size, the smaller of the one WPAD last took for it and the one it
+     * last asked for (rtslot_game_read). */
+    how = rtslot_game_read(&w->classic_wpad, (uint32_t)chan, empty, present, &bytes);
     interrupts_restore(msr);
-    if (empty) {
+    if (how == RTSLOT_READ_EMPTY) {
         for (k = 0; k < PAD_RAW_DEV; ++k) status[k] = 0;
         status[PAD_RAW_DEV] = PAD_DEV_NONE;
         status[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
         return;
     }
-    /* A later device's format (past 8, size unknown here) bounds nothing;
-     * the other one does where it is known (CodeRabbit CLI). */
-    if (game > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) game = asking;
-    if (asking > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) asking = game;
-    if ((!present && !ours) || game > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) {
+    if (how == RTSLOT_READ_GAMES) {
         pad_replay_wread(chan, status);
         return;
     }
     for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
     pad_replay_wread(chan, report);
-    /* The game's format's size: a bare Wii Remote's, a Nunchuk's, or a
-     * Classic Controller's it asked for itself; the smaller of the one WPAD
-     * last took for it and the one it last asked for (two calls at once may
-     * be taken in either order, CodeRabbit on fork #27). */
-    if (asking < game) game = asking;
-    bytes = game < 3u ? RTGCWII_WPAD_CORE_BYTES : game < RTSRC_FORMAT_CLASSIC_OFFSET ? RTGCWII_WPAD_FS_BYTES
-                                                                                    : RTSRC_RAW_BYTES;
     /* Never past the end of RAM (a buffer there has at least WPAD's
      * smallest report, checked above; CodeRabbit CLI). */
     if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
-    if (!ours) {
+    if (how == RTSLOT_READ_COPY) {
         for (k = 0; k < bytes; ++k) status[k] = raw[k];
         return;
     }
@@ -1847,24 +1783,24 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
  * source's; then each Classic Controller status is hidden (above).
  * Interrupts off. The 2006 KPAD knows no Classic Controller. Returns the
  * data format to ask WPAD for on `chan` once interrupts are back on
- * (rtsrc_classic_format), RTSRC_NO_FORMAT for none. */
+ * (rtslot_classic_ask), RTSLOT_NO_FORMAT for none. */
 static uint32_t pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32_t chan, uint8_t* status,
                                  int32_t result, int32_t count, int32_t err, uint32_t t) {
     struct rtsrc_sample sample;
-    uint32_t hold = 0, ask = RTSRC_NO_FORMAT;
+    uint32_t hold = 0, ask = RTSLOT_NO_FORMAT;
 #ifdef RT_PAD_FORM_GAMECUBE
     uint32_t k, statuses;
 #endif
     int found;
-    if (chan >= RTSRC_PORTS || c->kpad_status_bytes == PAD_KPAD_2006_BYTES || !pad_classic_on(w)) return RTSRC_NO_FORMAT;
+    if (chan >= RTSRC_PORTS || c->kpad_status_bytes == PAD_KPAD_2006_BYTES || !pad_classic_on(w)) return RTSLOT_NO_FORMAT;
     found = pad_classic_kpad_found(status, result, err, &sample, &hold);
     if (w->classic_wpad_read == 0) pad_classic_sample(c, w, chan, found, &sample, hold, t);
     /* A Classic Controller whose Wii Remote reports in a bare Wii Remote's
      * format brings no buttons or sticks: its own format is asked for. */
     if (found >= 0 && result > 0 && w->classic_set_format != 0 && !pad_classic_menu_runs(c, t) &&
         pad_classic_asks(c, w, chan)) {
-        ask = rtsrc_classic_format(&w->classic, chan, status[PAD_KPAD_DATA_FORMAT],
-                                   PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
+        ask = rtslot_classic_ask(&w->classic_wpad, chan, status[PAD_KPAD_DATA_FORMAT],
+                                 PAD_CLASSIC_FORMAT_MS * c->ticks_per_ms, t);
         /* What the channel reports in now; an ask WPAD refuses (busy) is
          * asked again from the polls, which see this. */
         pad_classic_kpad_format(c, w, chan, status[PAD_KPAD_DATA_FORMAT], t);
@@ -1942,7 +1878,6 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
     int classic;
     if (!c->gcwii || chan < 0 || (uint32_t)chan >= RTSRC_PORTS) return format;
     msr = interrupts_off();
-    ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_game_asking[chan] = (uint8_t)format;
 #ifdef RT_PAD_FORM_GAMECUBE
     classic = ((w->classic.present >> chan) & 1u) && !pad_classic_menu_runs(c, now());
 #else
@@ -1951,15 +1886,11 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
      * stand-in's reports, is noted by pad_on_set_format after). */
     classic = pad_classic_hidden(c, w, (uint32_t)chan);
 #endif
-    if (classic && rtsrc_classic_format_for(format) != RTSRC_NO_FORMAT) format = rtsrc_classic_format_for(format);
-    /* Any ask of ours due there dropped: the game's own (with the camera,
-     * say) stands rather than ours overriding it (CodeRabbit CLI). One
-     * without the Classic Controller's data (the HOME Menu's own, while it
-     * runs) has the polls ask for its own again after. The format returned
-     * becomes the channel's only once WPAD takes it (the hook hands it to
-     * pad_classic_format_taken); a refused call leaves the format the
-     * channel reports in noted as it was (CodeRabbit CLI). */
-    ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic.due &= ~(1u << chan);
+    /* Slot ownership notes the game's ask and says what WPAD gets
+     * (rtslot_game_asks): any ask of ours due there is dropped, and the
+     * format becomes the channel's only once WPAD takes it
+     * (pad_classic_format_taken). */
+    format = rtslot_game_asks(&((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_wpad, (uint32_t)chan, format, classic);
     interrupts_restore(msr);
     return format;
 }
@@ -2081,7 +2012,7 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * WPADSetDataFormat (interrupts on, as the game calls it): its
          * next reports carry its buttons and sticks, which the game, shown
          * a bare Wii Remote, never asks for. */
-        if (ask != RTSRC_NO_FORMAT) pad_classic_ask_format(w, (uint32_t)chan, ask);
+        if (ask != RTSLOT_NO_FORMAT) pad_classic_ask_format(w, (uint32_t)chan, ask);
         pad_classic_formats(c, w);
         pad_classic_kpad_poll(c, w);
 #endif

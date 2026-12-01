@@ -360,32 +360,7 @@ void TestGoneAndStale() {
     EXPECT_EQ(c.present, 8u);
 }
 
-void TestAsksForItsFormat() {
-    rtsrc_classic c = fresh();
-    // A bare Wii Remote's formats (buttons, with acceleration, with the
-    // camera) become the Classic Controller's (6, 7, 8)...
-    EXPECT_EQ(rtsrc_classic_format(&c, 0, 0, kGrace, 10), 6u);
-    EXPECT_EQ(rtsrc_classic_format(&c, 1, 1, kGrace, 10), 7u);
-    EXPECT_EQ(rtsrc_classic_format(&c, 2, 2, kGrace, 10), 8u);
-    // ...once per interval on a channel, while the Wii Remote switches.
-    EXPECT_EQ(rtsrc_classic_format(&c, 2, 2, kGrace, 10 + kGrace - 1), RTSRC_NO_FORMAT);
-    EXPECT_EQ(rtsrc_classic_format(&c, 2, 2, kGrace, 10 + kGrace), 8u);
-    // A format with the Classic Controller's data already: nothing to ask.
-    EXPECT_EQ(rtsrc_classic_format(&c, 3, 7, kGrace, 10), RTSRC_NO_FORMAT);
-    EXPECT_EQ(rtsrc_classic_format(&c, 3, 8, kGrace, 10), RTSRC_NO_FORMAT);
-    EXPECT_EQ(c.asked[3], 0u);
-    // No such channel.
-    EXPECT_EQ(rtsrc_classic_format(&c, 4, 1, kGrace, 10), RTSRC_NO_FORMAT);
-    // A Nunchuk's formats (3 to 5) match the Classic Controller's too, never
-    // past its last (8); a later device's format isn't changed (CodeRabbit
-    // CLI: 3 became 9).
-    EXPECT_EQ(rtsrc_classic_format_for(3), 6u);
-    EXPECT_EQ(rtsrc_classic_format_for(4), 7u);
-    EXPECT_EQ(rtsrc_classic_format_for(5), 8u);
-    for (std::uint32_t f = 6; f < 20; ++f) EXPECT_EQ(rtsrc_classic_format_for(f), RTSRC_NO_FORMAT);
-    rtsrc_classic n = fresh();
-    EXPECT_EQ(rtsrc_classic_format(&n, 0, 5, kGrace, 10), 8u);
-}
+// (Its data format moved to slot ownership: tests/rtslot_wpad_tests.cpp.)
 
 }  // namespace
 
@@ -568,7 +543,6 @@ int main() {
     TestRawAsKpadReadsIt();
     TestRawDevices();
     TestGoneAndStale();
-    TestAsksForItsFormat();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

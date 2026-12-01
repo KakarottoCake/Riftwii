@@ -320,3 +320,133 @@ void rtslot_corrected(struct rtslot* s, uint32_t slot) {
      * there (CodeRabbit CLI). */
     if (!((s->real >> slot) & 1u)) s->told |= 1u << slot;
 }
+
+/* --- Slots RiftWii reads itself (rtslot.h; #658). */
+
+int rtslot_classic_hidden(uint32_t playing, uint32_t slot, int reads, int gamecube_form, int home_on) {
+    const int plays = slot < RTSLOT_SLOTS && ((playing >> slot) & 1u) != 0;
+    if (!reads || !plays) return 0;
+    /* The Wii Remote choices: wherever a Classic Controller plays, the game
+     * is shown stand-ins only, the HOME Menu's time included (its HOME is
+     * its stand-in's). */
+    return gamecube_form ? home_on != 0 : 1;
+}
+
+uint32_t rtslot_classic_format(uint32_t format) {
+    if (format >= RTSLOT_FORMAT_CLASSIC) return RTSLOT_NO_FORMAT;
+    return RTSLOT_FORMAT_CLASSIC + format % 3u;
+}
+
+uint32_t rtslot_classic_ask(struct rtslot_wpad* s, uint32_t slot, uint32_t format, uint32_t interval, uint32_t now) {
+    const uint32_t classic = rtslot_classic_format(format);
+    if (slot >= RTSLOT_SLOTS || classic == RTSLOT_NO_FORMAT) return RTSLOT_NO_FORMAT;
+    if (s->asked[slot] != 0 && rtslot_elapsed(now, s->asked[slot]) < interval) return RTSLOT_NO_FORMAT;
+    s->asked[slot] = now | 1u;
+    return classic;
+}
+
+uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format, int classic) {
+    uint32_t mine;
+    if (slot >= RTSLOT_SLOTS) return format;
+    s->asking[slot] = (uint8_t)format;
+    mine = rtslot_classic_format(format);
+    if (classic && mine != RTSLOT_NO_FORMAT) format = mine;
+    s->due &= ~(1u << slot);
+    return format;
+}
+
+void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t game, uint32_t asked, int32_t result,
+                               int present, uint32_t now) {
+    const uint32_t bit = 1u << slot;
+    if (slot >= RTSLOT_SLOTS) return;
+    if (result == 0) {
+        s->format[slot] = (uint8_t)asked;
+        if (asked != game)
+            s->ours |= bit;
+        else
+            s->ours &= ~bit;
+        s->game[slot] = (uint8_t)game;
+        /* A Classic Controller's just taken: a KPAD sample from before the
+         * switch doesn't undo it (rtslot_format_seen). */
+        if (asked >= RTSLOT_FORMAT_CLASSIC) s->asked[slot] = now | 1u;
+        return;
+    }
+    if (s->asking[slot] == (uint8_t)game) s->asking[slot] = s->game[slot];
+    if (present) s->due |= bit;
+}
+
+void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask, int32_t result) {
+    const uint32_t bit = 1u << slot;
+    if (slot >= RTSLOT_SLOTS) return;
+    if (result == 0) {
+        s->format[slot] = (uint8_t)ask;
+        if (ask >= RTSLOT_FORMAT_CLASSIC)
+            s->ours |= bit;
+        else
+            s->ours &= ~bit;
+    } else if (ask >= RTSLOT_FORMAT_CLASSIC) {
+        s->format[slot] = (uint8_t)((ask - RTSLOT_FORMAT_CLASSIC) % 3u);
+    }
+}
+
+void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, uint32_t interval, uint32_t now) {
+    if (slot >= RTSLOT_SLOTS) return;
+    if (format < RTSLOT_FORMAT_CLASSIC && s->format[slot] >= RTSLOT_FORMAT_CLASSIC && s->asked[slot] != 0 &&
+        rtslot_elapsed(now, s->asked[slot]) < interval)
+        return;
+    s->format[slot] = (uint8_t)format;
+}
+
+void rtslot_classic_found(struct rtslot_wpad* s, uint32_t slot, int on) {
+    if (slot >= RTSLOT_SLOTS) return;
+    if (on && rtslot_classic_format(s->format[slot]) != RTSLOT_NO_FORMAT) s->due |= 1u << slot;
+}
+
+void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot) {
+    const uint32_t bit = 1u << slot;
+    if (slot >= RTSLOT_SLOTS) return;
+    s->due &= ~bit;
+    s->format[slot] = 0;
+    s->ours &= ~bit;
+}
+
+uint32_t rtslot_due_format(struct rtslot_wpad* s, uint32_t slot, int may_ask, int way_back, uint32_t back,
+                           uint32_t interval, uint32_t now) {
+    const uint32_t bit = 1u << slot;
+    uint32_t ask = RTSLOT_NO_FORMAT;
+    if (slot >= RTSLOT_SLOTS) return RTSLOT_NO_FORMAT;
+    if ((s->due & bit) && may_ask) {
+        s->due &= ~bit;
+        ask = rtslot_classic_ask(s, slot, s->format[slot], interval, now);
+    }
+    if (ask == RTSLOT_NO_FORMAT && way_back && (uint32_t)(s->format[slot] - RTSLOT_FORMAT_CLASSIC) < 3u &&
+        (s->ours & bit) && (s->asked[slot] == 0 || rtslot_elapsed(now, s->asked[slot]) >= interval)) {
+        ask = back < RTSLOT_FORMAT_CLASSIC ? back : 1u;
+        s->asked[slot] = now | 1u;
+    }
+    return ask;
+}
+
+enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present,
+                                  uint32_t* bytes) {
+    uint32_t game, asking;
+    int ours;
+    if (slot >= RTSLOT_SLOTS) return RTSLOT_READ_GAMES;
+    if (empty) return RTSLOT_READ_EMPTY;
+    ours = ((s->ours >> slot) & 1u) && s->format[slot] >= RTSLOT_FORMAT_CLASSIC;
+    game = s->game[slot];
+    asking = s->asking[slot];
+    if (game > RTSLOT_FORMAT_KNOWN_LAST) game = asking;
+    if (asking > RTSLOT_FORMAT_KNOWN_LAST) asking = game;
+    if ((!present && !ours) || game > RTSLOT_FORMAT_KNOWN_LAST) return RTSLOT_READ_GAMES;
+    if (asking < game) game = asking;
+    *bytes = game < RTSLOT_FORMAT_NUNCHUK  ? RTSLOT_REPORT_CORE
+             : game < RTSLOT_FORMAT_CLASSIC ? RTSLOT_REPORT_NUNCHUK
+                                            : RTSLOT_REPORT_CLASSIC;
+    return ours ? RTSLOT_READ_AS_REMOTE : RTSLOT_READ_COPY;
+}
+
+int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden, int present) {
+    if (hidden) return 1;
+    return slot < RTSLOT_SLOTS && present && s->format[slot] >= RTSLOT_FORMAT_CLASSIC && ((s->ours >> slot) & 1u);
+}
