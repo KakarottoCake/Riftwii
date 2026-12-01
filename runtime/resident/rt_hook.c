@@ -508,7 +508,17 @@ void* memcpy(void* dst, const void* src, __SIZE_TYPE__ n) {
     return dst;
 }
 #endif
+/* Words when both ends are word aligned, as a game's read buffer and a
+ * decoded RVZ group usually are: a quarter of the loads and stores of
+ * the byte loop, on copies of up to a whole group per read. */
 static void rt_copy(uint8_t* dst, const uint8_t* src, uint32_t n) {
+    if ((((uintptr_t)dst | (uintptr_t)src) & 3u) == 0) {
+        for (; n >= 4; n -= 4, dst += 4, src += 4) {
+            uint32_t word;
+            __builtin_memcpy(&word, src, 4);
+            __builtin_memcpy(dst, &word, 4);
+        }
+    }
     while (n--) *dst++ = *src++;
 }
 static void rt_zero(uint8_t* dst, uint32_t n) {

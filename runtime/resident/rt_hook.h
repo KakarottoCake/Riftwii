@@ -584,7 +584,7 @@ static inline uint32_t rt_fs_state_bytes(uint32_t savegame, uint32_t clone) {
 #define RT_RVZ_ENTRIES_PER_SECTOR 64u
 #define RT_RVZ_MAX_EXTENTS 1024u           /* pieces of the RVZ file on the card */
 #define RT_RVZ_TABLE_EXTENTS 32u           /* pieces of the file holding the group table */
-#define RT_RVZ_REQUEST_SECTORS 64u         /* one SD request moves at most 32 KiB */
+#define RT_RVZ_REQUEST_SECTORS 128u        /* one card or USB request moves at most 64 KiB, as RT_DIRECT_SECTORS */
 #define RT_RVZ_NO_GROUP 0xFFFFFFFFu
 
 /* One piece of a file on the card: `count` sectors of the file from
