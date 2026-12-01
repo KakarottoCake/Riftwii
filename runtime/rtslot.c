@@ -427,7 +427,7 @@ uint32_t rtslot_due_format(struct rtslot_wpad* s, uint32_t slot, int may_ask, in
     return ask;
 }
 
-enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present,
+enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present, int plays,
                                   uint32_t* bytes) {
     uint32_t game, asking;
     int ours;
@@ -443,7 +443,7 @@ enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, in
     *bytes = game < RTSLOT_FORMAT_NUNCHUK  ? RTSLOT_REPORT_CORE
              : game < RTSLOT_FORMAT_CLASSIC ? RTSLOT_REPORT_NUNCHUK
                                             : RTSLOT_REPORT_CLASSIC;
-    return ours ? RTSLOT_READ_AS_REMOTE : RTSLOT_READ_COPY;
+    return ours || (present && plays) ? RTSLOT_READ_AS_REMOTE : RTSLOT_READ_COPY;
 }
 
 int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden, int present) {

@@ -522,9 +522,34 @@ void TestWiiRemoteNumbers() {
     gc.port(0)[RTSRC_PAD_ERR] = 0;  // a GameCube controller in port 1 is player 1
     EXPECT_EQ(rtsrc_classic_fill(&d, gc.b, kGrace, 20, 1, 0u), 2u);
     EXPECT_EQ(d.port[0], 2u);
-    // A real Wii Remote on number 2: the Classic Controller moves to 3.
-    EXPECT_EQ(rtsrc_classic_fill(&d, gc.b, kGrace, 30, 1, 2u), 4u);
+    // A real Wii Remote on number 2: the Classic Controller moves to 3. A
+    // fresh status, so only the real Wii Remote keeps it off 2 (CodeRabbit
+    // on #670: the first fill had left 2 looking taken).
+    Ports gc2;
+    gc2.port(0)[RTSRC_PAD_ERR] = 0;
+    EXPECT_EQ(rtsrc_classic_fill(&d, gc2.b, kGrace, 30, 1, 2u), 4u);
     EXPECT_EQ(d.port[0], 3u);
+    // Two Classic Controllers in the same read, on Wii Remotes 1 and 2, with
+    // a GameCube controller as player 1: Wii Remote 2's keeps its own 2, and
+    // Wii Remote 1's takes 3, not 2 (CodeRabbit on #670).
+    rtsrc_classic e = fresh();
+    rtsrc_classic_read(&e, 0, 1, &a, 10);
+    rtsrc_classic_read(&e, 1, 1, &a, 10);
+    Ports gc3;
+    gc3.port(0)[RTSRC_PAD_ERR] = 0;
+    EXPECT_EQ(rtsrc_classic_fill(&e, gc3.b, kGrace, 20, 1, 0u), 6u);
+    EXPECT_EQ(e.port[1], 2u);
+    EXPECT_EQ(e.port[0], 3u);
+    // The GameCube controller choice has no own numbers: the lowest free, in
+    // channel order.
+    rtsrc_classic f = fresh();
+    rtsrc_classic_read(&f, 0, 1, &a, 10);
+    rtsrc_classic_read(&f, 1, 1, &a, 10);
+    Ports gc4;
+    gc4.port(0)[RTSRC_PAD_ERR] = 0;
+    EXPECT_EQ(rtsrc_classic_fill(&f, gc4.b, kGrace, 20, 0, 0u), 6u);
+    EXPECT_EQ(f.port[0], 2u);
+    EXPECT_EQ(f.port[1], 3u);
 }
 
 int main() {

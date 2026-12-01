@@ -1170,7 +1170,7 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     // this, and install_pad_hook leaves them out of the others), and WPAD's
     // callback is told where KPAD has none of its own.
     if (out.standin) {
-        out.wpad_read = find_wpad_read(text);
+        out.wpad_read = find_wpad_read(text, &out.wpad_read_unusable);
         out.wpad_set_format = find_wpad_set_format(text);
         logf("GameCube adapter: WPADRead %s0x%08x, WPADSetDataFormat %s0x%08x (with GameCube controllers as Wii "
              "Remotes, a game that reads WPAD itself gets the stand-in's reports)\n",
@@ -1864,6 +1864,21 @@ void read_patched_code(const std::vector<MemoryPatch>& patches, PatchedCode& out
         logf("GameCube adapter: a PADRead in the packs' memory patches isn't looked for: %s\n", error.c_str());
 }
 
+// Whether Classic Controllers can play in this launch with no adapter
+// (#658): in the GameCube controller choice, and in the Wii Remote choices
+// where the pad code can read them (WPADSetDataFormat, and the game's
+// WPADRead or a KPAD read that knows a Classic Controller, as
+// install_pad_hook sets them up). Not where the game's WPADRead can't be
+// hooked (they stay the game's own there). A Wii U with no adapter, or an
+// adapter whose handle can't be taken, still has them (CodeRabbit on #670).
+static bool classic_without_adapter(const PadHook& out) {
+    if (out.wpad_read_unusable) return false;
+    if (out.standin_gamecube) return true;
+    const bool remote_form = out.standin_nunchuk || out.standin_sideways || out.standin_pointing;
+    if (!remote_form || out.wpad_set_format == 0) return false;
+    return out.wpad_read != 0 || (out.kpad_read != 0 && out.kpad_status_bytes != 136u);
+}
+
 bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<MemoryPatch>& patches,
                         const std::vector<MemoryRegion>& loaded, bool program_from_pack, bool standin, bool nunchuk,
                         bool sideways, bool pointing, bool gamecube, bool usb, PadHook& out, std::string& why) {
@@ -2282,9 +2297,10 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         }
         // A Wii U has no GameCube ports of its own: with no adapter nothing
         // would ever reach the stand-in, so no hook, no memory taken and the
-        // crash recorder stays (JackW6809 on #651). The GameCube controller
-        // choice's source is the Classic Controllers, which need no adapter.
-        if (is_wii_u() && !out.standin_gamecube) {
+        // crash recorder stays (JackW6809 on #651). Classic Controllers need
+        // no adapter, as GameCube controllers or as Wii Remotes
+        // (classic_without_adapter).
+        if (is_wii_u() && !classic_without_adapter(out)) {
             why = "no adapter, and a Wii U has no GameCube ports of its own for the GameCube controllers' stand-in";
             return false;
         }
@@ -2293,6 +2309,8 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         // game's disc reads, settle_gc_adapter).
         logf(out.standin_gamecube
                  ? "GameCube adapter: none in use; the hook goes in for Classic Controllers as GameCube controllers\n"
+             : is_wii_u()
+                 ? "GameCube adapter: none in use; the hook goes in for Classic Controllers as Wii Remotes\n"
                  : "GameCube adapter: none in use; the hook goes in for the GameCube controllers' stand-in (the "
                    "Wii's own GameCube ports)\n");
         out.fd = -1;
@@ -2319,11 +2337,14 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         return false;
     }
     if (!take_adapter_handle(out.fd, out.version, out.known_dev, why, &out.devices_unknown)) {
-        // Classic Controllers as GameCube controllers need no adapter: with
-        // the functions they need, the hook goes in without one, as with
-        // no adapter in use (above; CodeRabbit CLI on #658's first piece).
-        if (out.standin_gamecube && out.kpad_read != 0 && out.wpad_probe != 0) {
-            logf("GameCube adapter: %s; Classic Controllers as GameCube controllers go on without it\n",
+        // Classic Controllers need no adapter: with the functions they need,
+        // the hook goes in without one, as with no adapter in use (above;
+        // CodeRabbit CLI on #658's first piece), in the Wii Remote choices
+        // too (CodeRabbit on #670).
+        if (classic_without_adapter(out) && out.kpad_read != 0 && out.wpad_probe != 0) {
+            logf(out.standin_gamecube
+                     ? "GameCube adapter: %s; Classic Controllers as GameCube controllers go on without it\n"
+                     : "GameCube adapter: %s; Classic Controllers as Wii Remotes go on without it\n",
                  why.c_str());
             out.fd = -1;
             out.version = 5;
@@ -3170,6 +3191,17 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                                   ? 1u
                                   : 0u;
         if (remote_form && out.wpad_set_format != 0) state->classic_set_format = out.wpad_set_format;
+        // A WPADRead found twice, or that can't be hooked: the game still
+        // reads WPAD itself, unguarded, so no Classic Controller format may
+        // be asked for under it and the KPAD route stays off; Classic
+        // Controllers are the game's own (CodeRabbit on #670).
+        if (out.wpad_read_unusable && (classic_source || state->classic_kpad != 0)) {
+            logf("GameCube adapter: the game's WPADRead can't be hooked (found twice, or its entry is earlier); "
+                 "Classic Controllers stay the game's own\n");
+            state->classic_set_format = 0;
+            state->classic_wpad_read = 0;
+            state->classic_kpad = 0;
+        }
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;

@@ -703,12 +703,13 @@ WpadConnect2006 find_wpad_extension(const std::vector<CodeRange>& text, const Wp
     return found;
 }
 
-std::uint32_t find_wpad_read(const std::vector<CodeRange>& text) {
+std::uint32_t find_wpad_read(const std::vector<CodeRange>& text, bool* unusable) {
     constexpr std::size_t kMaxWords = 192;
     constexpr std::int32_t kCoreStatusBytes = 42;  // sizeof(WPADStatus)
     constexpr std::int32_t kErrorAt = 41;          // WPADStatus.err
     std::uint32_t found = 0;
     unsigned matches = 0;
+    bool unhookable = false;
     each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
         bool index = false, copy = false, corrupt = false, busy = false, error = false;
         RegTrack regs(text, r, start, end, RegTrack::kArguments);
@@ -726,10 +727,14 @@ std::uint32_t find_wpad_read(const std::vector<CodeRange>& text) {
             regs.step(k);
         }
         if (!(index && copy && corrupt && busy && error)) return;
-        if (lr_saved_before_frame(r.bytes, start)) return;  // its entry is earlier: not hooked
+        if (lr_saved_before_frame(r.bytes, start)) {  // its entry is earlier: not hooked
+            unhookable = true;
+            return;
+        }
         found = r.address + static_cast<std::uint32_t>(4 * start);
         ++matches;
     });
+    if (unusable) *unusable = unhookable || matches > 1;
     return matches == 1 ? found : 0;
 }
 

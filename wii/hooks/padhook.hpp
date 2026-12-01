@@ -212,6 +212,10 @@ struct PadHook {
     // WPADSetDataFormat, for a game that reads WPAD itself (Punch-Out!!),
     // 0: not hooked.
     std::uint32_t wpad_read = 0, wpad_set_format = 0;
+    // The game has WPADRead but it can't be hooked (two match, or its entry
+    // is earlier: find_wpad_read): Classic Controllers then stay the game's
+    // own (no format change, no KPAD route; CodeRabbit on #670).
+    bool wpad_read_unusable = false;
     std::uint32_t gcwii_base = 0;           // where the state went, 0: none
     // For it with no adapter (a Wii's own ports): the hook goes in, USB
     // untouched (RT_PAD_FLAG_NO_USB).

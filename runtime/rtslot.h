@@ -353,10 +353,12 @@ uint32_t rtslot_due_format(struct rtslot_wpad* s, uint32_t slot, int may_ask, in
  * than `*bytes` (the smaller of the format WPAD last took for the game and
  * the one its latest call asked for; a later device's, past 8, leaves it to
  * the other): RTSLOT_READ_COPY as WPAD sends it (the format is the game's
- * own), RTSLOT_READ_AS_REMOTE as a bare Wii Remote's (the format is
- * RiftWii's Classic Controller one). */
+ * own, and the Classic Controller plays nowhere else), RTSLOT_READ_AS_REMOTE
+ * as a bare Wii Remote's (the format is RiftWii's Classic Controller one, or
+ * the Classic Controller `plays` as a GameCube controller in a port: the
+ * game gets it there, not here too; CodeRabbit on #670). */
 enum rtslot_read { RTSLOT_READ_GAMES, RTSLOT_READ_EMPTY, RTSLOT_READ_COPY, RTSLOT_READ_AS_REMOTE };
-enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present,
+enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present, int plays,
                                   uint32_t* bytes);
 
 /* In the Wii Remote choices, whether the game's WPADRead on `slot` is left
