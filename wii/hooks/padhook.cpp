@@ -46,7 +46,6 @@
 namespace riftwii::wii {
 namespace {
 
-constexpr std::uint32_t kMem2ArenaStartField = 0x80003124;
 constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
 // A constant: boot.cpp writes the bus clock to 0x800000F8 only at the handover, after this is planned (read there,
 // a launch from the RiftWii channel got 0, leaving the adapter's timeouts at a few microseconds and its ports empty).
@@ -477,36 +476,6 @@ bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
     if (!p.has_offset || p.value.empty() || p.ocarina) return false;
     const std::uint64_t at = memory_patch_target(p);
     return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
-}
-
-// A pack's write to the MEM2 arena's start (or, at MEM2's top, its end) that
-// would give the game's heap the pad code's memory. The patches go in after
-// RiftWii sets the arena, so the pack's word would win (CodeRabbit on #669).
-// A write of only part of the word can't be judged, so it counts. A value
-// file's bytes are in `value` by now (read while the mods are planned).
-bool moves_arena_onto(const MemoryPatch& p, PadPlace place, std::uint32_t pad_lo, std::uint32_t pad_hi) {
-    if (!p.has_offset || p.value.empty() || p.ocarina) return false;
-    const bool at_top = place == PadPlace::Mem2Top;
-    const std::uint32_t field = at_top ? kMem2ArenaEndField : kMem2ArenaStartField;
-    const std::uint64_t start = memory_patch_target(p);
-    const std::uint64_t end = start + p.value.size();
-    if (end <= field || start >= std::uint64_t{field} + 4) return false;
-    if (start > field || end < std::uint64_t{field} + 4) return true;
-    const std::size_t k = field - static_cast<std::uint32_t>(start);
-    const auto word = [k](const std::vector<std::uint8_t>& bytes) {
-        return (std::uint32_t{bytes[k]} << 24) | (std::uint32_t{bytes[k + 1]} << 16) |
-               (std::uint32_t{bytes[k + 2]} << 8) | bytes[k + 3];
-    };
-    // At MEM2's top the arena must still end below the pad code; elsewhere
-    // it must still start above its state.
-    const auto exposes = [&](std::uint32_t value) { return at_top ? value > pad_lo : value < pad_hi; };
-    // A guarded patch goes in only where the word holds its original. The
-    // word then holds what RiftWii set, which never exposes the pad code, so
-    // a guard that would expose it can't match and the patch is skipped
-    // (CodeRabbit CLI on #669). A guard that doesn't cover the word can't
-    // be judged here.
-    if (p.original.size() == p.value.size() && exposes(word(p.original))) return false;
-    return exposes(word(p.value));
 }
 
 }  // namespace
@@ -2903,7 +2872,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         for (const MemoryPatch& p : patches) {
             if (overlaps(p, at.code_base, out.code_bytes) || overlaps(p, at.state_base, state_bytes) ||
                 (veneer_room != 0 && overlaps(p, at.veneer, veneer_room)) ||
-                moves_arena_onto(p, at.place, at.code_base, at.new_arena2_lo))
+                patch_exposes_pad_arena(p, at.place, at.code_base, at.new_arena2_lo, loaded))
                 return &p;
         }
         return nullptr;
