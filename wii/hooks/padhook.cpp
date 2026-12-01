@@ -482,7 +482,8 @@ bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
 // A pack's write to the MEM2 arena's start (or, at MEM2's top, its end) that
 // would give the game's heap the pad code's memory. The patches go in after
 // RiftWii sets the arena, so the pack's word would win (CodeRabbit on #669).
-// A write of only part of the word can't be judged, so it counts.
+// A write of only part of the word can't be judged, so it counts. A value
+// file's bytes are in `value` by now (read while the mods are planned).
 bool moves_arena_onto(const MemoryPatch& p, PadPlace place, std::uint32_t pad_lo, std::uint32_t pad_hi) {
     if (!p.has_offset || p.value.empty() || p.ocarina) return false;
     const bool at_top = place == PadPlace::Mem2Top;
@@ -492,11 +493,20 @@ bool moves_arena_onto(const MemoryPatch& p, PadPlace place, std::uint32_t pad_lo
     if (end <= field || start >= std::uint64_t{field} + 4) return false;
     if (start > field || end < std::uint64_t{field} + 4) return true;
     const std::size_t k = field - static_cast<std::uint32_t>(start);
-    const std::uint32_t value = (std::uint32_t{p.value[k]} << 24) | (std::uint32_t{p.value[k + 1]} << 16) |
-                                (std::uint32_t{p.value[k + 2]} << 8) | p.value[k + 3];
+    const auto word = [k](const std::vector<std::uint8_t>& bytes) {
+        return (std::uint32_t{bytes[k]} << 24) | (std::uint32_t{bytes[k + 1]} << 16) |
+               (std::uint32_t{bytes[k + 2]} << 8) | bytes[k + 3];
+    };
     // At MEM2's top the arena must still end below the pad code; elsewhere
     // it must still start above its state.
-    return at_top ? value > pad_lo : value < pad_hi;
+    const auto exposes = [&](std::uint32_t value) { return at_top ? value > pad_lo : value < pad_hi; };
+    // A guarded patch goes in only where the word holds its original. The
+    // word then holds what RiftWii set, which never exposes the pad code, so
+    // a guard that would expose it can't match and the patch is skipped
+    // (CodeRabbit CLI on #669). A guard that doesn't cover the word can't
+    // be judged here.
+    if (p.original.size() == p.value.size() && exposes(word(p.original))) return false;
+    return exposes(word(p.value));
 }
 
 }  // namespace
