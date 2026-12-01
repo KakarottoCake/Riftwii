@@ -176,6 +176,40 @@ void TestRefusedCallStopsBounding() {
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
 }
 
+// Two calls asking for the same format at once, the older refused: the
+// newer, still under way, keeps bounding the copy (CodeRabbit on #670: the
+// refusal had put the larger accepted format back).
+void TestSameFormatCallsOverlap() {
+    rtslot_wpad s = fresh();
+    rtslot_read how;
+    game_call(s, 0, 7, 0, 0, 10);  // the game's own Classic Controller format, taken
+    const std::uint32_t older = rtslot_game_asks(&s, 0, 1, 0);
+    const std::uint32_t newer = rtslot_game_asks(&s, 0, 1, 0);
+    rtslot_game_format_result(&s, 0, 1, older, -2, 1, 11);
+    EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
+    rtslot_game_format_result(&s, 0, 1, newer, -2, 1, 12);  // both refused: the taken one again
+    EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
+}
+
+// A due ask the interval holds back stays due, and goes once the interval
+// is over (CodeRabbit on #670: it had been dropped).
+void TestDueKeptWhileThrottled() {
+    rtslot_wpad s = fresh();
+    rtslot_classic_found(&s, 0, 1);
+    EXPECT_EQ(rtslot_due_format(&s, 0, 1, 0, 0, kInterval, 10), 6u);
+    rtslot_own_format_result(&s, 0, 6, -2);  // refused: still a bare one
+    rtslot_classic_found(&s, 0, 1);
+    EXPECT_EQ(rtslot_due_format(&s, 0, 1, 0, 0, kInterval, 50), kNo);
+    EXPECT_EQ(s.due, 0x1u);
+    EXPECT_EQ(rtslot_due_format(&s, 0, 1, 0, 0, kInterval, 10 + kInterval), 6u);
+    EXPECT_EQ(s.due, 0u);
+    // Nothing to ask (its own format already): not kept due.
+    s.format[1] = 7;
+    s.due = 0x2u;
+    EXPECT_EQ(rtslot_due_format(&s, 1, 1, 0, 0, kInterval, 10), kNo);
+    EXPECT_EQ(s.due, 0u);
+}
+
 // A later device's format (past 8, size not known here) leaves the bound to
 // the other note; both later devices', the game's read runs as it is
 // (CodeRabbit CLI).
@@ -347,6 +381,8 @@ int main() {
     TestTwoCallsEitherOrder();
     TestRefusedCallStopsBounding();
     TestLaterDeviceFormat();
+    TestSameFormatCallsOverlap();
+    TestDueKeptWhileThrottled();
     TestGameRead();
     TestPlayingNotTwice();
     TestOwnFormatResult();

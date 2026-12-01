@@ -270,6 +270,11 @@ struct rtslot_wpad {
     uint32_t ours;
     /* Slots whose Classic Controller's format is to be asked for. */
     uint32_t due;
+    /* The game's WPADSetDataFormat calls under way on each slot (started,
+     * not yet come back): a refused one stops bounding the game's reads only
+     * when no other call is under way, which may have asked for the same
+     * format (CodeRabbit on #670). */
+    uint8_t pending[RTSLOT_SLOTS];
 };
 
 /* Whether the game is shown nothing on `slot` (RiftWii holds it and reads
@@ -279,8 +284,9 @@ struct rtslot_wpad {
  * read), since a game shown nothing there stops reading it. As a GameCube
  * controller (`gamecube_form`) only while the HOME Menu by the controller
  * is in (`home_on`): its stand-in is how the Classic Controller's HOME opens
- * the game's HOME Menu there. One that plays in no port keeps its Wii
- * Remote, so the person still has a controller (CodeRabbit CLI). */
+ * the game's HOME Menu there. One that plays in no port isn't hidden: it's
+ * the game's own Classic Controller, so the person still has a controller
+ * (CodeRabbit CLI and on #670). */
 int rtslot_classic_hidden(uint32_t playing, uint32_t slot, int reads, int gamecube_form, int home_on);
 
 /* The Classic Controller's format matching `format`: a bare Wii Remote's or
@@ -309,8 +315,8 @@ uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format,
  * where the game asked for `game`. Taken: `asked` is the slot's, RiftWii's
  * where it differs from the game's, and the game's noted. Refused (busy):
  * the slot still reports in the format noted before, and a Classic
- * Controller there (`present`) has its own asked for again; with no newer
- * call since, the game's refused ask stops bounding its reads. */
+ * Controller there (`present`) has its own asked for again; with no other
+ * call under way, the game's refused ask stops bounding its reads. */
 void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t game, uint32_t asked, int32_t result,
                                int present, uint32_t now);
 
@@ -337,9 +343,11 @@ void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot);
 /* From the game's thread, interrupts off: the format to ask WPAD for on
  * `slot` now, RTSLOT_NO_FORMAT for none. A due Classic Controller's where
  * `may_ask` (RiftWii may set the format there, and the game's HOME Menu
- * isn't running: its own format stands then and the ask stays due). Else,
- * where `way_back` (a Classic Controller the stand-in no longer plays for,
- * in the Wii Remote choices), the game's own format back (`back`, a bare
+ * isn't running: its own format stands then and the ask stays due; so it
+ * does while only the interval holds it back). Else,
+ * where `way_back` (a Classic Controller with nowhere to play now: no
+ * number for it in the Wii Remote choices, no free port in the GameCube
+ * controller choice), the game's own format back (`back`, a bare
  * one or WPAD's first otherwise), only from a Classic Controller's format
  * RiftWii set, at most every `interval` ticks. */
 uint32_t rtslot_due_format(struct rtslot_wpad* s, uint32_t slot, int may_ask, int way_back, uint32_t back,

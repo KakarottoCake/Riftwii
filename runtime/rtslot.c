@@ -349,6 +349,7 @@ uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format,
     uint32_t mine;
     if (slot >= RTSLOT_SLOTS) return format;
     s->asking[slot] = (uint8_t)format;
+    if (s->pending[slot] < 0xFFu) ++s->pending[slot];
     mine = rtslot_classic_format(format);
     if (classic && mine != RTSLOT_NO_FORMAT) format = mine;
     s->due &= ~(1u << slot);
@@ -359,6 +360,7 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
                                int present, uint32_t now) {
     const uint32_t bit = 1u << slot;
     if (slot >= RTSLOT_SLOTS) return;
+    if (s->pending[slot] > 0) --s->pending[slot];
     if (result == 0) {
         s->format[slot] = (uint8_t)asked;
         if (asked != game)
@@ -371,7 +373,7 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
         if (asked >= RTSLOT_FORMAT_CLASSIC) s->asked[slot] = now | 1u;
         return;
     }
-    if (s->asking[slot] == (uint8_t)game) s->asking[slot] = s->game[slot];
+    if (s->pending[slot] == 0) s->asking[slot] = s->game[slot];
     if (present) s->due |= bit;
 }
 
@@ -416,8 +418,10 @@ uint32_t rtslot_due_format(struct rtslot_wpad* s, uint32_t slot, int may_ask, in
     uint32_t ask = RTSLOT_NO_FORMAT;
     if (slot >= RTSLOT_SLOTS) return RTSLOT_NO_FORMAT;
     if ((s->due & bit) && may_ask) {
-        s->due &= ~bit;
         ask = rtslot_classic_ask(s, slot, s->format[slot], interval, now);
+        /* Still due while only the interval holds it back (CodeRabbit on
+         * #670); not once asked, or when there's nothing to ask. */
+        if (ask != RTSLOT_NO_FORMAT || rtslot_classic_format(s->format[slot]) == RTSLOT_NO_FORMAT) s->due &= ~bit;
     }
     if (ask == RTSLOT_NO_FORMAT && way_back && (uint32_t)(s->format[slot] - RTSLOT_FORMAT_CLASSIC) < 3u &&
         (s->ours & bit) && (s->asked[slot] == 0 || rtslot_elapsed(now, s->asked[slot]) >= interval)) {

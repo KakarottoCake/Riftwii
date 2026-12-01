@@ -337,11 +337,17 @@ void TestGoneAndStale() {
     // plugged in (Mario Kart Wii stops the game for a GameCube controller
     // that goes), until a read says it's gone.
     rtsrc_classic_read(&c, 2, 1, &a, 2000);
+    c.hold[2] = RTHOME_CL_MINUS | RTHOME_CL_HOME;  // its raw buttons, as the pad code notes them
     EXPECT_EQ(rtsrc_classic_fill(&c, ports.b, kGrace, 2000 + kGrace - 1, 0, 0u), 1u);
     EXPECT_EQ(ports.buttons(0), static_cast<std::uint32_t>(RTSRC_A));
+    EXPECT_EQ(c.hold[2], static_cast<std::uint32_t>(RTHOME_CL_MINUS | RTHOME_CL_HOME));
     Ports later;
     EXPECT_EQ(rtsrc_classic_fill(&c, later.b, kGrace, 2000 + 50 * kGrace, 0, 0u), 1u);
     for (int k = 0; k < static_cast<int>(RTSRC_PAD_BYTES); ++k) EXPECT_EQ(later.port(0)[k], 0);
+    // Its raw buttons go with the sample, so the clock wrapping back to
+    // its last sample's time can't bring its -, + or HOME back (CodeRabbit
+    // on #670).
+    EXPECT_EQ(c.hold[2], 0u);
     EXPECT_EQ(c.present, 4u);
     // A new sample: its buttons again.
     rtsrc_classic_read(&c, 2, 1, &a, 9000);
