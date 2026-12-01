@@ -3726,11 +3726,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // may read it: Other M Redux's finds the top of memory through it and
     // jumped to 0 - its payload's size without it.
     const std::uint32_t bi2 = load32(0x800000F4);
-    // The adapter's MEM2 set-ups, hooks and a checksum of its memory, onto
-    // the stack after RiftWii's last write to that memory and before the
-    // resident's data goes over this loader's MEM2 (keep_pad_after_codes,
-    // after the codes' run).
-    const PadKeep pad_keep = pad_keep_of(extras.pad);
+    // The adapter's MEM2 set-ups, spans and hooks, onto the stack before the
+    // resident's data goes over this loader's MEM2 (note_pad_before_codes
+    // and keep_pad_after_codes, around the codes' run).
+    PadKeep pad_keep = pad_keep_of(extras.pad);
     // The last moment for the menu's music: libogc shuts down next, and
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
@@ -3749,9 +3748,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     dolboot_system_call_vector();  // what the system software leaves for a game (channel/common/dolboot.h)
     if (options.ctgpr) start_ctgp_memory_map(*options.ctgpr);
     if (codes_first && !debug_off("prerun")) {
+        note_pad_before_codes(pad_keep);
         run_codes_before_game();
         // The adapter's hooks need MEM2 mapped for code and their memory as
-        // installed; out again where a code changed that memory.
+        // it was before the codes; out again where a code changed it.
         keep_pad_after_codes(pad_keep);
     }
     if (!late.empty()) {
@@ -5512,10 +5512,10 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     logf("Wii channels: handing over to %s\n", files.game_id.c_str());
     release_card_and_log();
     settime(secs_to_ticks(static_cast<u64>(std::time(nullptr)) - kWiiEpochOffset));
-    // The adapter's MEM2 set-ups, hooks and a checksum of its memory, onto
-    // the stack while the heap is still this loader's (keep_pad_after_codes,
-    // after the codes' run).
-    const PadKeep pad_keep = pad_keep_of(extras.pad);
+    // The adapter's MEM2 set-ups, spans and hooks, onto the stack while the
+    // heap is still this loader's (note_pad_before_codes and
+    // keep_pad_after_codes, around the codes' run).
+    PadKeep pad_keep = pad_keep_of(extras.pad);
     // The last moment for the menu's music, as for a disc game: libogc
     // shuts down next, and the game then takes the DSP.
     LaunchMusicEnd("the game starts next");
@@ -5526,9 +5526,10 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     DCFlushRange(reinterpret_cast<void*>(0x800000E0), 32);
     dolboot_system_call_vector();
     if (codes_first && !debug_off("prerun")) {
+        note_pad_before_codes(pad_keep);
         run_codes_before_game();
         // The adapter's hooks need MEM2 mapped for code and their memory as
-        // installed; out again where a code changed that memory.
+        // it was before the codes; out again where a code changed it.
         keep_pad_after_codes(pad_keep);
     }
     reinterpret_cast<void (*)()>(dol.entry)();
