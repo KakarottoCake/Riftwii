@@ -1779,7 +1779,7 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     uint8_t game;
     int empty, ours, present;
     if (!w || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(status) ||
-        !pad_in_ram(status + RTSRC_RAW_BYTES - 1u)) {
+        !pad_in_ram(status + RTGCWII_WPAD_CORE_BYTES - 1u)) {
         pad_replay_wread(chan, status);
         return;
     }
@@ -1805,6 +1805,9 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
      * Classic Controller's it asked for itself. */
     bytes = game < 3u ? RTGCWII_WPAD_CORE_BYTES : game < RTSRC_FORMAT_CLASSIC_OFFSET ? RTGCWII_WPAD_FS_BYTES
                                                                                     : RTSRC_RAW_BYTES;
+    /* Never past the end of RAM (a buffer there has at least WPAD's
+     * smallest report, checked above; CodeRabbit CLI). */
+    if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
     if (!ours) {
         for (k = 0; k < bytes; ++k) status[k] = raw[k];
         return;
