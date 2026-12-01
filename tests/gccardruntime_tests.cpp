@@ -10,6 +10,7 @@
 #include "../runtime/gc/gc_card.c"
 
 #include <cstdio>
+#include <vector>
 
 #define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "Failed at line %d: %s\n", __LINE__, #condition); return 1; } } while (0)
 #include <cstring>
@@ -18,6 +19,8 @@ static gc_card* active_card;
 static unsigned sd_writes;
 static unsigned usb_writes;
 static std::uint32_t written_sector;
+static std::uint32_t written_count;
+static std::uint32_t written_source;
 static int write_result;
 static bool change_during_write;
 
@@ -145,12 +148,17 @@ void gc_flush(std::uint32_t, std::uint32_t) {}
 
 static int record_write(std::uint32_t sector) {
     written_sector = sector;
-    if (change_during_write) active_card->activity++;
+    if (change_during_write) {
+        active_card->activity++;
+        change_during_write = false;
+    }
     return write_result;
 }
 
-int32_t gc_sd_write(gc_rt_context*, std::uint32_t sector, std::uint32_t, std::uint32_t) {
+int32_t gc_sd_write(gc_rt_context*, std::uint32_t sector, std::uint32_t count, std::uint32_t source) {
     sd_writes++;
+    written_count = count;
+    written_source = source;
     return record_write(sector);
 }
 
@@ -176,11 +184,72 @@ static int32_t gc_ioctlv(gc_rt_context* context, std::uint32_t fd, std::uint32_t
 #define GC_SECTOR 512u
 #include "../runtime/gc/gc_usb_write.h"
 
+static int test_maximum_card_run_lookup() {
+    gc_card card{};
+    std::vector<gc_card_run> runs(GC_CARD_MAX_BYTES / 512);
+    CHECK(GC_CARD_MAX_RUNS == 32768 && runs.size() == GC_CARD_MAX_RUNS);
+    CHECK(card_find_run(&card, 0) == nullptr);
+    for (std::uint32_t i = 0; i < runs.size(); ++i) {
+        runs[i] = {i, 2 * (GC_CARD_MAX_RUNS - i), 1};
+    }
+    card.runs = runs.data();
+    card.run_count = static_cast<std::uint32_t>(runs.size());
+    for (std::uint32_t i = 0; i < card.run_count; ++i) {
+        CHECK(card_find_run(&card, i) == &runs[i]);
+    }
+    CHECK(card_find_run(&card, card.run_count) == nullptr);
+    return 0;
+}
+
+static int test_fragmented_card_flush() {
+    gc_card card{};
+    gc_rt_context context{};
+    card.bytes = GC_CARD_BYTES;
+    card.image = GC_CARD_IMAGE;
+    std::uint8_t dirty[GC_CARD_BYTES / 512 / 8] = {};
+    card.dirty = dirty;
+    const std::uint32_t last_run = card.bytes / 512 - 32;
+    std::vector<gc_card_run> runs;
+    for (std::uint32_t sector = 0; sector < last_run; ++sector) {
+        runs.push_back({sector, 9000 + 2 * sector, 1});
+    }
+    runs.push_back({last_run, 300, 20});
+    runs.push_back({last_run + 20, 200, 12});
+    card.runs = runs.data();
+    card.run_count = static_cast<std::uint32_t>(runs.size());
+    active_card = &card;
+    write_result = 0;
+    const unsigned writes_before = sd_writes;
+
+    card_dirty(&card, (last_run + 2) * 512, 20 * 512);
+    gc_card_flush(&context, &card, 0);
+    CHECK(sd_writes == writes_before + 1 && written_sector == 302 && written_count == 16);
+    CHECK(written_source == card.image + (last_run + 2) * 512 && card.dirty_count == 4);
+    gc_card_flush(&context, &card, 0);
+    CHECK(written_sector == 318 && written_count == 2 && card.dirty_count == 2);
+
+    // An earlier sector changed after the last heartbeat. If its forced
+    // write overlaps access, the clean second write must leave it pending.
+    card_dirty(&card, 512, 512);
+    change_during_write = true;
+    gc_card_flush(&context, &card, 1);
+    CHECK(sd_writes == writes_before + 4 && written_sector == 200 && written_count == 2);
+    CHECK(card.dirty_count == 1 && dirty[0] == 2);
+    gc_card_flush(&context, &card, 0);
+    CHECK(sd_writes == writes_before + 4);
+    gc_card_flush(&context, &card, 0);
+    CHECK(sd_writes == writes_before + 5 && written_sector == 9002 && written_count == 1);
+    CHECK(card.dirty_count == 0);
+    return 0;
+}
+
 int main() {
     static gc_card card{};
     static std::uint8_t dirty[GC_CARD_FILE_SECTORS / 8];
+    gc_card_run run{};
     card.dirty = dirty;
-    static_assert(sizeof(gc_card) < 2048, "The card state must stay small in MEM1.");
+    card.runs = &run;
+    static_assert(sizeof(gc_card) <= 256, "The card state must stay small in MEM1.");
     gc_rt_context context{};
     active_card = &card;
     context.usb_fd = 37;
@@ -199,7 +268,7 @@ int main() {
         card_dirty(&card, bytes - 512, 1024);
         CHECK(card.dirty_count == 1);
         card.run_count = 1;
-        card.runs[0] = {0, 1000, bytes / 512};
+        run = {0, 1000, bytes / 512};
         card.on_usb = 1;
         write_result = -1;
         gc_card_flush(&context, &card, 1);
@@ -223,5 +292,7 @@ int main() {
     write_result = -77;
     CHECK(gc_usb_write(&context, 1007, 3, card.image + 7 * 512) == -77);
     CHECK(usb_writes == 19);
+    if (test_maximum_card_run_lookup() != 0) return 1;
+    if (test_fragmented_card_flush() != 0) return 1;
     return test_real_slot_b();
 }

@@ -90,6 +90,11 @@ constexpr std::uint32_t kGcProgramStackBytes = 0x2000;
 // after the RVZ's buffers: 24 MB at most, ending at 0x92D00000, still below
 // IOS. Its last 4 KB are the stack the blob puts MEM1 back on.
 constexpr std::uint32_t kGcRestartStackBytes = 0x1000;
+constexpr std::uint32_t kGcRestartEnd = 0x92D00000;
+static_assert(GC_CARD_IMAGE + GC_CARD_MAX_BYTES + GC_CARD_FILE_SECTORS / 8 +
+                  ((GC_CARD_MAX_RUNS * sizeof(gc_card_run) + 31u) & ~31u) +
+                  kGcMem2DataMax + kGcRvzCacheMax + kGcRestartStackBytes < kGcRestartEnd,
+              "The largest memory card must leave room for the blob and Reset.");
 // Both RVZ readers use the same caller-owned decoder workspace.
 constexpr std::uint32_t kGcRvzDecoderBytes = RTZSTD_WORKSPACE_BYTES;
 // Disc audio read ahead (the ring of runtime/gc's gc_rt_stream): about 0.6 s,
@@ -2446,15 +2451,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         : image.external_card_bytes;
     const std::uint32_t dirty_bytes = GC_CARD_FILE_SECTORS / 8;
     const std::uint32_t dirty_addr = GC_CARD_IMAGE + std::max<std::uint32_t>(GC_CARD_BYTES, card_bytes);
-    const std::uint32_t card_reserved = dirty_addr - GC_CARD_IMAGE + dirty_bytes;
-    const std::uint32_t kGcMem2Data = GC_CARD_IMAGE + card_reserved;
-    const std::uint32_t kGcRvzCache = kGcMem2Data + kGcMem2DataMax;
-    const std::uint32_t kGcRestartWindow = kGcRvzCache + kGcRvzCacheMax;
-    const std::uint32_t kGcRestartWindowBytes = 0x92D00000 - kGcRestartWindow;
     // The plugin runs to the jump from its arena at the top of MEM2: never
     // inside what the launch writes there (the card's image, the blob's
     // buffers, the RVZ's and the Reset restart's copy of MEM1).
-    if (!plugin_clear_of(GC_CARD_IMAGE, kGcRestartWindow + kGcRestartWindowBytes, error)) return false;
+    if (!plugin_clear_of(GC_CARD_IMAGE, kGcRestartEnd, error)) return false;
     // Test presses for Dolphin runs with no controller to press with
     // (sd:/riftwii/gc/test/press), read while the card is still the file
     // system's (before it is opened raw). The test switches are files in
@@ -2828,6 +2828,258 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         error = "the GameCube blob's context is smaller than gc_rt_context";
         return false;
     }
+    // The trace and the memory cards live in sd:/riftwii/gc. mkdir makes one
+    // level at a time, and a launch that did not come through the menu
+    // (autorun, headless) finds no gc folder on a fresh card: without these
+    // the game ran with no memory card and no trace.
+    mkdir("sd:/riftwii", 0777);
+    mkdir("sd:/riftwii/gc", 0777);
+    mkdir("sd:/riftwii/gc/cards", 0777);
+
+    // Mapped USB pads keep their bounded setup history as well as a crash.
+    // Gameplay writes still require the separate diagnostic setting.
+    std::uint32_t trace_sector = 0, trace_count = 0;
+    {
+        static const char kTrace[] = "sd:/riftwii/gc/trace.bin";
+        const auto* hid = static_cast<const rthid_catalog*>(extras.hid_catalog);
+        const bool usb_pads = (hid != nullptr && hid->count != 0 && extras.adapter_fd >= 0) || extras.ven_fd >= 0;
+        const std::uint32_t requested_records = test_trace ? 256 : usb_pads ? 96 : 1;
+        std::vector<std::uint8_t> zeros(requested_records * 512);
+        std::FILE* t = std::fopen(kTrace, "wb");
+        const bool written = t && std::fwrite(zeros.data(), 1, zeros.size(), t) == zeros.size();
+        if (t) std::fclose(t);
+        forget_sd_layout();  // the raw lookups' folder listings predate it
+        Fat32File tf;
+        std::string why;
+        if (written && resolve_sd_file(kTrace, tf, why) && !tf.fragments.empty()) {
+            trace_sector = static_cast<std::uint32_t>(tf.fragments[0].sector);
+            const std::uint64_t available_records = tf.fragments[0].sector_count;
+            trace_count = static_cast<std::uint32_t>(std::min<std::uint64_t>(requested_records, available_records));
+        }
+        logf("GameCube: SD trace capture is %s (sector %u, %u records)%s%s.\n",
+             !trace_count ? "unavailable" : test_trace ? "on for gameplay diagnostics" :
+             usb_pads ? "reserved for USB controller setup and a crash" : "reserved for a crash only",
+             trace_sector, trace_count, why.empty() ? "" : ": ", why.c_str());
+    }
+
+    gc_progress("Getting the memory card ready", 35);
+    // The memory card in slot A (gc_card.h): the game's own file, the shared one or a
+    // named one (the launch's card_path, else gc_card_path), made and formatted the first time. Its whole image goes to MEM2 at the
+    // jump, and the blob writes what the game saves back to its sectors.
+    std::vector<std::uint8_t> card_image;
+    std::vector<gc_card_run> card_runs;
+    // (The memory card's backup, sd:/riftwii/gc/backups/, is made by the
+    // DOL before the plugin starts: wii/launch/gcplugin.cpp.)
+    // Slot B's real card: SRAM gets its ID, so a card formatted on another
+    // console is accepted, as for slot A. The loader never takes over slot
+    // B, so the card itself reaches the game as it is.
+    if (image.real_card_b) {
+        const rwp_host& host = plugin::host();
+        if (!RWP_HOST_HAS(&host, set_sram_flash_id_b) || !host.set_sram_flash_id_b ||
+            host.set_sram_flash_id_b(image.real_card_flash_id.data()) < 0) {
+            error = RWP_GC_REAL_CARD_SRAM_ERROR;
+            if (error_code != nullptr) *error_code = RWP_GC_ERROR_REAL_CARD_SRAM;
+            return false;
+        }
+        logf("GameCube: the real memory card in slot B is the game's too, beside its own card in slot A; SRAM holds "
+             "that card's ID\n");
+    }
+    if (image.real_card_b_as_a) {
+        // Slot B's real card as slot A: the EXI hooks below send slot A's
+        // card commands to slot B's channel (gc_card.h's real_slot_b), so
+        // they go on as for an emulated card, with an image that is never
+        // used and no file to write back to. SRAM's slot A holds the card's
+        // ID, as a GameCube's mount of it in slot A would leave it.
+        const rwp_host& host = plugin::host();
+        if (!RWP_HOST_HAS(&host, set_sram_flash_id_a) || !host.set_sram_flash_id_a ||
+            host.set_sram_flash_id_a(image.real_card_flash_id.data()) < 0) {
+            error = RWP_GC_REAL_CARD_SRAM_ERROR;
+            if (error_code != nullptr) *error_code = RWP_GC_ERROR_REAL_CARD_SRAM;
+            return false;
+        }
+        card_image.assign(GC_CARD_BYTES, 0xFF);
+        logf("GameCube: the real memory card in slot B is the game's slot A; slot B looks empty to the game, and "
+             "SRAM's slot A holds that card's ID\n");
+    } else if (image.real_card) {
+        const rwp_host& host = plugin::host();
+        if (!RWP_HOST_HAS(&host, set_sram_flash_id_a) || !host.set_sram_flash_id_a ||
+            host.set_sram_flash_id_a(image.real_card_flash_id.data()) < 0) {
+            error = RWP_GC_REAL_CARD_SRAM_ERROR;
+            if (error_code != nullptr) *error_code = RWP_GC_ERROR_REAL_CARD_SRAM;
+            return false;
+        }
+        // No image means no EXI card hooks below. The game's SDK sees the
+        // hardware, including its unlock protocol, and can write its saves.
+        logf("GameCube: the game saves to the real memory card in slot A (its Memory card option), not to an image "
+             "on the SD card; SRAM holds that card's own ID, so a card formatted on another console is accepted\n");
+    } else {
+        if (image.external_card != nullptr) {
+            if (!try_assign_range(card_image, image.external_card, image.external_card + card_bytes)) {
+                error = "There is not enough memory to read the memory card.";
+                if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
+                return false;
+            }
+            if (!try_reserve(card_runs, image.card_fragment_count)) {
+                error = "There is not enough memory to map the memory card.";
+                if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
+                return false;
+            }
+            // gc_request_check has already checked coverage and sector bounds.
+            std::uint32_t sector = 0;
+            for (std::uint32_t i = 0; i < image.card_fragment_count; ++i) {
+                const rwp_fragment& part = image.card_fragments[i];
+                card_runs.push_back({sector, static_cast<std::uint32_t>(part.sector),
+                                     static_cast<std::uint32_t>(part.sector_count)});
+                sector += static_cast<std::uint32_t>(part.sector_count);
+            }
+            logf("GameCube: the external memory card on %s has %u pieces.\n",
+                 image.card_on_usb ? "USB" : "SD", static_cast<unsigned>(card_runs.size()));
+            std::array<std::uint8_t, 12> flash_id{};
+            const rwp_host& host = plugin::host();
+            if (!gc_card_flash_id(card_image, flash_id) || !RWP_HOST_HAS(&host, set_sram_flash_id_a) ||
+                !host.set_sram_flash_id_a || host.set_sram_flash_id_a(flash_id.data()) < 0) {
+                error = "The memory card's ID could not be set. The game was not started.";
+                if (error_code) *error_code = RWP_GC_ERROR_EXTERNAL_CARD;
+                return false;
+            }
+        } else {
+            // The game's own, the shared or a named card (the Memory card
+            // option, as the launch resolved it into card_path).
+            const std::string path = image.card_path.empty() ? gc_card_path(image.id, image.shared_card) : image.card_path;
+            // A named card's folder (named or named-jp) on a card that has
+            // none yet; the cards folder itself is made above.
+            const std::size_t folder_end = path.rfind('/');
+            if (folder_end != std::string::npos) mkdir(path.substr(0, folder_end).c_str(), 0777);
+            card_image.assign(GC_CARD_BYTES, 0xFF);
+            bool ready = false;
+            bool exists = false;
+            long size = -1;
+            std::string why;
+            if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+                exists = true;
+                std::fseek(f, 0, SEEK_END);
+                size = std::ftell(f);
+                std::fseek(f, 0, SEEK_SET);
+                ready = size == static_cast<long>(GC_CARD_BYTES) &&
+                        std::fread(card_image.data(), 1, card_image.size(), f) == card_image.size();
+                if (size > 0 && size < static_cast<long>(GC_CARD_BYTES))
+                    why = "the file is too short";
+                else if (size == static_cast<long>(GC_CARD_BYTES) && !ready)
+                    why = "the file could not be read in full";
+                std::fclose(f);
+            }
+            // A card that exists but would not open is not a missing one: the
+            // "wb" below would truncate it. Only a card stat cannot find is new.
+            bool unreadable = false;
+            struct stat card_st;
+            if (!exists && stat(path.c_str(), &card_st) == 0) {
+                unreadable = true;
+                logf("GameCube: %s is there but could not be opened: left as it is, and the game runs without a card\n",
+                     path.c_str());
+            }
+            // A card of another size (a 59-block one from Dolphin or a real
+            // card, say) is never overwritten: its saves stay, and the game runs
+            // without a card. The menu still reads it, to copy its saves out.
+            const bool other_size = exists && size != static_cast<long>(GC_CARD_BYTES) && size != 0;
+            // A failed read is not an empty card: never truncate its existing saves.
+            const bool blank = !other_size && !unreadable && (!exists || size == 0 ||
+                                (ready && std::all_of(card_image.begin(), card_image.begin() + 0x200,
+                                                     [](std::uint8_t b) { return b == 0xFF; })));
+            if (other_size) {
+                logf("GameCube: %s is %ld bytes, not a 251-block card's %u: left as it is, and the game runs without a card\n",
+                     path.c_str(), size, GC_CARD_BYTES);
+                ready = false;
+            }
+            if (blank) {
+                const bool shift_jis = gc_card_shift_jis(game_id);
+                format_card(card_image, shift_jis);
+                logf("GameCube: a newly formatted memory card, %s (%u KB)\n", path.c_str(), GC_CARD_BYTES / 1024);
+                std::FILE* f = std::fopen(path.c_str(), "wb");
+                ready = f && std::fwrite(card_image.data(), 1, card_image.size(), f) == card_image.size();
+                if (f) std::fclose(f);
+                forget_sd_layout();
+            }
+            // The unlocked emulated card makes the SDK check SRAM's flash ID
+            // and its checksum before VerifyID. Store the card's ID there as
+            // a GameCube's mount does, preserving the serial that saves bind
+            // to. This runs before shut_down_for_game and before interrupts
+            // are disabled, so the host can commit over libogc's working EXI; the
+            // game's own SDK later reads that RTC through EXI without libogc.
+            // A later format_card reads the new SRAM ID too, consistently.
+            // A card formatted just above takes this path as well: format_card
+            // copied only SRAM's ID, so if SRAM's checksum is bad the SDK would
+            // still call the new card damaged. The setter then finds the ID
+            // equal and repairs only the checksum.
+            if (ready && !other_size) {
+                std::array<std::uint8_t, 12> flash_id{};
+                const rwp_host& host = plugin::host();
+                if (!gc_card_flash_id(card_image, flash_id)) {
+                    logf("GameCube: %s has an invalid header and is left unchanged for the game to report as damaged\n",
+                         path.c_str());
+                } else if (!RWP_HOST_HAS(&host, set_sram_flash_id_a) || !host.set_sram_flash_id_a) {
+                    logf("GameCube: this host cannot set SRAM's card ID for %s, so the game may report the unchanged "
+                         "card as damaged\n",
+                         path.c_str());
+                } else {
+                    // The host compares both ID and checksum under the SRAM
+                    // lock, including a bad checksum with an already equal ID.
+                    const int32_t written = host.set_sram_flash_id_a(flash_id.data());
+                    // A failed write leaves things as they were before: the
+                    // launch goes on, and at worst the game calls the card damaged.
+                    if (written < 0) {
+                        logf("GameCube: SRAM's card ID for %s could not be written, so the game may report the "
+                             "unchanged card as damaged\n", path.c_str());
+                    } else if (written > 0) {
+                        logf("GameCube: %s needed another card ID or a repaired ID checksum in this Wii's SRAM; "
+                             "SRAM now holds the card's ID as on a GameCube mount so the game can verify it, "
+                             "and the card itself is unchanged\n", path.c_str());
+                    }
+                }
+            }
+            Fat32File cf;
+            if (ready && resolve_sd_file(path, cf, why, GC_CARD_MAX_RUNS)) {
+                if (!try_reserve(card_runs, cf.fragments.size())) {
+                    error = "There is not enough memory to map the memory card.";
+                    if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
+                    return false;
+                }
+                const std::uint32_t sectors = GC_CARD_BYTES / 512u;
+                std::uint32_t at = 0;
+                for (const auto& fr : cf.fragments) {
+                    if (at == sectors) break;
+                    const auto count = static_cast<std::uint32_t>(
+                        std::min<std::uint64_t>(fr.sector_count, sectors - at));
+                    if (count == 0 || fr.sector > UINT32_MAX || fr.sector + count - 1 > UINT32_MAX) {
+                        why = "the file has an unusable disk extent";
+                        break;
+                    }
+                    card_runs.push_back({at, static_cast<std::uint32_t>(fr.sector), count});
+                    at += count;
+                }
+                if (at < sectors) {
+                    if (why.empty()) why = "the file's sector list is too short";
+                    card_runs.clear();
+                }
+            }
+            if (card_runs.empty()) {
+                logf("GameCube: no memory card (%s): %s\n", path.c_str(), why.empty() ? "it could not be made" : why.c_str());
+                card_image.clear();
+            } else {
+                logf("GameCube: memory card %s, %u piece(s)\n", path.c_str(), static_cast<unsigned>(card_runs.size()));
+            }
+        }
+    }
+
+    // The card's table follows its dirty bitmap, next to the blob's data.
+    // Leave the usual full windows for disc data and RVZ buffers.
+    const auto card_runs_bytes = static_cast<std::uint32_t>(card_runs.size() * sizeof(gc_card_run));
+    const std::uint32_t card_runs_addr = card_runs.empty() ? 0 : dirty_addr + dirty_bytes;
+    const std::uint32_t card_reserved = dirty_addr - GC_CARD_IMAGE + dirty_bytes + ((card_runs_bytes + 31u) & ~31u);
+    const std::uint32_t kGcMem2Data = GC_CARD_IMAGE + card_reserved;
+    const std::uint32_t kGcRvzCache = kGcMem2Data + kGcMem2DataMax;
+    const std::uint32_t kGcRestartWindow = kGcRvzCache + kGcRvzCacheMax;
+    const std::uint32_t kGcRestartWindowBytes = kGcRestartEnd - kGcRestartWindow;
+
     // MEM2, one after another from kGcMem2Data, each 32-byte aligned.
     const std::uint32_t runs_bytes = static_cast<std::uint32_t>(placed.size() * sizeof(gc_rt_run));
     std::uint32_t mem2_next = kGcMem2Data;
@@ -3110,18 +3362,21 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         if (arena_lo != 0) std::snprintf(arena_text, sizeof(arena_text), "0x%08x", static_cast<unsigned>(arena_lo));
         logf("GameCube: the game's stack top %s, its ArenaLo %s\n", stack_text, arena_text);
         logf("GameCube: MEM1 from the arena's top 0x%08x: BI2 0x%08x, DI stand-in 0x%08x, blob 0x%08x (%u bytes, "
-             "context 0x%08x), memory card 0x%08x, way back 0x%08x, code at IOS's counter 0x%08x, ARAM stubs "
+             "context 0x%08x), memory card 0x%08x (%u bytes), way back 0x%08x, code at IOS's counter 0x%08x, ARAM stubs "
              "0x%08x, FST 0x%08x (%u bytes)\n",
              arena_hi, bi2_addr, di_regs, blob_addr, static_cast<unsigned>(h.size), blob_addr + h.context_offset,
-             card_addr, leave_addr, moved_addr, stubs_addr, fst_addr, static_cast<unsigned>(fst_max));
+             card_addr, static_cast<unsigned>(sizeof(gc_card)), leave_addr, moved_addr, stubs_addr, fst_addr,
+             static_cast<unsigned>(fst_max));
         if (di_slots_bytes != 0)
             logf("GameCube: the libogc DI start slots at 0x%08x (%u bytes, %u site(s))\n", di_slots_addr,
                  static_cast<unsigned>(di_slots_bytes), static_cast<unsigned>(di_starts.size()));
         logf("GameCube: MEM2 0x%08x (%u bytes): bounce 0x%08x, stream 0x%08x (ring 0x%08x), trace 0x%08x, blob "
-             "state 0x%08x (%u bytes), Wii Remotes 0x%08x, crash screen 0x%08x (strip 0x%08x), %u run(s) 0x%08x\n",
+             "state 0x%08x (%u bytes), Wii Remotes 0x%08x, crash screen 0x%08x (strip 0x%08x), %u run(s) 0x%08x, "
+             "memory card pieces 0x%08x (%u pieces, %u bytes)\n",
              kGcMem2Data, static_cast<unsigned>(mem2_bytes), bounce_addr, stream_addr, adp_addr, trace_addr,
              cold_addr, static_cast<unsigned>(sizeof(gc_rt_cold)), bt_addr,
-             crash_addr, crash_addr + GC_CRASH_CARD_BYTES, static_cast<unsigned>(placed.size()), runs_addr);
+             crash_addr, crash_addr + GC_CRASH_CARD_BYTES, static_cast<unsigned>(placed.size()), runs_addr,
+             card_runs_addr, static_cast<unsigned>(card_runs.size()), card_runs_bytes);
         if (rvz)
             logf("GameCube: RVZ reader 0x%08x (%u bytes); buffers 0x%08x (%u bytes): decoder 0x%08x, stored group "
                  "0x%08x (%u bytes), the game's group 0x%08x and the stream's 0x%08x (%u bytes each)\n",
@@ -3196,228 +3451,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     if (be32(&bi2[4]) > 0x01800000) {
         store32(bi2_addr + 4, 0x01800000);
         logf("GameCube: bi2's simulated memory size lowered to a GameCube's 24 MB\n");
-    }
-
-    // The trace and the memory cards live in sd:/riftwii/gc. mkdir makes one
-    // level at a time, and a launch that did not come through the menu
-    // (autorun, headless) finds no gc folder on a fresh card: without these
-    // the game ran with no memory card and no trace.
-    mkdir("sd:/riftwii", 0777);
-    mkdir("sd:/riftwii/gc", 0777);
-    mkdir("sd:/riftwii/gc/cards", 0777);
-
-    // Mapped USB pads keep their bounded setup history as well as a crash.
-    // Gameplay writes still require the separate diagnostic setting.
-    std::uint32_t trace_sector = 0, trace_count = 0;
-    {
-        static const char kTrace[] = "sd:/riftwii/gc/trace.bin";
-        const auto* hid = static_cast<const rthid_catalog*>(extras.hid_catalog);
-        const bool usb_pads = (hid != nullptr && hid->count != 0 && extras.adapter_fd >= 0) || extras.ven_fd >= 0;
-        const std::uint32_t requested_records = test_trace ? 256 : usb_pads ? 96 : 1;
-        std::vector<std::uint8_t> zeros(requested_records * 512);
-        std::FILE* t = std::fopen(kTrace, "wb");
-        const bool written = t && std::fwrite(zeros.data(), 1, zeros.size(), t) == zeros.size();
-        if (t) std::fclose(t);
-        forget_sd_layout();  // the raw lookups' folder listings predate it
-        Fat32File tf;
-        std::string why;
-        if (written && resolve_sd_file(kTrace, tf, why) && !tf.fragments.empty()) {
-            trace_sector = static_cast<std::uint32_t>(tf.fragments[0].sector);
-            const std::uint64_t available_records = tf.fragments[0].sector_count;
-            trace_count = static_cast<std::uint32_t>(std::min<std::uint64_t>(requested_records, available_records));
-        }
-        logf("GameCube: SD trace capture is %s (sector %u, %u records)%s%s.\n",
-             !trace_count ? "unavailable" : test_trace ? "on for gameplay diagnostics" :
-             usb_pads ? "reserved for USB controller setup and a crash" : "reserved for a crash only",
-             trace_sector, trace_count, why.empty() ? "" : ": ", why.c_str());
-    }
-
-    gc_progress("Getting the memory card ready", 35);
-    // The memory card in slot A (gc_card.h): the game's own file, the shared one or a
-    // named one (the launch's card_path, else gc_card_path), made and formatted the first time. Its whole image goes to MEM2 at the
-    // jump, and the blob writes what the game saves back to its sectors.
-    std::vector<std::uint8_t> card_image;
-    std::vector<gc_card_run> card_runs;
-    // (The memory card's backup, sd:/riftwii/gc/backups/, is made by the
-    // DOL before the plugin starts: wii/launch/gcplugin.cpp.)
-    // Slot B's real card: SRAM gets its ID, so a card formatted on another
-    // console is accepted, as for slot A. The loader never takes over slot
-    // B, so the card itself reaches the game as it is.
-    if (image.real_card_b) {
-        const rwp_host& host = plugin::host();
-        if (!RWP_HOST_HAS(&host, set_sram_flash_id_b) || !host.set_sram_flash_id_b ||
-            host.set_sram_flash_id_b(image.real_card_flash_id.data()) < 0) {
-            error = RWP_GC_REAL_CARD_SRAM_ERROR;
-            if (error_code != nullptr) *error_code = RWP_GC_ERROR_REAL_CARD_SRAM;
-            return false;
-        }
-        logf("GameCube: the real memory card in slot B is the game's too, beside its own card in slot A; SRAM holds "
-             "that card's ID\n");
-    }
-    if (image.real_card_b_as_a) {
-        // Slot B's real card as slot A: the EXI hooks below send slot A's
-        // card commands to slot B's channel (gc_card.h's real_slot_b), so
-        // they go on as for an emulated card, with an image that is never
-        // used and no file to write back to. SRAM's slot A holds the card's
-        // ID, as a GameCube's mount of it in slot A would leave it.
-        const rwp_host& host = plugin::host();
-        if (!RWP_HOST_HAS(&host, set_sram_flash_id_a) || !host.set_sram_flash_id_a ||
-            host.set_sram_flash_id_a(image.real_card_flash_id.data()) < 0) {
-            error = RWP_GC_REAL_CARD_SRAM_ERROR;
-            if (error_code != nullptr) *error_code = RWP_GC_ERROR_REAL_CARD_SRAM;
-            return false;
-        }
-        card_image.assign(GC_CARD_BYTES, 0xFF);
-        logf("GameCube: the real memory card in slot B is the game's slot A; slot B looks empty to the game, and "
-             "SRAM's slot A holds that card's ID\n");
-    } else if (image.real_card) {
-        const rwp_host& host = plugin::host();
-        if (!RWP_HOST_HAS(&host, set_sram_flash_id_a) || !host.set_sram_flash_id_a ||
-            host.set_sram_flash_id_a(image.real_card_flash_id.data()) < 0) {
-            error = RWP_GC_REAL_CARD_SRAM_ERROR;
-            if (error_code != nullptr) *error_code = RWP_GC_ERROR_REAL_CARD_SRAM;
-            return false;
-        }
-        // No image means no EXI card hooks below. The game's SDK sees the
-        // hardware, including its unlock protocol, and can write its saves.
-        logf("GameCube: the game saves to the real memory card in slot A (its Memory card option), not to an image "
-             "on the SD card; SRAM holds that card's own ID, so a card formatted on another console is accepted\n");
-    } else {
-        if (image.external_card != nullptr) {
-            if (!try_assign_range(card_image, image.external_card, image.external_card + card_bytes)) {
-                error = "There is not enough memory to read the memory card.";
-                if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
-                return false;
-            }
-            std::uint32_t sector = 0;
-            for (const Fragment& part : image.card_fragments) {
-                card_runs.push_back({sector, static_cast<std::uint32_t>(part.sector),
-                                     static_cast<std::uint32_t>(part.sector_count)});
-                sector += static_cast<std::uint32_t>(part.sector_count);
-            }
-            std::array<std::uint8_t, 12> flash_id{};
-            const rwp_host& host = plugin::host();
-            if (!gc_card_flash_id(card_image, flash_id) || !RWP_HOST_HAS(&host, set_sram_flash_id_a) ||
-                !host.set_sram_flash_id_a || host.set_sram_flash_id_a(flash_id.data()) < 0) {
-                error = "The memory card's ID could not be set. The game was not started.";
-                if (error_code) *error_code = RWP_GC_ERROR_EXTERNAL_CARD;
-                return false;
-            }
-        } else {
-            // The game's own, the shared or a named card (the Memory card
-            // option, as the launch resolved it into card_path).
-            const std::string path = image.card_path.empty() ? gc_card_path(image.id, image.shared_card) : image.card_path;
-            // A named card's folder (named or named-jp) on a card that has
-            // none yet; the cards folder itself is made above.
-            const std::size_t folder_end = path.rfind('/');
-            if (folder_end != std::string::npos) mkdir(path.substr(0, folder_end).c_str(), 0777);
-            card_image.assign(GC_CARD_BYTES, 0xFF);
-            bool ready = false;
-            bool exists = false;
-            long size = -1;
-            if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
-                exists = true;
-                std::fseek(f, 0, SEEK_END);
-                size = std::ftell(f);
-                std::fseek(f, 0, SEEK_SET);
-                ready = size == static_cast<long>(GC_CARD_BYTES) &&
-                        std::fread(card_image.data(), 1, card_image.size(), f) == card_image.size();
-                std::fclose(f);
-            }
-            // A card that exists but would not open is not a missing one: the
-            // "wb" below would truncate it. Only a card stat cannot find is new.
-            bool unreadable = false;
-            struct stat card_st;
-            if (!exists && stat(path.c_str(), &card_st) == 0) {
-                unreadable = true;
-                logf("GameCube: %s is there but could not be opened: left as it is, and the game runs without a card\n",
-                     path.c_str());
-            }
-            // A card of another size (a 59-block one from Dolphin or a real
-            // card, say) is never overwritten: its saves stay, and the game runs
-            // without a card. The menu still reads it, to copy its saves out.
-            const bool other_size = exists && size != static_cast<long>(GC_CARD_BYTES) && size != 0;
-            // A failed read is not an empty card: never truncate its existing saves.
-            const bool blank = !other_size && !unreadable && (!exists || size == 0 ||
-                                (ready && std::all_of(card_image.begin(), card_image.begin() + 0x200,
-                                                     [](std::uint8_t b) { return b == 0xFF; })));
-            if (other_size) {
-                logf("GameCube: %s is %ld bytes, not a 251-block card's %u: left as it is, and the game runs without a card\n",
-                     path.c_str(), size, GC_CARD_BYTES);
-                ready = false;
-            }
-            if (blank) {
-                const bool shift_jis = gc_card_shift_jis(game_id);
-                format_card(card_image, shift_jis);
-                logf("GameCube: a newly formatted memory card, %s (%u KB)\n", path.c_str(), GC_CARD_BYTES / 1024);
-                std::FILE* f = std::fopen(path.c_str(), "wb");
-                ready = f && std::fwrite(card_image.data(), 1, card_image.size(), f) == card_image.size();
-                if (f) std::fclose(f);
-                forget_sd_layout();
-            }
-            // The unlocked emulated card makes the SDK check SRAM's flash ID
-            // and its checksum before VerifyID. Store the card's ID there as
-            // a GameCube's mount does, preserving the serial that saves bind
-            // to. This runs before shut_down_for_game and before interrupts
-            // are disabled, so the host can commit over libogc's working EXI; the
-            // game's own SDK later reads that RTC through EXI without libogc.
-            // A later format_card reads the new SRAM ID too, consistently.
-            // A card formatted just above takes this path as well: format_card
-            // copied only SRAM's ID, so if SRAM's checksum is bad the SDK would
-            // still call the new card damaged. The setter then finds the ID
-            // equal and repairs only the checksum.
-            if (ready && !other_size) {
-                std::array<std::uint8_t, 12> flash_id{};
-                const rwp_host& host = plugin::host();
-                if (!gc_card_flash_id(card_image, flash_id)) {
-                    logf("GameCube: %s has an invalid header and is left unchanged for the game to report as damaged\n",
-                         path.c_str());
-                } else if (!RWP_HOST_HAS(&host, set_sram_flash_id_a) || !host.set_sram_flash_id_a) {
-                    logf("GameCube: this host cannot set SRAM's card ID for %s, so the game may report the unchanged "
-                         "card as damaged\n",
-                         path.c_str());
-                } else {
-                    // The host compares both ID and checksum under the SRAM
-                    // lock, including a bad checksum with an already equal ID.
-                    const int32_t written = host.set_sram_flash_id_a(flash_id.data());
-                    // A failed write leaves things as they were before: the
-                    // launch goes on, and at worst the game calls the card damaged.
-                    if (written < 0) {
-                        logf("GameCube: SRAM's card ID for %s could not be written, so the game may report the "
-                             "unchanged card as damaged\n", path.c_str());
-                    } else if (written > 0) {
-                        logf("GameCube: %s needed another card ID or a repaired ID checksum in this Wii's SRAM; "
-                             "SRAM now holds the card's ID as on a GameCube mount so the game can verify it, "
-                             "and the card itself is unchanged\n", path.c_str());
-                    }
-                }
-            }
-            Fat32File cf;
-            std::string why;
-            if (ready && resolve_sd_file(path.c_str(), cf, why)) {
-                std::uint32_t at = 0;
-                for (const auto& fr : cf.fragments) {
-                    if (at >= (GC_CARD_BYTES / 512u)) break;
-                    gc_card_run run{};
-                    run.card_sector = at;
-                    run.sd_sector = static_cast<std::uint32_t>(fr.sector);
-                    run.count = static_cast<std::uint32_t>(
-                        std::min<std::uint64_t>(fr.sector_count, (GC_CARD_BYTES / 512u) - at));
-                    at += run.count;
-                    card_runs.push_back(run);
-                }
-                if (at < (GC_CARD_BYTES / 512u) || card_runs.size() > GC_CARD_RUNS) {
-                    why = "the file is in too many pieces or too short";
-                    card_runs.clear();
-                }
-            }
-            if (card_runs.empty()) {
-                logf("GameCube: no memory card (%s): %s\n", path.c_str(), why.empty() ? "it could not be made" : why.c_str());
-                card_image.clear();
-            } else {
-                logf("GameCube: memory card %s, %u piece(s)\n", path.c_str(), static_cast<unsigned>(card_runs.size()));
-            }
-        }
     }
 
     // What holding HOME goes to.
@@ -3567,6 +3600,17 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // struct's start shows the crash screen with the jumper's LR and CTR.
     memcard->landing[0] = 0x7C0802A6;  // mflr r0
     memcard->landing[1] = branch(card_addr + 4, blob_addr + h.stray_entry) | 1;  // bl gc_stray_entry
+    // Every program shares the same card. Patching a program only sets
+    // the hooks and EXI block address it needs to reach this state.
+    if (!card_image.empty()) {
+        memcard->image = GC_CARD_IMAGE;
+        memcard->dirty = reinterpret_cast<std::uint8_t*>(dirty_addr);
+        memcard->bytes = card_bytes;
+        memcard->on_usb = image.card_on_usb ? 1 : 0;
+        memcard->run_count = static_cast<std::uint32_t>(card_runs.size());
+        memcard->runs = reinterpret_cast<const gc_card_run*>(card_runs_addr);
+        memcard->real_slot_b = image.real_card_b_as_a ? 1 : 0;
+    }
 
     gc_progress("Getting the game ready", 45);
     // What follows patches one program: the disc's own, then each program
@@ -4061,14 +4105,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                     replay_hook(exi[i], load32(blob_addr + entry), load32(blob_addr + entry + 4),
                                 load32(blob_addr + entry + 8));
                 }
-                memcard->image = GC_CARD_IMAGE;
-            memcard->dirty = reinterpret_cast<std::uint8_t*>(dirty_addr);
-            memcard->bytes = card_bytes;
-            memcard->on_usb = image.card_on_usb ? 1 : 0;
                 memcard->ecb = ecb;
-                memcard->run_count = static_cast<std::uint32_t>(card_runs.size());
-                std::copy(card_runs.begin(), card_runs.end(), memcard->runs);
-                memcard->real_slot_b = image.real_card_b_as_a ? 1 : 0;
                 ctx->card = card_addr;
             }
             // The names of the hooks a test picks, for the log.
@@ -4528,18 +4565,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         std::vector<std::uint32_t> unswitched = {flags_address};
         if (card_hooked) {
             ctx->card = card_addr;
-            memcard->image = GC_CARD_IMAGE;
-            memcard->dirty = reinterpret_cast<std::uint8_t*>(dirty_addr);
-            memcard->bytes = card_bytes;
-            memcard->on_usb = image.card_on_usb ? 1 : 0;
-            memcard->run_count = static_cast<std::uint32_t>(card_runs.size());
-            std::copy(card_runs.begin(), card_runs.end(), memcard->runs);
-            memcard->real_slot_b = image.real_card_b_as_a ? 1 : 0;
             unswitched.push_back(blob_addr + h.context_offset + offsetof(gc_rt_context, card));
-            unswitched.push_back(card_addr + offsetof(gc_card, image));
-            unswitched.push_back(card_addr + offsetof(gc_card, run_count));
-            for (std::uint32_t at = 0; at < sizeof(memcard->runs); at += 4)
-                unswitched.push_back(card_addr + offsetof(gc_card, runs) + at);
         }
         // The disc's own program's changes count too: a program that does
         // not set a word (Reset's restart, the IOS guard) must start with
@@ -4624,8 +4650,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // their log lines still reach boot.log (testers send it). The card,
     // opened and selected: IOS lets one owner have the slot, so the file
     // system lets go first, as a Wii game's launch does.
-    // What goes to MEM2 at the jump, as one block: the card's image (when
-    // the game has a card) and the blob's buffers right after it.
+    // What goes to MEM2 at the jump, as one block: the card's image, bitmap
+    // and file pieces when hooked, then the blob's other buffers.
     // A program the game loads itself may hook the card where the disc's
     // own does not (EA's loader has no card functions of its own).
     const std::uint32_t mem2_card_bytes = card_hooked ? card_reserved : 0;
@@ -4634,9 +4660,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     if (card_hooked) {
         if (!try_resize(card_image, card_reserved + mem2_bytes)) {
             error = "There is not enough memory to stage the memory card.";
-                if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
+            if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
             return false;
         }
+        if (card_runs_bytes != 0)
+            std::memcpy(card_image.data() + (card_runs_addr - GC_CARD_IMAGE), card_runs.data(), card_runs_bytes);
         std::memcpy(card_image.data() + card_reserved, mem2_stage.data(), mem2_bytes);
         mem2_image.swap(card_image);
     } else {

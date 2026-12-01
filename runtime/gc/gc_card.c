@@ -31,6 +31,7 @@ static void card_dirty(struct gc_card* card, uint32_t address, uint32_t length) 
         const uint8_t mask = (uint8_t)(1u << (s & 7u));
         if (*bit & mask) continue;
         *bit |= mask;
+        if (card->dirty_count == 0 || s < card->dirty_start) card->dirty_start = s;
         card->dirty_count++;
     }
 }
@@ -412,56 +413,81 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
     (void)ctx;
 }
 
+/* Look up only the first sector of an actual write, even when most of the
+ * card's pieces are clean. Physical sectors can be in any order. */
+static const struct gc_card_run* card_find_run(const struct gc_card* card, uint32_t sector) {
+    uint32_t first = 0;
+    uint32_t end = card->run_count;
+    while (first < end) {
+        const uint32_t mid = first + (end - first) / 2;
+        const struct gc_card_run* run = &card->runs[mid];
+        if (sector < run->card_sector) {
+            end = mid;
+        } else if (sector - run->card_sector >= run->count) {
+            first = mid + 1;
+        } else {
+            return run;
+        }
+    }
+    return 0;
+}
+
 /* The dirty sectors, a run of them per write, once the card has had a
  * heartbeat without traffic (a save is many programs in a row). */
 GC_EMUTEST_ENTRY void gc_card_flush(struct gc_rt_context* ctx, struct gc_card* card, int force) {
-    uint32_t r;
+    uint32_t start = card->dirty_start;
+    const uint32_t sectors = card->bytes / 512u;
     if (card->dirty_count == 0) return;
     if (!force && card->activity != card->seen_activity) {
         card->seen_activity = card->activity;
         return;
     }
-    for (r = 0; r < card->run_count; ++r) {
-        const struct gc_card_run* run = &card->runs[r];
-        uint32_t i = 0;
-        while (i < run->count) {
-            const uint32_t s = run->card_sector + i;
-            uint32_t n = 0;
-            while (i + n < run->count && n < 16 && (card->dirty[(s + n) >> 3] & (1u << ((s + n) & 7u)))) ++n;
-            if (n == 0) {
-                ++i;
-                continue;
-            }
-            {
-                const uint32_t activity = card->activity;
-                uint32_t source = card->image + s * 512u;
-                int32_t result;
-                uint32_t k;
-#ifdef RT_TARGET_PPC
-                /* The game can program the RAM card while an async SD
-                 * write is in flight. Give IOS an immutable snapshot,
-                 * and retain dirty bits if any card access overlapped. */
-                if (ctx->io_running) {
-                    uint8_t* dst = (uint8_t*)(uintptr_t)ctx->bounce;
-                    const uint8_t* src = (const uint8_t*)(uintptr_t)source;
-                    for (k = 0; k < n * 512u; ++k) dst[k] = src[k];
-                    source = ctx->bounce;
-                }
-#endif
-                result = card->on_usb ? gc_usb_write(ctx, run->sd_sector + i, n, source)
-                                      : gc_sd_write(ctx, run->sd_sector + i, n, source);
-                if (result < 0) {
-                    card->flush_error = result;
-                    return;  /* kept dirty: the next heartbeat tries again */
-                }
-                for (k = 0; k < n && card->activity == activity; ++k) {
-                    card->dirty[(s + k) >> 3] &= (uint8_t)~(1u << ((s + k) & 7u));
-                    card->dirty_count--;
-                }
-                card->flushes++;
-                if (!force) return;
-            }
-            i += n;
+    while (start < sectors && card->dirty_count != 0) {
+        uint32_t s = start;
+        const struct gc_card_run* run;
+        uint32_t offset;
+        uint32_t n = 1;
+        uint32_t source;
+        uint32_t activity;
+        uint32_t k;
+        int32_t result;
+        while (s < sectors) {
+            const uint8_t bits = card->dirty[s >> 3];
+            if (bits & (1u << (s & 7u))) break;
+            s = bits ? s + 1 : (s | 7u) + 1;
         }
+        if (s == sectors) return;
+        run = card_find_run(card, s);
+        if (run == 0) return;
+        offset = s - run->card_sector;
+        while (offset + n < run->count && n < 16 && (card->dirty[(s + n) >> 3] & (1u << ((s + n) & 7u)))) ++n;
+        activity = card->activity;
+        source = card->image + s * 512u;
+#ifdef RT_TARGET_PPC
+        /* The game can program the RAM card while an async SD write is
+         * in flight. Give IOS an immutable snapshot. */
+        if (ctx->io_running) {
+            uint8_t* dst = (uint8_t*)(uintptr_t)ctx->bounce;
+            const uint8_t* src = (const uint8_t*)(uintptr_t)source;
+            for (k = 0; k < n * 512u; ++k) dst[k] = src[k];
+            source = ctx->bounce;
+        }
+#endif
+        result = card->on_usb ? gc_usb_write(ctx, run->sd_sector + offset, n, source)
+                              : gc_sd_write(ctx, run->sd_sector + offset, n, source);
+        if (result < 0) {
+            card->flush_error = result;
+            return;  /* kept dirty: the next heartbeat tries again */
+        }
+        for (k = 0; k < n && card->activity == activity; ++k) {
+            card->dirty[(s + k) >> 3] &= (uint8_t)~(1u << ((s + k) & 7u));
+            card->dirty_count--;
+        }
+        /* A forced flush can finish later writes even if an earlier one
+         * overlapped game access. Leave that earlier work for a retry. */
+        if (k == n && card->dirty_start == start) card->dirty_start = s + n;
+        card->flushes++;
+        if (!force) return;
+        start = s + n;
     }
 }

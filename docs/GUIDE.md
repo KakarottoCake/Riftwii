@@ -1056,7 +1056,8 @@ switches their picture to 480p itself.
 **Memory cards** are files on the SD card, in `sd:/riftwii/gc/cards/`:
 one for each game (`GMSE01.raw`), or with **Memory card** set to
 *Shared* one for every game that shares it (`shared.raw`, and
-`shared-jp.raw` for Japanese games). Switching copies no saves: move
+`shared-jp.raw` for Japanese games). These files can be scattered across the
+SD card and still work. Switching copies no saves: move
 them on the game's **Saves** page. With **Settings > Games > Back up
 GameCube saves** on (it is at first), the card is copied to
 `sd:/riftwii/gc/backups/` before the game starts, when it has changed;
@@ -2224,7 +2225,8 @@ still be brought in with **Bring your Dolphin saves**.
 Choosing either card lets the game write to that existing file in place.
 RiftWii checks the card and keeps a backup under
 `sd:/riftwii/gc/backups/<game>/external` before starting; if it cannot make
-the backup, it does not start the game. USB cards need FAT32. The separate
+the backup, it does not start the game. USB cards need FAT32. These files
+can be scattered across the SD card or USB drive. The separate
 **Bring your Nintendont saves** tool still only reads Nintendont's cards.
 Larger cards leave less memory for Reset's restart copy; when it cannot
 fit, Reset returns to RiftWii.

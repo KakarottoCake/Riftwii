@@ -2,7 +2,7 @@
 
 A design for giving GameCube games back the part of their 24 MB that
 RiftWii's GameCube code takes today, by running that code from the Wii's
-extra memory (MEM2) instead. Nothing here is built yet.
+extra memory (MEM2) instead. The code move is a proposal.
 
 ## Why
 
@@ -24,6 +24,14 @@ A tester's SpongeBob SquarePants: The Movie (PAL) shows the game's arena top
 at 0x817E27E0, about 115 KiB under where a GameCube would leave it. A game
 that sizes its heaps to what it had on a GameCube can come up short. That is
 not proven to be the cause of that crash yet (see "First step").
+
+The memory card's state takes 224 bytes in MEM1. Its image, dirty-sector
+bitmap and list of file pieces are already in MEM2, before the blob's other
+buffers. The list uses 12 bytes per piece, rounded up to a 32-byte boundary.
+A 16 MiB card can fill at most 32,768 pieces, one for each 512-byte sector.
+The list therefore uses at most 384 KiB. It takes that space from the room
+available for Reset's restart copy. The runtime context and trace record
+keep their existing sizes.
 
 ## What makes it possible
 

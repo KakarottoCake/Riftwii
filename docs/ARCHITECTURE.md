@@ -528,7 +528,11 @@ non-NTSC paths and other game regions keep their own behavior.
   ports by `gc_ports.h`'s rule before the Wii Remotes, which then skip
   the ports they filled.
 - `gc_card.c`: emulated memory card slot A, from an image in MEM2 at `0x91000000`
-  written back to its file's sectors as the game saves. The SDK's EXI
+  written back to its file's sectors as the game saves. The file's pieces
+  are listed in card order in MEM2, after the dirty-sector bitmap. The
+  runtime starts at the first dirty sector and finds its piece by binary
+  search once per write. Even a 16 MiB card split into individual 512-byte
+  sectors fits. The SDK's EXI
   functions are found only for SD-image launches; **Real card in slot A**
   leaves every card EXI function unhooked, so channel 0/device 0 reaches
   the hardware. Slot B, SRAM/clock and the serial port pass through in
