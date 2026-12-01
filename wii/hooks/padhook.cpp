@@ -3797,15 +3797,20 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         // none of it in either choice (the
         // Classic Controller is then the game's own: a report in a bare Wii
         // Remote's format, which nothing would switch, carries none of its
-        // buttons or sticks; CodeRabbit CLI); without the other, KPAD's read
-        // instead.
+        // buttons or sticks; CodeRabbit CLI). And none of it where the game's
+        // WPADRead was found but its hook didn't go in, in either choice: a
+        // game that reads WPAD itself there would get the Classic
+        // Controller's larger report (CodeRabbit on fork #27). With
+        // classic_set_format 0 the pad code leaves Classic Controllers
+        // alone (no format asks, no reads of its own, the game's KPAD
+        // statuses as they are: pad_classic_on). Where WPADRead isn't found
+        // at all, KPAD's read instead (KPAD's own buffer takes any report).
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
-        if (!wpad_format_in) {
+        if (!wpad_format_in || (!wpad_read_in && state->classic_wpad_read != 0)) {
+            if (wpad_format_in)
+                logf("GameCube adapter: the game's WPADRead isn't hooked; Classic Controllers stay the game's own\n");
             state->classic_set_format = 0;
             state->classic_wpad_read = state->classic_kpad = 0;
-        } else if (!wpad_read_in && state->classic_wpad_read != 0) {
-            state->classic_wpad_read = 0;
-            state->classic_kpad = hook.kpad_read != 0 && hook.kpad_status_bytes != 136u ? 1u : 0u;
         }
         DCFlushRange(state, sizeof(*state));
     }
@@ -3825,6 +3830,10 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     if (ctx->gcwii != 0 && hook.standin_gamecube) {
         const auto* state = reinterpret_cast<const rtgcwii*>(ctx->gcwii);
         const bool read = state->classic_wpad_read != 0 || state->classic_kpad != 0;
+        if (state->classic_set_format == 0)
+            logf("GameCube adapter: Classic Controllers don't play as GameCube controllers in this game (WPAD's "
+                 "hooks didn't all go in): they stay the game's own\n");
+        else
         logf("GameCube adapter: Classic Controllers are GameCube controllers in this game (each plays in the "
              "first free port, kept for the session, where no GameCube controller is; %s%s; state at 0x%08x)\n",
              ctx->home_on && read ? "the game doesn't see their Wii Remotes, and a Classic Controller's HOME opens the HOME Menu"
