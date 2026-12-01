@@ -1461,6 +1461,9 @@ struct ExtrasContext {
     // whatever of the game's is above it.
     std::uint32_t mem1_floor = 0;
     const std::vector<MemoryPatch>* memory_patches = nullptr;
+    // The regions those patches search, in the apploader's order (none for
+    // a channel, which has no patches).
+    const std::vector<MemoryRegion>* loaded = nullptr;
     // The game-time runtime, when it is installed: its unhooked IOS
     // functions are the ones the blobs chain to.
     const ResidentInstall* resident = nullptr;
@@ -1554,10 +1557,12 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         // The stand-in and its form stay as prepare_gc_pads set them: its
         // pad build (fetch_pad_build) was picked from those, so the plan
         // must describe the same build.
+        static const std::vector<MemoryRegion> kNoRegions;
         if (!plan_pad_hook(dol, ctx.arena1_hi, ctx.mem1_floor, ctx.arena2_lo,
                            resident != nullptr ? resident->ioctl_async_original : 0,
-                           resident != nullptr ? resident->ioctlv_async_original : 0, patches, out.pad, why,
-                           pad_veneers, resident_stage)) {
+                           resident != nullptr ? resident->ioctlv_async_original : 0, patches,
+                           ctx.loaded != nullptr ? *ctx.loaded : kNoRegions, out.pad, why, pad_veneers,
+                           resident_stage)) {
             logf("GameCube adapter: off: %s\n", why.c_str());
         } else {
             // Saves on the SD card are written by the runtime's own card
@@ -3265,6 +3270,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                                                           : read32(0x80003124);
     extras_context.mem1_floor = mem1_floor;
     extras_context.memory_patches = &options.memory_patches;
+    extras_context.loaded = &loaded;
     extras_context.resident = options.install_resident ? &resident : nullptr;
     extras_context.gc_adapter = gc_adapter;
     extras_context.gx_protected = gx_protected;
