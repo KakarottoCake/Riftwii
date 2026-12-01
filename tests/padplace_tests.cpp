@@ -414,9 +414,11 @@ static void test_arena_patches() {
     EXPECT_FALSE(patch_exposes_pad_arena(search, PadPlace::Mem2, pad_lo, pad_hi, program));
     const std::vector<MemoryRegion> low = {MemoryRegion{0x80003100, 0x40}};
     EXPECT_TRUE(patch_exposes_pad_arena(search, PadPlace::Mem2, pad_lo, pad_hi, low));
-    // An image that ends just before the word: a replacement longer than
-    // its pattern can still run onto it from a match at the end.
+    // An image that ends just before the word: a replacement as long as its
+    // pattern stops short of it, a longer one can run onto it from a match
+    // at the end.
     const std::vector<MemoryRegion> below = {MemoryRegion{0x80003100, 0x24}};
+    EXPECT_FALSE(patch_exposes_pad_arena(search, PadPlace::Mem2, pad_lo, pad_hi, below));
     search.value = {0x60, 0x00, 0x00, 0x00, 0x90, 0x00, 0x00, 0x00};
     EXPECT_TRUE(patch_exposes_pad_arena(search, PadPlace::Mem2, pad_lo, pad_hi, below));
     const std::vector<MemoryRegion> further = {MemoryRegion{0x80003100, 0x1C}};
