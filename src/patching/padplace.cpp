@@ -242,10 +242,13 @@ bool patch_exposes_pad_arena(const MemoryPatch& p, PadPlace place, std::uint32_t
     const std::uint32_t word_at = at_top ? kMem2ArenaEndWord : kMem2ArenaStartWord;
     const std::uint64_t word_end = std::uint64_t{word_at} + 4;
     if (p.search) {
-        // Its pattern is looked for in the game's loaded image only, so it
-        // can land on the word only where that image covers it.
+        // Its pattern is looked for in the game's loaded image only, and its
+        // replacement starts at the match, so it can reach the word only
+        // from an image that ends less than a replacement's length before it
+        // (CodeRabbit CLI on #669).
         for (const MemoryRegion& r : loaded) {
-            if (r.address < word_end && std::uint64_t{r.address} + r.length > word_at) return true;
+            const std::uint64_t reach = std::uint64_t{r.address} + r.length + p.value.size() - 1;
+            if (r.address < word_end && reach > word_at) return true;
         }
         return false;
     }
