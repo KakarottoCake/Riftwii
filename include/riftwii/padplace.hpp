@@ -135,6 +135,15 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text);
 constexpr std::uint32_t kMem2ArenaStartWord = 0x80003124;
 constexpr std::uint32_t kMem2ArenaEndWord = 0x80003128;
 
+// Whether a search patch may write anywhere in [start, start + bytes): its
+// pattern (`original`) is looked for whole inside one region of the game's
+// loaded image (`loaded`, which it searches) and its replacement starts at
+// the match, so from a region its writes run from the region's start to the
+// last place the pattern fits plus the replacement's length, which may be
+// past the region's end (CodeRabbit CLI on #669).
+bool search_patch_may_write(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded, std::uint32_t start,
+                            std::uint32_t bytes);
+
 // Whether a pack's memory patches may leave the MEM2 arena's start (at
 // MEM2's top, its end) where the game's heap takes the pad code's memory:
 // below `pad_hi` (the arena's start the layout leaves, past the pad's state),

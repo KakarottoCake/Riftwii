@@ -235,6 +235,18 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
     return true;
 }
 
+bool search_patch_may_write(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded, std::uint32_t start,
+                            std::uint32_t bytes) {
+    if (!p.search || p.value.empty() || bytes == 0) return false;
+    const std::uint64_t end = std::uint64_t{start} + bytes;
+    for (const MemoryRegion& r : loaded) {
+        if (p.original.size() > r.length) continue;
+        const std::uint64_t reach = std::uint64_t{r.address} + r.length - p.original.size() + p.value.size();
+        if (r.address < end && reach > start) return true;
+    }
+    return false;
+}
+
 const MemoryPatch* pack_exposes_pad_arena(const std::vector<MemoryPatch>& patches, PadPlace place,
                                           std::uint32_t pad_lo, std::uint32_t pad_hi,
                                           const std::vector<MemoryRegion>& loaded) {
@@ -244,18 +256,6 @@ const MemoryPatch* pack_exposes_pad_arena(const std::vector<MemoryPatch>& patche
     // At MEM2's top the arena must still end below the pad code; elsewhere
     // it must still start past its state.
     const auto exposes = [&](std::uint32_t value) { return at_top ? value > pad_lo : value < pad_hi; };
-    // Its pattern (`original`) is looked for whole inside one region of the
-    // game's loaded image, and its replacement starts at the match, so from
-    // a region the writes reach at most the last place the pattern fits plus
-    // the replacement's length (CodeRabbit CLI on #669).
-    const auto search_reaches = [&](const MemoryPatch& p) {
-        for (const MemoryRegion& r : loaded) {
-            if (p.original.size() > r.length) continue;
-            const std::uint64_t reach = std::uint64_t{r.address} + r.length - p.original.size() + p.value.size();
-            if (r.address < word_end && reach > word_at) return true;
-        }
-        return false;
-    };
     // What the word may hold so far: RiftWii's own value to start with
     // (never exposing, its exact number not needed), then a known value, or
     // anything once a write can't be settled.
@@ -279,7 +279,7 @@ const MemoryPatch* pack_exposes_pad_arena(const std::vector<MemoryPatch>& patche
     for (const MemoryPatch& p : patches) {
         if (p.ocarina || p.value.empty()) continue;
         if (p.search) {
-            if (search_reaches(p)) unknown(p);
+            if (search_patch_may_write(p, loaded, word_at, 4)) unknown(p);
             continue;
         }
         if (!p.has_offset) continue;

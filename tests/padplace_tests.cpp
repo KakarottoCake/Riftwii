@@ -386,8 +386,9 @@ static void test_arena_patches() {
     EXPECT_TRUE(exposed({low}));
     EXPECT_TRUE(exposed({patch(0xC0003124, {0x90, 0x00, 0x00, 0x00})}));
     EXPECT_TRUE(exposed({patch(0x00003124, {0x90, 0x00, 0x00, 0x00})}, PadPlace::Mem1));
-    if (const MemoryPatch* who = pack_exposes_pad_arena({high, low}, PadPlace::Mem2, pad_lo, pad_hi, none))
-        EXPECT_EQ(memory_patch_target(*who), 0x80003124u);
+    const std::vector<MemoryPatch> high_then_low = {high, low};
+    const MemoryPatch* who = pack_exposes_pad_arena(high_then_low, PadPlace::Mem2, pad_lo, pad_hi, none);
+    EXPECT_TRUE(who == &high_then_low[1]);
     // A wider write that covers the word, with its value inside.
     EXPECT_TRUE(exposed({patch(0x80003120, {0x93, 0x40, 0x00, 0x00, 0x90, 0x00, 0x08, 0x00})}));
     // Raised past the state, or a neighbouring word: left alone.
@@ -443,6 +444,12 @@ static void test_arena_patches() {
     search.value = {0x60, 0x00, 0x00, 0x00, 0x90, 0x00, 0x00, 0x00};
     EXPECT_TRUE(exposed({search}, PadPlace::Mem2, below));
     EXPECT_FALSE(exposed({search}, PadPlace::Mem2, {MemoryRegion{0x80003100, 0x1C}}));
+    // The same reach for the pad code's own memory: a replacement longer
+    // than its pattern runs from the image's end into code right after it.
+    MemoryPatch longer = search;
+    EXPECT_TRUE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
+    longer.value = {0x90, 0x00, 0x00, 0x00};
+    EXPECT_FALSE(search_patch_may_write(longer, {MemoryRegion{0x90000000, 0x800}}, 0x90000800, 0x100));
     // A search that may land there, then a plain write that settles it.
     search.value = {0x90, 0x00, 0x00, 0x00};
     EXPECT_FALSE(exposed({search, high}, PadPlace::Mem2, {MemoryRegion{0x80003100, 0x40}}));
