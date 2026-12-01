@@ -1353,8 +1353,8 @@ msgstr "기본: 게임큐브 컨트롤러는 전용 게임에서만 작동합니
 msgid "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. The game doesn't see the Wii Remote it's plugged into, and its HOME opens the HOME Menu."
 msgstr "각 클래식 컨트롤러가 비어 있는 첫 포트의 게임큐브 컨트롤러로 작동합니다. 게임큐브 컨트롤러는 지원하지만 클래식 컨트롤러는 지원하지 않는 게임용입니다. ZR과 ZL은 Z, +와 -는 START입니다. 연결된 Wii 리모컨은 게임에서 보이지 않으며, 클래식 컨트롤러의 HOME으로 홈 메뉴를 열 수 있습니다."
 
-msgid "A Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), as the first Wii Remote no GameCube controller uses."
-msgstr "클래식 컨트롤러도 같은 방식으로 작동합니다(오른쪽 스틱이 C스틱, -가 -, HOME이 HOME). 게임큐브 컨트롤러가 쓰지 않는 첫 Wii 리모컨이 됩니다."
+msgid "A Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller uses it, otherwise the first number free."
+msgstr "클래식 컨트롤러도 같은 방식으로 작동합니다(오른쪽 스틱이 C스틱, -가 -, HOME이 HOME). 연결된 Wii 리모컨의 번호를 게임큐브 컨트롤러가 쓰지 않으면 그 번호, 쓰면 비어 있는 첫 번호가 됩니다."
 
 msgid "Wii Remote + Nunchuk"
 msgstr "Wii 리모컨 + 눈차크"
