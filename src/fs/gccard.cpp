@@ -19,7 +19,9 @@
 #include "riftwii/byteorder.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
+#include <sys/stat.h>
 
 namespace riftwii {
 
@@ -727,31 +729,85 @@ bool gc_card_shift_jis(const std::string& game_id) {
     return game_id.size() > 3 && game_id[3] == 'J';
 }
 
+static constexpr std::string_view kGcCardIdHex = "0123456789abcdef";
+static constexpr std::string_view kGcCardOffSuffix = ".card-off";
+
+static std::string gc_card_id_stem(const std::string& game_id) {
+    // Keep standard disc IDs readable, and encode every byte in other IDs
+    // so homebrew or damaged headers cannot name a path or share a card.
+    const bool plain = game_id.size() == 6 && std::all_of(game_id.begin(), game_id.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    });
+    if (plain) return game_id;
+
+    std::string file = "x";
+    for (unsigned char byte : game_id) {
+        file += kGcCardIdHex[byte >> 4];
+        file += kGcCardIdHex[byte & 15];
+    }
+    return file;
+}
+
 std::string gc_card_path(const std::string& game_id, bool shared) {
-    std::string file;
-    if (shared) {
-        file = gc_card_shift_jis(game_id) ? "shared-jp" : "shared";
-    } else {
-        // A disc's ID as it is, six capitals and digits; anything else (a
-        // homebrew disc, a damaged header) by its bytes in hex: keeping
-        // only the letters made "...." an empty name, ".raw", and IDs that
-        // differed elsewhere one shared card (MIN-04).
-        bool plain = game_id.size() == 6;
-        for (char c : game_id)
-            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) plain = false;
-        if (plain) {
-            file = game_id;
-        } else {
-            static const char kHex[] = "0123456789abcdef";
-            file = "x";
-            for (char c : game_id) {
-                const unsigned char u = static_cast<unsigned char>(c);
-                file += kHex[u >> 4];
-                file += kHex[u & 15];
-            }
+    const std::string file = shared ? (gc_card_shift_jis(game_id) ? "shared-jp" : "shared") : gc_card_id_stem(game_id);
+    return "sd:/riftwii/gc/cards/" + file + ".raw";
+}
+
+std::string gc_card_off_path(const std::string& game_id) {
+    if (game_id.size() != 6) return {};
+    std::string path = kGcCardOffDirectory + gc_card_id_stem(game_id);
+    path += kGcCardOffSuffix;
+    return path;
+}
+
+std::string gc_card_off_id(std::string_view filename) {
+    if (filename.size() < kGcCardOffSuffix.size()) return {};
+    const std::size_t stem_size = filename.size() - kGcCardOffSuffix.size();
+    if (filename.substr(stem_size) != kGcCardOffSuffix) return {};
+    const std::string_view stem = filename.substr(0, stem_size);
+
+    std::string id;
+    if (stem.size() == 6) {
+        id = stem;
+    } else if (stem.size() == 13 && stem.front() == 'x') {
+        for (std::size_t i = 1; i < stem.size(); i += 2) {
+            const std::size_t high = kGcCardIdHex.find(stem[i]);
+            const std::size_t low = kGcCardIdHex.find(stem[i + 1]);
+            if (high == std::string_view::npos || low == std::string_view::npos) return {};
+            id += static_cast<char>((high << 4) | low);
         }
     }
-    return "sd:/riftwii/gc/cards/" + file + ".raw";
+    // Accept only the filenames the writer uses, including for odd disc IDs.
+    return !id.empty() && gc_card_id_stem(id) == stem ? id : std::string();
+}
+
+GcCardOffRecord gc_card_off_read(const std::string& path) {
+    struct stat info;
+    if (path.empty() || stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+        return GcCardOffRecord::Missing;
+
+    constexpr char kNew[] = "new";
+    if (info.st_size != sizeof(kNew) - 1) return GcCardOffRecord::Seen;
+
+    std::FILE* file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) return GcCardOffRecord::Seen;
+    // Leave room to detect a trailing byte if the file grew since stat.
+    char bytes[sizeof(kNew)];
+    const std::size_t read = std::fread(bytes, 1, sizeof(bytes), file);
+    const bool closed = std::fclose(file) == 0;
+    if (closed && read == sizeof(kNew) - 1 && std::memcmp(bytes, kNew, read) == 0)
+        return GcCardOffRecord::New;
+    return GcCardOffRecord::Seen;
+}
+
+bool gc_card_off_write(const std::string& path, GcCardOffRecord record) {
+    if (path.empty() || record == GcCardOffRecord::Missing) return false;
+    const std::string_view bytes = record == GcCardOffRecord::New ? "new" : "seen";
+    std::FILE* file = std::fopen(path.c_str(), "wb");
+    if (file == nullptr) return false;
+    const bool written = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+    const bool closed = std::fclose(file) == 0;
+    return written && closed;
 }
 
 std::string gc_card_name_clean(const std::string& typed) {

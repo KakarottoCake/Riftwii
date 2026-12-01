@@ -2163,10 +2163,11 @@ void apply_debug_reset(const DolHeader& dol, std::uint32_t known_os_restart) {
          os_restart, seconds, sleep_thread, kRestartTriggerStub + kRestartTriggerDataOffset);
 }
 
-// The part of the boot that runs after the SD card and the log are gone.
+// The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
-                        const RvzResidentOptions& rvz, std::uint32_t required, std::string& error) {
+                        const RvzResidentOptions& rvz, std::uint32_t required,
+                        FileDeviceOffReason file_device_off, std::string& error) {
     bool force_ios_fields = options.preserve_current_ios;
     if (!options.preserve_current_ios) ProgressStage("Starting the game's IOS", 62);
     if (options.preserve_current_ios) {
@@ -2863,6 +2864,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             logf("Riivolution's \"file\" device is off: the SD card: %s\n", error.c_str());
             error.clear();
             file_device = false;
+            file_device_off = FileDeviceOffReason::CardOpen;
             sdio::close_card(card);  // a half-opened card is not handed on
             card = sdio::Card{};
         }
@@ -2890,6 +2892,20 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
     }
 
+    // The loader still owns IOS and the raw card handle. The popup uses
+    // the parked menu and controller input without mounting the card.
+    const auto confirm_file_device = [&](FileDeviceOffReason resident_reason) {
+        const FileDeviceOffReason reason = file_device_off == FileDeviceOffReason::None
+                                               ? resident_reason : file_device_off;
+        if (reason == FileDeviceOffReason::None || !options.confirm_file_device) return true;
+        if (options.confirm_file_device(reason)) {
+            logf("Mods: the player chose Play anyway without the pack's SD card access.\n");
+            return true;
+        }
+        logf("Mods: the player cancelled because the pack cannot use the SD card.\n");
+        error.clear();
+        return false;
+    };
     // E2: the DOL is in place, so the runtime can find and hook the game's
     // IPC entry points before anything runs them.
     ResidentInstall resident;
@@ -2947,11 +2963,13 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             ro.veneers_at_arena_top = true;
         }
         resident_low_veneers = ro.mem1_veneers == kCodeVeneers;
-        if (!install_resident(dol, ro, resident, error)) return false;
+        if (!install_resident(dol, ro, resident, error, confirm_file_device)) return false;
         if (!resident.restart_hooked && restart_plan.os_restart != 0) {
             // Past the end of boot.log: only on screen (and the Gecko).
             logf("Reset: not hooked after all: the game's own Reset restarts it without its packs\n");
         }
+    } else if (!confirm_file_device(FileDeviceOffReason::None)) {
+        return false;
     }
     // The virtual SD card: in the resident runtime's place (never with it).
     VsdHook vsd;
@@ -4016,6 +4034,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         options.savegame_clone_empty = false;
         options.savegame_own = false;
         options.file_device = false;
+        options.confirm_file_device = {};
         g_extras.server = WfcServer::Off;
         g_extras.wfc_domain.clear();
         g_extras.cheat_gct.clear();
@@ -4080,6 +4099,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // this launch keeps IOS, the game must start its own network connection.
     NetStopForLaunch();
     BootOptions& effective = options;  // the caller's, moved in: no second copy
+    // A selected code build is expected to use the card through the game's
+    // own driver. Its deliberate lack of the file device needs no question.
+    if (!g_extras.code_builds.empty() || g_extras.code_build_in_image) effective.confirm_file_device = {};
+    FileDeviceOffReason file_device_off = FileDeviceOffReason::None;
     const int running_ios = IOS_GetVersion();
     // A pack whose main.dol is another program, not the game: the CTGP-R
     // Channel's launcher (CTGP Revolution 1.03's Riivolution XML), which
@@ -4111,6 +4134,8 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             effective.savegame_clone = false;
             effective.savegame_clone_empty = false;
             effective.file_device = false;
+            file_device_off = FileDeviceOffReason::PackExecutable;
+            logf("Riivolution's \"file\" device is off: the pack's main.dol cannot be hooked\n");
         }
     }
     // Judged under the running IOS: with the adapter on, the game keeps it
@@ -4242,11 +4267,21 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
+#ifdef RIFTWII_TEST_BUILD
+    struct stat marker;
+    if (effective.file_device && g_extras.code_builds.empty() &&
+        stat("sd:/riftwii/test/filedevice_off", &marker) == 0 && S_ISREG(marker.st_mode) && marker.st_size == 0) {
+        effective.file_device = false;
+        file_device_off = FileDeviceOffReason::TestSwitch;
+        logf("Riivolution's \"file\" device is off: a test switch\n");
+    }
+#endif
     if (effective.install_resident && effective.file_device && !g_extras.code_builds.empty()) {
         // A code build (Project+) reads the SD card itself, through the
         // game's own SD driver; the runtime holding the card open for the
         // file device (a Riivolution pack's) would stand in its way.
         logf("Riivolution's \"file\" device is off: %s reads the SD card itself\n", g_extras.code_builds.c_str());
+        file_device_off = FileDeviceOffReason::CodeBuild;
     } else if (effective.install_resident && effective.file_device) {
         // The save redirect's volume carries the root too; without one,
         // the root's own.
@@ -4255,8 +4290,12 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             savegame.file_device = true;
         } else {
             logf("Riivolution's \"file\" device is off: %s\n", why.c_str());
+            file_device_off = FileDeviceOffReason::CardRoot;
         }
     }
+    // No resident runtime and no reason above: the packs change only memory
+    // values (60 fps, widescreen) and have no files on the card, so they
+    // never wanted the file device and are not asked (DeepSeek on #668).
 
     prepare_restart_request(effective);
 
@@ -4312,7 +4351,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         sd_interface()->shutdown();
     }
 
-    boot_after_unmount(probe, effective, savegame, rvz, required, error);  // returns only on failure
+    boot_after_unmount(probe, effective, savegame, rvz, required, file_device_off, error);
     if (reload_terminal_failure()) return false;
     if (g_card_live_for_log) {
         g_card_live_for_log = false;  // failed before the card was released: it and the log are still up
@@ -4330,7 +4369,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     } else {
         fatInitDefault();  // give the caller its card back so it can log this
     }
-    logf("Boot failed: %s\n", error.c_str());
+    if (!error.empty()) logf("Boot failed: %s\n", error.c_str());
     return false;
 }
 

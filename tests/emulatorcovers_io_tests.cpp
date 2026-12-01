@@ -5,6 +5,7 @@
 #include <ogc/mutex.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <ctime>
@@ -13,6 +14,7 @@
 #include <zlib.h>
 
 #include "loadersettings.hpp"
+#include "httpmem.hpp"
 #include "online.hpp"
 #include "textfile.hpp"
 #include "riftwii/emulatorart.hpp"
@@ -29,6 +31,11 @@ using namespace riftwii::wii;
 int failures = 0;
 unsigned api_calls = 0;
 unsigned image_calls = 0;
+unsigned stream_calls = 0;
+unsigned mirror_list_checks = 0;
+unsigned recovery_list_checks = 0;
+unsigned retry_match_calls = 0;
+bool libretro_recovered = false;
 std::string logs;
 std::vector<std::uint8_t> picture;
 const std::string key = "Example_0123456789-CaseSensitive";
@@ -36,6 +43,12 @@ const std::string found = "emu-" + std::string(64, 'a');
 const std::string missing = "emu-" + std::string(64, 'b');
 const std::string libretro_missing = "emu-" + std::string(64, 'c');
 const std::string transient = "emu-" + std::string(64, 'd');
+const std::string mirror_first = "emu-" + std::string(64, '1');
+const std::string mirror_second = "emu-" + std::string(64, '2');
+const std::string mirror_retry = "emu-" + std::string(64, '3');
+const std::string recovery_first = "emu-" + std::string(64, '4');
+const std::string recovered = "emu-" + std::string(64, '5');
+const std::string recovered_again = "emu-" + std::string(64, '6');
 
 #define EXPECT(condition) do { if (!(condition)) { std::cerr << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
 
@@ -54,10 +67,20 @@ void configure() {
     catalog.addons.push_back(addon);
     addon.file.covers = "Example";
     catalog.addons.push_back(addon);
+    addon.file.system = addon.file.covers = "Mirror";
+    catalog.addons.push_back(addon);
+    addon.file.system = addon.file.covers = "Recovery";
+    catalog.addons.push_back(addon);
     catalog.games = {{0, "sd:/roms/Found.rom", "Found", found},
                      {0, "sd:/roms/Missing.rom", "Missing", missing},
                      {1, "sd:/roms/Other.rom", "Other", libretro_missing},
-                     {0, "sd:/roms/Transient.rom", "Transient", transient}};
+                     {0, "sd:/roms/Transient.rom", "Transient", transient},
+                     {2, "sd:/roms/Streamed.rom", "Streamed", mirror_first},
+                     {2, "sd:/roms/Saved List.rom", "Saved List", mirror_second},
+                     {2, "sd:/roms/Retry.rom", "Retry", mirror_retry},
+                     {3, "sd:/roms/Streamed.rom", "Streamed", recovery_first},
+                     {3, "sd:/roms/Recovered.rom", "Recovered", recovered},
+                     {3, "sd:/roms/Recovered Again.rom", "Recovered Again", recovered_again}};
     ConfigureEmulatorCovers(catalog);
 }
 
@@ -105,10 +128,6 @@ void prepare() {
     const std::string external = key + "\r\n";
     EXPECT(WriteWholeFile("sd:/riftwii/steamgriddb.txt", external.data(), external.size()));
     EXPECT(SteamGridKeyFound());
-    // Covers require at least eight pixels per side; use a valid small
-    // picture so this fixture exercises decoding and writing as well.
-    const std::vector<std::uint8_t> rgba(8 * 8 * 4, 255);
-    EXPECT(encode_png_rgba(rgba.data(), 8, 8, picture));
     fetch(found, CoverFetch::Stored);
     fetch(emulator_banner_key(found), CoverFetch::Stored);
     fetch(emulator_banner_key(found, true), CoverFetch::Stored);
@@ -155,7 +174,8 @@ void restart() {
     const auto source_start = record.find('\n') + 1;
     const auto source_end = record.find('\n', source_start);
     const std::string identity = record.substr(source_start, source_end - source_start);
-    const std::string expired = emulator_art_miss(identity, std::time(nullptr) - kEmulatorArtWeek);
+    const std::string expired = emulator_art_miss(EmulatorArtMissSource::SteamGrid, identity,
+                                                  std::time(nullptr) - kEmulatorArtWeek);
     EXPECT(WriteWholeFile(miss_path, expired.data(), expired.size()));
     EXPECT(EmulatorCoverWanted(missing));
     fetch(missing, CoverFetch::NotFound);
@@ -170,6 +190,45 @@ void restart() {
     EXPECT(fs::exists(emulator_art_cache_path(found)));
     EXPECT(api_calls == 2 && image_calls == 0);
     EXPECT(logs.find(key) == std::string::npos);
+}
+
+void prepare_mirror() {
+    // An old miss has to let the worker try GitHub even with SteamGridDB off.
+    const std::string legacy = "RIFTWII-ART-MISS-1\nMirror\n" + std::to_string(std::time(nullptr)) + "\n";
+    const std::string miss_path = emulator_art_miss_path(mirror_first, "libretro");
+    EXPECT(WriteWholeFile(miss_path, legacy.data(), legacy.size()));
+    Settings().steamgrid_covers = false;
+    EXPECT(EmulatorCoverWanted(mirror_first));
+    fetch(mirror_first, CoverFetch::Stored);
+    EXPECT(fs::exists(emulator_art_cache_path(mirror_first)));
+    EXPECT(mirror_list_checks == 1 && stream_calls == 1);
+
+    // A second saved list lets the next process test a recovering server.
+    fetch(recovery_first, CoverFetch::Stored);
+    EXPECT(recovery_list_checks == 1 && stream_calls == 2);
+}
+
+void restart_mirror() {
+    Settings().online = true;
+    EXPECT(!fs::exists(emulator_art_cache_path(mirror_second)));
+    fetch(mirror_second, CoverFetch::Stored);
+    EXPECT(fs::exists(emulator_art_cache_path(mirror_second)));
+    EXPECT(mirror_list_checks == 1 && stream_calls == 0);
+
+    libretro_recovered = true;
+    fetch(recovered, CoverFetch::Stored);
+    EXPECT(recovery_list_checks == 1 && stream_calls == 0);
+
+    // Switching away and back must keep the record of the failed list check.
+    // The exact requests both failed, so a missing alternate cannot end the search.
+    fetch(mirror_retry, CoverFetch::NoAnswer);
+    EXPECT(retry_match_calls == 1 && mirror_list_checks == 1 && stream_calls == 0);
+    EXPECT(!fs::exists(emulator_art_miss_path(mirror_retry, "libretro")));
+    EXPECT(EmulatorCoverWanted(mirror_retry));
+
+    // The recovered list was saved and is still preferred after the switch.
+    fetch(recovered_again, CoverFetch::Stored);
+    EXPECT(recovery_list_checks == 1 && stream_calls == 0);
 }
 }  // namespace
 
@@ -227,13 +286,65 @@ bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::strin
         body = picture;
         return true;
     }
-    if (url.back() == '/') {
+    if (url == libretro_cover_url("Mirror")) {
+        ++mirror_list_checks;
+        error = "thumbnails.libretro.com answered 503 Service Unavailable";
+        return false;
+    }
+    if (url == libretro_cover_url("Recovery")) {
+        ++recovery_list_checks;
+        if (libretro_recovered) {
+            const std::string index = "<a href=\"Recovered%20(USA).png\">Recovered</a>"
+                                      "<a href=\"Recovered%20Again%20(USA).png\">Recovered Again</a>";
+            body.assign(index.begin(), index.end());
+            return true;
+        }
+        error = "thumbnails.libretro.com answered 503 Service Unavailable";
+        return false;
+    }
+    if (url == libretro_cover_url("Recovery", "Recovered (USA).png") ||
+        url == libretro_cover_url("Recovery", "Recovered Again (USA).png") ||
+        url == libretro_mirror_url("Mirror", "Streamed (USA).png") ||
+        url == libretro_mirror_url("Mirror", "Saved List (USA).png") ||
+        url == libretro_mirror_url("Recovery", "Streamed (USA).png")) {
+        body = picture;
+        return true;
+    }
+    if (url == libretro_mirror_url("Mirror", "Retry (USA).png")) ++retry_match_calls;
+    for (const char* exact : {"Streamed.png", "Saved List.png", "Retry.png"}) {
+        if (url == libretro_cover_url("Mirror", exact) || url == libretro_mirror_url("Mirror", exact)) {
+            error = "The image server answered 503 Service Unavailable";
+            return false;
+        }
+    }
+    if (url == libretro_cover_url("Example") || url == libretro_title_url("Example")) {
         const std::string index = "<a href=\"Unrelated.png\">Unrelated</a>";
         body.assign(index.begin(), index.end());
         return true;
     }
     error = "thumbnails.libretro.com answered 404 Not Found";
     return false;
+}
+
+bool HttpGetStream(const std::string& url, StreamGet& get, std::string& error, int,
+                   const HttpProgress&, HttpRedirects) {
+    ++stream_calls;
+    if (url != libretro_mirror_list_url("Mirror") && url != libretro_mirror_list_url("Recovery")) {
+        error = "api.github.com answered 404 Not Found";
+        return false;
+    }
+    const std::string listing =
+        "{\"tree\":[{\"path\":\"Streamed (USA).png\",\"type\":\"blob\"},"
+        "{\"path\":\"Saved List (USA).png\",\"type\":\"blob\"},"
+        "{\"path\":\"Retry (USA).png\",\"type\":\"blob\"}],\"truncated\":false}";
+    constexpr std::size_t chunk_size = 7;
+    for (std::size_t at = 0; at < listing.size(); at += chunk_size) {
+        const std::size_t size = std::min(chunk_size, listing.size() - at);
+        const auto* data = reinterpret_cast<const std::uint8_t*>(listing.data() + at);
+        if (!get.sink(data, size)) return false;
+        get.body_length += size;
+    }
+    return true;
 }
 
 bool HttpSteamGridGet(const std::string& path, const std::string& request_key,
@@ -258,8 +369,17 @@ bool HttpSteamGridGet(const std::string& path, const std::string& request_key,
 int main(int argc, char** argv) {
     if (argc != 2) return 1;
     configure();
-    if (std::string(argv[1]) == "prepare") prepare();
-    else if (std::string(argv[1]) == "restart") restart();
-    else return 1;
+    // Use the smallest valid cover so each download exercises PNG decoding.
+    const std::vector<std::uint8_t> rgba(8 * 8 * 4, 255);
+    EXPECT(encode_png_rgba(rgba.data(), 8, 8, picture));
+    if (std::string(argv[1]) == "prepare") {
+        prepare();
+        prepare_mirror();
+    } else if (std::string(argv[1]) == "restart") {
+        restart();
+        restart_mirror();
+    } else {
+        return 1;
+    }
     return failures ? 1 : 0;
 }

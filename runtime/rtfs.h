@@ -227,6 +227,11 @@ struct rtfs_request {
  * the game's /dev/fs fd when known, else negative (rtfs_learn_fs_fd). */
 int rtfs_init(struct rtfs_context* ctx, const struct rtfat_volume* volume, const char* data_prefix, int32_t fs_fd);
 
+/* The loader checks this before placing the runtime in game memory. */
+static inline int rtfs_valid_file_device_root(const struct rtfat_volume* volume) {
+    return volume->root_cluster >= 2u && volume->root_cluster < volume->cluster_count + 2u;
+}
+
 /* Serves the "file" device from the volume's root_cluster. RTFAT_EINVAL
  * when the root is not a valid cluster. */
 int rtfs_enable_file_device(struct rtfs_context* ctx);

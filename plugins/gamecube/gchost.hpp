@@ -45,7 +45,8 @@ struct GcImage {
     std::string external_card_path;
     const std::uint8_t* external_card = nullptr;
     std::uint32_t external_card_bytes = 0;
-    std::vector<Fragment> card_fragments;
+    const rwp_fragment* card_fragments = nullptr;  // borrowed from the launch request
+    std::uint32_t card_fragment_count = 0;
     bool shared_card = false;
     std::string card_path{};  // the emulated card's file (own, shared or named; the request's card_path), "" by the ID
     bool drive_timing = true;
@@ -118,7 +119,8 @@ void logf(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Ends the log file (before the SD card is handed over).
 void LogClose();
 // An SD file's sectors (wii/storage/sdfile.hpp).
-bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& error);
+bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& error,
+                     std::uint32_t max_pieces = UINT32_MAX);
 // After a file was written through the mount (sdfile.hpp).
 void forget_sd_layout();
 // The SD card let go by the file system and opened for the game.

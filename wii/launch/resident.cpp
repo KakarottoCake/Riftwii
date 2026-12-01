@@ -128,7 +128,7 @@ bool resident_can_hook_restart(const DolHeader& dol, std::uint32_t os_restart, s
 }
 
 bool install_resident(const DolHeader& dol, const ResidentOptions& options, ResidentInstall& out,
-                      std::string& error) {
+                      std::string& error, const FileDeviceConfirmation& confirm_file_device) {
     const bool rvz = options.rvz.enabled;
     // The blob is embedded zstd-compressed (Makefile.runtime).
     std::vector<std::uint8_t> blob_bytes;
@@ -275,19 +275,27 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     }
     bool has_fs = options.savegame.enabled;
     bool file_device = options.savegame.file_device;
+    FileDeviceOffReason file_device_off = FileDeviceOffReason::None;
     if (file_device && !has_fs) {
         std::string why;
         if (!have_api) {
             why = "the game's IPC API was not found (" + api_error + ")";
+            file_device_off = FileDeviceOffReason::GameIpc;
         } else if (options.sdio_fd < 0) {
             why = "no SD card";
+            file_device_off = FileDeviceOffReason::CardOpen;
         } else if (api.sync[7] == 0 || api.async[7] == 0 || api.async[6] == 0) {
             why = "the game lacks IOS_Ioctlv, IOS_IoctlvAsync or IOS_IoctlAsync";
+            file_device_off = FileDeviceOffReason::GameIpcFunctions;
         } else if (options.savegame.volume.root_cluster < 2) {
             why = "the card's root is unknown";
+            file_device_off = FileDeviceOffReason::CardRoot;
         } else {
-            for (std::uint32_t e = 0; e < RT_IPC_ENTRIES && why.empty(); ++e) {
-                if (entry_address[e] != 0 && !hooked[e]) why = std::string(ipc_entry_name(e)) + " cannot be hooked";
+            for (std::uint32_t e = 0; e < RT_IPC_ENTRIES; ++e) {
+                if (entry_address[e] == 0 || hooked[e]) continue;
+                why = std::string(ipc_entry_name(e)) + " cannot be hooked";
+                file_device_off = FileDeviceOffReason::GameHook;
+                break;
             }
         }
         if (why.empty()) {
@@ -399,6 +407,16 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         error = "the redirect payload changed size after its memory was reserved";
         return false;
     }
+    // Check the last condition before touching the staging area or the
+    // game's code. The warning may briefly bring the menu renderer back.
+    if (file_device && !rtfs_valid_file_device_root(&options.savegame.volume)) {
+        logf("Resident: Riivolution's \"file\" device is off: root cluster %u is not on the card\n",
+             options.savegame.volume.root_cluster);
+        file_device = false;
+        file_device_off = FileDeviceOffReason::CardRoot;
+    }
+    if (!confirm_file_device(file_device_off)) return false;
+
     const std::uint32_t bounce_address = payload_address + static_cast<std::uint32_t>(payload.size());
     const std::uint32_t fs_state_address = (bounce_address + bounce_bytes + 31) & ~31u;
     const std::uint32_t rvz_state_address = (fs_state_address + fs_bytes + 31) & ~31u;
@@ -491,11 +509,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             error = "savegame redirection: rtfs_init refused the prefix '" + options.savegame.prefix + "'";
             return false;
         }
-        if (file_device && rtfs_enable_file_device(&st->fs) != RTFAT_OK) {
-            logf("Resident: Riivolution's \"file\" device is off: root cluster %u is not on the card\n",
-                 options.savegame.volume.root_cluster);
-            file_device = false;
-        }
+        if (file_device) rtfs_enable_file_device(&st->fs);
         st->complete_fs = place.code_base + blob.complete_fs_offset;
         st->clone_pending = options.savegame.enabled && options.savegame.clone ? 1u : 0u;
         st->card_rca = options.sdio_d2x ? 0u : options.sdio_rca;

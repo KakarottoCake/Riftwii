@@ -419,8 +419,7 @@ int rtfs_init(struct rtfs_context* ctx, const struct rtfat_volume* volume, const
 }
 
 int rtfs_enable_file_device(struct rtfs_context* ctx) {
-    const uint32_t root = ctx == 0 ? 0 : ctx->volume.root_cluster;
-    if (ctx == 0 || root < 2u || root >= ctx->volume.cluster_count + 2u) return RTFAT_EINVAL;
+    if (ctx == 0 || !rtfs_valid_file_device_root(&ctx->volume)) return RTFAT_EINVAL;
     ctx->file_device = 1;
     return RTFAT_OK;
 }

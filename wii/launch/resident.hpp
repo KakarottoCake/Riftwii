@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "filedevice.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/rvz.hpp"
@@ -178,8 +179,9 @@ std::uint32_t game_arena1_hi();
 bool resident_can_hook_restart(const DolHeader& dol, std::uint32_t os_restart, std::string& why);
 
 // `dol` describes the sections the apploader has already loaded; the text
-// sections are searched in place.
+// sections are searched in place. Report the file device check to the caller
+// before writing the blob or changing the game's code, so it can ask and cancel.
 bool install_resident(const DolHeader& dol, const ResidentOptions& options, ResidentInstall& out,
-                      std::string& error);
+                      std::string& error, const FileDeviceConfirmation& confirm_file_device);
 
 }  // namespace riftwii::wii

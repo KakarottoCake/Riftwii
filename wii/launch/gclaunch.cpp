@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "gcplugin.hpp"
+#include "gc_card.h"
 #include "externalcard.hpp"
 #include "i18n.hpp"
 #include "riftwii/gcbackup.hpp"
@@ -1225,7 +1226,7 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         if (!OpenGcDisc(image.external_card_path, file, error)) return false;
         const std::uint64_t bytes = file->size();
         GcCardInfo info;
-        if (bytes < (512u << 10) || bytes > (16u << 20) ||
+        if (bytes < (512u << 10) || bytes > GC_CARD_MAX_BYTES ||
             !try_resize(image.external_card, static_cast<std::size_t>(bytes)) ||
             !file->read(0, image.external_card.data(), image.external_card.size()) ||
             !gc_card_read(image.external_card, info, error) || info.shift_jis != gc_card_shift_jis(image.id)) {
@@ -1242,7 +1243,12 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         const bool mapped = card_usb
             ? usb_file_pieces(image.external_card_path, mapped_bytes, image.card_fragments, error)
             : sd_file_pieces(image.external_card_path, mapped_bytes, image.card_fragments, error);
-        if (!mapped || mapped_bytes != bytes || image.card_fragments.empty() || image.card_fragments.size() > 32) {
+        if (image.card_fragments.size() > GC_CARD_MAX_RUNS) {
+            logf("GameCube: external memory card %s is in too many pieces (%u; maximum %u).\n",
+                 image.external_card_path.c_str(), static_cast<unsigned>(image.card_fragments.size()), GC_CARD_MAX_RUNS);
+        }
+        if (!mapped || mapped_bytes != bytes || image.card_fragments.empty() ||
+            image.card_fragments.size() > GC_CARD_MAX_RUNS) {
             error = tr("The memory card file could not be read. Nothing was changed.");
             return false;
         }
