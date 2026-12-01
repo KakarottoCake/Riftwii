@@ -313,13 +313,21 @@ std::string LastGameKey() {
 
 void ForgetPlays(const std::string& game_id) {
     if (!History().find(game_id)) return;
-    g_history.forget(game_id);
-    WriteHistory();
+    // The total goes first: when it cannot be saved, the history entry stays
+    // too, so the two still agree and forgetting can be tried again, instead
+    // of the old total on the card coming back under a later session.
     Totals();
     if (!g_totals_blocked && g_totals.find(game_id)) {
         g_totals.forget(game_id);
-        if (!WriteTotals()) logf("Play time: %s could not be written\n", kPlayTotalsPath);
+        if (!WriteTotals()) {
+            logf("Play time: %s could not be written, so %s is not forgotten\n", kPlayTotalsPath, game_id.c_str());
+            g_totals_loaded = false;  // read again from the card, not the unsaved removal
+            g_totals = PlayTotals{};
+            return;
+        }
     }
+    g_history.forget(game_id);
+    WriteHistory();
 }
 
 namespace {
