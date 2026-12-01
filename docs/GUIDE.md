@@ -1067,9 +1067,11 @@ Saves page puts one back.
 If RiftWii can't connect an SD memory card, the game starts and can't
 load or save on that card. Your existing saves stay safe. When you return
 to Home, RiftWii names the game and asks you to send a problem report from
-**Settings > Help**. The next time you press **Play** for that game with
-its own, shared, or named SD card selected, you can choose **Play anyway**
-or **Cancel**. The warning and the note on the game's **Saves** and
+**Settings > Help** (one game per start: if several games had this
+happen, the others are named at later starts). The next time that game
+starts with an SD card in slot A (its own, shared or named card, **Real
+card in slot B**, or the SD card offered when a real card can't be read),
+you can choose **Play anyway** or **Cancel**. The warning and the note on the game's **Saves** and
 **Memory Card** pages clear once RiftWii connects the SD card again.
 
 **Named cards** are extra cards with names you choose, for more than one

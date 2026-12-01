@@ -13363,13 +13363,15 @@ static void MakeGcCrashCard(const riftwii::wii::ImageGame& game)
 	riftwii::wii::SetGcCrashScreen(std::move(screen), wayBack);
 }
 
-static bool ConfirmGcCardOff(const FrontendState& state)
+// `sdCard`: the launch uses an SD card in slot A whatever the saved choice
+// says (a real card's fallback to the game's own SD card).
+static bool ConfirmGcCardOff(const FrontendState& state, bool sdCard = false)
 {
 	const auto* game = SelectedGcGame(state);
 	if (!game) return true;
 	const std::string used = EffectiveGcCard(state);
 	// Real card in slot B plays with the game's own SD card in slot A.
-	if (used != "own" && used != "shared" && used != "named" && used != "real_b") return true;
+	if (!sdCard && used != "own" && used != "shared" && used != "named" && used != "real_b") return true;
 
 	const std::string path = riftwii::gc_card_off_path(state.game_id);
 	if (riftwii::gc_card_off_read(path) == riftwii::GcCardOffRecord::Missing) return true;
@@ -13443,6 +13445,9 @@ static bool ReadyGcStart(FrontendState& state)
 			else if (result == CARD_ERROR_NOCARD || result == CARD_ERROR_WRONGDEVICE)
 				why = tr("The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.");
 			if (ShowPopup(GcCardName(used), why, tr("Use this game's SD card"), tr("Cancel")) != 0) return false;
+			// That SD card may be the one that couldn't be connected last
+			// time (CodeRabbit on #666): ask as Play does for it.
+			if (!ConfirmGcCardOff(state, true)) return false;
 			state.gc_card_fallback = true;
 			logf("GameCube: the player chose this game's SD card for this launch because slot %c could not be mounted; the saved real-card choice is kept.\n",
 				'A' + slot);
