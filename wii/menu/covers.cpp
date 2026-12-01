@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "covers.hpp"
+#include "mem1tail.h"
 
 #include <ogc/cache.h>
 #include <ogc/gx.h>
@@ -194,7 +195,8 @@ bool g_texDirty = false;  // a slot was refilled since the GUI invalidated
 unsigned g_forgets = 0;   // ForgetCover calls, so a read in flight is dropped
 unsigned g_fills = 0;     // slots read, for CoverFill
 bool g_fellBack = false;  // FetchCoverNow went back to the first set (the background's thread)
-alignas(32) u8 g_stack[16384];
+// The loader thread's stack lives in mem1tail.c (mem1tail.h says why).
+auto& g_stack = riftwii_covers_stack;
 
 // A request not renewed for this long is dropped: the grid asks every frame.
 constexpr unsigned kRequestMs = 200;

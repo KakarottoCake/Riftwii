@@ -35,6 +35,12 @@
  * depending on the DOL's size, is planned separately. */
 #define RIFTWII_HOME_SCAN_STACK_BYTES (256 * 1024)
 #define RIFTWII_MUSIC_STACK_BYTES (32 * 1024)
+/* The cover loader's and the box-art reader's threads (wii/menu/covers.cpp,
+ * wii/menu/boxart.cpp): also never used before main, so they too come after
+ * the scan stack and move it 32 KiB further down (the CTGP-R updater's
+ * menu code, #561, left the line past the stack's start in CI's build). */
+#define RIFTWII_COVERS_STACK_BYTES (16 * 1024)
+#define RIFTWII_BOXART_STACK_BYTES (16 * 1024)
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,6 +49,8 @@ extern "C" {
 extern unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];
 /* wii/menu/wiimenusounds.cpp's music thread. */
 extern unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
+extern unsigned char riftwii_covers_stack[RIFTWII_COVERS_STACK_BYTES];
+extern unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
 
 #ifdef __cplusplus
 }

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "boxart.hpp"
+#include "mem1tail.h"
 
 #include <ogc/cache.h>
 #include <ogc/mutex.h>  // before cond.h, which needs mutex_t
@@ -348,7 +349,8 @@ cond_t g_readIdle = LWP_COND_NULL;  // signalled when a read ends
 bool g_readHold = false;    // BoxReaderHold: no new read until BoxReaderRelease
 bool g_reading = false;     // the card is being read, without the lock
 lwp_t g_reader = LWP_THREAD_NULL;
-alignas(32) u8 g_readerStack[16384];
+// The reader thread's stack lives in mem1tail.c (mem1tail.h says why).
+auto& g_readerStack = riftwii_boxart_stack;
 
 void* ReaderMain(void*) {
     LWP_MutexLock(g_readLock);
