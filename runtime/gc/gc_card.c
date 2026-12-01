@@ -442,7 +442,9 @@ GC_EMUTEST_ENTRY void gc_card_flush(struct gc_rt_context* ctx, struct gc_card* c
         card->seen_activity = card->activity;
         return;
     }
-    while (start < sectors && card->dirty_count != 0) {
+    /* On while anything is counted dirty: a start already at the card's
+     * end still reaches the look from sector 0 below (DeepSeek on #667). */
+    while (card->dirty_count != 0) {
         uint32_t s = start;
         const struct gc_card_run* run;
         uint32_t offset;
@@ -456,7 +458,7 @@ GC_EMUTEST_ENTRY void gc_card_flush(struct gc_rt_context* ctx, struct gc_card* c
             if (bits & (1u << (s & 7u))) break;
             s = bits ? s + 1 : (s | 7u) + 1;
         }
-        if (s == sectors) {
+        if (s >= sectors) {
             /* A forced flush past a write left dirty for a retry: done. */
             if (start != card->dirty_start) return;
             /* Counted dirty, but nothing from dirty_start on: look once more

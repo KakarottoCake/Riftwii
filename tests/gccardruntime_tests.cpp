@@ -278,6 +278,28 @@ static int test_flush_lost_track() {
     dirty[0] = 1;  // sector 0
     gc_card_flush(&context, &card, 1);
     CHECK(sd_writes == writes_before + 1 && written_sector == 5000 && card.dirty_count == 0 && card.flush_error == 0);
+
+    // The start point already at the card's end (where writing the last
+    // sector leaves it), a sector below still dirty: found from sector 0.
+    const std::uint32_t sectors = card.bytes / 512;
+    std::vector<gc_card_run> whole{{0, 7000, sectors}};
+    card.runs = whole.data();
+    card.run_count = 1;
+    card.flush_error = 0;
+    dirty[0] = 1;
+    card.dirty_count = 1;
+    card.dirty_start = sectors;
+    gc_card_flush(&context, &card, 1);
+    CHECK(sd_writes == writes_before + 2 && written_sector == 7000 && card.dirty_count == 0 && card.flush_error == 0);
+
+    // The last sector and a stray one below an over-high start, with one
+    // count too many: both written, then the extra count is said.
+    dirty[0] = 1;
+    dirty[(sectors - 1) >> 3] = static_cast<std::uint8_t>(1u << ((sectors - 1) & 7u));
+    card.dirty_count = 3;
+    card.dirty_start = sectors - 1;
+    gc_card_flush(&context, &card, 1);
+    CHECK(sd_writes == writes_before + 4 && card.dirty_count == 1 && card.flush_error == GC_CARD_FLUSH_LOST);
     return 0;
 }
 
