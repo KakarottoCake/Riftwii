@@ -1776,7 +1776,7 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     const uint8_t* raw = (const uint8_t*)report;
     uint32_t k, bytes, msr;
-    uint8_t game;
+    uint8_t game, asking;
     int empty, ours, present;
     if (!w || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(status) ||
         !pad_in_ram(status + RTGCWII_WPAD_CORE_BYTES - 1u)) {
@@ -1788,6 +1788,7 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     ours = ((w->classic_ours >> chan) & 1u) && w->classic.format[chan] >= RTSRC_FORMAT_CLASSIC_OFFSET;
     present = ((w->classic.present >> chan) & 1u) != 0;
     game = w->classic_game_format[chan];
+    asking = w->classic_game_asking[chan];
     interrupts_restore(msr);
     if (empty) {
         for (k = 0; k < PAD_RAW_DEV; ++k) status[k] = 0;
@@ -1795,14 +1796,17 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
         status[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
         return;
     }
-    if ((!present && !ours) || game > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) {
+    if ((!present && !ours) || game > RTSRC_FORMAT_CLASSIC_OFFSET + 2u || asking > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) {
         pad_replay_wread(chan, status);
         return;
     }
     for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
     pad_replay_wread(chan, report);
     /* The game's format's size: a bare Wii Remote's, a Nunchuk's, or a
-     * Classic Controller's it asked for itself. */
+     * Classic Controller's it asked for itself; the smaller of the one WPAD
+     * last took for it and the one it last asked for (two calls at once may
+     * be taken in either order, CodeRabbit on fork #27). */
+    if (asking < game) game = asking;
     bytes = game < 3u ? RTGCWII_WPAD_CORE_BYTES : game < RTSRC_FORMAT_CLASSIC_OFFSET ? RTGCWII_WPAD_FS_BYTES
                                                                                     : RTSRC_RAW_BYTES;
     /* Never past the end of RAM (a buffer there has at least WPAD's
@@ -1923,6 +1927,7 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
     int classic;
     if (!c->gcwii || chan < 0 || (uint32_t)chan >= RTSRC_PORTS) return format;
     msr = interrupts_off();
+    ((struct rtgcwii*)(uintptr_t)c->gcwii)->classic_game_asking[chan] = (uint8_t)format;
 #ifdef RT_PAD_FORM_GAMECUBE
     classic = ((w->classic.present >> chan) & 1u) && !pad_classic_menu_runs(c, now());
 #else
