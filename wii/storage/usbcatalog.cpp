@@ -2349,6 +2349,14 @@ static std::vector<CiosSlotState> readiness_slots(bool sd_card) {
     return slots;
 }
 
+// The slots' readiness. A slot whose title metadata could not be checked for
+// want of memory is unknown, not absent: with nothing else found that is not
+// Missing, which Home answers with "install d2x cIOS" to a player who has it.
+static CiosReadiness readiness_of(const std::vector<CiosSlotState>& slots) {
+    const CiosReadiness found = cios_readiness(slots.data(), slots.size());
+    return found == CiosReadiness::Missing && g_slot_check_no_memory ? CiosReadiness::Unknown : found;
+}
+
 bool mount_usb_files(std::string& error) {
     if (!g_raw_mounted && !wait_for_usb_drive(5)) {
         error = "no USB drive answered before the menu font was needed";
@@ -2419,11 +2427,11 @@ bool scan_usb_games(ImageCatalog& out, std::string& error) {
             if (!game.gamecube && game.format != UsbImageFormat::Rvz) every_game_reads_sd = false;
         }
         const std::vector<CiosSlotState> slots = readiness_slots(every_game_reads_sd);
-        out.cios = cios_readiness(slots.data(), slots.size());
-        if (out.cios == CiosReadiness::Missing)
-            logf(g_slot_check_no_memory
-                     ? "USB: could not check the cIOS slots: out of memory.\n"
-                     : "USB games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
+        out.cios = readiness_of(slots);
+        if (g_slot_check_no_memory && cios_readiness(slots.data(), slots.size()) == CiosReadiness::Missing)
+            logf("USB: could not check the cIOS slots: out of memory.\n");
+        else if (out.cios == CiosReadiness::Missing)
+            logf("USB games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
     }
     error.clear(); return true;
 }
@@ -2472,11 +2480,11 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     if (!running_in_dolphin()) {
         logf("SD: checking cIOS slots\n");
         const std::vector<CiosSlotState> slots = readiness_slots(true);
-        out.cios = cios_readiness(slots.data(), slots.size());
-        if (out.cios == CiosReadiness::Missing)
-            logf(g_slot_check_no_memory
-                     ? "SD: could not check the cIOS slots: out of memory.\n"
-                     : "SD games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
+        out.cios = readiness_of(slots);
+        if (g_slot_check_no_memory && cios_readiness(slots.data(), slots.size()) == CiosReadiness::Missing)
+            logf("SD: could not check the cIOS slots: out of memory.\n");
+        else if (out.cios == CiosReadiness::Missing)
+            logf("SD games cannot start because no candidate cIOS slot is installed. Install d2x cIOS using the setup guide.\n");
     }
     error.clear(); return true;
 }

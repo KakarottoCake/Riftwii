@@ -81,7 +81,7 @@ SECTIONS {
 		LONG(0x52575244)
 		LONG(__riftwii_mem2rodata_end - __riftwii_mem2rodata_start)
 		KEEP( *(.rodata.__sys_versioninfo) )
-		*(EXCLUDE_FILE(*libasnd.a:*) .rodata EXCLUDE_FILE(*libasnd.a:*) .rodata.* EXCLUDE_FILE(*libasnd.a:*) .gnu.linkonce.r.*)
+		*(EXCLUDE_FILE(*libasnd.a:* ios_reload.o) .rodata EXCLUDE_FILE(*libasnd.a:* ios_reload.o) .rodata.* EXCLUDE_FILE(*libasnd.a:* ios_reload.o) .gnu.linkonce.r.*)
 		. = ALIGN(32);
 		__riftwii_mem2rodata_end = .;
 	} :mem2rodata
@@ -114,8 +114,8 @@ SECTIONS {
 		LONG(0x52575458)
 		LONG(__riftwii_mem2text_end - __riftwii_mem2text_start)
 		/* Also in MEM1: what runs while the new IOS starts and MEM2 reads back
-		 * as zeros (wii/launch/ios_reload.cpp, wait_for_new_ios): that file,
-		 * libogc's __ES_Reset and udelay, and libgcc's 64-bit divides. */
+		 * as zeros (wii/launch/ios_reload.cpp, wait_for_new_ios): that file (code,
+		 * .bss and read-only data), libogc's __ES_Reset and udelay, and libgcc's 64-bit divides. */
 		/* EXCLUDE_FILE holds for the one pattern after it, hence three. */
 		*(EXCLUDE_FILE(*libogc.a:early_init.o *libogc.a:cache.o *libogc.a:*_asm.o *libogc.a:exception.o *libogc.a:interrupt.o *libogc.a:thread.o *libogc.a:system.o *libc.a:libc_a-memset.o *crtbegin.o *crtend.o restart.o ios_reload.o *libogc.a:es.o *libogc.a:timesupp.o *libgcc.a:_udivdi3.o *libgcc.a:_umoddi3.o *libgcc.a:_udivmoddi4.o) .text
 		  EXCLUDE_FILE(*libogc.a:early_init.o *libogc.a:cache.o *libogc.a:*_asm.o *libogc.a:exception.o *libogc.a:interrupt.o *libogc.a:thread.o *libogc.a:system.o *libc.a:libc_a-memset.o *crtbegin.o *crtend.o restart.o ios_reload.o *libogc.a:es.o *libogc.a:timesupp.o *libgcc.a:_udivdi3.o *libgcc.a:_umoddi3.o *libgcc.a:_udivmoddi4.o) .text.*

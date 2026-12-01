@@ -417,6 +417,26 @@ void test_keeps_clear_of() {
     EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0x28000000, 0x00000000, 0x4A000000, 0x80000000, 0xE0000000,
                             0x00000000, 0x14000010, 0x00000001})));
     EXPECT_TRUE(clear(gct({0xE0000000, 0x00009080, 0x4A000000, 0x80000000, 0x14000010, 0x00000001})));
+    // After an E2 with the else bit the next 4A may be skipped: the pointer
+    // set to MEM2 first stays possible (a plain E2 ends the conditions).
+    EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0xE2100000, 0x00000000, 0x4A000000, 0x80000000, 0x54000000,
+                            0x00000000})));
+    EXPECT_TRUE(clear(gct({0xE0000000, 0x00009080, 0xE2000000, 0x00000000, 0x4A000000, 0x80000000, 0x54000000,
+                           0x00000000})));
+    // The CC switch is off on some passes: its codes are conditional too.
+    EXPECT_FALSE(clear(gct({0xE0000000, 0x00009080, 0xCC000000, 0x00000000, 0x4A000000, 0x80000000, 0x54000000,
+                            0x00000000})));
+    // 5A is 4A with the pointer added: 0x80000000 + 0x10800000 is loader MEM2;
+    // adding nothing leaves the pointer where it was; 52 adds to the base.
+    EXPECT_FALSE(clear(gct({0x5A010000, 0x10800000, 0x54000000, 0x00000000})));
+    EXPECT_TRUE(clear(gct({0x5A010000, 0x00000000, 0x54000000, 0x00000000})));
+    EXPECT_FALSE(clear(gct({0x4A010000, 0x10800000, 0x54000000, 0x00000000})));
+    EXPECT_FALSE(clear(gct({0x52010000, 0x10800000, 0x04800000, 0x00000000})));
+    EXPECT_FALSE(clear(gct({0x4A110000, 0x10000000, 0x4A110000, 0x00800000, 0x54000000, 0x00000000})));
+    // A set into the safe range stays safe, and a 32-bit sum wraps as the handler's does
+    // (0x80000000 + 0x90000000 is 0x10000000).
+    EXPECT_TRUE(clear(gct({0x5A010000, 0x00001000, 0x54000000, 0x00000000})));
+    EXPECT_TRUE(clear(gct({0x4A010000, 0x90000000, 0x54000000, 0x00000000})));
 }
 
 }  // namespace

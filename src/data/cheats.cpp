@@ -925,6 +925,8 @@ bool gct_keeps_clear_of(const std::vector<std::uint8_t>& gct,
         const bool known = through_po ? po_known : ba_known;
         const std::vector<std::uint64_t>& bases = through_po ? pos : bas;
         const std::uint32_t plain = type < 0x40 ? (type & ~0x10u) : type;
+        // 50 to 5E are 40 to 4E with the pointer for the register Y adds.
+        const std::uint32_t form = type >= 0x50 && type <= 0x5E ? type - 0x10 : type;
         bool writes = true;
         bool word = false;  // written as a word, aligned down as the handler does
         std::uint64_t bytes = 0;
@@ -977,31 +979,59 @@ bool gct_keeps_clear_of(const std::vector<std::uint8_t>& gct,
             // The ends run whatever the conditions were (an E2 may end only
             // some of them). A nonzero top half sets the base, a nonzero low
             // half the pointer.
-            const bool still = conditional && type == 0xE2;
+            // An E2 with the else bit (0x00100000) turns the execution status
+            // over: the codes after it run only where the condition before
+            // it failed, so they are as conditional as the ones before it.
+            const bool else_bit = type == 0xE2 && (first & 0x00100000u) != 0;
+            const bool still = (conditional && type == 0xE2) || else_bit;
             conditional = false;
             if ((value >> 16) != 0) assign(bas, ba_known, value & 0xFFFF0000u, true);
             if ((value & 0xFFFFu) != 0) assign(pos, po_known, (value & 0xFFFFu) << 16, true);
             conditional = still;
-        } else if (type == 0x42 || type == 0x4A) {
-            // 42 sets the base, 4A the pointer; to the value when nothing is
-            // added to it (the first word's low bits all zero), else to a
-            // sum this doesn't follow.
-            const bool plain_set = (first & 0x00FFFFFFu) == 0;
-            if (type == 0x42) {
-                assign(bas, ba_known, value, plain_set);
+        } else if (form == 0x42 || form == 0x4A) {
+            // 42 sets the base, 4A the pointer (52 and 5A the same with the
+            // pointer for the register Y adds): to the value, plus the base
+            // or pointer for Y (bit 16), then added to what it sets for T
+            // (bit 20), cut to 32 bits as the handler's adds are. A Gecko
+            // register (Z, bit 12) isn't followed.
+            const bool sets_base = form == 0x42;
+            std::vector<std::uint64_t>& target = sets_base ? bas : pos;
+            bool& target_known = sets_base ? ba_known : po_known;
+            const bool add_register = (first & 0x00010000u) != 0;
+            const bool add_to_target = (first & 0x00100000u) != 0;
+            const bool uses_gecko_register = (first & 0x00001000u) != 0;
+            const bool register_known = (type & 0x10) != 0 ? po_known : ba_known;
+            if (uses_gecko_register || (add_register && !register_known) || (add_to_target && !target_known)) {
+                target_known = false;
             } else {
-                assign(pos, po_known, value, plain_set);
+                std::vector<std::uint64_t> added{0}, existing{0};
+                if (add_register) {
+                    added = (type & 0x10) != 0 ? pos : bas;
+                    if ((type & 0x10) == 0)
+                        for (std::uint64_t& v : added) v &= 0xFE000000u;
+                }
+                if (add_to_target) existing = target;
+                std::vector<std::uint64_t> results;
+                for (std::uint64_t a : added)
+                    for (std::uint64_t e : existing) results.push_back(static_cast<std::uint32_t>(value + a + e));
+                if (results.size() > 1024) return false;  // not followed that far
+                if (!conditional) {
+                    target = results;
+                    target_known = true;
+                } else if (target_known) {
+                    target.insert(target.end(), results.begin(), results.end());
+                }
             }
-        } else if (type == 0x40 || type == 0x46) {
+        } else if (form == 0x40 || form == 0x46) {
             ba_known = false;
-        } else if (type == 0x48 || type == 0x4E || type == 0xF6) {
+        } else if (form == 0x48 || form == 0x4E || type == 0xF6) {
             // F6 points the pointer at what its search found.
             po_known = false;
         }
         // Conditions the handler may skip the codes after (the 20s and 30s,
-        // A0 to AE, CE and DE).
+        // A0 to AE, CC (the switch is off on some passes), CE and DE).
         if (plain >= 0x20 && plain <= 0x2E) conditional = true;
-        if ((type >= 0xA0 && type <= 0xAE) || type == 0xCE || type == 0xDE) conditional = true;
+        if ((type >= 0xA0 && type <= 0xAE) || type == 0xCC || type == 0xCE || type == 0xDE) conditional = true;
         at += (1 + extra) * 8;
     }
     return at == end;
