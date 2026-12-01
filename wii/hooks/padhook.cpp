@@ -2880,10 +2880,15 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // The arena's bound as the pack's writes leave it, in their order.
         return pack_exposes_pad_arena(patches, at.place, at.code_base, at.new_arena2_lo, loaded);
     };
-    const auto clash_reason = [](const MemoryPatch& p) {
+    // The patch in the log: a search patch's offset isn't where it writes,
+    // so it's named by what it is (CodeRabbit on #669).
+    const auto clash_reason = [](const MemoryPatch& p, const char* what) {
         char buf[128];
-        std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
-                      static_cast<unsigned>(memory_patch_target(p)));
+        if (p.search)
+            std::snprintf(buf, sizeof(buf), "a pack's search patch may write %s", what);
+        else
+            std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x writes %s",
+                          static_cast<unsigned>(memory_patch_target(p)), what);
         return std::string(buf);
     };
     // The layouts it can take, best first: with the Reset's request block,
@@ -2937,18 +2942,16 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         }
         if (const MemoryPatch* clash = patch_on(at, c.in.state_bytes)) {
             if (first_clash == nullptr) first_clash = clash;
-            char buf[112];
-            std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x is where it would go",
-                          static_cast<unsigned>(memory_patch_target(*clash)));
-            if (c.in.place == PadPlace::Mem2 && mem2_why.empty()) mem2_why = buf;
-            if (c.with_block) block_why = buf;
+            const std::string reason = clash_reason(*clash, "where it would go");
+            if (c.in.place == PadPlace::Mem2 && mem2_why.empty()) mem2_why = reason;
+            if (c.with_block) block_why = reason;
             continue;
         }
         placed = at;
         chosen = static_cast<int>(i);
     }
     if (chosen < 0) {
-        why = first_clash != nullptr ? clash_reason(*first_clash) : first_why;
+        why = first_clash != nullptr ? clash_reason(*first_clash, "the memory it needs") : first_why;
         close_pad_handles(out);
         return false;
     }
