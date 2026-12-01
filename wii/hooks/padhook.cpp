@@ -3028,6 +3028,27 @@ void log_pad_diagnostics(std::uint32_t code_base, std::uint32_t print_entry) {
     DCFlushRange(ctx, RT_PAD_CONTEXT_BASE_BYTES);  // its words are in either blob's context
 }
 
+unsigned keep_mem2_setups(const PadHook& hook) {
+    if (!hook.active) return 0;
+    unsigned kept = 0;
+    for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        // The set-up as installed: the planned window with the rewrite over it.
+        std::uint32_t want[riftwii::Mem2CodeSite::kWindowWords];
+        for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) want[i] = site.window[i];
+        const unsigned first = (site.at - site.window_at) / 4;
+        for (unsigned i = 0; i < site.words && first + i < riftwii::Mem2CodeSite::kWindowWords; ++i)
+            want[first + i] = site.patched[i];
+        auto* now = reinterpret_cast<std::uint32_t*>(site.window_at);
+        bool same = true;
+        for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) same = same && now[i] == want[i];
+        if (same) continue;
+        store_words(site.window_at, want, riftwii::Mem2CodeSite::kWindowWords);
+        sync_code(site.window_at, riftwii::Mem2CodeSite::kWindowWords * 4);
+        ++kept;
+    }
+    return kept;
+}
+
 bool install_pad_hook(PadHook& hook, std::string& why) {
     if (!hook.active) return false;
     // A PADRead from the packs' memory patches was chosen from a preview

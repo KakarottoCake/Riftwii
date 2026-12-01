@@ -3743,7 +3743,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     place_vsd_hook(vsd);  // to the bottom of the MEM2 arena, as the runtime's data above
     dolboot_system_call_vector();  // what the system software leaves for a game (channel/common/dolboot.h)
     if (options.ctgpr) start_ctgp_memory_map(*options.ctgpr);
-    if (codes_first && !debug_off("prerun")) run_codes_before_game();
+    if (codes_first && !debug_off("prerun")) {
+        run_codes_before_game();
+        keep_mem2_setups(extras.pad);  // the adapter's hooks need MEM2 mapped for code
+    }
     if (!late.empty()) {
         // The start file's parts over this loader: the stub, its table and
         // their bytes go just below the game's arena top (the game's heap,
@@ -5511,7 +5514,10 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     store32(0x800000F4, bi2_address);
     DCFlushRange(reinterpret_cast<void*>(0x800000E0), 32);
     dolboot_system_call_vector();
-    if (codes_first && !debug_off("prerun")) run_codes_before_game();
+    if (codes_first && !debug_off("prerun")) {
+        run_codes_before_game();
+        keep_mem2_setups(extras.pad);  // the adapter's hooks need MEM2 mapped for code
+    }
     reinterpret_cast<void (*)()>(dol.entry)();
     error = "the game's entry point returned";
     return false;

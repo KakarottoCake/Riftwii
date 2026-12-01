@@ -377,6 +377,13 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
 // After the patches and the cheats, just before the handover.
 bool install_pad_hook(PadHook& hook, std::string& why);
 
+// After the codes' run before the game starts (run_codes_before_game), which
+// comes after install_pad_hook's check: a code that changed a MEM2 set-up the
+// hooks rely on gets it back as installed, or the game's first hooked call
+// would fault (CodeRabbit on fork #28). Libogc is shut down by then, so
+// nothing is logged; returns how many set-ups were put back.
+unsigned keep_mem2_setups(const PadHook& hook);
+
 // After Return to RiftWii has been patched in for the channel (the Reset
 // leaves through the game's OSReturnToMenu, which starts it): turns the
 // Reset on, in the words install_pad_hook left off. False when the hook
