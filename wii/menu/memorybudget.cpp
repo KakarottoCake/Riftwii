@@ -155,7 +155,12 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
             b.add(tr("screenshots"), blob_bytes<rt_shot_header>(riftwii_shot_bin), align(sizeof(rt_shot_state)));
         // In MEM2 the code goes with its state, only its jumps at the MEM1
         // arena's top (wii/hooks/padhook.cpp); on the MEM1 fallback the code
-        // is below that top, as before.
+        // is below that top, as before. The figure assumes MEM2 wherever
+        // choose_pad_place picks it: the launch can still fall back to MEM1
+        // for a game whose MEM2 set-up isn't in a known shape (none of the 52
+        // dumped games) or a pack that patches that set-up, which only the
+        // launch's scan of the game's code can tell, and the menu doesn't
+        // read the game's code (CodeRabbit on #670).
         const std::uint32_t code = pad_build_bytes(gc_controllers);
         const std::uint32_t state = align(sizeof(gcad_hub)) + (standin ? align(sizeof(rtgcwii)) : 0);
         if ((adapter || standin) && pad_place == PadPlace::Mem2)
