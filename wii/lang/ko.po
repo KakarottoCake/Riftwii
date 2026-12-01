@@ -5597,3 +5597,18 @@ msgstr "레이아웃과 순서"
 
 msgid "Home order: {1}"
 msgstr "홈 정렬 순서: {1}"
+
+msgid "A game couldn't use its memory card"
+msgstr "메모리 카드를 사용하지 못한 게임이 있습니다"
+
+msgid "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed."
+msgstr "지난번 {1} 플레이 중 RiftWii가 메모리 카드를 연결하지 못해 불러오거나 저장할 수 없었습니다. 카드의 세이브는 그대로 있습니다. 문제를 해결할 수 있도록 설정 > 도움말에서 신고해 주세요."
+
+msgid "This game can't use its memory card yet"
+msgstr "이 게임은 아직 메모리 카드를 사용할 수 없습니다"
+
+msgid "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe."
+msgstr "지난번 RiftWii가 {1}에 메모리 카드를 연결하지 못해 게임에서 저장할 수 없었습니다. 기존 세이브는 그대로 있습니다."
+
+msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
+msgstr "지난번에 SD 카드의 메모리 카드로 플레이할 때 RiftWii가 카드를 연결하지 못했습니다. 세이브는 그대로 있습니다. 문제를 신고해 주세요."
