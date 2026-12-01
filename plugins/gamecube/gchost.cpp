@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gchost.hpp"
+#include "riftwii/checkedalloc.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -128,7 +129,7 @@ void logf(const char* format, ...) {
 
 void LogClose() { plugin::host().log_close(); }
 
-bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& error) {
+bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& error, std::uint32_t max_pieces) {
     out = Fat32File{};
     // Most files are in a few pieces; a scattered one is asked again with
     // room for all of them.
@@ -143,11 +144,22 @@ bool resolve_sd_file(const std::string& sd_path, Fat32File& out, std::string& er
             error = reason;
             return false;
         }
-        if (count <= room) break;
-        pieces.resize(count);
+        if (count > max_pieces) {
+            error = "the file is in too many pieces";
+            return false;
+        }
+        if (count <= room || attempt == 1) break;
+        if (!try_resize(pieces, count)) {
+            error = "there is not enough memory to read the file's pieces";
+            return false;
+        }
     }
     if (count > pieces.size()) {
         error = "its pieces on the card changed while they were read";
+        return false;
+    }
+    if (!try_reserve(out.fragments, count)) {
+        error = "there is not enough memory to read the file's pieces";
         return false;
     }
     out.entry.size = static_cast<std::uint32_t>(file_bytes);

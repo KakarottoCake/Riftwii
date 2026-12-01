@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/gcrequest.hpp"
+#include "gc_card.h"
 #include "rthid.h"
 #include "rtpadcal.h"
 
@@ -210,10 +211,14 @@ bool gc_request_check(const rwp_gc_launch* request, std::uint32_t bytes, std::ui
     }
     if (request->external_card != nullptr) {
         const std::uint32_t bytes = request->external_card_bytes;
-        if (real_slot_a || bytes < (512u << 10) || bytes > (16u << 20) || (bytes & (bytes - 1u)) != 0 ||
-            request->card_fragment_count == 0 || request->card_fragment_count > 32 || !request->card_fragments ||
+        if (real_slot_a || bytes < (512u << 10) || bytes > GC_CARD_MAX_BYTES || (bytes & (bytes - 1u)) != 0 ||
+            request->card_fragment_count == 0 || !request->card_fragments ||
             (request->card_on_usb && request->usb_fd < 0)) {
             why = "the external memory card request is not whole";
+            return false;
+        }
+        if (request->card_fragment_count > GC_CARD_MAX_RUNS) {
+            why = "the external memory card file is in too many pieces";
             return false;
         }
         std::uint64_t sectors = 0;
@@ -225,7 +230,11 @@ bool gc_request_check(const rwp_gc_launch* request, std::uint32_t bytes, std::ui
             }
             sectors += part.sector_count;
         }
-        if (sectors != bytes / 512u) {
+        if (sectors < bytes / 512u) {
+            why = "the external memory card file's sector list is too short";
+            return false;
+        }
+        if (sectors > bytes / 512u) {
             why = "the external memory card extents do not cover its bytes";
             return false;
         }
