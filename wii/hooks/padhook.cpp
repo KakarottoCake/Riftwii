@@ -3639,6 +3639,17 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     for (int& record : site_record) record = -1;
     for (const Site& s : sites) {
         if (s.function == 0) continue;
+        // The GameCube controller choice: where the game's WPADRead was found
+        // but its hook didn't go in (WPADRead's site comes first), the
+        // Classic Controller's data format is never asked for either, so a
+        // game that reads WPAD itself never gets its larger report there
+        // (CodeRabbit on fork #27); the Classic Controllers stay the game's
+        // own (no WPADSetDataFormat hook: none of them read, below).
+        if (&s == &format_site && hook.standin_gamecube && hook.wpad_read != 0 && !wpad_read_in) {
+            logf("GameCube adapter: WPADSetDataFormat isn't hooked, as the game's WPADRead isn't; Classic Controllers "
+                 "stay the game's own\n");
+            continue;
+        }
         std::uint32_t target = hook.code_base + s.hook;
         if (hook.veneer != 0) {
             // The blob is in MEM2, out of a branch's reach: the function

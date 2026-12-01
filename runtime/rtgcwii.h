@@ -123,6 +123,11 @@ struct rtgcwii {
      * (0, WPAD's first, until it asks): the GameCube controller choice's
      * WPADRead hands the game no more than its size (pad_classic_wread). */
     uint8_t classic_game_format[4];
+    /* And the one its latest WPADSetDataFormat call asked for, noted as the
+     * call starts (pad_on_format_ask): two calls at once may be taken in
+     * either order, so that read copies no more than the smaller of the two
+     * (CodeRabbit on fork #27). */
+    uint8_t classic_game_asking[4];
     uint8_t classic_kpad_status[240];
 };
 
