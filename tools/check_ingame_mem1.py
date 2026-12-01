@@ -73,8 +73,8 @@ CAPS = {
     # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
     # Wii Remote choices' four, and with their own WPADRead hook (no report
     # larger than the game's format: CodeRabbit on fork #27).
-    "padgc": 47 * KIB,   # 46,400
-    "padagc": 35 * KIB,  # 34,336
+    "padgc": 47 * KIB,   # 46,464
+    "padagc": 35 * KIB,  # 34,400
 }
 
 # The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,

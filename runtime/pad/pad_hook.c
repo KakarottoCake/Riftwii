@@ -1764,23 +1764,29 @@ int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_
  * format's first 42 bytes, the device a Wii Remote (as WPADProbe shows it,
  * pad_classic_probe), the Classic Controller's HOME as the Wii Remote's,
  * the rest of its format's bytes 0. A channel the game is shown nothing on
- * (pad_classic_hidden) reads as empty. Anywhere else (a format the game
- * asked for itself, no Classic Controller) the original runs as it is. */
+ * (pad_classic_hidden) reads as empty. Wherever a Classic Controller is,
+ * the report goes through RiftWii's buffer, and no more than the game's
+ * format's size reaches the game, even when the format the game asked for
+ * itself stands: RiftWii may switch it between this look and WPAD's copy
+ * (CodeRabbit CLI). Only a channel with no Classic Controller (or one in a
+ * later device's format the game asked for) has the original run as it
+ * is. */
 void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
     uint32_t report[(RTSRC_RAW_BYTES + 3u) / 4u + 8u];  /* room for any of WPAD's statuses */
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     const uint8_t* raw = (const uint8_t*)report;
     uint32_t k, bytes, msr;
     uint8_t game;
-    int empty, ours;
+    int empty, ours, present;
     if (!w || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(status) ||
-        !pad_in_ram(status + RTGCWII_WPAD_FS_BYTES - 1u)) {
+        !pad_in_ram(status + RTSRC_RAW_BYTES - 1u)) {
         pad_replay_wread(chan, status);
         return;
     }
     msr = interrupts_off();
     empty = pad_classic_hidden(c, w, (uint32_t)chan) && !pad_classic_own_read(w);
     ours = ((w->classic_ours >> chan) & 1u) && w->classic.format[chan] >= RTSRC_FORMAT_CLASSIC_OFFSET;
+    present = ((w->classic.present >> chan) & 1u) != 0;
     game = w->classic_game_format[chan];
     interrupts_restore(msr);
     if (empty) {
@@ -1789,13 +1795,20 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
         status[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
         return;
     }
-    if (!ours) {
+    if ((!present && !ours) || game > RTSRC_FORMAT_CLASSIC_OFFSET + 2u) {
         pad_replay_wread(chan, status);
         return;
     }
     for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
     pad_replay_wread(chan, report);
-    bytes = game >= 3u && game <= 5u ? RTGCWII_WPAD_FS_BYTES : RTGCWII_WPAD_CORE_BYTES;
+    /* The game's format's size: a bare Wii Remote's, a Nunchuk's, or a
+     * Classic Controller's it asked for itself. */
+    bytes = game < 3u ? RTGCWII_WPAD_CORE_BYTES : game < RTSRC_FORMAT_CLASSIC_OFFSET ? RTGCWII_WPAD_FS_BYTES
+                                                                                    : RTSRC_RAW_BYTES;
+    if (!ours) {
+        for (k = 0; k < bytes; ++k) status[k] = raw[k];
+        return;
+    }
     for (k = 0; k < bytes; ++k) status[k] = k < RTGCWII_WPAD_CORE_BYTES ? raw[k] : 0u;
     if (raw[PAD_RAW_DEV] == PAD_DEV_CLASSIC) {
         status[PAD_RAW_DEV] = PAD_DEV_CORE;
