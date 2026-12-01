@@ -235,40 +235,94 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
     return true;
 }
 
-bool patch_exposes_pad_arena(const MemoryPatch& p, PadPlace place, std::uint32_t pad_lo, std::uint32_t pad_hi,
-                             const std::vector<MemoryRegion>& loaded) {
-    if (p.ocarina || p.value.empty()) return false;
+const MemoryPatch* pack_exposes_pad_arena(const std::vector<MemoryPatch>& patches, PadPlace place,
+                                          std::uint32_t pad_lo, std::uint32_t pad_hi,
+                                          const std::vector<MemoryRegion>& loaded) {
     const bool at_top = place == PadPlace::Mem2Top;
     const std::uint32_t word_at = at_top ? kMem2ArenaEndWord : kMem2ArenaStartWord;
     const std::uint64_t word_end = std::uint64_t{word_at} + 4;
-    if (p.search) {
-        // Its pattern (`original`) is looked for whole inside one region of
-        // the game's loaded image, and its replacement starts at the match,
-        // so from a region the writes reach at most the last place the
-        // pattern fits plus the replacement's length (CodeRabbit CLI on
-        // #669).
+    // At MEM2's top the arena must still end below the pad code; elsewhere
+    // it must still start past its state.
+    const auto exposes = [&](std::uint32_t value) { return at_top ? value > pad_lo : value < pad_hi; };
+    // Its pattern (`original`) is looked for whole inside one region of the
+    // game's loaded image, and its replacement starts at the match, so from
+    // a region the writes reach at most the last place the pattern fits plus
+    // the replacement's length (CodeRabbit CLI on #669).
+    const auto search_reaches = [&](const MemoryPatch& p) {
         for (const MemoryRegion& r : loaded) {
             if (p.original.size() > r.length) continue;
             const std::uint64_t reach = std::uint64_t{r.address} + r.length - p.original.size() + p.value.size();
             if (r.address < word_end && reach > word_at) return true;
         }
         return false;
-    }
-    if (!p.has_offset) return false;
-    const std::uint64_t start = memory_patch_target(p);
-    const std::uint64_t end = start + p.value.size();
-    if (end <= word_at || start >= word_end) return false;
-    if (start > word_at || end < word_end) return true;
-    const std::size_t k = static_cast<std::size_t>(word_at - start);
-    const auto word = [k](const std::vector<std::uint8_t>& bytes) {
-        return (std::uint32_t{bytes[k]} << 24) | (std::uint32_t{bytes[k + 1]} << 16) |
-               (std::uint32_t{bytes[k + 2]} << 8) | bytes[k + 3];
     };
-    // At MEM2's top the arena must still end below the pad code; elsewhere
-    // it must still start past its state.
-    const auto exposes = [&](std::uint32_t value) { return at_top ? value > pad_lo : value < pad_hi; };
-    if (p.original.size() == p.value.size() && exposes(word(p.original))) return false;
-    return exposes(word(p.value));
+    // What the word may hold so far: RiftWii's own value to start with
+    // (never exposing, its exact number not needed), then a known value, or
+    // anything once a write can't be settled.
+    bool known = false;
+    std::uint32_t exact = 0;
+    bool may_expose = false;
+    const MemoryPatch* culprit = nullptr;
+    const auto may_leave = [&](const MemoryPatch& p, std::uint32_t value) {
+        // The write may or may not go in: the word holds either.
+        known = false;
+        if (exposes(value)) {
+            may_expose = true;
+            culprit = &p;
+        }
+    };
+    const auto unknown = [&](const MemoryPatch& p) {
+        known = false;
+        may_expose = true;
+        culprit = &p;
+    };
+    for (const MemoryPatch& p : patches) {
+        if (p.ocarina || p.value.empty()) continue;
+        if (p.search) {
+            if (search_reaches(p)) unknown(p);
+            continue;
+        }
+        if (!p.has_offset) continue;
+        const std::uint64_t start = memory_patch_target(p);
+        const std::uint64_t end = start + p.value.size();
+        if (end <= word_at || start >= word_end) continue;
+        if (start > word_at || end < word_end) {
+            unknown(p);
+            continue;
+        }
+        const std::size_t k = static_cast<std::size_t>(word_at - start);
+        const auto word = [k](const std::vector<std::uint8_t>& bytes) {
+            return (std::uint32_t{bytes[k]} << 24) | (std::uint32_t{bytes[k + 1]} << 16) |
+                   (std::uint32_t{bytes[k + 2]} << 8) | bytes[k + 3];
+        };
+        const std::uint32_t value = word(p.value);
+        if (p.original.empty()) {
+            known = true;
+            exact = value;
+            may_expose = exposes(value);
+            culprit = may_expose ? &p : nullptr;
+            continue;
+        }
+        // A guard that doesn't read the word can't be settled here.
+        if (p.original.size() < k + 4) {
+            may_leave(p, value);
+            continue;
+        }
+        const std::uint32_t original = word(p.original);
+        const bool can_match = known ? original == exact : (may_expose || !exposes(original));
+        if (!can_match) continue;
+        // Sure to go in only where the guard reads nothing but the word and
+        // the word's value is known.
+        const bool sure = known && p.original.size() == 4 && p.value.size() == 4;
+        if (sure) {
+            exact = value;
+            may_expose = exposes(value);
+            culprit = may_expose ? &p : nullptr;
+        } else {
+            may_leave(p, value);
+        }
+    }
+    return may_expose ? culprit : nullptr;
 }
 
 }  // namespace riftwii
