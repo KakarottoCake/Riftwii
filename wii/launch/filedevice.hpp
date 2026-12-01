@@ -8,7 +8,6 @@ namespace riftwii::wii {
 
 enum class FileDeviceOffReason {
     None,
-    NoRuntime,
     PackExecutable,
     CodeBuild,
     CardOpen,
