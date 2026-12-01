@@ -108,6 +108,7 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
     }
     if (runs && data_only) {
         out.verdict = Mem2Code::Unknown;  // two SDKs' set-ups in one game: not a shape this knows
+        out.mixed = true;
         out.sites.clear();
     } else if (runs) {
         out.verdict = Mem2Code::Runs;

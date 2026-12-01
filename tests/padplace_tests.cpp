@@ -301,6 +301,9 @@ static void test_mem2_code_scan() {
     scan = scan_mem2_code(mixed.text());
     EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
     EXPECT_EQ(scan.sites.size(), 0u);
+    // Said as such, so MEM2's top can refuse it (CodeRabbit on fork #28).
+    EXPECT_TRUE(scan.mixed);
+    EXPECT_EQ(scan.odd_at, 0u);
 
     // A DBAT4L write in another shape (here IBAT4 left alone): unknown, and where.
     Code odd;

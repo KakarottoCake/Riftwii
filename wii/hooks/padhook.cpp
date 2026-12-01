@@ -2627,10 +2627,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         Mem2CodeScan scan = scan_mem2_code(text);
         char reason[160] = "";
         // A pack's patch on a set-up (one that maps MEM2 for code already
-        // too: it could turn that off; CodeRabbit CLI). At MEM2's top
-        // (code builds, Resident Evil 4) such a game is left as before.
-        const bool check_sites = scan.verdict == Mem2Code::DataOnly ||
-                                 (scan.verdict == Mem2Code::Runs && out.place == PadPlace::Mem2);
+        // too: it could turn that off; CodeRabbit CLI), in either place: at
+        // MEM2's top too, where a game whose set-ups can't be vouched for
+        // gets no adapter (CodeRabbit on fork #28).
+        const bool check_sites = scan.verdict == Mem2Code::DataOnly || scan.verdict == Mem2Code::Runs;
         if (check_sites && scan.sites.size() > Mem2Keep::kMax) {
             // More than are kept for after the codes' run (mem2_keep_of).
             std::snprintf(reason, sizeof(reason), "the game has %u MEM2 set-ups, more than RiftWii follows (%u)",
@@ -2688,6 +2688,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             }
         } else if (scan.verdict == Mem2Code::Unknown && scan.no_memory) {
             std::snprintf(reason, sizeof(reason), "no memory to list the game's MEM2 set-ups");
+        } else if (scan.verdict == Mem2Code::Unknown && scan.mixed) {
+            std::snprintf(reason, sizeof(reason),
+                          "the game has MEM2 set-ups of both SDKs' shapes, so MEM2 can't be counted on for its code");
         } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0) {
             std::snprintf(reason, sizeof(reason),
                           "the game's MEM2 set-up at 0x%08x isn't in a shape RiftWii knows, so it may keep MEM2 "
@@ -2709,9 +2712,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             why = std::string("no room for its code: the game keeps MEM2 for data only, and ") + reason;
             close_pad_handles(out);
             return false;
-        } else if (scan.no_memory) {
-            // At MEM2's top, where there's no MEM1 to fall back to: the
-            // set-ups that might need rewriting weren't kept (CodeRabbit CLI).
+        } else if (check_sites || scan.no_memory || scan.mixed) {
+            // At MEM2's top, where there's no MEM1 to fall back to: a pack's
+            // patch on a set-up that maps MEM2 for code (CodeRabbit on fork
+            // #28), set-ups that might need rewriting but weren't kept
+            // (CodeRabbit CLI), or both SDKs' shapes in one game.
             why = std::string("no room for its code: ") + reason;
             close_pad_handles(out);
             return false;
