@@ -54,12 +54,11 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
             const int low = mtspr_from(word_at(r, k), kDbat4l);
             if (low < 0) continue;
             // A set-up cut off by the range's start or end isn't one this
-            // knows (CodeRabbit CLI).
+            // knows (CodeRabbit CLI). The scan goes on past it, to say
+            // whether a data-only one is there too (CodeRabbit on #669).
             if (k == 0 || k + 5 >= count) {
-                out.verdict = Mem2Code::Unknown;
-                out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
-                out.sites.clear();
-                return out;
+                if (out.odd_at == 0) out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
+                continue;
             }
             // DBAT4: upper cleared (rZ), lower (rL), upper (rU), then isync.
             const int zero = mtspr_from(word_at(r, k - 1), kDbat4u);
@@ -91,22 +90,29 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
                 site.patched[0] = mtspr(kIbat4l, static_cast<unsigned>(low));
                 site.patched[1] = mtspr(kIbat4u, static_cast<unsigned>(upper));
             } else {
-                out.verdict = Mem2Code::Unknown;
-                out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
-                out.sites.clear();
-                return out;
+                if (out.odd_at == 0) out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
+                continue;
             }
             // A list the memory can't hold leaves MEM2 unknown, not passed
             // over (AGENTS.md's rule; CodeRabbit on fork #28).
             if (!try_push_back(out.sites, site)) {
                 out.verdict = Mem2Code::Unknown;
                 out.no_memory = true;
+                out.data_only_seen = data_only;
+                out.odd_at = 0;
                 out.sites.clear();
                 return out;
             }
         }
     }
-    if (runs && data_only) {
+    if (out.odd_at != 0) {
+        // A set-up in neither shape: unknown, with or without a data-only
+        // one beside it, which MEM2's top then can't run beside (CodeRabbit
+        // on #669).
+        out.verdict = Mem2Code::Unknown;
+        out.data_only_seen = data_only;
+        out.sites.clear();
+    } else if (runs && data_only) {
         out.verdict = Mem2Code::Unknown;  // two SDKs' set-ups in one game: not a shape this knows
         out.mixed = true;
         out.sites.clear();
@@ -160,7 +166,13 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
         const std::uint64_t bytes = static_cast<std::uint64_t>(code) + state;
         const std::uint32_t base = in.arena2_end >= bytes ? (in.arena2_end - static_cast<std::uint32_t>(bytes)) & ~31u : 0;
         const bool above_loader = in.loader_mem2_hi == 0 || base >= in.loader_mem2_hi;
-        if (in.low_veneers == 0 || in.arena2_end < bytes || base < align_up(in.arena2_lo) || !above_loader) {
+        if (in.low_veneers == 0) {
+            // Not a matter of room: the planner had no low-memory place for
+            // the jumps (CodeRabbit on #669).
+            why = "no place in low memory for its jumps";
+            return false;
+        }
+        if (in.arena2_end < bytes || base < align_up(in.arena2_lo) || !above_loader) {
             why = "no room in the MEM2 arena (" + hex(in.arena2_lo) + "-" + hex(in.arena2_end) +
                   ", this loader's memory ends at " + hex(in.loader_mem2_hi) + ")";
             return false;

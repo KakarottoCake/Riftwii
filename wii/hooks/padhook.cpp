@@ -2691,6 +2691,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         } else if (scan.verdict == Mem2Code::Unknown && scan.mixed) {
             std::snprintf(reason, sizeof(reason),
                           "the game has MEM2 set-ups of both SDKs' shapes, so MEM2 can't be counted on for its code");
+        } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0 && scan.data_only_seen) {
+            std::snprintf(reason, sizeof(reason),
+                          "the game keeps MEM2 for data only, and its MEM2 set-up at 0x%08x isn't in a shape RiftWii "
+                          "knows, so it can't be mapped for code",
+                          static_cast<unsigned>(scan.odd_at));
         } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0) {
             std::snprintf(reason, sizeof(reason),
                           "the game's MEM2 set-up at 0x%08x isn't in a shape RiftWii knows, so it may keep MEM2 "
@@ -2712,11 +2717,12 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             why = std::string("no room for its code: the game keeps MEM2 for data only, and ") + reason;
             close_pad_handles(out);
             return false;
-        } else if (check_sites || scan.no_memory || scan.mixed) {
+        } else if (check_sites || scan.no_memory || scan.mixed || scan.data_only_seen) {
             // At MEM2's top, where there's no MEM1 to fall back to: a pack's
             // patch on a set-up that maps MEM2 for code (CodeRabbit on fork
             // #28), set-ups that might need rewriting but weren't kept
-            // (CodeRabbit CLI), or both SDKs' shapes in one game.
+            // (CodeRabbit CLI), both SDKs' shapes in one game, or a data-only
+            // set-up beside one in neither shape (CodeRabbit on #669).
             why = std::string("no room for its code: ") + reason;
             close_pad_handles(out);
             return false;
@@ -2811,12 +2817,13 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         const std::uint32_t mem2_start = align_up(arena2_lo);
         const std::uint32_t mem2_end = read32(kMem2ArenaEndField);
         // The block is the Reset's alone: where it is the bytes that would
-        // not let the controllers' own state fit (the stand-in's included,
-        // and in MEM2 the blob beside it), the controllers win and the
-        // game's Reset stays its own.
-        const std::uint32_t code_in_mem2 = out.place == PadPlace::Mem2 ? out.code_bytes : 0u;
-        if (mem2_end >= mem2_start && mem2_end - mem2_start >= code_in_mem2 + out.state_bytes + block_bytes +
-                                                                     calibration_bytes + gcwii_bytes) {
+        // not let the controllers' own state fit (the stand-in's included),
+        // the controllers win and the game's Reset stays its own. The blob
+        // isn't counted here: it may fall back to MEM1 while the state and
+        // the block stay in MEM2, and the layout's retry below drops the
+        // block where that keeps the blob in MEM2 (CodeRabbit on #669).
+        if (mem2_end >= mem2_start &&
+            mem2_end - mem2_start >= out.state_bytes + block_bytes + calibration_bytes + gcwii_bytes) {
             restart_block_at = out.state_bytes;
             out.restart_block_bytes = block_bytes;
             out.state_bytes += out.restart_block_bytes;

@@ -190,6 +190,8 @@ static void test_mem2_top() {
     // Without veneers it can't be reached.
     in = disc(PadPlace::Mem2Top);
     EXPECT_FALSE(lay_out_pad(in, out, why));
+    // Said as such, not as a full arena (CodeRabbit on #669).
+    EXPECT_EQ(why, std::string("no place in low memory for its jumps"));
 }
 
 static void test_off() {
@@ -314,6 +316,31 @@ static void test_mem2_code_scan() {
     scan = scan_mem2_code(odd.text(0x80100000));
     EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
     EXPECT_EQ(scan.odd_at, 0x80100000u + 4 * (1 + 7));
+    EXPECT_FALSE(scan.data_only_seen);
+
+    // A data-only set-up beside one in neither shape, in either order: still
+    // unknown, the first odd one named, and the data-only one said, so MEM2's
+    // top can refuse it (CodeRabbit on #669).
+    Code data_then_odd = newer;
+    data_then_odd.add(w);
+    scan = scan_mem2_code(data_then_odd.text(0x80100000));
+    EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
+    EXPECT_TRUE(scan.data_only_seen);
+    EXPECT_EQ(scan.odd_at, 0x80100000u + 4 * (1 + 14 + 3 + 14 + 7));
+    EXPECT_EQ(scan.sites.size(), 0u);
+    Code odd_then_data = odd;
+    odd_then_data.add(mem2_setup(false));
+    scan = scan_mem2_code(odd_then_data.text(0x80100000));
+    EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
+    EXPECT_TRUE(scan.data_only_seen);
+    EXPECT_EQ(scan.odd_at, 0x80100000u + 4 * (1 + 7));
+    EXPECT_EQ(scan.sites.size(), 0u);
+    // Beside the older shape only: unknown, no data-only one.
+    Code runs_then_odd = older;
+    runs_then_odd.add(w);
+    scan = scan_mem2_code(runs_then_odd.text());
+    EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
+    EXPECT_FALSE(scan.data_only_seen);
 
     // A set-up cut off by the end of its range (the DBAT4 writes there, the
     // IBAT4 ones not): unknown, not passed over (CodeRabbit CLI).
