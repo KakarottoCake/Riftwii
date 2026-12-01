@@ -46,6 +46,7 @@
 namespace riftwii::wii {
 namespace {
 
+constexpr std::uint32_t kMem2ArenaStartField = 0x80003124;
 constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
 // A constant: boot.cpp writes the bus clock to 0x800000F8 only at the handover, after this is planned (read there,
 // a launch from the RiftWii channel got 0, leaving the adapter's timeouts at a few microseconds and its ports empty).
@@ -469,11 +470,33 @@ void sync_code(std::uint32_t address, std::uint32_t bytes) {
 
 // Its address as the patcher takes it (0xC0..., 0x80... or a short one:
 // memory_patch_target), so every spelling of one place is judged the same
-// (CodeRabbit on fork #28).
+// (CodeRabbit on fork #28). An ocarina patch writes nothing there: its
+// address is the branch's target, and its one write is a blr in the game's
+// own code, which the pad code's memory never is (CodeRabbit on #669).
 bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
-    if (!p.has_offset || p.value.empty()) return false;
+    if (!p.has_offset || p.value.empty() || p.ocarina) return false;
     const std::uint64_t at = memory_patch_target(p);
     return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
+}
+
+// A pack's write to the MEM2 arena's start (or, at MEM2's top, its end) that
+// would give the game's heap the pad code's memory. The patches go in after
+// RiftWii sets the arena, so the pack's word would win (CodeRabbit on #669).
+// A write of only part of the word can't be judged, so it counts.
+bool moves_arena_onto(const MemoryPatch& p, PadPlace place, std::uint32_t pad_lo, std::uint32_t pad_hi) {
+    if (!p.has_offset || p.value.empty() || p.ocarina) return false;
+    const bool at_top = place == PadPlace::Mem2Top;
+    const std::uint32_t field = at_top ? kMem2ArenaEndField : kMem2ArenaStartField;
+    const std::uint64_t start = memory_patch_target(p);
+    const std::uint64_t end = start + p.value.size();
+    if (end <= field || start >= std::uint64_t{field} + 4) return false;
+    if (start > field || end < std::uint64_t{field} + 4) return true;
+    const std::size_t k = field - static_cast<std::uint32_t>(start);
+    const std::uint32_t value = (std::uint32_t{p.value[k]} << 24) | (std::uint32_t{p.value[k + 1]} << 16) |
+                                (std::uint32_t{p.value[k + 2]} << 8) | p.value[k + 3];
+    // At MEM2's top the arena must still end below the pad code; elsewhere
+    // it must still start above its state.
+    return at_top ? value > pad_lo : value < pad_hi;
 }
 
 }  // namespace
@@ -2859,80 +2882,107 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     where.low_veneers = mem1_veneer;
     where.code_bytes = out.code_bytes;
     where.state_bytes = out.state_bytes;
-    PadLayout placed;
-    std::string mem2_why;
-    bool laid = lay_out_pad(where, placed, why, &mem2_why);
-    // The Reset's block is the first to go: the calibrations and the
-    // stand-in's state after it move down, and the game's Reset stays its own.
-    PadLayoutInput without = where;
-    without.state_bytes -= out.restart_block_bytes;
-    const auto drop_restart_block = [&](const PadLayout& lighter, const std::string& lighter_mem2_why,
-                                        const char* because) {
-        logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: %s (the controllers "
-             "still work)\n",
-             because);
-        if (out.calibration != nullptr) calibration_at -= out.restart_block_bytes;
-        if (gcwii) gcwii_at -= out.restart_block_bytes;
-        out.state_bytes = without.state_bytes;
-        out.restart_block_bytes = 0;
-        out.restart_os = 0;
-        placed = lighter;
-        mem2_why = lighter_mem2_why;
-    };
-    // Where the layout (this loader's MEM2 kept out too, which the room check
-    // above doesn't see) has no room with it, or only in MEM1, but room
-    // without it, the controllers keep their place (CodeRabbit on fork #28).
-    if (out.restart_block_bytes != 0 && (!laid || placed.fell_back)) {
-        PadLayout lighter;
-        std::string lighter_why, lighter_mem2_why;
-        if (lay_out_pad(without, lighter, lighter_why, &lighter_mem2_why) && (!laid || !lighter.fell_back)) {
-            drop_restart_block(lighter, lighter_mem2_why,
-                               "no room in MEM2 for its request block beside this loader's memory");
-            laid = true;
-        }
-    }
-    if (!laid) {
-        close_pad_handles(out);
-        return false;
-    }
     // A pack's patch on what it needs: its code, its state and its veneers
     // (in MEM2 their room at the MEM1 arena's top, at MEM2's top the 15 in
-    // low memory; CodeRabbit on fork #28).
+    // low memory; CodeRabbit on fork #28), or a write to the arena's bounds
+    // that hands them to the game's heap (CodeRabbit on #669).
     const auto patch_on = [&](const PadLayout& at, std::uint32_t state_bytes) -> const MemoryPatch* {
         const std::uint32_t veneer_room = at.place == PadPlace::Mem2      ? kPadVeneerRoom
                                           : at.place == PadPlace::Mem2Top ? kPadVeneerBytes
                                                                           : 0u;
         for (const MemoryPatch& p : patches) {
             if (overlaps(p, at.code_base, out.code_bytes) || overlaps(p, at.state_base, state_bytes) ||
-                (veneer_room != 0 && overlaps(p, at.veneer, veneer_room)))
+                (veneer_room != 0 && overlaps(p, at.veneer, veneer_room)) ||
+                moves_arena_onto(p, at.place, at.code_base, at.new_arena2_lo))
                 return &p;
         }
         return nullptr;
     };
-    const MemoryPatch* clash = patch_on(placed, out.state_bytes);
-    // Where only the Reset's block is in a patch's way, the block goes and
-    // the controllers stay (CodeRabbit CLI on #669).
-    if (clash != nullptr && out.restart_block_bytes != 0) {
-        PadLayout lighter;
-        std::string lighter_why, lighter_mem2_why;
-        if (lay_out_pad(without, lighter, lighter_why, &lighter_mem2_why) &&
-            patch_on(lighter, without.state_bytes) == nullptr) {
-            char because[96];
-            std::snprintf(because, sizeof(because), "a pack's memory patch at 0x%08x is where its request block goes",
-                          static_cast<unsigned>(memory_patch_target(*clash)));
-            drop_restart_block(lighter, lighter_mem2_why, because);
-            clash = nullptr;
-        }
-    }
-    if (clash != nullptr) {
+    const auto clash_reason = [](const MemoryPatch& p) {
         char buf[128];
         std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
-                      static_cast<unsigned>(memory_patch_target(*clash)));
-        why = buf;
+                      static_cast<unsigned>(memory_patch_target(p)));
+        return std::string(buf);
+    };
+    // The layouts it can take, best first: with the Reset's request block,
+    // then without it (the game's Reset then stays its own), and for code in
+    // MEM2 the same two with the code in MEM1, as before the move. The first
+    // that fits and that no pack patch is on wins, so a patch where the code
+    // would go in MEM2 sends it to MEM1 as a lack of room does, and the Reset
+    // keeps its block where any layout has room for it (CodeRabbit on fork
+    // #28 and on #669).
+    struct Choice {
+        PadLayoutInput in;
+        bool with_block;
+    };
+    Choice choices[4];
+    unsigned choice_count = 0;
+    const bool has_block = out.restart_block_bytes != 0;
+    PadLayoutInput without = where;
+    without.state_bytes -= out.restart_block_bytes;
+    choices[choice_count++] = Choice{where, true};
+    if (has_block) choices[choice_count++] = Choice{without, false};
+    if (where.place == PadPlace::Mem2) {
+        PadLayoutInput in_mem1 = where;
+        in_mem1.place = PadPlace::Mem1;
+        choices[choice_count++] = Choice{in_mem1, true};
+        if (has_block) {
+            in_mem1.state_bytes = without.state_bytes;
+            choices[choice_count++] = Choice{in_mem1, false};
+        }
+    }
+    PadLayout placed;
+    int chosen = -1;
+    std::string first_why;               // the best layout's own refusal
+    std::string mem2_why;                // why the code isn't in MEM2, where it was meant to go
+    std::string block_why;               // why the Reset's block isn't kept
+    const MemoryPatch* first_clash = nullptr;
+    for (unsigned i = 0; i < choice_count && chosen < 0; ++i) {
+        const Choice& c = choices[i];
+        PadLayout at;
+        std::string at_why, at_mem2_why;
+        if (!lay_out_pad(c.in, at, at_why, &at_mem2_why)) {
+            if (first_why.empty()) first_why = at_why;
+            if (c.with_block) block_why = "no room in MEM2 for its request block beside this loader's memory";
+            continue;
+        }
+        // Meant for MEM2 but only fits in MEM1: the MEM1 choices below
+        // weigh that layout, after the lighter one in MEM2.
+        if (c.in.place == PadPlace::Mem2 && at.place != PadPlace::Mem2) {
+            if (mem2_why.empty()) mem2_why = at_mem2_why;
+            if (c.with_block) block_why = "no room in MEM2 for its request block beside this loader's memory";
+            continue;
+        }
+        if (const MemoryPatch* clash = patch_on(at, c.in.state_bytes)) {
+            if (first_clash == nullptr) first_clash = clash;
+            char buf[112];
+            std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x is where it would go",
+                          static_cast<unsigned>(memory_patch_target(*clash)));
+            if (c.in.place == PadPlace::Mem2 && mem2_why.empty()) mem2_why = buf;
+            if (c.with_block) block_why = buf;
+            continue;
+        }
+        placed = at;
+        chosen = static_cast<int>(i);
+    }
+    if (chosen < 0) {
+        why = first_clash != nullptr ? clash_reason(*first_clash) : first_why;
         close_pad_handles(out);
         return false;
     }
-    if (placed.fell_back)
+    if (!choices[chosen].with_block && has_block) {
+        // The Reset's block goes: the calibrations and the stand-in's state
+        // after it move down.
+        logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: %s (the controllers "
+             "still work)\n",
+             block_why.c_str());
+        if (out.calibration != nullptr) calibration_at -= out.restart_block_bytes;
+        if (gcwii) gcwii_at -= out.restart_block_bytes;
+        out.state_bytes = without.state_bytes;
+        out.restart_block_bytes = 0;
+        out.restart_os = 0;
+    }
+    if (where.place == PadPlace::Mem2 && placed.place == PadPlace::Mem1)
         logf("GameCube adapter: its code in MEM1 below the arena's top, as before: %s\n", mem2_why.c_str());
     out.place = placed.place;
     // In MEM1 the game's MEM2 set-ups don't matter: left as they are, and
