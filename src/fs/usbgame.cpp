@@ -63,12 +63,62 @@ bool validate_fragments(const std::vector<D2xFragment>& input, std::uint64_t log
     return true;
 }
 
+using FragmentEnds = std::vector<std::vector<std::uint64_t>>;
+
+bool index_container_fragments(const UsbImage& image, FragmentEnds& ends, std::string& error) {
+    if (!try_resize(ends, image.pieces.size())) {
+        error = "not enough memory to index the WBFS file pieces";
+        return false;
+    }
+    for (std::size_t piece_index = 0; piece_index < image.pieces.size(); ++piece_index) {
+        const auto& fragments = image.pieces[piece_index].file.fragments;
+        if (fragments.size() <= 1) continue;
+        auto& piece_ends = ends[piece_index];
+        if (!try_resize(piece_ends, fragments.size())) {
+            error = "not enough memory to index the WBFS file fragments";
+            return false;
+        }
+        std::uint64_t file_end = 0;
+        for (std::size_t index = 0; index < fragments.size(); ++index) {
+            if (!add(file_end, fragments[index].sector_count, file_end)) {
+                error = "WBFS file fragments exceed the supported file size";
+                return false;
+            }
+            piece_ends[index] = file_end;
+        }
+    }
+    return true;
+}
+
+bool append_mapped_fragment(std::vector<D2xFragment>& out, const D2xFragment& fragment, std::string& error) {
+    if (!out.empty()) {
+        D2xFragment& last = out.back();
+        if (std::uint64_t(last.offset) + last.count == fragment.offset &&
+            std::uint64_t(last.sector) + last.count == fragment.sector &&
+            std::uint64_t(last.count) + fragment.count <= std::numeric_limits<std::uint32_t>::max()) {
+            last.count += fragment.count;
+            return true;
+        }
+    }
+    if (out.size() == kD2xFragmentLimit) {
+        error = "USB image needs more than 20000 d2x fragments";
+        return false;
+    }
+    if (!try_push_back(out, fragment)) {
+        error = "not enough memory for the USB image's d2x fragments";
+        return false;
+    }
+    return true;
+}
+
 bool map_container_range(const UsbImage& image, std::uint64_t container_sector, std::uint64_t count,
-                         std::uint64_t logical_sector, std::vector<D2xFragment>& out, std::string& error) {
+                         std::uint64_t logical_sector, std::vector<D2xFragment>& out, std::string& error,
+                         const FragmentEnds* ends = nullptr) {
     std::uint64_t at_bytes = container_sector * kUsbSectorBytes;
     std::uint64_t remaining = count;
     std::uint64_t logical = logical_sector;
-    for (const UsbImagePiece& piece : image.pieces) {
+    for (std::size_t piece_index = 0; piece_index < image.pieces.size(); ++piece_index) {
+        const UsbImagePiece& piece = image.pieces[piece_index];
         const std::uint64_t piece_bytes = piece.file.entry.size;
         if (at_bytes >= piece_bytes) { at_bytes -= piece_bytes; continue; }
         if ((at_bytes & (kUsbSectorBytes - 1)) != 0) { error = "container mapping is not sector aligned"; return false; }
@@ -79,7 +129,17 @@ bool map_container_range(const UsbImage& image, std::uint64_t container_sector, 
         if (take == 0) { error = "container mapping is not sector aligned"; return false; }
         std::uint64_t file_sector = at_bytes / kUsbSectorBytes;
         std::uint64_t need = take;
-        for (const Fragment& f : piece.file.fragments) {
+        std::size_t index = 0;
+        if (ends != nullptr && !(*ends)[piece_index].empty()) {
+            // WBFS blocks can be stored out of order. Find the first extent of
+            // this block without walking every earlier extent again.
+            const auto& piece_ends = (*ends)[piece_index];
+            const auto first = std::upper_bound(piece_ends.begin(), piece_ends.end(), file_sector);
+            index = static_cast<std::size_t>(first - piece_ends.begin());
+            if (index > 0) file_sector -= piece_ends[index - 1];
+        }
+        for (; index < piece.file.fragments.size(); ++index) {
+            const Fragment& f = piece.file.fragments[index];
             if (file_sector >= f.sector_count) { file_sector -= f.sector_count; continue; }
             const std::uint64_t n = std::min(need, f.sector_count - file_sector);
             if (f.sector > std::numeric_limits<std::uint32_t>::max() || f.sector + file_sector > std::numeric_limits<std::uint32_t>::max() ||
@@ -87,7 +147,10 @@ bool map_container_range(const UsbImage& image, std::uint64_t container_sector, 
                 error = "USB physical extent exceeds d2x's 32-bit sector ABI";
                 return false;
             }
-            out.push_back({static_cast<std::uint32_t>(logical), static_cast<std::uint32_t>(f.sector + file_sector), static_cast<std::uint32_t>(n)});
+            const D2xFragment fragment{static_cast<std::uint32_t>(logical),
+                                       static_cast<std::uint32_t>(f.sector + file_sector),
+                                       static_cast<std::uint32_t>(n)};
+            if (!append_mapped_fragment(out, fragment, error)) return false;
             logical += n; need -= n; file_sector = 0;
             if (!need) break;
         }
@@ -159,6 +222,8 @@ bool build_wbfs(const UsbImage& image, std::vector<D2xFragment>& map, std::uint6
     UsbContainerSource c(image.pieces); std::uint32_t hd_count = 0; std::uint64_t block_sectors = 0, disc_blocks = 0;
     std::vector<std::uint8_t> table;
     if (!read_wbfs_layout(c, image.wbfs_slot, hd_count, block_sectors, disc_blocks, table, error)) return false;
+    FragmentEnds ends;
+    if (!index_container_fragments(image, ends, error)) return false;
     // The list's size is the disc's size to d2x: it zero-fills holes below
     // it and fails reads past it, and it calls a disc dual-layer when a read
     // at 4.76 GB succeeds. Games check that a read just past the
@@ -190,7 +255,9 @@ bool build_wbfs(const UsbImage& image, std::vector<D2xFragment>& map, std::uint6
                     "; a split image needs every .wbf1, .wbf2 ... beside the .wbfs)";
             return false;
         }
-        if (!map_container_range(image, container_sector, logical_count, i * block_sectors, map, error)) return false;
+        if (!map_container_range(image, container_sector, logical_count, i * block_sectors, map, error, &ends)) {
+            return false;
+        }
     }
     return true;
 }
