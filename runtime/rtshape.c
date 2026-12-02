@@ -168,14 +168,19 @@ static uint32_t rtshape_layout_map(const struct rtshape* sh, uint32_t port, cons
     return h;
 }
 
-#ifdef RT_TARGET_PPC
-/* `bytes` bytes at `address` in the game's memory, as it sees it (cached
- * MEM1 or MEM2 only, aligned to their size), into `*out`; 0 for one outside. */
-static int rtshape_peek(uint32_t address, uint32_t bytes, uint32_t* out) {
+/* Whether `bytes` bytes at `address` lie in the game's memory as it sees it
+ * (cached MEM1 or MEM2). */
+static int rtshape_in_memory(uint32_t address, uint32_t bytes) {
     const uint32_t end = address + bytes;
-    const int mem1 = address >= 0x80000000u && end <= 0x81800000u && end > address;
-    const int mem2 = address >= 0x90000000u && end <= 0x94000000u && end > address;
-    if (!(mem1 || mem2) || (address & (bytes - 1u)) != 0) return 0;
+    if (end <= address) return 0;
+    return (address >= 0x80000000u && end <= 0x81800000u) || (address >= 0x90000000u && end <= 0x94000000u);
+}
+
+#ifdef RT_TARGET_PPC
+/* `bytes` bytes at `address` in the game's memory (rtshape_in_memory,
+ * aligned to their size), into `*out`; 0 for one outside. */
+static int rtshape_peek(uint32_t address, uint32_t bytes, uint32_t* out) {
+    if (!rtshape_in_memory(address, bytes) || (address & (bytes - 1u)) != 0) return 0;
     if (bytes == 1) *out = *(const volatile uint8_t*)(uintptr_t)address;
     else if (bytes == 2) *out = *(const volatile uint16_t*)(uintptr_t)address;
     else *out = *(const volatile uint32_t*)(uintptr_t)address;
@@ -188,6 +193,7 @@ uint32_t rtshape_test_memory_bytes;
 
 static int rtshape_peek(uint32_t address, uint32_t bytes, uint32_t* out) {
     uint32_t k, v = 0;
+    if (!rtshape_in_memory(address, bytes)) return 0;
     if (rtshape_test_memory == 0 || address < rtshape_test_memory_at || (address & (bytes - 1u)) != 0 ||
         address - rtshape_test_memory_at > rtshape_test_memory_bytes ||
         rtshape_test_memory_bytes - (address - rtshape_test_memory_at) < bytes)
@@ -218,8 +224,10 @@ static int rtshape_holds(const struct rtshape_context* c, const struct rtsrc_sam
     if (c->when & RTSHAPE_WHEN_POINTER) {
         uint32_t pointer = 0;
         /* A pointer of 0 (the game hasn't made the thing yet) or one outside
-         * memory: no match. */
-        if (!rtshape_peek(address, 4, &pointer) || pointer == 0) return 0;
+         * memory: no match, even where the offset would carry it back in
+         * (0x7FFFFFFC + 4); nor where adding the offset wraps (CodeRabbit CLI). */
+        if (!rtshape_peek(address, 4, &pointer) || !rtshape_in_memory(pointer, 1u)) return 0;
+        if (pointer + c->offset < pointer) return 0;
         address = pointer + c->offset;
     }
     if (!rtshape_peek(address, c->bytes, &v)) return 0;

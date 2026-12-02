@@ -839,10 +839,24 @@ void TestPackContexts() {
     rtgcwii_pads(&w, p.s, 81);
     EXPECT_EQ(w.shape.active[0], 2u);
     EXPECT_EQ(rtgcwii_hold(&w, 0), kWrA);
-    // A pointer outside memory, or a value past the buffer: no match.
+    // A pointer outside memory: no match.
     memory[4] = 0x70;
     rtgcwii_pads(&w, p.s, 97);
     EXPECT_EQ(w.shape.active[0], 0u);
+    // Nor one outside memory that the offset would carry back in
+    // (0x7FFFFFFC + 0x400004 = 0x80400000, the value 2 there; CodeRabbit CLI).
+    memory[4] = 0x7F; memory[5] = 0xFF; memory[6] = 0xFF; memory[7] = 0xFC;
+    memory[0] = 2;
+    w.shape.context[1].offset = 0x400004u;
+    rtgcwii_pads(&w, p.s, 98);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    // Nor an offset that wraps past the top of the address space.
+    memory[4] = 0x80; memory[5] = 0x40; memory[6] = 0x00; memory[7] = 0x00;
+    w.shape.context[1].offset = 0x80000000u;  // 0x80400000 + 0x80000000 wraps to 0x00400000
+    rtgcwii_pads(&w, p.s, 99);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    w.shape.context[1].offset = 8;
+    memory[5] = 0x40; memory[6] = 0x00; memory[7] = 0x00;
     // Unplugged: the slot forgets its context.
     memory[4] = 0x80;
     rtgcwii_pads(&w, p.s, 113);
