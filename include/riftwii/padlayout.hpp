@@ -49,7 +49,9 @@
 //     [sideways when throw]
 //     stick = tilt
 //
-// `context <name> = <condition>`, outside any section. A condition is
+// `context <name> = <condition>`, anywhere in the file (before or after
+// the sections that use it; it belongs to the whole file, not to the
+// section it sits in). A condition is
 // `held <button>[, <button>...]` (GameCube buttons, or the control stick
 // pushed past half way: stick-left, stick-right, stick-up, stick-down; any
 // one of them held matches) or a memory value:

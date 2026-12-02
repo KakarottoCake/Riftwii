@@ -239,6 +239,7 @@ void TestContexts() {
     EXPECT_EQ(notes.size(), 0u);
     EXPECT_TRUE(l.present);
     EXPECT_EQ(l.contexts.size(), 5u);
+    if (l.contexts.size() != 5u) return;  // no reading past what's there (CodeRabbit on fork #30)
     EXPECT_TRUE(l.contexts[0].when == riftwii::GcWhen::Held);
     EXPECT_EQ(l.contexts[0].held, 1u << 9);  // B
     EXPECT_TRUE(l.contexts[1].when == riftwii::GcWhen::Equal);
@@ -257,6 +258,7 @@ void TestContexts() {
     EXPECT_EQ(tables.size(), 4u);
     EXPECT_EQ(notes.size(), 1u);
     notes.clear();
+    if (tables.size() != 4u) return;
     // throw: the plain section's Y = 1, its own stick line (the sticks swap).
     EXPECT_EQ(tables[0].buttons[11], 0x0200u);
     EXPECT_TRUE(tables[0].sticks_swapped);
@@ -276,6 +278,7 @@ void TestContexts() {
     const riftwii::GcLayout n = riftwii::parse_gc_layout(text, riftwii::GcShape::Nunchuk, notes);
     const std::vector<riftwii::GcLaunchContext> nl = riftwii::gc_layout_launch_contexts(n, notes);
     EXPECT_EQ(nl.size(), 1u);
+    if (nl.size() != 1u) return;
     EXPECT_EQ(nl[0].name, std::string("throw"));
     EXPECT_EQ(nl[0].value, 1u << 9);  // Held: the buttons
     EXPECT_EQ(nl[0].table.buttons[10], 0x4000u);  // x: the Nunchuk's C there
@@ -326,10 +329,12 @@ void TestContextsPlayerOverPack() {
         riftwii::GcShape::Sideways, pack, notes);
     EXPECT_EQ(notes.size(), 0u);
     EXPECT_EQ(both.contexts.size(), 2u);
+    if (both.contexts.size() != 2u) return;
     EXPECT_EQ(both.contexts[0].held, 1u << 6);  // the player's condition: L
     std::vector<const riftwii::GcContext*> kept;
     const std::vector<riftwii::GcContextTable> tables = riftwii::gc_layout_context_tables(both, kept, notes);
     EXPECT_EQ(tables.size(), 2u);
+    if (tables.size() != 2u) return;
     EXPECT_EQ(tables[0].buttons[11], 0x0400u);  // the player's y = b
     EXPECT_TRUE(tables[0].sticks_swapped);      // the pack's stick line stays
     EXPECT_EQ(tables[1].buttons[8], 0x0800u);
@@ -352,7 +357,7 @@ void TestPlayerWrittenFiles() {
                                                          riftwii::GcShape::Sideways, notes);
     EXPECT_TRUE(!v.present);
     EXPECT_EQ(notes.size(), 1u);
-    EXPECT_TRUE(notes[0].find("whole number") != std::string::npos);
+    if (notes.size() == 1u) EXPECT_TRUE(notes[0].find("whole number") != std::string::npos);
     notes.clear();
     // Stray commas name no button; a line that names none is noted.
     const riftwii::GcLayout commas = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\ny = 1,\nx = , 2\na =\n",
@@ -367,7 +372,7 @@ void TestPlayerWrittenFiles() {
         "riftwii-layout 1\ncontext aim = held b, l, stick-up\ncontext none = held ,\n[sideways when aim]\nstick = tilt\n",
         riftwii::GcShape::Sideways, notes);
     EXPECT_EQ(held.contexts.size(), 1u);
-    EXPECT_EQ(held.contexts[0].held, (1u << 9) | (1u << 6) | riftwii::kGcHeldStickUp);
+    if (held.contexts.size() == 1u) EXPECT_EQ(held.contexts[0].held, (1u << 9) | (1u << 6) | riftwii::kGcHeldStickUp);
     EXPECT_EQ(notes.size(), 1u);  // `held ,` names no button
     notes.clear();
     // A context defined twice in one file: noted, the later line used.
@@ -375,7 +380,7 @@ void TestPlayerWrittenFiles() {
         "riftwii-layout 1\ncontext menu = u8 0x80400000 == 1\ncontext menu = held b\n[sideways when menu]\na = a\n",
         riftwii::GcShape::Sideways, notes);
     EXPECT_EQ(twice.contexts.size(), 1u);
-    EXPECT_TRUE(twice.contexts[0].when == riftwii::GcWhen::Held);
+    if (twice.contexts.size() == 1u) EXPECT_TRUE(twice.contexts[0].when == riftwii::GcWhen::Held);
     EXPECT_EQ(notes.size(), 1u);
 }
 
@@ -414,7 +419,7 @@ void TestFromFiles() {
     const riftwii::GcLayout u = riftwii::parse_gc_layout(utf16, riftwii::GcShape::Sideways, notes);
     EXPECT_TRUE(!u.present);
     EXPECT_EQ(notes.size(), 1u);
-    EXPECT_TRUE(notes[0].find("UTF-16") != std::string::npos);
+    if (notes.size() == 1u) EXPECT_TRUE(notes[0].find("UTF-16") != std::string::npos);
 }
 
 }  // namespace
