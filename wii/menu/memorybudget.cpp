@@ -136,11 +136,14 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     // takes the chosen stand-in's build and its state.
     const std::string gc_controllers = state.model.effective_gc_controllers();  // a pack's form too
     // A Wii U has no GameCube ports of its own: with no adapter the
-    // stand-in's hook doesn't go in (padhook.cpp), except the GameCube
-    // controller choice's: its Classic Controllers need no adapter.
-    const bool wii_form = gc_controllers == "classic" || gc_controllers == "nunchuk" ||
-                          gc_controllers == "sideways" || gc_controllers == "pointing";
-    const bool standin = (wii_form && (adapter || !is_wii_u())) || gc_controllers == "gamecube";
+    // Classic Controller choice's hook doesn't go in (padhook.cpp). The
+    // other choices read real Classic Controllers, which need no adapter,
+    // so their hook goes in all the same wherever the launch finds what
+    // reading them takes (classic_route); the menu doesn't scan the game,
+    // so it counts them as it would on a Wii (CodeRabbit on #670).
+    const bool reads_classic = gc_controllers == "nunchuk" || gc_controllers == "sideways" ||
+                               gc_controllers == "pointing" || gc_controllers == "gamecube";
+    const bool standin = reads_classic || (gc_controllers == "classic" && (adapter || !is_wii_u()));
     // Where the pad code goes (riftwii/padplace.hpp, as boot.cpp picks it;
     // settings.txt's debug_off = padmem2 test switch isn't counted).
     PadPlaceInput place_input;
