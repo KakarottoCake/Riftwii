@@ -157,13 +157,18 @@ struct Started {
     bool ok() const { return init >= 0 && counted && size_ok; }
 };
 
-// d2x's drive on `port`: false when this d2x cannot switch ports.
+// Select d2x's drive on `port`: false if the request fails locally or in d2x.
 bool set_port(std::uint32_t port) {
     g_args[0] = port;
     g_vec[0].data = &g_args[0];
     g_vec[0].len = 4;
     DCFlushRange(g_args, sizeof(g_args));
-    return ioctlv_limited(kSetPort, 1, 0, g_vec, "set port") >= 0;
+    const s32 reply = ioctlv_limited(kSetPort, 1, 0, g_vec, "set port");
+    if (reply < 0 && !g_stuck) {
+        logf("USB (d2x): Selecting port %u failed (error %d).\n",
+             static_cast<unsigned>(port), static_cast<int>(reply));
+    }
+    return reply >= 0;
 }
 
 // Whether the started drive's sector 0 ends in 0x55AA (a partition table,
