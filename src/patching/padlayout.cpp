@@ -372,6 +372,11 @@ GcContext* find_context(GcLayout& layout, const std::string& name) {
 GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const GcLayout& base,
                               std::vector<std::string>& notes) {
     GcLayout layout = base;
+    // Notepad's "Unicode" (UTF-16) choice: say so rather than "no version line".
+    if (file_text.compare(0, 2, "\xFF\xFE") == 0 || file_text.compare(0, 2, "\xFE\xFF") == 0) {
+        notes.push_back("the file is saved as UTF-16 (\"Unicode\"): save it as UTF-8; the whole file skipped");
+        return layout;
+    }
     const std::string text = without_bom(file_text);
     const int version = file_version(text);
     if (version == kNoVersionLine) {
@@ -533,6 +538,21 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
 
 GcLayout parse_gc_layout(const std::string& text, GcShape shape, std::vector<std::string>& notes) {
     return parse_gc_layout_over(text, shape, default_gc_layout(shape), notes);
+}
+
+GcLayout gc_layout_from_files(GcShape shape, const std::string* pack_text, const std::string* player_text,
+                              GcLayoutFileResult& pack, GcLayoutFileResult& player) {
+    GcLayout layout = default_gc_layout(shape);
+    const auto read_over = [&](const std::string& text, GcLayoutFileResult& result) {
+        const bool had = layout.present;
+        layout.present = false;
+        layout = parse_gc_layout_over(text, shape, layout, result.notes);
+        result.had_section = layout.present;
+        layout.present = layout.present || had;
+    };
+    if (pack_text != nullptr) read_over(*pack_text, pack);
+    if (player_text != nullptr) read_over(*player_text, player);
+    return layout;
 }
 
 bool gc_sticks_swapped(GcStickJob control, GcStickJob c, std::vector<std::string>& notes) {

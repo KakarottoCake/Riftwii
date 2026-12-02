@@ -379,6 +379,44 @@ void TestPlayerWrittenFiles() {
     EXPECT_EQ(notes.size(), 1u);
 }
 
+
+// Both files together (gc_layout_from_files, as the menu reads them): the
+// pack's first, the player's over it, each file's notes and section apart;
+// and a UTF-16 file says so (code review, 2 Dec).
+void TestFromFiles() {
+    const std::string pack = "riftwii-layout 1\ncontext throw = held b\n[sideways when throw]\nstick = tilt\n[sideways]\ny = 1\n";
+    const std::string player = "riftwii-layout 1\n[sideways]\ny = a\nq = 1\n";
+    riftwii::GcLayoutFileResult pr, pl;
+    riftwii::GcLayout l = riftwii::gc_layout_from_files(riftwii::GcShape::Sideways, &pack, &player, pr, pl);
+    EXPECT_TRUE(l.present);
+    EXPECT_TRUE(pr.had_section);
+    EXPECT_TRUE(pl.had_section);
+    EXPECT_EQ(pr.notes.size(), 0u);
+    EXPECT_EQ(pl.notes.size(), 1u);  // q = 1
+    EXPECT_EQ(l.buttons[11], 0x0800u);  // the player's y
+    EXPECT_EQ(l.contexts.size(), 1u);   // the pack's context stays
+    // The player's file alone, then neither.
+    riftwii::GcLayoutFileResult a, b;
+    l = riftwii::gc_layout_from_files(riftwii::GcShape::Sideways, nullptr, &player, a, b);
+    EXPECT_TRUE(l.present && !a.had_section && b.had_section);
+    riftwii::GcLayoutFileResult c, d;
+    l = riftwii::gc_layout_from_files(riftwii::GcShape::Sideways, nullptr, nullptr, c, d);
+    EXPECT_TRUE(!l.present);
+    EXPECT_EQ(l.buttons[11], 0x0400u);
+    // A pack without a section for the form, the player's with one: present, and each says which.
+    const std::string classic_only = "riftwii-layout 1\n[classic]\nz = zl\n";
+    riftwii::GcLayoutFileResult e, f;
+    l = riftwii::gc_layout_from_files(riftwii::GcShape::Sideways, &classic_only, &player, e, f);
+    EXPECT_TRUE(l.present && !e.had_section && f.had_section);
+    // UTF-16 (Notepad's "Unicode"): skipped with a note that names the encoding.
+    std::vector<std::string> notes;
+    const std::string utf16("\xFF\xFEr\0i\0", 6);
+    const riftwii::GcLayout u = riftwii::parse_gc_layout(utf16, riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!u.present);
+    EXPECT_EQ(notes.size(), 1u);
+    EXPECT_TRUE(notes[0].find("UTF-16") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -393,6 +431,7 @@ int main() {
     TestContextMistakes();
     TestContextsPlayerOverPack();
     TestPlayerWrittenFiles();
+    TestFromFiles();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

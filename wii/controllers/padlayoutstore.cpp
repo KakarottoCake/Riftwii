@@ -23,19 +23,15 @@ const char* shape_name(GcShape shape) {
     return "";
 }
 
-// One file's section over `layout`, logged: what it gave, and each line skipped.
-void read_over(const std::string& path, const std::string& text, GcShape shape, const char* whose, GcLayout& layout) {
-    std::vector<std::string> notes;
-    const bool had = layout.present;
-    layout.present = false;
-    layout = parse_gc_layout_over(text, shape, layout, notes);
-    for (const std::string& note : notes) logf("GameCube controller layout: %s, %s (skipped)\n", path.c_str(), note.c_str());
-    if (layout.present)
+// One file's notes and outcome, logged.
+void log_file(const std::string& path, const char* whose, GcShape shape, const GcLayoutFileResult& result) {
+    for (const std::string& note : result.notes)
+        logf("GameCube controller layout: %s, %s (skipped)\n", path.c_str(), note.c_str());
+    if (result.had_section)
         logf("GameCube controller layout: %s (%s) gives the %s form its layout\n", path.c_str(), whose, shape_name(shape));
     else
         logf("GameCube controller layout: %s (%s) has no section for the %s form\n", path.c_str(), whose,
              shape_name(shape));
-    layout.present = layout.present || had;
 }
 
 // A context's condition in words, for the log.
@@ -70,29 +66,32 @@ std::string describe(const GcLaunchContext& c) {
 
 GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped,
                        std::vector<GcLaunchContext>& contexts) {
-    GcLayout layout = default_gc_layout(shape);
     sticks_swapped = false;
     contexts.clear();
-    std::string text;
+    // The pack's file, then the player's own: the full game ID first, then
+    // its first four characters (the game and its region, without the maker
+    // code), so a mod that changes the last two keeps the game's layout.
+    std::string pack_text, player_text, player_path;
+    bool have_pack = false, have_player = false;
     if (!pack_file.empty()) {
-        if (ReadReplacedFile(pack_file, text, kPadLayoutCap))
-            read_over(pack_file, text, shape, "the pack's", layout);
-        else
+        have_pack = ReadReplacedFile(pack_file, pack_text, kPadLayoutCap);
+        if (!have_pack)
             logf("GameCube controller layout: %s (the pack's) can't be read; the built-in layout stays\n",
                  pack_file.c_str());
     }
-    // The player's own: the full game ID first, then its first four
-    // characters (the game and its region, without the maker code), so a mod
-    // that changes the last two (its own maker code) keeps the game's layout.
     if (game_id.size() == 6) {
-        std::string path = "sd:/riftwii/layouts/" + game_id + ".txt";
-        bool found = ReadReplacedFile(path, text, kPadLayoutCap);
-        if (!found) {
-            path = "sd:/riftwii/layouts/" + game_id.substr(0, 4) + ".txt";
-            found = ReadReplacedFile(path, text, kPadLayoutCap);
+        player_path = "sd:/riftwii/layouts/" + game_id + ".txt";
+        have_player = ReadReplacedFile(player_path, player_text, kPadLayoutCap);
+        if (!have_player) {
+            player_path = "sd:/riftwii/layouts/" + game_id.substr(0, 4) + ".txt";
+            have_player = ReadReplacedFile(player_path, player_text, kPadLayoutCap);
         }
-        if (found) read_over(path, text, shape, "the player's", layout);
     }
+    GcLayoutFileResult pack, player;
+    GcLayout layout = gc_layout_from_files(shape, have_pack ? &pack_text : nullptr, have_player ? &player_text : nullptr,
+                                           pack, player);
+    if (have_pack) log_file(pack_file, "the pack's", shape, pack);
+    if (have_player) log_file(player_path, "the player's", shape, player);
     if (layout.present) {
         std::vector<std::string> notes;
         sticks_swapped = gc_layout_sticks_swapped(layout, notes);

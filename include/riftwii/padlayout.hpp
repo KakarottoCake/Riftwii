@@ -50,8 +50,9 @@
 //     stick = tilt
 //
 // `context <name> = <condition>`, outside any section. A condition is
-// `held <button>` (a GameCube button, or the control stick pushed past half
-// way: stick-left, stick-right, stick-up, stick-down) or a memory value:
+// `held <button>[, <button>...]` (GameCube buttons, or the control stick
+// pushed past half way: stick-left, stick-right, stick-up, stick-down; any
+// one of them held matches) or a memory value:
 // u8, u16 or u32 at an address in MEM1 or MEM2 (aligned to its size),
 // optionally `[address] + offset` (the address holds a pointer; 0 or a
 // pointer outside memory means no match), then `== value`, `!= value` or
@@ -159,6 +160,17 @@ GcLayout default_gc_layout(GcShape shape);
 GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLayout& base,
                               std::vector<std::string>& notes);
 GcLayout parse_gc_layout(const std::string& text, GcShape shape, std::vector<std::string>& notes);
+
+// The game's layout from both files (padlayoutstore reads them): the pack's
+// text first (nullptr: none), then the player's over it (nullptr: none),
+// over the form's built-in layout. Each file's notes and whether it had a
+// section for the form are kept apart, for the log.
+struct GcLayoutFileResult {
+    std::vector<std::string> notes;
+    bool had_section = false;
+};
+GcLayout gc_layout_from_files(GcShape shape, const std::string* pack_text, const std::string* player_text,
+                              GcLayoutFileResult& pack, GcLayoutFileResult& player);
 
 // Whether the sticks swap jobs (the control stick doing the C-stick's built-in
 // job and the other way round), from the jobs named: one named gives the
