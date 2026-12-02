@@ -425,11 +425,18 @@ std::string LaunchModel::pack_gc_controllers() const {
 std::string LaunchModel::pack_gc_layout() const {
     for (const LaunchPackage& p : packages) {
         if (p.package.gc_layout.empty() || !pack_applies(p)) continue;
-        // On the device the pack's XML came from ("sd:", "usb:").
+        // From the folder the pack's XML was read from, on its device
+        // ("sd:/riivolution/truck/mod.xml": sd: and /riivolution/truck).
         const std::size_t colon = p.path.find(':');
         const std::size_t slash = p.path.find('/');
-        const bool device = colon != std::string::npos && (slash == std::string::npos || colon < slash);
-        return (device ? p.path.substr(0, colon + 1) : std::string()) + p.package.gc_layout;
+        const bool has_device = colon != std::string::npos && (slash == std::string::npos || colon < slash);
+        const std::string device = has_device ? p.path.substr(0, colon + 1) : std::string();
+        const std::string rest = has_device ? p.path.substr(colon + 1) : p.path;
+        const std::size_t last = rest.rfind('/');
+        const std::string folder = last == std::string::npos || last == 0 ? "/" : rest.substr(0, last);
+        std::string resolved;
+        if (!resolve_path(folder, p.package.gc_layout, resolved)) return "";
+        return device + resolved;
     }
     return "";
 }

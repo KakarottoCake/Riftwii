@@ -993,7 +993,7 @@ static void test_gc_layout_attribute() {
         "<wiidisc version=\"1\" riftwii-gc-controllers=\"sideways\" riftwii-gc-layout=\"nsmbw/layout.txt\">"
         "<patch id=\"p\"/></wiidisc>",
         pkg, err));
-    EXPECT_EQ(pkg.gc_layout, pkg.root + "/nsmbw/layout.txt");
+    EXPECT_EQ(pkg.gc_layout, std::string("nsmbw/layout.txt"));  // as written: the launch model resolves it
     EXPECT_TRUE(pkg.warnings.empty());
     riftwii::Package absolute;
     EXPECT_TRUE(riftwii::parse_package(

@@ -8,7 +8,8 @@
 // It can come from two files in the same format: a stand-in pack's own (the
 // pack's XML names it with `riftwii-gc-layout`) and the player's own,
 // sd:/riftwii/layouts/<game ID>.txt (or <its first four characters>.txt,
-// for every region and for mods that change the last two). The player's
+// for every maker code of that game and region, and for mods that change the
+// last two; the fourth character is the region). The player's
 // file is read over the pack's, line by line: a line it has replaces the
 // pack's same line, the rest of the pack's stays. A file changes only what
 // it names; the rest keeps the form's built-in layout.

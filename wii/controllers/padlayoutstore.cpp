@@ -51,9 +51,8 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
                  pack_file.c_str());
     }
     // The player's own: the full game ID first, then its first four
-    // characters, so a mod that changes the last two (its own maker code or
-    // a region swap) keeps the game's layout, and a file can cover every
-    // region of a game at once.
+    // characters (the game and its region, without the maker code), so a mod
+    // that changes the last two (its own maker code) keeps the game's layout.
     if (game_id.size() == 6) {
         std::string path = "sd:/riftwii/layouts/" + game_id + ".txt";
         bool found = ReadReplacedFile(path, text, kPadLayoutCap);

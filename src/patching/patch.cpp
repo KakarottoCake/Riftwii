@@ -1401,14 +1401,18 @@ bool parse_package(const std::string& input, Package& output, std::string& error
         else
             Warn(ctx, "wiidisc: ignoring riftwii-gc-controllers '" + form + "' (not a stand-in form this RiftWii has)");
     }
-    // The pack's layout file, from the XML's folder (as a relative root is);
-    // a path that can't be one is ignored, not fatal.
+    // The pack's layout file, kept as written: the launch model resolves it
+    // against the folder the XML was read from (LaunchModel::pack_gc_layout),
+    // which the caller may not have passed here. A path that can't be one
+    // (bad characters, or climbing above the card's root from here) is
+    // ignored, not fatal.
     if (AttrPresent(r, "riftwii-gc-layout")) {
         const std::string file = AttrValue(r, "riftwii-gc-layout");
-        if (HasBadPathChars(file) || !resolve_path(folder, file, tmp.gc_layout)) {
-            tmp.gc_layout.clear();
+        std::string resolved;
+        if (!file.empty() && !HasBadPathChars(file) && resolve_path(folder, file, resolved))
+            tmp.gc_layout = file;
+        else
             Warn(ctx, "wiidisc: ignoring riftwii-gc-layout '" + file + "' (not a path)");
-        }
     }
     bool seenId = false;
     bool seenOptions = false;

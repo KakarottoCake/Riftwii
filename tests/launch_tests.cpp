@@ -1136,10 +1136,18 @@ static void test_pack_gc_layout() {
     EXPECT_TRUE(model.set_enabled(0, true));
     EXPECT_EQ(model.pack_gc_layout(), std::string(""));  // a form, no layout
     EXPECT_TRUE(model.set_enabled(1, true));
-    EXPECT_EQ(model.pack_gc_layout(), "usb:" + model.packages[1].package.root + "/mk/layout.txt");
+    EXPECT_EQ(model.pack_gc_layout(), std::string("usb:/riivolution/mk/layout.txt"));
     EXPECT_EQ(model.effective_gc_controllers(), std::string("sideways"));  // the other pack's form
     EXPECT_TRUE(model.set_enabled(1, false));
     EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    // An XML in a folder of its own: its layout is found beside it (CodeRabbit CLI).
+    model.add("t.xml", "sd:/riivolution/truck/t.xml",
+              "<wiidisc version=\"1\" riftwii-gc-layout=\"layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(2, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/truck/layout.txt"));
+    model.packages[2].package.gc_layout = "/packs/t/layout.txt";  // from the card's root
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
 }
 
 int main() {
