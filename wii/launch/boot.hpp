@@ -274,6 +274,7 @@ struct LaunchExtras {
     // false: the form's built-in layout. gc_layout_swap: its sticks trade jobs.
     GcLayout gc_layout;
     bool gc_layout_swap = false;
+    std::vector<GcLaunchContext> gc_layout_contexts;  // its contexts for the form (layouts by situation, chords)
     bool region_strings = false;  // the Region strings fix (gx_country_strings)
     bool pack_keeps_saves = false;  // a pack's <savegame> decides where the saves go
     // The launch that starts this game again after its own Reset (the HOME

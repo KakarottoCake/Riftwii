@@ -652,7 +652,8 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
                               : extras.gc_standin_sideways ? GcShape::Sideways
                               : extras.gc_standin_pointing ? GcShape::Pointing
                                                            : GcShape::Classic;
-        extras.gc_layout = LoadPadLayout(extras.game_id, shape, state.model.pack_gc_layout(), extras.gc_layout_swap);
+        extras.gc_layout = LoadPadLayout(extras.game_id, shape, state.model.pack_gc_layout(), extras.gc_layout_swap,
+                                         extras.gc_layout_contexts);
     }
     extras.region_strings = state.model.game.region_strings == "on";
     extras.wfc_domain = wfc_domain(extras.server, Settings().wfc_domain);

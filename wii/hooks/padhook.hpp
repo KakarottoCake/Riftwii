@@ -230,6 +230,7 @@ struct PadHook {
     // form's built-in layout. layout_swap: the sticks trade jobs.
     const GcLayout* layout = nullptr;
     bool layout_swap = false;
+    const std::vector<GcLaunchContext>* layout_contexts = nullptr;  // its contexts, nullptr for none
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on
     // the info's answer before it uses a Wii Remote), 0: not hooked.
     std::uint32_t wpad_info = 0;

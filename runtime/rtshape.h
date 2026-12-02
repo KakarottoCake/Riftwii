@@ -62,6 +62,36 @@
 #define RTSHAPE_LAYOUT_SHAKE 0x80000000u
 #define RTSHAPE_STICKS_SWAP 1u
 
+/* A layout's contexts (riftwii/padlayout.hpp: layouts by situation, and
+ * chords, a layout while a button is held): at most RTSHAPE_CONTEXTS, each
+ * with its condition and its whole table. `when` is one of RTSHAPE_WHEN_*
+ * (the same numbers as GcWhen), with RTSHAPE_WHEN_POINTER where `address`
+ * holds a pointer and the value is at it + `offset`. */
+#define RTSHAPE_CONTEXTS 4u
+#define RTSHAPE_WHEN_NONE 0u
+#define RTSHAPE_WHEN_HELD 1u      /* any of `value`'s buttons held (a sample's bits, RTSHAPE_HELD_STICK_*) */
+#define RTSHAPE_WHEN_EQUAL 2u     /* the memory value == `value` */
+#define RTSHAPE_WHEN_NOT_EQUAL 3u /* the memory value != `value` */
+#define RTSHAPE_WHEN_ANY_BITS 4u  /* the memory value & `value` not 0 */
+#define RTSHAPE_WHEN_KIND 0xFFu
+#define RTSHAPE_WHEN_POINTER 0x100u
+/* The held condition's bits beside a sample's buttons: the control stick
+ * past half way. */
+#define RTSHAPE_HELD_STICK_LEFT (1u << 16)
+#define RTSHAPE_HELD_STICK_RIGHT (1u << 17)
+#define RTSHAPE_HELD_STICK_UP (1u << 18)
+#define RTSHAPE_HELD_STICK_DOWN (1u << 19)
+
+struct rtshape_context {
+    uint32_t when;     /* RTSHAPE_WHEN_*, | RTSHAPE_WHEN_POINTER */
+    uint32_t bytes;    /* a memory value's size: 1, 2 or 4 */
+    uint32_t address;  /* the value's (or the pointer's) address */
+    uint32_t offset;   /* added to the pointer */
+    uint32_t value;    /* the value, the mask, or the held buttons */
+    uint32_t layout[RTSHAPE_LAYOUT_BUTTONS];
+    uint32_t sticks;   /* RTSHAPE_STICKS_SWAP */
+};
+
 /* The motion each slot's shape keeps between samples. */
 struct rtshape {
     uint32_t pointer_show;                  /* ticks the pointer stays shown after the C-stick (loader-filled) */
@@ -113,10 +143,18 @@ struct rtshape {
      * bit in a sample's button word, the Wii buttons it presses in this
      * build's form, RTSHAPE_LAYOUT_SHAKE where it shakes; and
      * layout_sticks's RTSHAPE_STICKS_SWAP: the control stick does the
-     * C-stick's built-in job and the C-stick the control stick's. */
+     * C-stick's built-in job and the C-stick the control stick's. The
+     * layout that plays on a slot is this one or the context rtshape_pick
+     * chose for it. */
     uint32_t layout_on;
     uint32_t layout[RTSHAPE_LAYOUT_BUTTONS];
     uint32_t layout_sticks;
+    /* Its contexts, in the file's order (loader-filled; 0 for none), and
+     * which plays on each slot now: 0 the plain layout, n context n - 1
+     * (rtshape_pick, once a sample). */
+    uint32_t contexts;
+    struct rtshape_context context[RTSHAPE_CONTEXTS];
+    uint32_t active[RTSHAPE_PORTS];
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,
@@ -182,13 +220,27 @@ uint32_t rtshape_pointing_buttons(const struct rtsrc_sample* p);
 /* The buttons this build's form presses for sample `p`: the game's own
  * layout where the loader gave one (layout_on), else the form's built-in
  * one above (the Classic Controller's without a Wii Remote form). */
-uint32_t rtshape_buttons(const struct rtshape* sh, const struct rtsrc_sample* p);
+uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p);
+
+/* Once a sample, from `port`'s sample as its controller gave it (before any
+ * stick swap): which of the layout's contexts plays (the first whose
+ * condition holds, else the plain layout). Nothing without contexts. */
+void rtshape_pick(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* raw);
+
+#ifndef RT_TARGET_PPC
+/* Host tests: the game's memory a context reads, a buffer standing for the
+ * `rtshape_test_memory_bytes` bytes from `rtshape_test_memory_at` (big-endian,
+ * as the Wii's). Outside it, nothing matches. */
+extern const uint8_t* rtshape_test_memory;
+extern uint32_t rtshape_test_memory_at;
+extern uint32_t rtshape_test_memory_bytes;
+#endif
 
 /* The game's own layout's sticks on sample `p`, before anything reads it:
  * with RTSHAPE_STICKS_SWAP the control stick and the C-stick trade places,
  * so each does the other's built-in job (Excite Truck's tilt on the main
  * stick). The triggers stay as they are. */
-void rtshape_layout_sticks(const struct rtshape* sh, struct rtsrc_sample* p);
+void rtshape_layout_sticks(const struct rtshape* sh, uint32_t port, struct rtsrc_sample* p);
 
 /* The pointing form's pointer moves by time: a frame (1/60 s) of the Wii's
  * time base (60.75 MHz), and the longest gap between two samples that

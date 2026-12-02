@@ -36,10 +36,11 @@ uint32_t rtgcwii_map_pointing(const uint8_t* pad) {
 }
 
 /* `channel`'s latest sample as the shapes read it: the source's, with the
- * game's own layout's sticks applied (rtshape_layout_sticks). */
+ * sticks of the game's own layout that plays there applied
+ * (rtshape_layout_sticks; the context was picked at the sample, rtgcwii_pads). */
 static void rtgcwii_sample(const struct rtgcwii* w, uint32_t channel, struct rtsrc_sample* p) {
     rtsrc_latest(&w->src, channel, p);
-    rtshape_layout_sticks(&w->shape, p);
+    rtshape_layout_sticks(&w->shape, channel, p);
 }
 
 void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
@@ -71,11 +72,15 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
             &w->src, i, w->slot.inputless && (int8_t)s[RTSRC_PAD_ERR] == 0 ? at_rest : s, w->slot.grace, now);
         if (event == RTSRC_ARRIVED || event == RTSRC_REPORT) {
             struct rtsrc_sample p;
-            rtgcwii_sample(w, i, &p);
+            /* The context first, from the controller's own sample (a held
+             * button, a memory value), then that layout's sticks and buttons. */
+            rtsrc_latest(&w->src, i, &p);
+            rtshape_pick(&w->shape, i, &p);
+            rtshape_layout_sticks(&w->shape, i, &p);
 #if defined(RT_PAD_FORM_SIDEWAYS)
-            w->hold[i] = rtshape_sideways_menu(&w->shape, i, rtshape_buttons(&w->shape, &p));
+            w->hold[i] = rtshape_sideways_menu(&w->shape, i, rtshape_buttons(&w->shape, i, &p));
 #else
-            w->hold[i] = rtshape_buttons(&w->shape, &p);
+            w->hold[i] = rtshape_buttons(&w->shape, i, &p);
 #endif
             /* Newly plugged in: what it holds already isn't newly pressed,
              * nor is an L held already a tap of the pointer switch

@@ -179,23 +179,16 @@ GcLayout default_gc_layout(GcShape shape) {
     return layout;
 }
 
-GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLayout& base,
-                              std::vector<std::string>& notes) {
-    GcLayout layout = base;
-    const int version = file_version(text);
-    if (version < 0) {
-        notes.push_back("no `riftwii-layout <version>` first line: the whole file skipped");
-        return layout;
-    }
-    if (version != kGcLayoutVersion) {
-        notes.push_back("format version " + std::to_string(version) + ", this RiftWii reads " +
-                        std::to_string(kGcLayoutVersion) + ": the whole file skipped");
-        return layout;
-    }
-    const char* first_job = "";
-    const char* second_job = "";
-    stick_jobs(shape, first_job, second_job);
-    std::string section;
+namespace {
+
+struct Line {
+    unsigned number;
+    std::string text;  // comment removed, trimmed, lower case
+};
+
+// The file's lines that say something, after the version line.
+std::vector<Line> meaningful_lines(const std::string& text) {
+    std::vector<Line> lines;
     bool seen_version = false;
     std::size_t line_start = 0;
     unsigned number = 0;
@@ -210,22 +203,236 @@ GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLa
         line = trimmed_lower(line);
         if (line.empty()) continue;
         if (!seen_version) {
-            seen_version = true;  // the version line, checked above
+            seen_version = true;  // the version line, checked by the caller
             continue;
         }
-        const std::string where = "line " + std::to_string(number) + ": ";
+        lines.push_back({number, line});
+    }
+    return lines;
+}
+
+// A number as a file writes it: 0x and hex digits, or decimal digits; at most 32 bits.
+bool parse_number(const std::string& word, std::uint32_t& out) {
+    std::uint64_t v = 0;
+    std::size_t i = 0;
+    unsigned base = 10;
+    if (word.size() > 2 && word[0] == '0' && word[1] == 'x') {
+        base = 16;
+        i = 2;
+    }
+    if (i >= word.size()) return false;
+    for (; i < word.size(); ++i) {
+        const char c = word[i];
+        unsigned d;
+        if (c >= '0' && c <= '9') d = static_cast<unsigned>(c - '0');
+        else if (base == 16 && c >= 'a' && c <= 'f') d = static_cast<unsigned>(c - 'a' + 10);
+        else return false;
+        v = v * base + d;
+        if (v > 0xFFFFFFFFull) return false;
+    }
+    out = static_cast<std::uint32_t>(v);
+    return true;
+}
+
+// Whether `bytes` bytes at `address` lie inside MEM1 or MEM2 (as the game
+// sees them, cached).
+bool in_memory(std::uint32_t address, std::uint32_t bytes) {
+    const std::uint64_t end = static_cast<std::uint64_t>(address) + bytes;
+    return (address >= 0x80000000u && end <= 0x81800000u) || (address >= 0x90000000u && end <= 0x94000000u);
+}
+
+bool context_name_ok(const std::string& name) {
+    if (name.empty() || name.size() > 24) return false;
+    for (char c : name)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+    return true;
+}
+
+// `held <button>` or a memory value (padlayout.hpp), into `c`; false with
+// `why` for one it can't use.
+bool parse_condition(const std::string& text, GcContext& c, std::string& why) {
+    if (text.compare(0, 5, "held ") == 0) {
+        const std::string button = trimmed_lower(text.substr(5));
+        std::uint32_t bit = 0;
+        if (button == "stick-left") c.held = kGcHeldStickLeft;
+        else if (button == "stick-right") c.held = kGcHeldStickRight;
+        else if (button == "stick-up") c.held = kGcHeldStickUp;
+        else if (button == "stick-down") c.held = kGcHeldStickDown;
+        else if (look_up(kGcButtons, button, bit)) c.held = 1u << bit;
+        else {
+            why = "\"" + button + "\" isn't a GameCube button or stick-left/right/up/down";
+            return false;
+        }
+        c.when = GcWhen::Held;
+        return true;
+    }
+    std::uint8_t bytes = 0;
+    std::size_t at = 0;
+    if (text.compare(0, 3, "u8 ") == 0) bytes = 1, at = 3;
+    else if (text.compare(0, 4, "u16 ") == 0) bytes = 2, at = 4;
+    else if (text.compare(0, 4, "u32 ") == 0) bytes = 4, at = 4;
+    else {
+        why = "not `held <button>` or `u8|u16|u32 <address> ==|!=|& <value>`";
+        return false;
+    }
+    // The comparison: the first ==, != or & after the address.
+    std::size_t op = std::string::npos;
+    std::size_t op_len = 0;
+    GcWhen when = GcWhen::None;
+    for (std::size_t i = at; i < text.size(); ++i) {
+        if (text.compare(i, 2, "==") == 0) op = i, op_len = 2, when = GcWhen::Equal;
+        else if (text.compare(i, 2, "!=") == 0) op = i, op_len = 2, when = GcWhen::NotEqual;
+        else if (text[i] == '&') op = i, op_len = 1, when = GcWhen::AnyBits;
+        if (op != std::string::npos) break;
+    }
+    if (op == std::string::npos) {
+        why = "no ==, != or & in the memory condition";
+        return false;
+    }
+    const std::string where = trimmed_lower(text.substr(at, op - at));
+    const std::string value_text = trimmed_lower(text.substr(op + op_len));
+    std::uint32_t value = 0;
+    if (!parse_number(value_text, value) || (bytes < 4 && value >> (8 * bytes) != 0)) {
+        why = "\"" + value_text + "\" isn't a number that fits u" + std::to_string(8 * bytes);
+        return false;
+    }
+    bool pointer = false;
+    std::uint32_t address = 0, offset = 0;
+    if (!where.empty() && where.front() == '[') {
+        const std::size_t close = where.find(']');
+        std::string after = close == std::string::npos ? "" : trimmed_lower(where.substr(close + 1));
+        if (close == std::string::npos || !parse_number(trimmed_lower(where.substr(1, close - 1)), address)) {
+            why = "\"" + where + "\" isn't `[address]` or `[address] + offset`";
+            return false;
+        }
+        if (!after.empty()) {
+            if (after[0] != '+' || !parse_number(trimmed_lower(after.substr(1)), offset)) {
+                why = "\"" + where + "\" isn't `[address]` or `[address] + offset`";
+                return false;
+            }
+        }
+        pointer = true;
+        if (!in_memory(address, 4) || address % 4 != 0) {
+            why = "the pointer's address isn't a word in MEM1 or MEM2";
+            return false;
+        }
+    } else {
+        if (!parse_number(where, address)) {
+            why = "\"" + where + "\" isn't an address";
+            return false;
+        }
+        if (!in_memory(address, bytes) || address % bytes != 0) {
+            why = "the address isn't inside MEM1 or MEM2, aligned to its size";
+            return false;
+        }
+    }
+    c.when = when;
+    c.bytes = bytes;
+    c.pointer = pointer;
+    c.address = address;
+    c.offset = offset;
+    c.value = value;
+    return true;
+}
+
+GcContext* find_context(GcLayout& layout, const std::string& name) {
+    for (GcContext& c : layout.contexts)
+        if (c.name == name) return &c;
+    return nullptr;
+}
+
+}  // namespace
+
+GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLayout& base,
+                              std::vector<std::string>& notes) {
+    GcLayout layout = base;
+    const int version = file_version(text);
+    if (version < 0) {
+        notes.push_back("no `riftwii-layout <version>` first line: the whole file skipped");
+        return layout;
+    }
+    if (version != kGcLayoutVersion) {
+        notes.push_back("format version " + std::to_string(version) + ", this RiftWii reads " +
+                        std::to_string(kGcLayoutVersion) + ": the whole file skipped");
+        return layout;
+    }
+    const std::vector<Line> lines = meaningful_lines(text);
+    // First the contexts, so a section may come before its context's line.
+    for (const Line& l : lines) {
+        if (l.text.compare(0, 8, "context ") != 0) continue;
+        const std::string where = "line " + std::to_string(l.number) + ": ";
+        const std::size_t equals = l.text.find('=');
+        const std::string name = trimmed_lower(l.text.substr(8, equals == std::string::npos ? std::string::npos : equals - 8));
+        if (equals == std::string::npos || !context_name_ok(name)) {
+            notes.push_back(where + "not `context <name> = <condition>` (a name of letters, digits, - and _)");
+            continue;
+        }
+        GcContext parsed;
+        std::string why;
+        if (!parse_condition(trimmed_lower(l.text.substr(equals + 1)), parsed, why)) {
+            notes.push_back(where + why);
+            continue;
+        }
+        GcContext* existing = find_context(layout, name);
+        if (existing == nullptr) {
+            parsed.name = name;
+            layout.contexts.push_back(parsed);
+        } else {
+            // The player's file redefines a pack's context: the condition
+            // changes, its lines stay (a later section can change them).
+            existing->when = parsed.when;
+            existing->held = parsed.held;
+            existing->bytes = parsed.bytes;
+            existing->pointer = parsed.pointer;
+            existing->address = parsed.address;
+            existing->offset = parsed.offset;
+            existing->value = parsed.value;
+        }
+    }
+
+    const char* first_job = "";
+    const char* second_job = "";
+    stick_jobs(shape, first_job, second_job);
+    std::string section;            // the section's form
+    GcContext* context = nullptr;   // the section's context, nullptr for the plain section
+    bool skipping = true;           // lines of a section that isn't this launch's (or can't be used)
+    for (const Line& l : lines) {
+        const std::string& line = l.text;
+        if (line.compare(0, 8, "context ") == 0) continue;  // read above
+        const std::string where = "line " + std::to_string(l.number) + ": ";
         if (line.front() == '[') {
-            section = line.back() == ']' ? trimmed_lower(line.substr(1, line.size() - 2)) : "";
-            if (section != "classic" && section != "nunchuk" && section != "sideways" && section != "pointing")
+            const std::string inside = line.back() == ']' ? trimmed_lower(line.substr(1, line.size() - 2)) : "";
+            const std::size_t when = inside.find(" when ");
+            section = when == std::string::npos ? inside : trimmed_lower(inside.substr(0, when));
+            const std::string name = when == std::string::npos ? "" : trimmed_lower(inside.substr(when + 6));
+            context = nullptr;
+            skipping = true;
+            if (section != "classic" && section != "nunchuk" && section != "sideways" && section != "pointing") {
                 notes.push_back(where + "not a form this file can set (classic, nunchuk, sideways or pointing)");
-            if (section == section_name(shape)) layout.present = true;
+                section.clear();
+                continue;
+            }
+            if (section != section_name(shape)) continue;  // another form's: not this launch's
+            if (!name.empty()) {
+                context = find_context(layout, name);
+                if (context == nullptr) {
+                    notes.push_back(where + "no context named \"" + name + "\" (a `context " + name +
+                                    " = ...` line): its section skipped");
+                    continue;
+                }
+                context->present = true;
+            }
+            // A context's section alone also turns the game's layout on (its
+            // plain part is then the built-in one).
+            layout.present = true;
+            skipping = false;
             continue;
         }
         if (section.empty()) {
             notes.push_back(where + "a line outside a [form] section");
             continue;
         }
-        if (section != section_name(shape)) continue;  // another form's: not this launch's
+        if (skipping) continue;
         const std::size_t equals = line.find('=');
         if (equals == std::string::npos) {
             notes.push_back(where + "not `<GameCube button> = <Wii buttons>` or `<stick> = <job>`");
@@ -235,14 +442,16 @@ GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLa
         const std::string rest = trimmed_lower(line.substr(equals + 1));
         if (left == "stick" || left == "cstick") {
             const int which = left == "stick" ? 0 : 1;
-            if (rest == first_job) {
-                layout.stick[which] = GcStickJob::ControlSticks;
-            } else if (rest == second_job) {
-                layout.stick[which] = GcStickJob::CSticks;
-            } else {
+            GcStickJob job = GcStickJob::Unnamed;
+            if (rest == first_job) job = GcStickJob::ControlSticks;
+            else if (rest == second_job) job = GcStickJob::CSticks;
+            else {
                 notes.push_back(where + "\"" + rest + "\" isn't a stick job of the " + section_name(shape) + " form (" +
                                 first_job + " or " + second_job + ")");
+                continue;
             }
+            if (context != nullptr) context->stick[which] = job;
+            else layout.stick[which] = job;
             continue;
         }
         std::uint32_t bit = 0;
@@ -265,7 +474,13 @@ GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLa
             pressed |= value;
             at = comma + 1;
         }
-        if (usable) layout.buttons[bit] = pressed;
+        if (!usable) continue;
+        if (context != nullptr) {
+            context->buttons[bit] = pressed;
+            context->named[bit] = true;
+        } else {
+            layout.buttons[bit] = pressed;
+        }
     }
     return layout;
 }
@@ -274,8 +489,7 @@ GcLayout parse_gc_layout(const std::string& text, GcShape shape, std::vector<std
     return parse_gc_layout_over(text, shape, default_gc_layout(shape), notes);
 }
 
-bool gc_layout_sticks_swapped(const GcLayout& layout, std::vector<std::string>& notes) {
-    GcStickJob control = layout.stick[0], c = layout.stick[1];
+bool gc_sticks_swapped(GcStickJob control, GcStickJob c, std::vector<std::string>& notes) {
     if (control == GcStickJob::Unnamed && c == GcStickJob::Unnamed) return false;
     // One named: the other stick takes the other job (each form has two).
     if (control == GcStickJob::Unnamed)
@@ -287,6 +501,53 @@ bool gc_layout_sticks_swapped(const GcLayout& layout, std::vector<std::string>& 
         return false;
     }
     return control == GcStickJob::CSticks;
+}
+
+bool gc_layout_sticks_swapped(const GcLayout& layout, std::vector<std::string>& notes) {
+    return gc_sticks_swapped(layout.stick[0], layout.stick[1], notes);
+}
+
+std::vector<GcContextTable> gc_layout_context_tables(const GcLayout& layout, std::vector<const GcContext*>& kept,
+                                                     std::vector<std::string>& notes) {
+    std::vector<GcContextTable> tables;
+    kept.clear();
+    for (const GcContext& c : layout.contexts) {
+        if (!c.present || c.when == GcWhen::None) continue;
+        if (kept.size() == kGcLayoutContexts) {
+            notes.push_back("context \"" + c.name + "\": more than " + std::to_string(kGcLayoutContexts) +
+                            " contexts for this form, skipped");
+            continue;
+        }
+        GcContextTable t;
+        for (unsigned k = 0; k < kGcLayoutButtons; ++k) t.buttons[k] = c.named[k] ? c.buttons[k] : layout.buttons[k];
+        const GcStickJob control = c.stick[0] != GcStickJob::Unnamed ? c.stick[0] : layout.stick[0];
+        const GcStickJob cjob = c.stick[1] != GcStickJob::Unnamed ? c.stick[1] : layout.stick[1];
+        std::vector<std::string> stick_notes;
+        t.sticks_swapped = gc_sticks_swapped(control, cjob, stick_notes);
+        for (const std::string& n : stick_notes) notes.push_back("context \"" + c.name + "\": " + n);
+        tables.push_back(t);
+        kept.push_back(&c);
+    }
+    return tables;
+}
+
+std::vector<GcLaunchContext> gc_layout_launch_contexts(const GcLayout& layout, std::vector<std::string>& notes) {
+    std::vector<const GcContext*> kept;
+    const std::vector<GcContextTable> tables = gc_layout_context_tables(layout, kept, notes);
+    std::vector<GcLaunchContext> out;
+    for (std::size_t i = 0; i < kept.size(); ++i) {
+        GcLaunchContext c;
+        c.name = kept[i]->name;
+        c.when = kept[i]->when;
+        c.pointer = kept[i]->pointer;
+        c.bytes = kept[i]->bytes;
+        c.address = kept[i]->address;
+        c.offset = kept[i]->offset;
+        c.value = kept[i]->when == GcWhen::Held ? kept[i]->held : kept[i]->value;
+        c.table = tables[i];
+        out.push_back(c);
+    }
+    return out;
 }
 
 }  // namespace riftwii

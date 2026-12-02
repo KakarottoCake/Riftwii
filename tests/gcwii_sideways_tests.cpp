@@ -768,6 +768,91 @@ void TestPackLayout() {
     EXPECT_EQ(rtgcwii_hold(&w, 0), kWrB | kWr2);
 }
 
+// Contexts in the stand-in (#658 step 5, part 2): a chord (B held: the
+// sticks trade jobs, Wario Land: Shake It!'s aimed throw) and a memory value
+// (a game-mode byte, then the same through a pointer), picked once a sample
+// from the controller's own sample, the first that holds winning.
+void TestPackContexts() {
+    rtgcwii w = fresh();
+    const std::uint32_t plain[RTSHAPE_LAYOUT_BUTTONS] = {
+        kWrUp, kWrDown, kWrLeft, kWrRight, kWrMinus, RTSHAPE_LAYOUT_SHAKE, 0, 0, kWr2, kWr1, kWrA, kWrB, kWrPlus,
+    };
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) {
+        w.shape.layout[k] = plain[k];
+        w.shape.context[0].layout[k] = plain[k];
+        w.shape.context[1].layout[k] = plain[k];
+    }
+    w.shape.layout_on = 1;
+    // Context 1: B held, the sticks swapped.
+    w.shape.context[0].when = RTSHAPE_WHEN_HELD;
+    w.shape.context[0].value = kGcB;
+    w.shape.context[0].sticks = RTSHAPE_STICKS_SWAP;
+    // Context 2: the byte at 0x80400000 is 2: A is the Wii Remote's A.
+    w.shape.context[1].when = RTSHAPE_WHEN_EQUAL;
+    w.shape.context[1].bytes = 1;
+    w.shape.context[1].address = 0x80400000u;
+    w.shape.context[1].value = 2;
+    w.shape.context[1].layout[8] = kWrA;
+    w.shape.contexts = 2;
+    std::uint8_t memory[16] = {};
+    rtshape_test_memory = memory;
+    rtshape_test_memory_at = 0x80400000u;
+    rtshape_test_memory_bytes = sizeof(memory);
+
+    Pads p;
+    std::uint8_t* s = p.plug(0, kGcB);
+    s[2] = 72;  // control stick full right, B held: the throw's aim
+    rtgcwii_pads(&w, p.s, 1);
+    rtshape_out f;
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(w.shape.active[0], 1u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWr1);         // B still grabs (1); no D-pad from the stick
+    EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);       // the main stick tilts
+    // B let go: the plain layout, the stick is the D-pad again (screen right: the remote's Down).
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 17);
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrDown);
+    EXPECT_EQ(f.acc[2], 0);
+    s[2] = 0;
+    // The game-mode byte becomes 2: A is the Wii Remote's A there.
+    memory[0] = 2;
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 33);
+    EXPECT_EQ(w.shape.active[0], 2u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrA);
+    // Both hold: the first in the file wins (B held).
+    p.plug(0, kGcA | kGcB);
+    rtgcwii_pads(&w, p.s, 49);
+    EXPECT_EQ(w.shape.active[0], 1u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWr2 | kWr1);
+    // Through a pointer: the word at 0x80400004 points at the value, + 8.
+    w.shape.context[1].when = RTSHAPE_WHEN_EQUAL | RTSHAPE_WHEN_POINTER;
+    w.shape.context[1].address = 0x80400004u;
+    w.shape.context[1].offset = 8;
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 65);
+    EXPECT_EQ(w.shape.active[0], 0u);  // the pointer is 0: no match
+    memory[4] = 0x80; memory[5] = 0x40; memory[6] = 0x00; memory[7] = 0x00;  // -> 0x80400000 + 8
+    memory[8] = 2;
+    rtgcwii_pads(&w, p.s, 81);
+    EXPECT_EQ(w.shape.active[0], 2u);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrA);
+    // A pointer outside memory, or a value past the buffer: no match.
+    memory[4] = 0x70;
+    rtgcwii_pads(&w, p.s, 97);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    // Unplugged: the slot forgets its context.
+    memory[4] = 0x80;
+    rtgcwii_pads(&w, p.s, 113);
+    EXPECT_EQ(w.shape.active[0], 2u);
+    p.s[10] = 0xFF;  // no controller in port 1
+    for (std::uint32_t t = 200; t < 200 + 2 * kGrace; t += 16) rtgcwii_pads(&w, p.s, t);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    rtshape_test_memory = nullptr;
+}
+
 }  // namespace
 
 int main() {
@@ -784,6 +869,7 @@ int main() {
     TestRetell();
     TestClassicHomeMenuPointer();
     TestPackLayout();
+    TestPackContexts();
     if (g_failures == 0) std::cout << "gcwii_sideways: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

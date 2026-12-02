@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "padlayoutstore.hpp"
 
+#include <cstdio>
 #include <vector>
 
 #include "log.hpp"
@@ -37,11 +38,30 @@ void read_over(const std::string& path, const std::string& text, GcShape shape, 
     layout.present = layout.present || had;
 }
 
+// A context's condition in words, for the log.
+std::string describe(const GcLaunchContext& c) {
+    char buf[96];
+    if (c.when == GcWhen::Held) {
+        std::snprintf(buf, sizeof(buf), "while buttons 0x%05x are held", static_cast<unsigned>(c.value));
+        return buf;
+    }
+    const char* op = c.when == GcWhen::Equal ? "==" : c.when == GcWhen::NotEqual ? "!=" : "&";
+    if (c.pointer)
+        std::snprintf(buf, sizeof(buf), "while u%u [0x%08x] + 0x%x %s 0x%x", 8u * c.bytes, static_cast<unsigned>(c.address),
+                      static_cast<unsigned>(c.offset), op, static_cast<unsigned>(c.value));
+    else
+        std::snprintf(buf, sizeof(buf), "while u%u 0x%08x %s 0x%x", 8u * c.bytes, static_cast<unsigned>(c.address), op,
+                      static_cast<unsigned>(c.value));
+    return buf;
+}
+
 }  // namespace
 
-GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped) {
+GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped,
+                       std::vector<GcLaunchContext>& contexts) {
     GcLayout layout = default_gc_layout(shape);
     sticks_swapped = false;
+    contexts.clear();
     std::string text;
     if (!pack_file.empty()) {
         if (ReadReplacedFile(pack_file, text, kPadLayoutCap))
@@ -67,6 +87,12 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
         sticks_swapped = gc_layout_sticks_swapped(layout, notes);
         for (const std::string& note : notes) logf("GameCube controller layout: %s (skipped)\n", note.c_str());
         if (sticks_swapped) logf("GameCube controller layout: the control stick and the C-stick trade jobs\n");
+        notes.clear();
+        contexts = gc_layout_launch_contexts(layout, notes);
+        for (const std::string& note : notes) logf("GameCube controller layout: %s (skipped)\n", note.c_str());
+        for (const GcLaunchContext& c : contexts)
+            logf("GameCube controller layout: context \"%s\" plays %s%s\n", c.name.c_str(), describe(c).c_str(),
+                 c.table.sticks_swapped ? ", the sticks trading jobs" : "");
     }
     return layout;
 }

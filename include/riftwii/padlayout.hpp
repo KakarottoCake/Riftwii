@@ -39,6 +39,26 @@
 // pointer while the game has the camera on); [pointing] pointer, tilt.
 // Naming one stick's job gives the other stick the other job; both on one
 // job is skipped. Names aren't case-sensitive; `#` starts a comment.
+//
+// Contexts (layouts by situation) and chords (a layout while a button is
+// held), one rule for both:
+//
+//     context throw = held b                 # Wario Land: Shake It!'s aimed throw
+//     context map   = u8 0x80400000 == 2     # a game-mode byte (made-up address)
+//     context boss  = u16 [0x80401000] + 0x24 & 0x10   # through one pointer, any bit of a mask
+//     [sideways when throw]
+//     stick = tilt
+//
+// `context <name> = <condition>`, outside any section. A condition is
+// `held <button>` (a GameCube button, or the control stick pushed past half
+// way: stick-left, stick-right, stick-up, stick-down) or a memory value:
+// u8, u16 or u32 at an address in MEM1 or MEM2 (aligned to its size),
+// optionally `[address] + offset` (the address holds a pointer; 0 or a
+// pointer outside memory means no match), then `== value`, `!= value` or
+// `& mask` (any of its bits set). A `[<form> when <name>]` section changes
+// only the lines it names, over the plain `[<form>]` section. At most
+// kGcLayoutContexts contexts with a section for the launch's form are kept;
+// the first whose condition holds plays, else the plain section.
 
 #include <cstdint>
 #include <string>
@@ -61,12 +81,70 @@ constexpr std::uint32_t kGcLayoutShake = 0x80000000u;
 // A stick's job: the one the control stick has as built, or the C-stick's.
 enum class GcStickJob : std::int8_t { Unnamed = -1, ControlSticks = 0, CSticks = 1 };
 
+// The most contexts a launch keeps for its form.
+constexpr unsigned kGcLayoutContexts = 4;
+
+// A context's condition, as the stand-in tests it (runtime/rtshape.h's
+// RTSHAPE_WHEN_*: the same numbers).
+enum class GcWhen : std::uint8_t { None = 0, Held = 1, Equal = 2, NotEqual = 3, AnyBits = 4 };
+
+// The held condition's extra bits beside a PADStatus button word's: the
+// control stick past half way (runtime/rtshape.h's RTSHAPE_HELD_STICK_*).
+constexpr std::uint32_t kGcHeldStickLeft = 1u << 16, kGcHeldStickRight = 1u << 17;
+constexpr std::uint32_t kGcHeldStickUp = 1u << 18, kGcHeldStickDown = 1u << 19;
+
+struct GcContext {
+    std::string name;
+    GcWhen when = GcWhen::None;
+    std::uint32_t held = 0;     // Held: the buttons (any one held matches), by bit
+    std::uint8_t bytes = 0;     // a memory value's size: 1, 2 or 4
+    bool pointer = false;       // `address` holds a pointer; the value is at it + `offset`
+    std::uint32_t address = 0;
+    std::uint32_t offset = 0;
+    std::uint32_t value = 0;    // Equal, NotEqual: the value; AnyBits: the mask
+    bool present = false;       // a [<form> when <name>] section for the launch's form was read
+    // What its section names, over the plain section: each button's Wii
+    // buttons where `named`, and each stick's job where not Unnamed.
+    std::uint32_t buttons[kGcLayoutButtons] = {};
+    bool named[kGcLayoutButtons] = {};
+    GcStickJob stick[2] = {GcStickJob::Unnamed, GcStickJob::Unnamed};
+};
+
 struct GcLayout {
     bool present = false;  // a section for the form was read: the table replaces the built-in mapping
     std::uint32_t buttons[kGcLayoutButtons] = {};
     // Each stick's job as the files named it: [0] the control stick, [1] the C-stick.
     GcStickJob stick[2] = {GcStickJob::Unnamed, GcStickJob::Unnamed};
+    // The contexts defined, in file order (the player's file adds to or
+    // redefines the pack's by name). Only those `present` play.
+    std::vector<GcContext> contexts;
 };
+
+// A context's whole table for the launch: the plain section's buttons with
+// the context's own lines over them, and whether its sticks swap.
+struct GcContextTable {
+    std::uint32_t buttons[kGcLayoutButtons] = {};
+    bool sticks_swapped = false;
+};
+
+// A context as the loader copies it into the stand-in (runtime/rtshape.h's
+// struct rtshape_context): its condition and its whole table.
+struct GcLaunchContext {
+    std::string name;  // for the log
+    GcWhen when = GcWhen::None;
+    bool pointer = false;
+    std::uint8_t bytes = 0;
+    std::uint32_t address = 0, offset = 0;
+    std::uint32_t value = 0;  // the value, the mask, or (Held) the buttons
+    GcContextTable table;
+};
+
+// The contexts that play for the launch's form (present, in file order, at
+// most kGcLayoutContexts; the rest go to `notes`), each as its whole table.
+std::vector<GcContextTable> gc_layout_context_tables(const GcLayout& layout, std::vector<const GcContext*>& kept,
+                                                     std::vector<std::string>& notes);
+// The same, ready for the loader.
+std::vector<GcLaunchContext> gc_layout_launch_contexts(const GcLayout& layout, std::vector<std::string>& notes);
 
 // The form's built-in layout, as the stand-in maps it without a file
 // (runtime/rtshape.c).
@@ -87,5 +165,7 @@ GcLayout parse_gc_layout(const std::string& text, GcShape shape, std::vector<std
 // other stick the other job; both named the same job is a mistake (`notes`)
 // and the sticks keep their built-in jobs.
 bool gc_layout_sticks_swapped(const GcLayout& layout, std::vector<std::string>& notes);
+// The same for a pair of stick jobs.
+bool gc_sticks_swapped(GcStickJob control, GcStickJob c, std::vector<std::string>& notes);
 
 }  // namespace riftwii

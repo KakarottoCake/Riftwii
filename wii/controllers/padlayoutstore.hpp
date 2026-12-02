@@ -3,6 +3,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "riftwii/padlayout.hpp"
 
@@ -15,6 +16,9 @@ namespace riftwii::wii {
 // Read while the card is RiftWii's; each file used, each line skipped and
 // why go to the log. `present` stays false when neither file has a section
 // for the form. `sticks_swapped`: the layout's sticks trade jobs.
-GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped);
+// `contexts`: its contexts for the form (layouts by situation, chords),
+// ready for the stand-in.
+GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped,
+                       std::vector<GcLaunchContext>& contexts);
 
 }  // namespace riftwii::wii

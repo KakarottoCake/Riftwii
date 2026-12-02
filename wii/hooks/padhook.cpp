@@ -3536,6 +3536,30 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             static_assert(RTSHAPE_LAYOUT_SHAKE == kGcLayoutShake, "a layout's shake bit");
             for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) state->shape.layout[k] = out.layout->buttons[k];
             state->shape.layout_sticks = out.layout_swap ? RTSHAPE_STICKS_SWAP : 0u;
+            // Its contexts (layouts by situation, chords), each with its condition and whole table.
+            static_assert(RTSHAPE_CONTEXTS == kGcLayoutContexts, "as many contexts as the layout file keeps");
+            static_assert(RTSHAPE_WHEN_HELD == static_cast<unsigned>(GcWhen::Held) &&
+                              RTSHAPE_WHEN_EQUAL == static_cast<unsigned>(GcWhen::Equal) &&
+                              RTSHAPE_WHEN_NOT_EQUAL == static_cast<unsigned>(GcWhen::NotEqual) &&
+                              RTSHAPE_WHEN_ANY_BITS == static_cast<unsigned>(GcWhen::AnyBits),
+                          "the same condition numbers on both sides");
+            static_assert(RTSHAPE_HELD_STICK_LEFT == kGcHeldStickLeft && RTSHAPE_HELD_STICK_DOWN == kGcHeldStickDown,
+                          "the same held-stick bits on both sides");
+            unsigned n = 0;
+            if (out.layout_contexts != nullptr) {
+                for (const GcLaunchContext& c : *out.layout_contexts) {
+                    if (n == RTSHAPE_CONTEXTS) break;
+                    rtshape_context& rc = state->shape.context[n++];
+                    rc.when = static_cast<std::uint32_t>(c.when) | (c.pointer ? RTSHAPE_WHEN_POINTER : 0u);
+                    rc.bytes = c.bytes;
+                    rc.address = c.address;
+                    rc.offset = c.offset;
+                    rc.value = c.value;
+                    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) rc.layout[k] = c.table.buttons[k];
+                    rc.sticks = c.table.sticks_swapped ? RTSHAPE_STICKS_SWAP : 0u;
+                }
+            }
+            state->shape.contexts = n;
             state->shape.layout_on = 1u;
         }
         state->wpad_ext_table = out.wpad_ext_table;

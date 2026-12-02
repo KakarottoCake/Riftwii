@@ -207,6 +207,134 @@ void TestPlayerOverPack() {
     EXPECT_EQ(both.buttons[4], 0u);
 }
 
+// Contexts: `held` and memory conditions, `[form when name]` sections over
+// the plain one, a section before its context's line, the limit, and the
+// tables the loader gets.
+void TestContexts() {
+    std::vector<std::string> notes;
+    const std::string text =
+        "riftwii-layout 1\n"
+        "# Wario Land: Shake It!\n"
+        "[sideways when throw]\n"            // before its context's line: still read
+        "stick = tilt\n"
+        "context throw = held b\n"
+        "context map   = u8 0x80400000 == 2\n"
+        "context boss  = u16 [0x80401000] + 0x24 & 0x10\n"
+        "context dash  = held stick-right\n"
+        "context never = u32 0x80000000 != 0x10\n"
+        "[sideways]\n"
+        "y = 1\n"
+        "[sideways when map]\n"
+        "stick = dpad\n"
+        "a = a\n"
+        "[sideways when boss]\n"
+        "x = shake\n"
+        "[sideways when dash]\n"
+        "z = none\n"
+        "[sideways when never]\n"
+        "z = 2\n"
+        "[nunchuk when throw]\n"             // another form's: not this launch's
+        "x = c\n";
+    const riftwii::GcLayout l = riftwii::parse_gc_layout(text, riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(notes.size(), 0u);
+    EXPECT_TRUE(l.present);
+    EXPECT_EQ(l.contexts.size(), 5u);
+    EXPECT_TRUE(l.contexts[0].when == riftwii::GcWhen::Held);
+    EXPECT_EQ(l.contexts[0].held, 1u << 9);  // B
+    EXPECT_TRUE(l.contexts[1].when == riftwii::GcWhen::Equal);
+    EXPECT_EQ(static_cast<unsigned>(l.contexts[1].bytes), 1u);
+    EXPECT_EQ(l.contexts[1].address, 0x80400000u);
+    EXPECT_EQ(l.contexts[1].value, 2u);
+    EXPECT_TRUE(l.contexts[2].when == riftwii::GcWhen::AnyBits);
+    EXPECT_TRUE(l.contexts[2].pointer);
+    EXPECT_EQ(l.contexts[2].address, 0x80401000u);
+    EXPECT_EQ(l.contexts[2].offset, 0x24u);
+    EXPECT_EQ(l.contexts[2].value, 0x10u);
+    EXPECT_EQ(l.contexts[3].held, riftwii::kGcHeldStickRight);
+    // The first four with a sideways section play; the fifth is noted.
+    std::vector<const riftwii::GcContext*> kept;
+    const std::vector<riftwii::GcContextTable> tables = riftwii::gc_layout_context_tables(l, kept, notes);
+    EXPECT_EQ(tables.size(), 4u);
+    EXPECT_EQ(notes.size(), 1u);
+    notes.clear();
+    // throw: the plain section's Y = 1, its own stick line (the sticks swap).
+    EXPECT_EQ(tables[0].buttons[11], 0x0200u);
+    EXPECT_TRUE(tables[0].sticks_swapped);
+    // map: A is the Wii Remote's A there; the sticks stay (dpad named for the control stick).
+    EXPECT_EQ(tables[1].buttons[8], 0x0800u);
+    EXPECT_EQ(tables[1].buttons[11], 0x0200u);
+    EXPECT_TRUE(!tables[1].sticks_swapped);
+    // boss: X shakes there, R still shakes (the plain section's built-in).
+    EXPECT_EQ(tables[2].buttons[10], riftwii::kGcLayoutShake);
+    EXPECT_EQ(tables[2].buttons[5], riftwii::kGcLayoutShake);
+    // dash: Z presses nothing there.
+    EXPECT_EQ(tables[3].buttons[4], 0u);
+    // The plain table is untouched by the contexts.
+    EXPECT_EQ(l.buttons[8], 0x0100u);
+    EXPECT_EQ(l.buttons[4], 0x1000u);
+    // A Nunchuk launch keeps only the throw context (the one with a [nunchuk ...] section).
+    const riftwii::GcLayout n = riftwii::parse_gc_layout(text, riftwii::GcShape::Nunchuk, notes);
+    const std::vector<riftwii::GcLaunchContext> nl = riftwii::gc_layout_launch_contexts(n, notes);
+    EXPECT_EQ(nl.size(), 1u);
+    EXPECT_EQ(nl[0].name, std::string("throw"));
+    EXPECT_EQ(nl[0].value, 1u << 9);  // Held: the buttons
+    EXPECT_EQ(nl[0].table.buttons[10], 0x4000u);  // x: the Nunchuk's C there
+}
+
+// Context lines and sections it can't use are noted and skipped.
+void TestContextMistakes() {
+    std::vector<std::string> notes;
+    const std::string text =
+        "riftwii-layout 1\n"
+        "context = held b\n"                         // no name
+        "context two words = held b\n"               // a name with a space
+        "context a = held q\n"                       // no such button
+        "context b = u8 0x80400000 = 2\n"            // no ==, != or &
+        "context c = u16 0x80400001 == 2\n"          // not aligned
+        "context d = u8 0x70000000 == 2\n"           // outside memory
+        "context e = u8 0x80400000 == 256\n"         // too big for u8
+        "context f = u8 [0x80400002] == 2\n"         // a pointer not on a word
+        "context g = u8 [0x80400000] - 4 == 2\n"     // not + offset
+        "context h = s8 0x80400000 == 2\n"           // no such size
+        "[sideways when nothing]\n"                  // no such context
+        "y = 1\n"
+        "[sideways]\n"
+        "a = 1\n";
+    const riftwii::GcLayout l = riftwii::parse_gc_layout(text, riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(notes.size(), 11u);
+    EXPECT_EQ(l.contexts.size(), 0u);
+    EXPECT_EQ(l.buttons[11], 0x0400u);  // the skipped section's y = 1 didn't land in the plain table
+    EXPECT_EQ(l.buttons[8], 0x0200u);
+    // A context section alone turns the layout on.
+    notes.clear();
+    const riftwii::GcLayout only = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext t = held b\n[sideways when t]\nstick = tilt\n", riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(only.present);
+    EXPECT_EQ(notes.size(), 0u);
+}
+
+// The player's file over a pack's: its context lines redefine the pack's
+// by name (or add new ones), and its sections' lines go over the pack's.
+void TestContextsPlayerOverPack() {
+    std::vector<std::string> notes;
+    const riftwii::GcLayout pack = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext throw = held b\n[sideways when throw]\nstick = tilt\ny = a\n",
+        riftwii::GcShape::Sideways, notes);
+    const riftwii::GcLayout both = riftwii::parse_gc_layout_over(
+        "riftwii-layout 1\ncontext throw = held l\ncontext map = u8 0x80400000 == 1\n[sideways when throw]\ny = b\n"
+        "[sideways when map]\na = a\n",
+        riftwii::GcShape::Sideways, pack, notes);
+    EXPECT_EQ(notes.size(), 0u);
+    EXPECT_EQ(both.contexts.size(), 2u);
+    EXPECT_EQ(both.contexts[0].held, 1u << 6);  // the player's condition: L
+    std::vector<const riftwii::GcContext*> kept;
+    const std::vector<riftwii::GcContextTable> tables = riftwii::gc_layout_context_tables(both, kept, notes);
+    EXPECT_EQ(tables.size(), 2u);
+    EXPECT_EQ(tables[0].buttons[11], 0x0400u);  // the player's y = b
+    EXPECT_TRUE(tables[0].sticks_swapped);      // the pack's stick line stays
+    EXPECT_EQ(tables[1].buttons[8], 0x0800u);
+}
+
 }  // namespace
 
 int main() {
@@ -217,6 +345,9 @@ int main() {
     TestPointingSection();
     TestStickLines();
     TestPlayerOverPack();
+    TestContexts();
+    TestContextMistakes();
+    TestContextsPlayerOverPack();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

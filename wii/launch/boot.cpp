@@ -1980,6 +1980,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         out.pad.calibration = g_extras.pad_calibrated ? &g_extras.pad_calibration : nullptr;
         out.pad.layout = g_extras.gc_layout.present ? &g_extras.gc_layout : nullptr;
         out.pad.layout_swap = g_extras.gc_layout.present && g_extras.gc_layout_swap;
+        out.pad.layout_contexts = g_extras.gc_layout.present ? &g_extras.gc_layout_contexts : nullptr;
         // The stand-in and its form stay as prepare_gc_pads set them: its
         // pad build (fetch_pad_build) was picked from those, so the plan
         // must describe the same build.

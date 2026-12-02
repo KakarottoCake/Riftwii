@@ -145,18 +145,104 @@ static uint32_t rtshape_layout_word(const struct rtsrc_sample* p) {
     return b;
 }
 
-/* What the game's layout presses for sample `p`: each held button's Wii
- * buttons, with RTSHAPE_LAYOUT_SHAKE where one shakes. */
-static uint32_t rtshape_layout_map(const struct rtshape* sh, const struct rtsrc_sample* p) {
+/* The table that plays on `port`: the plain layout's, or its context's
+ * (rtshape_pick). */
+static const uint32_t* rtshape_table(const struct rtshape* sh, uint32_t port) {
+    const uint32_t a = port < RTSHAPE_PORTS ? sh->active[port] : 0u;
+    return a != 0 && a <= sh->contexts && a <= RTSHAPE_CONTEXTS ? sh->context[a - 1].layout : sh->layout;
+}
+
+static uint32_t rtshape_table_sticks(const struct rtshape* sh, uint32_t port) {
+    const uint32_t a = port < RTSHAPE_PORTS ? sh->active[port] : 0u;
+    return a != 0 && a <= sh->contexts && a <= RTSHAPE_CONTEXTS ? sh->context[a - 1].sticks : sh->layout_sticks;
+}
+
+/* What the game's layout presses on `port` for sample `p`: each held
+ * button's Wii buttons, with RTSHAPE_LAYOUT_SHAKE where one shakes. */
+static uint32_t rtshape_layout_map(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p) {
+    const uint32_t* table = rtshape_table(sh, port);
     const uint32_t b = rtshape_layout_word(p);
     uint32_t h = 0, k;
     for (k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k)
-        if ((b >> k) & 1u) h |= sh->layout[k];
+        if ((b >> k) & 1u) h |= table[k];
     return h;
 }
 
-uint32_t rtshape_buttons(const struct rtshape* sh, const struct rtsrc_sample* p) {
-    if (sh->layout_on) return rtshape_layout_map(sh, p) & ~RTSHAPE_LAYOUT_SHAKE;
+#ifdef RT_TARGET_PPC
+/* `bytes` bytes at `address` in the game's memory, as it sees it (cached
+ * MEM1 or MEM2 only, aligned to their size), into `*out`; 0 for one outside. */
+static int rtshape_peek(uint32_t address, uint32_t bytes, uint32_t* out) {
+    const uint32_t end = address + bytes;
+    const int mem1 = address >= 0x80000000u && end <= 0x81800000u && end > address;
+    const int mem2 = address >= 0x90000000u && end <= 0x94000000u && end > address;
+    if (!(mem1 || mem2) || (address & (bytes - 1u)) != 0) return 0;
+    if (bytes == 1) *out = *(const volatile uint8_t*)(uintptr_t)address;
+    else if (bytes == 2) *out = *(const volatile uint16_t*)(uintptr_t)address;
+    else *out = *(const volatile uint32_t*)(uintptr_t)address;
+    return 1;
+}
+#else
+const uint8_t* rtshape_test_memory;
+uint32_t rtshape_test_memory_at;
+uint32_t rtshape_test_memory_bytes;
+
+static int rtshape_peek(uint32_t address, uint32_t bytes, uint32_t* out) {
+    uint32_t k, v = 0;
+    if (rtshape_test_memory == 0 || address < rtshape_test_memory_at || (address & (bytes - 1u)) != 0 ||
+        address - rtshape_test_memory_at > rtshape_test_memory_bytes ||
+        rtshape_test_memory_bytes - (address - rtshape_test_memory_at) < bytes)
+        return 0;
+    for (k = 0; k < bytes; ++k) v = (v << 8) | rtshape_test_memory[address - rtshape_test_memory_at + k];
+    *out = v;
+    return 1;
+}
+#endif
+
+/* Whether context `c`'s condition holds for sample `raw` (the controller's
+ * own, before any stick swap). */
+static int rtshape_holds(const struct rtshape_context* c, const struct rtsrc_sample* raw) {
+    const uint32_t kind = c->when & RTSHAPE_WHEN_KIND;
+    uint32_t v = 0, address = c->address;
+    if (kind == RTSHAPE_WHEN_HELD) {
+        uint32_t b = raw->buttons;
+        if (raw->trigger[0] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_L;
+        if (raw->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
+        if (raw->axes[0] <= -RTSHAPE_STICK_PRESS) b |= RTSHAPE_HELD_STICK_LEFT;
+        if (raw->axes[0] >= RTSHAPE_STICK_PRESS) b |= RTSHAPE_HELD_STICK_RIGHT;
+        if (raw->axes[1] >= RTSHAPE_STICK_PRESS) b |= RTSHAPE_HELD_STICK_UP;
+        if (raw->axes[1] <= -RTSHAPE_STICK_PRESS) b |= RTSHAPE_HELD_STICK_DOWN;
+        return (b & c->value) != 0;
+    }
+    if (kind != RTSHAPE_WHEN_EQUAL && kind != RTSHAPE_WHEN_NOT_EQUAL && kind != RTSHAPE_WHEN_ANY_BITS) return 0;
+    if (c->bytes != 1 && c->bytes != 2 && c->bytes != 4) return 0;
+    if (c->when & RTSHAPE_WHEN_POINTER) {
+        uint32_t pointer = 0;
+        /* A pointer of 0 (the game hasn't made the thing yet) or one outside
+         * memory: no match. */
+        if (!rtshape_peek(address, 4, &pointer) || pointer == 0) return 0;
+        address = pointer + c->offset;
+    }
+    if (!rtshape_peek(address, c->bytes, &v)) return 0;
+    if (kind == RTSHAPE_WHEN_EQUAL) return v == c->value;
+    if (kind == RTSHAPE_WHEN_NOT_EQUAL) return v != c->value;
+    return (v & c->value) != 0;
+}
+
+void rtshape_pick(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* raw) {
+    uint32_t i, n = sh->contexts < RTSHAPE_CONTEXTS ? sh->contexts : RTSHAPE_CONTEXTS;
+    if (port >= RTSHAPE_PORTS) return;
+    sh->active[port] = 0;
+    if (!sh->layout_on) return;
+    for (i = 0; i < n; ++i) {
+        if (rtshape_holds(&sh->context[i], raw)) {
+            sh->active[port] = i + 1u;
+            return;
+        }
+    }
+}
+
+uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p) {
+    if (sh->layout_on) return rtshape_layout_map(sh, port, p) & ~RTSHAPE_LAYOUT_SHAKE;
 #if defined(RT_PAD_FORM_NUNCHUK)
     return rtshape_nunchuk_buttons(p);
 #elif defined(RT_PAD_FORM_SIDEWAYS)
@@ -168,9 +254,9 @@ uint32_t rtshape_buttons(const struct rtshape* sh, const struct rtsrc_sample* p)
 #endif
 }
 
-void rtshape_layout_sticks(const struct rtshape* sh, struct rtsrc_sample* p) {
+void rtshape_layout_sticks(const struct rtshape* sh, uint32_t port, struct rtsrc_sample* p) {
     uint32_t k;
-    if (!sh->layout_on || !(sh->layout_sticks & RTSHAPE_STICKS_SWAP)) return;
+    if (!sh->layout_on || !(rtshape_table_sticks(sh, port) & RTSHAPE_STICKS_SWAP)) return;
     for (k = 0; k < 2; ++k) {
         const int32_t a = p->axes[k];
         p->axes[k] = p->axes[k + 2];
@@ -182,8 +268,8 @@ void rtshape_layout_sticks(const struct rtshape* sh, struct rtsrc_sample* p) {
 /* Whether sample `p` holds the shake: the game's layout's shake buttons, or
  * the form's built-in one (X with a Nunchuk; R, also from its analog
  * trigger, sideways and pointing). */
-static uint32_t rtshape_shaking(const struct rtshape* sh, const struct rtsrc_sample* p) {
-    if (sh->layout_on) return (rtshape_layout_map(sh, p) & RTSHAPE_LAYOUT_SHAKE) != 0;
+static uint32_t rtshape_shaking(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p) {
+    if (sh->layout_on) return (rtshape_layout_map(sh, port, p) & RTSHAPE_LAYOUT_SHAKE) != 0;
 #if defined(RT_PAD_FORM_NUNCHUK)
     return (p->buttons & RTSRC_X) != 0;
 #else
@@ -239,7 +325,7 @@ static void rtshape_pointing_step(struct rtshape* sh, uint32_t i, const struct r
     const int32_t whole_step = RTHOME_AXIS_FULL * 16;  /* a full push for a frame, in the sums below */
     uint32_t dt, at;
     int32_t k, sixteenths;
-    rtshape_count_shake(sh, i, rtshape_shaking(sh, s), now);
+    rtshape_count_shake(sh, i, rtshape_shaking(sh, i, s), now);
     if (!((sh->camera >> i) & 1u)) {
         /* Camera off: nothing counts until it's on again. */
         sh->pointer_at[i] = 0;
@@ -314,7 +400,7 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
     int32_t k;
     uint32_t shaking;
     if (i >= RTSHAPE_PORTS) return;
-    shaking = rtshape_shaking(sh, s);
+    shaking = rtshape_shaking(sh, i, s);
 #ifdef RT_PAD_FORM_SIDEWAYS
     rtshape_count_shake(sh, i, shaking, now);
     if (!((sh->camera >> i) & 1u)) {
@@ -376,6 +462,7 @@ void rtshape_arrived(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* 
 }
 
 void rtshape_reset(struct rtshape* sh, uint32_t i) {
+    if (i < RTSHAPE_PORTS) sh->active[i] = 0;
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
     if (i >= RTSHAPE_PORTS) return;
     sh->pointer_at[i] = 0;
