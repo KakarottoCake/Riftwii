@@ -335,6 +335,50 @@ void TestContextsPlayerOverPack() {
     EXPECT_EQ(tables[1].buttons[8], 0x0800u);
 }
 
+
+// Files players write by hand: a byte-order mark, a version that isn't a
+// whole number, stray commas, `held` with several buttons, a context
+// defined twice (code review, 2 Dec).
+void TestPlayerWrittenFiles() {
+    std::vector<std::string> notes;
+    // Notepad's "UTF-8 with BOM", with Windows line ends.
+    const riftwii::GcLayout bom = riftwii::parse_gc_layout("\xEF\xBB\xBFriftwii-layout 1\r\n[sideways]\r\ny = 1\r\n",
+                                                           riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(bom.present);
+    EXPECT_EQ(bom.buttons[11], 0x0200u);
+    EXPECT_EQ(notes.size(), 0u);
+    // A version line that is there but not a whole number says so.
+    const riftwii::GcLayout v = riftwii::parse_gc_layout("riftwii-layout 1.0\n[sideways]\ny = 1\n",
+                                                         riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!v.present);
+    EXPECT_EQ(notes.size(), 1u);
+    EXPECT_TRUE(notes[0].find("whole number") != std::string::npos);
+    notes.clear();
+    // Stray commas name no button; a line that names none is noted.
+    const riftwii::GcLayout commas = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\ny = 1,\nx = , 2\na =\n",
+                                                              riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(commas.buttons[11], 0x0200u);
+    EXPECT_EQ(commas.buttons[10], 0x0100u);
+    EXPECT_EQ(commas.buttons[8], 0x0100u);  // `a =` skipped: the built-in 2 stays
+    EXPECT_EQ(notes.size(), 1u);
+    notes.clear();
+    // `held` with several buttons: any one of them held matches.
+    const riftwii::GcLayout held = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext aim = held b, l, stick-up\ncontext none = held ,\n[sideways when aim]\nstick = tilt\n",
+        riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(held.contexts.size(), 1u);
+    EXPECT_EQ(held.contexts[0].held, (1u << 9) | (1u << 6) | riftwii::kGcHeldStickUp);
+    EXPECT_EQ(notes.size(), 1u);  // `held ,` names no button
+    notes.clear();
+    // A context defined twice in one file: noted, the later line used.
+    const riftwii::GcLayout twice = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext menu = u8 0x80400000 == 1\ncontext menu = held b\n[sideways when menu]\na = a\n",
+        riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(twice.contexts.size(), 1u);
+    EXPECT_TRUE(twice.contexts[0].when == riftwii::GcWhen::Held);
+    EXPECT_EQ(notes.size(), 1u);
+}
+
 }  // namespace
 
 int main() {
@@ -348,6 +392,7 @@ int main() {
     TestContexts();
     TestContextMistakes();
     TestContextsPlayerOverPack();
+    TestPlayerWrittenFiles();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

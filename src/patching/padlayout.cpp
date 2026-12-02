@@ -87,8 +87,12 @@ void stick_jobs(GcShape shape, const char*& first, const char*& second) {
     first = second = "";
 }
 
-// The version a file's first line that isn't blank or a comment gives, or
-// -1 when that line isn't `riftwii-layout <number>`.
+// The version a file's first line that isn't blank or a comment gives:
+// -1 when that line isn't `riftwii-layout ...`, -2 when it is but what
+// follows isn't a whole number (`riftwii-layout 1.0`).
+constexpr int kNoVersionLine = -1;
+constexpr int kBadVersion = -2;
+
 int file_version(const std::string& text) {
     std::size_t line_start = 0;
     while (line_start <= text.size()) {
@@ -101,18 +105,25 @@ int file_version(const std::string& text) {
         line = trimmed_lower(line);
         if (line.empty()) continue;
         const std::string tag = "riftwii-layout";
-        if (line.compare(0, tag.size(), tag) != 0) return -1;
+        if (line.compare(0, tag.size(), tag) != 0) return kNoVersionLine;
+        if (line.size() > tag.size() && !std::isspace(static_cast<unsigned char>(line[tag.size()])))
+            return kNoVersionLine;  // riftwii-layouts, riftwii-layout1: not the tag
         const std::string number = trimmed_lower(line.substr(tag.size()));
-        if (number.empty() || number.size() > 4 || !std::isspace(static_cast<unsigned char>(line[tag.size()])))
-            return -1;
+        if (number.empty() || number.size() > 4) return kBadVersion;
         int v = 0;
         for (char c : number) {
-            if (!std::isdigit(static_cast<unsigned char>(c))) return -1;
+            if (!std::isdigit(static_cast<unsigned char>(c))) return kBadVersion;
             v = v * 10 + (c - '0');
         }
         return v;
     }
-    return -1;
+    return kNoVersionLine;
+}
+
+// The file without a leading UTF-8 byte-order mark, which Windows editors
+// may add ("UTF-8 with BOM"); RiftWii's other text files drop it too.
+std::string without_bom(const std::string& text) {
+    return text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? text.substr(3) : text;
 }
 
 }  // namespace
@@ -252,17 +263,32 @@ bool context_name_ok(const std::string& name) {
 // `why` for one it can't use.
 bool parse_condition(const std::string& text, GcContext& c, std::string& why) {
     if (text.compare(0, 5, "held ") == 0) {
-        const std::string button = trimmed_lower(text.substr(5));
-        std::uint32_t bit = 0;
-        if (button == "stick-left") c.held = kGcHeldStickLeft;
-        else if (button == "stick-right") c.held = kGcHeldStickRight;
-        else if (button == "stick-up") c.held = kGcHeldStickUp;
-        else if (button == "stick-down") c.held = kGcHeldStickDown;
-        else if (look_up(kGcButtons, button, bit)) c.held = 1u << bit;
-        else {
-            why = "\"" + button + "\" isn't a GameCube button or stick-left/right/up/down";
+        // One button or several by comma: any one of them held matches.
+        const std::string rest = text.substr(5);
+        std::uint32_t mask = 0;
+        std::size_t at = 0;
+        while (at <= rest.size()) {
+            std::size_t comma = rest.find(',', at);
+            if (comma == std::string::npos) comma = rest.size();
+            const std::string button = trimmed_lower(rest.substr(at, comma - at));
+            at = comma + 1;
+            std::uint32_t bit = 0;
+            if (button.empty()) continue;  // a stray comma
+            if (button == "stick-left") mask |= kGcHeldStickLeft;
+            else if (button == "stick-right") mask |= kGcHeldStickRight;
+            else if (button == "stick-up") mask |= kGcHeldStickUp;
+            else if (button == "stick-down") mask |= kGcHeldStickDown;
+            else if (look_up(kGcButtons, button, bit)) mask |= 1u << bit;
+            else {
+                why = "\"" + button + "\" isn't a GameCube button or stick-left/right/up/down";
+                return false;
+            }
+        }
+        if (mask == 0) {
+            why = "`held` names no button";
             return false;
         }
+        c.held = mask;
         c.when = GcWhen::Held;
         return true;
     }
@@ -343,12 +369,18 @@ GcContext* find_context(GcLayout& layout, const std::string& name) {
 
 }  // namespace
 
-GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLayout& base,
+GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const GcLayout& base,
                               std::vector<std::string>& notes) {
     GcLayout layout = base;
+    const std::string text = without_bom(file_text);
     const int version = file_version(text);
-    if (version < 0) {
+    if (version == kNoVersionLine) {
         notes.push_back("no `riftwii-layout <version>` first line: the whole file skipped");
+        return layout;
+    }
+    if (version == kBadVersion) {
+        notes.push_back("the `riftwii-layout` line's version isn't a whole number (`riftwii-layout 1`): the whole "
+                        "file skipped");
         return layout;
     }
     if (version != kGcLayoutVersion) {
@@ -358,6 +390,7 @@ GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLa
     }
     const std::vector<Line> lines = meaningful_lines(text);
     // First the contexts, so a section may come before its context's line.
+    std::vector<std::string> defined_here;  // names this file defines (a second one is noted)
     for (const Line& l : lines) {
         if (l.text.compare(0, 8, "context ") != 0) continue;
         const std::string where = "line " + std::to_string(l.number) + ": ";
@@ -373,6 +406,12 @@ GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLa
             notes.push_back(where + why);
             continue;
         }
+        bool twice = false;
+        for (const std::string& d : defined_here) twice = twice || d == name;
+        if (twice)
+            notes.push_back(where + "context \"" + name + "\" is defined twice in this file: this later line is used");
+        else
+            defined_here.push_back(name);
         GcContext* existing = find_context(layout, name);
         if (existing == nullptr) {
             parsed.name = name;
@@ -461,18 +500,25 @@ GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLa
         }
         std::uint32_t pressed = 0;
         bool usable = true;
+        bool named_any = false;
         std::size_t at = 0;
         while (usable && at <= rest.size()) {
             std::size_t comma = rest.find(',', at);
             if (comma == std::string::npos) comma = rest.size();
             const std::string word = trimmed_lower(rest.substr(at, comma - at));
+            at = comma + 1;
+            if (word.empty()) continue;  // a stray comma (`y = 1,`)
+            named_any = true;
             std::uint32_t value = 0;
             if (!wii_button(word, shape, value)) {
                 notes.push_back(where + "\"" + word + "\" isn't a button of the " + section_name(shape) + " form");
                 usable = false;
             }
             pressed |= value;
-            at = comma + 1;
+        }
+        if (usable && !named_any) {
+            notes.push_back(where + "no Wii button after `=` (write `none` for nothing)");
+            usable = false;
         }
         if (!usable) continue;
         if (context != nullptr) {
