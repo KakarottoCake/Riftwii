@@ -3529,6 +3529,15 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->wpad_connect_offset = out.wpad_connect_offset;
         state->wpad_connect_later = out.wpad_connect_later ? 1u : 0u;
         state->slot.inputless = out.standin_inputless ? 1u : 0u;
+        // The game's own layout (#658 step 5), in the Wii controller forms;
+        // the GameCube controller choice has no layout.
+        if (out.layout != nullptr && !out.standin_gamecube) {
+            static_assert(RTSHAPE_LAYOUT_BUTTONS == kGcLayoutButtons, "a layout's table: one word per GameCube button");
+            static_assert(RTSHAPE_LAYOUT_SHAKE == kGcLayoutShake, "a layout's shake bit");
+            for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) state->shape.layout[k] = out.layout->buttons[k];
+            state->shape.layout_sticks = out.layout_swap ? RTSHAPE_STICKS_SWAP : 0u;
+            state->shape.layout_on = 1u;
+        }
         state->wpad_ext_table = out.wpad_ext_table;
         state->wpad_ext_offset = out.wpad_ext_offset;
         state->info_answers = out.info_answers;

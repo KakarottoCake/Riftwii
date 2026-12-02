@@ -123,7 +123,74 @@ uint32_t rtshape_sideways_buttons(const struct rtsrc_sample* p) {
     return h | rtshape_remote_extras(p);
 }
 
+/* The GameCube buttons a layout reads from a sample, in its button word:
+ * the buttons, with what this form's built-in layout counts too (the analog
+ * L and R pulled past a third with a Nunchuk; held sideways, the control
+ * stick past half way as the D-pad and the analog R; pointing, the analog
+ * R), so a layout that names nothing presses what the built-in one does. */
+static uint32_t rtshape_layout_word(const struct rtsrc_sample* p) {
+    uint32_t b = p->buttons;
+#if defined(RT_PAD_FORM_NUNCHUK)
+    if (p->trigger[0] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_L;
+    if (p->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
+#elif defined(RT_PAD_FORM_SIDEWAYS)
+    if (p->axes[0] <= -RTSHAPE_STICK_PRESS) b |= RTSRC_LEFT;
+    if (p->axes[0] >= RTSHAPE_STICK_PRESS) b |= RTSRC_RIGHT;
+    if (p->axes[1] >= RTSHAPE_STICK_PRESS) b |= RTSRC_UP;
+    if (p->axes[1] <= -RTSHAPE_STICK_PRESS) b |= RTSRC_DOWN;
+    if (p->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
+#elif defined(RT_PAD_FORM_POINTING)
+    if (p->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
+#endif
+    return b;
+}
+
+/* What the game's layout presses for sample `p`: each held button's Wii
+ * buttons, with RTSHAPE_LAYOUT_SHAKE where one shakes. */
+static uint32_t rtshape_layout_map(const struct rtshape* sh, const struct rtsrc_sample* p) {
+    const uint32_t b = rtshape_layout_word(p);
+    uint32_t h = 0, k;
+    for (k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k)
+        if ((b >> k) & 1u) h |= sh->layout[k];
+    return h;
+}
+
+uint32_t rtshape_buttons(const struct rtshape* sh, const struct rtsrc_sample* p) {
+    if (sh->layout_on) return rtshape_layout_map(sh, p) & ~RTSHAPE_LAYOUT_SHAKE;
+#if defined(RT_PAD_FORM_NUNCHUK)
+    return rtshape_nunchuk_buttons(p);
+#elif defined(RT_PAD_FORM_SIDEWAYS)
+    return rtshape_sideways_buttons(p);
+#elif defined(RT_PAD_FORM_POINTING)
+    return rtshape_pointing_buttons(p);
+#else
+    return rtshape_classic_buttons(p);
+#endif
+}
+
+void rtshape_layout_sticks(const struct rtshape* sh, struct rtsrc_sample* p) {
+    uint32_t k;
+    if (!sh->layout_on || !(sh->layout_sticks & RTSHAPE_STICKS_SWAP)) return;
+    for (k = 0; k < 2; ++k) {
+        const int32_t a = p->axes[k];
+        p->axes[k] = p->axes[k + 2];
+        p->axes[k + 2] = a;
+    }
+}
+
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+/* Whether sample `p` holds the shake: the game's layout's shake buttons, or
+ * the form's built-in one (X with a Nunchuk; R, also from its analog
+ * trigger, sideways and pointing). */
+static uint32_t rtshape_shaking(const struct rtshape* sh, const struct rtsrc_sample* p) {
+    if (sh->layout_on) return (rtshape_layout_map(sh, p) & RTSHAPE_LAYOUT_SHAKE) != 0;
+#if defined(RT_PAD_FORM_NUNCHUK)
+    return (p->buttons & RTSRC_X) != 0;
+#else
+    return (p->buttons & RTSRC_R) || p->trigger[1] >= RTSHAPE_TRIGGER_ON;
+#endif
+}
+
 /* The shake's count at a sample: by time (every shake_flip ticks a step),
  * else by samples; shake_jump notes a step until a read (rtshape_nunchuk,
  * rtshape_sideways) takes it, so samples between two reads can't lose it
@@ -172,7 +239,7 @@ static void rtshape_pointing_step(struct rtshape* sh, uint32_t i, const struct r
     const int32_t whole_step = RTHOME_AXIS_FULL * 16;  /* a full push for a frame, in the sums below */
     uint32_t dt, at;
     int32_t k, sixteenths;
-    rtshape_count_shake(sh, i, (s->buttons & RTSRC_R) || s->trigger[1] >= RTSHAPE_TRIGGER_ON, now);
+    rtshape_count_shake(sh, i, rtshape_shaking(sh, s), now);
     if (!((sh->camera >> i) & 1u)) {
         /* Camera off: nothing counts until it's on again. */
         sh->pointer_at[i] = 0;
@@ -247,9 +314,8 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
     int32_t k;
     uint32_t shaking;
     if (i >= RTSHAPE_PORTS) return;
+    shaking = rtshape_shaking(sh, s);
 #ifdef RT_PAD_FORM_SIDEWAYS
-    /* R, also from the analog trigger. */
-    shaking = (s->buttons & RTSRC_R) || s->trigger[1] >= RTSHAPE_TRIGGER_ON;
     rtshape_count_shake(sh, i, shaking, now);
     if (!((sh->camera >> i) & 1u)) {
         /* Camera off: L's tap counts for nothing (no half-pressed switch
@@ -269,8 +335,6 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
         return;
     }
     rtshape_pointer_switch(sh, i, s);
-#else
-    shaking = s->buttons & RTSRC_X;
 #endif
     for (k = 0; k < 2; ++k) {
         /* Up on the stick is up on the screen (KPAD's y grows downward). */

@@ -16,6 +16,7 @@
 #include "riftwii/fst.hpp"
 #include "riftwii/gameconfig.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/padlayout.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/videopatch.hpp"
 #include "riftwii/wfcpatch.hpp"
@@ -267,6 +268,12 @@ struct LaunchExtras {
     // pads as Classic Controllers (gc_standin with the Classic Controller
     // form), the adapter's and the Wii's own GameCube controllers as they are.
     bool gc_usb_classic = false;
+    // The game's own layout for the stand-in's form (#658 step 5: a stand-in
+    // pack's layout file, the player's sd:/riftwii/layouts/<game ID>.txt over
+    // it; riftwii/padlayout.hpp), read while the card is RiftWii's; present
+    // false: the form's built-in layout. gc_layout_swap: its sticks trade jobs.
+    GcLayout gc_layout;
+    bool gc_layout_swap = false;
     bool region_strings = false;  // the Region strings fix (gx_country_strings)
     bool pack_keeps_saves = false;  // a pack's <savegame> decides where the saves go
     // The launch that starts this game again after its own Reset (the HOME

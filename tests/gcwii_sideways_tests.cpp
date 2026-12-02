@@ -701,6 +701,73 @@ void TestRetell() {
     EXPECT_EQ(w2.slot.told_at[0], 0u);
 }
 
+// The game's own layout (#658 step 5), as the loader copies it in: the
+// sideways form's built-in table with Y as 1 and A as 2 (New Super Mario
+// Bros. Wii's run button), X as the shake and R as nothing, and the sticks
+// swapped (Excite Truck's tilt on the main stick).
+void TestPackLayout() {
+    rtgcwii w = fresh();
+    const std::uint32_t table[RTSHAPE_LAYOUT_BUTTONS] = {
+        kWrUp,    // left: the remote's Up (held sideways)
+        kWrDown,  // right
+        kWrLeft,  // down
+        kWrRight, // up
+        kWrMinus, // z
+        0,        // r: nothing
+        0,        // l
+        0,        // (no button)
+        kWr2,     // a
+        kWrB,     // b
+        RTSHAPE_LAYOUT_SHAKE,  // x
+        kWr1,     // y
+        kWrPlus,  // start
+    };
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) w.shape.layout[k] = table[k];
+    w.shape.layout_on = 1;
+    Pads p;
+    std::uint8_t* s = p.plug(0, kGcY | kGcA);
+    rtgcwii_pads(&w, p.s, 1);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWr1 | kWr2);  // Y runs, A jumps
+    // Sticks not swapped yet: the control stick past half way is the D-pad.
+    p.plug(0, 0);
+    s[2] = static_cast<std::uint8_t>(-72);  // control stick full left
+    rtgcwii_pads(&w, p.s, 17);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrUp);
+    // Swapped: the control stick tilts, the C-stick is the D-pad.
+    w.shape.layout_sticks = RTSHAPE_STICKS_SWAP;
+    s[2] = 72;  // control stick full right
+    rtgcwii_pads(&w, p.s, 33);
+    rtshape_out f;
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);  // no D-pad from the control stick now
+    EXPECT_EQ(f.acc[2], -RTGCWII_TILT_SIN);  // steering right
+    s[2] = 0;
+    s[4] = static_cast<std::uint8_t>(-72);  // C-stick full left
+    rtgcwii_pads(&w, p.s, 49);
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrUp);  // the D-pad's screen left
+    EXPECT_EQ(f.acc[2], 0);                 // no tilt from the C-stick
+    s[4] = 0;
+    // The shake follows the table: R (button or analog) no longer shakes, X does.
+    p.plug(0, kGcR);
+    s[7] = 200;
+    rtgcwii_pads(&w, p.s, 65);
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);
+    p.plug(0, kGcX);
+    s[7] = 0;
+    rtgcwii_pads(&w, p.s, 81);
+    rtgcwii_sideways(&w, 0, 0, &f);
+    EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0u);  // the shake presses no button
+    // Off again: the built-in layout (R shakes, Y is B, A is 2).
+    w.shape.layout_on = 0;
+    p.plug(0, kGcY | kGcA);
+    rtgcwii_pads(&w, p.s, 97);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWrB | kWr2);
+}
+
 }  // namespace
 
 int main() {
@@ -716,6 +783,7 @@ int main() {
     TestWpadStatus();
     TestRetell();
     TestClassicHomeMenuPointer();
+    TestPackLayout();
     if (g_failures == 0) std::cout << "gcwii_sideways: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

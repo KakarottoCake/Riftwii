@@ -1368,7 +1368,8 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     Ctx ctx{tmp, 1, {}, false, {}};
     if (trimmed) Warn(ctx, "ignoring what follows the last '>'");
     if (!duplicate_attr.empty()) Warn(ctx, duplicate_attr);
-    static const char* const root_allowed[] = {"version", "root", "shiftfiles", "log", "riftwii-gc-controllers", nullptr};
+    static const char* const root_allowed[] = {"version", "root", "shiftfiles", "log", "riftwii-gc-controllers",
+                                               "riftwii-gc-layout", nullptr};
     if (!EnterElement(r, ctx, 1, root_allowed, "wiidisc", error)) return false;
     if (!AttrPresent(r, "version")) {
         error = "wiidisc missing version";
@@ -1399,6 +1400,15 @@ bool parse_package(const std::string& input, Package& output, std::string& error
             tmp.gc_controllers = form;
         else
             Warn(ctx, "wiidisc: ignoring riftwii-gc-controllers '" + form + "' (not a stand-in form this RiftWii has)");
+    }
+    // The pack's layout file, from the XML's folder (as a relative root is);
+    // a path that can't be one is ignored, not fatal.
+    if (AttrPresent(r, "riftwii-gc-layout")) {
+        const std::string file = AttrValue(r, "riftwii-gc-layout");
+        if (HasBadPathChars(file) || !resolve_path(folder, file, tmp.gc_layout)) {
+            tmp.gc_layout.clear();
+            Warn(ctx, "wiidisc: ignoring riftwii-gc-layout '" + file + "' (not a path)");
+        }
     }
     bool seenId = false;
     bool seenOptions = false;

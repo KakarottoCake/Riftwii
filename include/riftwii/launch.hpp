@@ -358,6 +358,12 @@ public:
     // asks for (its `riftwii-gc-controllers`, with something of it chosen),
     // empty for none; the first such pack's when several do.
     std::string pack_gc_controllers() const;
+    // The layout file (riftwii-gc-layout, #658 step 5) of the first enabled
+    // pack for this disc that names one, with something of it chosen, empty
+    // for none, on the device its XML came from ("sd:/riivolution/x/layout.txt").
+    // A pack may give a layout without a form: it is read for whatever form
+    // the launch uses.
+    std::string pack_gc_layout() const;
     // The form this launch uses: the game's own choice of a form, or with
     // it at Default ("off"), the one a pack asks for ("off" for none).
     std::string effective_gc_controllers() const;

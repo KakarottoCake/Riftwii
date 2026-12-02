@@ -12,6 +12,7 @@
 #include "riftwii/dol.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/padfeatures.hpp"
+#include "riftwii/padlayout.hpp"
 #include "riftwii/padplace.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/symsearch.hpp"
@@ -224,6 +225,11 @@ struct PadHook {
     // find_pad_functions got as far as taking the adapter's handle (its
     // refusals before that are about the game, not the adapter).
     bool handle_tried = false;
+    // The game's own layout for the stand-in's form (#658 step 5,
+    // riftwii/padlayout.hpp), copied into the shapes' state; nullptr: the
+    // form's built-in layout. layout_swap: the sticks trade jobs.
+    const GcLayout* layout = nullptr;
+    bool layout_swap = false;
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on
     // the info's answer before it uses a Wii Remote), 0: not hooked.
     std::uint32_t wpad_info = 0;

@@ -404,13 +404,32 @@ std::string LaunchModel::pack_save_owner() const {
     return "";
 }
 
+namespace {
+// An enabled pack for this disc that applies: something of it chosen, or
+// no options at all (it applies as a whole). Code builds don't count.
+bool pack_applies(const LaunchPackage& p) {
+    if (!p.valid || !p.for_disc || !p.enabled || p.code_build()) return false;
+    bool chosen = p.package.options.empty();
+    for (const Option& o : p.package.options)
+        if (o.selected != 0 && o.selected <= o.choices.size()) chosen = true;
+    return chosen;
+}
+}  // namespace
+
 std::string LaunchModel::pack_gc_controllers() const {
+    for (const LaunchPackage& p : packages)
+        if (!p.package.gc_controllers.empty() && pack_applies(p)) return p.package.gc_controllers;
+    return "";
+}
+
+std::string LaunchModel::pack_gc_layout() const {
     for (const LaunchPackage& p : packages) {
-        if (!p.valid || !p.for_disc || !p.enabled || p.code_build() || p.package.gc_controllers.empty()) continue;
-        bool chosen = p.package.options.empty();
-        for (const Option& o : p.package.options)
-            if (o.selected != 0 && o.selected <= o.choices.size()) chosen = true;
-        if (chosen) return p.package.gc_controllers;
+        if (p.package.gc_layout.empty() || !pack_applies(p)) continue;
+        // On the device the pack's XML came from ("sd:", "usb:").
+        const std::size_t colon = p.path.find(':');
+        const std::size_t slash = p.path.find('/');
+        const bool device = colon != std::string::npos && (slash == std::string::npos || colon < slash);
+        return (device ? p.path.substr(0, colon + 1) : std::string()) + p.package.gc_layout;
     }
     return "";
 }

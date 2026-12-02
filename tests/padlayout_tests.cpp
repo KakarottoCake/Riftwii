@@ -1,0 +1,226 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A game's GameCube controller layout file (riftwii/padlayout.hpp, #658
+// step 5): the built-in layouts match what the stand-in maps without a
+// file, a section changes only what it names, the version line gates the
+// whole file, the stick lines pick the sticks' jobs, the player's file goes
+// over the pack's line by line, and lines it can't use are reported and
+// skipped.
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "riftwii/padlayout.hpp"
+
+extern "C" {
+#include "rtgcwii.h"
+#include "rthome.h"
+}
+
+static int g_failures = 0;
+#define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
+#define EXPECT_EQ(a, b) do { if ((a) != (b)) { std::cerr << "FAILED: " #a " == " #b " (" << (a) << " != " << (b) << ") at line " << __LINE__ << std::endl; g_failures++; } } while (0)
+
+namespace {
+
+// What a layout presses for a PADStatus button word (shakes left out).
+std::uint32_t pressed(const riftwii::GcLayout& layout, std::uint32_t gc) {
+    std::uint32_t out = 0;
+    for (unsigned bit = 0; bit < riftwii::kGcLayoutButtons; ++bit)
+        if ((gc >> bit) & 1u) out |= layout.buttons[bit] & ~riftwii::kGcLayoutShake;
+    return out;
+}
+
+// Every GameCube button combination: the built-in layouts press what the
+// stand-in's own mappings press.
+void TestDefaultsMatchTheStandIn() {
+    const riftwii::GcLayout classic = riftwii::default_gc_layout(riftwii::GcShape::Classic);
+    const riftwii::GcLayout nunchuk = riftwii::default_gc_layout(riftwii::GcShape::Nunchuk);
+    const riftwii::GcLayout sideways = riftwii::default_gc_layout(riftwii::GcShape::Sideways);
+    const riftwii::GcLayout pointing = riftwii::default_gc_layout(riftwii::GcShape::Pointing);
+    unsigned differ = 0;
+    for (std::uint32_t gc = 0; gc < (1u << riftwii::kGcLayoutButtons); ++gc) {
+        if (gc & 0x80u) continue;  // bit 7 is no button
+        std::uint8_t pad[12] = {};
+        pad[0] = static_cast<std::uint8_t>(gc >> 8);
+        pad[1] = static_cast<std::uint8_t>(gc);
+        if (pressed(classic, gc) != rthome_map_classic(gc, RTHOME_CL_PLUS)) ++differ;
+        if (pressed(nunchuk, gc) != rtgcwii_map_nunchuk(pad)) ++differ;
+        if (pressed(sideways, gc) != rtgcwii_map_sideways(pad)) ++differ;
+        if (pressed(pointing, gc) != rtgcwii_map_pointing(pad)) ++differ;
+    }
+    EXPECT_EQ(differ, 0u);
+    // The shakes: X with a Nunchuk, R held sideways.
+    EXPECT_EQ(nunchuk.buttons[10], riftwii::kGcLayoutShake);
+    EXPECT_EQ(sideways.buttons[5], riftwii::kGcLayoutShake);
+    EXPECT_EQ(pointing.buttons[5], riftwii::kGcLayoutShake);
+}
+
+void TestSectionOverDefaults() {
+    std::vector<std::string> notes;
+    const std::string text =
+        "# Kamen Rider: Dragon Knight\n"
+        "riftwii-layout 1\n"
+        "[Classic]\n"
+        "Z = ZL\n"
+        "l = zr, L   # two at once\n"
+        "\n"
+        "[nunchuk]\n"
+        "x = 1\n"
+        "R = shake\n";
+    const riftwii::GcLayout classic = riftwii::parse_gc_layout(text, riftwii::GcShape::Classic, notes);
+    EXPECT_TRUE(classic.present);
+    EXPECT_EQ(classic.buttons[4], static_cast<std::uint32_t>(RTHOME_CL_ZL));
+    EXPECT_EQ(classic.buttons[6], static_cast<std::uint32_t>(RTHOME_CL_ZR | RTHOME_CL_L));
+    EXPECT_EQ(classic.buttons[8], static_cast<std::uint32_t>(RTHOME_CL_A));  // not named: the default
+    const riftwii::GcLayout nunchuk = riftwii::parse_gc_layout(text, riftwii::GcShape::Nunchuk, notes);
+    EXPECT_TRUE(nunchuk.present);
+    EXPECT_EQ(nunchuk.buttons[10], 0x0200u);  // x: 1, no longer the shake
+    EXPECT_EQ(nunchuk.buttons[5], riftwii::kGcLayoutShake);
+    // No section for it: the built-in layout, and nothing to say.
+    const riftwii::GcLayout sideways = riftwii::parse_gc_layout(text, riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!sideways.present);
+    EXPECT_EQ(notes.size(), 0u);
+}
+
+void TestLinesItCantUse() {
+    std::vector<std::string> notes;
+    const std::string text =
+        "Riftwii-Layout 1  # the version, any case\n"
+        "a = 2\n"           // outside a section
+        "[nunchuk]\n"
+        "q = a\n"           // no such GameCube button
+        "a = zl\n"          // a Classic button in the Nunchuk shape
+        "b = none\n"
+        "[bongos]\n";       // not a form a file can set
+    const riftwii::GcLayout nunchuk = riftwii::parse_gc_layout(text, riftwii::GcShape::Nunchuk, notes);
+    EXPECT_EQ(notes.size(), 4u);
+    EXPECT_EQ(nunchuk.buttons[8], 0x0800u);  // a keeps its default (the bad line skipped)
+    EXPECT_EQ(nunchuk.buttons[9], 0u);       // b presses nothing
+    // `shake` is a Wii Remote's: not in the Classic shape.
+    notes.clear();
+    (void)riftwii::parse_gc_layout("riftwii-layout 1\n[classic]\nx = shake\n", riftwii::GcShape::Classic, notes);
+    EXPECT_EQ(notes.size(), 1u);
+}
+
+// The version line: missing or one this RiftWii doesn't read skips the
+// whole file (one note), and the built-in layout plays.
+void TestVersionLine() {
+    std::vector<std::string> notes;
+    const riftwii::GcLayout none = riftwii::parse_gc_layout("[sideways]\ny = 1\n", riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!none.present);
+    EXPECT_EQ(none.buttons[11], 0x0400u);  // y keeps B
+    EXPECT_EQ(notes.size(), 1u);
+    notes.clear();
+    const riftwii::GcLayout later =
+        riftwii::parse_gc_layout("riftwii-layout 2\n[sideways]\ny = 1\n", riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!later.present);
+    EXPECT_EQ(notes.size(), 1u);
+    notes.clear();
+    for (const char* bad : {"riftwii-layout\n", "riftwii-layout one\n", "riftwii-layout1\n", "riftwii-layouts 1\n"}) {
+        (void)riftwii::parse_gc_layout(std::string(bad) + "[sideways]\n", riftwii::GcShape::Sideways, notes);
+        EXPECT_EQ(notes.size(), 1u);
+        notes.clear();
+    }
+    // Blank lines and comments may come first.
+    const riftwii::GcLayout ok = riftwii::parse_gc_layout(
+        "\n# New Super Mario Bros. Wii\n\nriftwii-layout 1\n[sideways]\ny = 1\na = 2\n", riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(ok.present);
+    EXPECT_EQ(ok.buttons[11], 0x0200u);  // y: 1, runs
+    EXPECT_EQ(ok.buttons[8], 0x0100u);   // a: 2, jumps
+    EXPECT_EQ(notes.size(), 0u);
+}
+
+// The pointing form has a section now.
+void TestPointingSection() {
+    std::vector<std::string> notes;
+    const riftwii::GcLayout pointing = riftwii::parse_gc_layout(
+        "riftwii-layout 1\n[pointing]\nr = a\nx = shake\n", riftwii::GcShape::Pointing, notes);
+    EXPECT_TRUE(pointing.present);
+    EXPECT_EQ(pointing.buttons[5], 0x0800u);
+    EXPECT_EQ(pointing.buttons[10], riftwii::kGcLayoutShake);
+    EXPECT_EQ(notes.size(), 0u);
+}
+
+// Stick lines: each form's two jobs; one named gives the other stick the
+// other job; both on one job keeps the built-in jobs; an unknown job is a note.
+void TestStickLines() {
+    std::vector<std::string> notes;
+    // Excite Truck: steer with the main stick.
+    riftwii::GcLayout l = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\nstick = tilt\ncstick = dpad\n",
+                                                   riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(l.present);
+    EXPECT_TRUE(riftwii::gc_layout_sticks_swapped(l, notes));
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\nstick = tilt\n", riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(riftwii::gc_layout_sticks_swapped(l, notes));  // the C-stick takes the D-pad
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\ncstick = tilt\n", riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!riftwii::gc_layout_sticks_swapped(l, notes));  // as built
+    EXPECT_EQ(notes.size(), 0u);
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\nstick = tilt\ncstick = tilt\n",
+                                 riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!riftwii::gc_layout_sticks_swapped(l, notes));
+    EXPECT_EQ(notes.size(), 1u);
+    notes.clear();
+    // Each form's own job names.
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[classic]\nstick = right\n", riftwii::GcShape::Classic, notes);
+    EXPECT_TRUE(riftwii::gc_layout_sticks_swapped(l, notes));
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[nunchuk]\ncstick = nunchuk\n", riftwii::GcShape::Nunchuk, notes);
+    EXPECT_TRUE(riftwii::gc_layout_sticks_swapped(l, notes));
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[pointing]\nstick = tilt\n", riftwii::GcShape::Pointing, notes);
+    EXPECT_TRUE(riftwii::gc_layout_sticks_swapped(l, notes));
+    EXPECT_EQ(notes.size(), 0u);
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[nunchuk]\nstick = tilt\n", riftwii::GcShape::Nunchuk, notes);
+    EXPECT_TRUE(!riftwii::gc_layout_sticks_swapped(l, notes));  // no tilt with a Nunchuk: skipped
+    EXPECT_EQ(notes.size(), 1u);
+    // No stick line: nothing swaps, nothing to say.
+    notes.clear();
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\ny = 1\n", riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!riftwii::gc_layout_sticks_swapped(l, notes));
+    EXPECT_EQ(notes.size(), 0u);
+}
+
+// The player's file over a pack's: its lines replace the pack's same
+// lines, the rest of the pack's stays; either one's section makes it present.
+void TestPlayerOverPack() {
+    std::vector<std::string> notes;
+    const riftwii::GcLayout pack = riftwii::parse_gc_layout(
+        "riftwii-layout 1\n[sideways]\ny = 1\na = 2\nstick = tilt\n", riftwii::GcShape::Sideways, notes);
+    riftwii::GcLayout both = riftwii::parse_gc_layout_over("riftwii-layout 1\n[sideways]\ny = a\n",
+                                                           riftwii::GcShape::Sideways, pack, notes);
+    EXPECT_TRUE(both.present);
+    EXPECT_EQ(both.buttons[11], 0x0800u);  // the player's y
+    EXPECT_EQ(both.buttons[8], 0x0100u);   // the pack's a
+    EXPECT_TRUE(riftwii::gc_layout_sticks_swapped(both, notes));  // the pack's stick line
+    // A player's file in an unknown version changes nothing of the pack's.
+    both = riftwii::parse_gc_layout_over("riftwii-layout 9\n[sideways]\ny = a\n", riftwii::GcShape::Sideways, pack, notes);
+    EXPECT_EQ(both.buttons[11], 0x0200u);
+    EXPECT_EQ(notes.size(), 1u);
+    // A pack without a section for the form, the player's with one: present.
+    notes.clear();
+    const riftwii::GcLayout other = riftwii::parse_gc_layout("riftwii-layout 1\n[classic]\nz = zl\n",
+                                                             riftwii::GcShape::Sideways, notes);
+    EXPECT_TRUE(!other.present);
+    both = riftwii::parse_gc_layout_over("riftwii-layout 1\n[sideways]\nz = none\n", riftwii::GcShape::Sideways, other,
+                                         notes);
+    EXPECT_TRUE(both.present);
+    EXPECT_EQ(both.buttons[4], 0u);
+}
+
+}  // namespace
+
+int main() {
+    TestDefaultsMatchTheStandIn();
+    TestSectionOverDefaults();
+    TestLinesItCantUse();
+    TestVersionLine();
+    TestPointingSection();
+    TestStickLines();
+    TestPlayerOverPack();
+    if (g_failures != 0) {
+        std::cerr << g_failures << " failure(s)" << std::endl;
+        return 1;
+    }
+    std::cout << "padlayout tests passed" << std::endl;
+    return 0;
+}

@@ -1123,9 +1123,29 @@ static void test_pack_gc_controllers() {
     EXPECT_EQ(model.effective_gc_controllers(), std::string("off"));
 }
 
+// The layout file an enabled pack names (riftwii-gc-layout, #658 step 5),
+// on the device its XML came from; with or without a form of its own.
+static void test_pack_gc_layout() {
+    riftwii::DiscIdentity disc{"RMCE01", 0, 0};
+    riftwii::LaunchModel model;
+    model.add("s.xml", "sd:/riivolution/s.xml", kModAsksSideways, &disc);
+    model.add("l.xml", "usb:/riivolution/l.xml",
+              "<wiidisc version=\"1\" riftwii-gc-layout=\"mk/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+    EXPECT_TRUE(model.set_enabled(0, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));  // a form, no layout
+    EXPECT_TRUE(model.set_enabled(1, true));
+    EXPECT_EQ(model.pack_gc_layout(), "usb:" + model.packages[1].package.root + "/mk/layout.txt");
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("sideways"));  // the other pack's form
+    EXPECT_TRUE(model.set_enabled(1, false));
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));
+}
+
 int main() {
     test_save_keeps_unavailable_packs();
     test_cheat_sources();
+    test_pack_gc_layout();
     test_exclusive_pack_reenabled();
     test_riivolution_config();
     test_model();

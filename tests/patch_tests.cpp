@@ -983,11 +983,36 @@ static void test_dlc() {
     err.clear();
     EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\"><unknown><other/></unknown></wiidisc>",
                                        unknown_only, err));
+// RiftWii's riftwii-gc-layout on <wiidisc> (#658 step 5): the pack's
+// layout file, resolved from the XML's folder; a path that can't be one is a
+// warning, not a failure, and is dropped.
+static void test_gc_layout_attribute() {
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-gc-controllers=\"sideways\" riftwii-gc-layout=\"nsmbw/layout.txt\">"
+        "<patch id=\"p\"/></wiidisc>",
+        pkg, err));
+    EXPECT_EQ(pkg.gc_layout, pkg.root + "/nsmbw/layout.txt");
+    EXPECT_TRUE(pkg.warnings.empty());
+    riftwii::Package absolute;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-gc-layout=\"/packs/et/layout.txt\"><patch id=\"p\"/></wiidisc>", absolute, err));
+    EXPECT_EQ(absolute.gc_layout, std::string("/packs/et/layout.txt"));
+    riftwii::Package bad;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-gc-layout=\"../../../../x.txt\"><patch id=\"p\"/></wiidisc>", bad, err));
+    EXPECT_TRUE(bad.gc_layout.empty());
+    EXPECT_EQ(bad.warnings.size(), std::size_t(1));
+    riftwii::Package none;
+    EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\"><patch id=\"p\"/></wiidisc>", none, err));
+    EXPECT_TRUE(none.gc_layout.empty());
 }
 
 int main() {
     test_successful();
     test_gc_controllers_attribute();
+    test_gc_layout_attribute();
     test_dolphin_compat();
     test_network();
     test_hex_overflow();
