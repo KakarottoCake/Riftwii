@@ -499,7 +499,9 @@ void GuiFlowList::Draw() {
             value[i]->SetAlpha(255);
         };
         if (cards && r.kind != FlowRow::Kind::Toggle) {
-            if (compact && valueUnder) {
+            // A live option keeps its two small arrows even with no value:
+            // compact hit testing has them for every live option.
+            if (compact && (valueUnder || (r.kind == FlowRow::Kind::Option && !r.dim))) {
                 // Under the name, in the dim ink or the accent; a live
                 // option's two small arrows at the row's end.
                 value[i]->SetPosition(textLeft, y + kCardGap + kCompactTop + 20);

@@ -19965,6 +19965,10 @@ struct SettingsPaneState {
 	bool redo = false;
 	int side = 0;
 	std::array<int, static_cast<std::size_t>(SettingsSection::Count)> rowMemory{};
+	// A note the rebuild must not lose (the Korean font notice or a save
+	// error after a change of language): shown on the new page until the
+	// focus moves.
+	std::string notice;
 };
 
 // What each section holds, in a line: the note while its name is lit, and
@@ -21174,6 +21178,18 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	int shownRow = -1;
 	std::string shownVerb;
 	bool sectionNote = false;  // two-pane: the note is the lit section's
+	// A note the page before this rebuild left: it stays until the focus moves.
+	if (twoPane && pane && !pane->notice.empty()) {
+		noteTxt.SetText(pane->notice.c_str());
+		if (side == 1) {
+			shownRow = list.Selected();
+		} else {
+			shownRow = -100 - std::min(sectionList.Selected(), static_cast<int>(SettingsSection::More) + 1);
+			prompts.SetAction(promptChange, tr("Open"));
+			prompts.SetShown(promptChange, true);
+		}
+		pane->notice.clear();
+	}
 	while(menu == MENU_NONE)
 	{
 		usleep(10000);
@@ -21439,11 +21455,11 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					titleTxt.SetText(pageTitle().c_str());
 					// With no Hangul source the catalog above is English, so
 					// the player can still read how to copy the font.
-					if (error.empty() && !drawable)
-						note(tr(riftwii::wii::kKoreanNeedsFont));
-					else
-						note(error.empty() ? tr("Game names follow the language when they are downloaded.") : error);
+					const std::string told = error.empty() && !drawable ? tr(riftwii::wii::kKoreanNeedsFont)
+						: error.empty() ? tr("Game names follow the language when they are downloaded.") : error;
+					note(told);
 					redoPane = twoPane;  // the section names and Exit are in the new language too
+					if (twoPane && pane) pane->notice = told;  // the rebuilt page shows it again
 					rebuild();
 					break;
 				}
@@ -22360,6 +22376,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				pane->rowMemory[static_cast<int>(section)] = list.Selected();
 				side = 0;
 				shownRow = -1;
+				// The keys go with the focus at once, not on the next pass.
+				sectionList.SetKeysActive(true);
+				list.SetKeysActive(false);
 				// This press is spent: it must not also leave Settings.
 				backBtn.button.ResetState();
 			} else {
