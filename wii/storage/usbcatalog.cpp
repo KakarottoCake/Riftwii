@@ -152,7 +152,7 @@ struct PickedDrive {
     // What it is, to find it again (a USB device change gives it a new
     // device id) and for d2x to pick the same drive at launch.
     u16 vid = 0, pid = 0;
-    u32 sectors = 0;
+    u64 sectors = 0;
     std::uint64_t sector0_hash = 0;
     bool known = false;
 };
