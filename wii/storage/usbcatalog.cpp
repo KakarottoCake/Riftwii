@@ -984,6 +984,10 @@ void finish_image_cache(ImageDevice device) {
     if (!g_image_cache_changed) return;
     g_image_cache_changed = false;
     const std::string text = serialize_image_cache(g_image_cache);
+    if (text.empty()) {
+        logf("Scan: no memory to write %s, so the next start opens those images again\n", kImageCachePath);
+        return;
+    }
     mkdir("sd:/riftwii", 0777);
     if (!WriteWholeFile(kImageCachePath, text.data(), text.size()))
         logf("Scan: %s could not be written, so the next start opens those images again\n", kImageCachePath);

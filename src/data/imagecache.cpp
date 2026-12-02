@@ -4,6 +4,8 @@
 
 #include "riftwii/checkedalloc.hpp"
 
+#include <cstring>
+
 namespace riftwii {
 namespace {
 
@@ -50,6 +52,22 @@ bool parse_number(const std::string& text, std::uint64_t max, std::uint64_t& out
     return true;
 }
 
+std::size_t digits(std::uint64_t value) {
+    std::size_t n = 1;
+    while (value >= 10) { value /= 10; ++n; }
+    return n;
+}
+
+// The bytes serialize_image_cache writes for `entry`, newline included.
+std::size_t line_bytes(const CachedImage& entry) {
+    return digits(entry.size) + entry.id.size() + digits(entry.revision) + digits(entry.disc_number) + 1 +
+           entry.title.size() + entry.path.size() + 7;  // six tabs and the newline
+}
+
+// The longest entry line valid_entry allows: a 20-digit size, a 6-character
+// ID, two 3-digit numbers, the flag, a 64-character title and a path.
+constexpr std::size_t kMaxLine = 20 + 6 + 3 + 3 + 1 + 64 + kMaxPath + 6;
+
 bool parse_entry_line(const std::string& line, CachedImage& entry) {
     std::string fields[kFieldsInLine];
     std::size_t field = 0;
@@ -83,12 +101,26 @@ bool parse_entry_line(const std::string& line, CachedImage& entry) {
 
 std::string serialize_image_cache(const std::vector<CachedImage>& entries) {
     std::vector<const CachedImage*> kept;
+    if (!try_reserve(kept, entries.size())) return std::string();
     for (const CachedImage& entry : entries) {
         if (valid_entry(entry)) kept.push_back(&entry);
     }
-    // The newest entries are at the end: they are the ones kept.
-    const std::size_t skip = kept.size() > kImageCacheMaxEntries ? kept.size() - kImageCacheMaxEntries : 0;
-    std::string text = std::string(kFirstLine) + "\n";
+    // The newest entries are at the end: they are the ones kept, as many as
+    // fit both the entry limit and the byte limit parse_image_cache enforces.
+    const std::size_t fixed = std::strlen(kFirstLine) + 1 + std::strlen(kLastLineStart) +
+                              digits(kImageCacheMaxEntries) + 1;
+    std::size_t bytes = fixed;
+    std::size_t skip = kept.size();
+    while (skip > 0 && kept.size() - skip < kImageCacheMaxEntries) {
+        const std::size_t line = line_bytes(*kept[skip - 1]);
+        if (bytes + line > kImageCacheMaxBytes) break;
+        bytes += line;
+        --skip;
+    }
+    std::string text;
+    if (!try_reserve(text, bytes)) return std::string();
+    text += kFirstLine;
+    text += '\n';
     for (std::size_t i = skip; i < kept.size(); ++i) {
         const CachedImage& entry = *kept[i];
         text += std::to_string(entry.size) + "\t" + entry.id + "\t" + std::to_string(entry.revision) + "\t" +
@@ -109,6 +141,7 @@ bool parse_image_cache(const std::string& text, std::vector<CachedImage>& out) {
     while (start < text.size()) {
         const std::size_t newline = text.find('\n', start);
         if (newline == std::string::npos) return false;  // cut short mid-line
+        if (newline - start > kMaxLine) return false;  // longer than any valid line: not copied
         const std::string line = text.substr(start, newline - start);
         start = newline + 1;
         if (ended) return false;  // nothing follows the last line

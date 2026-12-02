@@ -51,7 +51,8 @@ constexpr std::size_t kImageCacheMaxBytes = 2u << 20;
 // Entries that cannot be written as a line and read back the same (an ID
 // that is not one to six plain characters, a tab or line break in the title
 // or path, an empty path) are left out; at most kImageCacheMaxEntries, the
-// last ones kept.
+// last ones kept, and no more than kImageCacheMaxBytes in all. Empty when
+// memory for the text ran out.
 std::string serialize_image_cache(const std::vector<CachedImage>& entries);
 
 // The entries of a file serialize_image_cache wrote. Any line that is not

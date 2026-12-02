@@ -81,7 +81,28 @@ static void DamagedFilesGiveNothing() {
     CHECK(riftwii::parse_image_cache("imagecache 1\nend 0\n", read) && read.empty());
 }
 
+// 8000 entries with long paths are over the byte limit: the newest that fit
+// are written, and the file reads back.
+void ByteLimitHonored() {
+    std::vector<riftwii::CachedImage> entries;
+    for (int i = 0; i < 8000; ++i) {
+        riftwii::CachedImage e;
+        e.size = 1000 + i;
+        e.id = "RMCE01";
+        e.title = std::string(64, 't');
+        e.path = "sd:/" + std::string(250, 'p') + std::to_string(i);
+        entries.push_back(e);
+    }
+    const std::string text = riftwii::serialize_image_cache(entries);
+    std::vector<riftwii::CachedImage> read;
+    CHECK(text.size() <= riftwii::kImageCacheMaxBytes);
+    CHECK(riftwii::parse_image_cache(text, read));
+    CHECK(!read.empty() && read.size() < entries.size());
+    CHECK(!read.empty() && read.back().size == entries.back().size);
+}
+
 int main() {
+    ByteLimitHonored();
     RoundTrip();
     InvalidEntriesLeftOut();
     DamagedFilesGiveNothing();
