@@ -47,9 +47,11 @@ constexpr int kScrollColumn = kArrow + 8;
 constexpr int kIconSide = 32;       // a row's picture (FlowRow::icon)
 constexpr int kIconRoom = kIconSide + 10;  // what it and the gap after it take from the label
 // A row's badge (FlowRow::badge): skin::ControlIcon's 40 px picture drawn at
-// 24 px, after the label's text.
-constexpr float kBadgeScale = 0.6f;
-constexpr int kBadgeSide = 24;
+// 28 px, after the label's text. Kenney's pictures sit low in their square,
+// so it is raised kBadgeLift px to line up with the text (Dolphin, 2 Dec).
+constexpr float kBadgeScale = 0.7f;
+constexpr int kBadgeSide = 28;
+constexpr int kBadgeLift = 6;
 constexpr int kBadgeGap = 8;
 constexpr int kBadgeRoom = kBadgeSide + kBadgeGap;
 constexpr int kCardGap = 3;         // above and below each card, inside its row
@@ -486,7 +488,8 @@ void GuiFlowList::Draw() {
                 const skin::Tex& badge = skin::ControlIcon(r.badge);
                 const int labelW = std::min(label[i]->GetTextWidth(), labelMax[i]);
                 skin::Draw(badge, static_cast<float>(textLeft + labelW + kBadgeGap),
-                           static_cast<float>(y + (rowH - kBadgeSide) / 2), r.dim ? alpha / 2 : alpha, kBadgeScale);
+                           static_cast<float>(y + (rowH - kBadgeSide) / 2 - kBadgeLift), r.dim ? alpha / 2 : alpha,
+                           kBadgeScale);
             }
         } else {
             const int fullPoints = r.heading ? 20 : (r.kind == FlowRow::Kind::Info && !fact) ? 15 : 18;

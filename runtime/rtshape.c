@@ -123,6 +123,10 @@ uint32_t rtshape_sideways_buttons(const struct rtsrc_sample* p) {
     return h | rtshape_remote_extras(p);
 }
 
+#ifndef RT_PAD_FORM_GAMECUBE
+/* A game's own layout and its contexts, left out of the GameCube controller
+ * choice's builds (that choice never has a layout). */
+
 /* The GameCube buttons a layout reads from a sample, in its button word:
  * the buttons, with what this form's built-in layout counts too (the analog
  * L and R pulled past a third with a Nunchuk; held sideways, the control
@@ -147,14 +151,20 @@ static uint32_t rtshape_layout_word(const struct rtsrc_sample* p) {
 
 /* The table that plays on `port`: the plain layout's, or its context's
  * (rtshape_pick). */
-static const uint32_t* rtshape_table(const struct rtshape* sh, uint32_t port) {
+/* The context that plays on `port`, 0 for the plain layout. */
+static const struct rtshape_context* rtshape_playing(const struct rtshape* sh, uint32_t port) {
     const uint32_t a = port < RTSHAPE_PORTS ? sh->active[port] : 0u;
-    return a != 0 && a <= sh->contexts && a <= RTSHAPE_CONTEXTS ? sh->context[a - 1].layout : sh->layout;
+    return a != 0 && sh->context != 0 && a <= sh->contexts && a <= RTSHAPE_CONTEXTS ? &sh->context[a - 1] : 0;
+}
+
+static const uint32_t* rtshape_table(const struct rtshape* sh, uint32_t port) {
+    const struct rtshape_context* c = rtshape_playing(sh, port);
+    return c != 0 ? c->layout : sh->layout;
 }
 
 static uint32_t rtshape_table_sticks(const struct rtshape* sh, uint32_t port) {
-    const uint32_t a = port < RTSHAPE_PORTS ? sh->active[port] : 0u;
-    return a != 0 && a <= sh->contexts && a <= RTSHAPE_CONTEXTS ? sh->context[a - 1].sticks : sh->layout_sticks;
+    const struct rtshape_context* c = rtshape_playing(sh, port);
+    return c != 0 ? c->sticks : sh->layout_sticks;
 }
 
 /* What the game's layout presses on `port` for sample `p`: each held
@@ -240,7 +250,7 @@ void rtshape_pick(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* 
     uint32_t i, n = sh->contexts < RTSHAPE_CONTEXTS ? sh->contexts : RTSHAPE_CONTEXTS;
     if (port >= RTSHAPE_PORTS) return;
     sh->active[port] = 0;
-    if (!sh->layout_on) return;
+    if (!sh->layout_on || sh->context == 0) return;
     for (i = 0; i < n; ++i) {
         if (rtshape_holds(&sh->context[i], raw)) {
             sh->active[port] = i + 1u;
@@ -248,9 +258,20 @@ void rtshape_pick(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* 
         }
     }
 }
+#else
+void rtshape_pick(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* raw) {
+    (void)raw;
+    if (port < RTSHAPE_PORTS) sh->active[port] = 0;
+}
+#endif
 
 uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p) {
+#ifdef RT_PAD_FORM_GAMECUBE
+    (void)sh;
+    (void)port;
+#else
     if (sh->layout_on) return rtshape_layout_map(sh, port, p) & ~RTSHAPE_LAYOUT_SHAKE;
+#endif
 #if defined(RT_PAD_FORM_NUNCHUK)
     return rtshape_nunchuk_buttons(p);
 #elif defined(RT_PAD_FORM_SIDEWAYS)
@@ -263,6 +284,11 @@ uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct r
 }
 
 void rtshape_layout_sticks(const struct rtshape* sh, uint32_t port, struct rtsrc_sample* p) {
+#ifdef RT_PAD_FORM_GAMECUBE
+    (void)sh;
+    (void)port;
+    (void)p;
+#else
     uint32_t k;
     if (!sh->layout_on || !(rtshape_table_sticks(sh, port) & RTSHAPE_STICKS_SWAP)) return;
     for (k = 0; k < 2; ++k) {
@@ -270,6 +296,7 @@ void rtshape_layout_sticks(const struct rtshape* sh, uint32_t port, struct rtsrc
         p->axes[k] = p->axes[k + 2];
         p->axes[k + 2] = a;
     }
+#endif
 }
 
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)

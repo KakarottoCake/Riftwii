@@ -1148,6 +1148,16 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/truck/layout.txt"));
     model.packages[2].package.gc_layout = "/packs/t/layout.txt";  // from the card's root
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/packs/t/layout.txt"));
+    // Climbing up from a deeper folder: two levels up from truck/ is the card root's shared/ (review, 2 Dec).
+    model.packages[2].package.gc_layout = "../../shared/layout.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/shared/layout.txt"));
+    // One that climbs above the root is no file, and the next pack's layout is used.
+    model.add("u.xml", "sd:/riivolution/u.xml",
+              "<wiidisc version=\"1\" riftwii-gc-layout=\"u/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(3, true));
+    model.packages[2].package.gc_layout = "../../../../x.txt";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
 }
 
 int main() {

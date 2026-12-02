@@ -999,9 +999,16 @@ static void test_gc_layout_attribute() {
     EXPECT_TRUE(riftwii::parse_package(
         "<wiidisc version=\"1\" riftwii-gc-layout=\"/packs/et/layout.txt\"><patch id=\"p\"/></wiidisc>", absolute, err));
     EXPECT_EQ(absolute.gc_layout, std::string("/packs/et/layout.txt"));
+    // A climb is judged later, from the XML's own folder (pack_gc_layout).
+    riftwii::Package climbs;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" riftwii-gc-layout=\"../../shared/layout.txt\"><patch id=\"p\"/></wiidisc>", climbs, err));
+    EXPECT_EQ(climbs.gc_layout, std::string("../../shared/layout.txt"));
+    EXPECT_TRUE(climbs.warnings.empty());
+    // Characters no path has: ignored with a warning.
     riftwii::Package bad;
     EXPECT_TRUE(riftwii::parse_package(
-        "<wiidisc version=\"1\" riftwii-gc-layout=\"../../../../x.txt\"><patch id=\"p\"/></wiidisc>", bad, err));
+        "<wiidisc version=\"1\" riftwii-gc-layout=\"sd:layout.txt\"><patch id=\"p\"/></wiidisc>", bad, err));
     EXPECT_TRUE(bad.gc_layout.empty());
     EXPECT_EQ(bad.warnings.size(), std::size_t(1));
     riftwii::Package none;

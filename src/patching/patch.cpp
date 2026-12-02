@@ -1403,13 +1403,12 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     }
     // The pack's layout file, kept as written: the launch model resolves it
     // against the folder the XML was read from (LaunchModel::pack_gc_layout),
-    // which the caller may not have passed here. A path that can't be one
-    // (bad characters, or climbing above the card's root from here) is
-    // ignored, not fatal.
+    // which the caller may not have passed here, so whether `..` climbs above
+    // the card's root is judged there. A path with characters no path can
+    // have is ignored here, not fatal.
     if (AttrPresent(r, "riftwii-gc-layout")) {
         const std::string file = AttrValue(r, "riftwii-gc-layout");
-        std::string resolved;
-        if (!file.empty() && !HasBadPathChars(file) && resolve_path(folder, file, resolved))
+        if (!file.empty() && !HasBadPathChars(file))
             tmp.gc_layout = file;
         else
             Warn(ctx, "wiidisc: ignoring riftwii-gc-layout '" + file + "' (not a path)");

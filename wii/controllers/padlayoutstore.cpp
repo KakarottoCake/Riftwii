@@ -42,8 +42,19 @@ void read_over(const std::string& path, const std::string& text, GcShape shape, 
 std::string describe(const GcLaunchContext& c) {
     char buf[96];
     if (c.when == GcWhen::Held) {
-        std::snprintf(buf, sizeof(buf), "while buttons 0x%05x are held", static_cast<unsigned>(c.value));
-        return buf;
+        // The buttons by name, as the file writes them ("while B is held").
+        static const struct {
+            std::uint32_t bit;
+            const char* name;
+        } kNames[] = {{1u << 8, "A"},     {1u << 9, "B"},      {1u << 10, "X"},     {1u << 11, "Y"},
+                      {1u << 4, "Z"},     {1u << 6, "L"},      {1u << 5, "R"},      {1u << 12, "Start"},
+                      {1u << 3, "up"},    {1u << 2, "down"},   {1u << 0, "left"},   {1u << 1, "right"},
+                      {kGcHeldStickLeft, "the control stick left"},  {kGcHeldStickRight, "the control stick right"},
+                      {kGcHeldStickUp, "the control stick up"},      {kGcHeldStickDown, "the control stick down"}};
+        std::string names;
+        for (const auto& n : kNames)
+            if (c.value & n.bit) names += (names.empty() ? "" : " or ") + std::string(n.name);
+        return "while " + (names.empty() ? std::string("nothing") : names) + " is held";
     }
     const char* op = c.when == GcWhen::Equal ? "==" : c.when == GcWhen::NotEqual ? "!=" : "&";
     if (c.pointer)

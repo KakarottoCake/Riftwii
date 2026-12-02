@@ -777,23 +777,27 @@ void TestPackContexts() {
     const std::uint32_t plain[RTSHAPE_LAYOUT_BUTTONS] = {
         kWrUp, kWrDown, kWrLeft, kWrRight, kWrMinus, RTSHAPE_LAYOUT_SHAKE, 0, 0, kWr2, kWr1, kWrA, kWrB, kWrPlus,
     };
+    // The contexts' area, as the loader puts it after the state.
+    rtshape_context contexts[2];
+    std::memset(contexts, 0, sizeof(contexts));
     for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) {
         w.shape.layout[k] = plain[k];
-        w.shape.context[0].layout[k] = plain[k];
-        w.shape.context[1].layout[k] = plain[k];
+        contexts[0].layout[k] = plain[k];
+        contexts[1].layout[k] = plain[k];
     }
     w.shape.layout_on = 1;
     // Context 1: B held, the sticks swapped.
-    w.shape.context[0].when = RTSHAPE_WHEN_HELD;
-    w.shape.context[0].value = kGcB;
-    w.shape.context[0].sticks = RTSHAPE_STICKS_SWAP;
+    contexts[0].when = RTSHAPE_WHEN_HELD;
+    contexts[0].value = kGcB;
+    contexts[0].sticks = RTSHAPE_STICKS_SWAP;
     // Context 2: the byte at 0x80400000 is 2: A is the Wii Remote's A.
-    w.shape.context[1].when = RTSHAPE_WHEN_EQUAL;
-    w.shape.context[1].bytes = 1;
-    w.shape.context[1].address = 0x80400000u;
-    w.shape.context[1].value = 2;
-    w.shape.context[1].layout[8] = kWrA;
+    contexts[1].when = RTSHAPE_WHEN_EQUAL;
+    contexts[1].bytes = 1;
+    contexts[1].address = 0x80400000u;
+    contexts[1].value = 2;
+    contexts[1].layout[8] = kWrA;
     w.shape.contexts = 2;
+    w.shape.context = contexts;
     std::uint8_t memory[16] = {};
     rtshape_test_memory = memory;
     rtshape_test_memory_at = 0x80400000u;
@@ -828,9 +832,9 @@ void TestPackContexts() {
     EXPECT_EQ(w.shape.active[0], 1u);
     EXPECT_EQ(rtgcwii_hold(&w, 0), kWr2 | kWr1);
     // Through a pointer: the word at 0x80400004 points at the value, + 8.
-    w.shape.context[1].when = RTSHAPE_WHEN_EQUAL | RTSHAPE_WHEN_POINTER;
-    w.shape.context[1].address = 0x80400004u;
-    w.shape.context[1].offset = 8;
+    contexts[1].when = RTSHAPE_WHEN_EQUAL | RTSHAPE_WHEN_POINTER;
+    contexts[1].address = 0x80400004u;
+    contexts[1].offset = 8;
     p.plug(0, kGcA);
     rtgcwii_pads(&w, p.s, 65);
     EXPECT_EQ(w.shape.active[0], 0u);  // the pointer is 0: no match
@@ -847,15 +851,15 @@ void TestPackContexts() {
     // (0x7FFFFFFC + 0x400004 = 0x80400000, the value 2 there; CodeRabbit CLI).
     memory[4] = 0x7F; memory[5] = 0xFF; memory[6] = 0xFF; memory[7] = 0xFC;
     memory[0] = 2;
-    w.shape.context[1].offset = 0x400004u;
+    contexts[1].offset = 0x400004u;
     rtgcwii_pads(&w, p.s, 98);
     EXPECT_EQ(w.shape.active[0], 0u);
     // Nor an offset that wraps past the top of the address space.
     memory[4] = 0x80; memory[5] = 0x40; memory[6] = 0x00; memory[7] = 0x00;
-    w.shape.context[1].offset = 0x80000000u;  // 0x80400000 + 0x80000000 wraps to 0x00400000
+    contexts[1].offset = 0x80000000u;  // 0x80400000 + 0x80000000 wraps to 0x00400000
     rtgcwii_pads(&w, p.s, 99);
     EXPECT_EQ(w.shape.active[0], 0u);
-    w.shape.context[1].offset = 8;
+    contexts[1].offset = 8;
     memory[5] = 0x40; memory[6] = 0x00; memory[7] = 0x00;
     // Unplugged: the slot forgets its context.
     memory[4] = 0x80;
@@ -863,6 +867,12 @@ void TestPackContexts() {
     EXPECT_EQ(w.shape.active[0], 2u);
     p.s[10] = 0xFF;  // no controller in port 1
     for (std::uint32_t t = 200; t < 200 + 2 * kGrace; t += 16) rtgcwii_pads(&w, p.s, t);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    // No area (a layout without contexts): nothing is picked.
+    w.shape.context = nullptr;
+    p.plug(0, kGcB);
+    rtgcwii_pads(&w, p.s, 400);
+    rtgcwii_pads(&w, p.s, 416);
     EXPECT_EQ(w.shape.active[0], 0u);
     rtshape_test_memory = nullptr;
 }

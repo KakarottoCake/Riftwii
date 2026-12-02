@@ -730,8 +730,15 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         plan.dlc.empty()) {
         // A stand-in pack (#658 step 5) may bring only its controls: its form
         // and layout, which the menu read before the launch. Nothing to
-        // patch is then no mistake (New Super Mario Bros. Wii's run button).
-        if (!package.gc_controllers.empty() || !package.gc_layout.empty()) {
+        // patch is then no mistake (New Super Mario Bros. Wii's run button),
+        // but only when it has no file or folder patches at all and it
+        // applies (a choice picked, or no options): a folder that matched
+        // nothing on this disc, or every option Off, still says so below.
+        bool applies = package.options.empty();
+        for (const Option& o : package.options)
+            if (o.selected != 0 && o.selected <= o.choices.size()) applies = true;
+        const bool stand_in_pack = !package.gc_controllers.empty() || !package.gc_layout.empty();
+        if (stand_in_pack && applies && plan.files.empty() && plan.folders.empty()) {
             logf("Mods: %s: no patches, only its controls (form and layout)\n", xml_sd_path.c_str());
             return true;
         }

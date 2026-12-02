@@ -3256,7 +3256,15 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // all of it (below); only with the HOME Menu's blob, whose KPAD read and
     // WPADProbe hooks it takes.
     const bool gcwii = out.standin && out.home_blob;
-    const std::uint32_t gcwii_bytes = gcwii ? align_up(sizeof(rtgcwii)) : 0;
+    // The game's own layout's contexts (#658 step 5) after the stand-in's
+    // state, only for a layout that has some (rtshape.context): every other
+    // launch spends nothing on them.
+    std::size_t layout_context_count = 0;
+    if (gcwii && out.layout != nullptr && out.layout_contexts != nullptr && !out.standin_gamecube)
+        layout_context_count = std::min<std::size_t>(out.layout_contexts->size(), RTSHAPE_CONTEXTS);
+    const std::uint32_t gcwii_bytes =
+        gcwii ? align_up(sizeof(rtgcwii)) + align_up(static_cast<std::uint32_t>(layout_context_count * sizeof(rtshape_context)))
+              : 0;
     std::uint32_t restart_block_at = 0;
     if (out.restart_os != 0 && !code_build && out.restart_armed.size() == RTRESTART_SECTOR &&
         out.restart_idle.size() == RTRESTART_SECTOR && h.hook_restart != 0) {
@@ -3294,7 +3302,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     if (gcwii)
         logf("GameCube adapter: GameCube controllers as Wii controllers (the game's setting): %u bytes of MEM2 "
              "for their state\n",
-             static_cast<unsigned>(align_up(sizeof(rtgcwii))));
+             static_cast<unsigned>(gcwii_bytes));
     // The reason, as it is: a code build never takes the stand-in's build
     // (it needs every byte, wants_home_build), whatever was found.
     if (out.standin && !out.home_blob)
@@ -3519,6 +3527,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         out.gcwii_base = out.state_base + gcwii_at;
         auto* state = reinterpret_cast<rtgcwii*>(out.gcwii_base);
         std::memset(state, 0, sizeof(rtgcwii));
+        // The contexts' area right after it (gcwii_bytes counted it).
+        auto* layout_contexts = reinterpret_cast<rtshape_context*>(out.gcwii_base + align_up(sizeof(rtgcwii)));
         state->slot.grace = kGcwiiGraceMs * (kBusClock / 4000u);
         state->shape.pointer_show = kGcwiiPointerShowMs * (kBusClock / 4000u);
         state->shape.shake_flip = kGcwiiShakeFlipMs * (kBusClock / 4000u);
@@ -3546,10 +3556,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             static_assert(RTSHAPE_HELD_STICK_LEFT == kGcHeldStickLeft && RTSHAPE_HELD_STICK_DOWN == kGcHeldStickDown,
                           "the same held-stick bits on both sides");
             unsigned n = 0;
-            if (out.layout_contexts != nullptr) {
+            if (layout_context_count != 0) {
                 for (const GcLaunchContext& c : *out.layout_contexts) {
-                    if (n == RTSHAPE_CONTEXTS) break;
-                    rtshape_context& rc = state->shape.context[n++];
+                    if (n == layout_context_count) break;
+                    rtshape_context& rc = layout_contexts[n++];
                     rc.when = static_cast<std::uint32_t>(c.when) | (c.pointer ? RTSHAPE_WHEN_POINTER : 0u);
                     rc.bytes = c.bytes;
                     rc.address = c.address;
@@ -3560,6 +3570,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                 }
             }
             state->shape.contexts = n;
+            state->shape.context = n != 0 ? layout_contexts : nullptr;
             state->shape.layout_on = 1u;
         }
         state->wpad_ext_table = out.wpad_ext_table;

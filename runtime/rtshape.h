@@ -149,11 +149,13 @@ struct rtshape {
     uint32_t layout_on;
     uint32_t layout[RTSHAPE_LAYOUT_BUTTONS];
     uint32_t layout_sticks;
-    /* Its contexts, in the file's order (loader-filled; 0 for none), and
-     * which plays on each slot now: 0 the plain layout, n context n - 1
-     * (rtshape_pick, once a sample). */
+    /* Its contexts, in the file's order, and which plays on each slot now:
+     * 0 the plain layout, n context n - 1 (rtshape_pick, once a sample).
+     * Loader-filled: `context` points at `contexts` entries the loader
+     * puts after the stand-in's state, only for a layout that has some, so
+     * every other launch spends no memory on them (0 and none). */
     uint32_t contexts;
-    struct rtshape_context context[RTSHAPE_CONTEXTS];
+    const struct rtshape_context* context;
     uint32_t active[RTSHAPE_PORTS];
 };
 
@@ -227,7 +229,7 @@ uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct r
  * condition holds, else the plain layout). Nothing without contexts. */
 void rtshape_pick(struct rtshape* sh, uint32_t port, const struct rtsrc_sample* raw);
 
-#ifndef RT_TARGET_PPC
+#if !defined(RT_TARGET_PPC) && !defined(RT_PAD_FORM_GAMECUBE)
 /* Host tests: the game's memory a context reads, a buffer standing for the
  * `rtshape_test_memory_bytes` bytes from `rtshape_test_memory_at` (big-endian,
  * as the Wii's). Outside it, nothing matches. */

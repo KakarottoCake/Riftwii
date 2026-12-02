@@ -435,7 +435,9 @@ std::string LaunchModel::pack_gc_layout() const {
         const std::size_t last = rest.rfind('/');
         const std::string folder = last == std::string::npos || last == 0 ? "/" : rest.substr(0, last);
         std::string resolved;
-        if (!resolve_path(folder, p.package.gc_layout, resolved)) return "";
+        // One that climbs above the card's root from its folder is no file:
+        // the next pack that names a layout gets its turn.
+        if (!resolve_path(folder, p.package.gc_layout, resolved)) continue;
         return device + resolved;
     }
     return "";
