@@ -19964,7 +19964,7 @@ struct SettingsPaneState {
 	// shape or size moves everything): with the side and the row it was on.
 	bool redo = false;
 	int side = 0;
-	int row = 0;
+	std::array<int, static_cast<std::size_t>(SettingsSection::Count)> rowMemory{};
 };
 
 // What each section holds, in a line: the note while its name is lit, and
@@ -21012,7 +21012,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	list.SetSideKeys(twoPane);
 	list.SetCards(true);
 	list.SetRows(&rows);
-	list.Select(twoPane && pane ? pane->row : 0);
+	list.Select(twoPane ? pane->rowMemory[static_cast<int>(section)] : 0);
 	if (twoPane) list.SetKeysActive(false);
 	const int noteLines = NoteCard::kLines;  // four lines of 13 points end at y 402 at 4:3, 15 points at y 410 at 16:9
 	GuiText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
@@ -21024,6 +21024,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
+	if (twoPane) prompts.SetRightEdge(page.right);
 	prompts.Add("B", tr("Back"));
 	if (twoPane) prompts.Add("1", tr("Search"));
 	const int promptChange = prompts.Add("A", twoPane ? tr("Open") : tr("Change"));
@@ -21173,9 +21174,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	int shownRow = -1;
 	std::string shownVerb;
 	bool sectionNote = false;  // two-pane: the note is the lit section's
-	int rowMemory[static_cast<int>(SettingsSection::More) + 1] = {};  // two-pane: each section's last row
-	if (twoPane && pane && static_cast<int>(section) < static_cast<int>(SettingsSection::More) + 1)
-		rowMemory[static_cast<int>(section)] = pane->row;
 	while(menu == MENU_NONE)
 	{
 		usleep(10000);
@@ -21206,11 +21204,11 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			const int lastSection = static_cast<int>(SettingsSection::More);
 			const int litTile = sectionList.Selected();
 			if (litTile >= 0 && litTile <= lastSection && litTile != static_cast<int>(section)) {
-				rowMemory[static_cast<int>(section)] = list.Selected();
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
 				section = static_cast<SettingsSection>(litTile);
 				build();
 				list.Refresh();
-				list.Select(std::min(rowMemory[litTile], std::max(0, static_cast<int>(rows.size()) - 1)));
+				list.Select(std::min(pane->rowMemory[litTile], std::max(0, static_cast<int>(rows.size()) - 1)));
 				sectionList.SetCurrent(litTile);
 				shownRow = -1;
 				// The pointer chose another section: the list has the focus again.
@@ -21226,7 +21224,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				if (rows.empty()) return;
 				side = 1;
 				// Where this section was left (a fact or a note is not a row to stop on).
-				int at = std::min(rowMemory[static_cast<int>(section)], static_cast<int>(rows.size()) - 1);
+				int at = std::min(pane->rowMemory[static_cast<int>(section)], static_cast<int>(rows.size()) - 1);
 				for (int tries = 0; tries < static_cast<int>(rows.size()) && (rows[at].kind == FlowRow::Kind::Info);
 				     ++tries)
 					at = (at + 1) % static_cast<int>(rows.size());
@@ -21243,14 +21241,15 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				intoRows();
 			}
 			if (side == 1 && list.TakeLeft()) {
-				rowMemory[static_cast<int>(section)] = list.Selected();
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
 				side = 0;
 				shownRow = -1;
 			}
 			sectionList.SetKeysActive(side == 0);
 			list.SetKeysActive(side == 1);
 			if (searchButton->Clicked()) {
-				if (pane) pane->searchAsked = true;
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				pane->searchAsked = true;
 				transition::Hold(transition::Kind::SlideForward);
 				menu = MENU_SOURCE;
 				backToHub = true;
@@ -21266,6 +21265,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					shownRow = noteKey;
 					noteTxt.SetText(tr(SectionAbout(tile)));
 					prompts.SetAction(promptChange, tr("Open"));
+					prompts.SetShown(promptChange, true);
 					shownVerb.clear();
 				}
 			}
@@ -22351,13 +22351,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		if (twoPane && redoPane && menu == MENU_NONE) {
 			pane->redo = true;
 			pane->side = side;
-			pane->row = list.Selected();
+			pane->rowMemory[static_cast<int>(section)] = list.Selected();
 			menu = MENU_SOURCE;
 		}
 		if (menu == MENU_NONE && backBtn.Clicked()) {
 			if (twoPane && side == 1) {
 				// From the rows back to the list of sections.
-				rowMemory[static_cast<int>(section)] = list.Selected();
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
 				side = 0;
 				shownRow = -1;
 				// This press is spent: it must not also leave Settings.
@@ -22432,7 +22432,6 @@ static int MenuSettings(FrontendState& state)
 		const int found = MenuSettingsSection(state, SettingsSection::Count, backToHub);
 		if (!backToHub) return found;
 		pane.side = 0;
-		pane.row = 0;
 		pane.fromSearch = true;
 	}
 }
