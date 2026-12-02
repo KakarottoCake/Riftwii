@@ -745,13 +745,14 @@ ReportOutcome SendProblemReport(const std::string& reason) {
     }
     int status = 0;
     std::string answer;
+    // What was sent is compared with this, the report saved on the card.
+    const std::size_t saved_size = report.size();
     // dpaste.com first: paste.rs refused every upload with a 400 from
     // 2026-12-02 (#677), even its own help page's example. A form post, so
     // the text can grow three times: half the report at most, and no room
     // for it is a failure, not a crash.
     {
         std::string why;
-        const std::size_t saved_size = report.size();
         std::string small;
         // A report that fits goes as it is (a usual one is about 60 KB); only a
         // larger one is gathered again at half the size, as the form can grow it.
@@ -774,8 +775,6 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             if (HttpPost(kDpasteUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
                 bool partial = false;
                 out.sent = paste_link(status, answer, out.link, partial, why, "dpaste.com");
-                // What was sent is shorter than the report saved on the card.
-                out.partial = out.sent && out.bytes < saved_size;
             }
         }
         if (!out.sent) {
@@ -808,6 +807,9 @@ ReportOutcome SendProblemReport(const std::string& reason) {
         // out-of-memory doesn't hide what the server said.
         if (!out.sent) out.error += "; paste.rs: " + why;
     }
+    // Shorter than the report on the card, whichever site took it (dpaste.com's
+    // half-size copy, paste.rs's retry after a 5xx), or cut short by paste.rs (206).
+    if (out.sent && out.bytes < saved_size) out.partial = true;
     if (out.sent) {
         logf("Problem report: sent, %s (%u bytes%s)\n", out.link.c_str(), static_cast<unsigned>(out.bytes),
              out.partial ? ", shorter than the report on the card" : "");

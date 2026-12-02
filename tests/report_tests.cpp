@@ -227,6 +227,8 @@ int main() {
         // After a byte order mark, and with a control character in the title.
         EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF<html><title>Bad\x07 Request</title></html>", link, partial, error));
         EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
+        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF\n  <html><title>400 Bad Request</title></html>", link, partial, error));
+        EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
     }
 
     // The text as valid UTF-8: good sequences kept, anything else '?', one

@@ -352,7 +352,8 @@ bool paste_link(int status, const std::string& answer, std::string& link, bool& 
         if (text.empty()) return false;
         // An HTML error page: only its title (paste.rs's 400 page, #677),
         // never the markup itself, even after a byte order mark.
-        const std::size_t first = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+        std::size_t first = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+        while (first < text.size() && std::isspace(static_cast<unsigned char>(text[first]))) ++first;
         if (text.size() > first && text[first] == '<') {
             std::string lower = text.substr(0, 4096);
             for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
