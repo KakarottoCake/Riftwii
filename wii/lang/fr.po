@@ -1347,8 +1347,8 @@ msgstr "Rapport trop volumineux : seul le début a été conservé."
 msgid "Report sent"
 msgstr "Rapport envoyé"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it."
-msgstr "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur paste.rs ou dpaste.com pour être partagé via le lien."
+msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it."
+msgstr "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com ou paste.rs pour être partagé via le lien."
 
 msgid "RiftWii crashed last time"
 msgstr "RiftWii a planté la dernière fois"
