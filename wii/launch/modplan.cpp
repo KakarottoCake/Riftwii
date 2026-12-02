@@ -728,6 +728,13 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     }
     if (expanded.empty() && plan.memory.empty() && plan.savegames.empty() && plan.shifts.empty() &&
         plan.dlc.empty()) {
+        // A stand-in pack (#658 step 5) may bring only its controls: its form
+        // and layout, which the menu read before the launch. Nothing to
+        // patch is then no mistake (New Super Mario Bros. Wii's run button).
+        if (!package.gc_controllers.empty() || !package.gc_layout.empty()) {
+            logf("Mods: %s: no patches, only its controls (form and layout)\n", xml_sd_path.c_str());
+            return true;
+        }
         std::vector<std::string> folder_notes(mod.notes.begin() + expand_notes_from, mod.notes.end());
         error = describe_empty_plan(xml_sd_path, probe.header.game_id, plan, folder_notes);
         return false;
