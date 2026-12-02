@@ -938,10 +938,11 @@ bool open_game(const ImageVolume& volume, const std::string& prefix, const std::
     }
     if (!found_pieces) return false;
     pieces = static_cast<unsigned>(image.pieces.size());
+    const u64 check_started = gettime();
     const bool opened = open_disc(image, game, error);
     if (wbfs) {
         logf("%s: Checking the WBFS disc and building its map %s after %u ms.\n", device_name(game.device),
-             opened ? "finished" : "failed", static_cast<unsigned>(ticks_to_millisecs(gettime() - found_at)));
+             opened ? "finished" : "failed", static_cast<unsigned>(ticks_to_millisecs(gettime() - check_started)));
     }
     return opened;
 }

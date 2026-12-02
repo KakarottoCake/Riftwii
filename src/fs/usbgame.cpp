@@ -851,8 +851,18 @@ bool build_sparse_fragments(const UsbImage& file, const std::vector<DiscRange>& 
     if (file.pieces.size() != 1) { error = "a sparse disc is made from exactly one file"; return false; }
     const std::uint64_t sectors = (disc_bytes > kSingleLayerBytes ? kWiiDiscBytes : kSingleLayerBytes) / kUsbSectorBytes;
     if (disc_bytes > kWiiDiscBytes) { error = "the disc is larger than a dual-layer Wii disc"; return false; }
+    std::vector<DiscRange> ordered;
+    if (!try_assign_range(ordered, ranges.begin(), ranges.end())) {
+        error = "not enough memory to sort the sparse disc ranges";
+        return false;
+    }
+    // Map in disc order so adjacent ranges merge before the fragment limit
+    // is checked, even when the caller supplied them out of order.
+    std::sort(ordered.begin(), ordered.end(), [](const DiscRange& a, const DiscRange& b) {
+        return a.disc_offset < b.disc_offset;
+    });
     std::vector<D2xFragment> raw, checked;
-    for (const DiscRange& r : ranges) {
+    for (const DiscRange& r : ordered) {
         if ((r.disc_offset | r.file_offset | r.length) % kUsbSectorBytes != 0 || r.length == 0) {
             error = "sparse disc ranges must be nonempty and 512-byte aligned";
             return false;

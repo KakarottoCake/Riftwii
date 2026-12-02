@@ -1020,6 +1020,41 @@ void test_sparse_fragments() {
     EXPECT_FALSE(build_sparse_fragments(stub, {{0x118240000ull, 0, 0x200}}, 0x118240000ull, list, error));
 }
 
+void test_unordered_sparse_fragments() {
+    constexpr std::uint32_t sector_count = kD2xFragmentLimit + 1;
+    UsbImage image;
+    image.pieces.push_back(big_piece(std::uint64_t(sector_count) * 512, 1000, {}));
+
+    // Even sectors followed by odd sectors exceed the limit in input order,
+    // but form one contiguous fragment when mapped in disc order.
+    std::vector<DiscRange> ranges;
+    for (std::uint32_t parity = 0; parity < 2; ++parity) {
+        for (std::uint32_t sector = parity; sector < sector_count; sector += 2) {
+            const std::uint64_t offset = std::uint64_t(sector) * 512;
+            ranges.push_back({offset, offset, 512});
+        }
+    }
+
+    D2xFragmentList list;
+    std::string error;
+    EXPECT_TRUE(build_sparse_fragments(image, ranges, std::uint64_t(sector_count) * 512, list, error));
+    EXPECT_TRUE(error.empty());
+    EXPECT_EQ(list.num, 1u);
+    EXPECT_EQ(list.entries.size(), std::size_t(1));
+    if (list.entries.size() == 1) {
+        EXPECT_EQ(list.entries[0].offset, 0u);
+        EXPECT_EQ(list.entries[0].sector, 1000u);
+        EXPECT_EQ(list.entries[0].count, sector_count);
+    }
+    EXPECT_EQ(ranges[1].disc_offset, std::uint64_t(1024));
+    EXPECT_EQ(ranges[1].file_offset, std::uint64_t(1024));
+
+    // Gaps in disc order prevent merging, so the same count must still fail.
+    for (DiscRange& range : ranges) range.disc_offset *= 2;
+    EXPECT_FALSE(build_sparse_fragments(image, ranges, std::uint64_t(sector_count) * 1024, list, error));
+    EXPECT_EQ(error, std::string("USB image needs more than 20000 d2x fragments"));
+}
+
 // A Wii disc burned to a DVD in a USB DVD drive: one fragment in the
 // drive's 2048-byte sectors, sized by where the last partition ends.
 void test_raw_disc_fragments() {
@@ -1165,6 +1200,7 @@ int main() {
     test_replace_d2x_sector();
     test_raw_disc_fragments();
     test_sparse_fragments();
+    test_unordered_sparse_fragments();
     test_basic();
     test_large_iso();
     test_large_wbfs();
