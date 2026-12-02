@@ -42,6 +42,7 @@
 /* rt_shot_context.flags */
 #define RT_SHOT_FLAG_DEMO 1u    /* also 20 and 40 seconds after the first Wii Remote report (Dolphin tests) */
 #define RT_SHOT_FLAG_DIRECT 2u  /* no frame copy: the NAND write reads the frame buffer on screen */
+#define RT_SHOT_FLAG_WIDE 4u    /* the console is set to 16:9: each shot's header says so (RTSHOT_WIDE) */
 
 #define RT_SHOT_MAX 32u       /* screenshots a game session keeps at most (about 26 MB of NAND) */
 #define RT_SHOT_WATCHES 8u    /* Bluetooth reads watched at once */

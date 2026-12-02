@@ -1992,6 +1992,9 @@ a GameCube controller and press **Down**.
   pictures per session. The Wii Remote combo works with the Wii Remote
   alone, not with buttons on a Classic Controller. The GameCube combo
   works in games that support the GameCube controller.
+- With the Wii set to 16:9 (Wii Settings > Screen > Widescreen), the
+  pictures are saved 854 pixels wide rather than 640, as the TV shows
+  them; at 4:3 they stay 640.
 
 ## Fixes for particular games
 

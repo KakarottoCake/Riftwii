@@ -257,6 +257,9 @@ static int capture(struct rt_shot_context* c, struct rt_shot_state* st) {
         c->last_error = -1000;
         return 0;
     }
+    /* The video interface's registers can't tell: the loader read the
+     * console's setting, which is what the TV shows. */
+    if (c->flags & RT_SHOT_FLAG_WIDE) f.flags |= RTSHOT_WIDE;
     if (c->flags & RT_SHOT_FLAG_DIRECT) {
         /* No copy: the header here, the picture read by IOS from the
          * frame buffer itself. Lines the CPU may hold are written back
