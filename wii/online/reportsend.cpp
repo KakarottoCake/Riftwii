@@ -751,12 +751,20 @@ ReportOutcome SendProblemReport(const std::string& reason) {
     // for it is a failure, not a crash.
     {
         std::string why;
-        const std::size_t keep = kReportLimit / 2 < report.size() ? kReportLimit / 2 : report.size();
-        std::string().swap(report);
+        const std::size_t saved_size = report.size();
         std::string small;
+        // A report that fits goes as it is (a usual one is about 60 KB); only a
+        // larger one is gathered again at half the size, as the form can grow it.
+        bool have_small = true;
+        if (report.size() <= kReportLimit / 2) {
+            small.swap(report);
+        } else {
+            std::string().swap(report);
+            have_small = gather(reason, kReportLimit / 2, small);
+        }
         static const char kFormStart[] = "syntax=text&expiry_days=90&content=";
         std::string body;
-        if (!gather(reason, keep, small) || !try_reserve(body, sizeof(kFormStart) - 1 + url_encoded_size(small))) {
+        if (!have_small || !try_reserve(body, sizeof(kFormStart) - 1 + url_encoded_size(small))) {
             why = "not enough memory to send it";
         } else {
             body = kFormStart;
@@ -766,6 +774,8 @@ ReportOutcome SendProblemReport(const std::string& reason) {
             if (HttpPost(kDpasteUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
                 bool partial = false;
                 out.sent = paste_link(status, answer, out.link, partial, why, "dpaste.com");
+                // What was sent is shorter than the report saved on the card.
+                out.partial = out.sent && out.bytes < saved_size;
             }
         }
         if (!out.sent) {
@@ -794,11 +804,13 @@ ReportOutcome SendProblemReport(const std::string& reason) {
                 out.sent = paste_link(status, answer, out.link, out.partial, why);
         }
         std::string().swap(report);
-        if (!out.sent && (attempt == 1 || status < 500)) out.error += "; paste.rs: " + why;
+        // Every paste.rs failure is kept, the first 5xx too, so a later
+        // out-of-memory doesn't hide what the server said.
+        if (!out.sent) out.error += "; paste.rs: " + why;
     }
     if (out.sent) {
         logf("Problem report: sent, %s (%u bytes%s)\n", out.link.c_str(), static_cast<unsigned>(out.bytes),
-             out.partial ? ", paste.rs kept only the start" : "");
+             out.partial ? ", shorter than the report on the card" : "");
     } else {
         logf("Problem report: not sent: %s (%u bytes, %s)\n", out.error.c_str(), static_cast<unsigned>(out.bytes),
              out.saved ? "saved to sd:/riftwii/report.txt" : "not saved either");

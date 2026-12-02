@@ -224,6 +224,9 @@ int main() {
         EXPECT_EQ(error, "dpaste.com answered 503 (Down for maintenance)");
         EXPECT_FALSE(paste_link(502, "<html><body>no title</body></html>", link, partial, error));
         EXPECT_EQ(error, "paste.rs answered 502");
+        // After a byte order mark, and with a control character in the title.
+        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF<html><title>Bad\x07 Request</title></html>", link, partial, error));
+        EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
     }
 
     // The text as valid UTF-8: good sequences kept, anything else '?', one

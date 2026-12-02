@@ -351,8 +351,9 @@ bool paste_link(int status, const std::string& answer, std::string& link, bool& 
         error = site + " answered " + std::to_string(status);
         if (text.empty()) return false;
         // An HTML error page: only its title (paste.rs's 400 page, #677),
-        // never the markup itself.
-        if (text[0] == '<') {
+        // never the markup itself, even after a byte order mark.
+        const std::size_t first = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+        if (text.size() > first && text[first] == '<') {
             std::string lower = text.substr(0, 4096);
             for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             const std::size_t open = lower.find("<title>");
@@ -362,6 +363,10 @@ bool paste_link(int status, const std::string& answer, std::string& link, bool& 
                 // A title of the status alone ("400 Bad Request") adds only its words.
                 const std::string code = std::to_string(status);
                 if (title.compare(0, code.size(), code) == 0) title = trim(title.substr(code.size()));
+                // A remote server's words: printable ASCII only.
+                title.erase(std::remove_if(title.begin(), title.end(),
+                                           [](char c) { return c < 0x20 || c > 0x7E; }),
+                            title.end());
                 if (!title.empty() && title.size() <= 80) error += " (" + title + ")";
             }
             return false;
