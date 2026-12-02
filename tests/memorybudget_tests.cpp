@@ -72,14 +72,15 @@ static void test_classic_without_adapter() {
         EXPECT_EQ(standin.mem2() - off.mem2(), f.bytes + state_bytes);
         EXPECT_TRUE(standin.list().find("crash recorder") != std::string::npos);
     }
-    // A Wii U has no GameCube ports of its own: with no adapter a form takes
-    // nothing and the crash recorder stays; except the GameCube controller
-    // choice, whose Classic Controllers need no adapter (counted as on a Wii).
+    // A Wii U has no GameCube ports of its own: with no adapter the Classic
+    // Controller choice takes nothing and the crash recorder stays; the
+    // choices that read real Classic Controllers (which need no adapter)
+    // are counted as on a Wii (CodeRabbit on #670).
     wii_u = true;
     for (const auto& f : forms) {
         state.model.game.gc_controllers = f.form;
         const ExtrasBudget wii_u_off = EstimateExtras(state);
-        if (std::string(f.form) == "gamecube")
+        if (std::string(f.form) != "classic")
             EXPECT_EQ(wii_u_off.mem2() - off.mem2(), f.bytes + state_bytes);
         else
             EXPECT_EQ(wii_u_off.total(), off.total());
