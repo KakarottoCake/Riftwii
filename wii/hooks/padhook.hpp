@@ -435,6 +435,12 @@ struct PadKeep {
     // more (classic_route_after_codes).
     ClassicRouteChoice classic;
     std::uint32_t classic_state = 0, classic_format = 0, classic_read = 0;
+    // The HOME Menu by the controller as installed: its context (0: off) and
+    // the functions its hooks are on (the KPAD read, WPADProbe, HBMCalc,
+    // HBMGetSelectBtnNum or 0): off after the codes where one isn't RiftWii's
+    // any more, as at install without it (CodeRabbit on #670).
+    std::uint32_t home_context = 0;
+    std::uint32_t home_functions[4] = {};
 };
 PadKeep pad_keep_of(const PadHook& hook);
 void note_pad_before_codes(PadKeep& keep);
