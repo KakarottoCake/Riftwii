@@ -430,10 +430,11 @@ struct PadKeep {
     // The parts that ride on hooks of their own, each with the ledger's
     // indices of its hooks as installed (riftwii/padfeatures.hpp), and where
     // each is switched off after the codes when it lost one: the Classic
-    // route in its state, the HOME Menu by the controller in the context.
+    // route in its state, the HOME Menu by the controller and the stand-in
+    // in the context.
     riftwii::PadFeatureHooks features;
     std::uint32_t classic_state = 0;  // the rtgcwii state, 0: the route was off
-    std::uint32_t home_context = 0;   // the rt_pad_context, 0: no HOME Menu by the controller
+    std::uint32_t context = 0;        // the HOME Menu's blob's rt_pad_context, 0: another blob
 };
 PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger);
 void note_pad_before_codes(PadKeep& keep);

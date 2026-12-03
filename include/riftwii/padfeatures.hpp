@@ -16,7 +16,8 @@ namespace riftwii {
 // install leaves it off without its hooks (keep_pad_after_codes). One list
 // for all of them, so a new part adds a row here and its own turn-off there
 // rather than another check of its own (the Classic route and the HOME Menu
-// by the controller each had one; CodeRabbit on #670).
+// by the controller each had one; CodeRabbit on #670; the stand-in itself
+// was a third, on #680).
 enum class PadFeature : std::uint8_t {
     // The Classic Controllers read for RiftWii (riftwii/classicroute.hpp):
     // WPADSetDataFormat's hook, WPADRead's on that route, and the stand-in's
@@ -25,8 +26,13 @@ enum class PadFeature : std::uint8_t {
     // The HOME Menu by the controller: the KPAD read's, WPADProbe's,
     // HBMCalc's and HBMGetSelectBtnNum's hooks.
     HomeByController,
+    // The stand-in's state as a whole (ctx->gcwii), with its connect
+    // notices: the KPAD read's and WPADProbe's hooks, without which install
+    // leaves it off, so PADRead and the game's sleeps never announce a Wii
+    // controller the game's reads can't get (CodeRabbit on #680).
+    StandIn,
 };
-constexpr unsigned kPadFeatures = 2;
+constexpr unsigned kPadFeatures = 3;
 
 class PadFeatureHooks {
 public:

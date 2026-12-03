@@ -3263,16 +3263,18 @@ PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
                           {hook.wpad_set_format, wpad_read, hook.kpad_read, hook.wpad_probe});
         keep.classic_state = hook.gcwii_base;
     }
-    // The HOME Menu by the controller, where install turned it on: only the
-    // HOME Menu's blob has home_on in its context (no_home).
+    // The HOME Menu by the controller and the stand-in, where install turned
+    // them on: only the HOME Menu's blob has home_on and gcwii in its
+    // context (no_home).
     if (hook.home_blob && hook.code_base != 0) {
         const auto* installed = reinterpret_cast<const rt_pad_header*>(hook.code_base);
         const auto* ctx = reinterpret_cast<const rt_pad_context*>(hook.code_base + installed->context_offset);
-        if (ctx->home_on != 0) {
+        keep.context = reinterpret_cast<std::uint32_t>(ctx);
+        if (ctx->home_on != 0)
             keep.features.add(riftwii::PadFeature::HomeByController, ledger,
                               {hook.kpad_read, hook.wpad_probe, hook.hbm_calc, hook.hbm_select});
-            keep.home_context = reinterpret_cast<std::uint32_t>(ctx);
-        }
+        if (ctx->gcwii != 0)
+            keep.features.add(riftwii::PadFeature::StandIn, ledger, {hook.kpad_read, hook.wpad_probe});
     }
     return keep;
 }
@@ -3322,7 +3324,7 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     // Each part that lost one of its hooks to a code (one written over, or
     // one that came out) is switched off as install leaves it without them,
     // the code's word left as it is (riftwii/padfeatures.hpp). With the
-    // pad's hooks all out, nothing reads either switch.
+    // pad's hooks all out, nothing reads any of their switches.
     if (pad_stays && keep.features.lost(riftwii::PadFeature::ClassicRoute, result.settled)) {
         // The Classic Controllers stay the game's own (classic_route_installed's Off).
         auto* state = reinterpret_cast<rtgcwii*>(keep.classic_state);
@@ -3333,9 +3335,19 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     if (pad_stays && keep.features.lost(riftwii::PadFeature::HomeByController, result.settled)) {
         // A HOME press would start a stand-in that can't follow the menu:
         // off, leaving the combo the way back where that's hooked.
-        auto* ctx = reinterpret_cast<rt_pad_context*>(keep.home_context);
+        auto* ctx = reinterpret_cast<rt_pad_context*>(keep.context);
         ctx->home_on = 0;
         ctx->home_calc_selects = 0;
+        DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
+    }
+    if (pad_stays && keep.features.lost(riftwii::PadFeature::StandIn, result.settled)) {
+        // Without its reads the game would hear of a Wii controller (from
+        // PADRead or its sleeps, through its connect callback) whose reports
+        // never come: the stand-in off, as install leaves it, GameCube
+        // controllers still the game's through PADRead (CodeRabbit on #680).
+        auto* ctx = reinterpret_cast<rt_pad_context*>(keep.context);
+        ctx->gcwii = 0;
+        ctx->kpad_connect = 0;
         DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
     }
     return result;
@@ -3515,10 +3527,17 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     // stand-in, and without the HOME Menu's (which sets the stand-in's state
     // too; the combo is then the way back; CodeRabbit on #650 and #651). A
     // 2006 KPAD game may not take the stand-in without it either.
+    // The GameCube controller choice has no stand-in Wii Remote but the HOME
+    // Menu's, so there only that goes: the Classic Controllers keep their
+    // reads and fill GameCube ports as before (CodeRabbit on #680).
     const auto info_missing = [&](const std::string& reason) {
         if (hook.info_answers != RTGCWII_INFO_ANSWER) {
             const char* const name =
                 hook.info_answers == RTGCWII_INFO_BLOCKING ? "WPADGetInfo" : "WPADGetInfoAsync";
+            if (hook.standin_gamecube) {
+                home_off(name, reason);
+                return;
+            }
             if (standin_reads)
                 logf("GameCube adapter: %s %s; no stand-in this time (the game would wait forever asking "
                      "the stand-in's Wii Remote for its info)\n",
@@ -3771,8 +3790,12 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                 if (own != other) ledger.require(record_of(*own), record_of(*other));
     }
     // Without WPADGetInfoAsync's (where the stand-in has to answer it), the
-    // stand-in's reads and the HOME Menu's stay out (info_missing).
-    if (hook.info_answers != RTGCWII_INFO_ANSWER) {
+    // stand-in's reads and the HOME Menu's stay out (info_missing); in the
+    // GameCube controller choice only the HOME Menu's own two, the Classic
+    // Controllers' reads staying (CodeRabbit on #680).
+    if (hook.info_answers != RTGCWII_INFO_ANSWER && hook.standin_gamecube) {
+        for (const Site* own : {home_sites[2], home_sites[3]}) ledger.require(record_of(*own), record_of(info_site));
+    } else if (hook.info_answers != RTGCWII_INFO_ANSWER) {
         for (const Site* reader : {home_sites[0], home_sites[1], home_sites[2], home_sites[3], &unified_site,
                                    &wread_site, &format_site})
             ledger.require(record_of(*reader), record_of(info_site));

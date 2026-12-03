@@ -3,7 +3,8 @@
 // The pad code's parts that ride on hooks of their own, turned off after the
 // codes' run where a code took one (include/riftwii/padfeatures.hpp). Each
 // part's row is a past review finding on the Classic Controllers pull
-// request (#670): the Classic route, then the HOME Menu by the controller.
+// request (#670): the Classic route, then the HOME Menu by the controller,
+// then the stand-in itself (on #680).
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -141,6 +142,53 @@ void TestOtherOwners() {
     EXPECT_FALSE(features.lost(PadFeature::ClassicRoute, settle(ledger, memory)));
 }
 
+// A code over WPADProbe's hook takes the KPAD read's out with it (each needs
+// the other), and the stand-in as a whole turns off, so a surviving PADRead
+// can't announce a Wii controller the game's reads never get; a code over
+// HBMCalc's alone leaves it on (CodeRabbit on #680).
+void TestStandInReadsTaken() {
+    CodeLedger ledger;
+    Memory memory;
+    hook(ledger, memory, {kKpadRead, kProbe, kHbmCalc, kHbmSelect});
+    const int kpad = ledger.find(CodeOwner::Pad, kKpadRead);
+    const int probe = ledger.find(CodeOwner::Pad, kProbe);
+    ledger.require(kpad, probe);
+    ledger.require(probe, kpad);
+    PadFeatureHooks features;
+    features.add(PadFeature::StandIn, ledger, {kKpadRead, kProbe});
+    features.add(PadFeature::HomeByController, ledger, {kKpadRead, kProbe, kHbmCalc, kHbmSelect});
+    memory.words[kHbmCalc] = kCodeWord;
+    CodeSettled settled = settle(ledger, memory);
+    EXPECT_FALSE(features.lost(PadFeature::StandIn, settled));
+    EXPECT_TRUE(features.lost(PadFeature::HomeByController, settled));
+    memory.words[kProbe] = kCodeWord;
+    settled = settle(ledger, memory);
+    EXPECT_TRUE(features.lost(PadFeature::StandIn, settled));
+}
+
+// The GameCube controller choice, WPADGetInfo's hook taken by a code: only
+// the HOME Menu's own two hooks need it there, so the HOME Menu by the
+// controller turns off and the Classic Controllers' reads and the stand-in's
+// state stay (CodeRabbit on #680: they had all gone).
+void TestGameCubeInfoTaken() {
+    constexpr std::uint32_t kInfo = 0x80200600u;
+    CodeLedger ledger;
+    Memory memory;
+    hook(ledger, memory, {kSetFormat, kKpadRead, kProbe, kHbmCalc, kHbmSelect, kInfo});
+    const int info = ledger.find(CodeOwner::Pad, kInfo);
+    ledger.require(ledger.find(CodeOwner::Pad, kHbmCalc), info);
+    ledger.require(ledger.find(CodeOwner::Pad, kHbmSelect), info);
+    PadFeatureHooks features;
+    features.add(PadFeature::ClassicRoute, ledger, {kSetFormat, 0, kKpadRead, kProbe});
+    features.add(PadFeature::HomeByController, ledger, {kKpadRead, kProbe, kHbmCalc, kHbmSelect});
+    features.add(PadFeature::StandIn, ledger, {kKpadRead, kProbe});
+    memory.words[kInfo] = kCodeWord;
+    const CodeSettled settled = settle(ledger, memory);
+    EXPECT_FALSE(features.lost(PadFeature::ClassicRoute, settled));
+    EXPECT_TRUE(features.lost(PadFeature::HomeByController, settled));
+    EXPECT_FALSE(features.lost(PadFeature::StandIn, settled));
+}
+
 // More hooks than a row holds: the part counts as lost, which only turns it
 // off.
 void TestTooMany() {
@@ -161,6 +209,8 @@ int main() {
     TestHomeCalcTaken();
     TestUnhookedAndOff();
     TestOtherOwners();
+    TestStandInReadsTaken();
+    TestGameCubeInfoTaken();
     TestTooMany();
     if (g_failures) {
         std::cerr << g_failures << " padfeatures check(s) failed" << std::endl;
