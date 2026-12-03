@@ -49,10 +49,12 @@ struct DiscProbe {
 // The card log (riftwii/cardlog.hpp): created blank before a game with
 // the savegame redirect, filled by the resident runtime during it.
 inline constexpr const char* kCardLogPath = "sd:/riftwii/cardlog.bin";
-// The last game's card log as text lines, empty when it noted nothing (or
-// there is none); a log with events is blanked once read, so each is
-// reported once. Needs the card mounted.
-std::vector<std::string> TakeCardLog();
+// The last game's card log as text lines (a summary, then one line per
+// kept event), empty when it noted nothing (or there is none): trouble
+// with the card, or a pack's DLC the card answered. `trouble` says which
+// the summary names, and the menu warns the player then. The log is
+// blanked once read, so each is reported once. Needs the card mounted.
+std::vector<std::string> TakeCardLog(bool& trouble);
 
 struct ProbeOptions {
     // d2x FRAG mode exposes a virtual disc and must not receive the normal

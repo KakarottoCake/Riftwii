@@ -4196,6 +4196,8 @@ static const char* FileDeviceExplanation()
 	return tr("Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.");
 }
 
+// The launch says the same reasons in its own words (FileDeviceOffText in
+// wii/launch/boot.cpp); keep the two lists in step.
 using riftwii::wii::FileDeviceOffReason;
 
 static const char* FileDeviceReason(FileDeviceOffReason reason)
@@ -5403,7 +5405,8 @@ static void ReportCardLog()
 	const std::vector<std::string> lines = riftwii::wii::TakeCardLog(trouble);
 	if (lines.empty()) return;
 	// The text starts again above a cap, so it stays a file a player can
-	// send after years of DLC launches (session.log has the whole run).
+	// send after years of DLC launches. session.log keeps this session's
+	// lines; the one before is kept as session-previous.log.
 	constexpr long kCardLogTextMaxBytes = 64 * 1024;
 	long size = 0;
 	if (FILE* old = std::fopen("sd:/riftwii/cardlog.txt", "rb")) {

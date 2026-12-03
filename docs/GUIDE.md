@@ -1983,7 +1983,11 @@ rest. RiftWii also makes the card log for a pack whose only redirect
 is its DLC, without a save folder, so the menu's problem report says
 whether the card answered the game's content requests. A folder named
 in capitals (`SZJE` for Rock Band 3's `sZJE`) is served under both
-spellings. A `<dlc>` outside a `<patch>` is refused the same way,
+spellings. The folder must hold the files as the pack ships them,
+unencrypted: one copied from the Wii Menu's SD card export is
+encrypted, so its songs are listed but do not play, and the card log's
+counters still look clean. A `<dlc>` outside a `<patch>` is refused the
+same way,
 since nothing could carry it.
 
 ### Controls
