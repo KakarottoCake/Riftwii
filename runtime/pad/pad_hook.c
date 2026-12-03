@@ -1600,7 +1600,9 @@ static void pad_classic_extras(const struct rt_pad_context* c, struct rtgcwii* w
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         const uint32_t hold = w->classic.hold[chan];
         uint32_t port;
-        if (!pad_classic_hidden(c, w, chan) || w->classic.port[chan] == 0) continue;
+        /* Only where it plays as a number: one hidden with none still holds
+         * the saved port of a number since taken (CodeRabbit on #670). */
+        if (!pad_classic_plays(w, chan) || !pad_classic_hidden(c, w, chan) || w->classic.port[chan] == 0) continue;
         if (t - (w->classic.seen[chan] & ~1u) >= PAD_CLASSIC_GRACE_MS * c->ticks_per_ms) continue;
         port = w->classic.port[chan] - 1u;
         if (hold & RTHOME_CL_HOME) w->hold[port] |= PAD_WR_HOME;
@@ -1897,8 +1899,9 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
 #else
     /* The stand-in plays there, the HOME Menu's time included: the Wii
      * Remote keeps the Classic Controller's data (the game's ask, for the
-     * stand-in's reports, is noted by pad_on_set_format after). */
-    classic = pad_classic_hidden(c, w, (uint32_t)chan);
+     * stand-in's reports, is noted by pad_on_set_format after). One hidden
+     * with no number has its format left to the game (pad_classic_asks). */
+    classic = pad_classic_asks(c, w, (uint32_t)chan);
 #endif
     /* Slot ownership notes the game's ask and says what WPAD gets
      * (rtslot_game_asks): no ask of RiftWii's goes out there while the

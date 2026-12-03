@@ -3257,6 +3257,18 @@ PadKeep pad_keep_of(const PadHook& hook) {
         keep.classic_format = hook.wpad_set_format;
         keep.classic_read = hook.classic.route == ClassicRoute::WpadRead ? hook.wpad_read : hook.kpad_read;
     }
+    // Only the HOME Menu's blob has home_on in its context (no_home).
+    if (hook.home_blob && hook.code_base != 0) {
+        const auto* installed = reinterpret_cast<const rt_pad_header*>(hook.code_base);
+        const auto* ctx = reinterpret_cast<const rt_pad_context*>(hook.code_base + installed->context_offset);
+        if (ctx->home_on != 0) {
+            keep.home_context = reinterpret_cast<std::uint32_t>(ctx);
+            keep.home_functions[0] = hook.kpad_read;
+            keep.home_functions[1] = hook.wpad_probe;
+            keep.home_functions[2] = hook.hbm_calc;
+            keep.home_functions[3] = hook.hbm_select;
+        }
+    }
     return keep;
 }
 
@@ -3316,6 +3328,25 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
             state->classic_set_format = 0;
             state->classic_wpad_read = state->classic_kpad = 0;
             DCFlushRange(state, sizeof(*state));
+        }
+    }
+    // The HOME Menu by the controller needs its hooks as at install (find
+    // which went in: HBMGetSelectBtnNum's isn't there for the 2007 HOME
+    // Menu, whose HBMCalc gives the button). With one a code took, a HOME
+    // press would start a stand-in that can't follow the menu: off, as at
+    // install without them, leaving the combo the way back where that's in
+    // (CodeRabbit on #670).
+    if (pad_stays && keep.home_context != 0) {
+        bool home_kept = true;
+        for (const std::uint32_t function : keep.home_functions) {
+            const int index = function != 0 ? ledger.find(riftwii::CodeOwner::Pad, function) : -1;
+            if (index >= 0 && !result.settled.ours(index)) home_kept = false;
+        }
+        if (!home_kept) {
+            auto* ctx = reinterpret_cast<rt_pad_context*>(keep.home_context);
+            ctx->home_on = 0;
+            ctx->home_calc_selects = 0;
+            DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
         }
     }
     return result;
