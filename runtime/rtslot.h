@@ -321,7 +321,8 @@ uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format,
 
 /* That call came back `result` (0: taken), having asked WPAD for `asked`
  * where the game asked for `game`. Taken: `asked` is what the slot reports
- * in, and `game` the game's own. Refused: nothing changes. Once no other
+ * in (not known where an ask of RiftWii's was taken while it was under
+ * way), and `game` the game's own. Refused: nothing changes. Once no other
  * call is under way, only the format WPAD took for the game bounds its
  * reads. */
 void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t game, uint32_t asked, int32_t result,

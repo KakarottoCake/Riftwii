@@ -424,6 +424,22 @@ void TestOvertakenAsk() {
     EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 8u);
     EXPECT_EQ(s.format[0], 8u);
     EXPECT_TRUE(!ours(s, 0));
+    // The other order: RiftWii's give-back comes back taken first, the
+    // game's call after (WPAD may have taken either last).
+    rtslot_wpad o = fresh();
+    game_call(o, 0, 1, 1, 0, 10);
+    EXPECT_EQ(rtslot_reconcile(&o, 0, 0, 0, kInterval, 10 + kInterval), 1u);
+    const std::uint32_t asked3 = rtslot_game_asks(&o, 0, 8, 0);
+    rtslot_own_format_result(&o, 0, 1, 0);
+    EXPECT_EQ(o.format[0], RTSLOT_FORMAT_UNKNOWN);
+    rtslot_game_format_result(&o, 0, 8, asked3, 0, 10 + kInterval);
+    EXPECT_EQ(o.format[0], RTSLOT_FORMAT_UNKNOWN);
+    EXPECT_EQ(o.overtaken, 0u);
+    EXPECT_EQ(poll(o, 0, 0, 0, 10 + 2 * kInterval), 8u);
+    EXPECT_EQ(o.format[0], 8u);
+    // A later call of the game's, nothing overlapping: taken as it is.
+    game_call(o, 0, 1, 0, 0, 10 + 3 * kInterval);
+    EXPECT_EQ(o.format[0], 1u);
     // Refused, RiftWii's ask leaves the game's taken format as it is.
     rtslot_wpad r = fresh();
     game_call(r, 0, 1, 1, 0, 10);
