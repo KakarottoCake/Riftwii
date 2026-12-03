@@ -319,6 +319,7 @@ static void rtshape_burst_begin(struct rtshape* sh, uint32_t i, uint32_t now) {
     const uint32_t bit = 1u << i;
     sh->burst_from[i] = now | 1u;
     sh->burst_up &= ~bit;
+    sh->burst_again &= ~bit;
     sh->shake_sign ^= bit;
     sh->shake[i] = 0;
     sh->shake_from[i] = 0;
@@ -330,7 +331,8 @@ static void rtshape_burst_begin(struct rtshape* sh, uint32_t i, uint32_t now) {
  * held, comes again after RTSHAPE_BURST_REST_FRAMES frames' rest, each one
  * starting the other way round (shake_sign). A button let go during a burst
  * (burst_up) and pressed again is a new press: its burst begins as soon as
- * the last one ends, with no rest (CodeRabbit CLI). */
+ * the last one ends, with no rest, even where it was let go again before
+ * then (burst_again: a second tap inside the first's burst; CodeRabbit CLI). */
 static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uint32_t now) {
     const uint32_t bit = 1u << i;
     uint32_t length, rest, since;
@@ -343,14 +345,15 @@ static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uin
         return 1;
     }
     if (!held) sh->burst_up |= bit;
+    else if (sh->burst_up & bit) sh->burst_again |= bit;
     since = rtshape_elapsed(now, sh->burst_from[i]);
     if (since < length) return 1;
-    if (!held) {
+    if (!held && !(sh->burst_again & bit)) {
         sh->burst_from[i] = 0;  /* let go after the burst: the next press starts one at once */
         sh->burst_up &= ~bit;
         return 0;
     }
-    if (!(sh->burst_up & bit) && since < length + rest) return 0;
+    if (!(sh->burst_again & bit) && !(sh->burst_up & bit) && since < length + rest) return 0;
     rtshape_burst_begin(sh, i, now);  /* pressed again, or still held after the rest: the next burst */
     return 1;
 }
@@ -550,6 +553,7 @@ void rtshape_reset(struct rtshape* sh, uint32_t i) {
     sh->shake_from[i] = 0;
     sh->burst_from[i] = 0;
     sh->burst_up &= ~(1u << i);
+    sh->burst_again &= ~(1u << i);
     sh->shake_jump &= ~(1u << i);
     sh->pointer_moved[i] = 0;
     sh->pointer_on &= ~(1u << i);

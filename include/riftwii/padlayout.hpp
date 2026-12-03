@@ -45,7 +45,9 @@
 // after a short rest, each burst starting the other way round), `speed
 // <Hz>` sets its rhythm (2-30), `strength <g>` its peak (1.0-5.0, one
 // decimal). They belong to the whole layout: the last `shake` that gives
-// one wins. `shake` alone is the held wave, as without a layout:
+// one wins, and a `shake` without options keeps them (a player's `r = shake`
+// over a pack's `x = shake burst 11` still bursts). Without any, the shake
+// is the held wave, as without a layout:
 //
 //     r = shake burst 11 strength 3.0     # Fluidity: one jump per press
 //

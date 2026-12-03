@@ -168,13 +168,14 @@ struct rtshape {
      * swing per press (0: the held wave, as without a layout), the peak
      * (0: RTSHAPE_SHAKE_G). Its speed is shake_flip's, set by the loader.
      * Per slot: when the burst began (low bit set, 0: none playing), which
-     * way the latest one started, and whether its button was let go since
-     * it began (one bit each). */
+     * way the latest one started, whether its button was let go since it
+     * began, and whether it was pressed again after that (one bit each). */
     uint32_t shake_burst;
     uint32_t shake_peak;
     uint32_t burst_from[RTSHAPE_PORTS];
     uint32_t shake_sign;
     uint32_t burst_up;
+    uint32_t burst_again;
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,
