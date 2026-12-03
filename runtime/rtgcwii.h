@@ -97,7 +97,7 @@ struct rtgcwii {
      * a Wii Remote (pad_classic_place). Unused in the Classic Controller form. */
     struct rtsrc_classic classic;
     /* And the game's WPADSetDataFormat, called for a Classic Controller
-     * reporting in a bare Wii Remote's format (rtslot_classic_ask), 0: not
+     * reporting in a bare Wii Remote's format (rtslot_reconcile), 0: not
      * found (the Classic Controller then plays only where the game itself
      * asks for its data). Loader-filled in that form only. */
     uint32_t classic_set_format;

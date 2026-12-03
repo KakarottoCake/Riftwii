@@ -3203,7 +3203,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // The real Classic Controllers (#658), as classic_route decided:
         // the game's WPADSetDataFormat, which the pad code calls for a
         // Classic Controller reporting in a bare Wii Remote's format
-        // (rtslot_classic_ask), and how it reads them, through WPADRead's
+        // (rtslot_reconcile), and how it reads them, through WPADRead's
         // replay or the game's own KPAD read (pad_classic_kpad_poll). All 0
         // where it doesn't: they stay the game's own (pad_classic_on).
         const bool classic_on = out.classic.route != ClassicRoute::Off;

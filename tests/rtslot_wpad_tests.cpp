@@ -34,7 +34,19 @@ rtslot_wpad fresh() {
 void game_call(rtslot_wpad& s, std::uint32_t slot, std::uint32_t format, int classic, std::int32_t result,
                std::uint32_t now) {
     const std::uint32_t asked = rtslot_game_asks(&s, slot, format, classic);
-    rtslot_game_format_result(&s, slot, format, asked, result, 1, now);
+    rtslot_game_format_result(&s, slot, format, asked, result, now);
+}
+
+// Whether the slot reports in a Classic Controller's format of RiftWii's
+// (rtslot_keeps_read answers it where the slot isn't hidden).
+bool ours(const rtslot_wpad& s, std::uint32_t slot) { return rtslot_keeps_read(&s, slot, 0) != 0; }
+
+// RiftWii's own ask on a slot, as pad_classic_formats makes it: the
+// reconcile step's answer, sent, and WPAD's result noted.
+std::uint32_t poll(rtslot_wpad& s, std::uint32_t slot, int classic, std::int32_t result, std::uint32_t now) {
+    const std::uint32_t ask = rtslot_reconcile(&s, slot, classic, 0, kInterval, now);
+    if (ask != kNo) rtslot_own_format_result(&s, slot, ask, result);
+    return ask;
 }
 
 std::uint32_t read_bytes(const rtslot_wpad& s, std::uint32_t slot, int present, rtslot_read* how) {
@@ -68,30 +80,12 @@ void TestClassicFormat() {
     for (std::uint32_t f = 6; f < 20; ++f) EXPECT_EQ(rtslot_classic_format(f), kNo);
 }
 
-// Asked at most once an interval a slot; nothing to ask for a format with
-// the Classic Controller's data already, and that leaves the clock alone.
-void TestClassicAskInterval() {
-    rtslot_wpad s = fresh();
-    EXPECT_EQ(rtslot_classic_ask(&s, 0, 0, kInterval, 10), 6u);
-    EXPECT_EQ(rtslot_classic_ask(&s, 1, 1, kInterval, 10), 7u);
-    EXPECT_EQ(rtslot_classic_ask(&s, 2, 2, kInterval, 10), 8u);
-    EXPECT_EQ(rtslot_classic_ask(&s, 2, 2, kInterval, 10 + kInterval - 1), kNo);
-    EXPECT_EQ(rtslot_classic_ask(&s, 2, 2, kInterval, 10 + kInterval), 8u);
-    EXPECT_EQ(rtslot_classic_ask(&s, 3, 7, kInterval, 10), kNo);
-    EXPECT_EQ(rtslot_classic_ask(&s, 3, 8, kInterval, 10), kNo);
-    EXPECT_EQ(s.asked[3], 0u);
-    EXPECT_EQ(rtslot_classic_ask(&s, 0, 5, kInterval, 10 + kInterval), 8u);  // a Nunchuk's
-    EXPECT_EQ(rtslot_classic_ask(&s, 4, 0, kInterval, 10), kNo);             // past the four slots
-}
-
 // The game's bare ask becomes the Classic Controller's where RiftWii reads
 // one (Mario Kart Wii: every other KPAD sample came without its buttons);
 // while the game's HOME Menu runs, the game's ask stands. A later device's is
-// never changed. The game's ask is noted either way, and an ask of
-// RiftWii's due there is dropped (the game's stands: CodeRabbit CLI).
+// never changed. The game's ask is noted either way.
 void TestGameAsksConverted() {
     rtslot_wpad s = fresh();
-    s.due = 0xFu;
     EXPECT_EQ(rtslot_game_asks(&s, 0, 0, 1), 6u);
     EXPECT_EQ(rtslot_game_asks(&s, 1, 4, 1), 7u);
     EXPECT_EQ(rtslot_game_asks(&s, 2, 1, 0), 1u);    // HOME Menu running, or no Classic Controller
@@ -99,35 +93,29 @@ void TestGameAsksConverted() {
     EXPECT_EQ(s.asking[0], 0u);
     EXPECT_EQ(s.asking[1], 4u);
     EXPECT_EQ(s.asking[3], 10u);
-    EXPECT_EQ(s.due, 0u);
 }
 
 // A format becomes the slot's only once WPAD takes it, RiftWii's where the
 // game's ask was changed and the game's where not (CodeRabbit). A refused
-// call leaves the format noted before (CodeRabbit CLI), and a Classic
-// Controller there has its own asked for again.
+// call leaves the format noted before (CodeRabbit CLI); the next poll asks
+// for the Classic Controller's again.
 void TestGameFormatResult() {
     rtslot_wpad s = fresh();
     game_call(s, 0, 0, 1, 0, 20);
     EXPECT_EQ(s.format[0], 6u);
     EXPECT_EQ(s.game[0], 0u);
-    EXPECT_EQ(s.ours, 0x1u);
+    EXPECT_TRUE(ours(s, 0));
     EXPECT_EQ(s.asked[0], 21u);
     // The game asks for a Classic Controller's itself: the game's.
     game_call(s, 0, 7, 1, 0, 30);
     EXPECT_EQ(s.format[0], 7u);
     EXPECT_EQ(s.game[0], 7u);
-    EXPECT_EQ(s.ours, 0u);
-    // Refused: nothing changes but the ask being due again.
+    EXPECT_TRUE(!ours(s, 0));
+    // Refused: nothing changes.
     game_call(s, 0, 1, 1, -2, 40);
     EXPECT_EQ(s.format[0], 7u);
     EXPECT_EQ(s.game[0], 7u);
-    EXPECT_EQ(s.due, 0x1u);
-    // Refused with no Classic Controller there: nothing due.
-    s.due = 0;
-    const std::uint32_t asked = rtslot_game_asks(&s, 1, 1, 0);
-    rtslot_game_format_result(&s, 1, 1, asked, -2, 0, 50);
-    EXPECT_EQ(s.due, 0u);
+    EXPECT_EQ(s.pending[0], 0u);
 }
 
 // The game's WPADRead copy is bounded by the smaller of the format WPAD last
@@ -141,39 +129,64 @@ void TestTwoCallsEitherOrder() {
     // for a bare Wii Remote's (1) starts before the first is taken.
     const std::uint32_t first = rtslot_game_asks(&s, 0, 7, 1);
     const std::uint32_t second = rtslot_game_asks(&s, 0, 1, 0);
-    rtslot_game_format_result(&s, 0, 7, first, 0, 1, 10);
+    rtslot_game_format_result(&s, 0, 7, first, 0, 10);
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
     EXPECT_EQ(how, RTSLOT_READ_COPY);
     // The second taken last: still a bare Wii Remote's.
-    rtslot_game_format_result(&s, 0, 1, second, 0, 1, 11);
+    rtslot_game_format_result(&s, 0, 1, second, 0, 11);
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
     // And the other way round: the bare one taken first, then the larger.
     rtslot_wpad t = fresh();
     const std::uint32_t a = rtslot_game_asks(&t, 0, 1, 0);
     const std::uint32_t b = rtslot_game_asks(&t, 0, 7, 0);
-    rtslot_game_format_result(&t, 0, 1, a, 0, 1, 10);
+    rtslot_game_format_result(&t, 0, 1, a, 0, 10);
     EXPECT_EQ(read_bytes(t, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
-    rtslot_game_format_result(&t, 0, 7, b, 0, 1, 11);
+    rtslot_game_format_result(&t, 0, 7, b, 0, 11);
     EXPECT_EQ(read_bytes(t, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
     EXPECT_EQ(how, RTSLOT_READ_COPY);
 }
 
-// A refused call stops bounding the copy unless a newer call has asked
-// since (CodeRabbit CLI).
+// A refused call stops bounding the copy once no other call is under way
+// (CodeRabbit CLI); while one is, the smallest asked still bounds it, as
+// the older smaller call may be the one WPAD ends with (CodeRabbit on fork
+// #30).
 void TestRefusedCallStopsBounding() {
     rtslot_wpad s = fresh();
     rtslot_read how;
     game_call(s, 0, 7, 0, 0, 10);  // the game's own Classic Controller format
     const std::uint32_t refused = rtslot_game_asks(&s, 0, 1, 0);
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);  // while it's under way
-    rtslot_game_format_result(&s, 0, 1, refused, -2, 1, 11);
+    rtslot_game_format_result(&s, 0, 1, refused, -2, 11);
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
-    // A newer call (a Nunchuk's) asked before the refused one came back:
-    // that one still bounds the copy.
+    // A newer call (a Nunchuk's) asked before the older bare one came back
+    // refused: the bare one's size bounds the copy until the newer is back.
     const std::uint32_t old_call = rtslot_game_asks(&s, 0, 1, 0);
-    (void)rtslot_game_asks(&s, 0, 4, 0);
-    rtslot_game_format_result(&s, 0, 1, old_call, -2, 1, 12);
+    const std::uint32_t new_call = rtslot_game_asks(&s, 0, 4, 0);
+    EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
+    rtslot_game_format_result(&s, 0, 1, old_call, -2, 12);
+    EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
+    rtslot_game_format_result(&s, 0, 4, new_call, 0, 13);
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
+}
+
+// A larger ask while a smaller one is under way doesn't widen the bound
+// (CodeRabbit on fork #30: the newer ask had replaced the older's).
+void TestSmallerCallUnderWayBounds() {
+    rtslot_wpad s = fresh();
+    rtslot_read how;
+    game_call(s, 0, 7, 0, 0, 10);
+    (void)rtslot_game_asks(&s, 0, 1, 0);
+    (void)rtslot_game_asks(&s, 0, 7, 0);
+    EXPECT_EQ(s.asking[0], 1u);
+    EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
+    // A later device's (size unknown) gives way to a known one either way.
+    rtslot_wpad l = fresh();
+    (void)rtslot_game_asks(&l, 0, 12, 0);
+    (void)rtslot_game_asks(&l, 0, 4, 0);
+    EXPECT_EQ(l.asking[0], 4u);
+    (void)rtslot_game_asks(&l, 1, 4, 0);
+    (void)rtslot_game_asks(&l, 1, 12, 0);
+    EXPECT_EQ(l.asking[1], 4u);
 }
 
 // Two calls asking for the same format at once, the older refused: the
@@ -185,38 +198,19 @@ void TestSameFormatCallsOverlap() {
     game_call(s, 0, 7, 0, 0, 10);  // the game's own Classic Controller format, taken
     const std::uint32_t older = rtslot_game_asks(&s, 0, 1, 0);
     const std::uint32_t newer = rtslot_game_asks(&s, 0, 1, 0);
-    rtslot_game_format_result(&s, 0, 1, older, -2, 1, 11);
+    rtslot_game_format_result(&s, 0, 1, older, -2, 11);
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
-    rtslot_game_format_result(&s, 0, 1, newer, -2, 1, 12);  // both refused: the taken one again
+    rtslot_game_format_result(&s, 0, 1, newer, -2, 12);  // both refused: the taken one again
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
     // An older call for 7 and a newer for 1: the newer refused first, then
     // the older taken: once neither is under way, the taken 7 bounds the
     // reads again, not the refused 1 (CodeRabbit CLI).
     const std::uint32_t old7 = rtslot_game_asks(&s, 0, 7, 0);
     const std::uint32_t new1 = rtslot_game_asks(&s, 0, 1, 0);
-    rtslot_game_format_result(&s, 0, 1, new1, -2, 1, 13);
+    rtslot_game_format_result(&s, 0, 1, new1, -2, 13);
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CORE);  // the older still under way
-    rtslot_game_format_result(&s, 0, 7, old7, 0, 1, 14);
+    rtslot_game_format_result(&s, 0, 7, old7, 0, 14);
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
-}
-
-// A due ask the interval holds back stays due, and goes once the interval
-// is over (CodeRabbit on #670: it had been dropped).
-void TestDueKeptWhileThrottled() {
-    rtslot_wpad s = fresh();
-    rtslot_classic_found(&s, 0, 1);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 1, 0, 0, kInterval, 10), 6u);
-    rtslot_own_format_result(&s, 0, 6, -2);  // refused: still a bare one
-    rtslot_classic_found(&s, 0, 1);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 1, 0, 0, kInterval, 50), kNo);
-    EXPECT_EQ(s.due, 0x1u);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 1, 0, 0, kInterval, 10 + kInterval), 6u);
-    EXPECT_EQ(s.due, 0u);
-    // Nothing to ask (its own format already): not kept due.
-    s.format[1] = 7;
-    s.due = 0x2u;
-    EXPECT_EQ(rtslot_due_format(&s, 1, 1, 0, 0, kInterval, 10), kNo);
-    EXPECT_EQ(s.due, 0u);
 }
 
 // A later device's format (past 8, size not known here) leaves the bound to
@@ -253,7 +247,7 @@ void TestGameRead() {
     game_call(s, 0, 4, 1, 0, 10);  // a Nunchuk's, changed to the Classic Controller's 7
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
     EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
-    EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);  // taken off, format still ours
+    EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);  // taken off, format still RiftWii's
     EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
     EXPECT_EQ(rtslot_game_read(&s, 4, 0, 1, 0, &bytes), RTSLOT_READ_GAMES);  // past the four slots
 }
@@ -274,41 +268,6 @@ void TestPlayingNotTwice() {
     EXPECT_EQ(rtslot_game_read(&s, 0, 0, 0, 1, &bytes), RTSLOT_READ_GAMES);  // gone: nothing to hide
 }
 
-// RiftWii's own ask: taken, the slot's (RiftWii's for a Classic
-// Controller's, the game's for the way back); a refused Classic Controller
-// ask notes its bare match so the same one is asked again (8 from 2, not the
-// plain 6: CodeRabbit); a refused way back leaves the Classic Controller's
-// noted, so it is asked again (CodeRabbit CLI).
-void TestOwnFormatResult() {
-    rtslot_wpad s = fresh();
-    rtslot_own_format_result(&s, 0, 8, -2);
-    EXPECT_EQ(s.format[0], 2u);
-    EXPECT_EQ(rtslot_classic_ask(&s, 0, s.format[0], kInterval, 10), 8u);
-    rtslot_own_format_result(&s, 0, 8, 0);
-    EXPECT_EQ(s.format[0], 8u);
-    EXPECT_EQ(s.ours, 0x1u);
-    rtslot_own_format_result(&s, 0, 2, -2);  // the way back, refused
-    EXPECT_EQ(s.format[0], 8u);
-    EXPECT_EQ(s.ours, 0x1u);
-    rtslot_own_format_result(&s, 0, 2, 0);  // taken: the game's
-    EXPECT_EQ(s.format[0], 2u);
-    EXPECT_EQ(s.ours, 0u);
-    // A Classic Controller put back on where the game took a Classic
-    // Controller's 6 for itself: RiftWii's ask of the same 6 leaves it the
-    // game's, so no way back changes it (CodeRabbit CLI on #670).
-    rtslot_wpad g = fresh();
-    game_call(g, 0, 6, 1, 0, 1000);
-    EXPECT_EQ(g.game[0], 6u);
-    EXPECT_EQ(g.ours, 0u);
-    rtslot_classic_gone(&g, 0);
-    rtslot_classic_found(&g, 0, 1);
-    EXPECT_EQ(rtslot_due_format(&g, 0, 1, 0, 6, kInterval, 1000 + 2 * kInterval), 6u);
-    rtslot_own_format_result(&g, 0, 6, 0);
-    EXPECT_EQ(g.format[0], 6u);
-    EXPECT_EQ(g.ours, 0u);
-    EXPECT_EQ(rtslot_due_format(&g, 0, 0, 1, 6, kInterval, 1000 + 4 * kInterval), kNo);
-}
-
 // A bare format in a KPAD status within an interval of a Classic
 // Controller's being taken is a sample from before the switch, not the
 // slot's (CodeRabbit CLI); after it, it is.
@@ -323,79 +282,126 @@ void TestBareSampleAfterSwitch() {
     EXPECT_EQ(s.format[1], 7u);
 }
 
-// Found, a Classic Controller has its own format asked for where the slot's
-// isn't one of its own, and only where asking is on at all (the loader
-// found WPAD's hooks; CodeRabbit on fork #27); gone, nothing is asked and,
-// put back, it may report in WPAD's first format again (CodeRabbit CLI).
-void TestFoundAndGone() {
+// A Classic Controller that plays for RiftWii has its own format asked for,
+// the game's own with the Classic Controller's data (a Nunchuk's 4 as 7),
+// until WPAD takes it. One the game asked for itself stays the game's, and
+// a later device's isn't changed (CodeRabbit; CodeRabbit CLI on #670:
+// RiftWii's ask of the game's own 6 had marked it RiftWii's).
+void TestReconcileAsksClassic() {
     rtslot_wpad s = fresh();
-    rtslot_classic_found(&s, 0, 1);
-    EXPECT_EQ(s.due, 0x1u);
-    rtslot_classic_found(&s, 1, 0);  // asking off: the game's own
-    EXPECT_EQ(s.due, 0x1u);
-    s.format[2] = 7;
-    rtslot_classic_found(&s, 2, 1);  // its own already
-    EXPECT_EQ(s.due, 0x1u);
-    s.ours = 0x5u;
-    rtslot_classic_gone(&s, 2);
-    EXPECT_EQ(s.format[2], 0u);
-    EXPECT_EQ(s.ours, 0x1u);
-    rtslot_classic_gone(&s, 0);
-    EXPECT_EQ(s.due, 0u);
+    EXPECT_EQ(poll(s, 0, 1, 0, 10), 6u);
+    EXPECT_EQ(s.format[0], 6u);
+    EXPECT_TRUE(ours(s, 0));
+    EXPECT_EQ(rtslot_reconcile(&s, 0, 1, 0, kInterval, 10 + 2 * kInterval), kNo);  // taken: nothing more
+    game_call(s, 1, 4, 0, 0, 10);  // the game's Nunchuk format, before the Classic Controller came
+    EXPECT_EQ(poll(s, 1, 1, 0, 20), 7u);
+    game_call(s, 2, 6, 0, 0, 10);  // the game's own Classic Controller format
+    EXPECT_EQ(rtslot_reconcile(&s, 2, 1, 0, kInterval, 10 + 2 * kInterval), kNo);
+    EXPECT_TRUE(!ours(s, 2));
+    game_call(s, 3, 12, 0, 0, 10);  // a later device's
+    EXPECT_EQ(rtslot_reconcile(&s, 3, 1, 0, kInterval, 20), kNo);
+    EXPECT_EQ(rtslot_reconcile(&s, 4, 1, 0, kInterval, 20), kNo);  // past the four slots
 }
 
-// The due ask waits while the game's HOME Menu runs (its format stands),
-// and goes after.
-void TestDueWaitsForHomeMenu() {
+// A refused ask (WPAD busy) is asked again by a later poll, once the
+// interval is over (CodeRabbit CLI: a busy refusal; on #670: an ask the
+// interval held back had been dropped).
+void TestRefusedAskedAgain() {
     rtslot_wpad s = fresh();
-    rtslot_classic_found(&s, 0, 1);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 0, 0, kInterval, 10), kNo);
-    EXPECT_EQ(s.due, 0x1u);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 1, 0, 0, kInterval, 20), 6u);
-    EXPECT_EQ(s.due, 0u);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 1, 0, 0, kInterval, 30), kNo);  // nothing due
+    EXPECT_EQ(poll(s, 0, 1, -2, 10), 6u);
+    EXPECT_EQ(s.format[0], 0u);
+    EXPECT_EQ(s.busy, 0u);
+    EXPECT_EQ(poll(s, 0, 1, 0, 10 + kInterval - 1), kNo);
+    EXPECT_EQ(poll(s, 0, 1, 0, 10 + kInterval), 6u);
+    EXPECT_EQ(s.format[0], 6u);
 }
 
-// The Wii Remote choices: a Classic Controller the stand-in no longer plays
-// for (four GameCube controllers took every number) gets the game's own
-// format back, but only from a Classic Controller's one RiftWii set (a
-// later device's, or one the game asked for itself, stays: CodeRabbit), at
-// most once an interval (CodeRabbit CLI); the game's own back, a Classic
-// Controller's included (CodeRabbit CLI on #670), WPAD's 1 for a later
-// device's.
-void TestWayBack() {
+// One call at a time on a slot: none of RiftWii's while the game's own is
+// under way (its format stands: CodeRabbit CLI), nor a second while its own
+// is (CodeRabbit CLI on #670: an ask of RiftWii's racing the game's).
+void TestOneCallAtATime() {
     rtslot_wpad s = fresh();
-    s.format[0] = 7;
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10), kNo);  // the game's own 7
-    s.ours = 0x1u;
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10), 4u);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10 + kInterval - 1), kNo);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 8, kInterval, 10 + kInterval), 8u);  // the game's own Classic
-    rtslot_own_format_result(&s, 0, 8, -2);  // refused: RiftWii's 7 still there
+    const std::uint32_t asked = rtslot_game_asks(&s, 0, 0, 0);
+    EXPECT_EQ(rtslot_reconcile(&s, 0, 1, 0, kInterval, 10), kNo);
+    rtslot_game_format_result(&s, 0, 0, asked, 0, 11);
+    EXPECT_EQ(rtslot_reconcile(&s, 0, 1, 0, kInterval, 12), 6u);
+    EXPECT_EQ(rtslot_reconcile(&s, 0, 1, 0, kInterval, 12 + 2 * kInterval), kNo);  // its own under way
+    rtslot_own_format_result(&s, 0, 6, 0);
+    EXPECT_EQ(s.busy, 0u);
+    EXPECT_EQ(s.format[0], 6u);
+}
+
+// Nothing is asked while the game's HOME Menu runs (its format stands then),
+// and the ask goes after.
+void TestHoldsForHomeMenu() {
+    rtslot_wpad s = fresh();
+    EXPECT_EQ(rtslot_reconcile(&s, 0, 1, 1, kInterval, 10), kNo);
+    EXPECT_EQ(s.asked[0], 0u);
+    EXPECT_EQ(rtslot_reconcile(&s, 0, 1, 0, kInterval, 20), 6u);
+}
+
+// A Classic Controller taken off its Wii Remote, or with nowhere to play
+// (four GameCube controllers): the game's own format back from a Classic
+// Controller's of RiftWii's, a Classic Controller's or a later device's of
+// the game's included, asked again while WPAD refuses (CodeRabbit CLI, and
+// on #670: taken off, the format had been forgotten and the game's WPADRead
+// got the larger report). Meanwhile the game's reads stay within its own
+// format's size, and the Wii Remote choices leave its WPADRead out.
+void TestGameFormatBack() {
+    rtslot_wpad s = fresh();
+    rtslot_read how;
+    game_call(s, 0, 1, 1, 0, 10);  // the game's 1, taken as the Classic Controller's 7
     EXPECT_EQ(s.format[0], 7u);
-    EXPECT_EQ(s.ours, 0x1u);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 10, kInterval, 10 + 2 * kInterval), 1u);  // a later device's
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 0, 4, kInterval, 10 + 3 * kInterval), kNo);  // still played for
-    s.format[0] = 10;
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10 + 4 * kInterval), kNo);  // a later device's
+    // Taken off: no Classic Controller there now.
+    EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
+    EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
+    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 0));
+    EXPECT_EQ(poll(s, 0, 0, -2, 10 + kInterval), 1u);  // refused
+    EXPECT_EQ(s.format[0], 7u);
+    EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 1u);
+    EXPECT_EQ(s.format[0], 1u);
+    EXPECT_TRUE(!ours(s, 0));
+    (void)read_bytes(s, 0, 0, &how);
+    EXPECT_EQ(how, RTSLOT_READ_GAMES);
+    EXPECT_EQ(rtslot_reconcile(&s, 0, 0, 0, kInterval, 10 + 4 * kInterval), kNo);
+    // The game's own Classic Controller format back, and a later device's.
+    rtslot_wpad g = fresh();
+    game_call(g, 0, 8, 0, 0, 10);
+    g.format[0] = 7;  // RiftWii's 7 there
+    EXPECT_EQ(poll(g, 0, 0, 0, 10 + kInterval), 8u);
+    game_call(g, 1, 12, 0, 0, 10);
+    g.format[1] = 6;
+    EXPECT_EQ(poll(g, 1, 0, 0, 10 + kInterval), 12u);
+    // A format that isn't a Classic Controller's stays as it is, whoever's.
+    g.format[2] = 4;
+    EXPECT_EQ(rtslot_reconcile(&g, 2, 0, 0, kInterval, 10 + kInterval), kNo);
+}
+
+// No Wii Remote on the slot: RiftWii's ask finds nothing, and the slot
+// reports in nothing of RiftWii's (put back on, the game sets its own).
+void TestNoController() {
+    rtslot_wpad s = fresh();
+    game_call(s, 0, 1, 1, 0, 10);  // 7 for the game's 1
+    EXPECT_EQ(poll(s, 0, 0, RTSLOT_WPAD_NO_CONTROLLER, 10 + kInterval), 1u);
+    EXPECT_EQ(s.format[0], 1u);
+    EXPECT_TRUE(!ours(s, 0));
 }
 
 // The Wii Remote choices leave the game's WPADRead out where the slot is
-// hidden, and where a Classic Controller still reports in its own larger
-// format RiftWii set (CodeRabbit CLI); not in one the game asked for itself
+// hidden, and where it reports in a Classic Controller's format of
+// RiftWii's (CodeRabbit CLI); not in one the game asked for itself
 // (CodeRabbit).
 void TestKeepsRead() {
     rtslot_wpad s = fresh();
-    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 1, 0));
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0, 1));
-    s.format[0] = 7;
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0, 1));  // the game's own
-    s.ours = 0x1u;
-    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 0, 1));
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0, 0));  // no Classic Controller
+    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 1));
+    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0));
+    game_call(s, 0, 7, 0, 0, 10);
+    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0));  // the game's own
+    s.format[0] = 8;
+    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 0));
     s.format[0] = 1;
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0, 1));  // back in a bare one
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 4, 0, 1));
+    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0));  // back in a bare one
+    EXPECT_TRUE(!rtslot_keeps_read(&s, 4, 0));
 }
 
 }  // namespace
@@ -403,21 +409,22 @@ void TestKeepsRead() {
 int main() {
     TestHidden();
     TestClassicFormat();
-    TestClassicAskInterval();
     TestGameAsksConverted();
     TestGameFormatResult();
     TestTwoCallsEitherOrder();
     TestRefusedCallStopsBounding();
+    TestSmallerCallUnderWayBounds();
     TestLaterDeviceFormat();
     TestSameFormatCallsOverlap();
-    TestDueKeptWhileThrottled();
     TestGameRead();
     TestPlayingNotTwice();
-    TestOwnFormatResult();
     TestBareSampleAfterSwitch();
-    TestFoundAndGone();
-    TestDueWaitsForHomeMenu();
-    TestWayBack();
+    TestReconcileAsksClassic();
+    TestRefusedAskedAgain();
+    TestOneCallAtATime();
+    TestHoldsForHomeMenu();
+    TestGameFormatBack();
+    TestNoController();
     TestKeepsRead();
     if (g_failures) {
         std::cerr << g_failures << " rtslot_wpad check(s) failed" << std::endl;
