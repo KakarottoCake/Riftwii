@@ -1359,17 +1359,19 @@ static int pad_classic_own_read(const struct rtgcwii* w) {
  * log says which.
  * (Only while it plays in a port: one with no port to play in, every port
  * taken by GameCube controllers, is the game's own Classic Controller, so
- * the person still has a controller; CodeRabbit CLI and on #670.) */
+ * the person still has a controller; CodeRabbit CLI and on #670. In the
+ * Wii Remote choices one with no number is hidden all the same, as shown
+ * it would take its Wii Remote's number from whoever plays as it.) */
 static int pad_classic_hidden(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan) {
     /* Slot ownership decides (rtslot_classic_hidden); the Wii Remote choices
-     * hide wherever a Classic Controller plays (it has a player number,
-     * pad_classic_place). */
+     * hide wherever a Classic Controller is, with a player number
+     * (pad_classic_place) or none to take. */
     const int reads = w->classic_wpad_read != 0 || w->classic_kpad != 0;
 #ifdef RT_PAD_FORM_GAMECUBE
-    return rtslot_classic_hidden(w->classic.playing, chan, reads, 1, c->home_on);
+    return rtslot_classic_hidden(w->classic.playing, w->classic.present, chan, reads, 1, c->home_on);
 #else
     (void)c;
-    return rtslot_classic_hidden(w->classic.playing, chan, reads, 0, 0);
+    return rtslot_classic_hidden(w->classic.playing, w->classic.present, chan, reads, 0, 0);
 #endif
 }
 
@@ -1459,11 +1461,9 @@ static int pad_classic_on(const struct rtgcwii* w) { return w->classic_set_forma
  * controllers take every port or number) is the game's own: the game sees
  * it as it is, in the format the game asked for (Grant, 1 Dec; CodeRabbit
  * on #670). */
-#ifdef RT_PAD_FORM_GAMECUBE
 static int pad_classic_plays(const struct rtgcwii* w, uint32_t chan) {
     return chan < RTSRC_PORTS && ((w->classic.playing >> chan) & 1u) != 0;
 }
-#endif
 
 /* What a KPAD read on a channel found (`result` statuses, newest first, in
  * `status`, with `err` its error output, RTGCWII_NO_ERROR: none), as
@@ -1648,7 +1648,9 @@ static int pad_classic_asks(const struct rt_pad_context* c, const struct rtgcwii
     (void)c;
     return pad_classic_plays(w, chan);
 #else
-    return pad_classic_hidden(c, w, chan);
+    /* Where it plays as a number (hidden there); one with none is hidden
+     * too, but its format is left to the game until it has one. */
+    return pad_classic_plays(w, chan) && pad_classic_hidden(c, w, chan);
 #endif
 }
 

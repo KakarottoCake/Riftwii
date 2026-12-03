@@ -55,17 +55,22 @@ std::uint32_t read_bytes(const rtslot_wpad& s, std::uint32_t slot, int present, 
     return bytes;
 }
 
-// The game is shown nothing on a slot only where its Classic Controller
-// plays and RiftWii can read it without the game; as a GameCube controller,
-// only with the HOME Menu by the controller in. One with no port to play in
-// keeps its Wii Remote (CodeRabbit CLI).
+// The game is shown nothing on a slot only where RiftWii can read its
+// Classic Controller without the game. As a GameCube controller, only where
+// it plays in a port, with the HOME Menu by the controller in: one with no
+// port keeps its Wii Remote (CodeRabbit CLI). In the Wii Remote choices,
+// wherever one is, with a number or none: shown, one with none took its
+// Wii Remote's number from whoever played as it (Grant, 3 Dec: whoever is
+// playing keeps the seat; CodeRabbit on #670).
 void TestHidden() {
-    EXPECT_TRUE(rtslot_classic_hidden(0x2u, 1, 1, 1, 1));
-    EXPECT_TRUE(!rtslot_classic_hidden(0x2u, 1, 1, 1, 0));  // no HOME Menu by the controller
-    EXPECT_TRUE(rtslot_classic_hidden(0x2u, 1, 1, 0, 0));   // the Wii Remote choices: always
-    EXPECT_TRUE(!rtslot_classic_hidden(0x2u, 1, 0, 0, 1));  // no way to read it without the game
-    EXPECT_TRUE(!rtslot_classic_hidden(0x2u, 0, 1, 0, 1));  // not playing (no port)
-    EXPECT_TRUE(!rtslot_classic_hidden(0xFFu, 4, 1, 0, 1)); // past the four slots
+    EXPECT_TRUE(rtslot_classic_hidden(0x2u, 0x2u, 1, 1, 1, 1));
+    EXPECT_TRUE(!rtslot_classic_hidden(0x2u, 0x2u, 1, 1, 1, 0));  // no HOME Menu by the controller
+    EXPECT_TRUE(!rtslot_classic_hidden(0x0u, 0x2u, 1, 1, 1, 1));  // GameCube choice, no port: the game's own
+    EXPECT_TRUE(rtslot_classic_hidden(0x2u, 0x2u, 1, 1, 0, 0));   // the Wii Remote choices: always
+    EXPECT_TRUE(rtslot_classic_hidden(0x0u, 0x2u, 1, 1, 0, 0));   // ... a fifth with no number too
+    EXPECT_TRUE(!rtslot_classic_hidden(0x2u, 0x2u, 1, 0, 0, 1));  // no way to read it without the game
+    EXPECT_TRUE(!rtslot_classic_hidden(0x0u, 0x0u, 1, 1, 0, 1));  // no Classic Controller there
+    EXPECT_TRUE(!rtslot_classic_hidden(0xFFu, 0xFFu, 4, 1, 0, 1)); // past the four slots
 }
 
 // A bare Wii Remote's and a Nunchuk's formats match the Classic

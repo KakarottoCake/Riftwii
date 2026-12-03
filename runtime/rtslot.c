@@ -323,13 +323,14 @@ void rtslot_corrected(struct rtslot* s, uint32_t slot) {
 
 /* --- Slots RiftWii reads itself (rtslot.h; #658). */
 
-int rtslot_classic_hidden(uint32_t playing, uint32_t slot, int reads, int gamecube_form, int home_on) {
-    const int plays = slot < RTSLOT_SLOTS && ((playing >> slot) & 1u) != 0;
-    if (!reads || !plays) return 0;
-    /* The Wii Remote choices: wherever a Classic Controller plays, the game
-     * is shown stand-ins only, the HOME Menu's time included (its HOME is
-     * its stand-in's). */
-    return gamecube_form ? home_on != 0 : 1;
+int rtslot_classic_hidden(uint32_t playing, uint32_t present, uint32_t slot, int reads, int gamecube_form,
+                          int home_on) {
+    if (slot >= RTSLOT_SLOTS || !reads) return 0;
+    if (gamecube_form) return ((playing >> slot) & 1u) != 0 && home_on != 0;
+    /* The Wii Remote choices: wherever a Classic Controller is, the game is
+     * shown stand-ins only, the HOME Menu's time included (its HOME is its
+     * stand-in's), and none on a number nobody plays as. */
+    return (((playing | present) >> slot) & 1u) != 0;
 }
 
 uint32_t rtslot_classic_format(uint32_t format) {
