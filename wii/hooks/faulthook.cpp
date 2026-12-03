@@ -175,15 +175,16 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
     return true;
 }
 
-bool install_fault_hook(FaultHook& hook, std::string& why) {
+bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why) {
     if (!hook.active) return false;
     const rt_fault_header& h = header();
     struct Site {
         std::uint32_t& function;
         std::uint32_t hook, replay, resume;
         const char* name;
-    } sites[2] = {{hook.function, h.hook, h.replay, h.resume, "__OSUnhandledException"},
-                  {hook.ioctl, h.hook_ioctl, h.replay_ioctl, h.resume_ioctl, "IOS_IoctlAsync"}};
+        std::uint32_t chained_word;  // the replay's branch to the hook already there, 0: none
+    } sites[2] = {{hook.function, h.hook, h.replay, h.resume, "__OSUnhandledException", 0},
+                  {hook.ioctl, h.hook_ioctl, h.replay_ioctl, h.resume_ioctl, "IOS_IoctlAsync", 0}};
     // Checked now, after the packs' patches, the cheats and the other
     // blobs' hooks.
     for (Site& s : sites) {
@@ -199,6 +200,7 @@ bool install_fault_hook(FaultHook& hook, std::string& why) {
                 s.function = 0;
                 continue;
             }
+            s.chained_word = replay[0];
         } else if (!displaceable(first, kScratchRegister, reason)) {
             logf("Game crashes: %s's first instruction (0x%08x) cannot be moved (%s); not hooked\n", s.name, first,
                  reason.c_str());
@@ -226,6 +228,16 @@ bool install_fault_hook(FaultHook& hook, std::string& why) {
         std::uint32_t branch = 0;
         if (!encode_branch(s.function, target, branch)) {
             logf("Game crashes: %s is out of a branch's reach; not hooked\n", s.name);
+            s.function = 0;
+            continue;
+        }
+        // Into the ledger of RiftWii's writes; chained over another hook,
+        // with the replay that now carries it on.
+        const std::uint32_t first = *reinterpret_cast<const std::uint32_t*>(s.function);
+        const bool chained = s.chained_word != 0;
+        if (ledger.add_hook(CodeOwner::Crashes, s.function, first, branch, chained ? hook.code_base + s.replay : 0,
+                            s.chained_word) < 0) {
+            logf("Game crashes: %s not hooked: no room to record it\n", s.name);
             s.function = 0;
             continue;
         }
