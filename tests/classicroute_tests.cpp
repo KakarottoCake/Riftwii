@@ -16,6 +16,7 @@ using riftwii::ClassicRouteChoice;
 using riftwii::ClassicRouteFacts;
 using riftwii::classic_route;
 using riftwii::classic_route_installed;
+using riftwii::classic_route_after_codes;
 
 namespace {
 
@@ -111,6 +112,28 @@ void TestInstalled() {
     EXPECT_TRUE(std::strcmp(classic_route_installed(none, true, true).why, none.why) == 0);
 }
 
+// After the codes' run: a code that puts its own word over
+// WPADSetDataFormat's hook, or over the read's the route uses (WPADRead's or
+// the KPAD read's), or takes one out, turns the route off; one it doesn't
+// use is no matter (CodeRabbit on #670: a code putting WPADRead's entry back
+// had left the route on).
+void TestAfterCodes() {
+    ClassicRouteFacts f = found_all(true);
+    const ClassicRouteChoice wpad = classic_route_installed(classic_route(f), true, true);
+    EXPECT_TRUE(classic_route_after_codes(wpad, true, true).route == ClassicRoute::WpadRead);
+    EXPECT_TRUE(off(classic_route_after_codes(wpad, false, true)));
+    EXPECT_TRUE(off(classic_route_after_codes(wpad, true, false)));
+    f.wpad_read = 0;
+    const ClassicRouteChoice kpad = classic_route_installed(classic_route(f), true, false);
+    EXPECT_TRUE(classic_route_after_codes(kpad, true, true).route == ClassicRoute::KpadRead);
+    EXPECT_TRUE(off(classic_route_after_codes(kpad, true, false)));
+    EXPECT_TRUE(off(classic_route_after_codes(kpad, false, true)));
+    // Off stays off, with its own reason.
+    f.wpad_set_format = 0;
+    const ClassicRouteChoice none = classic_route(f);
+    EXPECT_TRUE(std::strcmp(classic_route_after_codes(none, false, false).why, none.why) == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -120,6 +143,7 @@ int main() {
     TestNoSetFormat();
     TestNoWayToRead();
     TestInstalled();
+    TestAfterCodes();
     if (g_failures) {
         std::cerr << g_failures << " classicroute check(s) failed" << std::endl;
         return 1;

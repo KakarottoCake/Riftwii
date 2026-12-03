@@ -426,6 +426,12 @@ struct PadKeep {
     riftwii::PadSpans spans;
     std::uint32_t sum = 0;        // the pad code's memory just before the codes, veneers included
     std::uint32_t bounds[4] = {};  // and the arena bounds then (MEM1's top twice, MEM2's start and end)
+    // The Classic route as installed, the state it's switched in, and the
+    // functions whose hooks it reads through (WPADSetDataFormat, and WPADRead
+    // or the KPAD read): off after the codes where one isn't RiftWii's any
+    // more (classic_route_after_codes).
+    ClassicRouteChoice classic;
+    std::uint32_t classic_state = 0, classic_format = 0, classic_read = 0;
 };
 PadKeep pad_keep_of(const PadHook& hook);
 void note_pad_before_codes(PadKeep& keep);
