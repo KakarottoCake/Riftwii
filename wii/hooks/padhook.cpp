@@ -2672,7 +2672,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         const bool check_sites = scan.verdict == Mem2Code::DataOnly || scan.verdict == Mem2Code::Runs;
         if (check_sites && scan.sites.size() > PadKeep::kMaxSetups) {
             // More than are kept for after the codes' run (pad_keep_of).
-            std::snprintf(reason, sizeof(reason), "the game has %u MEM2 set-ups, more than RiftWii follows (%u)",
+            std::snprintf(reason, sizeof(reason), "the game has %u MEM2 mappings, more than RiftWii follows (%u)",
                           static_cast<unsigned>(scan.sites.size()), PadKeep::kMaxSetups);
         } else if (check_sites && !patches.empty()) {
             // Where the pack's patches will write, as the patcher goes
@@ -2746,7 +2746,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         if (reason[0] == '\0') {
             if (scan.verdict == Mem2Code::DataOnly)
                 logf("GameCube adapter: the game keeps MEM2 for data only (a 2009 or later SDK); its %u MEM2 "
-                     "set-up(s) will map it for code too, as older games' do\n",
+                     "mapping(s) will be for code too, as older games' are\n",
                      static_cast<unsigned>(scan.sites.size()));
             if (check_sites) out.mem2_code_sites = std::move(scan.sites);  // no second copy
         } else if (out.place == PadPlace::Mem2) {
@@ -3176,8 +3176,8 @@ void note_pad_before_codes(PadKeep& keep) {
 
 bool keep_pad_after_codes(const PadKeep& keep) {
     if (!keep.active) return true;
-    // The windows never overlap: each holds one set-up's DBAT4 writes, isync
-    // and IBAT4 writes, none of them another set-up's DBAT4L write
+    // The windows never overlap: each holds one piece's DBAT writes, isync
+    // and IBAT writes, none of them another piece's DBATnL write
     // (scan_mem2_code), so putting one back leaves the others' rewrites.
     for (unsigned n = 0; n < keep.setup_count; ++n) {
         const riftwii::Mem2CodeSite& site = keep.setups[n];
@@ -3254,7 +3254,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // set-up changed since can't be trusted, and the blob is already placed
     // in MEM2, so the adapter stays off rather than crash the game.
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
-        // The whole set-up, IBAT4's writes and what feeds them.
+        // The whole piece, its IBAT writes and what feeds them.
         const auto* now = reinterpret_cast<const std::uint32_t*>(site.window_at);
         bool same = true;
         for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) same = same && now[i] == site.window[i];
@@ -3540,7 +3540,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         ++rewritten;
     }
     if (rewritten != 0)
-        logf("GameCube adapter: the game's %u MEM2 set-up(s) now map MEM2 for code too\n", rewritten);
+        logf("GameCube adapter: the game's %u MEM2 mapping(s) now let code run there too\n", rewritten);
     unsigned veneers = 0;
     bool unified = false, wpad_read_in = false;
     std::uint32_t restart_branch_to = 0;  // where OSRestart's branch goes: the blob, or its veneer in MEM2

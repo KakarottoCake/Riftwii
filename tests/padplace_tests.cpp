@@ -361,6 +361,107 @@ static void test_mem2_code_scan() {
     EXPECT_EQ(scan.odd_at, 0u);
 }
 
+// The set-ups that map MEM2 in pieces, word for word from the games' main.dol
+// (2 Dec 2026). In the 52 and 56 MB layouts BAT4 maps only MEM2's first 32 MB
+// and BAT6 and BAT7 the rest, MEM2's top included; rewriting IBAT4 alone left
+// Ghostbusters' MEM2 top data only (Dolphin: an instruction fault at the pad
+// code there, 0x935dc0dc).
+namespace {
+
+// Ghostbusters: The Video Game (RGQE70), ConfigMEM2_56MB at 0x8038188c: data only.
+const std::vector<std::uint32_t> kGhostbusters56 = {
+    0x38E00000u, 0x3C801000u, 0x38840002u, 0x3C609000u, 0x386303FFu, 0x3CC01000u, 0x38C6002Au, 0x3CA0D000u,
+    0x38A507FFu, 0x4C00012Cu, 0x7CF88BA6u, 0x7C998BA6u, 0x7C788BA6u, 0x4C00012Cu, 0x7CF08BA6u, 0x7CF18BA6u,
+    0x4C00012Cu, 0x7CFA8BA6u, 0x7CDB8BA6u, 0x7CBA8BA6u, 0x4C00012Cu, 0x7CF28BA6u, 0x7CF38BA6u, 0x4C00012Cu,
+    0x3C801200u, 0x38840002u, 0x3C609200u, 0x386301FFu, 0x3CC01300u, 0x38C60002u, 0x3CA09300u, 0x38A500FFu,
+    0x4C00012Cu, 0x7CFC8BA6u, 0x7C9D8BA6u, 0x7C7C8BA6u, 0x4C00012Cu, 0x7CF48BA6u, 0x7CF58BA6u, 0x4C00012Cu,
+    0x7CFE8BA6u, 0x7CDF8BA6u, 0x7CBE8BA6u, 0x4C00012Cu, 0x7CF68BA6u, 0x7CF78BA6u, 0x4C00012Cu, 0x7C6000A6u,
+    0x60630030u, 0x7C7B03A6u, 0x7C6802A6u, 0x7C7A03A6u, 0x4C000064u};
+// Its ConfigMEM2_64MB at 0x80381960: BAT4 maps all of MEM2, BAT6 and BAT7 off.
+const std::vector<std::uint32_t> kGhostbusters64 = {
+    0x38E00000u, 0x3C801000u, 0x38840002u, 0x3C609000u, 0x386307FFu, 0x3CC01000u, 0x38C6002Au, 0x3CA0D000u,
+    0x38A507FFu, 0x4C00012Cu, 0x7CF88BA6u, 0x7C998BA6u, 0x7C788BA6u, 0x4C00012Cu, 0x7CF08BA6u, 0x7CF18BA6u,
+    0x4C00012Cu, 0x7CFA8BA6u, 0x7CDB8BA6u, 0x7CBA8BA6u, 0x4C00012Cu, 0x7CF28BA6u, 0x7CF38BA6u, 0x4C00012Cu,
+    0x7CF48BA6u, 0x7CF58BA6u, 0x4C00012Cu, 0x7CF68BA6u, 0x7CF78BA6u, 0x4C00012Cu, 0x7CFC8BA6u, 0x7CFD8BA6u,
+    0x4C00012Cu, 0x7CFE8BA6u, 0x7CFF8BA6u, 0x4C00012Cu, 0x7C6000A6u, 0x60630030u, 0x7C7B03A6u, 0x7C6802A6u,
+    0x7C7A03A6u, 0x4C000064u};
+// Resident Evil 4 (RB4E08), its 52 MB set-up at 0x8017c600: the older SDK,
+// every IBAT as its DBAT.
+const std::vector<std::uint32_t> kResidentEvil52 = {
+    0x38E00000u, 0x3C801000u, 0x38840002u, 0x3C609000u, 0x386303FFu, 0x3CC01000u, 0x38C6002Au, 0x3CA0D000u,
+    0x38A507FFu, 0x4C00012Cu, 0x7CF88BA6u, 0x7C998BA6u, 0x7C788BA6u, 0x4C00012Cu, 0x7CF08BA6u, 0x7C918BA6u,
+    0x7C708BA6u, 0x4C00012Cu, 0x7CFA8BA6u, 0x7CDB8BA6u, 0x7CBA8BA6u, 0x4C00012Cu, 0x7CF28BA6u, 0x7CF38BA6u,
+    0x4C00012Cu, 0x3C801200u, 0x38840002u, 0x3C609200u, 0x386301FFu, 0x3CC01300u, 0x38C60002u, 0x3CA09300u,
+    0x38A5007Fu, 0x4C00012Cu, 0x7CFC8BA6u, 0x7C9D8BA6u, 0x7C7C8BA6u, 0x4C00012Cu, 0x7CF48BA6u, 0x7C958BA6u,
+    0x7C748BA6u, 0x4C00012Cu, 0x7CFE8BA6u, 0x7CDF8BA6u, 0x7CBE8BA6u, 0x4C00012Cu, 0x7CF68BA6u, 0x7CD78BA6u,
+    0x7CB68BA6u, 0x4C00012Cu, 0x7C6000A6u, 0x60630030u, 0x7C7B03A6u, 0x7C6802A6u, 0x7C7A03A6u, 0x4C000064u};
+
+}  // namespace
+
+static void test_mem2_code_pieces() {
+    // Ghostbusters' 56 MB layout: three pieces, BAT4, BAT6 and BAT7, each
+    // rewritten. BAT5 (the uncached mirror) is left as it is.
+    Code ghostbusters;
+    ghostbusters.add(kGhostbusters56);
+    Mem2CodeScan scan = scan_mem2_code(ghostbusters.text(0x8038188C));
+    EXPECT_TRUE(scan.verdict == Mem2Code::DataOnly);
+    EXPECT_EQ(scan.sites.size(), 3u);
+    if (scan.sites.size() == 3) {
+        EXPECT_EQ(scan.sites[0].bat, 4u);
+        EXPECT_EQ(scan.sites[1].bat, 6u);
+        EXPECT_EQ(scan.sites[2].bat, 7u);
+        EXPECT_EQ(scan.sites[0].at, 0x803818C4u);
+        EXPECT_EQ(scan.sites[1].at, 0x80381920u);
+        EXPECT_EQ(scan.sites[2].at, 0x8038193Cu);
+        // As the older SDK writes them (Resident Evil 4, below), and as the
+        // test pack that let Ghostbusters run the pad code at MEM2's top had
+        // them (Dolphin m2x-rgq-ibat2): IBAT6L r4, IBAT6U r3, IBAT7L r6, IBAT7U r5.
+        EXPECT_EQ(scan.sites[1].patched[0], 0x7C958BA6u);
+        EXPECT_EQ(scan.sites[1].patched[1], 0x7C748BA6u);
+        EXPECT_EQ(scan.sites[2].patched[0], 0x7CD78BA6u);
+        EXPECT_EQ(scan.sites[2].patched[1], 0x7CB68BA6u);
+        // The windows don't overlap (keep_pad_after_codes puts each back alone).
+        for (std::size_t i = 1; i < scan.sites.size(); ++i)
+            EXPECT_TRUE(scan.sites[i].window_at >= scan.sites[i - 1].window_at + 4 * Mem2CodeSite::kWindowWords);
+    }
+
+    // Its 64 MB layout switches BAT6 and BAT7 off: BAT4 is the one piece.
+    Code whole;
+    whole.add(kGhostbusters64);
+    scan = scan_mem2_code(whole.text(0x80381960));
+    EXPECT_TRUE(scan.verdict == Mem2Code::DataOnly);
+    EXPECT_EQ(scan.sites.size(), 1u);
+    if (!scan.sites.empty()) EXPECT_EQ(scan.sites[0].bat, 4u);
+    EXPECT_EQ(scan.odd_at, 0u);
+
+    // Both, as the game has them: four pieces, all data only.
+    Code both = ghostbusters;
+    both.add(kGhostbusters64);
+    scan = scan_mem2_code(both.text(0x8038188C));
+    EXPECT_TRUE(scan.verdict == Mem2Code::DataOnly);
+    EXPECT_EQ(scan.sites.size(), 4u);
+
+    // The older SDK maps every piece for code: three kept, none rewritten.
+    Code resident;
+    resident.add(kResidentEvil52);
+    scan = scan_mem2_code(resident.text(0x8017C600));
+    EXPECT_TRUE(scan.verdict == Mem2Code::Runs);
+    EXPECT_EQ(scan.sites.size(), 3u);
+    for (const Mem2CodeSite& site : scan.sites) EXPECT_FALSE(site.rewrites());
+
+    // A set-up whose BAT4 maps code but whose BAT7 (MEM2's top) doesn't:
+    // not a shape any SDK has, so unknown, as mixed set-ups are.
+    std::vector<std::uint32_t> half = kResidentEvil52;
+    half[47] = 0x7CF78BA6u;  // IBAT7L r7 instead of r6
+    half[48] = 0x4C00012Cu;  // and the isync where IBAT7U r5 was
+    Code mixed;
+    mixed.add(half);
+    scan = scan_mem2_code(mixed.text(0x8017C600));
+    EXPECT_TRUE(scan.verdict == Mem2Code::Unknown);
+    EXPECT_TRUE(scan.mixed);
+    EXPECT_EQ(scan.sites.size(), 0u);
+}
+
 // Search patches' reach (CodeRabbit CLI and CodeRabbit on #669).
 static void test_search_reach() {
     MemoryPatch search;
@@ -441,6 +542,7 @@ static void test_arenas_clear() {
 
 int main() {
     test_mem2_code_scan();
+    test_mem2_code_pieces();
     test_search_reach();
     test_arenas_clear();
     test_veneer_room();

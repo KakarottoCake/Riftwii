@@ -23,8 +23,19 @@ std::string hex(std::uint32_t n) {
 }
 
 // The BAT registers' SPR numbers (Broadway: IBAT4-7 and DBAT4-7 with HID4's
-// extra BATs on, which every Wii SDK turns on).
-constexpr unsigned kIbat4u = 560, kIbat4l = 561, kDbat4u = 568, kDbat4l = 569;
+// extra BATs on, which every Wii SDK turns on). IBATnU is 560 + 2(n - 4),
+// IBATnL one more; DBATn is 8 further on.
+constexpr unsigned ibat_upper(unsigned n) { return 560 + 2 * (n - 4); }
+constexpr unsigned ibat_lower(unsigned n) { return ibat_upper(n) + 1; }
+constexpr unsigned dbat_upper(unsigned n) { return ibat_upper(n) + 8; }
+constexpr unsigned dbat_lower(unsigned n) { return ibat_lower(n) + 8; }
+// The cached pieces of MEM2 a set-up maps. In its 52 and 56 MB layouts
+// (MEM2's end at 0x93400000 on a Wii, 0x93600000 in Dolphin) BAT4 maps
+// 0x90000000 (32 MB), BAT6 0x92000000 and BAT7 0x93000000, so MEM2's top is
+// BAT7's; in the 64 and 128 MB ones BAT4 maps it all and BAT6 and BAT7 are
+// switched off (both DBAT words zero). BAT5 is the uncached mirror at
+// 0xD0000000, whose IBAT every SDK clears: no code runs from it.
+constexpr unsigned kMem2Bats[] = {4, 6, 7};
 constexpr std::uint32_t kIsync = 0x4C00012Cu;
 
 std::uint32_t mtspr(unsigned spr, unsigned rs) {
@@ -51,31 +62,45 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
     for (const CodeRange& r : text) {
         const std::size_t count = r.size / 4;
         for (std::size_t k = 0; k < count; ++k) {
-            const int low = mtspr_from(word_at(r, k), kDbat4l);
+            // One piece of a set-up: its DBATnL write (n = 4, 6 or 7).
+            unsigned bat = 0;
+            int low = -1;
+            for (unsigned n : kMem2Bats) {
+                low = mtspr_from(word_at(r, k), dbat_lower(n));
+                if (low >= 0) {
+                    bat = n;
+                    break;
+                }
+            }
             if (low < 0) continue;
-            // A set-up cut off by the range's start or end isn't one this
+            // A piece cut off by the range's start or end isn't one this
             // knows (CodeRabbit CLI). The scan goes on past it, to say
             // whether a data-only one is there too (CodeRabbit on #669).
             if (k == 0 || k + 5 >= count) {
                 if (out.odd_at == 0) out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
                 continue;
             }
-            // DBAT4: upper cleared (rZ), lower (rL), upper (rU), then isync.
-            const int zero = mtspr_from(word_at(r, k - 1), kDbat4u);
-            const int upper = mtspr_from(word_at(r, k + 1), kDbat4u);
+            // Switched off: "mtspr DBATnU,rZ; mtspr DBATnL,rZ; isync" maps
+            // nothing, so there is nothing for code to need (the 64 and
+            // 128 MB layouts' BAT6 and BAT7).
+            if (mtspr_from(word_at(r, k - 1), dbat_upper(bat)) == low && word_at(r, k + 1) == kIsync) continue;
+            // DBATn: upper cleared (rZ), lower (rL), upper (rU), then isync.
+            const int zero = mtspr_from(word_at(r, k - 1), dbat_upper(bat));
+            const int upper = mtspr_from(word_at(r, k + 1), dbat_upper(bat));
             const bool dbat = zero >= 0 && upper >= 0 && word_at(r, k + 2) == kIsync;
-            // IBAT4 as DBAT4 (2006-2008): rZ, rL, rU.
-            const bool same = dbat && mtspr_from(word_at(r, k + 3), kIbat4u) == zero &&
-                              mtspr_from(word_at(r, k + 4), kIbat4l) == low &&
-                              mtspr_from(word_at(r, k + 5), kIbat4u) == upper;
-            // IBAT4 cleared (2009 on): rZ, rZ, isync.
+            // IBATn as DBATn (2006-2008): rZ, rL, rU.
+            const bool same = dbat && mtspr_from(word_at(r, k + 3), ibat_upper(bat)) == zero &&
+                              mtspr_from(word_at(r, k + 4), ibat_lower(bat)) == low &&
+                              mtspr_from(word_at(r, k + 5), ibat_upper(bat)) == upper;
+            // IBATn cleared (2009 on): rZ, rZ, isync.
             const bool cleared = dbat && !same &&
-                                 mtspr_from(word_at(r, k + 3), kIbat4u) == zero &&
-                                 mtspr_from(word_at(r, k + 4), kIbat4l) == zero && word_at(r, k + 5) == kIsync;
+                                 mtspr_from(word_at(r, k + 3), ibat_upper(bat)) == zero &&
+                                 mtspr_from(word_at(r, k + 4), ibat_lower(bat)) == zero && word_at(r, k + 5) == kIsync;
             Mem2CodeSite site;
             site.window_at = r.address + static_cast<std::uint32_t>((k - 1) * 4);
             for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i) site.window[i] = word_at(r, k - 1 + i);
             site.at = r.address + static_cast<std::uint32_t>((k + 3) * 4);
+            site.bat = bat;
             if (same) {
                 runs = true;
                 site.words = 3;
@@ -87,8 +112,8 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
                 site.original[1] = word_at(r, k + 4);
                 // The lower word first: translation is off here, as in the
                 // older SDKs' own writes.
-                site.patched[0] = mtspr(kIbat4l, static_cast<unsigned>(low));
-                site.patched[1] = mtspr(kIbat4u, static_cast<unsigned>(upper));
+                site.patched[0] = mtspr(ibat_lower(bat), static_cast<unsigned>(low));
+                site.patched[1] = mtspr(ibat_upper(bat), static_cast<unsigned>(upper));
             } else {
                 if (out.odd_at == 0) out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
                 continue;

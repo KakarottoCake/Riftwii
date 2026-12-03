@@ -84,34 +84,39 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
 
 // Whether a game lets code run from MEM2. The SDK's memory set-up
 // (ConfigMEM2_*, run by OSInit with address translation off) writes MEM2's
-// mapping into DBAT4: three mtsprs, the upper word cleared first. The 2006-
-// 2008 SDKs then write the same values into IBAT4, so code runs from MEM2
-// (Mario Kart Wii, Brawl, Wii Sports); from 2009 on they clear IBAT4 instead,
-// "mtspr IBAT4U,rZ; mtspr IBAT4L,rZ", and a jump into MEM2 is an instruction
-// fault (New Super Mario Bros. Wii, Punch-Out!!, Donkey Kong Country Returns
-// at their start in Dolphin, 30 Nov 2026; Ghostbusters' runtime earlier).
-// Each such pair is rewritten to "mtspr IBAT4L,rL; mtspr IBAT4U,rU" with
-// DBAT4's own registers, as the older SDKs do.
+// mapping into DBAT4, and in its 52 and 56 MB layouts (the ones a Wii and
+// Dolphin get) DBAT6 and DBAT7 too, BAT4 then covering only MEM2's first 32
+// MB and BAT7 its top: three mtsprs each, the upper word cleared first. The
+// 2006-2008 SDKs then write the same values into the IBAT, so code runs from
+// MEM2 (Mario Kart Wii, Brawl, Wii Sports); from 2009 on they clear it
+// instead, "mtspr IBATnU,rZ; mtspr IBATnL,rZ", and a jump into MEM2 is an
+// instruction fault (New Super Mario Bros. Wii, Punch-Out!!, Donkey Kong
+// Country Returns at their start in Dolphin, 30 Nov 2026; Ghostbusters at
+// MEM2's top with IBAT4 alone rewritten, 2 Dec). Each such pair is rewritten
+// to "mtspr IBATnL,rL; mtspr IBATnU,rU" with the DBAT's own registers, as the
+// older SDKs do.
 enum class Mem2Code {
-    Runs,      // every set-up maps MEM2 for code too
-    DataOnly,  // every set-up clears IBAT4, each in the known shape: `sites` turn it back on
+    Runs,      // every piece of every set-up maps MEM2 for code too
+    DataOnly,  // every piece clears its IBAT, each in the known shape: `sites` turn them back on
     Unknown,   // none found, or one in another shape: MEM2 can't be counted on for code
 };
 
-// One set-up's IBAT4 writes: checked unchanged once the patches and codes are
-// in (a pack's change there would leave MEM2 without code), and rewritten
-// where they clear it.
+// One piece of a set-up (BAT4, BAT6 or BAT7) and its IBAT writes: checked
+// unchanged once the patches and codes are in (a pack's change there would
+// leave MEM2 without code), and rewritten where they clear the IBAT. A piece
+// the set-up switches off (both DBAT words zero) maps nothing and isn't one.
 struct Mem2CodeSite {
-    // The whole set-up from DBAT4's first write to the isync after IBAT4's:
-    // IBAT4 gets DBAT4's own registers only while nothing between them
-    // changes (CodeRabbit CLI), so all of it is checked, not just IBAT4's.
+    // The whole piece from the DBAT's first write to the isync after the
+    // IBAT's: the IBAT gets the DBAT's own registers only while nothing
+    // between them changes (CodeRabbit CLI), so all of it is checked.
     static constexpr unsigned kWindowWords = 7;
     std::uint32_t window_at = 0;
     std::uint32_t window[kWindowWords] = {};
-    std::uint32_t at = 0;            // the first IBAT4 write
-    unsigned words = 0;              // 3 (mtspr IBAT4U,rZ; IBAT4L,rL; IBAT4U,rU) or 2 (IBAT4U,rZ; IBAT4L,rZ)
+    std::uint32_t at = 0;            // the first IBAT write
+    unsigned bat = 4;                // which BAT: 4, 6 or 7
+    unsigned words = 0;              // 3 (mtspr IBATnU,rZ; IBATnL,rL; IBATnU,rU) or 2 (IBATnU,rZ; IBATnL,rZ)
     std::uint32_t original[3] = {};
-    std::uint32_t patched[3] = {};   // the 2009+ pair as mtspr IBAT4L,rL; IBAT4U,rU; else the original
+    std::uint32_t patched[3] = {};   // the 2009+ pair as mtspr IBATnL,rL; IBATnU,rU; else the original
     bool rewrites() const {
         for (unsigned i = 0; i < words; ++i)
             if (patched[i] != original[i]) return true;
@@ -121,8 +126,8 @@ struct Mem2CodeSite {
 
 struct Mem2CodeScan {
     Mem2Code verdict = Mem2Code::Unknown;
-    std::vector<Mem2CodeSite> sites;  // Runs and DataOnly: every set-up's IBAT4 writes
-    std::uint32_t odd_at = 0;         // Unknown: the first DBAT4L write whose set-up isn't in either shape, 0: none
+    std::vector<Mem2CodeSite> sites;  // Runs and DataOnly: every piece's IBAT writes
+    std::uint32_t odd_at = 0;         // Unknown: the first DBATnL write whose piece isn't in either shape, 0: none
     bool no_memory = false;           // Unknown: the sites' list couldn't be held (CodeRabbit on fork #28)
     bool mixed = false;               // Unknown: set-ups of both shapes in one game (CodeRabbit on fork #28)
     bool data_only_seen = false;      // Unknown: a data-only (2009+) set-up was among them (CodeRabbit on #669)

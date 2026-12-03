@@ -31,8 +31,9 @@
 // launch with settings.txt debug_off = padmem2, or one with no room in MEM2,
 // keeps the blob below the MEM1 arena's top instead, as before the move.
 // A game built with a 2009 or later SDK maps MEM2 for data only (its
-// start-up clears IBAT4): its MEM2 set-ups are rewritten to map MEM2 for code
-// too, as the older SDKs do (riftwii/padplace.hpp, scan_mem2_code). Found
+// start-up clears the IBATs it maps MEM2 with: BAT4, and in a Wii's layout
+// BAT6 and BAT7, which map MEM2's top): those are rewritten to map MEM2 for
+// code too, as the older SDKs do (riftwii/padplace.hpp, scan_mem2_code). Found
 // while planning, a set-up in a shape this doesn't know, or a pack's patch
 // on one, keeps the blob in MEM1 (at MEM2's top, which has no MEM1 to fall
 // back to, the adapter goes off instead where it would need the rewrite).
@@ -407,7 +408,7 @@ bool install_pad_hook(PadHook& hook, std::string& why);
 // shutdown and the steps after it are RiftWii's). keep_pad_after_codes
 // returns false when it took the hooks out.
 struct PadKeep {
-    static constexpr unsigned kMaxSetups = 16;  // plan_pad_hook takes no more (every dumped game has 5)
+    static constexpr unsigned kMaxSetups = 16;  // plan_pad_hook takes no more (every scanned game has 5 set-ups, 11 mappings)
     bool active = false;
     unsigned setup_count = 0;
     riftwii::Mem2CodeSite setups[kMaxSetups];
