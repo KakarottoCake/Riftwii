@@ -43,10 +43,11 @@ PadLayoutInput disc(PadPlace place) {
 
 }  // namespace
 
-// Fifteen hook sites, 16 bytes each, in a room of whole cache lines.
+// Sixteen hook sites, 16 bytes each, in a room of whole cache lines (the
+// sixteenth, WPADControlMotor for the stand-in's rumble, still fits 256).
 static void test_veneer_room() {
-    EXPECT_EQ(kPadHookSites, 15u);
-    EXPECT_EQ(kPadVeneerBytes, 240u);
+    EXPECT_EQ(kPadHookSites, 16u);
+    EXPECT_EQ(kPadVeneerBytes, 256u);
     EXPECT_EQ(kPadVeneerRoom, 256u);
     EXPECT_EQ(kPadVeneerRoom % 32u, 0u);
     EXPECT_TRUE(kPadVeneerRoom >= kPadVeneerBytes);

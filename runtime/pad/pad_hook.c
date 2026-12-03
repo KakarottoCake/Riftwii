@@ -88,6 +88,15 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status);
 #ifdef RT_PAD_CLASSIC_SOURCE
 void pad_replay_wread(int32_t chan, void* status);
 #endif
+/* The stand-in's rumble (#658): WPADControlMotor hooked in every stand-in
+ * build but the GameCube controller choice's. */
+#ifndef RT_PAD_FORM_GAMECUBE
+#define RT_PAD_RUMBLE 1
+int32_t pad_on_wpad_motor(struct rt_pad_context* c, int32_t chan, uint32_t command);
+/* The game's own WPADControlMotor (pad_entry.S: its first word, then the rest of it). */
+void pad_replay_wmotor(int32_t chan, uint32_t command);
+static void pad_motor_checks(struct rt_pad_context* c, struct rtgcwii* w, uint32_t t);
+#endif
 #endif
 #endif
 
@@ -863,7 +872,8 @@ static uint32_t pad_gcwii_own(const struct rt_pad_context* c) {
  * HOME Menu (29 Nov). Only pad_gcwii_read_pads calls in, after checking
  * native.on. */
 #define PAD_NATIVE_CODE __attribute__((noinline, section(".native")))
-PAD_NATIVE_CODE static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t* high, uint32_t* low) {
+PAD_NATIVE_CODE static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t command, uint32_t* high,
+                                      uint32_t* low) {
     volatile uint32_t* const csr = (volatile uint32_t*)(uintptr_t)PAD_SI_COMCSR;
     volatile uint32_t* const sr = (volatile uint32_t*)(uintptr_t)PAD_SI_SR;
     volatile uint32_t* const io = (volatile uint32_t*)(uintptr_t)PAD_SI_IOBUF;
@@ -878,7 +888,7 @@ PAD_NATIVE_CODE static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, u
         return RTNATIVE_NOT_ASKED;
     }
     *sr = *sr & PAD_SI_SR_ERRORS(chan);
-    io[0] = RTNATIVE_READ_COMMAND;
+    io[0] = command;
     *csr = (*csr & PAD_SI_COMCSR_RDSTINTMSK) | PAD_SI_COMCSR_TCINT | PAD_SI_COMCSR_READ | (chan << 1) | PAD_SI_COMCSR_TSTART;
     interrupts_restore(msr);
     begun = now();
@@ -913,7 +923,8 @@ PAD_NATIVE_CODE static void pad_native_read(struct rt_pad_context* c, struct rtg
     for (i = 0; i < RTNATIVE_PORTS && i < GCAD_PORTS; ++i) {
         uint32_t high = 0, low = 0;
         int result = RTNATIVE_NOT_ASKED;
-        if (rtnative_ask(n, i, t, c->ticks_per_ms)) result = pad_si_ask(c, i, &high, &low);
+        /* The read command carries the port's motor (the stand-in's rumble). */
+        if (rtnative_ask(n, i, t, c->ticks_per_ms)) result = pad_si_ask(c, i, rtnative_command(n, i), &high, &low);
         uint8_t* const out = status + i * PAD_STATUS_BYTES;
         uint32_t k;
         rtnative_take(n, i, result, high, low, t);
@@ -3207,6 +3218,11 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
         /* Only the Wii Remote forms hook WPADRead (retell_ticks stays 0 in the others). */
         rtgcwii_retell(w, t);
 #endif
+#ifdef RT_PAD_RUMBLE
+        /* With who holds each slot as it is now: a rumble whose controller
+         * no longer plays its slot is turned off. */
+        pad_motor_checks(c, w, t);
+#endif
     }
 #endif
 #ifdef RT_PAD_CLASSIC_SOURCE
@@ -3444,6 +3460,90 @@ void pad_on_motor(struct rt_pad_context* c, int32_t chan, uint32_t command) {
     gcad_rumble((gcad*)(uintptr_t)c->state, (uint32_t)chan, (c->overlay_mask >> chan) & 1u ? command : 0u);
     interrupts_restore(msr);
 }
+
+#ifdef RT_PAD_RUMBLE
+/* The console's rumble setting (WPAD's own word, rtgcwii.rumble_setting):
+ * nonzero while rumble is on. The loader hooks WPADControlMotor only where
+ * it found that word, so 0 never reaches here in a launch; it reads as on
+ * only so a state without it can't fault. */
+static int pad_rumble_allowed(const struct rtgcwii* w) {
+    return w->rumble_setting == 0 || *(volatile const uint32_t*)(uintptr_t)w->rumble_setting != 0;
+}
+
+/* A motor (RTGCWII_MOTOR_*) on or off; callers have interrupts off, so the
+ * motor and the slot's motor_to never disagree (the game's PADControlMotor
+ * and WPADControlMotor turn them off and back as they were themselves).
+ * A port's: the adapter or a USB pad where one plays it (pad_on_motor sends
+ * them off otherwise), and the Wii's own port, through the game's
+ * PADControlMotor (its hooked entry: the adapter hears it once more, the
+ * same) or, in a game with none, the pad code's own polling. Only the
+ * controller playing the port rumbles: one in the Wii's own port wins it
+ * and the adapter's is told off, and an adapter's port has none in the
+ * Wii's own (pad_on_read's merge). */
+static void pad_motor_set(struct rt_pad_context* c, struct rtgcwii* w, uint32_t to, uint32_t on) {
+    if (RTGCWII_MOTOR_IS_PORT(to)) {
+        const uint32_t port = to - RTGCWII_MOTOR_PORT(0);
+        pad_on_motor(c, (int32_t)port, on);
+        if (w->pad_control_motor != 0) {
+            ((void (*)(int32_t, uint32_t))(uintptr_t)w->pad_control_motor)((int32_t)port, on);
+        } else if (w->native.on) {
+            const uint32_t msr = interrupts_off();
+            if (on) w->native.motor |= 1u << port;
+            else w->native.motor &= ~(1u << port);
+            interrupts_restore(msr);
+        }
+        return;
+    }
+    /* A Classic Controller's own Wii Remote (rtgcwii_motor_source's
+     * `classic_remote`), through WPADControlMotor's original. */
+    if (RTGCWII_MOTOR_IS_REMOTE(to)) pad_replay_wmotor((int32_t)(to - RTGCWII_MOTOR_REMOTE(0)), on);
+}
+
+/* The game's WPADControlMotor(chan, command) (pad_hook_wmotor): on a slot
+ * the stand-in holds, the rumble goes to the controller playing it
+ * (rtgcwii_motor). Returns 1 to leave the original out where no Wii Remote
+ * of the game's own is there: the stand-in's slot, the HOME Menu's
+ * stand-in's, or a channel whose Wii Remote has a Classic Controller the
+ * game is shown nothing of (its rumble would reach that player, not the
+ * one the game means). */
+int32_t pad_on_wpad_motor(struct rt_pad_context* c, int32_t chan, uint32_t command) {
+    struct rtgcwii* const w = (struct rtgcwii*)(uintptr_t)c->gcwii;
+    struct rtgcwii_motor_steps m;
+    enum rtslot_owner owner;
+    int hidden = 0;
+    uint32_t msr;
+    if (!w || chan < 0 || (uint32_t)chan >= RTGCWII_CHANNELS) return 0;
+    msr = interrupts_off();
+    owner = pad_owner(c, (uint32_t)chan, now());
+#ifdef RT_PAD_CLASSIC_SOURCE
+    hidden = pad_classic_hidden(c, w, (uint32_t)chan);
+#endif
+    m = rtgcwii_motor(w, (uint32_t)chan, command, pad_rumble_allowed(w), owner,
+                      rtgcwii_motor_source(w, (uint32_t)chan, 0));
+    /* Sent before interrupts are back: a PADRead from the SI interrupt
+     * between the record and the motor could stop it (pad_motor_checks)
+     * and then see it started again with nothing recorded, left on until
+     * the game rumbles that player again (review, #29). */
+    if (m.stop) pad_motor_set(c, w, m.stop, 0);
+    if (m.start) pad_motor_set(c, w, m.start, 1);
+    interrupts_restore(msr);
+    return owner == RTSLOT_STANDIN || owner == RTSLOT_HOME || hidden;
+}
+
+/* At each PADRead, interrupts off: each slot whose rumble's motor no
+ * longer plays it (rtgcwii_motor_check) has that motor turned off there and
+ * then, so no WPADControlMotor can come between the record and the motor
+ * (the motors' own calls run with interrupts off too, pad_motor_set). */
+static void pad_motor_checks(struct rt_pad_context* c, struct rtgcwii* w, uint32_t t) {
+    uint32_t slot;
+    const int allowed = pad_rumble_allowed(w);
+    for (slot = 0; slot < RTGCWII_CHANNELS; ++slot) {
+        const uint32_t stop =
+            rtgcwii_motor_check(w, slot, pad_owner(c, slot, t), rtgcwii_motor_source(w, slot, 0), allowed);
+        if (stop) pad_motor_set(c, w, stop, 0);
+    }
+}
+#endif
 
 void pad_on_complete(struct rt_pad_context* c, int32_t result, uint32_t tag) {
     const uint32_t msr = interrupts_off();

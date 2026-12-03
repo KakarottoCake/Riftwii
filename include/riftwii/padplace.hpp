@@ -24,8 +24,9 @@ namespace riftwii {
 // PADControlMotor, the IPC submit routine, OSSleepThread, OSSuspendThread,
 // OSRestart, the KPAD read, WPADProbe, HBMCalc, HBMGetSelectBtnNum,
 // KPADGetUnifiedWpadStatus, SIProbe, and the stand-in's WPADGetInfo (or
-// WPADGetInfoAsync), WPADRead and WPADSetDataFormat.
-constexpr std::uint32_t kPadHookSites = 15;
+// WPADGetInfoAsync), WPADRead, WPADSetDataFormat and WPADControlMotor. The
+// sixteenth (WPADControlMotor, #658) still fits the same 256 bytes of MEM1.
+constexpr std::uint32_t kPadHookSites = 16;
 constexpr std::uint32_t kPadVeneerBytes = kPadHookSites * 16;
 // The veneers' room at the MEM1 arena's top in an ordinary launch: all the
 // MEM1 the pad code takes there.

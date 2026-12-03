@@ -769,6 +769,110 @@ std::uint32_t find_wpad_set_format(const std::vector<CodeRange>& text) {
     return matches == 1 ? found : 0;
 }
 
+WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text) {
+    constexpr std::size_t kMaxWords = 64;
+    constexpr std::int32_t kBlockFields = 0x400;
+    constexpr unsigned kSmallData = 13;  // r13, the small-data base
+    WpadMotor found;
+    unsigned matches = 0;
+    bool unhookable = false;
+    each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
+        // r3 (the channel) and r4 (the command), with their copies; the
+        // command's checks count its copies only, as the function keeps it
+        // in a saved register across its OSDisableInterrupts call.
+        RegTrack regs(text, r, start, end, RegTrack::kArguments);
+        regs.follow(3);
+        regs.follow(4);
+        bool index = false, one = false, stores_block = false;
+        int channel_index = -1;  // the register holding the channel times 4 (`slwi rX,rChannel,2`)
+        int block = -1;          // the register the channel's control block was loaded into, by that index
+        int normalized = -1;     // the register holding the command as 0 or 1 (`neg`, then `srwi` by 31)
+        int negated = -1;        // a register holding the command's negation, waiting for its `srwi`
+        int setting_reg = -1;    // the register the small-data word was loaded into, waiting for `cmpwi 0`
+        std::int32_t setting_at = 0, setting = 0;
+        std::size_t setting_k = 0;  // the setting's `lwz`, as a word index
+        bool two_settings = false;
+        for (std::size_t k = start; k < end; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            // The registers as this instruction finds them.
+            const std::uint32_t channel = regs.copies(3);
+            const std::uint32_t command = regs.copies(4) & ~(1u << 4);
+            const std::uint32_t d = reg_d(insn), a = reg_a(insn);
+            const bool indexes = indexes_channel(insn, channel);
+            index = index || indexes;
+            // The block is the `lwzx` that takes that index (CodeRabbit CLI:
+            // a table load by another register isn't the channel's block).
+            // As its base, rA = 0 means zero, not r0 (CodeRabbit, #29).
+            const bool lwzx = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 23;
+            const int rb = static_cast<int>((insn >> 11) & 31u);
+            const bool index_as_base = a != 0 && static_cast<int>(a) == channel_index;
+            const bool block_load = lwzx && channel_index >= 0 && (rb == channel_index || index_as_base);
+            if (block_load) block = static_cast<int>(d);
+            // `cmplwi rC,1` on the command's copy.
+            if (opcode(insn) == 10 && ((insn >> 23) & 7u) == 0 && (insn & 0xFFFFu) == 1u && ((command >> a) & 1u))
+                one = true;
+            // `lwz rX,d(r13)`, then `cmpwi rX,0` right after it: the setting.
+            if (setting_reg >= 0) {
+                if (is_cmpwi(insn, 0) && static_cast<int>(a) == setting_reg) {
+                    if (setting != 0 && setting != setting_at) two_settings = true;
+                    setting = setting_at;
+                    setting_k = k - 1;
+                }
+                setting_reg = -1;
+            }
+            if (opcode(insn) == 32 && a == kSmallData && simm(insn) != 0) {
+                setting_reg = static_cast<int>(d);
+                setting_at = simm(insn);
+            }
+            // `neg rA,rC` (rC the command's copy), `srwi rA,rA,31`: 0 or 1.
+            const bool neg = opcode(insn) == 31 && ((insn >> 1) & 0x1FFu) == 104 && ((command >> a) & 1u);
+            const bool srwi31 = (insn & 0xFC00FFFFu) == 0x54000FFEu && reg_d(insn) == reg_a(insn);
+            const bool normalizes = srwi31 && static_cast<int>(a) == negated;
+            if (normalizes) normalized = static_cast<int>(a);
+            // That stored into the channel's block, past its buffers.
+            if (opcode(insn) == 36 && normalized >= 0 && static_cast<int>(d) == normalized && block >= 0 &&
+                static_cast<int>(a) == block && simm(insn) >= kBlockFields)
+                stores_block = true;
+            // `or rA,rS,rB` folding the command back into its negation: rA
+            // is the negation's register, and its sources are that register
+            // and a copy of the command (CodeRabbit CLI: an `or` from an
+            // unrelated register, `mr` included, overwrites the negation).
+            const bool is_or = opcode(insn) == 31 && ((insn >> 1) & 0x3FFu) == 444;
+            const int rs = static_cast<int>(d);
+            const bool folds = is_or && negated >= 0 && static_cast<int>(a) == negated &&
+                               ((rs == negated && ((command >> rb) & 1u)) ||
+                                (rb == negated && ((command >> rs) & 1u)));
+            regs.step(k);
+            // A register written by anything else no longer holds what it
+            // did. The fold above keeps `negated` (it rewrites it from it);
+            // the `srwi` that normalizes it uses it up, so a second `srwi`
+            // (or a `neg` over it) leaves no 0 or 1 behind (CodeRabbit CLI).
+            if (negated >= 0 && !folds && regs.clobbers(k, static_cast<unsigned>(negated))) negated = -1;
+            if (normalized >= 0 && !normalizes && regs.clobbers(k, static_cast<unsigned>(normalized))) normalized = -1;
+            if (indexes)
+                channel_index = static_cast<int>(a);
+            else if (channel_index >= 0 && regs.clobbers(k, static_cast<unsigned>(channel_index)))
+                channel_index = -1;
+            if (block >= 0 && !block_load && regs.clobbers(k, static_cast<unsigned>(block)) &&
+                !epilogue_restore(r.bytes, k, end))
+                block = -1;
+            if (neg) negated = static_cast<int>(d);
+        }
+        if (!(index && one && stores_block && setting != 0) || two_settings) return;
+        if (lr_saved_before_frame(r.bytes, start)) {  // its entry is earlier: not hooked
+            unhookable = true;
+            return;
+        }
+        found.address = r.address + static_cast<std::uint32_t>(4 * start);
+        found.rumble_setting = setting;
+        found.setting_load = r.address + static_cast<std::uint32_t>(4 * setting_k);
+        found.setting_load_word = be32(r.bytes + 4 * setting_k);
+        ++matches;
+    });
+    if (matches != 1 || unhookable) return WpadMotor{};
+    return found;
+}
+
 std::uint32_t find_wpad_probe(const std::vector<CodeRange>& text) {
     constexpr std::uint32_t kNoDevice = 253;     // WPAD's "not known yet"
     constexpr std::uint32_t kIndexChannel = 0x5460103Au;  // slwi r0,r3,2

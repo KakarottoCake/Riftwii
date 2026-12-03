@@ -191,7 +191,23 @@ void TestTake() {
     EXPECT_FALSE(rtnative_ask(&n, 2, 40 * kTicksPerMs, kTicksPerMs));
 }
 
+// The read command carries each port's motor (the stand-in's rumble,
+// #658): the third byte's low bit, as the SDK's polling command has it.
+void TestMotorCommand() {
+    struct rtnative n;
+    std::memset(&n, 0, sizeof(n));
+    EXPECT_TRUE(rtnative_command(&n, 0) == 0x40030000u);
+    n.motor = 1u << 2;
+    EXPECT_TRUE(rtnative_command(&n, 2) == 0x40030100u);
+    EXPECT_TRUE(rtnative_command(&n, 0) == 0x40030000u);
+    EXPECT_TRUE(rtnative_command(&n, 3) == 0x40030000u);
+    // A channel past the four: motor off.
+    n.motor = 0xFFFFFFFFu;
+    EXPECT_TRUE(rtnative_command(&n, 4) == 0x40030000u);
+}
+
 int main() {
+    TestMotorCommand();
     TestNoController();
     TestOriginAtRest();
     TestOriginWait();

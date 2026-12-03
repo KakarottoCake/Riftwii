@@ -1528,6 +1528,9 @@ bool prepare_gc_pads(const DolHeader& dol, bool gc_adapter, bool gx_protected, b
     // once, for the Wii's own ports and the adapter alike (the adapter's
     // hook is not put on it then).
     if (g_extras.gc_rumble_off && allow_game_patch(GamePatchKind::Rumble, "GameCube rumble")) {
+        // The stand-in's rumble (#658) reaches the adapter and the Wii's own
+        // ports by other ways than PADControlMotor: told to stay off too.
+        pad.gc_rumble_off = true;
         std::uint32_t motor = gc_adapter ? pad.motor : 0;
         // With a PADRead a pack's search patch adds, a PADControlMotor in a
         // pack's write isn't there yet, and the pack's searches may still

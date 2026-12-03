@@ -356,8 +356,8 @@ bool blob_whole(int kind) {
     // #651); OSRestart's is optional, and the HOME Menu's and the
     // stand-in's are checked below.
     {
-        std::uint32_t slots[30];    // two for each of the 15 sites a build may have
-        std::uint32_t entries[16];  // each site's hook, and the IPC callback
+        std::uint32_t slots[2 * kPadHookSites];    // two for each of the sites a build may have
+        std::uint32_t entries[kPadHookSites + 1];  // each site's hook, and the IPC callback
         std::size_t count = 0, entry_count = 0;
         bool whole = true;
         const auto add = [&](std::uint32_t hook, std::uint32_t replay, std::uint32_t resume, bool needed) {
@@ -392,6 +392,7 @@ bool blob_whole(int kind) {
             add(own.hook_info, own.replay_info, own.continue_info, false);
             add(own.hook_wread, own.replay_wread, own.continue_wread, false);
             add(own.hook_format, own.replay_format, own.continue_format, false);
+            add(own.hook_wmotor, own.replay_wmotor, own.continue_wmotor, false);
         }
         if (!whole) return false;
         // Each hook and the IPC callback has its own entry: two at one place
@@ -435,8 +436,14 @@ bool blob_whole(int kind) {
         return hook == 0 ? replay == 0 && resume == 0 : replay != 0 && resume != 0;
     };
     if (!whole_or_none(sh.hook_wread, sh.replay_wread, sh.continue_wread) ||
-        !whole_or_none(sh.hook_format, sh.replay_format, sh.continue_format))
+        !whole_or_none(sh.hook_format, sh.replay_format, sh.continue_format) ||
+        !whole_or_none(sh.hook_wmotor, sh.replay_wmotor, sh.continue_wmotor))
         return false;
+    // WPADControlMotor's (the stand-in's rumble, #658): in every stand-in
+    // build but the GameCube controller choice's, whose game rumbles the
+    // ports itself (PADControlMotor). A Wii controller build with none would
+    // leave the stand-in without rumble; a GameCube one with it is damaged.
+    if ((kind >= kBlobGameCube) != (sh.hook_wmotor == 0)) return false;
     // Every Wii Remote form's build has both (pad_entry.S): one with none
     // would leave a game that reads WPAD itself without the stand-in's
     // reports (CodeRabbit on #650). The GameCube controller choice's builds,
@@ -1021,7 +1028,8 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     }
     const KpadRead kpad = find_kpad_read(text);
     const std::uint32_t probe = find_wpad_probe(text);
-    HbmFunctions hbm = find_hbm_functions(text, all, find_small_data_base(all, dol.entry));
+    const std::uint32_t small_data = find_small_data_base(all, dol.entry);
+    HbmFunctions hbm = find_hbm_functions(text, all, small_data);
     // HBMCalc giving the button itself (no HBMGetSelectBtnNum) counts only
     // in a stand-in launch: only the stand-in builds' HBMCalc hook passes
     // its answer on (pad_hook_menu), so with "Controllers act as" on
@@ -1176,6 +1184,28 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
              "Remotes, a game that reads WPAD itself gets the stand-in's reports)\n",
              out.wpad_read != 0 ? "at " : "not found, ", out.wpad_read,
              out.wpad_set_format != 0 ? "at " : "not found, ", out.wpad_set_format);
+        // The game's Wii Remote rumble, passed to the stand-in's GameCube
+        // controller (#658), and the console's rumble setting, which WPAD
+        // checks only for a Wii Remote that is there (the stand-in's isn't).
+        // Without the setting's address (no r13 found) the hook stays out:
+        // the stand-in mustn't rumble while the console's rumble is off
+        // (CodeRabbit, #29).
+        const WpadMotor motor = find_wpad_control_motor(text);
+        const bool routed = motor.address != 0 && small_data != 0;
+        out.wpad_motor = routed ? motor.address : 0u;
+        out.rumble_setting = routed ? small_data + static_cast<std::uint32_t>(motor.rumble_setting) : 0u;
+        out.wpad_motor_load = routed ? motor.setting_load : 0u;
+        out.wpad_motor_load_word = routed ? motor.setting_load_word : 0u;
+        if (routed)
+            logf("GameCube adapter: WPADControlMotor at 0x%08x, the rumble setting at 0x%08x: the game's Wii Remote "
+                 "rumble reaches the stand-in's GameCube controller\n",
+                 motor.address, out.rumble_setting);
+        else if (motor.address != 0)
+            logf("GameCube adapter: WPADControlMotor at 0x%08x, but the console's rumble setting can't be found "
+                 "(no small-data base): no rumble through the stand-in\n",
+                 motor.address);
+        else
+            logf("GameCube adapter: WPADControlMotor not found: no rumble through the stand-in\n");
         // WPAD's connect callback slot: the 2006 one (find_home_menu), else
         // the later one, which is told only where KPAD has no callback of
         // its own; the extension callback's sits beside it either way.
@@ -3210,6 +3240,19 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->classic_set_format = classic_on ? out.wpad_set_format : 0u;
         state->classic_wpad_read = out.classic.route == ClassicRoute::WpadRead ? out.wpad_read : 0u;
         state->classic_kpad = out.classic.route == ClassicRoute::KpadRead ? 1u : 0u;
+        // The stand-in's rumble (#658): the console's rumble setting, and
+        // the game's PADControlMotor for the Wii's own ports (called at its
+        // entry, hooked or not; a game with none has the pad code's own
+        // polling carry the motor, rtnative.motor).
+        state->rumble_setting = out.rumble_setting;
+        state->pad_control_motor = out.motor;
+        state->ports_motor_off = out.gc_rumble_off ? 1u : 0u;
+        // A game whose PADRead was found but not its PADControlMotor: the
+        // Wii's own ports are the game's to read (no pad code polling there),
+        // so nothing can tell their motors; only the adapter's rumble.
+        if (out.wpad_motor != 0 && out.read != 0 && out.motor == 0 && !out.gc_rumble_off && !is_wii_u())
+            logf("GameCube adapter: PADControlMotor not found: the Wii's own GameCube ports don't rumble through the "
+                 "stand-in (the adapter's controllers still do)\n");
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;
@@ -3490,7 +3533,10 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                               {standin_kind(kind) && sh.hook_wread != 0 ? hook.wpad_read : 0u,
                                sh.hook_wread, sh.replay_wread, sh.continue_wread, "WPADRead"},
                               {standin_kind(kind) && sh.hook_format != 0 ? hook.wpad_set_format : 0u,
-                               sh.hook_format, sh.replay_format, sh.continue_format, "WPADSetDataFormat"}};
+                               sh.hook_format, sh.replay_format, sh.continue_format, "WPADSetDataFormat"},
+                              // The stand-in's rumble (#658): not the GameCube controller choice's.
+                              {standin_kind(kind) && sh.hook_wmotor != 0 ? hook.wpad_motor : 0u,
+                               sh.hook_wmotor, sh.replay_wmotor, sh.continue_wmotor, "WPADControlMotor"}};
     static_assert(sizeof(sites) / sizeof(sites[0]) == kPadHookSites, "one veneer for each hook site");
     Site& read_site = sites[0];
     Site& motor_site = sites[1];
@@ -3509,6 +3555,8 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     // The stand-in below KPAD's, in the Wii Remote forms.
     Site& wread_site = sites[13];
     Site& format_site = sites[14];
+    // The stand-in's rumble's, in its Wii controller forms.
+    Site& wmotor_site = sites[15];
     // Whether a site's branch reaches what it branches to: the blob in MEM1,
     // or in MEM2 the veneers' room in MEM1 (each veneer is within it).
     const auto reaches = [&](const Site& s) {
@@ -3565,9 +3613,10 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                      name, reason.c_str());
             home_off(name, reason);
             standin_reads = false;
-            // The stand-in's own WPAD hooks stay out with it.
+            // The stand-in's own WPAD hooks stay out with it, its rumble's too.
             wread_site.function = 0;
             format_site.function = 0;
+            wmotor_site.function = 0;
             return;
         }
         logf("GameCube adapter: WPADGetInfoAsync %s; the 2006 KPAD game may not take the stand-in\n", reason.c_str());
@@ -3585,6 +3634,16 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         // the way back's part of it does nothing without the way back.
         if (!hook.standin) sleep_site.function = 0;
         suspend_site.function = 0;
+    }
+    // The console's rumble setting as WPADControlMotor reads it, checked
+    // after the packs' patches too: a pack that changed that load would
+    // leave the stand-in reading a word the game no longer does (CodeRabbit
+    // on #29).
+    if (wmotor_site.function != 0 && hook.wpad_motor_load != 0 &&
+        *reinterpret_cast<const std::uint32_t*>(hook.wpad_motor_load) != hook.wpad_motor_load_word) {
+        logf("GameCube adapter: WPADControlMotor's read of the console's rumble setting was changed (by a pack); no "
+             "rumble through the stand-in\n");
+        wmotor_site.function = 0;
     }
     // Checked now, after the packs' patches: an instruction a pack
     // replaced with a branch of its own cannot be moved.
@@ -3625,6 +3684,15 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                 logf("GameCube adapter: %s cannot be hooked (%s); a game that reads WPAD itself may not take the "
                      "stand-in\n",
                      s.name, reason.c_str());
+            } else if (&s == &wmotor_site) {
+                // Wii Remote rumble Off for this game returns from it at once
+                // (gx_rumble_off): the stand-in doesn't rumble either.
+                if (first == 0x4E800020u)
+                    logf("GameCube adapter: WPADControlMotor returns at once (Wii Remote rumble is off for this "
+                         "game); no rumble through the stand-in\n");
+                else
+                    logf("GameCube adapter: WPADControlMotor cannot be hooked (%s); no rumble through the stand-in\n",
+                         reason.c_str());
             } else {
                 way_back_off(s.name, "cannot be hooked (" + reason + ")");
             }
@@ -3770,6 +3838,8 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                 logf("GameCube adapter: %s is out of a branch's reach; a game that reads WPAD itself may not take the "
                      "stand-in\n",
                      s.name);
+            if (&s == &wmotor_site)
+                logf("GameCube adapter: WPADControlMotor is out of a branch's reach; no rumble through the stand-in\n");
             continue;
         }
         // Into the ledger of RiftWii's writes, with the instruction it
@@ -3821,6 +3891,17 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                                    &wread_site, &format_site})
             ledger.require(record_of(*reader), record_of(info_site));
     }
+    // WPADControlMotor's hook mirrors the function's read of the console's
+    // rumble setting: a code that changes that read takes this hook out on
+    // its own, as a pack's change keeps it out above (CodeRabbit on #29).
+    ledger.guard(record_of(wmotor_site), hook.wpad_motor_load, hook.wpad_motor_load_word);
+    // And it goes in only with the stand-in's reads (the KPAD read's and
+    // WPADProbe's): they tell real Wii Remotes from the stand-in's, so
+    // without them a real Wii Remote's rumble could go to a GameCube
+    // controller. Where the reads need WPADGetInfo's, so does this, through
+    // them.
+    ledger.require(record_of(wmotor_site), record_of(*home_sites[0]));
+    ledger.require(record_of(wmotor_site), record_of(*home_sites[1]));
     // The loop above stored a branch on OSRestart's first word when it hooked
     // it: to the blob, or with the blob in MEM2 to the veneer that jumps
     // there (CodeRabbit CLI: compared with the blob alone, the Reset never

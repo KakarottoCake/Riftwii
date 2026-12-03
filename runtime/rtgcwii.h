@@ -128,6 +128,21 @@ struct rtgcwii {
      * (slot ownership's rules for slots RiftWii reads itself: rtslot.h). */
     struct rtslot_wpad classic_wpad;
     uint8_t classic_kpad_status[240];
+    /* Rumble (#658 step 3, rtgcwii_motor): the game's Wii Remote rumble on a
+     * slot the stand-in holds goes to the controller playing it. Loader-
+     * filled: the console's rumble setting, WPAD's own small-data word
+     * (nonzero while rumble is on; the loader hooks WPADControlMotor only
+     * where it found that word, so 0 means no rumble hook), and the
+     * game's PADControlMotor, which tells the Wii's own GameCube ports (0:
+     * none; a game with no PADRead has the pad code's own polling carry the
+     * motor bit, rtnative.motor). */
+    uint32_t rumble_setting;
+    uint32_t pad_control_motor;
+    /* Settings > GameCube rumble Off: no GameCube controller rumbles, the
+     * stand-in's included (loader-filled; 0: they may). */
+    uint32_t ports_motor_off;
+    /* Where each slot's rumble went (RTGCWII_MOTOR_*), 0: nowhere (off). */
+    uint8_t motor_to[RTGCWII_CHANNELS];
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game
@@ -221,6 +236,51 @@ uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, 
  * stand-in's (nothing written). */
 uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t entry_bytes, uint32_t count,
                          uint32_t now, uint32_t sample_ticks, int kpad_camera);
+
+/* --- Rumble (#658 step 3): the stand-in's output direction. A game
+ * rumbles a Wii Remote with WPADControlMotor (on or off; a game that wants
+ * it weaker turns it on and off quickly, and those pulses go through as
+ * they are). On a slot the stand-in holds, that reaches the controller
+ * playing it: the GameCube controller in the slot's port, on the adapter, a
+ * USB pad or the Wii's own port (a WaveBird has no motor, and the adapter
+ * drives its motors only with its second plug in: gcad_rumble). A real Wii
+ * Remote holding the slot rumbles itself (the original runs); the HOME
+ * Menu's stand-in and an empty slot rumble nothing. */
+#define RTGCWII_MOTOR_NONE 0u
+#define RTGCWII_MOTOR_PORT(port) (1u + (port))            /* the GameCube controller in a port */
+#define RTGCWII_MOTOR_REMOTE(channel) (5u + (channel))    /* the Wii Remote on a channel (a Classic Controller's own) */
+#define RTGCWII_MOTOR_IS_PORT(to) ((to) >= RTGCWII_MOTOR_PORT(0) && (to) < RTGCWII_MOTOR_PORT(RTGCWII_CHANNELS))
+#define RTGCWII_MOTOR_IS_REMOTE(to) ((to) >= RTGCWII_MOTOR_REMOTE(0) && (to) < RTGCWII_MOTOR_REMOTE(RTGCWII_CHANNELS))
+
+/* The motor that plays `slot` now (RTGCWII_MOTOR_*): a real Classic
+ * Controller placed on it (the Wii Remote choices, pad_classic_place) has
+ * none of its own, so its Wii Remote's where `classic_remote`, else none;
+ * otherwise the GameCube controller in the slot's port, while one is
+ * there and GameCube rumble isn't off (ports_motor_off). */
+uint32_t rtgcwii_motor_source(const struct rtgcwii* w, uint32_t slot, int classic_remote);
+
+/* What to do with motors: turn `stop` off, then `start` on (RTGCWII_MOTOR_*,
+ * 0: nothing). */
+struct rtgcwii_motor_steps {
+    uint8_t stop;
+    uint8_t start;
+};
+
+/* The game's WPADControlMotor(`slot`, `command`), nonzero for on. On goes
+ * only to the stand-in's own controller (`owner` RTSLOT_STANDIN, its motor
+ * `source`: rtgcwii_motor_source) while the console's rumble setting is on
+ * (`allowed`), and is told again at every call (the game's own
+ * PADControlMotor may have stopped it meanwhile). Off goes wherever the
+ * slot's rumble went, whoever holds the slot now, so nothing is left
+ * rumbling; a slot whose rumble went nowhere has nothing to turn off. */
+struct rtgcwii_motor_steps rtgcwii_motor(struct rtgcwii* w, uint32_t slot, uint32_t command, int allowed,
+                                   enum rtslot_owner owner, uint32_t source);
+
+/* At each PADRead, for each slot: its rumble's motor where that no longer
+ * plays the slot (the stand-in gave it up to a real Wii Remote, its
+ * controller was pulled out or moved, the console's rumble setting went
+ * off), to be turned off (and forgotten); 0: none. */
+uint32_t rtgcwii_motor_check(struct rtgcwii* w, uint32_t slot, enum rtslot_owner owner, uint32_t source, int allowed);
 
 /* --- The layers' names as the hooks and tests knew them before the
  * restructure. */

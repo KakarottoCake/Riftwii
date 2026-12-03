@@ -257,3 +257,42 @@ uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, 
     return 0;
 }
 #endif
+
+/* Rumble (#658 step 3). The GameCube controller choice has no stand-in Wii
+ * Remote to rumble: its game rumbles the ports itself (PADControlMotor). */
+#ifndef RT_PAD_FORM_GAMECUBE
+uint32_t rtgcwii_motor_source(const struct rtgcwii* w, uint32_t slot, int classic_remote) {
+    uint32_t channel;
+    if (slot >= RTGCWII_CHANNELS) return RTGCWII_MOTOR_NONE;
+    /* A real Classic Controller playing as this slot's Wii Remote (its port
+     * in the merged statuses, pad_classic_place). */
+    for (channel = 0; channel < RTSRC_PORTS; ++channel) {
+        if (!((w->classic.playing >> channel) & 1u) || w->classic.port[channel] != slot + 1u) continue;
+        return classic_remote ? RTGCWII_MOTOR_REMOTE(channel) : RTGCWII_MOTOR_NONE;
+    }
+    if (w->ports_motor_off) return RTGCWII_MOTOR_NONE;
+    return ((w->src.present >> slot) & 1u) ? RTGCWII_MOTOR_PORT(slot) : RTGCWII_MOTOR_NONE;
+}
+
+struct rtgcwii_motor_steps rtgcwii_motor(struct rtgcwii* w, uint32_t slot, uint32_t command, int allowed,
+                                   enum rtslot_owner owner, uint32_t source) {
+    struct rtgcwii_motor_steps out = {RTGCWII_MOTOR_NONE, RTGCWII_MOTOR_NONE};
+    uint32_t to;
+    if (slot >= RTGCWII_CHANNELS) return out;
+    to = command != 0 && allowed && owner == RTSLOT_STANDIN ? source : RTGCWII_MOTOR_NONE;
+    /* Wherever it went before, if not here now (off, or another motor). */
+    if (w->motor_to[slot] != RTGCWII_MOTOR_NONE && w->motor_to[slot] != to) out.stop = w->motor_to[slot];
+    out.start = (uint8_t)to;
+    w->motor_to[slot] = (uint8_t)to;
+    return out;
+}
+
+uint32_t rtgcwii_motor_check(struct rtgcwii* w, uint32_t slot, enum rtslot_owner owner, uint32_t source, int allowed) {
+    uint32_t went;
+    if (slot >= RTGCWII_CHANNELS) return RTGCWII_MOTOR_NONE;
+    went = w->motor_to[slot];
+    if (went == RTGCWII_MOTOR_NONE || (allowed && owner == RTSLOT_STANDIN && went == source)) return RTGCWII_MOTOR_NONE;
+    w->motor_to[slot] = RTGCWII_MOTOR_NONE;
+    return went;
+}
+#endif

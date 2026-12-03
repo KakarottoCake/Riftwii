@@ -42,6 +42,13 @@ _pad_blob_start:
 #else
     .long 0, 0, 0, 0, 0, 0
 #endif
+#ifndef RT_PAD_FORM_GAMECUBE
+    /* WPADControlMotor's (the stand-in's rumble, #658); none in the
+     * GameCube controller choice's builds (zeros). */
+    .long pad_hook_wmotor - _pad_blob_start, pad_replay_wmotor - _pad_blob_start, pad_continue_wmotor - _pad_blob_start
+#else
+    .long 0, 0, 0
+#endif
     /* Where the Wii's own ports' code starts (rt_pad_standin_header.native_from). */
     .long _pad_native_start - _pad_blob_start
 #endif
@@ -524,6 +531,35 @@ pad_hook_format:
     addi 1, 1, 0x20
     blr
 #endif
+#ifndef RT_PAD_FORM_GAMECUBE
+/* void WPADControlMotor(chan, command), the stand-in's rumble (#658):
+ * pad_on_wpad_motor(ctx, chan, command) sends it to the controller playing
+ * that slot and returns 1 to leave the original out (no Wii Remote of the
+ * game's own is there: the stand-in's slot, or a Classic Controller's Wii
+ * Remote the game is shown nothing of), 0 to run it, from its first word
+ * as if called directly. Frame: 8 chan, 12 command. */
+    .globl pad_hook_wmotor
+pad_hook_wmotor:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0C(1)
+    mr 5, 4
+    mr 4, 3
+    bl 23f
+23: mflr 3
+    addi 3, 3, pad_context_data - 23b
+    bl pad_on_wpad_motor
+    cmpwi 3, 0
+    lwz 3, 0x08(1)
+    lwz 4, 0x0C(1)
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    beq pad_replay_wmotor
+    blr
+#endif
 #ifdef RT_PAD_FORM_GAMECUBE
 /* void WPADRead(chan, status), with Classic Controllers as GameCube
  * controllers (#658): pad_classic_wread(ctx, chan, status) runs the
@@ -626,6 +662,9 @@ pad_continue_\name:
 #elif defined(RT_PAD_FORM_GAMECUBE)
     PAD_REPLAY wread
     PAD_REPLAY format
+#endif
+#ifndef RT_PAD_FORM_GAMECUBE
+    PAD_REPLAY wmotor
 #endif
 #endif
 #endif
