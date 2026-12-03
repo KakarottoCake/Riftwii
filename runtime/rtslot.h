@@ -291,16 +291,23 @@ struct rtslot_wpad {
 };
 
 /* Whether the game is shown nothing on `slot` (RiftWii holds it and reads
- * its Classic Controller itself): its Classic Controller plays (a bit in
- * `playing`, from the sources layer's placement) and the pad code can read
- * it without the game (`reads`: the game's WPADRead hooked, or its KPAD
- * read), since a game shown nothing there stops reading it. As a GameCube
- * controller (`gamecube_form`) only while the HOME Menu by the controller
- * is in (`home_on`): its stand-in is how the Classic Controller's HOME opens
- * the game's HOME Menu there. One that plays in no port isn't hidden: it's
- * the game's own Classic Controller, so the person still has a controller
- * (CodeRabbit CLI and on #670). */
-int rtslot_classic_hidden(uint32_t playing, uint32_t slot, int reads, int gamecube_form, int home_on);
+ * its Classic Controller itself), where the pad code can read the Classic
+ * Controller without the game (`reads`: the game's WPADRead hooked, or its
+ * KPAD read), since a game shown nothing there stops reading it. As a
+ * GameCube controller (`gamecube_form`): while it plays in a port (a bit in
+ * `playing`, from the sources layer's placement) and the HOME Menu by the
+ * controller is in (`home_on`; its stand-in is how the Classic Controller's
+ * HOME opens the game's HOME Menu there); one with no port is the game's own
+ * Classic Controller (CodeRabbit CLI and on #670), which takes no one's
+ * place. In the Wii Remote choices: wherever a Classic Controller is there
+ * (a bit in `present`), playing or not: the slot's number is then whoever
+ * plays as it, so one that came when every number was taken has none and
+ * does nothing until one is free, and whoever is playing keeps playing
+ * (Grant, 3 Dec; CodeRabbit on #670: shown to the game, it took over its
+ * own Wii Remote's number from the GameCube controller or Classic
+ * Controller playing as it). */
+int rtslot_classic_hidden(uint32_t playing, uint32_t present, uint32_t slot, int reads, int gamecube_form,
+                          int home_on);
 
 /* The Classic Controller's format matching `format`: a bare Wii Remote's or
  * a Nunchuk's as 6 to 8 (the same with the Classic Controller's data);
