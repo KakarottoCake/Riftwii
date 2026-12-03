@@ -337,67 +337,61 @@ uint32_t rtslot_classic_format(uint32_t format) {
     return RTSLOT_FORMAT_CLASSIC + format % 3u;
 }
 
-uint32_t rtslot_classic_ask(struct rtslot_wpad* s, uint32_t slot, uint32_t format, uint32_t interval, uint32_t now) {
-    const uint32_t classic = rtslot_classic_format(format);
-    if (slot >= RTSLOT_SLOTS || classic == RTSLOT_NO_FORMAT) return RTSLOT_NO_FORMAT;
-    if (s->asked[slot] != 0 && rtslot_elapsed(now, s->asked[slot]) < interval) return RTSLOT_NO_FORMAT;
-    s->asked[slot] = now | 1u;
-    return classic;
+
+/* Whether `format` is a Classic Controller's (6 to 8). */
+static int rtslot_is_classic(uint32_t format) {
+    return format >= RTSLOT_FORMAT_CLASSIC && format <= RTSLOT_FORMAT_KNOWN_LAST;
+}
+
+/* Whether the slot reports in a Classic Controller's format the game didn't
+ * have WPAD take for itself: RiftWii's, whoever's call set it. */
+static int rtslot_ours(const struct rtslot_wpad* s, uint32_t slot) {
+    return rtslot_is_classic(s->format[slot]) && s->format[slot] != s->game[slot];
 }
 
 uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format, int classic) {
     uint32_t mine;
     if (slot >= RTSLOT_SLOTS) return format;
-    s->asking[slot] = (uint8_t)format;
+    /* The bound is the smallest of the calls under way: an older smaller
+     * one may still be taken after this one (CodeRabbit on fork #30). A
+     * later device's (size unknown) gives way to a known one. */
+    if (s->pending[slot] == 0 || s->asking[slot] > RTSLOT_FORMAT_KNOWN_LAST ||
+        (format <= RTSLOT_FORMAT_KNOWN_LAST && format < s->asking[slot]))
+        s->asking[slot] = (uint8_t)format;
     if (s->pending[slot] < 0xFFu) ++s->pending[slot];
     mine = rtslot_classic_format(format);
     if (classic && mine != RTSLOT_NO_FORMAT) format = mine;
-    s->due &= ~(1u << slot);
     return format;
 }
 
 void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t game, uint32_t asked, int32_t result,
-                               int present, uint32_t now) {
-    const uint32_t bit = 1u << slot;
+                               uint32_t now) {
     if (slot >= RTSLOT_SLOTS) return;
     if (s->pending[slot] > 0) --s->pending[slot];
     if (result == 0) {
         s->format[slot] = (uint8_t)asked;
-        if (asked != game)
-            s->ours |= bit;
-        else
-            s->ours &= ~bit;
         s->game[slot] = (uint8_t)game;
         /* A Classic Controller's just taken: a KPAD sample from before the
          * switch doesn't undo it (rtslot_format_seen). */
-        if (asked >= RTSLOT_FORMAT_CLASSIC) s->asked[slot] = now | 1u;
-    } else if (present) {
-        s->due |= bit;
+        if (rtslot_is_classic(asked)) s->asked[slot] = now | 1u;
     }
     /* The last call under way has come back, taken or refused: the game's
      * reads are bounded by what WPAD took for it alone again (CodeRabbit
-     * CLI); while another is under way, its ask still bounds them. */
+     * CLI). */
     if (s->pending[slot] == 0) s->asking[slot] = s->game[slot];
 }
 
 void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask, int32_t result) {
-    const uint32_t bit = 1u << slot;
     if (slot >= RTSLOT_SLOTS) return;
-    if (result == 0) {
+    s->busy &= ~(1u << slot);
+    if (result == 0)
         s->format[slot] = (uint8_t)ask;
-        /* RiftWii's only where the game's own format is another: one the
-         * game took for itself stays the game's, so the way back leaves it
-         * (CodeRabbit CLI on #670). */
-        if (ask >= RTSLOT_FORMAT_CLASSIC && ask != s->game[slot])
-            s->ours |= bit;
-        else
-            s->ours &= ~bit;
-    } else if (ask >= RTSLOT_FORMAT_CLASSIC && !((s->ours & bit) && s->format[slot] >= RTSLOT_FORMAT_CLASSIC)) {
-        /* A Classic Controller's ask refused. Not the way back to a game's
-         * own Classic Controller format: RiftWii's is still there, so it
-         * is asked again (CodeRabbit CLI on #670). */
-        s->format[slot] = (uint8_t)((ask - RTSLOT_FORMAT_CLASSIC) % 3u);
-    }
+    else if (result == RTSLOT_WPAD_NO_CONTROLLER)
+        /* No Wii Remote there: nothing reports in a format of RiftWii's,
+         * and one put back reports in what the game asks for then. */
+        s->format[slot] = s->game[slot];
+    /* Refused (busy): the slot reports in what it did, and the next
+     * reconcile asks again. */
 }
 
 void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, uint32_t interval, uint32_t now) {
@@ -408,36 +402,35 @@ void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, u
     s->format[slot] = (uint8_t)format;
 }
 
-void rtslot_classic_found(struct rtslot_wpad* s, uint32_t slot, int on) {
-    if (slot >= RTSLOT_SLOTS) return;
-    if (on && rtslot_classic_format(s->format[slot]) != RTSLOT_NO_FORMAT) s->due |= 1u << slot;
-}
-
-void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot) {
-    const uint32_t bit = 1u << slot;
-    if (slot >= RTSLOT_SLOTS) return;
-    s->due &= ~bit;
-    s->format[slot] = 0;
-    s->ours &= ~bit;
-}
-
-uint32_t rtslot_due_format(struct rtslot_wpad* s, uint32_t slot, int may_ask, int way_back, uint32_t back,
-                           uint32_t interval, uint32_t now) {
-    const uint32_t bit = 1u << slot;
-    uint32_t ask = RTSLOT_NO_FORMAT;
+uint32_t rtslot_wanted_format(const struct rtslot_wpad* s, uint32_t slot, int classic) {
+    uint32_t game, mine;
     if (slot >= RTSLOT_SLOTS) return RTSLOT_NO_FORMAT;
-    if ((s->due & bit) && may_ask) {
-        ask = rtslot_classic_ask(s, slot, s->format[slot], interval, now);
-        /* Still due while only the interval holds it back (CodeRabbit on
-         * #670); not once asked, or when there's nothing to ask. */
-        if (ask != RTSLOT_NO_FORMAT || rtslot_classic_format(s->format[slot]) == RTSLOT_NO_FORMAT) s->due &= ~bit;
+    game = s->game[slot];
+    if (classic) {
+        /* The game's own with the Classic Controller's data: one of its own
+         * stays, and a later device's isn't changed. */
+        mine = rtslot_classic_format(game);
+        return mine != RTSLOT_NO_FORMAT ? mine : game;
     }
-    if (ask == RTSLOT_NO_FORMAT && way_back && (uint32_t)(s->format[slot] - RTSLOT_FORMAT_CLASSIC) < 3u &&
-        (s->ours & bit) && (s->asked[slot] == 0 || rtslot_elapsed(now, s->asked[slot]) >= interval)) {
-        ask = back <= RTSLOT_FORMAT_KNOWN_LAST ? back : 1u;
-        s->asked[slot] = now | 1u;
-    }
-    return ask;
+    /* No Classic Controller of RiftWii's there (none, taken off, or the
+     * game's own): a format of RiftWii's goes back to the game's; any other
+     * stays as it is. */
+    return rtslot_ours(s, slot) ? game : s->format[slot];
+}
+
+uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int hold, uint32_t interval,
+                          uint32_t now) {
+    const uint32_t bit = 1u << slot;
+    uint32_t want;
+    if (slot >= RTSLOT_SLOTS || hold) return RTSLOT_NO_FORMAT;
+    /* One call at a time on a slot: the game's, or RiftWii's own. */
+    if ((s->busy & bit) || s->pending[slot] != 0) return RTSLOT_NO_FORMAT;
+    want = rtslot_wanted_format(s, slot, classic);
+    if (want == RTSLOT_NO_FORMAT || want == s->format[slot]) return RTSLOT_NO_FORMAT;
+    if (s->asked[slot] != 0 && rtslot_elapsed(now, s->asked[slot]) < interval) return RTSLOT_NO_FORMAT;
+    s->asked[slot] = now | 1u;
+    s->busy |= bit;
+    return want;
 }
 
 enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present, int plays,
@@ -446,7 +439,7 @@ enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, in
     int ours;
     if (slot >= RTSLOT_SLOTS) return RTSLOT_READ_GAMES;
     if (empty) return RTSLOT_READ_EMPTY;
-    ours = ((s->ours >> slot) & 1u) && s->format[slot] >= RTSLOT_FORMAT_CLASSIC;
+    ours = rtslot_ours(s, slot);
     game = s->game[slot];
     asking = s->asking[slot];
     if (game > RTSLOT_FORMAT_KNOWN_LAST) game = asking;
@@ -459,7 +452,7 @@ enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, in
     return ours || (present && plays) ? RTSLOT_READ_AS_REMOTE : RTSLOT_READ_COPY;
 }
 
-int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden, int present) {
+int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden) {
     if (hidden) return 1;
-    return slot < RTSLOT_SLOTS && present && s->format[slot] >= RTSLOT_FORMAT_CLASSIC && ((s->ours >> slot) & 1u);
+    return slot < RTSLOT_SLOTS && rtslot_ours(s, slot);
 }
