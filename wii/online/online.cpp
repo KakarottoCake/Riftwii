@@ -216,8 +216,11 @@ SlowNet& TestSlowNet() {
 }
 
 // False (with the error a real timeout gives) when this download is one
-// that gets no answer; otherwise waits as long as the slow network would.
-bool TestSlowDownload(const std::string& host, std::size_t bytes, int timeout_ms, std::string& error) {
+// that gets no answer, or when the whole of it takes longer than exchange()
+// allows a whole answer (the timeout is for each read, not the download);
+// otherwise waits as long as the slow network would.
+bool TestSlowDownload(const std::string& host, std::size_t bytes, std::size_t max_bytes, int timeout_ms,
+                      std::string& error) {
     SlowNet& slow = TestSlowNet();
     if (!slow.on) return true;
     const unsigned number = ++slow.downloads;
@@ -226,10 +229,18 @@ bool TestSlowDownload(const std::string& host, std::size_t bytes, int timeout_ms
                         number <= slow.outage_after + slow.outage_count;
     std::uint64_t wait_ms = slow.latency_ms;
     if (slow.rate_kbps != 0) wait_ms += static_cast<std::uint64_t>(bytes) * 1000u / (slow.rate_kbps * 1024u);
-    const bool too_slow = timeout_ms > 0 && wait_ms > static_cast<std::uint64_t>(timeout_ms);
-    if (stalled || outage || too_slow) {
+    if (stalled || outage) {
         usleep(static_cast<useconds_t>(std::max(timeout_ms, 0)) * 1000u);
         error = host + " timed out (test: slow network, download " + std::to_string(number) + ")";
+        return false;
+    }
+    // exchange()'s budget for a whole answer, worded as its own error.
+    const std::uint64_t budget_ms =
+        std::max<std::uint64_t>(4ull * static_cast<std::uint64_t>(std::max(timeout_ms, 0)), max_bytes / 16u);
+    if (wait_ms > budget_ms) {
+        usleep(static_cast<useconds_t>(budget_ms) * 1000u);
+        error = host + " is answering too slowly; given up after " + std::to_string(budget_ms / 1000) +
+                " s (test: slow network, download " + std::to_string(number) + ")";
         return false;
     }
     usleep(static_cast<useconds_t>(wait_ms) * 1000u);
@@ -249,7 +260,7 @@ bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::strin
 #ifdef RIFTWII_TEST_BUILD
     if (HttpGetUnshaped(url, body, error, max_bytes, timeout_ms, progress, redirects)) {
         const std::size_t got = body.size();
-        if (TestSlowDownload(url.substr(0, url.find('/', 8)), got, timeout_ms, error)) return true;
+        if (TestSlowDownload(url.substr(0, url.find('/', 8)), got, max_bytes, timeout_ms, error)) return true;
         body.clear();
         return false;
     }
