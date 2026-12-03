@@ -385,7 +385,10 @@ void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask
     if (slot >= RTSLOT_SLOTS) return;
     if (result == 0) {
         s->format[slot] = (uint8_t)ask;
-        if (ask >= RTSLOT_FORMAT_CLASSIC)
+        /* RiftWii's only where the game's own format is another: one the
+         * game took for itself stays the game's, so the way back leaves it
+         * (CodeRabbit CLI on #670). */
+        if (ask >= RTSLOT_FORMAT_CLASSIC && ask != s->game[slot])
             s->ours |= bit;
         else
             s->ours &= ~bit;
@@ -428,7 +431,7 @@ uint32_t rtslot_due_format(struct rtslot_wpad* s, uint32_t slot, int may_ask, in
     }
     if (ask == RTSLOT_NO_FORMAT && way_back && (uint32_t)(s->format[slot] - RTSLOT_FORMAT_CLASSIC) < 3u &&
         (s->ours & bit) && (s->asked[slot] == 0 || rtslot_elapsed(now, s->asked[slot]) >= interval)) {
-        ask = back < RTSLOT_FORMAT_CLASSIC ? back : 1u;
+        ask = back <= RTSLOT_FORMAT_KNOWN_LAST ? back : 1u;
         s->asked[slot] = now | 1u;
     }
     return ask;

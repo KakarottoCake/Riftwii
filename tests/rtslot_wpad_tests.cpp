@@ -293,6 +293,20 @@ void TestOwnFormatResult() {
     rtslot_own_format_result(&s, 0, 2, 0);  // taken: the game's
     EXPECT_EQ(s.format[0], 2u);
     EXPECT_EQ(s.ours, 0u);
+    // A Classic Controller put back on where the game took a Classic
+    // Controller's 6 for itself: RiftWii's ask of the same 6 leaves it the
+    // game's, so no way back changes it (CodeRabbit CLI on #670).
+    rtslot_wpad g = fresh();
+    game_call(g, 0, 6, 1, 0, 1000);
+    EXPECT_EQ(g.game[0], 6u);
+    EXPECT_EQ(g.ours, 0u);
+    rtslot_classic_gone(&g, 0);
+    rtslot_classic_found(&g, 0, 1);
+    EXPECT_EQ(rtslot_due_format(&g, 0, 1, 0, 6, kInterval, 1000 + 2 * kInterval), 6u);
+    rtslot_own_format_result(&g, 0, 6, 0);
+    EXPECT_EQ(g.format[0], 6u);
+    EXPECT_EQ(g.ours, 0u);
+    EXPECT_EQ(rtslot_due_format(&g, 0, 0, 1, 6, kInterval, 1000 + 4 * kInterval), kNo);
 }
 
 // A bare format in a KPAD status within an interval of a Classic
@@ -355,7 +369,8 @@ void TestWayBack() {
     s.ours = 0x1u;
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10), 4u);
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10 + kInterval - 1), kNo);
-    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 7, kInterval, 10 + kInterval), 1u);
+    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 8, kInterval, 10 + kInterval), 8u);  // the game's own Classic
+    EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 10, kInterval, 10 + 2 * kInterval), 1u);  // a later device's
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 0, 4, kInterval, 10 + 3 * kInterval), kNo);  // still played for
     s.format[0] = 10;
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10 + 4 * kInterval), kNo);  // a later device's
