@@ -8265,7 +8265,10 @@ static int MenuSource(FrontendState& state)
 			if (cover3dGot == riftwii::wii::CoverFetch::Stored) g_covers3dRetrySeconds = 60;
 			// No answer: asked for again after the pause, not only after a restart.
 			if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer && !cover3dBusy) {
-				g_covers3dPassedOver.push_back(cover3dArrived);
+				// Once each, so the retry's log counts games, not failures.
+				if (std::find(g_covers3dPassedOver.begin(), g_covers3dPassedOver.end(), cover3dArrived) ==
+				    g_covers3dPassedOver.end())
+					g_covers3dPassedOver.push_back(cover3dArrived);
 				PlanCovers3dRetry();
 			} else if (cover3dStopped && !g_covers3dCardFailed) {
 				PlanCovers3dRetry();

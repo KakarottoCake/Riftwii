@@ -262,6 +262,8 @@ const u8* LoadIntoSlot(const std::string& key, PathOf path_of, bool* could_pass 
     bool damaged = false;
     if (victim->data) {
         const bool header_read = std::fread(header, 1, sizeof header, f) == sizeof header;
+        // A changed header in a later version makes every stored 3D cover
+        // look damaged: all are downloaded again, worth a line in its notes.
         if (header_read && !cover3d_header_valid(header)) damaged = true;
         else if (header_read) ok = std::fread(victim->data, 1, kCover3dPixelBytes, f) == kCover3dPixelBytes;
     }
