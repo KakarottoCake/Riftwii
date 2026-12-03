@@ -274,6 +274,10 @@ CodeHandler choose_code_handler(bool low_veneers) {
     return plain;
 }
 
+// Where install_cheats put the code list (0 before it has), for the run
+// of the handler before the game.
+std::uint32_t g_code_list_at = 0;
+
 // The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
 // the end of the game's video retrace handler. Leaves the game untouched
 // and says why when that cannot be done. With the WiiRD debugger and no
@@ -413,6 +417,7 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     if (chosen.debugger && g_extras.wiird_pause) *reinterpret_cast<volatile std::uint32_t*>(kDebuggerPauseFlag) = 1;
     std::memset(reinterpret_cast<void*>(list), 0, list_end - list);
     std::memcpy(reinterpret_cast<void*>(list), gct.data(), gct.size());
+    g_code_list_at = list;
     DCFlushRange(reinterpret_cast<void*>(kCodeHandlerAddress), kCodeListEnd - kCodeHandlerAddress);
     ICInvalidateRange(reinterpret_cast<void*>(kCodeHandlerAddress), kCodeListEnd - kCodeHandlerAddress);
     if (moved) {
@@ -493,8 +498,56 @@ bool codes_run_first(bool debugger_handler, bool start_file_pending) {
 // build's writes to the game's tables (Project+ resizes its heaps) are in
 // place before the game reads them at start. The handler returns to its
 // caller like the hooked function would.
+//
+// RiftWii's loader still runs from kLoaderStart to MEM1's end, memory
+// the game only fills later. A code build's codes write there (Project+
+// patches Brawl's modules, which load there once the game runs), and
+// those writes landed on the loader's own code: on Project+ the pad hook
+// lost its GameCube controllers when they hit code still to run. So for
+// this run only, every code that writes there is switched off by a goto
+// of its own length, and put back before the game starts; the game gets
+// it from its first frame, when the handler runs it again.
 void run_codes_before_game() {
+    std::vector<KeptOutCode> kept_out;
+    KeptOutScan scan;
+    if (g_code_list_at != 0 && !debug_off("prerunkeep"))
+        kept_out = codes_writing_into(g_extras.cheat_gct, kLoaderStart, kMem1End, &scan);
+    std::uint8_t* const list = reinterpret_cast<std::uint8_t*>(g_code_list_at);
+    // Each switched-off code's first line (two words), to put back.
+    std::vector<std::uint32_t> first_lines;
+    first_lines.reserve(2 * kept_out.size());
+    for (const KeptOutCode& code : kept_out) {
+        volatile std::uint32_t* const line = reinterpret_cast<volatile std::uint32_t*>(list + 8 * code.line);
+        first_lines.push_back(static_cast<std::uint32_t>(line[0]));
+        first_lines.push_back(static_cast<std::uint32_t>(line[1]));
+        line[0] = goto_over(code.lines);
+        line[1] = 0;
+    }
     reinterpret_cast<void (*)()>(kCodeHandlerEntry)();
+    // The codes' own first lines back. The handler reads the list
+    // through the data cache, so no flush is needed for it; the one below
+    // puts the list in memory with the rest.
+    for (std::size_t i = 0; i < kept_out.size(); ++i) {
+        volatile std::uint32_t* const line = reinterpret_cast<volatile std::uint32_t*>(list + 8 * kept_out[i].line);
+        line[0] = first_lines[2 * i];
+        line[1] = first_lines[2 * i + 1];
+    }
+    if (!kept_out.empty()) {
+        logf("Codes: %u code(s) left out of the run before the game: they write where RiftWii's loader still runs "
+             "(0x%08x up; the first at 0x%08x); the game gets them from its first frame\n",
+             static_cast<unsigned>(kept_out.size()), static_cast<unsigned>(kLoaderStart),
+             static_cast<unsigned>(kept_out.front().address));
+    }
+    if (scan.unknown != 0) {
+        logf("Codes: %u code(s) write through the game's pointers or their own instructions, so where can't be "
+             "told before they run; they ran as they are\n",
+             static_cast<unsigned>(scan.unknown));
+    }
+    if (!scan.complete && g_code_list_at != 0) {
+        logf("Codes: the check for writes into the loader stopped at line %u (code type %02X); the codes after it "
+             "ran as they are\n",
+             static_cast<unsigned>(scan.stopped_line), static_cast<unsigned>(scan.stopped_type));
+    }
     // Gecko's handler writes without flushing a cache. A code that
     // rewrites the game's instructions stayed in the data cache while the
     // game first ran the old ones from memory, and a function run every

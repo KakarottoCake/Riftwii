@@ -905,4 +905,136 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
     return switched_off;
 }
 
+std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan) {
+    std::vector<KeptOutCode> found;
+    if (scan != nullptr) *scan = KeptOutScan{};
+    if (!valid_gct(gct)) {
+        if (scan != nullptr) {
+            scan->valid = false;
+            scan->complete = false;
+        }
+        return found;
+    }
+    // Whether `bytes` written at `address` touch the kept-out range (64-bit,
+    // so nothing wraps round). An uncached address is the same memory as
+    // the cached one 0x40000000 below it.
+    const auto lands_in = [&](std::uint64_t address, std::uint64_t bytes) {
+        if (address >= 0xC0000000u) address -= 0x40000000u;
+        return address < keep_out_end && address + bytes > keep_out_start;
+    };
+    const std::size_t end = gct.size() - 8;
+    // The handler's base address, which the writes add to: 0x80000000
+    // until a 42 code sets another or an E0/E2 resets it. A base loaded
+    // from memory, added to, or set under a condition (the handler runs a
+    // 42 only while the condition holds) isn't known from the list.
+    std::uint32_t ba = 0x80000000u;
+    bool ba_known = true;
+    // Conditions still open: an E2 closes its count of them, an E0 all.
+    std::size_t open_conditions = 0;
+    std::size_t unknown = 0;
+    std::size_t at = 8;
+    while (at < end) {
+        const std::uint32_t first = get32(gct, at);
+        const std::uint32_t value = get32(gct, at + 4);
+        // Without the bit that adds 0x01000000 to the address.
+        const std::uint32_t type = gct[at] & 0xFEu;
+        std::size_t extra = 0;
+        const std::size_t lines_left = (end - at) / 8 - 1;
+        if (!lines_after(type, value, extra) || extra > lines_left) {
+            if (scan != nullptr) {
+                scan->complete = false;
+                scan->stopped_line = (at - 8) / 8 + 1;
+                scan->stopped_type = type;
+            }
+            break;
+        }
+        // A goto, always, forward over lines that never run: a code
+        // switch_off_slot_b_codes switched off on a Wii U. What it skips
+        // isn't codes (a C2's instructions), so it isn't walked.
+        if ((first & 0xFFFF8000u) == 0x66200000u && value == 0) {
+            const std::size_t skipped = first & 0x7FFFu;
+            if (skipped > lines_left) {
+                if (scan != nullptr) {
+                    scan->complete = false;
+                    scan->stopped_line = (at - 8) / 8 + 1;
+                    scan->stopped_type = type;
+                }
+                break;
+            }
+            at += (1 + skipped) * 8;
+            continue;
+        }
+        // The handler keeps only the base's top seven bits for a write
+        // (codehandleronly.s: rlwinm r12,r6,0,0,6).
+        const std::uint64_t address = std::uint64_t(ba & 0xFE000000u) + (first & 0x01FFFFFFu);
+        // How many bytes this code writes at `address`, when it writes on
+        // the base address; 0 when it writes nothing there.
+        std::uint64_t bytes = 0;
+        bool writes_elsewhere = false;  // through the pointer, a register or its own instructions
+        if (type == 0x00) {
+            bytes = (value >> 16) + 1u;  // a byte, (value >> 16) + 1 times
+        } else if (type == 0x02) {
+            bytes = 2u * ((value >> 16) + 1u);  // a halfword, (value >> 16) + 1 times
+        } else if (type == 0x04 || type == 0xC2 || type == 0xC6) {
+            bytes = 4;  // a word, a C2's branch to its instructions or a C6 branch
+        } else if (type == 0x06) {
+            bytes = value;  // a string of `value` bytes
+        } else if (type == 0x08) {
+            // A serial write: the second line is TNNNZZZZ (T the size: 0
+            // byte, 1 halfword, 2 word; NNN more writes; ZZZZ apart).
+            const std::uint32_t second = get32(gct, at + 8);
+            const std::uint32_t size = 1u << std::min<std::uint32_t>(second >> 28, 2);
+            const std::uint64_t more = (second >> 16) & 0xFFFu;
+            bytes = more * (second & 0xFFFFu) + size;
+        } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || type == 0x44 || type == 0x4C ||
+                   type == 0x84 || type == 0x8A || type == 0x8C) {
+            // Through the pointer (po writes), its own instructions (C0),
+            // storing the base or pointer (44, 4C), a Gecko register (84)
+            // or a copy between addresses the registers hold (8A, 8C).
+            writes_elsewhere = true;
+        } else if (type == 0x42 && (first & 0x00111000u) == 0 && open_conditions == 0) {
+            // The base set to the address in the list: no flag to add the
+            // base (0x00010000) or a Gecko register (0x00001000) to it, or to
+            // add the result to the base (0x00100000).
+            ba = value;
+            ba_known = true;
+        } else if (type == 0x40 || type == 0x42 || type == 0x46) {
+            ba_known = false;  // loaded from memory, added to, under a condition, or the code's own address
+        } else if (type == 0xE0 || type == 0xE2) {
+            // The end of conditions (an E2 ends its last byte's count of
+            // them); a nonzero top half resets the base.
+            const std::size_t ended = type == 0xE0 ? open_conditions : (first & 0xFFu);
+            open_conditions -= std::min(open_conditions, ended);
+            if ((value >> 16) != 0) {
+                ba = value & 0xFFFF0000u;
+                ba_known = true;
+            }
+        } else if ((type >= 0x20 && type <= 0x3E) || (type >= 0xA0 && type <= 0xAE) || type == 0xCE) {
+            // A condition (on the base or the pointer, the Gecko registers
+            // or an address range). With its address's lowest bit set it
+            // ends the one before it first.
+            if ((first & 1u) != 0 && open_conditions != 0) --open_conditions;
+            ++open_conditions;
+        }
+        if (bytes != 0 && !ba_known) writes_elsewhere = true;
+        if (writes_elsewhere) {
+            ++unknown;
+        } else if (bytes != 0 && lands_in(address, bytes)) {
+            if (extra > kMaxGotoLines) {
+                ++unknown;  // too long for one goto; left as it is
+            } else {
+                KeptOutCode code;
+                code.line = (at - 8) / 8 + 1;
+                code.lines = static_cast<std::uint32_t>(extra);
+                code.address = static_cast<std::uint32_t>(address);
+                found.push_back(code);
+            }
+        }
+        at += (1 + extra) * 8;
+    }
+    if (scan != nullptr) scan->unknown = unknown;
+    return found;
+}
+
 }  // namespace riftwii

@@ -562,6 +562,123 @@ void test_slot_b_codes() {
     EXPECT_TRUE(scan.valid);
 }
 
+void test_codes_writing_into() {
+    // The loader's range, as run_codes_before_game keeps it.
+    const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
+    KeptOutScan scan;
+    const auto into = [&](const Bytes& list) { return codes_writing_into(list, lo, hi, &scan); };
+
+    // Project+'s kind: a word, a C2 hook and a string written into Brawl's
+    // modules (the loader's memory until the game runs), between codes for
+    // the game's own memory, which stay.
+    const Bytes mixed = gct({0x04001000, 0x00000001,                          // line 1: low memory, stays
+                             0x04A1A5B0, 0x60000000,                          // line 2: a word in the loader
+                             0xC2AA9D60, 0x00000002, 0x38600001, 0x60000000,  // line 3: a hook, two lines after
+                             0x60000000, 0x00000000,
+                             0x06B29ADC, 0x0000000C, 0x11223344, 0x55667788,  // line 6: a 12-byte string
+                             0x99AABBCC, 0x00000000,
+                             0xC2001CE0, 0x00000001, 0x60000000, 0x00000000});  // line 9: a hook in the game, stays
+    std::vector<KeptOutCode> found = into(mixed);
+    EXPECT_EQ(found.size(), 3u);
+    if (found.size() == 3) {
+        EXPECT_EQ(found[0].line, 2u);
+        EXPECT_EQ(found[0].lines, 0u);
+        EXPECT_EQ(found[0].address, 0x80A1A5B0u);
+        EXPECT_EQ(found[1].line, 3u);
+        EXPECT_EQ(found[1].lines, 2u);
+        EXPECT_EQ(found[1].address, 0x80AA9D60u);
+        EXPECT_EQ(found[2].line, 6u);
+        EXPECT_EQ(found[2].lines, 2u);
+    }
+    EXPECT_TRUE(scan.valid);
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.unknown, 0u);
+
+    // Switched off with gotos of their own length, the list walks the same:
+    // the line after each lands where it did, and nothing is left to find.
+    Bytes off = mixed;
+    for (const KeptOutCode& code : found) {
+        const std::size_t at = 8 * code.line;
+        const std::uint32_t line = goto_over(code.lines);
+        for (int i = 0; i < 4; ++i) off[at + i] = static_cast<std::uint8_t>(line >> (24 - 8 * i));
+        for (int i = 4; i < 8; ++i) off[at + i] = 0;
+    }
+    EXPECT_EQ(get(off, 16), 0x66200000u);
+    EXPECT_EQ(get(off, 24), 0x66200002u);
+    EXPECT_EQ(into(off).size(), 0u);
+    EXPECT_TRUE(scan.complete);
+
+    // Bytes and halfwords repeated into it, a serial write stepping into
+    // it, a C6 branch written there, and the uncached address.
+    EXPECT_EQ(into(gct({0x009FFFFE, 0x00040011})).size(), 1u);
+    EXPECT_EQ(into(gct({0x029FFFFC, 0x00010011})).size(), 0u);  // two halfwords, up to the loader
+    EXPECT_EQ(into(gct({0x029FFFFC, 0x00020011})).size(), 1u);  // a third reaches it
+    EXPECT_EQ(into(gct({0x089FFF00, 0x00000001, 0x20010080, 0x00000000})).size(), 0u);  // ends at 0x809FFF84
+    EXPECT_EQ(into(gct({0x089FFF00, 0x00000001, 0x20020080, 0x00000000})).size(), 1u);  // its third word reaches it
+    EXPECT_EQ(into(gct({0xC6A00000, 0x80001000})).size(), 1u);
+    EXPECT_EQ(into(gct({0xE0000000, 0xC0000000, 0x04A00000, 0x00000001})).size(), 1u);
+    // A word right below it, and MEM2 or the hardware, stay.
+    EXPECT_EQ(into(gct({0x049FFFFC, 0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0xE0000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0xE0000000, 0xCC000000, 0x04006814, 0x00000001})).size(), 0u);
+
+    // The base: set by a 42 code to an address in the list (kept to its top
+    // seven bits), then reset by E0. One loaded from memory makes the
+    // writes after it unknown until then.
+    EXPECT_EQ(into(gct({0x42000000, 0x80000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0xE0000000, 0x80008000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // A 42 that adds a Gecko register, or one under a condition (the
+    // handler runs it only while the condition holds): unknown. Once an E0
+    // has ended the condition, a 42 sets it again.
+    EXPECT_EQ(into(gct({0x42001001, 0x80000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x80000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE0000000, 0x00000000, 0x42000000, 0x80000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // An E2 ends only its count of conditions: one of two still open.
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x20001004, 0x00000001, 0xE2000001, 0x00000000, 0x42000000,
+                        0x80000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+
+    // Writes the list alone can't place: through the pointer, by a C0's
+    // instructions, by a Gecko register or a copy. Counted, not switched off.
+    EXPECT_EQ(into(gct({0x14A00000, 0x00000001, 0xC0000000, 0x00000001, 0x4E800020, 0x00000000,
+                        0x84200000, 0x80A00000, 0x8A001000, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 4u);
+    // Conditions only read: nothing to count.
+    EXPECT_EQ(into(gct({0x20A00000, 0x00000001, 0xE2000001, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+
+    // A code switched off on a Wii U (slot B) is a goto over lines that
+    // aren't codes: skipped, not read as codes.
+    EXPECT_EQ(into(gct({0x66200002, 0x00000000, 0x04A00000, 0x00000001, 0x60000000, 0x00000000,
+                        0x04A00004, 0x00000001})).size(), 1u);
+    EXPECT_TRUE(scan.complete);
+
+    // A type it can't size stops the walk, saying where; what came before
+    // is still found.
+    EXPECT_EQ(into(gct({0x04A00000, 0x00000001, 0xF6000001, 0x80008180, 0x04A00004, 0x00000001})).size(), 1u);
+    EXPECT_FALSE(scan.complete);
+    EXPECT_EQ(scan.stopped_line, 2u);
+    EXPECT_EQ(scan.stopped_type, 0xF6u);
+    // A string running past the list's end stops it too.
+    EXPECT_EQ(into(gct({0x06A00000, 0x00000100, 0x11223344, 0x55667788})).size(), 0u);
+    EXPECT_FALSE(scan.complete);
+    // Not a list: nothing looked at.
+    EXPECT_EQ(into(Bytes{0x00, 0xD0, 0xC0, 0xDE}).size(), 0u);
+    EXPECT_FALSE(scan.valid);
+    EXPECT_FALSE(scan.complete);
+    // An empty list: nothing to find.
+    EXPECT_EQ(into(gct({})).size(), 0u);
+    EXPECT_TRUE(scan.complete);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "usage: codebuild_tests <source tree>" << std::endl;
@@ -576,6 +693,7 @@ int main(int argc, char** argv) {
     test_join();
     test_runs_before_start();
     test_slot_b_codes();
+    test_codes_writing_into();
     test_model();
     if (g_failures == 0) std::cout << "codebuild tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
