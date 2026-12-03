@@ -435,6 +435,15 @@ void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, u
     s->format[slot] = (uint8_t)format;
 }
 
+void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot) {
+    if (slot >= RTSLOT_SLOTS || !rtslot_ours(s, slot)) return;
+    /* Put back on, it may come back in WPAD's first format, and a read
+     * through WPADRead never shows the format: not known, so the next poll
+     * asks for what the slot should be either way (the game's back, or the
+     * Classic Controller's again). */
+    s->format[slot] = RTSLOT_FORMAT_UNKNOWN;
+}
+
 uint32_t rtslot_wanted_format(const struct rtslot_wpad* s, uint32_t slot, int classic) {
     uint32_t game, mine;
     if (slot >= RTSLOT_SLOTS) return RTSLOT_NO_FORMAT;

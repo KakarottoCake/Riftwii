@@ -116,6 +116,35 @@ void TestGameFormatResult() {
     EXPECT_EQ(s.format[0], 7u);
     EXPECT_EQ(s.game[0], 7u);
     EXPECT_EQ(s.pending[0], 0u);
+    // A bare call of the game's refused under a Classic Controller: the
+    // slot still has the bare one, and the next poll asks for the Classic
+    // Controller's.
+    rtslot_wpad r = fresh();
+    game_call(r, 0, 1, 0, 0, 10);
+    game_call(r, 0, 2, 1, -2, 20);
+    EXPECT_EQ(r.format[0], 1u);
+    EXPECT_EQ(poll(r, 0, 1, 0, 30), 7u);
+}
+
+// Taken off, a Classic Controller's format of RiftWii's is no longer known:
+// the next poll gives the game's back, or, put back on first, asks for the
+// Classic Controller's again (a read through WPADRead never shows the
+// format, and WPAD may have gone back to its first; CodeRabbit CLI). The
+// game's own Classic Controller format stays known.
+void TestClassicGone() {
+    rtslot_wpad s = fresh();
+    game_call(s, 0, 0, 1, 0, 10);  // 6 for the game's 0
+    rtslot_classic_gone(&s, 0);
+    EXPECT_EQ(s.format[0], RTSLOT_FORMAT_UNKNOWN);
+    EXPECT_EQ(poll(s, 0, 1, 0, 10 + kInterval), 6u);  // put back on before any poll
+    rtslot_classic_gone(&s, 0);
+    EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 0u);  // or not
+    EXPECT_EQ(s.format[0], 0u);
+    rtslot_wpad g = fresh();
+    game_call(g, 0, 7, 1, 0, 10);  // the game's own 7
+    rtslot_classic_gone(&g, 0);
+    EXPECT_EQ(g.format[0], 7u);
+    rtslot_classic_gone(&g, 4);  // past the four slots
 }
 
 // The game's WPADRead copy is bounded by the smaller of the format WPAD last
@@ -488,6 +517,7 @@ int main() {
     TestHoldsForHomeMenu();
     TestGameFormatBack();
     TestNoController();
+    TestClassicGone();
     TestOvertakenAsk();
     TestKeepsRead();
     if (g_failures) {
