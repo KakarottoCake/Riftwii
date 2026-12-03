@@ -397,9 +397,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
 bool install_pad_hook(PadHook& hook, std::string& why);
 
 // After the codes' run before the game starts (run_codes_before_game), which
-// comes after install_pad_hook's checks. A code that changed a MEM2 set-up
-// the hooks rely on gets it back as installed, or the game's first hooked
-// call would fault (CodeRabbit on fork #28). A code that changed the pad
+// comes after install_pad_hook's checks. While the hooks stay, a code that
+// changed a MEM2 set-up they rely on gets it back as installed, or the
+// game's first hooked call would fault (CodeRabbit on fork #28). A code that changed the pad
 // code's memory (its code, state or veneers) or the game's arena bounds so
 // its heap takes that memory has the hooks taken out again, each function's
 // first instruction put back, so the game runs as if the adapter were off
