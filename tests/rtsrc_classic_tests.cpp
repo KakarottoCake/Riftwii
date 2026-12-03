@@ -483,6 +483,18 @@ void TestRawAsKpadReadsIt() {
     Encoded(Report(0, 352, 352), pad);
     EXPECT_EQ(static_cast<int8_t>(pad[2]), 54);
     EXPECT_EQ(static_cast<int8_t>(pad[3]), 54);
+    // Just past full with a step to the side, 308 and 61 (256 and 1), is
+    // kept inside the circle too, and full alone stays full (CodeRabbit on
+    // #680: the root rounded down had left it outside).
+    {
+        rtsrc_sample edge{};
+        std::uint32_t edge_hold = 0;
+        ASSERT_EQ(rtsrc_classic_raw(Report(0, 308, 61).b, &edge, &edge_hold), 1);
+        EXPECT_TRUE(edge.axes[0] * edge.axes[0] + edge.axes[1] * edge.axes[1] <= RTHOME_AXIS_FULL * RTHOME_AXIS_FULL);
+        ASSERT_EQ(rtsrc_classic_raw(Report(0, 308, 0).b, &edge, &edge_hold), 1);
+        EXPECT_EQ(edge.axes[0], RTHOME_AXIS_FULL);
+        EXPECT_EQ(edge.axes[1], 0);
+    }
     // The analog triggers: 248 full (180), 128 at 118, 64 at 41, 20 at rest.
     const struct {
         int raw, byte;
