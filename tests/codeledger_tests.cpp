@@ -70,7 +70,8 @@ static void test_revert() {
     CodeLedger ledger;
     Memory memory;
     memory.words[kPadRead] = branch(kPadRead, kPadJump);
-    EXPECT_EQ(ledger.add_hook(CodeOwner::Pad, kPadRead, kPadReadFirst, branch(kPadRead, kPadJump)), 0);
+    const int added = ledger.add_hook(CodeOwner::Pad, kPadRead, kPadReadFirst, branch(kPadRead, kPadJump));
+    EXPECT_EQ(added, 0);
     const CodeSettled settled = settle_after_codes(ledger, memory, kPadOut);
     EXPECT_EQ(memory.read(kPadRead), kPadReadFirst);
     EXPECT_EQ(settled.reverted, 1u);
@@ -273,9 +274,12 @@ static void test_chain_relative_original() {
 
 static void test_full() {
     CodeLedger ledger;
-    for (unsigned n = 0; n < CodeLedger::kMaxHooks; ++n)
-        EXPECT_EQ(ledger.add_hook(CodeOwner::Pad, 0x80100000u + 4 * n, 0, 1), static_cast<int>(n));
-    EXPECT_EQ(ledger.add_hook(CodeOwner::Pad, 0x80200000u, 0, 1), -1);
+    for (unsigned n = 0; n < CodeLedger::kMaxHooks; ++n) {
+        const int added = ledger.add_hook(CodeOwner::Pad, 0x80100000u + 4 * n, 0, 1);  // once: EXPECT_EQ repeats its operands
+        EXPECT_EQ(added, static_cast<int>(n));
+    }
+    const int refused = ledger.add_hook(CodeOwner::Pad, 0x80200000u, 0, 1);
+    EXPECT_EQ(refused, -1);
     EXPECT_EQ(ledger.find(CodeOwner::Pad, 0x80100008u), 2);
     EXPECT_EQ(ledger.find(CodeOwner::Crashes, 0x80100008u), -1);
 }

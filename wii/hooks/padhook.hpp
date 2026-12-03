@@ -38,8 +38,9 @@
 // while planning, a set-up in a shape this doesn't know, or a pack's patch
 // on one, keeps the blob in MEM1 (at MEM2's top, which has no MEM1 to fall
 // back to, the adapter goes off instead where it would need the rewrite).
-// Found changed at install, after the patches and codes have run, a set-up
-// turns the adapter off: the blob is in MEM2 by then.
+// Found changed at install, once the patches and the cheats' list are in
+// (before the codes run, at the handover), a set-up turns the adapter off:
+// the blob is in MEM2 by then.
 //
 // A code build (Project+, PMEX Remix) sizes Brawl's heaps to all of MEM1
 // and reads its MEM2 data at fixed addresses from the arena's start, and a
