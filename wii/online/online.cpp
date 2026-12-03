@@ -169,10 +169,106 @@ bool write_file(const std::string& path, const std::vector<std::uint8_t>& bytes,
     return write_file(path, bytes.data(), bytes.size(), error);
 }
 
+#ifdef RIFTWII_TEST_BUILD
+// Test build only: sd:/riftwii/test_slow_net.txt makes HttpGet as slow as a
+// real Wii's Wi-Fi can be, which Dolphin (on the PC's network) never is.
+// One "name value" per line:
+//   rate_kbps 32       each answer takes its size at this many KiB a second
+//   latency_ms 1500    and this long on top, for the round trips
+//   stall_every 5      every 5th download gets no answer: it times out
+//   outage_after 8     after the 8th download, the next ...
+//   outage_count 4     ... 4 get no answer (the Wi-Fi drops for a while)
+// Applied after the real download, on the network's own thread, so the menu
+// keeps drawing as it does while a real slow download runs.
+struct SlowNet {
+    bool on = false;
+    unsigned rate_kbps = 0;
+    unsigned latency_ms = 0;
+    unsigned stall_every = 0;
+    unsigned outage_after = 0;
+    unsigned outage_count = 0;
+    unsigned downloads = 0;
+};
+
+SlowNet& TestSlowNet() {
+    static SlowNet slow;
+    static bool read = false;
+    if (read) return slow;
+    read = true;
+    FILE* f = std::fopen("sd:/riftwii/test_slow_net.txt", "r");
+    if (!f) return slow;
+    char name[32];
+    unsigned value = 0;
+    while (std::fscanf(f, "%31s %u", name, &value) == 2) {
+        const std::string key = name;
+        if (key == "rate_kbps") slow.rate_kbps = value;
+        else if (key == "latency_ms") slow.latency_ms = value;
+        else if (key == "stall_every") slow.stall_every = value;
+        else if (key == "outage_after") slow.outage_after = value;
+        else if (key == "outage_count") slow.outage_count = value;
+    }
+    std::fclose(f);
+    slow.on = true;
+    logf("Test: slow network: %u KiB/s, %u ms a download, every %u%s download gets no answer, %u get none after the %u%s\n",
+         slow.rate_kbps, slow.latency_ms, slow.stall_every, slow.stall_every ? "th" : " (never)", slow.outage_count,
+         slow.outage_after, slow.outage_after ? "th" : " (never)");
+    return slow;
+}
+
+// False (with the error a real timeout gives) when this download is one
+// that gets no answer, or when the whole of it takes longer than exchange()
+// allows a whole answer (the timeout is for each read, not the download);
+// otherwise waits as long as the slow network would.
+bool TestSlowDownload(bool got, const std::string& host, std::size_t bytes, std::size_t max_bytes, int timeout_ms,
+                      std::string& error) {
+    SlowNet& slow = TestSlowNet();
+    if (!slow.on) return got;
+    // Every download counts, one that really failed too, as the file says.
+    const unsigned number = ++slow.downloads;
+    if (!got) return false;
+    const bool stalled = slow.stall_every != 0 && number % slow.stall_every == 0;
+    const bool outage = slow.outage_after != 0 && number > slow.outage_after &&
+                        number <= slow.outage_after + slow.outage_count;
+    std::uint64_t wait_ms = slow.latency_ms;
+    if (slow.rate_kbps != 0) wait_ms += static_cast<std::uint64_t>(bytes) * 1000u / (slow.rate_kbps * 1024u);
+    if (stalled || outage) {
+        usleep(static_cast<useconds_t>(std::max(timeout_ms, 0)) * 1000u);
+        error = host + " timed out (test: slow network, download " + std::to_string(number) + ")";
+        return false;
+    }
+    // exchange()'s budget for a whole answer, worded as its own error.
+    const std::uint64_t budget_ms =
+        std::max<std::uint64_t>(4ull * static_cast<std::uint64_t>(std::max(timeout_ms, 0)), max_bytes / 16u);
+    if (wait_ms > budget_ms) {
+        usleep(static_cast<useconds_t>(budget_ms) * 1000u);
+        error = host + " is answering too slowly; given up after " + std::to_string(budget_ms / 1000) +
+                " s (test: slow network, download " + std::to_string(number) + ")";
+        return false;
+    }
+    usleep(static_cast<useconds_t>(wait_ms) * 1000u);
+    return true;
+}
+#endif
+
 }  // namespace
+
+#ifdef RIFTWII_TEST_BUILD
+bool HttpGetUnshaped(const std::string& url, std::vector<std::uint8_t>& body, std::string& error, std::size_t max_bytes,
+                     int timeout_ms, const HttpProgress& progress, HttpRedirects redirects);
+#endif
 
 bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::string& error, std::size_t max_bytes,
              int timeout_ms, const HttpProgress& progress, HttpRedirects redirects) {
+#ifdef RIFTWII_TEST_BUILD
+    const bool got = HttpGetUnshaped(url, body, error, max_bytes, timeout_ms, progress, redirects);
+    if (TestSlowDownload(got, url.substr(0, url.find('/', 8)), body.size(), max_bytes, timeout_ms, error)) return true;
+    body.clear();
+    return false;
+}
+
+bool HttpGetUnshaped(const std::string& url, std::vector<std::uint8_t>& body, std::string& error, std::size_t max_bytes,
+                     int timeout_ms, const HttpProgress& progress, HttpRedirects redirects) {
+#endif
     if (!NetStart(error)) return false;
     HttpUrl parsed;
     if (!parse_http_url(url, parsed, error)) return false;

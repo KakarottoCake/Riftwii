@@ -2061,6 +2061,16 @@ static riftwii::CoverDownloads g_boxRun("Shelf", "full cover");
 static std::set<std::string> g_covers3dChecked;
 static bool g_covers3dOff = false;
 static riftwii::CoverDownloads g_cover3dRun("3D covers", "3D cover");
+// The 3D covers are tried again after a pause instead of given up on for the
+// session: the downloads stopped after a few that got no answer (a slow
+// network, as the Wii's own Wi-Fi often is, or GameTDB not answering), and
+// the games passed over once. They waited for RiftWii to start again, and
+// the 3D covers view showed flat covers until then. Not after the card
+// refused to store one: the next would fail the same way.
+static u64 g_covers3dRetryAt = 0;  // gettime ticks; 0: nothing waits
+static unsigned g_covers3dRetrySeconds = 60;
+static std::vector<std::string> g_covers3dPassedOver;
+static bool g_covers3dCardFailed = false;
 // Settings leaves the retry for Home, where the picture queues are built.
 static bool g_retryMissingCovers = false;
 
@@ -2132,6 +2142,39 @@ static void ResetCoverDownloads()
 	g_covers3dOff = false;
 	g_covers3dChecked.clear();
 	g_cover3dRun.reset();
+	g_covers3dRetryAt = 0;
+	g_covers3dRetrySeconds = 60;
+	g_covers3dPassedOver.clear();
+	g_covers3dCardFailed = false;
+}
+
+// Plans the next try at the 3D covers that got no answer: a minute after
+// the first, twice as long after each one more, at most five minutes.
+static void PlanCovers3dRetry()
+{
+	if (g_covers3dRetryAt != 0) return;
+	g_covers3dRetryAt = gettime() + secs_to_ticks(g_covers3dRetrySeconds);
+	g_covers3dRetrySeconds = std::min(g_covers3dRetrySeconds * 2, 300u);
+}
+
+// The pause over: the passed-over games are asked for again and stopped
+// downloads start again.
+static void RetryCovers3dWhenDue()
+{
+	if (g_covers3dRetryAt == 0 || gettime() < g_covers3dRetryAt) return;
+	g_covers3dRetryAt = 0;
+	for (const std::string& id : g_covers3dPassedOver) g_covers3dChecked.erase(id);
+	const std::size_t games = g_covers3dPassedOver.size();
+	g_covers3dPassedOver.clear();
+	if (g_covers3dCardFailed) return;  // stopped for the session: the card can't store them
+	if (g_covers3dOff) {
+		g_covers3dOff = false;
+		g_cover3dRun.forgive_failures();
+		logf("3D covers: downloads start again after a pause; %u game(s) that got no answer are asked for again\n",
+			static_cast<unsigned>(games));
+	} else if (games > 0) {
+		logf("3D covers: %u game(s) that got no answer are asked for again\n", static_cast<unsigned>(games));
+	}
 }
 
 // The menu ran out of memory: restarted at a screen's next turn (below).
@@ -8216,8 +8259,24 @@ static int MenuSource(FrontendState& state)
 		riftwii::wii::CoverFetch cover3dGot = riftwii::wii::CoverFetch::NotFound;
 		if (riftwii::wii::TakeCover3dFetch(cover3dArrived, cover3dGot, cover3dError)) {
 			bool cover3dBusy = false;
-			if (CountPictureFetch(g_cover3dRun, cover3dGot, cover3dArrived, cover3dError, &cover3dBusy))
+			const bool cover3dStopped = CountPictureFetch(g_cover3dRun, cover3dGot, cover3dArrived, cover3dError, &cover3dBusy);
+			if (cover3dStopped) {
 				g_covers3dOff = true;
+				if (cover3dGot == riftwii::wii::CoverFetch::Failed) g_covers3dCardFailed = true;
+			}
+			// Any answer (a picture, or none for this game) shows the network works.
+			if (cover3dGot == riftwii::wii::CoverFetch::Stored || cover3dGot == riftwii::wii::CoverFetch::NotFound)
+				g_covers3dRetrySeconds = 60;
+			// No answer: asked for again after the pause, not only after a restart.
+			if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer && !cover3dBusy) {
+				// Once each, so the retry's log counts games, not failures.
+				if (std::find(g_covers3dPassedOver.begin(), g_covers3dPassedOver.end(), cover3dArrived) ==
+				    g_covers3dPassedOver.end())
+					g_covers3dPassedOver.push_back(cover3dArrived);
+				PlanCovers3dRetry();
+			} else if (cover3dStopped && !g_covers3dCardFailed) {
+				PlanCovers3dRetry();
+			}
 			// Not looked at yet again: picked once it is near the focus.
 			if (cover3dBusy) g_covers3dChecked.erase(cover3dArrived);
 			// A mod tile matched again while its 3D cover downloaded: looked
@@ -8294,6 +8353,33 @@ static int MenuSource(FrontendState& state)
 				break;
 			}
 		}
+		// The 3D covers view's pictures, the ones near the focus first (a game
+		// without one shows its flat cover meanwhile). Ahead of the flat covers'
+		// queue, not after it: in this view a 3D cover is what the ring shows,
+		// and with a large library on a slow network the flat covers of games
+		// far away kept the ones on screen flat for minutes. Their own count
+		// stops and restarts them, not the flat covers'.
+		RetryCovers3dWhenDue();
+		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && grid.Ring() && !g_covers3dOff && riftwii::wii::Settings().online &&
+		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
+		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
+			bool started = false;
+			// The games not looked at yet are asked about in one go.
+			riftwii::wii::ArtFolderLook look;
+			for (const int i : grid.ShelfWanted()) {
+				const GridItem& item = items[static_cast<std::size_t>(i)];
+				// A mod tile's own (#385), when GameTDB lists the mod, then
+				// the game's, which it shows without one.
+				for (const std::string& id : {CoverName(item), item.id}) {
+					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
+					// Not started (the network taken meanwhile): looked at again next time.
+					if (!riftwii::wii::StartCover3dFetch(id)) g_covers3dChecked.erase(id);
+					started = true;
+					break;
+				}
+				if (started) break;
+			}
+		}
 		// Not while the update check (or the scan) has the network.
 		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && !coverQueue.empty() && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
 		    riftwii::wii::CoverFetchGame().empty() && !DownloadsWaiting()) {
@@ -8359,27 +8445,6 @@ static int MenuSource(FrontendState& state)
 			if (!iconId.empty()) {
 				iconLoaded = LoadIcon(iconId);
 				if (!iconLoaded) g_bannerAbsent.insert(iconId);
-			}
-		}
-		// The 3D covers view's pictures once the covers are in (a game
-		// without one shows its cover meanwhile): the ones near the focus first.
-		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && grid.Ring() && !g_covers3dOff && !g_coversOff && riftwii::wii::Settings().online &&
-		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
-		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
-			bool started = false;
-			// The games not looked at yet are asked about in one go.
-			riftwii::wii::ArtFolderLook look;
-			for (const int i : grid.ShelfWanted()) {
-				const GridItem& item = items[static_cast<std::size_t>(i)];
-				// A mod tile's own (#385), when GameTDB lists the mod, then
-				// the game's, which it shows without one.
-				for (const std::string& id : {CoverName(item), item.id}) {
-					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
-					riftwii::wii::StartCover3dFetch(id);
-					started = true;
-					break;
-				}
-				if (started) break;
 			}
 		}
 		// The full covers once the covers are in, in every view with
@@ -8721,6 +8786,8 @@ static int MenuSource(FrontendState& state)
 		if (!arrived.empty()) grid.CoverArrived(arrived);
 		if (!boxArrived.empty()) grid.BoxArrived(boxArrived);
 		if (!cover3dArrived.empty()) grid.Cover3dArrived(cover3dArrived);
+		// Found by the ring's drawing, on the GUI thread: read while it is halted.
+		for (std::string damaged; riftwii::wii::TakeDamagedCover3d(damaged);) g_covers3dChecked.erase(damaged);
 		if (!coverNote.empty()) {
 			statusTxt.SetText(coverNote.c_str());
 			coverNoteShown = !g_coversOff && !g_emulatorCoversOff && !g_emulatorBannersOff;  // a failure stays up
