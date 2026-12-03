@@ -3192,33 +3192,38 @@ void note_pad_before_codes(PadKeep& keep) {
 
 bool keep_pad_after_codes(const PadKeep& keep) {
     if (!keep.active) return true;
-    // The windows never overlap: each holds one piece's DBAT writes, isync
-    // and IBAT writes, none of them another piece's DBATnL write
-    // (scan_mem2_code), so putting one back leaves the others' rewrites.
-    for (unsigned n = 0; n < keep.setup_count; ++n) {
-        const riftwii::Mem2CodeSite& site = keep.setups[n];
-        // The set-up as installed: the planned window with the rewrite over it.
-        std::uint32_t want[riftwii::Mem2CodeSite::kWindowWords];
-        for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) want[i] = site.window[i];
-        const unsigned first = (site.at - site.window_at) / 4;
-        for (unsigned i = 0; i < site.words && first + i < riftwii::Mem2CodeSite::kWindowWords; ++i)
-            want[first + i] = site.patched[i];
-        auto* now = reinterpret_cast<std::uint32_t*>(site.window_at);
-        bool same = true;
-        for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) same = same && now[i] == want[i];
-        if (same) continue;
-        store_words(site.window_at, want, riftwii::Mem2CodeSite::kWindowWords);
-        sync_code(site.window_at, riftwii::Mem2CodeSite::kWindowWords * 4);
-    }
-    // Judged against the memory and the bounds just before the codes: a
-    // bound only where a code changed it and it now gives the pad code's
-    // memory to the game's heap.
+    // Whether the hooks stay is decided first, judged against the memory and
+    // the bounds just before the codes: a bound only where a code changed it
+    // and it now gives the pad code's memory to the game's heap. What they
+    // need from the game's MEM2 set-ups is put back only if they stay; if
+    // they come out, a code's own change there is left as it made it
+    // (CodeRabbit on #670).
     std::uint32_t bounds[4];
     read_arena_bounds(bounds);
     const bool bounds_kept = (bounds[0] == keep.bounds[0] && bounds[1] == keep.bounds[1] &&
                               bounds[2] == keep.bounds[2] && bounds[3] == keep.bounds[3]) ||
                              arenas_clear(keep.spans, bounds);
-    if (pad_memory_sum(keep.spans, true) == keep.sum && bounds_kept) return true;
+    if (pad_memory_sum(keep.spans, true) == keep.sum && bounds_kept) {
+        // The windows never overlap: each holds one piece's DBAT writes,
+        // isync and IBAT writes, none of them another piece's DBATnL write
+        // (scan_mem2_code), so putting one back leaves the others' rewrites.
+        for (unsigned n = 0; n < keep.setup_count; ++n) {
+            const riftwii::Mem2CodeSite& site = keep.setups[n];
+            // The set-up as installed: the planned window with the rewrite over it.
+            std::uint32_t want[riftwii::Mem2CodeSite::kWindowWords];
+            for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) want[i] = site.window[i];
+            const unsigned first = (site.at - site.window_at) / 4;
+            for (unsigned i = 0; i < site.words && first + i < riftwii::Mem2CodeSite::kWindowWords; ++i)
+                want[first + i] = site.patched[i];
+            auto* now = reinterpret_cast<std::uint32_t*>(site.window_at);
+            bool same = true;
+            for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) same = same && now[i] == want[i];
+            if (same) continue;
+            store_words(site.window_at, want, riftwii::Mem2CodeSite::kWindowWords);
+            sync_code(site.window_at, riftwii::Mem2CodeSite::kWindowWords * 4);
+        }
+        return true;
+    }
     // A code wrote the pad code's memory, or the arena bounds so the game's
     // heap takes it: the hooks come out, each function's own first
     // instruction back, and the game runs as without the adapter. Only
