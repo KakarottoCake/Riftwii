@@ -45,6 +45,13 @@
 #define RTSHAPE_SHAKE_RAMP 6      /* the peak in ramp sixths */
 #define RTSHAPE_SHAKE_TOP 3u      /* counts held at each peak */
 #define RTSHAPE_SHAKE_SPEED 502   /* |(1.13, 1.13, 1.13)| g: one ramp step */
+/* A game's own layout can tune the shake (#658 step 5, part 3: struct
+ * rtshape's shake_burst and shake_peak): a burst plays shake_burst frames
+ * of swing per press, then rests RTSHAPE_BURST_REST_FRAMES frames before
+ * the next while the button stays held, each burst starting the other way
+ * round (de Blob refuses the same direction every time); the peak is
+ * shake_peak over RTHOME_AXIS_FULL instead of RTSHAPE_SHAKE_G. */
+#define RTSHAPE_BURST_REST_FRAMES 8u
 /* Full C-stick moves the pointer this much a sample (the screen is two
  * RTHOME_POINTER_FULL wide, so about a second across), and it stays inside
  * +-RTSHAPE_POINTER_EDGE, so the cursor never leaves the screen. */
@@ -157,6 +164,15 @@ struct rtshape {
     uint32_t contexts;
     const struct rtshape_context* context;
     uint32_t active[RTSHAPE_PORTS];
+    /* The layout's shake (part 3), loader-filled: shake_burst frames of
+     * swing per press (0: the held wave, as without a layout), the peak
+     * (0: RTSHAPE_SHAKE_G). Its speed is shake_flip's, set by the loader.
+     * Per slot: when the burst began (low bit set, 0: none playing), and
+     * which way the latest one started (one bit each). */
+    uint32_t shake_burst;
+    uint32_t shake_peak;
+    uint32_t burst_from[RTSHAPE_PORTS];
+    uint32_t shake_sign;
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,

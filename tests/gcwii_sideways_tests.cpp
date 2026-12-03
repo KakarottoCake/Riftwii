@@ -877,6 +877,61 @@ void TestPackContexts() {
     rtshape_test_memory = nullptr;
 }
 
+
+// The layout's shake (part 3): a burst of shake_burst frames per press that
+// plays out after a quick tap, comes again after the rest while held, each
+// one starting the other way, at the layout's peak; without options the
+// held wave as before.
+void TestShakeBurst() {
+    const std::uint32_t F = RTSHAPE_TICKS_PER_FRAME;
+    rtgcwii w = fresh();
+    const std::uint32_t plain[RTSHAPE_LAYOUT_BUTTONS] = {
+        kWrUp, kWrDown, kWrLeft, kWrRight, kWrMinus, RTSHAPE_LAYOUT_SHAKE, 0, 0, kWr2, kWr1, kWrA, kWrB, kWrPlus,
+    };
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) w.shape.layout[k] = plain[k];
+    w.shape.layout_on = 1;
+    w.shape.shake_burst = 10;
+    w.shape.shake_peak = 512;  // 2.0 g
+    Pads p;
+    rtshape_out f;
+    // A tap of two frames: the burst still plays its ten.
+    p.plug(0, kGcR);
+    rtgcwii_pads(&w, p.s, 1 * F);
+    rtgcwii_sideways(&w, 0, 1 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
+    const std::int32_t first_start = f.acc[0];
+    EXPECT_TRUE(first_start == 512 || first_start == -512);  // the peak, not 3.4 g
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 3 * F);
+    rtgcwii_sideways(&w, 0, 3 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // let go, still swinging
+    rtgcwii_pads(&w, p.s, 12 * F);
+    rtgcwii_sideways(&w, 0, 12 * F, &f);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // ten frames over: at rest
+    // Held: the next burst at once, starting the other way; held past it, a rest; then the next.
+    p.plug(0, kGcR);
+    rtgcwii_pads(&w, p.s, 20 * F);
+    rtgcwii_sideways(&w, 0, 20 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
+    EXPECT_EQ(f.acc[0], -first_start);
+    rtgcwii_pads(&w, p.s, 31 * F);
+    rtgcwii_sideways(&w, 0, 31 * F, &f);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // resting though held
+    rtgcwii_pads(&w, p.s, 39 * F);
+    rtgcwii_sideways(&w, 0, 39 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // 10 + 8 frames on: the next burst
+    EXPECT_EQ(f.acc[0], first_start);
+    // No options: the held wave, as without a layout (shakes as long as R is held, the usual peak).
+    rtgcwii h = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) h.shape.layout[k] = plain[k];
+    h.shape.layout_on = 1;
+    Pads q;
+    q.plug(0, kGcR);
+    for (std::uint32_t t = 1; t <= 60; t += 5) rtgcwii_pads(&h, q.s, t * F);
+    rtgcwii_sideways(&h, 0, 60 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
+}
+
 }  // namespace
 
 int main() {
@@ -894,6 +949,7 @@ int main() {
     TestClassicHomeMenuPointer();
     TestPackLayout();
     TestPackContexts();
+    TestShakeBurst();
     if (g_failures == 0) std::cout << "gcwii_sideways: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

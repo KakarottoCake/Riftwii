@@ -66,6 +66,63 @@ bool wii_button(const std::string& word, GcShape shape, std::uint32_t& out) {
     return look_up(kRemote, word, out);
 }
 
+// `shake` with its options (`burst 11 speed 8 strength 3.0`) into `layout`;
+// false with `why` for options it can't use. `word` starts with "shake ".
+bool shake_options(const std::string& word, GcLayout& layout, std::string& why) {
+    std::vector<std::string> parts;
+    std::size_t at = 5;
+    while (at < word.size()) {
+        while (at < word.size() && std::isspace(static_cast<unsigned char>(word[at]))) ++at;
+        std::size_t end = at;
+        while (end < word.size() && !std::isspace(static_cast<unsigned char>(word[end]))) ++end;
+        if (end > at) parts.push_back(word.substr(at, end - at));
+        at = end;
+    }
+    if (parts.size() % 2 != 0) {
+        why = "the shake's options come in pairs (`burst 11`, `speed 8`, `strength 3.0`)";
+        return false;
+    }
+    std::uint8_t burst = layout.shake_burst, hz = layout.shake_hz, tenths = layout.shake_tenths;
+    for (std::size_t k = 0; k < parts.size(); k += 2) {
+        const std::string& key = parts[k];
+        const std::string& value = parts[k + 1];
+        unsigned whole = 0, fraction = 0, digits = 0, fraction_digits = 0;
+        bool point = false, ok = !value.empty();
+        for (char c : value) {
+            if (c == '.' && !point) {
+                point = true;
+            } else if (std::isdigit(static_cast<unsigned char>(c))) {
+                if (point) {
+                    fraction = fraction * 10 + static_cast<unsigned>(c - '0');
+                    ++fraction_digits;
+                } else {
+                    whole = whole * 10 + static_cast<unsigned>(c - '0');
+                    ++digits;
+                }
+                if (whole > 1000 || fraction_digits > 1) ok = false;
+            } else {
+                ok = false;
+            }
+        }
+        if (digits == 0) ok = false;
+        if (key == "burst" && ok && !point && whole >= 1 && whole <= 120) {
+            burst = static_cast<std::uint8_t>(whole);
+        } else if (key == "speed" && ok && !point && whole >= 2 && whole <= 30) {
+            hz = static_cast<std::uint8_t>(whole);
+        } else if (key == "strength" && ok && whole * 10 + fraction >= 10 && whole * 10 + fraction <= 50) {
+            tenths = static_cast<std::uint8_t>(whole * 10 + fraction);
+        } else {
+            why = "\"" + key + " " + value + "\" isn't a shake option it can use (burst 1-120 frames, speed 2-30 Hz, "
+                  "strength 1.0-5.0 g)";
+            return false;
+        }
+    }
+    layout.shake_burst = burst;
+    layout.shake_hz = hz;
+    layout.shake_tenths = tenths;
+    return true;
+}
+
 const char* section_name(GcShape shape) {
     switch (shape) {
     case GcShape::Classic: return "classic";
@@ -506,6 +563,8 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
         std::uint32_t pressed = 0;
         bool usable = true;
         bool named_any = false;
+        // A line it skips leaves the shake's options as they were.
+        const std::uint8_t kept_burst = layout.shake_burst, kept_hz = layout.shake_hz, kept_tenths = layout.shake_tenths;
         std::size_t at = 0;
         while (usable && at <= rest.size()) {
             std::size_t comma = rest.find(',', at);
@@ -515,7 +574,15 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
             if (word.empty()) continue;  // a stray comma (`y = 1,`)
             named_any = true;
             std::uint32_t value = 0;
-            if (!wii_button(word, shape, value)) {
+            if (shape != GcShape::Classic && word.compare(0, 6, "shake ") == 0) {
+                // The shake with its options (part 3), for the whole layout.
+                std::string why;
+                if (!shake_options(word, layout, why)) {
+                    notes.push_back(where + why);
+                    usable = false;
+                }
+                value = kGcLayoutShake;
+            } else if (!wii_button(word, shape, value)) {
                 notes.push_back(where + "\"" + word + "\" isn't a button of the " + section_name(shape) + " form");
                 usable = false;
             }
@@ -525,7 +592,12 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
             notes.push_back(where + "no Wii button after `=` (write `none` for nothing)");
             usable = false;
         }
-        if (!usable) continue;
+        if (!usable) {
+            layout.shake_burst = kept_burst;
+            layout.shake_hz = kept_hz;
+            layout.shake_tenths = kept_tenths;
+            continue;
+        }
         if (context != nullptr) {
             context->buttons[bit] = pressed;
             context->named[bit] = true;

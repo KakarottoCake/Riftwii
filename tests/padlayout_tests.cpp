@@ -422,6 +422,36 @@ void TestFromFiles() {
     if (notes.size() == 1u) EXPECT_TRUE(notes[0].find("UTF-16") != std::string::npos);
 }
 
+
+// The shake's options (part 3): burst, speed, strength, for the whole
+// layout; mistakes noted with the line skipped and the options untouched.
+void TestShakeOptions() {
+    std::vector<std::string> notes;
+    riftwii::GcLayout l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\n[sideways]\nr = shake burst 11 strength 3.0\nx = shake speed 8\n", riftwii::GcShape::Sideways,
+        notes);
+    EXPECT_EQ(notes.size(), 0u);
+    EXPECT_EQ(static_cast<unsigned>(l.shake_burst), 11u);
+    EXPECT_EQ(static_cast<unsigned>(l.shake_hz), 8u);
+    EXPECT_EQ(static_cast<unsigned>(l.shake_tenths), 30u);
+    EXPECT_EQ(l.buttons[5], riftwii::kGcLayoutShake);
+    EXPECT_EQ(l.buttons[10], riftwii::kGcLayoutShake);
+    // `shake` alone: no options.
+    l = riftwii::parse_gc_layout("riftwii-layout 1\n[sideways]\nr = shake\n", riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(static_cast<unsigned>(l.shake_burst + l.shake_hz + l.shake_tenths), 0u);
+    // Mistakes: out of range, a lone key, a key it doesn't know, two decimals, a
+    // whole line skipped with a bad button after a good shake; the Classic form has no shake.
+    l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\n[sideways]\nr = shake burst 200\nr = shake burst\nr = shake wobble 3\n"
+        "r = shake strength 2.55\nr = shake burst 9, zz\n",
+        riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(notes.size(), 5u);
+    EXPECT_EQ(static_cast<unsigned>(l.shake_burst), 0u);  // nothing from the skipped lines
+    notes.clear();
+    (void)riftwii::parse_gc_layout("riftwii-layout 1\n[classic]\nr = shake burst 9\n", riftwii::GcShape::Classic, notes);
+    EXPECT_EQ(notes.size(), 1u);
+}
+
 }  // namespace
 
 int main() {
@@ -437,6 +467,7 @@ int main() {
     TestContextsPlayerOverPack();
     TestPlayerWrittenFiles();
     TestFromFiles();
+    TestShakeOptions();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

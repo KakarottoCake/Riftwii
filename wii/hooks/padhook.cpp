@@ -3571,6 +3571,14 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             }
             state->shape.contexts = n;
             state->shape.context = n != 0 ? layout_contexts : nullptr;
+            // The layout's shake (part 3): a burst per press, its peak, and
+            // its rhythm through shake_flip (RTSHAPE_SHAKE_FLIP counts a flip,
+            // RTSHAPE_SHAKE_PERIOD counts a whole swing).
+            state->shape.shake_burst = out.layout->shake_burst;
+            state->shape.shake_peak = out.layout->shake_tenths != 0 ? out.layout->shake_tenths * 256u / 10u : 0u;
+            if (out.layout->shake_hz != 0)
+                state->shape.shake_flip =
+                    RTSHAPE_SHAKE_FLIP * ((kBusClock / 4u) / (out.layout->shake_hz * RTSHAPE_SHAKE_PERIOD));
             state->shape.layout_on = 1u;
         }
         state->wpad_ext_table = out.wpad_ext_table;

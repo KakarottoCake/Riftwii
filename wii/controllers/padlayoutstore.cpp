@@ -97,6 +97,13 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
         sticks_swapped = gc_layout_sticks_swapped(layout, notes);
         for (const std::string& note : notes) logf("GameCube controller layout: %s (skipped)\n", note.c_str());
         if (sticks_swapped) logf("GameCube controller layout: the control stick and the C-stick trade jobs\n");
+        if (layout.shake_burst != 0 || layout.shake_hz != 0 || layout.shake_tenths != 0)
+            logf("GameCube controller layout: the shake plays %s%s at %u Hz, %u.%u g\n",
+                 layout.shake_burst != 0 ? std::to_string(layout.shake_burst).c_str() : "as long as it's held",
+                 layout.shake_burst != 0 ? " frames per press" : "",
+                 layout.shake_hz != 0 ? static_cast<unsigned>(layout.shake_hz) : 6u,
+                 (layout.shake_tenths != 0 ? layout.shake_tenths : 34u) / 10u,
+                 (layout.shake_tenths != 0 ? layout.shake_tenths : 34u) % 10u);
         notes.clear();
         contexts = gc_layout_launch_contexts(layout, notes);
         for (const std::string& note : notes) logf("GameCube controller layout: %s (skipped)\n", note.c_str());

@@ -40,6 +40,15 @@
 // Naming one stick's job gives the other stick the other job; both on one
 // job is skipped. Names aren't case-sensitive; `#` starts a comment.
 //
+// The shake's options (part 3), on any `shake`: `shake burst <frames>`
+// plays that much swing per press (1-120 frames; held, it comes again
+// after a short rest, each burst starting the other way round), `speed
+// <Hz>` sets its rhythm (2-30), `strength <g>` its peak (1.0-5.0, one
+// decimal). They belong to the whole layout: the last `shake` that gives
+// one wins. `shake` alone is the held wave, as without a layout:
+//
+//     r = shake burst 11 strength 3.0     # Fluidity: one jump per press
+//
 // Contexts (layouts by situation) and chords (a layout while a button is
 // held), one rule for both:
 //
@@ -121,6 +130,11 @@ struct GcLayout {
     // The contexts defined, in file order (the player's file adds to or
     // redefines the pack's by name). Only those `present` play.
     std::vector<GcContext> contexts;
+    // The shake's options for the whole layout (0: as without one): frames
+    // of swing per press, its rhythm in Hz, its peak in tenths of a g.
+    std::uint8_t shake_burst = 0;
+    std::uint8_t shake_hz = 0;
+    std::uint8_t shake_tenths = 0;
 };
 
 // A context's whole table for the launch: the plain section's buttons with
