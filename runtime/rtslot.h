@@ -326,8 +326,9 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
  * RiftWii's when a Classic Controller's other than the game's own format,
  * the game's when that or the way back.
  * Refused: a Classic Controller's ask notes its bare match (8 from 2), so
- * the next ask is the same one again; a refused way back leaves the Classic
- * Controller's noted, so it is asked again. */
+ * the next ask is the same one again; a refused way back (to a Classic
+ * Controller's format of the game's too) leaves RiftWii's noted, so it is
+ * asked again. */
 void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask, int32_t result);
 
 /* A KPAD status showed `slot` reporting in `format`: noted as the slot's,
