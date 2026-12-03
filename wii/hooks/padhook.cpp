@@ -3613,6 +3613,10 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     // clean-up after the codes' run: one a code puts its own hook over takes
     // these with it (riftwii/codeledger.hpp).
     const auto record_of = [&](const Site& s) { return site_record[&s - sites]; };
+    // The KPAD read's and WPADProbe's go in together (the stand-in's reads
+    // and the HOME Menu both take the pair; CodeRabbit CLI).
+    ledger.require(record_of(*home_sites[0]), record_of(*home_sites[1]));
+    ledger.require(record_of(*home_sites[1]), record_of(*home_sites[0]));
     // WPADRead's goes in only with WPADSetDataFormat's (CodeRabbit on #650).
     ledger.require(record_of(wread_site), record_of(format_site));
     // The HOME Menu's four go in together; its own two need the reads'.

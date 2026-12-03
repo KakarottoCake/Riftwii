@@ -143,11 +143,13 @@ CodeSettled settle_after_codes(const CodeLedger& ledger, CodeMemory& memory, con
         if (!relocate_word(hook.original, hook.function, live_at[k], word)) continue;
         memory.write(live_at[k], &word, 1);
         ++result.reverted;
-        // Back at the first word, the hook it sat over is live there again.
-        if (live_at[k] == hook.function && hook.covers >= 0) {
+        // What was written is the branch of the hook it sat over, re-encoded
+        // where it now lives: that hook is live there now, at the function's
+        // first word or in a third owner's replay (CodeRabbit CLI).
+        if (hook.covers >= 0) {
             const unsigned under = static_cast<unsigned>(hook.covers);
-            live_at[under] = ledger.hooks[under].function;
-            live_word[under] = ledger.hooks[under].installed;
+            live_at[under] = live_at[k];
+            live_word[under] = word;
         }
     }
     // The MEM2 mappings the pad's code runs from, as installed, only while
