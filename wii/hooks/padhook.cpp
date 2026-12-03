@@ -2785,9 +2785,18 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             why = std::string("no room for its code: ") + reason;
             close_pad_handles(out);
             return false;
-        } else {
-            // At MEM2's top as always (code builds, Resident Evil 4).
+        } else if (out.code_build) {
+            // A code build at MEM2's top as always: its codes have always
+            // run from MEM2, whatever the scan made of the game's set-up.
             logf("GameCube adapter: at MEM2's top as before, although %s\n", reason);
+        } else {
+            // A game sent to MEM2's top for clearing MEM1's top: only when
+            // its scan shows MEM2 runs its code (Resident Evil 4 does, in
+            // Dolphin on 2 Dec). Not knowing, MEM1 would be wiped and MEM2
+            // might not run the adapter's code: no place is safe.
+            why = std::string("no room for its code: the game clears the top of MEM1, and ") + reason;
+            close_pad_handles(out);
+            return false;
         }
     }
 
