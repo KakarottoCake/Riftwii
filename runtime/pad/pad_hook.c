@@ -2215,12 +2215,18 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
          * probe): its channel is hidden from this probe on, as the KPAD
          * read's recheck does, so the game isn't told of a Wii Remote there
          * now that it plays as another controller; the HOME Menu's stand-in
-         * answers below if it holds the channel (CodeRabbit on #680). */
+         * answers below if it holds the channel (CodeRabbit on #680). The
+         * slots are told it's empty too, as above, so the real Wii Remote
+         * this probe found doesn't keep the channel from the stand-in
+         * (CodeRabbit CLI). */
         if (result == 0 && !hidden) {
             msr = interrupts_off();
-            if (pad_classic_hidden(c, w, (uint32_t)chan) && !pad_classic_own_read(w)) {
-                result = PAD_WPAD_NO_CONTROLLER;
-                if (pad_in_ram(type)) *type = PAD_DEV_NONE;
+            if (pad_classic_hidden(c, w, (uint32_t)chan)) {
+                rtslot_probed(&w->slot, (uint32_t)chan, PAD_WPAD_NO_CONTROLLER);
+                if (!pad_classic_own_read(w)) {
+                    result = PAD_WPAD_NO_CONTROLLER;
+                    if (pad_in_ram(type)) *type = PAD_DEV_NONE;
+                }
             }
             interrupts_restore(msr);
         }
