@@ -254,6 +254,10 @@ int rtslot_quiet_due(struct rtslot* s, uint32_t now, uint32_t ticks_per_ms);
 
 /* WPAD's answer when no Wii Remote is on the slot. */
 #define RTSLOT_WPAD_NO_CONTROLLER (-1)
+/* What a slot reports in when that isn't known: taken as possibly a
+ * Classic Controller's of RiftWii's until WPAD takes a format there or a
+ * KPAD status shows one. */
+#define RTSLOT_FORMAT_UNKNOWN 0xFFu
 
 /* Each slot's data format is three facts, kept apart: what the slot reports
  * in now (what WPAD last took, or a KPAD status showed), the game's own
@@ -267,7 +271,7 @@ int rtslot_quiet_due(struct rtslot* s, uint32_t now, uint32_t ticks_per_ms);
  * gaps between them on #670). */
 struct rtslot_wpad {
     /* The format each slot reports in, as WPAD last took it or a KPAD status
-     * showed it (0, WPAD's first, at first). */
+     * showed it (0, WPAD's first, at first; RTSLOT_FORMAT_UNKNOWN). */
     uint8_t format[RTSLOT_SLOTS];
     /* The format WPAD last took for the game's own call on each slot (0
      * until it asks), and the smallest its calls under way asked for: two
@@ -277,8 +281,10 @@ struct rtslot_wpad {
     /* When RiftWii last asked on each slot, or a Classic Controller's format
      * was taken there (low bit set), 0: never. */
     uint32_t asked[RTSLOT_SLOTS];
-    /* Slots with RiftWii's own ask under way, one bit each. */
+    /* Slots with RiftWii's own ask under way, one bit each, and those where
+     * a call of the game's started while it was. */
     uint32_t busy;
+    uint32_t overtaken;
     /* The game's WPADSetDataFormat calls under way on each slot (started,
      * not yet come back). */
     uint8_t pending[RTSLOT_SLOTS];
@@ -323,9 +329,11 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
 
 /* RiftWii's own ask of `ask` on `slot` (through WPADSetDataFormat's
  * original, not the hooked entry; rtslot_reconcile) came back `result`.
- * Taken: the slot reports in it. No Wii Remote there: in nothing of
- * RiftWii's. Refused (busy): as before, and the next reconcile asks
- * again. */
+ * Taken: the slot reports in it, or, where a call of the game's started
+ * while it was under way, in whichever reached WPAD last (not known). No
+ * Wii Remote there: not known either (one put back on may report in any).
+ * Refused (busy): as before. A format not known is asked for again by the
+ * next reconcile, the game's reads bounded meanwhile. */
 void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask, int32_t result);
 
 /* A KPAD status showed `slot` reporting in `format`: noted as the slot's,
@@ -338,8 +346,9 @@ void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, u
  * number in the Wii Remote choices), the game's own with the Classic
  * Controller's data (rtslot_classic_format; one of its own, or a later
  * device's, as it is). Without, the game's own where the slot reports in a
- * format of RiftWii's (a Classic Controller taken off, or one with nowhere
- * to play: CodeRabbit on #670), else what it reports in now. */
+ * format of RiftWii's or one not known (a Classic Controller taken off, or
+ * one with nowhere to play: CodeRabbit on #670), else what it reports in
+ * now. */
 uint32_t rtslot_wanted_format(const struct rtslot_wpad* s, uint32_t slot, int classic);
 
 /* From the game's thread, interrupts off, each poll: the format to ask WPAD
@@ -370,8 +379,9 @@ enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, in
 
 /* In the Wii Remote choices, whether the game's WPADRead on `slot` is left
  * out (the stand-in's report goes there): where it's `hidden`, and where
- * the slot still reports in a Classic Controller's format of RiftWii's,
- * Classic Controller there or not, until the game's is back. */
+ * the slot still reports in a Classic Controller's format of RiftWii's (or
+ * one not known), Classic Controller there or not, until the game's is
+ * back. */
 int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden);
 
 #endif
