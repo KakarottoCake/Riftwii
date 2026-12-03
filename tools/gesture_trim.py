@@ -34,6 +34,8 @@ REMOTES = 4
 # Remote's own differs a little: say so).
 DEFAULT_CAL = ((512, 512, 512), (616, 616, 616))
 MAX_MOMENTS = 400  # riftwii/padlayout.hpp kGcGestureMoments
+RATE_MIN, RATE_MAX = 20, 1000  # kGcGestureRateMin, kGcGestureRateMax
+MAX_MILLISECONDS = 4000  # kGcGestureMilliseconds
 
 
 def calibration_from_bytes(c):
@@ -129,6 +131,9 @@ def main(argv=None):
     ap.add_argument("--end", type=float, default=None, help="the window's end, seconds from the first sample")
     ap.add_argument("--loop", action="store_true", help="the gesture plays again while its button is held")
     args = ap.parse_args(argv)
+    if not RATE_MIN <= args.rate <= RATE_MAX:
+        ap.error("--rate %d: a gesture's rate is %d-%d moments a second (riftwii/padlayout.hpp)" %
+                 (args.rate, RATE_MIN, RATE_MAX))
 
     data = open(args.recording, "rb").read()
     try:
@@ -169,6 +174,9 @@ def main(argv=None):
                  "or lower --rate)" % (end - start, len(moments), args.rate, MAX_MOMENTS))
     if len(moments) < 2:
         sys.exit("the window is too short for two moments")
+    if len(moments) * 1000 > MAX_MILLISECONDS * args.rate:
+        sys.exit("the window is %.2f s: a gesture is at most %d s long (shorten it with --start/--end)" %
+                 (end - start, MAX_MILLISECONDS // 1000))
     peak = max(moments, key=lambda v: math.sqrt(sum(c * c for c in v)))
     print("%s: Wii Remote %d, %d samples over %.2f s (about %.0f a second); the motion from %.3f s to %.3f s, "
           "%d moments at %d a second; peak %.2f g (%.2f, %.2f, %.2f)" %

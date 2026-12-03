@@ -232,6 +232,7 @@ GcLayout gc_layout_from_files(GcShape shape, const std::string* pack_text, const
 constexpr int kGcGestureVersion = 1;
 constexpr std::uint8_t kGcGestureRemote = 1, kGcGestureNunchuk = 2;
 constexpr unsigned kGcGestureMoments = 400;     // at most (2 s at 200 a second)
+constexpr unsigned kGcGestureMilliseconds = 4000;  // and at most 4 s long (a loop's rounds stay in the stand-in's 32-bit time)
 constexpr int kGcGestureMilliG = 5000;          // each value within +-5 g
 constexpr unsigned kGcGestureRateMin = 20, kGcGestureRateMax = 1000;
 struct GcGesture {

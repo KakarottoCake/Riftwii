@@ -736,6 +736,11 @@ bool parse_gc_gesture(const std::string& file_text, GcGesture& out, std::string&
         why = "fewer than two moments";
         return false;
     }
+    if (static_cast<unsigned long>(out.moments()) * 1000ul > static_cast<unsigned long>(kGcGestureMilliseconds) * out.rate) {
+        why = std::to_string(out.moments()) + " moments at " + std::to_string(out.rate) + " a second is longer than " +
+              std::to_string(kGcGestureMilliseconds / 1000) + " seconds";
+        return false;
+    }
     return true;
 }
 

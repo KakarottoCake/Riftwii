@@ -1054,6 +1054,34 @@ void TestGesturePlayer() {
     EXPECT_EQ(w.shape.gesture_play[0], 2u);
     rtgcwii_pads(&w, p.s, 53 * F);
     EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    // A press of B cuts the swing short: raw samples from before B began still
+    // get the swing's moments (CodeRabbit CLI).
+    {
+        rtgcwii c = fresh();
+        for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) c.shape.layout[k] = w.shape.layout[k];
+        c.shape.layout_on = 1;
+        c.shape.gestures = 2;
+        c.shape.gesture = table;
+        Pads cp;
+        cp.plug(0, 0);
+        rtgcwii_pads(&c, cp.s, 1 * F);
+        cp.plug(0, kGcA);
+        rtgcwii_pads(&c, cp.s, 10 * F);
+        cp.plug(0, kGcA | kGcB);
+        rtgcwii_pads(&c, cp.s, 14 * F);
+        EXPECT_EQ(c.shape.gesture_play[0], 2u);
+        EXPECT_EQ(rtshape_gesture_at(&c.shape, 0, 14 * F + F / 2, F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+        EXPECT_EQ(acc[0], 100);  // the swing's moment 1, 3.5 frames into it
+        // A loop held about 18 s: its start moves on, keeping enough rounds that a
+        // raw sample 7 frames back still gets a moment, not rest (CodeRabbit CLI).
+        const std::uint32_t long_after = 14 * F + 0x40000000u + 3u * F;
+        rtgcwii_pads(&c, cp.s, long_after - F);
+        rtgcwii_pads(&c, cp.s, long_after);
+        EXPECT_EQ(c.shape.gesture_play[0], 2u);
+        EXPECT_EQ(rtshape_gesture_at(&c.shape, 0, long_after, 7 * F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+        EXPECT_TRUE(acc[0] == 0 || acc[0] == 100);  // one of the loop's two moments
+        EXPECT_TRUE((long_after - (c.shape.gesture_from[0] & ~1u)) < 0x40000000u);  // moved on
+    }
     // Plugged in with A already held: no press (rtshape_arrived), so no gesture.
     rtgcwii h = fresh();
     for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) h.shape.layout[k] = w.shape.layout[k];

@@ -85,9 +85,10 @@
 #define RTSHAPE_GESTURE_NUNCHUK 2u
 #define RTSHAPE_GESTURE_LOOP 4u
 /* A gesture that ended stays this many frames for KPAD's raw samples from
- * before its end; a loop's start moves on by whole rounds once it's this
- * many ticks old (about 18 s); a moment within this of 1 g (over
- * RTHOME_AXIS_FULL) is still enough for KPAD's tilt reading. */
+ * before its end, and a long loop keeps at least this much of its past
+ * when its start moves on by whole rounds (once it's RTSHAPE_GESTURE_REBASE
+ * ticks old, about 18 s); a moment within RTSHAPE_GESTURE_STILL of 1 g
+ * (over RTHOME_AXIS_FULL) is still enough for KPAD's tilt reading. */
 #define RTSHAPE_GESTURE_KEPT_FRAMES 8u
 #define RTSHAPE_GESTURE_REBASE 0x40000000u
 #define RTSHAPE_GESTURE_STILL 51
@@ -212,8 +213,9 @@ struct rtshape {
      * it on by whole rounds), its moment at the latest sample, the GameCube
      * buttons held then (a press is a button held now and not then), how
      * many rounds it plays (a looping one held at a round's end plays
-     * another), and the one that just ended, for KPAD's raw samples from
-     * before its end (CodeRabbit CLI). In every build. */
+     * another), and the one before it (the one that ended, or the one a new
+     * press cut short) with its own start and rounds, for KPAD's raw samples
+     * from before then (CodeRabbit CLI). In every build. */
     uint32_t gestures;
     const struct rtshape_gesture* gesture;
     uint32_t gesture_play[RTSHAPE_PORTS];
@@ -222,6 +224,8 @@ struct rtshape {
     uint32_t gesture_down[RTSHAPE_PORTS];
     uint32_t gesture_rounds[RTSHAPE_PORTS];
     uint32_t gesture_ended[RTSHAPE_PORTS];
+    uint32_t gesture_ended_from[RTSHAPE_PORTS];
+    uint32_t gesture_ended_rounds[RTSHAPE_PORTS];
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,

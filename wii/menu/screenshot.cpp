@@ -147,12 +147,17 @@ bool SaveMotion(const char* from, const u8* bytes, std::size_t size) {
     mkdir(kMotionFolder, 0777);
     const std::string prefix = game_id.empty() ? "game" : game_id;
     std::string path;
-    for (unsigned n = 1; n < 10000; ++n) {
+    for (unsigned n = 1; n < 10000 && path.empty(); ++n) {
         char name[32];
         std::snprintf(name, sizeof(name), "%s-%04u.txt", prefix.c_str(), n);
-        path = std::string(kMotionFolder) + "/" + name;
+        const std::string candidate = std::string(kMotionFolder) + "/" + name;
         struct stat st;
-        if (stat(path.c_str(), &st) != 0) break;
+        if (stat(candidate.c_str(), &st) != 0) path = candidate;
+    }
+    if (path.empty()) {
+        // Every number taken: the recording stays on the NAND, nothing is overwritten (CodeRabbit CLI).
+        logf("Motion recording: %s has no free name left; kept for later\n", kMotionFolder);
+        return false;
     }
     FILE* f = std::fopen(path.c_str(), "wb");
     bool ok = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();

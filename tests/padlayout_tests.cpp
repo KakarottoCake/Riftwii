@@ -490,6 +490,7 @@ void TestGestureWords() {
 
 // The gesture file (part 4): its lines, its values in g x 1000 turned into the
 // stand-in's units, and every mistake skipping the whole file.
+#define ZERO10 "0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n0 0 0\n"
 void TestGestureFile() {
     riftwii::GcGesture g;
     std::string why;
@@ -523,6 +524,7 @@ void TestGestureFile() {
         "riftwii-gesture 1\ndevice remote\nrate 200\n1 2 3\n4 x 6\n",          // not a number
         "riftwii-gesture 1\ndevice remote\nrate 200\n1 2 3\nloop\n4 5 6\n",    // loop after a moment
         "riftwii-gesture 1\ndevice remote\nrate 200\n1 2 3\n",                 // one moment
+        "riftwii-gesture 1\ndevice remote\nrate 20\n" ZERO10 ZERO10 ZERO10 ZERO10 ZERO10 ZERO10 ZERO10 ZERO10 ZERO10,  // 90 at 20 a second: 4.5 s
         "\xFF\xFEr\0i\0",                                                       // UTF-16
     };
     for (const char* text : bad) {
