@@ -170,6 +170,7 @@ struct PadHook {
     struct Hooked {
         std::uint32_t at = 0;
         std::uint32_t original = 0;
+        std::uint32_t installed = 0;  // the branch written over it: taken back out only while it's still there
     };
     Hooked hooked[riftwii::kPadHookSites];
     unsigned hooked_count = 0;

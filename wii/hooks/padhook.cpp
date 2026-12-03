@@ -3205,8 +3205,12 @@ bool keep_pad_after_codes(const PadKeep& keep) {
     if (pad_memory_sum(keep.spans, true) == keep.sum && bounds_kept) return true;
     // A code wrote the pad code's memory, or the arena bounds so the game's
     // heap takes it: the hooks come out, each function's own first
-    // instruction back, and the game runs as without the adapter.
+    // instruction back, and the game runs as without the adapter. Only
+    // where the hook's branch is still there: a code that put its own hook
+    // on the same function keeps it (CodeRabbit on #670).
     for (unsigned n = 0; n < keep.hooked_count; ++n) {
+        const auto* site = reinterpret_cast<const std::uint32_t*>(keep.hooked[n].at);
+        if (*site != keep.hooked[n].installed) continue;
         store_words(keep.hooked[n].at, &keep.hooked[n].original, 1);
         sync_code(keep.hooked[n].at & ~31u, 32);
     }
@@ -3590,6 +3594,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         // The instruction the branch replaces, for keep_pad_after_codes.
         hook.hooked[hook.hooked_count].at = s.function;
         hook.hooked[hook.hooked_count].original = *reinterpret_cast<const std::uint32_t*>(s.function);
+        hook.hooked[hook.hooked_count].installed = branch;
         ++hook.hooked_count;
         store_words(s.function, &branch, 1);
         sync_code(s.function & ~31u, 32);

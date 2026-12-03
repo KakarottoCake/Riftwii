@@ -361,42 +361,109 @@ static void test_mem2_code_scan() {
     EXPECT_EQ(scan.odd_at, 0u);
 }
 
-// The set-ups that map MEM2 in pieces, word for word from the games' main.dol
-// (2 Dec 2026). In the 52 and 56 MB layouts BAT4 maps only MEM2's first 32 MB
-// and BAT6 and BAT7 the rest, MEM2's top included; rewriting IBAT4 alone left
-// Ghostbusters' MEM2 top data only (Dolphin: an instruction fault at the pad
-// code there, 0x935dc0dc).
+// The set-ups that map MEM2 in pieces, built here from the layout they
+// describe (the BAT values are the memory map: physical address, size,
+// cached or not), in the order the SDK writes them: Ghostbusters' 56 and 64
+// MB set-ups and Resident Evil 4's 52 MB one, read from those games on 2 Dec
+// 2026, come out the same. In the 52 and 56 MB layouts BAT4 maps only MEM2's
+// first 32 MB and BAT6 and BAT7 the rest, MEM2's top included; rewriting
+// IBAT4 alone left Ghostbusters' MEM2 top data only (Dolphin: an instruction
+// fault at the pad code there, 0x935dc0dc).
 namespace {
 
-// Ghostbusters: The Video Game (RGQE70), ConfigMEM2_56MB at 0x8038188c: data only.
-const std::vector<std::uint32_t> kGhostbusters56 = {
-    0x38E00000u, 0x3C801000u, 0x38840002u, 0x3C609000u, 0x386303FFu, 0x3CC01000u, 0x38C6002Au, 0x3CA0D000u,
-    0x38A507FFu, 0x4C00012Cu, 0x7CF88BA6u, 0x7C998BA6u, 0x7C788BA6u, 0x4C00012Cu, 0x7CF08BA6u, 0x7CF18BA6u,
-    0x4C00012Cu, 0x7CFA8BA6u, 0x7CDB8BA6u, 0x7CBA8BA6u, 0x4C00012Cu, 0x7CF28BA6u, 0x7CF38BA6u, 0x4C00012Cu,
-    0x3C801200u, 0x38840002u, 0x3C609200u, 0x386301FFu, 0x3CC01300u, 0x38C60002u, 0x3CA09300u, 0x38A500FFu,
-    0x4C00012Cu, 0x7CFC8BA6u, 0x7C9D8BA6u, 0x7C7C8BA6u, 0x4C00012Cu, 0x7CF48BA6u, 0x7CF58BA6u, 0x4C00012Cu,
-    0x7CFE8BA6u, 0x7CDF8BA6u, 0x7CBE8BA6u, 0x4C00012Cu, 0x7CF68BA6u, 0x7CF78BA6u, 0x4C00012Cu, 0x7C6000A6u,
-    0x60630030u, 0x7C7B03A6u, 0x7C6802A6u, 0x7C7A03A6u, 0x4C000064u};
-// Its ConfigMEM2_64MB at 0x80381960: BAT4 maps all of MEM2, BAT6 and BAT7 off.
-const std::vector<std::uint32_t> kGhostbusters64 = {
-    0x38E00000u, 0x3C801000u, 0x38840002u, 0x3C609000u, 0x386307FFu, 0x3CC01000u, 0x38C6002Au, 0x3CA0D000u,
-    0x38A507FFu, 0x4C00012Cu, 0x7CF88BA6u, 0x7C998BA6u, 0x7C788BA6u, 0x4C00012Cu, 0x7CF08BA6u, 0x7CF18BA6u,
-    0x4C00012Cu, 0x7CFA8BA6u, 0x7CDB8BA6u, 0x7CBA8BA6u, 0x4C00012Cu, 0x7CF28BA6u, 0x7CF38BA6u, 0x4C00012Cu,
-    0x7CF48BA6u, 0x7CF58BA6u, 0x4C00012Cu, 0x7CF68BA6u, 0x7CF78BA6u, 0x4C00012Cu, 0x7CFC8BA6u, 0x7CFD8BA6u,
-    0x4C00012Cu, 0x7CFE8BA6u, 0x7CFF8BA6u, 0x4C00012Cu, 0x7C6000A6u, 0x60630030u, 0x7C7B03A6u, 0x7C6802A6u,
-    0x7C7A03A6u, 0x4C000064u};
-// Resident Evil 4 (RB4E08), its 52 MB set-up at 0x8017c600: the older SDK,
-// every IBAT as its DBAT.
-const std::vector<std::uint32_t> kResidentEvil52 = {
-    0x38E00000u, 0x3C801000u, 0x38840002u, 0x3C609000u, 0x386303FFu, 0x3CC01000u, 0x38C6002Au, 0x3CA0D000u,
-    0x38A507FFu, 0x4C00012Cu, 0x7CF88BA6u, 0x7C998BA6u, 0x7C788BA6u, 0x4C00012Cu, 0x7CF08BA6u, 0x7C918BA6u,
-    0x7C708BA6u, 0x4C00012Cu, 0x7CFA8BA6u, 0x7CDB8BA6u, 0x7CBA8BA6u, 0x4C00012Cu, 0x7CF28BA6u, 0x7CF38BA6u,
-    0x4C00012Cu, 0x3C801200u, 0x38840002u, 0x3C609200u, 0x386301FFu, 0x3CC01300u, 0x38C60002u, 0x3CA09300u,
-    0x38A5007Fu, 0x4C00012Cu, 0x7CFC8BA6u, 0x7C9D8BA6u, 0x7C7C8BA6u, 0x4C00012Cu, 0x7CF48BA6u, 0x7C958BA6u,
-    0x7C748BA6u, 0x4C00012Cu, 0x7CFE8BA6u, 0x7CDF8BA6u, 0x7CBE8BA6u, 0x4C00012Cu, 0x7CF68BA6u, 0x7CD78BA6u,
-    0x7CB68BA6u, 0x4C00012Cu, 0x7C6000A6u, 0x60630030u, 0x7C7B03A6u, 0x7C6802A6u, 0x7C7A03A6u, 0x4C000064u};
+constexpr unsigned ibat_u(unsigned n) { return 560 + 2 * (n - 4); }
+constexpr unsigned ibat_l(unsigned n) { return ibat_u(n) + 1; }
+constexpr unsigned dbat_u(unsigned n) { return ibat_u(n) + 8; }
+constexpr unsigned dbat_l(unsigned n) { return ibat_l(n) + 8; }
+constexpr unsigned kZero = 7;  // the register every SDK clears the BATs with
+
+std::uint32_t addi_word(unsigned rd, unsigned ra, std::uint16_t imm) {
+    return 0x38000000u | (rd << 21) | (ra << 16) | imm;
+}
+std::uint32_t lis_word(unsigned rd, std::uint16_t imm) { return 0x3C000000u | (rd << 21) | imm; }
+
+// rD = (hi << 16) + lo, as "lis rD,hi; addi rD,rD,lo".
+void load(std::vector<std::uint32_t>& w, unsigned rd, std::uint16_t hi, std::uint16_t lo) {
+    w.push_back(lis_word(rd, hi));
+    w.push_back(addi_word(rd, rd, lo));
+}
+
+enum class Ibat { Same, Cleared };
+
+// One piece: DBATn from (lower, upper), then its IBAT as the SDK has it.
+void piece(std::vector<std::uint32_t>& w, unsigned n, unsigned lower, unsigned upper, Ibat ibat) {
+    w.push_back(mtspr_word(dbat_u(n), kZero));
+    w.push_back(mtspr_word(dbat_l(n), lower));
+    w.push_back(mtspr_word(dbat_u(n), upper));
+    w.push_back(kIsyncWord);
+    if (ibat == Ibat::Same) {
+        w.push_back(mtspr_word(ibat_u(n), kZero));
+        w.push_back(mtspr_word(ibat_l(n), lower));
+        w.push_back(mtspr_word(ibat_u(n), upper));
+    } else {
+        w.push_back(mtspr_word(ibat_u(n), kZero));
+        w.push_back(mtspr_word(ibat_l(n), kZero));
+    }
+    w.push_back(kIsyncWord);
+}
+
+// The return to the caller with translation back on: mfmsr r3; ori r3,r3,0x30;
+// mtspr SRR1,r3; mfspr r3,LR; mtspr SRR0,r3; rfi.
+void leave(std::vector<std::uint32_t>& w) {
+    w.push_back(0x7C0000A6u | (3u << 21));
+    w.push_back(0x60000000u | (3u << 21) | (3u << 16) | 0x30u);
+    w.push_back(mtspr_word(27, 3));
+    w.push_back(0x7C0002A6u | (3u << 21) | (8u << 16));
+    w.push_back(mtspr_word(26, 3));
+    w.push_back(0x4C000064u);
+}
+
+// MEM2 at 0x90000000 (BAT4, block length bits `bat4_bl`) and its uncached
+// mirror at 0xD0000000 (BAT5); then, for the 52 and 56 MB layouts, BAT6 at
+// 0x92000000 (16 MB) and BAT7 at 0x93000000 (`bat7_bl`: 4 or 8 MB); for the
+// 64 MB one BAT6 and BAT7 switched off.
+std::vector<std::uint32_t> mem2_layout(std::uint16_t bat4_bl, bool in_pieces, std::uint16_t bat7_bl, Ibat ibat) {
+    std::vector<std::uint32_t> w = {addi_word(kZero, 0, 0)};
+    load(w, 4, 0x1000, 0x0002);
+    load(w, 3, 0x9000, bat4_bl);
+    load(w, 6, 0x1000, 0x002A);
+    load(w, 5, 0xD000, 0x07FF);
+    w.push_back(kIsyncWord);
+    piece(w, 4, 4, 3, ibat);
+    piece(w, 5, 6, 5, Ibat::Cleared);  // the uncached mirror: never for code
+    if (in_pieces) {
+        load(w, 4, 0x1200, 0x0002);
+        load(w, 3, 0x9200, 0x01FF);
+        load(w, 6, 0x1300, 0x0002);
+        load(w, 5, 0x9300, bat7_bl);
+        w.push_back(kIsyncWord);
+        piece(w, 6, 4, 3, ibat);
+        piece(w, 7, 6, 5, ibat);
+    } else {
+        for (unsigned n : {6u, 7u}) {
+            w.push_back(mtspr_word(ibat_u(n), kZero));
+            w.push_back(mtspr_word(ibat_l(n), kZero));
+            w.push_back(kIsyncWord);
+        }
+        for (unsigned n : {6u, 7u}) {
+            w.push_back(mtspr_word(dbat_u(n), kZero));
+            w.push_back(mtspr_word(dbat_l(n), kZero));
+            w.push_back(kIsyncWord);
+        }
+    }
+    leave(w);
+    return w;
+}
+
+// Ghostbusters: The Video Game (RGQE70): its 56 MB set-up (at 0x8038188c), data only.
+const std::vector<std::uint32_t> kGhostbusters56 = mem2_layout(0x03FF, true, 0x00FF, Ibat::Cleared);
+// Its 64 MB one (at 0x80381960): BAT4 maps all of MEM2, BAT6 and BAT7 off.
+const std::vector<std::uint32_t> kGhostbusters64 = mem2_layout(0x07FF, false, 0, Ibat::Cleared);
+// Resident Evil 4 (RB4E08): its 52 MB set-up (at 0x8017c600), the older SDK's.
+const std::vector<std::uint32_t> kResidentEvil52 = mem2_layout(0x03FF, true, 0x007F, Ibat::Same);
 
 }  // namespace
+
 
 static void test_mem2_code_pieces() {
     // Ghostbusters' 56 MB layout: three pieces, BAT4, BAT6 and BAT7, each
@@ -416,10 +483,10 @@ static void test_mem2_code_pieces() {
         // As the older SDK writes them (Resident Evil 4, below), and as the
         // test pack that let Ghostbusters run the pad code at MEM2's top had
         // them (Dolphin m2x-rgq-ibat2): IBAT6L r4, IBAT6U r3, IBAT7L r6, IBAT7U r5.
-        EXPECT_EQ(scan.sites[1].patched[0], 0x7C958BA6u);
-        EXPECT_EQ(scan.sites[1].patched[1], 0x7C748BA6u);
-        EXPECT_EQ(scan.sites[2].patched[0], 0x7CD78BA6u);
-        EXPECT_EQ(scan.sites[2].patched[1], 0x7CB68BA6u);
+        EXPECT_EQ(scan.sites[1].patched[0], mtspr_word(ibat_l(6), 4));
+        EXPECT_EQ(scan.sites[1].patched[1], mtspr_word(ibat_u(6), 3));
+        EXPECT_EQ(scan.sites[2].patched[0], mtspr_word(ibat_l(7), 6));
+        EXPECT_EQ(scan.sites[2].patched[1], mtspr_word(ibat_u(7), 5));
         // The windows don't overlap (keep_pad_after_codes puts each back alone).
         for (std::size_t i = 1; i < scan.sites.size(); ++i)
             EXPECT_TRUE(scan.sites[i].window_at >= scan.sites[i - 1].window_at + 4 * Mem2CodeSite::kWindowWords);
@@ -460,8 +527,8 @@ static void test_mem2_code_pieces() {
     // A set-up whose BAT4 maps code but whose BAT7 (MEM2's top) doesn't:
     // not a shape any SDK has, so unknown, as mixed set-ups are.
     std::vector<std::uint32_t> half = kResidentEvil52;
-    half[47] = 0x7CF78BA6u;  // IBAT7L r7 instead of r6
-    half[48] = 0x4C00012Cu;  // and the isync where IBAT7U r5 was
+    half[47] = mtspr_word(ibat_l(7), kZero);  // IBAT7L cleared instead of from r6
+    half[48] = kIsyncWord;                     // and the isync where IBAT7U r5 was
     Code mixed;
     mixed.add(half);
     scan = scan_mem2_code(mixed.text(0x8017C600));
