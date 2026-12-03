@@ -2162,6 +2162,33 @@ void apply_debug_reset(const DolHeader& dol, std::uint32_t known_os_restart) {
          os_restart, seconds, sleep_thread, kRestartTriggerStub + kRestartTriggerDataOffset);
 }
 
+// Why a launch can't keep the game connected to the SD card, in the plain
+// words the menu's question uses (FileDeviceReason there, with translations;
+// these are the launch's, as every other launch message is English).
+static const char* FileDeviceOffText(FileDeviceOffReason reason) {
+    switch (reason) {
+    case FileDeviceOffReason::PackExecutable:
+        return "RiftWii couldn't connect the pack's program to the SD card";
+    case FileDeviceOffReason::CodeBuild:
+        return "the selected code mod uses the SD card directly";
+    case FileDeviceOffReason::CardOpen:
+        return "RiftWii couldn't open the SD card for the game";
+    case FileDeviceOffReason::CardRoot:
+        return "RiftWii couldn't find the SD card's main folder";
+    case FileDeviceOffReason::GameIpc:
+        return "RiftWii couldn't find how this game opens files";
+    case FileDeviceOffReason::GameIpcFunctions:
+        return "the game is missing some functions needed for SD card access";
+    case FileDeviceOffReason::GameHook:
+        return "RiftWii couldn't connect one of the game's file functions to the SD card";
+    case FileDeviceOffReason::TestSwitch:
+        return "a test switch turned off SD card access for packs";
+    case FileDeviceOffReason::None:
+        break;
+    }
+    return "";
+}
+
 // The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
@@ -2946,8 +2973,14 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                         "content at the same time: turn the pack's code off (or the choice that adds its downloadable "
                         "content) and start again";
             } else {
+                // The reason the menu names in plain words, too.
+                const char* why = FileDeviceOffText(file_device_off);
                 error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and "
-                        "this launch can't (boot.log says why)";
+                        "this launch can't";
+                if (why[0] != '\0') {
+                    error += ": ";
+                    error += why;
+                }
             }
             return false;
         }

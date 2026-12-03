@@ -5402,7 +5402,16 @@ static void ReportCardLog()
 	bool trouble = false;
 	const std::vector<std::string> lines = riftwii::wii::TakeCardLog(trouble);
 	if (lines.empty()) return;
-	FILE* f = std::fopen("sd:/riftwii/cardlog.txt", "a");
+	// The text starts again above a cap, so it stays a file a player can
+	// send after years of DLC launches (session.log has the whole run).
+	constexpr long kCardLogTextMaxBytes = 64 * 1024;
+	long size = 0;
+	if (FILE* old = std::fopen("sd:/riftwii/cardlog.txt", "rb")) {
+		std::fseek(old, 0, SEEK_END);
+		size = std::ftell(old);
+		std::fclose(old);
+	}
+	FILE* f = std::fopen("sd:/riftwii/cardlog.txt", size >= kCardLogTextMaxBytes ? "w" : "a");
 	for (const std::string& line : lines) {
 		logf("%s\n", line.c_str());
 		if (f) std::fprintf(f, "%s\n", line.c_str());

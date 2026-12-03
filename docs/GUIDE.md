@@ -2172,6 +2172,10 @@ of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.
 
+A pack's DLC contents are listed in the last launch's card log only when
+the game ended through its own Reset or **Return to RiftWii**, so leave
+the game that way before sending a report.
+
 The report is also saved as `sd:/riftwii/report.txt`. If it could not be
 sent (no internet, or neither site answered), send that file instead.
 
