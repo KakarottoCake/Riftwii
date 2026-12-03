@@ -360,8 +360,9 @@ void TestDueWaitsForHomeMenu() {
 // for (four GameCube controllers took every number) gets the game's own
 // format back, but only from a Classic Controller's one RiftWii set (a
 // later device's, or one the game asked for itself, stays: CodeRabbit), at
-// most once an interval (CodeRabbit CLI); the game's own back where it is
-// bare, WPAD's 1 otherwise.
+// most once an interval (CodeRabbit CLI); the game's own back, a Classic
+// Controller's included (CodeRabbit CLI on #670), WPAD's 1 for a later
+// device's.
 void TestWayBack() {
     rtslot_wpad s = fresh();
     s.format[0] = 7;
@@ -370,6 +371,9 @@ void TestWayBack() {
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10), 4u);
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 4, kInterval, 10 + kInterval - 1), kNo);
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 8, kInterval, 10 + kInterval), 8u);  // the game's own Classic
+    rtslot_own_format_result(&s, 0, 8, -2);  // refused: RiftWii's 7 still there
+    EXPECT_EQ(s.format[0], 7u);
+    EXPECT_EQ(s.ours, 0x1u);
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 1, 10, kInterval, 10 + 2 * kInterval), 1u);  // a later device's
     EXPECT_EQ(rtslot_due_format(&s, 0, 0, 0, 4, kInterval, 10 + 3 * kInterval), kNo);  // still played for
     s.format[0] = 10;

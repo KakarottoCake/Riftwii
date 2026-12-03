@@ -392,7 +392,10 @@ void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask
             s->ours |= bit;
         else
             s->ours &= ~bit;
-    } else if (ask >= RTSLOT_FORMAT_CLASSIC) {
+    } else if (ask >= RTSLOT_FORMAT_CLASSIC && !((s->ours & bit) && s->format[slot] >= RTSLOT_FORMAT_CLASSIC)) {
+        /* A Classic Controller's ask refused. Not the way back to a game's
+         * own Classic Controller format: RiftWii's is still there, so it
+         * is asked again (CodeRabbit CLI on #670). */
         s->format[slot] = (uint8_t)((ask - RTSLOT_FORMAT_CLASSIC) % 3u);
     }
 }
