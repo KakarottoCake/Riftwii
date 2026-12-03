@@ -110,6 +110,10 @@ struct PadHook {
     // where plan_pad_hook put it coming out (MEM2 falls back to MEM1
     // without room there).
     PadPlace place = PadPlace::Mem1;
+    // A code build (Project+ and the like), as the launch decided. At MEM2's
+    // top it tells a code build, which has always run its code from MEM2,
+    // from a game sent there for clearing MEM1's top (Resident Evil 4).
+    bool code_build = false;
     // In MEM2, a game whose SDK keeps MEM2 for data only (2009 on): its MEM2
     // set-ups, each rewritten by install_pad_hook to map MEM2 for code too
     // (riftwii/padplace.hpp, scan_mem2_code). Empty: nothing to change.

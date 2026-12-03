@@ -1504,6 +1504,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
             resident_stage = resident->new_arena2_hi;
         }
         out.pad.place = ctx.pad_place;  // find_pad_functions started the hook afresh
+        out.pad.code_build = ctx.code_build;
         out.pad.calibration = g_extras.pad_calibrated ? &g_extras.pad_calibration : nullptr;
         // The stand-in and its form stay as prepare_gc_pads set them: its
         // pad build (fetch_pad_build) was picked from those, so the plan
