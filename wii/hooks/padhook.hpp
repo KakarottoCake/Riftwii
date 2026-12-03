@@ -418,8 +418,21 @@ struct PadKeep {
     std::uint32_t bounds[4] = {};  // and the arena bounds then (MEM1's top twice, MEM2's start and end)
     unsigned hooked_count = 0;
     PadHook::Hooked hooked[riftwii::kPadHookSites];
+    // Another of RiftWii's hooks chained onto one of the pad's (the
+    // screenshots' on PADRead): its replay branches into the pad code in
+    // place of the function's first instruction. Taking the hooks out gives
+    // that replay the first instruction back, so the other hook carries on
+    // into the game's own function (CodeRabbit on #669).
+    struct Chain {
+        std::uint32_t at = 0;        // the replay's word
+        std::uint32_t word = 0;      // the branch into the pad code it held at the launch
+        std::uint32_t original = 0;  // the function's own first instruction
+    };
+    Chain chain;
 };
 PadKeep pad_keep_of(const PadHook& hook);
+// The replay at `replay_at` (0: none) that chained `function`'s pad hook.
+void pad_keep_chain(PadKeep& keep, std::uint32_t function, std::uint32_t replay_at);
 void note_pad_before_codes(PadKeep& keep);
 bool keep_pad_after_codes(const PadKeep& keep);
 

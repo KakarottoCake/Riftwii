@@ -3168,6 +3168,22 @@ PadKeep pad_keep_of(const PadHook& hook) {
     return keep;
 }
 
+void pad_keep_chain(PadKeep& keep, std::uint32_t function, std::uint32_t replay_at) {
+    if (!keep.active || function == 0 || replay_at == 0) return;
+    for (unsigned n = 0; n < keep.hooked_count; ++n) {
+        if (keep.hooked[n].at != function) continue;
+        // A relative branch (a pack's hook there before the pad's) means
+        // something else at another address: not moved into the replay.
+        const std::uint32_t original = keep.hooked[n].original;
+        const std::uint32_t op = original >> 26;
+        if ((op == 16 || op == 18) && (original & 2u) == 0) return;
+        keep.chain.at = replay_at;
+        keep.chain.word = *reinterpret_cast<const std::uint32_t*>(replay_at);
+        keep.chain.original = keep.hooked[n].original;
+        return;
+    }
+}
+
 void note_pad_before_codes(PadKeep& keep) {
     if (!keep.active) return;
     keep.sum = pad_memory_sum(keep.spans, true);
@@ -3213,6 +3229,13 @@ bool keep_pad_after_codes(const PadKeep& keep) {
         if (*site != keep.hooked[n].installed) continue;
         store_words(keep.hooked[n].at, &keep.hooked[n].original, 1);
         sync_code(keep.hooked[n].at & ~31u, 32);
+    }
+    // The screenshots' hook chained onto PADRead's: its entry stays (the
+    // loop above leaves it), and its replay, while it still branches into
+    // the pad code, gets PADRead's first instruction back instead.
+    if (keep.chain.at != 0 && *reinterpret_cast<const std::uint32_t*>(keep.chain.at) == keep.chain.word) {
+        store_words(keep.chain.at, &keep.chain.original, 1);
+        sync_code(keep.chain.at & ~31u, 32);
     }
     return false;
 }

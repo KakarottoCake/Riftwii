@@ -33,6 +33,7 @@ struct ShotHook {
     std::uint32_t ioctlv = 0;      // IOS_IoctlvAsync (0: no Wii Remote combo)
     std::uint32_t pad_read = 0;    // PADRead (0: no GameCube controller combo)
     bool pad_read_in_patch = false;  // found in the packs' memory patches (checked again once they're in)
+    std::uint32_t pad_replay = 0;  // install: PADRead's replay when it chains another hook (the adapter's), else 0
     std::uint32_t code_base = 0;   // the blob (MEM1)
     std::uint32_t code_bytes = 0;
     std::uint32_t state_base = 0;  // state and frame (MEM2)
