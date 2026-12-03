@@ -3272,6 +3272,12 @@ PadKeep pad_keep_of(const PadHook& hook) {
     if (!hook.active) return keep;
     keep.active = true;
     keep.spans = spans_of(hook);
+    if (hook.classic.route != ClassicRoute::Off && hook.gcwii_base != 0) {
+        keep.classic = hook.classic;
+        keep.classic_state = hook.gcwii_base;
+        keep.classic_format = hook.wpad_set_format;
+        keep.classic_read = hook.classic.route == ClassicRoute::WpadRead ? hook.wpad_read : hook.kpad_read;
+    }
     return keep;
 }
 
@@ -3317,6 +3323,22 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     AfterCodes result;
     result.pad_stays = pad_stays;
     result.settled = riftwii::settle_after_codes(ledger, memory, stays);
+    // The Classic route reads through hooks that were in at install
+    // (classic_route_installed); one a code wrote over or that came out
+    // turns it off as at install, without undoing the code's word: the
+    // Classic Controllers stay the game's own (CodeRabbit on #670). With the
+    // pad's hooks all out, nothing reads the state.
+    if (pad_stays && keep.classic.route != ClassicRoute::Off) {
+        const ClassicRouteChoice after = classic_route_after_codes(
+            keep.classic, result.settled.ours(ledger.find(riftwii::CodeOwner::Pad, keep.classic_format)),
+            result.settled.ours(ledger.find(riftwii::CodeOwner::Pad, keep.classic_read)));
+        if (after.route == ClassicRoute::Off) {
+            auto* state = reinterpret_cast<rtgcwii*>(keep.classic_state);
+            state->classic_set_format = 0;
+            state->classic_wpad_read = state->classic_kpad = 0;
+            DCFlushRange(state, sizeof(*state));
+        }
+    }
     return result;
 }
 
