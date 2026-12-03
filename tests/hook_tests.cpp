@@ -4682,6 +4682,204 @@ static void TestRestart() {
     RestartDone();
 }
 
+// ---- the card's downloadable content over /dev/es -------------------------
+
+static std::int32_t DlcOpenSync(const char* path, std::uint32_t mode) {
+    (void)path;
+    (void)mode;
+    return 5;
+}
+static std::int32_t DlcCloseSync(std::int32_t fd) { return fd == 5 ? 0 : -1; }
+
+static void TestDlcEsCard() {
+    FsMemory mem(false, false);
+    if (!mem.ok) {
+        g_skipped = true;
+        return;
+    }
+    FsCard card;
+    fatimg::Bytes content;
+    rtfat_volume volume;
+    FsFillCard(card, content, volume, 7);
+    volume.root_cluster = 2;
+    // The pack's DLC folder as the loader lists it: private/wii/data/sZJE
+    // holds 000.bin (23 bytes) and 002.bin (9 bytes).
+    fatimg::Bytes first(23, 0);
+    for (std::size_t i = 0; i < first.size(); ++i) first[i] = static_cast<std::uint8_t>(0x40 + i);
+    fatimg::Bytes second(9, 0x7E);
+    {
+        fatimg::Bytes root = fatimg::short_entry("SAVE       ", 0x10, 3, 0);
+        fatimg::Bytes priv = fatimg::short_entry("PRIVATE    ", 0x10, 4, 0);
+        root.insert(root.end(), priv.begin(), priv.end());
+        EXPECT_TRUE(card.image.write_dir({2}, root));
+    }
+    EXPECT_TRUE(card.image.write_dir({4}, fatimg::short_entry("WII        ", 0x10, 6, 0)));
+    EXPECT_TRUE(card.image.write_dir({6}, fatimg::short_entry("DATA       ", 0x10, 8, 0)));
+    EXPECT_TRUE(card.image.write_dir({8}, fatimg::short_entry("SZJE       ", 0x10, 10, 0)));
+    {
+        fatimg::Bytes files = fatimg::short_entry("000     BIN", 0x20, 12, 23);
+        fatimg::Bytes other = fatimg::short_entry("002     BIN", 0x20, 13, 9);
+        files.insert(files.end(), other.begin(), other.end());
+        EXPECT_TRUE(card.image.write_dir({10}, files));
+    }
+    card.image.write_data({12}, first);
+    card.image.write_data({13}, second);
+
+    rtdlc_title table[1];
+    std::memset(table, 0, sizeof(table));
+    table[0].title = 0x735A4A45u;
+    table[0].count = 2;
+    table[0].contents[0].index = 0;
+    table[0].contents[0].size = 23;
+    table[0].contents[1].index = 2;
+    table[0].contents[1].size = 9;
+
+    rt_fs_state* st = mem.st;
+    std::uint8_t* low = mem.path;
+    EXPECT_EQ(rtfs_init(&st->fs, &volume, "", -1), RTFAT_OK);
+    rtdlc_init(&st->dlc, "/", table, 1);
+    EXPECT_FALSE(st->dlc.known);
+
+    rt_context ctx{};
+    ctx.magic = RT_CONTEXT_MAGIC;
+    ctx.flags = RT_FLAG_FS;
+    ctx.fs_state = FsAddr(st);
+    g_fs_card = &card;
+    rt_host_fs_transfer = FsTransfer;
+    rt_host_fs_open_sync = DlcOpenSync;
+    rt_host_fs_close_sync = DlcCloseSync;
+
+    // The game opens /dev/es: the runtime answers for it and remembers
+    // the fd, so what it reads through it comes from the card.
+    FsCopyPath(low, "/dev/es");
+    std::uintptr_t args[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    std::uint32_t result = 0xDEADu;
+    args[0] = FsAddr(low);
+    args[1] = 1;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(1), args, &result), 1);
+    EXPECT_EQ(static_cast<std::int32_t>(result), 5);
+    EXPECT_TRUE(st->dlc.known);
+    EXPECT_EQ(st->dlc.es_fd, 5);
+
+    // One ES ioctlv: its in and out below 4 GiB (the engine addresses
+    // them through 32-bit fields), one vector each.
+    const std::uint32_t vectors = FsAddr(low + 0x1000);
+    const std::uint32_t in_at = FsAddr(low + 0x800);
+    const std::uint32_t out_at = FsAddr(low + 0x2000);
+    struct rtfs_iovec vec;
+    auto frame = [&](const fatimg::Bytes& in, std::uint32_t out_len) {
+        std::memcpy(low + 0x800, in.data(), in.size());
+        std::memset(low + 0x2000, 0, 0x400);
+        vec.data = in_at;
+        vec.len = static_cast<std::uint32_t>(in.size());
+        std::memcpy(low + 0x1000, &vec, sizeof(vec));
+        vec.data = out_at;
+        vec.len = out_len;
+        std::memcpy(low + 0x1000 + sizeof(vec), &vec, sizeof(vec));
+        args[0] = 5;
+        args[2] = 1;
+        args[3] = 1;
+        args[4] = vectors;
+        result = 0xDEADu;
+    };
+    auto es = [&](std::uint32_t request, const fatimg::Bytes& in, std::uint32_t out_len) {
+        frame(in, out_len);
+        args[1] = request;
+        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 1);
+        EXPECT_EQ(result, 0u);
+    };
+    auto be16 = [&](std::uint32_t at) {
+        const std::uint8_t* o = low + 0x2000 + at;
+        return (std::uint32_t(o[0]) << 8) | std::uint32_t(o[1]);
+    };
+    auto be32 = [&](std::uint32_t at) {
+        const std::uint8_t* o = low + 0x2000 + at;
+        return (std::uint32_t(o[0]) << 24) | (std::uint32_t(o[1]) << 16) | (std::uint32_t(o[2]) << 8) |
+               std::uint32_t(o[3]);
+    };
+    const fatimg::Bytes title = {0x00, 0x01, 0x00, 0x05, 0x73, 0x5A, 0x4A, 0x45};
+
+    // 0x10: the title's two contents.
+    es(0x10u, title, 4);
+    EXPECT_EQ(be32(0), 2u);
+    // 0x11: their indices, 0 and 2.
+    {
+        fatimg::Bytes in = title;
+        in.insert(in.end(), {0x00, 0x00, 0x00, 0x02});
+        es(0x11u, in, 8);
+    }
+    EXPECT_EQ(be32(0), 0u);
+    EXPECT_EQ(be32(4), 2u);
+    // 0x12 and 0x13: one view, the title's own.
+    es(0x12u, title, 4);
+    EXPECT_EQ(be32(0), 1u);
+    {
+        fatimg::Bytes in = title;
+        in.insert(in.end(), {0x00, 0x00, 0x00, 0x01});
+        es(0x13u, in, 0xD8u);
+    }
+    EXPECT_EQ(be32(0x1C), 0x00010005u);
+    EXPECT_EQ(be32(0x20), 0x735A4A45u);
+    // 0x34 and 0x35: the TMD, whose content records describe the card.
+    es(0x34u, title, 4);
+    EXPECT_EQ(be32(0), 0x22Cu);
+    {
+        fatimg::Bytes in = title;
+        in.insert(in.end(), {0x00, 0x00, 0x02, 0x2C});
+        es(0x35u, in, 0x22Cu);
+    }
+    EXPECT_EQ(be32(0x0), 0x00010000u);
+    EXPECT_EQ(be32(0x18C), 0x00010005u);
+    EXPECT_EQ(be32(0x190), 0x735A4A45u);
+    EXPECT_EQ(be16(0x1DE), 2u);
+    EXPECT_EQ(be32(0x1E4), 1u);
+    EXPECT_EQ(be16(0x1E8), 0u);
+    EXPECT_EQ(be16(0x1EA), 0x4001u);
+    EXPECT_EQ(be32(0x1EC), 0u);
+    EXPECT_EQ(be32(0x1F0), 23u);
+    EXPECT_EQ(be32(0x208), 3u);
+    EXPECT_EQ(be16(0x20C), 2u);
+    EXPECT_EQ(be32(0x214), 9u);
+
+    // 0x24: open content 0. The handle is the runtime's own, and its
+    // reads come from the card file, short only at its end.
+    {
+        fatimg::Bytes in = title;
+        in.resize(8 + 0xD8, 0);
+        in.insert(in.end(), {0x00, 0x00, 0x00, 0x00});
+        es(0x24u, in, 4);
+    }
+    // The card opens content 0 and answers the runtime's own handle; with
+    // the walk failing it would answer -101 and open nothing instead.
+    EXPECT_EQ(st->dlc.card_opens, 1u);
+    EXPECT_EQ(st->dlc.refused, 0u);
+    EXPECT_EQ(be32(0), RTDLC_HANDLE_BASE);
+
+    // Another title, and another device: IOS's own answers.
+    {
+        const fatimg::Bytes other = {0x00, 0x01, 0x00, 0x05, 0x53, 0x5A, 0x4A, 0x45};
+        frame(other, 4);
+        args[1] = 0x10u;
+        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
+        frame(title, 4);
+        args[0] = 7;
+        args[1] = 0x10u;
+        EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
+    }
+    EXPECT_EQ(st->dlc.requests, 7u);
+
+    // The game closes /dev/es: forgotten.
+    args[0] = 5;
+    args[1] = 0;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
+    EXPECT_FALSE(st->dlc.known);
+
+    rt_host_fs_transfer = nullptr;
+    rt_host_fs_open_sync = nullptr;
+    rt_host_fs_close_sync = nullptr;
+    g_fs_card = nullptr;
+}
+
 int main() {
     TestRestart();
     TestBlob();
@@ -4699,6 +4897,7 @@ int main() {
     TestFsRenameImport();
     TestFsJobKirby();
     TestFsClone();
+    TestDlcEsCard();
     TestResidentHandler();
     TestRetailBca();
     TestPayloadTableFormats();
