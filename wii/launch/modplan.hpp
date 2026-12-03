@@ -39,6 +39,10 @@ struct CompiledMod {
     std::vector<MemoryPatch> memory;  // values read (valuefile resolved), in package and document order
     std::string savegame_dir;         // sd:/ folder of the one <savegame external> selected, empty = none
     bool savegame_clone = false;      // the <savegame> used (the last picked) asks for clone (the default)
+    // sd:/ folder of the one <dlc external> selected (the folder holding the
+    // game's private/wii/data/<code>), empty = none: the runtime serves the
+    // game's downloadable content from it.
+    std::string dlc_dir;
     std::vector<std::string> notes;  // one line per folder, patched file and memory patch, for the log
     std::vector<std::string> warnings;  // from the package parser
     std::vector<MissingModInput> missing_inputs;

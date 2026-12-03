@@ -515,8 +515,44 @@ struct rtdlc_state {
 
 /* Loader-filled: `root` is the folder holding private/wii/data ("", or
  * "/" for the card's root) and `titles` the card's titles (the table
- * lives in the loader's state block and must outlive the game). */
-void rtdlc_init(struct rtdlc_state* d, const char* root, const struct rtdlc_title* titles, uint32_t count);
+ * lives in the loader's state block and must outlive the game). Inline:
+ * the loader links no runtime code, so it fills the same state in. */
+static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const struct rtdlc_title* titles,
+                             uint32_t count) {
+    uint32_t n = 0, i;
+    if (d == 0) return;
+    d->known = 0;
+    d->es_fd = -1;
+    d->titles = 0;
+    d->root_len = 0;
+    d->requests = 0;
+    d->refused = 0;
+    d->short_reads = 0;
+    d->card_opens = 0;
+    d->learned = 0;
+    d->table = 0;
+    for (i = 0; i < RTDLC_MAX_FDS; ++i) {
+        d->files[i].in_use = 0;
+        d->files[i].title = 0;
+        d->files[i].content = 0;
+        d->files[i].fd = -1;
+    }
+    /* An empty path is the card's root; a longer one (past the engine's
+     * 64-byte path field) cannot be served. */
+    if (root != 0) {
+        while (n < RTFS_PATH_BYTES && root[n] != 0) ++n;
+        if (n >= RTFS_PATH_BYTES || (n != 0 && (root[0] != '/' || n > RTFS_PATH_BYTES - 35u))) n = 0;
+        while (n > 1 && root[n - 1u] == '/') --n;
+        if (n == 1) n = 0;
+    }
+    d->root_len = n;
+    for (i = 0; i < n; ++i) d->root[i] = root[i];
+    d->root[n] = 0;
+    d->path[0] = 0;
+    if (titles == 0 || count == 0) return;
+    d->table = titles;
+    d->titles = count > RTDLC_MAX_TITLES ? RTDLC_MAX_TITLES : count;
+}
 
 /* Whether `path` (the game's IOS_Open path) is the /dev/es device. */
 int rtdlc_is_es_device(const char* path);

@@ -334,7 +334,23 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     // Imports remain available throughout the game. Only a launch with a
     // pending clone needs to retain room for its NAND directory listing.
     const std::uint32_t fs_state_bytes = rt_fs_state_bytes(options.savegame.enabled, options.savegame.clone);
-    const std::uint32_t fs_bytes = has_fs ? fs_state_bytes + 32 : 0;
+    // <dlc>: the card's titles go after the savegame state, in the block the
+    // runtime reads them from (one record per title, a few KiB each).
+    if (options.dlc.enabled) {
+        if (!has_fs || !file_device) {
+            error = "the downloadable content needs Riivolution's \"file\" device on the card";
+            return false;
+        }
+        if (options.dlc.titles.empty() || options.dlc.titles.size() > RTDLC_MAX_TITLES) {
+            error = "the downloadable content lists no titles, or more than the runtime holds";
+            return false;
+        }
+    }
+    const std::uint32_t dlc_table_bytes =
+        options.dlc.enabled
+            ? ((static_cast<std::uint32_t>(options.dlc.titles.size() * sizeof(rtdlc_title)) + 31u) & ~31u)
+            : 0;
+    const std::uint32_t fs_bytes = has_fs ? fs_state_bytes + 32 + dlc_table_bytes : 0;
     const std::uint32_t sdio_fd = options.sdio_fd < 0 ? 0xFFFFFFFFu : static_cast<std::uint32_t>(options.sdio_fd);
     // The game's own Reset: what the runtime needs to take it, all or none.
     // The hook is a branch from the game's code to the blob, so the blob
@@ -419,6 +435,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
 
     const std::uint32_t bounce_address = payload_address + static_cast<std::uint32_t>(payload.size());
     const std::uint32_t fs_state_address = (bounce_address + bounce_bytes + 31) & ~31u;
+    const std::uint32_t dlc_table_address = (fs_state_address + fs_state_bytes + 31u) & ~31u;
     const std::uint32_t rvz_state_address = (fs_state_address + fs_bytes + 31) & ~31u;
     const std::uint32_t rvz_stored_address = rvz_state_address + ((rvz_state_bytes + 31) & ~31u);
     const std::uint32_t rvz_group_address = rvz_stored_address + rvz_buffers.stored;
@@ -510,6 +527,14 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             return false;
         }
         if (file_device) rtfs_enable_file_device(&st->fs);
+        // The card's DLC titles: copied into the block the runtime reads.
+        if (options.dlc.enabled) {
+            const std::size_t title_bytes = options.dlc.titles.size() * sizeof(rtdlc_title);
+            std::memcpy(reinterpret_cast<void*>(staged(dlc_table_address)), options.dlc.titles.data(), title_bytes);
+            rtdlc_init(&st->dlc, options.dlc.root.c_str(),
+                       reinterpret_cast<const rtdlc_title*>(dlc_table_address),
+                       static_cast<std::uint32_t>(options.dlc.titles.size()));
+        }
         st->complete_fs = place.code_base + blob.complete_fs_offset;
         st->clone_pending = options.savegame.enabled && options.savegame.clone ? 1u : 0u;
         st->card_rca = options.sdio_d2x ? 0u : options.sdio_rca;
@@ -721,6 +746,12 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     if (has_fs && !options.savegame.enabled) {
         logf("Resident: card state %u bytes at 0x%08x, SD fd %d (%s)\n", static_cast<unsigned>(fs_state_bytes),
              fs_state_address, options.sdio_fd, options.sdio_sdhc ? "SDHC" : "SDSC");
+    }
+    if (options.dlc.enabled) {
+        logf("Resident: DLC %u title(s) from %s, table %u bytes at 0x%08x\n",
+             static_cast<unsigned>(options.dlc.titles.size()),
+             options.dlc.root.empty() ? "the card's root" : options.dlc.root.c_str(), dlc_table_bytes,
+             dlc_table_address);
     }
     if (options.savegame.enabled) {
         logf("Resident: savegame %s served from folder cluster %u, state %u bytes at 0x%08x, SD fd %d (%s)%s\n",

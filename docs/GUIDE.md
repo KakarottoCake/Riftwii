@@ -1966,13 +1966,17 @@ packs use it to make the game read its `00010005` title from that
 folder's `private/wii/data/<code>` folder (`sZJE` is Rock Band 3's, and
 `/` is the card's root) instead of from the console's NAND, where that
 copy lives at `title/00010005/<code>/content`. The path is read like
-every other external one and is required, so an element without it is
-dropped with a note; the title and the folder are the game's own.
-Riivolution's patch-format wiki does not document the element, so RiftWii
-reads and plans it but does not serve that folder yet: a pack that
-selects it is refused before the launch, with the reason, rather than
-started without its DLC. A `<dlc>` outside a `<patch>` is refused the
-same way, since nothing could carry it.
+every other external one and is required: an element without it stops
+the pack from loading, so a game never starts without the content its
+pack asked for. The title and the folder are the game's own.
+Riivolution's patch-format wiki does not document the element, so
+RiftWii's behaviour comes from testing. RiftWii reads the folder's
+`private/wii/data/<code>` itself, with each `<NNN>.bin` file as the
+content the game opens by that number, and answers the game from there
+while it runs. The folder must be on the SD card: a folder that is
+missing, holds no content, or is on the USB drive stops the launch with
+the reason. A `<dlc>` outside a `<patch>` is refused the same way, since
+nothing could carry it.
 
 ### Controls
 

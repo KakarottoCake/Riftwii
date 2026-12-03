@@ -291,7 +291,8 @@ void RunAutorun() {
              static_cast<unsigned>(packages.size()), static_cast<unsigned>(mod.entries.size()),
              static_cast<unsigned>(mod.relocations.size()), static_cast<unsigned>(mod.memory.size()),
              mod.savegame_dir.empty() ? "" : ", savegame in ", mod.savegame_dir.c_str());
-        if (!mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !mod.savegame_dir.empty())
+        if (!mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !mod.savegame_dir.empty() ||
+            !mod.dlc_dir.empty())
             install_resident = true;
         mods = std::move(mod);
         return true;
@@ -613,6 +614,7 @@ void RunAutorun() {
             options.banner_names = mods.banner_names;
             options.savegame_dir = mods.savegame_dir;
             options.savegame_clone = mods.savegame_clone;
+            options.dlc_dir = mods.dlc_dir;
             if (!s.ensure_probe(error)) {
                 ok = false;
             } else {

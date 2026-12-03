@@ -875,15 +875,13 @@ static void test_dlc() {
     EXPECT_EQ(resolved.dlc.size(), std::size_t(1));
     if (!resolved.dlc.empty())
         EXPECT_EQ(resolved.dlc[0].external, std::string("/riivolution/private/wii/data/sZJE"));
-    // The path is required: an element without it is dropped with a
-    // warning, as every other malformed element is.
+    // The path is required: an element without it is refused, as a <dlc>
+    // outside a patch is, rather than dropped and the game started without
+    // the content the pack asked for.
     riftwii::Package bare;
-    EXPECT_TRUE(
+    EXPECT_FALSE(
         riftwii::parse_package("<wiidisc version=\"1\"><patch id=\"p\"><dlc/></patch></wiidisc>", bare, err));
-    EXPECT_TRUE(bare.patches.at("p").dlc.empty());
-    EXPECT_EQ(bare.warnings.size(), std::size_t(1));
-    if (!bare.warnings.empty())
-        EXPECT_EQ(bare.warnings[0], std::string("ignoring patch 'p' <dlc>: dlc missing external"));
+    EXPECT_TRUE(err.find("dlc missing external") != std::string::npos);
     // Attributes and child elements it does not know are tolerated with a
     // warning, as everywhere else in the parser.
     riftwii::Package warned;

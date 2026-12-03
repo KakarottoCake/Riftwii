@@ -2777,12 +2777,6 @@ int rt_answer_bca(struct rt_context* ctx, uintptr_t* args) {
 #define RTDLC_GETTMDSIZE 0x34u       /* in: title u64; out: size u32 */
 #define RTDLC_GETTMD 0x35u           /* in: title u64, size u32; out: the TMD */
 
-static uint32_t rt_dlc_length(const char* s, uint32_t limit) {
-    uint32_t n;
-    for (n = 0; n < limit && s[n] != 0; ++n) {}
-    return n;
-}
-
 static uint32_t rt_dlc_rd32(const uint8_t* p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
@@ -3073,35 +3067,6 @@ static int rt_dlc_close_content(struct rt_context* ctx, struct rt_fs_state* st, 
     file->fd = -1;
     return 1;
 }
-
-void rtdlc_init(struct rtdlc_state* d, const char* root, const struct rtdlc_title* titles, uint32_t count) {
-    uint32_t n, i;
-    if (d == 0) return;
-    d->known = 0;
-    d->es_fd = -1;
-    d->titles = 0;
-    d->requests = 0;
-    d->refused = 0;
-    d->short_reads = 0;
-    d->card_opens = 0;
-    d->learned = 0;
-    d->table = 0;
-    rt_zero_bytes((uint8_t*)d->files, (uint32_t)sizeof(d->files));
-    /* An empty path is the card's root; a longer one (past the engine's
-     * 64-byte path field) cannot be served. */
-    n = root == 0 ? 0 : rt_dlc_length(root, RTFS_PATH_BYTES);
-    if (n >= RTFS_PATH_BYTES || (n != 0 && (root[0] != '/' || n > RTFS_PATH_BYTES - 35u))) n = 0;
-    while (n > 1 && root[n - 1u] == '/') --n;
-    if (n == 1) n = 0;
-    d->root_len = n;
-    for (i = 0; i < n; ++i) d->root[i] = root[i];
-    d->root[n] = 0;
-    d->path[0] = 0;
-    if (titles == 0 || count == 0) return;
-    d->table = titles;
-    d->titles = count > RTDLC_MAX_TITLES ? RTDLC_MAX_TITLES : count;
-}
-
 int rtdlc_is_es_device(const char* path) {
     /* "/dev/es", spelled out: the runtime keeps no string literals. */
     return path != 0 && path[0] == '/' && path[1] == 'd' && path[2] == 'e' && path[3] == 'v' &&

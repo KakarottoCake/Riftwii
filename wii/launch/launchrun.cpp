@@ -550,7 +550,8 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     std::string shared_nand;
     if (!FindSharedSaves(save_mode, game_id, shared_nand, error)) return false;
     SetOwnSaves(s, save_mode, game_id, shared_nand);
-    s.sd_in_use = !mod.entries.empty() || !mod.savegame_dir.empty() || (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
+    s.sd_in_use = !mod.entries.empty() || !mod.savegame_dir.empty() || !mod.dlc_dir.empty() ||
+                  (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
     s.sd_after_probe = packs_need_sd(mod.xml_paths) || entries_need_sd(mod.entries) ||
                        !CurrentLaunchExtras().code_builds.empty();
     if (!s.ensure_probe(error)) return false;
@@ -566,7 +567,8 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     BootOptions options;
     options.allow_ios_fallback = true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0;
-    options.install_resident = !mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !dir.empty();
+    options.install_resident = !mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() ||
+                               !dir.empty() || !mod.dlc_dir.empty();
     // Only a pack's own code (memory patches, a replaced main.dol) opens the
     // "file" device, so a pack of tracks or textures alone needs no question.
     if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
@@ -581,6 +583,7 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     options.savegame_dir = dir;
     options.savegame_clone = xml_saves ? mod.savegame_clone : saves.clone;
     options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
+    options.dlc_dir = mod.dlc_dir;
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);

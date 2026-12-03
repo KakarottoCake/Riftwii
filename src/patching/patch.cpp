@@ -689,7 +689,15 @@ bool ParseDlcNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::stri
         if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "dlc", c);
     }
     // The title and the folder are the game's own; `external` is where the
-    // game's DLC comes from, resolved like every other external path.
+    // game's DLC comes from, resolved like every other external path. An
+    // element without it would be dropped and the game would start without
+    // the content the pack asked for, so the pack is refused instead
+    // (`ctx.fatal`: Recover() must not turn this into a warning).
+    if (!AttrPresent(n, "external")) {
+        ctx.fatal = true;
+        error = "dlc missing external";
+        return false;
+    }
     DlcPatch d;
     if (!ReadExternal(n, "external", "dlc", true, d.external, error)) return false;
     patch.dlc.push_back(d);

@@ -560,7 +560,7 @@ void apply_video(const std::vector<MemoryRegion>& loaded, bool may_mount, int la
 // has already mounted successfully. In particular, launch-era IOSes such
 // as IOS9 cannot initialise modern SDHC/SDXC cards after an IOS reload.
 bool needs_resident_sd(const BootOptions& options) {
-    if (!options.savegame_dir.empty() || !options.sd_replacements.empty()) return true;
+    if (!options.savegame_dir.empty() || !options.dlc_dir.empty() || !options.sd_replacements.empty()) return true;
     for (const VirtualFile& file : options.virtual_files) {
         if (!file.sd_runs.empty()) return true;
     }
@@ -2165,7 +2165,7 @@ void apply_debug_reset(const DolHeader& dol, std::uint32_t known_os_restart) {
 // The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
-                        const RvzResidentOptions& rvz, std::uint32_t required,
+                        const DlcOptions& dlc, const RvzResidentOptions& rvz, std::uint32_t required,
                         FileDeviceOffReason file_device_off, std::string& error) {
     bool force_ios_fields = options.preserve_current_ios;
     if (!options.preserve_current_ios) ProgressStage("Starting the game's IOS", 62);
@@ -2822,7 +2822,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             return false;
         }
     }
-    const bool card_required = pieces.needs_sd() || savegame.enabled || rvz.enabled;
+    const bool card_required = pieces.needs_sd() || savegame.enabled || dlc.enabled || rvz.enabled;
     if (pieces.needs_usb() && !options.install_resident) {
         error = "files on the USB drive need the resident runtime";
         return false;
@@ -2937,6 +2937,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
         ro.savegame = savegame;
         ro.savegame.file_device = file_device && card.fd >= 0;
+        if (dlc.enabled && !ro.savegame.file_device) {
+            error = "the downloadable content needs Riivolution's \"file\" device on the card";
+            return false;
+        }
+        ro.dlc = dlc;
         ro.rvz = rvz;
         ro.retail_bca = options.retail_bca;
         ro.restart = restart_plan;
@@ -3771,6 +3776,95 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
     return true;
 }
 
+// <dlc>: the pack's downloadable content folder, listed for the runtime:
+// its private/wii/data/<code> folders and each one's <NNN>.bin contents.
+// The runtime answers the game's /dev/es content requests from there. A
+// folder that is missing or holds no content stops the launch: a game
+// started without the content its pack asked for is what this work exists
+// to prevent.
+bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error) {
+    if (options.dlc_dir.empty()) return true;
+    if (!options.install_resident) {
+        error = "the downloadable content in " + options.dlc_dir + " needs the resident runtime";
+        return false;
+    }
+    if (options.dlc_dir.compare(0, 3, "sd:") != 0) {
+        error = "the downloadable content in " + options.dlc_dir +
+                " is not on the SD card; only the card is read for it";
+        return false;
+    }
+    DlcOptions dlc;
+    // The runtime builds the folder's paths from the card's root, so its
+    // root is the card path without "sd:" (empty for the root itself).
+    dlc.root = options.dlc_dir.substr(3);
+    while (dlc.root.size() > 1 && dlc.root.back() == '/') dlc.root.pop_back();
+    if (dlc.root == "/") dlc.root.clear();
+    const std::string base = options.dlc_dir + (options.dlc_dir.back() == '/' ? "" : "/") + "private/wii/data";
+    std::vector<Fat32Entry> folders;
+    bool missing = false;
+    if (!list_sd_directory(base, folders, missing, error)) {
+        error = "the downloadable content folder " + base + ": " + error;
+        return false;
+    }
+    if (missing) {
+        error = "the pack's downloadable content folder " + base + " is missing";
+        return false;
+    }
+    for (const Fat32Entry& folder : folders) {
+        // A title's folder is the four-letter code the game asks for
+        // (sZJE for Rock Band 3); anything else is not the game's.
+        if (!folder.is_directory || folder.name.size() != 4) continue;
+        rtdlc_title title{};
+        title.title = (static_cast<std::uint32_t>(static_cast<unsigned char>(folder.name[0])) << 24) |
+                      (static_cast<std::uint32_t>(static_cast<unsigned char>(folder.name[1])) << 16) |
+                      (static_cast<std::uint32_t>(static_cast<unsigned char>(folder.name[2])) << 8) |
+                      static_cast<std::uint32_t>(static_cast<unsigned char>(folder.name[3]));
+        std::vector<Fat32Entry> files;
+        bool gone = false;
+        if (!list_sd_directory(base + "/" + folder.name, files, gone, error)) {
+            error = "the downloadable content folder " + base + "/" + folder.name + ": " + error;
+            return false;
+        }
+        if (gone) continue;
+        for (const Fat32Entry& file : files) {
+            // <NNN>.bin, as Riivolution serves a title's contents; the
+            // number is the index the game opens the content by.
+            const std::string& name = file.name;
+            if (file.is_directory || name.size() != 7 || name[3] != '.') continue;
+            if ((name[4] | 0x20) != 'b' || (name[5] | 0x20) != 'i' || (name[6] | 0x20) != 'n') continue;
+            unsigned index = 0;
+            bool numbered = true;
+            for (unsigned i = 0; i < 3; ++i) {
+                if (name[i] < '0' || name[i] > '9') {
+                    numbered = false;
+                    break;
+                }
+                index = index * 10u + static_cast<unsigned>(name[i] - '0');
+            }
+            if (!numbered) continue;
+            if (title.count == 256) break;
+            title.contents[title.count].index = index;
+            title.contents[title.count].size = file.size;
+            title.count++;
+        }
+        if (title.count == 0) continue;
+        if (dlc.titles.size() == RTDLC_MAX_TITLES) {
+            logf("DLC: more than %u titles in %s: the rest are not served\n",
+                 static_cast<unsigned>(RTDLC_MAX_TITLES), base.c_str());
+            break;
+        }
+        dlc.titles.push_back(title);
+    }
+    if (dlc.titles.empty()) {
+        error = "the pack's downloadable content folder " + base + " holds no <NNN>.bin content";
+        return false;
+    }
+    dlc.enabled = true;
+    out = dlc;
+    logf("DLC: %u title(s) served from %s\n", static_cast<unsigned>(out.titles.size()), base.c_str());
+    return true;
+}
+
 void SetLaunchExtras(LaunchExtras extras) {
     // Refresh the menu's list before any launch IOS reload. Asking libogc
     // to start USB again under a storage cIOS can break its disc reads.
@@ -4263,6 +4357,8 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             effective.file_device = false;
         }
     }
+    DlcOptions dlc;
+    if (!prepare_dlc(effective, dlc, error)) return false;
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
@@ -4291,6 +4387,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             logf("Riivolution's \"file\" device is off: %s\n", why.c_str());
             file_device_off = FileDeviceOffReason::CardRoot;
         }
+    }
+    if (dlc.enabled && !savegame.file_device) {
+        error = "the downloadable content needs Riivolution's \"file\" device on the card";
+        return false;
     }
     // No resident runtime and no reason above: the packs change only memory
     // values (60 fps, widescreen) and have no files on the card, so they
@@ -4350,7 +4450,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         sd_interface()->shutdown();
     }
 
-    boot_after_unmount(probe, effective, savegame, rvz, required, file_device_off, error);
+    boot_after_unmount(probe, effective, savegame, dlc, rvz, required, file_device_off, error);
     if (reload_terminal_failure()) return false;
     if (g_card_live_for_log) {
         g_card_live_for_log = false;  // failed before the card was released: it and the log are still up

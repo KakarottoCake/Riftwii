@@ -167,6 +167,12 @@ struct BootOptions {
     // <savegame>): an emulated NAND (wii/storage/d2xsave.hpp) whose
     // title/<type>/<id>/data is served; flat files from before move in.
     bool savegame_own = false;
+    // <dlc>: the sd:/ folder the game's downloadable content comes from (the
+    // folder holding its private/wii/data/<code>), served by the runtime
+    // from the card (requires install_resident and Riivolution's "file"
+    // device). Empty: the game keeps its own. A folder that cannot be read
+    // or holds no content stops the launch with a reason.
+    std::string dlc_dir;
     // Riivolution's "file" device for the game (Pulsar's settings and
     // ghosts on the card): served by the resident runtime from the card's
     // root whenever the runtime is installed and the card is up after the

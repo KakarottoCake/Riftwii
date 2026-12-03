@@ -48,6 +48,18 @@ struct SavegameOptions {
     std::uint32_t cardlog_lba = 0;
 };
 
+// <dlc>: the game's downloadable content (Rock Band 3's songs and the
+// like) read from a folder of the card. The runtime answers the game's
+// /dev/es content requests with that folder's
+// private/wii/data/<code>/<NNN>.bin files (runtime/resident/rt_hook.c's
+// rtdlc code). Needs Riivolution's "file" device, which serves those
+// paths from the card's root, and the card open (sdio_fd).
+struct DlcOptions {
+    bool enabled = false;
+    std::string root;                 // the folder's card path, "" for the card's root (no "sd:")
+    std::vector<rtdlc_title> titles;  // the card's titles and their contents, as the loader found them
+};
+
 // An RVZ game (docs/RVZ.md): the RVZ blob (riftwii_rt_rvz_bin) is
 // installed instead and serves every read of the game partition from the
 // RVZ on the card. Needs the card open (sdio_fd) and the game's
@@ -118,6 +130,7 @@ struct ResidentOptions {
     // through the runtime.
     bool veneers_at_arena_top = false;
     SavegameOptions savegame;
+    DlcOptions dlc;
     RvzResidentOptions rvz;
     // The game is an image without a retail BCA: the runtime answers
     // DVDLowReadDiskBca with one (RT_FLAG_BCA).
