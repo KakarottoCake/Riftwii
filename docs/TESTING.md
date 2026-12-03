@@ -257,21 +257,27 @@ Use a Rock Band 3 pack that lists DLC songs, such as Rock Band 3
 Deluxe, with one DLC song in its XML: **Bohemian Rhapsody (Queen)**.
 Dolphin is the only way to try encrypted DLC files and a console whose
 owned-DLC list is not the game's, short of a Wii with the same files.
+The card's `NNN.bin` files are served as they are, so an encrypted
+folder (the Wii Menu's SD export, for example) reaches the game as
+ciphertext.
 
 - [ ] **Start** the pack on the SD card, open Rock Band 3's song list:
-  Bohemian Rhapsody is there with its chart and plays its audio.
+  Bohemian Rhapsody is there with its chart and plays its audio. This
+  item decides it: a song that is listed but won't play is ciphertext
+  reaching the game, whatever the counters say.
 - [ ] **Leave through the game**, not Dolphin's stop button: its own Reset
   or Return to RiftWii, so the card log gets written (a switch-off
   leaves no DLC line).
-- [ ] **Card log**: `sd:/riftwii/cardlog.bin` (version 2) carries the
-  `DLC: N content request(s) the card answered, …` line, N counting the
-  DLC contents the card served for the pack (the line has no song name),
-  with no refusals or short reads of its encrypted files.
-- [ ] **Report**: Settings > Help > Send a problem report carries the text
-  the menu writes from the card log at the next start
-  (`sd:/riftwii/cardlog.txt`) as a file, with the same DLC line and
-  counts, so it settles whether encrypted files and an owned-DLC list the
-  game lacks keep the song playable.
+- [ ] **Card log**: `sd:/riftwii/cardlog.bin` (version 2) holds the
+  counters as numbers; `sd:/riftwii/cardlog.txt`, written from it at the
+  next start, carries the `DLC: N content request(s) the card answered,
+  …` line, N counting the DLC contents the card served for the pack (the
+  line has no song name), with no refusals or short reads. The line
+  can't tell plain files from encrypted ones.
+- [ ] **Report**: Settings > Help > Send a problem report carries the card
+  log's text (`sd:/riftwii/cardlog.txt`) as a file, with the same DLC
+  line and counts, so it shows whether the card answered; the song
+  playing is what shows the files reached the game as they were.
 
 ## 14. GameCube games
 
