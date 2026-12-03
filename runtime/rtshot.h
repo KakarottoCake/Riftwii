@@ -148,6 +148,57 @@ void rtshot_temp_path(char* out, uint32_t number);
 void rtshot_dir(char* out);
 void rtshot_part_dir(char* out);
 
+/* The recording build (make -f Makefile.wii TEST=1 RECORD=1, RTSHOT_RECORD;
+ * for recording gestures, #658 step 5 part 4; never shipped): every Wii
+ * Remote report with the accelerometer (0x31, 0x33, 0x35, 0x37) goes into
+ * a ring of the last RTSHOT_MOTION_SAMPLES, with its time and which Wii
+ * Remote, and each Wii Remote's calibration as the game reads it (memory
+ * 0x0016, the read's 0x21 answer); the screenshot combo saves the ring as
+ * a motion file instead of a picture (riftwii/shotfile.hpp turns it into
+ * text, tools/gesture_trim.py into a gesture). The Wii Remote's own report
+ * rate (about 100 a second, 200 in some modes) makes the ring 5 to 10
+ * seconds. Sources: wiibrew, "Wiimote": the accelerometer's three bytes
+ * after the buttons and its low bits in the button bytes (X bits 0-1 in
+ * the first byte's bits 5-6; Y and Z bit 1 in the second byte's bits 5
+ * and 6), the read's answer (size and error, the address's low 16 bits,
+ * 16 bytes of data) and the calibration's layout at 0x0016. */
+#define RTSHOT_MOTION_SAMPLES 1024u
+#define RTSHOT_MOTION_MAGIC 0x52574D4Fu    /* "RWMO", as riftwii/shotfile.hpp */
+#define RTSHOT_MOTION_VERSION 1u
+#define RTSHOT_MOTION_HEADER_BYTES 96u
+#define RTSHOT_MOTION_SAMPLE_BYTES 12u
+#define RTSHOT_CALIBRATION_BYTES 10u
+#define RTSHOT_MOTION_FILE_BYTES (RTSHOT_MOTION_HEADER_BYTES + RTSHOT_MOTION_SAMPLES * RTSHOT_MOTION_SAMPLE_BYTES)
+
+struct rtshot_motion_sample {
+    uint32_t time;      /* time base */
+    uint16_t axes[3];   /* x, y, z: the raw 10-bit counts */
+    uint8_t remote;     /* its slot in rtshot_input.remotes */
+    uint8_t report;     /* the report's id */
+};
+
+struct rtshot_motion {
+    uint32_t next;       /* where the next sample goes */
+    uint32_t count;      /* samples kept, at most RTSHOT_MOTION_SAMPLES */
+    uint32_t calibrated; /* the remotes whose calibration was read, one bit each */
+    uint8_t calibration[RTSHOT_REMOTES][RTSHOT_CALIBRATION_BYTES];
+    struct rtshot_motion_sample samples[RTSHOT_MOTION_SAMPLES];
+};
+
+/* One ACL packet from the Bluetooth bulk-in endpoint, after rtshot_acl
+ * (which knows its Wii Remote): its accelerometer sample, or its
+ * calibration answer, into `m` at time `time`. */
+void rtshot_motion_acl(struct rtshot_motion* m, const struct rtshot_input* in, const uint8_t* acl, uint32_t size,
+                       uint32_t time);
+
+/* The motion file into `out` (RTSHOT_MOTION_FILE_BYTES at most): a
+ * big-endian header (magic, version, samples, time base ticks a second,
+ * the game ID at 16, the calibrated bits at 24, each Wii Remote's 10
+ * calibration bytes from 28), then the samples, oldest first, each the
+ * time, x, y, z, the Wii Remote and the report id. Returns its size. */
+uint32_t rtshot_motion_file(const struct rtshot_motion* m, uint8_t* out, const uint8_t* game_id,
+                            uint32_t ticks_per_second);
+
 /* The /dev/fs attribute block (0x4C bytes) for CreateDir and CreateFile
  * of `path`: read and write for everyone, so the menu, which runs under
  * another title's ids, can read and delete it. */

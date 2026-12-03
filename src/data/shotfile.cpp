@@ -16,6 +16,66 @@ std::uint8_t Clamp(int v) { return static_cast<std::uint8_t>(v < 0 ? 0 : v > 255
 
 }  // namespace
 
+bool is_motion_file(const std::uint8_t* bytes, std::size_t size) {
+    return size >= kMotionHeaderBytes && Be32(bytes) == kMotionMagic;
+}
+
+bool motion_file_text(const std::uint8_t* b, std::size_t size, std::string& text, std::string& game_id,
+                      std::string& error) {
+    text.clear();
+    game_id.clear();
+    if (!is_motion_file(b, size)) {
+        error = "not a RiftWii motion file";
+        return false;
+    }
+    if (Be32(b + 4) != kMotionVersion) {
+        error = "motion file version " + std::to_string(Be32(b + 4));
+        return false;
+    }
+    const std::uint32_t count = Be32(b + 8);
+    const std::uint32_t ticks = Be32(b + 12);
+    if (count > kMotionMaxSamples || size < kMotionHeaderBytes + std::size_t(count) * kMotionSampleBytes) {
+        error = "a motion file cut short";
+        return false;
+    }
+    for (unsigned i = 0; i < 6; ++i) {
+        const char c = static_cast<char>(b[16 + i]);
+        if (c < 0x21 || c > 0x7E) break;
+        game_id += c;
+    }
+    const std::uint32_t calibrated = Be32(b + 24);
+    char line[96];
+    text = "riftwii-motion 1\n";
+    text += "# from RiftWii's recording build: the Wii Remotes' last " + std::to_string(count) +
+            " accelerometer samples before the screenshot combo, oldest first\n";
+    if (!game_id.empty()) text += "game " + game_id + "\n";
+    text += "ticks " + std::to_string(ticks) + "\n";
+    for (unsigned r = 0; r < kMotionRemotes; ++r) {
+        if (!((calibrated >> r) & 1u)) continue;
+        // 0x0016: zero x, y, z (high 8 bits), their low 2 bits, then 1 g's the same way.
+        const std::uint8_t* c = b + 28 + r * 10;
+        const unsigned zero[3] = {unsigned(c[0]) << 2 | ((c[3] >> 4) & 3u), unsigned(c[1]) << 2 | ((c[3] >> 2) & 3u),
+                                  unsigned(c[2]) << 2 | (c[3] & 3u)};
+        const unsigned one[3] = {unsigned(c[4]) << 2 | ((c[7] >> 4) & 3u), unsigned(c[5]) << 2 | ((c[7] >> 2) & 3u),
+                                 unsigned(c[6]) << 2 | (c[7] & 3u)};
+        std::snprintf(line, sizeof(line), "calibration %u %u %u %u %u %u %u\n", r, zero[0], zero[1], zero[2], one[0],
+                      one[1], one[2]);
+        text += line;
+    }
+    text += "# remote time x y z (time in ticks from the first sample; raw 10-bit counts)\n";
+    std::uint32_t first_time = 0;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uint8_t* s = b + kMotionHeaderBytes + std::size_t(i) * kMotionSampleBytes;
+        const std::uint32_t t = Be32(s);
+        if (i == 0) first_time = t;
+        const unsigned x = (unsigned(s[4]) << 8) | s[5], y = (unsigned(s[6]) << 8) | s[7], z = (unsigned(s[8]) << 8) | s[9];
+        std::snprintf(line, sizeof(line), "%u %lu %u %u %u\n", static_cast<unsigned>(s[10]),
+                      static_cast<unsigned long>(t - first_time), x, y, z);
+        text += line;
+    }
+    return true;
+}
+
 bool parse_shot_header(const std::uint8_t* h, std::size_t file_size, ShotInfo& out, std::string& error) {
     out = ShotInfo{};
     if (file_size < kShotHeaderBytes || Be32(h) != kShotMagic) {

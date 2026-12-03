@@ -132,6 +132,40 @@ bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std
     return true;
 }
 
+// The recording build's motion file (riftwii/shotfile.hpp) from `from` as
+// the next sd:/riftwii/motion/<game ID>-NNNN.txt. False only when the card
+// refused it (the file stays on the NAND for next time); a file it can't
+// read is dropped.
+bool SaveMotion(const char* from, const u8* bytes, std::size_t size) {
+    std::string text, game_id, error;
+    if (!motion_file_text(bytes, size, text, game_id, error)) {
+        logf("Motion recording: %s: %s; dropped\n", from, error.c_str());
+        return true;
+    }
+    constexpr const char* kMotionFolder = "sd:/riftwii/motion";
+    mkdir("sd:/riftwii", 0777);
+    mkdir(kMotionFolder, 0777);
+    const std::string prefix = game_id.empty() ? "game" : game_id;
+    std::string path;
+    for (unsigned n = 1; n < 10000; ++n) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "%s-%04u.txt", prefix.c_str(), n);
+        path = std::string(kMotionFolder) + "/" + name;
+        struct stat st;
+        if (stat(path.c_str(), &st) != 0) break;
+    }
+    FILE* f = std::fopen(path.c_str(), "wb");
+    bool ok = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (f) ok = std::fclose(f) == 0 && ok;
+    if (!ok) {
+        unlink(path.c_str());
+        logf("Motion recording: writing %s failed\n", path.c_str());
+        return false;
+    }
+    logf("Motion recording: %s (%u bytes of text)\n", path.c_str(), static_cast<unsigned>(text.size()));
+    return true;
+}
+
 // Shots still being written when their game ended (the blob writes in
 // part/ and moves a file out once it is whole): never whole, deleted.
 void DropUnfinishedShots() {
@@ -192,6 +226,13 @@ void ImportOpenShots() {
         ISFS_Close(fd);
         ShotInfo info;
         std::string error;
+        if (got > 0 && is_motion_file(g_frame, static_cast<std::size_t>(got))) {
+            // The recording build's motion (tools/gesture_trim.py): as text, beside the screenshots.
+            if (!SaveMotion(path, g_frame, static_cast<std::size_t>(got))) break;  // the card: try again next time
+            ISFS_Delete(path);
+            ++done;
+            continue;
+        }
         if (got < 0 || !parse_shot_header(g_frame, static_cast<std::size_t>(got), info, error)) {
             // Cut short by a power-off, or not ours: it would only fill the NAND.
             // The NAND's own answer: a size it could not give (-1), or a read it refused.

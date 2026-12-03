@@ -192,6 +192,18 @@ override WII_DEFINES	+=	-DRIFTWII_TEST_BUILD
 else
 EXCLUDES	+=	wii/launch/autorun.cpp
 endif
+# The recording build: make -f Makefile.wii TEST=1 RECORD=1 (development
+# only, never shipped): the screenshot combo saves the Wii Remotes' recent
+# motion instead of a picture, for recording gestures (runtime/rtshot.h,
+# tools/gesture_trim.py). The menu sizes the blob's state, so it sees the
+# switch too; Makefile.runtime gets it from the command line.
+RECORD		?=	0
+ifeq ($(RECORD),1)
+ifneq ($(TEST),1)
+$(error RECORD=1 is a test build: add TEST=1)
+endif
+override WII_DEFINES	+=	-DRTSHOT_RECORD
+endif
 CFLAGS		+=	$(WII_DEFINES)
 
 ifneq ($(IN_BUILD),1)
