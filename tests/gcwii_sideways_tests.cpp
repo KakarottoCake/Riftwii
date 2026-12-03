@@ -1011,6 +1011,9 @@ void TestGesturePlayer() {
     EXPECT_EQ(f.acc[0], 100);  // moment 1, by time
     EXPECT_EQ(f.acc[2], 50);
     EXPECT_EQ(f.acc_speed, 125);  // |(100, 56, 50)|
+    // Near 1 g (229 of 256): KPAD's tilt reading from it (CodeRabbit CLI).
+    EXPECT_EQ(f.vertical[0], 249);
+    EXPECT_EQ(f.vertical[1], -55);
     // KPAD's raw samples: three of them, a frame apart, back from now.
     {
         std::uint8_t entries[3 * (RTGCWII_WPAD_FS_BYTES + 2)];
@@ -1023,6 +1026,11 @@ void TestGesturePlayer() {
     EXPECT_EQ(acc[1], -RTHOME_AXIS_FULL);  // before it began: at rest
     // Held past its end: done, the tilt's rest again, not repeated.
     rtgcwii_pads(&w, p.s, 18 * F);
+    EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    // A raw sample from before its end still gets its moment (CodeRabbit CLI).
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 18 * F, 3 * F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+    EXPECT_EQ(acc[0], 300);
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 18 * F, 0, acc, fs), 0u);  // from its end on: none
     rtgcwii_pads(&w, p.s, 30 * F);
     rtgcwii_sideways(&w, 0, 30 * F, &f);
     EXPECT_EQ(w.shape.gesture_play[0], 0u);
@@ -1036,6 +1044,9 @@ void TestGesturePlayer() {
     rtgcwii_pads(&w, p.s, 45 * F);  // 5 frames in, 4 a time round: its moment 0 again
     EXPECT_EQ(w.shape.gesture_play[0], 2u);
     EXPECT_EQ(w.shape.gesture_at[0], 0u);
+    // A raw sample from the round before: its moment 1, not rest (CodeRabbit CLI).
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 45 * F, 2 * F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+    EXPECT_EQ(acc[0], 100);
     rtgcwii_pads(&w, p.s, 47 * F);
     EXPECT_EQ(w.shape.gesture_at[0], 1u);
     p.plug(0, 0);

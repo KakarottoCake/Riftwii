@@ -472,7 +472,19 @@ static void rtshape_pointer_switch(struct rtshape* sh, uint32_t i, const struct 
 }
 #endif
 
+/* Gesture `n` (its number + 1) on slot `i`: its table, 0 for none usable. */
+static const struct rtshape_gesture* rtshape_gesture_numbered(const struct rtshape* sh, uint32_t n) {
+    if (n == 0 || sh->gesture == 0 || n > sh->gestures || n > RTSHAPE_GESTURES) return 0;
+    return sh->gesture[n - 1u].moments != 0 && sh->gesture[n - 1u].ticks != 0 ? &sh->gesture[n - 1u] : 0;
+}
+
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+/* The ticks gesture `n` plays on slot `i`, all its rounds. */
+static uint32_t rtshape_gesture_length(const struct rtshape* sh, uint32_t n, uint32_t i) {
+    const struct rtshape_gesture* g = rtshape_gesture_numbered(sh, n);
+    return g != 0 ? sh->gesture_rounds[i] * g->moments * g->ticks : 0u;
+}
+
 /* The gestures, once a sample (part 4): a GameCube button newly pressed
  * whose word in the layout playing names a gesture starts it from its
  * first moment (the last such button, where several are pressed at once);
@@ -483,7 +495,7 @@ static void rtshape_gesture_step(struct rtshape* sh, uint32_t i, const struct rt
     const uint32_t pressed = word & ~sh->gesture_down[i];
     const uint32_t* table;
     const struct rtshape_gesture* g;
-    uint32_t k, n, start = 0, held = 0, since, moment;
+    uint32_t k, n, start = 0, held = 0, since, moment, duration;
     sh->gesture_down[i] = word;
     if (!sh->layout_on || sh->gesture == 0 || sh->gestures == 0) return;
     table = rtshape_table(sh, i);
@@ -497,26 +509,42 @@ static void rtshape_gesture_step(struct rtshape* sh, uint32_t i, const struct rt
     }
     if (start != 0) {
         sh->gesture_play[i] = start;
+        sh->gesture_ended[i] = 0;
         sh->gesture_from[i] = now | 1u;
+        sh->gesture_rounds[i] = 1;
         sh->gesture_at[i] = 0;
         return;
     }
-    if (sh->gesture_play[i] == 0) return;
-    g = &sh->gesture[sh->gesture_play[i] - 1u];
-    since = rtshape_elapsed(now, sh->gesture_from[i]);
-    moment = since / g->ticks;
-    if (moment >= g->moments) {
-        if ((g->flags & RTSHAPE_GESTURE_LOOP) && held) {
-            /* Again from the start, where the last time ended. */
-            const uint32_t over = since - g->moments * g->ticks;
-            sh->gesture_from[i] = (now - over % (g->moments * g->ticks)) | 1u;
-            moment = rtshape_elapsed(now, sh->gesture_from[i]) / g->ticks;
-            if (moment >= g->moments) moment = 0;
-        } else {
-            sh->gesture_play[i] = 0;
-            return;
-        }
+    if (sh->gesture_play[i] == 0) {
+        /* The one that ended stays for raw samples from before its end, a
+         * few frames, then goes (an old start would read as recent once the
+         * time base wraps). */
+        if (sh->gesture_ended[i] != 0 &&
+            rtshape_elapsed(now, sh->gesture_from[i]) >= RTSHAPE_GESTURE_KEPT_FRAMES * RTSHAPE_TICKS_PER_FRAME +
+                                                             rtshape_gesture_length(sh, sh->gesture_ended[i], i))
+            sh->gesture_ended[i] = 0;
+        return;
     }
+    g = &sh->gesture[sh->gesture_play[i] - 1u];
+    duration = g->moments * g->ticks;
+    since = rtshape_elapsed(now, sh->gesture_from[i]);
+    /* A looping one held at the end of its rounds: another round. */
+    if ((g->flags & RTSHAPE_GESTURE_LOOP) && held && since >= sh->gesture_rounds[i] * duration)
+        sh->gesture_rounds[i] = since / duration + 1u;
+    if (since >= sh->gesture_rounds[i] * duration) {
+        sh->gesture_ended[i] = sh->gesture_play[i];
+        sh->gesture_play[i] = 0;
+        return;
+    }
+    /* A long loop: its start moves on by whole rounds, keeping the round
+     * before, so the time base's wrap (about 70 s) never reaches it. */
+    if (since >= RTSHAPE_GESTURE_REBASE && since / duration >= 2u) {
+        const uint32_t whole = since / duration - 1u;
+        sh->gesture_from[i] = ((sh->gesture_from[i] & ~1u) + whole * duration) | 1u;
+        sh->gesture_rounds[i] -= whole;
+        since -= whole * duration;
+    }
+    moment = (since % duration) / g->ticks;
     sh->gesture_at[i] = moment;
 }
 #endif
@@ -616,6 +644,8 @@ void rtshape_reset(struct rtshape* sh, uint32_t i) {
     sh->gesture_from[i] = 0;
     sh->gesture_at[i] = 0;
     sh->gesture_down[i] = 0;
+    sh->gesture_rounds[i] = 0;
+    sh->gesture_ended[i] = 0;
     sh->shake_jump &= ~(1u << i);
     sh->pointer_moved[i] = 0;
     sh->pointer_on &= ~(1u << i);
@@ -869,9 +899,7 @@ int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint
 
 /* The gesture playing on `port`, or 0. */
 static const struct rtshape_gesture* rtshape_playing_gesture(const struct rtshape* sh, uint32_t port) {
-    const uint32_t n = port < RTSHAPE_PORTS ? sh->gesture_play[port] : 0u;
-    if (n == 0 || sh->gesture == 0 || n > sh->gestures || n > RTSHAPE_GESTURES) return 0;
-    return sh->gesture[n - 1u].moments != 0 && sh->gesture[n - 1u].ticks != 0 ? &sh->gesture[n - 1u] : 0;
+    return port < RTSHAPE_PORTS ? rtshape_gesture_numbered(sh, sh->gesture_play[port]) : 0;
 }
 
 /* Gesture `g`'s moment `m` (clamped to its last) for one device: `part`
@@ -906,8 +934,14 @@ static void rtshape_gesture_put(const struct rtshape_gesture* g, uint32_t m, uin
 void rtshape_gesture_motion(const struct rtshape* sh, uint32_t port, struct rtshape_out* out) {
     const struct rtshape_gesture* g = rtshape_playing_gesture(sh, port);
     if (g == 0) return;
-    if (g->flags & RTSHAPE_GESTURE_REMOTE)
+    if (g->flags & RTSHAPE_GESTURE_REMOTE) {
         rtshape_gesture_put(g, sh->gesture_at[port], 0, out->acc, &out->acc_value, &out->acc_speed);
+        /* KPAD's tilt reading from that acceleration, where it's near 1 g
+         * (KPAD skips the samples far from it, as rtshape_vertical says;
+         * CodeRabbit CLI). */
+        if (out->acc_value >= RTHOME_AXIS_FULL - RTSHAPE_GESTURE_STILL && out->acc_value <= RTHOME_AXIS_FULL + RTSHAPE_GESTURE_STILL)
+            rtshape_vertical(out);
+    }
     if (g->flags & RTSHAPE_GESTURE_NUNCHUK)
         rtshape_gesture_put(g, sh->gesture_at[port], (g->flags & RTSHAPE_GESTURE_REMOTE) ? 1u : 0u, out->fs_acc,
                             &out->fs_acc_value, &out->fs_acc_speed);
@@ -915,10 +949,16 @@ void rtshape_gesture_motion(const struct rtshape* sh, uint32_t port, struct rtsh
 
 uint32_t rtshape_gesture_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3],
                             int32_t fs[3]) {
-    const struct rtshape_gesture* g = rtshape_playing_gesture(sh, port);
-    uint32_t since, k;
+    const struct rtshape_gesture* g;
+    uint32_t since, k, n;
+    if (port >= RTSHAPE_PORTS) return 0;
+    /* The one playing, or the one that just ended, for a sample from before its end. */
+    n = sh->gesture_play[port] != 0 ? sh->gesture_play[port] : sh->gesture_ended[port];
+    g = rtshape_gesture_numbered(sh, n);
     if (g == 0) return 0;
     since = rtshape_elapsed(now, sh->gesture_from[port]);
+    if (ago <= since && since - ago >= sh->gesture_rounds[port] * g->moments * g->ticks)
+        return 0;  /* after its end: the form's own motion */
     if (ago > since) {
         /* Before it began: at rest (the Nunchuk's all zeros, as without one). */
         acc[0] = 0;
@@ -926,7 +966,7 @@ uint32_t rtshape_gesture_at(const struct rtshape* sh, uint32_t port, uint32_t no
         acc[2] = 0;
         for (k = 0; k < 3; ++k) fs[k] = 0;
     } else {
-        const uint32_t m = (since - ago) / g->ticks;
+        const uint32_t m = ((since - ago) % (g->moments * g->ticks)) / g->ticks;
         if (g->flags & RTSHAPE_GESTURE_REMOTE) rtshape_gesture_moment(g, m, 0, acc);
         if (g->flags & RTSHAPE_GESTURE_NUNCHUK)
             rtshape_gesture_moment(g, m, (g->flags & RTSHAPE_GESTURE_REMOTE) ? 1u : 0u, fs);

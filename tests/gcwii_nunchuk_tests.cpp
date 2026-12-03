@@ -732,11 +732,50 @@ void TestHomeOnlyNoCombo() {
     EXPECT_EQ(rthome_stand_in(&never, 200010), 1u);
 }
 
+// A Wii Remote gesture and the shake together (part 4): KPAD's raw samples
+// get the gesture on the Wii Remote and the shake still on the Nunchuk
+// (CodeRabbit CLI: the gesture had stopped the shake on both).
+void TestGestureKeepsNunchukShake() {
+    static const std::int16_t push[] = {100, 0, 0, 100, 0, 0};
+    rtshape_gesture g = {};
+    g.moments = 2;
+    g.ticks = 1000;
+    g.flags = RTSHAPE_GESTURE_REMOTE;
+    g.samples = push;
+    rtgcwii w = fresh();
+    w.shape.shake_flip = 40;
+    w.shape.layout_on = 1;
+    w.shape.layout[10] = RTSHAPE_LAYOUT_SHAKE;                       // X shakes
+    w.shape.layout[8] = 1u << RTSHAPE_LAYOUT_GESTURE_SHIFT;          // A plays the gesture
+    w.shape.gestures = 1;
+    w.shape.gesture = &g;
+    Pads p;
+    p.plug(0);
+    rtgcwii_pads(&w, p.s, 990);
+    p.plug(0, kGcX | kGcA);
+    for (std::uint32_t t = 1000; t <= 1100; t += 10) rtgcwii_pads(&w, p.s, t);
+    constexpr std::uint32_t kBytes = 66, kCount = 16;
+    std::uint8_t out[kBytes * kCount];
+    w.format[0] = 3;
+    EXPECT_EQ(rtgcwii_unified(&w, 0, out, kBytes, kCount, 1100, 5, 0), kCount);
+    int nunchuk_moving = 0;
+    const std::int16_t first_x = static_cast<std::int16_t>((out[2] << 8) | out[3]);
+    for (std::uint32_t i = 0; i < kCount; ++i) {
+        const std::uint8_t* e = out + i * kBytes;
+        EXPECT_EQ(static_cast<std::int16_t>((e[2] << 8) | e[3]), first_x);  // the gesture's moment, every sample
+        if (((e[42] << 8) | e[43]) != 0) ++nunchuk_moving;
+    }
+    EXPECT_TRUE(first_x < 0);  // +x as the raw report has it (rtdeliver_put_acc: its x is the other way)
+    EXPECT_TRUE(nunchuk_moving > 0);
+}
+
+
 }  // namespace
 
 int main() {
     TestHomeOnlyNoCombo();
     TestUnified();
+    TestGestureKeepsNunchukShake();
     TestShakeKeepsTime();
     TestMapping();
     TestWords();
