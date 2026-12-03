@@ -205,6 +205,7 @@ bool install_shot_hook(ShotHook& hook, std::string& why) {
                 continue;
             }
             logf("Screenshots: %s already hooked (to 0x%08x); chained\n", s.name, target);
+            if (&s == &sites[1]) hook.pad_replay = hook.code_base + s.replay;
         } else if (!displaceable(first, kScratchRegister, reason)) {
             logf("Screenshots: %s's first instruction (0x%08x) cannot be moved (%s); not watched\n", s.name, first,
                  reason.c_str());

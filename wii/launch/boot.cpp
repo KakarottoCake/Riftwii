@@ -3731,6 +3731,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // resident's data goes over this loader's MEM2 (note_pad_before_codes
     // and keep_pad_after_codes, around the codes' run).
     PadKeep pad_keep = pad_keep_of(extras.pad);
+    pad_keep_chain(pad_keep, extras.pad.read, extras.shot.active ? extras.shot.pad_replay : 0);
     // The last moment for the menu's music: libogc shuts down next, and
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
@@ -5517,6 +5518,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // heap is still this loader's (note_pad_before_codes and
     // keep_pad_after_codes, around the codes' run).
     PadKeep pad_keep = pad_keep_of(extras.pad);
+    pad_keep_chain(pad_keep, extras.pad.read, extras.shot.active ? extras.shot.pad_replay : 0);
     // The last moment for the menu's music, as for a disc game: libogc
     // shuts down next, and the game then takes the DSP.
     LaunchMusicEnd("the game starts next");
