@@ -2670,10 +2670,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         // MEM2's top too, where a game whose set-ups can't be vouched for
         // gets no adapter (CodeRabbit on fork #28).
         const bool check_sites = scan.verdict == Mem2Code::DataOnly || scan.verdict == Mem2Code::Runs;
-        if (check_sites && scan.sites.size() > PadKeep::kMaxSetups) {
-            // More than are kept for after the codes' run (pad_keep_of).
+        if (check_sites && scan.sites.size() > riftwii::CodeLedger::kMaxMappings) {
+            // More than the ledger keeps for after the codes' run.
             std::snprintf(reason, sizeof(reason), "the game has %u MEM2 mappings, more than RiftWii follows (%u)",
-                          static_cast<unsigned>(scan.sites.size()), PadKeep::kMaxSetups);
+                          static_cast<unsigned>(scan.sites.size()), riftwii::CodeLedger::kMaxMappings);
         } else if (check_sites && !patches.empty()) {
             // Where the pack's patches will write, as the patcher goes
             // (plan_pack_writes): a plain patch only where its guard
@@ -2909,11 +2909,14 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
          static_cast<unsigned>(out.map_bytes),
          out.ven_fd >= 0 ? " and the Xbox 360 list" : "", static_cast<unsigned>(out.state_bytes),
          code_build ? " (a code build: what was plugged in at the start)" : "");
-    // At MEM2's top the resident runtime's staged data is still there until
-    // the jump, so keep below it too.
-    const std::uint32_t arena2_end = stage_base != 0 && code_build
-                                       ? std::min(read32(kMem2ArenaEndField), stage_base)
-                                       : read32(kMem2ArenaEndField);
+    // The resident runtime's data (and the virtual SD card's) is built at the
+    // MEM2 arena's top and stays there until the handover copies it down,
+    // after this blob is written: keep below it in either MEM2 place. Where
+    // the blob doesn't fit below it, the layout falls back to MEM1 (in a
+    // tight MEM2 arena the blob ran up over the staged data; CodeRabbit on
+    // #670).
+    const std::uint32_t arena2_end = stage_base != 0 ? std::min(read32(kMem2ArenaEndField), stage_base)
+                                                     : read32(kMem2ArenaEndField);
     PadLayoutInput where;
     where.place = out.place;
     where.arena1_hi = arena1_hi;
@@ -3158,30 +3161,8 @@ PadKeep pad_keep_of(const PadHook& hook) {
     PadKeep keep;
     if (!hook.active) return keep;
     keep.active = true;
-    for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
-        if (keep.setup_count == PadKeep::kMaxSetups) break;  // plan_pad_hook keeps the list within it
-        keep.setups[keep.setup_count++] = site;
-    }
     keep.spans = spans_of(hook);
-    keep.hooked_count = hook.hooked_count;
-    for (unsigned n = 0; n < hook.hooked_count; ++n) keep.hooked[n] = hook.hooked[n];
     return keep;
-}
-
-void pad_keep_chain(PadKeep& keep, std::uint32_t function, std::uint32_t replay_at) {
-    if (!keep.active || function == 0 || replay_at == 0) return;
-    for (unsigned n = 0; n < keep.hooked_count; ++n) {
-        if (keep.hooked[n].at != function) continue;
-        // A relative branch (a pack's hook there before the pad's) means
-        // something else at another address: not moved into the replay.
-        const std::uint32_t original = keep.hooked[n].original;
-        const std::uint32_t op = original >> 26;
-        if ((op == 16 || op == 18) && (original & 2u) == 0) return;
-        keep.chain.at = replay_at;
-        keep.chain.word = *reinterpret_cast<const std::uint32_t*>(replay_at);
-        keep.chain.original = keep.hooked[n].original;
-        return;
-    }
 }
 
 void note_pad_before_codes(PadKeep& keep) {
@@ -3190,64 +3171,47 @@ void note_pad_before_codes(PadKeep& keep) {
     read_arena_bounds(keep.bounds);
 }
 
-bool keep_pad_after_codes(const PadKeep& keep) {
-    if (!keep.active) return true;
-    // Whether the hooks stay is decided first, judged against the memory and
-    // the bounds just before the codes: a bound only where a code changed it
-    // and it now gives the pad code's memory to the game's heap. What they
-    // need from the game's MEM2 set-ups is put back only if they stay; if
-    // they come out, a code's own change there is left as it made it
-    // (CodeRabbit on #670).
-    std::uint32_t bounds[4];
-    read_arena_bounds(bounds);
-    const bool bounds_kept = (bounds[0] == keep.bounds[0] && bounds[1] == keep.bounds[1] &&
-                              bounds[2] == keep.bounds[2] && bounds[3] == keep.bounds[3]) ||
-                             arenas_clear(keep.spans, bounds);
-    if (pad_memory_sum(keep.spans, true) == keep.sum && bounds_kept) {
-        // The windows never overlap: each holds one piece's DBAT writes,
-        // isync and IBAT writes, none of them another piece's DBATnL write
-        // (scan_mem2_code), so putting one back leaves the others' rewrites.
-        for (unsigned n = 0; n < keep.setup_count; ++n) {
-            const riftwii::Mem2CodeSite& site = keep.setups[n];
-            // The set-up as installed: the planned window with the rewrite over it.
-            std::uint32_t want[riftwii::Mem2CodeSite::kWindowWords];
-            for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) want[i] = site.window[i];
-            const unsigned first = (site.at - site.window_at) / 4;
-            for (unsigned i = 0; i < site.words && first + i < riftwii::Mem2CodeSite::kWindowWords; ++i)
-                want[first + i] = site.patched[i];
-            auto* now = reinterpret_cast<std::uint32_t*>(site.window_at);
-            bool same = true;
-            for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) same = same && now[i] == want[i];
-            if (same) continue;
-            store_words(site.window_at, want, riftwii::Mem2CodeSite::kWindowWords);
-            sync_code(site.window_at, riftwii::Mem2CodeSite::kWindowWords * 4);
-        }
-        return true;
+namespace {
+
+// The Wii's memory for the ledger's walk: words stored, then made code.
+class WiiCodeMemory final : public riftwii::CodeMemory {
+public:
+    std::uint32_t read(std::uint32_t at) const override { return *reinterpret_cast<const std::uint32_t*>(at); }
+    void write(std::uint32_t at, const std::uint32_t* words, unsigned count) override {
+        store_words(at, words, count);
+        sync_code(at & ~31u, ((at & 31u) + count * 4 + 31u) & ~31u);
     }
-    // A code wrote the pad code's memory, or the arena bounds so the game's
-    // heap takes it: the hooks come out, each function's own first
-    // instruction back, and the game runs as without the adapter. Only
-    // where the hook's branch is still there: a code that put its own hook
-    // on the same function keeps it (CodeRabbit on #670).
-    for (unsigned n = 0; n < keep.hooked_count; ++n) {
-        const auto* site = reinterpret_cast<const std::uint32_t*>(keep.hooked[n].at);
-        if (*site != keep.hooked[n].installed) continue;
-        store_words(keep.hooked[n].at, &keep.hooked[n].original, 1);
-        sync_code(keep.hooked[n].at & ~31u, 32);
+};
+
+}  // namespace
+
+AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger) {
+    // Whether the pad's hooks stay, judged against the memory and the bounds
+    // just before the codes: a bound only where a code changed it and it now
+    // gives the pad code's memory to the game's heap. Decided before anything
+    // is written back: what the hooks need from the game's MEM2 set-ups is
+    // put back only if they stay (CodeRabbit on #670).
+    bool pad_stays = true;
+    if (keep.active) {
+        std::uint32_t bounds[4];
+        read_arena_bounds(bounds);
+        const bool bounds_kept = (bounds[0] == keep.bounds[0] && bounds[1] == keep.bounds[1] &&
+                                  bounds[2] == keep.bounds[2] && bounds[3] == keep.bounds[3]) ||
+                                 arenas_clear(keep.spans, bounds);
+        pad_stays = pad_memory_sum(keep.spans, true) == keep.sum && bounds_kept;
     }
-    // The screenshots' hook chained onto PADRead's: its entry stays (the
-    // loop above leaves it), and its replay, while it still branches into
-    // the pad code, gets PADRead's first instruction back instead.
-    if (keep.chain.at != 0 && *reinterpret_cast<const std::uint32_t*>(keep.chain.at) == keep.chain.word) {
-        store_words(keep.chain.at, &keep.chain.original, 1);
-        sync_code(keep.chain.at & ~31u, 32);
-    }
-    return false;
+    // The screenshots and the crash recorder stay: nothing after the codes
+    // judges their memory. The walk does the rest (riftwii/codeledger.hpp).
+    const bool stays[riftwii::kCodeOwners] = {pad_stays, true, true};
+    WiiCodeMemory memory;
+    AfterCodes result;
+    result.pad_stays = pad_stays;
+    result.settled = riftwii::settle_after_codes(ledger, memory, stays);
+    return result;
 }
 
-bool install_pad_hook(PadHook& hook, std::string& why) {
+bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& why) {
     if (!hook.active) return false;
-    hook.hooked_count = 0;
     // Its memory as plan_pad_hook left it, and the game's arena bounds still
     // clear of it, now the patches and the cheats' list are in. The patcher
     // keeps patches out of that memory, but not out of the bounds, which a
@@ -3566,6 +3530,9 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     }
     unsigned rewritten = 0;
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        // Every mapping, rewritten or not, kept as installed while the pad
+        // stays after the codes' run (plan_pad_hook keeps them within room).
+        ledger.add_mapping(site);
         if (!site.rewrites()) continue;
         store_words(site.at, site.patched, site.words);
         sync_code(site.at, site.words * 4);
@@ -3576,6 +3543,8 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     unsigned veneers = 0;
     bool unified = false, wpad_read_in = false;
     std::uint32_t restart_branch_to = 0;  // where OSRestart's branch goes: the blob, or its veneer in MEM2
+    int site_record[kPadHookSites];       // each site's hook in the ledger, -1: not hooked
+    for (int& record : site_record) record = -1;
     for (const Site& s : sites) {
         if (s.function == 0) continue;
         std::uint32_t target = hook.code_base + s.hook;
@@ -3619,16 +3588,45 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                      s.name);
             continue;
         }
-        // The instruction the branch replaces, for keep_pad_after_codes.
-        hook.hooked[hook.hooked_count].at = s.function;
-        hook.hooked[hook.hooked_count].original = *reinterpret_cast<const std::uint32_t*>(s.function);
-        hook.hooked[hook.hooked_count].installed = branch;
-        ++hook.hooked_count;
+        // Into the ledger of RiftWii's writes, with the instruction it
+        // replaces, before it goes in (the ledger is sized for every site).
+        const int recorded = ledger.add_hook(riftwii::CodeOwner::Pad, s.function,
+                                             *reinterpret_cast<const std::uint32_t*>(s.function), branch);
+        if (recorded < 0) {
+            logf("GameCube adapter: %s not hooked: no room to record it\n", s.name);
+            if (&s == &read_site) {
+                why = "no room to record PADRead's hook";
+                hook.active = false;
+                close_pad_handles(hook);
+                return false;
+            }
+            continue;
+        }
+        site_record[&s - sites] = recorded;
         store_words(s.function, &branch, 1);
         sync_code(s.function & ~31u, 32);
         if (&s == &unified_site) unified = true;
         if (&s == &wread_site) wpad_read_in = true;
         if (&s == &restart_site) restart_branch_to = target;
+    }
+    // Which hooks are no use without which, as decided above, for the
+    // clean-up after the codes' run: one a code puts its own hook over takes
+    // these with it (riftwii/codeledger.hpp).
+    const auto record_of = [&](const Site& s) { return site_record[&s - sites]; };
+    // WPADRead's goes in only with WPADSetDataFormat's (CodeRabbit on #650).
+    ledger.require(record_of(wread_site), record_of(format_site));
+    // The HOME Menu's four go in together; its own two need the reads'.
+    if (home) {
+        for (const Site* own : {home_sites[2], home_sites[3]})
+            for (const Site* other : home_sites)
+                if (own != other) ledger.require(record_of(*own), record_of(*other));
+    }
+    // Without WPADGetInfoAsync's (where the stand-in has to answer it), the
+    // stand-in's reads and the HOME Menu's stay out (info_missing).
+    if (hook.info_answers != RTGCWII_INFO_ANSWER) {
+        for (const Site* reader : {home_sites[0], home_sites[1], home_sites[2], home_sites[3], &unified_site,
+                                   &wread_site, &format_site})
+            ledger.require(record_of(*reader), record_of(info_site));
     }
     // The loop above stored a branch on OSRestart's first word when it hooked
     // it: to the blob, or with the blob in MEM2 to the veneer that jumps

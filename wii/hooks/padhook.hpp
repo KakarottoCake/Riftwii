@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "riftwii/codeledger.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/padplace.hpp"
@@ -164,16 +165,6 @@ struct PadHook {
     // state), which install_pad_hook checks unchanged before it hooks
     // anything (CodeRabbit on #669).
     std::uint32_t planned_sum = 0;
-    // Each function install_pad_hook branched from, with the instruction the
-    // branch replaced: what keep_pad_after_codes puts back if a code changes
-    // the pad code's memory after all.
-    struct Hooked {
-        std::uint32_t at = 0;
-        std::uint32_t original = 0;
-        std::uint32_t installed = 0;  // the branch written over it: taken back out only while it's still there
-    };
-    Hooked hooked[riftwii::kPadHookSites];
-    unsigned hooked_count = 0;
     // The GameCube controllers' calibrations (Settings > Controllers), put
     // after the driver's state in MEM2; nullptr: none stored, none placed.
     const rtpadcal_table* calibration = nullptr;
@@ -380,8 +371,9 @@ std::int32_t open_usb_ven_for_game();
 // PadPlace::Mem2Top (a code build, a game that clears MEM1's top) puts the
 // blob at the top of MEM2 with its veneers at `mem1_veneer` in low memory
 // (kPadHookSites * 16 bytes); the caller then lowers the MEM2 arena's end
-// to `new_arena2_hi`. A nonzero `stage_base` keeps that blob below the
-// resident runtime's staging area until the handover copies it down.
+// to `new_arena2_hi`. A nonzero `stage_base` keeps the blob, in either MEM2
+// place, below the data built at the MEM2 arena's top (the runtime's and the
+// virtual SD card's) until the handover copies it down.
 // `loaded`: the regions the patches search, in their order, as for
 // find_pad_functions (empty: the DOL's sections).
 bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
@@ -390,51 +382,42 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                    PadHook& out, std::string& why,
                    std::uint32_t mem1_veneer = 0, std::uint32_t stage_base = 0);
 
-// After the patches and the cheats, just before the handover.
-bool install_pad_hook(PadHook& hook, std::string& why);
+// After the patches and the cheats, just before the handover. Each branch it
+// writes into the game, which hooks need which (install's own rules), and
+// the MEM2 set-up rewrites go into `ledger` (riftwii/codeledger.hpp).
+bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& why);
 
 // After the codes' run before the game starts (run_codes_before_game), which
-// comes after install_pad_hook's checks. While the hooks stay, a code that
-// changed a MEM2 set-up they rely on gets it back as installed, or the
-// game's first hooked call would fault (CodeRabbit on fork #28). A code that changed the pad
-// code's memory (its code, state or veneers) or the game's arena bounds so
-// its heap takes that memory has the hooks taken out again, each function's
-// first instruction put back, so the game runs as if the adapter were off
-// (CodeRabbit on #669). Libogc is shut down by then, so nothing is logged.
-// The hook's set-ups, spans and replaced instructions are copied out
-// (pad_keep_of, onto the stack) before the resident's data goes over this
-// loader's MEM2, where the hook's list may have been allocated (CodeRabbit
-// CLI); note_pad_before_codes takes the memory's checksum and the arena
-// bounds just before the codes run, so only the codes are judged (libogc's
-// shutdown and the steps after it are RiftWii's). keep_pad_after_codes
-// returns false when it took the hooks out.
+// comes after install_pad_hook's checks. A code that changed the pad code's
+// memory (its code, state or veneers) or the game's arena bounds so its heap
+// takes that memory has the pad's hooks taken out again (CodeRabbit on
+// #669); every other owner's stay. settle_after_codes then walks the ledger
+// of RiftWii's writes into the game: the hooks taken out where their branch
+// still is, another owner's hook chained over one of them carried on into
+// the game's function, a staying hook that lost one it needs taken out too,
+// and, while the pad stays, the MEM2 set-ups it relies on put back as
+// installed. Libogc is shut down by then, so nothing is logged. The pad's
+// spans are copied out (pad_keep_of, onto the stack, with the ledger) before
+// the resident's data goes over this loader's MEM2, where the hook's lists
+// may have been allocated (CodeRabbit CLI); note_pad_before_codes takes the
+// memory's checksum and the arena bounds just before the codes run, so only
+// the codes are judged (libogc's shutdown and the steps after it are
+// RiftWii's). keep_pad_after_codes says whether the pad's hooks stayed, and
+// the walk's report: which recorded hooks a code wrote over or that came
+// out (`settled.ours(index)`, the index add_hook gave or ledger.find finds).
 struct PadKeep {
-    static constexpr unsigned kMaxSetups = 16;  // plan_pad_hook takes no more (every scanned game has 5 set-ups, 11 mappings)
     bool active = false;
-    unsigned setup_count = 0;
-    riftwii::Mem2CodeSite setups[kMaxSetups];
     riftwii::PadSpans spans;
     std::uint32_t sum = 0;        // the pad code's memory just before the codes, veneers included
     std::uint32_t bounds[4] = {};  // and the arena bounds then (MEM1's top twice, MEM2's start and end)
-    unsigned hooked_count = 0;
-    PadHook::Hooked hooked[riftwii::kPadHookSites];
-    // Another of RiftWii's hooks chained onto one of the pad's (the
-    // screenshots' on PADRead): its replay branches into the pad code in
-    // place of the function's first instruction. Taking the hooks out gives
-    // that replay the first instruction back, so the other hook carries on
-    // into the game's own function (CodeRabbit on #669).
-    struct Chain {
-        std::uint32_t at = 0;        // the replay's word
-        std::uint32_t word = 0;      // the branch into the pad code it held at the launch
-        std::uint32_t original = 0;  // the function's own first instruction
-    };
-    Chain chain;
 };
 PadKeep pad_keep_of(const PadHook& hook);
-// The replay at `replay_at` (0: none) that chained `function`'s pad hook.
-void pad_keep_chain(PadKeep& keep, std::uint32_t function, std::uint32_t replay_at);
 void note_pad_before_codes(PadKeep& keep);
-bool keep_pad_after_codes(const PadKeep& keep);
+struct AfterCodes {
+    bool pad_stays = true;
+    riftwii::CodeSettled settled;
+};
+AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger);
 
 // After Return to RiftWii has been patched in for the channel (the Reset
 // leaves through the game's OSReturnToMenu, which starts it): turns the

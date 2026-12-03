@@ -1418,6 +1418,9 @@ struct ExtrasContext {
     // The game-time runtime, when it is installed: its unhooked IOS
     // functions are the ones the blobs chain to.
     const ResidentInstall* resident = nullptr;
+    // Where the virtual SD card's data is built until the handover copies it
+    // down (just below the runtime's stage), 0: none or built in place.
+    std::uint32_t vsd_stage = 0;
     bool gc_adapter = false;  // prepare_gc_pads found the adapter's functions
     bool gx_protected = false;
     bool code_build = false;
@@ -1438,6 +1441,9 @@ struct GameExtras {
     ShotHook shot;
     FaultHook fault;
     WpadLogHook wlog;
+    // Every branch the hooks above write into the game, and the MEM2 set-up
+    // rewrites, for the clean-up after the codes' run (riftwii/codeledger.hpp).
+    CodeLedger ledger;
 
     bool any() const { return pad.active || shot.active || fault.active || wlog.active; }
     // The MEM1 arena's top below the lowest blob planned so far; `none`
@@ -1503,6 +1509,11 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
             (resident_stage == 0 || resident->new_arena2_hi < resident_stage)) {
             resident_stage = resident->new_arena2_hi;
         }
+        // The virtual SD card's data is built just below the runtime's stage,
+        // and copied down at the handover too: the pad's memory stays below
+        // both, wherever it goes (CodeRabbit on #670).
+        if (ctx.vsd_stage != 0 && (resident_stage == 0 || ctx.vsd_stage < resident_stage))
+            resident_stage = ctx.vsd_stage;
         out.pad.place = ctx.pad_place;  // find_pad_functions started the hook afresh
         out.pad.code_build = ctx.code_build;
         out.pad.calibration = g_extras.pad_calibrated ? &g_extras.pad_calibration : nullptr;
@@ -1717,15 +1728,15 @@ void install_game_extras(GameExtras& extras) {
     }
     if (extras.pad.active) {
         std::string why;
-        if (!install_pad_hook(extras.pad, why)) logf("GameCube adapter: off: %s\n", why.c_str());
+        if (!install_pad_hook(extras.pad, extras.ledger, why)) logf("GameCube adapter: off: %s\n", why.c_str());
     }
     if (extras.shot.active) {
         std::string why;
-        if (!install_shot_hook(extras.shot, why)) logf("Screenshots: off: %s\n", why.c_str());
+        if (!install_shot_hook(extras.shot, extras.ledger, why)) logf("Screenshots: off: %s\n", why.c_str());
     }
     if (extras.fault.active) {
         std::string why;
-        if (!install_fault_hook(extras.fault, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
+        if (!install_fault_hook(extras.fault, extras.ledger, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
     }
 }
 
@@ -3174,6 +3185,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.memory_patches = &options.memory_patches;
     extras_context.loaded = &loaded;
     extras_context.resident = options.install_resident ? &resident : nullptr;
+    extras_context.vsd_stage = vsd.active && vsd.stage_base != vsd.data_base ? vsd.stage_base : 0;
     extras_context.gc_adapter = gc_adapter;
     extras_context.gx_protected = gx_protected;
     extras_context.code_build = code_build;
@@ -3625,11 +3637,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // may read it: Other M Redux's finds the top of memory through it and
     // jumped to 0 - its payload's size without it.
     const std::uint32_t bi2 = load32(0x800000F4);
-    // The adapter's MEM2 set-ups, spans and hooks, onto the stack before the
-    // resident's data goes over this loader's MEM2 (note_pad_before_codes
-    // and keep_pad_after_codes, around the codes' run).
+    // The adapter's spans and the ledger of RiftWii's writes into the game,
+    // onto the stack before the resident's data goes over this loader's MEM2
+    // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
     PadKeep pad_keep = pad_keep_of(extras.pad);
-    pad_keep_chain(pad_keep, extras.pad.read, extras.shot.active ? extras.shot.pad_replay : 0);
+    const CodeLedger code_ledger = extras.ledger;
     // The last moment for the menu's music: libogc shuts down next, and
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
@@ -3652,7 +3664,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         run_codes_before_game();
         // The adapter's hooks need MEM2 mapped for code and their memory as
         // it was before the codes; out again where a code changed it.
-        keep_pad_after_codes(pad_keep);
+        keep_pad_after_codes(pad_keep, code_ledger);
     }
     if (!late.empty()) {
         // The start file's parts over this loader: the stub, its table and
@@ -4969,11 +4981,11 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     logf("Wii channels: handing over to %s\n", files.game_id.c_str());
     release_card_and_log();
     settime(secs_to_ticks(static_cast<u64>(std::time(nullptr)) - kWiiEpochOffset));
-    // The adapter's MEM2 set-ups, spans and hooks, onto the stack while the
-    // heap is still this loader's (note_pad_before_codes and
-    // keep_pad_after_codes, around the codes' run).
+    // The adapter's spans and the ledger of RiftWii's writes into the game,
+    // onto the stack while the heap is still this loader's
+    // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
     PadKeep pad_keep = pad_keep_of(extras.pad);
-    pad_keep_chain(pad_keep, extras.pad.read, extras.shot.active ? extras.shot.pad_replay : 0);
+    const CodeLedger code_ledger = extras.ledger;
     // The last moment for the menu's music, as for a disc game: libogc
     // shuts down next, and the game then takes the DSP.
     LaunchMusicEnd("the game starts next");
@@ -4988,7 +5000,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
         run_codes_before_game();
         // The adapter's hooks need MEM2 mapped for code and their memory as
         // it was before the codes; out again where a code changed it.
-        keep_pad_after_codes(pad_keep);
+        keep_pad_after_codes(pad_keep, code_ledger);
     }
     reinterpret_cast<void (*)()>(dol.entry)();
     error = "the game's entry point returned";

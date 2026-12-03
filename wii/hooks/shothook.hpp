@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "riftwii/codeledger.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
@@ -33,7 +34,6 @@ struct ShotHook {
     std::uint32_t ioctlv = 0;      // IOS_IoctlvAsync (0: no Wii Remote combo)
     std::uint32_t pad_read = 0;    // PADRead (0: no GameCube controller combo)
     bool pad_read_in_patch = false;  // found in the packs' memory patches (checked again once they're in)
-    std::uint32_t pad_replay = 0;  // install: PADRead's replay when it chains another hook (the adapter's), else 0
     std::uint32_t code_base = 0;   // the blob (MEM1)
     std::uint32_t code_bytes = 0;
     std::uint32_t state_base = 0;  // state and frame (MEM2)
@@ -66,6 +66,6 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
                     const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why);
 
 // Last of the hooks (after the patches, the cheats and the adapter's).
-bool install_shot_hook(ShotHook& hook, std::string& why);
+bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why);
 
 }  // namespace riftwii::wii
