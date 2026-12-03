@@ -3246,7 +3246,8 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     }
     // MEM2 mapped for code in a game whose SDK keeps it for data only
     // (plan_pad_hook found the set-ups): checked again now the patches and
-    // cheats are in, then rewritten, before anything branches into MEM2. A
+    // the cheats' list are in (the codes run later, at the handover), then
+    // rewritten, before anything branches into MEM2. A
     // set-up changed since can't be trusted, and the blob is already placed
     // in MEM2, so the adapter stays off rather than crash the game.
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
@@ -3257,7 +3258,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         if (!same) {
             char buf[160];
             std::snprintf(buf, sizeof(buf),
-                          "the game's MEM2 set-up at 0x%08x changed after the patches and codes, so MEM2 can't be "
+                          "the game's MEM2 set-up at 0x%08x changed after the patches went in, so MEM2 can't be "
                           "mapped for its code",
                           static_cast<unsigned>(site.window_at));
             why = buf;
