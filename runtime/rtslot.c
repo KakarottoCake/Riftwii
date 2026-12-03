@@ -378,10 +378,16 @@ uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format,
 
 void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t game, uint32_t asked, int32_t result,
                                uint32_t now) {
+    uint32_t bit;
     if (slot >= RTSLOT_SLOTS) return;
+    bit = 1u << slot;
     if (s->pending[slot] > 0) --s->pending[slot];
     if (result == 0) {
-        s->format[slot] = (uint8_t)asked;
+        /* Where RiftWii's own ask was taken while this call was under way,
+         * either may have reached WPAD last: not known (CodeRabbit CLI on
+         * #670). */
+        const int unsure = (s->overtaken & bit) && !(s->busy & bit);
+        s->format[slot] = unsure ? RTSLOT_FORMAT_UNKNOWN : (uint8_t)asked;
         s->game[slot] = (uint8_t)game;
         /* A Classic Controller's just taken: a KPAD sample from before the
          * switch doesn't undo it (rtslot_format_seen). */
@@ -390,16 +396,24 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
     /* The last call under way has come back, taken or refused: the game's
      * reads are bounded by what WPAD took for it alone again (CodeRabbit
      * CLI). */
-    if (s->pending[slot] == 0) s->asking[slot] = s->game[slot];
+    if (s->pending[slot] == 0) {
+        s->asking[slot] = s->game[slot];
+        /* Both sides back: nothing overlaps any more. */
+        if (!(s->busy & bit)) s->overtaken &= ~bit;
+    }
 }
 
 void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask, int32_t result) {
-    const uint32_t bit = 1u << slot;
+    uint32_t bit;
     int overtaken;
     if (slot >= RTSLOT_SLOTS) return;
+    bit = 1u << slot;
     overtaken = (s->overtaken & bit) != 0;
     s->busy &= ~bit;
-    s->overtaken &= ~bit;
+    /* Taken with a call of the game's still under way: that call's result
+     * can't tell what reached WPAD last either (rtslot_game_format_result),
+     * until it's back. */
+    if (result != 0 || s->pending[slot] == 0) s->overtaken &= ~bit;
     if (result == 0)
         /* Taken; but where a call of the game's ran meanwhile, either may
          * have reached WPAD last. */
@@ -439,9 +453,9 @@ uint32_t rtslot_wanted_format(const struct rtslot_wpad* s, uint32_t slot, int cl
 
 uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int hold, uint32_t interval,
                           uint32_t now) {
-    const uint32_t bit = 1u << slot;
-    uint32_t want;
+    uint32_t bit, want;
     if (slot >= RTSLOT_SLOTS || hold) return RTSLOT_NO_FORMAT;
+    bit = 1u << slot;
     /* One call at a time on a slot: the game's, or RiftWii's own. */
     if ((s->busy & bit) || s->pending[slot] != 0) return RTSLOT_NO_FORMAT;
     want = rtslot_wanted_format(s, slot, classic);
