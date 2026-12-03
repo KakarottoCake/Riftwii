@@ -275,6 +275,7 @@ struct LaunchExtras {
     GcLayout gc_layout;
     bool gc_layout_swap = false;
     std::vector<GcLaunchContext> gc_layout_contexts;  // its contexts for the form (layouts by situation, chords)
+    std::vector<GcGesture> gc_layout_gestures;        // its gestures, by number - 1 (part 4)
     bool region_strings = false;  // the Region strings fix (gx_country_strings)
     bool pack_keeps_saves = false;  // a pack's <savegame> decides where the saves go
     // The launch that starts this game again after its own Reset (the HOME

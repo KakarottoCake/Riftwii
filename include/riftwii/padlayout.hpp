@@ -51,6 +51,19 @@
 //
 //     r = shake burst 11 strength 3.0     # Fluidity: one jump per press
 //
+// Gestures (part 4), in the Wii Remote forms: `gesture <name>` plays a
+// recorded motion once per press, from start to end (holding repeats it
+// only where the gesture file says `loop`), with any Wii buttons beside it
+// (`r = gesture forehand, a`); one gesture per button. Its file is the
+// pack's own, gestures/<name>.txt beside the pack's layout file, else
+// RiftWii's shared one, sd:/riftwii/gestures/<name>.txt. A launch keeps at
+// most kGcLayoutGestures names (letters, digits, - and _), in any section:
+//
+//     [pointing]
+//     a = gesture forehand
+//     [pointing when back]
+//     a = gesture backhand
+//
 // Contexts (layouts by situation) and chords (a layout while a button is
 // held), one rule for both:
 //
@@ -91,6 +104,11 @@ constexpr int kGcLayoutVersion = 1;
 // the Wii Remote's and Nunchuk's), with kGcLayoutShake for a shake.
 constexpr unsigned kGcLayoutButtons = 13;
 constexpr std::uint32_t kGcLayoutShake = 0x80000000u;
+// A gesture: its number in GcLayout::gestures plus 1, in these bits
+// (runtime/rtshape.h's RTSHAPE_LAYOUT_GESTURE); 0 for none.
+constexpr std::uint32_t kGcLayoutGestureMask = 0x0F000000u;
+constexpr unsigned kGcLayoutGestureShift = 24;
+constexpr unsigned kGcLayoutGestures = 8;
 
 // A stick's job: the one the control stick has as built, or the C-stick's.
 enum class GcStickJob : std::int8_t { Unnamed = -1, ControlSticks = 0, CSticks = 1 };
@@ -137,6 +155,9 @@ struct GcLayout {
     std::uint8_t shake_burst = 0;
     std::uint8_t shake_hz = 0;
     std::uint8_t shake_tenths = 0;
+    // The gestures the layout names (part 4), in the order first named: a
+    // button's gesture bits hold its number here plus 1.
+    std::vector<std::string> gestures;
 };
 
 // A context's whole table for the launch: the plain section's buttons with
@@ -189,6 +210,45 @@ struct GcLayoutFileResult {
 };
 GcLayout gc_layout_from_files(GcShape shape, const std::string* pack_text, const std::string* player_text,
                               GcLayoutFileResult& pack, GcLayoutFileResult& player);
+
+// A gesture (part 4): a recorded motion, the accelerometer's three axes moment
+// by moment, for the Wii Remote, the Nunchuk or both. Its file:
+//
+//     riftwii-gesture 1
+//     # Wii Sports Tennis forehand, recorded from a real Wii Remote
+//     device remote      # remote, nunchuk or both
+//     rate 200           # moments a second
+//     loop               # optional: held, it plays again from the start
+//     #   x     y     z  (g x 1000; with `both`, the Wii Remote's three then the Nunchuk's)
+//        12  -998    40
+//        80  -970    95
+//
+// The first line that isn't blank or a comment is `riftwii-gesture
+// <version>` (version 1); `device` and `rate` come before the first moment.
+// Recorded on the console and written by tools/gesture_trim.py, so any
+// mistake skips the whole file. Stored in g, so it doesn't depend on one
+// Wii Remote's calibration: the stand-in turns it into raw counts with the
+// calibration it reports.
+constexpr int kGcGestureVersion = 1;
+constexpr std::uint8_t kGcGestureRemote = 1, kGcGestureNunchuk = 2;
+constexpr unsigned kGcGestureMoments = 400;     // at most (2 s at 200 a second)
+constexpr int kGcGestureMilliG = 5000;          // each value within +-5 g
+constexpr unsigned kGcGestureRateMin = 20, kGcGestureRateMax = 1000;
+struct GcGesture {
+    std::uint8_t device = 0;  // kGcGestureRemote, kGcGestureNunchuk or both
+    bool loop = false;
+    unsigned rate = 0;  // moments a second
+    std::vector<std::int16_t> samples;  // g x 1000, three a moment (six with both)
+    unsigned per_moment() const { return device == (kGcGestureRemote | kGcGestureNunchuk) ? 6u : 3u; }
+    unsigned moments() const { return static_cast<unsigned>(samples.size() / per_moment()); }
+};
+
+// A gesture file into `out`; false with `why` (the whole file skipped).
+bool parse_gc_gesture(const std::string& text, GcGesture& out, std::string& why);
+// Whether `name` can name a gesture (and its file): letters, digits, - and _.
+bool gc_gesture_name_ok(const std::string& name);
+// Its samples in the stand-in's units (runtime/rtshape.h: 256 a g), rounded.
+std::vector<std::int16_t> gc_gesture_counts(const GcGesture& gesture);
 
 // Whether the sticks swap jobs (the control stick doing the C-stick's built-in
 // job and the other way round), from the jobs named: one named gives the

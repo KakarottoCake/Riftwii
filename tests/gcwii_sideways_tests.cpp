@@ -970,6 +970,99 @@ void TestShakeBurst() {
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);
 }
 
+
+// The gesture player (part 4): a press plays the gesture once from its first
+// moment by time, holding doesn't repeat it, a looping one starts again while
+// held; KPAD's raw samples get each sample's own moment; the button's Wii
+// buttons beside it still press.
+void TestGesturePlayer() {
+    const std::uint32_t F = RTSHAPE_TICKS_PER_FRAME;
+    static const std::int16_t swing[] = {0, -256, 0, 100, -200, 50, 300, 0, -100, 0, -256, 0};
+    rtshape_gesture table[2] = {};
+    table[0].moments = 4;
+    table[0].ticks = 2 * F;  // a moment every two frames
+    table[0].flags = RTSHAPE_GESTURE_REMOTE;
+    table[0].samples = swing;
+    table[1] = table[0];
+    table[1].flags = RTSHAPE_GESTURE_REMOTE | RTSHAPE_GESTURE_LOOP;
+    table[1].moments = 2;
+    rtgcwii w = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) w.shape.layout[k] = 0;
+    w.shape.layout[8] = (1u << RTSHAPE_LAYOUT_GESTURE_SHIFT) | kWrA;  // A: the swing, and A
+    w.shape.layout[9] = 2u << RTSHAPE_LAYOUT_GESTURE_SHIFT;           // B: the loop
+    w.shape.layout_on = 1;
+    w.shape.gestures = 2;
+    w.shape.gesture = table;
+    Pads p;
+    rtshape_out f;
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 1 * F);  // plugged in, nothing held
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 10 * F);
+    rtgcwii_sideways(&w, 0, 10 * F, &f);
+    EXPECT_EQ(f.hold & kWrA, kWrA);
+    EXPECT_EQ(f.hold & RTSHAPE_LAYOUT_GESTURE, 0u);  // never a Wii button
+    EXPECT_EQ(f.acc[0], 0);
+    EXPECT_EQ(f.acc[1], -256);
+    EXPECT_EQ(f.acc_value, 256);
+    EXPECT_EQ(f.acc_speed, 0);
+    rtgcwii_pads(&w, p.s, 12 * F);
+    rtgcwii_sideways(&w, 0, 12 * F, &f);
+    EXPECT_EQ(f.acc[0], 100);  // moment 1, by time
+    EXPECT_EQ(f.acc[2], 50);
+    EXPECT_EQ(f.acc_speed, 125);  // |(100, 56, 50)|
+    // KPAD's raw samples: three of them, a frame apart, back from now.
+    {
+        std::uint8_t entries[3 * (RTGCWII_WPAD_FS_BYTES + 2)];
+        EXPECT_EQ(rtgcwii_unified(&w, 0, entries, RTGCWII_WPAD_FS_BYTES + 2, 3, 12 * F, F, 0), 3u);
+    }
+    std::int32_t acc[3], fs[3];
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 12 * F, F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+    EXPECT_EQ(acc[0], 0);  // a frame back: still moment 0
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 12 * F, 3 * F, acc, fs), RTSHAPE_GESTURE_REMOTE);
+    EXPECT_EQ(acc[1], -RTHOME_AXIS_FULL);  // before it began: at rest
+    // Held past its end: done, the tilt's rest again, not repeated.
+    rtgcwii_pads(&w, p.s, 18 * F);
+    rtgcwii_pads(&w, p.s, 30 * F);
+    rtgcwii_sideways(&w, 0, 30 * F, &f);
+    EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    EXPECT_EQ(f.acc[0], 0);
+    EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // the form's own rest
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 30 * F, 0, acc, fs), 0u);
+    // B: a looping gesture, held: again from the start.
+    p.plug(0, kGcB);
+    rtgcwii_pads(&w, p.s, 40 * F);
+    EXPECT_EQ(w.shape.gesture_play[0], 2u);
+    rtgcwii_pads(&w, p.s, 45 * F);  // 5 frames in, 4 a time round: its moment 0 again
+    EXPECT_EQ(w.shape.gesture_play[0], 2u);
+    EXPECT_EQ(w.shape.gesture_at[0], 0u);
+    rtgcwii_pads(&w, p.s, 47 * F);
+    EXPECT_EQ(w.shape.gesture_at[0], 1u);
+    p.plug(0, 0);
+    rtgcwii_pads(&w, p.s, 47 * F + F / 2);  // let go: plays to its end
+    EXPECT_EQ(w.shape.gesture_play[0], 2u);
+    rtgcwii_pads(&w, p.s, 53 * F);
+    EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    // Plugged in with A already held: no press (rtshape_arrived), so no gesture.
+    rtgcwii h = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) h.shape.layout[k] = w.shape.layout[k];
+    h.shape.layout_on = 1;
+    h.shape.gestures = 2;
+    h.shape.gesture = table;
+    Pads q;
+    q.plug(0, kGcA);
+    rtgcwii_pads(&h, q.s, 54 * F);
+    rtgcwii_pads(&h, q.s, 56 * F);
+    EXPECT_EQ(h.shape.gesture_play[0], 0u);
+    // Unplugged: forgotten.
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 60 * F);
+    EXPECT_EQ(w.shape.gesture_play[0], 1u);
+    rtshape_reset(&w.shape, 0);
+    EXPECT_EQ(w.shape.gesture_play[0], 0u);
+    EXPECT_EQ(w.shape.gesture_down[0], 0u);
+}
+
 }  // namespace
 
 int main() {
@@ -988,6 +1081,7 @@ int main() {
     TestPackLayout();
     TestPackContexts();
     TestShakeBurst();
+    TestGesturePlayer();
     if (g_failures == 0) std::cout << "gcwii_sideways: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

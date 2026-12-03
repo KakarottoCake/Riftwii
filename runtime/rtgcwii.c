@@ -228,6 +228,8 @@ static inline __attribute__((always_inline)) void rtgcwii_shape(struct rtgcwii* 
         rtshape_nunchuk(&w->shape, channel, &p, now, out);
     }
 #endif
+    /* A gesture playing (part 4) over the form's own motion. */
+    rtshape_gesture_motion(&w->shape, channel, out);
     if (takes & RTGCWII_TAKE_STEP) rtshape_take_step(&w->shape, channel);
 }
 
@@ -334,9 +336,11 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
         /* The shake at each sample's own time: a step every shake_flip
          * ticks from when it began; a sample from before it, at rest. */
         {
-            int32_t acc[3];
-            const int shaking = rtshape_shake_at(&w->shape, channel, now, i * sample_ticks, acc);
-            if (shaking != 0) rtdeliver_put_acc(e + 2, acc);
+            int32_t acc[3], fs[3];
+            /* A gesture playing (part 4) at that sample's time, over the shake. */
+            const uint32_t gesture = rtshape_gesture_at(&w->shape, channel, now, i * sample_ticks, acc, fs);
+            const int shaking = gesture != 0 ? 0 : rtshape_shake_at(&w->shape, channel, now, i * sample_ticks, acc);
+            if (shaking != 0 || (gesture & RTSHAPE_GESTURE_REMOTE)) rtdeliver_put_acc(e + 2, acc);
             /* The Nunchuk's part, where the sample has it: zeros, except
              * while the shake swings it with the Wii Remote (rtshape_nunchuk).
              * The stand-in's slot never had a real Nunchuk, so the game has
@@ -349,7 +353,10 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
             if (n == RTGCWII_WPAD_FS_BYTES) {
                 for (k = 42; k < 48; ++k) e[k] = 0;
                 if (shaking == 2) rtdeliver_put_acc(e + 42, acc);
+                if (gesture & RTSHAPE_GESTURE_NUNCHUK) rtdeliver_put_acc(e + 42, fs);
             }
+#else
+            (void)fs;
 #endif
         }
     }

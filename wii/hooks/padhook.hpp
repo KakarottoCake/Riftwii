@@ -231,6 +231,9 @@ struct PadHook {
     const GcLayout* layout = nullptr;
     bool layout_swap = false;
     const std::vector<GcLaunchContext>* layout_contexts = nullptr;  // its contexts, nullptr for none
+    // Its gestures (part 4), by number - 1 (one with no moments: its file
+    // couldn't be used, its buttons play none); nullptr for none.
+    const std::vector<GcGesture>* layout_gestures = nullptr;
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on
     // the info's answer before it uses a Wii Remote), 0: not hooked.
     std::uint32_t wpad_info = 0;

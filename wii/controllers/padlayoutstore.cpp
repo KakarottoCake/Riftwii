@@ -12,6 +12,10 @@ namespace riftwii::wii {
 namespace {
 
 constexpr std::size_t kPadLayoutCap = 16 * 1024;  // a few dozen lines: far more than any layout needs
+constexpr std::size_t kGestureFileCap = 32 * 1024;   // 400 moments of six values
+// All of a launch's gestures' samples in the stand-in's memory (MEM2 the
+// game goes without): about 1 KB a gesture, at most kGcLayoutGestures.
+constexpr std::size_t kGestureSampleBytes = 16 * 1024;
 
 const char* shape_name(GcShape shape) {
     switch (shape) {
@@ -62,12 +66,67 @@ std::string describe(const GcLaunchContext& c) {
     return buf;
 }
 
+// The gestures `layout` names, each from the pack's folder (beside
+// `pack_file`) or RiftWii's shared set, logged.
+std::vector<GcGesture> load_gestures(const GcLayout& layout, GcShape shape, const std::string& pack_file) {
+    std::vector<GcGesture> gestures;
+    std::size_t sample_bytes = 0;
+    std::string pack_dir;
+    const std::size_t slash = pack_file.rfind('/');
+    if (slash != std::string::npos) pack_dir = pack_file.substr(0, slash + 1);
+    for (const std::string& name : layout.gestures) {
+        GcGesture g;
+        std::string text, path, why;
+        bool read = false;
+        if (!pack_dir.empty()) {
+            path = pack_dir + "gestures/" + name + ".txt";
+            read = ReadReplacedFile(path, text, kGestureFileCap);
+        }
+        if (!read) {
+            path = "sd:/riftwii/gestures/" + name + ".txt";
+            read = ReadReplacedFile(path, text, kGestureFileCap);
+        }
+        if (!read) {
+            logf("GameCube controller layout: gesture \"%s\" has no file (the pack's gestures/%s.txt or "
+                 "sd:/riftwii/gestures/%s.txt): its buttons play none\n",
+                 name.c_str(), name.c_str(), name.c_str());
+        } else if (!parse_gc_gesture(text, g, why)) {
+            logf("GameCube controller layout: %s, %s: the gesture skipped, its buttons play none\n", path.c_str(),
+                 why.c_str());
+            g = GcGesture();
+        } else if (g.device == kGcGestureNunchuk && shape != GcShape::Nunchuk) {
+            logf("GameCube controller layout: %s is a Nunchuk's motion, and the %s form has no Nunchuk: the gesture "
+                 "skipped\n",
+                 path.c_str(), shape_name(shape));
+            g = GcGesture();
+        } else if (sample_bytes + g.samples.size() * sizeof(std::int16_t) > kGestureSampleBytes) {
+            logf("GameCube controller layout: %s goes past the gestures' %u bytes: the gesture skipped\n", path.c_str(),
+                 static_cast<unsigned>(kGestureSampleBytes));
+            g = GcGesture();
+        } else {
+            sample_bytes += g.samples.size() * sizeof(std::int16_t);
+            logf("GameCube controller layout: gesture \"%s\" from %s: %u moments at %u a second (%u ms)%s%s\n",
+                 name.c_str(), path.c_str(), g.moments(), g.rate, g.moments() * 1000u / g.rate,
+                 g.device == (kGcGestureRemote | kGcGestureNunchuk) ? ", the Wii Remote and the Nunchuk"
+                 : g.device == kGcGestureNunchuk                   ? ", the Nunchuk"
+                                                                    : "",
+                 g.loop ? ", looping while held" : "");
+            if (g.device != kGcGestureRemote && shape != GcShape::Nunchuk)
+                logf("GameCube controller layout: %s: the %s form has no Nunchuk, the Wii Remote's part plays alone\n",
+                     path.c_str(), shape_name(shape));
+        }
+        gestures.push_back(g);
+    }
+    return gestures;
+}
+
 }  // namespace
 
 GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped,
-                       std::vector<GcLaunchContext>& contexts) {
+                       std::vector<GcLaunchContext>& contexts, std::vector<GcGesture>& gestures) {
     sticks_swapped = false;
     contexts.clear();
+    gestures.clear();
     // The pack's file, then the player's own: the full game ID first, then
     // its first four characters (the game and its region, without the maker
     // code), so a mod that changes the last two keeps the game's layout.
@@ -110,6 +169,7 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
         for (const GcLaunchContext& c : contexts)
             logf("GameCube controller layout: context \"%s\" plays %s%s\n", c.name.c_str(), describe(c).c_str(),
                  c.table.sticks_swapped ? ", the sticks trading jobs" : "");
+        gestures = load_gestures(layout, shape, pack_file);
     }
     return layout;
 }

@@ -452,6 +452,89 @@ void TestShakeOptions() {
     EXPECT_EQ(notes.size(), 1u);
 }
 
+
+// Gestures in a layout (part 4): `gesture <name>` gives the button the name's
+// number plus 1, the same name the same number, in any section; mistakes noted
+// with the line skipped and no name kept from it.
+void TestGestureWords() {
+    std::vector<std::string> notes;
+    riftwii::GcLayout l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext back = held stick-left\n[pointing]\na = gesture forehand\n"
+        "r = gesture Serve, b\n[pointing when back]\na = gesture backhand\n[sideways]\nx = gesture nope\n",
+        riftwii::GcShape::Pointing, notes);
+    EXPECT_EQ(notes.size(), 0u);
+    EXPECT_EQ(l.gestures.size(), 3u);  // the sideways section's isn't the launch's form
+    EXPECT_EQ(l.gestures[0], std::string("forehand"));
+    EXPECT_EQ(l.gestures[1], std::string("serve"));
+    EXPECT_EQ(l.gestures[2], std::string("backhand"));
+    EXPECT_EQ(l.buttons[8], 1u << riftwii::kGcLayoutGestureShift);
+    EXPECT_EQ(l.buttons[5], (2u << riftwii::kGcLayoutGestureShift) | 0x0400u);  // with B
+    std::vector<riftwii::GcLaunchContext> ctx = riftwii::gc_layout_launch_contexts(l, notes);
+    EXPECT_EQ(ctx.size(), 1u);
+    if (ctx.size() == 1) EXPECT_EQ(ctx[0].table.buttons[8], 3u << riftwii::kGcLayoutGestureShift);
+    // Mistakes: a bad name, two on a button, a ninth name; the Classic form has none.
+    notes.clear();
+    l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\n[pointing]\na = gesture fore hand\nb = gesture a1, gesture a2\n"
+        "up = gesture g1\ndown = gesture g2\nleft = gesture g3\nright = gesture g4\nx = gesture g5\ny = gesture g6\n"
+        "z = gesture g7\nstart = gesture g8\nr = gesture g9\nl = gesture g1\n",
+        riftwii::GcShape::Pointing, notes);
+    EXPECT_EQ(notes.size(), 3u);
+    EXPECT_EQ(l.gestures.size(), 8u);  // nothing kept from the skipped lines (a1 neither)
+    if (l.gestures.size() == 8) EXPECT_EQ(l.gestures[0], std::string("g1"));
+    EXPECT_EQ(l.buttons[6], 1u << riftwii::kGcLayoutGestureShift);  // g1 again: its number
+    notes.clear();
+    (void)riftwii::parse_gc_layout("riftwii-layout 1\n[classic]\na = gesture x\n", riftwii::GcShape::Classic, notes);
+    EXPECT_EQ(notes.size(), 1u);
+}
+
+// The gesture file (part 4): its lines, its values in g x 1000 turned into the
+// stand-in's units, and every mistake skipping the whole file.
+void TestGestureFile() {
+    riftwii::GcGesture g;
+    std::string why;
+    EXPECT_TRUE(riftwii::parse_gc_gesture(
+        "\xEF\xBB\xBFriftwii-gesture 1\r\n# a swing\r\ndevice remote\r\nrate 200\r\nloop\r\n  12 -998 40\r\n1000 -1000 0\r\n",
+        g, why));
+    EXPECT_EQ(static_cast<unsigned>(g.device), static_cast<unsigned>(riftwii::kGcGestureRemote));
+    EXPECT_EQ(g.rate, 200u);
+    EXPECT_TRUE(g.loop);
+    EXPECT_EQ(g.moments(), 2u);
+    std::vector<std::int16_t> c = riftwii::gc_gesture_counts(g);
+    EXPECT_EQ(c.size(), 6u);
+    if (c.size() == 6) {
+        EXPECT_EQ(c[0], 3);     // 12 mg: 3.07
+        EXPECT_EQ(c[1], -255);  // -998 mg: -255.49
+        EXPECT_EQ(c[3], 256);
+        EXPECT_EQ(c[4], -256);
+    }
+    EXPECT_TRUE(riftwii::parse_gc_gesture("riftwii-gesture 1\ndevice both\nrate 100\n1 2 3 4 5 6\n6 5 4 3 2 1\n", g, why));
+    EXPECT_EQ(g.per_moment(), 6u);
+    EXPECT_EQ(g.moments(), 2u);
+    const char* bad[] = {
+        "device remote\nrate 200\n1 2 3\n4 5 6\n",                            // no version line
+        "riftwii-gesture 2\ndevice remote\nrate 200\n1 2 3\n4 5 6\n",          // a version it doesn't know
+        "riftwii-gesture 1\nrate 200\n1 2 3\n4 5 6\n",                         // no device
+        "riftwii-gesture 1\ndevice remote\n1 2 3\n4 5 6\n",                    // no rate
+        "riftwii-gesture 1\ndevice wiimote\nrate 200\n1 2 3\n4 5 6\n",         // a device it doesn't know
+        "riftwii-gesture 1\ndevice remote\nrate 5\n1 2 3\n4 5 6\n",            // too slow
+        "riftwii-gesture 1\ndevice remote\nrate 200\n1 2\n4 5 6\n",            // a short moment
+        "riftwii-gesture 1\ndevice remote\nrate 200\n1 2 3\n4 5 9000\n",       // past 5 g
+        "riftwii-gesture 1\ndevice remote\nrate 200\n1 2 3\n4 x 6\n",          // not a number
+        "riftwii-gesture 1\ndevice remote\nrate 200\n1 2 3\nloop\n4 5 6\n",    // loop after a moment
+        "riftwii-gesture 1\ndevice remote\nrate 200\n1 2 3\n",                 // one moment
+        "\xFF\xFEr\0i\0",                                                       // UTF-16
+    };
+    for (const char* text : bad) {
+        why.clear();
+        EXPECT_TRUE(!riftwii::parse_gc_gesture(text, g, why));
+        EXPECT_TRUE(!why.empty());
+    }
+    std::string many = "riftwii-gesture 1\ndevice remote\nrate 200\n";
+    for (unsigned k = 0; k <= riftwii::kGcGestureMoments; ++k) many += "0 -1000 0\n";
+    EXPECT_TRUE(!riftwii::parse_gc_gesture(many, g, why));  // one moment too many
+}
+
 }  // namespace
 
 int main() {
@@ -468,6 +551,8 @@ int main() {
     TestPlayerWrittenFiles();
     TestFromFiles();
     TestShakeOptions();
+    TestGestureWords();
+    TestGestureFile();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

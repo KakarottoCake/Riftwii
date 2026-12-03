@@ -150,7 +150,7 @@ void stick_jobs(GcShape shape, const char*& first, const char*& second) {
 constexpr int kNoVersionLine = -1;
 constexpr int kBadVersion = -2;
 
-int file_version(const std::string& text) {
+int file_version(const std::string& text, const std::string& tag = "riftwii-layout") {
     std::size_t line_start = 0;
     while (line_start <= text.size()) {
         std::size_t line_end = text.find('\n', line_start);
@@ -161,7 +161,6 @@ int file_version(const std::string& text) {
         if (hash != std::string::npos) line.erase(hash);
         line = trimmed_lower(line);
         if (line.empty()) continue;
-        const std::string tag = "riftwii-layout";
         if (line.compare(0, tag.size(), tag) != 0) return kNoVersionLine;
         if (line.size() > tag.size() && !std::isspace(static_cast<unsigned char>(line[tag.size()])))
             return kNoVersionLine;  // riftwii-layouts, riftwii-layout1: not the tag
@@ -563,8 +562,9 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
         std::uint32_t pressed = 0;
         bool usable = true;
         bool named_any = false;
-        // A line it skips leaves the shake's options as they were.
+        // A line it skips leaves the shake's options and the gestures named as they were.
         const std::uint8_t kept_burst = layout.shake_burst, kept_hz = layout.shake_hz, kept_tenths = layout.shake_tenths;
+        const std::size_t kept_gestures = layout.gestures.size();
         std::size_t at = 0;
         while (usable && at <= rest.size()) {
             std::size_t comma = rest.find(',', at);
@@ -582,6 +582,24 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
                     usable = false;
                 }
                 value = kGcLayoutShake;
+            } else if (shape != GcShape::Classic && word.compare(0, 8, "gesture ") == 0) {
+                // A recorded motion (part 4): its number in the layout's list, plus 1.
+                const std::string name = trimmed_lower(word.substr(8));
+                std::size_t n = 0;
+                while (n < layout.gestures.size() && layout.gestures[n] != name) ++n;
+                if (!gc_gesture_name_ok(name)) {
+                    notes.push_back(where + "\"" + name + "\" can't name a gesture (letters, digits, - and _)");
+                    usable = false;
+                } else if ((pressed & kGcLayoutGestureMask) != 0) {
+                    notes.push_back(where + "one gesture per button");
+                    usable = false;
+                } else if (n == layout.gestures.size() && n == kGcLayoutGestures) {
+                    notes.push_back(where + "more than " + std::to_string(kGcLayoutGestures) + " gestures in the layout");
+                    usable = false;
+                } else {
+                    if (n == layout.gestures.size()) layout.gestures.push_back(name);
+                    value = static_cast<std::uint32_t>(n + 1) << kGcLayoutGestureShift;
+                }
             } else if (!wii_button(word, shape, value)) {
                 notes.push_back(where + "\"" + word + "\" isn't a button of the " + section_name(shape) + " form");
                 usable = false;
@@ -596,6 +614,7 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
             layout.shake_burst = kept_burst;
             layout.shake_hz = kept_hz;
             layout.shake_tenths = kept_tenths;
+            layout.gestures.resize(kept_gestures);
             continue;
         }
         if (context != nullptr) {
@@ -625,6 +644,110 @@ GcLayout gc_layout_from_files(GcShape shape, const std::string* pack_text, const
     if (pack_text != nullptr) read_over(*pack_text, pack);
     if (player_text != nullptr) read_over(*player_text, player);
     return layout;
+}
+
+bool gc_gesture_name_ok(const std::string& name) { return context_name_ok(name); }
+
+bool parse_gc_gesture(const std::string& file_text, GcGesture& out, std::string& why) {
+    out = GcGesture();
+    if (file_text.compare(0, 2, "\xFF\xFE") == 0 || file_text.compare(0, 2, "\xFE\xFF") == 0) {
+        why = "the file is saved as UTF-16 (\"Unicode\"): save it as UTF-8";
+        return false;
+    }
+    const std::string text = without_bom(file_text);
+    const int version = file_version(text, "riftwii-gesture");
+    if (version == kNoVersionLine || version == kBadVersion) {
+        why = "no `riftwii-gesture <version>` first line";
+        return false;
+    }
+    if (version != kGcGestureVersion) {
+        why = "format version " + std::to_string(version) + ", this RiftWii reads " + std::to_string(kGcGestureVersion);
+        return false;
+    }
+    for (const Line& l : meaningful_lines(text)) {
+        const std::string where = "line " + std::to_string(l.number) + ": ";
+        const bool started = !out.samples.empty();
+        if (l.text == "loop") {
+            if (started) {
+                why = where + "`loop` comes before the first moment";
+                return false;
+            }
+            out.loop = true;
+            continue;
+        }
+        if (l.text.compare(0, 7, "device ") == 0) {
+            const std::string d = trimmed_lower(l.text.substr(7));
+            if (started || out.device != 0 ||
+                (d != "remote" && d != "nunchuk" && d != "both")) {
+                why = where + "`device remote`, `device nunchuk` or `device both`, once, before the first moment";
+                return false;
+            }
+            out.device = d == "remote" ? kGcGestureRemote : d == "nunchuk" ? kGcGestureNunchuk
+                                                                            : static_cast<std::uint8_t>(kGcGestureRemote | kGcGestureNunchuk);
+            continue;
+        }
+        if (l.text.compare(0, 5, "rate ") == 0) {
+            std::uint32_t rate = 0;
+            if (started || out.rate != 0 || !parse_number(trimmed_lower(l.text.substr(5)), rate) ||
+                rate < kGcGestureRateMin || rate > kGcGestureRateMax) {
+                why = where + "`rate <moments a second>` (" + std::to_string(kGcGestureRateMin) + "-" +
+                      std::to_string(kGcGestureRateMax) + "), once, before the first moment";
+                return false;
+            }
+            out.rate = rate;
+            continue;
+        }
+        // A moment: three numbers (six with `both`).
+        if (out.device == 0 || out.rate == 0) {
+            why = where + "`device` and `rate` come before the first moment";
+            return false;
+        }
+        std::vector<std::int16_t> values;
+        std::size_t at = 0;
+        while (at < l.text.size()) {
+            while (at < l.text.size() && std::isspace(static_cast<unsigned char>(l.text[at]))) ++at;
+            std::size_t end = at;
+            while (end < l.text.size() && !std::isspace(static_cast<unsigned char>(l.text[end]))) ++end;
+            if (end == at) break;
+            const std::string word = l.text.substr(at, end - at);
+            at = end;
+            const bool negative = word[0] == '-';
+            std::uint32_t v = 0;
+            if ((negative && word.size() == 1) || word.compare(negative ? 1 : 0, 2, "0x") == 0 ||
+                !parse_number(word.substr(negative ? 1 : 0), v) || v > static_cast<std::uint32_t>(kGcGestureMilliG)) {
+                why = where + "\"" + word + "\" isn't a value in g x 1000 (-" + std::to_string(kGcGestureMilliG) + " to " +
+                      std::to_string(kGcGestureMilliG) + ")";
+                return false;
+            }
+            values.push_back(static_cast<std::int16_t>(negative ? -static_cast<int>(v) : static_cast<int>(v)));
+        }
+        if (values.size() != out.per_moment()) {
+            why = where + "a moment is " + std::to_string(out.per_moment()) + " values (x y z" +
+                  (out.per_moment() == 6 ? ", the Wii Remote's then the Nunchuk's)" : ")");
+            return false;
+        }
+        if (out.moments() == kGcGestureMoments) {
+            why = where + "more than " + std::to_string(kGcGestureMoments) + " moments";
+            return false;
+        }
+        out.samples.insert(out.samples.end(), values.begin(), values.end());
+    }
+    if (out.moments() < 2) {
+        why = "fewer than two moments";
+        return false;
+    }
+    return true;
+}
+
+std::vector<std::int16_t> gc_gesture_counts(const GcGesture& gesture) {
+    std::vector<std::int16_t> out;
+    out.reserve(gesture.samples.size());
+    for (const std::int16_t v : gesture.samples) {
+        // 256 a g, rounded half away from 0.
+        const int scaled = v * 256;
+        out.push_back(static_cast<std::int16_t>(scaled >= 0 ? (scaled + 500) / 1000 : -((-scaled + 500) / 1000)));
+    }
+    return out;
 }
 
 bool gc_sticks_swapped(GcStickJob control, GcStickJob c, std::vector<std::string>& notes) {

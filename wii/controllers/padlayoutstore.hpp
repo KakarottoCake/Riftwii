@@ -17,8 +17,12 @@ namespace riftwii::wii {
 // why go to the log. `present` stays false when neither file has a section
 // for the form. `sticks_swapped`: the layout's sticks trade jobs.
 // `contexts`: its contexts for the form (layouts by situation, chords),
-// ready for the stand-in.
+// ready for the stand-in. `gestures`: the gestures it names (part 4), by
+// number - 1, each read from the pack's gestures/<name>.txt beside its
+// layout file, else sd:/riftwii/gestures/<name>.txt; one that can't be used
+// (no file, a mistake, a Nunchuk's motion for a form without one, past
+// the gestures' memory) is left with no moments, its buttons playing none.
 GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::string& pack_file, bool& sticks_swapped,
-                       std::vector<GcLaunchContext>& contexts);
+                       std::vector<GcLaunchContext>& contexts, std::vector<GcGesture>& gestures);
 
 }  // namespace riftwii::wii

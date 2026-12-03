@@ -68,6 +68,28 @@
 #define RTSHAPE_LAYOUT_BUTTONS 13u
 #define RTSHAPE_LAYOUT_SHAKE 0x80000000u
 #define RTSHAPE_STICKS_SWAP 1u
+/* A button's gesture (#658 step 5, part 4: a recorded motion a press plays
+ * once): its number in struct rtshape's gesture table plus 1, in these
+ * bits of its word; 0 for none. */
+#define RTSHAPE_LAYOUT_GESTURE 0x0F000000u
+#define RTSHAPE_LAYOUT_GESTURE_SHIFT 24u
+#define RTSHAPE_GESTURES 8u
+
+/* A gesture as the loader puts it beside the stand-in's state: `moments`
+ * moments `ticks` apart (the time base's), each the Wii Remote's x, y, z
+ * (RTSHAPE_GESTURE_REMOTE), the Nunchuk's (RTSHAPE_GESTURE_NUNCHUK) or the
+ * Wii Remote's then the Nunchuk's (both), over RTHOME_AXIS_FULL; with
+ * RTSHAPE_GESTURE_LOOP it plays again from the start while its button is
+ * still held. */
+#define RTSHAPE_GESTURE_REMOTE 1u
+#define RTSHAPE_GESTURE_NUNCHUK 2u
+#define RTSHAPE_GESTURE_LOOP 4u
+struct rtshape_gesture {
+    uint32_t moments;
+    uint32_t ticks;
+    uint32_t flags;
+    const int16_t* samples;
+};
 
 /* A layout's contexts (riftwii/padlayout.hpp: layouts by situation, and
  * chords, a layout while a button is held): at most RTSHAPE_CONTEXTS, each
@@ -176,6 +198,18 @@ struct rtshape {
     uint32_t shake_sign;
     uint32_t burst_up;
     uint32_t burst_again;
+    /* The layout's gestures (part 4), loader-filled: `gesture` points at
+     * `gestures` tables the loader puts beside the state with their samples,
+     * only for a layout that names some. Per slot: the gesture playing (its
+     * number + 1, 0: none), when it began (low bit set), its moment at the
+     * latest sample, and the GameCube buttons held then (a press is a
+     * button held now and not then). In every build. */
+    uint32_t gestures;
+    const struct rtshape_gesture* gesture;
+    uint32_t gesture_play[RTSHAPE_PORTS];
+    uint32_t gesture_from[RTSHAPE_PORTS];
+    uint32_t gesture_at[RTSHAPE_PORTS];
+    uint32_t gesture_down[RTSHAPE_PORTS];
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,
@@ -332,5 +366,19 @@ void rtshape_take_step(struct rtshape* sh, uint32_t port);
  * is but that moment was before it began (`acc` at rest); 2 with `acc` at
  * the shake's step then. */
 int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3]);
+
+/* The gesture playing on `port` (part 4) over `out`'s motion, after the
+ * form's own (rtshape_nunchuk, rtshape_sideways, rtshape_pointing): its
+ * moment at the latest sample, for the Wii Remote, the Nunchuk or both, with
+ * the acceleration's length and its change from the moment before. Nothing
+ * when none plays. */
+void rtshape_gesture_motion(const struct rtshape* sh, uint32_t port, struct rtshape_out* out);
+
+/* The gesture's moment `ago` ticks before `now`, for KPAD's raw samples
+ * (each at its own time), into `acc` (the Wii Remote's) and `fs` (the
+ * Nunchuk's): its RTSHAPE_GESTURE_* device bits, 0 when none plays
+ * (nothing written). A moment before it began is at rest. */
+uint32_t rtshape_gesture_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3],
+                            int32_t fs[3]);
 
 #endif
