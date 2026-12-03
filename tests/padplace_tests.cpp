@@ -433,6 +433,14 @@ static void test_mem2_code_pieces() {
     EXPECT_EQ(scan.sites.size(), 1u);
     if (!scan.sites.empty()) EXPECT_EQ(scan.sites[0].bat, 4u);
     EXPECT_EQ(scan.odd_at, 0u);
+    // A switched-off piece right at the range's end is still known: it is
+    // only its own three words (my own review pass).
+    std::vector<std::uint32_t> ends_off(kGhostbusters64.begin(), kGhostbusters64.begin() + 36);
+    Code at_end;
+    at_end.add(ends_off);
+    scan = scan_mem2_code(at_end.text(0x80381960));
+    EXPECT_TRUE(scan.verdict == Mem2Code::DataOnly);
+    EXPECT_EQ(scan.odd_at, 0u);
 
     // Both, as the game has them: four pieces, all data only.
     Code both = ghostbusters;

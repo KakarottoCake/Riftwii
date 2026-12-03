@@ -73,6 +73,13 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
                 }
             }
             if (low < 0) continue;
+            // Switched off: "mtspr DBATnU,rZ; mtspr DBATnL,rZ; isync" maps
+            // nothing, so there is nothing for code to need (the 64 and
+            // 128 MB layouts' BAT6 and BAT7). Only its three words are read,
+            // so one near a range's end is still known.
+            if (k > 0 && k + 1 < count && mtspr_from(word_at(r, k - 1), dbat_upper(bat)) == low &&
+                word_at(r, k + 1) == kIsync)
+                continue;
             // A piece cut off by the range's start or end isn't one this
             // knows (CodeRabbit CLI). The scan goes on past it, to say
             // whether a data-only one is there too (CodeRabbit on #669).
@@ -80,10 +87,6 @@ Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text) {
                 if (out.odd_at == 0) out.odd_at = r.address + static_cast<std::uint32_t>(k * 4);
                 continue;
             }
-            // Switched off: "mtspr DBATnU,rZ; mtspr DBATnL,rZ; isync" maps
-            // nothing, so there is nothing for code to need (the 64 and
-            // 128 MB layouts' BAT6 and BAT7).
-            if (mtspr_from(word_at(r, k - 1), dbat_upper(bat)) == low && word_at(r, k + 1) == kIsync) continue;
             // DBATn: upper cleared (rZ), lower (rL), upper (rU), then isync.
             const int zero = mtspr_from(word_at(r, k - 1), dbat_upper(bat));
             const int upper = mtspr_from(word_at(r, k + 1), dbat_upper(bat));
