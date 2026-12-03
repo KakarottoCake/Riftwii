@@ -58,16 +58,6 @@ ClassicRouteChoice classic_route(const ClassicRouteFacts& facts);
 ClassicRouteChoice classic_route_installed(const ClassicRouteChoice& planned, bool format_hook_in,
                                            bool read_hook_in);
 
-// After the codes' run (keep_pad_after_codes): the route as installed stands
-// only while the hooks it reads through are still RiftWii's
-// (riftwii/codeledger.hpp: a code may put its own word over one, or one may
-// come out with another it needs): WPADSetDataFormat's, and the read's,
-// WPADRead's or the KPAD read's (without the KPAD read's hook, the game would
-// be shown the Classic Controller it also gets through its stand-in).
-// Otherwise Off, and the Classic Controllers stay the game's own (CodeRabbit
-// on #670).
-ClassicRouteChoice classic_route_after_codes(const ClassicRouteChoice& installed, bool format_ours, bool read_ours);
-
 }  // namespace riftwii
 
 #endif

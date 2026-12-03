@@ -11,6 +11,7 @@
 #include "riftwii/classicroute.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/mempatch.hpp"
+#include "riftwii/padfeatures.hpp"
 #include "riftwii/padplace.hpp"
 #include "riftwii/patch.hpp"
 #include "riftwii/symsearch.hpp"
@@ -426,20 +427,15 @@ struct PadKeep {
     riftwii::PadSpans spans;
     std::uint32_t sum = 0;        // the pad code's memory just before the codes, veneers included
     std::uint32_t bounds[4] = {};  // and the arena bounds then (MEM1's top twice, MEM2's start and end)
-    // The Classic route as installed, the state it's switched in, and the
-    // functions whose hooks it reads through (WPADSetDataFormat, and WPADRead
-    // or the KPAD read): off after the codes where one isn't RiftWii's any
-    // more (classic_route_after_codes).
-    ClassicRouteChoice classic;
-    std::uint32_t classic_state = 0, classic_format = 0, classic_read = 0;
-    // The HOME Menu by the controller as installed: its context (0: off) and
-    // the functions its hooks are on (the KPAD read, WPADProbe, HBMCalc,
-    // HBMGetSelectBtnNum or 0): off after the codes where one isn't RiftWii's
-    // any more, as at install without it (CodeRabbit on #670).
-    std::uint32_t home_context = 0;
-    std::uint32_t home_functions[4] = {};
+    // The parts that ride on hooks of their own, each with the ledger's
+    // indices of its hooks as installed (riftwii/padfeatures.hpp), and where
+    // each is switched off after the codes when it lost one: the Classic
+    // route in its state, the HOME Menu by the controller in the context.
+    riftwii::PadFeatureHooks features;
+    std::uint32_t classic_state = 0;  // the rtgcwii state, 0: the route was off
+    std::uint32_t home_context = 0;   // the rt_pad_context, 0: no HOME Menu by the controller
 };
-PadKeep pad_keep_of(const PadHook& hook);
+PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger);
 void note_pad_before_codes(PadKeep& keep);
 struct AfterCodes {
     // The pad's memory and the arena bounds as they were: its hooks as a whole
