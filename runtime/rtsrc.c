@@ -211,7 +211,11 @@ static void rtsrc_raw_stick(const uint8_t* p, int32_t* out) {
     int32_t y = rtsrc_raw_axis((int16_t)(((uint32_t)p[2] << 8) | p[3]), RTSRC_CL_STICK_DEAD, RTSRC_CL_STICK_SPAN);
     const uint32_t length2 = (uint32_t)(x * x + y * y);
     if (length2 > (uint32_t)(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL)) {
-        const int32_t length = (int32_t)rtsrc_isqrt(length2);
+        /* The root rounded up, so the pair lands inside: (308, 61) reads
+         * as (256, 1), whose root rounds down to 256 (CodeRabbit on #680). */
+        uint32_t root = rtsrc_isqrt(length2);
+        if (root * root < length2) ++root;
+        const int32_t length = (int32_t)root;
         x = x * RTHOME_AXIS_FULL / length;
         y = y * RTHOME_AXIS_FULL / length;
     }
