@@ -62,7 +62,9 @@ CAPS = {
 # the SD card passed through, the crash recorder, screenshots, the Wii
 # Remote log (its biggest build) and the pad code's jumps (92,928 on 30 Nov).
 TOTAL_CAP = 92 * KIB
-TOTAL_PARTS = ("rt_rvz", "vsd", "fault", "shot", "wlog")
+TOTAL_PARTS = ("rt_rvz", "vsd", "fault", "shot")
+# A launch takes one Wii Remote log build: the biggest of them is charged.
+WLOG_BUILDS = ("wlog", "wlog_trace", "wlog_translate")
 
 
 def align32(n):
@@ -100,10 +102,11 @@ def main(argv):
         if sizes[name] > CAPS[name]:
             over.append("  %-15s %6d bytes, cap %6d (%d over)" % (name, sizes[name], CAPS[name],
                                                                     sizes[name] - CAPS[name]))
-    total = sum(align32(sizes[n]) for n in TOTAL_PARTS) + jumps
+    wlog = max(WLOG_BUILDS, key=lambda n: align32(sizes[n]))
+    total = sum(align32(sizes[n]) for n in TOTAL_PARTS) + align32(sizes[wlog]) + jumps
     if total > TOTAL_CAP:
-        over.append("  %-15s %6d bytes, cap %6d (%d over): %s and the pad code's jumps (%d)"
-                    % ("MEM1 together", total, TOTAL_CAP, total - TOTAL_CAP, ", ".join(TOTAL_PARTS), jumps))
+        over.append("  %-15s %6d bytes, cap %6d (%d over): %s, %s and the pad code's jumps (%d)"
+                    % ("MEM1 together", total, TOTAL_CAP, total - TOTAL_CAP, ", ".join(TOTAL_PARTS), wlog, jumps))
     if over:
         print("check_ingame_mem1: RiftWii's in-game code takes more of a game's memory than its cap:",
               file=sys.stderr)

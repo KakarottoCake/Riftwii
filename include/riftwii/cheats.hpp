@@ -177,4 +177,46 @@ struct SlotBScan {
 };
 std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, SlotBScan* scan = nullptr);
 
+// A code that writes into a kept-out range, found by
+// codes_writing_into: where its line is and how far a goto over it goes.
+struct KeptOutCode {
+    std::size_t line = 0;       // its first line (1 = the first after the header; at byte 8 * line)
+    std::uint32_t lines = 0;    // the lines after its first (a string's, a C2's instructions)
+    std::uint32_t address = 0;  // where it writes
+};
+
+// What codes_writing_into could and couldn't look at.
+struct KeptOutScan {
+    bool valid = true;               // a whole list; if not, nothing was looked at
+    bool complete = true;            // every code was looked at
+    std::size_t stopped_line = 0;    // else: the line it stopped at (1 = the first after the header)
+    std::uint32_t stopped_type = 0;  // and that line's code type
+    std::size_t unknown = 0;         // codes that write where the list alone can't say
+};
+
+// The codes in `gct` whose writes land anywhere from `keep_out_start` to
+// `keep_out_end` (cached addresses; the uncached ones count as the same
+// memory), for the one run of the handler before the game starts, while
+// RiftWii's loader still runs there: a code build's codes (Project+)
+// write into memory the game only fills later, which is the loader's
+// code, data and stack until the jump, and a write there changed code
+// RiftWii still had to run. Each can be switched off for that run with
+// a goto of its own length (goto_over), so gotos elsewhere in the list
+// still land where they did; the game gets every code from its first
+// frame, when the handler writes them again. Counted: the writes whose
+// address is in the list (00 to 08 on the base address, C2 and C6
+// branches). Not: codes that write through the pointer or a Gecko
+// register, run instructions (C0) or follow a base address the list
+// loads from memory; those are only counted in `scan->unknown`. The walk
+// stops at a code type it can't size, as switch_off_slot_b_codes does.
+std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan = nullptr);
+
+// The first line of a code switched off by a goto over its `lines`
+// lines after the first (66200NNN, its value 0): goto, always, NNN lines
+// forward. A one-line code becomes a goto of none, which does nothing.
+// Up to 0x7FFF lines (the goto's count is a signed 16-bit number).
+constexpr std::uint32_t kMaxGotoLines = 0x7FFF;
+constexpr std::uint32_t goto_over(std::uint32_t lines) { return 0x66200000u | lines; }
+
 }  // namespace riftwii
