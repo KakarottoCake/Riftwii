@@ -828,6 +828,16 @@ static void test_dlc() {
         EXPECT_TRUE(pkg.patches.at("p").order[1].kind == riftwii::PatchKind::Dlc);
         EXPECT_TRUE(pkg.patches.at("p").order[2].kind == riftwii::PatchKind::Memory);
     }
+    // `external=""` names no folder: refused when the pack is read, like a
+    // missing element, rather than dropped with a warning and started
+    // without the content the pack asked for.
+    {
+        riftwii::Package unset;
+        std::string unset_error;
+        EXPECT_FALSE(riftwii::parse_package(
+            SelectingDlc("<patch id=\"p\"><dlc external=\"\"/></patch>"), unset, unset_error));
+        EXPECT_FALSE(unset_error.empty());
+    }
     const riftwii::DiscIdentity disc{"RSBE01", 0, 0};
     riftwii::Plan plan;
     EXPECT_FALSE(riftwii::plan_package(pkg, disc, riftwii::PlanOptions{}, plan, err));

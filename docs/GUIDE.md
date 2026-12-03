@@ -1974,9 +1974,11 @@ RiftWii's behaviour comes from testing. RiftWii reads the folder's
 `private/wii/data/<code>` itself, with each `<NNN>.bin` file as the
 content the game opens by that number, and answers the game from there
 while it runs. The folder must be on the SD card: a folder that is
-missing, holds no content, or is on the USB drive stops the launch with
-the reason. A `<dlc>` outside a `<patch>` is refused the same way, since
-nothing could carry it.
+missing, holds no content, or lies too far into the card for the game's
+paths stops the launch with the reason (a pack on the USB drive is not
+read at all). A folder named in capitals (`SZJE` for Rock Band 3's
+`sZJE`) is served under both spellings. A `<dlc>` outside a `<patch>` is
+refused the same way, since nothing could carry it.
 
 ### Controls
 

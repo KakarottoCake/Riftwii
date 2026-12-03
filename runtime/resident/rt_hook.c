@@ -2383,7 +2383,7 @@ static int rt_on_sync_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_t
         /* A close of /dev/es: done for it through the original, then the
          * fd is forgotten. */
         int32_t r = rt_fs_close_sync(st, ipc.fd);
-        if (r >= 0) rtdlc_forget_es_fd(&st->dlc, ipc.fd);
+        if (r >= 0) rtdlc_forget_es_fd(ctx, st, ipc.fd);
         *result = (uint32_t)r;
         return 1;
     }
@@ -2764,18 +2764,24 @@ int rt_answer_bca(struct rt_context* ctx, uintptr_t* args) {
 
 /* --- the game's downloadable content over /dev/es ------------------------ */
 
-/* ES requests (libogc's es.c, the interface every Wii game links, and
- * what RB3Enhanced's public hooks read Rock Band 3's DLC with). */
+/* ES requests, as libogc's es.c makes them: every argument is a vector of
+ * its own, and some answers come back as the call's result rather than in
+ * an out buffer (a content's fd from 0x24, the bytes read from 0x0A, the
+ * new position from 0x23). A request with another layout is not the
+ * card's: IOS answers it as it would have without the pack. */
 #define RTDLC_GETCONTENTSCNT 0x10u   /* in: title u64; out: count u32 */
 #define RTDLC_GETCONTENTS 0x11u      /* in: title u64, count u32; out: the indices, u32 each */
 #define RTDLC_GETVIEWCNT 0x12u       /* in: title u64; out: count u32 */
 #define RTDLC_GETVIEWS 0x13u         /* in: title u64, count u32; out: the views, 0xD8 each */
-#define RTDLC_SEEKCONTENT 0x23u      /* in: fd s32, where s32, whence s32 */
-#define RTDLC_OPENTITLECONTENT 0x24u /* in: title u64, view 0xD8, index u32; out: fd s32 */
-#define RTDLC_READCONTENT 0x0Au      /* in: fd s32; out: the bytes */
-#define RTDLC_CLOSECONTENT 0x0Bu     /* in: fd s32 */
+#define RTDLC_SEEKCONTENT 0x23u      /* in: fd s32, where s32, whence s32; result: the position */
+#define RTDLC_OPENTITLECONTENT 0x24u /* in: title u64, view 0xD8, index u32; result: the fd s32 */
+#define RTDLC_READCONTENT 0x0Au      /* in: fd s32; out: the bytes; result: the bytes read */
+#define RTDLC_CLOSECONTENT 0x0Bu     /* in: fd s32; result: 0 */
 #define RTDLC_GETTMDSIZE 0x34u       /* in: title u64; out: size u32 */
 #define RTDLC_GETTMD 0x35u           /* in: title u64, size u32; out: the TMD */
+
+#define RTDLC_MAX_IN 3u
+#define RTDLC_MAX_OUT 1u
 
 static uint32_t rt_dlc_rd32(const uint8_t* p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
@@ -2909,8 +2915,11 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     struct rtdlc_file* file;
     int32_t fd;
     if (!rt_dlc_content_path(d, t, index, d->path)) return 0;
-    /* The open's union: its path and mode are the buffer and length. */
-    fd = rt_dlc_internal(ctx, st, RTFS_CMD_OPEN, -1, (uint32_t)(uintptr_t)d->path, 1u /* read-only */, 0, 0);
+    /* The open's union: its path is the buffer, and its mode the access
+     * the file device takes (0 read, 1 write, 2 both), not the engine's
+     * mode bit: a pack's open went to IOS with access 1 (write), so its
+     * content could not even be read. */
+    fd = rt_dlc_internal(ctx, st, RTFS_CMD_OPEN, -1, (uint32_t)(uintptr_t)d->path, 0u /* read */, 0, 0);
     if (fd < 0) return 0;
     file = rt_dlc_file_free(d, slot);
     if (file == 0) {
@@ -2926,147 +2935,221 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     return 1;
 }
 
+/* One of the call's in vectors: its data and length. */
+static int rt_dlc_in(const struct rtfs_iovec* v, uint32_t in_count, uint32_t i, uint32_t need,
+                     const uint8_t** data, uint32_t* len) {
+    if (v == 0 || in_count > RTDLC_MAX_IN || i >= in_count) return 0;
+    if (v[i].data == 0 || v[i].len < need) return 0;
+    *data = (const uint8_t*)(uintptr_t)v[i].data;
+    *len = v[i].len;
+    return 1;
+}
+
+/* An out vector: the vectors after the in ones (libogc passes none for
+ * the calls that answer in their result). */
+static int rt_dlc_out(const struct rtfs_iovec* v, uint32_t in_count, uint32_t out_count, uint32_t i,
+                      uint32_t need, uint8_t** data, uint32_t* len) {
+    const struct rtfs_iovec* o;
+    if (v == 0 || in_count > RTDLC_MAX_IN || out_count > RTDLC_MAX_OUT || i >= out_count) return 0;
+    o = v + in_count;
+    if (o[i].data == 0 || o[i].len < need) return 0;
+    *data = (uint8_t*)(uintptr_t)o[i].data;
+    *len = o[i].len;
+    return 1;
+}
+
 /* 0x10: how many contents the title has. 1 when the card holds it. */
-static int rt_dlc_content_count(struct rtdlc_state* d, const uint8_t* in, uint32_t in_len, uint8_t* out,
-                                uint32_t out_len) {
+static int rt_dlc_content_count(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                                uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    uint8_t* out;
+    uint32_t title_len, out_len;
     const struct rtdlc_title* t;
-    if (in_len < 8u || out_len < 4u) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(in));
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
     rt_dlc_wr32(out, t->count);
+    *result = 0;
     return 1;
 }
 
 /* 0x11: which contents the title has. */
-static int rt_dlc_contents(struct rtdlc_state* d, const uint8_t* in, uint32_t in_len, uint8_t* out,
-                           uint32_t out_len) {
+static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                           uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    const uint8_t* num;
+    uint8_t* out;
+    uint32_t title_len, num_len, out_len, want, i;
     const struct rtdlc_title* t;
-    uint32_t want, i;
-    if (in_len < 12u || out_len < 4u) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(in));
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
-    want = rt_dlc_rd32(in + 8);
+    want = rt_dlc_rd32(num);
     if (want > out_len / 4u) want = out_len / 4u;
     if (want > t->count) want = t->count;
     for (i = 0; i < want; ++i) rt_dlc_wr32(out + i * 4u, t->contents[i].index);
+    *result = 0;
     return 1;
 }
 
 /* 0x12: one view (the card's is the title's own). */
-static int rt_dlc_view_count(struct rtdlc_state* d, const uint8_t* in, uint32_t in_len, uint8_t* out,
-                             uint32_t out_len) {
-    if (in_len < 8u || out_len < 4u) return 0;
-    if (rt_dlc_title_of(d, rt_dlc_id(in)) == 0) return 0;
+static int rt_dlc_view_count(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                             uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    uint8_t* out;
+    uint32_t title_len, out_len;
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
+    if (rt_dlc_title_of(d, rt_dlc_id(title)) == 0) return 0;
     rt_dlc_wr32(out, 1);
+    *result = 0;
     return 1;
 }
 
 /* 0x13: that view. Its title ID is what the open checks read. */
-static int rt_dlc_views(struct rtdlc_state* d, const uint8_t* in, uint32_t in_len, uint8_t* out,
-                        uint32_t out_len) {
+static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                        uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    const uint8_t* num;
+    uint8_t* out;
+    uint32_t title_len, num_len, out_len;
     const struct rtdlc_title* t;
-    if (in_len < 12u || out_len < RTDLC_VIEW_BYTES) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(in));
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, RTDLC_VIEW_BYTES, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
     rt_zero_bytes(out, RTDLC_VIEW_BYTES);
     rt_dlc_wr64(out + 0x1Cu, ((uint64_t)RTDLC_TITLE_TYPE << 32) | (uint64_t)t->title);
+    *result = 0;
     return 1;
 }
 
-/* 0x34 and 0x14: the title metadata's size. */
-static int rt_dlc_tmd_size(struct rtdlc_state* d, const uint8_t* in, uint32_t in_len, uint8_t* out,
-                           uint32_t out_len) {
+/* 0x34: the title metadata's size. */
+static int rt_dlc_tmd_size(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                           uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    uint8_t* out;
+    uint32_t title_len, out_len;
     const struct rtdlc_title* t;
-    if (in_len < 8u || out_len < 4u) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(in));
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
     rt_dlc_wr32(out, rt_dlc_tmd_bytes(t));
+    *result = 0;
     return 1;
 }
 
-/* 0x35 and 0x15: the title metadata itself. */
-static int rt_dlc_tmd_read(struct rtdlc_state* d, const uint8_t* in, uint32_t in_len, uint8_t* out,
-                           uint32_t out_len) {
+/* 0x35: the title metadata itself. */
+static int rt_dlc_tmd_read(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
+                           uint32_t out_count, int32_t* result) {
+    const uint8_t* title;
+    const uint8_t* size_in;
+    uint8_t* out;
+    uint32_t title_len, size_len, out_len, size;
     const struct rtdlc_title* t;
-    uint32_t size;
-    if (in_len < 12u || out_len == 0) return 0;
-    t = rt_dlc_title_of(d, rt_dlc_id(in));
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &size_in, &size_len)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
+    t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
-    size = rt_dlc_tmd_bytes(t);
+    size = rt_dlc_rd32(size_in);
     if (size > out_len) size = out_len;
+    if (size > rt_dlc_tmd_bytes(t)) size = rt_dlc_tmd_bytes(t);
     rt_dlc_tmd(t, out, size);
+    *result = 0;
     return 1;
 }
 
-/* 0x24: open one content by index. A content the card lacks goes to
- * IOS, which answers it as it would have without the pack. */
-static int rt_dlc_open_content(struct rt_context* ctx, struct rt_fs_state* st, const uint8_t* in,
-                               uint32_t in_len, uint8_t* out, uint32_t out_len) {
+/* 0x24: open one content by index. The fd is the call's result, as
+ * libogc's ES_OpenTitleContent returns it. A content the card lacks goes
+ * to IOS, which answers it as it would have without the pack. */
+static int rt_dlc_open_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
+                               uint32_t in_count, uint32_t out_count, int32_t* result) {
     struct rtdlc_state* d = &st->dlc;
+    const uint8_t* title;
+    const uint8_t* view;
+    const uint8_t* idx;
+    uint32_t title_len, view_len, idx_len, index, slot;
     struct rtdlc_title* t;
     struct rtdlc_file* file;
-    uint32_t index, slot;
-    if (in_len < 8u + RTDLC_VIEW_BYTES + 4u || out_len < 4u) return 0;
-    t = (struct rtdlc_title*)rt_dlc_title_of(d, rt_dlc_id(in));
+    if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, RTDLC_VIEW_BYTES, &view, &view_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 2, 4u, &idx, &idx_len)) return 0;
+    if (out_count != 0) return 0;
+    t = (struct rtdlc_title*)rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
-    index = rt_dlc_rd32(in + 8u + RTDLC_VIEW_BYTES);
+    index = rt_dlc_rd32(idx);
     if (rt_dlc_content_of(t, index) == 0) return 0;
     if (!rt_dlc_open(ctx, st, t, index, &file, &slot)) {
         d->refused++;
-        rt_dlc_wr32(out, (uint32_t)(int32_t)-101);  /* EINVAL: the card could not open it */
+        *result = -101;  /* EINVAL: the card could not open it */
         return 1;
     }
-    rt_dlc_wr32(out, RTDLC_HANDLE_BASE + slot);
+    *result = (int32_t)(RTDLC_HANDLE_BASE + slot);
     return 1;
 }
 
-/* 0x0A: read the content the handle names, from the card. */
-static int rt_dlc_read_content(struct rt_context* ctx, struct rt_fs_state* st, const uint8_t* in,
-                               uint32_t in_len, uint8_t* out, uint32_t out_len) {
+/* 0x0A: read the content the handle names, from the card. The bytes read
+ * are the call's result. */
+static int rt_dlc_read_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
+                               uint32_t in_count, uint32_t out_count, int32_t* result) {
     struct rtdlc_state* d = &st->dlc;
+    const uint8_t* fd_in;
+    uint8_t* out;
+    uint32_t fd_len, out_len;
     struct rtdlc_file* file;
-    uint32_t done = 0;
-    if (in_len < 4u) return 0;
-    file = rt_dlc_file_of(d, rt_dlc_rd32(in));
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
+    if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
+    if (out_count != 1u || out_len == 0) return 0;
+    file = rt_dlc_file_of(d, rt_dlc_rd32(fd_in));
     if (file == 0) return 0; /* not one of the card's handles: IOS's */
-    while (done < out_len) {
-        const int32_t r = rt_dlc_internal(ctx, st, RTFS_CMD_READ, file->fd,
-                                          (uint32_t)(uintptr_t)(out + done), out_len - done, 0, 0);
-        if (r <= 0) break;
-        done += (uint32_t)r;
-    }
-    if (done < out_len) d->short_reads++;
+    *result = rt_dlc_internal(ctx, st, RTFS_CMD_READ, file->fd, (uint32_t)(uintptr_t)out, out_len, 0, 0);
+    if (*result < 0) d->refused++;
+    else if ((uint32_t)*result < out_len) d->short_reads++;
     return 1;
 }
 
-/* 0x23: move the read position, refused past the end as IOS refuses it. */
-static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, const uint8_t* in,
-                               uint32_t in_len, uint8_t* out, uint32_t out_len) {
+/* 0x23: move the read position. The new one is the call's result. */
+static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
+                               uint32_t in_count, uint32_t out_count, int32_t* result) {
+    const uint8_t* fd_in;
+    const uint8_t* where;
+    const uint8_t* whence;
+    uint32_t fd_len, where_len, whence_len;
     struct rtdlc_file* file;
-    (void)out;
-    (void)out_len;
-    if (in_len < 12u) return 0;
-    file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(in));
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 1, 4u, &where, &where_len)) return 0;
+    if (!rt_dlc_in(v, in_count, 2, 4u, &whence, &whence_len)) return 0;
+    if (out_count != 0) return 0;
+    file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
     if (file == 0) return 0;
-    rt_dlc_internal(ctx, st, RTFS_CMD_SEEK, file->fd, 0, 0, (int32_t)rt_dlc_rd32(in + 4),
-                    rt_dlc_rd32(in + 8));
+    *result = rt_dlc_internal(ctx, st, RTFS_CMD_SEEK, file->fd, 0, 0, (int32_t)rt_dlc_rd32(where),
+                              rt_dlc_rd32(whence));
     return 1;
 }
 
 /* 0x0B: release the handle. */
-static int rt_dlc_close_content(struct rt_context* ctx, struct rt_fs_state* st, const uint8_t* in,
-                                uint32_t in_len, uint8_t* out, uint32_t out_len) {
+static int rt_dlc_close_content(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_iovec* v,
+                                uint32_t in_count, uint32_t out_count, int32_t* result) {
+    const uint8_t* fd_in;
+    uint32_t fd_len;
     struct rtdlc_file* file;
-    (void)out;
-    (void)out_len;
-    if (in_len < 4u) return 0;
-    file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(in));
+    if (!rt_dlc_in(v, in_count, 0, 4u, &fd_in, &fd_len)) return 0;
+    if (out_count != 0) return 0;
+    file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
     if (file == 0) return 0;
     rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, file->fd, 0, 0, 0, 0);
     file->in_use = 0;
     file->fd = -1;
+    *result = 0;
     return 1;
 }
+
 int rtdlc_is_es_device(const char* path) {
     /* "/dev/es", spelled out: the runtime keeps no string literals. */
     return path != 0 && path[0] == '/' && path[1] == 'd' && path[2] == 'e' && path[3] == 'v' &&
@@ -3080,8 +3163,21 @@ void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd) {
     d->learned++;
 }
 
-void rtdlc_forget_es_fd(struct rtdlc_state* d, int32_t fd) {
-    if (d != 0 && d->known && d->es_fd == fd) {
+void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd) {
+    struct rtdlc_state* d;
+    uint32_t i;
+    if (st == 0) return;
+    d = &st->dlc;
+    /* The game closing /dev/es ends the content handles it opened: they
+     * are released in the file engine too, so a game that opens and
+     * closes /dev/es never runs out of them. */
+    for (i = 0; i < RTDLC_MAX_FDS; ++i) {
+        if (!d->files[i].in_use) continue;
+        rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, d->files[i].fd, 0, 0, 0, 0);
+        d->files[i].in_use = 0;
+        d->files[i].fd = -1;
+    }
+    if (d->known && d->es_fd == fd) {
         d->known = 0;
         d->es_fd = -1;
     }
@@ -3091,38 +3187,30 @@ int rtdlc_ioctlv(struct rt_context* ctx, struct rt_fs_state* st, uint32_t reques
                  uint32_t out_count, uint32_t vectors, uint32_t* result) {
     struct rtdlc_state* d;
     const struct rtfs_iovec* v;
-    const uint8_t* in;
-    uint8_t* out;
-    uint32_t in_len, out_len;
+    int32_t r = 0;
     int handled;
     if (ctx == 0 || st == 0 || vectors == 0 || result == 0) return 0;
     d = &st->dlc;
-    if (!d->known || in_count != 1u || out_count != 1u) return 0;
+    if (!d->known) return 0;
     v = (const struct rtfs_iovec*)(uintptr_t)vectors;
-    in = (const uint8_t*)(uintptr_t)v[0].data;
-    in_len = v[0].len;
-    out = (uint8_t*)(uintptr_t)v[1].data;
-    out_len = v[1].len;
-    if (in == 0) return 0;
     switch (request) {
-        case RTDLC_GETCONTENTSCNT: handled = rt_dlc_content_count(d, in, in_len, out, out_len); break;
-        case RTDLC_GETCONTENTS: handled = rt_dlc_contents(d, in, in_len, out, out_len); break;
-        case RTDLC_GETVIEWCNT: handled = rt_dlc_view_count(d, in, in_len, out, out_len); break;
-        case RTDLC_GETVIEWS: handled = rt_dlc_views(d, in, in_len, out, out_len); break;
-        case RTDLC_GETTMDSIZE: handled = rt_dlc_tmd_size(d, in, in_len, out, out_len); break;
-        case RTDLC_GETTMD: handled = rt_dlc_tmd_read(d, in, in_len, out, out_len); break;
-        case RTDLC_OPENTITLECONTENT: handled = rt_dlc_open_content(ctx, st, in, in_len, out, out_len); break;
-        case RTDLC_READCONTENT: handled = rt_dlc_read_content(ctx, st, in, in_len, out, out_len); break;
-        case RTDLC_SEEKCONTENT: handled = rt_dlc_seek_content(ctx, st, in, in_len, out, out_len); break;
-        case RTDLC_CLOSECONTENT: handled = rt_dlc_close_content(ctx, st, in, in_len, out, out_len); break;
+        case RTDLC_GETCONTENTSCNT: handled = rt_dlc_content_count(d, v, in_count, out_count, &r); break;
+        case RTDLC_GETCONTENTS: handled = rt_dlc_contents(d, v, in_count, out_count, &r); break;
+        case RTDLC_GETVIEWCNT: handled = rt_dlc_view_count(d, v, in_count, out_count, &r); break;
+        case RTDLC_GETVIEWS: handled = rt_dlc_views(d, v, in_count, out_count, &r); break;
+        case RTDLC_GETTMDSIZE: handled = rt_dlc_tmd_size(d, v, in_count, out_count, &r); break;
+        case RTDLC_GETTMD: handled = rt_dlc_tmd_read(d, v, in_count, out_count, &r); break;
+        case RTDLC_OPENTITLECONTENT: handled = rt_dlc_open_content(ctx, st, v, in_count, out_count, &r); break;
+        case RTDLC_READCONTENT: handled = rt_dlc_read_content(ctx, st, v, in_count, out_count, &r); break;
+        case RTDLC_SEEKCONTENT: handled = rt_dlc_seek_content(ctx, st, v, in_count, out_count, &r); break;
+        case RTDLC_CLOSECONTENT: handled = rt_dlc_close_content(ctx, st, v, in_count, out_count, &r); break;
         default: handled = 0; break;
     }
     if (!handled) return 0;
     d->requests++;
-    *result = 0;
+    *result = (uint32_t)r;
     return 1;
 }
-
 int rt_on_ipc(struct rt_context* ctx, uint32_t entry_index, uintptr_t* args, uint32_t* result) {
     if (entry_index == RT_IPC_ASYNC_IOCTL) {
         /* Disc reads and seeks keep their hook; every other async ioctl

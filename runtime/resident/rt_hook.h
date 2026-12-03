@@ -557,13 +557,17 @@ static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const str
 /* Whether `path` (the game's IOS_Open path) is the /dev/es device. */
 int rtdlc_is_es_device(const char* path);
 
-/* The /dev/es fd the game's open returned, and a close of it. */
+/* The /dev/es fd the game's open returned, and the game's close of it:
+ * the content handles it opened are released with it. */
 void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd);
-void rtdlc_forget_es_fd(struct rtdlc_state* d, int32_t fd);
+void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd);
 
-/* One ES ioctlv on the game's /dev/es: 1 when the card answers it (the
- * game's buffers hold the answer and `*result` the call's result), 0 when
- * it goes to IOS (another title, another request). */
+/* One ES ioctlv on the game's /dev/es, made as libogc's es.c makes it:
+ * every argument is a vector of its own, and some answers (a content's fd,
+ * the bytes read, the new position) are the call's result. 1 when the
+ * card answers it (the out vectors hold the answer and `*result` the
+ * call's result), 0 when it goes to IOS (another title, another request,
+ * or another layout). */
 int rtdlc_ioctlv(struct rt_context* ctx, struct rt_fs_state* st, uint32_t request, uint32_t in_count,
                  uint32_t out_count, uint32_t vectors, uint32_t* result);
 

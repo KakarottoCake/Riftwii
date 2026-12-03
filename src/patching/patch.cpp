@@ -699,7 +699,13 @@ bool ParseDlcNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::stri
         return false;
     }
     DlcPatch d;
-    if (!ReadExternal(n, "external", "dlc", true, d.external, error)) return false;
+    // `external=""` names no folder: the pack is refused like one whose
+    // element is missing, not dropped with a warning so that the game
+    // starts without the content the pack asked for.
+    if (!ReadExternal(n, "external", "dlc", true, d.external, error)) {
+        ctx.fatal = true;
+        return false;
+    }
     patch.dlc.push_back(d);
     patch.order.push_back(PatchStep{PatchKind::Dlc, patch.dlc.size() - 1});
     return true;

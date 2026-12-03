@@ -3782,6 +3782,18 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
 // folder that is missing or holds no content stops the launch: a game
 // started without the content its pack asked for is what this work exists
 // to prevent.
+// The runtime's path field holds RTFS_PATH_BYTES (64) bytes, and "file",
+// "/private/wii/data" and "/<code>/<NNN>.bin" take 35 of them
+// (rtdlc_init). The folder's card path must fit in the rest.
+constexpr std::size_t kDlcRootMaxBytes = 64 - 35;
+
+// <dlc>: the pack's downloadable content folder, listed for the runtime:
+// its private/wii/data/<code> folders and each one's <NNN>.bin contents.
+// The runtime answers the game's /dev/es content requests from there. A
+// folder that is missing or holds no content stops the launch: a game
+// started without the content its pack asked for is what this work exists
+// to prevent. A folder too far into the card for the runtime's paths
+// stops it too, rather than being served from the card's root instead.
 bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error) {
     if (options.dlc_dir.empty()) return true;
     if (!options.install_resident) {
@@ -3789,8 +3801,8 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         return false;
     }
     if (options.dlc_dir.compare(0, 3, "sd:") != 0) {
-        error = "the downloadable content in " + options.dlc_dir +
-                " is not on the SD card; only the card is read for it";
+        error = "the downloadable content folder " + options.dlc_dir +
+                " is not on the SD card: RiftWii reads a pack's downloadable content from the card only";
         return false;
     }
     DlcOptions dlc;
@@ -3799,6 +3811,12 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     dlc.root = options.dlc_dir.substr(3);
     while (dlc.root.size() > 1 && dlc.root.back() == '/') dlc.root.pop_back();
     if (dlc.root == "/") dlc.root.clear();
+    if (dlc.root.size() > kDlcRootMaxBytes) {
+        error = "the downloadable content folder " + options.dlc_dir + " is too far into the card (" +
+                std::to_string(dlc.root.size()) + " characters, " + std::to_string(kDlcRootMaxBytes) +
+                " at most)";
+        return false;
+    }
     const std::string base = options.dlc_dir + (options.dlc_dir.back() == '/' ? "" : "/") + "private/wii/data";
     std::vector<Fat32Entry> folders;
     bool missing = false;
@@ -3810,6 +3828,13 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         error = "the pack's downloadable content folder " + base + " is missing";
         return false;
     }
+    // The card lists folders and files in whichever order it likes; Wiis
+    // list them in number order, which the game may expect, so both are
+    // sorted here (titles by their code, contents by their number).
+    std::sort(folders.begin(), folders.end(), [](const Fat32Entry& a, const Fat32Entry& b) {
+        return a.name < b.name;
+    });
+    std::vector<rtdlc_title> titles;
     for (const Fat32Entry& folder : folders) {
         // A title's folder is the four-letter code the game asks for
         // (sZJE for Rock Band 3); anything else is not the game's.
@@ -3826,6 +3851,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             return false;
         }
         if (gone) continue;
+        std::vector<rtdlc_content> contents;
         for (const Fat32Entry& file : files) {
             // <NNN>.bin, as Riivolution serves a title's contents; the
             // number is the index the game opens the content by.
@@ -3842,29 +3868,47 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
                 index = index * 10u + static_cast<unsigned>(name[i] - '0');
             }
             if (!numbered) continue;
-            if (title.count == 256) break;
-            title.contents[title.count].index = index;
-            title.contents[title.count].size = file.size;
-            title.count++;
+            if (contents.size() == 256) break;
+            rtdlc_content content{};
+            content.index = index;
+            content.size = file.size;
+            contents.push_back(content);
         }
-        if (title.count == 0) continue;
-        if (dlc.titles.size() == RTDLC_MAX_TITLES) {
-            logf("DLC: more than %u titles in %s: the rest are not served\n",
-                 static_cast<unsigned>(RTDLC_MAX_TITLES), base.c_str());
-            break;
+        if (contents.empty()) continue;
+        std::sort(contents.begin(), contents.end(), [](const rtdlc_content& a, const rtdlc_content& b) {
+            return a.index < b.index;
+        });
+        title.count = static_cast<std::uint32_t>(contents.size());
+        for (std::uint32_t i = 0; i < title.count; ++i) title.contents[i] = contents[i];
+        titles.push_back(title);
+        // The game names its DLC title with the disc code's first letter
+        // lowercased (sZJE for Rock Band 3), so a folder named in capitals
+        // (SZJE) is that folder too: both spellings are served.
+        std::uint32_t lower = title.title;
+        const unsigned char first = static_cast<unsigned char>(lower >> 24);
+        if (first >= 'A' && first <= 'Z') {
+            lower = (lower & 0x00FFFFFFu) | (static_cast<std::uint32_t>('a' + (first - 'A')) << 24);
         }
-        dlc.titles.push_back(title);
+        if (lower != title.title) {
+            title.title = lower;
+            titles.push_back(title);
+        }
     }
-    if (dlc.titles.empty()) {
+    if (titles.empty()) {
         error = "the pack's downloadable content folder " + base + " holds no <NNN>.bin content";
         return false;
     }
+    if (titles.size() > RTDLC_MAX_TITLES) {
+        logf("DLC: more than %u titles in %s: the rest are not served\n",
+             static_cast<unsigned>(RTDLC_MAX_TITLES), base.c_str());
+        titles.resize(RTDLC_MAX_TITLES);
+    }
+    dlc.titles = std::move(titles);
     dlc.enabled = true;
-    out = dlc;
+    out = std::move(dlc);
     logf("DLC: %u title(s) served from %s\n", static_cast<unsigned>(out.titles.size()), base.c_str());
     return true;
 }
-
 void SetLaunchExtras(LaunchExtras extras) {
     // Refresh the menu's list before any launch IOS reload. Asking libogc
     // to start USB again under a storage cIOS can break its disc reads.

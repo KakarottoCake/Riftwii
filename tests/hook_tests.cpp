@@ -4761,32 +4761,38 @@ static void TestDlcEsCard() {
     EXPECT_TRUE(st->dlc.known);
     EXPECT_EQ(st->dlc.es_fd, 5);
 
-    // One ES ioctlv: its in and out below 4 GiB (the engine addresses
-    // them through 32-bit fields), one vector each.
+    // ES ioctlvs, made as libogc's es.c makes them: every argument is a
+    // vector of its own, and some answers come back in the call's result.
+    // Their vectors are below 4 GiB (the engine addresses them through
+    // 32-bit fields).
     const std::uint32_t vectors = FsAddr(low + 0x1000);
-    const std::uint32_t in_at = FsAddr(low + 0x800);
     const std::uint32_t out_at = FsAddr(low + 0x2000);
-    struct rtfs_iovec vec;
-    auto frame = [&](const fatimg::Bytes& in, std::uint32_t out_len) {
-        std::memcpy(low + 0x800, in.data(), in.size());
+    struct rtfs_iovec vec[4];
+    auto frame = [&](const std::vector<fatimg::Bytes>& ins, std::uint32_t out_len) {
         std::memset(low + 0x2000, 0, 0x400);
-        vec.data = in_at;
-        vec.len = static_cast<std::uint32_t>(in.size());
-        std::memcpy(low + 0x1000, &vec, sizeof(vec));
-        vec.data = out_at;
-        vec.len = out_len;
-        std::memcpy(low + 0x1000 + sizeof(vec), &vec, sizeof(vec));
+        std::size_t i;
+        for (i = 0; i < ins.size(); ++i) {
+            std::memset(low + 0x800 + i * 0x100, 0, 0x100);
+            std::memcpy(low + 0x800 + i * 0x100, ins[i].data(), ins[i].size());
+            vec[i].data = FsAddr(low + 0x800 + i * 0x100);
+            vec[i].len = static_cast<std::uint32_t>(ins[i].size());
+        }
+        if (out_len != 0) {
+            vec[ins.size()].data = out_at;
+            vec[ins.size()].len = out_len;
+        }
+        std::memcpy(low + 0x1000, vec, (ins.size() + (out_len != 0 ? 1 : 0)) * sizeof(vec[0]));
         args[0] = 5;
-        args[2] = 1;
-        args[3] = 1;
+        args[2] = static_cast<std::uintptr_t>(ins.size());
+        args[3] = out_len != 0 ? 1 : 0;
         args[4] = vectors;
         result = 0xDEADu;
     };
-    auto es = [&](std::uint32_t request, const fatimg::Bytes& in, std::uint32_t out_len) {
-        frame(in, out_len);
+    auto es = [&](std::uint32_t request, const std::vector<fatimg::Bytes>& ins, std::uint32_t out_len) {
+        frame(ins, out_len);
         args[1] = request;
         EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 1);
-        EXPECT_EQ(result, 0u);
+        return result;
     };
     auto be16 = [&](std::uint32_t at) {
         const std::uint8_t* o = low + 0x2000 + at;
@@ -4799,35 +4805,23 @@ static void TestDlcEsCard() {
     };
     const fatimg::Bytes title = {0x00, 0x01, 0x00, 0x05, 0x73, 0x5A, 0x4A, 0x45};
 
-    // 0x10: the title's two contents.
-    es(0x10u, title, 4);
+    // 0x10: the title's two contents (one in vector, one out).
+    es(0x10u, {title}, 4);
     EXPECT_EQ(be32(0), 2u);
-    // 0x11: their indices, 0 and 2.
-    {
-        fatimg::Bytes in = title;
-        in.insert(in.end(), {0x00, 0x00, 0x00, 0x02});
-        es(0x11u, in, 8);
-    }
+    // 0x11: their indices, 0 and 2 (two in, one out).
+    es(0x11u, {title, {0x00, 0x00, 0x00, 0x02}}, 8);
     EXPECT_EQ(be32(0), 0u);
     EXPECT_EQ(be32(4), 2u);
     // 0x12 and 0x13: one view, the title's own.
-    es(0x12u, title, 4);
+    es(0x12u, {title}, 4);
     EXPECT_EQ(be32(0), 1u);
-    {
-        fatimg::Bytes in = title;
-        in.insert(in.end(), {0x00, 0x00, 0x00, 0x01});
-        es(0x13u, in, 0xD8u);
-    }
+    es(0x13u, {title, {0x00, 0x00, 0x00, 0x01}}, 0xD8u);
     EXPECT_EQ(be32(0x1C), 0x00010005u);
     EXPECT_EQ(be32(0x20), 0x735A4A45u);
     // 0x34 and 0x35: the TMD, whose content records describe the card.
-    es(0x34u, title, 4);
+    es(0x34u, {title}, 4);
     EXPECT_EQ(be32(0), 0x22Cu);
-    {
-        fatimg::Bytes in = title;
-        in.insert(in.end(), {0x00, 0x00, 0x02, 0x2C});
-        es(0x35u, in, 0x22Cu);
-    }
+    es(0x35u, {title, {0x00, 0x00, 0x02, 0x2C}}, 0x22Cu);
     EXPECT_EQ(be32(0x0), 0x00010000u);
     EXPECT_EQ(be32(0x18C), 0x00010005u);
     EXPECT_EQ(be32(0x190), 0x735A4A45u);
@@ -4841,32 +4835,43 @@ static void TestDlcEsCard() {
     EXPECT_EQ(be16(0x20C), 2u);
     EXPECT_EQ(be32(0x214), 9u);
 
-    // 0x24: open content 0. The handle is the runtime's own, and its
-    // reads come from the card file, short only at its end.
-    {
-        fatimg::Bytes in = title;
-        in.resize(8 + 0xD8, 0);
-        in.insert(in.end(), {0x00, 0x00, 0x00, 0x00});
-        es(0x24u, in, 4);
-    }
+    // 0x24: open content 0 (three in vectors, no out one). The handle is
+    // the call's result, the runtime's own.
+    fatimg::Bytes view(0xD8, 0);
+    const fatimg::Bytes content_index = {0x00, 0x00, 0x00, 0x00};
+    const std::uint32_t handle = es(0x24u, {title, view, content_index}, 0);
     // The card opens content 0 and answers the runtime's own handle; with
     // the walk failing it would answer -101 and open nothing instead.
     EXPECT_EQ(st->dlc.card_opens, 1u);
     EXPECT_EQ(st->dlc.refused, 0u);
-    EXPECT_EQ(be32(0), RTDLC_HANDLE_BASE);
+    EXPECT_EQ(handle, RTDLC_HANDLE_BASE);
+    const fatimg::Bytes fd = {0x50, 0x00, 0x00, 0x00};
+
+    // 0x0A: read the content through that handle. The bytes read are the
+    // call's result, and the data lands in the out vector.
+    EXPECT_EQ(es(0x0Au, {fd}, 0x400), 23u);
+    EXPECT_EQ(low[0x2000], 0x40);
+    EXPECT_EQ(low[0x2016], 0x56);
+    EXPECT_EQ(st->dlc.short_reads, 1u);
+
+    // 0x23: seek to 9. The new position is the call's result.
+    EXPECT_EQ(es(0x23u, {fd, {0x00, 0x00, 0x00, 0x09}, {0x00, 0x00, 0x00, 0x00}}, 0), 9u);
+
+    // 0x0B: close the handle (one in vector, no out one).
+    EXPECT_EQ(es(0x0Bu, {fd}, 0), 0u);
 
     // Another title, and another device: IOS's own answers.
     {
         const fatimg::Bytes other = {0x00, 0x01, 0x00, 0x05, 0x53, 0x5A, 0x4A, 0x45};
-        frame(other, 4);
+        frame({other}, 4);
         args[1] = 0x10u;
         EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
-        frame(title, 4);
+        frame({title}, 4);
         args[0] = 7;
         args[1] = 0x10u;
         EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
     }
-    EXPECT_EQ(st->dlc.requests, 7u);
+    EXPECT_EQ(st->dlc.requests, 10u);
 
     // The game closes /dev/es: forgotten.
     args[0] = 5;
@@ -4879,7 +4884,6 @@ static void TestDlcEsCard() {
     rt_host_fs_close_sync = nullptr;
     g_fs_card = nullptr;
 }
-
 int main() {
     TestRestart();
     TestBlob();
