@@ -1427,9 +1427,14 @@ static void pad_classic_sample(const struct rt_pad_context* c, struct rtgcwii* w
         t - (w->classic.seen[chan] & ~1u) < PAD_CLASSIC_GONE_MS * c->ticks_per_ms)
         found = 0;
     (void)rtsrc_classic_read(&w->classic, chan, found, found > 0 ? sample : 0, t);
-    /* Gone: no buttons held. Its data format follows at the next poll
-     * (pad_classic_formats: the game's own back where RiftWii's is there). */
-    if (found < 0) w->classic.hold[chan] = 0;
+    /* Gone: no buttons held, and a format of RiftWii's there no longer
+     * known (rtslot_classic_gone): the next poll gives the game's back, or
+     * asks for the Classic Controller's again if it's put back on first
+     * (pad_classic_formats). */
+    if (found < 0) {
+        w->classic.hold[chan] = 0;
+        rtslot_classic_gone(&w->classic_wpad, chan);
+    }
     if (found <= 0) return;
     /* HOME newly pressed: the HOME Menu once the ports are filled
      * (pad_classic_homes), so its stand-in carries the port the Classic

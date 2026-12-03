@@ -342,6 +342,11 @@ void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask
  * taken (KPAD may still hold a sample from before the switch). */
 void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, uint32_t interval, uint32_t now);
 
+/* The Classic Controller on `slot` was taken off its Wii Remote: a format
+ * of RiftWii's there is no longer known (put back on, it may report in
+ * WPAD's first), so the next reconcile asks for what the slot should be. */
+void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot);
+
 /* The format `slot` should report in: with `classic` (a Classic Controller
  * there that plays for RiftWii: a port in the GameCube controller choice, a
  * number in the Wii Remote choices), the game's own with the Classic
