@@ -208,7 +208,7 @@ Slot g_slots[kSlots];
 std::unordered_map<std::string, Slot*> g_index;  // the filled slots by game
 unsigned g_clock = 0;
 u32 g_readFrame = ~0u;           // the frame a picture was last read in
-std::set<std::string> g_absent;  // not on the card
+std::set<std::string> g_absent;  // not on the card (the player's own: or unreadable)
 // Stored pictures that were there but wouldn't load (no memory for a slot,
 // a read the card refused): tried again a little later.
 // Marking them absent hid a game's 3D cover until RiftWii started again,
@@ -234,7 +234,9 @@ std::unordered_map<std::string, std::string> g_tileReadFor;
 // card: never while none is); an empty name or a missing file notes `key`
 // absent. With `could_pass` (a downloaded picture), a file that is there but
 // won't load sets it, so the caller can try again later, and a damaged one
-// is removed so it downloads again. One read a frame.
+// is removed so it downloads again. Without it (the player's own, which
+// has its own retry), any file that won't load notes `key` absent too.
+// One read a frame; on the GUI thread (`g_damaged` is read while it is halted).
 template <typename PathOf>
 const u8* LoadIntoSlot(const std::string& key, PathOf path_of, bool* could_pass = nullptr) {
     if (could_pass) *could_pass = false;

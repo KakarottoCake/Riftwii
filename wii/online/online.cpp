@@ -219,11 +219,13 @@ SlowNet& TestSlowNet() {
 // that gets no answer, or when the whole of it takes longer than exchange()
 // allows a whole answer (the timeout is for each read, not the download);
 // otherwise waits as long as the slow network would.
-bool TestSlowDownload(const std::string& host, std::size_t bytes, std::size_t max_bytes, int timeout_ms,
+bool TestSlowDownload(bool got, const std::string& host, std::size_t bytes, std::size_t max_bytes, int timeout_ms,
                       std::string& error) {
     SlowNet& slow = TestSlowNet();
-    if (!slow.on) return true;
+    if (!slow.on) return got;
+    // Every download counts, one that really failed too, as the file says.
     const unsigned number = ++slow.downloads;
+    if (!got) return false;
     const bool stalled = slow.stall_every != 0 && number % slow.stall_every == 0;
     const bool outage = slow.outage_after != 0 && number > slow.outage_after &&
                         number <= slow.outage_after + slow.outage_count;
@@ -258,12 +260,9 @@ bool HttpGetUnshaped(const std::string& url, std::vector<std::uint8_t>& body, st
 bool HttpGet(const std::string& url, std::vector<std::uint8_t>& body, std::string& error, std::size_t max_bytes,
              int timeout_ms, const HttpProgress& progress, HttpRedirects redirects) {
 #ifdef RIFTWII_TEST_BUILD
-    if (HttpGetUnshaped(url, body, error, max_bytes, timeout_ms, progress, redirects)) {
-        const std::size_t got = body.size();
-        if (TestSlowDownload(url.substr(0, url.find('/', 8)), got, max_bytes, timeout_ms, error)) return true;
-        body.clear();
-        return false;
-    }
+    const bool got = HttpGetUnshaped(url, body, error, max_bytes, timeout_ms, progress, redirects);
+    if (TestSlowDownload(got, url.substr(0, url.find('/', 8)), body.size(), max_bytes, timeout_ms, error)) return true;
+    body.clear();
     return false;
 }
 

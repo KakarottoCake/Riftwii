@@ -1740,6 +1740,15 @@ void TestCoverDownloads() {
 
     // The third in a row stops them: the network is down.
     EXPECT_TRUE(run.count(CoverOutcome::NoAnswer));
+    // Started again after a pause, one more failure alone doesn't stop
+    // them: it takes three in a row again.
+    EXPECT_TRUE(run.count(CoverOutcome::NoAnswer));
+    run.forgive_failures();
+    EXPECT_FALSE(run.count(CoverOutcome::NoAnswer));
+    EXPECT_FALSE(run.count(CoverOutcome::NoAnswer));
+    EXPECT_TRUE(run.count(CoverOutcome::NoAnswer));
+    EXPECT_EQ(run.no_answer(), 9u);
+    run.take_summary();
 
     // A card that cannot store a cover stops them at once.
     run.reset();

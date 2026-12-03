@@ -2166,8 +2166,10 @@ static void RetryCovers3dWhenDue()
 	for (const std::string& id : g_covers3dPassedOver) g_covers3dChecked.erase(id);
 	const std::size_t games = g_covers3dPassedOver.size();
 	g_covers3dPassedOver.clear();
-	if (g_covers3dOff && !g_covers3dCardFailed) {
+	if (g_covers3dCardFailed) return;  // stopped for the session: the card can't store them
+	if (g_covers3dOff) {
 		g_covers3dOff = false;
+		g_cover3dRun.forgive_failures();
 		logf("3D covers: downloads start again after a pause; %u game(s) that got no answer are asked for again\n",
 			static_cast<unsigned>(games));
 	} else if (games > 0) {
@@ -8262,7 +8264,9 @@ static int MenuSource(FrontendState& state)
 				g_covers3dOff = true;
 				if (cover3dGot == riftwii::wii::CoverFetch::Failed) g_covers3dCardFailed = true;
 			}
-			if (cover3dGot == riftwii::wii::CoverFetch::Stored) g_covers3dRetrySeconds = 60;
+			// Any answer (a picture, or none for this game) shows the network works.
+			if (cover3dGot == riftwii::wii::CoverFetch::Stored || cover3dGot == riftwii::wii::CoverFetch::NotFound)
+				g_covers3dRetrySeconds = 60;
 			// No answer: asked for again after the pause, not only after a restart.
 			if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer && !cover3dBusy) {
 				// Once each, so the retry's log counts games, not failures.
@@ -8356,7 +8360,6 @@ static int MenuSource(FrontendState& state)
 		// far away kept the ones on screen flat for minutes. Their own count
 		// stops and restarts them, not the flat covers'.
 		RetryCovers3dWhenDue();
-		for (std::string damaged; riftwii::wii::TakeDamagedCover3d(damaged);) g_covers3dChecked.erase(damaged);
 		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && grid.Ring() && !g_covers3dOff && riftwii::wii::Settings().online &&
 		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
 		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
@@ -8783,6 +8786,8 @@ static int MenuSource(FrontendState& state)
 		if (!arrived.empty()) grid.CoverArrived(arrived);
 		if (!boxArrived.empty()) grid.BoxArrived(boxArrived);
 		if (!cover3dArrived.empty()) grid.Cover3dArrived(cover3dArrived);
+		// Found by the ring's drawing, on the GUI thread: read while it is halted.
+		for (std::string damaged; riftwii::wii::TakeDamagedCover3d(damaged);) g_covers3dChecked.erase(damaged);
 		if (!coverNote.empty()) {
 			statusTxt.SetText(coverNote.c_str());
 			coverNoteShown = !g_coversOff && !g_emulatorCoversOff && !g_emulatorBannersOff;  // a failure stays up
