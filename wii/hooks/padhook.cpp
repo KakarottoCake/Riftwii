@@ -3267,27 +3267,28 @@ void log_pad_diagnostics(std::uint32_t code_base, std::uint32_t print_entry) {
     DCFlushRange(ctx, RT_PAD_CONTEXT_BASE_BYTES);  // its words are in either blob's context
 }
 
-PadKeep pad_keep_of(const PadHook& hook) {
+PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
     PadKeep keep;
     if (!hook.active) return keep;
     keep.active = true;
     keep.spans = spans_of(hook);
+    // The Classic route reads through WPADSetDataFormat's hook and the
+    // read's: WPADRead's, or the KPAD read's (without it, the game would be
+    // shown the Classic Controller it also gets through its stand-in).
     if (hook.classic.route != ClassicRoute::Off && hook.gcwii_base != 0) {
-        keep.classic = hook.classic;
+        const std::uint32_t read = hook.classic.route == ClassicRoute::WpadRead ? hook.wpad_read : hook.kpad_read;
+        keep.features.add(riftwii::PadFeature::ClassicRoute, ledger, {hook.wpad_set_format, read});
         keep.classic_state = hook.gcwii_base;
-        keep.classic_format = hook.wpad_set_format;
-        keep.classic_read = hook.classic.route == ClassicRoute::WpadRead ? hook.wpad_read : hook.kpad_read;
     }
-    // Only the HOME Menu's blob has home_on in its context (no_home).
+    // The HOME Menu by the controller, where install turned it on: only the
+    // HOME Menu's blob has home_on in its context (no_home).
     if (hook.home_blob && hook.code_base != 0) {
         const auto* installed = reinterpret_cast<const rt_pad_header*>(hook.code_base);
         const auto* ctx = reinterpret_cast<const rt_pad_context*>(hook.code_base + installed->context_offset);
         if (ctx->home_on != 0) {
+            keep.features.add(riftwii::PadFeature::HomeByController, ledger,
+                              {hook.kpad_read, hook.wpad_probe, hook.hbm_calc, hook.hbm_select});
             keep.home_context = reinterpret_cast<std::uint32_t>(ctx);
-            keep.home_functions[0] = hook.kpad_read;
-            keep.home_functions[1] = hook.wpad_probe;
-            keep.home_functions[2] = hook.hbm_calc;
-            keep.home_functions[3] = hook.hbm_select;
         }
     }
     return keep;
@@ -3335,40 +3336,24 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     AfterCodes result;
     result.pad_stays = pad_stays;
     result.settled = riftwii::settle_after_codes(ledger, memory, stays);
-    // The Classic route reads through hooks that were in at install
-    // (classic_route_installed); one a code wrote over or that came out
-    // turns it off as at install, without undoing the code's word: the
-    // Classic Controllers stay the game's own (CodeRabbit on #670). With the
-    // pad's hooks all out, nothing reads the state.
-    if (pad_stays && keep.classic.route != ClassicRoute::Off) {
-        const ClassicRouteChoice after = classic_route_after_codes(
-            keep.classic, result.settled.ours(ledger.find(riftwii::CodeOwner::Pad, keep.classic_format)),
-            result.settled.ours(ledger.find(riftwii::CodeOwner::Pad, keep.classic_read)));
-        if (after.route == ClassicRoute::Off) {
-            auto* state = reinterpret_cast<rtgcwii*>(keep.classic_state);
-            state->classic_set_format = 0;
-            state->classic_wpad_read = state->classic_kpad = 0;
-            DCFlushRange(state, sizeof(*state));
-        }
+    // Each part that lost one of its hooks to a code (one written over, or
+    // one that came out) is switched off as install leaves it without them,
+    // the code's word left as it is (riftwii/padfeatures.hpp). With the
+    // pad's hooks all out, nothing reads either switch.
+    if (pad_stays && keep.features.lost(riftwii::PadFeature::ClassicRoute, result.settled)) {
+        // The Classic Controllers stay the game's own (classic_route_installed's Off).
+        auto* state = reinterpret_cast<rtgcwii*>(keep.classic_state);
+        state->classic_set_format = 0;
+        state->classic_wpad_read = state->classic_kpad = 0;
+        DCFlushRange(state, sizeof(*state));
     }
-    // The HOME Menu by the controller needs its hooks as at install (find
-    // which went in: HBMGetSelectBtnNum's isn't there for the 2007 HOME
-    // Menu, whose HBMCalc gives the button). With one a code took, a HOME
-    // press would start a stand-in that can't follow the menu: off, as at
-    // install without them, leaving the combo the way back where that's in
-    // (CodeRabbit on #670).
-    if (pad_stays && keep.home_context != 0) {
-        bool home_kept = true;
-        for (const std::uint32_t function : keep.home_functions) {
-            const int index = function != 0 ? ledger.find(riftwii::CodeOwner::Pad, function) : -1;
-            if (index >= 0 && !result.settled.ours(index)) home_kept = false;
-        }
-        if (!home_kept) {
-            auto* ctx = reinterpret_cast<rt_pad_context*>(keep.home_context);
-            ctx->home_on = 0;
-            ctx->home_calc_selects = 0;
-            DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
-        }
+    if (pad_stays && keep.features.lost(riftwii::PadFeature::HomeByController, result.settled)) {
+        // A HOME press would start a stand-in that can't follow the menu:
+        // off, leaving the combo the way back where that's hooked.
+        auto* ctx = reinterpret_cast<rt_pad_context*>(keep.home_context);
+        ctx->home_on = 0;
+        ctx->home_calc_selects = 0;
+        DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
     }
     return result;
 }

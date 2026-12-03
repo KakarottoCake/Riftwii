@@ -3875,7 +3875,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // The adapter's spans and the ledger of RiftWii's writes into the game,
     // onto the stack before the resident's data goes over this loader's MEM2
     // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
-    PadKeep pad_keep = pad_keep_of(extras.pad);
+    PadKeep pad_keep = pad_keep_of(extras.pad, extras.ledger);
     const CodeLedger code_ledger = extras.ledger;
     // The last moment for the menu's music: libogc shuts down next, and
     // the game then takes the DSP and the audio interrupt.
@@ -5662,7 +5662,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // The adapter's spans and the ledger of RiftWii's writes into the game,
     // onto the stack while the heap is still this loader's
     // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
-    PadKeep pad_keep = pad_keep_of(extras.pad);
+    PadKeep pad_keep = pad_keep_of(extras.pad, extras.ledger);
     const CodeLedger code_ledger = extras.ledger;
     // The last moment for the menu's music, as for a disc game: libogc
     // shuts down next, and the game then takes the DSP.

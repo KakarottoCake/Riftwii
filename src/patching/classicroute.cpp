@@ -48,18 +48,4 @@ ClassicRouteChoice classic_route_installed(const ClassicRouteChoice& planned, bo
     return choice;
 }
 
-ClassicRouteChoice classic_route_after_codes(const ClassicRouteChoice& installed, bool format_ours, bool read_ours) {
-    ClassicRouteChoice choice = installed;
-    if (installed.route == ClassicRoute::Off) return choice;
-    if (!format_ours) {
-        choice.route = ClassicRoute::Off;
-        choice.why = "a code took WPADSetDataFormat's hook";
-    } else if (!read_ours) {
-        choice.route = ClassicRoute::Off;
-        choice.why = installed.route == ClassicRoute::WpadRead ? "a code took WPADRead's hook"
-                                                                : "a code took the KPAD read's hook";
-    }
-    return choice;
-}
-
 }  // namespace riftwii
