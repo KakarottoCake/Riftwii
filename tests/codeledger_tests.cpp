@@ -128,6 +128,28 @@ static void test_chain_both_out() {
     EXPECT_EQ(settled.reverted, 2u);
 }
 
+// Three owners on one function: the crash recorder's hook over the
+// screenshots' over the pad's. The crash recorder stays, the other two go:
+// its replay ends with the function's own first instruction, as the
+// screenshots' branch is undone there and then the pad's (CodeRabbit CLI).
+static void test_chain_three() {
+    constexpr std::uint32_t kCrashHook = 0x817F0000u, kCrashReplay = 0x817F0040u;
+    CodeLedger ledger;
+    Memory memory;
+    install_chain(ledger, memory);
+    const std::uint32_t shot_branch = branch(kPadRead, kShotHook);
+    const std::uint32_t crash_replay = branch(kCrashReplay, kShotHook);
+    const std::uint32_t crash_branch = branch(kPadRead, kCrashHook);
+    memory.words[kCrashReplay] = crash_replay;
+    memory.words[kPadRead] = crash_branch;
+    ledger.add_hook(CodeOwner::Crashes, kPadRead, shot_branch, crash_branch, kCrashReplay, crash_replay);
+    constexpr bool kCrashesOnly[kCodeOwners] = {false, false, true};
+    const CodeSettled settled = settle_after_codes(ledger, memory, kCrashesOnly);
+    EXPECT_EQ(memory.read(kPadRead), crash_branch);
+    EXPECT_EQ(memory.read(kCrashReplay), kPadReadFirst);
+    EXPECT_EQ(settled.reverted, 2u);
+}
+
 // A code that replaced the screenshots' branch: neither the screenshots'
 // nor (in their replay) the pad's is touched where the code's hook now sits.
 static void test_chain_code_over_top() {
@@ -327,6 +349,7 @@ int main() {
     test_chain_pad_out();
     test_chain_both_out();
     test_chain_code_over_top();
+    test_chain_three();
     test_requires();
     test_mappings();
     test_relocate();

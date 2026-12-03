@@ -417,6 +417,9 @@ struct PadKeep {
 PadKeep pad_keep_of(const PadHook& hook);
 void note_pad_before_codes(PadKeep& keep);
 struct AfterCodes {
+    // The pad's memory and the arena bounds as they were: its hooks as a whole
+    // weren't taken out. One hook a code wrote over can still be gone; ask
+    // `settled.ours(index)` for a single hook (CodeRabbit CLI).
     bool pad_stays = true;
     riftwii::CodeSettled settled;
 };
