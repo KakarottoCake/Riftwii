@@ -5392,13 +5392,15 @@ static void NoteEncryptedDrive()
 }
 
 // What the last game's card log noted (wii/launch/boot.hpp TakeCardLog): into
-// the session log and sd:/riftwii/cardlog.txt, with a popup. Once per run.
+// the session log and sd:/riftwii/cardlog.txt, with a popup when the card had
+// trouble (a pack's DLC it answered alone is listed without one). Once per run.
 static void ReportCardLog()
 {
 	static bool done = false;
 	if (done) return;
 	done = true;
-	const std::vector<std::string> lines = riftwii::wii::TakeCardLog();
+	bool trouble = false;
+	const std::vector<std::string> lines = riftwii::wii::TakeCardLog(trouble);
 	if (lines.empty()) return;
 	FILE* f = std::fopen("sd:/riftwii/cardlog.txt", "a");
 	for (const std::string& line : lines) {
@@ -5409,6 +5411,7 @@ static void ReportCardLog()
 		std::fprintf(f, "\n");
 		std::fclose(f);
 	}
+	if (!trouble) return;
 	ShowPopup(tr("SD card problems"),
 		tr("The SD card had trouble while the last game was saving. The details are in sd:/riftwii/cardlog.txt; please send that file to the RiftWii developers."),
 		tr("OK"));

@@ -1975,10 +1975,16 @@ RiftWii's behaviour comes from testing. RiftWii reads the folder's
 content the game opens by that number, and answers the game from there
 while it runs. The folder must be on the SD card: a folder that is
 missing, holds no content, or lies too far into the card for the game's
-paths stops the launch with the reason (a pack on the USB drive is not
-read at all). A folder named in capitals (`SZJE` for Rock Band 3's
-`sZJE`) is served under both spellings. A `<dlc>` outside a `<patch>` is
-refused the same way, since nothing could carry it.
+paths stops the launch with the reason, and so does one whose pack is on
+a USB drive or a network server, which keep it on the SD card too (the
+message says where RiftWii looks). A title folder with more than 256
+contents serves the first 256 in number order, and `boot.log` names the
+rest. RiftWii also makes the card log for a pack whose only redirect
+is its DLC, without a save folder, so the menu's problem report says
+whether the card answered the game's content requests. A folder named
+in capitals (`SZJE` for Rock Band 3's `sZJE`) is served under both
+spellings. A `<dlc>` outside a `<patch>` is refused the same way,
+since nothing could carry it.
 
 ### Controls
 

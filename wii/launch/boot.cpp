@@ -2938,7 +2938,17 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         ro.savegame = savegame;
         ro.savegame.file_device = file_device && card.fd >= 0;
         if (dlc.enabled && !ro.savegame.file_device) {
-            error = "the downloadable content needs Riivolution's \"file\" device on the card";
+            // In words a player can act on: the technical "file device"
+            // message left a player stuck on a pack whose own code has the
+            // card (boot_game checks its reason too).
+            if (file_device_off == FileDeviceOffReason::CodeBuild) {
+                error = "the pack's own code uses the SD card itself, so RiftWii can't serve the pack's downloadable "
+                        "content at the same time: turn the pack's code off (or the choice that adds its downloadable "
+                        "content) and start again";
+            } else {
+                error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and "
+                        "this launch can't (boot.log says why)";
+            }
             return false;
         }
         ro.dlc = dlc;
@@ -3671,6 +3681,44 @@ static bool executable_has_ipc(const std::vector<std::uint8_t>& bytes, std::stri
     return find_ipc_symbols(text, symbols, why);
 }
 
+// A blank card log for this game (the menu has reported the last one).
+// Returns whether it was written: without it the game runs all the same,
+// unlogged.
+static bool write_blank_cardlog() {
+    bool written = false;
+    if (FILE* f = std::fopen(kCardLogPath, "wb")) {
+        static const std::uint8_t blank[riftwii::kCardLogBytes] = {};
+        written = std::fwrite(blank, 1, sizeof(blank), f) == sizeof(blank);
+        written = std::fclose(f) == 0 && written;
+    }
+    return written;
+}
+
+// The card log's sector, through the card's own layout (below 4 GiB, as the
+// engine's field takes it).
+static void resolve_cardlog_sector(SavegameOptions& out) {
+    forget_sd_layout();
+    Fat32File file;
+    std::string why;
+    if (resolve_sd_file(kCardLogPath, file, why) && !file.fragments.empty() &&
+        file.fragments.front().sector_count != 0 && file.fragments.front().sector <= 0xFFFFFFFFu) {
+        out.cardlog_lba = static_cast<std::uint32_t>(file.fragments.front().sector);
+    } else {
+        logf("Card log: off (%s)\n", why.empty() ? "no sector" : why.c_str());
+    }
+}
+
+// libfat writes back lazily, so the card is unmounted (which flushes) and
+// mounted again before the raw reads, the log closed and reopened around it.
+static bool remount_sd(const char* after, std::string& error) {
+    LogClose();
+    fatUnmount("sd:");
+    const bool mounted = fatMountSimple("sd", sd_interface());
+    LogReopen();
+    if (!mounted) error = std::string("cannot mount the SD card again after ") + after;
+    return mounted;
+}
+
 // The savegame folder: created when missing, then located on the card
 // for the runtime's FAT engine. libfat writes back lazily, so the card is
 // unmounted (which flushes) and mounted again before the raw reads, the
@@ -3738,34 +3786,10 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
         error = "cannot remove the stale clone marker " + marker;
         return false;
     }
-    // A blank card log for this game (the menu has reported the last one).
-    // Without it the game runs all the same, unlogged.
-    bool cardlog = false;
-    if (FILE* f = std::fopen(kCardLogPath, "wb")) {
-        static const std::uint8_t blank[riftwii::kCardLogBytes] = {};
-        cardlog = std::fwrite(blank, 1, sizeof(blank), f) == sizeof(blank);
-        cardlog = std::fclose(f) == 0 && cardlog;
-    }
-    LogClose();
-    fatUnmount("sd:");
-    const bool mounted = fatMountSimple("sd", sd_interface());
-    LogReopen();
-    if (!mounted) {
-        error = "cannot mount the SD card again after creating the save folder";
-        return false;
-    }
+    const bool cardlog = write_blank_cardlog();
+    if (!remount_sd("creating the save folder", error)) return false;
     if (!resolve_sd_directory(dir, out.volume, error)) return false;
-    if (cardlog) {
-        forget_sd_layout();
-        Fat32File file;
-        std::string why;
-        if (resolve_sd_file(kCardLogPath, file, why) && !file.fragments.empty() &&
-            file.fragments.front().sector_count != 0 && file.fragments.front().sector <= 0xFFFFFFFFu) {
-            out.cardlog_lba = static_cast<std::uint32_t>(file.fragments.front().sector);
-        } else {
-            logf("Card log: off (%s)\n", why.empty() ? "no sector" : why.c_str());
-        }
-    }
+    if (cardlog) resolve_cardlog_sector(out);
     out.prefix = prefix;
     out.enabled = true;
     logf("Savegame: %s served from %s%s\n", prefix, dir.c_str(),
@@ -3786,6 +3810,8 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
 // "/private/wii/data" and "/<code>/<NNN>.bin" take 35 of them
 // (rtdlc_init). The folder's card path must fit in the rest.
 constexpr std::size_t kDlcRootMaxBytes = 64 - 35;
+// rtdlc_title's contents[256] in rt_hook.h: one title holds this many.
+constexpr std::size_t kDlcContentsPerTitle = 256;
 
 // <dlc>: the pack's downloadable content folder, listed for the runtime:
 // its private/wii/data/<code> folders and each one's <NNN>.bin contents.
@@ -3794,15 +3820,20 @@ constexpr std::size_t kDlcRootMaxBytes = 64 - 35;
 // started without the content its pack asked for is what this work exists
 // to prevent. A folder too far into the card for the runtime's paths
 // stops it too, rather than being served from the card's root instead.
+// A title folder holds kDlcContentsPerTitle contents in the runtime; a card
+// folder with more, a large custom song collection, serves the first ones
+// in number order, and the log names the rest.
 bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error) {
     if (options.dlc_dir.empty()) return true;
     if (!options.install_resident) {
-        error = "the downloadable content in " + options.dlc_dir + " needs the resident runtime";
+        error = "the pack's downloadable content in " + options.dlc_dir + " needs RiftWii inside the game to "
+                "answer the game's requests for it, and this launch starts the game without it";
         return false;
     }
     if (options.dlc_dir.compare(0, 3, "sd:") != 0) {
-        error = "the downloadable content folder " + options.dlc_dir +
-                " is not on the SD card: RiftWii reads a pack's downloadable content from the card only";
+        error = "the pack's downloadable content folder " + options.dlc_dir + " is not on the SD card: RiftWii "
+                "reads a pack's downloadable content from the SD card only, so copy the folder there (a pack on a "
+                "USB drive or from a network server keeps its downloadable content on the SD card)";
         return false;
     }
     DlcOptions dlc;
@@ -3812,7 +3843,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     while (dlc.root.size() > 1 && dlc.root.back() == '/') dlc.root.pop_back();
     if (dlc.root == "/") dlc.root.clear();
     if (dlc.root.size() > kDlcRootMaxBytes) {
-        error = "the downloadable content folder " + options.dlc_dir + " is too far into the card (" +
+        error = "the pack's downloadable content folder " + options.dlc_dir + " is too far into the card (" +
                 std::to_string(dlc.root.size()) + " characters, " + std::to_string(kDlcRootMaxBytes) +
                 " at most)";
         return false;
@@ -3821,11 +3852,12 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     std::vector<Fat32Entry> folders;
     bool missing = false;
     if (!list_sd_directory(base, folders, missing, error)) {
-        error = "the downloadable content folder " + base + ": " + error;
+        error = "the pack's downloadable content folder " + base + ": " + error;
         return false;
     }
     if (missing) {
-        error = "the pack's downloadable content folder " + base + " is missing";
+        error = "the pack's downloadable content folder " + base + " is missing: RiftWii reads a pack's downloadable "
+                "content from the SD card only, so copy the pack's private/wii/data folder there";
         return false;
     }
     // The card lists folders and files in whichever order it likes; Wiis
@@ -3847,7 +3879,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         std::vector<Fat32Entry> files;
         bool gone = false;
         if (!list_sd_directory(base + "/" + folder.name, files, gone, error)) {
-            error = "the downloadable content folder " + base + "/" + folder.name + ": " + error;
+            error = "the pack's downloadable content folder " + base + "/" + folder.name + ": " + error;
             return false;
         }
         if (gone) continue;
@@ -3868,7 +3900,6 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
                 index = index * 10u + static_cast<unsigned>(name[i] - '0');
             }
             if (!numbered) continue;
-            if (contents.size() == 256) break;
             rtdlc_content content{};
             content.index = index;
             content.size = file.size;
@@ -3878,6 +3909,17 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         std::sort(contents.begin(), contents.end(), [](const rtdlc_content& a, const rtdlc_content& b) {
             return a.index < b.index;
         });
+        // The card lists a folder's files in whichever order it likes, so
+        // the cut comes after the sort: the first contents in number order
+        // are always the ones served, and the log names the songs a folder
+        // this large leaves out instead of dropping them quietly.
+        if (contents.size() > kDlcContentsPerTitle) {
+            logf("DLC: %s/%s holds %u contents: the first %u in number order are served, and %u are left out\n",
+                 base.c_str(), folder.name.c_str(), static_cast<unsigned>(contents.size()),
+                 static_cast<unsigned>(kDlcContentsPerTitle),
+                 static_cast<unsigned>(contents.size() - kDlcContentsPerTitle));
+            contents.resize(kDlcContentsPerTitle);
+        }
         title.count = static_cast<std::uint32_t>(contents.size());
         for (std::uint32_t i = 0; i < title.count; ++i) title.contents[i] = contents[i];
         titles.push_back(title);
@@ -3948,14 +3990,21 @@ bool TakeGcAdapterForGameCube(bool game_on_usb, std::int32_t& fd, std::uint32_t&
 
 bool LaunchPackKeepsSaves() { return g_extras.pack_keeps_saves; }
 
-std::vector<std::string> TakeCardLog() {
+std::vector<std::string> TakeCardLog(bool& trouble) {
+    trouble = false;
     std::uint8_t bytes[riftwii::kCardLogBytes] = {};
     FILE* f = std::fopen(kCardLogPath, "rb");
     if (f == nullptr) return {};
     const bool read = std::fread(bytes, 1, sizeof(bytes), f) == sizeof(bytes);
     std::fclose(f);
     riftwii::CardLog log;
-    if (!read || !riftwii::parse_card_log(bytes, sizeof(bytes), log) || log.events == 0) return {};
+    if (!read || !riftwii::parse_card_log(bytes, sizeof(bytes), log)) return {};
+    // A game with no trouble that served a pack's DLC noted no event: its
+    // ES counters still say whether the card answered.
+    const bool es = log.es_requests != 0 || log.es_refused != 0 || log.es_short_reads != 0 ||
+                    log.es_card_opens != 0 || log.es_learned != 0;
+    if (log.events == 0 && !es) return {};
+    trouble = log.events != 0;
     if (FILE* blank = std::fopen(kCardLogPath, "wb")) {
         static const std::uint8_t zeros[riftwii::kCardLogBytes] = {};
         std::fwrite(zeros, 1, sizeof(zeros), blank);
@@ -4406,6 +4455,15 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
+    if (effective.savegame_dir.empty() && effective.install_resident && dlc.enabled) {
+        // A pack whose only redirect is its downloadable content has no save
+        // folder, but the card log is still made: a tester's problem report
+        // then says whether the card answered it.
+        if (write_blank_cardlog()) {
+            if (!remount_sd("creating the card log", error)) return false;
+            resolve_cardlog_sector(savegame);
+        }
+    }
 #ifdef RIFTWII_TEST_BUILD
     struct stat marker;
     if (effective.file_device && g_extras.code_builds.empty() &&
@@ -4433,7 +4491,16 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         }
     }
     if (dlc.enabled && !savegame.file_device) {
-        error = "the downloadable content needs Riivolution's \"file\" device on the card";
+        // In words a player can act on: a pack whose own code has the card
+        // used to stop on the technical "file device" message.
+        if (file_device_off == FileDeviceOffReason::CodeBuild) {
+            error = "the pack's own code uses the SD card itself, so RiftWii can't serve the pack's downloadable "
+                    "content at the same time: turn the pack's code off (or the choice that adds its downloadable "
+                    "content) and start again";
+        } else {
+            error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and "
+                    "this launch can't (boot.log says why)";
+        }
         return false;
     }
     // No resident runtime and no reason above: the packs change only memory

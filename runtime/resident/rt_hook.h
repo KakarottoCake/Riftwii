@@ -309,10 +309,13 @@ typedef void (*rt_game_callback_fn)(int32_t result, uint32_t user_data);
  * where the savegame engine notes what went wrong with the card during
  * the game, so a failure on hardware can be traced to its cause. Words
  * are big-endian (the Wii's own order). The first RT_CARDLOG_RECORDS
- * events are kept; `events` counts them all. */
+ * events are kept; `events` counts them all. When the game leaves, the
+ * sector is written even with no event, so the ES content requests the
+ * runtime answered for a pack's DLC reach the menu's problem report: the
+ * two words after the savegame counters are theirs. */
 #define RT_CARDLOG_MAGIC 0x52574344u  /* "RWCD" */
-#define RT_CARDLOG_VERSION 1u
-#define RT_CARDLOG_RECORDS 15u
+#define RT_CARDLOG_VERSION 2u            /* 2: the ES counters below */
+#define RT_CARDLOG_RECORDS 14u            /* two more header words leave room for 14 */
 /* Event kinds. */
 #define RT_CARDLOG_REFUSED 1u         /* IOS refused to take a save transfer */
 #define RT_CARDLOG_FAILED 2u          /* a save transfer failed */
@@ -354,6 +357,15 @@ struct rt_cardlog {
     uint32_t failures;
     uint32_t retries;
     uint32_t settle_polls;
+    /* rt_fs_state.dlc's counters as they stood when the log was written:
+     * the ES content requests the card answered for the game (a pack's
+     * DLC), and what it answered. */
+    uint32_t es_requests;
+    uint32_t es_refused;
+    uint32_t es_short_reads;
+    uint32_t es_card_opens;
+    uint32_t es_learned;
+    uint32_t spare[3];       /* explicit: zero, so the records start at 64 bytes */
     struct rt_cardlog_record records[RT_CARDLOG_RECORDS];
 };
 /* Both come out of the game's MEM2 arena. Saves are small and written

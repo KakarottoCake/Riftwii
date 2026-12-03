@@ -1038,6 +1038,9 @@ std::vector<std::uint8_t> CardLogBytes(const rt_cardlog& log) {
     };
     word(log.magic); word(log.version); word(log.events); word(log.path);
     word(log.transfers); word(log.failures); word(log.retries); word(log.settle_polls);
+    word(log.es_requests); word(log.es_refused); word(log.es_short_reads); word(log.es_card_opens);
+    word(log.es_learned);
+    for (int i = 0; i < 3; ++i) word(0);
     for (const rt_cardlog_record& r : log.records) {
         out.push_back(r.kind);
         out.push_back(r.attempt);
@@ -2025,6 +2028,9 @@ static void TestFsAsyncIntercept() {
         const std::uint32_t log_lba = static_cast<std::uint32_t>(card.image.bytes.size() / 512 - 1);
         std::memset(&st->cardlog, 0, sizeof(st->cardlog));
         st->cardlog_lba = log_lba;
+        st->dlc.requests = 3;   // the game asked the card for three contents
+        st->dlc.learned = 1;    // and opened /dev/es once
+        st->dlc.card_opens = 2;
         args[0] = fd_a; args[1] = 0; args[2] = 0;
         EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(5), args, &result), 1);
         EXPECT_EQ(result, 0u);
@@ -2063,11 +2069,16 @@ static void TestFsAsyncIntercept() {
         EXPECT_EQ(parsed.kept[1].result, -4);
         EXPECT_EQ(parsed.kept[1].attempt, 2u);
         EXPECT_EQ(parsed.failures, st->failures);
+        EXPECT_EQ(parsed.es_requests, 3u);
+        EXPECT_EQ(parsed.es_learned, 1u);
+        EXPECT_EQ(parsed.es_card_opens, 2u);
         const std::vector<std::string> lines = riftwii::describe_card_log(parsed);
-        EXPECT_EQ(lines.size(), std::size_t(3));
-        EXPECT_TRUE(lines[1].find("save read refused by IOS (try 1): IPC -1") != std::string::npos);
-        EXPECT_TRUE(lines[2].find("save read failed (try 2): IPC -4") != std::string::npos);
-        EXPECT_TRUE(lines[2].find("from the IPC interrupt") != std::string::npos);
+        EXPECT_EQ(lines.size(), std::size_t(4));
+        EXPECT_TRUE(lines[1].find("DLC: 3 content request(s)") != std::string::npos);
+        EXPECT_TRUE(lines[1].find("2 content file(s) on the card") != std::string::npos);
+        EXPECT_TRUE(lines[2].find("save read refused by IOS (try 1): IPC -1") != std::string::npos);
+        EXPECT_TRUE(lines[3].find("save read failed (try 2): IPC -4") != std::string::npos);
+        EXPECT_TRUE(lines[3].find("from the IPC interrupt") != std::string::npos);
         const std::vector<std::uint8_t> blank(512, 0);
         EXPECT_FALSE(riftwii::parse_card_log(blank.data(), blank.size(), parsed));
         ios.delivered.clear();
@@ -4387,11 +4398,13 @@ struct RestartCall {
     std::uint32_t ioctl, in_count, out_count;
     bool armed_sector;   // the vector's data was the block's armed sector
     bool idle_sector;
+    bool cardlog_sector;  // or the card log's sector (written when the game leaves)
     std::uint32_t arg, blocks, cmd;
     std::uint32_t vec_len[3];
 };
 std::vector<RestartCall> g_restart_calls;
 rt_restart_block* g_restart_block = nullptr;
+void* g_restart_cardlog = nullptr;  // the card log's sector a Reset writes
 int32_t g_restart_write_result = 0;
 int32_t g_restart_launch_result = -1;  // IOS refuses; success never returns
 int32_t g_restart_open_result = 9;
@@ -4431,6 +4444,8 @@ int32_t RestartIoctlvSync(int32_t fd, std::uint32_t request, std::uint32_t in_co
     const std::uint32_t idle = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(g_restart_block->idle));
     c.armed_sector = vec[1].data == armed || vec[2].data == armed;
     c.idle_sector = vec[1].data == idle || vec[2].data == idle;
+    const std::uint32_t log = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(g_restart_cardlog));
+    c.cardlog_sector = g_restart_cardlog != nullptr && (vec[1].data == log || vec[2].data == log);
     c.arg = g_restart_block->request.arg;
     c.blocks = g_restart_block->request.blk_cnt;
     c.cmd = g_restart_block->request.cmd;
@@ -4440,7 +4455,7 @@ int32_t RestartIoctlvSync(int32_t fd, std::uint32_t request, std::uint32_t in_co
         EXPECT_EQ(g_restart_es_handles, 3u);
         return g_restart_launch_result;
     }
-    g_restart_events += c.armed_sector ? 'W' : 'I';
+    g_restart_events += c.armed_sector ? 'W' : c.idle_sector ? 'I' : c.cardlog_sector ? 'L' : '?';
     return g_restart_write_result;
 }
 
@@ -4472,6 +4487,7 @@ void RestartContext(rt_context& ctx, rt_restart_block& block, std::uint32_t sdhc
     g_restart_open_result = 9;
     g_restart_es_handles = 2;
     g_restart_events.clear();
+    g_restart_cardlog = nullptr;
 }
 
 void RestartDone() {
@@ -4618,6 +4634,44 @@ static void TestRestart() {
     EXPECT_TRUE(g_restart_calls.size() == 1u && g_restart_calls[0].armed_sector && g_restart_calls[0].ioctl == 7u);
     EXPECT_EQ(ctx.restart.written, 1u);
     EXPECT_EQ(ctx.restart.refused, 0u);
+    // What the card answered for a pack's DLC is written to the card log's
+    // sector first, even with no trouble: the menu's problem report then
+    // says whether the card answered.
+    {
+        // Below 4 GiB, as every state block the engine addresses is.
+        std::uint8_t* low = LowBuffer(sizeof(rt_fs_state));
+        EXPECT_TRUE(low != nullptr);
+        if (low != nullptr) {
+            rt_fs_state* fs = reinterpret_cast<rt_fs_state*>(low);
+            std::memset(fs, 0, sizeof(rt_fs_state));
+            fs->cardlog_lba = 3900;
+            fs->dlc.requests = 4;
+            fs->dlc.learned = 1;
+            fs->dlc.card_opens = 2;
+            RestartContext(ctx, block, 0, 4000);
+            ctx.restart.return_to_menu = 0x8027ff00u;
+            ctx.flags |= RT_FLAG_FS;
+            ctx.fs_state = FsAddr(fs);
+            g_restart_cardlog = &fs->cardlog;
+            EXPECT_EQ(rt_reset_on_os_restart(&ctx), 0x8027ff00u);
+            EXPECT_EQ(g_restart_events, std::string("LW"));
+            EXPECT_TRUE(g_restart_calls.size() == 2u);
+            if (g_restart_calls.size() == 2) {
+                const RestartCall& log = g_restart_calls[0];
+                EXPECT_TRUE(log.cardlog_sector && !log.armed_sector && !log.idle_sector);
+                EXPECT_EQ(log.ioctl, 7u);  // SENDCMD
+                EXPECT_EQ(log.arg, 3900u * 512u);
+                EXPECT_EQ(log.vec_len[1], 512u);
+                EXPECT_TRUE(g_restart_calls[1].armed_sector);
+            }
+            EXPECT_EQ(fs->cardlog.magic, RT_CARDLOG_MAGIC);
+            EXPECT_EQ(fs->cardlog.version, RT_CARDLOG_VERSION);
+            EXPECT_EQ(fs->cardlog.es_requests, 4u);
+            EXPECT_EQ(fs->cardlog.es_learned, 1u);
+            EXPECT_EQ(fs->cardlog.es_card_opens, 2u);
+            EXPECT_EQ(fs->cardlog_dirty, 0u);
+        }
+    }
     // Its write refused: the idle sector goes back and the game's own
     // restart goes on (0), as on the direct way.
     RestartContext(ctx, block, 0, 4000);

@@ -1246,6 +1246,28 @@ static void rt_cardlog_end(struct rt_fs_state* st) {
     rt_interrupts_restore(msr);
 }
 
+/* The card log's header, as it goes out: the savegame engine's own
+ * counters and the ES content requests the runtime answered for the game (a
+ * pack's DLC), so the menu's problem report says what the card answered as
+ * well as what went wrong with it. */
+static void rt_cardlog_fill(struct rt_context* ctx, struct rt_fs_state* st) {
+    const struct rtdlc_state* d = &st->dlc;
+    st->cardlog.magic = RT_CARDLOG_MAGIC;
+    st->cardlog.version = RT_CARDLOG_VERSION;
+    st->cardlog.path = ctx->sdio_sdhc == RT_SD_D2X ? RT_CARDLOG_PATH_D2X
+                       : ctx->sdio_sdhc            ? RT_CARDLOG_PATH_SDHC
+                                                   : RT_CARDLOG_PATH_SDSC;
+    st->cardlog.transfers = st->transfers;
+    st->cardlog.failures = st->failures;
+    st->cardlog.retries = st->io_retries;
+    st->cardlog.settle_polls = st->settle_polls;
+    st->cardlog.es_requests = d->requests;
+    st->cardlog.es_refused = d->refused;
+    st->cardlog.es_short_reads = d->short_reads;
+    st->cardlog.es_card_opens = d->card_opens;
+    st->cardlog.es_learned = d->learned;
+}
+
 /* Writes the card log to its sector when events are waiting and the
  * engine is free, claiming the engine as a request would (the game's
  * requests wait or queue behind it). `sync`: on the caller's thread;
@@ -1263,15 +1285,7 @@ static void rt_cardlog_flush(struct rt_context* ctx, struct rt_fs_state* st, int
     st->cardlog_writing = 1;
     st->cardlog_dirty = 0;
     rt_interrupts_restore(msr);
-    st->cardlog.magic = RT_CARDLOG_MAGIC;
-    st->cardlog.version = RT_CARDLOG_VERSION;
-    st->cardlog.path = ctx->sdio_sdhc == RT_SD_D2X ? RT_CARDLOG_PATH_D2X
-                       : ctx->sdio_sdhc            ? RT_CARDLOG_PATH_SDHC
-                                                   : RT_CARDLOG_PATH_SDSC;
-    st->cardlog.transfers = st->transfers;
-    st->cardlog.failures = st->failures;
-    st->cardlog.retries = st->io_retries;
-    st->cardlog.settle_polls = st->settle_polls;
+    rt_cardlog_fill(ctx, st);
     op->io_lba = st->cardlog_lba;
     op->io_count = 1;
     op->io_buffer = (uint32_t)(uintptr_t)&st->cardlog;
@@ -4140,17 +4154,18 @@ static void rt_restart_report(struct rt_context* ctx, uint32_t what, uint32_t va
 }
 
 /* One sector of the card, from `sector` (a line-aligned 512 bytes of the
- * block), written as the savegame engine writes one (rt_fs_build_sendcmd):
- * a CMD25 of one block on /dev/sdio/slot0, or d2x's sector and count. */
+ * block), at `lba`, written as the savegame engine writes one
+ * (rt_fs_build_sendcmd): a CMD25 of one block on /dev/sdio/slot0, or
+ * d2x's sector and count. */
 static int32_t rt_restart_write(struct rt_context* ctx, struct rt_restart* rs, struct rt_restart_block* blk,
-                                const uint8_t* sector) {
+                                const uint8_t* sector, uint32_t lba) {
     struct rt_sdio_request* rq = &blk->request;
     uint32_t ioctl;
     uint32_t in_count;
     uint32_t out_count;
     if (ctx->sdio_fd == RT_RESTART_NONE) return RTFAT_EIO;
     if (ctx->sdio_sdhc == RT_SD_D2X) {
-        rq->cmd = rs->lba;
+        rq->cmd = lba;
         rq->cmd_type = 1u;
         blk->vec[0].data = (uint32_t)(uintptr_t)&rq->cmd;
         blk->vec[0].len = 4;
@@ -4166,7 +4181,7 @@ static int32_t rt_restart_write(struct rt_context* ctx, struct rt_restart* rs, s
         rq->cmd = RT_SD_CMD_WRITEMULTIBLOCK;
         rq->cmd_type = RT_SD_CMDTYPE_AC;
         rq->rsp_type = RT_SD_RESPONSE_R1;
-        rq->arg = ctx->sdio_sdhc ? rs->lba : rs->lba * RT_SECTOR_BYTES;
+        rq->arg = ctx->sdio_sdhc ? lba : lba * RT_SECTOR_BYTES;
         rq->blk_cnt = 1u;
         rq->blk_size = RT_SECTOR_BYTES;
         rq->dma_addr = (uint32_t)(uintptr_t)sector;
@@ -4188,6 +4203,27 @@ static int32_t rt_restart_write(struct rt_context* ctx, struct rt_restart* rs, s
     rt_flush_range((uintptr_t)blk->vec, sizeof(blk->vec));
     rt_flush_range((uintptr_t)sector, RT_SECTOR_BYTES);
     return rt_restart_call(rs, ctx->sdio_fd, ioctl, in_count, out_count, blk->vec);
+}
+
+/* The card log written when the game leaves: without it, a game that
+ * served a pack's DLC and had no trouble with the card would leave
+ * nothing for the menu's problem report to show, and a tester's report
+ * could not say whether the card answered. It is written as the Reset
+ * writes its request (below), through the game's own IOS calls: the
+ * savegame engine may be gone with the game's own devices. */
+static void rt_cardlog_at_reset(struct rt_context* ctx, struct rt_fs_state* st, struct rt_restart* rs,
+                               struct rt_restart_block* blk) {
+    const struct rtdlc_state* d;
+    if (st == 0) return;
+    d = &st->dlc;
+    if (st->cardlog_lba == 0 || (st->cardlog.events == 0 && d->requests == 0)) return;
+    rt_cardlog_fill(ctx, st);
+    st->cardlog_dirty = 0;  /* written now, not by the engine later */
+    if (rt_restart_write(ctx, rs, blk, (const uint8_t*)(uintptr_t)&st->cardlog, st->cardlog_lba) < 0) {
+        st->cardlog_errors++;
+        return;
+    }
+    rt_restart_settle();
 }
 
 /* ES_LaunchTitle of the channel: the title ID and its ticket view the
@@ -4244,6 +4280,9 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
         rs->refused != 0 || !rt_fs_in_thread()) {
         return 0;
     }
+    /* What the card answered for a pack's DLC, and what went wrong with
+     * it: the menu's problem report shows both. */
+    rt_cardlog_at_reset(ctx, rt_fs_of(ctx), rs, blk);
     /* With Return to RiftWii patched in, the game leaves through its own
      * OSReturnToMenu, which shuts its devices down (the disc, Bluetooth,
      * USB, the NAND) before __OSLaunchMenu starts the channel, as the HOME
@@ -4251,12 +4290,12 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
      * directly from here with all of them still running, the channel's
      * launch could hang on a Wii U (a black screen, the request armed). */
     if (rs->return_to_menu != 0) {
-        result = rt_restart_write(ctx, rs, blk, blk->armed);
+        result = rt_restart_write(ctx, rs, blk, blk->armed, rs->lba);
         rt_restart_report(ctx, 'W', (uint32_t)result);
         if (result < 0) {
             rs->last_result = (uint32_t)result;
             rs->refused++;
-            if (rt_restart_write(ctx, rs, blk, blk->idle) >= 0) rt_restart_settle();
+            if (rt_restart_write(ctx, rs, blk, blk->idle, rs->lba) >= 0) rt_restart_settle();
             return 0;
         }
         rs->written++;
@@ -4273,7 +4312,7 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
         rs->refused++;
         return 0;
     }
-    result = rt_restart_write(ctx, rs, blk, blk->armed);
+    result = rt_restart_write(ctx, rs, blk, blk->armed, rs->lba);
     rt_restart_report(ctx, 'W', (uint32_t)result);
     if (result < 0) {
         rs->last_result = (uint32_t)result;
@@ -4281,7 +4320,7 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
         /* In case part of it landed; the game's own restart that follows can
          * take the card down while it still programs this sector, so wait
          * as after the armed write. */
-        if (rt_restart_write(ctx, rs, blk, blk->idle) >= 0) rt_restart_settle();
+        if (rt_restart_write(ctx, rs, blk, blk->idle, rs->lba) >= 0) rt_restart_settle();
         rt_restart_close_es(rs, es_fd);
         return 0;
     }
@@ -4295,6 +4334,6 @@ uint32_t rt_reset_on_os_restart(struct rt_context* ctx) {
     rt_restart_report(ctx, 'L', (uint32_t)result);
     rs->last_result = (uint32_t)result;
     rs->refused++;
-    if (!rs->keep && rt_restart_write(ctx, rs, blk, blk->idle) >= 0) rt_restart_settle();
+    if (!rs->keep && rt_restart_write(ctx, rs, blk, blk->idle, rs->lba) >= 0) rt_restart_settle();
     return 0;
 }

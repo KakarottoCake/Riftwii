@@ -338,7 +338,8 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     // runtime reads them from (one record per title, a few KiB each).
     if (options.dlc.enabled) {
         if (!has_fs || !file_device) {
-            error = "the downloadable content needs Riivolution's \"file\" device on the card";
+            error = "the pack's downloadable content needs RiftWii to keep the game connected to the SD card, and this "
+                    "launch can't";
             return false;
         }
         if (options.dlc.titles.empty() || options.dlc.titles.size() > RTDLC_MAX_TITLES) {
