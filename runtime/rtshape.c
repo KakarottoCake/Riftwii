@@ -312,11 +312,25 @@ static uint32_t rtshape_shaking(const struct rtshape* sh, uint32_t port, const s
 #endif
 }
 
+/* A burst begins on slot `i` at `now`: from the swing's first count (its
+ * count restarts even where no sample saw the rest, CodeRabbit CLI), the
+ * other way round from the last. */
+static void rtshape_burst_begin(struct rtshape* sh, uint32_t i, uint32_t now) {
+    const uint32_t bit = 1u << i;
+    sh->burst_from[i] = now | 1u;
+    sh->burst_up &= ~bit;
+    sh->shake_sign ^= bit;
+    sh->shake[i] = 0;
+    sh->shake_from[i] = 0;
+}
+
 /* Whether the shake plays at `now` on slot `i` with its button `held`:
  * the held wave as it is, or, with a layout's burst (shake_burst), a burst
  * of that many frames per press that plays out even after a quick tap and,
  * held, comes again after RTSHAPE_BURST_REST_FRAMES frames' rest, each one
- * starting the other way round (shake_sign). */
+ * starting the other way round (shake_sign). A button let go during a burst
+ * (burst_up) and pressed again is a new press: its burst begins as soon as
+ * the last one ends, with no rest (CodeRabbit CLI). */
 static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uint32_t now) {
     const uint32_t bit = 1u << i;
     uint32_t length, rest, since;
@@ -325,19 +339,19 @@ static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uin
     rest = RTSHAPE_BURST_REST_FRAMES * RTSHAPE_TICKS_PER_FRAME;
     if (sh->burst_from[i] == 0) {
         if (!held) return 0;
-        sh->burst_from[i] = now | 1u;  /* a press: a burst begins */
-        sh->shake_sign ^= bit;
+        rtshape_burst_begin(sh, i, now);  /* a press: a burst begins */
         return 1;
     }
+    if (!held) sh->burst_up |= bit;
     since = rtshape_elapsed(now, sh->burst_from[i]);
     if (since < length) return 1;
     if (!held) {
         sh->burst_from[i] = 0;  /* let go after the burst: the next press starts one at once */
+        sh->burst_up &= ~bit;
         return 0;
     }
-    if (since < length + rest) return 0;
-    sh->burst_from[i] = now | 1u;  /* still held after the rest: the next burst */
-    sh->shake_sign ^= bit;
+    if (!(sh->burst_up & bit) && since < length + rest) return 0;
+    rtshape_burst_begin(sh, i, now);  /* pressed again, or still held after the rest: the next burst */
     return 1;
 }
 
@@ -535,6 +549,7 @@ void rtshape_reset(struct rtshape* sh, uint32_t i) {
     sh->shake[i] = 0;
     sh->shake_from[i] = 0;
     sh->burst_from[i] = 0;
+    sh->burst_up &= ~(1u << i);
     sh->shake_jump &= ~(1u << i);
     sh->pointer_moved[i] = 0;
     sh->pointer_on &= ~(1u << i);
@@ -612,6 +627,13 @@ void rtshape_rest(struct rtshape_out* out) {
 #endif
 }
 
+/* The speed of one ramp step at the layout's peak (shake_peak), else at
+ * RTSHAPE_SHAKE_G: a step let go before a read took it gives that read the
+ * same speed as the steps before it (CodeRabbit CLI). */
+static int32_t rtshape_shake_speed(const struct rtshape* sh) {
+    return sh->shake_peak != 0 ? RTSHAPE_SHAKE_SPEED * (int32_t)sh->shake_peak / RTSHAPE_SHAKE_G : RTSHAPE_SHAKE_SPEED;
+}
+
 /* The shake at count `shake` (1 on: rtshape_count_shake) on slot `port`:
  * the trapezoid (rtshape.h), starting on its negative top, or its positive
  * one where the slot's latest burst starts the other way (shake_sign), at
@@ -633,7 +655,7 @@ static void rtshape_shake(const struct rtshape* sh, uint32_t port, uint32_t shak
     acc[1] = v;
     acc[2] = -v;
     *value = (v < 0 ? -v : v) * RTSHAPE_SHAKE_VALUE / RTSHAPE_SHAKE_G;
-    *speed = RTSHAPE_SHAKE_SPEED * peak / RTSHAPE_SHAKE_G;
+    *speed = rtshape_shake_speed(sh);
 }
 
 /* The integer square root of `v` (rounded down). */
@@ -686,8 +708,8 @@ void rtshape_nunchuk(const struct rtshape* sh, uint32_t port, const struct rtsrc
         rtshape_shake(sh, port, shake, out->fs_acc, &out->fs_acc_value, &out->fs_acc_speed);
     } else if ((sh->shake_jump >> port) & 1u) {
         /* The last step, let go before a read took it: both hands' speed. */
-        out->acc_speed = RTSHAPE_SHAKE_SPEED;
-        out->fs_acc_speed = RTSHAPE_SHAKE_SPEED;
+        out->acc_speed = rtshape_shake_speed(sh);
+        out->fs_acc_speed = rtshape_shake_speed(sh);
     }
 }
 
@@ -713,7 +735,7 @@ void rtshape_sideways(const struct rtshape* sh, uint32_t port, const struct rtsr
         out->acc[1] = -rtshape_isqrt(RTHOME_AXIS_FULL * RTHOME_AXIS_FULL - s * s);
         rtshape_vertical(out);
     }
-    if (sh->shake[port] == 0 && ((sh->shake_jump >> port) & 1u)) out->acc_speed = RTSHAPE_SHAKE_SPEED;
+    if (sh->shake[port] == 0 && ((sh->shake_jump >> port) & 1u)) out->acc_speed = rtshape_shake_speed(sh);
     if (sh->shake[port] != 0) {
         rtshape_shake(sh, port, sh->shake[port], out->acc, &out->acc_value, &out->acc_speed);
     }
@@ -756,7 +778,7 @@ void rtshape_pointing(const struct rtshape* sh, uint32_t port, const struct rtsr
     if (sh->shake[port] != 0)
         rtshape_shake(sh, port, sh->shake[port], out->acc, &out->acc_value, &out->acc_speed);
     else if ((sh->shake_jump >> port) & 1u)
-        out->acc_speed = RTSHAPE_SHAKE_SPEED;
+        out->acc_speed = rtshape_shake_speed(sh);
 }
 #endif
 

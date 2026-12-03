@@ -921,6 +921,25 @@ void TestShakeBurst() {
     rtgcwii_sideways(&w, 0, 39 * F, &f);
     EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // 10 + 8 frames on: the next burst
     EXPECT_EQ(f.acc[0], first_start);
+    // A tap, let go, then pressed again before a sample saw the burst end:
+    // the second burst begins as the first ends, no rest, from its first count
+    // (CodeRabbit CLI).
+    rtgcwii t = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) t.shape.layout[k] = plain[k];
+    t.shape.layout_on = 1;
+    t.shape.shake_burst = 10;
+    Pads r;
+    r.plug(0, kGcR);
+    rtgcwii_pads(&t, r.s, 1 * F);
+    rtgcwii_sideways(&t, 0, 1 * F, &f);
+    const std::int32_t tap_start = f.acc[0];
+    r.plug(0, 0);
+    rtgcwii_pads(&t, r.s, 3 * F);
+    r.plug(0, kGcR);
+    rtgcwii_pads(&t, r.s, 12 * F);
+    rtgcwii_sideways(&t, 0, 12 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // shaking at once, not resting till frame 19
+    EXPECT_EQ(f.acc[0], -tap_start);              // from its first count, the other way round
     // No options: the held wave, as without a layout (shakes as long as R is held, the usual peak).
     rtgcwii h = fresh();
     for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) h.shape.layout[k] = plain[k];
