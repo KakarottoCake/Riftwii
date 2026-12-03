@@ -405,6 +405,7 @@ bool expand_plan(const Plan& plan, const Fst& fst, ContentProvider& provider, st
         }
         case PatchKind::Memory:
         case PatchKind::Savegame:
+        case PatchKind::Dlc:
         case PatchKind::Shift:
             break;
         }

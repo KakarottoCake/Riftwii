@@ -44,8 +44,8 @@ bool record_missing_mod_input(std::vector<MissingModInput>& out, const std::stri
 void drop_lone_missing_folders(std::vector<MissingModInput>& missing);
 
 // Turns a plan's <folder> patches into <file> patches against a disc's FST,
-// keeping document order with the plan's own <file> patches (memory and
-// savegame steps are left to their own runtimes). Semantics, from the
+// keeping document order with the plan's own <file> patches (memory,
+// savegame and DLC steps are left to their own runtimes). Semantics, from the
 // public patch-format documentation:
 //   - A rooted `disc` ("/Stage") pairs every file of the external folder
 //     with the disc file of the same name in that directory, matched

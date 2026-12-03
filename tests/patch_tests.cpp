@@ -795,6 +795,155 @@ static void test_gc_controllers_attribute() {
     EXPECT_TRUE(none.gc_controllers.empty());
 }
 
+// A pack whose "DLC" option selects patch 'p'.
+static std::string SelectingDlc(const std::string& patch) {
+    return std::string("<wiidisc version=\"1\" root=\"/riivolution\">") +
+           "<id game=\"RSBE\" developer=\"01\" disc=\"0\" revision=\"0\"><region type=\"E\"/></id>" +
+           "<options><section name=\"Mods\"><option name=\"DLC\" default=\"1\">" +
+           "<choice name=\"On\"><patch id=\"p\"/></choice></option></section></options>" + patch +
+           "</wiidisc>";
+}
+
+// <dlc external="...">: the external folder the game reads its DLC from,
+// kept in document order. The runtime does not serve that folder yet, so a
+// pack that selects it is refused instead of started without its DLC; with
+// allow_dlc the plan carries the resolved path.
+static void test_dlc() {
+    riftwii::Package pkg;
+    std::string err;
+    const std::string xml = SelectingDlc(
+        "<patch id=\"p\">"
+        "<file disc=\"/a.bin\" external=\"a.bin\"/>"
+        "<dlc external=\"/\"/>"
+        "<memory offset=\"0x80001800\" value=\"00\"/>"
+        "</patch>");
+    EXPECT_TRUE(riftwii::parse_package(xml, pkg, err));
+    EXPECT_TRUE(pkg.warnings.empty());
+    EXPECT_EQ(pkg.patches.at("p").dlc.size(), std::size_t(1));
+    if (!pkg.patches.at("p").dlc.empty()) EXPECT_EQ(pkg.patches.at("p").dlc[0].external, std::string("/"));
+    // Document order: the file, the DLC, then the memory patch.
+    EXPECT_EQ(pkg.patches.at("p").order.size(), std::size_t(3));
+    if (pkg.patches.at("p").order.size() == 3) {
+        EXPECT_TRUE(pkg.patches.at("p").order[0].kind == riftwii::PatchKind::File);
+        EXPECT_TRUE(pkg.patches.at("p").order[1].kind == riftwii::PatchKind::Dlc);
+        EXPECT_TRUE(pkg.patches.at("p").order[2].kind == riftwii::PatchKind::Memory);
+    }
+    const riftwii::DiscIdentity disc{"RSBE01", 0, 0};
+    riftwii::Plan plan;
+    EXPECT_FALSE(riftwii::plan_package(pkg, disc, riftwii::PlanOptions{}, plan, err));
+    EXPECT_TRUE(err.find("cannot launch: ") != std::string::npos);
+    EXPECT_TRUE(err.find("option 'DLC' choice 'On' patch 'p': <dlc> redirection is not supported yet") !=
+                std::string::npos);
+    EXPECT_TRUE(plan.files.empty());  // output untouched on failure
+    riftwii::PlanOptions all;
+    all.allow_memory = true;
+    all.allow_dlc = true;
+    EXPECT_TRUE(riftwii::plan_package(pkg, disc, all, plan, err));
+    EXPECT_TRUE(err.empty());
+    EXPECT_EQ(plan.files.size(), std::size_t(1));
+    EXPECT_EQ(plan.memory.size(), std::size_t(1));
+    EXPECT_EQ(plan.dlc.size(), std::size_t(1));
+    EXPECT_EQ(plan.order.size(), std::size_t(3));
+    if (plan.order.size() == 3) EXPECT_TRUE(plan.order[1].kind == riftwii::PatchKind::Dlc);
+    if (!plan.dlc.empty()) EXPECT_EQ(plan.dlc[0].external, std::string("/"));
+    // A pack whose DLC option is off launches as it is: nothing enters the
+    // plan, so the refusal is about what the pack selects, not the element.
+    riftwii::Package off_pkg;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\" root=\"/riivolution\">"
+        "<id game=\"RSBE\" developer=\"01\" disc=\"0\" revision=\"0\"><region type=\"E\"/></id>"
+        "<options><section name=\"Mods\"><option name=\"DLC\" default=\"0\">"
+        "<choice name=\"Off\"/><choice name=\"On\"><patch id=\"p\"/></choice>"
+        "</option></section></options>"
+        "<patch id=\"p\"><dlc external=\"/\"/><memory offset=\"0x80001800\" value=\"00\"/></patch></wiidisc>",
+        off_pkg, err));
+    riftwii::PlanOptions strict;
+    riftwii::Plan off_plan;
+    EXPECT_TRUE(riftwii::plan_package(off_pkg, disc, strict, off_plan, err));
+    EXPECT_TRUE(err.empty());
+    EXPECT_TRUE(off_plan.dlc.empty());
+    EXPECT_TRUE(off_plan.order.empty());
+    // The path is the element's only attribute, read like every other
+    // external one: a relative path starts at the wiidisc root, and the
+    // plan carries the resolved path.
+    riftwii::Package relative;
+    EXPECT_TRUE(riftwii::parse_package(
+        SelectingDlc("<patch id=\"p\"><dlc external=\"private/wii/data/sZJE\"/></patch>"), relative, err));
+    EXPECT_TRUE(relative.warnings.empty());
+    riftwii::Plan resolved;
+    EXPECT_TRUE(riftwii::plan_package(relative, disc, all, resolved, err));
+    EXPECT_EQ(resolved.dlc.size(), std::size_t(1));
+    if (!resolved.dlc.empty())
+        EXPECT_EQ(resolved.dlc[0].external, std::string("/riivolution/private/wii/data/sZJE"));
+    // The path is required: an element without it is dropped with a
+    // warning, as every other malformed element is.
+    riftwii::Package bare;
+    EXPECT_TRUE(
+        riftwii::parse_package("<wiidisc version=\"1\"><patch id=\"p\"><dlc/></patch></wiidisc>", bare, err));
+    EXPECT_TRUE(bare.patches.at("p").dlc.empty());
+    EXPECT_EQ(bare.warnings.size(), std::size_t(1));
+    if (!bare.warnings.empty())
+        EXPECT_EQ(bare.warnings[0], std::string("ignoring patch 'p' <dlc>: dlc missing external"));
+    // Attributes and child elements it does not know are tolerated with a
+    // warning, as everywhere else in the parser.
+    riftwii::Package warned;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><patch id=\"p\"><dlc external=\"/\" source=\"x\"/></patch></wiidisc>",
+        warned, err));
+    EXPECT_EQ(warned.patches.at("p").dlc.size(), std::size_t(1));
+    EXPECT_EQ(warned.warnings.size(), std::size_t(1));
+    if (!warned.warnings.empty())
+        EXPECT_EQ(warned.warnings[0], std::string("dlc: ignoring unknown attribute 'source'"));
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><patch id=\"p\"><dlc external=\"/\"><file disc=\"/x\" external=\"y\"/></dlc></patch></wiidisc>",
+        warned, err));
+    EXPECT_EQ(warned.patches.at("p").dlc.size(), std::size_t(1));
+    EXPECT_EQ(warned.warnings.size(), std::size_t(1));
+    if (!warned.warnings.empty())
+        EXPECT_EQ(warned.warnings[0], std::string("dlc: ignoring unsupported element 'file'"));
+    // Two <dlc> entries keep their document order and both plan.
+    riftwii::Package twice;
+    EXPECT_TRUE(riftwii::parse_package(
+        SelectingDlc("<patch id=\"p\"><dlc external=\"/a\"/><dlc external=\"/b\"/></patch>"), twice, err));
+    EXPECT_EQ(twice.patches.at("p").dlc.size(), std::size_t(2));
+    EXPECT_EQ(twice.patches.at("p").order.size(), std::size_t(2));
+    riftwii::PlanOptions dlc_only;
+    dlc_only.allow_dlc = true;
+    riftwii::Plan repeated;
+    EXPECT_TRUE(riftwii::plan_package(twice, disc, dlc_only, repeated, err));
+    EXPECT_EQ(repeated.dlc.size(), std::size_t(2));
+    EXPECT_EQ(repeated.order.size(), std::size_t(2));
+    if (repeated.dlc.size() == 2) {
+        EXPECT_EQ(repeated.dlc[0].external, std::string("/a"));
+        EXPECT_EQ(repeated.dlc[1].external, std::string("/b"));
+    }
+    // A <patch> built in code (no `order`) plans its <dlc> too.
+    riftwii::Package built;
+    built.filter = riftwii::DiscFilter();
+    riftwii::Patch coded;
+    coded.dlc.push_back(riftwii::DlcPatch{"/dlc"});
+    built.patches["coded"] = coded;
+    riftwii::Option pick;
+    pick.name = "o";
+    pick.selected = 1;
+    riftwii::Choice on;
+    on.name = "on";
+    on.patches.push_back("coded");
+    pick.choices.push_back(on);
+    built.options.push_back(pick);
+    riftwii::Plan fallback;
+    EXPECT_TRUE(riftwii::plan_package(built, disc, dlc_only, fallback, err));
+    EXPECT_EQ(fallback.dlc.size(), std::size_t(1));
+    EXPECT_EQ(fallback.order.size(), std::size_t(1));
+    if (!fallback.order.empty()) EXPECT_TRUE(fallback.order[0].kind == riftwii::PatchKind::Dlc);
+    if (!fallback.dlc.empty()) EXPECT_EQ(fallback.dlc[0].external, std::string("/dlc"));
+    // A <dlc> outside a <patch> cannot be planned, so the pack is refused
+    // at parse time rather than launched without its DLC.
+    riftwii::Package outside;
+    EXPECT_FALSE(riftwii::parse_package("<wiidisc version=\"1\"><dlc/></wiidisc>", outside, err));
+    EXPECT_TRUE(err.find("dlc must be inside a patch") != std::string::npos);
+}
+
 int main() {
     test_successful();
     test_gc_controllers_attribute();
@@ -819,6 +968,7 @@ int main() {
     test_disc_path_validation();
     test_file_field_preservation();
     test_plan_without_order();
+    test_dlc();
     test_select_choice();
     test_read_package();
     test_riivolution_rules();
