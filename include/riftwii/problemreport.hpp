@@ -9,8 +9,8 @@
 
 // A problem report: one text holding what it takes to see what went wrong
 // on someone's Wii (the logs, the crash, the settings, the game's choices
-// and its packs' XMLs, the console and its controllers), sent to paste.rs
-// so the player only has to pass a link on (wii/online/reportsend.hpp).
+// and its packs' XMLs, the console and its controllers), sent to dpaste.com
+// (paste.rs when that fails, #677) so the player only has to pass a link on (wii/online/reportsend.hpp).
 namespace riftwii {
 
 // paste.rs keeps at most 384 KiB; the report stays under it.
@@ -78,10 +78,11 @@ std::vector<std::string> enabled_pack_files(const std::string& choices);
 // than the whole file, which can be a downloaded archive of 70 KB.
 std::string picked_cheats_report(const std::string& choices, const std::string& cheat_text);
 
-// paste.rs's answer to the upload: 201 and the link, or 206 and the link
-// to a paste cut short. False with `error` for anything else.
-// `site` names the paste site in the error (paste.rs, or dpaste.com, the
-// fallback; both answer 201 with the link as the whole body).
+// A paste site's answer to the upload: 201 and the link, or (paste.rs) 206
+// and the link to a paste cut short. False with `error` for anything else;
+// an HTML error page gives only its title. `site` names the paste site in
+// the error (dpaste.com, tried first, or paste.rs; both answer 201 with the
+// link as the whole body).
 bool paste_link(int status, const std::string& answer, std::string& link, bool& partial, std::string& error,
                 const std::string& site = "paste.rs");
 

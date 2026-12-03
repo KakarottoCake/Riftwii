@@ -310,7 +310,7 @@ REPORTING PROBLEMS
 Start RiftWii again after a failed launch or crash and choose Send
 when it offers a report. For a freeze or another problem, open
 Settings > Help > Send a problem report. It uploads the logs and
-settings to paste.rs (or dpaste.com if needed) and shows a link and QR
+settings to dpaste.com (or paste.rs if needed) and shows a link and QR
 code. Send the link with what you did and what the screen showed:
 https://discord.gg/gGsTdjjQaK
 Anyone with the link can read the report. Nothing is sent unless you
