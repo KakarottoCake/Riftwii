@@ -1329,11 +1329,11 @@ T = {
         "手伝ってくれている人にこのリンクを送るか、スマートフォンでコードを読み取ってください:",
         "Envie este link para quem está ajudando você, ou leia o código com um celular:",
         "Invia questo link a chi ti sta aiutando, oppure inquadra il codice con un telefono:"),
-    "The report was too big, so only its start was kept.": (
-        "El informe era demasiado grande y solo se guardó el principio.",
-        "レポートが大きすぎたため、最初の部分だけが保存されました。",
-        "O relatório era grande demais, então só o começo foi mantido.",
-        "La segnalazione era troppo grande, quindi ne è stato tenuto solo l'inizio."),
+    "The report was too big, so parts of it were left out.": (
+        "El informe era demasiado grande, así que se omitieron algunas partes.",
+        "レポートが大きすぎたため、一部を省きました。",
+        "O relatório era grande demais, então algumas partes ficaram de fora.",
+        "La segnalazione era troppo grande, quindi alcune parti sono state omesse."),
     "Report sent": ("Informe enviado", "レポートを送信しました", "Relatório enviado", "Segnalazione inviata"),
     "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.": (
         "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a paste.rs si no se puede llegar a dpaste.com, donde cualquiera con el enlace puede leerlo.",
@@ -3366,8 +3366,8 @@ KO = {
         "전송하거나 저장할 수 없음: {1}",
     "Send this link to whoever is helping you, or scan the code with a phone:":
         "도움을 주고 있는 분께 이 링크를 보내거나, 휴대폰으로 코드 스캔:",
-    "The report was too big, so only its start was kept.":
-        "보고서가 너무 커서 앞부분만 남겼습니다.",
+    "The report was too big, so parts of it were left out.":
+        "보고서가 너무 커서 일부를 뺐습니다.",
     "Report sent":
         "보고서 보내기",
     "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
@@ -5270,8 +5270,8 @@ FR = {
         "Impossible d'envoyer ou de sauvegarder le rapport : {1}",
     "Send this link to whoever is helping you, or scan the code with a phone:":
         "Transmettez ce lien à votre assistant ou scannez ce QR code :",
-    "The report was too big, so only its start was kept.":
-        "Rapport trop volumineux : seul le début a été conservé.",
+    "The report was too big, so parts of it were left out.":
+        "Rapport trop volumineux : certaines parties ont été omises.",
     "Report sent":
         "Rapport envoyé",
     "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
