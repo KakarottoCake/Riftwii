@@ -323,7 +323,8 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
 
 /* RiftWii's own ask of `ask` on `slot` (through WPADSetDataFormat's
  * original, not the hooked entry) came back `result`. Taken: the slot's,
- * RiftWii's when a Classic Controller's, the game's when the way back.
+ * RiftWii's when a Classic Controller's other than the game's own format,
+ * the game's when that or the way back.
  * Refused: a Classic Controller's ask notes its bare match (8 from 2), so
  * the next ask is the same one again; a refused way back leaves the Classic
  * Controller's noted, so it is asked again. */
@@ -348,8 +349,9 @@ void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot);
  * does while only the interval holds it back). Else,
  * where `way_back` (a Classic Controller with nowhere to play now: no
  * number for it in the Wii Remote choices, no free port in the GameCube
- * controller choice), the game's own format back (`back`, a bare
- * one or WPAD's first otherwise), only from a Classic Controller's format
+ * controller choice), the game's own format back (`back`, one of WPAD's
+ * known formats, a Classic Controller's included; WPAD's first for a later
+ * device's), only from a Classic Controller's format
  * RiftWii set, at most every `interval` ticks. */
 uint32_t rtslot_due_format(struct rtslot_wpad* s, uint32_t slot, int may_ask, int way_back, uint32_t back,
                            uint32_t interval, uint32_t now);
