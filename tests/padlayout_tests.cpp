@@ -484,6 +484,7 @@ void TestGestureWords() {
     EXPECT_EQ(l.gestures.size(), 8u);  // nothing kept from the skipped lines (a1 neither)
     if (l.gestures.size() == 8) EXPECT_EQ(l.gestures[0], std::string("g1"));
     EXPECT_EQ(l.buttons[6], 1u << riftwii::kGcLayoutGestureShift);  // g1 again: its number
+    EXPECT_EQ(l.buttons[5], riftwii::kGcLayoutShake);  // r = gesture g9 skipped: R keeps its shake (CodeRabbit CLI)
     notes.clear();
     (void)riftwii::parse_gc_layout("riftwii-layout 1\n[classic]\na = gesture x\n", riftwii::GcShape::Classic, notes);
     EXPECT_EQ(notes.size(), 1u);
@@ -500,6 +501,19 @@ void TestGestureWords() {
     if (l.gestures.size() == 8) EXPECT_EQ(l.gestures[7], std::string("g9"));
     EXPECT_EQ(l.buttons[10], 8u << riftwii::kGcLayoutGestureShift);  // x: g9, renumbered
     EXPECT_EQ(l.buttons[12], 7u << riftwii::kGcLayoutGestureShift);  // start: g8, one down
+    // The player replacing all eight with eight new ones: all eight new kept (CodeRabbit CLI).
+    const std::string all_new =
+        "riftwii-layout 1\n[pointing]\nup = gesture h1\ndown = gesture h2\nleft = gesture h3\nright = gesture h4\n"
+        "x = gesture h5\ny = gesture h6\nz = gesture h7\nstart = gesture h8\n";
+    riftwii::GcLayoutFileResult pr2, pl2;
+    l = riftwii::gc_layout_from_files(riftwii::GcShape::Pointing, &pack, &all_new, pr2, pl2);
+    EXPECT_EQ(pr2.notes.size() + pl2.notes.size(), 0u);
+    EXPECT_EQ(l.gestures.size(), 8u);
+    if (l.gestures.size() == 8) {
+        EXPECT_EQ(l.gestures[0], std::string("h1"));
+        EXPECT_EQ(l.gestures[7], std::string("h8"));
+    }
+    EXPECT_EQ(l.buttons[12], 8u << riftwii::kGcLayoutGestureShift);  // start: h8
     // A context section's shake takes no options (they'd hold even for a context not kept).
     notes.clear();
     l = riftwii::parse_gc_layout(

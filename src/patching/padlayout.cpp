@@ -417,6 +417,57 @@ bool parse_condition(const std::string& text, GcContext& c, std::string& why) {
     return true;
 }
 
+// The distinct gestures the layout's tables name, leaving out button `skip_bit`
+// of the table a line is writing (`skip_context`, nullptr: the plain one):
+// what a new gesture on that button counts against.
+unsigned gestures_in_use(const GcLayout& layout, const GcContext* skip_context, std::uint32_t skip_bit) {
+    std::vector<bool> used(layout.gestures.size() + 1, false);
+    unsigned count = 0;
+    const auto mark = [&](const std::uint32_t* buttons, const bool* named, bool skipping) {
+        for (unsigned k = 0; k < kGcLayoutButtons; ++k) {
+            if ((named != nullptr && !named[k]) || (skipping && k == skip_bit)) continue;
+            const std::uint32_t n = (buttons[k] & kGcLayoutGestureMask) >> kGcLayoutGestureShift;
+            if (n != 0 && n < used.size() && !used[n]) {
+                used[n] = true;
+                ++count;
+            }
+        }
+    };
+    mark(layout.buttons, nullptr, skip_context == nullptr);
+    for (const GcContext& c : layout.contexts) mark(c.buttons, c.named, &c == skip_context);
+    return count;
+}
+
+// The gesture names renumbered to only those some table names, in order:
+// room again for new names once lines have replaced old ones.
+void renumber_gestures(GcLayout& layout) {
+    std::vector<std::uint32_t> to(layout.gestures.size() + 1, 0);
+    std::vector<std::string> names;
+    const auto find_used = [&](const std::uint32_t* buttons, const bool* named) {
+        for (unsigned k = 0; k < kGcLayoutButtons; ++k) {
+            if (named != nullptr && !named[k]) continue;
+            const std::uint32_t n = (buttons[k] & kGcLayoutGestureMask) >> kGcLayoutGestureShift;
+            if (n != 0 && n < to.size()) to[n] = 1;
+        }
+    };
+    find_used(layout.buttons, nullptr);
+    for (const GcContext& c : layout.contexts) find_used(c.buttons, c.named);
+    for (std::size_t n = 1; n < to.size(); ++n) {
+        if (to[n] == 0) continue;
+        names.push_back(layout.gestures[n - 1]);
+        to[n] = static_cast<std::uint32_t>(names.size());
+    }
+    const auto apply = [&](std::uint32_t* buttons) {
+        for (unsigned k = 0; k < kGcLayoutButtons; ++k) {
+            const std::uint32_t n = (buttons[k] & kGcLayoutGestureMask) >> kGcLayoutGestureShift;
+            buttons[k] = (buttons[k] & ~kGcLayoutGestureMask) | ((n < to.size() ? to[n] : 0u) << kGcLayoutGestureShift);
+        }
+    };
+    apply(layout.buttons);
+    for (GcContext& c : layout.contexts) apply(c.buttons);
+    layout.gestures = names;
+}
+
 GcContext* find_context(GcLayout& layout, const std::string& name) {
     for (GcContext& c : layout.contexts)
         if (c.name == name) return &c;
@@ -564,7 +615,7 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
         bool named_any = false;
         // A line it skips leaves the shake's options and the gestures named as they were.
         const std::uint8_t kept_burst = layout.shake_burst, kept_hz = layout.shake_hz, kept_tenths = layout.shake_tenths;
-        const std::size_t kept_gestures = layout.gestures.size();
+        std::size_t kept_gestures = layout.gestures.size();
         std::size_t at = 0;
         while (usable && at <= rest.size()) {
             std::size_t comma = rest.find(',', at);
@@ -600,11 +651,22 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
                 } else if ((pressed & kGcLayoutGestureMask) != 0) {
                     notes.push_back(where + "one gesture per button");
                     usable = false;
-                } else if (n == layout.gestures.size() && n == kGcLayoutGestureNames) {
-                    notes.push_back(where + "more than " + std::to_string(kGcLayoutGestureNames) + " gesture names in the file");
+                } else if (n == layout.gestures.size() && gestures_in_use(layout, context, bit) >= kGcLayoutGestures) {
+                    // A new name past the limit, counting what the tables still
+                    // name besides this button (which the line replaces): the
+                    // line is skipped and the button keeps what it had.
+                    notes.push_back(where + "more than " + std::to_string(kGcLayoutGestures) + " gestures in the layout");
                     usable = false;
                 } else {
-                    if (n == layout.gestures.size()) layout.gestures.push_back(name);
+                    if (n == layout.gestures.size()) {
+                        if (n == kGcLayoutGestureNames) {
+                            // The bits are full of names lines have since replaced: drop those first.
+                            renumber_gestures(layout);
+                            kept_gestures = layout.gestures.size();
+                            n = layout.gestures.size();
+                        }
+                        layout.gestures.push_back(name);
+                    }
                     value = static_cast<std::uint32_t>(n + 1) << kGcLayoutGestureShift;
                 }
             } else if (!wii_button(word, shape, value)) {
