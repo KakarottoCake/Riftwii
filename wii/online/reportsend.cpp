@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <memory>
 #include <new>
 #include <string>
 #include <vector>
@@ -33,6 +34,7 @@
 #include "plugins.hpp"
 #include "restart.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/datetext.hpp"
 #include "riftwii/gamefault.hpp"
 #include "riftwii/gccrash.hpp"
 #include "riftwii/http.hpp"
@@ -114,14 +116,25 @@ void save_asked(const std::string& stamp) {
     }
 }
 
+// Set when title_version could not allocate its buffer: that is a memory
+// failure, not a missing title, and gather() fails the report on it.
+bool tmd_out_of_memory = false;
+
 // A title's version and content count from its TMD view; false when the
-// title is not installed.
+// title is not installed (or, with tmd_out_of_memory set, not readable).
 bool title_version(u64 title, unsigned& version, unsigned& contents) {
-    static u8 view[0x1000] ATTRIBUTE_ALIGN(32);
+    // Taken for this read only: a report is rare.
+    // The buffer is whole 32-byte cache lines: IOS writes into it.
+    constexpr u32 kViewBytes = 0x1000;
     u32 size = 0;
-    if (ES_GetTMDViewSize(title, &size) < 0 || size < sizeof(tmd_view) || size > sizeof(view)) return false;
-    if (ES_GetTMDView(title, reinterpret_cast<tmd_view*>(view), size) < 0) return false;
-    const tmd_view* v = reinterpret_cast<const tmd_view*>(view);
+    if (ES_GetTMDViewSize(title, &size) < 0 || size < sizeof(tmd_view) || size > kViewBytes) return false;
+    std::unique_ptr<u8, decltype(&std::free)> view(static_cast<u8*>(memalign(32, (size + 31) & ~31u)), &std::free);
+    if (!view) {
+        tmd_out_of_memory = true;
+        return false;
+    }
+    if (ES_GetTMDView(title, reinterpret_cast<tmd_view*>(view.get()), size) < 0) return false;
+    const tmd_view* v = reinterpret_cast<const tmd_view*>(view.get());
     version = v->title_version;
     contents = v->num_contents;
     return true;
@@ -154,9 +167,9 @@ std::string describe_ios() {
 }
 
 std::string describe_system(const std::string& reason) {
-    char when[64] = "unknown time";
+    std::string when = "unknown time";
     const std::time_t now = std::time(nullptr);
-    if (const std::tm* t = std::localtime(&now)) std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", t);
+    if (const std::tm* t = std::localtime(&now)) when = date_text(*t, DateParts::Seconds);
     unsigned menu_version = 0, menu_contents = 0;
     const bool menu = title_version(0x100000002ull, menu_version, menu_contents);
     std::string s = "RiftWii problem report\n";
@@ -337,7 +350,10 @@ bool gather(const std::string& reason, std::size_t limit, std::string& report) {
     std::size_t held = 0;
     for (const ReportPart& part : parts) held += part.text.size();
     if (out_of_memory.failed() || !have_room(2 * held + limit)) return false;
-    report = assemble_report(describe_system(reason), parts, limit);
+    tmd_out_of_memory = false;
+    const std::string system = describe_system(reason);
+    if (tmd_out_of_memory) return false;
+    report = assemble_report(system, parts, limit);
     return true;
 }
 
