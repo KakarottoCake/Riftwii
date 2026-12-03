@@ -361,9 +361,12 @@ public:
     // The layout file (riftwii-gc-layout, #658 step 5) of the first enabled
     // pack for this disc that names one, with something of it chosen, empty
     // for none, on the device its XML came from ("sd:/riivolution/x/layout.txt").
-    // A pack may give a layout without a form: it is read for whatever form
-    // the launch uses.
-    std::string pack_gc_layout() const;
+    // A pack may give a layout without a form: it is read for whatever Wii
+    // controller form the launch uses (none with the GameCube controller
+    // choice, which has no layout). A pack whose path climbs above its
+    // card's root is skipped for the next one, and said in `skipped` (the
+    // pack, its path), for the log.
+    std::string pack_gc_layout(std::vector<std::string>* skipped = nullptr) const;
     // The form this launch uses: the game's own choice of a form, or with
     // it at Default ("off"), the one a pack asks for ("off" for none).
     std::string effective_gc_controllers() const;

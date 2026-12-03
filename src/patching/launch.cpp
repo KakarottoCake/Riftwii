@@ -422,7 +422,7 @@ std::string LaunchModel::pack_gc_controllers() const {
     return "";
 }
 
-std::string LaunchModel::pack_gc_layout() const {
+std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const {
     for (const LaunchPackage& p : packages) {
         if (p.package.gc_layout.empty() || !pack_applies(p)) continue;
         // From the folder the pack's XML was read from, on its device
@@ -437,7 +437,12 @@ std::string LaunchModel::pack_gc_layout() const {
         std::string resolved;
         // One that climbs above the card's root from its folder is no file:
         // the next pack that names a layout gets its turn.
-        if (!resolve_path(folder, p.package.gc_layout, resolved)) continue;
+        if (!resolve_path(folder, p.package.gc_layout, resolved)) {
+            if (skipped != nullptr)
+                skipped->push_back(p.path + ": its riftwii-gc-layout \"" + p.package.gc_layout +
+                                   "\" climbs above the card's root");
+            continue;
+        }
         return device + resolved;
     }
     return "";

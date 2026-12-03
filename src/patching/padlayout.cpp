@@ -574,7 +574,14 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
             if (word.empty()) continue;  // a stray comma (`y = 1,`)
             named_any = true;
             std::uint32_t value = 0;
-            if (shape != GcShape::Classic && word.compare(0, 6, "shake ") == 0) {
+            if (shape != GcShape::Classic && word.compare(0, 6, "shake ") == 0 && context != nullptr) {
+                // Options for the whole layout from a context's section would
+                // hold even where the context isn't kept (past the first four;
+                // GitHub CodeRabbit): the shake plays, its options don't.
+                notes.push_back(where + "the shake's options go on the plain section's line; here it shakes as the "
+                                        "layout's shake does");
+                value = kGcLayoutShake;
+            } else if (shape != GcShape::Classic && word.compare(0, 6, "shake ") == 0) {
                 // The shake with its options (part 3), for the whole layout.
                 std::string why;
                 if (!shake_options(word, layout, why)) {
@@ -593,8 +600,8 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
                 } else if ((pressed & kGcLayoutGestureMask) != 0) {
                     notes.push_back(where + "one gesture per button");
                     usable = false;
-                } else if (n == layout.gestures.size() && n == kGcLayoutGestures) {
-                    notes.push_back(where + "more than " + std::to_string(kGcLayoutGestures) + " gestures in the layout");
+                } else if (n == layout.gestures.size() && n == kGcLayoutGestureNames) {
+                    notes.push_back(where + "more than " + std::to_string(kGcLayoutGestureNames) + " gesture names in the file");
                     usable = false;
                 } else {
                     if (n == layout.gestures.size()) layout.gestures.push_back(name);
@@ -628,7 +635,50 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
 }
 
 GcLayout parse_gc_layout(const std::string& text, GcShape shape, std::vector<std::string>& notes) {
-    return parse_gc_layout_over(text, shape, default_gc_layout(shape), notes);
+    GcLayout layout = parse_gc_layout_over(text, shape, default_gc_layout(shape), notes);
+    gc_layout_keep_gestures(layout, notes);
+    return layout;
+}
+
+void gc_layout_keep_gestures(GcLayout& layout, std::vector<std::string>& notes) {
+    if (layout.gestures.empty()) return;
+    // Which numbers a table that plays still names.
+    std::vector<bool> used(layout.gestures.size() + 1, false);
+    const auto mark = [&](const std::uint32_t* buttons, const bool* named) {
+        for (unsigned k = 0; k < kGcLayoutButtons; ++k) {
+            if (named != nullptr && !named[k]) continue;
+            const std::uint32_t n = (buttons[k] & kGcLayoutGestureMask) >> kGcLayoutGestureShift;
+            if (n != 0 && n < used.size()) used[n] = true;
+        }
+    };
+    mark(layout.buttons, nullptr);
+    std::vector<const GcContext*> kept;
+    std::vector<std::string> context_notes;  // gc_layout_launch_contexts notes the contexts it skips
+    (void)gc_layout_context_tables(layout, kept, context_notes);
+    for (const GcContext* c : kept) mark(c->buttons, c->named);
+    // The names still used, in the order first named, at most kGcLayoutGestures.
+    std::vector<std::uint32_t> renumber(layout.gestures.size() + 1, 0);
+    std::vector<std::string> names;
+    for (std::size_t n = 1; n <= layout.gestures.size(); ++n) {
+        if (!used[n]) continue;
+        if (names.size() == kGcLayoutGestures) {
+            notes.push_back("gesture \"" + layout.gestures[n - 1] + "\": more than " + std::to_string(kGcLayoutGestures) +
+                            " gestures in the layout, its buttons play none");
+            continue;
+        }
+        names.push_back(layout.gestures[n - 1]);
+        renumber[n] = static_cast<std::uint32_t>(names.size());
+    }
+    const auto apply = [&](std::uint32_t* buttons) {
+        for (unsigned k = 0; k < kGcLayoutButtons; ++k) {
+            const std::uint32_t n = (buttons[k] & kGcLayoutGestureMask) >> kGcLayoutGestureShift;
+            const std::uint32_t to = n < renumber.size() ? renumber[n] : 0u;
+            buttons[k] = (buttons[k] & ~kGcLayoutGestureMask) | (to << kGcLayoutGestureShift);
+        }
+    };
+    apply(layout.buttons);
+    for (GcContext& c : layout.contexts) apply(c.buttons);
+    layout.gestures = names;
 }
 
 GcLayout gc_layout_from_files(GcShape shape, const std::string* pack_text, const std::string* player_text,
@@ -643,6 +693,9 @@ GcLayout gc_layout_from_files(GcShape shape, const std::string* pack_text, const
     };
     if (pack_text != nullptr) read_over(*pack_text, pack);
     if (player_text != nullptr) read_over(*player_text, player);
+    // The gestures still used once both are read (a player's line may have
+    // replaced a pack's gesture; GitHub CodeRabbit), noted with the last file read.
+    gc_layout_keep_gestures(layout, player_text != nullptr ? player.notes : pack.notes);
     return layout;
 }
 

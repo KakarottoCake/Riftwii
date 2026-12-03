@@ -464,6 +464,7 @@ void TestGestureWords() {
         riftwii::GcShape::Pointing, notes);
     EXPECT_EQ(notes.size(), 0u);
     EXPECT_EQ(l.gestures.size(), 3u);  // the sideways section's isn't the launch's form
+    if (l.gestures.size() != 3) return;  // nothing more to check (GitHub CodeRabbit)
     EXPECT_EQ(l.gestures[0], std::string("forehand"));
     EXPECT_EQ(l.gestures[1], std::string("serve"));
     EXPECT_EQ(l.gestures[2], std::string("backhand"));
@@ -486,6 +487,26 @@ void TestGestureWords() {
     notes.clear();
     (void)riftwii::parse_gc_layout("riftwii-layout 1\n[classic]\na = gesture x\n", riftwii::GcShape::Classic, notes);
     EXPECT_EQ(notes.size(), 1u);
+    // A pack's eight gestures, the player's line replacing one with a ninth name:
+    // eight still used, the replaced one gone, the new one kept (GitHub CodeRabbit).
+    const std::string pack =
+        "riftwii-layout 1\n[pointing]\nup = gesture g1\ndown = gesture g2\nleft = gesture g3\nright = gesture g4\n"
+        "x = gesture g5\ny = gesture g6\nz = gesture g7\nstart = gesture g8\n";
+    const std::string player = "riftwii-layout 1\n[pointing]\nx = gesture g9\n";
+    riftwii::GcLayoutFileResult pr, pl;
+    l = riftwii::gc_layout_from_files(riftwii::GcShape::Pointing, &pack, &player, pr, pl);
+    EXPECT_EQ(pr.notes.size() + pl.notes.size(), 0u);
+    EXPECT_EQ(l.gestures.size(), 8u);
+    if (l.gestures.size() == 8) EXPECT_EQ(l.gestures[7], std::string("g9"));
+    EXPECT_EQ(l.buttons[10], 8u << riftwii::kGcLayoutGestureShift);  // x: g9, renumbered
+    EXPECT_EQ(l.buttons[12], 7u << riftwii::kGcLayoutGestureShift);  // start: g8, one down
+    // A context section's shake takes no options (they'd hold even for a context not kept).
+    notes.clear();
+    l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext c = held b\n[sideways]\nr = shake\n[sideways when c]\nx = shake burst 9\n",
+        riftwii::GcShape::Sideways, notes);
+    EXPECT_EQ(notes.size(), 1u);
+    EXPECT_EQ(static_cast<unsigned>(l.shake_burst), 0u);
 }
 
 // The gesture file (part 4): its lines, its values in g x 1000 turned into the

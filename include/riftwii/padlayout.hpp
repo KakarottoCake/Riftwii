@@ -44,10 +44,11 @@
 // plays that much swing per press (1-120 frames; held, it comes again
 // after a short rest, each burst starting the other way round), `speed
 // <Hz>` sets its rhythm (2-30), `strength <g>` its peak (1.0-5.0, one
-// decimal). They belong to the whole layout: the last `shake` that gives
-// one wins, and a `shake` without options keeps them (a player's `r = shake`
-// over a pack's `x = shake burst 11` still bursts). Without any, the shake
-// is the held wave, as without a layout:
+// decimal). They belong to the whole layout, so they go on a plain
+// section's line (a context section's `shake` takes none, noted): the last
+// `shake` that gives one wins, and a `shake` without options keeps them (a
+// player's `r = shake` over a pack's `x = shake burst 11` still bursts).
+// Without any, the shake is the held wave, as without a layout:
 //
 //     r = shake burst 11 strength 3.0     # Fluidity: one jump per press
 //
@@ -109,6 +110,10 @@ constexpr std::uint32_t kGcLayoutShake = 0x80000000u;
 constexpr std::uint32_t kGcLayoutGestureMask = 0x0F000000u;
 constexpr unsigned kGcLayoutGestureShift = 24;
 constexpr unsigned kGcLayoutGestures = 8;
+// While files are read the names may run past kGcLayoutGestures (a player's
+// line replacing a pack's gesture with another), up to what the bits hold;
+// gc_layout_keep_gestures then keeps the ones still used.
+constexpr unsigned kGcLayoutGestureNames = 15;
 
 // A stick's job: the one the control stick has as built, or the C-stick's.
 enum class GcStickJob : std::int8_t { Unnamed = -1, ControlSticks = 0, CSticks = 1 };
@@ -200,6 +205,11 @@ GcLayout parse_gc_layout_over(const std::string& text, GcShape shape, const GcLa
                               std::vector<std::string>& notes);
 GcLayout parse_gc_layout(const std::string& text, GcShape shape, std::vector<std::string>& notes);
 
+// The gestures the layout still uses (its plain buttons' and its kept
+// contexts' tables), in the order first named, at most kGcLayoutGestures
+// (the rest noted and taken off their buttons), renumbered to match.
+void gc_layout_keep_gestures(GcLayout& layout, std::vector<std::string>& notes);
+
 // The game's layout from both files (padlayoutstore reads them): the pack's
 // text first (nullptr: none), then the player's over it (nullptr: none),
 // over the form's built-in layout. Each file's notes and whether it had a
@@ -219,7 +229,8 @@ GcLayout gc_layout_from_files(GcShape shape, const std::string* pack_text, const
 //     device remote      # remote, nunchuk or both
 //     rate 200           # moments a second
 //     loop               # optional: held, it plays again from the start
-//     #   x     y     z  (g x 1000; with `both`, the Wii Remote's three then the Nunchuk's)
+//     #   x     y     z  (g x 1000, as KPAD reports them: lying flat, buttons up, 0 -1000 0;
+//     #                   with `both`, the Wii Remote's three then the Nunchuk's)
 //        12  -998    40
 //        80  -970    95
 //

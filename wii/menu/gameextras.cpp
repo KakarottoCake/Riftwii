@@ -652,7 +652,10 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
                               : extras.gc_standin_sideways ? GcShape::Sideways
                               : extras.gc_standin_pointing ? GcShape::Pointing
                                                            : GcShape::Classic;
-        extras.gc_layout = LoadPadLayout(extras.game_id, shape, state.model.pack_gc_layout(), extras.gc_layout_swap,
+        std::vector<std::string> skipped;
+        const std::string pack_layout = state.model.pack_gc_layout(&skipped);
+        for (const std::string& s : skipped) logf("GameCube controller layout: %s (skipped)\n", s.c_str());
+        extras.gc_layout = LoadPadLayout(extras.game_id, shape, pack_layout, extras.gc_layout_swap,
                                          extras.gc_layout_contexts, extras.gc_layout_gestures);
     }
     extras.region_strings = state.model.game.region_strings == "on";

@@ -186,6 +186,8 @@ In the Wii Remote sections, `shake` on a button shakes the Wii Remote while it's
 - `speed <shakes a second>` (2 to 30).
 - `strength <g>` (1.0 to 5.0, one decimal; the override's own is 3.4).
 
+The options go on a line in the plain section (`[sideways]`), not in a `[sideways when ...]` section.
+
 ```
 [sideways]
 r = shake burst 11 strength 3.0
@@ -215,7 +217,7 @@ a = gesture forehand
 ```
 
 - Its file is `gestures/forehand.txt` in the pack's folder (beside the layout file), or RiftWii's shared one, `sd:/riftwii/gestures/forehand.txt`. The pack's wins.
-- A file starts `riftwii-gesture 1`, then `device remote` (or `nunchuk`, or `both`), `rate 200` (moments a second) and optionally `loop` (held, it plays again), then one line per moment: the accelerometer's x, y and z in thousandths of a g (`both`: the Wii Remote's three, then the Nunchuk's).
+- A file starts `riftwii-gesture 1`, then `device remote` (or `nunchuk`, or `both`), `rate 200` (moments a second) and optionally `loop` (held, it plays again), then one line per moment: the accelerometer's x, y and z in thousandths of a g, as the game's own Wii Remote library reports them (a Wii Remote lying flat, buttons up, reads `0 -1000 0`; `both`: the Wii Remote's three, then the Nunchuk's).
 - At most eight gestures a layout, and a gesture at most 400 moments and 4 seconds long. Gestures are recorded from a real Wii Remote rather than made up: games check motion closely, and made-up curves rarely pass.
 - **Recording one** takes RiftWii's recording build, made from the source (`make -f Makefile.wii TEST=1 RECORD=1`; it's never a release). With **Screenshots** on in Settings, play the game with a real Wii Remote, make the motion, then hold 1 and press HOME: instead of a screenshot, that saves the Wii Remote's last few seconds of motion. At its next start RiftWii puts it in `sd:/riftwii/motion/<game ID>-NNNN.txt`, and `python tools/gesture_trim.py <that file> --name forehand -o forehand.txt` finds the motion in it, shows its strength over time, and writes the gesture file (`--start` and `--end` pick the part by hand).
 

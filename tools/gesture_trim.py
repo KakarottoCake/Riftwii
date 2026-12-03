@@ -96,8 +96,15 @@ def read_text(text):
 
 
 def to_g(sample, cal):
+    """A raw sample in g, in KPAD's axes as gesture files have them.
+
+    The Wii Remote's report gives x, y, z; KPAD's acceleration (and the
+    stand-in's, runtime/rtdeliver.c's rtdeliver_put_acc) is (-x, -z, y): a
+    Wii Remote lying flat, buttons up, reads 0 -1 0.
+    """
     zero, one = cal
-    return tuple((sample[k] - zero[k]) / float(one[k] - zero[k]) for k in range(3))
+    x, y, z = ((sample[k] - zero[k]) / float(one[k] - zero[k]) for k in range(3))
+    return (-x, -z, y)
 
 
 def resample(times, values, rate, start, end):
