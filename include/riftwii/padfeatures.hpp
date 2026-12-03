@@ -19,7 +19,8 @@ namespace riftwii {
 // by the controller each had one; CodeRabbit on #670).
 enum class PadFeature : std::uint8_t {
     // The Classic Controllers read for RiftWii (riftwii/classicroute.hpp):
-    // WPADSetDataFormat's hook, and the read's (WPADRead's, or the KPAD read's).
+    // WPADSetDataFormat's hook, WPADRead's on that route, and the stand-in's
+    // reads (the KPAD read's and WPADProbe's).
     ClassicRoute,
     // The HOME Menu by the controller: the KPAD read's, WPADProbe's,
     // HBMCalc's and HBMGetSelectBtnNum's hooks.

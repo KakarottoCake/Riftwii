@@ -3272,12 +3272,16 @@ PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
     if (!hook.active) return keep;
     keep.active = true;
     keep.spans = spans_of(hook);
-    // The Classic route reads through WPADSetDataFormat's hook and the
-    // read's: WPADRead's, or the KPAD read's (without it, the game would be
-    // shown the Classic Controller it also gets through its stand-in).
+    // The Classic route reads through WPADSetDataFormat's hook (and, on the
+    // WPADRead route, WPADRead's), and rides on the stand-in's reads, the KPAD
+    // read's and WPADProbe's, as install puts it in only with them (ctx->gcwii):
+    // the KPAD read's hides the Classic Controller's statuses from the game,
+    // which would otherwise get it twice, as itself and through its stand-in
+    // (CodeRabbit on #670).
     if (hook.classic.route != ClassicRoute::Off && hook.gcwii_base != 0) {
-        const std::uint32_t read = hook.classic.route == ClassicRoute::WpadRead ? hook.wpad_read : hook.kpad_read;
-        keep.features.add(riftwii::PadFeature::ClassicRoute, ledger, {hook.wpad_set_format, read});
+        const std::uint32_t wpad_read = hook.classic.route == ClassicRoute::WpadRead ? hook.wpad_read : 0u;
+        keep.features.add(riftwii::PadFeature::ClassicRoute, ledger,
+                          {hook.wpad_set_format, wpad_read, hook.kpad_read, hook.wpad_probe});
         keep.classic_state = hook.gcwii_base;
     }
     // The HOME Menu by the controller, where install turned it on: only the

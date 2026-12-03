@@ -85,6 +85,21 @@ void TestClassicReadTaken() {
     EXPECT_FALSE(features.lost(PadFeature::HomeByController, settled));
 }
 
+// The WPADRead route still rides on the KPAD read's hook, which hides the
+// Classic Controller's statuses from the game: a code over it turns the
+// route off, so the game doesn't get one Classic Controller twice
+// (CodeRabbit on #670).
+void TestClassicKpadTaken() {
+    CodeLedger ledger;
+    Memory memory;
+    hook(ledger, memory, {kSetFormat, kWpadRead, kKpadRead, kProbe});
+    PadFeatureHooks features;
+    features.add(PadFeature::ClassicRoute, ledger, {kSetFormat, kWpadRead, kKpadRead, kProbe});
+    EXPECT_FALSE(features.lost(PadFeature::ClassicRoute, settle(ledger, memory)));
+    memory.words[kKpadRead] = kCodeWord;
+    EXPECT_TRUE(features.lost(PadFeature::ClassicRoute, settle(ledger, memory)));
+}
+
 // A code over HBMCalc's hook turns the HOME Menu by the controller off; the
 // 2007 HOME Menu (no HBMGetSelectBtnNum hooked) is judged on the hooks it
 // has (CodeRabbit on #670: home_on had stayed set).
@@ -142,6 +157,7 @@ void TestTooMany() {
 int main() {
     TestNothingTaken();
     TestClassicReadTaken();
+    TestClassicKpadTaken();
     TestHomeCalcTaken();
     TestUnhookedAndOff();
     TestOtherOwners();
