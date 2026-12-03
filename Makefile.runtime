@@ -360,10 +360,19 @@ $(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(
 	@touch $@
 
 .PHONY: all clean
-# The pads plugin's copies of the pad builds, each a zstd frame (with its
-# size): fourteen builds outgrew the plugin arena as plain bytes, and pack
-# to about half (plugins/pads/padsblobs.S).
-PADZST := $(patsubst %.bin,%.zst,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN))
+# The pads plugin's copies of the pad builds (plugins/pads/padsblobs.S):
+# fourteen builds outgrew the plugin arena as plain bytes. The builds share
+# most of their code, so each is packed against one dictionary, two builds'
+# plain bytes end to end (the adapter-only build and the sideways Wii
+# Remote's full stand-in, which between them hold nearly all of the rest),
+# itself kept as a zstd frame. Packed alone each build came to about half
+# (233 KB); against the dictionary they and its frame come to 53 KB. The
+# launch unpacks the dictionary into the plugin arena (64 KB) and then the
+# build asked for (plugins/pads/pads.c). No --long: the frames' windows stay
+# within what the loader's decoder takes by default.
+PADDICTBUILDS := $(OUT)/riftwii_pada.bin $(OUT)/riftwii_padsw.bin
+PADDICT := $(OUT)/riftwii_pads.dict
+PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
 all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
      $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP)
@@ -406,6 +415,15 @@ $(STUBBLOB): $(STUBOUT)/riftwii_stub.elf
 
 $(OUT)/%.zst: $(OUT)/%.bin
 	$(ZSTD) -q -19 -f -o $@ $<
+
+$(PADDICT): $(PADDICTBUILDS)
+	cat $^ > $@
+
+$(PADDICT).zst: $(PADDICT)
+	$(ZSTD) -q -19 -f -o $@ $<
+
+$(OUT)/%.padz: $(OUT)/%.bin $(PADDICT)
+	$(ZSTD) -q -19 -f -D $(PADDICT) -o $@ $<
 
 $(OUT):
 	@mkdir -p $(OUT)

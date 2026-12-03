@@ -2610,10 +2610,16 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
             message = tr("A part of RiftWii couldn't be used (the {1} add-on). Update RiftWii again.", {kPadsPlugin});
         return fail("the plugin could not be used (its own line above says why)", false);
     }
-    if (result != RWP_PADS_COPIED)
+    if (result != RWP_PADS_COPIED) {
+        // The plugin unpacks the builds' shared dictionary into its arena
+        // first: no room there is memory, not a damaged plugin.
+        const bool no_room = result == RWP_LAUNCH_NO_MEMORY;
+        if (no_room)
+            message = tr("There was not enough memory for the {1} add-on. Restart RiftWii and try again.", {kPadsPlugin});
         return fail("build " + std::to_string(kind) + " was not copied: " +
                         (request.error[0] != '\0' ? std::string(request.error) : std::string("no reason given")),
-                    true);
+                    !no_room);
+    }
     g_build_kind = kind;
     if (request.written != bytes || !blob_whole(kind))
         return fail("build " + std::to_string(kind) + " is not the one this RiftWii was built with (" +
