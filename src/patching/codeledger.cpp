@@ -110,6 +110,15 @@ CodeSettled settle_after_codes(const CodeLedger& ledger, CodeMemory& memory, con
         if (memory.read(hook.live_at) != hook.live_word) result.rewritten |= bit;
         if (out[n] || (result.rewritten & bit) != 0) gone |= bit;
     }
+    // A hook another owner's hook sits over is reached only through that
+    // one: where a code wrote over the newer hook, the one under it is gone
+    // from the game's path as well (newest first, so a chain carries down).
+    for (unsigned k = count; k-- > 0;) {
+        const int over = ledger.hooks[k].covered_by;
+        if (over < 0 || (result.rewritten & (std::uint64_t{1} << over)) == 0) continue;
+        result.rewritten |= std::uint64_t{1} << k;
+        gone |= std::uint64_t{1} << k;
+    }
     // A staying hook that needs one that's gone comes out too, and so on.
     for (bool changed = true; changed;) {
         changed = false;

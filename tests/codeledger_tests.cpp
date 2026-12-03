@@ -139,6 +139,16 @@ static void test_chain_code_over_top() {
     EXPECT_EQ(memory.read(kPadRead), branch(kPadRead, kCodeHook));
     // The replay, still the pad's, gets the first instruction (unreached now).
     EXPECT_EQ(memory.read(kShotReplay), kPadReadFirst);
+    // Staying, both are reported gone from the game's path: the pad's is
+    // reached only through the screenshots' replay.
+    CodeLedger kept;
+    Memory same;
+    install_chain(kept, same);
+    same.words[kPadRead] = branch(kPadRead, kCodeHook);
+    const CodeSettled settled = settle_after_codes(kept, same, kAll);
+    EXPECT_FALSE(settled.ours(0));
+    EXPECT_FALSE(settled.ours(1));
+    EXPECT_EQ(same.read(kShotReplay), branch(kShotReplay, kPadJump));
 }
 
 // WPADRead's hook needs WPADSetDataFormat's (install's rule, CodeRabbit on
