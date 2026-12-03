@@ -145,3 +145,8 @@ void rtnative_take(struct rtnative* n, uint32_t i, int result, uint32_t high, ui
         n->probe_at[i] = now | 1u;
     }
 }
+
+uint32_t rtnative_command(const struct rtnative* n, uint32_t i) {
+    const int on = i < RTNATIVE_PORTS && ((n->motor >> i) & 1u);
+    return RTNATIVE_READ_COMMAND | (on ? RTNATIVE_MOTOR_ON : 0u);
+}

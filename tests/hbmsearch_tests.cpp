@@ -1857,9 +1857,144 @@ void TestKpadConnect() {
     EXPECT_EQ(riftwii::find_kpad_connect({t.range()}, 0).address, 0u);
 }
 
+// WPADControlMotor as two games have it, word for word: Twilight Princess
+// (2006 WPAD, the rumble setting at -15492 from r13, the motor at +2068) and
+// Super Mario Galaxy 2 (2009 on: -2048, +2328). Its calls (OSDisableInterrupts,
+// OSRestoreInterrupts) land outside these words, as calls elsewhere do.
+constexpr std::uint32_t kMotorTwilight[] = {
+    0x9421FFF0u, 0x7C0802A6u, 0x3CA08050u, 0x90010014u, 0x5460103Au, 0x38A59F70u,
+    0x93E1000Cu, 0x93C10008u, 0x7C9E2378u, 0x7FE5002Eu, 0x4BFCBEF9u, 0x801F07FCu,
+    0x2C00FFFFu, 0x4082000Cu, 0x4BFCBF11u, 0x48000078u, 0x800DC37Cu, 0x2C000000u,
+    0x40820020u, 0x2C1E0000u, 0x40820010u, 0x801F0814u, 0x2C000001u, 0x4182000Cu,
+    0x4BFCBEE9u, 0x48000050u, 0x2C1E0000u, 0x40820010u, 0x801F0814u, 0x2C000000u,
+    0x41820018u, 0x281E0001u, 0x40820018u, 0x801F0814u, 0x2C000001u, 0x4082000Cu,
+    0x4BFCBEB9u, 0x48000020u, 0x7C9E00D0u, 0x38000001u, 0x7C84F378u, 0x54840FFEu,
+    0x909F0814u, 0x901F0810u, 0x4BFCBE99u, 0x80010014u, 0x83E1000Cu, 0x83C10008u,
+    0x7C0803A6u, 0x38210010u, 0x4E800020u,
+};
+constexpr std::uint32_t kMotorGalaxy2[] = {
+    0x9421FFF0u, 0x7C0802A6u, 0x3CA08079u, 0x90010014u, 0x5460103Au, 0x38A51C10u,
+    0x93E1000Cu, 0x93C10008u, 0x7C9E2378u, 0x7FE5002Eu, 0x4BFCDFF9u, 0x801F0900u,
+    0x2C00FFFFu, 0x4082000Cu, 0x4BFCE029u, 0x48000078u, 0x800DF800u, 0x2C000000u,
+    0x40820020u, 0x2C1E0000u, 0x40820010u, 0x801F0918u, 0x2C000001u, 0x4182000Cu,
+    0x4BFCE001u, 0x48000050u, 0x2C1E0000u, 0x40820010u, 0x801F0918u, 0x2C000000u,
+    0x41820018u, 0x281E0001u, 0x40820018u, 0x801F0918u, 0x2C000001u, 0x4082000Cu,
+    0x4BFCDFD1u, 0x48000020u, 0x7C9E00D0u, 0x38000001u, 0x7C84F378u, 0x54840FFEu,
+    0x909F0918u, 0x901F0914u, 0x4BFCDFB1u, 0x80010014u, 0x83E1000Cu, 0x83C10008u,
+    0x7C0803A6u, 0x38210010u, 0x4E800020u,
+};
+constexpr std::size_t kMotorWords = sizeof(kMotorTwilight) / sizeof(kMotorTwilight[0]);
+constexpr std::size_t kMotorSetting = 16;    // lwz r0,d(r13)
+constexpr std::size_t kMotorOne = 31;        // cmplwi r30,1
+constexpr std::size_t kMotorNormalize = 41;  // srwi r4,r4,31
+constexpr std::size_t kMotorBlock = 9;       // lwzx r31,r5,r0 (r0: the channel times 4)
+constexpr std::size_t kMotorFold = 40;       // or r4,r4,r30 (the negation and the command)
+
+// The function's words into `t`, with one word changed where `at` is
+// below kMotorWords.
+void put_motor(Section& t, const std::uint32_t* words, std::size_t at = kMotorWords, std::uint32_t with = 0) {
+    for (std::size_t i = 0; i < kMotorWords; ++i) t.put(i == at ? with : words[i]);
+}
+
+void TestWpadControlMotor() {
+    {
+        // 2006: found, with the setting's offset from r13.
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight);
+        const riftwii::WpadMotor m = riftwii::find_wpad_control_motor({t.range()});
+        EXPECT_EQ(m.address, 0x80218000u);
+        EXPECT_EQ(m.rumble_setting, -15492);
+        // The setting's `lwz r0,-15492(r13)`, where and as it is.
+        EXPECT_EQ(m.setting_load, 0x80218000u + 4u * kMotorSetting);
+        EXPECT_EQ(m.setting_load_word, kMotorTwilight[kMotorSetting]);
+    }
+    {
+        // 2009 on, after a near miss (no `srwi` by 31: the command isn't
+        // turned into 0 or 1, so not this function).
+        Section t{0x805E0000, {}};
+        put_motor(t, kMotorGalaxy2, kMotorNormalize, 0x5484083Cu);  // slwi r4,r4,1
+        const std::uint32_t motor = t.here();
+        put_motor(t, kMotorGalaxy2);
+        const riftwii::WpadMotor m = riftwii::find_wpad_control_motor({t.range()});
+        EXPECT_EQ(m.address, motor);
+        EXPECT_EQ(m.rumble_setting, -2048);
+    }
+    {
+        // Two that fit: unsure, none.
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight);
+        put_motor(t, kMotorGalaxy2);
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+    {
+        // No setting read from small data (`lwz r0,d(r31)` instead): none.
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight, kMotorSetting, lwz(0, 31, 2048));
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+    {
+        // The command never compared with 1 (`cmplwi r30,2`): none.
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight, kMotorOne, cmplwi(30, 2));
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+    {
+        // The block loaded by another register than the channel's index
+        // (`lwzx r31,r5,r6`): not the channel's block, none.
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight, kMotorBlock, 0x7FE5302Eu);
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+    {
+        // The negation overwritten from an unrelated register (`mr r4,r5`)
+        // before its `srwi`: no 0-or-1 command is stored, none.
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight, kMotorFold, 0x7CA42B78u);
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+    {
+        // `lwzx r31,0,r5`: rA = 0 is a zero base, not the index in r0, so
+        // not the channel's block; none (CodeRabbit, #29).
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight, kMotorBlock, 0x7FE0282Eu);
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+    {
+        // A second `srwi r4,r4,31` in place of the fold: the first uses the
+        // negation up, the second leaves 0 whatever the command; none.
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight, kMotorFold, 0x54840FFEu);
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+    {
+        // A `neg r4,r30` between the `srwi` and the store overwrites the
+        // 0 or 1: none.
+        Section t{0x80218000, {}};
+        for (std::size_t i = 0; i < kMotorWords; ++i) {
+            t.put(kMotorTwilight[i]);
+            if (i == kMotorNormalize) t.put(0x7C9E00D0u);
+        }
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+    {
+        // The fold written the other way round (`or r4,r30,r4`): still found.
+        Section t{0x80218000, {}};
+        put_motor(t, kMotorTwilight, kMotorFold, 0x7FC42378u);
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0x80218000u);
+    }
+    {
+        // Its LR saved before its frame (its entry is earlier): not hooked.
+        Section t{0x80218000, {}};
+        t.put(kMflrR0);
+        put_motor(t, kMotorTwilight);
+        EXPECT_EQ(riftwii::find_wpad_control_motor({t.range()}).address, 0u);
+    }
+}
+
 }  // namespace
 
 int main() {
+    TestWpadControlMotor();
     TestWpadGetInfoLater();
     TestWpadGetInfoBlocking();
     TestKpadRead();

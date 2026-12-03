@@ -214,6 +214,19 @@ struct PadHook {
     // WPADSetDataFormat, for a game that reads WPAD itself (Punch-Out!!),
     // 0: not hooked.
     std::uint32_t wpad_read = 0, wpad_set_format = 0;
+    // The stand-in's rumble (#658): WPADControlMotor (find_wpad_control_motor),
+    // 0: not hooked; and the console's rumble setting it reads (the small-data
+    // base plus its offset). Both 0 unless both were found: without the
+    // setting the hook stays out (find_home_menu).
+    std::uint32_t wpad_motor = 0, rumble_setting = 0;
+    // WPADControlMotor's `lwz` of that setting and its word, checked again
+    // after the packs' patches (install_pad_hook) and, as the hook's guard in
+    // the ledger, after the codes' run: a pack or a code that changed it
+    // leaves the rumble hook out.
+    std::uint32_t wpad_motor_load = 0, wpad_motor_load_word = 0;
+    // Settings > GameCube rumble Off (prepare_gc_pads): the stand-in's rumble
+    // doesn't reach the GameCube controllers either.
+    bool gc_rumble_off = false;
     // The game has WPADRead but it can't be hooked (two match, or its entry
     // is earlier: find_wpad_read): Classic Controllers then stay the game's
     // own (no format change, no KPAD route; CodeRabbit on #670).

@@ -68,12 +68,18 @@ CAPS = {
     # choice do, so the menu's pointer is on its left stick (the console
     # showed it on the right stick only, the sideways form's own pointer):
     # about 1.35 KB each.
-    "padw": 53 * KIB,    # 50,912; 53,408 on 5 Dec
-    "padaw": 41 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec
-    "padsw": 53 * KIB,   # 51,296; 53,792 on 5 Dec
-    "padasw": 41 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec
-    "padpt": 53 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec
-    "padapt": 41 * KIB,  # 39,168; 41,664 on 5 Dec
+    # All six raised 1 KiB more for the stand-in's rumble (#658 step 3:
+    # WPADControlMotor hooked, the rumble passed to the GameCube controller
+    # playing the slot, turned off when that controller leaves it), which
+    # took them past their caps: about 1 KB in every Wii controller build.
+    # Sizes with it (5 Dec): padc 40,736, padac 28,672 (above, under their
+    # caps).
+    "padw": 54 * KIB,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble
+    "padaw": 42 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec; 42,464 with rumble
+    "padsw": 54 * KIB,   # 51,296; 53,792 on 5 Dec; 54,880 with rumble
+    "padasw": 42 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec; 42,848 with rumble
+    "padpt": 54 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec; 54,816 with rumble
+    "padapt": 42 * KIB,  # 39,168; 41,664 on 5 Dec; 42,752 with rumble
     # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
     # reading the Classic Controllers from WPAD (or through KPAD), their Wii Remotes hidden,
     # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
