@@ -377,14 +377,61 @@ void TestGameFormatBack() {
     EXPECT_EQ(rtslot_reconcile(&g, 2, 0, 0, kInterval, 10 + kInterval), kNo);
 }
 
-// No Wii Remote on the slot: RiftWii's ask finds nothing, and the slot
-// reports in nothing of RiftWii's (put back on, the game sets its own).
+// No Wii Remote on the slot: RiftWii's ask finds nothing, and what the slot
+// reports in isn't known (one put back on may come back in RiftWii's larger
+// format: CodeRabbit CLI on #670), so the game's reads stay bounded and the
+// game's format is asked for again until WPAD takes it or a KPAD status
+// shows what the slot reports in.
 void TestNoController() {
     rtslot_wpad s = fresh();
+    rtslot_read how;
     game_call(s, 0, 1, 1, 0, 10);  // 7 for the game's 1
     EXPECT_EQ(poll(s, 0, 0, RTSLOT_WPAD_NO_CONTROLLER, 10 + kInterval), 1u);
+    EXPECT_EQ(s.format[0], RTSLOT_FORMAT_UNKNOWN);
+    EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
+    EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
+    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 0));
+    EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 1u);  // the Wii Remote back
     EXPECT_EQ(s.format[0], 1u);
     EXPECT_TRUE(!ours(s, 0));
+    // Or a KPAD status shows it.
+    rtslot_wpad k = fresh();
+    (void)poll(k, 0, 1, RTSLOT_WPAD_NO_CONTROLLER, 10);
+    rtslot_format_seen(&k, 0, 0, kInterval, 10 + kInterval);
+    EXPECT_EQ(k.format[0], 0u);
+    // With a Classic Controller playing there, its format is asked for.
+    rtslot_wpad c = fresh();
+    (void)poll(c, 0, 1, RTSLOT_WPAD_NO_CONTROLLER, 10);
+    EXPECT_EQ(poll(c, 0, 1, 0, 10 + kInterval), 6u);
+}
+
+// A call of the game's starting while RiftWii's own ask is under way: either
+// may reach WPAD last, so once both are back what the slot reports in isn't
+// known, and the next poll asks for what it should be, the game's newer
+// format included (CodeRabbit CLI on #670: RiftWii's give-back landing after
+// the game's 8 had left the game in 1).
+void TestOvertakenAsk() {
+    rtslot_wpad s = fresh();
+    game_call(s, 0, 1, 1, 0, 10);  // 7 for the game's 1
+    // Taken off: the give-back to 1 goes out...
+    EXPECT_EQ(rtslot_reconcile(&s, 0, 0, 0, kInterval, 10 + kInterval), 1u);
+    // ...while the game asks for a Classic Controller's 8 itself, taken.
+    const std::uint32_t asked = rtslot_game_asks(&s, 0, 8, 0);
+    rtslot_game_format_result(&s, 0, 8, asked, 0, 10 + kInterval);
+    rtslot_own_format_result(&s, 0, 1, 0);  // the give-back taken too
+    EXPECT_EQ(s.format[0], RTSLOT_FORMAT_UNKNOWN);
+    EXPECT_EQ(s.overtaken, 0u);
+    EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 8u);
+    EXPECT_EQ(s.format[0], 8u);
+    EXPECT_TRUE(!ours(s, 0));
+    // Refused, RiftWii's ask leaves the game's taken format as it is.
+    rtslot_wpad r = fresh();
+    game_call(r, 0, 1, 1, 0, 10);
+    EXPECT_EQ(rtslot_reconcile(&r, 0, 0, 0, kInterval, 10 + kInterval), 1u);
+    const std::uint32_t asked2 = rtslot_game_asks(&r, 0, 8, 0);
+    rtslot_game_format_result(&r, 0, 8, asked2, 0, 10 + kInterval);
+    rtslot_own_format_result(&r, 0, 1, -2);
+    EXPECT_EQ(r.format[0], 8u);
 }
 
 // The Wii Remote choices leave the game's WPADRead out where the slot is
@@ -425,6 +472,7 @@ int main() {
     TestHoldsForHomeMenu();
     TestGameFormatBack();
     TestNoController();
+    TestOvertakenAsk();
     TestKeepsRead();
     if (g_failures) {
         std::cerr << g_failures << " rtslot_wpad check(s) failed" << std::endl;
