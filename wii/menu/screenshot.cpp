@@ -78,8 +78,15 @@ bool FileSink(void* user, const std::uint8_t* data, std::size_t size) {
     return std::fwrite(data, 1, size, static_cast<FILE*>(user)) == size;
 }
 
-// Writes a YUYV picture as the next <prefix>-NNNN.png.
-bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std::uint32_t lines, bool double_lines) {
+// Whether the TV shows the picture at 16:9: the console's setting. A Wii U
+// set to 16:9 stretches the vWii's whole picture across the screen, so a
+// PNG at the stored width came out squeezed sideways.
+bool ConsoleWide() { return CONF_GetAspectRatio() == CONF_ASPECT_16_9; }
+
+// Writes a YUYV picture as the next <prefix>-NNNN.png, a third wider when
+// `wide` (as the TV showed it).
+bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std::uint32_t lines, bool double_lines,
+             bool wide) {
     mkdir("sd:/riftwii", 0777);
     mkdir(kShotFolder, 0777);
     const std::string path = std::string(kShotFolder) + "/" + shot_file_name(prefix, NextNumber(prefix));
@@ -91,7 +98,7 @@ bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std
     const u64 start = gettime();
     // The file's end counts too: a write the card refused while the PNG was
     // buffered came out as a broken PNG that stayed (a tester).
-    bool ok = write_yuyv_png(yuyv, width, lines, std::size_t(width) * 2, double_lines, FileSink, f, g_work);
+    bool ok = write_yuyv_png(yuyv, width, lines, std::size_t(width) * 2, double_lines, wide, FileSink, f, g_work);
     ok = std::fflush(f) == 0 && ok;
     ok = fsync(fileno(f)) == 0 && ok;
     ok = std::fclose(f) == 0 && ok;
@@ -100,7 +107,7 @@ bool SavePng(const std::string& prefix, const u8* yuyv, std::uint32_t width, std
         logf("Screenshot: writing %s failed\n", path.c_str());
         return false;
     }
-    logf("Screenshot: %s (%ux%u, %u ms)\n", path.c_str(), static_cast<unsigned>(width),
+    logf("Screenshot: %s (%ux%u, %u ms)\n", path.c_str(), static_cast<unsigned>(shot_png_width(width, wide)),
          static_cast<unsigned>(double_lines ? lines * 2 : lines), static_cast<unsigned>(diff_msec(start, gettime())));
     return true;
 }
@@ -178,7 +185,7 @@ void ImportOpenShots() {
             continue;
         }
         if (!SavePng(info.game_id.empty() ? "game" : info.game_id, g_frame + kShotHeaderBytes, info.width,
-                     info.lines, info.flags & kShotFlagDoubleLines))
+                     info.lines, info.flags & kShotFlagDoubleLines, info.flags & kShotFlagWide))
             break;  // the card: try again next time
         ISFS_Delete(path);
         ++done;
@@ -203,7 +210,7 @@ void* Worker(void*) {
     while (!g_stop) {
         if (g_frame_ready) {
             SavePng("riftwii", g_frame, static_cast<std::uint32_t>(g_frame_width),
-                    static_cast<std::uint32_t>(g_frame_height), false);
+                    static_cast<std::uint32_t>(g_frame_height), false, ConsoleWide());
             g_frame_ready = false;
             g_busy = false;
         }

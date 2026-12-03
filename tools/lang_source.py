@@ -412,7 +412,6 @@ T = {
     "Resync": ("Resincronizar", "再同期", "Ressincronizar", "Risincronizza"),
     "Look for games again": ("Buscar juegos de nuevo", "ゲームをもう一度探す", "Procurar jogos de novo", "Cerca di nuovo i giochi"),
     "Rescan": ("Buscar", "再検索", "Procurar", "Cerca"),
-    "Leave RiftWii": ("Salir de RiftWii", "RiftWiiを終わる", "Sair do RiftWii", "Esci da RiftWii"),
     "Exit": ("Salir", "終わる", "Sair", "Esci"),
     "Game names follow the language when they are downloaded.": (
         "Los nombres de los juegos siguen el idioma al descargarse.",
@@ -1329,17 +1328,17 @@ T = {
         "手伝ってくれている人にこのリンクを送るか、スマートフォンでコードを読み取ってください:",
         "Envie este link para quem está ajudando você, ou leia o código com um celular:",
         "Invia questo link a chi ti sta aiutando, oppure inquadra il codice con un telefono:"),
-    "The report was too big, so only its start was kept.": (
-        "El informe era demasiado grande y solo se guardó el principio.",
-        "レポートが大きすぎたため、最初の部分だけが保存されました。",
-        "O relatório era grande demais, então só o começo foi mantido.",
-        "La segnalazione era troppo grande, quindi ne è stato tenuto solo l'inizio."),
+    "The report was too big, so parts of it were left out.": (
+        "El informe era demasiado grande, así que se omitieron algunas partes.",
+        "レポートが大きすぎたため、一部を省きました。",
+        "O relatório era grande demais, então algumas partes ficaram de fora.",
+        "La segnalazione era troppo grande, quindi alcune parti sono state omesse."),
     "Report sent": ("Informe enviado", "レポートを送信しました", "Relatório enviado", "Segnalazione inviata"),
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it.": (
-        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a paste.rs, o a dpaste.com si no se puede llegar a paste.rs, donde cualquiera con el enlace puede leerlo.",
-        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。paste.rsに送られ（paste.rsにつながらないときはdpaste.com）、リンクを知っている人なら誰でも読めます。",
-        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o paste.rs, ou para o dpaste.com se o paste.rs não puder ser alcançado, onde qualquer pessoa com o link pode lê-lo.",
-        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su paste.rs, o su dpaste.com se paste.rs non è raggiungibile, dove chiunque abbia il link può leggerla."),
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.": (
+        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a paste.rs si no se puede llegar a dpaste.com, donde cualquiera con el enlace puede leerlo.",
+        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（dpaste.comにつながらないときはpaste.rs）、リンクを知っている人なら誰でも読めます。",
+        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o paste.rs se o dpaste.com não puder ser alcançado, onde qualquer pessoa com o link pode lê-lo.",
+        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su paste.rs se dpaste.com non è raggiungibile, dove chiunque abbia il link può leggerla."),
     "RiftWii crashed last time": ("RiftWii se bloqueó la última vez", "前回RiftWiiがクラッシュしました", "O RiftWii travou da última vez", "L'ultima volta RiftWii si è bloccato"),
     "The game crashed last time": ("El juego se bloqueó la última vez", "前回ゲームがクラッシュしました", "O jogo travou da última vez", "L'ultima volta il gioco si è bloccato"),
     "The last launch failed": ("El último inicio falló", "前回の起動に失敗しました", "A última inicialização falhou", "L'ultimo avvio non è riuscito"),
@@ -2808,8 +2807,6 @@ KO = {
         "다시 게임을 찾아보기",
     "Rescan":
         "재검색",
-    "Leave RiftWii":
-        "RiftWii 나가기",
     "Exit":
         "나가기",
     "Game names follow the language when they are downloaded.":
@@ -3366,12 +3363,12 @@ KO = {
         "전송하거나 저장할 수 없음: {1}",
     "Send this link to whoever is helping you, or scan the code with a phone:":
         "도움을 주고 있는 분께 이 링크를 보내거나, 휴대폰으로 코드 스캔:",
-    "The report was too big, so only its start was kept.":
-        "보고서가 너무 커서 앞부분만 남겼습니다.",
+    "The report was too big, so parts of it were left out.":
+        "보고서가 너무 커서 일부를 뺐습니다.",
     "Report sent":
         "보고서 보내기",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it.":
-        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 paste.rs(접속 불가 시 dpaste.com)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
+        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(접속 불가 시 paste.rs)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
     "RiftWii crashed last time":
         "지난번에 RiftWii가 충돌했음",
     "The game crashed last time":
@@ -4712,8 +4709,6 @@ FR = {
         "Rechercher à nouveau les jeux",
     "Rescan":
         "Réanalyser",
-    "Leave RiftWii":
-        "Quitter RiftWii",
     "Exit":
         "Quitter",
     "Game names follow the language when they are downloaded.":
@@ -5270,12 +5265,12 @@ FR = {
         "Impossible d'envoyer ou de sauvegarder le rapport : {1}",
     "Send this link to whoever is helping you, or scan the code with a phone:":
         "Transmettez ce lien à votre assistant ou scannez ce QR code :",
-    "The report was too big, so only its start was kept.":
-        "Rapport trop volumineux : seul le début a été conservé.",
+    "The report was too big, so parts of it were left out.":
+        "Rapport trop volumineux : certaines parties ont été omises.",
     "Report sent":
         "Rapport envoyé",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it.":
-        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur paste.rs ou dpaste.com pour être partagé via le lien.",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
+        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com ou paste.rs pour être partagé via le lien.",
     "RiftWii crashed last time":
         "RiftWii a planté la dernière fois",
     "The game crashed last time":
@@ -9222,6 +9217,16 @@ FR.update({
     "Report": "Signaler",
 })
 
+T.update({
+    "{1}: {2}": ("{1}: {2}", "{1}：{2}", "{1}: {2}", "{1}: {2}"),
+})
+KO.update({
+    "{1}: {2}": "{1}: {2}",
+})
+FR.update({
+    "{1}: {2}": "{1} : {2}",
+})
+
 def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
@@ -11491,6 +11496,29 @@ KO.update({
 })
 FR.update({
     'A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time.': "Une mise à jour de CTGP-R en attente n'a pas pu être remise en place. Renommez update.dif.held en update.dif dans le dossier ctgpr de la carte SD, et elle s'installera la prochaine fois.",
+})
+
+# Play time on the game page (#642).
+T.update({
+    'Play time {1}': ('Tiempo de juego {1}', 'プレイ時間 {1}', 'Tempo de jogo {1}', 'Tempo di gioco {1}'),
+    'Play time not recorded': ('Tiempo de juego sin registrar', 'プレイ時間は記録されません', 'Tempo de jogo não registrado', 'Tempo di gioco non registrato'),
+    '{1} h {2} min': ('{1} h {2} min', '{1}時間{2}分', '{1} h {2} min', '{1} h {2} min'),
+    '{1} min': ('{1} min', '{1}分', '{1} min', '{1} min'),
+    'under 1 min': ('menos de 1 min', '1分未満', 'menos de 1 min', 'meno di 1 min'),
+})
+KO.update({
+    'Play time {1}': '플레이 시간 {1}',
+    'Play time not recorded': '플레이 시간이 기록되지 않음',
+    '{1} h {2} min': '{1}시간 {2}분',
+    '{1} min': '{1}분',
+    'under 1 min': '1분 미만',
+})
+FR.update({
+    'Play time {1}': 'Temps de jeu {1}',
+    'Play time not recorded': 'Temps de jeu non enregistré',
+    '{1} h {2} min': '{1} h {2} min',
+    '{1} min': '{1} min',
+    'under 1 min': 'moins de 1 min',
 })
 
 # A GameCube launch without its SD memory card.
