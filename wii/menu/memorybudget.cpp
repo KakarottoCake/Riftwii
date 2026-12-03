@@ -157,8 +157,8 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
         // arena's top (wii/hooks/padhook.cpp); on the MEM1 fallback the code
         // is below that top, as before. The figure assumes MEM2 wherever
         // choose_pad_place picks it: the launch can still fall back to MEM1
-        // for a game whose MEM2 set-up isn't in a known shape (none of the 52
-        // dumped games) or a pack that patches that set-up, which only the
+        // for a game whose MEM2 set-up isn't in a known shape (none of the 60
+        // games scanned) or a pack that patches that set-up, which only the
         // launch's scan of the game's code can tell, and the menu doesn't
         // read the game's code (CodeRabbit on #670).
         const std::uint32_t code = pad_build_bytes(gc_controllers);
