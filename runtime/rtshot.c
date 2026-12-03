@@ -110,6 +110,12 @@ void rtshot_motion_acl(struct rtshot_motion* m, const struct rtshot_input* in, c
     for (i = 0; i < RTSHOT_REMOTES; ++i)
         if (in->remotes[i].connection == connection) remote = i;
     if (remote == RTSHOT_REMOTES) return;  /* rtshot_acl hasn't seen it */
+    if (m->connection[remote] != connection) {
+        /* The slot went to another connection: the calibration read before
+         * was the last Wii Remote's (CodeRabbit CLI). */
+        m->connection[remote] = connection;
+        m->calibrated &= ~(1u << remote);
+    }
     if (id == 0x31u || id == 0x33u || id == 0x35u || id == 0x37u) {
         struct rtshot_motion_sample* s;
         if (l2cap_len < 7u) return;

@@ -181,6 +181,7 @@ struct rtshot_motion {
     uint32_t next;       /* where the next sample goes */
     uint32_t count;      /* samples kept, at most RTSHOT_MOTION_SAMPLES */
     uint32_t calibrated; /* the remotes whose calibration was read, one bit each */
+    uint16_t connection[RTSHOT_REMOTES];  /* whose calibration it is (rtshot_remote.connection) */
     uint8_t calibration[RTSHOT_REMOTES][RTSHOT_CALIBRATION_BYTES];
     struct rtshot_motion_sample samples[RTSHOT_MOTION_SAMPLES];
 };

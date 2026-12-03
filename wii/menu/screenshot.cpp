@@ -161,7 +161,12 @@ bool SaveMotion(const char* from, const u8* bytes, std::size_t size) {
     }
     FILE* f = std::fopen(path.c_str(), "wb");
     bool ok = f != nullptr && std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (f) ok = std::fclose(f) == 0 && ok;
+    // Flushed and synced before the NAND copy goes, as a screenshot is (CodeRabbit CLI).
+    if (f) {
+        ok = std::fflush(f) == 0 && ok;
+        ok = fsync(fileno(f)) == 0 && ok;
+        ok = std::fclose(f) == 0 && ok;
+    }
     if (!ok) {
         unlink(path.c_str());
         logf("Motion recording: writing %s failed\n", path.c_str());

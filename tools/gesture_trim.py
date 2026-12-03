@@ -146,7 +146,7 @@ def main(argv=None):
     remotes = sorted(set(s[0] for s in samples))
     if not remotes:
         sys.exit("%s: no samples (did the game turn the accelerometer on?)" % args.recording)
-    remote = args.remote if args.remote is not None else remotes[0]
+    remote = args.remote if args.remote is not None else samples[0][0]  # the first recorded
     mine = [s for s in samples if s[0] == remote]
     if not mine:
         sys.exit("%s: no samples from Wii Remote %d (it has %s)" % (args.recording, remote, remotes))
@@ -168,6 +168,10 @@ def main(argv=None):
         sys.exit("%s: no motion past %.2f g in %.2f s of samples (try --threshold, or --start and --end)" %
                  (args.recording, args.threshold, times[-1]))
     rate_seen = (len(times) - 1) / (times[-1] - times[0]) if times[-1] > times[0] else 0
+    count = int(math.floor((end - start) * args.rate)) + 1 if end >= start else 0
+    if count > MAX_MOMENTS or count * 1000 > MAX_MILLISECONDS * args.rate:
+        sys.exit("the window is %.2f s, %d moments at %d a second: a gesture holds %d moments and %d s (shorten it with "
+                 "--start/--end, or lower --rate)" % (end - start, count, args.rate, MAX_MOMENTS, MAX_MILLISECONDS // 1000))
     moments = resample(times, g, args.rate, start, end)
     if len(moments) > MAX_MOMENTS:
         sys.exit("the window is %.2f s, %d moments at %d a second: a gesture holds %d (shorten it with --start/--end, "

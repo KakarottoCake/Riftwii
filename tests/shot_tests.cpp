@@ -727,6 +727,17 @@ void test_motion() {
     rtshot_motion m4{};
     rtshot_motion_acl(&m4, &in, from10.data(), std::uint32_t(from10.size()), 400);
     EXPECT_EQ(m4.calibrated, 0u);
+    // Another connection in the same slot: the old calibration isn't its (CodeRabbit CLI).
+    {
+        rtshot_input in2 = in;
+        rtshot_motion m5 = m2;
+        std::memcpy(&m5, &m, offsetof(rtshot_motion, samples));
+        EXPECT_EQ(m5.calibrated, 1u);
+        in2.remotes[0].connection = 7;  // handle 6 took slot 0
+        Bytes other = AccReport(6, 0x31, 0, 0, 0x80, 0x80, 0x80);
+        rtshot_motion_acl(&m5, &in2, other.data(), std::uint32_t(other.size()), 500);
+        EXPECT_EQ(m5.calibrated, 0u);
+    }
     // The ring keeps the last RTSHOT_MOTION_SAMPLES, the file oldest first.
     for (std::uint32_t i = 0; i < RTSHOT_MOTION_SAMPLES + 5; ++i) {
         r = AccReport(1, 0x33, 0, 0, std::uint8_t(i), 0x80, 0x80);
