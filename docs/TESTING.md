@@ -116,7 +116,7 @@ For things that worked, a short "works" with the game, where it ran from
 
 ## 2. Updates
 
-- [ ] **Check for a new version** offers the newest release and nothing
+- [ ] **Check for updates** offers the newest release and nothing
   older. The update shows its progress and RiftWii restarts into the new
   version.
 - [ ] **Offline**: with no network, the start-up check gives up after a
