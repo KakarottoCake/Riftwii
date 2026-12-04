@@ -23023,10 +23023,19 @@ int MainMenu(int menu, FrontendState& state)
 	skin::Init();
 	logf("Startup: menu art drawn in %u ms\n", static_cast<unsigned>(diff_msec(skinStart, gettime())));
 	ApplyMenuSounds();
-	const u64 musicStart = gettime();
-	riftwii::wii::MenuMusicStart();
-	logf("Startup: music started in %u ms\n", static_cast<unsigned>(diff_msec(musicStart, gettime())));
+	// Before the music: the Wii Menu's opening sound comes from them.
 	riftwii::wii::LoadWiiMenuSounds();
+	const u64 musicStart = gettime();
+	// As the Wii Menu opens: its opening sound, then the music as the sound
+	// ends. Not when the last game is about to start by itself.
+	const unsigned openingMs = g_lastGameStartPending ? 0 : riftwii::wii::PlayWiiMenuOpeningSound();
+	if (openingMs > 0) {
+		logf("Startup: the Wii Menu's opening sound plays (%u ms); the music starts as it ends\n", openingMs);
+		riftwii::wii::MenuMusicStartAfter(openingMs);
+	} else {
+		riftwii::wii::MenuMusicStart();
+	}
+	logf("Startup: music started in %u ms\n", static_cast<unsigned>(diff_msec(musicStart, gettime())));
 	riftwii::wii::LoadThemeSounds();  // before the first GuiSound
 	soundOver = new GuiSound(button_over_pcm, button_over_pcm_size, SOUND::PCM);
 	mainWindow = new GuiWindow(screenwidth, screenheight);
@@ -23110,8 +23119,8 @@ int MainMenu(int menu, FrontendState& state)
 			HaltGui();
 			CacheLaunchPopupText(state);
 		}
-		if (riftwii::wii::Settings().wii_menu_sounds && currentMenu != MENU_DUMP)
-			riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Start);
+		// No sound of its own: the Play button's press already clicked, as
+		// the Wii Menu's Start does. Its opening sound plays as RiftWii opens.
 		// The GUI thread is halted after this; main prints the boot log
 		// into the card of the frame left on screen.
 		ShowLaunchFrame(state, currentMenu);

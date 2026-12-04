@@ -23,6 +23,10 @@ namespace riftwii::wii {
 // Starts it when the setting is on and a file is there. The file is read
 // once, into MEM2, and kept for the menu's life.
 void MenuMusicStart();
+// Starts it `delay_ms` from now instead (MenuMusicService starts it then),
+// so the Wii Menu's opening sound plays first and the music follows as it
+// ends. A start or stop meanwhile cancels the wait.
+void MenuMusicStartAfter(unsigned delay_ms);
 // Called by the GUI while the menu thread is idle; switches a failed NAND
 // stream to the normal Ogg source. Start/stop hold the GUI halted.
 void MenuMusicUpdate();
