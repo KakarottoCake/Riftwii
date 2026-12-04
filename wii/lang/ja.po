@@ -5631,8 +5631,11 @@ msgstr "仮想NANDとWii"
 msgid "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
 msgstr "CTGP-Rのチャンネル：CTGP-Rが更新ファイルとハッシュ一覧に署名するしくみ（署名が対象とする範囲と、署名の代わりに入れる48バイトの固定パターン）を、動作の資料として参照しました。このパターンとCTGP-Rの公開署名キーはデータとして収録しています。コードはコピーしていません。"
 
-msgid "The CTGP-R update on the SD card can't be checked against this card's hash lists ({1})."
-msgstr "SDカードにあるCTGP-Rの更新は、このカードのハッシュ一覧では確認できません（{1}）。"
+msgid "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked."
+msgstr "SDカードにあるCTGP-Rの更新は{1}用ですが、このカードのハッシュ一覧はそれより古い{2}用のため、ファイルを確認できません。"
+
+msgid "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files."
+msgstr "SDカードにあるCTGP-Rの更新は、このカードのハッシュ一覧では確認できません。一覧が更新のファイルの一つと合いません。"
 
 msgid "The update server had no newer hash lists for it."
 msgstr "更新サーバーに、これ用の新しいハッシュ一覧はありませんでした。"

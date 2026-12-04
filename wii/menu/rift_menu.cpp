@@ -23283,6 +23283,24 @@ static std::string CtgpTimeLeftLine(const riftwii::TimeLeft& estimate)
 	return tr("Working out the time left...");
 }
 
+// Keeps the screen lit while a CTGP-R update's bar runs, as RunUpdate does
+// (a file can take most of a minute between two moves of the bar), and
+// starts the dim time over when it ends. lastActive is written with the GUI
+// parked: the GUI thread reads it, and a 64-bit write could be read torn.
+struct CtgpUpdateScreenLit {
+	CtgpUpdateScreenLit() { updateRunning = true; }
+	~CtgpUpdateScreenLit()
+	{
+		const bool wasHalted = guiHalt;
+		HaltGui();
+		updateRunning = false;
+		lastActive = gettime();
+		if (!wasHalted) ResumeGui();
+	}
+	CtgpUpdateScreenLit(const CtgpUpdateScreenLit&) = delete;
+	CtgpUpdateScreenLit& operator=(const CtgpUpdateScreenLit&) = delete;
+};
+
 // Asks CTGP-R's update server whether an update waits for the packages on
 // the card now (the plugin reads them again for every check). False when the
 // server could not be asked; `reply` says whether one waits. Called and
@@ -23318,6 +23336,7 @@ static bool DownloadCtgpUpdate(riftwii::wii::CtgpUpdater& updater, const riftwii
 		box.AddProgress(&bar);
 		// The power button waits while the download is written to the card.
 		const riftwii::wii::CardWriteHold hold;
+		const CtgpUpdateScreenLit lit;
 		ResumeGui();
 		// The time left goes by bytes, timed from the first bytes: before
 		// them the plugin loads and the server is asked again (several
@@ -23523,9 +23542,11 @@ static bool ShowCtgpChannelInstalls(bool native_launch_on, std::size_t done, con
 // RiftWii installs it itself, before the game starts, so the installer's
 // disc read is never on the path. The work is done by the ctgpupd plugin,
 // loaded here and shut down when `updater` goes. Called and returns with the
-// GUI halted. False only when the player chose Back from the notice that
-// the native launch can't finish the update (the caller then returns to the
-// menu instead of launching); true otherwise.
+// GUI halted. False when the player chose Back from the notice that the
+// native launch can't finish the update, or when an earlier update's undo
+// journal could not be played back (the launch would refuse that pack
+// anyway): the caller then returns to the game page instead of launching,
+// and no play is counted. True otherwise.
 static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 {
 	if (riftwii::wii::CtgprPackOn(state) == SIZE_MAX) return true;
@@ -23562,7 +23583,7 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 				tr("An earlier CTGP-R update was interrupted and could not be undone: {1}. Install CTGP-R again with its own installer, then delete update-journal.bin and update-journal-jelly.bin from the ctgpr folder on the SD card.",
 					{FlatCapped(journal_error, 140)}),
 				tr("OK"));
-			return true;
+			return false;
 		}
 	}
 	// One held while its hash lists were fetched, when a power cut came
@@ -23685,7 +23706,12 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 	// is asked once, even though an update is waiting, for the lists it
 	// needs. If that doesn't fix it, the player is told how to finish the
 	// update through CTGP-R's channel (the summary below).
-	std::string list_trouble;  // why the update can't be checked; empty: no trouble open
+	std::string list_trouble;  // why the update can't be checked (for the log); empty: no trouble open
+	// What the player reads of it: the version of jelly.bin's list when it
+	// is older than the update (0: the list does not vouch for a file), and
+	// the update's own version.
+	std::uint32_t list_label = 0;
+	std::uint32_t list_update_version = 0;
 	bool asked_for_lists = false;
 	bool ask_server_anyway = false;
 	std::uint64_t waiting_bytes = 0;  // the size of the update that failed that way
@@ -23891,6 +23917,7 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 			// The power button waits while a pack is rewritten (and, on a
 			// failure, put back).
 			const riftwii::wii::CardWriteHold hold;
+			const CtgpUpdateScreenLit lit;
 			ResumeGui();
 			// The bar moves inside each file too (a file takes most of a
 			// minute on a Wii); it is redrawn at most five times a second.
@@ -23942,6 +23969,8 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 			// download then replaces the file only when it is whole and checked.
 			logf("CTGP-R update: the hash lists can't vouch for the waiting update: %s\n", error.c_str());
 			list_trouble = error;
+			list_label = updater.hash_list_older_label();
+			list_update_version = info.version;
 			if (!asked_for_lists) {
 				asked_for_lists = true;
 				ask_server_anyway = true;
@@ -24005,9 +24034,13 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 		case 5: cause = tr("RiftWii got a newer update from the update server, but it still can't be checked."); break;
 		default: cause = tr("The update server had no newer hash lists for it."); break;
 		}
-		ShowFullPopup(tr("CTGP-R update failed"),
-			tr("The CTGP-R update on the SD card can't be checked against this card's hash lists ({1}).",
-				{FlatCapped(list_trouble, 140)}) + " " + cause + " " +
+		// The reason in the player's words, from the plugin's reason code and
+		// versions; its own English sentence is in the log above.
+		const std::string reason = list_label != 0
+			? tr("The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.",
+				{CtgpVersionText(list_update_version), CtgpVersionText(list_label)})
+			: std::string(tr("The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files."));
+		ShowFullPopup(tr("CTGP-R update failed"), reason + " " + cause + " " +
 			tr("CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update."));
 	} else if (channel_rest) {
 		go_on = ShowCtgpChannelInstalls(native_launch_on, done, reached, channel_form, update_kept);
@@ -24159,6 +24192,11 @@ menu_loop:
 		// PrepareWadInMenu, which stops them the same way.
 		state.ctgpr_cache.valid = false;
 		riftwii::wii::CtgprNativeForget();
+		// A Channels banner kept for the launch belongs to no page now: the
+		// rebuilt game page would otherwise keep its sound going. (Accepted
+		// launches keep it; ShowLaunchFrame removes it.)
+		HaltGui();
+		DropLingerBanner();
 		currentMenu = MENU_HOME;
 		goto menu_loop;
 	}
@@ -24170,7 +24208,7 @@ menu_loop:
 		// halted again after, before the launch frame changes any widget.
 		const bool resume = g_lingerBanner != nullptr && guiHalt;
 		if (resume) ResumeGui();
-		riftwii::wii::RecordPlay(riftwii::wii::TileKey(state));
+		riftwii::wii::RecordPlay(riftwii::wii::TileKey(state), SelectedGcGame(state) != nullptr);
 		riftwii::wii::TagGame(state.game_id, true);
 		if (resume) HaltGui();
 	}

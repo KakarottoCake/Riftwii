@@ -459,6 +459,7 @@ int main() {
         const auto orig = p.cache;
         CardFile card;
         std::vector<std::uint8_t> uncut;  // the file as it was before the cut
+        const auto a_bytes = filled(kChunk, 0xA1);  // what the confirmed write puts in chunk 0
         CtgpPackIo io = p.io();
         const auto card_reader = card.reader();
         io.read_card_file = [&](const std::string& path, std::uint64_t o, std::uint32_t n, std::uint8_t* out) {
@@ -468,8 +469,12 @@ int main() {
         {
             CtgpPackJournal j;
             EXPECT_TRUE(j.begin(jp, io, size, err));
-            auto a = filled(kChunk, 0xA1);
+            const auto& a = a_bytes;
             EXPECT_TRUE(j.io().write(0, a.data(), kChunk));
+            // The confirmed write reaches the card, so start-up has a real
+            // change to put back, not just the cache's.
+            EXPECT_TRUE(p.sync()());
+            EXPECT_TRUE(std::equal(a.begin(), a.end(), p.card.begin()));
             card.losing = true;
             card.lose_from = fs::file_size(jp);
             auto b = filled(1024, 0xB2);
@@ -484,8 +489,14 @@ int main() {
         if (uncut.size() <= 8) break;
         uncut[uncut.size() - 8] ^= 0x01;
         spit(jp, uncut);
+        // A restart: the cache is gone, and the pack is what the card holds
+        // (chunk 0 still changed, whether or not the rollback got as far).
+        p.cache = p.card;
+        p.pending.clear();
+        EXPECT_TRUE(std::equal(a_bytes.begin(), a_bytes.end(), p.card.begin()));
         std::size_t n = 0;
         EXPECT_TRUE(ctgp_journal_recover(jp, p.io(), size, p.sync(), n, err) == CtgpJournalRecovery::RolledBack);
+        EXPECT_EQ(n, std::size_t(1));  // the confirmed entry; the failed one is passed over
         EXPECT_TRUE(p.cache == orig && p.card == orig);
         EXPECT_TRUE(!exists(jp));
         std::remove(jp.c_str());
@@ -527,6 +538,28 @@ int main() {
             EXPECT_TRUE(p.data == changed);
             EXPECT_TRUE(exists(jp));
         }
+        std::remove(jp.c_str());
+    }
+    // The same zeros inside what this session confirmed on the card: the
+    // card lost a whole confirmed entry without shortening the file. A
+    // rollback in the session knows its boundary and refuses (the pack and
+    // the journal stay as they are), where start-up would pass it over.
+    {
+        MemPack p = make_pack(size);
+        CtgpPackJournal j;
+        EXPECT_TRUE(j.begin(jp, p.io(), size, err));
+        auto a = filled(kChunk, 0xA1);
+        EXPECT_TRUE(j.io().write(0, a.data(), kChunk));
+        const std::size_t first_end = std::size_t(fs::file_size(jp));
+        EXPECT_TRUE(j.io().write(kChunk, a.data(), kChunk));
+        const auto changed = p.data;
+        auto jd = slurp(jp);
+        std::fill(jd.begin() + std::ptrdiff_t(first_end), jd.end(), std::uint8_t(0));
+        spit(jp, jd);
+        EXPECT_TRUE(!j.rollback(p.sync(), err));
+        EXPECT_TRUE(err.find("damaged") != std::string::npos);
+        EXPECT_TRUE(p.data == changed);
+        EXPECT_TRUE(exists(jp));
         std::remove(jp.c_str());
     }
     {   // damage inside an entry whose chunk was written is still refused:

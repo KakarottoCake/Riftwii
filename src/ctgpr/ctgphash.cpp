@@ -4,6 +4,7 @@
 
 #include <cstring>
 
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/ctgpdsa.hpp"
 #include "riftwii/sha1.hpp"
 
@@ -156,7 +157,12 @@ bool ctgp_load_hash_list(const CtgpBytes& file, const std::string& package, std:
         return false;
     }
     CtgpHashList list;
-    list.body_.assign(file.begin() + kBody, file.end());
+    // The body is file-sized: checked, so a shortfall is an error the caller
+    // can tell from a bad list (an OutOfMemoryScope sees it).
+    if (!try_assign_range(list.body_, file.begin() + kBody, file.end())) {
+        error = "there is not enough free memory to check the hash list; try again";
+        return false;
+    }
     // File entries hold the position of their digest where a disc offset would
     // be, and its length (20) where the size would be.
     if (!Fst::parse(list.body_.data(), list.body_.size(), false, list.tree_, error)) {

@@ -299,7 +299,12 @@ struct CtgpPackWriter::Impl {
         std::uint64_t power = 1;
         std::uint64_t steps = 0;
         while (cluster >= 2 && cluster < max_cluster) {
-            out.push_back(cluster);
+            // The chain's length comes from the card's file table: the list
+            // grows checked, so a long chain is an error, not a stop.
+            if (!try_push_back(out, cluster)) {
+                error = "there is not enough free memory to follow a file on the package disk";
+                return false;
+            }
             if (out.size() > std::size_t(cluster_count)) {
                 error = "the package disk has a loop in a file";
                 return false;
@@ -559,11 +564,33 @@ struct CtgpPackWriter::Impl {
         return true;
     }
 
-    // How many free clusters there are, up to `count`.
-    std::uint32_t free_up_to(std::uint32_t count) const {
+    // The clusters some cluster in use links to, one bit each: a cluster
+    // the file table marks free but another chain still runs into (a
+    // damaged table) is not free to hand out, or growing one file would
+    // write over the end of another. One pass over the table, asked for
+    // first, as chain_shared does.
+    bool linked_clusters(std::vector<std::uint8_t>& linked) const {
+        const std::uint32_t limit = std::uint32_t(std::min<std::size_t>(max_cluster, fat.size()));
+        if (!try_assign(linked, std::size_t(limit) / 8 + 1, std::uint8_t(0))) return false;
+        for (std::uint32_t c = 2; c < limit; ++c) {
+            const std::uint32_t next = fat[c];
+            if (next >= 2 && next < limit) linked[next / 8] = std::uint8_t(linked[next / 8] | (1u << (next % 8)));
+        }
+        return true;
+    }
+
+    // Free and run into by no chain (`linked` from linked_clusters).
+    bool usable(std::uint32_t cluster, const std::vector<std::uint8_t>& linked) const {
+        if (cluster >= fat.size() || fat[cluster] != 0) return false;
+        const std::size_t byte = cluster / 8;
+        return byte >= linked.size() || (linked[byte] & (1u << (cluster % 8))) == 0;
+    }
+
+    // How many usable clusters there are, up to `count`.
+    std::uint32_t free_up_to(std::uint32_t count, const std::vector<std::uint8_t>& linked) const {
         std::uint32_t free = 0;
         for (std::uint32_t cluster = 2; cluster < max_cluster && cluster < fat.size() && free < count; ++cluster) {
-            if (fat[cluster] == 0) {
+            if (usable(cluster, linked)) {
                 ++free;
             }
         }
@@ -574,9 +601,14 @@ struct CtgpPackWriter::Impl {
         if (count == 0) {
             return 0;
         }
+        std::vector<std::uint8_t> linked;
+        if (!linked_clusters(linked)) {
+            error = "there is not enough memory to check the package disk's file table";
+            return 0;
+        }
         // Counted first, so a request that can't be met changes nothing:
         // no cluster is left marked used and unlinked.
-        if (free_up_to(count) < count) {
+        if (free_up_to(count, linked) < count) {
             error = "the package disk is full";
             return 0;
         }
@@ -592,7 +624,7 @@ struct CtgpPackWriter::Impl {
                 cluster = 2;
             }
             bool wrapped = false;
-            while (cluster < max_cluster && cluster < fat.size() && fat[cluster] != 0) {
+            while (cluster < max_cluster && cluster < fat.size() && !usable(cluster, linked)) {
                 ++cluster;
                 if (cluster >= max_cluster && !wrapped) {
                     cluster = 2;
@@ -1032,9 +1064,14 @@ std::uint32_t CtgpPackWriter::free_clusters() const {
     if (impl_ == nullptr) {
         return 0;
     }
+    // As allocate counts them: a free cluster another chain runs into is
+    // not counted. Without the memory for that check the plain count is
+    // given, and allocate (which asks again) refuses with its own error.
+    std::vector<std::uint8_t> linked;
+    impl_->linked_clusters(linked);
     std::uint32_t free = 0;
     for (std::uint32_t cluster = 2; cluster < impl_->max_cluster; ++cluster) {
-        if (cluster < impl_->fat.size() && impl_->fat[cluster] == 0) {
+        if (impl_->usable(cluster, linked)) {
             ++free;
         }
     }

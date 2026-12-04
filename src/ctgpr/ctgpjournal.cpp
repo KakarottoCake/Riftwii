@@ -224,7 +224,11 @@ bool pack_chunk_is(const CtgpPackIo& pack, Entry& e, std::uint32_t length, std::
 // journal is kept.
 // `limit`: only the journal's first `limit` bytes count (a rollback in the
 // same session passes what was confirmed on the card: an entry past it never
-// let its chunk be written, whatever the card holds of it).
+// let its chunk be written, whatever the card holds of it). Every entry
+// inside that boundary was read back whole from the card when it was
+// appended, so there a head that does not read as one, or an entry cut off,
+// is damage, never the unwritten last append that start-up (which knows no
+// boundary) may pass over.
 CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_t pack_size, std::size_t& restored,
                               std::vector<Written>& put_back, std::string& error,
                               std::uint64_t limit = UINT64_MAX) {
@@ -246,6 +250,7 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
         return CtgpJournalRecovery::Failed;
     }
     const std::uint64_t size = std::min<std::uint64_t>(std::uint64_t(end), limit);
+    const bool confirmed_only = limit != UINT64_MAX;
     std::uint8_t header[kHeaderBytes];
     // The header is written whole before any pack write, so a journal that
     // ends inside it (its magic and version aside) stopped before any. One
@@ -303,7 +308,8 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
         error = "no memory to read the journal";
         return CtgpJournalRecovery::Failed;
     }
-    for (std::uint64_t at = sizeof header; size - at >= 12;) {
+    std::uint64_t at = sizeof header;
+    while (size - at >= 12) {
         std::uint8_t head[12];
         if (std::fseek(f, long(at), SEEK_SET) != 0 || std::fread(head, 1, sizeof head, f) != sizeof head) {
             error = "the journal could not be read";
@@ -312,14 +318,24 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
         const std::uint64_t offset = get64(head);
         const std::uint32_t length = get32(head + 8);
         if (length == 0 || length > kCtgpJournalChunkBytes || offset > pack_size || length > pack_size - offset) {
-            if (unwritten_tail(f, at, size, pack_size)) break;  // the last append, never written
+            if (!confirmed_only && unwritten_tail(f, at, size, pack_size)) break;  // the last append, never written
             error = "the journal is damaged";
             return CtgpJournalRecovery::Failed;
         }
-        if (size - at < kEntryOverhead + length) break;  // the cut-off last append: its chunk was never written
+        if (size - at < kEntryOverhead + length) {
+            if (!confirmed_only) break;  // the cut-off last append: its chunk was never written
+            error = "the journal is damaged";
+            return CtgpJournalRecovery::Failed;
+        }
         for (std::uint64_t c = offset / kCtgpJournalChunkBytes; c <= (offset + length - 1) / kCtgpJournalChunkBytes; c++)
             covered.add(c);
         at += kEntryOverhead + length;
+    }
+    // The confirmed bytes end exactly at an entry's end: anything left over
+    // is an entry the card no longer holds whole.
+    if (confirmed_only && at != size) {
+        error = "the journal is damaged";
+        return CtgpJournalRecovery::Failed;
     }
     std::uint8_t sample[kSampleBytes];
     for (std::uint32_t i = 0; i < kSamples; i++) {
@@ -351,7 +367,11 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
             error = "the journal could not be read";
             return CtgpJournalRecovery::Failed;
         }
-        if (read == EntryRead::Torn) break;  // the cut-off last append
+        if (read == EntryRead::Torn) {
+            if (!confirmed_only) break;  // the cut-off last append
+            error = "the journal is damaged";
+            return CtgpJournalRecovery::Failed;
+        }
         if (read == EntryRead::BadSum) {
             // An entry whose append failed (the card gave other bytes back)
             // never let its chunk be written, but it can stay whole on the
@@ -382,7 +402,7 @@ CtgpJournalRecovery play_back(std::FILE* f, const CtgpPackIo& pack, std::uint64_
         if (read == EntryRead::Bad) {
             // A head that doesn't read as one: the last append never
             // written (as the scan above found), else damage.
-            if (unwritten_tail(f, pos, size, pack_size)) break;
+            if (!confirmed_only && unwritten_tail(f, pos, size, pack_size)) break;
             error = "the journal is damaged";
             return CtgpJournalRecovery::Failed;
         }
@@ -506,7 +526,13 @@ struct CtgpPackJournal::Impl {
         std::uint8_t* const buf = entry.data();
         put64(buf, offset);
         put32(buf + 8, length);
-        if (!pack.read || !pack.read(offset, length, buf + 12)) return false;
+        if (!pack.read || !pack.read(offset, length, buf + 12)) {
+            // Its chunk is not saved, so the write must not happen, now or
+            // after the read recovers: commit refuses and the caller rolls
+            // back (the entries before this one are all there for that).
+            failed = true;
+            return false;
+        }
         put32(buf + 12 + length, crc_update(0, buf, 12 + length));
         if (!append(buf, kEntryOverhead + length)) {
             failed = true;

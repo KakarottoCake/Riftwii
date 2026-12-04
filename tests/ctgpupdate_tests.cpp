@@ -659,7 +659,7 @@ void test_apply_failure_kind() {
     // asks the card for nothing first.
     {
         CtgpPackWriter pack;
-        CtgpPackUpdateTarget pack_target(pack, CtgpDiscBase(), {}, "ctgpupdate_unused_");
+        CtgpPackUpdateTarget pack_target(pack, CtgpDiscBase(), {}, scratch_path("unused-"));
         std::unique_ptr<CtgpBaseSource> base;
         CtgpUpdateFailure why = CtgpUpdateFailure::Temporary;
         std::string reason;
@@ -1305,7 +1305,7 @@ void test_unsigned_hash_list_blocks_writes() {
     list[0x60 + 11] = 1;  // of one entry, itself
     const Sha1Digest body = sha1(list.data() + 0x60, list.size() - 0x60);
     std::memcpy(list.data() + 0x0C, body.data(), 20);
-    CountingPackTarget target(pack, CtgpDiscBase(), list, "ctgpupdate_unused_");
+    CountingPackTarget target(pack, CtgpDiscBase(), list, scratch_path("hash-list-"));
     const auto dia = make_dia(make_section_flags(5, {0x40, 'h', 'e', 'l', 'l', 'o'}, "/changelog.bin", 0x00020000u, {}));
     const CtgpUpdateRead read = [&dia](std::uint64_t offset, std::uint8_t* out, std::size_t length) {
         if (offset + length > dia.size()) return false;
@@ -1321,7 +1321,7 @@ void test_unsigned_hash_list_blocks_writes() {
     // With the signature check skipped (a test-only switch) the same update
     // goes through to the one store, so the refusal above was the
     // signature's and nothing else's.
-    CountingPackTarget allowed(pack, CtgpDiscBase(), list, "ctgpupdate_unused_");
+    CountingPackTarget allowed(pack, CtgpDiscBase(), list, scratch_path("hash-list-"));
     allowed.skip_list_signature_for_tests();
     error.clear();
     failure = CtgpUpdateFailure::None;

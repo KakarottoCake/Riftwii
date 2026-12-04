@@ -151,7 +151,13 @@ bool CtgpYaz0StreamDecoder::feed(const std::uint8_t* data, std::size_t length, s
     if (header_ && produced_ == unpacked_) {
         return true;  // padding after the file
     }
-    in_.insert(in_.end(), data, data + length);
+    // The pieces come from the update file: the buffer grows checked, so a
+    // shortfall is an error the update can roll back and retry.
+    if (!try_append(in_, data, data + length)) {
+        error = "there is not enough free memory to unpack the update; try again";
+        failed_ = true;
+        return false;
+    }
     if (!run(false, error)) {
         failed_ = true;
         return false;
@@ -1114,9 +1120,10 @@ bool apply_sections(const CtgpDia& update, const CtgpSectionLoader& load_section
         const std::uint32_t entries = be32(head + 0x1C);
         if (!by_bases) continue;
         // Nothing is asked of the target for a header that ctgp_dif_parse
-        // would refuse anyway.
-        if (std::memcmp(head, "DIF0", 4) != 0 || be32(head + 4) != place.size || be32(head + 8) != 0 ||
-            value > kCtgpUpdateMaxFileBytes || entries > kCtgpDifMaxEntries || 0x20u + 16u * entries > want) {
+        // would refuse anyway (its layout first, the same check the parse
+        // makes, so a damaged header opens no game image).
+        std::string layout_error;
+        if (!dif_layout_ok(head, place.size, layout_error) || value > kCtgpUpdateMaxFileBytes || entries > kCtgpDifMaxEntries || 0x20u + 16u * entries > want) {
             by_bases = false;
             continue;
         }
@@ -1457,7 +1464,11 @@ bool ctgp_update_apply(const CtgpUpdateRead& read, std::uint64_t size, CtgpUpdat
                       " bytes; try again";
                 return false;
             }
-            return read(place.offset, out.data(), out.size());
+            if (!read(place.offset, out.data(), out.size())) {
+                why = "the update file could not be read";
+                return false;
+            }
+            return true;
         },
         read,
         target, log, file_done, step, failure, error);

@@ -109,7 +109,8 @@ public:
     bool stat_file(const std::string& path, bool& present, std::uint32_t& size, std::string& error,
                    std::uint32_t* clusters = nullptr);
 
-    // Free clusters, as the FAT says before any pending write is flushed.
+    // Free clusters, as the FAT says before any pending write is flushed;
+    // one another chain still links to (a damaged table) is not counted.
     std::uint32_t free_clusters() const;
     // The size of one cluster in bytes (0 when not open).
     std::uint32_t cluster_bytes() const;

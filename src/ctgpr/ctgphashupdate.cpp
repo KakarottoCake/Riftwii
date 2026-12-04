@@ -54,8 +54,9 @@ std::uint64_t clusters_for(std::uint64_t bytes, std::uint32_t cluster) {
 // 0x01031374's CTGPR.HSH is labelled 1194 while the pack is still at 1192 or
 // 1193), and the channel installs them as they come. The native launch's
 // label rule (ctgp_load_hash_list against PACKAGES.BIN) is separate.
-// `no_memory` (may be null) is set when the check could not have the room
-// for its copy of the list: a failure the player can retry, not a bad list.
+// `no_memory` (may be null) is set when a checked allocation failed anywhere
+// in the check (its copy of the list, the body, the table's entries): a
+// failure the player can retry, not a bad list.
 bool check_list(const std::vector<std::uint8_t>& bytes, const std::string& package, std::string& error,
                 const CtgpDsaKey* key, bool* no_memory = nullptr) {
     if (no_memory != nullptr) *no_memory = false;
@@ -63,14 +64,16 @@ bool check_list(const std::vector<std::uint8_t>& bytes, const std::string& packa
         error = "the list is too short";
         return false;
     }
+    OutOfMemoryScope check_memory;
     CtgpBytes copy;
-    if (!try_assign_range(copy, bytes.begin(), bytes.end())) {
+    CtgpHashList list;
+    const bool ok = try_assign_range(copy, bytes.begin(), bytes.end()) &&
+                    ctgp_load_hash_list(copy, package, be32(bytes.data() + 0x28), list, error, key);
+    if (!ok && check_memory.failed()) {
         error = "there is not enough free memory to check the list; try again";
         if (no_memory != nullptr) *no_memory = true;
-        return false;
     }
-    CtgpHashList list;
-    return ctgp_load_hash_list(copy, package, be32(bytes.data() + 0x28), list, error, key);
+    return ok;
 }
 
 }  // namespace

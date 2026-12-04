@@ -503,6 +503,7 @@ bool install_into(CtgpUpdRequest& request, riftwii::CtgpPackWriter& pack, const 
             error = "CTGP-R's hash list in jelly.bin is for " + version_text(label) + ", older than this update (" +
                     version_text(dia.version) + "), so its files can't be checked";
             request.hash_list_trouble = 1;
+            request.hash_list_label = label;
             return false;
         }
     }

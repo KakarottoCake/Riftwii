@@ -149,6 +149,10 @@ struct CtgpUpdRequest {
     // file may be fine: a newer list, from the update server, can make it
     // install, so the DOL keeps the file and asks the server (once) for it.
     std::uint32_t hash_list_trouble = 0;
+    // With hash_list_trouble: the version label of jelly.bin's list when
+    // the trouble is that it is older than the update (the menu words that
+    // case itself, in the player's language); 0 for any other trouble.
+    std::uint32_t hash_list_label = 0;
     // 1 when the plugin left through its escape (no memory, or what would
     // have thrown): every heap block the operation held went back, the
     // strings above among them, so the DOL must not use or destroy them.

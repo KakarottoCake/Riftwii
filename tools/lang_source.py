@@ -11215,11 +11215,16 @@ FR.update({
 # sentences the notice is built from), and the native launch not starting
 # CTGP-R's channel.
 T.update({
-    "The CTGP-R update on the SD card can't be checked against this card's hash lists ({1}).": (
-        'La actualización de CTGP-R de la tarjeta SD no se puede comprobar con las listas de hashes de esta tarjeta ({1}).',
-        'SDカードにあるCTGP-Rの更新は、このカードのハッシュ一覧では確認できません（{1}）。',
-        'A atualização do CTGP-R no cartão SD não pode ser verificada com as listas de hashes deste cartão ({1}).',
-        "L'aggiornamento di CTGP-R sulla scheda SD non può essere verificato con le liste di hash di questa scheda ({1})."),
+    "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.": (
+        'La actualización de CTGP-R de la tarjeta SD es para {1}, pero las listas de hashes de esta tarjeta son para {2}, que es más antigua, así que sus archivos no se pueden comprobar.',
+        'SDカードにあるCTGP-Rの更新は{1}用ですが、このカードのハッシュ一覧はそれより古い{2}用のため、ファイルを確認できません。',
+        'A atualização do CTGP-R no cartão SD é para {1}, mas as listas de hashes deste cartão são para {2}, que é mais antiga, então os arquivos dela não podem ser verificados.',
+        "L'aggiornamento di CTGP-R sulla scheda SD è per {1}, ma le liste di hash di questa scheda sono per {2}, che è più vecchia, quindi i suoi file non possono essere verificati."),
+    "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files.": (
+        'La actualización de CTGP-R de la tarjeta SD no se puede comprobar con las listas de hashes de esta tarjeta: no confirman uno de sus archivos.',
+        'SDカードにあるCTGP-Rの更新は、このカードのハッシュ一覧では確認できません。一覧が更新のファイルの一つと合いません。',
+        'A atualização do CTGP-R no cartão SD não pode ser verificada com as listas de hashes deste cartão: elas não confirmam um dos arquivos dela.',
+        "L'aggiornamento di CTGP-R sulla scheda SD non può essere verificato con le liste di hash di questa scheda: non confermano uno dei suoi file."),
     'The update server had no newer hash lists for it.': (
         'El servidor de actualizaciones no tenía listas de hashes más nuevas para ella.',
         '更新サーバーに、これ用の新しいハッシュ一覧はありませんでした。',
@@ -11267,7 +11272,8 @@ T.update({
         'CTGP-R è stato aggiornato fin dove RiftWii può arrivare. Il canale di CTGP-R deve installare il prossimo aggiornamento, ma ctgpnative.txt fa avviare CTGP-R direttamente da RiftWii. Per finire: scegli Indietro, elimina ctgpnative.txt dalla scheda SD e avvia di nuovo CTGP-R. Oppure scegli Gioca comunque.'),
 })
 KO.update({
-    "The CTGP-R update on the SD card can't be checked against this card's hash lists ({1}).": 'SD 카드의 CTGP-R 업데이트를 이 카드의 해시 목록으로 확인할 수 없습니다({1}).',
+    "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.": 'SD 카드의 CTGP-R 업데이트는 {1}용이지만, 이 카드의 해시 목록은 그보다 오래된 {2}용이라서 파일을 확인할 수 없습니다.',
+    "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files.": 'SD 카드의 CTGP-R 업데이트를 이 카드의 해시 목록으로 확인할 수 없습니다. 목록이 업데이트 파일 중 하나와 맞지 않습니다.',
     'The update server had no newer hash lists for it.': '업데이트 서버에 이 업데이트용 더 새로운 해시 목록이 없었습니다.',
     'Downloads are off, so RiftWii did not ask the update server for newer ones. Turn Downloads on and play again.': '다운로드가 꺼져 있어서 RiftWii가 업데이트 서버에 더 새로운 목록을 요청하지 않았습니다. 다운로드를 켜고 다시 플레이하세요.',
     'RiftWii could not reach the update server to ask for newer ones. Try again later.': 'RiftWii가 업데이트 서버에 연결하지 못해 더 새로운 목록을 요청하지 못했습니다. 나중에 다시 시도하세요.',
@@ -11279,7 +11285,8 @@ KO.update({
     "CTGP-R was updated as far as RiftWii can. CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To finish: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.": 'CTGP-R은 RiftWii가 할 수 있는 만큼 업데이트되었습니다. 다음 업데이트는 CTGP-R 채널이 설치해야 하지만, ctgpnative.txt 때문에 RiftWii가 CTGP-R을 직접 실행합니다. 끝내려면 뒤로를 선택하고 SD 카드에서 ctgpnative.txt를 삭제한 뒤 CTGP-R을 다시 실행하세요. 또는 그대로 플레이를 선택하세요.',
 })
 FR.update({
-    "The CTGP-R update on the SD card can't be checked against this card's hash lists ({1}).": 'La mise à jour de CTGP-R sur la carte SD ne peut pas être vérifiée avec les listes de hachages de cette carte ({1}).',
+    "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.": 'La mise à jour de CTGP-R sur la carte SD est pour {1}, mais les listes de hachages de cette carte sont pour {2}, qui est plus ancienne, donc ses fichiers ne peuvent pas être vérifiés.',
+    "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files.": "La mise à jour de CTGP-R sur la carte SD ne peut pas être vérifiée avec les listes de hachages de cette carte : elles ne confirment pas l'un de ses fichiers.",
     'The update server had no newer hash lists for it.': "Le serveur de mises à jour n'avait pas de listes de hachages plus récentes pour elle.",
     'Downloads are off, so RiftWii did not ask the update server for newer ones. Turn Downloads on and play again.': "Les téléchargements sont désactivés, donc RiftWii n'a pas demandé de listes plus récentes au serveur de mises à jour. Activez les téléchargements et rejouez.",
     'RiftWii could not reach the update server to ask for newer ones. Try again later.': "RiftWii n'a pas pu joindre le serveur de mises à jour pour demander des listes plus récentes. Réessayez plus tard.",

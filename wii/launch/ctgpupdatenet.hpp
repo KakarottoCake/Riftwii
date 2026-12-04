@@ -65,6 +65,10 @@ public:
     // The update file may be fine; a newer list (from the update server) can
     // make it install. Nothing was written.
     bool hash_list_trouble() const { return hash_list_trouble_; }
+    // With hash_list_trouble(): the version of jelly.bin's list when it is
+    // older than the update; 0 when the trouble is another (the list does
+    // not vouch for a file).
+    std::uint32_t hash_list_older_label() const { return hash_list_label_; }
     // After a failed download(): true when the server, asked again, no
     // longer offers the update the player agreed to (none, or another size).
     bool offer_changed() const { return offer_changed_; }
@@ -95,6 +99,7 @@ private:
     bool channel_installs_ = false;
     bool channel_form_ = false;
     bool hash_list_trouble_ = false;
+    std::uint32_t hash_list_label_ = 0;
     bool offer_changed_ = false;
 };
 

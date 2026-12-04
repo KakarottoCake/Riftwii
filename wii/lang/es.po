@@ -5631,8 +5631,11 @@ msgstr "Emulada + Wii"
 msgid "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
 msgstr "Canal de CTGP-R: cómo CTGP-R firma sus archivos de actualización y sus listas de hashes (qué cubre la firma y el patrón de relleno de 48 bytes que ocupa su lugar), consultado como documentación del comportamiento. El patrón y la clave pública de firma de CTGP-R se incluyen como datos; no se copió código."
 
-msgid "The CTGP-R update on the SD card can't be checked against this card's hash lists ({1})."
-msgstr "La actualización de CTGP-R de la tarjeta SD no se puede comprobar con las listas de hashes de esta tarjeta ({1})."
+msgid "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked."
+msgstr "La actualización de CTGP-R de la tarjeta SD es para {1}, pero las listas de hashes de esta tarjeta son para {2}, que es más antigua, así que sus archivos no se pueden comprobar."
+
+msgid "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files."
+msgstr "La actualización de CTGP-R de la tarjeta SD no se puede comprobar con las listas de hashes de esta tarjeta: no confirman uno de sus archivos."
 
 msgid "The update server had no newer hash lists for it."
 msgstr "El servidor de actualizaciones no tenía listas de hashes más nuevas para ella."

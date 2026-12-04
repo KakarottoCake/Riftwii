@@ -282,6 +282,35 @@ int main() {
         EXPECT_TRUE(image == before);
     }
 
+    // A damaged table marks cluster 4 free while another chain (6 -> 4)
+    // still runs into it: it is not counted free, and growing A.BIN takes
+    // cluster 5 instead, so the other file's last cluster is not written over.
+    {
+        auto plain = make_plain(kEnd);
+        set_fat(plain, 6, 4);
+        auto image = encrypt(plain);
+        int writes = 0;
+        CtgpPackWriter w;
+        EXPECT_TRUE(w.open(io_on(image, writes), image.size(), kKey, kIv, err));
+        const std::uint32_t last = 2 + (kTotalSectors - kDataStart) / kSectorsPerCluster - 1;
+        // Clusters 2..last, less the root (2), A.BIN (3), the other chain's
+        // 6 and the linked-to 4.
+        EXPECT_TRUE(w.free_clusters() == (last - 1) - 4);
+        const auto data = pattern(2 * kTestCluster);
+        EXPECT_TRUE(w.replace_file("/A.BIN", data.data(), data.size(), err));
+        w.close();
+        const auto after = decrypt(image);
+        const std::uint8_t* fat = after.data() + std::size_t(kReserved) * kSector;
+        EXPECT_TRUE(get32(fat + 3 * 4) == 5);
+        EXPECT_TRUE(get32(fat + 4 * 4) == 0);
+        EXPECT_TRUE(get32(fat + 6 * 4) == 4);
+        CtgpPackWriter r;
+        EXPECT_TRUE(r.open(io_on(image, writes), image.size(), kKey, kIv, err));
+        std::vector<std::uint8_t> back;
+        EXPECT_TRUE(r.read_file("/A.BIN", back, err));
+        EXPECT_TRUE(back == data);
+    }
+
     // A growth the disk can't hold leaves no cluster marked used: with one
     // free cluster, growing A.BIN by two fails, and a later replace that
     // fits (which writes the FAT) still leaves that cluster free.
