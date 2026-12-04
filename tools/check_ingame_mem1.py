@@ -82,7 +82,10 @@ CAPS = {
     "padsw": 54 * KIB,   # 51,296; 53,792 on 5 Dec; 54,880 with rumble
     "padasw": 42 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec; 42,848 with rumble
     "padpt": 54 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec; 54,816 with rumble
-    "padapt": 42 * KIB,  # 39,168; 41,664 on 5 Dec; 42,752 with rumble
+    # padapt raised 1 KiB more on 5 Dec: the adapter driver's rumble for a
+    # controller that changes port left it 160 bytes spare (42,848 of
+    # 43,008), under the 256 the tight pad builds keep.
+    "padapt": 43 * KIB,  # 39,168; 41,664 on 5 Dec; 42,752 with rumble; 42,848 with the driver fix
     # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
     # reading the Classic Controllers from WPAD (or through KPAD), their Wii Remotes hidden,
     # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
