@@ -2840,25 +2840,20 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
 int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t format, int32_t result, uint32_t asked) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr;
-    int on;
+    int on = 0;
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return result;
+    /* One step, interrupts off: no read of the game's sees WPAD's refusal
+     * noted without the stand-in's taking it (CodeRabbit CLI on #670). */
+    msr = interrupts_off();
 #ifdef RT_PAD_CLASSIC_SOURCE
     pad_classic_format_taken(w, chan, format, asked, result);
 #else
     (void)asked;
 #endif
-    if (result == 0) {
-        /* A real Wii Remote took it: noted all the same, so the stand-in's
-         * reports keep the format the game last asked for if it leaves. */
-        msr = interrupts_off();
-        w->format[chan] = format;
-        interrupts_restore(msr);
-        return result;
-    }
-    if (result != -1) return result;
-    msr = interrupts_off();
-    on = rtslot_on(&w->slot, (uint32_t)chan);
-    if (on) {
+    /* A real Wii Remote took it: noted all the same, so the stand-in's
+     * reports keep the format the game last asked for if it leaves. */
+    if (result == 0) w->format[chan] = format;
+    else if (result == -1 && (on = rtslot_on(&w->slot, (uint32_t)chan)) != 0) {
         w->format[chan] = format;
 #ifdef RT_PAD_CLASSIC_SOURCE
         /* The game takes it as done: its reads there are this format's
