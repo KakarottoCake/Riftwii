@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The loader-write scan (codes_writing_into) with its memory refused: the
-// note of a long list's jumps grows with the list, so it tries for the
-// memory first (checkedalloc.hpp's fits_now), and a refusal must end the
-// scan with out_of_memory rather than stop RiftWii. Linux only, as
+// note of a long list's jumps and the list of the codes found grow with
+// the list, so they try for the memory first (checkedalloc.hpp), and a
+// refusal must end the scan with out_of_memory rather than stop RiftWii. Linux only, as
 // covermemory_tests: it replaces malloc with the linker's wrapper.
 #include "riftwii/cheats.hpp"
 
@@ -65,7 +65,30 @@ int main() {
     expect(!scan.complete, "A refused note of the jumps must leave the scan incomplete");
     expect(found.empty(), "A refused note of the jumps must return no codes");
 
+    // 8,192 words written into the range: the list of the codes found
+    // outgrows 64 KiB, so its growth is refused the same way.
+    std::vector<std::uint8_t> writes;
+    put(writes, 0x00D0C0DE);
+    put(writes, 0x00D0C0DE);
+    for (int i = 0; i < 8192; ++i) {
+        put(writes, 0x04A00000u + 4u * static_cast<std::uint32_t>(i));
+        put(writes, 0x60000000);
+    }
+    put(writes, 0xF0000000);
+    put(writes, 0);
+
+    found = codes_writing_into(writes, 0x80A00000u, 0x81800000u, &scan);
+    expect(scan.complete && !scan.out_of_memory && found.size() == 8192,
+           "With memory free, the scan must find all 8,192 writes");
+
+    refuse_from_bytes = 64 * 1024;
+    found = codes_writing_into(writes, 0x80A00000u, 0x81800000u, &scan);
+    refuse_from_bytes = 0;
+    expect(scan.out_of_memory, "A refused list of the codes found must say so in the scan");
+    expect(!scan.complete, "A refused list of the codes found must leave the scan incomplete");
+    expect(found.empty(), "A refused list of the codes found must return no codes");
+
     if (failures != 0) return 1;
-    std::cout << "The loader-write scan handles a refused note of the jumps.\n";
+    std::cout << "The loader-write scan handles a refused note of the jumps and of the codes found.\n";
     return 0;
 }
