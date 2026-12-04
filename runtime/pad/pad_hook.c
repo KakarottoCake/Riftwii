@@ -1658,24 +1658,23 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     uint8_t* raw = (uint8_t*)report;
     uint32_t k, msr, bytes;
-    int hidden, keep;
+    int hidden;
     /* Where the pad code doesn't read Classic Controllers, it never asks for
      * their format, and the game's formats aren't noted (its
      * WPADSetDataFormat may not be hooked): the original as it is. */
     if (!w || !pad_classic_on(w) || chan < 0 || !pad_in_ram(status) || !pad_in_ram(status + PAD_RAW_ERR)) return 0;
     msr = interrupts_off();
-    /* Also while the channel still reports in a Classic Controller's
-     * larger format RiftWii set (one that lost its number, or taken off),
-     * until the game's is back (pad_classic_formats; CodeRabbit CLI and on
-     * #670). One the game asked for itself is the game's to read
-     * (CodeRabbit). Such a channel the game is shown still gets its own
-     * report, within the game's format's size; only a hidden one reads as
-     * no controller (CodeRabbit on #670). */
+    /* Only a hidden channel reads as no controller. One the game is shown
+     * gets its own report, within the game's format's size, also while it
+     * still reports in a Classic Controller's larger format RiftWii set
+     * (one that lost its number, or taken off: CodeRabbit CLI and on #670).
+     * A later device's format the game asked for: the original as it is,
+     * into a report sized for it, larger than any Classic Controller's
+     * (CodeRabbit CLI on #670). */
     hidden = pad_classic_hidden(c, w, (uint32_t)chan);
-    keep = rtslot_keeps_read(&w->classic_wpad, (uint32_t)chan, hidden);
     bytes = rtslot_game_bytes(&w->classic_wpad, (uint32_t)chan);
     interrupts_restore(msr);
-    if (!keep && bytes == 0) return 0;
+    if (!hidden && bytes == 0) return 0;
     for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
     if (hidden) {
         raw[PAD_RAW_DEV] = PAD_DEV_NONE;
@@ -1683,7 +1682,7 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
         bytes = RTGCWII_WPAD_CORE_BYTES;
     } else {
         pad_replay_wread(chan, report);
-        if (bytes == 0 || !pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
+        if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
     }
     for (k = 0; k < bytes; ++k) status[k] = raw[k];
     return 1;
