@@ -45,7 +45,7 @@ CFLAGS   := -O2 -Wall -Wextra -Werror $(MACHDEP) -I$(OBJDIR) -Ichannel/common -I
 ifneq ($(strip $(CHANNEL_TEST_HANG)),)
 FWTEST   := -DCHANNEL_TEST_HANG=$(CHANNEL_TEST_HANG)
 endif
-CXXFLAGS := $(CFLAGS) -std=gnu++17 -fno-exceptions -fno-rtti -Ivendor-bearssl/inc -Iinclude
+CXXFLAGS := $(CFLAGS) -std=gnu++17 -fno-exceptions -fno-rtti -Wno-register -Ivendor-bearssl/inc -Iinclude
 # libogc's start-up IOS_Close calls go through channel/forwarder/startup.c.
 FWWRAP   := $(foreach f,IOS_Close SYS_PreMain __IOS_LoadStartupIOS,-Wl,--wrap=$(f))
 FWLD     := $(MACHDEP) -Wl,-Map,$(OUT)/forwarder.map -Wl,--section-start,.init=0x80100000 $(FWWRAP)

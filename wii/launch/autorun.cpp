@@ -233,6 +233,9 @@ bool TestChannelPartitionLayout(std::string& error) {
     usb_dvd.fragments.num = 1;
     usb_dvd.fragments.entries.push_back({0, 0, 4096});
     // libogc2 keeps the sector size in the driver's own (const) field.
+    // usb_sector_size() (wii/storage/usbcatalog.cpp) answers from this field while no
+    // drive is picked, which holds here (autorun runs before the menu); the check
+    // below needs the exact 2048-byte rejection, so it fails if the field is not read.
     u32& sector_bytes = const_cast<u32&>(__io_usbstorage.bytesPerSector);
     const u32 previous_sector_bytes = sector_bytes;
     sector_bytes = 2048;

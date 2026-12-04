@@ -44,6 +44,7 @@ extern "C" {
 #define RTSHOT_MAGIC 0x52575348u   /* "RWSH", as riftwii/shotfile.hpp */
 #define RTSHOT_VERSION 1u
 #define RTSHOT_DOUBLE_LINES 1u     /* each line was shown twice */
+#define RTSHOT_WIDE 2u             /* shown at 16:9 (the blob's RT_SHOT_FLAG_WIDE) */
 #define RTSHOT_FRAME_BYTES (RTSHOT_HEADER_BYTES + RTSHOT_MAX_WIDTH * 2u * RTSHOT_MAX_LINES)
 
 /* The Bluetooth dongle's ACL input endpoint and the USBV0 bulk ioctlv. */
@@ -87,7 +88,7 @@ struct rtshot_frame {
     uint32_t width;       /* pixels */
     uint32_t lines;
     uint32_t stride;      /* bytes from one line to the next */
-    uint32_t flags;       /* RTSHOT_DOUBLE_LINES */
+    uint32_t flags;       /* RTSHOT_DOUBLE_LINES, RTSHOT_WIDE */
 };
 
 /* From VTR (0xCC002000), the picture configuration (0xCC002048) and the

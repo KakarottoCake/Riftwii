@@ -45,9 +45,6 @@ msgstr "SD: 카드 없음"
 msgid "No d2x cIOS in 249-251: games cannot boot yet"
 msgstr "슬롯 249~251에 d2x cIOS가 설치되어 있지 않음: 아직 게임을 실행할 수 없음"
 
-msgid "No game here has packs in sd:/riivolution yet. Press 1 for all games."
-msgstr "아직 sd:/riivolution에 팩이 포함된 게임이 없습니다. 모든 게임을 보려면 1번을 누르세요."
-
 msgid "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 msgstr "게임을 찾을 수 없음 (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 
@@ -201,9 +198,6 @@ msgstr "켬: {1}"
 msgid "No mods for this game."
 msgstr "이 게임에는 MOD가 없습니다."
 
-msgid "No mods on the SD card. Put Riivolution XML in sd:/riivolution."
-msgstr "SD 카드에 MOD는 없습니다. Riivolution XML 파일을 sd:/riivolution 경로에 넣으세요."
-
 msgid "1 mod pack for this game. Press A to turn it on."
 msgstr "이 게임용 MOD 팩이 1개 있습니다. A를 눌러 활성화하세요."
 
@@ -215,9 +209,6 @@ msgstr "SD 카드에 MOD 없음"
 
 msgid "No mods for this game"
 msgstr "이 게임에는 모드가 없음"
-
-msgid "Put Riivolution XML in sd:/riivolution"
-msgstr "Riivolution XML 파일을 sd:/riivolution에 넣기"
 
 msgid "1 XML file is for another game"
 msgstr "1 XML 파일은 다른 게임용"
@@ -453,6 +444,30 @@ msgstr "없는 커버 다운로드"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "홈으로 돌아가면 없는 커버를 다운로드합니다."
 
+msgid "Download all 3D covers"
+msgstr "모든 3D 커버 다운로드"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "모든 게임의 3D 커버를 다운로드합니다."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "3D 커버 보기를 넘길 때까지 기다리지 않고, 모든 게임의 3D 커버를 지금 GameTDB에서 다운로드합니다. GameTDB에 3D 커버가 없는 게임은 그대로입니다."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "홈으로 돌아가면 모든 게임의 3D 커버를 다운로드합니다."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "3D 커버 받는 중: {1}/{2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "GameTDB에 있는 모든 게임의 3D 커버를 다운로드했습니다."
+
+msgid "3D covers stopped: the SD card could not save one. Check that it has free space."
+msgstr "3D 커버를 멈췄습니다: SD 카드에 저장할 수 없었습니다. 남은 공간을 확인하세요."
+
+msgid "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later."
+msgstr "3D 커버 {1}개를 다운로드했습니다. {2}개는 응답이 없었습니다. 나중에 모든 3D 커버 다운로드를 다시 누르세요."
+
 msgid "Update"
 msgstr "업데이트"
 
@@ -476,9 +491,6 @@ msgstr "다시 게임을 찾아보기"
 
 msgid "Rescan"
 msgstr "재검색"
-
-msgid "Leave RiftWii"
-msgstr "RiftWii 나가기"
 
 msgid "Exit"
 msgstr "나가기"
@@ -1341,14 +1353,14 @@ msgstr "전송하거나 저장할 수 없음: {1}"
 msgid "Send this link to whoever is helping you, or scan the code with a phone:"
 msgstr "도움을 주고 있는 분께 이 링크를 보내거나, 휴대폰으로 코드 스캔:"
 
-msgid "The report was too big, so only its start was kept."
-msgstr "보고서가 너무 커서 앞부분만 남겼습니다."
+msgid "The report was too big, so parts of it were left out."
+msgstr "보고서가 너무 커서 일부를 뺐습니다."
 
 msgid "Report sent"
 msgstr "보고서 보내기"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it."
-msgstr "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 paste.rs(접속 불가 시 dpaste.com)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다."
+msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it."
+msgstr "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(접속 불가 시 paste.rs)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다."
 
 msgid "RiftWii crashed last time"
 msgstr "지난번에 RiftWii가 충돌했음"
@@ -1541,6 +1553,54 @@ msgstr "끔: 이 게임에서는 Wii 리모컨이 절대 진동하지 않습니�
 
 msgid "Off: no sound from the Wii Remotes' speakers in this game."
 msgstr "끔: 이 게임에서는 Wii 리모컨 스피커에서 소리가 나지 않습니다."
+
+msgid "Controllers act as"
+msgstr "컨트롤러 역할"
+
+msgid "Classic"
+msgstr "클래식"
+
+msgid "Controls from a pack: 'Controllers act as' is off."
+msgstr "팩이 자체 조작을 사용하므로 '컨트롤러 역할'은 꺼집니다."
+
+msgid "Pack not checked: 'Controllers act as' is off."
+msgstr "팩을 확인할 수 없어 '컨트롤러 역할'은 꺼집니다."
+
+msgid "Sideways"
+msgstr "가로"
+
+msgid "Pointing"
+msgstr "포인팅"
+
+msgid "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one."
+msgstr "각 게임큐브 컨트롤러가 클래식 컨트롤러로 작동합니다(포트 1은 Wii 리모컨 1 등). 지원하는 게임용입니다."
+
+msgid "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it."
+msgstr "기본: 켜진 팩이 {1}을(를) 요청하므로 게임큐브 컨트롤러가 그렇게 작동합니다. 바꾸려면 다른 선택지를 고르세요."
+
+msgid "A code build doesn't use it."
+msgstr "코드 빌드에서는 사용되지 않습니다."
+
+msgid "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only."
+msgstr "기본: 켜진 팩이 Wii 컨트롤러를 요청하지 않으면 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. 다른 선택지에서는 Wii 컨트롤러로 작동합니다. 지금은 게임큐브 컨트롤러 전용입니다."
+
+msgid "Wii Remote + Nunchuk"
+msgstr "Wii 리모컨 + 눈차크"
+
+msgid "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer."
+msgstr "각 게임큐브 컨트롤러가 눈차크를 연결한 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). X로 흔들기, C스틱으로 포인터 이동."
+
+msgid "Sideways Wii Remote"
+msgstr "가로로 든 Wii 리모컨"
+
+msgid "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it."
+msgstr "각 게임큐브 컨트롤러가 가로로 든 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). A는 2, B는 1, 컨트롤 스틱은 십자 버튼, C 스틱으로 기울이거나 포인터를 움직이고, L을 누를 때마다 포인터를 표시하거나 숨기며, R로 흔듭니다."
+
+msgid "Pointing Wii Remote"
+msgstr "화면을 가리키는 Wii 리모컨"
+
+msgid "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it."
+msgstr "각 게임큐브 컨트롤러가 화면을 가리키는 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). 컨트롤 스틱으로 포인터를 움직이고, X는 1, Y는 2, C 스틱으로 기울이고 R로 흔듭니다."
 
 msgid "For a game from another region (an import): the game sees its own region's country names where it looks for the console's."
 msgstr "타 지역 게임(수입판)의 경우: 해당 게임은 콘솔의 지역 정보를 확인해야 할 위치에서 자사 지역의 국가명을 인식합니다."
@@ -3669,6 +3729,9 @@ msgstr "이 게임에서 Wii 리모컨 진동을 켭니다."
 msgid "Sound from the Wii Remotes' speakers."
 msgstr "Wii 리모컨 스피커의 소리입니다."
 
+msgid "GameCube controllers as a Wii controller in this game."
+msgstr "이 게임에서 게임큐브 컨트롤러를 Wii 컨트롤러로 씁니다."
+
 msgid "Country names for a game from another region."
 msgstr "다른 지역 게임의 국가 이름입니다."
 
@@ -3726,23 +3789,11 @@ msgstr "이 게임의 옵션을 설정 값으로 되돌립니다."
 msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
 msgstr "대부분 필요 없는 옵션을 표시합니다: cIOS, 지역 수정, 읽기 속도. 바꾼 옵션은 항상 표시됩니다."
 
-msgid "Settings show each value and what it does"
-msgstr "설정에 값과 설명 표시"
+msgid "GameCube controllers play Wii games"
+msgstr "게임큐브 컨트롤러로 Wii 게임 플레이"
 
-msgid "Search all settings"
-msgstr "모든 설정 검색"
-
-msgid "Get more mods and Get a save"
-msgstr "모드 더 받기와 세이브 받기"
-
-msgid "Miis in Manage emulated NAND"
-msgstr "가상 NAND 관리에서 Mii 관리"
-
-msgid "F-Zero GX and the Zelda disc start"
-msgstr "F-Zero GX와 젤다 디스크 실행"
-
-msgid "LEGO games get the adapter back"
-msgstr "LEGO 게임에서 어댑터 다시 사용"
+msgid "Options > Controllers act as"
+msgstr "옵션 > 컨트롤러 역할"
 
 msgid "Channel background"
 msgstr "채널 배경"
@@ -4158,6 +4209,36 @@ msgstr "{1} 데이터를 읽지 못했습니다."
 msgid "RiftWii could not read this partition as FAT32, NTFS or WBFS."
 msgstr "RiftWii가 이 파티션을 FAT32, NTFS 또는 WBFS로 읽지 못했습니다."
 
+msgid "This pack can't save to the SD card"
+msgstr "이 팩은 SD 카드에 저장할 수 없습니다"
+
+msgid "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe."
+msgstr "Pulsar 팩처럼 SD 카드에 파일을 보관하는 모드는 이번에 설정, 고스트, 순위표를 읽거나 저장할 수 없습니다. SD 카드에 있는 파일은 그대로 남습니다."
+
+msgid "RiftWii couldn't connect the pack's program to the SD card."
+msgstr "RiftWii가 팩의 프로그램을 SD 카드에 연결하지 못했습니다."
+
+msgid "The selected code mod uses the SD card directly."
+msgstr "선택한 코드 모드는 SD 카드를 직접 사용합니다."
+
+msgid "RiftWii couldn't open the SD card for the game."
+msgstr "RiftWii가 게임에 사용할 SD 카드를 열지 못했습니다."
+
+msgid "RiftWii couldn't find the SD card's main folder."
+msgstr "RiftWii가 SD 카드의 최상위 폴더를 찾지 못했습니다."
+
+msgid "RiftWii couldn't find how this game opens files."
+msgstr "RiftWii가 이 게임에서 파일을 여는 방법을 찾지 못했습니다."
+
+msgid "The game is missing some functions needed for SD card access."
+msgstr "게임에 SD 카드 접근에 필요한 기능이 일부 없습니다."
+
+msgid "RiftWii couldn't connect one of the game's file functions to the SD card."
+msgstr "RiftWii가 게임의 파일 기능 중 하나를 SD 카드에 연결하지 못했습니다."
+
+msgid "A test switch turned off SD card access for packs."
+msgstr "테스트 설정으로 팩의 SD 카드 접근이 꺼졌습니다."
+
 msgid "Memory card could not be read"
 msgstr "메모리 카드를 읽을 수 없습니다"
 
@@ -4481,6 +4562,9 @@ msgstr "이 링크에서 이 게임의 실행 상태를 보고할 수 있습니�
 
 msgid "Report"
 msgstr "보고"
+
+msgid "{1}: {2}"
+msgstr "{1}: {2}"
 
 msgid "Wii saves"
 msgstr "Wii 세이브"
@@ -5558,3 +5642,63 @@ msgstr "레이아웃과 순서"
 
 msgid "Home order: {1}"
 msgstr "홈 정렬 순서: {1}"
+
+msgid "Play time {1}"
+msgstr "플레이 시간 {1}"
+
+msgid "Play time not recorded"
+msgstr "플레이 시간이 기록되지 않음"
+
+msgid "{1} h {2} min"
+msgstr "{1}시간 {2}분"
+
+msgid "{1} min"
+msgstr "{1}분"
+
+msgid "under 1 min"
+msgstr "1분 미만"
+
+msgid "A game couldn't use its memory card"
+msgstr "메모리 카드를 사용하지 못한 게임이 있습니다"
+
+msgid "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed."
+msgstr "지난번 {1} 플레이 중 RiftWii가 메모리 카드를 연결하지 못해 불러오거나 저장할 수 없었습니다. 카드의 세이브는 그대로 있습니다. 문제를 해결할 수 있도록 설정 > 도움말에서 신고해 주세요."
+
+msgid "This game can't use its memory card yet"
+msgstr "이 게임은 아직 메모리 카드를 사용할 수 없습니다"
+
+msgid "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe."
+msgstr "지난번 RiftWii가 {1}에 메모리 카드를 연결하지 못해 게임에서 저장할 수 없었습니다. 기존 세이브는 그대로 있습니다."
+
+msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
+msgstr "지난번에 SD 카드의 메모리 카드로 플레이할 때 RiftWii가 카드를 연결하지 못했습니다. 세이브는 그대로 있습니다. 문제를 신고해 주세요."
+
+msgid "Pack folder"
+msgstr "팩 폴더"
+
+msgid "Use default folders"
+msgstr "기본 폴더 사용"
+
+msgid "Where to look for Riivolution XML files first."
+msgstr "Riivolution XML 파일을 먼저 찾을 위치입니다."
+
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "기존 폴더 다음에 팩을 읽을 SD 또는 USB 폴더를 하나 더 고르세요. 선택 사항과 세이브는 SD에 남습니다."
+
+msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
+msgstr "Riivolution XML 파일이 있는 폴더를 열고 이 폴더 사용을 고르세요."
+
+msgid "Packs are read again when you leave Settings."
+msgstr "설정을 나가면 팩을 다시 읽습니다."
+
+msgid "No mod packs found. Choose a pack folder in Settings > Drives."
+msgstr "모드 팩을 찾지 못했습니다. 설정 > 드라이브에서 팩 폴더를 고르세요."
+
+msgid "No game here has mod packs yet. Press 1 for all games."
+msgstr "아직 모드 팩이 있는 게임이 없습니다. 1로 모든 게임을 보세요."
+
+msgid "Choose a pack folder in Settings > Drives."
+msgstr "설정 > 드라이브에서 팩 폴더를 고르세요."
+
+msgid "That folder's name cannot be saved. Choose a shorter, plain folder name."
+msgstr "폴더 이름을 저장할 수 없습니다. 더 짧고 간단한 이름을 고르세요."

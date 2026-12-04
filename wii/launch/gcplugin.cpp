@@ -33,6 +33,7 @@
 #include "memlimits.hpp"
 #include "netsock.hpp"
 #include "plugins.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/gcbackup.hpp"
 #include "riftwii/gccard.hpp"
 #include "riftwii/gcrequest.hpp"
@@ -285,6 +286,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     request.card_path = image.card_path.empty() ? nullptr : image.card_path.c_str();
     std::vector<rwp_fragment> card_fragments;
     if (!image.external_card.empty()) {
+        if (!try_reserve(card_fragments, image.card_fragments.size())) {
+            error = mem::LaunchOutOfMemoryMessage();
+            return false;
+        }
         request.external_card = image.external_card.data();
         request.external_card_bytes = static_cast<std::uint32_t>(image.external_card.size());
         request.card_on_usb = GcImageOnUsb(image.external_card_path) ? 1 : 0;

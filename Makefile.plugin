@@ -66,7 +66,8 @@ ctgpr_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
 # the hash lists): the string hash and the bucket-count policy.
 ctgpr_LIBSTDCXX := hash_bytes.o hashtable_c++0x.o
 
-# The in-game pad code's six builds (docs/PLUGINS.md, "The pads plugin"):
+# The in-game pad code's fourteen builds (docs/PLUGINS.md, "The pads plugin":
+# six plain ones and eight with the Wii controller stand-ins):
 # plain C and the builds by .incbin (plugins/pads/padsblobs.S), from
 # Makefile.runtime's folder like the gamecube plugin's blobs.
 
@@ -155,11 +156,11 @@ $(OUT)/$(1)/common/%.o: plugins/common/%.cpp include/riftwii/plugin_api.h Makefi
 	@mkdir -p $$(dir $$@)
 	$$(CXX) $$(CXXFLAGS) -MMD -MP -c -o $$@ $$<
 
-$(OUT)/$(1)/ext/%.o: %.cpp
+$(OUT)/$(1)/ext/%.o: %.cpp Makefile.plugin
 	@mkdir -p $$(dir $$@)
 	$$(CXX) $$(CXXFLAGS) $$($(1)_CXXFLAGS) -MMD -MP -c -o $$@ $$<
 
-$(OUT)/$(1)/ext/%.o: %.c
+$(OUT)/$(1)/ext/%.o: %.c Makefile.plugin
 	@mkdir -p $$(dir $$@)
 	$$(CC) $$(CFLAGS) -Iruntime -MMD -MP -c -o $$@ $$<
 

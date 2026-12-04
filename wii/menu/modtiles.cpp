@@ -84,6 +84,14 @@ bool CreateProfile(const FrontendState& state, const std::string& name, const st
             return false;
         case ProfileList::AddResult::BadGame: error = tr("This game has no ID to keep its tile under."); return false;
     }
+    // A removed tile's play time that could not be forgotten then (an SD card
+    // that failed to save or read) is cleared before its key is used again,
+    // so the new tile never starts with it.
+    if (!ForgetPlays(key)) {
+        Profiles().remove(key);
+        error = tr("Could not save the tiles to the SD card.");
+        return false;
+    }
     // Its choices first: a tile in the list always has its own file.
     const std::string path = std::string(kChoicesDir) + "/" + key + ".txt";
     std::string why;
@@ -155,7 +163,10 @@ bool RemoveProfile(FrontendState& state, std::string& error) {
     if (OwnPictureState(cover) == OwnPicture::Picker) RemovePickedPicture(cover);
     ForgetCover(key);
     if (Settings().favorites.erase(key) != 0) SaveSettings();
-    ForgetPlays(key);
+    // Its play time only once the tile list without it is saved: a failed
+    // removal keeps both. If this part fails, the total stays on the card,
+    // and CreateProfile clears it before a new tile can take the same key.
+    if (!ForgetPlays(key)) logf("Home tiles: %s's play time stays on the card until a tile of that name is made\n", key.c_str());
     ForgetProfilePictures();
     logf("Home tiles: %s removed\n", key.c_str());
     state.profile_key.clear();

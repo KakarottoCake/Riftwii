@@ -35,7 +35,7 @@
  * depending on the DOL's size, is planned separately. */
 #define RIFTWII_HOME_SCAN_STACK_BYTES (256 * 1024)
 #define RIFTWII_MUSIC_STACK_BYTES (32 * 1024)
-/* Three 32 KiB bounce buffers (DI, d2x SD, USB catalog) that need nothing
+/* Two 32 KiB bounce buffers (DI, d2x SD) that need nothing
  * before main. They sit after the scan stack so the stack starts that much
  * lower: a CI build whose .bss was larger than a local one left the line
  * below the stack. */
@@ -50,7 +50,13 @@ extern unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];
 extern unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
 extern unsigned char riftwii_di_bounce[RIFTWII_BOUNCE_BYTES];
 extern unsigned char riftwii_d2xsd_bounce[RIFTWII_BOUNCE_BYTES];
-extern unsigned char riftwii_usbcat_bounce[RIFTWII_BOUNCE_BYTES];
+/* wii/storage/usbcatalog.cpp's drive check (check_d2x_usb_drive): one
+ * sector of any size, the first of the game's drive, read once the menu has
+ * opened the game, never before main. It is defined in mem1tail.c before
+ * the scan stack, so the reverse order puts it after it: at 2611-386 the
+ * test build's driver and scripted input (make TEST=1) plus the DLC work
+ * left the scan stack starting 0x1CC0 bytes above the line. */
+extern unsigned char riftwii_usb_check_bounce[32 * 1024];
 
 #ifdef __cplusplus
 }

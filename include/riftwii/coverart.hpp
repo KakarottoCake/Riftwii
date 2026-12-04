@@ -96,6 +96,14 @@ public:
     // A fresh start (Settings > Look for games again).
     void reset() { *this = CoverDownloads(log_name_, picture_, source_); }
 
+    // Downloads that stopped start again after a pause: the failures in a
+    // row so far are forgiven, so the next one alone doesn't stop them again
+    // (the totals for the summary are kept).
+    void forgive_failures() {
+        no_answer_in_a_row_ = 0;
+        busy_in_a_row_ = 0;
+    }
+
     const std::string& log_name() const { return log_name_; }
 
     unsigned stored() const { return stored_; }

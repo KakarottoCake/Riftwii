@@ -53,11 +53,6 @@ T = {
         "249〜251にd2x cIOSがありません: まだゲームを起動できません",
         "Nenhum cIOS d2x em 249-251: os jogos ainda não podem iniciar",
         "Nessun cIOS d2x in 249-251: i giochi non possono ancora partire"),
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.": (
-        "Ningún juego tiene packs en sd:/riivolution todavía. Pulsa 1 para ver todos.",
-        "sd:/riivolution にパックのあるゲームはまだありません。1ですべてのゲームを表示します。",
-        "Nenhum jogo tem packs em sd:/riivolution ainda. Aperte 1 para ver todos.",
-        "Nessun gioco ha ancora pacchetti in sd:/riivolution. Premi 1 per vederli tutti."),
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)": (
         "No se encontraron juegos (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
         "ゲームが見つかりません (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
@@ -183,11 +178,6 @@ T = {
     "On: {1}": ("Activados: {1}", "オン: {1}", "Ativados: {1}", "Attivi: {1}"),
     "No mods for this game.": ("No hay mods para este juego.", "このゲームのMODはありません。", "Nenhum mod para este jogo.",
                                "Nessuna mod per questo gioco."),
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.": (
-        "No hay mods en la tarjeta SD. Pon los XML de Riivolution en sd:/riivolution.",
-        "SDカードにMODがありません。RiivolutionのXMLを sd:/riivolution に入れてください。",
-        "Nenhum mod no cartão SD. Coloque os XML do Riivolution em sd:/riivolution.",
-        "Nessuna mod sulla scheda SD. Metti gli XML di Riivolution in sd:/riivolution."),
     "1 mod pack for this game. Press A to turn it on.": (
         "1 paquete de mods para este juego. Pulsa A para activarlo.",
         "このゲームのMODパックが1個あります。Aでオンにできます。",
@@ -202,10 +192,6 @@ T = {
                                "Nessuna mod sulla scheda SD"),
     "No mods for this game": ("No hay mods para este juego", "このゲームのMODはありません", "Nenhum mod para este jogo",
                               "Nessuna mod per questo gioco"),
-    "Put Riivolution XML in sd:/riivolution": ("Pon los XML de Riivolution en sd:/riivolution",
-                                               "RiivolutionのXMLを sd:/riivolution に入れてください",
-                                               "Coloque os XML do Riivolution em sd:/riivolution",
-                                               "Metti gli XML di Riivolution in sd:/riivolution"),
     "1 XML file is for another game": (
         "1 archivo XML es de otro juego",
         "1個のXMLは他のゲーム用です",
@@ -401,6 +387,22 @@ T = {
         "ホームに戻ると、足りないカバーをダウンロードします。",
         "As capas que faltam serão baixadas quando você voltar ao Início.",
         "Le copertine mancanti verranno scaricate quando torni alla Home."),
+    "Download all 3D covers": ("Descargar todas las portadas 3D", "すべての3Dパッケージをダウンロード",
+        "Baixar todas as capas 3D", "Scarica tutte le copertine 3D"),
+    "Downloads a 3D cover for every game.": ("Descarga una portada 3D para cada juego.", "すべてのゲームの3Dパッケージをダウンロードします。",
+        "Baixa uma capa 3D para cada jogo.", "Scarica una copertina 3D per ogni gioco."),
+    "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one.": ("Descarga ahora la portada 3D de cada juego desde GameTDB, en vez de mientras recorres la vista de portadas 3D. Un juego sin portada 3D en GameTDB se queda sin ella.", "3Dパッケージ表示をスクロールするのを待たずに、すべてのゲームの3DパッケージをGameTDBから今ダウンロードします。GameTDBに3Dパッケージがないゲームはそのままです。",
+        "Baixa agora a capa 3D de cada jogo do GameTDB, em vez de enquanto você percorre a visualização de capas 3D. Um jogo sem capa 3D no GameTDB fica sem ela.", "Scarica ora da GameTDB la copertina 3D di ogni gioco, invece che mentre scorri la vista delle copertine 3D. Un gioco senza copertina 3D su GameTDB resta senza."),
+    "3D covers for every game will be downloaded when you go back to Home.": ("Las portadas 3D de todos los juegos se descargarán cuando vuelvas a Inicio.", "ホームに戻ると、すべてのゲームの3Dパッケージをダウンロードします。",
+        "As capas 3D de todos os jogos serão baixadas quando você voltar ao Início.", "Le copertine 3D di tutti i giochi verranno scaricate quando torni alla Home."),
+    "Getting 3D covers: {1} of {2}": ("Descargando portadas 3D: {1} de {2}", "3Dパッケージを取得中: {1}/{2}",
+        "Baixando capas 3D: {1} de {2}", "Scaricamento copertine 3D: {1} di {2}"),
+    "3D covers are downloaded for every game GameTDB has one for.": ("Se descargaron las portadas 3D de todos los juegos que tienen una en GameTDB.", "GameTDBにあるすべてのゲームの3Dパッケージをダウンロードしました。",
+        "As capas 3D de todos os jogos que têm uma no GameTDB foram baixadas.", "Sono state scaricate le copertine 3D di tutti i giochi che ne hanno una su GameTDB."),
+    "3D covers stopped: the SD card could not save one. Check that it has free space.": ("Las portadas 3D se detuvieron: la tarjeta SD no pudo guardar una. Comprueba que tenga espacio libre.", "3Dパッケージを止めました: SDカードに保存できませんでした。空き容量を確認してください。",
+        "As capas 3D pararam: o cartão SD não conseguiu salvar uma. Verifique se ele tem espaço livre.", "Copertine 3D interrotte: la scheda SD non è riuscita a salvarne una. Controlla che abbia spazio libero."),
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.": ("{1} portadas 3D descargadas; {2} sin respuesta. Pulsa Descargar todas las portadas 3D más tarde.", "3Dパッケージを{1}件ダウンロードしました。{2}件は応答がありませんでした。あとで「すべての3Dパッケージをダウンロード」をもう一度押してください。",
+        "{1} capas 3D baixadas; {2} sem resposta. Aperte Baixar todas as capas 3D de novo mais tarde.", "{1} copertine 3D scaricate; {2} senza risposta. Premi di nuovo Scarica tutte le copertine 3D più tardi."),
     "Update": ("Actualizar", "更新", "Atualizar", "Aggiorna"),
     "Menu IOS": ("IOS del menú", "メニューのIOS", "IOS do menu", "IOS del menu"),
     "Menu IOS: IOS 58 (no d2x cIOS found)": ("IOS del menú: IOS 58 (no hay cIOS d2x)", "メニューのIOS: IOS 58 (d2x cIOSなし)",
@@ -412,7 +414,6 @@ T = {
     "Resync": ("Resincronizar", "再同期", "Ressincronizar", "Risincronizza"),
     "Look for games again": ("Buscar juegos de nuevo", "ゲームをもう一度探す", "Procurar jogos de novo", "Cerca di nuovo i giochi"),
     "Rescan": ("Buscar", "再検索", "Procurar", "Cerca"),
-    "Leave RiftWii": ("Salir de RiftWii", "RiftWiiを終わる", "Sair do RiftWii", "Esci da RiftWii"),
     "Exit": ("Salir", "終わる", "Sair", "Esci"),
     "Game names follow the language when they are downloaded.": (
         "Los nombres de los juegos siguen el idioma al descargarse.",
@@ -1329,17 +1330,17 @@ T = {
         "手伝ってくれている人にこのリンクを送るか、スマートフォンでコードを読み取ってください:",
         "Envie este link para quem está ajudando você, ou leia o código com um celular:",
         "Invia questo link a chi ti sta aiutando, oppure inquadra il codice con un telefono:"),
-    "The report was too big, so only its start was kept.": (
-        "El informe era demasiado grande y solo se guardó el principio.",
-        "レポートが大きすぎたため、最初の部分だけが保存されました。",
-        "O relatório era grande demais, então só o começo foi mantido.",
-        "La segnalazione era troppo grande, quindi ne è stato tenuto solo l'inizio."),
+    "The report was too big, so parts of it were left out.": (
+        "El informe era demasiado grande, así que se omitieron algunas partes.",
+        "レポートが大きすぎたため、一部を省きました。",
+        "O relatório era grande demais, então algumas partes ficaram de fora.",
+        "La segnalazione era troppo grande, quindi alcune parti sono state omesse."),
     "Report sent": ("Informe enviado", "レポートを送信しました", "Relatório enviado", "Segnalazione inviata"),
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it.": (
-        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a paste.rs, o a dpaste.com si no se puede llegar a paste.rs, donde cualquiera con el enlace puede leerlo.",
-        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。paste.rsに送られ（paste.rsにつながらないときはdpaste.com）、リンクを知っている人なら誰でも読めます。",
-        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o paste.rs, ou para o dpaste.com se o paste.rs não puder ser alcançado, onde qualquer pessoa com o link pode lê-lo.",
-        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su paste.rs, o su dpaste.com se paste.rs non è raggiungibile, dove chiunque abbia il link può leggerla."),
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.": (
+        "Incluye los registros y ajustes de RiftWii, las opciones y packs del juego, y qué consola, IOS y mandos son. Se envía a dpaste.com, o a paste.rs si no se puede llegar a dpaste.com, donde cualquiera con el enlace puede leerlo.",
+        "RiftWiiのログと設定、ゲームの選択とパック、本体・IOS・コントローラーの情報が入っています。dpaste.comに送られ（dpaste.comにつながらないときはpaste.rs）、リンクを知っている人なら誰でも読めます。",
+        "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o paste.rs se o dpaste.com não puder ser alcançado, onde qualquer pessoa com o link pode lê-lo.",
+        "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su paste.rs se dpaste.com non è raggiungibile, dove chiunque abbia il link può leggerla."),
     "RiftWii crashed last time": ("RiftWii se bloqueó la última vez", "前回RiftWiiがクラッシュしました", "O RiftWii travou da última vez", "L'ultima volta RiftWii si è bloccato"),
     "The game crashed last time": ("El juego se bloqueó la última vez", "前回ゲームがクラッシュしました", "O jogo travou da última vez", "L'ultima volta il gioco si è bloccato"),
     "The last launch failed": ("El último inicio falló", "前回の起動に失敗しました", "A última inicialização falhou", "L'ultimo avvio non è riuscito"),
@@ -1569,6 +1570,62 @@ T = {
         "オフ: このゲームではWiiリモコンのスピーカーから音が出ません。",
         "Desligado: sem som dos alto-falantes dos Wii Remotes neste jogo.",
         "Disattivato: nessun suono dagli altoparlanti dei telecomandi Wii in questo gioco."),
+    "Controllers act as": (
+        "Los mandos actúan como",
+        "コントローラーの役割",
+        "Os controles agem como",
+        "I controller fanno da"),
+    "Classic": ("Clásico", "クラシック", "Clássico", "Tradizionale"),
+    "Controls from a pack: 'Controllers act as' is off.": (
+        "Paquete con controles: sin 'Los mandos actúan como'.",
+        "パックが独自の操作を使うため、「コントローラーの役割」はオフです。",
+        "Controles do pacote: sem 'Os controles agem como'.",
+        "Pacchetto con comandi: senza 'I controller fanno da'."),
+    "Pack not checked: 'Controllers act as' is off.": (
+        "Paquete no comprobado: sin 'Los mandos actúan como'.",
+        "パックを確認できないため、「コントローラーの役割」はオフです。",
+        "Pacote não verificado: sem 'Os controles agem como'.",
+        "Pacchetto non letto: senza 'I controller fanno da'."),
+    "Sideways": ("De lado", "横持ち", "De lado", "Di lato"),
+    "Pointing": ("Apuntando", "ポインター", "Apontando", "Puntamento"),
+    "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.": (
+        "Cada mando de GameCube juega como un mando clásico (el puerto 1 como el mando de Wii 1, y así sucesivamente), en los juegos que lo admiten.",
+        "各ゲームキューブコントローラーがクラシックコントローラーとして動きます（ポート1はWiiリモコン1、以下同様）。対応するゲーム用です。",
+        "Cada controle de GameCube joga como um Classic Controller (a porta 1 como o Wii Remote 1 e assim por diante), nos jogos que aceitam um.",
+        "Ogni controller GameCube gioca come un controller tradizionale (la porta 1 come il telecomando Wii 1 e così via), nei giochi che lo supportano."),
+    "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.": (
+        "Predeterminado: un paquete activado pide {1}, así que los mandos de GameCube juegan así. Elige otra opción para cambiarlo.",
+        "標準: 有効なパックが{1}を求めているので、ゲームキューブコントローラーはそのように動きます。変えるにはほかの選択肢を選んでください。",
+        "Padrão: um pacote ativado pede {1}, então os controles de GameCube jogam assim. Escolha outra opção para mudar isso.",
+        "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."),
+    "A code build doesn't use it.": ("Una compilación de código no lo usa.", "コードビルドでは使われません。", "Uma build de código não o usa.",
+        "Una build di codice non lo usa."),
+    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.": (
+        "Predeterminado: los mandos de GameCube solo funcionan en los juegos hechos para ellos, salvo que un paquete activado pida un mando de Wii. Las otras opciones los hacen jugar como uno. Por ahora, esto es solo para mandos de GameCube.",
+        "標準: 有効なパックがWiiのコントローラーを求めない限り、ゲームキューブコントローラーは対応するゲームでのみ使えます。ほかの選択肢では、Wiiのコントローラーとして動きます。今のところ、ゲームキューブコントローラー専用です。",
+        "Padrão: os controles de GameCube só funcionam nos jogos feitos para eles, a menos que um pacote ativado peça um controle de Wii. As outras opções fazem com que joguem como um. Por enquanto, isto é só para controles de GameCube.",
+        "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro, a meno che un pacchetto attivo chieda un controller Wii. Le altre scelte li fanno giocare come uno di questi. Per ora vale solo per i controller GameCube."),
+    "Wii Remote + Nunchuk": ("Mando de Wii + Nunchuk", "Wiiリモコン＋ヌンチャク", "Wii Remote + Nunchuk",
+        "Telecomando Wii + Nunchuk"),
+    "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.": (
+        "Cada mando de GameCube juega como un mando de Wii con Nunchuk (el puerto 1 como el mando de Wii 1, y así sucesivamente): X lo agita, la palanca C mueve el puntero.",
+        "各ゲームキューブコントローラーがヌンチャク付きのWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。Xで振る、Cスティックでポインターを動かします。",
+        "Cada controle de GameCube joga como um Wii Remote com Nunchuk (a porta 1 como o Wii Remote 1 e assim por diante): X o sacode, o C-stick move o ponteiro.",
+        "Ogni controller GameCube gioca come un telecomando Wii con Nunchuk (la porta 1 come il telecomando Wii 1 e così via): X lo scuote, la levetta C muove il puntatore."),
+    "Sideways Wii Remote": ("Mando de Wii de lado", "横持ちWiiリモコン", "Wii Remote na horizontal",
+        "Telecomando Wii in orizzontale"),
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.": (
+        "Cada mando de GameCube juega como un mando de Wii en horizontal (el puerto 1 como el mando de Wii 1, y así sucesivamente): A es 2, B es 1, la palanca de control es su cruceta, la palanca C lo inclina o apunta, un toque de L muestra u oculta el puntero, R lo agita.",
+        "各ゲームキューブコントローラーが横に持ったWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。Aが2、Bが1、コントロールスティックが十字ボタン、Cスティックで傾けるかポインターを動かし、Lを押すたびにポインターを出したり消したりし、Rで振ります。",
+        "Cada controle de GameCube joga como um Wii Remote segurado na horizontal (a porta 1 como o Wii Remote 1 e assim por diante): A é o 2, B é o 1, o control stick é o seu direcional, o C-stick o inclina ou mira, um toque em L mostra ou esconde o ponteiro, R o sacode.",
+        "Ogni controller GameCube gioca come un telecomando Wii tenuto in orizzontale (la porta 1 come il telecomando Wii 1 e così via): A è il 2, B è l'1, la levetta di controllo è la sua croce direzionale, la levetta C lo inclina o mira, un tocco di L mostra o nasconde il puntatore, R lo scuote."),
+    "Pointing Wii Remote": ("Mando de Wii apuntando", "画面に向けたWiiリモコン", "Wii Remote apontado",
+        "Telecomando Wii puntato"),
+    "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.": (
+        "Cada mando de GameCube juega como un mando de Wii apuntando a la pantalla (el puerto 1 como el mando de Wii 1, y así sucesivamente): la palanca de control mueve el puntero, X es 1, Y es 2, la palanca C lo inclina, R lo agita.",
+        "各ゲームキューブコントローラーが画面に向けて持ったWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。コントロールスティックでポインターを動かし、Xが1、Yが2、Cスティックで傾け、Rで振ります。",
+        "Cada controle de GameCube joga como um Wii Remote apontado para a tela (a porta 1 como o Wii Remote 1 e assim por diante): o control stick move o ponteiro, X é o 1, Y é o 2, o C-stick o inclina, R o sacode.",
+        "Ogni controller GameCube gioca come un telecomando Wii puntato verso lo schermo (la porta 1 come il telecomando Wii 1 e così via): la levetta di controllo muove il puntatore, X è l'1, Y è il 2, la levetta C lo inclina, R lo scuote."),
     "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.": (
         "Para un juego de otra región (importado): el juego ve los nombres de país de su región donde busca los de la consola.",
         "ほかの地域のゲーム（輸入版）用: 本体の国名を探す場所で、ゲームは自分の地域の国名を見ます。",
@@ -2486,8 +2543,6 @@ KO = {
         "SD: 카드 없음",
     "No d2x cIOS in 249-251: games cannot boot yet":
         "슬롯 249~251에 d2x cIOS가 설치되어 있지 않음: 아직 게임을 실행할 수 없음",
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.":
-        "아직 sd:/riivolution에 팩이 포함된 게임이 없습니다. 모든 게임을 보려면 1번을 누르세요.",
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
         "게임을 찾을 수 없음 (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
     "No games found (usb:/wbfs, usb:/games)":
@@ -2590,8 +2645,6 @@ KO = {
         "켬: {1}",
     "No mods for this game.":
         "이 게임에는 MOD가 없습니다.",
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.":
-        "SD 카드에 MOD는 없습니다. Riivolution XML 파일을 sd:/riivolution 경로에 넣으세요.",
     "1 mod pack for this game. Press A to turn it on.":
         "이 게임용 MOD 팩이 1개 있습니다. A를 눌러 활성화하세요.",
     "{1} mod packs for this game. Press A to turn them on.":
@@ -2600,8 +2653,6 @@ KO = {
         "SD 카드에 MOD 없음",
     "No mods for this game":
         "이 게임에는 모드가 없음",
-    "Put Riivolution XML in sd:/riivolution":
-        "Riivolution XML 파일을 sd:/riivolution에 넣기",
     "1 XML file is for another game":
         "1 XML 파일은 다른 게임용",
     "{1} XML files are for other games":
@@ -2736,6 +2787,22 @@ KO = {
         "없는 커버 다운로드",
     "Missing covers will be downloaded when you go back to Home.":
         "홈으로 돌아가면 없는 커버를 다운로드합니다.",
+    "Download all 3D covers":
+        "모든 3D 커버 다운로드",
+    "Downloads a 3D cover for every game.":
+        "모든 게임의 3D 커버를 다운로드합니다.",
+    "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one.":
+        "3D 커버 보기를 넘길 때까지 기다리지 않고, 모든 게임의 3D 커버를 지금 GameTDB에서 다운로드합니다. GameTDB에 3D 커버가 없는 게임은 그대로입니다.",
+    "3D covers for every game will be downloaded when you go back to Home.":
+        "홈으로 돌아가면 모든 게임의 3D 커버를 다운로드합니다.",
+    "Getting 3D covers: {1} of {2}":
+        "3D 커버 받는 중: {1}/{2}",
+    "3D covers are downloaded for every game GameTDB has one for.":
+        "GameTDB에 있는 모든 게임의 3D 커버를 다운로드했습니다.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "3D 커버를 멈췄습니다: SD 카드에 저장할 수 없었습니다. 남은 공간을 확인하세요.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "3D 커버 {1}개를 다운로드했습니다. {2}개는 응답이 없었습니다. 나중에 모든 3D 커버 다운로드를 다시 누르세요.",
     "Update":
         "업데이트",
     "Menu IOS":
@@ -2752,8 +2819,6 @@ KO = {
         "다시 게임을 찾아보기",
     "Rescan":
         "재검색",
-    "Leave RiftWii":
-        "RiftWii 나가기",
     "Exit":
         "나가기",
     "Game names follow the language when they are downloaded.":
@@ -3310,12 +3375,12 @@ KO = {
         "전송하거나 저장할 수 없음: {1}",
     "Send this link to whoever is helping you, or scan the code with a phone:":
         "도움을 주고 있는 분께 이 링크를 보내거나, 휴대폰으로 코드 스캔:",
-    "The report was too big, so only its start was kept.":
-        "보고서가 너무 커서 앞부분만 남겼습니다.",
+    "The report was too big, so parts of it were left out.":
+        "보고서가 너무 커서 일부를 뺐습니다.",
     "Report sent":
         "보고서 보내기",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it.":
-        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 paste.rs(접속 불가 시 dpaste.com)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
+        "이곳에는 RiftWii의 로그와 설정, 게임 내 선택 사항 및 팩 정보, 그리고 사용 중인 콘솔, IOS, 컨트롤러 정보가 담겨 있습니다. 이 정보는 dpaste.com(접속 불가 시 paste.rs)로 전송되며, 링크를 가진 사람이라면 누구나 내용을 확인할 수 있습니다.",
     "RiftWii crashed last time":
         "지난번에 RiftWii가 충돌했음",
     "The game crashed last time":
@@ -3442,6 +3507,38 @@ KO = {
         "끔: 이 게임에서는 Wii 리모컨이 절대 진동하지 않습니다.",
     "Off: no sound from the Wii Remotes' speakers in this game.":
         "끔: 이 게임에서는 Wii 리모컨 스피커에서 소리가 나지 않습니다.",
+    "Controllers act as":
+        "컨트롤러 역할",
+    "Classic":
+        "클래식",
+    "Controls from a pack: 'Controllers act as' is off.":
+        "팩이 자체 조작을 사용하므로 '컨트롤러 역할'은 꺼집니다.",
+    "Pack not checked: 'Controllers act as' is off.":
+        "팩을 확인할 수 없어 '컨트롤러 역할'은 꺼집니다.",
+    "Sideways":
+        "가로",
+    "Pointing":
+        "포인팅",
+    "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.":
+        "각 게임큐브 컨트롤러가 클래식 컨트롤러로 작동합니다(포트 1은 Wii 리모컨 1 등). 지원하는 게임용입니다.",
+    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.":
+        "기본: 켜진 팩이 Wii 컨트롤러를 요청하지 않으면 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. 다른 선택지에서는 Wii 컨트롤러로 작동합니다. 지금은 게임큐브 컨트롤러 전용입니다.",
+    "Wii Remote + Nunchuk":
+        "Wii 리모컨 + 눈차크",
+    "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
+        "각 게임큐브 컨트롤러가 눈차크를 연결한 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). X로 흔들기, C스틱으로 포인터 이동.",
+    "Sideways Wii Remote":
+        "가로로 든 Wii 리모컨",
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
+        "각 게임큐브 컨트롤러가 가로로 든 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). A는 2, B는 1, 컨트롤 스틱은 십자 버튼, C 스틱으로 기울이거나 포인터를 움직이고, L을 누를 때마다 포인터를 표시하거나 숨기며, R로 흔듭니다.",
+    "A code build doesn't use it.":
+        "코드 빌드에서는 사용되지 않습니다.",
+    "Pointing Wii Remote":
+        "화면을 가리키는 Wii 리모컨",
+    "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":
+        "각 게임큐브 컨트롤러가 화면을 가리키는 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). 컨트롤 스틱으로 포인터를 움직이고, X는 1, Y는 2, C 스틱으로 기울이고 R로 흔듭니다.",
+    "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.":
+        "기본: 켜진 팩이 {1}을(를) 요청하므로 게임큐브 컨트롤러가 그렇게 작동합니다. 바꾸려면 다른 선택지를 고르세요.",
     "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.":
         "타 지역 게임(수입판)의 경우: 해당 게임은 콘솔의 지역 정보를 확인해야 할 위치에서 자사 지역의 국가명을 인식합니다.",
     "Don't show again":
@@ -4358,8 +4455,6 @@ FR = {
         "SD : aucune carte",
     "No d2x cIOS in 249-251: games cannot boot yet":
         "Aucun cIOS d2x dans 249-251 : les jeux ne peuvent pas encore démarrer",
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.":
-        "Aucun jeu ici n'a de pack dans sd:/riivolution. Appuyez sur 1 pour voir tous les jeux.",
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
         "Aucun jeu trouvé (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
     "No games found (usb:/wbfs, usb:/games)":
@@ -4462,8 +4557,6 @@ FR = {
         "Activé : {1}",
     "No mods for this game.":
         "Aucun mod pour ce jeu.",
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.":
-        "Aucun mod sur la carte SD. Placez le fichier XML Riivolution dans sd:/riivolution.",
     "1 mod pack for this game. Press A to turn it on.":
         "1 pack de mod pour ce jeu. Appuyez sur A pour l'activer.",
     "{1} mod packs for this game. Press A to turn them on.":
@@ -4472,8 +4565,6 @@ FR = {
         "Aucun mod sur la carte SD",
     "No mods for this game":
         "Aucun mod pour ce jeu",
-    "Put Riivolution XML in sd:/riivolution":
-        "Placez le fichier XML Riivolution dans sd:/riivolution",
     "1 XML file is for another game":
         "1 fichier XML est destiné à un autre jeu",
     "{1} XML files are for other games":
@@ -4608,6 +4699,22 @@ FR = {
         "Télécharger les jaquettes manquantes",
     "Missing covers will be downloaded when you go back to Home.":
         "Les jaquettes manquantes seront téléchargées au retour à l'accueil.",
+    "Download all 3D covers":
+        "Télécharger toutes les jaquettes 3D",
+    "Downloads a 3D cover for every game.":
+        "Télécharge une jaquette 3D pour chaque jeu.",
+    "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one.":
+        "Télécharge maintenant la jaquette 3D de chaque jeu depuis GameTDB, au lieu de le faire pendant que vous parcourez la vue des jaquettes 3D. Un jeu sans jaquette 3D sur GameTDB reste sans.",
+    "3D covers for every game will be downloaded when you go back to Home.":
+        "Les jaquettes 3D de tous les jeux seront téléchargées au retour à l'accueil.",
+    "Getting 3D covers: {1} of {2}":
+        "Téléchargement des jaquettes 3D : {1} sur {2}",
+    "3D covers are downloaded for every game GameTDB has one for.":
+        "Les jaquettes 3D de tous les jeux qui en ont une sur GameTDB sont téléchargées.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "Jaquettes 3D arrêtées : la carte SD n'a pas pu en enregistrer une. Vérifiez qu'elle a de l'espace libre.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "{1} jaquettes 3D téléchargées ; {2} sans réponse. Appuyez de nouveau sur Télécharger toutes les jaquettes 3D plus tard.",
     "Update":
         "Mettre à jour",
     "Menu IOS":
@@ -4624,8 +4731,6 @@ FR = {
         "Rechercher à nouveau les jeux",
     "Rescan":
         "Réanalyser",
-    "Leave RiftWii":
-        "Quitter RiftWii",
     "Exit":
         "Quitter",
     "Game names follow the language when they are downloaded.":
@@ -5182,12 +5287,12 @@ FR = {
         "Impossible d'envoyer ou de sauvegarder le rapport : {1}",
     "Send this link to whoever is helping you, or scan the code with a phone:":
         "Transmettez ce lien à votre assistant ou scannez ce QR code :",
-    "The report was too big, so only its start was kept.":
-        "Rapport trop volumineux : seul le début a été conservé.",
+    "The report was too big, so parts of it were left out.":
+        "Rapport trop volumineux : certaines parties ont été omises.",
     "Report sent":
         "Rapport envoyé",
-    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it.":
-        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur paste.rs ou dpaste.com pour être partagé via le lien.",
+    "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.":
+        "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com ou paste.rs pour être partagé via le lien.",
     "RiftWii crashed last time":
         "RiftWii a planté la dernière fois",
     "The game crashed last time":
@@ -5314,6 +5419,38 @@ FR = {
         "Désactivé : désactive totalement les vibrations de la Télécommande Wii sur ce jeu.",
     "Off: no sound from the Wii Remotes' speakers in this game.":
         "Désactivé : coupe le haut-parleur intégré des Télécommandes Wii pour ce jeu.",
+    "Controllers act as":
+        "Les manettes jouent comme",
+    "Classic":
+        "Classique",
+    "Controls from a pack: 'Controllers act as' is off.":
+        "Contrôles du pack : sans 'Les manettes jouent comme'.",
+    "Pack not checked: 'Controllers act as' is off.":
+        "Pack non vérifié : sans 'Les manettes jouent comme'.",
+    "Sideways":
+        "À l'horizontale",
+    "Pointing":
+        "Pointage",
+    "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.":
+        "Chaque manette GameCube joue comme une manette Classic (le port 1 comme la Télécommande Wii 1, et ainsi de suite), dans les jeux qui l'acceptent.",
+    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.":
+        "Par défaut : les manettes GameCube ne fonctionnent que dans les jeux faits pour elles, sauf si un pack activé demande une manette Wii. Les autres choix les font jouer comme une manette Wii. Pour l'instant, ceci ne concerne que les manettes GameCube.",
+    "Wii Remote + Nunchuk":
+        "Télécommande Wii + Nunchuk",
+    "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
+        "Chaque manette GameCube joue comme une Télécommande Wii avec un Nunchuk (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : X la secoue, le stick C déplace le pointeur.",
+    "Sideways Wii Remote":
+        "Télécommande Wii à l'horizontale",
+    "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
+        "Chaque manette GameCube joue comme une Télécommande Wii tenue à l'horizontale (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : A est le 2, B est le 1, le stick de contrôle est sa croix directionnelle, le stick C l'incline ou vise, un appui sur L affiche ou masque le pointeur, R la secoue.",
+    "A code build doesn't use it.":
+        "Une build de code ne l'utilise pas.",
+    "Pointing Wii Remote":
+        "Télécommande Wii pointée",
+    "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":
+        "Chaque manette GameCube joue comme une Télécommande Wii pointée vers l'écran (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : le stick de contrôle déplace le pointeur, X est le 1, Y est le 2, le stick C l'incline, R la secoue.",
+    "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.":
+        "Par défaut : un pack activé demande {1}, donc les manettes GameCube jouent ainsi. Choisissez une autre option pour changer cela.",
     "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.":
         "Pour les jeux importés d'une autre région : transmet au jeu les identifiants de pays correspondant à sa zone d'origine.",
     "Don't show again":
@@ -7327,6 +7464,7 @@ T.update({
     'Makes this game use 4:3 or widescreen.': ('Hace que este juego use 4:3 o pantalla panorámica.', 'このゲームを4:3かワイドにします。', 'Faz este jogo usar 4:3 ou tela panorâmica.', 'Fa usare a questo gioco il 4:3 o il panoramico.'),
     'Lets the Wii Remotes rumble in this game.': ('Deja vibrar los mandos de Wii en este juego.', 'このゲームでWiiリモコンを振動させます。', 'Deixa os Wii Remotes vibrarem neste jogo.', 'Fa vibrare i telecomandi Wii in questo gioco.'),
     "Sound from the Wii Remotes' speakers.": ('Sonido de los altavoces de los mandos de Wii.', 'Wiiリモコンのスピーカーの音です。', 'Som dos alto-falantes dos Wii Remotes.', 'Suono dagli altoparlanti dei telecomandi Wii.'),
+    'GameCube controllers as a Wii controller in this game.': ('Los mandos de GameCube como un mando de Wii en este juego.', 'このゲームでゲームキューブコントローラーをWiiのコントローラーとして使います。', 'Os controles de GameCube como um controle de Wii neste jogo.', 'I controller GameCube come un controller Wii in questo gioco.'),
     'Country names for a game from another region.': ('Nombres de países para un juego de otra región.', 'ほかの地域のゲームの国名です。', 'Nomes de países para um jogo de outra região.', "Nomi dei paesi per un gioco di un'altra regione."),
     'The language this game is told to use.': ('El idioma que se indica a este juego.', 'このゲームに伝える言語です。', 'O idioma informado a este jogo.', 'La lingua comunicata a questo gioco.'),
     'The system software this game runs under.': ('El software de sistema con el que funciona este juego.', 'このゲームを動かすシステムソフトです。', 'O software de sistema em que este jogo roda.', 'Il software di sistema con cui gira questo gioco.'),
@@ -7353,6 +7491,7 @@ KO.update({
     'Makes this game use 4:3 or widescreen.': '이 게임을 4:3 또는 와이드로 표시합니다.',
     'Lets the Wii Remotes rumble in this game.': '이 게임에서 Wii 리모컨 진동을 켭니다.',
     "Sound from the Wii Remotes' speakers.": 'Wii 리모컨 스피커의 소리입니다.',
+    'GameCube controllers as a Wii controller in this game.': '이 게임에서 게임큐브 컨트롤러를 Wii 컨트롤러로 씁니다.',
     'Country names for a game from another region.': '다른 지역 게임의 국가 이름입니다.',
     'The language this game is told to use.': '이 게임에 알려 주는 언어입니다.',
     'The system software this game runs under.': '이 게임이 실행되는 시스템 소프트웨어입니다.',
@@ -7379,6 +7518,7 @@ FR.update({
     'Makes this game use 4:3 or widescreen.': 'Fait passer ce jeu en 4:3 ou en écran large.',
     'Lets the Wii Remotes rumble in this game.': 'Fait vibrer les Wiimotes dans ce jeu.',
     "Sound from the Wii Remotes' speakers.": 'Le son des haut-parleurs des Wiimotes.',
+    'GameCube controllers as a Wii controller in this game.': 'Les manettes GameCube comme une manette Wii dans ce jeu.',
     'Country names for a game from another region.': "Les noms de pays pour un jeu d'une autre région.",
     'The language this game is told to use.': 'La langue indiquée à ce jeu.',
     'The system software this game runs under.': 'Le logiciel système sous lequel tourne ce jeu.',
@@ -7400,30 +7540,18 @@ FR.update({
     'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': "Affiche les options dont presque personne n'a besoin : le cIOS, les corrections de région et la vitesse de chargement. Celles que vous avez changées restent affichées.",
 })
 
-# What's new in 2611-268.
+# What's new in 2611-361.
 T.update({
-    'Settings show each value and what it does': ('Ajustes muestra cada valor y qué hace', '設定で値と内容がわかるように', 'Configurações mostram cada valor e o que faz', 'Le impostazioni mostrano valore e funzione'),
-    'Search all settings': ('Buscar en todos los ajustes', '設定を検索', 'Buscar em todas as configurações', 'Cerca in tutte le impostazioni'),
-    'Get more mods and Get a save': ('Obtener más mods y Obtener una partida', 'MODとセーブデータをダウンロード', 'Obter mais mods e Obter um save', 'Altre mod e Scarica un salvataggio'),
-    'Miis in Manage emulated NAND': ('Miis en Gestionar NAND emulada', '仮想NANDの管理でMiiを管理', 'Miis em Gerenciar NAND emulada', 'Mii in Gestisci NAND emulata'),
-    'F-Zero GX and the Zelda disc start': ('F-Zero GX y el disco de Zelda arrancan', 'F-Zero GXとゼルダのディスクが起動', 'F-Zero GX e o disco de Zelda iniciam', 'F-Zero GX e il disco di Zelda partono'),
-    'LEGO games get the adapter back': ('Los juegos LEGO recuperan el adaptador', 'LEGOゲームでアダプターが使える', 'Jogos LEGO voltam a usar o adaptador', "I giochi LEGO riavranno l'adattatore"),
+    'GameCube controllers play Wii games': ('Los mandos de GameCube juegan a juegos de Wii', 'ゲームキューブコントローラでWiiのゲームを遊べる', 'Controles de GameCube jogam jogos de Wii', 'I controller GameCube giocano ai giochi Wii'),
+    'Options > Controllers act as': ('Opciones > Los mandos actúan como', 'オプション > コントローラーの役割', 'Opções > Os controles agem como', 'Opzioni > I controller fanno da'),
 })
 KO.update({
-    'Settings show each value and what it does': '설정에 값과 설명 표시',
-    'Search all settings': '모든 설정 검색',
-    'Get more mods and Get a save': '모드 더 받기와 세이브 받기',
-    'Miis in Manage emulated NAND': '가상 NAND 관리에서 Mii 관리',
-    'F-Zero GX and the Zelda disc start': 'F-Zero GX와 젤다 디스크 실행',
-    'LEGO games get the adapter back': 'LEGO 게임에서 어댑터 다시 사용',
+    'GameCube controllers play Wii games': '게임큐브 컨트롤러로 Wii 게임 플레이',
+    'Options > Controllers act as': '옵션 > 컨트롤러 역할',
 })
 FR.update({
-    'Settings show each value and what it does': 'Les réglages montrent leur valeur et leur rôle',
-    'Search all settings': 'Rechercher dans tous les réglages',
-    'Get more mods and Get a save': 'Obtenir des mods et une sauvegarde',
-    'Miis in Manage emulated NAND': 'Les Mii dans Gérer la NAND émulée',
-    'F-Zero GX and the Zelda disc start': 'F-Zero GX et le disque Zelda démarrent',
-    'LEGO games get the adapter back': "Les jeux LEGO retrouvent l'adaptateur",
+    'GameCube controllers play Wii games': 'Les manettes GameCube jouent aux jeux Wii',
+    'Options > Controllers act as': 'Options > Les manettes jouent comme',
 })
 
 def escape(s):
@@ -8294,6 +8422,85 @@ FR.update({
 })
 
 
+# A pack's own files on the SD card are unavailable for this launch.
+T.update({
+    "This pack can't save to the SD card": (
+        "El pack no puede guardar en la SD",
+        "このパックはSDカードに保存できません",
+        "O pacote não pode salvar no cartão SD",
+        "Il pacchetto non può salvare sulla SD"),
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": (
+        "Los mods que usan la tarjeta SD, como los packs de Pulsar, no podrán leer ni guardar sus ajustes, fantasmas ni clasificaciones esta vez. Tus archivos de la tarjeta SD están a salvo.",
+        "Pulsarパックなど、SDカードを使うMODは、今回は設定、ゴースト、ランキングを読み込んだり保存したりできません。SDカードにあるファイルはそのままです。",
+        "Mods que usam o cartão SD, como os pacotes Pulsar, não vão ler nem salvar suas configurações, fantasmas ou rankings desta vez. Seus arquivos no cartão SD estão seguros.",
+        "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."),
+    "RiftWii couldn't connect the pack's program to the SD card.": (
+        "RiftWii no pudo conectar el programa del pack a la tarjeta SD.",
+        "RiftWiiはパックのプログラムからSDカードを使えるようにできませんでした。",
+        "O RiftWii não conseguiu conectar o programa do pacote ao cartão SD.",
+        "RiftWii non è riuscito a collegare il programma del pacchetto alla scheda SD."),
+    "The selected code mod uses the SD card directly.": (
+        "El mod de códigos seleccionado usa la tarjeta SD directamente.",
+        "選んだコードMODはSDカードを直接使います。",
+        "O mod de códigos selecionado usa o cartão SD diretamente.",
+        "La mod di codici selezionata usa direttamente la scheda SD."),
+    "RiftWii couldn't open the SD card for the game.": (
+        "RiftWii no pudo abrir la tarjeta SD para el juego.",
+        "RiftWiiはゲーム用にSDカードを開けませんでした。",
+        "O RiftWii não conseguiu abrir o cartão SD para o jogo.",
+        "RiftWii non è riuscito ad aprire la scheda SD per il gioco."),
+    "RiftWii couldn't find the SD card's main folder.": (
+        "RiftWii no encontró la carpeta principal de la tarjeta SD.",
+        "RiftWiiはSDカードの一番上のフォルダを見つけられませんでした。",
+        "O RiftWii não encontrou a pasta principal do cartão SD.",
+        "RiftWii non ha trovato la cartella principale della scheda SD."),
+    "RiftWii couldn't find how this game opens files.": (
+        "RiftWii no pudo identificar cómo abre archivos este juego.",
+        "RiftWiiはこのゲームがファイルを開く方法を見つけられませんでした。",
+        "O RiftWii não descobriu como este jogo abre arquivos.",
+        "RiftWii non è riuscito a capire come questo gioco apre i file."),
+    "The game is missing some functions needed for SD card access.": (
+        "Al juego le faltan funciones necesarias para acceder a la tarjeta SD.",
+        "このゲームにはSDカードを使うための機能が一部ありません。",
+        "Faltam no jogo algumas funções necessárias para acessar o cartão SD.",
+        "Al gioco mancano alcune funzioni per accedere alla scheda SD."),
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": (
+        "RiftWii no pudo conectar una función de archivos del juego a la tarjeta SD.",
+        "RiftWiiはゲームのファイル機能の一部をSDカードにつなげませんでした。",
+        "O RiftWii não conseguiu conectar uma função de arquivos do jogo ao cartão SD.",
+        "RiftWii non è riuscito a collegare una funzione del gioco per i file alla scheda SD."),
+    "A test switch turned off SD card access for packs.": (
+        "Una opción de prueba desactivó el acceso de los packs a la tarjeta SD.",
+        "テスト設定でパックからのSDカードへのアクセスを止めました。",
+        "Uma opção de teste desativou o acesso dos pacotes ao cartão SD.",
+        "Un'opzione di prova ha disattivato l'accesso dei pacchetti alla scheda SD."),
+})
+KO.update({
+    "This pack can't save to the SD card": "이 팩은 SD 카드에 저장할 수 없습니다",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Pulsar 팩처럼 SD 카드에 파일을 보관하는 모드는 이번에 설정, 고스트, 순위표를 읽거나 저장할 수 없습니다. SD 카드에 있는 파일은 그대로 남습니다.",
+    "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii가 팩의 프로그램을 SD 카드에 연결하지 못했습니다.",
+    "The selected code mod uses the SD card directly.": "선택한 코드 모드는 SD 카드를 직접 사용합니다.",
+    "RiftWii couldn't open the SD card for the game.": "RiftWii가 게임에 사용할 SD 카드를 열지 못했습니다.",
+    "RiftWii couldn't find the SD card's main folder.": "RiftWii가 SD 카드의 최상위 폴더를 찾지 못했습니다.",
+    "RiftWii couldn't find how this game opens files.": "RiftWii가 이 게임에서 파일을 여는 방법을 찾지 못했습니다.",
+    "The game is missing some functions needed for SD card access.": "게임에 SD 카드 접근에 필요한 기능이 일부 없습니다.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": "RiftWii가 게임의 파일 기능 중 하나를 SD 카드에 연결하지 못했습니다.",
+    "A test switch turned off SD card access for packs.": "테스트 설정으로 팩의 SD 카드 접근이 꺼졌습니다.",
+})
+FR.update({
+    "This pack can't save to the SD card": "Le pack ne peut pas écrire sur la carte SD",
+    "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.": "Les mods qui utilisent la carte SD, comme les packs Pulsar, ne pourront pas lire ni enregistrer leurs réglages, fantômes ou classements cette fois. Vos fichiers sur la carte SD sont en sécurité.",
+    "RiftWii couldn't connect the pack's program to the SD card.": "RiftWii n'a pas pu relier le programme du pack à la carte SD.",
+    "The selected code mod uses the SD card directly.": "Le mod de codes choisi utilise directement la carte SD.",
+    "RiftWii couldn't open the SD card for the game.": "RiftWii n'a pas pu ouvrir la carte SD pour le jeu.",
+    "RiftWii couldn't find the SD card's main folder.": "RiftWii n'a pas trouvé le dossier principal de la carte SD.",
+    "RiftWii couldn't find how this game opens files.": "RiftWii n'a pas trouvé comment ce jeu ouvre les fichiers.",
+    "The game is missing some functions needed for SD card access.": "Il manque au jeu des fonctions pour accéder à la carte SD.",
+    "RiftWii couldn't connect one of the game's file functions to the SD card.": "RiftWii n'a pas pu relier à la carte SD une fonction du jeu qui gère les fichiers.",
+    "A test switch turned off SD card access for packs.": "Une option de test a coupé l'accès des packs à la carte SD.",
+})
+
+
 # Clear errors for memory cards, mod preparation and missing d2x.
 T.update({
     "Memory card could not be read": (
@@ -9030,6 +9237,16 @@ KO.update({
 })
 FR.update({
     "Report": "Signaler",
+})
+
+T.update({
+    "{1}: {2}": ("{1}: {2}", "{1}：{2}", "{1}: {2}", "{1}: {2}"),
+})
+KO.update({
+    "{1}: {2}": "{1}: {2}",
+})
+FR.update({
+    "{1}: {2}": "{1} : {2}",
 })
 
 def check(repo):
@@ -10747,6 +10964,12 @@ FR.update({
     'Other titles': 'Autres titres',
     'Emulated + Wii': 'Émulée + Wii',
 })
+T.update({
+})
+KO.update({
+})
+FR.update({
+})
 
 # Downloaded saves. Keep these messages short enough for the existing row
 # pages and progress popups on both television aspect ratios.
@@ -10945,6 +11168,143 @@ FR.update({
     'Home order: {1}': "Ordre de l'accueil : {1}",
 })
 
+
+# Play time on the game page (#642).
+T.update({
+    'Play time {1}': ('Tiempo de juego {1}', 'プレイ時間 {1}', 'Tempo de jogo {1}', 'Tempo di gioco {1}'),
+    'Play time not recorded': ('Tiempo de juego sin registrar', 'プレイ時間は記録されません', 'Tempo de jogo não registrado', 'Tempo di gioco non registrato'),
+    '{1} h {2} min': ('{1} h {2} min', '{1}時間{2}分', '{1} h {2} min', '{1} h {2} min'),
+    '{1} min': ('{1} min', '{1}分', '{1} min', '{1} min'),
+    'under 1 min': ('menos de 1 min', '1分未満', 'menos de 1 min', 'meno di 1 min'),
+})
+KO.update({
+    'Play time {1}': '플레이 시간 {1}',
+    'Play time not recorded': '플레이 시간이 기록되지 않음',
+    '{1} h {2} min': '{1}시간 {2}분',
+    '{1} min': '{1}분',
+    'under 1 min': '1분 미만',
+})
+FR.update({
+    'Play time {1}': 'Temps de jeu {1}',
+    'Play time not recorded': 'Temps de jeu non enregistré',
+    '{1} h {2} min': '{1} h {2} min',
+    '{1} min': '{1} min',
+    'under 1 min': 'moins de 1 min',
+})
+
+# A GameCube launch without its SD memory card.
+T.update({
+    "A game couldn't use its memory card": (
+        "Un juego no pudo usar su tarjeta de memoria", "メモリーカードを使えなかったゲームがあります",
+        "Um jogo não pôde usar seu cartão de memória", "Un gioco non ha potuto usare la sua Memory Card"),
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.": (
+        "La última vez que jugaste a {1}, RiftWii no pudo conectar su tarjeta de memoria y el juego no pudo cargar ni guardar. Tus partidas siguen a salvo. Envía un informe desde Ajustes > Ayuda para que podamos corregirlo.",
+        "前回{1}で遊んだとき、RiftWiiはメモリーカードを接続できず、ゲームはセーブを読み込むことも保存することもできませんでした。カードのセーブは残っています。修正のため、設定 > ヘルプから問題を報告してください。",
+        "Na última vez que você jogou {1}, o RiftWii não conseguiu conectar o cartão de memória. O jogo não pôde carregar nem salvar. Seus saves estão seguros. Envie um relatório em Configurações > Ajuda para que possamos corrigir o problema.",
+        "L'ultima volta che hai giocato a {1}, RiftWii non ha potuto collegare la Memory Card e il gioco non ha potuto caricare o salvare. I tuoi salvataggi sono al sicuro. Invia una segnalazione da Impostazioni > Aiuto per aiutarci a risolvere il problema."),
+    "This game can't use its memory card yet": (
+        "Este juego aún no puede usar su tarjeta de memoria", "このゲームはまだメモリーカードを使えません",
+        "Este jogo ainda não pode usar seu cartão de memória", "Questo gioco non può ancora usare la sua Memory Card"),
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.": (
+        "La última vez, RiftWii no pudo conectar la tarjeta de memoria a {1} y el juego no pudo guardar. Tus partidas están a salvo.",
+        "前回、RiftWiiは{1}にメモリーカードを接続できず、ゲームは保存できませんでした。セーブは残っています。",
+        "Da última vez, o RiftWii não conseguiu conectar o cartão de memória a {1} e o jogo não pôde salvar. Seus saves estão seguros.",
+        "L'ultima volta RiftWii non ha potuto collegare la Memory Card a {1} e il gioco non ha potuto salvare. I tuoi salvataggi sono al sicuro."),
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.": (
+        "La última vez que jugaste con una tarjeta de memoria en la SD, RiftWii no pudo conectarla. Tus partidas están a salvo. Envía un informe del problema.",
+        "前回SDカード上のメモリーカードで遊んだとき、RiftWiiはカードを接続できませんでした。セーブは残っています。問題を報告してください。",
+        "Na última vez que você jogou com um cartão de memória no SD, o RiftWii não conseguiu conectá-lo. Seus saves estão seguros. Envie um relatório do problema.",
+        "L'ultima volta che hai giocato con una Memory Card sulla scheda SD, RiftWii non è riuscito a collegarla. I tuoi salvataggi sono al sicuro. Invia una segnalazione."),
+})
+KO.update({
+    "A game couldn't use its memory card": "메모리 카드를 사용하지 못한 게임이 있습니다",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "지난번 {1} 플레이 중 RiftWii가 메모리 카드를 연결하지 못해 불러오거나 저장할 수 없었습니다. 카드의 세이브는 그대로 있습니다. 문제를 해결할 수 있도록 설정 > 도움말에서 신고해 주세요.",
+    "This game can't use its memory card yet": "이 게임은 아직 메모리 카드를 사용할 수 없습니다",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "지난번 RiftWii가 {1}에 메모리 카드를 연결하지 못해 게임에서 저장할 수 없었습니다. 기존 세이브는 그대로 있습니다.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "지난번에 SD 카드의 메모리 카드로 플레이할 때 RiftWii가 카드를 연결하지 못했습니다. 세이브는 그대로 있습니다. 문제를 신고해 주세요.",
+})
+FR.update({
+    "A game couldn't use its memory card": "Un jeu n’a pas pu utiliser sa carte mémoire",
+    "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed.":
+        "Lors de votre dernière partie de {1}, RiftWii n’a pas pu connecter la carte mémoire. Le jeu n’a donc pas pu charger ni sauvegarder. Vos sauvegardes sont intactes. Signalez le problème dans Paramètres > Aide pour que nous puissions le corriger.",
+    "This game can't use its memory card yet": "Ce jeu ne peut pas encore utiliser sa carte mémoire",
+    "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe.":
+        "La dernière fois, RiftWii n’a pas pu connecter la carte mémoire à {1} et le jeu n’a pas pu sauvegarder. Vos sauvegardes sont intactes.",
+    "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report.":
+        "Lors de votre dernière partie avec une carte mémoire sur SD, RiftWii n’a pas pu la connecter. Vos sauvegardes sont intactes. Signalez le problème.",
+})
+
+
+# Settings > Drives > Pack folder (#512).
+T.update({
+    'Pack folder': (
+        'Carpeta de packs', 'パックのフォルダ',
+        'Pasta de packs', 'Cartella dei pacchetti'),
+    'Use default folders': (
+        'Usar carpetas predeterminadas', '標準のフォルダを使う',
+        'Usar pastas padrão', 'Usa cartelle predefinite'),
+    'Where to look for Riivolution XML files first.': (
+        'Dónde buscar primero los XML de Riivolution.', 'RiivolutionのXMLファイルを最初に探す場所です。',
+        'Onde procurar primeiro os XML de Riivolution.', 'Dove cercare prima i file XML di Riivolution.'),
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': (
+        'Elige una carpeta más en SD o USB para leer packs, después de las carpetas habituales. Las opciones y partidas siguen en SD.', '通常のフォルダの後にパックを読むSDかUSBのフォルダを選びます。選択とセーブはSDに残ります。',
+        'Escolha mais uma pasta no SD ou USB para ler packs, depois das pastas normais. Opções e saves ficam no SD.', "Scegli un'altra cartella su SD o USB da cui leggere i pacchetti, dopo quelle abituali. Scelte e salvataggi restano su SD."),
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': (
+        'Abre la carpeta con tus XML de Riivolution y elige Usar esta carpeta.', 'RiivolutionのXMLファイルがあるフォルダを開き、このフォルダを使うを選びます。',
+        'Abra a pasta com seus XML de Riivolution e escolha Usar esta pasta.', 'Apri la cartella dei file XML di Riivolution, poi scegli Usa questa cartella.'),
+    'Packs are read again when you leave Settings.': (
+        'Los packs se vuelven a leer al salir de Ajustes.', '設定を閉じるとパックを読み直します。',
+        'Os packs são lidos novamente ao sair das configurações.', 'I pacchetti vengono riletti quando esci dalle impostazioni.'),
+    'No mod packs found. Choose a pack folder in Settings > Drives.': (
+        'No se encontraron packs. Elige una carpeta de packs en Ajustes > Unidades.', 'パックが見つかりません。設定 > ドライブでパックのフォルダを選んでください。',
+        'Nenhum pack encontrado. Escolha uma pasta de packs em Configurações > Unidades.', 'Nessun pacchetto trovato. Scegli una cartella in Impostazioni > Unità.'),
+    'No game here has mod packs yet. Press 1 for all games.': (
+        'Ningún juego tiene packs todavía. Pulsa 1 para ver todos.', 'パックのあるゲームはまだありません。1ですべてのゲームを表示します。',
+        'Nenhum jogo tem packs ainda. Aperte 1 para ver todos.', 'Nessun gioco ha ancora pacchetti. Premi 1 per vederli tutti.'),
+    'Choose a pack folder in Settings > Drives.': (
+        'Elige una carpeta de packs en Ajustes > Unidades.', '設定 > ドライブでパックのフォルダを選んでください。',
+        'Escolha uma pasta de packs em Configurações > Unidades.', 'Scegli una cartella di pacchetti in Impostazioni > Unità.'),
+})
+KO.update({
+    'Pack folder': '팩 폴더',
+    'Use default folders': '기본 폴더 사용',
+    'Where to look for Riivolution XML files first.': 'Riivolution XML 파일을 먼저 찾을 위치입니다.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': '기존 폴더 다음에 팩을 읽을 SD 또는 USB 폴더를 하나 더 고르세요. 선택 사항과 세이브는 SD에 남습니다.',
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Riivolution XML 파일이 있는 폴더를 열고 이 폴더 사용을 고르세요.',
+    'Packs are read again when you leave Settings.': '설정을 나가면 팩을 다시 읽습니다.',
+    'No mod packs found. Choose a pack folder in Settings > Drives.': '모드 팩을 찾지 못했습니다. 설정 > 드라이브에서 팩 폴더를 고르세요.',
+    'No game here has mod packs yet. Press 1 for all games.': '아직 모드 팩이 있는 게임이 없습니다. 1로 모든 게임을 보세요.',
+    'Choose a pack folder in Settings > Drives.': '설정 > 드라이브에서 팩 폴더를 고르세요.',
+})
+FR.update({
+    'Pack folder': 'Dossier des packs',
+    'Use default folders': 'Utiliser les dossiers par défaut',
+    'Where to look for Riivolution XML files first.': 'Où chercher les fichiers XML Riivolution en premier.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': 'Choisissez un dossier de plus sur SD ou USB où lire les packs, après les dossiers habituels. Choix et sauvegardes restent sur SD.',
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Ouvrez le dossier contenant vos fichiers XML Riivolution, puis choisissez Utiliser ce dossier.',
+    'Packs are read again when you leave Settings.': 'Les packs sont relus quand vous quittez les paramètres.',
+    'No mod packs found. Choose a pack folder in Settings > Drives.': 'Aucun pack trouvé. Choisissez un dossier dans Paramètres > Lecteurs.',
+    'No game here has mod packs yet. Press 1 for all games.': 'Aucun jeu ici n’a encore de packs. Appuyez sur 1 pour tous les jeux.',
+    'Choose a pack folder in Settings > Drives.': 'Choisissez un dossier de packs dans Paramètres > Lecteurs.',
+})
+
+
+T.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": (
+        "No se puede guardar ese nombre. Elige un nombre de carpeta más corto y sencillo.",
+        "そのフォルダ名は保存できません。短く簡単な名前のフォルダを選んでください。",
+        "Esse nome não pode ser salvo. Escolha um nome de pasta mais curto e simples.",
+        "Il nome non può essere salvato. Scegli un nome di cartella più breve e semplice."),
+})
+KO.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": "폴더 이름을 저장할 수 없습니다. 더 짧고 간단한 이름을 고르세요.",
+})
+FR.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": "Ce nom ne peut pas être enregistré. Choisissez un nom de dossier plus court et simple.",
+})
 
 if __name__ == "__main__":
     main()

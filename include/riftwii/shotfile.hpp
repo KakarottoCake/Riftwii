@@ -21,6 +21,10 @@ constexpr std::uint32_t kShotMagic = 0x52575348u;  // "RWSH"
 constexpr std::uint32_t kShotVersion = 1;
 constexpr std::size_t kShotHeaderBytes = 64;
 constexpr std::uint32_t kShotFlagDoubleLines = 1;  // a field-rendered picture: each line was shown twice
+// The console was set to 16:9, so the TV showed the picture a third wider
+// than it is stored (a Wii U stretches the vWii's picture across the screen):
+// the PNG is widened to match (shot_png_width).
+constexpr std::uint32_t kShotFlagWide = 2;
 constexpr std::uint32_t kShotMaxWidth = 720;
 constexpr std::uint32_t kShotMaxLines = 576;
 
@@ -38,10 +42,19 @@ bool parse_shot_header(const std::uint8_t* header, std::size_t file_size, ShotIn
 // One row of `width` pixels (even) from YUYV to RGB.
 void yuyv_row_to_rgb(const std::uint8_t* yuyv, std::uint32_t width, std::uint8_t* rgb);
 
+// The PNG's width for a picture `width` pixels wide: the same, or when
+// `wide` 4/3 of it, rounded to an even number (640 gives 854).
+std::uint32_t shot_png_width(std::uint32_t width, bool wide);
+
+// One RGB row of `width` pixels stretched to `out_width` (wider), each
+// output pixel blended from the two source pixels nearest its centre.
+void stretch_rgb_row(const std::uint8_t* rgb, std::uint32_t width, std::uint8_t* out, std::uint32_t out_width);
+
 // A YUYV picture (`lines` rows, `stride` bytes apart) as a PNG through
-// `sink`, each row twice when `double_lines`.
+// `sink`, each row twice when `double_lines`, widened by shot_png_width
+// when `wide`.
 bool write_yuyv_png(const std::uint8_t* yuyv, std::uint32_t width, std::uint32_t lines, std::size_t stride,
-                    bool double_lines, PngWriter::Sink sink, void* user, void* work = nullptr);
+                    bool double_lines, bool wide, PngWriter::Sink sink, void* user, void* work = nullptr);
 
 // "RMCE01-0007.png" for prefix "RMCE01" (a game ID, or "riftwii" for the
 // menu) and number 7. Finding a free number is the caller's.

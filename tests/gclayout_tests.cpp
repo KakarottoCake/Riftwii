@@ -4,7 +4,7 @@
 // synthetic __init_registers (as Mario Golf's and Mario Power Tennis's
 // set it, at the top of MEM1, and as Super Mario Sunshine's SDK sets it,
 // after the sections), the SDK's ArenaLo found in a synthetic OSInit, and
-// RiftWii's MEM1 pieces packed under the FST around the DI stand-in.
+// RiftWii's MEM1 pieces packed at either end of the arena around the DI stand-in.
 #include "riftwii/gclayout.hpp"
 
 #include <cstdint>
@@ -186,6 +186,98 @@ void the_stand_in_ends_in_6000() {
     }
 }
 
+void packs_above_sonics_arena_start() {
+    constexpr std::uint32_t fst = 0x817ede20;
+    constexpr std::uint32_t arena_lo = 0x803c3460;
+    constexpr std::uint32_t stack = 0x803c1450;
+    constexpr std::uint32_t bi2_bytes = 0x2000;
+    const std::vector<GcAddressRange> occupied = {{0x801de600, 0x803ae515}, {0x803ae520, 0x803b1460},
+                                                 {0x80a00000, 0x81200000}};
+    std::vector<GcMem1Piece> pieces = {{74368, 0}, {0x260, 0}, {0x100, 0}, {0x160, 0}, {0x40, 0}, {0, 0}};
+    const GcMem1Plan plan = plan_gc_mem1_bottom(fst, arena_lo, stack, occupied, pieces, bi2_bytes, 0);
+    EXPECT_EQ(plan.bottom_start, arena_lo);
+    EXPECT_EQ(plan.bi2, arena_lo);
+    EXPECT_EQ(plan.di_regs, 0x803c6000u);
+    EXPECT_EQ(pieces.front().address, 0x803c6040u);
+    EXPECT_EQ(pieces.back().address, 0u);
+    EXPECT_EQ(plan.arena_lo, 0x803d82c0u);
+    EXPECT_EQ(plan.arena_hi, fst);
+
+    std::vector<GcAddressRange> placed = {{plan.bi2, plan.bi2 + bi2_bytes},
+                                           {plan.di_regs, plan.di_regs + kGcDiRegsBytes}};
+    for (const GcMem1Piece& piece : pieces) {
+        if (piece.bytes == 0) continue;
+        EXPECT_EQ(piece.address & 31u, 0u);
+        placed.push_back({piece.address, piece.address + piece.bytes});
+    }
+    for (std::size_t i = 0; i < placed.size(); ++i) {
+        EXPECT_TRUE(placed[i].start >= arena_lo && placed[i].start >= stack);
+        EXPECT_TRUE(placed[i].end <= plan.arena_lo);
+        for (std::size_t j = i + 1; j < placed.size(); ++j)
+            EXPECT_TRUE(placed[i].end <= placed[j].start || placed[j].end <= placed[i].start);
+    }
+}
+
+void packs_above_a_higher_stack() {
+    constexpr std::uint32_t fst = 0x817ede20;
+    for (const std::uint32_t stack : {0x803c5fffu, 0x803c6000u, 0x803c6001u}) {
+        std::vector<GcMem1Piece> pieces = {{0x10000, 0}, {0x41, 0}};
+        const GcMem1Plan plan = plan_gc_mem1_bottom(fst, 0x803c3460, stack, {}, pieces, 0x2000, 0);
+        const std::uint32_t first_di = stack <= 0x803c6000 ? 0x803c6000 : 0x803d6000;
+        EXPECT_EQ(plan.di_regs, first_di);
+        EXPECT_EQ(plan.bottom_start, (stack + 31u) & ~31u);
+        EXPECT_TRUE(plan.bi2 >= stack);
+        EXPECT_TRUE(plan.bi2 + 0x2000 <= plan.di_regs || plan.bi2 >= plan.di_regs + kGcDiRegsBytes);
+        for (const GcMem1Piece& piece : pieces) {
+            EXPECT_TRUE(piece.address >= stack);
+            EXPECT_TRUE(piece.address + piece.bytes <= plan.arena_lo);
+        }
+        EXPECT_EQ(plan.arena_lo & 31u, 0u);
+        EXPECT_EQ(plan.arena_hi, fst);
+    }
+}
+
+void refuses_bottom_collisions_and_bad_bounds() {
+    constexpr std::uint32_t arena_lo = 0x803c3460;
+    constexpr std::uint32_t stack = 0x803c1450;
+    std::vector<GcMem1Piece> pieces = {{0x1000, 0}, {0x10000, 0}};
+    for (const std::uint32_t fst : {0x803c3460u, 0x803c6020u, 0x803d6020u, 0x20u, 0x81800000u}) {
+        const GcMem1Plan plan = plan_gc_mem1_bottom(fst, arena_lo, stack, {}, pieces, 0x2000, 0);
+        EXPECT_EQ(plan.arena_hi, 0u);
+        EXPECT_EQ(plan.arena_lo, 0u);
+        for (const GcMem1Piece& piece : pieces) EXPECT_EQ(piece.address, 0u);
+    }
+    for (const GcAddressRange occupied : {GcAddressRange{0x803c3000, 0x803c4000},
+                                          GcAddressRange{0x803c4000, 0x803c4020},
+                                          GcAddressRange{0x803c9000, 0x803ca000}}) {
+        const GcMem1Plan plan = plan_gc_mem1_bottom(0x817ede20, arena_lo, stack, {occupied}, pieces, 0x2000, 0);
+        EXPECT_EQ(plan.arena_hi, 0u);
+        for (const GcMem1Piece& piece : pieces) EXPECT_EQ(piece.address, 0u);
+    }
+    EXPECT_EQ(plan_gc_mem1_bottom(0x817ede20, 0, stack, {}, pieces, 0x2000, 0).arena_hi, 0u);
+    EXPECT_EQ(plan_gc_mem1_bottom(0x817ede20, arena_lo, 0, {}, pieces, 0x2000, 0).arena_hi, 0u);
+    pieces[1].bytes = 0xFFFFFFFF;
+    EXPECT_EQ(plan_gc_mem1_bottom(0x817ede20, arena_lo, stack, {}, pieces, 0x2000, 0).arena_hi, 0u);
+    for (const GcMem1Piece& piece : pieces) EXPECT_EQ(piece.address, 0u);
+}
+
+void leaves_bi2_arguments_above_the_bottom_reservation() {
+    constexpr std::uint32_t fst = 0x817ede20;
+    constexpr std::uint32_t arena_lo = 0x803c3460;
+    constexpr std::uint32_t stack = 0x803c1450;
+    constexpr std::uint32_t arg_offset = 0x1fcc;
+    std::vector<GcMem1Piece> pieces = {{74368, 0}, {0x260, 0}};
+    const GcMem1Plan plan = plan_gc_mem1_bottom(fst, arena_lo, stack, {}, pieces, 0x2000, arg_offset);
+    EXPECT_EQ(plan.arena_hi, fst);
+    EXPECT_EQ(plan.bi2, fst - 0x2000);
+    const std::uint32_t startup_arena_hi = (plan.bi2 + arg_offset + 4) & ~31u;
+    EXPECT_TRUE(startup_arena_hi >= plan.arena_lo && startup_arena_hi < fst);
+    EXPECT_EQ(plan_gc_mem1_bottom(fst, arena_lo, stack, {{plan.bi2, fst}}, pieces, 0x2000, arg_offset).arena_hi, 0u);
+    EXPECT_EQ(plan_gc_mem1_bottom(fst, arena_lo, stack, {}, pieces, 0x2000, 0x2000).arena_hi, 0u);
+    EXPECT_EQ(plan_gc_mem1_bottom(0x803d7000, arena_lo, stack, {}, pieces, 0x2000, arg_offset).arena_hi, 0u);
+    EXPECT_EQ(pieces.front().address, 0x803c6040u);
+}
+
 }  // namespace
 
 // The libogc DI start slots are the last piece: empty for any other game,
@@ -235,6 +327,10 @@ int main() {
     leaves_mario_golf_its_arena();
     refuses_an_fst_address_outside_mem1();
     the_stand_in_ends_in_6000();
+    packs_above_sonics_arena_start();
+    packs_above_a_higher_stack();
+    refuses_bottom_collisions_and_bad_bounds();
+    leaves_bi2_arguments_above_the_bottom_reservation();
     places_the_di_slots_last();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;

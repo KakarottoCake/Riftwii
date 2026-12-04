@@ -45,9 +45,6 @@ msgstr "SD: nessuna scheda"
 msgid "No d2x cIOS in 249-251: games cannot boot yet"
 msgstr "Nessun cIOS d2x in 249-251: i giochi non possono ancora partire"
 
-msgid "No game here has packs in sd:/riivolution yet. Press 1 for all games."
-msgstr "Nessun gioco ha ancora pacchetti in sd:/riivolution. Premi 1 per vederli tutti."
-
 msgid "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 msgstr "Nessun gioco trovato (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 
@@ -201,9 +198,6 @@ msgstr "Attivi: {1}"
 msgid "No mods for this game."
 msgstr "Nessuna mod per questo gioco."
 
-msgid "No mods on the SD card. Put Riivolution XML in sd:/riivolution."
-msgstr "Nessuna mod sulla scheda SD. Metti gli XML di Riivolution in sd:/riivolution."
-
 msgid "1 mod pack for this game. Press A to turn it on."
 msgstr "1 pacchetto di mod per questo gioco. Premi A per attivarlo."
 
@@ -215,9 +209,6 @@ msgstr "Nessuna mod sulla scheda SD"
 
 msgid "No mods for this game"
 msgstr "Nessuna mod per questo gioco"
-
-msgid "Put Riivolution XML in sd:/riivolution"
-msgstr "Metti gli XML di Riivolution in sd:/riivolution"
 
 msgid "1 XML file is for another game"
 msgstr "1 file XML è per un altro gioco"
@@ -453,6 +444,30 @@ msgstr "Scarica le copertine mancanti"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "Le copertine mancanti verranno scaricate quando torni alla Home."
 
+msgid "Download all 3D covers"
+msgstr "Scarica tutte le copertine 3D"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "Scarica una copertina 3D per ogni gioco."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "Scarica ora da GameTDB la copertina 3D di ogni gioco, invece che mentre scorri la vista delle copertine 3D. Un gioco senza copertina 3D su GameTDB resta senza."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "Le copertine 3D di tutti i giochi verranno scaricate quando torni alla Home."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "Scaricamento copertine 3D: {1} di {2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "Sono state scaricate le copertine 3D di tutti i giochi che ne hanno una su GameTDB."
+
+msgid "3D covers stopped: the SD card could not save one. Check that it has free space."
+msgstr "Copertine 3D interrotte: la scheda SD non è riuscita a salvarne una. Controlla che abbia spazio libero."
+
+msgid "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later."
+msgstr "{1} copertine 3D scaricate; {2} senza risposta. Premi di nuovo Scarica tutte le copertine 3D più tardi."
+
 msgid "Update"
 msgstr "Aggiorna"
 
@@ -476,9 +491,6 @@ msgstr "Cerca di nuovo i giochi"
 
 msgid "Rescan"
 msgstr "Cerca"
-
-msgid "Leave RiftWii"
-msgstr "Esci da RiftWii"
 
 msgid "Exit"
 msgstr "Esci"
@@ -1341,14 +1353,14 @@ msgstr "Impossibile inviarla o salvarla: {1}"
 msgid "Send this link to whoever is helping you, or scan the code with a phone:"
 msgstr "Invia questo link a chi ti sta aiutando, oppure inquadra il codice con un telefono:"
 
-msgid "The report was too big, so only its start was kept."
-msgstr "La segnalazione era troppo grande, quindi ne è stato tenuto solo l'inizio."
+msgid "The report was too big, so parts of it were left out."
+msgstr "La segnalazione era troppo grande, quindi alcune parti sono state omesse."
 
 msgid "Report sent"
 msgstr "Segnalazione inviata"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it."
-msgstr "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su paste.rs, o su dpaste.com se paste.rs non è raggiungibile, dove chiunque abbia il link può leggerla."
+msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it."
+msgstr "Contiene i log e le impostazioni di RiftWii, le scelte e i pack del gioco, e quali console, IOS e controller sono. Va su dpaste.com, o su paste.rs se dpaste.com non è raggiungibile, dove chiunque abbia il link può leggerla."
 
 msgid "RiftWii crashed last time"
 msgstr "L'ultima volta RiftWii si è bloccato"
@@ -1541,6 +1553,54 @@ msgstr "Disattivato: i telecomandi Wii non vibrano mai in questo gioco."
 
 msgid "Off: no sound from the Wii Remotes' speakers in this game."
 msgstr "Disattivato: nessun suono dagli altoparlanti dei telecomandi Wii in questo gioco."
+
+msgid "Controllers act as"
+msgstr "I controller fanno da"
+
+msgid "Classic"
+msgstr "Tradizionale"
+
+msgid "Controls from a pack: 'Controllers act as' is off."
+msgstr "Pacchetto con comandi: senza 'I controller fanno da'."
+
+msgid "Pack not checked: 'Controllers act as' is off."
+msgstr "Pacchetto non letto: senza 'I controller fanno da'."
+
+msgid "Sideways"
+msgstr "Di lato"
+
+msgid "Pointing"
+msgstr "Puntamento"
+
+msgid "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one."
+msgstr "Ogni controller GameCube gioca come un controller tradizionale (la porta 1 come il telecomando Wii 1 e così via), nei giochi che lo supportano."
+
+msgid "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it."
+msgstr "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."
+
+msgid "A code build doesn't use it."
+msgstr "Una build di codice non lo usa."
+
+msgid "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only."
+msgstr "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro, a meno che un pacchetto attivo chieda un controller Wii. Le altre scelte li fanno giocare come uno di questi. Per ora vale solo per i controller GameCube."
+
+msgid "Wii Remote + Nunchuk"
+msgstr "Telecomando Wii + Nunchuk"
+
+msgid "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer."
+msgstr "Ogni controller GameCube gioca come un telecomando Wii con Nunchuk (la porta 1 come il telecomando Wii 1 e così via): X lo scuote, la levetta C muove il puntatore."
+
+msgid "Sideways Wii Remote"
+msgstr "Telecomando Wii in orizzontale"
+
+msgid "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it."
+msgstr "Ogni controller GameCube gioca come un telecomando Wii tenuto in orizzontale (la porta 1 come il telecomando Wii 1 e così via): A è il 2, B è l'1, la levetta di controllo è la sua croce direzionale, la levetta C lo inclina o mira, un tocco di L mostra o nasconde il puntatore, R lo scuote."
+
+msgid "Pointing Wii Remote"
+msgstr "Telecomando Wii puntato"
+
+msgid "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it."
+msgstr "Ogni controller GameCube gioca come un telecomando Wii puntato verso lo schermo (la porta 1 come il telecomando Wii 1 e così via): la levetta di controllo muove il puntatore, X è l'1, Y è il 2, la levetta C lo inclina, R lo scuote."
 
 msgid "For a game from another region (an import): the game sees its own region's country names where it looks for the console's."
 msgstr "Per un gioco di un'altra regione (d'importazione): il gioco vede i nomi dei paesi della sua regione dove cerca quelli della console."
@@ -3669,6 +3729,9 @@ msgstr "Fa vibrare i telecomandi Wii in questo gioco."
 msgid "Sound from the Wii Remotes' speakers."
 msgstr "Suono dagli altoparlanti dei telecomandi Wii."
 
+msgid "GameCube controllers as a Wii controller in this game."
+msgstr "I controller GameCube come un controller Wii in questo gioco."
+
 msgid "Country names for a game from another region."
 msgstr "Nomi dei paesi per un gioco di un'altra regione."
 
@@ -3726,23 +3789,11 @@ msgstr "Riporta le opzioni di questo gioco a quelle delle Impostazioni."
 msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
 msgstr "Mostra le opzioni che quasi nessuno usa: il cIOS, le correzioni di regione e la velocità di caricamento. Quelle che hai cambiato si vedono sempre."
 
-msgid "Settings show each value and what it does"
-msgstr "Le impostazioni mostrano valore e funzione"
+msgid "GameCube controllers play Wii games"
+msgstr "I controller GameCube giocano ai giochi Wii"
 
-msgid "Search all settings"
-msgstr "Cerca in tutte le impostazioni"
-
-msgid "Get more mods and Get a save"
-msgstr "Altre mod e Scarica un salvataggio"
-
-msgid "Miis in Manage emulated NAND"
-msgstr "Mii in Gestisci NAND emulata"
-
-msgid "F-Zero GX and the Zelda disc start"
-msgstr "F-Zero GX e il disco di Zelda partono"
-
-msgid "LEGO games get the adapter back"
-msgstr "I giochi LEGO riavranno l'adattatore"
+msgid "Options > Controllers act as"
+msgstr "Opzioni > I controller fanno da"
 
 msgid "Channel background"
 msgstr "Sfondo dei canali"
@@ -4158,6 +4209,36 @@ msgstr "Impossibile leggere i dati {1}."
 msgid "RiftWii could not read this partition as FAT32, NTFS or WBFS."
 msgstr "RiftWii non ha potuto leggere questa partizione come FAT32, NTFS o WBFS."
 
+msgid "This pack can't save to the SD card"
+msgstr "Il pacchetto non può salvare sulla SD"
+
+msgid "Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe."
+msgstr "Le mod che usano la scheda SD, come i pacchetti Pulsar, stavolta non potranno leggere né salvare impostazioni, fantasmi o classifiche. I file sulla scheda SD sono al sicuro."
+
+msgid "RiftWii couldn't connect the pack's program to the SD card."
+msgstr "RiftWii non è riuscito a collegare il programma del pacchetto alla scheda SD."
+
+msgid "The selected code mod uses the SD card directly."
+msgstr "La mod di codici selezionata usa direttamente la scheda SD."
+
+msgid "RiftWii couldn't open the SD card for the game."
+msgstr "RiftWii non è riuscito ad aprire la scheda SD per il gioco."
+
+msgid "RiftWii couldn't find the SD card's main folder."
+msgstr "RiftWii non ha trovato la cartella principale della scheda SD."
+
+msgid "RiftWii couldn't find how this game opens files."
+msgstr "RiftWii non è riuscito a capire come questo gioco apre i file."
+
+msgid "The game is missing some functions needed for SD card access."
+msgstr "Al gioco mancano alcune funzioni per accedere alla scheda SD."
+
+msgid "RiftWii couldn't connect one of the game's file functions to the SD card."
+msgstr "RiftWii non è riuscito a collegare una funzione del gioco per i file alla scheda SD."
+
+msgid "A test switch turned off SD card access for packs."
+msgstr "Un'opzione di prova ha disattivato l'accesso dei pacchetti alla scheda SD."
+
 msgid "Memory card could not be read"
 msgstr "Impossibile leggere la scheda di memoria"
 
@@ -4481,6 +4562,9 @@ msgstr "Vai a questo link per segnalare come funziona questo gioco. Il modulo si
 
 msgid "Report"
 msgstr "Segnala"
+
+msgid "{1}: {2}"
+msgstr "{1}: {2}"
 
 msgid "Wii saves"
 msgstr "Salvataggi Wii"
@@ -5558,3 +5642,63 @@ msgstr "Layout e ordine"
 
 msgid "Home order: {1}"
 msgstr "Ordine della Home: {1}"
+
+msgid "Play time {1}"
+msgstr "Tempo di gioco {1}"
+
+msgid "Play time not recorded"
+msgstr "Tempo di gioco non registrato"
+
+msgid "{1} h {2} min"
+msgstr "{1} h {2} min"
+
+msgid "{1} min"
+msgstr "{1} min"
+
+msgid "under 1 min"
+msgstr "meno di 1 min"
+
+msgid "A game couldn't use its memory card"
+msgstr "Un gioco non ha potuto usare la sua Memory Card"
+
+msgid "Last time you played {1}, RiftWii couldn't connect its memory card, so the game couldn't load or save. Your saves on the card are safe. Please send a problem report (Settings > Help) so it can be fixed."
+msgstr "L'ultima volta che hai giocato a {1}, RiftWii non ha potuto collegare la Memory Card e il gioco non ha potuto caricare o salvare. I tuoi salvataggi sono al sicuro. Invia una segnalazione da Impostazioni > Aiuto per aiutarci a risolvere il problema."
+
+msgid "This game can't use its memory card yet"
+msgstr "Questo gioco non può ancora usare la sua Memory Card"
+
+msgid "Last time, RiftWii couldn't connect the memory card to {1}, so it couldn't save. Your saves are safe."
+msgstr "L'ultima volta RiftWii non ha potuto collegare la Memory Card a {1} e il gioco non ha potuto salvare. I tuoi salvataggi sono al sicuro."
+
+msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
+msgstr "L'ultima volta che hai giocato con una Memory Card sulla scheda SD, RiftWii non è riuscito a collegarla. I tuoi salvataggi sono al sicuro. Invia una segnalazione."
+
+msgid "Pack folder"
+msgstr "Cartella dei pacchetti"
+
+msgid "Use default folders"
+msgstr "Usa cartelle predefinite"
+
+msgid "Where to look for Riivolution XML files first."
+msgstr "Dove cercare prima i file XML di Riivolution."
+
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "Scegli un'altra cartella su SD o USB da cui leggere i pacchetti, dopo quelle abituali. Scelte e salvataggi restano su SD."
+
+msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
+msgstr "Apri la cartella dei file XML di Riivolution, poi scegli Usa questa cartella."
+
+msgid "Packs are read again when you leave Settings."
+msgstr "I pacchetti vengono riletti quando esci dalle impostazioni."
+
+msgid "No mod packs found. Choose a pack folder in Settings > Drives."
+msgstr "Nessun pacchetto trovato. Scegli una cartella in Impostazioni > Unità."
+
+msgid "No game here has mod packs yet. Press 1 for all games."
+msgstr "Nessun gioco ha ancora pacchetti. Premi 1 per vederli tutti."
+
+msgid "Choose a pack folder in Settings > Drives."
+msgstr "Scegli una cartella di pacchetti in Impostazioni > Unità."
+
+msgid "That folder's name cannot be saved. Choose a shorter, plain folder name."
+msgstr "Il nome non può essere salvato. Scegli un nome di cartella più breve e semplice."

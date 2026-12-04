@@ -140,6 +140,9 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>&) {
     // The SD part is published while the USB part is still being read.
     EXPECT(!DriveScanDone());
     EXPECT(!DriveScanFinished());
+    // A server's XML may live in the custom USB pack folder. The drive
+    // must already be mounted when its network settings are read.
+    EXPECT(usb_reads == sd_reads);
     return {};
 }
 

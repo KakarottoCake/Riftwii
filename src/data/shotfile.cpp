@@ -60,14 +60,50 @@ void yuyv_row_to_rgb(const std::uint8_t* p, std::uint32_t width, std::uint8_t* r
     }
 }
 
+std::uint32_t shot_png_width(std::uint32_t width, bool wide) {
+    if (!wide) return width;
+    // Half of 4/3 of the width, rounded to the nearest whole number, doubled:
+    // the nearest even width (PNG rows of whole YUYV pairs, like the picture).
+    const std::uint32_t half = (width * 4 + 3) / 6;
+    return half * 2;
+}
+
+void stretch_rgb_row(const std::uint8_t* rgb, std::uint32_t width, std::uint8_t* out, std::uint32_t out_width) {
+    // Output pixel x covers the source from x * width / out_width; its
+    // centre sits at (x + 0.5) * width / out_width - 0.5 in source pixels.
+    // In 1/256ths of a source pixel, so the blend weights are whole numbers.
+    for (std::uint32_t x = 0; x < out_width; ++x) {
+        const std::int64_t centre = ((2 * std::int64_t(x) + 1) * width * 256) / (2 * std::int64_t(out_width)) - 128;
+        const std::int64_t clamped = centre < 0 ? 0 : centre;
+        std::uint32_t left = static_cast<std::uint32_t>(clamped >> 8);
+        std::uint32_t weight = static_cast<std::uint32_t>(clamped & 255);  // how much of the right pixel
+        if (left >= width - 1) {
+            left = width - 1;
+            weight = 0;
+        }
+        const std::uint32_t right = weight ? left + 1 : left;
+        for (int channel = 0; channel < 3; ++channel) {
+            const std::uint32_t a = rgb[left * 3 + channel], b = rgb[right * 3 + channel];
+            *out++ = static_cast<std::uint8_t>((a * (256 - weight) + b * weight + 128) >> 8);
+        }
+    }
+}
+
 bool write_yuyv_png(const std::uint8_t* yuyv, std::uint32_t width, std::uint32_t lines, std::size_t stride,
-                    bool double_lines, PngWriter::Sink sink, void* user, void* work) {
+                    bool double_lines, bool wide, PngWriter::Sink sink, void* user, void* work) {
+    const std::uint32_t png_width = shot_png_width(width, wide);
     std::vector<std::uint8_t> row(std::size_t(width) * 3);
-    PngWriter png(width, double_lines ? lines * 2 : lines, sink, user, work);
+    std::vector<std::uint8_t> stretched(png_width == width ? 0 : std::size_t(png_width) * 3);
+    PngWriter png(png_width, double_lines ? lines * 2 : lines, sink, user, work);
     for (std::uint32_t y = 0; y < lines; ++y) {
         yuyv_row_to_rgb(yuyv + y * stride, width, row.data());
-        if (!png.add_row(row.data())) return false;
-        if (double_lines && !png.add_row(row.data())) return false;
+        const std::uint8_t* out = row.data();
+        if (!stretched.empty()) {
+            stretch_rgb_row(row.data(), width, stretched.data(), png_width);
+            out = stretched.data();
+        }
+        if (!png.add_row(out)) return false;
+        if (double_lines && !png.add_row(out)) return false;
     }
     return png.finish();
 }

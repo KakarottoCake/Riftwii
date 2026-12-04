@@ -5,6 +5,7 @@
 #include "d2xsave.hpp"
 #include "d2xsd.hpp"
 #include "progress.hpp"
+#include "playtimemark.hpp"
 #include "riftwii/ctgpconfig.hpp"
 #include "riftwii/textlines.hpp"
 #include "riftwii/wfstitle.hpp"
@@ -306,23 +307,34 @@ bool Session::ensure_probe(std::string& error) {
             const int base = d2x_base(used_slot);
             std::string why;
             const D2xNandScope scope = own_saves_whole ? D2xNandScope::WholeNand : D2xNandScope::GamePaths;
-            if (!own_saves_on_usb && source.game.device == ImageDevice::Sd && base != 56 && base != 57)
+            const bool sd_game_wrong_base =
+                !own_saves_on_usb && source.game.device == ImageDevice::Sd && base != 56 && base != 57;
+            if (sd_game_wrong_base) {
                 logf("Saves: RiftWii's own save code, not d2x's NAND emulation (a game on the SD card with d2x "
                      "base %d; d2x keeps both on one card on base 56 or 57)\n", base);
-            else if (!(d2x_saves = enable_d2x_saves(own_saves_dir, why, scope, nullptr, nullptr,
-                                                    own_saves_usb_partition))) {
-                if (own_saves_on_usb) {
-                    error = "Saves: " + why;
-                    return false;
+            } else {
+                // The play log's place for the next start (#642), noted while the
+                // card is still RiftWii's. Only whole-NAND emulation redirects the
+                // Wii Menu's play_rec.dat; with game paths only, the record stays
+                // on the Wii's own NAND, so the note says so.
+                PlayTimeLaunchNand(scope == D2xNandScope::WholeNand ? own_saves_dir : std::string());
+                d2x_saves = enable_d2x_saves(own_saves_dir, why, scope, nullptr, nullptr, own_saves_usb_partition);
+                if (!d2x_saves) {
+                    // Emulation did not come on: the game writes to the Wii's own NAND.
+                    if (!own_saves_on_usb && !sd_held_by_d2x_fat()) PlayTimeLaunchNand("");
+                    if (own_saves_on_usb) {
+                        error = "Saves: " + why;
+                        return false;
+                    }
+                    // d2x's FAT module would not let go of the card: RiftWii's
+                    // own save code could not reach it, so the launch stops
+                    // here (the session gives the card back if it can).
+                    if (sd_held_by_d2x_fat()) {
+                        error = "Saves: " + why;
+                        return false;
+                    }
+                    logf("Saves: RiftWii's own save code, not d2x's NAND emulation (%s)\n", why.c_str());
                 }
-                // d2x's FAT module would not let go of the card: RiftWii's
-                // own save code could not reach it, so the launch stops
-                // here (the session gives the card back if it can).
-                if (sd_held_by_d2x_fat()) {
-                    error = "Saves: " + why;
-                    return false;
-                }
-                logf("Saves: RiftWii's own save code, not d2x's NAND emulation (%s)\n", why.c_str());
             }
         }
         open_usb_for_packs();
@@ -519,6 +531,12 @@ void SetOwnSaves(Session& s, const std::string& save_mode, const std::string& ga
     s.own_saves_whole = !shared_nand.empty() && own.dir == shared_nand && Settings().emunand_keeps == "all";
 }
 
+// Riivolution's "file" device is there for a pack's code: Pulsar's loader
+// and the like, put in by memory patches, or a pack's own main.dol.
+static bool PacksCarryCode(const CompiledMod& mod) {
+    return !mod.memory.empty() || !mod.main_dol.empty();
+}
+
 // d2x keeps the save (the runtime leaves it alone), else the runtime
 // serves the folder's title/<type>/<id>/data. A pack's <savegame> as
 // before.
@@ -537,7 +555,8 @@ void KeepOwnSaves(const Session& s, bool xml_saves, BootOptions& options) {
 }
 
 bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& source,
-                    const std::string& save_mode, const std::string& game_id) {
+                  const std::string& save_mode, const std::string& game_id,
+                  const FileDeviceConfirmation& confirm_file_device) {
     DiscLightActivity discLight;
     Session s(source, "sd:/riftwii/boot.log");
     std::string shared_nand;
@@ -560,6 +579,9 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     options.allow_ios_fallback = true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0;
     options.install_resident = !mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !dir.empty();
+    // Only a pack's own code (memory patches, a replaced main.dol) opens the
+    // "file" device, so a pack of tracks or textures alone needs no question.
+    if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
     options.resident_gecko = false;
     // Moved, not copied: the menu's compiled mod is not needed again.
     options.table_entries = std::move(mod.entries);
@@ -609,7 +631,7 @@ void ForceCtgprNativeLaunch(bool on) {
 
 bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, const LaunchSource& source,
                const std::string& save_mode, const std::string& game_id,
-               const MissingModConfirmation& confirm_missing) {
+               const MissingModConfirmation& confirm_missing, const FileDeviceConfirmation& confirm_file_device) {
     DiscLightActivity discLight;
     // A GameCube game: RiftWii's own loader, its packs served past the image.
     if (source.game.gamecube) return LaunchGcGame(gc_image_of(source), packages, error);
@@ -816,6 +838,9 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     BootOptions options; options.allow_ios_fallback=true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0 || s.on_cios;
     options.install_resident=!mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !dir.empty();
+    // Only a pack's own code (memory patches, a replaced main.dol) opens the
+    // "file" device, so a pack of tracks or textures alone needs no question.
+    if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
     // Moved, not copied: the compiled mod is not needed again, and a pack's
     // main.dol and replacements can be megabytes.
     options.table_entries=std::move(mod.entries); options.replacements=std::move(mod.mem);

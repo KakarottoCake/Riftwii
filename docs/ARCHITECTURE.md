@@ -37,7 +37,7 @@ below names the files that own it.
 | Memory limits: the heap never enters memory a launch overwrites | `wii/core/memlimits.cpp` |
 | Launches another loader asks for (`--launch` arguments, no menu; `docs/HEADLESS.md`) | `wii/launch/headless.cpp`, `src/patching/launchargs.cpp` |
 | Screenshots: the menu's, and importing the ones games left on the NAND as PNGs | `wii/menu/screenshot.cpp`, `src/data/shotfile.cpp`, `src/art/pngencode.cpp` (a PNG writer with its own deflate) |
-| Problem reports: gathered, sent to paste.rs (dpaste.com when that fails), shown as a link and a QR code; a game's crash record imported at start | `wii/online/reportsend.cpp`, `src/data/problemreport.cpp`, `src/art/qrcode.cpp`, `src/data/gamefault.cpp`, `src/net/http.cpp` (the POST) |
+| Problem reports: gathered, sent to dpaste.com (paste.rs when that fails), shown as a link and a QR code; a game's crash record imported at start | `wii/online/reportsend.cpp`, `src/data/problemreport.cpp`, `src/art/qrcode.cpp`, `src/data/gamefault.cpp`, `src/net/http.cpp` (the POST) |
 
 Everything the menu decides is plain data (`LaunchModel`, the per-game
 choices file) and host-tested; the screens only draw and read the pads.
@@ -194,8 +194,11 @@ and Settings > Leaving a game on HOME only get the pad blob built without
 the HOME Menu (`RT_PAD_NO_HOME`: none of its hooks or code, and the
 256-byte context), so they give up none of their memory to it. SIProbe's
 hook is in both builds. The six builds (adapter only, other USB pads only,
-or both, each with and without the HOME Menu) are the `pads` plugin's, and
-the DOL copies the one a game takes from it at the launch ([PLUGINS.md](PLUGINS.md#the-pads-plugin)).
+or both, each with and without the HOME Menu), and eight more with the Wii
+controller stand-ins (two for each of the four forms) for a game whose GameCube
+controllers setting is on,
+are the `pads` plugin's, and the DOL copies the one a game takes from it at
+the launch ([PLUGINS.md](PLUGINS.md#the-pads-plugin)).
 The decisions are `runtime/rthome.c`, host-tested. The 2006 Virtual
 Console programs (Super Mario World, A Link to the Past, Bomberman '93)
 have neither the banner nor this KPAD layout, and keep the way back.
@@ -396,12 +399,17 @@ instructions, not by per-game addresses: `DVDLow*`, `PADRead`,
 `OSGetProgressiveMode`, `OSGetLanguage`, `VIConfigure` and
 `GXSetProjection`. Each found function is branched to the blob; one not
 found leaves its feature off, with a `boot.log` line. Then it places the
-blob under the FST and its data buffers in MEM2 (see Memory), checks
+blob, usually under the FST, and its data buffers in MEM2 (see Memory), checks
 that the game's own stack top and ArenaLo (found in `__init_registers`
 and `OSInit`, `src/patching/gclayout.cpp`) stay under the arena's top,
 opens `/dev/sdio/slot0` and `/dev/es`
 (IOS keeps both open across the jump), writes low memory as a GameCube's
-start-up leaves it, and jumps to the game.
+start-up leaves it, and jumps to the game. Sonic Adventure 2 Battle (USA,
+`GSNE8P`) overwrites the top of MEM1, so RiftWii puts its pieces above the
+game's stack top and linked ArenaLo. It tells OSInit to start the arena
+above those pieces through boot info at `0x80000030` and uses the FST's
+address for the boot ArenaHi. [GCMEM2.md](GCMEM2.md) describes how BI2's
+arguments affect that layout.
 
 **Games built with GCC and libogc** (Sonic Riders Tournament Edition, a
 rebuild of the game; `runtime/gc/gc_rt.h`, "libogc"). Nintendo's
@@ -525,7 +533,11 @@ non-NTSC paths and other game regions keep their own behavior.
   ports by `gc_ports.h`'s rule before the Wii Remotes, which then skip
   the ports they filled.
 - `gc_card.c`: emulated memory card slot A, from an image in MEM2 at `0x91000000`
-  written back to its file's sectors as the game saves. The SDK's EXI
+  written back to its file's sectors as the game saves. The file's pieces
+  are listed in card order in MEM2, after the dirty-sector bitmap. The
+  runtime starts at the first dirty sector and finds its piece by binary
+  search once per write. Even a 16 MiB card split into individual 512-byte
+  sectors fits. The SDK's EXI
   functions are found only for SD-image launches; **Real card in slot A**
   leaves every card EXI function unhooked, so channel 0/device 0 reaches
   the hardware. Slot B, SRAM/clock and the serial port pass through in
@@ -941,7 +953,8 @@ ID, including this change, consistently.
 | `0x91200000`–`0x91300000` | A GameCube game's data buffers: the SD bounce buffer, the I/O worker's stack and staging buffer, the disc audio ring, the trace record, the Wii Remotes' state, the crash screen (its card and the strip of glyphs the register dump is made from) and the disc runs (and an RVZ's reader) |
 | `0x91300000`–`0x91500000` | A GameCube game from an RVZ: Zstandard's workspace, a group as stored, and two decoded groups (about 430 KB with 128 KiB chunks) |
 | `0x91500000`–`0x92D00000` | A GameCube game's restart (Reset): the table of what MEM1 gets back, then MEM1's pieces as they were at the jump (the game's sections, BI2, the FST, low memory: about 4 MB for Super Mario Eclipse), and the 4 KB stack the blob puts them back on at the top |
-| Under a GameCube game's FST | The GameCube blob and its context, the code moved from IOS's counter, the ARAM stubs, the memory card's struct, the way back's block and the DI registers' stand-in (an address ending in `0x6000`), then BI2's copy (`plugins/gamecube/gcnative.cpp`); the game's arena ends below them. Mario Golf and Mario Power Tennis put their stack and ArenaLo at `0x817dc000`, so this stays small |
+| Above the GameCube arena, usually below the FST | The GameCube blob and its context, the code moved from IOS's counter, the ARAM stubs, the memory card's struct, the way back's block and the DI registers' stand-in (an address ending in `0x6000`), then BI2's copy (`plugins/gamecube/gcnative.cpp`). Mario Golf and Mario Power Tennis put their stack and ArenaLo at `0x817dc000`, so this stays small |
+| Below the GameCube arena for games that overwrite MEM1's top | The same resident pieces, packed above the higher of the game's original ArenaLo and stack top. The new ArenaLo is after them. BI2 goes just below the FST if its startup arguments move ArenaHi |
 | The top 384 KiB of the loader's MEM2 (below `0x933E0000` under IOS58), once a plugin is used | The plugin arena: the loaded plugins' images, `.bss` and state (`wii/core/plugins.cpp`, [PLUGINS.md](PLUGINS.md)); arena 2's high end is lowered under it, and given back when the plugins shut down at the menu's close. A GameCube launch loads the `gamecube` plugin there after that, and its code runs from there to the jump, above everything the launch writes in MEM2 (it checks) |
 | `0x933E0000` and up | IOS |
 

@@ -31,7 +31,7 @@ headers, generated data and assets with the code that uses them.
 | A menu screen (Home, a game's page, Mods, Cheats, Settings) | `wii/menu/rift_menu.cpp` |
 | Third-party emulator add-ons | `src/data/emulatorfile.cpp`, `include/riftwii/emulatorfile.hpp` (format and arguments), `wii/storage/emulators.cpp` (discovery and saved settings), `wii/menu/rift_menu.cpp` (Home and pages), `tests/emulatorfile_tests.cpp`, `tools/dolphin/argv-emulator/`, [EMULATORS.md](EMULATORS.md) |
 | How a list or the tile grid looks or scrolls | `wii/menu/gui_flowlist.cpp`, `wii/menu/gui_gamegrid.cpp`, `wii/menu/skin.cpp` |
-| The game page's and Settings' tiles, the prompts bar | `wii/menu/gui_tiles.cpp`, `wii/menu/gui_prompts.cpp`, `wii/menu/rift_menu.cpp` (`MenuHome`, `SettingsHub`), `src/art/skinpaint.cpp` (tile frames and icons) |
+| The game page's and Settings' tiles, the prompts bar | `wii/menu/gui_tiles.cpp`, `wii/menu/gui_prompts.cpp`, `wii/menu/rift_menu.cpp` (`MenuHome`, `MenuSettings` and `MenuSettingsSection`, the two-pane Settings page), `src/art/skinpaint.cpp` (tile frames and icons) |
 | Home's shelf, carousel and 3D covers ring; their boxes and 3D cover pictures | `wii/menu/gui_shelf.cpp`, `wii/menu/boxart.cpp`, `wii/menu/cover3d.cpp`, `src/art/coverart.cpp` |
 | A game page's disc art from GameTDB | `wii/menu/discart.cpp`, `src/art/coverart.cpp` |
 | How screens, pages and popups come and go (fades, zooms, slides) | `wii/menu/transition.cpp`, the camera in `vendor-libgui/source/video.cpp` |
@@ -199,7 +199,7 @@ The build compiles every folder into one, so no two files share a name.
 | `memorybudget.cpp` | The game page's estimate of memory used by RiftWii's extras |
 | `vsdmake.cpp` | Planning and copying a code build into a virtual SD image, with progress and cancellation |
 | `ftnobrotli.c` | Keeps FreeType from linking Brotli support |
-| `emulatorcovers.cpp` | Emulator games' covers (the player's own PNGs, libretro's, SteamGridDB's) and the player's own cover for a Wii or GameCube game or a mod tile |
+| `emulatorcovers.cpp` | Emulator games' covers (the player's own PNGs, libretro's or its GitHub copy's, SteamGridDB's) and the player's own cover for a Wii or GameCube game or a mod tile |
 | `picturepicker.cpp`, `emupicture.cpp` | The cover picker popup (six thumbnails, paging, cancel) and its emulator-picture source, on the network's worker thread |
 
 ### `wii/launch/`: starting a game: IOS, the disc, the apploader, patches, the runtime, the jump
@@ -418,7 +418,7 @@ reader helpers stay beside their source.
 | `modart` | Candidate picture paths for XML packs, code builds and virtual SD images |
 | `ratingmark` | Choosing the age-rating board's picture from a game's rating |
 | `themelist`, `themepack` | Community theme listings and the built-in themes/apps update-pack format |
-| `emulatorart`, `emulatorbanner` | Emulator games' covers: safe names, libretro's listing and the best match for a game; the Channels view's banner crop |
+| `emulatorart`, `emulatorbanner` | Emulator games' covers: safe names, libretro's listing (or its GitHub copy's) and the best match for a game; the Channels view's banner crop |
 | `picturepick` | The cover picker's sources: GameTDB's four cover sets and a mod tile's own entry |
 
 ### `src/data/`: RiftWii's own files: settings, history, cheats, titles, reports

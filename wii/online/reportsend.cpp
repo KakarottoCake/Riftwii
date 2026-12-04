@@ -750,62 +750,74 @@ ReportOutcome SendProblemReport(const std::string& reason) {
     }
     int status = 0;
     std::string answer;
-    if (HttpPost(kPasteUrl, "text/plain; charset=utf-8", report, status, answer, out.error)) {
-        out.sent = paste_link(status, answer, out.link, out.partial, out.error);
-    }
-    if (!out.sent && status >= 500) {
-        // A server error (paste.rs answered a 117 KB report with "500:
-        // oops"): once more, half the size, before giving up.
-        logf("Problem report: paste.rs answered %d to %u bytes; sending a shorter one\n", status,
-             static_cast<unsigned>(report.size()));
-        const std::size_t half = kReportLimit / 2 < report.size() / 2 ? kReportLimit / 2 : report.size() / 2;
-        std::string().swap(report);
-        status = 0;
-        answer.clear();
-        out.error.clear();
-        if (!gather(reason, half, report)) {
-            out.error = "not enough memory to gather the report";
-        } else {
-            out.bytes = report.size();
-            if (HttpPost(kPasteUrl, "text/plain; charset=utf-8", report, status, answer, out.error)) {
-                out.sent = paste_link(status, answer, out.link, out.partial, out.error);
-            }
-        }
-    }
-    if (!out.sent) {
-        logf("Problem report: paste.rs: %s; trying dpaste.com\n", out.error.c_str());
-        // Form-encoded, the text grows by up to three times: half the
-        // size, and out of memory is a failure, not a crash.
+    // What was sent is compared with this, the report saved on the card.
+    const std::size_t saved_size = report.size();
+    // dpaste.com first: paste.rs refused every upload with a 400 from
+    // 2026-12-02 (#677), even its own help page's example. A form post, so
+    // the text can grow three times: half the report at most, and no room
+    // for it is a failure, not a crash.
+    {
         std::string why;
-        // Half the report sent last (or half the limit, when the shorter
-        // try found no room to gather one).
-        const std::size_t keep =
-            report.empty() || kReportLimit / 2 < report.size() ? kReportLimit / 2 : report.size();
-        std::string().swap(report);
         std::string small;
-        // The form body is checked for room before it is made: the encoded
-        // text can be three times the size.
+        // A report that fits goes as it is (a usual one is about 60 KB); only a
+        // larger one is gathered again at half the size, as the form can grow it.
+        bool have_small = true;
+        if (report.size() <= kReportLimit / 2) {
+            small.swap(report);
+        } else {
+            std::string().swap(report);
+            have_small = gather(reason, kReportLimit / 2, small);
+        }
         static const char kFormStart[] = "syntax=text&expiry_days=90&content=";
         std::string body;
-        if (!gather(reason, keep, small) || !try_reserve(body, sizeof(kFormStart) - 1 + url_encoded_size(small))) {
+        if (!have_small || !try_reserve(body, sizeof(kFormStart) - 1 + url_encoded_size(small))) {
             why = "not enough memory to send it";
         } else {
             body = kFormStart;
             url_encode_append(small, body);
             out.bytes = small.size();
             std::string().swap(small);
-            status = 0;
-            answer.clear();
             if (HttpPost(kDpasteUrl, "application/x-www-form-urlencoded", body, status, answer, why)) {
                 bool partial = false;
                 out.sent = paste_link(status, answer, out.link, partial, why, "dpaste.com");
             }
         }
-        if (!out.sent) out.error += "; dpaste.com: " + why;
+        if (!out.sent) {
+            out.error = "dpaste.com: " + why;
+            logf("Problem report: %s; trying paste.rs\n", out.error.c_str());
+        }
     }
+    // paste.rs, when dpaste.com can't be reached or fails: the whole report,
+    // and once more at half the size after a server error (paste.rs once
+    // answered a 117 KB report with "500: oops").
+    for (int attempt = 0; !out.sent && attempt < 2; ++attempt) {
+        const std::size_t limit = attempt == 0 ? kReportLimit : kReportLimit / 2;
+        if (attempt == 1) {
+            if (status < 500) break;
+            logf("Problem report: paste.rs answered %d to %u bytes; sending a shorter one\n", status,
+                 static_cast<unsigned>(out.bytes));
+        }
+        std::string why;
+        status = 0;
+        answer.clear();
+        if (!gather(reason, limit, report)) {
+            why = "not enough memory to gather the report";
+        } else {
+            out.bytes = report.size();
+            if (HttpPost(kPasteUrl, "text/plain; charset=utf-8", report, status, answer, why))
+                out.sent = paste_link(status, answer, out.link, out.partial, why);
+        }
+        std::string().swap(report);
+        // Every paste.rs failure is kept, the first 5xx too, so a later
+        // out-of-memory doesn't hide what the server said.
+        if (!out.sent) out.error += "; paste.rs: " + why;
+    }
+    // Shorter than the report on the card, whichever site took it (dpaste.com's
+    // half-size copy, paste.rs's retry after a 5xx), or cut short by paste.rs (206).
+    if (out.sent && out.bytes < saved_size) out.partial = true;
     if (out.sent) {
         logf("Problem report: sent, %s (%u bytes%s)\n", out.link.c_str(), static_cast<unsigned>(out.bytes),
-             out.partial ? ", paste.rs kept only the start" : "");
+             out.partial ? ", shorter than the report on the card" : "");
     } else {
         logf("Problem report: not sent: %s (%u bytes, %s)\n", out.error.c_str(), static_cast<unsigned>(out.bytes),
              out.saved ? "saved to sd:/riftwii/report.txt" : "not saved either");

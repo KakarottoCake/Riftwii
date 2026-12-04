@@ -368,6 +368,7 @@ struct InspectState {
     HeapWalk* walk;
     u32 chunks = 0;
     u32 free_bytes = 0;
+    u32 last_from = 0, last_to = 0;  // the chunk before this one
 };
 
 void InspectChunk(void* start, void* end, size_t used, void* arg) {
@@ -380,6 +381,19 @@ void InspectChunk(void* start, void* end, size_t used, void* arg) {
         Snap(st.walk->bad, from);
         return;
     }
+    // malloc_inspect_all gives no free-list or header checks, so what a damaged
+    // chunk header can still show here: an in-use size larger than the chunk,
+    // or a chunk that begins inside the one before it (chunks of a piece come
+    // in address order, a new piece starts lower or higher but never inside).
+    if (used > to - from || (from >= st.last_from && from < st.last_to)) {
+        std::snprintf(st.walk->problem, sizeof(st.walk->problem),
+                      "a chunk whose size does not fit: 0x%08x to 0x%08x, %u bytes in use (%u chunks in)", from, to,
+                      static_cast<unsigned>(used), static_cast<unsigned>(st.chunks));
+        Snap(st.walk->bad, from);
+        return;
+    }
+    st.last_from = from;
+    st.last_to = to;
     ++st.chunks;
     if (used == 0) st.free_bytes += to - from;
 }

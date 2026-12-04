@@ -23,6 +23,7 @@
 #include "nandchannels.hpp"
 #include "wfsdrive.hpp"
 #include "disccopy.hpp"
+#include "gameextras.hpp"
 #include "menumusic.hpp"
 #include "menusounds.hpp"
 #include "screenshot.hpp"
@@ -337,7 +338,7 @@ namespace {
 
 // Leaves the libwiigui renderer for the disc phase (the GUI thread is
 // already halted by MainMenu): its last frame, the launch screen, stays
-// up and the log prints into the white card on it. Music kept for the
+// up and the log prints into the themed card on it. Music kept for the
 // launch plays on, and LaunchMusicEnd shuts the audio down later.
 // A game launch with Settings > Launch screen on Game's box: the box
 // stays on the card (ShowLaunchFrame drew it) and the log is held back
@@ -369,7 +370,7 @@ void EnterConsolePhase(bool music_kept) {
         riftwii::wii::LogPrintHeld();
     }
     riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
-    // Under the log, still on the white card: the stage and the bar.
+    // Under the log, still on the themed card: the stage and the bar.
     riftwii::wii::ProgressAttach(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight(), left, barTop, width);
 }
 
@@ -605,7 +606,9 @@ int main() {
     riftwii::wii::mem::DetectDolphin();
     // A chosen cIOS (fakemote's USB pads) must be running before the pads
     // and the drives are brought up.
-    if (restart.kind != riftwii::wii::RestartKind::None) {
+    if (restart.kind == riftwii::wii::RestartKind::LaunchCancelled) {
+        riftwii::wii::logf("Restarted after the player cancelled the launch.\n");
+    } else if (restart.kind != riftwii::wii::RestartKind::None) {
         riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
     }
     int session_slot = 0;
@@ -636,7 +639,7 @@ int main() {
         if (sd_mounted) {
             AdoptCtgprReturnPath(true);
             OpenSessionLog(true);
-            riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
+            if (!restart.message.empty()) riftwii::wii::logf("Restarted: %s\n", restart.message.c_str());
             riftwii::wii::logf("SD card: read only after the restart's fresh IOS%d\n", IOS_GetVersion());
             // The menu's saved cIOS (menu_ios.txt) could not be read before.
             riftwii::wii::StartMenuIos(true);
@@ -724,6 +727,8 @@ int main() {
     riftwii::wii::InitializeFrontend(state);
     riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
     timed("settings and language");
+    // Play time (#642): the log the game left in the NAND, once.
+    if (sd_mounted) riftwii::wii::CollectPlayTime();
 
     InitVideo();
     // Logged either side: with four Wii Remotes connected the menu froze on a
@@ -828,10 +833,9 @@ int main() {
     // Before the adapter stops: what the player had plugged in, for the
     // launch's log.
     const std::string controllers = riftwii::wii::DescribeControllers();
-    // A launch keeps the music under its log, so the launch screen is not
-    // silent while the disc is checked and the launch prepared (a tester
-    // found the quiet gap awkward); it fades out before the game's IOS or
-    // the game itself takes over (LaunchMusicEnd).
+    // Only an explicit "Keep playing" choice carries music into a launch.
+    // The default already faded it as the launch frame appeared; other
+    // ways out of the menu stop it here too.
     const bool game_launch = action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_PLAY_CHANNEL;
     const bool music_kept = game_launch && riftwii::wii::MenuMusicKeepForLaunch();
     if (!music_kept) riftwii::wii::MenuMusicFadeOut();  // also stops it for a launch that keeps none
@@ -873,16 +877,15 @@ int main() {
         riftwii::wii::LogDeclinedUpdate();
         if (riftwii::wii::GuiScriptFailLaunch()) error = "a test failure the guiscript asked for";
         bool launch_cancelled = false;
-        const auto confirm_missing = [&](const std::vector<riftwii::MissingModInput>& missing) {
-            // Image launches compile after the IOS reload. The renderer is
-            // parked, but its art and font are still in memory. Read only
-            // controller input here; storage remains owned by this launch.
+        const auto ask_during_launch = [&](const auto& question) {
+            // The renderer is parked, but the art and font are still in
+            // memory. Use controller input without touching launch storage.
             riftwii::wii::LogEchoToScreen(false);
             riftwii::wii::release_wii_remotes();
             SetupPads();
             const bool launch_music_playing = riftwii::wii::LaunchMusicPlaying();
             if (!launch_music_playing) InitAudio();
-            const bool play = ConfirmLaunchMissingModInputs(state, missing);
+            const bool play = question();
             ShutoffRumble();
             WPAD_Shutdown();  // release_wii_remotes already remembers this state
             // The question was drawn over the box: the log from here on,
@@ -892,19 +895,29 @@ int main() {
             launch_cancelled = !play;
             return play;
         };
+        const auto confirm_missing = [&](const std::vector<riftwii::MissingModInput>& missing) {
+            return ask_during_launch([&] { return ConfirmLaunchMissingModInputs(state, missing); });
+        };
+        const auto confirm_file_device = [&](riftwii::wii::FileDeviceOffReason reason) {
+            return ask_during_launch([&] { return ConfirmLaunchFileDeviceOff(state, reason); });
+        };
         const bool booted = !error.empty() ? false : riftwii::wii::mem::GuardLaunchMemory(error, [&] {
             // The CTGP-R pack (its channel app, or the native launch) goes through
             // RunLaunch, not the packs compiled in the menu.
-            return (source.kind == riftwii::wii::LaunchSource::Kind::Disc && state.has_compiled &&
-                    !riftwii::wii::CtgprPackGoesThroughRunLaunch(state.model.selections(), state.game_id))
-                       ? riftwii::wii::BootCompiled(std::move(state.compiled), error, source, riftwii::wii::EffectiveSaveMode(state), state.game_id)
-                       : riftwii::wii::RunLaunch(state.model.selections(), error, source, riftwii::wii::EffectiveSaveMode(state),
-                                                 state.game_id, confirm_missing);
+            const auto selections = state.model.selections();
+            const auto save_mode = riftwii::wii::EffectiveSaveMode(state);
+            if (source.kind == riftwii::wii::LaunchSource::Kind::Disc && state.has_compiled &&
+                !riftwii::wii::CtgprPackGoesThroughRunLaunch(selections, state.game_id)) {
+                return riftwii::wii::BootCompiled(std::move(state.compiled), error, source,
+                                                 save_mode, state.game_id, confirm_file_device);
+            }
+            return riftwii::wii::RunLaunch(selections, error, source, save_mode, state.game_id,
+                                          confirm_missing, confirm_file_device);
         });
         if (launch_cancelled) {
-            // RunLaunch's session has now released the virtual disc and
-            // save emulation. Back starts a clean menu, without an error.
-            riftwii::wii::WarmRestart(riftwii::wii::RestartKind::None, "");
+            // The launch session has released its disc and any save
+            // emulation. Cancellation starts a clean menu.
+            riftwii::wii::WarmRestart(riftwii::wii::RestartKind::LaunchCancelled, "");
             std::exit(0);
         }
         if (!booted) {

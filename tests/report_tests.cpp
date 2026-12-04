@@ -215,6 +215,20 @@ int main() {
         EXPECT_EQ(link, "https://dpaste.com/CSX5L2N8W");
         EXPECT_FALSE(paste_link(503, "down", link, partial, error, "dpaste.com"));
         EXPECT_EQ(error, "dpaste.com answered 503: down");
+        // An HTML error page gives only its title, never its markup (#677).
+        EXPECT_FALSE(paste_link(400, "<!DOCTYPE html>\n<html><head><title>400 Bad Request</title></head><body>x</body></html>",
+                                link, partial, error));
+        EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
+        EXPECT_FALSE(paste_link(503, "<html><head><title>Down for maintenance</title></head></html>", link, partial, error,
+                                "dpaste.com"));
+        EXPECT_EQ(error, "dpaste.com answered 503 (Down for maintenance)");
+        EXPECT_FALSE(paste_link(502, "<html><body>no title</body></html>", link, partial, error));
+        EXPECT_EQ(error, "paste.rs answered 502");
+        // After a byte order mark, and with a control character in the title.
+        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF<html><title>Bad\x07 Request</title></html>", link, partial, error));
+        EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
+        EXPECT_FALSE(paste_link(400, "\xEF\xBB\xBF\n  <html><title>400 Bad Request</title></html>", link, partial, error));
+        EXPECT_EQ(error, "paste.rs answered 400 (Bad Request)");
     }
 
     // The text as valid UTF-8: good sequences kept, anything else '?', one
