@@ -19,7 +19,7 @@ on a package it uses once.
 - **From RiftWii:** once, on the first start where the channel could be
   installed and is not, RiftWii offers to open the installer. The answer is
   remembered in `sd:/riftwii/channel_offered.txt`. Settings has
-  **RiftWii channel on the Wii Menu**, which opens the installer at any time.
+  **RiftWii channel**, which opens the installer at any time.
   RiftWii starts it directly (`channel/common/dolboot.c`), and the installer
   starts RiftWii again when it closes. From the prompt that asks to update an
   older channel, **Update now** passes the installer the argument `update`:
