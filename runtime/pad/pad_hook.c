@@ -1743,9 +1743,11 @@ int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_
  * the report goes through RiftWii's buffer, and no more than the game's
  * format's size reaches the game, even when the format the game asked for
  * itself stands: RiftWii may switch it between this look and WPAD's copy
- * (CodeRabbit CLI). Only a channel with no Classic Controller (or one in a
- * later device's format the game asked for) has the original run as it
- * is. */
+ * (CodeRabbit CLI). A channel with no Classic Controller goes through it
+ * too, within its format's size, as RiftWii may ask for a Classic
+ * Controller's format there between slot ownership's answer and WPAD's copy
+ * (CodeRabbit on #670). Only a later device's format the game asked for
+ * (which RiftWii never changes) has the original run as it is. */
 void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
     uint32_t report[(RTSRC_RAW_BYTES + 3u) / 4u + 8u];  /* room for any of WPAD's statuses */
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;

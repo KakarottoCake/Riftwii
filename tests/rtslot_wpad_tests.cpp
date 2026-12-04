@@ -267,7 +267,9 @@ void TestLaterDeviceFormat() {
 }
 
 // The game's read: shown nothing, an empty slot's; no Classic Controller
-// and a format that isn't RiftWii's, the original as it is; RiftWii's
+// and a format that isn't RiftWii's, a copy within the game's format's size
+// (RiftWii may ask for a Classic Controller's format before WPAD copies:
+// CodeRabbit on #670); RiftWii's
 // Classic Controller format, a bare Wii Remote's look within the game's
 // format's size, even after the Classic Controller left (still in the
 // larger format until the game's is back: CodeRabbit CLI).
@@ -276,8 +278,8 @@ void TestGameRead() {
     rtslot_read how;
     std::uint32_t bytes = 0;
     EXPECT_EQ(rtslot_game_read(&s, 0, 1, 1, 0, &bytes), RTSLOT_READ_EMPTY);
-    (void)read_bytes(s, 0, 0, &how);
-    EXPECT_EQ(how, RTSLOT_READ_GAMES);
+    EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
+    EXPECT_EQ(how, RTSLOT_READ_COPY);
     game_call(s, 0, 4, 1, 0, 10);  // a Nunchuk's, changed to the Classic Controller's 7
     EXPECT_EQ(read_bytes(s, 0, 1, &how), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
     EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
@@ -299,7 +301,8 @@ void TestPlayingNotTwice() {
     EXPECT_EQ(rtslot_game_read(&s, 0, 0, 1, 1, &bytes), RTSLOT_READ_AS_REMOTE);
     EXPECT_EQ(bytes, (std::uint32_t)RTSLOT_REPORT_CLASSIC);
     EXPECT_EQ(rtslot_game_read(&s, 0, 0, 1, 0, &bytes), RTSLOT_READ_COPY);
-    EXPECT_EQ(rtslot_game_read(&s, 0, 0, 0, 1, &bytes), RTSLOT_READ_GAMES);  // gone: nothing to hide
+    EXPECT_EQ(rtslot_game_read(&s, 0, 0, 0, 1, &bytes), RTSLOT_READ_COPY);  // gone: nothing to hide
+    EXPECT_EQ(bytes, (std::uint32_t)RTSLOT_REPORT_CLASSIC);
 }
 
 // A bare format in a KPAD status within an interval of a Classic
@@ -395,8 +398,8 @@ void TestGameFormatBack() {
     EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 1u);
     EXPECT_EQ(s.format[0], 1u);
     EXPECT_TRUE(!ours(s, 0));
-    (void)read_bytes(s, 0, 0, &how);
-    EXPECT_EQ(how, RTSLOT_READ_GAMES);
+    EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
+    EXPECT_EQ(how, RTSLOT_READ_COPY);
     EXPECT_EQ(rtslot_reconcile(&s, 0, 0, 0, kInterval, 10 + 4 * kInterval), kNo);
     // The game's own Classic Controller format back, and a later device's.
     rtslot_wpad g = fresh();

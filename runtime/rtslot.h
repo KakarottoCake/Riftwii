@@ -375,13 +375,14 @@ uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int
 
 /* The game's own WPADRead on `slot`: how its report is to be made.
  * RTSLOT_READ_EMPTY: as an empty slot's (`empty`: shown nothing there).
- * RTSLOT_READ_GAMES: the original runs as it is (no Classic Controller,
- * `present` 0, and a format that isn't RiftWii's; or a later device's
- * format the game asked for). Otherwise through RiftWii's buffer, no more
- * than `*bytes` (the smaller of the format WPAD last took for the game and
- * the smallest its calls under way asked for; a later device's, past 8,
- * leaves it to the other): RTSLOT_READ_COPY as WPAD sends it (the format is
- * the game's own, and the Classic Controller plays nowhere else),
+ * RTSLOT_READ_GAMES: the original runs as it is (a later device's format
+ * the game asked for, which RiftWii never changes). Otherwise through
+ * RiftWii's buffer, no more than `*bytes` (the smaller of the format WPAD
+ * last took for the game and the smallest its calls under way asked for; a
+ * later device's, past 8, leaves it to the other): RTSLOT_READ_COPY as WPAD
+ * sends it (the format is the game's own, and the Classic Controller plays
+ * nowhere else or there is none: RiftWii may ask for its format between
+ * this answer and WPAD's copy, CodeRabbit on #670),
  * RTSLOT_READ_AS_REMOTE as a bare Wii Remote's (the format is RiftWii's
  * Classic Controller one, or the Classic Controller `plays` as a GameCube
  * controller in a port: the game gets it there, not here too; CodeRabbit

@@ -487,7 +487,12 @@ enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, in
     asking = s->asking[slot];
     if (game > RTSLOT_FORMAT_KNOWN_LAST) game = asking;
     if (asking > RTSLOT_FORMAT_KNOWN_LAST) asking = game;
-    if ((!present && !ours) || game > RTSLOT_FORMAT_KNOWN_LAST) return RTSLOT_READ_GAMES;
+    /* A slot with no Classic Controller and the game's own format is read
+     * through RiftWii's buffer too, within that format's size: RiftWii may
+     * ask for a Classic Controller's between this answer and WPAD's copy
+     * (CodeRabbit on #670). Only a later device's format, which RiftWii
+     * never changes, leaves the original as it is. */
+    if (game > RTSLOT_FORMAT_KNOWN_LAST) return RTSLOT_READ_GAMES;
     if (asking < game) game = asking;
     *bytes = game < RTSLOT_FORMAT_NUNCHUK  ? RTSLOT_REPORT_CORE
              : game < RTSLOT_FORMAT_CLASSIC ? RTSLOT_REPORT_NUNCHUK
