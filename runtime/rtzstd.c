@@ -388,7 +388,9 @@ static void rtzstd_copy_long(uint8_t* dst, const uint8_t* src, uint32_t bytes) {
  * is always correct forward. */
 static inline void rtzstd_copy(uint8_t* dst, const uint8_t* src, uint32_t bytes) {
     if (bytes <= 16) {
-        const uint32_t distance = (uint32_t)(dst > src ? dst - src : src - dst);
+        const uintptr_t d = (uintptr_t)dst;
+        const uintptr_t s = (uintptr_t)src;
+        const uintptr_t distance = d > s ? d - s : s - d;
         uint32_t i = 0;
         if (distance >= 4) {
             for (; i + 4 <= bytes; i += 4) {

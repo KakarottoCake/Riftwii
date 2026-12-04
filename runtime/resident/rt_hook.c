@@ -3216,6 +3216,7 @@ static int rt_rvz_fetch_piece(struct rt_context* ctx, struct rt_rvz_state* st, s
     }
     if (n > run) n = run;
     if (n > RT_RVZ_REQUEST_SECTORS) n = RT_RVZ_REQUEST_SECTORS;
+    if (st->on_usb != 0 && n > RT_RVZ_USB_REQUEST_SECTORS) n = RT_RVZ_USB_REQUEST_SECTORS;
     st->fetch_last = n;
     st->sd_requests++;
     if ((st->on_usb != 0 ? rt_issue_sd_read(ctx, record, 1, device, n,
