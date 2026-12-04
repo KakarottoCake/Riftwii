@@ -1272,7 +1272,9 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             const std::uint32_t* const bases = absolute ? &no_base : tops.data();
             const std::size_t base_count = absolute ? 1 : tops.size();
             for (std::size_t b = 0; b < base_count; ++b) {
-                std::uint64_t destination = std::uint64_t(bases[b]) + offset;
+                // A 32-bit sum, as the handler adds (an 84's or 8A's value
+                // past a base can wrap round to MEM1).
+                std::uint64_t destination = std::uint32_t(bases[b] + static_cast<std::uint32_t>(offset));
                 if (word) destination &= ~std::uint64_t(3);
                 for (std::uint64_t store = 0; store < stores && !lands; ++store) {
                     if (lands_in(destination + store * stride, bytes)) {
