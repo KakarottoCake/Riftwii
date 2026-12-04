@@ -54,7 +54,6 @@
 #include "usbinput.hpp"
 #include "netsock.hpp"
 #include "skin.hpp"
-#include "textfile.hpp"
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
 #include "textfile.hpp"
@@ -936,34 +935,38 @@ bool open_game(const ImageVolume& volume, const std::string& prefix, const std::
 }
 // What opening an image without an ID in its name found, kept on the card
 // for the next start (riftwii/imagecache.hpp). Read at the first scan of a
-// run and written after a scan that opened a new image; only the scan
-// thread uses it.
+// run and written after a scan that changed it, or after picking a game whose
+// entry was stale; a menu action and a scan never run at the same time.
 constexpr const char* kImageCachePath = "sd:/riftwii/imagecache.txt";
 std::vector<CachedImage> g_image_cache;
+std::set<std::string> g_image_cache_seen;  // this scan's images without an ID in their name
 bool g_image_cache_read = false;
 bool g_image_cache_changed = false;
 unsigned g_image_cache_hits = 0;  // this scan's images listed from the cache
 
-const CachedImage* cached_image(const std::string& path, std::uint64_t size) {
+const CachedImage* cached_image(const std::string& path, std::uint64_t size, std::uint64_t modified) {
     if (!g_image_cache_read) {
         g_image_cache_read = true;
         std::string text;
         if (ReadTextFile(kImageCachePath, text, kImageCacheMaxBytes) && !parse_image_cache(text, g_image_cache))
             logf("Scan: %s is not whole, so every image without an ID in its name is opened again\n", kImageCachePath);
     }
-    for (const CachedImage& entry : g_image_cache) {
-        if (entry.size == size && entry.path == path) return &entry;
-    }
-    return nullptr;
+    return find_cached_image(g_image_cache, path, size, modified);
 }
 
-void remember_image(const ImageGame& game, std::uint64_t size) {
-    // The image that had this path before (another size) is gone.
+// Wii images only: the GameCube scans open their images themselves.
+void remember_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified) {
+    if (game.gamecube) return;
+    // The image that had this path before (another size or time) is gone.
     g_image_cache.erase(std::remove_if(g_image_cache.begin(), g_image_cache.end(),
                                        [&](const CachedImage& entry) { return entry.path == game.path; }),
                         g_image_cache.end());
+    // Never more than the file keeps: the oldest entries go first.
+    if (g_image_cache.size() >= kImageCacheMaxEntries)
+        g_image_cache.erase(g_image_cache.begin(), g_image_cache.begin() + (g_image_cache.size() + 1 - kImageCacheMaxEntries));
     CachedImage entry;
     entry.size = size;
+    entry.modified = modified;
     entry.id = game.id;
     entry.revision = game.revision;
     entry.disc_number = game.disc_number;
@@ -974,15 +977,10 @@ void remember_image(const ImageGame& game, std::uint64_t size) {
     if (try_push_back(g_image_cache, std::move(entry))) g_image_cache_changed = true;
 }
 
-// After a drive's scan: the images it found listed from the cache, and the
-// cache written to the card when the scan opened a new one.
-void finish_image_cache(ImageDevice device) {
-    if (g_image_cache_hits > 0)
-        logf("%s: %u image(s) without an ID in their name listed from %s, without opening them\n",
-             device_name(device), g_image_cache_hits, kImageCachePath);
-    g_image_cache_hits = 0;
+// Writes the cache when it changed. A failed write leaves it changed, so the
+// next scan tries again.
+void write_image_cache() {
     if (!g_image_cache_changed) return;
-    g_image_cache_changed = false;
     const std::string text = serialize_image_cache(g_image_cache);
     if (text.empty()) {
         logf("Scan: no memory to write %s, so the next start opens those images again\n", kImageCachePath);
@@ -991,10 +989,32 @@ void finish_image_cache(ImageDevice device) {
     mkdir("sd:/riftwii", 0777);
     if (!WriteWholeFile(kImageCachePath, text.data(), text.size()))
         logf("Scan: %s could not be written, so the next start opens those images again\n", kImageCachePath);
+    else
+        g_image_cache_changed = false;
+}
+
+// After a drive's scan: forgets the images of that drive the scan did not
+// see (deleted or moved), then writes the cache if it changed.
+void finish_image_cache(ImageDevice device) {
+    if (g_image_cache_hits > 0)
+        logf("%s: %u image(s) without an ID in their name listed from %s, without opening them\n",
+             device_name(device), g_image_cache_hits, kImageCachePath);
+    g_image_cache_hits = 0;
+    const bool sd = device == ImageDevice::Sd;
+    const std::size_t before = g_image_cache.size();
+    g_image_cache.erase(std::remove_if(g_image_cache.begin(), g_image_cache.end(),
+                                       [&](const CachedImage& entry) {
+                                           return (entry.path.compare(0, 3, "sd:") == 0) == sd &&
+                                                  g_image_cache_seen.count(entry.path) == 0;
+                                       }),
+                        g_image_cache.end());
+    if (g_image_cache.size() != before) g_image_cache_changed = true;
+    g_image_cache_seen.clear();
+    write_image_cache();
 }
 
 bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& path,
-              std::uint64_t size, const std::vector<std::string>& siblings, UsbImageFormat fmt, ImageCatalog& catalog,
+              std::uint64_t size, std::uint64_t modified, const std::vector<std::string>& siblings, UsbImageFormat fmt, ImageCatalog& catalog,
               std::string& failure) {
     ImageGame game; game.device=device; game.path=path; game.format=fmt;
     // Named "Title [ID]/ID.wbfs" by a backup manager: listed as it is and
@@ -1004,9 +1024,9 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
     if (!game.id.empty()) { catalog.games.push_back(std::move(game)); return true; }
     // Opened at an earlier start and unchanged since: listed the same way,
     // with what its header said then. Picking it opens it again.
-    if (const CachedImage* cached = cached_image(path, size)) {
+    g_image_cache_seen.insert(path);
+    if (const CachedImage* cached = cached_image(path, size, modified)) {
         ++g_image_cache_hits;
-        if (cached->gamecube) return true;  // the GameCube scan lists it
         game.id = cached->id;
         game.title = cached->title;
         game.revision = cached->revision;
@@ -1022,7 +1042,7 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
         failure = error;
         return false;
     }
-    remember_image(game, size);
+    remember_image(game, size, modified);
     if (game.gamecube) return true;
     logf("  %s \"%s\", %u piece(s)\n", game.id.c_str(), game.title.c_str(), pieces);
     catalog.games.push_back(std::move(game)); return true;
@@ -1103,13 +1123,13 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
                     continue;
                 }
                 found_image = true;
-                if (join(path, x.name, p)) add_game(volume, prefix, device, p, x.size, subnames, f, c, failure);
+                if (join(path, x.name, p)) add_game(volume, prefix, device, p, x.size, x.modified, subnames, f, c, failure);
             }
             // Not for a game_folders folder of the user's own, which may hold anything.
             if (!found_image && fmt != UsbImageFormat::Rvz) log_folder_without_image(device, path, subentries);
         } else if (!e.is_directory) {
             UsbImageFormat f;
-            if (catalog_image_format(e.name, fmt, f)) add_game(volume, prefix, device, path, e.size, siblings, f, c, failure);
+            if (catalog_image_format(e.name, fmt, f)) add_game(volume, prefix, device, path, e.size, e.modified, siblings, f, c, failure);
             else if (is_ciso_image_name(e.name)) c.ciso.note(path);
         }
     }
@@ -1373,6 +1393,17 @@ bool check_image_game(ImageGame& game, std::string& error) {
         return false;
     }
     if (opened.id != named) logf("  its name says %s, the disc is %s\n", named.c_str(), opened.id.c_str());
+    // An image without an ID in its name: what the header says now replaces
+    // what the saved list held (a file swapped under the same name heals).
+    if (id_from_image_path(opened.path).empty()) {
+        const std::string base = opened.path.substr(slash + 1);
+        for (const VolumeEntry& e : entries) {
+            if (e.name != base) continue;
+            remember_image(opened, e.size, e.modified);
+            write_image_cache();
+            break;
+        }
+    }
     if (opened.display.empty() || opened.display == named) {
         opened.display = display_title(nullptr, opened.id, opened.path, opened.title);
     }

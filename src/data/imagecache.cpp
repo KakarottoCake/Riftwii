@@ -9,9 +9,9 @@
 namespace riftwii {
 namespace {
 
-constexpr const char* kFirstLine = "imagecache 1";
+constexpr const char* kFirstLine = "imagecache 2";
 constexpr const char* kLastLineStart = "end ";
-constexpr std::size_t kFieldsInLine = 7;
+constexpr std::size_t kFieldsInLine = 8;
 constexpr std::size_t kMaxPath = 1024;
 
 bool has_control_character(const std::string& text) {
@@ -60,13 +60,13 @@ std::size_t digits(std::uint64_t value) {
 
 // The bytes serialize_image_cache writes for `entry`, newline included.
 std::size_t line_bytes(const CachedImage& entry) {
-    return digits(entry.size) + entry.id.size() + digits(entry.revision) + digits(entry.disc_number) + 1 +
-           entry.title.size() + entry.path.size() + 7;  // six tabs and the newline
+    return digits(entry.size) + digits(entry.modified) + entry.id.size() + digits(entry.revision) + digits(entry.disc_number) + 1 +
+           entry.title.size() + entry.path.size() + 8;  // seven tabs and the newline
 }
 
 // The longest entry line valid_entry allows: a 20-digit size, a 6-character
 // ID, two 3-digit numbers, the flag, a 64-character title and a path.
-constexpr std::size_t kMaxLine = 20 + 6 + 3 + 3 + 1 + 64 + kMaxPath + 6;
+constexpr std::size_t kMaxLine = 20 + 20 + 6 + 3 + 3 + 1 + 64 + kMaxPath + 6;
 
 bool parse_entry_line(const std::string& line, CachedImage& entry) {
     std::string fields[kFieldsInLine];
@@ -85,19 +85,29 @@ bool parse_entry_line(const std::string& line, CachedImage& entry) {
     std::uint64_t revision = 0;
     std::uint64_t disc_number = 0;
     if (!parse_number(fields[0], UINT64_MAX, entry.size)) return false;
-    entry.id = fields[1];
-    if (!parse_number(fields[2], 255, revision)) return false;
-    if (!parse_number(fields[3], 255, disc_number)) return false;
+    if (!parse_number(fields[1], UINT64_MAX, entry.modified)) return false;
+    entry.id = fields[2];
+    if (!parse_number(fields[3], 255, revision)) return false;
+    if (!parse_number(fields[4], 255, disc_number)) return false;
     entry.revision = static_cast<std::uint8_t>(revision);
     entry.disc_number = static_cast<std::uint8_t>(disc_number);
-    if (fields[4] == "g") entry.gamecube = true;
-    else if (fields[4] != "-") return false;
-    entry.title = fields[5];
-    entry.path = fields[6];
+    if (fields[5] == "g") entry.gamecube = true;
+    else if (fields[5] != "-") return false;
+    entry.title = fields[6];
+    entry.path = fields[7];
     return valid_entry(entry);
 }
 
 }  // namespace
+
+const CachedImage* find_cached_image(const std::vector<CachedImage>& entries, const std::string& path,
+                                     std::uint64_t size, std::uint64_t modified) {
+    for (const CachedImage& entry : entries) {
+        if (entry.gamecube) continue;  // the GameCube scan opens its own images
+        if (entry.path == path && entry.size == size && entry.modified == modified) return &entry;
+    }
+    return nullptr;
+}
 
 std::string serialize_image_cache(const std::vector<CachedImage>& entries) {
     std::vector<const CachedImage*> kept;
@@ -123,7 +133,7 @@ std::string serialize_image_cache(const std::vector<CachedImage>& entries) {
     text += '\n';
     for (std::size_t i = skip; i < kept.size(); ++i) {
         const CachedImage& entry = *kept[i];
-        text += std::to_string(entry.size) + "\t" + entry.id + "\t" + std::to_string(entry.revision) + "\t" +
+        text += std::to_string(entry.size) + "\t" + std::to_string(entry.modified) + "\t" + entry.id + "\t" + std::to_string(entry.revision) + "\t" +
                 std::to_string(entry.disc_number) + "\t" + (entry.gamecube ? "g" : "-") + "\t" + entry.title + "\t" +
                 entry.path + "\n";
     }

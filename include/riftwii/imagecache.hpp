@@ -20,15 +20,16 @@
 // it still opens it and reads its header again (check_image_game), so a
 // stale entry can never start the wrong game.
 //
-// An entry counts only while the image's path and size both match, so a
-// file replaced by another game of a different size is opened again.
+// An entry counts only while the image's path, size and last-written stamp
+// all match (full-size discs share one size, so the size alone cannot tell a
+// swapped file); a file replaced by another is opened again.
 //
-//     imagecache 1
-//     4699979776 <tab> RMCE01 <tab> 0 <tab> 0 <tab> - <tab> MARIO KART WII <tab> usb:/games/Mario Kart.iso
-//     1459978240 <tab> GALE01 <tab> 2 <tab> 0 <tab> g <tab> SUPER SMASH BROS MELEE <tab> sd:/wbfs/Melee/game.iso
+//     imagecache 2
+//     4699979776 <tab> 1767225600 <tab> RMCE01 <tab> 0 <tab> 0 <tab> - <tab> MARIO KART WII <tab> usb:/games/Mario Kart.iso
+//     1459978240 <tab> 1767225601 <tab> GALE01 <tab> 2 <tab> 0 <tab> g <tab> SUPER SMASH BROS MELEE <tab> sd:/wbfs/Melee/game.iso
 //     end 2
 //
-// The file's size in bytes, the game's ID, revision and disc number, "g"
+// The file's size in bytes, when it was last written, the game's ID, revision and disc number, "g"
 // for a GameCube image (the Wii scan leaves those to the GameCube scan) or
 // "-", the disc header's own name, and the path. The last line counts the
 // entries: a file cut short is not used.
@@ -36,6 +37,7 @@ namespace riftwii {
 
 struct CachedImage {
     std::uint64_t size = 0;
+    std::uint64_t modified = 0;  // VolumeEntry::modified
     std::string id;
     std::uint8_t revision = 0;
     std::uint8_t disc_number = 0;
@@ -47,6 +49,11 @@ struct CachedImage {
 // Two drives' worth of scans (4000 games each), and room for their lines.
 constexpr std::size_t kImageCacheMaxEntries = 8000;
 constexpr std::size_t kImageCacheMaxBytes = 2u << 20;
+
+// The entry for `path` that still matches the file (null for none). GameCube
+// entries never match: the GameCube scans open their images themselves.
+const CachedImage* find_cached_image(const std::vector<CachedImage>& entries, const std::string& path,
+                                     std::uint64_t size, std::uint64_t modified);
 
 // Entries that cannot be written as a line and read back the same (an ID
 // that is not one to six plain characters, a tab or line break in the title

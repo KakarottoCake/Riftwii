@@ -17,12 +17,14 @@ using riftwii::CachedImage;
 static std::vector<CachedImage> Sample() {
     CachedImage wii;
     wii.size = 4699979776ull;
+    wii.modified = 1767225600ull;
     wii.id = "RMCE01";
     wii.revision = 1;
     wii.title = "MARIO KART WII";
     wii.path = "usb1:/games/Mario Kart.iso";
     CachedImage gamecube;
     gamecube.size = 1459978240ull;
+    gamecube.modified = 1767225601ull;
     gamecube.id = "GALE01";
     gamecube.revision = 2;
     gamecube.disc_number = 1;
@@ -39,6 +41,7 @@ static void RoundTrip() {
     if (read.size() != 2) return;
     for (std::size_t i = 0; i < 2; ++i) {
         CHECK(read[i].size == written[i].size);
+        CHECK(read[i].modified == written[i].modified);
         CHECK(read[i].id == written[i].id);
         CHECK(read[i].revision == written[i].revision);
         CHECK(read[i].disc_number == written[i].disc_number);
@@ -70,20 +73,20 @@ static void DamagedFilesGiveNothing() {
     std::string wrong_count = good;
     wrong_count.replace(end, std::string::npos, "end 3\n");
     CHECK(!riftwii::parse_image_cache(wrong_count, read));
-    CHECK(!riftwii::parse_image_cache("imagecache 2\nend 0\n", read));
+    CHECK(!riftwii::parse_image_cache("imagecache 1\nend 0\n", read));  // an older format: opened again
     std::string bad_mark = good;
     bad_mark.replace(bad_mark.find("\t-\t"), 3, "\tx\t");
     CHECK(!riftwii::parse_image_cache(bad_mark, read));
     // Lines after the last one, and a size past 64 bits.
     CHECK(!riftwii::parse_image_cache(good + "extra\n", read));
     CHECK(!riftwii::parse_image_cache(
-        "imagecache 1\n18446744073709551616\tRMCE01\t0\t0\t-\tX\tsd:/a.iso\nend 1\n", read));
-    CHECK(riftwii::parse_image_cache("imagecache 1\nend 0\n", read) && read.empty());
+        "imagecache 2\n18446744073709551616\t0\tRMCE01\t0\t0\t-\tX\tsd:/a.iso\nend 1\n", read));
+    CHECK(riftwii::parse_image_cache("imagecache 2\nend 0\n", read) && read.empty());
 }
 
 // 8000 entries with long paths are over the byte limit: the newest that fit
 // are written, and the file reads back.
-void ByteLimitHonored() {
+static void ByteLimitHonored() {
     std::vector<riftwii::CachedImage> entries;
     for (int i = 0; i < 8000; ++i) {
         riftwii::CachedImage e;
@@ -101,7 +104,22 @@ void ByteLimitHonored() {
     CHECK(!read.empty() && read.back().size == entries.back().size);
 }
 
+// Full-size discs share one size: only the path and the written time tell
+// a swapped file from the one that was opened. GameCube entries never match.
+static void LookupTellsSwappedFilesApart() {
+    const std::vector<CachedImage> entries = Sample();
+    const CachedImage& wii = entries[0];
+    const CachedImage* hit = riftwii::find_cached_image(entries, wii.path, wii.size, wii.modified);
+    CHECK(hit != nullptr && hit->id == "RMCE01");
+    CHECK(riftwii::find_cached_image(entries, wii.path, wii.size, wii.modified + 1) == nullptr);  // swapped, same size
+    CHECK(riftwii::find_cached_image(entries, wii.path, wii.size + 1, wii.modified) == nullptr);
+    CHECK(riftwii::find_cached_image(entries, "usb1:/games/Other.iso", wii.size, wii.modified) == nullptr);
+    const CachedImage& gc = entries[1];
+    CHECK(riftwii::find_cached_image(entries, gc.path, gc.size, gc.modified) == nullptr);
+}
+
 int main() {
+    LookupTellsSwappedFilesApart();
     ByteLimitHonored();
     RoundTrip();
     InvalidEntriesLeftOut();

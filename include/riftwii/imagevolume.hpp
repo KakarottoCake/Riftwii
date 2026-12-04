@@ -21,6 +21,9 @@ struct VolumeEntry {
     std::string name;  // UTF-8
     bool is_directory = false;
     std::uint64_t size = 0;  // zero for directories
+    // When the file was last written, as the volume keeps it (FAT: date << 16 | time;
+    // NTFS: the 64-bit stamp in the directory index). Only compared with itself.
+    std::uint64_t modified = 0;
 };
 
 struct VolumeFile {
