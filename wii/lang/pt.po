@@ -453,6 +453,24 @@ msgstr "Baixar capas que faltam"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "As capas que faltam serão baixadas quando você voltar ao Início."
 
+msgid "Download all 3D covers"
+msgstr "Baixar todas as capas 3D"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "Baixa uma capa 3D para cada jogo."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "Baixa agora a capa 3D de cada jogo do GameTDB, em vez de enquanto você percorre a visualização de capas 3D. Um jogo sem capa 3D no GameTDB fica sem ela."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "As capas 3D de todos os jogos serão baixadas quando você voltar ao Início."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "Baixando capas 3D: {1} de {2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "As capas 3D de todos os jogos que têm uma no GameTDB foram baixadas."
+
 msgid "Update"
 msgstr "Atualizar"
 

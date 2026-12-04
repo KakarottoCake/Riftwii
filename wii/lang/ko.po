@@ -453,6 +453,24 @@ msgstr "없는 커버 다운로드"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "홈으로 돌아가면 없는 커버를 다운로드합니다."
 
+msgid "Download all 3D covers"
+msgstr "모든 3D 커버 다운로드"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "모든 게임의 3D 커버를 다운로드합니다."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "3D 커버 보기를 넘길 때까지 기다리지 않고, 모든 게임의 3D 커버를 지금 GameTDB에서 다운로드합니다. GameTDB에 3D 커버가 없는 게임은 그대로입니다."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "홈으로 돌아가면 모든 게임의 3D 커버를 다운로드합니다."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "3D 커버 받는 중: {1}/{2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "GameTDB에 있는 모든 게임의 3D 커버를 다운로드했습니다."
+
 msgid "Update"
 msgstr "업데이트"
 

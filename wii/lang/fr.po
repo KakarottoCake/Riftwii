@@ -453,6 +453,24 @@ msgstr "Télécharger les jaquettes manquantes"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "Les jaquettes manquantes seront téléchargées au retour à l'accueil."
 
+msgid "Download all 3D covers"
+msgstr "Télécharger toutes les jaquettes 3D"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "Télécharge une jaquette 3D pour chaque jeu."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "Télécharge maintenant la jaquette 3D de chaque jeu depuis GameTDB, au lieu de le faire pendant que vous parcourez la vue des jaquettes 3D. Un jeu sans jaquette 3D sur GameTDB reste sans."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "Les jaquettes 3D de tous les jeux seront téléchargées au retour à l'accueil."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "Téléchargement des jaquettes 3D : {1} sur {2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "Les jaquettes 3D de tous les jeux qui en ont une sur GameTDB sont téléchargées."
+
 msgid "Update"
 msgstr "Mettre à jour"
 

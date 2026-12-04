@@ -2073,6 +2073,12 @@ static std::vector<std::string> g_covers3dPassedOver;
 static bool g_covers3dCardFailed = false;
 // Settings leaves the retry for Home, where the picture queues are built.
 static bool g_retryMissingCovers = false;
+// Settings > Online > Download all 3D covers (#660): Home then fetches the
+// 3D cover of every game, one at a time and in list order, whatever the
+// view, instead of only those near the focus in the 3D covers view.
+// g_all3dNext is the next game in Home's list to look at.
+static bool g_all3dCovers = false;
+static std::size_t g_all3dNext = 0;
 
 // The mod tiles GameTDB lists as games of their own (#385), matched again
 // when the tiles or GameTDB's list of mods change: their own covers.
@@ -8378,6 +8384,37 @@ static int MenuSource(FrontendState& state)
 					break;
 				}
 				if (started) break;
+			}
+		}
+		// Download all 3D covers: the rest of the list, one game at a time,
+		// after the ones the 3D covers view wants first (above). Waits while
+		// the downloads are paused after failures; the pause's retry starts them.
+		if (g_all3dCovers && !g_sdGone && !g_sdRemovalPending && !g_scanning && !g_covers3dOff &&
+		    riftwii::wii::Settings().online && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
+		    riftwii::wii::CoverFetchGame().empty() && riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
+			bool started = false;
+			riftwii::wii::ArtFolderLook look;
+			while (!started && g_all3dNext < items.size()) {
+				const GridItem& item = items[g_all3dNext];
+				for (const std::string& id : {CoverName(item), item.id}) {
+					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
+					if (!riftwii::wii::StartCover3dFetch(id)) g_covers3dChecked.erase(id);
+					started = true;
+					break;
+				}
+				// Not started (the network taken meanwhile): this game again next time.
+				if (started && riftwii::wii::Cover3dFetchGame().empty()) break;
+				++g_all3dNext;
+			}
+			if (started) {
+				coverNote = tr("Getting 3D covers: {1} of {2}",
+				               {std::to_string(std::min(g_all3dNext, items.size())), std::to_string(items.size())});
+			} else {
+				g_all3dCovers = false;
+				logf("3D covers: every game in Home's list of %u has been looked at (Settings > Online > Download all 3D "
+				     "covers); a game GameTDB had no 3D cover for stays without one\n",
+				     static_cast<unsigned>(items.size()));
+				coverNote = tr("3D covers are downloaded for every game GameTDB has one for.");
 			}
 		}
 		// Not while the update check (or the scan) has the network.
@@ -20354,7 +20391,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		return folder;
 	};
 	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kIos, kNet, kResync, kDiscCopy,
-		kMissingCovers, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
+		kMissingCovers, kAll3dCovers, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
@@ -20443,6 +20480,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kNames: return tr("Downloads the newest game names.");
 			case kNetTest: return tr("Checks that the Wii is online.");
 			case kMissingCovers: return tr("Downloads covers Home doesn't have yet.");
+			case kAll3dCovers: return tr("Downloads a 3D cover for every game.");
 			case kRiiTag: return tr("Shows your RiiTag.");
 			case kUpdate: return tr("Looks for a newer RiftWii.");
 			case kTests: return tr("Test switches are turning parts of RiftWii off.");
@@ -20487,7 +20525,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	const auto isButton = [](RowAction a) {
 		switch (a) {
 			case kGcTest: case kNintendontImport: case kNintendontSaves: case kRescan: case kResync: case kDiscCopy:
-			case kNetTest: case kNames: case kMissingCovers: case kUpdate: case kReport: case kSteamGridClear:
+			case kNetTest: case kNames: case kMissingCovers: case kAll3dCovers: case kUpdate: case kReport: case kSteamGridClear:
 			case kResetAll: case kTests:
 				return true;
 			default:
@@ -21052,6 +21090,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		covers.dim = !settings.online;
 		rows.push_back(covers);
 		actions.push_back(kMissingCovers);
+		FlowRow all3d;
+		all3d.kind = FlowRow::Kind::Action;
+		all3d.label = tr("Download all 3D covers");
+		all3d.value = tr("Download");
+		all3d.dim = !settings.online;
+		rows.push_back(all3d);
+		actions.push_back(kAll3dCovers);
 		FlowRow tag;
 		tag.kind = FlowRow::Kind::Action;
 		tag.label = tr("My RiiTag");
@@ -21152,7 +21197,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kPageBannerSound: case kDiscArt:
 				case kIos: case kNone:
 					return SettingsSection::Look;
-				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kServer: case kUpdate:
+				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
 				case kSdGames: case kGameFolders: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
@@ -21445,6 +21490,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kAppStore: return settings.online ? tr("Homebrew apps from a list the RiftWii team checks, installed to sd:/apps. RiftWii hosts none of them: each comes from its maker's own release.")
 				: tr("Downloads are off. Turn on Settings > Online > Downloads first.");
 			case kMissingCovers: return tr("Downloads the covers, boxes and 3D covers Home does not have yet from GameTDB. A game GameTDB has no picture for stays without one.");
+			case kAll3dCovers: return tr("Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one.");
 			case kGcAdapter: return AdapterNote(settings.gc_adapter);
 			case kGcRumble: return tr("Off: GameCube controllers don't rumble in games, in the adapter or the Wii's own ports.");
 			case kWiiRumble: return tr("Off: Wii Remotes don't rumble in any game. A game's own page also has Rumble, for that game only.");
@@ -22334,6 +22380,17 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					}
 					g_retryMissingCovers = true;
 					note(tr("Missing covers will be downloaded when you go back to Home."));
+					break;
+				case kAll3dCovers:
+					if (!settings.online) {
+						note(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
+						break;
+					}
+					// From the top of the list; games already looked at this session
+					// are skipped (g_covers3dChecked), as are those that have one.
+					g_all3dCovers = true;
+					g_all3dNext = 0;
+					note(tr("3D covers for every game will be downloaded when you go back to Home."));
 					break;
 				case kGcRumble:
 					settings.gc_rumble = settings.gc_rumble == "off" ? "on" : "off";

@@ -453,6 +453,24 @@ msgstr "Scarica le copertine mancanti"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "Le copertine mancanti verranno scaricate quando torni alla Home."
 
+msgid "Download all 3D covers"
+msgstr "Scarica tutte le copertine 3D"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "Scarica una copertina 3D per ogni gioco."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "Scarica ora da GameTDB la copertina 3D di ogni gioco, invece che mentre scorri la vista delle copertine 3D. Un gioco senza copertina 3D su GameTDB resta senza."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "Le copertine 3D di tutti i giochi verranno scaricate quando torni alla Home."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "Scaricamento copertine 3D: {1} di {2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "Sono state scaricate le copertine 3D di tutti i giochi che ne hanno una su GameTDB."
+
 msgid "Update"
 msgstr "Aggiorna"
 

@@ -453,6 +453,24 @@ msgstr "足りないカバーをダウンロード"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "ホームに戻ると、足りないカバーをダウンロードします。"
 
+msgid "Download all 3D covers"
+msgstr "すべての3Dパッケージをダウンロード"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "すべてのゲームの3Dパッケージをダウンロードします。"
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "3Dパッケージ表示をスクロールするのを待たずに、すべてのゲームの3DパッケージをGameTDBから今ダウンロードします。GameTDBに3Dパッケージがないゲームはそのままです。"
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "ホームに戻ると、すべてのゲームの3Dパッケージをダウンロードします。"
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "3Dパッケージを取得中: {1}/{2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "GameTDBにあるすべてのゲームの3Dパッケージをダウンロードしました。"
+
 msgid "Update"
 msgstr "更新"
 
