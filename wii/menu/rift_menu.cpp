@@ -2061,6 +2061,16 @@ static riftwii::CoverDownloads g_boxRun("Shelf", "full cover");
 static std::set<std::string> g_covers3dChecked;
 static bool g_covers3dOff = false;
 static riftwii::CoverDownloads g_cover3dRun("3D covers", "3D cover");
+// The 3D covers are tried again after a pause instead of given up on for the
+// session: the downloads stopped after a few that got no answer (a slow
+// network, as the Wii's own Wi-Fi often is, or GameTDB not answering), and
+// the games passed over once. They waited for RiftWii to start again, and
+// the 3D covers view showed flat covers until then. Not after the card
+// refused to store one: the next would fail the same way.
+static u64 g_covers3dRetryAt = 0;  // gettime ticks; 0: nothing waits
+static unsigned g_covers3dRetrySeconds = 60;
+static std::vector<std::string> g_covers3dPassedOver;
+static bool g_covers3dCardFailed = false;
 // Settings leaves the retry for Home, where the picture queues are built.
 static bool g_retryMissingCovers = false;
 
@@ -2132,6 +2142,39 @@ static void ResetCoverDownloads()
 	g_covers3dOff = false;
 	g_covers3dChecked.clear();
 	g_cover3dRun.reset();
+	g_covers3dRetryAt = 0;
+	g_covers3dRetrySeconds = 60;
+	g_covers3dPassedOver.clear();
+	g_covers3dCardFailed = false;
+}
+
+// Plans the next try at the 3D covers that got no answer: a minute after
+// the first, twice as long after each one more, at most five minutes.
+static void PlanCovers3dRetry()
+{
+	if (g_covers3dRetryAt != 0) return;
+	g_covers3dRetryAt = gettime() + secs_to_ticks(g_covers3dRetrySeconds);
+	g_covers3dRetrySeconds = std::min(g_covers3dRetrySeconds * 2, 300u);
+}
+
+// The pause over: the passed-over games are asked for again and stopped
+// downloads start again.
+static void RetryCovers3dWhenDue()
+{
+	if (g_covers3dRetryAt == 0 || gettime() < g_covers3dRetryAt) return;
+	g_covers3dRetryAt = 0;
+	for (const std::string& id : g_covers3dPassedOver) g_covers3dChecked.erase(id);
+	const std::size_t games = g_covers3dPassedOver.size();
+	g_covers3dPassedOver.clear();
+	if (g_covers3dCardFailed) return;  // stopped for the session: the card can't store them
+	if (g_covers3dOff) {
+		g_covers3dOff = false;
+		g_cover3dRun.forgive_failures();
+		logf("3D covers: downloads start again after a pause; %u game(s) that got no answer are asked for again\n",
+			static_cast<unsigned>(games));
+	} else if (games > 0) {
+		logf("3D covers: %u game(s) that got no answer are asked for again\n", static_cast<unsigned>(games));
+	}
 }
 
 // The menu ran out of memory: restarted at a screen's next turn (below).
@@ -5209,7 +5252,7 @@ static void SendReport(const std::string& reason)
 	QrImage qr(code, 588 - 16 - side, 150, kModule);
 	std::string body = std::string(tr("Send this link to whoever is helping you, or scan the code with a phone:")) +
 		"\n\n" + r.link;
-	if (r.partial) body += std::string("\n\n") + tr("The report was too big, so only its start was kept.");
+	if (r.partial) body += std::string("\n\n") + tr("The report was too big, so parts of it were left out.");
 	PopupBox box(tr("Report sent"), body, tr("OK"));
 	if (code.size != 0) box.Add(&qr, 588 - 16 - side - 56 - 16);
 	box.Wait();
@@ -5221,7 +5264,7 @@ static bool g_oldCiosReminded = false;  // ShowOldCiosReminder, once a session
 
 // What a report holds and where it goes, said before anything is sent.
 static const char* const kReportWhat =
-	"It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it.";
+	"It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it.";
 
 // The menu ran out of memory (wii/core/memlimits.hpp, GuardMenuMemory):
 // RiftWii restarts at the next turn of a screen's loop. The drive scan is
@@ -7212,7 +7255,9 @@ static bool EditEmulator(const riftwii::wii::EmulatorAddon& addon, const riftwii
 		play.kind = FlowRow::Kind::Action;
 		play.label = tr("Play");
 		rows.push_back(play);
-		help.push_back(about);
+		// An emulator game has no Wii play log: the same status the game page's facts give (#642).
+		const std::string playTime = riftwii::wii::PlayTimeNote(game->key, true);
+		help.push_back(playTime.empty() ? about : about + " " + playTime);
 		FlowRow picture;
 		picture.kind = FlowRow::Kind::Action;
 		picture.label = tr("Picture");
@@ -8229,8 +8274,24 @@ static int MenuSource(FrontendState& state)
 		riftwii::wii::CoverFetch cover3dGot = riftwii::wii::CoverFetch::NotFound;
 		if (riftwii::wii::TakeCover3dFetch(cover3dArrived, cover3dGot, cover3dError)) {
 			bool cover3dBusy = false;
-			if (CountPictureFetch(g_cover3dRun, cover3dGot, cover3dArrived, cover3dError, &cover3dBusy))
+			const bool cover3dStopped = CountPictureFetch(g_cover3dRun, cover3dGot, cover3dArrived, cover3dError, &cover3dBusy);
+			if (cover3dStopped) {
 				g_covers3dOff = true;
+				if (cover3dGot == riftwii::wii::CoverFetch::Failed) g_covers3dCardFailed = true;
+			}
+			// Any answer (a picture, or none for this game) shows the network works.
+			if (cover3dGot == riftwii::wii::CoverFetch::Stored || cover3dGot == riftwii::wii::CoverFetch::NotFound)
+				g_covers3dRetrySeconds = 60;
+			// No answer: asked for again after the pause, not only after a restart.
+			if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer && !cover3dBusy) {
+				// Once each, so the retry's log counts games, not failures.
+				if (std::find(g_covers3dPassedOver.begin(), g_covers3dPassedOver.end(), cover3dArrived) ==
+				    g_covers3dPassedOver.end())
+					g_covers3dPassedOver.push_back(cover3dArrived);
+				PlanCovers3dRetry();
+			} else if (cover3dStopped && !g_covers3dCardFailed) {
+				PlanCovers3dRetry();
+			}
 			// Not looked at yet again: picked once it is near the focus.
 			if (cover3dBusy) g_covers3dChecked.erase(cover3dArrived);
 			// A mod tile matched again while its 3D cover downloaded: looked
@@ -8307,6 +8368,33 @@ static int MenuSource(FrontendState& state)
 				break;
 			}
 		}
+		// The 3D covers view's pictures, the ones near the focus first (a game
+		// without one shows its flat cover meanwhile). Ahead of the flat covers'
+		// queue, not after it: in this view a 3D cover is what the ring shows,
+		// and with a large library on a slow network the flat covers of games
+		// far away kept the ones on screen flat for minutes. Their own count
+		// stops and restarts them, not the flat covers'.
+		RetryCovers3dWhenDue();
+		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && grid.Ring() && !g_covers3dOff && riftwii::wii::Settings().online &&
+		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
+		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
+			bool started = false;
+			// The games not looked at yet are asked about in one go.
+			riftwii::wii::ArtFolderLook look;
+			for (const int i : grid.ShelfWanted()) {
+				const GridItem& item = items[static_cast<std::size_t>(i)];
+				// A mod tile's own (#385), when GameTDB lists the mod, then
+				// the game's, which it shows without one.
+				for (const std::string& id : {CoverName(item), item.id}) {
+					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
+					// Not started (the network taken meanwhile): looked at again next time.
+					if (!riftwii::wii::StartCover3dFetch(id)) g_covers3dChecked.erase(id);
+					started = true;
+					break;
+				}
+				if (started) break;
+			}
+		}
 		// Not while the update check (or the scan) has the network.
 		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && !coverQueue.empty() && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
 		    riftwii::wii::CoverFetchGame().empty() && !DownloadsWaiting()) {
@@ -8372,27 +8460,6 @@ static int MenuSource(FrontendState& state)
 			if (!iconId.empty()) {
 				iconLoaded = LoadIcon(iconId);
 				if (!iconLoaded) g_bannerAbsent.insert(iconId);
-			}
-		}
-		// The 3D covers view's pictures once the covers are in (a game
-		// without one shows its cover meanwhile): the ones near the focus first.
-		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && grid.Ring() && !g_covers3dOff && !g_coversOff && riftwii::wii::Settings().online &&
-		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
-		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
-			bool started = false;
-			// The games not looked at yet are asked about in one go.
-			riftwii::wii::ArtFolderLook look;
-			for (const int i : grid.ShelfWanted()) {
-				const GridItem& item = items[static_cast<std::size_t>(i)];
-				// A mod tile's own (#385), when GameTDB lists the mod, then
-				// the game's, which it shows without one.
-				for (const std::string& id : {CoverName(item), item.id}) {
-					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
-					riftwii::wii::StartCover3dFetch(id);
-					started = true;
-					break;
-				}
-				if (started) break;
 			}
 		}
 		// The full covers once the covers are in, in every view with
@@ -8734,6 +8801,8 @@ static int MenuSource(FrontendState& state)
 		if (!arrived.empty()) grid.CoverArrived(arrived);
 		if (!boxArrived.empty()) grid.BoxArrived(boxArrived);
 		if (!cover3dArrived.empty()) grid.Cover3dArrived(cover3dArrived);
+		// Found by the ring's drawing, on the GUI thread: read while it is halted.
+		for (std::string damaged; riftwii::wii::TakeDamagedCover3d(damaged);) g_covers3dChecked.erase(damaged);
 		if (!coverNote.empty()) {
 			statusTxt.SetText(coverNote.c_str());
 			coverNoteShown = !g_coversOff && !g_emulatorCoversOff && !g_emulatorBannersOff;  // a failure stays up
@@ -16497,26 +16566,47 @@ static std::string GcSaveNote(const FrontendState& state)
 
 // The band's line of facts: the ID, the year, the genre, how many play,
 // online, how often it was played here (GameTDB's from the cache only).
-static std::string GameFacts(const FrontendState& state)
+// `level` shortens the line when it is too wide (FitFacts): 1 drops the
+// played-last date, then 2 "Online", 3 the players, 4 the genre, 5 the year,
+// 6 a profile's name, 7 the ID. The play time is never dropped or cut.
+static std::string GameFacts(const FrontendState& state, int level = 0)
 {
 	std::vector<std::string> parts;
 	// A profile's page is headed with its own name: which game it starts.
-	if (!state.profile_key.empty()) parts.push_back(GameOwnTitle(state));
-	if (!state.game_id.empty()) parts.push_back(state.game_id);
-	if (SelectedGcGame(state)) parts.push_back(tr("GameCube"));
+	if (!state.profile_key.empty() && level < 6) parts.push_back(GameOwnTitle(state));
+	if (!state.game_id.empty() && level < 7) parts.push_back(state.game_id);
+	if (SelectedGcGame(state) && level < 7) parts.push_back(tr("GameCube"));
 	riftwii::GameInfo info;
 	if (!state.game_id.empty() && riftwii::wii::PeekGameInfo(TileDetailsId(state), info)) {
-		if (info.year) parts.push_back(std::to_string(info.year));
-		if (!info.genres.empty()) parts.push_back(GenreText({info.genres[0]}));
-		if (info.players == 1) parts.push_back(tr("1 player"));
-		else if (info.players > 1) parts.push_back(tr("1 to {1} players", {std::to_string(info.players)}));
-		if (info.online_players > 0) parts.push_back(tr("Online"));
+		if (info.year && level < 5) parts.push_back(std::to_string(info.year));
+		if (!info.genres.empty() && level < 4) parts.push_back(GenreText({info.genres[0]}));
+		if (level < 3) {
+			if (info.players == 1) parts.push_back(tr("1 player"));
+			else if (info.players > 1) parts.push_back(tr("1 to {1} players", {std::to_string(info.players)}));
+		}
+		if (info.online_players > 0 && level < 2) parts.push_back(tr("Online"));
 	}
-	const std::string played = riftwii::wii::PlayNote(riftwii::wii::TileKey(state));
+	const std::string key = riftwii::wii::TileKey(state);
+	const std::string played = riftwii::wii::PlayNote(key, level >= 1);
 	if (!played.empty()) parts.push_back(played);
+	const std::string playTime = riftwii::wii::PlayTimeNote(key, SelectedGcGame(state) != nullptr);
+	if (!playTime.empty()) parts.push_back(playTime);
 	std::string out;
 	for (const std::string& part : parts) out += (out.empty() ? "" : " \xC2\xB7 ") + part;
 	return out;
+}
+
+// Sets the facts line to the fullest level that fits `width` (the play time
+// stays whole; the rest gives way first).
+static std::string FitFacts(const FrontendState& state, GuiText& text, int width)
+{
+	std::string facts;
+	for (int level = 0; level <= 7; ++level) {
+		facts = GameFacts(state, level);
+		text.SetText(facts.c_str());
+		if (text.GetTextWidth() <= width) break;
+	}
+	return facts;
 }
 
 // How many of the game's own settings differ from Settings.
@@ -17669,13 +17759,14 @@ static int MenuHome(FrontendState& state)
 	const bool titleWraps = sizeTitle();
 	const int titleY = titleWraps ? 44 : 48, factsY = titleWraps ? 92 : 86;
 	g_gamePageTiming.Step("building the banner text");
-	const std::string facts = GameFacts(state);
 	g_gamePageTiming.Step("checking cached game information");
-	GuiText factsTxt(facts.c_str(), 17, kFactsInk);
+	GuiText factsTxt("", 17, kFactsInk);
 	OutlinedText whereOutlined(whereTxt, tilesX + 1, kWhereY, kWhereInk, 1, 1);
 	OutlinedText titleOutlined(titleTxt, tilesX, titleY, skin::kWhite, 2, 2);
 	OutlinedText factsOutlined(factsTxt, tilesX, factsY, kFactsInk, 1, 1);
 	factsOutlined.SetMarquee(tilesWidth);
+	FitFacts(state, factsTxt, tilesWidth);
+	factsOutlined.ResetMarquee();
 
 	const auto refreshTitle = [&] {
 		titleTxt.SetText(GameTitle(state).c_str());
@@ -17943,7 +18034,7 @@ static int MenuHome(FrontendState& state)
 		BuildGameTiles(state, tiles, tileWhat, hero.HasDisc());
 		tileGrid.Refresh();
 		lightHero();
-		factsTxt.SetText(GameFacts(state).c_str());
+		FitFacts(state, factsTxt, tilesWidth);
 		factsOutlined.ResetMarquee();
 		prompts.SetAction(promptPlay, SelectedGcPatch(state) ? tr("Build and play") : tr("Play"));
 	};
@@ -18439,7 +18530,7 @@ static int MenuHome(FrontendState& state)
 		const bool playing = g_lingerBanner != nullptr;
 		if (playing) ResumeGui();
 		riftwii::wii::PrepareLaunchExtras(state);
-		riftwii::wii::RecordPlay(riftwii::wii::TileKey(state));
+		riftwii::wii::RecordPlay(riftwii::wii::TileKey(state), SelectedGcGame(state) != nullptr);
 		riftwii::wii::TagGame(state.game_id, true);
 		if (playing) HaltGui();
 	}
@@ -20200,14 +20291,61 @@ static void MenuParentalControls()
 	});
 }
 
-// One section of Settings (the hub's tile): its rows only. `backToHub`:
-// left with Back, for the hub (any other way out goes where it says).
+// What Settings' two-pane page tells the loop around it (MenuSettings):
+// whether it is coming back from the search (its slide), and whether it
+// is leaving for the search. `section` out: the section lit when it left.
+struct SettingsPaneState {
+	bool fromSearch = false;
+	bool searchAsked = false;
+	int section = 0;
+	// The page asks to be built again (a change of language or of the menu's
+	// shape or size moves everything): with the side and the row it was on.
+	bool redo = false;
+	int side = 0;
+	std::array<int, static_cast<std::size_t>(SettingsSection::Count)> rowMemory{};
+	// A note the rebuild must not lose (the Korean font notice or a save
+	// error after a change of language): shown on the new page until the
+	// focus moves.
+	std::string notice;
+};
+
+// What each section holds, in a line: the note while its name is lit, and
+// the note of the Exit button.
+static const char* SectionAbout(int index)
+{
+	switch (index) {
+		case 0: return "Game picture: width, flicker filter, borders, video mode and aspect ratio.";
+		case 1: return "Game language, saves, emulated NAND, quitting and screenshots.";
+		case 2: return "USB controllers, button layouts and controller rumble.";
+		case 3: return "Home layout, game order, drives, play history and clock.";
+		case 4: return "Menu language, theme, font, screen size, sounds and music.";
+		case 5: return "Downloads, game servers and RiftWii updates.";
+		case 6: return "Find games and network packs, or copy a game disc.";
+		case 7: return "Problem reports, what's new, help, the RiftWii channel and credits.";
+		default:
+			return riftwii::parental_rules(riftwii::wii::Settings()).exits == riftwii::ParentalExits::Hidden ? "Wii Menu or power off."
+				: HomeRestartsConsole() ? "Homebrew Channel, Wii Menu, restart or power off."
+				: "Homebrew Channel, Wii Menu, Priiloader or power off.";
+	}
+}
+
+// Settings: the sections in a list on the left, the lit section's rows on
+// the right (they follow the focus before A is pressed). `section` is the
+// one lit first. Left and Right go between the two sides, Up and Down move
+// within one, A changes the lit row (or opens the lit section), B goes
+// from the rows back to the list and from the list out (MENU_SOURCE).
 // SettingsSection::Count is Settings' search: every section's rows that
-// match what the player types first (the hub's Search button).
-static int MenuSettingsSection(FrontendState& state, SettingsSection section, bool& backToHub)
+// match what the player types first, in a single list (the search button;
+// `backToHub` there: left with Back, for the two-pane page).
+static int MenuSettingsSection(FrontendState& state, SettingsSection section, bool& backToHub,
+	SettingsPaneState* pane = nullptr)
 {
 	int menu = MENU_NONE;
 	const bool searching = section == SettingsSection::Count;
+	const bool twoPane = !searching;
+	// 0: the list of sections has the focus, 1: its rows.
+	int side = twoPane && pane ? pane->side : 0;
+	bool redoPane = false;  // a change that needs the page's geometry and texts again
 	std::string query;
 	riftwii::LoaderSettings& settings = riftwii::wii::Settings();
 	// The theme and font this run of the menu shows (read at the first
@@ -20654,6 +20792,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	};
 	std::vector<FlowRow> rows;
 	std::vector<RowAction> actions;
+	std::string steamGridSuffixCached;
+	bool steamGridStale = true;
 	const auto build = [&]() {
 		rows.clear();
 		actions.clear();
@@ -20885,7 +21025,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			FlowRow::Kind::Toggle);
 		option(tr("Covers for emulator games"), settings.emulator_covers ? tr("On") : tr("Off"),
 			settings.emulator_covers, kEmulatorCovers, FlowRow::Kind::Toggle);
-		const std::string steamGridSuffix = riftwii::wii::SteamGridKeySuffix();
+		// Read from the card once, and again after the key changes: build()
+		// runs at every step through the sections.
+		if (steamGridStale) {
+			steamGridSuffixCached = riftwii::wii::SteamGridKeySuffix();
+			steamGridStale = false;
+		}
+		const std::string steamGridSuffix = steamGridSuffixCached;
 		const bool steamGridKey = !steamGridSuffix.empty();
 		option(tr("SteamGridDB covers"), steamGridKey
 			? (settings.steamgrid_covers ? tr("On (key found)") : tr("Off (key found)")) : tr("No API key"),
@@ -20997,8 +21143,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		actions.push_back(kCredits);
 		FlowRow exitRow;
 		exitRow.kind = FlowRow::Kind::Action;
-		exitRow.label = "Leave RiftWii";
-		exitRow.value = "Exit";
+		exitRow.label = tr("Exit RiftWii");
+		exitRow.value = tr("Exit");
 		rows.push_back(exitRow);
 		actions.push_back(kExit);
 
@@ -21111,9 +21257,17 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	}
 	build();
 
-	const std::string sectionTitle = searching ? tr("Search: {1}", {FlatCapped(query, 24)}) : SectionName(section);
-	GuiText titleTxt(sectionTitle.c_str(), 30, skin::kInk);
-	Place(titleTxt, 78, 28);
+	// What the sub-pages (a choice's list) name as the page they came from.
+	const auto currentTitle = [&]() -> std::string {
+		return searching ? std::string(tr("Search: {1}", {FlatCapped(query, 24)})) : SectionName(section);
+	};
+	const auto pageTitle = [&]() -> std::string {
+		return twoPane ? std::string(tr("Settings")) : currentTitle();
+	};
+	// The page's room: 40 to 600 at 4:3, wider at 16:9 (inside the overscan).
+	const PageBounds page = twoPane ? WidePageBounds() : PageBounds{};
+	GuiText titleTxt(pageTitle().c_str(), 30, skin::kInk);
+	Place(titleTxt, twoPane ? page.left : 78, 28);
 	TitleBand titleBand;
 	PageIcon pageIcon(searching ? &skin::iconSearch : SectionIcon(section));
 	GuiText versionTxt("RiftWii " RIFTWII_VERSION, 15, skin::kInkDim);
@@ -21132,28 +21286,90 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		if (g_scanning) g_renameAfterScan = true;
 	};
 	versionTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	versionTxt.SetPosition(-40, 40);
-	NoteCard noteCard;
-	// Two lines a row: the name with its value or switch, and under them
-	// what it is, in plain words (FlowRow::detail, SetNotesUnder): four rows
-	// of 58 end where the note card starts (y 316).
-	GuiFlowList list(40, 84, 560, 4);
+	versionTxt.SetPosition(twoPane ? page.right - 52 - 640 : -40, 40);
+
+	// Two-pane geometry. The section list takes the left; the rows the rest.
+	// At 4:3 the rows are narrow (about 380 wide): each row then shows its
+	// name above its value with two small arrows (GuiFlowList::SetCompact),
+	// so a long French or Portuguese name or value still fits. A wider
+	// (16:9) page keeps the rows as Settings had them: name and control on
+	// one line, the explanation under.
+	constexpr int kPaneGap = 18, kListTop = 87, kTilePitch = 34, kTileH = 30;
+	const int leftW = page.Width() > 600 ? 188 : 168;
+	const int rowsX = twoPane ? page.left + leftW + kPaneGap : 40;
+	const int rowsW = twoPane ? page.right - rowsX : 560;
+	const bool compact = twoPane && rowsW < 470;
+	const int noteX = twoPane ? rowsX : NoteCard::kX;
+	// The note ends where the rows' cards do (the scroll column, 42 wide,
+	// is left clear), and is three lines at 4:3.
+	const int noteW = twoPane ? rowsW - 42 - 36 : NoteCard::kTextW;
+
+	std::vector<TileSpec> sectionTiles;
+	GuiTiles sectionList;
+	SkinButton* searchButton = nullptr;
+	std::unique_ptr<SkinButton> searchOwned;
+	if (twoPane) {
+		for (int i = 0; i <= static_cast<int>(SettingsSection::More); ++i) {
+			TileSpec t;
+			t.x = page.left;
+			t.y = kListTop + i * kTilePitch;
+			t.w = leftW;
+			t.h = kTileH;
+			t.label = SectionName(static_cast<SettingsSection>(i));
+			t.icon = SectionIcon(static_cast<SettingsSection>(i));
+			t.labelPoints = 18;
+			t.minPoints = 13;  // a long name (Controladores, コントローラー) steps down, all alike, before "..."
+			sectionTiles.push_back(t);
+		}
+		// Exit is a button of its own, apart from the sections.
+		TileSpec exitTile;
+		exitTile.x = page.left;
+		exitTile.y = kListTop + 8 * kTilePitch + 8;
+		exitTile.w = leftW;
+		exitTile.h = kTileH;
+		exitTile.label = tr("Exit RiftWii");
+		exitTile.icon = skin::iconExit.data ? &skin::iconExit : &skin::iconPower;
+		exitTile.labelPoints = 18;
+		exitTile.ownSize = true;
+		sectionTiles.push_back(exitTile);
+		sectionList.SetTiles(&sectionTiles);
+		sectionList.SetSideKeys(true);
+		sectionList.Select(static_cast<int>(section));
+		sectionList.SetCurrent(static_cast<int>(section));
+		// Search every setting: at the band's right, as Home's is on its
+		// bar; 1 (Classic Y, GameCube Y) too.
+		searchOwned.reset(new SkinButton(skin::roundBtn, skin::roundBtnOver, 2, page.right - 38, 22, nullptr,
+			WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconSearch, 0.5f));
+		searchOwned->backAction = false;
+		searchButton = searchOwned.get();
+	}
+	NoteCard noteCard(noteX);
+	// The explanation under each row (the full width) at 16:9 and in a
+	// search: four rows of 58 end where the note starts (y 316). Narrow
+	// rows are the same height (a button under a long name needs it).
+	GuiFlowList list(rowsX, 84, rowsW, 4);
 	list.SetRowHeight(58);
-	list.SetNotesUnder(true);
+	list.SetNotesUnder(!compact);
+	list.SetCompact(compact);
+	list.SetSideKeys(twoPane);
 	list.SetCards(true);
 	list.SetRows(&rows);
-	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
-	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
-	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	list.Select(twoPane ? pane->rowMemory[static_cast<int>(section)] : 0);
+	if (twoPane) list.SetKeysActive(false);
+	const int noteLines = NoteCard::kLines;  // four lines of 13 points end at y 402 at 4:3, 15 points at y 410 at 16:9
+	GuiText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
+	Place(noteTxt, noteX + 36, NoteCard::kTextY);
+	noteTxt.SetWrap(true, noteW, noteLines);
 	if (searching && rows.empty()) noteTxt.SetText(tr("No settings match \"{1}\".", {query}).c_str());
 
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
 	GuiPrompts prompts;
+	if (twoPane) prompts.SetRightEdge(page.right);
 	prompts.Add("B", tr("Back"));
-	const int promptChange = prompts.Add("A", tr("Change"));
+	if (twoPane) prompts.Add("1", tr("Search"));
+	const int promptChange = prompts.Add("A", twoPane ? tr("Open") : tr("Change"));
 
 	HaltGui();
 	f32 safeX, safeW;
@@ -21161,15 +21377,20 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	riftwii::wii::BusyRing networkBusy(static_cast<int>(safeX + safeW) - 58, 70, false);
 	GuiWindow w(screenwidth, screenheight);
 	w.Append(&titleBand);
-	w.Append(&pageIcon);
+	if (!twoPane) w.Append(&pageIcon);
 	w.Append(&titleTxt);
 	w.Append(&versionTxt);
+	if (twoPane) {
+		w.Append(&sectionList);
+		w.Append(&searchButton->button);
+	}
 	w.Append(&noteCard);
 	w.Append(&list);
 	w.Append(&noteTxt);
 	w.Append(&backBtn.button);
 	w.Append(&prompts);
 	w.Append(&networkBusy);
+	if (pane && pane->fromSearch) transition::Hold(transition::Kind::SlideBack);
 	mainWindow->Append(&w);
 	ResumeGui();
 
@@ -21294,6 +21515,19 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	};
 	int shownRow = -1;
 	std::string shownVerb;
+	bool sectionNote = false;  // two-pane: the note is the lit section's
+	// A note the page before this rebuild left: it stays until the focus moves.
+	if (twoPane && pane && !pane->notice.empty()) {
+		noteTxt.SetText(pane->notice.c_str());
+		if (side == 1) {
+			shownRow = list.Selected();
+		} else {
+			shownRow = -100 - std::min(sectionList.Selected(), static_cast<int>(SettingsSection::More) + 1);
+			prompts.SetAction(promptChange, tr("Open"));
+			prompts.SetShown(promptChange, true);
+		}
+		pane->notice.clear();
+	}
 	while(menu == MENU_NONE)
 	{
 		usleep(10000);
@@ -21307,10 +21541,95 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				ShowPopup(tr("Network Test"), tr(networkTest.error.c_str()), tr("OK"));
 		}
 		ClearStaleButtons({&backBtn.button});
+		if (twoPane) {
+			ClearStaleButtons({&searchButton->button});
+			// Where the pointers are: on the rows (not the note under them), or on
+			// the tiles' column at all.
+			bool pointerOnRows = false, anyPointer = false;
+			for (int chan = 0; chan < 4; ++chan) {
+				const auto* wpad = userInput[chan].wpad;
+				if (!wpad || !wpad->ir.valid) continue;
+				anyPointer = true;
+				if (wpad->ir.x >= rowsX - 8 && wpad->ir.y >= 80 && wpad->ir.y < 316) pointerOnRows = true;
+			}
+			// The right-hand rows follow the section list's focus, or the
+			// pointer on a section, before A is pressed. Each section keeps
+			// the row it was left on.
+			const int lastSection = static_cast<int>(SettingsSection::More);
+			const int litTile = sectionList.Selected();
+			if (litTile >= 0 && litTile <= lastSection && litTile != static_cast<int>(section)) {
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				section = static_cast<SettingsSection>(litTile);
+				build();
+				list.Refresh();
+				list.Select(std::min(pane->rowMemory[litTile], std::max(0, static_cast<int>(rows.size()) - 1)));
+				sectionList.SetCurrent(litTile);
+				shownRow = -1;
+				// The pointer chose another section: the list has the focus again.
+				if (side == 1) {
+					side = 0;
+					shownVerb.clear();
+				}
+			}
+			// The pointer left the Exit tile: its focus does not stay lit.
+			if (anyPointer && !sectionList.Hovered() && sectionList.Selected() > lastSection)
+				sectionList.Select(static_cast<int>(section));
+			const auto intoRows = [&]() {
+				if (rows.empty()) return;
+				side = 1;
+				// Where this section was left (a fact or a note is not a row to stop on).
+				int at = std::min(pane->rowMemory[static_cast<int>(section)], static_cast<int>(rows.size()) - 1);
+				for (int tries = 0; tries < static_cast<int>(rows.size()) && (rows[at].kind == FlowRow::Kind::Info);
+				     ++tries)
+					at = (at + 1) % static_cast<int>(rows.size());
+				list.Select(at);
+				shownRow = -1;
+				shownVerb.clear();
+			};
+			const int pressed = sectionList.GetClicked();
+			if (pressed == lastSection + 1) {
+				if (ShowHomeMenu() > 0) menu = MENU_EXIT;
+			} else if (pressed >= 0) {
+				intoRows();
+			} else if (side == 0 && sectionList.TakeRight() && litTile <= lastSection) {
+				intoRows();
+			}
+			if (side == 1 && list.TakeLeft()) {
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				side = 0;
+				shownRow = -1;
+			}
+			sectionList.SetKeysActive(side == 0);
+			list.SetKeysActive(side == 1);
+			if (searchButton->Clicked()) {
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				pane->searchAsked = true;
+				transition::Hold(transition::Kind::SlideForward);
+				menu = MENU_SOURCE;
+				backToHub = true;
+			}
+			// While the sections have the focus, the note is the lit
+			// section's (or the Exit button's), the key hint opens it.
+			// The pointer on the rows shows their help, not the section's.
+			sectionNote = side == 0 && !pointerOnRows;
+			if (sectionNote) {
+				const int tile = std::min(sectionList.Selected(), static_cast<int>(SettingsSection::More) + 1);
+				const int noteKey = -100 - tile;
+				if (noteKey != shownRow) {
+					shownRow = noteKey;
+					noteTxt.SetText(tr(SectionAbout(tile)));
+					prompts.SetAction(promptChange, tr("Open"));
+					prompts.SetShown(promptChange, true);
+					shownVerb.clear();
+				}
+			}
+		}
 		const int focused = list.Selected();
-		if (focused >= 0 && static_cast<std::size_t>(focused) < actions.size()) {
+		if (!(twoPane && sectionNote) && focused >= 0 && static_cast<std::size_t>(focused) < actions.size()) {
 			const FlowRow& row = rows[static_cast<std::size_t>(focused)];
 			std::string verb = tr("Change");
+			// A on an option opens its choices (Left and Right go between the two panes).
+			if (twoPane && row.kind == FlowRow::Kind::Option && !row.dim) verb = tr("Choose");
 			if (row.dim || row.kind == FlowRow::Kind::Info)
 				verb = tr("About this");
 			else if (row.kind == FlowRow::Kind::Action) {
@@ -21329,7 +21648,10 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			prompts.SetShown(promptChange, row.kind != FlowRow::Kind::Info);
 			if (focused != shownRow) {
 				shownRow = focused;
-				noteTxt.SetText(help(actions[static_cast<std::size_t>(focused)]).c_str());
+				std::string about = help(actions[static_cast<std::size_t>(focused)]);
+				// Narrow rows have no tag line: when a change takes effect leads the note.
+				if (compact && !row.tag.empty() && !about.empty()) about = tr("{1}: {2}", {row.tag, about});
+				noteTxt.SetText(about.c_str());
 			}
 		}
 		int acted = list.GetClicked();
@@ -21400,7 +21722,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					int picked = -1;
 					transition::Hold(transition::Kind::SlideForward);
 					mainWindow->Remove(&w);
-					RunRowPage(actedRow.label, sectionTitle, choiceRows,
+					RunRowPage(actedRow.label, currentTitle(), choiceRows,
 						[&](int i) { return i < static_cast<int>(notes.size()) && !notes[i].empty() ? notes[i] : about; },
 						[&](int i, const PageAside&) { picked = i; return true; }, nullptr, 0, set,
 						searching ? &skin::iconSearch : SectionIcon(section));
@@ -21468,13 +21790,14 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					const bool drawable = riftwii::wii::MenuLanguageDrawable(lang);
 					riftwii::wii::SetMenuLanguage(drawable ? lang : "en");
 					namesStale = true;  // fetched once, on the way out
-					titleTxt.SetText((searching ? tr("Search: {1}", {FlatCapped(query, 24)}) : SectionName(section)).c_str());
+					titleTxt.SetText(pageTitle().c_str());
 					// With no Hangul source the catalog above is English, so
 					// the player can still read how to copy the font.
-					if (error.empty() && !drawable)
-						note(tr(riftwii::wii::kKoreanNeedsFont));
-					else
-						note(error.empty() ? tr("Game names follow the language when they are downloaded.") : error);
+					const std::string told = error.empty() && !drawable ? tr(riftwii::wii::kKoreanNeedsFont)
+						: error.empty() ? tr("Game names follow the language when they are downloaded.") : error;
+					note(told);
+					redoPane = twoPane;  // the section names and Exit are in the new language too
+					if (twoPane && pane) pane->notice = told;  // the rebuilt page shows it again
 					rebuild();
 					break;
 				}
@@ -21770,6 +22093,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					if (saveAndNote(tr("On a 16:9 TV the menu is drawn narrower, so covers and pictures keep their shape. Automatic follows the Wii's own TV setting."))) {
 						riftwii::wii::ApplyMenuDisplay();
 						skin::EnsureBackgrounds();
+						redoPane = twoPane;  // the page's width changed with the shape
 					}
 					rebuild();
 					break;
@@ -21783,8 +22107,10 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					if (listPick >= 0 && listPick <= 4) settings.screen_size = 80 + 5 * listPick;
 					else settings.screen_size = 80 + 5 * (((at + direction) % 5 + 5) % 5);
 				}
-					if (saveAndNote(tr("Makes the menu smaller on screen, so nothing is cut off at the TV's edges. Lower it until the whole menu shows.")))
+					if (saveAndNote(tr("Makes the menu smaller on screen, so nothing is cut off at the TV's edges. Lower it until the whole menu shows."))) {
 						riftwii::wii::ApplyMenuDisplay();
+						redoPane = twoPane;
+					}
 					rebuild();
 					break;
 				case kTheme: {
@@ -21979,6 +22305,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						break;
 					}
 					const bool saved = riftwii::wii::SaveSteamGridKey(key);
+					steamGridStale = true;
 					if (saved) ResetCoverDownloads();
 					note(saved ? tr("SteamGridDB key saved.") : tr("Could not change the SteamGridDB key. Check the SD card."));
 					rebuild();
@@ -21987,6 +22314,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kSteamGridClear: {
 					WaitForDriveScan(noteTxt);
 					const bool cleared = riftwii::wii::ClearSteamGridKey();
+					steamGridStale = true;
 					if (cleared) ResetCoverDownloads();
 					note(cleared ? tr("SteamGridDB key cleared.") : tr("Could not change the SteamGridDB key. Check the SD card."));
 					rebuild();
@@ -22374,13 +22702,32 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					break;
 			}
 		}
-		if (menu == MENU_NONE && backBtn.Clicked()) {
+		if (twoPane && redoPane && menu == MENU_NONE) {
+			pane->redo = true;
+			pane->side = side;
+			pane->rowMemory[static_cast<int>(section)] = list.Selected();
 			menu = MENU_SOURCE;
-			backToHub = true;
+		}
+		if (menu == MENU_NONE && backBtn.Clicked()) {
+			if (twoPane && side == 1) {
+				// From the rows back to the list of sections.
+				pane->rowMemory[static_cast<int>(section)] = list.Selected();
+				side = 0;
+				shownRow = -1;
+				// The keys go with the focus at once, not on the next pass.
+				sectionList.SetKeysActive(true);
+				list.SetKeysActive(false);
+				// This press is spent: it must not also leave Settings.
+				backBtn.button.ResetState();
+			} else {
+				menu = MENU_SOURCE;
+				backToHub = !twoPane;
+			}
 		}
 		// Leaving with another theme or font than the one on screen: one
 		// restart for both (Later leaves them for the next start).
-		if (menu == MENU_SOURCE && (settings.theme != runningTheme || settings.menu_font != runningFont)) {
+		if (menu == MENU_SOURCE && !(pane && (pane->searchAsked || pane->redo)) &&
+		    (settings.theme != runningTheme || settings.menu_font != runningFont)) {
 			const bool theme = settings.theme != runningTheme;
 			const bool font = settings.menu_font != runningFont;
 			const std::string what = theme && font ? tr("{1} and the new font", {themeName(settings.theme)})
@@ -22413,155 +22760,36 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	}
 
 	HaltGui();
+	if (pane) pane->section = static_cast<int>(section);
 	mainWindow->Remove(&w);
 	return menu;
 }
 
-// Settings: a tile for each section; A opens the section's short list.
-// `focus`: the tile lit, kept between visits.
-// -1 when the player goes back to Home, kLeaveRiftWii to leave RiftWii.
-static constexpr int kLeaveRiftWii = -3;
-static constexpr int kSearchSettings = -4;  // the hub's Search
-static int SettingsHub(int& focus, bool fromSection)
-{
-	const riftwii::LoaderSettings& settings = riftwii::wii::Settings();
-	struct Section {
-		SettingsSection id;
-		const skin::Tex* icon;
-		const char* about;
-	};
-	const Section sections[] = {
-		{SettingsSection::Picture, &skin::iconPicture,
-			"Game picture: width, flicker filter, borders, video mode and aspect ratio."},
-		{SettingsSection::Games, &skin::iconPlay,
-			"Game language, saves, emulated NAND, quitting and screenshots."},
-		{SettingsSection::Controllers, &skin::iconControllers,
-			"USB controllers, button layouts and controller rumble."},
-		{SettingsSection::HomeScreen, &skin::iconHome,
-			"Home layout, game order, drives, play history and clock."},
-		{SettingsSection::Look, &skin::iconSound,
-			"Menu language, theme, font, screen size, sounds and music."},
-		{SettingsSection::Online, &skin::iconOnline,
-			"Downloads, game servers and RiftWii updates."},
-		{SettingsSection::Finding, &skin::iconDrives,
-			"Find games and network packs, or copy a game disc."},
-		{SettingsSection::More, &skin::iconHelp,
-			"Problem reports, what's new, help, the RiftWii channel and credits."},
-		// Not a section: the HOME Menu's ways out, as a tile of its own.
-		{SettingsSection::Count, &skin::iconPower,
-			riftwii::parental_rules(settings).exits == riftwii::ParentalExits::Hidden ? "Wii Menu or power off."
-			: HomeRestartsConsole() ? "Homebrew Channel, Wii Menu, restart or power off."
-				: "Homebrew Channel, Wii Menu, Priiloader or power off."},
-	};
-	// Three across, three down, inside a TV's overscan.
-	std::vector<TileSpec> tilesSpec;
-	constexpr int kLeft = 40, kTop = 88, kW = 178, kH = 78, kGap = 13;  // x 40 to 600, inside a TV's overscan
-	for (int i = 0; i < static_cast<int>(sizeof(sections) / sizeof(sections[0])); ++i) {
-		TileSpec t;
-		t.x = kLeft + (i % 3) * (kW + kGap);
-		t.y = kTop + (i / 3) * (kH + kGap);
-		t.w = kW;
-		t.h = kH;
-		t.label = sections[i].id == SettingsSection::Count ? std::string(tr("Exit")) : SectionName(sections[i].id);
-		t.icon = sections[i].icon;
-		// Nine large tiles with a name each, as the Wii Menu's: the icon
-		// larger on top and the name centred under it. Every one opens a
-		// page, so no ">" (it looked like a list's, not a menu's).
-		t.stacked = true;
-		t.labelPoints = 20;
-		tilesSpec.push_back(t);
-	}
-
-	GuiText titleTxt(tr("Settings"), 30, skin::kInk);
-	Place(titleTxt, 40, 28);
-	TitleBand titleBand;
-	GuiText versionTxt("RiftWii " RIFTWII_VERSION, 15, skin::kInkDim);
-	versionTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	versionTxt.SetPosition(-92, 40);
-	// Search every setting: at the band's right, as Home's is on its bar;
-	// 1 (Classic Y, GameCube Y) too.
-	SkinButton searchBtn(skin::roundBtn, skin::roundBtnOver, 2, 562, 22, nullptr,
-		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconSearch, 0.5f);
-	searchBtn.backAction = false;
-	GuiTiles tileGrid;
-	tileGrid.SetTiles(&tilesSpec);
-	tileGrid.Select(focus);
-	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
-		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
-	HideButton(backBtn);
-	GuiPrompts prompts;
-	prompts.Add("B", tr("Back"));
-	prompts.Add("1", tr("Search"));
-	prompts.Add("A", tr("Open"));
-	// Lines beside the same info icon as list pages, below the grid; the
-	// last is cut short of the prompts.
-	NoteCard noteCard(NoteCard::kX, 350);
-	PromptsNote noteTxt(prompts, NoteCard::kTextX, 360, NoteCard::kTextW, 3, 16, skin::kInkSoft);
-
-	HaltGui();
-	GuiWindow w(screenwidth, screenheight);
-	w.Append(&titleBand);
-	w.Append(&titleTxt);
-	w.Append(&versionTxt);
-	w.Append(&tileGrid);
-	w.Append(&searchBtn.button);
-	w.Append(&noteCard);
-	w.Append(&noteTxt);
-	w.Append(&backBtn.button);
-	w.Append(&prompts);
-	if (fromSection) transition::Hold(transition::Kind::SlideBack);
-	mainWindow->Append(&w);
-	ResumeGui();
-
-	int picked = -2;
-	int shown = -1;
-	while (picked == -2)
-	{
-		usleep(10000);
-		RestartIfOutOfMemory();
-		HaltGui();
-		ClearStaleButtons({&backBtn.button, &searchBtn.button});
-		if (searchBtn.Clicked()) picked = kSearchSettings;
-		const int lit = tileGrid.Selected();
-		if (lit != shown && lit >= 0 && lit < static_cast<int>(tilesSpec.size())) {
-			shown = lit;
-			noteTxt.SetText(tr(sections[lit].about));
-		}
-		const int clicked = tileGrid.GetClicked();
-		if (clicked >= 0 && sections[clicked].id == SettingsSection::Count) {
-			focus = clicked;
-			if (ShowHomeMenu() > 0) picked = kLeaveRiftWii;
-		} else if (clicked >= 0) {
-			focus = clicked;
-			picked = clicked;
-		}
-		if (picked == -2 && backBtn.Clicked()) picked = -1;
-		ResumeGui();
-	}
-	HaltGui();
-	if (picked >= 0) transition::Hold(transition::Kind::SlideForward);
-	mainWindow->Remove(&w);
-	return picked;
-}
-
+// Settings: the sections on the left, the lit section's options on the
+// right (MenuSettingsSection). `focus`: the section lit, kept between visits.
+// MENU_SOURCE (Home) when the player goes back, or where a row sends them.
 static int MenuSettings(FrontendState& state)
 {
 	static int focus = 0;
-	bool fromSection = false;
+	SettingsPaneState pane;
 	for (;;) {
-		const int picked = SettingsHub(focus, fromSection);
-		if (picked == kLeaveRiftWii) return MENU_EXIT;
+		pane.section = focus;
+		pane.searchAsked = false;
+		pane.redo = false;
 		bool backToHub = false;
-		if (picked == kSearchSettings) {
-			const int menu = MenuSettingsSection(state, SettingsSection::Count, backToHub);
-			if (!backToHub) return menu;
-			fromSection = true;
-			continue;
+		const int menu = MenuSettingsSection(state, static_cast<SettingsSection>(focus), backToHub, &pane);
+		focus = pane.section;
+		if (pane.redo) {
+			pane.fromSearch = false;
+			continue;  // built again, on the same section and row
 		}
-		if (picked < 0) return MENU_SOURCE;
-		const int menu = MenuSettingsSection(state, static_cast<SettingsSection>(picked), backToHub);
-		if (!backToHub) return menu;
-		fromSection = true;
+		if (!pane.searchAsked) return menu;
+		// Settings' search, then the two-pane page again.
+		backToHub = false;
+		const int found = MenuSettingsSection(state, SettingsSection::Count, backToHub);
+		if (!backToHub) return found;
+		pane.side = 0;
+		pane.fromSearch = true;
 	}
 }
 

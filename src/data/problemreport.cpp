@@ -6,6 +6,7 @@
 #include "riftwii/textlines.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -348,7 +349,30 @@ bool paste_link(int status, const std::string& answer, std::string& link, bool& 
         error = site + " is busy (too many uploads); try again in a few minutes";
     } else {
         error = site + " answered " + std::to_string(status);
-        if (!text.empty()) error += ": " + text.substr(0, 120);
+        if (text.empty()) return false;
+        // An HTML error page: only its title (paste.rs's 400 page, #677),
+        // never the markup itself, even after a byte order mark.
+        std::size_t first = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+        while (first < text.size() && std::isspace(static_cast<unsigned char>(text[first]))) ++first;
+        if (text.size() > first && text[first] == '<') {
+            std::string lower = text.substr(0, 4096);
+            for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            const std::size_t open = lower.find("<title>");
+            const std::size_t close = open == std::string::npos ? open : lower.find("</title>", open);
+            if (close != std::string::npos) {
+                std::string title = trim(text.substr(open + 7, close - open - 7));
+                // A title of the status alone ("400 Bad Request") adds only its words.
+                const std::string code = std::to_string(status);
+                if (title.compare(0, code.size(), code) == 0) title = trim(title.substr(code.size()));
+                // A remote server's words: printable ASCII only.
+                title.erase(std::remove_if(title.begin(), title.end(),
+                                           [](char c) { return c < 0x20 || c > 0x7E; }),
+                            title.end());
+                if (!title.empty() && title.size() <= 80) error += " (" + title + ")";
+            }
+            return false;
+        }
+        error += ": " + text.substr(0, 120);
     }
     return false;
 }

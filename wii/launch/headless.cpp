@@ -21,6 +21,8 @@
 #include "gclaunch.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
+#include "playtimemark.hpp"
+#include "riftwii/playtime.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
 #include "menuios.hpp"
@@ -330,8 +332,31 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
     }
     if (!CheckCodeBuilds(state, error)) return false;
     PrepareLaunchExtras(state, &h);
-    // Not for the same play started again by its own Reset.
-    if (!h.reset) {
+    // The previous launch's play time first: RecordPlay replaces its note, so a
+    // run of headless launches would otherwise never collect the sessions between (#642).
+    // A Reset continuation collects too, and before boot_game replaces play_rec.dat with a
+    // record stamped at this launch; it re-arms the note without RecordPlay (no new play).
+    // The re-armed note keeps the original note's key (a mod tile's key, not
+    // only the game's ID) and its emulated NAND, but only for a Reset
+    // continuation of that same game: an outside request naming another game
+    // with reset=1 gets its own key, or its session would be judged another
+    // game's and lost. With the Message Board off nothing rewrites
+    // play_rec.dat, so nothing is counted, as at any launch.
+    std::string reset_key = state.game_id, reset_nand;
+    if (h.reset && continuation) {
+        std::string note_text;
+        PlayMarker note;
+        if (ReadTextFile(kPlayMarkerPath, note_text, 512) && parse_play_marker(note_text, note) &&
+            !note.key.empty() && tile_game_id(note.key) == state.game_id) {
+            reset_key = note.key;
+            reset_nand = note.emu_nand;
+        }
+    }
+    CollectPlayTime();
+    if (h.reset) {
+        PlayTimeLaunch(reset_key);
+        if (!reset_nand.empty()) PlayTimeLaunchNand(reset_nand);  // the original launch's emulated NAND
+    } else {
         RecordPlay(state.game_id);
         TagGame(state.game_id, false);  // before the cIOS reload takes the network
     }

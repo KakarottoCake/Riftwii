@@ -477,9 +477,6 @@ msgstr "Procurar jogos de novo"
 msgid "Rescan"
 msgstr "Procurar"
 
-msgid "Leave RiftWii"
-msgstr "Sair do RiftWii"
-
 msgid "Exit"
 msgstr "Sair"
 
@@ -1341,14 +1338,14 @@ msgstr "Não foi possível enviar nem salvar: {1}"
 msgid "Send this link to whoever is helping you, or scan the code with a phone:"
 msgstr "Envie este link para quem está ajudando você, ou leia o código com um celular:"
 
-msgid "The report was too big, so only its start was kept."
-msgstr "O relatório era grande demais, então só o começo foi mantido."
+msgid "The report was too big, so parts of it were left out."
+msgstr "O relatório era grande demais, então algumas partes ficaram de fora."
 
 msgid "Report sent"
 msgstr "Relatório enviado"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it."
-msgstr "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o paste.rs, ou para o dpaste.com se o paste.rs não puder ser alcançado, onde qualquer pessoa com o link pode lê-lo."
+msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it."
+msgstr "Ele traz os registros e as configurações do RiftWii, as escolhas e os packs do jogo, e qual console, IOS e controles são. Vai para o dpaste.com, ou para o paste.rs se o dpaste.com não puder ser alcançado, onde qualquer pessoa com o link pode lê-lo."
 
 msgid "RiftWii crashed last time"
 msgstr "O RiftWii travou da última vez"
@@ -4551,6 +4548,9 @@ msgstr "Acesse este link para informar como funciona este jogo. O formulário ab
 msgid "Report"
 msgstr "Informar"
 
+msgid "{1}: {2}"
+msgstr "{1}: {2}"
+
 msgid "Wii saves"
 msgstr "Saves do Wii"
 
@@ -5627,6 +5627,21 @@ msgstr "Layout e ordem"
 
 msgid "Home order: {1}"
 msgstr "Ordem do Início: {1}"
+
+msgid "Play time {1}"
+msgstr "Tempo de jogo {1}"
+
+msgid "Play time not recorded"
+msgstr "Tempo de jogo não registrado"
+
+msgid "{1} h {2} min"
+msgstr "{1} h {2} min"
+
+msgid "{1} min"
+msgstr "{1} min"
+
+msgid "under 1 min"
+msgstr "menos de 1 min"
 
 msgid "A game couldn't use its memory card"
 msgstr "Um jogo não pôde usar seu cartão de memória"
