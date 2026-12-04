@@ -1653,7 +1653,10 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
     uint8_t* raw = (uint8_t*)report;
     uint32_t k, msr, bytes;
     int hidden;
-    if (!w || chan < 0 || !pad_in_ram(status) || !pad_in_ram(status + PAD_RAW_ERR)) return 0;
+    /* Where the pad code doesn't read Classic Controllers, it never asks for
+     * their format, and the game's formats aren't noted (its
+     * WPADSetDataFormat may not be hooked): the original as it is. */
+    if (!w || !pad_classic_on(w) || chan < 0 || !pad_in_ram(status) || !pad_in_ram(status + PAD_RAW_ERR)) return 0;
     msr = interrupts_off();
     /* Also while the channel still reports in a Classic Controller's
      * larger format RiftWii set (one that lost its number, or taken off),
@@ -1786,7 +1789,10 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     uint32_t k, bytes = RTGCWII_WPAD_CORE_BYTES, msr;
     enum rtslot_read how;
     int empty, present;
-    if (!w || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(status) ||
+    /* Where the pad code doesn't read Classic Controllers, it never asks for
+     * their format, and the game's formats aren't noted (its
+     * WPADSetDataFormat may not be hooked): the original as it is. */
+    if (!w || !pad_classic_on(w) || chan < 0 || (uint32_t)chan >= RTSRC_PORTS || !pad_in_ram(status) ||
         !pad_in_ram(status + RTGCWII_WPAD_CORE_BYTES - 1u)) {
         pad_replay_wread(chan, status);
         return;
