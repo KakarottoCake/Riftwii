@@ -423,7 +423,8 @@ void MenuMusicStart() {
 }
 
 void MenuMusicUpdate() {
-    if (!g_using_wii || !WiiMenuMusicFailed()) return;
+    // A launch can now stop the music while its waiting frame keeps drawing.
+    if (!g_playing || !g_using_wii || !WiiMenuMusicFailed()) return;
     WiiMenuMusicStop();
     g_using_wii = false;
     g_playing = false;

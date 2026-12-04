@@ -12,7 +12,8 @@ void ConsoleStart(bool video_initialised);
 
 // Starts the console in a window of the picture already on screen (the
 // menu's launch frame): `xfb` is that YUYV framebuffer, `fb_width` x
-// `fb_height`; the text goes into x, y, width, height, dark on white.
+// `fb_height`; the text goes into x, y, width, height, in the active
+// theme's ink and card colours. The rounded panel around it stays intact.
 void ConsoleStartInFrame(void* xfb, int fb_width, int fb_height, int x, int y, int width, int height);
 
 // The launch screen with the game's box on its card instead of the log
