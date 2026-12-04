@@ -480,12 +480,14 @@ void TakeRead() {
         // (OwnReadFailed); a box dropped to be read again (ForgetBox,
         // ForgetAllBoxes) may be said again, as its file may have changed.
         if (!g_job.why.empty() && g_readFailNoted.insert(g_job.id).second) {
-            // The player's own box falls back to the downloaded one, else
-            // the tile shows a plain case.
+            // The player's own box falls back to the downloaded one meanwhile
+            // and is cut again from their picture later (OwnReadFailed); a
+            // downloaded one leaves the tile a plain case.
             const bool own = IsOwnKey(g_job.id);
             const std::string path = own ? OwnBoxPath(g_job.own) : g_job.path;
-            logf("Shelf: %s box of %s (%s) could not be read: %s. It is not used.\n", own ? "your own" : "the",
-                 own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), g_job.why.c_str());
+            logf("Shelf: %s box of %s (%s) could not be read: %s. %s\n", own ? "your own" : "the",
+                 own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), g_job.why.c_str(),
+                 own ? "It is made again from your picture later." : "It is not used.");
         }
         g_index.erase(slot->id);
         slot->id.clear();
@@ -501,9 +503,10 @@ void TakeRead() {
 
 bool g_noRoomNoted = false;
 bool g_allDrawnNoted = false;
-// Since when every kept box has been on screen (0: a slot was free). A
+// Since when every kept box has been on screen, while g_allDrawnRun. A
 // scroll can fill them for a frame or two, as a box leaving was still drawn
 // in the last frame; only a full pool that lasts is worth a line.
+bool g_allDrawnRun = false;
 u32 g_allDrawnSince = 0;
 u32 g_allDrawnLast = 0;  // the last frame a slot was asked for and none was free
 constexpr u32 kAllDrawnFrames = 60;
@@ -541,17 +544,22 @@ Slot* ClaimSlot(const std::string& key) {
     if (!victim) {
         // Every box kept is on screen: this one stays a named spine.
         // Counted over frames in a row: a gap starts it again.
-        if (g_allDrawnSince == 0 || FrameTimer - g_allDrawnLast > 1) g_allDrawnSince = FrameTimer | 1u;
+        const bool runBroken = FrameTimer - g_allDrawnLast > 1;
+        if (!g_allDrawnRun || runBroken) {
+            g_allDrawnRun = true;
+            g_allDrawnSince = FrameTimer;
+        }
         g_allDrawnLast = FrameTimer;
-        if (!g_allDrawnNoted && FrameTimer - (g_allDrawnSince & ~1u) >= kAllDrawnFrames) {
+        if (!g_allDrawnNoted && FrameTimer - g_allDrawnSince >= kAllDrawnFrames) {
             g_allDrawnNoted = true;
-            logf("Shelf: all %d boxes kept in memory are on screen, so %s shows as a plain case; more boxes are drawn "
-                 "than are kept\n",
-                 kSlots, key.c_str());
+            const bool own = IsOwnKey(key);
+            logf("Shelf: all %d boxes kept in memory are on screen, so %s box of %s shows as a plain case; more "
+                 "boxes are drawn than are kept\n",
+                 kSlots, own ? "your own" : "the", own ? key.c_str() + 1 : key.c_str());
         }
         return nullptr;
     }
-    g_allDrawnSince = 0;
+    g_allDrawnRun = false;
     if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
     if (!victim->data) {
         if (!g_noRoomNoted) {
