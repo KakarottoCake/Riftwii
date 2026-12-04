@@ -7,6 +7,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <strings.h>
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gcexecpacks.hpp"
@@ -288,7 +289,20 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
             p.xml_sd_path = x;
             if (x.find_first_of(":/") == std::string::npos) {
                 p.xml_sd_path.clear();
+                // A bare name meant sd:/riivolution before a pack folder
+                // could be chosen, and still does: a launch file saved then
+                // (or a Reset of a pack from there) keeps its pack, even if
+                // the chosen folder has one of the same name. Elsewhere only
+                // when sd:/riivolution has none.
+                const std::string usual = std::string(kPackageDir) + "/" + x;
                 for (const PackFile& pack : available) {
+                    if (strcasecmp(pack.path.c_str(), usual.c_str()) == 0) {
+                        p.xml_sd_path = pack.path;
+                        break;
+                    }
+                }
+                for (const PackFile& pack : available) {
+                    if (!p.xml_sd_path.empty()) break;
                     if (same_pack(pack.path, x)) {
                         p.xml_sd_path = pack.path;
                         break;
