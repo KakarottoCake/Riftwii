@@ -264,6 +264,15 @@ void TestLaterDeviceFormat() {
     s.asking[0] = 12;
     (void)read_bytes(s, 0, 1, &how);
     EXPECT_EQ(how, RTSLOT_READ_GAMES);
+    // The size alone (the Wii Remote choices' bound): 0 for both later
+    // devices' and past the four slots, else the smaller format's.
+    EXPECT_EQ(rtslot_game_bytes(&s, 0), 0u);
+    EXPECT_EQ(rtslot_game_bytes(&s, 4), 0u);
+    s.game[0] = 7;
+    s.asking[0] = 4;
+    EXPECT_EQ(rtslot_game_bytes(&s, 0), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
+    s.asking[0] = 12;
+    EXPECT_EQ(rtslot_game_bytes(&s, 0), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
 }
 
 // The game's read: shown nothing, an empty slot's; no Classic Controller
