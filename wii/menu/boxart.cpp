@@ -344,6 +344,7 @@ struct ReadJob {
     std::string why;
 };
 ReadJob g_job;
+std::set<std::string> g_readFailNoted;  // boxes whose failed read is in the log already
 unsigned g_forgets = 0;  // ForgetBox and ForgetAllBoxes, so a read in flight is dropped
 mutex_t g_readLock = LWP_MUTEX_NULL;
 cond_t g_readWake = LWP_COND_NULL;
@@ -475,7 +476,8 @@ void TakeRead() {
         // The player's own box read: its earlier failures, if any, are behind it.
         if (IsOwnKey(g_job.id)) g_ownRetry.erase(g_job.id);
     } else if (!forgotten) {
-        if (!g_job.why.empty()) {
+        // Said once per box: the player's own is tried again a few times.
+        if (!g_job.why.empty() && g_readFailNoted.insert(g_job.id).second) {
             // Until it is read again: the player's own box a little later
             // (OwnReadFailed), a downloaded one after a new download or
             // another SD card (ForgetBox, ForgetAllBoxes).
