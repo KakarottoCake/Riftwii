@@ -1751,7 +1751,7 @@ int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint3
  * of the stand-in (rtgcwii_heard). */
 void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
-    uint32_t msr;
+    uint32_t msr, sized_for;
     int camera = 0, real = 0;
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS || !pad_in_ram(status) ||
         !pad_in_ram(status + RTGCWII_WPAD_FS_BYTES - 1))
@@ -1780,6 +1780,13 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
         for (i = 0; i < RTGCWII_WPAD_ERR; ++i) any |= status[i];
         msr = interrupts_off();
         real = rtslot_wpad_read(&w->slot, (uint32_t)chan, (int8_t)status[RTGCWII_WPAD_ERR], any == 0);
+        /* The format the game's buffer is sized for: the one it had asked
+         * for when it called WPADRead. The poll below can run the game's
+         * connect and extension callbacks (pad_gcwii_tell, in the PADRead it
+         * runs), and one that asks for a Nunchuk format there would
+         * otherwise have 50 bytes written into a 42-byte buffer. The new
+         * format counts from the game's next read. */
+        sized_for = w->format[chan];
         interrupts_restore(msr);
     }
     /* The pads, whatever the report: a game that reads only WPAD
@@ -1812,7 +1819,7 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
         interrupts_restore(msr);
         return;
     }
-    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera) != 0) {
+    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera, sized_for) != 0) {
         rtgcwii_heard(w, (uint32_t)chan);
         if (owner == RTSLOT_HOME) {
             /* Under the HOME Menu's stand-in, its buttons (HOME among

@@ -353,7 +353,7 @@ void TestWpadStatus() {
     rtgcwii_pads(&w, p.s, 1);
     std::uint8_t out[RTGCWII_WPAD_FS_BYTES + 4];
     std::memset(out, 0xEE, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_CORE_BYTES);
     EXPECT_EQ((out[0] << 8) | out[1], static_cast<int>(kWr2 | kWrRight));
     EXPECT_EQ(s16_at(out + 2), 0);
     EXPECT_EQ(s16_at(out + 4), 0);
@@ -365,7 +365,7 @@ void TestWpadStatus() {
     // Tilted right by the C-stick (camera off): along the remote's length.
     s[4] = 72;
     rtgcwii_pads(&w, p.s, 17);
-    rtgcwii_wpad_status(&w, 0, out, 17, 0);
+    rtgcwii_wpad_status(&w, 0, out, 17, 0, w.format[0]);
     EXPECT_EQ(s16_at(out + 4), -RTGCWII_TILT_SIN * RTGCWII_ACC_G / RTHOME_AXIS_FULL);
     EXPECT_TRUE(s16_at(out + 6) > 0);
     // The game asked for the camera's format: the dots, centred while the
@@ -373,7 +373,7 @@ void TestWpadStatus() {
     s[4] = 0;
     w.format[0] = 2;
     rtgcwii_pads(&w, p.s, 33);
-    rtgcwii_wpad_status(&w, 0, out, 33, 0);
+    rtgcwii_wpad_status(&w, 0, out, 33, 0, w.format[0]);
     // The camera on, the pointer not wanted yet: no dots seen.
     EXPECT_EQ(s16_at(out + 12), 0);
     EXPECT_EQ(s16_at(out + 20), 0);
@@ -383,7 +383,7 @@ void TestWpadStatus() {
     rtgcwii_pads(&w, p.s, 34);
     s[1] = 0;
     rtgcwii_pads(&w, p.s, 35);
-    rtgcwii_wpad_status(&w, 0, out, 35, 0);
+    rtgcwii_wpad_status(&w, 0, out, 35, 0, w.format[0]);
     EXPECT_EQ(s16_at(out + 8), 512 + RTGCWII_DOT_APART / 2 + 1);
     EXPECT_EQ(s16_at(out + 10), 384);
     EXPECT_EQ(s16_at(out + 12), static_cast<int>(RTGCWII_DOT_SIZE));
@@ -398,19 +398,19 @@ void TestWpadStatus() {
     s[4] = 72;
     s[5] = 72;  // C-stick right and up
     rtgcwii_pads(&w, p.s, 49);
-    rtgcwii_wpad_status(&w, 0, out, 49, 0);
+    rtgcwii_wpad_status(&w, 0, out, 49, 0, w.format[0]);
     EXPECT_TRUE(s16_at(out + 8) < 512 + RTGCWII_DOT_APART / 2 + 1);
     EXPECT_TRUE(s16_at(out + 10) > 384);  // pointing up: the bar lower in the camera's view
     EXPECT_EQ(s16_at(out + 6), RTGCWII_ACC_G);  // the camera on: no tilt
     // Camera off again, but KPAD's switch on: still the dots.
     w.format[0] = 1;
-    rtgcwii_wpad_status(&w, 0, out, 49, 1);
+    rtgcwii_wpad_status(&w, 0, out, 49, 1, w.format[0]);
     EXPECT_EQ(s16_at(out + 12), static_cast<int>(RTGCWII_DOT_SIZE));
-    rtgcwii_wpad_status(&w, 0, out, 49, 0);
+    rtgcwii_wpad_status(&w, 0, out, 49, 0, w.format[0]);
     EXPECT_EQ(s16_at(out + 12), 0);
     // A channel with no stand-in: nothing written.
     std::memset(out, 0xEE, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 1, out, 49, 0), 0u);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 1, out, 49, 0, w.format[1]), 0u);
     EXPECT_EQ(out[0], 0xEE);
     // A raw read doesn't take a press from the game's next KPAD read: X
     // pressed, read raw first, is still new (A's trig) at the KPAD read.
@@ -423,7 +423,7 @@ void TestWpadStatus() {
         rtgcwii_sideways(&w2, 0, 0, &f);
         p2.plug(0, kGcX);
         rtgcwii_pads(&w2, p2.s, 17);
-        rtgcwii_wpad_status(&w2, 0, out, 17, 0);
+        rtgcwii_wpad_status(&w2, 0, out, 17, 0, w2.format[0]);
         EXPECT_EQ((out[0] << 8) | out[1], static_cast<int>(kWrA));
         // The same sample: the KPAD read still sees A as new.
         rtgcwii_sideways(&w2, 0, 0, &f);
@@ -431,7 +431,7 @@ void TestWpadStatus() {
         // A raw read on a later sample, X still held, then the KPAD read
         // works its words out again: no new press, nothing lost or doubled.
         rtgcwii_pads(&w2, p2.s, 33);
-        rtgcwii_wpad_status(&w2, 0, out, 33, 0);
+        rtgcwii_wpad_status(&w2, 0, out, 33, 0, w2.format[0]);
         rtgcwii_sideways(&w2, 0, 0, &f);
         EXPECT_EQ(f.hold, kWrA);
         EXPECT_EQ(f.trig, 0u);
@@ -451,7 +451,7 @@ void TestWpadStatus() {
         // The raw read itself works and gives the press (CodeRabbit on #650).
         std::uint8_t raw[RTGCWII_WPAD_CORE_BYTES];
         std::memset(raw, 0, sizeof(raw));
-        EXPECT_EQ(rtgcwii_wpad_status(&w3, 0, raw, 17, 0), RTGCWII_WPAD_CORE_BYTES);
+        EXPECT_EQ(rtgcwii_wpad_status(&w3, 0, raw, 17, 0, w3.format[0]), RTGCWII_WPAD_CORE_BYTES);
         EXPECT_TRUE((((raw[0] << 8) | raw[1]) & kWrA) != 0);
         rtgcwii_pads(&w3, p3.s, 33);
         rtgcwii_sideways(&w3, 0, 0, &f);

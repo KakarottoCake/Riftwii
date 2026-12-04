@@ -181,9 +181,11 @@ static uint32_t rtgcwii_report(struct rtgcwii* w, uint32_t channel, uint8_t* out
 #endif
 }
 
-uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera) {
-    /* WPADRead copies the format the game asked for: exactly that long. */
-    return rtgcwii_report(w, channel, out, now, kpad_camera, channel < RTGCWII_CHANNELS ? w->format[channel] : 0u);
+uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
+                             uint32_t format) {
+    /* WPADRead copies the format the game's buffer was sized for: exactly
+     * that long, whatever the game has asked for since. */
+    return rtgcwii_report(w, channel, out, now, kpad_camera, format);
 }
 
 uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t entry_bytes, uint32_t count,
@@ -248,12 +250,14 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
     (void)kpad_camera;
     return 0;
 }
-uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera) {
+uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
+                             uint32_t format) {
     (void)w;
     (void)channel;
     (void)out;
     (void)now;
     (void)kpad_camera;
+    (void)format;
     return 0;
 }
 #endif
