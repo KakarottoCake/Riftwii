@@ -150,8 +150,8 @@ struct SlotBCode {
     std::uint32_t lines = 0;
 };
 
-// Switches off every code in `gct` whose own instructions (C0 and C2
-// codes) reach memory card slot B's bus (EXI channel 1, registers
+// Switches off every code in `gct` whose own instructions (C0, C2 and C4
+// codes, and D0, D2 and D4 through the pointer) reach memory card slot B's bus (EXI channel 1, registers
 // 0xCC006814-0xCC006827 and their 0xCD00xxxx mirror), for a Wii U's vWii,
 // which has no memory card slots. A USB Gecko log there (REX's
 // USBGecko.asm) waits for every byte to be acknowledged with no timeout,
@@ -208,11 +208,11 @@ struct KeptOutScan {
 // a goto of its own length (goto_over), so gotos elsewhere in the list
 // still land where they did; the game gets every code from its first
 // frame, when the handler writes them again. Counted: the writes whose
-// address is in the list (00 to 08 on the base address, C2, C6 and F2
+// address is in the list (00 to 08 on the base address, C2, C4, C6 and F2
 // branches; words aligned down as the handler writes them; a Gecko
-// register stored at an address in the list, 84, a copy to the base,
-// 8A and 8C with M = 0xF, and the base or pointer stored past the base,
-// 44 and 4C). Where the
+// register stored at an address in the list, 84 and 94 without Y, a copy
+// to the base, 8A, 8C and 8E with M = 0xF, and the base or pointer stored
+// past the base, 44 and 4C). Where the
 // handler may run lines again within one run (a repeat, a return, a
 // gosub or a goto back), a write there is checked against every base
 // that stretch may have. Not: codes that write through the pointer or to
