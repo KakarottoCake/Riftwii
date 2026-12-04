@@ -708,6 +708,23 @@ void test_codes_writing_into() {
                         0x00000001})).size(), 0u);
     EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2100001, 0x00000000, 0xE0000000, 0x00000000, 0x42000000,
                         0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    // So may a CC on/off switch: the 42 after it may not run, and the E0
+    // that follows it keeps 0x80000000, so the write is found. After the
+    // E0, a 42 runs again.
+    EXPECT_EQ(into(gct({0xCC000000, 0x00000003, 0x42000000, 0x90000000, 0xE0000000, 0x00000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0xCC000000, 0x00000003, 0xE0000000, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 0u);
+
+    // A serial write's stores are checked one by one: bytes at 0x80001000
+    // and 0x80001008 don't write the four bytes between them.
+    {
+        const Bytes serial = gct({0x08001000, 0x00000000, 0x00010008, 0x00000000});
+        EXPECT_EQ(codes_writing_into(serial, 0x80001004u, 0x80001008u, &scan).size(), 0u);
+        EXPECT_EQ(scan.unknown, 0u);
+        EXPECT_EQ(codes_writing_into(serial, 0x80001004u, 0x80001009u, &scan).size(), 1u);
+        EXPECT_EQ(codes_writing_into(serial, 0x80000FFFu, 0x80001001u, &scan).size(), 1u);
+    }
 
     // Writes the list alone can't place: through the pointer, by a C0's
     // instructions, by a Gecko register or a copy. Counted, not switched off.

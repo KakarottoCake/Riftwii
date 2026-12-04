@@ -196,9 +196,10 @@ struct KeptOutScan {
     std::size_t too_long = 0;        // codes that write into the range but are too long for one goto (not returned)
 };
 
-// The codes in `gct` whose writes land anywhere from `keep_out_start` to
-// `keep_out_end` (cached addresses; the uncached ones count as the same
-// memory), for the one run of the handler before the game starts, while
+// The codes in `gct` whose writes land anywhere from `keep_out_start` up
+// to, not including, `keep_out_end` (so the end is the address after the
+// last byte to protect; cached addresses, the uncached ones count as the
+// same memory), for the one run of the handler before the game starts, while
 // RiftWii's loader still runs there: a code build's codes (Project+)
 // write into memory the game only fills later, which is the loader's
 // code, data and stack until the jump, and a write there changed code
