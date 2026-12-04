@@ -1305,13 +1305,15 @@ const char* whole_mem1_reason(bool code_build, bool clears_mem1_top) {
 // The GameCube controllers' stand-in (Controllers act as) is left out of a
 // code build and of a game that clears MEM1's top (Resident Evil 4,
 // Ghostbusters, 007 Quantum of Solace): its code would sit where the game
-// wipes or needs it. Said in boot.log, so a player who chose a form, or
-// whose pack asks for one, can see why the GameCube controllers don't play
-// as Wii controllers in this game.
-void log_standin_skipped(bool code_build, bool clears_mem1_top) {
-    const char* const why = whole_mem1_reason(code_build, clears_mem1_top);
-    if (g_extras.gc_standin && why != nullptr)
-        logf("GameCube controllers as Wii controllers: off: %s\n", why);
+// wipes or needs it. A game that checks its own code (MetaFortress) gets no
+// pad hook at all, so no stand-in either. Said in boot.log, so a player who
+// chose a form, or whose pack asks for one, can see why the GameCube
+// controllers don't play as Wii controllers in this game.
+void log_standin_skipped(bool code_build, bool clears_mem1_top, bool gx_protected) {
+    if (!g_extras.gc_standin) return;
+    const char* why = whole_mem1_reason(code_build, clears_mem1_top);
+    if (why == nullptr && gx_protected) why = "the game checks its own code (MetaFortress)";
+    if (why != nullptr) logf("GameCube controllers as Wii controllers: off: %s\n", why);
 }
 
 // While boot.log is open, on the game as loaded: the adapter's PAD search
@@ -2758,7 +2760,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         logf("GameCube adapter: off: %s (the Wii's own GameCube ports still work)\n", whole_mem1_why);
         gc_adapter = false;
     }
-    log_standin_skipped(code_build, clears_mem1_top);
+    log_standin_skipped(code_build, clears_mem1_top, gx_protected);
     if (gc_adapter && g_extras.gc_adapter != GcAdapterMode::Demo && (rvz.usb_fd >= 0 || pieces.needs_usb())) {
         // The runtime reads the USB drive through d2x while the game runs.
         // On (not Automatic) tries anyway: an experiment the player chose.
@@ -4760,7 +4762,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     }
     GameExtras extras;
     const bool adapter_wanted = g_extras.gc_adapter != GcAdapterMode::Off && !gx_protected && !clears_mem1_top;
-    log_standin_skipped(false, clears_mem1_top);
+    log_standin_skipped(false, clears_mem1_top, gx_protected);
     ExtrasContext extras_context;
     extras_context.arena1_hi = channel_arena_top;
     extras_context.arena2_lo = read32(0x80003124);
