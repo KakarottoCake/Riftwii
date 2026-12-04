@@ -596,6 +596,12 @@ void test_codes_writing_into() {
     // Read in place (the list as installed), the same.
     EXPECT_EQ(codes_writing_into(mixed.data(), mixed.size(), lo, hi, &scan).size(), 3u);
     EXPECT_TRUE(scan.complete);
+    EXPECT_FALSE(scan.more);
+    // At most max_found of them, saying there were more.
+    EXPECT_EQ(codes_writing_into(mixed.data(), mixed.size(), lo, hi, &scan, 2).size(), 2u);
+    EXPECT_TRUE(scan.more);
+    EXPECT_EQ(codes_writing_into(mixed.data(), mixed.size(), lo, hi, &scan, 3).size(), 3u);
+    EXPECT_FALSE(scan.more);
 
     // Switched off with gotos of their own length, the list walks the same:
     // the line after each lands where it did, and nothing is left to find.
@@ -673,12 +679,29 @@ void test_codes_writing_into() {
                         0x90000000, 0x04A00000, 0x00000001})).size(), 1u);
     EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x20001004, 0x00000001, 0xE0000000, 0x00000000, 0x42000000,
                         0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    // An E2 with its else bit that closes the last condition turns the
+    // codes after it off until an E0: the 42 to MEM2 may not run, so
+    // 0x80000000 stays possible. Without the else bit, or after an E0, the
+    // 42 runs.
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2100001, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2000001, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2100001, 0x00000000, 0xE0000000, 0x00000000, 0x42000000,
+                        0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
 
     // Writes the list alone can't place: through the pointer, by a C0's
     // instructions, by a Gecko register or a copy. Counted, not switched off.
     EXPECT_EQ(into(gct({0x14A00000, 0x00000001, 0xC0000000, 0x00000001, 0x4E800020, 0x00000000,
                         0x84200000, 0x80A00000, 0x8A001000, 0x00000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 4u);
+    // A register operation (86, 88) writes memory only when its first value
+    // is where a register points (its lowest Y bit); otherwise it changes
+    // the register alone.
+    EXPECT_EQ(into(gct({0x86010000, 0x00000001, 0x88010000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 2u);
+    EXPECT_EQ(into(gct({0x86000000, 0x00000001, 0x88020000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
     // Conditions only read: nothing to count.
     EXPECT_EQ(into(gct({0x20A00000, 0x00000001, 0xE2000001, 0x00000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 0u);
