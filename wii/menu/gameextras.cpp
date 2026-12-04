@@ -132,33 +132,8 @@ const PlayTotals& Totals() {
 bool WriteTotals() {
     mkdir("sd:/riftwii", 0777);
     const std::string text = g_totals.serialize();
-    // Totals() recovered from the .bak when the main file was there but unreadable: ReplaceWholeFile would
-    // remove that readable .bak before moving the unreadable file aside, and a cut-off save would leave no
-    // readable totals. Here the unreadable file goes to .bad instead and the .bak stays until the new file is in.
-    const std::string main_path = kPlayTotalsPath;
-    const std::string backup = main_path + ".bak";
-    struct stat st;
-    std::string probe;
-    if (stat(main_path.c_str(), &st) != 0 || stat(backup.c_str(), &st) != 0 || ReadTextFile(main_path, probe))
-        return ReplaceWholeFile(kPlayTotalsPath, text.data(), text.size());
-    const std::string part = main_path + ".part";
-    const std::string bad = main_path + ".bad";
-    if (!WriteWholeFile(part, text.data(), text.size())) {
-        std::remove(part.c_str());
-        return false;
-    }
-    std::remove(bad.c_str());
-    if (std::rename(main_path.c_str(), bad.c_str()) != 0) {
-        std::remove(part.c_str());
-        return false;
-    }
-    if (std::rename(part.c_str(), main_path.c_str()) != 0) {
-        std::rename(bad.c_str(), main_path.c_str());
-        return false;
-    }
-    std::remove(backup.c_str());
-    std::remove(bad.c_str());
-    return true;
+    // Totals() may have come from the .bak when the main file was unreadable.
+    return ReplaceKeepingReadableBackup(kPlayTotalsPath, text.data(), text.size());
 }
 void WriteHistory() {
     mkdir("sd:/riftwii", 0777);

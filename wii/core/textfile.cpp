@@ -130,6 +130,33 @@ bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t siz
     return true;
 }
 
+bool ReplaceKeepingReadableBackup(const std::string& path, const void* data, std::size_t size) {
+    const std::string backup = path + ".bak";
+    struct stat present;
+    std::string probe;
+    const bool unreadable_with_backup = stat(path.c_str(), &present) == 0 && stat(backup.c_str(), &present) == 0 &&
+                                        !ReadTextFile(path, probe);
+    if (!unreadable_with_backup) return ReplaceWholeFile(path, data, size);
+    const std::string part = path + ".part";
+    const std::string bad = path + ".bad";
+    if (!WriteWholeFile(part, data, size)) {
+        std::remove(part.c_str());
+        return false;
+    }
+    std::remove(bad.c_str());
+    if (std::rename(path.c_str(), bad.c_str()) != 0) {
+        std::remove(part.c_str());
+        return false;
+    }
+    if (std::rename(part.c_str(), path.c_str()) != 0) {
+        std::rename(bad.c_str(), path.c_str());
+        return false;
+    }
+    std::remove(backup.c_str());
+    std::remove(bad.c_str());
+    return true;
+}
+
 bool ReadReplacedFile(const std::string& path, std::string& out, std::size_t cap) {
     // The main file first; the backup when it is gone (a save cut between
     // its two renames) or can't be read (over the cap, a bad sector).

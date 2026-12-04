@@ -339,6 +339,8 @@ public:
         std::size_t option;
     };
     std::vector<OptionRef> merge_group(std::size_t package, std::size_t option) const;
+    // restore(): at most one pick per shared option, the earliest record's.
+    void keep_one_pick_per_shared_option(const std::vector<std::size_t>& first_line);
     // Whether a list shows this option: false for a merged option's copy
     // when an earlier enabled pack already shows it.
     bool option_shown(std::size_t package, std::size_t option) const;
