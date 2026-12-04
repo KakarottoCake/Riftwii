@@ -586,6 +586,27 @@ std::uint32_t get32(const std::vector<std::uint8_t>& b, std::size_t at) {
     return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3];
 }
 
+// A code list's bytes wherever they are: a file read into a vector, or the
+// list as installed in memory, which codes_writing_into reads in place.
+struct ListView {
+    const std::uint8_t* bytes = nullptr;
+    std::size_t length = 0;
+    std::size_t size() const { return length; }
+    std::uint8_t operator[](std::size_t at) const { return bytes[at]; }
+};
+
+std::uint32_t get32(const ListView& b, std::size_t at) {
+    return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3];
+}
+
+// valid_gct for a view.
+bool valid_list(const ListView& gct) {
+    if (gct.size() < 16 || gct.size() % 8 != 0) return false;
+    const std::size_t end = gct.size() - 8;
+    return get32(gct, 0) == 0x00D0C0DE && get32(gct, 4) == 0x00D0C0DE && get32(gct, end) == 0xF0000000 &&
+           get32(gct, end + 4) == 0;
+}
+
 }  // namespace
 
 bool valid_gct(const std::vector<std::uint8_t>& gct) {
@@ -883,7 +904,7 @@ BaseChange base_change(std::uint32_t type, std::uint32_t first, std::uint32_t va
 // instructions). Returns the offset it stopped at: the list's end code
 // when it got through, else a code it can't size or a goto past the end.
 template <typename Visit>
-std::size_t walk_codes(const std::vector<std::uint8_t>& gct, Visit visit) {
+std::size_t walk_codes(const ListView& gct, Visit visit) {
     const std::size_t end = gct.size() - 8;
     std::size_t at = 8;
     while (at < end) {
@@ -924,7 +945,7 @@ struct Revisits {
     bool unknown = false;             // a base in it that the list can't tell
 };
 
-Revisits find_revisits(const std::vector<std::uint8_t>& gct) {
+Revisits find_revisits(const ListView& gct) {
     Revisits found;
     const std::size_t end = gct.size() - 8;
     std::size_t from = end;
@@ -1023,11 +1044,13 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
     return switched_off;
 }
 
-std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
+namespace {
+
+std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan) {
     std::vector<KeptOutCode> found;
     if (scan != nullptr) *scan = KeptOutScan{};
-    if (!valid_gct(gct)) {
+    if (!valid_list(gct)) {
         if (scan != nullptr) {
             scan->valid = false;
             scan->complete = false;
@@ -1166,6 +1189,18 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
         }
     }
     return found;
+}
+
+}  // namespace
+
+std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan) {
+    return codes_writing_into(ListView{gct.data(), gct.size()}, keep_out_start, keep_out_end, scan);
+}
+
+std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan) {
+    return codes_writing_into(ListView{gct, size}, keep_out_start, keep_out_end, scan);
 }
 
 }  // namespace riftwii

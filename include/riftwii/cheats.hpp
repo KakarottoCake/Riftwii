@@ -214,6 +214,10 @@ struct KeptOutScan {
 // walk stops at a code type it can't size, as switch_off_slot_b_codes does.
 std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan = nullptr);
+// The same for the `size` bytes of a list at `gct`, read where they are
+// (the list as installed, with no copy to make).
+std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan = nullptr);
 
 // The first line of a code switched off by a goto over its `lines`
 // lines after the first (66200NNN, its value 0): goto, always, NNN lines

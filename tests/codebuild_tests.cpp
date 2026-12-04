@@ -593,6 +593,9 @@ void test_codes_writing_into() {
     EXPECT_TRUE(scan.valid);
     EXPECT_TRUE(scan.complete);
     EXPECT_EQ(scan.unknown, 0u);
+    // Read in place (the list as installed), the same.
+    EXPECT_EQ(codes_writing_into(mixed.data(), mixed.size(), lo, hi, &scan).size(), 3u);
+    EXPECT_TRUE(scan.complete);
 
     // Switched off with gotos of their own length, the list walks the same:
     // the line after each lands where it did, and nothing is left to find.
