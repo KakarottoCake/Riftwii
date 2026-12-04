@@ -1185,19 +1185,29 @@ static uint32_t pad_home_taken(const struct rt_pad_context* c) {
  * can't take one (it never read it, or read it and opened no menu twice in
  * a row) the combo is the way back from then on, where the way back is in,
  * so no game loses the way back it has without part 1. */
+/* home_judged: a stand-in the combo started, not judged yet; judged; one a
+ * Classic Controller's HOME started (pad_classic_home), not judged yet. */
+#define PAD_JUDGE_COMBO 0u
+#define PAD_JUDGE_DONE 1u
+#define PAD_JUDGE_CLASSIC 2u
+
 /* The stand-in's end judged, once, whichever hook saw it end; nonzero when
  * that turned the HOME Menu by the controller off. */
 static int pad_home_judge(struct rt_pad_context* c, const uint8_t* status, uint32_t t) {
-    if (c->home.phase != RTHOME_DONE || c->home_judged) return 0;
-    c->home_judged = 1;
+    const uint32_t started = c->home_judged;
+    if (c->home.phase != RTHOME_DONE || started == PAD_JUDGE_DONE) return 0;
+    c->home_judged = PAD_JUDGE_DONE;
     if (rthome_keep(&c->home, c->home_writes != 0) || c->return_to_menu == 0) return 0;
     c->home_on = 0;
-    /* The combo still held now (the stand-in's press and the game's time to
-     * open its menu over, nothing opened): this same hold is the way back,
-     * through rtleave_due's save rules as usual. Let go, it is not; a
-     * refusal the game gives only now and then (an intro, a save) never
-     * leaves on its own. */
-    if (rtleave_held(status)) rtleave_held_through(&c->leave, t);
+    /* The combo that started this stand-in still held now (the stand-in's
+     * press and the game's time to open its menu over, nothing opened):
+     * this same hold is the way back, through rtleave_due's save rules as
+     * usual. Let go, it is not; a refusal the game gives only now and then
+     * (an intro, a save) never leaves on its own. A stand-in a Classic
+     * Controller's HOME started had no combo: one held now is another
+     * player's, newly pressed, and times its own hold (CodeRabbit on
+     * #670). */
+    if (started == PAD_JUDGE_COMBO && rtleave_held(status)) rtleave_held_through(&c->leave, t);
     return 1;
 }
 
@@ -1214,7 +1224,7 @@ static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint
         c->home_writes = 0;
         c->home_buffer = 0;
         c->home_fresh = 0;
-        c->home_judged = 0;
+        c->home_judged = PAD_JUDGE_COMBO;
 #ifdef RT_PAD_FORM_REMOTE
         /* The shape it takes the channel in stays its own until it next
          * takes one (rtgcwii_home_took: the channels the game knows as this
@@ -1410,7 +1420,7 @@ static void pad_classic_home(struct rt_pad_context* c, struct rtgcwii* w, uint32
     c->home_writes = 0;
     c->home_buffer = 0;
     c->home_fresh = 0;
-    c->home_judged = 0;
+    c->home_judged = PAD_JUDGE_CLASSIC;
 }
 #endif
 
