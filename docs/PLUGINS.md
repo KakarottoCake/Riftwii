@@ -510,13 +510,14 @@ each again without the HOME Menu). A game takes one of them, but all six
 were embedded in the DOL. They are the `pads` plugin's now
 (`plugins/pads/`), and the DOL keeps only their sizes.
 
-The Wii controller stand-ins (#587, `runtime/rtgcwii.c`) are eight more
+The Wii controller stand-ins (#587, `runtime/rtgcwii.c`) are ten more
 builds there: the full and adapter-only HOME Menu builds again with
 `RT_PAD_STANDIN`, once for each form (GameCube controllers as Classic
 Controllers, with `RT_PAD_FORM_NUNCHUK` as a Wii Remote + Nunchuk, with
-`RT_PAD_FORM_SIDEWAYS` as a sideways Wii Remote, and with
-`RT_PAD_FORM_POINTING` as a pointing Wii Remote).
-Only a game whose GameCube controllers setting is on takes one, of its
+`RT_PAD_FORM_SIDEWAYS` as a sideways Wii Remote, with
+`RT_PAD_FORM_POINTING` as a pointing Wii Remote, and, the other way round,
+with `RT_PAD_FORM_GAMECUBE` Classic Controllers as GameCube controllers).
+Only a game that takes the stand-ins (`PadHook::standin`) takes one, of its
 form (`kind_of` in `padhook.cpp`); every other game takes one of the six,
 whose bytes the stand-ins don't change (their code is in `#ifdef
 RT_PAD_STANDIN` blocks). The pad context starts the same in all sixteen:
