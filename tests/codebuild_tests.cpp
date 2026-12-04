@@ -695,6 +695,23 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x14A00000, 0x00000001, 0xC0000000, 0x00000001, 0x4E800020, 0x00000000,
                         0x84200000, 0x80A00000, 0x8A001000, 0x00000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 4u);
+    // Checked instructions (F2 on the base address, F4 through the pointer)
+    // and a search (F6) are sized, so the walk goes on past them: F2's
+    // branch is placed as a C2's, F4's can't be, and the codes after an F6
+    // run only if it finds its lines, as after a condition.
+    found = into(gct({0xF2A00010, 0x00001202, 0x38600001, 0x60000000, 0x60000000, 0x00000000,  // F2, 2 lines
+                      0xF4001000, 0x00001201, 0x60000000, 0x00000000,                          // F4, 1 line
+                      0xF6000001, 0x80008000, 0x38600001, 0x60000000,                          // F6, 1 line
+                      0x42000000, 0x90000000, 0x04A00020, 0x00000001}));
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(found.size(), 2u);
+    if (found.size() == 2) {
+        EXPECT_EQ(found[0].line, 1u);
+        EXPECT_EQ(found[0].lines, 2u);
+        EXPECT_EQ(found[0].address, 0x80A00010u);
+        EXPECT_EQ(found[1].line, 9u);  // the 42 after the F6 may not run: 0x80000000 stays
+    }
     // A register operation (86, 88) writes memory only when its first value
     // is where a register points (its lowest Y bit); otherwise it changes
     // the register alone.
@@ -775,10 +792,10 @@ void test_codes_writing_into() {
 
     // A type it can't size stops the walk, saying where; what came before
     // is still found.
-    EXPECT_EQ(into(gct({0x04A00000, 0x00000001, 0xF6000001, 0x80008180, 0x04A00004, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x04A00000, 0x00000001, 0x70000000, 0x00000000, 0x04A00004, 0x00000001})).size(), 1u);
     EXPECT_FALSE(scan.complete);
     EXPECT_EQ(scan.stopped_line, 2u);
-    EXPECT_EQ(scan.stopped_type, 0xF6u);
+    EXPECT_EQ(scan.stopped_type, 0x70u);
     // A string running past the list's end stops it too.
     EXPECT_EQ(into(gct({0x06A00000, 0x00000100, 0x11223344, 0x55667788})).size(), 0u);
     EXPECT_FALSE(scan.complete);
