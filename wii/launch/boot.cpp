@@ -295,8 +295,9 @@ std::uint32_t g_left_out_list = 0;
 LeftOutCode g_left_out[kMaxLeftOutCodes];
 std::size_t g_left_out_count = 0;
 // Whether the plan covers every code the check can place. When it can't
-// (the list isn't whole, the check stopped, or more codes write there than
-// the table holds), the code build's codes start with the game instead
+// (the list isn't whole, the check stopped, more codes write there than
+// the table holds, or one that does is too long for one goto), the code
+// build's codes start with the game instead
 // (codes_run_first): a run before the game would let those writes land on
 // the loader.
 bool g_left_out_whole = true;
@@ -328,6 +329,11 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
         logf("Codes: the check for writes into the loader stopped at line %u (code type %02X, whose size it "
              "can't tell); the codes start with the game\n",
              static_cast<unsigned>(scan.stopped_line), static_cast<unsigned>(scan.stopped_type));
+        g_left_out_whole = false;
+    } else if (scan.too_long != 0) {
+        logf("Codes: %u code(s) write where RiftWii's loader still runs but are too long to leave out (over %u "
+             "lines); the codes start with the game\n",
+             static_cast<unsigned>(scan.too_long), static_cast<unsigned>(kMaxGotoLines));
         g_left_out_whole = false;
     } else if (scan.more || !lines_fit) {
         logf("Codes: more than %u codes write where RiftWii's loader still runs, or the list is too long to "

@@ -602,6 +602,25 @@ void test_codes_writing_into() {
     EXPECT_TRUE(scan.more);
     EXPECT_EQ(codes_writing_into(mixed.data(), mixed.size(), lo, hi, &scan, 3).size(), 3u);
     EXPECT_FALSE(scan.more);
+    EXPECT_EQ(scan.too_long, 0u);
+
+    // A string into the range too long for one goto (0x40000 bytes, 0x8000
+    // lines after its first): known to write there, so not "unknown", but
+    // not returned either; the plan can't leave it out.
+    {
+        Bytes huge;
+        put(huge, 0x00D0C0DE);
+        put(huge, 0x00D0C0DE);
+        put(huge, 0x06A00000);
+        put(huge, 0x00040000);
+        huge.resize(huge.size() + 0x40000, 0);
+        put(huge, 0xF0000000);
+        put(huge, 0);
+        EXPECT_EQ(into(huge).size(), 0u);
+        EXPECT_TRUE(scan.complete);
+        EXPECT_EQ(scan.too_long, 1u);
+        EXPECT_EQ(scan.unknown, 0u);
+    }
 
     // Switched off with gotos of their own length, the list walks the same:
     // the line after each lands where it did, and nothing is left to find.
