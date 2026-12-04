@@ -117,7 +117,11 @@ void LoaderSettings::parse(const std::string& text) {
             if (value == "on" || value == "off") menu_music = value;
         } else if (key == "disc_light") {
             if (value == "on" || value == "off") disc_light = value == "on";
-        } else if (key == "launch_music") {
+        } else if (key == "launch_music_keep") {
+            // Saved under a new name since the music stops on the launch
+            // screen by default: every settings file had launch_music = on
+            // written in it, the old default, which isn't a choice the
+            // player made. That old key is now ignored.
             if (value == "on" || value == "off") launch_music = value;
         } else if (key == "launch_log") {
             if (value == "on" || value == "off") launch_log = value;
@@ -268,7 +272,7 @@ std::string LoaderSettings::serialize() const {
     s += "menu_sounds = " + menu_sounds + "\n";
     s += "menu_music = " + menu_music + "\n";
     s += std::string("disc_light = ") + (disc_light ? "on" : "off") + "\n";
-    s += "launch_music = " + launch_music + "\n";
+    s += "launch_music_keep = " + launch_music + "\n";
     s += "launch_log = " + launch_log + "\n";
     s += "page_banner_sound = " + page_banner_sound + "\n";
     s += "disc_art = " + disc_art + "\n";

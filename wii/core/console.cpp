@@ -17,6 +17,7 @@
 #include "gcadapter.hpp"
 #include "gecko.hpp"
 #include "log.hpp"
+#include "skin.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -109,6 +110,16 @@ struct DeferredFrame {
     int fb_width = 0, fb_height = 0, x = 0, y = 0, width = 0, height = 0;
 };
 DeferredFrame g_deferred;
+
+void ApplyFrameColors() {
+    // Keep the log's rectangular window inside the rounded menu panel.
+    // Only its interior is cleared; the frame's corners and shadow stay.
+    const GXColor ink = skin::kInk;
+    const GXColor card = skin::kCard;
+    std::printf("\x1b[38;2;%u;%u;%um\x1b[48;2;%u;%u;%um\x1b[2J\x1b[0;0H",
+                static_cast<unsigned>(ink.r), static_cast<unsigned>(ink.g), static_cast<unsigned>(ink.b),
+                static_cast<unsigned>(card.r), static_cast<unsigned>(card.g), static_cast<unsigned>(card.b));
+}
 }  // namespace
 
 void ConsoleStartInFrame(void* xfb, int fb_width, int fb_height, int x, int y, int width, int height) {
@@ -143,8 +154,7 @@ void ConsoleStartInFrame(void* xfb, int fb_width, int fb_height, int x, int y, i
     if (GeckoActive()) GeckoRetakeStdout();
     else CON_EnableGecko(1, false);
     LogEchoToScreen(true);
-    // Truecolour: the menu's ink on the card's white.
-    std::printf("\x1b[38;2;46;46;54m\x1b[48;2;255;255;255m\x1b[2J\x1b[0;0H");
+    ApplyFrameColors();
 }
 
 void ConsoleDeferInFrame(void* xfb, int fb_width, int fb_height, int x, int y, int width, int height) {
@@ -170,7 +180,7 @@ void ConsoleRevealForCrash() {
     CON_Init(frame.xfb, frame.x, frame.y, frame.x + frame.width, frame.y + frame.height,
              frame.fb_width * VI_DISPLAY_PIX_SZ);
     LogEchoToScreen(true);
-    std::printf("\x1b[38;2;46;46;54m\x1b[48;2;255;255;255m\x1b[2J\x1b[0;0H");
+    ApplyFrameColors();
 }
 
 bool ConsoleDeferred() { return g_deferred.xfb != nullptr; }

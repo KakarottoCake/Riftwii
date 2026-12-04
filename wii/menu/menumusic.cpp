@@ -70,6 +70,9 @@ bool g_playing = false;
 bool g_using_wii = false;
 bool g_using_pick = false;
 bool g_kept_for_launch = false;
+// When the music starts after the Wii Menu's opening sound (gettime ticks;
+// 0: no start waiting). MenuMusicStartAfter sets it, MenuMusicService acts on it.
+u64 g_start_at = 0;
 bool g_mp3_ready = false;
 u64 g_song_started = 0;  // when the player was last started, for PlayerEnded
 s32 g_resume_at_ms = -1;  // where the track was when a cIOS reload paused it
@@ -394,6 +397,7 @@ void StartFallback() {
 // Internal batch changes stop the current player while keeping the scan.
 // A public stop cancels the scan too, so it cannot restart after a fade.
 void StopPlayback() {
+    g_start_at = 0;
     g_kept_for_launch = false;
     g_resume_at_ms = -1;
     g_waiting_for_usb = false;
@@ -406,6 +410,7 @@ void StopPlayback() {
 }  // namespace
 
 void MenuMusicStart() {
+    g_start_at = 0;
     if (g_playing || Settings().menu_music == "off") return;
     // The player's own pick first, then a theme's music, then the selected
     // NAND source, then the card's and RiftWii's own Ogg files.
@@ -423,17 +428,42 @@ void MenuMusicStart() {
 }
 
 void MenuMusicUpdate() {
-    if (!g_using_wii || !WiiMenuMusicFailed()) return;
+    // A launch can now stop the music while its waiting frame keeps drawing.
+    if (!g_playing || !g_using_wii || !WiiMenuMusicFailed()) return;
     WiiMenuMusicStop();
     g_using_wii = false;
     g_playing = false;
     MenuMusicStart();
 }
 
+void MenuMusicStartAfter(unsigned delay_ms) {
+    if (delay_ms == 0) {
+        MenuMusicStart();
+        return;
+    }
+    if (g_playing || Settings().menu_music == "off") return;
+    // The deadline is taken before the music is read, so reading it counts
+    // towards the wait instead of adding to it.
+    u64 start_at = gettime() + millisecs_to_ticks(delay_ms);
+    if (start_at == 0) start_at = 1;
+    // The Wii Menu's music is read now, while the opening sound plays, so
+    // starting it when the sound ends doesn't hold the menu still.
+    if (Settings().music_file.empty() && Settings().wii_menu_music && MenuThemeMusic().empty()) WiiMenuMusicFound();
+    g_start_at = start_at;
+}
+
+void MenuMusicCancelStart() { g_start_at = 0; }
+
 void MenuMusicService() {
     // Not under a launch: the launch reads the drives itself, and the
     // music it kept plays on as it is.
     if (g_kept_for_launch || Settings().menu_music == "off") return;
+    // The opening sound has played out: the music follows it.
+    if (g_start_at != 0) {
+        if (gettime() < g_start_at) return;
+        MenuMusicStart();
+        return;
+    }
     if (g_waiting_for_usb) {
         if (DriveScanDone() && (usb_volume_ready() || DriveScanFinished())) {
             g_waiting_for_usb = false;
@@ -551,6 +581,10 @@ std::vector<MusicFolderEntry> MenuFolderBrowse(const std::string& folder) {
 std::size_t MenuMusicFolderSongs(const std::string& folder) { return music_folder_songs(folder, ListFolder).size(); }
 
 bool MenuMusicKeepForLaunch() {
+    // A game started while the opening sound still plays: with Keep playing,
+    // the music it was waiting for starts now rather than never, since
+    // MenuMusicService doesn't run under a launch.
+    if (!g_playing && g_start_at != 0 && Settings().launch_music != "off") MenuMusicStart();
     if (!g_playing) return false;
     // "Fade out": nothing is kept, so nothing is paused or resumed around the
     // cIOS reload either (g_resume_at_ms stays -1): the music stays off for the

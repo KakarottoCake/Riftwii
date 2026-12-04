@@ -22857,6 +22857,18 @@ static int MenuNeedsSd()
 // ---------------------------------------------------------------------------
 // Launch frame: stays on screen while the boot log prints into its card.
 
+class LaunchCard : public GuiElement {
+public:
+	void Draw() override
+	{
+		const int extra = PopupExtra();
+		// Use the menu's painted card, so a replacement Settings panel PNG
+		// cannot leave a white surround around the theme-coloured log.
+		// Its shadow fits within x 32..608 at 4:3; the face is inset by 8.
+		skin::DrawNine(skin::card9, 32 - extra, 152, 576 + 2 * extra, 288, riftwii::kCardCorner);
+	}
+};
+
 // `logOnly`: the log is what comes next on the card whatever the setting
 // (back from a launch question, wii/main.cpp).
 static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly = false)
@@ -22870,13 +22882,14 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 	GameBanner banner(skin::HueFor(action == MENU_CHANNEL ? std::string("RIFTWII") : homebrew ? title : state.game_id),
 		action == MENU_CHANNEL || homebrew ? std::string() : state.game_id, !state.use_usb && !state.use_sd && !state.use_channel);
 	GuiText doingTxt(doing, 16, skin::WithAlpha(skin::kWhite, 200));
-	Place(doingTxt, 40, 10);
+	Place(doingTxt, 40, 26);
 	GuiText titleTxt(title.c_str(), 28, skin::kWhite);
-	Place(titleTxt, 40, 30);
+	Place(titleTxt, 40, 46);
 	titleTxt.SetWrap(true, 560, 2);
 	// As wide as a popup on a widescreen menu: the log printed into it
-	// (wii/main.cpp, EnterConsolePhase) gets the same room.
-	Panel card(skin::panelSettings, 34, 160, PopupExtra());
+	// (wii/main.cpp, EnterConsolePhase) gets the same room. Its inset keeps
+	// the rounded themed panel's corners and shadow clear of the log.
+	LaunchCard card;
 	// A game's launch shows its box on the card, as on its page, unless
 	// the log was asked for (Settings > Launch screen). wii/main.cpp keeps
 	// the log behind it until a button or a failure (console.hpp); the
@@ -22905,7 +22918,8 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 		: homebrew ? tr("The app will start when ready.")
 		: showBox ? tr("Press any button to see what RiftWii is doing.")
 		: tr("The game takes over the screen when it is ready."), 15, skin::kInkDim);
-	Place(footTxt, 0, 444, true);
+	footTxt.SetMaxWidth(560);
+	Place(footTxt, 0, 438, true);
 
 	HaltGui();
 	hidePointers = true;
@@ -22921,6 +22935,17 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 	mainWindow->Append(&w);
 	DropLingerBanner();  // a banner Start was pressed on gives way to this
 	ResumeGui();
+	// Fade as this screen appears, before a download can hold the launch
+	// here. A saved "Keep playing" choice still carries music into the log.
+	if (riftwii::wii::Settings().launch_music == "off") {
+		// HaltGui services the music: an opening-sound wait ending now
+		// would start the music only for it to be faded at once.
+		riftwii::wii::MenuMusicCancelStart();
+		usleep(100000);  // let the launch frame reach both framebuffers first
+		HaltGui();  // music start/stop must not race the GUI's fallback player
+		riftwii::wii::MenuMusicFadeOut();
+		ResumeGui();
+	}
 	// Finish network work with the GUI still drawing the launch ring.
 	// main.cpp retains its fallback wait for any other route out of the menu.
 	if (riftwii::wii::NetBackgroundBusy()) {
@@ -23001,10 +23026,19 @@ int MainMenu(int menu, FrontendState& state)
 	skin::Init();
 	logf("Startup: menu art drawn in %u ms\n", static_cast<unsigned>(diff_msec(skinStart, gettime())));
 	ApplyMenuSounds();
-	const u64 musicStart = gettime();
-	riftwii::wii::MenuMusicStart();
-	logf("Startup: music started in %u ms\n", static_cast<unsigned>(diff_msec(musicStart, gettime())));
+	// Before the music: the Wii Menu's opening sound comes from them.
 	riftwii::wii::LoadWiiMenuSounds();
+	const u64 musicStart = gettime();
+	// As the Wii Menu opens: its opening sound, then the music as the sound
+	// ends. Not when the last game is about to start by itself.
+	const unsigned openingMs = g_lastGameStartPending ? 0 : riftwii::wii::PlayWiiMenuOpeningSound();
+	if (openingMs > 0) {
+		logf("Startup: the Wii Menu's opening sound plays (%u ms); the music starts as it ends\n", openingMs);
+		riftwii::wii::MenuMusicStartAfter(openingMs);
+	} else {
+		riftwii::wii::MenuMusicStart();
+	}
+	logf("Startup: music started in %u ms\n", static_cast<unsigned>(diff_msec(musicStart, gettime())));
 	riftwii::wii::LoadThemeSounds();  // before the first GuiSound
 	soundOver = new GuiSound(button_over_pcm, button_over_pcm_size, SOUND::PCM);
 	mainWindow = new GuiWindow(screenwidth, screenheight);
@@ -23088,8 +23122,8 @@ int MainMenu(int menu, FrontendState& state)
 			HaltGui();
 			CacheLaunchPopupText(state);
 		}
-		if (riftwii::wii::Settings().wii_menu_sounds && currentMenu != MENU_DUMP)
-			riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Start);
+		// No sound of its own: the Play button's press already clicked, as
+		// the Wii Menu's Start does. Its opening sound plays as RiftWii opens.
 		// The GUI thread is halted after this; main prints the boot log
 		// into the card of the frame left on screen.
 		ShowLaunchFrame(state, currentMenu);

@@ -807,10 +807,12 @@ changes at once.
   need checking on those consoles.
 - **Launch music** (Keep playing, Fade out; right after Menu
   music): *Keep playing* lets the menu's music play on under the launch
-  screen's blue bar and log and fade out before the game takes over (it
-  pauses while the game's IOS is loaded, and comes back after). *Fade out*
-  fades it out when you start a game and keeps it off for the whole launch.
-  `launch_music = on|off` in `settings.txt`.
+  screen's themed progress bar and log and fade out before the game takes
+  over (it pauses while the game's IOS is loaded, and comes back after). *Fade out*
+  is the default: it fades the music out as the launch screen appears and
+  keeps it off for the whole launch. `launch_music_keep = on|off` in
+  `settings.txt` (the older `launch_music` key, which every settings file
+  had written in it, is ignored).
 - **Launch screen** (Game's box, Log; right after Launch music): while a
   game starts, *Game's box* shows its box on the launch screen's card, as
   on its page, with the progress bar under it. Press any button to see

@@ -1426,11 +1426,24 @@ void TestSettingsMusic() {
     EXPECT_EQ(s.menu_music, "off");
     s.parse("menu_music = loud\n");
     EXPECT_EQ(s.menu_music, "off");
-    EXPECT_EQ(s.launch_music, "on");
-    s.parse("launch_music = off\n");
     EXPECT_EQ(s.launch_music, "off");
-    EXPECT_TRUE(s.serialize().find("launch_music = off\n") != std::string::npos);
-    s.parse("launch_music = loud\n");
+    // Old files had the old default, launch_music = on, written in them:
+    // ignored, so the music stops on the launch screen for everyone. A
+    // choice made since is kept under its new name.
+    LoaderSettings old;
+    old.parse_saved("menu_music = on\nlaunch_music = on\n");
+    EXPECT_EQ(old.launch_music, "off");
+    LoaderSettings kept;
+    kept.parse_saved("launch_music_keep = on\n");
+    EXPECT_EQ(kept.launch_music, "on");
+    LoaderSettings saved;
+    saved.parse_saved(kept.serialize());
+    EXPECT_EQ(saved.launch_music, "on");
+    EXPECT_TRUE(kept.serialize().find("launch_music_keep = on\n") != std::string::npos);
+    s.parse("launch_music_keep = off\n");
+    EXPECT_EQ(s.launch_music, "off");
+    EXPECT_TRUE(s.serialize().find("launch_music_keep = off\n") != std::string::npos);
+    s.parse("launch_music_keep = loud\n");
     EXPECT_EQ(s.launch_music, "off");
     // The launch screen: the game's box unless the log was asked for.
     EXPECT_EQ(s.launch_log, "off");
