@@ -304,6 +304,55 @@ void test_large_wbfs() {
     EXPECT_EQ(out[3], std::uint8_t(0xA3));
 }
 
+void test_fragmented_wbfs_near_four_gib() {
+    constexpr std::uint64_t block_sectors = 2048;
+    constexpr std::uint64_t split_sector = (4ull << 30) / 512 - 64;
+    constexpr std::uint64_t crossing_sector = 4095 * block_sectors;
+    constexpr std::uint64_t second_sectors = 64 + block_sectors;
+    std::vector<std::uint8_t> header(32 * 1024, 0);
+    std::memcpy(header.data(), "WBFS", 4);
+    be32(header, 4, static_cast<std::uint32_t>(split_sector + second_sectors));
+    header[8] = 9;
+    header[9] = 20;
+    header[12] = 1;
+    be32(header, kDiscInfo + 0x18, 0x5D1C9EA3);
+    be16(header, kWlba, 4095);
+    be16(header, kWlba + 2, 1);
+    be16(header, kWlba + 6, 4096);
+
+    UsbImage image;
+    image.format = UsbImageFormat::Wbfs;
+    UsbImagePiece first = big_piece(split_sector * 512, 1000, std::move(header));
+    first.file.fragments = {{1000, block_sectors},
+                            {10000, crossing_sector + 1 - block_sectors},
+                            {10000000, split_sector - crossing_sector - 1}};
+    image.pieces.push_back(std::move(first));
+    UsbImagePiece second = big_piece(second_sectors * 512, 20000000, {});
+    second.file.fragments = {{20000000, 65}, {30000000, block_sectors - 1}};
+    image.pieces.push_back(std::move(second));
+
+    const D2xFragment expected[] = {
+        // Block zero starts one sector before a FAT break and ends in .wbf1.
+        {0, 10000 + crossing_sector - block_sectors, 1},
+        {1, 10000000, block_sectors - 65},
+        {block_sectors - 64, 20000000, 64},
+        {block_sectors, 10000, block_sectors},
+        // Block two is a hole; block three starts inside the first .wbf1 run.
+        {3 * block_sectors, 20000064, 1},
+        {3 * block_sectors + 1, 30000000, block_sectors - 1},
+    };
+    std::string error;
+    D2xFragmentList list;
+    EXPECT_TRUE(build_usb_fragments(image, list, error));
+    EXPECT_EQ(list.size, std::uint32_t(143432u * 64u));
+    EXPECT_EQ(list.entries.size(), std::size(expected));
+    for (std::size_t index = 0; index < std::min(list.entries.size(), std::size(expected)); ++index) {
+        EXPECT_EQ(list.entries[index].offset, expected[index].offset);
+        EXPECT_EQ(list.entries[index].sector, expected[index].sector);
+        EXPECT_EQ(list.entries[index].count, expected[index].count);
+    }
+}
+
 void test_dual_layer_split_wbfs() {
     // A two-piece .wbfs/.wbf1 container. Its one mapped Wii block is well
     // into the second layer and physically beyond 4 GiB of the split file.
@@ -971,6 +1020,41 @@ void test_sparse_fragments() {
     EXPECT_FALSE(build_sparse_fragments(stub, {{0x118240000ull, 0, 0x200}}, 0x118240000ull, list, error));
 }
 
+void test_unordered_sparse_fragments() {
+    constexpr std::uint32_t sector_count = kD2xFragmentLimit + 1;
+    UsbImage image;
+    image.pieces.push_back(big_piece(std::uint64_t(sector_count) * 512, 1000, {}));
+
+    // Even sectors followed by odd sectors exceed the limit in input order,
+    // but form one contiguous fragment when mapped in disc order.
+    std::vector<DiscRange> ranges;
+    for (std::uint32_t parity = 0; parity < 2; ++parity) {
+        for (std::uint32_t sector = parity; sector < sector_count; sector += 2) {
+            const std::uint64_t offset = std::uint64_t(sector) * 512;
+            ranges.push_back({offset, offset, 512});
+        }
+    }
+
+    D2xFragmentList list;
+    std::string error;
+    EXPECT_TRUE(build_sparse_fragments(image, ranges, std::uint64_t(sector_count) * 512, list, error));
+    EXPECT_TRUE(error.empty());
+    EXPECT_EQ(list.num, 1u);
+    EXPECT_EQ(list.entries.size(), std::size_t(1));
+    if (list.entries.size() == 1) {
+        EXPECT_EQ(list.entries[0].offset, 0u);
+        EXPECT_EQ(list.entries[0].sector, 1000u);
+        EXPECT_EQ(list.entries[0].count, sector_count);
+    }
+    EXPECT_EQ(ranges[1].disc_offset, std::uint64_t(1024));
+    EXPECT_EQ(ranges[1].file_offset, std::uint64_t(1024));
+
+    // Gaps in disc order prevent merging, so the same count must still fail.
+    for (DiscRange& range : ranges) range.disc_offset *= 2;
+    EXPECT_FALSE(build_sparse_fragments(image, ranges, std::uint64_t(sector_count) * 1024, list, error));
+    EXPECT_EQ(error, std::string("USB image needs more than 20000 d2x fragments"));
+}
+
 // A Wii disc burned to a DVD in a USB DVD drive: one fragment in the
 // drive's 2048-byte sectors, sized by where the last partition ends.
 void test_raw_disc_fragments() {
@@ -1116,9 +1200,11 @@ int main() {
     test_replace_d2x_sector();
     test_raw_disc_fragments();
     test_sparse_fragments();
+    test_unordered_sparse_fragments();
     test_basic();
     test_large_iso();
     test_large_wbfs();
+    test_fragmented_wbfs_near_four_gib();
     test_dual_layer_split_wbfs();
     test_single_layer_wbfs_size();
     test_collect_split_pieces();

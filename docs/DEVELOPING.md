@@ -373,6 +373,14 @@ IOS58), so a game needs no squeeze to have a Wii's memory;
 `wii_mem2_top = 1` forces IOS58's layout, and `game_mem2_top_kib`
 alone builds a layout no Wii has (Project+ goes black in it).
 
+A slow network, as a real Wii's Wi-Fi often is (Dolphin uses the PC's):
+in a test build, `sd:/riftwii/test_slow_net.txt` makes every download
+through `HttpGet` (covers, 3D covers, boxes) slower, one `name value` a
+line: `rate_kbps 32` (KiB a second), `latency_ms 1500` (added to each),
+`stall_every 5` (every 5th times out), `outage_after 2` with
+`outage_count 4` (downloads 3 to 6 time out, a dropped connection). The
+log's first download names the settings. The release build leaves it out.
+
 `debug_crash` in `settings.txt` (with `debug_off`, not in `test_limits.txt`)
 breaks the game on purpose, to try the crash recorder: `debug_crash = pad` puts a read from address 0x28 at the
 start of the game's PADRead (its main thread, every frame), or give a

@@ -12,6 +12,7 @@
 #include "console.hpp"
 #include "guiscript.hpp"
 #include "ios_reload.hpp"
+#include "skin.hpp"
 
 extern "C" u8 console_font_8x16[];
 
@@ -29,11 +30,8 @@ constexpr Yuv ToYuv(int r, int g, int b) {
                static_cast<u8>((112 * r - 94 * g - 18 * b + 128) / 256 + 128)};
 }
 
-// The menu's colours (wii/menu/skin.hpp): the card, its ink, the accent.
-constexpr Yuv kPaper = ToYuv(255, 255, 255);
-constexpr Yuv kInk = ToYuv(46, 46, 54);
-constexpr Yuv kTrack = ToYuv(226, 226, 232);
-constexpr Yuv kFill = ToYuv(47, 182, 233);
+// Taken from the active theme when the launch frame is attached.
+Yuv g_paper{}, g_ink{}, g_track{}, g_fill{};
 
 constexpr int kLabelHeight = 16;
 constexpr int kBarTop = 22;
@@ -55,8 +53,8 @@ void Fill(int x, int y, int width, int height, Yuv c) {
     }
 }
 
-// 8x16 console glyphs, ink on paper; a pair's chroma is the paper's (both
-// colours are grey enough for that not to show).
+// 8x16 console glyphs, ink on paper. Two pixels share chroma in the Wii's
+// framebuffer: average their colours so coloured themes keep their ink.
 void Text(int x, int y, const char* s) {
     for (; *s != '\0'; ++s, x += 8) {
         const u8* glyph = console_font_8x16 + static_cast<u8>(*s) * 16;
@@ -65,8 +63,11 @@ void Text(int x, int y, const char* s) {
             for (int pair = 0; pair < 4; ++pair) {
                 const bool left = glyph[row] & (0x80 >> (pair * 2));
                 const bool right = glyph[row] & (0x40 >> (pair * 2));
-                p[pair] = (u32(left ? kInk.y : kPaper.y) << 24) | (u32(kPaper.u) << 16) |
-                          (u32(right ? kInk.y : kPaper.y) << 8) | kPaper.v;
+                const Yuv leftColor = left ? g_ink : g_paper;
+                const Yuv rightColor = right ? g_ink : g_paper;
+                const u32 u = (unsigned(leftColor.u) + rightColor.u) / 2;
+                const u32 v = (unsigned(leftColor.v) + rightColor.v) / 2;
+                p[pair] = (u32(leftColor.y) << 24) | (u << 16) | (u32(rightColor.y) << 8) | v;
             }
         }
     }
@@ -74,16 +75,20 @@ void Text(int x, int y, const char* s) {
 
 void Redraw() {
     if (!g_xfb) return;
-    Fill(g_x, g_y, g_width, kLabelHeight, kPaper);
-    char label[96];
-    std::snprintf(label, sizeof(label), "%s...", g_stage);
-    Text(g_x, g_y, label);
+    Fill(g_x, g_y, g_width, kLabelHeight, g_paper);
     char percent[8];
     std::snprintf(percent, sizeof(percent), "%d%%", g_percent);
-    Text(g_x + g_width - 8 * static_cast<int>(std::strlen(percent)), g_y, percent);
+    const int percentWidth = 8 * static_cast<int>(std::strlen(percent));
+    // Reserve the percentage, a space and the ellipsis even when the
+    // player's screen-size setting makes the card narrower.
+    const int stageColumns = (g_width - percentWidth) / 8 - 4;
+    char label[96];
+    std::snprintf(label, sizeof(label), "%.*s...", stageColumns > 0 ? stageColumns : 0, g_stage);
+    Text(g_x, g_y, label);
+    Text(g_x + g_width - percentWidth, g_y, percent);
     const int filled = (g_width * g_percent / 100) & ~1;
-    Fill(g_x, g_y + kBarTop, filled, kBarHeight, kFill);
-    Fill(g_x + filled, g_y + kBarTop, g_width - filled, kBarHeight, kTrack);
+    Fill(g_x, g_y + kBarTop, filled, kBarHeight, g_fill);
+    Fill(g_x + filled, g_y + kBarTop, g_width - filled, kBarHeight, g_track);
     // The menu's framebuffers are cached: the VI reads memory.
     DCFlushRange(g_xfb + g_y * g_stride, (kBarTop + kBarHeight) * g_stride * 4);
 }
@@ -194,6 +199,10 @@ void ShowLogOnButton() {
 }  // namespace
 
 void ProgressAttach(void* xfb, int fb_width, int fb_height, int x, int y, int width) {
+    g_paper = ToYuv(skin::kCard.r, skin::kCard.g, skin::kCard.b);
+    g_ink = ToYuv(skin::kInk.r, skin::kInk.g, skin::kInk.b);
+    g_track = ToYuv(skin::kScrollTrack.r, skin::kScrollTrack.g, skin::kScrollTrack.b);
+    g_fill = ToYuv(skin::kAccent.r, skin::kAccent.g, skin::kAccent.b);
     g_screen_height = fb_height;
     g_xfb = static_cast<u32*>(xfb);
     g_stride = fb_width / 2;
@@ -216,7 +225,7 @@ void ProgressStage(const char* stage, int percent) {
 
 void ProgressNote(const char* note, const char* english) {
     if (!g_xfb || !ConsoleDeferred()) return;
-    // The row above the label, inside the card's white under the box
+    // The row above the label, inside the themed card under the box
     // (the box ends well above it, wii/menu/rift_menu.cpp ShowLaunchFrame).
     constexpr int kNoteGap = 4;
     const int y = g_y - kLabelHeight - kNoteGap;
@@ -224,7 +233,7 @@ void ProgressNote(const char* note, const char* english) {
     const std::size_t room = static_cast<std::size_t>(g_width / 8) + 1;  // with the terminator
     const std::size_t size = room < sizeof(line) ? room : sizeof(line);
     if (!ToConsoleFont(note, line, size)) ToConsoleFont(english, line, size);
-    Fill(g_x, y, g_width, kLabelHeight, kPaper);
+    Fill(g_x, y, g_width, kLabelHeight, g_paper);
     Text(g_x, y, line);
     DCFlushRange(g_xfb + y * g_stride, kLabelHeight * g_stride * 4);
 }

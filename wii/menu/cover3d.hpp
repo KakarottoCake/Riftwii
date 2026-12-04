@@ -25,6 +25,9 @@ void ForgetCover3dMiss(const std::string& game_id);
 bool StartCover3dFetch(const std::string& game_id);
 const std::string& Cover3dFetchGame();
 bool TakeCover3dFetch(std::string& game_id, CoverFetch& got, std::string& error);
+// A stored 3D cover found damaged and removed since the last call: Home asks
+// for it again. False when there is none.
+bool TakeDamagedCover3d(std::string& game_id);
 
 // The game's 3D cover as an RGB5A3 texture of kCover3dWidth x
 // kCover3dHeight, or nullptr while there is none in memory. Reads at most

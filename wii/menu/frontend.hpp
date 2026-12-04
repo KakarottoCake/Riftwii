@@ -16,7 +16,8 @@
 
 namespace riftwii::wii {
 
-// Riivolution reads pack XMLs from both folders, on every drive it mounts.
+// The SD defaults; pack_folders(Settings(), usb_volume_roots()) supplies the
+// complete search order. Riivolution's shared config stays in kPackageDir.
 constexpr const char* kPackageDir = "sd:/riivolution";
 constexpr const char* kPackageDir2 = "sd:/apps/riivolution";
 constexpr const char* kChoicesDir = "sd:/riftwii/choices";

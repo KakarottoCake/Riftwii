@@ -45,9 +45,6 @@ msgstr "SD : aucune carte"
 msgid "No d2x cIOS in 249-251: games cannot boot yet"
 msgstr "Aucun cIOS d2x dans 249-251 : les jeux ne peuvent pas encore démarrer"
 
-msgid "No game here has packs in sd:/riivolution yet. Press 1 for all games."
-msgstr "Aucun jeu ici n'a de pack dans sd:/riivolution. Appuyez sur 1 pour voir tous les jeux."
-
 msgid "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 msgstr "Aucun jeu trouvé (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 
@@ -201,9 +198,6 @@ msgstr "Activé : {1}"
 msgid "No mods for this game."
 msgstr "Aucun mod pour ce jeu."
 
-msgid "No mods on the SD card. Put Riivolution XML in sd:/riivolution."
-msgstr "Aucun mod sur la carte SD. Placez le fichier XML Riivolution dans sd:/riivolution."
-
 msgid "1 mod pack for this game. Press A to turn it on."
 msgstr "1 pack de mod pour ce jeu. Appuyez sur A pour l'activer."
 
@@ -215,9 +209,6 @@ msgstr "Aucun mod sur la carte SD"
 
 msgid "No mods for this game"
 msgstr "Aucun mod pour ce jeu"
-
-msgid "Put Riivolution XML in sd:/riivolution"
-msgstr "Placez le fichier XML Riivolution dans sd:/riivolution"
 
 msgid "1 XML file is for another game"
 msgstr "1 fichier XML est destiné à un autre jeu"
@@ -453,6 +444,30 @@ msgstr "Télécharger les jaquettes manquantes"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "Les jaquettes manquantes seront téléchargées au retour à l'accueil."
 
+msgid "Download all 3D covers"
+msgstr "Télécharger toutes les jaquettes 3D"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "Télécharge une jaquette 3D pour chaque jeu."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "Télécharge maintenant la jaquette 3D de chaque jeu depuis GameTDB, au lieu de le faire pendant que vous parcourez la vue des jaquettes 3D. Un jeu sans jaquette 3D sur GameTDB reste sans."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "Les jaquettes 3D de tous les jeux seront téléchargées au retour à l'accueil."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "Téléchargement des jaquettes 3D : {1} sur {2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "Les jaquettes 3D de tous les jeux qui en ont une sur GameTDB sont téléchargées."
+
+msgid "3D covers stopped: the SD card could not save one. Check that it has free space."
+msgstr "Jaquettes 3D arrêtées : la carte SD n'a pas pu en enregistrer une. Vérifiez qu'elle a de l'espace libre."
+
+msgid "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later."
+msgstr "{1} jaquettes 3D téléchargées ; {2} sans réponse. Appuyez de nouveau sur Télécharger toutes les jaquettes 3D plus tard."
+
 msgid "Update"
 msgstr "Mettre à jour"
 
@@ -476,9 +491,6 @@ msgstr "Rechercher à nouveau les jeux"
 
 msgid "Rescan"
 msgstr "Réanalyser"
-
-msgid "Leave RiftWii"
-msgstr "Quitter RiftWii"
 
 msgid "Exit"
 msgstr "Quitter"
@@ -1341,14 +1353,14 @@ msgstr "Impossible d'envoyer ou de sauvegarder le rapport : {1}"
 msgid "Send this link to whoever is helping you, or scan the code with a phone:"
 msgstr "Transmettez ce lien à votre assistant ou scannez ce QR code :"
 
-msgid "The report was too big, so only its start was kept."
-msgstr "Rapport trop volumineux : seul le début a été conservé."
+msgid "The report was too big, so parts of it were left out."
+msgstr "Rapport trop volumineux : certaines parties ont été omises."
 
 msgid "Report sent"
 msgstr "Rapport envoyé"
 
-msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to paste.rs, or dpaste.com when paste.rs can't be reached, where anyone with its link can read it."
-msgstr "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur paste.rs ou dpaste.com pour être partagé via le lien."
+msgid "It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or paste.rs when dpaste.com can't be reached, where anyone with its link can read it."
+msgstr "Contient la configuration, l'IOS, les manettes et les journaux de RiftWii. Hébergé publiquement sur dpaste.com ou paste.rs pour être partagé via le lien."
 
 msgid "RiftWii crashed last time"
 msgstr "RiftWii a planté la dernière fois"
@@ -4566,6 +4578,9 @@ msgstr "Allez à ce lien pour signaler comment ce jeu fonctionne. Le formulaire 
 msgid "Report"
 msgstr "Signaler"
 
+msgid "{1}: {2}"
+msgstr "{1} : {2}"
+
 msgid "Wii saves"
 msgstr "Sauvegardes Wii"
 
@@ -5643,6 +5658,21 @@ msgstr "Disposition et ordre"
 msgid "Home order: {1}"
 msgstr "Ordre de l'accueil : {1}"
 
+msgid "Play time {1}"
+msgstr "Temps de jeu {1}"
+
+msgid "Play time not recorded"
+msgstr "Temps de jeu non enregistré"
+
+msgid "{1} h {2} min"
+msgstr "{1} h {2} min"
+
+msgid "{1} min"
+msgstr "{1} min"
+
+msgid "under 1 min"
+msgstr "moins de 1 min"
+
 msgid "A game couldn't use its memory card"
 msgstr "Un jeu n’a pas pu utiliser sa carte mémoire"
 
@@ -5657,3 +5687,33 @@ msgstr "La dernière fois, RiftWii n’a pas pu connecter la carte mémoire à {
 
 msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
 msgstr "Lors de votre dernière partie avec une carte mémoire sur SD, RiftWii n’a pas pu la connecter. Vos sauvegardes sont intactes. Signalez le problème."
+
+msgid "Pack folder"
+msgstr "Dossier des packs"
+
+msgid "Use default folders"
+msgstr "Utiliser les dossiers par défaut"
+
+msgid "Where to look for Riivolution XML files first."
+msgstr "Où chercher les fichiers XML Riivolution en premier."
+
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "Choisissez un dossier de plus sur SD ou USB où lire les packs, après les dossiers habituels. Choix et sauvegardes restent sur SD."
+
+msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
+msgstr "Ouvrez le dossier contenant vos fichiers XML Riivolution, puis choisissez Utiliser ce dossier."
+
+msgid "Packs are read again when you leave Settings."
+msgstr "Les packs sont relus quand vous quittez les paramètres."
+
+msgid "No mod packs found. Choose a pack folder in Settings > Drives."
+msgstr "Aucun pack trouvé. Choisissez un dossier dans Paramètres > Lecteurs."
+
+msgid "No game here has mod packs yet. Press 1 for all games."
+msgstr "Aucun jeu ici n’a encore de packs. Appuyez sur 1 pour tous les jeux."
+
+msgid "Choose a pack folder in Settings > Drives."
+msgstr "Choisissez un dossier de packs dans Paramètres > Lecteurs."
+
+msgid "That folder's name cannot be saved. Choose a shorter, plain folder name."
+msgstr "Ce nom ne peut pas être enregistré. Choisissez un nom de dossier plus court et simple."

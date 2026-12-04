@@ -31,6 +31,7 @@
 #include "ios_reload.hpp"
 #include "log.hpp"
 #include "wfsdrive.hpp"
+#include "mem1tail.h"
 #include "menuios.hpp"
 #include "netsock.hpp"
 #include "riftwii/apply.hpp"
@@ -928,9 +929,23 @@ bool open_game(const ImageVolume& volume, const std::string& prefix, const std::
         return open_rvz_game(volume, prefix, game, error);
     }
     UsbImage image;
-    if (!make_image(volume, prefix, game.path, siblings, game.format, image, error)) return false;
+    const bool wbfs = game.format == UsbImageFormat::Wbfs;
+    const u64 started = gettime();
+    const bool found_pieces = make_image(volume, prefix, game.path, siblings, game.format, image, error);
+    const u64 found_at = gettime();
+    if (wbfs) {
+        logf("%s: Looking up the WBFS files on the drive %s after %u ms.\n", device_name(game.device),
+             found_pieces ? "finished" : "failed", static_cast<unsigned>(ticks_to_millisecs(found_at - started)));
+    }
+    if (!found_pieces) return false;
     pieces = static_cast<unsigned>(image.pieces.size());
-    return open_disc(image, game, error);
+    const u64 check_started = gettime();
+    const bool opened = open_disc(image, game, error);
+    if (wbfs) {
+        logf("%s: Checking the WBFS disc and building its map %s after %u ms.\n", device_name(game.device),
+             opened ? "finished" : "failed", static_cast<unsigned>(ticks_to_millisecs(gettime() - check_started)));
+    }
+    return opened;
 }
 bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& path,
               const std::vector<std::string>& siblings, UsbImageFormat fmt, ImageCatalog& catalog, std::string& failure) {
@@ -2588,7 +2603,8 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
              static_cast<unsigned>(f.offset), static_cast<unsigned>(f.count), static_cast<unsigned>(f.sector));
     }
     if (list.entries.empty()) return true;  // nothing to read; d2x's own probe judges it
-    static std::uint8_t first[32 * 1024] ATTRIBUTE_ALIGN(32);  // one sector of any size
+    // One sector of any size, kept after Home's scan stack (wii/core/mem1tail.c).
+    auto& first = riftwii_usb_check_bounce;
     const std::uint32_t first_sector = list.entries[0].sector;
     bool read = false;
     std::string last_why;
@@ -2651,7 +2667,8 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
     char id[7];
     for (int i = 0; i < 6; ++i) id[i] = first[i] >= 0x20 && first[i] < 0x7F ? static_cast<char>(first[i]) : '.';
     id[6] = 0;
-    logf("USB (d2x): it starts with \"%s\" (%02x %02x %02x %02x)\n", id, first[0], first[1], first[2], first[3]);
+    logf("USB (d2x): The first game sector starts with \"%s\" (%02x %02x %02x %02x); the drive check took %u ms.\n",
+         id, first[0], first[1], first[2], first[3], static_cast<unsigned>(ticks_to_millisecs(gettime() - wait_started)));
     if (!d2x_first_sector_is_game(first, ums::SectorBytes(), list.entries[0].offset, game.id)) {
         logf("USB (d2x): that is not %s, so d2x reads another drive than the menu listed the game from; the game "
              "is not started\n",
@@ -2883,8 +2900,20 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
     if (disc_device == ImageDevice::Usb && !rvz && !check_d2x_usb_drive(game, cios_slot, error)) {
         return post_reload_failure(log_path, error);
     }
-    logf("%s: d2x F9 config\n", device_name(game.device));
+    const D2xFragmentList& disc_map = rvz ? rvz_fragments : game.fragments;
+    std::uint32_t mapped_sectors = 0;
+    unsigned short_runs = 0;
+    for (const D2xFragment& fragment : disc_map.entries) {
+        mapped_sectors += fragment.count;
+        if (fragment.count <= 64) ++short_runs;
+    }
+    logf("%s: Sending d2x the disc map (F9) on %s: %u of %u sectors stored, in %u runs (%u at most 64 sectors).\n",
+         device_name(game.device), device_name(disc_device), static_cast<unsigned>(mapped_sectors),
+         static_cast<unsigned>(disc_map.size), static_cast<unsigned>(disc_map.num), short_runs);
+    const u64 fragment_setup_started = gettime();
     if (!di::configure_frag(device,storage,static_cast<std::uint32_t>(bytes.size()),error)) { error = "d2x F9 fragment setup failed: " + error; return post_reload_failure(log_path, error); }
+    logf("%s: d2x accepted the disc map after %u ms.\n", device_name(game.device),
+         static_cast<unsigned>(ticks_to_millisecs(gettime() - fragment_setup_started)));
     // Existing physical probes reset the drive. Disable reset after F9 so
     // the following virtual probe cannot clear d2x's emulation state.
     logf("%s: d2x F6 reset-disable\n", device_name(game.device));

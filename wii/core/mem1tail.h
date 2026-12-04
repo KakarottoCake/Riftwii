@@ -43,6 +43,13 @@ extern "C" {
 extern unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];
 /* wii/menu/wiimenusounds.cpp's music thread. */
 extern unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
+/* wii/storage/usbcatalog.cpp's drive check (check_d2x_usb_drive): one
+ * sector of any size, the first of the game's drive, read once the menu has
+ * opened the game, never before main. It is defined in mem1tail.c before
+ * the scan stack, so the reverse order puts it after it: at 2611-386 the
+ * test build's driver and scripted input (make TEST=1) plus the DLC work
+ * left the scan stack starting 0x1CC0 bytes above the line. */
+extern unsigned char riftwii_usb_check_bounce[32 * 1024];
 
 #ifdef __cplusplus
 }
