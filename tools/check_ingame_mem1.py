@@ -62,19 +62,27 @@ CAPS = {
     # status) and the review copy's (formats asked per call, the HOME
     # Menu's buttons, whose data formats are RiftWii's, a Classic Controller
     # taken off by WPADProbe).
+    # padaw and padpt raised 1 KiB more on 4 Dec (Grant): a game's WPADRead
+    # on a channel the stand-in doesn't hold goes through RiftWii's buffer,
+    # within the game's format's size, and a Classic Controller's HOME
+    # stand-in no longer hands its hold to another player's combo
+    # (CodeRabbit on #670), which left them 160 and 128 bytes under.
     "padw": 51 * KIB,    # 50,912
-    "padaw": 39 * KIB,   # 38,880
+    "padaw": 40 * KIB,   # 38,880; 39,776 on 4 Dec
     "padsw": 52 * KIB,   # 51,296
     "padasw": 40 * KIB,  # 39,232
-    "padpt": 51 * KIB,   # 51,200
+    "padpt": 52 * KIB,   # 51,200; 52,096 on 4 Dec
     "padapt": 40 * KIB,  # 39,168
     # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
     # reading the Classic Controllers from WPAD (or through KPAD), their Wii Remotes hidden,
     # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
     # Wii Remote choices' four, and with their own WPADRead hook (no report
-    # larger than the game's format: CodeRabbit on fork #27).
+    # larger than the game's format: CodeRabbit on fork #27). padagc raised
+    # 1 KiB on 4 Dec (Grant): the same CodeRabbit fixes on #670 (the game's
+    # WPADRead bounded on a channel with no Classic Controller, the HOME
+    # stand-in's hold) left it 96 bytes under.
     "padgc": 47 * KIB,   # 46,624
-    "padagc": 35 * KIB,  # 34,560
+    "padagc": 36 * KIB,  # 34,560; 35,744 on 4 Dec
 }
 
 # The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,
