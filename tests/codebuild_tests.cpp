@@ -815,6 +815,13 @@ void test_codes_writing_into() {
     EXPECT_FALSE(scan.complete);
     EXPECT_EQ(scan.stopped_line, 2u);
     EXPECT_EQ(scan.stopped_type, 0x66u);
+    // A goto later in the list, back among the first skip-goto's lines (as
+    // a signed count), is found though a skip between them also has a goto
+    // landing among its lines: the walk stops at the first skip-goto.
+    EXPECT_EQ(into(gct({0x66200001, 0x00000000, 0x04A00000, 0x00000001, 0x66000001, 0x00000000, 0x66200001,
+                        0x00000000, 0x60000000, 0x00000000, 0x6600FFFB, 0x00000000})).size(), 0u);
+    EXPECT_FALSE(scan.complete);
+    EXPECT_EQ(scan.stopped_line, 1u);
     // A goto landing after the skipped lines (on the line the skip-goto
     // lands on too) leaves the skip as it is.
     EXPECT_EQ(into(gct({0x66000002, 0x00000000, 0x66200001, 0x00000000, 0x60000000, 0x00000000,
