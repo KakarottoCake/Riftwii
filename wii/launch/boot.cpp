@@ -327,6 +327,9 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
         logf("Codes: the code list as installed isn't whole (a poke may have changed its end), so its writes "
              "into the loader can't be found; the codes start with the game\n");
         g_left_out_whole = false;
+    } else if (scan.out_of_memory) {
+        logf("Codes: no memory to check for writes into the loader; the codes start with the game\n");
+        g_left_out_whole = false;
     } else if (!scan.complete) {
         logf("Codes: the check for writes into the loader stopped at line %u (code type %02X, whose size it "
              "can't tell); the codes start with the game\n",

@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/textlines.hpp"
 
 namespace riftwii {
@@ -968,11 +970,29 @@ void note_jump_entries(void* entries, std::size_t at, std::uint32_t first, std::
     }
 }
 
+// Counts the gotos and gosubs (a std::size_t), for the room
+// note_jump_entries needs: two landings each.
+void count_jumps(void* jumps, std::size_t, std::uint32_t, std::uint32_t, std::uint32_t type, std::size_t) {
+    if (type == 0x66 || (type >= 0x68 && type <= 0x6E)) ++*static_cast<std::size_t*>(jumps);
+}
+
+// What walk_codes_with returns when there was no room for the landings:
+// nothing was walked.
+constexpr std::size_t kWalkOutOfMemory = SIZE_MAX;
+
 std::size_t walk_codes_with(const ListView& gct, CodeVisit visit, void* context) {
+    const std::vector<std::size_t> none;
+    // The landings grow with the list's jumps, and a failed growth would
+    // stop RiftWii (no exceptions on the Wii): counted first, their room
+    // tried for once (checkedalloc.hpp; no larger than the list, as each
+    // jump is a line of 8 bytes) and kept, so the vector never grows.
+    std::size_t jumps = 0;
+    walk_listed_codes(gct, count_jumps, &jumps, none);
+    std::vector<std::size_t> entries;
+    if (!detail::fits_now(2 * jumps * sizeof(std::size_t))) return kWalkOutOfMemory;
+    entries.reserve(2 * jumps);
     // Found with every skip taken (none checked yet), so a jump later in
     // the list back among an earlier skip-goto's lines is found too.
-    std::vector<std::size_t> entries;
-    const std::vector<std::size_t> none;
     walk_listed_codes(gct, note_jump_entries, &entries, none);
     // Sorted for the walk's binary search; a heap sort, as it builds much
     // smaller than std::sort and the loader's MEM1 is tight.
@@ -1013,6 +1033,7 @@ struct Revisits {
     std::size_t from = 0;             // its first byte; the list's end when there is none
     std::vector<std::uint32_t> tops;  // the top bits of every base set in it
     bool unknown = false;             // a base in it that the list can't tell
+    bool out_of_memory = false;       // no room for the walk's landings: nothing was looked at
 };
 
 Revisits find_revisits(const ListView& gct) {
@@ -1020,7 +1041,8 @@ Revisits find_revisits(const ListView& gct) {
     const std::size_t end = gct.size() - 8;
     std::size_t from = end;
     bool goes_back = false;
-    walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t, std::uint32_t type, std::size_t) {
+    const std::size_t first_walk = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t,
+                                                       std::uint32_t type, std::size_t) {
         if (type < 0x60 || type > 0x6E) return;
         if (type == 0x60 || type >= 0x68) from = std::min(from, at);
         if (type == 0x62 || type >= 0x68) goes_back = true;
@@ -1037,12 +1059,16 @@ Revisits find_revisits(const ListView& gct) {
             from = std::min(from, target < 8 ? std::size_t(8) : static_cast<std::size_t>(target));
         }
     });
+    if (first_walk == kWalkOutOfMemory) {
+        found.out_of_memory = true;
+        return found;
+    }
     if (!goes_back) {
         found.from = end;
         return found;
     }
     found.from = from;
-    walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value, std::uint32_t type, std::size_t) {
+    const std::size_t second_walk = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value, std::uint32_t type, std::size_t) {
         if (at < found.from) return;
         std::uint32_t to = 0;
         const BaseChange change = base_change(type, first, value, to);
@@ -1051,6 +1077,7 @@ Revisits find_revisits(const ListView& gct) {
         if (change == BaseChange::Set && std::find(found.tops.begin(), found.tops.end(), top) == found.tops.end())
             found.tops.push_back(top);
     });
+    if (second_walk == kWalkOutOfMemory) found.out_of_memory = true;
     return found;
 }
 
@@ -1309,6 +1336,16 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             ++unknown;
         }
     });
+    if (revisits.out_of_memory || stopped == kWalkOutOfMemory) {
+        // No room for a walk's landings: nothing can be told, and the
+        // caller starts the codes with the game.
+        if (scan != nullptr) {
+            scan->complete = false;
+            scan->out_of_memory = true;
+        }
+        found.clear();
+        return found;
+    }
     if (scan != nullptr) {
         scan->unknown = unknown;
         scan->too_long = too_long;
