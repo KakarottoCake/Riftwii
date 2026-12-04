@@ -296,28 +296,19 @@ std::uint32_t g_left_out_list = 0;
 LeftOutCode g_left_out[kMaxLeftOutCodes];
 std::size_t g_left_out_count = 0;
 
-// Plans the run before the game for `gct`, the list just installed at
-// `list`, saying in boot.log what it leaves out. It looks at the list as
-// installed, after gameconfig.txt's pokes, which may land on it (a base
-// or a string's length), so the plan follows what the handler will read.
-// Without the memory for that copy it looks at `gct` itself, the file,
-// when no poke changed the list; else it plans nothing.
-void plan_codes_left_out(std::uint32_t list, const std::vector<std::uint8_t>& gct) {
+// Plans the run before the game for the list of `size` bytes just
+// installed at `list`, saying in boot.log what it leaves out. It reads the
+// list where it is, after gameconfig.txt's pokes, which may land on it (a
+// base or a string's length), so the plan follows what the handler will
+// read, with no copy to make.
+void plan_codes_left_out(std::uint32_t list, std::size_t size) {
     g_left_out_list = list;
     g_left_out_count = 0;
-    if (gct.empty() || debug_off("prerunkeep")) return;
-    std::vector<std::uint8_t> installed;
-    if (try_resize(installed, gct.size())) {
-        std::memcpy(installed.data(), reinterpret_cast<const void*>(list), gct.size());
-    } else if (std::memcmp(reinterpret_cast<const void*>(list), gct.data(), gct.size()) != 0) {
-        logf("Codes: no memory to look through the code list gameconfig.txt changed, so its codes all run "
-             "before the game as they are\n");
-        return;
-    }
-    const std::vector<std::uint8_t>& scanned = installed.empty() ? gct : installed;
+    if (size == 0 || debug_off("prerunkeep")) return;
     const std::size_t room = kMaxLeftOutCodes;
     KeptOutScan scan;
-    const std::vector<KeptOutCode> found = codes_writing_into(scanned, kLoaderStart, kMem1End, &scan);
+    const std::vector<KeptOutCode> found =
+        codes_writing_into(reinterpret_cast<const std::uint8_t*>(list), size, kLoaderStart, kMem1End, &scan);
     std::uint32_t first_address = 0;  // where the first code left out writes, for the log
     for (const KeptOutCode& code : found) {
         if (g_left_out_count == room || code.line > 0xFFFF) break;
@@ -532,7 +523,7 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         ICInvalidateRange(reinterpret_cast<void*>(p.address & ~31u), 32);
         logf("  poke 0x%08x = 0x%08x\n", static_cast<unsigned>(p.address), static_cast<unsigned>(p.value));
     }
-    plan_codes_left_out(list, gct);
+    plan_codes_left_out(list, gct.size());
     return true;
 }
 
