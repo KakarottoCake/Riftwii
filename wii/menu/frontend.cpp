@@ -374,7 +374,7 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
          static_cast<unsigned>(shown), state.game_id.empty() ? "no game" : state.game_id.c_str());
     ApplyCtgprPrecedence(state);
     if (limited) return "First 150 packages shown; directory limit reached";
-    if (state.model.packages.empty()) return "No XML packages in sd:/riivolution";
+    if (state.model.packages.empty()) return tr("No mod packs found. Choose a pack folder in Settings > Drives.");
     return kScanReady;
 }
 

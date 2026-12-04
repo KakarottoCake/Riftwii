@@ -2888,7 +2888,7 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 		const char* searchKeys = g_filter == Filter::Homebrew ? tr("1: all apps") : tr("1: all games");
 		return tr("Search \"{1}\"", {g_search}) + ": " + ShownCount(g_filter, games) + "\n" + searchKeys;
 	}
-	if (g_filter == Filter::Mods && games == 0) return tr("No game here has packs in sd:/riivolution yet. Press 1 for all games.");
+	if (g_filter == Filter::Mods && games == 0) return tr("No game here has mod packs yet. Press 1 for all games.");
 	if (g_filter == Filter::Homebrew && games == 0)
 		return riftwii::wii::HomebrewFoldersRead()
 			? tr("No homebrew yet: each app is a folder in sd:/apps with its boot.dol and meta.xml. Press 1 to change the view.")
@@ -13767,7 +13767,7 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 		FlowRow hint;
 		hint.dim = true;
 		hint.label = scanStatus != riftwii::wii::kScanReady ? FlatCapped(scanStatus, 44)
-			: state.model.packages.empty() ? "Put Riivolution XML in sd:/riivolution"
+			: state.model.packages.empty() ? tr("Choose a pack folder in Settings > Drives.")
 			: state.model.packages.size() == 1 ? tr("1 XML file is for another game")
 			: tr("{1} XML files are for other games", {std::to_string(state.model.packages.size())});
 		add(hint, {RowRef::What::Note});
@@ -15532,7 +15532,7 @@ static std::string ModsNote(const FrontendState& state, const std::string& scanS
 	const std::size_t shown = ShownPacks(state, &enabled);
 	if (shown == 0) {
 		if (scanStatus != riftwii::wii::kScanReady) return FlatCapped(scanStatus, 90);
-		return state.model.packages.empty() ? tr("No mods on the SD card. Put Riivolution XML in sd:/riivolution.")
+		return state.model.packages.empty() ? tr("No mod packs found. Choose a pack folder in Settings > Drives.")
 						    : tr("No mods for this game.");
 	}
 	std::string names;
@@ -15852,10 +15852,10 @@ static bool MenuPickMusic(std::string& choice)
 	return picked;
 }
 
-// A folder on the SD card or a USB drive, for the Game folders page:
+// A folder on the SD card or a USB drive, for game or pack folders:
 // the drives, then folders down to the one to pick ("sd:/Wii Games",
 // "usb2:/iso"). False: Back.
-static bool MenuPickFolder(std::string& picked)
+static bool MenuPickFolder(std::string& picked, bool packs = false)
 {
 	// "" is the top (the drives); "sd:" and "usb:" a drive's top; else a
 	// folder with no '/' at its end, as MenuPickMusic keeps it.
@@ -15887,7 +15887,7 @@ static bool MenuPickFolder(std::string& picked)
 		if (folder.empty()) {
 			// With Games on the SD card off, no SD folder is read: dimmed, and
 			// pressed it says why.
-			add(RowWhat::Drive, "sd:", tr("SD card"), "", riftwii::wii::Settings().sd_games == "off");
+			add(RowWhat::Drive, "sd:", tr("SD card"), "", !packs && riftwii::wii::Settings().sd_games == "off");
 			const bool usbReady = riftwii::wii::DriveScanDone() && riftwii::wii::usb_volume_ready();
 			if (usbReady) {
 				for (const std::string& root : riftwii::wii::usb_volume_roots()) {
@@ -15948,7 +15948,9 @@ static bool MenuPickFolder(std::string& picked)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
-	const std::string help = tr("Open the folder that holds your games, then pick Use this folder.");
+	const std::string help = packs
+		? tr("Open the folder that holds your Riivolution XML files, then pick Use this folder.")
+		: tr("Open the folder that holds your games, then pick Use this folder.");
 	noteTxt.SetText(help.c_str());
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
@@ -16024,6 +16026,83 @@ static bool MenuPickFolder(std::string& picked)
 	HaltGui();
 	mainWindow->Remove(&w);
 	return chosen;
+}
+
+// The custom pack folder, with an explicit way back to the usual folders.
+static bool MenuPackFolder(std::string& folder)
+{
+	const std::string before = folder;
+	std::vector<FlowRow> rows(2);
+	rows[0].kind = FlowRow::Kind::Action;
+	rows[0].label = tr("Choose a folder");
+	rows[1].kind = FlowRow::Kind::Action;
+	rows[1].label = tr("Use default folders");
+	GuiText titleTxt(tr("Pack folder"), 30, skin::kInk);
+	Place(titleTxt, 78, 28);
+	TitleBand titleBand;
+	PageIcon pageIcon(&skin::iconDrives);
+	NoteCard noteCard;
+	GuiFlowList list(40, 84, 560, 5);
+	list.SetCards(true);
+	const auto fill = [&]() {
+		rows[0].value = folder.empty() ? tr("Default") : FlatCapped(folder, 40);
+		rows[1].on = folder.empty();
+		list.SetRows(&rows);
+		list.Refresh();
+	};
+	fill();
+	list.Select(0);
+	GuiText noteTxt(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."), 15, skin::kInkSoft);
+	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
+	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
+		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
+	HideButton(backBtn);
+	GuiPrompts prompts;
+	prompts.Add("B", tr("Back"));
+	prompts.Add("A", tr("Select"));
+	HaltGui();
+	GuiWindow w(screenwidth, screenheight);
+	w.Append(&titleBand);
+	w.Append(&pageIcon);
+	w.Append(&titleTxt);
+	w.Append(&noteCard);
+	w.Append(&list);
+	w.Append(&noteTxt);
+	w.Append(&backBtn.button);
+	w.Append(&prompts);
+	mainWindow->Append(&w);
+	ResumeGui();
+	bool done = false;
+	while (!done) {
+		usleep(10000);
+		HaltGui();
+		ClearStaleButtons({&backBtn.button});
+		const int acted = list.GetClicked();
+		if (acted == 0) {
+			mainWindow->Remove(&w);
+			std::string picked;
+			const bool chosen = MenuPickFolder(picked, true);
+			mainWindow->Append(&w);
+			if (chosen) {
+				riftwii::LoaderSettings scratch;
+				if (riftwii::set_pack_folder(scratch, picked)) {
+					folder = scratch.pack_folder;
+				} else {
+					noteTxt.SetText(tr("That folder's name cannot be saved. Choose a shorter, plain folder name."));
+				}
+			}
+			fill();
+		} else if (acted == 1) {
+			folder.clear();
+			fill();
+		}
+		if (backBtn.Clicked()) done = true;
+		ResumeGui();
+	}
+	HaltGui();
+	mainWindow->Remove(&w);
+	return folder != before;
 }
 
 // Where a game_folders entry is looked for, as the Game folders page
@@ -20451,7 +20530,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			if (t.folder == folder) return t.name;
 		return folder;
 	};
-	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kIos, kNet, kResync, kDiscCopy,
+	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
 		kMissingCovers, kAll3dCovers, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
@@ -20527,6 +20606,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kNone: return tr("No d2x cIOS was found.");
 			case kSdGames: return tr("Whether games are looked for on the SD card.");
 			case kGameFolders: return tr("More folders to look for games in.");
+			case kPackFolder: return tr("Where to look for Riivolution XML files first.");
 			case kRescan: return tr("Reads your drives again.");
 			case kPartitionFailures: return tr("Some USB partitions could not be read.");
 			case kNet: return tr("Finds mod packs shared from a PC.");
@@ -20628,7 +20708,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kOnline: case kNetTest: return "internet network wifi download";
 			case kUpdate: return "update version";
 			case kReport: return "bug problem help";
-			case kSdGames: case kGameFolders: case kRescan: return "drive scan usb sd folder";
+			case kSdGames: case kGameFolders: case kPackFolder: case kRescan: return "drive scan usb sd folder";
 			case kDiscCopy: return "rip dump disc copy";
 			case kClockFormat: case kNoClock: return "time clock";
 			case kFont: return "text letters";
@@ -21078,6 +21158,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		gameFolders.on = !settings.game_folders.empty();
 		rows.push_back(gameFolders);
 		actions.push_back(kGameFolders);
+		FlowRow packFolder;
+		packFolder.kind = FlowRow::Kind::Action;
+		packFolder.label = tr("Pack folder");
+		packFolder.value = settings.pack_folder.empty() ? tr("Default") : FlatCapped(settings.pack_folder, 32);
+		packFolder.on = !settings.pack_folder.empty();
+		rows.push_back(packFolder);
+		actions.push_back(kPackFolder);
 		FlowRow rescan;
 		rescan.kind = FlowRow::Kind::Action;
 		rescan.label = "Look for games again";
@@ -21260,7 +21347,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					return SettingsSection::Look;
 				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
-				case kSdGames: case kGameFolders: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
+				case kSdGames: case kGameFolders: case kPackFolder: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
 				case kHeading:
 				case kExit:  // the hub's Leave RiftWii tile
@@ -21580,6 +21667,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kEmuNandManager: return tr("Install WAD files, or see and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.");
 			case kSdGames: return tr("Don't look: the SD card is not searched for games, GameCube games included. For a setup with all its Wii games on a USB drive; packs, themes and saves on the card still work.");
 			case kGameFolders: return tr("More folders to look for games in, on the SD card or the USB drive, besides wbfs and games.");
+			case kPackFolder: return tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.");
 			case kRescan: return tr("Reads the SD card and the USB drive again, and retries missing covers, boxes and 3D covers.");
 			case kPartitionFailures: return tr("Some partitions of the USB drive could not be opened. Games on the other partitions are still shown. Opens the list, with each partition's problem and what to do.");
 			case kUpdate: return tr("This is RiftWii {1}. Looks on GitHub for a newer release.", {RIFTWII_VERSION});
@@ -21727,7 +21815,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			else if (row.kind == FlowRow::Kind::Action) {
 				const RowAction action = actions[static_cast<std::size_t>(focused)];
 				if (action == kMusicFile || action == kWiiChannel || action == kPartitionFailures ||
-				    action == kGameFolders)
+				    action == kGameFolders || action == kPackFolder)
 					verb = tr("Open");
 				else
 					verb = tr(row.value.c_str());
@@ -22654,6 +22742,30 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					}
 					rebuild();
 					break;
+				case kPackFolder: {
+					std::string folder = settings.pack_folder;
+					// The background scan reads this setting too.
+					WaitForDriveScan(noteTxt);
+					transition::Hold(transition::Kind::SlideForward);
+					mainWindow->Remove(&w);
+					const bool changed = MenuPackFolder(folder);
+					transition::Hold(transition::Kind::SlideBack);
+					mainWindow->Append(&w);
+					if (!changed) break;
+					const std::string before = settings.pack_folder;
+					settings.pack_folder = folder;
+					if (saveAndNote(tr("Packs are read again when you leave Settings."))) {
+						logf("Settings: packs are read from the usual folders, then %s.\n",
+							folder.empty() ? "no other folder" : folder.c_str());
+						state.package_catalog = riftwii::wii::PackageCatalog{};
+						state.ctgpr_cache.valid = false;
+						g_scanned = false;
+					} else {
+						settings.pack_folder = before;
+					}
+					rebuild();
+					break;
+				}
 				case kGameFolders: {
 					std::vector<std::string> folders = settings.game_folders;
 					const std::vector<std::string> foldersBefore = folders;

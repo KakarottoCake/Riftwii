@@ -53,11 +53,6 @@ T = {
         "249〜251にd2x cIOSがありません: まだゲームを起動できません",
         "Nenhum cIOS d2x em 249-251: os jogos ainda não podem iniciar",
         "Nessun cIOS d2x in 249-251: i giochi non possono ancora partire"),
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.": (
-        "Ningún juego tiene packs en sd:/riivolution todavía. Pulsa 1 para ver todos.",
-        "sd:/riivolution にパックのあるゲームはまだありません。1ですべてのゲームを表示します。",
-        "Nenhum jogo tem packs em sd:/riivolution ainda. Aperte 1 para ver todos.",
-        "Nessun gioco ha ancora pacchetti in sd:/riivolution. Premi 1 per vederli tutti."),
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)": (
         "No se encontraron juegos (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
         "ゲームが見つかりません (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
@@ -183,11 +178,6 @@ T = {
     "On: {1}": ("Activados: {1}", "オン: {1}", "Ativados: {1}", "Attivi: {1}"),
     "No mods for this game.": ("No hay mods para este juego.", "このゲームのMODはありません。", "Nenhum mod para este jogo.",
                                "Nessuna mod per questo gioco."),
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.": (
-        "No hay mods en la tarjeta SD. Pon los XML de Riivolution en sd:/riivolution.",
-        "SDカードにMODがありません。RiivolutionのXMLを sd:/riivolution に入れてください。",
-        "Nenhum mod no cartão SD. Coloque os XML do Riivolution em sd:/riivolution.",
-        "Nessuna mod sulla scheda SD. Metti gli XML di Riivolution in sd:/riivolution."),
     "1 mod pack for this game. Press A to turn it on.": (
         "1 paquete de mods para este juego. Pulsa A para activarlo.",
         "このゲームのMODパックが1個あります。Aでオンにできます。",
@@ -202,10 +192,6 @@ T = {
                                "Nessuna mod sulla scheda SD"),
     "No mods for this game": ("No hay mods para este juego", "このゲームのMODはありません", "Nenhum mod para este jogo",
                               "Nessuna mod per questo gioco"),
-    "Put Riivolution XML in sd:/riivolution": ("Pon los XML de Riivolution en sd:/riivolution",
-                                               "RiivolutionのXMLを sd:/riivolution に入れてください",
-                                               "Coloque os XML do Riivolution em sd:/riivolution",
-                                               "Metti gli XML di Riivolution in sd:/riivolution"),
     "1 XML file is for another game": (
         "1 archivo XML es de otro juego",
         "1個のXMLは他のゲーム用です",
@@ -2557,8 +2543,6 @@ KO = {
         "SD: 카드 없음",
     "No d2x cIOS in 249-251: games cannot boot yet":
         "슬롯 249~251에 d2x cIOS가 설치되어 있지 않음: 아직 게임을 실행할 수 없음",
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.":
-        "아직 sd:/riivolution에 팩이 포함된 게임이 없습니다. 모든 게임을 보려면 1번을 누르세요.",
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
         "게임을 찾을 수 없음 (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
     "No games found (usb:/wbfs, usb:/games)":
@@ -2661,8 +2645,6 @@ KO = {
         "켬: {1}",
     "No mods for this game.":
         "이 게임에는 MOD가 없습니다.",
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.":
-        "SD 카드에 MOD는 없습니다. Riivolution XML 파일을 sd:/riivolution 경로에 넣으세요.",
     "1 mod pack for this game. Press A to turn it on.":
         "이 게임용 MOD 팩이 1개 있습니다. A를 눌러 활성화하세요.",
     "{1} mod packs for this game. Press A to turn them on.":
@@ -2671,8 +2653,6 @@ KO = {
         "SD 카드에 MOD 없음",
     "No mods for this game":
         "이 게임에는 모드가 없음",
-    "Put Riivolution XML in sd:/riivolution":
-        "Riivolution XML 파일을 sd:/riivolution에 넣기",
     "1 XML file is for another game":
         "1 XML 파일은 다른 게임용",
     "{1} XML files are for other games":
@@ -4475,8 +4455,6 @@ FR = {
         "SD : aucune carte",
     "No d2x cIOS in 249-251: games cannot boot yet":
         "Aucun cIOS d2x dans 249-251 : les jeux ne peuvent pas encore démarrer",
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.":
-        "Aucun jeu ici n'a de pack dans sd:/riivolution. Appuyez sur 1 pour voir tous les jeux.",
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
         "Aucun jeu trouvé (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
     "No games found (usb:/wbfs, usb:/games)":
@@ -4579,8 +4557,6 @@ FR = {
         "Activé : {1}",
     "No mods for this game.":
         "Aucun mod pour ce jeu.",
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.":
-        "Aucun mod sur la carte SD. Placez le fichier XML Riivolution dans sd:/riivolution.",
     "1 mod pack for this game. Press A to turn it on.":
         "1 pack de mod pour ce jeu. Appuyez sur A pour l'activer.",
     "{1} mod packs for this game. Press A to turn them on.":
@@ -4589,8 +4565,6 @@ FR = {
         "Aucun mod sur la carte SD",
     "No mods for this game":
         "Aucun mod pour ce jeu",
-    "Put Riivolution XML in sd:/riivolution":
-        "Placez le fichier XML Riivolution dans sd:/riivolution",
     "1 XML file is for another game":
         "1 fichier XML est destiné à un autre jeu",
     "{1} XML files are for other games":
@@ -11263,6 +11237,74 @@ FR.update({
         "Lors de votre dernière partie avec une carte mémoire sur SD, RiftWii n’a pas pu la connecter. Vos sauvegardes sont intactes. Signalez le problème.",
 })
 
+
+# Settings > Drives > Pack folder (#512).
+T.update({
+    'Pack folder': (
+        'Carpeta de packs', 'パックのフォルダ',
+        'Pasta de packs', 'Cartella dei pacchetti'),
+    'Use default folders': (
+        'Usar carpetas predeterminadas', '標準のフォルダを使う',
+        'Usar pastas padrão', 'Usa cartelle predefinite'),
+    'Where to look for Riivolution XML files first.': (
+        'Dónde buscar primero los XML de Riivolution.', 'RiivolutionのXMLファイルを最初に探す場所です。',
+        'Onde procurar primeiro os XML de Riivolution.', 'Dove cercare prima i file XML di Riivolution.'),
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': (
+        'Elige una carpeta más en SD o USB para leer packs, después de las carpetas habituales. Las opciones y partidas siguen en SD.', '通常のフォルダの後にパックを読むSDかUSBのフォルダを選びます。選択とセーブはSDに残ります。',
+        'Escolha mais uma pasta no SD ou USB para ler packs, depois das pastas normais. Opções e saves ficam no SD.', "Scegli un'altra cartella su SD o USB da cui leggere i pacchetti, dopo quelle abituali. Scelte e salvataggi restano su SD."),
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': (
+        'Abre la carpeta con tus XML de Riivolution y elige Usar esta carpeta.', 'RiivolutionのXMLファイルがあるフォルダを開き、このフォルダを使うを選びます。',
+        'Abra a pasta com seus XML de Riivolution e escolha Usar esta pasta.', 'Apri la cartella dei file XML di Riivolution, poi scegli Usa questa cartella.'),
+    'Packs are read again when you leave Settings.': (
+        'Los packs se vuelven a leer al salir de Ajustes.', '設定を閉じるとパックを読み直します。',
+        'Os packs são lidos novamente ao sair das configurações.', 'I pacchetti vengono riletti quando esci dalle impostazioni.'),
+    'No mod packs found. Choose a pack folder in Settings > Drives.': (
+        'No se encontraron packs. Elige una carpeta de packs en Ajustes > Unidades.', 'パックが見つかりません。設定 > ドライブでパックのフォルダを選んでください。',
+        'Nenhum pack encontrado. Escolha uma pasta de packs em Configurações > Unidades.', 'Nessun pacchetto trovato. Scegli una cartella in Impostazioni > Unità.'),
+    'No game here has mod packs yet. Press 1 for all games.': (
+        'Ningún juego tiene packs todavía. Pulsa 1 para ver todos.', 'パックのあるゲームはまだありません。1ですべてのゲームを表示します。',
+        'Nenhum jogo tem packs ainda. Aperte 1 para ver todos.', 'Nessun gioco ha ancora pacchetti. Premi 1 per vederli tutti.'),
+    'Choose a pack folder in Settings > Drives.': (
+        'Elige una carpeta de packs en Ajustes > Unidades.', '設定 > ドライブでパックのフォルダを選んでください。',
+        'Escolha uma pasta de packs em Configurações > Unidades.', 'Scegli una cartella di pacchetti in Impostazioni > Unità.'),
+})
+KO.update({
+    'Pack folder': '팩 폴더',
+    'Use default folders': '기본 폴더 사용',
+    'Where to look for Riivolution XML files first.': 'Riivolution XML 파일을 먼저 찾을 위치입니다.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': '기존 폴더 다음에 팩을 읽을 SD 또는 USB 폴더를 하나 더 고르세요. 선택 사항과 세이브는 SD에 남습니다.',
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Riivolution XML 파일이 있는 폴더를 열고 이 폴더 사용을 고르세요.',
+    'Packs are read again when you leave Settings.': '설정을 나가면 팩을 다시 읽습니다.',
+    'No mod packs found. Choose a pack folder in Settings > Drives.': '모드 팩을 찾지 못했습니다. 설정 > 드라이브에서 팩 폴더를 고르세요.',
+    'No game here has mod packs yet. Press 1 for all games.': '아직 모드 팩이 있는 게임이 없습니다. 1로 모든 게임을 보세요.',
+    'Choose a pack folder in Settings > Drives.': '설정 > 드라이브에서 팩 폴더를 고르세요.',
+})
+FR.update({
+    'Pack folder': 'Dossier des packs',
+    'Use default folders': 'Utiliser les dossiers par défaut',
+    'Where to look for Riivolution XML files first.': 'Où chercher les fichiers XML Riivolution en premier.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': 'Choisissez un dossier de plus sur SD ou USB où lire les packs, après les dossiers habituels. Choix et sauvegardes restent sur SD.',
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Ouvrez le dossier contenant vos fichiers XML Riivolution, puis choisissez Utiliser ce dossier.',
+    'Packs are read again when you leave Settings.': 'Les packs sont relus quand vous quittez les paramètres.',
+    'No mod packs found. Choose a pack folder in Settings > Drives.': 'Aucun pack trouvé. Choisissez un dossier dans Paramètres > Lecteurs.',
+    'No game here has mod packs yet. Press 1 for all games.': 'Aucun jeu ici n’a encore de packs. Appuyez sur 1 pour tous les jeux.',
+    'Choose a pack folder in Settings > Drives.': 'Choisissez un dossier de packs dans Paramètres > Lecteurs.',
+})
+
+
+T.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": (
+        "No se puede guardar ese nombre. Elige un nombre de carpeta más corto y sencillo.",
+        "そのフォルダ名は保存できません。短く簡単な名前のフォルダを選んでください。",
+        "Esse nome não pode ser salvo. Escolha um nome de pasta mais curto e simples.",
+        "Il nome non può essere salvato. Scegli un nome di cartella più breve e semplice."),
+})
+KO.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": "폴더 이름을 저장할 수 없습니다. 더 짧고 간단한 이름을 고르세요.",
+})
+FR.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": "Ce nom ne peut pas être enregistré. Choisissez un nom de dossier plus court et simple.",
+})
 
 if __name__ == "__main__":
     main()

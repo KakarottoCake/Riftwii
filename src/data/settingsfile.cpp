@@ -55,7 +55,9 @@ void LoaderSettings::parse(const std::string& text) {
         const std::string value = trim(line.substr(eq + 1));
         VideoWidth w;
         Deflicker d;
-        if (key == "language") {
+        if (key == "pack_folder") {
+            set_pack_folder(*this, value);
+        } else if (key == "language") {
             if (value == "auto" || value == "en" || value == "es" || value == "ja" || value == "pt" || value == "it" || value == "fr" ||
                 value == "ko") {
                 language = value;
@@ -336,8 +338,62 @@ std::string LoaderSettings::serialize() const {
         }
         if (!list.empty()) s += "game_folders = " + list + "\n";
     }
+    LoaderSettings checked_pack;
+    set_pack_folder(checked_pack, pack_folder);
+    s += "pack_folder = " + checked_pack.pack_folder + "\n";
     for (const auto& kv : other) s += kv.first + " = " + kv.second + "\n";
     return s;
+}
+
+bool set_pack_folder(LoaderSettings& settings, const std::string& picked) {
+    if (picked.empty()) {
+        settings.pack_folder.clear();
+        return true;
+    }
+    if (picked.size() > 200 || !line_keeps(picked)) return false;
+    for (unsigned char c : picked) {
+        if (c < 32 || c == 127) return false;
+    }
+    std::string path = picked;
+    std::replace(path.begin(), path.end(), '\\', '/');
+    const std::size_t colon = path.find(":/");
+    if (colon == std::string::npos || path.find(':', colon + 1) != std::string::npos) return false;
+    const std::string drive = path_fold_case(path.substr(0, colon));
+    if (drive != "sd" && !is_usb_path(drive + ":/")) return false;
+    if (path.find("..") != std::string::npos || path.find(';') != std::string::npos) return false;
+    const GameFolderPlace place = game_folder_place(path);
+    if (place.path == "/" || place.path.find("//") != std::string::npos ||
+        place.path.find("/./") != std::string::npos || place.path == "/." ||
+        (place.path.size() >= 2 && place.path.compare(place.path.size() - 2, 2, "/.") == 0)) return false;
+    if (!line_keeps(place.path)) return false;
+    settings.pack_folder = drive + ":" + place.path;
+    return true;
+}
+
+std::vector<std::string> pack_folders(const LoaderSettings& settings, const std::vector<std::string>& usb_roots) {
+    std::vector<std::string> folders;
+    const auto add = [&](const std::string& folder) {
+        const std::string folded = path_fold_case(folder);
+        for (const std::string& listed : folders) {
+            if (path_fold_case(listed) == folded) return;
+        }
+        folders.push_back(folder);
+    };
+    add("sd:/riivolution");
+    add("sd:/apps/riivolution");
+    for (const std::string& root : usb_roots) {
+        const std::string device = usb_path_device(root);
+        if (!is_usb_path(device + "/")) continue;
+        add(device + "/riivolution");
+        add(device + "/apps/riivolution");
+    }
+    // The chosen folder comes after the usual ones: a pack named by its file
+    // name alone (a launch file, another loader's xml=) still finds the one
+    // in sd:/riivolution, and a big folder that fills the list of packs
+    // leaves out its own last packs rather than the usual folders'.
+    LoaderSettings checked;
+    if (set_pack_folder(checked, settings.pack_folder) && !checked.pack_folder.empty()) add(checked.pack_folder);
+    return folders;
 }
 
 GameFolderPlace game_folder_place(const std::string& entry) {
@@ -565,6 +621,7 @@ LoaderSettings settings_after_reset(const LoaderSettings& before) {
     LoaderSettings after;
     after.favorites = before.favorites;
     after.game_folders = before.game_folders;
+    after.pack_folder = before.pack_folder;
     after.parental_pin = before.parental_pin;
     after.parental_mode = before.parental_mode;
     after.parental_age = before.parental_age;

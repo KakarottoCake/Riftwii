@@ -4,6 +4,10 @@
  * reference nothing, as every library has been searched before it. */
 #include "mem1tail.h"
 
+/* The USB check's first sector (mem1tail.h), which needs nothing before
+ * main either. */
+__attribute__((aligned(32))) unsigned char riftwii_usb_check_bounce[32 * 1024];
+
 /* The Wii Menu music thread's stack, which must lie after the scan stack
  * (mem1tail.h says why). GCC lays this file's buffers out in the reverse
  * of their order here, so it comes first; tools/check_mem1_line.py fails

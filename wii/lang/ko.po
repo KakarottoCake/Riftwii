@@ -45,9 +45,6 @@ msgstr "SD: 카드 없음"
 msgid "No d2x cIOS in 249-251: games cannot boot yet"
 msgstr "슬롯 249~251에 d2x cIOS가 설치되어 있지 않음: 아직 게임을 실행할 수 없음"
 
-msgid "No game here has packs in sd:/riivolution yet. Press 1 for all games."
-msgstr "아직 sd:/riivolution에 팩이 포함된 게임이 없습니다. 모든 게임을 보려면 1번을 누르세요."
-
 msgid "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 msgstr "게임을 찾을 수 없음 (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 
@@ -201,9 +198,6 @@ msgstr "켬: {1}"
 msgid "No mods for this game."
 msgstr "이 게임에는 MOD가 없습니다."
 
-msgid "No mods on the SD card. Put Riivolution XML in sd:/riivolution."
-msgstr "SD 카드에 MOD는 없습니다. Riivolution XML 파일을 sd:/riivolution 경로에 넣으세요."
-
 msgid "1 mod pack for this game. Press A to turn it on."
 msgstr "이 게임용 MOD 팩이 1개 있습니다. A를 눌러 활성화하세요."
 
@@ -215,9 +209,6 @@ msgstr "SD 카드에 MOD 없음"
 
 msgid "No mods for this game"
 msgstr "이 게임에는 모드가 없음"
-
-msgid "Put Riivolution XML in sd:/riivolution"
-msgstr "Riivolution XML 파일을 sd:/riivolution에 넣기"
 
 msgid "1 XML file is for another game"
 msgstr "1 XML 파일은 다른 게임용"
@@ -5681,3 +5672,33 @@ msgstr "지난번 RiftWii가 {1}에 메모리 카드를 연결하지 못해 게�
 
 msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
 msgstr "지난번에 SD 카드의 메모리 카드로 플레이할 때 RiftWii가 카드를 연결하지 못했습니다. 세이브는 그대로 있습니다. 문제를 신고해 주세요."
+
+msgid "Pack folder"
+msgstr "팩 폴더"
+
+msgid "Use default folders"
+msgstr "기본 폴더 사용"
+
+msgid "Where to look for Riivolution XML files first."
+msgstr "Riivolution XML 파일을 먼저 찾을 위치입니다."
+
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "기존 폴더 다음에 팩을 읽을 SD 또는 USB 폴더를 하나 더 고르세요. 선택 사항과 세이브는 SD에 남습니다."
+
+msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
+msgstr "Riivolution XML 파일이 있는 폴더를 열고 이 폴더 사용을 고르세요."
+
+msgid "Packs are read again when you leave Settings."
+msgstr "설정을 나가면 팩을 다시 읽습니다."
+
+msgid "No mod packs found. Choose a pack folder in Settings > Drives."
+msgstr "모드 팩을 찾지 못했습니다. 설정 > 드라이브에서 팩 폴더를 고르세요."
+
+msgid "No game here has mod packs yet. Press 1 for all games."
+msgstr "아직 모드 팩이 있는 게임이 없습니다. 1로 모든 게임을 보세요."
+
+msgid "Choose a pack folder in Settings > Drives."
+msgstr "설정 > 드라이브에서 팩 폴더를 고르세요."
+
+msgid "That folder's name cannot be saved. Choose a shorter, plain folder name."
+msgstr "폴더 이름을 저장할 수 없습니다. 더 짧고 간단한 이름을 고르세요."
