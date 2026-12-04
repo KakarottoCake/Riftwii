@@ -445,10 +445,6 @@ void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, u
         rtslot_elapsed(now, s->asked[slot]) < interval)
         return;
     s->format[slot] = (uint8_t)format;
-    /* The game's own seen: nothing owed any more; another leaves the
-     * game's to be asked for again (a Classic Controller's is RiftWii's
-     * anyway, rtslot_wanted_format). */
-    if (format == s->game[slot]) s->restore &= ~(1u << slot);
 }
 
 void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot) {

@@ -497,6 +497,9 @@ void TestOvertakenAsk() {
     const std::uint32_t asked4 = rtslot_game_asks(&k, 0, 8, 0);
     rtslot_game_format_result(&k, 0, 8, asked4, 0, 10 + kInterval);
     rtslot_own_format_result(&k, 0, 1, 0);
+    // A status KPAD kept from before the give-back landed, in the game's 8,
+    // then one in 1 (CodeRabbit CLI): still owed.
+    rtslot_format_seen(&k, 0, 8, kInterval, 10 + 2 * kInterval);
     rtslot_format_seen(&k, 0, 1, kInterval, 10 + 3 * kInterval);
     EXPECT_EQ(k.format[0], 1u);
     EXPECT_EQ(poll(k, 0, 0, 0, 10 + 3 * kInterval), 8u);

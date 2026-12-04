@@ -1919,6 +1919,7 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         msr = interrupts_off();
         hidden = pad_classic_hidden(c, w, chan);
 #ifdef RT_PAD_FORM_GAMECUBE
+        t = now();  /* interrupts off: no read of the game's is stamped after it */
         /* One playing in a port the game is shown its Wii Remote on (the
          * HOME Menu by the controller not in) comes from the game's own
          * KPAD reads; once those stop, while the game reads PADRead, the
@@ -1926,8 +1927,7 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
          * one with no port: the game's own Classic Controller. */
         if (!hidden && ((w->classic.playing >> chan) & 1u) &&
             (w->classic_game_kpad[chan] == 0 ||
-             (int32_t)(t - (w->classic_game_kpad[chan] & ~1u)) >=
-                 (int32_t)(PAD_CLASSIC_GRACE_MS / 2u * c->ticks_per_ms)))  /* a read after t: fresh */
+             t - (w->classic_game_kpad[chan] & ~1u) >= PAD_CLASSIC_GRACE_MS / 2u * c->ticks_per_ms))
             hidden = 1;
 #endif
         interrupts_restore(msr);

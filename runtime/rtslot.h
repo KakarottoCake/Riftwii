@@ -287,8 +287,9 @@ struct rtslot_wpad {
     uint32_t overtaken;
     /* Slots where the game's own format was taken while an ask of
      * RiftWii's was under way: either may have reached WPAD last, so the
-     * game's is asked for again until it is seen or taken, whatever a KPAD
-     * status shows meanwhile (CodeRabbit on #670). */
+     * game's is asked for again until WPAD takes it, whatever a KPAD status
+     * shows meanwhile (one KPAD kept from before may show either: CodeRabbit
+     * CLI and on #670). */
     uint32_t restore;
     /* The game's WPADSetDataFormat calls under way on each slot (started,
      * not yet come back). */
