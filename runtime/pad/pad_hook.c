@@ -1195,19 +1195,25 @@ static uint32_t pad_home_taken(const struct rt_pad_context* c) {
  * that turned the HOME Menu by the controller off. */
 static int pad_home_judge(struct rt_pad_context* c, const uint8_t* status, uint32_t t) {
     const uint32_t started = c->home_judged;
+    const uint32_t port = c->home.port;
+    const uint8_t* s = status + (port & (RTLEAVE_PADS - 1u)) * RTLEAVE_STATUS_BYTES;
     if (c->home.phase != RTHOME_DONE || started == PAD_JUDGE_DONE) return 0;
     c->home_judged = PAD_JUDGE_DONE;
     if (rthome_keep(&c->home, c->home_writes != 0) || c->return_to_menu == 0) return 0;
     c->home_on = 0;
-    /* The combo that started this stand-in still held now (the stand-in's
-     * press and the game's time to open its menu over, nothing opened):
-     * this same hold is the way back, through rtleave_due's save rules as
-     * usual. Let go, it is not; a refusal the game gives only now and then
-     * (an intro, a save) never leaves on its own. A stand-in a Classic
-     * Controller's HOME started had no combo: one held now is another
-     * player's, newly pressed, and times its own hold (CodeRabbit on
-     * #670). */
-    if (started == PAD_JUDGE_COMBO && rtleave_held(status)) rtleave_held_through(&c->leave, t);
+    /* The combo that started this stand-in still held now, on its own port
+     * and never let go since (rthome keeps the buttons held at the press
+     * that haven't been let go, `stale`), with the stand-in's press and the
+     * game's time to open its menu over and nothing opened: this same hold
+     * is the way back, through rtleave_due's save rules as usual. Let go,
+     * it is not; a refusal the game gives only now and then (an intro, a
+     * save) never leaves on its own. A combo on another port, or pressed
+     * again, is newly pressed and times its own hold; so does any combo
+     * after a stand-in a Classic Controller's HOME started, which had none
+     * (CodeRabbit on #670). */
+    if (started == PAD_JUDGE_COMBO && port < RTLEAVE_PADS && (c->home.stale & RTLEAVE_BUTTONS) == RTLEAVE_BUTTONS &&
+        (int8_t)s[10] == 0 && ((((uint32_t)s[0] << 8) | s[1]) & RTLEAVE_BUTTONS) == RTLEAVE_BUTTONS)
+        rtleave_held_through(&c->leave, t);
     return 1;
 }
 
