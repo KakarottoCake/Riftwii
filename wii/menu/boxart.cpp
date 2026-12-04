@@ -339,6 +339,9 @@ struct ReadJob {
     unsigned forgets = 0;   // g_forgets when it went out
     bool done = false;      // the reader's: answered (under g_readLock)
     bool ok = false;
+    // The reader's: why a box that is on the card could not be read, for the
+    // log ("" when it read, or when there simply is no box file).
+    std::string why;
 };
 ReadJob g_job;
 unsigned g_forgets = 0;  // ForgetBox and ForgetAllBoxes, so a read in flight is dropped
@@ -380,16 +383,29 @@ void* ReaderMain(void*) {
         const bool current = tile_from.empty() || tile_art_current(ReadTileArtFrom(tile_from), tile_match);
         FILE* f = current && !read_path.empty() ? std::fopen(read_path.c_str(), "rb") : nullptr;
         bool ok = false;
+        std::string why;
         if (f) {
             std::uint8_t header[kBoxHeaderSize];
-            ok = std::fread(header, 1, sizeof header, f) == sizeof header && box_header_valid(header) &&
-                 std::fread(pixels, 1, kBoxPixelBytes, f) == kBoxPixelBytes;
+            if (std::fread(header, 1, sizeof header, f) != sizeof header) {
+                why = std::ferror(f) ? "the card refused the read" : "the file ends before its header";
+            } else if (!box_header_valid(header)) {
+                why = "the file is not one of RiftWii's boxes (damaged, or from another version)";
+            } else if (std::fread(pixels, 1, kBoxPixelBytes, f) != kBoxPixelBytes) {
+                why = std::ferror(f) ? "the card refused the read" : "the file is cut short";
+            } else {
+                ok = true;
+            }
             std::fclose(f);
+        } else if (current && !read_path.empty() && errno != ENOENT && errno != ENOTDIR) {
+            // No box file at all is the usual case for a game GameTDB has
+            // no box for, and not worth a line; anything else is.
+            why = "the card would not open it (error " + std::to_string(errno) + ")";
         }
         if (ok) DCFlushRange(pixels, kBoxPixelBytes);
 
         LWP_MutexLock(g_readLock);
         g_job.ok = ok;
+        g_job.why = why;
         g_job.cut = cut;
         g_job.done = true;
         g_reading = false;
@@ -459,6 +475,14 @@ void TakeRead() {
         // The player's own box read: its earlier failures, if any, are behind it.
         if (IsOwnKey(g_job.id)) g_ownRetry.erase(g_job.id);
     } else if (!forgotten) {
+        if (!g_job.why.empty()) {
+            // The player's own box is tried again later (OwnReadFailed); a
+            // downloaded one stays a plain case for the session.
+            const bool own = IsOwnKey(g_job.id);
+            const std::string path = own ? OwnBoxPath(g_job.own) : g_job.path;
+            logf("Shelf: the box of %s (%s) could not be read: %s.%s\n", g_job.id.c_str(), path.c_str(),
+                 g_job.why.c_str(), own ? "" : " It shows as a plain case until RiftWii starts again.");
+        }
         g_index.erase(slot->id);
         slot->id.clear();
         slot->used = 0;
@@ -470,6 +494,61 @@ void TakeRead() {
     LWP_MutexUnlock(g_readLock);
 }
 
+
+// About two seconds: a box pushed out of the pool that was drawn this
+// recently was most likely still on the shelf, and will be read again.
+constexpr u32 kRecentFrames = 120;
+bool g_noRoomNoted = false;
+// The first few boxes a session pushes out or drops while they were still
+// on screen, logged so a problem report shows why boxes come and go
+// (issue #595); after that the log would only fill up.
+constexpr int kChurnLines = 3;
+int g_churnLines = 0;  // pushed out for another box (ClaimSlot)
+int g_dropLines = 0;   // dropped to be read again (ForgetBox)
+
+// Whether `slot` holds a box that was drawn about now.
+bool DrawnRecently(const Slot& slot) { return slot.ready && slot.frame + kRecentFrames >= FrameTimer; }
+
+// A slot for `key`, about to be read: the one drawn longest ago, but never
+// one drawn in this frame or the last (still on screen, the GPU may still
+// read it). nullptr with none free, and the box stays a named spine until
+// one is: a screen with more boxes than slots (a smaller display scale)
+// settles instead of reading for ever. GUI thread.
+Slot* ClaimSlot(const std::string& key) {
+    Slot* victim = nullptr;
+    for (Slot& s : g_slots) {
+        if (!s.id.empty() && s.frame + 1 >= FrameTimer) continue;
+        if (!victim || s.used < victim->used) victim = &s;
+    }
+    if (!victim) return nullptr;
+    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
+    if (!victim->data) {
+        if (!g_noRoomNoted) {
+            g_noRoomNoted = true;
+            int kept = 0;
+            for (const Slot& s : g_slots) kept += s.data ? 1 : 0;
+            logf("Shelf: MEM2 has no room for another box (%d of %d kept); the others show as plain cases\n", kept,
+                 kSlots);
+        }
+        return nullptr;
+    }
+    if (!victim->id.empty()) {
+        // A box the shelf showed a moment ago, read again later: it comes and goes.
+        if (DrawnRecently(*victim) && g_churnLines < kChurnLines) {
+            ++g_churnLines;
+            logf("Shelf: the box of %s, drawn %u frame(s) ago, makes room for %s's; more boxes are wanted than the "
+                 "%d kept in memory\n",
+                 victim->id.c_str(), static_cast<unsigned>(FrameTimer - victim->frame), key.c_str(), kSlots);
+        }
+        g_index.erase(victim->id);
+    }
+    victim->id = key;
+    victim->ready = false;
+    victim->used = ++g_clock;
+    victim->frame = FrameTimer;
+    g_index[key] = victim;
+    return victim;
+}
 
 // The player's own box for `id` (a game's ID or a mod tile's key); nullptr
 // when there is none, or while it is being cut or read. Both happen on the
@@ -504,20 +583,8 @@ const u8* OwnBoxTexture(const std::string& id) {
     if (waiting != g_ownRetry.end() && static_cast<s32>(FrameTimer - waiting->second.after) < 0) return nullptr;
     // One read out at a time, as for the downloaded boxes.
     if (g_job.slot || !ReaderStarted()) return nullptr;
-    Slot* victim = nullptr;
-    for (Slot& s : g_slots) {
-        if (!s.id.empty() && s.frame + 1 >= FrameTimer) continue;
-        if (!victim || s.used < victim->used) victim = &s;
-    }
+    Slot* victim = ClaimSlot(key);
     if (!victim) return nullptr;
-    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
-    if (!victim->data) return nullptr;
-    if (!victim->id.empty()) g_index.erase(victim->id);
-    victim->id = key;
-    victim->ready = false;
-    victim->used = ++g_clock;
-    victim->frame = FrameTimer;
-    g_index[key] = victim;
 
     LWP_MutexLock(g_readLock);
     g_job = ReadJob{};
@@ -614,25 +681,8 @@ const u8* BoxTexture(const std::string& game_id) {
     // One read out at a time: the first box asked for while the reader is
     // free gets it, so the shelf asks for the boxes nearest the focus first.
     if (g_job.slot || g_absent.count(game_id) || !ReaderStarted()) return nullptr;
-    // The slot drawn longest ago makes room, but never one drawn in this
-    // frame or the last (still on screen, the GPU may still read it). With
-    // none free the box stays a named spine until one is: a screen with
-    // more boxes than slots (a smaller display scale) settles instead of
-    // reading for ever.
-    Slot* victim = nullptr;
-    for (Slot& s : g_slots) {
-        if (!s.id.empty() && s.frame + 1 >= FrameTimer) continue;
-        if (!victim || s.used < victim->used) victim = &s;
-    }
+    Slot* victim = ClaimSlot(game_id);
     if (!victim) return nullptr;
-    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
-    if (!victim->data) return nullptr;
-    if (!victim->id.empty()) g_index.erase(victim->id);
-    victim->id = game_id;
-    victim->ready = false;
-    victim->used = ++g_clock;
-    victim->frame = FrameTimer;
-    g_index[game_id] = victim;
     if (tile) g_tileReadFor[game_id] = match;
 
     LWP_MutexLock(g_readLock);
@@ -702,6 +752,14 @@ void ForgetBox(const std::string& game_id) {
     }
     const auto found = g_index.find(game_id);
     if (found == g_index.end()) return;
+    // A box on screen dropped to be read again (a new download of it, a mod
+    // tile matched to another entry): it shows as a plain case meanwhile.
+    if (DrawnRecently(*found->second) && g_dropLines < kChurnLines) {
+        ++g_dropLines;
+        logf("Shelf: the box of %s, on screen, is read again (a new download of it, or its mod's GameTDB entry "
+             "changed)\n",
+             game_id.c_str());
+    }
     found->second->id.clear();
     found->second->ready = false;
     found->second->used = 0;
