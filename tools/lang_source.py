@@ -53,11 +53,6 @@ T = {
         "249〜251にd2x cIOSがありません: まだゲームを起動できません",
         "Nenhum cIOS d2x em 249-251: os jogos ainda não podem iniciar",
         "Nessun cIOS d2x in 249-251: i giochi non possono ancora partire"),
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.": (
-        "Ningún juego tiene packs en sd:/riivolution todavía. Pulsa 1 para ver todos.",
-        "sd:/riivolution にパックのあるゲームはまだありません。1ですべてのゲームを表示します。",
-        "Nenhum jogo tem packs em sd:/riivolution ainda. Aperte 1 para ver todos.",
-        "Nessun gioco ha ancora pacchetti in sd:/riivolution. Premi 1 per vederli tutti."),
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)": (
         "No se encontraron juegos (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
         "ゲームが見つかりません (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
@@ -183,11 +178,6 @@ T = {
     "On: {1}": ("Activados: {1}", "オン: {1}", "Ativados: {1}", "Attivi: {1}"),
     "No mods for this game.": ("No hay mods para este juego.", "このゲームのMODはありません。", "Nenhum mod para este jogo.",
                                "Nessuna mod per questo gioco."),
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.": (
-        "No hay mods en la tarjeta SD. Pon los XML de Riivolution en sd:/riivolution.",
-        "SDカードにMODがありません。RiivolutionのXMLを sd:/riivolution に入れてください。",
-        "Nenhum mod no cartão SD. Coloque os XML do Riivolution em sd:/riivolution.",
-        "Nessuna mod sulla scheda SD. Metti gli XML di Riivolution in sd:/riivolution."),
     "1 mod pack for this game. Press A to turn it on.": (
         "1 paquete de mods para este juego. Pulsa A para activarlo.",
         "このゲームのMODパックが1個あります。Aでオンにできます。",
@@ -202,10 +192,6 @@ T = {
                                "Nessuna mod sulla scheda SD"),
     "No mods for this game": ("No hay mods para este juego", "このゲームのMODはありません", "Nenhum mod para este jogo",
                               "Nessuna mod per questo gioco"),
-    "Put Riivolution XML in sd:/riivolution": ("Pon los XML de Riivolution en sd:/riivolution",
-                                               "RiivolutionのXMLを sd:/riivolution に入れてください",
-                                               "Coloque os XML do Riivolution em sd:/riivolution",
-                                               "Metti gli XML di Riivolution in sd:/riivolution"),
     "1 XML file is for another game": (
         "1 archivo XML es de otro juego",
         "1個のXMLは他のゲーム用です",
@@ -401,6 +387,22 @@ T = {
         "ホームに戻ると、足りないカバーをダウンロードします。",
         "As capas que faltam serão baixadas quando você voltar ao Início.",
         "Le copertine mancanti verranno scaricate quando torni alla Home."),
+    "Download all 3D covers": ("Descargar todas las portadas 3D", "すべての3Dパッケージをダウンロード",
+        "Baixar todas as capas 3D", "Scarica tutte le copertine 3D"),
+    "Downloads a 3D cover for every game.": ("Descarga una portada 3D para cada juego.", "すべてのゲームの3Dパッケージをダウンロードします。",
+        "Baixa uma capa 3D para cada jogo.", "Scarica una copertina 3D per ogni gioco."),
+    "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one.": ("Descarga ahora la portada 3D de cada juego desde GameTDB, en vez de mientras recorres la vista de portadas 3D. Un juego sin portada 3D en GameTDB se queda sin ella.", "3Dパッケージ表示をスクロールするのを待たずに、すべてのゲームの3DパッケージをGameTDBから今ダウンロードします。GameTDBに3Dパッケージがないゲームはそのままです。",
+        "Baixa agora a capa 3D de cada jogo do GameTDB, em vez de enquanto você percorre a visualização de capas 3D. Um jogo sem capa 3D no GameTDB fica sem ela.", "Scarica ora da GameTDB la copertina 3D di ogni gioco, invece che mentre scorri la vista delle copertine 3D. Un gioco senza copertina 3D su GameTDB resta senza."),
+    "3D covers for every game will be downloaded when you go back to Home.": ("Las portadas 3D de todos los juegos se descargarán cuando vuelvas a Inicio.", "ホームに戻ると、すべてのゲームの3Dパッケージをダウンロードします。",
+        "As capas 3D de todos os jogos serão baixadas quando você voltar ao Início.", "Le copertine 3D di tutti i giochi verranno scaricate quando torni alla Home."),
+    "Getting 3D covers: {1} of {2}": ("Descargando portadas 3D: {1} de {2}", "3Dパッケージを取得中: {1}/{2}",
+        "Baixando capas 3D: {1} de {2}", "Scaricamento copertine 3D: {1} di {2}"),
+    "3D covers are downloaded for every game GameTDB has one for.": ("Se descargaron las portadas 3D de todos los juegos que tienen una en GameTDB.", "GameTDBにあるすべてのゲームの3Dパッケージをダウンロードしました。",
+        "As capas 3D de todos os jogos que têm uma no GameTDB foram baixadas.", "Sono state scaricate le copertine 3D di tutti i giochi che ne hanno una su GameTDB."),
+    "3D covers stopped: the SD card could not save one. Check that it has free space.": ("Las portadas 3D se detuvieron: la tarjeta SD no pudo guardar una. Comprueba que tenga espacio libre.", "3Dパッケージを止めました: SDカードに保存できませんでした。空き容量を確認してください。",
+        "As capas 3D pararam: o cartão SD não conseguiu salvar uma. Verifique se ele tem espaço livre.", "Copertine 3D interrotte: la scheda SD non è riuscita a salvarne una. Controlla che abbia spazio libero."),
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.": ("{1} portadas 3D descargadas; {2} sin respuesta. Pulsa Descargar todas las portadas 3D más tarde.", "3Dパッケージを{1}件ダウンロードしました。{2}件は応答がありませんでした。あとで「すべての3Dパッケージをダウンロード」をもう一度押してください。",
+        "{1} capas 3D baixadas; {2} sem resposta. Aperte Baixar todas as capas 3D de novo mais tarde.", "{1} copertine 3D scaricate; {2} senza risposta. Premi di nuovo Scarica tutte le copertine 3D più tardi."),
     "Update": ("Actualizar", "更新", "Atualizar", "Aggiorna"),
     "Menu IOS": ("IOS del menú", "メニューのIOS", "IOS do menu", "IOS del menu"),
     "Menu IOS: IOS 58 (no d2x cIOS found)": ("IOS del menú: IOS 58 (no hay cIOS d2x)", "メニューのIOS: IOS 58 (d2x cIOSなし)",
@@ -2541,8 +2543,6 @@ KO = {
         "SD: 카드 없음",
     "No d2x cIOS in 249-251: games cannot boot yet":
         "슬롯 249~251에 d2x cIOS가 설치되어 있지 않음: 아직 게임을 실행할 수 없음",
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.":
-        "아직 sd:/riivolution에 팩이 포함된 게임이 없습니다. 모든 게임을 보려면 1번을 누르세요.",
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
         "게임을 찾을 수 없음 (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
     "No games found (usb:/wbfs, usb:/games)":
@@ -2645,8 +2645,6 @@ KO = {
         "켬: {1}",
     "No mods for this game.":
         "이 게임에는 MOD가 없습니다.",
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.":
-        "SD 카드에 MOD는 없습니다. Riivolution XML 파일을 sd:/riivolution 경로에 넣으세요.",
     "1 mod pack for this game. Press A to turn it on.":
         "이 게임용 MOD 팩이 1개 있습니다. A를 눌러 활성화하세요.",
     "{1} mod packs for this game. Press A to turn them on.":
@@ -2655,8 +2653,6 @@ KO = {
         "SD 카드에 MOD 없음",
     "No mods for this game":
         "이 게임에는 모드가 없음",
-    "Put Riivolution XML in sd:/riivolution":
-        "Riivolution XML 파일을 sd:/riivolution에 넣기",
     "1 XML file is for another game":
         "1 XML 파일은 다른 게임용",
     "{1} XML files are for other games":
@@ -2791,6 +2787,22 @@ KO = {
         "없는 커버 다운로드",
     "Missing covers will be downloaded when you go back to Home.":
         "홈으로 돌아가면 없는 커버를 다운로드합니다.",
+    "Download all 3D covers":
+        "모든 3D 커버 다운로드",
+    "Downloads a 3D cover for every game.":
+        "모든 게임의 3D 커버를 다운로드합니다.",
+    "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one.":
+        "3D 커버 보기를 넘길 때까지 기다리지 않고, 모든 게임의 3D 커버를 지금 GameTDB에서 다운로드합니다. GameTDB에 3D 커버가 없는 게임은 그대로입니다.",
+    "3D covers for every game will be downloaded when you go back to Home.":
+        "홈으로 돌아가면 모든 게임의 3D 커버를 다운로드합니다.",
+    "Getting 3D covers: {1} of {2}":
+        "3D 커버 받는 중: {1}/{2}",
+    "3D covers are downloaded for every game GameTDB has one for.":
+        "GameTDB에 있는 모든 게임의 3D 커버를 다운로드했습니다.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "3D 커버를 멈췄습니다: SD 카드에 저장할 수 없었습니다. 남은 공간을 확인하세요.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "3D 커버 {1}개를 다운로드했습니다. {2}개는 응답이 없었습니다. 나중에 모든 3D 커버 다운로드를 다시 누르세요.",
     "Update":
         "업데이트",
     "Menu IOS":
@@ -4443,8 +4455,6 @@ FR = {
         "SD : aucune carte",
     "No d2x cIOS in 249-251: games cannot boot yet":
         "Aucun cIOS d2x dans 249-251 : les jeux ne peuvent pas encore démarrer",
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.":
-        "Aucun jeu ici n'a de pack dans sd:/riivolution. Appuyez sur 1 pour voir tous les jeux.",
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
         "Aucun jeu trouvé (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
     "No games found (usb:/wbfs, usb:/games)":
@@ -4547,8 +4557,6 @@ FR = {
         "Activé : {1}",
     "No mods for this game.":
         "Aucun mod pour ce jeu.",
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.":
-        "Aucun mod sur la carte SD. Placez le fichier XML Riivolution dans sd:/riivolution.",
     "1 mod pack for this game. Press A to turn it on.":
         "1 pack de mod pour ce jeu. Appuyez sur A pour l'activer.",
     "{1} mod packs for this game. Press A to turn them on.":
@@ -4557,8 +4565,6 @@ FR = {
         "Aucun mod sur la carte SD",
     "No mods for this game":
         "Aucun mod pour ce jeu",
-    "Put Riivolution XML in sd:/riivolution":
-        "Placez le fichier XML Riivolution dans sd:/riivolution",
     "1 XML file is for another game":
         "1 fichier XML est destiné à un autre jeu",
     "{1} XML files are for other games":
@@ -4693,6 +4699,22 @@ FR = {
         "Télécharger les jaquettes manquantes",
     "Missing covers will be downloaded when you go back to Home.":
         "Les jaquettes manquantes seront téléchargées au retour à l'accueil.",
+    "Download all 3D covers":
+        "Télécharger toutes les jaquettes 3D",
+    "Downloads a 3D cover for every game.":
+        "Télécharge une jaquette 3D pour chaque jeu.",
+    "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one.":
+        "Télécharge maintenant la jaquette 3D de chaque jeu depuis GameTDB, au lieu de le faire pendant que vous parcourez la vue des jaquettes 3D. Un jeu sans jaquette 3D sur GameTDB reste sans.",
+    "3D covers for every game will be downloaded when you go back to Home.":
+        "Les jaquettes 3D de tous les jeux seront téléchargées au retour à l'accueil.",
+    "Getting 3D covers: {1} of {2}":
+        "Téléchargement des jaquettes 3D : {1} sur {2}",
+    "3D covers are downloaded for every game GameTDB has one for.":
+        "Les jaquettes 3D de tous les jeux qui en ont une sur GameTDB sont téléchargées.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "Jaquettes 3D arrêtées : la carte SD n'a pas pu en enregistrer une. Vérifiez qu'elle a de l'espace libre.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "{1} jaquettes 3D téléchargées ; {2} sans réponse. Appuyez de nouveau sur Télécharger toutes les jaquettes 3D plus tard.",
     "Update":
         "Mettre à jour",
     "Menu IOS":
@@ -11566,6 +11588,74 @@ FR.update({
         "Lors de votre dernière partie avec une carte mémoire sur SD, RiftWii n’a pas pu la connecter. Vos sauvegardes sont intactes. Signalez le problème.",
 })
 
+
+# Settings > Drives > Pack folder (#512).
+T.update({
+    'Pack folder': (
+        'Carpeta de packs', 'パックのフォルダ',
+        'Pasta de packs', 'Cartella dei pacchetti'),
+    'Use default folders': (
+        'Usar carpetas predeterminadas', '標準のフォルダを使う',
+        'Usar pastas padrão', 'Usa cartelle predefinite'),
+    'Where to look for Riivolution XML files first.': (
+        'Dónde buscar primero los XML de Riivolution.', 'RiivolutionのXMLファイルを最初に探す場所です。',
+        'Onde procurar primeiro os XML de Riivolution.', 'Dove cercare prima i file XML di Riivolution.'),
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': (
+        'Elige una carpeta más en SD o USB para leer packs, después de las carpetas habituales. Las opciones y partidas siguen en SD.', '通常のフォルダの後にパックを読むSDかUSBのフォルダを選びます。選択とセーブはSDに残ります。',
+        'Escolha mais uma pasta no SD ou USB para ler packs, depois das pastas normais. Opções e saves ficam no SD.', "Scegli un'altra cartella su SD o USB da cui leggere i pacchetti, dopo quelle abituali. Scelte e salvataggi restano su SD."),
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': (
+        'Abre la carpeta con tus XML de Riivolution y elige Usar esta carpeta.', 'RiivolutionのXMLファイルがあるフォルダを開き、このフォルダを使うを選びます。',
+        'Abra a pasta com seus XML de Riivolution e escolha Usar esta pasta.', 'Apri la cartella dei file XML di Riivolution, poi scegli Usa questa cartella.'),
+    'Packs are read again when you leave Settings.': (
+        'Los packs se vuelven a leer al salir de Ajustes.', '設定を閉じるとパックを読み直します。',
+        'Os packs são lidos novamente ao sair das configurações.', 'I pacchetti vengono riletti quando esci dalle impostazioni.'),
+    'No mod packs found. Choose a pack folder in Settings > Drives.': (
+        'No se encontraron packs. Elige una carpeta de packs en Ajustes > Unidades.', 'パックが見つかりません。設定 > ドライブでパックのフォルダを選んでください。',
+        'Nenhum pack encontrado. Escolha uma pasta de packs em Configurações > Unidades.', 'Nessun pacchetto trovato. Scegli una cartella in Impostazioni > Unità.'),
+    'No game here has mod packs yet. Press 1 for all games.': (
+        'Ningún juego tiene packs todavía. Pulsa 1 para ver todos.', 'パックのあるゲームはまだありません。1ですべてのゲームを表示します。',
+        'Nenhum jogo tem packs ainda. Aperte 1 para ver todos.', 'Nessun gioco ha ancora pacchetti. Premi 1 per vederli tutti.'),
+    'Choose a pack folder in Settings > Drives.': (
+        'Elige una carpeta de packs en Ajustes > Unidades.', '設定 > ドライブでパックのフォルダを選んでください。',
+        'Escolha uma pasta de packs em Configurações > Unidades.', 'Scegli una cartella di pacchetti in Impostazioni > Unità.'),
+})
+KO.update({
+    'Pack folder': '팩 폴더',
+    'Use default folders': '기본 폴더 사용',
+    'Where to look for Riivolution XML files first.': 'Riivolution XML 파일을 먼저 찾을 위치입니다.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': '기존 폴더 다음에 팩을 읽을 SD 또는 USB 폴더를 하나 더 고르세요. 선택 사항과 세이브는 SD에 남습니다.',
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Riivolution XML 파일이 있는 폴더를 열고 이 폴더 사용을 고르세요.',
+    'Packs are read again when you leave Settings.': '설정을 나가면 팩을 다시 읽습니다.',
+    'No mod packs found. Choose a pack folder in Settings > Drives.': '모드 팩을 찾지 못했습니다. 설정 > 드라이브에서 팩 폴더를 고르세요.',
+    'No game here has mod packs yet. Press 1 for all games.': '아직 모드 팩이 있는 게임이 없습니다. 1로 모든 게임을 보세요.',
+    'Choose a pack folder in Settings > Drives.': '설정 > 드라이브에서 팩 폴더를 고르세요.',
+})
+FR.update({
+    'Pack folder': 'Dossier des packs',
+    'Use default folders': 'Utiliser les dossiers par défaut',
+    'Where to look for Riivolution XML files first.': 'Où chercher les fichiers XML Riivolution en premier.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': 'Choisissez un dossier de plus sur SD ou USB où lire les packs, après les dossiers habituels. Choix et sauvegardes restent sur SD.',
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Ouvrez le dossier contenant vos fichiers XML Riivolution, puis choisissez Utiliser ce dossier.',
+    'Packs are read again when you leave Settings.': 'Les packs sont relus quand vous quittez les paramètres.',
+    'No mod packs found. Choose a pack folder in Settings > Drives.': 'Aucun pack trouvé. Choisissez un dossier dans Paramètres > Lecteurs.',
+    'No game here has mod packs yet. Press 1 for all games.': 'Aucun jeu ici n’a encore de packs. Appuyez sur 1 pour tous les jeux.',
+    'Choose a pack folder in Settings > Drives.': 'Choisissez un dossier de packs dans Paramètres > Lecteurs.',
+})
+
+
+T.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": (
+        "No se puede guardar ese nombre. Elige un nombre de carpeta más corto y sencillo.",
+        "そのフォルダ名は保存できません。短く簡単な名前のフォルダを選んでください。",
+        "Esse nome não pode ser salvo. Escolha um nome de pasta mais curto e simples.",
+        "Il nome non può essere salvato. Scegli un nome di cartella più breve e semplice."),
+})
+KO.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": "폴더 이름을 저장할 수 없습니다. 더 짧고 간단한 이름을 고르세요.",
+})
+FR.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": "Ce nom ne peut pas être enregistré. Choisissez un nom de dossier plus court et simple.",
+})
 
 if __name__ == "__main__":
     main()

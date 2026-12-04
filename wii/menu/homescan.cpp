@@ -77,6 +77,10 @@ void ReadSdCard(DriveScanPart& part) {
 void ReadUsbDrive(DriveScanPart& part, const PackageCatalog& card_packs) {
     SetStatus("Reading the USB drive... (a big drive takes a moment)");
     part.ok = scan_usb_games(part.catalog, part.error);
+    // A custom pack folder may be on USB, including XMLs naming a network
+    // server. Mount the drive before reading those server settings.
+    part.network_note = RefreshNetworkPacks([](const char* line) { SetStatus(line); });
+    if (!part.network_note.empty()) logf("%s\n", part.network_note.c_str());
     part.unreadable_wads = list_wad_channels(true, part.channels);
     // Both drives are now available, including ROM folders on the other
     // drive from the emulator. Publish this only with the final scan part.
@@ -109,15 +113,10 @@ void* ScanMain(void*) {
         g_sd = std::move(sd);
         g_sdReady = true;
     }
-    // Before the USB drive, as before the scan had a thread: a network
-    // pack is listed with the drive's packs.
-    std::string networkNote = RefreshNetworkPacks([](const char* line) { SetStatus(line); });
-    if (!networkNote.empty()) logf("%s\n", networkNote.c_str());
     DriveScanPart usb;
     ReadUsbDrive(usb, card_packs);
     // Its texts (up to 2 MiB) go before the part is handed over.
     card_packs = PackageCatalog{};
-    usb.network_note = std::move(networkNote);
     {
         Lock lock;
         g_usb = std::move(usb);

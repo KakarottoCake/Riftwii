@@ -8,6 +8,9 @@
  * stack, so after the scan stack as well (same reverse order). */
 __attribute__((aligned(32))) unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
 __attribute__((aligned(32))) unsigned char riftwii_covers_stack[RIFTWII_COVERS_STACK_BYTES];
+/* The USB check's first sector (mem1tail.h), which needs nothing before
+ * main either. */
+__attribute__((aligned(32))) unsigned char riftwii_usb_check_bounce[32 * 1024];
 
 /* The Wii Menu music thread's stack, which must lie after the scan stack
  * (mem1tail.h says why). GCC lays this file's buffers out in the reverse

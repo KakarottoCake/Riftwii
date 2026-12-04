@@ -2066,8 +2066,32 @@ static riftwii::CoverDownloads g_boxRun("Shelf", "full cover");
 static std::set<std::string> g_covers3dChecked;
 static bool g_covers3dOff = false;
 static riftwii::CoverDownloads g_cover3dRun("3D covers", "3D cover");
+// The 3D covers are tried again after a pause instead of given up on for the
+// session: the downloads stopped after a few that got no answer (a slow
+// network, as the Wii's own Wi-Fi often is, or GameTDB not answering), and
+// the games passed over once. They waited for RiftWii to start again, and
+// the 3D covers view showed flat covers until then. Not after the card
+// refused to store one: the next would fail the same way.
+static u64 g_covers3dRetryAt = 0;  // gettime ticks; 0: nothing waits
+static unsigned g_covers3dRetrySeconds = 60;
+static std::vector<std::string> g_covers3dPassedOver;
+static bool g_covers3dCardFailed = false;
 // Settings leaves the retry for Home, where the picture queues are built.
 static bool g_retryMissingCovers = false;
+// Settings > Online > Download all 3D covers (#660): Home then fetches the
+// 3D cover of every game, one at a time, whatever the view, instead of
+// only those near the focus in the 3D covers view. The games are listed
+// once, from the whole library rather than Home's current view, by the
+// names their pictures are kept under, so changing the view or moving a
+// game during the pass skips nothing.
+static bool g_all3dCovers = false;
+static bool g_all3dListed = false;
+static std::vector<std::string> g_all3dQueue;
+static std::size_t g_all3dTotal = 0;
+static u64 g_all3dDoneUntil = 0;  // gettime ticks: the finish note stays up until then
+static std::string g_all3dDoneNote;
+// What the pass's downloads came to, for its finish note.
+static unsigned g_all3dStored = 0, g_all3dNoAnswer = 0;
 
 // The mod tiles GameTDB lists as games of their own (#385), matched again
 // when the tiles or GameTDB's list of mods change: their own covers.
@@ -2137,6 +2161,39 @@ static void ResetCoverDownloads()
 	g_covers3dOff = false;
 	g_covers3dChecked.clear();
 	g_cover3dRun.reset();
+	g_covers3dRetryAt = 0;
+	g_covers3dRetrySeconds = 60;
+	g_covers3dPassedOver.clear();
+	g_covers3dCardFailed = false;
+}
+
+// Plans the next try at the 3D covers that got no answer: a minute after
+// the first, twice as long after each one more, at most five minutes.
+static void PlanCovers3dRetry()
+{
+	if (g_covers3dRetryAt != 0) return;
+	g_covers3dRetryAt = gettime() + secs_to_ticks(g_covers3dRetrySeconds);
+	g_covers3dRetrySeconds = std::min(g_covers3dRetrySeconds * 2, 300u);
+}
+
+// The pause over: the passed-over games are asked for again and stopped
+// downloads start again.
+static void RetryCovers3dWhenDue()
+{
+	if (g_covers3dRetryAt == 0 || gettime() < g_covers3dRetryAt) return;
+	g_covers3dRetryAt = 0;
+	for (const std::string& id : g_covers3dPassedOver) g_covers3dChecked.erase(id);
+	const std::size_t games = g_covers3dPassedOver.size();
+	g_covers3dPassedOver.clear();
+	if (g_covers3dCardFailed) return;  // stopped for the session: the card can't store them
+	if (g_covers3dOff) {
+		g_covers3dOff = false;
+		g_cover3dRun.forgive_failures();
+		logf("3D covers: downloads start again after a pause; %u game(s) that got no answer are asked for again\n",
+			static_cast<unsigned>(games));
+	} else if (games > 0) {
+		logf("3D covers: %u game(s) that got no answer are asked for again\n", static_cast<unsigned>(games));
+	}
 }
 
 // The menu ran out of memory: restarted at a screen's next turn (below).
@@ -2836,7 +2893,7 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 		const char* searchKeys = g_filter == Filter::Homebrew ? tr("1: all apps") : tr("1: all games");
 		return tr("Search \"{1}\"", {g_search}) + ": " + ShownCount(g_filter, games) + "\n" + searchKeys;
 	}
-	if (g_filter == Filter::Mods && games == 0) return tr("No game here has packs in sd:/riivolution yet. Press 1 for all games.");
+	if (g_filter == Filter::Mods && games == 0) return tr("No game here has mod packs yet. Press 1 for all games.");
 	if (g_filter == Filter::Homebrew && games == 0)
 		return riftwii::wii::HomebrewFoldersRead()
 			? tr("No homebrew yet: each app is a folder in sd:/apps with its boot.dol and meta.xml. Press 1 to change the view.")
@@ -8225,8 +8282,24 @@ static int MenuSource(FrontendState& state)
 		riftwii::wii::CoverFetch cover3dGot = riftwii::wii::CoverFetch::NotFound;
 		if (riftwii::wii::TakeCover3dFetch(cover3dArrived, cover3dGot, cover3dError)) {
 			bool cover3dBusy = false;
-			if (CountPictureFetch(g_cover3dRun, cover3dGot, cover3dArrived, cover3dError, &cover3dBusy))
+			const bool cover3dStopped = CountPictureFetch(g_cover3dRun, cover3dGot, cover3dArrived, cover3dError, &cover3dBusy);
+			if (cover3dStopped) {
 				g_covers3dOff = true;
+				if (cover3dGot == riftwii::wii::CoverFetch::Failed) g_covers3dCardFailed = true;
+			}
+			// Any answer (a picture, or none for this game) shows the network works.
+			if (cover3dGot == riftwii::wii::CoverFetch::Stored || cover3dGot == riftwii::wii::CoverFetch::NotFound)
+				g_covers3dRetrySeconds = 60;
+			// No answer: asked for again after the pause, not only after a restart.
+			if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer && !cover3dBusy) {
+				// Once each, so the retry's log counts games, not failures.
+				if (std::find(g_covers3dPassedOver.begin(), g_covers3dPassedOver.end(), cover3dArrived) ==
+				    g_covers3dPassedOver.end())
+					g_covers3dPassedOver.push_back(cover3dArrived);
+				PlanCovers3dRetry();
+			} else if (cover3dStopped && !g_covers3dCardFailed) {
+				PlanCovers3dRetry();
+			}
 			// Not looked at yet again: picked once it is near the focus.
 			if (cover3dBusy) g_covers3dChecked.erase(cover3dArrived);
 			// A mod tile matched again while its 3D cover downloaded: looked
@@ -8234,6 +8307,12 @@ static int MenuSource(FrontendState& state)
 			if ((cover3dGot == riftwii::wii::CoverFetch::Stored || cover3dGot == riftwii::wii::CoverFetch::NotFound) &&
 			    riftwii::tile_game_id(cover3dArrived) != cover3dArrived && riftwii::wii::Cover3dWanted(cover3dArrived))
 				g_covers3dChecked.erase(cover3dArrived);
+			if (g_all3dCovers && g_all3dListed) {
+				if (cover3dGot == riftwii::wii::CoverFetch::Stored) ++g_all3dStored;
+				if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer) ++g_all3dNoAnswer;
+			}
+			// The card refused it: asked for again by the next pass, not taken as done.
+			if (cover3dGot == riftwii::wii::CoverFetch::Failed) g_covers3dChecked.erase(cover3dArrived);
 			if (cover3dGot != riftwii::wii::CoverFetch::Stored) cover3dArrived.clear();
 		}
 		// Channels: a GameCube game's animated banner, or a custom Wii game's
@@ -8303,6 +8382,111 @@ static int MenuSource(FrontendState& state)
 				break;
 			}
 		}
+		// The 3D covers view's pictures, the ones near the focus first (a game
+		// without one shows its flat cover meanwhile). Ahead of the flat covers'
+		// queue, not after it: in this view a 3D cover is what the ring shows,
+		// and with a large library on a slow network the flat covers of games
+		// far away kept the ones on screen flat for minutes. Their own count
+		// stops and restarts them, not the flat covers'.
+		RetryCovers3dWhenDue();
+		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && grid.Ring() && !g_covers3dOff && riftwii::wii::Settings().online &&
+		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
+		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
+			bool started = false;
+			// The games not looked at yet are asked about in one go.
+			riftwii::wii::ArtFolderLook look;
+			for (const int i : grid.ShelfWanted()) {
+				const GridItem& item = items[static_cast<std::size_t>(i)];
+				// A mod tile's own (#385), when GameTDB lists the mod, then
+				// the game's, which it shows without one.
+				for (const std::string& id : {CoverName(item), item.id}) {
+					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
+					// Not started (the network taken meanwhile): looked at again next time.
+					if (!riftwii::wii::StartCover3dFetch(id)) g_covers3dChecked.erase(id);
+					started = true;
+					break;
+				}
+				if (started) break;
+			}
+		}
+		// Download all 3D covers: every game of the library, one at a time,
+		// after the ones the 3D covers view wants first (above). Waits while
+		// the downloads are paused after failures; the pause's retry starts
+		// them. Ends if the card refused a picture: its own note says so.
+		if (g_all3dCovers && g_covers3dCardFailed) {
+			g_all3dCovers = false;
+			g_all3dQueue.clear();
+			logf("3D covers: Download all 3D covers stopped: the SD card did not take a picture\n");
+			g_all3dDoneNote = tr("3D covers stopped: the SD card could not save one. Check that it has free space.");
+			g_all3dDoneUntil = gettime() + secs_to_ticks(8);
+		}
+		if (g_all3dCovers && !g_all3dListed && !g_scanning) {
+			// Every game of every drive, whatever view, search or genre Home shows,
+			// by the names their tiles ask for pictures by (CoverName).
+			std::set<std::string> listed;
+			for (const HomeRow& row : HomeRows(state, false, true)) {
+				const bool namedByKey = !row.entry.profile.empty() || row.key.compare(0, 4, "app:") == 0;
+				// A mod tile's own (#385), when GameTDB lists the mod, then its game's.
+				for (const std::string& id : {namedByKey ? row.key : row.id, row.id}) {
+					if (!id.empty() && listed.insert(id).second) g_all3dQueue.push_back(id);
+				}
+			}
+			// Asked for again even if looked at this session: a game that got no
+			// answer (waiting for the pause's retry) is not done. One that has
+			// its picture is skipped by Cover3dWanted; one downloading now is
+			// looked at again once it is in, as the pass waits for it.
+			for (const std::string& id : g_all3dQueue) g_covers3dChecked.erase(id);
+			g_all3dStored = 0;
+			g_all3dNoAnswer = 0;
+			g_all3dTotal = g_all3dQueue.size();
+			g_all3dListed = true;
+			logf("3D covers: Download all 3D covers looks at %u picture name(s) of the whole library\n",
+			     static_cast<unsigned>(g_all3dTotal));
+		}
+		if (g_all3dCovers && g_all3dListed && !g_sdGone && !g_sdRemovalPending && !g_scanning && !g_covers3dOff &&
+		    riftwii::wii::Settings().online && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
+		    riftwii::wii::CoverFetchGame().empty() && riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
+			bool started = false;
+			riftwii::wii::ArtFolderLook look;
+			while (!started && !g_all3dQueue.empty()) {
+				const std::string id = g_all3dQueue.front();
+				// Already asked for this session, or stored: nothing to do.
+				if (!g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) {
+					g_all3dQueue.erase(g_all3dQueue.begin());
+					continue;
+				}
+				// Not started (the network taken meanwhile): this one again next time.
+				if (!riftwii::wii::StartCover3dFetch(id)) {
+					g_covers3dChecked.erase(id);
+					break;
+				}
+				g_all3dQueue.erase(g_all3dQueue.begin());
+				started = true;
+			}
+			if (g_all3dQueue.empty() && !started) {
+				g_all3dCovers = false;
+				g_all3dDoneUntil = gettime() + secs_to_ticks(6);
+				g_all3dDoneNote = g_all3dNoAnswer == 0
+					? tr("3D covers are downloaded for every game GameTDB has one for.")
+					: tr("{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.",
+						{std::to_string(g_all3dStored), std::to_string(g_all3dNoAnswer)});
+				logf("3D covers: all %u picture name(s) of the library have been looked at (Settings > Online > "
+				     "Download all 3D covers): %u stored, %u got no answer; a game GameTDB had no 3D cover for stays "
+				     "without one\n",
+				     static_cast<unsigned>(g_all3dTotal), g_all3dStored, g_all3dNoAnswer);
+			}
+		}
+		// Its progress, kept up while it runs, then its finish for a few seconds.
+		if (g_all3dCovers && g_all3dListed && !g_covers3dOff) {
+			const std::size_t done = g_all3dTotal - g_all3dQueue.size();
+			coverNote = tr("Getting 3D covers: {1} of {2}", {std::to_string(done), std::to_string(g_all3dTotal)});
+		} else if (g_all3dDoneUntil != 0) {
+			if (gettime() < g_all3dDoneUntil) {
+				coverNote = g_all3dDoneNote;
+			} else {
+				g_all3dDoneUntil = 0;
+			}
+		}
 		// Not while the update check (or the scan) has the network.
 		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && !coverQueue.empty() && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
 		    riftwii::wii::CoverFetchGame().empty() && !DownloadsWaiting()) {
@@ -8368,27 +8552,6 @@ static int MenuSource(FrontendState& state)
 			if (!iconId.empty()) {
 				iconLoaded = LoadIcon(iconId);
 				if (!iconLoaded) g_bannerAbsent.insert(iconId);
-			}
-		}
-		// The 3D covers view's pictures once the covers are in (a game
-		// without one shows its cover meanwhile): the ones near the focus first.
-		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && grid.Ring() && !g_covers3dOff && !g_coversOff && riftwii::wii::Settings().online &&
-		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
-		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
-			bool started = false;
-			// The games not looked at yet are asked about in one go.
-			riftwii::wii::ArtFolderLook look;
-			for (const int i : grid.ShelfWanted()) {
-				const GridItem& item = items[static_cast<std::size_t>(i)];
-				// A mod tile's own (#385), when GameTDB lists the mod, then
-				// the game's, which it shows without one.
-				for (const std::string& id : {CoverName(item), item.id}) {
-					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
-					riftwii::wii::StartCover3dFetch(id);
-					started = true;
-					break;
-				}
-				if (started) break;
 			}
 		}
 		// The full covers once the covers are in, in every view with
@@ -8730,6 +8893,8 @@ static int MenuSource(FrontendState& state)
 		if (!arrived.empty()) grid.CoverArrived(arrived);
 		if (!boxArrived.empty()) grid.BoxArrived(boxArrived);
 		if (!cover3dArrived.empty()) grid.Cover3dArrived(cover3dArrived);
+		// Found by the ring's drawing, on the GUI thread: read while it is halted.
+		for (std::string damaged; riftwii::wii::TakeDamagedCover3d(damaged);) g_covers3dChecked.erase(damaged);
 		if (!coverNote.empty()) {
 			statusTxt.SetText(coverNote.c_str());
 			coverNoteShown = !g_coversOff && !g_emulatorCoversOff && !g_emulatorBannersOff;  // a failure stays up
@@ -13611,7 +13776,7 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 		FlowRow hint;
 		hint.dim = true;
 		hint.label = scanStatus != riftwii::wii::kScanReady ? FlatCapped(scanStatus, 44)
-			: state.model.packages.empty() ? "Put Riivolution XML in sd:/riivolution"
+			: state.model.packages.empty() ? tr("Choose a pack folder in Settings > Drives.")
 			: state.model.packages.size() == 1 ? tr("1 XML file is for another game")
 			: tr("{1} XML files are for other games", {std::to_string(state.model.packages.size())});
 		add(hint, {RowRef::What::Note});
@@ -15376,7 +15541,7 @@ static std::string ModsNote(const FrontendState& state, const std::string& scanS
 	const std::size_t shown = ShownPacks(state, &enabled);
 	if (shown == 0) {
 		if (scanStatus != riftwii::wii::kScanReady) return FlatCapped(scanStatus, 90);
-		return state.model.packages.empty() ? tr("No mods on the SD card. Put Riivolution XML in sd:/riivolution.")
+		return state.model.packages.empty() ? tr("No mod packs found. Choose a pack folder in Settings > Drives.")
 						    : tr("No mods for this game.");
 	}
 	std::string names;
@@ -15696,10 +15861,10 @@ static bool MenuPickMusic(std::string& choice)
 	return picked;
 }
 
-// A folder on the SD card or a USB drive, for the Game folders page:
+// A folder on the SD card or a USB drive, for game or pack folders:
 // the drives, then folders down to the one to pick ("sd:/Wii Games",
 // "usb2:/iso"). False: Back.
-static bool MenuPickFolder(std::string& picked)
+static bool MenuPickFolder(std::string& picked, bool packs = false)
 {
 	// "" is the top (the drives); "sd:" and "usb:" a drive's top; else a
 	// folder with no '/' at its end, as MenuPickMusic keeps it.
@@ -15731,7 +15896,7 @@ static bool MenuPickFolder(std::string& picked)
 		if (folder.empty()) {
 			// With Games on the SD card off, no SD folder is read: dimmed, and
 			// pressed it says why.
-			add(RowWhat::Drive, "sd:", tr("SD card"), "", riftwii::wii::Settings().sd_games == "off");
+			add(RowWhat::Drive, "sd:", tr("SD card"), "", !packs && riftwii::wii::Settings().sd_games == "off");
 			const bool usbReady = riftwii::wii::DriveScanDone() && riftwii::wii::usb_volume_ready();
 			if (usbReady) {
 				for (const std::string& root : riftwii::wii::usb_volume_roots()) {
@@ -15792,7 +15957,9 @@ static bool MenuPickFolder(std::string& picked)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
-	const std::string help = tr("Open the folder that holds your games, then pick Use this folder.");
+	const std::string help = packs
+		? tr("Open the folder that holds your Riivolution XML files, then pick Use this folder.")
+		: tr("Open the folder that holds your games, then pick Use this folder.");
 	noteTxt.SetText(help.c_str());
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
@@ -15868,6 +16035,83 @@ static bool MenuPickFolder(std::string& picked)
 	HaltGui();
 	mainWindow->Remove(&w);
 	return chosen;
+}
+
+// The custom pack folder, with an explicit way back to the usual folders.
+static bool MenuPackFolder(std::string& folder)
+{
+	const std::string before = folder;
+	std::vector<FlowRow> rows(2);
+	rows[0].kind = FlowRow::Kind::Action;
+	rows[0].label = tr("Choose a folder");
+	rows[1].kind = FlowRow::Kind::Action;
+	rows[1].label = tr("Use default folders");
+	GuiText titleTxt(tr("Pack folder"), 30, skin::kInk);
+	Place(titleTxt, 78, 28);
+	TitleBand titleBand;
+	PageIcon pageIcon(&skin::iconDrives);
+	NoteCard noteCard;
+	GuiFlowList list(40, 84, 560, 5);
+	list.SetCards(true);
+	const auto fill = [&]() {
+		rows[0].value = folder.empty() ? tr("Default") : FlatCapped(folder, 40);
+		rows[1].on = folder.empty();
+		list.SetRows(&rows);
+		list.Refresh();
+	};
+	fill();
+	list.Select(0);
+	GuiText noteTxt(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."), 15, skin::kInkSoft);
+	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
+	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
+		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
+	HideButton(backBtn);
+	GuiPrompts prompts;
+	prompts.Add("B", tr("Back"));
+	prompts.Add("A", tr("Select"));
+	HaltGui();
+	GuiWindow w(screenwidth, screenheight);
+	w.Append(&titleBand);
+	w.Append(&pageIcon);
+	w.Append(&titleTxt);
+	w.Append(&noteCard);
+	w.Append(&list);
+	w.Append(&noteTxt);
+	w.Append(&backBtn.button);
+	w.Append(&prompts);
+	mainWindow->Append(&w);
+	ResumeGui();
+	bool done = false;
+	while (!done) {
+		usleep(10000);
+		HaltGui();
+		ClearStaleButtons({&backBtn.button});
+		const int acted = list.GetClicked();
+		if (acted == 0) {
+			mainWindow->Remove(&w);
+			std::string picked;
+			const bool chosen = MenuPickFolder(picked, true);
+			mainWindow->Append(&w);
+			if (chosen) {
+				riftwii::LoaderSettings scratch;
+				if (riftwii::set_pack_folder(scratch, picked)) {
+					folder = scratch.pack_folder;
+				} else {
+					noteTxt.SetText(tr("That folder's name cannot be saved. Choose a shorter, plain folder name."));
+				}
+			}
+			fill();
+		} else if (acted == 1) {
+			folder.clear();
+			fill();
+		}
+		if (backBtn.Clicked()) done = true;
+		ResumeGui();
+	}
+	HaltGui();
+	mainWindow->Remove(&w);
+	return folder != before;
 }
 
 // Where a game_folders entry is looked for, as the Game folders page
@@ -20299,8 +20543,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			if (t.folder == folder) return t.name;
 		return folder;
 	};
-	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kIos, kNet, kResync, kDiscCopy,
-		kMissingCovers, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
+	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
+		kMissingCovers, kAll3dCovers, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
@@ -20375,6 +20619,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kNone: return tr("No d2x cIOS was found.");
 			case kSdGames: return tr("Whether games are looked for on the SD card.");
 			case kGameFolders: return tr("More folders to look for games in.");
+			case kPackFolder: return tr("Where to look for Riivolution XML files first.");
 			case kRescan: return tr("Reads your drives again.");
 			case kPartitionFailures: return tr("Some USB partitions could not be read.");
 			case kNet: return tr("Finds mod packs shared from a PC.");
@@ -20389,6 +20634,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kNames: return tr("Downloads the newest game names.");
 			case kNetTest: return tr("Checks that the Wii is online.");
 			case kMissingCovers: return tr("Downloads covers Home doesn't have yet.");
+			case kAll3dCovers: return tr("Downloads a 3D cover for every game.");
 			case kRiiTag: return tr("Shows your RiiTag.");
 			case kUpdate: return tr("Looks for a newer RiftWii.");
 			case kTests: return tr("Test switches are turning parts of RiftWii off.");
@@ -20433,7 +20679,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	const auto isButton = [](RowAction a) {
 		switch (a) {
 			case kGcTest: case kNintendontImport: case kNintendontSaves: case kRescan: case kResync: case kDiscCopy:
-			case kNetTest: case kNames: case kMissingCovers: case kUpdate: case kReport: case kSteamGridClear:
+			case kNetTest: case kNames: case kMissingCovers: case kAll3dCovers: case kUpdate: case kReport: case kSteamGridClear:
 			case kResetAll: case kTests:
 				return true;
 			default:
@@ -20475,7 +20721,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kOnline: case kNetTest: return "internet network wifi download";
 			case kUpdate: return "update version";
 			case kReport: return "bug problem help";
-			case kSdGames: case kGameFolders: case kRescan: return "drive scan usb sd folder";
+			case kSdGames: case kGameFolders: case kPackFolder: case kRescan: return "drive scan usb sd folder";
 			case kDiscCopy: return "rip dump disc copy";
 			case kClockFormat: case kNoClock: return "time clock";
 			case kFont: return "text letters";
@@ -20925,6 +21171,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		gameFolders.on = !settings.game_folders.empty();
 		rows.push_back(gameFolders);
 		actions.push_back(kGameFolders);
+		FlowRow packFolder;
+		packFolder.kind = FlowRow::Kind::Action;
+		packFolder.label = tr("Pack folder");
+		packFolder.value = settings.pack_folder.empty() ? tr("Default") : FlatCapped(settings.pack_folder, 32);
+		packFolder.on = !settings.pack_folder.empty();
+		rows.push_back(packFolder);
+		actions.push_back(kPackFolder);
 		FlowRow rescan;
 		rescan.kind = FlowRow::Kind::Action;
 		rescan.label = "Look for games again";
@@ -20998,6 +21251,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		covers.dim = !settings.online;
 		rows.push_back(covers);
 		actions.push_back(kMissingCovers);
+		FlowRow all3d;
+		all3d.kind = FlowRow::Kind::Action;
+		all3d.label = tr("Download all 3D covers");
+		all3d.value = tr("Download");
+		all3d.dim = !settings.online;
+		rows.push_back(all3d);
+		actions.push_back(kAll3dCovers);
 		FlowRow tag;
 		tag.kind = FlowRow::Kind::Action;
 		tag.label = tr("My RiiTag");
@@ -21098,9 +21358,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kPageBannerSound: case kDiscArt:
 				case kIos: case kNone:
 					return SettingsSection::Look;
-				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kServer: case kUpdate:
+				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
-				case kSdGames: case kGameFolders: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
+				case kSdGames: case kGameFolders: case kPackFolder: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
 				case kHeading:
 				case kExit:  // the hub's Leave RiftWii tile
@@ -21391,6 +21651,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kAppStore: return settings.online ? tr("Homebrew apps from a list the RiftWii team checks, installed to sd:/apps. RiftWii hosts none of them: each comes from its maker's own release.")
 				: tr("Downloads are off. Turn on Settings > Online > Downloads first.");
 			case kMissingCovers: return tr("Downloads the covers, boxes and 3D covers Home does not have yet from GameTDB. A game GameTDB has no picture for stays without one.");
+			case kAll3dCovers: return tr("Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one.");
 			case kGcAdapter: return AdapterNote(settings.gc_adapter);
 			case kGcRumble: return tr("Off: GameCube controllers don't rumble in games, in the adapter or the Wii's own ports.");
 			case kWiiRumble: return tr("Off: Wii Remotes don't rumble in any game. A game's own page also has Rumble, for that game only.");
@@ -21419,6 +21680,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kEmuNandManager: return tr("Install WAD files, or see and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.");
 			case kSdGames: return tr("Don't look: the SD card is not searched for games, GameCube games included. For a setup with all its Wii games on a USB drive; packs, themes and saves on the card still work.");
 			case kGameFolders: return tr("More folders to look for games in, on the SD card or the USB drive, besides wbfs and games.");
+			case kPackFolder: return tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.");
 			case kRescan: return tr("Reads the SD card and the USB drive again, and retries missing covers, boxes and 3D covers.");
 			case kPartitionFailures: return tr("Some partitions of the USB drive could not be opened. Games on the other partitions are still shown. Opens the list, with each partition's problem and what to do.");
 			case kUpdate: return tr("This is RiftWii {1}. Looks on GitHub for a newer release.", {RIFTWII_VERSION});
@@ -21566,7 +21828,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			else if (row.kind == FlowRow::Kind::Action) {
 				const RowAction action = actions[static_cast<std::size_t>(focused)];
 				if (action == kMusicFile || action == kWiiChannel || action == kPartitionFailures ||
-				    action == kGameFolders)
+				    action == kGameFolders || action == kPackFolder)
 					verb = tr("Open");
 				else
 					verb = tr(row.value.c_str());
@@ -22281,6 +22543,28 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					g_retryMissingCovers = true;
 					note(tr("Missing covers will be downloaded when you go back to Home."));
 					break;
+				case kAll3dCovers:
+					if (!settings.online) {
+						note(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
+						break;
+					}
+					// Listed again from the whole library when Home is back; games
+					// already looked at this session are skipped (g_covers3dChecked), as
+					// are those that have one. Asked for by name, so downloads stopped
+					// earlier (no answer, or the card refusing a picture) are tried again;
+					// a card that refuses again stops them, with its note, and ends this.
+					g_all3dCovers = true;
+					g_all3dListed = false;
+					g_all3dQueue.clear();
+					g_all3dDoneUntil = 0;
+					if (g_covers3dOff || g_covers3dCardFailed) {
+						g_covers3dOff = false;
+						g_covers3dCardFailed = false;
+						g_covers3dRetryAt = 0;
+						g_cover3dRun.forgive_failures();
+					}
+					note(tr("3D covers for every game will be downloaded when you go back to Home."));
+					break;
 				case kGcRumble:
 					settings.gc_rumble = settings.gc_rumble == "off" ? "on" : "off";
 					saveAndNote(help(kGcRumble));
@@ -22471,6 +22755,30 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					}
 					rebuild();
 					break;
+				case kPackFolder: {
+					std::string folder = settings.pack_folder;
+					// The background scan reads this setting too.
+					WaitForDriveScan(noteTxt);
+					transition::Hold(transition::Kind::SlideForward);
+					mainWindow->Remove(&w);
+					const bool changed = MenuPackFolder(folder);
+					transition::Hold(transition::Kind::SlideBack);
+					mainWindow->Append(&w);
+					if (!changed) break;
+					const std::string before = settings.pack_folder;
+					settings.pack_folder = folder;
+					if (saveAndNote(tr("Packs are read again when you leave Settings."))) {
+						logf("Settings: packs are read from the usual folders, then %s.\n",
+							folder.empty() ? "no other folder" : folder.c_str());
+						state.package_catalog = riftwii::wii::PackageCatalog{};
+						state.ctgpr_cache.valid = false;
+						g_scanned = false;
+					} else {
+						settings.pack_folder = before;
+					}
+					rebuild();
+					break;
+				}
 				case kGameFolders: {
 					std::vector<std::string> folders = settings.game_folders;
 					const std::vector<std::string> foldersBefore = folders;
@@ -22803,6 +23111,18 @@ static int MenuNeedsSd()
 // ---------------------------------------------------------------------------
 // Launch frame: stays on screen while the boot log prints into its card.
 
+class LaunchCard : public GuiElement {
+public:
+	void Draw() override
+	{
+		const int extra = PopupExtra();
+		// Use the menu's painted card, so a replacement Settings panel PNG
+		// cannot leave a white surround around the theme-coloured log.
+		// Its shadow fits within x 32..608 at 4:3; the face is inset by 8.
+		skin::DrawNine(skin::card9, 32 - extra, 152, 576 + 2 * extra, 288, riftwii::kCardCorner);
+	}
+};
+
 // `logOnly`: the log is what comes next on the card whatever the setting
 // (back from a launch question, wii/main.cpp).
 static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly = false)
@@ -22816,13 +23136,14 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 	GameBanner banner(skin::HueFor(action == MENU_CHANNEL ? std::string("RIFTWII") : homebrew ? title : state.game_id),
 		action == MENU_CHANNEL || homebrew ? std::string() : state.game_id, !state.use_usb && !state.use_sd && !state.use_channel);
 	GuiText doingTxt(doing, 16, skin::WithAlpha(skin::kWhite, 200));
-	Place(doingTxt, 40, 10);
+	Place(doingTxt, 40, 26);
 	GuiText titleTxt(title.c_str(), 28, skin::kWhite);
-	Place(titleTxt, 40, 30);
+	Place(titleTxt, 40, 46);
 	titleTxt.SetWrap(true, 560, 2);
 	// As wide as a popup on a widescreen menu: the log printed into it
-	// (wii/main.cpp, EnterConsolePhase) gets the same room.
-	Panel card(skin::panelSettings, 34, 160, PopupExtra());
+	// (wii/main.cpp, EnterConsolePhase) gets the same room. Its inset keeps
+	// the rounded themed panel's corners and shadow clear of the log.
+	LaunchCard card;
 	// A game's launch shows its box on the card, as on its page, unless
 	// the log was asked for (Settings > Launch screen). wii/main.cpp keeps
 	// the log behind it until a button or a failure (console.hpp); the
@@ -22851,7 +23172,8 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 		: homebrew ? tr("The app will start when ready.")
 		: showBox ? tr("Press any button to see what RiftWii is doing.")
 		: tr("The game takes over the screen when it is ready."), 15, skin::kInkDim);
-	Place(footTxt, 0, 444, true);
+	footTxt.SetMaxWidth(560);
+	Place(footTxt, 0, 438, true);
 
 	HaltGui();
 	hidePointers = true;
@@ -22867,6 +23189,17 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 	mainWindow->Append(&w);
 	DropLingerBanner();  // a banner Start was pressed on gives way to this
 	ResumeGui();
+	// Fade as this screen appears, before a download can hold the launch
+	// here. A saved "Keep playing" choice still carries music into the log.
+	if (riftwii::wii::Settings().launch_music == "off") {
+		// HaltGui services the music: an opening-sound wait ending now
+		// would start the music only for it to be faded at once.
+		riftwii::wii::MenuMusicCancelStart();
+		usleep(100000);  // let the launch frame reach both framebuffers first
+		HaltGui();  // music start/stop must not race the GUI's fallback player
+		riftwii::wii::MenuMusicFadeOut();
+		ResumeGui();
+	}
 	// Finish network work with the GUI still drawing the launch ring.
 	// main.cpp retains its fallback wait for any other route out of the menu.
 	if (riftwii::wii::NetBackgroundBusy()) {
@@ -23724,10 +24057,19 @@ int MainMenu(int menu, FrontendState& state)
 	skin::Init();
 	logf("Startup: menu art drawn in %u ms\n", static_cast<unsigned>(diff_msec(skinStart, gettime())));
 	ApplyMenuSounds();
-	const u64 musicStart = gettime();
-	riftwii::wii::MenuMusicStart();
-	logf("Startup: music started in %u ms\n", static_cast<unsigned>(diff_msec(musicStart, gettime())));
+	// Before the music: the Wii Menu's opening sound comes from them.
 	riftwii::wii::LoadWiiMenuSounds();
+	const u64 musicStart = gettime();
+	// As the Wii Menu opens: its opening sound, then the music as the sound
+	// ends. Not when the last game is about to start by itself.
+	const unsigned openingMs = g_lastGameStartPending ? 0 : riftwii::wii::PlayWiiMenuOpeningSound();
+	if (openingMs > 0) {
+		logf("Startup: the Wii Menu's opening sound plays (%u ms); the music starts as it ends\n", openingMs);
+		riftwii::wii::MenuMusicStartAfter(openingMs);
+	} else {
+		riftwii::wii::MenuMusicStart();
+	}
+	logf("Startup: music started in %u ms\n", static_cast<unsigned>(diff_msec(musicStart, gettime())));
 	riftwii::wii::LoadThemeSounds();  // before the first GuiSound
 	soundOver = new GuiSound(button_over_pcm, button_over_pcm_size, SOUND::PCM);
 	mainWindow = new GuiWindow(screenwidth, screenheight);
@@ -23838,8 +24180,8 @@ menu_loop:
 			HaltGui();
 			CacheLaunchPopupText(state);
 		}
-		if (riftwii::wii::Settings().wii_menu_sounds && currentMenu != MENU_DUMP)
-			riftwii::wii::PlayMenuSound(riftwii::wii::MenuSoundEvent::Start);
+		// No sound of its own: the Play button's press already clicked, as
+		// the Wii Menu's Start does. Its opening sound plays as RiftWii opens.
 		// The GUI thread is halted after this; main prints the boot log
 		// into the card of the frame left on screen.
 		ShowLaunchFrame(state, currentMenu);

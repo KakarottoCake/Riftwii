@@ -45,9 +45,6 @@ msgstr "SD: sem cartão"
 msgid "No d2x cIOS in 249-251: games cannot boot yet"
 msgstr "Nenhum cIOS d2x em 249-251: os jogos ainda não podem iniciar"
 
-msgid "No game here has packs in sd:/riivolution yet. Press 1 for all games."
-msgstr "Nenhum jogo tem packs em sd:/riivolution ainda. Aperte 1 para ver todos."
-
 msgid "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 msgstr "Nenhum jogo encontrado (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 
@@ -201,9 +198,6 @@ msgstr "Ativados: {1}"
 msgid "No mods for this game."
 msgstr "Nenhum mod para este jogo."
 
-msgid "No mods on the SD card. Put Riivolution XML in sd:/riivolution."
-msgstr "Nenhum mod no cartão SD. Coloque os XML do Riivolution em sd:/riivolution."
-
 msgid "1 mod pack for this game. Press A to turn it on."
 msgstr "1 pacote de mods para este jogo. Aperte A para ativá-lo."
 
@@ -215,9 +209,6 @@ msgstr "Nenhum mod no cartão SD"
 
 msgid "No mods for this game"
 msgstr "Nenhum mod para este jogo"
-
-msgid "Put Riivolution XML in sd:/riivolution"
-msgstr "Coloque os XML do Riivolution em sd:/riivolution"
 
 msgid "1 XML file is for another game"
 msgstr "1 arquivo XML é de outro jogo"
@@ -452,6 +443,30 @@ msgstr "Baixar capas que faltam"
 
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "As capas que faltam serão baixadas quando você voltar ao Início."
+
+msgid "Download all 3D covers"
+msgstr "Baixar todas as capas 3D"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "Baixa uma capa 3D para cada jogo."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "Baixa agora a capa 3D de cada jogo do GameTDB, em vez de enquanto você percorre a visualização de capas 3D. Um jogo sem capa 3D no GameTDB fica sem ela."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "As capas 3D de todos os jogos serão baixadas quando você voltar ao Início."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "Baixando capas 3D: {1} de {2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "As capas 3D de todos os jogos que têm uma no GameTDB foram baixadas."
+
+msgid "3D covers stopped: the SD card could not save one. Check that it has free space."
+msgstr "As capas 3D pararam: o cartão SD não conseguiu salvar uma. Verifique se ele tem espaço livre."
+
+msgid "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later."
+msgstr "{1} capas 3D baixadas; {2} sem resposta. Aperte Baixar todas as capas 3D de novo mais tarde."
 
 msgid "Update"
 msgstr "Atualizar"
@@ -5810,3 +5825,33 @@ msgstr "Da última vez, o RiftWii não conseguiu conectar o cartão de memória 
 
 msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
 msgstr "Na última vez que você jogou com um cartão de memória no SD, o RiftWii não conseguiu conectá-lo. Seus saves estão seguros. Envie um relatório do problema."
+
+msgid "Pack folder"
+msgstr "Pasta de packs"
+
+msgid "Use default folders"
+msgstr "Usar pastas padrão"
+
+msgid "Where to look for Riivolution XML files first."
+msgstr "Onde procurar primeiro os XML de Riivolution."
+
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "Escolha mais uma pasta no SD ou USB para ler packs, depois das pastas normais. Opções e saves ficam no SD."
+
+msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
+msgstr "Abra a pasta com seus XML de Riivolution e escolha Usar esta pasta."
+
+msgid "Packs are read again when you leave Settings."
+msgstr "Os packs são lidos novamente ao sair das configurações."
+
+msgid "No mod packs found. Choose a pack folder in Settings > Drives."
+msgstr "Nenhum pack encontrado. Escolha uma pasta de packs em Configurações > Unidades."
+
+msgid "No game here has mod packs yet. Press 1 for all games."
+msgstr "Nenhum jogo tem packs ainda. Aperte 1 para ver todos."
+
+msgid "Choose a pack folder in Settings > Drives."
+msgstr "Escolha uma pasta de packs em Configurações > Unidades."
+
+msgid "That folder's name cannot be saved. Choose a shorter, plain folder name."
+msgstr "Esse nome não pode ser salvo. Escolha um nome de pasta mais curto e simples."
