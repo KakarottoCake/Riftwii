@@ -1047,8 +1047,9 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
 namespace {
 
 std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t keep_out_start,
-                                            std::uint32_t keep_out_end, KeptOutScan* scan) {
+                                            std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found) {
     std::vector<KeptOutCode> found;
+    bool more = false;  // found more than max_found
     if (scan != nullptr) *scan = KeptOutScan{};
     if (!valid_list(gct)) {
         if (scan != nullptr) {
@@ -1087,6 +1088,10 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
     };
     // Conditions still open: an E2 closes its count of them, an E0 all.
     std::size_t open_conditions = 0;
+    // An E2 with its else bit that left no condition open turns the codes
+    // after it off until an E0 (codehandleronly.s: it inverts the status
+    // the closed ones leave), so they may not run either.
+    bool else_off = false;
     // A jump seen (a repeat, return, goto or gosub other than the plain
     // skip): past it, any base change may have been jumped over.
     bool jumps_seen = false;
@@ -1125,11 +1130,14 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             const std::uint64_t more = (second >> 16) & 0xFFFu;
             bytes = more * (second & 0xFFFFu) + size;
         } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || family == 0x44 || family == 0x4C ||
-                   type == 0x84 || type == 0x8A || type == 0x8C) {
+                   type == 0x84 || type == 0x8A || type == 0x8C ||
+                   ((type == 0x86 || type == 0x88) && (first & 0x00010000u) != 0)) {
             // Through the pointer (po writes), its own instructions (C0),
             // storing the base or pointer (44, 4C and their pointer forms
-            // 54, 5C), a Gecko register (84) or a copy between addresses
-            // the registers hold (8A, 8C).
+            // 54, 5C), a Gecko register (84), a copy between addresses the
+            // registers hold (8A, 8C), or a register operation whose first
+            // value is the memory a register points at (86 or 88 with its
+            // lowest Y bit: the result goes back there).
             writes_elsewhere = true;
         }
         std::uint32_t to = 0;
@@ -1139,9 +1147,11 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             // them). Its base reset runs whatever the conditions.
             const std::size_t ended = type == 0xE0 ? open_conditions : (first & 0xFFu);
             open_conditions -= std::min(open_conditions, ended);
+            if (type == 0xE0) else_off = false;
+            else if ((first & 0x00100000u) != 0 && open_conditions == 0) else_off = true;
             change_base(change, to, jumps_seen || in_revisits);
         } else if (change != BaseChange::None) {
-            change_base(change, to, open_conditions != 0 || jumps_seen || in_revisits);
+            change_base(change, to, open_conditions != 0 || else_off || jumps_seen || in_revisits);
         } else if ((type >= 0x20 && type <= 0x3E) || (type >= 0xA0 && type <= 0xAE) || type == 0xCE) {
             // A condition (on the base or the pointer, the Gecko registers
             // or an address range). With its address's lowest bit set it
@@ -1170,7 +1180,9 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             if (!lands && tops_unknown) cannot_tell = true;
         }
         if (lands && extra > kMaxGotoLines) cannot_tell = true;  // too long for one goto; left as it is
-        if (lands && !cannot_tell) {
+        if (lands && !cannot_tell && found.size() == max_found) {
+            more = true;
+        } else if (lands && !cannot_tell) {
             KeptOutCode code;
             code.line = (at - 8) / 8 + 1;
             code.lines = static_cast<std::uint32_t>(extra);
@@ -1182,6 +1194,7 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
     });
     if (scan != nullptr) {
         scan->unknown = unknown;
+        scan->more = more;
         if (stopped < gct.size() - 8) {
             scan->complete = false;
             scan->stopped_line = (stopped - 8) / 8 + 1;
@@ -1195,12 +1208,12 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
 
 std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan) {
-    return codes_writing_into(ListView{gct.data(), gct.size()}, keep_out_start, keep_out_end, scan);
+    return codes_writing_into(ListView{gct.data(), gct.size()}, keep_out_start, keep_out_end, scan, SIZE_MAX);
 }
 
 std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
-                                            std::uint32_t keep_out_end, KeptOutScan* scan) {
-    return codes_writing_into(ListView{gct, size}, keep_out_start, keep_out_end, scan);
+                                            std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found) {
+    return codes_writing_into(ListView{gct, size}, keep_out_start, keep_out_end, scan, max_found);
 }
 
 }  // namespace riftwii

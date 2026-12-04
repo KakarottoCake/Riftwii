@@ -282,7 +282,8 @@ CodeHandler choose_code_handler(bool low_veneers) {
 // the game). Project+'s list has 136 such codes and REX's 188; the entry
 // is small, as the loader's data sits below Home's scan stack, which must
 // still cover 0x81000000 (check_mem1_line.py): the code's line in the
-// list, the goto's length and the code's first word as installed. Its
+// list, the goto's length and the code's first word as it is just before
+// the run (set then, so a word written after the plan goes back too). Its
 // second word stays: a goto never reads it.
 struct LeftOutCode {
     std::uint16_t line = 0;   // 1 = the first after the header
@@ -293,50 +294,62 @@ constexpr std::size_t kMaxLeftOutCodes = 512;
 std::uint32_t g_left_out_list = 0;
 LeftOutCode g_left_out[kMaxLeftOutCodes];
 std::size_t g_left_out_count = 0;
+// Whether the plan covers every code the check can place. When it can't
+// (the list isn't whole, the check stopped, or more codes write there than
+// the table holds), the code build's codes start with the game instead
+// (codes_run_first): a run before the game would let those writes land on
+// the loader.
+bool g_left_out_whole = true;
 
-// Plans the run before the game for the list of `size` bytes just
-// installed at `list`, saying in boot.log what it leaves out. It reads the
-// list where it is, after gameconfig.txt's pokes, which may land on it (a
-// base or a string's length), so the plan follows what the handler will
-// read, with no copy to make.
+// Plans a code build's run before the game for the list of `size` bytes
+// just installed at `list`, saying in boot.log what it leaves out. A
+// player's cheats need no plan: they only run before the game when none
+// writes into the loader (gct_runs_before_start). It reads the list where
+// it is, after gameconfig.txt's pokes, which may land on it (a base or a
+// string's length), so the plan follows what the handler will read, with
+// no copy to make.
 void plan_codes_left_out(std::uint32_t list, std::size_t size) {
     g_left_out_list = list;
     g_left_out_count = 0;
-    if (size == 0 || debug_off("prerunkeep")) return;
-    const std::size_t room = kMaxLeftOutCodes;
+    g_left_out_whole = true;
+    if (size == 0 || g_extras.code_builds.empty() || debug_off("prerunkeep")) return;
     KeptOutScan scan;
-    const std::vector<KeptOutCode> found =
-        codes_writing_into(reinterpret_cast<const std::uint8_t*>(list), size, kLoaderStart, kMem1End, &scan);
-    std::uint32_t first_address = 0;  // where the first code left out writes, for the log
+    const std::vector<KeptOutCode> found = codes_writing_into(reinterpret_cast<const std::uint8_t*>(list), size,
+                                                              kLoaderStart, kMem1End, &scan, kMaxLeftOutCodes);
+    bool lines_fit = true;  // every line fits the table's 16 bits
     for (const KeptOutCode& code : found) {
-        if (g_left_out_count == room || code.line > 0xFFFF) break;
-        if (g_left_out_count == 0) first_address = code.address;
-        // The first word as installed, which is what goes back after the run.
-        const std::uint32_t first = *reinterpret_cast<volatile const std::uint32_t*>(list + 8u * code.line);
+        if (code.line > 0xFFFF) lines_fit = false;
+    }
+    if (!scan.valid) {
+        logf("Codes: the code list as installed isn't whole (a poke may have changed its end), so its writes "
+             "into the loader can't be found; the codes start with the game\n");
+        g_left_out_whole = false;
+    } else if (!scan.complete) {
+        logf("Codes: the check for writes into the loader stopped at line %u (code type %02X, whose size it "
+             "can't tell); the codes start with the game\n",
+             static_cast<unsigned>(scan.stopped_line), static_cast<unsigned>(scan.stopped_type));
+        g_left_out_whole = false;
+    } else if (scan.more || !lines_fit) {
+        logf("Codes: more than %u codes write where RiftWii's loader still runs, or the list is too long to "
+             "plan; the codes start with the game\n",
+             static_cast<unsigned>(kMaxLeftOutCodes));
+        g_left_out_whole = false;
+    }
+    if (!g_left_out_whole) return;
+    for (const KeptOutCode& code : found) {
         g_left_out[g_left_out_count++] =
-            LeftOutCode{static_cast<std::uint16_t>(code.line), static_cast<std::uint16_t>(code.lines), first};
+            LeftOutCode{static_cast<std::uint16_t>(code.line), static_cast<std::uint16_t>(code.lines), 0};
     }
     if (g_left_out_count != 0) {
         logf("Codes: %u code(s) left out of the run before the game: they write where RiftWii's loader still runs "
              "(0x%08x up; the first at 0x%08x); the game gets them from its first frame\n",
              static_cast<unsigned>(g_left_out_count), static_cast<unsigned>(kLoaderStart),
-             static_cast<unsigned>(first_address));
-    }
-    const std::size_t over = found.size() - g_left_out_count;
-    if (over != 0) {
-        logf("Codes: %u more write there but run before the game as they are (past the %u this run can "
-             "leave out)\n",
-             static_cast<unsigned>(over), static_cast<unsigned>(room));
+             static_cast<unsigned>(found.front().address));
     }
     if (scan.unknown != 0) {
         logf("Codes: %u code(s) write through the game's pointers, a Gecko register or their own instructions, "
              "so where can't be told before they run; they run before the game as they are\n",
              static_cast<unsigned>(scan.unknown));
-    }
-    if (!scan.complete) {
-        logf("Codes: the check for writes into the loader stopped at line %u (code type %02X); the codes after it "
-             "run before the game as they are\n",
-             static_cast<unsigned>(scan.stopped_line), static_cast<unsigned>(scan.stopped_type));
     }
 }
 
@@ -535,7 +548,8 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
 bool codes_run_first(bool debugger_handler, bool start_file_pending) {
     bool first = false;
     if (!g_extras.code_builds.empty()) {
-        first = true;
+        // Unless its plan couldn't cover the list (said above).
+        first = g_left_out_whole;
     } else if (debugger_handler) {
         logf("Codes: the WiiRD debugger's handler starts with the game, not before it\n");
     } else if (start_file_pending) {
@@ -573,7 +587,9 @@ bool codes_run_first(bool debugger_handler, bool start_file_pending) {
 void run_codes_before_game() {
     for (std::size_t i = 0; i < g_left_out_count; ++i) {
         const std::uint32_t at = g_left_out_list + 8u * g_left_out[i].line;
-        *reinterpret_cast<volatile std::uint32_t*>(at) = goto_over(g_left_out[i].lines);
+        volatile std::uint32_t* const word = reinterpret_cast<volatile std::uint32_t*>(at);
+        g_left_out[i].first = *word;
+        *word = goto_over(g_left_out[i].lines);
     }
     reinterpret_cast<void (*)()>(kCodeHandlerEntry)();
     // The codes' own first lines back, where the goto is still there: a
