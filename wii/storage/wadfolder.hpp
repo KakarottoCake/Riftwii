@@ -21,7 +21,7 @@ std::string wad_nand_folder(const SharedNandLookup& nand);
 // Runs on Home's drive worker, after the corresponding volumes are mounted.
 // USB includes every readable partition. One level of subfolders is read.
 // Returns the unreadable WAD count for Home's notice; reasons are logged.
-unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out);
+unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)() = nullptr);
 void merge_wad_channels(std::vector<NandChannel>& out, std::vector<NandChannel>& found);
 
 // Rechecks the WAD and installed files before any IOS reload. Preparation

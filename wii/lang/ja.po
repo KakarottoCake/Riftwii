@@ -66,6 +66,15 @@ msgstr "USBドライブを読み込んでいます...(大きなドライブは�
 msgid "{1} opens once RiftWii has finished reading the drives."
 msgstr "{1}は、RiftWiiがドライブを読み終わると開きます。"
 
+msgid "{1} opens once RiftWii has finished reading the SD card."
+msgstr "{1}は、RiftWiiがSDカードを読み終わると開きます。"
+
+msgid "Mod settings open after the scan. Play checks for mods and skips the rest of the game list."
+msgstr "MOD設定は読み込み後に開けます。プレイを選ぶとMODを確認し、残りのゲーム一覧の読み込みを省きます。"
+
+msgid "Checking for mods before play..."
+msgstr "プレイ前にMODを確認しています..."
+
 msgid "RiftWii is still reading the drives."
 msgstr "RiftWiiはまだドライブを読み込んでいます。"
 

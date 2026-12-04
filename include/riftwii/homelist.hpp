@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-// The games Home found the last time it read the drives, kept on the card
+// The games and SD WADs Home found last time it read the drives, kept on the card
 // (sd:/riftwii/homelist.txt) so the next start can show them at once.
 //
 // Reading the SD card and a USB drive takes seconds at every start, and
@@ -20,15 +20,18 @@
 //
 // One game a line, its fields separated by tabs:
 //
-//     homelist 1
+//     homelist 2
+//     wad <tab> 0001000157424d45 <tab> WBME01 <tab> A WiiWare game
 //     usb <tab> RMCE01 <tab> 0 <tab> m <tab> Mario Kart Wii <tab> usb:/wbfs/Mario Kart Wii [RMCE01]/RMCE01.wbfs <tab>
 //     sd  <tab> GALE01 <tab> 0 <tab> g <tab> Super Smash Bros. Melee <tab> sd:/games/Melee/game.iso <tab>
-//     end 2
+//     end 3
 //
 // The drive, the game's ID, its disc number, its marks ("g" a GameCube
 // game, "m" a game with mods, "-" neither), the name its tile shows, its
 // path, and for a patch-only GameCube mod the original it is made from.
-// The last line counts the games: a file cut short by a full card or a
+// A WAD line stores its title ID, tile ID and name, but no path: the
+// scan must find the WAD before it can be opened. Version 1 had no WADs.
+// The last line counts all entries: a file cut short by a full card or a
 // power cut has no such line and is not used.
 namespace riftwii {
 
@@ -43,9 +46,20 @@ struct RememberedGame {
     std::string patch_source;       // a patch-only GameCube mod's original, else empty
 };
 
-// As many games as a scan lists at most (4000 a drive), and room for
-// their lines: a larger file is not RiftWii's and is not read.
+struct RememberedWad {
+    std::uint64_t title_id = 0;
+    std::string game_id;
+    std::string name;
+};
+
+struct RememberedHome {
+    std::vector<RememberedGame> games;
+    std::vector<RememberedWad> wads;
+};
+
+// As many games and SD WADs as the drive scans list at most.
 constexpr std::size_t kHomeListMaxGames = 8000;
+constexpr std::size_t kHomeListMaxWads = 1024;
 constexpr std::size_t kHomeListMaxBytes = 1u << 20;
 constexpr std::size_t kHomeListMaxName = 256;
 constexpr std::size_t kHomeListMaxPath = 1024;
@@ -56,14 +70,11 @@ constexpr std::size_t kHomeListMaxPath = 1024;
 // drive the game says it is on.
 bool remembered_game_valid(const RememberedGame& game);
 
-// The file. Games that are not valid (above) are left out; at most
-// kHomeListMaxGames are written.
-std::string serialize_home_list(const std::vector<RememberedGame>& games);
+// Invalid entries are left out; the count and byte limits above apply.
+std::string serialize_home_list(const RememberedHome& home);
 
-// The games of a file serialize_home_list wrote. Strict, as the file is
-// RiftWii's own: a line that is not a game's, a missing or wrong last
-// line, or a file past the limits above gives no games at all (false, and
-// `out` empty), so Home starts empty as it did before.
-bool parse_home_list(const std::string& text, std::vector<RememberedGame>& out);
+// A bad record, a missing or wrong count, or a file past the limits
+// returns false and clears both lists. Version 1 game lists still load.
+bool parse_home_list(const std::string& text, RememberedHome& out);
 
 }  // namespace riftwii

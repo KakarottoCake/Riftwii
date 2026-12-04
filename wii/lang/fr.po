@@ -66,6 +66,15 @@ msgstr "Lecture du stockage USB... (un grand stockage peut prendre un moment)"
 msgid "{1} opens once RiftWii has finished reading the drives."
 msgstr "{1} s'ouvrira une fois que RiftWii aura fini de lire les stockages."
 
+msgid "{1} opens once RiftWii has finished reading the SD card."
+msgstr "{1} s'ouvrira une fois que RiftWii aura fini de lire la carte SD."
+
+msgid "Mod settings open after the scan. Play checks for mods and skips the rest of the game list."
+msgstr "Les réglages des mods s'ouvrent après la lecture. Jouer recherche les mods et passe le reste de la liste des jeux."
+
+msgid "Checking for mods before play..."
+msgstr "Recherche de mods avant de jouer..."
+
 msgid "RiftWii is still reading the drives."
 msgstr "RiftWii est encore en train de lire les stockages."
 

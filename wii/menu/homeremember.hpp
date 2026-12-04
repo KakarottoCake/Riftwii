@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "nandchannels.hpp"
 #include "riftwii/launch.hpp"
 #include "usbcatalog.hpp"
 
@@ -15,11 +16,13 @@ namespace riftwii::wii {
 // look of a run only, before either drive was read; the scan's parts
 // replace all three as they come in. False, and nothing changed, when
 // there is no list, it holds no game, or it is not whole.
-bool ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs);
+bool ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs,
+                         std::vector<NandChannel>& channels);
 
 // After a look at both drives: the games Home lists now, written to the
 // card when they differ from the list it holds. Menu thread, once the
 // scan has let go of the drives.
-void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs);
+void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs,
+                   const std::vector<NandChannel>& channels);
 
 }  // namespace riftwii::wii

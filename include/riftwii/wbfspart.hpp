@@ -61,9 +61,9 @@ struct WbfsDisc {
 
 // The discs in the used slots, in slot order. A slot whose disc info is
 // unreadable or not a Wii disc's is left out and named in `skipped`, so one
-// damaged slot does not hide the rest; false only when nothing can be read.
+// damaged slot does not hide the rest. A stop request discards the partial list.
 bool list_wbfs_discs(const BlockReader& reader, const WbfsPartition& partition, std::vector<WbfsDisc>& out,
-                     std::vector<std::string>& skipped, std::string& error);
+                     std::vector<std::string>& skipped, std::string& error, bool (*stop)() = nullptr);
 
 // A slot's disc for build_usb_fragments and UsbDiscSource, as a .wbfs file
 // is: one piece, the whole partition, so each WBFS block maps to device

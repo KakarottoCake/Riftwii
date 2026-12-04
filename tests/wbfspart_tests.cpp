@@ -380,6 +380,14 @@ void test_damaged_slots_are_skipped() {
         EXPECT_TRUE(skipped[2].find("slot 3: cannot read") == 0);
     }
 
+    const auto stop_after_one_slot = [] {
+        static unsigned checks = 0;
+        return ++checks > 1;
+    };
+    EXPECT_FALSE(list_wbfs_discs(d.reader(), p, discs, skipped, error, stop_after_one_slot));
+    EXPECT_TRUE(discs.empty());
+    EXPECT_TRUE(skipped.empty());
+
     // Nothing readable at all is a failure, not an empty list.
     Drive all_bad;
     wbfs_header(all_bad, 0, kUserSectors);

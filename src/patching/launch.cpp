@@ -505,7 +505,7 @@ SaveOverride resolve_save_override(const std::string& save_mode, const std::stri
     return none;
 }
 
-std::string LaunchModel::save() const {
+std::string LaunchModel::save(const std::string& existing) const {
     // "nand" in a file means "global" (see save_mode), so a picked "On the
     // Wii" has a name of its own. An older RiftWii reads either as "nand".
     const std::string saves = save_mode == "nand" ? "wii" : save_mode;
@@ -553,15 +553,30 @@ std::string LaunchModel::save() const {
     if (game.gc_width != "global") text += "*riftwii*\tgcwidth\t" + clean(game.gc_width) + "\n";
     if (game.gc_speed == "60") text += "*riftwii*\tgcspeed\t60\n";
     if (game.gc_volume == "3" || game.gc_volume == "6") text += "*riftwii*\tgcvolume\t" + game.gc_volume + "\n";
+    std::set<std::string> saved_packs;
     for (const LaunchPackage& p : packages) {
         // Only this game's packs: the file is per game ID, and another
         // game's pack could not be turned on here anyway.
         if (!p.valid || !p.for_disc) continue;
-        text += clean(p.file) + "\t" + (p.enabled ? "on" : "off") + "\n";
+        const std::string file = clean(p.file);
+        if (!existing.empty()) saved_packs.insert(file);
+        text += file + "\t" + (p.enabled ? "on" : "off") + "\n";
         for (const Option& o : p.package.options) {
             const std::string choice = (o.selected == 0 || o.selected > o.choices.size()) ? "" : o.choices[o.selected - 1].name;
-            text += clean(p.file) + "\t" + clean(option_key(o)) + "\t" + clean(choice) + "\n";
+            text += file + "\t" + clean(option_key(o)) + "\t" + clean(choice) + "\n";
         }
+    }
+    // A drive may be unplugged or a pack may have been left out of the
+    // scan. Keep its choices without activating it on this launch.
+    LineReader lines(existing);
+    std::string line;
+    while (lines.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::size_t tab = line.find('\t');
+        if (tab == std::string::npos || tab == 0) continue;
+        const std::string file = line.substr(0, tab);
+        if (file == "*riftwii*" || saved_packs.count(file) != 0) continue;
+        text += line + '\n';
     }
     return text;
 }

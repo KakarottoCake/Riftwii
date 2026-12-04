@@ -50,13 +50,17 @@ bool ensure_directory(const char* path, std::string& error) {
     return false;
 }
 
-bool ReadRiivolutionConfig(const std::string& game_id, RiivolutionConfig& out) {
-    const std::string path = std::string(kPackageDir) + "/config/" + riivolution_config_name(game_id) + ".xml";
-    std::string text;
-    if (!ReadReplacedFile(path, text)) return false;
-    if (parse_riivolution_config(text, out)) return true;
-    logf("Riivolution config %s: not a version 2 config, ignored\n", path.c_str());
-    return false;
+bool FileMayExist(const std::string& path) {
+    struct stat info {};
+    return stat(path.c_str(), &info) == 0 || errno != ENOENT;
+}
+
+bool ReadChoicesForSave(const std::string& path, std::string& existing) {
+    // Failed to read is not the same as an absent file: do not discard
+    // choices when a card error or the read limit hid the old copy.
+    if (FileMayExist(path)) return ReadTextFile(path, existing);
+    const std::string backup = path + ".bak";
+    return !FileMayExist(backup) || ReadTextFile(backup, existing);
 }
 
 // Riivolution's record of the game's choices follows RiftWii's, so the
@@ -65,9 +69,6 @@ void WriteRiivolutionConfig(const FrontendState& state) {
     bool any = false;
     for (const LaunchPackage& p : state.model.packages) any = any || (p.valid && p.for_disc && !p.package.options.empty());
     if (!any || state.game_id.size() < 4) return;
-    RiivolutionConfig existing;
-    ReadRiivolutionConfig(state.game_id, existing);
-    const std::string text = write_riivolution_config(merge_riivolution_config(state.model, existing));
     std::string error;
     const std::string dir = std::string(kPackageDir) + "/config";
     if (!ensure_directory(kPackageDir, error) || !ensure_directory(dir.c_str(), error)) {
@@ -75,6 +76,17 @@ void WriteRiivolutionConfig(const FrontendState& state) {
         return;
     }
     const std::string path = dir + "/" + riivolution_config_name(state.game_id) + ".xml";
+    std::string previous;
+    RiivolutionConfig existing;
+    if (!ReadChoicesForSave(path, previous) || (!previous.empty() && !parse_riivolution_config(previous, existing))) {
+        logf("Riivolution config: kept %s unchanged because RiftWii could not read its choices.\n", path.c_str());
+        return;
+    }
+    const std::string text = write_riivolution_config(merge_riivolution_config(state.model, existing));
+    if (text.size() > kTextFileCap) {
+        logf("Riivolution config: kept %s unchanged because the new choices would make it too large.\n", path.c_str());
+        return;
+    }
     // Riivolution reads this file too, so it is replaced whole, never left
     // cut short (ReplaceWholeFile).
     if (!ReplaceWholeFile(path, text.data(), text.size())) logf("Riivolution config: cannot write %s\n", path.c_str());
@@ -501,7 +513,16 @@ bool SaveChoicesTo(const LaunchModel& model, const std::string& path, std::strin
     // power cut, a full card or a failed rename keeps the old choices
     // readable (ReadReplacedFile). This used to remove the old file before
     // the rename, so a failed rename lost both copies.
-    const std::string text = model.save();
+    std::string existing;
+    if (!ReadChoicesForSave(path, existing)) {
+        error = "cannot read the previous choices in " + path;
+        return false;
+    }
+    const std::string text = model.save(existing);
+    if (text.size() > kTextFileCap) {
+        error = "cannot save choices: the new file would be too large";
+        return false;
+    }
     if (!ReplaceWholeFile(path, text.data(), text.size())) {
         error = "cannot write " + path;
         return false;

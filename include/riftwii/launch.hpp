@@ -382,7 +382,8 @@ public:
     // any save mode it does not know.  A saved enabled package with exactly
     // one option and one choice is normalized to that choice, including old
     // files that stored an empty choice before this convenience existed.
-    std::string save() const;
+    // Keep saved choices for packs not available to this model.
+    std::string save(const std::string& existing = {}) const;
     void restore(const std::string& text);
     // Back to what a game with no choices file has: saves on the Wii and
     // every GameSettings default. restore() only sets what the file names,
