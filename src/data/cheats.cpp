@@ -914,7 +914,19 @@ std::size_t walk_codes(const ListView& gct, Visit visit) {
         const std::uint32_t type = gct[at] & 0xFEu;
         std::size_t extra = 0;
         const std::size_t lines_left = (end - at) / 8 - 1;
-        if (!lines_after(type, value, extra) || extra > lines_left) return at;
+        if (type == 0xF2 || type == 0xF4) {
+            // Instructions put in as a C2's, once their check passes
+            // (codehandleronly.s, _asmTypeba/_asmTypepo): the value's last
+            // byte is their line count.
+            extra = value & 0xFFu;
+        } else if (type == 0xF6) {
+            // A search for the lines after it (_patchType): the first
+            // word's last byte is their count.
+            extra = first & 0xFFu;
+        } else if (!lines_after(type, value, extra)) {
+            return at;
+        }
+        if (extra > lines_left) return at;
         // A goto, always, forward over lines that never run.
         if ((first & 0xFFFF8000u) == 0x66200000u && value == 0) {
             const std::size_t skipped = first & 0x7FFFu;
@@ -1117,8 +1129,9 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             bytes = (value >> 16) + 1u;  // a byte, (value >> 16) + 1 times
         } else if (type == 0x02) {
             bytes = 2u * ((value >> 16) + 1u);  // a halfword, (value >> 16) + 1 times
-        } else if (type == 0x04 || type == 0xC2 || type == 0xC6) {
-            bytes = 4;  // a word, a C2's branch to its instructions or a C6 branch
+        } else if (type == 0x04 || type == 0xC2 || type == 0xC6 || type == 0xF2) {
+            // A word, a C2's (or F2's) branch to its instructions or a C6 branch.
+            bytes = 4;
             word = true;
         } else if (type == 0x06) {
             bytes = value;  // a string of `value` bytes
@@ -1130,9 +1143,9 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             const std::uint64_t more = (second >> 16) & 0xFFFu;
             bytes = more * (second & 0xFFFFu) + size;
         } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || family == 0x44 || family == 0x4C ||
-                   type == 0x84 || type == 0x8A || type == 0x8C ||
+                   type == 0x84 || type == 0x8A || type == 0x8C || type == 0xF4 ||
                    ((type == 0x86 || type == 0x88) && (first & 0x00010000u) != 0)) {
-            // Through the pointer (po writes), its own instructions (C0),
+            // Through the pointer (po writes and F4's branch), its own instructions (C0),
             // storing the base or pointer (44, 4C and their pointer forms
             // 54, 5C), a Gecko register (84), a copy between addresses the
             // registers hold (8A, 8C), or a register operation whose first
@@ -1157,6 +1170,10 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             // or an address range). With its address's lowest bit set it
             // ends the one before it first.
             if ((first & 1u) != 0 && open_conditions != 0) --open_conditions;
+            ++open_conditions;
+        } else if (type == 0xF6) {
+            // A search: the codes after it run only if it finds its lines,
+            // up to the E2 or E0 that closes it as it would a condition.
             ++open_conditions;
         } else if (type >= 0x60 && type <= 0x6E) {
             jumps_seen = true;

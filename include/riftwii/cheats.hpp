@@ -205,7 +205,7 @@ struct KeptOutScan {
 // a goto of its own length (goto_over), so gotos elsewhere in the list
 // still land where they did; the game gets every code from its first
 // frame, when the handler writes them again. Counted: the writes whose
-// address is in the list (00 to 08 on the base address, C2 and C6
+// address is in the list (00 to 08 on the base address, C2, C6 and F2
 // branches; words aligned down as the handler writes them). Where the
 // handler may run lines again within one run (a repeat, a return, a
 // gosub or a goto back), a write there is checked against every base
