@@ -455,8 +455,10 @@ pad_hook_info:
  * original first, then pad_on_wpad_read(ctx, chan, status) puts the
  * stand-in's report there. On a channel a Classic Controller plays from,
  * pad_classic_keeps_read(ctx, chan, status) has the original left out (its
- * report is larger than the one the game asked for, #658). Frame: 8 chan,
- * 12 status. */
+ * report is larger than the one the game asked for, #658); elsewhere it
+ * runs the original itself into RiftWii's buffer, within the game's
+ * format's size (CodeRabbit on #670), except for a later device's format.
+ * Frame: 8 chan, 12 status. */
     .globl pad_hook_wread
 pad_hook_wread:
     stwu 1, -0x20(1)

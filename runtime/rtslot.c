@@ -476,28 +476,34 @@ uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int
     return want;
 }
 
-enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present, int plays,
-                                  uint32_t* bytes) {
+uint32_t rtslot_game_bytes(const struct rtslot_wpad* s, uint32_t slot) {
     uint32_t game, asking;
-    int ours;
-    if (slot >= RTSLOT_SLOTS) return RTSLOT_READ_GAMES;
-    if (empty) return RTSLOT_READ_EMPTY;
-    ours = rtslot_maybe_ours(s, slot);
+    if (slot >= RTSLOT_SLOTS) return 0;
     game = s->game[slot];
     asking = s->asking[slot];
     if (game > RTSLOT_FORMAT_KNOWN_LAST) game = asking;
     if (asking > RTSLOT_FORMAT_KNOWN_LAST) asking = game;
+    if (game > RTSLOT_FORMAT_KNOWN_LAST) return 0;
+    if (asking < game) game = asking;
+    return game < RTSLOT_FORMAT_NUNCHUK    ? RTSLOT_REPORT_CORE
+           : game < RTSLOT_FORMAT_CLASSIC ? RTSLOT_REPORT_NUNCHUK
+                                          : RTSLOT_REPORT_CLASSIC;
+}
+
+enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present, int plays,
+                                  uint32_t* bytes) {
+    uint32_t n;
+    if (slot >= RTSLOT_SLOTS) return RTSLOT_READ_GAMES;
+    if (empty) return RTSLOT_READ_EMPTY;
     /* A slot with no Classic Controller and the game's own format is read
      * through RiftWii's buffer too, within that format's size: RiftWii may
      * ask for a Classic Controller's between this answer and WPAD's copy
      * (CodeRabbit on #670). Only a later device's format, which RiftWii
      * never changes, leaves the original as it is. */
-    if (game > RTSLOT_FORMAT_KNOWN_LAST) return RTSLOT_READ_GAMES;
-    if (asking < game) game = asking;
-    *bytes = game < RTSLOT_FORMAT_NUNCHUK  ? RTSLOT_REPORT_CORE
-             : game < RTSLOT_FORMAT_CLASSIC ? RTSLOT_REPORT_NUNCHUK
-                                            : RTSLOT_REPORT_CLASSIC;
-    return ours || (present && plays) ? RTSLOT_READ_AS_REMOTE : RTSLOT_READ_COPY;
+    n = rtslot_game_bytes(s, slot);
+    if (n == 0) return RTSLOT_READ_GAMES;
+    *bytes = n;
+    return rtslot_maybe_ours(s, slot) || (present && plays) ? RTSLOT_READ_AS_REMOTE : RTSLOT_READ_COPY;
 }
 
 int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden) {

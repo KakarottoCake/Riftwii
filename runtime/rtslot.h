@@ -388,6 +388,10 @@ uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int
  * controller in a port: the game gets it there, not here too; CodeRabbit
  * on #670). */
 enum rtslot_read { RTSLOT_READ_GAMES, RTSLOT_READ_EMPTY, RTSLOT_READ_COPY, RTSLOT_READ_AS_REMOTE };
+
+/* The size of the game's report on `slot` (rtslot_game_read's bound), 0
+ * for a later device's format (or no such slot). */
+uint32_t rtslot_game_bytes(const struct rtslot_wpad* s, uint32_t slot);
 enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present, int plays,
                                   uint32_t* bytes);
 
