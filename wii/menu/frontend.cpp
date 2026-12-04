@@ -58,9 +58,26 @@ bool FileMayExist(const std::string& path) {
 bool ReadChoicesForSave(const std::string& path, std::string& existing) {
     // Failed to read is not the same as an absent file: do not discard
     // choices when a card error or the read limit hid the old copy.
-    if (FileMayExist(path)) return ReadTextFile(path, existing);
+    const bool mainThere = FileMayExist(path);
+    if (mainThere && ReadTextFile(path, existing)) return true;
+    // The copy kept by the last replace (ReplaceWholeFile) still holds the
+    // choices when the main file can't be read.
     const std::string backup = path + ".bak";
-    return !FileMayExist(backup) || ReadTextFile(backup, existing);
+    if (FileMayExist(backup)) {
+        if (ReadTextFile(backup, existing)) return true;
+    } else if (!mainThere) {
+        return true;  // the first save: nothing to keep
+    }
+    // A file over the read limit can never be read, so refusing would block
+    // saving this game's choices for good; anything else may be a passing
+    // card error, so the old copy is left alone.
+    struct stat info {};
+    if (stat(path.c_str(), &info) == 0 && static_cast<unsigned long long>(info.st_size) > kTextFileCap) {
+        logf("%s is too large to read, so it is replaced by the choices made now.\n", path.c_str());
+        existing.clear();
+        return true;
+    }
+    return false;
 }
 
 // Riivolution's record of the game's choices follows RiftWii's, so the
