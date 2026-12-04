@@ -1112,6 +1112,7 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
     const Revisits revisits = find_revisits(gct);
     bool in_revisits = false;
     std::size_t unknown = 0;
+    std::size_t too_long = 0;
     const std::size_t stopped = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value,
                                                      std::uint32_t type, std::size_t extra) {
         if (!in_revisits && at >= revisits.from) {
@@ -1196,8 +1197,9 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             }
             if (!lands && tops_unknown) cannot_tell = true;
         }
-        if (lands && extra > kMaxGotoLines) cannot_tell = true;  // too long for one goto; left as it is
-        if (lands && !cannot_tell && found.size() == max_found) {
+        if (lands && !cannot_tell && extra > kMaxGotoLines) {
+            ++too_long;  // known to write there, but too long for one goto
+        } else if (lands && !cannot_tell && found.size() == max_found) {
             more = true;
         } else if (lands && !cannot_tell) {
             KeptOutCode code;
@@ -1211,6 +1213,7 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
     });
     if (scan != nullptr) {
         scan->unknown = unknown;
+        scan->too_long = too_long;
         scan->more = more;
         if (stopped < gct.size() - 8) {
             scan->complete = false;

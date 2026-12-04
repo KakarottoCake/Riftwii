@@ -193,6 +193,7 @@ struct KeptOutScan {
     std::uint32_t stopped_type = 0;  // and that line's code type
     std::size_t unknown = 0;         // codes that write where the list alone can't say
     bool more = false;               // more codes write into the range than the max_found returned
+    std::size_t too_long = 0;        // codes that write into the range but are too long for one goto (not returned)
 };
 
 // The codes in `gct` whose writes land anywhere from `keep_out_start` to
