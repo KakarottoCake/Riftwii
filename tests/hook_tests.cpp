@@ -3409,9 +3409,11 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
         {0xD0010000u, true, 64},   // MEM2, uncached
         {0x94000000u, false, 0},   // past MEM2
         {0x90010010u, false, 0},   // MEM2, unaligned
-        {0x93FFF000u, true, 8},    // 4 KiB below MEM2's end: only what fits
-        {0x93FFFE00u, true, 1},    // the last whole sector of MEM2
-        {0x93FFFF00u, false, 0},   // less than a sector left in MEM2
+        {0x933DF000u, true, 8},    // 4 KiB below IOS's MEM2: only what fits
+        {0x933DFE00u, true, 1},    // the last whole sector below IOS
+        {0x933DFF00u, false, 0},   // less than a sector left below IOS
+        {0x933E0000u, false, 0},   // IOS's MEM2 (d2x's IPC buffer)
+        {0x93FFFE00u, false, 0},   // the top of MEM2, IOS's too
     };
     for (const UsbTarget& usb : usb_targets) {
         di_cmd[1] = 40000;
