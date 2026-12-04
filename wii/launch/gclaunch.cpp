@@ -747,7 +747,8 @@ constexpr std::size_t kMaxGcImages = 4000;
 
 void scan_gc_directory(const std::string& directory, bool nested, bool report_other_files,
                        const std::vector<ImageGame>& listed, std::vector<ImageGame>& found,
-                       SkippedGcFiles& skipped, CisoFinds* ciso, unsigned& opened) {
+                       SkippedGcFiles& skipped, CisoFinds* ciso, unsigned& opened, bool (*stop)()) {
+    if (stop && stop()) return;
     std::vector<VolumeEntry> entries;
     std::string error;
     if (!list_gc_directory(directory, entries, error)) {
@@ -758,11 +759,11 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
     std::sort(entries.begin(), entries.end(),
               [](const VolumeEntry& a, const VolumeEntry& b) { return a.name < b.name; });
     for (const VolumeEntry& entry : entries) {
-        if (found.size() >= kMaxGcImages) return;
+        if ((stop && stop()) || found.size() >= kMaxGcImages) return;
         std::string path;
         if (!join_game_path(directory, entry.name, path)) continue;
         if (entry.is_directory) {
-            if (nested) scan_gc_directory(path, false, report_other_files, listed, found, skipped, ciso, opened);
+            if (nested) scan_gc_directory(path, false, report_other_files, listed, found, skipped, ciso, opened, stop);
             continue;
         }
         if (is_gc_image_name(entry.name)) {
@@ -843,13 +844,14 @@ bool gc_folder_walked(const std::vector<std::string>& walked, const std::string&
 // image named as Nintendont names them (game.iso): a player's games
 // copied to "game1" were missing from Home with no line in the log.
 std::vector<std::string> gc_top_folders_with_games(const std::string& device,
-                                                   const std::vector<std::string>& walked) {
+                                                   const std::vector<std::string>& walked, bool (*stop)()) {
     constexpr std::size_t kSubfoldersProbed = 4;
     std::vector<std::string> out;
     std::vector<VolumeEntry> top;
     std::string error;
     if (!list_gc_directory(device + ":/", top, error)) return out;
     for (const VolumeEntry& folder : top) {
+        if (stop && stop()) return out;
         if (!folder.is_directory || !gc_scan_probes_top_folder(folder.name)) continue;
         std::string directory;
         if (!join_game_path(device + ":", folder.name, directory)) continue;
@@ -874,26 +876,30 @@ std::vector<std::string> gc_top_folders_with_games(const std::string& device,
     return out;
 }
 
-void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, CisoFinds* ciso) {
+void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)() = nullptr) {
     const u64 started = gettime();
     unsigned opened = 0;
     SkippedGcFiles skipped;
     std::vector<ImageGame> found;
     std::vector<std::string> walked = {device + ":/games", device + ":/wbfs"};
-    scan_gc_directory(device + ":/games", true, true, out, found, skipped, ciso, opened);
-    scan_gc_directory(device + ":/wbfs", true, false, out, found, skipped, ciso, opened);
+    scan_gc_directory(device + ":/games", true, true, out, found, skipped, ciso, opened, stop);
+    scan_gc_directory(device + ":/wbfs", true, false, out, found, skipped, ciso, opened, stop);
     for (const std::string& folder : game_folders_on(Settings(), device)) {
+        if (stop && stop()) return;
         const std::string directory = device + ":" + folder;
         if (gc_folder_walked(walked, directory)) continue;
         walked.push_back(directory);
-        scan_gc_directory(directory, true, false, out, found, skipped, ciso, opened);
+        scan_gc_directory(directory, true, false, out, found, skipped, ciso, opened, stop);
     }
-    for (const std::string& directory : gc_top_folders_with_games(device, walked)) {
+    if (stop && stop()) return;
+    for (const std::string& directory : gc_top_folders_with_games(device, walked, stop)) {
+        if (stop && stop()) return;
         logf("%s scan: %s holds GameCube game folders (<game>/game.iso), so it is looked in as games is\n",
              device == "sd" ? "SD" : "USB", directory.c_str());
         walked.push_back(directory);
-        scan_gc_directory(directory, true, true, out, found, skipped, ciso, opened);
+        scan_gc_directory(directory, true, true, out, found, skipped, ciso, opened, stop);
     }
+    if (stop && stop()) return;
     skipped.finish(device == "sd" ? "SD" : "USB");
     append_gc_images(found, out, walked);
     const unsigned elapsed_ms = static_cast<unsigned>(ticks_to_millisecs(gettime() - started));
@@ -909,11 +915,12 @@ void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso) {
     ScanGcPatches(out);
 }
 
-void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso) {
+void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)()) {
     for (const std::string& root : usb_volume_roots()) {
-        scan_gc_images(root.substr(0, root.size() - 2), out, ciso);
+        if (stop && stop()) return;
+        scan_gc_images(root.substr(0, root.size() - 2), out, ciso, stop);
     }
-    ScanGcPatches(out);
+    if (!stop || !stop()) ScanGcPatches(out, stop);
 }
 
 namespace {

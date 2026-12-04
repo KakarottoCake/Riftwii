@@ -80,6 +80,11 @@ Dolphin after SECS. Dolphin log lands in
   runs. The staged Spectral copy carries that one attribute delta
   from the reviewed file; it is on record in the v0.3.8 notes.
 - No `autorun.txt` means the GUI menu (used for layout shots).
+- On a test build with no `autorun.txt`, put an empty `riftwii/test_slow_usb_scan`
+  file on the test SD card to hold the USB library scan open for eight
+  seconds after the SD list arrives. Enter an SD game's page during that
+  window. Play skips the simulated wait, but still checks for mods. The
+  release build ignores this marker.
 
 ## Logs and screenshots
 

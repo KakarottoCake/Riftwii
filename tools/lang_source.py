@@ -86,6 +86,21 @@ T = {
         "{1}は、RiftWiiがドライブを読み終わると開きます。",
         "{1} abre quando o RiftWii terminar de ler as unidades.",
         "{1} si aprirà quando RiftWii avrà finito di leggere le unità."),
+    "{1} opens once RiftWii has finished reading the SD card.": (
+        "{1} se abrirá cuando RiftWii termine de leer la tarjeta SD.",
+        "{1}は、RiftWiiがSDカードを読み終わると開きます。",
+        "{1} abre quando o RiftWii terminar de ler o cartão SD.",
+        "{1} si aprirà quando RiftWii avrà finito di leggere la scheda SD."),
+    "Mod settings open after the scan. Play checks for mods and skips the rest of the game list.": (
+        "Los ajustes de mods se abren al terminar la lectura. Jugar busca mods y omite el resto de la lista de juegos.",
+        "MOD設定は読み込み後に開けます。プレイを選ぶとMODを確認し、残りのゲーム一覧の読み込みを省きます。",
+        "As opções de mods abrem após a leitura. Jogar procura mods e pula o resto da lista de jogos.",
+        "Le impostazioni delle mod si aprono a lettura conclusa. Gioca cerca le mod e salta il resto dell'elenco dei giochi."),
+    "Checking for mods before play...": (
+        "Buscando mods antes de jugar...",
+        "プレイ前にMODを確認しています...",
+        "Procurando mods antes de jogar...",
+        "Ricerca delle mod prima di giocare..."),
     "RiftWii is still reading the drives.": (
         "RiftWii todavía está leyendo las unidades.",
         "RiftWiiはまだドライブを読み込んでいます。",
@@ -2557,6 +2572,12 @@ KO = {
         "USB 드라이브를 읽는 중... (용량이 큰 드라이브는 시간이 다소 걸릴 수 있음)",
     "{1} opens once RiftWii has finished reading the drives.":
         "RiftWii가 드라이브를 다 읽으면 {1}이(가) 열립니다.",
+    "{1} opens once RiftWii has finished reading the SD card.":
+        "RiftWii가 SD 카드를 다 읽으면 {1}이(가) 열립니다.",
+    "Mod settings open after the scan. Play checks for mods and skips the rest of the game list.":
+        "검색이 끝나면 모드 설정이 열립니다. 플레이를 누르면 모드를 확인하고 나머지 게임 목록 읽기를 건너뜁니다.",
+    "Checking for mods before play...":
+        "플레이 전에 모드를 확인하는 중...",
     "RiftWii is still reading the drives.":
         "RiftWii가 아직 드라이브를 읽는 중입니다.",
     "Go back to Home and open this again once your games are shown.":
@@ -4469,6 +4490,12 @@ FR = {
         "Lecture du stockage USB... (un grand stockage peut prendre un moment)",
     "{1} opens once RiftWii has finished reading the drives.":
         "{1} s'ouvrira une fois que RiftWii aura fini de lire les stockages.",
+    "{1} opens once RiftWii has finished reading the SD card.":
+        "{1} s'ouvrira une fois que RiftWii aura fini de lire la carte SD.",
+    "Mod settings open after the scan. Play checks for mods and skips the rest of the game list.":
+        "Les réglages des mods s'ouvrent après la lecture. Jouer recherche les mods et passe le reste de la liste des jeux.",
+    "Checking for mods before play...":
+        "Recherche de mods avant de jouer...",
     "RiftWii is still reading the drives.":
         "RiftWii est encore en train de lire les stockages.",
     "Go back to Home and open this again once your games are shown.":

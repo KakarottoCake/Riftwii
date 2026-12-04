@@ -995,7 +995,9 @@ void log_folder_without_image(ImageDevice device, const std::string& path, const
 // pulled. Missing or unreadable directories are skipped silently, as
 // opendir-NULL was before. Names come back sorted, without "." and ".."
 // (which the old listing descended into, adding top-level images twice).
-void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& dir, bool nested, UsbImageFormat fmt, ImageCatalog& c, std::string& failure) {
+void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& dir,
+              bool nested, UsbImageFormat fmt, ImageCatalog& c, std::string& failure, bool (*stop)() = nullptr) {
+    if (stop && stop()) return;
     // dir like "usb:/wbfs": the part after the device prefix addresses the volume.
     const std::string sub = dir.substr(prefix.size() - 1);
     std::vector<VolumeEntry> entries;
@@ -1015,6 +1017,7 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
     siblings.reserve(entries.size());
     for (const VolumeEntry& e : entries) siblings.push_back(e.name);
     for (const VolumeEntry& e : entries) {
+        if (stop && stop()) return;
         if (c.games.size() >= kMaxGames) return;
         std::string path;
         if (!join(dir, e.name, path)) continue;
@@ -1035,6 +1038,7 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
             const UsbImageFormat inner = fmt == UsbImageFormat::Rvz ? fmt : UsbImageFormat::Wbfs;
             bool found_image = false;
             for (const std::string& x : subnames) {
+                if (stop && stop()) return;
                 if (c.games.size() >= kMaxGames) return;
                 std::string p;
                 UsbImageFormat f;
@@ -1060,11 +1064,12 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
 // image file. Slots that are not Wii discs (a loader's own settings entry)
 // are logged and left out.
 void scan_wbfs(const WbfsPartition& partition, const std::string& prefix,
-               ImageCatalog& c, std::string& failure) {
+               ImageCatalog& c, std::string& failure, bool (*stop)()) {
     std::vector<WbfsDisc> discs;
     std::vector<std::string> skipped;
     std::string error;
-    if (!list_wbfs_discs(&usb_read, partition, discs, skipped, error)) {
+    if (!list_wbfs_discs(&usb_read, partition, discs, skipped, error, stop)) {
+        if (stop && stop()) return;
         logf("USB scan: %s\n", error.c_str());
         failure = error;
         return;
@@ -1087,15 +1092,16 @@ void scan_wbfs(const WbfsPartition& partition, const std::string& prefix,
 // The folders settings.txt adds (game_folders), each with its own
 // subfolders one level down, any image kind.
 void scan_own_folders(const ImageVolume& volume, const std::string& device, ImageDevice kind, ImageCatalog& c,
-                      std::string& failure) {
+                      std::string& failure, bool (*stop)() = nullptr) {
     // The paths listed so far (path_fold_case): a folder inside wbfs or
     // another listed one finds some games a second time, and the same file
     // (case ignored) is listed once.
     std::set<std::string> listed;
     for (const ImageGame& game : c.games) listed.insert(path_fold_case(game.path));
     for (const std::string& folder : game_folders_on(Settings(), device)) {
+        if (stop && stop()) return;
         const std::size_t before = c.games.size();
-        scan_dir(volume, device + ":/", kind, device + ":" + folder, true, UsbImageFormat::Rvz, c, failure);
+        scan_dir(volume, device + ":/", kind, device + ":" + folder, true, UsbImageFormat::Rvz, c, failure, stop);
         for (std::size_t i = before; i < c.games.size();) {
             if (listed.insert(path_fold_case(c.games[i].path)).second) ++i;
             else c.games.erase(c.games.begin() + static_cast<std::ptrdiff_t>(i));
@@ -2347,7 +2353,7 @@ bool mount_usb_files(std::string& error) {
     return ensure_usb(error);
 }
 
-bool scan_usb_games(ImageCatalog& out, std::string& error) {
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)()) {
     out = ImageCatalog{};
     out.device = ImageDevice::Usb;
     // A rescan must retry partitions that failed earlier, including after
@@ -2362,6 +2368,7 @@ bool scan_usb_games(ImageCatalog& out, std::string& error) {
     // Home and USB scan details still name them.
     out.partition_failures = g_usb_partition_failures;
     if (!mounted) return false;
+    if (defer_listing && defer_listing()) return true;
     if (g_usb_raw_disc) {
         out.games.push_back(g_usb_disc_game);
         apply_titles(out);
@@ -2376,22 +2383,26 @@ bool scan_usb_games(ImageCatalog& out, std::string& error) {
     }
     std::string failure;
     for (const WbfsPartition& partition : g_usb_wbfs) {
+        if (defer_listing && defer_listing()) return true;
         const bool legacy = g_usb_volumes.empty() && &partition == &g_usb_wbfs.front();
         const std::string prefix = legacy ? "usb:/" : "usb" + std::to_string(partition.partition) + ":/";
-        scan_wbfs(partition, prefix, out, failure);
+        scan_wbfs(partition, prefix, out, failure, defer_listing);
     }
     if (!g_usb_volumes.empty()) {
         for (const std::string& prefix : usb_volume_roots()) {
+            if (defer_listing && defer_listing()) return true;
             const ImageVolume* volume = find_image_volume(g_usb_volumes, prefix);
             const std::size_t before = out.games.size();
-            scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "wbfs", true, UsbImageFormat::Wbfs, out, failure);
-            scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "games", false, UsbImageFormat::Iso, out, failure);
-            scan_own_folders(*volume, prefix.substr(0, prefix.size() - 2), ImageDevice::Usb, out, failure);
+            scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "wbfs", true, UsbImageFormat::Wbfs, out, failure, defer_listing);
+            scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "games", false, UsbImageFormat::Iso, out, failure, defer_listing);
+            scan_own_folders(*volume, prefix.substr(0, prefix.size() - 2), ImageDevice::Usb, out, failure, defer_listing);
             logf("USB: read %s and found %u Wii image(s).\n", prefix.c_str(),
                  static_cast<unsigned>(out.games.size() - before));
         }
-        ScanUsbGcImages(out.games, &out.ciso);
+        if (defer_listing && defer_listing()) return true;
+        ScanUsbGcImages(out.games, &out.ciso, defer_listing);
     }
+    if (defer_listing && defer_listing()) return true;
     apply_titles(out);
     const std::string empty_drive = g_usb_volumes.empty() ? std::string("No Wii games on the WBFS drive") : std::string("No valid Wii images in wbfs or games on the USB partitions");
     const std::string unreadable = (g_usb_volumes.empty() ? "Cannot read the WBFS drive: " : "No valid USB images: ") + failure;

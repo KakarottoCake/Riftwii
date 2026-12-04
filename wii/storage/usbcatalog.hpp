@@ -85,7 +85,8 @@ using UsbCatalog = ImageCatalog;
 // or lists the slots of a drive formatted as WBFS.
 // Entries that cannot be proven to be Wii images are skipped with their first
 // failure retained in status. The USB volume must expose 512-byte sectors.
-bool scan_usb_games(UsbCatalog& out, std::string& error);
+// Mounts USB even if Home defers the game listing to start an SD game.
+bool scan_usb_games(UsbCatalog& out, std::string& error, bool (*defer_listing)() = nullptr);
 // Waits up to `seconds` for USB to list a drive. A launch started at once
 // by another loader (a WiiFlow plugin) looks before the drive it just let
 // go of is listed again under the new IOS; the menu reads drives later.

@@ -15,6 +15,8 @@ static int g_failures = 0;
 #define EXPECT_EQ(a, b) EXPECT_TRUE((a) == (b))
 
 using riftwii::RememberedGame;
+using riftwii::RememberedHome;
+using riftwii::RememberedWad;
 using Games = std::vector<RememberedGame>;
 
 static RememberedGame Game(bool usb, const std::string& id, const std::string& name, const std::string& path) {
@@ -58,18 +60,19 @@ static Games Library() {
 
 static void TestRoundTrip() {
     const Games games = Library();
-    const std::string text = riftwii::serialize_home_list(games);
-    Games read;
-    EXPECT_TRUE(riftwii::parse_home_list(text, read));
+    const std::string text = riftwii::serialize_home_list({games, {}});
+    RememberedHome home;
+    const Games& read = home.games;
+    EXPECT_TRUE(riftwii::parse_home_list(text, home));
     EXPECT_EQ(read.size(), games.size());
     for (std::size_t i = 0; i < games.size() && i < read.size(); ++i) EXPECT_TRUE(Same(games[i], read[i]));
     // Written again, the same file: Home writes the card only when the
     // games changed.
-    EXPECT_EQ(riftwii::serialize_home_list(read), text);
+    EXPECT_EQ(riftwii::serialize_home_list(home), text);
 
     // No games: still a whole file, and it reads as none.
     const std::string empty = riftwii::serialize_home_list({});
-    EXPECT_TRUE(riftwii::parse_home_list(empty, read));
+    EXPECT_TRUE(riftwii::parse_home_list(empty, home));
     EXPECT_TRUE(read.empty());
 
     // Windows line ends (the file opened and saved on a computer).
@@ -78,7 +81,7 @@ static void TestRoundTrip() {
         if (c == '\n') crlf += '\r';
         crlf += c;
     }
-    EXPECT_TRUE(riftwii::parse_home_list(crlf, read));
+    EXPECT_TRUE(riftwii::parse_home_list(crlf, home));
     EXPECT_EQ(read.size(), games.size());
 }
 
@@ -106,9 +109,9 @@ static void TestGamesLeftOut() {
     for (std::size_t i = good; i < games.size(); ++i) EXPECT_FALSE(riftwii::remembered_game_valid(games[i]));
     for (std::size_t i = 0; i < good; ++i) EXPECT_TRUE(riftwii::remembered_game_valid(games[i]));
 
-    Games read;
-    EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(games), read));
-    EXPECT_EQ(read.size(), good);
+    RememberedHome read;
+    EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list({games, {}}), read));
+    EXPECT_EQ(read.games.size(), good);
 }
 
 static std::string Lines(const std::vector<std::string>& lines) {
@@ -121,9 +124,11 @@ static const char* const kGameLine = "usb\tRMCE01\t0\tm\tMario Kart Wii\tusb:/wb
 
 // A file that is not whole, or not as RiftWii writes it, gives no games.
 static void TestRefusedFiles() {
-    Games read = Library();
-    EXPECT_TRUE(riftwii::parse_home_list(Lines({"homelist 1", kGameLine, "end 1"}), read));
+    RememberedHome home;
+    const Games& read = home.games;
+    EXPECT_TRUE(riftwii::parse_home_list(Lines({"homelist 1", kGameLine, "end 1"}), home));
     EXPECT_EQ(read.size(), std::size_t(1));
+    EXPECT_TRUE(home.wads.empty());
     EXPECT_TRUE(read.size() == 1 && read[0].usb && read[0].has_mods && !read[0].gamecube && read[0].id == "RMCE01");
 
     const std::vector<std::vector<std::string>> refused = {
@@ -135,7 +140,7 @@ static void TestRefusedFiles() {
         {"homelist 1", kGameLine, "end 01"},
         {"homelist 1", kGameLine, "end 1", kGameLine},          // games after the count
         {"homelist 1", kGameLine, "end 1", "end 1"},
-        {"homelist 2", kGameLine, "end 1"},                     // another version's file
+        {"homelist 3", kGameLine, "end 1"},                     // another version's file
         {kGameLine, "end 1"},                                   // no first line
         {"homelist 1", "usb\tRMCE01\t0\tm\tMario Kart Wii\tusb:/wbfs/RMCE01.wbfs", "end 1"},        // six fields
         {"homelist 1", std::string(kGameLine) + "\textra", "end 1"},                                 // eight
@@ -152,8 +157,8 @@ static void TestRefusedFiles() {
         {"homelist 1", "some other text", "end 0"},
     };
     for (std::size_t i = 0; i < refused.size(); ++i) {
-        read = Library();
-        const bool parsed = riftwii::parse_home_list(Lines(refused[i]), read);
+        home.games = Library();
+        const bool parsed = riftwii::parse_home_list(Lines(refused[i]), home);
         if (parsed || !read.empty()) {
             std::cerr << "FAILED: refused file " << i << " was read" << std::endl;
             g_failures++;
@@ -162,7 +167,7 @@ static void TestRefusedFiles() {
 
     // Comments and blank lines are passed over, wherever they are.
     EXPECT_TRUE(riftwii::parse_home_list(Lines({"# a comment", "", "homelist 1", "# another", kGameLine, "", "end 1", ""}),
-                                         read));
+                                         home));
     EXPECT_EQ(read.size(), std::size_t(1));
 }
 
@@ -173,9 +178,10 @@ static void TestLimits() {
         games.push_back(Game(i % 2 == 0, "RMCE01", "Game " + std::to_string(i),
                              (i % 2 == 0 ? "usb:/wbfs/" : "sd:/wbfs/") + std::to_string(i) + ".wbfs"));
     }
-    const std::string text = riftwii::serialize_home_list(games);
-    Games read;
-    EXPECT_TRUE(riftwii::parse_home_list(text, read));
+    const std::string text = riftwii::serialize_home_list({games, {}});
+    RememberedHome home;
+    const Games& read = home.games;
+    EXPECT_TRUE(riftwii::parse_home_list(text, home));
     EXPECT_EQ(read.size(), riftwii::kHomeListMaxGames);
     EXPECT_TRUE(text.size() <= riftwii::kHomeListMaxBytes);
 
@@ -183,14 +189,14 @@ static void TestLimits() {
     std::string over = "homelist 1\n";
     for (std::size_t i = 0; i <= riftwii::kHomeListMaxGames; ++i) over += std::string(kGameLine) + "\n";
     over += "end " + std::to_string(riftwii::kHomeListMaxGames + 1) + "\n";
-    EXPECT_FALSE(riftwii::parse_home_list(over, read));
+    EXPECT_FALSE(riftwii::parse_home_list(over, home));
     EXPECT_TRUE(read.empty());
 
     // A file larger than the most bytes is not looked at.
     std::string huge = "homelist 1\n";
     huge += "# " + std::string(riftwii::kHomeListMaxBytes, 'x') + "\n";
     huge += "end 0\n";
-    EXPECT_FALSE(riftwii::parse_home_list(huge, read));
+    EXPECT_FALSE(riftwii::parse_home_list(huge, home));
 }
 
 // Long names and paths: the file stops short of the byte limit rather than
@@ -202,12 +208,63 @@ static void TestByteLimit() {
                              "sd:/wbfs/" + std::string(900, 'p') + std::to_string(i) + ".wbfs"));
         games.back().name.resize(riftwii::kHomeListMaxName);
     }
-    const std::string text = riftwii::serialize_home_list(games);
+    const std::string text = riftwii::serialize_home_list({games, {}});
     EXPECT_TRUE(text.size() <= riftwii::kHomeListMaxBytes);
-    Games read;
-    EXPECT_TRUE(riftwii::parse_home_list(text, read));
+    RememberedHome home;
+    const Games& read = home.games;
+    EXPECT_TRUE(riftwii::parse_home_list(text, home));
     EXPECT_TRUE(!read.empty() && read.size() < games.size());
     for (std::size_t i = 0; i < read.size(); ++i) EXPECT_TRUE(Same(read[i], games[i]));
+}
+
+static void TestWads() {
+    const RememberedWad wad{0x0001000157424d45ULL, "WBME01", "A WiiWare game"};
+    const std::string line = "wad\t0001000157424d45\tWBME01\tA WiiWare game";
+    RememberedHome mixed{Library(), {wad}};
+    const std::string text = riftwii::serialize_home_list(mixed);
+    RememberedHome read;
+    EXPECT_TRUE(riftwii::parse_home_list(text, read));
+    EXPECT_EQ(read.games.size(), mixed.games.size());
+    EXPECT_EQ(read.wads.size(), std::size_t(1));
+    if (!read.wads.empty()) {
+        EXPECT_EQ(read.wads.front().title_id, wad.title_id);
+        EXPECT_EQ(read.wads.front().game_id, wad.game_id);
+        EXPECT_EQ(read.wads.front().name, wad.name);
+    }
+    EXPECT_EQ(riftwii::serialize_home_list(read), text);
+    EXPECT_TRUE(riftwii::parse_home_list(Lines({"homelist 2", line, "end 1"}), read));
+    EXPECT_TRUE(read.games.empty() && read.wads.size() == 1);
+    EXPECT_FALSE(riftwii::parse_home_list(Lines({"homelist 1", line, "end 1"}), read));
+    EXPECT_TRUE(read.games.empty() && read.wads.empty());
+    EXPECT_FALSE(riftwii::parse_home_list(Lines({"homelist 2", kGameLine, line, "end 1"}), read));
+
+    const std::vector<std::string> invalid = {
+        "wad\t0001000157424d4g\tWBME01\tBad hex",
+        "wad\t1000157424d45\tWBME01\tShort title ID",
+        "wad\t0001000257424d45\tWBME01\tNot a game channel",
+        "wad\t0001000157424d45\tWBMP01\tWrong game code",
+        "wad\t0001000157424d45\tWBME/1\tUnsafe identifier",
+        "wad\t0001000157424d45\tWBME01\t",
+        "wad\t0001000157424d45\tWBME01\tExtra\tfield",
+        "wad\t0001000157424d45\tWBME01\tControl\x01",
+        "wad\t0001000157424d45\tWBME01\t" + std::string(riftwii::kHomeListMaxName + 1, 'x'),
+    };
+    for (const std::string& bad : invalid) {
+        read = mixed;
+        EXPECT_FALSE(riftwii::parse_home_list(Lines({"homelist 2", kGameLine, bad, "end 2"}), read));
+        EXPECT_TRUE(read.games.empty() && read.wads.empty());
+    }
+
+    mixed.wads.push_back({wad.title_id, wad.game_id, "Tab\tin a name"});
+    EXPECT_EQ(riftwii::serialize_home_list(mixed), text);
+    mixed.wads.assign(riftwii::kHomeListMaxWads + 1, wad);
+    EXPECT_TRUE(riftwii::parse_home_list(riftwii::serialize_home_list(mixed), read));
+    EXPECT_EQ(read.wads.size(), riftwii::kHomeListMaxWads);
+    std::vector<std::string> over(riftwii::kHomeListMaxWads + 1, line);
+    over.insert(over.begin(), "homelist 2");
+    over.push_back("end " + std::to_string(riftwii::kHomeListMaxWads + 1));
+    EXPECT_FALSE(riftwii::parse_home_list(Lines(over), read));
+    EXPECT_TRUE(read.games.empty() && read.wads.empty());
 }
 
 int main() {
@@ -216,6 +273,7 @@ int main() {
     TestGamesLeftOut();
     TestRefusedFiles();
     TestLimits();
+    TestWads();
     if (g_failures == 0) {
         std::cout << "ALL HOME LIST TESTS PASSED" << std::endl;
         return 0;

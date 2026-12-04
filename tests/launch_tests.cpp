@@ -948,6 +948,35 @@ static void test_riivolution_config() {
     if (!merged.options.empty()) EXPECT_EQ(merged.options[0].second, 3u);
 }
 
+static void test_save_keeps_unavailable_packs() {
+    const riftwii::DiscIdentity disc{"RMCE01", 0, 0};
+    riftwii::LaunchModel before;
+    before.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    before.add("drive.xml @ USB", "usb:/riivolution/drive.xml", kModSimple, &disc);
+    EXPECT_TRUE(before.set_enabled(0, true));
+    EXPECT_TRUE(before.set_enabled(1, true));
+    before.game.cheats = true;
+    const std::string both = before.save();
+
+    riftwii::LaunchModel card_only;
+    card_only.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    card_only.restore(both);
+    EXPECT_TRUE(card_only.set_enabled(0, false));
+    card_only.game.cheats = false;
+    const std::string saved = card_only.save(both);
+    EXPECT_EQ(card_only.save(saved), saved);
+    EXPECT_TRUE(card_only.selections().empty());
+
+    riftwii::LaunchModel reconnected;
+    reconnected.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    reconnected.add("drive.xml @ USB", "usb:/riivolution/drive.xml", kModSimple, &disc);
+    reconnected.restore(saved);
+    EXPECT_FALSE(reconnected.packages[0].enabled);
+    EXPECT_TRUE(reconnected.packages[1].enabled);
+    EXPECT_EQ(reconnected.packages[1].package.options[0].selected, before.packages[1].package.options[0].selected);
+    EXPECT_FALSE(reconnected.game.cheats);
+}
+
 static void test_cheat_sources() {
     riftwii::LaunchModel model;
     model.game.cheat_source = "sd:/codes/GMSE01.txt";
@@ -1011,6 +1040,7 @@ static void test_pack_gc_controllers() {
 }
 
 int main() {
+    test_save_keeps_unavailable_packs();
     test_cheat_sources();
     test_exclusive_pack_reenabled();
     test_riivolution_config();

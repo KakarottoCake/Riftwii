@@ -32,6 +32,7 @@ std::string g_status;
 DriveScanPart g_sd, g_usb;
 bool g_sdReady = false, g_usbReady = false;  // done and not taken yet
 bool g_done = true;
+bool g_prioritizePlay = false;
 // Only the menu thread requests and starts scans. Readers on other threads
 // use g_done under the lock, which is false while a request waits too.
 bool g_pending = false;
@@ -45,6 +46,21 @@ void SetStatus(const char* line) {
     Lock lock;
     g_status = line;
 }
+
+bool DeferLibraryListing() {
+    Lock lock;
+    return g_prioritizePlay;
+}
+
+#ifdef RIFTWII_TEST_BUILD
+void SlowLibraryForTest() {
+    struct stat marker {};
+    if (::stat("sd:/riftwii/test_slow_usb_scan", &marker) != 0) return;
+    // Reproduce a long but interruptible listing in Dolphin without USB passthrough.
+    logf("Home: simulating a slow USB library scan for this test.\n");
+    for (int tick = 0; tick < 160 && !DeferLibraryListing(); ++tick) usleep(50000);
+}
+#endif
 
 // The packs and code builds on the drives as they are mounted now (Home's
 // Mods view and the tiles' mod badges). `earlier`: the catalog read for the
@@ -76,16 +92,26 @@ void ReadSdCard(DriveScanPart& part) {
 
 void ReadUsbDrive(DriveScanPart& part, const PackageCatalog& card_packs) {
     SetStatus("Reading the USB drive... (a big drive takes a moment)");
-    part.ok = scan_usb_games(part.catalog, part.error);
+#ifdef RIFTWII_TEST_BUILD
+    SlowLibraryForTest();
+#endif
+    part.ok = scan_usb_games(part.catalog, part.error, DeferLibraryListing);
     // A custom pack folder may be on USB, including XMLs naming a network
     // server. Mount the drive before reading those server settings.
     part.network_note = RefreshNetworkPacks([](const char* line) { SetStatus(line); });
     if (!part.network_note.empty()) logf("%s\n", part.network_note.c_str());
-    part.unreadable_wads = list_wad_channels(true, part.channels);
+    if (!DeferLibraryListing()) part.unreadable_wads = list_wad_channels(true, part.channels, DeferLibraryListing);
     // Both drives are now available, including ROM folders on the other
     // drive from the emulator. Publish this only with the final scan part.
-    ScanEmulators(part.emulators);
+    if (!DeferLibraryListing()) ScanEmulators(part.emulators, DeferLibraryListing);
     mem::CheckHeap("after the USB scan");
+    part.library_deferred = DeferLibraryListing();
+    if (part.library_deferred) {
+        part.catalog = ImageCatalog{};
+        part.channels.clear();
+        part.emulators = EmulatorCatalog{};
+        logf("Home: the remaining library scan was deferred to get an SD game ready to play.\n");
+    }
     // After the USB scan: packs on the drive count too.
     part.packs = ReadPackIndex(part.package_catalog, &card_packs);
     mem::CheckHeap("after the pack index");
@@ -103,9 +129,8 @@ void* ScanMain(void*) {
     // The card's pack catalog stays here until the USB drive's part, which
     // lists every pack again and takes the card's from it instead of
     // reading and parsing them twice at every start. Home needs only the
-    // index (sd.packs) meanwhile: a game's page, which uses the catalog,
-    // opens once both parts are in, and reads the packs itself when it is
-    // handed a catalog that is not ready.
+    // index (sd.packs) meanwhile: its early game page does not load or
+    // change choices until the complete pack catalog is ready.
     PackageCatalog card_packs = std::move(sd.package_catalog);
     sd.package_catalog = PackageCatalog{};
     {
@@ -136,11 +161,18 @@ void RequestDriveScan() {
         g_sdReady = false;
         g_usbReady = false;
         g_done = false;
+        g_prioritizePlay = false;
         g_status = "Reading the SD card...";
     }
     g_pending = true;
     if (NetBackgroundBusy())
         logf("Home: waiting for a background download to finish before reading the drives again\n");
+}
+
+void PrioritizeDriveScanForPlay() {
+    if (g_lock == LWP_MUTEX_NULL) return;
+    Lock lock;
+    if (!g_done) g_prioritizePlay = true;
 }
 
 void StartDriveScan() {
