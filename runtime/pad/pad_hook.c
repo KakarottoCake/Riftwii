@@ -1907,6 +1907,9 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
      * with no number has its format left to the game (pad_classic_asks). */
     classic = pad_classic_asks(c, w, (uint32_t)chan);
 #endif
+    /* Only while the pad code reads the Classic Controllers, as every
+     * other Classic path checks (CodeRabbit on #670). */
+    if (!pad_classic_on(w)) classic = 0;
     /* Slot ownership notes the game's ask and says what WPAD gets
      * (rtslot_game_asks): no ask of RiftWii's goes out there while the
      * call is under way, and the format becomes the channel's only once
@@ -2091,13 +2094,17 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * player too) brings nothing, so its own report doesn't go back
          * (CodeRabbit); one that lost its place in that refresh brings
          * its report as it is, and the slots, told above it was empty,
-         * hear what the read found, so no stand-in takes the channel
+         * hear what the read found, so no stand-in takes the channel; one
+         * the refresh just hid is told to them as empty now, as
+         * pad_on_probe does, so the stand-in can answer on this read
          * (CodeRabbit on #670). */
         if (result > 0) {
             const int hidden_before = hidden;
             msr = interrupts_off();
             hidden = pad_classic_hidden(c, w, (uint32_t)chan);
-            if (hidden_before && !hidden) rtgcwii_kpad_read(w, (uint32_t)chan, result, err, now());
+            if (hidden_before != hidden)
+                rtgcwii_kpad_read(w, (uint32_t)chan, hidden ? 0 : result, hidden ? PAD_WPAD_NO_CONTROLLER : err,
+                                  now());
 #ifdef RT_PAD_FORM_GAMECUBE
             /* Not hidden (the HOME Menu by the controller off) but playing
              * in a port: its statuses as a bare Wii Remote's, so its input
