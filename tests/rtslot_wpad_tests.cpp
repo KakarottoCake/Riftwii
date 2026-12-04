@@ -275,6 +275,24 @@ void TestLaterDeviceFormat() {
     EXPECT_EQ(rtslot_game_bytes(&s, 0), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
 }
 
+// The game's call refused by WPAD (no Wii Remote) but given as done by the
+// stand-in: the game's reads are bounded by what it asked for, and what the
+// slot reports in stays as WPAD last took it (CodeRabbit on #670: a
+// Nunchuk's 50 bytes had stayed the bound after a bare Wii Remote's 42).
+void TestGameFormatShown() {
+    rtslot_wpad s = fresh();
+    (void)rtslot_game_asks(&s, 0, 4, 0);
+    rtslot_game_format_result(&s, 0, 4, 4, 0, 100);
+    EXPECT_EQ(rtslot_game_bytes(&s, 0), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
+    (void)rtslot_game_asks(&s, 0, 1, 0);
+    rtslot_game_format_result(&s, 0, 1, 1, RTSLOT_WPAD_NO_CONTROLLER, 200);
+    EXPECT_EQ(rtslot_game_bytes(&s, 0), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
+    rtslot_game_format_shown(&s, 0, 1);
+    EXPECT_EQ(rtslot_game_bytes(&s, 0), (std::uint32_t)RTSLOT_REPORT_CORE);
+    EXPECT_EQ(s.format[0], 4);
+    rtslot_game_format_shown(&s, 4, 1);  // no such slot: nothing
+}
+
 // The game's read: shown nothing, an empty slot's; no Classic Controller
 // and a format that isn't RiftWii's, a copy within the game's format's size
 // (RiftWii may ask for a Classic Controller's format before WPAD copies:
@@ -537,6 +555,7 @@ int main() {
     TestClassicGone();
     TestOvertakenAsk();
     TestKeepsRead();
+    TestGameFormatShown();
     if (g_failures) {
         std::cerr << g_failures << " rtslot_wpad check(s) failed" << std::endl;
         return 1;

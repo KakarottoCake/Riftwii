@@ -335,6 +335,14 @@ uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format,
 void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t game, uint32_t asked, int32_t result,
                                uint32_t now);
 
+/* The game's WPADSetDataFormat call on `slot` for `game` came back done
+ * though WPAD refused it (no Wii Remote: a stand-in plays there and
+ * takes it): what the slot reports in stays as WPAD last took it, and
+ * `game` is the game's own, bounding its reads (CodeRabbit on #670: a
+ * Nunchuk's 50 bytes kept as the bound after the game asked for a bare
+ * Wii Remote's 42). Call after rtslot_game_format_result. */
+void rtslot_game_format_shown(struct rtslot_wpad* s, uint32_t slot, uint32_t game);
+
 /* RiftWii's own ask of `ask` on `slot` (through WPADSetDataFormat's
  * original, not the hooked entry; rtslot_reconcile) came back `result`.
  * Taken: the slot reports in it, or, where a call of the game's started

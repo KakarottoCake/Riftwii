@@ -115,6 +115,11 @@ struct rtgcwii {
     uint32_t classic_kpad;
     uint32_t classic_kpad_at;
     uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
+    /* When the game's own KPAD read last read each channel (low bit set),
+     * 0: never; a Classic Controller playing in a port the game is shown
+     * its Wii Remote on is read by the pad code too once these stop
+     * (pad_classic_kpad_poll; CodeRabbit on #670). */
+    uint32_t classic_game_kpad[4];
     /* Each channel's data format, who set it and what the game asked for
      * (slot ownership's rules for slots RiftWii reads itself: rtslot.h). */
     struct rtslot_wpad classic_wpad;
