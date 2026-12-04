@@ -902,9 +902,16 @@ BaseChange base_change(std::uint32_t type, std::uint32_t first, std::uint32_t va
 // after its first), past the gotos that switch a code off on a Wii U
 // (switch_off_slot_b_codes): what one of those skips isn't codes (a C2's
 // instructions). Returns the offset it stopped at: the list's end code
-// when it got through, else a code it can't size or a goto past the end.
+// when it got through, else a code it can't size, a goto past the end,
+// or a skip-goto whose lines another goto or gosub may land among.
+//
+// The walk itself, given `entries`: the byte offsets a goto or gosub
+// elsewhere in the list may land on. A skip-goto whose lines one of them
+// lands among stops the walk there, as those lines then are codes that
+// may run (an if/else built from gotos), not a switched-off code's
+// instructions.
 template <typename Visit>
-std::size_t walk_codes(const ListView& gct, Visit visit) {
+std::size_t walk_listed_codes(const ListView& gct, Visit visit, const std::vector<std::size_t>& entries) {
     const std::size_t end = gct.size() - 8;
     std::size_t at = 8;
     while (at < end) {
@@ -931,13 +938,38 @@ std::size_t walk_codes(const ListView& gct, Visit visit) {
         if ((first & 0xFFFF8000u) == 0x66200000u && value == 0) {
             const std::size_t skipped = first & 0x7FFFu;
             if (skipped > lines_left) return at;
-            at += (1 + skipped) * 8;
+            const std::size_t after = at + (1 + skipped) * 8;
+            for (const std::size_t entry : entries) {
+                if (entry > at && entry < after) return at;
+            }
+            at = after;
             continue;
         }
         visit(at, first, value, type, extra);
         at += (1 + extra) * 8;
     }
     return end;
+}
+
+template <typename Visit>
+std::size_t walk_codes(const ListView& gct, Visit visit) {
+    // Where each goto (66) and gosub (68 to 6E) may land, from the line
+    // after it: the count as a signed 16-bit number, and as the handler
+    // reads it (codehandleronly.s masks the sign off, so a negative count
+    // goes far forward). A repeat (62) and a return (64) land on the line
+    // after a 60 or a gosub, which the walk visits anyway.
+    std::vector<std::size_t> entries;
+    const std::size_t end = gct.size() - 8;
+    walk_listed_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t, std::uint32_t type, std::size_t) {
+        if (type != 0x66 && (type < 0x68 || type > 0x6E)) return;
+        const std::int64_t next = static_cast<std::int64_t>(at) + 8;
+        const std::int64_t targets[] = {next + 8 * std::int64_t(static_cast<std::int16_t>(first & 0xFFFFu)),
+                                        next + 8 * std::int64_t(first & 0xFFFFu)};
+        for (const std::int64_t target : targets) {
+            if (target >= 8 && target < static_cast<std::int64_t>(end)) entries.push_back(static_cast<std::size_t>(target));
+        }
+    }, entries);
+    return walk_listed_codes(gct, visit, entries);
 }
 
 // Where, within one run, the handler may run lines again or out of the
