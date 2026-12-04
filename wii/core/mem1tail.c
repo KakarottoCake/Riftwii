@@ -4,6 +4,11 @@
  * reference nothing, as every library has been searched before it. */
 #include "mem1tail.h"
 
+/* Bounce buffers, after the scan stack (mem1tail.h); defined first, as GCC lays out
+ * this file's buffers in reverse. */
+__attribute__((aligned(32))) unsigned char riftwii_di_bounce[RIFTWII_BOUNCE_BYTES];
+__attribute__((aligned(32))) unsigned char riftwii_d2xsd_bounce[RIFTWII_BOUNCE_BYTES];
+
 /* The USB check's first sector (mem1tail.h), which needs nothing before
  * main either. */
 __attribute__((aligned(32))) unsigned char riftwii_usb_check_bounce[32 * 1024];
