@@ -476,14 +476,16 @@ void TakeRead() {
         // The player's own box read: its earlier failures, if any, are behind it.
         if (IsOwnKey(g_job.id)) g_ownRetry.erase(g_job.id);
     } else if (!forgotten) {
-        // Said once per box: the player's own is tried again a few times.
+        // Said once per box, not at each of the player's own box's retries
+        // (OwnReadFailed); a box dropped to be read again (ForgetBox,
+        // ForgetAllBoxes) may be said again, as its file may have changed.
         if (!g_job.why.empty() && g_readFailNoted.insert(g_job.id).second) {
-            // Until it is read again: the player's own box a little later
-            // (OwnReadFailed), a downloaded one after a new download or
-            // another SD card (ForgetBox, ForgetAllBoxes).
-            const std::string path = IsOwnKey(g_job.id) ? OwnBoxPath(g_job.own) : g_job.path;
-            logf("Shelf: the box of %s (%s) could not be read: %s. It shows as a plain case.\n", g_job.id.c_str(),
-                 path.c_str(), g_job.why.c_str());
+            // The player's own box falls back to the downloaded one, else
+            // the tile shows a plain case.
+            const bool own = IsOwnKey(g_job.id);
+            const std::string path = own ? OwnBoxPath(g_job.own) : g_job.path;
+            logf("Shelf: %s box of %s (%s) could not be read: %s. It is not used.\n", own ? "your own" : "the",
+                 own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), g_job.why.c_str());
         }
         g_index.erase(slot->id);
         slot->id.clear();
@@ -497,29 +499,32 @@ void TakeRead() {
 }
 
 
-// About two seconds: a box pushed out of the pool that was drawn this
-// recently was most likely still on the shelf, and will be read again.
-constexpr u32 kRecentFrames = 120;
 bool g_noRoomNoted = false;
-// The first few boxes a session pushes out or drops while they were still
-// on screen, logged so a problem report shows why boxes come and go
-// (issue #595); after that the log would only fill up.
-constexpr int kChurnLines = 3;
-int g_churnLines = 0;  // pushed out for another box (ClaimSlot)
-int g_dropLines = 0;   // dropped to be read again (ForgetBox)
+bool g_allDrawnNoted = false;
+// Since when every kept box has been on screen (0: a slot was free). A
+// scroll can fill them for a frame or two, as a box leaving was still drawn
+// in the last frame; only a full pool that lasts is worth a line.
+u32 g_allDrawnSince = 0;
+u32 g_allDrawnLast = 0;  // the last frame a slot was asked for and none was free
+constexpr u32 kAllDrawnFrames = 60;
+// The first few boxes a session drops while they are on screen, logged so a
+// problem report shows why boxes come and go (issue #595); after that the
+// log would only fill up.
+constexpr int kDropLines = 3;
+int g_dropLines = 0;
 
-// Whether `slot` holds a box that was drawn about now.
-bool DrawnRecently(const Slot& slot) { return slot.ready && slot.frame + kRecentFrames >= FrameTimer; }
+// Whether `slot` holds a box drawn in this frame or the last: on screen.
+bool OnScreen(const Slot& slot) { return !slot.id.empty() && slot.frame + 1 >= FrameTimer; }
 
-// A box on screen dropped to be read again (a new download of it, the
-// player's own picture changed, a mod tile matched to another entry): it
-// shows as a plain case meanwhile. `key` is the pool's name for it.
+// A box on screen dropped to be read again (ForgetBox: the menu was told
+// its picture may have changed): it shows as a plain case until it is
+// read. `key` is the pool's name for it.
 void NoteDropped(const Slot& slot, const std::string& key) {
-    if (!DrawnRecently(slot) || g_dropLines >= kChurnLines) return;
+    if (!slot.ready || !OnScreen(slot) || g_dropLines >= kDropLines) return;
     ++g_dropLines;
-    logf("Shelf: the box of %s, on screen, is read again (a new download of it, your own picture of it, or its "
-         "mod's GameTDB entry changed)\n",
-         key.c_str());
+    const bool own = IsOwnKey(key);
+    logf("Shelf: %s box of %s, on screen, is read again: its picture may have changed\n", own ? "your own" : "the",
+         own ? key.c_str() + 1 : key.c_str());
 }
 
 // A slot for `key`, about to be read: the one drawn longest ago, but never
@@ -530,10 +535,23 @@ void NoteDropped(const Slot& slot, const std::string& key) {
 Slot* ClaimSlot(const std::string& key) {
     Slot* victim = nullptr;
     for (Slot& s : g_slots) {
-        if (!s.id.empty() && s.frame + 1 >= FrameTimer) continue;
+        if (OnScreen(s)) continue;
         if (!victim || s.used < victim->used) victim = &s;
     }
-    if (!victim) return nullptr;
+    if (!victim) {
+        // Every box kept is on screen: this one stays a named spine.
+        // Counted over frames in a row: a gap starts it again.
+        if (g_allDrawnSince == 0 || FrameTimer - g_allDrawnLast > 1) g_allDrawnSince = FrameTimer | 1u;
+        g_allDrawnLast = FrameTimer;
+        if (!g_allDrawnNoted && FrameTimer - (g_allDrawnSince & ~1u) >= kAllDrawnFrames) {
+            g_allDrawnNoted = true;
+            logf("Shelf: all %d boxes kept in memory are on screen, so %s shows as a plain case; more boxes are drawn "
+                 "than are kept\n",
+                 kSlots, key.c_str());
+        }
+        return nullptr;
+    }
+    g_allDrawnSince = 0;
     if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
     if (!victim->data) {
         if (!g_noRoomNoted) {
@@ -545,16 +563,7 @@ Slot* ClaimSlot(const std::string& key) {
         }
         return nullptr;
     }
-    if (!victim->id.empty()) {
-        // A box the shelf showed a moment ago, read again later: it comes and goes.
-        if (DrawnRecently(*victim) && g_churnLines < kChurnLines) {
-            ++g_churnLines;
-            logf("Shelf: the box of %s, drawn %u frame(s) ago, makes room for %s's; more boxes are wanted than the "
-                 "%d kept in memory\n",
-                 victim->id.c_str(), static_cast<unsigned>(FrameTimer - victim->frame), key.c_str(), kSlots);
-        }
-        g_index.erase(victim->id);
-    }
+    if (!victim->id.empty()) g_index.erase(victim->id);
     victim->id = key;
     victim->ready = false;
     victim->used = ++g_clock;
@@ -755,6 +764,8 @@ void ForgetBox(const std::string& game_id) {
     g_absent.erase(own_key);
     g_ownRetry.erase(own_key);
     g_ownFound.erase(own_key);
+    g_readFailNoted.erase(game_id);
+    g_readFailNoted.erase(own_key);
     if (g_job.slot && g_job.id == own_key) ++g_forgets;
     const auto own = g_index.find(own_key);
     if (own != g_index.end()) {
@@ -779,6 +790,7 @@ void ForgetAllBoxes() {
     g_ownRetry.clear();
     g_ownFound.clear();
     g_tileReadFor.clear();
+    g_readFailNoted.clear();
     g_index.clear();
     for (Slot& s : g_slots) {
         s.id.clear();
