@@ -75,6 +75,11 @@ uint32_t rtdeliver_float_bits(int32_t numerator);
 /* Whether data format `format` has the camera's dots. */
 int rtdeliver_format_has_camera(uint32_t format);
 
+/* The raw report's size in data format `format`: a Nunchuk's part makes it
+ * RTDELIVER_WPAD_FS_BYTES, any other RTDELIVER_WPAD_CORE_BYTES (what
+ * rtdeliver_wpad writes). */
+uint32_t rtdeliver_wpad_bytes(uint32_t format);
+
 /* A Wii Remote's raw report into `out` from shape output `f`: buttons,
  * acceleration, and with `camera` the pointer as the two dots (none seen
  * while the pointer is hidden). `nunchuk`: a Wii Remote with a Nunchuk,

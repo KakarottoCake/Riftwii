@@ -221,10 +221,22 @@ void rtgcwii_read_by(struct rtgcwii* w, uint32_t now, int own);
  * for a game that reads WPAD itself: its form's buttons and acceleration
  * and, while the camera is on (KPAD's switch, `kpad_camera`, or a data
  * format with the camera that the game asked for), the pointer as the two
- * dots; exactly as long as the data format the game asked for (WPADRead
- * copies that format's size). Returns the bytes written, 0 (none) where the
+ * dots; exactly as long as `format`, the data format the game's buffer was
+ * sized for (WPADRead copies that format's size). The caller takes it
+ * (rtgcwii_read_format) before anything in the read can run the game's
+ * code: a connect or extension callback there may ask for a longer format,
+ * which counts from the next read. Returns the bytes written, 0 (none) where the
  * stand-in isn't on. In the Classic Controller form it writes nothing. */
-uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera);
+uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
+                             uint32_t format);
+
+/* The data format a game's WPADRead on `channel` is sized for, for
+ * rtgcwii_wpad_status: the one the stand-in has (w->format), or a shorter
+ * one the game is still asking for (its WPADSetDataFormat under way, as
+ * the Classic Controllers' slot state notes it: rtslot_game_asks). Taken
+ * as WPADRead starts, before WPAD's own read (pad_wread_format), with
+ * interrupts off. */
+uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel);
 
 /* KPADGetUnifiedWpadStatus's raw samples for the stand-in's channel, newest
  * first: `count` entries of `entry_bytes` (the raw report, then its data

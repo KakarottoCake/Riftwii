@@ -78,10 +78,16 @@ CAPS = {
     # Sizes with it (5 Dec): padc 40,736, padac 28,672 (above, under their
     # caps).
     "padw": 54 * KIB,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble
-    "padaw": 42 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec; 42,464 with rumble
-    "padsw": 54 * KIB,   # 51,296; 53,792 on 5 Dec; 54,880 with rumble
-    "padasw": 42 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec; 42,848 with rumble
-    "padpt": 54 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec; 54,816 with rumble
+    # padaw, padsw, padasw and padpt raised 1 KiB more on 5 Dec: a game's
+    # WPADRead report is the length its buffer was sized for, taken as the
+    # call starts (#658 step 4), which left them 224, 64, 96 and 128 bytes
+    # spare (padaw 42,784 of 43,008, padsw 55,232 of 55,296, padasw 43,168
+    # of 43,264, padpt 55,168 of 55,296), under the 256 the tight pad
+    # builds keep.
+    "padaw": 43 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec; 42,464 with rumble; 42,784 with step 4
+    "padsw": 55 * KIB,   # 51,296; 53,792 on 5 Dec; 54,880 with rumble; 55,232 with step 4
+    "padasw": 43 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec; 42,848 with rumble; 43,168 with step 4
+    "padpt": 55 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec; 54,816 with rumble; 55,168 with step 4
     # padapt raised 1 KiB more on 5 Dec: the adapter driver's rumble for a
     # controller that changes port left it 160 bytes spare (42,848 of
     # 43,008), under the 256 the tight pad builds keep.

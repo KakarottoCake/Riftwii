@@ -77,10 +77,15 @@ int rtdeliver_format_has_camera(uint32_t format) {
     return format == RTDELIVER_FMT_CORE_ACC_DPD || format == RTDELIVER_FMT_FS_ACC_DPD;
 }
 
+uint32_t rtdeliver_wpad_bytes(uint32_t format) {
+    return format >= RTDELIVER_FMT_FS_FIRST && format <= RTDELIVER_FMT_FS_ACC_DPD ? RTDELIVER_WPAD_FS_BYTES
+                                                                               : RTDELIVER_WPAD_CORE_BYTES;
+}
+
 uint32_t rtdeliver_wpad(const struct rtshape_out* f, uint32_t format, int camera, int nunchuk, uint8_t* out) {
-    uint32_t i, bytes = RTDELIVER_WPAD_CORE_BYTES;
+    const uint32_t bytes = rtdeliver_wpad_bytes(format);
+    uint32_t i;
     int32_t mid_x, mid_y;
-    if (format >= RTDELIVER_FMT_FS_FIRST && format <= RTDELIVER_FMT_FS_ACC_DPD) bytes = RTDELIVER_WPAD_FS_BYTES;
     for (i = 0; i < bytes; ++i) out[i] = 0;
     rtdeliver_put16(out, (int32_t)(f->hold & 0xFFFFu));
     rtdeliver_put_acc(out + 2, f->acc);
