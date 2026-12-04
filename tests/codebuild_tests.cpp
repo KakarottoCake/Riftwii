@@ -815,6 +815,20 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x56000010, 0x00000000, 0x04A00000, 0x00000001})).size(), 1u);
     EXPECT_EQ(into(gct({0x54000000, 0x00A00000, 0x5C000000, 0x00A00004})).size(), 0u);
     EXPECT_EQ(scan.unknown, 2u);
+    // 44 and 4C store the base or pointer as a word at the value past the
+    // base (Y or not); with a Gecko register added (Z) it can't be told.
+    EXPECT_EQ(into(gct({0x44000000, 0x00A00000})).size(), 1u);
+    EXPECT_EQ(into(gct({0x4C010000, 0x00A00000})).size(), 1u);
+    EXPECT_EQ(into(gct({0x44000000, 0x00004000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x4C000000, 0x00A00000})).size(), 0u);
+    EXPECT_EQ(into(gct({0x44001001, 0x00A00000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+
+    // In Project+, REX and PMEX: the base set to the list's own address
+    // (46), then stored at a Brawl module's address (44), which is the
+    // loader's memory before the game starts.
+    EXPECT_EQ(into(gct({0x46000010, 0x00000000, 0x44000000, 0x00AD8724})).size(), 1u);
 
     // Lines the handler may run again: a repeat that writes with a MEM2
     // base, then resets the base to MEM1 before going back. The write is

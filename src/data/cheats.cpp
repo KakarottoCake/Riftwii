@@ -1218,6 +1218,12 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             bytes = size * (((first >> 4) & 0xFFFu) + 1u);
             offset = value;
             absolute = (first & 0x00010000u) == 0;
+        } else if ((type == 0x44 || type == 0x4C) && (first & 0x00001000u) == 0) {
+            // The base (44) or the pointer (4C) stored as a word at the
+            // value past the base, with no Gecko register (Z) added
+            // (codehandleronly.s, _p2; it adds the base whatever Y says).
+            bytes = 4;
+            offset = value;
         } else if ((type == 0x8A || type == 0x8C) && (first & 0xFu) == 0xFu) {
             // A copy of YYYY bytes to the base (8C) or the value past it
             // (8A): M = 0xF means the base, not a register (_op56, _load_NM).
@@ -1227,8 +1233,8 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
                    type == 0x8A || type == 0x8C || type == 0xF4 ||
                    ((type == 0x86 || type == 0x88) && (first & 0x00010000u) != 0)) {
             // Through the pointer (po writes and F4's branch), its own instructions (C0),
-            // storing the base or pointer (44, 4C and their pointer forms
-            // 54, 5C), a copy to an address a register holds (8A, 8C), or
+            // storing the base or pointer past a register (44, 4C with Z) or
+            // the pointer (54, 5C), a copy to an address a register holds (8A, 8C), or
             // a register operation whose first value is the memory a
             // register points at (86 or 88 with its lowest Y bit: the
             // result goes back there).
