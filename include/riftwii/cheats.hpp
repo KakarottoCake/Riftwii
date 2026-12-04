@@ -194,7 +194,7 @@ struct KeptOutScan {
     std::size_t unknown = 0;         // codes that write where the list alone can't say
     bool more = false;               // more codes write into the range than the max_found returned
     std::size_t too_long = 0;        // codes that write into the range but are too long for one goto (not returned)
-    bool out_of_memory = false;      // no room to note the list's jumps: nothing was looked at, none returned
+    bool out_of_memory = false;      // no room to note the list's jumps or the codes found: none returned
 };
 
 // The codes in `gct` whose writes land anywhere from `keep_out_start` up
@@ -220,8 +220,8 @@ struct KeptOutScan {
 // base address the
 // list loads from memory; those are only counted in `scan->unknown`. The
 // walk stops at a code type it can't size, as switch_off_slot_b_codes does.
-// Its note of the list's jumps tries for its memory first (checkedalloc.hpp): with
-// no room for it, nothing is returned and `scan->out_of_memory` says so.
+// Its note of the list's jumps and its list of the codes found try for their memory
+// first (checkedalloc.hpp): with no room, nothing is returned and `scan->out_of_memory` says so.
 std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan = nullptr);
 // The same for the `size` bytes of a list at `gct`, read where they are

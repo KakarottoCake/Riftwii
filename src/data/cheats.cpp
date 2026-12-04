@@ -1158,7 +1158,8 @@ namespace {
 std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found) {
     std::vector<KeptOutCode> found;
-    bool more = false;  // found more than max_found
+    bool more = false;     // found more than max_found
+    bool no_room = false;  // no memory to note a found code: the scan says out_of_memory
     if (scan != nullptr) *scan = KeptOutScan{};
     if (!valid_list(gct)) {
         if (scan != nullptr) {
@@ -1346,18 +1347,26 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
         } else if (lands && !cannot_tell && found.size() == max_found) {
             more = true;
         } else if (lands && !cannot_tell) {
-            KeptOutCode code;
-            code.line = (at - 8) / 8 + 1;
-            code.lines = static_cast<std::uint32_t>(extra);
-            code.address = static_cast<std::uint32_t>(address);
-            found.push_back(code);
+            // Grown twofold up to max_found, its room tried first, so a
+            // full heap ends the scan with out_of_memory instead of
+            // stopping RiftWii.
+            if (found.size() == found.capacity() &&
+                !detail::reserve_quietly(found, std::min(max_found, found.empty() ? std::size_t{16} : 2 * found.size()))) {
+                no_room = true;
+            } else if (!no_room) {
+                KeptOutCode code;
+                code.line = (at - 8) / 8 + 1;
+                code.lines = static_cast<std::uint32_t>(extra);
+                code.address = static_cast<std::uint32_t>(address);
+                found.push_back(code);
+            }
         } else if (cannot_tell) {
             ++unknown;
         }
     });
-    if (revisits.out_of_memory || stopped == kWalkOutOfMemory) {
-        // No room for a walk's landings: nothing can be told, and the
-        // caller starts the codes with the game.
+    if (no_room || revisits.out_of_memory || stopped == kWalkOutOfMemory) {
+        // No room for a walk's landings or for the codes found: nothing
+        // can be told, and the caller starts the codes with the game.
         if (scan != nullptr) {
             scan->complete = false;
             scan->out_of_memory = true;
