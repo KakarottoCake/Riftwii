@@ -60,7 +60,7 @@ constexpr int kTitleSize = 15;       // names: the tile's two lines
 constexpr int kCoverTitleSize = 13;  // covers: a tile without a cover
 constexpr int kCaptionSize = 18;     // covers: the lit game's name
 constexpr int kCaptionY = 266;
-constexpr int kCaptionDescent = 6;   // below the caption's line: a g's or a y's tail
+constexpr int kCaptionBandHeight = 26;  // the 18-unit font's ascender and descender together
 constexpr int kShelfCaptionY = 276;  // under the shelf (wii/menu/gui_shelf.cpp)
 constexpr int kTextLeft = 11;
 constexpr int kCoverTextLeft = 6;
@@ -278,7 +278,7 @@ void DrawTinyLabel(GuiText* text, int x, int y) {
 
 }  // namespace
 
-GuiGameGrid::GuiGameGrid() {
+GuiGameGrid::GuiGameGrid(int homeBarTop) : homeBarTop(homeBarTop) {
     width = screenwidth;
     height = screenheight;
     selectable = true;
@@ -667,19 +667,25 @@ void GuiGameGrid::TurnPage(int delta) {
         std::swap(slots, leaving);
         for (Slot& s : leaving) s.scale = 1.0f;
         leavingPage = page;
-    } else if (carryFrom < 0) {
+    } else if (carryFrom < 0 && !skin::BarBump()) {
         // The old page slides out the other way inside the rows' band,
-        // while this one slides in (Draw).
+        // while this one slides in (Draw). A bump theme puts its clock and
+        // page labels above the bar in this band, so only slide in the new page there.
         f32 vx, vy, vw, vh;
         Menu_VisibleArea(&vx, &vy, &vw, &vh);
         const float top = static_cast<float>(TileY(0) - 16);
-        // Down past the lit game's name under the covers, all of it (an
-        // edge across it showed the old name's top over the new one's
-        // foot), its descenders included, and no further: 14 more took
-        // the top of Home's clock and the bar's line along in the picture,
-        // sliding over the ones that stay (a tester's video, Wave theme).
-        const float bottom = static_cast<float>(
-            std::max(TileY(kPerPage - 1) + Geo().tileH + 30, covers || channels ? CoverCaptionY() + kCaptionSize + kCaptionDescent : 0));
+        int bottom = std::min(TileY(kPerPage - 1) + Geo().tileH + 30, homeBarTop);
+        if (covers || channels) {
+            const int captionTop = CoverCaptionY();
+            const int captionBottom = captionTop + kCaptionBandHeight;
+            if (captionBottom < homeBarTop) {
+                bottom = std::max(bottom, captionBottom);
+            } else {
+                // Keep the whole name live when its descenders reach into the dip.
+                // Leave room for the font snapping to the nearest screen pixel.
+                bottom = std::min(bottom, captionTop - 1);
+            }
+        }
         // Across the tiles' columns only (their lit edge included): the
         // page arrows stay out, or the sliding picture took a copy of them
         // along (a tester saw a button's ghost).
@@ -687,9 +693,11 @@ void GuiGameGrid::TurnPage(int delta) {
         const float left = std::max({vx, static_cast<float>(g.left - 12), static_cast<float>(ArrowX(-1) + 44)});
         const float right = std::min({vx + vw, static_cast<float>(g.left + cols * g.tileW + (cols - 1) * g.gapX + 12),
                                       static_cast<float>(ArrowX(1))});  // the right arrow starts here
-        riftwii::wii::transition::Begin(delta > 0 ? riftwii::wii::transition::Kind::PageForward
-                                                  : riftwii::wii::transition::Kind::PageBack,
-                                        riftwii::wii::transition::Rect{left, top, right - left, bottom - top});
+        if (right > left && bottom > top) {
+            riftwii::wii::transition::Begin(delta > 0 ? riftwii::wii::transition::Kind::PageForward
+                                                      : riftwii::wii::transition::Kind::PageBack,
+                                            riftwii::wii::transition::Rect{left, top, right - left, bottom - top});
+        }
     }
     page = target;
     // Enter the new page at the facing column of the same row.
