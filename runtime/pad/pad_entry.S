@@ -458,14 +458,17 @@ pad_hook_info:
     blr
 
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-/* void WPADRead(chan, status), for a game that reads WPAD itself: the
- * original first, then pad_on_wpad_read(ctx, chan, status) puts the
- * stand-in's report there. On a channel a Classic Controller plays from,
+/* void WPADRead(chan, status), for a game that reads WPAD itself:
+ * pad_wread_format(ctx, chan) takes the format the game's buffer is sized
+ * for before anything else runs, then the original, then
+ * pad_on_wpad_read(ctx, chan, status, that format) puts the stand-in's
+ * report there. On a channel a Classic Controller plays from,
  * pad_classic_keeps_read(ctx, chan, status) has the original left out (its
  * report is larger than the one the game asked for, #658); elsewhere it
  * runs the original itself into RiftWii's buffer, within the game's
  * format's size (CodeRabbit on #670), except for a later device's format.
- * Frame: 8 chan, 12 status. */
+ * Frame: 8 chan, 12 status, 16 the format (this call's own, so reads on
+ * other channels or threads don't share it). */
     .globl pad_hook_wread
 pad_hook_wread:
     stwu 1, -0x20(1)
@@ -473,8 +476,14 @@ pad_hook_wread:
     stw 0, 0x24(1)
     stw 3, 0x08(1)
     stw 4, 0x0C(1)
-    mr 5, 4
     mr 4, 3
+    bl 24f
+24: mflr 3
+    addi 3, 3, pad_context_data - 24b
+    bl pad_wread_format
+    stw 3, 0x10(1)
+    lwz 4, 0x08(1)
+    lwz 5, 0x0C(1)
     bl 17f
 17: mflr 3
     addi 3, 3, pad_context_data - 17b
@@ -486,6 +495,7 @@ pad_hook_wread:
     bl pad_replay_wread
 18: lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
+    lwz 6, 0x10(1)
     bl 13f
 13: mflr 3
     addi 3, 3, pad_context_data - 13b

@@ -59,7 +59,8 @@ int32_t pad_info_first(struct rt_pad_context* c, int32_t chan);
 int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint32_t callback, int32_t result);
 uint32_t pad_on_kpad_enter(struct rt_pad_context* c);
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status);
+uint32_t pad_wread_format(struct rt_pad_context* c, int32_t chan);
+void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for);
 int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t format, int32_t result, uint32_t asked);
 #endif
 #if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \
@@ -2812,9 +2813,10 @@ int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint3
 /* WPADRead(chan, status), for a game that reads WPAD itself (Punch-Out!!'s
  * pad manager): on the stand-in's channel the report it copied (none: no
  * Wii Remote there) becomes the stand-in's (rtgcwii_wpad_status), with the
- * pads read first as at a KPAD read. The game reading it there has heard
- * of the stand-in (rtgcwii_heard). */
-void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
+ * pads read first as at a KPAD read, in `sized_for`, the format
+ * pad_wread_format took as the call started. The game reading it there has
+ * heard of the stand-in (rtgcwii_heard). */
+void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr;
     int camera = 0, real = 0;
@@ -2877,7 +2879,7 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
         interrupts_restore(msr);
         return;
     }
-    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera) != 0) {
+    if (rtgcwii_wpad_status(w, (uint32_t)chan, status, now(), camera, sized_for) != 0) {
         rtgcwii_heard(w, (uint32_t)chan);
         if (owner == RTSLOT_HOME) {
             /* Under the HOME Menu's stand-in, its buttons (HOME among
@@ -2893,6 +2895,26 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
         }
     }
     interrupts_restore(msr);
+}
+
+/* WPADRead(chan, status) is starting (WPAD's own runs next, then
+ * pad_on_wpad_read): the data format the game's buffer is sized for, taken
+ * before anything in the call can change it. That is the format the game
+ * has, or a shorter one it is still asking for (rtgcwii_read_format;
+ * CodeRabbit on #680). Taken any later, a format the game asks for meanwhile
+ * would count: from the poll in pad_on_wpad_read (the game's connect and
+ * extension callbacks, pad_gcwii_tell, in the PADRead it runs), or from
+ * another thread once WPAD's own read is back (CodeRabbit CLI), and asking
+ * for a Nunchuk format there put 50 bytes into a 42-byte buffer. A new
+ * format counts from the game's next read. The hook keeps the answer on its
+ * own stack, so reads on other channels or threads don't share it. */
+uint32_t pad_wread_format(struct rt_pad_context* c, int32_t chan) {
+    uint32_t msr, format;
+    if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return 0;
+    msr = interrupts_off();
+    format = rtgcwii_read_format((const struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan);
+    interrupts_restore(msr);
+    return format;
 }
 
 /* WPADSetDataFormat(chan, format): "no controller" (-1) on the stand-in's

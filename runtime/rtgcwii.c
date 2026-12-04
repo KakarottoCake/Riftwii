@@ -181,9 +181,26 @@ static uint32_t rtgcwii_report(struct rtgcwii* w, uint32_t channel, uint8_t* out
 #endif
 }
 
-uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera) {
-    /* WPADRead copies the format the game asked for: exactly that long. */
-    return rtgcwii_report(w, channel, out, now, kpad_camera, channel < RTGCWII_CHANNELS ? w->format[channel] : 0u);
+uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
+                             uint32_t format) {
+    /* WPADRead copies the format the game's buffer was sized for: exactly
+     * that long, whatever the game has asked for since. */
+    return rtgcwii_report(w, channel, out, now, kpad_camera, format);
+}
+
+uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel) {
+    uint32_t format, asking;
+    if (channel >= RTGCWII_CHANNELS || channel >= RTSLOT_SLOTS) return 0;
+    format = w->format[channel];
+    /* The game's WPADSetDataFormat calls under way, as rtslot_game_asks
+     * notes them (pad_on_format_ask, before WPAD's own runs): the game may
+     * have sized its buffer for the shortest of them already (CodeRabbit on
+     * #680). A later device's format (its size not known) leaves it. */
+    asking = w->classic_wpad.asking[channel];
+    if (w->classic_wpad.pending[channel] != 0 && asking <= RTSLOT_FORMAT_KNOWN_LAST &&
+        rtdeliver_wpad_bytes(asking) < rtdeliver_wpad_bytes(format))
+        format = asking;
+    return format;
 }
 
 uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t entry_bytes, uint32_t count,
@@ -248,12 +265,14 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
     (void)kpad_camera;
     return 0;
 }
-uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera) {
+uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
+                             uint32_t format) {
     (void)w;
     (void)channel;
     (void)out;
     (void)now;
     (void)kpad_camera;
+    (void)format;
     return 0;
 }
 #endif
