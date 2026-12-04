@@ -237,10 +237,10 @@ void DrawPicture(int index, const Affine& a, float alpha, const Rect* clip = nul
     GXTexObj tex;
     GX_InitTexObj(&tex, g_pic[index], static_cast<u16>(g_w), static_cast<u16>(g_h), GX_TF_RGBA8, GX_CLAMP, GX_CLAMP,
                   GX_FALSE);
-    // A page only moves sideways. Point sampling keeps its last row from
-    // blending with the first excluded row in the full-screen texture.
-    const u8 filter = clip ? GX_NEAR : GX_LINEAR;
-    GX_InitTexObjLOD(&tex, filter, filter, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    // Linear, so a sliding page moves smoothly between pixels. The page only
+    // moves sideways, so its rows still land on whole EFB rows, and the
+    // inward-rounded scissor above keeps the bar's rows out.
+    GX_InitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GX_LoadTexObj(&tex, GX_TEXMAP0);
     GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
     GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
