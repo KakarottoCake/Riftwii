@@ -296,30 +296,32 @@ std::uint32_t g_left_out_list = 0;
 LeftOutCode g_left_out[kMaxLeftOutCodes];
 std::size_t g_left_out_count = 0;
 
-// Plans the run before the game for the list just installed at `list`
-// (`gct`, after gameconfig.txt's pokes, which may land on it), saying in
-// boot.log what it leaves out.
-void plan_codes_left_out(std::uint32_t list, const std::vector<std::uint8_t>& gct) {
+// Plans the run before the game for the list of `size` bytes just
+// installed at `list`, saying in boot.log what it leaves out. It looks at
+// the list as installed, after gameconfig.txt's pokes, which may land on
+// it (a base or a string's length), so the plan follows what the handler
+// will read.
+void plan_codes_left_out(std::uint32_t list, std::size_t size) {
     g_left_out_list = list;
     g_left_out_count = 0;
-    if (gct.empty() || debug_off("prerunkeep")) return;
+    if (size == 0 || debug_off("prerunkeep")) return;
+    std::vector<std::uint8_t> installed;
+    if (!try_resize(installed, size)) {
+        logf("Codes: no memory to look through the code list, so its codes all run before the game as they are\n");
+        return;
+    }
+    std::memcpy(installed.data(), reinterpret_cast<const void*>(list), size);
     const std::size_t room = kMaxLeftOutCodes;
     KeptOutScan scan;
-    const std::vector<KeptOutCode> found = codes_writing_into(gct, kLoaderStart, kMem1End, &scan);
-    std::size_t changed = 0;  // a line a poke changed since: not what was looked at, so left as it is
+    const std::vector<KeptOutCode> found = codes_writing_into(installed, kLoaderStart, kMem1End, &scan);
     std::uint32_t first_address = 0;  // where the first code left out writes, for the log
     for (const KeptOutCode& code : found) {
-        const std::uint32_t at = list + 8 * static_cast<std::uint32_t>(code.line);
-        const std::uint32_t first = *reinterpret_cast<volatile const std::uint32_t*>(at);
-        const std::size_t offset = 8 * code.line;
-        const std::uint32_t scanned = (std::uint32_t(gct[offset]) << 24) | (std::uint32_t(gct[offset + 1]) << 16) |
-                                      (std::uint32_t(gct[offset + 2]) << 8) | gct[offset + 3];
-        if (first != scanned) {
-            ++changed;
-            continue;
-        }
         if (g_left_out_count == room || code.line > 0xFFFF) break;
         if (g_left_out_count == 0) first_address = code.address;
+        const std::size_t offset = 8 * code.line;
+        const std::uint32_t first = (std::uint32_t(installed[offset]) << 24) |
+                                    (std::uint32_t(installed[offset + 1]) << 16) |
+                                    (std::uint32_t(installed[offset + 2]) << 8) | installed[offset + 3];
         g_left_out[g_left_out_count++] =
             LeftOutCode{static_cast<std::uint16_t>(code.line), static_cast<std::uint16_t>(code.lines), first};
     }
@@ -329,12 +331,11 @@ void plan_codes_left_out(std::uint32_t list, const std::vector<std::uint8_t>& gc
              static_cast<unsigned>(g_left_out_count), static_cast<unsigned>(kLoaderStart),
              static_cast<unsigned>(first_address));
     }
-    const std::size_t over = found.size() - changed - g_left_out_count;
-    if (over != 0 || changed != 0) {
-        logf("Codes: %u more write there but run before the game as they are (%u past the %u this run can "
-             "leave out, %u changed by gameconfig.txt)\n",
-             static_cast<unsigned>(over + changed), static_cast<unsigned>(over),
-             static_cast<unsigned>(room), static_cast<unsigned>(changed));
+    const std::size_t over = found.size() - g_left_out_count;
+    if (over != 0) {
+        logf("Codes: %u more write there but run before the game as they are (past the %u this run can "
+             "leave out)\n",
+             static_cast<unsigned>(over), static_cast<unsigned>(room));
     }
     if (scan.unknown != 0) {
         logf("Codes: %u code(s) write through the game's pointers, a Gecko register or their own instructions, "
@@ -529,7 +530,7 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         ICInvalidateRange(reinterpret_cast<void*>(p.address & ~31u), 32);
         logf("  poke 0x%08x = 0x%08x\n", static_cast<unsigned>(p.address), static_cast<unsigned>(p.value));
     }
-    plan_codes_left_out(list, g_extras.cheat_gct);
+    plan_codes_left_out(list, gct.size());
     return true;
 }
 
@@ -584,12 +585,15 @@ void run_codes_before_game() {
         *reinterpret_cast<volatile std::uint32_t*>(at) = goto_over(g_left_out[i].lines);
     }
     reinterpret_cast<void (*)()>(kCodeHandlerEntry)();
-    // The codes' own first lines back. The handler reads the list
-    // through the data cache, so no flush is needed for it; the one below
-    // puts the list in memory with the rest.
+    // The codes' own first lines back, where the goto is still there: a
+    // line another code rewrote during the run keeps what that code wrote,
+    // as it would have without this. The handler reads the list through
+    // the data cache, so no flush is needed for it; the one below puts the
+    // list in memory with the rest.
     for (std::size_t i = 0; i < g_left_out_count; ++i) {
         const std::uint32_t at = g_left_out_list + 8u * g_left_out[i].line;
-        *reinterpret_cast<volatile std::uint32_t*>(at) = g_left_out[i].first;
+        volatile std::uint32_t* const word = reinterpret_cast<volatile std::uint32_t*>(at);
+        if (*word == goto_over(g_left_out[i].lines)) *word = g_left_out[i].first;
     }
     // Gecko's handler writes without flushing a cache. A code that
     // rewrites the game's instructions stayed in the data cache while the

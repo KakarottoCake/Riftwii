@@ -845,6 +845,123 @@ bool lines_after(std::uint32_t type, std::uint32_t value, std::size_t& extra) {
     return false;
 }
 
+// How a code changes the handler's base address: not at all, to `to`, or
+// to something the list alone can't tell. Gecko's 5x codes are its 4x
+// ones with the pointer in place of the base for the Y flag's addition
+// (codehandleronly.s, _ba_pointer): 50 loads the base as 40 does, 52 sets
+// it as 42 does, 56 sets it to the list's own address as 46 does.
+enum class BaseChange { None, Set, Unknown };
+
+BaseChange base_change(std::uint32_t type, std::uint32_t first, std::uint32_t value, std::uint32_t& to) {
+    const std::uint32_t family = (type >= 0x50 && type <= 0x5E) ? type - 0x10u : type;
+    if (family == 0x42 && (first & 0x00111000u) == 0) {
+        // The base set to the address in the list: no flag to add the base
+        // or pointer (Y, 0x00010000) or a Gecko register (Z, 0x00001000)
+        // to it, or to add the result to the base (T, 0x00100000).
+        to = value;
+        return BaseChange::Set;
+    }
+    if (family == 0x46) {
+        // The base set to an address in the code list itself, which is in
+        // MEM1: 0x80000000 as far as a write goes.
+        to = 0x80000000u;
+        return BaseChange::Set;
+    }
+    if (family == 0x40 || family == 0x42) return BaseChange::Unknown;  // loaded from memory, or added to
+    if ((type == 0xE0 || type == 0xE2) && (value >> 16) != 0) {
+        // The end of conditions with a nonzero top half resets the base.
+        to = value & 0xFFFF0000u;
+        return BaseChange::Set;
+    }
+    return BaseChange::None;
+}
+
+// Walks `gct` in the list's order, calling visit(at, first, value, type,
+// extra) for each code it can size (at its byte offset, with the lines
+// after its first), past the gotos that switch a code off on a Wii U
+// (switch_off_slot_b_codes): what one of those skips isn't codes (a C2's
+// instructions). Returns the offset it stopped at: the list's end code
+// when it got through, else a code it can't size or a goto past the end.
+template <typename Visit>
+std::size_t walk_codes(const std::vector<std::uint8_t>& gct, Visit visit) {
+    const std::size_t end = gct.size() - 8;
+    std::size_t at = 8;
+    while (at < end) {
+        const std::uint32_t first = get32(gct, at);
+        const std::uint32_t value = get32(gct, at + 4);
+        // Without the bit that adds 0x01000000 to the address.
+        const std::uint32_t type = gct[at] & 0xFEu;
+        std::size_t extra = 0;
+        const std::size_t lines_left = (end - at) / 8 - 1;
+        if (!lines_after(type, value, extra) || extra > lines_left) return at;
+        // A goto, always, forward over lines that never run.
+        if ((first & 0xFFFF8000u) == 0x66200000u && value == 0) {
+            const std::size_t skipped = first & 0x7FFFu;
+            if (skipped > lines_left) return at;
+            at += (1 + skipped) * 8;
+            continue;
+        }
+        visit(at, first, value, type, extra);
+        at += (1 + extra) * 8;
+    }
+    return end;
+}
+
+// Where, within one run, the handler may run lines again or out of the
+// list's order (codehandleronly.s, _repeat_goto), and what the base may
+// be there. Only a list with a code that goes back has such a stretch: a
+// repeat's execute (62), a return (64), a gosub (68 to 6E) or a goto or
+// gosub with a negative count. It starts at the first repeat or gosub, or
+// at the line a code going back lands on if that comes first; a return
+// with no repeat or gosub before it goes back to an address saved on an
+// earlier frame, so its stretch is the whole list. The lists of Project+
+// and REX have none: their gotos all go forward. Codes past a type the
+// walk can't size aren't looked at, as in the walk itself.
+struct Revisits {
+    std::size_t from = 0;             // its first byte; the list's end when there is none
+    std::vector<std::uint32_t> tops;  // the top bits of every base set in it
+    bool unknown = false;             // a base in it that the list can't tell
+};
+
+Revisits find_revisits(const std::vector<std::uint8_t>& gct) {
+    Revisits found;
+    const std::size_t end = gct.size() - 8;
+    std::size_t from = end;
+    bool goes_back = false;
+    walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t, std::uint32_t type, std::size_t) {
+        if (type < 0x60 || type > 0x6E) return;
+        if (type == 0x60 || type >= 0x68) from = std::min(from, at);
+        if (type == 0x62 || type >= 0x68) goes_back = true;
+        if (type == 0x64) {
+            goes_back = true;
+            if (from == end) from = 8;  // nothing before it saved where it returns to
+        }
+        // A goto or gosub's count is a signed 16-bit number of lines, from
+        // the line after it.
+        const std::int32_t count = static_cast<std::int16_t>(first & 0xFFFFu);
+        if ((type == 0x66 || type >= 0x68) && count < 0) {
+            goes_back = true;
+            const std::int64_t target = static_cast<std::int64_t>(at) + 8 + 8 * std::int64_t(count);
+            from = std::min(from, target < 8 ? std::size_t(8) : static_cast<std::size_t>(target));
+        }
+    });
+    if (!goes_back) {
+        found.from = end;
+        return found;
+    }
+    found.from = from;
+    walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value, std::uint32_t type, std::size_t) {
+        if (at < found.from) return;
+        std::uint32_t to = 0;
+        const BaseChange change = base_change(type, first, value, to);
+        if (change == BaseChange::Unknown) found.unknown = true;
+        const std::uint32_t top = to & 0xFE000000u;
+        if (change == BaseChange::Set && std::find(found.tops.begin(), found.tops.end(), top) == found.tops.end())
+            found.tops.push_back(top);
+    });
+    return found;
+}
+
 }  // namespace
 
 std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, SlotBScan* scan) {
@@ -923,7 +1040,6 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
         if (address >= 0xC0000000u) address -= 0x40000000u;
         return address < keep_out_end && address + bytes > keep_out_start;
     };
-    const std::size_t end = gct.size() - 8;
     // The handler's base address, which the writes add to: 0x80000000
     // until a 42 or 46 code sets another or an E0/E2 resets it. Only its
     // top seven bits count for a write (codehandleronly.s: rlwinm
@@ -934,9 +1050,9 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
     // Conditions still open: an E2 closes its count of them, an E0 all.
     std::size_t open_conditions = 0;
     // A jump seen (a repeat, return, goto or gosub other than the plain
-    // skip above): past it, the handler may not take the lines in the
-    // order they come, so a base set or reset after it may have been
-    // jumped over and isn't known.
+    // skip): past it, the handler may not take the lines in the order they
+    // come, so a base set or reset after it may have been jumped over and
+    // isn't known.
     bool jumps_seen = false;
     // A base set the handler may or may not make (a 42 or 46 runs only
     // while the conditions hold; past a jump anything may be jumped over)
@@ -946,50 +1062,37 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
         else ba_known = true;
         ba = to;
     };
+    // Where lines may run again with another base (find_revisits), each
+    // write there is checked against every base it may have.
+    const Revisits revisits = find_revisits(gct);
+    std::vector<std::uint32_t> revisit_tops;
+    bool revisit_unknown = revisits.unknown;
+    bool in_revisits = false;
     std::size_t unknown = 0;
-    std::size_t at = 8;
-    while (at < end) {
-        const std::uint32_t first = get32(gct, at);
-        const std::uint32_t value = get32(gct, at + 4);
-        // Without the bit that adds 0x01000000 to the address.
-        const std::uint32_t type = gct[at] & 0xFEu;
-        std::size_t extra = 0;
-        const std::size_t lines_left = (end - at) / 8 - 1;
-        if (!lines_after(type, value, extra) || extra > lines_left) {
-            if (scan != nullptr) {
-                scan->complete = false;
-                scan->stopped_line = (at - 8) / 8 + 1;
-                scan->stopped_type = type;
-            }
-            break;
+    const std::size_t stopped = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value,
+                                                     std::uint32_t type, std::size_t extra) {
+        if (!in_revisits && at >= revisits.from) {
+            // The base the stretch starts with, and the ones set in it.
+            in_revisits = true;
+            revisit_tops = revisits.tops;
+            if (!ba_known) revisit_unknown = true;
+            const std::uint32_t top = ba & 0xFE000000u;
+            if (ba_known && std::find(revisit_tops.begin(), revisit_tops.end(), top) == revisit_tops.end())
+                revisit_tops.push_back(top);
         }
-        // A goto, always, forward over lines that never run: a code
-        // switch_off_slot_b_codes switched off on a Wii U. What it skips
-        // isn't codes (a C2's instructions), so it isn't walked.
-        if ((first & 0xFFFF8000u) == 0x66200000u && value == 0) {
-            const std::size_t skipped = first & 0x7FFFu;
-            if (skipped > lines_left) {
-                if (scan != nullptr) {
-                    scan->complete = false;
-                    scan->stopped_line = (at - 8) / 8 + 1;
-                    scan->stopped_type = type;
-                }
-                break;
-            }
-            at += (1 + skipped) * 8;
-            continue;
-        }
-        const std::uint64_t address = std::uint64_t(ba & 0xFE000000u) + (first & 0x01FFFFFFu);
-        // How many bytes this code writes at `address`, when it writes on
-        // the base address; 0 when it writes nothing there.
+        // How many bytes this code writes on the base address; 0 when it
+        // writes nothing there.
         std::uint64_t bytes = 0;
-        bool writes_elsewhere = false;  // through the pointer, a register or its own instructions
+        bool word = false;               // aligned down to a word, as the handler writes it
+        bool writes_elsewhere = false;   // through the pointer, a register or its own instructions
+        const std::uint32_t family = (type >= 0x50 && type <= 0x5E) ? type - 0x10u : type;
         if (type == 0x00) {
             bytes = (value >> 16) + 1u;  // a byte, (value >> 16) + 1 times
         } else if (type == 0x02) {
             bytes = 2u * ((value >> 16) + 1u);  // a halfword, (value >> 16) + 1 times
         } else if (type == 0x04 || type == 0xC2 || type == 0xC6) {
             bytes = 4;  // a word, a C2's branch to its instructions or a C6 branch
+            word = true;
         } else if (type == 0x06) {
             bytes = value;  // a string of `value` bytes
         } else if (type == 0x08) {
@@ -999,31 +1102,28 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
             const std::uint32_t size = 1u << std::min<std::uint32_t>(second >> 28, 2);
             const std::uint64_t more = (second >> 16) & 0xFFFu;
             bytes = more * (second & 0xFFFFu) + size;
-        } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || type == 0x44 || type == 0x4C ||
+        } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || family == 0x44 || family == 0x4C ||
                    type == 0x84 || type == 0x8A || type == 0x8C) {
             // Through the pointer (po writes), its own instructions (C0),
-            // storing the base or pointer (44, 4C), a Gecko register (84)
-            // or a copy between addresses the registers hold (8A, 8C).
+            // storing the base or pointer (44, 4C and their pointer forms
+            // 54, 5C), a Gecko register (84) or a copy between addresses
+            // the registers hold (8A, 8C).
             writes_elsewhere = true;
-        } else if (type == 0x42 && (first & 0x00111000u) == 0) {
-            // The base set to the address in the list: no flag to add the
-            // base (0x00010000) or a Gecko register (0x00001000) to it, or to
-            // add the result to the base (0x00100000).
-            set_base(value, open_conditions != 0 || jumps_seen);
-        } else if (type == 0x46) {
-            // The base set to an address in the code list itself, which is
-            // in MEM1: 0x80000000 as far as a write goes.
-            set_base(0x80000000u, open_conditions != 0 || jumps_seen);
-        } else if (type == 0x40 || type == 0x42) {
-            ba_known = false;  // loaded from memory, or added to
-        } else if (type == 0xE0 || type == 0xE2) {
+        }
+        std::uint32_t to = 0;
+        const BaseChange change = base_change(type, first, value, to);
+        if (type == 0xE0 || type == 0xE2) {
             // The end of conditions (an E2 ends its last byte's count of
-            // them); a nonzero top half resets the base.
+            // them). Its base reset runs whatever the conditions; past a
+            // jump it may have been jumped over.
             const std::size_t ended = type == 0xE0 ? open_conditions : (first & 0xFFu);
             open_conditions -= std::min(open_conditions, ended);
-            // It runs whatever the conditions; past a jump it may have been
-            // jumped over.
-            if ((value >> 16) != 0) set_base(value & 0xFFFF0000u, jumps_seen);
+            if (change == BaseChange::Set) set_base(to, jumps_seen);
+        } else if (change == BaseChange::Set) {
+            // A 42 or 46 runs only while the conditions hold.
+            set_base(to, open_conditions != 0 || jumps_seen);
+        } else if (change == BaseChange::Unknown) {
+            ba_known = false;
         } else if ((type >= 0x20 && type <= 0x3E) || (type >= 0xA0 && type <= 0xAE) || type == 0xCE) {
             // A condition (on the base or the pointer, the Gecko registers
             // or an address range). With its address's lowest bit set it
@@ -1033,23 +1133,52 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
         } else if (type >= 0x60 && type <= 0x6E) {
             jumps_seen = true;
         }
-        if (bytes != 0 && !ba_known) writes_elsewhere = true;
-        if (writes_elsewhere) {
-            ++unknown;
-        } else if (bytes != 0 && lands_in(address, bytes)) {
-            if (extra > kMaxGotoLines) {
-                ++unknown;  // too long for one goto; left as it is
-            } else {
-                KeptOutCode code;
-                code.line = (at - 8) / 8 + 1;
-                code.lines = static_cast<std::uint32_t>(extra);
-                code.address = static_cast<std::uint32_t>(address);
-                found.push_back(code);
+        if (bytes == 0 && !writes_elsewhere) return;
+        const auto destination = [&](std::uint32_t base) {
+            const std::uint64_t address = std::uint64_t(base & 0xFE000000u) + (first & 0x01FFFFFFu);
+            return word ? address & ~std::uint64_t(3) : address;
+        };
+        // Where it lands (the first base that puts it in the range), or
+        // nothing when no base does; unknown when a base can't be told.
+        bool lands = false;
+        bool cannot_tell = writes_elsewhere;
+        std::uint64_t address = 0;
+        if (!writes_elsewhere && in_revisits) {
+            for (const std::uint32_t top : revisit_tops) {
+                if (lands_in(destination(top), bytes)) {
+                    lands = true;
+                    address = destination(top);
+                    break;
+                }
+            }
+            if (!lands && revisit_unknown) cannot_tell = true;
+        } else if (!writes_elsewhere) {
+            if (!ba_known) {
+                cannot_tell = true;
+            } else if (lands_in(destination(ba), bytes)) {
+                lands = true;
+                address = destination(ba);
             }
         }
-        at += (1 + extra) * 8;
+        if (lands && extra > kMaxGotoLines) cannot_tell = true;  // too long for one goto; left as it is
+        if (lands && !cannot_tell) {
+            KeptOutCode code;
+            code.line = (at - 8) / 8 + 1;
+            code.lines = static_cast<std::uint32_t>(extra);
+            code.address = static_cast<std::uint32_t>(address);
+            found.push_back(code);
+        } else if (cannot_tell) {
+            ++unknown;
+        }
+    });
+    if (scan != nullptr) {
+        scan->unknown = unknown;
+        if (stopped < gct.size() - 8) {
+            scan->complete = false;
+            scan->stopped_line = (stopped - 8) / 8 + 1;
+            scan->stopped_type = gct[stopped] & 0xFEu;
+        }
     }
-    if (scan != nullptr) scan->unknown = unknown;
     return found;
 }
 

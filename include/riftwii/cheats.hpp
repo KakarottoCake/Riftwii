@@ -205,10 +205,13 @@ struct KeptOutScan {
 // still land where they did; the game gets every code from its first
 // frame, when the handler writes them again. Counted: the writes whose
 // address is in the list (00 to 08 on the base address, C2 and C6
-// branches). Not: codes that write through the pointer or a Gecko
-// register, run instructions (C0) or follow a base address the list
-// loads from memory; those are only counted in `scan->unknown`. The walk
-// stops at a code type it can't size, as switch_off_slot_b_codes does.
+// branches; words aligned down as the handler writes them). Where the
+// handler may run lines again within one run (a repeat, a return, a
+// gosub or a goto back), a write there is checked against every base
+// that stretch may have. Not: codes that write through the pointer or a
+// Gecko register, run instructions (C0) or follow a base address the
+// list loads from memory; those are only counted in `scan->unknown`. The
+// walk stops at a code type it can't size, as switch_off_slot_b_codes does.
 std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan = nullptr);
 

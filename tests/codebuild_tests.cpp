@@ -672,6 +672,61 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x20A00000, 0x00000001, 0xE2000001, 0x00000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 0u);
 
+    // A word (04) is written aligned down, as the handler does: one coded
+    // for 0x809FFFFF lands at 0x809FFFFC and stays; one coded for
+    // 0x80A00003 lands at 0x80A00000.
+    EXPECT_EQ(into(gct({0x049FFFFF, 0x00000001})).size(), 0u);
+    found = into(gct({0x04A00003, 0x00000001}));
+    EXPECT_EQ(found.size(), 1u);
+    if (found.size() == 1) EXPECT_EQ(found[0].address, 0x80A00000u);
+
+    // The 5x codes are the 4x ones through the pointer: 52 sets the base
+    // as 42 does (without its flags), 50 loads it as 40 does, 56 points it
+    // into the list as 46 does, and 54 and 5C store the base or pointer.
+    EXPECT_EQ(into(gct({0x52000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x52000000, 0x80000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x50000000, 0x00001234, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x52010000, 0x00000000, 0x04A00000, 0x00000001})).size(), 0u);  // plus the pointer
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x56000010, 0x00000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x54000000, 0x00A00000, 0x5C000000, 0x00A00004})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 2u);
+
+    // Lines the handler may run again: a repeat that writes with a MEM2
+    // base, then resets the base to MEM1 before going back. The write is
+    // checked against both bases, and its MEM1 one is in the loader.
+    const Bytes repeat = gct({0x42000000, 0x90000000,   // line 1: MEM2
+                              0x60000001, 0x00000000,   // line 2: set a repeat, once more
+                              0x04A00000, 0x00000001,   // line 3: 0x90A00000, then 0x80A00000
+                              0xE0000000, 0x80000000,   // line 4: back to MEM1
+                              0x62000000, 0x00000000}); // line 5: run the repeat
+    found = into(repeat);
+    EXPECT_EQ(found.size(), 1u);
+    if (found.size() == 1) {
+        EXPECT_EQ(found[0].line, 3u);
+        EXPECT_EQ(found[0].address, 0x80A00000u);
+    }
+    EXPECT_EQ(scan.unknown, 0u);
+    // A goto back over the base set does the same.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x42000000, 0x80000000, 0x6610FFFD,
+                        0x00000000})).size(), 1u);
+    // With a base loaded from memory in the stretch, a write that no
+    // known base puts in the loader is unknown.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x60000001, 0x00000000, 0x04004000, 0x00000001, 0x40000000,
+                        0x80001234, 0x62000000, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    // A return with nothing before it that saved where to: the whole list
+    // may run again, so the first write is checked against the later base.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x42000000, 0x80000000, 0x64000000,
+                        0x00000000})).size(), 1u);
+    // Gotos forward only (as in Project+ and REX): nothing runs again, and
+    // a write keeps the base it had.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x66100001, 0x00000000, 0x42000000,
+                        0x80000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+
     // A code switched off on a Wii U (slot B) is a goto over lines that
     // aren't codes: skipped, not read as codes.
     EXPECT_EQ(into(gct({0x66200002, 0x00000000, 0x04A00000, 0x00000001, 0x60000000, 0x00000000,
