@@ -476,12 +476,12 @@ void TakeRead() {
         if (IsOwnKey(g_job.id)) g_ownRetry.erase(g_job.id);
     } else if (!forgotten) {
         if (!g_job.why.empty()) {
-            // The player's own box is tried again later (OwnReadFailed); a
-            // downloaded one stays a plain case for the session.
-            const bool own = IsOwnKey(g_job.id);
-            const std::string path = own ? OwnBoxPath(g_job.own) : g_job.path;
-            logf("Shelf: the box of %s (%s) could not be read: %s.%s\n", g_job.id.c_str(), path.c_str(),
-                 g_job.why.c_str(), own ? "" : " It shows as a plain case until RiftWii starts again.");
+            // Until it is read again: the player's own box a little later
+            // (OwnReadFailed), a downloaded one after a new download or
+            // another SD card (ForgetBox, ForgetAllBoxes).
+            const std::string path = IsOwnKey(g_job.id) ? OwnBoxPath(g_job.own) : g_job.path;
+            logf("Shelf: the box of %s (%s) could not be read: %s. It shows as a plain case.\n", g_job.id.c_str(),
+                 path.c_str(), g_job.why.c_str());
         }
         g_index.erase(slot->id);
         slot->id.clear();
@@ -508,6 +508,17 @@ int g_dropLines = 0;   // dropped to be read again (ForgetBox)
 
 // Whether `slot` holds a box that was drawn about now.
 bool DrawnRecently(const Slot& slot) { return slot.ready && slot.frame + kRecentFrames >= FrameTimer; }
+
+// A box on screen dropped to be read again (a new download of it, the
+// player's own picture changed, a mod tile matched to another entry): it
+// shows as a plain case meanwhile. `key` is the pool's name for it.
+void NoteDropped(const Slot& slot, const std::string& key) {
+    if (!DrawnRecently(slot) || g_dropLines >= kChurnLines) return;
+    ++g_dropLines;
+    logf("Shelf: the box of %s, on screen, is read again (a new download of it, your own picture of it, or its "
+         "mod's GameTDB entry changed)\n",
+         key.c_str());
+}
 
 // A slot for `key`, about to be read: the one drawn longest ago, but never
 // one drawn in this frame or the last (still on screen, the GPU may still
@@ -745,6 +756,7 @@ void ForgetBox(const std::string& game_id) {
     if (g_job.slot && g_job.id == own_key) ++g_forgets;
     const auto own = g_index.find(own_key);
     if (own != g_index.end()) {
+        NoteDropped(*own->second, own_key);
         own->second->id.clear();
         own->second->ready = false;
         own->second->used = 0;
@@ -752,14 +764,7 @@ void ForgetBox(const std::string& game_id) {
     }
     const auto found = g_index.find(game_id);
     if (found == g_index.end()) return;
-    // A box on screen dropped to be read again (a new download of it, a mod
-    // tile matched to another entry): it shows as a plain case meanwhile.
-    if (DrawnRecently(*found->second) && g_dropLines < kChurnLines) {
-        ++g_dropLines;
-        logf("Shelf: the box of %s, on screen, is read again (a new download of it, or its mod's GameTDB entry "
-             "changed)\n",
-             game_id.c_str());
-    }
+    NoteDropped(*found->second, game_id);
     found->second->id.clear();
     found->second->ready = false;
     found->second->used = 0;
