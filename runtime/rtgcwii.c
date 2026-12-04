@@ -188,6 +188,31 @@ uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, 
     return rtgcwii_report(w, channel, out, now, kpad_camera, format);
 }
 
+void rtgcwii_format_asks(struct rtgcwii* w, uint32_t channel, uint32_t format) {
+    if (channel >= RTGCWII_CHANNELS || w->format_pending[channel] == 0xFFu) return;
+    /* The shortest of the calls under way: which of them WPAD takes last
+     * isn't known until all have come back. */
+    if (w->format_pending[channel] == 0 ||
+        rtdeliver_wpad_bytes(format) < rtdeliver_wpad_bytes(w->format_asking[channel]))
+        w->format_asking[channel] = (uint8_t)format;
+    ++w->format_pending[channel];
+}
+
+void rtgcwii_format_done(struct rtgcwii* w, uint32_t channel) {
+    if (channel >= RTGCWII_CHANNELS || w->format_pending[channel] == 0) return;
+    --w->format_pending[channel];
+}
+
+uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel) {
+    uint32_t format;
+    if (channel >= RTGCWII_CHANNELS) return 0;
+    format = w->format[channel];
+    if (w->format_pending[channel] != 0 &&
+        rtdeliver_wpad_bytes(w->format_asking[channel]) < rtdeliver_wpad_bytes(format))
+        format = w->format_asking[channel];
+    return format;
+}
+
 uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t entry_bytes, uint32_t count,
                          uint32_t now, uint32_t sample_ticks, int kpad_camera) {
     uint8_t first[RTGCWII_WPAD_FS_BYTES];

@@ -378,7 +378,7 @@ void TestWpadStatusFormatChangedInRead() {
         std::uint8_t next[RTGCWII_WPAD_FS_BYTES - RTGCWII_WPAD_CORE_BYTES];  // whatever the game keeps after it
     } game;
     std::memset(&game, 0xEE, sizeof(game));
-    const std::uint32_t sized_for = w.format[0];  // taken when the game called WPADRead
+    const std::uint32_t sized_for = rtgcwii_read_format(&w, 0);  // taken when the game called WPADRead
     EXPECT_EQ(sized_for, 0u);
     w.format[0] = 4;  // the connect callback, during the poll: a Nunchuk with acceleration
     EXPECT_EQ(rtgcwii_wpad_status(&w, 0, game.report, 1, 0, sized_for), RTGCWII_WPAD_CORE_BYTES);
@@ -391,6 +391,57 @@ void TestWpadStatusFormatChangedInRead() {
     EXPECT_EQ(rtgcwii_wpad_status(&w, 0, fs, 2, 0, w.format[0]), RTGCWII_WPAD_FS_BYTES);
     EXPECT_EQ(static_cast<std::int8_t>(fs[48]), RTGCWII_FS_STICK_FULL);
     EXPECT_EQ(fs[RTGCWII_WPAD_FS_BYTES], 0xEE);
+}
+
+// The game has the Nunchuk's format (4, 50 bytes) and asks for a bare Wii
+// Remote's (0, 42 bytes), sizing its WPADRead buffer for the new one before
+// WPAD's WPADSetDataFormat comes back (pad_format_starts noted the ask). A
+// read meanwhile gets 42 bytes, not the 50 of the format it still has
+// (CodeRabbit on #680). Once the call is back, the format it took counts.
+// An ask for a longer format changes nothing until WPAD takes it, and with
+// two asks under way the shorter bounds the read until both are back.
+void TestWpadStatusPendingShorterFormat() {
+    rtgcwii w = fresh();
+    Pads p;
+    std::uint8_t* s = p.plug(0, kGcA);
+    s[2] = 72;  // the stick full right
+    rtgcwii_pads(&w, p.s, 1);
+    w.format[0] = 4;  // taken earlier: a Nunchuk with acceleration
+    struct GameMemory {
+        std::uint8_t report[RTGCWII_WPAD_CORE_BYTES];  // sized for the bare Wii Remote's format it asks for
+        std::uint8_t next[RTGCWII_WPAD_FS_BYTES - RTGCWII_WPAD_CORE_BYTES];  // whatever the game keeps after it
+    } game;
+    std::memset(&game, 0xEE, sizeof(game));
+    rtgcwii_format_asks(&w, 0, 0);  // WPADSetDataFormat(0, 0) under way
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, game.report, 1, 0, rtgcwii_read_format(&w, 0)), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ((game.report[0] << 8) | game.report[1], static_cast<int>(kWrA));
+    for (std::size_t i = 0; i < sizeof(game.next); ++i) EXPECT_EQ(game.next[i], 0xEE);  // untouched
+    // Back, taken (pad_on_set_format): the new format is the game's.
+    rtgcwii_format_done(&w, 0);
+    w.format[0] = 0;
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    // An ask for a longer format: the buffer may still be the short one.
+    rtgcwii_format_asks(&w, 0, 5);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    rtgcwii_format_done(&w, 0);
+    w.format[0] = 5;
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 5u);
+    // Two asks under way, the longer first: the shorter bounds the read
+    // until both are back, whichever WPAD took last.
+    rtgcwii_format_asks(&w, 0, 3);
+    rtgcwii_format_asks(&w, 0, 1);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 1u);
+    rtgcwii_format_done(&w, 0);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 1u);
+    rtgcwii_format_done(&w, 0);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 5u);
+    // A call that comes back with no start noted changes nothing.
+    rtgcwii_format_done(&w, 0);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 5u);
+    // Another channel's ask isn't this one's.
+    rtgcwii_format_asks(&w, 1, 0);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 5u);
 }
 
 // KPAD's raw samples for the stand-in (rtgcwii_unified), newest first, a
@@ -481,6 +532,7 @@ int main() {
     TestFloatBits();
     TestWpadStatus();
     TestWpadStatusFormatChangedInRead();
+    TestWpadStatusPendingShorterFormat();
     if (g_failures == 0) std::cout << "gcwii_nunchuk: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

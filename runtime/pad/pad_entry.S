@@ -467,9 +467,10 @@ pad_hook_wread:
     addi 1, 1, 0x20
     blr
 
-/* s32 WPADSetDataFormat(chan, format): the original first, then
- * pad_on_set_format(ctx, chan, format, its result) answers for the
- * stand-in's channel. Frame: 8 chan, 12 format. */
+/* s32 WPADSetDataFormat(chan, format): pad_format_starts(ctx, chan, format)
+ * notes the ask, the original runs, then pad_on_set_format(ctx, chan,
+ * format, its result) answers for the stand-in's channel. Frame: 8 chan,
+ * 12 format. */
     .globl pad_hook_format
 pad_hook_format:
     stwu 1, -0x20(1)
@@ -477,6 +478,14 @@ pad_hook_format:
     stw 0, 0x24(1)
     stw 3, 0x08(1)
     stw 4, 0x0C(1)
+    mr 5, 4
+    mr 4, 3
+    bl 17f
+17: mflr 3
+    addi 3, 3, pad_context_data - 17b
+    bl pad_format_starts
+    lwz 3, 0x08(1)
+    lwz 4, 0x0C(1)
     bl pad_replay_format
     mr 6, 3
     lwz 4, 0x08(1)

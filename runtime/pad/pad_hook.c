@@ -57,6 +57,7 @@ int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint3
 uint32_t pad_on_kpad_enter(struct rt_pad_context* c);
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status);
+void pad_format_starts(struct rt_pad_context* c, int32_t chan, uint32_t format);
 int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t format, int32_t result);
 #endif
 #endif
@@ -1780,13 +1781,14 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
         for (i = 0; i < RTGCWII_WPAD_ERR; ++i) any |= status[i];
         msr = interrupts_off();
         real = rtslot_wpad_read(&w->slot, (uint32_t)chan, (int8_t)status[RTGCWII_WPAD_ERR], any == 0);
-        /* The format the game's buffer is sized for: the one it had asked
-         * for when it called WPADRead. The poll below can run the game's
-         * connect and extension callbacks (pad_gcwii_tell, in the PADRead it
-         * runs), and one that asks for a Nunchuk format there would
-         * otherwise have 50 bytes written into a 42-byte buffer. The new
-         * format counts from the game's next read. */
-        sized_for = w->format[chan];
+        /* The format the game's buffer is sized for: the one it had when
+         * it called WPADRead, or a shorter one it was still asking for then
+         * (rtgcwii_read_format; CodeRabbit on #680). The poll below can run
+         * the game's connect and extension callbacks (pad_gcwii_tell, in the
+         * PADRead it runs), and one that asks for a Nunchuk format there
+         * would otherwise have 50 bytes written into a 42-byte buffer. The
+         * new format counts from the game's next read. */
+        sized_for = rtgcwii_read_format(w, (uint32_t)chan);
         interrupts_restore(msr);
     }
     /* The pads, whatever the report: a game that reads only WPAD
@@ -1843,22 +1845,36 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
 int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t format, int32_t result) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr;
-    int on;
+    int on = 0;
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return result;
+    /* One step, interrupts off: no read sees the call over without its
+     * format noted. */
+    msr = interrupts_off();
+    rtgcwii_format_done(w, (uint32_t)chan);
     if (result == 0) {
         /* A real Wii Remote took it: noted all the same, so the stand-in's
          * reports keep the format the game last asked for if it leaves. */
-        msr = interrupts_off();
         w->format[chan] = format;
-        interrupts_restore(msr);
-        return result;
+    } else if (result == -1) {
+        on = rtslot_on(&w->slot, (uint32_t)chan);
+        if (on) w->format[chan] = format;
     }
-    if (result != -1) return result;
-    msr = interrupts_off();
-    on = rtslot_on(&w->slot, (uint32_t)chan);
-    if (on) w->format[chan] = format;
     interrupts_restore(msr);
     return on ? 0 : result;
+}
+
+/* The game's WPADSetDataFormat(chan, format) is starting (WPAD's own runs
+ * next, then pad_on_set_format): its format is noted as asked for, so a
+ * WPADRead meanwhile into a buffer sized for it gets no more
+ * (rtgcwii_read_format). The same checks as pad_on_set_format's, so every
+ * start noted is ended there. */
+void pad_format_starts(struct rt_pad_context* c, int32_t chan, uint32_t format) {
+    struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
+    uint32_t msr;
+    if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return;
+    msr = interrupts_off();
+    rtgcwii_format_asks(w, (uint32_t)chan, format);
+    interrupts_restore(msr);
 }
 #endif
 #endif

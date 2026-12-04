@@ -78,6 +78,13 @@ struct rtgcwii {
      * format the game last asked for on each channel (WPADSetDataFormat,
      * answered for the stand-in), 0 until it asks. */
     uint32_t format[RTGCWII_CHANNELS];
+    /* The game's WPADSetDataFormat calls on each channel that have started
+     * and not yet come back, and the format with the shortest report among
+     * them (kept until none is left). A game may size its WPADRead buffer
+     * for a format it is still asking for, so a read meanwhile is no longer
+     * than that (rtgcwii_read_format; CodeRabbit on #680). */
+    uint8_t format_pending[RTGCWII_CHANNELS];
+    uint8_t format_asking[RTGCWII_CHANNELS];
     /* wpad_connect_table is the later WPAD's (find_wpad_connect_later): the
      * game's sleeps read the pads for the stand-in only while the game
      * itself is quiet (rtslot_quiet_due, pad_hook.c's pad_reads_at_sleep).
@@ -177,6 +184,18 @@ void rtgcwii_read_by(struct rtgcwii* w, uint32_t now, int own);
  * stand-in isn't on. In the Classic Controller form it writes nothing. */
 uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
                              uint32_t format);
+
+/* The game's WPADSetDataFormat(`channel`, `format`) has started (before
+ * WPAD's own runs), and one has come back (whatever its result). Callers
+ * keep interrupts off. */
+void rtgcwii_format_asks(struct rtgcwii* w, uint32_t channel, uint32_t format);
+void rtgcwii_format_done(struct rtgcwii* w, uint32_t channel);
+
+/* The data format a WPADRead on `channel` can take now, for
+ * rtgcwii_wpad_status: the one the game has, or one it is still asking for
+ * whose report is shorter (its buffer may be sized for either). Taken with
+ * interrupts off, before anything in the read can run the game's code. */
+uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel);
 
 /* KPADGetUnifiedWpadStatus's raw samples for the stand-in's channel, newest
  * first: `count` entries of `entry_bytes` (the raw report, then its data
