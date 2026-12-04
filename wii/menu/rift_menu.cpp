@@ -24057,6 +24057,9 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 					{reached, FlatCapped(failed, 140)});
 		ShowFullPopup(tr("CTGP-R update failed"), what + " " +
 			tr("What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works."));
+		// Back to the game page before the play is counted: the launch would
+		// refuse anyway, and the next Play tries the undo first.
+		go_on = false;
 	} else if (done == 0 && !failed.empty()) {
 		if (!told) ShowCtgpUpdateFailed(failed);
 	} else if (done > 0 && failed.empty()) {
