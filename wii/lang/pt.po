@@ -3783,6 +3783,21 @@ msgstr "Controles de GameCube jogam jogos de Wii"
 msgid "Options > Controllers act as"
 msgstr "Opções > Os controles agem como"
 
+msgid "RVZ note before a game starts"
+msgstr "Aviso de RVZ antes de iniciar um jogo"
+
+msgid "Show again"
+msgstr "Mostrar de novo"
+
+msgid "Don't show again turned off the RVZ note before a game starts."
+msgstr "Não mostrar de novo desativou o aviso de RVZ antes de iniciar um jogo."
+
+msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
+msgstr "Você desativou o aviso \"RVZ é experimental\" que aparece antes de iniciar um jogo RVZ. Mostrar de novo o traz de volta. Os avisos de um jogo específico continuam ativos."
+
+msgid "The RVZ note comes before RVZ games again."
+msgstr "O aviso de RVZ volta a aparecer antes dos jogos RVZ."
+
 msgid "Channel background"
 msgstr "Fundo dos canais"
 

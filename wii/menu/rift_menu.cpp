@@ -18343,10 +18343,12 @@ static int MenuHome(FrontendState& state)
 					// Start on the banner screen: Play goes on with it.
 					if (ShowPopup(tr("Before you play"), LaunchNote(state), tr("Play"), tr("Not now")) == 0)
 						startBtn.button.SetState(STATE::CLICKED);
-					else if (hideable)
+					else if (hideable) {
 						// Auto-start and random start only come here: the next
 						// Start on the page asks again, with Don't show again.
 						state.warning_shown = false;
+						fromBanner = false;
+					}
 				} else if (hideable) {
 					// Safe first: B or a stray A only closes it.
 					if (ShowPopupSafeFirst(tr("Before you play"), LaunchNote(state) + " " + tr("Press Start again to play."),
@@ -21264,7 +21266,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				return tr("settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them.",
 					{tests != settings.other.end() ? tests->second : std::string()});
 			}
-			case kRvzNote: return tr("You turned off the \"RVZ is experimental\" note that comes before a RVZ game starts. Show again brings it back. Warnings about a particular game stay on.");
+			case kRvzNote: return tr("You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.");
 			case kCredits: return tr("Who RiftWii's parts come from, its license (the GNU GPL, version 3 or later) and where its source is.");
 			case kResetAll: return tr("Every setting back to how RiftWii comes. Games' own pages, favourites, play history, mods and parental controls are kept.");
 			case kIos: return MenuIosNote(iosSlot);

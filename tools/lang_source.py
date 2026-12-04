@@ -7537,6 +7537,44 @@ FR.update({
     'Options > Controllers act as': 'Options > Les manettes jouent comme',
 })
 
+T.update({
+    "RVZ note before a game starts": (
+        "Aviso de RVZ antes de empezar un juego",
+        "ゲーム開始前のRVZの注意",
+        "Aviso de RVZ antes de iniciar um jogo",
+        "Avviso RVZ prima di avviare un gioco"),
+    "Show again": ("Mostrar de nuevo", "再び表示する", "Mostrar de novo", "Mostra di nuovo"),
+    "Don't show again turned off the RVZ note before a game starts.": (
+        "No volver a mostrar desactivó el aviso de RVZ antes de empezar un juego.",
+        "「今後表示しない」で、ゲーム開始前のRVZの注意を非表示にしました。",
+        "Não mostrar de novo desativou o aviso de RVZ antes de iniciar um jogo.",
+        "Non mostrare più ha disattivato l'avviso RVZ prima dell'avvio di un gioco."),
+    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": (
+        "Desactivaste el aviso «RVZ es experimental» que aparece antes de empezar un juego RVZ. Mostrar de nuevo lo vuelve a activar. Los avisos de un juego concreto siguen activos.",
+        "RVZゲームの開始前に出る「RVZは実験的」の注意を非表示にしています。「再び表示する」で元に戻ります。特定のゲームに関する警告は表示されたままです。",
+        "Você desativou o aviso \"RVZ é experimental\" que aparece antes de iniciar um jogo RVZ. Mostrar de novo o traz de volta. Os avisos de um jogo específico continuam ativos.",
+        "Hai disattivato l'avviso \"RVZ è sperimentale\" che compare prima dell'avvio di un gioco RVZ. Mostra di nuovo lo riattiva. Gli avvisi su un gioco specifico restano attivi."),
+    "The RVZ note comes before RVZ games again.": (
+        "El aviso de RVZ vuelve a aparecer antes de los juegos RVZ.",
+        "RVZゲームの前にRVZの注意が再び表示されます。",
+        "O aviso de RVZ volta a aparecer antes dos jogos RVZ.",
+        "L'avviso RVZ torna a comparire prima dei giochi RVZ."),
+})
+MORE["ko"].update({
+    "RVZ note before a game starts": "게임 시작 전 RVZ 안내",
+    "Show again": "다시 표시",
+    "Don't show again turned off the RVZ note before a game starts.": "'다시 표시 안 함'으로 게임 시작 전 RVZ 안내를 껐습니다.",
+    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내를 껐습니다. '다시 표시'를 누르면 다시 나타납니다. 특정 게임에 대한 경고는 그대로 표시됩니다.",
+    "The RVZ note comes before RVZ games again.": "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다.",
+})
+MORE["fr"].update({
+    "RVZ note before a game starts": "Avis RVZ avant le début d'un jeu",
+    "Show again": "Réafficher",
+    "Don't show again turned off the RVZ note before a game starts.": "Ne plus afficher a désactivé l'avis RVZ avant le début d'un jeu.",
+    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": "Vous avez désactivé l'avis « RVZ est expérimental » qui précède un jeu RVZ. Réafficher le rétablit. Les avertissements propres à un jeu restent actifs.",
+    "The RVZ note comes before RVZ games again.": "L'avis RVZ précède de nouveau les jeux RVZ.",
+})
+
 def escape(s):
     return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
