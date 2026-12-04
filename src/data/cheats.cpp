@@ -1154,7 +1154,8 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
     std::size_t open_conditions = 0;
     // An E2 with its else bit that left no condition open turns the codes
     // after it off until an E0 (codehandleronly.s: it inverts the status
-    // the closed ones leave), so they may not run either.
+    // the closed ones leave), and so may a CC on/off switch, so they may
+    // not run either.
     bool else_off = false;
     // A jump seen (a repeat, return, goto or gosub other than the plain
     // skip): past it, any base change may have been jumped over.
@@ -1175,6 +1176,8 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
         // How many bytes this code writes on the base address; 0 when it
         // writes nothing there.
         std::uint64_t bytes = 0;
+        std::uint64_t stores = 1;        // how many times, `stride` bytes apart (a serial write)
+        std::uint64_t stride = 0;
         bool word = false;               // aligned down to a word, as the handler writes it
         bool writes_elsewhere = false;   // through the pointer, a register or its own instructions
         const std::uint32_t family = (type >= 0x50 && type <= 0x5E) ? type - 0x10u : type;
@@ -1192,9 +1195,11 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             // A serial write: the second line is TNNNZZZZ (T the size: 0
             // byte, 1 halfword, 2 word; NNN more writes; ZZZZ apart).
             const std::uint32_t second = get32(gct, at + 8);
-            const std::uint32_t size = 1u << std::min<std::uint32_t>(second >> 28, 2);
-            const std::uint64_t more = (second >> 16) & 0xFFFu;
-            bytes = more * (second & 0xFFFFu) + size;
+            // Each store is checked on its own: a range between two
+            // of them isn't written.
+            bytes = 1u << std::min<std::uint32_t>(second >> 28, 2);
+            stores = ((second >> 16) & 0xFFFu) + 1u;
+            stride = second & 0xFFFFu;
         } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || family == 0x44 || family == 0x4C ||
                    type == 0x84 || type == 0x8A || type == 0x8C || type == 0xF4 ||
                    ((type == 0x86 || type == 0x88) && (first & 0x00010000u) != 0)) {
@@ -1228,6 +1233,10 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             // A search: the codes after it run only if it finds its lines,
             // up to the E2 or E0 that closes it as it would a condition.
             ++open_conditions;
+        } else if (type == 0xCC) {
+            // An on/off switch: it may turn the codes after it off until
+            // an E0, as an else does (codehandleronly.s, _onoff).
+            else_off = true;
         } else if (type >= 0x60 && type <= 0x6E) {
             jumps_seen = true;
         }
@@ -1241,11 +1250,13 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             for (const std::uint32_t top : tops) {
                 std::uint64_t destination = std::uint64_t(top) + (first & 0x01FFFFFFu);
                 if (word) destination &= ~std::uint64_t(3);
-                if (lands_in(destination, bytes)) {
-                    lands = true;
-                    address = destination;
-                    break;
+                for (std::uint64_t store = 0; store < stores && !lands; ++store) {
+                    if (lands_in(destination + store * stride, bytes)) {
+                        lands = true;
+                        address = destination + store * stride;
+                    }
                 }
+                if (lands) break;
             }
             if (!lands && tops_unknown) cannot_tell = true;
         }
