@@ -874,6 +874,22 @@ static void test_merged_options() {
             if (s.xml_sd_path == "sd:/riivolution/a.xml" && kv.first == "Tracks/Cup" && kv.second.empty()) a_cup_off = true;
         }
     expect(b_star && a_cup_off, "the choice compiles in its own pack; the other copy is off");
+
+    // Pack b leaves the scan holding the shared pick; pack a's is picked
+    // instead. When b comes back, only the newer pick (a's) is kept.
+    const std::string with_b = model.save();
+    riftwii::LaunchModel a_only;
+    a_only.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    a_only.restore(with_b);
+    a_only.set_enabled(0, true);
+    expect(a_only.cycle(0, 0, +1) && a_only.choice_name(0, 0) == "Mushroom", "pack a's own pick while b is gone");
+    const std::string without_b = a_only.save(with_b);
+    riftwii::LaunchModel back;
+    back.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    back.add("b.xml", "sd:/riivolution/b.xml", b, &disc);
+    back.restore(without_b);
+    expect(back.packages[0].package.options[0].selected == 1 && back.packages[1].package.options[0].selected == 0,
+           "a returning pack's old pick of a shared option is dropped for the newer one");
 }
 
 static void test_riivolution_config() {

@@ -8,6 +8,9 @@
 #include "riftwii/gccard.hpp"
 #include "riftwii/textlines.hpp"
 
+#include <algorithm>
+#include <cstdint>
+
 namespace riftwii {
 namespace {
 
@@ -601,9 +604,15 @@ void LaunchModel::restore(const std::string& text) {
     // one-choice convenience existed; normalize that exact shape after all
     // records are known, regardless of their line ordering.
     std::vector<int> restored_enabled(packages.size(), -1);
+    // The line each pack's record starts on: save() writes the packs the
+    // last scan found before the kept lines of absent ones, so an earlier
+    // record holds the newer pick of an option two packs share.
+    std::vector<std::size_t> first_line(packages.size(), SIZE_MAX);
+    std::size_t line_number = 0;
     LineReader lines(text);
     std::string line;
     while (lines.next(line)) {
+        ++line_number;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
         const std::size_t t1 = line.find('\t');
@@ -697,6 +706,7 @@ void LaunchModel::restore(const std::string& text) {
             }
         }
         if (index == packages.size() || !packages[index].valid) continue;
+        first_line[index] = std::min(first_line[index], line_number);
         const std::size_t t2 = line.find('\t', t1 + 1);
         if (t2 == std::string::npos) {
             const std::string state = line.substr(t1 + 1);
@@ -718,6 +728,29 @@ void LaunchModel::restore(const std::string& text) {
             // Package Off is non-destructive: leave every saved choice as it
             // was, including the one choice of a simple package.
             packages[i].enabled = false;
+        }
+    }
+    keep_one_pick_per_shared_option(first_line);
+}
+
+void LaunchModel::keep_one_pick_per_shared_option(const std::vector<std::size_t>& first_line) {
+    // Picking a shared option clears the other packs' copies (cycle), but a
+    // pack missing from a scan kept its old pick in the file. Restoring both
+    // would play two choices of one option; the earlier, newer record wins.
+    for (std::size_t i = 0; i < packages.size(); ++i) {
+        for (std::size_t k = 0; k < packages[i].package.options.size(); ++k) {
+            if (packages[i].package.options[k].selected == 0) continue;
+            const std::vector<OptionRef> group = merge_group(i, k);
+            if (group.size() < 2) continue;
+            std::size_t keep = group.size();
+            for (std::size_t g = 0; g < group.size(); ++g) {
+                const OptionRef& r = group[g];
+                if (packages[r.package].package.options[r.option].selected == 0) continue;
+                if (keep == group.size() || first_line[r.package] < first_line[group[keep].package]) keep = g;
+            }
+            for (std::size_t g = 0; g < group.size(); ++g) {
+                if (g != keep) packages[group[g].package].package.options[group[g].option].selected = 0;
+            }
         }
     }
 }

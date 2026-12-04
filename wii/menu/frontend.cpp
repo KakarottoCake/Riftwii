@@ -95,9 +95,35 @@ void WriteRiivolutionConfig(const FrontendState& state) {
     const std::string path = dir + "/" + riivolution_config_name(state.game_id) + ".xml";
     std::string previous;
     RiivolutionConfig existing;
-    if (!ReadChoicesForSave(path, previous) || (!previous.empty() && !parse_riivolution_config(previous, existing))) {
+    if (!ReadChoicesForSave(path, previous)) {
         logf("Riivolution config: kept %s unchanged because RiftWii could not read its choices.\n", path.c_str());
         return;
+    }
+    if (!previous.empty() && !parse_riivolution_config(previous, existing)) {
+        // An old version 1 file or a damaged one. The last save's copy may
+        // still be good; if not, the file is kept aside as .rejected so its
+        // choices aren't lost, and this game's choices are written fresh
+        // rather than never again.
+        std::string backup_text;
+        RiivolutionConfig from_backup;
+        if (ReadTextFile(path + ".bak", backup_text) && parse_riivolution_config(backup_text, from_backup)) {
+            existing = from_backup;
+        } else {
+            existing = RiivolutionConfig{};
+            const std::string rejected = path + ".rejected";
+            // The text came from the main file, or from the .bak when the
+            // main one is missing.
+            const std::string source = FileMayExist(path) ? path : path + ".bak";
+            if (FileMayExist(source)) {
+                std::remove(rejected.c_str());
+                if (std::rename(source.c_str(), rejected.c_str()) != 0) {
+                    logf("Riivolution config: kept %s unchanged because it could not be moved aside.\n", path.c_str());
+                    return;
+                }
+            }
+            logf("Riivolution config: %s was not a config RiftWii can read, so it was kept as %s and the current "
+                 "choices were written.\n", path.c_str(), rejected.c_str());
+        }
     }
     const std::string text = write_riivolution_config(merge_riivolution_config(state.model, existing));
     if (text.size() > kTextFileCap) {
@@ -106,7 +132,7 @@ void WriteRiivolutionConfig(const FrontendState& state) {
     }
     // Riivolution reads this file too, so it is replaced whole, never left
     // cut short (ReplaceWholeFile).
-    if (!ReplaceWholeFile(path, text.data(), text.size())) logf("Riivolution config: cannot write %s\n", path.c_str());
+    if (!ReplaceKeepingReadableBackup(path, text.data(), text.size())) logf("Riivolution config: cannot write %s\n", path.c_str());
 }
 }
 
@@ -540,7 +566,7 @@ bool SaveChoicesTo(const LaunchModel& model, const std::string& path, std::strin
         error = "cannot save choices: the new file would be too large";
         return false;
     }
-    if (!ReplaceWholeFile(path, text.data(), text.size())) {
+    if (!ReplaceKeepingReadableBackup(path, text.data(), text.size())) {
         error = "cannot write " + path;
         return false;
     }
