@@ -632,14 +632,15 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0xE0000000, 0x80008000, 0x04A00000, 0x00000001})).size(), 1u);
     EXPECT_EQ(scan.unknown, 0u);
     // A 42 that adds a Gecko register: unknown. One under a condition (the
-    // handler runs it only while the condition holds) is unknown when it
-    // would move the base to other top bits, and changes nothing a write
-    // uses when it wouldn't. Once an E0 has ended the condition, a 42 sets
-    // it again.
+    // handler runs it only while the condition holds) leaves both bases
+    // possible: a write is found if either puts it in the range. Once an
+    // E0 has ended the condition, a 42 sets it again.
     EXPECT_EQ(into(gct({0x42001001, 0x80000000, 0x04A00000, 0x00000001})).size(), 0u);
     EXPECT_EQ(scan.unknown, 1u);
-    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
-    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x90000000, 0x04004000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
     EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x80100000, 0x04A00000, 0x00000001})).size(), 1u);
     EXPECT_EQ(scan.unknown, 0u);
     // A 46 points the base into the code list, which is in MEM1.
@@ -649,19 +650,26 @@ void test_codes_writing_into() {
                         0x00000001})).size(), 1u);
     EXPECT_EQ(scan.unknown, 0u);
     // A goto that may skip a 42 (taken while the condition holds): the
-    // write after it could land at 0x80004000 or in MEM2, so it's unknown.
-    // Its reset by an E0 counts only if the base was already that.
+    // write after it lands at 0x80A00000 or in MEM2, so it is found; one at
+    // 0x80004000 or in MEM2 stays. A reset by an E0 it may skip keeps the
+    // base it may have had.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0x04A00000, 0xDEADBEEF})).size(), 1u);
     EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0x04004000, 0xDEADBEEF})).size(), 0u);
-    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(scan.unknown, 0u);
     EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0xE0000000, 0x80008000, 0x04A00000, 0x00000001})).size(), 1u);
     EXPECT_EQ(scan.unknown, 0u);
-    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0xE0000000, 0x80008000, 0x04A00000,
-                        0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0xE0000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    // A base loaded from memory under a condition keeps the known ones too.
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x40000000, 0x80001234, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x40000000, 0x80001234, 0x04004000, 0x00000001})).size(), 0u);
     EXPECT_EQ(scan.unknown, 1u);
-    // An E2 ends only its count of conditions: one of two still open.
+    // An E2 ends only its count of conditions: with one of two still open,
+    // a 42 to MEM2 may not run, so 0x80000000 stays possible.
     EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x20001004, 0x00000001, 0xE2000001, 0x00000000, 0x42000000,
+                        0x90000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x20001004, 0x00000001, 0xE0000000, 0x00000000, 0x42000000,
                         0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
-    EXPECT_EQ(scan.unknown, 1u);
 
     // Writes the list alone can't place: through the pointer, by a C0's
     // instructions, by a Gecko register or a copy. Counted, not switched off.
@@ -709,7 +717,9 @@ void test_codes_writing_into() {
         EXPECT_EQ(found[0].address, 0x80A00000u);
     }
     EXPECT_EQ(scan.unknown, 0u);
-    // A goto back over the base set does the same.
+    // A goto with a negative count is taken as going back over the base
+    // set too. (This handler masks the count so it never goes back, but a
+    // list made for another handler may; counting it costs nothing.)
     EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x42000000, 0x80000000, 0x6610FFFD,
                         0x00000000})).size(), 1u);
     // With a base loaded from memory in the stretch, a write that no
@@ -726,6 +736,10 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x66100001, 0x00000000, 0x42000000,
                         0x80000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 0u);
+    // A goto forward that may skip a MEM2 base before a repeat that sets
+    // only MEM2: the write may still run with the first base, 0x80000000.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0x60000001, 0x00000000, 0x04A00000,
+                        0x00000001, 0x42000000, 0x90000000, 0x62000000, 0x00000000})).size(), 1u);
 
     // A code switched off on a Wii U (slot B) is a goto over lines that
     // aren't codes: skipped, not read as codes.

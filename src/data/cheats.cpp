@@ -911,7 +911,8 @@ std::size_t walk_codes(const std::vector<std::uint8_t>& gct, Visit visit) {
 // list's order (codehandleronly.s, _repeat_goto), and what the base may
 // be there. Only a list with a code that goes back has such a stretch: a
 // repeat's execute (62), a return (64), a gosub (68 to 6E) or a goto or
-// gosub with a negative count. It starts at the first repeat or gosub, or
+// gosub with a negative count (this handler masks the count so it never
+// goes back, but a list made for another handler may expect it to). It starts at the first repeat or gosub, or
 // at the line a code going back lands on if that comes first; a return
 // with no repeat or gosub before it goes back to an address saved on an
 // earlier frame, so its stretch is the whole list. The lists of Project+
@@ -1040,45 +1041,43 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
         if (address >= 0xC0000000u) address -= 0x40000000u;
         return address < keep_out_end && address + bytes > keep_out_start;
     };
-    // The handler's base address, which the writes add to: 0x80000000
-    // until a 42 or 46 code sets another or an E0/E2 resets it. Only its
-    // top seven bits count for a write (codehandleronly.s: rlwinm
-    // r12,r6,0,0,6). A base loaded from memory or added to isn't known
-    // from the list.
-    std::uint32_t ba = 0x80000000u;
-    bool ba_known = true;
+    // The bases the handler may have at a line, by their top seven bits,
+    // the only ones a write uses (codehandleronly.s: rlwinm r12,r6,0,0,6),
+    // and whether it may also have one the list can't tell (loaded from
+    // memory or added to): 0x80000000 at the start. A base change the
+    // handler surely makes replaces them all; one it may not make adds to
+    // them: a 42 or 46 runs only while the conditions hold, and past a
+    // jump any line may have been jumped over.
+    std::vector<std::uint32_t> tops{0x80000000u};
+    bool tops_unknown = false;
+    const auto add_top = [&](std::uint32_t top) {
+        if (std::find(tops.begin(), tops.end(), top) == tops.end()) tops.push_back(top);
+    };
+    const auto change_base = [&](BaseChange change, std::uint32_t to, bool maybe_skipped) {
+        if (change == BaseChange::None) return;
+        if (!maybe_skipped) {
+            tops.clear();
+            tops_unknown = false;
+        }
+        if (change == BaseChange::Set) add_top(to & 0xFE000000u);
+        else tops_unknown = true;
+    };
     // Conditions still open: an E2 closes its count of them, an E0 all.
     std::size_t open_conditions = 0;
     // A jump seen (a repeat, return, goto or gosub other than the plain
-    // skip): past it, the handler may not take the lines in the order they
-    // come, so a base set or reset after it may have been jumped over and
-    // isn't known.
+    // skip): past it, any base change may have been jumped over.
     bool jumps_seen = false;
-    // A base set the handler may or may not make (a 42 or 46 runs only
-    // while the conditions hold; past a jump anything may be jumped over)
-    // leaves it known only when either way gives the same top bits.
-    const auto set_base = [&](std::uint32_t to, bool maybe_skipped) {
-        if (maybe_skipped) ba_known = ba_known && (ba & 0xFE000000u) == (to & 0xFE000000u);
-        else ba_known = true;
-        ba = to;
-    };
-    // Where lines may run again with another base (find_revisits), each
-    // write there is checked against every base it may have.
+    // Where lines may run again (find_revisits), the bases set anywhere in
+    // that stretch join the ones it starts with, and none is replaced.
     const Revisits revisits = find_revisits(gct);
-    std::vector<std::uint32_t> revisit_tops;
-    bool revisit_unknown = revisits.unknown;
     bool in_revisits = false;
     std::size_t unknown = 0;
     const std::size_t stopped = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value,
                                                      std::uint32_t type, std::size_t extra) {
         if (!in_revisits && at >= revisits.from) {
-            // The base the stretch starts with, and the ones set in it.
             in_revisits = true;
-            revisit_tops = revisits.tops;
-            if (!ba_known) revisit_unknown = true;
-            const std::uint32_t top = ba & 0xFE000000u;
-            if (ba_known && std::find(revisit_tops.begin(), revisit_tops.end(), top) == revisit_tops.end())
-                revisit_tops.push_back(top);
+            for (const std::uint32_t top : revisits.tops) add_top(top);
+            if (revisits.unknown) tops_unknown = true;
         }
         // How many bytes this code writes on the base address; 0 when it
         // writes nothing there.
@@ -1114,16 +1113,12 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
         const BaseChange change = base_change(type, first, value, to);
         if (type == 0xE0 || type == 0xE2) {
             // The end of conditions (an E2 ends its last byte's count of
-            // them). Its base reset runs whatever the conditions; past a
-            // jump it may have been jumped over.
+            // them). Its base reset runs whatever the conditions.
             const std::size_t ended = type == 0xE0 ? open_conditions : (first & 0xFFu);
             open_conditions -= std::min(open_conditions, ended);
-            if (change == BaseChange::Set) set_base(to, jumps_seen);
-        } else if (change == BaseChange::Set) {
-            // A 42 or 46 runs only while the conditions hold.
-            set_base(to, open_conditions != 0 || jumps_seen);
-        } else if (change == BaseChange::Unknown) {
-            ba_known = false;
+            change_base(change, to, jumps_seen || in_revisits);
+        } else if (change != BaseChange::None) {
+            change_base(change, to, open_conditions != 0 || jumps_seen || in_revisits);
         } else if ((type >= 0x20 && type <= 0x3E) || (type >= 0xA0 && type <= 0xAE) || type == 0xCE) {
             // A condition (on the base or the pointer, the Gecko registers
             // or an address range). With its address's lowest bit set it
@@ -1134,31 +1129,22 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
             jumps_seen = true;
         }
         if (bytes == 0 && !writes_elsewhere) return;
-        const auto destination = [&](std::uint32_t base) {
-            const std::uint64_t address = std::uint64_t(base & 0xFE000000u) + (first & 0x01FFFFFFu);
-            return word ? address & ~std::uint64_t(3) : address;
-        };
         // Where it lands (the first base that puts it in the range), or
         // nothing when no base does; unknown when a base can't be told.
         bool lands = false;
         bool cannot_tell = writes_elsewhere;
         std::uint64_t address = 0;
-        if (!writes_elsewhere && in_revisits) {
-            for (const std::uint32_t top : revisit_tops) {
-                if (lands_in(destination(top), bytes)) {
+        if (!writes_elsewhere) {
+            for (const std::uint32_t top : tops) {
+                std::uint64_t destination = std::uint64_t(top) + (first & 0x01FFFFFFu);
+                if (word) destination &= ~std::uint64_t(3);
+                if (lands_in(destination, bytes)) {
                     lands = true;
-                    address = destination(top);
+                    address = destination;
                     break;
                 }
             }
-            if (!lands && revisit_unknown) cannot_tell = true;
-        } else if (!writes_elsewhere) {
-            if (!ba_known) {
-                cannot_tell = true;
-            } else if (lands_in(destination(ba), bytes)) {
-                lands = true;
-                address = destination(ba);
-            }
+            if (!lands && tops_unknown) cannot_tell = true;
         }
         if (lands && extra > kMaxGotoLines) cannot_tell = true;  // too long for one goto; left as it is
         if (lands && !cannot_tell) {
