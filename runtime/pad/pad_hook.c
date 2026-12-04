@@ -1820,12 +1820,13 @@ static void pad_classic_hide_kpad(const struct rt_pad_context* c, const struct r
  * into `status` (room for `count`), with `err` its error output
  * (RTGCWII_NO_ERROR: none): where WPADRead wasn't found
  * (pad_classic_poll), the newest Classic Controller sample is the
- * source's; then each Classic Controller status is hidden (above).
- * Interrupts off. The 2006 KPAD knows no Classic Controller. The format
- * the newest status shows is noted for the polls (pad_classic_formats),
- * which ask for the one the channel should have. */
+ * source's. Interrupts off. The 2006 KPAD knows no Classic Controller.
+ * The format the newest status shows is noted for the polls
+ * (pad_classic_formats), which ask for the one the channel should have.
+ * The statuses themselves are left as they are: what the game is given
+ * waits for the pad refresh (pad_on_kpad). */
 static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32_t chan, uint8_t* status,
-                             int32_t result, int32_t count, int32_t err, uint32_t t) {
+                             int32_t result, int32_t err, uint32_t t) {
     struct rtsrc_sample sample;
     uint32_t hold = 0;
     int found;
@@ -1836,11 +1837,6 @@ static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32
      * Remote's format brings no buttons or sticks: the polls ask for its
      * own). */
     if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, status[PAD_KPAD_DATA_FORMAT], t);
-#ifdef RT_PAD_FORM_GAMECUBE
-    pad_classic_hide_kpad(c, w, chan, status, result, count, t);
-#else
-    (void)count;  /* the stand-in's statuses go there instead (pad_on_kpad) */
-#endif
 }
 
 /* From the game's thread (its main loop's sleep, WPADProbe, a KPAD read),
@@ -2003,6 +1999,14 @@ static void pad_classic_kpad_empty(const struct rt_pad_context* c, uint8_t* stat
     for (; left > 0; --left, status += c->kpad_status_bytes) {
         if (!pad_in_ram(status + c->kpad_status_bytes - 1u)) break;
         for (k = 0; k < c->kpad_status_bytes; ++k) status[k] = 0;
+        /* In the status's own layout (pad_put_device): a 2006 KPAD game
+         * reached through its WPADRead has the device word at 0x5C and
+         * the error at 0x85 (CodeRabbit on #670). */
+        if (c->kpad_status_bytes == PAD_KPAD_2006_BYTES) {
+            pad_put32(status + PAD_KPAD_DEV_TYPE, PAD_DEV_NONE);
+            status[PAD_KPAD_2006_WPAD_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
+            continue;
+        }
         status[PAD_KPAD_DEV_TYPE] = PAD_DEV_NONE;
         status[PAD_KPAD_WPAD_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
     }
@@ -2032,25 +2036,28 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
         msr = interrupts_off();
 #ifdef RT_PAD_CLASSIC_SOURCE
         /* The Classic Controller's sample, before the blob's PADRead below
-         * (which may give it to the game at once), and hidden. Where the
+         * (which may give it to the game at once). Where the
          * game is shown nothing on the channel (pad_classic_hidden), the
          * read found no controller for the slots too, so the HOME Menu's
          * stand-in may take the channel. */
-        pad_classic_take(c, w, (uint32_t)chan, status, result, count, err, now());
+        pad_classic_take(c, w, (uint32_t)chan, status, result, err, now());
         /* (The Wii Remote choices: the stand-in, below, where a Classic
-         * Controller plays.) */
+         * Controller plays.) What the game itself is given is settled after
+         * the refresh below, which may move the Classic Controller
+         * (CodeRabbit on #670). */
         hidden = pad_classic_hidden(c, w, (uint32_t)chan);
-        if (hidden) result = 0;
-        rtgcwii_kpad_read(w, (uint32_t)chan, result, hidden ? PAD_WPAD_NO_CONTROLLER : err, now());
+        const int32_t told = hidden ? 0 : result;
+        rtgcwii_kpad_read(w, (uint32_t)chan, told, hidden ? PAD_WPAD_NO_CONTROLLER : err, now());
 #else
-        rtgcwii_kpad_read(w, (uint32_t)chan, result, err, now());
+        const int32_t told = result;
+        rtgcwii_kpad_read(w, (uint32_t)chan, told, err, now());
 #endif
 #ifdef RT_PAD_FORM_REMOTE
         /* Connected only: a read that brought the pack's samples on a slot
          * the game was told of has heard of it, acknowledged here, before
          * the poll below, which may tell it anew (and clear this again
          * until the next read). */
-        if (w->slot.inputless && result > 0 && (uint32_t)chan < RTGCWII_CHANNELS &&
+        if (w->slot.inputless && told > 0 && (uint32_t)chan < RTGCWII_CHANNELS &&
             rtslot_on(&w->slot, (uint32_t)chan) && ((w->slot.told >> chan) & 1u))
             rtgcwii_heard(w, (uint32_t)chan);
 #endif
@@ -2079,17 +2086,19 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
         pad_gcwii_wii_read(c);
         pad_gcwii_read_pads(c);
 #ifdef RT_PAD_CLASSIC_SOURCE
-        /* A Classic Controller the refresh just gave a player (its first
-         * read): its channel is hidden from this read on, so its own
-         * report doesn't go back (CodeRabbit). */
-        if (result > 0 && !hidden) {
+        /* What the game is given, from where the refresh left the Classic
+         * Controller: a channel hidden now (one the refresh just gave a
+         * player too) brings nothing, so its own report doesn't go back
+         * (CodeRabbit); one that lost its place in that refresh brings
+         * its report as it is (CodeRabbit on #670). */
+        if (result > 0) {
             msr = interrupts_off();
             hidden = pad_classic_hidden(c, w, (uint32_t)chan);
 #ifdef RT_PAD_FORM_GAMECUBE
-            /* Not hidden (the HOME Menu by the controller off) but given a
-             * port by that refresh: its statuses hidden as later reads hide
-             * them (pad_classic_take), so its input reaches the game only
-             * through the port (CodeRabbit on #670). */
+            /* Not hidden (the HOME Menu by the controller off) but playing
+             * in a port: its statuses as a bare Wii Remote's, so its input
+             * reaches the game only through the port; one without a port
+             * keeps its own (pad_classic_hide_kpad). */
             if (!hidden) pad_classic_hide_kpad(c, w, (uint32_t)chan, status, result, count, now());
 #endif
             interrupts_restore(msr);
@@ -2216,12 +2225,9 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
         if (result == PAD_WPAD_NO_CONTROLLER && (uint32_t)chan < RTSRC_PORTS && ((w->classic.present >> chan) & 1u))
             pad_classic_sample(c, w, (uint32_t)chan, -1, 0, 0, now());
         hidden = pad_classic_hidden(c, w, (uint32_t)chan);
-        const int own_read = pad_classic_own_read(w);
-        if (hidden && !own_read) {
-            result = PAD_WPAD_NO_CONTROLLER;
-            if (pad_in_ram(type)) *type = PAD_DEV_NONE;
-        }
-        /* The slots see it empty either way. */
+        /* The slots see it empty (inside RiftWii's own KPAD read too);
+         * the game's answer waits for the refresh below, which may move
+         * the Classic Controller (CodeRabbit on #670). */
         rtslot_probed(&w->slot, (uint32_t)chan, hidden ? PAD_WPAD_NO_CONTROLLER : result);
 #else
         rtslot_probed(&w->slot, (uint32_t)chan, result);
@@ -2234,25 +2240,24 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
         pad_gcwii_wii_read(c);
         pad_gcwii_read_pads(c);
 #ifdef RT_PAD_CLASSIC_SOURCE
-        /* A Classic Controller the refresh just gave a player (its first
-         * probe): its channel is hidden from this probe on, as the KPAD
-         * read's recheck does, so the game isn't told of a Wii Remote there
-         * now that it plays as another controller; the HOME Menu's stand-in
-         * answers below if it holds the channel (CodeRabbit on #680). The
-         * slots are told it's empty too, as above, so the real Wii Remote
-         * this probe found doesn't keep the channel from the stand-in
-         * (CodeRabbit CLI). */
-        if (result == 0 && !hidden) {
-            msr = interrupts_off();
-            if (pad_classic_hidden(c, w, (uint32_t)chan)) {
-                rtslot_probed(&w->slot, (uint32_t)chan, PAD_WPAD_NO_CONTROLLER);
-                if (!pad_classic_own_read(w)) {
-                    result = PAD_WPAD_NO_CONTROLLER;
-                    if (pad_in_ram(type)) *type = PAD_DEV_NONE;
-                }
-            }
-            interrupts_restore(msr);
+        /* The game's answer, from where the refresh left the Classic
+         * Controller, as the KPAD read settles its own: a channel hidden
+         * now is empty, so the game isn't told of a Wii Remote there while
+         * its Classic Controller plays as another controller, and the HOME
+         * Menu's stand-in answers below if it holds the channel (CodeRabbit
+         * on #680); one that lost its place in that refresh keeps the
+         * probe's own answer (CodeRabbit on #670). One the refresh just
+         * hid (its first probe) is empty for the slots too, so the real Wii
+         * Remote this probe found doesn't keep the channel from the
+         * stand-in (CodeRabbit CLI). */
+        msr = interrupts_off();
+        const int hidden_now = pad_classic_hidden(c, w, (uint32_t)chan);
+        if (hidden_now && !hidden && result == 0) rtslot_probed(&w->slot, (uint32_t)chan, PAD_WPAD_NO_CONTROLLER);
+        if (hidden_now && !pad_classic_own_read(w)) {
+            result = PAD_WPAD_NO_CONTROLLER;
+            if (pad_in_ram(type)) *type = PAD_DEV_NONE;
         }
+        interrupts_restore(msr);
 #endif
     }
     /* Where the game's own WPADProbe found a real controller, its answer
