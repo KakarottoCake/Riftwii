@@ -300,8 +300,8 @@ std::size_t g_left_out_count = 0;
 // `list`, saying in boot.log what it leaves out. It looks at the list as
 // installed, after gameconfig.txt's pokes, which may land on it (a base
 // or a string's length), so the plan follows what the handler will read.
-// Without the memory for that copy it looks at `gct` itself, as the file
-// had it.
+// Without the memory for that copy it looks at `gct` itself, the file,
+// when no poke changed the list; else it plans nothing.
 void plan_codes_left_out(std::uint32_t list, const std::vector<std::uint8_t>& gct) {
     g_left_out_list = list;
     g_left_out_count = 0;
@@ -309,9 +309,10 @@ void plan_codes_left_out(std::uint32_t list, const std::vector<std::uint8_t>& gc
     std::vector<std::uint8_t> installed;
     if (try_resize(installed, gct.size())) {
         std::memcpy(installed.data(), reinterpret_cast<const void*>(list), gct.size());
-    } else {
-        logf("Codes: no memory to copy the installed code list, so the plan follows the file, without "
-             "gameconfig.txt's changes to it\n");
+    } else if (std::memcmp(reinterpret_cast<const void*>(list), gct.data(), gct.size()) != 0) {
+        logf("Codes: no memory to look through the code list gameconfig.txt changed, so its codes all run "
+             "before the game as they are\n");
+        return;
     }
     const std::vector<std::uint8_t>& scanned = installed.empty() ? gct : installed;
     const std::size_t room = kMaxLeftOutCodes;
