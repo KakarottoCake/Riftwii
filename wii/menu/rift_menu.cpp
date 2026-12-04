@@ -20606,16 +20606,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				return false;
 		}
 	};
-	const auto isButton = [](RowAction a) {
-		switch (a) {
-			case kGcTest: case kNintendontImport: case kNintendontSaves: case kRescan: case kResync: case kDiscCopy:
-			case kNetTest: case kNames: case kMissingCovers: case kAll3dCovers: case kUpdate: case kReport: case kSteamGridClear:
-			case kResetAll: case kTests:
-				return true;
-			default:
-				return false;
-		}
-	};
 	// Words a player may search by that the row's name and line do not
 	// have (English; the translated name and line are searched too).
 	const auto keywords = [](RowAction a) -> const char* {
@@ -20914,6 +20904,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			rows.push_back(row);
 			actions.push_back(action);
 		};
+		// A command's verb goes on a button. Rows for opening a page or
+		// editing a setting use the regular Action row with a chevron instead.
+		const auto command = [&](const std::string& label, const std::string& verb, RowAction action, bool dim = false) {
+			option(label, verb, false, action, FlowRow::Kind::Action);
+			rows.back().button = true;
+			rows.back().dim = dim;
+		};
 		// A group's name: a larger row the focus passes over.
 		const auto heading = [&](const char* name) {
 			FlowRow row;
@@ -20957,12 +20954,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			kGcBackups, FlowRow::Kind::Toggle);
 		option(tr("Disc slot light"), settings.disc_light ? tr("On") : tr("Off"), settings.disc_light,
 			kDiscLight, FlowRow::Kind::Toggle);
-		FlowRow nintendontSaves;
-		nintendontSaves.kind = FlowRow::Kind::Action;
-		nintendontSaves.label = tr("Bring your Nintendont saves");
-		nintendontSaves.value = tr("Import");
-		rows.push_back(nintendontSaves);
-		actions.push_back(kNintendontSaves);
+		command(tr("Bring your Nintendont saves"), tr("Import"), kNintendontSaves);
 		FlowRow parental;
 		parental.kind = FlowRow::Kind::Action;
 		parental.label = tr("Parental controls");
@@ -20977,12 +20969,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			kGcRumble, FlowRow::Kind::Toggle);
 		option(tr("Wii Remote rumble"), settings.wiimote_rumble == "off" ? tr("Off") : tr("On"),
 			settings.wiimote_rumble != "off", kWiiRumble, FlowRow::Kind::Toggle);
-		FlowRow gcTest;
-		gcTest.kind = FlowRow::Kind::Action;
-		gcTest.label = tr("Check USB controllers");
-		gcTest.value = tr("Test");
-		rows.push_back(gcTest);
-		actions.push_back(kGcTest);
+		command(tr("Check USB controllers"), tr("Test"), kGcTest);
 		FlowRow gcCalibrate;
 		gcCalibrate.kind = FlowRow::Kind::Action;
 		gcCalibrate.label = tr("Calibrate a GameCube controller");
@@ -20991,12 +20978,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		actions.push_back(kGcCalibrate);
 		// Here too, not only on the USB controllers check page: players
 		// coming from Nintendont look for it among the controller settings.
-		FlowRow nintendontImport;
-		nintendontImport.kind = FlowRow::Kind::Action;
-		nintendontImport.label = tr("Import from Nintendont");
-		nintendontImport.value = tr("Import");
-		rows.push_back(nintendontImport);
-		actions.push_back(kNintendontImport);
+		command(tr("Import from Nintendont"), tr("Import"), kNintendontImport);
 		option(tr("USB input devices"), settings.usb_input == "off" ? tr("Off") : tr("On"),
 			settings.usb_input != "off", kUsbInput, FlowRow::Kind::Toggle);
 		heading(tr("Menu"));
@@ -21035,13 +21017,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			settings.menu_widescreen != "off", kWidescreen);
 		option(tr("Screen size"), std::to_string(settings.screen_size) + "%", settings.screen_size != 100, kScreenSize);
 		option(tr("Theme"), themeName(settings.theme), settings.theme != "default", kTheme);
-		FlowRow themeBrowse;
-		themeBrowse.kind = FlowRow::Kind::Action;
-		themeBrowse.label = tr("Get more themes");
-		themeBrowse.value = tr("Browse");
-		themeBrowse.dim = !settings.online;
-		rows.push_back(themeBrowse);
-		actions.push_back(kThemeBrowse);
+		command(tr("Get more themes"), tr("Browse"), kThemeBrowse, !settings.online);
 		option(tr("Clock"), settings.clock == "12" ? tr("12-hour") : settings.clock == "24" ? tr("24-hour") : tr("Automatic"),
 			settings.clock != "auto", kClockFormat);
 		option(tr("Disable clock on Home screen"), tr("Off"), false, kNoClock, FlowRow::Kind::Toggle);
@@ -21108,12 +21084,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		packFolder.on = !settings.pack_folder.empty();
 		rows.push_back(packFolder);
 		actions.push_back(kPackFolder);
-		FlowRow rescan;
-		rescan.kind = FlowRow::Kind::Action;
-		rescan.label = "Look for games again";
-		rescan.value = "Rescan";
-		rows.push_back(rescan);
-		actions.push_back(kRescan);
+		command("Look for games again", "Rescan", kRescan);
 		FlowRow net;
 		net.kind = FlowRow::Kind::Toggle;
 		net.label = "Find network packs (RiiFS)";
@@ -21121,19 +21092,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		net.on = netOn;
 		rows.push_back(net);
 		actions.push_back(kNet);
-		FlowRow resync;
-		resync.kind = FlowRow::Kind::Action;
-		resync.label = "Copy network packs again";
-		resync.value = "Resync";
-		rows.push_back(resync);
-		actions.push_back(kResync);
+		command("Copy network packs again", "Resync", kResync);
 		// A Wii disc to a .wbfs file on the USB drive or the SD card.
-		FlowRow discCopy;
-		discCopy.kind = FlowRow::Kind::Action;
-		discCopy.label = tr("Copy a game disc");
-		discCopy.value = tr("Copy");
-		rows.push_back(discCopy);
-		actions.push_back(kDiscCopy);
+		command(tr("Copy a game disc"), tr("Copy"), kDiscCopy);
 		heading(tr("Online"));
 		option(tr("Downloads"), settings.online ? tr("On") : tr("Off"), settings.online, kOnline,
 			FlowRow::Kind::Toggle);
@@ -21153,78 +21114,27 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		rows.back().dim = !steamGridKey || !settings.emulator_covers || !settings.online;
 		option(tr("SteamGridDB key"), steamGridKey ? tr("Ends in {1}", {steamGridSuffix}) : tr("No API key"),
 			false, kSteamGridKey, FlowRow::Kind::Action);
-		option(tr("Clear SteamGridDB key"), tr("Clear"), false, kSteamGridClear, FlowRow::Kind::Action);
-		FlowRow apps;
-		apps.kind = FlowRow::Kind::Action;
-		apps.label = tr("Rift Store");
-		apps.value = tr("Browse");
-		apps.dim = !settings.online;
-		rows.push_back(apps);
-		actions.push_back(kAppStore);
-		FlowRow names;
-		names.kind = FlowRow::Kind::Action;
-		names.label = tr("Get the latest game names");
-		names.value = tr("Update");
-		names.dim = !settings.online;
-		rows.push_back(names);
-		actions.push_back(kNames);
-		FlowRow netTest;
-		netTest.kind = FlowRow::Kind::Action;
-		netTest.label = tr("Network Test");
-		netTest.value = tr("Test");
-		rows.push_back(netTest);
-		actions.push_back(kNetTest);
-		FlowRow covers;
-		covers.kind = FlowRow::Kind::Action;
-		covers.label = tr("Download missing covers");
-		covers.value = tr("Download");
-		covers.dim = !settings.online;
-		rows.push_back(covers);
-		actions.push_back(kMissingCovers);
-		FlowRow all3d;
-		all3d.kind = FlowRow::Kind::Action;
-		all3d.label = tr("Download all 3D covers");
-		all3d.value = tr("Download");
-		all3d.dim = !settings.online;
-		rows.push_back(all3d);
-		actions.push_back(kAll3dCovers);
-		FlowRow tag;
-		tag.kind = FlowRow::Kind::Action;
-		tag.label = tr("My RiiTag");
-		tag.value = tr("Show");
-		tag.dim = !settings.online || settings.riitag_id.empty();
-		rows.push_back(tag);
-		actions.push_back(kRiiTag);
-		FlowRow update;
-		update.kind = FlowRow::Kind::Action;
-		update.label = tr("Check for a new version");
-		update.value = tr("Check");
-		update.dim = !settings.online;
-		rows.push_back(update);
-		actions.push_back(kUpdate);
+		command(tr("Clear SteamGridDB key"), tr("Clear"), kSteamGridClear);
+		command(tr("Rift Store"), tr("Browse"), kAppStore, !settings.online);
+		command(tr("Get the latest game names"), tr("Update"), kNames, !settings.online);
+		command(tr("Network Test"), tr("Test"), kNetTest);
+		command(tr("Download missing covers"), tr("Download"), kMissingCovers, !settings.online);
+		command(tr("Download all 3D covers"), tr("Download"), kAll3dCovers, !settings.online);
+		command(tr("My RiiTag"), tr("Show"), kRiiTag, !settings.online || settings.riitag_id.empty());
+		command(tr("Check for a new version"), tr("Check"), kUpdate, !settings.online);
 		heading(tr("More"));
 		// Only while settings.txt has test switches (debug_off), which turn
 		// parts of RiftWii off and were left in for days by a tester.
 		const auto tests = settings.other.find("debug_off");
 		if (tests != settings.other.end() && !tests->second.empty()) {
-			FlowRow testRow;
-			testRow.kind = FlowRow::Kind::Action;
-			testRow.label = tr("Test switches are on");
-			testRow.value = tr("Clear");
-			rows.push_back(testRow);
-			actions.push_back(kTests);
+			command(tr("Test switches are on"), tr("Clear"), kTests);
 		}
 		// For developers with a USB Gecko (wii/core/gecko.hpp, vendor-gecko).
 		option(tr("USB Gecko log"), settings.usb_gecko_log == "on" ? tr("On") : tr("Off"), settings.usb_gecko_log == "on",
 			kGeckoLog, FlowRow::Kind::Toggle);
 		option(tr("WiiRD debugger"), settings.wiird_debugger == "pause" ? tr("Pause at start")
 			: settings.wiird_debugger == "on" ? tr("On") : tr("Off"), settings.wiird_debugger != "off", kWiirdDebugger);
-		FlowRow report;
-		report.kind = FlowRow::Kind::Action;
-		report.label = tr("Send a problem report");
-		report.value = tr("Send");
-		rows.push_back(report);
-		actions.push_back(kReport);
+		command(tr("Send a problem report"), tr("Send"), kReport);
 		FlowRow whatsNew;
 		whatsNew.kind = FlowRow::Kind::Action;
 		whatsNew.label = tr("What's new");
@@ -21250,12 +21160,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		wiiChannel.dim = !channelCan;
 		rows.push_back(wiiChannel);
 		actions.push_back(kWiiChannel);
-		FlowRow resetAll;
-		resetAll.kind = FlowRow::Kind::Action;
-		resetAll.label = tr("Reset all settings");
-		resetAll.value = tr("Reset");
-		rows.push_back(resetAll);
-		actions.push_back(kResetAll);
+		command(tr("Reset all settings"), tr("Reset"), kResetAll);
 		FlowRow credits;
 		credits.kind = FlowRow::Kind::Action;
 		credits.label = tr("Credits and license");
@@ -21299,9 +21204,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					return SettingsSection::More;
 			}
 		};
-		// Each row gets its line in plain words, when a change takes
-		// effect, and a button's look for what is done rather than set. The
-		// advanced ones are left out unless shown (a search finds them all).
+		// Advanced rows are left out unless shown (a search finds them all).
 		std::vector<FlowRow> kept;
 		std::vector<RowAction> keptActions;
 		allHays.clear();
@@ -21320,7 +21223,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			FlowRow row = rows[i];
 			// Search results need the section name because there is no section list.
 			if (searching) row.detail = SectionName(from);
-			row.button = isButton(a);
 			kept.push_back(row);
 			keptActions.push_back(a);
 		}
@@ -21384,8 +21286,11 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	};
 	// The page's room: 40 to 600 at 4:3, wider at 16:9 (inside the overscan).
 	const PageBounds page = twoPane ? WidePageBounds() : PageBounds{};
+	// PageIcon's 28-pixel picture starts at y 32. The menu font's visible
+	// centres sit 22 pixels below the title origin and 11 below the version's.
+	constexpr int kHeaderCentre = 46;
 	GuiText titleTxt(pageTitle().c_str(), 30, skin::kInk);
-	Place(titleTxt, twoPane ? page.left : 78, 28);
+	Place(titleTxt, twoPane ? page.left : 78, kHeaderCentre - 22);
 	TitleBand titleBand;
 	PageIcon pageIcon(searching ? &skin::iconSearch : SectionIcon(section));
 	GuiText versionTxt("RiftWii " RIFTWII_VERSION, 15, skin::kInkDim);
@@ -21404,7 +21309,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		if (g_scanning) g_renameAfterScan = true;
 	};
 	versionTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	versionTxt.SetPosition(twoPane ? page.right - 52 - 640 : -40, 40);
+	versionTxt.SetPosition(twoPane ? page.right - 52 - 640 : -40, kHeaderCentre - 11);
 
 	// At 4:3 the section list leaves less room for the rows, so put the
 	// value under the name and keep the small arrows at the row's end.
@@ -21452,7 +21357,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		sectionList.SetCurrent(static_cast<int>(section));
 		// Search every setting: at the band's right, as Home's is on its
 		// bar; 1 (Classic Y, GameCube Y) too.
-		searchOwned.reset(new SkinButton(skin::roundBtn, skin::roundBtnOver, 2, page.right - 38, 22, nullptr,
+		searchOwned.reset(new SkinButton(skin::roundBtn, skin::roundBtnOver, 2, page.right - 38, kHeaderCentre - 19, nullptr,
 			WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X, &skin::iconSearch, 0.5f));
 		searchOwned->backAction = false;
 		searchButton = searchOwned.get();
