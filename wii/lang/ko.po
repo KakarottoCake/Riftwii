@@ -1581,6 +1581,9 @@ msgstr "기본: 켜진 팩이 {1}을(를) 요청하므로 게임큐브 컨트롤
 msgid "A code build doesn't use it."
 msgstr "코드 빌드에서는 사용되지 않습니다."
 
+msgid "Not in this game: it clears the memory RiftWii needs for this."
+msgstr "이 게임에서는 사용할 수 없습니다. 게임이 RiftWii에 필요한 메모리를 지웁니다."
+
 msgid "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only."
 msgstr "기본: 켜진 팩이 Wii 컨트롤러를 요청하지 않으면 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. 다른 선택지에서는 Wii 컨트롤러로 작동합니다. 지금은 게임큐브 컨트롤러 전용입니다."
 

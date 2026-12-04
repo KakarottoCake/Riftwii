@@ -1600,6 +1600,11 @@ T = {
         "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."),
     "A code build doesn't use it.": ("Una compilación de código no lo usa.", "コードビルドでは使われません。", "Uma build de código não o usa.",
         "Una build di codice non lo usa."),
+    "Not in this game: it clears the memory RiftWii needs for this.": (
+        "No en este juego: borra la memoria que RiftWii necesita para esto.",
+        "このゲームでは使えません。RiftWiiがこれに使うメモリをゲームが消してしまいます。",
+        "Não neste jogo: ele apaga a memória de que o RiftWii precisa para isto.",
+        "Non in questo gioco: cancella la memoria che serve a RiftWii per questo."),
     "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.": (
         "Predeterminado: los mandos de GameCube solo funcionan en los juegos hechos para ellos, salvo que un paquete activado pida un mando de Wii. Las otras opciones los hacen jugar como uno. Por ahora, esto es solo para mandos de GameCube.",
         "標準: 有効なパックがWiiのコントローラーを求めない限り、ゲームキューブコントローラーは対応するゲームでのみ使えます。ほかの選択肢では、Wiiのコントローラーとして動きます。今のところ、ゲームキューブコントローラー専用です。",
@@ -3533,6 +3538,8 @@ KO = {
         "각 게임큐브 컨트롤러가 가로로 든 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). A는 2, B는 1, 컨트롤 스틱은 십자 버튼, C 스틱으로 기울이거나 포인터를 움직이고, L을 누를 때마다 포인터를 표시하거나 숨기며, R로 흔듭니다.",
     "A code build doesn't use it.":
         "코드 빌드에서는 사용되지 않습니다.",
+    "Not in this game: it clears the memory RiftWii needs for this.":
+        "이 게임에서는 사용할 수 없습니다. 게임이 RiftWii에 필요한 메모리를 지웁니다.",
     "Pointing Wii Remote":
         "화면을 가리키는 Wii 리모컨",
     "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":
@@ -5445,6 +5452,8 @@ FR = {
         "Chaque manette GameCube joue comme une Télécommande Wii tenue à l'horizontale (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : A est le 2, B est le 1, le stick de contrôle est sa croix directionnelle, le stick C l'incline ou vise, un appui sur L affiche ou masque le pointeur, R la secoue.",
     "A code build doesn't use it.":
         "Une build de code ne l'utilise pas.",
+    "Not in this game: it clears the memory RiftWii needs for this.":
+        "Pas dans ce jeu : il efface la mémoire dont RiftWii a besoin pour cela.",
     "Pointing Wii Remote":
         "Télécommande Wii pointée",
     "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":

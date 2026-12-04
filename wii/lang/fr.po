@@ -1581,6 +1581,9 @@ msgstr "Par défaut : un pack activé demande {1}, donc les manettes GameCube jo
 msgid "A code build doesn't use it."
 msgstr "Une build de code ne l'utilise pas."
 
+msgid "Not in this game: it clears the memory RiftWii needs for this."
+msgstr "Pas dans ce jeu : il efface la mémoire dont RiftWii a besoin pour cela."
+
 msgid "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only."
 msgstr "Par défaut : les manettes GameCube ne fonctionnent que dans les jeux faits pour elles, sauf si un pack activé demande une manette Wii. Les autres choix les font jouer comme une manette Wii. Pour l'instant, ceci ne concerne que les manettes GameCube."
 

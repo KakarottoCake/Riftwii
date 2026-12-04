@@ -1581,6 +1581,9 @@ msgstr "Predeterminado: un paquete activado pide {1}, así que los mandos de Gam
 msgid "A code build doesn't use it."
 msgstr "Una compilación de código no lo usa."
 
+msgid "Not in this game: it clears the memory RiftWii needs for this."
+msgstr "No en este juego: borra la memoria que RiftWii necesita para esto."
+
 msgid "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only."
 msgstr "Predeterminado: los mandos de GameCube solo funcionan en los juegos hechos para ellos, salvo que un paquete activado pida un mando de Wii. Las otras opciones los hacen jugar como uno. Por ahora, esto es solo para mandos de GameCube."
 
