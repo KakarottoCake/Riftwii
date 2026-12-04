@@ -27,6 +27,9 @@ void MenuMusicStart();
 // so the Wii Menu's opening sound plays first and the music follows as it
 // ends. A start or stop meanwhile cancels the wait.
 void MenuMusicStartAfter(unsigned delay_ms);
+// Drops a start MenuMusicStartAfter is still waiting for (the launch screen
+// fades the music, so music due now would only start to be faded).
+void MenuMusicCancelStart();
 // Called by the GUI while the menu thread is idle; switches a failed NAND
 // stream to the normal Ogg source. Start/stop hold the GUI halted.
 void MenuMusicUpdate();

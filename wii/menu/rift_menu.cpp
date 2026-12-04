@@ -22938,6 +22938,9 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 	// Fade as this screen appears, before a download can hold the launch
 	// here. A saved "Keep playing" choice still carries music into the log.
 	if (riftwii::wii::Settings().launch_music == "off") {
+		// HaltGui services the music: an opening-sound wait ending now
+		// would start the music only for it to be faded at once.
+		riftwii::wii::MenuMusicCancelStart();
 		usleep(100000);  // let the launch frame reach both framebuffers first
 		HaltGui();  // music start/stop must not race the GUI's fallback player
 		riftwii::wii::MenuMusicFadeOut();

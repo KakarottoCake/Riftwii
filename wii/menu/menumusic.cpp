@@ -452,6 +452,8 @@ void MenuMusicStartAfter(unsigned delay_ms) {
     g_start_at = start_at;
 }
 
+void MenuMusicCancelStart() { g_start_at = 0; }
+
 void MenuMusicService() {
     // Not under a launch: the launch reads the drives itself, and the
     // music it kept plays on as it is.
