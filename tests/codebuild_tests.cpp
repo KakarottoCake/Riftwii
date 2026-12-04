@@ -753,6 +753,10 @@ void test_codes_writing_into() {
     // to 0x80A00000, for an 84 and an 8A alike.
     EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x84210000, 0xF0A00000})).size(), 1u);
     EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x8A00100F, 0xF0A00000})).size(), 1u);
+    // Only the base's top seven bits are added (codehandleronly.s,
+    // _readcodes: rlwinm r12,r6,0,0,6), so a base of 0x90010000 adds
+    // 0x90000000 and 0xF09F8000 lands at 0x809F8000, below the range.
+    EXPECT_EQ(into(gct({0x42000000, 0x90010000, 0x84210000, 0xF09F8000})).size(), 0u);
     // Unaffected by a base the list can't tell, when it has no Y.
     EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0x84200000, 0x80A00000})).size(), 1u);
     // A copy to the base (M = 0xF): 8A to the value past it, 8C to the
@@ -875,6 +879,29 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x66000002, 0x00000000, 0x66200001, 0x00000000, 0x60000000, 0x00000000,
                         0x04A00000, 0x60000000})).size(), 1u);
     EXPECT_TRUE(scan.complete);
+    // A goto with a negative count lands where this handler takes it: the
+    // count times 8 masked to bits 9 to 28, so 66008001 on the first line
+    // goes 0x7C0008 bytes past the next line, onto a string's bytes there.
+    {
+        Bytes far;
+        put(far, 0x00D0C0DE);
+        put(far, 0x00D0C0DE);
+        put(far, 0x66008001);
+        put(far, 0);
+        while (far.size() < 0x7C0010) {
+            put(far, 0x04001000);
+            put(far, 0);
+        }
+        put(far, 0x06000000);
+        put(far, 0x00000008);
+        put(far, 0x04A00000);
+        put(far, 0x60000000);
+        put(far, 0xF0000000);
+        put(far, 0);
+        EXPECT_EQ(into(far).size(), 0u);
+        EXPECT_FALSE(scan.complete);
+        EXPECT_EQ(scan.stopped_type, 0x06u);
+    }
     // The same for any code's own data: a goto landing on a string's bytes
     // runs them as codes, so the walk stops at the string. Landing after
     // them leaves it as it is.

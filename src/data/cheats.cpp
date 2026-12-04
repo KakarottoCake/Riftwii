@@ -949,8 +949,10 @@ std::size_t walk_listed_codes(const ListView& gct, CodeVisit visit, void* contex
 
 // Where a goto (66) or gosub (68 to 6E) may land, added to `entries`
 // (a std::vector<std::size_t>), from the line after it: the count as a
-// signed 16-bit number, and as the handler reads it (codehandleronly.s
-// masks the sign off, so a negative count goes far forward). A repeat (62)
+// signed 16-bit number (for a list made for a handler that goes back), and
+// as this handler reads it (codehandleronly.s, _b: the count sign-extended,
+// times 8, masked to bits 9 to 28, so a negative count goes far forward,
+// to 8 * count mod 0x800000). A repeat (62)
 // and a return (64) land on the line after a 60 or a gosub, which the walk
 // visits anyway.
 void note_jump_entries(void* entries, std::size_t at, std::uint32_t first, std::uint32_t, std::uint32_t type,
@@ -958,8 +960,9 @@ void note_jump_entries(void* entries, std::size_t at, std::uint32_t first, std::
     if (type != 0x66 && (type < 0x68 || type > 0x6E)) return;
     std::vector<std::size_t>& list = *static_cast<std::vector<std::size_t>*>(entries);
     const std::int64_t next = static_cast<std::int64_t>(at) + 8;
-    const std::int64_t targets[] = {next + 8 * std::int64_t(static_cast<std::int16_t>(first & 0xFFFFu)),
-                                    next + 8 * std::int64_t(first & 0xFFFFu)};
+    const std::int32_t count = static_cast<std::int16_t>(first & 0xFFFFu);
+    const std::uint32_t handler_offset = (static_cast<std::uint32_t>(count) << 3) & 0x007FFFF8u;
+    const std::int64_t targets[] = {next + 8 * std::int64_t(count), next + std::int64_t(handler_offset)};
     for (const std::int64_t target : targets) {
         if (target >= 8) list.push_back(static_cast<std::size_t>(target));
     }
