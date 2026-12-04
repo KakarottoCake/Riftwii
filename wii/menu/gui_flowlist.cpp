@@ -491,18 +491,18 @@ void GuiFlowList::Draw() {
                 drawArrow(overForward ? skin::stepForwardOver : skin::stepForward, forwardX);
                 chipText(backX + kStep + kGap, stepperMiddle[i]);
             } else if (r.button && !r.value.empty()) {
-                // A thing to do: its verb on a button of its own, the
-                // theme's primary tile, so it does not read as a setting.
+                // The verb gets its own button, but the accent ring is
+                // reserved for the row that currently has the focus.
                 const int tw = std::min(value[i]->GetTextWidth(), kChipW - 20);
                 // A button that would cut off the name goes on the value's line.
                 const int bw = tw + 32, bh = buttonUnder ? 20 : kChipH + 2;
                 const int bx = buttonUnder ? textLeft : right - bw;
                 const int by = buttonUnder ? y + kCardGap + kCompactTop + 22 : cy - 1;
-                const bool over = index == lit && !dragging;
-                skin::DrawNine(over ? skin::tile9PrimaryOver : skin::tile9Primary, bx - kCardShadow, by - kCardShadow,
+                const bool over = isLit && !r.dim;
+                skin::DrawNine(over ? skin::tile9PrimaryOver : skin::tile9, bx - kCardShadow, by - kCardShadow,
                                bw + 2 * kCardShadow, bh + 2 * kCardShadow, skin::kTileCorner,
                                r.dim ? alpha / 2 : alpha);
-                value[i]->SetColor(r.dim ? skin::kInkDim : skin::kAccentInk);
+                value[i]->SetColor(r.dim ? skin::kInkDim : over ? skin::kAccentInk : skin::kInk);
                 value[i]->SetPosition(bx + (bw - tw) / 2, buttonUnder ? by + (bh - 15) / 2 - 1 : textY);
                 value[i]->Draw();
             } else if (!r.value.empty() || OpensScreen(r)) {
