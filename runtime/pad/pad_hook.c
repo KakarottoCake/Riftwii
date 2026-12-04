@@ -1348,6 +1348,12 @@ static void pad_classic_hide(uint8_t* s) {
  * status's error byte (after its device, PAD_RAW_DEV). */
 #define PAD_DEV_NONE 253u
 #define PAD_RAW_ERR 41u
+/* RiftWii's buffer for a WPADRead of its own: WPAD copies the report in
+ * the channel's format as it is at the copy, which may be a later device's
+ * the game asked for (the full pointer data's alone is about 90 bytes), so
+ * well past the largest of them (CodeRabbit CLI on #670). On the stack of
+ * the game thread that reads. */
+#define PAD_WPAD_ROOM 256u
 
 /* RiftWii's own KPAD read (pad_classic_kpad_poll) is under way on this
  * thread: a WPADProbe the KPAD read makes inside it gets the real answer
@@ -1511,7 +1517,7 @@ static int pad_classic_kpad_found(const uint8_t* status, int32_t result, int32_t
  * WPADProbe (pad_classic_formats), where the game's thread runs. Interrupts
  * off. */
 static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32_t t) {
-    uint32_t report[(RTSRC_RAW_BYTES + 3u) / 4u + 8u];  /* room for any of WPAD's statuses */
+    uint32_t report[PAD_WPAD_ROOM / 4u];
     uint32_t chan, k;
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         struct rtsrc_sample sample;
@@ -1642,7 +1648,7 @@ static void pad_classic_extras(const struct rt_pad_context* c, struct rtgcwii* w
  * asked for (which RiftWii never changes) has the original run as it is
  * (returns 0). */
 int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
-    uint32_t report[(RTSRC_RAW_BYTES + 3u) / 4u + 8u];  /* room for any of WPAD's statuses */
+    uint32_t report[PAD_WPAD_ROOM / 4u];
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     uint8_t* raw = (uint8_t*)report;
     uint32_t k, msr, bytes;
@@ -1774,7 +1780,7 @@ int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_
  * (CodeRabbit on #670). Only a later device's format the game asked for
  * (which RiftWii never changes) has the original run as it is. */
 void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
-    uint32_t report[(RTSRC_RAW_BYTES + 3u) / 4u + 8u];  /* room for any of WPAD's statuses */
+    uint32_t report[PAD_WPAD_ROOM / 4u];
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     const uint8_t* raw = (const uint8_t*)report;
     uint32_t k, bytes = RTGCWII_WPAD_CORE_BYTES, msr;
