@@ -5682,8 +5682,8 @@ msgstr "Usar pastas padrão"
 msgid "Where to look for Riivolution XML files first."
 msgstr "Onde procurar primeiro os XML de Riivolution."
 
-msgid "Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD."
-msgstr "Escolha uma pasta no SD ou USB para ler os packs primeiro. As pastas normais também são lidas. Opções e saves ficam no SD."
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "Escolha mais uma pasta no SD ou USB para ler packs, depois das pastas normais. Opções e saves ficam no SD."
 
 msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
 msgstr "Abra a pasta com seus XML de Riivolution e escolha Usar esta pasta."

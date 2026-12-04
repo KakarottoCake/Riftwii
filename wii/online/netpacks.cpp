@@ -235,21 +235,13 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
         const bool usb = is_usb_path(folder);
         const std::string device = usb ? usb_path_device(folder) : "sd:";
         const std::string drive_folder = usb ? image_volume_path(folder) : folder.substr(3);
-        const bool primary = strcasecmp(drive_folder.c_str(), "/riivolution") == 0;
-        const bool secondary = strcasecmp(drive_folder.c_str(), "/apps/riivolution") == 0;
-        const bool standard = primary || secondary;
-        const bool secondary_first = secondary && strcasecmp(folder.c_str(), Settings().pack_folder.c_str()) == 0;
-        // Custom folders have their own choice keys. Listing one first must
-        // not take the saved choices of a same-named pack in a default folder.
+        const bool standard = strcasecmp(drive_folder.c_str(), "/riivolution") == 0 ||
+                              strcasecmp(drive_folder.c_str(), "/apps/riivolution") == 0;
+        // A chosen folder's packs are kept by their whole path, so one named
+        // like a pack in a usual folder does not take that pack's choices.
         const std::string suffix = !usb ? "" : device == "usb:" ? " @ USB" : " @ " + device;
         const auto names = usb ? usb_xml_names(folder)
                                : xml_names(folder, limit - std::min(limit, out.size()), limited);
-        std::vector<std::string> primary_names;
-        if (secondary_first) {
-            bool ignored = false;
-            const std::string main = device + "/riivolution";
-            primary_names = usb ? usb_xml_names(main) : xml_names(main, 256, ignored);
-        }
         for (const std::string& name : names) {
             if (out.size() >= limit) {
                 limited = true;
@@ -276,21 +268,7 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
                 std::string ignored;
                 if (parse_package(text, package, ignored) && !package.networks.empty() && package.options.empty()) continue;
             }
-            std::string key = standard ? name : path;
-            // The selected folder may be apps/riivolution itself. Keep its
-            // old disambiguated key even when it is now searched first.
-            if (secondary_first) {
-                const std::string main = device + "/riivolution";
-                if (std::find(primary_names.begin(), primary_names.end(), name) != primary_names.end()) {
-                    const std::string primary_text = read_text(main + "/" + name);
-                    Package package;
-                    std::string why;
-                    const bool server_only = primary_text.find("<network") != std::string::npos &&
-                        parse_package(primary_text, package, why) && !package.networks.empty() && package.options.empty();
-                    if (!server_only) key = "apps/" + name;
-                }
-            }
-            add(key, path, suffix);
+            add(standard ? name : path, path, suffix);
             if (keep_text && text.size() <= kPackTextCacheBytes - cached_bytes) {
                 cached_bytes += text.size();
                 out.back().text.swap(text);

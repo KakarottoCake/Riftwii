@@ -21,7 +21,7 @@ can't install (`replaces`, e.g. a rar). The RiftWii/mods README says how
 to add one.
 
 Packs copied by hand can use **Settings > Drives > Pack folder** to choose
-another XML folder on SD or USB. It is read before the usual folders; **Use
+another XML folder on SD or USB. It is read after the usual folders; **Use
 default folders** clears that choice. The store still installs into
 `sd:/riivolution`, which RiftWii always reads. Choices, shared config files
 and saves stay on SD. The pack's own XML still decides where its files are,

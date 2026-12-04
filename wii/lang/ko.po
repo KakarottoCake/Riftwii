@@ -5682,8 +5682,8 @@ msgstr "기본 폴더 사용"
 msgid "Where to look for Riivolution XML files first."
 msgstr "Riivolution XML 파일을 먼저 찾을 위치입니다."
 
-msgid "Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD."
-msgstr "팩을 먼저 읽을 SD 또는 USB 폴더를 고르세요. 기존 폴더도 읽습니다. 선택 사항과 세이브는 SD에 남습니다."
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "기존 폴더 다음에 팩을 읽을 SD 또는 USB 폴더를 하나 더 고르세요. 선택 사항과 세이브는 SD에 남습니다."
 
 msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
 msgstr "Riivolution XML 파일이 있는 폴더를 열고 이 폴더 사용을 고르세요."

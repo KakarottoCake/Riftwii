@@ -379,8 +379,6 @@ std::vector<std::string> pack_folders(const LoaderSettings& settings, const std:
         }
         folders.push_back(folder);
     };
-    LoaderSettings checked;
-    if (set_pack_folder(checked, settings.pack_folder) && !checked.pack_folder.empty()) add(checked.pack_folder);
     add("sd:/riivolution");
     add("sd:/apps/riivolution");
     for (const std::string& root : usb_roots) {
@@ -389,6 +387,12 @@ std::vector<std::string> pack_folders(const LoaderSettings& settings, const std:
         add(device + "/riivolution");
         add(device + "/apps/riivolution");
     }
+    // The chosen folder comes after the usual ones: a pack named by its file
+    // name alone (a launch file, another loader's xml=) still finds the one
+    // in sd:/riivolution, and a big folder that fills the list of packs
+    // leaves out its own last packs rather than the usual folders'.
+    LoaderSettings checked;
+    if (set_pack_folder(checked, settings.pack_folder) && !checked.pack_folder.empty()) add(checked.pack_folder);
     return folders;
 }
 

@@ -16052,7 +16052,7 @@ static bool MenuPackFolder(std::string& folder)
 	};
 	fill();
 	list.Select(0);
-	GuiText noteTxt(tr("Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD."), 15, skin::kInkSoft);
+	GuiText noteTxt(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
@@ -21667,7 +21667,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kEmuNandManager: return tr("Install WAD files, or see and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.");
 			case kSdGames: return tr("Don't look: the SD card is not searched for games, GameCube games included. For a setup with all its Wii games on a USB drive; packs, themes and saves on the card still work.");
 			case kGameFolders: return tr("More folders to look for games in, on the SD card or the USB drive, besides wbfs and games.");
-			case kPackFolder: return tr("Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD.");
+			case kPackFolder: return tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.");
 			case kRescan: return tr("Reads the SD card and the USB drive again, and retries missing covers, boxes and 3D covers.");
 			case kPartitionFailures: return tr("Some partitions of the USB drive could not be opened. Games on the other partitions are still shown. Opens the list, with each partition's problem and what to do.");
 			case kUpdate: return tr("This is RiftWii {1}. Looks on GitHub for a newer release.", {RIFTWII_VERSION});
@@ -22755,8 +22755,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					const std::string before = settings.pack_folder;
 					settings.pack_folder = folder;
 					if (saveAndNote(tr("Packs are read again when you leave Settings."))) {
-						logf("Settings: packs will be read first from %s.\n",
-							folder.empty() ? "the usual folders" : folder.c_str());
+						logf("Settings: packs are read from the usual folders, then %s.\n",
+							folder.empty() ? "no other folder" : folder.c_str());
 						state.package_catalog = riftwii::wii::PackageCatalog{};
 						state.ctgpr_cache.valid = false;
 						g_scanned = false;

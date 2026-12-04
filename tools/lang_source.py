@@ -11249,9 +11249,9 @@ T.update({
     'Where to look for Riivolution XML files first.': (
         'Dónde buscar primero los XML de Riivolution.', 'RiivolutionのXMLファイルを最初に探す場所です。',
         'Onde procurar primeiro os XML de Riivolution.', 'Dove cercare prima i file XML di Riivolution.'),
-    'Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD.': (
-        'Elige una carpeta en SD o USB para leer los packs primero. Las carpetas habituales también se leen. Las opciones y partidas siguen en SD.', '最初にパックを読むSDかUSBのフォルダを選びます。通常のフォルダも読みます。選択とセーブはSDに残ります。',
-        'Escolha uma pasta no SD ou USB para ler os packs primeiro. As pastas normais também são lidas. Opções e saves ficam no SD.', 'Scegli una cartella su SD o USB da cui leggere prima i pacchetti. Anche le cartelle abituali vengono lette. Scelte e salvataggi restano su SD.'),
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': (
+        'Elige una carpeta más en SD o USB para leer packs, después de las carpetas habituales. Las opciones y partidas siguen en SD.', '通常のフォルダの後にパックを読むSDかUSBのフォルダを選びます。選択とセーブはSDに残ります。',
+        'Escolha mais uma pasta no SD ou USB para ler packs, depois das pastas normais. Opções e saves ficam no SD.', "Scegli un'altra cartella su SD o USB da cui leggere i pacchetti, dopo quelle abituali. Scelte e salvataggi restano su SD."),
     'Open the folder that holds your Riivolution XML files, then pick Use this folder.': (
         'Abre la carpeta con tus XML de Riivolution y elige Usar esta carpeta.', 'RiivolutionのXMLファイルがあるフォルダを開き、このフォルダを使うを選びます。',
         'Abra a pasta com seus XML de Riivolution e escolha Usar esta pasta.', 'Apri la cartella dei file XML di Riivolution, poi scegli Usa questa cartella.'),
@@ -11272,7 +11272,7 @@ KO.update({
     'Pack folder': '팩 폴더',
     'Use default folders': '기본 폴더 사용',
     'Where to look for Riivolution XML files first.': 'Riivolution XML 파일을 먼저 찾을 위치입니다.',
-    'Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD.': '팩을 먼저 읽을 SD 또는 USB 폴더를 고르세요. 기존 폴더도 읽습니다. 선택 사항과 세이브는 SD에 남습니다.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': '기존 폴더 다음에 팩을 읽을 SD 또는 USB 폴더를 하나 더 고르세요. 선택 사항과 세이브는 SD에 남습니다.',
     'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Riivolution XML 파일이 있는 폴더를 열고 이 폴더 사용을 고르세요.',
     'Packs are read again when you leave Settings.': '설정을 나가면 팩을 다시 읽습니다.',
     'No mod packs found. Choose a pack folder in Settings > Drives.': '모드 팩을 찾지 못했습니다. 설정 > 드라이브에서 팩 폴더를 고르세요.',
@@ -11283,7 +11283,7 @@ FR.update({
     'Pack folder': 'Dossier des packs',
     'Use default folders': 'Utiliser les dossiers par défaut',
     'Where to look for Riivolution XML files first.': 'Où chercher les fichiers XML Riivolution en premier.',
-    'Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD.': 'Choisissez un dossier sur SD ou USB où lire les packs en premier. Les dossiers habituels sont aussi lus. Choix et sauvegardes restent sur SD.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': 'Choisissez un dossier de plus sur SD ou USB où lire les packs, après les dossiers habituels. Choix et sauvegardes restent sur SD.',
     'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Ouvrez le dossier contenant vos fichiers XML Riivolution, puis choisissez Utiliser ce dossier.',
     'Packs are read again when you leave Settings.': 'Les packs sont relus quand vous quittez les paramètres.',
     'No mod packs found. Choose a pack folder in Settings > Drives.': 'Aucun pack trouvé. Choisissez un dossier dans Paramètres > Lecteurs.',

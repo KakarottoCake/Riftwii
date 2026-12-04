@@ -88,9 +88,10 @@ drive works too: `usb:/riivolution`.)
 
 To keep the XML files elsewhere, open **Settings > Drives > Pack folder**,
 choose **Choose a folder**, open the folder on SD or USB, and press **Use
-this folder**. For example, `usb:/mods/riivolution`. RiftWii reads it first,
-then the usual `sd:/riivolution` and `sd:/apps/riivolution` folders and the
-USB drive's usual folders. **Use default folders** clears the extra folder.
+this folder**. For example, `usb:/mods/riivolution`. RiftWii reads it after
+the usual `sd:/riivolution` and `sd:/apps/riivolution` folders and the USB
+drive's usual folders, so those keep working as before. **Use default
+folders** clears the extra folder.
 Packs are read again when you leave Settings.
 
 The XML still decides where the pack's files live: a relative `root` starts

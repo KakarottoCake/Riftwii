@@ -1662,17 +1662,17 @@ void TestPackFolders() {
     again.parse(settings.serialize());
     EXPECT_EQ(again.pack_folder, settings.pack_folder);
     EXPECT_TRUE(pack_folders(again, {"usb:/", "usb2:/"}) == std::vector<std::string>({
-        "usb:/mods/riivolution", "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution",
-        "usb:/apps/riivolution", "usb2:/riivolution", "usb2:/apps/riivolution"}));
+        "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution", "usb:/apps/riivolution",
+        "usb2:/riivolution", "usb2:/apps/riivolution", "usb:/mods/riivolution"}));
     EXPECT_TRUE(set_pack_folder(settings, "USB2:\\My Mods\\XML/"));
     EXPECT_EQ(settings.pack_folder, "usb2:/My Mods/XML");
     again.parse(settings.serialize());
     EXPECT_EQ(again.pack_folder, settings.pack_folder);
     EXPECT_TRUE(set_pack_folder(settings, "SD:/RIIVOLUTION/"));
-    EXPECT_TRUE(pack_folders(settings) == std::vector<std::string>({"sd:/RIIVOLUTION", "sd:/apps/riivolution"}));
+    EXPECT_TRUE(pack_folders(settings) == std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution"}));
     EXPECT_TRUE(set_pack_folder(settings, "usb:/apps/riivolution"));
     EXPECT_TRUE(pack_folders(settings, {"usb:/"}) == std::vector<std::string>({
-        "usb:/apps/riivolution", "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution"}));
+        "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution", "usb:/apps/riivolution"}));
     EXPECT_TRUE(settings_after_reset(settings).pack_folder == settings.pack_folder);
 
     const std::vector<std::string> bad = {

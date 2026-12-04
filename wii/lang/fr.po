@@ -5682,8 +5682,8 @@ msgstr "Utiliser les dossiers par défaut"
 msgid "Where to look for Riivolution XML files first."
 msgstr "Où chercher les fichiers XML Riivolution en premier."
 
-msgid "Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD."
-msgstr "Choisissez un dossier sur SD ou USB où lire les packs en premier. Les dossiers habituels sont aussi lus. Choix et sauvegardes restent sur SD."
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "Choisissez un dossier de plus sur SD ou USB où lire les packs, après les dossiers habituels. Choix et sauvegardes restent sur SD."
 
 msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
 msgstr "Ouvrez le dossier contenant vos fichiers XML Riivolution, puis choisissez Utiliser ce dossier."
