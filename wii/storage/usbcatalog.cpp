@@ -31,6 +31,7 @@
 #include "ios_reload.hpp"
 #include "log.hpp"
 #include "wfsdrive.hpp"
+#include "mem1tail.h"
 #include "menuios.hpp"
 #include "netsock.hpp"
 #include "riftwii/apply.hpp"
@@ -2602,7 +2603,8 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
              static_cast<unsigned>(f.offset), static_cast<unsigned>(f.count), static_cast<unsigned>(f.sector));
     }
     if (list.entries.empty()) return true;  // nothing to read; d2x's own probe judges it
-    static std::uint8_t first[32 * 1024] ATTRIBUTE_ALIGN(32);  // one sector of any size
+    // One sector of any size, kept after Home's scan stack (wii/core/mem1tail.c).
+    auto& first = riftwii_usb_check_bounce;
     const std::uint32_t first_sector = list.entries[0].sector;
     bool read = false;
     std::string last_why;
