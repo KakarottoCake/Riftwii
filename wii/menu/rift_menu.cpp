@@ -2084,6 +2084,9 @@ static bool g_all3dListed = false;
 static std::vector<std::string> g_all3dQueue;
 static std::size_t g_all3dTotal = 0;
 static u64 g_all3dDoneUntil = 0;  // gettime ticks: the finish note stays up until then
+static std::string g_all3dDoneNote;
+// What the pass's downloads came to, for its finish note.
+static unsigned g_all3dStored = 0, g_all3dNoAnswer = 0;
 
 // The mod tiles GameTDB lists as games of their own (#385), matched again
 // when the tiles or GameTDB's list of mods change: their own covers.
@@ -8295,6 +8298,12 @@ static int MenuSource(FrontendState& state)
 			if ((cover3dGot == riftwii::wii::CoverFetch::Stored || cover3dGot == riftwii::wii::CoverFetch::NotFound) &&
 			    riftwii::tile_game_id(cover3dArrived) != cover3dArrived && riftwii::wii::Cover3dWanted(cover3dArrived))
 				g_covers3dChecked.erase(cover3dArrived);
+			if (g_all3dCovers && g_all3dListed) {
+				if (cover3dGot == riftwii::wii::CoverFetch::Stored) ++g_all3dStored;
+				if (cover3dGot == riftwii::wii::CoverFetch::NoAnswer) ++g_all3dNoAnswer;
+			}
+			// The card refused it: asked for again by the next pass, not taken as done.
+			if (cover3dGot == riftwii::wii::CoverFetch::Failed) g_covers3dChecked.erase(cover3dArrived);
 			if (cover3dGot != riftwii::wii::CoverFetch::Stored) cover3dArrived.clear();
 		}
 		// Channels: a GameCube game's animated banner, or a custom Wii game's
@@ -8399,27 +8408,27 @@ static int MenuSource(FrontendState& state)
 			g_all3dCovers = false;
 			g_all3dQueue.clear();
 			logf("3D covers: Download all 3D covers stopped: the SD card did not take a picture\n");
+			g_all3dDoneNote = tr("3D covers stopped: the SD card could not save one. Check that it has free space.");
+			g_all3dDoneUntil = gettime() + secs_to_ticks(8);
 		}
 		if (g_all3dCovers && !g_all3dListed && !g_scanning) {
-			// All games, whatever view, search or genre Home shows.
-			const Filter shownFilter = g_filter;
-			const std::string shownSearch = g_search, shownGenre = g_genre;
-			g_filter = Filter::All;
-			g_search.clear();
-			g_genre.clear();
-			std::vector<GridItem> library;
-			std::vector<HomeEntry> libraryEntries;
-			BuildHome(state, library, libraryEntries);
-			g_filter = shownFilter;
-			g_search = shownSearch;
-			g_genre = shownGenre;
+			// Every game of every drive, whatever view, search or genre Home shows,
+			// by the names their tiles ask for pictures by (CoverName).
 			std::set<std::string> listed;
-			for (const GridItem& item : library) {
+			for (const HomeRow& row : HomeRows(state, false, true)) {
+				const bool namedByKey = !row.entry.profile.empty() || row.key.compare(0, 4, "app:") == 0;
 				// A mod tile's own (#385), when GameTDB lists the mod, then its game's.
-				for (const std::string& id : {CoverName(item), item.id}) {
+				for (const std::string& id : {namedByKey ? row.key : row.id, row.id}) {
 					if (!id.empty() && listed.insert(id).second) g_all3dQueue.push_back(id);
 				}
 			}
+			// Asked for again even if looked at this session: a game that got no
+			// answer (waiting for the pause's retry) is not done. One that has
+			// its picture is skipped by Cover3dWanted; one downloading now is
+			// looked at again once it is in, as the pass waits for it.
+			for (const std::string& id : g_all3dQueue) g_covers3dChecked.erase(id);
+			g_all3dStored = 0;
+			g_all3dNoAnswer = 0;
 			g_all3dTotal = g_all3dQueue.size();
 			g_all3dListed = true;
 			logf("3D covers: Download all 3D covers looks at %u picture name(s) of the whole library\n",
@@ -8448,18 +8457,23 @@ static int MenuSource(FrontendState& state)
 			if (g_all3dQueue.empty() && !started) {
 				g_all3dCovers = false;
 				g_all3dDoneUntil = gettime() + secs_to_ticks(6);
+				g_all3dDoneNote = g_all3dNoAnswer == 0
+					? tr("3D covers are downloaded for every game GameTDB has one for.")
+					: tr("{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.",
+						{std::to_string(g_all3dStored), std::to_string(g_all3dNoAnswer)});
 				logf("3D covers: all %u picture name(s) of the library have been looked at (Settings > Online > "
-				     "Download all 3D covers); a game GameTDB had no 3D cover for stays without one\n",
-				     static_cast<unsigned>(g_all3dTotal));
+				     "Download all 3D covers): %u stored, %u got no answer; a game GameTDB had no 3D cover for stays "
+				     "without one\n",
+				     static_cast<unsigned>(g_all3dTotal), g_all3dStored, g_all3dNoAnswer);
 			}
 		}
 		// Its progress, kept up while it runs, then its finish for a few seconds.
-		if (g_all3dCovers && g_all3dListed) {
+		if (g_all3dCovers && g_all3dListed && !g_covers3dOff) {
 			const std::size_t done = g_all3dTotal - g_all3dQueue.size();
 			coverNote = tr("Getting 3D covers: {1} of {2}", {std::to_string(done), std::to_string(g_all3dTotal)});
 		} else if (g_all3dDoneUntil != 0) {
 			if (gettime() < g_all3dDoneUntil) {
-				coverNote = tr("3D covers are downloaded for every game GameTDB has one for.");
+				coverNote = g_all3dDoneNote;
 			} else {
 				g_all3dDoneUntil = 0;
 			}

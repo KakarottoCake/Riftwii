@@ -413,6 +413,10 @@ T = {
         "Baixando capas 3D: {1} de {2}", "Scaricamento copertine 3D: {1} di {2}"),
     "3D covers are downloaded for every game GameTDB has one for.": ("Se descargaron las portadas 3D de todos los juegos que tienen una en GameTDB.", "GameTDBにあるすべてのゲームの3Dパッケージをダウンロードしました。",
         "As capas 3D de todos os jogos que têm uma no GameTDB foram baixadas.", "Sono state scaricate le copertine 3D di tutti i giochi che ne hanno una su GameTDB."),
+    "3D covers stopped: the SD card could not save one. Check that it has free space.": ("Las portadas 3D se detuvieron: la tarjeta SD no pudo guardar una. Comprueba que tenga espacio libre.", "3Dパッケージを止めました: SDカードに保存できませんでした。空き容量を確認してください。",
+        "As capas 3D pararam: o cartão SD não conseguiu salvar uma. Verifique se ele tem espaço livre.", "Copertine 3D interrotte: la scheda SD non è riuscita a salvarne una. Controlla che abbia spazio libero."),
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.": ("{1} portadas 3D descargadas; {2} sin respuesta. Pulsa Descargar todas las portadas 3D más tarde.", "3Dパッケージを{1}件ダウンロードしました。{2}件は応答がありませんでした。あとで「すべての3Dパッケージをダウンロード」をもう一度押してください。",
+        "{1} capas 3D baixadas; {2} sem resposta. Aperte Baixar todas as capas 3D de novo mais tarde.", "{1} copertine 3D scaricate; {2} senza risposta. Premi di nuovo Scarica tutte le copertine 3D più tardi."),
     "Update": ("Actualizar", "更新", "Atualizar", "Aggiorna"),
     "Menu IOS": ("IOS del menú", "メニューのIOS", "IOS do menu", "IOS del menu"),
     "Menu IOS: IOS 58 (no d2x cIOS found)": ("IOS del menú: IOS 58 (no hay cIOS d2x)", "メニューのIOS: IOS 58 (d2x cIOSなし)",
@@ -2815,6 +2819,10 @@ KO = {
         "3D 커버 받는 중: {1}/{2}",
     "3D covers are downloaded for every game GameTDB has one for.":
         "GameTDB에 있는 모든 게임의 3D 커버를 다운로드했습니다.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "3D 커버를 멈췄습니다: SD 카드에 저장할 수 없었습니다. 남은 공간을 확인하세요.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "3D 커버 {1}개를 다운로드했습니다. {2}개는 응답이 없었습니다. 나중에 모든 3D 커버 다운로드를 다시 누르세요.",
     "Update":
         "업데이트",
     "Menu IOS":
@@ -4729,6 +4737,10 @@ FR = {
         "Téléchargement des jaquettes 3D : {1} sur {2}",
     "3D covers are downloaded for every game GameTDB has one for.":
         "Les jaquettes 3D de tous les jeux qui en ont une sur GameTDB sont téléchargées.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "Jaquettes 3D arrêtées : la carte SD n'a pas pu en enregistrer une. Vérifiez qu'elle a de l'espace libre.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "{1} jaquettes 3D téléchargées ; {2} sans réponse. Appuyez de nouveau sur Télécharger toutes les jaquettes 3D plus tard.",
     "Update":
         "Mettre à jour",
     "Menu IOS":
