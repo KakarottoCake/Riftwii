@@ -27,6 +27,7 @@ namespace riftwii::wii {
 // OutOfMemory: the menu ran out (wii/core/memlimits.hpp, GuardMenuMemory);
 // the new start asks for a problem report.
 // LaunchCancelled: restore the menu's IOS and skip starting the last game.
+// SettingsChanged: apply saved menu settings, including the chosen IOS.
 enum class RestartKind : unsigned {
     None = 0,
     LaunchFailed = 1,
@@ -40,6 +41,7 @@ enum class RestartKind : unsigned {
     DiscCopy = 9,
     OutOfMemory = 10,
     LaunchCancelled = 11,
+    SettingsChanged = 12,
 };
 
 // What the previous run left, read once at startup (and cleared).

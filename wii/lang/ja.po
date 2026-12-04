@@ -1431,9 +1431,6 @@ msgstr "sd:/riftwii/themesにテーマがありません。zipのthemesフォル
 msgid "Restart the menu?"
 msgstr "メニューを再起動しますか？"
 
-msgid "RiftWii's menu restarts to show {1}. Your games and settings stay as they are."
-msgstr "{1}を表示するためにRiftWiiのメニューを再起動します。ゲームと設定はそのままです。"
-
 msgid "Restart"
 msgstr "再起動"
 
@@ -1460,15 +1457,6 @@ msgstr "画像を追加:"
 
 msgid "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii."
 msgstr "メニューの文字のフォントです。RiftWii独自のものか、このWiiから読み込むWiiメニューのものを使います。"
-
-msgid "the Wii Menu's font"
-msgstr "Wiiメニューのフォント"
-
-msgid "RiftWii's font"
-msgstr "RiftWiiのフォント"
-
-msgid "Menu font: {1}"
-msgstr "メニューのフォント: {1}"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "前回、Wiiメニューのフォントを読み込んでいる間にRiftWiiが止まったため、RiftWiiのフォントを使います。直せるように、問題レポートを送ってください。"
@@ -2357,9 +2345,6 @@ msgstr "Wiiリモコンの振動"
 
 msgid "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them."
 msgstr "settings.txtがテスト用にRiftWiiの一部をオフにしています (debug_off = {1})。RiftWiiの開発者に残すよう言われていなければ外してください。"
-
-msgid "{1} and the new font"
-msgstr "{1}と新しいフォント"
 
 msgid "{1}: {2} ({3} digits)"
 msgstr "{1}: {2} ({3}桁)"
@@ -3441,9 +3426,6 @@ msgstr "RiftWiiの簡単な案内です。"
 msgid "A white box behind channel banners."
 msgstr "チャンネルのバナーの後ろに白い枠を表示します。"
 
-msgid "After a restart"
-msgstr "再起動後"
-
 msgid "Blinks the disc slot while a game loads."
 msgstr "ゲームの読み込み中にディスクスロットを点滅させます。"
 
@@ -3546,9 +3528,6 @@ msgstr "ゲームを4:3かワイドで表示させます。"
 msgid "More folders to look for games in."
 msgstr "ゲームを探す追加のフォルダーです。"
 
-msgid "Next game"
-msgstr "次のゲームから"
-
 msgid "No d2x cIOS was found."
 msgstr "d2x cIOSが見つかりませんでした。"
 
@@ -3584,9 +3563,6 @@ msgstr "RiftWiiのログをUSB Geckoに送ります。"
 
 msgid "Sends a report to help fix a problem."
 msgstr "問題を直すための報告を送ります。"
-
-msgid "Settings for experienced players."
-msgstr "上級者向けの設定です。"
 
 msgid "Show advanced settings"
 msgstr "詳細設定を表示"
@@ -3713,78 +3689,6 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
-
-msgid "The TV signal this game uses."
-msgstr "このゲームが使うテレビ信号です。"
-
-msgid "A picture for a game from another region."
-msgstr "ほかの地域のゲームの画面を映します。"
-
-msgid "Makes this game use 4:3 or widescreen."
-msgstr "このゲームを4:3かワイドにします。"
-
-msgid "Lets the Wii Remotes rumble in this game."
-msgstr "このゲームでWiiリモコンを振動させます。"
-
-msgid "Sound from the Wii Remotes' speakers."
-msgstr "Wiiリモコンのスピーカーの音です。"
-
-msgid "GameCube controllers as a Wii controller in this game."
-msgstr "このゲームでゲームキューブコントローラーをWiiのコントローラーとして使います。"
-
-msgid "Country names for a game from another region."
-msgstr "ほかの地域のゲームの国名です。"
-
-msgid "The language this game is told to use."
-msgstr "このゲームに伝える言語です。"
-
-msgid "The system software this game runs under."
-msgstr "このゲームを動かすシステムソフトです。"
-
-msgid "Which copy of the Wii's memory starts it."
-msgstr "どのWii本体メモリーから起動するかです。"
-
-msgid "Downloads this game's box art now."
-msgstr "このゲームのパッケージ画像を今ダウンロードします。"
-
-msgid "Some games have a second GameTDB cover."
-msgstr "GameTDBに2つ目のパッケージがあるゲームもあります。"
-
-msgid "Pick any of GameTDB's covers."
-msgstr "GameTDBのパッケージから選べます。"
-
-msgid "Where this tile's cover and About page come from."
-msgstr "このタイルのパッケージと情報ページの元です。"
-
-msgid "How fast the game's disc is read."
-msgstr "ゲームのディスクを読む速さです。"
-
-msgid "Which memory card this game uses."
-msgstr "このゲームが使うメモリーカードです。"
-
-msgid "480p, 240p or the game's own picture."
-msgstr "480p、240p、またはゲーム本来の画面です。"
-
-msgid "Fills a widescreen TV with the game world."
-msgstr "ワイドテレビいっぱいにゲームの世界を映します。"
-
-msgid "60 Hz plays smoother on a TV that takes it."
-msgstr "対応テレビなら60 Hzでなめらかに動きます。"
-
-msgid "Makes a quiet game louder."
-msgstr "音の小さいゲームを大きくします。"
-
-msgid "The language this game plays in."
-msgstr "このゲームを遊ぶ言語です。"
-
-msgid "Which buttons act as the GameCube controller's."
-msgstr "ゲームキューブコントローラーの代わりになるボタンです。"
-
-msgid "What RiftWii's extras take from the game."
-msgstr "RiftWiiの追加機能がゲームから使う分です。"
-
-msgid "Puts this game's options back to Settings."
-msgstr "このゲームのオプションを設定の内容に戻します。"
 
 msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
 msgstr "ほとんどの人が使わないオプションを表示します: cIOS、地域の修正、読み込み速度。変更したものは常に表示されます。"
@@ -4563,8 +4467,11 @@ msgstr "このリンクから、このゲームの動作状況を報告できま
 msgid "Report"
 msgstr "報告"
 
-msgid "{1}: {2}"
-msgstr "{1}：{2}"
+msgid "Restart now to apply these settings: {1}. Later keeps your changes for the next start."
+msgstr "次の設定を今すぐ使うには再起動してください：{1}。「あとで」を選ぶと、次回の起動時に適用されます。"
+
+msgid "Settings changed: {1}"
+msgstr "変更した設定：{1}"
 
 msgid "Wii saves"
 msgstr "Wiiのセーブ"

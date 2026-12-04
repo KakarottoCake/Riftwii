@@ -1431,9 +1431,6 @@ msgstr "Não há temas em sd:/riftwii/themes. A pasta themes do zip tem um para 
 msgid "Restart the menu?"
 msgstr "Reiniciar o menu?"
 
-msgid "RiftWii's menu restarts to show {1}. Your games and settings stay as they are."
-msgstr "O menu do RiftWii reinicia para mostrar {1}. Seus jogos e configurações continuam como estão."
-
 msgid "Restart"
 msgstr "Reiniciar"
 
@@ -1460,15 +1457,6 @@ msgstr "Adicione uma imagem:"
 
 msgid "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii."
 msgstr "As letras em que o menu é escrito: as do RiftWii, ou as do Menu do Wii, lidas deste Wii."
-
-msgid "the Wii Menu's font"
-msgstr "a fonte do Menu do Wii"
-
-msgid "RiftWii's font"
-msgstr "a fonte do RiftWii"
-
-msgid "Menu font: {1}"
-msgstr "Fonte do menu: {1}"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "O RiftWii parou ao ler a fonte do Menu Wii da última vez, então usa a própria. Envie um relatório de problema para que isso seja corrigido."
@@ -2357,9 +2345,6 @@ msgstr "Vibração do Wii Remote"
 
 msgid "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them."
 msgstr "O settings.txt desliga partes do RiftWii para testes (debug_off = {1}). Tire-as, a não ser que os desenvolvedores do RiftWii tenham pedido para mantê-las."
-
-msgid "{1} and the new font"
-msgstr "{1} e a nova fonte"
 
 msgid "{1}: {2} ({3} digits)"
 msgstr "{1}: {2} ({3} dígitos)"
@@ -3441,9 +3426,6 @@ msgstr "Um breve tour pelo RiftWii."
 msgid "A white box behind channel banners."
 msgstr "Uma caixa branca atrás dos banners dos canais."
 
-msgid "After a restart"
-msgstr "Após reiniciar"
-
 msgid "Blinks the disc slot while a game loads."
 msgstr "A entrada de disco pisca enquanto um jogo carrega."
 
@@ -3546,9 +3528,6 @@ msgstr "Faz os jogos usarem 4:3 ou tela larga."
 msgid "More folders to look for games in."
 msgstr "Mais pastas onde procurar jogos."
 
-msgid "Next game"
-msgstr "Próximo jogo"
-
 msgid "No d2x cIOS was found."
 msgstr "Nenhum cIOS d2x foi encontrado."
 
@@ -3584,9 +3563,6 @@ msgstr "Envia o registro do RiftWii para um USB Gecko."
 
 msgid "Sends a report to help fix a problem."
 msgstr "Envia um relatório para ajudar a corrigir um problema."
-
-msgid "Settings for experienced players."
-msgstr "Configurações para jogadores experientes."
 
 msgid "Show advanced settings"
 msgstr "Mostrar configurações avançadas"
@@ -3713,78 +3689,6 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
-
-msgid "The TV signal this game uses."
-msgstr "O sinal de TV que este jogo usa."
-
-msgid "A picture for a game from another region."
-msgstr "Imagem para um jogo de outra região."
-
-msgid "Makes this game use 4:3 or widescreen."
-msgstr "Faz este jogo usar 4:3 ou tela panorâmica."
-
-msgid "Lets the Wii Remotes rumble in this game."
-msgstr "Deixa os Wii Remotes vibrarem neste jogo."
-
-msgid "Sound from the Wii Remotes' speakers."
-msgstr "Som dos alto-falantes dos Wii Remotes."
-
-msgid "GameCube controllers as a Wii controller in this game."
-msgstr "Os controles de GameCube como um controle de Wii neste jogo."
-
-msgid "Country names for a game from another region."
-msgstr "Nomes de países para um jogo de outra região."
-
-msgid "The language this game is told to use."
-msgstr "O idioma informado a este jogo."
-
-msgid "The system software this game runs under."
-msgstr "O software de sistema em que este jogo roda."
-
-msgid "Which copy of the Wii's memory starts it."
-msgstr "Qual cópia da memória do Wii o inicia."
-
-msgid "Downloads this game's box art now."
-msgstr "Baixa agora a capa deste jogo."
-
-msgid "Some games have a second GameTDB cover."
-msgstr "Alguns jogos têm uma segunda capa no GameTDB."
-
-msgid "Pick any of GameTDB's covers."
-msgstr "Escolha qualquer capa do GameTDB."
-
-msgid "Where this tile's cover and About page come from."
-msgstr "De onde vêm a capa e a página Sobre deste bloco."
-
-msgid "How fast the game's disc is read."
-msgstr "A velocidade de leitura do disco do jogo."
-
-msgid "Which memory card this game uses."
-msgstr "Qual cartão de memória este jogo usa."
-
-msgid "480p, 240p or the game's own picture."
-msgstr "480p, 240p ou a imagem própria do jogo."
-
-msgid "Fills a widescreen TV with the game world."
-msgstr "Preenche uma TV widescreen com o mundo do jogo."
-
-msgid "60 Hz plays smoother on a TV that takes it."
-msgstr "60 Hz fica mais suave numa TV compatível."
-
-msgid "Makes a quiet game louder."
-msgstr "Aumenta o volume de um jogo baixo."
-
-msgid "The language this game plays in."
-msgstr "O idioma em que este jogo é jogado."
-
-msgid "Which buttons act as the GameCube controller's."
-msgstr "Quais botões fazem as vezes do controle de GameCube."
-
-msgid "What RiftWii's extras take from the game."
-msgstr "O que os extras do RiftWii tiram do jogo."
-
-msgid "Puts this game's options back to Settings."
-msgstr "Volta as opções deste jogo às das Configurações."
 
 msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
 msgstr "Mostra as opções que quase ninguém precisa: o cIOS, as correções de região e a velocidade de carregamento. As que você mudou aparecem sempre."
@@ -4563,8 +4467,11 @@ msgstr "Acesse este link para informar como funciona este jogo. O formulário ab
 msgid "Report"
 msgstr "Informar"
 
-msgid "{1}: {2}"
-msgstr "{1}: {2}"
+msgid "Restart now to apply these settings: {1}. Later keeps your changes for the next start."
+msgstr "Reinicie agora para aplicar estas configurações: {1}. Se escolher Depois, elas serão aplicadas na próxima vez que abrir o RiftWii."
+
+msgid "Settings changed: {1}"
+msgstr "Configurações alteradas: {1}"
 
 msgid "Wii saves"
 msgstr "Saves do Wii"

@@ -1431,9 +1431,6 @@ msgstr "Nessun tema in sd:/riftwii/themes. La cartella themes dello zip ne ha un
 msgid "Restart the menu?"
 msgstr "Riavviare il menu?"
 
-msgid "RiftWii's menu restarts to show {1}. Your games and settings stay as they are."
-msgstr "Il menu di RiftWii si riavvia per mostrare {1}. I tuoi giochi e le impostazioni restano come sono."
-
 msgid "Restart"
 msgstr "Riavvia"
 
@@ -1460,15 +1457,6 @@ msgstr "Aggiungi un'immagine:"
 
 msgid "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii."
 msgstr "Le lettere con cui è scritto il menu: quelle di RiftWii, o quelle del Menu Wii, lette da questa Wii."
-
-msgid "the Wii Menu's font"
-msgstr "il carattere del Menu Wii"
-
-msgid "RiftWii's font"
-msgstr "il carattere di RiftWii"
-
-msgid "Menu font: {1}"
-msgstr "Carattere del menu: {1}"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "L'ultima volta RiftWii si è fermato leggendo il font del Menu Wii, quindi usa il suo. Invia una segnalazione così si può correggere."
@@ -2357,9 +2345,6 @@ msgstr "Vibrazione del Wii Remote"
 
 msgid "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them."
 msgstr "settings.txt spegne parti di RiftWii per i test (debug_off = {1}). Toglile, a meno che gli sviluppatori di RiftWii non ti abbiano chiesto di tenerle."
-
-msgid "{1} and the new font"
-msgstr "{1} e il nuovo carattere"
 
 msgid "{1}: {2} ({3} digits)"
 msgstr "{1}: {2} ({3} cifre)"
@@ -3441,9 +3426,6 @@ msgstr "Un breve giro di RiftWii."
 msgid "A white box behind channel banners."
 msgstr "Un riquadro bianco dietro i banner dei canali."
 
-msgid "After a restart"
-msgstr "Dopo il riavvio"
-
 msgid "Blinks the disc slot while a game loads."
 msgstr "La fessura del disco lampeggia mentre un gioco si carica."
 
@@ -3546,9 +3528,6 @@ msgstr "Fa usare ai giochi il 4:3 o il formato largo."
 msgid "More folders to look for games in."
 msgstr "Altre cartelle in cui cercare giochi."
 
-msgid "Next game"
-msgstr "Prossimo gioco"
-
 msgid "No d2x cIOS was found."
 msgstr "Nessun cIOS d2x trovato."
 
@@ -3584,9 +3563,6 @@ msgstr "Invia il registro di RiftWii a un USB Gecko."
 
 msgid "Sends a report to help fix a problem."
 msgstr "Invia una segnalazione per aiutare a risolvere un problema."
-
-msgid "Settings for experienced players."
-msgstr "Impostazioni per giocatori esperti."
 
 msgid "Show advanced settings"
 msgstr "Mostra impostazioni avanzate"
@@ -3713,78 +3689,6 @@ msgstr "Chi ha creato le parti di RiftWii e la sua licenza."
 
 msgid "Your SteamGridDB key."
 msgstr "La tua chiave SteamGridDB."
-
-msgid "The TV signal this game uses."
-msgstr "Il segnale TV usato da questo gioco."
-
-msgid "A picture for a game from another region."
-msgstr "Immagine per un gioco di un'altra regione."
-
-msgid "Makes this game use 4:3 or widescreen."
-msgstr "Fa usare a questo gioco il 4:3 o il panoramico."
-
-msgid "Lets the Wii Remotes rumble in this game."
-msgstr "Fa vibrare i telecomandi Wii in questo gioco."
-
-msgid "Sound from the Wii Remotes' speakers."
-msgstr "Suono dagli altoparlanti dei telecomandi Wii."
-
-msgid "GameCube controllers as a Wii controller in this game."
-msgstr "I controller GameCube come un controller Wii in questo gioco."
-
-msgid "Country names for a game from another region."
-msgstr "Nomi dei paesi per un gioco di un'altra regione."
-
-msgid "The language this game is told to use."
-msgstr "La lingua comunicata a questo gioco."
-
-msgid "The system software this game runs under."
-msgstr "Il software di sistema con cui gira questo gioco."
-
-msgid "Which copy of the Wii's memory starts it."
-msgstr "Quale copia della memoria della Wii lo avvia."
-
-msgid "Downloads this game's box art now."
-msgstr "Scarica ora la copertina di questo gioco."
-
-msgid "Some games have a second GameTDB cover."
-msgstr "Alcuni giochi hanno una seconda copertina su GameTDB."
-
-msgid "Pick any of GameTDB's covers."
-msgstr "Scegli una delle copertine di GameTDB."
-
-msgid "Where this tile's cover and About page come from."
-msgstr "Da dove vengono copertina e pagina Info di questo riquadro."
-
-msgid "How fast the game's disc is read."
-msgstr "Quanto velocemente si legge il disco del gioco."
-
-msgid "Which memory card this game uses."
-msgstr "Quale scheda di memoria usa questo gioco."
-
-msgid "480p, 240p or the game's own picture."
-msgstr "480p, 240p o l'immagine originale del gioco."
-
-msgid "Fills a widescreen TV with the game world."
-msgstr "Riempie una TV panoramica con il mondo del gioco."
-
-msgid "60 Hz plays smoother on a TV that takes it."
-msgstr "A 60 Hz è più fluido su una TV che lo supporta."
-
-msgid "Makes a quiet game louder."
-msgstr "Alza il volume di un gioco troppo basso."
-
-msgid "The language this game plays in."
-msgstr "La lingua in cui si gioca questo gioco."
-
-msgid "Which buttons act as the GameCube controller's."
-msgstr "Quali tasti fanno da controller GameCube."
-
-msgid "What RiftWii's extras take from the game."
-msgstr "Quanto gli extra di RiftWii tolgono al gioco."
-
-msgid "Puts this game's options back to Settings."
-msgstr "Riporta le opzioni di questo gioco a quelle delle Impostazioni."
 
 msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
 msgstr "Mostra le opzioni che quasi nessuno usa: il cIOS, le correzioni di regione e la velocità di caricamento. Quelle che hai cambiato si vedono sempre."
@@ -4563,8 +4467,11 @@ msgstr "Vai a questo link per segnalare come funziona questo gioco. Il modulo si
 msgid "Report"
 msgstr "Segnala"
 
-msgid "{1}: {2}"
-msgstr "{1}: {2}"
+msgid "Restart now to apply these settings: {1}. Later keeps your changes for the next start."
+msgstr "Riavvia ora per applicare queste impostazioni: {1}. Se scegli Più tardi, saranno applicate al prossimo avvio."
+
+msgid "Settings changed: {1}"
+msgstr "Impostazioni modificate: {1}"
 
 msgid "Wii saves"
 msgstr "Salvataggi Wii"

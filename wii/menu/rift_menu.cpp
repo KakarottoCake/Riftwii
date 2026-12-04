@@ -16931,12 +16931,9 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 // none says so (and the first stays).
 static bool g_coverSecondAsked = false;
 
-// A game's own Settings page is made like Settings' pages
-// (MenuSettingsSection): a plain line under each row, "Next game" where a
-// change waits for the game to start, on and off as a switch, actions as
-// buttons, and the options most players never need behind Show advanced
-// settings, the same switch as Settings' (one a player changed stays in
-// sight, so nothing set is ever out of view).
+// A game's own Settings page uses the same switches, action buttons and
+// advanced settings switch as Settings. A changed game option stays in
+// sight even when advanced settings are hidden.
 static bool AdvancedSettingsShown()
 {
 	const auto& other = riftwii::wii::Settings().other;
@@ -16949,44 +16946,6 @@ static bool GameRowAdvanced(RowRef::What what)
 	using W = RowRef::What;
 	return what == W::Cios || what == W::NandSource || what == W::RegionVideo || what == W::RegionStrings ||
 		what == W::GcDiscReads || what == W::Memory;
-}
-
-static std::string GameRowShortNote(RowRef::What what)
-{
-	using W = RowRef::What;
-	switch (what) {
-		case W::Width: case W::GcWidth: return tr("How wide the game's picture is drawn.");
-		case W::Deflicker: return tr("Softens the picture to hide flicker.");
-		case W::Borders: return tr("Removes black bars at the picture's edges.");
-		case W::VideoMode: return tr("The TV signal this game uses.");
-		case W::RegionVideo: return tr("A picture for a game from another region.");
-		case W::Aspect: return tr("Makes this game use 4:3 or widescreen.");
-		case W::Rumble: return tr("Lets the Wii Remotes rumble in this game.");
-		case W::Speaker: return tr("Sound from the Wii Remotes' speakers.");
-		case W::GcControllers: return tr("GameCube controllers as a Wii controller in this game.");
-		case W::RegionStrings: return tr("Country names for a game from another region.");
-		case W::Language: return tr("The language this game is told to use.");
-		case W::Cios: return tr("The system software this game runs under.");
-		case W::NandSource: return tr("Which copy of the Wii's memory starts it.");
-		case W::Server: return tr("The online service that replaces Nintendo's.");
-		case W::Cover: return tr("Downloads this game's box art now.");
-		case W::CoverSet: return tr("Some games have a second GameTDB cover.");
-		case W::CoverPick: return tr("Pick any of GameTDB's covers.");
-		case W::GameTdbEntry: return tr("Where this tile's cover and About page come from.");
-		case W::GcDiscReads: return tr("How fast the game's disc is read.");
-		case W::GcCard: return tr("Which memory card this game uses.");
-		case W::GcProgressive: return tr("480p, 240p or the game's own picture.");
-		case W::GcWidescreen: return tr("Fills a widescreen TV with the game world.");
-		case W::GcSharp: return tr("Turns off the soft blur some games add.");
-		case W::GcSpeed: return tr("60 Hz plays smoother on a TV that takes it.");
-		case W::GcVolume: return tr("Makes a quiet game louder.");
-		case W::GcLanguage: return tr("The language this game plays in.");
-		case W::GcControls: return tr("Which buttons act as the GameCube controller's.");
-		case W::Memory: return tr("What RiftWii's extras take from the game.");
-		case W::ResetOptions: return tr("Puts this game's options back to Settings.");
-		case W::ShowAdvanced: return tr("Settings for experienced players.");
-		default: return "";
-	}
 }
 
 // BuildGameRows' rows for the game's Settings page, made as above.
@@ -17009,15 +16968,11 @@ static void DecorateGameSettingRows(const FrontendState& state, std::vector<Flow
 			const bool changed = row.on || (ref.what == W::Cios && state.model.game.cios != "global");
 			if (!showAdvanced && !changed) continue;
 		}
-		row.detail = GameRowShortNote(ref.what);
 		// Sharper picture is on or off: a switch, as Rumble's.
 		if (ref.what == W::GcSharp) {
 			row.kind = FlowRow::Kind::Toggle;
 			row.value = row.on ? tr("On") : tr("Off");
 		}
-		// Every option here is read when the game starts.
-		const bool setting = row.kind == FlowRow::Kind::Option || row.kind == FlowRow::Kind::Toggle;
-		if (setting && !row.dim && ref.what != W::CoverSet) row.tag = tr("Next game");
 		if (ref.what == W::Cover && row.kind == FlowRow::Kind::Action) row.button = true;
 		if (ref.what == W::ResetOptions) {
 			row.value = tr("Reset");
@@ -17033,7 +16988,6 @@ static void DecorateGameSettingRows(const FrontendState& state, std::vector<Flow
 		advanced.label = tr("Show advanced settings");
 		advanced.on = showAdvanced;
 		advanced.value = showAdvanced ? tr("On") : tr("Off");
-		advanced.detail = GameRowShortNote(W::ShowAdvanced);
 		kept.push_back(advanced);
 		keptRefs.push_back({W::ShowAdvanced});
 	}
@@ -17066,11 +17020,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	const int titleEnd = page.left + 38 + titleTxt.GetTextWidth();
 	gameTxt.SetMaxWidth(page.right - titleEnd - 24);
 	NoteCard noteCard(page.left);
-	// Two lines a row, as Settings' pages: four rows to a page.
-	GuiFlowList list(page.left, 84, page.Width(), 4);
+	GuiFlowList list(page.left, 84, page.Width(), 5);
 	list.SetCards(true);
-	list.SetRowHeight(58);
-	list.SetNotesUnder(true);
 	list.SetRows(&rows);
 	list.Select(0);
 	GuiText noteTxt("", 15, skin::kInkSoft);
@@ -20471,6 +20422,18 @@ struct SettingsPaneState {
 	std::string notice;
 };
 
+// Keep the same starting choices through search and layout rebuilds. A
+// choice left for the next start does not ask again on an unchanged visit.
+struct SettingsRestartChoices {
+	std::string theme;
+	std::string font;
+	int iosSlot;
+	bool geckoLog;
+	// Turning the log on starts it at once, so "running but set to off" on
+	// entry means an earlier visit already chose Later.
+	bool geckoRunning;
+};
+
 // What each section holds, in a line: the note while its name is lit, and
 // the note of the Exit button.
 static const char* SectionAbout(int index)
@@ -20500,7 +20463,7 @@ static const char* SectionAbout(int index)
 // match what the player types first, in a single list (the search button;
 // `backToHub` there: left with Back, for the two-pane page).
 static int MenuSettingsSection(FrontendState& state, SettingsSection section, bool& backToHub,
-	SettingsPaneState* pane = nullptr)
+	const SettingsRestartChoices& onEntry, SettingsPaneState* pane = nullptr)
 {
 	int menu = MENU_NONE;
 	const bool searching = section == SettingsSection::Count;
@@ -20537,12 +20500,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
 	std::string channelWhy;
 	const bool channelCan = riftwii::wii::ChannelInstallerPresent(channelWhy);
-	// What every row is, beside what it does (help, below): a line in plain
-	// words under its name, when a change to it takes effect, whether it is
-	// for experienced players (hidden until Show advanced settings is on),
-	// whether it does something rather than set something (drawn as a
-	// button), and more words Settings' search finds it by.
-	const auto shortNote = [&](RowAction a) -> std::string {
+	// Plain, translated descriptions let search find a setting by what it does.
+	const auto searchDescription = [](RowAction a) -> std::string {
 		switch (a) {
 			case kEmulators: return tr("Default options for installed emulators.");
 			case kLanguage: return tr("The language the menu is written in.");
@@ -20634,23 +20593,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kWiiChannel: return tr("Start RiftWii from the Wii Menu.");
 			case kResetAll: return tr("Puts every setting back as it came.");
 			case kCredits: return tr("Who made RiftWii's parts, and its license.");
-			case kAdvanced: return tr("Settings for experienced players.");
 			default: return "";
-		}
-	};
-	// When a change is seen: at once (no tag), with the next game, or once
-	// RiftWii starts again.
-	const auto effectTag = [&](RowAction a) -> std::string {
-		switch (a) {
-			case kWidth: case kDeflicker: case kBorders: case kVideoMode: case kAspect: case kGameLanguage:
-			case kGameCios: case kWiiSaves: case kEmuNandFolder: case kEmuNandKeeps: case kServer: case kReturnTo:
-			case kLeaveButtons: case kShots: case kGcCard: case kGcBackups: case kDiscLight: case kGcAdapter:
-			case kGcRumble: case kWiiRumble: case kLaunchLog: case kLaunchMusic: case kWiirdDebugger: case kResync:
-				return tr("Next game");
-			case kTheme: case kFont: case kIos: case kStartLastGame: case kHomeStart: case kGeckoLog:
-				return tr("After a restart");
-			default:
-				return "";
 		}
 	};
 	const auto isAdvanced = [](RowAction a) {
@@ -20749,7 +20692,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		return folded;
 	};
 	const auto hayOf = [&](const FlowRow& row, RowAction a, SettingsSection s) {
-		return lowerAscii(row.label + " " + shortNote(a) + " " + SectionName(s) + " " + keywords(a));
+		return lowerAscii(row.label + " " + searchDescription(a) + " " + SectionName(s) + " " + keywords(a));
 	};
 	const auto hayMatches = [](const std::string& hay, const std::string& typed) {
 		std::size_t at = 0;
@@ -21375,10 +21318,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				if (!showAdvanced) continue;
 			}
 			FlowRow row = rows[i];
-			// A search's rows come from every section: the row's section
-			// where its page shows when a change takes effect.
-			row.detail = shortNote(a);
-			row.tag = searching ? SectionName(from) : effectTag(a);
+			// Search results need the section name because there is no section list.
+			if (searching) row.detail = SectionName(from);
 			row.button = isButton(a);
 			kept.push_back(row);
 			keptActions.push_back(a);
@@ -21389,7 +21330,6 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			advanced.label = tr("Show advanced settings");
 			advanced.value = advancedShown() ? tr("On") : tr("Off");
 			advanced.on = advancedShown();
-			advanced.detail = shortNote(kAdvanced);
 			kept.push_back(advanced);
 			keptActions.push_back(kAdvanced);
 		}
@@ -21466,12 +21406,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	versionTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
 	versionTxt.SetPosition(twoPane ? page.right - 52 - 640 : -40, 40);
 
-	// Two-pane geometry. The section list takes the left; the rows the rest.
-	// At 4:3 the rows are narrow (about 380 wide): each row then shows its
-	// name above its value with two small arrows (GuiFlowList::SetCompact),
-	// so a long French or Portuguese name or value still fits. A wider
-	// (16:9) page keeps the rows as Settings had them: name and control on
-	// one line, the explanation under.
+	// At 4:3 the section list leaves less room for the rows, so put the
+	// value under the name and keep the small arrows at the row's end.
 	constexpr int kPaneGap = 18, kListTop = 87, kTilePitch = 34, kTileH = 30;
 	const int leftW = page.Width() > 600 ? 188 : 168;
 	const int rowsX = twoPane ? page.left + leftW + kPaneGap : 40;
@@ -21522,12 +21458,11 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		searchButton = searchOwned.get();
 	}
 	NoteCard noteCard(noteX);
-	// The explanation under each row (the full width) at 16:9 and in a
-	// search: four rows of 58 end where the note starts (y 316). Narrow
-	// rows are the same height (a button under a long name needs it).
-	GuiFlowList list(rowsX, 84, rowsW, 4);
-	list.SetRowHeight(58);
-	list.SetNotesUnder(!compact);
+	// Compact rows need four taller slots; their cards end above the note
+	// at y 316. Five plain rows end at y 304, and search ends at y 300.
+	GuiFlowList list(rowsX, 84, rowsW, (compact || searching) ? 4 : 5);
+	if (compact) list.SetRowHeight(58);
+	else if (searching) list.SetRowHeight(54);
 	list.SetCompact(compact);
 	list.SetSideKeys(twoPane);
 	list.SetCards(true);
@@ -21828,10 +21763,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			prompts.SetShown(promptChange, row.kind != FlowRow::Kind::Info);
 			if (focused != shownRow) {
 				shownRow = focused;
-				std::string about = help(actions[static_cast<std::size_t>(focused)]);
-				// Narrow rows have no tag line: when a change takes effect leads the note.
-				if (compact && !row.tag.empty() && !about.empty()) about = tr("{1}: {2}", {row.tag, about});
-				noteTxt.SetText(about.c_str());
+				noteTxt.SetText(help(actions[static_cast<std::size_t>(focused)]).c_str());
 			}
 		}
 		int acted = list.GetClicked();
@@ -22868,14 +22800,13 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					settings.usb_gecko_log = settings.usb_gecko_log == "on" ? "off" : "on";
 					// Saved first: a card that refuses it undoes the change, and
 					// the output is left as it was. On starts at once when the
-					// USB Gecko is there; off takes a restart, as stdout stays
-					// pointed at it until then.
+					// USB Gecko is there; an active log stops on the next start.
 					if (!saveOrUndo()) {
 						rebuild();
 						break;
 					}
 					if (settings.usb_gecko_log == "off") {
-						note(tr("Off from the next start of RiftWii."));
+						note(riftwii::wii::GeckoActive() ? tr("Off from the next start of RiftWii.") : tr("Off"));
 					} else if (riftwii::wii::GeckoActive() || riftwii::wii::GeckoStart()) {
 						logf("USB Gecko log: turned on in Settings\n");
 						// That line was the first to go out: the log turns itself
@@ -22950,26 +22881,37 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				backToHub = !twoPane;
 			}
 		}
-		// Leaving with another theme or font than the one on screen: one
-		// restart for both (Later leaves them for the next start).
-		if (menu == MENU_SOURCE && !(pane && (pane->searchAsked || pane->redo)) &&
-		    (settings.theme != runningTheme || settings.menu_font != runningFont)) {
-			const bool theme = settings.theme != runningTheme;
-			const bool font = settings.menu_font != runningFont;
-			const std::string what = theme && font ? tr("{1} and the new font", {themeName(settings.theme)})
-				: theme ? themeName(settings.theme)
-				: settings.menu_font == "wii" ? tr("the Wii Menu's font") : tr("RiftWii's font");
-			if (ShowPopup(tr("Restart the menu?"),
-				    tr("RiftWii's menu restarts to show {1}. Your games and settings stay as they are.", {what}),
-				    tr("Restart"), tr("Later")) == 0) {
-				logf("Settings: theme %s, menu font %s; restarting the menu\n", settings.theme.c_str(),
-					settings.menu_font.c_str());
-				WaitForDriveScan(noteTxt);
-				riftwii::wii::WarmRestart(theme ? riftwii::wii::RestartKind::Theme : riftwii::wii::RestartKind::MenuFont,
-					theme ? tr("Theme: {1}", {themeName(settings.theme)})
-						: tr("Menu font: {1}", {settings.menu_font == "wii" ? tr("Wii Menu") : std::string("RiftWii")}));
-				noteTxt.SetText(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
-				menu = MENU_NONE;
+		// Leaving Settings, not just Search or a layout rebuild. Startup
+		// choices don't need to interrupt someone who's already on Home.
+		if (menu == MENU_SOURCE && !backToHub && !(pane && pane->redo)) {
+			const bool themePending = settings.theme != runningTheme;
+			const bool fontPending = settings.menu_font != runningFont;
+			const bool iosPending = iosSlot != riftwii::wii::MenuCiosSlot() &&
+				std::find(iosChoices.begin(), iosChoices.end(), iosSlot) != iosChoices.end();
+			const bool geckoOff = settings.usb_gecko_log != "on" && riftwii::wii::GeckoActive();
+			const bool askRestart = (themePending && settings.theme != onEntry.theme) ||
+				(fontPending && settings.menu_font != onEntry.font) ||
+				(iosPending && iosSlot != onEntry.iosSlot) || (geckoOff && (onEntry.geckoLog || !onEntry.geckoRunning));
+			if (askRestart) {
+				std::string changed;
+				const auto addSetting = [&](const char* name) {
+					if (!changed.empty()) changed += ", ";
+					changed += name;
+				};
+				if (themePending) addSetting(tr("Theme"));
+				if (fontPending) addSetting(tr("Menu font"));
+				if (iosPending) addSetting(tr("Menu IOS"));
+				if (geckoOff) addSetting(tr("USB Gecko log"));
+				if (ShowPopup(tr("Restart the menu?"),
+					    tr("Restart now to apply these settings: {1}. Later keeps your changes for the next start.", {changed}),
+					    tr("Restart"), tr("Later")) == 0) {
+					logf("RiftWii is restarting to apply the saved menu settings.\n");
+					WaitForDriveScan(noteTxt);
+					riftwii::wii::WarmRestart(riftwii::wii::RestartKind::SettingsChanged,
+						tr("Settings changed: {1}", {changed}));
+					noteTxt.SetText(tr("RiftWii could not restart. Start it again from the Homebrew Channel."));
+					menu = MENU_NONE;
+				}
 			}
 		}
 		if (menu != MENU_NONE && menu != MENU_EXIT && namesStale) {
@@ -22997,13 +22939,18 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 static int MenuSettings(FrontendState& state)
 {
 	static int focus = 0;
+	const auto& settings = riftwii::wii::Settings();
+	const SettingsRestartChoices onEntry = {
+		settings.theme, settings.menu_font, riftwii::wii::LoadMenuIos(), settings.usb_gecko_log == "on",
+		riftwii::wii::GeckoActive()
+	};
 	SettingsPaneState pane;
 	for (;;) {
 		pane.section = focus;
 		pane.searchAsked = false;
 		pane.redo = false;
 		bool backToHub = false;
-		const int menu = MenuSettingsSection(state, static_cast<SettingsSection>(focus), backToHub, &pane);
+		const int menu = MenuSettingsSection(state, static_cast<SettingsSection>(focus), backToHub, onEntry, &pane);
 		focus = pane.section;
 		if (pane.redo) {
 			pane.fromSearch = false;
@@ -23012,7 +22959,7 @@ static int MenuSettings(FrontendState& state)
 		if (!pane.searchAsked) return menu;
 		// Settings' search, then the two-pane page again.
 		backToHub = false;
-		const int found = MenuSettingsSection(state, SettingsSection::Count, backToHub);
+		const int found = MenuSettingsSection(state, SettingsSection::Count, backToHub, onEntry);
 		if (!backToHub) return found;
 		pane.side = 0;
 		pane.fromSearch = true;
