@@ -2086,6 +2086,7 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
 #ifdef RT_PAD_CLASSIC_SOURCE
     int hidden = 0;
     const int32_t brought = result;  /* the statuses the game's own read wrote */
+    uint32_t probes = 0;             /* the slot's answers after this read's own */
 #endif
     if (!c->home_on && !c->gcwii) return result;
     if (chan < 0 || !pad_in_ram(status) || c->kpad_status_bytes < PAD_KPAD_END) return result;
@@ -2114,6 +2115,7 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
         hidden = pad_classic_hidden(c, w, (uint32_t)chan);
         const int32_t told = hidden ? 0 : result;
         rtgcwii_kpad_read(w, (uint32_t)chan, told, hidden ? PAD_WPAD_NO_CONTROLLER : err, now());
+        probes = rtslot_probe_count(&w->slot, (uint32_t)chan);
 #else
         const int32_t told = result;
         rtgcwii_kpad_read(w, (uint32_t)chan, told, err, now());
@@ -2162,12 +2164,17 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * pad_on_probe does, so the stand-in can answer on this read
          * (CodeRabbit on #670). A read that brought nothing is checked
          * too: one that lost its place keeps the game's own answer, not a
-         * "no controller" (CodeRabbit on #670). */
+         * "no controller" (CodeRabbit on #670). A read that brought nothing
+         * waits for no newer word: a WPADProbe in the refresh that has
+         * answered for the channel since is newer, so a Wii Remote it found
+         * isn't cleared (CodeRabbit on #680). Samples always count, as the
+         * game gets them below, even after a probe while it was hidden. */
         if (result >= 0) {
             const int hidden_before = hidden;
             msr = interrupts_off();
             hidden = pad_classic_hidden(c, w, (uint32_t)chan);
-            if (hidden_before != hidden)
+            if (hidden_before != hidden &&
+                (hidden || result > 0 || rtslot_probe_count(&w->slot, (uint32_t)chan) == probes))
                 rtgcwii_kpad_read(w, (uint32_t)chan, hidden ? 0 : result, hidden ? PAD_WPAD_NO_CONTROLLER : err,
                                   now());
 #ifdef RT_PAD_FORM_GAMECUBE
