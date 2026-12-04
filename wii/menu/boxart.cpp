@@ -481,13 +481,19 @@ void TakeRead() {
         // ForgetAllBoxes) may be said again, as its file may have changed.
         if (!g_job.why.empty() && g_readFailNoted.insert(g_job.id).second) {
             // The player's own box falls back to the downloaded one meanwhile
-            // and is cut again from their picture later (OwnReadFailed); a
-            // downloaded one leaves the tile a plain case.
+            // and is cut again from their picture later, unless this was its
+            // last try (OwnReadFailed, which runs below, counts this one).
             const bool own = IsOwnKey(g_job.id);
             const std::string path = own ? OwnBoxPath(g_job.own) : g_job.path;
+            const char* next = "It is not used.";
+            if (own) {
+                const auto retry = g_ownRetry.find(g_job.id);
+                const int triesSoFar = retry == g_ownRetry.end() ? 0 : retry->second.tries;
+                const bool triedAgain = g_job.cut != OwnCut::None && triesSoFar + 1 < kOwnTries;
+                next = triedAgain ? "It is made again from your picture later." : "It is not tried again.";
+            }
             logf("Shelf: %s box of %s (%s) could not be read: %s. %s\n", own ? "your own" : "the",
-                 own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), g_job.why.c_str(),
-                 own ? "It is made again from your picture later." : "It is not used.");
+                 own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), g_job.why.c_str(), next);
         }
         g_index.erase(slot->id);
         slot->id.clear();
@@ -542,7 +548,8 @@ Slot* ClaimSlot(const std::string& key) {
         if (!victim || s.used < victim->used) victim = &s;
     }
     if (!victim) {
-        // Every box kept is on screen: this one stays a named spine.
+        // Every box kept is on screen: this one waits (a tile shows its
+        // downloaded box or a named spine meanwhile).
         // Counted over frames in a row: a gap starts it again.
         const bool runBroken = FrameTimer - g_allDrawnLast > 1;
         if (!g_allDrawnRun || runBroken) {
@@ -553,8 +560,8 @@ Slot* ClaimSlot(const std::string& key) {
         if (!g_allDrawnNoted && FrameTimer - g_allDrawnSince >= kAllDrawnFrames) {
             g_allDrawnNoted = true;
             const bool own = IsOwnKey(key);
-            logf("Shelf: all %d boxes kept in memory are on screen, so %s box of %s shows as a plain case; more "
-                 "boxes are drawn than are kept\n",
+            logf("Shelf: all %d boxes kept in memory are on screen, so %s box of %s waits for room; more boxes "
+                 "are drawn than are kept\n",
                  kSlots, own ? "your own" : "the", own ? key.c_str() + 1 : key.c_str());
         }
         return nullptr;
