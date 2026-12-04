@@ -444,6 +444,30 @@ msgstr "Descargar portadas que faltan"
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "Las portadas que faltan se descargarán cuando vuelvas a Inicio."
 
+msgid "Download all 3D covers"
+msgstr "Descargar todas las portadas 3D"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "Descarga una portada 3D para cada juego."
+
+msgid "Downloads the 3D cover of every game now, from GameTDB, instead of as you scroll the 3D covers view. A game GameTDB has no 3D cover for stays without one."
+msgstr "Descarga ahora la portada 3D de cada juego desde GameTDB, en vez de mientras recorres la vista de portadas 3D. Un juego sin portada 3D en GameTDB se queda sin ella."
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "Las portadas 3D de todos los juegos se descargarán cuando vuelvas a Inicio."
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "Descargando portadas 3D: {1} de {2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "Se descargaron las portadas 3D de todos los juegos que tienen una en GameTDB."
+
+msgid "3D covers stopped: the SD card could not save one. Check that it has free space."
+msgstr "Las portadas 3D se detuvieron: la tarjeta SD no pudo guardar una. Comprueba que tenga espacio libre."
+
+msgid "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later."
+msgstr "{1} portadas 3D descargadas; {2} sin respuesta. Pulsa Descargar todas las portadas 3D más tarde."
+
 msgid "Update"
 msgstr "Actualizar"
 
