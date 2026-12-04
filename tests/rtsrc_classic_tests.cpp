@@ -431,6 +431,37 @@ void TestHomeAsk() {
     EXPECT_EQ(other.stale, static_cast<std::uint32_t>(RTSRC_START));
 }
 
+void TestHomeOnlyNoCombo() {
+    // Leaving a game set to HOME only: a GameCube controller's combo never
+    // starts the HOME Menu, however long it's held, even where the time
+    // base has wrapped round to just short of when it began.
+    Ports held;
+    held.port(0)[RTSRC_PAD_ERR] = 0;
+    held.port(0)[0] = static_cast<std::uint8_t>(RTSRC_COMBO >> 8);
+    held.port(0)[1] = static_cast<std::uint8_t>(RTSRC_COMBO & 0xFF);
+    const auto fresh_home = [](std::uint32_t hold) {
+        rthome h;
+        std::memset(&h, 0, sizeof(h));
+        h.hold = hold;
+        h.press = 50;
+        h.wait = 1000;
+        h.linger = 100;
+        h.channel = RTHOME_NO_CHANNEL;
+        return h;
+    };
+    // An ordinary hold time starts it (the setup reaches the combo).
+    rthome timed = fresh_home(100);
+    rthome_pads_own(&timed, held.b, 10, 0u, 0u);
+    rthome_pads_own(&timed, held.b, 200, 0u, 0u);
+    EXPECT_EQ(timed.phase != static_cast<std::uint32_t>(RTHOME_IDLE), true);
+    // No combo: not after a long hold, nor at the wrap's last tick.
+    rthome never = fresh_home(RTHOME_NO_COMBO);
+    rthome_pads_own(&never, held.b, 10, 0u, 0u);
+    rthome_pads_own(&never, held.b, 200000, 0u, 0u);
+    rthome_pads_own(&never, held.b, 9, 0u, 0u);  // 9 - 10 wraps to 0xFFFFFFFF
+    EXPECT_EQ(never.phase, static_cast<std::uint32_t>(RTHOME_IDLE));
+}
+
 // A WPAD report (WPADCLStatus) with a Classic Controller: buttons, the
 // left and right sticks' x and y, the analog L and R.
 struct Report {
@@ -598,6 +629,7 @@ int main() {
     TestNoFreePort();
     TestNoCombo();
     TestHomeAsk();
+    TestHomeOnlyNoCombo();
     TestRawAsKpadReadsIt();
     TestRawDevices();
     TestGoneAndStale();

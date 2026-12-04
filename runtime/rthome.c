@@ -107,6 +107,12 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
         h->since = now | 1u;
         return;
     }
+#ifdef RT_PAD_FORM_GAMECUBE
+    /* No combo at all (Settings > Leaving a game, HOME only: the loader's
+     * RTHOME_NO_COMBO), however long it's held: the time base wraps in
+     * about 70 s, so no hold time is out of reach. */
+    if (h->hold == RTHOME_NO_COMBO) return;
+#endif
     if (elapsed(now, h->since) < h->hold) return;
 #ifdef RT_PAD_STANDIN
     h->channel = free_channel(h, port, own, real);

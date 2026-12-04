@@ -68,7 +68,8 @@ uint32_t pad_on_format_ask(struct rt_pad_context* c, int32_t chan, uint32_t form
 #endif
 /* The builds that read Classic Controllers (#658): the GameCube controller
  * choice and the Wii Remote choices. */
-#if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) ||     defined(RT_PAD_FORM_POINTING)
+#if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \
+    defined(RT_PAD_FORM_POINTING)
 #define RT_PAD_CLASSIC_SOURCE 1
 static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w);
 static void pad_classic_formats(struct rt_pad_context* c, struct rtgcwii* w);
@@ -1990,12 +1991,31 @@ static void pad_classic_unified_empty(const struct rt_pad_context* c, uint32_t c
 }
 #endif
 
+#ifdef RT_PAD_CLASSIC_SOURCE
+/* A KPAD read on a channel the game is shown nothing on (pad_classic_hidden),
+ * told it brought no samples: the `brought` statuses the read did write
+ * there (room for `count`) read as an empty channel's too, so a game that
+ * looks at its buffer whatever the count doesn't find the Classic
+ * Controller, or its Wii Remote, there as well. Interrupts off. */
+static void pad_classic_kpad_empty(const struct rt_pad_context* c, uint8_t* status, int32_t brought, int32_t count) {
+    int32_t left = brought < count ? brought : count;
+    uint32_t k;
+    for (; left > 0; --left, status += c->kpad_status_bytes) {
+        if (!pad_in_ram(status + c->kpad_status_bytes - 1u)) break;
+        for (k = 0; k < c->kpad_status_bytes; ++k) status[k] = 0;
+        status[PAD_KPAD_DEV_TYPE] = PAD_DEV_NONE;
+        status[PAD_KPAD_WPAD_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
+    }
+}
+#endif
+
 int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int32_t result, int32_t* error,
                     int32_t count) {
     uint32_t msr, t;
     enum rtslot_owner owner;
 #ifdef RT_PAD_CLASSIC_SOURCE
     int hidden = 0;
+    const int32_t brought = result;  /* the statuses the game's own read wrote */
 #endif
     if (!c->home_on && !c->gcwii) return result;
     if (chan < 0 || !pad_in_ram(status) || c->kpad_status_bytes < PAD_KPAD_END) return result;
@@ -2098,7 +2118,10 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
             return 1;
         }
 #ifdef RT_PAD_CLASSIC_SOURCE
-        if (hidden && c->kpad_takes_error && pad_in_ram(error)) *error = PAD_WPAD_NO_CONTROLLER;
+        if (hidden) {
+            pad_classic_kpad_empty(c, status, brought, count);
+            if (c->kpad_takes_error && pad_in_ram(error)) *error = PAD_WPAD_NO_CONTROLLER;
+        }
 #endif
         interrupts_restore(msr);
         return result;
