@@ -5286,6 +5286,18 @@ msgstr "CTGP-R 업데이트 실패"
 msgid "The update could not be installed: {1}. CTGP-R starts without it."
 msgstr "업데이트를 설치할 수 없습니다: {1}. CTGP-R은 업데이트 없이 시작합니다."
 
+msgid "The update could not be installed: {1}."
+msgstr "업데이트를 설치할 수 없습니다: {1}."
+
+msgid "CTGP-R's hash lists were updated, but the next update could not be installed: {1}."
+msgstr "CTGP-R의 해시 목록이 업데이트되었지만 다음 업데이트를 설치할 수 없었습니다: {1}."
+
+msgid "CTGP-R was updated to {1}, but the next update could not be installed: {2}."
+msgstr "CTGP-R이 {1}(으)로 업데이트되었지만 다음 업데이트를 설치할 수 없었습니다: {2}."
+
+msgid "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works."
+msgstr "변경된 내용을 아직 되돌리지 못했습니다. RiftWii가 CTGP-R을 시작하기 전에 다시 시도하며, 되돌리는 데 성공해야 CTGP-R이 시작됩니다."
+
 msgid "Checking for a CTGP-R update..."
 msgstr "CTGP-R 업데이트를 확인하는 중..."
 

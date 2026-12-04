@@ -155,6 +155,26 @@ int main() {
         EXPECT_TRUE(back == data);
     }
 
+    // blob.bin with a partial last sector: the writer takes whole sectors
+    // only, so the install opens it at the size rounded down to 512, as the
+    // inspect step reads it, and the file works; the unrounded size is refused.
+    {
+        auto image = encrypt(make_plain(kEnd));
+        image.resize(image.size() + 100, 0x5A);
+        int writes = 0;
+        CtgpPackWriter refused;
+        EXPECT_TRUE(!refused.open(io_on(image, writes), image.size(), kKey, kIv, err));
+        CtgpPackWriter w;
+        EXPECT_TRUE(w.open(io_on(image, writes), image.size() & ~std::uint64_t(511), kKey, kIv, err));
+        const auto data = pattern(2 * kTestCluster);
+        EXPECT_TRUE(w.replace_file("/A.BIN", data.data(), data.size(), err));
+        std::vector<std::uint8_t> back;
+        EXPECT_TRUE(w.read_file("/A.BIN", back, err));
+        EXPECT_TRUE(back == data);
+        w.close();
+        EXPECT_TRUE(image[image.size() - 1] == 0x5A);  // the partial sector is never touched
+    }
+
     // A file whose cluster is marked free (0), reserved (1) or bad: growing
     // it could hand the same cluster out again and store two pieces of the
     // file in one place. It is refused, and nothing is written.

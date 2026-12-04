@@ -10456,6 +10456,28 @@ T.update({
         "更新をインストールできませんでした: {1}。CTGP-Rは更新なしで起動します。",
         "Não foi possível instalar a atualização: {1}. O CTGP-R vai começar sem ela.",
         "Impossibile installare l'aggiornamento: {1}. CTGP-R partirà senza."),
+    # An update that failed and could not be taken back out of the pack:
+    # the launch tries the undo again first (CtgpUndoWaiting).
+    "The update could not be installed: {1}.": (
+        "No se pudo instalar la actualización: {1}.",
+        "更新をインストールできませんでした: {1}。",
+        "Não foi possível instalar a atualização: {1}.",
+        "Impossibile installare l'aggiornamento: {1}."),
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}.": (
+        "Se han actualizado las listas de hashes de CTGP-R, pero no se ha podido instalar la siguiente actualización: {1}.",
+        "CTGP-Rのハッシュリストは更新されましたが、次の更新はインストールできませんでした: {1}。",
+        "As listas de hashes do CTGP-R foram atualizadas, mas não foi possível instalar a atualização seguinte: {1}.",
+        "Gli elenchi di hash di CTGP-R sono stati aggiornati, ma non è stato possibile installare l'aggiornamento successivo: {1}."),
+    "CTGP-R was updated to {1}, but the next update could not be installed: {2}.": (
+        "CTGP-R se ha actualizado a {1}, pero no se ha podido instalar la siguiente actualización: {2}.",
+        "CTGP-Rは{1}に更新されましたが、次の更新はインストールできませんでした: {2}。",
+        "O CTGP-R foi atualizado para {1}, mas não foi possível instalar a atualização seguinte: {2}.",
+        "CTGP-R è stato aggiornato a {1}, ma non è stato possibile installare l'aggiornamento successivo: {2}."),
+    "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works.": (
+        "Lo que cambió aún no se ha podido deshacer. RiftWii lo intentará de nuevo antes de iniciar CTGP-R, y CTGP-R solo se inicia cuando lo consiga.",
+        "変更された部分はまだ元に戻せていません。RiftWiiはCTGP-Rを起動する前にもう一度試し、元に戻せたときだけCTGP-Rを起動します。",
+        "O que ela alterou ainda não pôde ser desfeito. O RiftWii tenta de novo antes de iniciar o CTGP-R, e o CTGP-R só inicia quando isso funcionar.",
+        "Le modifiche non è stato ancora possibile annullarle. RiftWii riprova prima di avviare CTGP-R, e CTGP-R si avvia solo quando ci riesce."),
 })
 KO.update({
     "CTGP-R update": "CTGP-R 업데이트",
@@ -10463,6 +10485,14 @@ KO.update({
     "CTGP-R update failed": "CTGP-R 업데이트 실패",
     "The update could not be installed: {1}. CTGP-R starts without it.":
         "업데이트를 설치할 수 없습니다: {1}. CTGP-R은 업데이트 없이 시작합니다.",
+    "The update could not be installed: {1}.":
+        "업데이트를 설치할 수 없습니다: {1}.",
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}.":
+        "CTGP-R의 해시 목록이 업데이트되었지만 다음 업데이트를 설치할 수 없었습니다: {1}.",
+    "CTGP-R was updated to {1}, but the next update could not be installed: {2}.":
+        "CTGP-R이 {1}(으)로 업데이트되었지만 다음 업데이트를 설치할 수 없었습니다: {2}.",
+    "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works.":
+        "변경된 내용을 아직 되돌리지 못했습니다. RiftWii가 CTGP-R을 시작하기 전에 다시 시도하며, 되돌리는 데 성공해야 CTGP-R이 시작됩니다.",
 })
 FR.update({
     "CTGP-R update": "Mise à jour de CTGP-R",
@@ -10470,6 +10500,14 @@ FR.update({
     "CTGP-R update failed": "Échec de la mise à jour de CTGP-R",
     "The update could not be installed: {1}. CTGP-R starts without it.":
         "Impossible d'installer la mise à jour : {1}. CTGP-R démarre sans elle.",
+    "The update could not be installed: {1}.":
+        "Impossible d'installer la mise à jour : {1}.",
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}.":
+        "Les listes de hachages de CTGP-R ont été mises à jour, mais la mise à jour suivante n'a pas pu être installée : {1}.",
+    "CTGP-R was updated to {1}, but the next update could not be installed: {2}.":
+        "CTGP-R a été mis à jour vers {1}, mais la mise à jour suivante n'a pas pu être installée : {2}.",
+    "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works.":
+        "Ce qu'elle a modifié n'a pas encore pu être annulé. RiftWii réessaie avant de démarrer CTGP-R, et CTGP-R ne démarre qu'une fois l'annulation réussie.",
 })
 
 # RiftWii's own CTGP-R update check and download, and the undo of an

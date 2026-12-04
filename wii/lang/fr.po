@@ -5286,6 +5286,18 @@ msgstr "Échec de la mise à jour de CTGP-R"
 msgid "The update could not be installed: {1}. CTGP-R starts without it."
 msgstr "Impossible d'installer la mise à jour : {1}. CTGP-R démarre sans elle."
 
+msgid "The update could not be installed: {1}."
+msgstr "Impossible d'installer la mise à jour : {1}."
+
+msgid "CTGP-R's hash lists were updated, but the next update could not be installed: {1}."
+msgstr "Les listes de hachages de CTGP-R ont été mises à jour, mais la mise à jour suivante n'a pas pu être installée : {1}."
+
+msgid "CTGP-R was updated to {1}, but the next update could not be installed: {2}."
+msgstr "CTGP-R a été mis à jour vers {1}, mais la mise à jour suivante n'a pas pu être installée : {2}."
+
+msgid "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works."
+msgstr "Ce qu'elle a modifié n'a pas encore pu être annulé. RiftWii réessaie avant de démarrer CTGP-R, et CTGP-R ne démarre qu'une fois l'annulation réussie."
+
 msgid "Checking for a CTGP-R update..."
 msgstr "Recherche d'une mise à jour de CTGP-R..."
 

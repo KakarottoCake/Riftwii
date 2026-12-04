@@ -207,6 +207,19 @@ struct CtgpPackWriter::Impl {
         return 2 + std::uint32_t((offset / kSectorBytes - data_start) / sectors_per_cluster);
     }
 
+    // One cluster's buffer. Its size comes from the pack's boot sector (up
+    // to 255 sectors), so it is asked for first: no room is an error, not a
+    // stop on the Wii (checkedalloc.hpp).
+    bool cluster_block(std::vector<std::uint8_t>& block, std::string& error) const {
+        const std::size_t bytes = std::size_t(cluster_bytes());
+        if (!can_allocate(bytes)) {
+            error = "there is not enough memory for a package disk cluster";
+            return false;
+        }
+        block.assign(bytes, 0);
+        return true;
+    }
+
     bool load_fat(std::string& error) {
         // Sized by the boot sector (open has already checked the FAT lies
         // inside the file): asked for first, so a damaged header is an error
@@ -356,10 +369,12 @@ struct CtgpPackWriter::Impl {
             return false;
         }
         std::string long_name;
+        std::vector<std::uint8_t> block;
+        if (!cluster_block(block, error)) {
+            return false;
+        }
         for (std::uint32_t cluster : chain) {
             const std::uint64_t base = cluster_offset(cluster);
-            const std::uint32_t block_bytes = std::uint32_t(cluster_bytes());
-            std::vector<std::uint8_t> block(block_bytes);
             if (!image->read(base, block.data(), block.size())) {
                 error = "could not read a package folder";
                 return false;
@@ -830,6 +845,11 @@ bool CtgpPackWriter::replace_file(const std::string& path, std::size_t size, con
         error = path + " is a folder";
         return false;
     }
+    // Asked for before the file table changes, so no room leaves it as it was.
+    std::vector<std::uint8_t> block;
+    if (!d.cluster_block(block, error)) {
+        return false;
+    }
 
     // The packs run close to full, so the old file's clusters are reused and
     // only a growth asks for new ones. The chain is extended first, then the
@@ -890,7 +910,6 @@ bool CtgpPackWriter::replace_file(const std::string& path, std::size_t size, con
         }
     }
 
-    std::vector<std::uint8_t> block(std::size_t(d.cluster_bytes()));
     std::size_t written = 0;
     std::size_t used = 0;
     while (written < size) {
@@ -985,7 +1004,10 @@ bool CtgpPackWriter::read_file(const std::string& path, const Sink& sink, std::u
     if (!d.file_chain_ok(entry.cluster, entry.size, error)) {
         return false;
     }
-    std::vector<std::uint8_t> block(std::size_t(d.cluster_bytes()));
+    std::vector<std::uint8_t> block;
+    if (!d.cluster_block(block, error)) {
+        return false;
+    }
     std::uint32_t cluster = entry.cluster;
     std::uint32_t done = 0;
     std::uint32_t guard = 0;

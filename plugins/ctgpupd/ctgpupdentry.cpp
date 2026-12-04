@@ -674,7 +674,10 @@ bool install(CtgpUpdRequest& request) {
     riftwii::CtgpPackWriter pack;
     if (!journaled) {
         error = "the undo journal could not be started: " + error;
-    } else if (pack.open(journal.io(), blob_size, error)) {
+    } else if (pack.open(journal.io(), blob_size & ~511ull, error)) {
+        // Whole sectors, as the inspect step reads it: a pack that passed
+        // there is not refused here for a partial last sector (the journal
+        // keeps the file's own size, which the start-up undo checks).
         ok = install_into(request, pack, dia, length, failure);
     }
     // The writer keeps the last chunk it changed: write it out before the

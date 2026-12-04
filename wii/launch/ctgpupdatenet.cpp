@@ -20,6 +20,7 @@
 #include "riftwii/ctgpfetch.hpp"
 #include "riftwii/ctgpjournal.hpp"
 #include "riftwii/ctgppackwrite.hpp"
+#include "riftwii/ctgppending.hpp"
 #include "riftwii/plugin_ctgpupd.hpp"
 #include "riftwii/pluginfile.hpp"
 #include "riftwii/update.hpp"
@@ -442,8 +443,15 @@ bool recover_blob_journal(std::string& error) {
         logf("CTGP-R update: %s\n", error.c_str());
         return false;
     }
-    fseeko(blob, 0, SEEK_END);
-    const std::uint64_t size = std::uint64_t(ftello(blob));
+    // A card that won't say the size is a read error, not a pack of another
+    // size (ftello's -1 would read as one): the journal stays for next time.
+    std::uint64_t size = 0;
+    if (!ctgp_file_size(blob, size)) {
+        std::fclose(blob);
+        error = "a CTGP-R update was interrupted, and the SD card would not give sd:/ctgpr/blob.bin's size to undo it";
+        logf("CTGP-R update: %s\n", error.c_str());
+        return false;
+    }
     // blob.bin as the card's directory says: the replay is read back from
     // the card through it (libfat's sync can't tell a refused write), and
     // its identity must be the one the journal was made for.
@@ -481,6 +489,10 @@ bool recover_blob_journal(std::string& error) {
 }
 
 }  // namespace
+
+bool CtgpUndoWaiting() {
+    return presence(kCtgpJournalPath) != Presence::Absent || presence(kCtgpJellyJournalPath) != Presence::Absent;
+}
 
 bool CtgpPackReady(std::string& message) {
     std::string error;

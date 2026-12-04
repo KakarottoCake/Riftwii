@@ -24044,6 +24044,19 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 			tr("CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update."));
 	} else if (channel_rest) {
 		go_on = ShowCtgpChannelInstalls(native_launch_on, done, reached, channel_form, update_kept);
+	} else if (!failed.empty() && riftwii::wii::CtgpUndoWaiting()) {
+		// The failed update could not be taken back out of the pack: its
+		// journal waits, and the launch tries the undo again and starts
+		// CTGP-R only once it works (CtgpPackReady). Not "starts without it".
+		const std::string what = done == 0
+			? tr("The update could not be installed: {1}.", {FlatCapped(failed, 140)})
+			: reached.empty()
+				? tr("CTGP-R's hash lists were updated, but the next update could not be installed: {1}.",
+					{FlatCapped(failed, 140)})
+				: tr("CTGP-R was updated to {1}, but the next update could not be installed: {2}.",
+					{reached, FlatCapped(failed, 140)});
+		ShowFullPopup(tr("CTGP-R update failed"), what + " " +
+			tr("What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works."));
 	} else if (done == 0 && !failed.empty()) {
 		if (!told) ShowCtgpUpdateFailed(failed);
 	} else if (done > 0 && failed.empty()) {
