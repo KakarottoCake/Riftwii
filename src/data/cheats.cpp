@@ -904,10 +904,10 @@ using CodeVisit = void (*)(void* context, std::size_t at, std::uint32_t first, s
                            std::uint32_t type, std::size_t extra);
 
 // The walk itself, given `entries`: the byte offsets a goto or gosub
-// elsewhere in the list may land on. A skip-goto whose lines one of them
-// lands among stops the walk there, as those lines then are codes that
-// may run (an if/else built from gotos), not a switched-off code's
-// instructions.
+// elsewhere in the list may land on, sorted, each once. A code whose
+// lines after its first one of them lands among stops the walk there, as
+// the handler then runs those lines as codes: a skip-goto's (an if/else
+// built from gotos) or a code's own data, such as a string's bytes.
 std::size_t walk_listed_codes(const ListView& gct, CodeVisit visit, void* context,
                               const std::vector<std::size_t>& entries) {
     const std::size_t end = gct.size() - 8;
@@ -933,18 +933,16 @@ std::size_t walk_listed_codes(const ListView& gct, CodeVisit visit, void* contex
         }
         if (extra > lines_left) return at;
         // A goto, always, forward over lines that never run.
-        if ((first & 0xFFFF8000u) == 0x66200000u && value == 0) {
-            const std::size_t skipped = first & 0x7FFFu;
-            if (skipped > lines_left) return at;
-            const std::size_t after = at + (1 + skipped) * 8;
-            for (const std::size_t entry : entries) {
-                if (entry > at && entry < after) return at;
-            }
-            at = after;
-            continue;
+        const bool skip = (first & 0xFFFF8000u) == 0x66200000u && value == 0;
+        if (skip) {
+            extra = first & 0x7FFFu;
+            if (extra > lines_left) return at;
         }
-        visit(context, at, first, value, type, extra);
-        at += (1 + extra) * 8;
+        const std::size_t after = at + (1 + extra) * 8;
+        const auto landing = std::upper_bound(entries.begin(), entries.end(), at);
+        if (landing != entries.end() && *landing < after) return at;
+        if (!skip) visit(context, at, first, value, type, extra);
+        at = after;
     }
     return end;
 }
@@ -973,6 +971,11 @@ std::size_t walk_codes_with(const ListView& gct, CodeVisit visit, void* context)
     std::vector<std::size_t> entries;
     const std::vector<std::size_t> none;
     walk_listed_codes(gct, note_jump_entries, &entries, none);
+    // Sorted for the walk's binary search; a heap sort, as it builds much
+    // smaller than std::sort and the loader's MEM1 is tight.
+    std::make_heap(entries.begin(), entries.end());
+    std::sort_heap(entries.begin(), entries.end());
+    entries.erase(std::unique(entries.begin(), entries.end()), entries.end());
     return walk_listed_codes(gct, visit, context, entries);
 }
 
