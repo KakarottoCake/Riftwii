@@ -116,9 +116,9 @@ def main(argv):
               "HOME Menu, 29 Nov 2026). Make it smaller, or raise the cap in tools/check_ingame_mem1.py on "
               "purpose and say why in the commit.", file=sys.stderr)
         return 1
-    print("In-game memory: the heaviest ordinary launch takes %d bytes of MEM1 (cap %d); the biggest pad build "
-          "%d bytes (cap %d)" % (total, TOTAL_CAP, max(sizes[n] for n in sizes if n.startswith("pad")),
-                                 max(CAPS[n] for n in CAPS if n.startswith("pad"))))
+    biggest_pad = max((n for n in sizes if n.startswith("pad")), key=lambda n: sizes[n])
+    print("In-game memory: the heaviest ordinary launch takes %d bytes of MEM1 (cap %d); the biggest pad build, "
+          "%s, %d bytes (cap %d)" % (total, TOTAL_CAP, biggest_pad, sizes[biggest_pad], CAPS[biggest_pad]))
     return 0
 
 
