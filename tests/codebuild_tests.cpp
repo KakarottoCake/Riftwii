@@ -844,6 +844,33 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x66000002, 0x00000000, 0x66200001, 0x00000000, 0x60000000, 0x00000000,
                         0x04A00000, 0x60000000})).size(), 1u);
     EXPECT_TRUE(scan.complete);
+    // The same for any code's own data: a goto landing on a string's bytes
+    // runs them as codes, so the walk stops at the string. Landing after
+    // them leaves it as it is.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x06001000, 0x00000008, 0x04A00000, 0x60000000})).size(), 0u);
+    EXPECT_FALSE(scan.complete);
+    EXPECT_EQ(scan.stopped_line, 2u);
+    EXPECT_EQ(scan.stopped_type, 0x06u);
+    EXPECT_EQ(into(gct({0x66000002, 0x00000000, 0x06001000, 0x00000008, 0x60000000, 0x00000000,
+                        0x04A00000, 0x60000000})).size(), 1u);
+    EXPECT_TRUE(scan.complete);
+    // Many gotos are each checked once (the landings are sorted): 8,192
+    // gotos and zero-length skips in turn walk to the end.
+    {
+        Bytes many;
+        put(many, 0x00D0C0DE);
+        put(many, 0x00D0C0DE);
+        for (int i = 0; i < 8192; ++i) {
+            put(many, 0x66000000);
+            put(many, 0);
+            put(many, 0x66200000);
+            put(many, 0);
+        }
+        put(many, 0xF0000000);
+        put(many, 0);
+        EXPECT_EQ(into(many).size(), 0u);
+        EXPECT_TRUE(scan.complete);
+    }
 
     // A type it can't size stops the walk, saying where; what came before
     // is still found.
