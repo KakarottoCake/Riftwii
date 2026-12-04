@@ -2897,18 +2897,28 @@ static int rt_issue_sd_chunk(struct rt_context* ctx, struct rt_pending* record) 
     const uint32_t sector = (uint32_t)run->source + byte_in_sectors / RT_SECTOR_BYTES;
     const uint32_t skip = byte_in_sectors % RT_SECTOR_BYTES;
     const uint32_t destination = (uint32_t)(uintptr_t)(rt_run_destination(record, run) + record->run_done);
+    const uint32_t physical = destination & 0x3FFFFFFFu;
+    const int usb = run->kind == RT_KIND_USB;
     uint32_t want = skip + remaining;
     uint32_t sectors;
     uint32_t target = record->bounce;
     record->direct = 0;
     if (run->kind == RT_KIND_DISC) return rt_issue_disc_chunk(ctx, record);
     if ((run->kind != RT_KIND_SD && run->kind != RT_KIND_USB) || remaining == 0) return 0;
-    if (skip == 0 && remaining >= RT_SECTOR_BYTES && destination % 32u == 0) {
+    if (skip == 0 && remaining >= RT_SECTOR_BYTES && destination % 32u == 0 &&
+        (!usb || (physical >= RT_MEM2_PHYSICAL_START && physical <= RT_MEM2_PHYSICAL_END - RT_SECTOR_BYTES))) {
         /* Whole sectors, aligned for IOS's DMA: straight into the game's
          * buffer, as the drive itself would deliver them. A partial sector
          * at either end still goes through the bounce buffer. */
         sectors = remaining / RT_SECTOR_BYTES;
         if (sectors > RT_DIRECT_SECTORS) sectors = RT_DIRECT_SECTORS;
+        if (usb) {
+            /* d2x's USB driver only writes into MEM2, in at most 32 KB:
+             * every sector of the request lands below MEM2's end. */
+            const uint32_t room = (RT_MEM2_PHYSICAL_END - physical) / RT_SECTOR_BYTES;
+            if (sectors > RT_USB_DIRECT_SECTORS) sectors = RT_USB_DIRECT_SECTORS;
+            if (sectors > room) sectors = room;
+        }
         record->direct = 1;
         record->chunk_skip = 0;
         record->chunk_bytes = sectors * RT_SECTOR_BYTES;

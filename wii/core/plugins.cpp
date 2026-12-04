@@ -29,6 +29,7 @@
 #include "pluginscreen.hpp"
 #include "log.hpp"
 #include "progress.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha256.hpp"
 #include "sdfile.hpp"
 #include "sdio.hpp"
@@ -662,7 +663,13 @@ bool LoadInto(Slot& slot, const std::string& path, Refused& refused) {
         return false;
     }
     const auto give_back = [&] { g_arena_next = arena_mark; };
-    std::vector<std::uint8_t> relocs(std::size_t(header.reloc_count) * kPluginRelocBytes);
+    std::vector<std::uint8_t> relocs;
+    if (!try_resize(relocs, std::size_t(header.reloc_count) * kPluginRelocBytes)) {
+        give_back();
+        refused.refusal = PluginRefusal::NoMemory;
+        refused.why = "there is no room for the plugin relocation table";
+        return false;
+    }
     if (!ReadExactly(file, image, header.image_bytes) ||
         (!relocs.empty() && !ReadExactly(file, relocs.data(), relocs.size()))) {
         give_back();

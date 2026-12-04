@@ -107,6 +107,13 @@ extern "C" {
  * are read straight there, up to this many per request (64 KiB): no copy
  * out of the bounce buffer, and a quarter of the requests. */
 #define RT_DIRECT_SECTORS 128u
+/* A pack on the USB drive: d2x's USB driver writes only into MEM2 (these
+ * physical addresses) and takes at most 64 sectors (32 KiB) a request, as
+ * the menu reads it (wii/storage/umsdev.cpp); a direct read elsewhere goes
+ * through the bounce buffer. */
+#define RT_USB_DIRECT_SECTORS 64u
+#define RT_MEM2_PHYSICAL_START 0x10000000u
+#define RT_MEM2_PHYSICAL_END 0x14000000u
 #define RT_READ_RETRIES 3u        /* a failed SD or disc request is issued again this often */
 
 /* rt_pending.phase */
