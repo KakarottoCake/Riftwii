@@ -45,9 +45,6 @@ msgstr "SD: nessuna scheda"
 msgid "No d2x cIOS in 249-251: games cannot boot yet"
 msgstr "Nessun cIOS d2x in 249-251: i giochi non possono ancora partire"
 
-msgid "No game here has packs in sd:/riivolution yet. Press 1 for all games."
-msgstr "Nessun gioco ha ancora pacchetti in sd:/riivolution. Premi 1 per vederli tutti."
-
 msgid "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 msgstr "Nessun gioco trovato (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 
@@ -201,9 +198,6 @@ msgstr "Attivi: {1}"
 msgid "No mods for this game."
 msgstr "Nessuna mod per questo gioco."
 
-msgid "No mods on the SD card. Put Riivolution XML in sd:/riivolution."
-msgstr "Nessuna mod sulla scheda SD. Metti gli XML di Riivolution in sd:/riivolution."
-
 msgid "1 mod pack for this game. Press A to turn it on."
 msgstr "1 pacchetto di mod per questo gioco. Premi A per attivarlo."
 
@@ -215,9 +209,6 @@ msgstr "Nessuna mod sulla scheda SD"
 
 msgid "No mods for this game"
 msgstr "Nessuna mod per questo gioco"
-
-msgid "Put Riivolution XML in sd:/riivolution"
-msgstr "Metti gli XML di Riivolution in sd:/riivolution"
 
 msgid "1 XML file is for another game"
 msgstr "1 file XML è per un altro gioco"
@@ -5657,3 +5648,33 @@ msgstr "L'ultima volta RiftWii non ha potuto collegare la Memory Card a {1} e il
 
 msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
 msgstr "L'ultima volta che hai giocato con una Memory Card sulla scheda SD, RiftWii non è riuscito a collegarla. I tuoi salvataggi sono al sicuro. Invia una segnalazione."
+
+msgid "Pack folder"
+msgstr "Cartella dei pacchetti"
+
+msgid "Use default folders"
+msgstr "Usa cartelle predefinite"
+
+msgid "Where to look for Riivolution XML files first."
+msgstr "Dove cercare prima i file XML di Riivolution."
+
+msgid "Choose a folder on SD or USB to read packs from first. The usual folders are still read. Choices and saves stay on SD."
+msgstr "Scegli una cartella su SD o USB da cui leggere prima i pacchetti. Anche le cartelle abituali vengono lette. Scelte e salvataggi restano su SD."
+
+msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
+msgstr "Apri la cartella dei file XML di Riivolution, poi scegli Usa questa cartella."
+
+msgid "Packs are read again when you leave Settings."
+msgstr "I pacchetti vengono riletti quando esci dalle impostazioni."
+
+msgid "No mod packs found. Choose a pack folder in Settings > Drives."
+msgstr "Nessun pacchetto trovato. Scegli una cartella in Impostazioni > Unità."
+
+msgid "No game here has mod packs yet. Press 1 for all games."
+msgstr "Nessun gioco ha ancora pacchetti. Premi 1 per vederli tutti."
+
+msgid "Choose a pack folder in Settings > Drives."
+msgstr "Scegli una cartella di pacchetti in Impostazioni > Unità."
+
+msgid "That folder's name cannot be saved. Choose a shorter, plain folder name."
+msgstr "Il nome non può essere salvato. Scegli un nome di cartella più breve e semplice."

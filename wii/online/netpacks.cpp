@@ -19,6 +19,7 @@
 #include "d2xsd.hpp"
 #include "frontend.hpp"
 #include "log.hpp"
+#include "loadersettings.hpp"
 #include "netsock.hpp"
 #include "textfile.hpp"
 #include "riftwii/patch.hpp"
@@ -230,9 +231,31 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
         }
         out.push_back({file, path, "", false});
     };
-    for (const char* folder : {kPackageDir, kPackageDir2}) {
-        for (const std::string& name : xml_names(folder, limit - std::min(limit, out.size()), limited)) {
-            const std::string path = std::string(folder) + "/" + name;
+    for (const std::string& folder : pack_folders(Settings(), usb_volume_roots())) {
+        const bool usb = is_usb_path(folder);
+        const std::string device = usb ? usb_path_device(folder) : "sd:";
+        const std::string drive_folder = usb ? image_volume_path(folder) : folder.substr(3);
+        const bool primary = strcasecmp(drive_folder.c_str(), "/riivolution") == 0;
+        const bool secondary = strcasecmp(drive_folder.c_str(), "/apps/riivolution") == 0;
+        const bool standard = primary || secondary;
+        const bool secondary_first = secondary && strcasecmp(folder.c_str(), Settings().pack_folder.c_str()) == 0;
+        // Custom folders have their own choice keys. Listing one first must
+        // not take the saved choices of a same-named pack in a default folder.
+        const std::string suffix = !usb ? "" : device == "usb:" ? " @ USB" : " @ " + device;
+        const auto names = usb ? usb_xml_names(folder)
+                               : xml_names(folder, limit - std::min(limit, out.size()), limited);
+        std::vector<std::string> primary_names;
+        if (secondary_first) {
+            bool ignored = false;
+            const std::string main = device + "/riivolution";
+            primary_names = usb ? usb_xml_names(main) : xml_names(main, 256, ignored);
+        }
+        for (const std::string& name : names) {
+            if (out.size() >= limit) {
+                limited = true;
+                break;
+            }
+            const std::string path = folder + "/" + name;
             // Read a moment ago, for the SD card's part of this look: the
             // text kept then is used, and the card is not read again. It
             // was a pack then (not an XML that only names a server).
@@ -253,26 +276,25 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
                 std::string ignored;
                 if (parse_package(text, package, ignored) && !package.networks.empty() && package.options.empty()) continue;
             }
-            add(name, path, "");
+            std::string key = standard ? name : path;
+            // The selected folder may be apps/riivolution itself. Keep its
+            // old disambiguated key even when it is now searched first.
+            if (secondary_first) {
+                const std::string main = device + "/riivolution";
+                if (std::find(primary_names.begin(), primary_names.end(), name) != primary_names.end()) {
+                    const std::string primary_text = read_text(main + "/" + name);
+                    Package package;
+                    std::string why;
+                    const bool server_only = primary_text.find("<network") != std::string::npos &&
+                        parse_package(primary_text, package, why) && !package.networks.empty() && package.options.empty();
+                    if (!server_only) key = "apps/" + name;
+                }
+            }
+            add(key, path, suffix);
             if (keep_text && text.size() <= kPackTextCacheBytes - cached_bytes) {
                 cached_bytes += text.size();
                 out.back().text.swap(text);
                 out.back().text_cached = true;
-            }
-        }
-    }
-    // The USB drive's (FAT32 or NTFS), through the menu's mount of it; at
-    // launch their files are read from the drive through d2x.
-    for (const std::string& root : usb_volume_roots()) {
-        const std::string device = usb_path_device(root);
-        const std::string suffix = device == "usb:" ? " @ USB" : " @ " + device;
-        for (const char* folder : {"/riivolution", "/apps/riivolution"}) {
-            for (const std::string& name : usb_xml_names(device + folder)) {
-                if (out.size() >= limit) {
-                    limited = true;
-                    break;
-                }
-                add(name, device + folder + "/" + name, suffix);
             }
         }
     }
@@ -349,9 +371,10 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>& busy) {
     bool discover = NetworkPacksEnabled();
     std::vector<std::pair<std::string, std::uint16_t>> named;
     bool limited = false;
-    for (const char* folder : {kPackageDir, kPackageDir2}) {
-        for (const std::string& name : xml_names(folder, 256, limited)) {
-            const std::string text = read_text(std::string(folder) + "/" + name);
+    for (const std::string& folder : pack_folders(Settings(), usb_volume_roots())) {
+        const auto names = is_usb_path(folder) ? usb_xml_names(folder) : xml_names(folder, 256, limited);
+        for (const std::string& name : names) {
+            const std::string text = read_text(folder + "/" + name);
             if (text.find("<network") == std::string::npos) continue;
             Package package;
             std::string error;

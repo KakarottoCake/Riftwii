@@ -20,6 +20,13 @@ ids start with `rw-`; one can stand in for a GameBanana listing the Wii
 can't install (`replaces`, e.g. a rar). The RiftWii/mods README says how
 to add one.
 
+Packs copied by hand can use **Settings > Drives > Pack folder** to choose
+another XML folder on SD or USB. It is read before the usual folders; **Use
+default folders** clears that choice. The store still installs into
+`sd:/riivolution`, which RiftWii always reads. Choices, shared config files
+and saves stay on SD. The pack's own XML still decides where its files are,
+relative to the XML or to the top of its drive.
+
 ## The list
 
 `tools/mod_list.py build <out>` writes `<out>/mods.json` and

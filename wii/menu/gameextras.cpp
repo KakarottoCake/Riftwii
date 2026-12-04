@@ -481,14 +481,9 @@ std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& coun
     return gct;
 }
 
-// A pack by the name a launch file gives it: the file's name when it is in
-// sd:/riivolution (shorter, and a sector holds little), else its path.
+// Keep the path even in a default folder: a custom folder may contain a
+// pack with the same file name, and Reset must keep the one actually played.
 std::string pack_name_for_request(const std::string& path) {
-    constexpr const char* kFolder = "sd:/riivolution/";
-    const std::size_t folder = std::char_traits<char>::length(kFolder);
-    if (path.compare(0, folder, kFolder) == 0 && path.find('/', folder) == std::string::npos) {
-        return path.substr(folder);
-    }
     return path;
 }
 

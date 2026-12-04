@@ -1651,6 +1651,69 @@ void TestSettings() {
     EXPECT_EQ(keptNamesAgain.theme, keptNames.theme);
 }
 
+void TestPackFolders() {
+    LoaderSettings settings;
+    EXPECT_TRUE(settings.pack_folder.empty());
+    EXPECT_TRUE(pack_folders(settings) == std::vector<std::string>({"sd:/riivolution", "sd:/apps/riivolution"}));
+    settings.parse("pack_folder = usb:/mods/riivolution\n");
+    EXPECT_EQ(settings.pack_folder, "usb:/mods/riivolution");
+    EXPECT_EQ(settings.other.count("pack_folder"), 0u);
+    LoaderSettings again;
+    again.parse(settings.serialize());
+    EXPECT_EQ(again.pack_folder, settings.pack_folder);
+    EXPECT_TRUE(pack_folders(again, {"usb:/", "usb2:/"}) == std::vector<std::string>({
+        "usb:/mods/riivolution", "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution",
+        "usb:/apps/riivolution", "usb2:/riivolution", "usb2:/apps/riivolution"}));
+    EXPECT_TRUE(set_pack_folder(settings, "USB2:\\My Mods\\XML/"));
+    EXPECT_EQ(settings.pack_folder, "usb2:/My Mods/XML");
+    again.parse(settings.serialize());
+    EXPECT_EQ(again.pack_folder, settings.pack_folder);
+    EXPECT_TRUE(set_pack_folder(settings, "SD:/RIIVOLUTION/"));
+    EXPECT_TRUE(pack_folders(settings) == std::vector<std::string>({"sd:/RIIVOLUTION", "sd:/apps/riivolution"}));
+    EXPECT_TRUE(set_pack_folder(settings, "usb:/apps/riivolution"));
+    EXPECT_TRUE(pack_folders(settings, {"usb:/"}) == std::vector<std::string>({
+        "usb:/apps/riivolution", "sd:/riivolution", "sd:/apps/riivolution", "usb:/riivolution"}));
+    EXPECT_TRUE(settings_after_reset(settings).pack_folder == settings.pack_folder);
+
+    const std::vector<std::string> bad = {
+        "../mods", "/mods", "mods", "sd:mods", "sd:/", "usb:/", "ntfs:/mods", "usb0:/mods",
+        "usb999999:/mods", "sd:/mods/../other", "usb:/../../mods", "sd:/mods;usb:/other",
+        "sd:/mods\nonline = off", "sd:/mods\rbroken", "sd:/mods\tbad", "sd:/mods ",
+        "sd:/mods//xml", "sd:/./mods", "sd:/mods/.", "sd:/mods:other", std::string("sd:/a\0b", 7),
+        "sd:/" + std::string(197, 'x')
+    };
+    for (const std::string& path : bad) {
+        LoaderSettings rejected;
+        EXPECT_FALSE(set_pack_folder(rejected, path));
+        EXPECT_TRUE(rejected.pack_folder.empty());
+        // Saving a value supplied by code must be as safe as reading one.
+        rejected.pack_folder = path;
+        LoaderSettings reread;
+        reread.parse(rejected.serialize());
+        EXPECT_TRUE(reread.pack_folder.empty());
+        EXPECT_TRUE(reread.online);
+        // A single settings line cannot contain a line break; values on
+        // one line still go through the same path checks when parsed.
+        if (path.find_first_of("\n\r\t") == std::string::npos && path.back() != ' ') {
+            LoaderSettings parsed;
+            parsed.parse("pack_folder = " + path + "\n");
+            EXPECT_TRUE(parsed.pack_folder.empty());
+        }
+    }
+    settings.pack_folder = "sd:/kept";
+    settings.parse("pack_folder = usb:/../bad\n");
+    EXPECT_EQ(settings.pack_folder, "sd:/kept");
+    settings.parse("pack_folder = sd:/" + std::string(197, 'x') + "\n");
+    EXPECT_EQ(settings.pack_folder, "sd:/kept");
+    EXPECT_TRUE(set_pack_folder(settings, "sd:/" + std::string(196, 'x')));
+    EXPECT_EQ(settings.pack_folder.size(), 200u);
+    settings.parse("pack_folder =\n");
+    EXPECT_TRUE(settings.pack_folder.empty());
+    EXPECT_TRUE(set_pack_folder(settings, "sd:/My Mods/XML"));
+    settings.parse("pack_folder = \n");
+    EXPECT_TRUE(settings.pack_folder.empty());
+}
+
 void TestWfc() {
     WfcServer server = WfcServer::Off;
     EXPECT_TRUE(parse_wfc_server("wiilink", server));
@@ -3536,6 +3599,7 @@ int main() {
     TestVideoModes();
     TestKeepsPictureWidth();
     TestSettings();
+    TestPackFolders();
     TestSettingsSdGames();
     TestSettingsMusic();
     TestGameLanguage();

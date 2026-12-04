@@ -113,6 +113,9 @@ struct LoaderSettings {
     // A folder holding ';' or a line break cannot be named: saving leaves
     // it out.
     std::vector<std::string> game_folders;
+    // An extra folder of Riivolution XMLs, searched before the usual folders.
+    // Empty keeps the defaults; choices, config files and saves stay on SD.
+    std::string pack_folder;
     std::map<std::string, std::string> other;
 
     void parse(const std::string& text);
@@ -126,8 +129,8 @@ struct LoaderSettings {
 // What "Reset all settings" leaves: every setting back to how RiftWii
 // comes, except what the question promises to keep and what finding the
 // games depends on. Favorites are the player's own picks, not a setting;
-// game_folders say where the games are, and without them Home would
-// empty. Parental controls stay too: a reset from the menu must not be a
+// game_folders and pack_folder say where games and packs are, and without
+// them Home would empty. Parental controls stay too: a reset from the menu must not be a
 // way round them. Unknown keys (`other`) are reset with the rest. Games' own pages,
 // play history, order, profiles and mods live in files of their own that
 // a reset never touches.
@@ -278,6 +281,14 @@ enum class GameFolderAdd {
 // Adds a folder the menu's folder pick chose ("sd:/Wii Games",
 // "usb2:/iso/wii") to game_folders, for that drive only.
 GameFolderAdd add_game_folder(LoaderSettings& settings, const std::string& picked);
+
+// Set an absolute SD/USB pack folder (at most 200 bytes), normalizing its
+// slashes and drive name. Empty resets it. Invalid names leave it unchanged.
+bool set_pack_folder(LoaderSettings& settings, const std::string& picked);
+// The chosen folder first, then the SD defaults and each mounted USB drive's
+// defaults. Names that differ only by case or slashes are listed once.
+std::vector<std::string> pack_folders(const LoaderSettings& settings,
+                                      const std::vector<std::string>& usb_roots = {});
 
 // The video settings a launch uses: the game's own choices, where it has
 // them, over the global defaults. The mode is left for the Wii to turn

@@ -86,6 +86,21 @@ XML file decides where its folders must be. That's the same layout
 Riivolution uses, so packs you already have work as they are. (A USB
 drive works too: `usb:/riivolution`.)
 
+To keep the XML files elsewhere, open **Settings > Drives > Pack folder**,
+choose **Choose a folder**, open the folder on SD or USB, and press **Use
+this folder**. For example, `usb:/mods/riivolution`. RiftWii reads it first,
+then the usual `sd:/riivolution` and `sd:/apps/riivolution` folders and the
+USB drive's usual folders. **Use default folders** clears the extra folder.
+Packs are read again when you leave Settings.
+
+The XML still decides where the pack's files live: a relative `root` starts
+beside the XML, and an absolute `root` starts at the top of the same drive.
+Moving only the XML does not move those files. Saved choices stay in
+`sd:/riftwii/choices`, shared Riivolution settings in `sd:/riivolution/config`,
+and pack saves stay on SD. Choosing a pack folder does not move existing
+files or saves. USB packs need d2x and a FAT32 or NTFS drive with 512-byte
+sectors; RiftWii stops before launch if it cannot read the drive's files.
+
 ### Step 5: Start RiftWii
 
 1. Put the SD card (and the USB drive, if you use one) in the Wii.
