@@ -1838,9 +1838,10 @@ static void SetHomeMovable(GuiGameGrid& grid, const std::vector<HomeEntry>& entr
 // bottom: a shadow over what is above it, the accent's line with a lit
 // edge under it, faint lines across the body, a little darker lower down
 // (the Wii Menu's bottom panels).
+static constexpr int kBandShadowHeight = 5;
 static void DrawBand(int top)
 {
-	Menu_FillScreen(top - 5, 5, (GXColor){0, 0, 0, 14});
+	Menu_FillScreen(top - kBandShadowHeight, kBandShadowHeight, (GXColor){0, 0, 0, 14});
 	Menu_FillScreen(top - 2, 2, (GXColor){0, 0, 0, 18});
 	Menu_FillScreen(top, 1000, skin::kBar);
 	const auto darker = [](GXColor c, float k) {
@@ -1892,9 +1893,8 @@ private:
 
 class HomeBar : public GuiElement {
 public:
-	// Lifted by kLift so the round buttons (y 386) sit wholly inside the
-	// bar, under its line, instead of poking out over it.
-	static constexpr int kLift = 18;
+	// Lifted so the round buttons (y 386) sit wholly inside the bar.
+	static constexpr int kTop = 338;
 	void Draw() override {
 		f32 vx, vy, vw, vh;
 		Menu_VisibleArea(&vx, &vy, &vw, &vh);
@@ -1903,8 +1903,7 @@ public:
 		// bump) are mirrored out to the screen's; below it, down to the
 		// screen's bottom, its lowest kBody rows.
 		const skin::Tex& picture = skin::WideMenu() && skin::barWide.data ? skin::barWide : skin::bar;
-		const f32 top = 356 - kLift;
-		skin::DrawExtended(picture, 320.0f - picture.w / 2.0f, top, vx, top, vx + vw, vy + vh, kFlat, kBody);
+		skin::DrawExtended(picture, 320.0f - picture.w / 2.0f, kTop, vx, kTop, vx + vw, vy + vh, kFlat, kBody);
 	}
 private:
 	static constexpr int kFlat = 140;  // clear of the dip (53% of 640) and of a bump (288)
@@ -2643,7 +2642,7 @@ static ChannelChoice ShowChannel(int& index, int count, const std::string& first
 			f32 vx, vy, vw, vh;
 			Menu_VisibleArea(&vx, &vy, &vw, &vh);
 			const transition::Kind turn = dir > 0 ? transition::Kind::PageForward : transition::Kind::PageBack;
-			const transition::Rect area{vx, vy, vw, kChannelBarTop - vy};
+			const transition::Rect area{vx, vy, vw, kChannelBarTop - kBandShadowHeight - vy};
 			// A banner not on the card yet is read from the game's image,
 			// seconds on USB or RVZ: the GUI keeps running meanwhile (the
 			// pointer moving, this banner held), and the page turns once
@@ -3143,6 +3142,8 @@ private:
 
 class HomeGameGrid : public GuiGameGrid {
 public:
+	HomeGameGrid() : GuiGameGrid(HomeBar::kTop) {}
+
 	void Update(GuiTrigger* input) override
 	{
 		// The empty state replaces the grid, including its disc tile.

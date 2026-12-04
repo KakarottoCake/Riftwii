@@ -183,11 +183,33 @@ void Pose(const Running& r, Affine& live, Affine& old, float& oldAlpha, float& b
     }
 }
 
+bool ScissorPagePicture(const Rect& band) {
+    float pixelsX, pixelsY;
+    Menu_GlyphPixels(&pixelsX, &pixelsY);
+    const float screenLeft = Menu_ScreenToMenuX(0);
+    const float screenTop = Menu_ScreenToMenuY(0);
+    // FrameEnd has reset the camera. Round both edges inward in EFB
+    // pixels: a partial row at the bottom may already contain the bar.
+    const auto left = static_cast<int>(std::ceil((band.x - screenLeft) * pixelsX));
+    const auto top = static_cast<int>(std::ceil((band.y - screenTop) * pixelsY));
+    const auto right = static_cast<int>(std::floor((band.x + band.w - screenLeft) * pixelsX));
+    const auto bottom = static_cast<int>(std::floor((band.y + band.h - screenTop) * pixelsY));
+    const int x0 = std::max(0, left);
+    const int y0 = std::max(0, top);
+    const int x1 = std::min(g_w, right);
+    const int y1 = std::min(g_h, bottom);
+    if (x1 <= x0 || y1 <= y0) return false;
+    GX_SetScissor(x0, y0, x1 - x0, y1 - y0);
+    return true;
+}
+
 // The kept picture, through `a` (menu units) and at `alpha`, over the
 // frame: drawn in the EFB's pixels.
 void DrawPicture(int index, const Affine& a, float alpha, const Rect* clip = nullptr) {
     const u8 al = static_cast<u8>(std::lround(Clamp01(alpha) * 255));
     if (al == 0 || !g_pic[index]) return;
+    if (clip && !ScissorPagePicture(*clip)) return;
+    if (!clip) GX_SetScissor(0, 0, static_cast<u32>(g_w), static_cast<u32>(g_h));
     DrawTrace trace("the old screen's picture");
     GxTraceTexture(g_pic[index], g_w, g_h, GX_TF_RGBA8);
     // The frame's corners in menu units, then where `a` puts them, as
@@ -215,13 +237,14 @@ void DrawPicture(int index, const Affine& a, float alpha, const Rect* clip = nul
     GXTexObj tex;
     GX_InitTexObj(&tex, g_pic[index], static_cast<u16>(g_w), static_cast<u16>(g_h), GX_TF_RGBA8, GX_CLAMP, GX_CLAMP,
                   GX_FALSE);
-    GX_InitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
+    // A page only moves sideways. Point sampling keeps its last row from
+    // blending with the first excluded row in the full-screen texture.
+    const u8 filter = clip ? GX_NEAR : GX_LINEAR;
+    GX_InitTexObjLOD(&tex, filter, filter, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
     GX_LoadTexObj(&tex, GX_TEXMAP0);
     GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
     GX_SetVtxDesc(GX_VA_TEX0, GX_DIRECT);
     GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
-    if (clip) Menu_Scissor(clip->x, clip->y, clip->w, clip->h);
-    else GX_SetScissor(0, 0, static_cast<u32>(g_w), static_cast<u32>(g_h));
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
     GX_Position3f32(x0, y0, 0);
     GX_Color4u8(255, 255, 255, al);

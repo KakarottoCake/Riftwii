@@ -79,7 +79,7 @@ class GuiGameGrid : public GuiElement {
 public:
     static constexpr int kPerPage = 12;
 
-    GuiGameGrid();
+    explicit GuiGameGrid(int homeBarTop);
     ~GuiGameGrid() override;
     void SetItems(const std::vector<GridItem>* items);  // must outlive the grid
     // Covers (6x2) or names (4x3).
@@ -190,6 +190,8 @@ public:
     void Update(GuiTrigger* t) override;
 
 private:
+    const int homeBarTop;
+
     struct Slot {
         GuiText* lines[3];
         GuiText* id;
