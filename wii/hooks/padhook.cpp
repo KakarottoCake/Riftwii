@@ -3875,11 +3875,13 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     // choice keeps the HOME Menu by the controller all the same, as a Classic
     // Controller's HOME opens the game's HOME Menu through its stand-in
     // (and its Wii Remote is hidden only with it, pad_classic_hidden), with
-    // the combo's hold never reached, so GameCube controllers open nothing
-    // (CodeRabbit). The way back's hooks aren't in then (find_way_back).
+    // no combo at all, so GameCube controllers open nothing (CodeRabbit;
+    // rthome.h's RTHOME_NO_COMBO, which that build checks before any hold
+    // time). The way back's hooks aren't in then (find_way_back).
     const bool home_for_classic = home && hook.home_combo_off && hook.standin_gamecube;
     ctx->home_on = home && (!hook.home_combo_off || home_for_classic) ? 1u : 0u;
-    if (home_for_classic) ctx->home.hold = 0xFFFFFFFFu;
+    constexpr std::uint32_t kHomeNoCombo = 0xFFFFFFFFu;  // RTHOME_NO_COMBO
+    if (home_for_classic) ctx->home.hold = kHomeNoCombo;
     // The 2007 C++ HOME Menu: HBMCalc's own answer is the button.
     ctx->home_calc_selects = home && hook.hbm_calc_selects ? 1u : 0u;
     DCFlushRange(ctx, context_bytes(kind));
@@ -3887,17 +3889,20 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     if (ctx->gcwii != 0 && hook.standin_gamecube) {
         const auto* state = reinterpret_cast<const rtgcwii*>(ctx->gcwii);
         const bool read = state->classic_wpad_read != 0 || state->classic_kpad != 0;
-        if (state->classic_set_format == 0)
+        if (state->classic_set_format == 0) {
             logf("GameCube adapter: Classic Controllers don't play as GameCube controllers in this game (WPAD's "
                  "hooks didn't all go in): they stay the game's own\n");
-        else
-        logf("GameCube adapter: Classic Controllers are GameCube controllers in this game (each plays in the "
-             "first free port, kept for the session, where no GameCube controller is; %s%s; state at 0x%08x)\n",
-             ctx->home_on && read ? "the game doesn't see their Wii Remotes, and a Classic Controller's HOME opens the HOME Menu"
-                                  : "the game sees their Wii Remotes with nothing attached, whose own HOME opens the HOME Menu",
-             read ? (state->classic_wpad_read != 0 ? ", read through WPADRead" : ", read through the KPAD read")
-                  : ", read from the game's own KPAD reads only (no WPADRead found, and this KPAD's read can't be used)",
-             ctx->gcwii);
+        } else {
+            logf("GameCube adapter: Classic Controllers are GameCube controllers in this game (each plays in the "
+                 "first free port, kept for the session, where no GameCube controller is; %s%s; state at 0x%08x)\n",
+                 ctx->home_on && read
+                     ? "the game doesn't see their Wii Remotes, and a Classic Controller's HOME opens the HOME Menu"
+                     : "the game sees their Wii Remotes with nothing attached, whose own HOME opens the HOME Menu",
+                 read ? (state->classic_wpad_read != 0 ? ", read through WPADRead" : ", read through the KPAD read")
+                      : ", read from the game's own KPAD reads only (no WPADRead found, and this KPAD's read can't be "
+                        "used)",
+                 ctx->gcwii);
+        }
     } else if (ctx->gcwii != 0) {
         logf("GameCube adapter: GameCube controllers are %s in this game (port 1 plays as Wii Remote 1 and so on; "
              "state at 0x%08x)%s\n",

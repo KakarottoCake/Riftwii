@@ -125,6 +125,11 @@ void rthome_pads_own(struct rthome* h, const uint8_t* status, uint32_t now, uint
 #endif
 
 #ifdef RT_PAD_FORM_GAMECUBE
+/* `hold` for no combo at all: the GameCube controller choice with Leaving a
+ * game set to HOME only, where only a Classic Controller's HOME opens the
+ * HOME Menu (rthome_ask). */
+#define RTHOME_NO_COMBO 0xFFFFFFFFu
+
 /* The GameCube controller choice (#658): a Classic Controller's own HOME
  * asks for the HOME Menu at once, on `channel`, the one its Wii Remote is
  * on (which the game is shown empty, so the stand-in is its only
