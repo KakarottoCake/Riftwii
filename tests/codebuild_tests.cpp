@@ -749,6 +749,10 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x84000010, 0x809FFFFF})).size(), 1u);  // two bytes
     EXPECT_EQ(into(gct({0x84210000, 0x00A00000})).size(), 1u);  // past the base, 0x80000000
     EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x84210000, 0x00A00000})).size(), 0u);
+    // The handler's sum is 32 bits: 0x90000000 plus 0xF0A00000 wraps round
+    // to 0x80A00000, for an 84 and an 8A alike.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x84210000, 0xF0A00000})).size(), 1u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x8A00100F, 0xF0A00000})).size(), 1u);
     // Unaffected by a base the list can't tell, when it has no Y.
     EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0x84200000, 0x80A00000})).size(), 1u);
     // A copy to the base (M = 0xF): 8A to the value past it, 8C to the
