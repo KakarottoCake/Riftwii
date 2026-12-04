@@ -836,11 +836,14 @@ bool reaches_slot_b(const std::vector<std::uint8_t>& gct, std::size_t first, std
 // (Gecko's code type list); false for any other.
 bool lines_after(std::uint32_t type, std::uint32_t value, std::size_t& extra) {
     extra = 0;
-    // Below 0x40, bit 0x10 makes a code work through the pointer instead
-    // of the base address (Gecko's po codes: 14 a word write, 16 a string,
-    // 30 to 3E conditions): the same size as the code without it. Brawl
-    // builds have many, often before the USBGecko.asm hook.
-    if (type < 0x40) type &= ~0x10u;
+    // Bit 0x10 makes a code work through the pointer instead of the base
+    // address (Gecko's po codes: 14 a word write, 16 a string, 30 to 3E
+    // conditions, 94 a Gecko register stored, D2 instructions put in, DE a
+    // range check): the same size as the code without it. Brawl builds
+    // have many, often before the USBGecko.asm hook, and Brawl's own cheats
+    // use 9x and Dx ones. On 70 to 7E it changes nothing (the handler runs
+    // them as 60 to 6E). Not on the ends (E0 up), where it picks the F types.
+    if (type < 0xE0) type &= ~0x10u;
     if (type == 0x06) {
         // A string of `value` bytes, rounded up without overflowing a
         // 32-bit size (a count of 0xFFFFFFFF wrapped to 0 on the Wii).
@@ -851,20 +854,23 @@ bool lines_after(std::uint32_t type, std::uint32_t value, std::size_t& extra) {
         extra = 1;  // a serial write's second line
         return true;
     }
-    if (type == 0xC0 || type == 0xC2) {
-        extra = value;  // instructions
+    if (type == 0xC0 || type == 0xC2 || type == 0xC4) {
+        // Instructions. The handler puts a C4's in as a C2's
+        // (codehandleronly.s, _hook_addresscheck: subs 1 and 2 go to _hook1).
+        extra = value;
         return true;
     }
     // One line each: writes (00 to 04), conditions (20 to 2E), base and
     // pointer codes (40 to 5E), repeats, gotos and gosubs (60 to 6E),
     // Gecko registers and memory copies (80 to 8E), register conditions
-    // (A0 to AE), branches and switches (C6, CC, CE) and the ends (E0, E2).
+    // (A0 to AE), a branch (C6), range checks (C8, CA, CE), the on/off
+    // switch (CC) and the ends (E0, E2).
     if (type <= 0x04) return true;
     if (type >= 0x20 && type <= 0x2E) return true;
     if (type >= 0x40 && type <= 0x6E) return true;
     if (type >= 0x80 && type <= 0x8E) return true;
     if (type >= 0xA0 && type <= 0xAE) return true;
-    if (type == 0xC6 || type == 0xCC || type == 0xCE || type == 0xE0 || type == 0xE2) return true;
+    if ((type >= 0xC6 && type <= 0xCE) || type == 0xE0 || type == 0xE2) return true;
     return false;
 }
 
@@ -917,8 +923,11 @@ std::size_t walk_listed_codes(const ListView& gct, CodeVisit visit, void* contex
     while (at < end) {
         const std::uint32_t first = get32(gct, at);
         const std::uint32_t value = get32(gct, at + 4);
-        // Without the bit that adds 0x01000000 to the address.
-        const std::uint32_t type = gct[at] & 0xFEu;
+        // Without the bit that adds 0x01000000 to the address. 70 to 7E
+        // are 60 to 6E (the handler ignores the pointer bit there), so the
+        // jumps reach every visitor as one type.
+        std::uint32_t type = gct[at] & 0xFEu;
+        if (type >= 0x70 && type <= 0x7E) type -= 0x10u;
         std::size_t extra = 0;
         const std::size_t lines_left = (end - at) / 8 - 1;
         if (type == 0xF2 || type == 0xF4) {
@@ -1120,7 +1129,9 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
             stopped(at, type);
             break;
         }
-        const bool runs_instructions = type == 0xC0 || type == 0xC2;
+        // C0, C2 and C4, and the same through the pointer (D0, D2, D4).
+        const std::uint32_t without_pointer = type & ~0x10u;
+        const bool runs_instructions = without_pointer >= 0xC0 && without_pointer <= 0xC4;
         if (runs_instructions && extra != 0 && extra <= kGotoMaxLines && reaches_slot_b(gct, at + 8, extra * 2)) {
             // 66 2 0 NNNN: goto, always, NNNN lines forward: over the
             // instructions, so a C2's branch is never written either.
@@ -1131,8 +1142,9 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
             gct[at + 3] = static_cast<std::uint8_t>(goto_line);
             for (std::size_t i = 4; i < 8; ++i) gct[at + i] = 0;
             SlotBCode code;
-            // A C0 code runs where it is, so it has no address of its own.
-            code.address = type == 0xC0 ? 0u : 0x80000000u | (first & 0x01FFFFFFu);
+            // A C0 code runs where it is, so it has no address of its own,
+            // and a D code's is past the pointer, which the list can't tell.
+            code.address = (type == 0xC0 || type >= 0xD0) ? 0u : 0x80000000u | (first & 0x01FFFFFFu);
             code.lines = static_cast<std::uint32_t>(extra);
             switched_off.push_back(code);
         }
@@ -1222,8 +1234,8 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             bytes = (value >> 16) + 1u;  // a byte, (value >> 16) + 1 times
         } else if (type == 0x02) {
             bytes = 2u * ((value >> 16) + 1u);  // a halfword, (value >> 16) + 1 times
-        } else if (type == 0x04 || type == 0xC2 || type == 0xC6 || type == 0xF2) {
-            // A word, a C2's (or F2's) branch to its instructions or a C6 branch.
+        } else if (type == 0x04 || type == 0xC2 || type == 0xC4 || type == 0xC6 || type == 0xF2) {
+            // A word, a C2's (or C4's or F2's) branch to its instructions or a C6 branch.
             bytes = 4;
             word = true;
         } else if (type == 0x06) {
@@ -1237,10 +1249,11 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             bytes = 1u << std::min<std::uint32_t>(second >> 28, 2);
             stores = ((second >> 16) & 0xFFFu) + 1u;
             stride = second & 0xFFFFu;
-        } else if (type == 0x84) {
+        } else if (type == 0x84 || (type == 0x94 && (first & 0x00010000u) == 0)) {
             // A Gecko register stored ZZZ + 1 times in a row, a byte,
             // halfword or word each (U), at the value's address, or the
             // value past the base with Y (codehandleronly.s, _op12/_store).
+            // A 94 is the same past the pointer; without Y it uses none.
             const std::uint64_t size = 1u << std::min<std::uint32_t>((first >> 20) & 3u, 2);
             bytes = size * (((first >> 4) & 0xFFFu) + 1u);
             offset = value;
@@ -1251,20 +1264,24 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             // (codehandleronly.s, _p2; it adds the base whatever Y says).
             bytes = 4;
             offset = value;
-        } else if ((type == 0x8A || type == 0x8C) && (first & 0xFu) == 0xFu) {
+        } else if ((type == 0x8A || type == 0x8C || type == 0x8E) && (first & 0xFu) == 0xFu) {
             // A copy of YYYY bytes to the base (8C) or the value past it
             // (8A): M = 0xF means the base, not a register (_op56, _load_NM).
+            // The handler runs an 8E as an 8C (only sub type 5 adds the
+            // value to where it copies to).
             bytes = (first >> 8) & 0xFFFFu;
             offset = type == 0x8A ? value : 0;
         } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || family == 0x44 || family == 0x4C ||
-                   type == 0x8A || type == 0x8C || type == 0xF4 ||
-                   ((type == 0x86 || type == 0x88) && (first & 0x00010000u) != 0)) {
-            // Through the pointer (po writes and F4's branch), its own instructions (C0),
-            // storing the base or pointer past a register (44, 4C with Z) or
-            // the pointer (54, 5C), a copy to an address a register holds (8A, 8C), or
-            // a register operation whose first value is the memory a
-            // register points at (86 or 88 with its lowest Y bit: the
-            // result goes back there).
+                   (type >= 0x8A && type <= 0x8E) || type == 0x94 || (type >= 0x9A && type <= 0x9E) ||
+                   (type >= 0xD0 && type <= 0xD6) || type == 0xF4 ||
+                   (((type & ~0x10u) == 0x86 || (type & ~0x10u) == 0x88) && (first & 0x00010000u) != 0)) {
+            // Through the pointer (po writes, 94 with Y, F4's branch and the
+            // D codes), its own instructions (C0, D0), storing the base or
+            // pointer past a register (44, 4C with Z) or the pointer (54,
+            // 5C), a copy to an address a register holds or past the
+            // pointer (8A to 8E, 9A to 9E), or a register operation whose
+            // first value is the memory a register points at (86, 88, 96 or
+            // 98 with its lowest Y bit: the result goes back there).
             writes_elsewhere = true;
         }
         std::uint32_t to = 0;
@@ -1280,19 +1297,21 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             change_base(change, to, jumps_seen || in_revisits);
         } else if (change != BaseChange::None) {
             change_base(change, to, open_conditions != 0 || else_off || jumps_seen || in_revisits);
-        } else if ((type >= 0x20 && type <= 0x3E) || (type >= 0xA0 && type <= 0xAE) || type == 0xCE) {
+        } else if ((type >= 0x20 && type <= 0x3E) || (type >= 0xA0 && type <= 0xBE) ||
+                   ((type & ~0x10u) >= 0xC8 && (type & ~0x10u) <= 0xCE && (type & ~0x10u) != 0xCC)) {
             // A condition (on the base or the pointer, the Gecko registers
-            // or an address range). With its address's lowest bit set it
-            // ends the one before it first.
+            // or an address range: C8, CA and CE, and D8, DA and DE on the
+            // pointer). With its address's lowest bit set it ends the one
+            // before it first.
             if ((first & 1u) != 0 && open_conditions != 0) --open_conditions;
             ++open_conditions;
         } else if (type == 0xF6) {
             // A search: the codes after it run only if it finds its lines,
             // up to the E2 or E0 that closes it as it would a condition.
             ++open_conditions;
-        } else if (type == 0xCC) {
-            // An on/off switch: it may turn the codes after it off until
-            // an E0, as an else does (codehandleronly.s, _onoff).
+        } else if ((type & ~0x10u) == 0xCC) {
+            // An on/off switch (CC, or DC): it may turn the codes after it
+            // off until an E0, as an else does (codehandleronly.s, _onoff).
             else_off = true;
         } else if (type >= 0x60 && type <= 0x6E) {
             jumps_seen = true;

@@ -392,6 +392,19 @@ void test_slot_b_codes() {
     list = list_of({string_write, condition, rex_log_high, end_if}, {4, 2, log_words, 2});
     EXPECT_EQ(switch_off_slot_b_codes(list).size(), 1u);
     EXPECT_EQ(get(list, 8 + 6 * 4), 0x66200004u);
+    // Put in through the pointer (D2) or as a C4, which the handler runs
+    // as a C2, it is found as well; a D code's address is past the
+    // pointer, so none is given.
+    for (const std::uint32_t form : {0xD23F5590u, 0xC43F5590u}) {
+        std::uint32_t rex_log_form[sizeof(rex_log) / 4];
+        std::copy(std::begin(rex_log), std::end(rex_log), rex_log_form);
+        rex_log_form[0] = form;
+        list = list_of({rex_log_form}, {log_words});
+        off = switch_off_slot_b_codes(list);
+        EXPECT_EQ(off.size(), 1u);
+        if (off.size() == 1) EXPECT_EQ(off[0].address, form == 0xD23F5590u ? 0u : 0x803F5590u);
+        EXPECT_EQ(get(list, 8), 0x66200004u);
+    }
 
     // Pointer codes (bit 0x10: a 14 word write, a 16 string write, a 30
     // condition and its end) before the hook are sized like their base
@@ -766,6 +779,44 @@ void test_codes_writing_into() {
     EXPECT_EQ(into(gct({0x8A00100F, 0x009FFF00})).size(), 0u);  // 16 bytes, below
     EXPECT_EQ(into(gct({0x42000000, 0x80A00000, 0x8C00100F, 0x00000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 0u);
+    // An 8E is run as an 8C (codehandleronly.s, _op56): YYYY bytes to the
+    // base with M = 0xF, which lands in a range at 0x80000000; to a
+    // register's address it can't be told.
+    EXPECT_EQ(codes_writing_into(gct({0x8E00100F, 0x00000000}), 0x80000000u, 0x80000010u, &scan).size(), 1u);
+    EXPECT_EQ(into(gct({0x8E001001, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    // A 94 stores a Gecko register as an 84 does: at the value's own
+    // address without Y, past the pointer (unknown) with it.
+    EXPECT_EQ(into(gct({0x94200000, 0x80A00000})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x94210000, 0x00A00000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    // Brawl's own cheats use the pointer's forms of instructions put in
+    // (D2), range checks (DE), Gecko registers (90 to 9E) and register
+    // conditions (B0 up): sized as the codes without the pointer bit, so
+    // the walk goes on past them, their writes unknown. A C4 is put in as
+    // a C2 is.
+    found = into(gct({0xD2001000, 0x00000001, 0x60000000, 0x00000000,  // line 1: D2, one line after
+                      0xDE000000, 0x80008180, 0x92210001, 0x00000010,  // lines 3, 4: DE, a 92 load
+                      0x96010001, 0x00000001, 0x9A00100F, 0x00000000,  // lines 5, 6: [r1] changed, a copy past po
+                      0xB0000000, 0x00000000, 0xE0000000, 0x80008000,  // lines 7, 8: B0, the end
+                      0xC4A00000, 0x00000001, 0x60000000, 0x00000000,  // line 9: a C4 into the range
+                      0x04A00010, 0x00000001}));                       // line 11
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.unknown, 3u);  // D2, 96, 9A
+    EXPECT_EQ(found.size(), 2u);
+    if (found.size() == 2) {
+        EXPECT_EQ(found[0].line, 9u);
+        EXPECT_EQ(found[0].lines, 1u);
+        EXPECT_EQ(found[1].line, 11u);
+    }
+    // 70 to 7E run as 60 to 6E: a 76 goto may skip the 42 as a 66 would,
+    // so 0x80000000 stays possible. A C8 range check is a condition and a
+    // DC an on/off switch, as a CE and a CC are.
+    EXPECT_EQ(into(gct({0x76000001, 0x00000000, 0x42000000, 0x90000000, 0x04A00000, 0xDEADBEEF})).size(), 1u);
+    EXPECT_EQ(into(gct({0xC8000000, 0x80008100, 0x42000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0xDC000000, 0x00000003, 0x42000000, 0x90000000, 0xE0000000, 0x00000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
     // Checked instructions (F2 on the base address, F4 through the pointer)
     // and a search (F6) are sized, so the walk goes on past them: F2's
     // branch is placed as a C2's, F4's can't be, and the codes after an F6
@@ -946,10 +997,10 @@ void test_codes_writing_into() {
 
     // A type it can't size stops the walk, saying where; what came before
     // is still found.
-    EXPECT_EQ(into(gct({0x04A00000, 0x00000001, 0x70000000, 0x00000000, 0x04A00004, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x04A00000, 0x00000001, 0xE4000000, 0x00000000, 0x04A00004, 0x00000001})).size(), 1u);
     EXPECT_FALSE(scan.complete);
     EXPECT_EQ(scan.stopped_line, 2u);
-    EXPECT_EQ(scan.stopped_type, 0x70u);
+    EXPECT_EQ(scan.stopped_type, 0xE4u);
     // A string running past the list's end stops it too.
     EXPECT_EQ(into(gct({0x06A00000, 0x00000100, 0x11223344, 0x55667788})).size(), 0u);
     EXPECT_FALSE(scan.complete);
