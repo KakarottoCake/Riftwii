@@ -2043,7 +2043,8 @@ static void gc_leave(struct gc_rt_context* ctx) {
 #define GC_CARD_QUIET_TICKS 30375000u  /* half a second of the timebase */
 #define GC_LEAVE_PAD GC_PORTS_LEAVE_BUTTONS  /* Start, L, R, Z */
 /* Since when the memory card has had no access (leave_card_quiet), noted
- * while something waits for it to be quiet. */
+ * while something waits for it to be quiet. Elapsed checks mask off the
+ * low-bit marker so an even tick cannot look like a wrapped timer. */
 static void gc_card_note(struct gc_rt_context* ctx, uint32_t now) {
     const struct gc_card* card = (const struct gc_card*)(uintptr_t)ctx->card;
     if (card == 0) return;
@@ -2053,7 +2054,7 @@ static void gc_card_note(struct gc_rt_context* ctx, uint32_t now) {
     }
 }
 static int gc_card_quiet(const struct gc_rt_context* ctx, uint32_t now) {
-    return ctx->card == 0 || now - ctx->leave_card_quiet >= GC_CARD_QUIET_TICKS;
+    return ctx->card == 0 || now - (ctx->leave_card_quiet & ~1u) >= GC_CARD_QUIET_TICKS;
 }
 static void gc_leave_check(struct gc_rt_context* ctx, const uint8_t* status) {
     uint32_t now;
@@ -2071,7 +2072,7 @@ static void gc_leave_check(struct gc_rt_context* ctx, const uint8_t* status) {
         ctx->leave_since = now | 1u;
         return;
     }
-    if (now - ctx->leave_since < ctx->leave_hold || (ctx->storage_busy && ctx->io_pending == 0)) return;
+    if (now - (ctx->leave_since & ~1u) < ctx->leave_hold || (ctx->storage_busy && ctx->io_pending == 0)) return;
     if (!gc_card_quiet(ctx, now)) return;
     gc_leave(ctx);
     ctx->leave_since = 0;
@@ -2129,14 +2130,13 @@ static void gc_reset_check(struct gc_rt_context* ctx, uint32_t n) {
     if (pressed) {
         if (ctx->reset_down_since == 0) ctx->reset_down_since = now | 1u;
     } else if (ctx->reset_down_since != 0) {
-        const uint32_t held = now - ctx->reset_down_since;
+        const uint32_t held = now - (ctx->reset_down_since & ~1u);
         ctx->reset_down_since = 0;
         if (held >= GC_RESET_DEBOUNCE_TICKS) {
             ctx->reset_presses++;
             ctx->reset_request_at = now | 1u;
             ctx->reset_asked_before = ctx->resets_asked;
-            /* Waited for from the next read on: `now | 1` can be a tick
-             * past `now`, and the difference would wrap. */
+            /* Start waiting at the next pad read. */
             return;
         }
     }
@@ -2146,7 +2146,7 @@ static void gc_reset_check(struct gc_rt_context* ctx, uint32_t n) {
         return;
     }
     gc_card_note(ctx, now);
-    if (now - ctx->reset_request_at < GC_RESET_GRACE_TICKS) return;
+    if (now - (ctx->reset_request_at & ~1u) < GC_RESET_GRACE_TICKS) return;
     /* From the game's thread only: a pad read in an interrupt handler (some
      * games read the pads at the retrace) waits for the next one. */
     __asm__ volatile("mfmsr %0" : "=r"(msr));
@@ -3406,12 +3406,25 @@ static void gc_crash_screen(const struct gc_rt_context* ctx, uint32_t os_context
 #define GC_SI_C0INBUFH 0xCD006404u
 /* A down now: port 1's SI word with no error (ERRSTAT, bit 31), a Wii
  * Remote's A or HOME, or a Classic Controller's a or HOME (its sixth
- * byte's 0x10 and its fifth's 0x08, active low). A GameCube controller has
- * no HOME. */
+ * byte's 0x10 and its fifth's 0x08, active low), or a Pro Controller's A
+ * or HOME. A GameCube controller has no HOME. */
 static int gc_crash_a_down(struct gc_rt_context* ctx) {
     uint32_t i;
     const uint32_t si = gc_read32(GC_SI_C0INBUFH);
     if (!(si & 0x80000000u) && (si & 0x01000000u)) return 1;
+    if (ctx->gcad) {
+        struct gc_gcad* ad = (struct gc_gcad*)(uintptr_t)ctx->gcad;
+        gcad_pad pads[GCAD_PORTS];
+        uint32_t now, present;
+        /* The adapter uses polled IPC, as Bluetooth does below, so no
+         * game interrupt handler is needed to receive fresh buttons. */
+        gc_gcad_poll(ctx, ad);
+        __asm__ volatile("mftb %0" : "=r"(now));
+        present = gcad_read_ports(&ad->g, 0, pads, now);
+        for (i = 0; i < GCAD_PORTS; ++i) {
+            if ((present & (1u << i)) && (pads[i].buttons & GC_PAD_A)) return 1;
+        }
+    }
     if (ctx->bt) {
         struct gc_bt* bt = (struct gc_bt*)(uintptr_t)ctx->bt;
         gc_bt_poll(ctx, bt);
@@ -3419,6 +3432,12 @@ static int gc_crash_a_down(struct gc_rt_context* ctx) {
             const struct gc_bt_remote* r = &bt->remotes[i];
             if (!r->used || !r->ready) continue;
             /* A or HOME (0x08, 0x80); the Classic Controller's a or HOME. */
+            /* A Pro Controller's buttons are in its own bytes; its core
+             * button bytes carry nothing of its own (gc_bt_home_held). */
+            if (r->ext_kind == GC_BT_EXT_PRO && r->ext_step == 4) {
+                if (gc_pro_a_held(r->ext) || gc_pro_home_held(r->ext)) return 1;
+                continue;
+            }
             if (r->core[1] & 0x88u) return 1;
             if (r->ext_kind == GC_BT_EXT_CLASSIC && r->ext_step == 4 && (!(r->ext[5] & 0x10u) || !(r->ext[4] & 0x08u)))
                 return 1;
