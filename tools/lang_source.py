@@ -1414,11 +1414,6 @@ T = {
         "Não há temas em sd:/riftwii/themes. A pasta themes do zip tem um para copiar para lá.",
         "Nessun tema in sd:/riftwii/themes. La cartella themes dello zip ne ha uno da copiare lì."),
     "Restart the menu?": ("¿Reiniciar el menú?", "メニューを再起動しますか？", "Reiniciar o menu?", "Riavviare il menu?"),
-    "RiftWii's menu restarts to show {1}. Your games and settings stay as they are.": (
-        "El menú de RiftWii se reinicia para mostrar {1}. Tus juegos y ajustes se quedan como están.",
-        "{1}を表示するためにRiftWiiのメニューを再起動します。ゲームと設定はそのままです。",
-        "O menu do RiftWii reinicia para mostrar {1}. Seus jogos e configurações continuam como estão.",
-        "Il menu di RiftWii si riavvia per mostrare {1}. I tuoi giochi e le impostazioni restano come sono."),
     "Restart": ("Reiniciar", "再起動", "Reiniciar", "Riavvia"),
     "Theme: {1}": ("Tema: {1}", "テーマ: {1}", "Tema: {1}", "Tema: {1}"),
     "Clock": ("Reloj", "時計", "Relógio", "Orologio"),
@@ -1433,10 +1428,6 @@ T = {
         "メニューの文字のフォントです。RiftWii独自のものか、このWiiから読み込むWiiメニューのものを使います。",
         "As letras em que o menu é escrito: as do RiftWii, ou as do Menu do Wii, lidas deste Wii.",
         "Le lettere con cui è scritto il menu: quelle di RiftWii, o quelle del Menu Wii, lette da questa Wii."),
-    "the Wii Menu's font": ("la fuente del Menú de Wii", "Wiiメニューのフォント", "a fonte do Menu do Wii",
-                            "il carattere del Menu Wii"),
-    "RiftWii's font": ("la fuente de RiftWii", "RiftWiiのフォント", "a fonte do RiftWii", "il carattere di RiftWii"),
-    "Menu font: {1}": ("Fuente del menú: {1}", "メニューのフォント: {1}", "Fonte do menu: {1}", "Carattere del menu: {1}"),
     "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed.": (
         "RiftWii se detuvo al leer la fuente del Menú de Wii la última vez, así que usa la suya. Envía un informe de problemas para que se pueda arreglar.",
         "前回、Wiiメニューのフォントを読み込んでいる間にRiftWiiが止まったため、RiftWiiのフォントを使います。直せるように、問題レポートを送ってください。",
@@ -2134,11 +2125,6 @@ T = {
         "settings.txtがテスト用にRiftWiiの一部をオフにしています (debug_off = {1})。RiftWiiの開発者に残すよう言われていなければ外してください。",
         "O settings.txt desliga partes do RiftWii para testes (debug_off = {1}). Tire-as, a não ser que os desenvolvedores do RiftWii tenham pedido para mantê-las.",
         "settings.txt spegne parti di RiftWii per i test (debug_off = {1}). Toglile, a meno che gli sviluppatori di RiftWii non ti abbiano chiesto di tenerle."),
-    "{1} and the new font": (
-        "{1} y la nueva fuente",
-        "{1}と新しいフォント",
-        "{1} e a nova fonte",
-        "{1} e il nuovo carattere"),
     "{1}: {2} ({3} digits)": (
         "{1}: {2} ({3} dígitos)",
         "{1}: {2} ({3}桁)",
@@ -3427,8 +3413,6 @@ KO = {
         "sd:/riftwii/themes 경로에 테마가 없습니다. 압축 파일 내의 themes 폴더에 해당 경로로 복사할 수 있는 테마가 하나 들어 있습니다.",
     "Restart the menu?":
         "메뉴를 다시 시작할까요?",
-    "RiftWii's menu restarts to show {1}. Your games and settings stay as they are.":
-        "RiftWii 메뉴가 재시작되어 {1}을(를) 표시합니다. 게임과 설정은 그대로 유지됩니다.",
     "Restart":
         "재시작",
     "Theme: {1}":
@@ -3447,12 +3431,6 @@ KO = {
         "사진 추가:",
     "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii.":
         "메뉴에 사용된 글꼴: RiftWii 자체 글꼴, 또는 해당 Wii의 Wii 메뉴 글꼴입니다.",
-    "the Wii Menu's font":
-        "Wii 메뉴 글꼴",
-    "RiftWii's font":
-        "RiftWii 글꼴",
-    "Menu font: {1}":
-        "메뉴 글꼴: {1}",
     "The Wii Menu's font could not be read, so RiftWii's is used.":
         "Wii 메뉴의 글꼴을 읽을 수 없어 RiftWii의 글꼴이 사용되었습니다.",
     "Files from a Mac on the SD card":
@@ -4082,8 +4060,6 @@ KO = {
         "Wii 리모컨 진동",
     "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them.":
         "settings.txt가 테스트용으로 RiftWii의 일부 기능을 끄고 있습니다(debug_off = {1}). RiftWii 개발자가 유지하라고 하지 않았다면 지우세요.",
-    "{1} and the new font":
-        "{1} 및 새 글꼴",
     "{1}: {2} ({3} digits)":
         "{1}: {2} ({3}자리)",
     "{1}: {2}. It is on.":
@@ -5339,8 +5315,6 @@ FR = {
         "Aucun thème trouvé dans sd:/riftwii/themes. L'archive zip d'origine en propose à installer.",
     "Restart the menu?":
         "Redémarrer le menu ?",
-    "RiftWii's menu restarts to show {1}. Your games and settings stay as they are.":
-        "Le menu RiftWii redémarre pour appliquer {1}. Vos jeux et paramètres sont conservés.",
     "Restart":
         "Redémarrer",
     "Theme: {1}":
@@ -5359,12 +5333,6 @@ FR = {
         "Ajouter une image :",
     "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii.":
         "Style typographique : police personnalisée de RiftWii ou police officielle extraite du menu Wii.",
-    "the Wii Menu's font":
-        "police du menu Wii",
-    "RiftWii's font":
-        "police de RiftWii",
-    "Menu font: {1}":
-        "Police du menu : {1}",
     "The Wii Menu's font could not be read, so RiftWii's is used.":
         "Police originale du menu Wii introuvable, utilisation de la police native de RiftWii.",
     "Files from a Mac on the SD card":
@@ -5595,8 +5563,6 @@ FR = {
         "Vibrations Télécommande Wii",
     "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them.":
         "settings.txt désactive des parties de RiftWii pour les tests (debug_off = {1}). Effacez-les sauf si les développeurs de RiftWii vous ont demandé de les garder.",
-    "{1} and the new font":
-        "{1} et la nouvelle police",
     "{1}: {2} ({3} digits)":
         "{1} : {2} ({3} chiffres)",
     "{1}: {2}. It is on.":
@@ -7167,7 +7133,6 @@ T.update({
     '12-hour or 24-hour time.': ('Hora de 12 o de 24 horas.', '12時間表示か24時間表示か。', 'Hora de 12 ou de 24 horas.', 'Orario a 12 o a 24 ore.'),
     'A short tour of RiftWii.': ('Un breve recorrido por RiftWii.', 'RiftWiiの簡単な案内です。', 'Um breve tour pelo RiftWii.', 'Un breve giro di RiftWii.'),
     'A white box behind channel banners.': ('Un cuadro blanco detrás de los banners de canales.', 'チャンネルのバナーの後ろに白い枠を表示します。', 'Uma caixa branca atrás dos banners dos canais.', 'Un riquadro bianco dietro i banner dei canali.'),
-    'After a restart': ('Tras reiniciar', '再起動後', 'Após reiniciar', 'Dopo il riavvio'),
     'Blinks the disc slot while a game loads.': ('La ranura del disco parpadea mientras carga un juego.', 'ゲームの読み込み中にディスクスロットを点滅させます。', 'A entrada de disco pisca enquanto um jogo carrega.', 'La fessura del disco lampeggia mentre un gioco si carica.'),
     'Checks that the Wii is online.': ('Comprueba que la Wii está conectada.', 'Wiiがオンラインかどうか確認します。', 'Verifica se o Wii está online.', 'Controlla che la Wii sia online.'),
     'Copies GameCube saves before each game starts.': ('Copia las partidas de GameCube antes de iniciar cada juego.', 'ゲームを始める前にゲームキューブのセーブをコピーします。', 'Copia os saves do GameCube antes de cada jogo começar.', 'Copia i salvataggi GameCube prima che parta ogni gioco.'),
@@ -7202,7 +7167,6 @@ T.update({
     'Looks for a newer RiftWii.': ('Busca una versión más nueva de RiftWii.', '新しいRiftWiiを探します。', 'Procura uma versão mais nova do RiftWii.', 'Cerca una versione più recente di RiftWii.'),
     'Makes games use 4:3 or widescreen.': ('Hace que los juegos usen 4:3 o pantalla ancha.', 'ゲームを4:3かワイドで表示させます。', 'Faz os jogos usarem 4:3 ou tela larga.', 'Fa usare ai giochi il 4:3 o il formato largo.'),
     'More folders to look for games in.': ('Más carpetas donde buscar juegos.', 'ゲームを探す追加のフォルダーです。', 'Mais pastas onde procurar jogos.', 'Altre cartelle in cui cercare giochi.'),
-    'Next game': ('Próximo juego', '次のゲームから', 'Próximo jogo', 'Prossimo gioco'),
     'No d2x cIOS was found.': ('No se encontró ningún cIOS d2x.', 'd2x cIOSが見つかりませんでした。', 'Nenhum cIOS d2x foi encontrado.', 'Nessun cIOS d2x trovato.'),
     'No settings match "{1}".': ('Ningún ajuste coincide con "{1}".', '「{1}」に合う設定はありません。', 'Nenhuma configuração corresponde a "{1}".', 'Nessuna impostazione corrisponde a "{1}".'),
     "Plays a game's banner music on its page.": ('Reproduce la música del banner de un juego en su página.', 'ゲームのページでバナーの音楽を流します。', 'Toca a música do banner de um jogo na página dele.', 'Riproduce la musica del banner di un gioco nella sua pagina.'),
@@ -7215,7 +7179,6 @@ T.update({
     'See what your USB controllers are pressing.': ('Mira qué pulsan tus mandos USB.', 'USBコントローラーで押しているボタンを見ます。', 'Veja o que seus controles USB estão apertando.', 'Guarda cosa premono i tuoi controller USB.'),
     "Sends RiftWii's log to a USB Gecko.": ('Envía el registro de RiftWii a un USB Gecko.', 'RiftWiiのログをUSB Geckoに送ります。', 'Envia o registro do RiftWii para um USB Gecko.', 'Invia il registro di RiftWii a un USB Gecko.'),
     'Sends a report to help fix a problem.': ('Envía un informe para ayudar a arreglar un problema.', '問題を直すための報告を送ります。', 'Envia um relatório para ajudar a corrigir um problema.', 'Invia una segnalazione per aiutare a risolvere un problema.'),
-    'Settings for experienced players.': ('Ajustes para jugadores con experiencia.', '上級者向けの設定です。', 'Configurações para jogadores experientes.', 'Impostazioni per giocatori esperti.'),
     'Show advanced settings': ('Mostrar ajustes avanzados', '詳細設定を表示', 'Mostrar configurações avançadas', 'Mostra impostazioni avanzate'),
     'Shows the disc drive on Home.': ('Muestra la unidad de disco en Inicio.', 'ホームにディスクドライブを表示します。', 'Mostra o leitor de disco no Início.', "Mostra l'unità disco nella Home."),
     'Shows the edges of the next and previous pages.': ('Muestra los bordes de la página anterior y la siguiente.', '前と次のページの端を表示します。', 'Mostra as bordas da página anterior e da próxima.', 'Mostra i bordi della pagina precedente e successiva.'),
@@ -7265,7 +7228,6 @@ KO.update({
     '12-hour or 24-hour time.': '12시간 또는 24시간 표시.',
     'A short tour of RiftWii.': 'RiftWii를 간단히 둘러봅니다.',
     'A white box behind channel banners.': '채널 배너 뒤에 흰색 상자를 둡니다.',
-    'After a restart': '다시 시작한 뒤',
     'Blinks the disc slot while a game loads.': '게임을 불러오는 동안 디스크 슬롯이 깜박입니다.',
     'Checks that the Wii is online.': 'Wii가 온라인인지 확인합니다.',
     'Copies GameCube saves before each game starts.': '게임을 시작하기 전에 게임큐브 세이브를 복사합니다.',
@@ -7300,7 +7262,6 @@ KO.update({
     'Looks for a newer RiftWii.': '더 새로운 RiftWii를 찾습니다.',
     'Makes games use 4:3 or widescreen.': '게임을 4:3 또는 와이드로 표시하게 합니다.',
     'More folders to look for games in.': '게임을 찾을 추가 폴더입니다.',
-    'Next game': '다음 게임부터',
     'No d2x cIOS was found.': 'd2x cIOS를 찾지 못했습니다.',
     'No settings match "{1}".': '"{1}"에 맞는 설정이 없습니다.',
     "Plays a game's banner music on its page.": '게임 페이지에서 배너 음악을 재생합니다.',
@@ -7313,7 +7274,6 @@ KO.update({
     'See what your USB controllers are pressing.': 'USB 컨트롤러가 누르는 버튼을 봅니다.',
     "Sends RiftWii's log to a USB Gecko.": 'RiftWii의 로그를 USB Gecko로 보냅니다.',
     'Sends a report to help fix a problem.': '문제 해결을 돕는 보고서를 보냅니다.',
-    'Settings for experienced players.': '숙련된 사용자를 위한 설정입니다.',
     'Show advanced settings': '고급 설정 표시',
     'Shows the disc drive on Home.': '홈에 디스크 드라이브를 표시합니다.',
     'Shows the edges of the next and previous pages.': '이전 페이지와 다음 페이지의 가장자리를 보여 줍니다.',
@@ -7363,7 +7323,6 @@ FR.update({
     '12-hour or 24-hour time.': 'Heure sur 12 ou 24 heures.',
     'A short tour of RiftWii.': 'Une courte visite de RiftWii.',
     'A white box behind channel banners.': 'Un cadre blanc derrière les bannières des chaînes.',
-    'After a restart': 'Après redémarrage',
     'Blinks the disc slot while a game loads.': "La fente du disque clignote pendant le chargement d'un jeu.",
     'Checks that the Wii is online.': 'Vérifie que la Wii est en ligne.',
     'Copies GameCube saves before each game starts.': 'Copie les sauvegardes GameCube avant chaque partie.',
@@ -7398,7 +7357,6 @@ FR.update({
     'Looks for a newer RiftWii.': 'Cherche une version plus récente de RiftWii.',
     'Makes games use 4:3 or widescreen.': 'Fait passer les jeux en 4:3 ou en large.',
     'More folders to look for games in.': "D'autres dossiers où chercher des jeux.",
-    'Next game': 'Prochain jeu',
     'No d2x cIOS was found.': 'Aucun cIOS d2x trouvé.',
     'No settings match "{1}".': 'Aucun réglage ne correspond à « {1} ».',
     "Plays a game's banner music on its page.": "Joue la musique de la bannière d'un jeu sur sa page.",
@@ -7411,7 +7369,6 @@ FR.update({
     'See what your USB controllers are pressing.': 'Voyez ce que pressent vos manettes USB.',
     "Sends RiftWii's log to a USB Gecko.": 'Envoie le journal de RiftWii à un USB Gecko.',
     'Sends a report to help fix a problem.': 'Envoie un rapport pour aider à corriger un problème.',
-    'Settings for experienced players.': 'Réglages pour joueurs avertis.',
     'Show advanced settings': 'Afficher les réglages avancés',
     'Shows the disc drive on Home.': "Affiche le lecteur de disque à l'Accueil.",
     'Shows the edges of the next and previous pages.': 'Affiche les bords des pages précédente et suivante.',
@@ -7459,84 +7416,12 @@ FR.update({
 
 # The game's own Settings page, made like Settings' pages.
 T.update({
-    'The TV signal this game uses.': ('La señal de TV que usa este juego.', 'このゲームが使うテレビ信号です。', 'O sinal de TV que este jogo usa.', 'Il segnale TV usato da questo gioco.'),
-    'A picture for a game from another region.': ('Imagen para un juego de otra región.', 'ほかの地域のゲームの画面を映します。', 'Imagem para um jogo de outra região.', "Immagine per un gioco di un'altra regione."),
-    'Makes this game use 4:3 or widescreen.': ('Hace que este juego use 4:3 o pantalla panorámica.', 'このゲームを4:3かワイドにします。', 'Faz este jogo usar 4:3 ou tela panorâmica.', 'Fa usare a questo gioco il 4:3 o il panoramico.'),
-    'Lets the Wii Remotes rumble in this game.': ('Deja vibrar los mandos de Wii en este juego.', 'このゲームでWiiリモコンを振動させます。', 'Deixa os Wii Remotes vibrarem neste jogo.', 'Fa vibrare i telecomandi Wii in questo gioco.'),
-    "Sound from the Wii Remotes' speakers.": ('Sonido de los altavoces de los mandos de Wii.', 'Wiiリモコンのスピーカーの音です。', 'Som dos alto-falantes dos Wii Remotes.', 'Suono dagli altoparlanti dei telecomandi Wii.'),
-    'GameCube controllers as a Wii controller in this game.': ('Los mandos de GameCube como un mando de Wii en este juego.', 'このゲームでゲームキューブコントローラーをWiiのコントローラーとして使います。', 'Os controles de GameCube como um controle de Wii neste jogo.', 'I controller GameCube come un controller Wii in questo gioco.'),
-    'Country names for a game from another region.': ('Nombres de países para un juego de otra región.', 'ほかの地域のゲームの国名です。', 'Nomes de países para um jogo de outra região.', "Nomi dei paesi per un gioco di un'altra regione."),
-    'The language this game is told to use.': ('El idioma que se indica a este juego.', 'このゲームに伝える言語です。', 'O idioma informado a este jogo.', 'La lingua comunicata a questo gioco.'),
-    'The system software this game runs under.': ('El software de sistema con el que funciona este juego.', 'このゲームを動かすシステムソフトです。', 'O software de sistema em que este jogo roda.', 'Il software di sistema con cui gira questo gioco.'),
-    "Which copy of the Wii's memory starts it.": ('Qué copia de la memoria de la Wii lo inicia.', 'どのWii本体メモリーから起動するかです。', 'Qual cópia da memória do Wii o inicia.', 'Quale copia della memoria della Wii lo avvia.'),
-    "Downloads this game's box art now.": ('Descarga ahora la carátula de este juego.', 'このゲームのパッケージ画像を今ダウンロードします。', 'Baixa agora a capa deste jogo.', 'Scarica ora la copertina di questo gioco.'),
-    'Some games have a second GameTDB cover.': ('Algunos juegos tienen una segunda carátula en GameTDB.', 'GameTDBに2つ目のパッケージがあるゲームもあります。', 'Alguns jogos têm uma segunda capa no GameTDB.', 'Alcuni giochi hanno una seconda copertina su GameTDB.'),
-    "Pick any of GameTDB's covers.": ('Elige cualquier carátula de GameTDB.', 'GameTDBのパッケージから選べます。', 'Escolha qualquer capa do GameTDB.', 'Scegli una delle copertine di GameTDB.'),
-    "Where this tile's cover and About page come from.": ('De dónde salen la carátula y la página Acerca de este icono.', 'このタイルのパッケージと情報ページの元です。', 'De onde vêm a capa e a página Sobre deste bloco.', 'Da dove vengono copertina e pagina Info di questo riquadro.'),
-    "How fast the game's disc is read.": ('Lo rápido que se lee el disco del juego.', 'ゲームのディスクを読む速さです。', 'A velocidade de leitura do disco do jogo.', 'Quanto velocemente si legge il disco del gioco.'),
-    'Which memory card this game uses.': ('Qué tarjeta de memoria usa este juego.', 'このゲームが使うメモリーカードです。', 'Qual cartão de memória este jogo usa.', 'Quale scheda di memoria usa questo gioco.'),
-    "480p, 240p or the game's own picture.": ('480p, 240p o la imagen propia del juego.', '480p、240p、またはゲーム本来の画面です。', '480p, 240p ou a imagem própria do jogo.', "480p, 240p o l'immagine originale del gioco."),
-    'Fills a widescreen TV with the game world.': ('Llena una TV panorámica con el mundo del juego.', 'ワイドテレビいっぱいにゲームの世界を映します。', 'Preenche uma TV widescreen com o mundo do jogo.', 'Riempie una TV panoramica con il mondo del gioco.'),
-    '60 Hz plays smoother on a TV that takes it.': ('60 Hz va más fluido en una TV que lo admite.', '対応テレビなら60 Hzでなめらかに動きます。', '60 Hz fica mais suave numa TV compatível.', 'A 60 Hz è più fluido su una TV che lo supporta.'),
-    'Makes a quiet game louder.': ('Sube el volumen de un juego bajo.', '音の小さいゲームを大きくします。', 'Aumenta o volume de um jogo baixo.', 'Alza il volume di un gioco troppo basso.'),
-    'The language this game plays in.': ('El idioma en que se juega este juego.', 'このゲームを遊ぶ言語です。', 'O idioma em que este jogo é jogado.', 'La lingua in cui si gioca questo gioco.'),
-    "Which buttons act as the GameCube controller's.": ('Qué botones hacen de mando de GameCube.', 'ゲームキューブコントローラーの代わりになるボタンです。', 'Quais botões fazem as vezes do controle de GameCube.', 'Quali tasti fanno da controller GameCube.'),
-    "What RiftWii's extras take from the game.": ('Lo que los extras de RiftWii le quitan al juego.', 'RiftWiiの追加機能がゲームから使う分です。', 'O que os extras do RiftWii tiram do jogo.', 'Quanto gli extra di RiftWii tolgono al gioco.'),
-    "Puts this game's options back to Settings.": ('Devuelve las opciones de este juego a las de Ajustes.', 'このゲームのオプションを設定の内容に戻します。', 'Volta as opções deste jogo às das Configurações.', 'Riporta le opzioni di questo gioco a quelle delle Impostazioni.'),
     'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': ('Muestra las opciones que casi nadie necesita: el cIOS, los arreglos de región y la velocidad de carga. Las que cambiaste siempre se muestran.', 'ほとんどの人が使わないオプションを表示します: cIOS、地域の修正、読み込み速度。変更したものは常に表示されます。', 'Mostra as opções que quase ninguém precisa: o cIOS, as correções de região e a velocidade de carregamento. As que você mudou aparecem sempre.', 'Mostra le opzioni che quasi nessuno usa: il cIOS, le correzioni di regione e la velocità di caricamento. Quelle che hai cambiato si vedono sempre.'),
 })
 KO.update({
-    'The TV signal this game uses.': '이 게임이 사용하는 TV 신호입니다.',
-    'A picture for a game from another region.': '다른 지역 게임의 화면을 표시합니다.',
-    'Makes this game use 4:3 or widescreen.': '이 게임을 4:3 또는 와이드로 표시합니다.',
-    'Lets the Wii Remotes rumble in this game.': '이 게임에서 Wii 리모컨 진동을 켭니다.',
-    "Sound from the Wii Remotes' speakers.": 'Wii 리모컨 스피커의 소리입니다.',
-    'GameCube controllers as a Wii controller in this game.': '이 게임에서 게임큐브 컨트롤러를 Wii 컨트롤러로 씁니다.',
-    'Country names for a game from another region.': '다른 지역 게임의 국가 이름입니다.',
-    'The language this game is told to use.': '이 게임에 알려 주는 언어입니다.',
-    'The system software this game runs under.': '이 게임이 실행되는 시스템 소프트웨어입니다.',
-    "Which copy of the Wii's memory starts it.": '어느 Wii 메모리 사본으로 시작할지입니다.',
-    "Downloads this game's box art now.": '이 게임의 표지를 지금 내려받습니다.',
-    'Some games have a second GameTDB cover.': '일부 게임은 GameTDB에 두 번째 표지가 있습니다.',
-    "Pick any of GameTDB's covers.": 'GameTDB의 표지 중에서 고릅니다.',
-    "Where this tile's cover and About page come from.": '이 타일의 표지와 정보 페이지를 가져오는 곳입니다.',
-    "How fast the game's disc is read.": '게임 디스크를 읽는 속도입니다.',
-    'Which memory card this game uses.': '이 게임이 사용하는 메모리 카드입니다.',
-    "480p, 240p or the game's own picture.": '480p, 240p 또는 게임 원래의 화면입니다.',
-    'Fills a widescreen TV with the game world.': '와이드 TV를 게임 세계로 가득 채웁니다.',
-    '60 Hz plays smoother on a TV that takes it.': '지원하는 TV에서는 60 Hz가 더 부드럽습니다.',
-    'Makes a quiet game louder.': '소리가 작은 게임을 크게 합니다.',
-    'The language this game plays in.': '이 게임을 플레이하는 언어입니다.',
-    "Which buttons act as the GameCube controller's.": '게임큐브 컨트롤러 대신 쓰는 버튼입니다.',
-    "What RiftWii's extras take from the game.": 'RiftWii의 추가 기능이 게임에서 쓰는 양입니다.',
-    "Puts this game's options back to Settings.": '이 게임의 옵션을 설정 값으로 되돌립니다.',
     'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': '대부분 필요 없는 옵션을 표시합니다: cIOS, 지역 수정, 읽기 속도. 바꾼 옵션은 항상 표시됩니다.',
 })
 FR.update({
-    'The TV signal this game uses.': 'Le signal TV utilisé par ce jeu.',
-    'A picture for a game from another region.': "Une image pour un jeu d'une autre région.",
-    'Makes this game use 4:3 or widescreen.': 'Fait passer ce jeu en 4:3 ou en écran large.',
-    'Lets the Wii Remotes rumble in this game.': 'Fait vibrer les Wiimotes dans ce jeu.',
-    "Sound from the Wii Remotes' speakers.": 'Le son des haut-parleurs des Wiimotes.',
-    'GameCube controllers as a Wii controller in this game.': 'Les manettes GameCube comme une manette Wii dans ce jeu.',
-    'Country names for a game from another region.': "Les noms de pays pour un jeu d'une autre région.",
-    'The language this game is told to use.': 'La langue indiquée à ce jeu.',
-    'The system software this game runs under.': 'Le logiciel système sous lequel tourne ce jeu.',
-    "Which copy of the Wii's memory starts it.": 'La copie de la mémoire de la Wii qui le lance.',
-    "Downloads this game's box art now.": 'Télécharge la jaquette de ce jeu maintenant.',
-    'Some games have a second GameTDB cover.': 'Certains jeux ont une seconde jaquette sur GameTDB.',
-    "Pick any of GameTDB's covers.": 'Choisissez une des jaquettes de GameTDB.',
-    "Where this tile's cover and About page come from.": "D'où viennent la jaquette et la page À propos de cette tuile.",
-    "How fast the game's disc is read.": 'La vitesse de lecture du disque du jeu.',
-    'Which memory card this game uses.': 'La carte mémoire utilisée par ce jeu.',
-    "480p, 240p or the game's own picture.": "480p, 240p ou l'image d'origine du jeu.",
-    'Fills a widescreen TV with the game world.': 'Remplit une TV écran large avec le monde du jeu.',
-    '60 Hz plays smoother on a TV that takes it.': "60 Hz est plus fluide sur une TV qui l'accepte.",
-    'Makes a quiet game louder.': 'Rend un jeu trop discret plus fort.',
-    'The language this game plays in.': 'La langue dans laquelle se joue ce jeu.',
-    "Which buttons act as the GameCube controller's.": 'Les boutons qui servent de manette GameCube.',
-    "What RiftWii's extras take from the game.": 'Ce que les extras de RiftWii prennent au jeu.',
-    "Puts this game's options back to Settings.": 'Remet les options de ce jeu à celles des Réglages.',
     'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': "Affiche les options dont presque personne n'a besoin : le cIOS, les corrections de région et la vitesse de chargement. Celles que vous avez changées restent affichées.",
 })
 
@@ -9240,13 +9125,22 @@ FR.update({
 })
 
 T.update({
-    "{1}: {2}": ("{1}: {2}", "{1}：{2}", "{1}: {2}", "{1}: {2}"),
+    "Restart now to apply these settings: {1}. Later keeps your changes for the next start.": (
+        "Reinicia ahora para aplicar estos ajustes: {1}. Si eliges Más tarde, se aplicarán la próxima vez que abras RiftWii.",
+        "次の設定を今すぐ使うには再起動してください：{1}。「あとで」を選ぶと、次回の起動時に適用されます。",
+        "Reinicie agora para aplicar estas configurações: {1}. Se escolher Depois, elas serão aplicadas na próxima vez que abrir o RiftWii.",
+        "Riavvia ora per applicare queste impostazioni: {1}. Se scegli Più tardi, saranno applicate al prossimo avvio."),
+    "Settings changed: {1}": ("Ajustes cambiados: {1}", "変更した設定：{1}", "Configurações alteradas: {1}", "Impostazioni modificate: {1}"),
 })
 KO.update({
-    "{1}: {2}": "{1}: {2}",
+    "Restart now to apply these settings: {1}. Later keeps your changes for the next start.":
+        "이 설정을 적용하려면 지금 다시 시작하세요: {1}. 나중에를 선택하면 다음에 시작할 때 적용됩니다.",
+    "Settings changed: {1}": "변경한 설정: {1}",
 })
 FR.update({
-    "{1}: {2}": "{1} : {2}",
+    "Restart now to apply these settings: {1}. Later keeps your changes for the next start.":
+        "Redémarrez pour appliquer ces réglages : {1}. Si vous choisissez Plus tard, ils seront appliqués au prochain démarrage.",
+    "Settings changed: {1}": "Réglages modifiés : {1}",
 })
 
 def check(repo):
