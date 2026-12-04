@@ -2090,10 +2090,14 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * Controller: a channel hidden now (one the refresh just gave a
          * player too) brings nothing, so its own report doesn't go back
          * (CodeRabbit); one that lost its place in that refresh brings
-         * its report as it is (CodeRabbit on #670). */
+         * its report as it is, and the slots, told above it was empty,
+         * hear what the read found, so no stand-in takes the channel
+         * (CodeRabbit on #670). */
         if (result > 0) {
+            const int hidden_before = hidden;
             msr = interrupts_off();
             hidden = pad_classic_hidden(c, w, (uint32_t)chan);
+            if (hidden_before && !hidden) rtgcwii_kpad_read(w, (uint32_t)chan, result, err, now());
 #ifdef RT_PAD_FORM_GAMECUBE
             /* Not hidden (the HOME Menu by the controller off) but playing
              * in a port: its statuses as a bare Wii Remote's, so its input
@@ -2246,13 +2250,15 @@ int32_t pad_on_probe(struct rt_pad_context* c, int32_t chan, uint32_t* type, int
          * its Classic Controller plays as another controller, and the HOME
          * Menu's stand-in answers below if it holds the channel (CodeRabbit
          * on #680); one that lost its place in that refresh keeps the
-         * probe's own answer (CodeRabbit on #670). One the refresh just
-         * hid (its first probe) is empty for the slots too, so the real Wii
-         * Remote this probe found doesn't keep the channel from the
-         * stand-in (CodeRabbit CLI). */
+         * probe's own answer, which the slots, told above it was empty,
+         * now hear too, so no stand-in takes the channel (CodeRabbit on
+         * #670). One the refresh just hid (its first probe) is empty for
+         * the slots too, so the real Wii Remote this probe found doesn't
+         * keep the channel from the stand-in (CodeRabbit CLI). */
         msr = interrupts_off();
         const int hidden_now = pad_classic_hidden(c, w, (uint32_t)chan);
         if (hidden_now && !hidden && result == 0) rtslot_probed(&w->slot, (uint32_t)chan, PAD_WPAD_NO_CONTROLLER);
+        if (hidden && !hidden_now) rtslot_probed(&w->slot, (uint32_t)chan, result);
         if (hidden_now && !pad_classic_own_read(w)) {
             result = PAD_WPAD_NO_CONTROLLER;
             if (pad_in_ram(type)) *type = PAD_DEV_NONE;
