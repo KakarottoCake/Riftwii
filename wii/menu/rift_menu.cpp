@@ -2074,11 +2074,16 @@ static bool g_covers3dCardFailed = false;
 // Settings leaves the retry for Home, where the picture queues are built.
 static bool g_retryMissingCovers = false;
 // Settings > Online > Download all 3D covers (#660): Home then fetches the
-// 3D cover of every game, one at a time and in list order, whatever the
-// view, instead of only those near the focus in the 3D covers view.
-// g_all3dNext is the next game in Home's list to look at.
+// 3D cover of every game, one at a time, whatever the view, instead of
+// only those near the focus in the 3D covers view. The games are listed
+// once, from the whole library rather than Home's current view, by the
+// names their pictures are kept under, so changing the view or moving a
+// game during the pass skips nothing.
 static bool g_all3dCovers = false;
-static std::size_t g_all3dNext = 0;
+static bool g_all3dListed = false;
+static std::vector<std::string> g_all3dQueue;
+static std::size_t g_all3dTotal = 0;
+static u64 g_all3dDoneUntil = 0;  // gettime ticks: the finish note stays up until then
 
 // The mod tiles GameTDB lists as games of their own (#385), matched again
 // when the tiles or GameTDB's list of mods change: their own covers.
@@ -8386,35 +8391,77 @@ static int MenuSource(FrontendState& state)
 				if (started) break;
 			}
 		}
-		// Download all 3D covers: the rest of the list, one game at a time,
+		// Download all 3D covers: every game of the library, one at a time,
 		// after the ones the 3D covers view wants first (above). Waits while
-		// the downloads are paused after failures; the pause's retry starts them.
-		if (g_all3dCovers && !g_sdGone && !g_sdRemovalPending && !g_scanning && !g_covers3dOff &&
+		// the downloads are paused after failures; the pause's retry starts
+		// them. Ends if the card refused a picture: its own note says so.
+		if (g_all3dCovers && g_covers3dCardFailed) {
+			g_all3dCovers = false;
+			g_all3dQueue.clear();
+			logf("3D covers: Download all 3D covers stopped: the SD card did not take a picture\n");
+		}
+		if (g_all3dCovers && !g_all3dListed && !g_scanning) {
+			// All games, whatever view, search or genre Home shows.
+			const Filter shownFilter = g_filter;
+			const std::string shownSearch = g_search, shownGenre = g_genre;
+			g_filter = Filter::All;
+			g_search.clear();
+			g_genre.clear();
+			std::vector<GridItem> library;
+			std::vector<HomeEntry> libraryEntries;
+			BuildHome(state, library, libraryEntries);
+			g_filter = shownFilter;
+			g_search = shownSearch;
+			g_genre = shownGenre;
+			std::set<std::string> listed;
+			for (const GridItem& item : library) {
+				// A mod tile's own (#385), when GameTDB lists the mod, then its game's.
+				for (const std::string& id : {CoverName(item), item.id}) {
+					if (!id.empty() && listed.insert(id).second) g_all3dQueue.push_back(id);
+				}
+			}
+			g_all3dTotal = g_all3dQueue.size();
+			g_all3dListed = true;
+			logf("3D covers: Download all 3D covers looks at %u picture name(s) of the whole library\n",
+			     static_cast<unsigned>(g_all3dTotal));
+		}
+		if (g_all3dCovers && g_all3dListed && !g_sdGone && !g_sdRemovalPending && !g_scanning && !g_covers3dOff &&
 		    riftwii::wii::Settings().online && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
 		    riftwii::wii::CoverFetchGame().empty() && riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
 			bool started = false;
 			riftwii::wii::ArtFolderLook look;
-			while (!started && g_all3dNext < items.size()) {
-				const GridItem& item = items[g_all3dNext];
-				for (const std::string& id : {CoverName(item), item.id}) {
-					if (id.empty() || !g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) continue;
-					if (!riftwii::wii::StartCover3dFetch(id)) g_covers3dChecked.erase(id);
-					started = true;
+			while (!started && !g_all3dQueue.empty()) {
+				const std::string id = g_all3dQueue.front();
+				// Already asked for this session, or stored: nothing to do.
+				if (!g_covers3dChecked.insert(id).second || !riftwii::wii::Cover3dWanted(id)) {
+					g_all3dQueue.erase(g_all3dQueue.begin());
+					continue;
+				}
+				// Not started (the network taken meanwhile): this one again next time.
+				if (!riftwii::wii::StartCover3dFetch(id)) {
+					g_covers3dChecked.erase(id);
 					break;
 				}
-				// Not started (the network taken meanwhile): this game again next time.
-				if (started && riftwii::wii::Cover3dFetchGame().empty()) break;
-				++g_all3dNext;
+				g_all3dQueue.erase(g_all3dQueue.begin());
+				started = true;
 			}
-			if (started) {
-				coverNote = tr("Getting 3D covers: {1} of {2}",
-				               {std::to_string(std::min(g_all3dNext, items.size())), std::to_string(items.size())});
-			} else {
+			if (g_all3dQueue.empty() && !started) {
 				g_all3dCovers = false;
-				logf("3D covers: every game in Home's list of %u has been looked at (Settings > Online > Download all 3D "
-				     "covers); a game GameTDB had no 3D cover for stays without one\n",
-				     static_cast<unsigned>(items.size()));
+				g_all3dDoneUntil = gettime() + secs_to_ticks(6);
+				logf("3D covers: all %u picture name(s) of the library have been looked at (Settings > Online > "
+				     "Download all 3D covers); a game GameTDB had no 3D cover for stays without one\n",
+				     static_cast<unsigned>(g_all3dTotal));
+			}
+		}
+		// Its progress, kept up while it runs, then its finish for a few seconds.
+		if (g_all3dCovers && g_all3dListed) {
+			const std::size_t done = g_all3dTotal - g_all3dQueue.size();
+			coverNote = tr("Getting 3D covers: {1} of {2}", {std::to_string(done), std::to_string(g_all3dTotal)});
+		} else if (g_all3dDoneUntil != 0) {
+			if (gettime() < g_all3dDoneUntil) {
 				coverNote = tr("3D covers are downloaded for every game GameTDB has one for.");
+			} else {
+				g_all3dDoneUntil = 0;
 			}
 		}
 		// Not while the update check (or the scan) has the network.
@@ -22386,10 +22433,21 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						note(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
 						break;
 					}
-					// From the top of the list; games already looked at this session
-					// are skipped (g_covers3dChecked), as are those that have one.
+					// Listed again from the whole library when Home is back; games
+					// already looked at this session are skipped (g_covers3dChecked), as
+					// are those that have one. Asked for by name, so downloads stopped
+					// earlier (no answer, or the card refusing a picture) are tried again;
+					// a card that refuses again stops them, with its note, and ends this.
 					g_all3dCovers = true;
-					g_all3dNext = 0;
+					g_all3dListed = false;
+					g_all3dQueue.clear();
+					g_all3dDoneUntil = 0;
+					if (g_covers3dOff || g_covers3dCardFailed) {
+						g_covers3dOff = false;
+						g_covers3dCardFailed = false;
+						g_covers3dRetryAt = 0;
+						g_cover3dRun.forgive_failures();
+					}
 					note(tr("3D covers for every game will be downloaded when you go back to Home."));
 					break;
 				case kGcRumble:
