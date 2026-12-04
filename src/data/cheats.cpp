@@ -1182,6 +1182,10 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
         std::uint64_t stores = 1;        // how many times, `stride` bytes apart (a serial write)
         std::uint64_t stride = 0;
         bool word = false;               // aligned down to a word, as the handler writes it
+        // Where it writes from: `offset` past the base, or at `offset`
+        // itself when `absolute`.
+        std::uint64_t offset = first & 0x01FFFFFFu;
+        bool absolute = false;
         bool writes_elsewhere = false;   // through the pointer, a register or its own instructions
         const std::uint32_t family = (type >= 0x50 && type <= 0x5E) ? type - 0x10u : type;
         if (type == 0x00) {
@@ -1203,15 +1207,28 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             bytes = 1u << std::min<std::uint32_t>(second >> 28, 2);
             stores = ((second >> 16) & 0xFFFu) + 1u;
             stride = second & 0xFFFFu;
+        } else if (type == 0x84) {
+            // A Gecko register stored ZZZ + 1 times in a row, a byte,
+            // halfword or word each (U), at the value's address, or the
+            // value past the base with Y (codehandleronly.s, _op12/_store).
+            const std::uint64_t size = 1u << std::min<std::uint32_t>((first >> 20) & 3u, 2);
+            bytes = size * (((first >> 4) & 0xFFFu) + 1u);
+            offset = value;
+            absolute = (first & 0x00010000u) == 0;
+        } else if ((type == 0x8A || type == 0x8C) && (first & 0xFu) == 0xFu) {
+            // A copy of YYYY bytes to the base (8C) or the value past it
+            // (8A): M = 0xF means the base, not a register (_op56, _load_NM).
+            bytes = (first >> 8) & 0xFFFFu;
+            offset = type == 0x8A ? value : 0;
         } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || family == 0x44 || family == 0x4C ||
-                   type == 0x84 || type == 0x8A || type == 0x8C || type == 0xF4 ||
+                   type == 0x8A || type == 0x8C || type == 0xF4 ||
                    ((type == 0x86 || type == 0x88) && (first & 0x00010000u) != 0)) {
             // Through the pointer (po writes and F4's branch), its own instructions (C0),
             // storing the base or pointer (44, 4C and their pointer forms
-            // 54, 5C), a Gecko register (84), a copy between addresses the
-            // registers hold (8A, 8C), or a register operation whose first
-            // value is the memory a register points at (86 or 88 with its
-            // lowest Y bit: the result goes back there).
+            // 54, 5C), a copy to an address a register holds (8A, 8C), or
+            // a register operation whose first value is the memory a
+            // register points at (86 or 88 with its lowest Y bit: the
+            // result goes back there).
             writes_elsewhere = true;
         }
         std::uint32_t to = 0;
@@ -1251,8 +1268,11 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
         bool cannot_tell = writes_elsewhere;
         std::uint64_t address = 0;
         if (!writes_elsewhere) {
-            for (const std::uint32_t top : tops) {
-                std::uint64_t destination = std::uint64_t(top) + (first & 0x01FFFFFFu);
+            const std::uint32_t no_base = 0;
+            const std::uint32_t* const bases = absolute ? &no_base : tops.data();
+            const std::size_t base_count = absolute ? 1 : tops.size();
+            for (std::size_t b = 0; b < base_count; ++b) {
+                std::uint64_t destination = std::uint64_t(bases[b]) + offset;
                 if (word) destination &= ~std::uint64_t(3);
                 for (std::uint64_t store = 0; store < stores && !lands; ++store) {
                     if (lands_in(destination + store * stride, bytes)) {
@@ -1262,7 +1282,7 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
                 }
                 if (lands) break;
             }
-            if (!lands && tops_unknown) cannot_tell = true;
+            if (!lands && tops_unknown && !absolute) cannot_tell = true;
         }
         if (lands && !cannot_tell && extra > kMaxGotoLines) {
             ++too_long;  // known to write there, but too long for one goto

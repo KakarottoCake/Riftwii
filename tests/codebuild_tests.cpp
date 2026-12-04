@@ -733,10 +733,31 @@ void test_codes_writing_into() {
     }
 
     // Writes the list alone can't place: through the pointer, by a C0's
-    // instructions, by a Gecko register or a copy. Counted, not switched off.
+    // instructions, or a copy to an address a Gecko register holds (M not
+    // 0xF). Counted, not switched off.
     EXPECT_EQ(into(gct({0x14A00000, 0x00000001, 0xC0000000, 0x00000001, 0x4E800020, 0x00000000,
-                        0x84200000, 0x80A00000, 0x8A001000, 0x00000000})).size(), 0u);
+                        0x8C001001, 0x00000000, 0x8A001000, 0x00000000})).size(), 0u);
     EXPECT_EQ(scan.unknown, 4u);
+    // A Gecko register stored at an address in the list (84): there, or
+    // past the base with Y; ZZZ + 1 stores of its size (U) in a row. Two
+    // words from 0x809FFFFC reach the range; one doesn't.
+    EXPECT_EQ(into(gct({0x84200000, 0x80A00000})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x84200000, 0x90A00000})).size(), 0u);
+    EXPECT_EQ(into(gct({0x84200000, 0x809FFFFC})).size(), 0u);
+    EXPECT_EQ(into(gct({0x84200010, 0x809FFFFC})).size(), 1u);
+    EXPECT_EQ(into(gct({0x84000010, 0x809FFFFF})).size(), 1u);  // two bytes
+    EXPECT_EQ(into(gct({0x84210000, 0x00A00000})).size(), 1u);  // past the base, 0x80000000
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x84210000, 0x00A00000})).size(), 0u);
+    // Unaffected by a base the list can't tell, when it has no Y.
+    EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0x84200000, 0x80A00000})).size(), 1u);
+    // A copy to the base (M = 0xF): 8A to the value past it, 8C to the
+    // base itself, YYYY bytes. Only the base's top seven bits count, so a
+    // base of 0x80A00000 still copies to 0x80000000.
+    EXPECT_EQ(into(gct({0x8A00100F, 0x00A00000})).size(), 1u);
+    EXPECT_EQ(into(gct({0x8A00100F, 0x009FFF00})).size(), 0u);  // 16 bytes, below
+    EXPECT_EQ(into(gct({0x42000000, 0x80A00000, 0x8C00100F, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
     // Checked instructions (F2 on the base address, F4 through the pointer)
     // and a search (F6) are sized, so the walk goes on past them: F2's
     // branch is placed as a C2's, F4's can't be, and the codes after an F6
