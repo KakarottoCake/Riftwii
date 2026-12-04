@@ -488,6 +488,22 @@ void TestOvertakenAsk() {
     EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 8u);
     EXPECT_EQ(s.format[0], 8u);
     EXPECT_TRUE(!ours(s, 0));
+    // The same overlap, then a KPAD status in the give-back's 1 before
+    // the next reconcile: the game's 8 is still asked for (CodeRabbit on
+    // #670: the seen 1 had been taken as the game's own).
+    rtslot_wpad k = fresh();
+    game_call(k, 0, 1, 1, 0, 10);
+    EXPECT_EQ(rtslot_reconcile(&k, 0, 0, 0, kInterval, 10 + kInterval), 1u);
+    const std::uint32_t asked4 = rtslot_game_asks(&k, 0, 8, 0);
+    rtslot_game_format_result(&k, 0, 8, asked4, 0, 10 + kInterval);
+    rtslot_own_format_result(&k, 0, 1, 0);
+    rtslot_format_seen(&k, 0, 1, kInterval, 10 + 3 * kInterval);
+    EXPECT_EQ(k.format[0], 1u);
+    EXPECT_EQ(poll(k, 0, 0, 0, 10 + 3 * kInterval), 8u);
+    EXPECT_EQ(k.format[0], 8u);
+    EXPECT_EQ(k.restore, 0u);
+    rtslot_format_seen(&k, 0, 1, kInterval, 10 + 5 * kInterval);
+    EXPECT_EQ(poll(k, 0, 0, 0, 10 + 5 * kInterval), kNo);  // nothing owed: a native 1 stays
     // The other order: RiftWii's give-back comes back taken first, the
     // game's call after (WPAD may have taken either last).
     rtslot_wpad o = fresh();

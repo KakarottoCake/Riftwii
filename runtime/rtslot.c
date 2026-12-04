@@ -389,6 +389,8 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
          * #670). */
         const int unsure = (s->overtaken & bit) && !(s->busy & bit);
         s->format[slot] = unsure ? RTSLOT_FORMAT_UNKNOWN : (uint8_t)asked;
+        if (unsure) s->restore |= bit;
+        else s->restore &= ~bit;
         s->game[slot] = (uint8_t)game;
         /* A Classic Controller's just taken: a KPAD sample from before the
          * switch doesn't undo it (rtslot_format_seen). */
@@ -421,10 +423,13 @@ void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask
      * can't tell what reached WPAD last either (rtslot_game_format_result),
      * until it's back. */
     if (result != 0 || s->pending[slot] == 0) s->overtaken &= ~bit;
-    if (result == 0)
+    if (result == 0) {
         /* Taken; but where a call of the game's ran meanwhile, either may
          * have reached WPAD last. */
         s->format[slot] = overtaken ? RTSLOT_FORMAT_UNKNOWN : (uint8_t)ask;
+        if (overtaken) s->restore |= bit;
+        else if (ask == s->game[slot]) s->restore &= ~bit;
+    }
     else if (result == RTSLOT_WPAD_NO_CONTROLLER)
         /* No Wii Remote there: one put back on may come back in any
          * format until the game's is taken again (CodeRabbit CLI on
@@ -440,6 +445,10 @@ void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, u
         rtslot_elapsed(now, s->asked[slot]) < interval)
         return;
     s->format[slot] = (uint8_t)format;
+    /* The game's own seen: nothing owed any more; another leaves the
+     * game's to be asked for again (a Classic Controller's is RiftWii's
+     * anyway, rtslot_wanted_format). */
+    if (format == s->game[slot]) s->restore &= ~(1u << slot);
 }
 
 void rtslot_classic_gone(struct rtslot_wpad* s, uint32_t slot) {
@@ -464,7 +473,7 @@ uint32_t rtslot_wanted_format(const struct rtslot_wpad* s, uint32_t slot, int cl
     /* No Classic Controller of RiftWii's there (none, taken off, or the
      * game's own): a format of RiftWii's, or one not known, goes back to
      * the game's; any other stays as it is. */
-    return rtslot_maybe_ours(s, slot) ? game : s->format[slot];
+    return rtslot_maybe_ours(s, slot) || ((s->restore >> slot) & 1u) ? game : s->format[slot];
 }
 
 uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int hold, uint32_t interval,

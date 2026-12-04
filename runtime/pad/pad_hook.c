@@ -1926,7 +1926,8 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
          * one with no port: the game's own Classic Controller. */
         if (!hidden && ((w->classic.playing >> chan) & 1u) &&
             (w->classic_game_kpad[chan] == 0 ||
-             t - (w->classic_game_kpad[chan] & ~1u) >= PAD_CLASSIC_GRACE_MS / 2u * c->ticks_per_ms))
+             (int32_t)(t - (w->classic_game_kpad[chan] & ~1u)) >=
+                 (int32_t)(PAD_CLASSIC_GRACE_MS / 2u * c->ticks_per_ms)))  /* a read after t: fresh */
             hidden = 1;
 #endif
         interrupts_restore(msr);
@@ -2157,8 +2158,10 @@ int32_t pad_on_kpad(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
          * hear what the read found, so no stand-in takes the channel; one
          * the refresh just hid is told to them as empty now, as
          * pad_on_probe does, so the stand-in can answer on this read
-         * (CodeRabbit on #670). */
-        if (result > 0) {
+         * (CodeRabbit on #670). A read that brought nothing is checked
+         * too: one that lost its place keeps the game's own answer, not a
+         * "no controller" (CodeRabbit on #670). */
+        if (result >= 0) {
             const int hidden_before = hidden;
             msr = interrupts_off();
             hidden = pad_classic_hidden(c, w, (uint32_t)chan);
