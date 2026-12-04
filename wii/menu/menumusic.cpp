@@ -442,11 +442,14 @@ void MenuMusicStartAfter(unsigned delay_ms) {
         return;
     }
     if (g_playing || Settings().menu_music == "off") return;
+    // The deadline is taken before the music is read, so reading it counts
+    // towards the wait instead of adding to it.
+    u64 start_at = gettime() + millisecs_to_ticks(delay_ms);
+    if (start_at == 0) start_at = 1;
     // The Wii Menu's music is read now, while the opening sound plays, so
     // starting it when the sound ends doesn't hold the menu still.
     if (Settings().music_file.empty() && Settings().wii_menu_music && MenuThemeMusic().empty()) WiiMenuMusicFound();
-    g_start_at = gettime() + millisecs_to_ticks(delay_ms);
-    if (g_start_at == 0) g_start_at = 1;
+    g_start_at = start_at;
 }
 
 void MenuMusicService() {
@@ -576,6 +579,10 @@ std::vector<MusicFolderEntry> MenuFolderBrowse(const std::string& folder) {
 std::size_t MenuMusicFolderSongs(const std::string& folder) { return music_folder_songs(folder, ListFolder).size(); }
 
 bool MenuMusicKeepForLaunch() {
+    // A game started while the opening sound still plays: with Keep playing,
+    // the music it was waiting for starts now rather than never, since
+    // MenuMusicService doesn't run under a launch.
+    if (!g_playing && g_start_at != 0 && Settings().launch_music != "off") MenuMusicStart();
     if (!g_playing) return false;
     // "Fade out": nothing is kept, so nothing is paused or resumed around the
     // cIOS reload either (g_resume_at_ms stays -1): the music stays off for the
