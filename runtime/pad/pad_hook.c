@@ -1882,6 +1882,9 @@ static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32
      * Remote's format brings no buttons or sticks: the polls ask for its
      * own). */
     if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, status[PAD_KPAD_DATA_FORMAT], t);
+#ifdef RT_PAD_FORM_GAMECUBE
+    w->classic_game_kpad[chan] = t | 1u;
+#endif
 }
 
 /* From the game's thread (its main loop's sleep, WPADProbe, a KPAD read),
@@ -1915,6 +1918,17 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         int found, hidden;
         msr = interrupts_off();
         hidden = pad_classic_hidden(c, w, chan);
+#ifdef RT_PAD_FORM_GAMECUBE
+        /* One playing in a port the game is shown its Wii Remote on (the
+         * HOME Menu by the controller not in) comes from the game's own
+         * KPAD reads; once those stop, while the game reads PADRead, the
+         * pad code reads it too, so it plays on (CodeRabbit on #670). Not
+         * one with no port: the game's own Classic Controller. */
+        if (!hidden && ((w->classic.playing >> chan) & 1u) &&
+            (w->classic_game_kpad[chan] == 0 ||
+             t - (w->classic_game_kpad[chan] & ~1u) >= PAD_CLASSIC_GRACE_MS / 2u * c->ticks_per_ms))
+            hidden = 1;
+#endif
         interrupts_restore(msr);
         if (!hidden) continue;  /* the game reads it itself (pad_classic_take) */
         result = pad_replay_kpad((int32_t)chan, w->classic_kpad_status, 1u, c->kpad_takes_error ? &err : 0);
@@ -1923,7 +1937,8 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
                                        &sample, &hold);
         pad_classic_sample(c, w, chan, found, &sample, hold, now());
         /* The format the report shows, for the polls' asks. */
-        if (result > 0) pad_classic_kpad_format(c, w, chan, w->classic_kpad_status[PAD_KPAD_DATA_FORMAT], now());
+        if (found >= 0 && result > 0)
+            pad_classic_kpad_format(c, w, chan, w->classic_kpad_status[PAD_KPAD_DATA_FORMAT], now());
         interrupts_restore(msr);
     }
     w->classic_kpad_busy = 0;
@@ -2843,7 +2858,14 @@ int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t forma
     if (result != -1) return result;
     msr = interrupts_off();
     on = rtslot_on(&w->slot, (uint32_t)chan);
-    if (on) w->format[chan] = format;
+    if (on) {
+        w->format[chan] = format;
+#ifdef RT_PAD_CLASSIC_SOURCE
+        /* The game takes it as done: its reads there are this format's
+         * size (CodeRabbit on #670). */
+        rtslot_game_format_shown(&w->classic_wpad, (uint32_t)chan, format);
+#endif
+    }
     interrupts_restore(msr);
     return on ? 0 : result;
 }

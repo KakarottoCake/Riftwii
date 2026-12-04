@@ -404,6 +404,12 @@ void rtslot_game_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ga
     }
 }
 
+void rtslot_game_format_shown(struct rtslot_wpad* s, uint32_t slot, uint32_t game) {
+    if (slot >= RTSLOT_SLOTS) return;
+    s->game[slot] = (uint8_t)game;
+    if (s->pending[slot] == 0) s->asking[slot] = s->game[slot];
+}
+
 void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask, int32_t result) {
     uint32_t bit;
     int overtaken;
