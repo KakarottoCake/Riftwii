@@ -1217,9 +1217,10 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
         std::uint32_t to = 0;
         const BaseChange change = base_change(type, first, value, to);
         if (type == 0xE0 || type == 0xE2) {
-            // The end of conditions (an E2 ends its last byte's count of
-            // them). Its base reset runs whatever the conditions.
-            const std::size_t ended = type == 0xE0 ? open_conditions : (first & 0xFFu);
+            // The end of conditions (an E2 ends the count in its first
+            // word's low five bits, as codehandleronly.s reads it). Its
+            // base reset runs whatever the conditions.
+            const std::size_t ended = type == 0xE0 ? open_conditions : (first & 0x1Fu);
             open_conditions -= std::min(open_conditions, ended);
             if (type == 0xE0) else_off = false;
             else if ((first & 0x00100000u) != 0 && open_conditions == 0) else_off = true;

@@ -698,6 +698,12 @@ void test_codes_writing_into() {
                         0x90000000, 0x04A00000, 0x00000001})).size(), 1u);
     EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x20001004, 0x00000001, 0xE0000000, 0x00000000, 0x42000000,
                         0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    // The handler reads only an E2's low five bits: a count of 0x20 ends
+    // none, so the condition stays open and 0x80000000 stays possible.
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2000020, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2000021, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 0u);
     // An E2 with its else bit that closes the last condition turns the
     // codes after it off until an E0: the 42 to MEM2 may not run, so
     // 0x80000000 stays possible. Without the else bit, or after an E0, the
