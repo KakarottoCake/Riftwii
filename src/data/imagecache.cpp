@@ -65,8 +65,9 @@ std::size_t line_bytes(const CachedImage& entry) {
 }
 
 // The longest entry line valid_entry allows: a 20-digit size, a 6-character
-// ID, two 3-digit numbers, the flag, a 64-character title and a path.
-constexpr std::size_t kMaxLine = 20 + 20 + 6 + 3 + 3 + 1 + 64 + kMaxPath + 6;
+// ID, two 3-digit numbers, the flag, a 64-character title, a path and the
+// seven tabs between those eight fields.
+constexpr std::size_t kMaxLine = 20 + 20 + 6 + 3 + 3 + 1 + 64 + kMaxPath + 7;
 
 bool parse_entry_line(const std::string& line, CachedImage& entry) {
     std::string fields[kFieldsInLine];

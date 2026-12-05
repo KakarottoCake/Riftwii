@@ -982,11 +982,14 @@ const CachedImage* cached_image(const std::string& path, std::uint64_t size, std
 
 // Wii images only: the GameCube scans open their images themselves.
 void remember_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified) {
-    if (game.gamecube) return;
-    // The image that had this path before (another size or time) is gone.
+    // The image that had this path before (another size or time, or a Wii
+    // image now replaced by a GameCube one) is gone.
+    const std::size_t before = g_image_cache.size();
     g_image_cache.erase(std::remove_if(g_image_cache.begin(), g_image_cache.end(),
                                        [&](const CachedImage& entry) { return entry.path == game.path; }),
                         g_image_cache.end());
+    if (g_image_cache.size() != before) g_image_cache_changed = true;
+    if (game.gamecube) return;
     // Never more than the file keeps: the oldest entries go first.
     if (g_image_cache.size() >= kImageCacheMaxEntries)
         g_image_cache.erase(g_image_cache.begin(), g_image_cache.begin() + (g_image_cache.size() + 1 - kImageCacheMaxEntries));
@@ -1461,7 +1464,11 @@ bool check_image_game(ImageGame& game, std::string& error) {
             break;
         }
     }
-    if (opened.display.empty() || opened.display == named) {
+    if (id_from_image_path(opened.path).empty() && opened.id != named) {
+        // The list showed the saved entry's name: this is another game now,
+        // named by the same rules as at a scan.
+        opened.display = display_title(titles(), opened.id, opened.path, opened.title);
+    } else if (opened.display.empty() || opened.display == named) {
         opened.display = display_title(nullptr, opened.id, opened.path, opened.title);
     }
     logf("  %s \"%s\", %u piece(s)\n", opened.id.c_str(), opened.title.c_str(), pieces);

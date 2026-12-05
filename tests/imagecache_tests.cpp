@@ -51,6 +51,22 @@ static void RoundTrip() {
     }
 }
 
+// Every field at its longest: the line is still one the reader takes back.
+static void LongestEntryRoundTrips() {
+    CachedImage longest;
+    longest.size = 18446744073709551615ull;
+    longest.modified = 18446744073709551615ull;
+    longest.id = "RMCE01";
+    longest.revision = 255;
+    longest.disc_number = 255;
+    longest.title = std::string(64, 'T');
+    longest.path = "usb1:/" + std::string(1024 - 6, 'p');
+    std::vector<CachedImage> read;
+    CHECK(riftwii::parse_image_cache(riftwii::serialize_image_cache({longest}), read));
+    CHECK(read.size() == 1);
+    if (read.size() == 1) CHECK(read[0].path == longest.path && read[0].title == longest.title);
+}
+
 static void InvalidEntriesLeftOut() {
     std::vector<CachedImage> entries = Sample();
     entries[0].title = "TAB\tINSIDE";
@@ -122,6 +138,7 @@ int main() {
     LookupTellsSwappedFilesApart();
     ByteLimitHonored();
     RoundTrip();
+    LongestEntryRoundTrips();
     InvalidEntriesLeftOut();
     DamagedFilesGiveNothing();
     if (failures == 0) std::cout << "imagecache tests passed\n";
