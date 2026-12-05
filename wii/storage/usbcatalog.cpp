@@ -956,6 +956,10 @@ bool open_game(const ImageVolume& volume, const std::string& prefix, const std::
 constexpr const char* kImageCachePath = "sd:/riftwii/imagecache.txt";
 std::vector<CachedImage> g_image_cache;
 std::set<std::string> g_image_cache_seen;  // this scan's images without an ID in their name
+// The volumes this scan walked ("sd:/", "usb1:/"): only their entries can be
+// forgotten, so a drive that is not plugged in, or a WBFS drive in its
+// place, keeps the list of the one that will come back.
+std::vector<std::string> g_image_cache_roots;
 bool g_image_cache_read = false;
 bool g_image_cache_changed = false;
 unsigned g_image_cache_hits = 0;  // this scan's images listed from the cache
@@ -1015,24 +1019,40 @@ void write_image_cache() {
         g_image_cache_changed = false;
 }
 
-// After a drive's scan: forgets the images of that drive the scan did not
-// see (deleted or moved), then writes the cache if it changed.
+// At the start of a drive's scan: a scan cut short before its end (a
+// deferred USB listing) leaves its counts behind, which belong to no one.
+void begin_image_cache_scan() {
+    g_image_cache_seen.clear();
+    g_image_cache_roots.clear();
+    g_image_cache_hits = 0;
+}
+
+void walked_image_volume(const std::string& root) {
+    try_push_back(g_image_cache_roots, root);
+}
+
+bool on_walked_volume(const std::string& path) {
+    for (const std::string& root : g_image_cache_roots)
+        if (path.compare(0, root.size(), root) == 0) return true;
+    return false;
+}
+
+// After a drive's scan: forgets the images on the volumes it walked that it
+// did not see (deleted or moved), then writes the cache if it changed.
 void finish_image_cache(ImageDevice device) {
     read_image_cache();
     if (g_image_cache_hits > 0)
         logf("%s: %u image(s) without an ID in their name listed from %s, without opening them\n",
              device_name(device), g_image_cache_hits, kImageCachePath);
-    g_image_cache_hits = 0;
-    const bool sd = device == ImageDevice::Sd;
     const std::size_t before = g_image_cache.size();
     g_image_cache.erase(std::remove_if(g_image_cache.begin(), g_image_cache.end(),
                                        [&](const CachedImage& entry) {
-                                           return (entry.path.compare(0, 3, "sd:") == 0) == sd &&
+                                           return on_walked_volume(entry.path) &&
                                                   g_image_cache_seen.count(entry.path) == 0;
                                        }),
                         g_image_cache.end());
     if (g_image_cache.size() != before) g_image_cache_changed = true;
-    g_image_cache_seen.clear();
+    begin_image_cache_scan();
     write_image_cache();
 }
 
@@ -2505,6 +2525,7 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
     // Home and USB scan details still name them.
     out.partition_failures = g_usb_partition_failures;
     if (!mounted) return false;
+    begin_image_cache_scan();
     if (defer_listing && defer_listing()) return true;
     if (g_usb_raw_disc) {
         out.games.push_back(g_usb_disc_game);
@@ -2530,6 +2551,7 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
             if (defer_listing && defer_listing()) return true;
             const ImageVolume* volume = find_image_volume(g_usb_volumes, prefix);
             const std::size_t before = out.games.size();
+            walked_image_volume(prefix);
             scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "wbfs", true, UsbImageFormat::Wbfs, out, failure, defer_listing);
             scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "games", false, UsbImageFormat::Iso, out, failure, defer_listing);
             scan_own_folders(*volume, prefix.substr(0, prefix.size() - 2), ImageDevice::Usb, out, failure, defer_listing);
@@ -2600,6 +2622,8 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     logf("SD: scanning for images\n");
     if (!libogc_sd_inserted()) { error = "no SD card is inserted"; return false; }
     if (!mount_image_volume(&sd_read, g_sd_volume, error)) { error = "SD has no readable FAT32 or NTFS volume: " + error; return false; }
+    begin_image_cache_scan();
+    walked_image_volume("sd:/");
     std::string failure; scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure); scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure);
     scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure);
     ScanGcImages(out.games, &out.ciso);
