@@ -3711,7 +3711,7 @@ public:
 			// with a count wraps at three.
 			label->SetWrap(true, tile.w - 12, shortCard || tile.value.empty() ? 2 : 3);
 			// A word wider than the card has no place to wrap and ran edge to
-			// edge ("Jacquettes" at 4:3): every name gets the size at which the
+			// edge ("Jaquettes" at 4:3): every name gets the size at which the
 			// widest one fits, down to 12 points.
 			label->SetFontSize(nameSize);
 			// A short card and a card with no count have the picture and the

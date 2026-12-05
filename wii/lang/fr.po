@@ -526,10 +526,10 @@ msgid "Opening the game..."
 msgstr "Ouverture du jeu..."
 
 msgid "Waiting for a cover download to finish..."
-msgstr "Attente de la fin d'un téléchargement de jacquette..."
+msgstr "Attente de la fin d'un téléchargement de jaquette..."
 
 msgid "Waiting for a box art download to finish..."
-msgstr "Attente de la fin d'un téléchargement de jacquette..."
+msgstr "Attente de la fin d'un téléchargement de jaquette..."
 
 msgid "Stopping the theme download..."
 msgstr "Arrêt du téléchargement des thèmes..."
@@ -787,16 +787,16 @@ msgid "GameTDB has only one cover for this game."
 msgstr "GameTDB n'a qu'une jaquette pour ce jeu."
 
 msgid "Downloading the cover..."
-msgstr "Téléchargement de la jacquette..."
+msgstr "Téléchargement de la jaquette..."
 
 msgid "Cover downloaded."
 msgstr "Jaquette téléchargée."
 
 msgid "GameTDB has no cover for this game."
-msgstr "GameTDB ne possède aucune jacquette pour ce jeu."
+msgstr "GameTDB ne possède aucune jaquette pour ce jeu."
 
 msgid "Could not download the cover: {1}"
-msgstr "Impossible de télécharger la jacquette : {1}"
+msgstr "Impossible de télécharger la jaquette : {1}"
 
 msgid "Menu sounds"
 msgstr "Sons du menu"
