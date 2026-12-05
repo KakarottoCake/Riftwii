@@ -56,7 +56,8 @@ int32_t pad_info_first(struct rt_pad_context* c, int32_t chan);
 int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint32_t callback, int32_t result);
 uint32_t pad_on_kpad_enter(struct rt_pad_context* c);
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status);
+uint32_t pad_wread_format(struct rt_pad_context* c, int32_t chan);
+void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for);
 void pad_format_starts(struct rt_pad_context* c, int32_t chan, uint32_t format);
 int32_t pad_on_set_format(struct rt_pad_context* c, int32_t chan, uint32_t format, int32_t result);
 #endif
@@ -1749,10 +1750,11 @@ int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint3
  * pad manager): on the stand-in's channel the report it copied (none: no
  * Wii Remote there) becomes the stand-in's (rtgcwii_wpad_status), with the
  * pads read first as at a KPAD read. The game reading it there has heard
- * of the stand-in (rtgcwii_heard). */
-void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
+ * of the stand-in (rtgcwii_heard). `sized_for`: pad_wread_format's answer
+ * as the call started. */
+void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
-    uint32_t msr, sized_for;
+    uint32_t msr;
     int camera = 0, real = 0;
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS || !pad_in_ram(status) ||
         !pad_in_ram(status + RTGCWII_WPAD_FS_BYTES - 1))
@@ -1781,14 +1783,6 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
         for (i = 0; i < RTGCWII_WPAD_ERR; ++i) any |= status[i];
         msr = interrupts_off();
         real = rtslot_wpad_read(&w->slot, (uint32_t)chan, (int8_t)status[RTGCWII_WPAD_ERR], any == 0);
-        /* The format the game's buffer is sized for: the one it had when
-         * it called WPADRead, or a shorter one it was still asking for then
-         * (rtgcwii_read_format; CodeRabbit on #680). The poll below can run
-         * the game's connect and extension callbacks (pad_gcwii_tell, in the
-         * PADRead it runs), and one that asks for a Nunchuk format there
-         * would otherwise have 50 bytes written into a 42-byte buffer. The
-         * new format counts from the game's next read. */
-        sized_for = rtgcwii_read_format(w, (uint32_t)chan);
         interrupts_restore(msr);
     }
     /* The pads, whatever the report: a game that reads only WPAD
@@ -1837,6 +1831,26 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
         }
     }
     interrupts_restore(msr);
+}
+
+/* WPADRead(chan, status) is starting (WPAD's own runs next, then
+ * pad_on_wpad_read): the data format the game's buffer is sized for, taken
+ * before anything in the call can change it. That is the format the game
+ * has, or a shorter one it is still asking for (rtgcwii_read_format;
+ * CodeRabbit on #680). Taken any later, a format the game asks for meanwhile
+ * would count: from the poll in pad_on_wpad_read (the game's connect and
+ * extension callbacks, pad_gcwii_tell, in the PADRead it runs), or from
+ * another thread once WPAD's own read is back (CodeRabbit CLI), and asking
+ * for a Nunchuk format there put 50 bytes into a 42-byte buffer. A new
+ * format counts from the game's next read. The hook keeps the answer on its
+ * own stack, so reads on other channels or threads don't share it. */
+uint32_t pad_wread_format(struct rt_pad_context* c, int32_t chan) {
+    uint32_t msr, format;
+    if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return 0;
+    msr = interrupts_off();
+    format = rtgcwii_read_format((const struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan);
+    interrupts_restore(msr);
+    return format;
 }
 
 /* WPADSetDataFormat(chan, format): "no controller" (-1) on the stand-in's

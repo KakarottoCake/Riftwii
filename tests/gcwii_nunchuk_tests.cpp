@@ -365,8 +365,9 @@ void TestWpadStatus() {
 // game's connect callback, which asks for a Nunchuk format (4, 50 bytes) on
 // the stand-in's channel (pad_on_set_format notes it at once). The report
 // for this read is still the 42 bytes the buffer was sized for (the format
-// pad_on_wpad_read took before the poll); before the fix all 50 went in, 8
-// past the buffer. The next read gets the Nunchuk's 50.
+// pad_wread_format took as WPADRead started; the same holds for a format
+// asked for by another thread once WPAD's own read is back); before the fix
+// all 50 went in, 8 past the buffer. The next read gets the Nunchuk's 50.
 void TestWpadStatusFormatChangedInRead() {
     rtgcwii w = fresh();
     Pads p;
