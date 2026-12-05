@@ -5205,8 +5205,8 @@ msgstr "Usa la memory card nello slot B come slot A (solo sulla Wii originale)."
 msgid "Press A to choose or make a named card. Press Left for other kinds."
 msgstr "Premi A per scegliere o creare una memory card con nome. Premi Sinistra per gli altri tipi."
 
-msgid "This European game doesn't support 480p or 240p here."
-msgstr "Questo gioco europeo non supporta 480p o 240p qui."
+msgid "480p and 240p are for US and Japanese games. This game keeps its own picture."
+msgstr "480p e 240p sono per i giochi americani e giapponesi. Questo gioco mantiene la sua immagine."
 
 msgid "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode."
 msgstr "Prova 240p per la pixel art su una TV a tubo catodico. Alcuni giochi mantengono la modalità originale."
@@ -5475,8 +5475,8 @@ msgstr "Usa WiiRD per cercare errori. Pausa all’avvio aspetta il computer prim
 msgid "Add, update or remove the channel that opens RiftWii from the Wii Menu."
 msgstr "Aggiungi, aggiorna o rimuovi il canale che apre RiftWii dal menu Wii."
 
-msgid "RiftWii {1} is ready. Update now?"
-msgstr "RiftWii {1} è disponibile. Aggiornare ora?"
+msgid "RiftWii {1} is out (you have {2}). Update now?"
+msgstr "RiftWii {1} è disponibile (hai la {2}). Aggiornare ora?"
 
 msgid "Skip this update?"
 msgstr "Saltare questo aggiornamento?"
@@ -5505,8 +5505,8 @@ msgstr "Esci dal menu HOME per tornare a RiftWii."
 msgid "Install the RiftWii channel to return here when you quit a game."
 msgstr "Installa il canale RiftWii per tornare qui quando esci da un gioco."
 
-msgid "Show the disc on Home so you can start it."
-msgstr "Mostra il disco nella Home per poterci giocare."
+msgid "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here."
+msgstr "Mostra il disco nella Home. Un disco si avvia anche con questa opzione spenta, e qui puoi riattivarla."
 
 msgid "Change how games look on your TV."
 msgstr "Cambia come si vedono i giochi sulla TV."
