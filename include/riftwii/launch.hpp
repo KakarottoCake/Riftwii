@@ -137,7 +137,10 @@ struct GameSettings {
     // "classic": each one is a Classic Controller on its
     // own Wii Remote channel (runtime/rtgcwii.h); "nunchuk": each one is a
     // Wii Remote with a Nunchuk there; "sideways": a Wii Remote held
-    // sideways; "pointing": a Wii Remote held upright, pointed at the screen.
+    // sideways; "pointing": a Wii Remote held upright, pointed at the screen;
+    // "gamecube": the other way round (#658), each real Classic
+    // Controller plays as a GameCube controller (in the first free port,
+    // kept for the session).
     std::string gc_controllers = "off";
     std::string region_strings = "off"; // "on": the Region strings fix (gx_country_strings)
     std::string nand_source = "auto";

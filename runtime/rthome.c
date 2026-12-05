@@ -107,6 +107,12 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
         h->since = now | 1u;
         return;
     }
+#ifdef RT_PAD_FORM_GAMECUBE
+    /* No combo at all (Settings > Leaving a game, HOME only: the loader's
+     * RTHOME_NO_COMBO), however long it's held: the time base wraps in
+     * about 70 s, so no hold time is out of reach. */
+    if (h->hold == RTHOME_NO_COMBO) return;
+#endif
     if (elapsed(now, h->since) < h->hold) return;
 #ifdef RT_PAD_STANDIN
     h->channel = free_channel(h, port, own, real);
@@ -134,6 +140,40 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
 
 #ifdef RT_PAD_STANDIN
 void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) { rthome_pads_own(h, status, now, 0u, 0u); }
+#endif
+
+#if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \
+    defined(RT_PAD_FORM_POINTING)
+/* As rthome_pads_own starts the stand-in once the combo has been held, on
+ * the channel and port given (kept apart from it so the builds that read no
+ * Classic Controllers stay as they were). */
+int rthome_ask(struct rthome* h, uint32_t channel, uint32_t port, const uint8_t* pad, uint32_t stale, uint32_t now) {
+    uint32_t i;
+    if (channel >= RTHOME_CHANNELS || port >= RTHOME_CHANNELS) return 0;
+    /* Done (the last menu closed, or the game refused): a new HOME press is
+     * a fresh ask, as the combo's once let go is, not one to wait out
+     * until the next check moves it on (CodeRabbit). */
+    if (h->phase == RTHOME_DONE) h->phase = RTHOME_IDLE;
+    if (h->phase != RTHOME_IDLE) return 0;
+    h->channel = channel;
+    h->port = port;
+    h->stale = stale;
+    h->last = 0;
+    h->samples = 0;
+    h->worked = 0xFFFFFFFFu;  /* none yet */
+    h->aside_home = 0;
+    h->selected = RTHOME_NO_SELECTION;
+    h->menu_seen = 0;
+    h->remote_last = 0;
+    h->pointer[0] = h->pointer[1] = 0;  /* the screen's centre */
+    h->phase = RTHOME_PRESSING;
+    h->since = now | 1u;
+    /* keep_pad's, from the pad given */
+    for (i = 0; i < RTHOME_PAD_STATUS_BYTES; ++i) h->pad[i] = pad[i];
+    h->stale &= pad_buttons(pad);
+    ++h->samples;
+    return 1;
+}
 #endif
 
 void rthome_probed(struct rthome* h, uint32_t channel, int32_t result) {

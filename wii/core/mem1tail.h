@@ -41,6 +41,12 @@
  * menu code, #561, left the line past the stack's start in CI's build). */
 #define RIFTWII_COVERS_STACK_BYTES (16 * 1024)
 #define RIFTWII_BOXART_STACK_BYTES (16 * 1024)
+/* The start-up button sampler's thread (wii/controllers/startupinput.cpp),
+ * started by main when "start the last game" is on: after the scan stack
+ * too, since the in-game pad code's MEM2 move (#669) on top of the 2612
+ * release left the test build's scan stack starting 0xA0 bytes above the
+ * line. */
+#define RIFTWII_STARTUP_INPUT_STACK_BYTES (8 * 1024)
 
 #ifdef __cplusplus
 extern "C" {
@@ -51,6 +57,7 @@ extern unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];
 extern unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
 extern unsigned char riftwii_covers_stack[RIFTWII_COVERS_STACK_BYTES];
 extern unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
+extern unsigned char riftwii_startup_input_stack[RIFTWII_STARTUP_INPUT_STACK_BYTES];
 /* wii/storage/usbcatalog.cpp's drive check (check_d2x_usb_drive): one
  * sector of any size, the first of the game's drive, read once the menu has
  * opened the game, never before main. It is defined in mem1tail.c before

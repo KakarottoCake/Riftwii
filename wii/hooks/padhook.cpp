@@ -23,6 +23,7 @@
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
+#include "memlimits.hpp"
 #include "pad_hook.h"
 #include "rtgcwii.h"
 #include "pentablet.h"
@@ -46,6 +47,11 @@ namespace riftwii::wii {
 namespace {
 
 constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
+// The game's arena bounds in low memory, checked at install and after the
+// codes' run (riftwii::pad_arenas_clear).
+constexpr std::uint32_t kArena1HiField = 0x80000034;
+constexpr std::uint32_t kOsArena1HiField = 0x80003110;
+constexpr std::uint32_t kMem2ArenaStartField = 0x80003124;
 // A constant: boot.cpp writes the bus clock to 0x800000F8 only at the handover, after this is planned (read there,
 // a launch from the RiftWii channel got 0, leaving the adapter's timeouts at a few microseconds and its ports empty).
 constexpr std::uint32_t kBusClock = 0x0E7BE2C0;  // the time base runs at a quarter of it
@@ -198,7 +204,9 @@ bool own_list(std::int32_t fd, s32& count) {
 // (PadHook::standin_nunchuk), with the sideways Wii Remote form
 // (kBlobSideways, RT_PAD_FORM_SIDEWAYS; PadHook::standin_sideways), and with
 // the pointing Wii Remote form (kBlobPointing, RT_PAD_FORM_POINTING;
-// PadHook::standin_pointing).
+// PadHook::standin_pointing). And the other way round, Classic Controllers as
+// GameCube controllers (kBlobGameCube, RT_PAD_FORM_GAMECUBE;
+// PadHook::standin_gamecube, #658).
 enum BlobKind {
     kBlobFull = 0,
     kBlobAdapter = 1,
@@ -208,20 +216,23 @@ enum BlobKind {
     kBlobNunchuk = 8,
     kBlobSideways = 10,
     kBlobPointing = 12,
-    kBlobKinds = 14
+    kBlobGameCube = 14,
+    kBlobKinds = 16
 };
-int kind_of(bool adapter_only, bool pads_only, bool home, bool standin, bool nunchuk, bool sideways, bool pointing) {
+int kind_of(bool adapter_only, bool pads_only, bool home, bool standin, bool nunchuk, bool sideways, bool pointing,
+            bool gamecube) {
     if (home && standin)
         return (nunchuk     ? kBlobNunchuk
                 : sideways ? kBlobSideways
                 : pointing ? kBlobPointing
+                : gamecube ? kBlobGameCube
                            : kBlobClassic) +
                (adapter_only ? 1 : 0);
     return (adapter_only ? kBlobAdapter : pads_only ? kBlobPads : kBlobFull) + (home ? 0 : kBlobNoHome);
 }
 int kind_of(const PadHook& hook) {
     return kind_of(hook.adapter_only, hook.pads_only, hook.home_blob, hook.standin, hook.standin_nunchuk,
-                   hook.standin_sideways, hook.standin_pointing);
+                   hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
 }
 // A build without the HOME Menu (its smaller context and header).
 bool no_home(int kind) { return kind >= kBlobNoHome && kind < kBlobClassic; }
@@ -241,7 +252,9 @@ const char* build_name(int kind) {
                                                   "full build with the stand-ins as a sideways Wii Remote",
                                                   "adapter's build with the stand-ins as a sideways Wii Remote",
                                                   "full build with the stand-ins as a pointing Wii Remote",
-                                                  "adapter's build with the stand-ins as a pointing Wii Remote"};
+                                                  "adapter's build with the stand-ins as a pointing Wii Remote",
+                                                  "full build with Classic Controllers as GameCube controllers",
+                                                  "adapter's build with Classic Controllers as GameCube controllers"};
     return names[kind];
 }
 // The builds are the pads plugin's (plugins/pads, docs/PLUGINS.md "The
@@ -426,7 +439,13 @@ bool blob_whole(int kind) {
         return false;
     // Every Wii Remote form's build has both (pad_entry.S): one with none
     // would leave a game that reads WPAD itself without the stand-in's
-    // reports (CodeRabbit on #650).
+    // reports (CodeRabbit on #650). The GameCube controller choice's builds,
+    // after them, hook both too (#658): WPADSetDataFormat for the Classic
+    // Controller's data format (one with none would leave its sticks and
+    // buttons out of a game that asks for a bare Wii Remote's), WPADRead so
+    // a game that reads WPAD itself never gets a report larger than the
+    // format it asked for (CodeRabbit on fork #27).
+    if (kind >= kBlobGameCube) return sh.hook_format != 0 && sh.hook_wread != 0;
     return kind < kBlobNunchuk || (sh.hook_wread != 0 && sh.hook_format != 0);
 }
 
@@ -466,9 +485,67 @@ void sync_code(std::uint32_t address, std::uint32_t bytes) {
     ICInvalidateRange(reinterpret_cast<void*>(address), bytes);
 }
 
-bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
-    if (!p.has_offset || p.value.empty()) return false;
-    return p.offset < static_cast<std::uint64_t>(start) + bytes && p.offset + p.value.size() > start;
+// Its address as the patcher takes it (0xC0..., 0x80... or a short one:
+// memory_patch_target), so every spelling of one place is judged the same
+// (CodeRabbit on fork #28). An ocarina patch writes nothing there: its
+// address is its branch's target and its one write is a blr in the game's
+// own code. A search patch writes where its pattern is found in the game's
+// loaded image, so it's judged by how far its replacement can reach from
+// there, not by its offset (CodeRabbit on #669 and its CLI).
+bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes, const std::vector<MemoryRegion>& loaded) {
+    if (p.search) return search_patch_may_write(p, loaded, start, bytes);
+    if (!p.has_offset || p.value.empty() || p.ocarina) return false;
+    const std::uint64_t at = memory_patch_target(p);
+    return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
+}
+
+// The pad code's memory as a plan or an install left it.
+riftwii::PadSpans spans_of(const PadHook& hook) {
+    riftwii::PadSpans spans;
+    spans.place = hook.place;
+    spans.code_base = hook.code_base;
+    spans.code_bytes = hook.code_bytes;
+    spans.state_base = hook.state_base;
+    spans.state_bytes = hook.state_bytes;
+    spans.veneer = hook.veneer;
+    spans.veneer_bytes = hook.veneer == 0                       ? 0u
+                         : hook.place == PadPlace::Mem2Top     ? kPadVeneerBytes
+                                                               : kPadVeneerRoom;
+    return spans;
+}
+
+// A checksum (FNV-1a) of the pad code's memory: its code and state, and
+// with `veneers` the veneers too (written only at install). Its writers are
+// RiftWii's own steps, so any other change is a pack's patch or a code.
+std::uint32_t pad_memory_sum(const riftwii::PadSpans& pad, bool veneers) {
+    std::uint32_t sum = 2166136261u;
+    const auto add = [&sum](std::uint32_t base, std::uint32_t bytes) {
+        const auto* p = reinterpret_cast<const std::uint8_t*>(base);
+        for (std::uint32_t i = 0; i < bytes; ++i) sum = (sum ^ p[i]) * 16777619u;
+    };
+    add(pad.code_base, pad.code_bytes);
+    add(pad.state_base, pad.state_bytes);
+    if (veneers && pad.veneer != 0) add(pad.veneer, pad.veneer_bytes);
+    return sum;
+}
+
+// The game's arena bounds as the words in low memory hold them now: MEM1's
+// top twice, MEM2's start and end.
+void read_arena_bounds(std::uint32_t (&bounds)[4]) {
+    bounds[0] = read32(kArena1HiField);
+    bounds[1] = read32(kOsArena1HiField);
+    bounds[2] = read32(kMem2ArenaStartField);
+    bounds[3] = read32(kMem2ArenaEndField);
+}
+
+bool arenas_clear(const riftwii::PadSpans& pad, const std::uint32_t (&bounds)[4]) {
+    return riftwii::pad_arenas_clear(pad, bounds[0], bounds[1], bounds[2], bounds[3]);
+}
+
+bool arenas_clear_now(const riftwii::PadSpans& pad) {
+    std::uint32_t bounds[4];
+    read_arena_bounds(bounds);
+    return arenas_clear(pad, bounds);
 }
 
 }  // namespace
@@ -1093,7 +1170,7 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
     // this, and install_pad_hook leaves them out of the others), and WPAD's
     // callback is told where KPAD has none of its own.
     if (out.standin) {
-        out.wpad_read = find_wpad_read(text);
+        out.wpad_read = find_wpad_read(text, &out.wpad_read_unusable);
         out.wpad_set_format = find_wpad_set_format(text);
         logf("GameCube adapter: WPADRead %s0x%08x, WPADSetDataFormat %s0x%08x (with GameCube controllers as Wii "
              "Remotes, a game that reads WPAD itself gets the stand-in's reports)\n",
@@ -1787,15 +1864,34 @@ void read_patched_code(const std::vector<MemoryPatch>& patches, PatchedCode& out
         logf("GameCube adapter: a PADRead in the packs' memory patches isn't looked for: %s\n", error.c_str());
 }
 
+// What classic_route needs from the search (classicroute.hpp).
+static ClassicRouteFacts classic_route_facts(const PadHook& out) {
+    ClassicRouteFacts facts;
+    facts.gamecube_form = out.standin_gamecube;
+    facts.remote_form = out.standin_nunchuk || out.standin_sideways || out.standin_pointing;
+    facts.wpad_read = out.wpad_read;
+    facts.wpad_set_format = out.wpad_set_format;
+    facts.kpad_read = out.kpad_read;
+    facts.kpad_status_bytes = out.kpad_status_bytes;
+    facts.wpad_read_unusable = out.wpad_read_unusable;
+    return facts;
+}
+
+// Classic Controllers need no adapter, as GameCube controllers or as Wii
+// Remotes, wherever the pad code reads them: a Wii U with no adapter, or an
+// adapter whose handle can't be taken, still has them (CodeRabbit on #670).
+static bool classic_without_adapter(const PadHook& out) { return out.classic.route != ClassicRoute::Off; }
+
 bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<MemoryPatch>& patches,
                         const std::vector<MemoryRegion>& loaded, bool program_from_pack, bool standin, bool nunchuk,
-                        bool sideways, bool pointing, bool usb, PadHook& out, std::string& why) {
+                        bool sideways, bool pointing, bool gamecube, bool usb, PadHook& out, std::string& why) {
     out = PadHook{};
     out.demo = demo;
     out.standin = standin;
     out.standin_nunchuk = standin && nunchuk;
     out.standin_sideways = standin && sideways;
     out.standin_pointing = standin && pointing;
+    out.standin_gamecube = standin && gamecube;
     std::vector<CodeRange> text;
     for (std::size_t i = 0; i < kDolTextSections; ++i) {
         const DolSection& s = dol.sections[i];
@@ -1840,8 +1936,9 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         std::vector<CodeRange> view;
         pad.idle_reset =
             code_with_patches(text, patched, view) ? find_wii_remote_idle_reset(view, find_wpad_probe(view)) : 0;
-        logf("GameCube adapter: no PADRead in this game; the hook reads the GameCube controllers itself for "
-             "their stand-in, on the adapter and on the Wii's own ports\n");
+        if (!out.standin_gamecube)
+            logf("GameCube adapter: no PADRead in this game; the hook reads the GameCube controllers itself for "
+                 "their stand-in, on the adapter and on the Wii's own ports\n");
     }
     out.read = pad.read;
     out.read_in_patch = from_patch;
@@ -1930,6 +2027,14 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         written_held = try_reserve(written, all_spans.size());
         if (written_held)
             for (const auto& span : all_spans) written.push_back({span.first, span.second.data(), span.second.size()});
+    }
+    // Classic Controllers as GameCube controllers feed the game's PADRead,
+    // its own or one a pack's search patch adds (found just above, so a
+    // pack's still gets USB controllers and the adapter; CodeRabbit CLI):
+    // with neither there is nothing for them to feed (#658).
+    if (out.standin_gamecube && pad.read == 0) {
+        why = "this game has no GameCube controller support (no PADRead)";
+        return false;
     }
     // The screen-dimming reset, as all the pack's writes leave it
     // (CodeRabbit on #651). A ports' reset is checked with the 16 bytes
@@ -2032,9 +2137,12 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     // (Below: a pack with more memory writes than the checks follow counts
     // as bringing its own controller code: they can't vouch that it doesn't.)
     const bool too_many = standin && !pack_reads_pad && !program_pad && (plan.incomplete || !spans_fit);
-    // WPADRead's entry counts where the stand-in's form hooks it.
+    // WPADRead's entry counts where the stand-in's form hooks it, or reads
+    // the Classic Controllers through it (the GameCube controller choice:
+    // a pack's WPADRead would hand the pad code its reports, not WPAD's;
+    // CodeRabbit CLI).
     const std::uint32_t wpad_read_hooked =
-        standin && (nunchuk || sideways || pointing) ? find_wpad_read(text) : 0u;
+        standin && (nunchuk || sideways || pointing || gamecube) ? find_wpad_read(text) : 0u;
     const bool pack_wraps = standin && !pack_reads_pad && !program_pad && !too_many &&
                             pack_wraps_wii_reads(patches, plan, all_spans, find_kpad_read(text).address, find_wpad_probe(text),
                                                  wpad_read_hooked, program_from_pack);
@@ -2077,7 +2185,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
             ProgressNote(tr("Controls from a pack: 'Controllers act as' is off."),
                          "Controls from a pack: 'Controllers act as' is off.");
         standin = false;
-        out.standin = out.standin_nunchuk = out.standin_sideways = out.standin_pointing = false;
+        out.standin = out.standin_nunchuk = out.standin_sideways = out.standin_pointing = out.standin_gamecube = false;
     } else if (pack_ports) {
         // A pack that reads the GameCube ports straight from the hardware
         // over the game's own program (quatric's GameCube controller patches)
@@ -2163,6 +2271,14 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
                    : !written.empty() ? find_gc_si_probe_with_patches(text_and_written, written, out.read)
                    : from_patch       ? find_gc_si_probe_with_patches(text, patched, out.read)
                                       : find_gc_si_probe(text, out.read);
+    // The real Classic Controllers: whether the pad code reads them, and
+    // how, decided once here (classicroute.hpp).
+    {
+        const ClassicRouteFacts facts = classic_route_facts(out);
+        out.classic = classic_route(facts);
+        if ((facts.gamecube_form || facts.remote_form) && out.classic.route == ClassicRoute::Off)
+            logf("GameCube adapter: Classic Controllers stay the game's own: %s\n", out.classic.why);
+    }
     // Where SIProbe is missing the adapter still plays: only a game that
     // asks it before reading a port misses the adapter's ports (#510).
     if (out.si_probe != 0)
@@ -2192,16 +2308,22 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         }
         // A Wii U has no GameCube ports of its own: with no adapter nothing
         // would ever reach the stand-in, so no hook, no memory taken and the
-        // crash recorder stays (JackW6809 on #651).
-        if (is_wii_u()) {
+        // crash recorder stays (JackW6809 on #651). Classic Controllers need
+        // no adapter, as GameCube controllers or as Wii Remotes
+        // (classic_without_adapter).
+        if (is_wii_u() && !classic_without_adapter(out)) {
             why = "no adapter, and a Wii U has no GameCube ports of its own for the GameCube controllers' stand-in";
             return false;
         }
         // The Wii's own ports play as Classic Controllers, and
         // USB is never asked anything (on some d2x a USB check broke the
         // game's disc reads, settle_gc_adapter).
-        logf("GameCube adapter: none in use; the hook goes in for the GameCube controllers' stand-in (the "
-             "Wii's own GameCube ports)\n");
+        logf(out.standin_gamecube
+                 ? "GameCube adapter: none in use; the hook goes in for Classic Controllers as GameCube controllers\n"
+             : is_wii_u()
+                 ? "GameCube adapter: none in use; the hook goes in for Classic Controllers as Wii Remotes\n"
+                 : "GameCube adapter: none in use; the hook goes in for the GameCube controllers' stand-in (the "
+                   "Wii's own GameCube ports)\n");
         out.fd = -1;
         out.version = 5;
         out.no_usb = true;
@@ -2226,6 +2348,21 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
         return false;
     }
     if (!take_adapter_handle(out.fd, out.version, out.known_dev, why, &out.devices_unknown)) {
+        // Classic Controllers need no adapter: with the functions they need,
+        // the hook goes in without one, as with no adapter in use (above;
+        // CodeRabbit CLI on #658's first piece), in the Wii Remote choices
+        // too (CodeRabbit on #670).
+        if (classic_without_adapter(out) && out.kpad_read != 0 && out.wpad_probe != 0) {
+            logf(out.standin_gamecube
+                     ? "GameCube adapter: %s; Classic Controllers as GameCube controllers go on without it\n"
+                     : "GameCube adapter: %s; Classic Controllers as Wii Remotes go on without it\n",
+                 why.c_str());
+            out.fd = -1;
+            out.version = 5;
+            out.no_usb = true;
+            out.ven_fd = -1;
+            return true;
+        }
         if (!demo) return false;
         logf("GameCube adapter: %s; demo mode goes on without it\n", why.c_str());
         out.fd = -1;
@@ -2484,7 +2621,7 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     decide_pad_inputs(hook, code_build, true);
     const int kind =
         kind_of(hook.adapter_only, hook.pads_only, wants_home_build(hook, code_build), hook.standin, hook.standin_nunchuk,
-                hook.standin_sideways, hook.standin_pointing);
+                hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
     const std::uint32_t bytes = kBuildBytes[kind];
     g_build = static_cast<std::uint8_t*>(memalign(32, (bytes + 31u) & ~31u));
     if (g_build == nullptr) {
@@ -2526,10 +2663,16 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
             message = tr("A part of RiftWii couldn't be used (the {1} add-on). Update RiftWii again.", {kPadsPlugin});
         return fail("the plugin could not be used (its own line above says why)", false);
     }
-    if (result != RWP_PADS_COPIED)
+    if (result != RWP_PADS_COPIED) {
+        // The plugin unpacks the builds' shared dictionary into its arena
+        // first: no room there is memory, not a damaged plugin.
+        const bool no_room = result == RWP_LAUNCH_NO_MEMORY;
+        if (no_room)
+            message = tr("There was not enough memory for the {1} add-on. Restart RiftWii and try again.", {kPadsPlugin});
         return fail("build " + std::to_string(kind) + " was not copied: " +
                         (request.error[0] != '\0' ? std::string(request.error) : std::string("no reason given")),
-                    true);
+                    !no_room);
+    }
     g_build_kind = kind;
     if (request.written != bytes || !blob_whole(kind))
         return fail("build " + std::to_string(kind) + " is not the one this RiftWii was built with (" +
@@ -2546,8 +2689,8 @@ namespace {
 
 bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    std::uint32_t ioctl_async, std::uint32_t ioctlv_async,
-                   const std::vector<MemoryPatch>& patches, PadHook& out, std::string& why,
-                   std::uint32_t mem1_veneer, std::uint32_t stage_base) {
+                   const std::vector<MemoryPatch>& patches, const std::vector<MemoryRegion>& loaded,
+                   PadHook& out, std::string& why, std::uint32_t mem1_veneer, std::uint32_t stage_base) {
     const bool demo = out.demo;
     // Without PADRead only GameCube controllers as Classic Controllers can
     // go on (checked again once their KPAD hooks are known, below).
@@ -2591,10 +2734,138 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
 
-    // 3. Memory: the blob below the MEM1 arena's top, the state at the
-    //    bottom of the MEM2 arena. For a code build both at the top of
-    //    the MEM2 arena instead, the arena's start (and the build's fixed
-    //    addresses) left alone. A pack's patch there turns it off.
+    // 2b. Whether the game runs code from MEM2 (riftwii/padplace.hpp). A
+    //     2009+ SDK keeps MEM2 for data only: its set-ups are rewritten at
+    //     install to map it for code too, as the older SDKs do. A set-up of
+    //     another shape, or a pack's patch on one, keeps the blob in MEM1 as
+    //     before the move (at MEM2's top, where MEM1 is the game's, the
+    //     adapter goes off instead).
+    out.mem2_code_sites.clear();
+    if (out.place == PadPlace::Mem2 || out.place == PadPlace::Mem2Top) {
+        Mem2CodeScan scan = scan_mem2_code(text);
+        char reason[160] = "";
+        // A pack's patch on a set-up (one that maps MEM2 for code already
+        // too: it could turn that off; CodeRabbit CLI), in either place: at
+        // MEM2's top too, where a game whose set-ups can't be vouched for
+        // gets no adapter (CodeRabbit on fork #28).
+        const bool check_sites = scan.verdict == Mem2Code::DataOnly || scan.verdict == Mem2Code::Runs;
+        if (check_sites && scan.sites.size() > riftwii::CodeLedger::kMaxMappings) {
+            // More than the ledger keeps for after the codes' run.
+            std::snprintf(reason, sizeof(reason), "the game has %u MEM2 mappings, more than RiftWii follows (%u)",
+                          static_cast<unsigned>(scan.sites.size()), riftwii::CodeLedger::kMaxMappings);
+        } else if (check_sites && !patches.empty()) {
+            // Where the pack's patches will write, as the patcher goes
+            // (plan_pack_writes): a plain patch only where its guard
+            // matches, in the address form it's written in, and a search
+            // patch wherever its pattern is found (CodeRabbit on fork #28).
+            // The program as loaded: the regions the patcher searches, in
+            // its order (a search's cursor carries from one to the next;
+            // CodeRabbit CLI), or the DOL's sections without that list, as
+            // find_pad_functions takes them.
+            std::vector<CodeRange> image;
+            const bool held = try_reserve(image, loaded.empty() ? std::size_t(kDolSections) : loaded.size());
+            for (std::size_t i = 0; held && i < loaded.size(); ++i)
+                image.push_back({loaded[i].address, reinterpret_cast<const std::uint8_t*>(loaded[i].address),
+                                 loaded[i].length});
+            for (std::size_t i = 0; held && loaded.empty() && i < kDolSections; ++i) {
+                const DolSection& s = dol.sections[i];
+                if (s.used()) image.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
+            }
+            PackWrites plan;
+            if (held) plan = plan_pack_writes(patches, image);
+            constexpr std::uint64_t kWindowBytes = Mem2CodeSite::kWindowWords * 4;
+            const auto on_site = [&](std::uint32_t at, std::uint64_t bytes) -> const Mem2CodeSite* {
+                for (const Mem2CodeSite& site : scan.sites) {
+                    if (at < site.window_at + kWindowBytes && at + bytes > site.window_at) return &site;
+                }
+                return nullptr;
+            };
+            if (!held || plan.incomplete) {
+                // In MEM2 the old place is left; at MEM2's top, where there
+                // is none, the set-ups are checked at install as always.
+                if (out.place == PadPlace::Mem2)
+                    std::snprintf(reason, sizeof(reason),
+                                  "the pack's memory patches can't all be followed here, and they may change the "
+                                  "game's MEM2 set-up");
+            } else {
+                for (const PackWrite& w : plan.writes) {
+                    const Mem2CodeSite* site = on_site(w.at, patches[w.patch].value.size());
+                    if (reason[0] == '\0' && site != nullptr)
+                        std::snprintf(reason, sizeof(reason),
+                                      "a pack's memory patch (0x%08x) is on the game's MEM2 set-up at 0x%08x",
+                                      static_cast<unsigned>(w.at), static_cast<unsigned>(site->window_at));
+                }
+                // A file patch's bytes aren't read yet: as long as a file may be.
+                for (const PackWrites::File& f : plan.files) {
+                    const Mem2CodeSite* site = on_site(f.at, kMaxMemoryValueBytes);
+                    if (reason[0] == '\0' && site != nullptr)
+                        std::snprintf(reason, sizeof(reason),
+                                      "a pack's file patch (0x%08x) may be on the game's MEM2 set-up at 0x%08x",
+                                      static_cast<unsigned>(f.at), static_cast<unsigned>(site->window_at));
+                }
+            }
+        } else if (scan.verdict == Mem2Code::Unknown && scan.no_memory) {
+            std::snprintf(reason, sizeof(reason), "no memory to list the game's MEM2 set-ups");
+        } else if (scan.verdict == Mem2Code::Unknown && scan.mixed) {
+            std::snprintf(reason, sizeof(reason),
+                          "the game has MEM2 set-ups of both SDKs' shapes, so MEM2 can't be counted on for its code");
+        } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0 && scan.data_only_seen) {
+            std::snprintf(reason, sizeof(reason),
+                          "the game keeps MEM2 for data only, and its MEM2 set-up at 0x%08x isn't in a shape RiftWii "
+                          "knows, so it can't be mapped for code",
+                          static_cast<unsigned>(scan.odd_at));
+        } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0) {
+            std::snprintf(reason, sizeof(reason),
+                          "the game's MEM2 set-up at 0x%08x isn't in a shape RiftWii knows, so it may keep MEM2 "
+                          "for data only",
+                          static_cast<unsigned>(scan.odd_at));
+        } else if (scan.verdict == Mem2Code::Unknown) {
+            std::snprintf(reason, sizeof(reason), "the game's MEM2 set-up wasn't found");
+        }
+        if (reason[0] == '\0') {
+            if (scan.verdict == Mem2Code::DataOnly)
+                logf("GameCube adapter: the game keeps MEM2 for data only (a 2009 or later SDK); its %u MEM2 "
+                     "mapping(s) will be for code too, as older games' are\n",
+                     static_cast<unsigned>(scan.sites.size()));
+            if (check_sites) out.mem2_code_sites = std::move(scan.sites);  // no second copy
+        } else if (out.place == PadPlace::Mem2) {
+            logf("GameCube adapter: its code in MEM1 below the arena's top, as before: %s\n", reason);
+            out.place = PadPlace::Mem1;
+        } else if (scan.verdict == Mem2Code::DataOnly) {
+            why = std::string("no room for its code: the game keeps MEM2 for data only, and ") + reason;
+            close_pad_handles(out);
+            return false;
+        } else if (check_sites || scan.no_memory || scan.mixed || scan.data_only_seen) {
+            // At MEM2's top, where there's no MEM1 to fall back to: a pack's
+            // patch on a set-up that maps MEM2 for code (CodeRabbit on fork
+            // #28), set-ups that might need rewriting but weren't kept
+            // (CodeRabbit CLI), both SDKs' shapes in one game, or a data-only
+            // set-up beside one in neither shape (CodeRabbit on #669).
+            why = std::string("no room for its code: ") + reason;
+            close_pad_handles(out);
+            return false;
+        } else if (out.code_build) {
+            // A code build at MEM2's top as always: its codes have always
+            // run from MEM2, whatever the scan made of the game's set-up.
+            logf("GameCube adapter: at MEM2's top as before, although %s\n", reason);
+        } else {
+            // A game sent to MEM2's top for clearing MEM1's top: only when
+            // its scan shows MEM2 runs its code (Resident Evil 4 does, in
+            // Dolphin on 2 Dec). Not knowing, MEM1 would be wiped and MEM2
+            // might not run the adapter's code: no place is safe.
+            why = std::string("no room for its code: the game clears the top of MEM1, and ") + reason;
+            close_pad_handles(out);
+            return false;
+        }
+    }
+
+    // 3. Memory (riftwii/padplace.hpp): the blob and then its state at the
+    //    bottom of the MEM2 arena, reached through veneers just below the
+    //    MEM1 arena's top; on the MEM1 fallback the blob below the MEM1
+    //    arena's top instead. For a code build or a game that clears MEM1's
+    //    top both at the top of the MEM2 arena, the arena's start (and the
+    //    build's fixed addresses) left alone, the veneers in low memory. A
+    //    pack's patch there turns it off.
     // Only the adapter's own state when no other USB pad could be used in
     // the game: a pad's mapping is loaded in the menu when it is plugged
     // in there, and an Xbox 360 pad needs /dev/usb/ven opened before the
@@ -2602,7 +2873,14 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // the catalog and the ven list are about 26 KB the game never uses
     // (Project+ with the adapter had 512 bytes to spare).
     const std::uint32_t version = out.version == 4 ? 4u : 5u;
-    const bool code_build = mem1_veneer != 0;
+    // A code build or a game that clears MEM1's top: the game's heaps take
+    // all of MEM1, and the pad code takes what was plugged in at the start.
+    if (out.place == PadPlace::Mem2Top && mem1_veneer == 0) {
+        why = "no veneers for the pad code at MEM2's top";
+        close_pad_handles(out);
+        return false;
+    }
+    const bool code_build = out.place == PadPlace::Mem2Top;
     decide_pad_inputs(out, code_build, false);  // the catalog fetch_pad_build took
     const rthid_catalog& kept = g_pad_kept;
     gcad_layout layout{};
@@ -2651,15 +2929,15 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.code_bytes = align_up(copied);
     out.state_bytes = align_up(out.adapter_only ? GCAD_OWNER_BYTES(version) : layout.bytes);
     // The game's own Reset (#458): its block follows the driver's state, in
-    // MEM2 (a code build, whose blob is in MEM2 out of OSRestart's reach,
-    // never has one).
+    // MEM2 (a code build or a game that clears MEM1's top never has one:
+    // the Reset there goes without the adapter, boot.cpp).
     // GameCube controllers as Classic Controllers keep their state after
     // all of it (below); only with the HOME Menu's blob, whose KPAD read and
     // WPADProbe hooks it takes.
     const bool gcwii = out.standin && out.home_blob;
     const std::uint32_t gcwii_bytes = gcwii ? align_up(sizeof(rtgcwii)) : 0;
     std::uint32_t restart_block_at = 0;
-    if (out.restart_os != 0 && mem1_veneer == 0 && out.restart_armed.size() == RTRESTART_SECTOR &&
+    if (out.restart_os != 0 && !code_build && out.restart_armed.size() == RTRESTART_SECTOR &&
         out.restart_idle.size() == RTRESTART_SECTOR && h.hook_restart != 0) {
         const std::uint32_t block_bytes = align_up(sizeof(rtrestart_block));
         const std::uint32_t calibration_bytes = out.calibration != nullptr ? align_up(sizeof(rtpadcal_table)) : 0;
@@ -2667,7 +2945,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         const std::uint32_t mem2_end = read32(kMem2ArenaEndField);
         // The block is the Reset's alone: where it is the bytes that would
         // not let the controllers' own state fit (the stand-in's included),
-        // the controllers win and the game's Reset stays its own.
+        // the controllers win and the game's Reset stays its own. The blob
+        // isn't counted here: it may fall back to MEM1 while the state and
+        // the block stay in MEM2, and the layout's retry below drops the
+        // block where that keeps the blob in MEM2 (CodeRabbit on #669).
         if (mem2_end >= mem2_start &&
             mem2_end - mem2_start >= out.state_bytes + block_bytes + calibration_bytes + gcwii_bytes) {
             restart_block_at = out.state_bytes;
@@ -2684,10 +2965,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // The controllers' calibrations after the driver's state, which the
     // driver never zeroes past its own end; only when one is stored, as a
     // code build may have no room to spare.
-    const std::uint32_t calibration_at = out.calibration != nullptr ? out.state_bytes : 0;
+    std::uint32_t calibration_at = out.calibration != nullptr ? out.state_bytes : 0;
     if (out.calibration != nullptr) out.state_bytes += align_up(sizeof(rtpadcal_table));
     // GameCube controllers as Classic Controllers, after them.
-    const std::uint32_t gcwii_at = gcwii ? out.state_bytes : 0;
+    std::uint32_t gcwii_at = gcwii ? out.state_bytes : 0;
     out.state_bytes += gcwii_bytes;
     if (gcwii)
         logf("GameCube adapter: GameCube controllers as Wii controllers (the game's setting): %u bytes of MEM2 "
@@ -2707,59 +2988,146 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
          static_cast<unsigned>(out.map_bytes),
          out.ven_fd >= 0 ? " and the Xbox 360 list" : "", static_cast<unsigned>(out.state_bytes),
          code_build ? " (a code build: what was plugged in at the start)" : "");
-    // A code build puts this blob at MEM2's top. The resident runtime's
-    // staged data is still there until the jump, so keep below it too.
-    const std::uint32_t arena2_end = stage_base != 0 && mem1_veneer != 0
-                                       ? std::min(read32(kMem2ArenaEndField), stage_base)
-                                       : read32(kMem2ArenaEndField);
-    if (mem1_veneer != 0) {
-        const std::uint32_t bytes = out.code_bytes + out.state_bytes;
-        const std::uint32_t base = (arena2_end - bytes) & ~31u;
-        // Below this loader's own MEM2 the blob would be overwritten before
-        // the jump; below the arena's start it would be the game's heap.
-        const std::uint32_t loader_top = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
-        const bool fits = arena2_end >= bytes && base >= loader_top && base >= align_up(arena2_lo);
-        if (!fits) {
-            char buf[160];
-            std::snprintf(buf, sizeof(buf),
-                          "no room in the MEM2 arena (0x%08x-0x%08x, this loader's memory ends at 0x%08x)", arena2_lo,
-                          arena2_end, loader_top);
-            why = buf;
-            close_pad_handles(out);
-            return false;
+    // The resident runtime's data (and the virtual SD card's) is built at the
+    // MEM2 arena's top and stays there until the handover copies it down,
+    // after this blob is written: keep below it in either MEM2 place. Where
+    // the blob doesn't fit below it, the layout falls back to MEM1 (in a
+    // tight MEM2 arena the blob ran up over the staged data; CodeRabbit on
+    // #670).
+    const std::uint32_t arena2_end = stage_base != 0 ? std::min(read32(kMem2ArenaEndField), stage_base)
+                                                     : read32(kMem2ArenaEndField);
+    PadLayoutInput where;
+    where.place = out.place;
+    where.arena1_hi = arena1_hi;
+    where.mem1_floor = mem1_floor;
+    where.arena2_lo = arena2_lo;
+    where.arena2_end = arena2_end;
+    // This loader's own MEM2 (wii/core/memlimits.hpp): from kMem2Floor up
+    // to its arena's end. Written before the jump, the blob stays out of it.
+    where.loader_mem2_lo = mem::kMem2Floor;
+    where.loader_mem2_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    where.low_veneers = mem1_veneer;
+    where.code_bytes = out.code_bytes;
+    where.state_bytes = out.state_bytes;
+    // A pack's patch on what it needs: its code, its state and its veneers
+    // (in MEM2 their room at the MEM1 arena's top, at MEM2's top the 15 in
+    // low memory; CodeRabbit on fork #28). The patcher keeps every patch out
+    // of them (add_ranges), so this picks a layout the pack's patches can go
+    // in beside; what a patch or a code does to the game's arena bounds is
+    // checked as it is, at install and after the codes' run (CodeRabbit on
+    // #669).
+    const auto patch_on = [&](const PadLayout& at, std::uint32_t state_bytes) -> const MemoryPatch* {
+        const std::uint32_t veneer_room = at.place == PadPlace::Mem2      ? kPadVeneerRoom
+                                          : at.place == PadPlace::Mem2Top ? kPadVeneerBytes
+                                                                          : 0u;
+        for (const MemoryPatch& p : patches) {
+            if (overlaps(p, at.code_base, out.code_bytes, loaded) || overlaps(p, at.state_base, state_bytes, loaded) ||
+                (veneer_room != 0 && overlaps(p, at.veneer, veneer_room, loaded)))
+                return &p;
         }
-        out.code_base = base;
-        out.state_base = base + out.code_bytes;
-        out.veneer = mem1_veneer;
-        out.new_arena2_hi = base;
-    } else {
-        out.code_base = (arena1_hi - out.code_bytes) & ~31u;
-        out.state_base = align_up(arena2_lo);
-        const bool fits = arena1_hi >= out.code_bytes && out.code_base >= mem1_floor &&
-                          out.state_base + out.state_bytes <= arena2_end;
-        if (!fits) {
-            char buf[160];
-            std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
-                          arena1_hi, mem1_floor, arena2_lo, arena2_end);
-            why = buf;
-            close_pad_handles(out);
-            return false;
+        return nullptr;
+    };
+    // The patch in the log: a search patch's offset isn't where it writes,
+    // so it's named by what it is (CodeRabbit on #669).
+    const auto clash_reason = [](const MemoryPatch& p, const char* what) {
+        char buf[128];
+        if (p.search)
+            std::snprintf(buf, sizeof(buf), "a pack's search patch may write %s", what);
+        else
+            std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x writes %s",
+                          static_cast<unsigned>(memory_patch_target(p)), what);
+        return std::string(buf);
+    };
+    // The layouts it can take, best first: with the Reset's request block,
+    // then without it (the game's Reset then stays its own), and for code in
+    // MEM2 the same two with the code in MEM1, as before the move. The first
+    // that fits and that no pack patch is on wins, so a patch where the code
+    // would go in MEM2 sends it to MEM1 as a lack of room does, and the Reset
+    // keeps its block where any layout has room for it (CodeRabbit on fork
+    // #28 and on #669).
+    struct Choice {
+        PadLayoutInput in;
+        bool with_block;
+    };
+    Choice choices[4];
+    unsigned choice_count = 0;
+    const bool has_block = out.restart_block_bytes != 0;
+    PadLayoutInput without = where;
+    without.state_bytes -= out.restart_block_bytes;
+    choices[choice_count++] = Choice{where, true};
+    if (has_block) choices[choice_count++] = Choice{without, false};
+    if (where.place == PadPlace::Mem2) {
+        PadLayoutInput in_mem1 = where;
+        in_mem1.place = PadPlace::Mem1;
+        choices[choice_count++] = Choice{in_mem1, true};
+        if (has_block) {
+            in_mem1.state_bytes = without.state_bytes;
+            choices[choice_count++] = Choice{in_mem1, false};
         }
     }
-    for (const MemoryPatch& p : patches) {
-        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes)) {
-            char buf[128];
-            std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
-                          static_cast<unsigned>(p.offset));
-            why = buf;
-            close_pad_handles(out);
-            return false;
+    PadLayout placed;
+    int chosen = -1;
+    std::string first_why;               // the best layout's own refusal
+    std::string mem2_why;                // why the code isn't in MEM2, where it was meant to go
+    std::string block_why;               // why the Reset's block isn't kept
+    const MemoryPatch* first_clash = nullptr;
+    for (unsigned i = 0; i < choice_count && chosen < 0; ++i) {
+        const Choice& c = choices[i];
+        PadLayout at;
+        std::string at_why, at_mem2_why;
+        if (!lay_out_pad(c.in, at, at_why, &at_mem2_why)) {
+            if (first_why.empty()) first_why = at_why;
+            if (c.with_block) block_why = "no room in MEM2 for its request block beside this loader's memory";
+            continue;
         }
+        // Meant for MEM2 but only fits in MEM1: the MEM1 choices below
+        // weigh that layout, after the lighter one in MEM2.
+        if (c.in.place == PadPlace::Mem2 && at.place != PadPlace::Mem2) {
+            if (mem2_why.empty()) mem2_why = at_mem2_why;
+            if (c.with_block) block_why = "no room in MEM2 for its request block beside this loader's memory";
+            continue;
+        }
+        if (const MemoryPatch* clash = patch_on(at, c.in.state_bytes)) {
+            if (first_clash == nullptr) first_clash = clash;
+            const std::string reason = clash_reason(*clash, "where it would go");
+            if (c.in.place == PadPlace::Mem2 && mem2_why.empty()) mem2_why = reason;
+            if (c.with_block) block_why = reason;
+            continue;
+        }
+        placed = at;
+        chosen = static_cast<int>(i);
     }
-    // In MEM2 the MEM1 arena and the MEM2 arena's start stay as they were.
+    if (chosen < 0) {
+        why = first_clash != nullptr ? clash_reason(*first_clash, "the memory it needs") : first_why;
+        close_pad_handles(out);
+        return false;
+    }
+    if (!choices[chosen].with_block && has_block) {
+        // The Reset's block goes: the calibrations and the stand-in's state
+        // after it move down.
+        logf("Reset: the game's own Reset restarts it without the adapter or USB controllers: %s (the controllers "
+             "still work)\n",
+             block_why.c_str());
+        if (out.calibration != nullptr) calibration_at -= out.restart_block_bytes;
+        if (gcwii) gcwii_at -= out.restart_block_bytes;
+        out.state_bytes = without.state_bytes;
+        out.restart_block_bytes = 0;
+        out.restart_os = 0;
+    }
+    if (where.place == PadPlace::Mem2 && placed.place == PadPlace::Mem1)
+        logf("GameCube adapter: its code in MEM1 below the arena's top, as before: %s\n", mem2_why.c_str());
+    out.place = placed.place;
+    // In MEM1 the game's MEM2 set-ups don't matter: left as they are, and
+    // not checked at install (CodeRabbit CLI).
+    if (out.place == PadPlace::Mem1) out.mem2_code_sites.clear();
+    out.code_base = placed.code_base;
+    out.state_base = placed.state_base;
+    out.veneer = placed.veneer;
+    out.new_arena2_hi = placed.new_arena2_hi;
+    // At MEM2's top the MEM1 arena and the MEM2 arena's start stay as they were.
     if (out.restart_os != 0) out.restart_block = out.state_base + restart_block_at;
-    out.new_arena1_hi = mem1_veneer != 0 ? arena1_hi : out.code_base;
-    out.new_arena2_lo = mem1_veneer != 0 ? arena2_lo : out.state_base + out.state_bytes;
+    out.new_arena1_hi = placed.new_arena1_hi;
+    out.new_arena2_lo = placed.new_arena2_lo;
 
     // 4. The blob and its context; the hooks come after the patches.
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
@@ -2811,6 +3179,16 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->info_answers = out.info_answers;
         // The Wii's own ports read by the pad code (`native`, above).
         state->native.on = native ? 1u : 0u;
+        // The real Classic Controllers (#658), as classic_route decided:
+        // the game's WPADSetDataFormat, which the pad code calls for a
+        // Classic Controller reporting in a bare Wii Remote's format
+        // (rtslot_reconcile), and how it reads them, through WPADRead's
+        // replay or the game's own KPAD read (pad_classic_kpad_poll). All 0
+        // where it doesn't: they stay the game's own (pad_classic_on).
+        const bool classic_on = out.classic.route != ClassicRoute::Off;
+        state->classic_set_format = classic_on ? out.wpad_set_format : 0u;
+        state->classic_wpad_read = out.classic.route == ClassicRoute::WpadRead ? out.wpad_read : 0u;
+        state->classic_kpad = out.classic.route == ClassicRoute::KpadRead ? 1u : 0u;
     }
     DCFlushRange(reinterpret_cast<void*>(out.state_base), out.state_bytes);
     ctx->state = out.state_base;
@@ -2846,11 +3224,16 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         DCFlushRange(block, sizeof(*block));
         ctx->restart = out.restart_block;
     }
+    // Its memory as placed, for install_pad_hook to find unchanged.
+    out.planned_sum = pad_memory_sum(spans_of(out), false);
     out.active = true;
+    char reached[96] = "";
+    if (out.veneer != 0)
+        std::snprintf(reached, sizeof(reached), "; in %s, through veneers at 0x%08x", pad_place_name(out.place),
+                      out.veneer);
     logf("GameCube adapter: blob %u bytes at 0x%08x, state %u bytes at 0x%08x%s%s%s\n", h.size, out.code_base,
          out.state_bytes, out.state_base, out.adapter_only ? " (the adapter alone: no other USB pad)" : "",
-         demo ? " (demo)" : "",
-         mem1_veneer != 0 ? "; in MEM2, through veneers (a code build)" : "");
+         demo ? " (demo)" : "", reached);
     return true;
 }
 
@@ -2863,8 +3246,135 @@ void log_pad_diagnostics(std::uint32_t code_base, std::uint32_t print_entry) {
     DCFlushRange(ctx, RT_PAD_CONTEXT_BASE_BYTES);  // its words are in either blob's context
 }
 
-bool install_pad_hook(PadHook& hook, std::string& why) {
+PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
+    PadKeep keep;
+    if (!hook.active) return keep;
+    keep.active = true;
+    keep.spans = spans_of(hook);
+    // The Classic route reads through WPADSetDataFormat's hook (and, on the
+    // WPADRead route, WPADRead's), and rides on the stand-in's reads, the KPAD
+    // read's and WPADProbe's, as install puts it in only with them (ctx->gcwii):
+    // the KPAD read's hides the Classic Controller's statuses from the game,
+    // which would otherwise get it twice, as itself and through its stand-in
+    // (CodeRabbit on #670).
+    if (hook.classic.route != ClassicRoute::Off && hook.gcwii_base != 0) {
+        const std::uint32_t wpad_read = hook.classic.route == ClassicRoute::WpadRead ? hook.wpad_read : 0u;
+        keep.features.add(riftwii::PadFeature::ClassicRoute, ledger,
+                          {hook.wpad_set_format, wpad_read, hook.kpad_read, hook.wpad_probe});
+        keep.classic_state = hook.gcwii_base;
+    }
+    // The HOME Menu by the controller and the stand-in, where install turned
+    // them on: only the HOME Menu's blob has home_on and gcwii in its
+    // context (no_home).
+    if (hook.home_blob && hook.code_base != 0) {
+        const auto* installed = reinterpret_cast<const rt_pad_header*>(hook.code_base);
+        const auto* ctx = reinterpret_cast<const rt_pad_context*>(hook.code_base + installed->context_offset);
+        keep.context = reinterpret_cast<std::uint32_t>(ctx);
+        if (ctx->home_on != 0)
+            keep.features.add(riftwii::PadFeature::HomeByController, ledger,
+                              {hook.kpad_read, hook.wpad_probe, hook.hbm_calc, hook.hbm_select});
+        if (ctx->gcwii != 0)
+            keep.features.add(riftwii::PadFeature::StandIn, ledger, {hook.kpad_read, hook.wpad_probe});
+    }
+    return keep;
+}
+
+void note_pad_before_codes(PadKeep& keep) {
+    if (!keep.active) return;
+    keep.sum = pad_memory_sum(keep.spans, true);
+    read_arena_bounds(keep.bounds);
+}
+
+namespace {
+
+// The Wii's memory for the ledger's walk: words stored, then made code.
+class WiiCodeMemory final : public riftwii::CodeMemory {
+public:
+    std::uint32_t read(std::uint32_t at) const override { return *reinterpret_cast<const std::uint32_t*>(at); }
+    void write(std::uint32_t at, const std::uint32_t* words, unsigned count) override {
+        store_words(at, words, count);
+        sync_code(at & ~31u, ((at & 31u) + count * 4 + 31u) & ~31u);
+    }
+};
+
+}  // namespace
+
+AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger) {
+    // Whether the pad's hooks stay, judged against the memory and the bounds
+    // just before the codes: a bound only where a code changed it and it now
+    // gives the pad code's memory to the game's heap. Decided before anything
+    // is written back: what the hooks need from the game's MEM2 set-ups is
+    // put back only if they stay (CodeRabbit on #670).
+    bool pad_stays = true;
+    if (keep.active) {
+        std::uint32_t bounds[4];
+        read_arena_bounds(bounds);
+        const bool bounds_kept = (bounds[0] == keep.bounds[0] && bounds[1] == keep.bounds[1] &&
+                                  bounds[2] == keep.bounds[2] && bounds[3] == keep.bounds[3]) ||
+                                 arenas_clear(keep.spans, bounds);
+        pad_stays = pad_memory_sum(keep.spans, true) == keep.sum && bounds_kept;
+    }
+    // The screenshots and the crash recorder stay: nothing after the codes
+    // judges their memory. The walk does the rest (riftwii/codeledger.hpp).
+    const bool stays[riftwii::kCodeOwners] = {pad_stays, true, true};
+    WiiCodeMemory memory;
+    AfterCodes result;
+    result.pad_stays = pad_stays;
+    result.settled = riftwii::settle_after_codes(ledger, memory, stays);
+    // Each part that lost one of its hooks to a code (one written over, or
+    // one that came out) is switched off as install leaves it without them,
+    // the code's word left as it is (riftwii/padfeatures.hpp). With the
+    // pad's hooks all out, nothing reads any of their switches.
+    if (pad_stays && keep.features.lost(riftwii::PadFeature::ClassicRoute, result.settled)) {
+        // The Classic Controllers stay the game's own (classic_route_installed's Off).
+        auto* state = reinterpret_cast<rtgcwii*>(keep.classic_state);
+        state->classic_set_format = 0;
+        state->classic_wpad_read = state->classic_kpad = 0;
+        DCFlushRange(state, sizeof(*state));
+    }
+    if (pad_stays && keep.features.lost(riftwii::PadFeature::HomeByController, result.settled)) {
+        // A HOME press would start a stand-in that can't follow the menu:
+        // off, leaving the combo the way back where that's hooked.
+        auto* ctx = reinterpret_cast<rt_pad_context*>(keep.context);
+        ctx->home_on = 0;
+        ctx->home_calc_selects = 0;
+        DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
+    }
+    if (pad_stays && keep.features.lost(riftwii::PadFeature::StandIn, result.settled)) {
+        // Without its reads the game would hear of a Wii controller (from
+        // PADRead or its sleeps, through its connect callback) whose reports
+        // never come: the stand-in off, as install leaves it, GameCube
+        // controllers still the game's through PADRead (CodeRabbit on #680).
+        auto* ctx = reinterpret_cast<rt_pad_context*>(keep.context);
+        ctx->gcwii = 0;
+        ctx->kpad_connect = 0;
+        DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
+    }
+    return result;
+}
+
+bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& why) {
     if (!hook.active) return false;
+    // Its memory as plan_pad_hook left it, and the game's arena bounds still
+    // clear of it, now the patches and the cheats' list are in. The patcher
+    // keeps patches out of that memory, but not out of the bounds, which a
+    // pack may write; checking what is there, rather than foreseeing every
+    // kind of patch at planning, leaves the adapter off where anything
+    // changed (CodeRabbit on #669).
+    {
+        const riftwii::PadSpans spans = spans_of(hook);
+        const char* changed = nullptr;
+        if (pad_memory_sum(spans, false) != hook.planned_sum)
+            changed = "its memory changed after it was placed (a pack's patch?)";
+        else if (!arenas_clear_now(spans))
+            changed = "the game's arena bounds, as the patches left them, give its memory to the game's heap";
+        if (changed != nullptr) {
+            why = changed;
+            hook.active = false;
+            close_pad_handles(hook);
+            return false;
+        }
+    }
     // A PADRead from the packs' memory patches was chosen from a preview
     // that doesn't run search patches: checked again now they're all in,
     // before anything is hooked.
@@ -2876,6 +3386,29 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         hook.active = false;
         close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
         return false;
+    }
+    // MEM2 mapped for code in a game whose SDK keeps it for data only
+    // (plan_pad_hook found the set-ups): checked again now the patches and
+    // the cheats' list are in (the codes run later, at the handover), then
+    // rewritten, before anything branches into MEM2. A
+    // set-up changed since can't be trusted, and the blob is already placed
+    // in MEM2, so the adapter stays off rather than crash the game.
+    for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        // The whole piece, its IBAT writes and what feeds them.
+        const auto* now = reinterpret_cast<const std::uint32_t*>(site.window_at);
+        bool same = true;
+        for (unsigned i = 0; i < riftwii::Mem2CodeSite::kWindowWords; ++i) same = same && now[i] == site.window[i];
+        if (!same) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf),
+                          "the game's MEM2 set-up at 0x%08x changed after the patches went in, so MEM2 can't be "
+                          "mapped for its code",
+                          static_cast<unsigned>(site.window_at));
+            why = buf;
+            hook.active = false;
+            close_pad_handles(hook);
+            return false;
+        }
     }
     const int kind = kind_of(hook);
     const rt_pad_header& h = header(kind);
@@ -2912,7 +3445,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     struct Site {
         std::uint32_t function, hook, replay, resume;
         const char* name;
-    } sites[kPadHookSites + 4] = {{hook.read, h.hook_read, h.replay_read, h.continue_read, "PADRead"},
+    } sites[kPadHookSites] = {{hook.read, h.hook_read, h.replay_read, h.continue_read, "PADRead"},
                               {hook.motor, h.hook_motor, h.replay_motor, h.continue_motor, "PADControlMotor"},
                               {hook.ipc_submit, h.hook_submit, h.replay_submit, h.continue_submit, "the IPC submit routine"},
                               {hook.sleep_thread, h.hook_sleep, h.replay_sleep, h.continue_sleep, "OSSleepThread"},
@@ -2928,15 +3461,16 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                               {hook.kpad_unified, hh.hook_unified, hh.replay_unified, hh.continue_unified,
                                "KPADGetUnifiedWpadStatus"},
                               {hook.si_probe, h.hook_si_probe, h.replay_si_probe, h.continue_si_probe, "SIProbe"},
-                              // A stand-in build is never in MEM2 (the HOME Menu's builds
-                              // aren't), so this hook never needs a twelfth veneer.
-                              {standin_kind(kind) && hook.veneer == 0 ? hook.wpad_info : 0u, sh.hook_info,
+                              // The stand-in builds' own, through veneers too when the
+                              // blob is in MEM2 (riftwii/padplace.hpp counts them).
+                              {standin_kind(kind) ? hook.wpad_info : 0u, sh.hook_info,
                                sh.replay_info, sh.continue_info, "WPADGetInfoAsync"},
                               // The stand-in below KPAD: only the Wii Remote forms' builds have them.
-                              {standin_kind(kind) && hook.veneer == 0 && sh.hook_wread != 0 ? hook.wpad_read : 0u,
+                              {standin_kind(kind) && sh.hook_wread != 0 ? hook.wpad_read : 0u,
                                sh.hook_wread, sh.replay_wread, sh.continue_wread, "WPADRead"},
-                              {standin_kind(kind) && hook.veneer == 0 && sh.hook_format != 0 ? hook.wpad_set_format : 0u,
+                              {standin_kind(kind) && sh.hook_format != 0 ? hook.wpad_set_format : 0u,
                                sh.hook_format, sh.replay_format, sh.continue_format, "WPADSetDataFormat"}};
+    static_assert(sizeof(sites) / sizeof(sites[0]) == kPadHookSites, "one veneer for each hook site");
     Site& read_site = sites[0];
     Site& motor_site = sites[1];
     Site& submit_site = sites[2];
@@ -2954,6 +3488,15 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // The stand-in below KPAD's, in the Wii Remote forms.
     Site& wread_site = sites[13];
     Site& format_site = sites[14];
+    // Whether a site's branch reaches what it branches to: the blob in MEM1,
+    // or in MEM2 the veneers' room in MEM1 (each veneer is within it).
+    const auto reaches = [&](const Site& s) {
+        std::uint32_t branch = 0;
+        if (hook.veneer != 0)
+            return encode_branch(s.function, hook.veneer, branch) &&
+                   encode_branch(s.function, hook.veneer + kPadVeneerBytes - 16, branch);
+        return encode_branch(s.function, hook.code_base + s.hook, branch);
+    };
     const auto is_wpad_site = [&](const Site& s) { return &s == &wread_site || &s == &format_site; };
     const auto is_home_site = [&](const Site& s) {
         for (const Site* home_site : home_sites)
@@ -2984,10 +3527,17 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // stand-in, and without the HOME Menu's (which sets the stand-in's state
     // too; the combo is then the way back; CodeRabbit on #650 and #651). A
     // 2006 KPAD game may not take the stand-in without it either.
+    // The GameCube controller choice has no stand-in Wii Remote but the HOME
+    // Menu's, so there only that goes: the Classic Controllers keep their
+    // reads and fill GameCube ports as before (CodeRabbit on #680).
     const auto info_missing = [&](const std::string& reason) {
         if (hook.info_answers != RTGCWII_INFO_ANSWER) {
             const char* const name =
                 hook.info_answers == RTGCWII_INFO_BLOCKING ? "WPADGetInfo" : "WPADGetInfoAsync";
+            if (hook.standin_gamecube) {
+                home_off(name, reason);
+                return;
+            }
             if (standin_reads)
                 logf("GameCube adapter: %s %s; no stand-in this time (the game would wait forever asking "
                      "the stand-in's Wii Remote for its info)\n",
@@ -3068,12 +3618,9 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // WPADGetInfo's reach, checked before anything is hooked: out of it, a
     // later game's turns the stand-in off here (info_missing), so the
     // stand-in's hooks are left out below rather than half in.
-    if (info_site.function != 0) {
-        std::uint32_t branch = 0;
-        if (!encode_branch(info_site.function, hook.code_base + info_site.hook, branch)) {
-            info_missing("is out of a branch's reach");
-            info_site.function = 0;
-        }
+    if (info_site.function != 0 && !reaches(info_site)) {
+        info_missing("is out of a branch's reach");
+        info_site.function = 0;
     }
     if (!home && !standin_reads) {
         for (Site* s : home_sites) s->function = 0;
@@ -3088,14 +3635,11 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // the KPAD read's and WPADProbe's hooks are its only way in (the HOME
     // Menu's own two are optional, as for any game), so one of those that
     // can't go in turns the adapter off here, before anything is hooked.
-    // Their reach is checked now too (the HOME Menu's build is never in
-    // MEM2, so there are no veneers to go through).
+    // Their reach is checked now too (to the veneers when the blob is in MEM2).
     if (hook.read == 0) {
         bool reachable = standin_reads;
         for (Site* s : home_sites) {
-            std::uint32_t branch = 0;
-            if (reachable && reads_site(*s) && s->function != 0 &&
-                !encode_branch(s->function, hook.code_base + s->hook, branch)) {
+            if (reachable && reads_site(*s) && s->function != 0 && !reaches(*s)) {
                 why = std::string(s->name) + " is out of a branch's reach";
                 reachable = false;
             }
@@ -3116,9 +3660,7 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // before either is hooked; the KPAD read's hooks don't depend on them,
     // and WPADSetDataFormat's alone still answers a KPAD game's format.
     if (wread_site.function != 0) {
-        std::uint32_t branch = 0;
-        const bool format_in = format_site.function != 0 &&
-                               encode_branch(format_site.function, hook.code_base + format_site.hook, branch);
+        const bool format_in = format_site.function != 0 && reaches(format_site);
         if (!format_in) {
             logf("GameCube adapter: WPADRead isn't hooked, as WPADSetDataFormat %s; a game that reads WPAD itself may "
                  "not take the stand-in\n",
@@ -3127,10 +3669,47 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
         }
     }
     sync_code(hook.code_base, hook.code_bytes);
+    // The game's MEM2 set-ups rewritten (checked unchanged above) only now
+    // that nothing above can turn the adapter off, and before any branch
+    // into MEM2 goes in (CodeRabbit on fork #28). PADRead's reach, the one
+    // refusal the loop below has, is checked first.
+    if (read_site.function != 0 && !reaches(read_site)) {
+        why = "PADRead is out of a branch's reach";
+        hook.active = false;
+        close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
+        return false;
+    }
+    unsigned rewritten = 0;
+    for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        // Every mapping, rewritten or not, kept as installed while the pad
+        // stays after the codes' run (plan_pad_hook keeps them within room).
+        ledger.add_mapping(site);
+        if (!site.rewrites()) continue;
+        store_words(site.at, site.patched, site.words);
+        sync_code(site.at, site.words * 4);
+        ++rewritten;
+    }
+    if (rewritten != 0)
+        logf("GameCube adapter: the game's %u MEM2 mapping(s) now let code run there too\n", rewritten);
     unsigned veneers = 0;
-    bool unified = false, wpad_read_in = false;
+    bool unified = false, wpad_read_in = false, wpad_format_in = false;
+    std::uint32_t restart_branch_to = 0;  // where OSRestart's branch goes: the blob, or its veneer in MEM2
+    int site_record[kPadHookSites];       // each site's hook in the ledger, -1: not hooked
+    for (int& record : site_record) record = -1;
     for (const Site& s : sites) {
         if (s.function == 0) continue;
+        // The GameCube controller choice: where the game's WPADRead was found
+        // but its hook didn't go in (WPADRead's site comes first), the
+        // Classic Controller's data format is never asked for either, so a
+        // game that reads WPAD itself never gets its larger report there
+        // (CodeRabbit on fork #27); the Classic Controllers stay the game's
+        // own (no WPADSetDataFormat hook: none of them read, below).
+        if (&s == &format_site && hook.standin_gamecube && hook.classic.route == ClassicRoute::WpadRead &&
+            !wpad_read_in) {
+            logf("GameCube adapter: WPADSetDataFormat isn't hooked, as the game's WPADRead isn't; Classic Controllers "
+                 "stay the game's own\n");
+            continue;
+        }
         std::uint32_t target = hook.code_base + s.hook;
         if (hook.veneer != 0) {
             // The blob is in MEM2, out of a branch's reach: the function
@@ -3172,17 +3751,64 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
                      s.name);
             continue;
         }
+        // Into the ledger of RiftWii's writes, with the instruction it
+        // replaces, before it goes in (the ledger is sized for every site).
+        const int recorded = ledger.add_hook(riftwii::CodeOwner::Pad, s.function,
+                                             *reinterpret_cast<const std::uint32_t*>(s.function), branch);
+        if (recorded < 0) {
+            logf("GameCube adapter: %s not hooked: no room to record it\n", s.name);
+            if (&s == &read_site) {
+                why = "no room to record PADRead's hook";
+                hook.active = false;
+                close_pad_handles(hook);
+                return false;
+            }
+            continue;
+        }
+        site_record[&s - sites] = recorded;
         store_words(s.function, &branch, 1);
         sync_code(s.function & ~31u, 32);
         if (&s == &unified_site) unified = true;
         if (&s == &wread_site) wpad_read_in = true;
+        if (&s == &format_site) wpad_format_in = true;
+        if (&s == &restart_site) restart_branch_to = target;
     }
-    // The loop above stored a branch on OSRestart's first word when it hooked it.
-    if (hook.restart_os != 0 && restart_site.function != 0) {
+    // Which hooks are no use without which, as decided above, for the
+    // clean-up after the codes' run: one a code puts its own hook over takes
+    // these with it (riftwii/codeledger.hpp).
+    const auto record_of = [&](const Site& s) { return site_record[&s - sites]; };
+    // The KPAD read's and WPADProbe's go in together (the stand-in's reads
+    // and the HOME Menu both take the pair; CodeRabbit CLI).
+    ledger.require(record_of(*home_sites[0]), record_of(*home_sites[1]));
+    ledger.require(record_of(*home_sites[1]), record_of(*home_sites[0]));
+    // WPADRead's goes in only with WPADSetDataFormat's (CodeRabbit on #650).
+    ledger.require(record_of(wread_site), record_of(format_site));
+    // The HOME Menu's four go in together; its own two need the reads'.
+    if (home) {
+        for (const Site* own : {home_sites[2], home_sites[3]})
+            for (const Site* other : home_sites)
+                if (own != other) ledger.require(record_of(*own), record_of(*other));
+    }
+    // Without WPADGetInfoAsync's (where the stand-in has to answer it), the
+    // stand-in's reads and the HOME Menu's stay out (info_missing); in the
+    // GameCube controller choice only the HOME Menu's own two, the Classic
+    // Controllers' reads staying (CodeRabbit on #680).
+    if (hook.info_answers != RTGCWII_INFO_ANSWER && hook.standin_gamecube) {
+        for (const Site* own : {home_sites[2], home_sites[3]}) ledger.require(record_of(*own), record_of(info_site));
+    } else if (hook.info_answers != RTGCWII_INFO_ANSWER) {
+        for (const Site* reader : {home_sites[0], home_sites[1], home_sites[2], home_sites[3], &unified_site,
+                                   &wread_site, &format_site})
+            ledger.require(record_of(*reader), record_of(info_site));
+    }
+    // The loop above stored a branch on OSRestart's first word when it hooked
+    // it: to the blob, or with the blob in MEM2 to the veneer that jumps
+    // there (CodeRabbit CLI: compared with the blob alone, the Reset never
+    // went on in MEM2).
+    if (hook.restart_os != 0 && restart_site.function != 0 && restart_branch_to != 0) {
         const std::uint32_t word = *reinterpret_cast<const std::uint32_t*>(hook.restart_os);
         std::uint32_t offset = word & 0x03FFFFFCu;
         if (offset & 0x02000000u) offset |= 0xFC000000u;
-        hook.restart_hooked = (word >> 26) == 18 && hook.restart_os + offset == hook.code_base + h.hook_restart;
+        hook.restart_hooked = (word >> 26) == 18 && hook.restart_os + offset == restart_branch_to;
     }
     // The way back's words in the context, last: return_to_menu, which
     // turns it on, only once both its hooks are in.
@@ -3219,19 +3845,65 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
     // The permanent stand-in needs the KPAD read's and WPADProbe's hooks,
     // in with the HOME Menu's or, without its functions, alone.
     ctx->gcwii = home || standin_reads ? hook.gcwii_base : 0u;
-    if (ctx->gcwii != 0 && wpad_read_in) {
+    if (ctx->gcwii != 0 && wpad_read_in && !hook.standin_gamecube) {
         // A game that reads WPAD itself is told of the stand-in again until
-        // it reads it (rtgcwii_retell); every other game is told once.
+        // it reads it (rtgcwii_retell); every other game is told once. (The
+        // GameCube controller choice has no Wii stand-in to tell of.)
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
         state->slot.retell_ticks = kGcwiiRetellMs * ctx->ticks_per_ms;
         DCFlushRange(state, sizeof(*state));
     }
-    ctx->home_on = home && !hook.home_combo_off ? 1u : 0u;
+    if (ctx->gcwii != 0) {
+        // The Classic Controllers read only through hooks that went in
+        // (classic_route_installed): their format is asked of
+        // WPADSetDataFormat's replay, and WPAD is read through WPADRead's.
+        // With classic_set_format 0 the pad code leaves them alone (no
+        // format asks, no reads of its own, the game's KPAD statuses as they
+        // are: pad_classic_on).
+        auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
+        const ClassicRouteChoice installed = classic_route_installed(hook.classic, wpad_format_in, wpad_read_in);
+        if (installed.route == ClassicRoute::Off && hook.classic.route != ClassicRoute::Off)
+            logf("GameCube adapter: Classic Controllers stay the game's own: %s\n", installed.why);
+        hook.classic = installed;
+        if (installed.route == ClassicRoute::Off) {
+            state->classic_set_format = 0;
+            state->classic_wpad_read = state->classic_kpad = 0;
+        }
+        DCFlushRange(state, sizeof(*state));
+    }
+    // Settings > Leaving a game, HOME only: no combo. The GameCube controller
+    // choice keeps the HOME Menu by the controller all the same, as a Classic
+    // Controller's HOME opens the game's HOME Menu through its stand-in
+    // (and its Wii Remote is hidden only with it, pad_classic_hidden), with
+    // no combo at all, so GameCube controllers open nothing (CodeRabbit;
+    // rthome.h's RTHOME_NO_COMBO, which that build checks before any hold
+    // time). The way back's hooks aren't in then (find_way_back).
+    const bool home_for_classic = home && hook.home_combo_off && hook.standin_gamecube;
+    ctx->home_on = home && (!hook.home_combo_off || home_for_classic) ? 1u : 0u;
+    constexpr std::uint32_t kHomeNoCombo = 0xFFFFFFFFu;  // RTHOME_NO_COMBO
+    if (home_for_classic) ctx->home.hold = kHomeNoCombo;
     // The 2007 C++ HOME Menu: HBMCalc's own answer is the button.
     ctx->home_calc_selects = home && hook.hbm_calc_selects ? 1u : 0u;
     DCFlushRange(ctx, context_bytes(kind));
     logf("GameCube adapter: hooked%s\n", motor_site.function == 0 ? " (PADRead only)" : "");
-    if (ctx->gcwii != 0) {
+    if (ctx->gcwii != 0 && hook.standin_gamecube) {
+        const auto* state = reinterpret_cast<const rtgcwii*>(ctx->gcwii);
+        // classic_set_format is set only with a way to read them (WPADRead's
+        // replay or the KPAD read: classic_route), so one that plays is
+        // always read by one of the two.
+        if (state->classic_set_format == 0) {
+            logf("GameCube adapter: Classic Controllers don't play as GameCube controllers in this game: they stay "
+                 "the game's own (an earlier line says why)\n");
+        } else {
+            logf("GameCube adapter: Classic Controllers are GameCube controllers in this game (each plays in the "
+                 "first free port, kept for the session, where no GameCube controller is; %s, %s; state at "
+                 "0x%08x)\n",
+                 ctx->home_on
+                     ? "the game doesn't see their Wii Remotes, and a Classic Controller's HOME opens the HOME Menu"
+                     : "the game sees their Wii Remotes with nothing attached, whose own HOME opens the HOME Menu",
+                 state->classic_wpad_read != 0 ? "read through WPADRead" : "read through the KPAD read", ctx->gcwii);
+        }
+    } else if (ctx->gcwii != 0) {
         logf("GameCube adapter: GameCube controllers are %s in this game (port 1 plays as Wii Remote 1 and so on; "
              "state at 0x%08x)%s\n",
              hook.standin_nunchuk    ? "Wii Remotes + Nunchuks"
@@ -3241,13 +3913,19 @@ bool install_pad_hook(PadHook& hook, std::string& why) {
              ctx->gcwii,
              hook.kpad_connect != 0 ? "; the game's connect callback hears of each" : "");
     } else if (hook.standin && hook.gcwii_base != 0) {
-        logf("GameCube adapter: GameCube controllers don't stand in for Wii controllers here: the KPAD read's or WPADProbe's "
-             "hook didn't go in\n");
+        logf(hook.standin_gamecube
+                 ? "GameCube adapter: Classic Controllers don't play as GameCube controllers here: the KPAD read's or "
+                   "WPADProbe's hook didn't go in\n"
+                 : "GameCube adapter: GameCube controllers don't stand in for Wii controllers here: the KPAD read's or "
+                   "WPADProbe's hook didn't go in\n");
     }
     // What the combo does as the context has it (ctx->home_on), not which
     // hooks went in: the KPAD read and WPADProbe also go in for Classic
     // Controllers alone, with the HOME Menu off (CodeRabbit on #609).
-    if (ctx->home_on) {
+    if (home_for_classic) {
+        logf("GameCube adapter: the HOME Menu by the controller is on for Classic Controllers' HOME only (Settings > "
+             "Leaving a game is HOME only: no combo)\n");
+    } else if (ctx->home_on) {
         logf("GameCube adapter: the HOME Menu by the controller is on: the combo held %u ms opens the game's own "
              "HOME Menu (a Classic Controller on a free channel, HOME held %u ms)%s\n",
              static_cast<unsigned>(kLeaveHoldMs), static_cast<unsigned>(kHomePressMs),

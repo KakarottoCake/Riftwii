@@ -181,14 +181,15 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     return true;
 }
 
-bool install_shot_hook(ShotHook& hook, std::string& why) {
+bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why) {
     if (!hook.active) return false;
     const rt_shot_header& h = header();
     struct Site {
         std::uint32_t function, hook, replay, resume;
         const char* name;
-    } sites[2] = {{hook.ioctlv, h.hook_ioctlv, h.replay_ioctlv, h.continue_ioctlv, "IOS_IoctlvAsync"},
-                  {hook.pad_read, h.hook_pad, h.replay_pad, h.continue_pad, "PADRead"}};
+        std::uint32_t chained_word;  // the replay's branch to the hook already there, 0: none
+    } sites[2] = {{hook.ioctlv, h.hook_ioctlv, h.replay_ioctlv, h.continue_ioctlv, "IOS_IoctlvAsync", 0},
+                  {hook.pad_read, h.hook_pad, h.replay_pad, h.continue_pad, "PADRead", 0}};
     // Checked now, after the packs' patches, the cheats and the adapter.
     unsigned ready = 0;
     for (Site& s : sites) {
@@ -205,6 +206,7 @@ bool install_shot_hook(ShotHook& hook, std::string& why) {
                 continue;
             }
             logf("Screenshots: %s already hooked (to 0x%08x); chained\n", s.name, target);
+            s.chained_word = replay[0];
         } else if (!displaceable(first, kScratchRegister, reason)) {
             logf("Screenshots: %s's first instruction (0x%08x) cannot be moved (%s); not watched\n", s.name, first,
                  reason.c_str());
@@ -228,6 +230,15 @@ bool install_shot_hook(ShotHook& hook, std::string& why) {
         std::uint32_t branch = 0;
         if (!encode_branch(s.function, hook.code_base + s.hook, branch)) {
             logf("Screenshots: %s is out of a branch's reach\n", s.name);
+            continue;
+        }
+        // Into the ledger of RiftWii's writes; chained over another hook (the
+        // adapter's on PADRead), with the replay that now carries it on.
+        const std::uint32_t first = *reinterpret_cast<const std::uint32_t*>(s.function);
+        const bool chained = s.chained_word != 0;
+        if (ledger.add_hook(CodeOwner::Screenshots, s.function, first, branch, chained ? hook.code_base + s.replay : 0,
+                            s.chained_word) < 0) {
+            logf("Screenshots: %s not hooked: no room to record it\n", s.name);
             continue;
         }
         store_words(s.function, &branch, 1);

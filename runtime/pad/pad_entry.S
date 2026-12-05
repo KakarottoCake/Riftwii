@@ -33,6 +33,12 @@ _pad_blob_start:
      * Classic Controller form has none (zeros). */
     .long pad_hook_wread - _pad_blob_start, pad_replay_wread - _pad_blob_start, pad_continue_wread - _pad_blob_start
     .long pad_hook_format - _pad_blob_start, pad_replay_format - _pad_blob_start, pad_continue_format - _pad_blob_start
+#elif defined(RT_PAD_FORM_GAMECUBE)
+    /* Classic Controllers as GameCube controllers (#658): WPADRead's own
+     * (no report larger than the game's format, pad_classic_wread) and
+     * WPADSetDataFormat's (a Classic Controller's data asked for). */
+    .long pad_hook_wread - _pad_blob_start, pad_replay_wread - _pad_blob_start, pad_continue_wread - _pad_blob_start
+    .long pad_hook_format - _pad_blob_start, pad_replay_format - _pad_blob_start, pad_continue_format - _pad_blob_start
 #else
     .long 0, 0, 0, 0, 0, 0
 #endif
@@ -447,7 +453,12 @@ pad_hook_info:
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 /* void WPADRead(chan, status), for a game that reads WPAD itself: the
  * original first, then pad_on_wpad_read(ctx, chan, status) puts the
- * stand-in's report there. Frame: 8 chan, 12 status. */
+ * stand-in's report there. On a channel a Classic Controller plays from,
+ * pad_classic_keeps_read(ctx, chan, status) has the original left out (its
+ * report is larger than the one the game asked for, #658); elsewhere it
+ * runs the original itself into RiftWii's buffer, within the game's
+ * format's size (CodeRabbit on #670), except for a later device's format.
+ * Frame: 8 chan, 12 status. */
     .globl pad_hook_wread
 pad_hook_wread:
     stwu 1, -0x20(1)
@@ -455,8 +466,18 @@ pad_hook_wread:
     stw 0, 0x24(1)
     stw 3, 0x08(1)
     stw 4, 0x0C(1)
+    mr 5, 4
+    mr 4, 3
+    bl 17f
+17: mflr 3
+    addi 3, 3, pad_context_data - 17b
+    bl pad_classic_keeps_read
+    cmpwi 3, 0
+    lwz 3, 0x08(1)
+    lwz 4, 0x0C(1)
+    bne 18f
     bl pad_replay_wread
-    lwz 4, 0x08(1)
+18: lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
     bl 13f
 13: mflr 3
@@ -467,9 +488,12 @@ pad_hook_wread:
     addi 1, 1, 0x20
     blr
 
-/* s32 WPADSetDataFormat(chan, format): the original first, then
- * pad_on_set_format(ctx, chan, format, its result) answers for the
- * stand-in's channel. Frame: 8 chan, 12 format. */
+/* s32 WPADSetDataFormat(chan, format): pad_on_format_ask(ctx, chan,
+ * format) picks the format the Wii Remote gets (a Classic Controller's own
+ * where one plays from that channel, #658), the original runs with it, then
+ * pad_on_set_format(ctx, chan, the game's format, its result, the format
+ * WPAD got) answers for the stand-in's channel. Frame: 8 chan, 12 format,
+ * 16 the format WPAD got (this call's own, CodeRabbit CLI). */
     .globl pad_hook_format
 pad_hook_format:
     stwu 1, -0x20(1)
@@ -477,14 +501,82 @@ pad_hook_format:
     stw 0, 0x24(1)
     stw 3, 0x08(1)
     stw 4, 0x0C(1)
+    mr 5, 4
+    mr 4, 3
+    bl 19f
+19: mflr 3
+    addi 3, 3, pad_context_data - 19b
+    bl pad_on_format_ask
+    stw 3, 0x10(1)
+    mr 4, 3
+    lwz 3, 0x08(1)
     bl pad_replay_format
     mr 6, 3
     lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
+    lwz 7, 0x10(1)
     bl 14f
 14: mflr 3
     addi 3, 3, pad_context_data - 14b
     bl pad_on_set_format
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+#endif
+#ifdef RT_PAD_FORM_GAMECUBE
+/* void WPADRead(chan, status), with Classic Controllers as GameCube
+ * controllers (#658): pad_classic_wread(ctx, chan, status) runs the
+ * original itself (its replay slot), and hands the game no report larger
+ * than the format it asked for. */
+    .globl pad_hook_wread
+pad_hook_wread:
+    stwu 1, -0x10(1)
+    mflr 0
+    stw 0, 0x14(1)
+    mr 5, 4
+    mr 4, 3
+    bl 22f
+22: mflr 3
+    addi 3, 3, pad_context_data - 22b
+    bl pad_classic_wread
+    lwz 0, 0x14(1)
+    mtlr 0
+    addi 1, 1, 0x10
+    blr
+
+/* s32 WPADSetDataFormat(chan, format), with Classic Controllers as GameCube
+ * controllers (#658): pad_on_format_ask(ctx, chan, format) picks the
+ * format first (a Classic Controller's own where the game, shown a bare Wii
+ * Remote, asks for a bare Wii Remote's), then the original runs with it, and its result is noted
+ * with the format WPAD got (pad_classic_format_result).
+ * Frame: 8 chan, 12 the format WPAD got (this call's own, CodeRabbit CLI),
+ * 16 the game's own (a format it asked for itself is the game's: CodeRabbit). */
+    .globl pad_hook_format
+pad_hook_format:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    stw 3, 0x08(1)
+    stw 4, 0x10(1)
+    mr 5, 4
+    mr 4, 3
+    bl 15f
+15: mflr 3
+    addi 3, 3, pad_context_data - 15b
+    bl pad_on_format_ask
+    stw 3, 0x0C(1)
+    mr 4, 3
+    lwz 3, 0x08(1)
+    bl pad_replay_format
+    mr 5, 3
+    lwz 4, 0x08(1)
+    lwz 6, 0x0C(1)
+    lwz 7, 0x10(1)
+    bl 16f
+16: mflr 3
+    addi 3, 3, pad_context_data - 16b
+    bl pad_classic_format_result
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
@@ -529,6 +621,9 @@ pad_continue_\name:
 #ifdef RT_PAD_STANDIN
     PAD_REPLAY info
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+    PAD_REPLAY wread
+    PAD_REPLAY format
+#elif defined(RT_PAD_FORM_GAMECUBE)
     PAD_REPLAY wread
     PAD_REPLAY format
 #endif

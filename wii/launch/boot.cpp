@@ -126,11 +126,12 @@ static_assert(kCodeVeneers + VSD_ENTRIES * 16 <= kFaultVeneers, "the crash blob'
 // overwrote an arena-top stub; RE4 clears past the arena's end outright.
 constexpr std::uint32_t kCodeReturnStub = kLowReturnStub;
 static_assert(kCodeVeneers + (RT_IPC_ENTRIES + VSD_ENTRIES + 2) * 16 <= kCodeReturnStub, "every veneer must end before the stub");
-// A code build's GameCube adapter blob (in MEM2): its veneers (PADRead's,
-// PADControlMotor's, the way back's three and the HOME Menu's five,
-// padhook.hpp's kPadHookSites), right below the stub. The runtime's, the
-// virtual SD card's and the crash blob's run up from kCodeVeneers and end
-// long before.
+// The GameCube adapter's blob at MEM2's top (a code build, a game that
+// clears MEM1's top): its veneers (one per hook site, riftwii/padplace.hpp's
+// kPadHookSites), right below the stub. The runtime's, the virtual SD
+// card's and the crash blob's run up from kCodeVeneers and end long before.
+// (In an ordinary launch the blob is at MEM2's bottom and its veneers at the
+// MEM1 arena's top instead.)
 constexpr std::uint32_t kPadVeneers = kCodeReturnStub - kPadHookSites * 16;
 static_assert(kCodeVeneers + (RT_IPC_ENTRIES + VSD_ENTRIES + 2) * 16 <= kPadVeneers,
               "the adapter's veneers must not meet the others");
@@ -271,6 +272,96 @@ CodeHandler choose_code_handler(bool low_veneers) {
     return plain;
 }
 
+// The codes the handler's run before the game leaves out (see
+// run_codes_before_game), planned by install_cheats: that run comes after
+// the resident's data has gone over this loader's MEM2, its heap
+// included, so it reads and allocates nothing there. The table is the
+// loader's own data, in MEM1: not the code list's room after the list,
+// which a code build's codes use as their own memory (REX's wrote over
+// such a table during the run, and 13 of its codes stayed switched off in
+// the game). Project+'s list has 136 such codes and REX's 188; the entry
+// is small, as the loader's data sits below Home's scan stack, which must
+// still cover 0x81000000 (check_mem1_line.py): the code's line in the
+// list, the goto's length and the code's first word as it is just before
+// the run (set then, so a word written after the plan goes back too). Its
+// second word stays: a goto never reads it.
+struct LeftOutCode {
+    std::uint16_t line = 0;   // 1 = the first after the header
+    std::uint16_t lines = 0;  // the lines after it, for the goto over them
+    std::uint32_t first = 0;
+};
+constexpr std::size_t kMaxLeftOutCodes = 512;
+std::uint32_t g_left_out_list = 0;
+LeftOutCode g_left_out[kMaxLeftOutCodes];
+std::size_t g_left_out_count = 0;
+// Whether the plan covers every code the check can place. When it can't
+// (the list isn't whole, the check stopped, more codes write there than
+// the table holds, or one that does is too long for one goto), the code
+// build's codes start with the game instead
+// (codes_run_first): a run before the game would let those writes land on
+// the loader.
+bool g_left_out_whole = true;
+
+// Plans a code build's run before the game for the list of `size` bytes
+// just installed at `list`, saying in boot.log what it leaves out. A
+// player's cheats need no plan: they only run before the game when none
+// writes into the loader (gct_runs_before_start). It reads the list where
+// it is, after gameconfig.txt's pokes, which may land on it (a base or a
+// string's length), so the plan follows what the handler will read, with
+// no copy to make.
+void plan_codes_left_out(std::uint32_t list, std::size_t size) {
+    g_left_out_list = list;
+    g_left_out_count = 0;
+    g_left_out_whole = true;
+    if (size == 0 || g_extras.code_builds.empty() || debug_off("prerunkeep")) return;
+    KeptOutScan scan;
+    const std::vector<KeptOutCode> found = codes_writing_into(reinterpret_cast<const std::uint8_t*>(list), size,
+                                                              kLoaderStart, kMem1End, &scan, kMaxLeftOutCodes);
+    bool lines_fit = true;  // every line fits the table's 16 bits
+    for (const KeptOutCode& code : found) {
+        if (code.line > 0xFFFF) lines_fit = false;
+    }
+    if (!scan.valid) {
+        logf("Codes: the code list as installed isn't whole (a poke may have changed its end), so its writes "
+             "into the loader can't be found; the codes start with the game\n");
+        g_left_out_whole = false;
+    } else if (scan.out_of_memory) {
+        logf("Codes: no memory to check for writes into the loader; the codes start with the game\n");
+        g_left_out_whole = false;
+    } else if (!scan.complete) {
+        logf("Codes: the check for writes into the loader stopped at line %u (code type %02X, whose size it "
+             "can't tell); the codes start with the game\n",
+             static_cast<unsigned>(scan.stopped_line), static_cast<unsigned>(scan.stopped_type));
+        g_left_out_whole = false;
+    } else if (scan.too_long != 0) {
+        logf("Codes: %u code(s) write where RiftWii's loader still runs but are too long to leave out (over %u "
+             "lines); the codes start with the game\n",
+             static_cast<unsigned>(scan.too_long), static_cast<unsigned>(kMaxGotoLines));
+        g_left_out_whole = false;
+    } else if (scan.more || !lines_fit) {
+        logf("Codes: more than %u codes write where RiftWii's loader still runs, or the list is too long to "
+             "plan; the codes start with the game\n",
+             static_cast<unsigned>(kMaxLeftOutCodes));
+        g_left_out_whole = false;
+    }
+    if (!g_left_out_whole) return;
+    for (const KeptOutCode& code : found) {
+        g_left_out[g_left_out_count++] =
+            LeftOutCode{static_cast<std::uint16_t>(code.line), static_cast<std::uint16_t>(code.lines), 0};
+    }
+    if (g_left_out_count != 0) {
+        logf("Codes: %u code(s) left out of the run before the game: they write where RiftWii's loader still runs "
+             "(0x%08x up; the first at 0x%08x); the game gets them from its first frame\n",
+             static_cast<unsigned>(g_left_out_count), static_cast<unsigned>(kLoaderStart),
+             static_cast<unsigned>(found.front().address));
+    }
+    if (scan.unknown != 0) {
+        logf("Codes: %u code(s) write through the game's pointers, a Gecko register or their own instructions, "
+             "so where can't be told before they run; they run before the game as they are\n",
+             static_cast<unsigned>(scan.unknown));
+    }
+}
+
 // The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
 // the end of the game's video retrace handler. Leaves the game untouched
 // and says why when that cannot be done. With the WiiRD debugger and no
@@ -318,6 +409,10 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
                 logf("Codes: a code that writes to memory card slot B, which a Wii U doesn't have, is switched off "
                      "(%u lines)\n", static_cast<unsigned>(code.lines));
             }
+        }
+        if (scan.unlisted != 0) {
+            logf("Codes: %u more codes that write to memory card slot B are switched off too (no memory to list "
+                 "them)\n", static_cast<unsigned>(scan.unlisted));
         }
     }
     // The header and the end code: a list with no codes.
@@ -452,6 +547,7 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         ICInvalidateRange(reinterpret_cast<void*>(p.address & ~31u), 32);
         logf("  poke 0x%08x = 0x%08x\n", static_cast<unsigned>(p.address), static_cast<unsigned>(p.value));
     }
+    plan_codes_left_out(list, gct.size());
     return true;
 }
 
@@ -465,7 +561,8 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
 bool codes_run_first(bool debugger_handler, bool start_file_pending) {
     bool first = false;
     if (!g_extras.code_builds.empty()) {
-        first = true;
+        // Unless its plan couldn't cover the list (said above).
+        first = g_left_out_whole;
     } else if (debugger_handler) {
         logf("Codes: the WiiRD debugger's handler starts with the game, not before it\n");
     } else if (start_file_pending) {
@@ -490,8 +587,34 @@ bool codes_run_first(bool debugger_handler, bool start_file_pending) {
 // build's writes to the game's tables (Project+ resizes its heaps) are in
 // place before the game reads them at start. The handler returns to its
 // caller like the hooked function would.
+//
+// RiftWii's loader still runs from kLoaderStart to MEM1's end, memory
+// the game only fills later. A code build's codes write there (Project+
+// patches Brawl's modules, which load there once the game runs), and
+// those writes landed on the loader's own code: on Project+ the pad hook
+// lost its GameCube controllers when they hit code still to run. So for
+// this run only, every code that writes there is switched off by a goto
+// of its own length, and put back before the game starts; the game gets
+// it from its first frame, when the handler runs it again. The plan is
+// install_cheats' (g_left_out), as nothing in the heap may be read here.
 void run_codes_before_game() {
+    for (std::size_t i = 0; i < g_left_out_count; ++i) {
+        const std::uint32_t at = g_left_out_list + 8u * g_left_out[i].line;
+        volatile std::uint32_t* const word = reinterpret_cast<volatile std::uint32_t*>(at);
+        g_left_out[i].first = *word;
+        *word = goto_over(g_left_out[i].lines);
+    }
     reinterpret_cast<void (*)()>(kCodeHandlerEntry)();
+    // The codes' own first lines back, where the goto is still there: a
+    // line another code rewrote during the run keeps what that code wrote,
+    // as it would have without this. The handler reads the list through
+    // the data cache, so no flush is needed for it; the one below puts the
+    // list in memory with the rest.
+    for (std::size_t i = 0; i < g_left_out_count; ++i) {
+        const std::uint32_t at = g_left_out_list + 8u * g_left_out[i].line;
+        volatile std::uint32_t* const word = reinterpret_cast<volatile std::uint32_t*>(at);
+        if (*word == goto_over(g_left_out[i].lines)) *word = g_left_out[i].first;
+    }
     // Gecko's handler writes without flushing a cache. A code that
     // rewrites the game's instructions stayed in the data cache while the
     // game first ran the old ones from memory, and a function run every
@@ -1329,7 +1452,7 @@ bool prepare_gc_pads(const DolHeader& dol, bool gc_adapter, bool gx_protected, b
         // (CodeRabbit on #609).
         if (!find_pad_functions(dol, g_extras.gc_adapter == GcAdapterMode::Demo, patches, loaded, program_from_pack,
                                 classic_without_usb, g_extras.gc_standin_nunchuk, g_extras.gc_standin_sideways,
-                                g_extras.gc_standin_pointing, usb, pad, why)) {
+                                g_extras.gc_standin_pointing, g_extras.gc_standin_gamecube, usb, pad, why)) {
             logf("GameCube adapter: off: %s\n", why.c_str());
             gc_adapter = false;
         }
@@ -1411,9 +1534,15 @@ struct ExtrasContext {
     // whatever of the game's is above it.
     std::uint32_t mem1_floor = 0;
     const std::vector<MemoryPatch>* memory_patches = nullptr;
+    // The regions those patches search, in the apploader's order (none for
+    // a channel, which has no patches).
+    const std::vector<MemoryRegion>* loaded = nullptr;
     // The game-time runtime, when it is installed: its unhooked IOS
     // functions are the ones the blobs chain to.
     const ResidentInstall* resident = nullptr;
+    // Where the virtual SD card's data is built until the handover copies it
+    // down (just below the runtime's stage), 0: none or built in place.
+    std::uint32_t vsd_stage = 0;
     bool gc_adapter = false;  // prepare_gc_pads found the adapter's functions
     bool gx_protected = false;
     bool code_build = false;
@@ -1423,6 +1552,8 @@ struct ExtrasContext {
     // included: their crash logs switch holds for them too.
     bool code_mods_on = false;
     bool clears_mem1_top = false;
+    // Where the pad code goes (riftwii/padplace.hpp, choose_pad_place).
+    PadPlace pad_place = PadPlace::Mem1;
     bool retail_bca = false;  // the BCA read is to be answered as a retail disc's
 };
 
@@ -1432,6 +1563,9 @@ struct GameExtras {
     ShotHook shot;
     FaultHook fault;
     WpadLogHook wlog;
+    // Every branch the hooks above write into the game, and the MEM2 set-up
+    // rewrites, for the clean-up after the codes' run (riftwii/codeledger.hpp).
+    CodeLedger ledger;
 
     bool any() const { return pad.active || shot.active || fault.active || wlog.active; }
     // The MEM1 arena's top below the lowest blob planned so far; `none`
@@ -1458,6 +1592,10 @@ struct GameExtras {
         if (pad.active) {
             out.push_back(MemoryRegion{pad.code_base, pad.code_bytes});
             if (with_state) out.push_back(MemoryRegion{pad.state_base, pad.state_bytes});
+            // Its veneers are code too: at the MEM1 arena's top in MEM2, in
+            // low memory at MEM2's top (CodeRabbit on fork #28).
+            if (pad.place == PadPlace::Mem2) out.push_back(MemoryRegion{pad.veneer, kPadVeneerRoom});
+            if (pad.place == PadPlace::Mem2Top) out.push_back(MemoryRegion{pad.veneer, kPadVeneerBytes});
         }
         if (shot.active) {
             out.push_back(MemoryRegion{shot.code_base, shot.code_bytes});
@@ -1482,17 +1620,34 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     // The GameCube adapter: below the runtime, or on its own.
     if (ctx.gc_adapter) {
         std::string why;
-        const std::uint32_t pad_veneers = ctx.code_build ? kPadVeneers : 0;
-        const std::uint32_t resident_stage = resident != nullptr && resident->data_base != resident->stage_base
-                                                 ? resident->stage_base : 0;
+        const bool mem2_top = ctx.pad_place == PadPlace::Mem2Top;
+        const std::uint32_t pad_veneers = mem2_top ? kPadVeneers : 0;
+        std::uint32_t resident_stage = resident != nullptr && resident->data_base != resident->stage_base
+                                           ? resident->stage_base : 0;
+        // A runtime at the top of MEM2 (Resident Evil 4 from an RVZ) lowers
+        // the MEM2 arena's end only at the jump: the adapter's code goes
+        // below it (Dolphin: on top of it the game jumped to address 0).
+        if (mem2_top && resident != nullptr && resident->new_arena2_hi != 0 &&
+            (resident_stage == 0 || resident->new_arena2_hi < resident_stage)) {
+            resident_stage = resident->new_arena2_hi;
+        }
+        // The virtual SD card's data is built just below the runtime's stage,
+        // and copied down at the handover too: the pad's memory stays below
+        // both, wherever it goes (CodeRabbit on #670).
+        if (ctx.vsd_stage != 0 && (resident_stage == 0 || ctx.vsd_stage < resident_stage))
+            resident_stage = ctx.vsd_stage;
+        out.pad.place = ctx.pad_place;  // find_pad_functions started the hook afresh
+        out.pad.code_build = ctx.code_build;
         out.pad.calibration = g_extras.pad_calibrated ? &g_extras.pad_calibration : nullptr;
         // The stand-in and its form stay as prepare_gc_pads set them: its
         // pad build (fetch_pad_build) was picked from those, so the plan
         // must describe the same build.
+        static const std::vector<MemoryRegion> kNoRegions;
         if (!plan_pad_hook(dol, ctx.arena1_hi, ctx.mem1_floor, ctx.arena2_lo,
                            resident != nullptr ? resident->ioctl_async_original : 0,
-                           resident != nullptr ? resident->ioctlv_async_original : 0, patches, out.pad, why,
-                           pad_veneers, resident_stage)) {
+                           resident != nullptr ? resident->ioctlv_async_original : 0, patches,
+                           ctx.loaded != nullptr ? *ctx.loaded : kNoRegions, out.pad, why, pad_veneers,
+                           resident_stage)) {
             logf("GameCube adapter: off: %s\n", why.c_str());
         } else {
             // Saves on the SD card are written by the runtime's own card
@@ -1576,13 +1731,16 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     } else if (whole_mem1) {
         logf("Game crashes: not recorded: %s%s\n", whole_mem1_why,
              ctx.retail_bca && resident == nullptr ? " (and the BCA read not answered)" : "");
-    } else if (out.pad.active && out.pad.gcwii_base != 0 && !(ctx.retail_bca && resident == nullptr && !debug_off("bca"))) {
-        // The GameCube controllers' stand-in already takes its share of the
-        // top of MEM1; the recorder's 2.5 KB more there left New Super Mario
-        // Bros. Wii no room for its HOME Menu (on a console from the SD
-        // card: the combo went back to RiftWii instead, 29 Nov). Kept where
-        // it answers the image's BCA read, which a game needs to start.
-        logf("Game crashes: not recorded: the GameCube controllers' stand-in uses that memory\n");
+    } else if (out.pad.active && out.pad.gcwii_base != 0 && out.pad.place == PadPlace::Mem1 &&
+               !(ctx.retail_bca && resident == nullptr && !debug_off("bca"))) {
+        // The GameCube controllers' stand-in on the MEM1 fallback already
+        // takes its share of the top of MEM1; the recorder's 2.5 KB more
+        // there left New Super Mario Bros. Wii no room for its HOME Menu (on
+        // a console from the SD card: the combo went back to RiftWii instead,
+        // 29 Nov). Kept where it answers the image's BCA read, which a game
+        // needs to start. With the stand-in in MEM2 the recorder is back.
+        logf("Game crashes: not recorded: the GameCube controllers' stand-in uses that memory (its code is in MEM1 "
+             "in this game)\n");
     } else {
         std::string why;
         const bool answer_bca = ctx.retail_bca && resident == nullptr && !debug_off("bca");
@@ -1692,15 +1850,15 @@ void install_game_extras(GameExtras& extras) {
     }
     if (extras.pad.active) {
         std::string why;
-        if (!install_pad_hook(extras.pad, why)) logf("GameCube adapter: off: %s\n", why.c_str());
+        if (!install_pad_hook(extras.pad, extras.ledger, why)) logf("GameCube adapter: off: %s\n", why.c_str());
     }
     if (extras.shot.active) {
         std::string why;
-        if (!install_shot_hook(extras.shot, why)) logf("Screenshots: off: %s\n", why.c_str());
+        if (!install_shot_hook(extras.shot, extras.ledger, why)) logf("Screenshots: off: %s\n", why.c_str());
     }
     if (extras.fault.active) {
         std::string why;
-        if (!install_fault_hook(extras.fault, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
+        if (!install_fault_hook(extras.fault, extras.ledger, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
     }
 }
 
@@ -2739,12 +2897,29 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     const bool clears_mem1_top = game_clears_mem1_top(probe.header.game_id);
     const char* const whole_mem1_why = whole_mem1_reason(code_build, clears_mem1_top);
     bool gc_adapter = g_extras.gc_adapter != GcAdapterMode::Off && !gx_protected;
-    // A code build gets the adapter in MEM2, reached through veneers (a Wii
-    // U has no GameCube ports, so Project+ there has no other way to use
-    // GameCube controllers); a game that clears MEM1's top does not.
-    if (gc_adapter && clears_mem1_top) {
+    // Where the pad code goes (riftwii/padplace.hpp). Ordinarily MEM2, its
+    // jumps at the MEM1 arena's top. A code build gets it at MEM2's top,
+    // reached through veneers in low memory (a Wii U has no GameCube ports,
+    // so Project+ there has no other way to use GameCube controllers). So
+    // does a game that clears MEM1's top, as its runtime does: Resident Evil
+    // 4 wipes MEM1 up to its FST at New Game and leaves the MEM2 arena's top
+    // and the low-memory veneers alone. Not one that runs no code from MEM2
+    // (Ghostbusters): there it stays off, and in any other such game it
+    // stays below the MEM1 arena's top, as before the move.
+    PadPlaceInput place_input;
+    place_input.code_build = code_build;
+    place_input.clears_mem1_top = clears_mem1_top;
+    place_input.runs_no_mem2_code = game_runs_no_mem2_code(probe.header.game_id);
+    place_input.mem1_asked = debug_off("padmem2");
+    const PadPlace pad_place = choose_pad_place(place_input);
+    if (gc_adapter && pad_place == PadPlace::Off) {
         logf("GameCube adapter: off: %s (the Wii's own GameCube ports still work)\n", whole_mem1_why);
         gc_adapter = false;
+    } else if (gc_adapter && clears_mem1_top) {
+        logf("GameCube adapter: at MEM2's top, reached through veneers in low memory: %s\n", whole_mem1_why);
+    } else if (gc_adapter && pad_place == PadPlace::Mem1) {
+        logf("GameCube adapter: its code below the MEM1 arena's top, as before: %s\n",
+             place_input.mem1_asked ? "debug_off = padmem2" : "the game runs no code from MEM2");
     }
     if (gc_adapter && g_extras.gc_adapter != GcAdapterMode::Demo && (rvz.usb_fd >= 0 || pieces.needs_usb())) {
         // The runtime reads the USB drive through d2x while the game runs.
@@ -2779,7 +2954,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         error = pads_plugin_refusal();
         return false;
     }
-    if (gc_adapter && !fetch_pad_build(extras.pad, code_build, error)) return false;
+    if (gc_adapter && !fetch_pad_build(extras.pad, pad_place == PadPlace::Mem2Top, error)) return false;
     if (gc_adapter && extras.pad.no_usb) close_adapter_session();  // the Wii's own ports only (prepare_gc_pads)
     if (!gc_adapter) release_pads_plugin();
 
@@ -2795,6 +2970,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         } else if (g_vsd.enabled) {
             logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: a virtual "
                  "SD card holds the card\n");
+        } else if (pad_place == PadPlace::Mem2Top && !code_build) {
+            // As in a code build: the game's heaps take all of MEM1 and the
+            // pad code there takes only what was plugged in at the start
+            // (plan_pad_hook leaves the Reset out).
+            logf("Reset: the game's own Reset restarts it without the GameCube adapter or USB controllers: the "
+                 "game clears the top of MEM1\n");
         } else {
             const bool return_ok = !debug_off("returnto") && !code_build &&
                                    gx_patch_allowed(probe.header.game_id, GamePatchKind::ReturnTo) &&
@@ -3124,7 +3305,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                                                           : read32(0x80003124);
     extras_context.mem1_floor = mem1_floor;
     extras_context.memory_patches = &options.memory_patches;
+    extras_context.loaded = &loaded;
     extras_context.resident = options.install_resident ? &resident : nullptr;
+    extras_context.vsd_stage = vsd.active && vsd.stage_base != vsd.data_base ? vsd.stage_base : 0;
     extras_context.gc_adapter = gc_adapter;
     extras_context.gx_protected = gx_protected;
     extras_context.code_build = code_build;
@@ -3132,6 +3315,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.code_mods_on = !g_extras.code_builds.empty();
     extras_context.code_build_crash_logs = extras_context.code_mods_on && g_extras.code_build_crash_logs;
     extras_context.clears_mem1_top = clears_mem1_top;
+    extras_context.pad_place = pad_place;
     extras_context.retail_bca = options.retail_bca;
     // An RVZ game whose adapter could not be planned (or later installed)
     // starts without it, as every other game does: plan_pad_hook writes
@@ -3427,9 +3611,13 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // A code build's list moved: the runtime's, the SD card's and the
         // crash blob's veneers may be past the handler.
         const bool low_veneers = resident_low_veneers || g_extras.code_list_start != 0;
+        // The adapter's veneers at kPadVeneers (Resident Evil 4's MEM2-top
+        // adapter) end the ordinary list's room; a code build's list moved.
+        const bool pad_low_veneers = extras.pad.active && extras.pad.place == PadPlace::Mem2Top;
+        const std::uint32_t list_end =
+            pad_low_veneers ? std::min(return_plan.code_list_end, kPadVeneers) : return_plan.code_list_end;
         bool debugger_handler = false;
-        if (!install_cheats(loaded, options.memory_patches, keep_out, why, return_plan.code_list_end, low_veneers,
-                            &debugger_handler))
+        if (!install_cheats(loaded, options.memory_patches, keep_out, why, list_end, low_veneers, &debugger_handler))
             logf("Codes are off: %s\n", why.c_str());
         else
             codes_first = codes_run_first(debugger_handler, !late.empty());
@@ -3571,6 +3759,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // may read it: Other M Redux's finds the top of memory through it and
     // jumped to 0 - its payload's size without it.
     const std::uint32_t bi2 = load32(0x800000F4);
+    // The adapter's spans and the ledger of RiftWii's writes into the game,
+    // onto the stack before the resident's data goes over this loader's MEM2
+    // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
+    PadKeep pad_keep = pad_keep_of(extras.pad, extras.ledger);
+    const CodeLedger code_ledger = extras.ledger;
     // The last moment for the menu's music: libogc shuts down next, and
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
@@ -3588,7 +3781,13 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     place_vsd_hook(vsd);  // to the bottom of the MEM2 arena, as the runtime's data above
     dolboot_system_call_vector();  // what the system software leaves for a game (channel/common/dolboot.h)
     if (options.ctgpr) start_ctgp_memory_map(*options.ctgpr);
-    if (codes_first && !debug_off("prerun")) run_codes_before_game();
+    if (codes_first && !debug_off("prerun")) {
+        note_pad_before_codes(pad_keep);
+        run_codes_before_game();
+        // The adapter's hooks need MEM2 mapped for code and their memory as
+        // it was before the codes; out again where a code changed it.
+        keep_pad_after_codes(pad_keep, code_ledger);
+    }
     if (!late.empty()) {
         // The start file's parts over this loader: the stub, its table and
         // their bytes go just below the game's arena top (the game's heap,
@@ -3905,9 +4104,11 @@ bool apply_return_to(const std::vector<MemoryRegion>& loaded, u64 title, std::ui
 
 // Test switches for a game that only fails on a console: settings.txt
 // "debug_off = bca, fault, dolswitch, 480p, returnto, consoletype, prerun,
-// closepart, identify"
+// closepart, identify, padmem2"
 // turns those extras off one by one (PMEX Remix's SD files fail under
 // RiftWii on a Wii but not under USB Loader GX with the same cIOS).
+// padmem2 puts the pad code back below the MEM1 arena's top, for a game
+// that turns out not to run code from MEM2 (riftwii/padplace.hpp).
 bool debug_off(const char* what) {
     const auto it = Settings().other.find("debug_off");
     if (it == Settings().other.end()) return false;
@@ -4775,6 +4976,17 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     if (!extras_context.gc_adapter) release_pads_plugin();
     extras_context.gx_protected = gx_protected;
     extras_context.clears_mem1_top = clears_mem1_top;
+    {
+        // A channel is never a code build, and one that clears MEM1's top
+        // takes no adapter (adapter_wanted).
+        PadPlaceInput place_input;
+        place_input.runs_no_mem2_code = game_runs_no_mem2_code(files.game_id);
+        place_input.mem1_asked = debug_off("padmem2");
+        extras_context.pad_place = choose_pad_place(place_input);
+        if (extras_context.gc_adapter && extras_context.pad_place == PadPlace::Mem1)
+            logf("GameCube adapter: its code below the MEM1 arena's top, as before: %s\n",
+                 place_input.mem1_asked ? "debug_off = padmem2" : "the game runs no code from MEM2");
+    }
     plan_game_extras(dol, extras_context, extras);
     const std::uint32_t arena1_top = extras.arena1_hi(channel_arena_top);
     const std::uint32_t arena2_low = extras.arena2_lo(extras_context.arena2_lo);
@@ -4891,6 +5103,11 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     logf("Wii channels: handing over to %s\n", files.game_id.c_str());
     release_card_and_log();
     settime(secs_to_ticks(static_cast<u64>(std::time(nullptr)) - kWiiEpochOffset));
+    // The adapter's spans and the ledger of RiftWii's writes into the game,
+    // onto the stack while the heap is still this loader's
+    // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
+    PadKeep pad_keep = pad_keep_of(extras.pad, extras.ledger);
+    const CodeLedger code_ledger = extras.ledger;
     // The last moment for the menu's music, as for a disc game: libogc
     // shuts down next, and the game then takes the DSP.
     LaunchMusicEnd("the game starts next");
@@ -4900,7 +5117,13 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     store32(0x800000F4, bi2_address);
     DCFlushRange(reinterpret_cast<void*>(0x800000E0), 32);
     dolboot_system_call_vector();
-    if (codes_first && !debug_off("prerun")) run_codes_before_game();
+    if (codes_first && !debug_off("prerun")) {
+        note_pad_before_codes(pad_keep);
+        run_codes_before_game();
+        // The adapter's hooks need MEM2 mapped for code and their memory as
+        // it was before the codes; out again where a code changed it.
+        keep_pad_after_codes(pad_keep, code_ledger);
+    }
     reinterpret_cast<void (*)()>(dol.entry)();
     error = "the game's entry point returned";
     return false;

@@ -4,8 +4,10 @@
  * reference nothing, as every library has been searched before it. */
 #include "mem1tail.h"
 
-/* The cover loader's and the box-art reader's stacks: after the music
- * stack, so after the scan stack as well (same reverse order). */
+/* The start-up button sampler's stack, the cover loader's and the box-art
+ * reader's: after the music stack, so after the scan stack as well (same
+ * reverse order). */
+__attribute__((aligned(32))) unsigned char riftwii_startup_input_stack[RIFTWII_STARTUP_INPUT_STACK_BYTES];
 __attribute__((aligned(32))) unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
 __attribute__((aligned(32))) unsigned char riftwii_covers_stack[RIFTWII_COVERS_STACK_BYTES];
 /* The USB check's first sector (mem1tail.h), which needs nothing before

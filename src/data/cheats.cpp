@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/textlines.hpp"
 
 namespace riftwii {
@@ -586,6 +588,27 @@ std::uint32_t get32(const std::vector<std::uint8_t>& b, std::size_t at) {
     return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3];
 }
 
+// A code list's bytes wherever they are: a file read into a vector, or the
+// list as installed in memory, which codes_writing_into reads in place.
+struct ListView {
+    const std::uint8_t* bytes = nullptr;
+    std::size_t length = 0;
+    std::size_t size() const { return length; }
+    std::uint8_t operator[](std::size_t at) const { return bytes[at]; }
+};
+
+std::uint32_t get32(const ListView& b, std::size_t at) {
+    return (std::uint32_t(b[at]) << 24) | (std::uint32_t(b[at + 1]) << 16) | (std::uint32_t(b[at + 2]) << 8) | b[at + 3];
+}
+
+// valid_gct for a view.
+bool valid_list(const ListView& gct) {
+    if (gct.size() < 16 || gct.size() % 8 != 0) return false;
+    const std::size_t end = gct.size() - 8;
+    return get32(gct, 0) == 0x00D0C0DE && get32(gct, 4) == 0x00D0C0DE && get32(gct, end) == 0xF0000000 &&
+           get32(gct, end + 4) == 0;
+}
+
 }  // namespace
 
 bool valid_gct(const std::vector<std::uint8_t>& gct) {
@@ -813,11 +836,14 @@ bool reaches_slot_b(const std::vector<std::uint8_t>& gct, std::size_t first, std
 // (Gecko's code type list); false for any other.
 bool lines_after(std::uint32_t type, std::uint32_t value, std::size_t& extra) {
     extra = 0;
-    // Below 0x40, bit 0x10 makes a code work through the pointer instead
-    // of the base address (Gecko's po codes: 14 a word write, 16 a string,
-    // 30 to 3E conditions): the same size as the code without it. Brawl
-    // builds have many, often before the USBGecko.asm hook.
-    if (type < 0x40) type &= ~0x10u;
+    // Bit 0x10 makes a code work through the pointer instead of the base
+    // address (Gecko's po codes: 14 a word write, 16 a string, 30 to 3E
+    // conditions, 94 a Gecko register stored, D2 instructions put in, DE a
+    // range check): the same size as the code without it. Brawl builds
+    // have many, often before the USBGecko.asm hook, and Brawl's own cheats
+    // use 9x and Dx ones. On 70 to 7E it changes nothing (the handler runs
+    // them as 60 to 6E). Not on the ends (E0 up), where it picks the F types.
+    if (type < 0xE0) type &= ~0x10u;
     if (type == 0x06) {
         // A string of `value` bytes, rounded up without overflowing a
         // 32-bit size (a count of 0xFFFFFFFF wrapped to 0 on the Wii).
@@ -828,21 +854,240 @@ bool lines_after(std::uint32_t type, std::uint32_t value, std::size_t& extra) {
         extra = 1;  // a serial write's second line
         return true;
     }
-    if (type == 0xC0 || type == 0xC2) {
-        extra = value;  // instructions
+    if (type == 0xC0 || type == 0xC2 || type == 0xC4) {
+        // Instructions. The handler puts a C4's in as a C2's
+        // (codehandleronly.s, _hook_addresscheck: subs 1 and 2 go to _hook1).
+        extra = value;
         return true;
     }
     // One line each: writes (00 to 04), conditions (20 to 2E), base and
     // pointer codes (40 to 5E), repeats, gotos and gosubs (60 to 6E),
     // Gecko registers and memory copies (80 to 8E), register conditions
-    // (A0 to AE), branches and switches (C6, CC, CE) and the ends (E0, E2).
+    // (A0 to AE), a branch (C6), range checks (C8, CA, CE), the on/off
+    // switch (CC) and the ends (E0, E2).
     if (type <= 0x04) return true;
     if (type >= 0x20 && type <= 0x2E) return true;
     if (type >= 0x40 && type <= 0x6E) return true;
     if (type >= 0x80 && type <= 0x8E) return true;
     if (type >= 0xA0 && type <= 0xAE) return true;
-    if (type == 0xC6 || type == 0xCC || type == 0xCE || type == 0xE0 || type == 0xE2) return true;
+    if ((type >= 0xC6 && type <= 0xCE) || type == 0xE0 || type == 0xE2) return true;
     return false;
+}
+
+// How a code changes the handler's base address: not at all, to `to`, or
+// to something the list alone can't tell. Gecko's 5x codes are its 4x
+// ones with the pointer in place of the base for the Y flag's addition
+// (codehandleronly.s, _ba_pointer): 50 loads the base as 40 does, 52 sets
+// it as 42 does, 56 sets it to the list's own address as 46 does.
+enum class BaseChange { None, Set, Unknown };
+
+BaseChange base_change(std::uint32_t type, std::uint32_t first, std::uint32_t value, std::uint32_t& to) {
+    const std::uint32_t family = (type >= 0x50 && type <= 0x5E) ? type - 0x10u : type;
+    if (family == 0x42 && (first & 0x00111000u) == 0) {
+        // The base set to the address in the list: no flag to add the base
+        // or pointer (Y, 0x00010000) or a Gecko register (Z, 0x00001000)
+        // to it, or to add the result to the base (T, 0x00100000).
+        to = value;
+        return BaseChange::Set;
+    }
+    if (family == 0x46) {
+        // The base set to an address in the code list itself, which is in
+        // MEM1: 0x80000000 as far as a write goes.
+        to = 0x80000000u;
+        return BaseChange::Set;
+    }
+    if (family == 0x40 || family == 0x42) return BaseChange::Unknown;  // loaded from memory, or added to
+    if ((type == 0xE0 || type == 0xE2) && (value >> 16) != 0) {
+        // The end of conditions with a nonzero top half resets the base.
+        to = value & 0xFFFF0000u;
+        return BaseChange::Set;
+    }
+    return BaseChange::None;
+}
+
+// What the walk calls for each code: at its byte offset, its two words,
+// its type and the lines after its first. A plain function with a context
+// rather than a template, so the walk is built once, not once per caller.
+using CodeVisit = void (*)(void* context, std::size_t at, std::uint32_t first, std::uint32_t value,
+                           std::uint32_t type, std::size_t extra);
+
+// The walk itself, given `entries`: the byte offsets a goto or gosub
+// elsewhere in the list may land on, sorted, each once. A code whose
+// lines after its first one of them lands among stops the walk there, as
+// the handler then runs those lines as codes: a skip-goto's (an if/else
+// built from gotos) or a code's own data, such as a string's bytes.
+std::size_t walk_listed_codes(const ListView& gct, CodeVisit visit, void* context,
+                              const std::vector<std::size_t>& entries) {
+    const std::size_t end = gct.size() - 8;
+    std::size_t at = 8;
+    while (at < end) {
+        const std::uint32_t first = get32(gct, at);
+        const std::uint32_t value = get32(gct, at + 4);
+        // Without the bit that adds 0x01000000 to the address. 70 to 7E
+        // are 60 to 6E (the handler ignores the pointer bit there), so the
+        // jumps reach every visitor as one type.
+        std::uint32_t type = gct[at] & 0xFEu;
+        if (type >= 0x70 && type <= 0x7E) type -= 0x10u;
+        std::size_t extra = 0;
+        const std::size_t lines_left = (end - at) / 8 - 1;
+        if (type == 0xF2 || type == 0xF4) {
+            // Instructions put in as a C2's, once their check passes
+            // (codehandleronly.s, _asmTypeba/_asmTypepo): the value's last
+            // byte is their line count.
+            extra = value & 0xFFu;
+        } else if (type == 0xF6) {
+            // A search for the lines after it (_patchType): the first
+            // word's last byte is their count.
+            extra = first & 0xFFu;
+        } else if (!lines_after(type, value, extra)) {
+            return at;
+        }
+        if (extra > lines_left) return at;
+        // A goto, always, forward over lines that never run.
+        const bool skip = (first & 0xFFFF8000u) == 0x66200000u && value == 0;
+        if (skip) {
+            extra = first & 0x7FFFu;
+            if (extra > lines_left) return at;
+        }
+        const std::size_t after = at + (1 + extra) * 8;
+        const auto landing = std::upper_bound(entries.begin(), entries.end(), at);
+        if (landing != entries.end() && *landing < after) return at;
+        if (!skip) visit(context, at, first, value, type, extra);
+        at = after;
+    }
+    return end;
+}
+
+// Where a goto (66) or gosub (68 to 6E) may land, added to `entries`
+// (a std::vector<std::size_t>), from the line after it: the count as a
+// signed 16-bit number (for a list made for a handler that goes back), and
+// as this handler reads it (codehandleronly.s, _b: the count sign-extended,
+// times 8, masked to bits 9 to 28, so a negative count goes far forward,
+// to 8 * count mod 0x800000). A repeat (62)
+// and a return (64) land on the line after a 60 or a gosub, which the walk
+// visits anyway.
+void note_jump_entries(void* entries, std::size_t at, std::uint32_t first, std::uint32_t, std::uint32_t type,
+                       std::size_t) {
+    if (type != 0x66 && (type < 0x68 || type > 0x6E)) return;
+    std::vector<std::size_t>& list = *static_cast<std::vector<std::size_t>*>(entries);
+    const std::int64_t next = static_cast<std::int64_t>(at) + 8;
+    const std::int32_t count = static_cast<std::int16_t>(first & 0xFFFFu);
+    const std::uint32_t handler_offset = (static_cast<std::uint32_t>(count) << 3) & 0x007FFFF8u;
+    const std::int64_t targets[] = {next + 8 * std::int64_t(count), next + std::int64_t(handler_offset)};
+    for (const std::int64_t target : targets) {
+        if (target >= 8) list.push_back(static_cast<std::size_t>(target));
+    }
+}
+
+// Counts the gotos and gosubs (a std::size_t), for the room
+// note_jump_entries needs: two landings each.
+void count_jumps(void* jumps, std::size_t, std::uint32_t, std::uint32_t, std::uint32_t type, std::size_t) {
+    if (type == 0x66 || (type >= 0x68 && type <= 0x6E)) ++*static_cast<std::size_t*>(jumps);
+}
+
+// What walk_codes_with returns when there was no room for the landings:
+// nothing was walked.
+constexpr std::size_t kWalkOutOfMemory = SIZE_MAX;
+
+std::size_t walk_codes_with(const ListView& gct, CodeVisit visit, void* context) {
+    const std::vector<std::size_t> none;
+    // The landings grow with the list's jumps, and a failed growth would
+    // stop RiftWii (no exceptions on the Wii): counted first, their room
+    // tried for once (checkedalloc.hpp; no larger than the list, as each
+    // jump is a line of 8 bytes) and kept, so the vector never grows.
+    std::size_t jumps = 0;
+    walk_listed_codes(gct, count_jumps, &jumps, none);
+    std::vector<std::size_t> entries;
+    if (!detail::fits_now(2 * jumps * sizeof(std::size_t))) return kWalkOutOfMemory;
+    entries.reserve(2 * jumps);
+    // Found with every skip taken (none checked yet), so a jump later in
+    // the list back among an earlier skip-goto's lines is found too.
+    walk_listed_codes(gct, note_jump_entries, &entries, none);
+    // Sorted for the walk's binary search; a heap sort, as it builds much
+    // smaller than std::sort and the loader's MEM1 is tight.
+    std::make_heap(entries.begin(), entries.end());
+    std::sort_heap(entries.begin(), entries.end());
+    entries.erase(std::unique(entries.begin(), entries.end()), entries.end());
+    return walk_listed_codes(gct, visit, context, entries);
+}
+
+// Walks `gct` in the list's order, calling visit(at, first, value, type,
+// extra) for each code it can size (at its byte offset, with the lines
+// after its first), past the gotos that switch a code off on a Wii U
+// (switch_off_slot_b_codes): what one of those skips isn't codes (a C2's
+// instructions). Returns the offset it stopped at: the list's end code
+// when it got through, else a code it can't size, a goto past the end,
+// or a skip-goto whose lines another goto or gosub may land among.
+template <typename Visit>
+std::size_t walk_codes(const ListView& gct, Visit visit) {
+    const CodeVisit call = [](void* context, std::size_t at, std::uint32_t first, std::uint32_t value,
+                              std::uint32_t type, std::size_t extra) {
+        (*static_cast<Visit*>(context))(at, first, value, type, extra);
+    };
+    return walk_codes_with(gct, call, &visit);
+}
+
+// Where, within one run, the handler may run lines again or out of the
+// list's order (codehandleronly.s, _repeat_goto), and what the base may
+// be there. Only a list with a code that goes back has such a stretch: a
+// repeat's execute (62), a return (64), a gosub (68 to 6E) or a goto or
+// gosub with a negative count (this handler masks the count so it never
+// goes back, but a list made for another handler may expect it to). It starts at the first repeat or gosub, or
+// at the line a code going back lands on if that comes first; a return
+// with no repeat or gosub before it goes back to an address saved on an
+// earlier frame, so its stretch is the whole list. The lists of Project+
+// and REX have none: their gotos all go forward. Codes past a type the
+// walk can't size aren't looked at, as in the walk itself.
+struct Revisits {
+    std::size_t from = 0;             // its first byte; the list's end when there is none
+    std::vector<std::uint32_t> tops;  // the top bits of every base set in it
+    bool unknown = false;             // a base in it that the list can't tell
+    bool out_of_memory = false;       // no room for the walk's landings: nothing was looked at
+};
+
+Revisits find_revisits(const ListView& gct) {
+    Revisits found;
+    const std::size_t end = gct.size() - 8;
+    std::size_t from = end;
+    bool goes_back = false;
+    const std::size_t first_walk = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t,
+                                                       std::uint32_t type, std::size_t) {
+        if (type < 0x60 || type > 0x6E) return;
+        if (type == 0x60 || type >= 0x68) from = std::min(from, at);
+        if (type == 0x62 || type >= 0x68) goes_back = true;
+        if (type == 0x64) {
+            goes_back = true;
+            if (from == end) from = 8;  // nothing before it saved where it returns to
+        }
+        // A goto or gosub's count is a signed 16-bit number of lines, from
+        // the line after it.
+        const std::int32_t count = static_cast<std::int16_t>(first & 0xFFFFu);
+        if ((type == 0x66 || type >= 0x68) && count < 0) {
+            goes_back = true;
+            const std::int64_t target = static_cast<std::int64_t>(at) + 8 + 8 * std::int64_t(count);
+            from = std::min(from, target < 8 ? std::size_t(8) : static_cast<std::size_t>(target));
+        }
+    });
+    if (first_walk == kWalkOutOfMemory) {
+        found.out_of_memory = true;
+        return found;
+    }
+    if (!goes_back) {
+        found.from = end;
+        return found;
+    }
+    found.from = from;
+    const std::size_t second_walk = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value, std::uint32_t type, std::size_t) {
+        if (at < found.from) return;
+        std::uint32_t to = 0;
+        const BaseChange change = base_change(type, first, value, to);
+        if (change == BaseChange::Unknown) found.unknown = true;
+        const std::uint32_t top = to & 0xFE000000u;
+        if (change == BaseChange::Set && std::find(found.tops.begin(), found.tops.end(), top) == found.tops.end())
+            found.tops.push_back(top);
+    });
+    if (second_walk == kWalkOutOfMemory) found.out_of_memory = true;
+    return found;
 }
 
 }  // namespace
@@ -884,7 +1129,9 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
             stopped(at, type);
             break;
         }
-        const bool runs_instructions = type == 0xC0 || type == 0xC2;
+        // C0, C2 and C4, and the same through the pointer (D0, D2, D4).
+        const std::uint32_t without_pointer = type & ~0x10u;
+        const bool runs_instructions = without_pointer >= 0xC0 && without_pointer <= 0xC4;
         if (runs_instructions && extra != 0 && extra <= kGotoMaxLines && reaches_slot_b(gct, at + 8, extra * 2)) {
             // 66 2 0 NNNN: goto, always, NNNN lines forward: over the
             // instructions, so a C2's branch is never written either.
@@ -894,15 +1141,273 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
             gct[at + 2] = static_cast<std::uint8_t>(goto_line >> 8);
             gct[at + 3] = static_cast<std::uint8_t>(goto_line);
             for (std::size_t i = 4; i < 8; ++i) gct[at + i] = 0;
-            SlotBCode code;
-            // A C0 code runs where it is, so it has no address of its own.
-            code.address = type == 0xC0 ? 0u : 0x80000000u | (first & 0x01FFFFFFu);
-            code.lines = static_cast<std::uint32_t>(extra);
-            switched_off.push_back(code);
+            // Off whatever comes next: only its line in boot.log needs
+            // memory. The list grows twofold, its room tried first, so a
+            // full heap leaves a code unlisted rather than stop RiftWii.
+            const bool room = switched_off.size() < switched_off.capacity() ||
+                              detail::reserve_quietly(switched_off, switched_off.empty() ? std::size_t{8}
+                                                                                         : 2 * switched_off.size());
+            if (room) {
+                SlotBCode code;
+                // A C0 code runs where it is, so it has no address of its
+                // own, and a D code's is past the pointer, which the list
+                // can't tell.
+                code.address = (type == 0xC0 || type >= 0xD0) ? 0u : 0x80000000u | (first & 0x01FFFFFFu);
+                code.lines = static_cast<std::uint32_t>(extra);
+                switched_off.push_back(code);
+            } else if (scan != nullptr) {
+                ++scan->unlisted;
+            }
         }
         at += (1 + extra) * 8;
     }
     return switched_off;
+}
+
+namespace {
+
+std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found) {
+    std::vector<KeptOutCode> found;
+    bool more = false;     // found more than max_found
+    bool no_room = false;  // no memory to note a found code: the scan says out_of_memory
+    if (scan != nullptr) *scan = KeptOutScan{};
+    if (!valid_list(gct)) {
+        if (scan != nullptr) {
+            scan->valid = false;
+            scan->complete = false;
+        }
+        return found;
+    }
+    // Whether `bytes` written at `address` touch the kept-out range (64-bit,
+    // so nothing wraps round). An uncached address is the same memory as
+    // the cached one 0x40000000 below it.
+    const auto lands_in = [&](std::uint64_t address, std::uint64_t bytes) {
+        if (address >= 0xC0000000u) address -= 0x40000000u;
+        return address < keep_out_end && address + bytes > keep_out_start;
+    };
+    // The bases the handler may have at a line, by their top seven bits,
+    // the only ones a write uses (codehandleronly.s: rlwinm r12,r6,0,0,6),
+    // and whether it may also have one the list can't tell (loaded from
+    // memory or added to): 0x80000000 at the start. A base change the
+    // handler surely makes replaces them all; one it may not make adds to
+    // them: a 42 or 46 runs only while the conditions hold, and past a
+    // jump any line may have been jumped over.
+    std::vector<std::uint32_t> tops{0x80000000u};
+    bool tops_unknown = false;
+    const auto add_top = [&](std::uint32_t top) {
+        if (std::find(tops.begin(), tops.end(), top) == tops.end()) tops.push_back(top);
+    };
+    const auto change_base = [&](BaseChange change, std::uint32_t to, bool maybe_skipped) {
+        if (change == BaseChange::None) return;
+        if (!maybe_skipped) {
+            tops.clear();
+            tops_unknown = false;
+        }
+        if (change == BaseChange::Set) add_top(to & 0xFE000000u);
+        else tops_unknown = true;
+    };
+    // Conditions still open: an E2 closes its count of them, an E0 all.
+    std::size_t open_conditions = 0;
+    // An E2 with its else bit that left no condition open turns the codes
+    // after it off until an E0 (codehandleronly.s: it inverts the status
+    // the closed ones leave), and so may a CC on/off switch, so they may
+    // not run either.
+    bool else_off = false;
+    // A jump seen (a repeat, return, goto or gosub other than the plain
+    // skip): past it, any base change may have been jumped over.
+    bool jumps_seen = false;
+    // Where lines may run again (find_revisits), the bases set anywhere in
+    // that stretch join the ones it starts with, and none is replaced.
+    const Revisits revisits = find_revisits(gct);
+    bool in_revisits = false;
+    std::size_t unknown = 0;
+    std::size_t too_long = 0;
+    const std::size_t stopped = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value,
+                                                     std::uint32_t type, std::size_t extra) {
+        if (!in_revisits && at >= revisits.from) {
+            in_revisits = true;
+            for (const std::uint32_t top : revisits.tops) add_top(top);
+            if (revisits.unknown) tops_unknown = true;
+        }
+        // How many bytes this code writes on the base address; 0 when it
+        // writes nothing there.
+        std::uint64_t bytes = 0;
+        std::uint64_t stores = 1;        // how many times, `stride` bytes apart (a serial write)
+        std::uint64_t stride = 0;
+        bool word = false;               // aligned down to a word, as the handler writes it
+        // Where it writes from: `offset` past the base, or at `offset`
+        // itself when `absolute`.
+        std::uint64_t offset = first & 0x01FFFFFFu;
+        bool absolute = false;
+        bool writes_elsewhere = false;   // through the pointer, a register or its own instructions
+        const std::uint32_t family = (type >= 0x50 && type <= 0x5E) ? type - 0x10u : type;
+        if (type == 0x00) {
+            bytes = (value >> 16) + 1u;  // a byte, (value >> 16) + 1 times
+        } else if (type == 0x02) {
+            bytes = 2u * ((value >> 16) + 1u);  // a halfword, (value >> 16) + 1 times
+        } else if (type == 0x04 || type == 0xC2 || type == 0xC4 || type == 0xC6 || type == 0xF2) {
+            // A word, a C2's (or C4's or F2's) branch to its instructions or a C6 branch.
+            bytes = 4;
+            word = true;
+        } else if (type == 0x06) {
+            bytes = value;  // a string of `value` bytes
+        } else if (type == 0x08) {
+            // A serial write: the second line is TNNNZZZZ (T the size: 0
+            // byte, 1 halfword, 2 word; NNN more writes; ZZZZ apart).
+            const std::uint32_t second = get32(gct, at + 8);
+            // Each store is checked on its own: a range between two
+            // of them isn't written.
+            bytes = 1u << std::min<std::uint32_t>(second >> 28, 2);
+            stores = ((second >> 16) & 0xFFFu) + 1u;
+            stride = second & 0xFFFFu;
+        } else if (type == 0x84 || (type == 0x94 && (first & 0x00010000u) == 0)) {
+            // A Gecko register stored ZZZ + 1 times in a row, a byte,
+            // halfword or word each (U), at the value's address, or the
+            // value past the base with Y (codehandleronly.s, _op12/_store).
+            // A 94 is the same past the pointer; without Y it uses none.
+            const std::uint64_t size = 1u << std::min<std::uint32_t>((first >> 20) & 3u, 2);
+            bytes = size * (((first >> 4) & 0xFFFu) + 1u);
+            offset = value;
+            absolute = (first & 0x00010000u) == 0;
+        } else if ((type == 0x44 || type == 0x4C) && (first & 0x00001000u) == 0) {
+            // The base (44) or the pointer (4C) stored as a word at the
+            // value past the base, with no Gecko register (Z) added
+            // (codehandleronly.s, _p2; it adds the base whatever Y says).
+            bytes = 4;
+            offset = value;
+        } else if ((type == 0x8A || type == 0x8C || type == 0x8E) && (first & 0xFu) == 0xFu) {
+            // A copy of YYYY bytes to the base (8C) or the value past it
+            // (8A): M = 0xF means the base, not a register (_op56, _load_NM).
+            // The handler runs an 8E as an 8C (only sub type 5 adds the
+            // value to where it copies to).
+            bytes = (first >> 8) & 0xFFFFu;
+            offset = type == 0x8A ? value : 0;
+        } else if ((type >= 0x10 && type <= 0x18) || type == 0xC0 || family == 0x44 || family == 0x4C ||
+                   (type >= 0x8A && type <= 0x8E) || type == 0x94 || (type >= 0x9A && type <= 0x9E) ||
+                   (type >= 0xD0 && type <= 0xD6) || type == 0xF4 ||
+                   (((type & ~0x10u) == 0x86 || (type & ~0x10u) == 0x88) && (first & 0x00010000u) != 0)) {
+            // Through the pointer (po writes, 94 with Y, F4's branch and the
+            // D codes), its own instructions (C0, D0), storing the base or
+            // pointer past a register (44, 4C with Z) or the pointer (54,
+            // 5C), a copy to an address a register holds or past the
+            // pointer (8A to 8E, 9A to 9E), or a register operation whose
+            // first value is the memory a register points at (86, 88, 96 or
+            // 98 with its lowest Y bit: the result goes back there).
+            writes_elsewhere = true;
+        }
+        std::uint32_t to = 0;
+        const BaseChange change = base_change(type, first, value, to);
+        if (type == 0xE0 || type == 0xE2) {
+            // The end of conditions (an E2 ends the count in its first
+            // word's low five bits, as codehandleronly.s reads it). Its
+            // base reset runs whatever the conditions.
+            const std::size_t ended = type == 0xE0 ? open_conditions : (first & 0x1Fu);
+            open_conditions -= std::min(open_conditions, ended);
+            if (type == 0xE0) else_off = false;
+            else if ((first & 0x00100000u) != 0 && open_conditions == 0) else_off = true;
+            change_base(change, to, jumps_seen || in_revisits);
+        } else if (change != BaseChange::None) {
+            change_base(change, to, open_conditions != 0 || else_off || jumps_seen || in_revisits);
+        } else if ((type >= 0x20 && type <= 0x3E) || (type >= 0xA0 && type <= 0xBE) ||
+                   ((type & ~0x10u) >= 0xC8 && (type & ~0x10u) <= 0xCE && (type & ~0x10u) != 0xCC)) {
+            // A condition (on the base or the pointer, the Gecko registers
+            // or an address range: C8, CA and CE, and D8, DA and DE on the
+            // pointer). With its address's lowest bit set it ends the one
+            // before it first.
+            if ((first & 1u) != 0 && open_conditions != 0) --open_conditions;
+            ++open_conditions;
+        } else if (type == 0xF6) {
+            // A search: the codes after it run only if it finds its lines,
+            // up to the E2 or E0 that closes it as it would a condition.
+            ++open_conditions;
+        } else if ((type & ~0x10u) == 0xCC) {
+            // An on/off switch (CC, or DC): it may turn the codes after it
+            // off until an E0, as an else does (codehandleronly.s, _onoff).
+            else_off = true;
+        } else if (type >= 0x60 && type <= 0x6E) {
+            jumps_seen = true;
+        }
+        if (bytes == 0 && !writes_elsewhere) return;
+        // Where it lands (the first base that puts it in the range), or
+        // nothing when no base does; unknown when a base can't be told.
+        bool lands = false;
+        bool cannot_tell = writes_elsewhere;
+        std::uint64_t address = 0;
+        if (!writes_elsewhere) {
+            const std::uint32_t no_base = 0;
+            const std::uint32_t* const bases = absolute ? &no_base : tops.data();
+            const std::size_t base_count = absolute ? 1 : tops.size();
+            for (std::size_t b = 0; b < base_count; ++b) {
+                // A 32-bit sum, as the handler adds (an 84's or 8A's value
+                // past a base can wrap round to MEM1).
+                std::uint64_t destination = std::uint32_t(bases[b] + static_cast<std::uint32_t>(offset));
+                if (word) destination &= ~std::uint64_t(3);
+                for (std::uint64_t store = 0; store < stores && !lands; ++store) {
+                    if (lands_in(destination + store * stride, bytes)) {
+                        lands = true;
+                        address = destination + store * stride;
+                    }
+                }
+                if (lands) break;
+            }
+            if (!lands && tops_unknown && !absolute) cannot_tell = true;
+        }
+        if (lands && !cannot_tell && extra > kMaxGotoLines) {
+            ++too_long;  // known to write there, but too long for one goto
+        } else if (lands && !cannot_tell && found.size() == max_found) {
+            more = true;
+        } else if (lands && !cannot_tell) {
+            // Grown twofold up to max_found, its room tried first, so a
+            // full heap ends the scan with out_of_memory instead of
+            // stopping RiftWii.
+            if (found.size() == found.capacity() &&
+                !detail::reserve_quietly(found, std::min(max_found, found.empty() ? std::size_t{16} : 2 * found.size()))) {
+                no_room = true;
+            } else if (!no_room) {
+                KeptOutCode code;
+                code.line = (at - 8) / 8 + 1;
+                code.lines = static_cast<std::uint32_t>(extra);
+                code.address = static_cast<std::uint32_t>(address);
+                found.push_back(code);
+            }
+        } else if (cannot_tell) {
+            ++unknown;
+        }
+    });
+    if (no_room || revisits.out_of_memory || stopped == kWalkOutOfMemory) {
+        // No room for a walk's landings or for the codes found: nothing
+        // can be told, and the caller starts the codes with the game.
+        if (scan != nullptr) {
+            scan->complete = false;
+            scan->out_of_memory = true;
+        }
+        found.clear();
+        return found;
+    }
+    if (scan != nullptr) {
+        scan->unknown = unknown;
+        scan->too_long = too_long;
+        scan->more = more;
+        if (stopped < gct.size() - 8) {
+            scan->complete = false;
+            scan->stopped_line = (stopped - 8) / 8 + 1;
+            scan->stopped_type = gct[stopped] & 0xFEu;
+        }
+    }
+    return found;
+}
+
+}  // namespace
+
+std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan) {
+    return codes_writing_into(ListView{gct.data(), gct.size()}, keep_out_start, keep_out_end, scan, SIZE_MAX);
+}
+
+std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found) {
+    return codes_writing_into(ListView{gct, size}, keep_out_start, keep_out_end, scan, max_found);
 }
 
 }  // namespace riftwii

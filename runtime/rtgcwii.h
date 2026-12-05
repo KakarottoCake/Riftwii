@@ -91,6 +91,43 @@ struct rtgcwii {
     /* The Wii's own GameCube ports in a game with no PADRead: the pad code
      * polls them itself (rtnative.h; `native.on` loader-filled). */
     struct rtnative native;
+    /* The "GameCube controller" choice (#658, RT_PAD_FORM_GAMECUBE): each
+     * channel's real Classic Controller, the source its port's PADStatus
+     * comes from (rtsrc.h); in the Wii Remote forms, each one that plays as
+     * a Wii Remote (pad_classic_place). Unused in the Classic Controller form. */
+    struct rtsrc_classic classic;
+    /* And the game's WPADSetDataFormat, called for a Classic Controller
+     * reporting in a bare Wii Remote's format (rtslot_reconcile). 0: the
+     * pad code doesn't read Classic Controllers in this game at all
+     * (classic_route found no way to, or a hook it needs didn't go in), and
+     * they stay the game's own (pad_classic_on). Loader-filled in the
+     * GameCube controller and Wii Remote forms; 0 in the Classic Controller
+     * form. */
+    uint32_t classic_set_format;
+    /* And the game's WPADRead, which the blob reads each Classic Controller
+     * from itself (pad_classic_poll), 0: not used (then through the game's
+     * KPAD read, classic_kpad, or not at all). Loader-filled as
+     * classic_set_format is. */
+    uint32_t classic_wpad_read;
+    /* Where WPADRead isn't found: 1 when the pad code reads each Classic
+     * Controller the game is shown nothing on through the game's own KPAD
+     * read instead (its original, through the hook's replay slot, from the
+     * game's thread: pad_classic_kpad_poll), 0: not. Loader-filled. When it
+     * last did (low bit set), whether it is doing so now, and the room for
+     * the one status it asks for (KPAD's biggest is 240 bytes, 2009-2010:
+     * hbmsearch). */
+    uint32_t classic_kpad;
+    uint32_t classic_kpad_at;
+    uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
+    /* When the game's own KPAD read last read each channel (low bit set),
+     * 0: never; a Classic Controller playing in a port the game is shown
+     * its Wii Remote on is read by the pad code too once these stop
+     * (pad_classic_kpad_poll; CodeRabbit on #670). */
+    uint32_t classic_game_kpad[4];
+    /* Each channel's data format, who set it and what the game asked for
+     * (slot ownership's rules for slots RiftWii reads itself: rtslot.h). */
+    struct rtslot_wpad classic_wpad;
+    uint8_t classic_kpad_status[240];
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game

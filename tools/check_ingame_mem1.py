@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 RiftWii contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Fails the runtime build when RiftWii's in-game code takes more of a game's memory than its cap.
+
+What RiftWii puts in a running game comes out of the game's own memory:
+its heaps get that much less. The top of MEM1 is the tightest: on 29 Nov
+2026 the GameCube controllers' stand-in grew 2.8 KB in one week, nobody
+noticed until a console test, and New Super Mario Bros. Wii had no room left
+to open its HOME Menu. So each in-game blob has a cap here, and so has the
+MEM1 they take together in the heaviest ordinary launch (the RVZ runtime,
+the SD card passed through, the crash recorder, screenshots, the Wii Remote
+log and the pad code's jumps). The pad builds live in MEM2 since the move
+(riftwii/padplace.hpp), but each still has a cap: it is their size on the
+MEM1 fallback (a game that runs no code from MEM2), and MEM2 isn't endless
+either (an early screenshots build's 0.8 MB of it stopped New Super Mario
+Bros. Wii and the Kirby games).
+
+A cap is a line drawn on purpose. When a change needs more, raise the cap
+in this file in the same change and say why in its commit, after checking
+the games that are tight on memory (New Super Mario Bros. Wii's HOME Menu
+from the controller first).
+
+Usage: check_ingame_mem1.py padplace.hpp name=blob.bin ...
+"""
+import os
+import re
+import sys
+
+KIB = 1024
+
+# Each blob's cap in bytes: its size on 30 Nov 2026 rounded up to a whole
+# KiB, plus 1 KiB.
+CAPS = {
+    # Below the MEM1 arena's top in an ordinary launch.
+    "rt": 48 * KIB,             # the mods' runtime (46,816)
+    "rt_rvz": 64 * KIB,         # the runtime with the RVZ reader (64,032)
+    "vsd": 12 * KIB,            # the SD card passed through (10,496)
+    "fault": 4 * KIB,           # the crash recorder (2,560)
+    "shot": 6 * KIB,            # screenshots (4,544)
+    "wlog": 12 * KIB,           # the Wii Remote log, recording and translating (11,040)
+    "wlog_trace": 6 * KIB,      # recording only (4,352)
+    "wlog_translate": 9 * KIB,  # translating only (7,936)
+    # The pad builds (MEM2, or MEM1 on the fallback), in padhook.cpp's order.
+    "pad": 32 * KIB,     # 30,880
+    "pada": 20 * KIB,    # 18,848
+    "padp": 25 * KIB,    # 24,032
+    "padn": 27 * KIB,    # 26,080
+    "padan": 15 * KIB,   # 14,016
+    "padpn": 20 * KIB,   # 19,200
+    "padc": 40 * KIB,    # 39,648
+    "padac": 28 * KIB,   # 27,584
+    # The Wii Remote choices, raised 30 Nov: they read Classic Controllers as
+    # Wii Remotes too (#658, Grant: grow these builds), from WPAD or, where
+    # WPADRead isn't found, through KPAD's read: about 4.9 KB each, after
+    # four CodeRabbit CLI rounds (data formats, the KPAD read's 240-byte
+    # status) and the review copy's (formats asked per call, the HOME
+    # Menu's buttons, whose data formats are RiftWii's, a Classic Controller
+    # taken off by WPADProbe).
+    # padaw and padpt raised 1 KiB more on 4 Dec (Grant): a game's WPADRead
+    # on a channel the stand-in doesn't hold goes through RiftWii's buffer,
+    # within the game's format's size, and a Classic Controller's HOME
+    # stand-in no longer hands its hold to another player's combo
+    # (CodeRabbit on #670), which left them 160 and 128 bytes under.
+    # All six raised on 5 Dec (Grant: raise a cap when a change calls for
+    # it, 256 bytes kept spare): a Classic Controller's HOME opens the HOME
+    # Menu through its stand-in, as the combo and the GameCube controller
+    # choice do, so the menu's pointer is on its left stick (the console
+    # showed it on the right stick only, the sideways form's own pointer):
+    # about 1.35 KB each.
+    "padw": 53 * KIB,    # 50,912; 53,408 on 5 Dec
+    "padaw": 41 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec
+    "padsw": 53 * KIB,   # 51,296; 53,792 on 5 Dec
+    "padasw": 41 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec
+    "padpt": 53 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec
+    "padapt": 41 * KIB,  # 39,168; 41,664 on 5 Dec
+    # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
+    # reading the Classic Controllers from WPAD (or through KPAD), their Wii Remotes hidden,
+    # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
+    # Wii Remote choices' four, and with their own WPADRead hook (no report
+    # larger than the game's format: CodeRabbit on fork #27). padagc raised
+    # 1 KiB on 4 Dec (Grant): the same CodeRabbit fixes on #670 (the game's
+    # WPADRead bounded on a channel with no Classic Controller, the HOME
+    # stand-in's hold) left it 96 bytes under.
+    # padgc and padasw raised 256 bytes later on 5 Dec (Grant's 256 bytes
+    # spare): the pad code's own KPAD read no longer overwrites a newer
+    # sample from the game's (CodeRabbit on #670) left padasw 192 bytes
+    # spare, and padgc was at its cap to the byte. padgc 256 more again:
+    # its check that the game has stopped reading a channel clears an old
+    # stamp so the time base's wrap can't make it look new (CodeRabbit CLI
+    # on #670), which left it 224 bytes spare.
+    "padgc": 47 * KIB + 512,   # 46,624; 48,128 on 5 Dec; 48,160 later on 5 Dec
+    "padagc": 36 * KIB,  # 34,560; 35,744 on 4 Dec
+}
+
+# The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,
+# the SD card passed through, the crash recorder, screenshots, the Wii
+# Remote log (its biggest build) and the pad code's jumps (92,928 on 30 Nov).
+TOTAL_CAP = 92 * KIB
+TOTAL_PARTS = ("rt_rvz", "vsd", "fault", "shot")
+# A launch takes one Wii Remote log build: the biggest of them is charged.
+WLOG_BUILDS = ("wlog", "wlog_trace", "wlog_translate")
+
+
+def align32(n):
+    return (n + 31) & ~31
+
+
+def veneer_room(header):
+    """kPadVeneerRoom from riftwii/padplace.hpp: the MEM1 the pad code takes in MEM2."""
+    text = open(header, encoding="utf-8").read()
+    m = re.search(r"kPadHookSites\s*=\s*(\d+)", text)
+    if not m:
+        raise SystemExit("check_ingame_mem1: no kPadHookSites in %s" % header)
+    return align32(int(m.group(1)) * 16)
+
+
+def main(argv):
+    if len(argv) < 3:
+        print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+        return 2
+    jumps = veneer_room(argv[1])
+    sizes = {}
+    for arg in argv[2:]:
+        name, _, path = arg.partition("=")
+        if name not in CAPS:
+            print("check_ingame_mem1: %s has no cap: give it one in tools/check_ingame_mem1.py" % name,
+                  file=sys.stderr)
+            return 1
+        sizes[name] = os.path.getsize(path)
+    missing = sorted(set(CAPS) - set(sizes))
+    if missing:
+        print("check_ingame_mem1: not given: %s" % ", ".join(missing), file=sys.stderr)
+        return 1
+    over = []
+    for name in sorted(sizes):
+        if sizes[name] > CAPS[name]:
+            over.append("  %-15s %6d bytes, cap %6d (%d over)" % (name, sizes[name], CAPS[name],
+                                                                    sizes[name] - CAPS[name]))
+    wlog = max(WLOG_BUILDS, key=lambda n: align32(sizes[n]))
+    total = sum(align32(sizes[n]) for n in TOTAL_PARTS) + align32(sizes[wlog]) + jumps
+    if total > TOTAL_CAP:
+        over.append("  %-15s %6d bytes, cap %6d (%d over): %s, %s and the pad code's jumps (%d)"
+                    % ("MEM1 together", total, TOTAL_CAP, total - TOTAL_CAP, ", ".join(TOTAL_PARTS), wlog, jumps))
+    if over:
+        print("check_ingame_mem1: RiftWii's in-game code takes more of a game's memory than its cap:",
+              file=sys.stderr)
+        for line in over:
+            print(line, file=sys.stderr)
+        print("Games that size their heaps to the last byte fail when this grows (New Super Mario Bros. Wii's "
+              "HOME Menu, 29 Nov 2026). Make it smaller, or raise the cap in tools/check_ingame_mem1.py on "
+              "purpose and say why in the commit.", file=sys.stderr)
+        return 1
+    biggest_pad = max((n for n in sizes if n.startswith("pad")), key=lambda n: sizes[n])
+    print("In-game memory: the heaviest ordinary launch takes %d bytes of MEM1 (cap %d); the biggest pad build, "
+          "%s, %d bytes (cap %d)" % (total, TOTAL_CAP, biggest_pad, sizes[biggest_pad], CAPS[biggest_pad]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -150,6 +150,7 @@ what the loader needs:
 | zlib, after `set_sram_flash_id_b` | `zlib_inflate_init2`, `zlib_inflate`, `zlib_inflate_end` (the loader's own zlib on a `z_stream` the plugin owns, with its own `zalloc`/`zfree`; checked with `RWP_HOST_HAS`) | `inflateInit2_`, `inflate`, `inflateEnd` (the `ctgpr` plugin's unpacker of CTGP-R's channel program) |
 | Progress, after `zlib_inflate_end` | `progress` (the launch screen's stage and bar, `ProgressStage`; checked with `RWP_HOST_HAS`) | nothing: new, called at each of the `gamecube` plugin's launch steps |
 | Slot A's card ID, after `usb_read` | `set_sram_flash_id_a` (12 ID bytes; compares ID and complemented byte-sum checksum, changes only those 13 bytes in SRAM-ex; 1 committed to RTC SRAM, 0 already matched, -1 unable to commit; checked with `RWP_HOST_HAS`) | `__SYS_LockSramEx`, `__SYS_UnlockSramEx(1)`, `__SYS_SyncSram` |
+| Zstandard with a dictionary, after `ask_risky` | `zstd_decompress_dict` (`zstd_decompress` for a frame packed against a dictionary the plugin passes, raw content or trained; the decoder's state comes from the loader's heap for the call; checked with `RWP_HOST_HAS`) | `ZSTD_decompress_usingDict` (the `pads` plugin's builds) |
 
 Appending the SRAM setter preserves API 2 and all existing offsets; the
 `rwp_sram` read structure is unchanged. The host checks the checksum under
@@ -509,25 +510,28 @@ each again without the HOME Menu). A game takes one of them, but all six
 were embedded in the DOL. They are the `pads` plugin's now
 (`plugins/pads/`), and the DOL keeps only their sizes.
 
-The Wii controller stand-ins (#587, `runtime/rtgcwii.c`) are eight more
+The Wii controller stand-ins (#587, `runtime/rtgcwii.c`) are ten more
 builds there: the full and adapter-only HOME Menu builds again with
 `RT_PAD_STANDIN`, once for each form (GameCube controllers as Classic
 Controllers, with `RT_PAD_FORM_NUNCHUK` as a Wii Remote + Nunchuk, with
-`RT_PAD_FORM_SIDEWAYS` as a sideways Wii Remote, and with
-`RT_PAD_FORM_POINTING` as a pointing Wii Remote).
-Only a game whose GameCube controllers setting is on takes one, of its
+`RT_PAD_FORM_SIDEWAYS` as a sideways Wii Remote, with
+`RT_PAD_FORM_POINTING` as a pointing Wii Remote, and, the other way round,
+with `RT_PAD_FORM_GAMECUBE` Classic Controllers as GameCube controllers).
+Only a game that takes the stand-ins (`PadHook::standin`) takes one, of its
 form (`kind_of` in `padhook.cpp`); every other game takes one of the six,
 whose bytes the stand-ins don't change (their code is in `#ifdef
-RT_PAD_STANDIN` blocks). The pad context starts the same in all fourteen:
+RT_PAD_STANDIN` blocks). The pad context starts the same in all sixteen:
 the builds without the HOME Menu have only that common start
 (`RT_PAD_CONTEXT_BASE_BYTES`), the others the whole context
 (`RT_PAD_CONTEXT_BYTES`; `context_bytes` in `padhook.cpp`). More forms
 can come the same way without the DOL or other games growing.
 
+The builds share most of their code, so the plugin keeps them packed against one dictionary: the adapter-only build and the sideways Wii Remote's full stand-in end to end (`Makefile.runtime`'s `PADDICTBUILDS`), which between them hold nearly all of the rest. Packed one by one the fourteen took 233 KB of the plugin; against the dictionary they and its own frame take 53 KB, and the launch takes 64 KB of the plugin arena to unpack the dictionary into. A new build adds only what it doesn't share; one that differs a lot (another family of builds) can join `PADDICTBUILDS`, at the cost of its plain size in the arena at the launch.
+
 | Piece | Where |
 | --- | --- |
 | The request | `include/riftwii/plugin_pads.h`: `rwp_pads_request` (which build, the DOL's buffer and its size in; the bytes copied and a reason out) |
-| The plugin | `plugins/pads/pads.c` (`rwp_init`, the table, `launch` unpacking the build asked for into the DOL's buffer), `padsblobs.S` (the fourteen builds as zstd frames by `.incbin`, from `build-runtime/` (`Makefile.runtime`'s `PADZST`), and a table of each frame's start and size; `launch` unpacks the one asked for with the loader's decoder) |
+| The plugin | `plugins/pads/pads.c` (`rwp_init`, the table, `launch` unpacking the build asked for into the DOL's buffer), `padsblobs.S` (the sixteen builds as zstd frames by `.incbin`, each packed against one dictionary they share, and the dictionary as a plain zstd frame, from `build-runtime/` (`Makefile.runtime`'s `PADZST` and `PADDICT`), with a table of each frame's start and size; `launch` unpacks the dictionary into the plugin arena once, then the build asked for with the loader's decoder, `zstd_decompress_dict`) |
 | The DOL's side | `wii/hooks/padhook.cpp`: `PadsPluginForLaunch` loads the plugin while the card is RiftWii's; `fetch_pad_build` decides the build (`decide_pad_inputs`, `wants_home_build`: the same answer `plan_pad_hook` gets later), copies it from the plugin into a buffer of its own and shuts the plugin down; `blob(kind)` reads that copy. `wii/launch/boot.cpp` loads it before a disc launch's IOS reload and before a channel's tries, and calls `fetch_pad_build` right after `prepare_gc_pads` |
 | The sizes | `build-runtime/riftwii_pad_sizes.h` (`Makefile.runtime`), for the copy's buffer and the game page's memory budget (`wii/menu/memorybudget.cpp`) |
 | Out of the DOL | `Makefile.wii`: the `riftwii_pad*.bin` builds out of `BINFILES` |
