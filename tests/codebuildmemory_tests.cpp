@@ -106,11 +106,15 @@ int main() {
     put(slot_b, 0xF0000000);
     put(slot_b, 0);
     const std::vector<std::uint8_t> slot_b_clean = slot_b;
+    // Each hook's first line as the switch leaves it: a goto over its one
+    // line (66200001) and a zero second word, the form the walk skips.
     const auto all_switched_off = [](const std::vector<std::uint8_t>& gct) {
+        const auto word = [&gct](std::size_t at) {
+            return std::uint32_t(gct[at]) << 24 | std::uint32_t(gct[at + 1]) << 16 |
+                   std::uint32_t(gct[at + 2]) << 8 | gct[at + 3];
+        };
         for (std::size_t at = 8; at + 16 < gct.size(); at += 16) {
-            const std::uint32_t first = std::uint32_t(gct[at]) << 24 | std::uint32_t(gct[at + 1]) << 16 |
-                                        std::uint32_t(gct[at + 2]) << 8 | gct[at + 3];
-            if (first != 0x66200001u) return false;
+            if (word(at) != 0x66200001u || word(at + 4) != 0) return false;
         }
         return true;
     };
