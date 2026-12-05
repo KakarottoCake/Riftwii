@@ -479,7 +479,8 @@ class UsbRawDisc final : public ByteSource {
 public:
     std::uint64_t size() const override { return 0x230480000ull; }  // a dual-layer Wii disc
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        static std::uint8_t bounce[32 * 1024] ATTRIBUTE_ALIGN(32);
+        // Kept after Home's scan stack (wii/core/mem1tail.c).
+        auto& bounce = riftwii_usb_disc_bounce;
         const std::uint32_t bytes = __io_usbstorage_sector_size;
         if (bytes == 0 || bytes > sizeof(bounce)) return false;
         while (length > 0) {

@@ -58,6 +58,10 @@ extern unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
  * test build's driver and scripted input (make TEST=1) plus the DLC work
  * left the scan stack starting 0x1CC0 bytes above the line. */
 extern unsigned char riftwii_usb_check_bounce[32 * 1024];
+/* wii/storage/usbcatalog.cpp's USB DVD drive reads (UsbRawDisc), after the
+ * scan stack for the same reason: the faster game list (#671) left the
+ * test build's scan stack starting only 0xA80 bytes below the line. */
+extern unsigned char riftwii_usb_disc_bounce[32 * 1024];
 
 #ifdef __cplusplus
 }
