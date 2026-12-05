@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "riftwii/codeledger.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
@@ -53,6 +54,6 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
                      std::uint32_t mem1_veneer = 0, bool record_crashes = true);
 
 // After the patches, the cheats and the other blobs' hooks.
-bool install_fault_hook(FaultHook& hook, std::string& why);
+bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why);
 
 }  // namespace riftwii::wii

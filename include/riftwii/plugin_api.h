@@ -413,6 +413,15 @@ typedef struct rwp_host {
      * the pointer on it and A, or + (START on a GameCube controller), as
      * every such question in the menu does. 1 for `risky`, 0 for `safe`. */
     int32_t (*ask_risky)(const char* title, const char* text, const char* safe, const char* risky);
+    /* Added after ask_risky (check RWP_HOST_HAS). zstd_decompress for a
+     * frame packed against a dictionary (ZSTD_decompress_usingDict): `dict`
+     * is the dictionary's bytes as they were when the frame was packed (a
+     * raw-content one, or one zstd --train made), kept unchanged until this
+     * returns. The decoder's own state comes from the loader's heap and goes
+     * back to it before this returns; a code zstd_is_error knows when it
+     * has no room. */
+    size_t (*zstd_decompress_dict)(void* to, size_t to_bytes, const void* from, size_t from_bytes, const void* dict,
+                                   size_t dict_bytes);
 } rwp_host;
 
 /* What a plugin gives RiftWii: a constant table in its image, found by

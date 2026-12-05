@@ -344,7 +344,12 @@ fades out before the reload either way). `identify` lets a
 WiiWare or Virtual Console game start with RiftWii's loader even when ES
 won't run it as its own title (only for testing in Dolphin, whose ES
 refuses that to anything but the Wii Menu; the game's saves may not open).
-`reset` the hook that has a Wii game's own Reset (HOME Menu > Reset)
+`padmem2` puts the in-game pad code (the GameCube adapter and the
+stand-in) back below the MEM1 arena's top, where it was before it moved to
+MEM2, for a game that turns out not to run code from MEM2 (it then belongs
+in `game_runs_no_mem2_code`). It leaves a code build and a game that clears
+MEM1's top alone: they keep the pad code at MEM2's top, and one of those
+games that runs no code from MEM2 gets none either way. `reset` the hook that has a Wii game's own Reset (HOME Menu > Reset)
 start the game again through the RiftWii channel
 ([HEADLESS.md](HEADLESS.md)). `slotb` keeps the codes that write to memory
 card slot B on a Wii U (a USB Gecko log; RiftWii switches them off there,

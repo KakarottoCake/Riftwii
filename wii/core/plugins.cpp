@@ -35,6 +35,7 @@
 #include "sdio.hpp"
 #include "umsdev.hpp"
 #include "zstd.h"
+#include "zstd_errors.h"
 
 // libogc's SRAM copies (libogc/system.c), not in its headers.
 extern "C" {
@@ -422,6 +423,15 @@ uint32_t HostZstdIsError(size_t code) { return ZSTD_isError(code) ? 1 : 0; }
 
 const char* HostZstdErrorName(size_t code) { return ZSTD_getErrorName(code); }
 
+size_t HostZstdDecompressDict(void* to, size_t to_bytes, const void* from, size_t from_bytes, const void* dict,
+                              size_t dict_bytes) {
+    ZSTD_DCtx* const dctx = ZSTD_createDCtx();
+    if (dctx == nullptr) return static_cast<size_t>(-static_cast<std::ptrdiff_t>(ZSTD_error_memory_allocation));
+    const size_t got = ZSTD_decompress_usingDict(dctx, to, to_bytes, from, from_bytes, dict, dict_bytes);
+    ZSTD_freeDCtx(dctx);
+    return got;
+}
+
 int32_t HostUsbRead(uint64_t sector, uint32_t count, void* out) {
     return ums::Fd() >= 0 && ums::Read(sector, count, static_cast<std::uint8_t*>(out)) ? 1 : 0;
 }
@@ -524,10 +534,11 @@ const rwp_host kHost = {
     pluginhost::ListDirectory,
     pluginhost::SdFreeKib,
     pluginscreen::AskRisky,
+    HostZstdDecompressDict,
 };
 // A missing initializer would leave the last entries NULL without a word:
 // the count is checked against the struct's size.
-static_assert(sizeof(rwp_host) == 8 + 65 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
+static_assert(sizeof(rwp_host) == 8 + 66 * sizeof(void*), "kHost and plugin_api.h's rwp_host disagree");
 
 // ---- Refusals ----
 

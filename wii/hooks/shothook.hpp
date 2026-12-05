@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "riftwii/codeledger.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
@@ -65,6 +66,6 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
                     const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why);
 
 // Last of the hooks (after the patches, the cheats and the adapter's).
-bool install_shot_hook(ShotHook& hook, std::string& why);
+bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why);
 
 }  // namespace riftwii::wii

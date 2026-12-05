@@ -8,12 +8,14 @@
 #include <wiiuse/wpad.h>
 
 #include "log.hpp"
+#include "mem1tail.h"
 #include "wiidrc.h"
 
 namespace riftwii::wii {
 namespace {
 
-alignas(32) unsigned char g_stack[8192];
+// The sampler thread's stack lives in mem1tail.c (mem1tail.h says why).
+auto& g_stack = riftwii_startup_input_stack;
 lwp_t g_thread = LWP_THREAD_NULL;
 bool g_started = false;
 std::atomic<bool> g_running{false};

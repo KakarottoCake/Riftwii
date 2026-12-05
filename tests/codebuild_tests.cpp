@@ -392,6 +392,19 @@ void test_slot_b_codes() {
     list = list_of({string_write, condition, rex_log_high, end_if}, {4, 2, log_words, 2});
     EXPECT_EQ(switch_off_slot_b_codes(list).size(), 1u);
     EXPECT_EQ(get(list, 8 + 6 * 4), 0x66200004u);
+    // Put in through the pointer (D2) or as a C4, which the handler runs
+    // as a C2, it is found as well; a D code's address is past the
+    // pointer, so none is given.
+    for (const std::uint32_t form : {0xD23F5590u, 0xC43F5590u}) {
+        std::uint32_t rex_log_form[sizeof(rex_log) / 4];
+        std::copy(std::begin(rex_log), std::end(rex_log), rex_log_form);
+        rex_log_form[0] = form;
+        list = list_of({rex_log_form}, {log_words});
+        off = switch_off_slot_b_codes(list);
+        EXPECT_EQ(off.size(), 1u);
+        if (off.size() == 1) EXPECT_EQ(off[0].address, form == 0xD23F5590u ? 0u : 0x803F5590u);
+        EXPECT_EQ(get(list, 8), 0x66200004u);
+    }
 
     // Pointer codes (bit 0x10: a 14 word write, a 16 string write, a 30
     // condition and its end) before the hook are sized like their base
@@ -562,6 +575,444 @@ void test_slot_b_codes() {
     EXPECT_TRUE(scan.valid);
 }
 
+void test_codes_writing_into() {
+    // The loader's range, as run_codes_before_game keeps it.
+    const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
+    KeptOutScan scan;
+    const auto into = [&](const Bytes& list) { return codes_writing_into(list, lo, hi, &scan); };
+
+    // Project+'s kind: a word, a C2 hook and a string written into Brawl's
+    // modules (the loader's memory until the game runs), between codes for
+    // the game's own memory, which stay.
+    const Bytes mixed = gct({0x04001000, 0x00000001,                          // line 1: low memory, stays
+                             0x04A1A5B0, 0x60000000,                          // line 2: a word in the loader
+                             0xC2AA9D60, 0x00000002, 0x38600001, 0x60000000,  // line 3: a hook, two lines after
+                             0x60000000, 0x00000000,
+                             0x06B29ADC, 0x0000000C, 0x11223344, 0x55667788,  // line 6: a 12-byte string
+                             0x99AABBCC, 0x00000000,
+                             0xC2001CE0, 0x00000001, 0x60000000, 0x00000000});  // line 9: a hook in the game, stays
+    std::vector<KeptOutCode> found = into(mixed);
+    EXPECT_EQ(found.size(), 3u);
+    if (found.size() == 3) {
+        EXPECT_EQ(found[0].line, 2u);
+        EXPECT_EQ(found[0].lines, 0u);
+        EXPECT_EQ(found[0].address, 0x80A1A5B0u);
+        EXPECT_EQ(found[1].line, 3u);
+        EXPECT_EQ(found[1].lines, 2u);
+        EXPECT_EQ(found[1].address, 0x80AA9D60u);
+        EXPECT_EQ(found[2].line, 6u);
+        EXPECT_EQ(found[2].lines, 2u);
+    }
+    EXPECT_TRUE(scan.valid);
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.unknown, 0u);
+    // Read in place (the list as installed), the same.
+    EXPECT_EQ(codes_writing_into(mixed.data(), mixed.size(), lo, hi, &scan).size(), 3u);
+    EXPECT_TRUE(scan.complete);
+    EXPECT_FALSE(scan.more);
+    // At most max_found of them, saying there were more.
+    EXPECT_EQ(codes_writing_into(mixed.data(), mixed.size(), lo, hi, &scan, 2).size(), 2u);
+    EXPECT_TRUE(scan.more);
+    EXPECT_EQ(codes_writing_into(mixed.data(), mixed.size(), lo, hi, &scan, 3).size(), 3u);
+    EXPECT_FALSE(scan.more);
+    EXPECT_EQ(scan.too_long, 0u);
+
+    // A string into the range too long for one goto (0x40000 bytes, 0x8000
+    // lines after its first): known to write there, so not "unknown", but
+    // not returned either; the plan can't leave it out.
+    {
+        Bytes huge;
+        put(huge, 0x00D0C0DE);
+        put(huge, 0x00D0C0DE);
+        put(huge, 0x06A00000);
+        put(huge, 0x00040000);
+        huge.resize(huge.size() + 0x40000, 0);
+        put(huge, 0xF0000000);
+        put(huge, 0);
+        EXPECT_EQ(into(huge).size(), 0u);
+        EXPECT_TRUE(scan.complete);
+        EXPECT_EQ(scan.too_long, 1u);
+        EXPECT_EQ(scan.unknown, 0u);
+    }
+
+    // Switched off with gotos of their own length, the list walks the same:
+    // the line after each lands where it did, and nothing is left to find.
+    Bytes off = mixed;
+    for (const KeptOutCode& code : found) {
+        const std::size_t at = 8 * code.line;
+        const std::uint32_t line = goto_over(code.lines);
+        for (int i = 0; i < 4; ++i) off[at + i] = static_cast<std::uint8_t>(line >> (24 - 8 * i));
+        for (int i = 4; i < 8; ++i) off[at + i] = 0;
+    }
+    EXPECT_EQ(get(off, 16), 0x66200000u);
+    EXPECT_EQ(get(off, 24), 0x66200002u);
+    EXPECT_EQ(into(off).size(), 0u);
+    EXPECT_TRUE(scan.complete);
+
+    // Bytes and halfwords repeated into it, a serial write stepping into
+    // it, a C6 branch written there, and the uncached address.
+    EXPECT_EQ(into(gct({0x009FFFFE, 0x00040011})).size(), 1u);
+    EXPECT_EQ(into(gct({0x029FFFFC, 0x00010011})).size(), 0u);  // two halfwords, up to the loader
+    EXPECT_EQ(into(gct({0x029FFFFC, 0x00020011})).size(), 1u);  // a third reaches it
+    EXPECT_EQ(into(gct({0x089FFF00, 0x00000001, 0x20010080, 0x00000000})).size(), 0u);  // ends at 0x809FFF84
+    EXPECT_EQ(into(gct({0x089FFF00, 0x00000001, 0x20020080, 0x00000000})).size(), 1u);  // its third word reaches it
+    EXPECT_EQ(into(gct({0xC6A00000, 0x80001000})).size(), 1u);
+    EXPECT_EQ(into(gct({0xE0000000, 0xC0000000, 0x04A00000, 0x00000001})).size(), 1u);
+    // A word right below it, and MEM2 or the hardware, stay.
+    EXPECT_EQ(into(gct({0x049FFFFC, 0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0xE0000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0xE0000000, 0xCC000000, 0x04006814, 0x00000001})).size(), 0u);
+
+    // The base: set by a 42 code to an address in the list (kept to its top
+    // seven bits), then reset by E0. One loaded from memory makes the
+    // writes after it unknown until then.
+    EXPECT_EQ(into(gct({0x42000000, 0x80000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0xE0000000, 0x80008000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // A 42 that adds a Gecko register: unknown. One under a condition (the
+    // handler runs it only while the condition holds) leaves both bases
+    // possible: a write is found if either puts it in the range. Once an
+    // E0 has ended the condition, a 42 sets it again.
+    EXPECT_EQ(into(gct({0x42001001, 0x80000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x90000000, 0x04004000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x80100000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // A 46 points the base into the code list, which is in MEM1.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x46000010, 0x00000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE0000000, 0x00000000, 0x42000000, 0x80000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // A goto that may skip a 42 (taken while the condition holds): the
+    // write after it lands at 0x80A00000 or in MEM2, so it is found; one at
+    // 0x80004000 or in MEM2 stays. A reset by an E0 it may skip keeps the
+    // base it may have had.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0x04A00000, 0xDEADBEEF})).size(), 1u);
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0x04004000, 0xDEADBEEF})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0xE0000000, 0x80008000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0xE0000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    // A base loaded from memory under a condition keeps the known ones too.
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x40000000, 0x80001234, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x40000000, 0x80001234, 0x04004000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    // An E2 ends only its count of conditions: with one of two still open,
+    // a 42 to MEM2 may not run, so 0x80000000 stays possible.
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x20001004, 0x00000001, 0xE2000001, 0x00000000, 0x42000000,
+                        0x90000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x20001004, 0x00000001, 0xE0000000, 0x00000000, 0x42000000,
+                        0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    // The handler reads only an E2's low five bits: a count of 0x20 ends
+    // none, so the condition stays open and 0x80000000 stays possible.
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2000020, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2000021, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 0u);
+    // An E2 with its else bit that closes the last condition turns the
+    // codes after it off until an E0: the 42 to MEM2 may not run, so
+    // 0x80000000 stays possible. Without the else bit, or after an E0, the
+    // 42 runs.
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2100001, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2000001, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE2100001, 0x00000000, 0xE0000000, 0x00000000, 0x42000000,
+                        0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    // So may a CC on/off switch: the 42 after it may not run, and the E0
+    // that follows it keeps 0x80000000, so the write is found. After the
+    // E0, a 42 runs again.
+    EXPECT_EQ(into(gct({0xCC000000, 0x00000003, 0x42000000, 0x90000000, 0xE0000000, 0x00000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0xCC000000, 0x00000003, 0xE0000000, 0x00000000, 0x42000000, 0x90000000, 0x04A00000,
+                        0x00000001})).size(), 0u);
+
+    // A serial write's stores are checked one by one: bytes at 0x80001000
+    // and 0x80001008 don't write the four bytes between them.
+    {
+        const Bytes serial = gct({0x08001000, 0x00000000, 0x00010008, 0x00000000});
+        EXPECT_EQ(codes_writing_into(serial, 0x80001004u, 0x80001008u, &scan).size(), 0u);
+        EXPECT_EQ(scan.unknown, 0u);
+        EXPECT_EQ(codes_writing_into(serial, 0x80001004u, 0x80001009u, &scan).size(), 1u);
+        EXPECT_EQ(codes_writing_into(serial, 0x80000FFFu, 0x80001001u, &scan).size(), 1u);
+    }
+
+    // Writes the list alone can't place: through the pointer, by a C0's
+    // instructions, or a copy to an address a Gecko register holds (M not
+    // 0xF). Counted, not switched off.
+    EXPECT_EQ(into(gct({0x14A00000, 0x00000001, 0xC0000000, 0x00000001, 0x4E800020, 0x00000000,
+                        0x8C001001, 0x00000000, 0x8A001000, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 4u);
+    // A Gecko register stored at an address in the list (84): there, or
+    // past the base with Y; ZZZ + 1 stores of its size (U) in a row. Two
+    // words from 0x809FFFFC reach the range; one doesn't.
+    EXPECT_EQ(into(gct({0x84200000, 0x80A00000})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x84200000, 0x90A00000})).size(), 0u);
+    EXPECT_EQ(into(gct({0x84200000, 0x809FFFFC})).size(), 0u);
+    EXPECT_EQ(into(gct({0x84200010, 0x809FFFFC})).size(), 1u);
+    EXPECT_EQ(into(gct({0x84000010, 0x809FFFFF})).size(), 1u);  // two bytes
+    EXPECT_EQ(into(gct({0x84210000, 0x00A00000})).size(), 1u);  // past the base, 0x80000000
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x84210000, 0x00A00000})).size(), 0u);
+    // The handler's sum is 32 bits: 0x90000000 plus 0xF0A00000 wraps round
+    // to 0x80A00000, for an 84 and an 8A alike.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x84210000, 0xF0A00000})).size(), 1u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x8A00100F, 0xF0A00000})).size(), 1u);
+    // Only the base's top seven bits are added (codehandleronly.s,
+    // _readcodes: rlwinm r12,r6,0,0,6), so a base of 0x90010000 adds
+    // 0x90000000 and 0xF09F8000 lands at 0x809F8000, below the range.
+    EXPECT_EQ(into(gct({0x42000000, 0x90010000, 0x84210000, 0xF09F8000})).size(), 0u);
+    // Unaffected by a base the list can't tell, when it has no Y.
+    EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0x84200000, 0x80A00000})).size(), 1u);
+    // A copy to the base (M = 0xF): 8A to the value past it, 8C to the
+    // base itself, YYYY bytes. Only the base's top seven bits count, so a
+    // base of 0x80A00000 still copies to 0x80000000.
+    EXPECT_EQ(into(gct({0x8A00100F, 0x00A00000})).size(), 1u);
+    EXPECT_EQ(into(gct({0x8A00100F, 0x009FFF00})).size(), 0u);  // 16 bytes, below
+    EXPECT_EQ(into(gct({0x42000000, 0x80A00000, 0x8C00100F, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // An 8E is run as an 8C (codehandleronly.s, _op56): YYYY bytes to the
+    // base with M = 0xF, which lands in a range at 0x80000000; to a
+    // register's address it can't be told.
+    EXPECT_EQ(codes_writing_into(gct({0x8E00100F, 0x00000000}), 0x80000000u, 0x80000010u, &scan).size(), 1u);
+    EXPECT_EQ(into(gct({0x8E001001, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    // A 94 stores a Gecko register as an 84 does: at the value's own
+    // address without Y, past the pointer (unknown) with it.
+    EXPECT_EQ(into(gct({0x94200000, 0x80A00000})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x94210000, 0x00A00000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    // Brawl's own cheats use the pointer's forms of instructions put in
+    // (D2), range checks (DE), Gecko registers (90 to 9E) and register
+    // conditions (B0 up): sized as the codes without the pointer bit, so
+    // the walk goes on past them, their writes unknown. A C4 is put in as
+    // a C2 is.
+    found = into(gct({0xD2001000, 0x00000001, 0x60000000, 0x00000000,  // line 1: D2, one line after
+                      0xDE000000, 0x80008180, 0x92210001, 0x00000010,  // lines 3, 4: DE, a 92 load
+                      0x96010001, 0x00000001, 0x9A00100F, 0x00000000,  // lines 5, 6: [r1] changed, a copy past po
+                      0xB0000000, 0x00000000, 0xE0000000, 0x80008000,  // lines 7, 8: B0, the end
+                      0xC4A00000, 0x00000001, 0x60000000, 0x00000000,  // line 9: a C4 into the range
+                      0x04A00010, 0x00000001}));                       // line 11
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.unknown, 3u);  // D2, 96, 9A
+    EXPECT_EQ(found.size(), 2u);
+    if (found.size() == 2) {
+        EXPECT_EQ(found[0].line, 9u);
+        EXPECT_EQ(found[0].lines, 1u);
+        EXPECT_EQ(found[1].line, 11u);
+    }
+    // 70 to 7E run as 60 to 6E: a 76 goto may skip the 42 as a 66 would,
+    // so 0x80000000 stays possible. A C8 range check is a condition and a
+    // DC an on/off switch, as a CE and a CC are.
+    EXPECT_EQ(into(gct({0x76000001, 0x00000000, 0x42000000, 0x90000000, 0x04A00000, 0xDEADBEEF})).size(), 1u);
+    EXPECT_EQ(into(gct({0xC8000000, 0x80008100, 0x42000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0xDC000000, 0x00000003, 0x42000000, 0x90000000, 0xE0000000, 0x00000000, 0x04A00000,
+                        0x00000001})).size(), 1u);
+    // Checked instructions (F2 on the base address, F4 through the pointer)
+    // and a search (F6) are sized, so the walk goes on past them: F2's
+    // branch is placed as a C2's, F4's can't be, and the codes after an F6
+    // run only if it finds its lines, as after a condition.
+    found = into(gct({0xF2A00010, 0x00001202, 0x38600001, 0x60000000, 0x60000000, 0x00000000,  // F2, 2 lines
+                      0xF4001000, 0x00001201, 0x60000000, 0x00000000,                          // F4, 1 line
+                      0xF6000001, 0x80008000, 0x38600001, 0x60000000,                          // F6, 1 line
+                      0x42000000, 0x90000000, 0x04A00020, 0x00000001}));
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(found.size(), 2u);
+    if (found.size() == 2) {
+        EXPECT_EQ(found[0].line, 1u);
+        EXPECT_EQ(found[0].lines, 2u);
+        EXPECT_EQ(found[0].address, 0x80A00010u);
+        EXPECT_EQ(found[1].line, 9u);  // the 42 after the F6 may not run: 0x80000000 stays
+    }
+    // A register operation (86, 88) writes memory only when its first value
+    // is where a register points (its lowest Y bit); otherwise it changes
+    // the register alone.
+    EXPECT_EQ(into(gct({0x86010000, 0x00000001, 0x88010000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 2u);
+    EXPECT_EQ(into(gct({0x86000000, 0x00000001, 0x88020000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // Conditions only read: nothing to count.
+    EXPECT_EQ(into(gct({0x20A00000, 0x00000001, 0xE2000001, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+
+    // A word (04) is written aligned down, as the handler does: one coded
+    // for 0x809FFFFF lands at 0x809FFFFC and stays; one coded for
+    // 0x80A00003 lands at 0x80A00000.
+    EXPECT_EQ(into(gct({0x049FFFFF, 0x00000001})).size(), 0u);
+    found = into(gct({0x04A00003, 0x00000001}));
+    EXPECT_EQ(found.size(), 1u);
+    if (found.size() == 1) EXPECT_EQ(found[0].address, 0x80A00000u);
+
+    // The 5x codes are the 4x ones through the pointer: 52 sets the base
+    // as 42 does (without its flags), 50 loads it as 40 does, 56 points it
+    // into the list as 46 does, and 54 and 5C store the base or pointer.
+    EXPECT_EQ(into(gct({0x52000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x52000000, 0x80000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x50000000, 0x00001234, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x52010000, 0x00000000, 0x04A00000, 0x00000001})).size(), 0u);  // plus the pointer
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x56000010, 0x00000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(into(gct({0x54000000, 0x00A00000, 0x5C000000, 0x00A00004})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 2u);
+    // 44 and 4C store the base or pointer as a word at the value past the
+    // base (Y or not); with a Gecko register added (Z) it can't be told.
+    EXPECT_EQ(into(gct({0x44000000, 0x00A00000})).size(), 1u);
+    EXPECT_EQ(into(gct({0x4C010000, 0x00A00000})).size(), 1u);
+    EXPECT_EQ(into(gct({0x44000000, 0x00004000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x4C000000, 0x00A00000})).size(), 0u);
+    EXPECT_EQ(into(gct({0x44001001, 0x00A00000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+
+    // In Project+, REX and PMEX: the base set to the list's own address
+    // (46), then stored at a Brawl module's address (44), which is the
+    // loader's memory before the game starts.
+    EXPECT_EQ(into(gct({0x46000010, 0x00000000, 0x44000000, 0x00AD8724})).size(), 1u);
+
+    // Lines the handler may run again: a repeat that writes with a MEM2
+    // base, then resets the base to MEM1 before going back. The write is
+    // checked against both bases, and its MEM1 one is in the loader.
+    const Bytes repeat = gct({0x42000000, 0x90000000,   // line 1: MEM2
+                              0x60000001, 0x00000000,   // line 2: set a repeat, once more
+                              0x04A00000, 0x00000001,   // line 3: 0x90A00000, then 0x80A00000
+                              0xE0000000, 0x80000000,   // line 4: back to MEM1
+                              0x62000000, 0x00000000}); // line 5: run the repeat
+    found = into(repeat);
+    EXPECT_EQ(found.size(), 1u);
+    if (found.size() == 1) {
+        EXPECT_EQ(found[0].line, 3u);
+        EXPECT_EQ(found[0].address, 0x80A00000u);
+    }
+    EXPECT_EQ(scan.unknown, 0u);
+    // A goto with a negative count is taken as going back over the base
+    // set too. (This handler masks the count so it never goes back, but a
+    // list made for another handler may; counting it costs nothing.)
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x42000000, 0x80000000, 0x6610FFFD,
+                        0x00000000})).size(), 1u);
+    // With a base loaded from memory in the stretch, a write that no
+    // known base puts in the loader is unknown.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x60000001, 0x00000000, 0x04004000, 0x00000001, 0x40000000,
+                        0x80001234, 0x62000000, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    // A return with nothing before it that saved where to: the whole list
+    // may run again, so the first write is checked against the later base.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x42000000, 0x80000000, 0x64000000,
+                        0x00000000})).size(), 1u);
+    // Gotos forward only (as in Project+ and REX): nothing runs again, and
+    // a write keeps the base it had.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x66100001, 0x00000000, 0x42000000,
+                        0x80000000})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // A goto forward that may skip a MEM2 base before a repeat that sets
+    // only MEM2: the write may still run with the first base, 0x80000000.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0x60000001, 0x00000000, 0x04A00000,
+                        0x00000001, 0x42000000, 0x90000000, 0x62000000, 0x00000000})).size(), 1u);
+
+    // A code switched off on a Wii U (slot B) is a goto over lines that
+    // aren't codes: skipped, not read as codes.
+    EXPECT_EQ(into(gct({0x66200002, 0x00000000, 0x04A00000, 0x00000001, 0x60000000, 0x00000000,
+                        0x04A00004, 0x00000001})).size(), 1u);
+    EXPECT_TRUE(scan.complete);
+    // But when another goto may land among those lines (an if/else built
+    // from gotos), they are codes that may run: the walk stops at the
+    // skip-goto rather than hide them.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x66200001, 0x00000000, 0x04A00000, 0x60000000})).size(), 0u);
+    EXPECT_FALSE(scan.complete);
+    EXPECT_EQ(scan.stopped_line, 2u);
+    EXPECT_EQ(scan.stopped_type, 0x66u);
+    // A goto later in the list, back among the first skip-goto's lines (as
+    // a signed count), is found though a skip between them also has a goto
+    // landing among its lines: the walk stops at the first skip-goto.
+    EXPECT_EQ(into(gct({0x66200001, 0x00000000, 0x04A00000, 0x00000001, 0x66000001, 0x00000000, 0x66200001,
+                        0x00000000, 0x60000000, 0x00000000, 0x6600FFFB, 0x00000000})).size(), 0u);
+    EXPECT_FALSE(scan.complete);
+    EXPECT_EQ(scan.stopped_line, 1u);
+    // A goto landing after the skipped lines (on the line the skip-goto
+    // lands on too) leaves the skip as it is.
+    EXPECT_EQ(into(gct({0x66000002, 0x00000000, 0x66200001, 0x00000000, 0x60000000, 0x00000000,
+                        0x04A00000, 0x60000000})).size(), 1u);
+    EXPECT_TRUE(scan.complete);
+    // A goto with a negative count lands where this handler takes it: the
+    // count times 8 masked to bits 9 to 28, so 66008001 on the first line
+    // goes 0x7C0008 bytes past the next line, onto a string's bytes there.
+    {
+        Bytes far;
+        put(far, 0x00D0C0DE);
+        put(far, 0x00D0C0DE);
+        put(far, 0x66008001);
+        put(far, 0);
+        while (far.size() < 0x7C0010) {
+            put(far, 0x04001000);
+            put(far, 0);
+        }
+        put(far, 0x06000000);
+        put(far, 0x00000008);
+        put(far, 0x04A00000);
+        put(far, 0x60000000);
+        put(far, 0xF0000000);
+        put(far, 0);
+        EXPECT_EQ(into(far).size(), 0u);
+        EXPECT_FALSE(scan.complete);
+        EXPECT_EQ(scan.stopped_type, 0x06u);
+    }
+    // The same for any code's own data: a goto landing on a string's bytes
+    // runs them as codes, so the walk stops at the string. Landing after
+    // them leaves it as it is.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x06001000, 0x00000008, 0x04A00000, 0x60000000})).size(), 0u);
+    EXPECT_FALSE(scan.complete);
+    EXPECT_EQ(scan.stopped_line, 2u);
+    EXPECT_EQ(scan.stopped_type, 0x06u);
+    EXPECT_EQ(into(gct({0x66000002, 0x00000000, 0x06001000, 0x00000008, 0x60000000, 0x00000000,
+                        0x04A00000, 0x60000000})).size(), 1u);
+    EXPECT_TRUE(scan.complete);
+    // Many gotos are each checked once (the landings are sorted): 8,192
+    // gotos and zero-length skips in turn walk to the end.
+    {
+        Bytes many;
+        put(many, 0x00D0C0DE);
+        put(many, 0x00D0C0DE);
+        for (int i = 0; i < 8192; ++i) {
+            put(many, 0x66000000);
+            put(many, 0);
+            put(many, 0x66200000);
+            put(many, 0);
+        }
+        put(many, 0xF0000000);
+        put(many, 0);
+        EXPECT_EQ(into(many).size(), 0u);
+        EXPECT_TRUE(scan.complete);
+    }
+
+    // A type it can't size stops the walk, saying where; what came before
+    // is still found.
+    EXPECT_EQ(into(gct({0x04A00000, 0x00000001, 0xE4000000, 0x00000000, 0x04A00004, 0x00000001})).size(), 1u);
+    EXPECT_FALSE(scan.complete);
+    EXPECT_EQ(scan.stopped_line, 2u);
+    EXPECT_EQ(scan.stopped_type, 0xE4u);
+    // A string running past the list's end stops it too.
+    EXPECT_EQ(into(gct({0x06A00000, 0x00000100, 0x11223344, 0x55667788})).size(), 0u);
+    EXPECT_FALSE(scan.complete);
+    // Not a list: nothing looked at.
+    EXPECT_EQ(into(Bytes{0x00, 0xD0, 0xC0, 0xDE}).size(), 0u);
+    EXPECT_FALSE(scan.valid);
+    EXPECT_FALSE(scan.complete);
+    // An empty list: nothing to find.
+    EXPECT_EQ(into(gct({})).size(), 0u);
+    EXPECT_TRUE(scan.complete);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "usage: codebuild_tests <source tree>" << std::endl;
@@ -576,6 +1027,7 @@ int main(int argc, char** argv) {
     test_join();
     test_runs_before_start();
     test_slot_b_codes();
+    test_codes_writing_into();
     test_model();
     if (g_failures == 0) std::cout << "codebuild tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
