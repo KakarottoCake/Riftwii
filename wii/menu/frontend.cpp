@@ -81,7 +81,12 @@ bool ReadChoicesForSave(const std::string& path, std::string& existing, bool& fr
     // card error, so the old copy is left alone.
     struct stat info {};
     if (stat(path.c_str(), &info) == 0 && static_cast<unsigned long long>(info.st_size) > kTextFileCap) {
-        logf("%s is too large to read, so it is replaced by the choices made now.\n", path.c_str());
+        // Kept aside, not overwritten, so whatever it holds isn't lost.
+        const std::string rejected = path + ".rejected";
+        std::remove(rejected.c_str());
+        if (std::rename(path.c_str(), rejected.c_str()) != 0) return false;
+        logf("%s is too large to read, so it was kept as %s and the choices made now are saved.\n", path.c_str(),
+             rejected.c_str());
         existing.clear();
         return true;
     }
