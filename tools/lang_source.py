@@ -9929,11 +9929,11 @@ T.update({
         "SDとUSBのゲームキューブ作品だけを表示します。",
         "Mostra só jogos de GameCube do SD e USB.",
         "Mostra solo i giochi GameCube su SD e USB."),
-    "Show games from one place or from all your drives.": (
-        "Muestra juegos de un solo lugar o de todas tus unidades.",
-        "ゲームを1つの場所から表示するか、全部のドライブから表示するかを選べます。",
-        "Mostra os jogos de um só lugar ou de todas as unidades.",
-        "Mostra i giochi da un solo posto o da tutte le unità."),
+    "Show all your games, or only the ones on one drive or on the Wii itself.": (
+        "Muestra todos tus juegos, o solo los de una unidad o los de la propia Wii.",
+        "すべてのゲームか、1つのドライブやWii本体のゲームだけを表示します。",
+        "Mostra todos os seus jogos, ou só os de uma unidade ou do próprio Wii.",
+        "Mostra tutti i tuoi giochi, o solo quelli di un'unità o della Wii stessa."),
     "Show the front cover of each game.": (
         "Muestra la carátula de cada juego.",
         "ゲームごとにカバーの表を表示します。",
@@ -10918,8 +10918,8 @@ KO.update({
         "SD 게임 찾기가 꺼져 있어 USB의 게임큐브 게임만 표시해요.",
     "Show only GameCube games from SD and USB.":
         "SD와 USB의 게임큐브 게임만 표시해요.",
-    "Show games from one place or from all your drives.":
-        "한 곳이나 모든 드라이브의 게임을 표시해요.",
+    "Show all your games, or only the ones on one drive or on the Wii itself.":
+        "모든 게임을 표시하거나, 한 드라이브나 Wii 본체의 게임만 표시해요.",
     "Show the front cover of each game.":
         "게임마다 앞 표지를 보여 줘요.",
     "Show 3D game boxes in a circle.":
@@ -11340,8 +11340,8 @@ FR.update({
         "Affiche seulement les jeux GameCube sur USB, car la recherche sur SD est désactivée.",
     "Show only GameCube games from SD and USB.":
         "Affiche seulement les jeux GameCube sur SD et USB.",
-    "Show games from one place or from all your drives.":
-        "Affiche les jeux d’un seul endroit ou de tous vos lecteurs.",
+    "Show all your games, or only the ones on one drive or on the Wii itself.":
+        "Affiche tous vos jeux, ou seulement ceux d’un support ou de la Wii elle-même.",
     "Show the front cover of each game.":
         "Affiche le devant de chaque jaquette.",
     "Show 3D game boxes in a circle.":

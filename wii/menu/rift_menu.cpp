@@ -1086,7 +1086,7 @@ static std::string HomeSourceNote(const std::string& v)
 			return tr("Show only GameCube games from USB because SD game search is off.");
 		return tr("Show only GameCube games from SD and USB.");
 	}
-	return tr("Show games from one place or from all your drives.");
+	return tr("Show all your games, or only the ones on one drive or on the Wii itself.");
 }
 
 static const char* HomeSortName(const std::string& v)
