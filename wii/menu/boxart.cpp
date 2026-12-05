@@ -492,13 +492,17 @@ void TakeRead() {
         // Giving up on the player's own box is always said, even after its
         // first failure was.
         const bool givenUp = own && !triedAgain;
-        const bool firstFailure = !g_job.why.empty() && g_readFailNoted.insert(g_job.id).second;
-        if (!g_job.why.empty() && (firstFailure || givenUp)) {
+        // A cut that kept failing (a full card, no memory) leaves no read
+        // error of its own to give.
+        std::string why = g_job.why;
+        if (why.empty() && givenUp && g_job.cut == OwnCut::Retry) why = "the copy cut from your picture could not be made";
+        const bool firstFailure = !why.empty() && g_readFailNoted.insert(g_job.id).second;
+        if (!why.empty() && (firstFailure || givenUp)) {
             const std::string path = own ? OwnBoxPath(g_job.own) : g_job.path;
             const char* next = "It is not used.";
             if (own) next = triedAgain ? "It is made again from your picture later." : "It is not tried again.";
             logf("Shelf: %s box of %s (%s) could not be read: %s. %s\n", own ? "your own" : "the",
-                 own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), g_job.why.c_str(), next);
+                 own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), why.c_str(), next);
         }
         g_index.erase(slot->id);
         slot->id.clear();
