@@ -303,6 +303,7 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     __ES_Reset();
     forget_d2x_return_to();
     forget_d2x_nand_emulation();
+    ums::IosGone();
     // The old IOS is gone from here, and d2x's FAT module and NAND
     // emulation with it: RiftWii may use the card again. A reload refused
     // before this point leaves them running, and the card held.
