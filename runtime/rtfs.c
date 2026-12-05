@@ -441,9 +441,10 @@ void rtfs_learn_fs_fd(struct rtfs_context* ctx, int32_t fd) {
 static void begin_open(struct rtfs_context* ctx, struct rtfs_request* r, const struct rtfs_ipc* ipc) {
     const char* path = (const char*)(uintptr_t)ipc->args.open.path;
     int p;
-    /* The runtime's own requests read the card even while the game's
-     * "file" device is off (the DLC's content opens). */
-    if ((riivo_on(ctx) || ctx->internal) && riivo_device_name(path)) {
+    /* The runtime's own requests (the DLC's content opens) read the card
+     * through the "file" device paths: the loader refuses a pack whose
+     * "file" device is off, so it is on whenever a pack is loaded. */
+    if (riivo_on(ctx) && riivo_device_name(path)) {
         if (path[4] == 0) { finish(ctx, r, RTFS_RIIVO_FD); return; }
         if (path[4] == '/') { riivo_open(ctx, r, path + 4, ipc->args.open.mode); return; }
     }

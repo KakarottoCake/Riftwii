@@ -154,8 +154,6 @@ struct rtfs_context {
     uint32_t busy;
     char data_prefix[RTFS_PATH_BYTES];  /* empty: no save directory is served */
     uint32_t file_device;               /* the "file" device is served (volume.root_cluster) */
-    uint32_t internal;                  /* the runtime's own request: "file" paths are served
-                                         * from the card while it runs (rt_fs_run_internal) */
     struct rtfs_file files[RTFS_MAX_FDS];
     struct rtfs_dir dirs[RTFS_MAX_DIRS];
 };

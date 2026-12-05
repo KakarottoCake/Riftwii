@@ -1530,19 +1530,14 @@ static int rt_fs_wait(struct rt_context* ctx, struct rt_fs_state* st) {
 static int32_t rt_fs_run_internal(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_ipc* ipc) {
     int admit;
     if (st->dead) return RTFAT_EIO;
-    /* The runtime's own requests read the card through the "file" device
-     * paths, whatever the game's own file device setting. The flag is
-     * cleared before the queued async arrivals start. */
-    st->fs.internal = 1;
+    /* The runtime's own requests (the DLC's content opens) read the card
+     * through the "file" device paths: the loader refuses a pack whose
+     * "file" device is off, so it is on whenever a pack is loaded. */
     admit = rt_fs_admit(st, 0, ipc, 0, 0);
     while (admit != RT_FS_ADMIT_BEGUN) {
-        if (!rt_fs_wait(ctx, st)) {
-            st->fs.internal = 0;
-            return RTFAT_EIO;
-        }
+        if (!rt_fs_wait(ctx, st)) return RTFAT_EIO;
         admit = rt_fs_admit(st, 0, ipc, 0, 0);
     }
-    st->fs.internal = 0;
     if (st->req.classification == RTFS_PASS_THROUGH) return RTFAT_EINVAL;
     if (st->req.classification == RTFS_NEEDS_IO) rt_fs_advance(ctx, st, 1);
     {

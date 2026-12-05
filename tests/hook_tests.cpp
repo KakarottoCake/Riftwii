@@ -4857,6 +4857,9 @@ static void TestDlcEsCard() {
     rt_fs_state* st = mem.st;
     std::uint8_t* low = mem.path;
     EXPECT_EQ(rtfs_init(&st->fs, &volume, "", -1), RTFAT_OK);
+    // The loader refuses a DLC pack whose "file" device is off, so a pack
+    // that runs has the card's root served.
+    EXPECT_EQ(rtfs_enable_file_device(&st->fs), RTFAT_OK);
     rtdlc_init(&st->dlc, "/", table, 1);
     EXPECT_FALSE(st->dlc.known);
 
