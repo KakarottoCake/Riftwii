@@ -488,33 +488,37 @@ struct rt_fs_state;
 #define RTDLC_MAX_ES_FDS 4u   /* /dev/es descriptors remembered at once */
 #define RTDLC_HANDLE_BASE 0x50000000u   /* above any IOS and the file engine's */
 #define RTDLC_TITLE_TYPE 0x00010005u
-#define RTDLC_TMD_SIG_TYPE 0x00010001u    /* RSA-2048; 0x10000 says RSA-4096 */
-/* A signed TMD is RSA-2048 signed (0x140 bytes: 4 for the signature's
- * type, 256 for the signature and 60 of padding), so its fields sit at
- * 0x18C (title ID), 0x1DE (how many contents it has) and 0x1E4 (the
- * content records), where libogc's tmd places them. */
-#define RTDLC_TMD_HEADER_BYTES 0x1E4u
+/* A title's TMD, as the pack ships it in the title's folder and as the
+ * runtime serves it. Its signature area is 0x140 bytes when RSA-2048
+ * signed (0x00010001) and 0x240 when RSA-4096 signed (0x00010000), so
+ * everything after it moves with it: the title ID 0x4C into it, the
+ * number of contents 0x9E and the content records 0xA4, where libogc's
+ * tmd places them. A record is 36 bytes: its content ID, the index it is
+ * opened by, its type, its size and its hash. */
+#define RTDLC_TMD_RSA2048 0x00010001u
+#define RTDLC_TMD_RSA4096 0x00010000u
+#define RTDLC_TMD_SIG_2048 0x140u
+#define RTDLC_TMD_SIG_4096 0x240u
+#define RTDLC_TMD_TITLE_IN 0x4Cu
+#define RTDLC_TMD_COUNT_IN 0x9Eu
+#define RTDLC_TMD_CONTENTS_IN 0xA4u
 #define RTDLC_TMD_CONTENT_BYTES 36u
-#define RTDLC_TMD_TITLE_AT 0x18Cu
-#define RTDLC_TMD_COUNT_AT 0x1DEu
-#define RTDLC_TMD_CONTENTS_AT 0x1E4u
+#define RTDLC_TMD_INDEX_IN 4u      /* a record's index, after its content ID */
+#define RTDLC_TMD_SIZE_IN 8u       /* its size, a 64-bit field after the type */
 #define RTDLC_VIEW_BYTES 0xD8u            /* a ticket view */
 /* Where the title ID of a ticket view starts, as libogc's tikview lays
  * it out: the view at 0, the ticket's ID at 4 and the device type at
  * 0xC come first. */
 #define RTDLC_VIEW_TITLE_AT 0x10u
-#define RTDLC_CONTENT_TYPE 0x4001u        /* what Rock Band 3's contents are */
-
-/* One <index>.bin of a title on the card (loader-filled). */
-struct rtdlc_content {
-    uint32_t index;
-    uint32_t size;
-};
-
+/* One title of the card (loader-filled): the contents its own TMD lists,
+ * from the block the loader stages the TMDs in. `tmd_offset` is where its
+ * TMD starts there; the TMD's records say each content's ID, type and
+ * size, and the folder's <index>.bin files the bytes. */
 struct rtdlc_title {
-    uint32_t title;    /* its title ID's low four bytes, as the folder names them */
-    uint32_t count;
-    struct rtdlc_content contents[256];
+    uint32_t title;      /* its title ID's low four bytes, as the folder names them */
+    uint32_t count;      /* the contents the TMD lists */
+    uint32_t tmd_size;   /* its TMD's bytes, as the loader serves them */
+    uint32_t tmd_offset; /* where they start in the state's TMD block */
 };
 
 /* A content the game has open. */
@@ -540,17 +544,19 @@ struct rtdlc_state {
     uint32_t card_opens;      /* content files opened on the card */
     uint32_t learned;         /* /dev/es opens done for the game */
     const struct rtdlc_title* table;  /* loader-filled: the card's titles */
+    const uint8_t* tmd;               /* loader-filled: their TMDs, one after another */
     char root[RTFS_PATH_BYTES];        /* the <dlc> folder, no trailing slash; empty = card root */
     char path[RTFS_PATH_BYTES] __attribute__((aligned(32)));  /* an internal request's "file" path */
     struct rtdlc_file files[RTDLC_MAX_FDS];
 };
 
 /* Loader-filled: `root` is the folder holding private/wii/data ("", or
- * "/" for the card's root) and `titles` the card's titles (the table
- * lives in the loader's state block and must outlive the game). Inline:
- * the loader links no runtime code, so it fills the same state in. */
+ * "/" for the card's root), `titles` the card's titles and `tmd` the
+ * block their TMDs start in (the table and the block live in the
+ * loader's state block and must outlive the game). Inline: the loader
+ * links no runtime code, so it fills the same state in. */
 static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const struct rtdlc_title* titles,
-                             uint32_t count) {
+                             uint32_t count, const uint8_t* tmd) {
     uint32_t n = 0, i;
     if (d == 0) return;
     d->known = 0;
@@ -563,6 +569,7 @@ static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const str
     d->card_opens = 0;
     d->learned = 0;
     d->table = 0;
+    d->tmd = 0;
     for (i = 0; i < RTDLC_MAX_FDS; ++i) {
         d->files[i].in_use = 0;
         d->files[i].title = 0;
@@ -585,6 +592,7 @@ static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const str
     d->path[0] = 0;
     if (titles == 0 || count == 0) return;
     d->table = titles;
+    d->tmd = tmd;
     d->titles = count > RTDLC_MAX_TITLES ? RTDLC_MAX_TITLES : count;
 }
 

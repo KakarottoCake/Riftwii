@@ -57,7 +57,10 @@ struct SavegameOptions {
 struct DlcOptions {
     bool enabled = false;
     std::string root;                 // the folder's card path, "" for the card's root (no "sd:")
-    std::vector<rtdlc_title> titles;  // the card's titles and their contents, as the loader found them
+    std::vector<rtdlc_title> titles;  // the card's titles, as the loader found them
+    // Their own TMDs, one after another: each title's records are where the
+    // runtime serves its contents' IDs, types and sizes from.
+    std::vector<std::uint8_t> tmd_bytes;
 };
 
 // An RVZ game (docs/RVZ.md): the RVZ blob (riftwii_rt_rvz_bin) is

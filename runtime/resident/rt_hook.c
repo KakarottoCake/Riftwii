@@ -2806,11 +2806,15 @@ static uint32_t rt_dlc_rd32(const uint8_t* p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
+static uint32_t rt_dlc_rd16(const uint8_t* p) { return ((uint32_t)p[0] << 8) | (uint32_t)p[1]; }
+
+static uint64_t rt_dlc_rd64(const uint8_t* p) {
+    return ((uint64_t)rt_dlc_rd32(p) << 32) | rt_dlc_rd32(p + 4);
+}
+
 static void rt_dlc_wr32(uint8_t* p, uint32_t v) {
     p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
 }
-
-static void rt_dlc_wr16(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 
 static void rt_dlc_wr64(uint8_t* p, uint64_t v) {
     rt_dlc_wr32(p, (uint32_t)(v >> 32));
@@ -2832,37 +2836,42 @@ static const struct rtdlc_title* rt_dlc_title_of(const struct rtdlc_state* d, ui
     return 0;
 }
 
-static const struct rtdlc_content* rt_dlc_content_of(const struct rtdlc_title* t, uint32_t index) {
-    uint32_t i;
-    for (i = 0; i < t->count; ++i) {
-        if (t->contents[i].index == index) return &t->contents[i];
-    }
+/* The title's TMD: the pack's own bytes, in the loader's block. */
+static const uint8_t* rt_dlc_tmd_of(const struct rtdlc_state* d, const struct rtdlc_title* t) {
+    if (d->tmd == 0 || t->tmd_size == 0) return 0;
+    return d->tmd + t->tmd_offset;
+}
+
+/* Its signature area: 0x140 bytes for an RSA-2048 signed TMD, 0x240 for
+ * an RSA-4096 one. The loader reads no other. */
+static uint32_t rt_dlc_tmd_header(const struct rtdlc_title* t, const uint8_t* tmd) {
+    if (t == 0 || tmd == 0 || t->tmd_size < 4u) return 0;
+    if (rt_dlc_rd32(tmd) == RTDLC_TMD_RSA2048) return RTDLC_TMD_SIG_2048;
+    if (rt_dlc_rd32(tmd) == RTDLC_TMD_RSA4096) return RTDLC_TMD_SIG_4096;
     return 0;
 }
 
-static uint32_t rt_dlc_tmd_bytes(const struct rtdlc_title* t) {
-    return RTDLC_TMD_HEADER_BYTES + RTDLC_TMD_CONTENT_BYTES * t->count;
+/* One of the TMD's content records, or 0 past its end. */
+static const uint8_t* rt_dlc_record(const uint8_t* tmd, uint32_t header, uint32_t tmd_size, uint32_t i) {
+    const uint32_t at = header + RTDLC_TMD_CONTENTS_IN + i * RTDLC_TMD_CONTENT_BYTES;
+    if (at > tmd_size || tmd_size - at < RTDLC_TMD_CONTENT_BYTES) return 0;
+    return tmd + at;
 }
 
-/* The title's signed TMD as ES returns it: the content records describe
- * the card's files, so the game reads each at its own size. Signatures
- * are left empty: none is the card's to make. */
-static void rt_dlc_tmd(const struct rtdlc_title* t, uint8_t* out, uint32_t length) {
+/* The record of the content the game opens by `index`, or 0 when the
+ * title's TMD does not list it. */
+static const uint8_t* rt_dlc_record_of(const struct rtdlc_state* d, const struct rtdlc_title* t,
+                                       uint32_t index) {
+    const uint8_t* tmd = rt_dlc_tmd_of(d, t);
+    const uint32_t header = rt_dlc_tmd_header(t, tmd);
     uint32_t i;
-    rt_zero_bytes(out, length);
-    if (length < RTDLC_TMD_HEADER_BYTES) return;
-    rt_dlc_wr32(out, RTDLC_TMD_SIG_TYPE);
-    rt_dlc_wr64(out + RTDLC_TMD_TITLE_AT, ((uint64_t)RTDLC_TITLE_TYPE << 32) | (uint64_t)t->title);
-    rt_dlc_wr16(out + RTDLC_TMD_COUNT_AT, t->count);
+    if (header == 0) return 0;
     for (i = 0; i < t->count; ++i) {
-        uint8_t* c;
-        if (RTDLC_TMD_CONTENTS_AT + (i + 1u) * RTDLC_TMD_CONTENT_BYTES > length) return;
-        c = out + RTDLC_TMD_CONTENTS_AT + i * RTDLC_TMD_CONTENT_BYTES;
-        rt_dlc_wr32(c, t->contents[i].index + 1u);  /* its content ID */
-        rt_dlc_wr16(c + 4, t->contents[i].index);   /* the index it is opened by */
-        rt_dlc_wr16(c + 6, RTDLC_CONTENT_TYPE);
-        rt_dlc_wr64(c + 8, t->contents[i].size);
+        const uint8_t* c = rt_dlc_record(tmd, header, t->tmd_size, i);
+        if (c == 0) return 0;
+        if (rt_dlc_rd16(c + RTDLC_TMD_INDEX_IN) == index) return c;
     }
+    return 0;
 }
 
 /* "file" plus <dlc root>/private/wii/data/<title>/<index>.bin, into the
@@ -2931,12 +2940,12 @@ static int32_t rt_dlc_internal(struct rt_context* ctx, struct rt_fs_state* st, u
 static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rtdlc_title* t, uint32_t index,
                        struct rtdlc_file** out_file, uint32_t* slot) {
     struct rtdlc_state* d = &st->dlc;
-    const struct rtdlc_content* entry;
+    const uint8_t* record;
     struct rtdlc_file* file;
     int32_t fd;
     if (!rt_dlc_content_path(d, t, index, d->path)) return 0;
-    entry = rt_dlc_content_of(t, index);
-    if (entry == 0) return 0;
+    record = rt_dlc_record_of(d, t, index);
+    if (record == 0) return 0;
     /* The open's union: its path is the buffer, and its mode the access
      * the file device takes (0 read, 1 write, 2 both), not the engine's
      * mode bit: a pack's open went to IOS with access 1 (write), so its
@@ -2951,7 +2960,11 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     file->in_use = 1;
     file->title = t->title;
     file->content = index;
-    file->size = entry->size;
+    /* The size its TMD gives it: what the game reads it to. */
+    {
+        const uint64_t size = rt_dlc_rd64(record + RTDLC_TMD_SIZE_IN);
+        file->size = size > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)size;
+    }
     file->position = 0;
     file->fd = fd;
     *out_file = file;
@@ -3006,6 +3019,8 @@ static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     uint8_t* out;
     uint32_t title_len, num_len, out_len, want, i;
     const struct rtdlc_title* t;
+    const uint8_t* tmd;
+    uint32_t header;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
@@ -3014,7 +3029,14 @@ static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     want = rt_dlc_rd32(num);
     if (want > out_len / 4u) want = out_len / 4u;
     if (want > t->count) want = t->count;
-    for (i = 0; i < want; ++i) rt_dlc_wr32(out + i * 4u, t->contents[i].index);
+    tmd = rt_dlc_tmd_of(d, t);
+    header = rt_dlc_tmd_header(t, tmd);
+    if (header == 0) return 0;
+    for (i = 0; i < want; ++i) {
+        const uint8_t* c = rt_dlc_record(tmd, header, t->tmd_size, i);
+        if (c == 0) break;
+        rt_dlc_wr32(out + i * 4u, rt_dlc_rd32(c));  /* its content ID */
+    }
     *result = 0;
     return 1;
 }
@@ -3063,7 +3085,7 @@ static int rt_dlc_tmd_size(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
-    rt_dlc_wr32(out, rt_dlc_tmd_bytes(t));
+    rt_dlc_wr32(out, t->tmd_size);
     *result = 0;
     return 1;
 }
@@ -3076,15 +3098,18 @@ static int rt_dlc_tmd_read(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     uint8_t* out;
     uint32_t title_len, size_len, out_len, size;
     const struct rtdlc_title* t;
+    const uint8_t* tmd;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_in(v, in_count, 1, 4u, &size_in, &size_len)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
+    tmd = rt_dlc_tmd_of(d, t);
+    if (tmd == 0) return 0;
     size = rt_dlc_rd32(size_in);
     if (size > out_len) size = out_len;
-    if (size > rt_dlc_tmd_bytes(t)) size = rt_dlc_tmd_bytes(t);
-    rt_dlc_tmd(t, out, size);
+    if (size > t->tmd_size) size = t->tmd_size;
+    rt_copy(out, tmd, size);
     *result = 0;
     return 1;
 }
@@ -3108,7 +3133,7 @@ static int rt_dlc_open_content(struct rt_context* ctx, struct rt_fs_state* st, c
     t = (struct rtdlc_title*)rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
     index = rt_dlc_rd32(idx);
-    if (rt_dlc_content_of(t, index) == 0) return 0;
+    if (rt_dlc_record_of(d, t, index) == 0) return 0;
     if (!rt_dlc_open(ctx, st, t, index, &file, &slot)) {
         d->refused++;
         *result = -101;  /* EINVAL: the card could not open it */

@@ -1996,22 +1996,33 @@ the pack from loading, so a game never starts without the content its
 pack asked for. The title and the folder are the game's own.
 Riivolution's patch-format wiki does not document the element, so
 RiftWii's behaviour comes from testing. RiftWii reads the folder's
-`private/wii/data/<code>` itself, with each `<NNN>.bin` file as the
-content the game opens by that number, and answers the game from there
-while it runs. The folder must be on the SD card: a folder that is
-missing, holds no content, or lies too far into the card for the game's
-paths stops the launch with the reason, and so does one whose pack is on
-a USB drive or a network server, which keep it on the SD card too (the
-message says where RiftWii looks). A title folder with more than 256
-contents serves the first 256 in number order, and `boot.log` names the
-rest. RiftWii also makes the card log for a pack whose only redirect
-is its DLC, without a save folder, so the menu's problem report says
-whether the card answered the game's content requests. A folder named
-in capitals (`SZJE` for Rock Band 3's `sZJE`) is served under both
-spellings. The folder must hold the files as the pack ships them,
-unencrypted: one copied from the Wii Menu's SD card export is
-encrypted, so its songs are listed but do not play, and the card log's
-counters still look clean. A `<dlc>` outside a `<patch>` is refused the
+`private/wii/data/<code>` itself and answers the game from there while
+it runs. Each `<NNN>.bin` file is the content the game opens by that
+number, and the folder must also hold the title's own `title.tmd`: its
+content records say each content's ID, type and size, which are not made
+up from the numbers (Rock Band 3's content 223 has the ID 0xE8, and its
+first content's type is 0x0001). Only the records whose `<NNN>.bin` file
+is there are served, so a pack can ship a title's whole TMD and just the
+songs it adds: a full Rock Band 3 title lists 501 contents, and the
+count the game reads is the number of songs the folder holds. A record
+without its file, and a `<NNN>.bin` the TMD does not list, are named in
+`boot.log`. The folder must be on the SD card: a folder that is missing,
+holds no plain content, has no `title.tmd` or lies too far into the card
+for the game's paths stops the launch with the reason, and so does one
+whose pack is on a USB drive or a network server, which keep it on the
+SD card too (the message says where RiftWii looks). RiftWii also makes
+the card log for a pack whose only redirect is its DLC, without a save
+folder, so the menu's problem report says whether the card answered the
+game's content requests. A folder named in capitals (`SZJE` for Rock
+Band 3's `sZJE`) is served under both spellings. The folder must hold
+the files as the pack ships them, unencrypted. The game keeps its own
+copy of these songs in this same folder on the card when the player
+answers Yes to its SD card question, in the Wii Menu's standard backup:
+a 0x70-byte header whose `Bk` magic gives it away, then the TMD and the
+content encrypted for the console. RiftWii refuses one of those by name
+rather than serving a song that cannot play, and serves a file that is
+not a U8 archive with a note in `boot.log`. A `<dlc>` outside a
+`<patch>` is refused the
 same way,
 since nothing could carry it.
 

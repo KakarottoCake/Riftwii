@@ -255,11 +255,12 @@ From a USB drive or the SD card where you can:
 
 Use a Rock Band 3 pack that lists DLC songs, such as Rock Band 3
 Deluxe, with one DLC song in its XML: **Bohemian Rhapsody (Queen)**.
-Dolphin is the only way to try encrypted DLC files and a console whose
-owned-DLC list is not the game's, short of a Wii with the same files.
-The card's `NNN.bin` files are served as they are, so an encrypted
-folder (the Wii Menu's SD export, for example) reaches the game as
-ciphertext.
+Dolphin is the only way to try a console whose owned-DLC list is not the
+game's, short of a Wii with the same files. The pack's folder must hold
+the title's own `title.tmd` beside its `NNN.bin` files: its records say
+each content's ID, type and size. The game's own SD backups (the `Bk`
+header) stop the launch by name, and a file that is not a U8 archive is
+served with a note in `boot.log`.
 
 - [ ] **Start** the pack on the SD card, open Rock Band 3's song list:
   Bohemian Rhapsody is there with its chart and plays its audio. This
