@@ -65,6 +65,14 @@ bool OpensScreen(const FlowRow& r) {
     return r.kind == FlowRow::Kind::Action && r.value.empty() && r.opens && !r.dim;
 }
 
+// A switch shows On and Off by itself, so those words are not written
+// beside it (a tester's mock-up: the text was clutter). Any other word
+// (the test build's "Demo") still is.
+bool SwitchSaysIt(const FlowRow& r) {
+    return r.kind == FlowRow::Kind::Toggle &&
+           (r.value == riftwii::wii::tr("On") || r.value == riftwii::wii::tr("Off"));
+}
+
 // On cards, the rows whose value is drawn as plain text at their end
 // (everything but a live Option's stepper and a Toggle's switch).
 bool EndsInText(const FlowRow& r) {
@@ -76,7 +84,7 @@ bool EndsInText(const FlowRow& r) {
 int ControlWidth(const FlowRow& r) {
     switch (r.kind) {
         case FlowRow::Kind::Option: return r.dim ? kChipW : kStepperW;
-        case FlowRow::Kind::Toggle: return kSwitchW + 64;
+        case FlowRow::Kind::Toggle: return SwitchSaysIt(r) ? kSwitchW : kSwitchW + 64;
         case FlowRow::Kind::Action:
             if (r.value.empty()) return r.opens && !r.dim ? kOpensW : 0;
             return kChipW;
@@ -417,7 +425,8 @@ void GuiFlowList::Draw() {
         // label goes above the row's middle and the detail under it, in the
         // dim ink, as a value under a label is drawn elsewhere.
         const int textLeft = labelX + (r.icon_column ? kIconRoom : 0);
-        const bool valueUnder = compact && !r.value.empty() && r.kind != FlowRow::Kind::Info && !(cards && r.button);
+        const bool valueUnder = compact && !r.value.empty() && r.kind != FlowRow::Kind::Info && !(cards && r.button) &&
+                                !SwitchSaysIt(r);
         const bool buttonUnder = compact && stackedButton[i] && cards && r.button && !r.value.empty();
         if (compact) {
             const int compactPoints = r.heading ? 18 : (r.kind == FlowRow::Kind::Info && !fact) ? 14 : 16;
@@ -536,6 +545,7 @@ void GuiFlowList::Draw() {
                 const int swAlpha = r.dim ? alpha / 2 : alpha;
                 if (sw < 1.0f) skin::Draw(skin::switchOff, swX - 3, cy - 4, swAlpha);
                 if (sw > 0.0f) skin::Draw(skin::switchOn, swX - 3, cy - 4, static_cast<int>(swAlpha * sw));
+                if (SwitchSaysIt(r)) break;
                 if (compact) {
                     value[i]->SetPosition(textLeft, y + kCardGap + kCompactTop + 20);
                 } else {

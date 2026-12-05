@@ -586,7 +586,7 @@ USB drive: choose another Saves option on its page.
   whatever the Wii's TV setting says (*Game's own* leaves it; *Default*
   follows Settings > Picture > Aspect ratio). Not every game reads the setting in a
   way that can be changed.
-- **Rumble** and **Wii Remote speaker**: turn either off for this game.
+- **Wii Remote rumble** and **Wii Remote speaker**: turn either off for this game.
 - **Region strings fix** (off unless you turn it on) is for a game from
   another region: where the game looks up the console's country names, it
   finds its own region's.
@@ -872,7 +872,7 @@ changes at once.
 - **GameCube rumble**: *Off* stops GameCube controllers rumbling in games,
   in the adapter and in the Wii's own ports.
 - **Wii Remote rumble**: *Off* stops the Wii Remotes rumbling in every game
-  (a game's own page has **Rumble** for that game alone). In a GameCube
+  (a game's own page has **Wii Remote rumble** for that game alone). In a GameCube
   game a Wii Remote rumbles when the game rumbles the port it plays on, and
   stops when the game stops it, leaves or crashes.
 - **USB keyboard, mouse and tablet** (on at first): a USB keyboard, a USB
