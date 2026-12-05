@@ -1401,22 +1401,31 @@ static int pad_classic_hidden(const struct rt_pad_context* c, const struct rtgcw
 #endif
 }
 
-#ifdef RT_PAD_FORM_GAMECUBE
-/* The HOME Menu's stand-in is up on `chan`, started by its Classic
- * Controller's HOME (from the press until the stand-in is gone); not one a
- * GameCube controller's combo started there before a Classic Controller came
- * (CodeRabbit CLI). */
+/* The HOME Menu's stand-in is up for the Classic Controller on `chan`,
+ * started by its HOME (from the press until the stand-in is gone); not one
+ * a GameCube controller's combo started there before a Classic Controller
+ * came (CodeRabbit CLI). In the GameCube controller choice it is on `chan`
+ * itself; in the Wii Remote choices on the number the Classic Controller
+ * played as at the press (pad_classic_home), which home_by stands for. */
 static int pad_classic_home_up(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan) {
     const uint32_t phase = c->home.phase;
-    return c->home_on && c->home.channel == chan && phase != RTHOME_IDLE && phase != RTHOME_DONE &&
-           ((w->classic.home_by >> chan) & 1u);
+#ifdef RT_PAD_FORM_GAMECUBE
+    if (c->home.channel != chan) return 0;
+#endif
+    return c->home_on && phase != RTHOME_IDLE && phase != RTHOME_DONE && ((w->classic.home_by >> chan) & 1u);
 }
 
 /* The Classic Controller on `chan`, on a channel the game is shown nothing
- * on, newly pressed HOME: the HOME Menu at once, its stand-in on this
- * channel (rthome_ask), carrying the Classic Controller as the GameCube
- * controller it plays as (its port's status). HOME, held, plays as Start
- * there (pad_classic_poll), which the stand-in gives the menu as HOME, so
+ * on, newly pressed HOME: the HOME Menu at once (rthome_ask), carrying the
+ * Classic Controller as the GameCube controller it plays as (its port's
+ * status). Its stand-in is on this channel in the GameCube controller
+ * choice; in the Wii Remote choices on the number it plays as, in that
+ * stand-in's shape (rtgcwii_home_took), as a GameCube controller's combo
+ * starts it on its own player's (rthome_pads_own), so the HOME Menu runs
+ * the same way for both, the pointer on the control stick (the Classic
+ * Controller's left stick), not the stand-in's own (Grant, 5 Dec: the
+ * sideways form's was on the right stick). HOME, held, plays as Start there
+ * (pad_classic_home_port), which the stand-in gives the menu as HOME, so
  * HOME closes the menu too, once let go and pressed again. A Classic
  * Controller with no port yet (none free) has nothing to carry it. */
 static void pad_classic_home(struct rt_pad_context* c, struct rtgcwii* w, uint32_t chan, uint32_t t) {
@@ -1424,17 +1433,30 @@ static void pad_classic_home(struct rt_pad_context* c, struct rtgcwii* w, uint32
     uint32_t k;
     const uint32_t port = w->classic.port[chan];
     if (port == 0) return;
+#ifdef RT_PAD_FORM_GAMECUBE
+    const uint32_t on = chan;  /* (hidden there only with the HOME Menu by the controller in) */
+#else
+    const uint32_t on = port - 1u;
+    /* Hidden here whether or not it is in: without it, HOME is the Wii
+     * Remote's own (pad_classic_extras). And hidden with no number too:
+     * one that lost its number (all four in use) still holds the saved port
+     * of a number since taken, so only one playing now asks (CodeRabbit
+     * CLI, as pad_classic_extras). */
+    if (!c->home_on || !((w->classic.playing >> chan) & 1u)) return;
+#endif
     for (k = 0; k < RTSRC_PAD_BYTES; ++k) pad[k] = w->classic.pad[chan][k];
     pad[0] |= (uint8_t)(RTSRC_START >> 8);
-    if (!rthome_ask(&c->home, chan, port - 1u, pad, ((uint32_t)pad[0] << 8) | pad[1], t)) return;
+    if (!rthome_ask(&c->home, on, port - 1u, pad, ((uint32_t)pad[0] << 8) | pad[1], t)) return;
     w->classic.home_by = 1u << chan;
     /* As pad_home_check does for the combo's stand-in. */
     c->home_writes = 0;
     c->home_buffer = 0;
     c->home_fresh = 0;
     c->home_judged = PAD_JUDGE_CLASSIC;
-}
+#ifdef RT_PAD_FORM_REMOTE
+    rtgcwii_home_took(w, on);
 #endif
+}
 
 /* One channel's Classic Controller as a read found it (`found` as
  * rtsrc_classic_read takes it; `sample` and its buttons as they came,
@@ -1468,9 +1490,7 @@ static void pad_classic_sample(const struct rt_pad_context* c, struct rtgcwii* w
      * (pad_classic_homes), so its stand-in carries the port the Classic
      * Controller plays in after this read, not one a GameCube controller
      * has just taken. */
-#ifdef RT_PAD_FORM_GAMECUBE
     if (hold & ~w->classic.hold[chan] & RTHOME_CL_HOME) w->classic.home |= 1u << chan;
-#endif
     w->classic.hold[chan] = hold;
 }
 
@@ -1539,12 +1559,11 @@ static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32
     }
 }
 
-#ifdef RT_PAD_FORM_GAMECUBE
-/* At PADRead, once the ports are filled (rtsrc_classic_fill): the HOME
- * Menu for each Classic Controller that newly pressed HOME
- * (pad_classic_poll), and the stand-in kept on its Classic Controller's
- * port if that has moved (a GameCube controller turned up in it).
- * Interrupts off. */
+/* At PADRead, once the ports are filled (rtsrc_classic_fill; in the Wii
+ * Remote choices pad_classic_place's): the HOME Menu for each Classic
+ * Controller that newly pressed HOME (pad_classic_sample), and the
+ * stand-in kept on its Classic Controller's port if that has moved (a
+ * GameCube controller turned up in it). Interrupts off. */
 static void pad_classic_homes(struct rt_pad_context* c, struct rtgcwii* w, const uint8_t* status, uint32_t t) {
     uint32_t chan;
     /* A stand-in another hook saw end is judged first (its refusal
@@ -1600,7 +1619,8 @@ static uint32_t pad_classic_home_port(const struct rt_pad_context* c, const stru
     }
     return RTSRC_PORTS;
 }
-#else
+
+#ifndef RT_PAD_FORM_GAMECUBE
 /* The Wii Remote choices, at PADRead: the four ports' statuses as the
  * stand-in takes them (rtgcwii_pads, port N as Wii Remote N), with each
  * Classic Controller placed as the GameCube choice places it
@@ -1621,7 +1641,11 @@ static void pad_classic_place(const struct rt_pad_context* c, struct rtgcwii* w,
 
 /* After rtgcwii_pads: a Classic Controller's HOME, - and + as its Wii
  * Remote's own (the GameCube layout has no HOME, and its Start is +), on
- * the number it plays as. */
+ * the number it plays as. HOME only where the HOME Menu by the controller
+ * isn't in: where it is, HOME opens the HOME Menu through its stand-in
+ * (pad_classic_home), as the combo does, so the pointer is on the left
+ * stick, not the stand-in's own (Grant, 5 Dec), and a HOME still held as
+ * that menu closes doesn't open the game's again. */
 #define PAD_WR_PLUS 0x0010u
 #define PAD_WR_MINUS 0x1000u
 #define PAD_WR_HOME 0x8000u
@@ -1635,7 +1659,7 @@ static void pad_classic_extras(const struct rt_pad_context* c, struct rtgcwii* w
         if (!pad_classic_plays(w, chan) || !pad_classic_hidden(c, w, chan) || w->classic.port[chan] == 0) continue;
         if (t - (w->classic.seen[chan] & ~1u) >= PAD_CLASSIC_GRACE_MS * c->ticks_per_ms) continue;
         port = w->classic.port[chan] - 1u;
-        if (hold & RTHOME_CL_HOME) w->hold[port] |= PAD_WR_HOME;
+        if ((hold & RTHOME_CL_HOME) && !c->home_on) w->hold[port] |= PAD_WR_HOME;
         if (hold & RTHOME_CL_MINUS) w->hold[port] |= PAD_WR_MINUS;
         if (hold & RTHOME_CL_PLUS) w->hold[port] |= PAD_WR_PLUS;
     }
@@ -3045,6 +3069,13 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
     gcad_pad usb_pads[GCAD_PORTS];
     uint32_t taken = 0, usb_present;
     const rtpadcal_table* cal = (const rtpadcal_table*)(uintptr_t)c->cal;
+#if defined(RT_PAD_FORM_REMOTE) && !defined(RT_PAD_NO_HOME)
+    /* The ports with the Classic Controllers placed (pad_classic_place), for
+     * the stand-in and for the HOME check's copy of a Classic Controller's
+     * HOME Menu port; placed_on: filled this read. */
+    uint8_t placed[RTSRC_PORTS * RTSRC_PAD_BYTES];
+    int placed_on = 0;
+#endif
     for (i = 0; i < GCAD_PORTS; ++i) {
         uint8_t* own = status + i * PAD_STATUS_BYTES;
         if ((int8_t)own[10] != 0) continue;
@@ -3141,12 +3172,15 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
 #endif
 #if defined(RT_PAD_FORM_REMOTE)
         /* With the Classic Controllers among the ports (pad_classic_place),
-         * then their HOME, - and + (pad_classic_extras). */
+         * then their HOME, - and + (pad_classic_extras), and the HOME Menu
+         * for each that newly pressed HOME (pad_classic_homes), as the
+         * GameCube controller choice does once its ports are filled. */
         if (w->classic_wpad_read != 0 || w->classic_kpad != 0) {
-            uint8_t placed[RTSRC_PORTS * RTSRC_PAD_BYTES];
             pad_classic_place(c, w, status, placed, t);
+            placed_on = 1;
             rtgcwii_pads(w, placed, t);
             pad_classic_extras(c, w, t);
+            pad_classic_homes(c, w, status, t);
         } else {
             rtgcwii_pads(w, status, t);
         }
@@ -3161,7 +3195,7 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
 #endif
     }
 #endif
-#ifdef RT_PAD_FORM_GAMECUBE
+#ifdef RT_PAD_CLASSIC_SOURCE
     {
         /* Start for the HOME Menu's stand-in as its Classic Controller's
          * HOME, and only that (pad_classic_home_port): set for the HOME
@@ -3173,6 +3207,20 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
         const uint32_t start_port =
             c->gcwii ? pad_classic_home_port(c, (const struct rtgcwii*)(uintptr_t)c->gcwii, &home) : RTSRC_PORTS;
         uint8_t* const own = start_port < RTSRC_PORTS ? status + start_port * RTSRC_PAD_BYTES : 0;
+#ifndef RT_PAD_FORM_GAMECUBE
+        /* The Wii Remote choices place their Classic Controllers in a copy
+         * of the ports (pad_classic_place), not the game's status: the HOME
+         * check's copy of the port is the Classic Controller as placed, so
+         * the HOME Menu gets its buttons and its left stick for the pointer,
+         * and the game's own 12 bytes are put back after. */
+        uint8_t game_own[RTSRC_PAD_BYTES];
+        uint32_t at;
+        if (own)
+            for (at = 0; at < RTSRC_PAD_BYTES; ++at) {
+                game_own[at] = own[at];
+                own[at] = placed_on ? placed[start_port * RTSRC_PAD_BYTES + at] : 0u;
+            }
+#endif
         const uint8_t game_hi = own ? own[0] : 0u, game_lo = own ? own[1] : 0u;
         if (own) {
             uint32_t buttons = (((uint32_t)game_hi << 8) | game_lo) & ~RTSRC_START;
@@ -3206,6 +3254,10 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
             own[0] = game_hi;
             own[1] = game_lo;
         }
+#ifndef RT_PAD_FORM_GAMECUBE
+        if (own)
+            for (at = 0; at < RTSRC_PAD_BYTES; ++at) own[at] = game_own[at];
+#endif
         if (gone)
             for (byte = 0; byte < RTSRC_PAD_BYTES; ++byte) gone[byte] = kept[byte];
         /* A Classic Controller whose HOME Menu is up but which plays in no

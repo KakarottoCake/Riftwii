@@ -142,10 +142,11 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
 void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) { rthome_pads_own(h, status, now, 0u, 0u); }
 #endif
 
-#ifdef RT_PAD_FORM_GAMECUBE
+#if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \
+    defined(RT_PAD_FORM_POINTING)
 /* As rthome_pads_own starts the stand-in once the combo has been held, on
- * the channel and port given (kept apart from it so the builds without the
- * GameCube controller choice stay as they were). */
+ * the channel and port given (kept apart from it so the builds that read no
+ * Classic Controllers stay as they were). */
 int rthome_ask(struct rthome* h, uint32_t channel, uint32_t port, const uint8_t* pad, uint32_t stale, uint32_t now) {
     uint32_t i;
     if (channel >= RTHOME_CHANNELS || port >= RTHOME_CHANNELS) return 0;

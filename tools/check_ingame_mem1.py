@@ -67,12 +67,18 @@ CAPS = {
     # within the game's format's size, and a Classic Controller's HOME
     # stand-in no longer hands its hold to another player's combo
     # (CodeRabbit on #670), which left them 160 and 128 bytes under.
-    "padw": 51 * KIB,    # 50,912
-    "padaw": 40 * KIB,   # 38,880; 39,776 on 4 Dec
-    "padsw": 52 * KIB,   # 51,296
-    "padasw": 40 * KIB,  # 39,232
-    "padpt": 52 * KIB,   # 51,200; 52,096 on 4 Dec
-    "padapt": 40 * KIB,  # 39,168
+    # All six raised on 5 Dec (Grant: raise a cap when a change calls for
+    # it, 256 bytes kept spare): a Classic Controller's HOME opens the HOME
+    # Menu through its stand-in, as the combo and the GameCube controller
+    # choice do, so the menu's pointer is on its left stick (the console
+    # showed it on the right stick only, the sideways form's own pointer):
+    # about 1.35 KB each.
+    "padw": 53 * KIB,    # 50,912; 53,408 on 5 Dec
+    "padaw": 41 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec
+    "padsw": 53 * KIB,   # 51,296; 53,792 on 5 Dec
+    "padasw": 41 * KIB,  # 39,232; 41,728 on 5 Dec
+    "padpt": 53 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec
+    "padapt": 41 * KIB,  # 39,168; 41,664 on 5 Dec
     # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
     # reading the Classic Controllers from WPAD (or through KPAD), their Wii Remotes hidden,
     # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
