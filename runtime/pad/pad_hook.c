@@ -81,7 +81,7 @@ int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_
 #endif
 #endif
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status);
+int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for);
 #endif
 #ifdef RT_PAD_FORM_GAMECUBE
 void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status);
@@ -1688,8 +1688,11 @@ static void pad_classic_extras(const struct rt_pad_context* c, struct rtgcwii* w
  * ask for a Classic Controller's format there between this answer and
  * WPAD's copy (CodeRabbit on #670). Only a later device's format the game
  * asked for (which RiftWii never changes) has the original run as it is
- * (returns 0). */
-int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
+ * (returns 0). `sized_for` is the format pad_wread_format took as the call
+ * started: no more than its report's size reaches the game, also when
+ * another thread's format change for this channel completes in between
+ * (CodeRabbit on #680). */
+int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for) {
     uint32_t report[PAD_WPAD_ROOM / 4u];
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     uint8_t* raw = (uint8_t*)report;
@@ -1717,6 +1720,8 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
         raw[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
         bytes = RTGCWII_WPAD_CORE_BYTES;
     } else {
+        const uint32_t room = rtslot_report_bytes(sized_for);
+        if (room != 0 && bytes > room) bytes = room;
         pad_replay_wread(chan, report);
         if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
     }

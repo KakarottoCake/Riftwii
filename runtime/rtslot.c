@@ -478,9 +478,7 @@ uint32_t rtslot_game_bytes(const struct rtslot_wpad* s, uint32_t slot) {
     if (asking > RTSLOT_FORMAT_KNOWN_LAST) asking = game;
     if (game > RTSLOT_FORMAT_KNOWN_LAST) return 0;
     if (asking < game) game = asking;
-    return game < RTSLOT_FORMAT_NUNCHUK    ? RTSLOT_REPORT_CORE
-           : game < RTSLOT_FORMAT_CLASSIC ? RTSLOT_REPORT_NUNCHUK
-                                          : RTSLOT_REPORT_CLASSIC;
+    return rtslot_report_bytes(game);
 }
 
 enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present, int plays,

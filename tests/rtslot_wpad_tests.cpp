@@ -549,6 +549,20 @@ void TestMaybeOurs() {
     EXPECT_TRUE(!ours(s, 0));  // back in a bare one
 }
 
+// Each format's report size as WPADRead copies it, which caps a Classic
+// Controller channel's read at the format taken as the read started
+// (pad_classic_keeps_read; CodeRabbit on #680); none for a later device's.
+void TestReportBytes() {
+    EXPECT_EQ(rtslot_report_bytes(0), (std::uint32_t)RTSLOT_REPORT_CORE);
+    EXPECT_EQ(rtslot_report_bytes(2), (std::uint32_t)RTSLOT_REPORT_CORE);
+    EXPECT_EQ(rtslot_report_bytes(3), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
+    EXPECT_EQ(rtslot_report_bytes(5), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
+    EXPECT_EQ(rtslot_report_bytes(6), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
+    EXPECT_EQ(rtslot_report_bytes(8), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
+    EXPECT_EQ(rtslot_report_bytes(9), 0u);
+    EXPECT_EQ(rtslot_report_bytes(RTSLOT_FORMAT_UNKNOWN), 0u);
+}
+
 }  // namespace
 
 // The game's reads of a channel stopped: a stamp `quiet` old is cleared, so
@@ -596,6 +610,7 @@ int main() {
     TestClassicGone();
     TestOvertakenAsk();
     TestMaybeOurs();
+    TestReportBytes();
     TestGameFormatShown();
     if (g_failures) {
         std::cerr << g_failures << " rtslot_wpad check(s) failed" << std::endl;
