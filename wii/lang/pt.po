@@ -1314,9 +1314,6 @@ msgstr "Os códigos ocupam {1}, mas {2} só reserva espaço para {3}. Desligue a
 msgid "Aspect ratio"
 msgstr "Proporção da tela"
 
-msgid "Rumble"
-msgstr "Vibração"
-
 msgid "Wii Remote speaker"
 msgstr "Alto-falante do Wii Remote"
 
@@ -1350,8 +1347,8 @@ msgstr "Padrão: um pacote ativado pede {1}, então os controles de GameCube jog
 msgid "A code build doesn't use it."
 msgstr "Uma build de código não o usa."
 
-msgid "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only."
-msgstr "Padrão: os controles de GameCube só funcionam nos jogos feitos para eles, a menos que um pacote ativado peça um controle de Wii. As outras opções fazem com que joguem como um. Por enquanto, isto é só para controles de GameCube."
+msgid "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game."
+msgstr "Padrão: os controles de GameCube só funcionam nos jogos feitos para eles. Escolha um controle de Wii para que joguem como um neste jogo."
 
 msgid "Wii Remote + Nunchuk"
 msgstr "Wii Remote + Nunchuk"

@@ -10182,7 +10182,7 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 		// Default, with a pack that asks for a form (riftwii-gc-controllers).
 		return tr("Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.",
 		          {GcFormName(fromPack)});
-	return tr("Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.");
+	return tr("Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.");
 }
 static std::string AspectName(const std::string& v)
 {
@@ -10529,7 +10529,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	add(aspect, {RowRef::What::Aspect});
 	FlowRow rumble;
 	rumble.kind = FlowRow::Kind::Toggle;
-	rumble.label = tr("Rumble");
+	rumble.label = tr("Wii Remote rumble");
 	rumble.on = game.rumble != "off";
 	rumble.value = rumble.on ? tr("On") : tr("Off");
 	add(rumble, {RowRef::What::Rumble});
@@ -10553,7 +10553,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	// "As ..." was cut off beside the arrows).
 	gcControllers.value = gcForm                ? GcFormName(game.gc_controllers)
 	                      : !gcFromPack.empty() ? tr("Default ({1})", {GcFormShortName(gcFromPack)})
-	                                            : tr("Default ({1})", {tr("Game's own")});
+	                                            : tr("Default ({1})", {tr("Off")});
 	add(gcControllers, {RowRef::What::GcControllers});
 	FlowRow regionStrings;
 	regionStrings.kind = FlowRow::Kind::Toggle;
