@@ -1954,7 +1954,7 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         uint32_t hold = 0;
         int32_t err = RTGCWII_NO_ERROR, result;
         int found, hidden;
-        uint32_t game_read;
+        uint32_t game_read, seen;
         msr = interrupts_off();
         t = now();
         hidden = pad_classic_hidden(c, w, chan);
@@ -1970,8 +1970,10 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
 #endif
         /* The game's last KPAD read of this channel before the pad code's
          * own (pad_classic_take stamps each one), after the check above may
-         * have cleared an old one. */
+         * have cleared an old one; and the source's last report of it, which
+         * a probe finding it gone clears. */
         game_read = w->classic_game_kpad[chan];
+        seen = w->classic.seen[chan];
         interrupts_restore(msr);
         if (!hidden) continue;  /* the game reads it itself (pad_classic_take) */
         result = pad_replay_kpad((int32_t)chan, w->classic_kpad_status, 1u, c->kpad_takes_error ? &err : 0);
@@ -1981,8 +1983,11 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
          * sample is newer than this one, which then isn't kept (CodeRabbit
          * on #670). Told by the stamp changing, not by comparing times,
          * which the time base's wrap (about 70 s) would fool once the game
-         * has stopped reading the channel (CodeRabbit CLI). */
-        if (w->classic_game_kpad[chan] != game_read) {
+         * has stopped reading the channel (CodeRabbit CLI). Nor if the
+         * Classic Controller was found gone (or a newer sample came) in the
+         * meantime: this older one would put it back, stale buttons and
+         * all, until the grace ran out again (CodeRabbit on #670). */
+        if (w->classic_game_kpad[chan] != game_read || w->classic.seen[chan] != seen) {
             interrupts_restore(msr);
             continue;
         }
