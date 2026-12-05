@@ -31,11 +31,15 @@
   </tr>
   <tr>
     <td><img src="docs/images/cheats.png" alt="Cheats"><br><p align="center">Cheats, downloaded for you</p></td>
-    <td><img src="docs/images/settings.png" alt="Settings"><br><p align="center">Settings</p></td>
+    <td><img src="docs/images/settings.png" alt="Settings"><br><p align="center">Settings, a section at a time</p></td>
   </tr>
   <tr>
     <td><img src="docs/images/midnight.png" alt="The Midnight theme"><br><p align="center">Themes (Midnight)</p></td>
     <td><img src="docs/images/homemenu.png" alt="HOME Menu"><br><p align="center">A HOME Menu, like the Wii's</p></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/themes.png" alt="Six more themes"><br><p align="center">More themes, downloaded from inside RiftWii</p></td>
+    <td><img src="docs/images/store.png" alt="The Rift Store"><br><p align="center">The Rift Store: homebrew apps in a few presses</p></td>
   </tr>
 </table>
 
@@ -45,13 +49,14 @@
 - **Play from anywhere.** The disc, a USB drive (FAT32, NTFS or formatted as WBFS) or the SD card, as WBFS, ISO or Dolphin's RVZ.
 - **WiiWare and Virtual Console.** The channels on your Wii, and those in an emulated NAND on the SD card, are on Home with the rest, with cheats and video settings. WAD files can be installed into that emulated NAND from Settings.
 - **GameCube games.** GameCube discs as files in their own folders (`sd:/games/<name>/game.iso`, same on a USB drive, or `game.rvz`), with memory cards, controllers and packs.
-- **Big mods work.** Pulsar and CT-CODE packs such as CTGP Revolution 1.02 and other Mario Kart Wii distributions (CTGP Revolution 1.03 does not work yet), plus packs over the network from a PC (RiiFS), and Gecko code builds like Project+ and REX without their launchers.
+- **Big mods work.** Pulsar and CT-CODE packs such as CTGP Revolution (1.03 from the disc or a USB drive, its updates installed by RiftWii) and other Mario Kart Wii distributions, plus packs over the network from a PC (RiiFS), and Gecko code builds like Project+ and REX without their launchers.
 - **Saves kept apart.** Modded saves can live on the SD card, away from your Wii saves, or in the same emulated NAND as USB Loader GX's.
-- **Per game settings.** Cheats (downloaded for you), picture width, deflicker, borders, video mode (480p, PAL 60), game language and cIOS.
+- **Per game settings.** Play time, cheats (downloaded for you), picture width, deflicker, borders, video mode (480p, PAL 60), game language and cIOS.
 - **Online play.** Wiimmfi, WiiLink WFC, AltWFC or your own server.
-- **Feels like a Wii.** Covers, names and game details from GameTDB, several ways to show your games (covers, names, 3D cases on a ring, a carousel, a shelf of boxes, or channels with each game's animated icon and banner), your own order (move games around as on the Wii Menu), themes, optional sounds and music read from your own Wii Menu into memory, favourites, recently played, search, letter jumps (hold B, or L on a GameCube controller, and press Left or Right), genres from GameTDB (hold B or L and press Up or Down), a HOME Menu and seven languages (English, Spanish, Japanese, Portuguese, Italian, French and Korean).
+- **Feels like a Wii.** Covers, names and game details from GameTDB, several ways to show your games (covers, names, 3D cases on a ring, a carousel, a shelf of boxes, or channels with each game's animated icon and banner), your own order (move games around as on the Wii Menu), themes (more to download from inside RiftWii), optional sounds and music read from your own Wii Menu into memory, favourites, recently played, search, letter jumps (hold B, or L on a GameCube controller, and press Left or Right), genres from GameTDB (hold B or L and press Up or Down), a HOME Menu and seven languages (English, Spanish, Japanese, Portuguese, Italian, French and Korean).
 - **Any controller.** Wii Remote, Classic Controller, GameCube controller, the GameCube adapter for Wii U, the Wii U Pro Controller (in games, as a Classic Controller), the Wii U GamePad (in the menu, when RiftWii runs as a Wii VC inject), and USB DS3/DS4 pads through fakemote; in the menu, a USB keyboard, mouse or pen tablet, and the uDraw GameTablet.
 - **A Wii Menu channel**, on a Wii or a Wii U, and **updates** from inside RiftWii, always to the latest release.
+- **The Rift Store.** Homebrew apps and emulators to download and update from Home, without a computer.
 - **Problem reports in one step.** When something goes wrong, RiftWii uploads its logs and shows a QR code to send us; no need to take out your SD card.
 - **Experimental:** burned Wii discs, in the Wii's drive or a USB DVD drive.
 
