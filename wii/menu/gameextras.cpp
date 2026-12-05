@@ -34,6 +34,7 @@ PlayHistory g_history;
 PlayTotals g_totals;
 bool g_totals_loaded = false;
 bool g_totals_blocked = false;  // there, but not read: never written over
+bool g_totals_from_backup = false;  // read from the .bak: kept until a new file is in
 bool g_history_loaded = false;
 constexpr const char* kHomeOrderPath = "sd:/riftwii/order.txt";
 std::vector<std::string> g_home_order;
@@ -113,7 +114,14 @@ const PlayTotals& Totals() {
     if (!g_totals_loaded) {
         g_totals_loaded = true;
         std::string text;
-        if (ReadReplacedFile(kPlayTotalsPath, text)) {
+        const std::string backup_path = std::string(kPlayTotalsPath) + ".bak";
+        struct stat main_info;
+        if (stat(kPlayTotalsPath, &main_info) == 0 && ReadTextFile(kPlayTotalsPath, text)) {
+            g_totals.parse(text);
+        } else if (ReadTextFile(backup_path, text)) {
+            // The saved totals are in the .bak: the next write keeps it
+            // until the new file is in place.
+            g_totals_from_backup = true;
             g_totals.parse(text);
         } else {
             // Absent is a first start; there but unreadable is not: writing a new file would erase every total.
@@ -132,8 +140,9 @@ const PlayTotals& Totals() {
 bool WriteTotals() {
     mkdir("sd:/riftwii", 0777);
     const std::string text = g_totals.serialize();
-    // Totals() may have come from the .bak when the main file was unreadable.
-    return ReplaceKeepingReadableBackup(kPlayTotalsPath, text.data(), text.size());
+    if (!ReplaceKeepingReadableBackup(kPlayTotalsPath, text.data(), text.size(), g_totals_from_backup)) return false;
+    g_totals_from_backup = false;
+    return true;
 }
 void WriteHistory() {
     mkdir("sd:/riftwii", 0777);

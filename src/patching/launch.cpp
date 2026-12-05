@@ -736,7 +736,15 @@ void LaunchModel::restore(const std::string& text) {
 void LaunchModel::keep_one_pick_per_shared_option(const std::vector<std::size_t>& first_line) {
     // Picking a shared option clears the other packs' copies (cycle), but a
     // pack missing from a scan kept its old pick in the file. Restoring both
-    // would play two choices of one option; the earlier, newer record wins.
+    // would play two choices of one option. A pick in a pack that is on
+    // wins over one in a pack that is off (which plays nothing); between
+    // equals, the earlier, newer record.
+    const auto better = [&](const OptionRef& a, const OptionRef& b) {
+        const bool a_on = packages[a.package].enabled;
+        const bool b_on = packages[b.package].enabled;
+        if (a_on != b_on) return a_on;
+        return first_line[a.package] < first_line[b.package];
+    };
     for (std::size_t i = 0; i < packages.size(); ++i) {
         for (std::size_t k = 0; k < packages[i].package.options.size(); ++k) {
             if (packages[i].package.options[k].selected == 0) continue;
@@ -746,7 +754,7 @@ void LaunchModel::keep_one_pick_per_shared_option(const std::vector<std::size_t>
             for (std::size_t g = 0; g < group.size(); ++g) {
                 const OptionRef& r = group[g];
                 if (packages[r.package].package.options[r.option].selected == 0) continue;
-                if (keep == group.size() || first_line[r.package] < first_line[group[keep].package]) keep = g;
+                if (keep == group.size() || better(r, group[keep])) keep = g;
             }
             for (std::size_t g = 0; g < group.size(); ++g) {
                 if (g != keep) packages[group[g].package].package.options[group[g].option].selected = 0;
