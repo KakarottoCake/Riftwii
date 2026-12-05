@@ -272,9 +272,79 @@ CodeHandler choose_code_handler(bool low_veneers) {
     return plain;
 }
 
-// Where install_cheats put the code list (0 before it has), for the run
-// of the handler before the game.
-std::uint32_t g_code_list_at = 0;
+// The codes the handler's run before the game leaves out (see
+// run_codes_before_game), planned by install_cheats: that run comes after
+// the resident's data has gone over this loader's MEM2, its heap
+// included, so it reads and allocates nothing there. The table is the
+// loader's own data, in MEM1: not the code list's room after the list,
+// which a code build's codes use as their own memory (REX's wrote over
+// such a table during the run, and 13 of its codes stayed switched off in
+// the game). Project+'s list has 136 such codes and REX's 188; the entry
+// is small, as the loader's data sits below Home's scan stack, which must
+// still cover 0x81000000 (check_mem1_line.py): the code's line in the
+// list, the goto's length and the code's first word as installed. Its
+// second word stays: a goto never reads it.
+struct LeftOutCode {
+    std::uint16_t line = 0;   // 1 = the first after the header
+    std::uint16_t lines = 0;  // the lines after it, for the goto over them
+    std::uint32_t first = 0;
+};
+constexpr std::size_t kMaxLeftOutCodes = 512;
+std::uint32_t g_left_out_list = 0;
+LeftOutCode g_left_out[kMaxLeftOutCodes];
+std::size_t g_left_out_count = 0;
+
+// Plans the run before the game for the list just installed at `list`
+// (`gct`, after gameconfig.txt's pokes, which may land on it), saying in
+// boot.log what it leaves out.
+void plan_codes_left_out(std::uint32_t list, const std::vector<std::uint8_t>& gct) {
+    g_left_out_list = list;
+    g_left_out_count = 0;
+    if (gct.empty() || debug_off("prerunkeep")) return;
+    const std::size_t room = kMaxLeftOutCodes;
+    KeptOutScan scan;
+    const std::vector<KeptOutCode> found = codes_writing_into(gct, kLoaderStart, kMem1End, &scan);
+    std::size_t changed = 0;  // a line a poke changed since: not what was looked at, so left as it is
+    std::uint32_t first_address = 0;  // where the first code left out writes, for the log
+    for (const KeptOutCode& code : found) {
+        const std::uint32_t at = list + 8 * static_cast<std::uint32_t>(code.line);
+        const std::uint32_t first = *reinterpret_cast<volatile const std::uint32_t*>(at);
+        const std::size_t offset = 8 * code.line;
+        const std::uint32_t scanned = (std::uint32_t(gct[offset]) << 24) | (std::uint32_t(gct[offset + 1]) << 16) |
+                                      (std::uint32_t(gct[offset + 2]) << 8) | gct[offset + 3];
+        if (first != scanned) {
+            ++changed;
+            continue;
+        }
+        if (g_left_out_count == room || code.line > 0xFFFF) break;
+        if (g_left_out_count == 0) first_address = code.address;
+        g_left_out[g_left_out_count++] =
+            LeftOutCode{static_cast<std::uint16_t>(code.line), static_cast<std::uint16_t>(code.lines), first};
+    }
+    if (g_left_out_count != 0) {
+        logf("Codes: %u code(s) left out of the run before the game: they write where RiftWii's loader still runs "
+             "(0x%08x up; the first at 0x%08x); the game gets them from its first frame\n",
+             static_cast<unsigned>(g_left_out_count), static_cast<unsigned>(kLoaderStart),
+             static_cast<unsigned>(first_address));
+    }
+    const std::size_t over = found.size() - changed - g_left_out_count;
+    if (over != 0 || changed != 0) {
+        logf("Codes: %u more write there but run before the game as they are (%u past the %u this run can "
+             "leave out, %u changed by gameconfig.txt)\n",
+             static_cast<unsigned>(over + changed), static_cast<unsigned>(over),
+             static_cast<unsigned>(room), static_cast<unsigned>(changed));
+    }
+    if (scan.unknown != 0) {
+        logf("Codes: %u code(s) write through the game's pointers, a Gecko register or their own instructions, "
+             "so where can't be told before they run; they run before the game as they are\n",
+             static_cast<unsigned>(scan.unknown));
+    }
+    if (!scan.complete) {
+        logf("Codes: the check for writes into the loader stopped at line %u (code type %02X); the codes after it "
+             "run before the game as they are\n",
+             static_cast<unsigned>(scan.stopped_line), static_cast<unsigned>(scan.stopped_type));
+    }
+}
 
 // The Gecko code handler and the cheats' GCT (vendor-gecko/), called at
 // the end of the game's video retrace handler. Leaves the game untouched
@@ -415,7 +485,6 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     if (chosen.debugger && g_extras.wiird_pause) *reinterpret_cast<volatile std::uint32_t*>(kDebuggerPauseFlag) = 1;
     std::memset(reinterpret_cast<void*>(list), 0, list_end - list);
     std::memcpy(reinterpret_cast<void*>(list), gct.data(), gct.size());
-    g_code_list_at = list;
     DCFlushRange(reinterpret_cast<void*>(kCodeHandlerAddress), kCodeListEnd - kCodeHandlerAddress);
     ICInvalidateRange(reinterpret_cast<void*>(kCodeHandlerAddress), kCodeListEnd - kCodeHandlerAddress);
     if (moved) {
@@ -458,6 +527,7 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
         ICInvalidateRange(reinterpret_cast<void*>(p.address & ~31u), 32);
         logf("  poke 0x%08x = 0x%08x\n", static_cast<unsigned>(p.address), static_cast<unsigned>(p.value));
     }
+    plan_codes_left_out(list, g_extras.cheat_gct);
     return true;
 }
 
@@ -504,47 +574,20 @@ bool codes_run_first(bool debugger_handler, bool start_file_pending) {
 // lost its GameCube controllers when they hit code still to run. So for
 // this run only, every code that writes there is switched off by a goto
 // of its own length, and put back before the game starts; the game gets
-// it from its first frame, when the handler runs it again.
+// it from its first frame, when the handler runs it again. The plan is
+// install_cheats' (g_left_out), as nothing in the heap may be read here.
 void run_codes_before_game() {
-    std::vector<KeptOutCode> kept_out;
-    KeptOutScan scan;
-    if (g_code_list_at != 0 && !debug_off("prerunkeep"))
-        kept_out = codes_writing_into(g_extras.cheat_gct, kLoaderStart, kMem1End, &scan);
-    std::uint8_t* const list = reinterpret_cast<std::uint8_t*>(g_code_list_at);
-    // Each switched-off code's first line (two words), to put back.
-    std::vector<std::uint32_t> first_lines;
-    first_lines.reserve(2 * kept_out.size());
-    for (const KeptOutCode& code : kept_out) {
-        volatile std::uint32_t* const line = reinterpret_cast<volatile std::uint32_t*>(list + 8 * code.line);
-        first_lines.push_back(static_cast<std::uint32_t>(line[0]));
-        first_lines.push_back(static_cast<std::uint32_t>(line[1]));
-        line[0] = goto_over(code.lines);
-        line[1] = 0;
+    for (std::size_t i = 0; i < g_left_out_count; ++i) {
+        const std::uint32_t at = g_left_out_list + 8u * g_left_out[i].line;
+        *reinterpret_cast<volatile std::uint32_t*>(at) = goto_over(g_left_out[i].lines);
     }
     reinterpret_cast<void (*)()>(kCodeHandlerEntry)();
     // The codes' own first lines back. The handler reads the list
     // through the data cache, so no flush is needed for it; the one below
     // puts the list in memory with the rest.
-    for (std::size_t i = 0; i < kept_out.size(); ++i) {
-        volatile std::uint32_t* const line = reinterpret_cast<volatile std::uint32_t*>(list + 8 * kept_out[i].line);
-        line[0] = first_lines[2 * i];
-        line[1] = first_lines[2 * i + 1];
-    }
-    if (!kept_out.empty()) {
-        logf("Codes: %u code(s) left out of the run before the game: they write where RiftWii's loader still runs "
-             "(0x%08x up; the first at 0x%08x); the game gets them from its first frame\n",
-             static_cast<unsigned>(kept_out.size()), static_cast<unsigned>(kLoaderStart),
-             static_cast<unsigned>(kept_out.front().address));
-    }
-    if (scan.unknown != 0) {
-        logf("Codes: %u code(s) write through the game's pointers or their own instructions, so where can't be "
-             "told before they run; they ran as they are\n",
-             static_cast<unsigned>(scan.unknown));
-    }
-    if (!scan.complete && g_code_list_at != 0) {
-        logf("Codes: the check for writes into the loader stopped at line %u (code type %02X); the codes after it "
-             "ran as they are\n",
-             static_cast<unsigned>(scan.stopped_line), static_cast<unsigned>(scan.stopped_type));
+    for (std::size_t i = 0; i < g_left_out_count; ++i) {
+        const std::uint32_t at = g_left_out_list + 8u * g_left_out[i].line;
+        *reinterpret_cast<volatile std::uint32_t*>(at) = g_left_out[i].first;
     }
     // Gecko's handler writes without flushing a cache. A code that
     // rewrites the game's instructions stayed in the data cache while the

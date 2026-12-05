@@ -925,13 +925,27 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
     };
     const std::size_t end = gct.size() - 8;
     // The handler's base address, which the writes add to: 0x80000000
-    // until a 42 code sets another or an E0/E2 resets it. A base loaded
-    // from memory, added to, or set under a condition (the handler runs a
-    // 42 only while the condition holds) isn't known from the list.
+    // until a 42 or 46 code sets another or an E0/E2 resets it. Only its
+    // top seven bits count for a write (codehandleronly.s: rlwinm
+    // r12,r6,0,0,6). A base loaded from memory or added to isn't known
+    // from the list.
     std::uint32_t ba = 0x80000000u;
     bool ba_known = true;
     // Conditions still open: an E2 closes its count of them, an E0 all.
     std::size_t open_conditions = 0;
+    // A jump seen (a repeat, return, goto or gosub other than the plain
+    // skip above): past it, the handler may not take the lines in the
+    // order they come, so a base set or reset after it may have been
+    // jumped over and isn't known.
+    bool jumps_seen = false;
+    // A base set the handler may or may not make (a 42 or 46 runs only
+    // while the conditions hold; past a jump anything may be jumped over)
+    // leaves it known only when either way gives the same top bits.
+    const auto set_base = [&](std::uint32_t to, bool maybe_skipped) {
+        if (maybe_skipped) ba_known = ba_known && (ba & 0xFE000000u) == (to & 0xFE000000u);
+        else ba_known = true;
+        ba = to;
+    };
     std::size_t unknown = 0;
     std::size_t at = 8;
     while (at < end) {
@@ -965,8 +979,6 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
             at += (1 + skipped) * 8;
             continue;
         }
-        // The handler keeps only the base's top seven bits for a write
-        // (codehandleronly.s: rlwinm r12,r6,0,0,6).
         const std::uint64_t address = std::uint64_t(ba & 0xFE000000u) + (first & 0x01FFFFFFu);
         // How many bytes this code writes at `address`, when it writes on
         // the base address; 0 when it writes nothing there.
@@ -993,29 +1005,33 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
             // storing the base or pointer (44, 4C), a Gecko register (84)
             // or a copy between addresses the registers hold (8A, 8C).
             writes_elsewhere = true;
-        } else if (type == 0x42 && (first & 0x00111000u) == 0 && open_conditions == 0) {
+        } else if (type == 0x42 && (first & 0x00111000u) == 0) {
             // The base set to the address in the list: no flag to add the
             // base (0x00010000) or a Gecko register (0x00001000) to it, or to
             // add the result to the base (0x00100000).
-            ba = value;
-            ba_known = true;
-        } else if (type == 0x40 || type == 0x42 || type == 0x46) {
-            ba_known = false;  // loaded from memory, added to, under a condition, or the code's own address
+            set_base(value, open_conditions != 0 || jumps_seen);
+        } else if (type == 0x46) {
+            // The base set to an address in the code list itself, which is
+            // in MEM1: 0x80000000 as far as a write goes.
+            set_base(0x80000000u, open_conditions != 0 || jumps_seen);
+        } else if (type == 0x40 || type == 0x42) {
+            ba_known = false;  // loaded from memory, or added to
         } else if (type == 0xE0 || type == 0xE2) {
             // The end of conditions (an E2 ends its last byte's count of
             // them); a nonzero top half resets the base.
             const std::size_t ended = type == 0xE0 ? open_conditions : (first & 0xFFu);
             open_conditions -= std::min(open_conditions, ended);
-            if ((value >> 16) != 0) {
-                ba = value & 0xFFFF0000u;
-                ba_known = true;
-            }
+            // It runs whatever the conditions; past a jump it may have been
+            // jumped over.
+            if ((value >> 16) != 0) set_base(value & 0xFFFF0000u, jumps_seen);
         } else if ((type >= 0x20 && type <= 0x3E) || (type >= 0xA0 && type <= 0xAE) || type == 0xCE) {
             // A condition (on the base or the pointer, the Gecko registers
             // or an address range). With its address's lowest bit set it
             // ends the one before it first.
             if ((first & 1u) != 0 && open_conditions != 0) --open_conditions;
             ++open_conditions;
+        } else if (type >= 0x60 && type <= 0x6E) {
+            jumps_seen = true;
         }
         if (bytes != 0 && !ba_known) writes_elsewhere = true;
         if (writes_elsewhere) {

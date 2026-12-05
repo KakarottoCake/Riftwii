@@ -631,19 +631,36 @@ void test_codes_writing_into() {
     EXPECT_EQ(scan.unknown, 1u);
     EXPECT_EQ(into(gct({0x40000000, 0x80001234, 0xE0000000, 0x80008000, 0x04A00000, 0x00000001})).size(), 1u);
     EXPECT_EQ(scan.unknown, 0u);
-    // A 42 that adds a Gecko register, or one under a condition (the
-    // handler runs it only while the condition holds): unknown. Once an E0
-    // has ended the condition, a 42 sets it again.
+    // A 42 that adds a Gecko register: unknown. One under a condition (the
+    // handler runs it only while the condition holds) is unknown when it
+    // would move the base to other top bits, and changes nothing a write
+    // uses when it wouldn't. Once an E0 has ended the condition, a 42 sets
+    // it again.
     EXPECT_EQ(into(gct({0x42001001, 0x80000000, 0x04A00000, 0x00000001})).size(), 0u);
     EXPECT_EQ(scan.unknown, 1u);
-    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x80000000, 0x04A00000, 0x00000001})).size(), 0u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
     EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x42000000, 0x80100000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    // A 46 points the base into the code list, which is in MEM1.
+    EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x46000010, 0x00000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
     EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0xE0000000, 0x00000000, 0x42000000, 0x80000000, 0x04A00000,
                         0x00000001})).size(), 1u);
     EXPECT_EQ(scan.unknown, 0u);
+    // A goto that may skip a 42 (taken while the condition holds): the
+    // write after it could land at 0x80004000 or in MEM2, so it's unknown.
+    // Its reset by an E0 counts only if the base was already that.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0x04004000, 0xDEADBEEF})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0xE0000000, 0x80008000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_EQ(scan.unknown, 0u);
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x42000000, 0x90000000, 0xE0000000, 0x80008000, 0x04A00000,
+                        0x00000001})).size(), 0u);
+    EXPECT_EQ(scan.unknown, 1u);
     // An E2 ends only its count of conditions: one of two still open.
     EXPECT_EQ(into(gct({0x20001000, 0x00000001, 0x20001004, 0x00000001, 0xE2000001, 0x00000000, 0x42000000,
-                        0x80000000, 0x04A00000, 0x00000001})).size(), 0u);
+                        0x90000000, 0x04A00000, 0x00000001})).size(), 0u);
     EXPECT_EQ(scan.unknown, 1u);
 
     // Writes the list alone can't place: through the pointer, by a C0's
