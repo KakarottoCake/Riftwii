@@ -3279,6 +3279,21 @@ msgstr "ゲームキューブコントローラでWiiのゲームを遊べる"
 msgid "Options > Controllers act as"
 msgstr "オプション > コントローラーの役割"
 
+msgid "RVZ note before a game starts"
+msgstr "ゲーム開始前のRVZの注意"
+
+msgid "Show again"
+msgstr "再び表示する"
+
+msgid "Don't show again turned off the RVZ note before a game starts."
+msgstr "「今後表示しない」で、ゲーム開始前のRVZの注意を非表示にしました。"
+
+msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
+msgstr "RVZゲームの開始前に出る「RVZは実験的」の注意を非表示にしています。「再び表示する」で元に戻ります。特定のゲームに関する警告は表示されたままです。"
+
+msgid "The RVZ note comes before RVZ games again."
+msgstr "RVZゲームの前にRVZの注意が再び表示されます。"
+
 msgid "Channel background"
 msgstr "チャンネルの背景"
 
