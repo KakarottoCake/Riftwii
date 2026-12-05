@@ -1074,6 +1074,7 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
     g_image_cache_seen.insert(path);
     if (const CachedImage* cached = cached_image(path, size, modified)) {
         ++g_image_cache_hits;
+        game.cached_wii = true;
         game.id = cached->id;
         game.title = cached->title;
         game.revision = cached->revision;
@@ -1456,7 +1457,8 @@ bool check_image_game(ImageGame& game, std::string& error) {
             // whose entry is right costs no write to the card.
             read_image_cache();
             const CachedImage* kept = find_cached_image(g_image_cache, opened.path, e.size, e.modified);
-            const bool same = kept != nullptr && kept->id == opened.id && kept->title == opened.title &&
+            const bool same = kept != nullptr && kept->gamecube == opened.gamecube && kept->id == opened.id &&
+                              kept->title == opened.title &&
                               kept->revision == opened.revision && kept->disc_number == opened.disc_number;
             if (!same) {
                 remember_image(opened, e.size, e.modified);
