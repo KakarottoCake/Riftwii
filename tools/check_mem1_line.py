@@ -23,7 +23,7 @@ STACK = "riftwii_home_scan_stack"
 # Moved after the scan stack to give the line room (wii/core/mem1tail.c);
 # before it, any of them would push the scan stack up again.
 AFTER = ("riftwii_usb_check_bounce", "riftwii_usb_disc_bounce", "riftwii_music_stack", "riftwii_covers_stack",
-         "riftwii_boxart_stack")
+         "riftwii_boxart_stack", "riftwii_startup_input_stack")
 
 
 def symbols(path):
