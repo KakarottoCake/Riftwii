@@ -1942,10 +1942,12 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         uint32_t hold = 0;
         int32_t err = RTGCWII_NO_ERROR, result;
         int found, hidden;
+        uint32_t game_read;
         msr = interrupts_off();
-        /* Interrupts off: a read of the game's stamped at or after this
-         * came after it (pad_classic_take). */
         t = now();
+        /* The game's last KPAD read of this channel before the pad code's
+         * own (pad_classic_take stamps each one). */
+        game_read = w->classic_game_kpad[chan];
         hidden = pad_classic_hidden(c, w, chan);
 #ifdef RT_PAD_FORM_GAMECUBE
         /* One playing in a port the game is shown its Wii Remote on (the
@@ -1965,8 +1967,10 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         /* The read runs with interrupts on, so another thread's KPAD read
          * of the game's may have come in meanwhile (pad_classic_take): its
          * sample is newer than this one, which then isn't kept (CodeRabbit
-         * on #670). */
-        if (w->classic_game_kpad[chan] != 0 && (int32_t)(w->classic_game_kpad[chan] - (t | 1u)) >= 0) {
+         * on #670). Told by the stamp changing, not by comparing times,
+         * which the time base's wrap (about 70 s) would fool once the game
+         * has stopped reading the channel (CodeRabbit CLI). */
+        if (w->classic_game_kpad[chan] != game_read) {
             interrupts_restore(msr);
             continue;
         }

@@ -97,13 +97,17 @@ struct rtgcwii {
      * a Wii Remote (pad_classic_place). Unused in the Classic Controller form. */
     struct rtsrc_classic classic;
     /* And the game's WPADSetDataFormat, called for a Classic Controller
-     * reporting in a bare Wii Remote's format (rtslot_reconcile), 0: not
-     * found (the Classic Controller then plays only where the game itself
-     * asks for its data). Loader-filled in that form only. */
+     * reporting in a bare Wii Remote's format (rtslot_reconcile). 0: the
+     * pad code doesn't read Classic Controllers in this game at all
+     * (classic_route found no way to, or a hook it needs didn't go in), and
+     * they stay the game's own (pad_classic_on). Loader-filled in the
+     * GameCube controller and Wii Remote forms; 0 in the Classic Controller
+     * form. */
     uint32_t classic_set_format;
     /* And the game's WPADRead, which the blob reads each Classic Controller
-     * from itself (pad_classic_poll), 0: not found (then from the game's own
-     * KPAD reads). Loader-filled in that form only. */
+     * from itself (pad_classic_poll), 0: not used (then through the game's
+     * KPAD read, classic_kpad, or not at all). Loader-filled as
+     * classic_set_format is. */
     uint32_t classic_wpad_read;
     /* Where WPADRead isn't found: 1 when the pad code reads each Classic
      * Controller the game is shown nothing on through the game's own KPAD
