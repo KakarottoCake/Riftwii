@@ -577,8 +577,8 @@ USB drive: choose another Saves option on its page.
   Wii, for a TV that shows no colour or the wrong colours with NTSC; 480p
   stays NTSC. 240p keeps PAL 60's colours on a console set to PAL, for
   Wii and GameCube games alike (a GameCube game's own Picture lines 240p
-  too), and for a GameCube game also when its own Video mode is PAL 60
-  or PAL 50: an RGB SCART cable shows an NTSC picture red or without
+  too), and for a GameCube game also when you pick PAL 60 or PAL 50
+  instead: an RGB SCART cable shows an NTSC picture red or without
   colour. A European GameCube game at 60 Hz (its Game speed)
   goes out as PAL 60, or NTSC if you pick NTSC; at 50 Hz it stays PAL.
 - **Region video fix** (off unless you turn it on) is for a US or
