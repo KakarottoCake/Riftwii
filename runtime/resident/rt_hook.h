@@ -485,6 +485,7 @@ struct rt_fs_state;
  * title metadata; the runtime answers those from the card. */
 #define RTDLC_MAX_TITLES 16u
 #define RTDLC_MAX_FDS 8u
+#define RTDLC_MAX_ES_FDS 4u   /* /dev/es descriptors remembered at once */
 #define RTDLC_HANDLE_BASE 0x50000000u   /* above any IOS and the file engine's */
 #define RTDLC_TITLE_TYPE 0x00010005u
 #define RTDLC_TMD_SIG_TYPE 0x00010000u    /* RSA-2048, as a disc title's */
@@ -513,19 +514,21 @@ struct rtdlc_file {
     uint32_t in_use;
     uint32_t title;
     uint32_t content;
+    uint32_t size;     /* the content's bytes, as the card's table lists them */
+    uint32_t position; /* where the game's next read starts */
     int32_t fd;        /* the file engine's descriptor for the card file */
 };
 
 /* Lives in rt_fs_state (the fixed part: nothing is served until the
  * loader lists a folder, and the table stays empty until then). */
 struct rtdlc_state {
-    uint32_t known;           /* es_fd is the game's /dev/es descriptor */
-    int32_t es_fd;
+    uint32_t known;           /* how many of es_fds are the game's /dev/es descriptors */
+    int32_t es_fds[RTDLC_MAX_ES_FDS];
     uint32_t titles;
     uint32_t root_len;
     uint32_t requests;        /* ES requests the card answered */
     uint32_t refused;         /* content handles refused (-101) */
-    uint32_t short_reads;     /* content reads that ended before their length */
+    uint32_t short_reads;     /* content reads that ended before their length, the file not ended */
     uint32_t card_opens;      /* content files opened on the card */
     uint32_t learned;         /* /dev/es opens done for the game */
     const struct rtdlc_title* table;  /* loader-filled: the card's titles */
@@ -543,7 +546,7 @@ static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const str
     uint32_t n = 0, i;
     if (d == 0) return;
     d->known = 0;
-    d->es_fd = -1;
+    for (i = 0; i < RTDLC_MAX_ES_FDS; ++i) d->es_fds[i] = -1;
     d->titles = 0;
     d->root_len = 0;
     d->requests = 0;
@@ -556,6 +559,8 @@ static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const str
         d->files[i].in_use = 0;
         d->files[i].title = 0;
         d->files[i].content = 0;
+        d->files[i].size = 0;
+        d->files[i].position = 0;
         d->files[i].fd = -1;
     }
     /* An empty path is the card's root; a longer one (past the engine's
@@ -578,9 +583,11 @@ static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const str
 /* Whether `path` (the game's IOS_Open path) is the /dev/es device. */
 int rtdlc_is_es_device(const char* path);
 
-/* The /dev/es fd the game's open returned, and the game's close of it:
- * the content handles it opened are released with it. */
+/* The /dev/es descriptors the game's opens returned (a game can hold
+ * more than one), and the game's close of one of them: the content
+ * handles are released once it holds none any more. */
 void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd);
+int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd);
 void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd);
 
 /* One ES ioctlv on the game's /dev/es, made as libogc's es.c makes it:

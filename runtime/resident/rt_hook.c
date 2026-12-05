@@ -2403,7 +2403,7 @@ static int rt_on_sync_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_t
         *result = (uint32_t)fd;
         return 1;
     }
-    if (ipc.command == RTFS_CMD_CLOSE && st->dlc.known && ipc.fd == st->dlc.es_fd) {
+    if (ipc.command == RTFS_CMD_CLOSE && rtdlc_es_fd_known(&st->dlc, ipc.fd)) {
         /* A close of /dev/es: done for it through the original, then the
          * fd is forgotten. */
         int32_t r = rt_fs_close_sync(st, ipc.fd);
@@ -2411,7 +2411,7 @@ static int rt_on_sync_fs(struct rt_context* ctx, uint32_t entry_index, uintptr_t
         *result = (uint32_t)r;
         return 1;
     }
-    if (ipc.command == RTFS_CMD_IOCTLV && st->dlc.known && ipc.fd == st->dlc.es_fd) {
+    if (ipc.command == RTFS_CMD_IOCTLV && rtdlc_es_fd_known(&st->dlc, ipc.fd)) {
         /* The content requests of the card's titles (rtdlc_ioctlv). */
         uint32_t r = 0;
         if (rtdlc_ioctlv(ctx, st, ipc.args.ioctlv.request, ipc.args.ioctlv.in_count,
@@ -2936,9 +2936,12 @@ static int32_t rt_dlc_internal(struct rt_context* ctx, struct rt_fs_state* st, u
 static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rtdlc_title* t, uint32_t index,
                        struct rtdlc_file** out_file, uint32_t* slot) {
     struct rtdlc_state* d = &st->dlc;
+    const struct rtdlc_content* entry;
     struct rtdlc_file* file;
     int32_t fd;
     if (!rt_dlc_content_path(d, t, index, d->path)) return 0;
+    entry = rt_dlc_content_of(t, index);
+    if (entry == 0) return 0;
     /* The open's union: its path is the buffer, and its mode the access
      * the file device takes (0 read, 1 write, 2 both), not the engine's
      * mode bit: a pack's open went to IOS with access 1 (write), so its
@@ -2953,6 +2956,8 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     file->in_use = 1;
     file->title = t->title;
     file->content = index;
+    file->size = entry->size;
+    file->position = 0;
     file->fd = fd;
     *out_file = file;
     d->card_opens++;
@@ -3132,9 +3137,21 @@ static int rt_dlc_read_content(struct rt_context* ctx, struct rt_fs_state* st, c
     if (out_count != 1u || out_len == 0) return 0;
     file = rt_dlc_file_of(d, rt_dlc_rd32(fd_in));
     if (file == 0) return 0; /* not one of the card's handles: IOS's */
-    *result = rt_dlc_internal(ctx, st, RTFS_CMD_READ, file->fd, (uint32_t)(uintptr_t)out, out_len, 0, 0);
-    if (*result < 0) d->refused++;
-    else if ((uint32_t)*result < out_len) d->short_reads++;
+    {
+        const int32_t read = rt_dlc_internal(ctx, st, RTFS_CMD_READ, file->fd,
+                                             (uint32_t)(uintptr_t)out, out_len, 0, 0);
+        *result = read;
+        if (read < 0) {
+            d->refused++;
+        } else {
+            file->position += (uint32_t)read;
+            /* The engine fills the whole request unless the file ends
+             * inside it (runtime/rtfat.c stops at the file's size), so a
+             * shorter answer before the end is the engine's failure,
+             * not IOS's way of reading a content. */
+            if ((uint32_t)read < out_len && file->position < file->size) d->short_reads++;
+        }
+    }
     return 1;
 }
 
@@ -3152,8 +3169,15 @@ static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, c
     if (out_count != 0) return 0;
     file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
     if (file == 0) return 0;
-    *result = rt_dlc_internal(ctx, st, RTFS_CMD_SEEK, file->fd, 0, 0, (int32_t)rt_dlc_rd32(where),
-                              rt_dlc_rd32(whence));
+    {
+        const uint32_t origin = rt_dlc_rd32(whence);
+        const int32_t moved = rt_dlc_internal(ctx, st, RTFS_CMD_SEEK, file->fd, 0, 0,
+                                              (int32_t)rt_dlc_rd32(where), origin);
+        *result = moved;
+        /* The seek's answer is the new position; Riivolution's flush
+         * origin answers 0 without moving. */
+        if (moved >= 0 && origin != RTFS_RIIVO_SYNC) file->position = (uint32_t)moved;
+    }
     return 1;
 }
 
@@ -3182,9 +3206,21 @@ int rtdlc_is_es_device(const char* path) {
 
 void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd) {
     if (d == 0 || fd < 0) return;
-    d->known = 1;
-    d->es_fd = fd;
+    if (rtdlc_es_fd_known(d, fd)) return;
+    /* A game opens /dev/es once or twice; past four at once the fifth
+     * one's requests go to IOS, as they did before the first open. */
+    if (d->known >= RTDLC_MAX_ES_FDS) return;
+    d->es_fds[d->known++] = fd;
     d->learned++;
+}
+
+int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd) {
+    uint32_t i;
+    if (d == 0) return 0;
+    for (i = 0; i < d->known; ++i) {
+        if (d->es_fds[i] == fd) return 1;
+    }
+    return 0;
 }
 
 void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd) {
@@ -3192,18 +3228,22 @@ void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t 
     uint32_t i;
     if (st == 0) return;
     d = &st->dlc;
-    /* The game closing /dev/es ends the content handles it opened: they
-     * are released in the file engine too, so a game that opens and
-     * closes /dev/es never runs out of them. */
+    for (i = 0; i < d->known; ++i) {
+        if (d->es_fds[i] != fd) continue;
+        d->es_fds[i] = d->es_fds[d->known - 1u];
+        d->es_fds[--d->known] = -1;
+        break;
+    }
+    /* The content handles belong to the game's use of /dev/es as a
+     * whole, so closing one of two descriptors keeps the other's
+     * reads working; they are released in the file engine once the
+     * game holds none, so it never runs out of them. */
+    if (d->known != 0) return;
     for (i = 0; i < RTDLC_MAX_FDS; ++i) {
         if (!d->files[i].in_use) continue;
         rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, d->files[i].fd, 0, 0, 0, 0);
         d->files[i].in_use = 0;
         d->files[i].fd = -1;
-    }
-    if (d->known && d->es_fd == fd) {
-        d->known = 0;
-        d->es_fd = -1;
     }
 }
 

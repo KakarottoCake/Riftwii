@@ -4802,12 +4802,14 @@ static void TestRestart() {
 
 // ---- the card's downloadable content over /dev/es -------------------------
 
+static std::int32_t g_dlc_next_fd = 5;
 static std::int32_t DlcOpenSync(const char* path, std::uint32_t mode) {
     (void)path;
     (void)mode;
-    return 5;
+    return g_dlc_next_fd++;
 }
-static std::int32_t DlcCloseSync(std::int32_t fd) { return fd == 5 ? 0 : -1; }
+// Both of the /dev/es descriptors this test has the game open close.
+static std::int32_t DlcCloseSync(std::int32_t fd) { return (fd == 5 || fd == 6) ? 0 : -1; }
 
 static void TestDlcEsCard() {
     FsMemory mem(false, false);
@@ -4863,6 +4865,7 @@ static void TestDlcEsCard() {
     ctx.flags = RT_FLAG_FS;
     ctx.fs_state = FsAddr(st);
     g_fs_card = &card;
+    g_dlc_next_fd = 5;
     rt_host_fs_transfer = FsTransfer;
     rt_host_fs_open_sync = DlcOpenSync;
     rt_host_fs_close_sync = DlcCloseSync;
@@ -4876,8 +4879,8 @@ static void TestDlcEsCard() {
     args[1] = 1;
     EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(1), args, &result), 1);
     EXPECT_EQ(static_cast<std::int32_t>(result), 5);
-    EXPECT_TRUE(st->dlc.known);
-    EXPECT_EQ(st->dlc.es_fd, 5);
+    EXPECT_EQ(st->dlc.known, 1u);
+    EXPECT_EQ(st->dlc.es_fds[0], 5);
 
     // ES ioctlvs, made as libogc's es.c makes them: every argument is a
     // vector of its own, and some answers come back in the call's result.
@@ -4886,6 +4889,7 @@ static void TestDlcEsCard() {
     const std::uint32_t vectors = FsAddr(low + 0x1000);
     const std::uint32_t out_at = FsAddr(low + 0x2000);
     struct rtfs_iovec vec[4];
+    std::uintptr_t es_fd_in = 5;
     auto frame = [&](const std::vector<fatimg::Bytes>& ins, std::uint32_t out_len) {
         std::memset(low + 0x2000, 0, 0x400);
         std::size_t i;
@@ -4900,7 +4904,7 @@ static void TestDlcEsCard() {
             vec[ins.size()].len = out_len;
         }
         std::memcpy(low + 0x1000, vec, (ins.size() + (out_len != 0 ? 1 : 0)) * sizeof(vec[0]));
-        args[0] = 5;
+        args[0] = es_fd_in;
         args[2] = static_cast<std::uintptr_t>(ins.size());
         args[3] = out_len != 0 ? 1 : 0;
         args[4] = vectors;
@@ -4970,10 +4974,17 @@ static void TestDlcEsCard() {
     EXPECT_EQ(es(0x0Au, {fd}, 0x400), 23u);
     EXPECT_EQ(low[0x2000], 0x40);
     EXPECT_EQ(low[0x2016], 0x56);
-    EXPECT_EQ(st->dlc.short_reads, 1u);
+    // The file ends there, so the answer is short because of the
+    // file's end, not a short read: the engine fills a request until
+    // then (runtime/rtfat.c stops at the file's size).
+    EXPECT_EQ(st->dlc.short_reads, 0u);
 
     // 0x23: seek to 9. The new position is the call's result.
     EXPECT_EQ(es(0x23u, {fd, {0x00, 0x00, 0x00, 0x09}, {0x00, 0x00, 0x00, 0x00}}, 0), 9u);
+    // The rest of the file, 14 bytes, and again not a short read.
+    EXPECT_EQ(es(0x0Au, {fd}, 0x400), 14u);
+    EXPECT_EQ(low[0x2000], 0x49);
+    EXPECT_EQ(st->dlc.short_reads, 0u);
 
     // 0x0B: close the handle (one in vector, no out one).
     EXPECT_EQ(es(0x0Bu, {fd}, 0), 0u);
@@ -4989,13 +5000,35 @@ static void TestDlcEsCard() {
         args[1] = 0x10u;
         EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
     }
-    EXPECT_EQ(st->dlc.requests, 10u);
+    EXPECT_EQ(st->dlc.requests, 11u);
 
-    // The game closes /dev/es: forgotten.
+    // A game can hold two /dev/es descriptors: the second is
+    // remembered too, and what it asks comes from the card.
+    FsCopyPath(low, "/dev/es");
+    args[0] = FsAddr(low);
+    args[1] = 1;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(1), args, &result), 1);
+    EXPECT_EQ(static_cast<std::int32_t>(result), 6);
+    EXPECT_EQ(st->dlc.known, 2u);
+    es_fd_in = 6;
+    es(0x10u, {title}, 4);
+    EXPECT_EQ(be32(0), 2u);
+    es_fd_in = 5;
+
+    // Closing one of the two keeps the content handles, so a game
+    // that closes one descriptor still reads through the other.
+    EXPECT_EQ(es(0x24u, {title, view, content_index}, 0), RTDLC_HANDLE_BASE);
     args[0] = 5;
     args[1] = 0;
     EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
-    EXPECT_FALSE(st->dlc.known);
+    EXPECT_EQ(st->dlc.known, 1u);
+    EXPECT_TRUE(st->dlc.files[0].in_use);
+
+    // The last one: the fd is forgotten and the handles go with it.
+    args[0] = 6;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(2), args, &result), 1);
+    EXPECT_EQ(st->dlc.known, 0u);
+    EXPECT_FALSE(st->dlc.files[0].in_use);
 
     rt_host_fs_transfer = nullptr;
     rt_host_fs_open_sync = nullptr;
