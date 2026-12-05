@@ -1482,6 +1482,29 @@ const char* whole_mem1_reason(bool code_build, bool clears_mem1_top) {
     return nullptr;
 }
 
+// A code build's launch: its code list and its codes (Project+ and its kind).
+bool launch_is_code_build() { return g_extras.code_list_start != 0 && !g_extras.cheat_gct.empty(); }
+
+// The GameCube controllers' stand-in (Controllers act as) is left out of a
+// code build and of a game that clears MEM1's top (Resident Evil 4,
+// Ghostbusters, 007 Quantum of Solace): its code would sit where the game
+// wipes or needs it. A game that checks its own code (MetaFortress) gets no
+// pad hook at all, so no stand-in either. The same holds for the other way
+// round, Classic Controllers as GameCube controllers (#658), which is
+// named as such. Said in boot.log, so a player who chose a form, or whose
+// pack asks for one, can see why the controllers don't play that way in
+// this game.
+void log_standin_skipped(bool code_build, bool clears_mem1_top, bool gx_protected) {
+    if (!g_extras.gc_standin) return;
+    const char* why = whole_mem1_reason(code_build, clears_mem1_top);
+    if (why == nullptr && gx_protected) why = "the game checks its own code (MetaFortress)";
+    if (why == nullptr) return;
+    logf("%s: off: %s\n",
+         g_extras.gc_standin_gamecube ? "Classic Controllers as GameCube controllers"
+                                      : "GameCube controllers as Wii controllers",
+         why);
+}
+
 // While boot.log is open, on the game as loaded: the adapter's PAD search
 // (false when it turns the adapter off; its USB handle is then let go,
 // so the game's own USB gets it), and Settings > GameCube rumble Off.
@@ -2956,7 +2979,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // console and its fallback crashed. Such a build gets none of them (no
     // crash recorder, GameCube adapter or screenshots), as under USB
     // Loader GX.
-    const bool code_build = g_extras.code_list_start != 0 && !g_extras.cheat_gct.empty();
+    const bool code_build = launch_is_code_build();
     // Picked at Start: a code build started as its own SD loader would
     // start it, with its codes, gameconfig.txt's words and the GameCube
     // adapter when one is plugged in, and none of RiftWii's other extras
@@ -5088,6 +5111,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // above its heap (kLoaderStart, mem::kMem1Ceiling), the decoder's is
     // RiftWii's own, and nothing up to then masks the audio's interrupts.
     if (!effective.preserve_current_ios) LaunchMusicEnd("the game's IOS is loaded next");
+    // Said now, while boot.log is open: a reload closes it below, before
+    // boot_after_unmount gets to the GameCube controllers.
+    log_standin_skipped(launch_is_code_build(), game_clears_mem1_top(probe.header.game_id),
+                        !gx_patch_allowed(probe.header.game_id, GamePatchKind::RuntimeHooks));
     // The pad code's plugin while the card is still RiftWii's: a reload
     // takes the card, and the build a game takes is known only once it is
     // loaded (fetch_pad_build). Not for CTGP-R: it takes no pad code
@@ -5237,6 +5264,11 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
         }
     }
 
+    // Said now, while boot.log is open: with d2x's NAND emulation the card
+    // can stay d2x's after the reloads below, and the log with it. A
+    // channel is never a code build.
+    log_standin_skipped(false, game_clears_mem1_top(files.game_id),
+                        !gx_patch_allowed(files.game_id, GamePatchKind::RuntimeHooks));
     // As for a disc game: the Wii Remotes, the log and the card go before
     // each reload kills their handles; the card comes back after it, for
     // the log, until the jump.
