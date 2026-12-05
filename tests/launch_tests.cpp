@@ -705,6 +705,24 @@ static void test_saves() {
             EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
             set.wii_video = "ntsc";
             EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            // The game's own Picture lines 240p, Video mode left to the
+            // game: the Wii's TV setting too.
+            tv.gc_progressive = "240p";
+            set.video_mode = "game";
+            set.wii_video = "pal60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            // A picked signal still wins over it.
+            tv.video_mode = "ntsc";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            tv.video_mode = "global";
+            tv.gc_progressive = "global";
+            // A European game never gets 240p, so its signal doesn't
+            // follow it: at 60 Hz it stays PAL 60 on a Wii set to NTSC.
+            set.video_mode = "240p";
+            set.wii_video = "ntsc";
+            tv.gc_speed = "60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GLMP01", set) == GcTvSignal::Pal60);
+            tv.gc_speed = "50";
             set.video_mode = "pal60";
             // A European game: PAL 50 at 50 Hz whatever is asked; at 60 Hz,
             // PAL 60, or NTSC when asked.

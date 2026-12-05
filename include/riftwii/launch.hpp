@@ -272,8 +272,9 @@ enum class GcTvSignal { Ntsc, Pal50, Pal60 };
 // Settings > Picture > Video mode (or the game's own, when not "global";
 // "system" is the Wii's own TV setting) for a GameCube game:
 //  - an NTSC or Japanese game goes out as NTSC, or as PAL 60 for "pal60"
-//    and "pal50" (the nearest a 60 Hz game can come to PAL 50). 480p and
-//    240p stay NTSC: they are NTSC pictures.
+//    and "pal50" (the nearest a 60 Hz game can come to PAL 50). 480p stays
+//    NTSC, its own picture. 240p, unless one of those is picked, follows
+//    the Wii's TV setting: PAL 60 on a Wii set to PAL, as a Wii game gets.
 //  - a European game goes out as PAL 50 when it runs at 50 Hz (its Game
 //    speed); at 60 Hz, as PAL 60, or NTSC for "ntsc".
 GcTvSignal gc_tv_signal(const GameSettings& game, const std::string& id, const GcConsoleSettings& console);

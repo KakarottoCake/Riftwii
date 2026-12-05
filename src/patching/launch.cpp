@@ -141,17 +141,19 @@ bool gc_sixty_hz_on(const GameSettings& game, const std::string& id) {
 GcTvSignal gc_tv_signal(const GameSettings& game, const std::string& id, const GcConsoleSettings& console) {
     std::string chosen = game.video_mode == "global" ? console.video_mode : game.video_mode;
     if (chosen == "system") chosen = console.wii_video;
-    // Settings' 240p names no colour signal. As for a Wii game (boot.cpp),
-    // it follows the Wii's own TV setting, so a Wii set to PAL 60 keeps PAL
-    // 60's colours: a tester's RGB cable got NTSC from a US game in 240p.
-    if (chosen == "240p") chosen = console.wii_video;
     if (gc_pal_game(id)) {
         if (!gc_sixty_hz_on(game, id)) return GcTvSignal::Pal50;
         return chosen == "ntsc" ? GcTvSignal::Ntsc : GcTvSignal::Pal60;
     }
-    // 480p is NTSC's own picture. 240p is 60 Hz like 480i, so it keeps
-    // PAL 60's colours when those are asked for (RGB SCART shows NTSC red).
+    // 480p is NTSC's own picture.
     if (gc_progressive_on(game, id, console)) return GcTvSignal::Ntsc;
+    // 240p is 60 Hz like 480i, so it can keep PAL 60's colours (an RGB SCART
+    // cable shows NTSC red or without colour). Unless a signal is picked
+    // (NTSC, PAL 60, PAL 50), it follows the Wii's own TV setting, as a Wii
+    // game's 240p does (boot.cpp): a tester's PAL 60 Wii got NTSC from a US
+    // game in 240p.
+    const bool signal_picked = chosen == "ntsc" || chosen == "pal60" || chosen == "pal50";
+    if (gc_line240_on(game, id, console) && !signal_picked) chosen = console.wii_video;
     const bool wants_pal = chosen == "pal60" || chosen == "pal50";
     return wants_pal ? GcTvSignal::Pal60 : GcTvSignal::Ntsc;
 }
