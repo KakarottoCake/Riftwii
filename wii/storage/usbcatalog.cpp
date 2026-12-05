@@ -960,13 +960,19 @@ bool g_image_cache_read = false;
 bool g_image_cache_changed = false;
 unsigned g_image_cache_hits = 0;  // this scan's images listed from the cache
 
+// Read once per run, at the first image that needs it or at the end of the
+// first scan, so a scan with no image left to look up still forgets the gone
+// ones.
+void read_image_cache() {
+    if (g_image_cache_read) return;
+    g_image_cache_read = true;
+    std::string text;
+    if (ReadTextFile(kImageCachePath, text, kImageCacheMaxBytes) && !parse_image_cache(text, g_image_cache))
+        logf("Scan: %s is not whole, so every image without an ID in its name is opened again\n", kImageCachePath);
+}
+
 const CachedImage* cached_image(const std::string& path, std::uint64_t size, std::uint64_t modified) {
-    if (!g_image_cache_read) {
-        g_image_cache_read = true;
-        std::string text;
-        if (ReadTextFile(kImageCachePath, text, kImageCacheMaxBytes) && !parse_image_cache(text, g_image_cache))
-            logf("Scan: %s is not whole, so every image without an ID in its name is opened again\n", kImageCachePath);
-    }
+    read_image_cache();
     return find_cached_image(g_image_cache, path, size, modified);
 }
 
@@ -1012,6 +1018,7 @@ void write_image_cache() {
 // After a drive's scan: forgets the images of that drive the scan did not
 // see (deleted or moved), then writes the cache if it changed.
 void finish_image_cache(ImageDevice device) {
+    read_image_cache();
     if (g_image_cache_hits > 0)
         logf("%s: %u image(s) without an ID in their name listed from %s, without opening them\n",
              device_name(device), g_image_cache_hits, kImageCachePath);
@@ -1421,8 +1428,16 @@ bool check_image_game(ImageGame& game, std::string& error) {
         const std::string base = opened.path.substr(slash + 1);
         for (const VolumeEntry& e : entries) {
             if (e.name != base) continue;
-            remember_image(opened, e.size, e.modified);
-            write_image_cache();
+            // Written only when the saved entry differs: picking a game
+            // whose entry is right costs no write to the card.
+            read_image_cache();
+            const CachedImage* kept = find_cached_image(g_image_cache, opened.path, e.size, e.modified);
+            const bool same = kept != nullptr && kept->id == opened.id && kept->title == opened.title &&
+                              kept->revision == opened.revision && kept->disc_number == opened.disc_number;
+            if (!same) {
+                remember_image(opened, e.size, e.modified);
+                write_image_cache();
+            }
             break;
         }
     }
