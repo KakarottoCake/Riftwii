@@ -58,8 +58,9 @@ struct DlcOptions {
     bool enabled = false;
     std::string root;                 // the folder's card path, "" for the card's root (no "sd:")
     std::vector<rtdlc_title> titles;  // the card's titles, as the loader found them
-    // Their own TMDs, one after another: each title's records are where the
-    // runtime serves its contents' IDs, types and sizes from.
+    // Their own TMDs and the card's contents' ones, one after another:
+    // each title's TMD is served as the pack ships it, and its card TMD
+    // lists only the contents whose files the folder holds.
     std::vector<std::uint8_t> tmd_bytes;
 };
 

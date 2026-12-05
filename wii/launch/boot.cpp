@@ -4045,16 +4045,21 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             }
             present.push_back({index, file.size});
         }
-        // The TMD's own fields and signature area, then the records of the
-        // contents the folder holds. A pack ships one title's TMD and the
-        // songs it adds, so records without a file are left out: the count
-        // is what the game reads, and it must count what can be played.
+        // The pack's TMD as it ships it: every record and the signature,
+        // which is what the game reads for the title's metadata (0x34/0x35),
+        // as a console serves the installed title's own.
         const std::uint32_t tmd_offset = static_cast<std::uint32_t>(tmds.size());
-        const std::size_t served_at = tmds.size();
+        tmds.insert(tmds.end(), tmd.begin(), tmd.end());
+        // The card's contents' own TMD: the pack's header (the signature is
+        // none of the card's to make) and the records of the files the
+        // folder holds. The game lists and opens the contents from this one
+        // (0x10/0x11/0x24), so its count is what can be played.
+        const std::uint32_t card_offset = static_cast<std::uint32_t>(tmds.size());
+        const std::size_t card_at = tmds.size();
         tmds.insert(tmds.end(), tmd.begin(), tmd.begin() + contents_at);
         // The signature is none of the card's to make, and the records that
         // follow it are not the ones it signed.
-        std::memset(tmds.data() + served_at + 4, 0, header - 4);
+        std::memset(tmds.data() + card_at + 4, 0, header - 4);
         std::uint32_t served = 0;
         for (std::uint32_t i = 0; i < count; ++i) {
             const std::size_t at = contents_at + static_cast<std::size_t>(i) * RTDLC_TMD_CONTENT_BYTES;
@@ -4081,8 +4086,8 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
                     " holds no <NNN>.bin content its title.tmd lists";
             return false;
         }
-        tmds[served_at + count_at] = static_cast<std::uint8_t>(served >> 8);
-        tmds[served_at + count_at + 1] = static_cast<std::uint8_t>(served);
+        tmds[card_at + count_at] = static_cast<std::uint8_t>(served >> 8);
+        tmds[card_at + count_at + 1] = static_cast<std::uint8_t>(served);
         if (served != count) {
             logf("DLC: %s/title.tmd lists %u contents, the folder holds %u of them: those are served\n", dir.c_str(),
                  static_cast<unsigned>(count), static_cast<unsigned>(served));
@@ -4094,8 +4099,10 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         rtdlc_title title{};
         title.title = code;
         title.count = served;
-        title.tmd_size = static_cast<std::uint32_t>(tmds.size() - served_at);
+        title.tmd_size = static_cast<std::uint32_t>(tmd.size());
+        title.card_size = static_cast<std::uint32_t>(tmds.size() - card_at);
         title.tmd_offset = tmd_offset;
+        title.card_offset = card_offset;
         titles.push_back(title);
         // The game names its DLC title with the disc code's first letter
         // lowercased (sZJE for Rock Band 3), so a folder named in capitals
@@ -4119,10 +4126,12 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         logf("DLC: more than %u titles in %s: the rest are not served\n",
              static_cast<unsigned>(RTDLC_MAX_TITLES), base.c_str());
         titles.resize(RTDLC_MAX_TITLES);
+        // Each title's card TMD follows its own, so the last served
+        // title's card TMD ends the block.
         std::size_t end = 0;
         for (const rtdlc_title& title : titles) {
-            const std::size_t title_end = static_cast<std::size_t>(title.tmd_offset) + title.tmd_size;
-            if (title_end > end) end = title_end;
+            const std::size_t card_end = static_cast<std::size_t>(title.card_offset) + title.card_size;
+            if (card_end > end) end = card_end;
         }
         tmds.resize(end);
     }

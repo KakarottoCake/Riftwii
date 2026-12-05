@@ -2004,9 +2004,12 @@ up from the numbers (Rock Band 3's content 223 has the ID 0xE8, and its
 first content's type is 0x0001). Only the records whose `<NNN>.bin` file
 is there are served, so a pack can ship a title's whole TMD and just the
 songs it adds: a full Rock Band 3 title lists 501 contents, and the
-count the game reads is the number of songs the folder holds. A record
-without its file, and a `<NNN>.bin` the TMD does not list, are named in
-`boot.log`. The folder must be on the SD card: a folder that is missing,
+count the game reads is the number of songs the folder holds. The game
+also reads the title's own TMD whole: the folder's `title.tmd` is served
+with its signature and all its records, as a console serves the title it
+has installed, while the songs the game lists and plays are the ones on
+the card. A record without its file, and a `<NNN>.bin` the TMD does not
+list, are named in `boot.log`. The folder must be on the SD card: a folder that is missing,
 holds no plain content, has no `title.tmd` or lies too far into the card
 for the game's paths stops the launch with the reason, and so does one
 whose pack is on a USB drive or a network server, which keep it on the

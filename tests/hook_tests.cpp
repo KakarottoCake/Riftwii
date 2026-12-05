@@ -4875,12 +4875,32 @@ static void TestDlcEsCard() {
         tmd32(at + 12, i == 223 ? 23u : i == 224 ? 9u : 0x1000u);
     }
 
+    // The card's contents' own TMD, as the loader makes it: the pack's
+    // header (its signature zeroed) and the records of the two files.
+    fatimg::Bytes card_tmd(tmd.begin(), tmd.begin() + 0x1E4);
+    std::memset(card_tmd.data() + 4, 0, 0x140);
+    const auto append_record = [&](std::size_t at) {
+        card_tmd.insert(card_tmd.end(), tmd.begin() + at, tmd.begin() + at + 36);
+    };
+    append_record(0x1E4 + 223 * 36);
+    append_record(0x1E4 + 224 * 36);
+    card_tmd[0x1DE] = 0;
+    card_tmd[0x1DF] = 2;
+
+    // What the loader stages: the pack's TMD first, then the card's.
+    fatimg::Bytes staged;
+    staged.insert(staged.end(), tmd.begin(), tmd.end());
+    const std::uint32_t card_offset = static_cast<std::uint32_t>(staged.size());
+    staged.insert(staged.end(), card_tmd.begin(), card_tmd.end());
+
     rtdlc_title table[1];
     std::memset(table, 0, sizeof(table));
     table[0].title = 0x735A4A45u;
-    table[0].count = listed;
+    table[0].count = 2;
     table[0].tmd_size = static_cast<std::uint32_t>(tmd.size());
+    table[0].card_size = static_cast<std::uint32_t>(card_tmd.size());
     table[0].tmd_offset = 0;
+    table[0].card_offset = card_offset;
 
     rt_fs_state* st = mem.st;
     std::uint8_t* low = mem.path;
@@ -4888,7 +4908,7 @@ static void TestDlcEsCard() {
     // The loader refuses a DLC pack whose "file" device is off, so a pack
     // that runs has the card's root served.
     EXPECT_EQ(rtfs_enable_file_device(&st->fs), RTFAT_OK);
-    rtdlc_init(&st->dlc, "/", table, 1, tmd.data());
+    rtdlc_init(&st->dlc, "/", table, 1, staged.data());
     EXPECT_FALSE(st->dlc.known);
 
     rt_context ctx{};
@@ -4958,26 +4978,28 @@ static void TestDlcEsCard() {
     };
     const fatimg::Bytes title = {0x00, 0x01, 0x00, 0x05, 0x73, 0x5A, 0x4A, 0x45};
 
-    // 0x10: the title's contents, as its TMD lists them (one in vector,
-    // one out): a whole collection's 501, past the old 256.
+    // 0x10: the title's contents on the card (one in vector, one out):
+    // the two the folder holds, not the 501 its TMD lists, since a record
+    // without its <NNN>.bin file has no song to play.
     es(0x10u, {title}, 4);
-    EXPECT_EQ(be32(0), listed);
-    // 0x11: the first contents' IDs from the TMD, 0x100 and 0x101 (two in,
-    // one out): not their indices.
+    EXPECT_EQ(be32(0), 2u);
+    // 0x11: their IDs from the TMD, 0x1DF and 0x1E0 (index 223's record
+    // has the content ID 0x100 + 223, not its index), two in, one out.
     es(0x11u, {title, {0x00, 0x00, 0x00, 0x02}}, 8);
-    EXPECT_EQ(be32(0), 0x100u);
-    EXPECT_EQ(be32(4), 0x101u);
+    EXPECT_EQ(be32(0), 0x1DFu);
+    EXPECT_EQ(be32(4), 0x1E0u);
     // 0x12 and 0x13: one view, the title's own.
     es(0x12u, {title}, 4);
     EXPECT_EQ(be32(0), 1u);
     // The view is laid out as libogc's tikview: the title ID at 0x10,
-    // after the view, the ticket's ID and the device type, and the access
-    // mask (0x18) and the masks after it are left zero.
+    // after the view, the ticket's ID and the device type, then the access
+    // mask at 0x18 and the 64-byte content mask at 0x56, both all ones as
+    // the real ticket has them, or the game reads no content through it.
     es(0x13u, {title, {0x00, 0x00, 0x00, 0x01}}, 0xD8u);
     EXPECT_EQ(be32(0x10), 0x00010005u);
     EXPECT_EQ(be32(0x14), 0x735A4A45u);
-    EXPECT_EQ(be16(0x18), 0u);
-    EXPECT_EQ(be32(0x1C), 0u);
+    EXPECT_EQ(be16(0x18), 0xFFFFu);
+    for (std::uint32_t at = 0x56; at < 0x56 + 0x40; ++at) EXPECT_EQ(low[0x2000 + at], 0xFFu);
     // 0x34 and 0x35: the TMD, 501 records and all 0x4858 bytes of it, served
     // as the pack ships it.
     es(0x34u, {title}, 4);
@@ -4999,11 +5021,14 @@ static void TestDlcEsCard() {
     EXPECT_EQ(be16(0x2146), 0x4001u);
     EXPECT_EQ(be32(0x214C), 23u);
 
-    // 0x24: a content the TMD lists whose file the folder lacks (index 222)
-    // is refused with -101, as IOS refuses a content it cannot open.
+    // 0x24: a content the folder lacks (index 222, no 222.bin) is not the
+    // card's to open, so the request goes to IOS as it would without the
+    // pack, which answers it its own way.
     fatimg::Bytes view(0xD8, 0);
-    EXPECT_EQ(static_cast<std::int32_t>(es(0x24u, {title, view, {0x00, 0x00, 0x00, 0xDE}}, 0)), -101);
-    EXPECT_EQ(st->dlc.refused, 1u);
+    frame({title, view, {0x00, 0x00, 0x00, 0xDE}}, 0);
+    args[1] = 0x24u;
+    EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
+    EXPECT_EQ(st->dlc.refused, 0u);
     EXPECT_EQ(st->dlc.card_opens, 0u);
     // 0x24: open content 223 (three in vectors, no out one). The handle is
     // the call's result, the runtime's own.
@@ -5012,7 +5037,7 @@ static void TestDlcEsCard() {
     // The card opens the content its TMD describes and answers the
     // runtime's own handle.
     EXPECT_EQ(st->dlc.card_opens, 1u);
-    EXPECT_EQ(st->dlc.refused, 1u);
+    EXPECT_EQ(st->dlc.refused, 0u);
     EXPECT_EQ(handle, RTDLC_HANDLE_BASE);
     const fatimg::Bytes fd = {0x50, 0x00, 0x00, 0x00};
 
@@ -5047,7 +5072,7 @@ static void TestDlcEsCard() {
         args[1] = 0x10u;
         EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
     }
-    EXPECT_EQ(st->dlc.requests, 12u);
+    EXPECT_EQ(st->dlc.requests, 11u);
 
     // A game can hold two /dev/es descriptors: the second is
     // remembered too, and what it asks comes from the card.
@@ -5059,7 +5084,7 @@ static void TestDlcEsCard() {
     EXPECT_EQ(st->dlc.known, 2u);
     es_fd_in = 6;
     es(0x10u, {title}, 4);
-    EXPECT_EQ(be32(0), listed);
+    EXPECT_EQ(be32(0), 2u);
     es_fd_in = 5;
 
     // Closing one of the two keeps the content handles, so a game

@@ -2842,6 +2842,14 @@ static const uint8_t* rt_dlc_tmd_of(const struct rtdlc_state* d, const struct rt
     return d->tmd + t->tmd_offset;
 }
 
+/* The card's contents' own TMD: the pack's header and one record per file
+ * the folder holds. The game lists and opens the contents from this one, so
+ * a record whose file the folder lacks (no song to play) is not in it. */
+static const uint8_t* rt_dlc_card_of(const struct rtdlc_state* d, const struct rtdlc_title* t) {
+    if (d->tmd == 0 || t->card_size == 0) return 0;
+    return d->tmd + t->card_offset;
+}
+
 /* Its signature area: 0x140 bytes for an RSA-2048 signed TMD, 0x240 for
  * an RSA-4096 one. The loader reads no other. */
 static uint32_t rt_dlc_tmd_header(const struct rtdlc_title* t, const uint8_t* tmd) {
@@ -2859,15 +2867,15 @@ static const uint8_t* rt_dlc_record(const uint8_t* tmd, uint32_t header, uint32_
 }
 
 /* The record of the content the game opens by `index`, or 0 when the
- * title's TMD does not list it. */
+ * card does not hold the content. */
 static const uint8_t* rt_dlc_record_of(const struct rtdlc_state* d, const struct rtdlc_title* t,
                                        uint32_t index) {
-    const uint8_t* tmd = rt_dlc_tmd_of(d, t);
+    const uint8_t* tmd = rt_dlc_card_of(d, t);
     const uint32_t header = rt_dlc_tmd_header(t, tmd);
     uint32_t i;
     if (header == 0) return 0;
     for (i = 0; i < t->count; ++i) {
-        const uint8_t* c = rt_dlc_record(tmd, header, t->tmd_size, i);
+        const uint8_t* c = rt_dlc_record(tmd, header, t->card_size, i);
         if (c == 0) return 0;
         if (rt_dlc_rd16(c + RTDLC_TMD_INDEX_IN) == index) return c;
     }
@@ -3029,11 +3037,11 @@ static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     want = rt_dlc_rd32(num);
     if (want > out_len / 4u) want = out_len / 4u;
     if (want > t->count) want = t->count;
-    tmd = rt_dlc_tmd_of(d, t);
+    tmd = rt_dlc_card_of(d, t);
     header = rt_dlc_tmd_header(t, tmd);
     if (header == 0) return 0;
     for (i = 0; i < want; ++i) {
-        const uint8_t* c = rt_dlc_record(tmd, header, t->tmd_size, i);
+        const uint8_t* c = rt_dlc_record(tmd, header, t->card_size, i);
         if (c == 0) break;
         rt_dlc_wr32(out + i * 4u, rt_dlc_rd32(c));  /* its content ID */
     }
@@ -3055,13 +3063,15 @@ static int rt_dlc_view_count(struct rtdlc_state* d, const struct rtfs_iovec* v, 
     return 1;
 }
 
-/* 0x13: that view. Its title ID is what the open checks read. */
+/* 0x13: that view. Its title ID is what the open checks read, and its
+ * masks are all ones, as the real ticket has them: the title's contents
+ * are the pack's, so every bit of a content set is on. */
 static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint32_t in_count,
                         uint32_t out_count, int32_t* result) {
     const uint8_t* title;
     const uint8_t* num;
     uint8_t* out;
-    uint32_t title_len, num_len, out_len;
+    uint32_t title_len, num_len, out_len, i;
     const struct rtdlc_title* t;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
@@ -3070,6 +3080,9 @@ static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint3
     if (t == 0) return 0;
     rt_zero_bytes(out, RTDLC_VIEW_BYTES);
     rt_dlc_wr64(out + RTDLC_VIEW_TITLE_AT, ((uint64_t)RTDLC_TITLE_TYPE << 32) | (uint64_t)t->title);
+    out[RTDLC_VIEW_ACCESS_AT] = 0xFF;
+    out[RTDLC_VIEW_ACCESS_AT + 1u] = 0xFF;
+    for (i = 0; i < RTDLC_VIEW_CONTENT_BYTES; ++i) out[RTDLC_VIEW_CONTENT_AT + i] = 0xFF;
     *result = 0;
     return 1;
 }

@@ -510,15 +510,27 @@ struct rt_fs_state;
  * it out: the view at 0, the ticket's ID at 4 and the device type at
  * 0xC come first. */
 #define RTDLC_VIEW_TITLE_AT 0x10u
-/* One title of the card (loader-filled): the contents its own TMD lists,
- * from the block the loader stages the TMDs in. `tmd_offset` is where its
- * TMD starts there; the TMD's records say each content's ID, type and
- * size, and the folder's <index>.bin files the bytes. */
+/* Its access mask and the 64-byte content mask after the view's reserved
+ * bytes, as libogc's tikview lays them out (0x18 and 0x56): the pack's
+ * title is the whole of it, as the real ticket has them (0xFFFF and every
+ * bit of a content set). */
+#define RTDLC_VIEW_ACCESS_AT 0x18u
+#define RTDLC_VIEW_CONTENT_AT 0x56u
+#define RTDLC_VIEW_CONTENT_BYTES 0x40u
+/* One title of the card (loader-filled). The pack ships its whole TMD:
+ * every record and the signature, as a console's own title has it, and
+ * that is what the game reads for the title's metadata (0x34/0x35) at
+ * `tmd_offset`. `count` is the contents whose <index>.bin file the
+ * folder holds, and the game lists and opens those (0x10/0x11/0x24) from
+ * a second TMD that holds just their records and the pack's header, at
+ * `card_offset`: a record with no file has no song to play there. */
 struct rtdlc_title {
-    uint32_t title;      /* its title ID's low four bytes, as the folder names them */
-    uint32_t count;      /* the contents the TMD lists */
-    uint32_t tmd_size;   /* its TMD's bytes, as the loader serves them */
-    uint32_t tmd_offset; /* where they start in the state's TMD block */
+    uint32_t title;       /* its title ID's low four bytes, as the folder names them */
+    uint32_t count;       /* the contents on the card: the TMD's records with a file */
+    uint32_t tmd_size;    /* its TMD's bytes, as the pack ships them */
+    uint32_t card_size;   /* the card's contents' TMD: its header and those records */
+    uint32_t tmd_offset;  /* where the pack's TMD starts in the state's TMD block */
+    uint32_t card_offset; /* where the card's contents' one starts there */
 };
 
 /* A content the game has open. */
