@@ -409,12 +409,27 @@ uint32_t rtslot_game_bytes(const struct rtslot_wpad* s, uint32_t slot);
 enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, int empty, int present, int plays,
                                   uint32_t* bytes);
 
-/* In the Wii Remote choices, whether the game's WPADRead on `slot` is left
- * out (the stand-in's report goes there): where it's `hidden`, and where
- * the slot still reports in a Classic Controller's format of RiftWii's (or
- * one not known), Classic Controller there or not, until the game's is
- * back. */
-int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden);
+/* Whether `format` is a Classic Controller's (6 to 8). */
+static inline int rtslot_is_classic(uint32_t format) {
+    return format >= RTSLOT_FORMAT_CLASSIC && format <= RTSLOT_FORMAT_KNOWN_LAST;
+}
+
+/* Whether `slot` (below RTSLOT_SLOTS) reports in a Classic Controller's
+ * format the game didn't have WPAD take for itself: RiftWii's, whoever's
+ * call set it. */
+static inline int rtslot_ours(const struct rtslot_wpad* s, uint32_t slot) {
+    return rtslot_is_classic(s->format[slot]) && s->format[slot] != s->game[slot];
+}
+
+/* Whether `slot` (below RTSLOT_SLOTS) may report in a Classic Controller's
+ * format of RiftWii's: it does, or what it reports in isn't known (the
+ * game's reads stay bounded until it is). The game's reads there go
+ * through RiftWii's buffer (rtslot_game_read), and a format of RiftWii's
+ * goes back to the game's (rtslot_wanted_format). Inline so the runtime's
+ * code stays as small as when it was private to rtslot.c. */
+static inline int rtslot_maybe_ours(const struct rtslot_wpad* s, uint32_t slot) {
+    return rtslot_ours(s, slot) || s->format[slot] == RTSLOT_FORMAT_UNKNOWN;
+}
 
 /* Whether the game has stopped reading a channel: its last read's stamp
  * (`*stamp`, the time with the low bit set, 0: none) is 0, or `quiet` or
