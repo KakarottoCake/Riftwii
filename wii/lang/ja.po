@@ -5061,8 +5061,8 @@ msgstr "SDのゲーム検索がオフなので、USBのゲームキューブ作�
 msgid "Show only GameCube games from SD and USB."
 msgstr "SDとUSBのゲームキューブ作品だけを表示します。"
 
-msgid "Show games from one place or from all your drives."
-msgstr "ゲームを1つの場所から表示するか、全部のドライブから表示するかを選べます。"
+msgid "Show all your games, or only the ones on one drive or on the Wii itself."
+msgstr "すべてのゲームか、1つのドライブやWii本体のゲームだけを表示します。"
 
 msgid "Show the front cover of each game."
 msgstr "ゲームごとにカバーの表を表示します。"

@@ -5061,8 +5061,8 @@ msgstr "SD 게임 찾기가 꺼져 있어 USB의 게임큐브 게임만 표시�
 msgid "Show only GameCube games from SD and USB."
 msgstr "SD와 USB의 게임큐브 게임만 표시해요."
 
-msgid "Show games from one place or from all your drives."
-msgstr "한 곳이나 모든 드라이브의 게임을 표시해요."
+msgid "Show all your games, or only the ones on one drive or on the Wii itself."
+msgstr "모든 게임을 표시하거나, 한 드라이브나 Wii 본체의 게임만 표시해요."
 
 msgid "Show the front cover of each game."
 msgstr "게임마다 앞 표지를 보여 줘요."

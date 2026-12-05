@@ -5061,8 +5061,8 @@ msgstr "Muestra solo juegos de GameCube del USB porque la búsqueda en SD está 
 msgid "Show only GameCube games from SD and USB."
 msgstr "Muestra solo juegos de GameCube de SD y USB."
 
-msgid "Show games from one place or from all your drives."
-msgstr "Muestra juegos de un solo lugar o de todas tus unidades."
+msgid "Show all your games, or only the ones on one drive or on the Wii itself."
+msgstr "Muestra todos tus juegos, o solo los de una unidad o los de la propia Wii."
 
 msgid "Show the front cover of each game."
 msgstr "Muestra la carátula de cada juego."
