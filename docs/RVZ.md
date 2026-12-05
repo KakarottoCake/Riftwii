@@ -79,7 +79,7 @@ issues a request that does nothing (d2x's `ISINSERTED`, or `GETSTATUS` on
 so the read is served from the IPC interrupt like a disc reply. The
 completion then walks the read group by group: one sector of the group
 table when the group's entry is not in the one held, the group's stored
-bytes in requests of at most 64 KiB that never cross a piece of the file,
+bytes in requests of at most 64 KiB (32 KiB on a USB drive) that never cross a piece of the file,
 then Zstandard, the hash exception lists skipped, and the bytes copied or
 unpacked straight into the game's buffer. The last group decoded is kept,
 so the small reads games make in a row cost one decode. On
