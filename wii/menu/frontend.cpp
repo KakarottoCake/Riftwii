@@ -55,16 +55,22 @@ bool FileMayExist(const std::string& path) {
     return stat(path.c_str(), &info) == 0 || errno != ENOENT;
 }
 
-bool ReadChoicesForSave(const std::string& path, std::string& existing) {
+// `from_backup` says the text came from `path.bak`, so the save keeps that
+// copy until its own file is in place (ReplaceKeepingReadableBackup).
+bool ReadChoicesForSave(const std::string& path, std::string& existing, bool& from_backup) {
     // Failed to read is not the same as an absent file: do not discard
     // choices when a card error or the read limit hid the old copy.
+    from_backup = false;
     const bool mainThere = FileMayExist(path);
     if (mainThere && ReadTextFile(path, existing)) return true;
     // The copy kept by the last replace (ReplaceWholeFile) still holds the
     // choices when the main file can't be read.
     const std::string backup = path + ".bak";
     if (FileMayExist(backup)) {
-        if (ReadTextFile(backup, existing)) return true;
+        if (ReadTextFile(backup, existing)) {
+            from_backup = true;
+            return true;
+        }
     } else if (!mainThere) {
         return true;  // the first save: nothing to keep
     }
@@ -95,35 +101,39 @@ void WriteRiivolutionConfig(const FrontendState& state) {
     const std::string path = dir + "/" + riivolution_config_name(state.game_id) + ".xml";
     std::string previous;
     RiivolutionConfig existing;
-    if (!ReadChoicesForSave(path, previous)) {
+    bool from_backup = false;
+    if (!ReadChoicesForSave(path, previous, from_backup)) {
         logf("Riivolution config: kept %s unchanged because RiftWii could not read its choices.\n", path.c_str());
         return;
     }
     if (!previous.empty() && !parse_riivolution_config(previous, existing)) {
-        // An old version 1 file or a damaged one. The last save's copy may
-        // still be good; if not, the file is kept aside as .rejected so its
-        // choices aren't lost, and this game's choices are written fresh
-        // rather than never again.
-        std::string backup_text;
-        RiivolutionConfig from_backup;
-        if (ReadTextFile(path + ".bak", backup_text) && parse_riivolution_config(backup_text, from_backup)) {
-            existing = from_backup;
-        } else {
-            existing = RiivolutionConfig{};
-            const std::string rejected = path + ".rejected";
-            // The text came from the main file, or from the .bak when the
-            // main one is missing.
-            const std::string source = FileMayExist(path) ? path : path + ".bak";
-            if (FileMayExist(source)) {
-                std::remove(rejected.c_str());
-                if (std::rename(source.c_str(), rejected.c_str()) != 0) {
-                    logf("Riivolution config: kept %s unchanged because it could not be moved aside.\n", path.c_str());
-                    return;
-                }
-            }
-            logf("Riivolution config: %s was not a config RiftWii can read, so it was kept as %s and the current "
-                 "choices were written.\n", path.c_str(), rejected.c_str());
+        // An old version 1 file or a damaged one, kept aside as .rejected so
+        // its choices aren't lost; then the last save's copy if it is good,
+        // else this game's choices alone, rather than never writing again.
+        const std::string backup = path + ".bak";
+        const std::string rejected = path + ".rejected";
+        struct stat info {};
+        if (from_backup && stat(path.c_str(), &info) == 0) {
+            // The main file could not be read at all (perhaps a passing card
+            // error) and its .bak is no config either: leave both alone.
+            logf("Riivolution config: kept %s unchanged because neither it nor its .bak could be used.\n", path.c_str());
+            return;
         }
+        const std::string source = from_backup ? backup : path;
+        std::remove(rejected.c_str());
+        if (std::rename(source.c_str(), rejected.c_str()) != 0) {
+            logf("Riivolution config: kept %s unchanged because it could not be moved aside.\n", path.c_str());
+            return;
+        }
+        existing = RiivolutionConfig{};
+        std::string backup_text;
+        const bool backup_good =
+            !from_backup && ReadTextFile(backup, backup_text) && parse_riivolution_config(backup_text, existing);
+        if (!backup_good) existing = RiivolutionConfig{};
+        // The main file is now gone; a good .bak stays until the new file is in.
+        from_backup = backup_good;
+        logf("Riivolution config: %s was not a config RiftWii can read, so it was kept as %s and %s.\n", path.c_str(),
+             rejected.c_str(), backup_good ? "the choices in its .bak were used" : "the current choices were written");
     }
     const std::string text = write_riivolution_config(merge_riivolution_config(state.model, existing));
     if (text.size() > kTextFileCap) {
@@ -132,7 +142,7 @@ void WriteRiivolutionConfig(const FrontendState& state) {
     }
     // Riivolution reads this file too, so it is replaced whole, never left
     // cut short (ReplaceWholeFile).
-    if (!ReplaceKeepingReadableBackup(path, text.data(), text.size())) logf("Riivolution config: cannot write %s\n", path.c_str());
+    if (!ReplaceKeepingReadableBackup(path, text.data(), text.size(), from_backup)) logf("Riivolution config: cannot write %s\n", path.c_str());
 }
 }
 
@@ -557,7 +567,8 @@ bool SaveChoicesTo(const LaunchModel& model, const std::string& path, std::strin
     // readable (ReadReplacedFile). This used to remove the old file before
     // the rename, so a failed rename lost both copies.
     std::string existing;
-    if (!ReadChoicesForSave(path, existing)) {
+    bool from_backup = false;
+    if (!ReadChoicesForSave(path, existing, from_backup)) {
         error = "cannot read the previous choices in " + path;
         return false;
     }
@@ -566,7 +577,7 @@ bool SaveChoicesTo(const LaunchModel& model, const std::string& path, std::strin
         error = "cannot save choices: the new file would be too large";
         return false;
     }
-    if (!ReplaceKeepingReadableBackup(path, text.data(), text.size())) {
+    if (!ReplaceKeepingReadableBackup(path, text.data(), text.size(), from_backup)) {
         error = "cannot write " + path;
         return false;
     }

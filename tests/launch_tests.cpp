@@ -890,6 +890,18 @@ static void test_merged_options() {
     back.restore(without_b);
     expect(back.packages[0].package.options[0].selected == 1 && back.packages[1].package.options[0].selected == 0,
            "a returning pack's old pick of a shared option is dropped for the newer one");
+
+    // The same, but pack a is then turned off: b's pick, in a pack that is
+    // on, is kept rather than leaving the option off.
+    a_only.set_enabled(0, false);
+    const std::string a_off = a_only.save(with_b);
+    riftwii::LaunchModel back_on;
+    back_on.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    back_on.add("b.xml", "sd:/riivolution/b.xml", b, &disc);
+    back_on.restore(a_off);
+    expect(!back_on.packages[0].enabled && back_on.packages[1].enabled, "pack a off, pack b on after the return");
+    expect(back_on.packages[0].package.options[0].selected == 0 && back_on.choice_name(1, 0) == "Star",
+           "a shared pick in a pack that is on wins over one in a pack that is off");
 }
 
 static void test_riivolution_config() {
