@@ -21,6 +21,7 @@ VolumeEntry from_fat(const Fat32Entry& e) {
     v.name = e.name;
     v.is_directory = e.is_directory;
     v.size = e.size;
+    v.modified = static_cast<std::uint64_t>(e.write_date) << 16 | e.write_time;
     return v;
 }
 

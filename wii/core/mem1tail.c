@@ -11,6 +11,9 @@ __attribute__((aligned(32))) unsigned char riftwii_covers_stack[RIFTWII_COVERS_S
 /* The USB check's first sector (mem1tail.h), which needs nothing before
  * main either. */
 __attribute__((aligned(32))) unsigned char riftwii_usb_check_bounce[32 * 1024];
+/* The USB DVD drive's sectors (mem1tail.h): read only once Home lists the
+ * drive, never before main. */
+__attribute__((aligned(32))) unsigned char riftwii_usb_disc_bounce[32 * 1024];
 
 /* The Wii Menu music thread's stack, which must lie after the scan stack
  * (mem1tail.h says why). GCC lays this file's buffers out in the reverse

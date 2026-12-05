@@ -1116,6 +1116,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/history.txt` | Recently played |
 | `sd:/riftwii/order.txt` | Home's own order, one game a line as `drive:ID` (`src/data/homeorder.cpp`) |
 | `sd:/riftwii/homelist.txt` | The games Home found the last time it read the drives, one a line (`src/data/homelist.cpp`). Home shows them at once at the next start and replaces each drive's as that drive is read again; rewritten only when the games changed. Safe to delete |
+| `sd:/riftwii/imagecache.txt` | What the scan read from game images whose name doesn't carry their ID ("Mario Kart.iso"), one a line with the file's size (`src/data/imagecache.cpp`). At the next start an image of the same path and size is listed from it without being opened, as an image named with its ID is; picking it still opens it. Rewritten only when the scan opened a new image. Safe to delete |
 | `sd:/riftwii/case_colors.txt` | The player's own case colors for the Home shelf, one a line as `ID rrggbb`; a full six-character ID is one game, a three to five character ID covers every game it starts (`src/art/casecolour.cpp`) |
 | `sd:/riftwii/titles-<lang>.txt` | GameTDB's game names |
 | `sd:/riftwii/lang/<lang>.po` | A translation that overrides the built-in one |

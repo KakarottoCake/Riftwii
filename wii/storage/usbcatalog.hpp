@@ -44,6 +44,10 @@ struct ImageGame {
     // ID is listed without being opened (a drive can hold hundreds);
     // check_image_game opens it when it is picked.
     bool checked = false;
+    // Listed from sd:/riftwii/imagecache.txt as a Wii image, without being
+    // opened at this scan: the GameCube scan need not open it either. Not
+    // `checked`: picking it still reads its header.
+    bool cached_wii = false;
     // An RVZ image: whether RiftWii plays it (riftwii/rvz.hpp's check_rvz),
     // filled when it is opened. Unsupported ones are listed, and picking
     // one says why it cannot play.
