@@ -718,7 +718,7 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
     g_largest_request = 0;
     g_usb_reads = 0;
     // The file in pieces: groups straddle them, and a request never
-    // crosses one (nor passes 64 sectors).
+    // crosses one (nor passes 128 sectors on the card, 64 on USB).
     const std::vector<rt_rvz_extent> extents = Place(usb ? g_usb : g_card, file, usb ? 4096 : 64, piece, 5);
     // Put a small real table in the last of 32 separate sectors to make
     // the reader walk every allowed extent, including the final slot.
@@ -885,7 +885,7 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
     EXPECT_EQ(st.failures, 0u);
     EXPECT_TRUE(st.groups_loaded > 0);
     EXPECT_EQ(g_usb_reads != 0, usb || mod);  // the groups come from the drive holding the RVZ
-    EXPECT_TRUE(g_largest_request >= 1 && g_largest_request <= std::min(piece, RT_RVZ_REQUEST_SECTORS));
+    EXPECT_TRUE(g_largest_request >= 1 && g_largest_request <= std::min(piece, usb ? RT_RVZ_USB_REQUEST_SECTORS : RT_RVZ_REQUEST_SECTORS));
 
     // Past the partition's data: the drive's refusal, as a layer check expects.
     EXPECT_EQ(RuntimeRead(ctx, size - 0x20, 0x40, out), RT_DI_ERROR);
@@ -1012,6 +1012,7 @@ void TestRuntime() {
         CheckRuntime(name, true, 37);
         CheckRuntime(name, false, 1000);
         CheckRuntime(name, true, 53, true);  // on USB, the card through d2x (the stub's device)
+        CheckRuntime(name, true, 1000, true);  // on USB with pieces over 64 sectors: still capped at 64
     }
     // A mod on top, the RVZ on the card (both SD modes) and on the drive.
     CheckRuntime("zstd-128k-l5.rvz", true, 37, false, true);

@@ -41,7 +41,7 @@ struct LoaderSettings {
     bool wii_menu_music = false;        // System Menu background music; a theme keeps priority
     std::string menu_sounds = "quiet";    // normal, quiet (a soft hover tick), off
     std::string menu_music = "on";        // on, off: music.ogg while the menu is open
-    std::string launch_music = "on";      // on, off: the music plays on under the launch screen, or fades out as the menu closes
+    std::string launch_music = "off";     // on, off: keep playing under the launch screen, or fade out when it appears (default); launch_music_keep in the file
     std::string launch_log = "off";       // on, off: the launch screen prints the launch's log, or shows the game's box (the log appears on a failure or a button)
     std::string page_banner_sound = "off";  // on, off: a game's page plays its banner's sound when opened outside the Channels view
     std::string disc_art = "off";         // on, off: GameTDB's picture of the game's disc under the box on its page
@@ -113,6 +113,9 @@ struct LoaderSettings {
     // A folder holding ';' or a line break cannot be named: saving leaves
     // it out.
     std::vector<std::string> game_folders;
+    // An extra folder of Riivolution XMLs, searched before the usual folders.
+    // Empty keeps the defaults; choices, config files and saves stay on SD.
+    std::string pack_folder;
     std::map<std::string, std::string> other;
 
     void parse(const std::string& text);
@@ -126,8 +129,8 @@ struct LoaderSettings {
 // What "Reset all settings" leaves: every setting back to how RiftWii
 // comes, except what the question promises to keep and what finding the
 // games depends on. Favorites are the player's own picks, not a setting;
-// game_folders say where the games are, and without them Home would
-// empty. Parental controls stay too: a reset from the menu must not be a
+// game_folders and pack_folder say where games and packs are, and without
+// them Home would empty. Parental controls stay too: a reset from the menu must not be a
 // way round them. Unknown keys (`other`) are reset with the rest. Games' own pages,
 // play history, order, profiles and mods live in files of their own that
 // a reset never touches.
@@ -278,6 +281,14 @@ enum class GameFolderAdd {
 // Adds a folder the menu's folder pick chose ("sd:/Wii Games",
 // "usb2:/iso/wii") to game_folders, for that drive only.
 GameFolderAdd add_game_folder(LoaderSettings& settings, const std::string& picked);
+
+// Set an absolute SD/USB pack folder (at most 200 bytes), normalizing its
+// slashes and drive name. Empty resets it. Invalid names leave it unchanged.
+bool set_pack_folder(LoaderSettings& settings, const std::string& picked);
+// The chosen folder first, then the SD defaults and each mounted USB drive's
+// defaults. Names that differ only by case or slashes are listed once.
+std::vector<std::string> pack_folders(const LoaderSettings& settings,
+                                      const std::vector<std::string>& usb_roots = {});
 
 // The video settings a launch uses: the game's own choices, where it has
 // them, over the global defaults. The mode is left for the Wii to turn

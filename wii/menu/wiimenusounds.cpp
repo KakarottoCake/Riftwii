@@ -305,6 +305,21 @@ void PlayMenuSound(MenuSoundEvent event) {
     fallback.Play();
 }
 
+unsigned PlayWiiMenuOpeningSound() {
+    if (!Settings().wii_menu_sounds || GuiSound::otherPercent <= 0) return 0;
+    const Effect& effect = g_effects[static_cast<unsigned>(MenuSoundEvent::Start)];
+    if (!effect.pcm || effect.bytes <= 0) return 0;
+    const s32 voice = ASND_GetFirstUnusedVoice();
+    if (voice < 0) return 0;
+    const int volume = 255 * GuiSound::otherPercent / 100;
+    if (ASND_SetVoice(voice, VOICE_STEREO_16BIT, WiiSoundPlayer::kRate, 0, effect.pcm, effect.bytes, volume, volume,
+                      nullptr) != SND_OK)
+        return 0;
+    // Stereo 16-bit: four bytes a frame.
+    const unsigned frames = static_cast<unsigned>(effect.bytes) / 4;
+    return static_cast<unsigned>(static_cast<u64>(frames) * 1000 / WiiSoundPlayer::kRate);
+}
+
 std::size_t WiiMenuSoundBytes() { return g_resident_bytes + g_music_player.sample_bytes(); }
 
 bool WiiMenuMusicFound() {

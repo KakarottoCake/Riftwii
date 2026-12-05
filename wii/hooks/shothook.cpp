@@ -166,14 +166,18 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     ctx->ioctl_async = ipc.ioctl_async;
     ctx->complete_bt = out.code_base + h.complete_bt;
     ctx->complete_nand = out.code_base + h.complete_nand;
-    ctx->flags = (demo ? RT_SHOT_FLAG_DEMO : 0u) | (direct ? RT_SHOT_FLAG_DIRECT : 0u);
+    // The console's TV setting, not the game's own choice: a Wii U set to
+    // 16:9 stretches every vWii picture across the screen, a 4:3 game's too.
+    const bool wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;
+    ctx->flags = (demo ? RT_SHOT_FLAG_DEMO : 0u) | (direct ? RT_SHOT_FLAG_DIRECT : 0u) |
+                 (wide ? RT_SHOT_FLAG_WIDE : 0u);
     ctx->ticks_per_second = kBusClock / 4u;
     ctx->number = 1;
     out.active = true;
     logf("Screenshots: blob %u bytes at 0x%08x, state%s %u bytes at 0x%08x; IOS_IoctlvAsync 0x%08x, "
-         "PADRead 0x%08x%s\n",
+         "PADRead 0x%08x%s; pictures saved %s\n",
          h.size, out.code_base, direct ? " (direct: no frame copy)" : " and frame", out.state_bytes, out.state_base,
-         out.ioctlv, out.pad_read, demo ? " (demo)" : "");
+         out.ioctlv, out.pad_read, demo ? " (demo)" : "", wide ? "at 16:9 (the console is set to 16:9)" : "at 4:3");
     return true;
 }
 

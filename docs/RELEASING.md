@@ -31,7 +31,7 @@ player:
 
 - A release is published as GitHub's **latest** release, never as a
   pre-release. Every RiftWii's update check reads `/releases/latest`, so
-  every player is offered it (Settings > Check for a new version).
+  every player is offered it (Settings > Online > Check for updates).
 - Older builds still have a Stable/Beta setting. On Beta they take the
   newest release of *all*, pre-releases included. A GitHub pre-release
   would therefore reach those players as an update. That's why a test
@@ -117,7 +117,7 @@ all. When none is left, there is nothing to release yet.
 **`release/notes.md`**, the GitHub release notes. Keep the structure of
 the earlier releases:
 
-1. The intro: `**RiftWii {{VERSION}}.** <one sentence>. Every RiftWii offers this update by itself (Settings > Check for a new version).`
+1. The intro: `**RiftWii {{VERSION}}.** <one sentence>. Every RiftWii offers this update by itself (Settings > Online > Check for updates).`
 2. A screenshot or two: `![What it shows]({{SCREENSHOTS}}2610-500-name.png)`.
 3. `## What changed`: bullets, each starting with a bold phrase of what a
    player notices, then why. Say plainly when a fix couldn't be tested on

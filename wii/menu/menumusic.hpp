@@ -15,14 +15,21 @@
 // Menu sample bank when selected, otherwise a theme's Ogg Vorbis file or
 // an Ogg on the SD card, sd:/riftwii/music.ogg (the player's own) or else
 // sd:/apps/riftwii/music.ogg (the one the release ships), looped while
-// the menu is open and on through a launch's log, until the launch has to
-// give the hardware up. menu_music = off in settings.txt (the Settings row)
-// keeps it quiet.
+// the menu is open. Launch music fades out as the launch screen appears,
+// unless the player chose "Keep playing". menu_music = off in settings.txt
+// (the Settings row) keeps it quiet.
 namespace riftwii::wii {
 
 // Starts it when the setting is on and a file is there. The file is read
 // once, into MEM2, and kept for the menu's life.
 void MenuMusicStart();
+// Starts it `delay_ms` from now instead (MenuMusicService starts it then),
+// so the Wii Menu's opening sound plays first and the music follows as it
+// ends. A start or stop meanwhile cancels the wait.
+void MenuMusicStartAfter(unsigned delay_ms);
+// Drops a start MenuMusicStartAfter is still waiting for (the launch screen
+// fades the music, so music due now would only start to be faded).
+void MenuMusicCancelStart();
 // Called by the GUI while the menu thread is idle; switches a failed NAND
 // stream to the normal Ogg source. Start/stop hold the GUI halted.
 void MenuMusicUpdate();
@@ -43,8 +50,8 @@ bool MenuMusicRetryFailedPick();
 // Banner audio pauses either the Ogg player or the System Menu sample renderer.
 void MenuMusicPause(bool pause);
 // Fades the music out over half a second, then stops it. The launch does
-// this when the player chose "Fade out" for Launch music: the
-// music is gone before the launch screen and stays off.
+// this as the launch frame appears with Launch music on "Fade out" (the
+// default). Call with the GUI halted, as for MenuMusicStop.
 void MenuMusicFadeOut();
 // Whether a selected music source was found (the Settings row's note says so).
 bool MenuMusicFound();

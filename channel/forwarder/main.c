@@ -77,13 +77,122 @@ typedef struct {
     int glow;   // the rift's brightness
     int flash;  // white over everything
     int word;   // the name's opacity
-    int apart;  // how far "Rift" and "Wii" still are from their places, toward the rift
+    int apart;  // 1/256 art pixels still to move each half away from the rift
 } Frame;
+
+enum { kSampleOne = 256 };
+
+typedef struct {
+    u16 first;
+    u16 second;
+    u16 weight;
+} Sample;
+
+static u8 g_backdrop[VI_MAX_WIDTH_PAL * VI_MAX_HEIGHT_PAL * 3];
+static Sample g_rift_columns[kRiftWidth];
+static Sample g_word_columns[kWordWidth];
+static int g_word_apart = -1;
+
+// Align pixel centers so the filter has no bias toward the top or left.
+static int source_position(int pixel, int source_size, int output_size) {
+    return (2 * pixel + 1) * source_size * (kSampleOne / 2) / output_size - kSampleOne / 2;
+}
+
+static Sample clamped_sample(int position, int size) {
+    if (position < 0) return (Sample){0, 0, 0};
+    const int first = position >> 8;
+    if (first >= size - 1) return (Sample){size - 1, size - 1, 0};
+    return (Sample){first, first + 1, position & (kSampleOne - 1)};
+}
+
+static void map_axis(Sample* samples, int source_size, int output_size) {
+    for (int pixel = 0; pixel < output_size; ++pixel) {
+        samples[pixel] = clamped_sample(source_position(pixel, source_size, output_size), source_size);
+    }
+}
+
+static int interpolate(int first, int second, int weight) {
+    return first + (((second - first) * weight + kSampleOne / 2) >> 8);
+}
+
+// Filter vertically at the art's width first, so each result can be reused
+// for all the screen columns that sample it.
+static const u8* filter_row(u8* scratch, const u8* art, int stride, Sample sample) {
+    const u8* first = art + sample.first * stride;
+    if (sample.weight == 0) return first;
+    const u8* second = art + sample.second * stride;
+    for (int offset = 0; offset < stride; ++offset) {
+        scratch[offset] = interpolate(first[offset], second[offset], sample.weight);
+    }
+    return scratch;
+}
+
+// The backdrop never moves. Filter it once at the chosen video size so
+// every animation frame only has to apply its brightness and overlays.
+static void prepare_backdrop(int width, int height) {
+    Sample columns[VI_MAX_WIDTH_PAL];
+    u8 scratch[kBgWidth * 3];
+    map_axis(columns, kBgWidth, width);
+    u8* output = g_backdrop;
+    for (int y = 0; y < height; ++y) {
+        const Sample row = clamped_sample(source_position(y, kBgHeight, height), kBgHeight);
+        const u8* filtered = filter_row(scratch, splash_bg_rgb, kBgWidth * 3, row);
+        for (int x = 0; x < width; ++x) {
+            const Sample column = columns[x];
+            const u8* first = filtered + column.first * 3;
+            const u8* second = filtered + column.second * 3;
+            output[0] = interpolate(first[0], second[0], column.weight);
+            output[1] = interpolate(first[1], second[1], column.weight);
+            output[2] = interpolate(first[2], second[2], column.weight);
+            output += 3;
+        }
+    }
+}
+
+static int word_sample_index(int index, int start, int end) {
+    return index >= start && index < end ? index : kWordWidth;
+}
+
+static void map_word_columns(int width, int apart) {
+    if (apart == g_word_apart) return;
+    g_word_apart = apart;
+    for (int pixel = 0; pixel < width; ++pixel) {
+        const int position = source_position(pixel, kSampleOne, g_squeeze);
+        const bool left = position < kWordSeam * kSampleOne;
+        const int shifted = position + (left ? -apart : apart);
+        const int first = shifted >> 8;
+        const int start = apart && !left ? kWordSeam : 0;
+        const int end = apart && left ? kWordSeam : kWordWidth;
+        // While they move independently, each half treats taps outside
+        // its own range as transparent, not as part of the other half.
+        g_word_columns[pixel] = (Sample){word_sample_index(first, start, end),
+                                        word_sample_index(first + 1, start, end),
+                                        shifted & (kSampleOne - 1)};
+    }
+}
 
 static void blend(int* c, int r, int g, int b, int a) {
     c[0] += (r - c[0]) * a >> 8;
     c[1] += (g - c[1]) * a >> 8;
     c[2] += (b - c[2]) * a >> 8;
+}
+
+static void blend_word(int* color, const u8* row, Sample sample, int opacity) {
+    static const u8 transparent[4] = {0};
+    const u8* first = sample.first == kWordWidth ? transparent : row + sample.first * 4;
+    if (sample.weight == 0) {
+        blend(color, first[0], first[1], first[2], first[3] * opacity >> 8);
+        return;
+    }
+    const u8* second = sample.second == kWordWidth ? transparent : row + sample.second * 4;
+    // Weight each tap by its own alpha so clear texels cannot darken the glow.
+    const int first_alpha = first[3] * (kSampleOne - sample.weight) * opacity >> 8;
+    const int second_alpha = second[3] * sample.weight * opacity >> 8;
+    for (int channel = 0; channel < 3; ++channel) {
+        const int first_delta = (first[channel] - color[channel]) * first_alpha;
+        const int second_delta = (second[channel] - color[channel]) * second_alpha;
+        color[channel] += (first_delta + second_delta) >> 16;
+    }
 }
 
 // The status line under the name: which step of the start the channel is
@@ -100,7 +209,8 @@ static int status_top(void) { return g_mode->xfbHeight - 72; }
 // It is narrowed on a 16:9 TV, as the art is.
 static bool status_covers(int px, int glyph_y, int text_x, int length) {
     if (px < text_x) return false;
-    const int column = (px - text_x) * 256 / g_squeeze;
+    const int offset = px - text_x;
+    const int column = g_squeeze == 192 ? offset * 4 / 3 : offset;
     const int index = column / kGlyphWidth;
     if (index >= length) return false;
     const u8 bits = console_font_8x16[(u8)g_status[index] * kGlyphHeight + glyph_y];
@@ -111,44 +221,51 @@ static bool status_covers(int px, int glyph_y, int text_x, int length) {
 static void render_rows(u32* xfb, const Frame* f, int y_from, int y_to) {
     const int w = g_mode->fbWidth, h = g_mode->xfbHeight;
     const int sq = g_squeeze;
-    const int word_x = (w - kWordWidth * sq / 256) / 2, word_y = (h - kWordHeight) / 2 - 6;
+    const int word_width = (kWordWidth * sq + 255) / 256;
+    const int word_x = (w - kWordWidth * sq / 256) / 2;
+    const int word_y = (h - kWordHeight) / 2 - 6;
     const int seam_x = word_x + kWordSeam * sq / 256;  // where the rift is, on screen
+    const int rift_width = kRiftWidth * sq / 256;
+    const int rift_x = seam_x - rift_width / 2;
     const int cy = h / 2 - 6;
     const int half = kRiftHeight * f->tear / 512;  // the rift's half height now
     const int text_length = g_status ? (int)strlen(g_status) : 0;
     const int text_x = (w - text_length * kGlyphWidth * sq / 256) / 2;
+    u8 rift_scratch[kRiftWidth];
+    if (f->word > 0) map_word_columns(word_width, f->apart);
     for (int y = y_from; y < y_to; ++y) {
         u32* row = xfb + y * (w / 2);
-        const u8* bg_row = splash_bg_rgb + (y * kBgHeight / h) * kBgWidth * 3;
+        const u8* bg = g_backdrop + y * w * 3;
         const int wy = y - word_y;
-        const bool in_word = f->word > 0 && wy >= 0 && wy < kWordHeight;
-        const bool in_rift = half > 0 && y >= cy - half && y < cy + half;
-        const int ry = in_rift ? kRiftHeight / 2 + (y - cy) * (kRiftHeight / 2) / half : 0;
+        const u8* word_row = NULL;
+        if (f->word > 0 && wy >= 0 && wy < kWordHeight) {
+            word_row = splash_word_rgba + wy * kWordWidth * 4;
+        }
+        const int ry = y - (cy - half);
+        const u8* rift_row = NULL;
+        if (f->glow > 0 && ry >= 0 && ry < 2 * half) {
+            const Sample sample = clamped_sample(source_position(ry, kRiftHeight, 2 * half), kRiftHeight);
+            rift_row = filter_row(rift_scratch, splash_rift_a, kRiftWidth, sample);
+        }
         const int glyph_y = y - status_top();
         const bool in_status = text_length > 0 && glyph_y >= 0 && glyph_y < kGlyphHeight;
         for (int x = 0; x < w; x += 2) {
             int c[2][3];
             for (int i = 0; i < 2; ++i) {
                 const int px = x + i;
-                const u8* bg = bg_row + (px * kBgWidth / w) * 3;
                 c[i][0] = bg[0] * f->sky >> 8;
                 c[i][1] = bg[1] * f->sky >> 8;
                 c[i][2] = bg[2] * f->sky >> 8;
-                const int rx = (px - seam_x) * 256 / sq + kRiftWidth / 2;
-                if (in_rift && rx >= 0 && rx < kRiftWidth) {
-                    const int a = splash_rift_a[ry * kRiftWidth + rx] * f->glow >> 8;
-                    blend(c[i], 205, 238, 255, a);
+                bg += 3;
+                const int rx = px - rift_x;
+                if (rift_row && rx >= 0 && rx < rift_width) {
+                    const Sample rift = g_rift_columns[rx];
+                    const int alpha = interpolate(rift_row[rift.first], rift_row[rift.second], rift.weight);
+                    blend(c[i], 205, 238, 255, alpha * f->glow >> 8);
                 }
-                if (in_word) {
-                    // "Rift" is drawn nearer the rift by `apart`, "Wii" too
-                    const int art_x = px < word_x ? -1 : (px - word_x) * 256 / sq;
-                    int wx = art_x;
-                    wx += wx < kWordSeam ? -f->apart : f->apart;
-                    const int side = art_x < kWordSeam;
-                    if (wx >= 0 && wx < kWordWidth && (wx < kWordSeam) == side) {
-                        const u8* p = splash_word_rgba + (wy * kWordWidth + wx) * 4;
-                        blend(c[i], p[0], p[1], p[2], p[3] * f->word >> 8);
-                    }
+                const int wx = px - word_x;
+                if (word_row && wx >= 0 && wx < word_width) {
+                    blend_word(c[i], word_row, g_word_columns[wx], f->word);
                 }
                 // Not quite opaque, so the line stays quieter than the
                 // name; it fades out with the name.
@@ -227,6 +344,8 @@ static void video_init(void) {
     VIDEO_Flush();
     VIDEO_WaitVSync();
     if (g_mode->viTVMode & VI_NON_INTERLACE) VIDEO_WaitVSync();
+    prepare_backdrop(g_mode->fbWidth, g_mode->xfbHeight);
+    map_axis(g_rift_columns, kRiftWidth, kRiftWidth * g_squeeze / 256);
 }
 
 // About a second: the sky comes up, the rift tears open with a flash,
@@ -239,7 +358,7 @@ static void intro(void) {
         f.glow = 256;
         f.flash = t >= 20 && t < 32 ? (32 - t) * 15 : 0;
         f.word = ease_out(t - 20, 18);
-        f.apart = (256 - ease_out(t - 20, 26)) * 60 >> 8;
+        f.apart = (256 - ease_out(t - 20, 26)) * 60;
         draw(&f);
     }
 }

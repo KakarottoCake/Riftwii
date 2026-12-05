@@ -7,6 +7,7 @@
 #include <ogc/cache.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <ctime>
@@ -32,9 +33,9 @@ namespace {
 
 constexpr const char* kDir = "sd:/riftwii/covers3d";
 constexpr std::time_t kRetryAfter = 7 * 24 * 60 * 60;
-// The view draws 13 at most (wii/menu/gui_shelf.cpp, kRingReach each side
-// of the focus): room for those and the next few either way, about 2 MB of
-// MEM2, taken slot by slot as the view first needs them.
+// The view draws 20 at most (wii/menu/gui_shelf.cpp, kRingPlaces) and keeps
+// kRingReach either side of the focus ready (21): room for those and one
+// more, about 2 MB of MEM2, taken slot by slot as the view first needs them.
 constexpr int kSlots = 22;
 // GameTDB's 3D covers are some 60 KB; a larger answer is not one.
 constexpr std::size_t kMaxPng = 1u << 20;
@@ -207,7 +208,22 @@ Slot g_slots[kSlots];
 std::unordered_map<std::string, Slot*> g_index;  // the filled slots by game
 unsigned g_clock = 0;
 u32 g_readFrame = ~0u;           // the frame a picture was last read in
-std::set<std::string> g_absent;  // not on the card (or unreadable)
+std::set<std::string> g_absent;  // not on the card (the player's own: or unreadable)
+// Stored pictures that were there but wouldn't load (no memory for a slot,
+// a read the card refused): tried again a little later.
+// Marking them absent hid a game's 3D cover until RiftWii started again,
+// so the view showed its flat cover for the rest of the session.
+constexpr u32 kReadRetryFrames = 600;      // about ten seconds
+constexpr u32 kReadRetryMaxFrames = 3600;  // about a minute
+struct ReadRetry {
+    u32 after = 0;
+    u32 wait = kReadRetryFrames;
+};
+std::unordered_map<std::string, ReadRetry> g_readRetry;
+// Downloaded pictures found damaged and removed, for Home to ask for again
+// (TakeDamagedCover3d): a file cut short or not one of ours never reads
+// however often it is tried, and its game kept the flat cover for good.
+std::vector<std::string> g_damaged;
 // Mod tiles read (or found absent), by the GameTDB entry they matched then:
 // once matched to another (renamed, GameTDB's list changed), read again.
 std::unordered_map<std::string, std::string> g_tileReadFor;
@@ -215,10 +231,15 @@ std::unordered_map<std::string, std::string> g_tileReadFor;
 // Reads a stored 3D cover into the pool for `key`: the slot drawn longest
 // ago makes room, never one drawn in this frame or the last (still on
 // screen). `path_of` names the file once a slot is free (it may read the
-// card: never while none is); an empty name, or a file missing or
-// unreadable, notes `key` absent. One read a frame.
+// card: never while none is); an empty name or a missing file notes `key`
+// absent. With `could_pass` (a downloaded picture), a file that is there but
+// won't load sets it, so the caller can try again later, and a damaged one
+// is removed so it downloads again. Without it (the player's own, which
+// has its own retry), any file that won't load notes `key` absent too.
+// One read a frame; on the GUI thread (`g_damaged` is read while it is halted).
 template <typename PathOf>
-const u8* LoadIntoSlot(const std::string& key, PathOf path_of) {
+const u8* LoadIntoSlot(const std::string& key, PathOf path_of, bool* could_pass = nullptr) {
+    if (could_pass) *could_pass = false;
     Slot* victim = nullptr;
     for (Slot& s : g_slots) {
         if (!s.id.empty() && s.frame + 1 >= FrameTimer) continue;
@@ -231,18 +252,44 @@ const u8* LoadIntoSlot(const std::string& key, PathOf path_of) {
     const std::string path = path_of();
     FILE* f = path.empty() ? nullptr : std::fopen(path.c_str(), "rb");
     if (!f) {
-        g_absent.insert(key);
+        // Only a file that isn't there is absent; a card that didn't answer is not.
+        const bool missing = path.empty() || errno == ENOENT || errno == ENOTDIR;
+        if (missing || !could_pass) g_absent.insert(key);
+        else *could_pass = true;
         return nullptr;
     }
     if (!victim->data) victim->data = skin::Mem2Alloc(kCover3dPixelBytes);
     std::uint8_t header[kCover3dHeaderSize];
-    const bool ok = victim->data && std::fread(header, 1, sizeof header, f) == sizeof header &&
-                    cover3d_header_valid(header) && std::fread(victim->data, 1, kCover3dPixelBytes, f) == kCover3dPixelBytes;
+    bool ok = false;
+    bool damaged = false;
+    if (victim->data) {
+        const bool header_read = std::fread(header, 1, sizeof header, f) == sizeof header;
+        // A changed header in a later version makes every stored 3D cover
+        // look damaged: all are downloaded again, worth a line in its notes.
+        if (header_read && !cover3d_header_valid(header)) damaged = true;
+        else if (header_read) ok = std::fread(victim->data, 1, kCover3dPixelBytes, f) == kCover3dPixelBytes;
+    }
     std::fclose(f);
+    // A short read is damage only when the file itself is the wrong size;
+    // otherwise the card missed a read, and the file is fine.
+    if (!ok && !damaged && victim->data) {
+        struct stat info {};
+        damaged = stat(path.c_str(), &info) == 0 &&
+                  static_cast<std::size_t>(info.st_size) != kCover3dHeaderSize + kCover3dPixelBytes;
+    }
     if (!ok) {
         victim->id.clear();
         victim->used = 0;
-        g_absent.insert(key);
+        if (could_pass && damaged) {
+            std::remove(path.c_str());
+            g_absent.insert(key);
+            g_damaged.push_back(key);
+            logf("3D covers: the stored 3D cover of %s was damaged; removed, so it downloads again\n", key.c_str());
+        } else if (could_pass) {
+            *could_pass = true;
+        } else {
+            g_absent.insert(key);
+        }
         return nullptr;
     }
     DCFlushRange(victim->data, kCover3dPixelBytes);
@@ -455,12 +502,31 @@ const u8* Cover3dTexture(const std::string& game_id) {
         return found->second->data;
     }
     if (g_readFrame == FrameTimer || g_absent.count(game_id)) return nullptr;
-    return LoadIntoSlot(game_id, [&] {
-        // A tile's picture only when it came from the entry the tile matches now.
-        if (tile) g_tileReadFor[game_id] = match;
-        const bool current = !tile || tile_art_current(ReadTileArtFrom(FromPath(game_id)), match);
-        return current ? StorePath(game_id) : std::string();
-    });
+    const auto waiting = g_readRetry.find(game_id);
+    if (waiting != g_readRetry.end() && static_cast<s32>(FrameTimer - waiting->second.after) < 0) return nullptr;
+    bool could_pass = false;
+    const u8* picture = LoadIntoSlot(
+        game_id,
+        [&] {
+            // A tile's picture only when it came from the entry the tile matches now.
+            if (tile) g_tileReadFor[game_id] = match;
+            const bool current = !tile || tile_art_current(ReadTileArtFrom(FromPath(game_id)), match);
+            return current ? StorePath(game_id) : std::string();
+        },
+        &could_pass);
+    if (picture) {
+        g_readRetry.erase(game_id);
+    } else if (could_pass) {
+        // Each failure in a row waits twice as long, up to a minute, so a
+        // card that keeps refusing costs one small read a minute, not one a frame.
+        ReadRetry& retry = g_readRetry[game_id];
+        if (retry.after != 0) retry.wait = std::min(retry.wait * 2, kReadRetryMaxFrames);
+        retry.after = FrameTimer + retry.wait;
+        if (retry.after == 0) retry.after = 1;
+        logf("3D covers: the stored 3D cover of %s wouldn't load; trying again in %u s\n", game_id.c_str(),
+             static_cast<unsigned>(retry.wait / 60));
+    }
+    return picture;
 }
 
 const u8* TileCover3dTexture(const std::string& cover_name, const std::string& game_id, const u8* front) {
@@ -487,8 +553,16 @@ const u8* TileCover3dTexture(const std::string& cover_name, const std::string& g
     return Cover3dTexture(game_id);
 }
 
+bool TakeDamagedCover3d(std::string& game_id) {
+    if (g_damaged.empty()) return false;
+    game_id = g_damaged.back();
+    g_damaged.pop_back();
+    return true;
+}
+
 void ForgetCover3d(const std::string& game_id) {
     g_absent.erase(game_id);
+    g_readRetry.erase(game_id);
     g_absent.erase(OwnKey(game_id));
     g_ownRetry.erase(OwnKey(game_id));
     g_ownFound.erase(OwnKey(game_id));
@@ -508,6 +582,7 @@ void ForgetCover3d(const std::string& game_id) {
 
 void ForgetAllCovers3d() {
     g_absent.clear();
+    g_readRetry.clear();
     g_ownRetry.clear();
     g_ownFound.clear();
     g_tileReadFor.clear();

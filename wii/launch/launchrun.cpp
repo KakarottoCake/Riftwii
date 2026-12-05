@@ -5,6 +5,7 @@
 #include "d2xsave.hpp"
 #include "d2xsd.hpp"
 #include "progress.hpp"
+#include "playtimemark.hpp"
 #include "riftwii/ctgpconfig.hpp"
 #include "riftwii/textlines.hpp"
 #include "riftwii/wfstitle.hpp"
@@ -17,12 +18,15 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 
 #include "boot.hpp"
 #include "padhook.hpp"
 #include "channel.hpp"
 #include "ctgpr.hpp"
+#include "ctgpupdatenet.hpp"
 #include "di.hpp"
 #include "frontend.hpp"
 #include "gameextras.hpp"
@@ -113,13 +117,31 @@ std::string basename_of(const std::string& disc_path) {
 // card. Returns false, with `error` set, when a virtual disc's changed file
 // cannot be written: the channel would then run its own IOS exploit, which
 // can hang under d2x.
-bool SetCtgpDefaults(const std::string& app, bool virtual_disc, std::string& error) {
+bool SetCtgpDefaults(const std::string& given_app, bool virtual_disc, std::string& error) {
     const std::string folder = "sd:/apps/ctgpr/";
+    // Compared as the card resolves it: "sd:/apps/ctgpr/./boot.dol" or a
+    // doubled slash is still the channel, and must not skip the check of
+    // an interrupted update below.
+    const std::string app = ctgp_canonical_app_path(given_app);
     if (app.size() <= folder.size() || strncasecmp(app.c_str(), folder.c_str(), folder.size()) != 0 ||
         app.find('/', folder.size()) != std::string::npos)
         return true;
     struct stat st;
-    if (stat("sd:/ctgpr", &st) != 0 || !S_ISDIR(st.st_mode)) return true;
+    errno = 0;
+    if (stat("sd:/ctgpr", &st) != 0) {
+        // No CTGP-R folder: nothing to set up or recover. A card that can't
+        // say is not "no folder": the channel must not start on a pack an
+        // interrupted update may have left half-written.
+        if (errno == ENOENT || errno == ENOTDIR) return true;
+        logf("CTGP-R: the SD card could not say whether sd:/ctgpr is there (%s), so CTGP-R was not started\n",
+             strerror(errno));
+        error = tr("the SD card could not be read; try again");
+        return false;
+    }
+    if (!S_ISDIR(st.st_mode)) return true;
+    // An update RiftWii was installing was cut off and could not be undone:
+    // CTGP-R must not start on a half-written blob.bin.
+    if (!CtgpPackReady(error)) return false;
     const char* path = "sd:/ctgpr/config.ini";
     // No file yet: the defaults go into an empty one.
     std::string text;
@@ -306,23 +328,34 @@ bool Session::ensure_probe(std::string& error) {
             const int base = d2x_base(used_slot);
             std::string why;
             const D2xNandScope scope = own_saves_whole ? D2xNandScope::WholeNand : D2xNandScope::GamePaths;
-            if (!own_saves_on_usb && source.game.device == ImageDevice::Sd && base != 56 && base != 57)
+            const bool sd_game_wrong_base =
+                !own_saves_on_usb && source.game.device == ImageDevice::Sd && base != 56 && base != 57;
+            if (sd_game_wrong_base) {
                 logf("Saves: RiftWii's own save code, not d2x's NAND emulation (a game on the SD card with d2x "
                      "base %d; d2x keeps both on one card on base 56 or 57)\n", base);
-            else if (!(d2x_saves = enable_d2x_saves(own_saves_dir, why, scope, nullptr, nullptr,
-                                                    own_saves_usb_partition))) {
-                if (own_saves_on_usb) {
-                    error = "Saves: " + why;
-                    return false;
+            } else {
+                // The play log's place for the next start (#642), noted while the
+                // card is still RiftWii's. Only whole-NAND emulation redirects the
+                // Wii Menu's play_rec.dat; with game paths only, the record stays
+                // on the Wii's own NAND, so the note says so.
+                PlayTimeLaunchNand(scope == D2xNandScope::WholeNand ? own_saves_dir : std::string());
+                d2x_saves = enable_d2x_saves(own_saves_dir, why, scope, nullptr, nullptr, own_saves_usb_partition);
+                if (!d2x_saves) {
+                    // Emulation did not come on: the game writes to the Wii's own NAND.
+                    if (!own_saves_on_usb && !sd_held_by_d2x_fat()) PlayTimeLaunchNand("");
+                    if (own_saves_on_usb) {
+                        error = "Saves: " + why;
+                        return false;
+                    }
+                    // d2x's FAT module would not let go of the card: RiftWii's
+                    // own save code could not reach it, so the launch stops
+                    // here (the session gives the card back if it can).
+                    if (sd_held_by_d2x_fat()) {
+                        error = "Saves: " + why;
+                        return false;
+                    }
+                    logf("Saves: RiftWii's own save code, not d2x's NAND emulation (%s)\n", why.c_str());
                 }
-                // d2x's FAT module would not let go of the card: RiftWii's
-                // own save code could not reach it, so the launch stops
-                // here (the session gives the card back if it can).
-                if (sd_held_by_d2x_fat()) {
-                    error = "Saves: " + why;
-                    return false;
-                }
-                logf("Saves: RiftWii's own save code, not d2x's NAND emulation (%s)\n", why.c_str());
             }
         }
         open_usb_for_packs();

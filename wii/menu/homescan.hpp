@@ -24,6 +24,7 @@ namespace riftwii::wii {
 
 struct DriveScanPart {
     bool ok = false;       // the drive was read
+    bool library_deferred = false;  // the pack snapshot is ready, but the USB library is not
     std::string error;     // why not, when it was not
     ImageCatalog catalog;
     EmulatorCatalog emulators;
@@ -45,6 +46,9 @@ void RequestDriveScan();
 // otherwise returns at once. Called from Home's loop and scan waits, on
 // the menu thread only, so the GUI keeps answering while a job finishes.
 void StartDriveScan();
+// Finish mounting and checking all pack sources, but defer the rest of the
+// library listing. Menu thread only, after taking the SD part.
+void PrioritizeDriveScanForPlay();
 // What the scan is doing now, for Home's status line.
 std::string DriveScanStatus();
 // The SD card's part, then the USB drive's, each once, when it is done.
@@ -57,8 +61,8 @@ bool DriveScanDone();
 // also true before the first one starts).
 bool DriveScanFinished();
 // Starts a pending request, waiting for the background job if needed,
-// then blocks until the scan thread has finished. Menu thread only. A scan
-// is never cut short: one stopped half way would leave a drive mounted half way.
+// then blocks until the scan thread has finished. Menu thread only. Only
+// library listing can be deferred; mounts and writes finish before joining.
 void WaitDriveScan();
 
 }  // namespace riftwii::wii

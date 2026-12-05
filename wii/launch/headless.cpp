@@ -7,6 +7,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <strings.h>
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gcexecpacks.hpp"
@@ -21,9 +22,13 @@
 #include "gclaunch.hpp"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
+#include "playtimemark.hpp"
+#include "riftwii/playtime.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
 #include "menuios.hpp"
+#include "netpacks.hpp"
+#include "riftwii/imagevolume.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -141,7 +146,7 @@ bool apply_choices(const HeadlessLaunch& h, FrontendState& state, std::string& e
                 }
             }
             if (!found) {
-                error = xml + " was not found (packs go in sd:/riivolution)";
+                error = xml + " was not found in the pack folders; choose a folder in Settings > Drives";
                 return false;
             }
         }
@@ -229,6 +234,13 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
     HeadlessLaunch h;
     if (!parse_headless_launch(args, h, error)) return false;
     const bool continuation = request_source == HeadlessSource::Continuation;
+    bool needs_usb_packs = is_usb_path(Settings().pack_folder);
+    for (const std::string& xml : h.xmls) needs_usb_packs = needs_usb_packs || is_usb_path(xml);
+    if (needs_usb_packs && !usb_volume_ready()) {
+        ImageCatalog catalog;
+        std::string why;
+        if (!ready_usb_drive(catalog, why)) logf("The USB pack folder could not be read: %s\n", why.c_str());
+    }
     // A GameCube game on the SD card goes to RiftWii's own loader. So does
     // one on the USB drive switching to another program on its disc
     // (exec.txt, which names the image's usb: path): the drive is mounted
@@ -270,9 +282,37 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
                  static_cast<unsigned>(h.gc_tgc));
         }
         std::vector<PackageChoices> packs;
+        bool limited = false;
+        const auto available = h.xmls.empty() ? std::vector<PackFile>() : ListPackFiles(256, limited);
         for (const std::string& x : h.xmls) {
             PackageChoices p;
-            p.xml_sd_path = x.find_first_of(":/") == std::string::npos ? "sd:/riivolution/" + x : x;
+            p.xml_sd_path = x;
+            if (x.find_first_of(":/") == std::string::npos) {
+                p.xml_sd_path.clear();
+                // A bare name meant sd:/riivolution before a pack folder
+                // could be chosen, and still does: a launch file saved then
+                // (or a Reset of a pack from there) keeps its pack, even if
+                // the chosen folder has one of the same name. Elsewhere only
+                // when sd:/riivolution has none.
+                const std::string usual = std::string(kPackageDir) + "/" + x;
+                for (const PackFile& pack : available) {
+                    if (strcasecmp(pack.path.c_str(), usual.c_str()) == 0) {
+                        p.xml_sd_path = pack.path;
+                        break;
+                    }
+                }
+                for (const PackFile& pack : available) {
+                    if (!p.xml_sd_path.empty()) break;
+                    if (same_pack(pack.path, x)) {
+                        p.xml_sd_path = pack.path;
+                        break;
+                    }
+                }
+                if (p.xml_sd_path.empty()) {
+                    error = x + " was not found in the pack folders";
+                    return false;
+                }
+            }
             packs.push_back(p);
         }
         // A switch to another program keeps the packs the game started
@@ -330,8 +370,31 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
     }
     if (!CheckCodeBuilds(state, error)) return false;
     PrepareLaunchExtras(state, &h);
-    // Not for the same play started again by its own Reset.
-    if (!h.reset) {
+    // The previous launch's play time first: RecordPlay replaces its note, so a
+    // run of headless launches would otherwise never collect the sessions between (#642).
+    // A Reset continuation collects too, and before boot_game replaces play_rec.dat with a
+    // record stamped at this launch; it re-arms the note without RecordPlay (no new play).
+    // The re-armed note keeps the original note's key (a mod tile's key, not
+    // only the game's ID) and its emulated NAND, but only for a Reset
+    // continuation of that same game: an outside request naming another game
+    // with reset=1 gets its own key, or its session would be judged another
+    // game's and lost. With the Message Board off nothing rewrites
+    // play_rec.dat, so nothing is counted, as at any launch.
+    std::string reset_key = state.game_id, reset_nand;
+    if (h.reset && continuation) {
+        std::string note_text;
+        PlayMarker note;
+        if (ReadTextFile(kPlayMarkerPath, note_text, 512) && parse_play_marker(note_text, note) &&
+            !note.key.empty() && tile_game_id(note.key) == state.game_id) {
+            reset_key = note.key;
+            reset_nand = note.emu_nand;
+        }
+    }
+    CollectPlayTime();
+    if (h.reset) {
+        PlayTimeLaunch(reset_key);
+        if (!reset_nand.empty()) PlayTimeLaunchNand(reset_nand);  // the original launch's emulated NAND
+    } else {
         RecordPlay(state.game_id);
         TagGame(state.game_id, false);  // before the cIOS reload takes the network
     }

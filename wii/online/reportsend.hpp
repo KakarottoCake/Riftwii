@@ -42,7 +42,7 @@ void NoteCrashAsked();
 struct ReportOutcome {
     bool saved = false;    // sd:/riftwii/report.txt written
     bool sent = false;
-    bool partial = false;  // paste.rs kept only the start
+    bool partial = false;  // what was sent is shorter than the report saved on the card
     std::string link;
     std::string error;     // why it was not sent
     std::size_t bytes = 0;

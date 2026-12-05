@@ -693,8 +693,37 @@ static void test_saves() {
             set.video_mode = "system";
             set.wii_video = "ntsc";
             EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
-            set.video_mode = "pal60";
+            // Settings' Video mode 240p follows the Wii's TV setting, as a
+            // Wii game's does: PAL 60 on a Wii set to PAL (60 or 50 Hz),
+            // NTSC on one set to NTSC.
             tv.gc_progressive = "global";
+            set.video_mode = "240p";
+            set.wii_video = "pal60";
+            EXPECT_TRUE(riftwii::gc_line240_on(tv, "GMSE01", set));
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            set.wii_video = "pal50";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            set.wii_video = "ntsc";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            // The game's own Picture lines 240p, Video mode left to the
+            // game: the Wii's TV setting too.
+            tv.gc_progressive = "240p";
+            set.video_mode = "game";
+            set.wii_video = "pal60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Pal60);
+            // A picked signal still wins over it.
+            tv.video_mode = "ntsc";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GMSE01", set) == GcTvSignal::Ntsc);
+            tv.video_mode = "global";
+            tv.gc_progressive = "global";
+            // A European game never gets 240p, so its signal doesn't
+            // follow it: at 60 Hz it stays PAL 60 on a Wii set to NTSC.
+            set.video_mode = "240p";
+            set.wii_video = "ntsc";
+            tv.gc_speed = "60";
+            EXPECT_TRUE(riftwii::gc_tv_signal(tv, "GLMP01", set) == GcTvSignal::Pal60);
+            tv.gc_speed = "50";
+            set.video_mode = "pal60";
             // A European game: PAL 50 at 50 Hz whatever is asked; at 60 Hz,
             // PAL 60, or NTSC when asked.
             set.video_mode = "ntsc";
@@ -874,6 +903,34 @@ static void test_merged_options() {
             if (s.xml_sd_path == "sd:/riivolution/a.xml" && kv.first == "Tracks/Cup" && kv.second.empty()) a_cup_off = true;
         }
     expect(b_star && a_cup_off, "the choice compiles in its own pack; the other copy is off");
+
+    // Pack b leaves the scan holding the shared pick; pack a's is picked
+    // instead. When b comes back, only the newer pick (a's) is kept.
+    const std::string with_b = model.save();
+    riftwii::LaunchModel a_only;
+    a_only.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    a_only.restore(with_b);
+    a_only.set_enabled(0, true);
+    expect(a_only.cycle(0, 0, +1) && a_only.choice_name(0, 0) == "Mushroom", "pack a's own pick while b is gone");
+    const std::string without_b = a_only.save(with_b);
+    riftwii::LaunchModel back;
+    back.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    back.add("b.xml", "sd:/riivolution/b.xml", b, &disc);
+    back.restore(without_b);
+    expect(back.packages[0].package.options[0].selected == 1 && back.packages[1].package.options[0].selected == 0,
+           "a returning pack's old pick of a shared option is dropped for the newer one");
+
+    // The same, but pack a is then turned off: b's pick, in a pack that is
+    // on, is kept rather than leaving the option off.
+    a_only.set_enabled(0, false);
+    const std::string a_off = a_only.save(with_b);
+    riftwii::LaunchModel back_on;
+    back_on.add("a.xml", "sd:/riivolution/a.xml", a, &disc);
+    back_on.add("b.xml", "sd:/riivolution/b.xml", b, &disc);
+    back_on.restore(a_off);
+    expect(!back_on.packages[0].enabled && back_on.packages[1].enabled, "pack a off, pack b on after the return");
+    expect(back_on.packages[0].package.options[0].selected == 0 && back_on.choice_name(1, 0) == "Star",
+           "a shared pick in a pack that is on wins over one in a pack that is off");
 }
 
 static void test_riivolution_config() {
@@ -948,6 +1005,35 @@ static void test_riivolution_config() {
     if (!merged.options.empty()) EXPECT_EQ(merged.options[0].second, 3u);
 }
 
+static void test_save_keeps_unavailable_packs() {
+    const riftwii::DiscIdentity disc{"RMCE01", 0, 0};
+    riftwii::LaunchModel before;
+    before.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    before.add("drive.xml @ USB", "usb:/riivolution/drive.xml", kModSimple, &disc);
+    EXPECT_TRUE(before.set_enabled(0, true));
+    EXPECT_TRUE(before.set_enabled(1, true));
+    before.game.cheats = true;
+    const std::string both = before.save();
+
+    riftwii::LaunchModel card_only;
+    card_only.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    card_only.restore(both);
+    EXPECT_TRUE(card_only.set_enabled(0, false));
+    card_only.game.cheats = false;
+    const std::string saved = card_only.save(both);
+    EXPECT_EQ(card_only.save(saved), saved);
+    EXPECT_TRUE(card_only.selections().empty());
+
+    riftwii::LaunchModel reconnected;
+    reconnected.add("card.xml", "sd:/riivolution/card.xml", kModSimple, &disc);
+    reconnected.add("drive.xml @ USB", "usb:/riivolution/drive.xml", kModSimple, &disc);
+    reconnected.restore(saved);
+    EXPECT_FALSE(reconnected.packages[0].enabled);
+    EXPECT_TRUE(reconnected.packages[1].enabled);
+    EXPECT_EQ(reconnected.packages[1].package.options[0].selected, before.packages[1].package.options[0].selected);
+    EXPECT_FALSE(reconnected.game.cheats);
+}
+
 static void test_cheat_sources() {
     riftwii::LaunchModel model;
     model.game.cheat_source = "sd:/codes/GMSE01.txt";
@@ -1011,6 +1097,7 @@ static void test_pack_gc_controllers() {
 }
 
 int main() {
+    test_save_keeps_unavailable_packs();
     test_cheat_sources();
     test_exclusive_pack_reenabled();
     test_riivolution_config();
