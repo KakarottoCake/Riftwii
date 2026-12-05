@@ -30,9 +30,12 @@ unsigned g_checked_count = 0;
 bool g_preloaded = false;
 // A ven-list device's answer, kept while it stays listed: the menu reads
 // the list every 2 s, and opening a pad again each time is not needed.
-// Cleared when it fills (32 devices between replugs).
+// Kept by device ID and VID/PID together, so another device that gets a
+// reused ID is asked again. Cleared when it fills (32 devices between
+// replugs).
 struct VenCheck {
-    std::uint32_t id;
+    std::int32_t id;
+    std::uint32_t vid_pid;
     bool pad;
 };
 VenCheck g_ven_checks[RTHID_DEVICE_MAX];
@@ -124,33 +127,39 @@ bool LoadConfig(std::uint32_t id, rthid_mapping& mapping) {
 // pads: Logitech's USB microphone (046d:0a03, the one Rock Band 3 uses)
 // is listed too. Only a device with the gamepad interface (0xFF/0x5D/0x01,
 // as the game's driver reads it) is one. Opening and closing it only
-// resumes it, as the storage check reads every non-HID device.
-bool XboxPadDevice(std::uint32_t id) {
+// resumes it, as the storage check reads every non-HID device. A device
+// that could not be opened or read is not remembered: a pad that was busy
+// once is asked again at the next list.
+bool XboxPadDevice(const rthid_device& device) {
     for (unsigned i = 0; i < g_ven_check_count; ++i) {
-        if (g_ven_checks[i].id == id) return g_ven_checks[i].pad;
+        if (g_ven_checks[i].id == device.id && g_ven_checks[i].vid_pid == device.vid_pid) {
+            return g_ven_checks[i].pad;
+        }
     }
     s32 fd = -1;
+    const std::uint16_t vid = static_cast<std::uint16_t>(device.vid_pid >> 16);
+    const std::uint16_t pid = static_cast<std::uint16_t>(device.vid_pid);
+    if (USB_OpenDevice(static_cast<std::uint32_t>(device.id), vid, pid, &fd) < 0) return false;
+    usb_devdesc description;
+    std::memset(&description, 0, sizeof(description));
+    const bool read = USB_GetDescriptors(fd, &description) >= 0;
     bool pad = false;
-    if (USB_OpenDevice(static_cast<std::uint32_t>(id), static_cast<std::uint16_t>(id >> 16),
-                       static_cast<std::uint16_t>(id), &fd) >= 0) {
-        usb_devdesc description;
-        std::memset(&description, 0, sizeof(description));
-        if (USB_GetDescriptors(fd, &description) >= 0) {
-            for (unsigned c = 0; c < description.bNumConfigurations && !pad; ++c) {
-                const usb_configurationdesc& config = description.configurations[c];
-                for (unsigned i = 0; i < config.bNumInterfaces && !pad; ++i) {
-                    const usb_interfacedesc& interface = config.interfaces[i];
-                    pad = interface.bInterfaceClass == GCAD_XBOX_CLASS &&
-                          interface.bInterfaceSubClass == GCAD_XBOX_SUBCLASS &&
-                          interface.bInterfaceProtocol == GCAD_XBOX_PROTOCOL;
-                }
+    if (read) {
+        for (unsigned c = 0; c < description.bNumConfigurations && !pad; ++c) {
+            const usb_configurationdesc& config = description.configurations[c];
+            for (unsigned i = 0; i < config.bNumInterfaces && !pad; ++i) {
+                const usb_interfacedesc& interface = config.interfaces[i];
+                pad = interface.bInterfaceClass == GCAD_XBOX_CLASS &&
+                      interface.bInterfaceSubClass == GCAD_XBOX_SUBCLASS &&
+                      interface.bInterfaceProtocol == GCAD_XBOX_PROTOCOL;
             }
-            USB_FreeDescriptors(&description);
         }
-        USB_CloseDevice(&fd);
+        USB_FreeDescriptors(&description);
     }
+    USB_CloseDevice(&fd);
+    if (!read) return false;
     if (g_ven_check_count == RTHID_DEVICE_MAX) g_ven_check_count = 0;
-    g_ven_checks[g_ven_check_count++] = VenCheck{id, pad};
+    g_ven_checks[g_ven_check_count++] = VenCheck{device.id, device.vid_pid, pad};
     return pad;
 }
 
@@ -212,7 +221,7 @@ void HidPadsRememberVen(const rthid_device* devices, unsigned count) {
     const bool on = Settings().usb_input == "on";
     unsigned kept = 0;
     for (unsigned i = 0; i < count; ++i) {
-        if (!on || !gcad_xbox_vendor(devices[i].vid_pid >> 16) || !XboxPadDevice(devices[i].id)) continue;
+        if (!on || !gcad_xbox_vendor(devices[i].vid_pid >> 16) || !XboxPadDevice(devices[i])) continue;
         g_catalog.ven_known[kept++] = devices[i];
     }
     g_catalog.ven_known_count = kept;

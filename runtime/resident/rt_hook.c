@@ -1525,18 +1525,39 @@ static int rt_fs_wait(struct rt_context* ctx, struct rt_fs_state* st) {
     return 1;
 }
 
+static int rt_dlc_content_path(const struct rtdlc_state* d, const struct rtdlc_title* t, uint32_t index,
+                               char* out);
+
+/* Admits one of the runtime's own requests. A DLC content open (`title`
+ * not 0) writes its path into the shared d->path right before each try,
+ * with interrupts off: another of the game's threads may have opened a
+ * content while this one waited, and the engine copies the path when it
+ * admits the request, so it must still be this request's then. */
+static int rt_fs_admit_internal(struct rt_fs_state* st, const struct rtfs_ipc* ipc, const struct rtdlc_title* title,
+                                uint32_t index) {
+    uint32_t msr;
+    int admit;
+    if (title == 0) return rt_fs_admit(st, 0, ipc, 0, 0);
+    msr = rt_interrupts_off();
+    admit = rt_dlc_content_path(&st->dlc, title, index, st->dlc.path) ? rt_fs_admit(st, 0, ipc, 0, 0) : -1;
+    rt_interrupts_restore(msr);
+    return admit;
+}
+
 /* Runs one of the runtime's own requests on the engine, on the game's
  * thread: waits for the engine, performs the transfers inline. */
-static int32_t rt_fs_run_internal(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_ipc* ipc) {
+static int32_t rt_fs_run_internal_ex(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_ipc* ipc,
+                                     const struct rtdlc_title* title, uint32_t index) {
     int admit;
     if (st->dead) return RTFAT_EIO;
     /* The runtime's own requests (the DLC's content opens) read the card
      * through the "file" device paths: the loader refuses a pack whose
      * "file" device is off, so it is on whenever a pack is loaded. */
-    admit = rt_fs_admit(st, 0, ipc, 0, 0);
+    admit = rt_fs_admit_internal(st, ipc, title, index);
     while (admit != RT_FS_ADMIT_BEGUN) {
+        if (admit < 0) return RTFAT_EINVAL;
         if (!rt_fs_wait(ctx, st)) return RTFAT_EIO;
-        admit = rt_fs_admit(st, 0, ipc, 0, 0);
+        admit = rt_fs_admit_internal(st, ipc, title, index);
     }
     if (st->req.classification == RTFS_PASS_THROUGH) return RTFAT_EINVAL;
     if (st->req.classification == RTFS_NEEDS_IO) rt_fs_advance(ctx, st, 1);
@@ -1547,6 +1568,10 @@ static int32_t rt_fs_run_internal(struct rt_context* ctx, struct rt_fs_state* st
         rt_fs_start_queued(ctx, st);
         return r;
     }
+}
+
+static int32_t rt_fs_run_internal(struct rt_context* ctx, struct rt_fs_state* st, const struct rtfs_ipc* ipc) {
+    return rt_fs_run_internal_ex(ctx, st, ipc, 0, 0);
 }
 
 /* Whether the game's synchronous functions an import or a clone needs
@@ -2909,21 +2934,34 @@ static int rt_dlc_content_path(const struct rtdlc_state* d, const struct rtdlc_t
     return 1;
 }
 
+/* A slot's in_use: taken by an open still in flight, then open. Only an
+ * open slot is a handle the game holds. */
+#define RTDLC_SLOT_RESERVED 2u
+#define RTDLC_SLOT_OPEN 1u
+
 static struct rtdlc_file* rt_dlc_file_of(struct rtdlc_state* d, uint32_t handle) {
     uint32_t slot;
     if (handle < RTDLC_HANDLE_BASE) return 0;
     slot = handle - RTDLC_HANDLE_BASE;
-    return slot < RTDLC_MAX_FDS && d->files[slot].in_use ? &d->files[slot] : 0;
+    return slot < RTDLC_MAX_FDS && d->files[slot].in_use == RTDLC_SLOT_OPEN ? &d->files[slot] : 0;
 }
 
-static struct rtdlc_file* rt_dlc_file_free(struct rtdlc_state* d, uint32_t* slot) {
+/* Takes a free slot for an open, with interrupts off: the open waits for
+ * the card, and another of the game's threads may open a content
+ * meanwhile, so the slot is claimed before the wait, not after it. */
+static struct rtdlc_file* rt_dlc_file_reserve(struct rtdlc_state* d, uint32_t* slot) {
+    struct rtdlc_file* file = 0;
+    const uint32_t msr = rt_interrupts_off();
     uint32_t i;
     for (i = 0; i < RTDLC_MAX_FDS; ++i) {
         if (d->files[i].in_use) continue;
+        d->files[i].in_use = RTDLC_SLOT_RESERVED;
         *slot = i;
-        return &d->files[i];
+        file = &d->files[i];
+        break;
     }
-    return 0;
+    rt_interrupts_restore(msr);
+    return file;
 }
 
 static int32_t rt_dlc_internal(struct rt_context* ctx, struct rt_fs_state* st, uint32_t command, int32_t fd,
@@ -2950,22 +2988,27 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     struct rtdlc_state* d = &st->dlc;
     const uint8_t* record;
     struct rtdlc_file* file;
+    struct rtfs_ipc ipc;
     int32_t fd;
-    if (!rt_dlc_content_path(d, t, index, d->path)) return 0;
     record = rt_dlc_record_of(d, t, index);
     if (record == 0) return 0;
+    file = rt_dlc_file_reserve(d, slot);
+    if (file == 0) return 0;
     /* The open's union: its path is the buffer, and its mode the access
      * the file device takes (0 read, 1 write, 2 both), not the engine's
      * mode bit: a pack's open went to IOS with access 1 (write), so its
-     * content could not even be read. */
-    fd = rt_dlc_internal(ctx, st, RTFS_CMD_OPEN, -1, (uint32_t)(uintptr_t)d->path, 0u /* read */, 0, 0);
-    if (fd < 0) return 0;
-    file = rt_dlc_file_free(d, slot);
-    if (file == 0) {
-        rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, fd, 0, 0, 0, 0);
+     * content could not even be read. The path is written into the
+     * buffer as the engine admits the open (rt_fs_admit_internal). */
+    rt_zero_bytes((uint8_t*)&ipc, sizeof(ipc));
+    ipc.command = RTFS_CMD_OPEN;
+    ipc.fd = -1;
+    ipc.args.readwrite.data = (uint32_t)(uintptr_t)d->path;
+    ipc.args.readwrite.length = 0u; /* read */
+    fd = rt_fs_run_internal_ex(ctx, st, &ipc, t, index);
+    if (fd < 0) {
+        file->in_use = 0;
         return 0;
     }
-    file->in_use = 1;
     file->title = t->title;
     file->content = index;
     /* The size its TMD gives it: what the game reads it to. */
@@ -2975,6 +3018,8 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     }
     file->position = 0;
     file->fd = fd;
+    /* Published last: the slot is a handle once every field is set. */
+    file->in_use = RTDLC_SLOT_OPEN;
     *out_file = file;
     d->card_opens++;
     return 1;
@@ -3010,6 +3055,8 @@ static int rt_dlc_content_count(struct rtdlc_state* d, const struct rtfs_iovec* 
     uint8_t* out;
     uint32_t title_len, out_len;
     const struct rtdlc_title* t;
+    /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
+    if (in_count != 1u || out_count != 1u) return 0;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
@@ -3029,6 +3076,8 @@ static int rt_dlc_contents(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     const struct rtdlc_title* t;
     const uint8_t* tmd;
     uint32_t header;
+    /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
+    if (in_count != 2u || out_count != 1u) return 0;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
@@ -3055,6 +3104,8 @@ static int rt_dlc_view_count(struct rtdlc_state* d, const struct rtfs_iovec* v, 
     const uint8_t* title;
     uint8_t* out;
     uint32_t title_len, out_len;
+    /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
+    if (in_count != 1u || out_count != 1u) return 0;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
     if (rt_dlc_title_of(d, rt_dlc_id(title)) == 0) return 0;
@@ -3073,6 +3124,8 @@ static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint3
     uint8_t* out;
     uint32_t title_len, num_len, out_len, i;
     const struct rtdlc_title* t;
+    /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
+    if (in_count != 2u || out_count != 1u) return 0;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_in(v, in_count, 1, 4u, &num, &num_len)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, RTDLC_VIEW_BYTES, &out, &out_len)) return 0;
@@ -3094,6 +3147,8 @@ static int rt_dlc_tmd_size(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     uint8_t* out;
     uint32_t title_len, out_len;
     const struct rtdlc_title* t;
+    /* libogc's layout: 1 in, 1 out; any other goes to IOS. */
+    if (in_count != 1u || out_count != 1u) return 0;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 4u, &out, &out_len)) return 0;
     t = rt_dlc_title_of(d, rt_dlc_id(title));
@@ -3112,6 +3167,8 @@ static int rt_dlc_tmd_read(struct rtdlc_state* d, const struct rtfs_iovec* v, ui
     uint32_t title_len, size_len, out_len, size;
     const struct rtdlc_title* t;
     const uint8_t* tmd;
+    /* libogc's layout: 2 in, 1 out; any other goes to IOS. */
+    if (in_count != 2u || out_count != 1u) return 0;
     if (!rt_dlc_in(v, in_count, 0, 8u, &title, &title_len)) return 0;
     if (!rt_dlc_in(v, in_count, 1, 4u, &size_in, &size_len)) return 0;
     if (!rt_dlc_out(v, in_count, out_count, 0, 1u, &out, &out_len)) return 0;
@@ -3171,18 +3228,27 @@ static int rt_dlc_read_content(struct rt_context* ctx, struct rt_fs_state* st, c
     file = rt_dlc_file_of(d, rt_dlc_rd32(fd_in));
     if (file == 0) return 0; /* not one of the card's handles: IOS's */
     {
-        const int32_t read = rt_dlc_internal(ctx, st, RTFS_CMD_READ, file->fd,
-                                             (uint32_t)(uintptr_t)out, out_len, 0, 0);
+        /* The content ends at its TMD's size, as IOS serves it: a file
+         * the loader found longer (kept padding) is read no further. */
+        const uint32_t left = file->position < file->size ? file->size - file->position : 0u;
+        const uint32_t want = out_len < left ? out_len : left;
+        int32_t read;
+        if (want == 0) {
+            *result = 0;
+            return 1;
+        }
+        read = rt_dlc_internal(ctx, st, RTFS_CMD_READ, file->fd, (uint32_t)(uintptr_t)out, want, 0, 0);
         *result = read;
         if (read < 0) {
             d->refused++;
         } else {
             file->position += (uint32_t)read;
             /* The engine fills the whole request unless the file ends
-             * inside it (runtime/rtfat.c stops at the file's size), so a
-             * shorter answer before the end is the engine's failure,
-             * not IOS's way of reading a content. */
-            if ((uint32_t)read < out_len && file->position < file->size) d->short_reads++;
+             * inside it (runtime/rtfat.c stops at the file's size), and
+             * the loader refuses a file shorter than its TMD's size, so a
+             * shorter answer is the engine's failure, not IOS's way of
+             * reading a content. */
+            if ((uint32_t)read < want) d->short_reads++;
         }
     }
     return 1;
@@ -3203,9 +3269,16 @@ static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, c
     file = rt_dlc_file_of(&st->dlc, rt_dlc_rd32(fd_in));
     if (file == 0) return 0;
     {
-        const uint32_t origin = rt_dlc_rd32(whence);
-        const int32_t moved = rt_dlc_internal(ctx, st, RTFS_CMD_SEEK, file->fd, 0, 0,
-                                              (int32_t)rt_dlc_rd32(where), origin);
+        uint32_t origin = rt_dlc_rd32(whence);
+        int32_t offset = (int32_t)rt_dlc_rd32(where);
+        int32_t moved;
+        /* The content ends at its TMD's size, not at a longer file's end
+         * (the read stops there too). */
+        if (origin == RTFS_SEEK_END) {
+            offset += (int32_t)file->size;
+            origin = RTFS_SEEK_SET;
+        }
+        moved = rt_dlc_internal(ctx, st, RTFS_CMD_SEEK, file->fd, 0, 0, offset, origin);
         *result = moved;
         /* The seek's answer is the new position; Riivolution's flush
          * origin answers 0 without moving. */
@@ -3273,7 +3346,8 @@ void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t 
      * game holds none, so it never runs out of them. */
     if (d->known != 0) return;
     for (i = 0; i < RTDLC_MAX_FDS; ++i) {
-        if (!d->files[i].in_use) continue;
+        /* A slot an open still waits on is that open's to finish. */
+        if (d->files[i].in_use != RTDLC_SLOT_OPEN) continue;
         rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, d->files[i].fd, 0, 0, 0, 0);
         d->files[i].in_use = 0;
         d->files[i].fd = -1;

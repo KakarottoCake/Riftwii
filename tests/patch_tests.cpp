@@ -962,6 +962,15 @@ static void test_dlc() {
     riftwii::Package outside;
     EXPECT_FALSE(riftwii::parse_package("<wiidisc version=\"1\"><dlc/></wiidisc>", outside, err));
     EXPECT_TRUE(err.find("dlc must be inside a patch") != std::string::npos);
+    // The same deeper down: in a <choice> it would only be ignored.
+    riftwii::Package in_choice;
+    err.clear();
+    EXPECT_FALSE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><options><section name=\"s\"><option name=\"o\"><choice name=\"c\">"
+        "<patch id=\"p\"/><dlc external=\"/dlc\"/></choice></option></section></options>"
+        "<patch id=\"p\"><dlc external=\"/dlc\"/></patch></wiidisc>",
+        in_choice, err));
+    EXPECT_TRUE(err.find("dlc must be inside a patch") != std::string::npos);
 }
 
 int main() {

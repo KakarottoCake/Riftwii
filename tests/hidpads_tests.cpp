@@ -32,6 +32,8 @@ std::uint8_t ven_count = 0;
 unsigned ven_calls = 0;
 // The descriptor reads that tell a pad from its maker's other devices.
 unsigned descriptor_calls = 0;
+// Set while a test hands the list a device whose ID is another's.
+bool reused_id = false;
 riftwii::LoaderSettings settings;
 
 #define CHECK(condition) \
@@ -90,7 +92,14 @@ std::int32_t USB_Initialize(void) {
 // A ven-list device's interface, as the game's driver checks it: the pad's
 // gamepad interface is 0xFF/0x5D/0x01 (the Xbox 360 protocol), the USB
 // microphone's is audio (0x01) and the drive's is mass storage.
-std::int32_t USB_OpenDevice(std::uint32_t device_id, std::uint16_t, std::uint16_t, std::int32_t* fd) {
+std::int32_t USB_OpenDevice(std::uint32_t device_id, std::uint16_t vid, std::uint16_t pid, std::int32_t* fd) {
+    // The device's own VID and PID, which IOS's older USB interface opens
+    // it by (/dev/usb/oh0/<vid>/<pid>), not its ID's halves.
+    for (unsigned i = 0; i < ven_count; ++i) {
+        if (reused_id || static_cast<std::uint32_t>(ven_devices[i].device_id) != device_id) continue;
+        CHECK(vid == ven_devices[i].vid);
+        CHECK(pid == ven_devices[i].pid);
+    }
     *fd = static_cast<std::int32_t>(device_id);
     return 0;
 }
@@ -202,6 +211,24 @@ int main(int argc, char** argv) {
         }
         riftwii::wii::HidPadsRememberVen(devices, ven_count);
         CHECK(descriptor_calls == descriptors);
+        // A device whose descriptors could not be read (the mock knows no
+        // device 77) is not remembered: it is asked again at the next list.
+        const rthid_device unread = {77, 0x046D0A03u};
+        riftwii::wii::HidPadsRememberVen(&unread, 1);
+        riftwii::wii::HidPadsRememberVen(&unread, 1);
+        CHECK(descriptor_calls == descriptors + 2u);
+        CHECK(riftwii::wii::HidPadsXboxPlugged() == 0u);
+        // Another device given a remembered device's ID is asked too.
+        if (ven_count != 0) {
+            const rthid_device reused = {devices[0].id, 0x046D0A04u};
+            reused_id = true;
+            riftwii::wii::HidPadsRememberVen(&reused, 1);
+            reused_id = false;
+            CHECK(descriptor_calls == descriptors + 3u);
+        }
+        // The real list again, answered from what was remembered.
+        riftwii::wii::HidPadsRememberVen(devices, ven_count);
+        CHECK(descriptor_calls == descriptors + (ven_count != 0 ? 3u : 2u));
     }
     std::string why;
     CHECK(riftwii::wii::wpad_log_wanted(0, true, why) == plugged);

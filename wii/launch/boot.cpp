@@ -3882,13 +3882,16 @@ bool read_sd_whole(const std::string& path, std::size_t limit, std::vector<std::
     return true;
 }
 
-// The first bytes of an SD file: how many were read.
-std::size_t read_sd_head(const std::string& path, std::uint8_t* out, std::size_t length) {
+// The first bytes of an SD file: false when it could not be opened or read
+// (a short file is no error: `got` says how many bytes it has).
+bool read_sd_head(const std::string& path, std::uint8_t* out, std::size_t length, std::size_t& got) {
+    got = 0;
     FILE* f = std::fopen(path.c_str(), "rb");
-    if (f == nullptr) return 0;
-    const std::size_t got = std::fread(out, 1, length, f);
+    if (f == nullptr) return false;
+    got = std::fread(out, 1, length, f);
+    const bool failed = std::ferror(f) != 0;
     std::fclose(f);
-    return got;
+    return !failed;
 }
 
 bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error) {
@@ -3900,8 +3903,8 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     }
     if (options.dlc_dir.compare(0, 3, "sd:") != 0) {
         error = "the pack's downloadable content folder " + options.dlc_dir + " is not on the SD card: RiftWii "
-                "reads a pack's downloadable content from the SD card only, so copy the folder there (a pack on a "
-                "USB drive or from a network server keeps its downloadable content on the SD card)";
+                "reads a pack's downloadable content from the SD card only, so put the pack and its folder on the SD "
+                "card";
         return false;
     }
     DlcOptions dlc;
@@ -3988,7 +3991,15 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         }
         const std::uint32_t listed_type = read32(tmd, static_cast<std::size_t>(header) + RTDLC_TMD_TITLE_IN);
         const std::uint32_t listed_code = read32(tmd, static_cast<std::size_t>(header) + RTDLC_TMD_TITLE_IN + 4);
-        if (listed_type != RTDLC_TITLE_TYPE || listed_code != code) {
+        // The game's own spelling is sZJE, and a folder named in capitals
+        // (SZJE) is served too (below), so the first letter's case is not
+        // the title's: the rest of the code must match.
+        const auto lower_first = [](std::uint32_t title_code) {
+            const unsigned char first = static_cast<unsigned char>(title_code >> 24);
+            if (first < 'A' || first > 'Z') return title_code;
+            return (title_code & 0x00FFFFFFu) | (static_cast<std::uint32_t>('a' + (first - 'A')) << 24);
+        };
+        if (listed_type != RTDLC_TITLE_TYPE || lower_first(listed_code) != lower_first(code)) {
             char listed[32];
             std::snprintf(listed, sizeof(listed), "%08X%08X", listed_type, listed_code);
             error = "the pack's title metadata " + dir + "/title.tmd is for title " + listed + ", not " +
@@ -4029,7 +4040,12 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             // (the standard Wii export). Serving one as a content lists a
             // song that cannot play, so it stops the launch instead.
             std::uint8_t head[8] = {};
-            const std::size_t got = read_sd_head(dir + "/" + name, head, sizeof(head));
+            std::size_t got = 0;
+            if (!read_sd_head(dir + "/" + name, head, sizeof(head), got)) {
+                // Listed, it would be a song the game shows and cannot play.
+                error = "the pack's downloadable content " + dir + "/" + name + " could not be read from the SD card";
+                return false;
+            }
             if (got >= 6 && head[4] == 'B' && head[5] == 'k') {
                 error = "the pack's downloadable content folder " + dir + " holds " + name +
                         ", one of the game's own encrypted SD card backups (its \"Bk\" header says so), not plain "
@@ -4079,8 +4095,23 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             ++served;
             const std::uint64_t size = (static_cast<std::uint64_t>(read32(tmd, at + RTDLC_TMD_SIZE_IN)) << 32) |
                                        read32(tmd, at + RTDLC_TMD_SIZE_IN + 4);
-            if (size != entry->size) {
-                logf("DLC: %s/%03u.bin is %u bytes and the title's TMD says %u: served as the pack ships it\n",
+            // The game reads a content to the size its TMD gives, as IOS
+            // serves it. A shorter file would end inside those reads, so it
+            // stops the launch; a longer one (a tool that kept the
+            // decryption's padding) is served up to the TMD's size only.
+            if (entry->size < size) {
+                char sizes[64];
+                std::snprintf(sizes, sizeof(sizes), " is %u bytes and its title.tmd says %u",
+                              static_cast<unsigned>(entry->size), static_cast<unsigned>(size));
+                char file_name[16];
+                std::snprintf(file_name, sizeof(file_name), "%03u.bin", index);
+                error = "the pack's downloadable content " + dir + "/" + file_name + sizes +
+                        ": the file is cut short, so the game could not read all of it";
+                return false;
+            }
+            if (entry->size > size) {
+                logf("DLC: %s/%03u.bin is %u bytes and the title's TMD says %u: the bytes past the TMD's size are "
+                     "not served\n",
                      dir.c_str(), index, static_cast<unsigned>(entry->size), static_cast<unsigned>(size));
             }
         }
@@ -4110,11 +4141,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         // The game names its DLC title with the disc code's first letter
         // lowercased (sZJE for Rock Band 3), so a folder named in capitals
         // (SZJE) is that folder too: both spellings are served.
-        std::uint32_t lower = title.title;
-        const unsigned char first = static_cast<unsigned char>(lower >> 24);
-        if (first >= 'A' && first <= 'Z') {
-            lower = (lower & 0x00FFFFFFu) | (static_cast<std::uint32_t>('a' + (first - 'A')) << 24);
-        }
+        const std::uint32_t lower = lower_first(title.title);
         if (lower != title.title) {
             title.title = lower;
             titles.push_back(title);

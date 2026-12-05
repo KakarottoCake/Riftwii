@@ -264,16 +264,21 @@ served with a note in `boot.log`.
 
 - [ ] **Start** the pack on the SD card, open Rock Band 3's song list:
   Bohemian Rhapsody is there with its chart and plays its audio. This
-  item decides it: a song that is listed but won't play is ciphertext
-  reaching the game, whatever the counters say.
+  item decides it: a song that is listed but won't play needs looking
+  into, whatever the counters say. Encrypted data reaching the game is
+  one cause, a read that failed on the card (`boot.log`, the card log's
+  refusals and short reads) another.
 - [ ] **Leave through the game**, not Dolphin's stop button: its own Reset
   or Return to RiftWii, so the card log gets written (a switch-off
   leaves no DLC line).
-- [ ] **Card log**: `sd:/riftwii/cardlog.bin` (version 2) holds the
-  counters as numbers; `sd:/riftwii/cardlog.txt`, written from it at the
-  next start, carries the `DLC: N content request(s) the card answered,
-  …` line, N counting the DLC contents the card served for the pack (the
-  line has no song name), with no refusals or short reads. The line
+- [ ] **Card log**: after returning to RiftWii, read
+  `sd:/riftwii/cardlog.txt`. The menu writes it from
+  `sd:/riftwii/cardlog.bin` (version 2) when it starts, and clears the
+  `.bin` sector then, so copy the `.bin` before that start if you want
+  it. The text carries the `DLC: N content request(s) the card answered,
+  …` line, N counting every request the card answered for the pack
+  (repeats and the title's metadata included, so not a count of songs;
+  the line has no song name), with no refusals or short reads. The line
   can't tell plain files from encrypted ones.
 - [ ] **Report**: Settings > Help > Send a problem report carries the card
   log's text (`sd:/riftwii/cardlog.txt`) as a file, with the same DLC

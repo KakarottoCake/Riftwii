@@ -568,8 +568,11 @@ void KeepOwnSaves(const Session& s, bool xml_saves, BootOptions& options) {
         options.savegame_dir.clear();
         options.savegame_clone = false;
         options.savegame_clone_empty = false;
+        // A pack's <dlc> still needs the runtime to answer the game's
+        // requests for its contents (d2x's saves on the USB drive leave the
+        // SD card, where the DLC folder is, to RiftWii).
         options.install_resident = !options.table_entries.empty() || !options.replacements.empty() ||
-                                   !options.relocations.empty();
+                                   !options.relocations.empty() || !options.dlc_dir.empty();
         return;
     }
     options.savegame_own = true;
@@ -585,7 +588,9 @@ bool BootCompiled(CompiledMod&& mod, std::string& error, const LaunchSource& sou
     SetOwnSaves(s, save_mode, game_id, shared_nand);
     s.sd_in_use = !mod.entries.empty() || !mod.savegame_dir.empty() || !mod.dlc_dir.empty() ||
                   (!s.own_saves_dir.empty() && !s.own_saves_on_usb);
-    s.sd_after_probe = packs_need_sd(mod.xml_paths) || entries_need_sd(mod.entries) ||
+    // A <dlc> folder is always read from the SD card, at the launch and by
+    // the runtime while the game runs.
+    s.sd_after_probe = packs_need_sd(mod.xml_paths) || entries_need_sd(mod.entries) || !mod.dlc_dir.empty() ||
                        !CurrentLaunchExtras().code_builds.empty();
     if (!s.ensure_probe(error)) return false;
     if (mod.has_source_identity && !same_disc_identity(mod.source_identity, s.probe.header.identity())) {
@@ -853,6 +858,13 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                 "the game runs: move the pack's files to the USB drive, or pick another Saves choice for the game";
         return false;
     }
+    // The same for a pack's <dlc>: its folder is read from the SD card only,
+    // which is only known once the packs are compiled.
+    if (s.d2x_saves && !mod.dlc_dir.empty()) {
+        error = "a pack on the USB drive has downloadable content, which RiftWii reads from the SD card while the "
+                "game runs, and d2x's NAND emulation keeps the card to itself: pick another Saves choice for the game";
+        return false;
+    }
     logf("%u package(s): %u table entries, %u relocation(s), %u memory patch(es)\n",
          static_cast<unsigned>(packages.size()), static_cast<unsigned>(mod.entries.size()),
          static_cast<unsigned>(mod.relocations.size()), static_cast<unsigned>(mod.memory.size()));
@@ -861,7 +873,8 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     const std::string dir = xml_saves ? mod.savegame_dir : saves.dir;
     BootOptions options; options.allow_ios_fallback=true;
     options.preserve_current_ios = source.kind != LaunchSource::Kind::Disc || MenuCiosSlot() != 0 || s.on_cios;
-    options.install_resident=!mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !dir.empty();
+    options.install_resident = !mod.entries.empty() || !mod.mem.empty() || !mod.relocations.empty() || !dir.empty() ||
+                               !mod.dlc_dir.empty();
     // Only a pack's own code (memory patches, a replaced main.dol) opens the
     // "file" device, so a pack of tracks or textures alone needs no question.
     if (PacksCarryCode(mod)) options.confirm_file_device = confirm_file_device;
@@ -873,6 +886,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
     options.banner_names=mod.banner_names;
     options.savegame_dir=dir; options.savegame_clone=xml_saves ? mod.savegame_clone : saves.clone;
     options.savegame_clone_empty = !xml_saves && saves.clone_into_empty;
+    options.dlc_dir = mod.dlc_dir;
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
     KeepOwnSaves(s, xml_saves, options);
     return boot_game(s.probe, std::move(options), error);

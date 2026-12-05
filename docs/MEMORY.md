@@ -200,15 +200,16 @@ starts (libogc's `__Arena1Lo`, and the `__bss_end` that
 `wii/core/stash.cpp` reads): the tool reaches the DOL's BSS that far, so
 every loader clears it, and crt0 copies the stash to MEM2 before anything
 else runs, after which its bytes are heap. The heap runs from there to
-`0x81800000`, 7.56 MiB at this commit.
+`0x81200000`, the arena's top (the `arena1` line at the start of
+`boot.log`), about 1.58 MiB at this commit.
 
 The pin costs the room between the end of `.bss` and `0x80FFC000`, which
 no longer has to stay free but now is: `110.7 KiB` in the release build
 (`0x1BAE0`, `.bss` ends at `0x80FE0520`) and `62.6 KiB` in the test one
 (`0xFA40`, `.bss` ends at `0x80FEC5C0`, since `make TEST=1` is bigger).
-Nothing checks that gap, so a test build that outgrows it still links and
-still passes, and it is the release build's gap that shrinks into the
-margin under the line first. Before the pin none of that space was idle:
+A `.bss` that outgrows that gap fails the link (it would overlap the
+section pinned at `0x80FFC000`), and the test build gets there first,
+its gap being the smaller one. Before the pin none of that space was idle:
 the scan stack simply ended where `.bss` ended.
 
 Before the pin every byte added before the stack moved it up. By

@@ -428,6 +428,9 @@ struct Ctx {
     // A second <patch> with an id already defined is kept under a hidden
     // alias; every reference to the id then selects all of them.
     std::map<std::string, std::vector<std::string>> aliases;
+    // A <dlc> met anywhere but in a <patch> (a <choice>, an <option>, a
+    // <section>...): the parse fails at its end, as for one under <wiidisc>.
+    bool stray_dlc = false;
 };
 void Warn(Ctx& ctx, const std::string& message) {
     if (ctx.pkg.warnings.size() < kMaxWarnings) {
@@ -522,6 +525,7 @@ bool EnterElement(pugi::xml_node n, Ctx& ctx, int depth, const char* const* allo
     return true;
 }
 void WarnUnknownChild(Ctx& ctx, const std::string& label, pugi::xml_node child) {
+    if (std::string(child.name()) == "dlc") ctx.stray_dlc = true;
     Warn(ctx, label + ": ignoring unsupported element '" + child.name() + "'");
 }
 bool ReadBool(pugi::xml_node n, const char* name, const std::string& label, bool& out, Ctx& ctx, std::string& error) {
@@ -1424,6 +1428,12 @@ bool parse_package(const std::string& input, Package& output, std::string& error
         } else {
             WarnUnknownChild(ctx, "wiidisc", c);
         }
+    }
+    // Ignoring a <dlc> elsewhere would launch the game without the DLC the
+    // pack's author meant it to have, so it fails the pack the same way.
+    if (ctx.stray_dlc) {
+        error = "dlc must be inside a patch";
+        return false;
     }
     if (!ExpandMacros(ctx, error)) return false;
     if (ctx.nodes > kMaxNodes) { error = "too many nodes"; return false; }

@@ -101,9 +101,11 @@ other, and a failed transfer is tried again after a pause (2, 8, 32 ms).
 What still fails is written to a one-sector card log
 (`sd:/riftwii/cardlog.bin`) that the menu turns into
 `sd:/riftwii/cardlog.txt` at the next start (`src/data/cardlog.cpp`).
-When the game leaves, the same sector is written even with no failure,
-with the ES content requests the card answered for a pack's DLC, so a
-problem report says whether the card answered them. A pack whose only
+When the game leaves through a Reset or Return to RiftWii that the
+runtime handles, and the card answered any of a pack's DLC requests,
+the same sector is written even with no failure, with counts of those
+requests, so a problem report says whether the card answered them. A game
+left any other way (power off, a crash) writes no DLC report. A pack whose only
 redirect is its DLC gets the log too, without a save folder.
 
 **Pad hook** (`runtime/pad/`, `runtime/rtgcad.c`). With the GameCube

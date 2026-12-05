@@ -2007,16 +2007,21 @@ up from the numbers (Rock Band 3's content 223 has the ID 0xE8, and its
 first content's type is 0x0001). Only the records whose `<NNN>.bin` file
 is there are served, so a pack can ship a title's whole TMD and just the
 songs it adds: a full Rock Band 3 title lists 501 contents, and the
-count the game reads is the number of songs the folder holds. The game
+count the game reads is the number of contents the folder holds (every
+listed `<NNN>.bin` there, `000.bin` included, which is not a song). The game
 also reads the title's own TMD whole: the folder's `title.tmd` is served
 with its signature and all its records, as a console serves the title it
 has installed, while the songs the game lists and plays are the ones on
 the card. A record without its file, and a `<NNN>.bin` the TMD does not
 list, are named in `boot.log`. The folder must be on the SD card: a folder that is missing,
 holds no plain content, has no `title.tmd` or lies too far into the card
-for the game's paths stops the launch with the reason, and so does one
-whose pack is on a USB drive or a network server, which keep it on the
-SD card too (the message says where RiftWii looks). RiftWii also makes
+for the game's paths stops the launch with the reason. A pack on a USB
+drive finds its folder on that drive, so its launch stops too, saying
+RiftWii reads DLC from the SD card only: put such a pack on the SD card.
+A pack from a network server can't carry DLC yet; its sync says `<dlc>`
+is not supported. A content file that can't be read, or is shorter than
+its `title.tmd` record, also stops the launch; a longer one is served up
+to the record's size. RiftWii also makes
 the card log for a pack whose only redirect is its DLC, without a save
 folder, so the menu's problem report says whether the card answered the
 game's content requests. A folder named in capitals (`SZJE` for Rock
@@ -2219,7 +2224,8 @@ of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.
 
-A pack's DLC contents are listed in the last launch's card log only when
+How often the card answered a pack's DLC requests (counts, not a list of
+songs) is in the last launch's card log only when
 the game ended through its own Reset or **Return to RiftWii**, so leave
 the game that way before sending a report.
 
