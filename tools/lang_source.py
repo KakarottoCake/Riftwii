@@ -4200,7 +4200,7 @@ FR = {
     "Custom (no wfc_domain set)":
         "Personnalisé (wfc_domain non défini)",
     "Getting covers: {1} left":
-        "Récupération des jacquettes GameTDB : {1} restante(s)",
+        "Récupération des jaquettes GameTDB : {1} restante(s)",
     "Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.":
         "Impossible de télécharger les jaquettes ({1}). Pour réessayer : Paramètres > En ligne > Télécharger les jaquettes manquantes.",
     "Cover":
@@ -4226,13 +4226,13 @@ FR = {
     "GameTDB has only one cover for this game.":
         "GameTDB n'a qu'une jaquette pour ce jeu.",
     "Downloading the cover...":
-        "Téléchargement de la jacquette...",
+        "Téléchargement de la jaquette...",
     "Cover downloaded.":
         "Jaquette téléchargée.",
     "GameTDB has no cover for this game.":
-        "GameTDB ne possède aucune jacquette pour ce jeu.",
+        "GameTDB ne possède aucune jaquette pour ce jeu.",
     "Could not download the cover: {1}":
-        "Impossible de télécharger la jacquette : {1}",
+        "Impossible de télécharger la jaquette : {1}",
     "Menu sounds":
         "Sons du menu",
     "Normal":
@@ -4608,9 +4608,9 @@ FR = {
     "Don't show again":
         "Ne plus afficher",
     "Waiting for a cover download to finish...":
-        "Attente de la fin d'un téléchargement de jacquette...",
+        "Attente de la fin d'un téléchargement de jaquette...",
     "Waiting for a box art download to finish...":
-        "Attente de la fin d'un téléchargement de jacquette...",
+        "Attente de la fin d'un téléchargement de jaquette...",
     "Stopping the theme download...":
         "Arrêt du téléchargement des thèmes...",
     "Waiting for the update check to finish...":
