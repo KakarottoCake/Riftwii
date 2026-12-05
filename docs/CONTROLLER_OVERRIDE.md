@@ -77,7 +77,7 @@ Which one to pick: the one the game itself is played with. The back of the box, 
 | C-stick | Twist it (roll) |
 | R | Shake it |
 
-In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing.
+In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing; a Classic Controller's HOME still opens the game's HOME Menu (below).
 
 A real Wii Remote that's turned on for the same player takes over from the GameCube controller, and the GameCube controller gets the player back when the Wii Remote is turned off.
 

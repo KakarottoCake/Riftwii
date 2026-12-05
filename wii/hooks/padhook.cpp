@@ -3952,14 +3952,20 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         }
         DCFlushRange(state, sizeof(*state));
     }
-    // Settings > Leaving a game, HOME only: no combo. The GameCube controller
-    // choice keeps the HOME Menu by the controller all the same, as a Classic
-    // Controller's HOME opens the game's HOME Menu through its stand-in
-    // (and its Wii Remote is hidden only with it, pad_classic_hidden), with
-    // no combo at all, so GameCube controllers open nothing (CodeRabbit;
-    // rthome.h's RTHOME_NO_COMBO, which that build checks before any hold
-    // time). The way back's hooks aren't in then (find_way_back).
-    const bool home_for_classic = home && hook.home_combo_off && hook.standin_gamecube;
+    // Settings > Leaving a game, HOME only: no combo. Where Classic
+    // Controllers play, the HOME Menu by the controller stays in all the
+    // same, as a Classic Controller's HOME opens the game's HOME Menu through
+    // its stand-in, with no combo at all, so GameCube controllers open
+    // nothing (CodeRabbit; rthome.h's RTHOME_NO_COMBO, which those builds
+    // check before any hold time). In the GameCube controller choice its Wii
+    // Remote is hidden only with it (pad_classic_hidden). In the Wii Remote
+    // choices, without it, its HOME would be the Wii Remote's own and the
+    // game's HOME Menu would take the stand-in's pointer, not the left stick
+    // (CodeRabbit on #670; pad_classic_extras). The way back's hooks aren't
+    // in then (find_way_back).
+    const bool classic_as_remote = (hook.standin_nunchuk || hook.standin_sideways || hook.standin_pointing) &&
+                                   ctx->gcwii != 0 && hook.classic.route != ClassicRoute::Off;
+    const bool home_for_classic = home && hook.home_combo_off && (hook.standin_gamecube || classic_as_remote);
     ctx->home_on = home && (!hook.home_combo_off || home_for_classic) ? 1u : 0u;
     constexpr std::uint32_t kHomeNoCombo = 0xFFFFFFFFu;  // RTHOME_NO_COMBO
     if (home_for_classic) ctx->home.hold = kHomeNoCombo;
