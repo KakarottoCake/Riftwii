@@ -37,9 +37,9 @@ void game_call(rtslot_wpad& s, std::uint32_t slot, std::uint32_t format, int cla
     rtslot_game_format_result(&s, slot, format, asked, result, now);
 }
 
-// Whether the slot reports in a Classic Controller's format of RiftWii's
-// (rtslot_keeps_read answers it where the slot isn't hidden).
-bool ours(const rtslot_wpad& s, std::uint32_t slot) { return rtslot_keeps_read(&s, slot, 0) != 0; }
+// Whether the slot may report in a Classic Controller's format of RiftWii's
+// (or one not known), as the runtime checks it (rtslot_maybe_ours).
+bool ours(const rtslot_wpad& s, std::uint32_t slot) { return rtslot_maybe_ours(&s, slot) != 0; }
 
 // RiftWii's own ask on a slot, as pad_classic_formats makes it: the
 // reconcile step's answer, sent, and WPAD's result noted.
@@ -419,7 +419,7 @@ void TestGameFormatBack() {
     // Taken off: no Classic Controller there now.
     EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
     EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
-    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 0));
+    EXPECT_TRUE(ours(s, 0));
     EXPECT_EQ(poll(s, 0, 0, -2, 10 + kInterval), 1u);  // refused
     EXPECT_EQ(s.format[0], 7u);
     EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 1u);
@@ -454,7 +454,7 @@ void TestNoController() {
     EXPECT_EQ(s.format[0], RTSLOT_FORMAT_UNKNOWN);
     EXPECT_EQ(read_bytes(s, 0, 0, &how), (std::uint32_t)RTSLOT_REPORT_CORE);
     EXPECT_EQ(how, RTSLOT_READ_AS_REMOTE);
-    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 0));
+    EXPECT_TRUE(ours(s, 0));
     EXPECT_EQ(poll(s, 0, 0, 0, 10 + 2 * kInterval), 1u);  // the Wii Remote back
     EXPECT_EQ(s.format[0], 1u);
     EXPECT_TRUE(!ours(s, 0));
@@ -533,21 +533,20 @@ void TestOvertakenAsk() {
     EXPECT_EQ(r.format[0], 8u);
 }
 
-// The Wii Remote choices leave the game's WPADRead out where the slot is
-// hidden, and where it reports in a Classic Controller's format of
-// RiftWii's (CodeRabbit CLI); not in one the game asked for itself
-// (CodeRabbit).
-void TestKeepsRead() {
+// A slot may report in a Classic Controller's format of RiftWii's where it
+// does, or where its format isn't known (CodeRabbit CLI); not in one the
+// game asked for itself (CodeRabbit).
+void TestMaybeOurs() {
     rtslot_wpad s = fresh();
-    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 1));
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0));
+    EXPECT_TRUE(!ours(s, 0));
     game_call(s, 0, 7, 0, 0, 10);
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0));  // the game's own
+    EXPECT_TRUE(!ours(s, 0));  // the game's own
     s.format[0] = 8;
-    EXPECT_TRUE(rtslot_keeps_read(&s, 0, 0));
+    EXPECT_TRUE(ours(s, 0));
+    s.format[0] = RTSLOT_FORMAT_UNKNOWN;
+    EXPECT_TRUE(ours(s, 0));  // not known
     s.format[0] = 1;
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 0, 0));  // back in a bare one
-    EXPECT_TRUE(!rtslot_keeps_read(&s, 4, 0));
+    EXPECT_TRUE(!ours(s, 0));  // back in a bare one
 }
 
 }  // namespace
@@ -596,7 +595,7 @@ int main() {
     TestNoController();
     TestClassicGone();
     TestOvertakenAsk();
-    TestKeepsRead();
+    TestMaybeOurs();
     TestGameFormatShown();
     if (g_failures) {
         std::cerr << g_failures << " rtslot_wpad check(s) failed" << std::endl;

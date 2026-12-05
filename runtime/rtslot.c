@@ -339,24 +339,6 @@ uint32_t rtslot_classic_format(uint32_t format) {
 }
 
 
-/* Whether `format` is a Classic Controller's (6 to 8). */
-static int rtslot_is_classic(uint32_t format) {
-    return format >= RTSLOT_FORMAT_CLASSIC && format <= RTSLOT_FORMAT_KNOWN_LAST;
-}
-
-/* Whether the slot reports in a Classic Controller's format the game didn't
- * have WPAD take for itself: RiftWii's, whoever's call set it. */
-static int rtslot_ours(const struct rtslot_wpad* s, uint32_t slot) {
-    return rtslot_is_classic(s->format[slot]) && s->format[slot] != s->game[slot];
-}
-
-/* Whether the slot may report in a Classic Controller's format of
- * RiftWii's: it does, or what it reports in isn't known (the game's reads
- * stay bounded until it is). */
-static int rtslot_maybe_ours(const struct rtslot_wpad* s, uint32_t slot) {
-    return rtslot_ours(s, slot) || s->format[slot] == RTSLOT_FORMAT_UNKNOWN;
-}
-
 uint32_t rtslot_game_asks(struct rtslot_wpad* s, uint32_t slot, uint32_t format, int classic) {
     uint32_t mine;
     if (slot >= RTSLOT_SLOTS) return format;
@@ -515,9 +497,4 @@ enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, in
     if (n == 0) return RTSLOT_READ_GAMES;
     *bytes = n;
     return rtslot_maybe_ours(s, slot) || (present && plays) ? RTSLOT_READ_AS_REMOTE : RTSLOT_READ_COPY;
-}
-
-int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden) {
-    if (hidden) return 1;
-    return slot < RTSLOT_SLOTS && rtslot_maybe_ours(s, slot);
 }
