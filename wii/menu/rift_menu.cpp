@@ -4263,6 +4263,8 @@ static const char* FileDeviceExplanation()
 	return tr("Mods that keep files on the SD card, like Pulsar packs, won't find or save their settings, ghosts or leaderboards this time. Your files on the SD card are safe.");
 }
 
+// The launch says the same reasons in its own words (FileDeviceOffText in
+// wii/launch/boot.cpp); keep the two lists in step.
 using riftwii::wii::FileDeviceOffReason;
 
 static const char* FileDeviceReason(FileDeviceOffReason reason)
@@ -5459,15 +5461,27 @@ static void NoteEncryptedDrive()
 }
 
 // What the last game's card log noted (wii/launch/boot.hpp TakeCardLog): into
-// the session log and sd:/riftwii/cardlog.txt, with a popup. Once per run.
+// the session log and sd:/riftwii/cardlog.txt, with a popup when the card had
+// trouble (a pack's DLC it answered alone is listed without one). Once per run.
 static void ReportCardLog()
 {
 	static bool done = false;
 	if (done) return;
 	done = true;
-	const std::vector<std::string> lines = riftwii::wii::TakeCardLog();
+	bool trouble = false;
+	const std::vector<std::string> lines = riftwii::wii::TakeCardLog(trouble);
 	if (lines.empty()) return;
-	FILE* f = std::fopen("sd:/riftwii/cardlog.txt", "a");
+	// The text starts again above a cap, so it stays a file a player can
+	// send after years of DLC launches. session.log keeps this session's
+	// lines; the one before is kept as session-previous.log.
+	constexpr long kCardLogTextMaxBytes = 64 * 1024;
+	long size = 0;
+	if (FILE* old = std::fopen("sd:/riftwii/cardlog.txt", "rb")) {
+		std::fseek(old, 0, SEEK_END);
+		size = std::ftell(old);
+		std::fclose(old);
+	}
+	FILE* f = std::fopen("sd:/riftwii/cardlog.txt", size >= kCardLogTextMaxBytes ? "w" : "a");
 	for (const std::string& line : lines) {
 		logf("%s\n", line.c_str());
 		if (f) std::fprintf(f, "%s\n", line.c_str());
@@ -5476,6 +5490,7 @@ static void ReportCardLog()
 		std::fprintf(f, "\n");
 		std::fclose(f);
 	}
+	if (!trouble) return;
 	ShowPopup(tr("SD card problems"),
 		tr("The SD card had trouble while the last game was saving. The details are in sd:/riftwii/cardlog.txt; please send that file to the RiftWii developers."),
 		tr("OK"));

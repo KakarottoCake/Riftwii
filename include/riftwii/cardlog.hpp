@@ -9,15 +9,17 @@
 
 // The card log the resident runtime keeps during a game (runtime/resident/
 // rt_hook.h, struct rt_cardlog): one 512-byte sector of big-endian words
-// noting what went wrong with the SD card, read back by the loader at its
-// next start. The layout here mirrors rt_hook.h (tests/hook_tests.cpp
-// checks the two agree).
+// noting what went wrong with the SD card and which of a pack's DLC
+// contents the card answered, read back by the loader at its next start.
+// The layout here mirrors rt_hook.h (tests/hook_tests.cpp checks the two
+// agree).
 namespace riftwii {
 
 constexpr std::uint32_t kCardLogMagic = 0x52574344u;  // "RWCD"
-constexpr std::uint32_t kCardLogVersion = 1;
+constexpr std::uint32_t kCardLogVersion = 2;         // 2: the ES counters after the savegame ones
 constexpr std::size_t kCardLogBytes = 512;
-constexpr std::size_t kCardLogRecords = 15;
+constexpr std::size_t kCardLogHeaderBytes = 64;      // then one sector leaves room for 14 events
+constexpr std::size_t kCardLogRecords = 14;
 constexpr std::uint32_t kCardLogNoWrite = 0xFFFFFFFFu;
 
 struct CardLogEvent {
@@ -40,6 +42,14 @@ struct CardLog {
     std::uint32_t failures = 0;
     std::uint32_t retries = 0;
     std::uint32_t settle_polls = 0;
+    // The ES content requests the card answered for the game (a pack's
+    // downloadable content), so a problem report says whether the card
+    // answered them.
+    std::uint32_t es_requests = 0;
+    std::uint32_t es_refused = 0;      // content handles refused (-101)
+    std::uint32_t es_short_reads = 0;  // reads that ended before their length
+    std::uint32_t es_card_opens = 0;   // content files opened on the card
+    std::uint32_t es_learned = 0;      // /dev/es opens done for the game
     std::vector<CardLogEvent> kept;
 };
 

@@ -4,14 +4,17 @@
 """Adds RiftWii's start-up stash to a DOL as one more data section.
 
     python3 tools/dol_stash.py riftwii.dol --version 2610-460 \\
-        --limit 0x81200000 licence.zst=build_wii/licence.zst ...
+        --elf riftwii.elf --limit 0x81200000 \\
+        licence.zst=build_wii/licence.zst ...
 
 The stash holds data the menu needs only now and then (its font, its
-translations, the GPL's text). The section is placed right after the
-DOL's BSS, 32-byte aligned: where libogc starts RiftWii's heap. crt0
-copies it to MEM2 before anything else runs (wii/core/stash.cpp), so
-those bytes of MEM1 become heap. The format is in
-include/riftwii/stashimage.hpp.
+translations, the GPL's text). The section is placed where RiftWii's
+heap starts, 32-byte aligned: at the DOL's BSS end, or with --elf at the
+__bss_end that script gives, which is past the buffers
+wii/core/mem1tail.ld pins above .bss; the DOL's BSS is extended to it so
+loaders clear that far. crt0 copies the stash to MEM2 before anything
+else runs (wii/core/stash.cpp), so those bytes of MEM1 become heap. The
+format is in include/riftwii/stashimage.hpp.
 
 --limit is the highest address the section may end at: the build fails
 past it. RiftWii's heap stops at the game's apploader (0x81200000), and
@@ -44,6 +47,28 @@ DOL_HEADER_BYTES = 0x100
 
 def align(value, to):
     return (value + to - 1) & ~(to - 1)
+
+
+def elf_symbol(path, name):
+    """The value of a symbol in an ELF32 big-endian file, or None."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 2:
+        raise ValueError("%s: not a 32-bit big-endian ELF file" % path)
+    shoff, = struct.unpack_from(">I", data, 0x20)
+    shentsize, shnum = struct.unpack_from(">HH", data, 0x2E)
+    sections = [struct.unpack_from(">IIIIIIIIII", data, shoff + i * shentsize) for i in range(shnum)]
+    for sec in sections:
+        if sec[1] != 2:  # SHT_SYMTAB
+            continue
+        str_offset = sections[sec[6]][4]  # sh_link: the string table
+        offset, size, entsize = sec[4], sec[5], sec[9]
+        for i in range(size // entsize):
+            sym_name, value = struct.unpack_from(">II", data, offset + i * entsize)
+            end = data.index(b"\0", str_offset + sym_name)
+            if data[str_offset + sym_name:end].decode("ascii", "replace") == name:
+                return value
+    return None
 
 
 def fnv1a(data):
@@ -87,7 +112,7 @@ def build_image(version, items):
     return bytes(image)
 
 
-def add_to_dol(dol, image, limit):
+def add_to_dol(dol, image, limit, heap_start=None):
     """Returns (new DOL, section address)."""
     if len(dol) < DOL_HEADER_BYTES:
         raise ValueError("not a DOL: %d bytes" % len(dol))
@@ -96,6 +121,17 @@ def add_to_dol(dol, image, limit):
     addresses = list(struct.unpack_from(">18I", header, ADDRESS_TABLE))
     sizes = list(struct.unpack_from(">18I", header, SIZE_TABLE))
     bss_address, bss_size = struct.unpack_from(">II", header, BSS_ADDRESS)
+    if heap_start is not None:
+        # The linker script pinned buffers above .bss and moved the heap's
+        # start past them (wii/core/mem1tail.ld): the DOL's BSS has to
+        # reach there, or a loader clears less than the program expects.
+        if heap_start < bss_address + bss_size:
+            raise ValueError("the heap starts at 0x%08x, below the BSS end 0x%08x"
+                             % (heap_start, bss_address + bss_size))
+        if heap_start % 32:
+            raise ValueError("the heap start 0x%08x is not 32-byte aligned" % heap_start)
+        bss_size = heap_start - bss_address
+        struct.pack_into(">II", header, BSS_ADDRESS, bss_address, bss_size)
     # libogc's __Arena1Lo is the BSS's end rounded up to 32 bytes; the
     # stash starts there, and wii/core/stash.cpp looks for it there.
     address = align(bss_address + bss_size, 32)
@@ -128,6 +164,8 @@ def main():
     parser.add_argument("--version", required=True, help="RiftWii's version, as RIFTWII_VERSION")
     parser.add_argument("--limit", required=True, type=lambda text: int(text, 0),
                         help="the highest address the stash may end at")
+    parser.add_argument("--elf", help="the ELF the DOL was made from: the stash goes at its __bss_end, "
+                                      "past the buffers wii/core/mem1tail.ld pins above .bss")
     parser.add_argument("--image-out", help="also write the stash image alone here")
     parser.add_argument("items", nargs="+", help="name=path, in order")
     args = parser.parse_args()
@@ -140,10 +178,15 @@ def main():
         with open(path, "rb") as f:
             items.append((name, f.read()))
     try:
+        heap_start = None
+        if args.elf:
+            heap_start = elf_symbol(args.elf, "__bss_end")
+            if heap_start is None:
+                raise ValueError("%s: no __bss_end" % args.elf)
         image = build_image(args.version, items)
         with open(args.dol, "rb") as f:
             dol = f.read()
-        new_dol, address = add_to_dol(dol, image, args.limit)
+        new_dol, address = add_to_dol(dol, image, args.limit, heap_start)
     except ValueError as error:
         print("dol_stash.py: %s" % error, file=sys.stderr)
         return 1

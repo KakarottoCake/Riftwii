@@ -682,6 +682,34 @@ bool ParseSavegameNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std:
     patch.order.push_back(PatchStep{PatchKind::Savegame, patch.savegames.size() - 1});
     return true;
 }
+bool ParseDlcNode(pugi::xml_node n, Patch& patch, Ctx& ctx, int depth, std::string& error) {
+    static const char* const allowed[] = {"external", nullptr};
+    if (!EnterElement(n, ctx, depth, allowed, "dlc", error)) return false;
+    for (auto c : n.children()) {
+        if (c.type() == pugi::node_element) WarnUnknownChild(ctx, "dlc", c);
+    }
+    // The title and the folder are the game's own; `external` is where the
+    // game's DLC comes from, resolved like every other external path. An
+    // element without it would be dropped and the game would start without
+    // the content the pack asked for, so the pack is refused instead
+    // (`ctx.fatal`: Recover() must not turn this into a warning).
+    if (!AttrPresent(n, "external")) {
+        ctx.fatal = true;
+        error = "dlc missing external";
+        return false;
+    }
+    DlcPatch d;
+    // `external=""` names no folder: the pack is refused like one whose
+    // element is missing, not dropped with a warning so that the game
+    // starts without the content the pack asked for.
+    if (!ReadExternal(n, "external", "dlc", true, d.external, error)) {
+        ctx.fatal = true;
+        return false;
+    }
+    patch.dlc.push_back(d);
+    patch.order.push_back(PatchStep{PatchKind::Dlc, patch.dlc.size() - 1});
+    return true;
+}
 // Riivolution looks both paths up from the disc's root, so a path
 // without the leading '/' is taken as one.
 bool ReadShiftPath(pugi::xml_node n, const char* name, std::string& out, std::string& error) {
@@ -763,6 +791,8 @@ bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
             ok = ParseMemoryNode(c, p, ctx, depth + 1, error);
         } else if (cn == "savegame") {
             ok = ParseSavegameNode(c, p, ctx, depth + 1, error);
+        } else if (cn == "dlc") {
+            ok = ParseDlcNode(c, p, ctx, depth + 1, error);
         } else if (cn == "shift") {
             ok = ParseShiftNode(c, p, ctx, depth + 1, error);
         } else {
@@ -1381,6 +1411,12 @@ bool parse_package(const std::string& input, Package& output, std::string& error
             if (seenOptions) Warn(ctx, "more than one <options>; their sections are merged");
             seenOptions = true;
             if (!ParseOptions(c, ctx, 2, error)) return false;
+        } else if (cn == "dlc") {
+            // A <dlc> outside a <patch> selects downloadable content that
+            // nothing in the plan could carry. Refusing the pack is the one
+            // answer that cannot launch a game without its DLC.
+            error = "dlc must be inside a patch";
+            return false;
         } else if (cn == "patch") {
             if (!ParsePatchDef(c, ctx, 2, error) && !Recover(ctx, "a <patch>", error)) return false;
         } else if (cn == "network") {
@@ -1684,6 +1720,7 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
             for (std::size_t i = 0; i < p.folders.size(); ++i) order.push_back(PatchStep{PatchKind::Folder, i});
             for (std::size_t i = 0; i < p.memory.size(); ++i) order.push_back(PatchStep{PatchKind::Memory, i});
             for (std::size_t i = 0; i < p.savegames.size(); ++i) order.push_back(PatchStep{PatchKind::Savegame, i});
+            for (std::size_t i = 0; i < p.dlc.size(); ++i) order.push_back(PatchStep{PatchKind::Dlc, i});
             for (std::size_t i = 0; i < p.shifts.size(); ++i) order.push_back(PatchStep{PatchKind::Shift, i});
         }
         for (const auto& step : order) {
@@ -1783,6 +1820,20 @@ bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOp
                 if (!budget.need(sizeof(SavegamePatch) + sizeof(PatchStep) + HeapBytes(s.external)) ||
                     !try_push_back(tmp.savegames, std::move(s)) ||
                     !try_push_back(tmp.order, PatchStep{PatchKind::Savegame, tmp.savegames.size() - 1})) {
+                    return out_of_room();
+                }
+                break;
+            }
+            case PatchKind::Dlc: {
+                if (step.index >= p.dlc.size()) { error = "corrupt patch order"; return false; }
+                DlcPatch d = p.dlc[step.index];
+                if (!ResolveExternal(d.external, base, sel, disc, "external", d.external, error)) return false;
+                if (!options.allow_dlc) {
+                    unsupported.push_back(Where(sel) + ": <dlc> redirection is not supported yet");
+                }
+                if (!budget.need(sizeof(DlcPatch) + sizeof(PatchStep) + HeapBytes(d.external)) ||
+                    !try_push_back(tmp.dlc, std::move(d)) ||
+                    !try_push_back(tmp.order, PatchStep{PatchKind::Dlc, tmp.dlc.size() - 1})) {
                     return out_of_room();
                 }
                 break;

@@ -101,6 +101,10 @@ other, and a failed transfer is tried again after a pause (2, 8, 32 ms).
 What still fails is written to a one-sector card log
 (`sd:/riftwii/cardlog.bin`) that the menu turns into
 `sd:/riftwii/cardlog.txt` at the next start (`src/data/cardlog.cpp`).
+When the game leaves, the same sector is written even with no failure,
+with the ES content requests the card answered for a pack's DLC, so a
+problem report says whether the card answered them. A pack whose only
+redirect is its DLC gets the log too, without a save folder.
 
 **Pad hook** (`runtime/pad/`, `runtime/rtgcad.c`). With the GameCube
 adapter on, a second blob hooks the game's `PADRead` and
@@ -1131,7 +1135,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `sd:/riftwii/covers/`, `screenshots/` | Cover art as textures; screenshots (menu and games) |
 | `sd:/riftwii/rvz/` | RVZ group tables the runtime reads |
 | `sd:/riftwii/update.txt` | The last update check |
-| `sd:/riftwii/cardlog.bin`, `cardlog.txt` | The SD card's failures during the last game, and their text |
+| `sd:/riftwii/cardlog.bin`, `cardlog.txt` | The SD card's failures during the last game and the DLC contents it answered, and their text |
 | `sd:/games/<ID>/game.iso` | A GameCube game |
 | `sd:/riftwii/patches/*.xdelta` | Patch-only GameCube mods, built into `sd:/games/<ID>/` once |
 | `sd:/riftwii/gc/cards/<ID>.raw`, `shared.raw`, `shared-jp.raw`, `named/<name>.raw`, `named-jp/<name>.raw` | GameCube memory cards (a named card: `gc_named_card_path`) |

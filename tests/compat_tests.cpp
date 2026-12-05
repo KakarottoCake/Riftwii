@@ -40,6 +40,7 @@ static riftwii::PlanOptions AllowAll() {
     o.allow_folders = true;
     o.allow_memory = true;
     o.allow_savegames = true;
+    o.allow_dlc = true;
     o.allow_filename_targets = true;
     return o;
 }

@@ -318,10 +318,13 @@ typedef void (*rt_game_callback_fn)(int32_t result, uint32_t user_data);
  * where the savegame engine notes what went wrong with the card during
  * the game, so a failure on hardware can be traced to its cause. Words
  * are big-endian (the Wii's own order). The first RT_CARDLOG_RECORDS
- * events are kept; `events` counts them all. */
+ * events are kept; `events` counts them all. When the game leaves, the
+ * sector is written even with no event, so the ES content requests the
+ * runtime answered for a pack's DLC reach the menu's problem report: the
+ * two words after the savegame counters are theirs. */
 #define RT_CARDLOG_MAGIC 0x52574344u  /* "RWCD" */
-#define RT_CARDLOG_VERSION 1u
-#define RT_CARDLOG_RECORDS 15u
+#define RT_CARDLOG_VERSION 2u            /* 2: the ES counters below */
+#define RT_CARDLOG_RECORDS 14u            /* two more header words leave room for 14 */
 /* Event kinds. */
 #define RT_CARDLOG_REFUSED 1u         /* IOS refused to take a save transfer */
 #define RT_CARDLOG_FAILED 2u          /* a save transfer failed */
@@ -363,6 +366,15 @@ struct rt_cardlog {
     uint32_t failures;
     uint32_t retries;
     uint32_t settle_polls;
+    /* rt_fs_state.dlc's counters as they stood when the log was written:
+     * the ES content requests the card answered for the game (a pack's
+     * DLC), and what it answered. */
+    uint32_t es_requests;
+    uint32_t es_refused;
+    uint32_t es_short_reads;
+    uint32_t es_card_opens;
+    uint32_t es_learned;
+    uint32_t spare[3];       /* explicit: zero, so the records start at 64 bytes */
     struct rt_cardlog_record records[RT_CARDLOG_RECORDS];
 };
 /* Both come out of the game's MEM2 arena. Saves are small and written
@@ -463,6 +475,158 @@ struct rt_fs_job {
     char paths[2u * RTFS_PATH_BYTES] __attribute__((aligned(32)));
 };
 
+struct rt_context;
+struct rt_fs_state;
+
+/* The game's downloadable content (Riivolution's <dlc>): the card's
+ * 00010005 titles, listed by the loader into a table this state points
+ * at, and their contents read through ES (/dev/es). The game asks how
+ * many contents a title has, opens one by index, reads it and reads its
+ * title metadata; the runtime answers those from the card. */
+#define RTDLC_MAX_TITLES 16u
+#define RTDLC_MAX_FDS 8u
+#define RTDLC_MAX_ES_FDS 4u   /* /dev/es descriptors remembered at once */
+#define RTDLC_HANDLE_BASE 0x50000000u   /* above any IOS and the file engine's */
+#define RTDLC_TITLE_TYPE 0x00010005u
+/* A title's TMD, as the pack ships it in the title's folder and as the
+ * runtime serves it. Its signature area is 0x140 bytes when RSA-2048
+ * signed (0x00010001) and 0x240 when RSA-4096 signed (0x00010000), so
+ * everything after it moves with it: the title ID 0x4C into it, the
+ * number of contents 0x9E and the content records 0xA4, where libogc's
+ * tmd places them. A record is 36 bytes: its content ID, the index it is
+ * opened by, its type, its size and its hash. */
+#define RTDLC_TMD_RSA2048 0x00010001u
+#define RTDLC_TMD_RSA4096 0x00010000u
+#define RTDLC_TMD_SIG_2048 0x140u
+#define RTDLC_TMD_SIG_4096 0x240u
+#define RTDLC_TMD_TITLE_IN 0x4Cu
+#define RTDLC_TMD_COUNT_IN 0x9Eu
+#define RTDLC_TMD_CONTENTS_IN 0xA4u
+#define RTDLC_TMD_CONTENT_BYTES 36u
+#define RTDLC_TMD_INDEX_IN 4u      /* a record's index, after its content ID */
+#define RTDLC_TMD_SIZE_IN 8u       /* its size, a 64-bit field after the type */
+#define RTDLC_VIEW_BYTES 0xD8u            /* a ticket view */
+/* Where the title ID of a ticket view starts, as libogc's tikview lays
+ * it out: the view at 0, the ticket's ID at 4 and the device type at
+ * 0xC come first. */
+#define RTDLC_VIEW_TITLE_AT 0x10u
+/* Its access mask and the 64-byte content mask after the view's reserved
+ * bytes, as libogc's tikview lays them out (0x18 and 0x56): the pack's
+ * title is the whole of it, as the real ticket has them (0xFFFF and every
+ * bit of a content set). */
+#define RTDLC_VIEW_ACCESS_AT 0x18u
+#define RTDLC_VIEW_CONTENT_AT 0x56u
+#define RTDLC_VIEW_CONTENT_BYTES 0x40u
+/* One title of the card (loader-filled). The pack ships its whole TMD:
+ * every record and the signature, as a console's own title has it, and
+ * that is what the game reads for the title's metadata (0x34/0x35) at
+ * `tmd_offset`. `count` is the contents whose <index>.bin file the
+ * folder holds, and the game lists and opens those (0x10/0x11/0x24) from
+ * a second TMD that holds just their records and the pack's header, at
+ * `card_offset`: a record with no file has no song to play there. */
+struct rtdlc_title {
+    uint32_t title;       /* its title ID's low four bytes, as the folder names them */
+    uint32_t count;       /* the contents on the card: the TMD's records with a file */
+    uint32_t tmd_size;    /* its TMD's bytes, as the pack ships them */
+    uint32_t card_size;   /* the card's contents' TMD: its header and those records */
+    uint32_t tmd_offset;  /* where the pack's TMD starts in the state's TMD block */
+    uint32_t card_offset; /* where the card's contents' one starts there */
+};
+
+/* A content the game has open. */
+struct rtdlc_file {
+    uint32_t in_use;
+    uint32_t title;
+    uint32_t content;
+    uint32_t size;     /* the content's bytes, as the card's table lists them */
+    uint32_t position; /* where the game's next read starts */
+    int32_t fd;        /* the file engine's descriptor for the card file */
+};
+
+/* Lives in rt_fs_state (the fixed part: nothing is served until the
+ * loader lists a folder, and the table stays empty until then). */
+struct rtdlc_state {
+    uint32_t known;           /* how many of es_fds are the game's /dev/es descriptors */
+    int32_t es_fds[RTDLC_MAX_ES_FDS];
+    uint32_t titles;
+    uint32_t root_len;
+    uint32_t requests;        /* ES requests the card answered */
+    uint32_t refused;         /* content handles refused (-101) */
+    uint32_t short_reads;     /* content reads that ended before their length, the file not ended */
+    uint32_t card_opens;      /* content files opened on the card */
+    uint32_t learned;         /* /dev/es opens done for the game */
+    const struct rtdlc_title* table;  /* loader-filled: the card's titles */
+    const uint8_t* tmd;               /* loader-filled: their TMDs, one after another */
+    char root[RTFS_PATH_BYTES];        /* the <dlc> folder, no trailing slash; empty = card root */
+    char path[RTFS_PATH_BYTES] __attribute__((aligned(32)));  /* an internal request's "file" path */
+    struct rtdlc_file files[RTDLC_MAX_FDS];
+};
+
+/* Loader-filled: `root` is the folder holding private/wii/data ("", or
+ * "/" for the card's root), `titles` the card's titles and `tmd` the
+ * block their TMDs start in (the table and the block live in the
+ * loader's state block and must outlive the game). Inline: the loader
+ * links no runtime code, so it fills the same state in. */
+static inline void rtdlc_init(struct rtdlc_state* d, const char* root, const struct rtdlc_title* titles,
+                             uint32_t count, const uint8_t* tmd) {
+    uint32_t n = 0, i;
+    if (d == 0) return;
+    d->known = 0;
+    for (i = 0; i < RTDLC_MAX_ES_FDS; ++i) d->es_fds[i] = -1;
+    d->titles = 0;
+    d->root_len = 0;
+    d->requests = 0;
+    d->refused = 0;
+    d->short_reads = 0;
+    d->card_opens = 0;
+    d->learned = 0;
+    d->table = 0;
+    d->tmd = 0;
+    for (i = 0; i < RTDLC_MAX_FDS; ++i) {
+        d->files[i].in_use = 0;
+        d->files[i].title = 0;
+        d->files[i].content = 0;
+        d->files[i].size = 0;
+        d->files[i].position = 0;
+        d->files[i].fd = -1;
+    }
+    /* An empty path is the card's root; a longer one (past the engine's
+     * 64-byte path field) cannot be served. */
+    if (root != 0) {
+        while (n < RTFS_PATH_BYTES && root[n] != 0) ++n;
+        if (n >= RTFS_PATH_BYTES || (n != 0 && (root[0] != '/' || n > RTFS_PATH_BYTES - 35u))) n = 0;
+        while (n > 1 && root[n - 1u] == '/') --n;
+        if (n == 1) n = 0;
+    }
+    d->root_len = n;
+    for (i = 0; i < n; ++i) d->root[i] = root[i];
+    d->root[n] = 0;
+    d->path[0] = 0;
+    if (titles == 0 || count == 0) return;
+    d->table = titles;
+    d->tmd = tmd;
+    d->titles = count > RTDLC_MAX_TITLES ? RTDLC_MAX_TITLES : count;
+}
+
+/* Whether `path` (the game's IOS_Open path) is the /dev/es device. */
+int rtdlc_is_es_device(const char* path);
+
+/* The /dev/es descriptors the game's opens returned (a game can hold
+ * more than one), and the game's close of one of them: the content
+ * handles are released once it holds none any more. */
+void rtdlc_learn_es_fd(struct rtdlc_state* d, int32_t fd);
+int rtdlc_es_fd_known(const struct rtdlc_state* d, int32_t fd);
+void rtdlc_forget_es_fd(struct rt_context* ctx, struct rt_fs_state* st, int32_t fd);
+
+/* One ES ioctlv on the game's /dev/es, made as libogc's es.c makes it:
+ * every argument is a vector of its own, and some answers (a content's fd,
+ * the bytes read, the new position) are the call's result. 1 when the
+ * card answers it (the out vectors hold the answer and `*result` the
+ * call's result), 0 when it goes to IOS (another title, another request,
+ * or another layout). */
+int rtdlc_ioctlv(struct rt_context* ctx, struct rt_fs_state* st, uint32_t request, uint32_t in_count,
+                 uint32_t out_count, uint32_t vectors, uint32_t* result);
+
 /* Savegame FS interception state. Lives in a loader-owned block (MEM2
  * data area on the console, 32-byte aligned) so struct rt_context stays
  * within its embedded slot; the context holds only a pointer. The IPC
@@ -499,6 +663,7 @@ struct rt_fs_state {
     uint32_t waits;                /* sync arrivals that waited */
     uint32_t wait_timeouts;        /* of those, answered -114 after RT_FS_WAIT_TICKS */
     uint32_t fs_fd_learned;        /* /dev/fs fds learned (snoop or sync call-through) */
+    uint32_t es_fd_learned;        /* /dev/es fds learned (the game's open, done for it) */
     uint32_t imports;              /* renames into the directory served by importing the file */
     uint32_t import_failures;      /* of those, failed (the destination is then absent) */
     uint32_t import_refused;       /* renames across the boundary refused with -102 */
@@ -553,6 +718,9 @@ struct rt_fs_state {
      * buffers. With no save directory served (the file
      * device alone) nothing classifies as inside it, so no import or clone
      * runs, and the loader leaves this tail out. */
+    /* The card's downloadable content (rtdlc.h): always in the fixed
+     * part, empty until the loader lists a <dlc> folder. */
+    struct rtdlc_state dlc;
     uint8_t import[RT_FS_IMPORT_BYTES] __attribute__((aligned(32)));
     /* The synchronous import's stage/backup/rename paths. They cannot live
      * on the stack like the job's can in its record: the engine only ever

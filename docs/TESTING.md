@@ -251,6 +251,35 @@ From a USB drive or the SD card where you can:
 - [ ] **Wii Fit Plus** with a Balance Board.
 - [ ] **Metroid Prime Trilogy** with a cheat on, inside one of its games.
 
+### Rock Band 3 with one DLC song (Dolphin)
+
+Use a Rock Band 3 pack that lists DLC songs, such as Rock Band 3
+Deluxe, with one DLC song in its XML: **Bohemian Rhapsody (Queen)**.
+Dolphin is the only way to try a console whose owned-DLC list is not the
+game's, short of a Wii with the same files. The pack's folder must hold
+the title's own `title.tmd` beside its `NNN.bin` files: its records say
+each content's ID, type and size. The game's own SD backups (the `Bk`
+header) stop the launch by name, and a file that is not a U8 archive is
+served with a note in `boot.log`.
+
+- [ ] **Start** the pack on the SD card, open Rock Band 3's song list:
+  Bohemian Rhapsody is there with its chart and plays its audio. This
+  item decides it: a song that is listed but won't play is ciphertext
+  reaching the game, whatever the counters say.
+- [ ] **Leave through the game**, not Dolphin's stop button: its own Reset
+  or Return to RiftWii, so the card log gets written (a switch-off
+  leaves no DLC line).
+- [ ] **Card log**: `sd:/riftwii/cardlog.bin` (version 2) holds the
+  counters as numbers; `sd:/riftwii/cardlog.txt`, written from it at the
+  next start, carries the `DLC: N content request(s) the card answered,
+  …` line, N counting the DLC contents the card served for the pack (the
+  line has no song name), with no refusals or short reads. The line
+  can't tell plain files from encrypted ones.
+- [ ] **Report**: Settings > Help > Send a problem report carries the card
+  log's text (`sd:/riftwii/cardlog.txt`) as a file, with the same DLC
+  line and counts, so it shows whether the card answered; the song
+  playing is what shows the files reached the game as they were.
+
 ## 14. GameCube games
 
 Super Mario Sunshine as `sd:/games/GMSE01/game.iso` with Super Mario

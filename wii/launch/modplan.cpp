@@ -488,6 +488,7 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     allowed.allow_folders = true;
     allowed.allow_memory = true;
     allowed.allow_savegames = true;
+    allowed.allow_dlc = true;
     Plan plan;
     if (!plan_package(package, disc, allowed, plan, error)) return false;
     // A network pack's files are in its cache folder, as on the PC.
@@ -526,6 +527,22 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         mod.savegame_dir = sd;
         mod.savegame_clone = sg.clone;
         mod.notes.push_back("savegame redirected to " + sd + (sg.clone ? " (NAND save cloned into a new folder)" : " (no clone)"));
+    }
+
+    // <dlc>: the folder the game's downloadable content comes from. Like a
+    // <savegame>, the last one a choice picks wins when more than one is
+    // selected: the content is one folder's per launch.
+    for (const DlcPatch& dlc : plan.dlc) {
+        std::string abs = dlc.external;
+        while (abs.size() > 1 && abs.back() == '/') abs.pop_back();
+        const std::string dir = "sd:" + abs;
+        if (!mod.dlc_dir.empty() && mod.dlc_dir != dir) {
+            logf("Mods: %s: DLC folder %s takes the place of %s (the last one picked is used)\n",
+                 xml_sd_path.c_str(), dir.c_str(), mod.dlc_dir.c_str());
+            mod.notes.push_back("DLC " + mod.dlc_dir + " replaced by a later choice's");
+        }
+        mod.dlc_dir = dir;
+        mod.notes.push_back("downloadable content read from " + dir);
     }
 
     // <folder> patches become <file> patches (listing the card). The note
@@ -704,7 +721,8 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         }
         return false;
     }
-    if (expanded.empty() && plan.memory.empty() && plan.savegames.empty() && plan.shifts.empty()) {
+    if (expanded.empty() && plan.memory.empty() && plan.savegames.empty() && plan.shifts.empty() &&
+        plan.dlc.empty()) {
         std::vector<std::string> folder_notes(mod.notes.begin() + expand_notes_from, mod.notes.end());
         error = describe_empty_plan(xml_sd_path, probe.header.game_id, plan, folder_notes);
         return false;

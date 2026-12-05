@@ -49,10 +49,12 @@ struct DiscProbe {
 // The card log (riftwii/cardlog.hpp): created blank before a game with
 // the savegame redirect, filled by the resident runtime during it.
 inline constexpr const char* kCardLogPath = "sd:/riftwii/cardlog.bin";
-// The last game's card log as text lines, empty when it noted nothing (or
-// there is none); a log with events is blanked once read, so each is
-// reported once. Needs the card mounted.
-std::vector<std::string> TakeCardLog();
+// The last game's card log as text lines (a summary, then one line per
+// kept event), empty when it noted nothing (or there is none): trouble
+// with the card, or a pack's DLC the card answered. `trouble` says which
+// the summary names, and the menu warns the player then. The log is
+// blanked once read, so each is reported once. Needs the card mounted.
+std::vector<std::string> TakeCardLog(bool& trouble);
 
 struct ProbeOptions {
     // d2x FRAG mode exposes a virtual disc and must not receive the normal
@@ -167,6 +169,12 @@ struct BootOptions {
     // <savegame>): an emulated NAND (wii/storage/d2xsave.hpp) whose
     // title/<type>/<id>/data is served; flat files from before move in.
     bool savegame_own = false;
+    // <dlc>: the sd:/ folder the game's downloadable content comes from (the
+    // folder holding its private/wii/data/<code>), served by the runtime
+    // from the card (requires install_resident and Riivolution's "file"
+    // device). Empty: the game keeps its own. A folder that cannot be read
+    // or holds no content stops the launch with a reason.
+    std::string dlc_dir;
     // Riivolution's "file" device for the game (Pulsar's settings and
     // ghosts on the card): served by the resident runtime from the card's
     // root whenever the runtime is installed and the card is up after the

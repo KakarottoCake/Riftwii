@@ -104,8 +104,12 @@ LDFLAGS		+=	-Wl,--no-eh-frame-hdr
 # Keep libgcc's own unwind initialization records, but no exception tables
 # for the libraries: this program catches nothing (docs/MEMORY.md).
 # The driver sees -T and skips its implicit rvl.ld; name it here after
-# our discard rules so the rest of libogc's layout stays the default.
-LDFLAGS		+=	-T $(PROJECT_ROOT)/wii/core/noexcept.ld -T $(DEVKITPPC)/powerpc-eabi/lib/rvl.ld
+# our discard rules so the rest of libogc's layout stays the default. The
+# last script pins the buffers that need nothing before main, and with
+# them the 16 MiB line (wii/core/mem1tail.ld); it has to come after
+# rvl.ld, which starts the layout at 0x00003400 and 0x80003F00.
+LDFLAGS		+=	-T $(PROJECT_ROOT)/wii/core/noexcept.ld -T $(DEVKITPPC)/powerpc-eabi/lib/rvl.ld \
+				-T $(PROJECT_ROOT)/wii/core/mem1tail.ld
 # FILE and console output share snprintf's formatter. Keep stdio's writes
 # and buffering, without a second 15 KiB engine (wii/core/streamprint.cpp).
 LDFLAGS		+=	-Wl,--wrap=printf,--wrap=fprintf,--wrap=vprintf,--wrap=vfprintf
@@ -305,7 +309,8 @@ DEPENDS	:=	$(OFILES:.o=.d) $(MEM1_TAIL:.o=.d)
 # main targets
 #---------------------------------------------------------------------------------
 # The DOL is elf2dol's, plus the start-up stash as one more data section
-# right above .bss (tools/dol_stash.py). The build fails if the stash
+# at the heap's start, past the buffers wii/core/mem1tail.ld pins above
+# .bss (tools/dol_stash.py). The build fails if the stash
 # would end past STASH_LIMIT: the game's apploader at 0x81200000, which is
 # also where RiftWii's heap stops, and well below 0x81300000, where the
 # Homebrew Channel refused a DOL section on a real Wii. riftwii.elf has
@@ -333,7 +338,7 @@ $(OUTPUT).dol: $(OUTPUT).elf $(STASHFILES) $(PROJECT_ROOT)/tools/dol_stash.py $(
 	@$(PYTHON) $(PROJECT_ROOT)/tools/check_mem1_line.py $<
 	@elf2dol $< "$(UNPACKED)"
 	@$(PYTHON) $(PROJECT_ROOT)/tools/dol_stash.py "$(UNPACKED)" --version "$(RIFTWII_VERSION)" --limit $(STASH_LIMIT) \
-		$(foreach f,$(STASHFILES),$(f)=$(f))
+		--elf "$<" $(foreach f,$(STASHFILES),$(f)=$(f))
 	@$(PYTHON) $(PROJECT_ROOT)/tools/make_plugin.py check --dol "$(UNPACKED)" --stamp "$(RIFTWII_BUILD_STAMP)" \
 		--version "$(RIFTWII_VERSION)" $(PLUGIN_FILES)
 ifeq ($(PACK),0)
@@ -364,7 +369,8 @@ $(OFILES_SOURCES): $(HFILES)
 # they depend on a stamp rewritten when the version differs.
 # Every object also depends on this Makefile, so a changed -O or other
 # flag (the per-file -O2 list below) rebuilds the objects it applies to.
-$(OFILES_SOURCES): $(PROJECT_ROOT)/CMakeLists.txt $(PROJECT_ROOT)/Makefile.wii $(PROJECT_ROOT)/wii/core/noexcept.ld
+$(OFILES_SOURCES): $(PROJECT_ROOT)/CMakeLists.txt $(PROJECT_ROOT)/Makefile.wii $(PROJECT_ROOT)/wii/core/noexcept.ld \
+		$(PROJECT_ROOT)/wii/core/mem1tail.ld
 VERSION_STAMP := riftwii_version.stamp
 VERSION_USERS := $(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(notdir $(shell grep -l -e RIFTWII_VERSION -e RIFTWII_BUILD_STAMP $(foreach dir,$(WII_DIRS) $(SRC_DIRS) runtime,$(PROJECT_ROOT)/$(dir)/*.c $(PROJECT_ROOT)/$(dir)/*.cpp) 2>/dev/null))))
 $(shell [ "$$(cat $(VERSION_STAMP) 2>/dev/null)" = "$(RIFTWII_BUILD_STAMP)" ] || echo "$(RIFTWII_BUILD_STAMP)" > $(VERSION_STAMP))
