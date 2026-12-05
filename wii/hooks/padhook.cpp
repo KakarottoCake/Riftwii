@@ -3888,20 +3888,20 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     logf("GameCube adapter: hooked%s\n", motor_site.function == 0 ? " (PADRead only)" : "");
     if (ctx->gcwii != 0 && hook.standin_gamecube) {
         const auto* state = reinterpret_cast<const rtgcwii*>(ctx->gcwii);
-        const bool read = state->classic_wpad_read != 0 || state->classic_kpad != 0;
+        // classic_set_format is set only with a way to read them (WPADRead's
+        // replay or the KPAD read: classic_route), so one that plays is
+        // always read by one of the two.
         if (state->classic_set_format == 0) {
-            logf("GameCube adapter: Classic Controllers don't play as GameCube controllers in this game (WPAD's "
-                 "hooks didn't all go in): they stay the game's own\n");
+            logf("GameCube adapter: Classic Controllers don't play as GameCube controllers in this game: they stay "
+                 "the game's own (an earlier line says why)\n");
         } else {
             logf("GameCube adapter: Classic Controllers are GameCube controllers in this game (each plays in the "
-                 "first free port, kept for the session, where no GameCube controller is; %s%s; state at 0x%08x)\n",
-                 ctx->home_on && read
+                 "first free port, kept for the session, where no GameCube controller is; %s, %s; state at "
+                 "0x%08x)\n",
+                 ctx->home_on
                      ? "the game doesn't see their Wii Remotes, and a Classic Controller's HOME opens the HOME Menu"
                      : "the game sees their Wii Remotes with nothing attached, whose own HOME opens the HOME Menu",
-                 read ? (state->classic_wpad_read != 0 ? ", read through WPADRead" : ", read through the KPAD read")
-                      : ", read from the game's own KPAD reads only (no WPADRead found, and this KPAD's read can't be "
-                        "used)",
-                 ctx->gcwii);
+                 state->classic_wpad_read != 0 ? "read through WPADRead" : "read through the KPAD read", ctx->gcwii);
         }
     } else if (ctx->gcwii != 0) {
         logf("GameCube adapter: GameCube controllers are %s in this game (port 1 plays as Wii Remote 1 and so on; "

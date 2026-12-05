@@ -71,7 +71,7 @@ CAPS = {
     "padw": 53 * KIB,    # 50,912; 53,408 on 5 Dec
     "padaw": 41 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec
     "padsw": 53 * KIB,   # 51,296; 53,792 on 5 Dec
-    "padasw": 41 * KIB,  # 39,232; 41,728 on 5 Dec
+    "padasw": 41 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec
     "padpt": 53 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec
     "padapt": 41 * KIB,  # 39,168; 41,664 on 5 Dec
     # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
@@ -82,7 +82,11 @@ CAPS = {
     # 1 KiB on 4 Dec (Grant): the same CodeRabbit fixes on #670 (the game's
     # WPADRead bounded on a channel with no Classic Controller, the HOME
     # stand-in's hold) left it 96 bytes under.
-    "padgc": 47 * KIB,   # 46,624
+    # padgc and padasw raised 256 bytes later on 5 Dec (Grant's 256 bytes
+    # spare): the pad code's own KPAD read no longer overwrites a newer
+    # sample from the game's (CodeRabbit on #670) left padasw 192 bytes
+    # spare, and padgc was at its cap to the byte.
+    "padgc": 47 * KIB + 256,   # 46,624; 48,128 on 5 Dec
     "padagc": 36 * KIB,  # 34,560; 35,744 on 4 Dec
 }
 

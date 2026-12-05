@@ -1908,9 +1908,9 @@ static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32
      * Remote's format brings no buttons or sticks: the polls ask for its
      * own). */
     if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, status[PAD_KPAD_DATA_FORMAT], t);
-#ifdef RT_PAD_FORM_GAMECUBE
+    /* In every form: the pad code's own read of this channel, begun before
+     * this one, doesn't overwrite it (pad_classic_kpad_poll). */
     w->classic_game_kpad[chan] = t | 1u;
-#endif
 }
 
 /* From the game's thread (its main loop's sleep, WPADProbe, a KPAD read),
@@ -1943,9 +1943,11 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         int32_t err = RTGCWII_NO_ERROR, result;
         int found, hidden;
         msr = interrupts_off();
+        /* Interrupts off: a read of the game's stamped at or after this
+         * came after it (pad_classic_take). */
+        t = now();
         hidden = pad_classic_hidden(c, w, chan);
 #ifdef RT_PAD_FORM_GAMECUBE
-        t = now();  /* interrupts off: no read of the game's is stamped after it */
         /* One playing in a port the game is shown its Wii Remote on (the
          * HOME Menu by the controller not in) comes from the game's own
          * KPAD reads; once those stop, while the game reads PADRead, the
@@ -1960,12 +1962,20 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         if (!hidden) continue;  /* the game reads it itself (pad_classic_take) */
         result = pad_replay_kpad((int32_t)chan, w->classic_kpad_status, 1u, c->kpad_takes_error ? &err : 0);
         msr = interrupts_off();
+        /* The read runs with interrupts on, so another thread's KPAD read
+         * of the game's may have come in meanwhile (pad_classic_take): its
+         * sample is newer than this one, which then isn't kept (CodeRabbit
+         * on #670). */
+        if (w->classic_game_kpad[chan] != 0 && (int32_t)(w->classic_game_kpad[chan] - (t | 1u)) >= 0) {
+            interrupts_restore(msr);
+            continue;
+        }
         found = pad_classic_kpad_found(w->classic_kpad_status, result, c->kpad_takes_error ? err : RTGCWII_NO_ERROR,
                                        &sample, &hold);
-        pad_classic_sample(c, w, chan, found, &sample, hold, now());
+        t = now();
+        pad_classic_sample(c, w, chan, found, &sample, hold, t);
         /* The format the report shows, for the polls' asks. */
-        if (found >= 0 && result > 0)
-            pad_classic_kpad_format(c, w, chan, w->classic_kpad_status[PAD_KPAD_DATA_FORMAT], now());
+        if (found >= 0 && result > 0) pad_classic_kpad_format(c, w, chan, w->classic_kpad_status[PAD_KPAD_DATA_FORMAT], t);
         interrupts_restore(msr);
     }
     w->classic_kpad_busy = 0;
