@@ -21218,7 +21218,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		const std::string steamGridSuffix = steamGridSuffixCached;
 		const bool steamGridKey = !steamGridSuffix.empty();
 		option(tr("SteamGridDB covers"), steamGridKey
-			? (settings.steamgrid_covers ? tr("On (key found)") : tr("Off (key found)")) : tr("No API key"),
+			? tr("Key found") : tr("No API key"),
 			settings.steamgrid_covers, kSteamGridCovers, FlowRow::Kind::Toggle);
 		rows.back().dim = !steamGridKey || !settings.emulator_covers || !settings.online;
 		option(tr("SteamGridDB key"), steamGridKey ? tr("Ends in {1}", {steamGridSuffix}) : tr("No API key"),

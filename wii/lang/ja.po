@@ -3594,11 +3594,8 @@ msgstr "エミュレータのゲームのカバー"
 msgid "SteamGridDB covers"
 msgstr "SteamGridDBのカバー"
 
-msgid "On (key found)"
-msgstr "オン（キーあり）"
-
-msgid "Off (key found)"
-msgstr "オフ（キーあり）"
+msgid "Key found"
+msgstr "キーあり"
 
 msgid "No API key"
 msgstr "APIキーなし"

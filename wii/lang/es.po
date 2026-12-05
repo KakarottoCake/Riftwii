@@ -3594,11 +3594,8 @@ msgstr "Carátulas de juegos de emulador"
 msgid "SteamGridDB covers"
 msgstr "Carátulas de SteamGridDB"
 
-msgid "On (key found)"
-msgstr "Sí (clave encontrada)"
-
-msgid "Off (key found)"
-msgstr "No (clave encontrada)"
+msgid "Key found"
+msgstr "Clave encontrada"
 
 msgid "No API key"
 msgstr "Sin clave API"
