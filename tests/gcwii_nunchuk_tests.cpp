@@ -627,9 +627,48 @@ void TestClassicHomeMenuPointer() {
     EXPECT_EQ(trig & RTHOME_WR_HOME, static_cast<std::uint32_t>(RTHOME_WR_HOME));
 }
 
+void TestHomeOnlyNoCombo() {
+    // Leaving a game set to HOME only, in a Wii Remote choice: a GameCube
+    // controller's combo never starts the HOME Menu, however long it's held
+    // (even at the time base's wrap), while a Classic Controller's HOME
+    // still does, on the number it plays as (CodeRabbit on #670: without the
+    // HOME Menu by the controller, its HOME was the stand-in Wii Remote's,
+    // and the game's HOME Menu took that pointer, not the left stick).
+    const auto fresh_home = [](std::uint32_t hold) {
+        rthome h;
+        std::memset(&h, 0, sizeof(h));
+        h.hold = hold;
+        h.press = 50;
+        h.wait = 1000;
+        h.linger = 100;
+        h.channel = RTHOME_NO_CHANNEL;
+        return h;
+    };
+    Pads held;
+    held.plug(0, kGcL | kGcR | kGcZ | kGcStart);
+    // An ordinary hold time starts it (the setup reaches the combo).
+    rthome timed = fresh_home(100);
+    rthome_pads_own(&timed, held.s, 10, 0u, 0u);
+    rthome_pads_own(&timed, held.s, 200, 0u, 0u);
+    EXPECT_TRUE(timed.phase != static_cast<std::uint32_t>(RTHOME_IDLE));
+    // No combo: not after a long hold, nor at the wrap's last tick.
+    rthome never = fresh_home(RTHOME_NO_COMBO);
+    rthome_pads_own(&never, held.s, 10, 0u, 0u);
+    rthome_pads_own(&never, held.s, 200000, 0u, 0u);
+    rthome_pads_own(&never, held.s, 9, 0u, 0u);  // 9 - 10 wraps to 0xFFFFFFFF
+    EXPECT_EQ(never.phase, static_cast<std::uint32_t>(RTHOME_IDLE));
+    // The Classic Controller's HOME, as the GameCube controller it plays as
+    // on number 2: the stand-in starts there at once.
+    std::uint8_t pad[12] = {};
+    pad[0] = static_cast<std::uint8_t>(kGcStart >> 8);
+    EXPECT_EQ(rthome_ask(&never, 1, 1, pad, kGcStart, 200010), 1);
+    EXPECT_EQ(rthome_stand_in(&never, 200010), 1u);
+}
+
 }  // namespace
 
 int main() {
+    TestHomeOnlyNoCombo();
     TestUnified();
     TestShakeKeepsTime();
     TestMapping();
