@@ -1252,6 +1252,11 @@ T = {
         "標準: 有効なパックが{1}を求めているので、ゲームキューブコントローラーはそのように動きます。変えるにはほかの選択肢を選んでください。",
         "Padrão: um pacote ativado pede {1}, então os controles de GameCube jogam assim. Escolha outra opção para mudar isso.",
         "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."),
+    "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.": (
+        "En un juego donde RiftWii no puede leer los Mandos Clásicos, el juego los recibe como Mandos Clásicos.",
+        "RiftWiiがクラシックコントローラを読み取れないゲームでは、ゲームはそれをクラシックコントローラとして受け取ります。",
+        "Em um jogo em que o RiftWii não consegue ler Classic Controllers, o jogo os recebe como Classic Controllers.",
+        "In un gioco in cui RiftWii non può leggere i Controller tradizionali, il gioco li riceve come Controller tradizionali."),
     "A code build doesn't use it.": ("Una compilación de código no lo usa.", "コードビルドでは使われません。", "Uma build de código não o usa.",
         "Una build di codice non lo usa."),
     "Not in this game: it clears the memory RiftWii needs for this.": (
@@ -2938,6 +2943,8 @@ KO = {
         "가로로 든 Wii 리모컨",
     "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
         "각 게임큐브 컨트롤러가 가로로 든 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). A는 2, B는 1, 컨트롤 스틱은 십자 버튼, C 스틱으로 기울이거나 포인터를 움직이고, L을 누를 때마다 포인터를 표시하거나 숨기며, R로 흔듭니다.",
+    "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.":
+        "RiftWii가 클래식 컨트롤러를 읽을 수 없는 게임에서는 게임이 클래식 컨트롤러로 받습니다.",
     "A code build doesn't use it.":
         "코드 빌드에서는 사용되지 않습니다.",
     "Not in this game: it clears the memory RiftWii needs for this.":
@@ -4617,6 +4624,8 @@ FR = {
         "Télécommande Wii à l'horizontale",
     "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
         "Chaque manette GameCube joue comme une Télécommande Wii tenue à l'horizontale (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : A est le 2, B est le 1, le stick de contrôle est sa croix directionnelle, le stick C l'incline ou vise, un appui sur L affiche ou masque le pointeur, R la secoue.",
+    "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.":
+        "Dans un jeu où RiftWii ne peut pas lire les Manettes Classiques, le jeu les reçoit comme Manettes Classiques.",
     "A code build doesn't use it.":
         "Une build de code ne l'utilise pas.",
     "Not in this game: it clears the memory RiftWii needs for this.":

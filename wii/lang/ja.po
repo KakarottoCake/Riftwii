@@ -1344,6 +1344,9 @@ msgstr "各ゲームキューブコントローラーがクラシックコント
 msgid "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it."
 msgstr "標準: 有効なパックが{1}を求めているので、ゲームキューブコントローラーはそのように動きます。変えるにはほかの選択肢を選んでください。"
 
+msgid "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers."
+msgstr "RiftWiiがクラシックコントローラを読み取れないゲームでは、ゲームはそれをクラシックコントローラとして受け取ります。"
+
 msgid "A code build doesn't use it."
 msgstr "コードビルドでは使われません。"
 

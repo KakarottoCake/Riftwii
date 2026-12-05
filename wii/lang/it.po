@@ -1344,6 +1344,9 @@ msgstr "Ogni controller GameCube gioca come un controller tradizionale (la porta
 msgid "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it."
 msgstr "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."
 
+msgid "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers."
+msgstr "In un gioco in cui RiftWii non può leggere i Controller tradizionali, il gioco li riceve come Controller tradizionali."
+
 msgid "A code build doesn't use it."
 msgstr "Una build di codice non lo usa."
 
