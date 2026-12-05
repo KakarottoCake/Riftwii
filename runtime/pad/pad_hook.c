@@ -1945,9 +1945,6 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         uint32_t game_read;
         msr = interrupts_off();
         t = now();
-        /* The game's last KPAD read of this channel before the pad code's
-         * own (pad_classic_take stamps each one). */
-        game_read = w->classic_game_kpad[chan];
         hidden = pad_classic_hidden(c, w, chan);
 #ifdef RT_PAD_FORM_GAMECUBE
         /* One playing in a port the game is shown its Wii Remote on (the
@@ -1955,11 +1952,14 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
          * KPAD reads; once those stop, while the game reads PADRead, the
          * pad code reads it too, so it plays on (CodeRabbit on #670). Not
          * one with no port: the game's own Classic Controller. */
-        if (!hidden && ((w->classic.playing >> chan) & 1u) &&
-            (w->classic_game_kpad[chan] == 0 ||
-             t - (w->classic_game_kpad[chan] & ~1u) >= PAD_CLASSIC_GRACE_MS / 2u * c->ticks_per_ms))
+        if (rtslot_reads_stopped(&w->classic_game_kpad[chan], t, PAD_CLASSIC_GRACE_MS / 2u * c->ticks_per_ms) &&
+            !hidden && ((w->classic.playing >> chan) & 1u))
             hidden = 1;
 #endif
+        /* The game's last KPAD read of this channel before the pad code's
+         * own (pad_classic_take stamps each one), after the check above may
+         * have cleared an old one. */
+        game_read = w->classic_game_kpad[chan];
         interrupts_restore(msr);
         if (!hidden) continue;  /* the game reads it itself (pad_classic_take) */
         result = pad_replay_kpad((int32_t)chan, w->classic_kpad_status, 1u, c->kpad_takes_error ? &err : 0);

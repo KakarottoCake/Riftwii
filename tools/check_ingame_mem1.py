@@ -90,8 +90,11 @@ CAPS = {
     # padgc and padasw raised 256 bytes later on 5 Dec (Grant's 256 bytes
     # spare): the pad code's own KPAD read no longer overwrites a newer
     # sample from the game's (CodeRabbit on #670) left padasw 192 bytes
-    # spare, and padgc was at its cap to the byte.
-    "padgc": 47 * KIB + 256,   # 46,624; 48,128 on 5 Dec
+    # spare, and padgc was at its cap to the byte. padgc 256 more again:
+    # its check that the game has stopped reading a channel clears an old
+    # stamp so the time base's wrap can't make it look new (CodeRabbit CLI
+    # on #670), which left it 224 bytes spare.
+    "padgc": 47 * KIB + 512,   # 46,624; 48,128 on 5 Dec; 48,160 later on 5 Dec
     "padagc": 36 * KIB,  # 34,560; 35,744 on 4 Dec
 }
 
