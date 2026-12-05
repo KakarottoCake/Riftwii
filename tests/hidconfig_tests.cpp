@@ -599,6 +599,16 @@ void SharedDriver(unsigned version) {
     CHECK(pads[2].buttons == GCAD_PAD_A && pads[3].buttons == GCAD_PAD_B);
     gcad_rumble(&adapter, 0, 1);
     CHECK(adapter.rumble_want[1] == 1);
+    // The Wii's own port 1 taken too: the adapter's controller moves to
+    // port 3 and the first USB pad to port 4, so each stops rumbling, and
+    // the second USB pad, left without a port, stops too (CodeRabbit on
+    // #680: a stop for the old port would no longer reach them).
+    bus.hub.pads[0].rumble_want[0] = 1;
+    bus.hub.pads[1].rumble_want[0] = 1;
+    CHECK(gcad_read_ports(&adapter, 3, pads, bus.clock) == 12);
+    CHECK(pads[2].buttons == GCAD_PAD_X && pads[3].buttons == GCAD_PAD_A);
+    CHECK(adapter.rumble_want[1] == 0);
+    CHECK(bus.hub.pads[0].rumble_want[0] == 0 && bus.hub.pads[1].rumble_want[0] == 0);
     adapter.link = GCAD_LINK_NONE;
     bus.List({{12, 0x12345678}, {13, 0x99990001}});
     CHECK(bus.lost == 1 && bus.missing == 1);

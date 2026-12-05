@@ -340,12 +340,12 @@ void TestWpadStatus() {
     rtgcwii_pads(&w, p.s, 1);
     std::uint8_t out[RTGCWII_WPAD_FS_BYTES + 2];
     std::memset(out, 0xEE, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_CORE_BYTES);
     EXPECT_EQ((out[0] << 8) | out[1], static_cast<int>(kWrA | kNcZ));
     EXPECT_EQ(out[40], 1);
     EXPECT_EQ(out[RTGCWII_WPAD_CORE_BYTES], 0xEE);
     w.format[0] = 4;  // Nunchuk with acceleration
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0), RTGCWII_WPAD_FS_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_FS_BYTES);
     EXPECT_EQ(static_cast<std::int16_t>((out[46] << 8) | out[47]), RTGCWII_ACC_G);  // the Nunchuk lying still
     EXPECT_EQ(static_cast<std::int8_t>(out[48]), RTGCWII_FS_STICK_FULL);
     EXPECT_EQ(static_cast<std::int8_t>(out[49]), 0);
@@ -355,9 +355,127 @@ void TestWpadStatus() {
     // format 4's bytes can't stand in for it (CodeRabbit on #650).
     w.format[0] = 5;
     std::memset(out, 0, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0), RTGCWII_WPAD_FS_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_FS_BYTES);
     EXPECT_EQ(static_cast<std::int16_t>((out[12] << 8) | out[13]), static_cast<int>(RTGCWII_DOT_SIZE));
     EXPECT_EQ(static_cast<std::int8_t>(out[48]), RTGCWII_FS_STICK_FULL);
+}
+
+// A game with no PADRead of its own calls WPADRead with a buffer sized for
+// the core format (42 bytes). The pad code's poll inside that read runs the
+// game's connect callback, which asks for a Nunchuk format (4, 50 bytes) on
+// the stand-in's channel (pad_on_set_format notes it at once). The report
+// for this read is still the 42 bytes the buffer was sized for (the format
+// pad_wread_format took as WPADRead started; the same holds for a format
+// asked for by another thread once WPAD's own read is back); before the fix
+// all 50 went in, 8 past the buffer. The next read gets the Nunchuk's 50.
+void TestWpadStatusFormatChangedInRead() {
+    rtgcwii w = fresh();
+    Pads p;
+    std::uint8_t* s = p.plug(0, kGcA);
+    s[2] = 72;  // the stick full right
+    rtgcwii_pads(&w, p.s, 1);
+    struct GameMemory {
+        std::uint8_t report[RTGCWII_WPAD_CORE_BYTES];  // WPADStatus, as the game declared it
+        std::uint8_t next[RTGCWII_WPAD_FS_BYTES - RTGCWII_WPAD_CORE_BYTES];  // whatever the game keeps after it
+    } game;
+    std::memset(&game, 0xEE, sizeof(game));
+    const std::uint32_t sized_for = rtgcwii_read_format(&w, 0);  // taken when the game called WPADRead
+    EXPECT_EQ(sized_for, 0u);
+    w.format[0] = 4;  // the connect callback, during the poll: a Nunchuk with acceleration
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, game.report, 1, 0, sized_for), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ((game.report[0] << 8) | game.report[1], static_cast<int>(kWrA));
+    EXPECT_EQ(game.report[40], 1);  // still a Wii Remote with a Nunchuk
+    for (std::size_t i = 0; i < sizeof(game.next); ++i) EXPECT_EQ(game.next[i], 0xEE);  // untouched
+    // The game's next read, with a buffer for the format it now asked for.
+    std::uint8_t fs[RTGCWII_WPAD_FS_BYTES + 1];
+    std::memset(fs, 0xEE, sizeof(fs));
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, fs, 2, 0, w.format[0]), RTGCWII_WPAD_FS_BYTES);
+    EXPECT_EQ(static_cast<std::int8_t>(fs[48]), RTGCWII_FS_STICK_FULL);
+    EXPECT_EQ(fs[RTGCWII_WPAD_FS_BYTES], 0xEE);
+}
+
+// The game has the Nunchuk's format (4, 50 bytes) and asks for a bare Wii
+// Remote's (0, 42 bytes), sizing its WPADRead buffer for the new one before
+// WPAD's WPADSetDataFormat comes back (pad_on_format_ask noted the ask,
+// rtslot_game_asks). A read meanwhile gets 42 bytes, not the 50 of the
+// format it still has (CodeRabbit on #680). Once the call is back, the
+// format it took counts. An ask for a longer format changes nothing until
+// WPAD takes it, and with two asks under way the shorter bounds the read
+// until both are back.
+void TestWpadStatusPendingShorterFormat() {
+    rtgcwii w = fresh();
+    Pads p;
+    std::uint8_t* s = p.plug(0, kGcA);
+    s[2] = 72;  // the stick full right
+    rtgcwii_pads(&w, p.s, 1);
+    // The hooks' side of a WPADSetDataFormat on the stand-in's channel:
+    // pad_on_format_ask as it starts, pad_on_set_format as it comes back
+    // (WPAD refuses it, no Wii Remote there; the stand-in takes it as done).
+    const auto asks = [&w](std::uint32_t chan, std::uint32_t format) {
+        rtslot_game_asks(&w.classic_wpad, chan, format, 0);
+    };
+    const auto back = [&w](std::uint32_t chan, std::uint32_t format) {
+        rtslot_game_format_result(&w.classic_wpad, chan, format, format, -1, 1);
+        rtslot_game_format_shown(&w.classic_wpad, chan, format);
+        w.format[chan] = format;
+    };
+    asks(0, 4);
+    back(0, 4);  // taken earlier: a Nunchuk with acceleration
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 4u);
+    struct GameMemory {
+        std::uint8_t report[RTGCWII_WPAD_CORE_BYTES];  // sized for the bare Wii Remote's format it asks for
+        std::uint8_t next[RTGCWII_WPAD_FS_BYTES - RTGCWII_WPAD_CORE_BYTES];  // whatever the game keeps after it
+    } game;
+    std::memset(&game, 0xEE, sizeof(game));
+    asks(0, 0);  // WPADSetDataFormat(0, 0) under way
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, game.report, 1, 0, rtgcwii_read_format(&w, 0)), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ((game.report[0] << 8) | game.report[1], static_cast<int>(kWrA));
+    for (std::size_t i = 0; i < sizeof(game.next); ++i) EXPECT_EQ(game.next[i], 0xEE);  // untouched
+    back(0, 0);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    // An ask for a longer format: the buffer may still be the short one.
+    asks(0, 5);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    back(0, 5);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 5u);
+    // Two asks under way, the longer first: the shorter bounds the read
+    // until both are back, whichever WPAD took last.
+    asks(0, 3);
+    asks(0, 1);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 1u);
+    back(0, 3);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 1u);
+    back(0, 1);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 1u);
+    // The shorter first, then the longer: the shorter still bounds the read
+    // while either is under way, whichever comes back first (CodeRabbit
+    // CLI).
+    back(0, 5);
+    asks(0, 0);
+    asks(0, 4);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    back(0, 4);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    back(0, 0);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    back(0, 5);
+    asks(0, 0);
+    asks(0, 4);
+    back(0, 0);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 0u);
+    back(0, 4);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 4u);
+    // A later device's format under way (its size not known) leaves the
+    // read as it is.
+    back(0, 5);
+    asks(0, 9);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 5u);
+    back(0, 9);
+    // Another channel's ask isn't this one's.
+    back(0, 5);
+    asks(1, 0);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 5u);
 }
 
 // KPAD's raw samples for the stand-in (rtgcwii_unified), newest first, a
@@ -430,13 +548,127 @@ void TestUnified() {
     // WPADRead still gets exactly the format the game asked for.
     std::uint8_t report[RTGCWII_WPAD_FS_BYTES + 1] = {};
     report[RTGCWII_WPAD_CORE_BYTES] = 0xEE;
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, report, 1100, 0), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, report, 1100, 0, w.format[0]), RTGCWII_WPAD_CORE_BYTES);
     EXPECT_EQ(report[RTGCWII_WPAD_CORE_BYTES], 0xEE);
+}
+
+void TestClassicHomeMenuPointer() {
+    // A real Classic Controller's HOME in this form asks for the HOME Menu's
+    // stand-in on the number it plays as (rthome_ask), as the combo does on
+    // its own player's, so the menu runs the same way: its pointer follows
+    // the left stick (the control stick the Classic Controller plays as),
+    // not the right stick (the C-stick, this form's own pointer), and its a
+    // is the Wii Remote's A (console, 5 Dec, in the sideways form: New Super
+    // Mario Bros. Wii's HOME Menu moved only on the right stick and took no
+    // A).
+    rthome h;
+    std::memset(&h, 0, sizeof(h));
+    h.press = 50;
+    h.wait = 1000;
+    h.linger = 100;
+    h.channel = RTHOME_NO_CHANNEL;
+    std::uint8_t pad[12] = {};
+    pad[0] = static_cast<std::uint8_t>(kGcStart >> 8);  // HOME held, as Start
+    EXPECT_EQ(rthome_ask(&h, 1, 1, pad, kGcStart, 10), 1);
+    EXPECT_EQ(rthome_stand_in(&h, 10), 1u);  // on its number's channel
+    EXPECT_EQ(rthome_stand_in(&h, 60), 1u);  // HOME pressed, the game's turn
+    rthome_menu_frame(&h, 70);
+    EXPECT_EQ(rthome_menu_open(&h), 1);
+    std::uint32_t hold, trig, release;
+    std::int32_t axes[6], pointer[2];
+    // Each PADRead: port 1 as the Classic Controller is placed there, HOME
+    // still held (the press's own, not taken again), then let go; the left
+    // stick full right, the right stick full left.
+    std::uint32_t t = 80;
+    for (int i = 0; i < 8; ++i, t += 16) {
+        Pads ports;
+        std::uint8_t* p = ports.plug(1, i < 2 ? kGcStart : 0);
+        p[2] = static_cast<std::uint8_t>(static_cast<std::int8_t>(100));
+        p[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-100));
+        rthome_pads_own(&h, ports.s, t, 1u << 1, 0u);
+        rthome_classic(&h, t, &hold, &trig, &release, axes);
+        rthome_menu_frame(&h, t);
+        rthome_remote(&h, &hold, &trig, &release, pointer);
+        EXPECT_EQ(hold & RTHOME_WR_HOME, 0u);
+    }
+    EXPECT_TRUE(pointer[0] > 0);  // right, with the left stick
+    EXPECT_EQ(pointer[1], 0);
+    // The right stick alone moves it no further.
+    const std::int32_t at = pointer[0];
+    for (int i = 0; i < 4; ++i, t += 16) {
+        Pads ports;
+        std::uint8_t* p = ports.plug(1);
+        p[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-100));
+        p[5] = static_cast<std::uint8_t>(static_cast<std::int8_t>(100));
+        rthome_pads_own(&h, ports.s, t, 1u << 1, 0u);
+        rthome_classic(&h, t, &hold, &trig, &release, axes);
+        rthome_menu_frame(&h, t);
+        rthome_remote(&h, &hold, &trig, &release, pointer);
+    }
+    EXPECT_EQ(pointer[0], at);
+    EXPECT_EQ(pointer[1], 0);
+    // a (A as it plays) picks in the menu: the Wii Remote's A, not the
+    // sideways layout's 2 (console, 5 Dec: A did nothing there).
+    Pads pick;
+    pick.plug(1, kGcA);
+    rthome_pads_own(&h, pick.s, t, 1u << 1, 0u);
+    rthome_classic(&h, t, &hold, &trig, &release, axes);
+    rthome_menu_frame(&h, t);
+    rthome_remote(&h, &hold, &trig, &release, pointer);
+    EXPECT_EQ(trig & RTHOME_WR_A, static_cast<std::uint32_t>(RTHOME_WR_A));
+    EXPECT_EQ(trig & kWr2, 0u);
+    t += 16;
+    // HOME pressed again closes the menu: the Wii Remote's HOME, newly.
+    Pads again;
+    again.plug(1, kGcStart);
+    rthome_pads_own(&h, again.s, t, 1u << 1, 0u);
+    rthome_classic(&h, t, &hold, &trig, &release, axes);
+    rthome_remote(&h, &hold, &trig, &release, pointer);
+    EXPECT_EQ(trig & RTHOME_WR_HOME, static_cast<std::uint32_t>(RTHOME_WR_HOME));
+}
+
+void TestHomeOnlyNoCombo() {
+    // Leaving a game set to HOME only, in a Wii Remote choice: a GameCube
+    // controller's combo never starts the HOME Menu, however long it's held
+    // (even at the time base's wrap), while a Classic Controller's HOME
+    // still does, on the number it plays as (CodeRabbit on #670: without the
+    // HOME Menu by the controller, its HOME was the stand-in Wii Remote's,
+    // and the game's HOME Menu took that pointer, not the left stick).
+    const auto fresh_home = [](std::uint32_t hold) {
+        rthome h;
+        std::memset(&h, 0, sizeof(h));
+        h.hold = hold;
+        h.press = 50;
+        h.wait = 1000;
+        h.linger = 100;
+        h.channel = RTHOME_NO_CHANNEL;
+        return h;
+    };
+    Pads held;
+    held.plug(0, kGcL | kGcR | kGcZ | kGcStart);
+    // An ordinary hold time starts it (the setup reaches the combo).
+    rthome timed = fresh_home(100);
+    rthome_pads_own(&timed, held.s, 10, 0u, 0u);
+    rthome_pads_own(&timed, held.s, 200, 0u, 0u);
+    EXPECT_TRUE(timed.phase != static_cast<std::uint32_t>(RTHOME_IDLE));
+    // No combo: not after a long hold, nor at the wrap's last tick.
+    rthome never = fresh_home(RTHOME_NO_COMBO);
+    rthome_pads_own(&never, held.s, 10, 0u, 0u);
+    rthome_pads_own(&never, held.s, 200000, 0u, 0u);
+    rthome_pads_own(&never, held.s, 9, 0u, 0u);  // 9 - 10 wraps to 0xFFFFFFFF
+    EXPECT_EQ(never.phase, static_cast<std::uint32_t>(RTHOME_IDLE));
+    // The Classic Controller's HOME, as the GameCube controller it plays as
+    // on number 2: the stand-in starts there at once.
+    std::uint8_t pad[12] = {};
+    pad[0] = static_cast<std::uint8_t>(kGcStart >> 8);
+    EXPECT_EQ(rthome_ask(&never, 1, 1, pad, kGcStart, 200010), 1);
+    EXPECT_EQ(rthome_stand_in(&never, 200010), 1u);
 }
 
 }  // namespace
 
 int main() {
+    TestHomeOnlyNoCombo();
     TestUnified();
     TestShakeKeepsTime();
     TestMapping();
@@ -447,6 +679,9 @@ int main() {
     TestCamera();
     TestFloatBits();
     TestWpadStatus();
+    TestClassicHomeMenuPointer();
+    TestWpadStatusFormatChangedInRead();
+    TestWpadStatusPendingShorterFormat();
     if (g_failures == 0) std::cout << "gcwii_nunchuk: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

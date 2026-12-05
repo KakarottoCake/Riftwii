@@ -10146,14 +10146,16 @@ static const char* const kAspects[] = {"global", "game", "4:3", "16:9"};
 // GameCube controllers in a Wii game (GameSettings::gc_controllers, #587),
 // "Controllers act as": Default ("off": as they are, or the form an enabled
 // pack asks for), as Classic Controllers, as Wii Remotes with a Nunchuk, as
-// Wii Remotes held sideways, or as Wii Remotes pointed at the screen.
-static const char* const kGcControllers[] = {"off", "classic", "nunchuk", "sideways", "pointing"};
+// Wii Remotes held sideways, or as Wii Remotes pointed at the screen; or the
+// other way round, Classic Controllers as GameCube controllers (#658).
+static const char* const kGcControllers[] = {"off", "classic", "nunchuk", "sideways", "pointing", "gamecube"};
 // A stand-in form's name on the row and in its help.
 static std::string GcFormName(const std::string& form)
 {
 	return form == "nunchuk"    ? tr("Wii Remote + Nunchuk")
 	       : form == "sideways" ? tr("Sideways Wii Remote")
 	       : form == "pointing" ? tr("Pointing Wii Remote")
+	       : form == "gamecube" ? tr("GameCube controller")
 	                            : tr("Classic Controller");
 }
 // Its short name, for Default's value on the row ("Default (Nunchuk)"):
@@ -10163,15 +10165,25 @@ static std::string GcFormShortName(const std::string& form)
 	return form == "nunchuk"    ? tr("Nunchuk")
 	       : form == "sideways" ? tr("Sideways")
 	       : form == "pointing" ? tr("Pointing")
+	       : form == "gamecube" ? tr("GameCube")
 	                            : tr("Classic");
 }
 // A "Controllers act as" choice's help (`choice`: one of kGcControllers),
 // on the row for the one in use and in its list for the one the pointer is
 // on (Grant, console 28 Nov). Default names the form an enabled pack asks
 // for (`fromPack`, empty: none). A code build never takes the stand-in (it
-// needs every byte): said with every form (CodeRabbit on #609).
-static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack)
+// needs every byte): said with every form (CodeRabbit on #609). Nor does a
+// game that clears MEM1's top (`clearsMem1Top`: riftwii::game_clears_mem1_top,
+// Resident Evil 4 among them): said for that game wherever a form would be
+// used (Classic Controllers as GameCube controllers too), as boot.log says
+// it at launch.
+static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top)
 {
+	const std::string notHere = clearsMem1Top ? " " + std::string(tr("Not in this game: it clears the memory RiftWii needs for this.")) : std::string();
+	if (choice == "gamecube")
+		// The other way round (#658): its own help, as it is about Classic
+		// Controllers.
+		return std::string(tr("Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead.")) + " " + tr("In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.") + " " + tr("A code build doesn't use it.") + notHere;
 	if (choice == "nunchuk" || choice == "sideways" || choice == "pointing" || choice == "classic") {
 		const std::string form = choice == "nunchuk"
 			? tr("Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.")
@@ -10180,12 +10192,14 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 			: choice == "sideways"
 			? tr("Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.")
 			: tr("Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.");
-		return form + " " + tr("A code build doesn't use it.");
+		// Classic Controllers play the Wii Remote choices too (#658).
+		const std::string classic = choice == "classic" ? std::string() : " " + std::string(tr("In games where RiftWii can read it, a Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller or other Classic Controller uses it, otherwise the first number free, waiting while none is."));
+		return form + classic + " " + tr("A code build doesn't use it.") + notHere;
 	}
 	if (!fromPack.empty())
 		// Default, with a pack that asks for a form (riftwii-gc-controllers).
 		return tr("Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.",
-		          {GcFormName(fromPack)});
+		          {GcFormName(fromPack)}) + notHere;
 	return tr("Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.");
 }
 static std::string AspectName(const std::string& v)
@@ -10550,7 +10564,8 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	// what the launch will do (state.model.effective_gc_controllers), as
 	// the other rows' "Default (...)" say what they follow.
 	const bool gcForm = game.gc_controllers == "classic" || game.gc_controllers == "nunchuk" ||
-	                    game.gc_controllers == "sideways" || game.gc_controllers == "pointing";
+	                    game.gc_controllers == "sideways" || game.gc_controllers == "pointing" ||
+	                    game.gc_controllers == "gamecube";
 	const std::string gcFromPack = gcForm ? std::string() : state.model.pack_gc_controllers();
 	gcControllers.on = gcForm || !gcFromPack.empty();
 	// The row's label says what the choice is for: the choice alone (a long
@@ -16840,7 +16855,7 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	if (g.rumble == "off") ++changed;
 	if (g.speaker == "off") ++changed;
 	if (g.gc_controllers == "classic" || g.gc_controllers == "nunchuk" || g.gc_controllers == "sideways" ||
-	    g.gc_controllers == "pointing")
+	    g.gc_controllers == "pointing" || g.gc_controllers == "gamecube")
 		++changed;
 	return changed;
 }
@@ -17272,7 +17287,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Turn Wii Remote sound off for this game only."));
 			else if (ref.what == RowRef::What::GcControllers)
 				// The chosen one's help (GcControllersHelp).
-				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers()));
+				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id)));
 			else if (ref.what == RowRef::What::RegionStrings)
 				say(tr("Lets an imported game use the country names it expects."));
 			else if (ref.what == RowRef::What::Language)
@@ -17412,7 +17427,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					const auto choiceHelp = [&](int i) -> std::string {
 						constexpr int kGcChoices = static_cast<int>(sizeof(kGcControllers) / sizeof(kGcControllers[0]));
 						if (ref.what == RowRef::What::GcControllers && i >= 0 && i < kGcChoices)
-							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers());
+							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id));
 						return about;
 					};
 					RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,

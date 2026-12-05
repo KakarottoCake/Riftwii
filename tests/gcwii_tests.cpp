@@ -574,7 +574,110 @@ void TestProbeCount() {
     EXPECT_EQ(rtgcwii_probe_count(&w, RTGCWII_CHANNELS), 0u);
 }
 
+// The stand-in's rumble (#658, rtgcwii_motor): on goes only to the stand-in's
+// own controller while the console allows rumble, off goes wherever it went,
+// and a slot given up, or a controller pulled out, has its rumble turned off
+// at the next PADRead (rtgcwii_motor_check).
+void TestRumble() {
+    rtgcwii w = fresh();
+    Pads pads;
+    pads.plug(1);
+    rtgcwii_pads(&w, pads.s, 1000);
+    // Port 2 (slot 1) plays: its motor; slot 0 has nothing to rumble.
+    EXPECT_EQ(rtgcwii_motor_source(&w, 1, 0), RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor_source(&w, 0, 0), RTGCWII_MOTOR_NONE);
+    EXPECT_EQ(rtgcwii_motor_source(&w, RTGCWII_CHANNELS, 0), RTGCWII_MOTOR_NONE);
+    // On, on the stand-in's slot.
+    rtgcwii_motor_steps m = rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(m.stop, 0u);
+    EXPECT_EQ(m.start, RTGCWII_MOTOR_PORT(1));
+    // On again: told again (the game's own PADControlMotor may have stopped it).
+    m = rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(m.stop, 0u);
+    EXPECT_EQ(m.start, RTGCWII_MOTOR_PORT(1));
+    // Off: where it went.
+    m = rtgcwii_motor(&w, 1, 0, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(m.stop, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(m.start, 0u);
+    // Off again: nothing on, nothing to do.
+    m = rtgcwii_motor(&w, 1, 0, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(m.stop, 0u);
+    EXPECT_EQ(m.start, 0u);
+    // A pulse: on, off, on, each passed on as it comes.
+    EXPECT_EQ(rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1)).start, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor(&w, 1, 0, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1)).stop, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1)).start, RTGCWII_MOTOR_PORT(1));
+    rtgcwii_motor(&w, 1, 0, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    // A PADRead's check gives the motor to stop and clears the slot's
+    // record (pad_motor_checks stops it then and there); the game's next on
+    // records it again.
+    EXPECT_EQ(rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1)).start, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor_check(&w, 1, RTSLOT_REAL, RTGCWII_MOTOR_PORT(1), 1), RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(w.motor_to[1], RTGCWII_MOTOR_NONE);
+    rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(w.motor_to[1], RTGCWII_MOTOR_PORT(1));
+    rtgcwii_motor(&w, 1, 0, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    // The console's rumble setting off: on goes nowhere.
+    m = rtgcwii_motor(&w, 1, 1, 0, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(m.start, 0u);
+    EXPECT_EQ(m.stop, 0u);
+    // A real Wii Remote's slot rumbles itself (WPAD's original); the HOME
+    // Menu's stand-in and nobody rumble nothing.
+    EXPECT_EQ(rtgcwii_motor(&w, 1, 1, 1, RTSLOT_REAL, RTGCWII_MOTOR_PORT(1)).start, 0u);
+    EXPECT_EQ(rtgcwii_motor(&w, 1, 1, 1, RTSLOT_HOME, RTGCWII_MOTOR_PORT(1)).start, 0u);
+    EXPECT_EQ(rtgcwii_motor(&w, 1, 1, 1, RTSLOT_NOBODY, RTGCWII_MOTOR_PORT(1)).start, 0u);
+    // A slot past the four: nothing.
+    m = rtgcwii_motor(&w, RTGCWII_CHANNELS, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(m.start, 0u);
+    // On, then a real Wii Remote takes the slot: the game's off reaches the
+    // GameCube controller all the same.
+    rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    m = rtgcwii_motor(&w, 1, 0, 1, RTSLOT_REAL, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(m.stop, RTGCWII_MOTOR_PORT(1));
+    // At a PADRead: while the stand-in still plays it, nothing to stop.
+    rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor_check(&w, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1), 1), RTGCWII_MOTOR_NONE);
+    // A real Wii Remote took it: off, once.
+    EXPECT_EQ(rtgcwii_motor_check(&w, 1, RTSLOT_REAL, RTGCWII_MOTOR_PORT(1), 1), RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor_check(&w, 1, RTSLOT_REAL, RTGCWII_MOTOR_PORT(1), 1), RTGCWII_MOTOR_NONE);
+    // The controller pulled out (no motor plays the slot now): off.
+    rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor_check(&w, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_NONE, 1), RTGCWII_MOTOR_PORT(1));
+    // The console's rumble turned off meanwhile: off.
+    rtgcwii_motor(&w, 1, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor_check(&w, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(1), 0), RTGCWII_MOTOR_PORT(1));
+    EXPECT_EQ(rtgcwii_motor_check(&w, RTGCWII_CHANNELS, RTSLOT_REAL, RTGCWII_MOTOR_NONE, 1), RTGCWII_MOTOR_NONE);
+    // The slot's motor changed while on (another controller plays it now):
+    // the old one off, the new one on.
+    rtgcwii_motor(&w, 2, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_PORT(2));
+    m = rtgcwii_motor(&w, 2, 1, 1, RTSLOT_STANDIN, RTGCWII_MOTOR_REMOTE(3));
+    EXPECT_EQ(m.stop, RTGCWII_MOTOR_PORT(2));
+    EXPECT_EQ(m.start, RTGCWII_MOTOR_REMOTE(3));
+    // A real Classic Controller playing as slot 0 (its own Wii Remote on
+    // channel 3): no motor of its own; its Wii Remote's only when asked.
+    w.classic.playing = 1u << 3;
+    w.classic.port[3] = 1;
+    EXPECT_EQ(rtgcwii_motor_source(&w, 0, 0), RTGCWII_MOTOR_NONE);
+    EXPECT_EQ(rtgcwii_motor_source(&w, 0, 1), RTGCWII_MOTOR_REMOTE(3));
+    // One that plays no port now isn't the slot's.
+    w.classic.playing = 0;
+    EXPECT_EQ(rtgcwii_motor_source(&w, 0, 1), RTGCWII_MOTOR_NONE);
+    // Settings > GameCube rumble Off: no GameCube controller rumbles; a
+    // Classic Controller's own Wii Remote is a Wii Remote's rumble.
+    w.ports_motor_off = 1;
+    EXPECT_EQ(rtgcwii_motor_source(&w, 1, 0), RTGCWII_MOTOR_NONE);
+    w.classic.playing = 1u << 3;
+    EXPECT_EQ(rtgcwii_motor_source(&w, 0, 1), RTGCWII_MOTOR_REMOTE(3));
+    w.ports_motor_off = 0;
+    w.classic.playing = 0;
+    EXPECT_TRUE(RTGCWII_MOTOR_IS_PORT(RTGCWII_MOTOR_PORT(3)));
+    EXPECT_TRUE(!RTGCWII_MOTOR_IS_PORT(RTGCWII_MOTOR_REMOTE(0)));
+    EXPECT_TRUE(RTGCWII_MOTOR_IS_REMOTE(RTGCWII_MOTOR_REMOTE(3)));
+    EXPECT_TRUE(!RTGCWII_MOTOR_IS_REMOTE(RTGCWII_MOTOR_NONE));
+}
+
 int main() {
+    TestRumble();
     TestProbeCount();
     TestComesAndGoes();
     TestQuietDue();

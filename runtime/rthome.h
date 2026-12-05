@@ -124,6 +124,30 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now);
 void rthome_pads_own(struct rthome* h, const uint8_t* status, uint32_t now, uint32_t own, uint32_t real);
 #endif
 
+#if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \
+    defined(RT_PAD_FORM_POINTING)
+/* `hold` for no combo at all: Leaving a game set to HOME only, where only a
+ * Classic Controller's HOME opens the HOME Menu (rthome_ask), in the
+ * GameCube controller choice and in the Wii Remote choices alike. */
+#define RTHOME_NO_COMBO 0xFFFFFFFFu
+
+/* The builds that read Classic Controllers (#658): a Classic Controller's
+ * own HOME asks for the HOME Menu at once, on `channel`: in the GameCube
+ * controller choice the one its Wii Remote is on (which the game is shown
+ * empty, so the stand-in is its only controller there), in the Wii Remote
+ * choices the number it plays as (its stand-in's, so the HOME Menu runs as
+ * the combo's does there, the pointer on the control stick: Grant, 5 Dec).
+ * It carries `port`'s status, `pad` (12 bytes, the
+ * Classic Controller as the GameCube controller it plays as) with `stale`
+ * buttons ignored until let go. A Classic Controller has no combo: its
+ * HOME does the combo's job, without the hold. Nothing while another
+ * stand-in is up (returns 0); a finished one (done, or refused by the game)
+ * doesn't hold it back, even while a GameCube controller's combo that
+ * started it is still held: the Classic Controller's HOME is a press of its
+ * own (CodeRabbit on #670). 1: started. */
+int rthome_ask(struct rthome* h, uint32_t channel, uint32_t port, const uint8_t* pad, uint32_t stale, uint32_t now);
+#endif
+
 /* WPADProbe(`channel`) answered `result` (0 a controller, -1 none, -2
  * busy), not for the stand-in. */
 void rthome_probed(struct rthome* h, uint32_t channel, int32_t result);

@@ -426,6 +426,14 @@ static void test_saves() {
     EXPECT_EQ(prefs.game.gc_controllers, std::string("pointing"));
     // The player's own pointing choice is the one the launch takes.
     EXPECT_EQ(model.effective_gc_controllers(), std::string("pointing"));
+    // Classic Controllers as GameCube controllers (#658): saved under its
+    // own word, and the launch takes it.
+    model.game.gc_controllers = "gamecube";
+    const std::string saved_gamecube = model.save();
+    EXPECT_TRUE(saved_gamecube.find("*riftwii*\tgccontrollers\tgamecube\n") != std::string::npos);
+    prefs.restore(saved_gamecube);
+    EXPECT_EQ(prefs.game.gc_controllers, std::string("gamecube"));
+    EXPECT_EQ(model.effective_gc_controllers(), std::string("gamecube"));
     prefs.restore("*riftwii*\tgccontrollers\tbogus\n");
     EXPECT_EQ(prefs.game.gc_controllers, std::string("off"));
     prefs.restore("*riftwii*\tgccard\tbogus\n");

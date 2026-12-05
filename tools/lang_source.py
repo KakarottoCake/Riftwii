@@ -1252,13 +1252,33 @@ T = {
         "標準: 有効なパックが{1}を求めているので、ゲームキューブコントローラーはそのように動きます。変えるにはほかの選択肢を選んでください。",
         "Padrão: um pacote ativado pede {1}, então os controles de GameCube jogam assim. Escolha outra opção para mudar isso.",
         "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."),
+    "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.": (
+        "En un juego donde RiftWii no puede leer los Mandos Clásicos, el juego los recibe como Mandos Clásicos.",
+        "RiftWiiがクラシックコントローラを読み取れないゲームでは、ゲームはそれをクラシックコントローラとして受け取ります。",
+        "Em um jogo em que o RiftWii não consegue ler Classic Controllers, o jogo os recebe como Classic Controllers.",
+        "In un gioco in cui RiftWii non può leggere i Controller tradizionali, il gioco li riceve come Controller tradizionali."),
     "A code build doesn't use it.": ("Una compilación de código no lo usa.", "コードビルドでは使われません。", "Uma build de código não o usa.",
         "Una build di codice non lo usa."),
+    "Not in this game: it clears the memory RiftWii needs for this.": (
+        "No en este juego: borra la memoria que RiftWii necesita para esto.",
+        "このゲームでは使えません。RiftWiiがこれに使うメモリをゲームが消してしまいます。",
+        "Não neste jogo: ele apaga a memória de que o RiftWii precisa para isto.",
+        "Non in questo gioco: cancella la memoria che serve a RiftWii per questo."),
     "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.": (
         "Predeterminado: los mandos de GameCube solo funcionan en los juegos hechos para ellos. Elige un mando de Wii para que jueguen como uno en este juego.",
         "標準: ゲームキューブコントローラーは対応するゲームでのみ使えます。Wiiのコントローラーを選ぶと、このゲームではそのコントローラーとして遊べます。",
         "Padrão: os controles de GameCube só funcionam nos jogos feitos para eles. Escolha um controle de Wii para que joguem como um neste jogo.",
         "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro. Scegli un controller Wii per farli giocare come tale in questo gioco."),
+    "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead.": (
+        "Cada Mando Clásico juega como un mando de GameCube en el primer puerto libre, para juegos que aceptan mandos de GameCube pero no el Mando Clásico. ZR y ZL son Z, + y - son Start. Su HOME abre el menú HOME, y el juego no ve el mando de Wii al que está conectado. En un juego donde RiftWii no puede abrir el menú HOME, el juego ve ese mando de Wii sin nada conectado, y el HOME del Mando Clásico es su HOME. Si los cuatro puertos están ocupados, el juego lo recibe como Mando Clásico.",
+        "各クラシックコントローラが、空いている最初のポートのゲームキューブコントローラーとして動きます。ゲームキューブコントローラーに対応していてクラシックコントローラに対応していないゲーム用です。ZRとZLがZ、+と-がスタートです。クラシックコントローラのHOMEでHOMEメニューが開き、つないでいるWiiリモコンはゲームからは見えません。RiftWiiがHOMEメニューを開けないゲームでは、そのWiiリモコンは何もつないでいないWiiリモコンとしてゲームに見え、クラシックコントローラのHOMEがそのWiiリモコンのHOMEになります。4つのポートがすべて使われているときは、ゲームにはクラシックコントローラとして見えます。",
+        "Cada Classic Controller joga como um controle de GameCube na primeira porta livre, para jogos que aceitam controles de GameCube mas não o Classic Controller. ZR e ZL são o Z, + e - são o Start. O HOME dele abre o menu HOME, e o jogo não vê o Wii Remote em que ele está conectado. Num jogo em que o RiftWii não consegue abrir o menu HOME, o jogo vê esse Wii Remote sem nada conectado, e o HOME do Classic Controller é o HOME dele. Se as quatro portas estiverem ocupadas, o jogo o recebe como Classic Controller.",
+        "Ogni Controller tradizionale gioca come un controller GameCube nella prima porta libera, per i giochi che accettano i controller GameCube ma non il Controller tradizionale. ZR e ZL sono Z, + e - sono Start. Il suo HOME apre il menu HOME, e il gioco non vede il telecomando Wii a cui è collegato. In un gioco in cui RiftWii non può aprire il menu HOME, il gioco vede quel telecomando Wii senza nulla collegato, e l'HOME del Controller tradizionale è il suo HOME. Se tutte e quattro le porte sono occupate, il gioco lo riceve come Controller tradizionale."),
+    "In games where RiftWii can read it, a Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller or other Classic Controller uses it, otherwise the first number free, waiting while none is.": (
+        "En los juegos donde RiftWii puede leerlo, un Mando Clásico juega igual (su palanca derecha como la palanca C, - como -, HOME como HOME), con el número de su propio mando de Wii si ningún mando de GameCube ni otro Mando Clásico lo usa; si no, con el primer número libre, y espera mientras no haya ninguno.",
+        "RiftWiiが読み取れるゲームでは、クラシックコントローラも同じように動きます（右スティックがCスティック、-が-、HOMEがHOME）。つないでいるWiiリモコンの番号をゲームキューブコントローラーもほかのクラシックコントローラも使っていなければその番号、使っていれば空いている最初の番号になります（空きがなければ、空くまで待ちます）。",
+        "Nos jogos em que o RiftWii consegue lê-lo, um Classic Controller joga do mesmo jeito (o analógico direito como o C-stick, - como -, HOME como HOME), com o número do próprio Wii Remote se nenhum controle de GameCube nem outro Classic Controller o usa; senão, com o primeiro número livre, e espera enquanto não houver nenhum.",
+        "Nei giochi in cui RiftWii può leggerlo, un Controller tradizionale gioca allo stesso modo (la levetta destra come la levetta C, - come -, HOME come HOME), con il numero del proprio telecomando Wii se nessun controller GameCube né altro Controller tradizionale lo usa, altrimenti con il primo numero libero, e aspetta finché non ce n'è uno."),
     "Wii Remote + Nunchuk": ("Mando de Wii + Nunchuk", "Wiiリモコン＋ヌンチャク", "Wii Remote + Nunchuk",
         "Telecomando Wii + Nunchuk"),
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.": (
@@ -2911,6 +2931,10 @@ KO = {
         "각 게임큐브 컨트롤러가 클래식 컨트롤러로 작동합니다(포트 1은 Wii 리모컨 1 등). 지원하는 게임용입니다.",
     "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.":
         "기본: 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. Wii 컨트롤러를 고르면 이 게임에서 그 컨트롤러처럼 쓸 수 있습니다.",
+    "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead.":
+        "각 클래식 컨트롤러가 비어 있는 첫 포트의 게임큐브 컨트롤러로 작동합니다. 게임큐브 컨트롤러는 지원하지만 클래식 컨트롤러는 지원하지 않는 게임용입니다. ZR과 ZL은 Z, +와 -는 START입니다. 클래식 컨트롤러의 HOME으로 홈 메뉴를 열 수 있으며, 연결된 Wii 리모컨은 게임에서 보이지 않습니다. RiftWii가 홈 메뉴를 열 수 없는 게임에서는 그 Wii 리모컨이 아무것도 연결되지 않은 리모컨으로 게임에 보이고, 클래식 컨트롤러의 HOME이 그 리모컨의 HOME이 됩니다. 네 포트가 모두 사용 중이면 게임에는 클래식 컨트롤러로 보입니다.",
+    "In games where RiftWii can read it, a Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller or other Classic Controller uses it, otherwise the first number free, waiting while none is.":
+        "RiftWii가 읽을 수 있는 게임에서는 클래식 컨트롤러도 같은 방식으로 작동합니다(오른쪽 스틱이 C스틱, -가 -, HOME이 HOME). 연결된 Wii 리모컨의 번호를 게임큐브 컨트롤러나 다른 클래식 컨트롤러가 쓰지 않으면 그 번호, 쓰면 비어 있는 첫 번호가 되며, 빈 번호가 없으면 생길 때까지 기다립니다.",
     "Wii Remote + Nunchuk":
         "Wii 리모컨 + 눈차크",
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
@@ -2919,8 +2943,12 @@ KO = {
         "가로로 든 Wii 리모컨",
     "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
         "각 게임큐브 컨트롤러가 가로로 든 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). A는 2, B는 1, 컨트롤 스틱은 십자 버튼, C 스틱으로 기울이거나 포인터를 움직이고, L을 누를 때마다 포인터를 표시하거나 숨기며, R로 흔듭니다.",
+    "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.":
+        "RiftWii가 클래식 컨트롤러를 읽을 수 없는 게임에서는 게임이 클래식 컨트롤러로 받습니다.",
     "A code build doesn't use it.":
         "코드 빌드에서는 사용되지 않습니다.",
+    "Not in this game: it clears the memory RiftWii needs for this.":
+        "이 게임에서는 사용할 수 없습니다. 게임이 RiftWii에 필요한 메모리를 지웁니다.",
     "Pointing Wii Remote":
         "화면을 가리키는 Wii 리모컨",
     "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":
@@ -4584,6 +4612,10 @@ FR = {
         "Chaque manette GameCube joue comme une manette Classic (le port 1 comme la Télécommande Wii 1, et ainsi de suite), dans les jeux qui l'acceptent.",
     "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.":
         "Par défaut : les manettes GameCube ne fonctionnent que dans les jeux faits pour elles. Choisissez une manette Wii pour qu'elles jouent comme elle dans ce jeu.",
+    "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead.":
+        "Chaque Manette Classique joue comme une manette GameCube dans le premier port libre, pour les jeux qui acceptent les manettes GameCube mais pas la Manette Classique. ZR et ZL sont Z, + et - sont Start. Son HOME ouvre le menu HOME, et le jeu ne voit pas la Télécommande Wii à laquelle elle est branchée. Dans un jeu où RiftWii ne peut pas ouvrir le menu HOME, le jeu voit cette Télécommande Wii sans rien de branché, et le HOME de la Manette Classique est le sien. Si les quatre ports sont pris, le jeu la reçoit comme une Manette Classique.",
+    "In games where RiftWii can read it, a Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller or other Classic Controller uses it, otherwise the first number free, waiting while none is.":
+        "Dans les jeux où RiftWii peut la lire, une Manette Classique joue de la même façon (son stick droit comme le stick C, - comme -, HOME comme HOME), avec le numéro de sa propre Télécommande Wii si aucune manette GameCube ni autre Manette Classique ne l'utilise, sinon avec le premier numéro libre, et attend tant qu'il n'y en a aucun.",
     "Wii Remote + Nunchuk":
         "Télécommande Wii + Nunchuk",
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
@@ -4592,8 +4624,12 @@ FR = {
         "Télécommande Wii à l'horizontale",
     "Each GameCube controller plays as a Wii Remote held sideways (port 1 as Wii Remote 1 and so on): A is 2, B is 1, the control stick is its D-pad, the C-stick tilts it or aims, a tap of L toggles the pointer, R shakes it.":
         "Chaque manette GameCube joue comme une Télécommande Wii tenue à l'horizontale (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : A est le 2, B est le 1, le stick de contrôle est sa croix directionnelle, le stick C l'incline ou vise, un appui sur L affiche ou masque le pointeur, R la secoue.",
+    "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers.":
+        "Dans un jeu où RiftWii ne peut pas lire les Manettes Classiques, le jeu les reçoit comme Manettes Classiques.",
     "A code build doesn't use it.":
         "Une build de code ne l'utilise pas.",
+    "Not in this game: it clears the memory RiftWii needs for this.":
+        "Pas dans ce jeu : il efface la mémoire dont RiftWii a besoin pour cela.",
     "Pointing Wii Remote":
         "Télécommande Wii pointée",
     "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it.":

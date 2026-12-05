@@ -722,6 +722,37 @@ static void TestRumbleNeedsGrayPlug() {
     Pump();
 }
 
+// The adapter's controller in its port 1 rumbling, then a controller
+// plugged into the Wii's own port 1 takes that port and moves it to port 2
+// (gcad_read_ports): its rumble stops there and then, a stop for port 1
+// (now the Wii's own controller) no longer reaches it, and the game's
+// rumble for port 2 does. Moved back, it stops again (CodeRabbit on #680).
+static void TestRumbleFollowsMovedPort() {
+    FakeHid hid;
+    Driver d;
+    Start(hid, d, 5);
+    gcad* g = d.g;
+    EXPECT_TRUE(DeliverSettled(Report(0x14, 0, 0, 131, 125)));  // wired, gray plug in
+    gcad_pad out[GCAD_PORTS];
+    EXPECT_EQ(gcad_read_ports(g, 0, out, d.now), 1u);
+    gcad_rumble(g, 0, 1);
+    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 1);
+
+    EXPECT_EQ(gcad_read_ports(g, 1u, out, d.now), 2u);  // the Wii's own port 1 taken
+    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 0);  // moved: stopped
+    gcad_rumble(g, 1, 1);
+    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 1);  // port 2 is this controller now
+    gcad_rumble(g, 0, 0);
+    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 1);  // port 1's stop is the Wii's controller's
+    EXPECT_EQ(gcad_read_ports(g, 1u, out, d.now), 2u);  // still there: still rumbling
+    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 1);
+
+    EXPECT_EQ(gcad_read_ports(g, 0, out, d.now), 1u);  // the Wii's controller gone: back to port 1
+    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 0);
+    gcad_stop(g, d.now);
+    Pump();
+}
+
 static void TestV5OwnedElsewhere() {
     // Another handle (fakemote while it looks for a driver) has it: the
     // info read is refused, AttachFinish still goes out, and the next
@@ -2786,6 +2817,7 @@ int main() {
     TestPadMoved();
     TestV5();
     TestRumbleNeedsGrayPlug();
+    TestRumbleFollowsMovedPort();
     TestCalibrationApplied();
     TestV5OwnedElsewhere();
     TestV5AlreadyResumed();

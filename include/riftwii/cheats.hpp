@@ -150,8 +150,8 @@ struct SlotBCode {
     std::uint32_t lines = 0;
 };
 
-// Switches off every code in `gct` whose own instructions (C0 and C2
-// codes) reach memory card slot B's bus (EXI channel 1, registers
+// Switches off every code in `gct` whose own instructions (C0, C2 and C4
+// codes, and D0, D2 and D4 through the pointer) reach memory card slot B's bus (EXI channel 1, registers
 // 0xCC006814-0xCC006827 and their 0xCD00xxxx mirror), for a Wii U's vWii,
 // which has no memory card slots. A USB Gecko log there (REX's
 // USBGecko.asm) waits for every byte to be acknowledged with no timeout,
@@ -167,14 +167,80 @@ struct SlotBCode {
 // safely). A code counts when its instructions build a slot B address
 // (register values followed in order: base plus offset, indexed, mr), or load
 // the hardware's high half and use a slot B register's low half. Returns
-// the codes switched off; `gct` is unchanged when it is not a valid list.
+// the codes switched off, for boot.log: the list's room is tried for first
+// (checkedalloc.hpp), and a code it has no room for is still switched off,
+// only counted in `scan->unlisted`. `gct` is unchanged when it is not a
+// valid list.
 struct SlotBScan {
     bool valid = true;              // a whole list (header, whole lines, the end code); if not, nothing was looked at
     bool complete = true;           // every code was looked at
     std::size_t stopped_line = 0;   // else: the line it stopped at (1 = the first after the header)
     std::uint32_t stopped_type = 0; // and that line's code type
     bool slot_b_after_stop = false; // something after it still seems to reach slot B
+    std::size_t unlisted = 0;       // codes switched off with no memory to list them
 };
 std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, SlotBScan* scan = nullptr);
+
+// A code that writes into a kept-out range, found by
+// codes_writing_into: where its line is and how far a goto over it goes.
+struct KeptOutCode {
+    std::size_t line = 0;       // its first line (1 = the first after the header; at byte 8 * line)
+    std::uint32_t lines = 0;    // the lines after its first (a string's, a C2's instructions)
+    std::uint32_t address = 0;  // where it writes
+};
+
+// What codes_writing_into could and couldn't look at.
+struct KeptOutScan {
+    bool valid = true;               // a whole list; if not, nothing was looked at
+    bool complete = true;            // every code was looked at
+    std::size_t stopped_line = 0;    // else: the line it stopped at (1 = the first after the header)
+    std::uint32_t stopped_type = 0;  // and that line's code type
+    std::size_t unknown = 0;         // codes that write where the list alone can't say
+    bool more = false;               // more codes write into the range than the max_found returned
+    std::size_t too_long = 0;        // codes that write into the range but are too long for one goto (not returned)
+    bool out_of_memory = false;      // no room to note the list's jumps or the codes found: none returned
+};
+
+// The codes in `gct` whose writes land anywhere from `keep_out_start` up
+// to, not including, `keep_out_end` (so the end is the address after the
+// last byte to protect; cached addresses, the uncached ones count as the
+// same memory), for the one run of the handler before the game starts, while
+// RiftWii's loader still runs there: a code build's codes (Project+)
+// write into memory the game only fills later, which is the loader's
+// code, data and stack until the jump, and a write there changed code
+// RiftWii still had to run. Each can be switched off for that run with
+// a goto of its own length (goto_over), so gotos elsewhere in the list
+// still land where they did; the game gets every code from its first
+// frame, when the handler writes them again. Counted: the writes whose
+// address is in the list (00 to 08 on the base address, C2, C4, C6 and F2
+// branches; words aligned down as the handler writes them; a Gecko
+// register stored at an address in the list, 84 and 94 without Y, a copy
+// to the base, 8A, 8C and 8E with M = 0xF, and the base or pointer stored
+// past the base, 44 and 4C). Where the
+// handler may run lines again within one run (a repeat, a return, a
+// gosub or a goto back), a write there is checked against every base
+// that stretch may have. Not: codes that write through the pointer or to
+// an address a Gecko register holds, run instructions (C0) or follow a
+// base address the
+// list loads from memory; those are only counted in `scan->unknown`. The
+// walk stops at a code type it can't size, as switch_off_slot_b_codes does.
+// Its note of the list's jumps and its list of the codes found try for their memory
+// first (checkedalloc.hpp): with no room, nothing is returned and `scan->out_of_memory` says so.
+std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan = nullptr);
+// The same for the `size` bytes of a list at `gct`, read where they are
+// (the list as installed, with no copy to make), returning at most
+// `max_found` codes (`scan->more` says when there were more), so the
+// result's memory doesn't grow with the list.
+std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
+                                            std::uint32_t keep_out_end, KeptOutScan* scan = nullptr,
+                                            std::size_t max_found = SIZE_MAX);
+
+// The first line of a code switched off by a goto over its `lines`
+// lines after the first (66200NNN, its value 0): goto, always, NNN lines
+// forward. A one-line code becomes a goto of none, which does nothing.
+// Up to 0x7FFF lines (the goto's count is a signed 16-bit number).
+constexpr std::uint32_t kMaxGotoLines = 0x7FFF;
+constexpr std::uint32_t goto_over(std::uint32_t lines) { return 0x66200000u | lines; }
 
 }  // namespace riftwii

@@ -7,6 +7,7 @@
 #include "loadersettings.hpp"
 #include "memorybudget.hpp"
 #include "memorybudget_blobs.hpp"
+#include "riftwii/padplace.hpp"
 #include "rtgcwii.h"
 
 static int g_failures = 0;
@@ -57,26 +58,32 @@ static void test_classic_without_adapter() {
     } forms[] = {{"classic", kBudgetClassicFull},
                  {"nunchuk", kBudgetNunchukFull},
                  {"sideways", kBudgetSidewaysFull},
-                 {"pointing", kBudgetPointingFull}};
-    // The stand-in's hook takes the crash recorder's place (boot.cpp), so
-    // the recorder isn't counted with a form (JackW6809 on #651).
-    const auto fault_mem2 = (sizeof(rt_fault_state) + 31) & ~std::size_t(31);
+                 {"pointing", kBudgetPointingFull},
+                 {"gamecube", kBudgetGameCubeFull}};
+    // The stand-in's code is in MEM2 with its state, only its jumps at the
+    // MEM1 arena's top, and the crash recorder stays (it stepped aside for
+    // the stand-in while its code was in MEM1: JackW6809 on #651).
     EXPECT_TRUE(off.list().find("crash recorder") != std::string::npos);
     for (const auto& f : forms) {
         state.model.game.gc_controllers = f.form;
         const ExtrasBudget standin = EstimateExtras(state);
-        EXPECT_EQ(standin.pieces.size(), off.pieces.size());
-        EXPECT_EQ(standin.mem1() + budget_fault.size - off.mem1(), f.bytes);
-        EXPECT_EQ(standin.mem2() + fault_mem2 - off.mem2(), state_bytes);
-        EXPECT_TRUE(standin.list().find("crash recorder") == std::string::npos);
+        EXPECT_EQ(standin.pieces.size(), off.pieces.size() + 1);
+        EXPECT_EQ(standin.mem1() - off.mem1(), kPadVeneerRoom);
+        EXPECT_EQ(standin.mem2() - off.mem2(), f.bytes + state_bytes);
+        EXPECT_TRUE(standin.list().find("crash recorder") != std::string::npos);
     }
-    // A Wii U has no GameCube ports of its own: with no adapter a form takes
-    // nothing and the crash recorder stays.
+    // A Wii U has no GameCube ports of its own: with no adapter the Classic
+    // Controller choice takes nothing and the crash recorder stays; the
+    // choices that read real Classic Controllers (which need no adapter)
+    // are counted as on a Wii (CodeRabbit on #670).
     wii_u = true;
     for (const auto& f : forms) {
         state.model.game.gc_controllers = f.form;
         const ExtrasBudget wii_u_off = EstimateExtras(state);
-        EXPECT_EQ(wii_u_off.total(), off.total());
+        if (std::string(f.form) != "classic")
+            EXPECT_EQ(wii_u_off.mem2() - off.mem2(), f.bytes + state_bytes);
+        else
+            EXPECT_EQ(wii_u_off.total(), off.total());
         EXPECT_TRUE(wii_u_off.list().find("crash recorder") != std::string::npos);
     }
     wii_u = false;
@@ -101,8 +108,9 @@ static void test_adapter_budget() {
             settings.gc_adapter = "on";
             const ExtrasBudget with_adapter = EstimateExtras(state);
             const auto state_bytes = (sizeof(gcad_hub) + 31) & ~std::size_t(31);
-            EXPECT_EQ(with_adapter.mem1() - without_adapter.mem1(), budget_pad.size);
-            EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), state_bytes);
+            // The code in MEM2 beside its state; its jumps alone in MEM1.
+            EXPECT_EQ(with_adapter.mem1() - without_adapter.mem1(), kPadVeneerRoom);
+            EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), budget_pad.size + state_bytes);
             EXPECT_EQ(with_adapter.pieces.size(), without_adapter.pieces.size() + 1);
 
             settings.gc_adapter = "auto";
@@ -114,7 +122,7 @@ static void test_adapter_budget() {
                 EXPECT_TRUE(with_adapter.list().find("RVZ and mods") != std::string::npos);
                 EXPECT_TRUE(with_adapter.list().find("crash recorder") != std::string::npos);
                 EXPECT_TRUE(with_adapter.list().find("GameCube adapter") != std::string::npos);
-                EXPECT_TRUE(with_adapter.mem1() >= 160 * 1024 + budget_pad.size + budget_fault.size);
+                EXPECT_TRUE(with_adapter.mem1() >= 160 * 1024 + kPadVeneerRoom + budget_fault.size);
             }
         }
     }
@@ -148,8 +156,39 @@ static void test_code_build_adapter_budget() {
     }
 }
 
+// A game that clears MEM1's top: Resident Evil 4 runs code from MEM2, so the
+// adapter's code and state go to MEM2's top as in a code build; Ghostbusters
+// doesn't, and gets no adapter.
+static void test_clears_mem1_top_adapter_budget() {
+    const struct {
+        const char* id;
+        bool adapter;
+    } games[] = {{"RB4E08", true}, {"RGQE70", false}};
+    for (const auto& g : games) {
+        FrontendState state;
+        state.game_id = g.id;
+        state.model.save_mode = "nand";
+        state.use_sd = true;
+        state.sd_catalog.games.push_back(ImageGame{});
+        adapter_plugged = false;
+        settings.gc_adapter = "off";
+        const ExtrasBudget without_adapter = EstimateExtras(state);
+        settings.gc_adapter = "on";
+        const ExtrasBudget with_adapter = EstimateExtras(state);
+        const auto state_bytes = (sizeof(gcad_hub) + 31) & ~std::size_t(31);
+        EXPECT_EQ(with_adapter.mem1(), without_adapter.mem1());
+        EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), g.adapter ? budget_pad.size + state_bytes : 0u);
+        EXPECT_EQ(with_adapter.list().find("GameCube adapter") != std::string::npos, g.adapter);
+        // No stand-in where the whole of MEM1 is the game's.
+        state.model.game.gc_controllers = "sideways";
+        EXPECT_EQ(EstimateExtras(state).total(), with_adapter.total());
+    }
+    settings.gc_adapter = "off";
+}
+
 int main() {
     test_adapter_budget();
+    test_clears_mem1_top_adapter_budget();
     test_code_build_adapter_budget();
     test_classic_without_adapter();
     if (g_failures != 0) return 1;

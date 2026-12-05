@@ -1754,10 +1754,34 @@ static uint32_t free_port(uint32_t taken) {
     return port;
 }
 
+/* A controller that no longer plays the port it played (`was`, the last
+ * read's routing) stops rumbling: a controller in the Wii's own port took
+ * that port, or the routing moved it. The game's motor calls name ports,
+ * so a stop for the old port now reaches whatever plays there, or nothing,
+ * and the moved controller would rumble on until its new port is told
+ * (CodeRabbit on #680). The game's next motor call for its new port starts
+ * it again where the game wants it. */
+static void stop_moved_rumble(gcad* g, const uint8_t was[GCAD_PORTS]) {
+    uint32_t port;
+    for (port = 0; port < GCAD_PORTS; ++port) {
+        const uint32_t source = was[port];
+        if (source == 255 || g->port_source[port] == source) continue;
+        if (source < GCAD_PORTS) {
+            g->rumble_want[source] = 0;
+        } else if (GCAD_PEERS(g) && source - GCAD_PORTS < GCAD_NPEERS(g)) {
+            GCAD_PEER(g, source - GCAD_PORTS)->rumble_want[0] = 0;
+        }
+    }
+}
+
 uint32_t gcad_read_ports(gcad* g, uint32_t taken, gcad_pad out[GCAD_PORTS], uint32_t now) {
     gcad_pad adapter_pads[GCAD_PORTS];
+    uint8_t was[GCAD_PORTS];
     uint32_t i, port, displaced = 0, filled = 0;
-    for (i = 0; i < GCAD_PORTS; ++i) g->port_source[i] = 255;
+    for (i = 0; i < GCAD_PORTS; ++i) {
+        was[i] = g->port_source[i];
+        g->port_source[i] = 255;
+    }
 
     /* Reserve free own-numbered ports before a displaced pad can take one. */
     for (i = 0; i < GCAD_PORTS; ++i) {
@@ -1774,8 +1798,7 @@ uint32_t gcad_read_ports(gcad* g, uint32_t taken, gcad_pad out[GCAD_PORTS], uint
         if (port == GCAD_PORTS) break;
         filled |= assign_port(g, out, port, &adapter_pads[i], i);
     }
-    if (!GCAD_PEERS(g)) return filled;
-    for (i = 0; i < GCAD_NPEERS(g); ++i) {
+    for (i = 0; GCAD_PEERS(g) && i < GCAD_NPEERS(g); ++i) {
         gcad* peer = GCAD_PEER(g, i);
         if (!GCAD_MAPPING(peer) || peer->link != GCAD_LINK_POLL || peer->stale || peer->stopping ||
             elapsed(now, peer->data_time) >= ms(peer, GCAD_TIMEOUT_MS)) continue;
@@ -1783,6 +1806,7 @@ uint32_t gcad_read_ports(gcad* g, uint32_t taken, gcad_pad out[GCAD_PORTS], uint
         if (port == GCAD_PORTS) break;
         filled |= assign_port(g, out, port, &peer->hid_pad, GCAD_PORTS + i);
     }
+    stop_moved_rumble(g, was);
     return filled;
 }
 
@@ -1798,17 +1822,21 @@ int gcad_port(gcad* g, uint32_t port, gcad_pad* out, uint32_t now) {
 }
 
 void gcad_rumble(gcad* g, uint32_t port, uint32_t command) {
+    uint32_t source;
     if (port >= GCAD_PORTS) return;
-    if (GCAD_PEERS(g)) {
-        const uint32_t source = g->port_source[port];
-        if (source >= GCAD_PORTS && source < GCAD_PORTS + GCAD_NPEERS(g)) {
-            gcad* peer = GCAD_PEER(g, source - GCAD_PORTS);
-            peer->rumble_want[0] = (uint8_t)(command == 1 && GCAD_MAPPING(peer) && (GCAD_MAPPING(peer)->rumble_bytes || ps3(peer)));
-            return;
-        }
-        if (source >= GCAD_PORTS) return;
-        port = source;
+    /* The controller the game sees in this port (gcad_read_ports' routing),
+     * with or without USB pads: an adapter controller moved off its own
+     * number by one in the Wii's own port rumbles where the game sees it,
+     * not the adapter port of that number. Before any read the routing is
+     * each adapter port to itself (gcad_init), as gcad_port's callers use. */
+    source = g->port_source[port];
+    if (GCAD_PEERS(g) && source >= GCAD_PORTS && source < GCAD_PORTS + GCAD_NPEERS(g)) {
+        gcad* peer = GCAD_PEER(g, source - GCAD_PORTS);
+        peer->rumble_want[0] = (uint8_t)(command == 1 && GCAD_MAPPING(peer) && (GCAD_MAPPING(peer)->rumble_bytes || ps3(peer)));
+        return;
     }
+    if (source >= GCAD_PORTS) return;
+    port = source;
     /* A WaveBird has no motor (Dolphin skips it too). Nor rumble without
      * the adapter's gray plug, which powers the motors: four running from
      * one USB port's power could make the adapter drop off USB (#506,

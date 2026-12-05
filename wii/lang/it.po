@@ -1344,11 +1344,23 @@ msgstr "Ogni controller GameCube gioca come un controller tradizionale (la porta
 msgid "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it."
 msgstr "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."
 
+msgid "In a game where RiftWii can't read Classic Controllers, the game gets them as Classic Controllers."
+msgstr "In un gioco in cui RiftWii non può leggere i Controller tradizionali, il gioco li riceve come Controller tradizionali."
+
 msgid "A code build doesn't use it."
 msgstr "Una build di codice non lo usa."
 
+msgid "Not in this game: it clears the memory RiftWii needs for this."
+msgstr "Non in questo gioco: cancella la memoria che serve a RiftWii per questo."
+
 msgid "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game."
 msgstr "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro. Scegli un controller Wii per farli giocare come tale in questo gioco."
+
+msgid "Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead."
+msgstr "Ogni Controller tradizionale gioca come un controller GameCube nella prima porta libera, per i giochi che accettano i controller GameCube ma non il Controller tradizionale. ZR e ZL sono Z, + e - sono Start. Il suo HOME apre il menu HOME, e il gioco non vede il telecomando Wii a cui è collegato. In un gioco in cui RiftWii non può aprire il menu HOME, il gioco vede quel telecomando Wii senza nulla collegato, e l'HOME del Controller tradizionale è il suo HOME. Se tutte e quattro le porte sono occupate, il gioco lo riceve come Controller tradizionale."
+
+msgid "In games where RiftWii can read it, a Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller or other Classic Controller uses it, otherwise the first number free, waiting while none is."
+msgstr "Nei giochi in cui RiftWii può leggerlo, un Controller tradizionale gioca allo stesso modo (la levetta destra come la levetta C, - come -, HOME come HOME), con il numero del proprio telecomando Wii se nessun controller GameCube né altro Controller tradizionale lo usa, altrimenti con il primo numero libero, e aspetta finché non ce n'è uno."
 
 msgid "Wii Remote + Nunchuk"
 msgstr "Telecomando Wii + Nunchuk"

@@ -181,9 +181,26 @@ static uint32_t rtgcwii_report(struct rtgcwii* w, uint32_t channel, uint8_t* out
 #endif
 }
 
-uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera) {
-    /* WPADRead copies the format the game asked for: exactly that long. */
-    return rtgcwii_report(w, channel, out, now, kpad_camera, channel < RTGCWII_CHANNELS ? w->format[channel] : 0u);
+uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
+                             uint32_t format) {
+    /* WPADRead copies the format the game's buffer was sized for: exactly
+     * that long, whatever the game has asked for since. */
+    return rtgcwii_report(w, channel, out, now, kpad_camera, format);
+}
+
+uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel) {
+    uint32_t format, asking;
+    if (channel >= RTGCWII_CHANNELS || channel >= RTSLOT_SLOTS) return 0;
+    format = w->format[channel];
+    /* The game's WPADSetDataFormat calls under way, as rtslot_game_asks
+     * notes them (pad_on_format_ask, before WPAD's own runs): the game may
+     * have sized its buffer for the shortest of them already (CodeRabbit on
+     * #680). A later device's format (its size not known) leaves it. */
+    asking = w->classic_wpad.asking[channel];
+    if (w->classic_wpad.pending[channel] != 0 && asking <= RTSLOT_FORMAT_KNOWN_LAST &&
+        rtdeliver_wpad_bytes(asking) < rtdeliver_wpad_bytes(format))
+        format = asking;
+    return format;
 }
 
 uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t entry_bytes, uint32_t count,
@@ -248,12 +265,53 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
     (void)kpad_camera;
     return 0;
 }
-uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera) {
+uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
+                             uint32_t format) {
     (void)w;
     (void)channel;
     (void)out;
     (void)now;
     (void)kpad_camera;
+    (void)format;
     return 0;
+}
+#endif
+
+/* Rumble (#658 step 3). The GameCube controller choice has no stand-in Wii
+ * Remote to rumble: its game rumbles the ports itself (PADControlMotor). */
+#ifndef RT_PAD_FORM_GAMECUBE
+uint32_t rtgcwii_motor_source(const struct rtgcwii* w, uint32_t slot, int classic_remote) {
+    uint32_t channel;
+    if (slot >= RTGCWII_CHANNELS) return RTGCWII_MOTOR_NONE;
+    /* A real Classic Controller playing as this slot's Wii Remote (its port
+     * in the merged statuses, pad_classic_place). */
+    for (channel = 0; channel < RTSRC_PORTS; ++channel) {
+        if (!((w->classic.playing >> channel) & 1u) || w->classic.port[channel] != slot + 1u) continue;
+        return classic_remote ? RTGCWII_MOTOR_REMOTE(channel) : RTGCWII_MOTOR_NONE;
+    }
+    if (w->ports_motor_off) return RTGCWII_MOTOR_NONE;
+    return ((w->src.present >> slot) & 1u) ? RTGCWII_MOTOR_PORT(slot) : RTGCWII_MOTOR_NONE;
+}
+
+struct rtgcwii_motor_steps rtgcwii_motor(struct rtgcwii* w, uint32_t slot, uint32_t command, int allowed,
+                                   enum rtslot_owner owner, uint32_t source) {
+    struct rtgcwii_motor_steps out = {RTGCWII_MOTOR_NONE, RTGCWII_MOTOR_NONE};
+    uint32_t to;
+    if (slot >= RTGCWII_CHANNELS) return out;
+    to = command != 0 && allowed && owner == RTSLOT_STANDIN ? source : RTGCWII_MOTOR_NONE;
+    /* Wherever it went before, if not here now (off, or another motor). */
+    if (w->motor_to[slot] != RTGCWII_MOTOR_NONE && w->motor_to[slot] != to) out.stop = w->motor_to[slot];
+    out.start = (uint8_t)to;
+    w->motor_to[slot] = (uint8_t)to;
+    return out;
+}
+
+uint32_t rtgcwii_motor_check(struct rtgcwii* w, uint32_t slot, enum rtslot_owner owner, uint32_t source, int allowed) {
+    uint32_t went;
+    if (slot >= RTGCWII_CHANNELS) return RTGCWII_MOTOR_NONE;
+    went = w->motor_to[slot];
+    if (went == RTGCWII_MOTOR_NONE || (allowed && owner == RTSLOT_STANDIN && went == source)) return RTGCWII_MOTOR_NONE;
+    w->motor_to[slot] = RTGCWII_MOTOR_NONE;
+    return went;
 }
 #endif

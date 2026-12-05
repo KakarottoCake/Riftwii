@@ -2,7 +2,7 @@
 
 The controller override lets another controller stand in for a Wii controller, so a Wii game that wants a Wii Remote, a Nunchuk or a Classic Controller can be played without one. The game sees the Wii controller it expects; RiftWii fills it in from the controller in your hand.
 
-**Today it works with GameCube controllers**: on the Wii U's GameCube controller adapter (or a copy that works like it) and on a Wii's own GameCube ports. A USB controller RiftWii has a mapping for works too, as the GameCube controller it plays as. A Classic Controller standing in for a Wii Remote is planned to use the same setting; this page will grow with it.
+**Today it works with GameCube controllers**: on the Wii U's GameCube controller adapter (or a copy that works like it) and on a Wii's own GameCube ports. A USB controller RiftWii has a mapping for works too, as the GameCube controller it plays as. It also works the other way round: a real Classic Controller can play as a GameCube controller, for games that take GameCube controllers but not a Classic Controller (the **GameCube controller** choice, below). A real Classic Controller can also play as a Wii Remote, with the same Wii Remote choices (below).
 
 This page says what the override does, what it doesn't, and how to help test it. How each game does is in [CONTROLLER_OVERRIDE_GAMES.md](CONTROLLER_OVERRIDE_GAMES.md).
 
@@ -15,8 +15,9 @@ Open a game's page, choose **Options**, and find **Controllers act as** under Ot
 - **Wii Remote + Nunchuk**
 - **Sideways Wii Remote**
 - **Pointing Wii Remote**
+- **GameCube controller**: the other way round, each Classic Controller plays as a GameCube controller (see [Classic Controllers as GameCube controllers](#classic-controllers-as-gamecube-controllers)).
 
-Each GameCube controller then plays as that Wii controller: port 1 as Wii Remote 1, port 2 as Wii Remote 2, and so on. A choice you make always wins over what a pack asks for. The setting is kept for each game.
+With the first four, each GameCube controller plays as that Wii controller: port 1 as Wii Remote 1, port 2 as Wii Remote 2, and so on. A choice you make always wins over what a pack asks for. The setting is kept for each game.
 
 Which one to pick: the one the game itself is played with. The back of the box, or the game's **About** tile, lists the controllers it takes. If a game takes a Classic Controller, that's usually the best fit, because nothing has to be faked. One limit: a GameCube controller has no button for the Classic Controller's ZL or −, so for a game that needs either, pick another controller the game takes, or use a pack that gives them a button.
 
@@ -76,24 +77,57 @@ Which one to pick: the one the game itself is played with. The back of the box, 
 | C-stick | Twist it (roll) |
 | R | Shake it |
 
-In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing.
+In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing; a Classic Controller's HOME still opens the game's HOME Menu (below).
 
 A real Wii Remote that's turned on for the same player takes over from the GameCube controller, and the GameCube controller gets the player back when the Wii Remote is turned off.
+
+## Classic Controllers as Wii Remotes
+
+With **Wii Remote + Nunchuk**, **Sideways Wii Remote** or **Pointing Wii Remote** picked, each Classic Controller (or Classic Controller Pro) plays as that Wii controller too, for games that don't take a Classic Controller.
+
+- **The buttons** are where a GameCube controller's are in the tables above: a, b, x, y as A, B, X, Y; L and R as L and R; ZR and ZL as Z; + as Start; the left stick as the control stick and the right stick as the C-stick. On top of that, − is the Wii Remote's − and + its +. HOME opens the game's HOME Menu the way L + R + Z + Start does on a GameCube controller (a Classic Controller has no combo), so the left stick moves the menu's pointer, A picks and HOME closes it. In a game whose HOME Menu RiftWii doesn't find, HOME is the Wii Remote's own HOME instead.
+- **Player numbers:** a GameCube controller keeps its port's number (port 1 is Wii Remote 1, and so on), since the port is yours to pick. Each Classic Controller plays as its own Wii Remote's number where that's free, otherwise as the first number no GameCube controller and no other Wii Remote uses. So with a GameCube controller in port 1 and a Classic Controller on the only Wii Remote, the GameCube controller is player 1 and the Classic Controller player 2. With all four numbers in use, one more Classic Controller does nothing until a number is free: whoever is already playing keeps playing.
+- **Only the Classic Controller counts:** the Wii Remote it's plugged into is just its link. Its own buttons, pointing and shaking don't reach the game, and the game doesn't see it as a controller of its own.
+- **Only in games where RiftWii can read it:** this takes the same reading as with **GameCube controller** (below): the game's WPADSetDataFormat with RiftWii's hook on it, and the game's WPADRead or a KPAD read that knows a Classic Controller. Where that's missing, or a hook doesn't go in, the Classic Controller stays the game's own and the game sees its Wii Remote as usual; the log says "Classic Controllers stay the game's own" with the reason.
+
+## Classic Controllers as GameCube controllers
+
+Pick **GameCube controller** for a game that takes GameCube controllers but not a Classic Controller (Sonic Riders: Zero Gravity, for one). Each Classic Controller (or Classic Controller Pro) on a Wii Remote then plays as a GameCube controller:
+
+| Classic Controller | GameCube |
+| --- | --- |
+| a, b, x, y | A, B, X, Y |
+| L, R | L, R (a Classic Controller Pro's click counts as a full press) |
+| ZR, ZL | Z |
+| +, − | Start |
+| D-pad | D-pad |
+| Left stick, right stick | Control stick, C-stick |
+| HOME | Opens the game's HOME Menu (and closes it again) |
+
+- **Which port:** each Classic Controller takes the first free GameCube port the first time it's seen in the game, and keeps it until you leave the game. A GameCube controller (on the adapter or a Wii's own ports) keeps its own port, so a GameCube controller and a Classic Controller can play together. If a GameCube controller turns up in a Classic Controller's port later (the adapter can start after the Wii Remotes), the GameCube controller plays there and the Classic Controller moves to the next free port. And if a Classic Controller is unplugged while every other port is in use, another Classic Controller can take its port; plugged back in, it takes the next free one. A Classic Controller with no free port at all (four GameCube controllers already playing) is left to the game as a Classic Controller, so a game that supports one still lets that person play.
+- **The game doesn't see the Wii Remote the Classic Controller is plugged into**, so each person is one player, as with a real Classic Controller: a game that reads both kinds (Mario Kart Wii, Super Smash Bros. Brawl) doesn't count them twice. Where RiftWii can't open the game's HOME Menu for it (a game whose HOME Menu RiftWii doesn't find), the game sees the Wii Remote as a Wii Remote with nothing attached instead, so its own HOME button still works.
+- **GameCube controllers stay GameCube controllers** with this choice: none of them plays as a Wii controller.
+- **No adapter needed:** it works on a Wii U with no GameCube controller adapter.
+- **No L + R + Z + Start on a Classic Controller:** its HOME does that job. Held together on it, those four buttons give the game L, R and Z only. GameCube controllers keep the combo.
+- **No rumble** for that player yet.
+- RiftWii reads the Classic Controller itself in most games, so it plays even while a game isn't reading its Wii Remotes. Either way needs the game's WPADSetDataFormat, with RiftWii's hook on it in place: without that, Classic Controllers stay the game's own. Where it finds the game's WPADRead once, at a place it can hook, it reads through that, and the log says "read through WPADRead". A WPADRead found twice, or one it can't hook, keeps Classic Controllers the game's own (the KPAD read below isn't tried then), and so does a WPADRead hook that doesn't go in. Where there's no WPADRead but the game's KPAD read is new enough to know a Classic Controller, RiftWii calls that read itself whenever the game hasn't for a moment, and the log says "read through the KPAD read". In a game with neither (no WPADRead, and the 2006 KPAD, which knows no Classic Controller), Classic Controllers don't play as GameCube controllers: they stay the game's own, and the log says "Classic Controllers stay the game's own" with the reason.
 
 ## What it is, and what it isn't
 
 **It is** a stand-in: the game sees a Wii controller that's connected, with its buttons, sticks and a pointer. Menus, walking, jumping, shooting and most button-based play work as they would on the real controller. The shake button gives a short, steady shake, which is what most "shake to do X" moves want (a spin, a punch, a roll).
+
+**Rumble:** when the game rumbles a player's Wii Remote, the GameCube controller playing that player rumbles instead, on the adapter (its grey plug in), a Wii's own GameCube ports or a USB controller that has rumble. A game that makes its rumble softer by switching it on and off quickly gives the GameCube controller the same quick on and off, since its motor is only on or off. The motor is set once per controller read, so a pulse shorter than one read can be missed: on the adapter or a USB controller, between two of its reports; on a Wii's own GameCube ports, in a game that doesn't read GameCube controllers itself, between two of RiftWii's reads. It follows the Wii's own rumble setting, **GameCube rumble Off** in Settings and the game's own **Rumble** setting. If a pack or a start-up code changes the place where the game reads the Wii's rumble setting, RiftWii leaves this rumble out for that launch: the GameCube controller doesn't rumble, and the rest of the stand-in works as usual. A real Wii Remote keeps its own rumble, a WaveBird has no motor, and a Classic Controller gets none (its Wii Remote stays still, as it usually lies on a table or in a lap).
 
 **It isn't** a full motion controller. A GameCube controller can't swing, twist or point the way a Wii Remote does, so:
 
 - **Swings, throws and gestures** (Wii Sports' tennis and bowling, a pitch in Mario Super Sluggers, The Godfather's jabs) don't happen from the shake button. Each game reads its own motion in its own way; giving those moves a button takes a mod pack made for that game.
 - **The Nunchuk can't be shaken** separately from the Wii Remote, so a game that wants both shaken in turn (Donkey Kong: Barrel Blast's racing) needs a pack.
 - **The pointer moves from a stick**, so pointing is slower and less exact than a real Wii Remote. Fine for menus and most aiming, harder for fast pointer games.
-- **No crash log.** With a choice picked in **Controllers act as**, RiftWii's game crash recorder is off for that game: the override uses the same memory, and some games (New Super Mario Bros. Wii) have no room for both. If a game crashes with the override on, set it back to Default and turn off any pack that asks for a controller form (Default follows such a pack), then play to the crash again for a crash log for your report.
+- **Crash logs, mostly.** With a choice picked in **Controllers act as**, RiftWii's game crash recorder still saves crash logs, as the override's code now sits in the Wii's second memory area. The recorder is off when that code has to go back into the game's main memory instead, where some games (New Super Mario Bros. Wii) have no room for both (`boot.log` then says "Game crashes: not recorded: the GameCube controllers' stand-in uses that memory (its code is in MEM1 in this game)"). If a game crashes then, set it back to Default and turn off any pack that asks for a controller form (Default follows such a pack), then play to the crash again for a crash log for your report. A disc image without its disc's BCA (a short mark some games check before they start) is the exception: the recorder's code is what gives the game that mark, so it stays, and it records crashes as usual. Apart from this setting, a code mod records no crashes while its own **Crash logs** switch (on its Mods page) is off: `boot.log` says "Game crashes: not recorded: crash logs are off for this code build" ("... for this code mod", with "BCA: answered by the crash recorder's blob, ... (crashes not recorded)", where the recorder's code still gives the game its BCA), and switching **Crash logs** on brings them back; changing **Controllers act as** doesn't. In the few games that clear the top of the main memory themselves (Resident Evil 4, Ghostbusters, 007: Quantum of Solace), the recorder is off whatever this setting, as the GUIDE says; changing **Controllers act as** won't bring it back there.
 
 Packs that bring their own GameCube controls (like quatric's controller patches, or packs made for one game) still work. When a pack you turned on brings its own controller code, it keeps the controls, and the launch screen says "Controls from a pack: 'Controllers act as' is off." You don't have to change the setting back. One exception: a pack that uses the game's own GameCube controller code without adding any of its own (quatric's Sonic and the Secret Rings patch, for example) isn't recognised, so for a game with such a pack, leave **Controllers act as** on Default. One more exception, with a GameCube controller adapter or a USB controller RiftWii has a mapping for plugged in (or the GameCube adapter setting On, so one can be plugged in during the game): a pack whose only controller code reads the GameCube ports straight from the hardware (like quatric's) sees just the Wii's own ports, so its controls can't reach the adapter or the USB controller, and RiftWii doesn't turn the override off for it. To play such a game on the adapter or the USB controller, pick a form in **Controllers act as** (or use a pack that asks for one): the override then plays it with that form's controls, not the pack's, and the launch screen says nothing. On Default with no form asked for, the override stays off.
 
-Games that already support GameCube controllers don't need the override at all: leave them on Default. Default still follows a pack you turned on that asks for a form, so to play such a game with its own GameCube controls, turn that pack off.
+Games that already support GameCube controllers don't need the override for GameCube controllers: leave them on Default. For Classic Controller players in a game that takes GameCube controllers but not a Classic Controller (Sonic Riders: Zero Gravity), pick **GameCube controller**, so the Classic Controllers play as GameCube controllers. Default still follows a pack you turned on that asks for a form, so to play such a game with its own GameCube controls, turn that pack off.
 
 ## A few things RiftWii does for you
 

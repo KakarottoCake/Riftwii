@@ -23,6 +23,7 @@
  * presses on a tester's Wii every time (29 Nov), while Dolphin polls
  * whatever it is told, so the difference never showed there. */
 #define RTNATIVE_READ_COMMAND 0x40030000u  /* its three bytes: read, analog mode 3, motor off */
+#define RTNATIVE_MOTOR_ON 0x00000100u      /* the third byte's low bit: the motor on */
 #define RTNATIVE_SIPOLL_OFF 0x00F70200u     /* the polling's timing (the SDK's NTSC setting), every channel off */
 /* An empty port is asked again after this long, so a controller plugged in
  * mid-game is found. */
@@ -63,7 +64,15 @@ struct rtnative {
      * recentring, the origin's steady readings; CodeRabbit CLI). */
     uint8_t status[RTNATIVE_PORTS][RTNATIVE_STATUS_BYTES];
     uint32_t has_status;  /* ports whose `status` is filled, one bit each */
+    /* Ports whose motor is on, one bit each (the stand-in's rumble, #658):
+     * the read command carries it (rtnative_command), as the SDK's PAD
+     * library's polling command does. */
+    uint32_t motor;
 };
+
+/* The command sent to channel `i`: a read in analog mode 3, its motor on or
+ * off as `motor` has it. */
+uint32_t rtnative_command(const struct rtnative* n, uint32_t i);
 
 /* Whether channel `i` is asked at this read (`now`): a port with a
  * controller every read, an empty one every RTNATIVE_PROBE_MS. */

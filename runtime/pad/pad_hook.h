@@ -132,6 +132,12 @@ struct rt_pad_standin_header {
     uint32_t hook_format;
     uint32_t replay_format;
     uint32_t continue_format;
+    /* WPADControlMotor's (the stand-in's rumble, #658), in every stand-in
+     * build but the GameCube controller choice's (0 there: its game rumbles
+     * the ports itself, through PADControlMotor's hook). */
+    uint32_t hook_wmotor;
+    uint32_t replay_wmotor;
+    uint32_t continue_wmotor;
     /* Where the Wii's own ports' code starts (.native, at the blob's end):
      * a copy for a launch where it can't run (rtnative.on 0) ends here. */
     uint32_t native_from;
@@ -200,7 +206,7 @@ struct rt_pad_context {
     uint32_t home_buffer;      /* the KPAD buffer the stand-in's status went into last, when the game keeps it (0: on a stack) */
     uint32_t home_fresh;       /* the KPAD read wrote it since the HOME Menu's last probe */
     uint32_t home_writes;      /* statuses written in this stand-in's time */
-    uint32_t home_judged;      /* this stand-in's end has been looked at (pad_home_check) */
+    uint32_t home_judged;      /* this stand-in's end has been looked at, or who started it (pad_home_judge) */
     uint32_t last_pad_read;    /* when PADRead last ran (low bit set) */
     uint8_t pad_scratch[48];   /* PADStatus[4] for that read of our own */
     /* KPADGetUnifiedWpadStatus's statuses' size (loader-filled), 0: not

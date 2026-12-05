@@ -150,7 +150,12 @@ WpadConnect2006 find_wpad_extension(const std::vector<CodeRange>& text, const Wp
 // status, for a report whose error is -2 or -7: `cmpwi` with both) and
 // stores the error into the game's status (`stb` at 41 through its second
 // argument, kept with `mr` from r4). 0 when not exactly one.
-std::uint32_t find_wpad_read(const std::vector<CodeRange>& text);
+// `unusable` (when given) is set where the game has WPADRead but it can't
+// be hooked: more than one function matches, or the one that does has its
+// entry earlier (it saves LR before its frame). A game there still calls
+// WPADRead itself, so nothing may count on reading WPAD under it
+// (CodeRabbit on #670).
+std::uint32_t find_wpad_read(const std::vector<CodeRange>& text, bool* unusable = nullptr);
 
 // WPADSetDataFormat(chan, format): the one function that answers no
 // controller (`li rX,-1`, or `cmpwi` with -1 where it returns the probe's
@@ -159,6 +164,29 @@ std::uint32_t find_wpad_read(const std::vector<CodeRange>& text);
 // it there (`stw` of that register at an offset of at least 0x400, the
 // control block's). 0 when not exactly one.
 std::uint32_t find_wpad_set_format(const std::vector<CodeRange>& text);
+
+// WPADControlMotor(chan, command): how a game turns a Wii Remote's rumble
+// on (1) and off (0). The same function in every WPAD on hand (2006's
+// Excite Truck and Twilight Princess, 2007-08's Wii Sports, Brawl and Mario
+// Kart Wii, 2009 on: Galaxy 2, Kirby's Return to Dream Land, whose maps
+// name it): it indexes the channels (`slwi rX,r3,2`, then `lwzx` of the
+// channel's control block), keeps the command (`mr` from r4), reads the
+// console's rumble setting from small data (`lwz rX,d(r13)` then `cmpwi
+// rX,0`), compares the command with 1 (`cmplwi`), then turns it into 0 or 1
+// (`neg rA,rC`, `or`, `srwi rA,rA,31`) and stores that into the block (`stw`
+// at 0x400 or more). Only the block's fields move between generations.
+// `rumble_setting`: that small-data word's offset from r13 (nonzero there:
+// rumble is on in the console's settings). Both 0 when not exactly one
+// function fits, or the one that does can't be hooked (it saves LR before
+// its frame). `setting_load`, `setting_load_word`: where that `lwz` is and
+// its word, so a launch can check a pack left it as it was.
+struct WpadMotor {
+    std::uint32_t address = 0;
+    std::int32_t rumble_setting = 0;
+    std::uint32_t setting_load = 0;
+    std::uint32_t setting_load_word = 0;
+};
+WpadMotor find_wpad_control_motor(const std::vector<CodeRange>& text);
 
 // The small-data base the game's start-up code loads into r13 (`lis
 // r13,hi` then `ori` or `addi r13,r13,lo`), within its first 256 words

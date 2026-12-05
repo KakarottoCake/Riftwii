@@ -2041,7 +2041,10 @@ launch:
   and the video width, deflicker and borders stay as the game has them.
 - **Resident Evil 4** clears the top of the Wii's main memory at its
   title screen, where RiftWii keeps the code for in-game screenshots,
-  the GameCube adapter and crash recording. It gets none of them, and
+  the GameCube adapter and crash recording. It gets no screenshots or
+  crash recording; the adapter's code goes to the top of the Wii's
+  second memory instead, so GameCube controllers on an adapter still
+  work (the game's own Reset then restarts it without them), and
   *Return to RiftWii* goes to the Wii Menu instead. Its ordinary cheats
   stay off too, and so do those of Ghostbusters: The Video Game and 007
   Quantum of Solace, which RiftWii starts the same way: its hooks then

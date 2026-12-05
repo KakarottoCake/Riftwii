@@ -353,7 +353,7 @@ void TestWpadStatus() {
     rtgcwii_pads(&w, p.s, 1);
     std::uint8_t out[RTGCWII_WPAD_FS_BYTES + 4];
     std::memset(out, 0xEE, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0), RTGCWII_WPAD_CORE_BYTES);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 0, out, 1, 0, w.format[0]), RTGCWII_WPAD_CORE_BYTES);
     EXPECT_EQ((out[0] << 8) | out[1], static_cast<int>(kWr2 | kWrRight));
     EXPECT_EQ(s16_at(out + 2), 0);
     EXPECT_EQ(s16_at(out + 4), 0);
@@ -365,7 +365,7 @@ void TestWpadStatus() {
     // Tilted right by the C-stick (camera off): along the remote's length.
     s[4] = 72;
     rtgcwii_pads(&w, p.s, 17);
-    rtgcwii_wpad_status(&w, 0, out, 17, 0);
+    rtgcwii_wpad_status(&w, 0, out, 17, 0, w.format[0]);
     EXPECT_EQ(s16_at(out + 4), -RTGCWII_TILT_SIN * RTGCWII_ACC_G / RTHOME_AXIS_FULL);
     EXPECT_TRUE(s16_at(out + 6) > 0);
     // The game asked for the camera's format: the dots, centred while the
@@ -373,7 +373,7 @@ void TestWpadStatus() {
     s[4] = 0;
     w.format[0] = 2;
     rtgcwii_pads(&w, p.s, 33);
-    rtgcwii_wpad_status(&w, 0, out, 33, 0);
+    rtgcwii_wpad_status(&w, 0, out, 33, 0, w.format[0]);
     // The camera on, the pointer not wanted yet: no dots seen.
     EXPECT_EQ(s16_at(out + 12), 0);
     EXPECT_EQ(s16_at(out + 20), 0);
@@ -383,7 +383,7 @@ void TestWpadStatus() {
     rtgcwii_pads(&w, p.s, 34);
     s[1] = 0;
     rtgcwii_pads(&w, p.s, 35);
-    rtgcwii_wpad_status(&w, 0, out, 35, 0);
+    rtgcwii_wpad_status(&w, 0, out, 35, 0, w.format[0]);
     EXPECT_EQ(s16_at(out + 8), 512 + RTGCWII_DOT_APART / 2 + 1);
     EXPECT_EQ(s16_at(out + 10), 384);
     EXPECT_EQ(s16_at(out + 12), static_cast<int>(RTGCWII_DOT_SIZE));
@@ -398,19 +398,19 @@ void TestWpadStatus() {
     s[4] = 72;
     s[5] = 72;  // C-stick right and up
     rtgcwii_pads(&w, p.s, 49);
-    rtgcwii_wpad_status(&w, 0, out, 49, 0);
+    rtgcwii_wpad_status(&w, 0, out, 49, 0, w.format[0]);
     EXPECT_TRUE(s16_at(out + 8) < 512 + RTGCWII_DOT_APART / 2 + 1);
     EXPECT_TRUE(s16_at(out + 10) > 384);  // pointing up: the bar lower in the camera's view
     EXPECT_EQ(s16_at(out + 6), RTGCWII_ACC_G);  // the camera on: no tilt
     // Camera off again, but KPAD's switch on: still the dots.
     w.format[0] = 1;
-    rtgcwii_wpad_status(&w, 0, out, 49, 1);
+    rtgcwii_wpad_status(&w, 0, out, 49, 1, w.format[0]);
     EXPECT_EQ(s16_at(out + 12), static_cast<int>(RTGCWII_DOT_SIZE));
-    rtgcwii_wpad_status(&w, 0, out, 49, 0);
+    rtgcwii_wpad_status(&w, 0, out, 49, 0, w.format[0]);
     EXPECT_EQ(s16_at(out + 12), 0);
     // A channel with no stand-in: nothing written.
     std::memset(out, 0xEE, sizeof(out));
-    EXPECT_EQ(rtgcwii_wpad_status(&w, 1, out, 49, 0), 0u);
+    EXPECT_EQ(rtgcwii_wpad_status(&w, 1, out, 49, 0, w.format[1]), 0u);
     EXPECT_EQ(out[0], 0xEE);
     // A raw read doesn't take a press from the game's next KPAD read: X
     // pressed, read raw first, is still new (A's trig) at the KPAD read.
@@ -423,7 +423,7 @@ void TestWpadStatus() {
         rtgcwii_sideways(&w2, 0, 0, &f);
         p2.plug(0, kGcX);
         rtgcwii_pads(&w2, p2.s, 17);
-        rtgcwii_wpad_status(&w2, 0, out, 17, 0);
+        rtgcwii_wpad_status(&w2, 0, out, 17, 0, w2.format[0]);
         EXPECT_EQ((out[0] << 8) | out[1], static_cast<int>(kWrA));
         // The same sample: the KPAD read still sees A as new.
         rtgcwii_sideways(&w2, 0, 0, &f);
@@ -431,7 +431,7 @@ void TestWpadStatus() {
         // A raw read on a later sample, X still held, then the KPAD read
         // works its words out again: no new press, nothing lost or doubled.
         rtgcwii_pads(&w2, p2.s, 33);
-        rtgcwii_wpad_status(&w2, 0, out, 33, 0);
+        rtgcwii_wpad_status(&w2, 0, out, 33, 0, w2.format[0]);
         rtgcwii_sideways(&w2, 0, 0, &f);
         EXPECT_EQ(f.hold, kWrA);
         EXPECT_EQ(f.trig, 0u);
@@ -451,7 +451,7 @@ void TestWpadStatus() {
         // The raw read itself works and gives the press (CodeRabbit on #650).
         std::uint8_t raw[RTGCWII_WPAD_CORE_BYTES];
         std::memset(raw, 0, sizeof(raw));
-        EXPECT_EQ(rtgcwii_wpad_status(&w3, 0, raw, 17, 0), RTGCWII_WPAD_CORE_BYTES);
+        EXPECT_EQ(rtgcwii_wpad_status(&w3, 0, raw, 17, 0, w3.format[0]), RTGCWII_WPAD_CORE_BYTES);
         EXPECT_TRUE((((raw[0] << 8) | raw[1]) & kWrA) != 0);
         rtgcwii_pads(&w3, p3.s, 33);
         rtgcwii_sideways(&w3, 0, 0, &f);
@@ -462,6 +462,80 @@ void TestWpadStatus() {
 // Telling again (rtgcwii_retell): a channel told and not read since is told
 // again every retell_ticks, at most RTGCWII_RETELLS times; one the game read
 // isn't; its controller unplugged and back starts afresh. Off at 0.
+void TestClassicHomeMenuPointer() {
+    // A real Classic Controller's HOME in this form asks for the HOME Menu's
+    // stand-in on the number it plays as (rthome_ask, as the GameCube
+    // controller choice does on its channel), so the menu runs as the
+    // combo's does: its pointer follows the left stick (the control stick
+    // the Classic Controller plays as), not the right stick that is this
+    // form's own pointer (console, 5 Dec: New Super Mario Bros. Wii's HOME
+    // Menu moved only on the right stick).
+    rthome h;
+    std::memset(&h, 0, sizeof(h));
+    h.press = 50;
+    h.wait = 1000;
+    h.linger = 100;
+    h.channel = RTHOME_NO_CHANNEL;
+    std::uint8_t pad[12] = {};
+    pad[0] = static_cast<std::uint8_t>(kGcStart >> 8);  // HOME held, as Start
+    EXPECT_EQ(rthome_ask(&h, 1, 1, pad, kGcStart, 10), 1);
+    EXPECT_EQ(rthome_stand_in(&h, 10), 1u);  // on its number's channel
+    EXPECT_EQ(rthome_stand_in(&h, 60), 1u);  // HOME pressed, the game's turn
+    rthome_menu_frame(&h, 70);
+    EXPECT_EQ(rthome_menu_open(&h), 1);
+    std::uint32_t hold, trig, release;
+    std::int32_t axes[6], pointer[2];
+    // Each PADRead: port 1 as the Classic Controller is placed there, HOME
+    // still held (the press's own, not taken again), then let go; the left
+    // stick full right, the right stick full left.
+    std::uint32_t t = 80;
+    for (int i = 0; i < 8; ++i, t += 16) {
+        Pads ports;
+        std::uint8_t* p = ports.plug(1, i < 2 ? kGcStart : 0);
+        p[2] = static_cast<std::uint8_t>(static_cast<std::int8_t>(100));
+        p[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-100));
+        rthome_pads_own(&h, ports.s, t, 1u << 1, 0u);
+        rthome_classic(&h, t, &hold, &trig, &release, axes);
+        rthome_menu_frame(&h, t);
+        rthome_remote(&h, &hold, &trig, &release, pointer);
+        EXPECT_EQ(hold & RTHOME_WR_HOME, 0u);
+    }
+    EXPECT_TRUE(pointer[0] > 0);  // right, with the left stick
+    EXPECT_EQ(pointer[1], 0);
+    // The right stick alone moves it no further.
+    const std::int32_t at = pointer[0];
+    for (int i = 0; i < 4; ++i, t += 16) {
+        Pads ports;
+        std::uint8_t* p = ports.plug(1);
+        p[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(-100));
+        p[5] = static_cast<std::uint8_t>(static_cast<std::int8_t>(100));
+        rthome_pads_own(&h, ports.s, t, 1u << 1, 0u);
+        rthome_classic(&h, t, &hold, &trig, &release, axes);
+        rthome_menu_frame(&h, t);
+        rthome_remote(&h, &hold, &trig, &release, pointer);
+    }
+    EXPECT_EQ(pointer[0], at);
+    EXPECT_EQ(pointer[1], 0);
+    // a (A as it plays) picks in the menu: the Wii Remote's A, not the
+    // sideways layout's 2 (console, 5 Dec: A did nothing there).
+    Pads pick;
+    pick.plug(1, kGcA);
+    rthome_pads_own(&h, pick.s, t, 1u << 1, 0u);
+    rthome_classic(&h, t, &hold, &trig, &release, axes);
+    rthome_menu_frame(&h, t);
+    rthome_remote(&h, &hold, &trig, &release, pointer);
+    EXPECT_EQ(trig & RTHOME_WR_A, static_cast<std::uint32_t>(RTHOME_WR_A));
+    EXPECT_EQ(trig & kWr2, 0u);
+    t += 16;
+    // HOME pressed again closes the menu: the Wii Remote's HOME, newly.
+    Pads again;
+    again.plug(1, kGcStart);
+    rthome_pads_own(&h, again.s, t, 1u << 1, 0u);
+    rthome_classic(&h, t, &hold, &trig, &release, axes);
+    rthome_remote(&h, &hold, &trig, &release, pointer);
+    EXPECT_EQ(trig & RTHOME_WR_HOME, static_cast<std::uint32_t>(RTHOME_WR_HOME));
+}
+
 void TestRetell() {
     rtgcwii w = fresh();
     Pads p;
@@ -566,6 +640,7 @@ int main() {
     TestWords();
     TestWpadStatus();
     TestRetell();
+    TestClassicHomeMenuPointer();
     if (g_failures == 0) std::cout << "gcwii_sideways: all passed" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }
