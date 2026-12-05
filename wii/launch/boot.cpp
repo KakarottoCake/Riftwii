@@ -412,6 +412,10 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
                      "(%u lines)\n", static_cast<unsigned>(code.lines));
             }
         }
+        if (scan.unlisted != 0) {
+            logf("Codes: %u more codes that write to memory card slot B are switched off too (no memory to list "
+                 "them)\n", static_cast<unsigned>(scan.unlisted));
+        }
     }
     // The header and the end code: a list with no codes.
     static const std::vector<std::uint8_t> kEmptyGct = {0x00, 0xD0, 0xC0, 0xDE, 0x00, 0xD0, 0xC0, 0xDE,

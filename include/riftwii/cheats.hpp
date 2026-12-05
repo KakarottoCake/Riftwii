@@ -167,13 +167,17 @@ struct SlotBCode {
 // safely). A code counts when its instructions build a slot B address
 // (register values followed in order: base plus offset, indexed, mr), or load
 // the hardware's high half and use a slot B register's low half. Returns
-// the codes switched off; `gct` is unchanged when it is not a valid list.
+// the codes switched off, for boot.log: the list's room is tried for first
+// (checkedalloc.hpp), and a code it has no room for is still switched off,
+// only counted in `scan->unlisted`. `gct` is unchanged when it is not a
+// valid list.
 struct SlotBScan {
     bool valid = true;              // a whole list (header, whole lines, the end code); if not, nothing was looked at
     bool complete = true;           // every code was looked at
     std::size_t stopped_line = 0;   // else: the line it stopped at (1 = the first after the header)
     std::uint32_t stopped_type = 0; // and that line's code type
     bool slot_b_after_stop = false; // something after it still seems to reach slot B
+    std::size_t unlisted = 0;       // codes switched off with no memory to list them
 };
 std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, SlotBScan* scan = nullptr);
 
