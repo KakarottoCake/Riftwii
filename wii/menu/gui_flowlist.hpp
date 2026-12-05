@@ -24,7 +24,7 @@ struct FlowRow {
     enum class Kind { Header, Option, Toggle, Action, Info };
     Kind kind = Kind::Info;
     std::string label;
-    std::string value;     // the control's text (Toggle: "On"/"Off" beside the switch)
+    std::string value;     // the control's text (a Toggle's "On"/"Off" is not drawn: the switch shows it)
     std::string detail;    // a second line under the label (a backup's "2 saves · 4 blocks"), in a list made taller with SetRowHeight; empty for none
     bool on = false;       // accent colour; a Toggle's state
     bool dim = false;      // greyed and fixed (broken pack, notes, unavailable)
