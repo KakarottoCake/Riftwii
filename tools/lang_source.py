@@ -10817,8 +10817,8 @@ T.update({
     "Roomy makes Names and Channels tiles smaller and farther apart.": (
         "La vista amplia deja más espacio entre los nombres y los canales.",
         "ゆったり表示では名前やチャンネルが小さくなり、間が広がります。",
-        "O modo espaçado diminui os blocos de nomes e canais e deixa mais espaço entre eles.",
-        "La vista spaziosa riduce i riquadri di nomi e canali e lascia più spazio tra loro."),
+        "O modo Amplo diminui os blocos de nomes e canais e deixa mais espaço entre eles.",
+        "La vista Ampio riduce i riquadri di nomi e canali e lascia più spazio tra loro."),
     "Point at a page edge and press A to open it in Channels or Covers.": (
         "En Canales o Portadas, apunta al borde de otra página y pulsa A para abrirla.",
         "チャンネルやパッケージでは、横のページを指してAで開けます。",
