@@ -2024,7 +2024,8 @@ answers Yes to its SD card question, in the Wii Menu's standard backup:
 a 0x70-byte header whose `Bk` magic gives it away, then the TMD and the
 content encrypted for the console. RiftWii refuses one of those by name
 rather than serving a song that cannot play, and serves a file that is
-not a U8 archive with a note in `boot.log`. A `<dlc>` outside a
+not a U8 archive with a note in `boot.log`, except content 0, which
+is a short text file in a correct pack. A `<dlc>` outside a
 `<patch>` is refused the
 same way,
 since nothing could carry it.

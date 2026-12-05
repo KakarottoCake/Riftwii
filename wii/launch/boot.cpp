@@ -4036,10 +4036,13 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
                         "content: copy the pack's files there, not the game's own backups";
                 return false;
             }
-            // A plain content of these titles is a U8 archive; anything
-            // else is served as the pack ships it, with a note, so a
-            // wrongly exported song is visible in the log.
-            if (got < 4 || head[0] != 0x55 || head[1] != 0xAA || head[2] != 0x38 || head[3] != 0x2D) {
+            // A plain song of these titles is a U8 archive; anything else
+            // is served as the pack ships it, with a note, so a wrongly
+            // exported song is visible in the log. Content 0 is not a song
+            // (Rock Band 3's is a short text file), so its file gets no
+            // note: a pack that is correct has one.
+            if (index != 0 &&
+                (got < 4 || head[0] != 0x55 || head[1] != 0xAA || head[2] != 0x38 || head[3] != 0x2D)) {
                 logf("DLC: %s/%s does not start with a U8 archive's magic: served as the pack ships it\n", dir.c_str(),
                      name.c_str());
             }
