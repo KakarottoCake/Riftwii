@@ -5326,7 +5326,7 @@ static void OfferReport()
 static bool AgreeToUpdate(const std::string& latest)
 {
 	if (ShowPopup(tr("Update available"),
-		    tr("RiftWii {1} is ready. Update now?", {latest}),
+		    tr("RiftWii {1} is out (you have {2}). Update now?", {latest, RIFTWII_VERSION}),
 		    tr("Update"), tr("Not now")) == 0)
 		return true;
 	if (ShowPopup(tr("Are you sure?"),
@@ -5502,7 +5502,7 @@ static void ShowTutorial()
 
 static std::string DiscTileNote()
 {
-	return tr("Show the disc on Home so you can start it.");
+	return tr("Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.");
 }
 
 // Bring your Nintendont saves (below, with the GameCube memory card pages):
@@ -17288,7 +17288,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(help);
 			}
 			else if (ref.what == RowRef::What::GcProgressive && riftwii::gc_pal_game(state.game_id))
-				say(tr("This European game doesn't support 480p or 240p here."));
+				say(tr("480p and 240p are for US and Japanese games. This game keeps its own picture."));
 			else if (ref.what == RowRef::What::GcProgressive &&
 				 riftwii::gc_line240_on(state.model.game, state.game_id, riftwii::wii::GcConsoleNow()))
 				say(tr("Try 240p for pixel art on an old tube TV. Some games keep their own picture mode."));
@@ -17487,7 +17487,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			else if (ref.what == RowRef::What::GcProgressive && riftwii::gc_pal_game(state.game_id)) {
 				// The row is dimmed: nothing to change, only why.
-				say(tr("This European game doesn't support 480p or 240p here."));
+				say(tr("480p and 240p are for US and Japanese games. This game keeps its own picture."));
 				changed = false;
 			}
 			else if (ref.what == RowRef::What::GcProgressive) {

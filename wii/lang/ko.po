@@ -5205,8 +5205,8 @@ msgstr "B 슬롯의 실제 카드를 A 슬롯 카드처럼 써요(초기형 Wii�
 msgid "Press A to choose or make a named card. Press Left for other kinds."
 msgstr "A를 눌러 이름 있는 카드를 고르거나 만들어요. 다른 종류는 왼쪽을 누르세요."
 
-msgid "This European game doesn't support 480p or 240p here."
-msgstr "이 유럽판 게임에서는 480p나 240p를 고를 수 없어요."
+msgid "480p and 240p are for US and Japanese games. This game keeps its own picture."
+msgstr "480p와 240p는 미국판과 일본판 게임용이에요. 이 게임은 원래 화면을 그대로 써요."
 
 msgid "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode."
 msgstr "브라운관 TV에서 도트 그래픽을 볼 때 240p를 써 보세요. 일부 게임은 원래 화면 설정을 써요."
@@ -5475,8 +5475,8 @@ msgstr "WiiRD로 게임 오류를 살펴봐요. 시작 시 일시 정지를 고�
 msgid "Add, update or remove the channel that opens RiftWii from the Wii Menu."
 msgstr "Wii 메뉴에서 RiftWii를 여는 채널을 추가, 업데이트 또는 삭제해요."
 
-msgid "RiftWii {1} is ready. Update now?"
-msgstr "RiftWii {1}이 나왔어요. 지금 업데이트할까요?"
+msgid "RiftWii {1} is out (you have {2}). Update now?"
+msgstr "RiftWii {1}이 나왔어요(지금은 {2}). 지금 업데이트할까요?"
 
 msgid "Skip this update?"
 msgstr "이 업데이트를 건너뛸까요?"
@@ -5505,8 +5505,8 @@ msgstr "HOME 메뉴에서 게임을 끝내면 RiftWii로 돌아가요."
 msgid "Install the RiftWii channel to return here when you quit a game."
 msgstr "게임을 끝낼 때 여기로 돌아오려면 RiftWii 채널을 설치하세요."
 
-msgid "Show the disc on Home so you can start it."
-msgstr "홈에 디스크를 표시해 바로 시작할 수 있어요."
+msgid "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here."
+msgstr "홈에 디스크를 표시해요. 꺼져 있어도 디스크는 실행되고, 여기서 다시 켤 수 있어요."
 
 msgid "Change how games look on your TV."
 msgstr "TV에서 게임 화면이 보이는 방식을 바꿔요."

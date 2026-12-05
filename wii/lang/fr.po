@@ -5205,8 +5205,8 @@ msgstr "Utilise la vraie carte du port B comme si elle était en A (Wii d’orig
 msgid "Press A to choose or make a named card. Press Left for other kinds."
 msgstr "Appuyez sur A pour choisir ou créer une carte nommée. Appuyez à gauche pour les autres types."
 
-msgid "This European game doesn't support 480p or 240p here."
-msgstr "Ce jeu européen ne prend pas en charge le 480p ni le 240p ici."
+msgid "480p and 240p are for US and Japanese games. This game keeps its own picture."
+msgstr "Le 480p et le 240p sont pour les jeux américains et japonais. Ce jeu garde sa propre image."
 
 msgid "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode."
 msgstr "Essayez le 240p pour les jeux en pixel art sur un téléviseur à tube. Certains jeux gardent leur mode d’affichage."
@@ -5475,8 +5475,8 @@ msgstr "Utilisez WiiRD pour repérer des bugs. Pause au démarrage attend le sig
 msgid "Add, update or remove the channel that opens RiftWii from the Wii Menu."
 msgstr "Ajoutez, mettez à jour ou retirez la chaîne qui ouvre RiftWii depuis le menu Wii."
 
-msgid "RiftWii {1} is ready. Update now?"
-msgstr "RiftWii {1} est disponible. Mettre à jour maintenant ?"
+msgid "RiftWii {1} is out (you have {2}). Update now?"
+msgstr "RiftWii {1} est disponible (vous avez la {2}). Mettre à jour maintenant ?"
 
 msgid "Skip this update?"
 msgstr "Ignorer cette mise à jour ?"
@@ -5505,8 +5505,8 @@ msgstr "Quittez le jeu depuis le menu HOME pour revenir à RiftWii."
 msgid "Install the RiftWii channel to return here when you quit a game."
 msgstr "Installez la chaîne RiftWii pour revenir ici en quittant un jeu."
 
-msgid "Show the disc on Home so you can start it."
-msgstr "Affiche le disque à l’accueil pour pouvoir le lancer."
+msgid "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here."
+msgstr "Affiche le disque à l’accueil. Un disque se lance même si c’est désactivé, et vous pouvez le réactiver ici."
 
 msgid "Change how games look on your TV."
 msgstr "Réglez l’image des jeux sur votre télé."

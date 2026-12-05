@@ -5205,8 +5205,8 @@ msgstr "スロットBのカードをAとして使います（初期のWiiのみ�
 msgid "Press A to choose or make a named card. Press Left for other kinds."
 msgstr "Aで名前付きカードを選ぶか作ります。左で他の種類を選べます。"
 
-msgid "This European game doesn't support 480p or 240p here."
-msgstr "このヨーロッパ版では480pや240pを選べません。"
+msgid "480p and 240p are for US and Japanese games. This game keeps its own picture."
+msgstr "480pと240pは北米版と日本版のゲーム用です。このゲームは元の画面のままです。"
 
 msgid "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode."
 msgstr "昔のテレビでドット絵を楽しむなら240pを試せます。一部のゲームは元の表示のままです。"
@@ -5475,8 +5475,8 @@ msgstr "WiiRDでゲームの問題を調べられます。開始時に一時停�
 msgid "Add, update or remove the channel that opens RiftWii from the Wii Menu."
 msgstr "WiiメニューからRiftWiiを開くチャンネルを追加、更新、削除します。"
 
-msgid "RiftWii {1} is ready. Update now?"
-msgstr "RiftWii {1}が出ました。今すぐ更新しますか？"
+msgid "RiftWii {1} is out (you have {2}). Update now?"
+msgstr "RiftWii {1}が出ました（今は{2}です）。今すぐ更新しますか？"
 
 msgid "Skip this update?"
 msgstr "この更新を見送りますか？"
@@ -5505,8 +5505,8 @@ msgstr "HOMEメニューからゲームをやめるとRiftWiiに戻ります。"
 msgid "Install the RiftWii channel to return here when you quit a game."
 msgstr "RiftWiiチャンネルを入れると、ゲームをやめたときにここへ戻れます。"
 
-msgid "Show the disc on Home so you can start it."
-msgstr "ホームにディスクを表示して、そこから遊べます。"
+msgid "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here."
+msgstr "ホームにディスクを表示します。オフでもディスクは遊べます。ここでまたオンにできます。"
 
 msgid "Change how games look on your TV."
 msgstr "テレビでのゲームの見え方を変えます。"

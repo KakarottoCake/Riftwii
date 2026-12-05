@@ -10169,11 +10169,11 @@ T.update({
         "Aで名前付きカードを選ぶか作ります。左で他の種類を選べます。",
         "Aperte A para escolher ou criar um cartão com nome. Aperte Esquerda para ver outros tipos.",
         "Premi A per scegliere o creare una memory card con nome. Premi Sinistra per gli altri tipi."),
-    "This European game doesn't support 480p or 240p here.": (
-        "Este juego europeo no admite 480p ni 240p aquí.",
-        "このヨーロッパ版では480pや240pを選べません。",
-        "Este jogo europeu não aceita 480p nem 240p aqui.",
-        "Questo gioco europeo non supporta 480p o 240p qui."),
+    "480p and 240p are for US and Japanese games. This game keeps its own picture.": (
+        "480p y 240p son para juegos de EE. UU. y Japón. Este juego mantiene su propia imagen.",
+        "480pと240pは北米版と日本版のゲーム用です。このゲームは元の画面のままです。",
+        "480p e 240p são para jogos dos EUA e do Japão. Este jogo mantém a própria imagem.",
+        "480p e 240p sono per i giochi americani e giapponesi. Questo gioco mantiene la sua immagine."),
     "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode.": (
         "Prueba 240p para ver juegos de píxeles en una tele de tubo. Algunos juegos conservan su modo de imagen.",
         "昔のテレビでドット絵を楽しむなら240pを試せます。一部のゲームは元の表示のままです。",
@@ -10619,11 +10619,11 @@ T.update({
         "WiiメニューからRiftWiiを開くチャンネルを追加、更新、削除します。",
         "Adicione, atualize ou remova o canal que abre o RiftWii no Menu Wii.",
         "Aggiungi, aggiorna o rimuovi il canale che apre RiftWii dal menu Wii."),
-    "RiftWii {1} is ready. Update now?": (
-        "RiftWii {1} ya está disponible. ¿Actualizar ahora?",
-        "RiftWii {1}が出ました。今すぐ更新しますか？",
-        "O RiftWii {1} já saiu. Atualizar agora?",
-        "RiftWii {1} è disponibile. Aggiornare ora?"),
+    "RiftWii {1} is out (you have {2}). Update now?": (
+        "RiftWii {1} ya está disponible (tienes la {2}). ¿Actualizar ahora?",
+        "RiftWii {1}が出ました（今は{2}です）。今すぐ更新しますか？",
+        "O RiftWii {1} já saiu (você tem a {2}). Atualizar agora?",
+        "RiftWii {1} è disponibile (hai la {2}). Aggiornare ora?"),
     "Skip this update?": (
         "¿Saltar esta actualización?",
         "この更新を見送りますか？",
@@ -10669,11 +10669,11 @@ T.update({
         "RiftWiiチャンネルを入れると、ゲームをやめたときにここへ戻れます。",
         "Instale o Canal RiftWii para voltar aqui ao sair de um jogo.",
         "Installa il canale RiftWii per tornare qui quando esci da un gioco."),
-    "Show the disc on Home so you can start it.": (
-        "Muestra el disco en Inicio para poder jugarlo.",
-        "ホームにディスクを表示して、そこから遊べます。",
-        "Mostra o disco na tela inicial para você jogar.",
-        "Mostra il disco nella Home per poterci giocare."),
+    "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.": (
+        "Muestra el disco en Inicio. Un disco se puede jugar aunque esto esté desactivado, y aquí puedes volver a activarlo.",
+        "ホームにディスクを表示します。オフでもディスクは遊べます。ここでまたオンにできます。",
+        "Mostra o disco na tela inicial. Um disco ainda funciona com isto desligado, e você pode ligar de novo aqui.",
+        "Mostra il disco nella Home. Un disco si avvia anche con questa opzione spenta, e qui puoi riattivarla."),
     "Change how games look on your TV.": (
         "Cambia cómo se ven los juegos en tu tele.",
         "テレビでのゲームの見え方を変えます。",
@@ -11014,8 +11014,8 @@ KO.update({
         "B 슬롯의 실제 카드를 A 슬롯 카드처럼 써요(초기형 Wii만 가능).",
     "Press A to choose or make a named card. Press Left for other kinds.":
         "A를 눌러 이름 있는 카드를 고르거나 만들어요. 다른 종류는 왼쪽을 누르세요.",
-    "This European game doesn't support 480p or 240p here.":
-        "이 유럽판 게임에서는 480p나 240p를 고를 수 없어요.",
+    "480p and 240p are for US and Japanese games. This game keeps its own picture.":
+        "480p와 240p는 미국판과 일본판 게임용이에요. 이 게임은 원래 화면을 그대로 써요.",
     "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode.":
         "브라운관 TV에서 도트 그래픽을 볼 때 240p를 써 보세요. 일부 게임은 원래 화면 설정을 써요.",
     "Default uses 480p if the Wii and cable are set up for it. Choose On (480p) to try it anyway.":
@@ -11194,8 +11194,8 @@ KO.update({
         "WiiRD로 게임 오류를 살펴봐요. 시작 시 일시 정지를 고르면 컴퓨터의 신호를 기다려요.",
     "Add, update or remove the channel that opens RiftWii from the Wii Menu.":
         "Wii 메뉴에서 RiftWii를 여는 채널을 추가, 업데이트 또는 삭제해요.",
-    "RiftWii {1} is ready. Update now?":
-        "RiftWii {1}이 나왔어요. 지금 업데이트할까요?",
+    "RiftWii {1} is out (you have {2}). Update now?":
+        "RiftWii {1}이 나왔어요(지금은 {2}). 지금 업데이트할까요?",
     "Skip this update?":
         "이 업데이트를 건너뛸까요?",
     "RiftWii {1} is out. Go to Settings > Online > Check for updates.":
@@ -11214,8 +11214,8 @@ KO.update({
         "HOME 메뉴에서 게임을 끝내면 RiftWii로 돌아가요.",
     "Install the RiftWii channel to return here when you quit a game.":
         "게임을 끝낼 때 여기로 돌아오려면 RiftWii 채널을 설치하세요.",
-    "Show the disc on Home so you can start it.":
-        "홈에 디스크를 표시해 바로 시작할 수 있어요.",
+    "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.":
+        "홈에 디스크를 표시해요. 꺼져 있어도 디스크는 실행되고, 여기서 다시 켤 수 있어요.",
     "Change how games look on your TV.":
         "TV에서 게임 화면이 보이는 방식을 바꿔요.",
     "Choose the language, saves and other settings games use.":
@@ -11436,8 +11436,8 @@ FR.update({
         "Utilise la vraie carte du port B comme si elle était en A (Wii d’origine seulement).",
     "Press A to choose or make a named card. Press Left for other kinds.":
         "Appuyez sur A pour choisir ou créer une carte nommée. Appuyez à gauche pour les autres types.",
-    "This European game doesn't support 480p or 240p here.":
-        "Ce jeu européen ne prend pas en charge le 480p ni le 240p ici.",
+    "480p and 240p are for US and Japanese games. This game keeps its own picture.":
+        "Le 480p et le 240p sont pour les jeux américains et japonais. Ce jeu garde sa propre image.",
     "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode.":
         "Essayez le 240p pour les jeux en pixel art sur un téléviseur à tube. Certains jeux gardent leur mode d’affichage.",
     "Default uses 480p if the Wii and cable are set up for it. Choose On (480p) to try it anyway.":
@@ -11616,8 +11616,8 @@ FR.update({
         "Utilisez WiiRD pour repérer des bugs. Pause au démarrage attend le signal de votre ordinateur avant de jouer.",
     "Add, update or remove the channel that opens RiftWii from the Wii Menu.":
         "Ajoutez, mettez à jour ou retirez la chaîne qui ouvre RiftWii depuis le menu Wii.",
-    "RiftWii {1} is ready. Update now?":
-        "RiftWii {1} est disponible. Mettre à jour maintenant ?",
+    "RiftWii {1} is out (you have {2}). Update now?":
+        "RiftWii {1} est disponible (vous avez la {2}). Mettre à jour maintenant ?",
     "Skip this update?":
         "Ignorer cette mise à jour ?",
     "RiftWii {1} is out. Go to Settings > Online > Check for updates.":
@@ -11636,8 +11636,8 @@ FR.update({
         "Quittez le jeu depuis le menu HOME pour revenir à RiftWii.",
     "Install the RiftWii channel to return here when you quit a game.":
         "Installez la chaîne RiftWii pour revenir ici en quittant un jeu.",
-    "Show the disc on Home so you can start it.":
-        "Affiche le disque à l’accueil pour pouvoir le lancer.",
+    "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.":
+        "Affiche le disque à l’accueil. Un disque se lance même si c’est désactivé, et vous pouvez le réactiver ici.",
     "Change how games look on your TV.":
         "Réglez l’image des jeux sur votre télé.",
     "Choose the language, saves and other settings games use.":
