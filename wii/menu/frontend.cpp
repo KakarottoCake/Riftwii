@@ -67,7 +67,9 @@ bool ReadChoicesForSave(const std::string& path, std::string& existing, bool& fr
     // choices when the main file can't be read.
     const std::string backup = path + ".bak";
     if (FileMayExist(backup)) {
-        if (ReadTextFile(backup, existing)) {
+        // An empty .bak says nothing, so it doesn't justify replacing a main
+        // file that may only have failed to read this once.
+        if (ReadTextFile(backup, existing) && !(mainThere && existing.empty())) {
             from_backup = true;
             return true;
         }
@@ -112,8 +114,8 @@ void WriteRiivolutionConfig(const FrontendState& state) {
         // else this game's choices alone, rather than never writing again.
         const std::string backup = path + ".bak";
         const std::string rejected = path + ".rejected";
-        struct stat info {};
-        if (from_backup && stat(path.c_str(), &info) == 0) {
+        // A stat that fails for any reason but "not there" counts as there.
+        if (from_backup && FileMayExist(path)) {
             // The main file could not be read at all (perhaps a passing card
             // error) and its .bak is no config either: leave both alone.
             logf("Riivolution config: kept %s unchanged because neither it nor its .bak could be used.\n", path.c_str());
