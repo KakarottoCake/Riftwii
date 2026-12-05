@@ -6434,18 +6434,30 @@ KO.update({
 FR.update({
 })
 
-# What's new in 2611-361.
+# What's new in 2612-173.
 T.update({
-    'GameCube controllers play Wii games': ('Los mandos de GameCube juegan a juegos de Wii', 'ゲームキューブコントローラでWiiのゲームを遊べる', 'Controles de GameCube jogam jogos de Wii', 'I controller GameCube giocano ai giochi Wii'),
-    'Options > Controllers act as': ('Opciones > Los mandos actúan como', 'オプション > コントローラーの役割', 'Opções > Os controles agem como', 'Opzioni > I controller fanno da'),
+    'Settings in sections': ('Ajustes por secciones', '設定をセクションごとに表示', 'Configurações em seções', 'Impostazioni divise in sezioni'),
+    'CTGP-R updates install from RiftWii': ('Las actualizaciones de CTGP-R se instalan desde RiftWii', 'CTGP-Rの更新をRiftWiiでインストール', 'As atualizações do CTGP-R são instaladas pelo RiftWii', 'Gli aggiornamenti di CTGP-R si installano da RiftWii'),
+    "Play time on each game's page": ('Tiempo de juego en la página de cada juego', '各ゲームのページにプレイ時間', 'Tempo de jogo na página de cada jogo', 'Tempo di gioco nella pagina di ogni gioco'),
+    'Faster game lists and RVZ games': ('Listas de juegos y juegos RVZ más rápidos', 'ゲーム一覧とRVZのゲームが速く', 'Listas de jogos e jogos RVZ mais rápidos', 'Elenchi dei giochi e giochi RVZ più veloci'),
+    'Download all 3D covers at once': ('Descarga todas las portadas 3D de una vez', '3Dパッケージをまとめてダウンロード', 'Baixe todas as capas 3D de uma vez', 'Scarica tutte le copertine 3D in una volta'),
+    'Sonic Adventure 2 Battle plays': ('Sonic Adventure 2 Battle ya se puede jugar', 'Sonic Adventure 2 Battleが遊べる', 'Sonic Adventure 2 Battle já funciona', 'Sonic Adventure 2 Battle ora funziona'),
 })
 KO.update({
-    'GameCube controllers play Wii games': '게임큐브 컨트롤러로 Wii 게임 플레이',
-    'Options > Controllers act as': '옵션 > 컨트롤러 역할',
+    'Settings in sections': '설정을 섹션별로 표시',
+    'CTGP-R updates install from RiftWii': 'CTGP-R 업데이트를 RiftWii에서 설치',
+    "Play time on each game's page": '게임마다 페이지에 플레이 시간 표시',
+    'Faster game lists and RVZ games': '더 빨라진 게임 목록과 RVZ 게임',
+    'Download all 3D covers at once': '3D 커버를 한 번에 다운로드',
+    'Sonic Adventure 2 Battle plays': 'Sonic Adventure 2 Battle 플레이 가능',
 })
 FR.update({
-    'GameCube controllers play Wii games': 'Les manettes GameCube jouent aux jeux Wii',
-    'Options > Controllers act as': 'Options > Les manettes jouent comme',
+    'Settings in sections': 'Les réglages par sections',
+    'CTGP-R updates install from RiftWii': "Les mises à jour de CTGP-R s'installent depuis RiftWii",
+    "Play time on each game's page": 'Le temps de jeu sur la page de chaque jeu',
+    'Faster game lists and RVZ games': 'Listes de jeux et jeux RVZ plus rapides',
+    'Download all 3D covers at once': "Toutes les jaquettes 3D d'un coup",
+    'Sonic Adventure 2 Battle plays': 'Sonic Adventure 2 Battle fonctionne',
 })
 
 T.update({

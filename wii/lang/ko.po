@@ -3273,11 +3273,23 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "GameCube controllers play Wii games"
-msgstr "게임큐브 컨트롤러로 Wii 게임 플레이"
+msgid "Settings in sections"
+msgstr "설정을 섹션별로 표시"
 
-msgid "Options > Controllers act as"
-msgstr "옵션 > 컨트롤러 역할"
+msgid "CTGP-R updates install from RiftWii"
+msgstr "CTGP-R 업데이트를 RiftWii에서 설치"
+
+msgid "Play time on each game's page"
+msgstr "게임마다 페이지에 플레이 시간 표시"
+
+msgid "Faster game lists and RVZ games"
+msgstr "더 빨라진 게임 목록과 RVZ 게임"
+
+msgid "Download all 3D covers at once"
+msgstr "3D 커버를 한 번에 다운로드"
+
+msgid "Sonic Adventure 2 Battle plays"
+msgstr "Sonic Adventure 2 Battle 플레이 가능"
 
 msgid "RVZ note before a game starts"
 msgstr "게임 시작 전 RVZ 안내"

@@ -3273,11 +3273,23 @@ msgstr "Quién hizo las partes de RiftWii y su licencia."
 msgid "Your SteamGridDB key."
 msgstr "Tu clave de SteamGridDB."
 
-msgid "GameCube controllers play Wii games"
-msgstr "Los mandos de GameCube juegan a juegos de Wii"
+msgid "Settings in sections"
+msgstr "Ajustes por secciones"
 
-msgid "Options > Controllers act as"
-msgstr "Opciones > Los mandos actúan como"
+msgid "CTGP-R updates install from RiftWii"
+msgstr "Las actualizaciones de CTGP-R se instalan desde RiftWii"
+
+msgid "Play time on each game's page"
+msgstr "Tiempo de juego en la página de cada juego"
+
+msgid "Faster game lists and RVZ games"
+msgstr "Listas de juegos y juegos RVZ más rápidos"
+
+msgid "Download all 3D covers at once"
+msgstr "Descarga todas las portadas 3D de una vez"
+
+msgid "Sonic Adventure 2 Battle plays"
+msgstr "Sonic Adventure 2 Battle ya se puede jugar"
 
 msgid "RVZ note before a game starts"
 msgstr "Aviso de RVZ antes de empezar un juego"
