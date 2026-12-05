@@ -1,29 +1,26 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Why these are in a file of their own, linked last: mem1tail.h. It must
- * reference nothing, as every library has been searched before it. */
+/* Why these are in a file of their own, and in a section of their own:
+ * mem1tail.h. Each buffer is in its own input section so that
+ * wii/core/mem1tail.ld, not this file's order, decides where it lands. */
 #include "mem1tail.h"
 
-/* The launch's disc reads (wii/launch/di.cpp) and the d2x SD reads
- * (wii/storage/d2xsd.cpp) bounce through these, and nothing touches them
- * before main either: the menu opens the game, then reads it. They come
- * before the USB check's sector here, so they land after it (GCC reverses
- * this file's order), above the scan stack, which is what leaves Home's
- * scan stack room under 0x81000000 (mem1tail.h). */
-__attribute__((aligned(32))) unsigned char riftwii_di_bounce[32 * 1024];
-__attribute__((aligned(32))) unsigned char riftwii_d2xsd_bounce[64 * 512];
+/* wii/launch/di.cpp's disc reads (0x8000-byte chunks), which run once the
+ * menu has opened the game, so they need nothing before main. */
+__attribute__((section(".mem1di"), aligned(32))) unsigned char riftwii_di_bounce[32 * 1024];
+/* wii/storage/d2xsd.cpp's d2x SD reads (64 sectors), likewise. */
+__attribute__((section(".mem1d2xsd"), aligned(32))) unsigned char riftwii_d2xsd_bounce[64 * 512];
 
-/* The USB check's first sector (mem1tail.h), which needs nothing before
- * main either. */
-__attribute__((aligned(32))) unsigned char riftwii_usb_check_bounce[32 * 1024];
+/* The USB check's first sector (wii/storage/usbcatalog.cpp), which needs
+ * nothing before main either. */
+__attribute__((section(".mem1usb"), aligned(32))) unsigned char riftwii_usb_check_bounce[32 * 1024];
 
-/* The Wii Menu music thread's stack, which must lie after the scan stack
- * (mem1tail.h says why). GCC lays this file's buffers out in the reverse
- * of their order here, so it comes first; tools/check_mem1_line.py fails
- * the build if the music stack ever ends up before the scan stack. */
-__attribute__((aligned(32))) unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
+/* The Wii Menu music thread's stack; the script keeps it after the scan
+ * stack, so the scan stack stays the lowest buffer there. */
+__attribute__((section(".mem1music"), aligned(32))) unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
 
 /* The scan reads FAT and NTFS volumes, parses pack XMLs (pugixml) and
  * looks for network packs: the menu thread's own depth, so a stack as
- * big. */
-__attribute__((aligned(32))) unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];
+ * big. It comes first in the script's section, which starts 16 KiB under
+ * 0x81000000 (mem1tail.h). */
+__attribute__((section(".mem1scan"), aligned(32))) unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];

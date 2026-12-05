@@ -1,41 +1,42 @@
 /* SPDX-FileCopyrightText: 2026 RiftWii contributors */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* The last thing in RiftWii's .bss (Makefile.wii links mem1tail.o after
- * every library), so that it, not libogc's start-up data, spans
- * 0x81000000.
+/* The buffers that need nothing before main: Home's drive scan stack
+ * (wii/menu/homescan.cpp), the Wii Menu music thread's stack, and the
+ * bounces the launch's disc reads, the d2x SD reads and the USB drive
+ * check use. wii/core/mem1tail.ld pins them in a section of their own at
+ * 0x80FFC000, 16 KiB under the 16 MiB line, and tells the heap to start
+ * after them (0x8105C000).
  *
- * libogc's SYS_Init, which crt0 runs before main, boots the DSP by
- * copying 128 bytes of DSP code to 0x81000000 (the address the DSP
- * starts from), and copies the old bytes back afterwards. On a real Wii
- * that code was still there when libogc next used the memory (Dolphin
+ * The line itself: libogc's SYS_Init, which crt0 runs before main, boots
+ * the DSP by copying 128 bytes of DSP code to 0x81000000 (the address the
+ * DSP starts from), and copies the old bytes back afterwards. On a real
+ * Wii that code was still there when libogc next used the memory (Dolphin
  * never shows it). 2611-239 died on every console: about 3 KiB of new
  * code moved libogc's list of reset handlers (sys_reset_func_queue) from
  * just under the line to 0x81000014, and SYS_RegisterResetFunc then
  * followed 0x029F0037, the DSP code's sixth word, as a pointer (a DSI).
  * In 236 the unused end of libogc's IPC heaps happened to be there.
  *
- * A thread stack needs no starting contents, and this one's thread (Home's
- * drive scan, wii/menu/homescan.cpp) starts long after SYS_Init, so
- * whatever is left there is overwritten by the stack's own use.
- * tools/check_mem1_line.py fails the build when 0x81000000 is not well
- * inside it.
+ * So the line must stay inside a buffer nobody needs the contents of. A
+ * thread stack needs no starting contents, and Home's scan starts long
+ * after SYS_Init, so whatever the DSP code left there is overwritten by
+ * the stack's own use. The pinned address means the line is always
+ * 0x4000 bytes into that stack, however big the DOL gets: everything
+ * else ends below 0x80FFC000, and a .bss or a library that grows into the
+ * section now fails the link with an overlap instead of moving the stack
+ * up. tools/check_mem1_line.py checks the section it is given.
  *
- * Every byte of code added before it moves the stack up, so other
- * buffers that need nothing before main come after it here, which moves
- * it down by as much: the Wii Menu music thread's stack (2611, when the
- * Miis page left the line only 0x6C0 bytes into the scan stack). */
+ * Before the pin the scan stack was the top of .bss, so every byte added
+ * before it moved it up: 2611-239 was the first such build, and at
+ * 2611-387 the test build (make TEST=1) had 0x6360 bytes of room left,
+ * which is why this PR moved the launch's and the d2x SD reads' bounce
+ * buffers here. */
 #ifndef RIFTWII_WII_MEM1TAIL_H
 #define RIFTWII_WII_MEM1TAIL_H
 
-/* 256 KiB, though the scan itself needs far less: the stack is sized so it
- * still spans the line. Moving the six in-game pad builds out of the DOL
- * into the pads plugin shrank RiftWii, and with it everything before this
- * stack, so at 128 KiB its end fell about 92 KiB short of 0x81000000.
- * Growing this stack does not move its start: that is where the libraries'
- * .bss ends, so a byte dropped from RiftWii's own .bss is the only way to
- * put more room under it (riftwii_di_bounce and riftwii_d2xsd_bounce).
- * Pinning the stack to the line in the linker script, so it stops
- * depending on the DOL's size, is planned separately. */
+/* 256 KiB, though the scan itself needs far less: the stack is sized so
+ * it leaves a wide margin under the line. It starts at 0x80FFC000 and
+ * ends at 0x8103C000. */
 #define RIFTWII_HOME_SCAN_STACK_BYTES (256 * 1024)
 #define RIFTWII_MUSIC_STACK_BYTES (32 * 1024)
 
@@ -47,20 +48,13 @@ extern unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];
 /* wii/menu/wiimenusounds.cpp's music thread. */
 extern unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
 /* wii/storage/usbcatalog.cpp's drive check (check_d2x_usb_drive): one
- * sector of any size, the first of the game's drive, read once the menu has
- * opened the game, never before main. It is defined in mem1tail.c before
- * the scan stack, so the reverse order puts it after it: at 2611-386 the
- * test build's driver and scripted input (make TEST=1) plus the DLC work
- * left the scan stack starting 0x1CC0 bytes above the line. */
+ * sector of any size, the first of the game's drive, read once the menu
+ * has opened the game, never before main. */
 extern unsigned char riftwii_usb_check_bounce[32 * 1024];
 /* wii/launch/di.cpp's disc reads (0x8000-byte chunks) and
- * wii/storage/d2xsd.cpp's d2x SD reads (64 sectors) bounce through these
- * once the menu has opened the game, so like the USB check's sector they
- * need nothing before main. Each byte of them is a byte less in RiftWii's
- * own .bss, which moves the libraries, and with it Home's scan stack, that
- * much further down from the line: with this PR's 18 KiB, the test build
- * now keeps 0x16360 bytes of room under the scan stack and the release
- * build 0x22420, for later start-up code to spend (2611-387). */
+ * wii/storage/d2xsd.cpp's d2x SD reads (64 sectors). They are 32 KiB each
+ * (64 KiB together), and like the USB check's sector they are only used
+ * once the menu has opened the game. */
 extern unsigned char riftwii_di_bounce[32 * 1024];
 extern unsigned char riftwii_d2xsd_bounce[64 * 512];
 

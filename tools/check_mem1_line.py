@@ -5,9 +5,10 @@
 
 libogc's SYS_Init copies 128 bytes of DSP code to 0x81000000 at start-up
 (wii/core/mem1tail.h). 2611-239 died on every console because libogc's
-list of reset handlers had moved there. Makefile.wii links the stack
-last so it covers the line; this checks that it does, with room on both
-sides, and names what is there instead when it does not.
+list of reset handlers had moved there. wii/core/mem1tail.ld pins the
+stack in a section of its own at 0x80FFC000, so the line stays inside it
+however big the DOL gets; this checks the section it was given, with
+room on both sides, and names what is there instead when it does not.
 
 Usage: check_mem1_line.py riftwii.elf
 """
@@ -20,8 +21,8 @@ LINE = 0x81000000
 # 128 bytes from the line up; this is a wide margin.
 MARGIN = 0x1000
 STACK = "riftwii_home_scan_stack"
-# Moved after the scan stack to give the line room (wii/core/mem1tail.c);
-# before it, it would push the scan stack up again.
+# wii/core/mem1tail.ld puts it after the scan stack, so the scan stack
+# stays the lowest of the pinned buffers (wii/core/mem1tail.h).
 AFTER = "riftwii_music_stack"
 
 
@@ -79,8 +80,8 @@ def main():
     for address, sym_size, name in near:
         print("  0x%08x %6d %s" % (address, sym_size, name), file=sys.stderr)
     if start > low:
-        print("The .bss below the stack has grown past the line: make the stack's file bigger "
-              "or link more of RiftWii's start-up-free buffers after the libraries.", file=sys.stderr)
+        print("The section does not start where wii/core/mem1tail.ld puts it (0x80FFC000): "
+              "Home's scan stack must be first in it, and 256 KiB big.", file=sys.stderr)
     return 1
 
 

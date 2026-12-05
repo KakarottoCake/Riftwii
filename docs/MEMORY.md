@@ -180,16 +180,31 @@ the line to `0x81000014`, and `SYS_RegisterResetFunc` then followed
 session log opened). The same code linked 3 KiB lower started normally
 on a tester's Wii.
 
-So the line must never be left to chance. `Makefile.wii` links
-`wii/core/mem1tail.o` after every library, which makes Home's 128 KiB
-scan stack the last thing in `.bss`, and `tools/check_mem1_line.py` fails
-the build unless the line is at least 4 KiB inside it. A stack needs no
-starting contents and that thread starts long after `SYS_Init`. Every
-byte added before the stack moves it up, so the stack's file also holds
-the Wii Menu music thread's 32 KiB stack after it: by November 2611 the
-line was only 0x6C0 bytes into the scan stack, and moving the music stack
-there gave back about 30 KiB of room. When the check fails again, move
-another buffer that needs nothing before `main` into that file.
+So the line must never be left to chance. `wii/core/mem1tail.ld` pins the
+buffers of `wii/core/mem1tail.o` in a section of their own at
+`0x80FFC000`, 16 KiB under the line, and `tools/check_mem1_line.py` fails
+the build unless the line is at least 4 KiB inside Home's scan stack,
+which comes first in that section. A stack needs no starting contents and
+that thread starts long after `SYS_Init`, so the DSP code copied over it
+is overwritten by the stack's own use.
+
+The position no longer depends on the DOL's size: `.bss` and the
+libraries end below `0x80FFC000`, and one that grew past it now fails the
+link with an overlap there instead of moving the stack up. The scan stack
+is 256 KiB; the Wii Menu music thread's 32 KiB stack and the 96 KiB the
+launch's disc reads, the d2x SD reads and the USB drive check bounce
+through follow it, so the section ends at `0x8105C000`. That is where
+`tools/dol_stash.py` puts the start-up stash and where the heap starts
+(libogc's `__Arena1Lo`, and the `__bss_end` that `wii/core/stash.cpp`
+reads): the tool reaches the DOL's BSS that far, so every loader clears
+it, and crt0 copies the stash to MEM2 before anything else runs, after
+which its bytes are heap.
+
+Before the pin every byte added before the stack moved it up. By
+November 2611 the line was only `0x6C0` bytes into the scan stack, and
+moving the Wii Menu music thread's stack into the file gave back about
+30 KiB; at 2611-387 the test build had `0x6360` bytes of room left, which
+is why the launch's and the d2x SD reads' bounce buffers moved there.
 
 ### Where the stash may load
 
