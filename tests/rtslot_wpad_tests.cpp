@@ -552,7 +552,30 @@ void TestKeepsRead() {
 
 }  // namespace
 
+// The game's reads of a channel stopped: a stamp `quiet` old is cleared, so
+// it stays stopped after the time base wraps (about 70 s on the console),
+// where comparing times would make it look new again (CodeRabbit CLI on
+// #670).
+static void TestReadsStopped() {
+    const uint32_t quiet = 50;
+    uint32_t stamp = 0;
+    EXPECT_EQ(rtslot_reads_stopped(&stamp, 1000, quiet), 1);  // never read
+    stamp = 1000u | 1u;
+    EXPECT_EQ(rtslot_reads_stopped(&stamp, 1000 + quiet - 1, quiet), 0);
+    EXPECT_EQ(stamp, 1000u | 1u);
+    EXPECT_EQ(rtslot_reads_stopped(&stamp, 1000 + quiet, quiet), 1);
+    EXPECT_EQ(stamp, 0u);
+    // A whole wrap later, just past where the old stamp would look new.
+    EXPECT_EQ(rtslot_reads_stopped(&stamp, 1000u + 10u, quiet), 1);
+    // Across the wrap: read just before it, checked just after.
+    stamp = 0xFFFFFFF0u | 1u;
+    EXPECT_EQ(rtslot_reads_stopped(&stamp, 0x00000010u, quiet), 0);
+    EXPECT_EQ(rtslot_reads_stopped(&stamp, 0x00000030u, quiet), 1);
+    EXPECT_EQ(stamp, 0u);
+}
+
 int main() {
+    TestReadsStopped();
     TestHidden();
     TestClassicFormat();
     TestGameAsksConverted();

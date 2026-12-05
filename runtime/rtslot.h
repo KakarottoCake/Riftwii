@@ -416,4 +416,17 @@ enum rtslot_read rtslot_game_read(const struct rtslot_wpad* s, uint32_t slot, in
  * back. */
 int rtslot_keeps_read(const struct rtslot_wpad* s, uint32_t slot, int hidden);
 
+/* Whether the game has stopped reading a channel: its last read's stamp
+ * (`*stamp`, the time with the low bit set, 0: none) is 0, or `quiet` or
+ * more old at `now`. A stamp found that old is cleared, so it stays
+ * "stopped" until the game reads again: kept, the time base's wrap (about
+ * 70 s) would make it look new again (CodeRabbit CLI on #670). Inline:
+ * the one caller is the pad code's poll, where every byte counts. */
+static inline int rtslot_reads_stopped(uint32_t* stamp, uint32_t now, uint32_t quiet) {
+    if (*stamp == 0) return 1;
+    if (now - (*stamp & ~1u) < quiet) return 0;
+    *stamp = 0;
+    return 1;
+}
+
 #endif
