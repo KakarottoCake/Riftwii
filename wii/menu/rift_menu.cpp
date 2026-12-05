@@ -10172,13 +10172,18 @@ static std::string GcFormShortName(const std::string& form)
 // on the row for the one in use and in its list for the one the pointer is
 // on (Grant, console 28 Nov). Default names the form an enabled pack asks
 // for (`fromPack`, empty: none). A code build never takes the stand-in (it
-// needs every byte): said with every form (CodeRabbit on #609).
-static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack)
+// needs every byte): said with every form (CodeRabbit on #609). Nor does a
+// game that clears MEM1's top (`clearsMem1Top`: riftwii::game_clears_mem1_top,
+// Resident Evil 4 among them): said for that game wherever a form would be
+// used (Classic Controllers as GameCube controllers too), as boot.log says
+// it at launch.
+static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top)
 {
+	const std::string notHere = clearsMem1Top ? " " + std::string(tr("Not in this game: it clears the memory RiftWii needs for this.")) : std::string();
 	if (choice == "gamecube")
 		// The other way round (#658): its own help, as it is about Classic
 		// Controllers.
-		return std::string(tr("Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead.")) + " " + tr("A code build doesn't use it.");
+		return std::string(tr("Each Classic Controller plays as a GameCube controller in the first free port, for games that take GameCube controllers but not a Classic Controller. ZR and ZL are Z, + and - are Start. Its HOME opens the HOME Menu, and the game doesn't see the Wii Remote it's plugged into. In a game where RiftWii can't open the HOME Menu, the game sees that Wii Remote with nothing plugged in, and the Classic Controller's HOME is its HOME. If all four ports are taken, the game gets it as a Classic Controller instead.")) + " " + tr("A code build doesn't use it.") + notHere;
 	if (choice == "nunchuk" || choice == "sideways" || choice == "pointing" || choice == "classic") {
 		const std::string form = choice == "nunchuk"
 			? tr("Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.")
@@ -10189,12 +10194,12 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 			: tr("Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.");
 		// Classic Controllers play the Wii Remote choices too (#658).
 		const std::string classic = choice == "classic" ? std::string() : " " + std::string(tr("In games where RiftWii can read it, a Classic Controller plays the same way (its right stick as the C-stick, - as -, HOME as HOME), with its own Wii Remote's number if no GameCube controller or other Classic Controller uses it, otherwise the first number free, waiting while none is."));
-		return form + classic + " " + tr("A code build doesn't use it.");
+		return form + classic + " " + tr("A code build doesn't use it.") + notHere;
 	}
 	if (!fromPack.empty())
 		// Default, with a pack that asks for a form (riftwii-gc-controllers).
 		return tr("Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.",
-		          {GcFormName(fromPack)});
+		          {GcFormName(fromPack)}) + notHere;
 	return tr("Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.");
 }
 static std::string AspectName(const std::string& v)
@@ -17282,7 +17287,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Turn Wii Remote sound off for this game only."));
 			else if (ref.what == RowRef::What::GcControllers)
 				// The chosen one's help (GcControllersHelp).
-				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers()));
+				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id)));
 			else if (ref.what == RowRef::What::RegionStrings)
 				say(tr("Lets an imported game use the country names it expects."));
 			else if (ref.what == RowRef::What::Language)
@@ -17422,7 +17427,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					const auto choiceHelp = [&](int i) -> std::string {
 						constexpr int kGcChoices = static_cast<int>(sizeof(kGcControllers) / sizeof(kGcControllers[0]));
 						if (ref.what == RowRef::What::GcControllers && i >= 0 && i < kGcChoices)
-							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers());
+							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id));
 						return about;
 					};
 					RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,

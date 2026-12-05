@@ -1347,6 +1347,9 @@ msgstr "標準: 有効なパックが{1}を求めているので、ゲームキ�
 msgid "A code build doesn't use it."
 msgstr "コードビルドでは使われません。"
 
+msgid "Not in this game: it clears the memory RiftWii needs for this."
+msgstr "このゲームでは使えません。RiftWiiがこれに使うメモリをゲームが消してしまいます。"
+
 msgid "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game."
 msgstr "標準: ゲームキューブコントローラーは対応するゲームでのみ使えます。Wiiのコントローラーを選ぶと、このゲームではそのコントローラーとして遊べます。"
 

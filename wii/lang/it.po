@@ -1347,6 +1347,9 @@ msgstr "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCub
 msgid "A code build doesn't use it."
 msgstr "Una build di codice non lo usa."
 
+msgid "Not in this game: it clears the memory RiftWii needs for this."
+msgstr "Non in questo gioco: cancella la memoria che serve a RiftWii per questo."
+
 msgid "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game."
 msgstr "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro. Scegli un controller Wii per farli giocare come tale in questo gioco."
 
