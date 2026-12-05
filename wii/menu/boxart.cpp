@@ -479,19 +479,24 @@ void TakeRead() {
         // Said once per box, not at each of the player's own box's retries
         // (OwnReadFailed); a box dropped to be read again (ForgetBox,
         // ForgetAllBoxes) may be said again, as its file may have changed.
-        if (!g_job.why.empty() && g_readFailNoted.insert(g_job.id).second) {
-            // The player's own box falls back to the downloaded one meanwhile
-            // and is cut again from their picture later, unless this was its
-            // last try (OwnReadFailed, which runs below, counts this one).
-            const bool own = IsOwnKey(g_job.id);
+        // The player's own box falls back to the downloaded one meanwhile
+        // and is cut again from their picture later, unless this was its
+        // last try (OwnReadFailed, which runs below, counts this one).
+        const bool own = IsOwnKey(g_job.id);
+        bool triedAgain = false;
+        if (own) {
+            const auto retry = g_ownRetry.find(g_job.id);
+            const int triesSoFar = retry == g_ownRetry.end() ? 0 : retry->second.tries;
+            triedAgain = g_job.cut != OwnCut::None && triesSoFar + 1 < kOwnTries;
+        }
+        // Giving up on the player's own box is always said, even after its
+        // first failure was.
+        const bool givenUp = own && !triedAgain;
+        const bool firstFailure = !g_job.why.empty() && g_readFailNoted.insert(g_job.id).second;
+        if (!g_job.why.empty() && (firstFailure || givenUp)) {
             const std::string path = own ? OwnBoxPath(g_job.own) : g_job.path;
             const char* next = "It is not used.";
-            if (own) {
-                const auto retry = g_ownRetry.find(g_job.id);
-                const int triesSoFar = retry == g_ownRetry.end() ? 0 : retry->second.tries;
-                const bool triedAgain = g_job.cut != OwnCut::None && triesSoFar + 1 < kOwnTries;
-                next = triedAgain ? "It is made again from your picture later." : "It is not tried again.";
-            }
+            if (own) next = triedAgain ? "It is made again from your picture later." : "It is not tried again.";
             logf("Shelf: %s box of %s (%s) could not be read: %s. %s\n", own ? "your own" : "the",
                  own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), g_job.why.c_str(), next);
         }
