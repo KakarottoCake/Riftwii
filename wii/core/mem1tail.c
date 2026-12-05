@@ -4,6 +4,15 @@
  * reference nothing, as every library has been searched before it. */
 #include "mem1tail.h"
 
+/* The launch's disc reads (wii/launch/di.cpp) and the d2x SD reads
+ * (wii/storage/d2xsd.cpp) bounce through these, and nothing touches them
+ * before main either: the menu opens the game, then reads it. They come
+ * before the USB check's sector here, so they land after it (GCC reverses
+ * this file's order), above the scan stack, which is what leaves Home's
+ * scan stack room under 0x81000000 (mem1tail.h). */
+__attribute__((aligned(32))) unsigned char riftwii_di_bounce[32 * 1024];
+__attribute__((aligned(32))) unsigned char riftwii_d2xsd_bounce[64 * 512];
+
 /* The USB check's first sector (mem1tail.h), which needs nothing before
  * main either. */
 __attribute__((aligned(32))) unsigned char riftwii_usb_check_bounce[32 * 1024];

@@ -31,6 +31,9 @@
  * still spans the line. Moving the six in-game pad builds out of the DOL
  * into the pads plugin shrank RiftWii, and with it everything before this
  * stack, so at 128 KiB its end fell about 92 KiB short of 0x81000000.
+ * Growing this stack does not move its start: that is where the libraries'
+ * .bss ends, so a byte dropped from RiftWii's own .bss is the only way to
+ * put more room under it (riftwii_di_bounce and riftwii_d2xsd_bounce).
  * Pinning the stack to the line in the linker script, so it stops
  * depending on the DOL's size, is planned separately. */
 #define RIFTWII_HOME_SCAN_STACK_BYTES (256 * 1024)
@@ -50,6 +53,16 @@ extern unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
  * test build's driver and scripted input (make TEST=1) plus the DLC work
  * left the scan stack starting 0x1CC0 bytes above the line. */
 extern unsigned char riftwii_usb_check_bounce[32 * 1024];
+/* wii/launch/di.cpp's disc reads (0x8000-byte chunks) and
+ * wii/storage/d2xsd.cpp's d2x SD reads (64 sectors) bounce through these
+ * once the menu has opened the game, so like the USB check's sector they
+ * need nothing before main. Each byte of them is a byte less in RiftWii's
+ * own .bss, which moves the libraries, and with it Home's scan stack, that
+ * much further down from the line: with this PR's 18 KiB, the test build
+ * now keeps 0x16360 bytes of room under the scan stack and the release
+ * build 0x22420, for later start-up code to spend (2611-387). */
+extern unsigned char riftwii_di_bounce[32 * 1024];
+extern unsigned char riftwii_d2xsd_bounce[64 * 512];
 
 #ifdef __cplusplus
 }
