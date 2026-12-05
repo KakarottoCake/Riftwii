@@ -48,8 +48,11 @@ CAPS = {
     "padn": 27 * KIB,    # 26,080
     "padan": 15 * KIB,   # 14,016
     "padpn": 20 * KIB,   # 19,200
-    "padc": 40 * KIB,    # 39,648
-    "padac": 28 * KIB,   # 27,584
+    # padc and padac raised 1 KiB on 4 Dec: rumble (below) left them under
+    # 256 bytes spare (padc 40,736 of 40,960, padac 28,672 of 28,672), and
+    # the tight pad builds keep at least 256 bytes spare.
+    "padc": 41 * KIB,    # 39,648; 40,736 with rumble
+    "padac": 29 * KIB,   # 27,584; 28,672 with rumble
     # The Wii Remote choices, raised 30 Nov: they read Classic Controllers as
     # Wii Remotes too (#658, Grant: grow these builds), from WPAD or, where
     # WPADRead isn't found, through KPAD's read: about 4.9 KB each, after
