@@ -18437,7 +18437,7 @@ static int MenuHome(FrontendState& state)
 					break;
 				case GameTile::Cover:
 					// A made-up cover (no art) has nothing more to show up close.
-					if (hero.HasArt()) say(tr("Press A to see the box up close and Down to see the back."));
+					if (hero.HasArt()) say(tr("Press A to see the box up close."));
 					else say(tr("There is no box art for this game yet."));
 					break;
 				case GameTile::Disc:

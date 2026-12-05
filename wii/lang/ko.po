@@ -5301,8 +5301,8 @@ msgstr "이 게임의 읽기 속도와 조작을 바꿔요."
 msgid "Change the picture, language and other options for this game only."
 msgstr "이 게임의 화면, 언어 같은 설정만 바꿔요."
 
-msgid "Press A to see the box up close and Down to see the back."
-msgstr "A를 눌러 상자를 크게 보고 아래를 눌러 뒷면을 봐요."
+msgid "Press A to see the box up close."
+msgstr "A를 눌러 상자를 크게 봐요."
 
 msgid "Press A to spin the disc."
 msgstr "A를 눌러 디스크를 돌려요."
@@ -5596,7 +5596,7 @@ msgid "Roomy makes Names and Channels tiles smaller and farther apart."
 msgstr "넓게를 고르면 이름과 채널 타일이 작아지고 간격이 넓어져요."
 
 msgid "Point at a page edge and press A to open it in Channels or Covers."
-msgstr "채널이나 표지 보기에서 옆 페이지를 가리키고 A를 누르면 열려요."
+msgstr "채널이나 커버 보기에서 옆 페이지를 가리키고 A를 누르면 열려요."
 
 msgid "Match the menu to your TV so pictures keep their shape."
 msgstr "사진이 찌그러지지 않도록 메뉴를 TV에 맞춰요."

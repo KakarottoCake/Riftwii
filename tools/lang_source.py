@@ -4166,7 +4166,7 @@ FR = {
     "Home tiles":
         "Tuiles de l'accueil",
     "Covers":
-        "Jacquettes",
+        "Jaquettes",
     "Names":
         "Noms",
     "Shelf":
@@ -4204,7 +4204,7 @@ FR = {
     "Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.":
         "Impossible de télécharger les jaquettes ({1}). Pour réessayer : Paramètres > En ligne > Télécharger les jaquettes manquantes.",
     "Cover":
-        "Jacquette",
+        "Jaquette",
     "Download again":
         "Re-télécharger",
     "GameTDB cover":
@@ -4228,7 +4228,7 @@ FR = {
     "Downloading the cover...":
         "Téléchargement de la jacquette...",
     "Cover downloaded.":
-        "Jacquette téléchargée.",
+        "Jaquette téléchargée.",
     "GameTDB has no cover for this game.":
         "GameTDB ne possède aucune jacquette pour ce jeu.",
     "Could not download the cover: {1}":
@@ -10329,11 +10329,11 @@ T.update({
         "このゲームだけ画面や言語などの設定を変えられます。",
         "Mude a imagem, o idioma e outras opções só para este jogo.",
         "Cambia immagine, lingua e altre opzioni solo per questo gioco."),
-    "Press A to see the box up close and Down to see the back.": (
-        "Pulsa A para ver la caja de cerca y Abajo para ver el reverso.",
-        "Aで箱を大きく表示し、下で裏を見られます。",
-        "Aperte A para ver a caixa de perto e Baixo para ver o verso.",
-        "Premi A per vedere la confezione da vicino e Giù per vedere il retro."),
+    "Press A to see the box up close.": (
+        "Pulsa A para ver la caja de cerca.",
+        "Aで箱を大きく表示します。",
+        "Aperte A para ver a caixa de perto.",
+        "Premi A per vedere la confezione da vicino."),
     "Press A to spin the disc.": (
         "Pulsa A para girar el disco.",
         "Aでディスクを回せます。",
@@ -10820,8 +10820,8 @@ T.update({
         "O modo espaçado diminui os blocos de nomes e canais e deixa mais espaço entre eles.",
         "La vista spaziosa riduce i riquadri di nomi e canali e lascia più spazio tra loro."),
     "Point at a page edge and press A to open it in Channels or Covers.": (
-        "En Canales o Carátulas, apunta al borde de otra página y pulsa A para abrirla.",
-        "チャンネルやカバーでは、横のページを指してAで開けます。",
+        "En Canales o Portadas, apunta al borde de otra página y pulsa A para abrirla.",
+        "チャンネルやパッケージでは、横のページを指してAで開けます。",
         "Em Canais ou Capas, aponte para a beira da página e aperte A para abri-la.",
         "In Canali o Copertine, punta al bordo di una pagina e premi A per aprirla."),
     "Match the menu to your TV so pictures keep their shape.": (
@@ -11078,8 +11078,8 @@ KO.update({
         "이 게임의 읽기 속도와 조작을 바꿔요.",
     "Change the picture, language and other options for this game only.":
         "이 게임의 화면, 언어 같은 설정만 바꿔요.",
-    "Press A to see the box up close and Down to see the back.":
-        "A를 눌러 상자를 크게 보고 아래를 눌러 뒷면을 봐요.",
+    "Press A to see the box up close.":
+        "A를 눌러 상자를 크게 봐요.",
     "Press A to spin the disc.":
         "A를 눌러 디스크를 돌려요.",
     "Hold HOME for two seconds to quit a GameCube game (HOME and Minus on a Wii Remote alone). With HOME or buttons, you can also hold L, R, Z and Start on a GameCube controller.":
@@ -11275,7 +11275,7 @@ KO.update({
     "Roomy makes Names and Channels tiles smaller and farther apart.":
         "넓게를 고르면 이름과 채널 타일이 작아지고 간격이 넓어져요.",
     "Point at a page edge and press A to open it in Channels or Covers.":
-        "채널이나 표지 보기에서 옆 페이지를 가리키고 A를 누르면 열려요.",
+        "채널이나 커버 보기에서 옆 페이지를 가리키고 A를 누르면 열려요.",
     "Match the menu to your TV so pictures keep their shape.":
         "사진이 찌그러지지 않도록 메뉴를 TV에 맞춰요.",
     "Make the menu smaller if your TV cuts off the edges.":
@@ -11500,8 +11500,8 @@ FR.update({
         "Réglez la vitesse de lecture et les commandes de ce jeu.",
     "Change the picture, language and other options for this game only.":
         "Réglez l’image, la langue et les autres options de ce jeu seulement.",
-    "Press A to see the box up close and Down to see the back.":
-        "Appuyez sur A pour agrandir la boîte et sur Bas pour voir le dos.",
+    "Press A to see the box up close.":
+        "Appuyez sur A pour agrandir la boîte.",
     "Press A to spin the disc.":
         "Appuyez sur A pour faire tourner le disque.",
     "Hold HOME for two seconds to quit a GameCube game (HOME and Minus on a Wii Remote alone). With HOME or buttons, you can also hold L, R, Z and Start on a GameCube controller.":
@@ -11695,7 +11695,7 @@ FR.update({
     "Put a white background behind channel banners.":
         "Ajoute un fond blanc derrière les bannières des chaînes.",
     "Roomy makes Names and Channels tiles smaller and farther apart.":
-        "Le mode Espacé réduit les cases des noms et des chaînes et les éloigne.",
+        "Le mode Aéré réduit les cases des noms et des chaînes et les éloigne.",
     "Point at a page edge and press A to open it in Channels or Covers.":
         "Dans Chaînes ou Jaquettes, pointez le bord d’une page et appuyez sur A pour l’ouvrir.",
     "Match the menu to your TV so pictures keep their shape.":

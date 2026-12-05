@@ -5301,8 +5301,8 @@ msgstr "このゲームの読み込み速度や操作を変えます。"
 msgid "Change the picture, language and other options for this game only."
 msgstr "このゲームだけ画面や言語などの設定を変えられます。"
 
-msgid "Press A to see the box up close and Down to see the back."
-msgstr "Aで箱を大きく表示し、下で裏を見られます。"
+msgid "Press A to see the box up close."
+msgstr "Aで箱を大きく表示します。"
 
 msgid "Press A to spin the disc."
 msgstr "Aでディスクを回せます。"
@@ -5596,7 +5596,7 @@ msgid "Roomy makes Names and Channels tiles smaller and farther apart."
 msgstr "ゆったり表示では名前やチャンネルが小さくなり、間が広がります。"
 
 msgid "Point at a page edge and press A to open it in Channels or Covers."
-msgstr "チャンネルやカバーでは、横のページを指してAで開けます。"
+msgstr "チャンネルやパッケージでは、横のページを指してAで開けます。"
 
 msgid "Match the menu to your TV so pictures keep their shape."
 msgstr "画像が伸びないよう、メニューをテレビに合わせます。"

@@ -697,7 +697,7 @@ msgid "Home tiles"
 msgstr "Tuiles de l'accueil"
 
 msgid "Covers"
-msgstr "Jacquettes"
+msgstr "Jaquettes"
 
 msgid "Names"
 msgstr "Noms"
@@ -754,7 +754,7 @@ msgid "Covers could not be downloaded ({1}). To try again, use Settings > Online
 msgstr "Impossible de télécharger les jaquettes ({1}). Pour réessayer : Paramètres > En ligne > Télécharger les jaquettes manquantes."
 
 msgid "Cover"
-msgstr "Jacquette"
+msgstr "Jaquette"
 
 msgid "Download again"
 msgstr "Re-télécharger"
@@ -790,7 +790,7 @@ msgid "Downloading the cover..."
 msgstr "Téléchargement de la jacquette..."
 
 msgid "Cover downloaded."
-msgstr "Jacquette téléchargée."
+msgstr "Jaquette téléchargée."
 
 msgid "GameTDB has no cover for this game."
 msgstr "GameTDB ne possède aucune jacquette pour ce jeu."
@@ -5301,8 +5301,8 @@ msgstr "Réglez la vitesse de lecture et les commandes de ce jeu."
 msgid "Change the picture, language and other options for this game only."
 msgstr "Réglez l’image, la langue et les autres options de ce jeu seulement."
 
-msgid "Press A to see the box up close and Down to see the back."
-msgstr "Appuyez sur A pour agrandir la boîte et sur Bas pour voir le dos."
+msgid "Press A to see the box up close."
+msgstr "Appuyez sur A pour agrandir la boîte."
 
 msgid "Press A to spin the disc."
 msgstr "Appuyez sur A pour faire tourner le disque."
@@ -5593,7 +5593,7 @@ msgid "Put a white background behind channel banners."
 msgstr "Ajoute un fond blanc derrière les bannières des chaînes."
 
 msgid "Roomy makes Names and Channels tiles smaller and farther apart."
-msgstr "Le mode Espacé réduit les cases des noms et des chaînes et les éloigne."
+msgstr "Le mode Aéré réduit les cases des noms et des chaînes et les éloigne."
 
 msgid "Point at a page edge and press A to open it in Channels or Covers."
 msgstr "Dans Chaînes ou Jaquettes, pointez le bord d’une page et appuyez sur A pour l’ouvrir."
