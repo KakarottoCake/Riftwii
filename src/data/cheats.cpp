@@ -1141,12 +1141,23 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
             gct[at + 2] = static_cast<std::uint8_t>(goto_line >> 8);
             gct[at + 3] = static_cast<std::uint8_t>(goto_line);
             for (std::size_t i = 4; i < 8; ++i) gct[at + i] = 0;
-            SlotBCode code;
-            // A C0 code runs where it is, so it has no address of its own,
-            // and a D code's is past the pointer, which the list can't tell.
-            code.address = (type == 0xC0 || type >= 0xD0) ? 0u : 0x80000000u | (first & 0x01FFFFFFu);
-            code.lines = static_cast<std::uint32_t>(extra);
-            switched_off.push_back(code);
+            // Off whatever comes next: only its line in boot.log needs
+            // memory. The list grows twofold, its room tried first, so a
+            // full heap leaves a code unlisted rather than stop RiftWii.
+            const bool room = switched_off.size() < switched_off.capacity() ||
+                              detail::reserve_quietly(switched_off, switched_off.empty() ? std::size_t{8}
+                                                                                         : 2 * switched_off.size());
+            if (room) {
+                SlotBCode code;
+                // A C0 code runs where it is, so it has no address of its
+                // own, and a D code's is past the pointer, which the list
+                // can't tell.
+                code.address = (type == 0xC0 || type >= 0xD0) ? 0u : 0x80000000u | (first & 0x01FFFFFFu);
+                code.lines = static_cast<std::uint32_t>(extra);
+                switched_off.push_back(code);
+            } else if (scan != nullptr) {
+                ++scan->unlisted;
+            }
         }
         at += (1 + extra) * 8;
     }

@@ -3,7 +3,9 @@
 // The loader-write scan (codes_writing_into) with its memory refused: the
 // note of a long list's jumps and the list of the codes found grow with
 // the list, so they try for the memory first (checkedalloc.hpp), and a
-// refusal must end the scan with out_of_memory rather than stop RiftWii. Linux only, as
+// refusal must end the scan with out_of_memory rather than stop RiftWii.
+// The slot B check's list of the codes it switched off, the same: a
+// refusal leaves codes unlisted, never on. Linux only, as
 // covermemory_tests: it replaces malloc with the linker's wrapper.
 #include "riftwii/cheats.hpp"
 
@@ -88,7 +90,47 @@ int main() {
     expect(!scan.complete, "A refused list of the codes found must leave the scan incomplete");
     expect(found.empty(), "A refused list of the codes found must return no codes");
 
+    // 8,192 hooks whose one line holds a slot B address (0xCD006814): each
+    // is switched off for a Wii U. The list of them for boot.log outgrows
+    // 32 KiB, so its growth is refused: the codes are still all switched
+    // off, the rest only counted.
+    std::vector<std::uint8_t> slot_b;
+    put(slot_b, 0x00D0C0DE);
+    put(slot_b, 0x00D0C0DE);
+    for (int i = 0; i < 8192; ++i) {
+        put(slot_b, 0xC2004000u + 4u * static_cast<std::uint32_t>(i));
+        put(slot_b, 1);
+        put(slot_b, 0xCD006814);
+        put(slot_b, 0);
+    }
+    put(slot_b, 0xF0000000);
+    put(slot_b, 0);
+    const std::vector<std::uint8_t> slot_b_clean = slot_b;
+    const auto all_switched_off = [](const std::vector<std::uint8_t>& gct) {
+        for (std::size_t at = 8; at + 16 < gct.size(); at += 16) {
+            const std::uint32_t first = std::uint32_t(gct[at]) << 24 | std::uint32_t(gct[at + 1]) << 16 |
+                                        std::uint32_t(gct[at + 2]) << 8 | gct[at + 3];
+            if (first != 0x66200001u) return false;
+        }
+        return true;
+    };
+
+    SlotBScan slot_scan;
+    std::vector<SlotBCode> off = switch_off_slot_b_codes(slot_b, &slot_scan);
+    expect(slot_scan.complete && off.size() == 8192 && slot_scan.unlisted == 0 && all_switched_off(slot_b),
+           "With memory free, every slot B code must be switched off and listed");
+
+    slot_b = slot_b_clean;
+    refuse_from_bytes = 32 * 1024;
+    off = switch_off_slot_b_codes(slot_b, &slot_scan);
+    refuse_from_bytes = 0;
+    expect(all_switched_off(slot_b), "A refused list of slot B codes must still switch every one off");
+    expect(slot_scan.unlisted != 0 && off.size() + slot_scan.unlisted == 8192,
+           "A refused list of slot B codes must count the ones it couldn't list");
+    expect(slot_scan.complete, "A refused list of slot B codes must still walk the whole list");
+
     if (failures != 0) return 1;
-    std::cout << "The loader-write scan handles a refused note of the jumps and of the codes found.\n";
+    std::cout << "The loader-write scan handles a refused note of the jumps and of the codes found, and the slot B "
+                 "check a refused list of the codes it switched off.\n";
     return 0;
 }
