@@ -28,6 +28,15 @@ char g_text[kHidConfigMaxBytes + 1];
 rthid_device g_checked[RTHID_DEVICE_MAX]{};
 unsigned g_checked_count = 0;
 bool g_preloaded = false;
+// A ven-list device's answer, kept while it stays listed: the menu reads
+// the list every 2 s, and opening a pad again each time is not needed.
+// Cleared when it fills (32 devices between replugs).
+struct VenCheck {
+    std::uint32_t id;
+    bool pad;
+};
+VenCheck g_ven_checks[RTHID_DEVICE_MAX];
+unsigned g_ven_check_count = 0;
 
 void StoreMapping(const rthid_mapping& mapping) {
     if (g_catalog.count >= RTHID_CONFIG_MAX) return;
@@ -110,6 +119,41 @@ bool LoadConfig(std::uint32_t id, rthid_mapping& mapping) {
     return true;
 }
 
+// Whether the device at `id` is a wired Xbox 360 pad. The ven list names
+// every device that is not HID, and its makers' other devices are not
+// pads: Logitech's USB microphone (046d:0a03, the one Rock Band 3 uses)
+// is listed too. Only a device with the gamepad interface (0xFF/0x5D/0x01,
+// as the game's driver reads it) is one. Opening and closing it only
+// resumes it, as the storage check reads every non-HID device.
+bool XboxPadDevice(std::uint32_t id) {
+    for (unsigned i = 0; i < g_ven_check_count; ++i) {
+        if (g_ven_checks[i].id == id) return g_ven_checks[i].pad;
+    }
+    s32 fd = -1;
+    bool pad = false;
+    if (USB_OpenDevice(static_cast<std::uint32_t>(id), static_cast<std::uint16_t>(id >> 16),
+                       static_cast<std::uint16_t>(id), &fd) >= 0) {
+        usb_devdesc description;
+        std::memset(&description, 0, sizeof(description));
+        if (USB_GetDescriptors(fd, &description) >= 0) {
+            for (unsigned c = 0; c < description.bNumConfigurations && !pad; ++c) {
+                const usb_configurationdesc& config = description.configurations[c];
+                for (unsigned i = 0; i < config.bNumInterfaces && !pad; ++i) {
+                    const usb_interfacedesc& interface = config.interfaces[i];
+                    pad = interface.bInterfaceClass == GCAD_XBOX_CLASS &&
+                          interface.bInterfaceSubClass == GCAD_XBOX_SUBCLASS &&
+                          interface.bInterfaceProtocol == GCAD_XBOX_PROTOCOL;
+                }
+            }
+            USB_FreeDescriptors(&description);
+        }
+        USB_CloseDevice(&fd);
+    }
+    if (g_ven_check_count == RTHID_DEVICE_MAX) g_ven_check_count = 0;
+    g_ven_checks[g_ven_check_count++] = VenCheck{id, pad};
+    return pad;
+}
+
 }  // namespace
 
 bool HidPadsConfigured(std::uint32_t vid_pid) {
@@ -160,8 +204,18 @@ bool HidPadsWanted() {
 void HidPadsRememberVen(const rthid_device* devices, unsigned count) {
     if (count > RTHID_DEVICE_MAX) count = RTHID_DEVICE_MAX;
     const std::uint32_t before = HidPadsXboxPlugged();
-    g_catalog.ven_known_count = count;
-    for (unsigned i = 0; i < count; ++i) g_catalog.ven_known[i] = devices[i];
+    // The ven list names every device that is not HID, drives and the
+    // makers' other devices too: only a device with the gamepad interface
+    // is a pad (#679), as the game's driver checks it. A Logitech USB
+    // microphone (046d:0a03, Rock Band 3's) stays the game's, and the
+    // adapter is not switched on for it.
+    const bool on = Settings().usb_input == "on";
+    unsigned kept = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!on || !gcad_xbox_vendor(devices[i].vid_pid >> 16) || !XboxPadDevice(devices[i].id)) continue;
+        g_catalog.ven_known[kept++] = devices[i];
+    }
+    g_catalog.ven_known_count = kept;
     const std::uint32_t now = HidPadsXboxPlugged();
     if (now != 0 && now != before) {
         logf("USB controller %04x:%04x: plugged in; an Xbox 360 maker's device, tried as a wired Xbox 360 pad.\n",

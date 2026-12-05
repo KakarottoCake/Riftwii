@@ -1794,7 +1794,10 @@ plays on, and the game's rumble reaches both motors.
 
 As with the other USB pads, plug the controller in before starting a
 game. The session log names it ("an Xbox 360 maker's device, tried as a
-wired Xbox 360 pad") and its port. Wireless Xbox 360 controllers (through
+wired Xbox 360 pad") and its port. A maker's device that is not a pad
+(Logitech's USB microphone for Rock Band 3, 046d:0a03) is left to the
+game: only a device with the pad's own interface counts. Wireless Xbox
+360 controllers (through
 the Wireless Gaming Receiver) and Xbox One or Series controllers are not
 supported. These pads have been tested in Dolphin, but not yet on a real
 Wii.

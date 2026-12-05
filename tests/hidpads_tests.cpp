@@ -11,6 +11,7 @@
 #include <ogc/usb.h>
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -26,9 +27,11 @@ bool list_failed = false;
 usb_device_entry listed_devices[2]{};
 std::uint8_t listed_count = 0;
 // libogc's /dev/usb/ven list (any class but HID), for Xbox 360 pads.
-usb_device_entry ven_devices[2]{};
+usb_device_entry ven_devices[4]{};
 std::uint8_t ven_count = 0;
 unsigned ven_calls = 0;
+// The descriptor reads that tell a pad from its maker's other devices.
+unsigned descriptor_calls = 0;
 riftwii::LoaderSettings settings;
 
 #define CHECK(condition) \
@@ -84,23 +87,67 @@ std::int32_t USB_Initialize(void) {
     return 0;
 }
 
+// A ven-list device's interface, as the game's driver checks it: the pad's
+// gamepad interface is 0xFF/0x5D/0x01 (the Xbox 360 protocol), the USB
+// microphone's is audio (0x01) and the drive's is mass storage.
+std::int32_t USB_OpenDevice(std::uint32_t device_id, std::uint16_t, std::uint16_t, std::int32_t* fd) {
+    *fd = static_cast<std::int32_t>(device_id);
+    return 0;
+}
+
+std::int32_t USB_GetDescriptors(std::int32_t fd, usb_devdesc* description) {
+    ++descriptor_calls;
+    for (unsigned i = 0; i < ven_count; ++i) {
+        if (ven_devices[i].device_id != fd) continue;
+        const bool pad = ven_devices[i].vid == 0x24C6 ||
+                         (ven_devices[i].vid == 0x046D && ven_devices[i].pid == 0xC21D);
+        std::memset(description, 0, sizeof(*description));
+        description->bNumConfigurations = 1;
+        description->configurations[0].bNumInterfaces = 1;
+        usb_interfacedesc& interface = description->configurations[0].interfaces[0];
+        interface.bInterfaceClass = pad ? 0xFF : 0x01;
+        interface.bInterfaceSubClass = pad ? 0x5D : 0x02;
+        interface.bInterfaceProtocol = pad ? 0x01 : 0x00;
+        return 0;
+    }
+    return -4;
+}
+
+std::int32_t USB_FreeDescriptors(usb_devdesc*) { return 0; }
+
+std::int32_t USB_CloseDevice(std::int32_t* fd) {
+    *fd = -1;
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc != 3) return 1;
     const bool disabled = std::string(argv[1]) == "off";
     needs_initialize = std::string(argv[1]) == "initialize";
     const bool connected = std::string(argv[1]) == "connected" || needs_initialize;
     // A wired Xbox 360 pad on the ven list counts with no config; a USB
-    // drive (SanDisk) there does not.
+    // drive (SanDisk) there does not. Logitech's microphone and an F310 in
+    // its Xbox mode share a maker: only the gamepad interface tells the
+    // pad from the microphone (Rock Band 3's, #679).
     const bool xbox = std::string(argv[1]) == "xbox";
+    const bool logitech = std::string(argv[1]) == "logitech";
+    const bool mic = std::string(argv[1]) == "mic";
     ven_devices[0] = {60, 0x0781, 0x5581};
     ven_count = 1;
     if (xbox) {
         ven_devices[1] = {61, 0x24C6, 0x530A};
         ven_count = 2;
+    } else if (logitech) {
+        ven_devices[1] = {61, 0x046D, 0x0A03};
+        ven_devices[2] = {62, 0x046D, 0xC21D};
+        ven_count = 3;
+    } else if (mic) {
+        ven_devices[1] = {61, 0x046D, 0x0A03};
+        ven_count = 2;
     }
     // A wired Switch Pro Controller needs no file: RiftWii's own support.
     const bool switch_pro = std::string(argv[1]) == "switchpro";
-    const bool plugged = connected || xbox || switch_pro;
+    const bool plugged = connected || xbox || logitech || switch_pro;
     if (switch_pro) {
         listed_devices[0] = {46, 0x057E, 0x2009};
         listed_count = 1;
@@ -140,8 +187,22 @@ int main(int argc, char** argv) {
     // This is the launch's USB driver gate. Configs, unrelated devices,
     // and a real adapter alone do not request the driver for mapped pads.
     CHECK(riftwii::wii::HidPadsConnected() == plugged);
-    CHECK(riftwii::wii::HidPadsXboxPlugged() == (xbox ? 0x24C6530Au : 0u));
+    CHECK(riftwii::wii::HidPadsXboxPlugged() == (xbox ? 0x24C6530Au : logitech ? 0x046DC21Du : 0u));
     CHECK(ven_calls == (disabled ? 0u : 1u));
+    // A maker's device is asked for its interface once, as the storage
+    // check reads a device's descriptors; its answer stays while the menu
+    // reads the same list again (every 2 s).
+    if (!disabled) {
+        const unsigned descriptors = descriptor_calls;
+        CHECK(descriptors == (xbox || mic ? 1u : logitech ? 2u : 0u));
+        rthid_device devices[4];
+        for (unsigned i = 0; i < ven_count; ++i) {
+            devices[i] = {ven_devices[i].device_id,
+                          (static_cast<std::uint32_t>(ven_devices[i].vid) << 16) | ven_devices[i].pid};
+        }
+        riftwii::wii::HidPadsRememberVen(devices, ven_count);
+        CHECK(descriptor_calls == descriptors);
+    }
     std::string why;
     CHECK(riftwii::wii::wpad_log_wanted(0, true, why) == plugged);
     if (plugged) CHECK(why.find("plugged in at launch") != std::string::npos);
@@ -173,6 +234,9 @@ int main(int argc, char** argv) {
             CHECK(mapping != nullptr && mapping->report_bytes == 12 && mapping->rumble_bytes == 0);
         }
         CHECK(rthid_find(&catalog, 0x057E0337) == nullptr);
+        // The ven list keeps only a pad's gamepad interface entry: the
+        // microphone and the drive are not pads.
+        CHECK(catalog.ven_known_count == ((xbox || logitech) ? 1u : 0u));
         CHECK(catalog.known_count == listed_count);
         rthid_catalog copied{};
         riftwii::wii::HidPadsCopyCatalog(copied);
