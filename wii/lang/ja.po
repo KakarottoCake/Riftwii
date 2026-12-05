@@ -45,9 +45,6 @@ msgstr "SD: カードがありません"
 msgid "No d2x cIOS in 249-251: games cannot boot yet"
 msgstr "249〜251にd2x cIOSがありません: まだゲームを起動できません"
 
-msgid "No game here has packs in sd:/riivolution yet. Press 1 for all games."
-msgstr "sd:/riivolution にパックのあるゲームはまだありません。1ですべてのゲームを表示します。"
-
 msgid "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 msgstr "ゲームが見つかりません (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)"
 
@@ -68,6 +65,15 @@ msgstr "USBドライブを読み込んでいます...(大きなドライブは�
 
 msgid "{1} opens once RiftWii has finished reading the drives."
 msgstr "{1}は、RiftWiiがドライブを読み終わると開きます。"
+
+msgid "{1} opens once RiftWii has finished reading the SD card."
+msgstr "{1}は、RiftWiiがSDカードを読み終わると開きます。"
+
+msgid "Mod settings open after the scan. Play checks for mods and skips the rest of the game list."
+msgstr "MOD設定は読み込み後に開けます。プレイを選ぶとMODを確認し、残りのゲーム一覧の読み込みを省きます。"
+
+msgid "Checking for mods before play..."
+msgstr "プレイ前にMODを確認しています..."
 
 msgid "RiftWii is still reading the drives."
 msgstr "RiftWiiはまだドライブを読み込んでいます。"
@@ -201,9 +207,6 @@ msgstr "オン: {1}"
 msgid "No mods for this game."
 msgstr "このゲームのMODはありません。"
 
-msgid "No mods on the SD card. Put Riivolution XML in sd:/riivolution."
-msgstr "SDカードにMODがありません。RiivolutionのXMLを sd:/riivolution に入れてください。"
-
 msgid "1 mod pack for this game. Press A to turn it on."
 msgstr "このゲームのMODパックが1個あります。Aでオンにできます。"
 
@@ -215,9 +218,6 @@ msgstr "SDカードにMODがありません"
 
 msgid "No mods for this game"
 msgstr "このゲームのMODはありません"
-
-msgid "Put Riivolution XML in sd:/riivolution"
-msgstr "RiivolutionのXMLを sd:/riivolution に入れてください"
 
 msgid "1 XML file is for another game"
 msgstr "1個のXMLは他のゲーム用です"
@@ -276,9 +276,6 @@ msgstr "黒い枠"
 msgid "Region video fix"
 msgstr "地域ビデオ修正"
 
-msgid "For a US or Japanese game that shows no picture on a console from another region: the game is told the video hardware matches its region."
-msgstr "他の地域の本体で映像が出ない北米版・日本版のゲーム向け：ビデオ機器がゲームの地域と同じだとゲームに伝えます。"
-
 msgid "Framebuffer"
 msgstr "フレームバッファ"
 
@@ -324,17 +321,8 @@ msgstr "オン (未選択)"
 msgid "On, {1} picked"
 msgstr "オン ({1}個)"
 
-msgid "Cheat codes for this game. Press A to choose them."
-msgstr "このゲームのチートコードです。Aで選びます。"
-
-msgid "A filter that softens the picture to hide flicker. Off gives the sharpest picture."
-msgstr "ちらつきを抑えるために画面をぼかすフィルターです。オフにすると一番くっきりします。"
-
 msgid "Remove stretches the picture over the bars at the sides. Remove all also stretches it over the bars at the top and bottom: experimental, some games show a broken picture or crash with it."
 msgstr "「なくす」にすると左右の黒い帯の上まで画面を引き伸ばします。「すべてなくす」は上下の帯の上まで引き伸ばします。実験的な機能で、画面が崩れたり止まったりするゲームがあります。"
-
-msgid "Remove takes away the bars at the sides; Remove all also the top and bottom (experimental)."
-msgstr "「なくす」は左右の帯を、「すべてなくす」は上下の帯も消します（実験的）。"
 
 msgid "Last time, this game left black borders on all sides."
 msgstr "前回、このゲームは上下左右に黒い枠がありました。"
@@ -444,14 +432,32 @@ msgstr "言語"
 msgid "Wii: {1}"
 msgstr "Wii: {1}"
 
-msgid "Get the latest game names"
-msgstr "最新のゲーム名を取得"
-
 msgid "Download missing covers"
 msgstr "足りないカバーをダウンロード"
 
 msgid "Missing covers will be downloaded when you go back to Home."
 msgstr "ホームに戻ると、足りないカバーをダウンロードします。"
+
+msgid "Download all 3D covers"
+msgstr "すべての3Dパッケージをダウンロード"
+
+msgid "Downloads a 3D cover for every game."
+msgstr "すべてのゲームの3Dパッケージをダウンロードします。"
+
+msgid "3D covers for every game will be downloaded when you go back to Home."
+msgstr "ホームに戻ると、すべてのゲームの3Dパッケージをダウンロードします。"
+
+msgid "Getting 3D covers: {1} of {2}"
+msgstr "3Dパッケージを取得中: {1}/{2}"
+
+msgid "3D covers are downloaded for every game GameTDB has one for."
+msgstr "GameTDBにあるすべてのゲームの3Dパッケージをダウンロードしました。"
+
+msgid "3D covers stopped: the SD card could not save one. Check that it has free space."
+msgstr "3Dパッケージを止めました: SDカードに保存できませんでした。空き容量を確認してください。"
+
+msgid "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later."
+msgstr "3Dパッケージを{1}件ダウンロードしました。{2}件は応答がありませんでした。あとで「すべての3Dパッケージをダウンロード」をもう一度押してください。"
 
 msgid "Update"
 msgstr "更新"
@@ -507,12 +513,6 @@ msgstr "メニューとすべてのゲームがcIOS {1}で動作するので、f
 msgid "Takes effect the next time RiftWii starts."
 msgstr "次にRiftWiiを起動したときに反映されます。"
 
-msgid "Only servers named by <network> in an XML on the card are used."
-msgstr "カード上のXMLの<network>で指定されたサーバーだけを使います。"
-
-msgid "The next launch copies every file of its network packs again."
-msgstr "次の起動時に、ネットワークのパックのファイルをすべてコピーし直します。"
-
 msgid "Starting"
 msgstr "起動中"
 
@@ -539,9 +539,6 @@ msgstr "アップデートの確認が終わるのを待っています..."
 
 msgid "GameCube adapter"
 msgstr "GCコントローラ接続タップ"
-
-msgid "Check USB controllers"
-msgstr "USBコントローラを確認"
 
 msgid "Test"
 msgstr "テスト"
@@ -582,9 +579,6 @@ msgstr "チュートリアル"
 msgid "Show"
 msgstr "表示"
 
-msgid "The short tour of RiftWii's basics that a new SD card starts with."
-msgstr "新しいSDカードで最初に表示される、RiftWiiの基本の短いガイドです。"
-
 msgid "Credits and license"
 msgstr "クレジットとライセンス"
 
@@ -593,21 +587,6 @@ msgstr "表示"
 
 msgid "A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso."
 msgstr "ゲームキューブのゲームは専用のフォルダに、usb:/games/<ID>/game.isoとして入れます。"
-
-msgid "Look for them: games in sd:/wbfs and sd:/games are listed on Home."
-msgstr "探す: sd:/wbfs と sd:/games のゲームがホームに表示されます。"
-
-msgid "Who RiftWii's parts come from, its license (the GNU GPL, version 3 or later) and where its source is."
-msgstr "RiftWiiの各部分の作者、ライセンス (GNU GPL バージョン3以降) とソースコードの場所。"
-
-msgid "Experimental. With the adapter plugged in when a game starts, its controllers fill the empty ports in games that take a GameCube controller. Needs IOS 58 or a d2x cIOS."
-msgstr "試験的な機能です。ゲーム開始時に接続タップがつながっていれば、ゲームキューブコントローラ対応のゲームで、空いているポートに入ります。IOS 58かd2x cIOSが必要です。"
-
-msgid "Experimental. Always on, even with no adapter plugged in, so it can be plugged in during a game. It needs IOS 58 or a d2x cIOS."
-msgstr "試験的な機能です。接続タップがなくても常に有効なので、ゲーム中につなぐこともできます。IOS 58かd2x cIOSが必要です。"
-
-msgid "Experimental. The adapter is left alone."
-msgstr "試験的な機能です。接続タップは使いません。"
 
 msgid "Adapter: working"
 msgstr "接続タップ：動作中"
@@ -639,32 +618,8 @@ msgstr "ポート{1}"
 msgid "nothing plugged in"
 msgstr "未接続"
 
-msgid "The menu's language. Wii follows the console's own setting."
-msgstr "メニューの言語です。「Wii」は本体の設定に合わせます。"
-
-msgid "Downloads the newest game names from GameTDB."
-msgstr "GameTDBから最新のゲーム名をダウンロードします。"
-
-msgid "Downloads the covers, boxes and 3D covers Home does not have yet from GameTDB. A game GameTDB has no picture for stays without one."
-msgstr "ホームにまだないカバー、ケース、3DカバーをGameTDBからダウンロードします。GameTDBに画像がないゲームは、画像なしのままです。"
-
-msgid "Shows live what the controllers in the adapter are pressing."
-msgstr "接続タップのコントローラで押しているボタンをその場で表示します。"
-
-msgid "Reads the SD card and the USB drive again, and retries missing covers, boxes and 3D covers."
-msgstr "SDカードとUSBドライブをもう一度読み込み、足りないカバー、ケース、3Dカバーのダウンロードをもう一度試します。"
-
-msgid "No d2x cIOS was found in slots 248 to 252, so the menu runs under IOS 58. Install d2x to play games from SD or USB."
-msgstr "スロット248〜252にd2x cIOSがないため、メニューはIOS 58で動いています。SDやUSBのゲームを遊ぶにはd2xを入れてください。"
-
-msgid "Check for a new version"
-msgstr "新しいバージョンを確認"
-
 msgid "Check"
 msgstr "確認"
-
-msgid "This is RiftWii {1}. Looks on GitHub for a newer release."
-msgstr "これはRiftWii {1}です。GitHubで新しいリリースを探します。"
 
 msgid "Asking GitHub..."
 msgstr "GitHubに問い合わせています..."
@@ -683,9 +638,6 @@ msgstr "お気に入り"
 
 msgid "Favourite"
 msgstr "お気に入り"
-
-msgid "Favourites have their own view on Home: press 1 there until it shows."
-msgstr "お気に入りはホームに専用の表示があります。出るまで1を押してください。"
 
 msgid "No favourite is on these drives. Mark games on their page. Press 1 for all games."
 msgstr "これらのドライブにお気に入りはありません。ゲームのページで登録できます。1ですべてのゲームを表示します。"
@@ -738,12 +690,6 @@ msgstr "韓国語"
 msgid "The TV signal the game sends. PAL 50 Hz needs a TV that takes it, 480p a component cable."
 msgstr "ゲームが出す映像信号です。PAL 50 Hzには対応したテレビが、480pにはコンポーネントケーブルが必要です。"
 
-msgid "The language the game is told the console uses. Pick one the game has: some games stop without it."
-msgstr "ゲームに伝える本体の言語です。ゲームにある言語を選んでください。ないと止まるゲームもあります。"
-
-msgid "The d2x cIOS the game runs under. Automatic uses the menu's, else the first of 249, 250 and 251 that works."
-msgstr "ゲームを動かすd2x cIOSです。自動ではメニューのものを使い、なければ249、250、251のうち動くものを使います。"
-
 msgid "Online server"
 msgstr "オンラインサーバー"
 
@@ -786,17 +732,11 @@ msgstr "丸い角"
 msgid "Extra round"
 msgstr "もっと丸い角"
 
-msgid "How round the corners of the Channels view's tiles are. Theme keeps the theme's own; the others are the same in every theme."
-msgstr "チャンネル表示のタイルの角の丸さです。「テーマ」はテーマ自体の丸さのままです。ほかはどのテーマでも同じです。"
-
 msgid "Grid spacing"
 msgstr "タイルの間隔"
 
 msgid "Roomy"
 msgstr "ゆったり"
-
-msgid "Roomy makes the Names and Channels tiles a little smaller, with wider gaps between them and at the sides, as on the Wii Menu."
-msgstr "ゆったりにすると、名前とチャンネルのタイルが少し小さくなり、タイルの間と左右の余白が広がります。Wiiメニューと同じ並びです。"
 
 msgid "Widescreen menu"
 msgstr "ワイド画面メニュー"
@@ -804,35 +744,8 @@ msgstr "ワイド画面メニュー"
 msgid "Screen size"
 msgstr "画面の大きさ"
 
-msgid "On a 16:9 TV the menu is drawn narrower, so covers and pictures keep their shape. Automatic follows the Wii's own TV setting."
-msgstr "16:9のテレビではメニューを細く描き、パッケージや画像の形を保ちます。自動ではWii本体のテレビ設定に従います。"
-
-msgid "Makes the menu smaller on screen, so nothing is cut off at the TV's edges. Lower it until the whole menu shows."
-msgstr "画面上のメニューを小さくして、テレビの端で切れないようにします。メニュー全体が見えるまで下げてください。"
-
-msgid "Covers: each game's box art from GameTDB (fetched when downloads are on)."
-msgstr "パッケージ: GameTDBの各ゲームのパッケージ画像(ダウンロードがオンのとき取得)。"
-
-msgid "3D covers: GameTDB's pictures of the cases, round a ring with no end."
-msgstr "3Dパッケージ: GameTDBのケースの画像を終わりのない輪に並べます。"
-
-msgid "Carousel: the boxes fanned out on an arc."
-msgstr "カルーセル: ケースを弧の上に扇形に並べます。"
-
-msgid "Shelf: the boxes on a shelf."
-msgstr "棚: ケースを棚に並べます。"
-
-msgid "Channels: each game's animated icon and banner, as on the Wii Menu."
-msgstr "チャンネル: Wiiメニューのように各ゲームの動くアイコンとバナー。"
-
-msgid "Names: the names only."
-msgstr "名前: 名前だけ。"
-
 msgid "Custom (no wfc_domain set)"
 msgstr "カスタム（wfc_domain未設定）"
-
-msgid "The online server the game uses in place of Nintendo's, which closed. Custom uses wfc_domain in settings.txt."
-msgstr "終了したNintendoのサーバーの代わりにゲームが使うオンラインサーバーです。カスタムはsettings.txtのwfc_domainを使います。"
 
 msgid "Getting covers: {1} left"
 msgstr "カバーを取得中：残り{1}"
@@ -864,23 +777,14 @@ msgstr "3枚目のカバー"
 msgid "Fourth cover"
 msgstr "4枚目のカバー"
 
-msgid "Pick any of GameTDB's covers for this game. It is kept as your own cover on the SD card, so it works offline; Back to automatic removes it."
-msgstr "このゲームのGameTDBのカバーから好きなものを選べます。自分のカバーとしてSDカードに保存されるので、オフラインでも使えます。「自動に戻す」で消えます。"
-
 msgid "First"
 msgstr "1つ目"
 
 msgid "Second"
 msgstr "2つ目"
 
-msgid "Some games have a second cover on GameTDB. Your own riftwii/covers/{1}.png on the SD card or USB drive comes before either."
-msgstr "GameTDBに2つ目のカバーがあるゲームもあります。SDカードかUSBドライブにある自分のriftwii/covers/{1}.pngが、どちらよりも先に使われます。"
-
 msgid "GameTDB has only one cover for this game."
 msgstr "GameTDBにあるこのゲームのカバーは1つだけです。"
-
-msgid "Downloads this game's box art from GameTDB now."
-msgstr "このゲームのカバーを今すぐGameTDBからダウンロードします。"
 
 msgid "Downloading the cover..."
 msgstr "カバーをダウンロード中..."
@@ -903,35 +807,17 @@ msgstr "標準"
 msgid "Quiet"
 msgstr "小さめ"
 
-msgid "How loud the menu's clicks are. Quiet softens the tick the pointer makes moving onto something."
-msgstr "メニューのクリック音の大きさです。小さめにすると、ポインターが何かに重なったときの音が控えめになります。"
-
 msgid "Quitting a game"
 msgstr "ゲームをやめるとき"
 
 msgid "Back to RiftWii"
 msgstr "RiftWiiに戻る"
 
-msgid "Quitting a game with the HOME Menu's Wii Menu button brings you back to RiftWii. It needs the RiftWii channel installed."
-msgstr "HOMEメニューの「Wiiメニュー」ボタンでゲームをやめるとRiftWiiに戻ります。RiftWiiチャンネルのインストールが必要です。"
-
-msgid "Quitting a game with the HOME Menu's Wii Menu button can bring you back to RiftWii once the RiftWii channel is installed (Settings)."
-msgstr "RiftWiiチャンネルをインストールすると(設定)、HOMEメニューの「Wiiメニュー」ボタンでゲームをやめたときRiftWiiに戻れます。"
-
-msgid "Quitting a game with the HOME Menu's Wii Menu button goes to the Wii Menu."
-msgstr "HOMEメニューの「Wiiメニュー」ボタンでゲームをやめるとWiiメニューに戻ります。"
-
 msgid "Menu music"
 msgstr "メニューの音楽"
 
 msgid "In-game screenshots"
 msgstr "ゲーム中のスクリーンショット"
-
-msgid "Experimental. In a game, hold 1 and press HOME (GameCube controller: hold L and R, press Down). Pictures go to sd:/riftwii/screenshots when RiftWii next starts. Some games and mods don't work with it."
-msgstr "試験的な機能です。ゲーム中に1を押したままHOME(ゲームキューブコントローラーはLとRを押したまま下)。画像は次の起動時にsd:/riftwii/screenshotsに保存されます。使えないゲームやMODもあります。"
-
-msgid "Music while the menu is open: music.ogg from sd:/riftwii, or the one in RiftWii's own folder."
-msgstr "メニューを開いている間の音楽です: sd:/riftwiiのmusic.ogg、なければRiftWiiのフォルダのものを流します。"
 
 msgid "Launch music"
 msgstr "起動中の音楽"
@@ -942,26 +828,11 @@ msgstr "流し続ける"
 msgid "Fade out"
 msgstr "フェードアウト"
 
-msgid "Keep playing: the menu's music plays on under the launch screen and fades out as the game starts. Fade out: it fades out when you start a game."
-msgstr "流し続ける: メニューの音楽は起動画面でも流れ続け、ゲームが始まるときにフェードアウトします。フェードアウト: ゲームを起動するときにフェードアウトします。"
-
-msgid "Banner music on game pages"
-msgstr "ゲームページでバナーの音楽"
-
-msgid "Plays a game's banner music when you open its page from Home, as the Channels view's banner screen does. Not in the Channels view, which plays it already."
-msgstr "ホームからゲームのページを開くと、チャンネル表示のバナー画面と同じようにバナーの音楽を流します。チャンネル表示ではすでに流れるので使いません。"
-
 msgid "The Channels view already plays a game's banner music on its banner screen."
 msgstr "チャンネル表示では、バナー画面でゲームのバナーの音楽がすでに流れます。"
 
 msgid "Disc art"
 msgstr "ディスクの画像"
-
-msgid "Shows the game's disc under its box on the game's page. The picture comes from GameTDB when downloads are on, and is kept in sd:/riftwii/discs."
-msgstr "ゲームのページで、ケースの下にディスクを表示します。画像はダウンロードがオンのときにGameTDBから取得し、sd:/riftwii/discsに保存します。"
-
-msgid "Music is on, but there is none to play: put a music.ogg in sd:/riftwii, or pick a theme with music."
-msgstr "音楽はオンですが、流す曲がありません。sd:/riftwiiにmusic.oggを置くか、音楽のあるテーマを選んでください。"
 
 msgid "On a Wii U the GameCube adapter may only work in game from the lower back USB port."
 msgstr "Wii Uでは、ゲーム中にゲームキューブアダプターが動くのは背面の下のUSBポートだけのことがあります。"
@@ -980,12 +851,6 @@ msgstr "自己責任でプレイしてください:"
 
 msgid "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded."
 msgstr "RiftWiiからのCTGP Revolutionはオフライン専用です。オンラインとLANのプレイはオフで、保存したゴーストはアップロードできません。"
-
-msgid "CTGP Revolution: offline only (see Start)."
-msgstr "CTGP Revolution：オフライン専用（「はじめる」を参照）。"
-
-msgid "CTGP Revolution: starts through its own channel app."
-msgstr "CTGP Revolution：専用のチャンネルアプリで起動します。"
 
 msgid "CTGP-R's channel (sd:/apps/ctgpr/boot.dol) is missing, so nothing was started. Put CTGP-R's apps/ctgpr folder on the SD card."
 msgstr "CTGP-Rのチャンネル（sd:/apps/ctgpr/boot.dol）がないため、何も起動しませんでした。CTGP-Rのapps/ctgprフォルダをSDカードに入れてください。"
@@ -1074,17 +939,11 @@ msgstr "RiftWii {1}をインストールしました。使うにはRiftWiiをも
 msgid "Update available"
 msgstr "更新があります"
 
-msgid "RiftWii {1} is out (this is {2}). Update now? It takes a minute."
-msgstr "RiftWii {1}が出ています (これは{2}です)。今すぐ更新しますか? 1分ほどかかります。"
-
 msgid "Not now"
 msgstr "今はしない"
 
 msgid "Are you sure?"
 msgstr "よろしいですか?"
-
-msgid "Are you sure you don't want to update? If you had an issue, it could have been fixed in the latest update!"
-msgstr "本当に更新しませんか? 何か問題があった場合、最新の更新で直っているかもしれません!"
 
 msgid "No release is out yet. This is RiftWii {1}."
 msgstr "まだリリースはありません。これはRiftWii {1}です。"
@@ -1146,9 +1005,6 @@ msgstr "インストーラーを開く"
 msgid "No thanks"
 msgstr "いいえ"
 
-msgid "RiftWii channel on the Wii Menu"
-msgstr "WiiメニューのRiftWiiチャンネル"
-
 msgid "Installed"
 msgstr "インストール済み"
 
@@ -1157,9 +1013,6 @@ msgstr "追加"
 
 msgid "Open the channel installer?"
 msgstr "チャンネルのインストーラーを開きますか?"
-
-msgid "RiftWii closes and the channel installer opens. It adds, updates or removes the RiftWii channel, then brings you back here."
-msgstr "RiftWiiを閉じてチャンネルのインストーラーを開きます。RiftWiiチャンネルの追加、更新、削除をして、ここに戻ってきます。"
 
 msgid "Open"
 msgstr "開く"
@@ -1173,14 +1026,8 @@ msgstr "ほか{1}件"
 msgid "No online play"
 msgstr "オンラインプレイなし"
 
-msgid "This game has no online play, so it needs no server."
-msgstr "このゲームにはオンラインプレイがないので、サーバーはいりません。"
-
 msgid "Left to the pack"
 msgstr "パックにおまかせ"
-
-msgid "With a pack on, the game keeps the pack's own online setup. Turn the packs off to choose here."
-msgstr "パックがオンのときは、パック独自のオンライン設定を使います。ここで選ぶにはパックをオフにしてください。"
 
 msgid "Nothing picked in this mod"
 msgstr "このMODは何も選ばれていません"
@@ -1196,9 +1043,6 @@ msgstr "インストーラーを開いています"
 
 msgid "RiftWii starts again when it is done."
 msgstr "終わるとRiftWiiがもう一度起動します。"
-
-msgid "A Wii Menu channel that starts RiftWii from the SD card. It holds no copy of RiftWii, so updates keep working. Opens the channel installer, to add, update or remove it."
-msgstr "SDカードのRiftWiiを起動するWiiメニューのチャンネルです。RiftWiiのコピーは入っていないので、更新はそのまま使えます。チャンネルのインストーラーを開いて、追加、更新、削除ができます。"
 
 msgid "Copy apps/riftwii_channel from the RiftWii zip to the SD card first"
 msgstr "先にRiftWiiのzipにあるapps/riftwii_channelをSDカードにコピーしてください"
@@ -1314,12 +1158,6 @@ msgstr "HOMEメニュー"
 msgid "Close"
 msgstr "とじる"
 
-msgid "Pick where to go: the Homebrew Channel, the Wii Menu, Priiloader, or power off."
-msgstr "行き先を選びます：Homebrew Channel、Wiiメニュー、Priiloader、または電源オフ。"
-
-msgid "Pick where to go: the Homebrew Channel, the Wii Menu, a restart of the console, or power off."
-msgstr "行き先を選びます：Homebrew Channel、Wiiメニュー、本体の再起動、または電源オフ。"
-
 msgid "Sending a report"
 msgstr "レポートを送信中"
 
@@ -1374,30 +1212,6 @@ msgstr "問題のレポートを送信"
 msgid "Send a problem report?"
 msgstr "問題のレポートを送信しますか？"
 
-msgid "Something went wrong? Sends what it takes to find out to a paste site, and shows a link to pass on."
-msgstr "問題が起きましたか？原因を調べるのに必要な情報を共有サイトに送り、共有用のリンクを表示します。"
-
-msgid "WARNING: this can freeze your Wii U"
-msgstr "警告：Wii Uがフリーズすることがあります"
-
-msgid "On a Wii U, the GameCube adapter in games can freeze the console at 97% while a game from the SD card or a USB drive starts. It works some times and freezes others, and RiftWii cannot tell beforehand. If it freezes, hold the power button to turn the console off. Automatic is safe: it leaves the adapter out of those games."
-msgstr "Wii Uでは、SDカードやUSBドライブのゲームを起動するとき、ゲーム中のゲームキューブ用アダプターが原因で97%で本体がフリーズすることがあります。動くときもフリーズするときもあり、RiftWiiには事前にわかりません。フリーズしたら電源ボタンを長押しして本体の電源を切ってください。「自動」なら安全です：それらのゲームではアダプターを使いません。"
-
-msgid "Turn it on anyway"
-msgstr "それでもオンにする"
-
-msgid "Some game launches WILL freeze and need the power button. Only turn this on to test the adapter, and send a problem report when it freezes. You can set it back to Automatic here at any time."
-msgstr "一部のゲームの起動は必ずフリーズし、電源ボタンが必要になります。アダプターを試すときだけオンにして、フリーズしたら問題のレポートを送ってください。ここでいつでも「自動」に戻せます。"
-
-msgid "Yes, turn it on"
-msgstr "はい、オンにする"
-
-msgid "Keep it as it is"
-msgstr "このままにする"
-
-msgid "WARNING: on this Wii U, games from the SD card or a USB drive can freeze at 97% with this on. Use Automatic unless you are testing the adapter."
-msgstr "警告：このWii Uでは、これがオンだとSDカードやUSBドライブのゲームが97%でフリーズすることがあります。アダプターを試すとき以外は「自動」にしてください。"
-
 msgid "Left as it was."
 msgstr "変更しませんでした。"
 
@@ -1407,17 +1221,11 @@ msgstr "テーマ"
 msgid "Default"
 msgstr "標準"
 
-msgid "The menu's colors and pictures. Themes are folders in sd:/riftwii/themes (docs/THEMES.md on GitHub)."
-msgstr "メニューの色と画像です。テーマはsd:/riftwii/themesのフォルダーです（GitHubのdocs/THEMES.md）。"
-
 msgid "No themes in sd:/riftwii/themes. The zip's themes folder has one to copy there."
 msgstr "sd:/riftwii/themesにテーマがありません。zipのthemesフォルダーにコピーできるテーマがあります。"
 
 msgid "Restart the menu?"
 msgstr "メニューを再起動しますか？"
-
-msgid "RiftWii's menu restarts to show {1}. Your games and settings stay as they are."
-msgstr "{1}を表示するためにRiftWiiのメニューを再起動します。ゲームと設定はそのままです。"
 
 msgid "Restart"
 msgstr "再起動"
@@ -1434,26 +1242,11 @@ msgstr "12時間"
 msgid "24-hour"
 msgstr "24時間"
 
-msgid "How Home's clock writes the time: 12-hour (with AM and PM) or 24-hour. Automatic writes it as the menu's language does."
-msgstr "ホームの時計の表示: 12時間（午前・午後つき）か24時間。自動ではメニューの言語に合わせます。"
-
 msgid "Menu font"
 msgstr "メニューのフォント"
 
 msgid "Add a picture:"
 msgstr "画像を追加:"
-
-msgid "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii."
-msgstr "メニューの文字のフォントです。RiftWii独自のものか、このWiiから読み込むWiiメニューのものを使います。"
-
-msgid "the Wii Menu's font"
-msgstr "Wiiメニューのフォント"
-
-msgid "RiftWii's font"
-msgstr "RiftWiiのフォント"
-
-msgid "Menu font: {1}"
-msgstr "メニューのフォント: {1}"
 
 msgid "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed."
 msgstr "前回、Wiiメニューのフォントを読み込んでいる間にRiftWiiが止まったため、RiftWiiのフォントを使います。直せるように、問題レポートを送ってください。"
@@ -1521,23 +1314,11 @@ msgstr "コードは{1}ありますが、{2}が用意する場所は{3}だけで
 msgid "Aspect ratio"
 msgstr "アスペクト比"
 
-msgid "Rumble"
-msgstr "振動"
-
 msgid "Wii Remote speaker"
 msgstr "Wiiリモコンのスピーカー"
 
 msgid "Region strings fix"
 msgstr "地域文字列の修正"
-
-msgid "Makes the game use 4:3 or widescreen 16:9 whatever the Wii's TV setting says. Not every game can be changed."
-msgstr "Wiiのテレビ設定に関係なく、ゲームを4:3かワイドの16:9にします。変更できないゲームもあります。"
-
-msgid "Off: the Wii Remotes never rumble in this game."
-msgstr "オフ: このゲームではWiiリモコンが振動しません。"
-
-msgid "Off: no sound from the Wii Remotes' speakers in this game."
-msgstr "オフ: このゲームではWiiリモコンのスピーカーから音が出ません。"
 
 msgid "Controllers act as"
 msgstr "コントローラーの役割"
@@ -1566,8 +1347,8 @@ msgstr "標準: 有効なパックが{1}を求めているので、ゲームキ�
 msgid "A code build doesn't use it."
 msgstr "コードビルドでは使われません。"
 
-msgid "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only."
-msgstr "標準: 有効なパックがWiiのコントローラーを求めない限り、ゲームキューブコントローラーは対応するゲームでのみ使えます。ほかの選択肢では、Wiiのコントローラーとして動きます。今のところ、ゲームキューブコントローラー専用です。"
+msgid "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game."
+msgstr "標準: ゲームキューブコントローラーは対応するゲームでのみ使えます。Wiiのコントローラーを選ぶと、このゲームではそのコントローラーとして遊べます。"
 
 msgid "Wii Remote + Nunchuk"
 msgstr "Wiiリモコン＋ヌンチャク"
@@ -1586,9 +1367,6 @@ msgstr "画面に向けたWiiリモコン"
 
 msgid "Each GameCube controller plays as a Wii Remote pointed at the screen (port 1 as Wii Remote 1 and so on): the control stick moves the pointer, X is 1, Y is 2, the C-stick tilts it, R shakes it."
 msgstr "各ゲームキューブコントローラーが画面に向けて持ったWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。コントロールスティックでポインターを動かし、Xが1、Yが2、Cスティックで傾け、Rで振ります。"
-
-msgid "For a game from another region (an import): the game sees its own region's country names where it looks for the console's."
-msgstr "ほかの地域のゲーム（輸入版）用: 本体の国名を探す場所で、ゲームは自分の地域の国名を見ます。"
 
 msgid "Don't show again"
 msgstr "今後表示しない"
@@ -1661,12 +1439,6 @@ msgstr "メモリーカード"
 
 msgid "Build and play"
 msgstr "作ってプレイ"
-
-msgid "Made from {1} on first start, once; every start after that is immediate."
-msgstr "最初の起動時に{1}から一度だけ作られます。次回からはすぐに始まります。"
-
-msgid "Saves go to this game's own memory card on the SD card: {1}."
-msgstr "セーブはSDカード上のこのゲーム専用のメモリーカードに保存されます: {1}。"
 
 msgid "Stop making {1}?"
 msgstr "{1}の作成を中止しますか?"
@@ -1803,9 +1575,6 @@ msgstr "セーブを追加"
 msgid "Add a save from the SD card"
 msgstr "SDカードからセーブを追加"
 
-msgid "Before a GameCube game starts, its memory card is copied to the SD card. The last five copies are kept, for Restore an older save on the game's Saves page."
-msgstr "ゲームキューブのゲームを起動する前に、そのメモリーカードをSDカードにコピーします。最新の5つのコピーが残り、ゲームのセーブのページの「前のセーブに戻す」で使えます。"
-
 msgid "Restore an older save"
 msgstr "前のセーブに戻す"
 
@@ -1869,12 +1638,6 @@ msgstr "セーブ{1}個"
 msgid "RiftWii keeps a copy each time you start the game."
 msgstr "ゲームを起動するたびに、RiftWiiがコピーを残します。"
 
-msgid "The memory card is full: this game can't save. Delete or copy saves on the Memory Card page to make room."
-msgstr "カードがいっぱいで、セーブできません。メモリーカードのページで空きを作ってください。"
-
-msgid "The card is full: this game can't save. Make room on the Memory Card page or use its own card."
-msgstr "カードがいっぱいで、セーブできません。空きを作るか、専用のカードにしてください。"
-
 msgid "Bring your Dolphin saves"
 msgstr "Dolphinのセーブを持ってくる"
 
@@ -1931,9 +1694,6 @@ msgstr "共有メモリーカード"
 
 msgid "The shared memory card is made the first time a game that uses it starts: {1}."
 msgstr "共有メモリーカードは、それを使うゲームを初めて起動したときに作られます: {1}"
-
-msgid "Saves go to the shared memory card on the SD card: {1}."
-msgstr "セーブはSDカード上の共有メモリーカードに保存されます: {1}"
 
 msgid "Memory card"
 msgstr "メモリーカード"
@@ -2031,17 +1791,8 @@ msgstr "RiftWiiは{1}を読めませんでした。"
 msgid "RiftWii could not write {1}."
 msgstr "RiftWiiは{1}を書き込めませんでした。"
 
-msgid "This game's own options: how its disc is read, and its controls."
-msgstr "このゲーム専用のオプション: ディスクの読み込み方と操作。"
-
 msgid "Not made yet"
 msgstr "まだ作られていません"
-
-msgid "Home lists the GameCube games only, from sd:/games and usb:/games."
-msgstr "ホームにはsd:/gamesとusb:/gamesのゲームキューブのゲームだけを表示します。"
-
-msgid "Home lists the GameCube games only, from usb:/games (the SD card is not searched)."
-msgstr "ホームにはusb:/gamesのゲームキューブのゲームだけを表示します(SDカードは探しません)。"
 
 msgid "A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive."
 msgstr "ゲームキューブのゲームは、SDカードかUSBドライブのgamesの中に専用のフォルダを作り、games/<ID>/game.isoとして入れます。"
@@ -2064,29 +1815,14 @@ msgstr "オン (480p)"
 msgid "Widescreen"
 msgstr "ワイド画面"
 
-msgid "Gives a sharper, steadier picture on a component cable, even in games with no 480p mode; some games ask first."
-msgstr "コンポーネントケーブルで、くっきり安定した映像にします。480pのないゲームも対象で、先に確認を求めるゲームもあります。"
-
-msgid "Fills a widescreen TV with the game world; menus and text stay stretched."
-msgstr "ゲームの世界をワイドテレビいっぱいに広げます。メニューと文字は横に伸びたままです。"
-
 msgid "16:9 isn't available for this game yet."
 msgstr "このゲームではまだ16:9を使えません。"
 
 msgid "Not for this game"
 msgstr "このゲームには使えません"
 
-msgid "The language this game plays in, leaving the Wii's own setting alone (most US and Japanese games have only one)."
-msgstr "このゲームを遊ぶ言語で、Wii本体の設定は変わりません (アメリカと日本のゲームの多くは1言語だけです)。"
-
 msgid "Controls"
 msgstr "操作"
-
-msgid "Fast suits almost every game; a few need the GameCube's own, slower speed (experimental, it can freeze some games)."
-msgstr "高速はほとんどのゲームに向いています。ゲームキューブ本来の遅い速さが必要なゲームも少しあります (試験的、一部のゲームが止まることがあります)。"
-
-msgid "Shows which Wii Remote, Nunchuk or Classic Controller buttons act as the GameCube controller's, and how to leave the game."
-msgstr "Wiiリモコン、ヌンチャク、クラシックコントローラのどのボタンがゲームキューブコントローラのボタンになるかと、ゲームのやめ方を表示します。"
 
 msgid "SD image made"
 msgstr "SDイメージを作成しました"
@@ -2154,9 +1890,6 @@ msgstr "はい"
 msgid "No"
 msgstr "いいえ"
 
-msgid "The Disc drive's tile on Home, for playing from a disc. A disc still plays from it when it is off: switch it back on here."
-msgstr "ホームのディスクドライブのタイルです。ディスクから遊ぶときに使います。オフのときにディスクで遊ぶには、ここでオンに戻してください。"
-
 msgid "The Wii Menu's font needs hardware access or a d2x cIOS, and neither worked this time, so RiftWii's font is used. Start RiftWii from an up to date Homebrew Channel or the RiftWii channel (version 9)."
 msgstr "Wiiメニューのフォントにはハードウェアへのアクセスかd2x cIOSが必要ですが、今回はどちらも使えなかったため、RiftWiiのフォントを使います。最新のHomebrew ChannelかRiftWiiチャンネル (バージョン9) からRiftWiiを起動してください。"
 
@@ -2174,9 +1907,6 @@ msgstr "cIOSを1つずつ確認しますか?"
 
 msgid "Checking the USB ports"
 msgstr "USBポートを確認しています"
-
-msgid "Counts the games you start from RiftWii, for Recently played, Home order and a game's page. Off: nothing more is counted, and the counts are not shown."
-msgstr "RiftWiiから起動したゲームを数えます。最近遊んだゲーム、ホームの並び順、ゲームのページに使います。オフ: これ以上数えず、回数も表示しません。"
 
 msgid "Downloaded: still {1} cheats, the list was already the latest."
 msgstr "ダウンロード完了: チートは{1}個のまま。リストは最新でした。"
@@ -2220,9 +1950,6 @@ msgstr "最初のページ"
 msgid "Last game"
 msgstr "最後のゲーム"
 
-msgid "Last game: Home opens on the page of the last game you played as soon as its drive has been read, unless you have already pressed a button or moved the stick. First page: Home opens on page 1."
-msgstr "最後のゲーム: そのゲームのドライブを読み込むとすぐ、ホームは最後に遊んだゲームのページで開きます。すでにボタンを押したりスティックを動かしたりした場合は動きません。最初のページ: ホームは1ページ目で開きます。"
-
 msgid "Its values"
 msgstr "値"
 
@@ -2234,15 +1961,6 @@ msgstr "最後に遊んだ順"
 
 msgid "Most played"
 msgstr "よく遊ぶ順"
-
-msgid "Off for testing: settings.txt has \"debug_off = returnto\", so games go back to the Wii Menu. Press A here to take that switch out."
-msgstr "テスト用にオフ: settings.txtに\"debug_off = returnto\"があるので、ゲームはWiiメニューに戻ります。ここでAを押すとその設定を外します。"
-
-msgid "Off: GameCube controllers don't rumble in games, in the adapter or the Wii's own ports."
-msgstr "オフ: ゲーム中、ゲームキューブコントローラは振動しません (アダプターでもWii本体のポートでも)。"
-
-msgid "Off: Wii Remotes don't rumble in any game. A game's own page also has Rumble, for that game only."
-msgstr "オフ: どのゲームでもWiiリモコンは振動しません。ゲームのページにも、そのゲームだけの振動の設定があります。"
 
 msgid "Play"
 msgstr "遊ぶ"
@@ -2267,9 +1985,6 @@ msgstr "このチートには値についての説明がありません。作者
 
 msgid "The menu restarts to show it when you leave Settings."
 msgstr "設定を出るとメニューが再起動して反映されます。"
-
-msgid "The order of the games on Home. Last played and Most played put the games you played from RiftWii first, the rest after them A to Z. Your order is yours: on Home, hold B and press A on a game to move it."
-msgstr "ホームのゲームの並び順です。最後に遊んだ順とよく遊ぶ順では、RiftWiiで遊んだゲームが先に、ほかはそのあとにA〜Z順で並びます。自分の並び順では、ホームでBを押したままゲームの上でAを押すと、ゲームを動かせます。"
 
 msgid "Your order"
 msgstr "自分の並び順"
@@ -2301,17 +2016,11 @@ msgstr "今表示されているフォントです。"
 msgid "This is the theme on screen now."
 msgstr "今表示されているテーマです。"
 
-msgid "This version's main changes. The release notes on GitHub have all of them."
-msgstr "このバージョンのおもな変更点です。すべての変更はGitHubのリリースノートにあります。"
-
 msgid "USB drive help"
 msgstr "USBドライブのヘルプ"
 
 msgid "Values of {1}: {2}. Press A to change them."
 msgstr "{1}の値: {2}。Aを押すと変更できます。"
-
-msgid "What a USB drive needs to work with RiftWii, step by step."
-msgstr "USBドライブをRiftWiiで使うのに必要なことを、順番に説明します。"
 
 msgid "What's new"
 msgstr "新しくなったこと"
@@ -2334,17 +2043,8 @@ msgstr "USBコントローラー: 動作中"
 msgid "USB input devices"
 msgstr "USB入力機器"
 
-msgid "USB pads use controller.ini mappings in the menu and games; wired Xbox 360 pads need none. Off also leaves keyboards, mice, tablets and the uDraw alone."
-msgstr "USBコントローラーはメニューとゲームでcontroller.iniを使います。有線のXbox 360コントローラーには不要です。オフではキーボード、マウス、タブレット、uDrawも使いません。"
-
 msgid "Wii Remote rumble"
 msgstr "Wiiリモコンの振動"
-
-msgid "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them."
-msgstr "settings.txtがテスト用にRiftWiiの一部をオフにしています (debug_off = {1})。RiftWiiの開発者に残すよう言われていなければ外してください。"
-
-msgid "{1} and the new font"
-msgstr "{1}と新しいフォント"
 
 msgid "{1}: {2} ({3} digits)"
 msgstr "{1}: {2} ({3}桁)"
@@ -2366,9 +2066,6 @@ msgstr "このcIOSではゲームを起動できません"
 
 msgid "The build has too many files to make an image of here (out of memory)."
 msgstr "ビルドのファイルが多すぎて、ここではイメージを作れません (メモリ不足)。"
-
-msgid "Disable clock on Home screen"
-msgstr "ホームの時計をオフにする"
 
 msgid "Turns off the clock on Home."
 msgstr "ホームの時計をオフにします。"
@@ -2436,15 +2133,6 @@ msgstr "リセット"
 msgid "Reset all settings?"
 msgstr "すべての設定をリセットしますか?"
 
-msgid "Every setting goes back to how RiftWii comes, and RiftWii restarts. Games' own pages, favourites, play history, mods and parental controls are kept."
-msgstr "すべての設定がRiftWiiの初期状態に戻り、RiftWiiが再起動します。各ゲームのページ、お気に入り、プレイ履歴、MOD、ペアレンタルコントロールはそのまま残ります。"
-
-msgid "Every setting back to how RiftWii comes. Games' own pages, favourites, play history, mods and parental controls are kept."
-msgstr "すべての設定をRiftWiiの初期状態に戻します。各ゲームのページ、お気に入り、プレイ履歴、MOD、ペアレンタルコントロールはそのまま残ります。"
-
-msgid "Settings reset to the defaults"
-msgstr "設定を初期状態に戻しました"
-
 msgid "Install WAD files"
 msgstr "WADファイルをインストール"
 
@@ -2478,14 +2166,8 @@ msgstr "インストールされなかったもの: {1}。理由はsd:/riftwii/s
 msgid "The emulated NAND folder can't be used: {1}"
 msgstr "エミュレートNANDのフォルダを使えません: {1}"
 
-msgid "Starts the game with the cheats and settings shown here."
-msgstr "ここに表示されているチートと設定でゲームを始めます。"
-
 msgid "Wii channels"
 msgstr "Wiiチャンネル"
-
-msgid "Which games Home lists: every drive's and the Wii's own, or one place's only. With a game on both drives, one copy is enough."
-msgstr "ホームに表示するゲーム：すべてのドライブとWii本体のもの、または1か所のものだけ。両方のドライブにあるゲームは1つで十分です。"
 
 msgid "This game's data was removed from the Wii, so it can't start."
 msgstr "このゲームのデータはWiiから削除されているため、起動できません。"
@@ -2498,12 +2180,6 @@ msgstr "約{1} KB"
 
 msgid "(a lot)"
 msgstr "(多め)"
-
-msgid "Taken from the game's own memory by what RiftWii adds to this launch: {1}."
-msgstr "今回の起動でRiftWiiが追加するものがゲーム自身のメモリから使う量：{1}。"
-
-msgid "That is a lot: if the game crashes or stays black only with RiftWii, turn off what it does not need (screenshots, the GameCube adapter, mods) and try again."
-msgstr "多めです。RiftWiiでのみゲームが止まったり画面が黒いままになる場合は、不要なもの（スクリーンショット、ゲームキューブアダプター、MOD）をオフにしてもう一度試してください。"
 
 msgid "RVZ and mods"
 msgstr "RVZとMOD"
@@ -2525,9 +2201,6 @@ msgstr "スクリーンショット"
 
 msgid "About this game"
 msgstr "このゲームについて"
-
-msgid "What GameTDB says about the game: when it came out, how many can play, the controllers it takes and its story."
-msgstr "GameTDBによるゲームの情報：発売日、遊べる人数、使えるコントローラー、ストーリー。"
 
 msgid "Wii Remote"
 msgstr "Wiiリモコン"
@@ -2691,12 +2364,6 @@ msgstr "ゲームの設定"
 msgid "Mods on: {1}"
 msgstr "オンのMOD：{1}"
 
-msgid "Starts the game with the mods and settings shown here."
-msgstr "ここに表示されているMODと設定でゲームを始めます。"
-
-msgid "This game's own picture, language, online server and the rest. The ones not changed follow Settings."
-msgstr "このゲームだけの画面、言語、オンラインサーバーなど。変えていないものは設定に従います。"
-
 msgid "{1} changed"
 msgstr "{1}個変更"
 
@@ -2732,9 +2399,6 @@ msgstr "最大{1}人"
 
 msgid "Pages at the sides"
 msgstr "左右のページ"
-
-msgid "Channels and Covers: the edges of the previous and the next page at the sides of the screen, as on the Wii Menu. Point at one and press A to turn to that page."
-msgstr "チャンネルとパッケージ: 前と次のページの端を、Wiiメニューのように画面の左右に表示します。そこを指してAを押すと、そのページに移ります。"
 
 msgid "Could not save the tiles to the SD card."
 msgstr "タイルをSDカードに保存できませんでした。"
@@ -2780,9 +2444,6 @@ msgstr "タイルの名前で項目を探します。"
 
 msgid "Use the tile's name to look for a match. Now: {1}"
 msgstr "タイルの名前で項目を探します。今: {1}"
-
-msgid "Choose an entry for this tile's cover and About page."
-msgstr "このタイルのカバーと詳細に使う項目を選びます。"
 
 msgid "Enter six letters or numbers."
 msgstr "英数字を6文字入力します。"
@@ -2862,12 +2523,6 @@ msgstr "なめらか (60 Hz)"
 msgid "As made (50 Hz)"
 msgstr "元のまま (50 Hz)"
 
-msgid "Smoother plays at 60 Hz in games that have a 60 Hz mode, on a TV that takes it; the others stay at 50 Hz."
-msgstr "60 Hzモードがあるゲームは、対応するテレビで60 Hzで遊べます。ほかのゲームは50 Hzのままです。"
-
-msgid "Default turns 480p on when the Wii is set to 480p and a component cable is seen; pick On (480p) if your TV takes it anyway."
-msgstr "標準では、Wiiが480pに設定されていてコンポーネントケーブルがつながっているときに480pになります。テレビが対応していれば、オン (480p) を選んでください。"
-
 msgid "There is not enough memory to copy this card. Nothing was copied."
 msgstr "このカードをコピーするメモリが足りません。何もコピーしていません。"
 
@@ -2934,9 +2589,6 @@ msgstr "コピーできませんでした。Wiiのカードは変更していま
 msgid "Nothing is written to the card. Copies go to the SD card."
 msgstr "カードには何も書き込みません。コピーはSDカードに保存します。"
 
-msgid "This game uses the real card in slot A. Its saves are not on the SD card."
-msgstr "このゲームはスロットAの実物カードを使います。セーブはSDカードにはありません。"
-
 msgid "Use this game's SD card"
 msgstr "このゲームのSDカードを使う"
 
@@ -2957,9 +2609,6 @@ msgstr "テーマを追加"
 
 msgid "Browse"
 msgstr "見る"
-
-msgid "Themes made by the community, from riftwii.com, each with a preview. They are put in sd:/riftwii/themes."
-msgstr "みんなが作ったテーマをriftwii.comから入手します。プレビュー付きで、sd:/riftwii/themesに保存されます。"
 
 msgid "The theme in use was deleted, so the menu goes back to the default look. It restarts when you leave Settings."
 msgstr "使っていたテーマを削除したので、メニューは標準の見た目に戻ります。設定を出ると再起動します。"
@@ -3090,12 +2739,6 @@ msgstr "Wiiメニューの音"
 msgid "Wii Menu music"
 msgstr "Wiiメニューの音楽"
 
-msgid "Read this Wii's own menu sounds into memory. A theme's sounds take priority."
-msgstr "Wiiメニューの音をこのWiiから読み込みます。テーマの音を先に使います。"
-
-msgid "Read this Wii's own menu music into memory. A theme's music takes priority. Menu music sets whether it plays."
-msgstr "Wiiメニューの音楽をこのWiiから読み込みます。テーマの音楽を先に使います。「メニューの音楽」で音楽を使うか設定します。"
-
 msgid "The SD card was taken out."
 msgstr "SDカードがはずれました。"
 
@@ -3113,12 +2756,6 @@ msgstr "WiiRDデバッガー"
 
 msgid "Pause at start"
 msgstr "開始時に止める"
-
-msgid "For developers. RiftWii's log also goes to a USB Gecko in memory card slot B as it is written, for a PC to read."
-msgstr "開発者向けです。RiftWiiのログを、書き込むと同時にメモリーカードスロットBのUSB Geckoにも送り、PCで読めるようにします。"
-
-msgid "For developers. Wii games start with the WiiRD debugger, for a PC on a USB Gecko in slot B or A (WiiRD, Gecko dotNET). Pause at start holds the game at its first frame until the PC lets it go."
-msgstr "開発者向けです。WiiのゲームをWiiRDデバッガー付きで起動し、スロットBかAのUSB GeckoにつないだPC (WiiRD、Gecko dotNET) から使えるようにします。開始時に止めるでは、PCが再開するまでゲームを最初のフレームで止めます。"
 
 msgid "Off from the next start of RiftWii."
 msgstr "次にRiftWiiを起動したときからオフになります。"
@@ -3161,9 +2798,6 @@ msgstr "メニューは英語です。RiftWiiのzipにあるapps/riftwii/korean.
 
 msgid "Copy a game disc"
 msgstr "ゲームディスクをコピー"
-
-msgid "Copies the Wii disc in the drive to the wbfs folder of a FAT32 USB drive or the SD card, with every partition of the disc, so the game plays without the disc. Needs a d2x cIOS."
-msgstr "ドライブのWiiディスクを、ディスクのすべてのパーティションごと、FAT32のUSBドライブかSDカードのwbfsフォルダにコピーし、ディスクなしで遊べるようにします。d2x cIOSが必要です。"
 
 msgid "Reading a whole disc needs a d2x cIOS, and this Wii has none. Install d2x (wii.hacks.guide/cios), then try again."
 msgstr "ディスク全体を読むにはd2x cIOSが必要ですが、このWiiにはありません。d2x (wii.hacks.guide/cios) をインストールしてから、もう一度お試しください。"
@@ -3246,9 +2880,6 @@ msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。
 msgid "Parental controls"
 msgstr "ペアレンタルコントロール"
 
-msgid "A PIN that locks or hides the games rated for players older than an age you pick."
-msgstr "選んだ年れいより上向けのゲームを、PINでロックするか、かくします。"
-
 msgid "Parental controls PIN"
 msgstr "ペアレンタルコントロールのPIN"
 
@@ -3273,20 +2904,11 @@ msgstr "ペアレンタルコントロールを変更するにはPINを入力し
 msgid "New PIN"
 msgstr "新しいPIN"
 
-msgid "Pick four digits a child won't guess. Only a scrambled form of them is kept on the SD card."
-msgstr "こどもに当てられない4けたの数字を選んでください。SDカードには読めない形だけを保存します。"
-
 msgid "Type the new PIN again"
 msgstr "新しいPINをもう一度入力"
 
-msgid "The same four digits, to be sure."
-msgstr "確認のため、同じ4けたを入力してください。"
-
 msgid "PIN not changed"
 msgstr "PINは変更されていません"
-
-msgid "The two PINs were not the same. Nothing was changed."
-msgstr "2つのPINが同じではありませんでした。何も変更していません。"
 
 msgid "Lock them"
 msgstr "ロックする"
@@ -3306,29 +2928,14 @@ msgstr "PIN"
 msgid "Set"
 msgstr "設定"
 
-msgid "Parental controls are on. Change the four-digit PIN they ask for."
-msgstr "ペアレンタルコントロールはオンです。必要な4けたのPINを変更します。"
-
-msgid "Parental controls are off. Set a four-digit PIN to turn them on."
-msgstr "ペアレンタルコントロールはオフです。4けたのPINを設定するとオンになります。"
-
 msgid "Games rated too old"
 msgstr "対象年れいが上のゲーム"
-
-msgid "Lock them: they stay on Home and ask for the PIN to start. Hide them: they are left off Home, and still ask for the PIN if started another way (a disc)."
-msgstr "ロックする: ホームに表示され、始めるときにPINが必要です。かくす: ホームに表示されず、ほかのやり方 (ディスク) で始めるときもPINが必要です。"
 
 msgid "Highest age allowed"
 msgstr "遊べるいちばん上の年れい"
 
-msgid "Games rated for players older than this need the PIN. The rating is GameTDB's, as the game's About page shows it."
-msgstr "この年れいより上向けのゲームにはPINが必要です。対象年れいはGameTDBのもので、ゲームの情報ページと同じです。"
-
 msgid "Games with no rating"
 msgstr "対象年れいがないゲーム"
-
-msgid "Ratings come from GameTDB's database ({1} in {2} > {3}), read for a game when it starts or its About page opens. Treat as too old locks or hides the others too."
-msgstr "対象年れいはGameTDBのデータベース ({2} > {3}の「{1}」) からわかり、ゲームを始めるときか、そのゲームの「情報」を開いたときに読み込まれます。「対象外として扱う」にすると、それ以外のゲームもロックされるか、かくされます。"
 
 msgid "Turn off parental controls"
 msgstr "ペアレンタルコントロールをオフにする"
@@ -3336,14 +2943,8 @@ msgstr "ペアレンタルコントロールをオフにする"
 msgid "Turn off"
 msgstr "オフにする"
 
-msgid "Removes the PIN, and with it every lock. Deleting the parental_pin line in sd:/riftwii/settings.txt does the same."
-msgstr "PINと、すべてのロックを解除します。sd:/riftwii/settings.txt のparental_pinの行を消しても同じです。"
-
 msgid "Parental controls are on"
 msgstr "ペアレンタルコントロールがオンになりました"
-
-msgid "Games rated above the age you pick ask for this PIN. To turn the controls off without it, delete the parental_pin line in sd:/riftwii/settings.txt."
-msgstr "選んだ年れいより上向けのゲームは、このPINが必要です。PINなしでオフにするには、sd:/riftwii/settings.txt のparental_pinの行を消してください。"
 
 msgid "Turn off parental controls?"
 msgstr "ペアレンタルコントロールをオフにしますか？"
@@ -3365,15 +2966,6 @@ msgstr "かくす"
 
 msgid "HOME Menu buttons"
 msgstr "HOMEメニューのボタン"
-
-msgid "The HOME Menu's Homebrew Channel and Priiloader (or Restart) buttons, where a press can delete apps or change the Wii. Ask for the PIN, or hide them and keep only Wii Menu and Power off."
-msgstr "HOMEメニューのHomebrew ChannelとPriiloader (または再起動) のボタンです。そこではボタンひとつでアプリを消したり、Wiiの設定を変えたりできます。PINをきくか、かくしてWiiメニューと電源オフだけにします。"
-
-msgid "Ask for the PIN before Settings opens from Home. This page always asks."
-msgstr "ホームから設定を開く前にPINをききます。このページはいつもききます。"
-
-msgid "Pick where to go: the Wii Menu, or power off."
-msgstr "行き先を選びます：Wiiメニュー、または電源オフ。"
 
 msgid "Type the PIN to leave for the Homebrew Channel."
 msgstr "Homebrew Channelに行くにはPINを入力してください。"
@@ -3425,9 +3017,6 @@ msgstr "RiftWiiの簡単な案内です。"
 
 msgid "A white box behind channel banners."
 msgstr "チャンネルのバナーの後ろに白い枠を表示します。"
-
-msgid "After a restart"
-msgstr "再起動後"
 
 msgid "Blinks the disc slot while a game loads."
 msgstr "ゲームの読み込み中にディスクスロットを点滅させます。"
@@ -3483,9 +3072,6 @@ msgstr "すり減ったスティックやトリガーを直します。"
 msgid "GameCube controllers through a USB adapter."
 msgstr "USBアダプター経由のゲームキューブコントローラーです。"
 
-msgid "Homebrew apps, checked by the RiftWii team."
-msgstr "RiftWiiチームが確認した自作アプリです。"
-
 msgid "How games look on Home."
 msgstr "ホームでのゲームの見た目です。"
 
@@ -3522,17 +3108,11 @@ msgstr "Wii本体のチャンネルもホームに並べます。"
 msgid "Lock games by age rating with a PIN."
 msgstr "年齢区分ごとにゲームを暗証番号でロックします。"
 
-msgid "Looks for a newer RiftWii."
-msgstr "新しいRiftWiiを探します。"
-
 msgid "Makes games use 4:3 or widescreen."
 msgstr "ゲームを4:3かワイドで表示させます。"
 
 msgid "More folders to look for games in."
 msgstr "ゲームを探す追加のフォルダーです。"
-
-msgid "Next game"
-msgstr "次のゲームから"
 
 msgid "No d2x cIOS was found."
 msgstr "d2x cIOSが見つかりませんでした。"
@@ -3570,9 +3150,6 @@ msgstr "RiftWiiのログをUSB Geckoに送ります。"
 msgid "Sends a report to help fix a problem."
 msgstr "問題を直すための報告を送ります。"
 
-msgid "Settings for experienced players."
-msgstr "上級者向けの設定です。"
-
 msgid "Show advanced settings"
 msgstr "詳細設定を表示"
 
@@ -3587,9 +3164,6 @@ msgstr "ゲームのページにディスクを表示します。"
 
 msgid "Shows the games you hid from Home."
 msgstr "ホームから隠したゲームを表示します。"
-
-msgid "Shows the settings most players never need: system software (cIOS), the copy of the Wii's memory, debugging and network packs. Settings' search always finds them."
-msgstr "ほとんどの人が使わない設定を表示します：システムソフト（cIOS）、Wiiのメモリーのコピー、デバッグ、ネットワークパック。設定の検索ではいつでも見つかります。"
 
 msgid "Shows your RiiTag."
 msgstr "あなたのRiiTagを表示します。"
@@ -3699,86 +3273,38 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "The TV signal this game uses."
-msgstr "このゲームが使うテレビ信号です。"
+msgid "Settings in sections"
+msgstr "設定をセクションごとに表示"
 
-msgid "A picture for a game from another region."
-msgstr "ほかの地域のゲームの画面を映します。"
+msgid "CTGP-R updates install from RiftWii"
+msgstr "CTGP-Rの更新をRiftWiiでインストール"
 
-msgid "Makes this game use 4:3 or widescreen."
-msgstr "このゲームを4:3かワイドにします。"
+msgid "Play time on each game's page"
+msgstr "各ゲームのページにプレイ時間"
 
-msgid "Lets the Wii Remotes rumble in this game."
-msgstr "このゲームでWiiリモコンを振動させます。"
+msgid "Faster game lists and RVZ games"
+msgstr "ゲーム一覧とRVZのゲームが速く"
 
-msgid "Sound from the Wii Remotes' speakers."
-msgstr "Wiiリモコンのスピーカーの音です。"
+msgid "Download all 3D covers at once"
+msgstr "3Dパッケージをまとめてダウンロード"
 
-msgid "GameCube controllers as a Wii controller in this game."
-msgstr "このゲームでゲームキューブコントローラーをWiiのコントローラーとして使います。"
+msgid "Sonic Adventure 2 Battle plays"
+msgstr "Sonic Adventure 2 Battleが遊べる"
 
-msgid "Country names for a game from another region."
-msgstr "ほかの地域のゲームの国名です。"
+msgid "RVZ note before a game starts"
+msgstr "ゲーム開始前のRVZの注意"
 
-msgid "The language this game is told to use."
-msgstr "このゲームに伝える言語です。"
+msgid "Show again"
+msgstr "再び表示する"
 
-msgid "The system software this game runs under."
-msgstr "このゲームを動かすシステムソフトです。"
+msgid "Don't show again turned off the RVZ note before a game starts."
+msgstr "「今後表示しない」で、ゲーム開始前のRVZの注意を非表示にしました。"
 
-msgid "Which copy of the Wii's memory starts it."
-msgstr "どのWii本体メモリーから起動するかです。"
+msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
+msgstr "RVZゲームの開始前に出る「RVZは実験的」の注意を非表示にしています。「再び表示する」で元に戻ります。特定のゲームに関する警告は表示されたままです。"
 
-msgid "Downloads this game's box art now."
-msgstr "このゲームのパッケージ画像を今ダウンロードします。"
-
-msgid "Some games have a second GameTDB cover."
-msgstr "GameTDBに2つ目のパッケージがあるゲームもあります。"
-
-msgid "Pick any of GameTDB's covers."
-msgstr "GameTDBのパッケージから選べます。"
-
-msgid "Where this tile's cover and About page come from."
-msgstr "このタイルのパッケージと情報ページの元です。"
-
-msgid "How fast the game's disc is read."
-msgstr "ゲームのディスクを読む速さです。"
-
-msgid "Which memory card this game uses."
-msgstr "このゲームが使うメモリーカードです。"
-
-msgid "480p, 240p or the game's own picture."
-msgstr "480p、240p、またはゲーム本来の画面です。"
-
-msgid "Fills a widescreen TV with the game world."
-msgstr "ワイドテレビいっぱいにゲームの世界を映します。"
-
-msgid "60 Hz plays smoother on a TV that takes it."
-msgstr "対応テレビなら60 Hzでなめらかに動きます。"
-
-msgid "Makes a quiet game louder."
-msgstr "音の小さいゲームを大きくします。"
-
-msgid "The language this game plays in."
-msgstr "このゲームを遊ぶ言語です。"
-
-msgid "Which buttons act as the GameCube controller's."
-msgstr "ゲームキューブコントローラーの代わりになるボタンです。"
-
-msgid "What RiftWii's extras take from the game."
-msgstr "RiftWiiの追加機能がゲームから使う分です。"
-
-msgid "Puts this game's options back to Settings."
-msgstr "このゲームのオプションを設定の内容に戻します。"
-
-msgid "Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown."
-msgstr "ほとんどの人が使わないオプションを表示します: cIOS、地域の修正、読み込み速度。変更したものは常に表示されます。"
-
-msgid "GameCube controllers play Wii games"
-msgstr "ゲームキューブコントローラでWiiのゲームを遊べる"
-
-msgid "Options > Controllers act as"
-msgstr "オプション > コントローラーの役割"
+msgid "The RVZ note comes before RVZ games again."
+msgstr "RVZゲームの前にRVZの注意が再び表示されます。"
 
 msgid "Channel background"
 msgstr "チャンネルの背景"
@@ -3788,9 +3314,6 @@ msgstr "白"
 
 msgid "Transparent"
 msgstr "透明"
-
-msgid "White will add a box behind channel banners shown in the menu to prevent the banners from becoming transparent."
-msgstr "白は、メニューに表示するチャンネルのバナーの後ろに箱を置き、バナーが透けないようにします。"
 
 msgid "Show non-game channels"
 msgstr "ゲーム以外のチャンネルを表示"
@@ -3813,9 +3336,6 @@ msgstr "実NAND"
 msgid "Emulated NAND"
 msgstr "エミュレートNAND"
 
-msgid "Automatic uses RiftWii's loader. On the Wii starts like the Wii Menu, without Game IOS, cheats or loader extras."
-msgstr "自動はRiftWiiのローダーを使います。「Wii本体」はWiiメニューと同じように起動し、ゲームIOS、チート、追加機能は使いません。"
-
 msgid "Game IOS"
 msgstr "ゲームのIOS"
 
@@ -3827,9 +3347,6 @@ msgstr "エミュレートNAND (ここにはありません)"
 
 msgid "Real NAND (not here)"
 msgstr "実NAND (ここにはありません)"
-
-msgid "Show all channels even if they aren't detected as a game."
-msgstr "ゲームとして検出されないチャンネルもすべて表示します。"
 
 msgid "The Wii has no copy of this game that can start. Pick the emulated NAND, or install the game there."
 msgstr "Wii本体には起動できるこのゲームのコピーがありません。エミュレートNANDを選ぶか、そこにゲームをインストールしてください。"
@@ -3909,17 +3426,11 @@ msgstr "アプリを終了すると、「ゲームをやめるとき」がWiiメ
 msgid "1: all apps"
 msgstr "1: すべてのアプリ"
 
-msgid "Network Test"
-msgstr "ネットワークテスト"
-
 msgid "Testing the network..."
 msgstr "ネットワークをテストしています..."
 
 msgid "Offline"
 msgstr "オフライン"
-
-msgid "Checks if network is online."
-msgstr "ネットワークがオンラインか確認します。"
 
 msgid "The network could not start. Check the Wii's Internet settings."
 msgstr "ネットワークを開始できません。Wiiのインターネット設定を確認してください。"
@@ -3965,9 +3476,6 @@ msgstr "すべて持ってくる"
 
 msgid "Bring your Nintendont saves"
 msgstr "Nintendontのセーブを持ってくる"
-
-msgid "Copy saves from Nintendont's memory cards (in sd:/saves or usb:/saves) to RiftWii's. Nintendont's files are not changed."
-msgstr "Nintendontのメモリーカード(sd:/savesまたはusb:/saves)にあるセーブをRiftWiiのカードにコピーします。Nintendontのファイルは変更しません。"
 
 msgid "No saves from Nintendont"
 msgstr "Nintendontのセーブがありません"
@@ -4047,15 +3555,6 @@ msgstr "タグをダウンロードできませんでした: {1}。Aでもう一
 msgid "Your tag from riitag.t0g3pii.de, for the Discord ID riitag_id in sd:/riftwii/settings.txt. It shows the game you last played when riitag_key is set too."
 msgstr "riitag.t0g3pii.deのタグです (sd:/riftwii/settings.txtのriitag_idのDiscord ID)。riitag_keyも設定すると、最後に遊んだゲームが表示されます。"
 
-msgid "Shows your RiiTag. Put riitag_id = <your Discord ID> in sd:/riftwii/settings.txt first (Discord: Settings > Advanced > Developer Mode, then Copy User ID)."
-msgstr "RiiTagを表示します。先にsd:/riftwii/settings.txtにriitag_id = <DiscordのID> を書いてください (Discord: 設定 > 詳細設定 > 開発者モード、そしてユーザーIDをコピー)。"
-
-msgid "Shows your RiiTag, downloaded from riitag.t0g3pii.de."
-msgstr "riitag.t0g3pii.deからダウンロードしたRiiTagを表示します。"
-
-msgid "The game's box. Press A to see it up close, then Down for its back."
-msgstr "ゲームのパッケージです。Aで大きく表示し、下で裏面を見られます。"
-
 msgid "There is no box art for this game yet."
 msgstr "このゲームのパッケージ画像はまだありません。"
 
@@ -4068,9 +3567,6 @@ msgstr "表面"
 msgid "Spin"
 msgstr "回す"
 
-msgid "The game's disc. Press A to spin it."
-msgstr "ゲームのディスクです。Aで回せます。"
-
 msgid "Music file"
 msgstr "音楽ファイル"
 
@@ -4079,15 +3575,6 @@ msgstr "RiftWiiのもの"
 
 msgid "{1} (shuffled)"
 msgstr "{1} (シャッフル)"
-
-msgid "Your music is on the USB drive. It starts once RiftWii has read the drive."
-msgstr "音楽はUSBドライブにあります。RiftWiiがドライブを読み終えると始まります。"
-
-msgid "Nothing in {1} could be played, so RiftWii's own music plays. Press A to pick something else."
-msgstr "{1} の中に流せる曲がないため、RiftWiiの音楽を流します。Aでほかのものを選びます。"
-
-msgid "Your own menu music: a song, a playlist or a whole folder shuffled, from the SD card or the USB drive. Press A to pick it."
-msgstr "自分のメニュー音楽: SDカードかUSBドライブの曲、プレイリスト、またはフォルダ全体をシャッフルで。Aで選びます。"
 
 msgid "Menu music is off. Turn it on first."
 msgstr "メニューの音楽がオフです。先にオンにしてください。"
@@ -4134,17 +3621,11 @@ msgstr "エミュレータのゲームのカバー"
 msgid "SteamGridDB covers"
 msgstr "SteamGridDBのカバー"
 
-msgid "On (key found)"
-msgstr "オン（キーあり）"
-
-msgid "Off (key found)"
-msgstr "オフ（キーあり）"
+msgid "Key found"
+msgstr "キーあり"
 
 msgid "No API key"
 msgstr "APIキーなし"
-
-msgid "Downloads emulator covers from libretro. Off uses your own PNG covers only."
-msgstr "libretroからカバーをダウンロード。オフでは自分のPNGカバーのみ使います。"
 
 msgid "Emulator covers: libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers."
 msgstr "エミュレータのカバー：libretro-thumbnailsの参加者、MobyGames、Fandom。予備のカバー：SteamGridDBの参加者。元の画像はゲームの開発者と発売元のものです。"
@@ -4166,12 +3647,6 @@ msgstr "{1}に見つからないもの:"
 
 msgid "USB: {1} partition(s) could not be opened. See Drives."
 msgstr "USB: {1}個のパーティションを開けませんでした。ドライブを確認してください。"
-
-msgid "USB scan details"
-msgstr "USBの読み込み結果"
-
-msgid "Some partitions of the USB drive could not be opened. Games on the other partitions are still shown. Opens the list, with each partition's problem and what to do."
-msgstr "USBドライブの一部のパーティションを開けませんでした。ほかのパーティションのゲームは表示されています。各パーティションの問題と、どうすればよいかの一覧を開きます。"
 
 msgid "{1} MiB"
 msgstr "{1} MiB"
@@ -4323,15 +3798,6 @@ msgstr "使用中"
 msgid "Use default options for this game"
 msgstr "このゲームは設定に合わせる"
 
-msgid "Use default options for this game?"
-msgstr "このゲームは設定に合わせる？"
-
-msgid "This game's picture, language, controller and launch choices go back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay as they are."
-msgstr "このゲームの画面・言語・コントローラー・起動の選び方は設定に戻る。セーブ・ゲームキューブのメモリーカード設定・セーブの場所（NAND）・チート・MOD・お気に入りはそのまま。"
-
-msgid "Puts this game's picture, language, controller and launch choices back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay."
-msgstr "このゲームの画面・言語・コントローラー・起動の選び方を設定に戻す。セーブ・ゲームキューブのメモリーカード設定・セーブの場所（NAND）・チート・MOD・お気に入りはそのまま。"
-
 msgid "Needed: {1}"
 msgstr "必要: {1}"
 
@@ -4428,14 +3894,8 @@ msgstr "ダウンロードがオフです。先に設定 > オンライン > ダ
 msgid "They come from GameTDB's database of Wii games. Turn on Settings > Online > Downloads to get it."
 msgstr "GameTDBのWiiゲームのデータベースから取得します。設定 > オンライン > ダウンロードをオンにしてください。"
 
-msgid "Allows downloads of game names, covers, cheats, game details, themes and updates. Files already on the card still work when this is off."
-msgstr "ゲーム名、カバー、チート、ゲームの詳細、テーマ、アップデートをダウンロードできます。オフでもカードにあるファイルは使えます。"
-
 msgid "No emulators found. Put an emulator with its RiftWii add-on file in its app folder, or add WiiFlow plugin files. Then use Settings > Drives > Look for games again. See Emulators in the guide on GitHub."
 msgstr "エミュレータがありません。アプリのフォルダにエミュレータとRiftWiiのアドオンファイルを置くか、WiiFlowのプラグインファイルを追加してください。その後、設定 > ドライブ > ゲームをもう一度探すを選びます。GitHubのガイドのエミュレータの説明も見てください。"
-
-msgid "Changes the defaults for installed emulators. Find their games on Home > Show > Emulators."
-msgstr "インストール済みのエミュレータの標準設定を変えます。ゲームはホーム > 表示 > エミュレータにあります。"
 
 msgid "Left to the mod"
 msgstr "MODに任せる"
@@ -4464,14 +3924,8 @@ msgstr "ゲームがまだありません。SDカードは検索しません（�
 msgid "No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again."
 msgstr "ゲームがまだありません。ゲーム（WBFS、ISO、RVZ）をSDカードかUSBドライブの一番上のwbfsかgamesフォルダに置き、設定 > ドライブ > ゲームをもう一度探すを選びます。"
 
-msgid "Looks for a PC running a RiiFS server when the games are read. Use Settings > Drives > Look for games again to look now."
-msgstr "ゲームを読むときにRiiFSサーバーを動かしているPCを探します。今探すには設定 > ドライブ > ゲームをもう一度探すを選びます。"
-
 msgid "Settings has the video, language, online and update options. For more help, see the guide on RiftWii's GitHub page or join the Discord. Settings > Help > Tutorial shows this tour again."
 msgstr "設定には、映像、言語、オンライン、アップデートの設定があります。くわしくはRiftWiiのGitHubページのガイドか、Discordを見てください。設定 > ヘルプ > チュートリアル でこのガイドをもう一度見られます。"
-
-msgid "RiftWii {1} is out. Settings > Online > Check for a new version installs it."
-msgstr "RiftWii {1}が出ています。設定 > オンライン > 新しいバージョンを確認 でインストールできます。"
 
 msgid "You can bring it back any time in Settings > Home > Disc Channel."
 msgstr "設定 > ホーム > ディスクドライブチャンネル でいつでも戻せます。"
@@ -4515,9 +3969,6 @@ msgstr "Nintendontのカード"
 msgid "Dolphin's card"
 msgstr "Dolphinのカード"
 
-msgid "Saves are written to {1}. A backup is kept before the game starts."
-msgstr "セーブ先は{1}です。ゲームを起動する前にバックアップします。"
-
 msgid "The selected memory card is missing. Choose another card on the game's page."
 msgstr "選んだメモリーカードがありません。ゲームのページで別のカードを選んでください。"
 
@@ -4548,8 +3999,11 @@ msgstr "このリンクから、このゲームの動作状況を報告できま
 msgid "Report"
 msgstr "報告"
 
-msgid "{1}: {2}"
-msgstr "{1}：{2}"
+msgid "Restart now to apply these settings: {1}. Later keeps your changes for the next start."
+msgstr "次の設定を今すぐ使うには再起動してください：{1}。「あとで」を選ぶと、次回の起動時に適用されます。"
+
+msgid "Settings changed: {1}"
+msgstr "変更した設定：{1}"
 
 msgid "Wii saves"
 msgstr "Wiiのセーブ"
@@ -4566,15 +4020,6 @@ msgstr "セーブ、設定、Mii"
 msgid "Settings > Games > Wii saves decides."
 msgstr "設定 > ゲーム > Wiiのセーブで決まります。"
 
-msgid "Where every game saves unless its own page picks another place. Emulated NAND shares saves with USB Loader GX."
-msgstr "ゲームのページで別の場所を選ばない限り、すべてのゲームのセーブ先です。エミュレートNANDはUSB Loader GXとセーブを共有します。"
-
-msgid "The emulated NAND's folder: the one USB Loader GX's settings name, or nands/01 on the SD card or the USB drive."
-msgstr "エミュレートNANDのフォルダです。USB Loader GXの設定にあるもの、またはSDカードかUSBドライブのnands/01です。"
-
-msgid "With settings and Miis, games also use the emulated NAND's Wii settings and Miis. The folder needs a whole NAND for that."
-msgstr "設定とMiiも選ぶと、ゲームはエミュレートNANDのWii本体設定とMiiも使います。そのためにはフォルダに完全なNANDが必要です。"
-
 msgid "Launch screen"
 msgstr "起動画面"
 
@@ -4586,9 +4031,6 @@ msgstr "ログ"
 
 msgid "Press any button to see what RiftWii is doing."
 msgstr "ボタンを押すとRiftWiiの処理内容を表示します。"
-
-msgid "Game's box: the game's box while it starts; press any button to see what RiftWii is doing. Log: every step, line by line. A launch that fails always shows the log."
-msgstr "ゲームのパッケージ：起動中はゲームのパッケージを表示します。ボタンを押すとRiftWiiの処理内容を表示します。ログ：すべての手順を1行ずつ表示します。起動に失敗したときは、必ずログを表示します。"
 
 msgid "Manage game"
 msgstr "ゲームの管理"
@@ -4608,59 +4050,26 @@ msgstr "元の名前に戻す"
 msgid "Delete this game"
 msgstr "このゲームを削除"
 
-msgid "Delete its saves too"
-msgstr "セーブデータも削除"
-
 msgid "Show hidden games"
 msgstr "非表示のゲームを表示"
-
-msgid "Hidden games stay on the drive. Settings > Home > Show hidden games lets you find and unhide them."
-msgstr "非表示のゲームもドライブに残ります。設定 > ホーム > 非表示のゲームを表示で、もう一度表示できます。"
-
-msgid "Remove this game's image, covers and cheats. Saves are kept unless you choose to delete them too."
-msgstr "ゲームのイメージ、カバー、チートを削除します。セーブデータは、削除を選ばない限り残ります。"
-
-msgid "Only RiftWii's separate saves. Shared and named cards, pack saves and the Wii's own saves are kept."
-msgstr "RiftWiiの個別セーブのみです。共有カードと名前付きカード、パックのセーブ、Wii本体のセーブは残ります。"
-
-msgid "Its image files, covers and cheats will be deleted. This cannot be undone."
-msgstr "イメージファイル、カバー、チートを削除します。元には戻せません。"
 
 msgid "The game could not be deleted. See session.log for the reason."
 msgstr "ゲームを削除できませんでした。理由はsession.logを確認してください。"
 
-msgid "Show games you hid from Home. Open Manage game to unhide one. Parental controls still apply."
-msgstr "ホームで非表示にしたゲームを表示します。ゲームの管理で表示に戻せます。保護者の設定は有効です。"
-
 msgid "Hide or rename this game, manage its files, or read about it."
 msgstr "ゲームを非表示にしたり、名前を変えたり、ファイルの管理や情報の表示ができます。"
-
-msgid "Change the name shown for this game. The files on the drive keep their names."
-msgstr "このゲームの表示名を変更します。ドライブのファイル名は変わりません。"
 
 msgid "Use the game's original name again."
 msgstr "ゲームの元の名前を使います。"
 
-msgid "Remove this game's image, covers and cheats. USB deletion needs FAT32; NTFS is read-only."
-msgstr "ゲームのイメージ、カバー、チートを削除します。USBの削除にはFAT32が必要です。NTFSは読み取り専用です。"
-
 msgid "Kept"
 msgstr "残します"
-
-msgid "Saves are kept because another copy of this game remains."
-msgstr "同じゲームがほかにもあるため、セーブデータは残ります。"
 
 msgid "Could not delete {1}. Some files may already be gone. See session.log for details."
 msgstr "{1}を削除できませんでした。一部のファイルは削除済みの可能性があります。詳しくはsession.logを確認してください。"
 
-msgid "Start the last game right away"
-msgstr "前回のゲームを自動で起動"
-
 msgid "Starting in {1} seconds. Press any button to cancel."
 msgstr "{1}秒後に起動します。中止するにはボタンを押してください。"
-
-msgid "Starts your last game after a five-second countdown. Any button cancels it. Hold B at start-up to skip it. Never starts the disc drive."
-msgstr "5秒後に前回のゲームを起動します。ボタンを押すと中止します。起動時にBを押し続けると自動起動しません。ディスクドライブは起動しません。"
 
 msgid "Use this game's card, a shared card, Nintendont's card, Dolphin's card, or a real card in slot A (Wii only)."
 msgstr "ゲーム専用、共通、Nintendont、Dolphinのカード、またはスロットAの実物のカード（Wiiのみ）を使います。"
@@ -4679,9 +4088,6 @@ msgstr "このゲームの設定を保存できませんでした。SDカード�
 
 msgid "Play anyway?"
 msgstr "それでもプレイしますか？"
-
-msgid "Homebrew apps from a list the RiftWii team checks, installed to sd:/apps. RiftWii hosts none of them: each comes from its maker's own release."
-msgstr "RiftWiiチームが確認したリストのHomebrewアプリを、sd:/appsにインストールします。RiftWiiはアプリを置いていません。どれも作者が公開したものです。"
 
 msgid "Search apps"
 msgstr "アプリを検索"
@@ -4730,9 +4136,6 @@ msgstr "SDカードにあり"
 
 msgid "You have RiftWii {1}."
 msgstr "RiftWii {1}を使用中です。"
-
-msgid "Check for updates"
-msgstr "更新を確認"
 
 msgid "Get it on a PC"
 msgstr "パソコンで入手"
@@ -4968,17 +4371,11 @@ msgstr "Rift Storeを開けませんでした: {1}"
 msgid "Disc slot light"
 msgstr "ディスクスロットの光"
 
-msgid "Blinks gently while a game loads or a disc is copied. Turns off when finished or if something goes wrong."
-msgstr "ゲームの読み込み中やディスクのコピー中にゆっくり点滅します。完了時やエラー時には消えます。"
-
 msgid "Real card in slot B"
 msgstr "スロットBの実物カード"
 
 msgid "GameCube memory card"
 msgstr "ゲームキューブのメモリーカード"
-
-msgid "The memory card of every GameCube game whose own Memory card option is Default. A game's own choice wins."
-msgstr "メモリーカードの設定が「標準」のゲームキューブのゲームが使うメモリーカードです。ゲームごとの設定が優先されます。"
 
 msgid "The memory card in slot B could not be read. Put it back in, or choose another card on the game's page."
 msgstr "スロットBのメモリーカードを読めませんでした。差し直すか、ゲームのページで別のカードを選んでください。"
@@ -4992,17 +4389,8 @@ msgstr "大きく (+3 dB)"
 msgid "Loudest (+6 dB)"
 msgstr "もっと大きく (+6 dB)"
 
-msgid "Makes all of a quiet game's sound louder. At +6 dB the loudest sounds may flatten."
-msgstr "音が小さいゲームの音をすべて大きくします。+6 dBでは、いちばん大きな音がつぶれることがあります。"
-
 msgid "Real card in slot B, as slot A"
 msgstr "スロットBの実物カードをスロットAとして"
-
-msgid "This game uses the real card in slot B as its slot A. Its saves are not on the SD card."
-msgstr "このゲームはスロットBの実物カードをスロットAとして使います。セーブはSDカードにはありません。"
-
-msgid "For a game that only looks in slot A: the real card in slot B is its slot A, and slot B looks empty to it (original Wii only)."
-msgstr "スロットAしか見ないゲーム用です。スロットBの実物カードがスロットAになり、スロットBは空に見えます (初代Wiiのみ)。"
 
 msgid "Slot A has no readable memory card. For a card in slot B, choose Real card in slot B, as slot A."
 msgstr "スロットAに読めるメモリーカードがありません。スロットBのカードを使うには「スロットBの実物カードをスロットAとして」を選んでください。"
@@ -5016,9 +4404,6 @@ msgstr "「標準」のゲームキューブのゲームにも使われます。
 msgid "Picture lines"
 msgstr "映像のライン数"
 
-msgid "480p and 240p are for US and Japanese games; this European game keeps its own picture."
-msgstr "480pと240pはアメリカと日本のゲーム用で、このヨーロッパのゲームはゲームのままの映像になります。"
-
 msgid "Leaving a game"
 msgstr "ゲームをやめるとき"
 
@@ -5027,9 +4412,6 @@ msgstr "HOMEかボタン"
 
 msgid "HOME only"
 msgstr "HOMEのみ"
-
-msgid "In GameCube games, hold HOME for two seconds to go back to RiftWii (HOME and - on a Wii Remote alone). HOME or buttons: holding L, R, Z and Start on a GameCube controller leaves too, and in Wii games with the adapter. HOME only turns the buttons off, so a game's own button combos can't leave by accident. Without a Wii Remote or a Wii U Pro Controller, only the console's Reset button then gets back."
-msgstr "ゲームキューブのゲームでは、HOMEを2秒押し続けるとRiftWiiに戻ります (Wiiリモコンだけのときは HOMEと-)。「HOMEかボタン」では、ゲームキューブコントローラーのL、R、Z、Startを押し続けても戻ります (アダプターを使うWiiのゲームでも)。「HOMEのみ」ではボタンで戻らないので、ゲームのボタン操作でまちがって終わりません。WiiリモコンもWii U Proコントローラーもないときは、本体のリセットボタンだけで戻れます。"
 
 msgid "L, R, Z and Start are off (Settings > Games > Leaving a game): hold HOME on a Wii Remote or a Wii U Pro Controller for two seconds to leave the game."
 msgstr "L、R、Z、Startはオフです (設定 > ゲーム > ゲームをやめるとき)。WiiリモコンかWii U ProコントローラーのHOMEを2秒押し続けるとゲームをやめます。"
@@ -5051,9 +4433,6 @@ msgstr "CTGP-Rを起動できませんでした。SDカード上のファイル�
 
 msgid "Calibrate a GameCube controller"
 msgstr "ゲームキューブコントローラーの調整"
-
-msgid "Tests a GameCube controller and fixes a worn one: sticks that don't reach the edge, sticks that drift, triggers that don't go all the way. GameCube games get the fix, and Wii games get it while a GameCube adapter or USB controller is in use."
-msgstr "ゲームキューブコントローラーをテストし、古くなったものを直します。端まで届かないスティック、勝手に動くスティック、最後まで押せないトリガー。ゲームキューブのゲームに反映され、Wiiのゲームにはゲームキューブアダプターか USBコントローラーを使っている間だけ反映されます。"
 
 msgid "Wii's GameCube port {1}"
 msgstr "Wiiのゲームキューブ端子{1}"
@@ -5199,17 +4578,11 @@ msgstr "RiftWiiはいつもwbfsとgamesを探すので、追加はいりませ�
 msgid "That folder can't be added. Pick a folder inside the drive with a shorter path, without ; in its name."
 msgstr "そのフォルダは追加できません。ドライブの中の、パスがもっと短く名前に;がないフォルダを選んでください。"
 
-msgid "More folders to look for games in, on the SD card or the USB drive, besides wbfs and games."
-msgstr "wbfsとgamesのほかに、SDカードやUSBドライブでゲームを探すフォルダです。"
-
 msgid "Home looks for games in these folders when you leave Settings."
 msgstr "設定を出ると、ホームがこれらのフォルダでゲームを探します。"
 
 msgid "Named: {1}"
 msgstr "名前付き: {1}"
-
-msgid "Saves go to the named memory card {1} on the SD card: {2}."
-msgstr "セーブはSDカードの名前付きメモリーカード「{1}」に入ります: {2}。"
 
 msgid "Name the new card"
 msgstr "新しいカードの名前"
@@ -5238,9 +4611,6 @@ msgstr "このゲームの地域のカード"
 msgid "Use 1 to {1} letters, digits, spaces, - or ' for a card's name."
 msgstr "カードの名前には、英字、数字、スペース、-、'を1〜{1}文字使ってください。"
 
-msgid "Press A to pick another named card or make a new one; Left for the other kinds of card."
-msgstr "Aでほかの名前付きカードを選ぶか新しく作り、左でほかの種類のカードにします。"
-
 msgid "Press A to put this named memory card back to how it was then, for every game that uses it."
 msgstr "Aを押すと、この名前付きメモリーカードをその時の状態にもどします。使っているすべてのゲームに反映されます。"
 
@@ -5258,6 +4628,126 @@ msgstr "このゲームを {1} に切り替えます。もどるで今のカー�
 
 msgid "CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none."
 msgstr "CTGP-Rはセーブを SDカードの {1} に保存します。フォルダにセーブがないときは、Wiiのセーブがコピーされます。"
+
+msgid "CTGP-R update"
+msgstr "CTGP-Rの更新"
+
+msgid "Updating CTGP-R"
+msgstr "CTGP-Rを更新中"
+
+msgid "CTGP-R update failed"
+msgstr "CTGP-Rの更新に失敗しました"
+
+msgid "The update could not be installed: {1}. CTGP-R starts without it."
+msgstr "更新をインストールできませんでした: {1}。CTGP-Rは更新なしで起動します。"
+
+msgid "The update could not be installed: {1}."
+msgstr "更新をインストールできませんでした: {1}。"
+
+msgid "CTGP-R's hash lists were updated, but the next update could not be installed: {1}."
+msgstr "CTGP-Rのハッシュリストは更新されましたが、次の更新はインストールできませんでした: {1}。"
+
+msgid "CTGP-R was updated to {1}, but the next update could not be installed: {2}."
+msgstr "CTGP-Rは{1}に更新されましたが、次の更新はインストールできませんでした: {2}。"
+
+msgid "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works."
+msgstr "変更された部分はまだ元に戻せていません。RiftWiiはCTGP-Rを起動する前にもう一度試し、元に戻せたときだけCTGP-Rを起動します。"
+
+msgid "Checking for a CTGP-R update..."
+msgstr "CTGP-Rの更新を確認しています..."
+
+msgid "The update could not be downloaded: {1}. CTGP-R starts without it."
+msgstr "更新をダウンロードできませんでした: {1}。CTGP-Rは更新なしで起動します。"
+
+msgid "An earlier CTGP-R update was interrupted and could not be undone: {1}. Install CTGP-R again with its own installer, then delete update-journal.bin and update-journal-jelly.bin from the ctgpr folder on the SD card."
+msgstr "以前のCTGP-Rの更新が中断され、元に戻せませんでした: {1}。CTGP-R専用のインストーラーで再インストールしてから、SDカードのctgprフォルダーにあるupdate-journal.binとupdate-journal-jelly.binを削除してください。"
+
+msgid "The CTGP-R update on the SD card can't be used ({1}), so it was set aside."
+msgstr "SDカードのCTGP-Rの更新は使用できないため（{1}）、別に移しました。"
+
+msgid "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, so it was set aside."
+msgstr "SDカードのCTGP-Rの更新はバージョン{1}用ですが、インストールされているのはCTGP-R {2}のため、別に移しました。"
+
+msgid "The CTGP-R update on the SD card can't be used ({1}), and it could not be moved aside. CTGP-R starts without it."
+msgstr "SDカードのCTGP-Rの更新は使用できず（{1}）、別に移すこともできませんでした。CTGP-Rは更新なしで起動します。"
+
+msgid "The CTGP-R update on the SD card is already installed, but it could not be moved aside. CTGP-R starts now."
+msgstr "SDカードのCTGP-Rの更新はすでにインストールされていますが、別に移せませんでした。CTGP-Rを起動します。"
+
+msgid "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, and it could not be moved aside. CTGP-R starts without it."
+msgstr "SDカードのCTGP-Rの更新はバージョン{1}用ですが、インストールされているのはCTGP-R {2}で、別に移すこともできませんでした。CTGP-Rは更新なしで起動します。"
+
+msgid "Less than a minute left"
+msgstr "残り1分未満"
+
+msgid "About a minute left"
+msgstr "残り約1分"
+
+msgid "About {1} minutes left"
+msgstr "残り約{1}分"
+
+msgid "A CTGP-R update is available. Update CTGP-R to the latest version now? The first update is {1} MB; there may be more after it."
+msgstr "CTGP-Rの更新があります。今すぐCTGP-Rを最新版に更新しますか? 最初の更新は{1} MBで、その後にもまだあるかもしれません。"
+
+msgid "A CTGP-R update is ready. Update CTGP-R to the latest version now?"
+msgstr "CTGP-Rの更新の準備ができています。今すぐCTGP-Rを最新版に更新しますか?"
+
+msgid "CTGP-R was updated to {1}, but the next update could not be installed: {2}. CTGP-R starts now."
+msgstr "CTGP-Rは{1}に更新されましたが、次の更新はインストールできませんでした: {2}。CTGP-Rを起動します。"
+
+msgid "CTGP-R was updated to {1}. CTGP-R starts now."
+msgstr "CTGP-Rは{1}に更新されました。CTGP-Rを起動します。"
+
+msgid "CTGP-R's hash lists were updated, but the next update could not be installed: {1}. CTGP-R starts now."
+msgstr "CTGP-Rのハッシュリストは更新されましたが、次の更新はインストールできませんでした: {1}。CTGP-Rを起動します。"
+
+msgid "CTGP-R's hash lists were updated. CTGP-R starts now."
+msgstr "CTGP-Rのハッシュリストが更新されました。CTGP-Rを起動します。"
+
+msgid "File {1} of {2}"
+msgstr "ファイル {1}/{2}"
+
+msgid "Update {1}: CTGP-R {2} to {3}"
+msgstr "更新 {1}: CTGP-R {2}から{3}へ"
+
+msgid "Update {1}: CTGP-R's hash lists"
+msgstr "更新 {1}: CTGP-Rのハッシュリスト"
+
+msgid "Update {1}: downloading..."
+msgstr "更新 {1}: ダウンロード中..."
+
+msgid "the server offered an update for {1}, which RiftWii doesn't install"
+msgstr "サーバーが{1}の更新を提示しましたが、RiftWiiはそれをインストールしません"
+
+msgid "the server offered {1} {2}, which is not newer than what is installed"
+msgstr "サーバーが{1} {2}を提示しましたが、インストール済みのものより新しくありません"
+
+msgid "the server offered {1} {2} again after it was installed"
+msgstr "サーバーがインストール後に{1} {2}を再び提示しました"
+
+msgid "{1} updates were installed in a row, the most at one start; the rest install next time"
+msgstr "{1}件の更新を続けてインストールしました。1回の起動ではこれが上限で、残りは次回インストールされます"
+
+msgid "the last update went in, but its file on the SD card could not be moved aside"
+msgstr "最後の更新はインストールされましたが、SDカード上のそのファイルを移動できませんでした"
+
+msgid "The next CTGP-R update needs more room in jelly.bin, so CTGP-R's channel installs it itself. CTGP-R starts now."
+msgstr "次のCTGP-Rの更新はjelly.binにもっと空きが必要なため、CTGP-Rのチャンネルが自分でインストールします。CTGP-Rを起動します。"
+
+msgid "The next CTGP-R update is in a form RiftWii can't install, so CTGP-R's channel installs it itself. CTGP-R starts now."
+msgstr "次のCTGP-Rの更新はRiftWiiがインストールできない形式のため、CTGP-Rのチャンネルが自分でインストールします。CTGP-Rを起動します。"
+
+msgid "CTGP-R's hash lists were updated. CTGP-R's channel installs the next update itself. CTGP-R starts now."
+msgstr "CTGP-Rのハッシュリストが更新されました。次の更新はCTGP-Rのチャンネルが自分でインストールします。CTGP-Rを起動します。"
+
+msgid "CTGP-R was updated to {1}. CTGP-R's channel installs the next update itself. CTGP-R starts now."
+msgstr "CTGP-Rは{1}に更新されました。次の更新はCTGP-Rのチャンネルが自分でインストールします。CTGP-Rを起動します。"
+
+msgid "The CTGP-R update the server offers changed after Update was chosen, so nothing was downloaded. RiftWii checks again the next time CTGP-R starts. CTGP-R starts now."
+msgstr "「更新」を選んだ後でサーバーが提示するCTGP-Rの更新が変わったため、何もダウンロードされませんでした。次にCTGP-Rを起動するときにRiftWiiが再確認します。CTGP-Rを起動します。"
+
+msgid "the update the server offers changed after Update was chosen, so nothing was downloaded"
+msgstr "「更新」を選んだ後でサーバーが提示する更新が変わったため、何もダウンロードされませんでした"
 
 msgid "CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."
 msgstr "CTGP-Rのゲームイメージを準備できませんでした。理由はsd:/riftwii/boot.logにあります。"
@@ -5279,9 +4769,6 @@ msgstr "RiftWiiが新しいファイルを保存できないため、設定や�
 
 msgid "Manage emulated NAND"
 msgstr "仮想NANDの管理"
-
-msgid "Install WAD files, or see and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings."
-msgstr "WADファイルをインストールしたり、仮想NANDの中身を見て変更したりします。インストールしたチャンネルの削除、ゲームのセーブやMiiのWiiとのコピー、Wiiの設定のコピーの削除ができます。"
 
 msgid "See and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings."
 msgstr "仮想NANDの中身を見て変更します。インストールしたチャンネルの削除、ゲームのセーブやMiiのWiiとのコピー、Wiiの設定のコピーの削除ができます。"
@@ -5376,15 +4863,6 @@ msgstr "SteamGridDB キーを消去"
 msgid "Ends in {1}"
 msgstr "最後の4文字: {1}"
 
-msgid "Fallback covers from SteamGridDB. Set your key below."
-msgstr "ほかにカバーがないときはSteamGridDBを使います。下でキーを設定してください。"
-
-msgid "Type your SteamGridDB API key. Only its last four characters are shown."
-msgstr "SteamGridDBのAPIキーを入力します。最後の4文字だけを表示します。"
-
-msgid "Removes your SteamGridDB key from the SD card. Saved pictures are kept."
-msgstr "SDカードからSteamGridDBのキーを消去します。保存した画像は残ります。"
-
 msgid "Use 16 to 128 letters, numbers, - or _."
 msgstr "16〜128文字の英数字、-、_を使ってください。"
 
@@ -5396,9 +4874,6 @@ msgstr "SteamGridDBのキーを消去しました。"
 
 msgid "Could not change the SteamGridDB key. Check the SD card."
 msgstr "SteamGridDBのキーを変更できませんでした。SDカードを確認してください。"
-
-msgid "Copies the controller.ini files Nintendont uses (on the SD card or the USB drive) into RiftWii's own controller layouts."
-msgstr "Nintendontが使うcontroller.ini（SDカードまたはUSBドライブ）を、RiftWii自身のコントローラー設定にコピーします。"
 
 msgid "Import from Nintendont"
 msgstr "Nintendontからコピー"
@@ -5448,30 +4923,6 @@ msgstr "コピー済み"
 msgid "Copied {1} to {2}. Restart RiftWii to use it."
 msgstr "{1}を{2}にコピーしました。使うにはRiftWiiを再起動してください。"
 
-msgid "Game picture: width, flicker filter, borders, video mode and aspect ratio."
-msgstr "ゲーム画面の幅、ちらつき防止、黒い縁、映像モードと画面比率。"
-
-msgid "Game language, saves, emulated NAND, quitting and screenshots."
-msgstr "ゲームの言語、セーブ、仮想NAND、終了とスクリーンショット。"
-
-msgid "USB controllers, button layouts and controller rumble."
-msgstr "USBコントローラー、ボタンの割り当てと振動。"
-
-msgid "Home layout, game order, drives, play history and clock."
-msgstr "ホームの表示、ゲームの順序、ドライブ、プレイ履歴と時計。"
-
-msgid "Menu language, theme, font, screen size, sounds and music."
-msgstr "メニューの言語、テーマ、フォント、画面サイズ、効果音と音楽。"
-
-msgid "Downloads, game servers and RiftWii updates."
-msgstr "ダウンロード、ゲームのサーバーとRiftWiiの更新。"
-
-msgid "Find games and network packs, or copy a game disc."
-msgstr "ゲームやネットワークのパックの検索、ゲームディスクのコピー。"
-
-msgid "Problem reports, what's new, help, the RiftWii channel and credits."
-msgstr "問題の報告、新しくなったこと、ヘルプ、RiftWiiチャンネルとクレジット。"
-
 msgid "Wii Menu or power off."
 msgstr "Wiiメニュー、または電源オフ。"
 
@@ -5504,6 +4955,42 @@ msgstr "その他のタイトル"
 
 msgid "Emulated + Wii"
 msgstr "仮想NANDとWii"
+
+msgid "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
+msgstr "CTGP-Rのチャンネル：CTGP-Rが更新ファイルとハッシュ一覧に署名するしくみ（署名が対象とする範囲と、署名の代わりに入れる48バイトの固定パターン）を、動作の資料として参照しました。このパターンとCTGP-Rの公開署名キーはデータとして収録しています。コードはコピーしていません。"
+
+msgid "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked."
+msgstr "SDカードにあるCTGP-Rの更新は{1}用ですが、このカードのハッシュ一覧はそれより古い{2}用のため、ファイルを確認できません。"
+
+msgid "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files."
+msgstr "SDカードにあるCTGP-Rの更新は、このカードのハッシュ一覧では確認できません。一覧が更新のファイルの一つと合いません。"
+
+msgid "The update server had no newer hash lists for it."
+msgstr "更新サーバーに、これ用の新しいハッシュ一覧はありませんでした。"
+
+msgid "Downloads are off, so RiftWii did not ask the update server for newer ones. Turn Downloads on and play again."
+msgstr "ダウンロードがオフなので、RiftWiiは新しい一覧を更新サーバーに問い合わせませんでした。ダウンロードをオンにして、もう一度プレイしてください。"
+
+msgid "RiftWii could not reach the update server to ask for newer ones. Try again later."
+msgstr "RiftWiiは更新サーバーに接続できず、新しい一覧を問い合わせられませんでした。あとでもう一度試してください。"
+
+msgid "RiftWii could not download or read what the update server offered."
+msgstr "RiftWiiは、更新サーバーが示したものをダウンロードまたは読み取れませんでした。"
+
+msgid "The update server offered an update that is not newer, and no newer hash lists."
+msgstr "更新サーバーが示したのは新しくない更新で、新しいハッシュ一覧はありませんでした。"
+
+msgid "RiftWii got a newer update from the update server, but it still can't be checked."
+msgstr "RiftWiiは更新サーバーから新しい更新を受け取りましたが、それでも確認できません。"
+
+msgid "CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update."
+msgstr "CTGP-R自身のチャンネルならCTGP-Rを更新できます。一度そのチャンネルからCTGP-Rを起動してください（ctgpnative.txtがboot.dolの隣にあるときは、先に削除します）。CTGP-Rは更新なしで起動します。"
+
+msgid "CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To update: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway."
+msgstr "次の更新はCTGP-Rのチャンネルがインストールする必要がありますが、ctgpnative.txtがあるため、RiftWiiがCTGP-Rを直接起動します。更新するには「もどる」を選び、SDカードからctgpnative.txtを削除して、CTGP-Rをもう一度起動してください。このまま起動するには「そのまま遊ぶ」を選びます。"
+
+msgid "CTGP-R was updated as far as RiftWii can. CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To finish: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway."
+msgstr "CTGP-RはRiftWiiができるところまで更新されました。次の更新はCTGP-Rのチャンネルがインストールする必要がありますが、ctgpnative.txtがあるため、RiftWiiがCTGP-Rを直接起動します。続けるには「もどる」を選び、SDカードからctgpnative.txtを削除して、CTGP-Rをもう一度起動してください。このまま起動するには「そのまま遊ぶ」を選びます。"
 
 msgid "Get a save"
 msgstr "セーブをダウンロード"
@@ -5628,6 +5115,18 @@ msgstr "レイアウトと並び順"
 msgid "Home order: {1}"
 msgstr "ホームの並び順：{1}"
 
+msgid "The update file update.dif in the ctgpr folder on the SD card could not be removed. Delete it on a computer."
+msgstr "SDカードのctgprフォルダにある更新ファイルupdate.difを削除できませんでした。パソコンで削除してください。"
+
+msgid "the SD card could not be read; try again"
+msgstr "SDカードを読み込めませんでした。もう一度お試しください"
+
+msgid "the update server could not be asked for the next one ({1})"
+msgstr "次の更新について更新サーバーに問い合わせできませんでした（{1}）"
+
+msgid "A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time."
+msgstr "待機中のCTGP-Rの更新を元に戻せませんでした。SDカードのctgprフォルダにあるupdate.dif.heldの名前をupdate.difに変更すると、次回インストールされます。"
+
 msgid "Play time {1}"
 msgstr "プレイ時間 {1}"
 
@@ -5657,3 +5156,663 @@ msgstr "前回、RiftWiiは{1}にメモリーカードを接続できず、ゲ�
 
 msgid "The last time you played with an SD memory card, RiftWii couldn't connect it. Your saves are safe. Please send a problem report."
 msgstr "前回SDカード上のメモリーカードで遊んだとき、RiftWiiはカードを接続できませんでした。セーブは残っています。問題を報告してください。"
+
+msgid "Pack folder"
+msgstr "パックのフォルダ"
+
+msgid "Use default folders"
+msgstr "標準のフォルダを使う"
+
+msgid "Where to look for Riivolution XML files first."
+msgstr "RiivolutionのXMLファイルを最初に探す場所です。"
+
+msgid "Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."
+msgstr "通常のフォルダの後にパックを読むSDかUSBのフォルダを選びます。選択とセーブはSDに残ります。"
+
+msgid "Open the folder that holds your Riivolution XML files, then pick Use this folder."
+msgstr "RiivolutionのXMLファイルがあるフォルダを開き、このフォルダを使うを選びます。"
+
+msgid "Packs are read again when you leave Settings."
+msgstr "設定を閉じるとパックを読み直します。"
+
+msgid "No mod packs found. Choose a pack folder in Settings > Drives."
+msgstr "パックが見つかりません。設定 > ドライブでパックのフォルダを選んでください。"
+
+msgid "No game here has mod packs yet. Press 1 for all games."
+msgstr "パックのあるゲームはまだありません。1ですべてのゲームを表示します。"
+
+msgid "Choose a pack folder in Settings > Drives."
+msgstr "設定 > ドライブでパックのフォルダを選んでください。"
+
+msgid "That folder's name cannot be saved. Choose a shorter, plain folder name."
+msgstr "そのフォルダ名は保存できません。短く簡単な名前のフォルダを選んでください。"
+
+msgid "Choose where Wii games save unless a game uses its own setting."
+msgstr "ゲーム別に選んでいないときのWiiのセーブ先を選べます。"
+
+msgid "Choose which drive holds the Wii copy, or use USB Loader GX's copy."
+msgstr "Wiiのコピーを置くドライブを選ぶか、USB Loader GXのコピーを使います。"
+
+msgid "Keep just saves, or use Wii settings and Miis too if you have a full copy."
+msgstr "セーブだけを使うか、Wiiの全部のコピーがあれば設定やMiiも使えます。"
+
+msgid "Leave the adapter off."
+msgstr "アダプターをオフにします。"
+
+msgid "This can freeze a Wii U when starting a game from SD or USB. Use Automatic for normal play."
+msgstr "SDやUSBのゲームを始めるときにWii Uが止まることがあります。ふだんは「自動」を使ってください。"
+
+msgid "Lets you plug in the adapter after a game starts. Requires IOS 58 or d2x cIOS."
+msgstr "ゲーム開始後にアダプターをつなげます。IOS 58かd2x cIOSが必要です。"
+
+msgid "Plug in the adapter before play to use GameCube controllers in free ports. Requires IOS 58 or d2x cIOS."
+msgstr "ゲームの前につなぐと、空いているポートでGCコントローラーを使えます。IOS 58かd2x cIOSが必要です。"
+
+msgid "To see your RiiTag, set riitag_id to your Discord user ID in sd:/riftwii/settings.txt."
+msgstr "RiiTagを見るには、sd:/riftwii/settings.txtのriitag_idにDiscordのユーザーIDを入れてください。"
+
+msgid "See the game you last played on your RiiTag."
+msgstr "RiiTagで最後に遊んだゲームを見られます。"
+
+msgid "Your Wii U may freeze"
+msgstr "Wii Uが止まることがあります"
+
+msgid "The adapter can freeze your Wii U when you start a game from SD or USB. If it freezes, hold the power button to turn the console off."
+msgstr "SDやUSBのゲームを始めるときに、アダプターでWii Uが止まることがあります。止まったら電源ボタンを長押しして切ってください。"
+
+msgid "Turn on anyway"
+msgstr "それでもオン"
+
+msgid "Turn this on only to test the adapter. You can switch back to Automatic here at any time."
+msgstr "アダプターを試すときだけオンにしてください。いつでもここで「自動」に戻せます。"
+
+msgid "Keep current"
+msgstr "変えない"
+
+msgid "RiftWii will reset and restart. Your per-game settings, favorites, play history, mods and parental controls stay as they are."
+msgstr "設定を元に戻してRiftWiiを開き直します。ゲーム別の設定、お気に入り、遊んだ記録、MOD、保護者による制限は変わりません。"
+
+msgid "Default settings restored."
+msgstr "設定を元に戻しました。"
+
+msgid "Show games from the SD card on Home."
+msgstr "SDカードのゲームをホームに表示します。"
+
+msgid "Checking for updates..."
+msgstr "更新を確認しています..."
+
+msgid "RiftWii will close while you add, update or remove its Wii Menu channel. It opens again when you're done."
+msgstr "Wiiメニューのチャンネルを追加、更新、削除する間はRiftWiiが閉じます。終わるとまた開きます。"
+
+msgid "Show only GameCube games from USB because SD game search is off."
+msgstr "SDのゲーム検索がオフなので、USBのゲームキューブ作品だけを表示します。"
+
+msgid "Show only GameCube games from SD and USB."
+msgstr "SDとUSBのゲームキューブ作品だけを表示します。"
+
+msgid "Show all your games, or only the ones on one drive or on the Wii itself."
+msgstr "すべてのゲームか、1つのドライブやWii本体のゲームだけを表示します。"
+
+msgid "Show the front cover of each game."
+msgstr "ゲームごとにカバーの表を表示します。"
+
+msgid "Show 3D game boxes in a circle."
+msgstr "ゲームの3Dケースを輪に並べます。"
+
+msgid "Fan out the game boxes."
+msgstr "ゲームの箱を広げて並べます。"
+
+msgid "Line up the game boxes on a shelf."
+msgstr "ゲームの箱を棚に並べます。"
+
+msgid "Show moving game icons like the Wii Menu."
+msgstr "Wiiメニューのように動くアイコンを並べます。"
+
+msgid "List games by name without pictures."
+msgstr "画像なしでゲーム名を表示します。"
+
+msgid "This game uses the card in slot B as slot A, not the SD card."
+msgstr "このゲームはSDではなく、スロットBのカードをAとして使います。"
+
+msgid "This game saves to the card in slot A, not the SD card."
+msgstr "このゲームはSDではなく、スロットAのカードにセーブします。"
+
+msgid "The card is full. Make room on the Memory Card page or use a different card to save."
+msgstr "カードがいっぱいです。メモリーカードのページで空きを作るか、別のカードにセーブしてください。"
+
+msgid "The card is full. Free up space on the Memory Card page before you play."
+msgstr "カードがいっぱいです。遊ぶ前にメモリーカードのページで空きを作ってください。"
+
+msgid "CTGP Revolution only plays offline here."
+msgstr "ここではCTGP Revolutionをオフラインでだけ遊べます。"
+
+msgid "CTGP Revolution starts from its own channel."
+msgstr "CTGP Revolutionは専用チャンネルから起動します。"
+
+msgid "Choose four digits that are hard to guess."
+msgstr "当てにくい4けたの番号を選んでください。"
+
+msgid "Enter the same four digits."
+msgstr "同じ4けたの番号を入れてください。"
+
+msgid "The two PINs didn't match."
+msgstr "2回の暗証番号が一致しませんでした。"
+
+msgid "Change the four-digit PIN."
+msgstr "4けたの暗証番号を変えます。"
+
+msgid "Set a four-digit PIN to turn on parental controls."
+msgstr "4けたの暗証番号を決めて、保護者による制限をオンにします。"
+
+msgid "Locked games need the PIN to start. Hidden games also disappear from Home."
+msgstr "制限したゲームには暗証番号が必要です。隠すとホームにも出なくなります。"
+
+msgid "Games rated above this age need the PIN."
+msgstr "この年齢をこえるゲームには暗証番号が必要です。"
+
+msgid "Choose whether games with no age rating need the PIN."
+msgstr "対象年齢が分からないゲームに暗証番号が必要かを選べます。"
+
+msgid "Hide extra HOME Menu buttons or make them ask for the PIN."
+msgstr "HOMEメニューの追加ボタンを隠すか、暗証番号で保護します。"
+
+msgid "Choose whether opening Settings from Home needs the PIN. This page always needs it."
+msgstr "ホームから設定を開くときに暗証番号が必要かを選べます。このページでは常に必要です。"
+
+msgid "Remove the PIN and unlock all games."
+msgstr "暗証番号を消し、すべてのゲームの制限を解除します。"
+
+msgid "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt."
+msgstr "選んだ年齢をこえるゲームには暗証番号が必要です。忘れたらsd:/riftwii/settings.txtのparental_pinを消してください。"
+
+msgid "Return to the Wii Menu or turn off the console."
+msgstr "Wiiメニューに戻るか、電源を切ります。"
+
+msgid "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console."
+msgstr "Homebrew Channel か Wiiメニューに行くか、再起動するか、電源を切ります。"
+
+msgid "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console."
+msgstr "Homebrew Channel、Wiiメニュー、Priiloader に行くか、電源を切ります。"
+
+msgid "Show more settings. You can find them in Search even when this is off."
+msgstr "設定をさらに表示します。オフでも検索で見つかります。"
+
+msgid "RiftWii couldn't find d2x cIOS. Install it to play Wii games from SD or USB."
+msgstr "d2x cIOSが見つかりません。SDやUSBでWiiのゲームを遊ぶには入れてください。"
+
+msgid "Play with the mods and settings shown here."
+msgstr "ここに表示されたMODと設定で遊びます。"
+
+msgid "The first start makes a copy of {1}. After that, it starts right away."
+msgstr "初回に{1}のコピーを作ります。次からはすぐ始まります。"
+
+msgid "Saves to your {1} memory card and backs it up before play."
+msgstr "{1}のメモリーカードに保存し、遊ぶ前にそのコピーを作ります。"
+
+msgid "Saves to the memory card named {1}."
+msgstr "{1}というメモリーカードに保存します。"
+
+msgid "Saves to the shared memory card."
+msgstr "共用のメモリーカードに保存します。"
+
+msgid "Saves to this game's own memory card."
+msgstr "このゲーム専用のメモリーカードに保存します。"
+
+msgid "Remove the side bars, or try removing the top and bottom bars too."
+msgstr "左右の黒い帯を消せます。上下の帯も消す設定を試せます。"
+
+msgid "Try this if an imported US or Japanese game has no picture."
+msgstr "アメリカや日本からのゲームが映らないときに試してください。"
+
+msgid "Turn rumble off for this game only."
+msgstr "このゲームだけ振動をオフにできます。"
+
+msgid "Turn Wii Remote sound off for this game only."
+msgstr "このゲームだけWiiリモコンの音をオフにできます。"
+
+msgid "Lets an imported game use the country names it expects."
+msgstr "海外のゲームがその地域の国名を使えるようにします。"
+
+msgid "Downloads this game's cover."
+msgstr "このゲームのカバーをダウンロードします。"
+
+msgid "Use another cover if one is available. A cover you added takes priority."
+msgstr "別のカバーがあれば使えます。自分で入れたカバーが優先されます。"
+
+msgid "Pick a cover to keep offline. Back to automatic removes your choice."
+msgstr "オフラインでも使うカバーを選べます。自動に戻すと選んだカバーを消します。"
+
+msgid "Choose which cover and game details to show."
+msgstr "表示するカバーやゲーム情報を選べます。"
+
+msgid "Use Fast unless the game needs the original speed. Original speed can freeze some games."
+msgstr "通常は「速い」を使ってください。元の速度では一部のゲームが止まることがあります。"
+
+msgid "Lets a game use the real card in slot B as slot A (original Wii only)."
+msgstr "スロットBのカードをAとして使います（初期のWiiのみ）。"
+
+msgid "Press A to choose or make a named card. Press Left for other kinds."
+msgstr "Aで名前付きカードを選ぶか作ります。左で他の種類を選べます。"
+
+msgid "480p and 240p are for US and Japanese games. This game keeps its own picture."
+msgstr "480pと240pは北米版と日本版のゲーム用です。このゲームは元の画面のままです。"
+
+msgid "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode."
+msgstr "昔のテレビでドット絵を楽しむなら240pを試せます。一部のゲームは元の表示のままです。"
+
+msgid "Default uses 480p if the Wii and cable are set up for it. Choose On (480p) to try it anyway."
+msgstr "通常はWiiの設定とケーブルが対応していれば480pになります。「オン (480p)」で480pを試せます。"
+
+msgid "A sharper, steadier picture on a component cable, even in games without 480p."
+msgstr "コンポーネントケーブルで、480pのないゲームでも画面がくっきり安定します。"
+
+msgid "Makes the game fill a widescreen TV, but menus and text still stretch."
+msgstr "ゲーム画面はワイドになりますが、メニューや文字は横に伸びます。"
+
+msgid "Choose 60 Hz for smoother play if the game and TV support it."
+msgstr "ゲームとテレビが対応していれば、60 Hzでなめらかに遊べます。"
+
+msgid "Makes quiet games louder. At +6 dB, loud sounds may sound rough."
+msgstr "音が小さいゲームの音量を上げます。+6 dBでは大きな音が割れることがあります。"
+
+msgid "Change this game's language without changing the Wii's language."
+msgstr "Wii本体の言語を変えずに、このゲームの言語を選べます。"
+
+msgid "See which buttons to use to play or quit a GameCube game."
+msgstr "ゲームキューブのゲームを遊ぶボタンと、やめるボタンを確認できます。"
+
+msgid "RiftWii uses memory for {1}."
+msgstr "RiftWiiは次の機能にメモリを使います。{1}。"
+
+msgid "If the game crashes or stays black, turn off extras you don't need and try again."
+msgstr "ゲームが止まったり画面が黒いままなら、使わない機能をオフにしてもう一度試してください。"
+
+msgid "Start like the Wii Menu to skip cheats and other RiftWii features."
+msgstr "Wiiメニューと同じように起動し、チートなどのRiftWiiの機能を使いません。"
+
+msgid "This game can't be played online."
+msgstr "このゲームはオンラインで遊べません。"
+
+msgid "Turn off the mod pack to choose your own online server."
+msgstr "サーバーを選ぶにはMODパックをオフにしてください。"
+
+msgid "Restore this game's default options without changing saves, cheats, mods or favorites."
+msgstr "セーブやチート、MOD、お気に入りを変えずにゲームの設定を元に戻します。"
+
+msgid "Show extra options. Any option you already changed stays visible."
+msgstr "さらに設定を表示します。変更済みの設定はそのまま表示されます。"
+
+msgid "Reset this game's options?"
+msgstr "このゲームの設定を元に戻しますか？"
+
+msgid "This game will use the default settings again. Your saves, save location, cheats, mods and favorite star stay as they are."
+msgstr "ゲームの設定を元に戻します。セーブや保存先、チート、MOD、お気に入りは変わりません。"
+
+msgid "See the game's story, release date and how many can play."
+msgstr "ゲームの内容や発売日、遊べる人数を見られます。"
+
+msgid "Hide the game without deleting it. Find it again in Settings > Home > Show hidden games."
+msgstr "ゲームを消さずに隠します。設定 > ホーム > 隠したゲームを表示 で見つけられます。"
+
+msgid "Change the name you see without renaming any files."
+msgstr "ファイル名を変えずに、表示名だけ変えます。"
+
+msgid "Delete the game files, covers and cheats. On USB, this only works on FAT32 drives."
+msgstr "ゲームのファイル、カバー、チートを消します。USBではFAT32のドライブのみ使えます。"
+
+msgid "Delete saves too"
+msgstr "セーブも削除"
+
+msgid "Your saves stay because you have another copy of this game."
+msgstr "同じゲームがもう1つあるので、セーブは残ります。"
+
+msgid "Only deletes this game's separate saves. Shared cards, named cards, mod saves and Wii saves stay."
+msgstr "このゲーム専用のセーブだけを消します。共用カード、名前付きカード、MODやWiiのセーブは残ります。"
+
+msgid "Delete the game, covers and cheats. Your saves stay unless you choose to delete them too."
+msgstr "ゲーム、カバー、チートを消します。セーブは自分で選ばない限り残ります。"
+
+msgid "This permanently deletes the game files, covers and cheats."
+msgstr "ゲームのファイル、カバー、チートが消え、元に戻せません。"
+
+msgid "Play with the cheats and settings shown here."
+msgstr "ここに表示されたチートと設定で遊びます。"
+
+msgid "Press A to choose cheats for this game."
+msgstr "Aでこのゲームのチートを選べます。"
+
+msgid "On Home, press 1 to find your favorites."
+msgstr "ホームで1を押すとお気に入りを探せます。"
+
+msgid "Change the read speed and controls for this game."
+msgstr "このゲームの読み込み速度や操作を変えます。"
+
+msgid "Change the picture, language and other options for this game only."
+msgstr "このゲームだけ画面や言語などの設定を変えられます。"
+
+msgid "Press A to see the box up close."
+msgstr "Aで箱を大きく表示します。"
+
+msgid "Press A to spin the disc."
+msgstr "Aでディスクを回せます。"
+
+msgid "Hold HOME for two seconds to quit a GameCube game (HOME and Minus on a Wii Remote alone). With HOME or buttons, you can also hold L, R, Z and Start on a GameCube controller."
+msgstr "ゲームキューブのゲームをやめるにはHOMEを2秒押します（WiiリモコンだけならHOMEと－）。「HOMEまたはボタン」なら、GCコントローラーでL、R、Z、Startを長押ししても戻れます。"
+
+msgid "Hold 1 and press HOME to take a picture (hold L and R, then press Down on GameCube). Pictures are saved when RiftWii opens again, but some games and mods don't support this."
+msgstr "1を押しながらHOMEで撮影します（GCコントローラーではLとRを押しながら下）。RiftWiiを開き直すと保存されますが、一部のゲームやMODでは使えません。"
+
+msgid "Blinks while a game loads or a disc is copied."
+msgstr "ゲームの読み込み中やディスクのコピー中に点滅します。"
+
+msgid "Choose the card GameCube games use unless you pick another for a game."
+msgstr "ゲーム別に選んでいないときに使うメモリーカードを選べます。"
+
+msgid "Keeps the last five copies of each card so you can restore an older save."
+msgstr "カードごとに5つ前までのコピーを残し、前のセーブに戻せます。"
+
+msgid "Remembers what you play so you can find recent games on Home."
+msgstr "遊んだゲームを記録し、ホームで最近のゲームを見つけやすくします。"
+
+msgid "Starts your last game after five seconds. Press any button to cancel."
+msgstr "5秒で前のゲームを始めます。どのボタンでも中止できます。"
+
+msgid "Show the games you hid. Parental controls still apply."
+msgstr "隠したゲームを表示します。保護者による制限はそのままです。"
+
+msgid "Open Home on the first page or the page with your last game."
+msgstr "ホームを最初のページか、前に遊んだゲームのページから開きます。"
+
+msgid "Choose the order on Home. To move a game in your own order, hold B and press A."
+msgstr "ホームの並び順を選べます。自分で並べるときはBを押しながらAでゲームを動かします。"
+
+msgid "Choose when the menu music fades out as you start a game."
+msgstr "ゲームを始めるときにメニューの曲が消えるタイミングを選べます。"
+
+msgid "Show the game's box or the steps as it starts. Press any button to see the steps from the box."
+msgstr "ゲーム開始時に箱か起動の流れを表示します。箱の画面ではどのボタンでも起動の流れを表示できます。"
+
+msgid "Play the game's music when you open its page."
+msgstr "ゲームのページを開くと、そのゲームの曲が流れます。"
+
+msgid "Show the disc under the box on the game's page."
+msgstr "ゲームのページで箱の下にディスクを表示します。"
+
+msgid "Play music while you use the menu."
+msgstr "メニューを使う間、曲を流します。"
+
+msgid "No music found. Pick a theme with music or add music.ogg to sd:/riftwii."
+msgstr "曲が見つかりません。曲のあるテーマを選ぶか、music.oggをsd:/riftwiiに入れてください。"
+
+msgid "Choose a server to play online. For Custom, set wfc_domain in settings.txt."
+msgstr "対戦に使うサーバーを選べます。カスタムを使うにはsettings.txtのwfc_domainを設定してください。"
+
+msgid "Let RiftWii get files and updates online. Your saved files still work when this is off."
+msgstr "RiftWiiがファイルや更新をダウンロードします。オフでも保存済みのファイルは使えます。"
+
+msgid "Get covers for emulator games instead of adding them yourself."
+msgstr "エミュレーターのゲームのカバーを、自分で入れずにダウンロードできます。"
+
+msgid "Get missing covers from SteamGridDB after adding your key."
+msgstr "キーを入れると、足りないカバーをSteamGridDBから取得します。"
+
+msgid "Enter your SteamGridDB key. Only the last four characters are shown."
+msgstr "SteamGridDBのキーを入力してください。最後の4文字だけが表示されます。"
+
+msgid "Remove the key without deleting your covers."
+msgstr "カバーを残したままキーを消します。"
+
+msgid "Gets up-to-date names for your games."
+msgstr "ゲームの名前を新しくします。"
+
+msgid "Checks your Wii's internet connection."
+msgstr "Wiiがインターネットにつながるか確認します。"
+
+msgid "Browse and download homebrew apps."
+msgstr "Homebrewアプリを探してダウンロードできます。"
+
+msgid "Downloads the covers Home is missing."
+msgstr "ホームにないカバーをダウンロードします。"
+
+msgid "Downloads all available 3D covers instead of waiting until you scroll to each game."
+msgstr "ゲームを1つずつ表示しなくても、見つかった3Dカバーをまとめてダウンロードします。"
+
+msgid "Turn rumble on or off for GameCube controllers in games."
+msgstr "ゲーム中のGCコントローラーの振動をオンかオフにできます。"
+
+msgid "Turn Wii Remote rumble on or off. Each game can have its own setting."
+msgstr "Wiiリモコンの振動をオンかオフにできます。ゲームごとにも設定できます。"
+
+msgid "See which buttons your controllers are pressing."
+msgstr "コントローラーで押しているボタンが分かります。"
+
+msgid "Copy your controller layouts from Nintendont."
+msgstr "Nintendontからボタンの設定をコピーします。"
+
+msgid "Adjust sticks that drift and triggers that don't reach all the way."
+msgstr "勝手に動くスティックや、最後まで押せないトリガーを調整します。"
+
+msgid "Let games and menus use USB controllers, keyboards and mice."
+msgstr "ゲームやメニューでUSBコントローラー、キーボード、マウスを使えます。"
+
+msgid "Use a PIN to lock or hide games by age rating."
+msgstr "暗証番号を使って、対象年齢に応じてゲームを制限したり隠したりします。"
+
+msgid "Bring your saves over without changing your Nintendont files."
+msgstr "Nintendontのファイルを変えずにセーブをコピーします。"
+
+msgid "Learn how to get started with RiftWii."
+msgstr "RiftWiiの使い方を学べます。"
+
+msgid "Learn how to set up a USB drive."
+msgstr "USBドライブの準備の仕方が分かります。"
+
+msgid "See the main changes in this version."
+msgstr "このバージョンの主な変更を見られます。"
+
+msgid "Some RiftWii features are off for testing. Clear these settings unless you were asked to keep them."
+msgstr "テストのため一部の機能がオフです。そのままにする理由がなければ解除してください。"
+
+msgid "See who helped make RiftWii and how you can share it."
+msgstr "RiftWiiを作った人やライセンスを見られます。"
+
+msgid "Restore the default settings without deleting your games, saves or mods."
+msgstr "ゲームやセーブ、MODを消さずに、設定を元に戻します。"
+
+msgid "Find mod packs shared from a computer when RiftWii looks for games."
+msgstr "ゲームを探すときに、パソコンで共有したMODパックも探します。"
+
+msgid "Only looks for computers listed in your mod packs."
+msgstr "MODパックで指定したパソコンだけを探します。"
+
+msgid "Copies all files from shared packs again the next time you start a game."
+msgstr "次にゲームを始めるとき、共有パックのファイルをすべてコピーし直します。"
+
+msgid "Copy a Wii disc to SD or USB so you can play without the disc."
+msgstr "WiiディスクをSDカードやUSBにコピーして、ディスクなしで遊べます。"
+
+msgid "Add channels or copy saves and Miis between your Wii and its backup."
+msgstr "チャンネルを追加したり、Wiiとそのコピーの間でセーブやMiiを移したりできます。"
+
+msgid "Skip SD games but keep using mods, themes and saves from the card."
+msgstr "SDカードのゲームは探さず、MODやテーマ、セーブは引き続き使います。"
+
+msgid "Add more folders where RiftWii looks for games."
+msgstr "RiftWiiがゲームを探すフォルダを追加できます。"
+
+msgid "Add a folder where RiftWii looks for mod packs."
+msgstr "RiftWiiがMODパックを探すフォルダを追加できます。"
+
+msgid "Look for games again and retry missing covers."
+msgstr "ゲームと足りないカバーをもう一度探します。"
+
+msgid "See which parts of the USB drive RiftWii couldn't read and how to fix them."
+msgstr "USBドライブの読めなかった場所と対処方法を見られます。"
+
+msgid "Checks for a newer version of RiftWii."
+msgstr "RiftWiiの新しいバージョンを確認します。"
+
+msgid "Send details about a problem and get a link you can share."
+msgstr "問題の情報を送って、共有できるリンクを受け取ります。"
+
+msgid "Send RiftWii's log to a USB Gecko in slot B so you can read it on a computer."
+msgstr "RiftWiiのログをスロットBのUSB Geckoに送り、パソコンで読めるようにします。"
+
+msgid "Use WiiRD to check games for bugs. Pause at start waits for your computer before play begins."
+msgstr "WiiRDでゲームの問題を調べられます。開始時に一時停止すると、パソコンの操作を待ちます。"
+
+msgid "Add, update or remove the channel that opens RiftWii from the Wii Menu."
+msgstr "WiiメニューからRiftWiiを開くチャンネルを追加、更新、削除します。"
+
+msgid "RiftWii {1} is out (you have {2}). Update now?"
+msgstr "RiftWii {1}が出ました（今は{2}です）。今すぐ更新しますか？"
+
+msgid "Skip this update?"
+msgstr "この更新を見送りますか？"
+
+msgid "RiftWii {1} is out. Go to Settings > Online > Check for updates."
+msgstr "RiftWii {1}が出ました。設定 > オンライン > 更新を確認 を選んでください。"
+
+msgid "Your music starts when the USB drive is ready."
+msgstr "USBドライブの準備ができると音楽が流れます。"
+
+msgid "Nothing in {1} played. Press A to pick other music."
+msgstr "{1}の音楽を再生できません。Aで別の音楽を選べます。"
+
+msgid "Choose a song, playlist or folder for the menu."
+msgstr "メニューで流す曲、リスト、フォルダを選べます。"
+
+msgid "A test setting sends games back to the Wii Menu. Press A to clear it."
+msgstr "テスト設定でWiiメニューに戻ります。Aで解除できます。"
+
+msgid "Quit from the HOME Menu to return to the Wii Menu."
+msgstr "HOMEメニューからゲームをやめるとWiiメニューに戻ります。"
+
+msgid "Quit from the HOME Menu to return to RiftWii."
+msgstr "HOMEメニューからゲームをやめるとRiftWiiに戻ります。"
+
+msgid "Install the RiftWii channel to return here when you quit a game."
+msgstr "RiftWiiチャンネルを入れると、ゲームをやめたときにここへ戻れます。"
+
+msgid "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here."
+msgstr "ホームにディスクを表示します。オフでもディスクは遊べます。ここでまたオンにできます。"
+
+msgid "Change how games look on your TV."
+msgstr "テレビでのゲームの見え方を変えます。"
+
+msgid "Choose the language, saves and other settings games use."
+msgstr "ゲームの言語やセーブ先などを選べます。"
+
+msgid "Set up your controllers and their buttons."
+msgstr "コントローラーやボタンを設定できます。"
+
+msgid "Choose what Home shows and how it looks."
+msgstr "ホームに表示するものや見た目を選べます。"
+
+msgid "Change the menu's look, language and sound."
+msgstr "メニューの見た目、言語、音を変えます。"
+
+msgid "Set up downloads, online play and updates."
+msgstr "ダウンロードやオンラインプレイ、更新の設定です。"
+
+msgid "Find games and mods or copy a Wii disc."
+msgstr "ゲームやMODを探したり、Wiiディスクをコピーしたりできます。"
+
+msgid "Get help, see what's new or report a problem."
+msgstr "ヘルプや新しい変更を見たり、問題を報告したりできます。"
+
+msgid "Download homebrew apps."
+msgstr "Homebrewアプリをダウンロードします。"
+
+msgid "Test USB controllers"
+msgstr "USBコントローラーをテスト"
+
+msgid "Calibrate GameCube pads"
+msgstr "GCコントローラーを調整"
+
+msgid "Auto-start last game"
+msgstr "前のゲームを自動で開始"
+
+msgid "Hide Home clock"
+msgstr "ホームの時計を隠す"
+
+msgid "Game page music"
+msgstr "ゲーム画面の音楽"
+
+msgid "USB drive issues"
+msgstr "USBドライブの問題"
+
+msgid "Update game names"
+msgstr "ゲーム名を更新"
+
+msgid "Test network"
+msgstr "接続をテスト"
+
+msgid "Check for updates"
+msgstr "更新を確認"
+
+msgid "RiftWii channel"
+msgstr "RiftWiiチャンネル"
+
+msgid "Choose the settings your emulators start with."
+msgstr "エミュレーターを開くときの設定を選べます。"
+
+msgid "Choose a menu language or use the Wii's setting."
+msgstr "メニューの言語を選ぶか、Wii本体の設定に合わせます。"
+
+msgid "Softens flicker. Turn it off for a sharper picture."
+msgstr "ちらつきを減らします。オフにするとくっきり見えます。"
+
+msgid "Choose 4:3 or widescreen for games that can switch."
+msgstr "対応するゲームで4:3かワイド画面を選べます。"
+
+msgid "Choose the game's language. Some games won't start in one they don't have."
+msgstr "ゲームの言語を選びます。入っていない言語では起動しないゲームもあります。"
+
+msgid "Choose a game cIOS or let RiftWii pick one that works."
+msgstr "ゲーム用cIOSを選ぶか、RiftWiiに任せます。"
+
+msgid "Show Wii channels that aren't games on Home too."
+msgstr "ゲーム以外のWiiチャンネルもホームに表示します。"
+
+msgid "Choose how round the channel tiles are or use the theme's shape."
+msgstr "チャンネルの角の丸さを選ぶか、テーマに合わせます。"
+
+msgid "Put a white background behind channel banners."
+msgstr "チャンネルのバナーに白い背景をつけます。"
+
+msgid "Roomy makes Names and Channels tiles smaller and farther apart."
+msgstr "ゆったり表示では名前やチャンネルが小さくなり、間が広がります。"
+
+msgid "Point at a page edge and press A to open it in Channels or Covers."
+msgstr "チャンネルやパッケージでは、横のページを指してAで開けます。"
+
+msgid "Match the menu to your TV so pictures keep their shape."
+msgstr "画像が伸びないよう、メニューをテレビに合わせます。"
+
+msgid "Make the menu smaller if your TV cuts off the edges."
+msgstr "テレビで端が切れるときはメニューを小さくしてください。"
+
+msgid "Change the menu's colors and pictures."
+msgstr "メニューの色や画像を変えます。"
+
+msgid "Preview and download themes made by other players."
+msgstr "みんなが作ったテーマを見てダウンロードできます。"
+
+msgid "Turn on Downloads in Settings > Online first."
+msgstr "先に設定 > オンラインでダウンロードをオンにしてください。"
+
+msgid "Choose a 12-hour or 24-hour clock for Home."
+msgstr "ホームの時計を12時間か24時間で表示します。"
+
+msgid "Use RiftWii's letters or the Wii Menu's."
+msgstr "RiftWiiかWiiメニューの文字を使います。"
+
+msgid "Use Wii Menu sounds if your theme has none."
+msgstr "テーマに効果音がなければ、Wiiメニューの音を使います。"
+
+msgid "Use Wii Menu music if your theme has none."
+msgstr "テーマに曲がなければ、Wiiメニューの曲を使います。"
+
+msgid "Quiet makes the pointer click softer."
+msgstr "静かにするとポインターの音が小さくなります。"

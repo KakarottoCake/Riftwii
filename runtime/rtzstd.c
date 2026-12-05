@@ -381,13 +381,25 @@ static void rtzstd_copy_long(uint8_t* dst, const uint8_t* src, uint32_t bytes) {
     }
 }
 
-/* Most literal runs and matches are a few bytes: those copy inline, a
- * byte at a time (always correct forward), and skip the long copy's
- * setup and its checkpoint (the sequence loop has its own). */
+/* Most literal runs and matches are a few bytes: those copy inline and
+ * skip the long copy's setup and its checkpoint (the sequence loop has
+ * its own). Words when the source is at least four bytes away, for the
+ * reason rtzstd_copy_long gives; closer repeats a byte at a time, which
+ * is always correct forward. */
 static inline void rtzstd_copy(uint8_t* dst, const uint8_t* src, uint32_t bytes) {
     if (bytes <= 16) {
-        uint32_t i;
-        for (i = 0; i < bytes; ++i) dst[i] = src[i];
+        const uintptr_t d = (uintptr_t)dst;
+        const uintptr_t s = (uintptr_t)src;
+        const uintptr_t distance = d > s ? d - s : s - d;
+        uint32_t i = 0;
+        if (distance >= 4) {
+            for (; i + 4 <= bytes; i += 4) {
+                uint32_t word;
+                __builtin_memcpy(&word, src + i, 4);
+                __builtin_memcpy(dst + i, &word, 4);
+            }
+        }
+        for (; i < bytes; ++i) dst[i] = src[i];
         return;
     }
     rtzstd_copy_long(dst, src, bytes);

@@ -27,5 +27,16 @@ static int32_t gc_usb_transfer(struct gc_rt_context* ctx, uint32_t ioctl, uint32
 /* UMS write: sector, count and bytes are all input vectors. The caller
  * has checked every extent before the jump. */
 int32_t gc_usb_write(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, uint32_t source) {
-    return gc_usb_transfer(ctx, 0x554D5304u, sector, count, source, 3, 0);
+    int32_t result;
+    const uint32_t msr = gc_irq_off();
+    /* Card writeback shares these buffers with the storage alarms. */
+    if (ctx->storage_busy || ctx->io_pending != 0 || ctx->ipc_sending) {
+        gc_irq_restore(msr);
+        return GC_TRACE_SKIPPED;
+    }
+    ctx->storage_busy = 1;
+    result = gc_usb_transfer(ctx, 0x554D5304u, sector, count, source, 3, 0);
+    ctx->storage_busy = 0;
+    gc_irq_restore(msr);
+    return result;
 }

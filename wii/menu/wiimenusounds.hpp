@@ -17,6 +17,11 @@ void LoadWiiMenuSounds();
 void SubstituteWiiMenuSound(const u8*& sound, s32& length, s32& rate);
 // Context-specific events. Uses the theme's click (or RiftWii's) as fallback.
 void PlayMenuSound(MenuSoundEvent event);
+// The Wii Menu's opening sound (WIPL_SE_WII_START), played as the menu
+// opens: how long it lasts in milliseconds, so the music can start as it
+// ends, or 0 when it didn't play (Wii Menu sounds off, or not loaded).
+// Never a fallback click.
+unsigned PlayWiiMenuOpeningSound();
 std::size_t WiiMenuSoundBytes();
 
 bool WiiMenuMusicFound();

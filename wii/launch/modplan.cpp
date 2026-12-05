@@ -14,6 +14,7 @@
 #include "di.hpp"
 #include "i18n.hpp"
 #include "log.hpp"
+#include "loadersettings.hpp"
 #include "netpacks.hpp"
 #include "progress.hpp"
 #include "riftwii/apply.hpp"
@@ -275,7 +276,13 @@ std::string similar_folder(const std::string& name, const std::string& xml_dir) 
         }
         return "";
     };
-    std::vector<std::string> dirs = {"/", xml_dir, "/riivolution", "/apps/riivolution", "/" + name};
+    std::vector<std::string> dirs;
+    for (const std::string& folder : pack_folders(Settings())) {
+        if (folder.compare(0, 3, "sd:") == 0) dirs.push_back(folder.substr(3));
+    }
+    dirs.push_back("/");
+    dirs.push_back(xml_dir);
+    dirs.push_back("/" + name);
     std::vector<Fat32Entry> top;
     bool missing = false;
     std::string ignored;

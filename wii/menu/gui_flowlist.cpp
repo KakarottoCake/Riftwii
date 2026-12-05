@@ -31,8 +31,7 @@ constexpr int kStepperW = kStep + kGap + kChipW + kGap + kStep;
 // c..." beside a short "Look for them". The floor keeps the usual short
 // values (On, Off, Auto) at one width, their arrows in line from row to row.
 constexpr int kStepperMinMiddle = 140;
-// A narrow list's rows (SetCompact): the option's arrows drawn smaller,
-// side by side at the row's end.
+// Compact options put their two small arrows side by side at the row's end.
 constexpr float kSmallScale = 0.72f;
 constexpr int kSmallStep = 25;      // the small arrow's visible circle, about
 constexpr int kSmallPair = 2 * kSmallStep + 4;
@@ -66,6 +65,14 @@ bool OpensScreen(const FlowRow& r) {
     return r.kind == FlowRow::Kind::Action && r.value.empty() && r.opens && !r.dim;
 }
 
+// A switch shows On and Off by itself, so those words are not written
+// beside it (a tester's mock-up: the text was clutter). Any other word
+// (the test build's "Demo") still is.
+bool SwitchSaysIt(const FlowRow& r) {
+    return r.kind == FlowRow::Kind::Toggle &&
+           (r.value == riftwii::wii::tr("On") || r.value == riftwii::wii::tr("Off"));
+}
+
 // On cards, the rows whose value is drawn as plain text at their end
 // (everything but a live Option's stepper and a Toggle's switch).
 bool EndsInText(const FlowRow& r) {
@@ -77,7 +84,7 @@ bool EndsInText(const FlowRow& r) {
 int ControlWidth(const FlowRow& r) {
     switch (r.kind) {
         case FlowRow::Kind::Option: return r.dim ? kChipW : kStepperW;
-        case FlowRow::Kind::Toggle: return kSwitchW + 64;
+        case FlowRow::Kind::Toggle: return SwitchSaysIt(r) ? kSwitchW : kSwitchW + 64;
         case FlowRow::Kind::Action:
             if (r.value.empty()) return r.opens && !r.dim ? kOpensW : 0;
             return kChipW;
@@ -104,9 +111,6 @@ GuiFlowList::GuiFlowList(int x, int y, int w, int n)
         detail[i] = new GuiText(nullptr, 14, skin::kInkDim);
         detail[i]->SetParent(this);
         detail[i]->SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-        tag[i] = new GuiText(nullptr, 13, skin::kAccentInk);
-        tag[i]->SetParent(this);
-        tag[i]->SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
     }
     soundOver = new GuiSound(button_over_pcm, button_over_pcm_size, SOUND::PCM);
     soundClick = new GuiSound(button_click_pcm, button_click_pcm_size, SOUND::PCM);
@@ -117,7 +121,6 @@ GuiFlowList::~GuiFlowList() {
         delete label[i];
         delete value[i];
         delete detail[i];
-        delete tag[i];
     }
     delete soundOver;
     delete soundClick;
@@ -174,24 +177,20 @@ int GuiFlowList::RowAt(int x, int y) const {
     return index < Count() ? index : -1;
 }
 
-GuiFlowList::Part GuiFlowList::PartAt(int row, int x, int y) const {
+GuiFlowList::Part GuiFlowList::PartAt(int row, int x) const {
     if (row < 0) return Part::None;
     const FlowRow& r = (*rows)[row];
-    // Under SetNotesUnder the arrows are on the top line; the explanation
-    // under them is the row's (A there opens the choice's list).
-    const bool onControlLine = !(notesUnder && !r.detail.empty()) || y < RowTop(row) + kCardGap + LineHeight(r) + 2;
-    if (compact && r.kind == FlowRow::Kind::Option && !r.dim) {
+    if (r.kind == FlowRow::Kind::Option && !r.dim) {
         const int right = ControlsRight();
-        if (x >= right - kSmallStep - 2) return Part::Forward;
-        if (x >= right - kSmallPair - 2) return Part::Back;
-        return Part::Body;
-    }
-    if (r.kind == FlowRow::Kind::Option && !r.dim && onControlLine) {
+        if (compact) {
+            if (x >= right - kSmallStep - 2) return Part::Forward;
+            if (x >= right - kSmallPair - 2) return Part::Back;
+            return Part::Body;
+        }
         // The arrows' hit areas reach a little past the buttons.
-        const int right = ControlsRight();
-        const int stepperW = StepperWidth(row);
+        const int back = right - StepperWidth(row);
         if (x >= right - kStep - 4) return Part::Forward;
-        if (x >= right - stepperW - 4 && x < right - stepperW + kStep + 4) return Part::Back;
+        if (x >= back - 4 && x < back + kStep + 4) return Part::Back;
     }
     return Part::Body;
 }
@@ -299,57 +298,47 @@ void GuiFlowList::Draw() {
             // A long value (a theme's name, a translation) keeps the
             // list's size and the chip cuts it off: one row in smaller
             // letters than the rest looked out of place.
-            value[i]->SetFontSize(15);
+            value[i]->SetFontSize(compact ? 14 : 15);
             value[i]->SetColor(r.dim ? skin::kInkDim : r.on ? skin::kAccentInk : skin::kInkSoft);
             value[i]->SetMaxWidth(kChipW - 20);
             if (compact) {
-                // The name above its value: both have the row's width less
-                // the control at its end, and a button's verb sits on the button.
+                // The name and value share the space left of the control.
                 const int room = ControlsRight() - x0 - kPad - (r.indent ? 22 : 0);
                 const bool onButton = cards && r.button && !text.empty();
                 int end = 0;
-                value[i]->SetFontSize(14);
                 if (r.kind == FlowRow::Kind::Option && !r.dim) end = kSmallPair;
                 else if (r.kind == FlowRow::Kind::Toggle) end = kSwitchW;
                 else if (onButton) end = std::min(value[i]->GetTextWidth(), kChipW - 20) + 32;
-                // At the row's end, not under the name: an action's chevron and a fact's value.
+                // Chevrons and facts stay at the row's end rather than under the name.
                 else if (OpensScreen(r)) end = kOpensW;
                 else if (r.kind == FlowRow::Kind::Info && !r.value.empty()) end = std::min(value[i]->GetTextWidth(), kChipW - 20);
                 label[i]->SetFontSize(r.heading ? 18 : note ? 14 : 16);
-                // A button that would cut its name goes under it instead.
-                stackedButton[i] = onButton && label[i]->GetTextWidth() > room - end - kPad;
-                label[i]->SetMaxWidth(stackedButton[i] ? room : room - (end ? end + kPad : 0));
-                value[i]->SetFontSize(14);
-                if (!onButton && r.kind != FlowRow::Kind::Info) value[i]->SetMaxWidth(room - (end ? end + kPad : 0));
+                const int textRoom = room - (end ? end + kPad : 0);
+                stackedButton[i] = onButton && label[i]->GetTextWidth() > textRoom;
+                label[i]->SetMaxWidth(stackedButton[i] ? room : textRoom);
+                if (!onButton && r.kind != FlowRow::Kind::Info) value[i]->SetMaxWidth(textRoom);
                 detail[i]->SetText(nullptr);
-                tag[i]->SetText(nullptr);
                 continue;
             }
             // On cards a value is plain text at the row's end (endText), so
             // the name may use the room up to it, not a whole chip's: "Get >"
             // left a theme's name only "Dashb..." on a half-width list.
+            const int textRoom = ControlsRight() - x0 - kPad - (r.indent ? 22 : 0) - (r.icon_column ? kIconRoom : 0);
             int control = ControlWidth(r);
             if (cards && EndsInText(r) && !text.empty()) control = std::min(value[i]->GetTextWidth(), kChipW - 20);
             if (cards && r.button && !text.empty()) control += 32;  // its button's padding
             stepperMiddle[i] = kChipW;
             if (cards && r.kind == FlowRow::Kind::Option && !r.dim) {
                 const int needed = value[i]->GetTextWidth() + 20;
-                stepperMiddle[i] = std::max(kStepperMinMiddle, std::min(needed, kChipW));
-                control = kStep + kGap + stepperMiddle[i] + kGap + kStep;
+                stepperMiddle[i] = std::clamp(needed, kStepperMinMiddle, kChipW);
+                value[i]->SetMaxWidth(stepperMiddle[i] - 20);
+                control = StepperWidth(index);
             }
-            label[i]->SetMaxWidth(ControlsRight() - x0 - kPad - (r.indent ? 22 : 0) - (r.icon_column ? kIconRoom : 0) -
-                                  (control ? control + kPad : 0));
+            const int labelRoom = textRoom - (control ? control + kPad : 0);
+            label[i]->SetMaxWidth(labelRoom);
             detail[i]->SetText(r.detail.empty() ? nullptr : r.detail.c_str());
             detail[i]->SetColor(skin::kInkDim);
-            tag[i]->SetText(notesUnder && !r.tag.empty() ? r.tag.c_str() : nullptr);
-            const int textRoom = ControlsRight() - x0 - kPad - (r.indent ? 22 : 0) - (r.icon_column ? kIconRoom : 0);
-            if (notesUnder) {
-                // Under the control: the row's whole width, less the tag.
-                const int tagRoom = r.tag.empty() ? 0 : tag[i]->GetTextWidth() + kPad;
-                detail[i]->SetMaxWidth(textRoom - tagRoom);
-            } else {
-                detail[i]->SetMaxWidth(textRoom - (control ? control + kPad : 0));
-            }
+            detail[i]->SetMaxWidth(labelRoom);
         }
     }
 
@@ -436,31 +425,17 @@ void GuiFlowList::Draw() {
         // label goes above the row's middle and the detail under it, in the
         // dim ink, as a value under a label is drawn elsewhere.
         const int textLeft = labelX + (r.icon_column ? kIconRoom : 0);
-        const int lineH = LineHeight(r);
-        // A narrow list: the name above its value (when the value is shown
-        // under it), or alone in the row's middle.
-        const bool valueUnder = compact && !r.value.empty() && r.kind != FlowRow::Kind::Info && !(cards && r.button);
+        const bool valueUnder = compact && !r.value.empty() && r.kind != FlowRow::Kind::Info && !(cards && r.button) &&
+                                !SwitchSaysIt(r);
         const bool buttonUnder = compact && stackedButton[i] && cards && r.button && !r.value.empty();
-        const int compactPoints = r.heading ? 18 : (r.kind == FlowRow::Kind::Info && !fact) ? 14 : 16;
         if (compact) {
-            label[i]->SetPosition(textLeft, buttonUnder ? y + kCardGap + kCompactTop - 1
-                : valueUnder ? y + kCardGap + kCompactTop : y + (rowH - compactPoints) / 2 - 2);
+            const int compactPoints = r.heading ? 18 : (r.kind == FlowRow::Kind::Info && !fact) ? 14 : 16;
+            const int nameTop = y + kCardGap + kCompactTop;
+            int labelY = y + (rowH - compactPoints) / 2 - 2;
+            if (buttonUnder) labelY = nameTop - 1;
+            else if (valueUnder) labelY = nameTop;
+            label[i]->SetPosition(textLeft, labelY);
             label[i]->Draw();
-        } else if (notesUnder && !r.detail.empty()) {
-            // The label and the control on the top line; the explanation
-            // under both, and when the change takes effect at its end.
-            label[i]->SetPosition(textLeft, y + kCardGap + (lineH - labelH) / 2 - 1);
-            label[i]->Draw();
-            // Tucked 3 px into the control line: the font's letters start
-            // that far below their top, and the low parts of g, y and p
-            // need the room at the card's bottom edge.
-            const int detailY = y + kCardGap + lineH - 3;
-            detail[i]->SetPosition(textLeft, detailY);
-            detail[i]->Draw();
-            if (!r.tag.empty()) {
-                tag[i]->SetPosition(right - tag[i]->GetTextWidth(), detailY + 1);
-                tag[i]->Draw();
-            }
         } else if (r.detail.empty()) {
             label[i]->SetPosition(textLeft, y + (rowH - labelH) / 2 - 2);
             label[i]->Draw();
@@ -471,10 +446,8 @@ void GuiFlowList::Draw() {
             detail[i]->Draw();
         }
 
-        // Controls sit on the top line (the whole row without SetNotesUnder).
-        const int lineTop = notesUnder && !r.detail.empty() ? y + kCardGap : y;
-        const int cy = lineTop + (lineH - kChipH) / 2;  // controls' top
-        const int textY = lineTop + (lineH - 15) / 2 - 2;
+        const int cy = y + (rowH - kChipH) / 2;  // controls' top
+        const int textY = y + (rowH - 15) / 2 - 2;
         // A value that just changed comes in from the side, fading up.
         if (shownValue[index] != r.value) {
             if (!shownValue[index].empty() || valueIn[index] < 1.0f) valueIn[index] = 0.0f;
@@ -499,49 +472,46 @@ void GuiFlowList::Draw() {
             value[i]->SetAlpha(255);
         };
         if (cards && r.kind != FlowRow::Kind::Toggle) {
-            // A live option keeps its two small arrows even with no value:
-            // compact hit testing has them for every live option.
-            if (compact && (valueUnder || (r.kind == FlowRow::Kind::Option && !r.dim))) {
-                // Under the name, in the dim ink or the accent; a live
-                // option's two small arrows at the row's end.
+            const bool liveOption = r.kind == FlowRow::Kind::Option && !r.dim;
+            if (compact && (valueUnder || liveOption)) {
+                // Even a live option with no value retains both arrow targets.
                 value[i]->SetPosition(textLeft, y + kCardGap + kCompactTop + 20);
                 value[i]->Draw();
-                if (r.kind == FlowRow::Kind::Option && !r.dim) {
+                if (liveOption) {
                     const bool overBack = index == hover && hoverPart == Part::Back && !dragging;
-                    const bool overFwd = index == hover && hoverPart == Part::Forward && !dragging;
+                    const bool overForward = index == hover && hoverPart == Part::Forward && !dragging;
                     const float midY = y + rowH / 2.0f;
                     const skin::Tex& back = overBack ? skin::stepBackOver : skin::stepBack;
-                    const skin::Tex& fwd = overFwd ? skin::stepForwardOver : skin::stepForward;
+                    const skin::Tex& forward = overForward ? skin::stepForwardOver : skin::stepForward;
                     skin::Draw(back, right - kSmallPair + kSmallStep / 2.0f - back.w / 2.0f, midY - back.h / 2.0f, alpha, kSmallScale);
-                    skin::Draw(fwd, right - kSmallStep / 2.0f - fwd.w / 2.0f, midY - fwd.h / 2.0f, alpha, kSmallScale);
+                    skin::Draw(forward, right - kSmallStep / 2.0f - forward.w / 2.0f, midY - forward.h / 2.0f, alpha, kSmallScale);
                 }
-            } else if (r.kind == FlowRow::Kind::Option && !r.dim) {
-                // The value between its arrows (each a button of its own),
-                // which close in on it (kStepperMinMiddle).
-                const int middle = stepperMiddle[i] != 0 ? stepperMiddle[i] : kChipW;
-                const int backX = right - (kStep + kGap + middle + kGap + kStep);
-                const int chipX = backX + kStep + kGap, fwdX = right - kStep;
-                {
-                    const int by = lineTop + (lineH - kStep) / 2;
-                    const bool overBack = index == hover && hoverPart == Part::Back && !dragging;
-                    const bool overFwd = index == hover && hoverPart == Part::Forward && !dragging;
-                    skin::Draw(overBack ? skin::stepBackOver : skin::stepBack, backX - 4, by - 4, alpha);
-                    skin::Draw(overFwd ? skin::stepForwardOver : skin::stepForward, fwdX - 4, by - 4, alpha);
-                }
-                chipText(chipX, middle);
+            } else if (liveOption) {
+                const int backX = right - StepperWidth(index);
+                const int forwardX = right - kStep;
+                const bool overBack = index == hover && hoverPart == Part::Back && !dragging;
+                const bool overForward = index == hover && hoverPart == Part::Forward && !dragging;
+                const auto drawArrow = [&](const skin::Tex& arrow, int x) {
+                    const float arrowX = x + (kStep - arrow.w) / 2.0f;
+                    const float arrowY = y + (rowH - arrow.h) / 2.0f;
+                    skin::Draw(arrow, arrowX, arrowY, alpha);
+                };
+                drawArrow(overBack ? skin::stepBackOver : skin::stepBack, backX);
+                drawArrow(overForward ? skin::stepForwardOver : skin::stepForward, forwardX);
+                chipText(backX + kStep + kGap, stepperMiddle[i]);
             } else if (r.button && !r.value.empty()) {
-                // A thing to do: its verb on a button of its own, the
-                // theme's primary tile, so it does not read as a setting.
+                // The verb gets its own button, but the accent ring is
+                // reserved for the row that currently has the focus.
                 const int tw = std::min(value[i]->GetTextWidth(), kChipW - 20);
-                // Under a long name: at its left, on the value's line, clear of the name and the card's edge.
+                // A button that would cut off the name goes on the value's line.
                 const int bw = tw + 32, bh = buttonUnder ? 20 : kChipH + 2;
                 const int bx = buttonUnder ? textLeft : right - bw;
                 const int by = buttonUnder ? y + kCardGap + kCompactTop + 22 : cy - 1;
-                const bool over = index == lit && !dragging;
-                skin::DrawNine(over ? skin::tile9PrimaryOver : skin::tile9Primary, bx - kCardShadow, by - kCardShadow,
+                const bool over = isLit && !r.dim;
+                skin::DrawNine(over ? skin::tile9PrimaryOver : skin::tile9, bx - kCardShadow, by - kCardShadow,
                                bw + 2 * kCardShadow, bh + 2 * kCardShadow, skin::kTileCorner,
                                r.dim ? alpha / 2 : alpha);
-                value[i]->SetColor(r.dim ? skin::kInkDim : skin::kAccentInk);
+                value[i]->SetColor(r.dim ? skin::kInkDim : over ? skin::kAccentInk : skin::kInk);
                 value[i]->SetPosition(bx + (bw - tw) / 2, buttonUnder ? by + (bh - 15) / 2 - 1 : textY);
                 value[i]->Draw();
             } else if (!r.value.empty() || OpensScreen(r)) {
@@ -575,8 +545,8 @@ void GuiFlowList::Draw() {
                 const int swAlpha = r.dim ? alpha / 2 : alpha;
                 if (sw < 1.0f) skin::Draw(skin::switchOff, swX - 3, cy - 4, swAlpha);
                 if (sw > 0.0f) skin::Draw(skin::switchOn, swX - 3, cy - 4, static_cast<int>(swAlpha * sw));
+                if (SwitchSaysIt(r)) break;
                 if (compact) {
-                    // Under the name, as an option's value is.
                     value[i]->SetPosition(textLeft, y + kCardGap + kCompactTop + 20);
                 } else {
                     value[i]->SetPosition(swX - 12 - value[i]->GetTextWidth(), textY);
@@ -716,7 +686,7 @@ void GuiFlowList::Update(GuiTrigger* t) {
             return;
         }
         const int row = RowAt(px, py);
-        const Part part = PartAt(row, px, py);
+        const Part part = PartAt(row, px);
         if ((row != hover || part != hoverPart) && Actionable(row)) soundOver->Play();
         hover = row;
         hoverPart = part;

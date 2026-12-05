@@ -338,7 +338,7 @@ namespace {
 
 // Leaves the libwiigui renderer for the disc phase (the GUI thread is
 // already halted by MainMenu): its last frame, the launch screen, stays
-// up and the log prints into the white card on it. Music kept for the
+// up and the log prints into the themed card on it. Music kept for the
 // launch plays on, and LaunchMusicEnd shuts the audio down later.
 // A game launch with Settings > Launch screen on Game's box: the box
 // stays on the card (ShowLaunchFrame drew it) and the log is held back
@@ -370,7 +370,7 @@ void EnterConsolePhase(bool music_kept) {
         riftwii::wii::LogPrintHeld();
     }
     riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
-    // Under the log, still on the white card: the stage and the bar.
+    // Under the log, still on the themed card: the stage and the bar.
     riftwii::wii::ProgressAttach(Menu_CurrentXfb(), Menu_XfbWidth(), Menu_XfbHeight(), left, barTop, width);
 }
 
@@ -833,10 +833,9 @@ int main() {
     // Before the adapter stops: what the player had plugged in, for the
     // launch's log.
     const std::string controllers = riftwii::wii::DescribeControllers();
-    // A launch keeps the music under its log, so the launch screen is not
-    // silent while the disc is checked and the launch prepared (a tester
-    // found the quiet gap awkward); it fades out before the game's IOS or
-    // the game itself takes over (LaunchMusicEnd).
+    // Only an explicit "Keep playing" choice carries music into a launch.
+    // The default already faded it as the launch frame appeared; other
+    // ways out of the menu stop it here too.
     const bool game_launch = action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_PLAY_CHANNEL;
     const bool music_kept = game_launch && riftwii::wii::MenuMusicKeepForLaunch();
     if (!music_kept) riftwii::wii::MenuMusicFadeOut();  // also stops it for a launch that keeps none

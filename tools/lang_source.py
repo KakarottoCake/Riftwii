@@ -53,11 +53,6 @@ T = {
         "249〜251にd2x cIOSがありません: まだゲームを起動できません",
         "Nenhum cIOS d2x em 249-251: os jogos ainda não podem iniciar",
         "Nessun cIOS d2x in 249-251: i giochi non possono ancora partire"),
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.": (
-        "Ningún juego tiene packs en sd:/riivolution todavía. Pulsa 1 para ver todos.",
-        "sd:/riivolution にパックのあるゲームはまだありません。1ですべてのゲームを表示します。",
-        "Nenhum jogo tem packs em sd:/riivolution ainda. Aperte 1 para ver todos.",
-        "Nessun gioco ha ancora pacchetti in sd:/riivolution. Premi 1 per vederli tutti."),
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)": (
         "No se encontraron juegos (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
         "ゲームが見つかりません (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
@@ -91,6 +86,21 @@ T = {
         "{1}は、RiftWiiがドライブを読み終わると開きます。",
         "{1} abre quando o RiftWii terminar de ler as unidades.",
         "{1} si aprirà quando RiftWii avrà finito di leggere le unità."),
+    "{1} opens once RiftWii has finished reading the SD card.": (
+        "{1} se abrirá cuando RiftWii termine de leer la tarjeta SD.",
+        "{1}は、RiftWiiがSDカードを読み終わると開きます。",
+        "{1} abre quando o RiftWii terminar de ler o cartão SD.",
+        "{1} si aprirà quando RiftWii avrà finito di leggere la scheda SD."),
+    "Mod settings open after the scan. Play checks for mods and skips the rest of the game list.": (
+        "Los ajustes de mods se abren al terminar la lectura. Jugar busca mods y omite el resto de la lista de juegos.",
+        "MOD設定は読み込み後に開けます。プレイを選ぶとMODを確認し、残りのゲーム一覧の読み込みを省きます。",
+        "As opções de mods abrem após a leitura. Jogar procura mods e pula o resto da lista de jogos.",
+        "Le impostazioni delle mod si aprono a lettura conclusa. Gioca cerca le mod e salta il resto dell'elenco dei giochi."),
+    "Checking for mods before play...": (
+        "Buscando mods antes de jugar...",
+        "プレイ前にMODを確認しています...",
+        "Procurando mods antes de jogar...",
+        "Ricerca delle mod prima di giocare..."),
     "RiftWii is still reading the drives.": (
         "RiftWii todavía está leyendo las unidades.",
         "RiftWiiはまだドライブを読み込んでいます。",
@@ -183,11 +193,6 @@ T = {
     "On: {1}": ("Activados: {1}", "オン: {1}", "Ativados: {1}", "Attivi: {1}"),
     "No mods for this game.": ("No hay mods para este juego.", "このゲームのMODはありません。", "Nenhum mod para este jogo.",
                                "Nessuna mod per questo gioco."),
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.": (
-        "No hay mods en la tarjeta SD. Pon los XML de Riivolution en sd:/riivolution.",
-        "SDカードにMODがありません。RiivolutionのXMLを sd:/riivolution に入れてください。",
-        "Nenhum mod no cartão SD. Coloque os XML do Riivolution em sd:/riivolution.",
-        "Nessuna mod sulla scheda SD. Metti gli XML di Riivolution in sd:/riivolution."),
     "1 mod pack for this game. Press A to turn it on.": (
         "1 paquete de mods para este juego. Pulsa A para activarlo.",
         "このゲームのMODパックが1個あります。Aでオンにできます。",
@@ -202,10 +207,6 @@ T = {
                                "Nessuna mod sulla scheda SD"),
     "No mods for this game": ("No hay mods para este juego", "このゲームのMODはありません", "Nenhum mod para este jogo",
                               "Nessuna mod per questo gioco"),
-    "Put Riivolution XML in sd:/riivolution": ("Pon los XML de Riivolution en sd:/riivolution",
-                                               "RiivolutionのXMLを sd:/riivolution に入れてください",
-                                               "Coloque os XML do Riivolution em sd:/riivolution",
-                                               "Metti gli XML di Riivolution in sd:/riivolution"),
     "1 XML file is for another game": (
         "1 archivo XML es de otro juego",
         "1個のXMLは他のゲーム用です",
@@ -264,11 +265,6 @@ T = {
     "Deflicker": ("Antiparpadeo", "ちらつき防止", "Antitremulação", "Antisfarfallio"),
     "Black borders": ("Bordes negros", "黒い枠", "Bordas pretas", "Bordi neri"),
     "Region video fix": ("Corrección de vídeo por región", "地域ビデオ修正", "Correção de vídeo por região", "Correzione video per regione"),
-    "For a US or Japanese game that shows no picture on a console from another region: the game is told the video hardware matches its region.": (
-        "Para un juego de EE. UU. o de Japón que no muestra imagen en una consola de otra región: al juego se le dice que el hardware de vídeo coincide con su región.",
-        "他の地域の本体で映像が出ない北米版・日本版のゲーム向け：ビデオ機器がゲームの地域と同じだとゲームに伝えます。",
-        "Para um jogo dos EUA ou do Japão que não mostra imagem num console de outra região: o jogo é informado de que o hardware de vídeo corresponde à sua região.",
-        "Per un gioco americano o giapponese che non mostra immagini su una console di un'altra regione: al gioco viene detto che l'hardware video corrisponde alla sua regione."),
     "Framebuffer": ("Framebuffer", "フレームバッファ", "Framebuffer", "Framebuffer"),
     "704 pixels": ("704 píxeles", "704ピクセル", "704 pixels", "704 pixel"),
     "720 pixels (full)": ("720 píxeles (completo)", "720ピクセル (全体)", "720 pixels (total)", "720 pixel (pieno)"),
@@ -285,25 +281,11 @@ T = {
     "Default ({1})": ("Predeterminado ({1})", "標準 ({1})", "Padrão ({1})", "Predefinito ({1})"),
     "On, none picked": ("Sí, ninguno elegido", "オン (未選択)", "Sim, nenhuma escolhida", "Sì, nessuno scelto"),
     "On, {1} picked": ("Sí, {1} elegidos", "オン ({1}個)", "Sim, {1} escolhidas", "Sì, {1} scelti"),
-    "Cheat codes for this game. Press A to choose them.": ("Códigos de trucos para este juego. Pulsa A para elegirlos.",
-                                                           "このゲームのチートコードです。Aで選びます。",
-                                                           "Códigos de trapaça deste jogo. Aperte A para escolhê-los.",
-                                                           "Codici trucco per questo gioco. Premi A per sceglierli."),
-    "A filter that softens the picture to hide flicker. Off gives the sharpest picture.": (
-        "Un filtro que suaviza la imagen para ocultar el parpadeo. Con No se ve más nítida.",
-        "ちらつきを抑えるために画面をぼかすフィルターです。オフにすると一番くっきりします。",
-        "Um filtro que suaviza a imagem para esconder a tremulação. Com Não ela fica mais nítida.",
-        "Un filtro che ammorbidisce l'immagine per nascondere lo sfarfallio. Con No è più nitida."),
     "Remove stretches the picture over the bars at the sides. Remove all also stretches it over the bars at the top and bottom: experimental, some games show a broken picture or crash with it.": (
         "Quitar estira la imagen sobre las barras de los lados. Quitar todo también la estira sobre las barras de arriba y abajo: es experimental, con ello algunos juegos muestran una imagen rota o se cuelgan.",
         "「なくす」にすると左右の黒い帯の上まで画面を引き伸ばします。「すべてなくす」は上下の帯の上まで引き伸ばします。実験的な機能で、画面が崩れたり止まったりするゲームがあります。",
         "Remover estica a imagem sobre as barras dos lados. Remover tudo também a estica sobre as barras de cima e de baixo: é experimental, com isso alguns jogos mostram a imagem quebrada ou travam.",
         "Rimuovi allarga l'immagine sopra le bande ai lati. Rimuovi tutto la allarga anche sopra le bande in alto e in basso: è sperimentale, con questa opzione alcuni giochi mostrano un'immagine rovinata o si bloccano."),
-    "Remove takes away the bars at the sides; Remove all also the top and bottom (experimental).": (
-        "Quitar elimina las barras de los lados; Quitar todo también las de arriba y abajo (experimental).",
-        "「なくす」は左右の帯を、「すべてなくす」は上下の帯も消します（実験的）。",
-        "Remover tira as barras dos lados; Remover tudo também as de cima e de baixo (experimental).",
-        "Rimuovi toglie le bande ai lati; Rimuovi tutto anche quelle in alto e in basso (sperimentale)."),
     "Last time, this game left black borders on all sides.": ("La última vez, este juego dejó bordes negros por todos lados.",
                                                               "前回、このゲームは上下左右に黒い枠がありました。",
                                                               "Da última vez, este jogo deixou bordas pretas em todos os lados.",
@@ -392,8 +374,6 @@ T = {
     "Other": ("Otros", "その他", "Outros", "Altro"),
     "Language": ("Idioma", "言語", "Idioma", "Lingua"),
     "Wii: {1}": ("Wii: {1}", "Wii: {1}", "Wii: {1}", "Wii: {1}"),
-    "Get the latest game names": ("Actualizar nombres de juegos", "最新のゲーム名を取得", "Atualizar nomes dos jogos",
-                                  "Aggiorna i nomi dei giochi"),
     "Download missing covers": ("Descargar portadas que faltan", "足りないカバーをダウンロード", "Baixar capas que faltam",
                                 "Scarica le copertine mancanti"),
     "Missing covers will be downloaded when you go back to Home.": (
@@ -401,6 +381,20 @@ T = {
         "ホームに戻ると、足りないカバーをダウンロードします。",
         "As capas que faltam serão baixadas quando você voltar ao Início.",
         "Le copertine mancanti verranno scaricate quando torni alla Home."),
+    "Download all 3D covers": ("Descargar todas las portadas 3D", "すべての3Dパッケージをダウンロード",
+        "Baixar todas as capas 3D", "Scarica tutte le copertine 3D"),
+    "Downloads a 3D cover for every game.": ("Descarga una portada 3D para cada juego.", "すべてのゲームの3Dパッケージをダウンロードします。",
+        "Baixa uma capa 3D para cada jogo.", "Scarica una copertina 3D per ogni gioco."),
+    "3D covers for every game will be downloaded when you go back to Home.": ("Las portadas 3D de todos los juegos se descargarán cuando vuelvas a Inicio.", "ホームに戻ると、すべてのゲームの3Dパッケージをダウンロードします。",
+        "As capas 3D de todos os jogos serão baixadas quando você voltar ao Início.", "Le copertine 3D di tutti i giochi verranno scaricate quando torni alla Home."),
+    "Getting 3D covers: {1} of {2}": ("Descargando portadas 3D: {1} de {2}", "3Dパッケージを取得中: {1}/{2}",
+        "Baixando capas 3D: {1} de {2}", "Scaricamento copertine 3D: {1} di {2}"),
+    "3D covers are downloaded for every game GameTDB has one for.": ("Se descargaron las portadas 3D de todos los juegos que tienen una en GameTDB.", "GameTDBにあるすべてのゲームの3Dパッケージをダウンロードしました。",
+        "As capas 3D de todos os jogos que têm uma no GameTDB foram baixadas.", "Sono state scaricate le copertine 3D di tutti i giochi che ne hanno una su GameTDB."),
+    "3D covers stopped: the SD card could not save one. Check that it has free space.": ("Las portadas 3D se detuvieron: la tarjeta SD no pudo guardar una. Comprueba que tenga espacio libre.", "3Dパッケージを止めました: SDカードに保存できませんでした。空き容量を確認してください。",
+        "As capas 3D pararam: o cartão SD não conseguiu salvar uma. Verifique se ele tem espaço livre.", "Copertine 3D interrotte: la scheda SD non è riuscita a salvarne una. Controlla che abbia spazio libero."),
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.": ("{1} portadas 3D descargadas; {2} sin respuesta. Pulsa Descargar todas las portadas 3D más tarde.", "3Dパッケージを{1}件ダウンロードしました。{2}件は応答がありませんでした。あとで「すべての3Dパッケージをダウンロード」をもう一度押してください。",
+        "{1} capas 3D baixadas; {2} sem resposta. Aperte Baixar todas as capas 3D de novo mais tarde.", "{1} copertine 3D scaricate; {2} senza risposta. Premi di nuovo Scarica tutte le copertine 3D più tardi."),
     "Update": ("Actualizar", "更新", "Atualizar", "Aggiorna"),
     "Menu IOS": ("IOS del menú", "メニューのIOS", "IOS do menu", "IOS del menu"),
     "Menu IOS: IOS 58 (no d2x cIOS found)": ("IOS del menú: IOS 58 (no hay cIOS d2x)", "メニューのIOS: IOS 58 (d2x cIOSなし)",
@@ -442,16 +436,6 @@ T = {
                                                    "次にRiftWiiを起動したときに反映されます。",
                                                    "Vale a partir da próxima vez que o RiftWii abrir.",
                                                    "Ha effetto al prossimo avvio di RiftWii."),
-    "Only servers named by <network> in an XML on the card are used.": (
-        "Solo se usan los servidores indicados con <network> en un XML de la tarjeta.",
-        "カード上のXMLの<network>で指定されたサーバーだけを使います。",
-        "Só são usados os servidores indicados por <network> em um XML do cartão.",
-        "Si usano solo i server indicati da <network> in un XML sulla scheda."),
-    "The next launch copies every file of its network packs again.": (
-        "El próximo inicio vuelve a copiar todos los archivos de sus packs de red.",
-        "次の起動時に、ネットワークのパックのファイルをすべてコピーし直します。",
-        "O próximo início copia de novo todos os arquivos dos packs da rede.",
-        "Il prossimo avvio copia di nuovo tutti i file dei suoi pacchetti in rete."),
 
     # Launch
     "Starting": ("Iniciando", "起動中", "Iniciando", "Avvio di"),
@@ -477,8 +461,6 @@ T = {
     # The GameCube adapter (Settings). "Tap" is its name in Japan.
     "GameCube adapter": ("Adaptador de GameCube", "GCコントローラ接続タップ", "Adaptador de GameCube",
                          "Adattatore GameCube"),
-    "Check USB controllers": ("Probar los mandos USB", "USBコントローラを確認",
-                              "Testar os controles USB", "Prova i controller USB"),
     "Test": ("Probar", "テスト", "Testar", "Prova"),
     # First-start tutorial
     "Welcome to RiftWii": ("Te damos la bienvenida a RiftWii", "RiftWiiへようこそ", "Boas-vindas ao RiftWii", "Benvenuto in RiftWii"),
@@ -505,11 +487,6 @@ T = {
     "Let's go": ("¡Vamos!", "はじめる", "Vamos lá", "Iniziamo"),
     "Tutorial": ("Tutorial", "チュートリアル", "Tutorial", "Tutorial"),
     "Show": ("Ver", "表示", "Ver", "Mostra"),
-    "The short tour of RiftWii's basics that a new SD card starts with.": (
-        "El breve recorrido por lo básico de RiftWii que aparece con una tarjeta SD nueva.",
-        "新しいSDカードで最初に表示される、RiftWiiの基本の短いガイドです。",
-        "O breve tour pelo básico do RiftWii que aparece com um cartão SD novo.",
-        "La breve guida alle basi di RiftWii che appare con una nuova scheda SD."),
     "Credits and license": ("Créditos y licencia", "クレジットとライセンス", "Créditos e licença", "Riconoscimenti e licenza"),
     "View": ("Ver", "表示", "Ver", "Vedi"),
     "A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.": (
@@ -517,28 +494,6 @@ T = {
         "ゲームキューブのゲームは専用のフォルダに、usb:/games/<ID>/game.isoとして入れます。",
         "Um jogo de GameCube vai numa pasta própria, como usb:/games/<seu ID>/game.iso.",
         "Un gioco GameCube va in una cartella tutta sua, come usb:/games/<il suo ID>/game.iso."),
-    "Look for them: games in sd:/wbfs and sd:/games are listed on Home.": (
-        "Buscarlos: los juegos de sd:/wbfs y sd:/games aparecen en Inicio.",
-        "探す: sd:/wbfs と sd:/games のゲームがホームに表示されます。",
-        "Procurar: os jogos em sd:/wbfs e sd:/games aparecem no Início.",
-        "Cercali: i giochi in sd:/wbfs e sd:/games compaiono nella Home."),
-    "Who RiftWii's parts come from, its license (the GNU GPL, version 3 or later) and where its source is.": (
-        "De quién vienen las partes de RiftWii, su licencia (la GNU GPL, versión 3 o posterior) y dónde está su código fuente.",
-        "RiftWiiの各部分の作者、ライセンス (GNU GPL バージョン3以降) とソースコードの場所。",
-        "De quem vêm as partes do RiftWii, sua licença (a GNU GPL, versão 3 ou posterior) e onde está seu código-fonte.",
-        "Da chi provengono le parti di RiftWii, la sua licenza (la GNU GPL, versione 3 o successiva) e dove si trova il suo codice sorgente."),
-    "Experimental. With the adapter plugged in when a game starts, its controllers fill the empty ports in games that take a GameCube controller. Needs IOS 58 or a d2x cIOS.": (
-        "Experimental. Si el adaptador está conectado al iniciar un juego, sus mandos ocupan los puertos libres en los juegos que aceptan el mando de GameCube. Necesita IOS 58 o un cIOS d2x.",
-        "試験的な機能です。ゲーム開始時に接続タップがつながっていれば、ゲームキューブコントローラ対応のゲームで、空いているポートに入ります。IOS 58かd2x cIOSが必要です。",
-        "Experimental. Com o adaptador conectado quando um jogo começa, os controles dele ocupam as portas livres nos jogos que aceitam o controle de GameCube. Precisa do IOS 58 ou de um cIOS d2x.",
-        "Sperimentale. Con l'adattatore collegato all'avvio di un gioco, i suoi controller occupano le porte libere nei giochi che accettano il controller GameCube. Serve l'IOS 58 o un cIOS d2x."),
-    "Experimental. Always on, even with no adapter plugged in, so it can be plugged in during a game. It needs IOS 58 or a d2x cIOS.": (
-        "Experimental. Siempre activo, aunque no haya adaptador, para poder conectarlo durante el juego. Necesita IOS 58 o un cIOS d2x.",
-        "試験的な機能です。接続タップがなくても常に有効なので、ゲーム中につなぐこともできます。IOS 58かd2x cIOSが必要です。",
-        "Experimental. Sempre ativo, mesmo sem adaptador, para poder conectá-lo durante o jogo. Precisa do IOS 58 ou de um cIOS d2x.",
-        "Sperimentale. Sempre attivo, anche senza adattatore, così lo si può collegare durante il gioco. Serve l'IOS 58 o un cIOS d2x."),
-    "Experimental. The adapter is left alone.": ("Experimental. El adaptador no se usa.", "試験的な機能です。接続タップは使いません。", "Experimental. O adaptador não é usado.",
-                                   "Sperimentale. L'adattatore non viene usato."),
     "Adapter: working": ("Adaptador: funcionando", "接続タップ：動作中", "Adaptador: funcionando", "Adattatore: funziona"),
     "Adapter: working. For rumble, plug in its gray USB plug too.": (
         "Adaptador: funcionando. Para la vibración, conecta también su enchufe USB gris.",
@@ -578,44 +533,8 @@ T = {
     "Port {1}": ("Puerto {1}", "ポート{1}", "Porta {1}", "Porta {1}"),
     "nothing plugged in": ("nada conectado", "未接続", "nada conectado", "niente collegato"),
     # Settings: what a row does, shown when it takes the focus.
-    "The menu's language. Wii follows the console's own setting.": (
-        "El idioma del menú. Wii sigue el ajuste de la consola.",
-        "メニューの言語です。「Wii」は本体の設定に合わせます。",
-        "O idioma do menu. Wii segue a configuração do console.",
-        "La lingua del menu. Wii segue l'impostazione della console."),
-    "Downloads the newest game names from GameTDB.": (
-        "Descarga los nombres de juegos más recientes de GameTDB.",
-        "GameTDBから最新のゲーム名をダウンロードします。",
-        "Baixa os nomes de jogos mais recentes do GameTDB.",
-        "Scarica i nomi dei giochi più recenti da GameTDB."),
-    "Downloads the covers, boxes and 3D covers Home does not have yet from GameTDB. A game GameTDB has no picture for stays without one.": (
-        "Descarga de GameTDB las portadas, cajas y portadas 3D que faltan en Inicio. Si GameTDB no tiene imagen de un juego, seguirá sin ella.",
-        "ホームにまだないカバー、ケース、3DカバーをGameTDBからダウンロードします。GameTDBに画像がないゲームは、画像なしのままです。",
-        "Baixa do GameTDB as capas, caixas e capas 3D que ainda faltam no Início. Um jogo sem imagem no GameTDB continua sem ela.",
-        "Scarica da GameTDB le copertine, le custodie e le copertine 3D che mancano nella Home. Un gioco senza immagini su GameTDB resta senza."),
-    "Shows live what the controllers in the adapter are pressing.": (
-        "Muestra en directo lo que pulsan los mandos del adaptador.",
-        "接続タップのコントローラで押しているボタンをその場で表示します。",
-        "Mostra ao vivo o que os controles do adaptador estão apertando.",
-        "Mostra in tempo reale cosa premono i controller dell'adattatore."),
-    "Reads the SD card and the USB drive again, and retries missing covers, boxes and 3D covers.": (
-        "Vuelve a leer la tarjeta SD y la unidad USB, e intenta descargar de nuevo las portadas, cajas y portadas 3D que faltan.",
-        "SDカードとUSBドライブをもう一度読み込み、足りないカバー、ケース、3Dカバーのダウンロードをもう一度試します。",
-        "Lê o cartão SD e a unidade USB de novo e tenta baixar novamente as capas, caixas e capas 3D que faltam.",
-        "Rilegge la scheda SD e l'unità USB e riprova a scaricare le copertine, le custodie e le copertine 3D mancanti."),
-    "No d2x cIOS was found in slots 248 to 252, so the menu runs under IOS 58. Install d2x to play games from SD or USB.": (
-        "No se encontró ningún cIOS d2x en los slots 248 a 252, así que el menú usa el IOS 58. Instala d2x para jugar desde SD o USB.",
-        "スロット248〜252にd2x cIOSがないため、メニューはIOS 58で動いています。SDやUSBのゲームを遊ぶにはd2xを入れてください。",
-        "Nenhum cIOS d2x foi encontrado nos slots 248 a 252, então o menu usa o IOS 58. Instale o d2x para jogar pelo SD ou USB.",
-        "Nessun cIOS d2x trovato negli slot da 248 a 252, quindi il menu usa l'IOS 58. Installa d2x per giocare da SD o USB."),
     # Update check
-    "Check for a new version": ("Buscar una versión nueva", "新しいバージョンを確認", "Procurar uma versão nova", "Cerca una nuova versione"),
     "Check": ("Buscar", "確認", "Procurar", "Cerca"),
-    "This is RiftWii {1}. Looks on GitHub for a newer release.": (
-        "Esta es RiftWii {1}. Busca en GitHub una versión más reciente.",
-        "これはRiftWii {1}です。GitHubで新しいリリースを探します。",
-        "Esta é a RiftWii {1}. Procura no GitHub uma versão mais nova.",
-        "Questa è RiftWii {1}. Cerca su GitHub una versione più recente."),
     "Asking GitHub...": ("Consultando GitHub...", "GitHubに問い合わせています...", "Consultando o GitHub...", "Chiedo a GitHub..."),
     "RiftWii {1} is out: {2}": ("Ya salió RiftWii {1}: {2}", "RiftWii {1}が出ています: {2}", "Saiu a RiftWii {1}: {2}", "È uscita RiftWii {1}: {2}"),
     "RiftWii {1} is the newest version.": ("RiftWii {1} es la versión más reciente.", "RiftWii {1}が最新バージョンです。",
@@ -625,11 +544,6 @@ T = {
     # Favourites
     "Favourites": ("Favoritos", "お気に入り", "Favoritos", "Preferiti"),
     "Favourite": ("Favorito", "お気に入り", "Favorito", "Preferito"),
-    "Favourites have their own view on Home: press 1 there until it shows.": (
-        "Los favoritos tienen su propia vista en Inicio: pulsa 1 allí hasta que aparezca.",
-        "お気に入りはホームに専用の表示があります。出るまで1を押してください。",
-        "Os favoritos têm sua própria visão no Início: aperte 1 lá até ela aparecer.",
-        "I preferiti hanno una vista tutta loro nella Home: premi 1 finché non compare."),
     "No favourite is on these drives. Mark games on their page. Press 1 for all games.": (
         "No hay ningún favorito en estas unidades. Márcalos en la página del juego. Pulsa 1 para ver todos.",
         "これらのドライブにお気に入りはありません。ゲームのページで登録できます。1ですべてのゲームを表示します。",
@@ -660,16 +574,6 @@ T = {
         "ゲームが出す映像信号です。PAL 50 Hzには対応したテレビが、480pにはコンポーネントケーブルが必要です。",
         "O sinal de TV que o jogo envia. PAL 50 Hz precisa de uma TV compatível; 480p, de um cabo componente.",
         "Il segnale TV che il gioco invia. PAL 50 Hz richiede una TV che lo supporti, 480p un cavo component."),
-    "The language the game is told the console uses. Pick one the game has: some games stop without it.": (
-        "El idioma que el juego cree que usa la consola. Elige uno que el juego tenga: algunos se detienen sin él.",
-        "ゲームに伝える本体の言語です。ゲームにある言語を選んでください。ないと止まるゲームもあります。",
-        "O idioma que o jogo acha que o console usa. Escolha um que o jogo tenha: alguns jogos param sem ele.",
-        "La lingua che il gioco crede usi la console. Scegline una che il gioco ha: alcuni giochi si bloccano senza."),
-    "The d2x cIOS the game runs under. Automatic uses the menu's, else the first of 249, 250 and 251 that works.": (
-        "El cIOS d2x con el que corre el juego. Automático usa el del menú o, si no, el primero de 249, 250 y 251 que funcione.",
-        "ゲームを動かすd2x cIOSです。自動ではメニューのものを使い、なければ249、250、251のうち動くものを使います。",
-        "O cIOS d2x em que o jogo roda. Automático usa o do menu ou, senão, o primeiro de 249, 250 e 251 que funcionar.",
-        "Il cIOS d2x con cui gira il gioco. Automatico usa quello del menu, altrimenti il primo tra 249, 250 e 251 che funziona."),
     "Online server": ("Servidor en línea", "オンラインサーバー", "Servidor online", "Server online"),
     "Home tiles": ("Casillas de inicio", "ホームの表示", "Blocos do início", "Riquadri della home"),
     "Covers": ("Portadas", "パッケージ", "Capas", "Copertine"),
@@ -685,68 +589,13 @@ T = {
     "Slightly round": ("Algo redondeadas", "少し丸い角", "Pouco arredondados", "Poco arrotondati"),
     "Round corners": ("Esquinas redondas", "丸い角", "Cantos redondos", "Angoli arrotondati"),
     "Extra round": ("Muy redondeadas", "もっと丸い角", "Bem arredondados", "Molto arrotondati"),
-    "How round the corners of the Channels view's tiles are. Theme keeps the theme's own; the others are the same in every theme.": (
-        "Lo redondeadas que son las esquinas de los recuadros en la vista Canales. Tema mantiene las del propio tema; las demás son iguales en todos los temas.",
-        "チャンネル表示のタイルの角の丸さです。「テーマ」はテーマ自体の丸さのままです。ほかはどのテーマでも同じです。",
-        "O quanto os cantos dos blocos na vista Canais são arredondados. Tema mantém os do próprio tema; os outros são iguais em todos os temas.",
-        "Quanto sono arrotondati gli angoli dei riquadri nella vista Canali. Tema mantiene quelli del tema; gli altri sono uguali in ogni tema."),
     "Grid spacing": ("Espaciado de la cuadrícula", "タイルの間隔", "Espaçamento da grade", "Spaziatura della griglia"),
     "Roomy": ("Amplio", "ゆったり", "Amplo", "Ampio"),
-    "Roomy makes the Names and Channels tiles a little smaller, with wider gaps between them and at the sides, as on the Wii Menu.": (
-        "Amplio hace un poco más pequeñas las casillas de Nombres y Canales, con más espacio entre ellas y a los lados, como en el Menú de Wii.",
-        "ゆったりにすると、名前とチャンネルのタイルが少し小さくなり、タイルの間と左右の余白が広がります。Wiiメニューと同じ並びです。",
-        "Amplo deixa os blocos de Nomes e Canais um pouco menores, com mais espaço entre eles e nas laterais, como no Menu Wii.",
-        "Ampio rende i riquadri di Nomi e Canali un po' più piccoli, con più spazio tra loro e ai lati, come nel Menu Wii."),
     "Widescreen menu": ("Menú panorámico", "ワイド画面メニュー", "Menu widescreen", "Menu panoramico"),
     "Screen size": ("Tamaño en pantalla", "画面の大きさ", "Tamanho na tela", "Dimensione sullo schermo"),
-    "On a 16:9 TV the menu is drawn narrower, so covers and pictures keep their shape. Automatic follows the Wii's own TV setting.": (
-        "En una TV 16:9 el menú se dibuja más estrecho, para que las portadas e imágenes conserven su forma. Automático sigue el ajuste de TV de la propia Wii.",
-        "16:9のテレビではメニューを細く描き、パッケージや画像の形を保ちます。自動ではWii本体のテレビ設定に従います。",
-        "Numa TV 16:9 o menu é desenhado mais estreito, para que as capas e imagens mantenham a forma. Automático segue o ajuste de TV do próprio Wii.",
-        "Su una TV 16:9 il menu viene disegnato più stretto, così copertine e immagini mantengono la loro forma. Automatico segue l'impostazione TV della Wii."),
-    "Makes the menu smaller on screen, so nothing is cut off at the TV's edges. Lower it until the whole menu shows.": (
-        "Hace el menú más pequeño en pantalla, para que nada quede cortado en los bordes de la TV. Bájalo hasta que se vea todo el menú.",
-        "画面上のメニューを小さくして、テレビの端で切れないようにします。メニュー全体が見えるまで下げてください。",
-        "Deixa o menu menor na tela, para que nada seja cortado nas bordas da TV. Diminua até o menu inteiro aparecer.",
-        "Rende il menu più piccolo sullo schermo, così niente viene tagliato ai bordi della TV. Abbassalo finché non vedi tutto il menu."),
-    "Covers: each game's box art from GameTDB (fetched when downloads are on).": (
-        "Portadas: la carátula de cada juego de GameTDB (se descarga si las descargas están activadas).",
-        "パッケージ: GameTDBの各ゲームのパッケージ画像(ダウンロードがオンのとき取得)。",
-        "Capas: a capa de cada jogo do GameTDB (baixada quando os downloads estão ligados).",
-        "Copertine: la copertina di ogni gioco da GameTDB (scaricata se i download sono attivi)."),
-    "3D covers: GameTDB's pictures of the cases, round a ring with no end.": (
-        "Portadas 3D: las imágenes de las cajas de GameTDB, en un anillo sin fin.",
-        "3Dパッケージ: GameTDBのケースの画像を終わりのない輪に並べます。",
-        "Capas 3D: as imagens das caixas do GameTDB, num anel sem fim.",
-        "Copertine 3D: le immagini delle custodie di GameTDB, su un anello senza fine."),
-    "Carousel: the boxes fanned out on an arc.": (
-        "Carrusel: las cajas abiertas en abanico sobre un arco.",
-        "カルーセル: ケースを弧の上に扇形に並べます。",
-        "Carrossel: as caixas abertas em leque sobre um arco.",
-        "Carosello: le custodie aperte a ventaglio su un arco."),
-    "Shelf: the boxes on a shelf.": (
-        "Estante: las cajas en un estante.",
-        "棚: ケースを棚に並べます。",
-        "Estante: as caixas numa estante.",
-        "Scaffale: le custodie su uno scaffale."),
-    "Channels: each game's animated icon and banner, as on the Wii Menu.": (
-        "Canales: el icono animado y el banner de cada juego, como en el menú de Wii.",
-        "チャンネル: Wiiメニューのように各ゲームの動くアイコンとバナー。",
-        "Canais: o ícone animado e o banner de cada jogo, como no Menu Wii.",
-        "Canali: l'icona animata e il banner di ogni gioco, come nel Menu Wii."),
-    "Names: the names only.": (
-        "Nombres: solo los nombres.",
-        "名前: 名前だけ。",
-        "Nomes: só os nomes.",
-        "Nomi: solo i nomi."),
     "Custom (no wfc_domain set)": (
         "Personalizado (sin wfc_domain)", "カスタム（wfc_domain未設定）", "Personalizado (sem wfc_domain)",
         "Personalizzato (wfc_domain non impostato)"),
-    "The online server the game uses in place of Nintendo's, which closed. Custom uses wfc_domain in settings.txt.": (
-        "El servidor en línea que usa el juego en lugar del de Nintendo, que cerró. Personalizado usa wfc_domain de settings.txt.",
-        "終了したNintendoのサーバーの代わりにゲームが使うオンラインサーバーです。カスタムはsettings.txtのwfc_domainを使います。",
-        "O servidor online que o jogo usa no lugar do da Nintendo, que foi desligado. Personalizado usa wfc_domain do settings.txt.",
-        "Il server online che il gioco usa al posto di quello di Nintendo, ormai chiuso. Personalizzato usa wfc_domain in settings.txt."),
     # Covers (Home's status line and the game page's Cover row)
     "Getting covers: {1} left": (
         "Descargando portadas de GameTDB: faltan {1}",
@@ -778,11 +627,6 @@ T = {
     "The mod's cover": ("La portada del mod", "MODのカバー", "A capa do mod", "La copertina della mod"),
     "Third cover": ("Tercera portada", "3枚目のカバー", "Terceira capa", "Terza copertina"),
     "Fourth cover": ("Cuarta portada", "4枚目のカバー", "Quarta capa", "Quarta copertina"),
-    "Pick any of GameTDB's covers for this game. It is kept as your own cover on the SD card, so it works offline; Back to automatic removes it.": (
-        "Elige cualquiera de las portadas de GameTDB para este juego. Se guarda como tu propia portada en la tarjeta SD, así que funciona sin conexión; Volver a automático la quita.",
-        "このゲームのGameTDBのカバーから好きなものを選べます。自分のカバーとしてSDカードに保存されるので、オフラインでも使えます。「自動に戻す」で消えます。",
-        "Escolha qualquer uma das capas do GameTDB para este jogo. Ela fica como sua própria capa no cartão SD, então funciona offline; Voltar ao automático a remove.",
-        "Scegli una qualsiasi delle copertine di GameTDB per questo gioco. Resta come tua copertina sulla scheda SD, quindi funziona offline; Torna ad automatico la rimuove."),
     "First": (
         "Primera",
         "1つ目",
@@ -793,21 +637,11 @@ T = {
         "2つ目",
         "Segunda",
         "Seconda"),
-    "Some games have a second cover on GameTDB. Your own riftwii/covers/{1}.png on the SD card or USB drive comes before either.": (
-        "Algunos juegos tienen una segunda portada en GameTDB. Tu propio riftwii/covers/{1}.png en la tarjeta SD o la unidad USB va antes que ambas.",
-        "GameTDBに2つ目のカバーがあるゲームもあります。SDカードかUSBドライブにある自分のriftwii/covers/{1}.pngが、どちらよりも先に使われます。",
-        "Alguns jogos têm uma segunda capa no GameTDB. Seu próprio riftwii/covers/{1}.png no cartão SD ou na unidade USB vem antes de ambas.",
-        "Alcuni giochi hanno una seconda copertina su GameTDB. Il tuo riftwii/covers/{1}.png sulla scheda SD o sull'unità USB viene prima di entrambe."),
     "GameTDB has only one cover for this game.": (
         "GameTDB solo tiene una portada para este juego.",
         "GameTDBにあるこのゲームのカバーは1つだけです。",
         "O GameTDB tem só uma capa para este jogo.",
         "GameTDB ha una sola copertina per questo gioco."),
-    "Downloads this game's box art from GameTDB now.": (
-        "Descarga ahora la portada de este juego desde GameTDB.",
-        "このゲームのカバーを今すぐGameTDBからダウンロードします。",
-        "Baixa agora a capa deste jogo do GameTDB.",
-        "Scarica ora la copertina di questo gioco da GameTDB."),
     "Downloading the cover...": ("Descargando la portada...", "カバーをダウンロード中...", "Baixando a capa...", "Scaricamento della copertina..."),
     "Cover downloaded.": ("Portada descargada.", "カバーをダウンロードしました。", "Capa baixada.", "Copertina scaricata."),
     "GameTDB has no cover for this game.": (
@@ -824,72 +658,21 @@ T = {
     "Menu sounds": ("Sonidos del menú", "メニューの音", "Sons do menu", "Suoni del menu"),
     "Normal": ("Normal", "標準", "Normal", "Normale"),
     "Quiet": ("Bajo", "小さめ", "Baixo", "Bassi"),
-    "How loud the menu's clicks are. Quiet softens the tick the pointer makes moving onto something.": (
-        "El volumen de los clics del menú. Bajo suaviza el sonido al pasar el puntero sobre algo.",
-        "メニューのクリック音の大きさです。小さめにすると、ポインターが何かに重なったときの音が控えめになります。",
-        "O volume dos cliques do menu. Baixo suaviza o som quando o ponteiro passa sobre algo.",
-        "Il volume dei clic del menu. Bassi attenua il suono quando il puntatore passa sopra qualcosa."),
     # Return to RiftWii (Settings)
     "Quitting a game": ("Al salir del juego", "ゲームをやめるとき", "Ao sair do jogo", "Uscita dal gioco"),
     "Back to RiftWii": ("Volver a RiftWii", "RiftWiiに戻る", "Voltar ao RiftWii", "Torna a RiftWii"),
-    "Quitting a game with the HOME Menu's Wii Menu button brings you back to RiftWii. It needs the RiftWii channel installed.": (
-        "Salir del juego con el botón Menú de Wii del menú HOME te devuelve a RiftWii. Necesita el canal de RiftWii instalado.",
-        "HOMEメニューの「Wiiメニュー」ボタンでゲームをやめるとRiftWiiに戻ります。RiftWiiチャンネルのインストールが必要です。",
-        "Sair do jogo com o botão Menu Wii do menu HOME leva você de volta ao RiftWii. Precisa do canal do RiftWii instalado.",
-        "Uscire dal gioco con il pulsante Menu Wii del menu HOME ti riporta a RiftWii. Serve il canale RiftWii installato."),
-    "Quitting a game with the HOME Menu's Wii Menu button can bring you back to RiftWii once the RiftWii channel is installed (Settings).": (
-        "Salir del juego con el botón Menú de Wii del menú HOME puede devolverte a RiftWii cuando instales el canal de RiftWii (Ajustes).",
-        "RiftWiiチャンネルをインストールすると(設定)、HOMEメニューの「Wiiメニュー」ボタンでゲームをやめたときRiftWiiに戻れます。",
-        "Sair do jogo com o botão Menu Wii do menu HOME pode levar você de volta ao RiftWii depois de instalar o canal do RiftWii (Configurações).",
-        "Uscire dal gioco con il pulsante Menu Wii del menu HOME può riportarti a RiftWii una volta installato il canale RiftWii (Impostazioni)."),
-    "Quitting a game with the HOME Menu's Wii Menu button goes to the Wii Menu.": (
-        "Salir del juego con el botón Menú de Wii del menú HOME te lleva al Menú de Wii.",
-        "HOMEメニューの「Wiiメニュー」ボタンでゲームをやめるとWiiメニューに戻ります。",
-        "Sair do jogo com o botão Menu Wii do menu HOME leva você ao Menu Wii.",
-        "Uscire dal gioco con il pulsante Menu Wii del menu HOME ti porta al Menu Wii."),
     # Menu music (Settings)
     "Menu music": ("Música del menú", "メニューの音楽", "Música do menu", "Musica del menu"),
     "In-game screenshots": ("Capturas en el juego", "ゲーム中のスクリーンショット", "Capturas no jogo", "Screenshot nel gioco"),
-    "Experimental. In a game, hold 1 and press HOME (GameCube controller: hold L and R, press Down). Pictures go to sd:/riftwii/screenshots when RiftWii next starts. Some games and mods don't work with it.": (
-        "Experimental. En un juego, mantén 1 y pulsa HOME (mando de GameCube: mantén L y R y pulsa Abajo). Las imágenes van a sd:/riftwii/screenshots al iniciar RiftWii. Algunos juegos y mods no funcionan con esto.",
-        "試験的な機能です。ゲーム中に1を押したままHOME(ゲームキューブコントローラーはLとRを押したまま下)。画像は次の起動時にsd:/riftwii/screenshotsに保存されます。使えないゲームやMODもあります。",
-        "Experimental. Num jogo, segure 1 e aperte HOME (controle de GameCube: segure L e R e aperte Baixo). As imagens vão para sd:/riftwii/screenshots quando o RiftWii abrir de novo. Alguns jogos e mods não funcionam com isso.",
-        "Sperimentale. In un gioco, tieni premuto 1 e premi HOME (controller GameCube: tieni L e R e premi Giù). Le immagini vanno in sd:/riftwii/screenshots al prossimo avvio di RiftWii. Alcuni giochi e mod non funzionano."),
-    "Music while the menu is open: music.ogg from sd:/riftwii, or the one in RiftWii's own folder.": (
-        "Música mientras el menú está abierto: music.ogg de sd:/riftwii, o la de la carpeta de RiftWii.",
-        "メニューを開いている間の音楽です: sd:/riftwiiのmusic.ogg、なければRiftWiiのフォルダのものを流します。",
-        "Música enquanto o menu está aberto: music.ogg de sd:/riftwii, ou a da pasta do RiftWii.",
-        "Musica mentre il menu è aperto: music.ogg da sd:/riftwii, o quella nella cartella di RiftWii."),
     "Launch music": ("Música al iniciar", "起動中の音楽", "Música ao iniciar", "Musica all'avvio"),
     "Keep playing": ("Seguir sonando", "流し続ける", "Continuar tocando", "Continua a suonare"),
     "Fade out": ("Desvanecer", "フェードアウト", "Diminuir aos poucos", "Dissolvenza"),
-    "Keep playing: the menu's music plays on under the launch screen and fades out as the game starts. Fade out: it fades out when you start a game.": (
-        "Seguir sonando: la música del menú continúa bajo la pantalla de inicio y se desvanece al empezar el juego. Desvanecer: se desvanece al iniciar un juego.",
-        "流し続ける: メニューの音楽は起動画面でも流れ続け、ゲームが始まるときにフェードアウトします。フェードアウト: ゲームを起動するときにフェードアウトします。",
-        "Continuar tocando: a música do menu segue tocando na tela de início e some aos poucos quando o jogo começa. Diminuir aos poucos: ela some ao iniciar um jogo.",
-        "Continua a suonare: la musica del menu prosegue sotto la schermata di avvio e sfuma quando parte il gioco. Dissolvenza: sfuma quando avvii un gioco."),
-    "Banner music on game pages": ("Música del banner en la página del juego", "ゲームページでバナーの音楽", "Música do banner na página do jogo", "Musica del banner nella pagina del gioco"),
-    "Plays a game's banner music when you open its page from Home, as the Channels view's banner screen does. Not in the Channels view, which plays it already.": (
-        "Reproduce la música del banner de un juego al abrir su página desde Inicio, como la pantalla del banner de la vista Canales. No en la vista Canales, que ya la reproduce.",
-        "ホームからゲームのページを開くと、チャンネル表示のバナー画面と同じようにバナーの音楽を流します。チャンネル表示ではすでに流れるので使いません。",
-        "Toca a música do banner de um jogo ao abrir a página dele no Início, como a tela do banner da vista Canais. Não na vista Canais, que já a toca.",
-        "Riproduce la musica del banner di un gioco quando ne apri la pagina dalla Home, come la schermata del banner della vista Canali. Non nella vista Canali, che la riproduce già."),
     "The Channels view already plays a game's banner music on its banner screen.": (
         "La vista Canales ya reproduce la música del banner de un juego en su pantalla del banner.",
         "チャンネル表示では、バナー画面でゲームのバナーの音楽がすでに流れます。",
         "A vista Canais já toca a música do banner de um jogo na tela do banner.",
         "La vista Canali riproduce già la musica del banner di un gioco nella sua schermata del banner."),
     "Disc art": ("Imagen del disco", "ディスクの画像", "Imagem do disco", "Immagine del disco"),
-    "Shows the game's disc under its box on the game's page. The picture comes from GameTDB when downloads are on, and is kept in sd:/riftwii/discs.": (
-        "Muestra el disco del juego bajo su caja en la página del juego. La imagen viene de GameTDB cuando las descargas están activadas y se guarda en sd:/riftwii/discs.",
-        "ゲームのページで、ケースの下にディスクを表示します。画像はダウンロードがオンのときにGameTDBから取得し、sd:/riftwii/discsに保存します。",
-        "Mostra o disco do jogo abaixo da caixa na página do jogo. A imagem vem do GameTDB quando os downloads estão ligados e fica em sd:/riftwii/discs.",
-        "Mostra il disco del gioco sotto la custodia nella pagina del gioco. L'immagine arriva da GameTDB quando i download sono attivi ed è salvata in sd:/riftwii/discs."),
-    "Music is on, but there is none to play: put a music.ogg in sd:/riftwii, or pick a theme with music.": (
-        "La música está activada, pero no hay nada que sonar: pon un music.ogg en sd:/riftwii o elige un tema con música.",
-        "音楽はオンですが、流す曲がありません。sd:/riftwiiにmusic.oggを置くか、音楽のあるテーマを選んでください。",
-        "A música está ligada, mas não há nada para tocar: coloque um music.ogg em sd:/riftwii ou escolha um tema com música.",
-        "La musica è attiva, ma non c'è niente da suonare: metti un music.ogg in sd:/riftwii o scegli un tema con musica."),
     "On a Wii U the GameCube adapter may only work in game from the lower back USB port.": (
         "En una Wii U, puede que el adaptador de GameCube solo funcione en el juego desde el puerto USB trasero de abajo.",
         "Wii Uでは、ゲーム中にゲームキューブアダプターが動くのは背面の下のUSBポートだけのことがあります。",
@@ -926,16 +709,6 @@ T = {
         "RiftWiiからのCTGP Revolutionはオフライン専用です。オンラインとLANのプレイはオフで、保存したゴーストはアップロードできません。",
         "O CTGP Revolution inicia só offline pelo RiftWii: o jogo online e em LAN ficam desligados, e os fantasmas que você salvar não podem ser enviados.",
         "CTGP Revolution si avvia solo offline da RiftWii: il gioco online e in LAN è disattivato, e i fantasmi che salvi non si possono caricare."),
-    "CTGP Revolution: offline only (see Start).": (
-        "CTGP Revolution: solo sin conexión (mira Jugar).",
-        "CTGP Revolution：オフライン専用（「はじめる」を参照）。",
-        "CTGP Revolution: só offline (veja Jogar).",
-        "CTGP Revolution: solo offline (vedi Gioca)."),
-    "CTGP Revolution: starts through its own channel app.": (
-        "CTGP Revolution: se inicia con su propia app de canal.",
-        "CTGP Revolution：専用のチャンネルアプリで起動します。",
-        "CTGP Revolution: inicia pelo seu próprio app de canal.",
-        "CTGP Revolution: si avvia con la propria app di canale."),
     "CTGP-R's channel (sd:/apps/ctgpr/boot.dol) is missing, so nothing was started. Put CTGP-R's apps/ctgpr folder on the SD card.": (
         "Falta el canal de CTGP-R (sd:/apps/ctgpr/boot.dol), así que no se inició nada. Pon la carpeta apps/ctgpr de CTGP-R en la tarjeta SD.",
         "CTGP-Rのチャンネル（sd:/apps/ctgpr/boot.dol）がないため、何も起動しませんでした。CTGP-Rのapps/ctgprフォルダをSDカードに入れてください。",
@@ -1040,18 +813,8 @@ T = {
         "RiftWii {1} è installata. Avvia di nuovo RiftWii per usarla."),
     "Update available": ("Actualización disponible", "更新があります", "Atualização disponível", "Aggiornamento disponibile"),
     # {1} the new version, {2} this one.
-    "RiftWii {1} is out (this is {2}). Update now? It takes a minute.": (
-        "Ya salió RiftWii {1} (esta es {2}). ¿Actualizar ahora? Tarda un minuto.",
-        "RiftWii {1}が出ています (これは{2}です)。今すぐ更新しますか? 1分ほどかかります。",
-        "Saiu a RiftWii {1} (esta é a {2}). Atualizar agora? Leva um minuto.",
-        "È uscita RiftWii {1} (questa è la {2}). Aggiornare ora? Ci vuole un minuto."),
     "Not now": ("Ahora no", "今はしない", "Agora não", "Non ora"),
     "Are you sure?": ("¿Seguro?", "よろしいですか?", "Tem certeza?", "Sei sicuro?"),
-    "Are you sure you don't want to update? If you had an issue, it could have been fixed in the latest update!": (
-        "¿Seguro que no quieres actualizar? ¡Si tenías algún problema, puede que la última versión ya lo solucione!",
-        "本当に更新しませんか? 何か問題があった場合、最新の更新で直っているかもしれません!",
-        "Tem certeza de que não quer atualizar? Se você teve algum problema, ele pode ter sido corrigido na última atualização!",
-        "Sei sicuro di non voler aggiornare? Se hai avuto un problema, potrebbe essere stato risolto nell'ultimo aggiornamento!"),
     "No release is out yet. This is RiftWii {1}.": (
         "Aún no ha salido ninguna versión. Esta es RiftWii {1}.",
         "まだリリースはありません。これはRiftWii {1}です。",
@@ -1102,37 +865,19 @@ T = {
         "RiftWii può avere un canale nel Menu Wii, così si avvia senza l'Homebrew Channel. Il canale avvia solo RiftWii dalla tua scheda SD: gli aggiornamenti di RiftWii continuano a funzionare e il canale non va mai reinstallato. Si apre l'installer del canale, che poi ti riporta qui. Le Impostazioni possono riaprirlo più tardi."),
     "Open installer": ("Abrir instalador", "インストーラーを開く", "Abrir instalador", "Apri l'installer"),
     "No thanks": ("No, gracias", "いいえ", "Não, obrigado", "No, grazie"),
-    "RiftWii channel on the Wii Menu": (
-        "Canal de RiftWii en el Menú Wii", "WiiメニューのRiftWiiチャンネル", "Canal da RiftWii no Menu Wii",
-        "Canale RiftWii nel Menu Wii"),
     "Installed": ("Instalado", "インストール済み", "Instalado", "Installato"),
     "Add": ("Añadir", "追加", "Adicionar", "Aggiungi"),
     "Open the channel installer?": (
         "¿Abrir el instalador del canal?", "チャンネルのインストーラーを開きますか?", "Abrir o instalador do canal?",
         "Aprire l'installer del canale?"),
-    "RiftWii closes and the channel installer opens. It adds, updates or removes the RiftWii channel, then brings you back here.": (
-        "RiftWii se cierra y se abre el instalador del canal. Añade, actualiza o quita el canal de RiftWii y luego te trae de vuelta aquí.",
-        "RiftWiiを閉じてチャンネルのインストーラーを開きます。RiftWiiチャンネルの追加、更新、削除をして、ここに戻ってきます。",
-        "A RiftWii fecha e o instalador do canal abre. Ele adiciona, atualiza ou remove o canal da RiftWii e depois traz você de volta aqui.",
-        "RiftWii si chiude e si apre l'installer del canale. Aggiunge, aggiorna o rimuove il canale RiftWii, poi ti riporta qui."),
     "Open": ("Abrir", "開く", "Abrir", "Apri"),
     "Cancel": ("Cancelar", "キャンセル", "Cancelar", "Annulla"),
     # Home's search: after the first matching games' names, {1} how many others.
     "and {1} more": ("y {1} más", "ほか{1}本", "e mais {1}", "e altri {1}"),
     # The game page's Online server row, for a game GameTDB lists as never online.
     "No online play": ("Sin juego en línea", "オンラインプレイなし", "Sem jogo online", "Nessun gioco online"),
-    "This game has no online play, so it needs no server.": (
-        "Este juego no tiene juego en línea, así que no necesita servidor.",
-        "このゲームにはオンラインプレイがないので、サーバーはいりません。",
-        "Este jogo não tem jogo online, então não precisa de servidor.",
-        "Questo gioco non ha il gioco online, quindi non serve un server."),
     # The same row while a pack is on: the launch leaves the server to the pack.
     "Left to the pack": ("Lo decide el pack", "パックにおまかせ", "Fica com o pack", "Lo decide il pacchetto"),
-    "With a pack on, the game keeps the pack's own online setup. Turn the packs off to choose here.": (
-        "Con un pack activado, el juego usa la configuración en línea del pack. Desactiva los packs para elegir aquí.",
-        "パックがオンのときは、パック独自のオンライン設定を使います。ここで選ぶにはパックをオフにしてください。",
-        "Com um pack ativado, o jogo usa a configuração online do próprio pack. Desative os packs para escolher aqui.",
-        "Con un pacchetto attivo, il gioco usa la configurazione online del pacchetto. Disattiva i pacchetti per scegliere qui."),
     "Nothing picked in this mod": (
         "No hay nada elegido en este mod", "このMODは何も選ばれていません", "Nada escolhido neste mod",
         "Niente di scelto in questa mod"),
@@ -1149,11 +894,6 @@ T = {
     "RiftWii starts again when it is done.": (
         "RiftWii se inicia de nuevo al terminar.", "終わるとRiftWiiがもう一度起動します。",
         "A RiftWii inicia de novo quando terminar.", "RiftWii si riavvia quando ha finito."),
-    "A Wii Menu channel that starts RiftWii from the SD card. It holds no copy of RiftWii, so updates keep working. Opens the channel installer, to add, update or remove it.": (
-        "Un canal del Menú Wii que inicia RiftWii desde la tarjeta SD. No lleva ninguna copia de RiftWii, así que las actualizaciones siguen funcionando. Abre el instalador del canal para añadirlo, actualizarlo o quitarlo.",
-        "SDカードのRiftWiiを起動するWiiメニューのチャンネルです。RiftWiiのコピーは入っていないので、更新はそのまま使えます。チャンネルのインストーラーを開いて、追加、更新、削除ができます。",
-        "Um canal do Menu Wii que inicia a RiftWii pelo cartão SD. Ele não tem nenhuma cópia da RiftWii, então as atualizações continuam funcionando. Abre o instalador do canal, para adicioná-lo, atualizá-lo ou removê-lo.",
-        "Un canale del Menu Wii che avvia RiftWii dalla scheda SD. Non contiene una copia di RiftWii, quindi gli aggiornamenti continuano a funzionare. Apre l'installer del canale, per aggiungerlo, aggiornarlo o rimuoverlo."),
     # Why the channel installer can not be opened.
     "Copy apps/riftwii_channel from the RiftWii zip to the SD card first": (
         "Copia primero apps/riftwii_channel del zip de RiftWii a la tarjeta SD",
@@ -1295,16 +1035,6 @@ T = {
         "とじる",
         "Fechar",
         "Chiudi"),
-    "Pick where to go: the Homebrew Channel, the Wii Menu, Priiloader, or power off.": (
-        "Elige adónde ir: Homebrew Channel, menú de Wii, Priiloader o apagar.",
-        "行き先を選びます：Homebrew Channel、Wiiメニュー、Priiloader、または電源オフ。",
-        "Escolha para onde ir: Homebrew Channel, Menu do Wii, Priiloader ou desligar.",
-        "Scegli dove andare: Homebrew Channel, Menu Wii, Priiloader o spegnimento."),
-"Pick where to go: the Homebrew Channel, the Wii Menu, a restart of the console, or power off.": (
-        "Elige adónde ir: Homebrew Channel, menú de Wii, reiniciar la consola o apagar.",
-        "行き先を選びます：Homebrew Channel、Wiiメニュー、本体の再起動、または電源オフ。",
-        "Escolha para onde ir: Homebrew Channel, Menu do Wii, reiniciar o console ou desligar.",
-        "Scegli dove andare: Homebrew Channel, Menu Wii, riavvio della console o spegnimento."),
     # Problem reports
     "Sending a report": ("Enviando un informe", "レポートを送信中", "Enviando um relatório", "Invio della segnalazione"),
     "Gathering the logs and sending them. This can take half a minute...": (
@@ -1352,47 +1082,7 @@ T = {
     "Send": ("Enviar", "送信", "Enviar", "Invia"),
     "Send a problem report": ("Enviar un informe de problema", "問題のレポートを送信", "Enviar um relatório de problema", "Invia una segnalazione di problema"),
     "Send a problem report?": ("¿Enviar un informe de problema?", "問題のレポートを送信しますか？", "Enviar um relatório de problema?", "Inviare una segnalazione di problema?"),
-    "Something went wrong? Sends what it takes to find out to a paste site, and shows a link to pass on.": (
-        "¿Algo salió mal? Envía a un sitio de pegado lo necesario para averiguarlo y muestra un enlace para compartir.",
-        "問題が起きましたか？原因を調べるのに必要な情報を共有サイトに送り、共有用のリンクを表示します。",
-        "Algo deu errado? Envia a um site de textos o necessário para descobrir e mostra um link para compartilhar.",
-        "Qualcosa non va? Invia a un sito di paste quello che serve per capirlo e mostra un link da condividere."),
     # GameCube adapter On, on a Wii U
-    "WARNING: this can freeze your Wii U": (
-        "AVISO: esto puede congelar tu Wii U",
-        "警告：Wii Uがフリーズすることがあります",
-        "AVISO: isto pode travar o seu Wii U",
-        "ATTENZIONE: può bloccare la tua Wii U"),
-    "On a Wii U, the GameCube adapter in games can freeze the console at 97% while a game from the SD card or a USB drive starts. It works some times and freezes others, and RiftWii cannot tell beforehand. If it freezes, hold the power button to turn the console off. Automatic is safe: it leaves the adapter out of those games.": (
-        "En una Wii U, el adaptador de GameCube en los juegos puede congelar la consola al 97% mientras arranca un juego de la tarjeta SD o de una unidad USB. A veces funciona y otras se congela, y RiftWii no puede saberlo antes. Si se congela, mantén pulsado el botón de encendido para apagar la consola. Automático es seguro: deja el adaptador fuera de esos juegos.",
-        "Wii Uでは、SDカードやUSBドライブのゲームを起動するとき、ゲーム中のゲームキューブ用アダプターが原因で97%で本体がフリーズすることがあります。動くときもフリーズするときもあり、RiftWiiには事前にわかりません。フリーズしたら電源ボタンを長押しして本体の電源を切ってください。「自動」なら安全です：それらのゲームではアダプターを使いません。",
-        "Num Wii U, o adaptador de GameCube nos jogos pode travar o console em 97% enquanto um jogo do cartão SD ou de uma unidade USB inicia. Às vezes funciona e às vezes trava, e o RiftWii não consegue saber antes. Se travar, segure o botão de energia para desligar o console. Automático é seguro: deixa o adaptador fora desses jogos.",
-        "Su una Wii U, l'adattatore GameCube nei giochi può bloccare la console al 97% mentre parte un gioco dalla scheda SD o da un'unità USB. A volte funziona e altre si blocca, e RiftWii non può saperlo prima. Se si blocca, tieni premuto il tasto di accensione per spegnere la console. Automatico è sicuro: lascia l'adattatore fuori da quei giochi."),
-    "Turn it on anyway": (
-        "Activar igualmente",
-        "それでもオンにする",
-        "Ativar mesmo assim",
-        "Attivalo comunque"),
-    "Some game launches WILL freeze and need the power button. Only turn this on to test the adapter, and send a problem report when it freezes. You can set it back to Automatic here at any time.": (
-        "Algunos arranques de juegos SE congelarán y necesitarán el botón de encendido. Actívalo solo para probar el adaptador, y envía un informe de problema cuando se congele. Puedes volver a Automático aquí cuando quieras.",
-        "一部のゲームの起動は必ずフリーズし、電源ボタンが必要になります。アダプターを試すときだけオンにして、フリーズしたら問題のレポートを送ってください。ここでいつでも「自動」に戻せます。",
-        "Algumas inicializações de jogos VÃO travar e precisar do botão de energia. Só ative para testar o adaptador, e envie um relatório de problema quando travar. Você pode voltar para Automático aqui quando quiser.",
-        "Alcuni avvii dei giochi SI bloccheranno e richiederanno il tasto di accensione. Attivalo solo per provare l'adattatore e invia una segnalazione di problema quando si blocca. Puoi tornare ad Automatico qui in qualsiasi momento."),
-    "Yes, turn it on": (
-        "Sí, activarlo",
-        "はい、オンにする",
-        "Sim, ativar",
-        "Sì, attivalo"),
-    "Keep it as it is": (
-        "Dejarlo como está",
-        "このままにする",
-        "Deixar como está",
-        "Lascialo com'è"),
-    "WARNING: on this Wii U, games from the SD card or a USB drive can freeze at 97% with this on. Use Automatic unless you are testing the adapter.": (
-        "AVISO: en esta Wii U, los juegos de la tarjeta SD o de una unidad USB pueden congelarse al 97% con esto activado. Usa Automático salvo que estés probando el adaptador.",
-        "警告：このWii Uでは、これがオンだとSDカードやUSBドライブのゲームが97%でフリーズすることがあります。アダプターを試すとき以外は「自動」にしてください。",
-        "AVISO: neste Wii U, jogos do cartão SD ou de uma unidade USB podem travar em 97% com isto ativado. Use Automático a menos que esteja testando o adaptador.",
-        "ATTENZIONE: su questa Wii U, i giochi dalla scheda SD o da un'unità USB possono bloccarsi al 97% con questo attivo. Usa Automatico a meno che tu non stia provando l'adattatore."),
     "Left as it was.": (
         "Se dejó como estaba.",
         "変更しませんでした。",
@@ -1401,40 +1091,20 @@ T = {
     # Themes (wii/menu/menutheme.cpp, docs/THEMES.md)
     "Theme": ("Tema", "テーマ", "Tema", "Tema"),
     "Default": ("Predeterminado", "標準", "Padrão", "Predefinito"),
-    "The menu's colors and pictures. Themes are folders in sd:/riftwii/themes (docs/THEMES.md on GitHub).": (
-        "Los colores y las imágenes del menú. Los temas son carpetas en sd:/riftwii/themes (docs/THEMES.md en GitHub).",
-        "メニューの色と画像です。テーマはsd:/riftwii/themesのフォルダーです（GitHubのdocs/THEMES.md）。",
-        "As cores e as imagens do menu. Os temas são pastas em sd:/riftwii/themes (docs/THEMES.md no GitHub).",
-        "I colori e le immagini del menu. I temi sono cartelle in sd:/riftwii/themes (docs/THEMES.md su GitHub)."),
     "No themes in sd:/riftwii/themes. The zip's themes folder has one to copy there.": (
         "No hay temas en sd:/riftwii/themes. La carpeta themes del zip tiene uno para copiar allí.",
         "sd:/riftwii/themesにテーマがありません。zipのthemesフォルダーにコピーできるテーマがあります。",
         "Não há temas em sd:/riftwii/themes. A pasta themes do zip tem um para copiar para lá.",
         "Nessun tema in sd:/riftwii/themes. La cartella themes dello zip ne ha uno da copiare lì."),
     "Restart the menu?": ("¿Reiniciar el menú?", "メニューを再起動しますか？", "Reiniciar o menu?", "Riavviare il menu?"),
-    "RiftWii's menu restarts to show {1}. Your games and settings stay as they are.": (
-        "El menú de RiftWii se reinicia para mostrar {1}. Tus juegos y ajustes se quedan como están.",
-        "{1}を表示するためにRiftWiiのメニューを再起動します。ゲームと設定はそのままです。",
-        "O menu do RiftWii reinicia para mostrar {1}. Seus jogos e configurações continuam como estão.",
-        "Il menu di RiftWii si riavvia per mostrare {1}. I tuoi giochi e le impostazioni restano come sono."),
     "Restart": ("Reiniciar", "再起動", "Reiniciar", "Riavvia"),
     "Theme: {1}": ("Tema: {1}", "テーマ: {1}", "Tema: {1}", "Tema: {1}"),
     "Clock": ("Reloj", "時計", "Relógio", "Orologio"),
     "12-hour": ("12 horas", "12時間", "12 horas", "12 ore"),
     "24-hour": ("24 horas", "24時間", "24 horas", "24 ore"),
-    "How Home's clock writes the time: 12-hour (with AM and PM) or 24-hour. Automatic writes it as the menu's language does.": ("Cómo escribe la hora el reloj de Inicio: 12 horas (con a. m. y p. m.) o 24 horas. Automático la escribe como el idioma del menú.", "ホームの時計の表示: 12時間（午前・午後つき）か24時間。自動ではメニューの言語に合わせます。", "Como o relógio do Início mostra a hora: 12 horas (com AM e PM) ou 24 horas. Automático mostra como o idioma do menu.", "Come l'orologio della Home scrive l'ora: 12 ore (con AM e PM) o 24 ore. Automatico la scrive come la lingua del menu."),
     "Menu font": ("Fuente del menú", "メニューのフォント", "Fonte do menu", "Carattere del menu"),
     # The Mods page's picture popup, above the file name, for a mod without a picture.
     "Add a picture:": ("Añade una imagen:", "画像を追加:", "Adicione uma imagem:", "Aggiungi un'immagine:"),
-    "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii.": (
-        "Las letras con las que se escribe el menú: las de RiftWii, o las del Menú de Wii, leídas de esta Wii.",
-        "メニューの文字のフォントです。RiftWii独自のものか、このWiiから読み込むWiiメニューのものを使います。",
-        "As letras em que o menu é escrito: as do RiftWii, ou as do Menu do Wii, lidas deste Wii.",
-        "Le lettere con cui è scritto il menu: quelle di RiftWii, o quelle del Menu Wii, lette da questa Wii."),
-    "the Wii Menu's font": ("la fuente del Menú de Wii", "Wiiメニューのフォント", "a fonte do Menu do Wii",
-                            "il carattere del Menu Wii"),
-    "RiftWii's font": ("la fuente de RiftWii", "RiftWiiのフォント", "a fonte do RiftWii", "il carattere di RiftWii"),
-    "Menu font: {1}": ("Fuente del menú: {1}", "メニューのフォント: {1}", "Fonte do menu: {1}", "Carattere del menu: {1}"),
     "RiftWii stopped while reading the Wii Menu's font last time, so it uses its own. Send a problem report so this can be fixed.": (
         "RiftWii se detuvo al leer la fuente del Menú de Wii la última vez, así que usa la suya. Envía un informe de problemas para que se pueda arreglar.",
         "前回、Wiiメニューのフォントを読み込んでいる間にRiftWiiが止まったため、RiftWiiのフォントを使います。直せるように、問題レポートを送ってください。",
@@ -1550,24 +1220,10 @@ T = {
         "I codici occupano {1}, ma {2} lascia spazio solo per {3}. Disattiva alcuni trucchi nella pagina Trucchi di "
         "questo gioco, o disattiva un mod di codici."),
     "Aspect ratio": ("Relación de aspecto", "アスペクト比", "Proporção da tela", "Proporzioni"),
-    "Rumble": ("Vibración", "振動", "Vibração", "Vibrazione"),
     "Wii Remote speaker": ("Altavoz del mando de Wii", "Wiiリモコンのスピーカー", "Alto-falante do Wii Remote",
         "Altoparlante del telecomando Wii"),
     "Region strings fix": ("Corrección de textos de región", "地域文字列の修正", "Correção de textos de região",
         "Correzione testi della regione"),
-    "Makes the game use 4:3 or widescreen 16:9 whatever the Wii's TV setting says. Not every game can be changed.": (
-        "Hace que el juego use 4:3 o panorámico 16:9 diga lo que diga el ajuste de TV de la Wii. No todos los juegos se pueden cambiar.",
-        "Wiiのテレビ設定に関係なく、ゲームを4:3かワイドの16:9にします。変更できないゲームもあります。",
-        "Faz o jogo usar 4:3 ou widescreen 16:9, seja qual for o ajuste de TV do Wii. Nem todo jogo pode ser mudado.",
-        "Fa usare al gioco 4:3 o il panoramico 16:9, qualunque sia l'impostazione TV della Wii. Non tutti i giochi si possono cambiare."),
-    "Off: the Wii Remotes never rumble in this game.": (
-        "Desactivado: los mandos de Wii nunca vibran en este juego.", "オフ: このゲームではWiiリモコンが振動しません。",
-        "Desligado: os Wii Remotes nunca vibram neste jogo.", "Disattivato: i telecomandi Wii non vibrano mai in questo gioco."),
-    "Off: no sound from the Wii Remotes' speakers in this game.": (
-        "Desactivado: sin sonido de los altavoces de los mandos de Wii en este juego.",
-        "オフ: このゲームではWiiリモコンのスピーカーから音が出ません。",
-        "Desligado: sem som dos alto-falantes dos Wii Remotes neste jogo.",
-        "Disattivato: nessun suono dagli altoparlanti dei telecomandi Wii in questo gioco."),
     "Controllers act as": (
         "Los mandos actúan como",
         "コントローラーの役割",
@@ -1598,11 +1254,11 @@ T = {
         "Predefinito: un pacchetto attivo chiede {1}, quindi i controller GameCube giocano così. Scegli un'altra opzione per cambiarlo."),
     "A code build doesn't use it.": ("Una compilación de código no lo usa.", "コードビルドでは使われません。", "Uma build de código não o usa.",
         "Una build di codice non lo usa."),
-    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.": (
-        "Predeterminado: los mandos de GameCube solo funcionan en los juegos hechos para ellos, salvo que un paquete activado pida un mando de Wii. Las otras opciones los hacen jugar como uno. Por ahora, esto es solo para mandos de GameCube.",
-        "標準: 有効なパックがWiiのコントローラーを求めない限り、ゲームキューブコントローラーは対応するゲームでのみ使えます。ほかの選択肢では、Wiiのコントローラーとして動きます。今のところ、ゲームキューブコントローラー専用です。",
-        "Padrão: os controles de GameCube só funcionam nos jogos feitos para eles, a menos que um pacote ativado peça um controle de Wii. As outras opções fazem com que joguem como um. Por enquanto, isto é só para controles de GameCube.",
-        "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro, a meno che un pacchetto attivo chieda un controller Wii. Le altre scelte li fanno giocare come uno di questi. Per ora vale solo per i controller GameCube."),
+    "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.": (
+        "Predeterminado: los mandos de GameCube solo funcionan en los juegos hechos para ellos. Elige un mando de Wii para que jueguen como uno en este juego.",
+        "標準: ゲームキューブコントローラーは対応するゲームでのみ使えます。Wiiのコントローラーを選ぶと、このゲームではそのコントローラーとして遊べます。",
+        "Padrão: os controles de GameCube só funcionam nos jogos feitos para eles. Escolha um controle de Wii para que joguem como um neste jogo.",
+        "Predefinito: i controller GameCube funzionano solo nei giochi pensati per loro. Scegli un controller Wii per farli giocare come tale in questo gioco."),
     "Wii Remote + Nunchuk": ("Mando de Wii + Nunchuk", "Wiiリモコン＋ヌンチャク", "Wii Remote + Nunchuk",
         "Telecomando Wii + Nunchuk"),
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.": (
@@ -1624,11 +1280,6 @@ T = {
         "各ゲームキューブコントローラーが画面に向けて持ったWiiリモコンとして動きます（ポート1はWiiリモコン1、以下同様）。コントロールスティックでポインターを動かし、Xが1、Yが2、Cスティックで傾け、Rで振ります。",
         "Cada controle de GameCube joga como um Wii Remote apontado para a tela (a porta 1 como o Wii Remote 1 e assim por diante): o control stick move o ponteiro, X é o 1, Y é o 2, o C-stick o inclina, R o sacode.",
         "Ogni controller GameCube gioca come un telecomando Wii puntato verso lo schermo (la porta 1 come il telecomando Wii 1 e così via): la levetta di controllo muove il puntatore, X è l'1, Y è il 2, la levetta C lo inclina, R lo scuote."),
-    "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.": (
-        "Para un juego de otra región (importado): el juego ve los nombres de país de su región donde busca los de la consola.",
-        "ほかの地域のゲーム（輸入版）用: 本体の国名を探す場所で、ゲームは自分の地域の国名を見ます。",
-        "Para um jogo de outra região (importado): o jogo vê os nomes de país da sua região onde procura os do console.",
-        "Per un gioco di un'altra regione (d'importazione): il gioco vede i nomi dei paesi della sua regione dove cerca quelli della console."),
     "Don't show again": ("No volver a mostrar", "今後表示しない", "Não mostrar de novo", "Non mostrare più"),
     # Make an SD image and the code build picker (3.3)
     "Report sent: {1}": ("Informe enviado: {1}", "レポートを送信しました: {1}", "Relatório enviado: {1}", "Segnalazione inviata: {1}"),
@@ -1654,8 +1305,6 @@ T = {
     "GameCube": ("GameCube", "ゲームキューブ", "GameCube", "GameCube"),
     "Memory Card": ("Tarjeta de memoria", "メモリーカード", "Cartão de memória", "Memory Card"),
     "Build and play": ("Crear y jugar", "作ってプレイ", "Criar e jogar", "Crea e gioca"),
-    "Made from {1} on first start, once; every start after that is immediate.": ("Se crea a partir de {1} en el primer inicio, una sola vez; los inicios siguientes son inmediatos.", "最初の起動時に{1}から一度だけ作られます。次回からはすぐに始まります。", "É criado a partir de {1} na primeira vez que o jogo inicia, uma só vez; depois disso, o jogo inicia na hora.", "Viene creato da {1} al primo avvio, una volta sola; gli avvii successivi sono immediati."),
-    "Saves go to this game's own memory card on the SD card: {1}.": ("Las partidas se guardan en la tarjeta de memoria propia de este juego, en la tarjeta SD: {1}.", "セーブはSDカード上のこのゲーム専用のメモリーカードに保存されます: {1}。", "Os saves vão para o cartão de memória próprio deste jogo, no cartão SD: {1}.", "I salvataggi vanno nella Memory Card di questo gioco, sulla scheda SD: {1}."),
     "Stop making {1}?": ("¿Dejar de crear {1}?", "{1}の作成を中止しますか?", "Parar de criar {1}?", "Interrompere la creazione di {1}?"),
     "What is made so far is deleted. It can be made again later, from the start.": ("Lo creado hasta ahora se borra. Se puede volver a crear más tarde, desde el principio.", "ここまでに作った分は削除されます。あとで最初から作り直せます。", "O que foi criado até agora é apagado. Pode ser criado outra vez mais tarde, desde o início.", "Quanto creato finora viene eliminato. Si può ricreare più tardi, dall'inizio."),
     "Keep going": ("Continuar", "続ける", "Continuar", "Continua"),
@@ -1701,7 +1350,6 @@ T = {
     "{1} blocks": ("{1} bloques", "{1}ブロック", "{1} blocos", "{1} blocchi"),
     "Add a save": ("Añadir una partida", "セーブを追加", "Adicionar um save", "Aggiungi un salvataggio"),
     "Add a save from the SD card": ("Añadir una partida desde la tarjeta SD", "SDカードからセーブを追加", "Adicionar um save do cartão SD", "Aggiungi un salvataggio dalla scheda SD"),
-    "Before a GameCube game starts, its memory card is copied to the SD card. The last five copies are kept, for Restore an older save on the game's Saves page.": ("Antes de que arranque un juego de GameCube, su tarjeta de memoria se copia en la tarjeta SD. Se guardan las cinco últimas copias, para Restaurar una partida anterior en la página de partidas del juego.", "ゲームキューブのゲームを起動する前に、そのメモリーカードをSDカードにコピーします。最新の5つのコピーが残り、ゲームのセーブのページの「前のセーブに戻す」で使えます。", "Antes de um jogo de GameCube iniciar, o cartão de memória dele é copiado para o cartão SD. As últimas cinco cópias são mantidas, para Restaurar um save anterior na página de saves do jogo.", "Prima che parta un gioco GameCube, la sua Memory Card viene copiata sulla scheda SD. Restano le ultime cinque copie, per Ripristina un salvataggio precedente nella pagina dei salvataggi del gioco."),
     "Restore an older save": ("Restaurar una partida anterior", "前のセーブに戻す", "Restaurar um save anterior", "Ripristina un salvataggio precedente"),
     "Go back to how your save was on a day you pick.": ("Vuelve a tu partida tal como estaba el día que elijas.", "選んだ日のセーブの状態に戻します。", "Volte o seu save para como estava no dia que você escolher.", "Riporta il salvataggio a com'era nel giorno che scegli."),
     "Go back to how the shared memory card was on a day you pick, for every game on it.": ("Vuelve a la tarjeta de memoria compartida tal como estaba el día que elijas, para todos sus juegos.", "選んだ日の共有メモリーカードの状態に戻します。カードのすべてのゲームが戻ります。", "Volte o cartão de memória compartilhado para como estava no dia que você escolher, para todos os jogos nele.", "Riporta la Memory Card condivisa a com'era nel giorno che scegli, per tutti i giochi che contiene."),
@@ -1723,8 +1371,6 @@ T = {
     "1 save": ("1 partida", "セーブ1個", "1 save", "1 salvataggio"),
     "{1} saves": ("{1} partidas", "セーブ{1}個", "{1} saves", "{1} salvataggi"),
     "RiftWii keeps a copy each time you start the game.": ("RiftWii guarda una copia cada vez que inicias el juego.", "ゲームを起動するたびに、RiftWiiがコピーを残します。", "O RiftWii guarda uma cópia toda vez que você inicia o jogo.", "RiftWii conserva una copia ogni volta che avvii il gioco."),
-    "The memory card is full: this game can't save. Delete or copy saves on the Memory Card page to make room.": ("Tarjeta llena: este juego no puede guardar. Haz sitio en la página Tarjeta de memoria.", "カードがいっぱいで、セーブできません。メモリーカードのページで空きを作ってください。", "Cartão cheio: este jogo não consegue salvar. Libere espaço na página Cartão de memória.", "La Memory Card è piena: questo gioco non può salvare. Fai spazio nella pagina Memory Card."),
-    "The card is full: this game can't save. Make room on the Memory Card page or use its own card.": ("Tarjeta llena: este juego no puede guardar. Haz sitio o dale su propia tarjeta.", "カードがいっぱいで、セーブできません。空きを作るか、専用のカードにしてください。", "Cartão cheio: este jogo não consegue salvar. Libere espaço ou dê a ele um cartão próprio.", "Scheda piena: questo gioco non può salvare. Fai spazio o dagli una scheda propria."),
     "Bring your Dolphin saves": ("Traer tus partidas de Dolphin", "Dolphinのセーブを持ってくる", "Trazer seus saves do Dolphin", "Porta i salvataggi di Dolphin"),
     "Copy every save from Dolphin's GC folder in one go.": ("Copia todas las partidas de la carpeta GC de Dolphin de una vez.", "DolphinのGCフォルダにあるセーブをすべて一度にコピーします。", "Copia de uma vez todos os saves da pasta GC do Dolphin.", "Copia in un colpo solo tutti i salvataggi dalla cartella GC di Dolphin."),
     "To bring all of Dolphin's saves at once, copy its GC folder (in Dolphin: File > Open User Folder) to {1}.": ("Para traer todas las partidas de Dolphin a la vez, copia su carpeta GC (en Dolphin: File > Open User Folder) en {1}.", "Dolphinのセーブをまとめて持ってくるには、そのGCフォルダ(Dolphinの「File > Open User Folder」)を{1}にコピーしてください。", "Para trazer todos os saves do Dolphin de uma vez, copie a pasta GC dele (no Dolphin: File > Open User Folder) para {1}.", "Per portare tutti i salvataggi di Dolphin in una volta, copia la sua cartella GC (in Dolphin: File > Open User Folder) in {1}."),
@@ -1744,7 +1390,6 @@ T = {
     "Some files will be left out because there are too many.": ("Se omitirán algunos archivos porque son demasiados.", "多すぎるため、一部のファイルは除きます。", "Alguns arquivos ficarão de fora porque são demais.", "Alcuni file saranno esclusi perché sono troppi."),
     "Shared Memory Card": ("Tarjeta de memoria compartida", "共有メモリーカード", "Cartão de memória compartilhado", "Memory Card condivisa"),
     "The shared memory card is made the first time a game that uses it starts: {1}.": ("La tarjeta de memoria compartida se crea la primera vez que arranca un juego que la usa: {1}.", "共有メモリーカードは、それを使うゲームを初めて起動したときに作られます: {1}", "O cartão de memória compartilhado é criado na primeira vez que um jogo que o usa é iniciado: {1}.", "La Memory Card condivisa viene creata la prima volta che si avvia un gioco che la usa: {1}."),
-    "Saves go to the shared memory card on the SD card: {1}.": ("Las partidas van a la tarjeta de memoria compartida de la tarjeta SD: {1}.", "セーブはSDカード上の共有メモリーカードに保存されます: {1}", "Os saves vão para o cartão de memória compartilhado no cartão SD: {1}.", "I salvataggi vanno nella Memory Card condivisa sulla scheda SD: {1}."),
     "Memory card": ("Tarjeta de memoria", "メモリーカード", "Cartão de memória", "Memory Card"),
     "About this": ("Acerca de esto", "説明", "Sobre isto", "Informazioni"),
     "Save to this game's SD card, a shared SD card, or a real card in slot A (original Wii only).": (
@@ -1782,10 +1427,7 @@ T = {
     "RiftWii cannot read {1}: it is damaged or is not a GameCube memory card.": ("RiftWii no puede leer {1}: está dañada o no es una tarjeta de memoria de GameCube.", "RiftWiiは{1}を読めません。壊れているか、ゲームキューブのメモリーカードではありません。", "O RiftWii não consegue ler {1}: está danificado ou não é um cartão de memória de GameCube.", "RiftWii non riesce a leggere {1}: è danneggiata o non è una memory card GameCube."),
     "RiftWii could not read {1}.": ("RiftWii no pudo leer {1}.", "RiftWiiは{1}を読めませんでした。", "O RiftWii não conseguiu ler {1}.", "RiftWii non è riuscito a leggere {1}."),
     "RiftWii could not write {1}.": ("RiftWii no pudo escribir {1}.", "RiftWiiは{1}を書き込めませんでした。", "O RiftWii não conseguiu escrever {1}.", "RiftWii non è riuscito a scrivere {1}."),
-    "This game's own options: how its disc is read, and its controls.": ("Las opciones propias de este juego: cómo se lee su disco y sus controles.", "このゲーム専用のオプション: ディスクの読み込み方と操作。", "As opções próprias deste jogo: como o disco é lido e os controles.", "Le opzioni proprie di questo gioco: come viene letto il disco e i comandi."),
     "Not made yet": ("Aún no creado", "まだ作られていません", "Ainda não criado", "Non ancora creato"),
-    "Home lists the GameCube games only, from sd:/games and usb:/games.": ("Inicio muestra solo los juegos de GameCube, de sd:/games y usb:/games.", "ホームにはsd:/gamesとusb:/gamesのゲームキューブのゲームだけを表示します。", "O Início mostra só os jogos de GameCube, de sd:/games e usb:/games.", "La Home mostra solo i giochi GameCube, da sd:/games e usb:/games."),
-    "Home lists the GameCube games only, from usb:/games (the SD card is not searched).": ("Inicio muestra solo los juegos de GameCube, de usb:/games (no se busca en la tarjeta SD).", "ホームにはusb:/gamesのゲームキューブのゲームだけを表示します(SDカードは探しません)。", "O Início mostra só os jogos de GameCube, de usb:/games (o cartão SD não é procurado).", "La Home mostra solo i giochi GameCube, da usb:/games (la scheda SD non viene cercata)."),
     "A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive.": ("Un juego de GameCube va en su propia carpeta dentro de games, como games/<su ID>/game.iso, en la tarjeta SD o el USB.", "ゲームキューブのゲームは、SDカードかUSBドライブのgamesの中に専用のフォルダを作り、games/<ID>/game.isoとして入れます。", "Um jogo de GameCube vai numa pasta própria dentro de games, como games/<seu ID>/game.iso, no cartão SD ou no USB.", "Un gioco GameCube va in una cartella tutta sua dentro games, come games/<il suo ID>/game.iso, sulla scheda SD o sull'unità USB."),
     "Loading speed": ("Carga", "読み込み速度", "Carregamento", "Caricamento"),
     "Fast": ("Rápida", "高速", "Rápida", "Veloce"),
@@ -1793,14 +1435,9 @@ T = {
     "480p picture": ("Imagen en 480p", "480pの映像", "Imagem em 480p", "Immagine in 480p"),
     "On (480p)": ("Sí (480p)", "オン (480p)", "Sim (480p)", "Sì (480p)"),
     "Widescreen": ("Panorámico", "ワイド画面", "Widescreen", "Panoramico"),
-    "Gives a sharper, steadier picture on a component cable, even in games with no 480p mode; some games ask first.": ("Da una imagen más nítida y estable con un cable por componentes, incluso en juegos sin modo 480p; algunos preguntan antes.", "コンポーネントケーブルで、くっきり安定した映像にします。480pのないゲームも対象で、先に確認を求めるゲームもあります。", "Dá uma imagem mais nítida e estável com cabo componente, mesmo em jogos sem modo 480p; alguns jogos perguntam antes.", "Dà un'immagine più nitida e stabile con un cavo component, anche nei giochi senza modo 480p; alcuni chiedono prima."),
-    "Fills a widescreen TV with the game world; menus and text stay stretched.": ("Llena una TV panorámica con el mundo del juego; los menús y el texto siguen estirados.", "ゲームの世界をワイドテレビいっぱいに広げます。メニューと文字は横に伸びたままです。", "Preenche uma TV widescreen com o mundo do jogo; os menus e o texto continuam esticados.", "Riempie una TV panoramica con il mondo di gioco; i menu e il testo restano allungati."),
     "16:9 isn't available for this game yet.": ("El 16:9 aún no está disponible para este juego.", "このゲームではまだ16:9を使えません。", "O 16:9 ainda não está disponível para este jogo.", "Il 16:9 non è ancora disponibile per questo gioco."),
     "Not for this game": ("No para este juego", "このゲームには使えません", "Não para este jogo", "Non per questo gioco"),
-    "The language this game plays in, leaving the Wii's own setting alone (most US and Japanese games have only one).": ("El idioma en que se juega este juego, sin cambiar el ajuste de la Wii (la mayoría de los juegos de EE. UU. y Japón tienen solo uno).", "このゲームを遊ぶ言語で、Wii本体の設定は変わりません (アメリカと日本のゲームの多くは1言語だけです)。", "O idioma em que este jogo é jogado, sem mudar a configuração do Wii (a maioria dos jogos dos EUA e do Japão tem só um).", "La lingua in cui si gioca questo gioco, senza cambiare l'impostazione della Wii (la maggior parte dei giochi americani e giapponesi ne ha una sola)."),
     "Controls": ("Controles", "操作", "Controles", "Comandi"),
-    "Fast suits almost every game; a few need the GameCube's own, slower speed (experimental, it can freeze some games).": ("Rápida sirve para casi todos los juegos; unos pocos necesitan la velocidad más lenta propia de la GameCube (experimental, puede congelar algunos juegos).", "高速はほとんどのゲームに向いています。ゲームキューブ本来の遅い速さが必要なゲームも少しあります (試験的、一部のゲームが止まることがあります)。", "Rápida serve para quase todos os jogos; alguns poucos precisam da velocidade mais lenta do próprio GameCube (experimental, pode travar alguns jogos).", "Veloce va bene per quasi tutti i giochi; pochi richiedono la velocità, più lenta, propria del GameCube (sperimentale, può bloccare alcuni giochi)."),
-    "Shows which Wii Remote, Nunchuk or Classic Controller buttons act as the GameCube controller's, and how to leave the game.": ("Muestra qué botones del mando de Wii, el Nunchuk o el mando clásico hacen de los del mando de GameCube, y cómo salir del juego.", "Wiiリモコン、ヌンチャク、クラシックコントローラのどのボタンがゲームキューブコントローラのボタンになるかと、ゲームのやめ方を表示します。", "Mostra quais botões do Wii Remote, do Nunchuk ou do Classic Controller funcionam como os do controle do GameCube, e como sair do jogo.", "Mostra quali pulsanti del telecomando Wii, del Nunchuk o del controller classico fanno da pulsanti del controller GameCube, e come uscire dal gioco."),
     "SD image made": ("Imagen SD creada", "SDイメージを作成しました", "Imagem SD criada", "Immagine SD creata"),
     "{1} is in sd:/riftwii, and the build in it is turned on: the game gets the image as its SD card.": ("{1} está en sd:/riftwii y la build que contiene está activada: el juego usa la imagen como su tarjeta SD.", "{1}はsd:/riftwiiにあり、中のビルドはオンになっています: ゲームはこのイメージをSDカードとして使います。", "{1} está em sd:/riftwii e a build dentro dela está ativada: o jogo usa a imagem como seu cartão SD.", "{1} è in sd:/riftwii e la build al suo interno è attivata: il gioco usa l'immagine come sua scheda SD."),
     "Remove from the list": ("Quitar de la lista", "一覧から削除", "Remover da lista", "Rimuovi dall'elenco"),
@@ -1828,11 +1465,6 @@ T = {
         "Vuoi che il Canale Disco compaia nella Home?"),
     "Yes": ("Sí", "はい", "Sim", "Sì"),
     "No": ("No", "いいえ", "Não", "No"),
-    "The Disc drive's tile on Home, for playing from a disc. A disc still plays from it when it is off: switch it back on here.": (
-        "La casilla del lector de discos en Inicio, para jugar desde un disco. Si está desactivada y quieres jugar desde un disco, vuelve a activarla aquí.",
-        "ホームのディスクドライブのタイルです。ディスクから遊ぶときに使います。オフのときにディスクで遊ぶには、ここでオンに戻してください。",
-        "O bloco do leitor de discos no Início, para jogar a partir de um disco. Se estiver desligado e quiser jogar um disco, ligue-o de novo aqui.",
-        "Il riquadro del lettore di dischi nella Home, per giocare da un disco. Se è spento e vuoi giocare da un disco, riattivalo qui."),
     "The Wii Menu's font needs hardware access or a d2x cIOS, and neither worked this time, so RiftWii's font is used. Start RiftWii from an up to date Homebrew Channel or the RiftWii channel (version 9).": (
         "La fuente del Menú de Wii necesita acceso al hardware o un cIOS d2x, y esta vez no funcionó ninguno, así que se usa la fuente de RiftWii. Inicia RiftWii desde un Homebrew Channel actualizado o desde el canal de RiftWii (versión 9).",
         "Wiiメニューのフォントにはハードウェアへのアクセスかd2x cIOSが必要ですが、今回はどちらも使えなかったため、RiftWiiのフォントを使います。最新のHomebrew ChannelかRiftWiiチャンネル (バージョン9) からRiftWiiを起動してください。",
@@ -1864,11 +1496,6 @@ T = {
         "USBポートを確認しています",
         "Verificando as portas USB",
         "Controllo delle porte USB"),
-    "Counts the games you start from RiftWii, for Recently played, Home order and a game's page. Off: nothing more is counted, and the counts are not shown.": (
-        "Cuenta los juegos que inicias desde RiftWii, para Jugados hace poco, el orden de Inicio y la página de cada juego. Desactivado: no se cuenta nada más y no se muestran los recuentos.",
-        "RiftWiiから起動したゲームを数えます。最近遊んだゲーム、ホームの並び順、ゲームのページに使います。オフ: これ以上数えず、回数も表示しません。",
-        "Conta os jogos que você inicia pelo RiftWii, para Jogados recentemente, a ordem do Início e a página de cada jogo. Desligado: nada mais é contado e as contagens não aparecem.",
-        "Conta i giochi che avvii da RiftWii, per Giocati di recente, l'ordine della Home e la pagina di ogni gioco. Spento: non si conta più nulla e i conteggi non vengono mostrati."),
     "Downloaded: still {1} cheats, the list was already the latest.": (
         "Descargado: siguen siendo {1} trucos, la lista ya era la más reciente.",
         "ダウンロード完了: チートは{1}個のまま。リストは最新でした。",
@@ -1939,11 +1566,6 @@ T = {
         "最後のゲーム",
         "Último jogo",
         "Ultimo gioco"),
-    "Last game: Home opens on the page of the last game you played as soon as its drive has been read, unless you have already pressed a button or moved the stick. First page: Home opens on page 1.": (
-        "Último juego: Inicio se abre en la página del último juego que jugaste en cuanto se ha leído su unidad, salvo que ya hayas pulsado un botón o movido el stick. Primera página: Inicio se abre en la página 1.",
-        "最後のゲーム: そのゲームのドライブを読み込むとすぐ、ホームは最後に遊んだゲームのページで開きます。すでにボタンを押したりスティックを動かしたりした場合は動きません。最初のページ: ホームは1ページ目で開きます。",
-        "Último jogo: o Início abre na página do último jogo que você jogou assim que a unidade dele for lida, a menos que você já tenha apertado um botão ou movido o analógico. Primeira página: o Início abre na página 1.",
-        "Ultimo gioco: la Home si apre sulla pagina dell'ultimo gioco che hai giocato appena la sua unità è stata letta, a meno che tu non abbia già premuto un pulsante o mosso lo stick. Prima pagina: la Home si apre sulla pagina 1."),
     "Its values": (
         "Sus valores",
         "値",
@@ -1964,21 +1586,6 @@ T = {
         "よく遊ぶ順",
         "Mais jogados",
         "Più giocati"),
-    "Off for testing: settings.txt has \"debug_off = returnto\", so games go back to the Wii Menu. Press A here to take that switch out.": (
-        "Desactivado para pruebas: settings.txt tiene \"debug_off = returnto\", así que los juegos vuelven al Menú Wii. Pulsa A aquí para quitar ese ajuste.",
-        "テスト用にオフ: settings.txtに\"debug_off = returnto\"があるので、ゲームはWiiメニューに戻ります。ここでAを押すとその設定を外します。",
-        "Desligado para testes: o settings.txt tem \"debug_off = returnto\", então os jogos voltam ao Menu Wii. Aperte A aqui para tirar essa opção.",
-        "Spento per i test: settings.txt contiene \"debug_off = returnto\", quindi i giochi tornano al Menu Wii. Premi A qui per togliere questa opzione."),
-    "Off: GameCube controllers don't rumble in games, in the adapter or the Wii's own ports.": (
-        "Desactivado: los mandos de GameCube no vibran en los juegos, ni en el adaptador ni en los puertos de la Wii.",
-        "オフ: ゲーム中、ゲームキューブコントローラは振動しません (アダプターでもWii本体のポートでも)。",
-        "Desligado: os controles de GameCube não vibram nos jogos, nem no adaptador nem nas portas do Wii.",
-        "Spento: i controller GameCube non vibrano nei giochi, né nell'adattatore né nelle porte della Wii."),
-    "Off: Wii Remotes don't rumble in any game. A game's own page also has Rumble, for that game only.": (
-        "Desactivado: los Wii Remote no vibran en ningún juego. La página de cada juego también tiene Vibración, solo para ese juego.",
-        "オフ: どのゲームでもWiiリモコンは振動しません。ゲームのページにも、そのゲームだけの振動の設定があります。",
-        "Desligado: os Wii Remotes não vibram em nenhum jogo. A página de cada jogo também tem Vibração, só para aquele jogo.",
-        "Spento: i Wii Remote non vibrano in nessun gioco. Anche la pagina di ogni gioco ha Vibrazione, solo per quel gioco."),
     "Play": (
         "Jugar",
         "遊ぶ",
@@ -2019,11 +1626,6 @@ T = {
         "設定を出るとメニューが再起動して反映されます。",
         "O menu reinicia para mostrá-lo quando você sair das Configurações.",
         "Il menu si riavvia per mostrarlo quando esci dalle Impostazioni."),
-    "The order of the games on Home. Last played and Most played put the games you played from RiftWii first, the rest after them A to Z. Your order is yours: on Home, hold B and press A on a game to move it.": (
-        "El orden de los juegos en Inicio. Último jugado y Más jugados ponen primero los juegos que jugaste desde RiftWii, y el resto después, de la A a la Z. Tu orden es el tuyo: en Inicio, mantén B y pulsa A sobre un juego para moverlo.",
-        "ホームのゲームの並び順です。最後に遊んだ順とよく遊ぶ順では、RiftWiiで遊んだゲームが先に、ほかはそのあとにA〜Z順で並びます。自分の並び順では、ホームでBを押したままゲームの上でAを押すと、ゲームを動かせます。",
-        "A ordem dos jogos no Início. Último jogado e Mais jogados põem primeiro os jogos que você jogou pelo RiftWii, e o resto depois, de A a Z. Sua ordem é a sua: no Início, segure B e aperte A num jogo para movê-lo.",
-        "L'ordine dei giochi nella Home. Ultimo giocato e Più giocati mettono prima i giochi che hai giocato da RiftWii, e il resto dopo, dalla A alla Z. Il tuo ordine è tuo: nella Home, tieni premuto B e premi A su un gioco per spostarlo."),
     "Your order": ("Tu orden", "自分の並び順", "Sua ordem", "Il tuo ordine"),
     "Let go of A: put it down   At a side: turn the page": (
         "Suelta A: dejarlo   En un lado: pasar página",
@@ -2070,11 +1672,6 @@ T = {
         "今表示されているテーマです。",
         "Este é o tema na tela agora.",
         "Questo è il tema sullo schermo ora."),
-    "This version's main changes. The release notes on GitHub have all of them.": (
-        "Los cambios principales de esta versión. Las notas de la versión en GitHub los tienen todos.",
-        "このバージョンのおもな変更点です。すべての変更はGitHubのリリースノートにあります。",
-        "As principais mudanças desta versão. As notas da versão no GitHub têm todas.",
-        "Le modifiche principali di questa versione. Le note di rilascio su GitHub le hanno tutte."),
     "USB drive help": (
         "Ayuda con la unidad USB",
         "USBドライブのヘルプ",
@@ -2085,11 +1682,6 @@ T = {
         "{1}の値: {2}。Aを押すと変更できます。",
         "Valores de {1}: {2}. Aperte A para mudá-los.",
         "Valori di {1}: {2}. Premi A per cambiarli."),
-    "What a USB drive needs to work with RiftWii, step by step.": (
-        "Lo que necesita una unidad USB para funcionar con RiftWii, paso a paso.",
-        "USBドライブをRiftWiiで使うのに必要なことを、順番に説明します。",
-        "O que uma unidade USB precisa para funcionar com o RiftWii, passo a passo.",
-        "Ciò che serve a un'unità USB per funzionare con RiftWii, passo per passo."),
     "What's new": (
         "Novedades",
         "新しくなったこと",
@@ -2117,26 +1709,11 @@ T = {
         "USB入力機器",
         "Dispositivos de entrada USB",
         "Dispositivi di ingresso USB"),
-    "USB pads use controller.ini mappings in the menu and games; wired Xbox 360 pads need none. Off also leaves keyboards, mice, tablets and the uDraw alone.": (
-        "Los mandos USB usan archivos controller.ini en el menú y los juegos; los mandos de Xbox 360 con cable no necesitan ninguno. Desactivado tampoco usa teclados, ratones, tabletas ni la uDraw.",
-        "USBコントローラーはメニューとゲームでcontroller.iniを使います。有線のXbox 360コントローラーには不要です。オフではキーボード、マウス、タブレット、uDrawも使いません。",
-        "Controles USB usam arquivos controller.ini no menu e nos jogos; controles com fio de Xbox 360 não precisam de nenhum. Desligado também não usa teclados, mouses, mesas digitalizadoras nem a uDraw.",
-        "I controller USB usano i file controller.ini nel menu e nei giochi; i controller Xbox 360 con filo non ne hanno bisogno. Spento disattiva anche tastiere, mouse, tavolette e uDraw."),
     "Wii Remote rumble": (
         "Vibración del Wii Remote",
         "Wiiリモコンの振動",
         "Vibração do Wii Remote",
         "Vibrazione del Wii Remote"),
-    "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them.": (
-        "settings.txt desactiva partes de RiftWii para pruebas (debug_off = {1}). Quítalas salvo que los desarrolladores de RiftWii te pidieran mantenerlas.",
-        "settings.txtがテスト用にRiftWiiの一部をオフにしています (debug_off = {1})。RiftWiiの開発者に残すよう言われていなければ外してください。",
-        "O settings.txt desliga partes do RiftWii para testes (debug_off = {1}). Tire-as, a não ser que os desenvolvedores do RiftWii tenham pedido para mantê-las.",
-        "settings.txt spegne parti di RiftWii per i test (debug_off = {1}). Toglile, a meno che gli sviluppatori di RiftWii non ti abbiano chiesto di tenerle."),
-    "{1} and the new font": (
-        "{1} y la nueva fuente",
-        "{1}と新しいフォント",
-        "{1} e a nova fonte",
-        "{1} e il nuovo carattere"),
     "{1}: {2} ({3} digits)": (
         "{1}: {2} ({3} dígitos)",
         "{1}: {2} ({3}桁)",
@@ -2157,7 +1734,6 @@ T = {
         "A build tem arquivos demais para criar uma imagem aqui (sem memória).",
         "La build ha troppi file per crearne un'immagine qui (memoria esaurita)."),
     # The shelf, the clock and What's new (2610-29x)
-    "Disable clock on Home screen": ("Desactivar el reloj de Inicio", "ホームの時計をオフにする", "Desativar o relógio do Início", "Disattiva l'orologio della Home"),
     "Turns off the clock on Home.": ("Desactiva el reloj de Inicio.", "ホームの時計をオフにします。", "Desativa o relógio do Início.", "Disattiva l'orologio della Home."),
     "Nothing o'clock. The clock stays.": ("Son las nada en punto. El reloj se queda.", "ナッシング時ちょうど。時計はそのままです。", "Nada em ponto. O relógio fica.", "Sono le niente in punto. L'orologio resta."),
     "USA": ("EE. UU.", "アメリカ", "EUA", "USA"),
@@ -2183,9 +1759,6 @@ T = {
     "Reset all settings": ("Restablecer todos los ajustes", "すべての設定をリセット", "Redefinir todas as configurações", "Ripristina tutte le impostazioni"),
     "Reset": ("Restablecer", "リセット", "Redefinir", "Ripristina"),
     "Reset all settings?": ("¿Restablecer todos los ajustes?", "すべての設定をリセットしますか?", "Redefinir todas as configurações?", "Ripristinare tutte le impostazioni?"),
-    "Every setting goes back to how RiftWii comes, and RiftWii restarts. Games' own pages, favourites, play history, mods and parental controls are kept.": ("Todos los ajustes vuelven a como vienen en RiftWii, y RiftWii se reinicia. Se conservan las páginas de cada juego, los favoritos, el historial de juego, los mods y el control parental.", "すべての設定がRiftWiiの初期状態に戻り、RiftWiiが再起動します。各ゲームのページ、お気に入り、プレイ履歴、MOD、ペアレンタルコントロールはそのまま残ります。", "Todas as configurações voltam a como vêm no RiftWii, e o RiftWii reinicia. As páginas de cada jogo, os favoritos, o histórico de jogo, os mods e o controle dos pais são mantidos.", "Tutte le impostazioni tornano come in origine e RiftWii si riavvia. Le pagine dei singoli giochi, i preferiti, la cronologia di gioco, le mod e il controllo genitori restano."),
-    "Every setting back to how RiftWii comes. Games' own pages, favourites, play history, mods and parental controls are kept.": ("Todos los ajustes vuelven a como vienen en RiftWii. Se conservan las páginas de cada juego, los favoritos, el historial de juego, los mods y el control parental.", "すべての設定をRiftWiiの初期状態に戻します。各ゲームのページ、お気に入り、プレイ履歴、MOD、ペアレンタルコントロールはそのまま残ります。", "Todas as configurações voltam a como vêm no RiftWii. As páginas de cada jogo, os favoritos, o histórico de jogo, os mods e o controle dos pais são mantidos.", "Tutte le impostazioni tornano come in origine. Le pagine dei singoli giochi, i preferiti, la cronologia di gioco, le mod e il controllo genitori restano."),
-    "Settings reset to the defaults": ("Ajustes restablecidos", "設定を初期状態に戻しました", "Configurações redefinidas", "Impostazioni ripristinate"),
     # Wii channels (WiiWare and Virtual Console)
     "Install WAD files": ("Instalar archivos WAD", "WADファイルをインストール", "Instalar arquivos WAD", "Installa file WAD"),
     "{1} found": ("{1} encontrados", "{1}個", "{1} encontrados", "{1} trovati"),
@@ -2198,17 +1771,13 @@ T = {
     "Installed {1} of {2}. They are on Home now.": ("Instalados {1} de {2}. Ya están en Inicio.", "{2}個中{1}個をインストールしました。ホームに表示されています。", "Instalados {1} de {2}. Já estão no Início.", "Installati {1} di {2}. Ora sono nella Home."),
     "Not installed: {1}. The reasons are in sd:/riftwii/session.log.": ("Sin instalar: {1}. Los motivos están en sd:/riftwii/session.log.", "インストールされなかったもの: {1}。理由はsd:/riftwii/session.logにあります。", "Não instalados: {1}. Os motivos estão em sd:/riftwii/session.log.", "Non installati: {1}. I motivi sono in sd:/riftwii/session.log."),
     "The emulated NAND folder can't be used: {1}": ("No se puede usar la carpeta de la NAND emulada: {1}", "エミュレートNANDのフォルダを使えません: {1}", "A pasta da NAND emulada não pode ser usada: {1}", "La cartella della NAND emulata non si può usare: {1}"),
-    "Starts the game with the cheats and settings shown here.": ("Inicia el juego con los trucos y ajustes que se ven aquí.", "ここに表示されているチートと設定でゲームを始めます。", "Inicia o jogo com os truques e ajustes mostrados aqui.", "Avvia il gioco con i trucchi e le impostazioni mostrati qui."),
     "Wii channels": ("Canales Wii", "Wiiチャンネル", "Canais Wii", "Canali Wii"),
-    "Which games Home lists: every drive's and the Wii's own, or one place's only. With a game on both drives, one copy is enough.": ("Qué juegos muestra el Inicio: los de cada unidad y los de la propia Wii, o solo los de un sitio. Con un juego en ambas unidades, basta una copia.", "ホームに表示するゲーム：すべてのドライブとWii本体のもの、または1か所のものだけ。両方のドライブにあるゲームは1つで十分です。", "Quais jogos o Início mostra: os de cada unidade e os do próprio Wii, ou só os de um lugar. Com um jogo nas duas unidades, basta uma cópia.", "Quali giochi mostra la Home: quelli di ogni unità e quelli della Wii stessa, o solo quelli di un posto. Con un gioco su entrambe le unità, basta una copia."),
     "This game's data was removed from the Wii, so it can't start.": ("Los datos de este juego se borraron de la Wii, así que no puede iniciarse.", "このゲームのデータはWiiから削除されているため、起動できません。", "Os dados deste jogo foram apagados do Wii, então ele não pode ser iniciado.", "I dati di questo gioco sono stati cancellati dalla Wii, quindi non può partire."),
     # What's new in the release after 2611-32
     # Game page: memory for RiftWii's extras
     "Memory for RiftWii's extras": ("Memoria para los extras de RiftWii", "RiftWiiの追加機能が使うメモリ", "Memória para os extras do RiftWii", "Memoria per gli extra di RiftWii"),
     "about {1} KB": ("unos {1} KB", "約{1} KB", "cerca de {1} KB", "circa {1} KB"),
     "(a lot)": ("(mucha)", "(多め)", "(muita)", "(molta)"),
-    "Taken from the game's own memory by what RiftWii adds to this launch: {1}.": ("Lo que RiftWii añade a este inicio toma de la memoria del propio juego: {1}.", "今回の起動でRiftWiiが追加するものがゲーム自身のメモリから使う量：{1}。", "O que o RiftWii adiciona a esta inicialização tira da memória do próprio jogo: {1}.", "Quello che RiftWii aggiunge a questo avvio prende dalla memoria del gioco: {1}."),
-    "That is a lot: if the game crashes or stays black only with RiftWii, turn off what it does not need (screenshots, the GameCube adapter, mods) and try again.": ("Es mucho: si el juego se cuelga o se queda en negro solo con RiftWii, desactiva lo que no necesite (capturas, el adaptador de GameCube, mods) y vuelve a intentarlo.", "多めです。RiftWiiでのみゲームが止まったり画面が黒いままになる場合は、不要なもの（スクリーンショット、ゲームキューブアダプター、MOD）をオフにしてもう一度試してください。", "É muito: se o jogo travar ou ficar com a tela preta só com o RiftWii, desative o que ele não precisa (capturas, o adaptador de GameCube, mods) e tente de novo.", "È molto: se il gioco si blocca o resta nero solo con RiftWii, disattiva ciò che non serve (screenshot, l'adattatore GameCube, mod) e riprova."),
     "RVZ and mods": ("RVZ y mods", "RVZとMOD", "RVZ e mods", "RVZ e mod"),
     "mods": ("mods", "MOD", "mods", "mod"),
     "saves on the card": ("partidas en la tarjeta", "カードへのセーブ", "jogos salvos no cartão", "salvataggi sulla scheda"),
@@ -2216,7 +1785,6 @@ T = {
     "crash recorder": ("registro de cuelgues", "クラッシュ記録", "registro de travamentos", "registro dei crash"),
     "screenshots": ("capturas", "スクリーンショット", "capturas", "screenshot"),
     "About this game": ("Sobre este juego", "このゲームについて", "Sobre este jogo", "Informazioni sul gioco"),
-    "What GameTDB says about the game: when it came out, how many can play, the controllers it takes and its story.": ("Lo que dice GameTDB del juego: cuándo salió, cuántos pueden jugar, los mandos que usa y su historia.", "GameTDBによるゲームの情報：発売日、遊べる人数、使えるコントローラー、ストーリー。", "O que o GameTDB diz sobre o jogo: quando saiu, quantos podem jogar, os controles que usa e a história.", "Cosa dice GameTDB del gioco: quando è uscito, quanti possono giocare, i controller che usa e la trama."),
     "Wii Remote": ("Mando de Wii", "Wiiリモコン", "Wii Remote", "Telecomando Wii"),
     "Nunchuk": ("Nunchuk", "ヌンチャク", "Nunchuk", "Nunchuk"),
     "Wii U Pro Controller": ("Mando Pro de Wii U", "Wii U PROコントローラ", "Controle Pro do Wii U", "Wii U Pro Controller"),
@@ -2271,8 +1839,6 @@ T = {
     "Controllers": ("Mandos", "コントローラー", "Controles", "Controller"),
     "Game settings": ("Ajustes del juego", "ゲームの設定", "Configurações do jogo", "Impostazioni del gioco"),
     "Mods on: {1}": ("Mods activados: {1}", "オンのMOD：{1}", "Mods ativados: {1}", "Mod attive: {1}"),
-    "Starts the game with the mods and settings shown here.": ("Inicia el juego con los mods y ajustes que se ven aquí.", "ここに表示されているMODと設定でゲームを始めます。", "Inicia o jogo com os mods e configurações mostrados aqui.", "Avvia il gioco con le mod e le impostazioni mostrate qui."),
-    "This game's own picture, language, online server and the rest. The ones not changed follow Settings.": ("La imagen, el idioma, el servidor en línea y lo demás de este juego. Lo que no cambies sigue lo de Ajustes.", "このゲームだけの画面、言語、オンラインサーバーなど。変えていないものは設定に従います。", "Imagem, idioma, servidor online e o resto só deste jogo. O que não mudar segue as Configurações.", "Immagine, lingua, server online e il resto solo per questo gioco. Ciò che non cambi segue le Impostazioni."),
     "{1} changed": ("{1} cambiados", "{1}個変更", "{1} alterados", "{1} modificati"),
     "About": ("Acerca de", "情報", "Sobre", "Info"),
     "Drives": ("Unidades", "ドライブ", "Unidades", "Unità"),
@@ -2289,11 +1855,6 @@ T = {
         "左右のページ",
         "Páginas nas laterais",
         "Pagine ai lati"),
-    "Channels and Covers: the edges of the previous and the next page at the sides of the screen, as on the Wii Menu. Point at one and press A to turn to that page.": (
-        "Canales y portadas: los bordes de la página anterior y de la siguiente a los lados de la pantalla, como en el Menú de Wii. Apunta a uno y pulsa A para pasar a esa página.",
-        "チャンネルとパッケージ: 前と次のページの端を、Wiiメニューのように画面の左右に表示します。そこを指してAを押すと、そのページに移ります。",
-        "Canais e capas: as bordas da página anterior e da próxima nas laterais da tela, como no Menu Wii. Aponte para uma e aperte A para ir a essa página.",
-        "Canali e copertine: i bordi della pagina precedente e di quella successiva ai lati dello schermo, come nel Menu Wii. Punta su uno e premi A per passare a quella pagina."),
     # A game's extra Home tiles, each with its own mods (riftwii/profiles.hpp).
     "Could not save the tiles to the SD card.": (
         "No se pudieron guardar las casillas en la tarjeta SD.",
@@ -2358,11 +1919,6 @@ T = {
         "タイルの名前で項目を探します。今: {1}",
         "Procura uma entrada pelo nome do bloco. Agora: {1}",
         "Cerca una voce con il nome del riquadro. Ora: {1}"),
-    "Choose an entry for this tile's cover and About page.": (
-        "Elige una entrada para la portada y la información de esta casilla.",
-        "このタイルのカバーと詳細に使う項目を選びます。",
-        "Escolha uma entrada para a capa e os detalhes deste bloco.",
-        "Scegli una voce per la copertina e le informazioni del riquadro."),
     "Enter six letters or numbers.": (
         "Escribe seis letras o números.",
         "英数字を6文字入力します。",
@@ -2494,16 +2050,6 @@ T = {
         "元のまま (50 Hz)",
         "Como foi feito (50 Hz)",
         "Come fatto (50 Hz)"),
-    "Smoother plays at 60 Hz in games that have a 60 Hz mode, on a TV that takes it; the others stay at 50 Hz.": (
-        "Más fluido juega a 60 Hz en los juegos que tienen un modo de 60 Hz, en un televisor que lo admita; los demás siguen a 50 Hz.",
-        "60 Hzモードがあるゲームは、対応するテレビで60 Hzで遊べます。ほかのゲームは50 Hzのままです。",
-        "Mais suave roda a 60 Hz nos jogos que têm um modo de 60 Hz, em uma TV compatível; os outros continuam em 50 Hz.",
-        "Più fluido gioca a 60 Hz nei giochi che hanno una modalità a 60 Hz, su un televisore che la accetta; gli altri restano a 50 Hz."),
-    "Default turns 480p on when the Wii is set to 480p and a component cable is seen; pick On (480p) if your TV takes it anyway.": (
-        "Predeterminado activa 480p cuando la Wii está en 480p y se detecta un cable por componentes; elige Sí (480p) si tu televisor lo admite de todos modos.",
-        "標準では、Wiiが480pに設定されていてコンポーネントケーブルがつながっているときに480pになります。テレビが対応していれば、オン (480p) を選んでください。",
-        "Padrão liga o 480p quando o Wii está em 480p e um cabo componente é detectado; escolha Sim (480p) se a sua TV aceitar mesmo assim.",
-        "Predefinito attiva i 480p quando la Wii è impostata su 480p e viene rilevato un cavo component; scegli Sì (480p) se il televisore li accetta comunque."),
     "There is not enough memory to copy this card. Nothing was copied.": (
         "No hay suficiente memoria para copiar esta tarjeta. No se ha copiado nada.",
         "このカードをコピーするメモリが足りません。何もコピーしていません。",
@@ -2541,8 +2087,6 @@ KO = {
         "SD: 카드 없음",
     "No d2x cIOS in 249-251: games cannot boot yet":
         "슬롯 249~251에 d2x cIOS가 설치되어 있지 않음: 아직 게임을 실행할 수 없음",
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.":
-        "아직 sd:/riivolution에 팩이 포함된 게임이 없습니다. 모든 게임을 보려면 1번을 누르세요.",
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
         "게임을 찾을 수 없음 (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
     "No games found (usb:/wbfs, usb:/games)":
@@ -2557,6 +2101,12 @@ KO = {
         "USB 드라이브를 읽는 중... (용량이 큰 드라이브는 시간이 다소 걸릴 수 있음)",
     "{1} opens once RiftWii has finished reading the drives.":
         "RiftWii가 드라이브를 다 읽으면 {1}이(가) 열립니다.",
+    "{1} opens once RiftWii has finished reading the SD card.":
+        "RiftWii가 SD 카드를 다 읽으면 {1}이(가) 열립니다.",
+    "Mod settings open after the scan. Play checks for mods and skips the rest of the game list.":
+        "검색이 끝나면 모드 설정이 열립니다. 플레이를 누르면 모드를 확인하고 나머지 게임 목록 읽기를 건너뜁니다.",
+    "Checking for mods before play...":
+        "플레이 전에 모드를 확인하는 중...",
     "RiftWii is still reading the drives.":
         "RiftWii가 아직 드라이브를 읽는 중입니다.",
     "Go back to Home and open this again once your games are shown.":
@@ -2645,8 +2195,6 @@ KO = {
         "켬: {1}",
     "No mods for this game.":
         "이 게임에는 MOD가 없습니다.",
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.":
-        "SD 카드에 MOD는 없습니다. Riivolution XML 파일을 sd:/riivolution 경로에 넣으세요.",
     "1 mod pack for this game. Press A to turn it on.":
         "이 게임용 MOD 팩이 1개 있습니다. A를 눌러 활성화하세요.",
     "{1} mod packs for this game. Press A to turn them on.":
@@ -2655,8 +2203,6 @@ KO = {
         "SD 카드에 MOD 없음",
     "No mods for this game":
         "이 게임에는 모드가 없음",
-    "Put Riivolution XML in sd:/riivolution":
-        "Riivolution XML 파일을 sd:/riivolution에 넣기",
     "1 XML file is for another game":
         "1 XML 파일은 다른 게임용",
     "{1} XML files are for other games":
@@ -2695,8 +2241,6 @@ KO = {
         "검은 테두리",
     "Region video fix":
         "지역 비디오 수정",
-    "For a US or Japanese game that shows no picture on a console from another region: the game is told the video hardware matches its region.":
-        "다른 지역의 콘솔에서 화면이 표시되지 않는 미국 또는 일본 게임의 경우, 해당 게임은 비디오 하드웨어가 자신의 지역과 일치한다고 인식하게 됩니다.",
     "Framebuffer":
         "프레임버퍼",
     "704 pixels":
@@ -2727,14 +2271,8 @@ KO = {
         "켬, 선택된 항목 없음",
     "On, {1} picked":
         "켬, {1} 개 선택됨",
-    "Cheat codes for this game. Press A to choose them.":
-        "이 게임의 치트 코드입니다. A를 눌러 선택하세요.",
-    "A filter that softens the picture to hide flicker. Off gives the sharpest picture.":
-        "화면 깜빡임을 감추기 위해 이미지를 부드럽게 만드는 필터입니다. 끄면 가장 선명한 화면이 나옵니다.",
     "Remove stretches the picture over the bars at the sides. Remove all also stretches it over the bars at the top and bottom: experimental, some games show a broken picture or crash with it.":
         "'제거'는 사진을 좌우 여백(바)까지 확장합니다. '모두 제거'은 상하 여백까지 포함해 사진을 확장하는데, 이는 실험적인 기능이므로 일부 게임에서는 화면이 깨지거나 충돌이 발생할 수 있습니다.",
-    "Remove takes away the bars at the sides; Remove all also the top and bottom (experimental).":
-        "'제거'는 측면의 막대를 제거; '모두 제거'는 상단과 하단의 막대까지 모두 제거합니다. (실험적 기능)",
     "Last time, this game left black borders on all sides.":
         "지난번에 이 게임을 했을 때는 사방에 검은 테두리가 생겼습니다.",
     "Last time, this game left black borders at the sides.":
@@ -2785,12 +2323,24 @@ KO = {
         "언어",
     "Wii: {1}":
         "Wii: {1}",
-    "Get the latest game names":
-        "최신 게임 이름 확인",
     "Download missing covers":
         "없는 커버 다운로드",
     "Missing covers will be downloaded when you go back to Home.":
         "홈으로 돌아가면 없는 커버를 다운로드합니다.",
+    "Download all 3D covers":
+        "모든 3D 커버 다운로드",
+    "Downloads a 3D cover for every game.":
+        "모든 게임의 3D 커버를 다운로드합니다.",
+    "3D covers for every game will be downloaded when you go back to Home.":
+        "홈으로 돌아가면 모든 게임의 3D 커버를 다운로드합니다.",
+    "Getting 3D covers: {1} of {2}":
+        "3D 커버 받는 중: {1}/{2}",
+    "3D covers are downloaded for every game GameTDB has one for.":
+        "GameTDB에 있는 모든 게임의 3D 커버를 다운로드했습니다.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "3D 커버를 멈췄습니다: SD 카드에 저장할 수 없었습니다. 남은 공간을 확인하세요.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "3D 커버 {1}개를 다운로드했습니다. {2}개는 응답이 없었습니다. 나중에 모든 3D 커버 다운로드를 다시 누르세요.",
     "Update":
         "업데이트",
     "Menu IOS":
@@ -2827,10 +2377,6 @@ KO = {
         "메뉴와 모든 게임은 cIOS {1} 환경에서 구동되므로, 'fakemote' 기능이 포함된 cIOS를 사용하면 USB로 연결된 DS3/DS4 패드를 Wii 리모컨처럼 사용할 수 있습니다. 메뉴에서 USB 드라이브를 사용하려면 base-58 cIOS가 필요합니다.",
     "Takes effect the next time RiftWii starts.":
         "다음에 RiftWii가 시작될 때 적용됩니다.",
-    "Only servers named by <network> in an XML on the card are used.":
-        "카드 내 XML의 <network>에 지정된 서버만 사용됩니다.",
-    "The next launch copies every file of its network packs again.":
-        "다음 실행 시 네트워크 팩의 모든 파일이 다시 복사됩니다.",
     "Starting":
         "시작중",
     "Dumping files from":
@@ -2841,8 +2387,6 @@ KO = {
         "게임을 시작하는 중...",
     "GameCube adapter":
         "게임큐브 어댑터",
-    "Check USB controllers":
-        "USB 컨트롤러 확인",
     "Test":
         "테스트",
     "Welcome to RiftWii":
@@ -2869,22 +2413,10 @@ KO = {
         "자습서",
     "Show":
         "표시",
-    "The short tour of RiftWii's basics that a new SD card starts with.":
-        "새 SD 카드로 시작할 때 진행되는 RiftWii의 기본 기능에 대한 간략한 안내입니다.",
     "Credits and license":
         "크레딧 및 라이선스",
     "View":
         "보기",
-    "Look for them: games in sd:/wbfs and sd:/games are listed on Home.":
-        "찾기: sd:/wbfs와 sd:/games의 게임이 홈에 표시됩니다.",
-    "Who RiftWii's parts come from, its license (the GNU GPL, version 3 or later) and where its source is.":
-        "RiftWii의 구성 요소 출처, 라이선스(GNU GPL 버전 3 이상), 소스 코드 위치.",
-    "Experimental. With the adapter plugged in when a game starts, its controllers fill the empty ports in games that take a GameCube controller. Needs IOS 58 or a d2x cIOS.":
-        "실험적 기능입니다. 게임을 시작할 때 어댑터를 연결하면, 게임큐브 컨트롤러를 지원하는 게임에서 컨트롤러가 연결되지 않은 포트를 해당 어댑터의 컨트롤러가 채우게 됩니다. 이 기능을 사용하려면 IOS 58 또는 d2x cIOS가 필요합니다.",
-    "Experimental. Always on, even with no adapter plugged in, so it can be plugged in during a game. It needs IOS 58 or a d2x cIOS.":
-        "실험적인 기능입니다. 어댑터가 연결되어 있지 않아도 항상 활성화된 상태로 유지되므로 게임 도중에도 어댑터를 연결할 수 있습니다. IOS 58 또는 d2x cIOS가 필요합니다.",
-    "Experimental. The adapter is left alone.":
-        "실험적 기능입니다. 어댑터는 그대로 유지됩니다.",
     "Adapter: working":
         "어답터：작업중",
     "Adapter: working. For rumble, plug in its gray USB plug too.":
@@ -2905,24 +2437,8 @@ KO = {
         "포트 {1}",
     "nothing plugged in":
         "연결되지 않음",
-    "The menu's language. Wii follows the console's own setting.":
-        "메뉴 언어입니다. Wii는 본체 자체 설정을 따릅니다.",
-    "Downloads the newest game names from GameTDB.":
-        "GameTDB에서 최신 게임 이름을 다운로드합니다.",
-    "Downloads the covers, boxes and 3D covers Home does not have yet from GameTDB. A game GameTDB has no picture for stays without one.":
-        "홈에 아직 없는 커버, 박스 및 3D 커버를 GameTDB에서 다운로드합니다. GameTDB에 이미지가 없는 게임은 이미지 없이 남습니다.",
-    "Shows live what the controllers in the adapter are pressing.":
-        "어댑터에 연결된 컨트롤러의 입력 상태를 실시간으로 보여줍니다.",
-    "Reads the SD card and the USB drive again, and retries missing covers, boxes and 3D covers.":
-        "SD 카드와 USB 드라이브를 다시 읽고, 없는 커버, 박스 및 3D 커버 다운로드를 다시 시도합니다.",
-    "No d2x cIOS was found in slots 248 to 252, so the menu runs under IOS 58. Install d2x to play games from SD or USB.":
-        "슬롯 248~252에서 d2x cIOS가 발견되지 않아 메뉴가 IOS 58로 실행됩니다. SD 카드나 USB로 게임을 플레이하려면 d2x를 설치하세요.",
-    "Check for a new version":
-        "새 버전 확인",
     "Check":
         "확인",
-    "This is RiftWii {1}. Looks on GitHub for a newer release.":
-        "이것은 RiftWii {1}입니다. GitHub에서 더 최신 릴리스를 확인해 보세요.",
     "Asking GitHub...":
         "GitHub에 요청 중...",
     "RiftWii {1} is out: {2}":
@@ -2935,8 +2451,6 @@ KO = {
         "즐겨찾기",
     "Favourite":
         "즐겨찾기",
-    "Favourites have their own view on Home: press 1 there until it shows.":
-        "홈 화면에서 즐겨찾기에 대한 별도의 보기가 제공됩니다. 해당 화면이 나타날 때까지 '1'번을 길게 누르세요.",
     "No favourite is on these drives. Mark games on their page. Press 1 for all games.":
         "이 드라이브에는 즐겨찾기가 없습니다. 각 게임 페이지에서 게임을 즐겨찾기로 표시하세요. 모든 게임을 보려면 1번을 누르세요.",
     "Could not save the settings to the SD card.":
@@ -2971,10 +2485,6 @@ KO = {
         "한국어",
     "The TV signal the game sends. PAL 50 Hz needs a TV that takes it, 480p a component cable.":
         "게임이 출력하는 TV 신호입니다. PAL 50Hz 방식은 이를 지원하는 TV가 필요하며, 480p는 컴포넌트 케이블이 필요합니다.",
-    "The language the game is told the console uses. Pick one the game has: some games stop without it.":
-        "게임이 콘솔에서 사용한다고 인식하는 언어입니다. 게임이 지원하는 언어 중 하나를 선택하세요. 일부 게임은 이를 설정하지 않으면 실행이 중단될 수 있습니다.",
-    "The d2x cIOS the game runs under. Automatic uses the menu's, else the first of 249, 250 and 251 that works.":
-        "게임이 실행될 d2x cIOS입니다. '자동'으로 설정하면 메뉴의 설정을 따르며, 그렇지 않은 경우 249, 250, 251번 중 정상적으로 작동하는 첫 번째 cIOS가 사용됩니다.",
     "Online server":
         "온라인 서버",
     "Home tiles":
@@ -3003,38 +2513,16 @@ KO = {
         "둥근 모서리",
     "Extra round":
         "더 둥근 모서리",
-    "How round the corners of the Channels view's tiles are. Theme keeps the theme's own; the others are the same in every theme.":
-        "채널 보기에서 타일 모서리가 얼마나 둥근지 정합니다. '테마'는 테마 자체의 모서리를 따르고, 나머지는 모든 테마에서 똑같습니다.",
     "Grid spacing":
         "타일 간격",
     "Roomy":
         "넓게",
-    "Roomy makes the Names and Channels tiles a little smaller, with wider gaps between them and at the sides, as on the Wii Menu.":
-        "넓게를 선택하면 이름과 채널 타일이 조금 작아지고, 타일 사이와 양옆의 여백이 Wii 메뉴처럼 넓어집니다.",
     "Widescreen menu":
         "와이드화면 메뉴",
     "Screen size":
         "화면 크기",
-    "On a 16:9 TV the menu is drawn narrower, so covers and pictures keep their shape. Automatic follows the Wii's own TV setting.":
-        "16:9 비율의 TV에서는 메뉴가 더 좁게 표시되므로 표지와 사진의 형태가 유지됩니다. '자동' 설정은 Wii 본체의 TV 설정 방식을 따릅니다.",
-    "Makes the menu smaller on screen, so nothing is cut off at the TV's edges. Lower it until the whole menu shows.":
-        "화면상의 메뉴 크기를 줄여 TV 가장자리에서 메뉴가 잘리지 않도록 합니다. 메뉴 전체가 보일 때까지 크기를 낮추세요.",
-    "Covers: each game's box art from GameTDB (fetched when downloads are on).":
-        "'커버'는 다운로드 기능이 켜져 있을 때 GameTDB에서 가져온 각 게임의 패키지 이미지를 표시합니다.",
-    "3D covers: GameTDB's pictures of the cases, round a ring with no end.":
-        "'3D 커버'는 GameTDB의 케이스 이미지를 끝없이 도는 고리 위에 보여줍니다.",
-    "Carousel: the boxes fanned out on an arc.":
-        "'캐러셀'은 게임 패키지를 호 위에 부채꼴로 펼쳐 보여줍니다.",
-    "Shelf: the boxes on a shelf.":
-        "'선반'은 게임 패키지를 선반 위에 세워진 형태로 보여줍니다.",
-    "Channels: each game's animated icon and banner, as on the Wii Menu.":
-        "'채널'은 Wii 메뉴와 마찬가지로 각 게임의 애니메이션 아이콘과 배너를 표시합니다.",
-    "Names: the names only.":
-        "'이름'은 게임 이름만 표시합니다.",
     "Custom (no wfc_domain set)":
         "커스텀 (wfc_domain 설정되지 않음)",
-    "The online server the game uses in place of Nintendo's, which closed. Custom uses wfc_domain in settings.txt.":
-        "서비스가 종료된 닌텐도 서버 대신 이 게임이 사용하는 온라인 서버입니다. 설정 파일(settings.txt)에서 wfc_domain을 사용합니다.",
     "Getting covers: {1} left":
         "GameTDB에서 커버 가져오는 중: {1} 개 남음",
     "Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.":
@@ -3055,18 +2543,12 @@ KO = {
         "세 번째 표지",
     "Fourth cover":
         "네 번째 표지",
-    "Pick any of GameTDB's covers for this game. It is kept as your own cover on the SD card, so it works offline; Back to automatic removes it.":
-        "이 게임의 GameTDB 표지 중 원하는 것을 고르세요. SD 카드에 내 표지로 저장되어 오프라인에서도 쓸 수 있으며, 자동으로 되돌리기를 하면 지워집니다.",
     "First":
         "첫 번째",
     "Second":
         "두 번째",
-    "Some games have a second cover on GameTDB. Your own riftwii/covers/{1}.png on the SD card or USB drive comes before either.":
-        "GameTDB에 두 번째 표지가 있는 게임도 있습니다. SD 카드나 USB 드라이브에 있는 내 riftwii/covers/{1}.png가 어느 쪽보다도 먼저 쓰입니다.",
     "GameTDB has only one cover for this game.":
         "GameTDB에는 이 게임의 표지가 하나뿐입니다.",
-    "Downloads this game's box art from GameTDB now.":
-        "지금 GameTDB에서 이 게임의 박스 아트를 다운로드하세요.",
     "Downloading the cover...":
         "커버 다운로드 중...",
     "Cover downloaded.":
@@ -3081,46 +2563,24 @@ KO = {
         "보통",
     "Quiet":
         "조용함",
-    "How loud the menu's clicks are. Quiet softens the tick the pointer makes moving onto something.":
-        "메뉴를 클릭할 때 나는 소리의 크기입니다. '조용함' 설정은 포인터가 항목 위로 이동할 때 발생하는 '틱' 소리를 부드럽게 만들어 줍니다.",
     "Quitting a game":
         "게임을 종료하면",
     "Back to RiftWii":
         "RiftWii로 돌아가기",
-    "Quitting a game with the HOME Menu's Wii Menu button brings you back to RiftWii. It needs the RiftWii channel installed.":
-        "HOME 메뉴의 'Wii 메뉴' 버튼으로 게임을 종료하면 RiftWii로 돌아갑니다. RiftWii 채널이 설치되어 있어야 합니다.",
-    "Quitting a game with the HOME Menu's Wii Menu button can bring you back to RiftWii once the RiftWii channel is installed (Settings).":
-        "HOME 메뉴의 'Wii 메뉴' 버튼으로 게임을 종료하면, RiftWii 채널이 설치된 경우(설정) RiftWii로 돌아갈 수 있습니다.",
-    "Quitting a game with the HOME Menu's Wii Menu button goes to the Wii Menu.":
-        "HOME 메뉴의 'Wii 메뉴' 버튼으로 게임을 종료하면 Wii 메뉴로 갑니다.",
     "Menu music":
         "메뉴 음악",
     "In-game screenshots":
         "게임 내 스크린샷",
-    "Experimental. In a game, hold 1 and press HOME (GameCube controller: hold L and R, press Down). Pictures go to sd:/riftwii/screenshots when RiftWii next starts. Some games and mods don't work with it.":
-        "실험적 기능입니다. 게임 중 1번 버튼을 누른 상태에서 홈 버튼을 누르세요 (또는 게임큐브 컨트롤러의 L과 R 버튼을 누른 상태에서 아래 방향키를 누르세요). 다음에 RiftWii를 실행하면 스크린샷이 sd:/riftwii/screenshots 경로에 저장됩니다. 일부 게임이나 모드에서는 이 기능이 작동하지 않을 수 있습니다.",
-    "Music while the menu is open: music.ogg from sd:/riftwii, or the one in RiftWii's own folder.":
-        "메뉴가 열려 있을 때 재생되는 음악: sd:/riftwii 경로의 music.ogg 또는 RiftWii 폴더 내의 음악 파일입니다.",
     "Launch music":
         "실행 중 음악",
     "Keep playing":
         "계속 재생",
     "Fade out":
         "페이드 아웃",
-    "Keep playing: the menu's music plays on under the launch screen and fades out as the game starts. Fade out: it fades out when you start a game.":
-        "계속 재생: 메뉴 음악이 시작 화면에서도 계속 흐르다가 게임이 시작될 때 서서히 사라집니다. 페이드 아웃: 게임을 시작할 때 음악이 서서히 사라집니다.",
-    "Banner music on game pages":
-        "게임 페이지에서 배너 음악",
-    "Plays a game's banner music when you open its page from Home, as the Channels view's banner screen does. Not in the Channels view, which plays it already.":
-        "홈에서 게임 페이지를 열면 채널 보기의 배너 화면처럼 배너 음악을 재생합니다. 채널 보기에서는 이미 재생되므로 해당되지 않습니다.",
     "The Channels view already plays a game's banner music on its banner screen.":
         "채널 보기에서는 배너 화면에서 게임의 배너 음악이 이미 재생됩니다.",
     "Disc art":
         "디스크 이미지",
-    "Shows the game's disc under its box on the game's page. The picture comes from GameTDB when downloads are on, and is kept in sd:/riftwii/discs.":
-        "게임 페이지에서 케이스 아래에 게임 디스크를 표시합니다. 이미지는 다운로드가 켜져 있을 때 GameTDB에서 받아 sd:/riftwii/discs에 저장됩니다.",
-    "Music is on, but there is none to play: put a music.ogg in sd:/riftwii, or pick a theme with music.":
-        "음악이 켜져 있지만 재생할 음악이 없습니다. sd:/riftwii에 music.ogg를 넣거나 음악이 있는 테마를 고르세요.",
     "On a Wii U the GameCube adapter may only work in game from the lower back USB port.":
         "Wii U에서는 게임 중에 게임큐브 어댑터가 후면 아래쪽 USB 포트에서만 작동할 수 있습니다.",
     "This game needs nearly all of the Wii's memory, and this RVZ's {1} KiB blocks take about {2} KB of it in game: Newer Super Mario Bros. Wii crashed that way. If it crashes, convert the RVZ again in Dolphin with a block size of 32 KiB.":
@@ -3133,10 +2593,6 @@ KO = {
         "사용 시 발생하는 문제는 사용자의 책임입니다:",
     "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.":
         "RiftWii에서 CTGP Revolution은 오프라인 전용으로 실행됩니다. 온라인 및 LAN 플레이는 꺼지며, 저장한 고스트는 업로드할 수 없습니다.",
-    "CTGP Revolution: offline only (see Start).":
-        "CTGP Revolution: 오프라인 전용 (시작 항목 참조)",
-    "CTGP Revolution: starts through its own channel app.":
-        "CTGP Revolution: 자체 채널 앱으로 시작합니다",
     "CTGP-R's channel (sd:/apps/ctgpr/boot.dol) is missing, so nothing was started. Put CTGP-R's apps/ctgpr folder on the SD card.":
         "CTGP-R 채널(sd:/apps/ctgpr/boot.dol)이 없어 아무것도 시작되지 않았습니다. CTGP-R의 apps/ctgpr 폴더를 SD 카드에 넣어 주세요.",
     "CTGP-R's settings file (sd:/ctgpr/config.ini) could not be written, so nothing was started. Check that the SD card is not locked or full.":
@@ -3187,14 +2643,10 @@ KO = {
         "RiftWii {1}이(가) 설치되었습니다. 사용하려면 RiftWii를 다시 시작하세요.",
     "Update available":
         "업데이트 가능",
-    "RiftWii {1} is out (this is {2}). Update now? It takes a minute.":
-        "RiftWii {1} 버전이 출시되었습니다. (현재 버전은 {2}) 지금 업데이트할까요? 1분 정도 소요됩니다.",
     "Not now":
         "지금 안 함",
     "Are you sure?":
         "정말 확실한가요?",
-    "Are you sure you don't want to update? If you had an issue, it could have been fixed in the latest update!":
-        "정말 업데이트하지 않나요? 혹시 문제가 있었다면 최신 업데이트에서 해결되었을 수도 있습니다!",
     "No release is out yet. This is RiftWii {1}.":
         "아직 출시된 버전이 없습니다. 이것은 RiftWii {1}입니다.",
     "SD card: {1}":
@@ -3235,16 +2687,12 @@ KO = {
         "설치 프로그램 열기",
     "No thanks":
         "아니요",
-    "RiftWii channel on the Wii Menu":
-        "Wii 메뉴의 RiftWii 채널",
     "Installed":
         "설치됨",
     "Add":
         "추가",
     "Open the channel installer?":
         "채널 설치 프로그램을 열까요?",
-    "RiftWii closes and the channel installer opens. It adds, updates or removes the RiftWii channel, then brings you back here.":
-        "RiftWii가 종료되고 채널 설치 프로그램이 실행됩니다. 이 프로그램은 RiftWii 채널을 추가, 업데이트 또는 삭제한 다음 다시 이 화면으로 돌아옵니다.",
     "Open":
         "열기",
     "Cancel":
@@ -3253,12 +2701,8 @@ KO = {
         "외 {1}개",
     "No online play":
         "온라인 플레이 없음",
-    "This game has no online play, so it needs no server.":
-        "이 게임은 온라인 플레이가 없어 서버가 필요하지 않습니다.",
     "Left to the pack":
         "팩에 맡김",
-    "With a pack on, the game keeps the pack's own online setup. Turn the packs off to choose here.":
-        "팩이 켜져 있으면 게임은 팩 자체의 온라인 설정을 사용합니다. 여기서 선택하려면 팩을 끄세요.",
     "Nothing picked in this mod":
         "이 모드에서 선택한 항목 없음",
     "{1} is switched on, but none of its options are picked, so it would change nothing. Turn it off and start the game?":
@@ -3269,8 +2713,6 @@ KO = {
         "설치 프로그램 열기",
     "RiftWii starts again when it is done.":
         "RiftWii는 작업이 완료되면 다시 시작됩니다.",
-    "A Wii Menu channel that starts RiftWii from the SD card. It holds no copy of RiftWii, so updates keep working. Opens the channel installer, to add, update or remove it.":
-        "SD 카드에서 RiftWii를 실행하는 Wii 메뉴 채널입니다. RiftWii 본체를 포함하고 있지 않으므로 업데이트가 정상적으로 작동합니다. 채널 설치 프로그램을 실행하여 채널을 추가, 업데이트 또는 삭제할 수 있습니다.",
     "Copy apps/riftwii_channel from the RiftWii zip to the SD card first":
         "먼저 RiftWii zip 파일에서 apps/riftwii_channel을 SD 카드로 복사",
     "Dolphin checks real signatures, so the channel can only be installed on a Wii":
@@ -3347,10 +2789,6 @@ KO = {
         "홈 메뉴",
     "Close":
         "닫기",
-    "Pick where to go: the Homebrew Channel, the Wii Menu, Priiloader, or power off.":
-        "갈 곳을 고릅니다: 홈브류 채널, Wii 메뉴, Priiloader 또는 전원 끄기.",
-"Pick where to go: the Homebrew Channel, the Wii Menu, a restart of the console, or power off.":
-        "갈 곳을 고릅니다: 홈브류 채널, Wii 메뉴, 본체 재시작 또는 전원 끄기.",
     "Sending a report":
         "보고서 전송",
     "Gathering the logs and sending them. This can take half a minute...":
@@ -3387,36 +2825,16 @@ KO = {
         "문제 보고서 보내기",
     "Send a problem report?":
         "문제 보고서를 보낼까요?",
-    "Something went wrong? Sends what it takes to find out to a paste site, and shows a link to pass on.":
-        "문제가 발생했나요? 원인을 파악하는 데 필요한 정보를 Paste Site로 전송하고, 공유할 수 있는 링크를 표시합니다.",
-    "WARNING: this can freeze your Wii U":
-        "경고: 이로 인해 Wii U가 멈출 수 있음",
-    "On a Wii U, the GameCube adapter in games can freeze the console at 97% while a game from the SD card or a USB drive starts. It works some times and freezes others, and RiftWii cannot tell beforehand. If it freezes, hold the power button to turn the console off. Automatic is safe: it leaves the adapter out of those games.":
-        "Wii U에서 SD 카드나 USB 드라이브에 있는 게임을 실행할 때 게임큐브 어댑터가 연결되어 있으면, 게임 로딩이 97% 지점에서 멈추는 현상이 발생할 수 있습니다. 어댑터가 정상적으로 작동할 때도 있고 멈출 때도 있는데, RiftWii는 이를 사전에 감지할 수 없습니다. 만약 화면이 멈춘다면 전원 버튼을 길게 눌러 본체 전원을 끄십시오. '자동' 설정을 사용하면 해당 게임 실행 시 어댑터가 활성화되지 않으므로 안전합니다.",
-    "Turn it on anyway":
-        "강제로 켜기",
-    "Some game launches WILL freeze and need the power button. Only turn this on to test the adapter, and send a problem report when it freezes. You can set it back to Automatic here at any time.":
-        "일부 게임을 실행할 때 화면이 멈춰 전원 버튼을 사용해야 할 수도 있습니다. 어댑터 테스트 용도로만 이 기능을 켜고, 멈춤 현상이 발생하면 문제 보고서를 보내주세요. 언제든지 다시 '자동'으로 설정할 수 있습니다.",
-    "Yes, turn it on":
-        "예, 켜기",
-    "Keep it as it is":
-        "그대로 두기",
-    "WARNING: on this Wii U, games from the SD card or a USB drive can freeze at 97% with this on. Use Automatic unless you are testing the adapter.":
-        "경고: 이 Wii U에서 이 기능을 켠 상태로 SD 카드나 USB 드라이브의 게임을 실행하면 97% 지점에서 멈출 수 있습니다. 어댑터를 테스트하는 경우가 아니라면 '자동' 설정을 사용하세요.",
     "Left as it was.":
         "변경하지 않았습니다.",
     "Theme":
         "테마",
     "Default":
         "기본",
-    "The menu's colors and pictures. Themes are folders in sd:/riftwii/themes (docs/THEMES.md on GitHub).":
-        "메뉴의 색상과 이미지입니다. 테마는 sd:/riftwii/themes 폴더에 위치합니다. (GitHub의 docs/THEMES.md 참조)",
     "No themes in sd:/riftwii/themes. The zip's themes folder has one to copy there.":
         "sd:/riftwii/themes 경로에 테마가 없습니다. 압축 파일 내의 themes 폴더에 해당 경로로 복사할 수 있는 테마가 하나 들어 있습니다.",
     "Restart the menu?":
         "메뉴를 다시 시작할까요?",
-    "RiftWii's menu restarts to show {1}. Your games and settings stay as they are.":
-        "RiftWii 메뉴가 재시작되어 {1}을(를) 표시합니다. 게임과 설정은 그대로 유지됩니다.",
     "Restart":
         "재시작",
     "Theme: {1}":
@@ -3427,20 +2845,10 @@ KO = {
         "12시간",
     "24-hour":
         "24시간",
-    "How Home's clock writes the time: 12-hour (with AM and PM) or 24-hour. Automatic writes it as the menu's language does.":
-        "홈 화면 시계의 시간 표시 방식: 12시간(오전/오후 표시) 또는 24시간. 자동은 메뉴 언어의 방식을 따릅니다.",
     "Menu font":
         "메뉴 글꼴",
     "Add a picture:":
         "사진 추가:",
-    "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii.":
-        "메뉴에 사용된 글꼴: RiftWii 자체 글꼴, 또는 해당 Wii의 Wii 메뉴 글꼴입니다.",
-    "the Wii Menu's font":
-        "Wii 메뉴 글꼴",
-    "RiftWii's font":
-        "RiftWii 글꼴",
-    "Menu font: {1}":
-        "메뉴 글꼴: {1}",
     "The Wii Menu's font could not be read, so RiftWii's is used.":
         "Wii 메뉴의 글꼴을 읽을 수 없어 RiftWii의 글꼴이 사용되었습니다.",
     "Files from a Mac on the SD card":
@@ -3483,18 +2891,10 @@ KO = {
         "해당 코드는 {1}을(를) 필요로 하지만, {2}은(는) {3}을(를) 위한 공간만 확보합니다. 이 게임의 치트 페이지에서 일부 치트를 끄거나 코드 모드를 비활성화하세요.",
     "Aspect ratio":
         "화면비",
-    "Rumble":
-        "진동",
     "Wii Remote speaker":
         "Wii 리모컨 스피커",
     "Region strings fix":
         "지역 문자열 수정",
-    "Makes the game use 4:3 or widescreen 16:9 whatever the Wii's TV setting says. Not every game can be changed.":
-        "Wii의 TV 설정에 맞춰 게임 화면을 4:3 또는 와이드스크린 16:9 비율로 표시하게 합니다. 단, 모든 게임에 적용할 수 있는 것은 아닙니다.",
-    "Off: the Wii Remotes never rumble in this game.":
-        "끔: 이 게임에서는 Wii 리모컨이 절대 진동하지 않습니다.",
-    "Off: no sound from the Wii Remotes' speakers in this game.":
-        "끔: 이 게임에서는 Wii 리모컨 스피커에서 소리가 나지 않습니다.",
     "Controllers act as":
         "컨트롤러 역할",
     "Classic":
@@ -3509,8 +2909,8 @@ KO = {
         "포인팅",
     "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.":
         "각 게임큐브 컨트롤러가 클래식 컨트롤러로 작동합니다(포트 1은 Wii 리모컨 1 등). 지원하는 게임용입니다.",
-    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.":
-        "기본: 켜진 팩이 Wii 컨트롤러를 요청하지 않으면 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. 다른 선택지에서는 Wii 컨트롤러로 작동합니다. 지금은 게임큐브 컨트롤러 전용입니다.",
+    "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.":
+        "기본: 게임큐브 컨트롤러는 전용 게임에서만 작동합니다. Wii 컨트롤러를 고르면 이 게임에서 그 컨트롤러처럼 쓸 수 있습니다.",
     "Wii Remote + Nunchuk":
         "Wii 리모컨 + 눈차크",
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
@@ -3527,8 +2927,6 @@ KO = {
         "각 게임큐브 컨트롤러가 화면을 가리키는 Wii 리모컨으로 작동합니다(포트 1은 Wii 리모컨 1 등). 컨트롤 스틱으로 포인터를 움직이고, X는 1, Y는 2, C 스틱으로 기울이고 R로 흔듭니다.",
     "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.":
         "기본: 켜진 팩이 {1}을(를) 요청하므로 게임큐브 컨트롤러가 그렇게 작동합니다. 바꾸려면 다른 선택지를 고르세요.",
-    "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.":
-        "타 지역 게임(수입판)의 경우: 해당 게임은 콘솔의 지역 정보를 확인해야 할 위치에서 자사 지역의 국가명을 인식합니다.",
     "Don't show again":
         "다시 표시하지 않음",
     "Games":
@@ -3611,10 +3009,6 @@ KO = {
         "메모리 카드",
     "Build and play":
         "만들고 플레이",
-    "Made from {1} on first start, once; every start after that is immediate.":
-        "처음 시작할 때 {1}에서 한 번만 만들어지며, 그 뒤로는 바로 시작됩니다.",
-    "Saves go to this game's own memory card on the SD card: {1}.":
-        "저장 데이터는 SD 카드에 있는 이 게임 전용 메모리 카드에 저장됩니다: {1}.",
     "Stop making {1}?":
         "{1} 만들기를 중지할까요?",
     "What is made so far is deleted. It can be made again later, from the start.":
@@ -3705,8 +3099,6 @@ KO = {
         "저장 데이터 추가",
     "Add a save from the SD card":
         "SD 카드에서 저장 데이터 추가",
-    "Before a GameCube game starts, its memory card is copied to the SD card. The last five copies are kept, for Restore an older save on the game's Saves page.":
-        "게임큐브 게임을 시작하기 전에 메모리 카드를 SD 카드에 복사합니다. 최근 복사본 다섯 개가 남으며, 게임의 저장 페이지에 있는 이전 저장 데이터로 되돌리기에 쓰입니다.",
     "Restore an older save":
         "이전 저장 데이터로 되돌리기",
     "Go back to how your save was on a day you pick.":
@@ -3749,10 +3141,6 @@ KO = {
         "저장 데이터 {1}개",
     "RiftWii keeps a copy each time you start the game.":
         "게임을 시작할 때마다 RiftWii가 복사본을 남깁니다.",
-    "The memory card is full: this game can't save. Delete or copy saves on the Memory Card page to make room.":
-        "메모리 카드가 가득 차서 저장할 수 없습니다. 메모리 카드 페이지에서 공간을 만드세요.",
-    "The card is full: this game can't save. Make room on the Memory Card page or use its own card.":
-        "카드가 가득 차서 저장할 수 없습니다. 공간을 만들거나 전용 카드로 바꾸세요.",
     "Bring your Dolphin saves":
         "Dolphin 저장 데이터 가져오기",
     "Copy every save from Dolphin's GC folder in one go.":
@@ -3791,8 +3179,6 @@ KO = {
         "공유 메모리 카드",
     "The shared memory card is made the first time a game that uses it starts: {1}.":
         "공유 메모리 카드는 이를 사용하는 게임을 처음 시작할 때 만들어집니다: {1}.",
-    "Saves go to the shared memory card on the SD card: {1}.":
-        "저장 데이터는 SD 카드의 공유 메모리 카드에 저장됩니다: {1}.",
     "Memory card":
         "메모리 카드",
     "About this":
@@ -3856,14 +3242,8 @@ KO = {
         "RiftWii가 {1}을(를) 읽지 못했습니다.",
     "RiftWii could not write {1}.":
         "RiftWii가 {1}을(를) 쓰지 못했습니다.",
-    "This game's own options: how its disc is read, and its controls.":
-        "이 게임만의 옵션: 디스크 읽기 방식과 조작.",
     "Not made yet":
         "아직 만들어지지 않음",
-    "Home lists the GameCube games only, from sd:/games and usb:/games.":
-        "홈에 sd:/games와 usb:/games의 게임큐브 게임만 표시합니다.",
-    "Home lists the GameCube games only, from usb:/games (the SD card is not searched).":
-        "홈에 usb:/games의 게임큐브 게임만 표시합니다(SD 카드는 검색하지 않음).",
     "A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive.":
         "게임큐브 게임은 SD 카드나 USB 드라이브의 games 안에 전용 폴더를 만들어 games/<ID>/game.iso로 넣습니다.",
     "Loading speed":
@@ -3878,22 +3258,12 @@ KO = {
         "켬 (480p)",
     "Widescreen":
         "와이드 화면",
-    "Gives a sharper, steadier picture on a component cable, even in games with no 480p mode; some games ask first.":
-        "컴포넌트 케이블에서 더 선명하고 안정적인 화면을 보여 주며, 480p가 없는 게임도 해당됩니다. 일부 게임은 먼저 물어봅니다.",
-    "Fills a widescreen TV with the game world; menus and text stay stretched.":
-        "게임 세계를 와이드 TV에 가득 채웁니다. 메뉴와 글자는 늘어난 채로 남습니다.",
     "16:9 isn't available for this game yet.":
         "이 게임에서는 아직 16:9를 사용할 수 없습니다.",
     "Not for this game":
         "이 게임에는 사용 불가",
-    "The language this game plays in, leaving the Wii's own setting alone (most US and Japanese games have only one).":
-        "이 게임을 플레이할 언어이며 Wii 본체 설정은 바뀌지 않습니다 (미국·일본 게임은 대부분 언어가 하나뿐입니다).",
     "Controls":
         "조작",
-    "Fast suits almost every game; a few need the GameCube's own, slower speed (experimental, it can freeze some games).":
-        "빠르게는 거의 모든 게임에 맞고, 일부 게임은 게임큐브 본래의 느린 속도가 필요합니다 (실험적, 일부 게임이 멈출 수 있습니다).",
-    "Shows which Wii Remote, Nunchuk or Classic Controller buttons act as the GameCube controller's, and how to leave the game.":
-        "Wii 리모컨, 눈차크, 클래식 컨트롤러의 어떤 버튼이 게임큐브 컨트롤러의 버튼이 되는지와 게임에서 나가는 방법을 보여 줍니다.",
     "SD image made":
         "SD 이미지 생성됨",
     "{1} is in sd:/riftwii, and the build in it is turned on: the game gets the image as its SD card.":
@@ -3946,8 +3316,6 @@ KO = {
         "예",
     "No":
         "아니요",
-    "The Disc drive's tile on Home, for playing from a disc. A disc still plays from it when it is off: switch it back on here.":
-        "디스크로 플레이하기 위한 홈의 디스크 드라이브 타일입니다. 꺼져 있어도 디스크는 계속 실행됩니다. 여기에서 다시 켤 수 있습니다.",
     "The Wii Menu's font needs hardware access or a d2x cIOS, and neither worked this time, so RiftWii's font is used. Start RiftWii from an up to date Homebrew Channel or the RiftWii channel (version 9).":
         "Wii 메뉴 글꼴을 쓰려면 하드웨어 접근 권한이나 d2x cIOS가 필요한데, 이번에는 둘 다 작동하지 않아 RiftWii 글꼴을 사용합니다. 최신 홈브류 채널이나 RiftWii 채널(버전 9)에서 RiftWii를 실행하세요.",
     "A to Z":
@@ -3960,8 +3328,6 @@ KO = {
         "각 cIOS를 확인할까요?",
     "Checking the USB ports":
         "USB 포트 확인 중",
-    "Counts the games you start from RiftWii, for Recently played, Home order and a game's page. Off: nothing more is counted, and the counts are not shown.":
-        "RiftWii에서 실행한 게임을 기록해 최근 플레이, 홈 정렬 순서, 게임 페이지에 사용합니다. 끔: 더 이상 기록하지 않으며 기록도 표시하지 않습니다.",
     "Downloaded: still {1} cheats, the list was already the latest.":
         "다운로드 완료: 치트는 그대로 {1}개입니다. 이미 최신 목록이었습니다.",
     "Downloaded: {1} cheats now ({2} before).":
@@ -3990,8 +3356,6 @@ KO = {
         "첫 페이지",
     "Last game":
         "마지막 게임",
-    "Last game: Home opens on the page of the last game you played as soon as its drive has been read, unless you have already pressed a button or moved the stick. First page: Home opens on page 1.":
-        "마지막 게임: 해당 드라이브를 읽는 대로 홈이 마지막으로 플레이한 게임의 페이지에서 열립니다. 이미 버튼을 눌렀거나 스틱을 움직였다면 바뀌지 않습니다. 첫 페이지: 홈이 1페이지에서 열립니다.",
     "Its values":
         "값",
     "Its values could not be found in the file.":
@@ -4000,12 +3364,6 @@ KO = {
         "최근 플레이순",
     "Most played":
         "많이 플레이한 순",
-    "Off for testing: settings.txt has \"debug_off = returnto\", so games go back to the Wii Menu. Press A here to take that switch out.":
-        "테스트용으로 꺼짐: settings.txt에 \"debug_off = returnto\"가 있어 게임이 Wii 메뉴로 돌아갑니다. 이 설정을 없애려면 여기서 A를 누르세요.",
-    "Off: GameCube controllers don't rumble in games, in the adapter or the Wii's own ports.":
-        "끔: 어댑터나 Wii 본체 포트에 연결된 게임큐브 컨트롤러가 게임에서 진동하지 않습니다.",
-    "Off: Wii Remotes don't rumble in any game. A game's own page also has Rumble, for that game only.":
-        "끔: 모든 게임에서 Wii 리모컨이 진동하지 않습니다. 게임 페이지에도 그 게임에만 적용되는 진동 설정이 있습니다.",
     "Play":
         "플레이",
     "Play history":
@@ -4022,8 +3380,6 @@ KO = {
         "이 치트에는 값에 대한 설명이 없습니다. 제작자의 페이지에 설명이 있을 수 있습니다.",
     "The menu restarts to show it when you leave Settings.":
         "설정을 나가면 메뉴가 다시 시작되어 적용됩니다.",
-    "The order of the games on Home. Last played and Most played put the games you played from RiftWii first, the rest after them A to Z. Your order is yours: on Home, hold B and press A on a game to move it.":
-        "홈의 게임 순서입니다. 최근 플레이순과 많이 플레이한 순은 RiftWii에서 플레이한 게임을 먼저, 나머지는 그 뒤에 가나다순으로 표시합니다. 내 순서는 직접 정합니다: 홈에서 B 버튼을 누른 채 게임 위에서 A 버튼을 누르면 옮길 수 있습니다.",
     "Your order":
         "내 순서",
     "Let go of A: put it down   At a side: turn the page":
@@ -4044,14 +3400,10 @@ KO = {
         "현재 화면에 표시된 글꼴입니다.",
     "This is the theme on screen now.":
         "현재 화면에 적용된 테마입니다.",
-    "This version's main changes. The release notes on GitHub have all of them.":
-        "이번 버전의 주요 변경 사항입니다. 전체 내용은 GitHub의 릴리스 노트에 있습니다.",
     "USB drive help":
         "USB 드라이브 도움말",
     "Values of {1}: {2}. Press A to change them.":
         "{1}의 값: {2}. A를 눌러 변경하세요.",
-    "What a USB drive needs to work with RiftWii, step by step.":
-        "RiftWii에서 USB 드라이브를 쓰는 데 필요한 것을 단계별로 안내합니다.",
     "What's new":
         "새로운 기능",
     "What's new in RiftWii {1}":
@@ -4064,14 +3416,8 @@ KO = {
     "USB controllers: working": "USB 컨트롤러: 작동 중",
     "USB input devices":
         "USB 입력 장치",
-    "USB pads use controller.ini mappings in the menu and games; wired Xbox 360 pads need none. Off also leaves keyboards, mice, tablets and the uDraw alone.":
-        "USB 패드는 메뉴와 게임에서 controller.ini 파일을 사용합니다. 유선 Xbox 360 패드에는 필요 없습니다. 끄면 키보드, 마우스, 태블릿과 uDraw도 사용하지 않습니다.",
     "Wii Remote rumble":
         "Wii 리모컨 진동",
-    "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them.":
-        "settings.txt가 테스트용으로 RiftWii의 일부 기능을 끄고 있습니다(debug_off = {1}). RiftWii 개발자가 유지하라고 하지 않았다면 지우세요.",
-    "{1} and the new font":
-        "{1} 및 새 글꼴",
     "{1}: {2} ({3} digits)":
         "{1}: {2} ({3}자리)",
     "{1}: {2}. It is on.":
@@ -4086,8 +3432,6 @@ KO = {
         "이 cIOS로는 게임을 실행할 수 없습니다",
     "The build has too many files to make an image of here (out of memory).":
         "빌드의 파일이 너무 많아 여기서 이미지를 만들 수 없습니다(메모리 부족).",
-    "Disable clock on Home screen":
-        "홈 화면 시계 끄기",
     "Turns off the clock on Home.":
         "홈 화면의 시계를 끕니다.",
     "Nothing o'clock. The clock stays.":
@@ -4132,16 +3476,8 @@ KO = {
         "초기화",
     "Reset all settings?":
         "모든 설정을 초기화할까요?",
-    "Every setting goes back to how RiftWii comes, and RiftWii restarts. Games' own pages, favourites, play history, mods and parental controls are kept.":
-        "모든 설정이 RiftWii의 기본값으로 돌아가고 RiftWii가 다시 시작됩니다. 게임별 페이지, 즐겨찾기, 플레이 기록, 모드, 자녀 보호 기능은 그대로 유지됩니다.",
-    "Every setting back to how RiftWii comes. Games' own pages, favourites, play history, mods and parental controls are kept.":
-        "모든 설정을 RiftWii의 기본값으로 되돌립니다. 게임별 페이지, 즐겨찾기, 플레이 기록, 모드, 자녀 보호 기능은 그대로 유지됩니다.",
-    "Settings reset to the defaults":
-        "설정을 기본값으로 초기화했습니다",
     "This game's data was removed from the Wii, so it can't start.":
         "이 게임의 데이터가 Wii에서 삭제되어 시작할 수 없습니다.",
-    "Starts the game with the cheats and settings shown here.":
-        "여기 보이는 치트와 설정으로 게임을 시작합니다.",
     "Install WAD files":
         "WAD 파일 설치",
     "{1} found":
@@ -4166,18 +3502,12 @@ KO = {
         "에뮬레이트 NAND 폴더를 사용할 수 없습니다: {1}",
     "Wii channels":
         "Wii 채널",
-    "Which games Home lists: every drive's and the Wii's own, or one place's only. With a game on both drives, one copy is enough.":
-        "홈에 표시할 게임: 모든 드라이브와 Wii 본체의 게임, 또는 한 곳의 게임만. 두 드라이브에 같은 게임이 있으면 하나면 충분합니다.",
     "Memory for RiftWii's extras":
         "RiftWii 추가 기능이 쓰는 메모리",
     "about {1} KB":
         "약 {1} KB",
     "(a lot)":
         "(많음)",
-    "Taken from the game's own memory by what RiftWii adds to this launch: {1}.":
-        "이번 실행에서 RiftWii가 더하는 기능이 게임 자체의 메모리에서 쓰는 양: {1}.",
-    "That is a lot: if the game crashes or stays black only with RiftWii, turn off what it does not need (screenshots, the GameCube adapter, mods) and try again.":
-        "많은 편입니다. RiftWii에서만 게임이 멈추거나 검은 화면이면 필요 없는 것(스크린샷, 게임큐브 어댑터, 모드)을 끄고 다시 시도하세요.",
     "RVZ and mods":
         "RVZ와 모드",
     "mods":
@@ -4192,8 +3522,6 @@ KO = {
         "스크린샷",
     "About this game":
         "이 게임에 대해",
-    "What GameTDB says about the game: when it came out, how many can play, the controllers it takes and its story.":
-        "GameTDB의 게임 정보: 발매일, 플레이 인원, 사용하는 컨트롤러, 스토리.",
     "Wii Remote":
         "Wii 리모컨",
     "Nunchuk":
@@ -4302,10 +3630,6 @@ KO = {
         "게임 설정",
     "Mods on: {1}":
         "켜진 MOD: {1}",
-    "Starts the game with the mods and settings shown here.":
-        "여기 표시된 MOD와 설정으로 게임을 시작합니다.",
-    "This game's own picture, language, online server and the rest. The ones not changed follow Settings.":
-        "이 게임만의 화면, 언어, 온라인 서버 등. 바꾸지 않은 것은 설정을 따릅니다.",
     "{1} changed":
         "{1}개 변경",
     "About":
@@ -4330,8 +3654,6 @@ KO = {
         "최대 {1}명",
     "Pages at the sides":
         "양옆 페이지",
-    "Channels and Covers: the edges of the previous and the next page at the sides of the screen, as on the Wii Menu. Point at one and press A to turn to that page.":
-        "채널 및 커버: Wii 메뉴처럼 이전 페이지와 다음 페이지의 가장자리를 화면 양옆에 보여 줍니다. 가리키고 A를 누르면 그 페이지로 넘어갑니다.",
     "Could not save the tiles to the SD card.":
         "타일을 SD 카드에 저장할 수 없습니다.",
     "The tile needs a name.":
@@ -4357,7 +3679,6 @@ KO = {
     "Type an ID": "ID 입력",
     "Use the tile's name to look for a match.": "타일 이름으로 맞는 항목을 찾습니다.",
     "Use the tile's name to look for a match. Now: {1}": "타일 이름으로 맞는 항목을 찾습니다. 지금: {1}",
-    "Choose an entry for this tile's cover and About page.": "이 타일의 표지와 정보에 쓸 항목을 고릅니다.",
     "Enter six letters or numbers.": "영문자나 숫자 6자를 입력하세요.",
     "This ID is not in the GameTDB data on the SD card.": "SD 카드의 GameTDB 데이터에 이 ID가 없습니다.",
     "Remove this tile from Home":
@@ -4408,10 +3729,6 @@ KO = {
         "더 부드럽게 (60 Hz)",
     "As made (50 Hz)":
         "원래대로 (50 Hz)",
-    "Smoother plays at 60 Hz in games that have a 60 Hz mode, on a TV that takes it; the others stay at 50 Hz.":
-        "60 Hz 모드가 있는 게임은 이를 지원하는 TV에서 60 Hz로 플레이합니다. 다른 게임은 50 Hz로 남습니다.",
-    "Default turns 480p on when the Wii is set to 480p and a component cable is seen; pick On (480p) if your TV takes it anyway.":
-        "기본은 Wii가 480p로 설정되어 있고 컴포넌트 케이블이 감지될 때 480p를 켭니다. TV가 지원한다면 켬 (480p)을 고르세요.",
     "There is not enough memory to copy this card. Nothing was copied.": "이 카드를 복사할 메모리가 부족합니다. 아무것도 복사하지 않았습니다.",
 }
 
@@ -4443,8 +3760,6 @@ FR = {
         "SD : aucune carte",
     "No d2x cIOS in 249-251: games cannot boot yet":
         "Aucun cIOS d2x dans 249-251 : les jeux ne peuvent pas encore démarrer",
-    "No game here has packs in sd:/riivolution yet. Press 1 for all games.":
-        "Aucun jeu ici n'a de pack dans sd:/riivolution. Appuyez sur 1 pour voir tous les jeux.",
     "No games found (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)":
         "Aucun jeu trouvé (usb:/wbfs, usb:/games, sd:/wbfs, sd:/games)",
     "No games found (usb:/wbfs, usb:/games)":
@@ -4459,6 +3774,12 @@ FR = {
         "Lecture du stockage USB... (un grand stockage peut prendre un moment)",
     "{1} opens once RiftWii has finished reading the drives.":
         "{1} s'ouvrira une fois que RiftWii aura fini de lire les stockages.",
+    "{1} opens once RiftWii has finished reading the SD card.":
+        "{1} s'ouvrira une fois que RiftWii aura fini de lire la carte SD.",
+    "Mod settings open after the scan. Play checks for mods and skips the rest of the game list.":
+        "Les réglages des mods s'ouvrent après la lecture. Jouer recherche les mods et passe le reste de la liste des jeux.",
+    "Checking for mods before play...":
+        "Recherche de mods avant de jouer...",
     "RiftWii is still reading the drives.":
         "RiftWii est encore en train de lire les stockages.",
     "Go back to Home and open this again once your games are shown.":
@@ -4547,8 +3868,6 @@ FR = {
         "Activé : {1}",
     "No mods for this game.":
         "Aucun mod pour ce jeu.",
-    "No mods on the SD card. Put Riivolution XML in sd:/riivolution.":
-        "Aucun mod sur la carte SD. Placez le fichier XML Riivolution dans sd:/riivolution.",
     "1 mod pack for this game. Press A to turn it on.":
         "1 pack de mod pour ce jeu. Appuyez sur A pour l'activer.",
     "{1} mod packs for this game. Press A to turn them on.":
@@ -4557,8 +3876,6 @@ FR = {
         "Aucun mod sur la carte SD",
     "No mods for this game":
         "Aucun mod pour ce jeu",
-    "Put Riivolution XML in sd:/riivolution":
-        "Placez le fichier XML Riivolution dans sd:/riivolution",
     "1 XML file is for another game":
         "1 fichier XML est destiné à un autre jeu",
     "{1} XML files are for other games":
@@ -4597,8 +3914,6 @@ FR = {
         "Bandes noires",
     "Region video fix":
         "Correction de la région vidéo",
-    "For a US or Japanese game that shows no picture on a console from another region: the game is told the video hardware matches its region.":
-        "Pour un jeu américain ou japonais qui n'affiche pas d'image sur une console d'une autre région : le jeu interprète que le matériel vidéo correspond à sa région.",
     "Framebuffer":
         "Tampon d'image",
     "704 pixels":
@@ -4629,14 +3944,8 @@ FR = {
         "Activé, aucun sélectionné",
     "On, {1} picked":
         "Activé, {1} sélectionné(s)",
-    "Cheat codes for this game. Press A to choose them.":
-        "Codes de triche pour ce jeu. Appuyez sur A pour les choisir.",
-    "A filter that softens the picture to hide flicker. Off gives the sharpest picture.":
-        "Un filtre qui adoucit l'image pour masquer le scintillement. Désactivé donne l'image la plus nette.",
     "Remove stretches the picture over the bars at the sides. Remove all also stretches it over the bars at the top and bottom: experimental, some games show a broken picture or crash with it.":
         "\"Supprimer\" étire l'image sur les bandes latérales. \"Tout supprimer\" l'étire aussi en haut et en bas : expérimental, certains jeux peuvent afficher une image déformée ou planter.",
-    "Remove takes away the bars at the sides; Remove all also the top and bottom (experimental).":
-        "\"Supprimer\" retire les bandes latérales; \"Tout supprimer\" retire aussi le haut et le bas (expérimental).",
     "Last time, this game left black borders on all sides.":
         "La dernière fois, ce jeu a laissé des bandes noires de tous les côtés.",
     "Last time, this game left black borders at the sides.":
@@ -4687,12 +3996,24 @@ FR = {
         "Langue",
     "Wii: {1}":
         "Wii : {1}",
-    "Get the latest game names":
-        "Obtenir les derniers noms de jeux",
     "Download missing covers":
         "Télécharger les jaquettes manquantes",
     "Missing covers will be downloaded when you go back to Home.":
         "Les jaquettes manquantes seront téléchargées au retour à l'accueil.",
+    "Download all 3D covers":
+        "Télécharger toutes les jaquettes 3D",
+    "Downloads a 3D cover for every game.":
+        "Télécharge une jaquette 3D pour chaque jeu.",
+    "3D covers for every game will be downloaded when you go back to Home.":
+        "Les jaquettes 3D de tous les jeux seront téléchargées au retour à l'accueil.",
+    "Getting 3D covers: {1} of {2}":
+        "Téléchargement des jaquettes 3D : {1} sur {2}",
+    "3D covers are downloaded for every game GameTDB has one for.":
+        "Les jaquettes 3D de tous les jeux qui en ont une sur GameTDB sont téléchargées.",
+    "3D covers stopped: the SD card could not save one. Check that it has free space.":
+        "Jaquettes 3D arrêtées : la carte SD n'a pas pu en enregistrer une. Vérifiez qu'elle a de l'espace libre.",
+    "{1} 3D covers downloaded; {2} got no answer. Press Download all 3D covers again later.":
+        "{1} jaquettes 3D téléchargées ; {2} sans réponse. Appuyez de nouveau sur Télécharger toutes les jaquettes 3D plus tard.",
     "Update":
         "Mettre à jour",
     "Menu IOS":
@@ -4729,10 +4050,6 @@ FR = {
         "Le menu et chaque jeu tournent sous le cIOS {1}. Un cIOS avec fakemote permet d'utiliser des manettes DS3/DS4 USB comme Télécommandes Wii. Les stockages USB nécessitent un cIOS base-58.",
     "Takes effect the next time RiftWii starts.":
         "Prendra effet au prochain démarrage de RiftWii.",
-    "Only servers named by <network> in an XML on the card are used.":
-        "Seuls les serveurs désignés par <network> dans un fichier XML sur la carte sont utilisés.",
-    "The next launch copies every file of its network packs again.":
-        "Le prochain lancement recopiera tous les fichiers des packs réseau.",
     "Starting":
         "Démarrage",
     "Dumping files from":
@@ -4743,8 +4060,6 @@ FR = {
         "Ouverture du jeu...",
     "GameCube adapter":
         "Adaptateur GameCube",
-    "Check USB controllers":
-        "Vérifier les manettes USB",
     "Test":
         "Tester",
     "Welcome to RiftWii":
@@ -4771,22 +4086,10 @@ FR = {
         "Tutoriel",
     "Show":
         "Afficher",
-    "The short tour of RiftWii's basics that a new SD card starts with.":
-        "Le court tutoriel de présentation des fonctionnalités de base de RiftWii.",
     "Credits and license":
         "Crédits et licence",
     "View":
         "Voir",
-    "Look for them: games in sd:/wbfs and sd:/games are listed on Home.":
-        "Les chercher : les jeux de sd:/wbfs et sd:/games apparaissent sur l'accueil.",
-    "Who RiftWii's parts come from, its license (the GNU GPL, version 3 or later) and where its source is.":
-        "L'origine des composants de RiftWii, sa licence (GNU GPL v3 ou ultérieure) et l'emplacement du code source.",
-    "Experimental. With the adapter plugged in when a game starts, its controllers fill the empty ports in games that take a GameCube controller. Needs IOS 58 or a d2x cIOS.":
-        "Expérimental. Si l'adaptateur est branché au lancement, ses manettes occupent les ports libres pour les jeux GameCube. Nécessite l'IOS 58 ou un cIOS d2x.",
-    "Experimental. Always on, even with no adapter plugged in, so it can be plugged in during a game. It needs IOS 58 or a d2x cIOS.":
-        "Expérimental. Toujours actif pour pouvoir brancher l'adaptateur en cours de jeu. Nécessite l'IOS 58 ou un cIOS d2x.",
-    "Experimental. The adapter is left alone.":
-        "Expérimental. L'adaptateur n'est pas utilisé.",
     "Adapter: working":
         "Adaptateur : fonctionnel",
     "Adapter: working. For rumble, plug in its gray USB plug too.":
@@ -4807,24 +4110,8 @@ FR = {
         "Port {1}",
     "nothing plugged in":
         "rien de branché",
-    "The menu's language. Wii follows the console's own setting.":
-        "Langue du menu. \"Wii\" utilise le paramètre de la console.",
-    "Downloads the newest game names from GameTDB.":
-        "Télécharge les derniers noms de jeux depuis GameTDB.",
-    "Downloads the covers, boxes and 3D covers Home does not have yet from GameTDB. A game GameTDB has no picture for stays without one.":
-        "Télécharge depuis GameTDB les jaquettes, boîtiers et jaquettes 3D qui manquent à l'accueil. Un jeu sans image sur GameTDB reste sans image.",
-    "Shows live what the controllers in the adapter are pressing.":
-        "Affiche en direct les entrées des manettes branchées sur l'adaptateur.",
-    "Reads the SD card and the USB drive again, and retries missing covers, boxes and 3D covers.":
-        "Relit la carte SD et le stockage USB, et réessaie de télécharger les jaquettes, boîtiers et jaquettes 3D manquants.",
-    "No d2x cIOS was found in slots 248 to 252, so the menu runs under IOS 58. Install d2x to play games from SD or USB.":
-        "Aucun cIOS d2x trouvé dans les slots 248 à 252, le menu tourne sous l'IOS 58. Installez d2x pour jouer depuis la SD ou l'USB.",
-    "Check for a new version":
-        "Vérifier les mises à jour",
     "Check":
         "Vérifier",
-    "This is RiftWii {1}. Looks on GitHub for a newer release.":
-        "Vous utilisez RiftWii {1}. Recherche une version plus récente sur GitHub.",
     "Asking GitHub...":
         "Interrogation de GitHub...",
     "RiftWii {1} is out: {2}":
@@ -4837,8 +4124,6 @@ FR = {
         "Favoris",
     "Favourite":
         "Favori",
-    "Favourites have their own view on Home: press 1 there until it shows.":
-        "Les favoris ont leur propre vue à l'accueil : appuyez sur 1 jusqu'à la faire apparaître.",
     "No favourite is on these drives. Mark games on their page. Press 1 for all games.":
         "Aucun favori sur ces stockages. Marquez des jeux depuis leur page. Appuyez sur 1 pour tous les jeux.",
     "Could not save the settings to the SD card.":
@@ -4873,16 +4158,12 @@ FR = {
         "Coréen",
     "The TV signal the game sends. PAL 50 Hz needs a TV that takes it, 480p a component cable.":
         "Signal TV émis par le jeu. Le PAL 50 Hz exige un téléviseur compatible, le 480p un câble YUV (Composante).",
-    "The language the game is told the console uses. Pick one the game has: some games stop without it.":
-        "Langue de console transmise au jeu. Choisissez une langue gérée par le jeu pour éviter tout blocage.",
-    "The d2x cIOS the game runs under. Automatic uses the menu's, else the first of 249, 250 and 251 that works.":
-        "cIOS d2x utilisé pour lancer le jeu. \"Automatique\" utilise celui du menu, ou le premier fonctionnel parmi 249, 250 et 251.",
     "Online server":
         "Serveur en ligne",
     "Home tiles":
         "Tuiles de l'accueil",
     "Covers":
-        "Jacquettes",
+        "Jaquettes",
     "Names":
         "Noms",
     "Shelf":
@@ -4905,44 +4186,22 @@ FR = {
         "Coins arrondis",
     "Extra round":
         "Très arrondis",
-    "How round the corners of the Channels view's tiles are. Theme keeps the theme's own; the others are the same in every theme.":
-        "L'arrondi des coins des tuiles dans la vue Chaînes. Thème garde celui du thème ; les autres sont les mêmes dans tous les thèmes.",
     "Grid spacing":
         "Espacement des tuiles",
     "Roomy":
         "Aéré",
-    "Roomy makes the Names and Channels tiles a little smaller, with wider gaps between them and at the sides, as on the Wii Menu.":
-        "« Aéré » rend les tuiles Noms et Chaînes un peu plus petites, avec plus d'espace entre elles et sur les côtés, comme sur le Menu Wii.",
     "Widescreen menu":
         "Menu 16:9",
     "Screen size":
         "Taille de l'écran",
-    "On a 16:9 TV the menu is drawn narrower, so covers and pictures keep their shape. Automatic follows the Wii's own TV setting.":
-        "Sur une TV 16:9, le menu est ajusté pour conserver le ratio des images. \"Automatique\" suit le réglage TV de la Wii.",
-    "Makes the menu smaller on screen, so nothing is cut off at the TV's edges. Lower it until the whole menu shows.":
-        "Réduit l'affichage pour éviter que les bords ne soient coupés sur l'écran. Réduisez la valeur jusqu'à tout voir.",
-    "Covers: each game's box art from GameTDB (fetched when downloads are on).":
-        "Jaquettes : la boîte de chaque jeu, depuis GameTDB quand les téléchargements sont activés.",
-    "3D covers: GameTDB's pictures of the cases, round a ring with no end.":
-        "Jaquettes 3D : images des boîtes GameTDB sur un anneau sans fin.",
-    "Carousel: the boxes fanned out on an arc.":
-        "Carrousel : boîtes déployées en éventail sur un arc.",
-    "Shelf: the boxes on a shelf.":
-        "Étagère : boîtes alignées sur une étagère.",
-    "Channels: each game's animated icon and banner, as on the Wii Menu.":
-        "Chaînes : icônes et bannières animées comme sur le menu Wii.",
-    "Names: the names only.":
-        "Noms : les noms seuls.",
     "Custom (no wfc_domain set)":
         "Personnalisé (wfc_domain non défini)",
-    "The online server the game uses in place of Nintendo's, which closed. Custom uses wfc_domain in settings.txt.":
-        "Serveur de remplacement pour le jeu en ligne officiel désormais fermé. L'option personnalisée utilise wfc_domain dans settings.txt.",
     "Getting covers: {1} left":
-        "Récupération des jacquettes GameTDB : {1} restante(s)",
+        "Récupération des jaquettes GameTDB : {1} restante(s)",
     "Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.":
         "Impossible de télécharger les jaquettes ({1}). Pour réessayer : Paramètres > En ligne > Télécharger les jaquettes manquantes.",
     "Cover":
-        "Jacquette",
+        "Jaquette",
     "Download again":
         "Re-télécharger",
     "GameTDB cover":
@@ -4957,72 +4216,44 @@ FR = {
         "Troisième jaquette",
     "Fourth cover":
         "Quatrième jaquette",
-    "Pick any of GameTDB's covers for this game. It is kept as your own cover on the SD card, so it works offline; Back to automatic removes it.":
-        "Choisissez n'importe quelle jaquette GameTDB pour ce jeu. Elle est gardée comme votre jaquette sur la carte SD et marche donc hors ligne ; « Revenir au choix automatique » la retire.",
     "First":
         "Première",
     "Second":
         "Deuxième",
-    "Some games have a second cover on GameTDB. Your own riftwii/covers/{1}.png on the SD card or USB drive comes before either.":
-        "Certains jeux ont une deuxième jaquette sur GameTDB. Votre propre riftwii/covers/{1}.png sur la carte SD ou le disque USB passe avant les deux.",
     "GameTDB has only one cover for this game.":
         "GameTDB n'a qu'une jaquette pour ce jeu.",
-    "Downloads this game's box art from GameTDB now.":
-        "Télécharge la jacquette de ce jeu depuis GameTDB.",
     "Downloading the cover...":
-        "Téléchargement de la jacquette...",
+        "Téléchargement de la jaquette...",
     "Cover downloaded.":
-        "Jacquette téléchargée.",
+        "Jaquette téléchargée.",
     "GameTDB has no cover for this game.":
-        "GameTDB ne possède aucune jacquette pour ce jeu.",
+        "GameTDB ne possède aucune jaquette pour ce jeu.",
     "Could not download the cover: {1}":
-        "Impossible de télécharger la jacquette : {1}",
+        "Impossible de télécharger la jaquette : {1}",
     "Menu sounds":
         "Sons du menu",
     "Normal":
         "Normal",
     "Quiet":
         "Discret",
-    "How loud the menu's clicks are. Quiet softens the tick the pointer makes moving onto something.":
-        "Volume des clics du menu. \"Discret\" adoucit le bruit lors du survol des éléments.",
     "Quitting a game":
         "Quitter le jeu",
     "Back to RiftWii":
         "Retour à RiftWii",
-    "Quitting a game with the HOME Menu's Wii Menu button brings you back to RiftWii. It needs the RiftWii channel installed.":
-        "Quitter le jeu avec le bouton « Menu Wii » du menu HOME vous ramène à RiftWii. Nécessite l'installation de la chaîne RiftWii.",
-    "Quitting a game with the HOME Menu's Wii Menu button can bring you back to RiftWii once the RiftWii channel is installed (Settings).":
-        "Quitter le jeu avec le bouton « Menu Wii » du menu HOME permet de retourner à RiftWii si la chaîne RiftWii est installée (voir Paramètres).",
-    "Quitting a game with the HOME Menu's Wii Menu button goes to the Wii Menu.":
-        "Quitter le jeu avec le bouton « Menu Wii » du menu HOME ramène au Menu Wii.",
     "Menu music":
         "Musique du menu",
     "In-game screenshots":
         "Captures d'écran en jeu",
-    "Experimental. In a game, hold 1 and press HOME (GameCube controller: hold L and R, press Down). Pictures go to sd:/riftwii/screenshots when RiftWii next starts. Some games and mods don't work with it.":
-        "Expérimental. En jeu, maintenez 1 et appuyez sur HOME (Manette GC : L + R + Bas). Les images vont dans sd:/riftwii/screenshots au relancement de RiftWii. Incompatible avec certains jeux/mods.",
-    "Music while the menu is open: music.ogg from sd:/riftwii, or the one in RiftWii's own folder.":
-        "Musique du menu : fichier music.ogg situé dans sd:/riftwii ou dans le dossier propre de RiftWii.",
     "Launch music":
         "Au lancement",
     "Keep playing":
         "Continuer",
     "Fade out":
         "Fondu sortant",
-    "Keep playing: the menu's music plays on under the launch screen and fades out as the game starts. Fade out: it fades out when you start a game.":
-        "Continuer : la musique du menu continue sous l'écran de lancement et s'estompe au démarrage du jeu. Fondu sortant : elle s'estompe dès que vous lancez un jeu.",
-    "Banner music on game pages":
-        "Musique de la bannière sur la page du jeu",
-    "Plays a game's banner music when you open its page from Home, as the Channels view's banner screen does. Not in the Channels view, which plays it already.":
-        "Joue la musique de la bannière d'un jeu quand vous ouvrez sa page depuis l'Accueil, comme l'écran de bannière de la vue Chaînes. Pas dans la vue Chaînes, qui la joue déjà.",
     "The Channels view already plays a game's banner music on its banner screen.":
         "La vue Chaînes joue déjà la musique de la bannière d'un jeu sur son écran de bannière.",
     "Disc art":
         "Image du disque",
-    "Shows the game's disc under its box on the game's page. The picture comes from GameTDB when downloads are on, and is kept in sd:/riftwii/discs.":
-        "Affiche le disque du jeu sous sa boîte sur la page du jeu. L'image vient de GameTDB quand les téléchargements sont activés et est gardée dans sd:/riftwii/discs.",
-    "Music is on, but there is none to play: put a music.ogg in sd:/riftwii, or pick a theme with music.":
-        "La musique est activée, mais il n'y a rien à jouer : mettez un music.ogg dans sd:/riftwii ou choisissez un thème avec musique.",
     "On a Wii U the GameCube adapter may only work in game from the lower back USB port.":
         "Sur Wii U, l'adaptateur GameCube peut ne fonctionner en jeu que sur le port USB arrière du bas.",
     "This game needs nearly all of the Wii's memory, and this RVZ's {1} KiB blocks take about {2} KB of it in game: Newer Super Mario Bros. Wii crashed that way. If it crashes, convert the RVZ again in Dolphin with a block size of 32 KiB.":
@@ -5035,10 +4266,6 @@ FR = {
         "À utiliser à vos risques :",
     "CTGP Revolution starts offline only from RiftWii: online and LAN play are off, and the ghosts you save can't be uploaded.":
         "CTGP Revolution démarre hors ligne uniquement depuis RiftWii : le jeu en ligne et en LAN est désactivé, et les fantômes que vous enregistrez ne peuvent pas être envoyés.",
-    "CTGP Revolution: offline only (see Start).":
-        "CTGP Revolution : hors ligne uniquement (voir Démarrer).",
-    "CTGP Revolution: starts through its own channel app.":
-        "CTGP Revolution : démarre avec sa propre application de chaîne.",
     "CTGP-R's channel (sd:/apps/ctgpr/boot.dol) is missing, so nothing was started. Put CTGP-R's apps/ctgpr folder on the SD card.":
         "La chaîne de CTGP-R (sd:/apps/ctgpr/boot.dol) est introuvable, rien n'a été démarré. Placez le dossier apps/ctgpr de CTGP-R sur la carte SD.",
     "CTGP-R's settings file (sd:/ctgpr/config.ini) could not be written, so nothing was started. Check that the SD card is not locked or full.":
@@ -5089,14 +4316,10 @@ FR = {
         "RiftWii {1} est installé. Relancez RiftWii pour l'utiliser.",
     "Update available":
         "Mise à jour disponible",
-    "RiftWii {1} is out (this is {2}). Update now? It takes a minute.":
-        "RiftWii {1} est disponible (version actuelle : {2}). Mettre à jour maintenant ?",
     "Not now":
         "Pas maintenant",
     "Are you sure?":
         "Êtes-vous sûr ?",
-    "Are you sure you don't want to update? If you had an issue, it could have been fixed in the latest update!":
-        "Êtes-vous sûr de ne pas vouloir mettre à jour ? Un bug rencontré a peut-être été corrigé !",
     "No release is out yet. This is RiftWii {1}.":
         "Aucune version disponible pour le moment. Version actuelle : RiftWii {1}.",
     "SD card: {1}":
@@ -5137,16 +4360,12 @@ FR = {
         "Ouvrir l'installeur",
     "No thanks":
         "Non merci",
-    "RiftWii channel on the Wii Menu":
-        "Chaîne RiftWii sur le menu Wii",
     "Installed":
         "Installée",
     "Add":
         "Ajouter",
     "Open the channel installer?":
         "Ouvrir l'installeur de chaîne ?",
-    "RiftWii closes and the channel installer opens. It adds, updates or removes the RiftWii channel, then brings you back here.":
-        "RiftWii va se fermer pour ouvrir l'installeur. Il permet d'ajouter, mettre à jour ou supprimer la chaîne.",
     "Open":
         "Ouvrir",
     "Cancel":
@@ -5155,12 +4374,8 @@ FR = {
         "et {1} de plus",
     "No online play":
         "Pas de jeu en ligne",
-    "This game has no online play, so it needs no server.":
-        "Ce jeu n'a pas de jeu en ligne : il n'a besoin d'aucun serveur.",
     "Left to the pack":
         "Laissé au pack",
-    "With a pack on, the game keeps the pack's own online setup. Turn the packs off to choose here.":
-        "Avec un pack activé, le jeu garde la configuration en ligne du pack. Désactivez les packs pour choisir ici.",
     "Nothing picked in this mod":
         "Rien de choisi dans ce mod",
     "{1} is switched on, but none of its options are picked, so it would change nothing. Turn it off and start the game?":
@@ -5171,8 +4386,6 @@ FR = {
         "Ouverture de l'installeur pour",
     "RiftWii starts again when it is done.":
         "RiftWii redémarrera une fois l'opération terminée.",
-    "A Wii Menu channel that starts RiftWii from the SD card. It holds no copy of RiftWii, so updates keep working. Opens the channel installer, to add, update or remove it.":
-        "Une chaîne du menu Wii qui lance RiftWii depuis la carte SD. Ne contient aucun fichier propre, préservant la gestion des mises à jour. Ouvre l'installeur de chaîne.",
     "Copy apps/riftwii_channel from the RiftWii zip to the SD card first":
         "Copiez d'abord apps/riftwii_channel depuis le zip de RiftWii vers la carte SD",
     "Dolphin checks real signatures, so the channel can only be installed on a Wii":
@@ -5249,10 +4462,6 @@ FR = {
         "Menu HOME",
     "Close":
         "Fermer",
-    "Pick where to go: the Homebrew Channel, the Wii Menu, Priiloader, or power off.":
-        "Choisissez où aller : Chaîne Homebrew, Menu Wii, Priiloader ou extinction.",
-"Pick where to go: the Homebrew Channel, the Wii Menu, a restart of the console, or power off.":
-        "Choisissez où aller : Chaîne Homebrew, Menu Wii, redémarrage de la console ou extinction.",
     "Sending a report":
         "Envoi du rapport",
     "Gathering the logs and sending them. This can take half a minute...":
@@ -5289,36 +4498,16 @@ FR = {
         "Envoyer un rapport de problème",
     "Send a problem report?":
         "Transmettre un rapport de dysfonctionnement ?",
-    "Something went wrong? Sends what it takes to find out to a paste site, and shows a link to pass on.":
-        "Un problème ? Envoie les informations nécessaires sur un serveur d'analyse et vous fournit un lien de partage.",
-    "WARNING: this can freeze your Wii U":
-        "ATTENTION : risque de blocage de votre Wii U",
-    "On a Wii U, the GameCube adapter in games can freeze the console at 97% while a game from the SD card or a USB drive starts. It works some times and freezes others, and RiftWii cannot tell beforehand. If it freezes, hold the power button to turn the console off. Automatic is safe: it leaves the adapter out of those games.":
-        "Sur Wii U, l'adaptateur GameCube peut figer le chargement à 97% lors du lancement d'un jeu SD/USB. En cas de blocage, maintenez le bouton Power enfoncé. Le mode \"Automatique\" évite ce risque.",
-    "Turn it on anyway":
-        "Activer malgré tout",
-    "Some game launches WILL freeze and need the power button. Only turn this on to test the adapter, and send a problem report when it freezes. You can set it back to Automatic here at any time.":
-        "Certains jeux vont FIGER la console et nécessiter une extinction forcée. N'activez cette option que pour effectuer des tests.",
-    "Yes, turn it on":
-        "Oui, activer",
-    "Keep it as it is":
-        "Laisser tel quel",
-    "WARNING: on this Wii U, games from the SD card or a USB drive can freeze at 97% with this on. Use Automatic unless you are testing the adapter.":
-        "ATTENTION : sur cette Wii U, le chargement peut bloquer à 97%. Privilégiez le mode Automatique.",
     "Left as it was.":
         "Aucune modification effectuée.",
     "Theme":
         "Thème",
     "Default":
         "Par défaut",
-    "The menu's colors and pictures. Themes are folders in sd:/riftwii/themes (docs/THEMES.md on GitHub).":
-        "Apparence visuelle du menu. Les thèmes sont stockés dans sd:/riftwii/themes.",
     "No themes in sd:/riftwii/themes. The zip's themes folder has one to copy there.":
         "Aucun thème trouvé dans sd:/riftwii/themes. L'archive zip d'origine en propose à installer.",
     "Restart the menu?":
         "Redémarrer le menu ?",
-    "RiftWii's menu restarts to show {1}. Your games and settings stay as they are.":
-        "Le menu RiftWii redémarre pour appliquer {1}. Vos jeux et paramètres sont conservés.",
     "Restart":
         "Redémarrer",
     "Theme: {1}":
@@ -5329,20 +4518,10 @@ FR = {
         "12 heures",
     "24-hour":
         "24 heures",
-    "How Home's clock writes the time: 12-hour (with AM and PM) or 24-hour. Automatic writes it as the menu's language does.":
-        "Comment l'horloge de l'accueil affiche l'heure : 12 heures (avec AM et PM) ou 24 heures. Automatique l'affiche comme la langue du menu.",
     "Menu font":
         "Police du menu",
     "Add a picture:":
         "Ajouter une image :",
-    "The letters the menu is written in: RiftWii's own, or the Wii Menu's, read from this Wii.":
-        "Style typographique : police personnalisée de RiftWii ou police officielle extraite du menu Wii.",
-    "the Wii Menu's font":
-        "police du menu Wii",
-    "RiftWii's font":
-        "police de RiftWii",
-    "Menu font: {1}":
-        "Police du menu : {1}",
     "The Wii Menu's font could not be read, so RiftWii's is used.":
         "Police originale du menu Wii introuvable, utilisation de la police native de RiftWii.",
     "Files from a Mac on the SD card":
@@ -5385,18 +4564,10 @@ FR = {
         "Les codes requièrent {1}, mais {2} n'alloue que {3}. Désactivez certains codes de triche ou mods de code pour libérer de la mémoire.",
     "Aspect ratio":
         "Rapport d'aspect",
-    "Rumble":
-        "Vibrations",
     "Wii Remote speaker":
         "Haut-parleur de la Télécommande Wii",
     "Region strings fix":
         "Correction des chaînes régionales",
-    "Makes the game use 4:3 or widescreen 16:9 whatever the Wii's TV setting says. Not every game can be changed.":
-        "Force l'affichage en 4:3 ou 16:9 indépendamment de la configuration système. Non compatible avec tous les jeux.",
-    "Off: the Wii Remotes never rumble in this game.":
-        "Désactivé : désactive totalement les vibrations de la Télécommande Wii sur ce jeu.",
-    "Off: no sound from the Wii Remotes' speakers in this game.":
-        "Désactivé : coupe le haut-parleur intégré des Télécommandes Wii pour ce jeu.",
     "Controllers act as":
         "Les manettes jouent comme",
     "Classic":
@@ -5411,8 +4582,8 @@ FR = {
         "Pointage",
     "Each GameCube controller plays as a Classic Controller (port 1 as Wii Remote 1 and so on), for games that take one.":
         "Chaque manette GameCube joue comme une manette Classic (le port 1 comme la Télécommande Wii 1, et ainsi de suite), dans les jeux qui l'acceptent.",
-    "Default: GameCube controllers work only in games made for them, unless an enabled pack asks for a Wii controller. The other choices have them play as one. For now this is for GameCube controllers only.":
-        "Par défaut : les manettes GameCube ne fonctionnent que dans les jeux faits pour elles, sauf si un pack activé demande une manette Wii. Les autres choix les font jouer comme une manette Wii. Pour l'instant, ceci ne concerne que les manettes GameCube.",
+    "Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.":
+        "Par défaut : les manettes GameCube ne fonctionnent que dans les jeux faits pour elles. Choisissez une manette Wii pour qu'elles jouent comme elle dans ce jeu.",
     "Wii Remote + Nunchuk":
         "Télécommande Wii + Nunchuk",
     "Each GameCube controller plays as a Wii Remote with a Nunchuk (port 1 as Wii Remote 1 and so on): X shakes it, the C-stick moves the pointer.":
@@ -5429,14 +4600,12 @@ FR = {
         "Chaque manette GameCube joue comme une Télécommande Wii pointée vers l'écran (le port 1 comme la Télécommande Wii 1, et ainsi de suite) : le stick de contrôle déplace le pointeur, X est le 1, Y est le 2, le stick C l'incline, R la secoue.",
     "Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.":
         "Par défaut : un pack activé demande {1}, donc les manettes GameCube jouent ainsi. Choisissez une autre option pour changer cela.",
-    "For a game from another region (an import): the game sees its own region's country names where it looks for the console's.":
-        "Pour les jeux importés d'une autre région : transmet au jeu les identifiants de pays correspondant à sa zone d'origine.",
     "Don't show again":
         "Ne plus afficher",
     "Waiting for a cover download to finish...":
-        "Attente de la fin d'un téléchargement de jacquette...",
+        "Attente de la fin d'un téléchargement de jaquette...",
     "Waiting for a box art download to finish...":
-        "Attente de la fin d'un téléchargement de jacquette...",
+        "Attente de la fin d'un téléchargement de jaquette...",
     "Stopping the theme download...":
         "Arrêt du téléchargement des thèmes...",
     "Waiting for the update check to finish...":
@@ -5449,8 +4618,6 @@ FR = {
         "Oui",
     "No":
         "Non",
-    "The Disc drive's tile on Home, for playing from a disc. A disc still plays from it when it is off: switch it back on here.":
-        "La tuile du lecteur de disque sur l'accueil, pour jouer depuis un disque. Même désactivée, un disque se lance toujours : réactivez-la ici.",
     "The Wii Menu's font needs hardware access or a d2x cIOS, and neither worked this time, so RiftWii's font is used. Start RiftWii from an up to date Homebrew Channel or the RiftWii channel (version 9).":
         "La police du menu Wii nécessite un accès au matériel ou un cIOS d2x, et aucun des deux n'a fonctionné cette fois : la police de RiftWii est utilisée. Lancez RiftWii depuis une Chaîne Homebrew à jour ou la chaîne RiftWii (version 9).",
     "A to Z":
@@ -5463,8 +4630,6 @@ FR = {
         "Vérifier chaque cIOS ?",
     "Checking the USB ports":
         "Vérification des ports USB",
-    "Counts the games you start from RiftWii, for Recently played, Home order and a game's page. Off: nothing more is counted, and the counts are not shown.":
-        "Compte les jeux lancés depuis RiftWii, pour Joués récemment, l'ordre de l'accueil et la page d'un jeu. Désactivé : plus rien n'est compté et les compteurs ne sont pas affichés.",
     "Downloaded: still {1} cheats, the list was already the latest.":
         "Téléchargé : toujours {1} codes, la liste était déjà à jour.",
     "Downloaded: {1} cheats now ({2} before).":
@@ -5493,8 +4658,6 @@ FR = {
         "Première page",
     "Last game":
         "Dernier jeu",
-    "Last game: Home opens on the page of the last game you played as soon as its drive has been read, unless you have already pressed a button or moved the stick. First page: Home opens on page 1.":
-        "Dernier jeu : l'accueil s'ouvre sur la page du dernier jeu lancé dès que son stockage a été lu, sauf si vous avez déjà appuyé sur un bouton ou bougé le stick. Première page : l'accueil s'ouvre sur la page 1.",
     "Its values":
         "Ses valeurs",
     "Its values could not be found in the file.":
@@ -5503,12 +4666,6 @@ FR = {
         "Dernier joué",
     "Most played":
         "Plus joués",
-    "Off for testing: settings.txt has \"debug_off = returnto\", so games go back to the Wii Menu. Press A here to take that switch out.":
-        "Désactivé pour les tests : settings.txt contient \"debug_off = returnto\", les jeux reviennent donc au menu Wii. Appuyez sur A ici pour retirer ce réglage.",
-    "Off: GameCube controllers don't rumble in games, in the adapter or the Wii's own ports.":
-        "Désactivé : les manettes GameCube ne vibrent pas en jeu, sur l'adaptateur ou les ports de la Wii.",
-    "Off: Wii Remotes don't rumble in any game. A game's own page also has Rumble, for that game only.":
-        "Désactivé : les Télécommandes Wii ne vibrent dans aucun jeu. La page d'un jeu a aussi Vibrations, pour ce jeu seulement.",
     "Play":
         "Jouer",
     "Play history":
@@ -5525,8 +4682,6 @@ FR = {
         "Ce code n'a pas de notes sur ses valeurs : la page de son auteur les indique peut-être.",
     "The menu restarts to show it when you leave Settings.":
         "Le menu redémarre pour l'afficher quand vous quittez les paramètres.",
-    "The order of the games on Home. Last played and Most played put the games you played from RiftWii first, the rest after them A to Z. Your order is yours: on Home, hold B and press A on a game to move it.":
-        "L'ordre des jeux sur l'accueil. Dernier joué et Plus joués placent d'abord les jeux joués depuis RiftWii, puis les autres de A à Z. Votre ordre est le vôtre : sur l'accueil, maintenez B et appuyez sur A sur un jeu pour le déplacer.",
     "Your order":
         "Votre ordre",
     "Let go of A: put it down   At a side: turn the page":
@@ -5547,14 +4702,10 @@ FR = {
         "C'est la police affichée actuellement.",
     "This is the theme on screen now.":
         "C'est le thème affiché actuellement.",
-    "This version's main changes. The release notes on GitHub have all of them.":
-        "Les principaux changements de cette version. Les notes de version sur GitHub les listent tous.",
     "USB drive help":
         "Aide stockage USB",
     "Values of {1}: {2}. Press A to change them.":
         "Valeurs de {1} : {2}. Appuyez sur A pour les modifier.",
-    "What a USB drive needs to work with RiftWii, step by step.":
-        "Ce qu'il faut à un stockage USB pour fonctionner avec RiftWii, étape par étape.",
     "What's new":
         "Nouveautés",
     "What's new in RiftWii {1}":
@@ -5567,14 +4718,8 @@ FR = {
     "USB controllers: working": "Manettes USB : actives",
     "USB input devices":
         "Périphériques USB",
-    "USB pads use controller.ini mappings in the menu and games; wired Xbox 360 pads need none. Off also leaves keyboards, mice, tablets and the uDraw alone.":
-        "Les manettes USB utilisent les fichiers controller.ini dans le menu et les jeux ; les manettes Xbox 360 filaires n'en ont pas besoin. Désactivé laisse aussi les claviers, souris, tablettes et uDraw de côté.",
     "Wii Remote rumble":
         "Vibrations Télécommande Wii",
-    "settings.txt turns parts of RiftWii off for testing (debug_off = {1}). Clear them unless the RiftWii developers asked you to keep them.":
-        "settings.txt désactive des parties de RiftWii pour les tests (debug_off = {1}). Effacez-les sauf si les développeurs de RiftWii vous ont demandé de les garder.",
-    "{1} and the new font":
-        "{1} et la nouvelle police",
     "{1}: {2} ({3} digits)":
         "{1} : {2} ({3} chiffres)",
     "{1}: {2}. It is on.":
@@ -5589,8 +4734,6 @@ FR = {
         "Ce cIOS ne peut pas lancer de jeux",
     "The build has too many files to make an image of here (out of memory).":
         "La build a trop de fichiers pour en faire une image ici (mémoire insuffisante).",
-    "Disable clock on Home screen":
-        "Désactiver l'horloge du Menu Home",
     "Turns off the clock on Home.":
         "Désactive l'horloge sur le Menu Home.",
     "Nothing o'clock. The clock stays.":
@@ -5693,10 +4836,6 @@ FR = {
         "Carte mémoire",
     "Build and play":
         "Créer et jouer",
-    "Made from {1} on first start, once; every start after that is immediate.":
-        "Créé à partir de {1} au premier lancement, une seule fois ; les lancements suivants sont immédiats.",
-    "Saves go to this game's own memory card on the SD card: {1}.":
-        "Les sauvegardes vont sur la carte mémoire propre à ce jeu, sur la carte SD : {1}.",
     "Stop making {1}?":
         "Arrêter de créer {1} ?",
     "What is made so far is deleted. It can be made again later, from the start.":
@@ -5787,8 +4926,6 @@ FR = {
         "Ajouter une sauvegarde",
     "Add a save from the SD card":
         "Ajouter une sauvegarde depuis la carte SD",
-    "Before a GameCube game starts, its memory card is copied to the SD card. The last five copies are kept, for Restore an older save on the game's Saves page.":
-        "Avant le lancement d'un jeu GameCube, sa carte mémoire est copiée sur la carte SD. Les cinq dernières copies sont gardées, pour Restaurer une ancienne sauvegarde dans la page Sauvegardes du jeu.",
     "Restore an older save":
         "Restaurer une ancienne sauvegarde",
     "Go back to how your save was on a day you pick.":
@@ -5831,10 +4968,6 @@ FR = {
         "{1} sauvegardes",
     "RiftWii keeps a copy each time you start the game.":
         "RiftWii garde une copie à chaque lancement du jeu.",
-    "The memory card is full: this game can't save. Delete or copy saves on the Memory Card page to make room.":
-        "Carte mémoire pleine : ce jeu ne peut pas sauvegarder. Faites de la place dans la page Carte mémoire.",
-    "The card is full: this game can't save. Make room on the Memory Card page or use its own card.":
-        "Carte pleine : impossible de sauvegarder. Faites de la place ou donnez-lui sa propre carte.",
     "Bring your Dolphin saves":
         "Récupérer vos sauvegardes Dolphin",
     "Copy every save from Dolphin's GC folder in one go.":
@@ -5873,8 +5006,6 @@ FR = {
         "Carte mémoire partagée",
     "The shared memory card is made the first time a game that uses it starts: {1}.":
         "La carte mémoire partagée est créée au premier lancement d'un jeu qui l'utilise : {1}.",
-    "Saves go to the shared memory card on the SD card: {1}.":
-        "Les sauvegardes vont sur la carte mémoire partagée de la carte SD : {1}.",
     "Memory card":
         "Carte mémoire",
     "About this":
@@ -5938,14 +5069,8 @@ FR = {
         "RiftWii n'a pas pu lire {1}.",
     "RiftWii could not write {1}.":
         "RiftWii n'a pas pu écrire {1}.",
-    "This game's own options: how its disc is read, and its controls.":
-        "Les options propres à ce jeu : la lecture de son disque et ses commandes.",
     "Not made yet":
         "Pas encore créé",
-    "Home lists the GameCube games only, from sd:/games and usb:/games.":
-        "L'accueil n'affiche que les jeux GameCube, depuis sd:/games et usb:/games.",
-    "Home lists the GameCube games only, from usb:/games (the SD card is not searched).":
-        "L'accueil n'affiche que les jeux GameCube, depuis usb:/games (la carte SD n'est pas fouillée).",
     "A GameCube game goes in a folder of its own in games, as games/<its ID>/game.iso, on the SD card or USB drive.":
         "Un jeu GameCube se met dans son propre dossier de games, en games/<son ID>/game.iso, sur la carte SD ou le stockage USB.",
     "Loading speed":
@@ -5960,22 +5085,12 @@ FR = {
         "Activé (480p)",
     "Widescreen":
         "Écran large",
-    "Gives a sharper, steadier picture on a component cable, even in games with no 480p mode; some games ask first.":
-        "Donne une image plus nette et plus stable avec un câble composante, même dans les jeux sans mode 480p ; certains posent d'abord la question.",
-    "Fills a widescreen TV with the game world; menus and text stay stretched.":
-        "Remplit une TV grand écran avec le monde du jeu ; les menus et le texte restent étirés.",
     "16:9 isn't available for this game yet.":
         "Le 16:9 n'est pas encore disponible pour ce jeu.",
     "Not for this game":
         "Pas pour ce jeu",
-    "The language this game plays in, leaving the Wii's own setting alone (most US and Japanese games have only one).":
-        "La langue dans laquelle ce jeu se joue, sans changer le réglage de la Wii (la plupart des jeux américains et japonais n'en ont qu'une).",
     "Controls":
         "Commandes",
-    "Fast suits almost every game; a few need the GameCube's own, slower speed (experimental, it can freeze some games).":
-        "Rapide convient à presque tous les jeux ; quelques-uns exigent la vitesse, plus lente, propre à la GameCube (expérimental, cela peut figer certains jeux).",
-    "Shows which Wii Remote, Nunchuk or Classic Controller buttons act as the GameCube controller's, and how to leave the game.":
-        "Montre quels boutons de la Wiimote, du Nunchuk ou de la manette classique font office de ceux de la manette GameCube, et comment quitter le jeu.",
     "SD image made":
         "Image SD créée",
     "{1} is in sd:/riftwii, and the build in it is turned on: the game gets the image as its SD card.":
@@ -6034,16 +5149,8 @@ FR = {
         "Réinitialiser",
     "Reset all settings?":
         "Réinitialiser tous les paramètres ?",
-    "Every setting goes back to how RiftWii comes, and RiftWii restarts. Games' own pages, favourites, play history, mods and parental controls are kept.":
-        "Tous les paramètres reviennent à ceux d'origine et RiftWii redémarre. Les pages des jeux, les favoris, l'historique de jeu, les mods et le contrôle parental sont conservés.",
-    "Every setting back to how RiftWii comes. Games' own pages, favourites, play history, mods and parental controls are kept.":
-        "Tous les paramètres reviennent à ceux d'origine. Les pages des jeux, les favoris, l'historique de jeu, les mods et le contrôle parental sont conservés.",
-    "Settings reset to the defaults":
-        "Paramètres réinitialisés",
     "This game's data was removed from the Wii, so it can't start.":
         "Les données de ce jeu ont été effacées de la Wii, il ne peut donc pas démarrer.",
-    "Starts the game with the cheats and settings shown here.":
-        "Lance le jeu avec les codes de triche et les réglages affichés ici.",
     "Install WAD files":
         "Installer des fichiers WAD",
     "{1} found":
@@ -6068,18 +5175,12 @@ FR = {
         "Le dossier de la NAND émulée ne peut pas être utilisé : {1}",
     "Wii channels":
         "Chaînes Wii",
-    "Which games Home lists: every drive's and the Wii's own, or one place's only. With a game on both drives, one copy is enough.":
-        "Les jeux qu'affiche l'Accueil : ceux de chaque support et ceux de la Wii elle-même, ou ceux d'un seul endroit. Avec un jeu sur les deux supports, une copie suffit.",
     "Memory for RiftWii's extras":
         "Mémoire pour les extras de RiftWii",
     "about {1} KB":
         "environ {1} Ko",
     "(a lot)":
         "(beaucoup)",
-    "Taken from the game's own memory by what RiftWii adds to this launch: {1}.":
-        "Ce que RiftWii ajoute à ce lancement prend sur la mémoire du jeu : {1}.",
-    "That is a lot: if the game crashes or stays black only with RiftWii, turn off what it does not need (screenshots, the GameCube adapter, mods) and try again.":
-        "C'est beaucoup : si le jeu plante ou reste noir seulement avec RiftWii, désactivez ce dont il n'a pas besoin (captures, l'adaptateur GameCube, mods) et réessayez.",
     "RVZ and mods":
         "RVZ et mods",
     "mods":
@@ -6094,8 +5195,6 @@ FR = {
         "captures",
     "About this game":
         "À propos de ce jeu",
-    "What GameTDB says about the game: when it came out, how many can play, the controllers it takes and its story.":
-        "Ce que GameTDB dit du jeu : sa sortie, le nombre de joueurs, les manettes utilisées et son histoire.",
     "Wii Remote":
         "Wiimote",
     "Nunchuk":
@@ -6204,10 +5303,6 @@ FR = {
         "Paramètres du jeu",
     "Mods on: {1}":
         "Mods activés : {1}",
-    "Starts the game with the mods and settings shown here.":
-        "Lance le jeu avec les mods et paramètres affichés ici.",
-    "This game's own picture, language, online server and the rest. The ones not changed follow Settings.":
-        "L'image, la langue, le serveur en ligne et le reste pour ce jeu seul. Ce qui n'est pas changé suit les Paramètres.",
     "{1} changed":
         "{1} modifiés",
     "About":
@@ -6232,8 +5327,6 @@ FR = {
         "Jusqu'à {1} joueurs",
     "Pages at the sides":
         "Pages sur les côtés",
-    "Channels and Covers: the edges of the previous and the next page at the sides of the screen, as on the Wii Menu. Point at one and press A to turn to that page.":
-        "Chaînes et jaquettes : les bords de la page précédente et de la suivante sur les côtés de l'écran, comme sur le Menu Wii. Pointez-en un et appuyez sur A pour passer à cette page.",
     "Could not save the tiles to the SD card.":
         "Impossible d'enregistrer les tuiles sur la carte SD.",
     "The tile needs a name.":
@@ -6259,7 +5352,6 @@ FR = {
     "Type an ID": "Saisir un code",
     "Use the tile's name to look for a match.": "Cherche une fiche d'après le nom de la tuile.",
     "Use the tile's name to look for a match. Now: {1}": "Cherche une fiche d'après le nom de la tuile. Maintenant : {1}",
-    "Choose an entry for this tile's cover and About page.": "Choisissez une fiche pour la jaquette et les infos de cette tuile.",
     "Enter six letters or numbers.": "Saisissez six lettres ou chiffres.",
     "This ID is not in the GameTDB data on the SD card.": "Ce code ne figure pas dans les données GameTDB de la carte SD.",
     "Remove this tile from Home":
@@ -6310,10 +5402,6 @@ FR = {
         "Plus fluide (60 Hz)",
     "As made (50 Hz)":
         "D'origine (50 Hz)",
-    "Smoother plays at 60 Hz in games that have a 60 Hz mode, on a TV that takes it; the others stay at 50 Hz.":
-        "Plus fluide joue à 60 Hz dans les jeux qui ont un mode 60 Hz, sur une télé qui l'accepte ; les autres restent à 50 Hz.",
-    "Default turns 480p on when the Wii is set to 480p and a component cable is seen; pick On (480p) if your TV takes it anyway.":
-        "Par défaut active le 480p quand la Wii est réglée sur 480p et qu'un câble composante est détecté ; choisissez Activé (480p) si votre télé l'accepte quand même.",
     "There is not enough memory to copy this card. Nothing was copied.": "La mémoire disponible ne suffit pas pour copier cette carte. Rien n'a été copié.",
 }
 
@@ -6357,7 +5445,6 @@ T.update({
         "Nada é gravado no cartão. As cópias vão para o cartão SD.",
         "Sulla scheda non viene scritto nulla. Le copie vanno sulla scheda SD.",
     ),
-    'This game uses the real card in slot A. Its saves are not on the SD card.': ('Este juego usa la tarjeta real de la ranura A. Sus partidas no están en la tarjeta SD.', 'このゲームはスロットAの実物カードを使います。セーブはSDカードにはありません。', 'Este jogo usa o cartão real no slot A. Seus saves não estão no cartão SD.', 'Questo gioco usa la scheda reale nello slot A. I salvataggi non sono sulla scheda SD.'),
     "Use this game's SD card": ('Usar la tarjeta SD de este juego', 'このゲームのSDカードを使う', 'Usar o cartão SD deste jogo', 'Usa la scheda SD di questo gioco'),
     'Wii U has no GameCube memory card slots.': ('Wii U no tiene ranuras para tarjetas de memoria de GameCube.', 'Wii Uにはゲームキューブのメモリーカードスロットがありません。', 'O Wii U não tem slots para cartões de memória do GameCube.', 'Wii U non ha slot per schede di memoria GameCube.'),
 })
@@ -6383,7 +5470,6 @@ KO.update({
     'The SD image is damaged or uses the other text encoding. Nothing was copied.': 'SD 이미지가 손상되었거나 다른 문자 인코딩을 사용합니다. 복사하지 않았습니다.',
     'Copy failed. The card in the Wii was left unchanged.': '복사에 실패했습니다. Wii의 카드는 변경하지 않았습니다.',
     "Nothing is written to the card. Copies go to the SD card.": "카드에는 아무것도 쓰지 않습니다. 복사본은 SD 카드에 저장됩니다.",
-    'This game uses the real card in slot A. Its saves are not on the SD card.': '이 게임은 슬롯 A의 실제 카드를 사용합니다. 저장 데이터는 SD 카드에 없습니다.',
     "Use this game's SD card": '이 게임의 SD 카드 사용',
     'Wii U has no GameCube memory card slots.': 'Wii U에는 게임큐브 메모리 카드 슬롯이 없습니다.',
 })
@@ -6409,7 +5495,6 @@ FR.update({
     'The SD image is damaged or uses the other text encoding. Nothing was copied.': "L'image SD est endommagée ou utilise l'autre encodage. Rien n'a été copié.",
     'Copy failed. The card in the Wii was left unchanged.': 'Échec de la copie. La carte dans la Wii reste inchangée.',
     "Nothing is written to the card. Copies go to the SD card.": "Rien n'est écrit sur la carte. Les copies vont sur la carte SD.",
-    'This game uses the real card in slot A. Its saves are not on the SD card.': 'Ce jeu utilise la carte réelle du port A. Ses sauvegardes ne sont pas sur la carte SD.',
     "Use this game's SD card": 'Utiliser la carte SD de ce jeu',
     'Wii U has no GameCube memory card slots.': "La Wii U n'a pas de ports pour cartes mémoire GameCube.",
 })
@@ -6440,9 +5525,6 @@ T['Browse'] = ('Explorar', '見る', 'Ver', 'Sfoglia')
 KO['Browse'] = '둘러보기'
 FR['Browse'] = 'Parcourir'
 
-T['Themes made by the community, from riftwii.com, each with a preview. They are put in sd:/riftwii/themes.'] = ('Temas hechos por la comunidad, de riftwii.com, cada uno con una vista previa. Se guardan en sd:/riftwii/themes.', 'みんなが作ったテーマをriftwii.comから入手します。プレビュー付きで、sd:/riftwii/themesに保存されます。', 'Temas feitos pela comunidade, de riftwii.com, cada um com uma prévia. Eles ficam em sd:/riftwii/themes.', "Temi creati dalla comunità, da riftwii.com, ognuno con un'anteprima. Vengono messi in sd:/riftwii/themes.")
-KO['Themes made by the community, from riftwii.com, each with a preview. They are put in sd:/riftwii/themes.'] = '커뮤니티가 만든 테마를 riftwii.com에서 받습니다. 각 테마에 미리보기가 있으며 sd:/riftwii/themes에 저장됩니다.'
-FR['Themes made by the community, from riftwii.com, each with a preview. They are put in sd:/riftwii/themes.'] = 'Des thèmes créés par la communauté, depuis riftwii.com, chacun avec un aperçu. Ils sont placés dans sd:/riftwii/themes.'
 
 T['The theme in use was deleted, so the menu goes back to the default look. It restarts when you leave Settings.'] = ('Se borró el tema en uso, así que el menú vuelve al aspecto predeterminado. Se reinicia al salir de Ajustes.', '使っていたテーマを削除したので、メニューは標準の見た目に戻ります。設定を出ると再起動します。', 'O tema em uso foi apagado, então o menu volta ao visual padrão. Ele reinicia quando você sair das Configurações.', "Il tema in uso è stato eliminato, quindi il menu torna all'aspetto predefinito. Si riavvia quando esci dalle Impostazioni.")
 KO['The theme in use was deleted, so the menu goes back to the default look. It restarts when you leave Settings.'] = '사용 중인 테마를 삭제해서 메뉴가 기본 모양으로 돌아갑니다. 설정을 나가면 다시 시작합니다.'
@@ -6624,13 +5706,7 @@ T['Wii Menu music'] = ('Música del Menú de Wii', 'Wiiメニューの音楽', '
 KO['Wii Menu music'] = 'Wii 메뉴 음악'
 FR['Wii Menu music'] = 'Musique du menu Wii'
 
-T["Read this Wii's own menu sounds into memory. A theme's sounds take priority."] = ('Lee los sonidos del menú de esta Wii en la memoria. Los sonidos del tema tienen prioridad.', 'Wiiメニューの音をこのWiiから読み込みます。テーマの音を先に使います。', 'Lê os sons do menu deste Wii na memória. Os sons do tema têm prioridade.', 'Legge in memoria i suoni del menu di questa Wii. I suoni del tema hanno la priorità.')
-KO["Read this Wii's own menu sounds into memory. A theme's sounds take priority."] = '이 Wii의 메뉴 소리를 메모리로 읽습니다. 테마의 소리가 우선합니다.'
-FR["Read this Wii's own menu sounds into memory. A theme's sounds take priority."] = 'Charge les sons du menu de cette Wii en mémoire. Les sons du thème ont la priorité.'
 
-T["Read this Wii's own menu music into memory. A theme's music takes priority. Menu music sets whether it plays."] = ('Lee la música del menú de esta Wii en la memoria. La música del tema tiene prioridad. Música del menú controla la reproducción.', 'Wiiメニューの音楽をこのWiiから読み込みます。テーマの音楽を先に使います。「メニューの音楽」で音楽を使うか設定します。', 'Lê a música do menu deste Wii na memória. A música do tema tem prioridade. Música do menu controla a reprodução.', 'Legge in memoria la musica del menu di questa Wii. La musica del tema ha la priorità. Musica del menu ne controlla la riproduzione.')
-KO["Read this Wii's own menu music into memory. A theme's music takes priority. Menu music sets whether it plays."] = '이 Wii의 메뉴 음악을 메모리로 읽습니다. 테마의 음악이 우선합니다. 메뉴 음악 설정으로 재생 여부를 정합니다.'
-FR["Read this Wii's own menu music into memory. A theme's music takes priority. Menu music sets whether it plays."] = 'Charge la musique du menu de cette Wii en mémoire. La musique du thème a la priorité. Musique du menu contrôle sa lecture.'
 
 T['The SD card was taken out.'] = ('La tarjeta SD fue retirada.', 'SDカードがはずれました。', 'O cartão SD foi removido.', 'La scheda SD è stata rimossa.')
 KO['The SD card was taken out.'] = 'SD 카드가 제거되었습니다.'
@@ -6648,16 +5724,6 @@ T.update({
     "USB Gecko log": ("Registro por USB Gecko", "USB Geckoへのログ", "Registro no USB Gecko", "Registro su USB Gecko"),
     "WiiRD debugger": ("Depurador WiiRD", "WiiRDデバッガー", "Depurador WiiRD", "Debugger WiiRD"),
     "Pause at start": ("Pausa al empezar", "開始時に止める", "Pausar no início", "Pausa all'avvio"),
-    "For developers. RiftWii's log also goes to a USB Gecko in memory card slot B as it is written, for a PC to read.": (
-        "Para desarrolladores. El registro de RiftWii también va a un USB Gecko en la ranura B de tarjetas de memoria mientras se escribe, para leerlo en un PC.",
-        "開発者向けです。RiftWiiのログを、書き込むと同時にメモリーカードスロットBのUSB Geckoにも送り、PCで読めるようにします。",
-        "Para desenvolvedores. O registro do RiftWii também vai para um USB Gecko no slot B de cartões de memória enquanto é escrito, para ler num PC.",
-        "Per sviluppatori. Il registro di RiftWii va anche a un USB Gecko nello slot B delle schede di memoria mentre viene scritto, per leggerlo da un PC."),
-    "For developers. Wii games start with the WiiRD debugger, for a PC on a USB Gecko in slot B or A (WiiRD, Gecko dotNET). Pause at start holds the game at its first frame until the PC lets it go.": (
-        "Para desarrolladores. Los juegos de Wii empiezan con el depurador WiiRD, para un PC conectado a un USB Gecko en la ranura B o A (WiiRD, Gecko dotNET). Pausa al empezar detiene el juego en su primer fotograma hasta que el PC lo suelte.",
-        "開発者向けです。WiiのゲームをWiiRDデバッガー付きで起動し、スロットBかAのUSB GeckoにつないだPC (WiiRD、Gecko dotNET) から使えるようにします。開始時に止めるでは、PCが再開するまでゲームを最初のフレームで止めます。",
-        "Para desenvolvedores. Os jogos de Wii começam com o depurador WiiRD, para um PC ligado a um USB Gecko no slot B ou A (WiiRD, Gecko dotNET). Pausar no início segura o jogo no primeiro quadro até o PC liberar.",
-        "Per sviluppatori. I giochi Wii partono con il debugger WiiRD, per un PC collegato a un USB Gecko nello slot B o A (WiiRD, Gecko dotNET). Pausa all'avvio ferma il gioco al primo fotogramma finché il PC non lo lascia andare."),
     "Off from the next start of RiftWii.": (
         "Desactivado desde el próximo inicio de RiftWii.",
         "次にRiftWiiを起動したときからオフになります。",
@@ -6698,10 +5764,6 @@ KO.update({
     "USB Gecko log": "USB Gecko 로그",
     "WiiRD debugger": "WiiRD 디버거",
     "Pause at start": "시작할 때 일시 정지",
-    "For developers. RiftWii's log also goes to a USB Gecko in memory card slot B as it is written, for a PC to read.":
-        "개발자용입니다. RiftWii의 로그가 기록되는 즉시 메모리 카드 슬롯 B의 USB Gecko로도 보내져 PC에서 읽을 수 있습니다.",
-    "For developers. Wii games start with the WiiRD debugger, for a PC on a USB Gecko in slot B or A (WiiRD, Gecko dotNET). Pause at start holds the game at its first frame until the PC lets it go.":
-        "개발자용입니다. Wii 게임이 WiiRD 디버거와 함께 시작되어 슬롯 B 또는 A의 USB Gecko에 연결된 PC(WiiRD, Gecko dotNET)에서 사용할 수 있습니다. 시작할 때 일시 정지는 PC가 풀어 줄 때까지 게임을 첫 프레임에서 멈춥니다.",
     "Off from the next start of RiftWii.": "다음에 RiftWii를 실행할 때부터 꺼집니다.",
     "On, but nothing on the PC reads the USB Gecko in slot B, so the log stopped. Start the reader on the PC, then turn this off and on again.": "켜져 있지만 PC에서 슬롯 B의 USB Gecko를 읽는 것이 없어 로그가 멈췄습니다. PC에서 읽기를 시작한 뒤 이 설정을 껐다가 다시 켜세요.",
     "On. RiftWii's log now also goes to the USB Gecko in slot B.": "켜졌습니다. 이제 RiftWii의 로그가 슬롯 B의 USB Gecko로도 보내집니다.",
@@ -6714,10 +5776,6 @@ FR.update({
     "USB Gecko log": "Journal sur USB Gecko",
     "WiiRD debugger": "Débogueur WiiRD",
     "Pause at start": "Pause au démarrage",
-    "For developers. RiftWii's log also goes to a USB Gecko in memory card slot B as it is written, for a PC to read.":
-        "Pour les développeurs. Le journal de RiftWii part aussi vers un USB Gecko dans le port B des cartes mémoire au fur et à mesure, pour être lu sur un PC.",
-    "For developers. Wii games start with the WiiRD debugger, for a PC on a USB Gecko in slot B or A (WiiRD, Gecko dotNET). Pause at start holds the game at its first frame until the PC lets it go.":
-        "Pour les développeurs. Les jeux Wii démarrent avec le débogueur WiiRD, pour un PC relié à un USB Gecko dans le port B ou A (WiiRD, Gecko dotNET). Pause au démarrage retient le jeu à sa première image jusqu'à ce que le PC le libère.",
     "Off from the next start of RiftWii.": "Désactivé au prochain démarrage de RiftWii.",
     "On, but nothing on the PC reads the USB Gecko in slot B, so the log stopped. Start the reader on the PC, then turn this off and on again.": "Activé, mais rien sur le PC ne lit l'USB Gecko du port B, donc le journal s'est arrêté. Lancez la lecture sur le PC, puis désactivez et réactivez ce réglage.",
     "On. RiftWii's log now also goes to the USB Gecko in slot B.": "Activé. Le journal de RiftWii part maintenant aussi vers l'USB Gecko du port B.",
@@ -6770,11 +5828,6 @@ FR.update({
 # Settings > Copy a game disc (wii/storage/disccopy.hpp).
 T.update({
     "Copy a game disc": ("Copiar un disco de juego", "ゲームディスクをコピー", "Copiar um disco de jogo", "Copia un disco di gioco"),
-    "Copies the Wii disc in the drive to the wbfs folder of a FAT32 USB drive or the SD card, with every partition of the disc, so the game plays without the disc. Needs a d2x cIOS.": (
-        "Copia el disco de Wii de la unidad a la carpeta wbfs de una unidad USB FAT32 o de la tarjeta SD, con todas las particiones del disco, para jugar sin el disco. Necesita un cIOS d2x.",
-        "ドライブのWiiディスクを、ディスクのすべてのパーティションごと、FAT32のUSBドライブかSDカードのwbfsフォルダにコピーし、ディスクなしで遊べるようにします。d2x cIOSが必要です。",
-        "Copia o disco de Wii da unidade para a pasta wbfs de uma unidade USB FAT32 ou do cartão SD, com todas as partições do disco, para jogar sem o disco. Precisa de um cIOS d2x.",
-        "Copia il disco Wii dell'unità nella cartella wbfs di un'unità USB FAT32 o della scheda SD, con tutte le partizioni del disco, per giocare senza il disco. Serve un cIOS d2x."),
     "Reading a whole disc needs a d2x cIOS, and this Wii has none. Install d2x (wii.hacks.guide/cios), then try again.": (
         "Leer un disco entero necesita un cIOS d2x, y esta Wii no tiene ninguno. Instala d2x (wii.hacks.guide/cios) e inténtalo de nuevo.",
         "ディスク全体を読むにはd2x cIOSが必要ですが、このWiiにはありません。d2x (wii.hacks.guide/cios) をインストールしてから、もう一度お試しください。",
@@ -6892,7 +5945,6 @@ T.update({
 })
 MORE["ko"].update({
     "Copy a game disc": "게임 디스크 복사",
-    "Copies the Wii disc in the drive to the wbfs folder of a FAT32 USB drive or the SD card, with every partition of the disc, so the game plays without the disc. Needs a d2x cIOS.": "드라이브의 Wii 디스크를 디스크의 모든 파티션과 함께 FAT32 USB 드라이브나 SD 카드의 wbfs 폴더에 복사해, 디스크 없이 플레이할 수 있게 합니다. d2x cIOS가 필요합니다.",
     "Reading a whole disc needs a d2x cIOS, and this Wii has none. Install d2x (wii.hacks.guide/cios), then try again.": "디스크 전체를 읽으려면 d2x cIOS가 필요한데, 이 Wii에는 없습니다. d2x(wii.hacks.guide/cios)를 설치한 뒤 다시 시도하세요.",
     "The Wii's own IOS reads only the start of a disc. RiftWii restarts under IOS{1} (d2x) for this session; then choose Copy a game disc again.": "Wii 본체의 IOS는 디스크의 처음 부분만 읽습니다. RiftWii가 이번 세션 동안 IOS{1}(d2x)로 다시 시작합니다. 그다음 게임 디스크 복사를 다시 선택하세요.",
     "The menu runs under IOS{1} for this session, to copy a game disc. Settings > Drives > Copy a game disc.": "게임 디스크를 복사하기 위해 이번 세션 동안 메뉴가 IOS{1}에서 실행됩니다. 설정 > 드라이브 > 게임 디스크 복사.",
@@ -6922,7 +5974,6 @@ MORE["ko"].update({
 })
 MORE["fr"].update({
     "Copy a game disc": "Copier un disque de jeu",
-    "Copies the Wii disc in the drive to the wbfs folder of a FAT32 USB drive or the SD card, with every partition of the disc, so the game plays without the disc. Needs a d2x cIOS.": "Copie le disque Wii du lecteur dans le dossier wbfs d'un disque USB FAT32 ou de la carte SD, avec toutes les partitions du disque, pour jouer sans le disque. Il faut un cIOS d2x.",
     "Reading a whole disc needs a d2x cIOS, and this Wii has none. Install d2x (wii.hacks.guide/cios), then try again.": "Lire un disque entier demande un cIOS d2x, et cette Wii n'en a pas. Installez d2x (wii.hacks.guide/cios), puis réessayez.",
     "The Wii's own IOS reads only the start of a disc. RiftWii restarts under IOS{1} (d2x) for this session; then choose Copy a game disc again.": "L'IOS de la Wii ne lit que le début d'un disque. RiftWii redémarre sous l'IOS{1} (d2x) pour cette session ; choisissez ensuite de nouveau Copier un disque de jeu.",
     "The menu runs under IOS{1} for this session, to copy a game disc. Settings > Drives > Copy a game disc.": "Le menu tourne sous l'IOS{1} pour cette session, pour copier un disque de jeu. Paramètres > Supports > Copier un disque de jeu.",
@@ -6955,7 +6006,6 @@ MORE["fr"].update({
 # Parental controls (riftwii/parental.hpp): the PIN pad, Settings' page and the game page's lock.
 T.update({
     "Parental controls": ("Control parental", "ペアレンタルコントロール", "Controle dos pais", "Controllo genitori"),
-    "A PIN that locks or hides the games rated for players older than an age you pick.": ("Un PIN que bloquea u oculta los juegos clasificados para jugadores mayores que la edad que elijas.", "選んだ年れいより上向けのゲームを、PINでロックするか、かくします。", "Um PIN que bloqueia ou esconde os jogos classificados para jogadores mais velhos que a idade que você escolher.", "Un PIN che blocca o nasconde i giochi classificati per giocatori più grandi dell'età che scegli."),
     "Parental controls PIN": ("PIN del control parental", "ペアレンタルコントロールのPIN", "PIN do controle dos pais", "PIN del controllo genitori"),
     "Wrong PIN": ("PIN incorrecto", "PINがちがいます", "PIN incorreto", "PIN errato"),
     "That is not the parental controls PIN.": ("Ese no es el PIN del control parental.", "ペアレンタルコントロールのPINではありません。", "Esse não é o PIN do controle dos pais.", "Questo non è il PIN del controllo genitori."),
@@ -6964,30 +6014,20 @@ T.update({
     "This game's age rating is above what parental controls allow. Type the PIN to play it.": ("La clasificación por edad de este juego supera lo que permite el control parental. Escribe el PIN para jugar.", "このゲームの対象年れいは、ペアレンタルコントロールでみとめられた年れいより上です。遊ぶにはPINを入力してください。", "A classificação etária deste jogo passa do que o controle dos pais permite. Digite o PIN para jogar.", "La classificazione per età di questo gioco supera quanto permesso dal controllo genitori. Inserisci il PIN per giocare."),
     "Type the PIN to change parental controls.": ("Escribe el PIN para cambiar el control parental.", "ペアレンタルコントロールを変更するにはPINを入力してください。", "Digite o PIN para mudar o controle dos pais.", "Inserisci il PIN per modificare il controllo genitori."),
     "New PIN": ("PIN nuevo", "新しいPIN", "Novo PIN", "Nuovo PIN"),
-    "Pick four digits a child won't guess. Only a scrambled form of them is kept on the SD card.": ("Elige cuatro cifras que un niño no adivine. En la tarjeta SD solo se guarda una forma cifrada de ellas.", "こどもに当てられない4けたの数字を選んでください。SDカードには読めない形だけを保存します。", "Escolha quatro dígitos que uma criança não adivinhe. Só uma forma embaralhada deles fica no cartão SD.", "Scegli quattro cifre che un bambino non indovini. Sulla scheda SD ne resta solo una forma cifrata."),
     "Type the new PIN again": ("Vuelve a escribir el PIN nuevo", "新しいPINをもう一度入力", "Digite o novo PIN de novo", "Inserisci di nuovo il nuovo PIN"),
-    "The same four digits, to be sure.": ("Las mismas cuatro cifras, para asegurarse.", "確認のため、同じ4けたを入力してください。", "Os mesmos quatro dígitos, para confirmar.", "Le stesse quattro cifre, per sicurezza."),
     "PIN not changed": ("PIN sin cambiar", "PINは変更されていません", "PIN não mudado", "PIN non cambiato"),
-    "The two PINs were not the same. Nothing was changed.": ("Los dos PIN no eran iguales. No se ha cambiado nada.", "2つのPINが同じではありませんでした。何も変更していません。", "Os dois PINs não eram iguais. Nada foi mudado.", "I due PIN non erano uguali. Non è stato cambiato nulla."),
     "Lock them": ("Bloquearlos", "ロックする", "Bloquear", "Bloccali"),
     "Hide them": ("Ocultarlos", "かくす", "Esconder", "Nascondili"),
     "Treat as too old": ("Tratar como no aptos", "対象外として扱う", "Tratar como não permitidos", "Trattali come non adatti"),
     "Allow": ("Permitir", "そのまま遊べる", "Permitir", "Consenti"),
     "PIN": ("PIN", "PIN", "PIN", "PIN"),
     "Set": ("Poner", "設定", "Definir", "Imposta"),
-    "Parental controls are on. Change the four-digit PIN they ask for.": ("El control parental está activado. Cambia el PIN de cuatro cifras que pide.", "ペアレンタルコントロールはオンです。必要な4けたのPINを変更します。", "O controle dos pais está ligado. Mude o PIN de quatro dígitos que ele pede.", "Il controllo genitori è attivo. Cambia il PIN di quattro cifre che richiede."),
-    "Parental controls are off. Set a four-digit PIN to turn them on.": ("El control parental está desactivado. Pon un PIN de cuatro cifras para activarlo.", "ペアレンタルコントロールはオフです。4けたのPINを設定するとオンになります。", "O controle dos pais está desligado. Defina um PIN de quatro dígitos para ligá-lo.", "Il controllo genitori è disattivato. Imposta un PIN di quattro cifre per attivarlo."),
     "Games rated too old": ("Juegos para mayores", "対象年れいが上のゲーム", "Jogos para mais velhos", "Giochi per età superiori"),
-    "Lock them: they stay on Home and ask for the PIN to start. Hide them: they are left off Home, and still ask for the PIN if started another way (a disc).": ("Bloquearlos: siguen en el inicio y piden el PIN para empezar. Ocultarlos: no aparecen en el inicio, y aun así piden el PIN si se inician de otra forma (un disco).", "ロックする: ホームに表示され、始めるときにPINが必要です。かくす: ホームに表示されず、ほかのやり方 (ディスク) で始めるときもPINが必要です。", "Bloquear: continuam no início e pedem o PIN para começar. Esconder: ficam fora do início e ainda pedem o PIN se forem iniciados de outro jeito (um disco).", "Bloccali: restano nella Home e chiedono il PIN per partire. Nascondili: non compaiono nella Home e chiedono comunque il PIN se avviati in altro modo (un disco)."),
     "Highest age allowed": ("Edad máxima permitida", "遊べるいちばん上の年れい", "Idade máxima permitida", "Età massima consentita"),
-    "Games rated for players older than this need the PIN. The rating is GameTDB's, as the game's About page shows it.": ("Los juegos clasificados para jugadores mayores que esta edad necesitan el PIN. La clasificación es la de GameTDB, la que muestra la página Acerca del juego.", "この年れいより上向けのゲームにはPINが必要です。対象年れいはGameTDBのもので、ゲームの情報ページと同じです。", "Jogos classificados para jogadores mais velhos que isso precisam do PIN. A classificação é a do GameTDB, como na página Sobre do jogo.", "I giochi classificati per giocatori più grandi di questa età richiedono il PIN. La classificazione è quella di GameTDB, come nella pagina Info del gioco."),
     "Games with no rating": ("Juegos sin clasificación", "対象年れいがないゲーム", "Jogos sem classificação", "Giochi senza classificazione"),
-    "Ratings come from GameTDB's database ({1} in {2} > {3}), read for a game when it starts or its About page opens. Treat as too old locks or hides the others too.": ("Las clasificaciones vienen de la base de datos de GameTDB ({1} en {2} > {3}), y se leen para un juego al iniciarlo o al abrir su página Acerca de. Tratar como no aptos bloquea u oculta también los demás.", "対象年れいはGameTDBのデータベース ({2} > {3}の「{1}」) からわかり、ゲームを始めるときか、そのゲームの「情報」を開いたときに読み込まれます。「対象外として扱う」にすると、それ以外のゲームもロックされるか、かくされます。", "As classificações vêm do banco de dados do GameTDB ({1} em {2} > {3}) e são lidas para um jogo quando ele inicia ou quando sua página Sobre é aberta. Tratar como não permitidos bloqueia ou esconde os outros também.", "Le classificazioni vengono dal database di GameTDB ({1} in {2} > {3}) e sono lette per un gioco quando si avvia o si apre la sua pagina Info. Trattali come non adatti blocca o nasconde anche gli altri."),
     "Turn off parental controls": ("Desactivar el control parental", "ペアレンタルコントロールをオフにする", "Desligar o controle dos pais", "Disattiva il controllo genitori"),
     "Turn off": ("Desactivar", "オフにする", "Desligar", "Disattiva"),
-    "Removes the PIN, and with it every lock. Deleting the parental_pin line in sd:/riftwii/settings.txt does the same.": ("Quita el PIN y, con él, todos los bloqueos. Borrar la línea parental_pin de sd:/riftwii/settings.txt hace lo mismo.", "PINと、すべてのロックを解除します。sd:/riftwii/settings.txt のparental_pinの行を消しても同じです。", "Remove o PIN e, com ele, todos os bloqueios. Apagar a linha parental_pin em sd:/riftwii/settings.txt faz o mesmo.", "Rimuove il PIN e, con esso, ogni blocco. Eliminare la riga parental_pin in sd:/riftwii/settings.txt fa lo stesso."),
     "Parental controls are on": ("El control parental está activado", "ペアレンタルコントロールがオンになりました", "O controle dos pais está ligado", "Il controllo genitori è attivo"),
-    "Games rated above the age you pick ask for this PIN. To turn the controls off without it, delete the parental_pin line in sd:/riftwii/settings.txt.": ("Los juegos clasificados por encima de la edad que elijas piden este PIN. Para desactivar el control sin él, borra la línea parental_pin de sd:/riftwii/settings.txt.", "選んだ年れいより上向けのゲームは、このPINが必要です。PINなしでオフにするには、sd:/riftwii/settings.txt のparental_pinの行を消してください。", "Jogos classificados acima da idade que você escolher pedem este PIN. Para desligar o controle sem ele, apague a linha parental_pin em sd:/riftwii/settings.txt.", "I giochi classificati sopra l'età che scegli chiedono questo PIN. Per disattivare il controllo senza PIN, elimina la riga parental_pin in sd:/riftwii/settings.txt."),
     "Turn off parental controls?": ("¿Desactivar el control parental?", "ペアレンタルコントロールをオフにしますか？", "Desligar o controle dos pais?", "Disattivare il controllo genitori?"),
     "Every game can be started without the PIN again.": ("Todos los juegos se podrán volver a iniciar sin el PIN.", "すべてのゲームがPINなしで始められるようになります。", "Todos os jogos poderão ser iniciados sem o PIN de novo.", "Tutti i giochi potranno di nuovo essere avviati senza PIN."),
     "Ask for the PIN": ("Pedir el PIN", "PINをきく", "Pedir o PIN", "Chiedi il PIN"),
@@ -6995,9 +6035,6 @@ T.update({
     "Shown": ("Visibles", "表示する", "Visíveis", "Visibili"),
     "Hidden": ("Ocultos", "かくす", "Escondidos", "Nascosti"),
     "HOME Menu buttons": ("Botones del menú HOME", "HOMEメニューのボタン", "Botões do menu HOME", "Pulsanti del menu HOME"),
-    "The HOME Menu's Homebrew Channel and Priiloader (or Restart) buttons, where a press can delete apps or change the Wii. Ask for the PIN, or hide them and keep only Wii Menu and Power off.": ("Los botones Homebrew Channel y Priiloader (o Reiniciar) del menú HOME, donde una pulsación puede borrar apps o cambiar la Wii. Pide el PIN, u ocúltalos y deja solo Menú de Wii y Apagar.", "HOMEメニューのHomebrew ChannelとPriiloader (または再起動) のボタンです。そこではボタンひとつでアプリを消したり、Wiiの設定を変えたりできます。PINをきくか、かくしてWiiメニューと電源オフだけにします。", "Os botões Homebrew Channel e Priiloader (ou Reiniciar) do menu HOME, onde um toque pode apagar apps ou mudar o Wii. Peça o PIN, ou esconda-os e deixe só Menu do Wii e Desligar.", "I pulsanti Homebrew Channel e Priiloader (o Riavvia) del menu HOME, dove una pressione può cancellare app o cambiare la Wii. Chiedi il PIN, o nascondili e lascia solo Menu Wii e Spegni."),
-    "Ask for the PIN before Settings opens from Home. This page always asks.": ("Pide el PIN antes de abrir los Ajustes desde el inicio. Esta página siempre lo pide.", "ホームから設定を開く前にPINをききます。このページはいつもききます。", "Pede o PIN antes de abrir as Configurações a partir do início. Esta página sempre pede.", "Chiede il PIN prima di aprire le Impostazioni dalla Home. Questa pagina lo chiede sempre."),
-    "Pick where to go: the Wii Menu, or power off.": ("Elige adónde ir: menú de Wii o apagar.", "行き先を選びます：Wiiメニュー、または電源オフ。", "Escolha para onde ir: Menu do Wii ou desligar.", "Scegli dove andare: Menu Wii o spegnimento."),
     "Type the PIN to leave for the Homebrew Channel.": ("Escribe el PIN para ir al Homebrew Channel.", "Homebrew Channelに行くにはPINを入力してください。", "Digite o PIN para ir ao Homebrew Channel.", "Inserisci il PIN per andare all'Homebrew Channel."),
     "Type the PIN to leave for Priiloader.": ("Escribe el PIN para ir a Priiloader.", "Priiloaderに行くにはPINを入力してください。", "Digite o PIN para ir ao Priiloader.", "Inserisci il PIN per andare a Priiloader."),
     "Type the PIN to restart the Wii.": ("Escribe el PIN para reiniciar la Wii.", "Wiiを再起動するにはPINを入力してください。", "Digite o PIN para reiniciar o Wii.", "Inserisci il PIN per riavviare la Wii."),
@@ -7005,7 +6042,6 @@ T.update({
 })
 KO.update({
     "Parental controls": "자녀 보호 기능",
-    "A PIN that locks or hides the games rated for players older than an age you pick.": "고른 나이보다 높은 연령 등급의 게임을 PIN으로 잠그거나 숨깁니다.",
     "Parental controls PIN": "자녀 보호 기능 PIN",
     "Wrong PIN": "PIN이 틀렸습니다",
     "That is not the parental controls PIN.": "자녀 보호 기능의 PIN이 아닙니다.",
@@ -7014,39 +6050,26 @@ KO.update({
     "This game's age rating is above what parental controls allow. Type the PIN to play it.": "이 게임의 연령 등급은 자녀 보호 기능이 허용하는 나이보다 높습니다. 플레이하려면 PIN을 입력하세요.",
     "Type the PIN to change parental controls.": "자녀 보호 기능을 바꾸려면 PIN을 입력하세요.",
     "New PIN": "새 PIN",
-    "Pick four digits a child won't guess. Only a scrambled form of them is kept on the SD card.": "아이가 맞히지 못할 네 자리 숫자를 고르세요. SD 카드에는 알아볼 수 없게 바꾼 형태만 저장됩니다.",
     "Type the new PIN again": "새 PIN을 다시 입력",
-    "The same four digits, to be sure.": "확인을 위해 같은 네 자리를 입력하세요.",
     "PIN not changed": "PIN이 바뀌지 않았습니다",
-    "The two PINs were not the same. Nothing was changed.": "두 PIN이 같지 않았습니다. 아무것도 바뀌지 않았습니다.",
     "Lock them": "잠그기",
     "Hide them": "숨기기",
     "Treat as too old": "허용 안 함으로 취급",
     "Allow": "허용",
     "PIN": "PIN",
     "Set": "설정",
-    "Parental controls are on. Change the four-digit PIN they ask for.": "자녀 보호 기능이 켜져 있습니다. 묻는 네 자리 PIN을 바꿉니다.",
-    "Parental controls are off. Set a four-digit PIN to turn them on.": "자녀 보호 기능이 꺼져 있습니다. 네 자리 PIN을 설정하면 켜집니다.",
     "Games rated too old": "연령 등급이 높은 게임",
-    "Lock them: they stay on Home and ask for the PIN to start. Hide them: they are left off Home, and still ask for the PIN if started another way (a disc).": "잠그기: 홈에 그대로 있고 시작할 때 PIN을 묻습니다. 숨기기: 홈에 나오지 않으며, 다른 방법(디스크)으로 시작해도 PIN을 묻습니다.",
     "Highest age allowed": "허용할 최고 나이",
-    "Games rated for players older than this need the PIN. The rating is GameTDB's, as the game's About page shows it.": "이 나이보다 높은 연령 등급의 게임은 PIN이 필요합니다. 등급은 게임 정보 페이지에 나오는 GameTDB의 것입니다.",
     "Games with no rating": "등급이 없는 게임",
-    "Ratings come from GameTDB's database ({1} in {2} > {3}), read for a game when it starts or its About page opens. Treat as too old locks or hides the others too.": "등급은 GameTDB 데이터베이스({2} > {3}의 {1})에서 가져오며, 게임을 시작하거나 정보 페이지를 열 때 읽습니다. 허용 안 함으로 취급하면 나머지 게임도 잠그거나 숨깁니다.",
     "Turn off parental controls": "자녀 보호 기능 끄기",
     "Turn off": "끄기",
-    "Removes the PIN, and with it every lock. Deleting the parental_pin line in sd:/riftwii/settings.txt does the same.": "PIN을 지우고, 그와 함께 모든 잠금을 풉니다. sd:/riftwii/settings.txt의 parental_pin 줄을 지워도 같습니다.",
     "Parental controls are on": "자녀 보호 기능이 켜졌습니다",
-    "Games rated above the age you pick ask for this PIN. To turn the controls off without it, delete the parental_pin line in sd:/riftwii/settings.txt.": "고른 나이보다 높은 등급의 게임은 이 PIN을 묻습니다. PIN 없이 끄려면 sd:/riftwii/settings.txt의 parental_pin 줄을 지우세요.",
     "Turn off parental controls?": "자녀 보호 기능을 끌까요?",
     "Ask for the PIN": "PIN 묻기",
     "No PIN": "PIN 없음",
     "Shown": "표시",
     "Hidden": "숨김",
     "HOME Menu buttons": "HOME 메뉴 버튼",
-    "The HOME Menu's Homebrew Channel and Priiloader (or Restart) buttons, where a press can delete apps or change the Wii. Ask for the PIN, or hide them and keep only Wii Menu and Power off.": "HOME 메뉴의 홈브류 채널과 Priiloader(또는 재시작) 버튼입니다. 거기서는 버튼 하나로 앱을 지우거나 Wii를 바꿀 수 있습니다. PIN을 묻거나, 숨겨서 Wii 메뉴와 전원 종료만 남깁니다.",
-    "Ask for the PIN before Settings opens from Home. This page always asks.": "홈에서 설정을 열기 전에 PIN을 묻습니다. 이 페이지는 항상 묻습니다.",
-    "Pick where to go: the Wii Menu, or power off.": "갈 곳을 고릅니다: Wii 메뉴 또는 전원 끄기.",
     "Type the PIN to leave for the Homebrew Channel.": "홈브류 채널로 가려면 PIN을 입력하세요.",
     "Type the PIN to leave for Priiloader.": "Priiloader로 가려면 PIN을 입력하세요.",
     "Type the PIN to restart the Wii.": "Wii를 재시작하려면 PIN을 입력하세요.",
@@ -7055,7 +6078,6 @@ KO.update({
 })
 FR.update({
     "Parental controls": "Contrôle parental",
-    "A PIN that locks or hides the games rated for players older than an age you pick.": "Un code PIN qui verrouille ou masque les jeux classés pour des joueurs plus âgés que l'âge choisi.",
     "Parental controls PIN": "Code PIN du contrôle parental",
     "Wrong PIN": "Code PIN incorrect",
     "That is not the parental controls PIN.": "Ce n'est pas le code PIN du contrôle parental.",
@@ -7064,30 +6086,20 @@ FR.update({
     "This game's age rating is above what parental controls allow. Type the PIN to play it.": "La classification d'âge de ce jeu dépasse ce qu'autorise le contrôle parental. Entrez le code PIN pour y jouer.",
     "Type the PIN to change parental controls.": "Entrez le code PIN pour modifier le contrôle parental.",
     "New PIN": "Nouveau code PIN",
-    "Pick four digits a child won't guess. Only a scrambled form of them is kept on the SD card.": "Choisissez quatre chiffres qu'un enfant ne devinera pas. Seule une forme brouillée est gardée sur la carte SD.",
     "Type the new PIN again": "Entrez de nouveau le nouveau code PIN",
-    "The same four digits, to be sure.": "Les quatre mêmes chiffres, pour confirmer.",
     "PIN not changed": "Code PIN inchangé",
-    "The two PINs were not the same. Nothing was changed.": "Les deux codes PIN n'étaient pas identiques. Rien n'a été modifié.",
     "Lock them": "Les verrouiller",
     "Hide them": "Les masquer",
     "Treat as too old": "Traiter comme trop âgés",
     "Allow": "Autoriser",
     "PIN": "Code PIN",
     "Set": "Définir",
-    "Parental controls are on. Change the four-digit PIN they ask for.": "Le contrôle parental est activé. Changez le code PIN à quatre chiffres qu'il demande.",
-    "Parental controls are off. Set a four-digit PIN to turn them on.": "Le contrôle parental est désactivé. Définissez un code PIN à quatre chiffres pour l'activer.",
     "Games rated too old": "Jeux pour plus âgés",
-    "Lock them: they stay on Home and ask for the PIN to start. Hide them: they are left off Home, and still ask for the PIN if started another way (a disc).": "Les verrouiller : ils restent sur l'accueil et demandent le code PIN pour démarrer. Les masquer : ils n'apparaissent plus sur l'accueil, et demandent quand même le code PIN s'ils sont lancés autrement (un disque).",
     "Highest age allowed": "Âge maximum autorisé",
-    "Games rated for players older than this need the PIN. The rating is GameTDB's, as the game's About page shows it.": "Les jeux classés pour des joueurs plus âgés que cela demandent le code PIN. La classification est celle de GameTDB, comme sur la page À propos du jeu.",
     "Games with no rating": "Jeux sans classification",
-    "Ratings come from GameTDB's database ({1} in {2} > {3}), read for a game when it starts or its About page opens. Treat as too old locks or hides the others too.": "Les classifications viennent de la base de données de GameTDB ({1} dans {2} > {3}), lue pour un jeu quand il démarre ou quand sa page À propos s'ouvre. Traiter comme trop âgés verrouille ou masque aussi les autres.",
     "Turn off parental controls": "Désactiver le contrôle parental",
     "Turn off": "Désactiver",
-    "Removes the PIN, and with it every lock. Deleting the parental_pin line in sd:/riftwii/settings.txt does the same.": "Supprime le code PIN, et avec lui tous les verrous. Effacer la ligne parental_pin de sd:/riftwii/settings.txt fait de même.",
     "Parental controls are on": "Le contrôle parental est activé",
-    "Games rated above the age you pick ask for this PIN. To turn the controls off without it, delete the parental_pin line in sd:/riftwii/settings.txt.": "Les jeux classés au-dessus de l'âge choisi demandent ce code PIN. Pour désactiver le contrôle sans lui, effacez la ligne parental_pin de sd:/riftwii/settings.txt.",
     "Turn off parental controls?": "Désactiver le contrôle parental ?",
     "Every game can be started without the PIN again.": "Tous les jeux pourront de nouveau être lancés sans le code PIN.",
     "Ask for the PIN": "Demander le code PIN",
@@ -7095,9 +6107,6 @@ FR.update({
     "Shown": "Affichés",
     "Hidden": "Masqués",
     "HOME Menu buttons": "Boutons du menu HOME",
-    "The HOME Menu's Homebrew Channel and Priiloader (or Restart) buttons, where a press can delete apps or change the Wii. Ask for the PIN, or hide them and keep only Wii Menu and Power off.": "Les boutons Chaîne Homebrew et Priiloader (ou Redémarrer) du menu HOME, où une pression peut effacer des applications ou modifier la Wii. Demandez le code PIN, ou masquez-les pour ne garder que Menu Wii et Éteindre.",
-    "Ask for the PIN before Settings opens from Home. This page always asks.": "Demande le code PIN avant d'ouvrir les Paramètres depuis l'accueil. Cette page le demande toujours.",
-    "Pick where to go: the Wii Menu, or power off.": "Choisissez où aller : Menu Wii ou extinction.",
     "Type the PIN to leave for the Homebrew Channel.": "Saisissez le code PIN pour aller à la Chaîne Homebrew.",
     "Type the PIN to leave for Priiloader.": "Saisissez le code PIN pour aller à Priiloader.",
     "Type the PIN to restart the Wii.": "Saisissez le code PIN pour redémarrer la Wii.",
@@ -7145,7 +6154,6 @@ T.update({
     '12-hour or 24-hour time.': ('Hora de 12 o de 24 horas.', '12時間表示か24時間表示か。', 'Hora de 12 ou de 24 horas.', 'Orario a 12 o a 24 ore.'),
     'A short tour of RiftWii.': ('Un breve recorrido por RiftWii.', 'RiftWiiの簡単な案内です。', 'Um breve tour pelo RiftWii.', 'Un breve giro di RiftWii.'),
     'A white box behind channel banners.': ('Un cuadro blanco detrás de los banners de canales.', 'チャンネルのバナーの後ろに白い枠を表示します。', 'Uma caixa branca atrás dos banners dos canais.', 'Un riquadro bianco dietro i banner dei canali.'),
-    'After a restart': ('Tras reiniciar', '再起動後', 'Após reiniciar', 'Dopo il riavvio'),
     'Blinks the disc slot while a game loads.': ('La ranura del disco parpadea mientras carga un juego.', 'ゲームの読み込み中にディスクスロットを点滅させます。', 'A entrada de disco pisca enquanto um jogo carrega.', 'La fessura del disco lampeggia mentre un gioco si carica.'),
     'Checks that the Wii is online.': ('Comprueba que la Wii está conectada.', 'Wiiがオンラインかどうか確認します。', 'Verifica se o Wii está online.', 'Controlla che la Wii sia online.'),
     'Copies GameCube saves before each game starts.': ('Copia las partidas de GameCube antes de iniciar cada juego.', 'ゲームを始める前にゲームキューブのセーブをコピーします。', 'Copia os saves do GameCube antes de cada jogo começar.', 'Copia i salvataggi GameCube prima che parta ogni gioco.'),
@@ -7164,7 +6172,6 @@ T.update({
     'Finds mod packs shared from a PC.': ('Encuentra packs de mods compartidos desde un PC.', 'PCから共有されたModパックを探します。', 'Encontra pacotes de mods compartilhados de um PC.', 'Trova i pacchetti di mod condivisi da un PC.'),
     'Fix worn sticks and triggers.': ('Corrige palancas y gatillos desgastados.', 'すり減ったスティックやトリガーを直します。', 'Corrija direcionais e gatilhos gastos.', 'Correggi levette e grilletti usurati.'),
     'GameCube controllers through a USB adapter.': ('Mandos de GameCube con un adaptador USB.', 'USBアダプター経由のゲームキューブコントローラーです。', 'Controles de GameCube por um adaptador USB.', 'Controller GameCube tramite un adattatore USB.'),
-    'Homebrew apps, checked by the RiftWii team.': ('Apps homebrew revisadas por el equipo de RiftWii.', 'RiftWiiチームが確認した自作アプリです。', 'Apps homebrew verificados pela equipe do RiftWii.', 'App homebrew controllate dal team di RiftWii.'),
     'How games look on Home.': ('Cómo se ven los juegos en Inicio.', 'ホームでのゲームの見た目です。', 'Como os jogos aparecem no Início.', 'Come appaiono i giochi nella Home.'),
     "How loud the menu's clicks are.": ('El volumen de los clics del menú.', 'メニューのクリック音の大きさです。', 'O volume dos cliques do menu.', 'Il volume dei clic del menu.'),
     "How round the Channels view's tiles are.": ('Lo redondeadas que son las fichas de la vista Canales.', 'チャンネル表示のタイルの角の丸さです。', 'O quanto os blocos da visão Canais são arredondados.', 'Quanto sono arrotondati i riquadri della vista Canali.'),
@@ -7177,10 +6184,8 @@ T.update({
     'Lets Wii Remotes rumble.': ('Permite que los mandos de Wii vibren.', 'Wiiリモコンを振動させます。', 'Permite que os Wii Remotes vibrem.', 'Permette ai Wii Remote di vibrare.'),
     "Lists the Wii's own channels on Home too.": ('Muestra también los canales propios de la Wii en Inicio.', 'Wii本体のチャンネルもホームに並べます。', 'Mostra também os canais do próprio Wii no Início.', 'Mostra anche i canali della Wii nella Home.'),
     'Lock games by age rating with a PIN.': ('Bloquea juegos por edad con un PIN.', '年齢区分ごとにゲームを暗証番号でロックします。', 'Bloqueie jogos por classificação etária com um PIN.', 'Blocca i giochi per età con un PIN.'),
-    'Looks for a newer RiftWii.': ('Busca una versión más nueva de RiftWii.', '新しいRiftWiiを探します。', 'Procura uma versão mais nova do RiftWii.', 'Cerca una versione più recente di RiftWii.'),
     'Makes games use 4:3 or widescreen.': ('Hace que los juegos usen 4:3 o pantalla ancha.', 'ゲームを4:3かワイドで表示させます。', 'Faz os jogos usarem 4:3 ou tela larga.', 'Fa usare ai giochi il 4:3 o il formato largo.'),
     'More folders to look for games in.': ('Más carpetas donde buscar juegos.', 'ゲームを探す追加のフォルダーです。', 'Mais pastas onde procurar jogos.', 'Altre cartelle in cui cercare giochi.'),
-    'Next game': ('Próximo juego', '次のゲームから', 'Próximo jogo', 'Prossimo gioco'),
     'No d2x cIOS was found.': ('No se encontró ningún cIOS d2x.', 'd2x cIOSが見つかりませんでした。', 'Nenhum cIOS d2x foi encontrado.', 'Nessun cIOS d2x trovato.'),
     'No settings match "{1}".': ('Ningún ajuste coincide con "{1}".', '「{1}」に合う設定はありません。', 'Nenhuma configuração corresponde a "{1}".', 'Nessuna impostazione corrisponde a "{1}".'),
     "Plays a game's banner music on its page.": ('Reproduce la música del banner de un juego en su página.', 'ゲームのページでバナーの音楽を流します。', 'Toca a música do banner de um jogo na página dele.', 'Riproduce la musica del banner di un gioco nella sua pagina.'),
@@ -7193,13 +6198,11 @@ T.update({
     'See what your USB controllers are pressing.': ('Mira qué pulsan tus mandos USB.', 'USBコントローラーで押しているボタンを見ます。', 'Veja o que seus controles USB estão apertando.', 'Guarda cosa premono i tuoi controller USB.'),
     "Sends RiftWii's log to a USB Gecko.": ('Envía el registro de RiftWii a un USB Gecko.', 'RiftWiiのログをUSB Geckoに送ります。', 'Envia o registro do RiftWii para um USB Gecko.', 'Invia il registro di RiftWii a un USB Gecko.'),
     'Sends a report to help fix a problem.': ('Envía un informe para ayudar a arreglar un problema.', '問題を直すための報告を送ります。', 'Envia um relatório para ajudar a corrigir um problema.', 'Invia una segnalazione per aiutare a risolvere un problema.'),
-    'Settings for experienced players.': ('Ajustes para jugadores con experiencia.', '上級者向けの設定です。', 'Configurações para jogadores experientes.', 'Impostazioni per giocatori esperti.'),
     'Show advanced settings': ('Mostrar ajustes avanzados', '詳細設定を表示', 'Mostrar configurações avançadas', 'Mostra impostazioni avanzate'),
     'Shows the disc drive on Home.': ('Muestra la unidad de disco en Inicio.', 'ホームにディスクドライブを表示します。', 'Mostra o leitor de disco no Início.', "Mostra l'unità disco nella Home."),
     'Shows the edges of the next and previous pages.': ('Muestra los bordes de la página anterior y la siguiente.', '前と次のページの端を表示します。', 'Mostra as bordas da página anterior e da próxima.', 'Mostra i bordi della pagina precedente e successiva.'),
     "Shows the game's disc on its page.": ('Muestra el disco del juego en su página.', 'ゲームのページにディスクを表示します。', 'Mostra o disco do jogo na página dele.', 'Mostra il disco del gioco nella sua pagina.'),
     'Shows the games you hid from Home.': ('Muestra los juegos que ocultaste de Inicio.', 'ホームから隠したゲームを表示します。', 'Mostra os jogos que você escondeu do Início.', 'Mostra i giochi che hai nascosto dalla Home.'),
-    "Shows the settings most players never need: system software (cIOS), the copy of the Wii's memory, debugging and network packs. Settings' search always finds them.": ('Muestra los ajustes que casi nadie necesita: software del sistema (cIOS), la copia de la memoria de la Wii, depuración y packs de red. La búsqueda de Ajustes siempre los encuentra.', 'ほとんどの人が使わない設定を表示します：システムソフト（cIOS）、Wiiのメモリーのコピー、デバッグ、ネットワークパック。設定の検索ではいつでも見つかります。', 'Mostra as configurações que quase ninguém precisa: software do sistema (cIOS), a cópia da memória do Wii, depuração e pacotes de rede. A busca das Configurações sempre as encontra.', 'Mostra le impostazioni che quasi nessuno usa: software di sistema (cIOS), la copia della memoria della Wii, il debug e i pacchetti di rete. La ricerca delle Impostazioni le trova sempre.'),
     'Shows your RiiTag.': ('Muestra tu RiiTag.', 'あなたのRiiTagを表示します。', 'Mostra seu RiiTag.', 'Mostra il tuo RiiTag.'),
     'Shrinks the menu if your TV cuts off its edges.': ('Reduce el menú si tu TV corta los bordes.', 'テレビで端が切れるときにメニューを小さくします。', 'Diminui o menu se sua TV corta as bordas.', 'Rimpicciolisce il menu se la TV ne taglia i bordi.'),
     'Smaller tiles with more room between them.': ('Fichas más pequeñas con más espacio entre ellas.', 'タイルを小さくして間隔を広げます。', 'Blocos menores com mais espaço entre eles.', 'Riquadri più piccoli con più spazio tra loro.'),
@@ -7243,7 +6246,6 @@ KO.update({
     '12-hour or 24-hour time.': '12시간 또는 24시간 표시.',
     'A short tour of RiftWii.': 'RiftWii를 간단히 둘러봅니다.',
     'A white box behind channel banners.': '채널 배너 뒤에 흰색 상자를 둡니다.',
-    'After a restart': '다시 시작한 뒤',
     'Blinks the disc slot while a game loads.': '게임을 불러오는 동안 디스크 슬롯이 깜박입니다.',
     'Checks that the Wii is online.': 'Wii가 온라인인지 확인합니다.',
     'Copies GameCube saves before each game starts.': '게임을 시작하기 전에 게임큐브 세이브를 복사합니다.',
@@ -7262,7 +6264,6 @@ KO.update({
     'Finds mod packs shared from a PC.': 'PC에서 공유한 모드 팩을 찾습니다.',
     'Fix worn sticks and triggers.': '닳은 스틱과 트리거를 보정합니다.',
     'GameCube controllers through a USB adapter.': 'USB 어댑터로 연결한 게임큐브 컨트롤러입니다.',
-    'Homebrew apps, checked by the RiftWii team.': 'RiftWii 팀이 확인한 홈브류 앱입니다.',
     'How games look on Home.': '홈에서 게임이 보이는 모습입니다.',
     "How loud the menu's clicks are.": '메뉴 클릭 소리의 크기입니다.',
     "How round the Channels view's tiles are.": '채널 보기 타일의 모서리 둥글기입니다.',
@@ -7275,10 +6276,8 @@ KO.update({
     'Lets Wii Remotes rumble.': 'Wii 리모컨이 진동하게 합니다.',
     "Lists the Wii's own channels on Home too.": 'Wii 자체 채널도 홈에 표시합니다.',
     'Lock games by age rating with a PIN.': '연령 등급별로 게임을 PIN으로 잠급니다.',
-    'Looks for a newer RiftWii.': '더 새로운 RiftWii를 찾습니다.',
     'Makes games use 4:3 or widescreen.': '게임을 4:3 또는 와이드로 표시하게 합니다.',
     'More folders to look for games in.': '게임을 찾을 추가 폴더입니다.',
-    'Next game': '다음 게임부터',
     'No d2x cIOS was found.': 'd2x cIOS를 찾지 못했습니다.',
     'No settings match "{1}".': '"{1}"에 맞는 설정이 없습니다.',
     "Plays a game's banner music on its page.": '게임 페이지에서 배너 음악을 재생합니다.',
@@ -7291,13 +6290,11 @@ KO.update({
     'See what your USB controllers are pressing.': 'USB 컨트롤러가 누르는 버튼을 봅니다.',
     "Sends RiftWii's log to a USB Gecko.": 'RiftWii의 로그를 USB Gecko로 보냅니다.',
     'Sends a report to help fix a problem.': '문제 해결을 돕는 보고서를 보냅니다.',
-    'Settings for experienced players.': '숙련된 사용자를 위한 설정입니다.',
     'Show advanced settings': '고급 설정 표시',
     'Shows the disc drive on Home.': '홈에 디스크 드라이브를 표시합니다.',
     'Shows the edges of the next and previous pages.': '이전 페이지와 다음 페이지의 가장자리를 보여 줍니다.',
     "Shows the game's disc on its page.": '게임 페이지에 디스크를 보여 줍니다.',
     'Shows the games you hid from Home.': '홈에서 숨긴 게임을 보여 줍니다.',
-    "Shows the settings most players never need: system software (cIOS), the copy of the Wii's memory, debugging and network packs. Settings' search always finds them.": '대부분 필요 없는 설정을 보여 줍니다: 시스템 소프트웨어(cIOS), Wii 메모리 사본, 디버깅, 네트워크 팩. 설정 검색에서는 항상 찾을 수 있습니다.',
     'Shows your RiiTag.': '내 RiiTag를 보여 줍니다.',
     'Shrinks the menu if your TV cuts off its edges.': 'TV가 가장자리를 자르면 메뉴를 줄입니다.',
     'Smaller tiles with more room between them.': '타일을 작게 하고 간격을 넓힙니다.',
@@ -7341,7 +6338,6 @@ FR.update({
     '12-hour or 24-hour time.': 'Heure sur 12 ou 24 heures.',
     'A short tour of RiftWii.': 'Une courte visite de RiftWii.',
     'A white box behind channel banners.': 'Un cadre blanc derrière les bannières des chaînes.',
-    'After a restart': 'Après redémarrage',
     'Blinks the disc slot while a game loads.': "La fente du disque clignote pendant le chargement d'un jeu.",
     'Checks that the Wii is online.': 'Vérifie que la Wii est en ligne.',
     'Copies GameCube saves before each game starts.': 'Copie les sauvegardes GameCube avant chaque partie.',
@@ -7360,7 +6356,6 @@ FR.update({
     'Finds mod packs shared from a PC.': 'Trouve les packs de mods partagés depuis un PC.',
     'Fix worn sticks and triggers.': 'Corrigez les sticks et gâchettes usés.',
     'GameCube controllers through a USB adapter.': 'Manettes GameCube via un adaptateur USB.',
-    'Homebrew apps, checked by the RiftWii team.': "Applis homebrew vérifiées par l'équipe RiftWii.",
     'How games look on Home.': "L'apparence des jeux à l'Accueil.",
     "How loud the menu's clicks are.": 'Le volume des clics du menu.',
     "How round the Channels view's tiles are.": "L'arrondi des tuiles de la vue Chaînes.",
@@ -7373,10 +6368,8 @@ FR.update({
     'Lets Wii Remotes rumble.': 'Permet aux Wiimotes de vibrer.',
     "Lists the Wii's own channels on Home too.": "Affiche aussi les chaînes de la Wii à l'Accueil.",
     'Lock games by age rating with a PIN.': 'Verrouillez les jeux par âge avec un code.',
-    'Looks for a newer RiftWii.': 'Cherche une version plus récente de RiftWii.',
     'Makes games use 4:3 or widescreen.': 'Fait passer les jeux en 4:3 ou en large.',
     'More folders to look for games in.': "D'autres dossiers où chercher des jeux.",
-    'Next game': 'Prochain jeu',
     'No d2x cIOS was found.': 'Aucun cIOS d2x trouvé.',
     'No settings match "{1}".': 'Aucun réglage ne correspond à « {1} ».',
     "Plays a game's banner music on its page.": "Joue la musique de la bannière d'un jeu sur sa page.",
@@ -7389,13 +6382,11 @@ FR.update({
     'See what your USB controllers are pressing.': 'Voyez ce que pressent vos manettes USB.',
     "Sends RiftWii's log to a USB Gecko.": 'Envoie le journal de RiftWii à un USB Gecko.',
     'Sends a report to help fix a problem.': 'Envoie un rapport pour aider à corriger un problème.',
-    'Settings for experienced players.': 'Réglages pour joueurs avertis.',
     'Show advanced settings': 'Afficher les réglages avancés',
     'Shows the disc drive on Home.': "Affiche le lecteur de disque à l'Accueil.",
     'Shows the edges of the next and previous pages.': 'Affiche les bords des pages précédente et suivante.',
     "Shows the game's disc on its page.": 'Affiche le disque du jeu sur sa page.',
     'Shows the games you hid from Home.': "Affiche les jeux masqués de l'Accueil.",
-    "Shows the settings most players never need: system software (cIOS), the copy of the Wii's memory, debugging and network packs. Settings' search always finds them.": 'Affiche les réglages dont peu de joueurs ont besoin : logiciel système (cIOS), la copie de la mémoire de la Wii, le débogage et les packs réseau. La recherche des Réglages les trouve toujours.',
     'Shows your RiiTag.': 'Affiche votre RiiTag.',
     'Shrinks the menu if your TV cuts off its edges.': 'Réduit le menu si votre télé en coupe les bords.',
     'Smaller tiles with more room between them.': 'Des tuiles plus petites, plus espacées.',
@@ -7437,99 +6428,74 @@ FR.update({
 
 # The game's own Settings page, made like Settings' pages.
 T.update({
-    'The TV signal this game uses.': ('La señal de TV que usa este juego.', 'このゲームが使うテレビ信号です。', 'O sinal de TV que este jogo usa.', 'Il segnale TV usato da questo gioco.'),
-    'A picture for a game from another region.': ('Imagen para un juego de otra región.', 'ほかの地域のゲームの画面を映します。', 'Imagem para um jogo de outra região.', "Immagine per un gioco di un'altra regione."),
-    'Makes this game use 4:3 or widescreen.': ('Hace que este juego use 4:3 o pantalla panorámica.', 'このゲームを4:3かワイドにします。', 'Faz este jogo usar 4:3 ou tela panorâmica.', 'Fa usare a questo gioco il 4:3 o il panoramico.'),
-    'Lets the Wii Remotes rumble in this game.': ('Deja vibrar los mandos de Wii en este juego.', 'このゲームでWiiリモコンを振動させます。', 'Deixa os Wii Remotes vibrarem neste jogo.', 'Fa vibrare i telecomandi Wii in questo gioco.'),
-    "Sound from the Wii Remotes' speakers.": ('Sonido de los altavoces de los mandos de Wii.', 'Wiiリモコンのスピーカーの音です。', 'Som dos alto-falantes dos Wii Remotes.', 'Suono dagli altoparlanti dei telecomandi Wii.'),
-    'GameCube controllers as a Wii controller in this game.': ('Los mandos de GameCube como un mando de Wii en este juego.', 'このゲームでゲームキューブコントローラーをWiiのコントローラーとして使います。', 'Os controles de GameCube como um controle de Wii neste jogo.', 'I controller GameCube come un controller Wii in questo gioco.'),
-    'Country names for a game from another region.': ('Nombres de países para un juego de otra región.', 'ほかの地域のゲームの国名です。', 'Nomes de países para um jogo de outra região.', "Nomi dei paesi per un gioco di un'altra regione."),
-    'The language this game is told to use.': ('El idioma que se indica a este juego.', 'このゲームに伝える言語です。', 'O idioma informado a este jogo.', 'La lingua comunicata a questo gioco.'),
-    'The system software this game runs under.': ('El software de sistema con el que funciona este juego.', 'このゲームを動かすシステムソフトです。', 'O software de sistema em que este jogo roda.', 'Il software di sistema con cui gira questo gioco.'),
-    "Which copy of the Wii's memory starts it.": ('Qué copia de la memoria de la Wii lo inicia.', 'どのWii本体メモリーから起動するかです。', 'Qual cópia da memória do Wii o inicia.', 'Quale copia della memoria della Wii lo avvia.'),
-    "Downloads this game's box art now.": ('Descarga ahora la carátula de este juego.', 'このゲームのパッケージ画像を今ダウンロードします。', 'Baixa agora a capa deste jogo.', 'Scarica ora la copertina di questo gioco.'),
-    'Some games have a second GameTDB cover.': ('Algunos juegos tienen una segunda carátula en GameTDB.', 'GameTDBに2つ目のパッケージがあるゲームもあります。', 'Alguns jogos têm uma segunda capa no GameTDB.', 'Alcuni giochi hanno una seconda copertina su GameTDB.'),
-    "Pick any of GameTDB's covers.": ('Elige cualquier carátula de GameTDB.', 'GameTDBのパッケージから選べます。', 'Escolha qualquer capa do GameTDB.', 'Scegli una delle copertine di GameTDB.'),
-    "Where this tile's cover and About page come from.": ('De dónde salen la carátula y la página Acerca de este icono.', 'このタイルのパッケージと情報ページの元です。', 'De onde vêm a capa e a página Sobre deste bloco.', 'Da dove vengono copertina e pagina Info di questo riquadro.'),
-    "How fast the game's disc is read.": ('Lo rápido que se lee el disco del juego.', 'ゲームのディスクを読む速さです。', 'A velocidade de leitura do disco do jogo.', 'Quanto velocemente si legge il disco del gioco.'),
-    'Which memory card this game uses.': ('Qué tarjeta de memoria usa este juego.', 'このゲームが使うメモリーカードです。', 'Qual cartão de memória este jogo usa.', 'Quale scheda di memoria usa questo gioco.'),
-    "480p, 240p or the game's own picture.": ('480p, 240p o la imagen propia del juego.', '480p、240p、またはゲーム本来の画面です。', '480p, 240p ou a imagem própria do jogo.', "480p, 240p o l'immagine originale del gioco."),
-    'Fills a widescreen TV with the game world.': ('Llena una TV panorámica con el mundo del juego.', 'ワイドテレビいっぱいにゲームの世界を映します。', 'Preenche uma TV widescreen com o mundo do jogo.', 'Riempie una TV panoramica con il mondo del gioco.'),
-    '60 Hz plays smoother on a TV that takes it.': ('60 Hz va más fluido en una TV que lo admite.', '対応テレビなら60 Hzでなめらかに動きます。', '60 Hz fica mais suave numa TV compatível.', 'A 60 Hz è più fluido su una TV che lo supporta.'),
-    'Makes a quiet game louder.': ('Sube el volumen de un juego bajo.', '音の小さいゲームを大きくします。', 'Aumenta o volume de um jogo baixo.', 'Alza il volume di un gioco troppo basso.'),
-    'The language this game plays in.': ('El idioma en que se juega este juego.', 'このゲームを遊ぶ言語です。', 'O idioma em que este jogo é jogado.', 'La lingua in cui si gioca questo gioco.'),
-    "Which buttons act as the GameCube controller's.": ('Qué botones hacen de mando de GameCube.', 'ゲームキューブコントローラーの代わりになるボタンです。', 'Quais botões fazem as vezes do controle de GameCube.', 'Quali tasti fanno da controller GameCube.'),
-    "What RiftWii's extras take from the game.": ('Lo que los extras de RiftWii le quitan al juego.', 'RiftWiiの追加機能がゲームから使う分です。', 'O que os extras do RiftWii tiram do jogo.', 'Quanto gli extra di RiftWii tolgono al gioco.'),
-    "Puts this game's options back to Settings.": ('Devuelve las opciones de este juego a las de Ajustes.', 'このゲームのオプションを設定の内容に戻します。', 'Volta as opções deste jogo às das Configurações.', 'Riporta le opzioni di questo gioco a quelle delle Impostazioni.'),
-    'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': ('Muestra las opciones que casi nadie necesita: el cIOS, los arreglos de región y la velocidad de carga. Las que cambiaste siempre se muestran.', 'ほとんどの人が使わないオプションを表示します: cIOS、地域の修正、読み込み速度。変更したものは常に表示されます。', 'Mostra as opções que quase ninguém precisa: o cIOS, as correções de região e a velocidade de carregamento. As que você mudou aparecem sempre.', 'Mostra le opzioni che quasi nessuno usa: il cIOS, le correzioni di regione e la velocità di caricamento. Quelle che hai cambiato si vedono sempre.'),
 })
 KO.update({
-    'The TV signal this game uses.': '이 게임이 사용하는 TV 신호입니다.',
-    'A picture for a game from another region.': '다른 지역 게임의 화면을 표시합니다.',
-    'Makes this game use 4:3 or widescreen.': '이 게임을 4:3 또는 와이드로 표시합니다.',
-    'Lets the Wii Remotes rumble in this game.': '이 게임에서 Wii 리모컨 진동을 켭니다.',
-    "Sound from the Wii Remotes' speakers.": 'Wii 리모컨 스피커의 소리입니다.',
-    'GameCube controllers as a Wii controller in this game.': '이 게임에서 게임큐브 컨트롤러를 Wii 컨트롤러로 씁니다.',
-    'Country names for a game from another region.': '다른 지역 게임의 국가 이름입니다.',
-    'The language this game is told to use.': '이 게임에 알려 주는 언어입니다.',
-    'The system software this game runs under.': '이 게임이 실행되는 시스템 소프트웨어입니다.',
-    "Which copy of the Wii's memory starts it.": '어느 Wii 메모리 사본으로 시작할지입니다.',
-    "Downloads this game's box art now.": '이 게임의 표지를 지금 내려받습니다.',
-    'Some games have a second GameTDB cover.': '일부 게임은 GameTDB에 두 번째 표지가 있습니다.',
-    "Pick any of GameTDB's covers.": 'GameTDB의 표지 중에서 고릅니다.',
-    "Where this tile's cover and About page come from.": '이 타일의 표지와 정보 페이지를 가져오는 곳입니다.',
-    "How fast the game's disc is read.": '게임 디스크를 읽는 속도입니다.',
-    'Which memory card this game uses.': '이 게임이 사용하는 메모리 카드입니다.',
-    "480p, 240p or the game's own picture.": '480p, 240p 또는 게임 원래의 화면입니다.',
-    'Fills a widescreen TV with the game world.': '와이드 TV를 게임 세계로 가득 채웁니다.',
-    '60 Hz plays smoother on a TV that takes it.': '지원하는 TV에서는 60 Hz가 더 부드럽습니다.',
-    'Makes a quiet game louder.': '소리가 작은 게임을 크게 합니다.',
-    'The language this game plays in.': '이 게임을 플레이하는 언어입니다.',
-    "Which buttons act as the GameCube controller's.": '게임큐브 컨트롤러 대신 쓰는 버튼입니다.',
-    "What RiftWii's extras take from the game.": 'RiftWii의 추가 기능이 게임에서 쓰는 양입니다.',
-    "Puts this game's options back to Settings.": '이 게임의 옵션을 설정 값으로 되돌립니다.',
-    'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': '대부분 필요 없는 옵션을 표시합니다: cIOS, 지역 수정, 읽기 속도. 바꾼 옵션은 항상 표시됩니다.',
 })
 FR.update({
-    'The TV signal this game uses.': 'Le signal TV utilisé par ce jeu.',
-    'A picture for a game from another region.': "Une image pour un jeu d'une autre région.",
-    'Makes this game use 4:3 or widescreen.': 'Fait passer ce jeu en 4:3 ou en écran large.',
-    'Lets the Wii Remotes rumble in this game.': 'Fait vibrer les Wiimotes dans ce jeu.',
-    "Sound from the Wii Remotes' speakers.": 'Le son des haut-parleurs des Wiimotes.',
-    'GameCube controllers as a Wii controller in this game.': 'Les manettes GameCube comme une manette Wii dans ce jeu.',
-    'Country names for a game from another region.': "Les noms de pays pour un jeu d'une autre région.",
-    'The language this game is told to use.': 'La langue indiquée à ce jeu.',
-    'The system software this game runs under.': 'Le logiciel système sous lequel tourne ce jeu.',
-    "Which copy of the Wii's memory starts it.": 'La copie de la mémoire de la Wii qui le lance.',
-    "Downloads this game's box art now.": 'Télécharge la jaquette de ce jeu maintenant.',
-    'Some games have a second GameTDB cover.': 'Certains jeux ont une seconde jaquette sur GameTDB.',
-    "Pick any of GameTDB's covers.": 'Choisissez une des jaquettes de GameTDB.',
-    "Where this tile's cover and About page come from.": "D'où viennent la jaquette et la page À propos de cette tuile.",
-    "How fast the game's disc is read.": 'La vitesse de lecture du disque du jeu.',
-    'Which memory card this game uses.': 'La carte mémoire utilisée par ce jeu.',
-    "480p, 240p or the game's own picture.": "480p, 240p ou l'image d'origine du jeu.",
-    'Fills a widescreen TV with the game world.': 'Remplit une TV écran large avec le monde du jeu.',
-    '60 Hz plays smoother on a TV that takes it.': "60 Hz est plus fluide sur une TV qui l'accepte.",
-    'Makes a quiet game louder.': 'Rend un jeu trop discret plus fort.',
-    'The language this game plays in.': 'La langue dans laquelle se joue ce jeu.',
-    "Which buttons act as the GameCube controller's.": 'Les boutons qui servent de manette GameCube.',
-    "What RiftWii's extras take from the game.": 'Ce que les extras de RiftWii prennent au jeu.',
-    "Puts this game's options back to Settings.": 'Remet les options de ce jeu à celles des Réglages.',
-    'Shows the options most players never need: the cIOS, the region fixes and the loading speed. One you changed is always shown.': "Affiche les options dont presque personne n'a besoin : le cIOS, les corrections de région et la vitesse de chargement. Celles que vous avez changées restent affichées.",
 })
 
-# What's new in 2611-361.
+# What's new in 2612-173.
 T.update({
-    'GameCube controllers play Wii games': ('Los mandos de GameCube juegan a juegos de Wii', 'ゲームキューブコントローラでWiiのゲームを遊べる', 'Controles de GameCube jogam jogos de Wii', 'I controller GameCube giocano ai giochi Wii'),
-    'Options > Controllers act as': ('Opciones > Los mandos actúan como', 'オプション > コントローラーの役割', 'Opções > Os controles agem como', 'Opzioni > I controller fanno da'),
+    'Settings in sections': ('Ajustes por secciones', '設定をセクションごとに表示', 'Configurações em seções', 'Impostazioni divise in sezioni'),
+    'CTGP-R updates install from RiftWii': ('Las actualizaciones de CTGP-R se instalan desde RiftWii', 'CTGP-Rの更新をRiftWiiでインストール', 'As atualizações do CTGP-R são instaladas pelo RiftWii', 'Gli aggiornamenti di CTGP-R si installano da RiftWii'),
+    "Play time on each game's page": ('Tiempo de juego en la página de cada juego', '各ゲームのページにプレイ時間', 'Tempo de jogo na página de cada jogo', 'Tempo di gioco nella pagina di ogni gioco'),
+    'Faster game lists and RVZ games': ('Listas de juegos y juegos RVZ más rápidos', 'ゲーム一覧とRVZのゲームが速く', 'Listas de jogos e jogos RVZ mais rápidos', 'Elenchi dei giochi e giochi RVZ più veloci'),
+    'Download all 3D covers at once': ('Descarga todas las portadas 3D de una vez', '3Dパッケージをまとめてダウンロード', 'Baixe todas as capas 3D de uma vez', 'Scarica tutte le copertine 3D in una volta'),
+    'Sonic Adventure 2 Battle plays': ('Sonic Adventure 2 Battle ya se puede jugar', 'Sonic Adventure 2 Battleが遊べる', 'Sonic Adventure 2 Battle já funciona', 'Sonic Adventure 2 Battle ora funziona'),
 })
 KO.update({
-    'GameCube controllers play Wii games': '게임큐브 컨트롤러로 Wii 게임 플레이',
-    'Options > Controllers act as': '옵션 > 컨트롤러 역할',
+    'Settings in sections': '설정을 섹션별로 표시',
+    'CTGP-R updates install from RiftWii': 'CTGP-R 업데이트를 RiftWii에서 설치',
+    "Play time on each game's page": '게임마다 페이지에 플레이 시간 표시',
+    'Faster game lists and RVZ games': '더 빨라진 게임 목록과 RVZ 게임',
+    'Download all 3D covers at once': '3D 커버를 한 번에 다운로드',
+    'Sonic Adventure 2 Battle plays': 'Sonic Adventure 2 Battle 플레이 가능',
 })
 FR.update({
-    'GameCube controllers play Wii games': 'Les manettes GameCube jouent aux jeux Wii',
-    'Options > Controllers act as': 'Options > Les manettes jouent comme',
+    'Settings in sections': 'Les réglages par sections',
+    'CTGP-R updates install from RiftWii': "Les mises à jour de CTGP-R s'installent depuis RiftWii",
+    "Play time on each game's page": 'Le temps de jeu sur la page de chaque jeu',
+    'Faster game lists and RVZ games': 'Listes de jeux et jeux RVZ plus rapides',
+    'Download all 3D covers at once': "Toutes les jaquettes 3D d'un coup",
+    'Sonic Adventure 2 Battle plays': 'Sonic Adventure 2 Battle fonctionne',
+})
+
+T.update({
+    "RVZ note before a game starts": (
+        "Aviso de RVZ antes de empezar un juego",
+        "ゲーム開始前のRVZの注意",
+        "Aviso de RVZ antes de iniciar um jogo",
+        "Avviso RVZ prima di avviare un gioco"),
+    "Show again": ("Mostrar de nuevo", "再び表示する", "Mostrar de novo", "Mostra di nuovo"),
+    "Don't show again turned off the RVZ note before a game starts.": (
+        "No volver a mostrar desactivó el aviso de RVZ antes de empezar un juego.",
+        "「今後表示しない」で、ゲーム開始前のRVZの注意を非表示にしました。",
+        "Não mostrar de novo desativou o aviso de RVZ antes de iniciar um jogo.",
+        "Non mostrare più ha disattivato l'avviso RVZ prima dell'avvio di un gioco."),
+    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": (
+        "Desactivaste el aviso «RVZ es experimental» que aparece antes de empezar un juego RVZ. Mostrar de nuevo lo vuelve a activar. Los avisos de un juego concreto siguen activos.",
+        "RVZゲームの開始前に出る「RVZは実験的」の注意を非表示にしています。「再び表示する」で元に戻ります。特定のゲームに関する警告は表示されたままです。",
+        "Você desativou o aviso \"RVZ é experimental\" que aparece antes de iniciar um jogo RVZ. Mostrar de novo o traz de volta. Os avisos de um jogo específico continuam ativos.",
+        "Hai disattivato l'avviso \"RVZ è sperimentale\" che compare prima dell'avvio di un gioco RVZ. Mostra di nuovo lo riattiva. Gli avvisi su un gioco specifico restano attivi."),
+    "The RVZ note comes before RVZ games again.": (
+        "El aviso de RVZ vuelve a aparecer antes de los juegos RVZ.",
+        "RVZゲームの前にRVZの注意が再び表示されます。",
+        "O aviso de RVZ volta a aparecer antes dos jogos RVZ.",
+        "L'avviso RVZ torna a comparire prima dei giochi RVZ."),
+})
+MORE["ko"].update({
+    "RVZ note before a game starts": "게임 시작 전 RVZ 안내",
+    "Show again": "다시 표시",
+    "Don't show again turned off the RVZ note before a game starts.": "'다시 표시 안 함'으로 게임 시작 전 RVZ 안내를 껐습니다.",
+    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내를 껐습니다. '다시 표시'를 누르면 다시 나타납니다. 특정 게임에 대한 경고는 그대로 표시됩니다.",
+    "The RVZ note comes before RVZ games again.": "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다.",
+})
+MORE["fr"].update({
+    "RVZ note before a game starts": "Avis RVZ avant le début d'un jeu",
+    "Show again": "Réafficher",
+    "Don't show again turned off the RVZ note before a game starts.": "Ne plus afficher a désactivé l'avis RVZ avant le début d'un jeu.",
+    "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on.": "Vous avez désactivé l'avis « RVZ est expérimental » qui précède un jeu RVZ. Réafficher le rétablit. Les avertissements propres à un jeu restent actifs.",
+    "The RVZ note comes before RVZ games again.": "L'avis RVZ précède de nouveau les jeux RVZ.",
 })
 
 def escape(s):
@@ -7540,7 +6506,6 @@ T.update({
     "Channel background": ('Fondo de los canales', 'チャンネルの背景', 'Fundo dos canais', 'Sfondo dei canali'),
     "White": ('Blanco', '白', 'Branco', 'Bianco'),
     "Transparent": ('Transparente', '透明', 'Transparente', 'Trasparente'),
-    "White will add a box behind channel banners shown in the menu to prevent the banners from becoming transparent.": ('Blanco pone una caja detrás de los banners de los canales en el menú para que no se vuelvan transparentes.', '白は、メニューに表示するチャンネルのバナーの後ろに箱を置き、バナーが透けないようにします。', 'Branco põe uma caixa atrás dos banners dos canais no menu para que eles não fiquem transparentes.', 'Bianco mette una cornice dietro i banner dei canali nel menu, così non diventano trasparenti.'),
     "Show non-game channels": ('Mostrar canales que no son juegos', 'ゲーム以外のチャンネルを表示', 'Mostrar canais que não são jogos', 'Mostra i canali non di gioco'),
     "Nintendo's own channels are listed on Home now.": ('Los canales de Nintendo ya se listan en el inicio.', '任天堂のチャンネルをホームに表示するようにしました。', 'Os canais da Nintendo já aparecem no início.', 'I canali Nintendo ora sono nella home.'),
     "Only games are listed on Home now.": ('Ahora solo se listan juegos en el inicio.', 'ホームにはゲームだけを表示するようにしました。', 'Agora só jogos aparecem no início.', 'Ora nella home sono elencati solo i giochi.'),
@@ -7548,12 +6513,10 @@ T.update({
     "Boot": ('Iniciar', '起動', 'Iniciar', 'Avvia'),
     "Real NAND": ('NAND real', '実NAND', 'NAND real', 'NAND reale'),
     "Emulated NAND": ('NAND emulada', 'エミュレートNAND', 'NAND emulada', 'NAND emulata'),
-    "Automatic uses RiftWii's loader. On the Wii starts like the Wii Menu, without Game IOS, cheats or loader extras.": ("Automático usa el cargador de RiftWii. En la Wii inicia como el Menú de Wii, sin IOS del juego, trucos ni extras.", "自動はRiftWiiのローダーを使います。「Wii本体」はWiiメニューと同じように起動し、ゲームIOS、チート、追加機能は使いません。", "Automático usa o carregador do RiftWii. No Wii inicia como o Menu Wii, sem IOS do jogo, trapaças ou extras.", "Automatico usa il loader di RiftWii. Sulla Wii avvia come il Menu Wii, senza IOS del gioco, trucchi o extra."),
     "Game IOS": ('IOS del juego', 'ゲームのIOS', 'IOS do jogo', 'IOS del gioco'),
     "The IOS RiftWii starts the channel under.": ('El IOS con el que RiftWii inicia el canal.', 'RiftWiiがこのチャンネルを起動するIOSです。', 'O IOS com que o RiftWii inicia o canal.', "L'IOS con cui RiftWii avvia il canale."),
     "Emulated NAND (not here)": ('NAND emulada (no aquí)', 'エミュレートNAND (ここにはありません)', 'NAND emulada (não aqui)', 'NAND emulata (non qui)'),
     "Real NAND (not here)": ('NAND real (no aquí)', '実NAND (ここにはありません)', 'NAND real (não aqui)', 'NAND reale (non qui)'),
-    "Show all channels even if they aren't detected as a game.": ('Mostrar todos los canales aunque no se detecten como juego.', 'ゲームとして検出されないチャンネルもすべて表示します。', 'Mostrar todos os canais mesmo que não sejam detectados como jogo.', 'Mostra tutti i canali anche se non sono rilevati come gioco.'),
     "The Wii has no copy of this game that can start. Pick the emulated NAND, or install the game there.": ('La Wii no tiene ninguna copia de este juego que pueda iniciarse. Elige la NAND emulada o instala el juego ahí.', 'Wii本体には起動できるこのゲームのコピーがありません。エミュレートNANDを選ぶか、そこにゲームをインストールしてください。', 'O Wii não tem nenhuma cópia deste jogo que possa iniciar. Escolha a NAND emulada ou instale o jogo lá.', 'La Wii non ha una copia di questo gioco che possa avviarsi. Scegli la NAND emulata o installa il gioco lì.'),
     "Starts like the Wii Menu, with saves on the Wii. Game IOS, cheats and RiftWii loader extras do not apply.": ("Inicia como el Menú de Wii, con partidas en la Wii. No aplica IOS del juego, trucos ni extras del cargador.", "Wiiメニューと同じように起動し、セーブはWii本体に残ります。ゲームIOS、チート、RiftWiiの追加機能は使いません。", "Inicia como o Menu Wii, com saves no Wii. IOS do jogo, trapaças e extras do carregador não se aplicam.", "Avvia come il Menu Wii, con salvataggi sulla Wii. IOS del gioco, trucchi ed extra del loader non si applicano."),
     "The copy RiftWii lists starts, with its own save.": ('Se inicia la copia que RiftWii muestra, con su propia partida.', 'RiftWiiが表示するコピーが、独自のセーブとともに起動します。', 'Inicia a cópia que o RiftWii lista, com o próprio save.', 'Si avvia la copia che RiftWii elenca, con il suo salvataggio.'),
@@ -7565,7 +6528,6 @@ KO.update({
     "Channel background": "채널 배경",
     "White": "흰색",
     "Transparent": "투명",
-    "White will add a box behind channel banners shown in the menu to prevent the banners from becoming transparent.": "흰색은 메뉴에 표시되는 채널 배너 뒤에 상자를 놓아 배너가 투명해지지 않게 합니다.",
     "Show non-game channels": "게임이 아닌 채널 표시",
     "Nintendo's own channels are listed on Home now.": "닌텐도 채널이 이제 홈에 표시됩니다.",
     "Only games are listed on Home now.": "이제 홈에는 게임만 표시됩니다.",
@@ -7573,12 +6535,10 @@ KO.update({
     "Boot": "시작",
     "Real NAND": "실제 NAND",
     "Emulated NAND": "에뮬레이트 NAND",
-    "Automatic uses RiftWii's loader. On the Wii starts like the Wii Menu, without Game IOS, cheats or loader extras.": "자동은 RiftWii 로더를 사용합니다. Wii 본체는 게임 IOS, 치트, 로더 추가 기능 없이 Wii 메뉴처럼 시작합니다.",
     "Game IOS": "게임 IOS",
     "The IOS RiftWii starts the channel under.": "RiftWii가 채널을 시작하는 IOS입니다.",
     "Emulated NAND (not here)": "에뮬레이트 NAND (여기 없음)",
     "Real NAND (not here)": "실제 NAND (여기 없음)",
-    "Show all channels even if they aren't detected as a game.": "게임으로 감지되지 않은 채널도 모두 표시합니다.",
     "The Wii has no copy of this game that can start. Pick the emulated NAND, or install the game there.": "Wii 본체에는 시작할 수 있는 이 게임의 사본이 없습니다. 에뮬레이트 NAND를 선택하거나 거기에 게임을 설치하세요.",
     "Starts like the Wii Menu, with saves on the Wii. Game IOS, cheats and RiftWii loader extras do not apply.": "Wii 메뉴처럼 시작하며 저장은 Wii에 남습니다. 게임 IOS, 치트, RiftWii 로더 추가 기능은 적용되지 않습니다.",
     "The copy RiftWii lists starts, with its own save.": "RiftWii가 표시하는 사본이 자체 세이브와 함께 시작됩니다.",
@@ -7590,7 +6550,6 @@ FR.update({
     "Channel background": "Fond des chaînes",
     "White": "Blanc",
     "Transparent": "Transparent",
-    "White will add a box behind channel banners shown in the menu to prevent the banners from becoming transparent.": "Blanc place un cadre derrière les bannières des chaînes affichées dans le menu pour éviter qu'elles ne deviennent transparentes.",
     "Show non-game channels": "Afficher les chaînes non-jeu",
     "Nintendo's own channels are listed on Home now.": "Les chaînes Nintendo sont maintenant sur l'accueil.",
     "Only games are listed on Home now.": "Seuls les jeux sont désormais listés sur l'accueil.",
@@ -7598,12 +6557,10 @@ FR.update({
     "Boot": "Démarrer",
     "Real NAND": "NAND réelle",
     "Emulated NAND": "NAND émulée",
-    "Automatic uses RiftWii's loader. On the Wii starts like the Wii Menu, without Game IOS, cheats or loader extras.": "Automatique utilise le chargeur RiftWii. Sur la Wii démarre comme le Menu Wii, sans IOS du jeu, codes ni extras.",
     "Game IOS": "IOS du jeu",
     "The IOS RiftWii starts the channel under.": "L'IOS avec lequel RiftWii démarre la chaîne.",
     "Emulated NAND (not here)": "NAND émulée (pas ici)",
     "Real NAND (not here)": "NAND réelle (pas ici)",
-    "Show all channels even if they aren't detected as a game.": "Afficher toutes les chaînes même si elles ne sont pas reconnues comme un jeu.",
     "The Wii has no copy of this game that can start. Pick the emulated NAND, or install the game there.": "La Wii n'a aucune copie de ce jeu qui puisse démarrer. Choisissez la NAND émulée, ou installez-y le jeu.",
     "Starts like the Wii Menu, with saves on the Wii. Game IOS, cheats and RiftWii loader extras do not apply.": "Démarre comme le Menu Wii, avec sauvegardes sur la Wii. IOS du jeu, codes et extras du chargeur ne s'appliquent pas.",
     "The copy RiftWii lists starts, with its own save.": "La copie que RiftWii affiche démarre, avec sa propre sauvegarde.",
@@ -7735,22 +6692,16 @@ MORE["fr"].update({
 
 
 T.update({
-    "Network Test": ('Prueba de red', 'ネットワークテスト', 'Teste de rede', 'Test di rete'),
     "Testing the network...": ('Probando la red...', 'ネットワークをテストしています...', 'Testando a rede...', 'Test della rete in corso...'),
     "Offline": ('Sin conexión', 'オフライン', 'Offline', 'Offline'),
-    "Checks if network is online.": ('Comprueba si la red está en línea.', 'ネットワークがオンラインか確認します。', 'Verifica se a rede está online.', 'Controlla se la rete è online.'),
 })
 KO.update({
-    "Network Test": "네트워크 테스트",
     "Testing the network...": "네트워크를 테스트하는 중...",
     "Offline": "오프라인",
-    "Checks if network is online.": "네트워크가 온라인인지 확인합니다.",
 })
 FR.update({
-    "Network Test": "Test réseau",
     "Testing the network...": "Test du réseau...",
     "Offline": "Hors ligne",
-    "Checks if network is online.": "Vérifie si le réseau est en ligne.",
 })
 
 
@@ -7844,11 +6795,6 @@ T.update({
     "Choose saves": ("Elegir partidas", "セーブを選ぶ", "Escolher saves", "Scegli i salvataggi"),
     "Bring all": ("Traer todas", "すべて持ってくる", "Trazer todos", "Porta tutti"),
     "Bring your Nintendont saves": ("Traer tus partidas de Nintendont", "Nintendontのセーブを持ってくる", "Trazer seus saves do Nintendont", "Porta i salvataggi di Nintendont"),
-    "Copy saves from Nintendont's memory cards (in sd:/saves or usb:/saves) to RiftWii's. Nintendont's files are not changed.": (
-        "Copia las partidas de las tarjetas de memoria de Nintendont (en sd:/saves o usb:/saves) a las de RiftWii. Los archivos de Nintendont no se cambian.",
-        "Nintendontのメモリーカード(sd:/savesまたはusb:/saves)にあるセーブをRiftWiiのカードにコピーします。Nintendontのファイルは変更しません。",
-        "Copia os saves dos cartões de memória do Nintendont (em sd:/saves ou usb:/saves) para os do RiftWii. Os arquivos do Nintendont não são alterados.",
-        "Copia i salvataggi dalle Memory Card di Nintendont (in sd:/saves o usb:/saves) a quelle di RiftWii. I file di Nintendont non vengono modificati."),
     "No saves from Nintendont": ("Sin partidas de Nintendont", "Nintendontのセーブがありません", "Nenhum save do Nintendont", "Nessun salvataggio di Nintendont"),
     "RiftWii found no Nintendont memory cards in {1}. Nintendont keeps them in its saves folder when its memory card emulation is on.": (
         "RiftWii no ha encontrado tarjetas de memoria de Nintendont en {1}. Nintendont las guarda en su carpeta saves cuando la emulación de tarjeta de memoria está activada.",
@@ -7879,7 +6825,6 @@ KO.update({
     "Choose saves": "저장 데이터 선택",
     "Bring all": "모두 가져오기",
     "Bring your Nintendont saves": "Nintendont 저장 데이터 가져오기",
-    "Copy saves from Nintendont's memory cards (in sd:/saves or usb:/saves) to RiftWii's. Nintendont's files are not changed.": "Nintendont의 메모리 카드(sd:/saves 또는 usb:/saves)에 있는 저장 데이터를 RiftWii의 카드로 복사합니다. Nintendont의 파일은 바뀌지 않습니다.",
     "No saves from Nintendont": "Nintendont 저장 데이터 없음",
     "RiftWii found no Nintendont memory cards in {1}. Nintendont keeps them in its saves folder when its memory card emulation is on.": "RiftWii가 {1}에서 Nintendont 메모리 카드를 찾지 못했습니다. Nintendont는 메모리 카드 에뮬레이션이 켜져 있으면 saves 폴더에 카드를 보관합니다.",
     "The Nintendont memory cards RiftWii found hold no saves it can bring.": "찾은 Nintendont 메모리 카드에는 RiftWii가 가져올 수 있는 저장 데이터가 없습니다.",
@@ -7898,7 +6843,6 @@ FR.update({
     "Choose saves": "Choisir les sauvegardes",
     "Bring all": "Tout récupérer",
     "Bring your Nintendont saves": "Récupérer vos sauvegardes Nintendont",
-    "Copy saves from Nintendont's memory cards (in sd:/saves or usb:/saves) to RiftWii's. Nintendont's files are not changed.": "Copie les sauvegardes des cartes mémoire de Nintendont (dans sd:/saves ou usb:/saves) vers celles de RiftWii. Les fichiers de Nintendont ne sont pas modifiés.",
     "No saves from Nintendont": "Aucune sauvegarde Nintendont",
     "RiftWii found no Nintendont memory cards in {1}. Nintendont keeps them in its saves folder when its memory card emulation is on.": "RiftWii n'a trouvé aucune carte mémoire Nintendont dans {1}. Nintendont les garde dans son dossier saves quand l'émulation de carte mémoire est activée.",
     "The Nintendont memory cards RiftWii found hold no saves it can bring.": "Les cartes mémoire Nintendont trouvées ne contiennent aucune sauvegarde que RiftWii puisse récupérer.",
@@ -8001,16 +6945,6 @@ T.update({
         "riitag.t0g3pii.deのタグです (sd:/riftwii/settings.txtのriitag_idのDiscord ID)。riitag_keyも設定すると、最後に遊んだゲームが表示されます。",
         "Sua tag de riitag.t0g3pii.de, do ID do Discord riitag_id em sd:/riftwii/settings.txt. Ela mostra o último jogo que você jogou se riitag_key também estiver definido.",
         "La tua tag da riitag.t0g3pii.de, per l'ID Discord riitag_id in sd:/riftwii/settings.txt. Mostra l'ultimo gioco a cui hai giocato se è impostato anche riitag_key."),
-    "Shows your RiiTag. Put riitag_id = <your Discord ID> in sd:/riftwii/settings.txt first (Discord: Settings > Advanced > Developer Mode, then Copy User ID).": (
-        "Muestra tu RiiTag. Primero pon riitag_id = <tu ID de Discord> en sd:/riftwii/settings.txt (Discord: Ajustes > Avanzado > Modo desarrollador, luego Copiar ID de usuario).",
-        "RiiTagを表示します。先にsd:/riftwii/settings.txtにriitag_id = <DiscordのID> を書いてください (Discord: 設定 > 詳細設定 > 開発者モード、そしてユーザーIDをコピー)。",
-        "Mostra sua RiiTag. Primeiro coloque riitag_id = <seu ID do Discord> em sd:/riftwii/settings.txt (Discord: Configurações > Avançado > Modo de desenvolvedor, depois Copiar ID do usuário).",
-        "Mostra la tua RiiTag. Prima metti riitag_id = <il tuo ID Discord> in sd:/riftwii/settings.txt (Discord: Impostazioni > Avanzate > Modalità sviluppatore, poi Copia ID utente)."),
-    "Shows your RiiTag, downloaded from riitag.t0g3pii.de.": (
-        "Muestra tu RiiTag, descargada de riitag.t0g3pii.de.",
-        "riitag.t0g3pii.deからダウンロードしたRiiTagを表示します。",
-        "Mostra sua RiiTag, baixada de riitag.t0g3pii.de.",
-        "Mostra la tua RiiTag, scaricata da riitag.t0g3pii.de."),
 })
 KO.update({
     "My RiiTag": "내 RiiTag",
@@ -8021,9 +6955,6 @@ KO.update({
     "Your tag could not be downloaded: {1}. Press A to try again.": "태그를 다운로드하지 못했습니다: {1}. A를 눌러 다시 시도하세요.",
     "Your tag from riitag.t0g3pii.de, for the Discord ID riitag_id in sd:/riftwii/settings.txt. It shows the game you last played when riitag_key is set too.":
         "sd:/riftwii/settings.txt의 riitag_id(Discord ID)에 해당하는 riitag.t0g3pii.de의 태그입니다. riitag_key도 설정하면 마지막으로 플레이한 게임이 표시됩니다.",
-    "Shows your RiiTag. Put riitag_id = <your Discord ID> in sd:/riftwii/settings.txt first (Discord: Settings > Advanced > Developer Mode, then Copy User ID).":
-        "RiiTag를 표시합니다. 먼저 sd:/riftwii/settings.txt에 riitag_id = <Discord ID>를 넣으세요 (Discord: 설정 > 고급 > 개발자 모드, 그다음 사용자 ID 복사).",
-    "Shows your RiiTag, downloaded from riitag.t0g3pii.de.": "riitag.t0g3pii.de에서 다운로드한 RiiTag를 표시합니다.",
 })
 FR.update({
     "My RiiTag": "Ma RiiTag",
@@ -8034,18 +6965,10 @@ FR.update({
     "Your tag could not be downloaded: {1}. Press A to try again.": "Impossible de télécharger votre tag : {1}. Appuyez sur A pour réessayer.",
     "Your tag from riitag.t0g3pii.de, for the Discord ID riitag_id in sd:/riftwii/settings.txt. It shows the game you last played when riitag_key is set too.":
         "Votre tag de riitag.t0g3pii.de, pour l'ID Discord riitag_id de sd:/riftwii/settings.txt. Il affiche le dernier jeu joué si riitag_key est aussi défini.",
-    "Shows your RiiTag. Put riitag_id = <your Discord ID> in sd:/riftwii/settings.txt first (Discord: Settings > Advanced > Developer Mode, then Copy User ID).":
-        "Affiche votre RiiTag. Mettez d'abord riitag_id = <votre ID Discord> dans sd:/riftwii/settings.txt (Discord : Paramètres > Avancés > Mode développeur, puis Copier l'identifiant).",
-    "Shows your RiiTag, downloaded from riitag.t0g3pii.de.": "Affiche votre RiiTag, téléchargée depuis riitag.t0g3pii.de.",
 })
 
 T.update({
     # The game page: its box up close
-    "The game's box. Press A to see it up close, then Down for its back.": (
-        "La caja del juego. Pulsa A para verla de cerca y luego Abajo para ver su parte trasera.",
-        "ゲームのパッケージです。Aで大きく表示し、下で裏面を見られます。",
-        "A caixa do jogo. Aperte A para vê-la de perto e depois Baixo para ver o verso.",
-        "La confezione del gioco. Premi A per vederla da vicino, poi Giù per il retro."),
     "There is no box art for this game yet.": (
         "Aún no hay portada para este juego.",
         "このゲームのパッケージ画像はまだありません。",
@@ -8055,15 +6978,11 @@ T.update({
     "Front of the box": ("Parte delantera", "表面", "Frente da caixa", "Fronte della confezione"),
 })
 KO.update({
-    "The game's box. Press A to see it up close, then Down for its back.":
-        "게임 패키지입니다. A로 크게 보고, 아래로 뒷면을 볼 수 있습니다.",
     "There is no box art for this game yet.": "이 게임의 패키지 이미지가 아직 없습니다.",
     "Back of the box": "뒷면",
     "Front of the box": "앞면",
 })
 FR.update({
-    "The game's box. Press A to see it up close, then Down for its back.":
-        "La boîte du jeu. Appuyez sur A pour la voir de près, puis sur Bas pour son dos.",
     "There is no box art for this game yet.": "Pas encore de jaquette pour ce jeu.",
     "Back of the box": "Dos de la boîte",
     "Front of the box": "Face de la boîte",
@@ -8071,20 +6990,12 @@ FR.update({
 T.update({
     # The game page's disc, up close and spinning
     "Spin": ("Girar", "回す", "Girar", "Gira"),
-    "The game's disc. Press A to spin it.": (
-        "El disco del juego. Pulsa A para girarlo.",
-        "ゲームのディスクです。Aで回せます。",
-        "O disco do jogo. Aperte A para girá-lo.",
-        "Il disco del gioco. Premi A per farlo girare."),
 })
 KO.update({
     "Spin": "돌리기",
-    "The game's disc. Press A to spin it.": "게임 디스크입니다. A로 돌려 보세요.",
 })
 FR.update({
     "Spin": "Faire tourner",
-    "The game's disc. Press A to spin it.":
-        "Le disque du jeu. Appuyez sur A pour le faire tourner.",
 })
 
 T.update({
@@ -8092,21 +7003,6 @@ T.update({
     "Music file": ("Archivo de música", "音楽ファイル", "Arquivo de música", "File musicale"),
     "RiftWii's own": ("La de RiftWii", "RiftWiiのもの", "A do RiftWii", "Quella di RiftWii"),
     "{1} (shuffled)": ("{1} (aleatorio)", "{1} (シャッフル)", "{1} (aleatório)", "{1} (casuale)"),
-    "Your music is on the USB drive. It starts once RiftWii has read the drive.": (
-        "Tu música está en la unidad USB. Empezará cuando RiftWii haya leído la unidad.",
-        "音楽はUSBドライブにあります。RiftWiiがドライブを読み終えると始まります。",
-        "Sua música está na unidade USB. Ela começa quando o RiftWii terminar de ler a unidade.",
-        "La tua musica è sull'unità USB. Parte quando RiftWii ha finito di leggere l'unità."),
-    "Nothing in {1} could be played, so RiftWii's own music plays. Press A to pick something else.": (
-        "No se pudo reproducir nada de {1}, así que suena la música de RiftWii. Pulsa A para elegir otra cosa.",
-        "{1} の中に流せる曲がないため、RiftWiiの音楽を流します。Aでほかのものを選びます。",
-        "Nada em {1} pôde ser tocado, então toca a música do RiftWii. Aperte A para escolher outra coisa.",
-        "Niente in {1} si può riprodurre, quindi suona la musica di RiftWii. Premi A per scegliere altro."),
-    "Your own menu music: a song, a playlist or a whole folder shuffled, from the SD card or the USB drive. Press A to pick it.": (
-        "Tu propia música del menú: una canción, una lista o una carpeta entera en orden aleatorio, de la tarjeta SD o la unidad USB. Pulsa A para elegirla.",
-        "自分のメニュー音楽: SDカードかUSBドライブの曲、プレイリスト、またはフォルダ全体をシャッフルで。Aで選びます。",
-        "Sua própria música do menu: uma música, uma playlist ou uma pasta inteira em ordem aleatória, do cartão SD ou da unidade USB. Aperte A para escolher.",
-        "La tua musica del menu: un brano, una playlist o un'intera cartella in ordine casuale, dalla scheda SD o dall'unità USB. Premi A per sceglierla."),
     "Menu music is off. Turn it on first.": (
         "La música del menú está desactivada. Actívala primero.",
         "メニューの音楽がオフです。先にオンにしてください。",
@@ -8136,12 +7032,6 @@ KO.update({
     "Music file": "음악 파일",
     "RiftWii's own": "RiftWii 기본",
     "{1} (shuffled)": "{1} (셔플)",
-    "Your music is on the USB drive. It starts once RiftWii has read the drive.":
-        "음악이 USB 드라이브에 있습니다. RiftWii가 드라이브를 다 읽으면 재생됩니다.",
-    "Nothing in {1} could be played, so RiftWii's own music plays. Press A to pick something else.":
-        "{1}에서 재생할 수 있는 것이 없어 RiftWii 기본 음악을 재생합니다. A를 누르면 다른 것을 고릅니다.",
-    "Your own menu music: a song, a playlist or a whole folder shuffled, from the SD card or the USB drive. Press A to pick it.":
-        "나만의 메뉴 음악: SD 카드나 USB 드라이브의 곡, 재생 목록 또는 폴더 전체를 셔플로 재생합니다. A를 누르면 고릅니다.",
     "Menu music is off. Turn it on first.": "메뉴 음악이 꺼져 있습니다. 먼저 켜 주세요.",
     "RiftWii's own music": "RiftWii 기본 음악",
     "Up a folder": "상위 폴더",
@@ -8158,12 +7048,6 @@ FR.update({
     "Music file": "Fichier musical",
     "RiftWii's own": "Celle de RiftWii",
     "{1} (shuffled)": "{1} (aléatoire)",
-    "Your music is on the USB drive. It starts once RiftWii has read the drive.":
-        "Votre musique est sur le disque USB. Elle démarre une fois que RiftWii a lu le disque.",
-    "Nothing in {1} could be played, so RiftWii's own music plays. Press A to pick something else.":
-        "Rien dans {1} n'a pu être lu, la musique de RiftWii joue donc. Appuyez sur A pour choisir autre chose.",
-    "Your own menu music: a song, a playlist or a whole folder shuffled, from the SD card or the USB drive. Press A to pick it.":
-        "Votre propre musique de menu : un morceau, une playlist ou tout un dossier en aléatoire, depuis la carte SD ou le disque USB. Appuyez sur A pour la choisir.",
     "Menu music is off. Turn it on first.": "La musique du menu est désactivée. Activez-la d'abord.",
     "RiftWii's own music": "La musique de RiftWii",
     "Up a folder": "Dossier parent",
@@ -8221,26 +7105,16 @@ T.update({
         "SteamGridDBのカバー",
         "Capas do SteamGridDB",
         "Copertine SteamGridDB"),
-    "On (key found)": (
-        "Sí (clave encontrada)",
-        "オン（キーあり）",
-        "Ligado (chave encontrada)",
-        "Sì (chiave trovata)"),
-    "Off (key found)": (
-        "No (clave encontrada)",
-        "オフ（キーあり）",
-        "Desligado (chave encontrada)",
-        "No (chiave trovata)"),
+    "Key found": (
+        "Clave encontrada",
+        "キーあり",
+        "Chave encontrada",
+        "Chiave trovata"),
     "No API key": (
         "Sin clave API",
         "APIキーなし",
         "Sem chave de API",
         "Nessuna chiave API"),
-    "Downloads emulator covers from libretro. Off uses your own PNG covers only.": (
-        "Descarga carátulas de libretro. Desactivado usa solo tus carátulas PNG.",
-        "libretroからカバーをダウンロード。オフでは自分のPNGカバーのみ使います。",
-        "Baixa capas de emuladores do libretro. Desligado usa só suas capas PNG.",
-        "Scarica copertine da libretro. Se disattivato usa solo le tue copertine PNG."),
     "Getting covers: {1} left": (
         "Descargando carátulas: quedan {1}",
         "カバーを取得中：残り{1}",
@@ -8250,19 +7124,15 @@ T.update({
 KO.update({
     "Covers for emulator games": "에뮬레이터 게임 표지",
     "SteamGridDB covers": "SteamGridDB 표지",
-    "On (key found)": "켜기 (키 있음)",
-    "Off (key found)": "끄기 (키 있음)",
+    "Key found": "키 있음",
     "No API key": "API 키 없음",
-    "Downloads emulator covers from libretro. Off uses your own PNG covers only.": "libretro에서 표지를 받습니다. 끄면 직접 넣은 PNG 표지만 사용합니다.",
     "Getting covers: {1} left": "표지 받는 중: {1}개 남음",
 })
 FR.update({
     "Covers for emulator games": "Jaquettes des jeux émulés",
     "SteamGridDB covers": "Jaquettes SteamGridDB",
-    "On (key found)": "Oui (clé trouvée)",
-    "Off (key found)": "Non (clé trouvée)",
+    "Key found": "Clé trouvée",
     "No API key": "Aucune clé API",
-    "Downloads emulator covers from libretro. Off uses your own PNG covers only.": "Télécharge les jaquettes depuis libretro. Désactivé : utilise uniquement vos images PNG.",
     "Getting covers: {1} left": "Téléchargement des jaquettes : {1} restantes",
 })
 
@@ -8316,16 +7186,6 @@ T.update({
         "USB: {1}個のパーティションを開けませんでした。ドライブを確認してください。",
         "USB: não foi possível abrir {1} partições. Veja Unidades.",
         "USB: impossibile aprire {1} partizioni. Vedi Unità."),
-    "USB scan details": (
-        "Detalles de búsqueda USB",
-        "USBの読み込み結果",
-        "Detalhes da busca USB",
-        "Dettagli ricerca USB"),
-    "Some partitions of the USB drive could not be opened. Games on the other partitions are still shown. Opens the list, with each partition's problem and what to do.": (
-        "No se pudieron abrir algunas particiones de la unidad USB. Los juegos de las demás particiones se siguen mostrando. Abre la lista con el problema de cada partición y qué hacer.",
-        "USBドライブの一部のパーティションを開けませんでした。ほかのパーティションのゲームは表示されています。各パーティションの問題と、どうすればよいかの一覧を開きます。",
-        "Algumas partições da unidade USB não puderam ser abertas. Os jogos das outras partições continuam aparecendo. Abre a lista com o problema de cada partição e o que fazer.",
-        "Alcune partizioni dell'unità USB non si sono potute aprire. I giochi delle altre partizioni sono ancora mostrati. Apre l'elenco con il problema di ogni partizione e cosa fare."),
     "{1} MiB": (
         "{1} MiB",
         "{1} MiB",
@@ -8370,8 +7230,6 @@ KO.update({
     "and {1} more": "그 외 {1}개",
     "Missing for {1}:": "{1}에 없는 항목:",
     "USB: {1} partition(s) could not be opened. See Drives.": "USB: 파티션 {1}개를 열지 못했습니다. 드라이브를 확인하세요.",
-    "USB scan details": "USB 검색 정보",
-    "Some partitions of the USB drive could not be opened. Games on the other partitions are still shown. Opens the list, with each partition's problem and what to do.": "USB 드라이브의 일부 파티션을 열지 못했습니다. 다른 파티션의 게임은 계속 표시됩니다. 파티션마다 문제와 해결 방법이 담긴 목록을 엽니다.",
     "{1} MiB": "{1} MiB",
     "Check this partition on a computer, then choose Look for games again. Other partitions' games are kept.": "컴퓨터에서 이 파티션을 확인한 뒤 게임 다시 찾기를 선택하세요. 다른 파티션의 게임은 유지됩니다.",
     "USB partition {1} could not be opened": "USB 파티션 {1}을 열지 못했습니다",
@@ -8388,8 +7246,6 @@ FR.update({
     "and {1} more": "et {1} de plus",
     "Missing for {1}:": "Manquant pour {1} :",
     "USB: {1} partition(s) could not be opened. See Drives.": "USB : {1} partition(s) non ouverte(s). Voir Supports.",
-    "USB scan details": "Détails de recherche USB",
-    "Some partitions of the USB drive could not be opened. Games on the other partitions are still shown. Opens the list, with each partition's problem and what to do.": "Certaines partitions du disque USB n'ont pas pu être ouvertes. Les jeux des autres partitions restent affichés. Ouvre la liste, avec le problème de chaque partition et la marche à suivre.",
     "{1} MiB": "{1} Mio",
     "Check this partition on a computer, then choose Look for games again. Other partitions' games are kept.": "Vérifiez cette partition sur un ordinateur, puis choisissez Rechercher les jeux à nouveau. Les jeux des autres partitions restent disponibles.",
     "USB partition {1} could not be opened": "La partition USB {1} n'a pas pu être ouverte",
@@ -8672,21 +7528,6 @@ T.update({
         "このゲームは設定に合わせる",
         "Usar opções padrão para este jogo",
         "Usa le opzioni predefinite per questo gioco"),
-    "Use default options for this game?": (
-        "¿Usar lo de Ajustes en este juego?",
-        "このゲームは設定に合わせる？",
-        "Usar opções padrão para este jogo?",
-        "Usa le opzioni predefinite per questo gioco?"),
-    "This game's picture, language, controller and launch choices go back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay as they are.": (
-        "La imagen, el idioma, los mandos y el inicio de este juego vuelven a lo de Ajustes. Las partidas, la tarjeta de memoria de GameCube elegida, el lugar de guardado (NAND), los trucos, los mods y la estrella de favorito se quedan como están.",
-        "このゲームの画面・言語・コントローラー・起動の選び方は設定に戻る。セーブ・ゲームキューブのメモリーカード設定・セーブの場所（NAND）・チート・MOD・お気に入りはそのまま。",
-        "A imagem, o idioma, o controle e o início deste jogo voltam para Ajustes. Saves, a escolha do cartão de memória do GameCube, o local de salvamento (NAND), trapaças, mods e a estrela de favorito ficam como estão.",
-        "Immagine, lingua, controller e avvio di questo gioco tornano alle Impostazioni. Salvataggi, scelta della scheda di memoria GameCube, posizione dei salvataggi (NAND), trucchi, mod e stella dei preferiti restano invariati."),
-    "Puts this game's picture, language, controller and launch choices back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay.": (
-        "Vuelve a poner la imagen, el idioma, los mandos y el inicio de este juego como en Ajustes. Las partidas, la tarjeta de memoria de GameCube elegida, el lugar de guardado (NAND), los trucos, los mods y la estrella de favorito se quedan.",
-        "このゲームの画面・言語・コントローラー・起動の選び方を設定に戻す。セーブ・ゲームキューブのメモリーカード設定・セーブの場所（NAND）・チート・MOD・お気に入りはそのまま。",
-        "Volta imagem, idioma, controle e início deste jogo para Ajustes. Saves, a escolha do cartão de memória do GameCube, o local de salvamento (NAND), trapaças, mods e estrela de favorito ficam.",
-        "Riporta immagine, lingua, controller e avvio di questo gioco alle Impostazioni. Salvataggi, scelta della scheda di memoria GameCube, posizione dei salvataggi (NAND), trucchi, mod e stella dei preferiti restano."),
     "Needed: {1}": (
         "Necesarios: {1}",
         "必要: {1}",
@@ -8718,9 +7559,6 @@ KO.update({
     "Changing this never moves or deletes saves already made.": "이것을 바꿔도 이미 만든 저장은 옮겨지거나 지워지지 않습니다.",
     "In use": "사용 중",
     "Use default options for this game": "이 게임 기본 설정 사용",
-    "Use default options for this game?": "이 게임 기본 설정을 사용할까요?",
-    "This game's picture, language, controller and launch choices go back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay as they are.": "이 게임의 그림, 언어, 컨트롤러, 실행 선택을 설정값으로 되돌립니다. 저장, GameCube 메모리 카드 선택, 저장 위치(NAND), 치트, 모드, 즐겨찾기 별은 그대로 둡니다.",
-    "Puts this game's picture, language, controller and launch choices back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay.": "그림, 언어, 컨트롤러, 실행 선택을 설정값으로 되돌립니다. 저장, GameCube 메모리 카드 선택, 저장 위치(NAND), 치트, 모드, 즐겨찾기 별은 그대로 둡니다.",
     "Needed: {1}": "필요: {1}",
     "Also works with: {1}": "같이 사용 가능: {1}",
     "Up and Down scroll": "위 아래로 넘기기",
@@ -8732,9 +7570,6 @@ FR.update({
     "Changing this never moves or deletes saves already made.": "Changer ceci ne déplace ni ne supprime jamais les sauvegardes déjà faites.",
     "In use": "Utilisé",
     "Use default options for this game": "Utiliser les réglages par défaut pour ce jeu",
-    "Use default options for this game?": "Utiliser les réglages par défaut pour ce jeu ?",
-    "This game's picture, language, controller and launch choices go back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay as they are.": "L’image, la langue, la manette et le lancement de ce jeu reviennent aux Réglages. Les sauvegardes, le choix de la carte mémoire GameCube, l’emplacement des sauvegardes (NAND), les astuces, les mods et l’étoile favorite restent comme ils sont.",
-    "Puts this game's picture, language, controller and launch choices back to Settings. Saves, the GameCube memory card choice, the save location (NAND), cheats, mods and the favourite star stay.": "Remet l’image, la langue, la manette et le lancement de ce jeu sur Réglages. Les sauvegardes, le choix de la carte mémoire GameCube, l’emplacement des sauvegardes (NAND), les astuces, les mods et l’étoile favorite restent.",
     "Needed: {1}": "Nécessaire : {1}",
     "Also works with: {1}": "Fonctionne aussi avec : {1}",
     "Up and Down scroll": "Haut et Bas font défiler le texte",
@@ -8909,21 +7744,11 @@ T.update({
         "GameTDBのWiiゲームのデータベースから取得します。設定 > オンライン > ダウンロードをオンにしてください。",
         "Vêm da base de dados de jogos de Wii do GameTDB. Ative Configurações > Online > Downloads para obtê-la.",
         "Provengono dal database dei giochi Wii di GameTDB. Attiva Impostazioni > Online > Download per ottenerlo."),
-    "Allows downloads of game names, covers, cheats, game details, themes and updates. Files already on the card still work when this is off.": (
-        "Permite descargar nombres, carátulas, trucos, detalles de juegos, temas y actualizaciones. Los archivos que ya están en la tarjeta siguen funcionando si se desactiva.",
-        "ゲーム名、カバー、チート、ゲームの詳細、テーマ、アップデートをダウンロードできます。オフでもカードにあるファイルは使えます。",
-        "Permite baixar nomes, capas, trapaças, detalhes de jogos, temas e atualizações. Os arquivos já no cartão continuam funcionando quando está desligado.",
-        "Consente di scaricare nomi, copertine, trucchi, dettagli dei giochi, temi e aggiornamenti. I file già sulla scheda funzionano anche se disattivato."),
     "No emulators found. Put an emulator with its RiftWii add-on file in its app folder, or add WiiFlow plugin files. Then use Settings > Drives > Look for games again. See Emulators in the guide on GitHub.": (
         "No se encontraron emuladores. Pon un emulador con su archivo de complemento de RiftWii en su carpeta de aplicación, o añade archivos de plugins de WiiFlow. Luego usa Ajustes > Unidades > Buscar juegos de nuevo. Consulta Emuladores en la guía de GitHub.",
         "エミュレータがありません。アプリのフォルダにエミュレータとRiftWiiのアドオンファイルを置くか、WiiFlowのプラグインファイルを追加してください。その後、設定 > ドライブ > ゲームをもう一度探すを選びます。GitHubのガイドのエミュレータの説明も見てください。",
         "Nenhum emulador encontrado. Coloque um emulador com seu arquivo de complemento do RiftWii na pasta do aplicativo, ou adicione arquivos de plugins do WiiFlow. Depois use Configurações > Unidades > Procurar jogos de novo. Veja Emuladores no guia do GitHub.",
         "Nessun emulatore trovato. Metti un emulatore con il suo file aggiuntivo RiftWii nella cartella dell'app, oppure aggiungi i file dei plugin WiiFlow. Poi usa Impostazioni > Unità > Cerca di nuovo i giochi. Vedi Emulatori nella guida su GitHub."),
-    "Changes the defaults for installed emulators. Find their games on Home > Show > Emulators.": (
-        "Cambia las opciones predeterminadas de los emuladores instalados. Sus juegos están en Inicio > Ver > Emuladores.",
-        "インストール済みのエミュレータの標準設定を変えます。ゲームはホーム > 表示 > エミュレータにあります。",
-        "Muda os padrões dos emuladores instalados. Seus jogos ficam em Início > Ver > Emuladores.",
-        "Cambia le opzioni predefinite degli emulatori installati. I loro giochi sono in Home > Mostra > Emulatori."),
     "Left to the mod": (
         "Lo decide el mod",
         "MODに任せる",
@@ -8969,21 +7794,11 @@ T.update({
         "ゲームがまだありません。ゲーム（WBFS、ISO、RVZ）をSDカードかUSBドライブの一番上のwbfsかgamesフォルダに置き、設定 > ドライブ > ゲームをもう一度探すを選びます。",
         "Nenhum jogo encontrado ainda. Ponha os jogos (WBFS, ISO ou RVZ) numa pasta wbfs ou games na raiz do cartão SD ou do USB e use Configurações > Unidades > Procurar jogos de novo.",
         "Nessun gioco trovato. Metti i giochi (WBFS, ISO o RVZ) in una cartella wbfs o games nella radice della scheda SD o USB, poi usa Impostazioni > Unità > Cerca di nuovo i giochi."),
-    "Looks for a PC running a RiiFS server when the games are read. Use Settings > Drives > Look for games again to look now.": (
-        "Busca un PC con un servidor RiiFS al leer los juegos. Para buscar ahora, usa Ajustes > Unidades > Buscar juegos de nuevo.",
-        "ゲームを読むときにRiiFSサーバーを動かしているPCを探します。今探すには設定 > ドライブ > ゲームをもう一度探すを選びます。",
-        "Procura um PC com servidor RiiFS ao ler os jogos. Para procurar agora, use Configurações > Unidades > Procurar jogos de novo.",
-        "Cerca un PC con un server RiiFS quando legge i giochi. Per cercare ora, usa Impostazioni > Unità > Cerca di nuovo i giochi."),
     "Settings has the video, language, online and update options. For more help, see the guide on RiftWii's GitHub page or join the Discord. Settings > Help > Tutorial shows this tour again.": (
         "En los ajustes están las opciones de vídeo, idioma, juego en línea y actualizaciones. Para más ayuda, mira la guía en la página de GitHub de RiftWii o únete al Discord. Ajustes > Ayuda > Tutorial muestra este recorrido otra vez.",
         "設定には、映像、言語、オンライン、アップデートの設定があります。くわしくはRiftWiiのGitHubページのガイドか、Discordを見てください。設定 > ヘルプ > チュートリアル でこのガイドをもう一度見られます。",
         "As configurações têm as opções de vídeo, idioma, jogo online e atualizações. Para mais ajuda, veja o guia na página do RiftWii no GitHub ou entre no Discord. Configurações > Ajuda > Tutorial mostra este tour de novo.",
         "Nelle impostazioni ci sono le opzioni di video, lingua, gioco online e aggiornamenti. Per altro aiuto, leggi la guida sulla pagina GitHub di RiftWii o entra nel Discord. Impostazioni > Aiuto > Tutorial mostra di nuovo questa guida."),
-    "RiftWii {1} is out. Settings > Online > Check for a new version installs it.": (
-        "Ya salió RiftWii {1}. Ajustes > En línea > Buscar una versión nueva la instala.",
-        "RiftWii {1}が出ています。設定 > オンライン > 新しいバージョンを確認 でインストールできます。",
-        "Saiu a RiftWii {1}. Configurações > Online > Procurar uma versão nova a instala.",
-        "È uscita RiftWii {1}. Impostazioni > Online > Cerca una nuova versione la installa."),
     "You can bring it back any time in Settings > Home > Disc Channel.": (
         "Puedes volver a mostrarlo cuando quieras en Ajustes > Inicio > Canal Disco.",
         "設定 > ホーム > ディスクドライブチャンネル でいつでも戻せます。",
@@ -9017,9 +7832,7 @@ KO.update({
     "Copy the mod pack to the top of the SD card or USB drive as it came. Its XML goes in riivolution; keep the other folders where the pack puts them. Pick a game, open Mods, switch a pack on and choose its options. Press B to go back to the game's page, where Play (or +) plays the game with them.": "모드 팩을 받은 그대로 SD 카드나 USB 드라이브의 최상위에 복사하세요. XML은 riivolution에 넣고 다른 폴더는 팩의 배치를 유지하세요. 게임을 고르고 MOD를 열어 팩을 켠 뒤 옵션을 고르세요. B로 게임 페이지로 돌아가 플레이(또는 +)를 누르면 선택한 모드와 함께 게임을 시작합니다.",
     "Downloads are off. Turn on Settings > Online > Downloads first.": "다운로드가 꺼져 있습니다. 먼저 설정 > 온라인 > 다운로드를 켜세요.",
     "They come from GameTDB's database of Wii games. Turn on Settings > Online > Downloads to get it.": "GameTDB의 Wii 게임 데이터베이스에서 가져옵니다. 설정 > 온라인 > 다운로드를 켜세요.",
-    "Allows downloads of game names, covers, cheats, game details, themes and updates. Files already on the card still work when this is off.": "게임 이름, 표지, 치트, 게임 정보, 테마 및 업데이트를 받을 수 있습니다. 꺼도 카드에 있는 파일은 계속 사용할 수 있습니다.",
     "No emulators found. Put an emulator with its RiftWii add-on file in its app folder, or add WiiFlow plugin files. Then use Settings > Drives > Look for games again. See Emulators in the guide on GitHub.": "에뮬레이터가 없습니다. 앱 폴더에 에뮬레이터와 RiftWii 추가 기능 파일을 넣거나 WiiFlow 플러그인 파일을 추가하세요. 그런 다음 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요. GitHub 가이드의 에뮬레이터 항목을 참고하세요.",
-    "Changes the defaults for installed emulators. Find their games on Home > Show > Emulators.": "설치된 에뮬레이터의 기본 설정을 바꿉니다. 게임은 홈 > 표시 > 에뮬레이터에서 찾을 수 있습니다.",
     "Left to the mod": "모드에 맡김",
     "Off: no server chosen": "꺼짐: 서버 선택 안 됨",
     "Through {1}": "{1} 이용",
@@ -9029,9 +7842,7 @@ KO.update({
     "Keep the game's own picture width.": "게임의 원래 화면 너비를 유지합니다.",
     "No games found yet. The SD card is not searched (Settings > Drives > Games on the SD card). Put your games (WBFS, ISO or RVZ) in wbfs or games on the USB drive, then use Settings > Drives > Look for games again.": "아직 게임이 없습니다. SD 카드는 검색하지 않습니다(설정 > 드라이브 > SD 카드의 게임). USB의 wbfs 또는 games에 게임(WBFS, ISO, RVZ)을 넣고 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
     "No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again.": "아직 게임이 없습니다. SD 카드나 USB의 최상위 wbfs 또는 games 폴더에 게임(WBFS, ISO, RVZ)을 넣고 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
-    "Looks for a PC running a RiiFS server when the games are read. Use Settings > Drives > Look for games again to look now.": "게임을 읽을 때 RiiFS 서버를 실행하는 PC를 찾습니다. 지금 찾으려면 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
     "Settings has the video, language, online and update options. For more help, see the guide on RiftWii's GitHub page or join the Discord. Settings > Help > Tutorial shows this tour again.": "설정 메뉴에는 비디오, 언어, 온라인, 업데이트 관련 옵션이 있습니다. 더 자세한 내용은 RiftWii GitHub 페이지의 가이드를 참조하거나 Discord에 참여해 확인하세요. '설정 > 도움말 > 자습서'를 선택하면 이 안내를 다시 볼 수 있습니다.",
-    "RiftWii {1} is out. Settings > Online > Check for a new version installs it.": "RiftWii {1}이(가) 출시되었습니다. 설정 > 온라인 > 새 버전 확인을 통해 설치할 수 있습니다.",
     "You can bring it back any time in Settings > Home > Disc Channel.": "언제든지 설정 > 홈 > 디스크 채널에서 다시 표시할 수 있습니다.",
     "Home is in your own order now. Settings > Home > Home order puts it back A to Z.": "이제 홈이 내 순서로 정렬됩니다. '설정 > 홈 > 홈 정렬 순서'에서 가나다순으로 되돌릴 수 있습니다.",
     "{1} is installed. Pick it in Settings > Menu > Theme to use it. Press A to delete it.": "{1}이(가) 설치되어 있습니다. 사용하려면 설정 > 메뉴 > 테마에서 고르세요. A를 누르면 삭제합니다.",
@@ -9045,9 +7856,7 @@ FR.update({
     "Copy the mod pack to the top of the SD card or USB drive as it came. Its XML goes in riivolution; keep the other folders where the pack puts them. Pick a game, open Mods, switch a pack on and choose its options. Press B to go back to the game's page, where Play (or +) plays the game with them.": "Copiez le pack de mods à la racine de la carte SD ou du disque USB tel qu'il est fourni. Son XML va dans riivolution ; gardez les autres dossiers à leur place. Choisissez un jeu, ouvrez Mods, activez un pack et choisissez ses options. Appuyez sur B pour revenir à la page du jeu, où Jouer (ou +) le lance avec celles-ci.",
     "Downloads are off. Turn on Settings > Online > Downloads first.": "Les téléchargements sont désactivés. Activez d'abord Paramètres > En ligne > Téléchargements.",
     "They come from GameTDB's database of Wii games. Turn on Settings > Online > Downloads to get it.": "Elles viennent de la base des jeux Wii de GameTDB. Activez Paramètres > En ligne > Téléchargements pour l'obtenir.",
-    "Allows downloads of game names, covers, cheats, game details, themes and updates. Files already on the card still work when this is off.": "Autorise le téléchargement des noms, jaquettes, codes, détails des jeux, thèmes et mises à jour. Les fichiers déjà sur la carte restent utilisables si cette option est désactivée.",
     "No emulators found. Put an emulator with its RiftWii add-on file in its app folder, or add WiiFlow plugin files. Then use Settings > Drives > Look for games again. See Emulators in the guide on GitHub.": "Aucun émulateur trouvé. Placez un émulateur avec son fichier d'extension RiftWii dans son dossier d'application, ou ajoutez des fichiers de plugins WiiFlow. Puis utilisez Paramètres > Supports > Rechercher à nouveau les jeux. Consultez Émulateurs dans le guide GitHub.",
-    "Changes the defaults for installed emulators. Find their games on Home > Show > Emulators.": "Change les réglages par défaut des émulateurs installés. Leurs jeux sont dans Accueil > Afficher > Émulateurs.",
     "Left to the mod": "Laissé au mod",
     "Off: no server chosen": "Désactivé : aucun serveur choisi",
     "Through {1}": "Via {1}",
@@ -9057,9 +7866,7 @@ FR.update({
     "Keep the game's own picture width.": "Garde la largeur d'image d'origine du jeu.",
     "No games found yet. The SD card is not searched (Settings > Drives > Games on the SD card). Put your games (WBFS, ISO or RVZ) in wbfs or games on the USB drive, then use Settings > Drives > Look for games again.": "Aucun jeu trouvé. La carte SD n'est pas parcourue (Paramètres > Supports > Jeux sur la carte SD). Placez vos jeux (WBFS, ISO ou RVZ) dans wbfs ou games sur le disque USB, puis utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
     "No games found yet. Put your games (WBFS, ISO or RVZ) in a folder named wbfs or games at the top of the SD card or USB drive, then use Settings > Drives > Look for games again.": "Aucun jeu trouvé. Placez vos jeux (WBFS, ISO ou RVZ) dans un dossier wbfs ou games à la racine de la carte SD ou du disque USB, puis utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
-    "Looks for a PC running a RiiFS server when the games are read. Use Settings > Drives > Look for games again to look now.": "Cherche un PC avec un serveur RiiFS lors de la lecture des jeux. Pour chercher maintenant, utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
     "Settings has the video, language, online and update options. For more help, see the guide on RiftWii's GitHub page or join the Discord. Settings > Help > Tutorial shows this tour again.": "Les paramètres contiennent les options vidéo, de langue, en ligne et de mise à jour. Pour plus d'aide, consultez le guide GitHub de RiftWii ou le Discord. Paramètres > Aide > Tutoriel réaffiche ce guide.",
-    "RiftWii {1} is out. Settings > Online > Check for a new version installs it.": "RiftWii {1} est disponible. Rendez-vous dans Paramètres > En ligne > Vérifier les mises à jour.",
     "You can bring it back any time in Settings > Home > Disc Channel.": "Vous pouvez la réafficher à tout moment dans Paramètres > Accueil > Chaîne disques.",
     "Home is in your own order now. Settings > Home > Home order puts it back A to Z.": "L'accueil est maintenant dans votre ordre. Paramètres > Accueil > Ordre de l'accueil le remet de A à Z.",
     "{1} is installed. Pick it in Settings > Menu > Theme to use it. Press A to delete it.": "{1} est installé. Choisissez-le dans Paramètres > Menu > Thème pour l'utiliser. Appuyez sur A pour le supprimer.",
@@ -9137,7 +7944,6 @@ FR.update({
 T.update({
     "Nintendont's card": ('Tarjeta de Nintendont', 'Nintendontのカード', 'Cartão do Nintendont', 'Scheda di Nintendont'),
     "Dolphin's card": ('Tarjeta de Dolphin', 'Dolphinのカード', 'Cartão do Dolphin', 'Scheda di Dolphin'),
-    'Saves are written to {1}. A backup is kept before the game starts.': ('Las partidas se guardan en {1}. Se guarda una copia antes de iniciar el juego.', 'セーブ先は{1}です。ゲームを起動する前にバックアップします。', 'Os jogos são salvos em {1}. Uma cópia é guardada antes de iniciar o jogo.', 'I salvataggi vanno in {1}. Una copia viene conservata prima di avviare il gioco.'),
     "The selected memory card is missing. Choose another card on the game's page.": ('Falta la tarjeta elegida. Elige otra en la página del juego.', '選んだメモリーカードがありません。ゲームのページで別のカードを選んでください。', 'O cartão escolhido não foi encontrado. Escolha outro na página do jogo.', "La scheda scelta non è presente. Scegline un'altra nella pagina del gioco."),
     'The memory card file could not be read. Nothing was changed.': ('No se pudo leer la tarjeta. No se cambió nada.', 'メモリーカードを読めませんでした。何も変更していません。', 'Não foi possível ler o cartão. Nada foi alterado.', 'Impossibile leggere la scheda. Nessuna modifica eseguita.'),
     'The memory card could not be backed up. The game was not started.': ('No se pudo hacer una copia de la tarjeta. El juego no se inició.', 'メモリーカードをバックアップできませんでした。ゲームは起動していません。', 'Não foi possível copiar o cartão. O jogo não foi iniciado.', 'Impossibile copiare la scheda. Il gioco non è stato avviato.'),
@@ -9146,7 +7952,6 @@ T.update({
 KO.update({
     "Nintendont's card": 'Nintendont 카드',
     "Dolphin's card": 'Dolphin 카드',
-    'Saves are written to {1}. A backup is kept before the game starts.': '{1}에 저장합니다. 게임 시작 전에 백업합니다.',
     "The selected memory card is missing. Choose another card on the game's page.": '선택한 메모리 카드가 없습니다. 게임 페이지에서 다른 카드를 선택하세요.',
     'The memory card file could not be read. Nothing was changed.': '메모리 카드 파일을 읽을 수 없습니다. 변경된 내용이 없습니다.',
     'The memory card could not be backed up. The game was not started.': '메모리 카드를 백업할 수 없습니다. 게임을 시작하지 않았습니다.',
@@ -9155,7 +7960,6 @@ KO.update({
 FR.update({
     "Nintendont's card": 'Carte de Nintendont',
     "Dolphin's card": 'Carte de Dolphin',
-    'Saves are written to {1}. A backup is kept before the game starts.': 'Les sauvegardes vont dans {1}. Une copie est gardée avant le démarrage du jeu.',
     "The selected memory card is missing. Choose another card on the game's page.": 'La carte choisie est absente. Choisissez-en une autre sur la page du jeu.',
     'The memory card file could not be read. Nothing was changed.': "Impossible de lire la carte. Rien n'a été modifié.",
     'The memory card could not be backed up. The game was not started.': "Impossible de copier la carte. Le jeu n'a pas démarré.",
@@ -9218,13 +8022,22 @@ FR.update({
 })
 
 T.update({
-    "{1}: {2}": ("{1}: {2}", "{1}：{2}", "{1}: {2}", "{1}: {2}"),
+    "Restart now to apply these settings: {1}. Later keeps your changes for the next start.": (
+        "Reinicia ahora para aplicar estos ajustes: {1}. Si eliges Más tarde, se aplicarán la próxima vez que abras RiftWii.",
+        "次の設定を今すぐ使うには再起動してください：{1}。「あとで」を選ぶと、次回の起動時に適用されます。",
+        "Reinicie agora para aplicar estas configurações: {1}. Se escolher Depois, elas serão aplicadas na próxima vez que abrir o RiftWii.",
+        "Riavvia ora per applicare queste impostazioni: {1}. Se scegli Più tardi, saranno applicate al prossimo avvio."),
+    "Settings changed: {1}": ("Ajustes cambiados: {1}", "変更した設定：{1}", "Configurações alteradas: {1}", "Impostazioni modificate: {1}"),
 })
 KO.update({
-    "{1}: {2}": "{1}: {2}",
+    "Restart now to apply these settings: {1}. Later keeps your changes for the next start.":
+        "이 설정을 적용하려면 지금 다시 시작하세요: {1}. 나중에를 선택하면 다음에 시작할 때 적용됩니다.",
+    "Settings changed: {1}": "변경한 설정: {1}",
 })
 FR.update({
-    "{1}: {2}": "{1} : {2}",
+    "Restart now to apply these settings: {1}. Later keeps your changes for the next start.":
+        "Redémarrez pour appliquer ces réglages : {1}. Si vous choisissez Plus tard, ils seront appliqués au prochain démarrage.",
+    "Settings changed: {1}": "Réglages modifiés : {1}",
 })
 
 def check(repo):
@@ -9278,15 +8091,6 @@ MORE["fr"]['Saves, settings and Miis'] = 'Sauvegardes, réglages et Mii'
 T['Settings > Games > Wii saves decides.'] = ('Lo decide Ajustes > Juegos > Partidas de Wii.', '設定 > ゲーム > Wiiのセーブで決まります。', 'Configurações > Jogos > Saves do Wii decide.', 'Lo decide Impostazioni > Giochi > Salvataggi Wii.')
 MORE["ko"]['Settings > Games > Wii saves decides.'] = '설정 > 게임 > Wii 세이브에서 정합니다.'
 MORE["fr"]['Settings > Games > Wii saves decides.'] = 'Paramètres > Jeux > Sauvegardes Wii décide.'
-T['Where every game saves unless its own page picks another place. Emulated NAND shares saves with USB Loader GX.'] = ('Dónde guarda cada juego, salvo que su propia página elija otro sitio. La NAND emulada comparte las partidas con USB Loader GX.', 'ゲームのページで別の場所を選ばない限り、すべてのゲームのセーブ先です。エミュレートNANDはUSB Loader GXとセーブを共有します。', 'Onde cada jogo salva, a menos que a página dele escolha outro lugar. A NAND emulada compartilha os saves com o USB Loader GX.', 'Dove salva ogni gioco, salvo che la sua pagina scelga un altro posto. La NAND emulata condivide i salvataggi con USB Loader GX.')
-MORE["ko"]['Where every game saves unless its own page picks another place. Emulated NAND shares saves with USB Loader GX.'] = '게임 페이지에서 다른 곳을 고르지 않으면 모든 게임이 여기에 저장합니다. 에뮬레이트 NAND는 USB Loader GX와 세이브를 공유합니다.'
-MORE["fr"]['Where every game saves unless its own page picks another place. Emulated NAND shares saves with USB Loader GX.'] = 'Où chaque jeu sauvegarde, sauf si sa propre page choisit un autre endroit. La NAND émulée partage les sauvegardes avec USB Loader GX.'
-T["The emulated NAND's folder: the one USB Loader GX's settings name, or nands/01 on the SD card or the USB drive."] = ('La carpeta de la NAND emulada: la que indican los ajustes de USB Loader GX, o nands/01 en la SD o en la unidad USB.', 'エミュレートNANDのフォルダです。USB Loader GXの設定にあるもの、またはSDカードかUSBドライブのnands/01です。', 'A pasta da NAND emulada: a que as configurações do USB Loader GX indicam, ou nands/01 no cartão SD ou na unidade USB.', "La cartella della NAND emulata: quella indicata dalle impostazioni di USB Loader GX, o nands/01 sulla scheda SD o sull'unità USB.")
-MORE["ko"]["The emulated NAND's folder: the one USB Loader GX's settings name, or nands/01 on the SD card or the USB drive."] = '에뮬레이트 NAND 폴더입니다. USB Loader GX 설정에 적힌 폴더, 또는 SD 카드나 USB 드라이브의 nands/01입니다.'
-MORE["fr"]["The emulated NAND's folder: the one USB Loader GX's settings name, or nands/01 on the SD card or the USB drive."] = "Le dossier de la NAND émulée : celui qu'indiquent les réglages d'USB Loader GX, ou nands/01 sur la carte SD ou le disque USB."
-T["With settings and Miis, games also use the emulated NAND's Wii settings and Miis. The folder needs a whole NAND for that."] = ('Con ajustes y Miis, los juegos también usan los ajustes de Wii y los Miis de la NAND emulada. Para eso la carpeta necesita una NAND completa.', '設定とMiiも選ぶと、ゲームはエミュレートNANDのWii本体設定とMiiも使います。そのためにはフォルダに完全なNANDが必要です。', 'Com configurações e Miis, os jogos também usam as configurações do Wii e os Miis da NAND emulada. Para isso a pasta precisa de uma NAND completa.', 'Con impostazioni e Mii, i giochi usano anche le impostazioni della Wii e i Mii della NAND emulata. Per questo la cartella deve contenere una NAND completa.')
-MORE["ko"]["With settings and Miis, games also use the emulated NAND's Wii settings and Miis. The folder needs a whole NAND for that."] = '설정과 Mii까지 고르면 게임이 에뮬레이트 NAND의 Wii 설정과 Mii도 사용합니다. 이를 위해 폴더에 완전한 NAND가 있어야 합니다.'
-MORE["fr"]["With settings and Miis, games also use the emulated NAND's Wii settings and Miis. The folder needs a whole NAND for that."] = 'Avec réglages et Mii, les jeux utilisent aussi les réglages de la Wii et les Mii de la NAND émulée. Le dossier doit alors contenir une NAND complète.'
 
 # Settings > Launch screen: the game's box or the log while a game starts.
 T["Launch screen"] = ("Pantalla de inicio del juego", "起動画面", "Tela de início do jogo", "Schermata di avvio")
@@ -9301,9 +8105,6 @@ MORE["fr"]["Log"] = "Journal"
 T["Press any button to see what RiftWii is doing."] = ("Pulsa cualquier botón para ver qué está haciendo RiftWii.", "ボタンを押すとRiftWiiの処理内容を表示します。", "Aperte qualquer botão para ver o que o RiftWii está fazendo.", "Premi un tasto qualsiasi per vedere cosa sta facendo RiftWii.")
 MORE["ko"]["Press any button to see what RiftWii is doing."] = "아무 버튼이나 누르면 RiftWii가 하는 일을 볼 수 있습니다."
 MORE["fr"]["Press any button to see what RiftWii is doing."] = "Appuyez sur un bouton pour voir ce que fait RiftWii."
-T["Game's box: the game's box while it starts; press any button to see what RiftWii is doing. Log: every step, line by line. A launch that fails always shows the log."] = ("Caja del juego: la caja del juego mientras se inicia; pulsa cualquier botón para ver qué está haciendo RiftWii. Registro: cada paso, línea por línea. Si el inicio falla, el registro siempre se muestra.", "ゲームのパッケージ：起動中はゲームのパッケージを表示します。ボタンを押すとRiftWiiの処理内容を表示します。ログ：すべての手順を1行ずつ表示します。起動に失敗したときは、必ずログを表示します。", "Caixa do jogo: a caixa do jogo enquanto ele inicia; aperte qualquer botão para ver o que o RiftWii está fazendo. Registro: cada passo, linha por linha. Se o início falhar, o registro sempre aparece.", "Confezione del gioco: la confezione del gioco mentre si avvia; premi un tasto qualsiasi per vedere cosa sta facendo RiftWii. Registro: ogni passo, riga per riga. Se l'avvio non riesce, il registro appare sempre.")
-MORE["ko"]["Game's box: the game's box while it starts; press any button to see what RiftWii is doing. Log: every step, line by line. A launch that fails always shows the log."] = "게임 패키지: 게임이 시작되는 동안 게임 패키지를 보여 줍니다. 아무 버튼이나 누르면 RiftWii가 하는 일을 볼 수 있습니다. 로그: 모든 단계를 한 줄씩 보여 줍니다. 실행에 실패하면 항상 로그가 나타납니다."
-MORE["fr"]["Game's box: the game's box while it starts; press any button to see what RiftWii is doing. Log: every step, line by line. A launch that fails always shows the log."] = "Boîte du jeu : la boîte du jeu pendant son lancement ; appuyez sur un bouton pour voir ce que fait RiftWii. Journal : chaque étape, ligne par ligne. Un lancement qui échoue affiche toujours le journal."
 
 
 # Game management: own display names and visibility, never file renames.
@@ -9325,30 +8126,12 @@ MORE["fr"]['Restore name'] = 'Rétablir le nom'
 T['Delete this game'] = ('Borrar este juego', 'このゲームを削除', 'Excluir este jogo', 'Elimina questo gioco')
 MORE["ko"]['Delete this game'] = '이 게임 삭제'
 MORE["fr"]['Delete this game'] = 'Supprimer ce jeu'
-T['Delete its saves too'] = ('Borrar también sus partidas', 'セーブデータも削除', 'Excluir também os dados salvos', 'Elimina anche i salvataggi')
-MORE["ko"]['Delete its saves too'] = '저장 데이터도 삭제'
-MORE["fr"]['Delete its saves too'] = 'Supprimer aussi ses sauvegardes'
 T['Show hidden games'] = ('Mostrar juegos ocultos', '非表示のゲームを表示', 'Mostrar jogos ocultos', 'Mostra giochi nascosti')
 MORE["ko"]['Show hidden games'] = '숨긴 게임 표시'
 MORE["fr"]['Show hidden games'] = 'Afficher les jeux masqués'
-T['Hidden games stay on the drive. Settings > Home > Show hidden games lets you find and unhide them.'] = ('Los juegos ocultos siguen en la unidad. Ajustes > Inicio > Mostrar juegos ocultos permite encontrarlos y volver a mostrarlos.', '非表示のゲームもドライブに残ります。設定 > ホーム > 非表示のゲームを表示で、もう一度表示できます。', 'Jogos ocultos ficam na unidade. Configurações > Início > Mostrar jogos ocultos permite encontrá-los e mostrá-los novamente.', 'I giochi nascosti restano sul disco. Impostazioni > Home > Mostra giochi nascosti permette di trovarli e mostrarli di nuovo.')
-MORE["ko"]['Hidden games stay on the drive. Settings > Home > Show hidden games lets you find and unhide them.'] = '숨긴 게임은 드라이브에 남습니다. 설정 > 홈 > 숨긴 게임 표시에서 찾아 다시 표시할 수 있습니다.'
-MORE["fr"]['Hidden games stay on the drive. Settings > Home > Show hidden games lets you find and unhide them.'] = 'Les jeux masqués restent sur le disque. Paramètres > Accueil > Afficher les jeux masqués permet de les retrouver et de les réafficher.'
-T["Remove this game's image, covers and cheats. Saves are kept unless you choose to delete them too."] = ('Borra la imagen, carátulas y trucos del juego. Las partidas se conservan salvo que también elijas borrarlas.', 'ゲームのイメージ、カバー、チートを削除します。セーブデータは、削除を選ばない限り残ります。', 'Remove a imagem, capas e truques do jogo. Os dados salvos ficam, a menos que você escolha excluí-los também.', 'Rimuove immagine, copertine e trucchi del gioco. I salvataggi restano, salvo scelta di eliminarli.')
-MORE["ko"]["Remove this game's image, covers and cheats. Saves are kept unless you choose to delete them too."] = '게임 이미지, 표지와 치트를 삭제합니다. 저장 데이터는 삭제하도록 선택하지 않으면 유지됩니다.'
-MORE["fr"]["Remove this game's image, covers and cheats. Saves are kept unless you choose to delete them too."] = 'Supprime l’image, les jaquettes et les codes du jeu. Les sauvegardes restent, sauf si vous choisissez aussi de les supprimer.'
-T["Only RiftWii's separate saves. Shared and named cards, pack saves and the Wii's own saves are kept."] = ('Solo las partidas separadas de RiftWii. Se conservan las tarjetas compartidas y con nombre, y las partidas de los packs y de la Wii.', 'RiftWiiの個別セーブのみです。共有カードと名前付きカード、パックのセーブ、Wii本体のセーブは残ります。', 'Apenas os dados separados do RiftWii. Cartões compartilhados e com nome e dados dos pacotes e do Wii são mantidos.', 'Solo i salvataggi separati di RiftWii. Le schede condivise e con nome e i salvataggi dei pacchetti e della Wii restano.')
-MORE["ko"]["Only RiftWii's separate saves. Shared and named cards, pack saves and the Wii's own saves are kept."] = 'RiftWii의 개별 저장 데이터만 삭제합니다. 공유 카드와 이름 있는 카드, 팩과 Wii 본체의 저장 데이터는 유지됩니다.'
-MORE["fr"]["Only RiftWii's separate saves. Shared and named cards, pack saves and the Wii's own saves are kept."] = 'Uniquement les sauvegardes séparées de RiftWii. Les cartes partagées et nommées et les sauvegardes des packs et de la Wii restent.'
-T['Its image files, covers and cheats will be deleted. This cannot be undone.'] = ('Se borrarán sus imágenes, carátulas y trucos. No se puede deshacer.', 'イメージファイル、カバー、チートを削除します。元には戻せません。', 'Suas imagens, capas e truques serão excluídos. Não é possível desfazer.', 'I suoi file immagine, copertine e trucchi saranno eliminati. Non si può annullare.')
-MORE["ko"]['Its image files, covers and cheats will be deleted. This cannot be undone.'] = '이미지 파일, 표지와 치트가 삭제됩니다. 되돌릴 수 없습니다.'
-MORE["fr"]['Its image files, covers and cheats will be deleted. This cannot be undone.'] = 'Ses images, jaquettes et codes seront supprimés. Cette action est irréversible.'
 T['The game could not be deleted. See session.log for the reason.'] = ('No se pudo borrar el juego. Consulta el motivo en session.log.', 'ゲームを削除できませんでした。理由はsession.logを確認してください。', 'Não foi possível excluir o jogo. Veja o motivo em session.log.', 'Impossibile eliminare il gioco. Vedi il motivo in session.log.')
 MORE["ko"]['The game could not be deleted. See session.log for the reason.'] = '게임을 삭제하지 못했습니다. 이유는 session.log를 확인하세요.'
 MORE["fr"]['The game could not be deleted. See session.log for the reason.'] = 'Le jeu n’a pas pu être supprimé. Consultez session.log pour la raison.'
-T['Show games you hid from Home. Open Manage game to unhide one. Parental controls still apply.'] = ('Muestra los juegos ocultos de Inicio. Abre Gestionar juego para mostrarlos de nuevo. El control parental sigue activo.', 'ホームで非表示にしたゲームを表示します。ゲームの管理で表示に戻せます。保護者の設定は有効です。', 'Mostra jogos ocultos do Início. Abra Gerenciar jogo para mostrá-los novamente. O controle dos pais continua ativo.', 'Mostra i giochi nascosti da Home. Apri Gestisci gioco per mostrarli di nuovo. Il controllo genitori resta attivo.')
-MORE["ko"]['Show games you hid from Home. Open Manage game to unhide one. Parental controls still apply.'] = '홈에서 숨긴 게임을 표시합니다. 게임 관리에서 다시 표시할 수 있습니다. 보호자 설정은 계속 적용됩니다.'
-MORE["fr"]['Show games you hid from Home. Open Manage game to unhide one. Parental controls still apply.'] = 'Affiche les jeux masqués de l’accueil. Ouvrez Gérer le jeu pour les réafficher. Le contrôle parental reste actif.'
 
 T['Hide or rename this game, manage its files, or read about it.'] = ('Oculta o cambia el nombre del juego, gestiona sus archivos o consulta sus datos.', 'ゲームを非表示にしたり、名前を変えたり、ファイルの管理や情報の表示ができます。', 'Oculte ou renomeie o jogo, gerencie seus arquivos ou leia sobre ele.', 'Nascondi o rinomina il gioco, gestisci i suoi file o leggi le informazioni.')
 MORE["ko"]['Hide or rename this game, manage its files, or read about it.'] = '게임을 숨기거나 이름을 바꾸고, 파일을 관리하거나 정보를 확인합니다.'
@@ -9357,40 +8140,25 @@ MORE["fr"]['Hide or rename this game, manage its files, or read about it.'] = 'M
 
 
 # Game deletion safeguards and name help.
-T['Change the name shown for this game. The files on the drive keep their names.'] = ('Cambia el nombre mostrado para este juego. Los archivos conservan sus nombres.', 'このゲームの表示名を変更します。ドライブのファイル名は変わりません。', 'Muda o nome mostrado para este jogo. Os arquivos mantêm seus nomes.', 'Cambia il nome mostrato per questo gioco. I file mantengono i loro nomi.')
-MORE["ko"]['Change the name shown for this game. The files on the drive keep their names.'] = '이 게임의 표시 이름을 바꿉니다. 드라이브의 파일 이름은 유지됩니다.'
-MORE["fr"]['Change the name shown for this game. The files on the drive keep their names.'] = 'Change le nom affiché pour ce jeu. Les fichiers gardent leurs noms.'
 T["Use the game's original name again."] = ('Vuelve a usar el nombre original del juego.', 'ゲームの元の名前を使います。', 'Usa o nome original do jogo novamente.', 'Usa di nuovo il nome originale del gioco.')
 MORE["ko"]["Use the game's original name again."] = '게임의 원래 이름을 다시 사용합니다.'
 MORE["fr"]["Use the game's original name again."] = 'Rétablit le nom d’origine du jeu.'
-T["Remove this game's image, covers and cheats. USB deletion needs FAT32; NTFS is read-only."] = ('Borra la imagen, carátulas y trucos del juego. Para borrar en USB se necesita FAT32; NTFS es de solo lectura.', 'ゲームのイメージ、カバー、チートを削除します。USBの削除にはFAT32が必要です。NTFSは読み取り専用です。', 'Remove a imagem, capas e truques do jogo. A exclusão no USB exige FAT32; NTFS é somente leitura.', 'Rimuove immagine, copertine e trucchi del gioco. Per eliminare su USB serve FAT32; NTFS è di sola lettura.')
-MORE["ko"]["Remove this game's image, covers and cheats. USB deletion needs FAT32; NTFS is read-only."] = '게임 이미지, 표지와 치트를 삭제합니다. USB 삭제에는 FAT32가 필요합니다. NTFS는 읽기 전용입니다.'
-MORE["fr"]["Remove this game's image, covers and cheats. USB deletion needs FAT32; NTFS is read-only."] = 'Supprime l’image, les jaquettes et les codes du jeu. La suppression sur USB exige FAT32 ; NTFS est en lecture seule.'
 T['Kept'] = ('Se conservan', '残します', 'Mantidos', 'Conservati')
 MORE["ko"]['Kept'] = '유지됨'
 MORE["fr"]['Kept'] = 'Conservées'
-T['Saves are kept because another copy of this game remains.'] = ('Las partidas se conservan porque queda otra copia de este juego.', '同じゲームがほかにもあるため、セーブデータは残ります。', 'Os dados salvos são mantidos porque outra cópia deste jogo permanece.', 'I salvataggi vengono conservati perché resta un’altra copia di questo gioco.')
-MORE["ko"]['Saves are kept because another copy of this game remains.'] = '이 게임의 다른 사본이 남아 있어 저장 데이터가 유지됩니다.'
-MORE["fr"]['Saves are kept because another copy of this game remains.'] = 'Les sauvegardes sont conservées car il reste une autre copie de ce jeu.'
 T['Could not delete {1}. Some files may already be gone. See session.log for details.'] = ('No se pudo borrar {1}. Puede que algunos archivos ya se hayan borrado. Consulta session.log.', '{1}を削除できませんでした。一部のファイルは削除済みの可能性があります。詳しくはsession.logを確認してください。', 'Não foi possível excluir {1}. Alguns arquivos podem já ter sido removidos. Veja session.log.', 'Impossibile eliminare {1}. Alcuni file potrebbero essere già stati rimossi. Vedi session.log.')
 MORE["ko"]['Could not delete {1}. Some files may already be gone. See session.log for details.'] = '{1}을(를) 삭제하지 못했습니다. 일부 파일은 이미 삭제되었을 수 있습니다. 자세한 내용은 session.log를 확인하세요.'
 MORE["fr"]['Could not delete {1}. Some files may already be gone. See session.log for details.'] = 'Impossible de supprimer {1}. Certains fichiers ont peut-être déjà été supprimés. Consultez session.log.'
 
 # Optional last-game countdown.
 T.update({
-    'Start the last game right away': ('Iniciar el último juego enseguida', '前回のゲームを自動で起動', 'Iniciar o último jogo de imediato', "Avvia subito l'ultimo gioco"),
     'Starting in {1} seconds. Press any button to cancel.': ('Se iniciará en {1} segundos. Pulsa cualquier botón para cancelar.', '{1}秒後に起動します。中止するにはボタンを押してください。', 'Iniciando em {1} segundos. Pressione qualquer botão para cancelar.', 'Avvio tra {1} secondi. Premi un pulsante per annullare.'),
-    'Starts your last game after a five-second countdown. Any button cancels it. Hold B at start-up to skip it. Never starts the disc drive.': ('Inicia el último juego tras cinco segundos. Cualquier botón cancela. Mantén B al abrir RiftWii para omitirlo. Nunca inicia el lector de discos.', '5秒後に前回のゲームを起動します。ボタンを押すと中止します。起動時にBを押し続けると自動起動しません。ディスクドライブは起動しません。', 'Inicia o último jogo após cinco segundos. Qualquer botão cancela. Segure B ao abrir o RiftWii para pular. Nunca inicia o leitor de discos.', "Avvia l'ultimo gioco dopo cinque secondi. Qualsiasi pulsante annulla. Tieni premuto B all'avvio per saltarlo. Non avvia mai il lettore dischi."),
 })
 KO.update({
-    'Start the last game right away': '마지막 게임 바로 시작',
     'Starting in {1} seconds. Press any button to cancel.': '{1}초 후에 시작합니다. 취소하려면 아무 버튼이나 누르세요.',
-    'Starts your last game after a five-second countdown. Any button cancels it. Hold B at start-up to skip it. Never starts the disc drive.': '5초 후에 마지막 게임을 시작합니다. 아무 버튼이나 누르면 취소됩니다. 시작할 때 B를 누르고 있으면 건너뜁니다. 디스크 드라이브는 시작하지 않습니다.',
 })
 FR.update({
-    'Start the last game right away': 'Lancer le dernier jeu tout de suite',
     'Starting in {1} seconds. Press any button to cancel.': 'Démarrage dans {1} secondes. Appuyez sur un bouton pour annuler.',
-    'Starts your last game after a five-second countdown. Any button cancels it. Hold B at start-up to skip it. Never starts the disc drive.': 'Lance le dernier jeu après cinq secondes. Tout bouton annule. Maintenez B au démarrage pour passer. Ne lance jamais le lecteur de disques.',
 })
 
 # Memory card choices offered by the other loaders.
@@ -9428,9 +8196,6 @@ FR.update({
 
 
 # The app store (plugins/appstore, docs/APPSTORE.md) and its Settings row.
-T["Homebrew apps from a list the RiftWii team checks, installed to sd:/apps. RiftWii hosts none of them: each comes from its maker's own release."] = ('Apps homebrew de una lista que revisa el equipo de RiftWii, instaladas en sd:/apps. RiftWii no aloja ninguna: cada una viene de la versión publicada por su autor.', 'RiftWiiチームが確認したリストのHomebrewアプリを、sd:/appsにインストールします。RiftWiiはアプリを置いていません。どれも作者が公開したものです。', 'Apps homebrew de uma lista que a equipe do RiftWii confere, instalados em sd:/apps. O RiftWii não hospeda nenhum: cada um vem da versão publicada pelo autor.', 'App homebrew da un elenco controllato dal team di RiftWii, installate in sd:/apps. RiftWii non ne ospita nessuna: ognuna viene dalla versione pubblicata dal suo autore.')
-MORE["ko"]["Homebrew apps from a list the RiftWii team checks, installed to sd:/apps. RiftWii hosts none of them: each comes from its maker's own release."] = 'RiftWii 팀이 확인한 목록의 홈브루 앱을 sd:/apps에 설치합니다. RiftWii는 앱을 직접 올려 두지 않습니다. 모두 만든 사람이 공개한 파일입니다.'
-MORE["fr"]["Homebrew apps from a list the RiftWii team checks, installed to sd:/apps. RiftWii hosts none of them: each comes from its maker's own release."] = "Des applis homebrew d'une liste vérifiée par l'équipe RiftWii, installées dans sd:/apps. RiftWii n'en héberge aucune : chacune vient de la version publiée par son auteur."
 T['Search apps'] = ('Buscar apps', 'アプリを検索', 'Buscar apps', 'Cerca app')
 MORE["ko"]['Search apps'] = '앱 검색'
 MORE["fr"]['Search apps'] = 'Rechercher des applis'
@@ -9479,9 +8244,6 @@ MORE["fr"]['On the SD card'] = 'Sur la carte SD'
 T['You have RiftWii {1}.'] = ('Tienes RiftWii {1}.', 'RiftWii {1}を使用中です。', 'Você tem o RiftWii {1}.', 'Hai RiftWii {1}.')
 MORE["ko"]['You have RiftWii {1}.'] = 'RiftWii {1} 사용 중입니다.'
 MORE["fr"]['You have RiftWii {1}.'] = 'Vous avez RiftWii {1}.'
-T['Check for updates'] = ('Buscar actualizaciones', '更新を確認', 'Procurar atualizações', 'Cerca aggiornamenti')
-MORE["ko"]['Check for updates'] = '업데이트 확인'
-MORE["fr"]['Check for updates'] = 'Chercher des mises à jour'
 T['Get it on a PC'] = ('Consíguela en un PC', 'パソコンで入手', 'Obtenha num PC', 'Scaricala da un PC')
 MORE["ko"]['Get it on a PC'] = 'PC에서 받기'
 MORE["fr"]['Get it on a PC'] = 'À obtenir sur un PC'
@@ -9780,26 +8542,18 @@ def main():
 # Disc slot activity light.
 T.update({
     'Disc slot light': ('Luz de la ranura de discos', 'ディスクスロットの光', 'Luz da entrada de discos', 'Luce del vano disco'),
-    'Blinks gently while a game loads or a disc is copied. Turns off when finished or if something goes wrong.': ('Parpadea suavemente al cargar un juego o copiar un disco. Se apaga al terminar o si algo falla.', 'ゲームの読み込み中やディスクのコピー中にゆっくり点滅します。完了時やエラー時には消えます。', 'Pisca suavemente ao carregar um jogo ou copiar um disco. Apaga ao terminar ou se algo der errado.', 'Lampeggia lentamente durante il caricamento di un gioco o la copia di un disco. Si spegne al termine o in caso di errore.'),
 })
 KO.update({
     'Disc slot light': '디스크 슬롯 표시등',
-    'Blinks gently while a game loads or a disc is copied. Turns off when finished or if something goes wrong.': '게임을 불러오거나 디스크를 복사하는 동안 천천히 깜박입니다. 완료되거나 문제가 발생하면 꺼집니다.',
 })
 FR.update({
     'Disc slot light': 'Lumière du lecteur de disques',
-    'Blinks gently while a game loads or a disc is copied. Turns off when finished or if something goes wrong.': 'Clignote doucement pendant le chargement d’un jeu ou la copie d’un disque. S’éteint à la fin ou en cas de problème.',
 })
 
 # GameCube memory card: the real card in slot B, and Settings' card for every game.
 T.update({
     'Real card in slot B': ('Tarjeta real en la ranura B', 'スロットBの実物カード', 'Cartão real no slot B', 'Scheda reale nello slot B'),
     'GameCube memory card': ('Tarjeta de memoria de GameCube', 'ゲームキューブのメモリーカード', 'Cartão de memória do GameCube', 'Scheda di memoria GameCube'),
-    "The memory card of every GameCube game whose own Memory card option is Default. A game's own choice wins.": (
-        'La tarjeta de memoria de cada juego de GameCube cuya opción Tarjeta de memoria está en Predeterminado. La elección propia de un juego tiene prioridad.',
-        'メモリーカードの設定が「標準」のゲームキューブのゲームが使うメモリーカードです。ゲームごとの設定が優先されます。',
-        'O cartão de memória de cada jogo de GameCube cuja opção Cartão de memória está em Padrão. A escolha do próprio jogo tem prioridade.',
-        "La scheda di memoria di ogni gioco GameCube la cui opzione Scheda di memoria è su Predefinito. Vale la scelta del gioco stesso."),
     "The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.": (
         'No se pudo leer la tarjeta de memoria de la ranura B. Vuelve a insertarla o elige otra tarjeta en la página del juego.',
         'スロットBのメモリーカードを読めませんでした。差し直すか、ゲームのページで別のカードを選んでください。',
@@ -9809,16 +8563,12 @@ T.update({
 KO.update({
     'Real card in slot B': '슬롯 B의 실제 카드',
     'GameCube memory card': '게임큐브 메모리 카드',
-    "The memory card of every GameCube game whose own Memory card option is Default. A game's own choice wins.":
-        '메모리 카드 옵션이 기본값인 모든 게임큐브 게임의 메모리 카드입니다. 게임별 선택이 우선합니다.',
     "The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.":
         '슬롯 B의 메모리 카드를 읽을 수 없습니다. 다시 꽂거나 게임 페이지에서 다른 카드를 고르세요.',
 })
 FR.update({
     'Real card in slot B': 'Carte réelle dans le port B',
     'GameCube memory card': 'Carte mémoire GameCube',
-    "The memory card of every GameCube game whose own Memory card option is Default. A game's own choice wins.":
-        "La carte mémoire de chaque jeu GameCube dont l'option Carte mémoire est sur Par défaut. Le choix propre d'un jeu l'emporte.",
     "The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.":
         "La carte mémoire du port B n'a pas pu être lue. Remettez-la, ou choisissez une autre carte sur la page du jeu.",
 })
@@ -9828,40 +8578,21 @@ T.update({
     'Volume boost': ('Aumento de volumen', '音量アップ', 'Aumento de volume', 'Aumento del volume'),
     'Louder (+3 dB)': ('Más alto (+3 dB)', '大きく (+3 dB)', 'Mais alto (+3 dB)', 'Più forte (+3 dB)'),
     'Loudest (+6 dB)': ('Aún más alto (+6 dB)', 'もっと大きく (+6 dB)', 'Ainda mais alto (+6 dB)', 'Ancora più forte (+6 dB)'),
-    "Makes all of a quiet game's sound louder. At +6 dB the loudest sounds may flatten.": (
-        'Sube todo el sonido de un juego silencioso. A +6 dB los sonidos más fuertes pueden aplanarse.',
-        '音が小さいゲームの音をすべて大きくします。+6 dBでは、いちばん大きな音がつぶれることがあります。',
-        'Aumenta todo o som de um jogo baixo. Em +6 dB os sons mais altos podem ficar achatados.',
-        'Alza tutto il suono di un gioco silenzioso. A +6 dB i suoni più forti possono appiattirsi.'),
 })
 KO.update({
     'Volume boost': '볼륨 키우기',
     'Louder (+3 dB)': '크게 (+3 dB)',
     'Loudest (+6 dB)': '더 크게 (+6 dB)',
-    "Makes all of a quiet game's sound louder. At +6 dB the loudest sounds may flatten.":
-        '소리가 작은 게임의 모든 소리를 키웁니다. +6 dB에서는 가장 큰 소리가 뭉개질 수 있습니다.',
 })
 FR.update({
     'Volume boost': 'Volume renforcé',
     'Louder (+3 dB)': 'Plus fort (+3 dB)',
     'Loudest (+6 dB)': 'Encore plus fort (+6 dB)',
-    "Makes all of a quiet game's sound louder. At +6 dB the loudest sounds may flatten.":
-        "Rend plus fort tout le son d'un jeu trop discret. À +6 dB, les sons les plus forts peuvent être écrêtés.",
 })
 
 # GameCube memory card: the real card in slot B as the game's slot A.
 T.update({
     'Real card in slot B, as slot A': ('Tarjeta real de la ranura B, como ranura A', 'スロットBの実物カードをスロットAとして', 'Cartão real do slot B, como slot A', 'Scheda reale dello slot B, come slot A'),
-    'This game uses the real card in slot B as its slot A. Its saves are not on the SD card.': (
-        'Este juego usa la tarjeta real de la ranura B como su ranura A. Sus partidas no están en la tarjeta SD.',
-        'このゲームはスロットBの実物カードをスロットAとして使います。セーブはSDカードにはありません。',
-        'Este jogo usa o cartão real do slot B como seu slot A. Os saves dele não ficam no cartão SD.',
-        'Questo gioco usa la scheda reale dello slot B come suo slot A. I salvataggi non sono sulla scheda SD.'),
-    'For a game that only looks in slot A: the real card in slot B is its slot A, and slot B looks empty to it (original Wii only).': (
-        'Para un juego que solo busca en la ranura A: la tarjeta real de la ranura B es su ranura A, y la ranura B le parece vacía (solo Wii original).',
-        'スロットAしか見ないゲーム用です。スロットBの実物カードがスロットAになり、スロットBは空に見えます (初代Wiiのみ)。',
-        'Para um jogo que só procura no slot A: o cartão real do slot B é o slot A dele, e o slot B parece vazio (só Wii original).',
-        'Per un gioco che guarda solo nello slot A: la scheda reale dello slot B diventa il suo slot A, e lo slot B sembra vuoto (solo Wii originale).'),
     'Slot A has no readable memory card. For a card in slot B, choose Real card in slot B, as slot A.': (
         'La ranura A no tiene una tarjeta de memoria legible. Para una tarjeta en la ranura B, elige Tarjeta real de la ranura B, como ranura A.',
         'スロットAに読めるメモリーカードがありません。スロットBのカードを使うには「スロットBの実物カードをスロットAとして」を選んでください。',
@@ -9870,19 +8601,11 @@ T.update({
 })
 KO.update({
     'Real card in slot B, as slot A': '슬롯 B의 실제 카드를 슬롯 A로',
-    'This game uses the real card in slot B as its slot A. Its saves are not on the SD card.':
-        '이 게임은 슬롯 B의 실제 카드를 슬롯 A로 사용합니다. 세이브는 SD 카드에 없습니다.',
-    'For a game that only looks in slot A: the real card in slot B is its slot A, and slot B looks empty to it (original Wii only).':
-        '슬롯 A만 찾는 게임용: 슬롯 B의 실제 카드가 슬롯 A가 되고, 슬롯 B는 비어 보입니다 (초기형 Wii만).',
     'Slot A has no readable memory card. For a card in slot B, choose Real card in slot B, as slot A.':
         '슬롯 A에 읽을 수 있는 메모리 카드가 없습니다. 슬롯 B의 카드를 쓰려면 "슬롯 B의 실제 카드를 슬롯 A로"를 고르세요.',
 })
 FR.update({
     'Real card in slot B, as slot A': 'Carte réelle du port B, comme port A',
-    'This game uses the real card in slot B as its slot A. Its saves are not on the SD card.':
-        "Ce jeu utilise la carte réelle du port B comme son port A. Ses sauvegardes ne sont pas sur la carte SD.",
-    'For a game that only looks in slot A: the real card in slot B is its slot A, and slot B looks empty to it (original Wii only).':
-        "Pour un jeu qui ne regarde que le port A : la carte réelle du port B devient son port A, et le port B lui paraît vide (Wii d'origine seulement).",
     'Slot A has no readable memory card. For a card in slot B, choose Real card in slot B, as slot A.':
         "Le port A n'a pas de carte mémoire lisible. Pour une carte dans le port B, choisissez Carte réelle du port B, comme port A.",
 })
@@ -9904,11 +8627,6 @@ T.update({
         "Os jogos de GameCube em Padrão também o usam.",
         "Anche i giochi GameCube su Predefinito lo usano."),
     "Picture lines": ("Líneas de imagen", "映像のライン数", "Linhas da imagem", "Righe dell'immagine"),
-    "480p and 240p are for US and Japanese games; this European game keeps its own picture.": (
-        "480p y 240p son para juegos de EE. UU. y Japón; este juego europeo mantiene su propia imagen.",
-        "480pと240pはアメリカと日本のゲーム用で、このヨーロッパのゲームはゲームのままの映像になります。",
-        "480p e 240p são para jogos dos EUA e do Japão; este jogo europeu mantém a sua própria imagem.",
-        "Il 480p e il 240p sono per i giochi americani e giapponesi; questo gioco europeo mantiene la sua immagine."),
 })
 KO.update({
     "240p is for CRT TVs and pixel art: the game's 480-line picture goes out every other line, progressive, with no flicker. Games that draw fewer lines keep their own picture.":
@@ -9916,7 +8634,6 @@ KO.update({
         "내보냅니다. 라인이 더 적은 게임은 원래 화면을 유지합니다.",
     "GameCube games left on Default get it too.": "기본값인 게임큐브 게임에도 적용됩니다.",
     "Picture lines": "화면 라인 수",
-    "480p and 240p are for US and Japanese games; this European game keeps its own picture.": "480p와 240p는 미국과 일본 게임용이며, 이 유럽 게임은 원래 화면을 그대로 씁니다.",
 })
 FR.update({
     "240p is for CRT TVs and pixel art: the game's 480-line picture goes out every other line, progressive, with no flicker. Games that draw fewer lines keep their own picture.":
@@ -9924,7 +8641,6 @@ FR.update({
         "sur deux, en progressif et sans scintillement. Les jeux qui dessinent moins de lignes gardent leur image.",
     "GameCube games left on Default get it too.": "Les jeux GameCube sur Par défaut l'utilisent aussi.",
     "Picture lines": "Lignes de l'image",
-    "480p and 240p are for US and Japanese games; this European game keeps its own picture.": "Le 480p et le 240p sont pour les jeux américains et japonais ; ce jeu européen garde sa propre image.",
 })
 
 # Leaving a game (#511): HOME only turns the controllers' button combo off.
@@ -9932,37 +8648,16 @@ T.update({
     'Leaving a game': ('Salir de un juego', 'ゲームをやめるとき', 'Sair de um jogo', 'Uscire da un gioco'),
     'HOME or buttons': ('HOME o botones', 'HOMEかボタン', 'HOME ou botões', 'HOME o pulsanti'),
     'HOME only': ('Solo HOME', 'HOMEのみ', 'Só HOME', 'Solo HOME'),
-    'In GameCube games, hold HOME for two seconds to go back to RiftWii (HOME and - on a Wii Remote alone). HOME or buttons: holding L, R, Z and Start on a GameCube controller leaves too, and in Wii games with the adapter. HOME only turns the buttons off, so a game\'s own button combos can\'t leave by accident. Without a Wii Remote or a Wii U Pro Controller, only the console\'s Reset button then gets back.': (
-        'En los juegos de GameCube, mantén HOME dos segundos para volver a RiftWii (HOME y - con un mando de Wii solo). '
-        'HOME o botones: mantener L, R, Z y Start en un mando de GameCube también sale, y en los juegos de Wii con el '
-        'adaptador. Solo HOME desactiva los botones, para que las combinaciones de un juego no lo cierren por accidente. Sin un mando de Wii ni un Wii U Pro Controller, solo el botón Reset de la consola vuelve.',
-        'ゲームキューブのゲームでは、HOMEを2秒押し続けるとRiftWiiに戻ります (Wiiリモコンだけのときは HOMEと-)。'
-        '「HOMEかボタン」では、ゲームキューブコントローラーのL、R、Z、Startを押し続けても戻ります (アダプターを使う'
-        'Wiiのゲームでも)。「HOMEのみ」ではボタンで戻らないので、ゲームのボタン操作でまちがって終わりません。WiiリモコンもWii U Proコントローラーもないときは、本体のリセットボタンだけで戻れます。',
-        'Nos jogos de GameCube, segure HOME por dois segundos para voltar ao RiftWii (HOME e - num Wii Remote sozinho). '
-        'HOME ou botões: segurar L, R, Z e Start num controle de GameCube também sai, e nos jogos de Wii com o '
-        'adaptador. Só HOME desativa os botões, para que as combinações de um jogo não o fechem por acidente. Sem um Wii Remote nem um Wii U Pro Controller, só o botão Reset do console volta.',
-        "Nei giochi GameCube, tieni premuto HOME per due secondi per tornare a RiftWii (HOME e - su un Wii Remote da "
-        "solo). HOME o pulsanti: anche tenere premuti L, R, Z e Start su un controller GameCube fa uscire, e nei giochi "
-        "Wii con l'adattatore. Solo HOME disattiva i pulsanti, così le combinazioni di un gioco non lo chiudono per errore. Senza un Wii Remote né un Wii U Pro Controller, solo il pulsante Reset della console fa tornare."),
 })
 KO.update({
     'Leaving a game': '게임 나가기',
     'HOME or buttons': 'HOME 또는 버튼',
     'HOME only': 'HOME만',
-    'In GameCube games, hold HOME for two seconds to go back to RiftWii (HOME and - on a Wii Remote alone). HOME or buttons: holding L, R, Z and Start on a GameCube controller leaves too, and in Wii games with the adapter. HOME only turns the buttons off, so a game\'s own button combos can\'t leave by accident. Without a Wii Remote or a Wii U Pro Controller, only the console\'s Reset button then gets back.':
-        '게임큐브 게임에서 HOME을 2초 동안 누르고 있으면 RiftWii로 돌아갑니다 (Wii 리모컨만 쓸 때는 HOME과 -). '
-        'HOME 또는 버튼: 게임큐브 컨트롤러의 L, R, Z, Start를 누르고 있어도 나가며, 어댑터를 쓰는 Wii 게임에서도 '
-        '마찬가지입니다. HOME만은 버튼을 꺼서 게임의 버튼 조합으로 실수로 나가지 않게 합니다. Wii 리모컨도 Wii U Pro 컨트롤러도 없으면 본체의 리셋 버튼으로만 돌아갈 수 있습니다.',
 })
 FR.update({
     'Leaving a game': 'Quitter un jeu',
     'HOME or buttons': 'HOME ou boutons',
     'HOME only': 'HOME seulement',
-    'In GameCube games, hold HOME for two seconds to go back to RiftWii (HOME and - on a Wii Remote alone). HOME or buttons: holding L, R, Z and Start on a GameCube controller leaves too, and in Wii games with the adapter. HOME only turns the buttons off, so a game\'s own button combos can\'t leave by accident. Without a Wii Remote or a Wii U Pro Controller, only the console\'s Reset button then gets back.':
-        "Dans les jeux GameCube, maintenez HOME deux secondes pour revenir à RiftWii (HOME et - sur une Wiimote seule). "
-        "HOME ou boutons : maintenir L, R, Z et Start sur une manette GameCube quitte aussi, et dans les jeux Wii avec "
-        "l'adaptateur. HOME seulement désactive les boutons, pour que les combinaisons d'un jeu ne le quittent pas par accident. Sans Wiimote ni Wii U Pro Controller, seul le bouton Reset de la console permet de revenir.",
 })
 
 # Leaving a game, HOME only: the GameCube controller card says the buttons are off.
@@ -10036,11 +8731,6 @@ FR.update({
 # Settings > Controllers > Calibrate a GameCube controller (#511).
 T.update({
     'Calibrate a GameCube controller': ('Calibrar un mando de GameCube', 'ゲームキューブコントローラーの調整', 'Calibrar um controle de GameCube', 'Calibra un controller GameCube'),
-    "Tests a GameCube controller and fixes a worn one: sticks that don't reach the edge, sticks that drift, triggers that don't go all the way. GameCube games get the fix, and Wii games get it while a GameCube adapter or USB controller is in use.": (
-        'Prueba un mando de GameCube y corrige uno gastado: palancas que no llegan al borde, palancas que se mueven solas, gatillos que no bajan del todo. Los juegos de GameCube reciben la corrección, y los de Wii mientras se usa un adaptador de GameCube o un mando USB.',
-        'ゲームキューブコントローラーをテストし、古くなったものを直します。端まで届かないスティック、勝手に動くスティック、最後まで押せないトリガー。ゲームキューブのゲームに反映され、Wiiのゲームにはゲームキューブアダプターか USBコントローラーを使っている間だけ反映されます。',
-        'Testa um controle de GameCube e corrige um gasto: alavancas que não chegam à borda, alavancas que se movem sozinhas, gatilhos que não vão até o fim. Os jogos de GameCube recebem a correção, e os de Wii enquanto um adaptador de GameCube ou um controle USB estiver em uso.',
-        'Prova un controller GameCube e corregge uno consumato: levette che non arrivano al bordo, levette che si muovono da sole, grilletti che non scendono del tutto. I giochi GameCube ricevono la correzione, e i giochi Wii mentre è in uso un adattatore GameCube o un controller USB.'),
     "Wii's GameCube port {1}": ('Puerto de GameCube {1} de la Wii', 'Wiiのゲームキューブ端子{1}', 'Entrada de GameCube {1} do Wii', 'Porta GameCube {1} della Wii'),
     'Adapter port {1}': ('Puerto {1} del adaptador', 'アダプターの端子{1}', 'Entrada {1} do adaptador', "Porta {1} dell'adattatore"),
     'USB controller {1}': ('Mando USB {1}', 'USBコントローラー {1}', 'Controle USB {1}', 'Controller USB {1}'),
@@ -10134,7 +8824,6 @@ T.update({
 })
 KO.update({
     'Calibrate a GameCube controller': '게임큐브 컨트롤러 보정',
-    "Tests a GameCube controller and fixes a worn one: sticks that don't reach the edge, sticks that drift, triggers that don't go all the way. GameCube games get the fix, and Wii games get it while a GameCube adapter or USB controller is in use.": '게임큐브 컨트롤러를 테스트하고 낡은 컨트롤러를 바로잡습니다. 끝까지 닿지 않는 스틱, 저절로 움직이는 스틱, 끝까지 눌리지 않는 트리거. 게임큐브 게임에 적용되고, Wii 게임에는 게임큐브 어댑터나 USB 컨트롤러를 쓰는 동안 적용됩니다.',
     "Wii's GameCube port {1}": 'Wii 게임큐브 포트 {1}',
     'Adapter port {1}': '어댑터 포트 {1}',
     'USB controller {1}': 'USB 컨트롤러 {1}',
@@ -10172,7 +8861,6 @@ KO.update({
 })
 FR.update({
     'Calibrate a GameCube controller': 'Calibrer une manette GameCube',
-    "Tests a GameCube controller and fixes a worn one: sticks that don't reach the edge, sticks that drift, triggers that don't go all the way. GameCube games get the fix, and Wii games get it while a GameCube adapter or USB controller is in use.": "Teste une manette GameCube et corrige une manette usée : sticks qui n'atteignent pas le bord, sticks qui dérivent, gâchettes qui ne descendent pas jusqu'au bout. Les jeux GameCube en profitent, et les jeux Wii tant qu'un adaptateur GameCube ou une manette USB est utilisé.",
     "Wii's GameCube port {1}": 'Port GameCube {1} de la Wii',
     'Adapter port {1}': "Port {1} de l'adaptateur",
     'USB controller {1}': 'Manette USB {1}',
@@ -10278,11 +8966,6 @@ T.update({
         "そのフォルダは追加できません。ドライブの中の、パスがもっと短く名前に;がないフォルダを選んでください。",
         "Essa pasta não pode ser adicionada. Escolha uma pasta dentro da unidade com um caminho mais curto, sem ; no nome.",
         "Quella cartella non si può aggiungere. Scegli una cartella dentro l'unità con un percorso più corto, senza ; nel nome."),
-    "More folders to look for games in, on the SD card or the USB drive, besides wbfs and games.": (
-        "Más carpetas donde buscar juegos, en la tarjeta SD o la unidad USB, además de wbfs y games.",
-        "wbfsとgamesのほかに、SDカードやUSBドライブでゲームを探すフォルダです。",
-        "Mais pastas onde procurar jogos, no cartão SD ou na unidade USB, além de wbfs e games.",
-        "Altre cartelle in cui cercare giochi, sulla scheda SD o sull'unità USB, oltre a wbfs e games."),
     "Home looks for games in these folders when you leave Settings.": (
         "Inicio busca juegos en estas carpetas al salir de Ajustes.",
         "設定を出ると、ホームがこれらのフォルダでゲームを探します。",
@@ -10305,7 +8988,6 @@ KO.update({
     "That folder is in the list already.": "그 폴더는 이미 목록에 있습니다.",
     "RiftWii always looks in wbfs and games, so there is no need to add them.": "RiftWii는 항상 wbfs와 games를 찾으므로 추가할 필요가 없습니다.",
     "That folder can't be added. Pick a folder inside the drive with a shorter path, without ; in its name.": "그 폴더는 추가할 수 없습니다. 드라이브 안에 있고 경로가 더 짧으며 이름에 ;가 없는 폴더를 고르세요.",
-    "More folders to look for games in, on the SD card or the USB drive, besides wbfs and games.": "wbfs와 games 말고도 SD 카드나 USB 드라이브에서 게임을 찾을 폴더입니다.",
     "Home looks for games in these folders when you leave Settings.": "설정을 나가면 홈이 이 폴더들에서 게임을 찾습니다.",
 })
 FR.update({
@@ -10324,14 +9006,12 @@ FR.update({
     "That folder is in the list already.": "Ce dossier est déjà dans la liste.",
     "RiftWii always looks in wbfs and games, so there is no need to add them.": "RiftWii cherche toujours dans wbfs et games, inutile de les ajouter.",
     "That folder can't be added. Pick a folder inside the drive with a shorter path, without ; in its name.": "Ce dossier ne peut pas être ajouté. Choisissez un dossier à l'intérieur du support avec un chemin plus court, sans ; dans son nom.",
-    "More folders to look for games in, on the SD card or the USB drive, besides wbfs and games.": "D'autres dossiers où chercher des jeux, sur la carte SD ou le stockage USB, en plus de wbfs et games.",
     "Home looks for games in these folders when you leave Settings.": "L'Accueil cherche des jeux dans ces dossiers quand vous quittez les Paramètres.",
 })
 
 # GameCube named memory cards (#511).
 T.update({
     "Named: {1}": ("Con nombre: {1}", "名前付き: {1}", "Com nome: {1}", "Con nome: {1}"),
-    "Saves go to the named memory card {1} on the SD card: {2}.": ("Las partidas se guardan en la tarjeta de memoria con nombre {1} de la tarjeta SD: {2}.", "セーブはSDカードの名前付きメモリーカード「{1}」に入ります: {2}。", "Os jogos salvos vão para o cartão de memória com nome {1} no cartão SD: {2}.", "I salvataggi vanno nella scheda di memoria con nome {1} sulla scheda SD: {2}."),
     "Name the new card": ("Ponle nombre a la tarjeta nueva", "新しいカードの名前", "Dê um nome ao cartão novo", "Dai un nome alla nuova scheda"),
     "New card": ("Tarjeta nueva", "新しいカード", "Cartão novo", "Nuova scheda"),
     "Other kinds of card": ("Otros tipos de tarjeta", "ほかの種類のカード", "Outros tipos de cartão", "Altri tipi di scheda"),
@@ -10341,11 +9021,9 @@ T.update({
     "Japanese games' cards": ("Tarjetas de juegos japoneses", "日本のゲームのカード", "Cartões de jogos japoneses", "Schede dei giochi giapponesi"),
     "Cards for this game's region": ("Tarjetas para la región de este juego", "このゲームの地域のカード", "Cartões da região deste jogo", "Schede per la regione di questo gioco"),
     "Use 1 to {1} letters, digits, spaces, - or ' for a card's name.": ("Usa de 1 a {1} letras, dígitos, espacios, - o ' para el nombre de la tarjeta.", "カードの名前には、英字、数字、スペース、-、'を1〜{1}文字使ってください。", "Use de 1 a {1} letras, dígitos, espaços, - ou ' no nome do cartão.", "Usa da 1 a {1} lettere, cifre, spazi, - o ' per il nome della scheda."),
-    "Press A to pick another named card or make a new one; Left for the other kinds of card.": ("Pulsa A para elegir otra tarjeta con nombre o crear una nueva; Izquierda para los otros tipos de tarjeta.", "Aでほかの名前付きカードを選ぶか新しく作り、左でほかの種類のカードにします。", "Aperte A para escolher outro cartão com nome ou criar um novo; Esquerda para os outros tipos de cartão.", "Premi A per scegliere un'altra scheda con nome o crearne una nuova; Sinistra per gli altri tipi di scheda."),
 })
 KO.update({
     "Named: {1}": "이름: {1}",
-    "Saves go to the named memory card {1} on the SD card: {2}.": "저장 데이터는 SD 카드의 이름 있는 메모리 카드 {1}에 저장됩니다: {2}.",
     "Name the new card": "새 카드 이름",
     "New card": "새 카드",
     "Other kinds of card": "다른 종류의 카드",
@@ -10355,11 +9033,9 @@ KO.update({
     "Japanese games' cards": "일본 게임용 카드",
     "Cards for this game's region": "이 게임 지역용 카드",
     "Use 1 to {1} letters, digits, spaces, - or ' for a card's name.": "카드 이름에는 영문자, 숫자, 공백, -, '를 1~{1}자 사용하세요.",
-    "Press A to pick another named card or make a new one; Left for the other kinds of card.": "A를 눌러 다른 이름 있는 카드를 고르거나 새로 만들고, 왼쪽으로 다른 종류의 카드를 고릅니다.",
 })
 FR.update({
     "Named: {1}": "Nommée : {1}",
-    "Saves go to the named memory card {1} on the SD card: {2}.": "Les sauvegardes vont sur la carte mémoire nommée {1} de la carte SD : {2}.",
     "Name the new card": "Nommez la nouvelle carte",
     "New card": "Nouvelle carte",
     "Other kinds of card": "Autres types de carte",
@@ -10369,7 +9045,6 @@ FR.update({
     "Japanese games' cards": "Cartes des jeux japonais",
     "Cards for this game's region": "Cartes pour la région de ce jeu",
     "Use 1 to {1} letters, digits, spaces, - or ' for a card's name.": "Utilisez de 1 à {1} lettres, chiffres, espaces, - ou ' pour le nom de la carte.",
-    "Press A to pick another named card or make a new one; Left for the other kinds of card.": "Appuyez sur A pour choisir une autre carte nommée ou en créer une ; Gauche pour les autres types de carte.",
 })
 
 # Restoring a named memory card (#511).
@@ -10422,6 +9097,268 @@ FR.update({
     "CTGP-R keeps its save on the SD card, in {1}. The Wii's save is copied in when the folder has none.": "CTGP-R garde sa sauvegarde sur la carte SD, dans {1}. La sauvegarde de la Wii y est copiée si le dossier n'en a pas.",
 })
 
+
+# CTGP-R's updater, run by RiftWii before the game starts (docs/PLUGINS.md, "The ctgpupd plugin").
+T.update({
+    "CTGP-R update": ("Actualización de CTGP-R", "CTGP-Rの更新", "Atualização do CTGP-R", "Aggiornamento di CTGP-R"),
+    "Updating CTGP-R": ("Actualizando CTGP-R", "CTGP-Rを更新中", "Atualizando o CTGP-R", "Aggiornamento di CTGP-R"),
+    "CTGP-R update failed": ("Error al actualizar CTGP-R", "CTGP-Rの更新に失敗しました",
+                             "Falha na atualização do CTGP-R", "Aggiornamento di CTGP-R non riuscito"),
+    "The update could not be installed: {1}. CTGP-R starts without it.": (
+        "No se pudo instalar la actualización: {1}. CTGP-R empezará sin ella.",
+        "更新をインストールできませんでした: {1}。CTGP-Rは更新なしで起動します。",
+        "Não foi possível instalar a atualização: {1}. O CTGP-R vai começar sem ela.",
+        "Impossibile installare l'aggiornamento: {1}. CTGP-R partirà senza."),
+    # An update that failed and could not be taken back out of the pack:
+    # the launch tries the undo again first (CtgpUndoWaiting).
+    "The update could not be installed: {1}.": (
+        "No se pudo instalar la actualización: {1}.",
+        "更新をインストールできませんでした: {1}。",
+        "Não foi possível instalar a atualização: {1}.",
+        "Impossibile installare l'aggiornamento: {1}."),
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}.": (
+        "Se han actualizado las listas de hashes de CTGP-R, pero no se ha podido instalar la siguiente actualización: {1}.",
+        "CTGP-Rのハッシュリストは更新されましたが、次の更新はインストールできませんでした: {1}。",
+        "As listas de hashes do CTGP-R foram atualizadas, mas não foi possível instalar a atualização seguinte: {1}.",
+        "Gli elenchi di hash di CTGP-R sono stati aggiornati, ma non è stato possibile installare l'aggiornamento successivo: {1}."),
+    "CTGP-R was updated to {1}, but the next update could not be installed: {2}.": (
+        "CTGP-R se ha actualizado a {1}, pero no se ha podido instalar la siguiente actualización: {2}.",
+        "CTGP-Rは{1}に更新されましたが、次の更新はインストールできませんでした: {2}。",
+        "O CTGP-R foi atualizado para {1}, mas não foi possível instalar a atualização seguinte: {2}.",
+        "CTGP-R è stato aggiornato a {1}, ma non è stato possibile installare l'aggiornamento successivo: {2}."),
+    "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works.": (
+        "Lo que cambió aún no se ha podido deshacer. RiftWii lo intentará de nuevo antes de iniciar CTGP-R, y CTGP-R solo se inicia cuando lo consiga.",
+        "変更された部分はまだ元に戻せていません。RiftWiiはCTGP-Rを起動する前にもう一度試し、元に戻せたときだけCTGP-Rを起動します。",
+        "O que ela alterou ainda não pôde ser desfeito. O RiftWii tenta de novo antes de iniciar o CTGP-R, e o CTGP-R só inicia quando isso funcionar.",
+        "Le modifiche non è stato ancora possibile annullarle. RiftWii riprova prima di avviare CTGP-R, e CTGP-R si avvia solo quando ci riesce."),
+})
+KO.update({
+    "CTGP-R update": "CTGP-R 업데이트",
+    "Updating CTGP-R": "CTGP-R 업데이트 중",
+    "CTGP-R update failed": "CTGP-R 업데이트 실패",
+    "The update could not be installed: {1}. CTGP-R starts without it.":
+        "업데이트를 설치할 수 없습니다: {1}. CTGP-R은 업데이트 없이 시작합니다.",
+    "The update could not be installed: {1}.":
+        "업데이트를 설치할 수 없습니다: {1}.",
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}.":
+        "CTGP-R의 해시 목록이 업데이트되었지만 다음 업데이트를 설치할 수 없었습니다: {1}.",
+    "CTGP-R was updated to {1}, but the next update could not be installed: {2}.":
+        "CTGP-R이 {1}(으)로 업데이트되었지만 다음 업데이트를 설치할 수 없었습니다: {2}.",
+    "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works.":
+        "변경된 내용을 아직 되돌리지 못했습니다. RiftWii가 CTGP-R을 시작하기 전에 다시 시도하며, 되돌리는 데 성공해야 CTGP-R이 시작됩니다.",
+})
+FR.update({
+    "CTGP-R update": "Mise à jour de CTGP-R",
+    "Updating CTGP-R": "Mise à jour de CTGP-R",
+    "CTGP-R update failed": "Échec de la mise à jour de CTGP-R",
+    "The update could not be installed: {1}. CTGP-R starts without it.":
+        "Impossible d'installer la mise à jour : {1}. CTGP-R démarre sans elle.",
+    "The update could not be installed: {1}.":
+        "Impossible d'installer la mise à jour : {1}.",
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}.":
+        "Les listes de hachages de CTGP-R ont été mises à jour, mais la mise à jour suivante n'a pas pu être installée : {1}.",
+    "CTGP-R was updated to {1}, but the next update could not be installed: {2}.":
+        "CTGP-R a été mis à jour vers {1}, mais la mise à jour suivante n'a pas pu être installée : {2}.",
+    "What it changed could not be put back yet. RiftWii tries again before CTGP-R starts, and CTGP-R starts only once that works.":
+        "Ce qu'elle a modifié n'a pas encore pu être annulé. RiftWii réessaie avant de démarrer CTGP-R, et CTGP-R ne démarre qu'une fois l'annulation réussie.",
+})
+
+# RiftWii's own CTGP-R update check and download, and the undo of an
+# interrupted update.
+T.update({
+    "Checking for a CTGP-R update...": ("Buscando una actualización de CTGP-R...", "CTGP-Rの更新を確認しています...",
+                                        "Procurando uma atualização do CTGP-R...", "Ricerca di un aggiornamento di CTGP-R..."),
+    "The update could not be downloaded: {1}. CTGP-R starts without it.": (
+        "No se pudo descargar la actualización: {1}. CTGP-R empezará sin ella.",
+        "更新をダウンロードできませんでした: {1}。CTGP-Rは更新なしで起動します。",
+        "Não foi possível baixar a atualização: {1}. O CTGP-R vai começar sem ela.",
+        "Impossibile scaricare l'aggiornamento: {1}. CTGP-R partirà senza."),
+    "An earlier CTGP-R update was interrupted and could not be undone: {1}. Install CTGP-R again with its own installer, then delete update-journal.bin and update-journal-jelly.bin from the ctgpr folder on the SD card.": (
+        "Una actualización anterior de CTGP-R se interrumpió y no se pudo deshacer: {1}. Vuelve a instalar CTGP-R con su propio instalador y después borra update-journal.bin y update-journal-jelly.bin de la carpeta ctgpr de la tarjeta SD.",
+        "以前のCTGP-Rの更新が中断され、元に戻せませんでした: {1}。CTGP-R専用のインストーラーで再インストールしてから、SDカードのctgprフォルダーにあるupdate-journal.binとupdate-journal-jelly.binを削除してください。",
+        "Uma atualização anterior do CTGP-R foi interrompida e não pôde ser desfeita: {1}. Instale o CTGP-R de novo com o instalador dele e depois apague update-journal.bin e update-journal-jelly.bin da pasta ctgpr do cartão SD.",
+        "Un aggiornamento precedente di CTGP-R è stato interrotto e non è stato possibile annullarlo: {1}. Reinstalla CTGP-R con il suo programma di installazione, poi elimina update-journal.bin e update-journal-jelly.bin dalla cartella ctgpr della scheda SD."),
+    "The CTGP-R update on the SD card can't be used ({1}), so it was set aside.": (
+        "La actualización de CTGP-R de la tarjeta SD no se puede usar ({1}), así que se ha apartado.",
+        "SDカードのCTGP-Rの更新は使用できないため（{1}）、別に移しました。",
+        "A atualização do CTGP-R no cartão SD não pode ser usada ({1}), então foi deixada de lado.",
+        "L'aggiornamento di CTGP-R sulla scheda SD non può essere usato ({1}), quindi è stato messo da parte."),
+    "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, so it was set aside.": (
+        "La actualización de CTGP-R de la tarjeta SD es para la versión {1}, pero está instalado CTGP-R {2}, así que se ha apartado.",
+        "SDカードのCTGP-Rの更新はバージョン{1}用ですが、インストールされているのはCTGP-R {2}のため、別に移しました。",
+        "A atualização do CTGP-R no cartão SD é para a versão {1}, mas o CTGP-R {2} está instalado, então foi deixada de lado.",
+        "L'aggiornamento di CTGP-R sulla scheda SD è per la versione {1}, ma è installato CTGP-R {2}, quindi è stato messo da parte."),    "The CTGP-R update on the SD card can't be used ({1}), and it could not be moved aside. CTGP-R starts without it.": (
+        "La actualización de CTGP-R de la tarjeta SD no se puede usar ({1}) y no se ha podido apartar. CTGP-R se inicia sin ella.",
+        "SDカードのCTGP-Rの更新は使用できず（{1}）、別に移すこともできませんでした。CTGP-Rは更新なしで起動します。",
+        "A atualização do CTGP-R no cartão SD não pode ser usada ({1}) e não foi possível deixá-la de lado. O CTGP-R inicia sem ela.",
+        "L'aggiornamento di CTGP-R sulla scheda SD non può essere usato ({1}) e non è stato possibile metterlo da parte. CTGP-R si avvia senza."),
+    "The CTGP-R update on the SD card is already installed, but it could not be moved aside. CTGP-R starts now.": (
+        "La actualización de CTGP-R de la tarjeta SD ya está instalada, pero no se ha podido apartar. CTGP-R se inicia ahora.",
+        "SDカードのCTGP-Rの更新はすでにインストールされていますが、別に移せませんでした。CTGP-Rを起動します。",
+        "A atualização do CTGP-R no cartão SD já está instalada, mas não foi possível deixá-la de lado. O CTGP-R inicia agora.",
+        "L'aggiornamento di CTGP-R sulla scheda SD è già installato, ma non è stato possibile metterlo da parte. CTGP-R si avvia ora."),
+    "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, and it could not be moved aside. CTGP-R starts without it.": (
+        "La actualización de CTGP-R de la tarjeta SD es para la versión {1}, pero está instalado CTGP-R {2}, y no se ha podido apartar. CTGP-R se inicia sin ella.",
+        "SDカードのCTGP-Rの更新はバージョン{1}用ですが、インストールされているのはCTGP-R {2}で、別に移すこともできませんでした。CTGP-Rは更新なしで起動します。",
+        "A atualização do CTGP-R no cartão SD é para a versão {1}, mas o CTGP-R {2} está instalado, e não foi possível deixá-la de lado. O CTGP-R inicia sem ela.",
+        "L'aggiornamento di CTGP-R sulla scheda SD è per la versione {1}, ma è installato CTGP-R {2}, e non è stato possibile metterlo da parte. CTGP-R si avvia senza."),    "Less than a minute left": ("Queda menos de un minuto", "残り1分未満", "Falta menos de um minuto", "Manca meno di un minuto"),
+    "About a minute left": ("Queda aproximadamente un minuto", "残り約1分", "Falta cerca de um minuto", "Manca circa un minuto"),
+    "About {1} minutes left": ("Quedan aproximadamente {1} minutos", "残り約{1}分", "Faltam cerca de {1} minutos", "Mancano circa {1} minuti"),
+})
+KO.update({
+    "Checking for a CTGP-R update...": "CTGP-R 업데이트를 확인하는 중...",
+    "The update could not be downloaded: {1}. CTGP-R starts without it.":
+        "업데이트를 다운로드할 수 없습니다: {1}. CTGP-R은 업데이트 없이 시작합니다.",
+    "An earlier CTGP-R update was interrupted and could not be undone: {1}. Install CTGP-R again with its own installer, then delete update-journal.bin and update-journal-jelly.bin from the ctgpr folder on the SD card.":
+        "이전 CTGP-R 업데이트가 중단되었고 되돌릴 수 없습니다: {1}. CTGP-R 설치 프로그램으로 다시 설치한 다음, SD 카드의 ctgpr 폴더에서 update-journal.bin과 update-journal-jelly.bin을 삭제하세요.",
+    "The CTGP-R update on the SD card can't be used ({1}), so it was set aside.":
+        "SD 카드의 CTGP-R 업데이트를 사용할 수 없어서({1}) 따로 옮겼습니다.",
+    "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, so it was set aside.":
+        "SD 카드의 CTGP-R 업데이트는 {1} 버전용이지만 설치된 것은 CTGP-R {2}이라서 따로 옮겼습니다.",    "The CTGP-R update on the SD card can't be used ({1}), and it could not be moved aside. CTGP-R starts without it.":
+        "SD 카드의 CTGP-R 업데이트를 사용할 수 없고({1}) 따로 옮길 수도 없었습니다. CTGP-R은 업데이트 없이 시작합니다.",
+    "The CTGP-R update on the SD card is already installed, but it could not be moved aside. CTGP-R starts now.":
+        "SD 카드의 CTGP-R 업데이트는 이미 설치되어 있지만 따로 옮길 수 없었습니다. CTGP-R을 시작합니다.",
+    "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, and it could not be moved aside. CTGP-R starts without it.":
+        "SD 카드의 CTGP-R 업데이트는 {1} 버전용이지만 설치된 것은 CTGP-R {2}이고, 따로 옮길 수도 없었습니다. CTGP-R은 업데이트 없이 시작합니다.",    "Less than a minute left":
+        "1분 미만 남음",
+    "About a minute left":
+        "약 1분 남음",
+    "About {1} minutes left":
+        "약 {1}분 남음",
+})
+FR.update({
+    "Checking for a CTGP-R update...": "Recherche d'une mise à jour de CTGP-R...",
+    "The update could not be downloaded: {1}. CTGP-R starts without it.":
+        "Impossible de télécharger la mise à jour : {1}. CTGP-R démarre sans elle.",
+    "An earlier CTGP-R update was interrupted and could not be undone: {1}. Install CTGP-R again with its own installer, then delete update-journal.bin and update-journal-jelly.bin from the ctgpr folder on the SD card.":
+        "Une mise à jour précédente de CTGP-R a été interrompue et n'a pas pu être annulée : {1}. Réinstallez CTGP-R avec son propre programme d'installation, puis supprimez update-journal.bin et update-journal-jelly.bin du dossier ctgpr de la carte SD.",
+    "The CTGP-R update on the SD card can't be used ({1}), so it was set aside.":
+        "La mise à jour de CTGP-R sur la carte SD est inutilisable ({1}) : elle a été mise de côté.",
+    "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, so it was set aside.":
+        "La mise à jour de CTGP-R sur la carte SD est pour la version {1}, mais CTGP-R {2} est installé : elle a été mise de côté.",    "The CTGP-R update on the SD card can't be used ({1}), and it could not be moved aside. CTGP-R starts without it.":
+        "La mise à jour de CTGP-R sur la carte SD est inutilisable ({1}) et n'a pas pu être mise de côté. CTGP-R démarre sans elle.",
+    "The CTGP-R update on the SD card is already installed, but it could not be moved aside. CTGP-R starts now.":
+        "La mise à jour de CTGP-R sur la carte SD est déjà installée, mais elle n'a pas pu être mise de côté. CTGP-R démarre.",
+    "The CTGP-R update on the SD card is for version {1}, but CTGP-R {2} is installed, and it could not be moved aside. CTGP-R starts without it.":
+        "La mise à jour de CTGP-R sur la carte SD est pour la version {1}, mais CTGP-R {2} est installé, et elle n'a pas pu être mise de côté. CTGP-R démarre sans elle.",    "Less than a minute left":
+        "Moins d'une minute restante",
+    "About a minute left":
+        "Environ une minute restante",
+    "About {1} minutes left":
+        "Environ {1} minutes restantes",
+})
+
+T.update({
+    'A CTGP-R update is available. Update CTGP-R to the latest version now? The first update is {1} MB; there may be more after it.': ('Hay una actualización de CTGP-R. ¿Actualizar CTGP-R a la última versión ahora? La primera actualización ocupa {1} MB; puede haber más después.', 'CTGP-Rの更新があります。今すぐCTGP-Rを最新版に更新しますか? 最初の更新は{1} MBで、その後にもまだあるかもしれません。', 'Há uma atualização do CTGP-R. Atualizar o CTGP-R para a versão mais recente agora? A primeira atualização tem {1} MB; pode haver mais depois dela.', "È disponibile un aggiornamento di CTGP-R. Aggiornare ora CTGP-R all'ultima versione? Il primo aggiornamento è di {1} MB; potrebbero essercene altri dopo."),
+    'A CTGP-R update is ready. Update CTGP-R to the latest version now?': ('Hay una actualización de CTGP-R lista. ¿Actualizar CTGP-R a la última versión ahora?', 'CTGP-Rの更新の準備ができています。今すぐCTGP-Rを最新版に更新しますか?', 'Uma atualização do CTGP-R está pronta. Atualizar o CTGP-R para a versão mais recente agora?', "Un aggiornamento di CTGP-R è pronto. Aggiornare ora CTGP-R all'ultima versione?"),
+    'CTGP-R was updated to {1}, but the next update could not be installed: {2}. CTGP-R starts now.': ('CTGP-R se ha actualizado a {1}, pero no se ha podido instalar la siguiente actualización: {2}. CTGP-R se inicia ahora.', 'CTGP-Rは{1}に更新されましたが、次の更新はインストールできませんでした: {2}。CTGP-Rを起動します。', 'O CTGP-R foi atualizado para {1}, mas não foi possível instalar a atualização seguinte: {2}. O CTGP-R inicia agora.', "CTGP-R è stato aggiornato a {1}, ma non è stato possibile installare l'aggiornamento successivo: {2}. CTGP-R si avvia ora."),
+    'CTGP-R was updated to {1}. CTGP-R starts now.': ('CTGP-R se ha actualizado a {1}. CTGP-R se inicia ahora.', 'CTGP-Rは{1}に更新されました。CTGP-Rを起動します。', 'O CTGP-R foi atualizado para {1}. O CTGP-R inicia agora.', 'CTGP-R è stato aggiornato a {1}. CTGP-R si avvia ora.'),
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}. CTGP-R starts now.": ('Se han actualizado las listas de hashes de CTGP-R, pero no se ha podido instalar la siguiente actualización: {1}. CTGP-R se inicia ahora.', 'CTGP-Rのハッシュリストは更新されましたが、次の更新はインストールできませんでした: {1}。CTGP-Rを起動します。', 'As listas de hashes do CTGP-R foram atualizadas, mas não foi possível instalar a atualização seguinte: {1}. O CTGP-R inicia agora.', "Gli elenchi di hash di CTGP-R sono stati aggiornati, ma non è stato possibile installare l'aggiornamento successivo: {1}. CTGP-R si avvia ora."),
+    "CTGP-R's hash lists were updated. CTGP-R starts now.": ('Se han actualizado las listas de hashes de CTGP-R. CTGP-R se inicia ahora.', 'CTGP-Rのハッシュリストが更新されました。CTGP-Rを起動します。', 'As listas de hashes do CTGP-R foram atualizadas. O CTGP-R inicia agora.', 'Gli elenchi di hash di CTGP-R sono stati aggiornati. CTGP-R si avvia ora.'),
+    'File {1} of {2}': ('Archivo {1} de {2}', 'ファイル {1}/{2}', 'Ficheiro {1} de {2}', 'File {1} di {2}'),
+    'Update {1}: CTGP-R {2} to {3}': ('Actualización {1}: CTGP-R {2} a {3}', '更新 {1}: CTGP-R {2}から{3}へ', 'Atualização {1}: CTGP-R {2} para {3}', 'Aggiornamento {1}: CTGP-R da {2} a {3}'),
+    "Update {1}: CTGP-R's hash lists": ('Actualización {1}: listas de hashes de CTGP-R', '更新 {1}: CTGP-Rのハッシュリスト', 'Atualização {1}: listas de hashes do CTGP-R', 'Aggiornamento {1}: elenchi di hash di CTGP-R'),
+    'Update {1}: downloading...': ('Actualización {1}: descargando...', '更新 {1}: ダウンロード中...', 'Atualização {1}: a transferir...', 'Aggiornamento {1}: download in corso...'),
+    "the server offered an update for {1}, which RiftWii doesn't install": ('el servidor ofreció una actualización para {1}, que RiftWii no instala', 'サーバーが{1}の更新を提示しましたが、RiftWiiはそれをインストールしません', 'o servidor ofereceu uma atualização para {1}, que o RiftWii não instala', 'il server ha offerto un aggiornamento per {1}, che RiftWii non installa'),
+    'the server offered {1} {2}, which is not newer than what is installed': ('el servidor ofreció {1} {2}, que no es más reciente que lo instalado', 'サーバーが{1} {2}を提示しましたが、インストール済みのものより新しくありません', 'o servidor ofereceu {1} {2}, que não é mais recente do que o que está instalado', 'il server ha offerto {1} {2}, che non è più recente di quanto installato'),
+    'the server offered {1} {2} again after it was installed': ('el servidor volvió a ofrecer {1} {2} después de instalarlo', 'サーバーがインストール後に{1} {2}を再び提示しました', 'o servidor voltou a oferecer {1} {2} depois de ter sido instalado', 'il server ha offerto di nuovo {1} {2} dopo che era stato installato'),
+    '{1} updates were installed in a row, the most at one start; the rest install next time': ('se instalaron {1} actualizaciones seguidas, el máximo en un inicio; el resto se instala la próxima vez', '{1}件の更新を続けてインストールしました。1回の起動ではこれが上限で、残りは次回インストールされます', 'foram instaladas {1} atualizações seguidas, o máximo num arranque; as restantes instalam-se da próxima vez', 'sono stati installati {1} aggiornamenti di fila, il massimo per un avvio; gli altri si installano la prossima volta'),
+    'the last update went in, but its file on the SD card could not be moved aside': ('la última actualización se instaló, pero su archivo en la tarjeta SD no se pudo apartar', '最後の更新はインストールされましたが、SDカード上のそのファイルを移動できませんでした', 'a última atualização foi instalada, mas o seu ficheiro no cartão SD não pôde ser posto de lado', "l'ultimo aggiornamento è stato installato, ma il suo file sulla scheda SD non è stato possibile spostarlo"),
+    "The next CTGP-R update needs more room in jelly.bin, so CTGP-R's channel installs it itself. CTGP-R starts now.": ('La siguiente actualización de CTGP-R necesita más espacio en jelly.bin, así que el canal de CTGP-R la instala por sí mismo. CTGP-R se inicia ahora.', '次のCTGP-Rの更新はjelly.binにもっと空きが必要なため、CTGP-Rのチャンネルが自分でインストールします。CTGP-Rを起動します。', 'A próxima atualização do CTGP-R precisa de mais espaço no jelly.bin, por isso o canal do CTGP-R instala-a ele próprio. O CTGP-R inicia agora.', 'Il prossimo aggiornamento di CTGP-R richiede più spazio in jelly.bin, quindi lo installa il canale di CTGP-R. CTGP-R si avvia ora.'),
+    "The next CTGP-R update is in a form RiftWii can't install, so CTGP-R's channel installs it itself. CTGP-R starts now.": ('La siguiente actualización de CTGP-R está en un formato que RiftWii no puede instalar, así que el canal de CTGP-R la instala por sí mismo. CTGP-R se inicia ahora.', '次のCTGP-Rの更新はRiftWiiがインストールできない形式のため、CTGP-Rのチャンネルが自分でインストールします。CTGP-Rを起動します。', 'A próxima atualização do CTGP-R está num formato que o RiftWii não consegue instalar, por isso o canal do CTGP-R instala-a ele próprio. O CTGP-R inicia agora.', 'Il prossimo aggiornamento di CTGP-R è in un formato che RiftWii non sa installare, quindi lo installa il canale di CTGP-R. CTGP-R si avvia ora.'),
+    "CTGP-R's hash lists were updated. CTGP-R's channel installs the next update itself. CTGP-R starts now.": ('Se han actualizado las listas de hashes de CTGP-R. El canal de CTGP-R instala la siguiente actualización por sí mismo. CTGP-R se inicia ahora.', 'CTGP-Rのハッシュリストが更新されました。次の更新はCTGP-Rのチャンネルが自分でインストールします。CTGP-Rを起動します。', 'As listas de hashes do CTGP-R foram atualizadas. O canal do CTGP-R instala a próxima atualização ele próprio. O CTGP-R inicia agora.', 'Gli elenchi di hash di CTGP-R sono stati aggiornati. Il prossimo aggiornamento lo installa il canale di CTGP-R. CTGP-R si avvia ora.'),
+    "CTGP-R was updated to {1}. CTGP-R's channel installs the next update itself. CTGP-R starts now.": ('CTGP-R se ha actualizado a {1}. El canal de CTGP-R instala la siguiente actualización por sí mismo. CTGP-R se inicia ahora.', 'CTGP-Rは{1}に更新されました。次の更新はCTGP-Rのチャンネルが自分でインストールします。CTGP-Rを起動します。', 'O CTGP-R foi atualizado para {1}. O canal do CTGP-R instala a próxima atualização ele próprio. O CTGP-R inicia agora.', 'CTGP-R è stato aggiornato a {1}. Il prossimo aggiornamento lo installa il canale di CTGP-R. CTGP-R si avvia ora.'),
+    'The CTGP-R update the server offers changed after Update was chosen, so nothing was downloaded. RiftWii checks again the next time CTGP-R starts. CTGP-R starts now.': ('La actualización de CTGP-R que ofrece el servidor cambió después de elegir Actualizar, así que no se descargó nada. RiftWii volverá a comprobarlo la próxima vez que se inicie CTGP-R. CTGP-R se inicia ahora.', '「更新」を選んだ後でサーバーが提示するCTGP-Rの更新が変わったため、何もダウンロードされませんでした。次にCTGP-Rを起動するときにRiftWiiが再確認します。CTGP-Rを起動します。', 'A atualização do CTGP-R oferecida pelo servidor mudou depois de escolher Atualizar, por isso nada foi transferido. O RiftWii volta a verificar da próxima vez que o CTGP-R iniciar. O CTGP-R inicia agora.', "L'aggiornamento di CTGP-R offerto dal server è cambiato dopo aver scelto Aggiorna, quindi non è stato scaricato nulla. RiftWii controllerà di nuovo al prossimo avvio di CTGP-R. CTGP-R si avvia ora."),
+    'the update the server offers changed after Update was chosen, so nothing was downloaded': ('la actualización que ofrece el servidor cambió después de elegir Actualizar, así que no se descargó nada', '「更新」を選んだ後でサーバーが提示する更新が変わったため、何もダウンロードされませんでした', 'a atualização oferecida pelo servidor mudou depois de escolher Atualizar, por isso nada foi transferido', "l'aggiornamento offerto dal server è cambiato dopo aver scelto Aggiorna, quindi non è stato scaricato nulla"),
+})
+KO.update({
+    'A CTGP-R update is available. Update CTGP-R to the latest version now? The first update is {1} MB; there may be more after it.':
+        'CTGP-R 업데이트가 있습니다. 지금 CTGP-R을 최신 버전으로 업데이트할까요? 첫 업데이트는 {1} MB이며, 그 뒤에 더 있을 수 있습니다.',
+    'A CTGP-R update is ready. Update CTGP-R to the latest version now?':
+        'CTGP-R 업데이트가 준비되었습니다. 지금 CTGP-R을 최신 버전으로 업데이트할까요?',
+    'CTGP-R was updated to {1}, but the next update could not be installed: {2}. CTGP-R starts now.':
+        'CTGP-R이 {1}(으)로 업데이트되었지만 다음 업데이트를 설치할 수 없었습니다: {2}. CTGP-R을 시작합니다.',
+    'CTGP-R was updated to {1}. CTGP-R starts now.':
+        'CTGP-R이 {1}(으)로 업데이트되었습니다. CTGP-R을 시작합니다.',
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}. CTGP-R starts now.":
+        'CTGP-R의 해시 목록이 업데이트되었지만 다음 업데이트를 설치할 수 없었습니다: {1}. CTGP-R을 시작합니다.',
+    "CTGP-R's hash lists were updated. CTGP-R starts now.":
+        'CTGP-R의 해시 목록이 업데이트되었습니다. CTGP-R을 시작합니다.',
+    'File {1} of {2}':
+        '파일 {1}/{2}',
+    'Update {1}: CTGP-R {2} to {3}':
+        '업데이트 {1}: CTGP-R {2}에서 {3}(으)로',
+    "Update {1}: CTGP-R's hash lists":
+        '업데이트 {1}: CTGP-R 해시 목록',
+    'Update {1}: downloading...':
+        '업데이트 {1}: 다운로드 중...',
+    "the server offered an update for {1}, which RiftWii doesn't install":
+        '서버가 {1}의 업데이트를 제공했지만 RiftWii는 이를 설치하지 않습니다',
+    'The CTGP-R update the server offers changed after Update was chosen, so nothing was downloaded. RiftWii checks again the next time CTGP-R starts. CTGP-R starts now.':
+        '업데이트를 선택한 뒤 서버가 제공하는 CTGP-R 업데이트가 바뀌어 아무것도 다운로드하지 않았습니다. 다음에 CTGP-R을 시작할 때 RiftWii가 다시 확인합니다. CTGP-R을 시작합니다.',
+    'the update the server offers changed after Update was chosen, so nothing was downloaded':
+        '업데이트를 선택한 뒤 서버가 제공하는 업데이트가 바뀌어 아무것도 다운로드하지 않았습니다',
+    "The next CTGP-R update needs more room in jelly.bin, so CTGP-R's channel installs it itself. CTGP-R starts now.":
+        '다음 CTGP-R 업데이트는 jelly.bin에 공간이 더 필요하므로 CTGP-R 채널이 직접 설치합니다. CTGP-R을 시작합니다.',
+    "The next CTGP-R update is in a form RiftWii can't install, so CTGP-R's channel installs it itself. CTGP-R starts now.":
+        '다음 CTGP-R 업데이트는 RiftWii가 설치할 수 없는 형식이므로 CTGP-R 채널이 직접 설치합니다. CTGP-R을 시작합니다.',
+    "CTGP-R's hash lists were updated. CTGP-R's channel installs the next update itself. CTGP-R starts now.":
+        'CTGP-R의 해시 목록이 업데이트되었습니다. 다음 업데이트는 CTGP-R 채널이 직접 설치합니다. CTGP-R을 시작합니다.',
+    "CTGP-R was updated to {1}. CTGP-R's channel installs the next update itself. CTGP-R starts now.":
+        'CTGP-R이 {1}(으)로 업데이트되었습니다. 다음 업데이트는 CTGP-R 채널이 직접 설치합니다. CTGP-R을 시작합니다.',
+    'the server offered {1} {2}, which is not newer than what is installed':
+        '서버가 {1} {2}을(를) 제공했지만 설치된 것보다 새롭지 않습니다',
+    'the server offered {1} {2} again after it was installed':
+        '서버가 설치 후에 {1} {2}을(를) 다시 제공했습니다',
+    '{1} updates were installed in a row, the most at one start; the rest install next time':
+        '{1}개의 업데이트를 연속으로 설치했습니다. 한 번 시작할 때의 최대치이며, 나머지는 다음에 설치됩니다',
+    'the last update went in, but its file on the SD card could not be moved aside':
+        '마지막 업데이트는 설치되었지만 SD 카드의 해당 파일을 옮길 수 없었습니다',
+})
+FR.update({
+    'A CTGP-R update is available. Update CTGP-R to the latest version now? The first update is {1} MB; there may be more after it.':
+        "Une mise à jour de CTGP-R est disponible. Mettre CTGP-R à jour vers la dernière version maintenant ? La première mise à jour fait {1} Mo ; il peut y en avoir d'autres après.",
+    'A CTGP-R update is ready. Update CTGP-R to the latest version now?':
+        'Une mise à jour de CTGP-R est prête. Mettre CTGP-R à jour vers la dernière version maintenant ?',
+    'CTGP-R was updated to {1}, but the next update could not be installed: {2}. CTGP-R starts now.':
+        "CTGP-R a été mis à jour vers {1}, mais la mise à jour suivante n'a pas pu être installée : {2}. CTGP-R démarre.",
+    'CTGP-R was updated to {1}. CTGP-R starts now.':
+        'CTGP-R a été mis à jour vers {1}. CTGP-R démarre.',
+    "CTGP-R's hash lists were updated, but the next update could not be installed: {1}. CTGP-R starts now.":
+        "Les listes de hachages de CTGP-R ont été mises à jour, mais la mise à jour suivante n'a pas pu être installée : {1}. CTGP-R démarre.",
+    "CTGP-R's hash lists were updated. CTGP-R starts now.":
+        'Les listes de hachages de CTGP-R ont été mises à jour. CTGP-R démarre.',
+    'File {1} of {2}':
+        'Fichier {1} sur {2}',
+    'Update {1}: CTGP-R {2} to {3}':
+        'Mise à jour {1} : CTGP-R {2} vers {3}',
+    "Update {1}: CTGP-R's hash lists":
+        'Mise à jour {1} : listes de hachages de CTGP-R',
+    'Update {1}: downloading...':
+        'Mise à jour {1} : téléchargement...',
+    "the server offered an update for {1}, which RiftWii doesn't install":
+        "le serveur a proposé une mise à jour pour {1}, que RiftWii n'installe pas",
+    'The CTGP-R update the server offers changed after Update was chosen, so nothing was downloaded. RiftWii checks again the next time CTGP-R starts. CTGP-R starts now.':
+        "La mise à jour de CTGP-R proposée par le serveur a changé après le choix de Mettre à jour, donc rien n'a été téléchargé. RiftWii vérifiera à nouveau au prochain démarrage de CTGP-R. CTGP-R démarre.",
+    'the update the server offers changed after Update was chosen, so nothing was downloaded':
+        "la mise à jour proposée par le serveur a changé après le choix de Mettre à jour, donc rien n'a été téléchargé",
+    "The next CTGP-R update needs more room in jelly.bin, so CTGP-R's channel installs it itself. CTGP-R starts now.":
+        "La prochaine mise à jour de CTGP-R a besoin de plus de place dans jelly.bin, donc la chaîne de CTGP-R l'installe elle-même. CTGP-R démarre.",
+    "The next CTGP-R update is in a form RiftWii can't install, so CTGP-R's channel installs it itself. CTGP-R starts now.":
+        "La prochaine mise à jour de CTGP-R est dans un format que RiftWii ne sait pas installer, donc la chaîne de CTGP-R l'installe elle-même. CTGP-R démarre.",
+    "CTGP-R's hash lists were updated. CTGP-R's channel installs the next update itself. CTGP-R starts now.":
+        'Les listes de hachages de CTGP-R ont été mises à jour. La chaîne de CTGP-R installe elle-même la mise à jour suivante. CTGP-R démarre.',
+    "CTGP-R was updated to {1}. CTGP-R's channel installs the next update itself. CTGP-R starts now.":
+        'CTGP-R a été mis à jour vers {1}. La chaîne de CTGP-R installe elle-même la mise à jour suivante. CTGP-R démarre.',
+    'the server offered {1} {2}, which is not newer than what is installed':
+        "le serveur a proposé {1} {2}, qui n'est pas plus récent que ce qui est installé",
+    'the server offered {1} {2} again after it was installed':
+        'le serveur a proposé à nouveau {1} {2} après son installation',
+    '{1} updates were installed in a row, the most at one start; the rest install next time':
+        "{1} mises à jour ont été installées à la suite, le maximum en un démarrage ; les autres s'installent la prochaine fois",
+    'the last update went in, but its file on the SD card could not be moved aside':
+        "la dernière mise à jour a été installée, mais son fichier sur la carte SD n'a pas pu être mis de côté",
+})
 T["CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."] = (
     "No se pudo preparar la imagen de juego de CTGP-R. El motivo está en sd:/riftwii/boot.log.",
     "CTGP-Rのゲームイメージを準備できませんでした。理由はsd:/riftwii/boot.logにあります。",
@@ -10477,11 +9414,6 @@ FR.update({
 # Emulated NAND manager.
 T.update({
     'Manage emulated NAND': ('Gestionar NAND emulada', '仮想NANDの管理', 'Gerenciar NAND emulada', 'Gestisci NAND emulata'),
-    "Install WAD files, or see and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.": (
-        'Instala archivos WAD, o mira y cambia lo que hay en una NAND emulada: borra canales instalados en ella, copia la partida de un juego o los Mii entre ella y la Wii, o quita su copia de los ajustes de la Wii.',
-        'WADファイルをインストールしたり、仮想NANDの中身を見て変更したりします。インストールしたチャンネルの削除、ゲームのセーブやMiiのWiiとのコピー、Wiiの設定のコピーの削除ができます。',
-        'Instale arquivos WAD, ou veja e mude o que há numa NAND emulada: apague canais instalados nela, copie o save de um jogo ou os Miis entre ela e o Wii, ou remova a cópia das configurações do Wii.',
-        'Installa file WAD, oppure vedi e modifica il contenuto di una NAND emulata: elimina i canali installati, copia il salvataggio di un gioco o i Mii tra essa e la Wii, oppure rimuovi la sua copia delle impostazioni della Wii.'),
     "See and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.": (
         'Mira y cambia lo que hay en una NAND emulada: borra canales instalados en ella, copia la partida de un juego o los Mii entre ella y la Wii, o quita su copia de los ajustes de la Wii.',
         '仮想NANDの中身を見て変更します。インストールしたチャンネルの削除、ゲームのセーブやMiiのWiiとのコピー、Wiiの設定のコピーの削除ができます。',
@@ -10517,7 +9449,6 @@ T.update({
 })
 KO.update({
     'Manage emulated NAND': '에뮬레이트 NAND 관리',
-    "Install WAD files, or see and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.": 'WAD 파일을 설치하거나 에뮬레이트 NAND의 내용을 보고 바꿉니다. 설치한 채널을 삭제하거나, 게임 세이브 데이터나 Mii를 Wii와 서로 복사하거나, Wii 설정 사본을 지울 수 있습니다.',
     "See and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.": '에뮬레이트 NAND의 내용을 보고 바꿉니다. 설치한 채널을 삭제하거나, 게임 세이브 데이터나 Mii를 Wii와 서로 복사하거나, Wii 설정 사본을 지울 수 있습니다.',
     'Copy save from Wii': 'Wii에서 저장 데이터 복사',
     'Copy save to Wii': 'Wii로 저장 데이터 복사',
@@ -10549,7 +9480,6 @@ KO.update({
 })
 FR.update({
     'Manage emulated NAND': 'Gérer la NAND émulée',
-    "Install WAD files, or see and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.": "Installer des fichiers WAD, ou voir et modifier le contenu d'une NAND émulée : supprimer les chaînes qui y sont installées, copier la sauvegarde d'un jeu ou les Mii entre elle et la Wii, ou retirer sa copie des paramètres de la Wii.",
     "See and change what is in an emulated NAND: delete channels installed in it, copy a game's save or the Miis between it and the Wii, or remove its copy of the Wii settings.": "Voir et modifier le contenu d'une NAND émulée : supprimer les chaînes qui y sont installées, copier la sauvegarde d'un jeu ou les Mii entre elle et la Wii, ou retirer sa copie des paramètres de la Wii.",
     'Copy save from Wii': 'Copier la sauvegarde depuis la Wii',
     'Copy save to Wii': 'Copier la sauvegarde vers la Wii',
@@ -10586,21 +9516,6 @@ T.update({
     "SteamGridDB key": ("Clave de SteamGridDB", "SteamGridDB キー", "Chave do SteamGridDB", "Chiave SteamGridDB"),
     "Clear SteamGridDB key": ("Borrar clave de SteamGridDB", "SteamGridDB キーを消去", "Apagar chave do SteamGridDB", "Cancella chiave SteamGridDB"),
     "Ends in {1}": ("Termina en {1}", "最後の4文字: {1}", "Termina em {1}", "Termina con {1}"),
-    "Fallback covers from SteamGridDB. Set your key below.": (
-        "Carátulas alternativas de SteamGridDB. Introduce tu clave abajo.",
-        "ほかにカバーがないときはSteamGridDBを使います。下でキーを設定してください。",
-        "Capas alternativas do SteamGridDB. Defina sua chave abaixo.",
-        "Copertine alternative da SteamGridDB. Imposta la tua chiave qui sotto."),
-    "Type your SteamGridDB API key. Only its last four characters are shown.": (
-        "Escribe tu clave API de SteamGridDB. Solo se muestran sus últimos cuatro caracteres.",
-        "SteamGridDBのAPIキーを入力します。最後の4文字だけを表示します。",
-        "Digite sua chave API do SteamGridDB. Apenas os últimos quatro caracteres são mostrados.",
-        "Inserisci la tua chiave API SteamGridDB. Vengono mostrati solo gli ultimi quattro caratteri."),
-    "Removes your SteamGridDB key from the SD card. Saved pictures are kept.": (
-        "Borra tu clave de SteamGridDB de la tarjeta SD. Las imágenes guardadas se conservan.",
-        "SDカードからSteamGridDBのキーを消去します。保存した画像は残ります。",
-        "Apaga sua chave do SteamGridDB do cartão SD. As imagens salvas são mantidas.",
-        "Rimuove la tua chiave SteamGridDB dalla scheda SD. Le immagini salvate vengono conservate."),
     "Use 16 to 128 letters, numbers, - or _.": (
         "Usa de 16 a 128 letras, números, - o _.",
         "16〜128文字の英数字、-、_を使ってください。",
@@ -10618,9 +9533,6 @@ KO.update({
     "SteamGridDB key": "SteamGridDB 키",
     "Clear SteamGridDB key": "SteamGridDB 키 지우기",
     "Ends in {1}": "마지막 4글자: {1}",
-    "Fallback covers from SteamGridDB. Set your key below.": "다른 곳에 커버가 없으면 SteamGridDB를 사용합니다. 아래에서 키를 설정하세요.",
-    "Type your SteamGridDB API key. Only its last four characters are shown.": "SteamGridDB API 키를 입력하세요. 마지막 네 글자만 표시됩니다.",
-    "Removes your SteamGridDB key from the SD card. Saved pictures are kept.": "SD 카드에서 SteamGridDB 키를 지웁니다. 저장한 그림은 유지됩니다.",
     "Use 16 to 128 letters, numbers, - or _.": "영문자, 숫자, - 또는 _로 16~128글자를 입력하세요.",
     "SteamGridDB key saved.": "SteamGridDB 키를 저장했습니다.",
     "SteamGridDB key cleared.": "SteamGridDB 키를 지웠습니다.",
@@ -10630,9 +9542,6 @@ FR.update({
     "SteamGridDB key": "Clé SteamGridDB",
     "Clear SteamGridDB key": "Effacer la clé SteamGridDB",
     "Ends in {1}": "Se termine par {1}",
-    "Fallback covers from SteamGridDB. Set your key below.": "Pochettes de secours de SteamGridDB. Saisissez votre clé ci-dessous.",
-    "Type your SteamGridDB API key. Only its last four characters are shown.": "Saisissez votre clé API SteamGridDB. Seuls ses quatre derniers caractères sont affichés.",
-    "Removes your SteamGridDB key from the SD card. Saved pictures are kept.": "Efface votre clé SteamGridDB de la carte SD. Les images enregistrées sont conservées.",
     "Use 16 to 128 letters, numbers, - or _.": "Utilisez de 16 à 128 lettres, chiffres, - ou _.",
     "SteamGridDB key saved.": "Clé SteamGridDB enregistrée.",
     "SteamGridDB key cleared.": "Clé SteamGridDB effacée.",
@@ -10642,11 +9551,6 @@ FR.update({
 
 # Importing a Nintendont controller layout.
 T.update({
-    "Copies the controller.ini files Nintendont uses (on the SD card or the USB drive) into RiftWii's own controller layouts.": (
-        'Copia los archivos controller.ini que usa Nintendont (en la tarjeta SD o la unidad USB) a los esquemas de mando propios de RiftWii.',
-        'Nintendontが使うcontroller.ini（SDカードまたはUSBドライブ）を、RiftWii自身のコントローラー設定にコピーします。',
-        'Copia os arquivos controller.ini que o Nintendont usa (no cartão SD ou na unidade USB) para os esquemas de controle do próprio RiftWii.',
-        'Copia i file controller.ini usati da Nintendont (sulla scheda SD o sull\'unità USB) negli schemi dei controller di RiftWii.'),
     'Import from Nintendont': (
         'Importar de Nintendont',
         'Nintendontからコピー',
@@ -10746,7 +9650,6 @@ T.update({
 })
 KO.update({
     'Import from Nintendont': 'Nintendont에서 가져오기',
-    "Copies the controller.ini files Nintendont uses (on the SD card or the USB drive) into RiftWii's own controller layouts.": 'Nintendont가 쓰는 controller.ini 파일(SD 카드나 USB 드라이브)을 RiftWii의 컨트롤러 설정으로 복사합니다.',
     'There is not enough free memory.': '여유 메모리가 부족합니다.',
     'No controller files were found. Check controller.ini in the root or nintendont folder, or VID_PID.ini in controllers, on the SD card or USB drive.': '컨트롤러 파일이 없습니다. SD 카드나 USB 드라이브의 루트 또는 nintendont 폴더에 있는 controller.ini, 또는 controllers의 VID_PID.ini를 확인하세요.',
     'Only the first 64 files and 512 entries per folder are checked. Move the files you want into a smaller controllers folder, then try again.': '처음 64개 파일과 폴더당 512개 항목만 확인합니다. 원하는 파일을 항목이 적은 controllers 폴더에 넣고 다시 시도하세요.',
@@ -10765,7 +9668,6 @@ KO.update({
 })
 FR.update({
     'Import from Nintendont': 'Importer depuis Nintendont',
-    "Copies the controller.ini files Nintendont uses (on the SD card or the USB drive) into RiftWii's own controller layouts.": "Copie les fichiers controller.ini utilisés par Nintendont (sur la carte SD ou le disque USB) dans les configurations de manette de RiftWii.",
     'There is not enough free memory.': "Il n'y a pas assez de mémoire libre.",
     'No controller files were found. Check controller.ini in the root or nintendont folder, or VID_PID.ini in controllers, on the SD card or USB drive.': 'Aucun fichier de manette trouvé. Cherchez controller.ini à la racine ou dans nintendont, ou VID_PID.ini dans controllers, sur la SD ou le lecteur USB.',
     'Only the first 64 files and 512 entries per folder are checked. Move the files you want into a smaller controllers folder, then try again.': 'Seuls les 64 premiers fichiers et 512 éléments par dossier sont vérifiés. Placez les fichiers voulus dans un dossier controllers plus petit, puis réessayez.',
@@ -10785,54 +9687,6 @@ FR.update({
 
 # Settings grid help and grouped emulated NAND titles.
 T.update({
-    'Game picture: width, flicker filter, borders, video mode and aspect ratio.': (
-        'Imagen: ancho, filtro de parpadeo, bordes, modo de vídeo y proporción.',
-        'ゲーム画面の幅、ちらつき防止、黒い縁、映像モードと画面比率。',
-        'Imagem: largura, filtro de cintilação, bordas, modo de vídeo e proporção.',
-        'Immagine: larghezza, filtro sfarfallio, bordi, modalità video e proporzioni.',
-    ),
-    'Game language, saves, emulated NAND, quitting and screenshots.': (
-        'Idioma de juegos, partidas, NAND emulada, salida y capturas.',
-        'ゲームの言語、セーブ、仮想NAND、終了とスクリーンショット。',
-        'Idioma dos jogos, saves, NAND emulada, saída e capturas de tela.',
-        'Lingua dei giochi, salvataggi, NAND emulata, uscita e schermate.',
-    ),
-    'USB controllers, button layouts and controller rumble.': (
-        'Mandos USB, asignación de botones y vibración.',
-        'USBコントローラー、ボタンの割り当てと振動。',
-        'Controles USB, configuração de botões e vibração.',
-        'Controller USB, disposizione dei pulsanti e vibrazione.',
-    ),
-    'Home layout, game order, drives, play history and clock.': (
-        'Vista de Inicio, orden de juegos, unidades, historial y reloj.',
-        'ホームの表示、ゲームの順序、ドライブ、プレイ履歴と時計。',
-        'Visual do Início, ordem dos jogos, unidades, histórico e relógio.',
-        'Aspetto di Home, ordine dei giochi, unità, cronologia e orologio.',
-    ),
-    'Menu language, theme, font, screen size, sounds and music.': (
-        'Idioma del menú, tema, letra, tamaño de pantalla, sonidos y música.',
-        'メニューの言語、テーマ、フォント、画面サイズ、効果音と音楽。',
-        'Idioma do menu, tema, fonte, tamanho da tela, sons e música.',
-        'Lingua del menu, tema, carattere, dimensione dello schermo, suoni e musica.',
-    ),
-    'Downloads, game servers and RiftWii updates.': (
-        'Descargas, servidores de juegos y actualizaciones de RiftWii.',
-        'ダウンロード、ゲームのサーバーとRiftWiiの更新。',
-        'Downloads, servidores de jogos e atualizações do RiftWii.',
-        'Download, server dei giochi e aggiornamenti di RiftWii.',
-    ),
-    'Find games and network packs, or copy a game disc.': (
-        'Buscar juegos y packs de red, o copiar un disco de juego.',
-        'ゲームやネットワークのパックの検索、ゲームディスクのコピー。',
-        'Buscar jogos e pacotes de rede, ou copiar um disco de jogo.',
-        'Trova giochi e pacchetti di rete, o copia un disco di gioco.',
-    ),
-    "Problem reports, what's new, help, the RiftWii channel and credits.": (
-        'Informes de problemas, novedades, ayuda, canal RiftWii y créditos.',
-        '問題の報告、新しくなったこと、ヘルプ、RiftWiiチャンネルとクレジット。',
-        'Relatórios de problemas, novidades, ajuda, canal RiftWii e créditos.',
-        'Segnalazioni, novità, aiuto, canale RiftWii e crediti.',
-    ),
     'Wii Menu or power off.': (
         'Menú de Wii o apagar.',
         'Wiiメニュー、または電源オフ。',
@@ -10901,14 +9755,6 @@ T.update({
     ),
 })
 KO.update({
-    'Game picture: width, flicker filter, borders, video mode and aspect ratio.': '게임 화면 너비, 깜박임 필터, 테두리, 영상 모드와 화면 비율.',
-    'Game language, saves, emulated NAND, quitting and screenshots.': '게임 언어, 세이브, 에뮬레이트 NAND, 게임 종료와 스크린샷.',
-    'USB controllers, button layouts and controller rumble.': 'USB 컨트롤러, 버튼 배치와 컨트롤러 진동.',
-    'Home layout, game order, drives, play history and clock.': '홈 화면 배치, 게임 순서, 드라이브, 플레이 기록과 시계.',
-    'Menu language, theme, font, screen size, sounds and music.': '메뉴 언어, 테마, 글꼴, 화면 크기, 효과음과 음악.',
-    'Downloads, game servers and RiftWii updates.': '다운로드, 게임 서버와 RiftWii 업데이트.',
-    'Find games and network packs, or copy a game disc.': '게임과 네트워크 팩을 찾거나 게임 디스크를 복사합니다.',
-    "Problem reports, what's new, help, the RiftWii channel and credits.": '문제 보고, 새로운 소식, 도움말, RiftWii 채널과 제작진.',
     'Wii Menu or power off.': 'Wii 메뉴 또는 전원 끄기.',
     'Homebrew Channel, Wii Menu, restart or power off.': '홈브류 채널, Wii 메뉴, 다시 시작 또는 전원 끄기.',
     'Homebrew Channel, Wii Menu, Priiloader or power off.': '홈브류 채널, Wii 메뉴, Priiloader 또는 전원 끄기.',
@@ -10922,14 +9768,6 @@ KO.update({
     'Emulated + Wii': '에뮬레이트 + Wii',
 })
 FR.update({
-    'Game picture: width, flicker filter, borders, video mode and aspect ratio.': 'Image : largeur, filtre de scintillement, bordures, mode vidéo et proportions.',
-    'Game language, saves, emulated NAND, quitting and screenshots.': 'Langue des jeux, sauvegardes, NAND émulée, sortie et captures.',
-    'USB controllers, button layouts and controller rumble.': 'Manettes USB, configuration des boutons et vibrations.',
-    'Home layout, game order, drives, play history and clock.': 'Vue de l’accueil, ordre des jeux, lecteurs, historique et horloge.',
-    'Menu language, theme, font, screen size, sounds and music.': 'Langue du menu, thème, police, taille de l’écran, sons et musique.',
-    'Downloads, game servers and RiftWii updates.': 'Téléchargements, serveurs de jeux et mises à jour de RiftWii.',
-    'Find games and network packs, or copy a game disc.': 'Rechercher des jeux et packs réseau, ou copier un disque de jeu.',
-    "Problem reports, what's new, help, the RiftWii channel and credits.": 'Rapports de problèmes, nouveautés, aide, chaîne RiftWii et crédits.',
     'Wii Menu or power off.': 'Menu Wii ou extinction.',
     'Homebrew Channel, Wii Menu, restart or power off.': 'Chaîne Homebrew, Menu Wii, redémarrage ou extinction.',
     'Homebrew Channel, Wii Menu, Priiloader or power off.': 'Chaîne Homebrew, Menu Wii, Priiloader ou extinction.',
@@ -10947,6 +9785,109 @@ T.update({
 KO.update({
 })
 FR.update({
+})
+
+# The CTGP-R updater's behavior reference, shown with the other credits.
+T.update({
+    "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": (
+        "Canal de CTGP-R: cómo CTGP-R firma sus archivos de actualización y sus listas de hashes (qué cubre la firma y el patrón de relleno de 48 bytes que ocupa su lugar), consultado como documentación del comportamiento. El patrón y la clave pública de firma de CTGP-R se incluyen como datos; no se copió código.",
+        "CTGP-Rのチャンネル：CTGP-Rが更新ファイルとハッシュ一覧に署名するしくみ（署名が対象とする範囲と、署名の代わりに入れる48バイトの固定パターン）を、動作の資料として参照しました。このパターンとCTGP-Rの公開署名キーはデータとして収録しています。コードはコピーしていません。",
+        "Canal do CTGP-R: como o CTGP-R assina seus arquivos de atualização e suas listas de hashes (o que a assinatura cobre e o padrão de preenchimento de 48 bytes que ocupa o lugar dela), consultado como documentação do comportamento. O padrão e a chave pública de assinatura do CTGP-R são incluídos como dados; nenhum código foi copiado.",
+        "Canale di CTGP-R: come CTGP-R firma i file di aggiornamento e le liste di hash (cosa copre la firma e il motivo di riempimento di 48 byte che ne prende il posto), consultato come documentazione del comportamento. Il motivo e la chiave pubblica di firma di CTGP-R sono inclusi come dati; nessun codice è stato copiato.",
+    ),
+})
+KO.update({
+    "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": "CTGP-R 채널: CTGP-R이 업데이트 파일과 해시 목록에 서명하는 방식(서명이 다루는 범위와 서명 자리에 넣는 48바이트 고정 패턴)을 동작 문서로 참고했습니다. 이 패턴과 CTGP-R의 공개 서명 키는 데이터로 포함되어 있으며, 코드는 복사하지 않았습니다.",
+})
+FR.update({
+    "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": "Chaîne de CTGP-R : comment CTGP-R signe ses fichiers de mise à jour et ses listes de hachages (ce que couvre la signature et le motif de remplissage de 48 octets qui la remplace), consulté comme documentation du comportement. Le motif et la clé publique de signature de CTGP-R sont repris comme données ; aucun code n’a été copié.",
+})
+
+# The CTGP-R updater: a waiting update the hash lists can't vouch for (the
+# sentences the notice is built from), and the native launch not starting
+# CTGP-R's channel.
+T.update({
+    "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.": (
+        'La actualización de CTGP-R de la tarjeta SD es para {1}, pero las listas de hashes de esta tarjeta son para {2}, que es más antigua, así que sus archivos no se pueden comprobar.',
+        'SDカードにあるCTGP-Rの更新は{1}用ですが、このカードのハッシュ一覧はそれより古い{2}用のため、ファイルを確認できません。',
+        'A atualização do CTGP-R no cartão SD é para {1}, mas as listas de hashes deste cartão são para {2}, que é mais antiga, então os arquivos dela não podem ser verificados.',
+        "L'aggiornamento di CTGP-R sulla scheda SD è per {1}, ma le liste di hash di questa scheda sono per {2}, che è più vecchia, quindi i suoi file non possono essere verificati."),
+    "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files.": (
+        'La actualización de CTGP-R de la tarjeta SD no se puede comprobar con las listas de hashes de esta tarjeta: no confirman uno de sus archivos.',
+        'SDカードにあるCTGP-Rの更新は、このカードのハッシュ一覧では確認できません。一覧が更新のファイルの一つと合いません。',
+        'A atualização do CTGP-R no cartão SD não pode ser verificada com as listas de hashes deste cartão: elas não confirmam um dos arquivos dela.',
+        "L'aggiornamento di CTGP-R sulla scheda SD non può essere verificato con le liste di hash di questa scheda: non confermano uno dei suoi file."),
+    'The update server had no newer hash lists for it.': (
+        'El servidor de actualizaciones no tenía listas de hashes más nuevas para ella.',
+        '更新サーバーに、これ用の新しいハッシュ一覧はありませんでした。',
+        'O servidor de atualizações não tinha listas de hashes mais novas para ela.',
+        'Il server degli aggiornamenti non aveva liste di hash più recenti per questo.'),
+    'Downloads are off, so RiftWii did not ask the update server for newer ones. Turn Downloads on and play again.': (
+        'Las descargas están desactivadas, así que RiftWii no pidió listas más nuevas al servidor de actualizaciones. Activa las descargas y juega de nuevo.',
+        'ダウンロードがオフなので、RiftWiiは新しい一覧を更新サーバーに問い合わせませんでした。ダウンロードをオンにして、もう一度プレイしてください。',
+        'Os downloads estão desativados, então o RiftWii não pediu listas mais novas ao servidor de atualizações. Ative os downloads e jogue de novo.',
+        'I download sono disattivati, quindi RiftWii non ha chiesto liste più recenti al server degli aggiornamenti. Attiva i download e gioca di nuovo.'),
+    'RiftWii could not reach the update server to ask for newer ones. Try again later.': (
+        'RiftWii no pudo conectar con el servidor de actualizaciones para pedir listas más nuevas. Inténtalo más tarde.',
+        'RiftWiiは更新サーバーに接続できず、新しい一覧を問い合わせられませんでした。あとでもう一度試してください。',
+        'O RiftWii não conseguiu falar com o servidor de atualizações para pedir listas mais novas. Tente de novo mais tarde.',
+        'RiftWii non è riuscito a contattare il server degli aggiornamenti per chiedere liste più recenti. Riprova più tardi.'),
+    'RiftWii could not download or read what the update server offered.': (
+        'RiftWii no pudo descargar o leer lo que ofreció el servidor de actualizaciones.',
+        'RiftWiiは、更新サーバーが示したものをダウンロードまたは読み取れませんでした。',
+        'O RiftWii não conseguiu baixar ou ler o que o servidor de atualizações ofereceu.',
+        'RiftWii non è riuscito a scaricare o leggere ciò che il server degli aggiornamenti ha offerto.'),
+    'The update server offered an update that is not newer, and no newer hash lists.': (
+        'El servidor de actualizaciones ofreció una actualización que no es más nueva, y ninguna lista de hashes más nueva.',
+        '更新サーバーが示したのは新しくない更新で、新しいハッシュ一覧はありませんでした。',
+        'O servidor de atualizações ofereceu uma atualização que não é mais nova, e nenhuma lista de hashes mais nova.',
+        'Il server degli aggiornamenti ha offerto un aggiornamento non più recente, e nessuna lista di hash più recente.'),
+    "RiftWii got a newer update from the update server, but it still can't be checked.": (
+        'RiftWii recibió una actualización más nueva del servidor de actualizaciones, pero aún no se puede comprobar.',
+        'RiftWiiは更新サーバーから新しい更新を受け取りましたが、それでも確認できません。',
+        'O RiftWii recebeu uma atualização mais nova do servidor de atualizações, mas ela ainda não pode ser verificada.',
+        'RiftWii ha ricevuto un aggiornamento più recente dal server degli aggiornamenti, ma non può ancora essere verificato.'),
+    "CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update.": (
+        'El canal propio de CTGP-R puede actualizar CTGP-R: inicia CTGP-R por él una vez (si ctgpnative.txt está junto a boot.dol, bórralo antes). CTGP-R se inicia ahora sin la actualización.',
+        'CTGP-R自身のチャンネルならCTGP-Rを更新できます。一度そのチャンネルからCTGP-Rを起動してください（ctgpnative.txtがboot.dolの隣にあるときは、先に削除します）。CTGP-Rは更新なしで起動します。',
+        'O próprio canal do CTGP-R pode atualizar o CTGP-R: inicie o CTGP-R por ele uma vez (se o ctgpnative.txt estiver ao lado do boot.dol, apague-o antes). O CTGP-R inicia agora sem a atualização.',
+        "Il canale di CTGP-R può aggiornare CTGP-R: avvia CTGP-R da lì una volta (se ctgpnative.txt è accanto a boot.dol, eliminalo prima). CTGP-R si avvia ora senza l'aggiornamento."),
+    "CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To update: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.": (
+        'El canal de CTGP-R tiene que instalar la siguiente actualización, pero ctgpnative.txt hace que RiftWii inicie CTGP-R por su cuenta. Para actualizar: elige Atrás, borra ctgpnative.txt de la tarjeta SD y vuelve a iniciar CTGP-R. O elige Jugar igualmente.',
+        '次の更新はCTGP-Rのチャンネルがインストールする必要がありますが、ctgpnative.txtがあるため、RiftWiiがCTGP-Rを直接起動します。更新するには「もどる」を選び、SDカードからctgpnative.txtを削除して、CTGP-Rをもう一度起動してください。このまま起動するには「そのまま遊ぶ」を選びます。',
+        'O canal do CTGP-R precisa instalar a próxima atualização, mas o ctgpnative.txt faz o RiftWii iniciar o CTGP-R por conta própria. Para atualizar: escolha Voltar, apague o ctgpnative.txt do cartão SD e inicie o CTGP-R de novo. Ou escolha Jogar mesmo assim.',
+        'Il canale di CTGP-R deve installare il prossimo aggiornamento, ma ctgpnative.txt fa avviare CTGP-R direttamente da RiftWii. Per aggiornare: scegli Indietro, elimina ctgpnative.txt dalla scheda SD e avvia di nuovo CTGP-R. Oppure scegli Gioca comunque.'),
+    "CTGP-R was updated as far as RiftWii can. CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To finish: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.": (
+        'CTGP-R se actualizó hasta donde RiftWii puede. El canal de CTGP-R tiene que instalar la siguiente actualización, pero ctgpnative.txt hace que RiftWii inicie CTGP-R por su cuenta. Para terminar: elige Atrás, borra ctgpnative.txt de la tarjeta SD y vuelve a iniciar CTGP-R. O elige Jugar igualmente.',
+        'CTGP-RはRiftWiiができるところまで更新されました。次の更新はCTGP-Rのチャンネルがインストールする必要がありますが、ctgpnative.txtがあるため、RiftWiiがCTGP-Rを直接起動します。続けるには「もどる」を選び、SDカードからctgpnative.txtを削除して、CTGP-Rをもう一度起動してください。このまま起動するには「そのまま遊ぶ」を選びます。',
+        'O CTGP-R foi atualizado até onde o RiftWii consegue. O canal do CTGP-R precisa instalar a próxima atualização, mas o ctgpnative.txt faz o RiftWii iniciar o CTGP-R por conta própria. Para concluir: escolha Voltar, apague o ctgpnative.txt do cartão SD e inicie o CTGP-R de novo. Ou escolha Jogar mesmo assim.',
+        'CTGP-R è stato aggiornato fin dove RiftWii può arrivare. Il canale di CTGP-R deve installare il prossimo aggiornamento, ma ctgpnative.txt fa avviare CTGP-R direttamente da RiftWii. Per finire: scegli Indietro, elimina ctgpnative.txt dalla scheda SD e avvia di nuovo CTGP-R. Oppure scegli Gioca comunque.'),
+})
+KO.update({
+    "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.": 'SD 카드의 CTGP-R 업데이트는 {1}용이지만, 이 카드의 해시 목록은 그보다 오래된 {2}용이라서 파일을 확인할 수 없습니다.',
+    "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files.": 'SD 카드의 CTGP-R 업데이트를 이 카드의 해시 목록으로 확인할 수 없습니다. 목록이 업데이트 파일 중 하나와 맞지 않습니다.',
+    'The update server had no newer hash lists for it.': '업데이트 서버에 이 업데이트용 더 새로운 해시 목록이 없었습니다.',
+    'Downloads are off, so RiftWii did not ask the update server for newer ones. Turn Downloads on and play again.': '다운로드가 꺼져 있어서 RiftWii가 업데이트 서버에 더 새로운 목록을 요청하지 않았습니다. 다운로드를 켜고 다시 플레이하세요.',
+    'RiftWii could not reach the update server to ask for newer ones. Try again later.': 'RiftWii가 업데이트 서버에 연결하지 못해 더 새로운 목록을 요청하지 못했습니다. 나중에 다시 시도하세요.',
+    'RiftWii could not download or read what the update server offered.': 'RiftWii가 업데이트 서버가 제공한 것을 다운로드하거나 읽지 못했습니다.',
+    'The update server offered an update that is not newer, and no newer hash lists.': '업데이트 서버가 제공한 것은 더 새롭지 않은 업데이트였고, 더 새로운 해시 목록은 없었습니다.',
+    "RiftWii got a newer update from the update server, but it still can't be checked.": 'RiftWii가 업데이트 서버에서 더 새로운 업데이트를 받았지만 여전히 확인할 수 없습니다.',
+    "CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update.": 'CTGP-R 자체 채널은 CTGP-R을 업데이트할 수 있습니다. 그 채널로 CTGP-R을 한 번 실행하세요(ctgpnative.txt가 boot.dol 옆에 있으면 먼저 삭제하세요). CTGP-R은 업데이트 없이 지금 실행됩니다.',
+    "CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To update: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.": '다음 업데이트는 CTGP-R 채널이 설치해야 하지만, ctgpnative.txt 때문에 RiftWii가 CTGP-R을 직접 실행합니다. 업데이트하려면 뒤로를 선택하고 SD 카드에서 ctgpnative.txt를 삭제한 뒤 CTGP-R을 다시 실행하세요. 또는 그대로 플레이를 선택하세요.',
+    "CTGP-R was updated as far as RiftWii can. CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To finish: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.": 'CTGP-R은 RiftWii가 할 수 있는 만큼 업데이트되었습니다. 다음 업데이트는 CTGP-R 채널이 설치해야 하지만, ctgpnative.txt 때문에 RiftWii가 CTGP-R을 직접 실행합니다. 끝내려면 뒤로를 선택하고 SD 카드에서 ctgpnative.txt를 삭제한 뒤 CTGP-R을 다시 실행하세요. 또는 그대로 플레이를 선택하세요.',
+})
+FR.update({
+    "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked.": 'La mise à jour de CTGP-R sur la carte SD est pour {1}, mais les listes de hachages de cette carte sont pour {2}, qui est plus ancienne, donc ses fichiers ne peuvent pas être vérifiés.',
+    "The CTGP-R update on the SD card can't be checked against this card's hash lists: they don't vouch for one of its files.": "La mise à jour de CTGP-R sur la carte SD ne peut pas être vérifiée avec les listes de hachages de cette carte : elles ne confirment pas l'un de ses fichiers.",
+    'The update server had no newer hash lists for it.': "Le serveur de mises à jour n'avait pas de listes de hachages plus récentes pour elle.",
+    'Downloads are off, so RiftWii did not ask the update server for newer ones. Turn Downloads on and play again.': "Les téléchargements sont désactivés, donc RiftWii n'a pas demandé de listes plus récentes au serveur de mises à jour. Activez les téléchargements et rejouez.",
+    'RiftWii could not reach the update server to ask for newer ones. Try again later.': "RiftWii n'a pas pu joindre le serveur de mises à jour pour demander des listes plus récentes. Réessayez plus tard.",
+    'RiftWii could not download or read what the update server offered.': "RiftWii n'a pas pu télécharger ou lire ce que le serveur de mises à jour proposait.",
+    'The update server offered an update that is not newer, and no newer hash lists.': "Le serveur de mises à jour a proposé une mise à jour qui n'est pas plus récente, et aucune liste de hachages plus récente.",
+    "RiftWii got a newer update from the update server, but it still can't be checked.": 'RiftWii a reçu une mise à jour plus récente du serveur de mises à jour, mais elle ne peut toujours pas être vérifiée.',
+    "CTGP-R's own channel can update CTGP-R: start CTGP-R through it once (if ctgpnative.txt is next to boot.dol, delete it first). CTGP-R starts now without the update.": "La chaîne de CTGP-R peut mettre CTGP-R à jour : lancez CTGP-R par elle une fois (si ctgpnative.txt se trouve à côté de boot.dol, supprimez-le d'abord). CTGP-R démarre maintenant sans la mise à jour.",
+    "CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To update: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.": 'La chaîne de CTGP-R doit installer la prochaine mise à jour, mais ctgpnative.txt fait que RiftWii lance CTGP-R lui-même. Pour mettre à jour : choisissez Retour, supprimez ctgpnative.txt de la carte SD et relancez CTGP-R. Ou choisissez Jouer quand même.',
+    "CTGP-R was updated as far as RiftWii can. CTGP-R's channel has to install the next update, but ctgpnative.txt makes RiftWii start CTGP-R itself. To finish: choose Back, delete ctgpnative.txt from the SD card and start CTGP-R again. Or choose Play anyway.": 'CTGP-R a été mis à jour aussi loin que RiftWii le peut. La chaîne de CTGP-R doit installer la prochaine mise à jour, mais ctgpnative.txt fait que RiftWii lance CTGP-R lui-même. Pour terminer : choisissez Retour, supprimez ctgpnative.txt de la carte SD et relancez CTGP-R. Ou choisissez Jouer quand même.',
 })
 
 # Downloaded saves. Keep these messages short enough for the existing row
@@ -11146,6 +10087,37 @@ FR.update({
     'Home order: {1}': "Ordre de l'accueil : {1}",
 })
 
+# CTGP-R updates (review of #561): a card that can't say whether the update
+# is there, a failed check after an update went in, and an update file the
+# card would not remove.
+T.update({
+    "The update file update.dif in the ctgpr folder on the SD card could not be removed. Delete it on a computer.": ('No se pudo borrar el archivo de actualización update.dif de la carpeta ctgpr de la tarjeta SD. Bórralo con un ordenador.', 'SDカードのctgprフォルダにある更新ファイルupdate.difを削除できませんでした。パソコンで削除してください。', 'Não foi possível apagar o ficheiro de atualização update.dif da pasta ctgpr do cartão SD. Apague-o num computador.', "Non è stato possibile eliminare il file di aggiornamento update.dif dalla cartella ctgpr della scheda SD. Eliminalo da un computer."),
+    'the SD card could not be read; try again': ('no se pudo leer la tarjeta SD; inténtalo de nuevo', 'SDカードを読み込めませんでした。もう一度お試しください', 'não foi possível ler o cartão SD; tente novamente', 'non è stato possibile leggere la scheda SD; riprova'),
+    'the update server could not be asked for the next one ({1})': ('no se pudo consultar al servidor de actualizaciones por la siguiente ({1})', '次の更新について更新サーバーに問い合わせできませんでした（{1}）', 'não foi possível perguntar ao servidor de atualizações pela seguinte ({1})', 'non è stato possibile chiedere al server degli aggiornamenti il successivo ({1})'),
+})
+KO.update({
+    "The update file update.dif in the ctgpr folder on the SD card could not be removed. Delete it on a computer.": 'SD 카드의 ctgpr 폴더에 있는 업데이트 파일 update.dif를 삭제할 수 없었습니다. 컴퓨터에서 삭제하세요.',
+    'the SD card could not be read; try again': 'SD 카드를 읽을 수 없었습니다. 다시 시도하세요',
+    'the update server could not be asked for the next one ({1})': '다음 업데이트를 업데이트 서버에 요청할 수 없었습니다 ({1})',
+})
+FR.update({
+    "The update file update.dif in the ctgpr folder on the SD card could not be removed. Delete it on a computer.": "Le fichier de mise à jour update.dif du dossier ctgpr de la carte SD n'a pas pu être supprimé. Supprimez-le depuis un ordinateur.",
+    'the SD card could not be read; try again': "la carte SD n'a pas pu être lue ; réessayez",
+    'the update server could not be asked for the next one ({1})': "le serveur de mises à jour n'a pas pu être interrogé pour la suivante ({1})",
+})
+
+
+# CTGP-R updates (review of #561): a held update the card would not rename
+# back.
+T.update({
+    'A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time.': ('No se pudo devolver una actualización de CTGP-R en espera. Cambia el nombre de update.dif.held a update.dif en la carpeta ctgpr de la tarjeta SD y se instalará la próxima vez.', '待機中のCTGP-Rの更新を元に戻せませんでした。SDカードのctgprフォルダにあるupdate.dif.heldの名前をupdate.difに変更すると、次回インストールされます。', 'Não foi possível repor uma atualização do CTGP-R em espera. Mude o nome de update.dif.held para update.dif na pasta ctgpr do cartão SD e ela será instalada da próxima vez.', "Non è stato possibile ripristinare un aggiornamento di CTGP-R in attesa. Rinomina update.dif.held in update.dif nella cartella ctgpr della scheda SD e verrà installato la prossima volta."),
+})
+KO.update({
+    'A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time.': '대기 중인 CTGP-R 업데이트를 되돌릴 수 없었습니다. SD 카드의 ctgpr 폴더에서 update.dif.held의 이름을 update.dif로 바꾸면 다음에 설치됩니다.',
+})
+FR.update({
+    'A waiting CTGP-R update could not be put back. Rename update.dif.held in the ctgpr folder on the SD card to update.dif, and it installs next time.': "Une mise à jour de CTGP-R en attente n'a pas pu être remise en place. Renommez update.dif.held en update.dif dans le dossier ctgpr de la carte SD, et elle s'installera la prochaine fois.",
+})
 
 # Play time on the game page (#642).
 T.update({
@@ -11215,6 +10187,1972 @@ FR.update({
         "Lors de votre dernière partie avec une carte mémoire sur SD, RiftWii n’a pas pu la connecter. Vos sauvegardes sont intactes. Signalez le problème.",
 })
 
+
+# Settings > Drives > Pack folder (#512).
+T.update({
+    'Pack folder': (
+        'Carpeta de packs', 'パックのフォルダ',
+        'Pasta de packs', 'Cartella dei pacchetti'),
+    'Use default folders': (
+        'Usar carpetas predeterminadas', '標準のフォルダを使う',
+        'Usar pastas padrão', 'Usa cartelle predefinite'),
+    'Where to look for Riivolution XML files first.': (
+        'Dónde buscar primero los XML de Riivolution.', 'RiivolutionのXMLファイルを最初に探す場所です。',
+        'Onde procurar primeiro os XML de Riivolution.', 'Dove cercare prima i file XML di Riivolution.'),
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': (
+        'Elige una carpeta más en SD o USB para leer packs, después de las carpetas habituales. Las opciones y partidas siguen en SD.', '通常のフォルダの後にパックを読むSDかUSBのフォルダを選びます。選択とセーブはSDに残ります。',
+        'Escolha mais uma pasta no SD ou USB para ler packs, depois das pastas normais. Opções e saves ficam no SD.', "Scegli un'altra cartella su SD o USB da cui leggere i pacchetti, dopo quelle abituali. Scelte e salvataggi restano su SD."),
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': (
+        'Abre la carpeta con tus XML de Riivolution y elige Usar esta carpeta.', 'RiivolutionのXMLファイルがあるフォルダを開き、このフォルダを使うを選びます。',
+        'Abra a pasta com seus XML de Riivolution e escolha Usar esta pasta.', 'Apri la cartella dei file XML di Riivolution, poi scegli Usa questa cartella.'),
+    'Packs are read again when you leave Settings.': (
+        'Los packs se vuelven a leer al salir de Ajustes.', '設定を閉じるとパックを読み直します。',
+        'Os packs são lidos novamente ao sair das configurações.', 'I pacchetti vengono riletti quando esci dalle impostazioni.'),
+    'No mod packs found. Choose a pack folder in Settings > Drives.': (
+        'No se encontraron packs. Elige una carpeta de packs en Ajustes > Unidades.', 'パックが見つかりません。設定 > ドライブでパックのフォルダを選んでください。',
+        'Nenhum pack encontrado. Escolha uma pasta de packs em Configurações > Unidades.', 'Nessun pacchetto trovato. Scegli una cartella in Impostazioni > Unità.'),
+    'No game here has mod packs yet. Press 1 for all games.': (
+        'Ningún juego tiene packs todavía. Pulsa 1 para ver todos.', 'パックのあるゲームはまだありません。1ですべてのゲームを表示します。',
+        'Nenhum jogo tem packs ainda. Aperte 1 para ver todos.', 'Nessun gioco ha ancora pacchetti. Premi 1 per vederli tutti.'),
+    'Choose a pack folder in Settings > Drives.': (
+        'Elige una carpeta de packs en Ajustes > Unidades.', '設定 > ドライブでパックのフォルダを選んでください。',
+        'Escolha uma pasta de packs em Configurações > Unidades.', 'Scegli una cartella di pacchetti in Impostazioni > Unità.'),
+})
+KO.update({
+    'Pack folder': '팩 폴더',
+    'Use default folders': '기본 폴더 사용',
+    'Where to look for Riivolution XML files first.': 'Riivolution XML 파일을 먼저 찾을 위치입니다.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': '기존 폴더 다음에 팩을 읽을 SD 또는 USB 폴더를 하나 더 고르세요. 선택 사항과 세이브는 SD에 남습니다.',
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Riivolution XML 파일이 있는 폴더를 열고 이 폴더 사용을 고르세요.',
+    'Packs are read again when you leave Settings.': '설정을 나가면 팩을 다시 읽습니다.',
+    'No mod packs found. Choose a pack folder in Settings > Drives.': '모드 팩을 찾지 못했습니다. 설정 > 드라이브에서 팩 폴더를 고르세요.',
+    'No game here has mod packs yet. Press 1 for all games.': '아직 모드 팩이 있는 게임이 없습니다. 1로 모든 게임을 보세요.',
+    'Choose a pack folder in Settings > Drives.': '설정 > 드라이브에서 팩 폴더를 고르세요.',
+})
+FR.update({
+    'Pack folder': 'Dossier des packs',
+    'Use default folders': 'Utiliser les dossiers par défaut',
+    'Where to look for Riivolution XML files first.': 'Où chercher les fichiers XML Riivolution en premier.',
+    'Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD.': 'Choisissez un dossier de plus sur SD ou USB où lire les packs, après les dossiers habituels. Choix et sauvegardes restent sur SD.',
+    'Open the folder that holds your Riivolution XML files, then pick Use this folder.': 'Ouvrez le dossier contenant vos fichiers XML Riivolution, puis choisissez Utiliser ce dossier.',
+    'Packs are read again when you leave Settings.': 'Les packs sont relus quand vous quittez les paramètres.',
+    'No mod packs found. Choose a pack folder in Settings > Drives.': 'Aucun pack trouvé. Choisissez un dossier dans Paramètres > Lecteurs.',
+    'No game here has mod packs yet. Press 1 for all games.': 'Aucun jeu ici n’a encore de packs. Appuyez sur 1 pour tous les jeux.',
+    'Choose a pack folder in Settings > Drives.': 'Choisissez un dossier de packs dans Paramètres > Lecteurs.',
+})
+
+
+T.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": (
+        "No se puede guardar ese nombre. Elige un nombre de carpeta más corto y sencillo.",
+        "そのフォルダ名は保存できません。短く簡単な名前のフォルダを選んでください。",
+        "Esse nome não pode ser salvo. Escolha um nome de pasta mais curto e simples.",
+        "Il nome non può essere salvato. Scegli un nome di cartella più breve e semplice."),
+})
+KO.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": "폴더 이름을 저장할 수 없습니다. 더 짧고 간단한 이름을 고르세요.",
+})
+FR.update({
+    "That folder's name cannot be saved. Choose a shorter, plain folder name.": "Ce nom ne peut pas être enregistré. Choisissez un nom de dossier plus court et simple.",
+})
+
+# Plain wording for Settings and the game page.
+T.update({
+    "Choose where Wii games save unless a game uses its own setting.": (
+        "Elige dónde guardan los juegos de Wii si no tienen su propio ajuste.",
+        "ゲーム別に選んでいないときのWiiのセーブ先を選べます。",
+        "Escolha onde os jogos de Wii salvam se não tiverem seu próprio ajuste.",
+        "Scegli dove salvano i giochi Wii se non hanno un’impostazione propria."),
+    "Choose which drive holds the Wii copy, or use USB Loader GX's copy.": (
+        "Elige dónde guardar la copia de Wii o usa la de USB Loader GX.",
+        "Wiiのコピーを置くドライブを選ぶか、USB Loader GXのコピーを使います。",
+        "Escolha a unidade da cópia do Wii ou use a cópia do USB Loader GX.",
+        "Scegli l’unità della copia della Wii o usa quella di USB Loader GX."),
+    "Keep just saves, or use Wii settings and Miis too if you have a full copy.": (
+        "Conserva solo partidas o usa también los ajustes y Miis si tienes una copia completa.",
+        "セーブだけを使うか、Wiiの全部のコピーがあれば設定やMiiも使えます。",
+        "Guarde só os saves ou use também ajustes e Miis se tiver uma cópia completa.",
+        "Tieni solo i salvataggi o usa anche impostazioni e Mii se hai una copia completa."),
+    "Leave the adapter off.": (
+        "Deja el adaptador desactivado.",
+        "アダプターをオフにします。",
+        "Deixe o adaptador desligado.",
+        "Lascia l’adattatore spento."),
+    "This can freeze a Wii U when starting a game from SD or USB. Use Automatic for normal play.": (
+        "Esto puede colgar la Wii U al iniciar un juego desde SD o USB. Usa Automático para jugar normalmente.",
+        "SDやUSBのゲームを始めるときにWii Uが止まることがあります。ふだんは「自動」を使ってください。",
+        "Isso pode travar a Wii U ao iniciar um jogo por SD ou USB. Use Automático para jogar normalmente.",
+        "Può bloccare la Wii U all’avvio di un gioco da SD o USB. Di solito usa Automatico."),
+    "Lets you plug in the adapter after a game starts. Requires IOS 58 or d2x cIOS.": (
+        "Permite conectar el adaptador tras iniciar el juego. Requiere IOS 58 o cIOS d2x.",
+        "ゲーム開始後にアダプターをつなげます。IOS 58かd2x cIOSが必要です。",
+        "Permite conectar o adaptador depois que o jogo começa. Precisa de IOS 58 ou cIOS d2x.",
+        "Permette di collegare l’adattatore a gioco avviato. Serve IOS 58 o d2x cIOS."),
+    "Plug in the adapter before play to use GameCube controllers in free ports. Requires IOS 58 or d2x cIOS.": (
+        "Conecta el adaptador antes de jugar para usar mandos de GameCube en puertos libres. Requiere IOS 58 o cIOS d2x.",
+        "ゲームの前につなぐと、空いているポートでGCコントローラーを使えます。IOS 58かd2x cIOSが必要です。",
+        "Conecte o adaptador antes de jogar para usar controles de GameCube nas portas livres. Precisa de IOS 58 ou cIOS d2x.",
+        "Collega l’adattatore prima di giocare per usare i controller GameCube nelle porte libere. Serve IOS 58 o d2x cIOS."),
+    "To see your RiiTag, set riitag_id to your Discord user ID in sd:/riftwii/settings.txt.": (
+        "Para ver tu RiiTag, pon tu ID de usuario de Discord en riitag_id en sd:/riftwii/settings.txt.",
+        "RiiTagを見るには、sd:/riftwii/settings.txtのriitag_idにDiscordのユーザーIDを入れてください。",
+        "Para ver seu RiiTag, coloque seu ID de usuário do Discord em riitag_id no arquivo sd:/riftwii/settings.txt.",
+        "Per vedere il tuo RiiTag, imposta riitag_id con il tuo ID utente Discord in sd:/riftwii/settings.txt."),
+    "See the game you last played on your RiiTag.": (
+        "Mira en tu RiiTag el último juego que jugaste.",
+        "RiiTagで最後に遊んだゲームを見られます。",
+        "Veja no RiiTag o último jogo que você jogou.",
+        "Vedi l’ultimo gioco che hai avviato sul tuo RiiTag."),
+    "Your Wii U may freeze": (
+        "Tu Wii U se puede colgar",
+        "Wii Uが止まることがあります",
+        "Sua Wii U pode travar",
+        "La Wii U può bloccarsi"),
+    "The adapter can freeze your Wii U when you start a game from SD or USB. If it freezes, hold the power button to turn the console off.": (
+        "El adaptador puede colgar la Wii U al iniciar un juego desde SD o USB. Si se cuelga, mantén pulsado el botón de encendido para apagarla.",
+        "SDやUSBのゲームを始めるときに、アダプターでWii Uが止まることがあります。止まったら電源ボタンを長押しして切ってください。",
+        "O adaptador pode travar a Wii U ao iniciar um jogo por SD ou USB. Se travar, segure o botão liga/desliga para desligar o console.",
+        "L’adattatore può bloccare la Wii U all’avvio di un gioco da SD o USB. Se si blocca, tieni premuto il pulsante di accensione per spegnerla."),
+    "Turn on anyway": (
+        "Activar igual",
+        "それでもオン",
+        "Ligar mesmo assim",
+        "Attiva comunque"),
+    "Turn this on only to test the adapter. You can switch back to Automatic here at any time.": (
+        "Actívalo solo para probar el adaptador. Puedes volver a Automático aquí cuando quieras.",
+        "アダプターを試すときだけオンにしてください。いつでもここで「自動」に戻せます。",
+        "Ligue só para testar o adaptador. Você pode voltar para Automático aqui quando quiser.",
+        "Attivalo solo per provare l’adattatore. Puoi tornare ad Automatico qui in qualsiasi momento."),
+    "Keep current": (
+        "No cambiar",
+        "変えない",
+        "Não mudar",
+        "Non cambiare"),
+    "RiftWii will reset and restart. Your per-game settings, favorites, play history, mods and parental controls stay as they are.": (
+        "RiftWii restablecerá sus ajustes y se reiniciará. Los ajustes de cada juego, los favoritos, el historial, los mods y el control parental no cambian.",
+        "設定を元に戻してRiftWiiを開き直します。ゲーム別の設定、お気に入り、遊んだ記録、MOD、保護者による制限は変わりません。",
+        "O RiftWii vai voltar aos ajustes padrão e reiniciar. Os ajustes de cada jogo, favoritos, histórico, mods e controle parental não mudam.",
+        "RiftWii ripristina le impostazioni e si riavvia. Impostazioni dei singoli giochi, preferiti, cronologia, mod e filtro famiglia non cambiano."),
+    "Default settings restored.": (
+        "Se restauraron los ajustes iniciales.",
+        "設定を元に戻しました。",
+        "Ajustes padrão restaurados.",
+        "Impostazioni predefinite ripristinate."),
+    "Show games from the SD card on Home.": (
+        "Muestra los juegos de la SD en Inicio.",
+        "SDカードのゲームをホームに表示します。",
+        "Mostra os jogos do SD na tela inicial.",
+        "Mostra i giochi della scheda SD nella Home."),
+    "Checking for updates...": (
+        "Buscando actualizaciones...",
+        "更新を確認しています...",
+        "Buscando atualizações...",
+        "Ricerca di aggiornamenti..."),
+    "RiftWii will close while you add, update or remove its Wii Menu channel. It opens again when you're done.": (
+        "RiftWii se cerrará mientras añades, actualizas o quitas su canal de Wii. Volverá a abrirse cuando termines.",
+        "Wiiメニューのチャンネルを追加、更新、削除する間はRiftWiiが閉じます。終わるとまた開きます。",
+        "O RiftWii fecha enquanto você adiciona, atualiza ou remove o canal do Menu Wii. Ele abre de novo quando você terminar.",
+        "RiftWii si chiude mentre aggiungi, aggiorni o rimuovi il canale del menu Wii. Si riapre quando hai finito."),
+    "Show only GameCube games from USB because SD game search is off.": (
+        "Muestra solo juegos de GameCube del USB porque la búsqueda en SD está desactivada.",
+        "SDのゲーム検索がオフなので、USBのゲームキューブ作品だけを表示します。",
+        "Mostra só jogos de GameCube do USB porque a busca no SD está desligada.",
+        "Mostra solo i giochi GameCube su USB perché la ricerca su SD è spenta."),
+    "Show only GameCube games from SD and USB.": (
+        "Muestra solo juegos de GameCube de SD y USB.",
+        "SDとUSBのゲームキューブ作品だけを表示します。",
+        "Mostra só jogos de GameCube do SD e USB.",
+        "Mostra solo i giochi GameCube su SD e USB."),
+    "Show all your games, or only the ones on one drive or on the Wii itself.": (
+        "Muestra todos tus juegos, o solo los de una unidad o los de la propia Wii.",
+        "すべてのゲームか、1つのドライブやWii本体のゲームだけを表示します。",
+        "Mostra todos os seus jogos, ou só os de uma unidade ou do próprio Wii.",
+        "Mostra tutti i tuoi giochi, o solo quelli di un'unità o della Wii stessa."),
+    "Show the front cover of each game.": (
+        "Muestra la carátula de cada juego.",
+        "ゲームごとにカバーの表を表示します。",
+        "Mostra a capa de cada jogo.",
+        "Mostra la copertina di ogni gioco."),
+    "Show 3D game boxes in a circle.": (
+        "Muestra las cajas 3D de los juegos en un círculo.",
+        "ゲームの3Dケースを輪に並べます。",
+        "Mostra as caixas 3D dos jogos em círculo.",
+        "Mostra le confezioni 3D dei giochi in cerchio."),
+    "Fan out the game boxes.": (
+        "Coloca las cajas de los juegos en abanico.",
+        "ゲームの箱を広げて並べます。",
+        "Espalha as caixas dos jogos em leque.",
+        "Mostra le confezioni dei giochi a ventaglio."),
+    "Line up the game boxes on a shelf.": (
+        "Coloca las cajas de los juegos en un estante.",
+        "ゲームの箱を棚に並べます。",
+        "Coloca as caixas dos jogos em uma prateleira.",
+        "Allinea le confezioni dei giochi su uno scaffale."),
+    "Show moving game icons like the Wii Menu.": (
+        "Muestra iconos animados como en el menú de Wii.",
+        "Wiiメニューのように動くアイコンを並べます。",
+        "Mostra ícones animados como no Menu Wii.",
+        "Mostra icone animate come nel menu Wii."),
+    "List games by name without pictures.": (
+        "Muestra los nombres de los juegos sin imágenes.",
+        "画像なしでゲーム名を表示します。",
+        "Lista os nomes dos jogos sem imagens.",
+        "Elenca i nomi dei giochi senza immagini."),
+    "This game uses the card in slot B as slot A, not the SD card.": (
+        "Este juego usa la tarjeta de la ranura B como ranura A, no la SD.",
+        "このゲームはSDではなく、スロットBのカードをAとして使います。",
+        "Este jogo usa o cartão do slot B como se estivesse no A, não o SD.",
+        "Il gioco usa la memory card nello slot B come slot A, non la scheda SD."),
+    "This game saves to the card in slot A, not the SD card.": (
+        "Este juego guarda en la tarjeta de la ranura A, no en la SD.",
+        "このゲームはSDではなく、スロットAのカードにセーブします。",
+        "Este jogo salva no cartão do slot A, não no SD.",
+        "Il gioco salva sulla memory card nello slot A, non sulla scheda SD."),
+    "The card is full. Make room on the Memory Card page or use a different card to save.": (
+        "La tarjeta está llena. Haz espacio en Tarjeta de memoria o usa otra tarjeta para guardar.",
+        "カードがいっぱいです。メモリーカードのページで空きを作るか、別のカードにセーブしてください。",
+        "O cartão está cheio. Libere espaço na página do cartão ou use outro cartão para salvar.",
+        "La memory card è piena. Libera spazio nella sua pagina o usane un’altra per salvare."),
+    "The card is full. Free up space on the Memory Card page before you play.": (
+        "La tarjeta está llena. Haz espacio en Tarjeta de memoria antes de jugar.",
+        "カードがいっぱいです。遊ぶ前にメモリーカードのページで空きを作ってください。",
+        "O cartão está cheio. Libere espaço na página do cartão antes de jogar.",
+        "La memory card è piena. Libera spazio nella sua pagina prima di giocare."),
+    "CTGP Revolution only plays offline here.": (
+        "Aquí CTGP Revolution solo se juega sin conexión.",
+        "ここではCTGP Revolutionをオフラインでだけ遊べます。",
+        "Aqui, o CTGP Revolution só roda offline.",
+        "Qui CTGP Revolution si gioca solo offline."),
+    "CTGP Revolution starts from its own channel.": (
+        "CTGP Revolution se inicia desde su propio canal.",
+        "CTGP Revolutionは専用チャンネルから起動します。",
+        "O CTGP Revolution abre pelo próprio canal.",
+        "CTGP Revolution si avvia dal suo canale."),
+    "Choose four digits that are hard to guess.": (
+        "Elige cuatro números difíciles de adivinar.",
+        "当てにくい4けたの番号を選んでください。",
+        "Escolha quatro dígitos difíceis de adivinhar.",
+        "Scegli quattro cifre difficili da indovinare."),
+    "Enter the same four digits.": (
+        "Escribe los mismos cuatro números.",
+        "同じ4けたの番号を入れてください。",
+        "Digite os mesmos quatro dígitos.",
+        "Inserisci le stesse quattro cifre."),
+    "The two PINs didn't match.": (
+        "Los dos PIN no coinciden.",
+        "2回の暗証番号が一致しませんでした。",
+        "Os dois PINs não são iguais.",
+        "I due PIN non coincidono."),
+    "Change the four-digit PIN.": (
+        "Cambia el PIN de cuatro números.",
+        "4けたの暗証番号を変えます。",
+        "Mude o PIN de quatro dígitos.",
+        "Cambia il PIN di quattro cifre."),
+    "Set a four-digit PIN to turn on parental controls.": (
+        "Pon un PIN de cuatro números para activar el control parental.",
+        "4けたの暗証番号を決めて、保護者による制限をオンにします。",
+        "Defina um PIN de quatro dígitos para ligar o controle parental.",
+        "Imposta un PIN di quattro cifre per attivare il filtro famiglia."),
+    "Locked games need the PIN to start. Hidden games also disappear from Home.": (
+        "Los juegos bloqueados necesitan el PIN. Los ocultos tampoco se ven en Inicio.",
+        "制限したゲームには暗証番号が必要です。隠すとホームにも出なくなります。",
+        "Jogos bloqueados pedem o PIN. Os escondidos também somem da tela inicial.",
+        "I giochi bloccati chiedono il PIN. Quelli nascosti spariscono anche dalla Home."),
+    "Games rated above this age need the PIN.": (
+        "Los juegos para mayores de esta edad necesitan el PIN.",
+        "この年齢をこえるゲームには暗証番号が必要です。",
+        "Jogos com classificação acima desta idade pedem o PIN.",
+        "I giochi con un’età consigliata più alta chiedono il PIN."),
+    "Choose whether games with no age rating need the PIN.": (
+        "Elige si los juegos sin clasificación por edad necesitan el PIN.",
+        "対象年齢が分からないゲームに暗証番号が必要かを選べます。",
+        "Escolha se jogos sem faixa etária pedem o PIN.",
+        "Scegli se i giochi senza classificazione chiedono il PIN."),
+    "Hide extra HOME Menu buttons or make them ask for the PIN.": (
+        "Oculta los botones extra de HOME o haz que pidan el PIN.",
+        "HOMEメニューの追加ボタンを隠すか、暗証番号で保護します。",
+        "Esconda os botões extras do menu HOME ou faça-os pedir o PIN.",
+        "Nascondi i pulsanti extra del menu HOME o fai chiedere il PIN."),
+    "Choose whether opening Settings from Home needs the PIN. This page always needs it.": (
+        "Elige si abrir Ajustes desde Inicio requiere el PIN. Esta página siempre lo pide.",
+        "ホームから設定を開くときに暗証番号が必要かを選べます。このページでは常に必要です。",
+        "Escolha se abrir Configurações na tela inicial pede o PIN. Esta página sempre pede.",
+        "Scegli se aprire Impostazioni dalla Home richiede il PIN. Questa pagina lo chiede sempre."),
+    "Remove the PIN and unlock all games.": (
+        "Quita el PIN y desbloquea todos los juegos.",
+        "暗証番号を消し、すべてのゲームの制限を解除します。",
+        "Remova o PIN e desbloqueie todos os jogos.",
+        "Togli il PIN e sblocca tutti i giochi."),
+    "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt.": (
+        "Los juegos para mayores de la edad elegida piden este PIN. Si lo olvidas, borra parental_pin de sd:/riftwii/settings.txt.",
+        "選んだ年齢をこえるゲームには暗証番号が必要です。忘れたらsd:/riftwii/settings.txtのparental_pinを消してください。",
+        "Jogos acima da idade escolhida pedem este PIN. Se esquecer, remova parental_pin de sd:/riftwii/settings.txt.",
+        "I giochi sopra il limite scelto chiedono questo PIN. Se lo dimentichi, togli parental_pin da sd:/riftwii/settings.txt."),
+    "Return to the Wii Menu or turn off the console.": (
+        "Vuelve al menú de Wii o apaga la consola.",
+        "Wiiメニューに戻るか、電源を切ります。",
+        "Volte ao Menu Wii ou desligue o console.",
+        "Torna al menu Wii o spegni la console."),
+    "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console.": (
+        "Ve al Canal Homebrew o al Menú de Wii, reinicia o apaga la consola.",
+        "Homebrew Channel か Wiiメニューに行くか、再起動するか、電源を切ります。",
+        "Vá para o Canal Homebrew ou o Menu Wii, reinicie ou desligue o console.",
+        "Vai al Canale Homebrew o al Menu Wii, riavvia o spegni la console."),
+    "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console.": (
+        "Ve al Canal Homebrew, al Menú de Wii o a Priiloader, o apaga la consola.",
+        "Homebrew Channel、Wiiメニュー、Priiloader に行くか、電源を切ります。",
+        "Vá para o Canal Homebrew, o Menu Wii ou o Priiloader, ou desligue o console.",
+        "Vai al Canale Homebrew, al Menu Wii o a Priiloader, o spegni la console."),
+    "Show more settings. You can find them in Search even when this is off.": (
+        "Muestra más ajustes. Puedes encontrarlos con la búsqueda aunque esté desactivado.",
+        "設定をさらに表示します。オフでも検索で見つかります。",
+        "Mostra mais ajustes. Você pode achá-los na busca mesmo com a opção desligada.",
+        "Mostra altre impostazioni. Puoi trovarle con la ricerca anche se è disattivato."),
+    "RiftWii couldn't find d2x cIOS. Install it to play Wii games from SD or USB.": (
+        "RiftWii no encontró cIOS d2x. Instálalo para jugar desde SD o USB.",
+        "d2x cIOSが見つかりません。SDやUSBでWiiのゲームを遊ぶには入れてください。",
+        "O RiftWii não encontrou o cIOS d2x. Instale-o para jogar jogos de Wii por SD ou USB.",
+        "RiftWii non trova d2x cIOS. Installalo per giocare ai giochi Wii da SD o USB."),
+    "Play with the mods and settings shown here.": (
+        "Juega con los mods y ajustes que ves aquí.",
+        "ここに表示されたMODと設定で遊びます。",
+        "Jogue com os mods e ajustes desta tela.",
+        "Gioca con le mod e le impostazioni di questa pagina."),
+    "The first start makes a copy of {1}. After that, it starts right away.": (
+        "El primer inicio crea una copia de {1}. Después arranca enseguida.",
+        "初回に{1}のコピーを作ります。次からはすぐ始まります。",
+        "Na primeira vez, faz uma cópia de {1}. Depois disso, inicia na hora.",
+        "Al primo avvio crea una copia di {1}. Poi parte subito."),
+    "Saves to your {1} memory card and backs it up before play.": (
+        "Guarda en tu tarjeta de {1} y hace una copia antes de jugar.",
+        "{1}のメモリーカードに保存し、遊ぶ前にそのコピーを作ります。",
+        "Salva no cartão do {1} e faz uma cópia antes de jogar.",
+        "Salva sulla memory card di {1} e ne fa una copia prima di giocare."),
+    "Saves to the memory card named {1}.": (
+        "Guarda en la tarjeta llamada {1}.",
+        "{1}というメモリーカードに保存します。",
+        "Salva no cartão chamado {1}.",
+        "Salva sulla memory card chiamata {1}."),
+    "Saves to the shared memory card.": (
+        "Guarda en la tarjeta compartida.",
+        "共用のメモリーカードに保存します。",
+        "Salva no cartão compartilhado.",
+        "Salva sulla memory card condivisa."),
+    "Saves to this game's own memory card.": (
+        "Guarda en la tarjeta de este juego.",
+        "このゲーム専用のメモリーカードに保存します。",
+        "Salva no cartão deste jogo.",
+        "Salva sulla memory card di questo gioco."),
+    "Remove the side bars, or try removing the top and bottom bars too.": (
+        "Quita las franjas laterales o prueba a quitar también las de arriba y abajo.",
+        "左右の黒い帯を消せます。上下の帯も消す設定を試せます。",
+        "Tire as barras laterais ou tente tirar também as de cima e de baixo.",
+        "Togli le bande laterali o prova a togliere anche quelle sopra e sotto."),
+    "Try this if an imported US or Japanese game has no picture.": (
+        "Prueba esto si no se ve un juego importado de EE. UU. o Japón.",
+        "アメリカや日本からのゲームが映らないときに試してください。",
+        "Tente isso se um jogo importado dos EUA ou do Japão ficar sem imagem.",
+        "Prova se un gioco importato dagli Stati Uniti o dal Giappone non mostra l’immagine."),
+    "Turn rumble off for this game only.": (
+        "Desactiva la vibración solo para este juego.",
+        "このゲームだけ振動をオフにできます。",
+        "Desligue a vibração só neste jogo.",
+        "Disattiva la vibrazione solo per questo gioco."),
+    "Turn Wii Remote sound off for this game only.": (
+        "Silencia el mando de Wii solo para este juego.",
+        "このゲームだけWiiリモコンの音をオフにできます。",
+        "Desligue o som do Wii Remote só neste jogo.",
+        "Disattiva l’audio del telecomando Wii solo per questo gioco."),
+    "Lets an imported game use the country names it expects.": (
+        "Permite que un juego importado use los nombres de país que espera.",
+        "海外のゲームがその地域の国名を使えるようにします。",
+        "Deixa o jogo importado usar os nomes de país que ele espera.",
+        "Fa usare a un gioco importato i nomi dei paesi che si aspetta."),
+    "Downloads this game's cover.": (
+        "Descarga la carátula de este juego.",
+        "このゲームのカバーをダウンロードします。",
+        "Baixa a capa deste jogo.",
+        "Scarica la copertina di questo gioco."),
+    "Use another cover if one is available. A cover you added takes priority.": (
+        "Usa otra carátula si hay una. Si añadiste una tú, se muestra primero.",
+        "別のカバーがあれば使えます。自分で入れたカバーが優先されます。",
+        "Use outra capa se houver. Uma capa que você adicionou tem preferência.",
+        "Usa un’altra copertina, se c’è. Una copertina aggiunta da te ha la precedenza."),
+    "Pick a cover to keep offline. Back to automatic removes your choice.": (
+        "Elige una carátula para usar sin internet. Volver a automático borra tu elección.",
+        "オフラインでも使うカバーを選べます。自動に戻すと選んだカバーを消します。",
+        "Escolha uma capa para usar offline. Voltar ao automático remove sua escolha.",
+        "Scegli una copertina da tenere offline. Tornare ad Automatico rimuove la tua scelta."),
+    "Choose which cover and game details to show.": (
+        "Elige qué carátula y detalles mostrar.",
+        "表示するカバーやゲーム情報を選べます。",
+        "Escolha a capa e os detalhes do jogo que quer ver.",
+        "Scegli quale copertina e quali dettagli mostrare."),
+    "Use Fast unless the game needs the original speed. Original speed can freeze some games.": (
+        "Usa Rápida salvo que el juego necesite la velocidad original. La original puede colgar algunos juegos.",
+        "通常は「速い」を使ってください。元の速度では一部のゲームが止まることがあります。",
+        "Use Rápido a menos que o jogo precise da velocidade original. Ela pode travar alguns jogos.",
+        "Usa Veloce se il gioco non richiede la velocità originale. Con quella originale alcuni giochi possono bloccarsi."),
+    "Lets a game use the real card in slot B as slot A (original Wii only).": (
+        "Permite usar la tarjeta de la ranura B como si estuviera en A (solo en la Wii original).",
+        "スロットBのカードをAとして使います（初期のWiiのみ）。",
+        "Usa o cartão do slot B como se estivesse no A (só na Wii original).",
+        "Usa la memory card nello slot B come slot A (solo sulla Wii originale)."),
+    "Press A to choose or make a named card. Press Left for other kinds.": (
+        "Pulsa A para elegir o crear una tarjeta con nombre. Pulsa Izquierda para ver otros tipos.",
+        "Aで名前付きカードを選ぶか作ります。左で他の種類を選べます。",
+        "Aperte A para escolher ou criar um cartão com nome. Aperte Esquerda para ver outros tipos.",
+        "Premi A per scegliere o creare una memory card con nome. Premi Sinistra per gli altri tipi."),
+    "480p and 240p are for US and Japanese games. This game keeps its own picture.": (
+        "480p y 240p son para juegos de EE. UU. y Japón. Este juego mantiene su propia imagen.",
+        "480pと240pは北米版と日本版のゲーム用です。このゲームは元の画面のままです。",
+        "480p e 240p são para jogos dos EUA e do Japão. Este jogo mantém a própria imagem.",
+        "480p e 240p sono per i giochi americani e giapponesi. Questo gioco mantiene la sua immagine."),
+    "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode.": (
+        "Prueba 240p para ver juegos de píxeles en una tele de tubo. Algunos juegos conservan su modo de imagen.",
+        "昔のテレビでドット絵を楽しむなら240pを試せます。一部のゲームは元の表示のままです。",
+        "Experimente 240p para jogos de pixel em uma TV de tubo. Alguns jogos mantêm o modo de imagem original.",
+        "Prova 240p per la pixel art su una TV a tubo catodico. Alcuni giochi mantengono la modalità originale."),
+    "Default uses 480p if the Wii and cable are set up for it. Choose On (480p) to try it anyway.": (
+        "El modo predeterminado usa 480p si la Wii y el cable lo permiten. Elige Activado (480p) para probarlo de todos modos.",
+        "通常はWiiの設定とケーブルが対応していれば480pになります。「オン (480p)」で480pを試せます。",
+        "O padrão usa 480p se a Wii e o cabo estiverem prontos. Escolha Ligado (480p) para tentar mesmo assim.",
+        "Il valore predefinito usa 480p se Wii e cavo sono pronti. Scegli Sì (480p) per provarlo comunque."),
+    "A sharper, steadier picture on a component cable, even in games without 480p.": (
+        "Una imagen más nítida y estable con cable por componentes, incluso en juegos sin 480p.",
+        "コンポーネントケーブルで、480pのないゲームでも画面がくっきり安定します。",
+        "Uma imagem mais nítida e estável com cabo componente, mesmo em jogos sem 480p.",
+        "Un'immagine più nitida e stabile con il cavo component, anche nei giochi senza 480p."),
+    "Makes the game fill a widescreen TV, but menus and text still stretch.": (
+        "Llena la pantalla ancha, pero los menús y textos siguen viéndose estirados.",
+        "ゲーム画面はワイドになりますが、メニューや文字は横に伸びます。",
+        "Preenche a tela larga, mas os menus e textos ainda ficam esticados.",
+        "Riempie lo schermo panoramico, ma menu e testo restano allungati."),
+    "Choose 60 Hz for smoother play if the game and TV support it.": (
+        "Elige 60 Hz para jugar con más fluidez si el juego y la tele lo admiten.",
+        "ゲームとテレビが対応していれば、60 Hzでなめらかに遊べます。",
+        "Escolha 60 Hz para jogar com mais fluidez se o jogo e a TV aceitarem.",
+        "Scegli 60 Hz per giocare in modo più fluido se gioco e TV lo supportano."),
+    "Makes quiet games louder. At +6 dB, loud sounds may sound rough.": (
+        "Sube el volumen de los juegos que suenan bajos. Con +6 dB, los sonidos fuertes pueden distorsionarse.",
+        "音が小さいゲームの音量を上げます。+6 dBでは大きな音が割れることがあります。",
+        "Aumenta o volume dos jogos baixos. Em +6 dB, sons altos podem ficar distorcidos.",
+        "Alza il volume dei giochi poco rumorosi. A +6 dB, i suoni forti possono distorcersi."),
+    "Change this game's language without changing the Wii's language.": (
+        "Cambia el idioma de este juego sin cambiar el de la Wii.",
+        "Wii本体の言語を変えずに、このゲームの言語を選べます。",
+        "Mude o idioma deste jogo sem mudar o da Wii.",
+        "Cambia la lingua di questo gioco senza cambiare quella della Wii."),
+    "See which buttons to use to play or quit a GameCube game.": (
+        "Mira qué botones usar para jugar o salir de un juego de GameCube.",
+        "ゲームキューブのゲームを遊ぶボタンと、やめるボタンを確認できます。",
+        "Veja os botões para jogar ou sair de um jogo de GameCube.",
+        "Vedi quali pulsanti usare per giocare o uscire da un gioco GameCube."),
+    "RiftWii uses memory for {1}.": (
+        "RiftWii usa memoria para {1}.",
+        "RiftWiiは次の機能にメモリを使います。{1}。",
+        "O RiftWii usa memória para {1}.",
+        "RiftWii usa memoria per {1}."),
+    "If the game crashes or stays black, turn off extras you don't need and try again.": (
+        "Si el juego se cierra o se queda en negro, desactiva lo que no necesites y vuelve a intentarlo.",
+        "ゲームが止まったり画面が黒いままなら、使わない機能をオフにしてもう一度試してください。",
+        "Se o jogo travar ou ficar em tela preta, desligue o que não precisa e tente de novo.",
+        "Se il gioco si blocca o resta nero, disattiva ciò che non ti serve e riprova."),
+    "Start like the Wii Menu to skip cheats and other RiftWii features.": (
+        "Inicia como en el menú de Wii, sin trucos ni otras funciones de RiftWii.",
+        "Wiiメニューと同じように起動し、チートなどのRiftWiiの機能を使いません。",
+        "Inicie como no Menu Wii, sem trapaças nem outros recursos do RiftWii.",
+        "Avvia come dal menu Wii, senza trucchi né altre funzioni di RiftWii."),
+    "This game can't be played online.": (
+        "Este juego no se puede jugar en línea.",
+        "このゲームはオンラインで遊べません。",
+        "Este jogo não tem modo online.",
+        "Questo gioco non si può giocare online."),
+    "Turn off the mod pack to choose your own online server.": (
+        "Desactiva el pack de mods para elegir tu servidor.",
+        "サーバーを選ぶにはMODパックをオフにしてください。",
+        "Desligue o pacote de mods para escolher seu servidor.",
+        "Disattiva il pacchetto mod per scegliere il server."),
+    "Restore this game's default options without changing saves, cheats, mods or favorites.": (
+        "Restaura las opciones iniciales sin cambiar partidas, trucos, mods ni favoritos.",
+        "セーブやチート、MOD、お気に入りを変えずにゲームの設定を元に戻します。",
+        "Restaure as opções padrão sem mudar saves, trapaças, mods ou favoritos.",
+        "Ripristina le opzioni del gioco senza toccare salvataggi, trucchi, mod o preferiti."),
+    "Show extra options. Any option you already changed stays visible.": (
+        "Muestra más opciones. Las que ya cambiaste siguen a la vista.",
+        "さらに設定を表示します。変更済みの設定はそのまま表示されます。",
+        "Mostra mais opções. As que você já mudou continuam à vista.",
+        "Mostra altre opzioni. Quelle che hai già cambiato restano visibili."),
+    "Reset this game's options?": (
+        "¿Restaurar las opciones del juego?",
+        "このゲームの設定を元に戻しますか？",
+        "Restaurar opções do jogo?",
+        "Ripristinare le opzioni del gioco?"),
+    "This game will use the default settings again. Your saves, save location, cheats, mods and favorite star stay as they are.": (
+        "El juego volverá a los ajustes iniciales. Las partidas, su ubicación, los trucos, los mods y la estrella de favorito no cambian.",
+        "ゲームの設定を元に戻します。セーブや保存先、チート、MOD、お気に入りは変わりません。",
+        "O jogo volta a usar os ajustes padrão. Seus saves, onde você salva, trapaças, mods e favorito não mudam.",
+        "Il gioco torna alle impostazioni predefinite. Salvataggi, posizione dei salvataggi, trucchi, mod e preferito non cambiano."),
+    "See the game's story, release date and how many can play.": (
+        "Mira la historia del juego, cuándo salió y cuántos pueden jugar.",
+        "ゲームの内容や発売日、遊べる人数を見られます。",
+        "Veja a história do jogo, quando saiu e quantos podem jogar.",
+        "Scopri la storia del gioco, quando è uscito e in quanti si gioca."),
+    "Hide the game without deleting it. Find it again in Settings > Home > Show hidden games.": (
+        "Oculta el juego sin borrarlo. Encuéntralo en Ajustes > Inicio > Mostrar juegos ocultos.",
+        "ゲームを消さずに隠します。設定 > ホーム > 隠したゲームを表示 で見つけられます。",
+        "Esconda o jogo sem apagá-lo. Encontre-o em Configurações > Tela inicial > Mostrar jogos ocultos.",
+        "Nascondi il gioco senza cancellarlo. Ritrovalo in Impostazioni > Home > Mostra giochi nascosti."),
+    "Change the name you see without renaming any files.": (
+        "Cambia el nombre que ves sin renombrar los archivos.",
+        "ファイル名を変えずに、表示名だけ変えます。",
+        "Mude o nome exibido sem renomear arquivos.",
+        "Cambia il nome che vedi senza rinominare i file."),
+    "Delete the game files, covers and cheats. On USB, this only works on FAT32 drives.": (
+        "Borra los archivos del juego, las carátulas y los trucos. En USB solo funciona en FAT32.",
+        "ゲームのファイル、カバー、チートを消します。USBではFAT32のドライブのみ使えます。",
+        "Apague os arquivos do jogo, as capas e as trapaças. Em USB, só funciona em FAT32.",
+        "Cancella file di gioco, copertine e trucchi. Su USB funziona solo con unità FAT32."),
+    "Delete saves too": (
+        "Borrar partidas",
+        "セーブも削除",
+        "Apagar saves também",
+        "Elimina anche i salvataggi"),
+    "Your saves stay because you have another copy of this game.": (
+        "Las partidas se conservan porque tienes otra copia del juego.",
+        "同じゲームがもう1つあるので、セーブは残ります。",
+        "Seus saves ficam porque há outra cópia do jogo.",
+        "I salvataggi restano perché hai un’altra copia del gioco."),
+    "Only deletes this game's separate saves. Shared cards, named cards, mod saves and Wii saves stay.": (
+        "Borra solo las partidas separadas de este juego. Conserva las tarjetas compartidas o con nombre y las partidas de mods o de Wii.",
+        "このゲーム専用のセーブだけを消します。共用カード、名前付きカード、MODやWiiのセーブは残ります。",
+        "Apaga só os saves separados deste jogo. Cartões compartilhados, cartões com nome, saves de mods e da Wii ficam.",
+        "Elimina solo i salvataggi separati di questo gioco. Restano le schede condivise o con nome e i salvataggi di mod e Wii."),
+    "Delete the game, covers and cheats. Your saves stay unless you choose to delete them too.": (
+        "Borra el juego, las carátulas y los trucos. Tus partidas se conservan salvo que también elijas borrarlas.",
+        "ゲーム、カバー、チートを消します。セーブは自分で選ばない限り残ります。",
+        "Apague o jogo, as capas e as trapaças. Seus saves ficam, a menos que você escolha apagá-los também.",
+        "Elimina il gioco, le copertine e i trucchi. I salvataggi restano se non scegli di eliminarli."),
+    "This permanently deletes the game files, covers and cheats.": (
+        "Esto borra para siempre los archivos del juego, las carátulas y los trucos.",
+        "ゲームのファイル、カバー、チートが消え、元に戻せません。",
+        "Isso apaga de vez os arquivos do jogo, as capas e as trapaças.",
+        "Elimina per sempre i file del gioco, le copertine e i trucchi."),
+    "Play with the cheats and settings shown here.": (
+        "Juega con los trucos y ajustes que ves aquí.",
+        "ここに表示されたチートと設定で遊びます。",
+        "Jogue com as trapaças e ajustes desta tela.",
+        "Gioca con i trucchi e le impostazioni di questa pagina."),
+    "Press A to choose cheats for this game.": (
+        "Pulsa A para elegir trucos para este juego.",
+        "Aでこのゲームのチートを選べます。",
+        "Aperte A para escolher trapaças para este jogo.",
+        "Premi A per scegliere i trucchi per questo gioco."),
+    "On Home, press 1 to find your favorites.": (
+        "En Inicio, pulsa 1 para encontrar tus favoritos.",
+        "ホームで1を押すとお気に入りを探せます。",
+        "Na tela inicial, aperte 1 para achar seus favoritos.",
+        "Nella Home premi 1 per trovare i preferiti."),
+    "Change the read speed and controls for this game.": (
+        "Cambia la velocidad de lectura y los controles de este juego.",
+        "このゲームの読み込み速度や操作を変えます。",
+        "Mude a velocidade de leitura e os controles deste jogo.",
+        "Cambia la velocità di lettura e i comandi di questo gioco."),
+    "Change the picture, language and other options for this game only.": (
+        "Cambia la imagen, el idioma y otras opciones solo para este juego.",
+        "このゲームだけ画面や言語などの設定を変えられます。",
+        "Mude a imagem, o idioma e outras opções só para este jogo.",
+        "Cambia immagine, lingua e altre opzioni solo per questo gioco."),
+    "Press A to see the box up close.": (
+        "Pulsa A para ver la caja de cerca.",
+        "Aで箱を大きく表示します。",
+        "Aperte A para ver a caixa de perto.",
+        "Premi A per vedere la confezione da vicino."),
+    "Press A to spin the disc.": (
+        "Pulsa A para girar el disco.",
+        "Aでディスクを回せます。",
+        "Aperte A para girar o disco.",
+        "Premi A per far girare il disco."),
+    "Hold HOME for two seconds to quit a GameCube game (HOME and Minus on a Wii Remote alone). With HOME or buttons, you can also hold L, R, Z and Start on a GameCube controller.": (
+        "Mantén HOME dos segundos para salir de un juego de GameCube (HOME y Menos si solo usas un mando de Wii). Con HOME o botones, también puedes mantener L, R, Z y Start en un mando de GameCube.",
+        "ゲームキューブのゲームをやめるにはHOMEを2秒押します（WiiリモコンだけならHOMEと－）。「HOMEまたはボタン」なら、GCコントローラーでL、R、Z、Startを長押ししても戻れます。",
+        "Segure HOME por dois segundos para sair de um jogo de GameCube (HOME e Menos se só usar um Wii Remote). Em HOME ou botões, também dá para segurar L, R, Z e Start no controle de GameCube.",
+        "Tieni premuto HOME per due secondi per uscire da un gioco GameCube (HOME e Meno se usi solo il telecomando Wii). Con HOME o pulsanti, puoi tenere premuti L, R, Z e Start sul controller GameCube."),
+    "Hold 1 and press HOME to take a picture (hold L and R, then press Down on GameCube). Pictures are saved when RiftWii opens again, but some games and mods don't support this.": (
+        "Mantén 1 y pulsa HOME para tomar una foto (en GameCube, mantén L y R y pulsa Abajo). Las fotos se guardan al volver a RiftWii, pero algunos juegos y mods no lo permiten.",
+        "1を押しながらHOMEで撮影します（GCコントローラーではLとRを押しながら下）。RiftWiiを開き直すと保存されますが、一部のゲームやMODでは使えません。",
+        "Segure 1 e aperte HOME para tirar uma foto (no GameCube, segure L e R e aperte Baixo). As fotos são salvas ao abrir o RiftWii de novo, mas alguns jogos e mods não aceitam isso.",
+        "Tieni premuto 1 e premi HOME per fare una foto (su GameCube, tieni L e R e premi Giù). Le foto si salvano quando riapri RiftWii, ma alcuni giochi e mod non supportano la funzione."),
+    "Blinks while a game loads or a disc is copied.": (
+        "Parpadea al cargar un juego o copiar un disco.",
+        "ゲームの読み込み中やディスクのコピー中に点滅します。",
+        "Pisca ao carregar um jogo ou copiar um disco.",
+        "Lampeggia mentre si carica un gioco o si copia un disco."),
+    "Choose the card GameCube games use unless you pick another for a game.": (
+        "Elige la tarjeta que usarán los juegos de GameCube si no eliges otra para un juego.",
+        "ゲーム別に選んでいないときに使うメモリーカードを選べます。",
+        "Escolha o cartão que os jogos de GameCube usam se você não escolher outro para o jogo.",
+        "Scegli la memory card usata dai giochi GameCube se non ne scegli un’altra per un gioco."),
+    "Keeps the last five copies of each card so you can restore an older save.": (
+        "Guarda las últimas cinco copias de cada tarjeta para recuperar partidas anteriores.",
+        "カードごとに5つ前までのコピーを残し、前のセーブに戻せます。",
+        "Guarda as últimas cinco cópias de cada cartão para restaurar saves antigos.",
+        "Conserva le ultime cinque copie di ogni memory card per recuperare un vecchio salvataggio."),
+    "Remembers what you play so you can find recent games on Home.": (
+        "Recuerda a qué juegas para que encuentres tus juegos recientes en Inicio.",
+        "遊んだゲームを記録し、ホームで最近のゲームを見つけやすくします。",
+        "Lembra o que você joga para achar jogos recentes na tela inicial.",
+        "Ricorda a cosa giochi per ritrovare i giochi recenti nella Home."),
+    "Starts your last game after five seconds. Press any button to cancel.": (
+        "Inicia tu último juego tras cinco segundos. Pulsa cualquier botón para cancelar.",
+        "5秒で前のゲームを始めます。どのボタンでも中止できます。",
+        "Inicia seu último jogo após cinco segundos. Aperte qualquer botão para cancelar.",
+        "Avvia l’ultimo gioco dopo cinque secondi. Premi un pulsante qualsiasi per annullare."),
+    "Show the games you hid. Parental controls still apply.": (
+        "Muestra los juegos que ocultaste. El control parental sigue activo.",
+        "隠したゲームを表示します。保護者による制限はそのままです。",
+        "Mostra os jogos que você ocultou. O controle parental continua valendo.",
+        "Mostra i giochi che hai nascosto. Il controllo parentale resta attivo."),
+    "Open Home on the first page or the page with your last game.": (
+        "Abre Inicio en la primera página o en la de tu último juego.",
+        "ホームを最初のページか、前に遊んだゲームのページから開きます。",
+        "Abra a tela inicial na primeira página ou na do último jogo.",
+        "Apri la Home sulla prima pagina o su quella dell’ultimo gioco."),
+    "Choose the order on Home. To move a game in your own order, hold B and press A.": (
+        "Elige el orden de Inicio. En tu propio orden, mantén B y pulsa A para mover un juego.",
+        "ホームの並び順を選べます。自分で並べるときはBを押しながらAでゲームを動かします。",
+        "Escolha a ordem da tela inicial. Na sua própria ordem, segure B e aperte A para mover um jogo.",
+        "Scegli l’ordine della Home. Nel tuo ordine, tieni B e premi A per spostare un gioco."),
+    "Choose when the menu music fades out as you start a game.": (
+        "Elige cuándo se apaga la música del menú al iniciar un juego.",
+        "ゲームを始めるときにメニューの曲が消えるタイミングを選べます。",
+        "Escolha quando a música do menu diminui ao iniciar um jogo.",
+        "Scegli quando la musica del menu sfuma all’avvio di un gioco."),
+    "Show the game's box or the steps as it starts. Press any button to see the steps from the box.": (
+        "Muestra la caja o los pasos al iniciar el juego. Desde la caja, pulsa cualquier botón para ver los pasos.",
+        "ゲーム開始時に箱か起動の流れを表示します。箱の画面ではどのボタンでも起動の流れを表示できます。",
+        "Mostre a caixa ou as etapas na inicialização. Na caixa, aperte qualquer botão para ver as etapas.",
+        "Mostra la confezione o i passaggi all’avvio. Dalla confezione premi un tasto qualsiasi per vedere i passaggi."),
+    "Play the game's music when you open its page.": (
+        "Reproduce la música del juego al abrir su página.",
+        "ゲームのページを開くと、そのゲームの曲が流れます。",
+        "Toca a música do jogo quando você abre a página dele.",
+        "Riproduce la musica del gioco quando apri la sua pagina."),
+    "Show the disc under the box on the game's page.": (
+        "Muestra el disco debajo de la caja en la página del juego.",
+        "ゲームのページで箱の下にディスクを表示します。",
+        "Mostra o disco embaixo da caixa na página do jogo.",
+        "Mostra il disco sotto la confezione nella pagina del gioco."),
+    "Play music while you use the menu.": (
+        "Pon música mientras usas el menú.",
+        "メニューを使う間、曲を流します。",
+        "Toca música enquanto você usa o menu.",
+        "Riproduce musica mentre usi il menu."),
+    "No music found. Pick a theme with music or add music.ogg to sd:/riftwii.": (
+        "No hay música. Elige un tema con música o pon music.ogg en sd:/riftwii.",
+        "曲が見つかりません。曲のあるテーマを選ぶか、music.oggをsd:/riftwiiに入れてください。",
+        "Nenhuma música encontrada. Escolha um tema com música ou coloque music.ogg em sd:/riftwii.",
+        "Nessuna musica trovata. Scegli un tema con musica o metti music.ogg in sd:/riftwii."),
+    "Choose a server to play online. For Custom, set wfc_domain in settings.txt.": (
+        "Elige un servidor para jugar en línea. Para usar uno propio, pon wfc_domain en settings.txt.",
+        "対戦に使うサーバーを選べます。カスタムを使うにはsettings.txtのwfc_domainを設定してください。",
+        "Escolha um servidor para jogar online. Para usar um próprio, defina wfc_domain em settings.txt.",
+        "Scegli un server per giocare online. Per usarne uno tuo, imposta wfc_domain in settings.txt."),
+    "Let RiftWii get files and updates online. Your saved files still work when this is off.": (
+        "Permite que RiftWii descargue archivos y actualizaciones. Los que ya guardaste siguen funcionando aunque lo desactives.",
+        "RiftWiiがファイルや更新をダウンロードします。オフでも保存済みのファイルは使えます。",
+        "Deixa o RiftWii baixar arquivos e atualizações. Os arquivos já salvos funcionam mesmo com isso desligado.",
+        "Consente a RiftWii di scaricare file e aggiornamenti. I file già salvati funzionano anche se lo disattivi."),
+    "Get covers for emulator games instead of adding them yourself.": (
+        "Descarga carátulas para juegos de emulador sin tener que ponerlas tú.",
+        "エミュレーターのゲームのカバーを、自分で入れずにダウンロードできます。",
+        "Baixe capas de jogos de emulador sem precisar colocá-las à mão.",
+        "Scarica le copertine dei giochi emulati senza aggiungerle a mano."),
+    "Get missing covers from SteamGridDB after adding your key.": (
+        "Descarga carátulas que faltan de SteamGridDB después de añadir tu clave.",
+        "キーを入れると、足りないカバーをSteamGridDBから取得します。",
+        "Baixe capas que faltam do SteamGridDB depois de adicionar sua chave.",
+        "Scarica da SteamGridDB le copertine mancanti dopo aver inserito la chiave."),
+    "Enter your SteamGridDB key. Only the last four characters are shown.": (
+        "Escribe tu clave de SteamGridDB. Solo se ven los últimos cuatro caracteres.",
+        "SteamGridDBのキーを入力してください。最後の4文字だけが表示されます。",
+        "Digite sua chave do SteamGridDB. Só aparecem os quatro últimos caracteres.",
+        "Inserisci la chiave SteamGridDB. Si vedono solo gli ultimi quattro caratteri."),
+    "Remove the key without deleting your covers.": (
+        "Borra la clave sin borrar tus carátulas.",
+        "カバーを残したままキーを消します。",
+        "Apague a chave sem excluir suas capas.",
+        "Togli la chiave senza cancellare le copertine."),
+    "Gets up-to-date names for your games.": (
+        "Descarga los nombres actualizados de tus juegos.",
+        "ゲームの名前を新しくします。",
+        "Baixa os nomes atualizados dos seus jogos.",
+        "Scarica i nomi aggiornati dei tuoi giochi."),
+    "Checks your Wii's internet connection.": (
+        "Comprueba si tu Wii tiene internet.",
+        "Wiiがインターネットにつながるか確認します。",
+        "Testa a conexão da sua Wii com a internet.",
+        "Controlla se la Wii si collega a Internet."),
+    "Browse and download homebrew apps.": (
+        "Explora y descarga apps caseras.",
+        "Homebrewアプリを探してダウンロードできます。",
+        "Veja e baixe apps homebrew.",
+        "Cerca e scarica app homebrew."),
+    "Downloads the covers Home is missing.": (
+        "Descarga las carátulas que faltan en Inicio.",
+        "ホームにないカバーをダウンロードします。",
+        "Baixa as capas que faltam na tela inicial.",
+        "Scarica le copertine che mancano nella Home."),
+    "Downloads all available 3D covers instead of waiting until you scroll to each game.": (
+        "Descarga todas las carátulas 3D disponibles sin esperar a que pases por cada juego.",
+        "ゲームを1つずつ表示しなくても、見つかった3Dカバーをまとめてダウンロードします。",
+        "Baixa todas as capas 3D disponíveis sem esperar você passar por cada jogo.",
+        "Scarica tutte le copertine 3D disponibili senza aspettare che scorri fino a ogni gioco."),
+    "Turn rumble on or off for GameCube controllers in games.": (
+        "Activa o desactiva la vibración de los mandos de GameCube en los juegos.",
+        "ゲーム中のGCコントローラーの振動をオンかオフにできます。",
+        "Ligue ou desligue a vibração dos controles de GameCube nos jogos.",
+        "Attiva o disattiva la vibrazione dei controller GameCube nei giochi."),
+    "Turn Wii Remote rumble on or off. Each game can have its own setting.": (
+        "Activa o desactiva la vibración del mando de Wii. Cada juego puede tener su propio ajuste.",
+        "Wiiリモコンの振動をオンかオフにできます。ゲームごとにも設定できます。",
+        "Ligue ou desligue a vibração do Wii Remote. Cada jogo pode ter seu próprio ajuste.",
+        "Attiva o disattiva la vibrazione del telecomando Wii. Ogni gioco può avere la sua impostazione."),
+    "See which buttons your controllers are pressing.": (
+        "Mira qué botones pulsas en tus mandos.",
+        "コントローラーで押しているボタンが分かります。",
+        "Veja quais botões você está apertando nos controles.",
+        "Vedi quali pulsanti premi sui controller."),
+    "Copy your controller layouts from Nintendont.": (
+        "Copia la configuración de tus mandos desde Nintendont.",
+        "Nintendontからボタンの設定をコピーします。",
+        "Copie sua configuração de botões do Nintendont.",
+        "Copia le impostazioni dei pulsanti da Nintendont."),
+    "Adjust sticks that drift and triggers that don't reach all the way.": (
+        "Ajusta las palancas que se mueven solas y los gatillos que no llegan al fondo.",
+        "勝手に動くスティックや、最後まで押せないトリガーを調整します。",
+        "Ajuste analógicos que se mexem sozinhos e gatilhos que não vão até o fim.",
+        "Regola le levette che si muovono da sole e i grilletti che non arrivano in fondo."),
+    "Let games and menus use USB controllers, keyboards and mice.": (
+        "Permite usar mandos, teclados y ratones USB en los juegos y menús.",
+        "ゲームやメニューでUSBコントローラー、キーボード、マウスを使えます。",
+        "Use controles, teclados e mouses USB nos jogos e menus.",
+        "Usa controller, tastiere e mouse USB nei giochi e nei menu."),
+    "Use a PIN to lock or hide games by age rating.": (
+        "Usa un PIN para bloquear u ocultar juegos por edad.",
+        "暗証番号を使って、対象年齢に応じてゲームを制限したり隠したりします。",
+        "Use um PIN para bloquear ou esconder jogos por faixa etária.",
+        "Usa un PIN per bloccare o nascondere i giochi in base all’età."),
+    "Bring your saves over without changing your Nintendont files.": (
+        "Trae tus partidas sin cambiar los archivos de Nintendont.",
+        "Nintendontのファイルを変えずにセーブをコピーします。",
+        "Traga seus saves sem mudar os arquivos do Nintendont.",
+        "Porta i salvataggi senza cambiare i file di Nintendont."),
+    "Learn how to get started with RiftWii.": (
+        "Aprende a usar RiftWii.",
+        "RiftWiiの使い方を学べます。",
+        "Aprenda a usar o RiftWii.",
+        "Impara a usare RiftWii."),
+    "Learn how to set up a USB drive.": (
+        "Aprende a preparar una unidad USB.",
+        "USBドライブの準備の仕方が分かります。",
+        "Aprenda a preparar uma unidade USB.",
+        "Scopri come preparare un’unità USB."),
+    "See the main changes in this version.": (
+        "Mira los cambios principales de esta versión.",
+        "このバージョンの主な変更を見られます。",
+        "Veja as principais mudanças desta versão.",
+        "Guarda le novità principali di questa versione."),
+    "Some RiftWii features are off for testing. Clear these settings unless you were asked to keep them.": (
+        "Algunas funciones están desactivadas por una prueba. Borra esos ajustes salvo que te hayan pedido dejarlos.",
+        "テストのため一部の機能がオフです。そのままにする理由がなければ解除してください。",
+        "Algumas funções estão desligadas para testes. Limpe esses ajustes, a menos que tenham pedido para mantê-los.",
+        "Alcune funzioni sono spente per prova. Cancella queste impostazioni se non ti hanno chiesto di tenerle."),
+    "See who helped make RiftWii and how you can share it.": (
+        "Mira quién ayudó a crear RiftWii y cómo puedes compartirlo.",
+        "RiftWiiを作った人やライセンスを見られます。",
+        "Veja quem ajudou a criar o RiftWii e como você pode compartilhá-lo.",
+        "Scopri chi ha aiutato a creare RiftWii e come puoi condividerlo."),
+    "Restore the default settings without deleting your games, saves or mods.": (
+        "Restaura los ajustes iniciales sin borrar tus juegos, partidas ni mods.",
+        "ゲームやセーブ、MODを消さずに、設定を元に戻します。",
+        "Restaure os ajustes iniciais sem apagar jogos, saves ou mods.",
+        "Ripristina le impostazioni iniziali senza cancellare giochi, salvataggi o mod."),
+    "Find mod packs shared from a computer when RiftWii looks for games.": (
+        "Busca packs de mods compartidos desde un ordenador al buscar juegos.",
+        "ゲームを探すときに、パソコンで共有したMODパックも探します。",
+        "Encontra pacotes de mods compartilhados por um computador ao procurar jogos.",
+        "Trova i pacchetti mod condivisi da un computer quando RiftWii cerca i giochi."),
+    "Only looks for computers listed in your mod packs.": (
+        "Solo busca los ordenadores que indican tus packs de mods.",
+        "MODパックで指定したパソコンだけを探します。",
+        "Só procura os computadores indicados nos pacotes de mods.",
+        "Cerca solo i computer indicati nei tuoi pacchetti mod."),
+    "Copies all files from shared packs again the next time you start a game.": (
+        "Vuelve a copiar todos los archivos de los packs compartidos la próxima vez que inicies un juego.",
+        "次にゲームを始めるとき、共有パックのファイルをすべてコピーし直します。",
+        "Copia de novo todos os arquivos dos pacotes compartilhados quando você iniciar um jogo.",
+        "Ricopia tutti i file dei pacchetti condivisi al prossimo avvio di un gioco."),
+    "Copy a Wii disc to SD or USB so you can play without the disc.": (
+        "Copia un disco de Wii a la SD o al USB para jugar sin el disco.",
+        "WiiディスクをSDカードやUSBにコピーして、ディスクなしで遊べます。",
+        "Copie um disco Wii para SD ou USB para jogar sem ele.",
+        "Copia un disco Wii su SD o USB per giocare senza disco."),
+    "Add channels or copy saves and Miis between your Wii and its backup.": (
+        "Añade canales o copia partidas y Miis entre tu Wii y su copia.",
+        "チャンネルを追加したり、Wiiとそのコピーの間でセーブやMiiを移したりできます。",
+        "Adicione canais ou copie saves e Miis entre a Wii e a cópia dela.",
+        "Aggiungi canali o copia salvataggi e Mii tra la Wii e la sua copia."),
+    "Skip SD games but keep using mods, themes and saves from the card.": (
+        "Omite los juegos de la SD pero sigue usando sus mods, temas y partidas.",
+        "SDカードのゲームは探さず、MODやテーマ、セーブは引き続き使います。",
+        "Pula os jogos do SD, mas continua usando mods, temas e saves do cartão.",
+        "Salta i giochi su SD ma continua a usare mod, temi e salvataggi della scheda."),
+    "Add more folders where RiftWii looks for games.": (
+        "Añade carpetas donde RiftWii buscará juegos.",
+        "RiftWiiがゲームを探すフォルダを追加できます。",
+        "Adicione outras pastas onde o RiftWii procura jogos.",
+        "Aggiungi altre cartelle in cui RiftWii cerca i giochi."),
+    "Add a folder where RiftWii looks for mod packs.": (
+        "Añade una carpeta donde RiftWii buscará packs de mods.",
+        "RiftWiiがMODパックを探すフォルダを追加できます。",
+        "Adicione uma pasta onde o RiftWii procura pacotes de mods.",
+        "Aggiungi una cartella in cui RiftWii cerca pacchetti mod."),
+    "Look for games again and retry missing covers.": (
+        "Vuelve a buscar juegos y carátulas que faltan.",
+        "ゲームと足りないカバーをもう一度探します。",
+        "Procure jogos e capas que faltam de novo.",
+        "Cerca di nuovo giochi e copertine mancanti."),
+    "See which parts of the USB drive RiftWii couldn't read and how to fix them.": (
+        "Mira qué partes de la unidad USB no pudo leer RiftWii y cómo arreglarlo.",
+        "USBドライブの読めなかった場所と対処方法を見られます。",
+        "Veja quais partes da unidade USB o RiftWii não leu e como resolver.",
+        "Vedi quali parti dell’unità USB RiftWii non legge e come risolvere."),
+    "Checks for a newer version of RiftWii.": (
+        "Busca una versión más nueva de RiftWii.",
+        "RiftWiiの新しいバージョンを確認します。",
+        "Procura uma versão mais nova do RiftWii.",
+        "Cerca una versione più recente di RiftWii."),
+    "Send details about a problem and get a link you can share.": (
+        "Envía los detalles de un problema y recibe un enlace para compartir.",
+        "問題の情報を送って、共有できるリンクを受け取ります。",
+        "Envie detalhes de um problema e receba um link para compartilhar.",
+        "Invia i dettagli del problema e ricevi un link da condividere."),
+    "Send RiftWii's log to a USB Gecko in slot B so you can read it on a computer.": (
+        "Envía el registro de RiftWii a un USB Gecko en la ranura B para leerlo en un ordenador.",
+        "RiftWiiのログをスロットBのUSB Geckoに送り、パソコンで読めるようにします。",
+        "Envia o registro do RiftWii ao USB Gecko no slot B para ler no computador.",
+        "Invia il registro di RiftWii a un USB Gecko nello slot B per leggerlo sul computer."),
+    "Use WiiRD to check games for bugs. Pause at start waits for your computer before play begins.": (
+        "Usa WiiRD para buscar fallos. Pausar al inicio espera a tu ordenador antes de empezar.",
+        "WiiRDでゲームの問題を調べられます。開始時に一時停止すると、パソコンの操作を待ちます。",
+        "Use o WiiRD para investigar erros. Pausar no início espera pelo computador antes de começar.",
+        "Usa WiiRD per cercare errori. Pausa all’avvio aspetta il computer prima di iniziare."),
+    "Add, update or remove the channel that opens RiftWii from the Wii Menu.": (
+        "Añade, actualiza o quita el canal que abre RiftWii desde el menú de Wii.",
+        "WiiメニューからRiftWiiを開くチャンネルを追加、更新、削除します。",
+        "Adicione, atualize ou remova o canal que abre o RiftWii no Menu Wii.",
+        "Aggiungi, aggiorna o rimuovi il canale che apre RiftWii dal menu Wii."),
+    "RiftWii {1} is out (you have {2}). Update now?": (
+        "RiftWii {1} ya está disponible (tienes la {2}). ¿Actualizar ahora?",
+        "RiftWii {1}が出ました（今は{2}です）。今すぐ更新しますか？",
+        "O RiftWii {1} já saiu (você tem a {2}). Atualizar agora?",
+        "RiftWii {1} è disponibile (hai la {2}). Aggiornare ora?"),
+    "Skip this update?": (
+        "¿Saltar esta actualización?",
+        "この更新を見送りますか？",
+        "Pular esta atualização?",
+        "Saltare questo aggiornamento?"),
+    "RiftWii {1} is out. Go to Settings > Online > Check for updates.": (
+        "Ya salió RiftWii {1}. Ve a Ajustes > En línea > Buscar actualizaciones.",
+        "RiftWii {1}が出ました。設定 > オンライン > 更新を確認 を選んでください。",
+        "O RiftWii {1} já saiu. Vá a Configurações > Online > Buscar atualizações.",
+        "È uscito RiftWii {1}. Vai a Impostazioni > Online > Cerca aggiornamenti."),
+    "Your music starts when the USB drive is ready.": (
+        "Tu música sonará cuando la unidad USB esté lista.",
+        "USBドライブの準備ができると音楽が流れます。",
+        "Sua música toca quando a unidade USB estiver pronta.",
+        "La tua musica parte quando l’unità USB è pronta."),
+    "Nothing in {1} played. Press A to pick other music.": (
+        "No se pudo reproducir nada de {1}. Pulsa A para elegir otra música.",
+        "{1}の音楽を再生できません。Aで別の音楽を選べます。",
+        "Não deu para tocar nada de {1}. Aperte A para escolher outra música.",
+        "Impossibile riprodurre {1}. Premi A per scegliere altra musica."),
+    "Choose a song, playlist or folder for the menu.": (
+        "Elige una canción, lista o carpeta para el menú.",
+        "メニューで流す曲、リスト、フォルダを選べます。",
+        "Escolha uma música, lista ou pasta para o menu.",
+        "Scegli un brano, una playlist o una cartella per il menu."),
+    "A test setting sends games back to the Wii Menu. Press A to clear it.": (
+        "Un ajuste de prueba te devuelve al menú de Wii. Pulsa A para quitarlo.",
+        "テスト設定でWiiメニューに戻ります。Aで解除できます。",
+        "Um ajuste de teste faz o jogo voltar ao Menu Wii. Aperte A para desativá-lo.",
+        "Un’opzione di prova fa tornare al menu Wii. Premi A per toglierla."),
+    "Quit from the HOME Menu to return to the Wii Menu.": (
+        "Sal del juego desde HOME para volver al menú de Wii.",
+        "HOMEメニューからゲームをやめるとWiiメニューに戻ります。",
+        "Saia pelo menu HOME para voltar ao Menu Wii.",
+        "Esci dal menu HOME per tornare al menu Wii."),
+    "Quit from the HOME Menu to return to RiftWii.": (
+        "Sal del juego desde HOME para volver a RiftWii.",
+        "HOMEメニューからゲームをやめるとRiftWiiに戻ります。",
+        "Saia pelo menu HOME para voltar ao RiftWii.",
+        "Esci dal menu HOME per tornare a RiftWii."),
+    "Install the RiftWii channel to return here when you quit a game.": (
+        "Instala el canal de RiftWii para volver aquí al salir de un juego.",
+        "RiftWiiチャンネルを入れると、ゲームをやめたときにここへ戻れます。",
+        "Instale o Canal RiftWii para voltar aqui ao sair de um jogo.",
+        "Installa il canale RiftWii per tornare qui quando esci da un gioco."),
+    "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.": (
+        "Muestra el disco en Inicio. Un disco se puede jugar aunque esto esté desactivado, y aquí puedes volver a activarlo.",
+        "ホームにディスクを表示します。オフでもディスクは遊べます。ここでまたオンにできます。",
+        "Mostra o disco na tela inicial. Um disco ainda funciona com isto desligado, e você pode ligar de novo aqui.",
+        "Mostra il disco nella Home. Un disco si avvia anche con questa opzione spenta, e qui puoi riattivarla."),
+    "Change how games look on your TV.": (
+        "Cambia cómo se ven los juegos en tu tele.",
+        "テレビでのゲームの見え方を変えます。",
+        "Mude como os jogos aparecem na TV.",
+        "Cambia come si vedono i giochi sulla TV."),
+    "Choose the language, saves and other settings games use.": (
+        "Elige el idioma, los guardados y otros ajustes de los juegos.",
+        "ゲームの言語やセーブ先などを選べます。",
+        "Escolha o idioma, os saves e outros ajustes dos jogos.",
+        "Scegli lingua, salvataggi e altre impostazioni dei giochi."),
+    "Set up your controllers and their buttons.": (
+        "Configura tus mandos y sus botones.",
+        "コントローラーやボタンを設定できます。",
+        "Configure seus controles e os botões.",
+        "Configura i controller e i loro pulsanti."),
+    "Choose what Home shows and how it looks.": (
+        "Elige qué muestra Inicio y cómo se ve.",
+        "ホームに表示するものや見た目を選べます。",
+        "Escolha o que aparece na tela inicial e como ela fica.",
+        "Scegli cosa mostra la Home e come appare."),
+    "Change the menu's look, language and sound.": (
+        "Cambia el aspecto, el idioma y el sonido del menú.",
+        "メニューの見た目、言語、音を変えます。",
+        "Mude a aparência, o idioma e o som do menu.",
+        "Cambia aspetto, lingua e suoni del menu."),
+    "Set up downloads, online play and updates.": (
+        "Configura las descargas, el juego en línea y las actualizaciones.",
+        "ダウンロードやオンラインプレイ、更新の設定です。",
+        "Configure downloads, jogo online e atualizações.",
+        "Configura download, gioco online e aggiornamenti."),
+    "Find games and mods or copy a Wii disc.": (
+        "Busca juegos y mods o copia un disco de Wii.",
+        "ゲームやMODを探したり、Wiiディスクをコピーしたりできます。",
+        "Encontre jogos e mods ou copie um disco de Wii.",
+        "Trova giochi e mod o copia un disco Wii."),
+    "Get help, see what's new or report a problem.": (
+        "Busca ayuda, mira las novedades o avisa de un problema.",
+        "ヘルプや新しい変更を見たり、問題を報告したりできます。",
+        "Veja a ajuda e as novidades ou envie um relato de problema.",
+        "Trova aiuto, leggi le novità o segnala un problema."),
+    "Download homebrew apps.": (
+        "Descarga apps caseras.",
+        "Homebrewアプリをダウンロードします。",
+        "Baixe apps homebrew.",
+        "Scarica app homebrew."),
+    "Test USB controllers": (
+        "Probar mandos USB",
+        "USBコントローラーをテスト",
+        "Testar controles USB",
+        "Prova controller USB"),
+    "Calibrate GameCube pads": (
+        "Ajustar mandos de GameCube",
+        "GCコントローラーを調整",
+        "Calibrar controles GC",
+        "Calibra i pad GameCube"),
+    "Auto-start last game": (
+        "Inicio automático",
+        "前のゲームを自動で開始",
+        "Iniciar último jogo",
+        "Avvio ultimo gioco"),
+    "Hide Home clock": (
+        "Ocultar reloj de Inicio",
+        "ホームの時計を隠す",
+        "Ocultar relógio inicial",
+        "Nascondi orologio Home"),
+    "Game page music": (
+        "Música de cada juego",
+        "ゲーム画面の音楽",
+        "Música da página do jogo",
+        "Musica pagina gioco"),
+    "USB drive issues": (
+        "Problemas de USB",
+        "USBドライブの問題",
+        "Problemas de USB",
+        "Problemi unità USB"),
+    "Update game names": (
+        "Actualizar nombres",
+        "ゲーム名を更新",
+        "Atualizar nomes",
+        "Aggiorna nomi dei giochi"),
+    "Test network": (
+        "Probar conexión",
+        "接続をテスト",
+        "Testar conexão",
+        "Prova connessione"),
+    "Check for updates": (
+        "Buscar actualizaciones",
+        "更新を確認",
+        "Buscar atualizações",
+        "Cerca aggiornamenti"),
+    "RiftWii channel": (
+        "Canal de RiftWii",
+        "RiftWiiチャンネル",
+        "Canal RiftWii",
+        "Canale RiftWii"),
+    "Choose the settings your emulators start with.": (
+        "Elige los ajustes iniciales de tus emuladores.",
+        "エミュレーターを開くときの設定を選べます。",
+        "Escolha os ajustes iniciais dos emuladores.",
+        "Scegli le impostazioni iniziali degli emulatori."),
+    "Choose a menu language or use the Wii's setting.": (
+        "Elige el idioma del menú o usa el de la Wii.",
+        "メニューの言語を選ぶか、Wii本体の設定に合わせます。",
+        "Escolha o idioma do menu ou use o da Wii.",
+        "Scegli la lingua del menu o usa quella della Wii."),
+    "Softens flicker. Turn it off for a sharper picture.": (
+        "Reduce el parpadeo. Desactívalo para ver la imagen más nítida.",
+        "ちらつきを減らします。オフにするとくっきり見えます。",
+        "Reduz a cintilação. Desligue para deixar a imagem mais nítida.",
+        "Riduce lo sfarfallio. Disattivalo per un’immagine più nitida."),
+    "Choose 4:3 or widescreen for games that can switch.": (
+        "Elige 4:3 o pantalla ancha en los juegos que lo permiten.",
+        "対応するゲームで4:3かワイド画面を選べます。",
+        "Escolha 4:3 ou tela larga nos jogos compatíveis.",
+        "Scegli 4:3 o schermo panoramico nei giochi compatibili."),
+    "Choose the game's language. Some games won't start in one they don't have.": (
+        "Elige el idioma del juego. Algunos juegos no arrancan en uno que no tienen.",
+        "ゲームの言語を選びます。入っていない言語では起動しないゲームもあります。",
+        "Escolha o idioma do jogo. Alguns jogos não iniciam num idioma que não têm.",
+        "Scegli la lingua del gioco. Alcuni giochi non partono in una lingua che non hanno."),
+    "Choose a game cIOS or let RiftWii pick one that works.": (
+        "Elige un cIOS para el juego o deja que RiftWii elija uno que funcione.",
+        "ゲーム用cIOSを選ぶか、RiftWiiに任せます。",
+        "Escolha um cIOS para o jogo ou deixe o RiftWii escolher um que funcione.",
+        "Scegli un cIOS o lascia che RiftWii ne trovi uno che funzioni."),
+    "Show Wii channels that aren't games on Home too.": (
+        "Muestra también en Inicio los canales de Wii que no son juegos.",
+        "ゲーム以外のWiiチャンネルもホームに表示します。",
+        "Mostra na tela inicial os canais Wii que não são jogos.",
+        "Mostra nella Home anche i canali Wii che non sono giochi."),
+    "Choose how round the channel tiles are or use the theme's shape.": (
+        "Elige cómo redondear los canales o usa la forma del tema.",
+        "チャンネルの角の丸さを選ぶか、テーマに合わせます。",
+        "Escolha quanto arredondar os canais ou use a forma do tema.",
+        "Scegli quanto arrotondare i riquadri o usa la forma del tema."),
+    "Put a white background behind channel banners.": (
+        "Pon un fondo blanco detrás de los banners de canales.",
+        "チャンネルのバナーに白い背景をつけます。",
+        "Coloca um fundo branco atrás dos banners dos canais.",
+        "Mette uno sfondo bianco dietro i banner dei canali."),
+    "Roomy makes Names and Channels tiles smaller and farther apart.": (
+        "La vista amplia deja más espacio entre los nombres y los canales.",
+        "ゆったり表示では名前やチャンネルが小さくなり、間が広がります。",
+        "O modo Amplo diminui os blocos de nomes e canais e deixa mais espaço entre eles.",
+        "La vista Ampio riduce i riquadri di nomi e canali e lascia più spazio tra loro."),
+    "Point at a page edge and press A to open it in Channels or Covers.": (
+        "En Canales o Portadas, apunta al borde de otra página y pulsa A para abrirla.",
+        "チャンネルやパッケージでは、横のページを指してAで開けます。",
+        "Em Canais ou Capas, aponte para a beira da página e aperte A para abri-la.",
+        "In Canali o Copertine, punta al bordo di una pagina e premi A per aprirla."),
+    "Match the menu to your TV so pictures keep their shape.": (
+        "Ajusta el menú a tu tele para que las imágenes no se deformen.",
+        "画像が伸びないよう、メニューをテレビに合わせます。",
+        "Ajusta o menu à TV para as imagens manterem a forma.",
+        "Adatta il menu alla TV per non deformare le immagini."),
+    "Make the menu smaller if your TV cuts off the edges.": (
+        "Reduce el menú si tu tele corta los bordes.",
+        "テレビで端が切れるときはメニューを小さくしてください。",
+        "Diminua o menu se a TV cortar as bordas.",
+        "Riduci il menu se la TV ne taglia i bordi."),
+    "Change the menu's colors and pictures.": (
+        "Cambia los colores y las imágenes del menú.",
+        "メニューの色や画像を変えます。",
+        "Mude as cores e imagens do menu.",
+        "Cambia colori e immagini del menu."),
+    "Preview and download themes made by other players.": (
+        "Mira y descarga temas hechos por otros jugadores.",
+        "みんなが作ったテーマを見てダウンロードできます。",
+        "Veja e baixe temas feitos por outros jogadores.",
+        "Guarda e scarica temi creati da altri giocatori."),
+    "Turn on Downloads in Settings > Online first.": (
+        "Primero activa Descargas en Ajustes > En línea.",
+        "先に設定 > オンラインでダウンロードをオンにしてください。",
+        "Primeiro, ative Downloads em Configurações > Online.",
+        "Prima attiva Download in Impostazioni > Online."),
+    "Choose a 12-hour or 24-hour clock for Home.": (
+        "Elige un reloj de 12 o 24 horas para Inicio.",
+        "ホームの時計を12時間か24時間で表示します。",
+        "Escolha um relógio de 12 ou 24 horas para a tela inicial.",
+        "Scegli un orologio a 12 o 24 ore per la Home."),
+    "Use RiftWii's letters or the Wii Menu's.": (
+        "Usa las letras de RiftWii o las del menú de Wii.",
+        "RiftWiiかWiiメニューの文字を使います。",
+        "Use as letras do RiftWii ou do Menu Wii.",
+        "Usa i caratteri di RiftWii o quelli del menu Wii."),
+    "Use Wii Menu sounds if your theme has none.": (
+        "Usa los sonidos del menú de Wii si tu tema no tiene.",
+        "テーマに効果音がなければ、Wiiメニューの音を使います。",
+        "Usa os sons do Menu Wii se o tema não tiver sons.",
+        "Usa i suoni del menu Wii se il tema non ne ha."),
+    "Use Wii Menu music if your theme has none.": (
+        "Usa la música del menú de Wii si tu tema no tiene.",
+        "テーマに曲がなければ、Wiiメニューの曲を使います。",
+        "Usa a música do Menu Wii se o tema não tiver música.",
+        "Usa la musica del menu Wii se il tema non ne ha."),
+    "Quiet makes the pointer click softer.": (
+        "El modo suave baja el sonido del puntero.",
+        "静かにするとポインターの音が小さくなります。",
+        "O modo silencioso suaviza o som do ponteiro.",
+        "L’opzione Basso rende più lieve il clic del puntatore."),
+})
+KO.update({
+    "Choose where Wii games save unless a game uses its own setting.":
+        "게임에서 따로 정하지 않았을 때 Wii 게임이 저장할 곳을 정해요.",
+    "Choose which drive holds the Wii copy, or use USB Loader GX's copy.":
+        "Wii 복사본을 둘 드라이브를 고르거나 USB Loader GX 복사본을 써요.",
+    "Keep just saves, or use Wii settings and Miis too if you have a full copy.":
+        "저장만 쓰거나, 전체 복사본이 있으면 Wii 설정과 Mii도 써요.",
+    "Leave the adapter off.":
+        "어댑터를 끈 채로 둬요.",
+    "This can freeze a Wii U when starting a game from SD or USB. Use Automatic for normal play.":
+        "SD나 USB에서 게임을 시작할 때 Wii U가 멈출 수 있어요. 평소에는 자동을 쓰세요.",
+    "Lets you plug in the adapter after a game starts. Requires IOS 58 or d2x cIOS.":
+        "게임을 시작한 뒤 어댑터를 꽂을 수 있어요. IOS 58 또는 d2x cIOS가 필요해요.",
+    "Plug in the adapter before play to use GameCube controllers in free ports. Requires IOS 58 or d2x cIOS.":
+        "게임 전에 어댑터를 꽂으면 빈 포트에 게임큐브 컨트롤러를 쓸 수 있어요. IOS 58 또는 d2x cIOS가 필요해요.",
+    "To see your RiiTag, set riitag_id to your Discord user ID in sd:/riftwii/settings.txt.":
+        "RiiTag를 보려면 sd:/riftwii/settings.txt의 riitag_id에 Discord 사용자 ID를 넣으세요.",
+    "See the game you last played on your RiiTag.":
+        "RiiTag에서 마지막으로 한 게임을 봐요.",
+    "Your Wii U may freeze":
+        "Wii U가 멈출 수 있어요",
+    "The adapter can freeze your Wii U when you start a game from SD or USB. If it freezes, hold the power button to turn the console off.":
+        "SD나 USB에서 게임을 시작할 때 어댑터 때문에 Wii U가 멈출 수 있어요. 멈추면 전원 버튼을 길게 눌러 끄세요.",
+    "Turn on anyway":
+        "그래도 켜기",
+    "Turn this on only to test the adapter. You can switch back to Automatic here at any time.":
+        "어댑터를 시험할 때만 켜세요. 언제든 여기에서 자동으로 돌아갈 수 있어요.",
+    "Keep current":
+        "유지",
+    "RiftWii will reset and restart. Your per-game settings, favorites, play history, mods and parental controls stay as they are.":
+        "RiftWii가 기본 설정으로 돌아가고 다시 시작해요. 게임별 설정, 즐겨찾기, 플레이 기록, 모드, 보호자 설정은 그대로예요.",
+    "Default settings restored.":
+        "기본 설정으로 돌아갔어요.",
+    "Show games from the SD card on Home.":
+        "SD 카드의 게임을 홈에 보여 줘요.",
+    "Checking for updates...":
+        "업데이트 확인 중...",
+    "RiftWii will close while you add, update or remove its Wii Menu channel. It opens again when you're done.":
+        "Wii 메뉴 채널을 추가, 업데이트 또는 삭제하는 동안 RiftWii가 닫혀요. 끝나면 다시 열려요.",
+    "Show only GameCube games from USB because SD game search is off.":
+        "SD 게임 찾기가 꺼져 있어 USB의 게임큐브 게임만 표시해요.",
+    "Show only GameCube games from SD and USB.":
+        "SD와 USB의 게임큐브 게임만 표시해요.",
+    "Show all your games, or only the ones on one drive or on the Wii itself.":
+        "모든 게임을 표시하거나, 한 드라이브나 Wii 본체의 게임만 표시해요.",
+    "Show the front cover of each game.":
+        "게임마다 앞 표지를 보여 줘요.",
+    "Show 3D game boxes in a circle.":
+        "3D 게임 상자를 둥글게 배치해요.",
+    "Fan out the game boxes.":
+        "게임 상자를 부채꼴로 펼쳐요.",
+    "Line up the game boxes on a shelf.":
+        "게임 상자를 선반에 늘어놓아요.",
+    "Show moving game icons like the Wii Menu.":
+        "Wii 메뉴처럼 움직이는 게임 아이콘을 보여 줘요.",
+    "List games by name without pictures.":
+        "이미지 없이 게임 이름을 보여 줘요.",
+    "This game uses the card in slot B as slot A, not the SD card.":
+        "이 게임은 SD 대신 B 슬롯 카드를 A처럼 써요.",
+    "This game saves to the card in slot A, not the SD card.":
+        "이 게임은 SD 대신 A 슬롯 카드에 저장해요.",
+    "The card is full. Make room on the Memory Card page or use a different card to save.":
+        "카드가 꽉 찼어요. 메모리 카드 페이지에서 공간을 비우거나 다른 카드에 저장하세요.",
+    "The card is full. Free up space on the Memory Card page before you play.":
+        "카드가 꽉 찼어요. 플레이 전에 메모리 카드 페이지에서 공간을 비우세요.",
+    "CTGP Revolution only plays offline here.":
+        "여기서는 CTGP Revolution을 오프라인으로만 플레이해요.",
+    "CTGP Revolution starts from its own channel.":
+        "CTGP Revolution은 자체 채널에서 시작해요.",
+    "Choose four digits that are hard to guess.":
+        "맞히기 어려운 숫자 네 자리를 고르세요.",
+    "Enter the same four digits.":
+        "같은 숫자 네 자리를 입력하세요.",
+    "The two PINs didn't match.":
+        "두 PIN이 달라요.",
+    "Change the four-digit PIN.":
+        "네 자리 PIN을 바꿔요.",
+    "Set a four-digit PIN to turn on parental controls.":
+        "보호자 설정을 켜려면 네 자리 PIN을 정하세요.",
+    "Locked games need the PIN to start. Hidden games also disappear from Home.":
+        "잠긴 게임을 시작하려면 PIN이 필요해요. 숨긴 게임은 홈에도 나오지 않아요.",
+    "Games rated above this age need the PIN.":
+        "이 나이보다 높은 등급의 게임은 PIN이 필요해요.",
+    "Choose whether games with no age rating need the PIN.":
+        "연령 등급이 없는 게임에 PIN이 필요한지 정해요.",
+    "Hide extra HOME Menu buttons or make them ask for the PIN.":
+        "HOME 메뉴의 추가 버튼을 숨기거나 PIN으로 잠가요.",
+    "Choose whether opening Settings from Home needs the PIN. This page always needs it.":
+        "홈에서 설정을 열 때 PIN이 필요한지 정해요. 이 페이지는 항상 PIN이 필요해요.",
+    "Remove the PIN and unlock all games.":
+        "PIN을 지우고 모든 게임의 잠금을 풀어요.",
+    "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt.":
+        "나이 제한을 넘는 게임에는 이 PIN이 필요해요. 잊어버리면 sd:/riftwii/settings.txt에서 parental_pin을 지우세요.",
+    "Return to the Wii Menu or turn off the console.":
+        "Wii 메뉴로 돌아가거나 본체를 꺼요.",
+    "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console.":
+        "Homebrew Channel이나 Wii 메뉴로 가거나, 다시 시작하거나, 본체를 끕니다.",
+    "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console.":
+        "Homebrew Channel, Wii 메뉴, Priiloader로 가거나 본체를 끕니다.",
+    "Show more settings. You can find them in Search even when this is off.":
+        "설정을 더 보여 줘요. 꺼도 검색에서 찾을 수 있어요.",
+    "RiftWii couldn't find d2x cIOS. Install it to play Wii games from SD or USB.":
+        "RiftWii가 d2x cIOS를 찾지 못했어요. SD나 USB에서 Wii 게임을 하려면 설치하세요.",
+    "Play with the mods and settings shown here.":
+        "여기에 나온 모드와 설정으로 플레이해요.",
+    "The first start makes a copy of {1}. After that, it starts right away.":
+        "처음 시작할 때 {1}의 복사본을 만들어요. 다음부터는 바로 시작해요.",
+    "Saves to your {1} memory card and backs it up before play.":
+        "{1} 메모리 카드에 저장하며 게임 시작 전에 복사본을 만들어요.",
+    "Saves to the memory card named {1}.":
+        "이름이 {1}인 메모리 카드에 저장해요.",
+    "Saves to the shared memory card.":
+        "공용 메모리 카드에 저장해요.",
+    "Saves to this game's own memory card.":
+        "이 게임 전용 메모리 카드에 저장해요.",
+    "Remove the side bars, or try removing the top and bottom bars too.":
+        "양옆의 검은 띠를 없애거나 위아래의 띠도 없애 볼 수 있어요.",
+    "Try this if an imported US or Japanese game has no picture.":
+        "미국이나 일본에서 가져온 게임의 화면이 나오지 않으면 켜 보세요.",
+    "Turn rumble off for this game only.":
+        "이 게임에서만 진동을 꺼요.",
+    "Turn Wii Remote sound off for this game only.":
+        "이 게임에서만 Wii 리모컨 소리를 꺼요.",
+    "Lets an imported game use the country names it expects.":
+        "다른 지역의 게임이 자신의 지역에 맞는 나라 이름을 쓰게 해요.",
+    "Downloads this game's cover.":
+        "이 게임의 표지를 내려받아요.",
+    "Use another cover if one is available. A cover you added takes priority.":
+        "다른 표지가 있으면 써요. 직접 넣은 표지가 먼저 표시돼요.",
+    "Pick a cover to keep offline. Back to automatic removes your choice.":
+        "오프라인에서도 쓸 표지를 고르세요. 자동으로 돌아가면 고른 표지를 지워요.",
+    "Choose which cover and game details to show.":
+        "표시할 표지와 게임 정보를 골라요.",
+    "Use Fast unless the game needs the original speed. Original speed can freeze some games.":
+        "게임에 원래 속도가 필요하지 않으면 빠르게를 쓰세요. 원래 속도에서는 일부 게임이 멈출 수 있어요.",
+    "Lets a game use the real card in slot B as slot A (original Wii only).":
+        "B 슬롯의 실제 카드를 A 슬롯 카드처럼 써요(초기형 Wii만 가능).",
+    "Press A to choose or make a named card. Press Left for other kinds.":
+        "A를 눌러 이름 있는 카드를 고르거나 만들어요. 다른 종류는 왼쪽을 누르세요.",
+    "480p and 240p are for US and Japanese games. This game keeps its own picture.":
+        "480p와 240p는 미국판과 일본판 게임용이에요. 이 게임은 원래 화면을 그대로 써요.",
+    "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode.":
+        "브라운관 TV에서 도트 그래픽을 볼 때 240p를 써 보세요. 일부 게임은 원래 화면 설정을 써요.",
+    "Default uses 480p if the Wii and cable are set up for it. Choose On (480p) to try it anyway.":
+        "Wii 설정과 케이블이 지원하면 기본값은 480p예요. 그래도 써 보려면 켜기(480p)를 고르세요.",
+    "A sharper, steadier picture on a component cable, even in games without 480p.":
+        "컴포넌트 케이블에서 480p가 없는 게임도 더 선명하고 안정된 화면으로 봅니다.",
+    "Makes the game fill a widescreen TV, but menus and text still stretch.":
+        "게임 화면이 와이드 TV를 채우지만 메뉴와 글자는 늘어나 보여요.",
+    "Choose 60 Hz for smoother play if the game and TV support it.":
+        "게임과 TV가 지원하면 60 Hz로 더 부드럽게 플레이해요.",
+    "Makes quiet games louder. At +6 dB, loud sounds may sound rough.":
+        "조용한 게임의 소리를 키워요. +6 dB에서는 큰 소리가 깨질 수 있어요.",
+    "Change this game's language without changing the Wii's language.":
+        "Wii 언어는 그대로 두고 이 게임의 언어만 바꿔요.",
+    "See which buttons to use to play or quit a GameCube game.":
+        "게임큐브 게임을 하거나 끝낼 때 쓸 버튼을 봐요.",
+    "RiftWii uses memory for {1}.":
+        "RiftWii가 메모리를 쓰는 기능은 {1}예요.",
+    "If the game crashes or stays black, turn off extras you don't need and try again.":
+        "게임이 멈추거나 화면이 검게 나오면 필요 없는 기능을 끄고 다시 해 보세요.",
+    "Start like the Wii Menu to skip cheats and other RiftWii features.":
+        "Wii 메뉴처럼 치트와 다른 RiftWii 기능 없이 시작해요.",
+    "This game can't be played online.":
+        "이 게임은 온라인으로 플레이할 수 없어요.",
+    "Turn off the mod pack to choose your own online server.":
+        "서버를 직접 고르려면 모드 팩을 끄세요.",
+    "Restore this game's default options without changing saves, cheats, mods or favorites.":
+        "저장, 치트, 모드, 즐겨찾기는 그대로 두고 게임 설정을 기본값으로 돌려요.",
+    "Show extra options. Any option you already changed stays visible.":
+        "옵션을 더 보여 줘요. 이미 바꾼 옵션은 계속 보여요.",
+    "Reset this game's options?":
+        "이 게임 설정을 초기화할까요?",
+    "This game will use the default settings again. Your saves, save location, cheats, mods and favorite star stay as they are.":
+        "게임 설정이 기본값으로 돌아가요. 저장, 저장 위치, 치트, 모드, 즐겨찾기는 그대로예요.",
+    "See the game's story, release date and how many can play.":
+        "게임 이야기, 출시일, 플레이 인원을 봐요.",
+    "Hide the game without deleting it. Find it again in Settings > Home > Show hidden games.":
+        "게임을 지우지 않고 숨겨요. 설정 > 홈 > 숨긴 게임 표시에서 다시 찾으세요.",
+    "Change the name you see without renaming any files.":
+        "파일 이름은 그대로 두고 표시 이름만 바꿔요.",
+    "Delete the game files, covers and cheats. On USB, this only works on FAT32 drives.":
+        "게임 파일, 표지, 치트를 지워요. USB는 FAT32 드라이브에서만 가능해요.",
+    "Delete saves too":
+        "저장도 삭제",
+    "Your saves stay because you have another copy of this game.":
+        "이 게임의 다른 복사본이 있어 저장은 그대로예요.",
+    "Only deletes this game's separate saves. Shared cards, named cards, mod saves and Wii saves stay.":
+        "이 게임 전용 저장만 지워요. 공용 카드, 이름 있는 카드, 모드 저장과 Wii 저장은 그대로예요.",
+    "Delete the game, covers and cheats. Your saves stay unless you choose to delete them too.":
+        "게임, 표지, 치트를 지워요. 따로 고르지 않으면 저장은 그대로예요.",
+    "This permanently deletes the game files, covers and cheats.":
+        "게임 파일, 표지, 치트가 영구적으로 삭제돼요.",
+    "Play with the cheats and settings shown here.":
+        "여기에 나온 치트와 설정으로 플레이해요.",
+    "Press A to choose cheats for this game.":
+        "A를 눌러 이 게임의 치트를 골라요.",
+    "On Home, press 1 to find your favorites.":
+        "홈에서 1을 눌러 즐겨찾기를 찾으세요.",
+    "Change the read speed and controls for this game.":
+        "이 게임의 읽기 속도와 조작을 바꿔요.",
+    "Change the picture, language and other options for this game only.":
+        "이 게임의 화면, 언어 같은 설정만 바꿔요.",
+    "Press A to see the box up close.":
+        "A를 눌러 상자를 크게 봐요.",
+    "Press A to spin the disc.":
+        "A를 눌러 디스크를 돌려요.",
+    "Hold HOME for two seconds to quit a GameCube game (HOME and Minus on a Wii Remote alone). With HOME or buttons, you can also hold L, R, Z and Start on a GameCube controller.":
+        "게임큐브 게임을 끝내려면 HOME을 2초 동안 누르세요(Wii 리모컨만 쓰면 HOME과 마이너스). HOME 또는 버튼을 고르면 게임큐브 컨트롤러의 L, R, Z, Start를 길게 눌러도 돼요.",
+    "Hold 1 and press HOME to take a picture (hold L and R, then press Down on GameCube). Pictures are saved when RiftWii opens again, but some games and mods don't support this.":
+        "1을 누른 채 HOME을 눌러 사진을 찍어요(게임큐브는 L과 R을 누른 채 아래를 누르세요). RiftWii를 다시 열면 저장되지만 일부 게임과 모드에서는 쓸 수 없어요.",
+    "Blinks while a game loads or a disc is copied.":
+        "게임을 불러오거나 디스크를 복사할 때 깜빡여요.",
+    "Choose the card GameCube games use unless you pick another for a game.":
+        "게임에서 따로 고르지 않았을 때 쓸 게임큐브 메모리 카드를 정해요.",
+    "Keeps the last five copies of each card so you can restore an older save.":
+        "카드마다 최근 복사본 다섯 개를 보관해 예전 저장을 복원할 수 있어요.",
+    "Remembers what you play so you can find recent games on Home.":
+        "플레이 기록을 남겨 홈에서 최근에 한 게임을 찾을 수 있어요.",
+    "Starts your last game after five seconds. Press any button to cancel.":
+        "5초 뒤 마지막 게임을 시작해요. 아무 버튼이나 눌러 취소하세요.",
+    "Show the games you hid. Parental controls still apply.":
+        "숨긴 게임을 표시합니다. 자녀 보호 설정은 그대로 적용됩니다.",
+    "Open Home on the first page or the page with your last game.":
+        "홈에서 첫 페이지나 마지막 게임이 있는 페이지를 열어요.",
+    "Choose the order on Home. To move a game in your own order, hold B and press A.":
+        "홈의 게임 순서를 정해요. 직접 정한 순서에서는 B를 누른 채 A를 눌러 게임을 옮겨요.",
+    "Choose when the menu music fades out as you start a game.":
+        "게임을 시작할 때 메뉴 음악이 언제 잦아들지 정해요.",
+    "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":
+        "게임 시작 중 상자나 실행 과정을 보여 줘요. 상자 화면에서 아무 버튼이나 누르면 실행 과정이 나와요.",
+    "Play the game's music when you open its page.":
+        "게임 페이지를 열면 그 게임의 음악이 나와요.",
+    "Show the disc under the box on the game's page.":
+        "게임 페이지의 상자 아래에 디스크를 보여 줘요.",
+    "Play music while you use the menu.":
+        "메뉴를 쓰는 동안 음악이 나와요.",
+    "No music found. Pick a theme with music or add music.ogg to sd:/riftwii.":
+        "음악이 없어요. 음악이 있는 테마를 고르거나 sd:/riftwii에 music.ogg를 넣으세요.",
+    "Choose a server to play online. For Custom, set wfc_domain in settings.txt.":
+        "온라인으로 플레이할 서버를 골라요. 사용자 지정을 쓰려면 settings.txt에서 wfc_domain을 설정하세요.",
+    "Let RiftWii get files and updates online. Your saved files still work when this is off.":
+        "RiftWii가 파일과 업데이트를 내려받게 해요. 꺼도 저장한 파일은 쓸 수 있어요.",
+    "Get covers for emulator games instead of adding them yourself.":
+        "에뮬레이터 게임의 표지를 직접 넣지 않고 내려받아요.",
+    "Get missing covers from SteamGridDB after adding your key.":
+        "키를 넣으면 없는 표지를 SteamGridDB에서 내려받아요.",
+    "Enter your SteamGridDB key. Only the last four characters are shown.":
+        "SteamGridDB 키를 입력하세요. 끝 네 글자만 보여요.",
+    "Remove the key without deleting your covers.":
+        "표지는 그대로 두고 키를 지워요.",
+    "Gets up-to-date names for your games.":
+        "게임 이름을 최신 이름으로 바꿔요.",
+    "Checks your Wii's internet connection.":
+        "Wii가 인터넷에 연결되는지 확인해요.",
+    "Browse and download homebrew apps.":
+        "홈브루 앱을 찾아 내려받아요.",
+    "Downloads the covers Home is missing.":
+        "홈에 없는 표지를 받습니다.",
+    "Downloads all available 3D covers instead of waiting until you scroll to each game.":
+        "게임마다 넘겨 보지 않아도 받을 수 있는 3D 표지를 모두 내려받아요.",
+    "Turn rumble on or off for GameCube controllers in games.":
+        "게임에서 게임큐브 컨트롤러의 진동을 켜거나 꺼요.",
+    "Turn Wii Remote rumble on or off. Each game can have its own setting.":
+        "Wii 리모컨 진동을 켜거나 꺼요. 게임마다 따로 설정할 수 있어요.",
+    "See which buttons your controllers are pressing.":
+        "컨트롤러에서 어떤 버튼이 눌리는지 봐요.",
+    "Copy your controller layouts from Nintendont.":
+        "Nintendont에서 버튼 배치를 복사해요.",
+    "Adjust sticks that drift and triggers that don't reach all the way.":
+        "저절로 움직이는 스틱이나 끝까지 눌리지 않는 트리거를 조정해요.",
+    "Let games and menus use USB controllers, keyboards and mice.":
+        "게임과 메뉴에서 USB 컨트롤러, 키보드, 마우스를 써요.",
+    "Use a PIN to lock or hide games by age rating.":
+        "연령 등급에 따라 PIN으로 게임을 잠그거나 숨겨요.",
+    "Bring your saves over without changing your Nintendont files.":
+        "Nintendont 파일을 바꾸지 않고 저장을 가져와요.",
+    "Learn how to get started with RiftWii.":
+        "RiftWii 사용법을 배워요.",
+    "Learn how to set up a USB drive.":
+        "USB 드라이브를 준비하는 법을 알아봐요.",
+    "See the main changes in this version.":
+        "이 버전에서 크게 달라진 점을 봐요.",
+    "Some RiftWii features are off for testing. Clear these settings unless you were asked to keep them.":
+        "테스트용으로 일부 기능이 꺼져 있어요. 유지해 달라는 부탁을 받지 않았다면 해제하세요.",
+    "See who helped make RiftWii and how you can share it.":
+        "RiftWii를 만든 사람들과 공유 조건을 봐요.",
+    "Restore the default settings without deleting your games, saves or mods.":
+        "게임, 저장, 모드를 지우지 않고 기본 설정으로 돌아가요.",
+    "Find mod packs shared from a computer when RiftWii looks for games.":
+        "게임을 찾을 때 컴퓨터에서 공유한 모드 팩도 찾아요.",
+    "Only looks for computers listed in your mod packs.":
+        "모드 팩에 적힌 컴퓨터만 찾아요.",
+    "Copies all files from shared packs again the next time you start a game.":
+        "다음에 게임을 시작할 때 공유 팩의 파일을 모두 다시 복사해요.",
+    "Copy a Wii disc to SD or USB so you can play without the disc.":
+        "Wii 디스크를 SD나 USB에 복사해 디스크 없이 플레이해요.",
+    "Add channels or copy saves and Miis between your Wii and its backup.":
+        "채널을 추가하거나 Wii와 복사본 사이에서 저장과 Mii를 복사해요.",
+    "Skip SD games but keep using mods, themes and saves from the card.":
+        "SD 게임은 건너뛰지만 카드의 모드, 테마, 저장은 계속 써요.",
+    "Add more folders where RiftWii looks for games.":
+        "RiftWii가 게임을 찾을 폴더를 더해요.",
+    "Add a folder where RiftWii looks for mod packs.":
+        "RiftWii가 모드 팩을 찾을 폴더를 더해요.",
+    "Look for games again and retry missing covers.":
+        "게임과 없는 표지를 다시 찾아요.",
+    "See which parts of the USB drive RiftWii couldn't read and how to fix them.":
+        "RiftWii가 USB 드라이브에서 읽지 못한 부분과 해결 방법을 봐요.",
+    "Checks for a newer version of RiftWii.":
+        "RiftWii의 새 버전이 있는지 확인해요.",
+    "Send details about a problem and get a link you can share.":
+        "문제에 관한 정보를 보내고 공유할 링크를 받아요.",
+    "Send RiftWii's log to a USB Gecko in slot B so you can read it on a computer.":
+        "RiftWii 기록을 슬롯 B의 USB Gecko로 보내 컴퓨터에서 읽을 수 있게 해요.",
+    "Use WiiRD to check games for bugs. Pause at start waits for your computer before play begins.":
+        "WiiRD로 게임 오류를 살펴봐요. 시작 시 일시 정지를 고르면 컴퓨터의 신호를 기다려요.",
+    "Add, update or remove the channel that opens RiftWii from the Wii Menu.":
+        "Wii 메뉴에서 RiftWii를 여는 채널을 추가, 업데이트 또는 삭제해요.",
+    "RiftWii {1} is out (you have {2}). Update now?":
+        "RiftWii {1}이 나왔어요(지금은 {2}). 지금 업데이트할까요?",
+    "Skip this update?":
+        "이 업데이트를 건너뛸까요?",
+    "RiftWii {1} is out. Go to Settings > Online > Check for updates.":
+        "RiftWii {1}이 나왔어요. 설정 > 온라인 > 업데이트 확인으로 가세요.",
+    "Your music starts when the USB drive is ready.":
+        "USB 드라이브가 준비되면 음악이 나와요.",
+    "Nothing in {1} played. Press A to pick other music.":
+        "{1}에서 재생할 수 있는 곡이 없어요. A를 눌러 다른 음악을 고르세요.",
+    "Choose a song, playlist or folder for the menu.":
+        "메뉴에서 들을 곡, 재생 목록 또는 폴더를 고르세요.",
+    "A test setting sends games back to the Wii Menu. Press A to clear it.":
+        "테스트 설정 때문에 Wii 메뉴로 돌아가요. A를 눌러 해제하세요.",
+    "Quit from the HOME Menu to return to the Wii Menu.":
+        "HOME 메뉴에서 게임을 끝내면 Wii 메뉴로 돌아가요.",
+    "Quit from the HOME Menu to return to RiftWii.":
+        "HOME 메뉴에서 게임을 끝내면 RiftWii로 돌아가요.",
+    "Install the RiftWii channel to return here when you quit a game.":
+        "게임을 끝낼 때 여기로 돌아오려면 RiftWii 채널을 설치하세요.",
+    "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.":
+        "홈에 디스크를 표시해요. 꺼져 있어도 디스크는 실행되고, 여기서 다시 켤 수 있어요.",
+    "Change how games look on your TV.":
+        "TV에서 게임 화면이 보이는 방식을 바꿔요.",
+    "Choose the language, saves and other settings games use.":
+        "게임 언어와 저장 위치 등을 정해요.",
+    "Set up your controllers and their buttons.":
+        "컨트롤러와 버튼을 설정해요.",
+    "Choose what Home shows and how it looks.":
+        "홈에 무엇을 어떻게 표시할지 정해요.",
+    "Change the menu's look, language and sound.":
+        "메뉴의 모양, 언어, 소리를 바꿔요.",
+    "Set up downloads, online play and updates.":
+        "다운로드, 온라인 플레이, 업데이트를 설정해요.",
+    "Find games and mods or copy a Wii disc.":
+        "게임과 모드를 찾거나 Wii 디스크를 복사할 수 있어요.",
+    "Get help, see what's new or report a problem.":
+        "도움말과 새 소식을 보거나 문제를 신고할 수 있어요.",
+    "Download homebrew apps.":
+        "홈브루 앱을 내려받아요.",
+    "Test USB controllers":
+        "USB 컨트롤러 테스트",
+    "Calibrate GameCube pads":
+        "게임큐브 패드 보정",
+    "Auto-start last game":
+        "마지막 게임 자동 시작",
+    "Hide Home clock":
+        "홈 시계 숨기기",
+    "Game page music":
+        "게임 페이지 음악",
+    "USB drive issues":
+        "USB 드라이브 문제",
+    "Update game names":
+        "게임 이름 업데이트",
+    "Test network":
+        "연결 테스트",
+    "Check for updates":
+        "업데이트 확인",
+    "RiftWii channel":
+        "RiftWii 채널",
+    "Choose the settings your emulators start with.":
+        "에뮬레이터의 기본 설정을 골라요.",
+    "Choose a menu language or use the Wii's setting.":
+        "메뉴 언어를 고르거나 Wii 설정을 사용해요.",
+    "Softens flicker. Turn it off for a sharper picture.":
+        "깜빡임을 줄여요. 더 또렷하게 보려면 끄세요.",
+    "Choose 4:3 or widescreen for games that can switch.":
+        "지원하는 게임에서 4:3 또는 와이드 화면을 골라요.",
+    "Choose the game's language. Some games won't start in one they don't have.":
+        "게임 언어를 고릅니다. 없는 언어로는 시작되지 않는 게임도 있습니다.",
+    "Choose a game cIOS or let RiftWii pick one that works.":
+        "게임용 cIOS를 고르거나 RiftWii가 맞는 것을 찾게 해요.",
+    "Show Wii channels that aren't games on Home too.":
+        "게임이 아닌 Wii 채널도 홈에 표시해요.",
+    "Choose how round the channel tiles are or use the theme's shape.":
+        "채널 타일의 모서리를 정하거나 테마 모양을 써요.",
+    "Put a white background behind channel banners.":
+        "채널 배너 뒤에 흰 배경을 넣어요.",
+    "Roomy makes Names and Channels tiles smaller and farther apart.":
+        "넓게를 고르면 이름과 채널 타일이 작아지고 간격이 넓어져요.",
+    "Point at a page edge and press A to open it in Channels or Covers.":
+        "채널이나 커버 보기에서 옆 페이지를 가리키고 A를 누르면 열려요.",
+    "Match the menu to your TV so pictures keep their shape.":
+        "사진이 찌그러지지 않도록 메뉴를 TV에 맞춰요.",
+    "Make the menu smaller if your TV cuts off the edges.":
+        "TV에서 가장자리가 잘리면 메뉴를 줄이세요.",
+    "Change the menu's colors and pictures.":
+        "메뉴의 색과 그림을 바꿔요.",
+    "Preview and download themes made by other players.":
+        "다른 플레이어가 만든 테마를 미리 보고 내려받아요.",
+    "Turn on Downloads in Settings > Online first.":
+        "먼저 설정 > 온라인에서 다운로드를 켜세요.",
+    "Choose a 12-hour or 24-hour clock for Home.":
+        "홈 시계를 12시간제나 24시간제로 표시해요.",
+    "Use RiftWii's letters or the Wii Menu's.":
+        "RiftWii 또는 Wii 메뉴의 글꼴을 써요.",
+    "Use Wii Menu sounds if your theme has none.":
+        "테마에 효과음이 없으면 Wii 메뉴 소리를 써요.",
+    "Use Wii Menu music if your theme has none.":
+        "테마에 음악이 없으면 Wii 메뉴 음악을 써요.",
+    "Quiet makes the pointer click softer.":
+        "조용하게를 고르면 포인터 소리가 작아져요.",
+})
+FR.update({
+    "Choose where Wii games save unless a game uses its own setting.":
+        "Choisissez où les jeux Wii sauvegardent, sauf si un jeu a son propre réglage.",
+    "Choose which drive holds the Wii copy, or use USB Loader GX's copy.":
+        "Choisissez le lecteur où se trouve la copie de la Wii ou utilisez celle d’USB Loader GX.",
+    "Keep just saves, or use Wii settings and Miis too if you have a full copy.":
+        "Gardez seulement les sauvegardes ou utilisez aussi les réglages Wii et les Mii si vous avez une copie complète.",
+    "Leave the adapter off.":
+        "Laisse l’adaptateur désactivé.",
+    "This can freeze a Wii U when starting a game from SD or USB. Use Automatic for normal play.":
+        "La Wii U peut se bloquer au lancement d’un jeu depuis une carte SD ou un lecteur USB. Pour jouer, utilisez le mode automatique.",
+    "Lets you plug in the adapter after a game starts. Requires IOS 58 or d2x cIOS.":
+        "Permet de brancher l’adaptateur après le lancement du jeu. Nécessite IOS 58 ou d2x cIOS.",
+    "Plug in the adapter before play to use GameCube controllers in free ports. Requires IOS 58 or d2x cIOS.":
+        "Branchez l’adaptateur avant de jouer pour utiliser des manettes GameCube sur les ports libres. Nécessite IOS 58 ou d2x cIOS.",
+    "To see your RiiTag, set riitag_id to your Discord user ID in sd:/riftwii/settings.txt.":
+        "Pour voir votre RiiTag, ajoutez votre identifiant Discord à riitag_id dans sd:/riftwii/settings.txt.",
+    "See the game you last played on your RiiTag.":
+        "Voyez votre dernier jeu sur votre RiiTag.",
+    "Your Wii U may freeze":
+        "Votre Wii U peut se bloquer",
+    "The adapter can freeze your Wii U when you start a game from SD or USB. If it freezes, hold the power button to turn the console off.":
+        "L’adaptateur peut bloquer la Wii U au lancement d’un jeu depuis une carte SD ou un lecteur USB. Si elle se bloque, maintenez le bouton d’alimentation pour l’éteindre.",
+    "Turn on anyway":
+        "Activer quand même",
+    "Turn this on only to test the adapter. You can switch back to Automatic here at any time.":
+        "Activez cette option seulement pour tester l’adaptateur. Vous pouvez revenir au mode automatique ici à tout moment.",
+    "Keep current":
+        "Ne rien changer",
+    "RiftWii will reset and restart. Your per-game settings, favorites, play history, mods and parental controls stay as they are.":
+        "RiftWii rétablit ses réglages et redémarre. Les réglages par jeu, favoris, parties récentes, mods et le contrôle parental ne changent pas.",
+    "Default settings restored.":
+        "Les réglages par défaut sont rétablis.",
+    "Show games from the SD card on Home.":
+        "Affiche à l’accueil les jeux de la carte SD.",
+    "Checking for updates...":
+        "Recherche de mises à jour...",
+    "RiftWii will close while you add, update or remove its Wii Menu channel. It opens again when you're done.":
+        "RiftWii se ferme pendant l’ajout, la mise à jour ou le retrait de sa chaîne Wii. Il se rouvre ensuite.",
+    "Show only GameCube games from USB because SD game search is off.":
+        "Affiche seulement les jeux GameCube sur USB, car la recherche sur SD est désactivée.",
+    "Show only GameCube games from SD and USB.":
+        "Affiche seulement les jeux GameCube sur SD et USB.",
+    "Show all your games, or only the ones on one drive or on the Wii itself.":
+        "Affiche tous vos jeux, ou seulement ceux d’un support ou de la Wii elle-même.",
+    "Show the front cover of each game.":
+        "Affiche le devant de chaque jaquette.",
+    "Show 3D game boxes in a circle.":
+        "Dispose les boîtes 3D des jeux en cercle.",
+    "Fan out the game boxes.":
+        "Dispose les boîtes des jeux en éventail.",
+    "Line up the game boxes on a shelf.":
+        "Aligne les boîtes des jeux sur une étagère.",
+    "Show moving game icons like the Wii Menu.":
+        "Affiche des icônes de jeu animées comme dans le menu Wii.",
+    "List games by name without pictures.":
+        "Affiche les noms des jeux sans image.",
+    "This game uses the card in slot B as slot A, not the SD card.":
+        "Ce jeu utilise la carte du port B comme si elle était en A, pas la carte SD.",
+    "This game saves to the card in slot A, not the SD card.":
+        "Ce jeu sauvegarde sur la carte du port A, pas sur la carte SD.",
+    "The card is full. Make room on the Memory Card page or use a different card to save.":
+        "La carte est pleine. Libérez de la place sur la page Carte mémoire ou prenez une autre carte pour sauvegarder.",
+    "The card is full. Free up space on the Memory Card page before you play.":
+        "La carte est pleine. Libérez de la place sur la page Carte mémoire avant de jouer.",
+    "CTGP Revolution only plays offline here.":
+        "Ici, CTGP Revolution se joue seulement hors ligne.",
+    "CTGP Revolution starts from its own channel.":
+        "CTGP Revolution se lance depuis sa propre chaîne.",
+    "Choose four digits that are hard to guess.":
+        "Choisissez quatre chiffres difficiles à deviner.",
+    "Enter the same four digits.":
+        "Saisissez les mêmes quatre chiffres.",
+    "The two PINs didn't match.":
+        "Les deux codes PIN ne correspondent pas.",
+    "Change the four-digit PIN.":
+        "Changez le code PIN à quatre chiffres.",
+    "Set a four-digit PIN to turn on parental controls.":
+        "Choisissez un code PIN à quatre chiffres pour activer le contrôle parental.",
+    "Locked games need the PIN to start. Hidden games also disappear from Home.":
+        "Les jeux bloqués demandent le code PIN. Les jeux masqués disparaissent aussi de l’accueil.",
+    "Games rated above this age need the PIN.":
+        "Les jeux conseillés au-delà de cet âge demandent le code PIN.",
+    "Choose whether games with no age rating need the PIN.":
+        "Choisissez si les jeux sans âge conseillé demandent le code PIN.",
+    "Hide extra HOME Menu buttons or make them ask for the PIN.":
+        "Masquez les boutons en plus du menu HOME ou protégez-les par un code PIN.",
+    "Choose whether opening Settings from Home needs the PIN. This page always needs it.":
+        "Choisissez si les paramètres demandent le code PIN depuis l’accueil. Cette page le demande toujours.",
+    "Remove the PIN and unlock all games.":
+        "Retirez le code PIN et débloquez tous les jeux.",
+    "Games above your age limit need this PIN. If you forget it, remove parental_pin from sd:/riftwii/settings.txt.":
+        "Les jeux au-delà de l’âge choisi demandent ce code PIN. Si vous l’oubliez, retirez parental_pin dans sd:/riftwii/settings.txt.",
+    "Return to the Wii Menu or turn off the console.":
+        "Revenez au menu Wii ou éteignez la console.",
+    "Go to the Homebrew Channel or the Wii Menu, restart, or turn off the console.":
+        "Allez sur la Chaîne Homebrew ou le Menu Wii, redémarrez ou éteignez la console.",
+    "Go to the Homebrew Channel, the Wii Menu or Priiloader, or turn off the console.":
+        "Allez sur la Chaîne Homebrew, le Menu Wii ou Priiloader, ou éteignez la console.",
+    "Show more settings. You can find them in Search even when this is off.":
+        "Affiche plus de réglages. Vous pouvez les trouver avec la recherche même si cette option est coupée.",
+    "RiftWii couldn't find d2x cIOS. Install it to play Wii games from SD or USB.":
+        "RiftWii n’a pas trouvé d2x cIOS. Installez-le pour jouer aux jeux Wii depuis une carte SD ou un lecteur USB.",
+    "Play with the mods and settings shown here.":
+        "Jouez avec les mods et réglages affichés ici.",
+    "The first start makes a copy of {1}. After that, it starts right away.":
+        "Au premier lancement, une copie de {1} est créée. Ensuite, le jeu démarre tout de suite.",
+    "Saves to your {1} memory card and backs it up before play.":
+        "Utilise votre carte mémoire {1} et en fait une copie avant de jouer.",
+    "Saves to the memory card named {1}.":
+        "Utilise la carte mémoire nommée {1}.",
+    "Saves to the shared memory card.":
+        "Utilise la carte mémoire partagée.",
+    "Saves to this game's own memory card.":
+        "Utilise la carte mémoire de ce jeu.",
+    "Remove the side bars, or try removing the top and bottom bars too.":
+        "Retirez les bandes sur les côtés ou essayez aussi de retirer celles du haut et du bas.",
+    "Try this if an imported US or Japanese game has no picture.":
+        "Essayez cette option si un jeu importé des États-Unis ou du Japon n’affiche pas d’image.",
+    "Turn rumble off for this game only.":
+        "Coupez les vibrations pour ce jeu seulement.",
+    "Turn Wii Remote sound off for this game only.":
+        "Coupez le son de la télécommande Wii pour ce jeu seulement.",
+    "Lets an imported game use the country names it expects.":
+        "Permet à un jeu importé d’utiliser les noms de pays qu’il attend.",
+    "Downloads this game's cover.":
+        "Télécharge la jaquette de ce jeu.",
+    "Use another cover if one is available. A cover you added takes priority.":
+        "Utilisez une autre jaquette si elle existe. Une jaquette que vous avez ajoutée reste prioritaire.",
+    "Pick a cover to keep offline. Back to automatic removes your choice.":
+        "Choisissez une jaquette à garder hors ligne. Le retour en mode automatique retire votre choix.",
+    "Choose which cover and game details to show.":
+        "Choisissez la jaquette et les infos du jeu à afficher.",
+    "Use Fast unless the game needs the original speed. Original speed can freeze some games.":
+        "Choisissez Rapide sauf si le jeu exige la vitesse d’origine. Celle-ci peut bloquer certains jeux.",
+    "Lets a game use the real card in slot B as slot A (original Wii only).":
+        "Utilise la vraie carte du port B comme si elle était en A (Wii d’origine seulement).",
+    "Press A to choose or make a named card. Press Left for other kinds.":
+        "Appuyez sur A pour choisir ou créer une carte nommée. Appuyez à gauche pour les autres types.",
+    "480p and 240p are for US and Japanese games. This game keeps its own picture.":
+        "Le 480p et le 240p sont pour les jeux américains et japonais. Ce jeu garde sa propre image.",
+    "Try 240p for pixel art on an old tube TV. Some games keep their own picture mode.":
+        "Essayez le 240p pour les jeux en pixel art sur un téléviseur à tube. Certains jeux gardent leur mode d’affichage.",
+    "Default uses 480p if the Wii and cable are set up for it. Choose On (480p) to try it anyway.":
+        "Par défaut, le 480p s’utilise si la Wii et le câble le permettent. Choisissez Activé (480p) pour l’essayer quand même.",
+    "A sharper, steadier picture on a component cable, even in games without 480p.":
+        "Une image plus nette et plus stable avec un câble composante, même dans les jeux sans 480p.",
+    "Makes the game fill a widescreen TV, but menus and text still stretch.":
+        "Remplit l’écran large, mais les menus et le texte restent étirés.",
+    "Choose 60 Hz for smoother play if the game and TV support it.":
+        "Choisissez le 60 Hz pour un jeu plus fluide si le jeu et la télé le permettent.",
+    "Makes quiet games louder. At +6 dB, loud sounds may sound rough.":
+        "Monte le volume des jeux trop silencieux. À +6 dB, les sons forts peuvent saturer.",
+    "Change this game's language without changing the Wii's language.":
+        "Changez la langue de ce jeu sans changer celle de la Wii.",
+    "See which buttons to use to play or quit a GameCube game.":
+        "Voyez quels boutons utiliser pour jouer ou quitter un jeu GameCube.",
+    "RiftWii uses memory for {1}.":
+        "RiftWii utilise de la mémoire pour {1}.",
+    "If the game crashes or stays black, turn off extras you don't need and try again.":
+        "Si le jeu plante ou reste sur un écran noir, coupez les options inutiles et réessayez.",
+    "Start like the Wii Menu to skip cheats and other RiftWii features.":
+        "Lancez le jeu comme depuis le menu Wii, sans codes de triche ni autres fonctions de RiftWii.",
+    "This game can't be played online.":
+        "Ce jeu ne se joue pas en ligne.",
+    "Turn off the mod pack to choose your own online server.":
+        "Désactivez le pack de mods pour choisir votre serveur.",
+    "Restore this game's default options without changing saves, cheats, mods or favorites.":
+        "Rétablit les options du jeu sans modifier les sauvegardes, codes de triche, mods ou favoris.",
+    "Show extra options. Any option you already changed stays visible.":
+        "Affiche plus d’options. Celles que vous avez modifiées restent visibles.",
+    "Reset this game's options?":
+        "Réinitialiser les options du jeu ?",
+    "This game will use the default settings again. Your saves, save location, cheats, mods and favorite star stay as they are.":
+        "Le jeu retrouve les réglages par défaut. Vos sauvegardes, leur emplacement, les codes de triche, les mods et le favori ne changent pas.",
+    "See the game's story, release date and how many can play.":
+        "Découvrez l’histoire du jeu, sa date de sortie et le nombre de joueurs.",
+    "Hide the game without deleting it. Find it again in Settings > Home > Show hidden games.":
+        "Masquez le jeu sans l’effacer. Retrouvez-le dans Paramètres > Accueil > Afficher les jeux masqués.",
+    "Change the name you see without renaming any files.":
+        "Changez le nom affiché sans renommer les fichiers.",
+    "Delete the game files, covers and cheats. On USB, this only works on FAT32 drives.":
+        "Effacez les fichiers du jeu, ses jaquettes et ses codes de triche. Sur USB, seul le format FAT32 le permet.",
+    "Delete saves too":
+        "Effacer aussi les sauvegardes",
+    "Your saves stay because you have another copy of this game.":
+        "Vos sauvegardes restent car vous avez une autre copie du jeu.",
+    "Only deletes this game's separate saves. Shared cards, named cards, mod saves and Wii saves stay.":
+        "Efface seulement les sauvegardes séparées de ce jeu. Les cartes partagées ou nommées et les sauvegardes de mods ou de la Wii restent.",
+    "Delete the game, covers and cheats. Your saves stay unless you choose to delete them too.":
+        "Effacez le jeu, ses jaquettes et ses codes de triche. Vos sauvegardes restent sauf si vous choisissez aussi de les effacer.",
+    "This permanently deletes the game files, covers and cheats.":
+        "Les fichiers du jeu, ses jaquettes et ses codes de triche seront effacés pour de bon.",
+    "Play with the cheats and settings shown here.":
+        "Jouez avec les codes de triche et réglages affichés ici.",
+    "Press A to choose cheats for this game.":
+        "Appuyez sur A pour choisir les codes de triche du jeu.",
+    "On Home, press 1 to find your favorites.":
+        "À l’accueil, appuyez sur 1 pour retrouver vos favoris.",
+    "Change the read speed and controls for this game.":
+        "Réglez la vitesse de lecture et les commandes de ce jeu.",
+    "Change the picture, language and other options for this game only.":
+        "Réglez l’image, la langue et les autres options de ce jeu seulement.",
+    "Press A to see the box up close.":
+        "Appuyez sur A pour agrandir la boîte.",
+    "Press A to spin the disc.":
+        "Appuyez sur A pour faire tourner le disque.",
+    "Hold HOME for two seconds to quit a GameCube game (HOME and Minus on a Wii Remote alone). With HOME or buttons, you can also hold L, R, Z and Start on a GameCube controller.":
+        "Maintenez HOME deux secondes pour quitter un jeu GameCube (HOME et Moins avec la télécommande Wii seule). Avec HOME ou boutons, vous pouvez aussi maintenir L, R, Z et Start sur une manette GameCube.",
+    "Hold 1 and press HOME to take a picture (hold L and R, then press Down on GameCube). Pictures are saved when RiftWii opens again, but some games and mods don't support this.":
+        "Maintenez 1 et appuyez sur HOME pour prendre une photo (sur GameCube, maintenez L et R puis appuyez sur Bas). Les photos sont enregistrées à la réouverture de RiftWii, mais certains jeux et mods ne le permettent pas.",
+    "Blinks while a game loads or a disc is copied.":
+        "Clignote pendant le chargement d’un jeu ou la copie d’un disque.",
+    "Choose the card GameCube games use unless you pick another for a game.":
+        "Choisissez la carte utilisée par les jeux GameCube, sauf si vous en choisissez une autre pour un jeu.",
+    "Keeps the last five copies of each card so you can restore an older save.":
+        "Garde les cinq dernières copies de chaque carte pour retrouver une ancienne sauvegarde.",
+    "Remembers what you play so you can find recent games on Home.":
+        "Retient les jeux lancés pour les retrouver à l’accueil.",
+    "Starts your last game after five seconds. Press any button to cancel.":
+        "Lance le dernier jeu après cinq secondes. Appuyez sur n’importe quel bouton pour annuler.",
+    "Show the games you hid. Parental controls still apply.":
+        "Affiche les jeux que vous avez cachés. Le contrôle parental reste actif.",
+    "Open Home on the first page or the page with your last game.":
+        "Ouvrez l’accueil sur la première page ou sur celle du dernier jeu.",
+    "Choose the order on Home. To move a game in your own order, hold B and press A.":
+        "Choisissez l’ordre des jeux à l’accueil. Dans votre ordre, maintenez B et appuyez sur A pour déplacer un jeu.",
+    "Choose when the menu music fades out as you start a game.":
+        "Choisissez quand la musique du menu s’arrête au lancement d’un jeu.",
+    "Show the game's box or the steps as it starts. Press any button to see the steps from the box.":
+        "Affiche la boîte du jeu ou les étapes du lancement. Depuis la boîte, appuyez sur n’importe quel bouton pour voir les étapes.",
+    "Play the game's music when you open its page.":
+        "Joue la musique du jeu à l’ouverture de sa page.",
+    "Show the disc under the box on the game's page.":
+        "Affiche le disque sous la boîte sur la page du jeu.",
+    "Play music while you use the menu.":
+        "Joue de la musique pendant que vous utilisez le menu.",
+    "No music found. Pick a theme with music or add music.ogg to sd:/riftwii.":
+        "Aucune musique trouvée. Choisissez un thème avec de la musique ou mettez music.ogg dans sd:/riftwii.",
+    "Choose a server to play online. For Custom, set wfc_domain in settings.txt.":
+        "Choisissez un serveur pour jouer en ligne. Pour utiliser le vôtre, réglez wfc_domain dans settings.txt.",
+    "Let RiftWii get files and updates online. Your saved files still work when this is off.":
+        "Autorise RiftWii à télécharger des fichiers et des mises à jour. Les fichiers déjà enregistrés restent utilisables.",
+    "Get covers for emulator games instead of adding them yourself.":
+        "Télécharge les jaquettes des jeux émulés sans les ajouter à la main.",
+    "Get missing covers from SteamGridDB after adding your key.":
+        "Récupère les jaquettes manquantes sur SteamGridDB après l’ajout de votre clé.",
+    "Enter your SteamGridDB key. Only the last four characters are shown.":
+        "Saisissez votre clé SteamGridDB. Seuls les quatre derniers caractères s’affichent.",
+    "Remove the key without deleting your covers.":
+        "Supprimez la clé sans effacer vos jaquettes.",
+    "Gets up-to-date names for your games.":
+        "Récupère les noms à jour de vos jeux.",
+    "Checks your Wii's internet connection.":
+        "Vérifie la connexion Internet de votre Wii.",
+    "Browse and download homebrew apps.":
+        "Parcourez et téléchargez des applis homebrew.",
+    "Downloads the covers Home is missing.":
+        "Télécharge les jaquettes qui manquent à l'Accueil.",
+    "Downloads all available 3D covers instead of waiting until you scroll to each game.":
+        "Télécharge toutes les jaquettes 3D disponibles sans attendre que vous passiez sur chaque jeu.",
+    "Turn rumble on or off for GameCube controllers in games.":
+        "Activez ou coupez les vibrations des manettes GameCube en jeu.",
+    "Turn Wii Remote rumble on or off. Each game can have its own setting.":
+        "Activez ou coupez les vibrations de la télécommande Wii. Chaque jeu peut avoir son propre réglage.",
+    "See which buttons your controllers are pressing.":
+        "Voyez quels boutons de vos manettes sont enfoncés.",
+    "Copy your controller layouts from Nintendont.":
+        "Copiez les réglages de vos boutons depuis Nintendont.",
+    "Adjust sticks that drift and triggers that don't reach all the way.":
+        "Réglez les sticks qui bougent tout seuls et les gâchettes qui ne vont pas au bout.",
+    "Let games and menus use USB controllers, keyboards and mice.":
+        "Utilisez des manettes, claviers et souris USB dans les jeux et les menus.",
+    "Use a PIN to lock or hide games by age rating.":
+        "Utilisez un code PIN pour bloquer ou masquer les jeux selon l’âge conseillé.",
+    "Bring your saves over without changing your Nintendont files.":
+        "Récupérez vos sauvegardes sans modifier les fichiers de Nintendont.",
+    "Learn how to get started with RiftWii.":
+        "Apprenez à utiliser RiftWii.",
+    "Learn how to set up a USB drive.":
+        "Apprenez à préparer un lecteur USB.",
+    "See the main changes in this version.":
+        "Voyez les principaux changements de cette version.",
+    "Some RiftWii features are off for testing. Clear these settings unless you were asked to keep them.":
+        "Certaines fonctions sont coupées pour un test. Effacez ces réglages sauf si on vous a demandé de les garder.",
+    "See who helped make RiftWii and how you can share it.":
+        "Voyez qui a contribué à RiftWii et comment vous pouvez le partager.",
+    "Restore the default settings without deleting your games, saves or mods.":
+        "Rétablit les réglages par défaut sans effacer vos jeux, sauvegardes ni mods.",
+    "Find mod packs shared from a computer when RiftWii looks for games.":
+        "Cherche les packs de mods partagés par un ordinateur en même temps que vos jeux.",
+    "Only looks for computers listed in your mod packs.":
+        "Ne cherche que les ordinateurs indiqués dans vos packs de mods.",
+    "Copies all files from shared packs again the next time you start a game.":
+        "Recopie tous les fichiers des packs partagés au prochain lancement d’un jeu.",
+    "Copy a Wii disc to SD or USB so you can play without the disc.":
+        "Copiez un disque Wii sur SD ou USB pour jouer sans le disque.",
+    "Add channels or copy saves and Miis between your Wii and its backup.":
+        "Ajoutez des chaînes ou copiez des sauvegardes et des Mii entre votre Wii et sa copie.",
+    "Skip SD games but keep using mods, themes and saves from the card.":
+        "Ignore les jeux sur SD, mais continue d’utiliser les mods, thèmes et sauvegardes de la carte.",
+    "Add more folders where RiftWii looks for games.":
+        "Ajoutez d’autres dossiers où RiftWii cherchera des jeux.",
+    "Add a folder where RiftWii looks for mod packs.":
+        "Ajoutez un dossier où RiftWii cherchera des packs de mods.",
+    "Look for games again and retry missing covers.":
+        "Relance la recherche des jeux et des jaquettes manquantes.",
+    "See which parts of the USB drive RiftWii couldn't read and how to fix them.":
+        "Voyez quelles parties du lecteur USB RiftWii n’a pas pu lire et comment y remédier.",
+    "Checks for a newer version of RiftWii.":
+        "Vérifie si une nouvelle version de RiftWii est disponible.",
+    "Send details about a problem and get a link you can share.":
+        "Envoyez les détails d’un problème et recevez un lien à partager.",
+    "Send RiftWii's log to a USB Gecko in slot B so you can read it on a computer.":
+        "Envoie le journal de RiftWii à un USB Gecko en port B pour le lire sur un ordinateur.",
+    "Use WiiRD to check games for bugs. Pause at start waits for your computer before play begins.":
+        "Utilisez WiiRD pour repérer des bugs. Pause au démarrage attend le signal de votre ordinateur avant de jouer.",
+    "Add, update or remove the channel that opens RiftWii from the Wii Menu.":
+        "Ajoutez, mettez à jour ou retirez la chaîne qui ouvre RiftWii depuis le menu Wii.",
+    "RiftWii {1} is out (you have {2}). Update now?":
+        "RiftWii {1} est disponible (vous avez la {2}). Mettre à jour maintenant ?",
+    "Skip this update?":
+        "Ignorer cette mise à jour ?",
+    "RiftWii {1} is out. Go to Settings > Online > Check for updates.":
+        "RiftWii {1} est sorti. Allez dans Paramètres > En ligne > Vérifier les mises à jour.",
+    "Your music starts when the USB drive is ready.":
+        "Votre musique démarrera quand le lecteur USB sera prêt.",
+    "Nothing in {1} played. Press A to pick other music.":
+        "Impossible de lire la musique de {1}. Appuyez sur A pour en choisir une autre.",
+    "Choose a song, playlist or folder for the menu.":
+        "Choisissez un morceau, une liste ou un dossier pour le menu.",
+    "A test setting sends games back to the Wii Menu. Press A to clear it.":
+        "Une option de test force le retour au menu Wii. Appuyez sur A pour la désactiver.",
+    "Quit from the HOME Menu to return to the Wii Menu.":
+        "Quittez le jeu depuis le menu HOME pour revenir au menu Wii.",
+    "Quit from the HOME Menu to return to RiftWii.":
+        "Quittez le jeu depuis le menu HOME pour revenir à RiftWii.",
+    "Install the RiftWii channel to return here when you quit a game.":
+        "Installez la chaîne RiftWii pour revenir ici en quittant un jeu.",
+    "Show the disc on Home. A disc still plays when this is off, and you can turn it back on here.":
+        "Affiche le disque à l’accueil. Un disque se lance même si c’est désactivé, et vous pouvez le réactiver ici.",
+    "Change how games look on your TV.":
+        "Réglez l’image des jeux sur votre télé.",
+    "Choose the language, saves and other settings games use.":
+        "Choisissez la langue, les sauvegardes et les autres réglages des jeux.",
+    "Set up your controllers and their buttons.":
+        "Réglez vos manettes et leurs boutons.",
+    "Choose what Home shows and how it looks.":
+        "Choisissez ce que l’accueil affiche et son apparence.",
+    "Change the menu's look, language and sound.":
+        "Changez l’apparence, la langue et les sons du menu.",
+    "Set up downloads, online play and updates.":
+        "Réglez les téléchargements, le jeu en ligne et les mises à jour.",
+    "Find games and mods or copy a Wii disc.":
+        "Trouvez des jeux et des mods ou copiez un disque Wii.",
+    "Get help, see what's new or report a problem.":
+        "Consultez l’aide et les nouveautés ou signalez un problème.",
+    "Download homebrew apps.":
+        "Téléchargez des applis homebrew.",
+    "Test USB controllers":
+        "Tester les manettes USB",
+    "Calibrate GameCube pads":
+        "Calibrer les manettes GC",
+    "Auto-start last game":
+        "Relancer le dernier jeu",
+    "Hide Home clock":
+        "Masquer l’horloge",
+    "Game page music":
+        "Musique des pages de jeu",
+    "USB drive issues":
+        "Problèmes du lecteur USB",
+    "Update game names":
+        "Mettre à jour les noms",
+    "Test network":
+        "Tester la connexion",
+    "Check for updates":
+        "Vérifier les mises à jour",
+    "RiftWii channel":
+        "Chaîne RiftWii",
+    "Choose the settings your emulators start with.":
+        "Choisissez les réglages de départ de vos émulateurs.",
+    "Choose a menu language or use the Wii's setting.":
+        "Choisissez la langue du menu ou gardez celle de la Wii.",
+    "Softens flicker. Turn it off for a sharper picture.":
+        "Réduit le scintillement. Désactivez le filtre pour une image plus nette.",
+    "Choose 4:3 or widescreen for games that can switch.":
+        "Choisissez le 4:3 ou l’écran large pour les jeux compatibles.",
+    "Choose the game's language. Some games won't start in one they don't have.":
+        "Choisissez la langue du jeu. Certains jeux ne démarrent pas dans une langue qu'ils n'ont pas.",
+    "Choose a game cIOS or let RiftWii pick one that works.":
+        "Choisissez le cIOS du jeu ou laissez RiftWii en trouver un qui fonctionne.",
+    "Show Wii channels that aren't games on Home too.":
+        "Affiche aussi à l’accueil les chaînes Wii qui ne sont pas des jeux.",
+    "Choose how round the channel tiles are or use the theme's shape.":
+        "Choisissez l’arrondi des chaînes ou gardez la forme du thème.",
+    "Put a white background behind channel banners.":
+        "Ajoute un fond blanc derrière les bannières des chaînes.",
+    "Roomy makes Names and Channels tiles smaller and farther apart.":
+        "Le mode Aéré réduit les cases des noms et des chaînes et les éloigne.",
+    "Point at a page edge and press A to open it in Channels or Covers.":
+        "Dans Chaînes ou Jaquettes, pointez le bord d’une page et appuyez sur A pour l’ouvrir.",
+    "Match the menu to your TV so pictures keep their shape.":
+        "Adapte le menu à votre télé pour ne pas déformer les images.",
+    "Make the menu smaller if your TV cuts off the edges.":
+        "Réduisez le menu si votre télé en coupe les bords.",
+    "Change the menu's colors and pictures.":
+        "Changez les couleurs et les images du menu.",
+    "Preview and download themes made by other players.":
+        "Prévisualisez et téléchargez des thèmes créés par d’autres joueurs.",
+    "Turn on Downloads in Settings > Online first.":
+        "Activez d’abord Téléchargements dans Paramètres > En ligne.",
+    "Choose a 12-hour or 24-hour clock for Home.":
+        "Choisissez une horloge sur 12 ou 24 heures pour l’accueil.",
+    "Use RiftWii's letters or the Wii Menu's.":
+        "Utilisez la police de RiftWii ou celle du menu Wii.",
+    "Use Wii Menu sounds if your theme has none.":
+        "Utilise les sons du menu Wii si le thème n’en a pas.",
+    "Use Wii Menu music if your theme has none.":
+        "Utilise la musique du menu Wii si le thème n’en a pas.",
+    "Quiet makes the pointer click softer.":
+        "Le mode Discret adoucit le clic du pointeur.",
+})
 
 if __name__ == "__main__":
     main()

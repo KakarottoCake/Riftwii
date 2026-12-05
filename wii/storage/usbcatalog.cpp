@@ -12,6 +12,7 @@
 #include <sdcard/wiisd_io.h>
 
 #include <algorithm>
+#include <functional>
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
@@ -38,6 +39,7 @@
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/disc.hpp"
 #include "riftwii/gxpatches.hpp"
+#include "riftwii/imagecache.hpp"
 #include "riftwii/launch.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/titles.hpp"
@@ -477,7 +479,8 @@ class UsbRawDisc final : public ByteSource {
 public:
     std::uint64_t size() const override { return 0x230480000ull; }  // a dual-layer Wii disc
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
-        static std::uint8_t bounce[32 * 1024] ATTRIBUTE_ALIGN(32);
+        // Kept after Home's scan stack (wii/core/mem1tail.c).
+        auto& bounce = riftwii_usb_disc_bounce;
         const std::uint32_t bytes = __io_usbstorage_sector_size;
         if (bytes == 0 || bytes > sizeof(bounce)) return false;
         while (length > 0) {
@@ -947,14 +950,138 @@ bool open_game(const ImageVolume& volume, const std::string& prefix, const std::
     }
     return opened;
 }
+// What opening an image without an ID in its name found, kept on the card
+// for the next start (riftwii/imagecache.hpp). Read at the first scan of a
+// run and written after a scan that changed it, or after picking a game whose
+// entry was stale; a menu action and a scan never run at the same time.
+constexpr const char* kImageCachePath = "sd:/riftwii/imagecache.txt";
+std::vector<CachedImage> g_image_cache;
+std::set<std::string> g_image_cache_seen;  // this scan's images without an ID in their name
+// The volumes this scan walked ("sd:/", "usb1:/"): only their entries can be
+// forgotten, so a drive that is not plugged in, or a WBFS drive in its
+// place, keeps the list of the one that will come back.
+std::vector<std::string> g_image_cache_roots;
+bool g_image_cache_read = false;
+bool g_image_cache_changed = false;
+unsigned g_image_cache_hits = 0;  // this scan's images listed from the cache
+
+// Read once per run, at the first image that needs it or at the end of the
+// first scan, so a scan with no image left to look up still forgets the gone
+// ones.
+void read_image_cache() {
+    if (g_image_cache_read) return;
+    g_image_cache_read = true;
+    std::string text;
+    if (ReadTextFile(kImageCachePath, text, kImageCacheMaxBytes) && !parse_image_cache(text, g_image_cache))
+        logf("Scan: %s is not whole, so every image without an ID in its name is opened again\n", kImageCachePath);
+}
+
+const CachedImage* cached_image(const std::string& path, std::uint64_t size, std::uint64_t modified) {
+    read_image_cache();
+    return find_cached_image(g_image_cache, path, size, modified);
+}
+
+// Wii images only: the GameCube scans open their images themselves.
+void remember_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified) {
+    // The image that had this path before (another size or time, or a Wii
+    // image now replaced by a GameCube one) is gone.
+    const std::size_t before = g_image_cache.size();
+    g_image_cache.erase(std::remove_if(g_image_cache.begin(), g_image_cache.end(),
+                                       [&](const CachedImage& entry) { return entry.path == game.path; }),
+                        g_image_cache.end());
+    if (g_image_cache.size() != before) g_image_cache_changed = true;
+    if (game.gamecube) return;
+    // Never more than the file keeps: the oldest entries go first.
+    if (g_image_cache.size() >= kImageCacheMaxEntries)
+        g_image_cache.erase(g_image_cache.begin(), g_image_cache.begin() + (g_image_cache.size() + 1 - kImageCacheMaxEntries));
+    CachedImage entry;
+    entry.size = size;
+    entry.modified = modified;
+    entry.id = game.id;
+    entry.revision = game.revision;
+    entry.disc_number = game.disc_number;
+    entry.gamecube = game.gamecube;
+    entry.title = game.title;
+    entry.path = game.path;
+    // Out of memory: the image is simply opened again next time.
+    if (try_push_back(g_image_cache, std::move(entry))) g_image_cache_changed = true;
+}
+
+// Writes the cache when it changed. A failed write leaves it changed, so the
+// next scan tries again.
+void write_image_cache() {
+    if (!g_image_cache_changed) return;
+    const std::string text = serialize_image_cache(g_image_cache);
+    if (text.empty()) {
+        logf("Scan: no memory to write %s, so the next start opens those images again\n", kImageCachePath);
+        return;
+    }
+    mkdir("sd:/riftwii", 0777);
+    if (!WriteWholeFile(kImageCachePath, text.data(), text.size()))
+        logf("Scan: %s could not be written, so the next start opens those images again\n", kImageCachePath);
+    else
+        g_image_cache_changed = false;
+}
+
+// At the start of a drive's scan: a scan cut short before its end (a
+// deferred USB listing) leaves its counts behind, which belong to no one.
+void begin_image_cache_scan() {
+    g_image_cache_seen.clear();
+    g_image_cache_roots.clear();
+    g_image_cache_hits = 0;
+}
+
+void walked_image_volume(const std::string& root) {
+    try_push_back(g_image_cache_roots, root);
+}
+
+bool on_walked_volume(const std::string& path) {
+    for (const std::string& root : g_image_cache_roots)
+        if (path.compare(0, root.size(), root) == 0) return true;
+    return false;
+}
+
+// After a drive's scan: forgets the images on the volumes it walked that it
+// did not see (deleted or moved), then writes the cache if it changed.
+void finish_image_cache(ImageDevice device) {
+    read_image_cache();
+    if (g_image_cache_hits > 0)
+        logf("%s: %u image(s) without an ID in their name listed from %s, without opening them\n",
+             device_name(device), g_image_cache_hits, kImageCachePath);
+    const std::size_t before = g_image_cache.size();
+    g_image_cache.erase(std::remove_if(g_image_cache.begin(), g_image_cache.end(),
+                                       [&](const CachedImage& entry) {
+                                           return on_walked_volume(entry.path) &&
+                                                  g_image_cache_seen.count(entry.path) == 0;
+                                       }),
+                        g_image_cache.end());
+    if (g_image_cache.size() != before) g_image_cache_changed = true;
+    begin_image_cache_scan();
+    write_image_cache();
+}
+
 bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& path,
-              const std::vector<std::string>& siblings, UsbImageFormat fmt, ImageCatalog& catalog, std::string& failure) {
+              std::uint64_t size, std::uint64_t modified, const std::vector<std::string>& siblings, UsbImageFormat fmt, ImageCatalog& catalog,
+              std::string& failure) {
     ImageGame game; game.device=device; game.path=path; game.format=fmt;
     // Named "Title [ID]/ID.wbfs" by a backup manager: listed as it is and
     // opened when picked (check_image_game), so hundreds of games list in
     // seconds.
     game.id = id_from_image_path(path);
     if (!game.id.empty()) { catalog.games.push_back(std::move(game)); return true; }
+    // Opened at an earlier start and unchanged since: listed the same way,
+    // with what its header said then. Picking it opens it again.
+    g_image_cache_seen.insert(path);
+    if (const CachedImage* cached = cached_image(path, size, modified)) {
+        ++g_image_cache_hits;
+        game.cached_wii = true;
+        game.id = cached->id;
+        game.title = cached->title;
+        game.revision = cached->revision;
+        game.disc_number = cached->disc_number;
+        catalog.games.push_back(std::move(game));
+        return true;
+    }
     // Logged before the work, so a scan that never ends names its image.
     logf("%s scan: %s\n", device_name(device), path.c_str());
     std::string error; unsigned pieces = 0;
@@ -963,6 +1090,7 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
         failure = error;
         return false;
     }
+    remember_image(game, size, modified);
     if (game.gamecube) return true;
     logf("  %s \"%s\", %u piece(s)\n", game.id.c_str(), game.title.c_str(), pieces);
     catalog.games.push_back(std::move(game)); return true;
@@ -995,7 +1123,9 @@ void log_folder_without_image(ImageDevice device, const std::string& path, const
 // pulled. Missing or unreadable directories are skipped silently, as
 // opendir-NULL was before. Names come back sorted, without "." and ".."
 // (which the old listing descended into, adding top-level images twice).
-void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& dir, bool nested, UsbImageFormat fmt, ImageCatalog& c, std::string& failure) {
+void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice device, const std::string& dir,
+              bool nested, UsbImageFormat fmt, ImageCatalog& c, std::string& failure, bool (*stop)() = nullptr) {
+    if (stop && stop()) return;
     // dir like "usb:/wbfs": the part after the device prefix addresses the volume.
     const std::string sub = dir.substr(prefix.size() - 1);
     std::vector<VolumeEntry> entries;
@@ -1015,6 +1145,7 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
     siblings.reserve(entries.size());
     for (const VolumeEntry& e : entries) siblings.push_back(e.name);
     for (const VolumeEntry& e : entries) {
+        if (stop && stop()) return;
         if (c.games.size() >= kMaxGames) return;
         std::string path;
         if (!join(dir, e.name, path)) continue;
@@ -1034,22 +1165,23 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
             for (const VolumeEntry& x : subentries) subnames.push_back(x.name);
             const UsbImageFormat inner = fmt == UsbImageFormat::Rvz ? fmt : UsbImageFormat::Wbfs;
             bool found_image = false;
-            for (const std::string& x : subnames) {
+            for (const VolumeEntry& x : subentries) {
+                if (stop && stop()) return;
                 if (c.games.size() >= kMaxGames) return;
                 std::string p;
                 UsbImageFormat f;
-                if (!catalog_image_format(x, inner, f)) {
-                    if (is_ciso_image_name(x) && join(path, x, p)) c.ciso.note(p);
+                if (!catalog_image_format(x.name, inner, f)) {
+                    if (is_ciso_image_name(x.name) && join(path, x.name, p)) c.ciso.note(p);
                     continue;
                 }
                 found_image = true;
-                if (join(path, x, p)) add_game(volume, prefix, device, p, subnames, f, c, failure);
+                if (join(path, x.name, p)) add_game(volume, prefix, device, p, x.size, x.modified, subnames, f, c, failure);
             }
             // Not for a game_folders folder of the user's own, which may hold anything.
             if (!found_image && fmt != UsbImageFormat::Rvz) log_folder_without_image(device, path, subentries);
         } else if (!e.is_directory) {
             UsbImageFormat f;
-            if (catalog_image_format(e.name, fmt, f)) add_game(volume, prefix, device, path, siblings, f, c, failure);
+            if (catalog_image_format(e.name, fmt, f)) add_game(volume, prefix, device, path, e.size, e.modified, siblings, f, c, failure);
             else if (is_ciso_image_name(e.name)) c.ciso.note(path);
         }
     }
@@ -1060,11 +1192,12 @@ void scan_dir(const ImageVolume& volume, const std::string& prefix, ImageDevice 
 // image file. Slots that are not Wii discs (a loader's own settings entry)
 // are logged and left out.
 void scan_wbfs(const WbfsPartition& partition, const std::string& prefix,
-               ImageCatalog& c, std::string& failure) {
+               ImageCatalog& c, std::string& failure, bool (*stop)()) {
     std::vector<WbfsDisc> discs;
     std::vector<std::string> skipped;
     std::string error;
-    if (!list_wbfs_discs(&usb_read, partition, discs, skipped, error)) {
+    if (!list_wbfs_discs(&usb_read, partition, discs, skipped, error, stop)) {
+        if (stop && stop()) return;
         logf("USB scan: %s\n", error.c_str());
         failure = error;
         return;
@@ -1087,15 +1220,16 @@ void scan_wbfs(const WbfsPartition& partition, const std::string& prefix,
 // The folders settings.txt adds (game_folders), each with its own
 // subfolders one level down, any image kind.
 void scan_own_folders(const ImageVolume& volume, const std::string& device, ImageDevice kind, ImageCatalog& c,
-                      std::string& failure) {
+                      std::string& failure, bool (*stop)() = nullptr) {
     // The paths listed so far (path_fold_case): a folder inside wbfs or
     // another listed one finds some games a second time, and the same file
     // (case ignored) is listed once.
     std::set<std::string> listed;
     for (const ImageGame& game : c.games) listed.insert(path_fold_case(game.path));
     for (const std::string& folder : game_folders_on(Settings(), device)) {
+        if (stop && stop()) return;
         const std::size_t before = c.games.size();
-        scan_dir(volume, device + ":/", kind, device + ":" + folder, true, UsbImageFormat::Rvz, c, failure);
+        scan_dir(volume, device + ":/", kind, device + ":" + folder, true, UsbImageFormat::Rvz, c, failure, stop);
         for (std::size_t i = before; i < c.games.size();) {
             if (listed.insert(path_fold_case(c.games[i].path)).second) ++i;
             else c.games.erase(c.games.begin() + static_cast<std::ptrdiff_t>(i));
@@ -1313,7 +1447,31 @@ bool check_image_game(ImageGame& game, std::string& error) {
         return false;
     }
     if (opened.id != named) logf("  its name says %s, the disc is %s\n", named.c_str(), opened.id.c_str());
-    if (opened.display.empty() || opened.display == named) {
+    // An image without an ID in its name: what the header says now replaces
+    // what the saved list held (a file swapped under the same name heals).
+    if (id_from_image_path(opened.path).empty()) {
+        const std::string base = opened.path.substr(slash + 1);
+        for (const VolumeEntry& e : entries) {
+            if (e.name != base) continue;
+            // Written only when the saved entry differs: picking a game
+            // whose entry is right costs no write to the card.
+            read_image_cache();
+            const CachedImage* kept = find_cached_image(g_image_cache, opened.path, e.size, e.modified);
+            const bool same = kept != nullptr && kept->gamecube == opened.gamecube && kept->id == opened.id &&
+                              kept->title == opened.title &&
+                              kept->revision == opened.revision && kept->disc_number == opened.disc_number;
+            if (!same) {
+                remember_image(opened, e.size, e.modified);
+                write_image_cache();
+            }
+            break;
+        }
+    }
+    if (id_from_image_path(opened.path).empty() && opened.id != named) {
+        // The list showed the saved entry's name: this is another game now,
+        // named by the same rules as at a scan.
+        opened.display = display_title(titles(), opened.id, opened.path, opened.title);
+    } else if (opened.display.empty() || opened.display == named) {
         opened.display = display_title(nullptr, opened.id, opened.path, opened.title);
     }
     logf("  %s \"%s\", %u piece(s)\n", opened.id.c_str(), opened.title.c_str(), pieces);
@@ -1420,8 +1578,10 @@ bool prepare_channel_partition_layout(ImageGame& game, std::string& error) {
     return true;
 }
 
-bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, std::vector<std::uint8_t>& out,
-                          std::string& error) {
+// Opens the game partition of an image on SD or USB and hands its decrypted
+// data to `use`, all under the USB lock.
+static bool with_image_partition(const ImageGame& game, const std::function<bool(const ByteSource&)>& use,
+                                 std::string& error) {
     UsbLocked locked;
     UsbImage image;
     if (game.wbfs_slot >= 0) {
@@ -1457,7 +1617,7 @@ bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, s
             const std::size_t index = rvz->partition_at(header.data_offset);
             if (index == SIZE_MAX) { error = "the RVZ has no data for its game partition"; return false; }
             const RvzPartitionSource data(*rvz, index);
-            return read_partition_file(data, disc_path, out, error);
+            return use(data);
         }
         std::vector<VolumeEntry> entries;
         std::vector<std::string> siblings;
@@ -1479,7 +1639,20 @@ bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, s
     const bool opened = open_game_partition(*disc, key, data, error);
     std::memset(key, 0, sizeof key);
     if (!opened) return false;
-    return read_partition_file(*data, disc_path, out, error);
+    return use(*data);
+}
+
+bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, std::vector<std::uint8_t>& out,
+                          std::string& error) {
+    return with_image_partition(
+        game, [&](const ByteSource& data) { return read_partition_file(data, disc_path, out, error); }, error);
+}
+
+bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, const PartitionFileSink& sink,
+                          std::uint32_t* size, std::string& error) {
+    return with_image_partition(
+        game, [&](const ByteSource& data) { return read_partition_file(data, disc_path, sink, size, error); },
+        error);
 }
 
 std::vector<std::string> usb_mod_folders(const std::string& game_id) {
@@ -1866,7 +2039,7 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
     return true;
 }
 
-std::string rvz_warning(const ImageGame& game) {
+std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
     if (game.format != UsbImageFormat::Rvz) return std::string();
     if (gx_protected_game(game.id)) {
         // Serving an RVZ's reads means hooking the game's code, which these
@@ -1881,7 +2054,7 @@ std::string rvz_warning(const ImageGame& game) {
                "Use a WBFS or ISO copy.";
     }
     std::string text = "RVZ is experimental; if it fails, use a WBFS or ISO copy.";
-    if (game.rvz_support != RvzSupport::AtOwnRisk) return text;
+    if (game.rvz_support != RvzSupport::AtOwnRisk) return plain_note_off ? std::string() : text;
     text += " Play at your own risk:";
     for (const std::string& r : game.rvz_reasons) text += " " + r;
     return text;
@@ -2347,7 +2520,7 @@ bool mount_usb_files(std::string& error) {
     return ensure_usb(error);
 }
 
-bool scan_usb_games(ImageCatalog& out, std::string& error) {
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)()) {
     out = ImageCatalog{};
     out.device = ImageDevice::Usb;
     // A rescan must retry partitions that failed earlier, including after
@@ -2362,6 +2535,8 @@ bool scan_usb_games(ImageCatalog& out, std::string& error) {
     // Home and USB scan details still name them.
     out.partition_failures = g_usb_partition_failures;
     if (!mounted) return false;
+    begin_image_cache_scan();
+    if (defer_listing && defer_listing()) return true;
     if (g_usb_raw_disc) {
         out.games.push_back(g_usb_disc_game);
         apply_titles(out);
@@ -2376,22 +2551,28 @@ bool scan_usb_games(ImageCatalog& out, std::string& error) {
     }
     std::string failure;
     for (const WbfsPartition& partition : g_usb_wbfs) {
+        if (defer_listing && defer_listing()) return true;
         const bool legacy = g_usb_volumes.empty() && &partition == &g_usb_wbfs.front();
         const std::string prefix = legacy ? "usb:/" : "usb" + std::to_string(partition.partition) + ":/";
-        scan_wbfs(partition, prefix, out, failure);
+        scan_wbfs(partition, prefix, out, failure, defer_listing);
     }
     if (!g_usb_volumes.empty()) {
         for (const std::string& prefix : usb_volume_roots()) {
+            if (defer_listing && defer_listing()) return true;
             const ImageVolume* volume = find_image_volume(g_usb_volumes, prefix);
             const std::size_t before = out.games.size();
-            scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "wbfs", true, UsbImageFormat::Wbfs, out, failure);
-            scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "games", false, UsbImageFormat::Iso, out, failure);
-            scan_own_folders(*volume, prefix.substr(0, prefix.size() - 2), ImageDevice::Usb, out, failure);
+            walked_image_volume(prefix);
+            scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "wbfs", true, UsbImageFormat::Wbfs, out, failure, defer_listing);
+            scan_dir(*volume, prefix, ImageDevice::Usb, prefix + "games", false, UsbImageFormat::Iso, out, failure, defer_listing);
+            scan_own_folders(*volume, prefix.substr(0, prefix.size() - 2), ImageDevice::Usb, out, failure, defer_listing);
             logf("USB: read %s and found %u Wii image(s).\n", prefix.c_str(),
                  static_cast<unsigned>(out.games.size() - before));
         }
-        ScanUsbGcImages(out.games, &out.ciso);
+        if (defer_listing && defer_listing()) return true;
+        ScanUsbGcImages(out.games, &out.ciso, defer_listing);
     }
+    if (defer_listing && defer_listing()) return true;
+    finish_image_cache(ImageDevice::Usb);
     apply_titles(out);
     const std::string empty_drive = g_usb_volumes.empty() ? std::string("No Wii games on the WBFS drive") : std::string("No valid Wii images in wbfs or games on the USB partitions");
     const std::string unreadable = (g_usb_volumes.empty() ? "Cannot read the WBFS drive: " : "No valid USB images: ") + failure;
@@ -2451,9 +2632,12 @@ bool scan_sd_games(ImageCatalog& out, std::string& error) {
     logf("SD: scanning for images\n");
     if (!libogc_sd_inserted()) { error = "no SD card is inserted"; return false; }
     if (!mount_image_volume(&sd_read, g_sd_volume, error)) { error = "SD has no readable FAT32 or NTFS volume: " + error; return false; }
+    begin_image_cache_scan();
+    walked_image_volume("sd:/");
     std::string failure; scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/wbfs", true, UsbImageFormat::Wbfs, out, failure); scan_dir(*g_sd_volume, "sd:/", ImageDevice::Sd, "sd:/games", false, UsbImageFormat::Iso, out, failure);
     scan_own_folders(*g_sd_volume, "sd", ImageDevice::Sd, out, failure);
     ScanGcImages(out.games, &out.ciso);
+    finish_image_cache(ImageDevice::Sd);
     apply_titles(out);
     out.status = out.games.empty() ? (failure.empty() ? "No valid Wii images under sd:/wbfs or sd:/games" : "No valid SD images: " + failure) : "SD: " + std::to_string(out.games.size()) + " valid game(s)";
     logf("%s\n", out.status.c_str());

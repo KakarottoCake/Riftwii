@@ -34,6 +34,7 @@ PlayHistory g_history;
 PlayTotals g_totals;
 bool g_totals_loaded = false;
 bool g_totals_blocked = false;  // there, but not read: never written over
+bool g_totals_from_backup = false;  // read from the .bak: kept until a new file is in
 bool g_history_loaded = false;
 constexpr const char* kHomeOrderPath = "sd:/riftwii/order.txt";
 std::vector<std::string> g_home_order;
@@ -113,7 +114,14 @@ const PlayTotals& Totals() {
     if (!g_totals_loaded) {
         g_totals_loaded = true;
         std::string text;
-        if (ReadReplacedFile(kPlayTotalsPath, text)) {
+        const std::string backup_path = std::string(kPlayTotalsPath) + ".bak";
+        struct stat main_info;
+        if (stat(kPlayTotalsPath, &main_info) == 0 && ReadTextFile(kPlayTotalsPath, text)) {
+            g_totals.parse(text);
+        } else if (ReadTextFile(backup_path, text)) {
+            // The saved totals are in the .bak: the next write keeps it
+            // until the new file is in place.
+            g_totals_from_backup = true;
             g_totals.parse(text);
         } else {
             // Absent is a first start; there but unreadable is not: writing a new file would erase every total.
@@ -132,32 +140,8 @@ const PlayTotals& Totals() {
 bool WriteTotals() {
     mkdir("sd:/riftwii", 0777);
     const std::string text = g_totals.serialize();
-    // Totals() recovered from the .bak when the main file was there but unreadable: ReplaceWholeFile would
-    // remove that readable .bak before moving the unreadable file aside, and a cut-off save would leave no
-    // readable totals. Here the unreadable file goes to .bad instead and the .bak stays until the new file is in.
-    const std::string main_path = kPlayTotalsPath;
-    const std::string backup = main_path + ".bak";
-    struct stat st;
-    std::string probe;
-    if (stat(main_path.c_str(), &st) != 0 || stat(backup.c_str(), &st) != 0 || ReadTextFile(main_path, probe))
-        return ReplaceWholeFile(kPlayTotalsPath, text.data(), text.size());
-    const std::string part = main_path + ".part";
-    const std::string bad = main_path + ".bad";
-    if (!WriteWholeFile(part, text.data(), text.size())) {
-        std::remove(part.c_str());
-        return false;
-    }
-    std::remove(bad.c_str());
-    if (std::rename(main_path.c_str(), bad.c_str()) != 0) {
-        std::remove(part.c_str());
-        return false;
-    }
-    if (std::rename(part.c_str(), main_path.c_str()) != 0) {
-        std::rename(bad.c_str(), main_path.c_str());
-        return false;
-    }
-    std::remove(backup.c_str());
-    std::remove(bad.c_str());
+    if (!ReplaceKeepingReadableBackup(kPlayTotalsPath, text.data(), text.size(), g_totals_from_backup)) return false;
+    g_totals_from_backup = false;
     return true;
 }
 void WriteHistory() {
@@ -482,7 +466,10 @@ std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& coun
 }
 
 // A pack by the name a launch file gives it: the file's name when it is in
-// sd:/riivolution (shorter, and a sector holds little), else its path.
+// sd:/riivolution (shorter, and the launch has to fit in one sector), else
+// its whole path. A bare name always means sd:/riivolution, as it did
+// before a pack folder could be chosen (headless.cpp looks there first), so
+// a pack of the same name in the chosen folder is named by its path.
 std::string pack_name_for_request(const std::string& path) {
     constexpr const char* kFolder = "sd:/riivolution/";
     const std::size_t folder = std::char_traits<char>::length(kFolder);

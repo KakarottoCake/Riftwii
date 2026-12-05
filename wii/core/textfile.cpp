@@ -130,6 +130,37 @@ bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t siz
     return true;
 }
 
+bool ReplaceKeepingReadableBackup(const std::string& path, const void* data, std::size_t size, bool from_backup) {
+    if (!from_backup) return ReplaceWholeFile(path, data, size);
+    const std::string backup = path + ".bak";
+    const std::string part = path + ".part";
+    const std::string bad = path + ".bad";
+    if (!WriteWholeFile(part, data, size)) {
+        std::remove(part.c_str());
+        return false;
+    }
+    // Only a main file that is surely there is moved aside. Anything else
+    // (gone, or a stat that failed) leaves it be, and the rename below then
+    // fails rather than replace a file it did not move.
+    struct stat present;
+    const bool had_main = stat(path.c_str(), &present) == 0;
+    if (had_main) {
+        std::remove(bad.c_str());
+        if (std::rename(path.c_str(), bad.c_str()) != 0) {
+            std::remove(part.c_str());
+            return false;
+        }
+    }
+    if (std::rename(part.c_str(), path.c_str()) != 0) {
+        if (had_main) std::rename(bad.c_str(), path.c_str());
+        std::remove(part.c_str());
+        return false;
+    }
+    std::remove(backup.c_str());
+    std::remove(bad.c_str());
+    return true;
+}
+
 bool ReadReplacedFile(const std::string& path, std::string& out, std::size_t cap) {
     // The main file first; the backup when it is gone (a save cut between
     // its two renames) or can't be read (over the cap, a bad sector).

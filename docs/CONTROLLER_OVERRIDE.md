@@ -10,7 +10,7 @@ This page says what the override does, what it doesn't, and how to help test it.
 
 Open a game's page, choose **Options**, and find **Controllers act as** under Other:
 
-- **Default**: no override. GameCube controllers work only in games made for them (Mario Kart Wii, Super Smash Bros. Brawl and others), as before. If a mod pack you turned on for the game asks for one of the choices below, Default follows it, and the row says so, for example "Default (Classic)". With no such pack it reads "Default (Game's own)".
+- **Default**: no override. GameCube controllers work only in games made for them (Mario Kart Wii, Super Smash Bros. Brawl and others), as before. If a mod pack you turned on for the game asks for one of the choices below, Default follows it, and the row says so, for example "Default (Classic)". With no such pack it reads "Default (Off)".
 - **Classic Controller**
 - **Wii Remote + Nunchuk**
 - **Sideways Wii Remote**

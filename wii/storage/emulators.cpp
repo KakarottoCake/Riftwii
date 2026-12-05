@@ -86,11 +86,13 @@ bool list_folder(const std::string& path, std::vector<VolumeEntry>& entries) {
     return true;
 }
 
-void discover(EmulatorCatalog& out, const std::string& root) {
+void discover(EmulatorCatalog& out, const std::string& root, bool (*stop)()) {
+    if (stop && stop()) return;
     std::vector<VolumeEntry> entries;
     if (!list_folder(root, entries)) return;
     std::size_t count = 0;
     for (const auto& entry : entries) {
+        if (stop && stop()) return;
         if (++count > 1024 || out.addons.size() >= kMaxEmulators) {
             logf("Emulators: the scan reached its limit of 1024 app folders or 48 emulators.\n");
             break;
@@ -201,7 +203,8 @@ void add_wiiflow_plugin(EmulatorCatalog& out, const std::string& ini, const std:
 
 // WiiFlow Lite's plugin files (dev:/wiiflow/plugins/*.ini, and one folder
 // below, as plugin packs lay them out): read, never written or copied.
-void discover_wiiflow(EmulatorCatalog& out, const std::string& root) {
+void discover_wiiflow(EmulatorCatalog& out, const std::string& root, bool (*stop)()) {
+    if (stop && stop()) return;
     const std::string loader = riftwii_dol();
     std::vector<VolumeEntry> entries;
     if (!list_folder(root, entries)) return;
@@ -214,14 +217,14 @@ void discover_wiiflow(EmulatorCatalog& out, const std::string& root) {
     };
     const auto visit = [&](const std::string& folder, const std::vector<VolumeEntry>& list, bool descend) {
         for (const auto& entry : list) {
-            if (full()) return;
+            if ((stop && stop()) || full()) return;
             const std::string path = folder + "/" + entry.name;
             if (!emulator_path_valid(path)) continue;
             if (entry.is_directory) {
                 std::vector<VolumeEntry> inner;
                 if (descend && list_folder(path, inner)) {
                     for (const auto& file : inner) {
-                        if (full()) return;
+                        if ((stop && stop()) || full()) return;
                         const std::string inner_path = path + "/" + file.name;
                         if (!file.is_directory && file.name.size() > 4 &&
                             same_dol(file.name.substr(file.name.size() - 4), ".ini") && emulator_path_valid(inner_path))
@@ -249,7 +252,8 @@ struct WalkBudget {
 };
 
 void scan_games(EmulatorCatalog& out, std::size_t index, const std::string& folder,
-                unsigned depth, WalkBudget& budget) {
+                unsigned depth, WalkBudget& budget, bool (*stop)()) {
+    if (stop && stop()) return;
     if (budget.entries >= kMaxEntries || budget.folders >= kMaxFolders || out.games.size() >= kMaxGames) {
         budget.limited = true;
         return;
@@ -258,6 +262,7 @@ void scan_games(EmulatorCatalog& out, std::size_t index, const std::string& fold
     std::vector<VolumeEntry> entries;
     if (!list_folder(folder, entries)) return;
     for (const auto& entry : entries) {
+        if (stop && stop()) return;
         if (++budget.entries > kMaxEntries || out.games.size() >= kMaxGames) {
             budget.limited = true;
             break;
@@ -266,7 +271,7 @@ void scan_games(EmulatorCatalog& out, std::size_t index, const std::string& fold
         const std::string path = folder + "/" + entry.name;
         if (!emulator_path_valid(path)) continue;
         if (entry.is_directory) {
-            if (depth < kMaxDepth) scan_games(out, index, path, depth + 1, budget);
+            if (depth < kMaxDepth) scan_games(out, index, path, depth + 1, budget, stop);
             else budget.limited = true;
             continue;
         }
@@ -287,25 +292,26 @@ void scan_games(EmulatorCatalog& out, std::size_t index, const std::string& fold
 
 }  // namespace
 
-void ScanEmulators(EmulatorCatalog& out) {
+void ScanEmulators(EmulatorCatalog& out, bool (*stop)()) {
     out = {};
-    discover(out, "sd:/apps");
-    for (const auto& root : usb_volume_roots()) discover(out, root + "apps");
+    discover(out, "sd:/apps", stop);
+    for (const auto& root : usb_volume_roots()) discover(out, root + "apps", stop);
     // After the apps: an emulator's own riftwii-emulator.ini wins over a
     // WiiFlow plugin file for the same DOL.
-    discover_wiiflow(out, "sd:/wiiflow/plugins");
-    for (const auto& root : usb_volume_roots()) discover_wiiflow(out, root + "wiiflow/plugins");
+    discover_wiiflow(out, "sd:/wiiflow/plugins", stop);
+    for (const auto& root : usb_volume_roots()) discover_wiiflow(out, root + "wiiflow/plugins", stop);
     WalkBudget budget;
     for (std::size_t index = 0; index < out.addons.size(); ++index) {
+        if (stop && stop()) return;
         budget.games.clear();
         for (const auto& folder : out.addons[index].file.folders) {
             if (folder.rfind("usb:/", 0) != 0) {
-                scan_games(out, index, folder, 0, budget);
+                scan_games(out, index, folder, 0, budget, stop);
                 continue;
             }
             for (const auto& root : usb_volume_roots()) {
                 const std::string partition_folder = usb_path_device(root) + image_volume_path(folder);
-                scan_games(out, index, partition_folder, 0, budget);
+                scan_games(out, index, partition_folder, 0, budget, stop);
             }
         }
     }

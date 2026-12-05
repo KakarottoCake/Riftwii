@@ -651,6 +651,18 @@ static void test_riivolution_rules() {
     EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\" root=\"/mod\">" + body, pkg, err, "/apps/riivolution"));
     EXPECT_EQ(pkg.root, std::string("/mod"));
     EXPECT_FALSE(riftwii::parse_package("<wiidisc version=\"1\" root=\"../../x\">" + body, pkg, err));
+    // A custom folder has the same root rules on SD and USB: the caller
+    // supplies the XML's folder without its drive, then uses that drive
+    // for the plan's resolved paths. Absolute roots stay at the drive top.
+    EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\">" + body, pkg, err, "/mods/xml"));
+    EXPECT_TRUE(PlanFiles(pkg, disc, files, err));
+    EXPECT_EQ(files[0].external, std::string("/mods/xml/opt/a"));
+    EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\" root=\"../files\">" + body, pkg, err, "/mods/xml"));
+    EXPECT_TRUE(PlanFiles(pkg, disc, files, err));
+    EXPECT_EQ(files[0].external, std::string("/mods/files/opt/a"));
+    EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\" root=\"/mod\">" + body, pkg, err, "/mods/xml"));
+    EXPECT_TRUE(PlanFiles(pkg, disc, files, err));
+    EXPECT_EQ(files[0].external, std::string("/mod/opt/a"));
     // An option's param wins over its choice's.
     EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\" root=\"mod\">" + body, pkg, err));
     EXPECT_TRUE(PlanFiles(pkg, disc, files, err));

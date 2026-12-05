@@ -121,11 +121,12 @@ void show_progress(const std::string& id, std::uint64_t done, std::uint64_t tota
 
 }  // namespace
 
-void ScanGcPatches(std::vector<ImageGame>& games) {
+void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
     const std::vector<std::string> patches = list_patches();
     if (patches.empty()) return;
     std::vector<ImageGame> found;
     for (const std::string& path : patches) {
+        if (stop && stop()) return;
         File patch(path);
         if (!patch.ok()) continue;
         bool listed = false;
@@ -133,6 +134,7 @@ void ScanGcPatches(std::vector<ImageGame>& games) {
         // tester's patch matched none and the log could not say why.
         std::string why;
         for (const ImageGame& g : games) {
+            if (stop && stop()) return;
             // The original on the card or the USB drive (the list scanned:
             // ScanGcImages' or ScanUsbGcImages'); the game is made on the card.
             if (!g.gamecube || !g.gc_patch_source.empty()) continue;

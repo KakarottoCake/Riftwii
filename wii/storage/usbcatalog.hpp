@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "riftwii/bnr.hpp"
 #include "riftwii/fat32.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/rvz.hpp"
@@ -43,6 +44,10 @@ struct ImageGame {
     // ID is listed without being opened (a drive can hold hundreds);
     // check_image_game opens it when it is picked.
     bool checked = false;
+    // Listed from sd:/riftwii/imagecache.txt as a Wii image, without being
+    // opened at this scan: the GameCube scan need not open it either. Not
+    // `checked`: picking it still reads its header.
+    bool cached_wii = false;
     // An RVZ image: whether RiftWii plays it (riftwii/rvz.hpp's check_rvz),
     // filled when it is opened. Unsupported ones are listed, and picking
     // one says why it cannot play.
@@ -85,7 +90,8 @@ using UsbCatalog = ImageCatalog;
 // or lists the slots of a drive formatted as WBFS.
 // Entries that cannot be proven to be Wii images are skipped with their first
 // failure retained in status. The USB volume must expose 512-byte sectors.
-bool scan_usb_games(UsbCatalog& out, std::string& error);
+// Mounts USB even if Home defers the game listing to start an SD game.
+bool scan_usb_games(UsbCatalog& out, std::string& error, bool (*defer_listing)() = nullptr);
 // Waits up to `seconds` for USB to list a drive. A launch started at once
 // by another loader (a WiiFlow plugin) looks before the drive it just let
 // go of is listed again under the new IOS; the menu reads drives later.
@@ -124,9 +130,15 @@ bool prepare_channel_partition_layout(ImageGame& game, std::string& error);
 // an ISO's or WBFS's decrypted with the console's own key (wii/menu/otpkey.hpp).
 bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, std::vector<std::uint8_t>& out,
                           std::string& error);
+// The same, handing the file to `sink` 64 KiB at a time (riftwii/bnr.hpp).
+bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, const PartitionFileSink& sink,
+                          std::uint32_t* size, std::string& error);
 // For an RVZ game that plays at the player's own risk: the warning to show
-// before it starts. Empty otherwise.
-std::string rvz_warning(const ImageGame& game);
+// before it starts. Empty otherwise. `plain_note_off` (the player chose
+// Don't show again) drops the note when it is only "RVZ is experimental";
+// an at-own-risk game's warning keeps that sentence with its reasons, and a
+// warning about the game itself is never dropped.
+std::string rvz_warning(const ImageGame& game, bool plain_note_off = false);
 // Code builds for `game_id` left on the USB drive (FAT32 or NTFS): a
 // <game ID>.gct in a top folder or its codes folder. A code build reads
 // the SD card itself while the game runs, so the menu will not start the

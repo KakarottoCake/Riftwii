@@ -669,6 +669,7 @@ bool NtfsVolume::walk_directory(std::uint64_t record_number, std::vector<DirEntr
                 d.entry.name = utf16_to_utf8(key + 0x42, units);
                 d.entry.is_directory = (le32(key + 0x38) & kFileNameDirectory) != 0;
                 d.entry.size = d.entry.is_directory ? 0 : le64(key + 0x30);
+                d.entry.modified = le64(key + 0x10);
                 d.record = ref;
                 if (d.entry.name != "." && d.entry.name != "..") {
                     if (out.size() >= kMaxDirectoryEntries) {

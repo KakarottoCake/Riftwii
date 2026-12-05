@@ -97,7 +97,7 @@ void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr);
 
 // The same on the USB drive, through the menu's
 // view of the drive (usbcatalog.hpp): listed beside its Wii games.
-void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr);
+void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, bool (*stop)() = nullptr);
 // Whether the image at `path` is an RVZ (by its name, as the scan lists it).
 bool GcImageIsRvz(const std::string& path);
 

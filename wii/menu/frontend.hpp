@@ -16,7 +16,8 @@
 
 namespace riftwii::wii {
 
-// Riivolution reads pack XMLs from both folders, on every drive it mounts.
+// The SD defaults; pack_folders(Settings(), usb_volume_roots()) supplies the
+// complete search order. Riivolution's shared config stays in kPackageDir.
 constexpr const char* kPackageDir = "sd:/riivolution";
 constexpr const char* kPackageDir2 = "sd:/apps/riivolution";
 constexpr const char* kChoicesDir = "sd:/riftwii/choices";
@@ -82,11 +83,15 @@ struct FrontendState {
     std::size_t usb_index = 0;
     std::size_t sd_index = 0;
     std::size_t channel_index = 0;
-    // Shown on the first press of Start for a game that plays at the
-    // player's own risk (an RVZ outside what was tested); the second press
+    // Shown on the first press of Start for an RVZ: the plain "experimental"
+    // note, or the at-own-risk warning (with its reasons); the second press
     // starts it.
     std::string launch_warning;
     bool warning_shown = false;
+    // launch_warning is the plain "RVZ is experimental" note, which the
+    // player may turn off (Don't show again). The menu offers the button only
+    // when it is also all the Start box holds (LaunchNote in rift_menu.cpp).
+    bool rvz_note_hideable = false;
     // Picked at Start for a code mod: without RiftWii's extras (as the
     // mod's own loader would start it).
     bool code_build_plain = false;

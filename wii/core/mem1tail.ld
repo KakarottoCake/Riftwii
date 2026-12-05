@@ -10,14 +10,15 @@
  * grows, the line stays 0x4000 bytes into Home's scan stack: the .bss and
  * the libraries end below 0x80FFC000, and one that grows into this
  * section now fails the link with an overlap here, instead of moving the
- * stack up until the line falls out of it. The stack comes first, so a
- * bigger stack still starts there; the buffers after it need nothing
- * before main either, and the music stack stays after the scan stack
- * (tools/check_mem1_line.py).
+ * stack up until the line falls out of it. The scan stack comes first, so
+ * it stays the lowest buffer however big the rest get; the music stack
+ * stays after the scan stack (tools/check_mem1_line.py), and the cover
+ * loader's and box-art reader's stacks, the USB drive's bounces and the
+ * launch's and the d2x SD reads' bounces follow, 448 KiB in all.
  *
  * They are out of .bss, so .bss ends earlier, and the heap is told to
  * start after them: __bss_end (what wii/core/stash.cpp reads) and
- * __Arena1Lo (libogc's) are the section's end, 0x8105C000, which is where
+ * __Arena1Lo (libogc's) are the section's end, 0x8106C000, which is where
  * tools/dol_stash.py puts the start-up stash; crt0 copies that to MEM2
  * before anything else runs, and its bytes become heap. */
 SECTIONS
@@ -26,7 +27,10 @@ SECTIONS
     {
         KEEP(*(.mem1scan))
         KEEP(*(.mem1music))
+        KEEP(*(.mem1covers))
+        KEEP(*(.mem1boxart))
         KEEP(*(.mem1usb))
+        KEEP(*(.mem1usbdisc))
         KEEP(*(.mem1di))
         KEEP(*(.mem1d2xsd))
     }

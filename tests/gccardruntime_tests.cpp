@@ -23,6 +23,15 @@ static std::uint32_t written_count;
 static std::uint32_t written_source;
 static int write_result;
 static bool change_during_write;
+static std::uint32_t interrupt_state = 0x8000u;
+
+std::uint32_t gc_irq_off() {
+    const std::uint32_t saved = interrupt_state;
+    interrupt_state &= ~0x8000u;
+    return saved;
+}
+
+void gc_irq_restore(std::uint32_t saved) { interrupt_state = saved; }
 
 static unsigned alarms_set;
 static std::uint32_t last_alarm_ticks;
@@ -171,6 +180,7 @@ gc_rt_cold* gc_cold(const gc_rt_context*) { return &cold_state; }
 static int32_t gc_ioctlv(gc_rt_context* context, std::uint32_t fd, std::uint32_t request,
                         std::uint32_t inputs, std::uint32_t outputs) {
     const gc_rt_cold* cold = gc_cold(context);
+    if (interrupt_state != 0 || context->storage_busy != 1) return -998;
     if (fd != context->usb_fd || request != 0x554D5304u || inputs != 3 || outputs != 0 ||
         cold->vec[0] != gc_physical(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&cold->request[0]))) ||
         cold->vec[2] != gc_physical(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&cold->request[1]))) ||
@@ -182,6 +192,7 @@ static int32_t gc_ioctlv(gc_rt_context* context, std::uint32_t fd, std::uint32_t
 }
 
 #define GC_SECTOR 512u
+#define GC_TRACE_SKIPPED (-3000)
 #include "../runtime/gc/gc_usb_write.h"
 
 static int test_maximum_card_run_lookup() {
@@ -352,6 +363,32 @@ int main() {
     write_result = -77;
     CHECK(gc_usb_write(&context, 1007, 3, card.image + 7 * 512) == -77);
     CHECK(usb_writes == 19);
+    CHECK(context.storage_busy == 0 && interrupt_state == 0x8000u);
+
+    // Each competing storage user leaves the card dirty, without touching
+    // its shared request buffers. Once it finishes, the same flush retries.
+    card.on_usb = 1;
+    write_result = 0;
+    std::uint32_t* busy_fields[] = {&context.storage_busy, &context.io_pending, &context.ipc_sending};
+    for (std::uint32_t* busy : busy_fields) {
+        card_dirty(&card, 0, 512);
+        *busy = 1;
+        const gc_rt_cold before = cold_state;
+        const unsigned writes_before = usb_writes;
+        gc_card_flush(&context, &card, 1);
+        CHECK(card.dirty_count == 1 && card.flush_error == GC_TRACE_SKIPPED);
+        CHECK(usb_writes == writes_before && std::memcmp(&before, &cold_state, sizeof(before)) == 0);
+        CHECK(*busy == 1 && interrupt_state == 0x8000u);
+        *busy = 0;
+        gc_card_flush(&context, &card, 1);
+        CHECK(card.dirty_count == 0 && usb_writes == writes_before + 1);
+        CHECK(context.storage_busy == 0 && interrupt_state == 0x8000u);
+    }
+    // A caller that already disabled interrupts must get that state back.
+    interrupt_state = 0;
+    CHECK(gc_usb_write(&context, 1007, 3, card.image + 7 * 512) == 0);
+    CHECK(context.storage_busy == 0 && interrupt_state == 0);
+    interrupt_state = 0x8000u;
     if (test_maximum_card_run_lookup() != 0) return 1;
     if (test_fragmented_card_flush() != 0) return 1;
     if (test_flush_lost_track() != 0) return 1;

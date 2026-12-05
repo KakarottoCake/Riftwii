@@ -9,14 +9,16 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 -->
 {{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
 
-* **GameCube controllers can play Wii games**: pick Controllers act as on a game's page > Options, under Other, as Classic Controller, Wii Remote + Nunchuk, Sideways Wii Remote or Pointing Wii Remote.
-* **Works on the GameCube adapter and a Wii's own ports**: port 1 as Wii Remote 1, and so on. L + R + Z + Start opens HOME, and a real Wii Remote takes over.
-* **Motion moves need a pack**: swings, punches, throws. How each game plays: <https://github.com/KakarottoCake/Riftwii/blob/main/docs/CONTROLLER_OVERRIDE_GAMES.md>
-* **Thanks to grantendo.**
+* **Settings in sections**: pick a section on the left, its options show on the right, all in plainer words.
+* **CTGP Revolution updates install from RiftWii** before the game starts, checked against CTGP-R's own signature.
+* **Play time** on each Wii game's page.
+* **Faster game lists and RVZ games** (thanks quatric), and SD games open while USB drives are still being read.
+* **GameCube**: Sonic Adventure 2 Battle plays, split memory cards work, 240p follows a PAL Wii's TV setting.
+* Also: pick your pack folder, download all 3D covers at once, and packs ask before they lose their SD card files.
 
-Please test: pick a game from the table and play, try the HOME combo, a real Wii Remote taking over, and Wii ports if you have them.
+Please test: every Settings section, a CTGP-R update, play time after playing a while, a big USB drive started twice, and an RVZ game.
 
 Sending logs (you don't need to take out your SD card): in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here.
 
-![Controllers act as](docs/screenshots/2611-361-controllers-act-as.png)
-![The choices](docs/screenshots/2611-361-controllers-choices.png)
+![Settings](docs/screenshots/2612-173-settings.png)
+![The Picture section](docs/screenshots/2612-173-settings-section.png)

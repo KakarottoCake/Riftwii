@@ -86,6 +86,22 @@ XML file decides where its folders must be. That's the same layout
 Riivolution uses, so packs you already have work as they are. (A USB
 drive works too: `usb:/riivolution`.)
 
+To keep the XML files elsewhere, open **Settings > Drives > Pack folder**,
+choose **Choose a folder**, open the folder on SD or USB, and press **Use
+this folder**. For example, `usb:/mods/riivolution`. RiftWii reads it after
+the usual `sd:/riivolution` and `sd:/apps/riivolution` folders and the USB
+drive's usual folders, so those keep working as before. **Use default
+folders** clears the extra folder.
+Packs are read again when you leave Settings.
+
+The XML still decides where the pack's files live: a relative `root` starts
+beside the XML, and an absolute `root` starts at the top of the same drive.
+Moving only the XML does not move those files. Saved choices stay in
+`sd:/riftwii/choices`, shared Riivolution settings in `sd:/riivolution/config`,
+and pack saves stay on SD. Choosing a pack folder does not move existing
+files or saves. USB packs need d2x and a FAT32 or NTFS drive with 512-byte
+sectors; RiftWii stops before launch if it cannot read the drive's files.
+
 ### Step 5: Start RiftWii
 
 1. Put the SD card (and the USB drive, if you use one) in the Wii.
@@ -427,7 +443,7 @@ only turns the automatic pictures on or off, not the picker. See
 
 Home already opens on the last game you played, unless **Home starts on**
 is set to **First page**. In **Settings > Home**, turn on
-**Start the last game right away** to start it after a five-second
+**Auto-start last game** to start it after a five-second
 countdown when RiftWii opens. It is off by default. Press any button to
 cancel, or hold B while RiftWii starts to skip it. If the game is gone,
 Home opens as usual. The disc drive is never started this way. The usual
@@ -559,9 +575,11 @@ USB drive: choose another Saves option on its page.
   a US or Japanese game goes out as *PAL 60 Hz* when you pick PAL 60 or
   PAL 50 (a 60 Hz game can't run at 50), or *The console's* on a European
   Wii, for a TV that shows no colour or the wrong colours with NTSC; 480p
-  stays NTSC. 240p keeps PAL 60's colours on a console set to PAL and,
-  for GameCube games, when you pick PAL 60 or PAL 50: an RGB SCART cable
-  shows an NTSC picture red. A European GameCube game at 60 Hz (its Game speed)
+  stays NTSC. 240p keeps PAL 60's colours on a console set to PAL, for
+  Wii and GameCube games alike (a GameCube game's own Picture lines 240p
+  too), and for a GameCube game also when you pick PAL 60 or PAL 50
+  instead: an RGB SCART cable shows an NTSC picture red or without
+  colour. A European GameCube game at 60 Hz (its Game speed)
   goes out as PAL 60, or NTSC if you pick NTSC; at 50 Hz it stays PAL.
 - **Region video fix** (off unless you turn it on) is for a US or
   Japanese game that shows no picture on a console from another region:
@@ -570,7 +588,7 @@ USB drive: choose another Saves option on its page.
   whatever the Wii's TV setting says (*Game's own* leaves it; *Default*
   follows Settings > Picture > Aspect ratio). Not every game reads the setting in a
   way that can be changed.
-- **Rumble** and **Wii Remote speaker**: turn either off for this game.
+- **Wii Remote rumble** and **Wii Remote speaker**: turn either off for this game.
 - **Region strings fix** (off unless you turn it on) is for a game from
   another region: where the game looks up the console's country names, it
   finds its own region's.
@@ -807,10 +825,12 @@ changes at once.
   need checking on those consoles.
 - **Launch music** (Keep playing, Fade out; right after Menu
   music): *Keep playing* lets the menu's music play on under the launch
-  screen's blue bar and log and fade out before the game takes over (it
-  pauses while the game's IOS is loaded, and comes back after). *Fade out*
-  fades it out when you start a game and keeps it off for the whole launch.
-  `launch_music = on|off` in `settings.txt`.
+  screen's themed progress bar and log and fade out before the game takes
+  over (it pauses while the game's IOS is loaded, and comes back after). *Fade out*
+  is the default: it fades the music out as the launch screen appears and
+  keeps it off for the whole launch. `launch_music_keep = on|off` in
+  `settings.txt` (the older `launch_music` key, which every settings file
+  had written in it, is ignored).
 - **Launch screen** (Game's box, Log; right after Launch music): while a
   game starts, *Game's box* shows its box on the launch screen's card, as
   on its page, with the progress bar under it. Press any button to see
@@ -820,7 +840,7 @@ changes at once.
   launch that fails always shows the log, and `boot.log` on the SD card
   has it either way. *Log* prints every step on the card, as before.
   `launch_log = off|on` in `settings.txt`.
-- **Banner music on game pages** (off at first): opening a game's page
+- **Game page music** (off at first): opening a game's page
   from Home's covers, shelf, carousel, 3D covers or names plays the game's
   banner music, as the Channels view's banner screen does, with the menu's
   music paused until you leave the page (a looping one keeps looping on
@@ -850,11 +870,11 @@ changes at once.
   covers): retries the covers, boxes
   and 3D covers Home is missing when you return to Home, with downloads on.
   Games GameTDB has no picture for stay without one.
-- **GameCube adapter** (experimental), and **Check USB controllers** (below).
+- **GameCube adapter** (experimental), and **Test USB controllers** (below).
 - **GameCube rumble**: *Off* stops GameCube controllers rumbling in games,
   in the adapter and in the Wii's own ports.
 - **Wii Remote rumble**: *Off* stops the Wii Remotes rumbling in every game
-  (a game's own page has **Rumble** for that game alone). In a GameCube
+  (a game's own page has **Wii Remote rumble** for that game alone). In a GameCube
   game a Wii Remote rumbles when the game rumbles the port it plays on, and
   stops when the game stops it, leaves or crashes.
 - **USB keyboard, mouse and tablet** (on at first): a USB keyboard, a USB
@@ -867,11 +887,11 @@ changes at once.
 - **Games on the SD card** (Settings > Drives > Games on the SD card):
   *Don't look* skips the
   card's Wii and GameCube images. Packs, themes and saves still work.
-- **Network Test** (Settings > Online > Network Test) checks the network
+- **Test network** (Settings > Online > Test network) checks the network
   connection.
 - **My RiiTag** shows your RiiTag (see RiiTag below).
 - **Settings > Drives > Look for games again**, **Settings > Online >
-  Check for a new version** (on GitHub; with downloads on, RiftWii also
+  Check for updates** (on GitHub; with downloads on, RiftWii also
   looks at every start and asks before it updates), and **Exit RiftWii**,
   which opens the HOME Menu (below).
 - **Settings > Help > Send a problem report**: see Reporting a problem below.
@@ -1631,7 +1651,7 @@ games that support the GameCube controller (Mario Kart Wii, Super Smash
 Bros. Brawl and others), its controllers fill the ports that have no
 controller plugged in, rumble included. Its controllers work the RiftWii
 menu too, like a GameCube controller in the Wii's own ports.
-**Check USB controllers** shows what each port reports before you
+**Test USB controllers** shows what each port reports before you
 start a game.
 
 **Check each cIOS** on that page restarts RiftWii and asks IOS 58 and
@@ -1687,7 +1707,7 @@ also reaches the adapter's controllers.
 
 Turn on **Settings > Controllers > USB input devices** (on by default).
 A USB pad can control the menu, GameCube games, and Wii games that support
-GameCube controllers. Open **Settings > Controllers > Check USB controllers**
+GameCube controllers. Open **Settings > Controllers > Test USB controllers**
 to see its buttons and sticks. The separate GameCube
 adapter setting still controls the WUP-028 adapter.
 

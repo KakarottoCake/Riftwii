@@ -41,6 +41,13 @@ bool WriteWholeFile(const std::string& path, const void* data, std::size_t size)
 // by an earlier cut-off save stays until this save has succeeded.
 bool ReplaceWholeFile(const std::string& path, const void* data, std::size_t size);
 
+// ReplaceWholeFile, told whether the caller's contents came from `path.bak`
+// (`path` unreadable or unusable). ReplaceWholeFile would remove that
+// readable .bak before moving the main file aside, so a failed rename could
+// leave no readable copy. With `from_backup` the main file goes to
+// `path.bad` instead, and the .bak stays until the new file is in place.
+bool ReplaceKeepingReadableBackup(const std::string& path, const void* data, std::size_t size, bool from_backup);
+
 // ReadTextFile of `path`, or of `path.bak` when `path` is missing (a save
 // cut off between ReplaceWholeFile's two renames).
 bool ReadReplacedFile(const std::string& path, std::string& out, std::size_t cap = kTextFileCap);

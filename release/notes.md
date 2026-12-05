@@ -33,53 +33,67 @@ release, then delete the line below: the workflow refuses notes that still
 have it, or that haven't changed since the last release's tag.
 
 -->
-**RiftWii {{VERSION}}.** GameCube controllers can now play Wii games that want a Wii controller. Every RiftWii offers this update by itself (Settings > Check for a new version).
+**RiftWii {{VERSION}}.** Settings is laid out in sections, CTGP Revolution's updates install from RiftWii, game pages show play time, and game lists and RVZ games load faster. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
 
-![A game's Options: the new Controllers act as row]({{SCREENSHOTS}}2611-361-controllers-act-as.png)
+![Settings: sections on the left, their options on the right]({{SCREENSHOTS}}2612-173-settings.png)
 
-![The choices: Classic Controller, Wii Remote + Nunchuk, Sideways Wii Remote, Pointing Wii Remote]({{SCREENSHOTS}}2611-361-controllers-choices.png)
+![The Picture section]({{SCREENSHOTS}}2612-173-settings-section.png)
 
 ## What changed
 
-### GameCube controllers in Wii games
-- **Turn it on with Controllers act as on a game's page > Options, under Other.** The choice is kept for each game.
-- **Four choices: Classic Controller, Wii Remote + Nunchuk, Sideways Wii Remote, Pointing Wii Remote.** Pick the one the game itself is played with, as listed on the box or on the game's About tile.
-- **Default changes nothing.** If a pack you turned on asks for one of the choices, Default follows it and the row says so, for example Default (Classic). A choice you make always wins over what a pack asks for.
-- **Works on the GameCube controller adapter and on a Wii's own GameCube ports.** Port 1 plays as Wii Remote 1, port 2 as Wii Remote 2, and so on.
-- **Hold L + R + Z + Start for two seconds to open the game's HOME Menu.** Where the game has none, the same hold goes back to RiftWii instead.
-- **A real Wii Remote that's turned on takes over its player.** The GameCube controller gets the player back when the Wii Remote is turned off.
-- **Swings, punches, throws and other motion-heavy moves need a controls pack.** The shake button gives a short, steady shake, which covers most shake-to-do moves but not gestures that each game reads in its own way.
-- **What each button does, and how each game plays.** The buttons for each choice are in the [controller guide](https://github.com/KakarottoCake/Riftwii/blob/main/docs/CONTROLLER_OVERRIDE.md), and how each game plays is in the [games table](https://github.com/KakarottoCake/Riftwii/blob/main/docs/CONTROLLER_OVERRIDE_GAMES.md). Most games were checked in Dolphin and some on a Wii U in Wii mode with the GameCube adapter. It hasn't been tried on a Wii's own GameCube ports yet.
-- **Thanks to grantendo.**
+### Settings
+- **Sections on the left, options on the right.** Pick Picture, Games, Controllers, Home, Menu, Online, Drives or Help, and only that section's options show. Search (the 1 button) still finds any setting.
+- **Plainer words everywhere.** About 210 hints, buttons and labels in Settings and on game pages were rewritten in short, everyday words, in all six translations.
+- **Rows are simpler.** Switches no longer have On or Off written beside them, and leaving Settings asks once whether to restart when a change needs it.
+- **Pick your own folder for Riivolution mod packs:** Settings > Drives > Pack folder.
+- **Download all 3D covers at once:** Settings > Online > Download all 3D covers.
+
+### Games
+- **CTGP Revolution updates install from RiftWii.** When CTGP-R has an update, RiftWii asks, downloads it and installs it before the game starts, checking every file against CTGP-R's own signature and file list. If the power goes out during the install, it is undone at the next start. Before, the update never finished installing under RiftWii.
+- **Play time.** A Wii game's page shows how long you've played it, read from the Wii's own play record.
+- **Faster game lists.** RiftWii remembers what it found on your drives, so Home lists a large USB drive much faster after the first time.
+- **Faster RVZ games.** RVZ games read their data in bigger pieces, so they load faster. The RVZ note before a game starts has Don't show again.
+- **Open an SD card game while USB drives are still being read**, and WiiWare on the SD card is remembered between starts.
+- **Packs ask before they lose their SD card files.** A pack with its own code (Pulsar packs, for example) now says before the game starts when it won't be able to read or save its settings, ghosts or leaderboards on the SD card. Packs that only change the game's memory (60 fps, widescreen) no longer get that question at all.
+
+### GameCube
+- **Sonic Adventure 2 Battle (USA)** gets past its title screen and plays its levels.
+- **Memory cards split into many pieces** on the SD card or USB drive work now, as Bring your Nintendont saves can leave them.
+- **A memory card that couldn't be connected** is named on Home, Play asks first, and the game's Saves pages say so.
+- **240p on a Wii set to PAL**: US and Japanese GameCube games in 240p now follow the Wii's TV setting (PAL 60) instead of always sending NTSC, which RGB SCART cables showed red or without colour.
+
+### Menu
+- **The opening sound plays when RiftWii opens**, Play only clicks, and the loading screen follows your theme.
+- **Start answers question boxes** like A does.
+- **Widescreen screenshots** are saved in the shape shown on the TV.
+- **3D covers no longer stay flat** after a failed load or a slow download.
+- **Smoother page turns on Home** and a smoother RiftWii channel start screen.
+- **Problem reports go to dpaste.com first**, since paste.rs refuses every upload.
+- **Emulator covers and banners** still download when libretro's thumbnail server is down.
+
+Thanks to quatric for the faster game lists and RVZ games.
 
 ## What to test
 
-1. **Pick a choice for a game from the table and play.** Use the choice the game itself is played with, with a GameCube controller and no Wii Remote.
-2. **Hold L + R + Z + Start for two seconds.** Check it opens the game's HOME Menu, or goes back to RiftWii where it has none.
-3. **Turn on a real Wii Remote for the same player, then turn it off.** Check it takes over, and the GameCube controller gets the player back.
-4. **If you have a Wii with GameCube ports, play on them.** Most checks so far were in Dolphin or on a Wii U with the adapter.
-5. **Anything that doesn't work: send a problem report.** Say the game, the choice picked, and what happened.
+1. **Settings: go through each section.** Check every option is where you'd expect it, and that the words are clear in your language.
+2. **CTGP Revolution with an update waiting.** Let RiftWii install it, then check CTGP-R starts and shows the new version.
+3. **Play a Wii game for a while, then look at its page.** Check the play time is shown and about right.
+4. **A big USB drive: start RiftWii twice.** The second time, Home should list the games much faster.
+5. **An RVZ game.** Check it loads at least as fast as before and plays normally.
+6. **A GameCube game in 240p on a Wii set to PAL**, if you use RGB SCART.
+7. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
 
 ## Known issues
 
-- **No crash log for a game while a Controllers act as choice is picked.** Set it back to Default to get one, as the guide says.
-- **Super Monkey Ball: Banana Blitz and WarioWare: Smooth Moves don't work with it yet.**
-- **Ghostbusters: The Video Game and 007: Quantum of Solace don't get it.** RiftWii keeps its controller code out of these games for now.
-- **Excite Truck freezes if L + R + Z + Start is held mid-race.** Hold it at the title screen instead, or quit the race from the game's pause menu first.
-- **The Zelda OoT / Master Quest disc**: picking a game went black in one Dolphin setup on 2611-270 and the build before it. It worked when the fix was made. A problem report from a real Wii helps.
-- **Get more mods, Get a save and Miis** were tried in Dolphin only.
-- **The way back from a WAD game or a game with emulated-NAND saves** hasn't been tried on a real Wii or vWii yet.
-- **The Rift Store** hasn't been tried on a real Wii yet: its downloads, a full SD card, and Stop while files are being put in place.
-- **WiiWare and Virtual Console from another region** don't get the language fallback yet.
-- **The GameCube crash screen doesn't go back to RiftWii** on A or HOME for some players; the console has to be turned off. It does in Dolphin. A photo of the screen helps.
-- **SpongeBob SquarePants: The Movie (PAL)** crashes at random for one tester, and **Cars 2** doesn't start for another. Both are being looked into; a problem report helps.
-- **GameCube games on PAL 60**, and **GameCube 16:9** since its fix, haven't been tried on a real Wii.
-- **Copying saves or Miis into the Wii's own memory** (Manage emulated NAND) hasn't been tried on a real Wii yet.
+- **The CTGP-R update install** has only been tried in Dolphin: a real Wii, a power cut during the install and a full SD card haven't been tried yet.
+- **240p for GameCube games on a Wii set to PAL** hasn't been tried on a real Wii; Dolphin can't act as one.
+- **No crash log for a game while a Controllers act as choice is picked.** Set it back to Default to get one.
+- **Super Monkey Ball: Banana Blitz and WarioWare: Smooth Moves** don't work with Controllers act as yet.
+- **The Zelda OoT / Master Quest disc**: picking a game went black in one Dolphin setup. A problem report from a real Wii helps.
+- **The GameCube crash screen doesn't go back to RiftWii** on A or HOME for some players; the console has to be turned off. A photo of the screen helps.
+- **SpongeBob SquarePants: The Movie (PAL)** crashes at random for one tester, and **Cars 2** doesn't start for another. A problem report helps.
 - **CTGP-R online:** a whole race and a Time Trial upload haven't been tried from RiftWii yet.
 - **Super Smash Bros. Brawl's Reset** still loses the GameCube adapter on an SD card over 2 GB.
 - **Phantasy Star Online Episode I & II Plus** doesn't start yet without patches.
-- **Everything or Nothing's THX and MGM logo movies** show in the wrong colors.
-- **The DualShock 3 over USB** hasn't been confirmed to work yet.
 - **The Wii U GamePad** works in the menu only when RiftWii runs as a Wii VC inject, and never in games.
-- **xdelta patches that really compress a part** are still refused.
 - **Japanese and Korean players** can search Settings only by the English words each setting carries: the search keyboard has a to z.

@@ -104,8 +104,8 @@ bool safe_entry(const std::string& name) {
 // `listed` holds the paths found so far (path_fold_case): a WAD two of a
 // drive's folders reach is added once, before it counts toward kMaxWads.
 void scan_folder(const std::string& folder, bool nested, std::vector<std::string>& files, std::size_t& visited,
-                 std::set<std::string>& listed) {
-    if (files.size() >= kMaxWads || visited >= kMaxEntries) return;
+                 std::set<std::string>& listed, bool (*stop)()) {
+    if ((stop && stop()) || files.size() >= kMaxWads || visited >= kMaxEntries) return;
     std::vector<VolumeEntry> entries;
     if (is_usb_path(folder)) {
         if (!list_usb_folder(folder, entries)) return;
@@ -127,12 +127,13 @@ void scan_folder(const std::string& folder, bool nested, std::vector<std::string
         closedir(directory);
     }
     for (const VolumeEntry& entry : entries) {
+        if (stop && stop()) return;
         if (files.size() >= kMaxWads) break;
         if (is_usb_path(folder) && ++visited > kMaxEntries) break;
         if (!safe_entry(entry.name)) continue;
         const std::string path = folder + "/" + entry.name;
         if (entry.is_directory) {
-            if (!nested) scan_folder(path, true, files, visited, listed);
+            if (!nested) scan_folder(path, true, files, visited, listed, stop);
         } else if (entry.name.size() > 4 && strcasecmp(entry.name.c_str() + entry.name.size() - 4, ".wad") == 0) {
             if (!listed.insert(path_fold_case(path)).second) continue;
             if (!try_push_back(files, path)) break;
@@ -200,16 +201,18 @@ namespace {
 // Every WAD folder of one drive ("sd", "usb", "usb2"): wiiware and the
 // player's game folders (wad_folders_on). A WAD two folders reach, such as
 // a game folder inside wiiware, is listed once.
-void scan_drive_folders(const std::string& device, std::vector<std::string>& files, std::size_t& visited) {
+void scan_drive_folders(const std::string& device, std::vector<std::string>& files, std::size_t& visited,
+                        bool (*stop)()) {
     std::set<std::string> listed;
     for (const std::string& folder : wad_folders_on(Settings(), device)) {
-        scan_folder(device + ":" + folder, false, files, visited, listed);
+        if (stop && stop()) return;
+        scan_folder(device + ":" + folder, false, files, visited, listed, stop);
     }
 }
 
 }  // namespace
 
-unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out) {
+unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)()) {
     unsigned unreadable = 0;
     std::vector<std::string> files;
     std::size_t visited = 0;
@@ -218,11 +221,13 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out) {
             // "usb2:/" is the drive "usb2", as game_folders names it.
             const std::size_t colon = root.find(':');
             if (colon != std::string::npos) root.erase(colon);
-            scan_drive_folders(root, files, visited);
+            if (stop && stop()) return 0;
+            scan_drive_folders(root, files, visited, stop);
         }
     } else {
-        scan_drive_folders("sd", files, visited);
+        scan_drive_folders("sd", files, visited, stop);
     }
+    if (stop && stop()) return 0;
     if (!usb) std::sort(files.begin(), files.end());
     const SharedNandLookup nand = look_up_channel_nand();
     const std::string folder = wad_nand_folder(nand);
@@ -233,6 +238,7 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out) {
     mkdir(kCache, 0777);
     std::vector<NandChannel> found;
     for (const std::string& path : files) {
+        if (stop && stop()) return unreadable;
         std::string error;
         const auto source = open_wad_source(path, error);
         WadMetadata metadata;
