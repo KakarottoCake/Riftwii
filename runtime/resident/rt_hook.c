@@ -3052,7 +3052,7 @@ static int rt_dlc_views(struct rtdlc_state* d, const struct rtfs_iovec* v, uint3
     t = rt_dlc_title_of(d, rt_dlc_id(title));
     if (t == 0) return 0;
     rt_zero_bytes(out, RTDLC_VIEW_BYTES);
-    rt_dlc_wr64(out + 0x1Cu, ((uint64_t)RTDLC_TITLE_TYPE << 32) | (uint64_t)t->title);
+    rt_dlc_wr64(out + RTDLC_VIEW_TITLE_AT, ((uint64_t)RTDLC_TITLE_TYPE << 32) | (uint64_t)t->title);
     *result = 0;
     return 1;
 }

@@ -4937,14 +4937,22 @@ static void TestDlcEsCard() {
     // 0x12 and 0x13: one view, the title's own.
     es(0x12u, {title}, 4);
     EXPECT_EQ(be32(0), 1u);
+    // The view is laid out as libogc's tikview: the title ID at 0x10,
+    // after the view, the ticket's ID and the device type, and the access
+    // mask (0x18) and the masks after it are left zero.
     es(0x13u, {title, {0x00, 0x00, 0x00, 0x01}}, 0xD8u);
-    EXPECT_EQ(be32(0x1C), 0x00010005u);
-    EXPECT_EQ(be32(0x20), 0x735A4A45u);
+    EXPECT_EQ(be32(0x10), 0x00010005u);
+    EXPECT_EQ(be32(0x14), 0x735A4A45u);
+    EXPECT_EQ(be16(0x18), 0u);
+    EXPECT_EQ(be32(0x1C), 0u);
     // 0x34 and 0x35: the TMD, whose content records describe the card.
     es(0x34u, {title}, 4);
     EXPECT_EQ(be32(0), 0x22Cu);
     es(0x35u, {title, {0x00, 0x00, 0x02, 0x2C}}, 0x22Cu);
-    EXPECT_EQ(be32(0x0), 0x00010000u);
+    // RSA-2048 signed (0x00010001), so the title ID sits at 0x18C, the
+    // number of contents at 0x1DE and the records at 0x1E4, as libogc's
+    // tmd places them.
+    EXPECT_EQ(be32(0x0), 0x00010001u);
     EXPECT_EQ(be32(0x18C), 0x00010005u);
     EXPECT_EQ(be32(0x190), 0x735A4A45u);
     EXPECT_EQ(be16(0x1DE), 2u);

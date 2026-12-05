@@ -488,13 +488,21 @@ struct rt_fs_state;
 #define RTDLC_MAX_ES_FDS 4u   /* /dev/es descriptors remembered at once */
 #define RTDLC_HANDLE_BASE 0x50000000u   /* above any IOS and the file engine's */
 #define RTDLC_TITLE_TYPE 0x00010005u
-#define RTDLC_TMD_SIG_TYPE 0x00010000u    /* RSA-2048, as a disc title's */
+#define RTDLC_TMD_SIG_TYPE 0x00010001u    /* RSA-2048; 0x10000 says RSA-4096 */
+/* A signed TMD is RSA-2048 signed (0x140 bytes: 4 for the signature's
+ * type, 256 for the signature and 60 of padding), so its fields sit at
+ * 0x18C (title ID), 0x1DE (how many contents it has) and 0x1E4 (the
+ * content records), where libogc's tmd places them. */
 #define RTDLC_TMD_HEADER_BYTES 0x1E4u
 #define RTDLC_TMD_CONTENT_BYTES 36u
 #define RTDLC_TMD_TITLE_AT 0x18Cu
 #define RTDLC_TMD_COUNT_AT 0x1DEu
 #define RTDLC_TMD_CONTENTS_AT 0x1E4u
 #define RTDLC_VIEW_BYTES 0xD8u            /* a ticket view */
+/* Where the title ID of a ticket view starts, as libogc's tikview lays
+ * it out: the view at 0, the ticket's ID at 4 and the device type at
+ * 0xC come first. */
+#define RTDLC_VIEW_TITLE_AT 0x10u
 #define RTDLC_CONTENT_TYPE 0x4001u        /* what Rock Band 3's contents are */
 
 /* One <index>.bin of a title on the card (loader-filled). */
