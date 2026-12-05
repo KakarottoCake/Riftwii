@@ -252,6 +252,15 @@ int rtslot_quiet_due(struct rtslot* s, uint32_t now, uint32_t ticks_per_ms);
 #define RTSLOT_REPORT_NUNCHUK 50u
 #define RTSLOT_REPORT_CLASSIC 54u
 
+/* The report size WPADRead copies for data `format`, 0 for a later
+ * device's (past RTSLOT_FORMAT_KNOWN_LAST). */
+static inline uint32_t rtslot_report_bytes(uint32_t format) {
+    return format < RTSLOT_FORMAT_NUNCHUK  ? RTSLOT_REPORT_CORE
+           : format < RTSLOT_FORMAT_CLASSIC ? RTSLOT_REPORT_NUNCHUK
+           : format <= RTSLOT_FORMAT_KNOWN_LAST ? RTSLOT_REPORT_CLASSIC
+                                                : 0;
+}
+
 /* WPAD's answer when no Wii Remote is on the slot. */
 #define RTSLOT_WPAD_NO_CONTROLLER (-1)
 /* What a slot reports in when that isn't known: taken as possibly a
