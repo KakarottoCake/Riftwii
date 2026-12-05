@@ -3594,11 +3594,8 @@ msgstr "Capas de jogos de emulador"
 msgid "SteamGridDB covers"
 msgstr "Capas do SteamGridDB"
 
-msgid "On (key found)"
-msgstr "Ligado (chave encontrada)"
-
-msgid "Off (key found)"
-msgstr "Desligado (chave encontrada)"
+msgid "Key found"
+msgstr "Chave encontrada"
 
 msgid "No API key"
 msgstr "Sem chave de API"

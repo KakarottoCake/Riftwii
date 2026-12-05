@@ -7055,16 +7055,11 @@ T.update({
         "SteamGridDBのカバー",
         "Capas do SteamGridDB",
         "Copertine SteamGridDB"),
-    "On (key found)": (
-        "Sí (clave encontrada)",
-        "オン（キーあり）",
-        "Ligado (chave encontrada)",
-        "Sì (chiave trovata)"),
-    "Off (key found)": (
-        "No (clave encontrada)",
-        "オフ（キーあり）",
-        "Desligado (chave encontrada)",
-        "No (chiave trovata)"),
+    "Key found": (
+        "Clave encontrada",
+        "キーあり",
+        "Chave encontrada",
+        "Chiave trovata"),
     "No API key": (
         "Sin clave API",
         "APIキーなし",
@@ -7079,16 +7074,14 @@ T.update({
 KO.update({
     "Covers for emulator games": "에뮬레이터 게임 표지",
     "SteamGridDB covers": "SteamGridDB 표지",
-    "On (key found)": "켜기 (키 있음)",
-    "Off (key found)": "끄기 (키 있음)",
+    "Key found": "키 있음",
     "No API key": "API 키 없음",
     "Getting covers: {1} left": "표지 받는 중: {1}개 남음",
 })
 FR.update({
     "Covers for emulator games": "Jaquettes des jeux émulés",
     "SteamGridDB covers": "Jaquettes SteamGridDB",
-    "On (key found)": "Oui (clé trouvée)",
-    "Off (key found)": "Non (clé trouvée)",
+    "Key found": "Clé trouvée",
     "No API key": "Aucune clé API",
     "Getting covers: {1} left": "Téléchargement des jaquettes : {1} restantes",
 })

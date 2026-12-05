@@ -3594,11 +3594,8 @@ msgstr "Copertine dei giochi emulati"
 msgid "SteamGridDB covers"
 msgstr "Copertine SteamGridDB"
 
-msgid "On (key found)"
-msgstr "Sì (chiave trovata)"
-
-msgid "Off (key found)"
-msgstr "No (chiave trovata)"
+msgid "Key found"
+msgstr "Chiave trovata"
 
 msgid "No API key"
 msgstr "Nessuna chiave API"

@@ -3594,11 +3594,8 @@ msgstr "에뮬레이터 게임 표지"
 msgid "SteamGridDB covers"
 msgstr "SteamGridDB 표지"
 
-msgid "On (key found)"
-msgstr "켜기 (키 있음)"
-
-msgid "Off (key found)"
-msgstr "끄기 (키 있음)"
+msgid "Key found"
+msgstr "키 있음"
 
 msgid "No API key"
 msgstr "API 키 없음"
