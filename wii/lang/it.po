@@ -5301,8 +5301,8 @@ msgstr "Cambia la velocità di lettura e i comandi di questo gioco."
 msgid "Change the picture, language and other options for this game only."
 msgstr "Cambia immagine, lingua e altre opzioni solo per questo gioco."
 
-msgid "Press A to see the box up close and Down to see the back."
-msgstr "Premi A per vedere la confezione da vicino e Giù per vedere il retro."
+msgid "Press A to see the box up close."
+msgstr "Premi A per vedere la confezione da vicino."
 
 msgid "Press A to spin the disc."
 msgstr "Premi A per far girare il disco."
