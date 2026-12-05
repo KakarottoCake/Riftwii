@@ -46,6 +46,17 @@
 #define GC_SD_RESPONSE_R1 1u
 #define GC_SECTOR 512u
 #define GC_SD_RESPONSE_BYTES 16u
+#define GC_TRACE_SKIPPED (-3000)
+
+// Storage requests are synchronous here; model the interrupt state the
+// USB write guard saves and restores without adding IOS log events.
+static std::uint32_t interrupt_state = 0x8000u;
+std::uint32_t gc_irq_off() {
+    const std::uint32_t saved = interrupt_state;
+    interrupt_state &= ~0x8000u;
+    return saved;
+}
+void gc_irq_restore(std::uint32_t saved) { interrupt_state = saved; }
 
 namespace {
 

@@ -107,6 +107,15 @@ extern "C" {
  * are read straight there, up to this many per request (64 KiB): no copy
  * out of the bounce buffer, and a quarter of the requests. */
 #define RT_DIRECT_SECTORS 128u
+/* A pack on the USB drive: d2x's USB driver writes only into MEM2 (these
+ * physical addresses) and takes at most 64 sectors (32 KiB) a request, as
+ * the menu reads it (wii/storage/umsdev.cpp); a direct read elsewhere goes
+ * through the bounce buffer. The game's MEM2 ends where IOS's starts
+ * (0x133E0000 physical, docs/ARCHITECTURE.md "Memory"): d2x's own plugins
+ * and IPC buffer live above it, so the drive never writes there directly. */
+#define RT_USB_DIRECT_SECTORS 64u
+#define RT_MEM2_PHYSICAL_START 0x10000000u
+#define RT_MEM2_GAME_PHYSICAL_END 0x133E0000u
 #define RT_READ_RETRIES 3u        /* a failed SD or disc request is issued again this often */
 
 /* rt_pending.phase */
@@ -575,7 +584,8 @@ static inline uint32_t rt_fs_state_bytes(uint32_t savegame, uint32_t clone) {
 #define RT_RVZ_ENTRIES_PER_SECTOR 64u
 #define RT_RVZ_MAX_EXTENTS 1024u           /* pieces of the RVZ file on the card */
 #define RT_RVZ_TABLE_EXTENTS 32u           /* pieces of the file holding the group table */
-#define RT_RVZ_REQUEST_SECTORS 64u         /* one SD request moves at most 32 KiB */
+#define RT_RVZ_REQUEST_SECTORS 128u        /* one card request moves at most 64 KiB */
+#define RT_RVZ_USB_REQUEST_SECTORS 64u     /* d2x's USB driver takes at most 32 KiB per read */
 #define RT_RVZ_NO_GROUP 0xFFFFFFFFu
 
 /* One piece of a file on the card: `count` sectors of the file from

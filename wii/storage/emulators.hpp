@@ -26,7 +26,7 @@ struct EmulatorCatalog {
 
 // Called by the drive scan once both volumes have been mounted. The menu
 // receives a finished snapshot, never a list being changed on that thread.
-void ScanEmulators(EmulatorCatalog& out);
+void ScanEmulators(EmulatorCatalog& out, bool (*stop)() = nullptr);
 void ForgetSdEmulators(EmulatorCatalog& catalog);
 EmulatorValues LoadEmulatorValues(const EmulatorAddon& addon, const std::string& game = "");
 bool SaveEmulatorValues(const EmulatorAddon& addon, const std::string& game, const EmulatorValues& values);

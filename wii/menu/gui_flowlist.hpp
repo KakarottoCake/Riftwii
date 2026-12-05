@@ -24,7 +24,7 @@ struct FlowRow {
     enum class Kind { Header, Option, Toggle, Action, Info };
     Kind kind = Kind::Info;
     std::string label;
-    std::string value;     // the control's text (Toggle: "On"/"Off" beside the switch)
+    std::string value;     // the control's text (a Toggle's "On"/"Off" is not drawn: the switch shows it)
     std::string detail;    // a second line under the label (a backup's "2 saves · 4 blocks"), in a list made taller with SetRowHeight; empty for none
     bool on = false;       // accent colour; a Toggle's state
     bool dim = false;      // greyed and fixed (broken pack, notes, unavailable)
@@ -40,9 +40,6 @@ struct FlowRow {
     // there when it is not null. A save with no icon keeps its place blank.
     bool icon_column = false;
     const unsigned char* icon = nullptr;
-    // Settings (SetNotesUnder): when a change takes effect ("Next game"),
-    // at the right of the row's second line; empty when it is at once.
-    std::string tag;
     // An Action that does something rather than open or show a setting
     // (Test, Rescan): on cards its value is drawn as a button of its own.
     bool button = false;
@@ -76,9 +73,8 @@ public:
         leftPressed = false;
         return l;
     }
-    // A narrow list (Settings at 4:3): each row's name above its value,
-    // the option's two small arrows at its right end, no second line. Set
-    // with SetRowHeight, before it shows.
+    // A narrow list (Settings at 4:3): names above their values, with two
+    // small option arrows at the row's right end. Set with SetRowHeight.
     void SetCompact(bool on) { compact = on; }
     void Refresh();                                  // after the rows changed
     void Select(int index);
@@ -88,10 +84,6 @@ public:
     // Taller rows for a list whose rows have a second line (FlowRow::detail);
     // kRowHeight by default. Set before the list is shown.
     void SetRowHeight(int h) { rowH = h; }
-    // Settings' rows: the label and its control share the row's top line
-    // and the detail (a short explanation) runs the full width under both,
-    // so a translation has room. Set with SetRowHeight, before it shows.
-    void SetNotesUnder(bool on) { notesUnder = on; }
     // Scrolled to the bottom (a list that fits is always there).
     bool AtEnd() const { return scroll >= static_cast<float>(MaxScroll()) - 1.0f; }
     // The row acted on (A, or stepped forward), or stepped back (-, the
@@ -112,7 +104,7 @@ private:
     int MaxScroll() const;
     void ScrollTo(float y);
     int RowAt(int x, int y) const;
-    Part PartAt(int row, int x, int y) const;
+    Part PartAt(int row, int x) const;
     bool Actionable(int row) const;
     bool OnTrack(int x, int y) const;
     // -1 on the up arrow, 1 on the down arrow (while shown), else 0.
@@ -136,9 +128,8 @@ private:
     Part hoverPart = Part::None;
     int clicked = -1, clickedBack = -1;
     bool clickStepped = false;
-    bool notesUnder = false;
     bool compact = false;
-    bool stackedButton[kMaxVisible + 1] = {};  // compact: the button is under a long name
+    bool stackedButton[kMaxVisible + 1] = {};
     bool sideKeys = false, leftPressed = false;
     // A held on the list: which Wii Remote, where it started, what it was on.
     int grabChan = -1, grabY = 0, grabRow = -1;
@@ -162,9 +153,6 @@ private:
     GuiText* label[kMaxVisible + 1];
     GuiText* value[kMaxVisible + 1];
     GuiText* detail[kMaxVisible + 1];
-    GuiText* tag[kMaxVisible + 1];
-    // The top line a row's label and control share (SetNotesUnder).
-    int LineHeight(const FlowRow& r) const { return notesUnder && !r.detail.empty() ? 34 : rowH; }  // a stepper's arrows tall
     GuiSound* soundOver;
     GuiSound* soundClick;
 };

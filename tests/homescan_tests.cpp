@@ -31,6 +31,9 @@ int pack_catalogs_given_earlier = 0;
 bool earlier_catalog_was_the_cards = true;
 bool fail_worker = false;
 bool worker_finished = false;
+bool play_during_usb_scan = false;
+int wads_listed = 0;
+int emulators_listed = 0;
 void* (*worker_entry)(void*) = nullptr;
 void* worker_argument = nullptr;
 
@@ -106,9 +109,18 @@ bool scan_sd_games(ImageCatalog& out, std::string&) {
     return true;
 }
 
-bool scan_usb_games(UsbCatalog& out, std::string&) {
+bool scan_usb_games(UsbCatalog& out, std::string&, bool (*defer_listing)()) {
     EXPECT(!DriveScanDone());
     ++usb_reads;
+    EXPECT(defer_listing && !defer_listing());
+    if (play_during_usb_scan) {
+        DriveScanPart card;
+        EXPECT(TakeSdScan(card));
+        EXPECT(card.catalog.status == "new SD result");
+        EXPECT(!TakeUsbScan(card));
+        PrioritizeDriveScanForPlay();
+        EXPECT(defer_listing());
+    }
     out.status = "new USB result";
     return true;
 }
@@ -132,8 +144,17 @@ PackageCatalog ReadPackageCatalog(PackIndex*, const PackageCatalog* earlier) {
     }
     return catalog;
 }
-void ScanEmulators(EmulatorCatalog&) {}
-unsigned list_wad_channels(bool, std::vector<NandChannel>&) { return 0; }
+void ScanEmulators(EmulatorCatalog&, bool (*stop)()) {
+    EXPECT(stop && !stop());
+    ++emulators_listed;
+}
+unsigned list_wad_channels(bool usb, std::vector<NandChannel>&, bool (*stop)()) {
+    if (usb) {
+        EXPECT(stop && !stop());
+        ++wads_listed;
+    }
+    return 0;
+}
 std::string wad_nand_folder(const SharedNandLookup&) { return "sd:/nands/01"; }
 
 std::string RefreshNetworkPacks(const std::function<void(const char*)>&) {
@@ -242,5 +263,30 @@ int main() {
     EXPECT(pack_catalogs_given_earlier == 4);
     EXPECT(earlier_catalog_was_the_cards);
     EXPECT(probe_entries_into_probe == 4);
+
+    // Play skips the library work, not USB mounting or pack discovery.
+    fail_worker = false;
+    play_during_usb_scan = true;
+    RequestDriveScan();
+    StartDriveScan();
+    WaitDriveScan();
+    EXPECT(DriveScanDone());
+    EXPECT(TakeUsbScan(part));
+    EXPECT(part.library_deferred);
+    EXPECT(part.catalog.games.empty());
+    EXPECT(part.package_catalog.ready);
+    EXPECT(part.package_catalog.files.size() == 2);
+    EXPECT(wads_listed == 4);
+    EXPECT(emulators_listed == 4);
+
+    // A return to Home can ask for the normal, complete library again.
+    play_during_usb_scan = false;
+    RequestDriveScan();
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part));
+    EXPECT(TakeUsbScan(part));
+    EXPECT(!part.library_deferred);
+    EXPECT(wads_listed == 5);
+    EXPECT(emulators_listed == 5);
     return failures == 0 ? 0 : 1;
 }

@@ -46,7 +46,7 @@ BLOB    := $(OUT)/riftwii_rt.bin
 
 # -Os: the runtime lives in the game's own memory, and some mods leave it
 # almost none (Project+). It is a third smaller than -O2 and no slower
-# where it matters: its copies are byte loops either way, and IOS does the
+# where it matters: its copies are short loops (words where aligned) either way, and IOS does the
 # reading. libgcc supplies -Os's register save and restore routines.
 CFLAGS  := -Os -mcpu=750 -meabi -msoft-float -msdata=none \
            -ffreestanding -nostdlib -fno-builtin -fno-jump-tables \

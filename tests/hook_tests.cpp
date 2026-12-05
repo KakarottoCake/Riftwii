@@ -3053,6 +3053,22 @@ riftwii::PayloadPieces Pieces(std::vector<riftwii::MemReplacement> mem, std::vec
 std::uint8_t g_card[128 * 512];
 std::vector<std::uint32_t> g_sd_sectors_requested;  // (sector, count) pairs
 
+// Inspect a request to a made-up console address without dereferencing it.
+static std::uint32_t g_usb_target;
+static std::uint32_t g_usb_sectors;
+std::int32_t InspectUsbChunk(std::uint32_t fd, std::uint32_t ioctl, std::uint32_t in_count, std::uint32_t out_count,
+                            rt_ioctlv* vec, std::uint32_t callback, rt_pending*) {
+    EXPECT_EQ(fd, 11u);
+    EXPECT_EQ(ioctl, static_cast<std::uint32_t>(RT_UMS_READ_SECTORS));
+    EXPECT_EQ(in_count, 2u);
+    EXPECT_EQ(out_count, 1u);
+    EXPECT_EQ(callback, 0x935D0100u);
+    g_usb_target = vec[2].data;
+    g_usb_sectors = *reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(vec[1].data));
+    EXPECT_EQ(vec[2].len, g_usb_sectors * 512u);
+    return 0;
+}
+
 std::int32_t FakeIoctlvAsync(std::uint32_t fd, std::uint32_t ioctl, std::uint32_t in_count, std::uint32_t out_count,
                              rt_ioctlv* vec, std::uint32_t callback, rt_pending* record) {
     EXPECT_EQ(fd, ioctl == RT_UMS_READ_SECTORS ? 11u : 9u);  // the USB drive's fd, else the card's
@@ -3372,6 +3388,54 @@ static void TestSdChain(std::uint8_t* low_table, std::uint8_t* low_out) {
         for (int k = 0; k < 32; ++k) EXPECT_EQ(big_out[40000 + k], 0xEE);  // nothing written past the read
         EXPECT_EQ(cb, 0x80005000u);
     }
+
+    // USB can only DMA into MEM2, in at most 64 sectors. Inspect just the
+    // first chunk: these console addresses have no backing memory here.
+    EXPECT_TRUE(riftwii::place_on_fragments(big, 0, 40000, sdb.runs, error, RT_KIND_USB));
+    EXPECT_TRUE(riftwii::build_payload(Pieces({}, {sdb}, {}), table_address, 0, 9, payload, error));
+    std::memcpy(low_table, payload.data(), payload.size());
+    ctx.usb_fd = 11;
+    rt_host_ioctlv_async = InspectUsbChunk;
+    struct UsbTarget {
+        std::uint32_t address;
+        bool direct;
+        std::uint32_t direct_sectors;  // when direct
+    };
+    const UsbTarget usb_targets[] = {
+        {0x80010000u, false, 0},   // MEM1, cached
+        {0xC0010000u, false, 0},   // MEM1, uncached
+        {0x10010000u, true, 64},   // MEM2, physical
+        {0x90010000u, true, 64},   // MEM2, cached
+        {0xD0010000u, true, 64},   // MEM2, uncached
+        {0x94000000u, false, 0},   // past MEM2
+        {0x90010010u, false, 0},   // MEM2, unaligned
+        {0x933DF000u, true, 8},    // 4 KiB below IOS's MEM2: only what fits
+        {0x933DFE00u, true, 1},    // the last whole sector below IOS
+        {0x933DFF00u, false, 0},   // less than a sector left below IOS
+        {0x933E0000u, false, 0},   // IOS's MEM2 (d2x's IPC buffer)
+        {0x93FFFE00u, false, 0},   // the top of MEM2, IOS's too
+    };
+    for (const UsbTarget& usb : usb_targets) {
+        di_cmd[1] = 40000;
+        di_cmd[2] = 0x40000 >> 2;
+        args[4] = usb.address;
+        args[5] = 40000;
+        args[6] = 0x80005000;
+        args[7] = 0x80006000;
+        g_usb_target = 0;
+        g_usb_sectors = 0;
+        EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 0);
+        rec = reinterpret_cast<rt_pending*>(args[7]);
+        di_result = 1;
+        rt_on_di_complete(&ctx, &di_result, rec, &cb, &ud);
+        EXPECT_EQ(cb, 0u);
+        EXPECT_EQ(rec->direct, usb.direct ? 1u : 0u);
+        EXPECT_EQ(g_usb_target, usb.direct ? usb.address : rec->bounce);
+        EXPECT_EQ(g_usb_sectors, usb.direct ? usb.direct_sectors : RT_BOUNCE_BYTES / RT_SECTOR_BYTES);
+        EXPECT_EQ(rec->chunk_bytes, g_usb_sectors * RT_SECTOR_BYTES);
+        rec->in_use = 0;  // no reply copies to the made-up destination
+    }
+    rt_host_ioctlv_async = FakeIoctlvAsync;
 
     // A refused request ends the read with a DI error for the game.
     ctx.ioctlv_async = 0;  // "unknown": every request is refused

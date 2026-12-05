@@ -186,12 +186,18 @@ bool find_wbfs_partitions(const BlockReader& reader, std::vector<WbfsPartition>&
 }
 
 bool list_wbfs_discs(const BlockReader& reader, const WbfsPartition& partition, std::vector<WbfsDisc>& out,
-                     std::vector<std::string>& skipped, std::string& error) {
+                     std::vector<std::string>& skipped, std::string& error, bool (*stop)()) {
     out.clear();
     skipped.clear();
     const WbfsLayout& l = partition.layout;
     bool any_read = false;
     for (std::uint32_t slot : l.used) {
+        if (stop && stop()) {
+            out.clear();
+            skipped.clear();
+            error = "WBFS listing deferred";
+            return false;
+        }
         const std::uint64_t lba = partition.lba + 1 + std::uint64_t(slot) * l.disc_info_sectors;
         std::uint8_t block[512];
         if (!reader(lba, 1, block)) {

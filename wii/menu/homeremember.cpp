@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "banners.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "riftwii/checkedalloc.hpp"
@@ -46,14 +47,16 @@ bool AddRemembered(const ImageCatalog& catalog, const PackIndex& packs, std::vec
 
 }  // namespace
 
-bool ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs) {
+bool ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs,
+                         std::vector<NandChannel>& channels) {
     std::string text;
     if (!ReadTextFile(kListPath, text, kHomeListMaxBytes)) return false;
-    std::vector<RememberedGame> games;
-    if (!parse_home_list(text, games)) {
+    RememberedHome home;
+    if (!parse_home_list(text, home)) {
         logf("Home: %s is not whole, so Home starts empty and fills in as the drives are read\n", kListPath);
         return false;
     }
+    std::string().swap(text);
     // With Settings > Drives > Games on the SD card off, the card's games
     // are not listed, remembered or not.
     const bool sd_listed = Settings().sd_games != "off";
@@ -62,7 +65,21 @@ bool ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs) 
     ImageCatalog remembered_usb;
     remembered_usb.device = ImageDevice::Usb;
     PackIndex remembered_packs;
-    for (const RememberedGame& remembered : games) {
+    std::vector<NandChannel> remembered_channels;
+    for (RememberedWad& wad : home.wads) {
+        NandChannel channel;
+        channel.title_id = wad.title_id;
+        channel.kind = classify_channel(wad.title_id);
+        channel.code = channel_code(wad.title_id);
+        channel.game_id = std::move(wad.game_id);
+        channel.listed_name = std::move(wad.name);
+        // No WAD path or launch data until the SD scan replaces this tile.
+        if (!try_push_back(remembered_channels, std::move(channel))) {
+            logf("Home: there is not enough memory to show the SD channels found at the last start.\n");
+            return false;
+        }
+    }
+    for (const RememberedGame& remembered : home.games) {
         if (!remembered.usb && !sd_listed) continue;
         ImageGame game;
         game.device = remembered.usb ? ImageDevice::Usb : ImageDevice::Sd;
@@ -86,30 +103,44 @@ bool ShowRememberedGames(ImageCatalog& sd, ImageCatalog& usb, PackIndex& packs) 
             return false;
         }
     }
-    if (remembered_sd.games.empty() && remembered_usb.games.empty()) return false;
-    logf("Home: showing the %u SD and %u USB game(s) found at the last start (%s) while the drives are read\n",
+    if (remembered_sd.games.empty() && remembered_usb.games.empty() && remembered_channels.empty()) return false;
+    logf("Home: showing %u SD games, %u USB games and %u SD WAD channels from %s while the drives are read.\n",
          static_cast<unsigned>(remembered_sd.games.size()), static_cast<unsigned>(remembered_usb.games.size()),
-         kListPath);
+         static_cast<unsigned>(remembered_channels.size()), kListPath);
     sd = std::move(remembered_sd);
     usb = std::move(remembered_usb);
     packs = std::move(remembered_packs);
+    channels = std::move(remembered_channels);
     return true;
 }
 
-void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs) {
-    std::vector<RememberedGame> games;
-    if (!AddRemembered(sd, packs, games) || !AddRemembered(usb, packs, games)) {
+void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIndex& packs,
+                   const std::vector<NandChannel>& channels) {
+    RememberedHome home;
+    if (!AddRemembered(sd, packs, home.games) || !AddRemembered(usb, packs, home.games)) {
         logf("Home: there is not enough memory to remember the games for the next start\n");
         return;
     }
-    if (games.empty()) {
+    for (const NandChannel& channel : channels) {
+        if (channel.wad_path.compare(0, 4, "sd:/") != 0) continue;
+        if (home.wads.size() == kHomeListMaxWads) break;
+        RememberedWad wad;
+        wad.title_id = channel.title_id;
+        wad.game_id = channel.game_id;
+        wad.name = nand_channel_name(channel, BannerLanguageIndex());
+        if (!try_push_back(home.wads, std::move(wad))) {
+            logf("Home: there is not enough memory to remember the SD channels for the next start.\n");
+            return;
+        }
+    }
+    if (home.games.empty() && home.wads.empty()) {
         // No games on either drive (a disc-only setup): no list to keep,
         // and an old one must not bring games back at the next start.
         struct stat info;
         if (stat(kListPath, &info) == 0) std::remove(kListPath);
         return;
     }
-    const std::string text = serialize_home_list(games);
+    const std::string text = serialize_home_list(home);
     // The card is written only when the games changed: most starts find
     // the same ones. The file is read again rather than kept from the
     // start, as the card may be another one by now.
@@ -120,7 +151,7 @@ void RememberGames(const ImageCatalog& sd, const ImageCatalog& usb, const PackIn
         logf("Home: %s could not be written, so the next start shows the games as the drives are read\n", kListPath);
         return;
     }
-    logf("Home: %u game(s) remembered for the next start (%s)\n", static_cast<unsigned>(games.size()), kListPath);
+    logf("Home: saved the game and SD WAD list to %s for the next start.\n", kListPath);
 }
 
 }  // namespace riftwii::wii

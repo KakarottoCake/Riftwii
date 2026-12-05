@@ -252,7 +252,7 @@ std::vector<PackFile> ListPackFiles(std::size_t limit, bool& limited, bool keep_
             // text kept then is used, and the card is not read again. It
             // was a pack then (not an XML that only names a server).
             const PackFile* read_before = nullptr;
-            if (earlier) {
+            if (earlier && !usb) {
                 for (const PackFile& before : *earlier) {
                     if (before.text_cached && before.path == path) {
                         read_before = &before;

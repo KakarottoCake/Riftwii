@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "boxart.hpp"
+#include "mem1tail.h"
 
 #include <ogc/cache.h>
 #include <ogc/mutex.h>  // before cond.h, which needs mutex_t
@@ -339,8 +340,12 @@ struct ReadJob {
     unsigned forgets = 0;   // g_forgets when it went out
     bool done = false;      // the reader's: answered (under g_readLock)
     bool ok = false;
+    // The reader's: why a box that is on the card could not be read, for the
+    // log ("" when it read, or when there simply is no box file).
+    std::string why;
 };
 ReadJob g_job;
+std::set<std::string> g_readFailNoted;  // boxes whose failed read is in the log already
 unsigned g_forgets = 0;  // ForgetBox and ForgetAllBoxes, so a read in flight is dropped
 mutex_t g_readLock = LWP_MUTEX_NULL;
 cond_t g_readWake = LWP_COND_NULL;
@@ -348,7 +353,8 @@ cond_t g_readIdle = LWP_COND_NULL;  // signalled when a read ends
 bool g_readHold = false;    // BoxReaderHold: no new read until BoxReaderRelease
 bool g_reading = false;     // the card is being read, without the lock
 lwp_t g_reader = LWP_THREAD_NULL;
-alignas(32) u8 g_readerStack[16384];
+// The reader thread's stack lives in mem1tail.c (mem1tail.h says why).
+auto& g_readerStack = riftwii_boxart_stack;
 
 void* ReaderMain(void*) {
     LWP_MutexLock(g_readLock);
@@ -380,16 +386,29 @@ void* ReaderMain(void*) {
         const bool current = tile_from.empty() || tile_art_current(ReadTileArtFrom(tile_from), tile_match);
         FILE* f = current && !read_path.empty() ? std::fopen(read_path.c_str(), "rb") : nullptr;
         bool ok = false;
+        std::string why;
         if (f) {
             std::uint8_t header[kBoxHeaderSize];
-            ok = std::fread(header, 1, sizeof header, f) == sizeof header && box_header_valid(header) &&
-                 std::fread(pixels, 1, kBoxPixelBytes, f) == kBoxPixelBytes;
+            if (std::fread(header, 1, sizeof header, f) != sizeof header) {
+                why = std::ferror(f) ? "the card refused the read" : "the file ends before its header";
+            } else if (!box_header_valid(header)) {
+                why = "the file is not one of RiftWii's boxes (damaged, or from another version)";
+            } else if (std::fread(pixels, 1, kBoxPixelBytes, f) != kBoxPixelBytes) {
+                why = std::ferror(f) ? "the card refused the read" : "the file is cut short";
+            } else {
+                ok = true;
+            }
             std::fclose(f);
+        } else if (current && !read_path.empty() && errno != ENOENT && errno != ENOTDIR) {
+            // No box file at all is the usual case for a game GameTDB has
+            // no box for, and not worth a line; anything else is.
+            why = "the card would not open it (error " + std::to_string(errno) + ")";
         }
         if (ok) DCFlushRange(pixels, kBoxPixelBytes);
 
         LWP_MutexLock(g_readLock);
         g_job.ok = ok;
+        g_job.why = why;
         g_job.cut = cut;
         g_job.done = true;
         g_reading = false;
@@ -459,6 +478,34 @@ void TakeRead() {
         // The player's own box read: its earlier failures, if any, are behind it.
         if (IsOwnKey(g_job.id)) g_ownRetry.erase(g_job.id);
     } else if (!forgotten) {
+        // Said once per box, not at each of the player's own box's retries
+        // (OwnReadFailed); a box dropped to be read again (ForgetBox,
+        // ForgetAllBoxes) may be said again, as its file may have changed.
+        // The player's own box falls back to the downloaded one meanwhile
+        // and is cut again from their picture later, unless this was its
+        // last try (OwnReadFailed, which runs below, counts this one).
+        const bool own = IsOwnKey(g_job.id);
+        bool triedAgain = false;
+        if (own) {
+            const auto retry = g_ownRetry.find(g_job.id);
+            const int triesSoFar = retry == g_ownRetry.end() ? 0 : retry->second.tries;
+            triedAgain = g_job.cut != OwnCut::None && triesSoFar + 1 < kOwnTries;
+        }
+        // Giving up on the player's own box is always said, even after its
+        // first failure was.
+        const bool givenUp = own && !triedAgain;
+        // A cut that kept failing (a full card, no memory) leaves no read
+        // error of its own to give.
+        std::string why = g_job.why;
+        if (why.empty() && givenUp && g_job.cut == OwnCut::Retry) why = "the copy cut from your picture could not be made";
+        const bool firstFailure = !why.empty() && g_readFailNoted.insert(g_job.id).second;
+        if (!why.empty() && (firstFailure || givenUp)) {
+            const std::string path = own ? OwnBoxPath(g_job.own) : g_job.path;
+            const char* next = "It is not used.";
+            if (own) next = triedAgain ? "It is made again from your picture later." : "It is not tried again.";
+            logf("Shelf: %s box of %s (%s) could not be read: %s. %s\n", own ? "your own" : "the",
+                 own ? g_job.id.c_str() + 1 : g_job.id.c_str(), path.c_str(), why.c_str(), next);
+        }
         g_index.erase(slot->id);
         slot->id.clear();
         slot->used = 0;
@@ -470,6 +517,86 @@ void TakeRead() {
     LWP_MutexUnlock(g_readLock);
 }
 
+
+bool g_noRoomNoted = false;
+bool g_allDrawnNoted = false;
+// Since when every kept box has been on screen, while g_allDrawnRun. A
+// scroll can fill them for a frame or two, as a box leaving was still drawn
+// in the last frame; only a full pool that lasts is worth a line.
+bool g_allDrawnRun = false;
+u32 g_allDrawnSince = 0;
+u32 g_allDrawnLast = 0;  // the last frame a slot was asked for and none was free
+constexpr u32 kAllDrawnFrames = 60;
+// The first few boxes a session drops while they are on screen, logged so a
+// problem report shows why boxes come and go (issue #595); after that the
+// log would only fill up.
+constexpr int kDropLines = 3;
+int g_dropLines = 0;
+
+// Whether `slot` holds a box drawn in this frame or the last: on screen.
+bool OnScreen(const Slot& slot) { return !slot.id.empty() && slot.frame + 1 >= FrameTimer; }
+
+// A box on screen dropped to be read again (ForgetBox: the menu was told
+// its picture may have changed): it shows as a plain case until it is
+// read. `key` is the pool's name for it.
+void NoteDropped(const Slot& slot, const std::string& key) {
+    if (!slot.ready || !OnScreen(slot) || g_dropLines >= kDropLines) return;
+    ++g_dropLines;
+    const bool own = IsOwnKey(key);
+    logf("Shelf: %s box of %s, on screen, is read again: its picture may have changed\n", own ? "your own" : "the",
+         own ? key.c_str() + 1 : key.c_str());
+}
+
+// A slot for `key`, about to be read: the one drawn longest ago, but never
+// one drawn in this frame or the last (still on screen, the GPU may still
+// read it). nullptr with none free, and the box stays a named spine until
+// one is: a screen with more boxes than slots (a smaller display scale)
+// settles instead of reading for ever. GUI thread.
+Slot* ClaimSlot(const std::string& key) {
+    Slot* victim = nullptr;
+    for (Slot& s : g_slots) {
+        if (OnScreen(s)) continue;
+        if (!victim || s.used < victim->used) victim = &s;
+    }
+    if (!victim) {
+        // Every box kept is on screen: this one waits (a tile shows its
+        // downloaded box or a named spine meanwhile).
+        // Counted over frames in a row: a gap starts it again.
+        const bool runBroken = FrameTimer - g_allDrawnLast > 1;
+        if (!g_allDrawnRun || runBroken) {
+            g_allDrawnRun = true;
+            g_allDrawnSince = FrameTimer;
+        }
+        g_allDrawnLast = FrameTimer;
+        if (!g_allDrawnNoted && FrameTimer - g_allDrawnSince >= kAllDrawnFrames) {
+            g_allDrawnNoted = true;
+            const bool own = IsOwnKey(key);
+            logf("Shelf: all %d boxes kept in memory are on screen, so %s box of %s waits for room; more boxes "
+                 "are drawn than are kept\n",
+                 kSlots, own ? "your own" : "the", own ? key.c_str() + 1 : key.c_str());
+        }
+        return nullptr;
+    }
+    g_allDrawnRun = false;
+    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
+    if (!victim->data) {
+        if (!g_noRoomNoted) {
+            g_noRoomNoted = true;
+            int kept = 0;
+            for (const Slot& s : g_slots) kept += s.data ? 1 : 0;
+            logf("Shelf: MEM2 has no room for another box (%d of %d kept); the others show as plain cases\n", kept,
+                 kSlots);
+        }
+        return nullptr;
+    }
+    if (!victim->id.empty()) g_index.erase(victim->id);
+    victim->id = key;
+    victim->ready = false;
+    victim->used = ++g_clock;
+    victim->frame = FrameTimer;
+    g_index[key] = victim;
+    return victim;
+}
 
 // The player's own box for `id` (a game's ID or a mod tile's key); nullptr
 // when there is none, or while it is being cut or read. Both happen on the
@@ -504,20 +631,8 @@ const u8* OwnBoxTexture(const std::string& id) {
     if (waiting != g_ownRetry.end() && static_cast<s32>(FrameTimer - waiting->second.after) < 0) return nullptr;
     // One read out at a time, as for the downloaded boxes.
     if (g_job.slot || !ReaderStarted()) return nullptr;
-    Slot* victim = nullptr;
-    for (Slot& s : g_slots) {
-        if (!s.id.empty() && s.frame + 1 >= FrameTimer) continue;
-        if (!victim || s.used < victim->used) victim = &s;
-    }
+    Slot* victim = ClaimSlot(key);
     if (!victim) return nullptr;
-    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
-    if (!victim->data) return nullptr;
-    if (!victim->id.empty()) g_index.erase(victim->id);
-    victim->id = key;
-    victim->ready = false;
-    victim->used = ++g_clock;
-    victim->frame = FrameTimer;
-    g_index[key] = victim;
 
     LWP_MutexLock(g_readLock);
     g_job = ReadJob{};
@@ -614,25 +729,8 @@ const u8* BoxTexture(const std::string& game_id) {
     // One read out at a time: the first box asked for while the reader is
     // free gets it, so the shelf asks for the boxes nearest the focus first.
     if (g_job.slot || g_absent.count(game_id) || !ReaderStarted()) return nullptr;
-    // The slot drawn longest ago makes room, but never one drawn in this
-    // frame or the last (still on screen, the GPU may still read it). With
-    // none free the box stays a named spine until one is: a screen with
-    // more boxes than slots (a smaller display scale) settles instead of
-    // reading for ever.
-    Slot* victim = nullptr;
-    for (Slot& s : g_slots) {
-        if (!s.id.empty() && s.frame + 1 >= FrameTimer) continue;
-        if (!victim || s.used < victim->used) victim = &s;
-    }
+    Slot* victim = ClaimSlot(game_id);
     if (!victim) return nullptr;
-    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
-    if (!victim->data) return nullptr;
-    if (!victim->id.empty()) g_index.erase(victim->id);
-    victim->id = game_id;
-    victim->ready = false;
-    victim->used = ++g_clock;
-    victim->frame = FrameTimer;
-    g_index[game_id] = victim;
     if (tile) g_tileReadFor[game_id] = match;
 
     LWP_MutexLock(g_readLock);
@@ -692,9 +790,12 @@ void ForgetBox(const std::string& game_id) {
     g_absent.erase(own_key);
     g_ownRetry.erase(own_key);
     g_ownFound.erase(own_key);
+    g_readFailNoted.erase(game_id);
+    g_readFailNoted.erase(own_key);
     if (g_job.slot && g_job.id == own_key) ++g_forgets;
     const auto own = g_index.find(own_key);
     if (own != g_index.end()) {
+        NoteDropped(*own->second, own_key);
         own->second->id.clear();
         own->second->ready = false;
         own->second->used = 0;
@@ -702,6 +803,7 @@ void ForgetBox(const std::string& game_id) {
     }
     const auto found = g_index.find(game_id);
     if (found == g_index.end()) return;
+    NoteDropped(*found->second, game_id);
     found->second->id.clear();
     found->second->ready = false;
     found->second->used = 0;
@@ -714,6 +816,7 @@ void ForgetAllBoxes() {
     g_ownRetry.clear();
     g_ownFound.clear();
     g_tileReadFor.clear();
+    g_readFailNoted.clear();
     g_index.clear();
     for (Slot& s : g_slots) {
         s.id.clear();

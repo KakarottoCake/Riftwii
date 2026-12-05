@@ -8,6 +8,9 @@
 #include "riftwii/gccard.hpp"
 #include "riftwii/textlines.hpp"
 
+#include <algorithm>
+#include <cstdint>
+
 namespace riftwii {
 namespace {
 
@@ -142,9 +145,15 @@ GcTvSignal gc_tv_signal(const GameSettings& game, const std::string& id, const G
         if (!gc_sixty_hz_on(game, id)) return GcTvSignal::Pal50;
         return chosen == "ntsc" ? GcTvSignal::Ntsc : GcTvSignal::Pal60;
     }
-    // 480p is NTSC's own picture. 240p is 60 Hz like 480i, so it keeps
-    // PAL 60's colours when those are asked for (RGB SCART shows NTSC red).
+    // 480p is NTSC's own picture.
     if (gc_progressive_on(game, id, console)) return GcTvSignal::Ntsc;
+    // 240p is 60 Hz like 480i, so it can keep PAL 60's colours (an RGB SCART
+    // cable shows NTSC red or without colour). Unless a signal is picked
+    // (NTSC, PAL 60, PAL 50), it follows the Wii's own TV setting, as a Wii
+    // game's 240p does (boot.cpp): a tester's PAL 60 Wii got NTSC from a US
+    // game in 240p.
+    const bool signal_picked = chosen == "ntsc" || chosen == "pal60" || chosen == "pal50";
+    if (gc_line240_on(game, id, console) && !signal_picked) chosen = console.wii_video;
     const bool wants_pal = chosen == "pal60" || chosen == "pal50";
     return wants_pal ? GcTvSignal::Pal60 : GcTvSignal::Ntsc;
 }
@@ -505,7 +514,7 @@ SaveOverride resolve_save_override(const std::string& save_mode, const std::stri
     return none;
 }
 
-std::string LaunchModel::save() const {
+std::string LaunchModel::save(const std::string& existing) const {
     // "nand" in a file means "global" (see save_mode), so a picked "On the
     // Wii" has a name of its own. An older RiftWii reads either as "nand".
     const std::string saves = save_mode == "nand" ? "wii" : save_mode;
@@ -553,15 +562,30 @@ std::string LaunchModel::save() const {
     if (game.gc_width != "global") text += "*riftwii*\tgcwidth\t" + clean(game.gc_width) + "\n";
     if (game.gc_speed == "60") text += "*riftwii*\tgcspeed\t60\n";
     if (game.gc_volume == "3" || game.gc_volume == "6") text += "*riftwii*\tgcvolume\t" + game.gc_volume + "\n";
+    std::set<std::string> saved_packs;
     for (const LaunchPackage& p : packages) {
         // Only this game's packs: the file is per game ID, and another
         // game's pack could not be turned on here anyway.
         if (!p.valid || !p.for_disc) continue;
-        text += clean(p.file) + "\t" + (p.enabled ? "on" : "off") + "\n";
+        const std::string file = clean(p.file);
+        if (!existing.empty()) saved_packs.insert(file);
+        text += file + "\t" + (p.enabled ? "on" : "off") + "\n";
         for (const Option& o : p.package.options) {
             const std::string choice = (o.selected == 0 || o.selected > o.choices.size()) ? "" : o.choices[o.selected - 1].name;
-            text += clean(p.file) + "\t" + clean(option_key(o)) + "\t" + clean(choice) + "\n";
+            text += file + "\t" + clean(option_key(o)) + "\t" + clean(choice) + "\n";
         }
+    }
+    // A drive may be unplugged or a pack may have been left out of the
+    // scan. Keep its choices without activating it on this launch.
+    LineReader lines(existing);
+    std::string line;
+    while (lines.next(line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const std::size_t tab = line.find('\t');
+        if (tab == std::string::npos || tab == 0) continue;
+        const std::string file = line.substr(0, tab);
+        if (file == "*riftwii*" || saved_packs.count(file) != 0) continue;
+        text += line + '\n';
     }
     return text;
 }
@@ -586,9 +610,15 @@ void LaunchModel::restore(const std::string& text) {
     // one-choice convenience existed; normalize that exact shape after all
     // records are known, regardless of their line ordering.
     std::vector<int> restored_enabled(packages.size(), -1);
+    // The line each pack's record starts on: save() writes the packs the
+    // last scan found before the kept lines of absent ones, so an earlier
+    // record holds the newer pick of an option two packs share.
+    std::vector<std::size_t> first_line(packages.size(), SIZE_MAX);
+    std::size_t line_number = 0;
     LineReader lines(text);
     std::string line;
     while (lines.next(line)) {
+        ++line_number;
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
         const std::size_t t1 = line.find('\t');
@@ -682,6 +712,7 @@ void LaunchModel::restore(const std::string& text) {
             }
         }
         if (index == packages.size() || !packages[index].valid) continue;
+        first_line[index] = std::min(first_line[index], line_number);
         const std::size_t t2 = line.find('\t', t1 + 1);
         if (t2 == std::string::npos) {
             const std::string state = line.substr(t1 + 1);
@@ -703,6 +734,37 @@ void LaunchModel::restore(const std::string& text) {
             // Package Off is non-destructive: leave every saved choice as it
             // was, including the one choice of a simple package.
             packages[i].enabled = false;
+        }
+    }
+    keep_one_pick_per_shared_option(first_line);
+}
+
+void LaunchModel::keep_one_pick_per_shared_option(const std::vector<std::size_t>& first_line) {
+    // Picking a shared option clears the other packs' copies (cycle), but a
+    // pack missing from a scan kept its old pick in the file. Restoring both
+    // would play two choices of one option. A pick in a pack that is on
+    // wins over one in a pack that is off (which plays nothing); between
+    // equals, the earlier, newer record.
+    const auto better = [&](const OptionRef& a, const OptionRef& b) {
+        const bool a_on = packages[a.package].enabled;
+        const bool b_on = packages[b.package].enabled;
+        if (a_on != b_on) return a_on;
+        return first_line[a.package] < first_line[b.package];
+    };
+    for (std::size_t i = 0; i < packages.size(); ++i) {
+        for (std::size_t k = 0; k < packages[i].package.options.size(); ++k) {
+            if (packages[i].package.options[k].selected == 0) continue;
+            const std::vector<OptionRef> group = merge_group(i, k);
+            if (group.size() < 2) continue;
+            std::size_t keep = group.size();
+            for (std::size_t g = 0; g < group.size(); ++g) {
+                const OptionRef& r = group[g];
+                if (packages[r.package].package.options[r.option].selected == 0) continue;
+                if (keep == group.size() || better(r, group[keep])) keep = g;
+            }
+            for (std::size_t g = 0; g < group.size(); ++g) {
+                if (g != keep) packages[group[g].package].package.options[group[g].option].selected = 0;
+            }
         }
     }
 }
