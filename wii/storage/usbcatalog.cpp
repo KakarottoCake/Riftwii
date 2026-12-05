@@ -1888,7 +1888,7 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
     return true;
 }
 
-std::string rvz_warning(const ImageGame& game) {
+std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
     if (game.format != UsbImageFormat::Rvz) return std::string();
     if (gx_protected_game(game.id)) {
         // Serving an RVZ's reads means hooking the game's code, which these
@@ -1903,7 +1903,7 @@ std::string rvz_warning(const ImageGame& game) {
                "Use a WBFS or ISO copy.";
     }
     std::string text = "RVZ is experimental; if it fails, use a WBFS or ISO copy.";
-    if (game.rvz_support != RvzSupport::AtOwnRisk) return text;
+    if (game.rvz_support != RvzSupport::AtOwnRisk) return plain_note_off ? std::string() : text;
     text += " Play at your own risk:";
     for (const std::string& r : game.rvz_reasons) text += " " + r;
     return text;

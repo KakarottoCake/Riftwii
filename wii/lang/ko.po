@@ -3279,6 +3279,21 @@ msgstr "게임큐브 컨트롤러로 Wii 게임 플레이"
 msgid "Options > Controllers act as"
 msgstr "옵션 > 컨트롤러 역할"
 
+msgid "RVZ note before a game starts"
+msgstr "게임 시작 전 RVZ 안내"
+
+msgid "Show again"
+msgstr "다시 표시"
+
+msgid "Don't show again turned off the RVZ note before a game starts."
+msgstr "'다시 표시 안 함'으로 게임 시작 전 RVZ 안내를 껐습니다."
+
+msgid "You turned off the \"RVZ is experimental\" note that comes before an RVZ game starts. Show again brings it back. Warnings about a particular game stay on."
+msgstr "RVZ 게임을 시작하기 전의 \"RVZ는 실험적입니다\" 안내를 껐습니다. '다시 표시'를 누르면 다시 나타납니다. 특정 게임에 대한 경고는 그대로 표시됩니다."
+
+msgid "The RVZ note comes before RVZ games again."
+msgstr "이제 RVZ 게임 전에 RVZ 안내가 다시 표시됩니다."
+
 msgid "Channel background"
 msgstr "채널 배경"
 

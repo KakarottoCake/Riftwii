@@ -130,8 +130,11 @@ bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, s
 bool read_image_disc_file(const ImageGame& game, const std::string& disc_path, const PartitionFileSink& sink,
                           std::uint32_t* size, std::string& error);
 // For an RVZ game that plays at the player's own risk: the warning to show
-// before it starts. Empty otherwise.
-std::string rvz_warning(const ImageGame& game);
+// before it starts. Empty otherwise. `plain_note_off` (the player chose
+// Don't show again) drops the note when it is only "RVZ is experimental";
+// an at-own-risk game's warning keeps that sentence with its reasons, and a
+// warning about the game itself is never dropped.
+std::string rvz_warning(const ImageGame& game, bool plain_note_off = false);
 // Code builds for `game_id` left on the USB drive (FAT32 or NTFS): a
 // <game ID>.gct in a top folder or its codes folder. A code build reads
 // the SD card itself while the game runs, so the menu will not start the
