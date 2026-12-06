@@ -17951,6 +17951,34 @@ static bool MenuManageGame(FrontendState& state)
 	}, true);
 }
 
+// A network game reloads into d2x as an SD game does: the cIOS checks its
+// game page makes before Start, so a missing or refused cIOS is explained
+// here instead of failing once the menu has closed. Called with the GUI
+// halted and the game selected.
+static bool NetShareCiosReady(const FrontendState& state)
+{
+	if (state.sd_catalog.cios == riftwii::CiosReadiness::Missing) {
+		ShowFullPopup(tr("Games cannot start"), tr("Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again."));
+		return false;
+	}
+	const riftwii::wii::LaunchSource source = riftwii::wii::SelectedSource(state);
+	ResumeGui();
+	const riftwii::wii::CiosCheck cios = riftwii::wii::image_cios_check(source.game, source.cios_slot,
+		riftwii::wii::EffectiveSaveMode(state) != "nand");
+	HaltGui();
+	if (cios.verdict == riftwii::wii::CiosCheck::Verdict::Refused) {
+		logf("cIOS: refused: %s\n", cios.why.c_str());
+		ShowPopup(tr("This cIOS can't start games"), cios.why, tr("OK"));
+		return false;
+	}
+	// d2x v11's earlier betas: reminded once a session, then started.
+	if (cios.verdict != riftwii::wii::CiosCheck::Verdict::Ok && !g_oldCiosReminded) {
+		g_oldCiosReminded = true;
+		ShowOldCiosReminder(cios.slot, cios.name);
+	}
+	return true;
+}
+
 // Network games use the same cover, banner, safe page bounds and buttons
 // as the early SD page. Local image settings do not describe this source.
 // Called and returned with the GUI halted, like the other game pages.
@@ -18040,10 +18068,19 @@ static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game
 		if (!reasons.empty() && ShowPopup(tr("Before you play"), reasons, tr("Play"), tr("Not now")) != 0) continue;
 		// Reading its headers over the network takes a moment: drawing goes
 		// on meanwhile. The launch itself runs after the menu has closed.
+		// A cover download or share scan still running stops first, so the
+		// game's connection has the network to itself.
 		ResumeGui();
+		riftwii::wii::NetCancelBackground();
+		riftwii::wii::NetWaitForBackground();
 		std::string error;
 		selected = riftwii::wii::SelectNetShareGame(state, game, error);
 		HaltGui();
+		if (selected && !NetShareCiosReady(state)) {
+			selected = false;
+			state.use_share = false;
+			continue;
+		}
 		if (selected) break;
 		logf("Network game: %s could not start. %s\n", game.id.c_str(), error.c_str());
 		message = tr(error.c_str());

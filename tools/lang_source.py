@@ -12210,6 +12210,11 @@ T.update({
         "Per ora si possono avviare solo giochi RVZ da una cartella di rete."),
     "The game could not start": ("No se pudo iniciar el juego", "ゲームを起動できませんでした",
                                  "Não foi possível iniciar o jogo", "Impossibile avviare il gioco"),
+    "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.": (
+        "Los juegos de una carpeta de red necesitan d2x cIOS, que no está instalado. Instala d2x cIOS siguiendo la guía de wii.hacks.guide y vuelve a intentarlo.",
+        "ネットワーク共有のゲームにはd2x cIOSが必要ですが、インストールされていません。wii.hacks.guideの設定ガイドに従ってd2x cIOSをインストールしてから、もう一度お試しください。",
+        "Jogos de uma pasta de rede precisam do d2x cIOS, que não está instalado. Instale o d2x cIOS seguindo o guia em wii.hacks.guide e tente de novo.",
+        "I giochi da una cartella di rete richiedono d2x cIOS, che non è installato. Installa d2x cIOS seguendo la guida su wii.hacks.guide, poi riprova."),
 })
 KO.update({
     "NET": "네트워크",
@@ -12221,6 +12226,8 @@ KO.update({
     "Only RVZ games can be played from a network share for now.":
         "현재 네트워크 공유에서는 RVZ 게임만 실행할 수 있습니다.",
     "The game could not start": "게임을 시작할 수 없습니다",
+    "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
+        "네트워크 공유 게임에는 d2x cIOS가 필요하지만 설치되어 있지 않습니다. wii.hacks.guide의 설치 안내에 따라 d2x cIOS를 설치한 뒤 다시 시도하세요.",
 })
 FR.update({
     "NET": "RÉSEAU",
@@ -12232,6 +12239,8 @@ FR.update({
     "Only RVZ games can be played from a network share for now.":
         "Pour l'instant, seuls les jeux RVZ peuvent être lancés depuis un dossier réseau.",
     "The game could not start": "Le jeu n'a pas pu démarrer",
+    "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
+        "Les jeux d'un dossier réseau ont besoin de d2x cIOS, qui n'est pas installé. Installez d2x cIOS en suivant le guide sur wii.hacks.guide, puis réessayez.",
 })
 
 if __name__ == "__main__":

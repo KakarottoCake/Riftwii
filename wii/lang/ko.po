@@ -5843,3 +5843,6 @@ msgstr "현재 네트워크 공유에서는 RVZ 게임만 실행할 수 있습�
 
 msgid "The game could not start"
 msgstr "게임을 시작할 수 없습니다"
+
+msgid "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again."
+msgstr "네트워크 공유 게임에는 d2x cIOS가 필요하지만 설치되어 있지 않습니다. wii.hacks.guide의 설치 안내에 따라 d2x cIOS를 설치한 뒤 다시 시도하세요."

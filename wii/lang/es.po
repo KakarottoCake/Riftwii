@@ -5843,3 +5843,6 @@ msgstr "Por ahora, solo se puede jugar a juegos RVZ desde una carpeta de red."
 
 msgid "The game could not start"
 msgstr "No se pudo iniciar el juego"
+
+msgid "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again."
+msgstr "Los juegos de una carpeta de red necesitan d2x cIOS, que no está instalado. Instala d2x cIOS siguiendo la guía de wii.hacks.guide y vuelve a intentarlo."
