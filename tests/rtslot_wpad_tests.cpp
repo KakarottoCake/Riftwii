@@ -507,6 +507,25 @@ void TestOvertakenAsk() {
     EXPECT_EQ(k.restore, 0u);
     rtslot_format_seen(&k, 0, 1, kInterval, 10 + 5 * kInterval);
     EXPECT_EQ(poll(k, 0, 0, 0, 10 + 5 * kInterval), kNo);  // nothing owed: a native 1 stays
+    // The same overlap, then only the stale status in the game's 8 before
+    // the next reconcile, WPAD really in the give-back's 1: the 8 is still
+    // asked for, though the slot seems to report in it (KakarottoCake on
+    // #670), and only until WPAD takes it.
+    rtslot_wpad st = fresh();
+    game_call(st, 0, 1, 1, 0, 10);
+    EXPECT_EQ(rtslot_reconcile(&st, 0, 0, 0, kInterval, 10 + kInterval), 1u);
+    const std::uint32_t asked5 = rtslot_game_asks(&st, 0, 8, 0);
+    rtslot_game_format_result(&st, 0, 8, asked5, 0, 10 + kInterval);
+    rtslot_own_format_result(&st, 0, 1, 0);
+    rtslot_format_seen(&st, 0, 8, kInterval, 10 + 2 * kInterval);
+    EXPECT_EQ(st.format[0], 8u);
+    EXPECT_EQ(rtslot_reconcile(&st, 0, 0, 0, kInterval, 10 + 2 * kInterval), 8u);
+    rtslot_own_format_result(&st, 0, 8, -2);  // refused: still owed
+    EXPECT_EQ(st.restore, 1u);
+    EXPECT_EQ(rtslot_reconcile(&st, 0, 0, 0, kInterval, 10 + 2 * kInterval + 1), kNo);  // one an interval
+    EXPECT_EQ(poll(st, 0, 0, 0, 10 + 3 * kInterval), 8u);
+    EXPECT_EQ(st.restore, 0u);
+    EXPECT_EQ(poll(st, 0, 0, 0, 10 + 4 * kInterval), kNo);  // taken: nothing more
     // The other order: RiftWii's give-back comes back taken first, the
     // game's call after (WPAD may have taken either last).
     rtslot_wpad o = fresh();

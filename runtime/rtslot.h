@@ -392,7 +392,10 @@ uint32_t rtslot_wanted_format(const struct rtslot_wpad* s, uint32_t slot, int cl
  * another), RTSLOT_NO_FORMAT for none. Nothing while `hold` (the game's
  * HOME Menu runs: its own format stands then), while a call is under way
  * on the slot (the game's or RiftWii's), or within `interval` of the last
- * ask. An ask it returns is under way until rtslot_own_format_result. */
+ * ask. With the game's format owed back and no Classic Controller of
+ * RiftWii's there, it is asked for even where the slot seems to report in
+ * it (a stale KPAD status). An ask it returns is under way until
+ * rtslot_own_format_result. */
 uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int hold, uint32_t interval,
                           uint32_t now);
 

@@ -462,7 +462,15 @@ uint32_t rtslot_reconcile(struct rtslot_wpad* s, uint32_t slot, int classic, int
     /* One call at a time on a slot: the game's, or RiftWii's own. */
     if ((s->busy & bit) || s->pending[slot] != 0) return RTSLOT_NO_FORMAT;
     want = rtslot_wanted_format(s, slot, classic);
-    if (want == RTSLOT_NO_FORMAT || want == s->format[slot]) return RTSLOT_NO_FORMAT;
+    if (want == RTSLOT_NO_FORMAT) return RTSLOT_NO_FORMAT;
+    /* With the game's format owed back (restore), asked for even where the
+     * slot seems to report in it already: a KPAD status may have shown one
+     * kept from before the give-back landed, with WPAD really in RiftWii's
+     * (KakarottoCake on #670). The bit goes once WPAD takes the game's
+     * format (rtslot_own_format_result), so this asks once an interval at
+     * most until then. With a Classic Controller of RiftWii's there, its
+     * format is the one wanted, and the bit waits for it to go. */
+    if (want == s->format[slot] && (classic || !((s->restore >> slot) & 1u))) return RTSLOT_NO_FORMAT;
     if (s->asked[slot] != 0 && rtslot_elapsed(now, s->asked[slot]) < interval) return RTSLOT_NO_FORMAT;
     s->asked[slot] = now | 1u;
     s->busy |= bit;
