@@ -34,6 +34,10 @@ unsigned NetRecoveries();
 // background thread), so the Wii keeps looking for its Wi-Fi even when no
 // download is asking.
 bool NetRetryDue();
+// The network failed or was lost and has not come back yet, pause or not:
+// for what would make the player wait on it (a download the menu blocks
+// for), unlike NetFailed, which lets background downloads try again.
+bool NetDown();
 
 // One network job on a thread of its own, so the menu keeps answering
 // while the network comes up (seconds). Until it ends, NetStart and

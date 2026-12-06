@@ -281,6 +281,7 @@ enum class PublicLookup {
     Found,      // `ip` is filled in
     NoAddress,  // the internet has no usable IPv4 address by that name (a name on the home network may)
     NoAnswer,   // none answered, or all are skipped for now
+    NotAsked,   // not a name a DNS question can carry (a port, a link, a space): no server was asked
 };
 
 // An address no server on the internet hands out for a public name: a
@@ -302,6 +303,10 @@ bool public_dns_skipped(std::size_t i) {
 // asked this time and none answered (none skipped, none cancelled).
 PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& ip, bool& asked_all) {
     asked_all = false;
+    // Checked before any server is asked: a question that cannot be built
+    // never leaves the Wii, so it must not count as a server's silence.
+    std::uint8_t question[kDnsMaxMessage];
+    if (build_dns_query(host, 0, question, sizeof(question)) == 0) return PublicLookup::NotAsked;
     std::size_t silent = 0;
     bool no_address = false;
     for (std::size_t i = 0; i < kPublicDnsCount; ++i) {
@@ -460,7 +465,11 @@ bool NetStart(std::string& error, bool retry) {
                 "); check the connection in the Wii's Internet settings";
         g_failed_error = error;
         const u32 pause_ms = g_next_retry_ms;
-        g_next_retry_ms = g_next_retry_ms * 2 < kLongestRetryMs ? g_next_retry_ms * 2 : kLongestRetryMs;
+        // A try the player asked for (Test network, a save download) does
+        // not make the menu's own tries wait longer.
+        if (!retry) {
+            g_next_retry_ms = g_next_retry_ms * 2 < kLongestRetryMs ? g_next_retry_ms * 2 : kLongestRetryMs;
+        }
         logf("Network: %s; trying again in %u s\n", error.c_str(), static_cast<unsigned>(pause_ms / 1000));
         // A start that failed leaves IOS half set up: the next try starts
         // from a closed service, as after a lost connection (net_init
@@ -495,6 +504,8 @@ bool NetFailed() { return in_retry_pause(); }
 unsigned NetRecoveries() { return g_recoveries; }
 
 bool NetRetryDue() { return g_had_trouble && !g_up && !in_retry_pause(); }
+
+bool NetDown() { return g_had_trouble && !g_up; }
 
 void NetStop() {
     NetWaitForBackground();
