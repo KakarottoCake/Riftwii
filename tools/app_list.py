@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -270,7 +271,14 @@ def release_asset(release, pattern, where):
     return hits[0]
 
 
-def cached_download(url, cache, stamp=None):
+def cache_paths(url, cache, stamp=None):
+    """Where `url`'s saved copy and its validators are kept."""
+    name = hashlib.sha256(f"{url} {stamp or ''}".encode()).hexdigest()[:24]
+    path = os.path.join(cache, name)
+    return path, path + ".validators.json"
+
+
+def cached_download(url, cache, stamp=None, fresh=False):
     """The file at `url`, from the cache when it is still the same file:
     for a GitHub release file, `stamp` (its asset id and update time, from
     the API) is part of the cache key; anything else is reused only when
@@ -278,12 +286,11 @@ def cached_download(url, cache, stamp=None):
     a file replaced at the same address fails its pin instead of passing on
     old bytes. A site that cannot be reached at all (refused, timed out)
     keeps its cached copy: some sites turn away GitHub's build machines,
-    and the caller still checks the copy against the app's pin."""
+    and the caller still checks the copy against the app's pin. With
+    `fresh`, the copy is not used: the file is downloaded again."""
     os.makedirs(cache, exist_ok=True)
-    name = hashlib.sha256(f"{url} {stamp or ''}".encode()).hexdigest()[:24]
-    path = os.path.join(cache, name)
-    meta_path = path + ".validators.json"
-    if os.path.exists(path):
+    path, meta_path = cache_paths(url, cache, stamp)
+    if os.path.exists(path) and not fresh:
         if stamp:
             return open(path, "rb").read()
         validators = {}
@@ -309,6 +316,71 @@ def cached_download(url, cache, stamp=None):
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(answer, f)
     return data
+
+
+# Seconds before a download that failed its pin is asked for again. Small
+# shared hosts can answer a burst of downloads from GitHub's build machines
+# with a robot check or a cut-off file (on 2026-12-06 fifteen files from two
+# unrelated sites failed at once and passed on the next run), so one more
+# try tells a hiccup from a file that really changed.
+PIN_RETRY_PAUSE = 20
+
+
+def describe_download(data):
+    """What a download that failed its pin was, for the error: its size,
+    whether it looks like a zip file or a web page, and its first bytes
+    (printable ASCII only, as the site's bytes are untrusted)."""
+    start = data[:40]
+    if not data:
+        kind = "empty"
+    elif start.startswith(b"PK\x03\x04"):
+        kind = "a zip file"
+    elif re.match(rb"\s*<(!doctype|html|head|\?xml)", start, re.IGNORECASE):
+        kind = "a web page"
+    else:
+        kind = "not a zip file"
+    shown = "".join(chr(b) if 32 <= b < 127 else "." for b in start)
+    return f"{len(data)} bytes, {kind}, starting {shown!r}"
+
+
+def pinned_download(url, cache, stamp, pinned, where):
+    """The file at `url`, which must have the sha256 `pinned`. A mismatch is
+    downloaded once more, past the cache; a second mismatch fails, says what
+    came back and drops the saved copy, so only a file that matched its pin
+    is kept for the next run."""
+    path, meta_path = cache_paths(url, cache, stamp)
+    # A GitHub file's saved copy is used without asking the site, so a bad
+    # one is no site hiccup: it is downloaded again with no pause.
+    from_saved_copy = bool(stamp) and os.path.exists(path)
+    data = cached_download(url, cache, stamp)
+    if hashlib.sha256(data).hexdigest() == pinned:
+        return data
+    first = describe_download(data)
+    if from_saved_copy:
+        print(f"  {where}: the saved copy is not the approved file ({first}); downloading it again",
+              file=sys.stderr)
+    else:
+        print(f"  {where}: the download is not the approved file ({first}); "
+              f"trying again in {PIN_RETRY_PAUSE} seconds", file=sys.stderr)
+        time.sleep(PIN_RETRY_PAUSE)
+    try:
+        data = cached_download(url, cache, stamp, fresh=True)
+    except (urllib.error.URLError, OSError) as e:
+        drop_saved_copy(path, meta_path)
+        raise AppError(f"{where}: the download is not the approved file (it is {first}), "
+                       f"and asking again failed: {e}")
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != pinned:
+        drop_saved_copy(path, meta_path)
+        raise AppError(f"{where}: the download is not the approved file, twice (sha256 {digest}, "
+                       f"pinned {pinned}; it is {describe_download(data)})")
+    return data
+
+
+def drop_saved_copy(path, meta_path):
+    for name in (path, meta_path):
+        if os.path.exists(name):
+            os.remove(name)
 
 
 def asset_stamp(asset):
@@ -457,10 +529,8 @@ def build_one(path, m, token, cache, icons):
         stamp = None
     if not https_url_ok(url, LIMITS["url"], True):
         raise AppError(f"{where}: the download address {url} breaks the address rule")
-    data = cached_download(url, cache, stamp)
-    digest = hashlib.sha256(data).hexdigest()
-    if digest != pin["sha256"]:
-        raise AppError(f"{where}: the download is not the approved file (sha256 {digest}, pinned {pin['sha256']})")
+    data = pinned_download(url, cache, stamp, pin["sha256"], where)
+    digest = pin["sha256"]
     fmt = m.get("format", "zip")
     download = {"url": url, "format": fmt, "size": len(data), "sha256": digest}
     if fmt == "zip":
