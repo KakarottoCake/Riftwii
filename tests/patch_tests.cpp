@@ -817,9 +817,10 @@ static std::string SelectingDlc(const std::string& patch) {
 }
 
 // <dlc external="...">: the external folder the game reads its DLC from,
-// kept in document order. The runtime does not serve that folder yet, so a
-// pack that selects it is refused instead of started without its DLC; with
-// allow_dlc the plan carries the resolved path.
+// kept in document order. Only a caller whose runtime serves that folder
+// (the SD and disc launch) sets allow_dlc; for any other (a network pack's
+// sync) a pack that selects it is refused instead of started without its
+// DLC. With allow_dlc the plan carries the resolved path.
 static void test_dlc() {
     riftwii::Package pkg;
     std::string err;

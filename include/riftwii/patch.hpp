@@ -176,8 +176,9 @@ struct PlanOptions {
     bool allow_folders = false;
     bool allow_memory = false;
     bool allow_savegames = false;
-    // <dlc> needs a runtime that serves that folder; until one does, a
-    // pack that selects it is refused (src/patching/patch.cpp).
+    // <dlc> needs a runtime that serves that folder: the resident runtime
+    // does for an SD or disc launch, which sets this. Off, a pack that
+    // selects it is refused (src/patching/patch.cpp), as for a network pack.
     bool allow_dlc = false;
     bool allow_filename_targets = false;
 };

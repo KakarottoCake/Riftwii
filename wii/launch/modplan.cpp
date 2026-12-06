@@ -535,7 +535,12 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
     for (const DlcPatch& dlc : plan.dlc) {
         std::string abs = dlc.external;
         while (abs.size() > 1 && abs.back() == '/') abs.pop_back();
-        const std::string dir = "sd:" + abs;
+        if (abs.empty() || abs[0] != '/') abs.insert(0, "/");
+        // A USB pack's folder is on its drive, like its other files; the
+        // launch then stops saying DLC is read from the SD card only,
+        // rather than quietly serving a copy that happens to be on the card.
+        const std::string device = on_usb ? usb_path_device(xml_sd_path) : std::string("sd:");
+        const std::string dir = device + abs;
         if (!mod.dlc_dir.empty() && mod.dlc_dir != dir) {
             logf("Mods: %s: DLC folder %s takes the place of %s (the last one picked is used)\n",
                  xml_sd_path.c_str(), dir.c_str(), mod.dlc_dir.c_str());

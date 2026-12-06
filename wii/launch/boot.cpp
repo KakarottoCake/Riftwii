@@ -3952,6 +3952,14 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         // A title's folder is the four-letter code the game asks for
         // (sZJE for Rock Band 3); anything else is not the game's.
         if (!folder.is_directory || folder.name.size() != 4) continue;
+        // Only so many titles are served, so no more TMDs are read than
+        // that: a card with many title folders must not fill the loader's
+        // memory before the list is cut.
+        if (titles.size() >= RTDLC_MAX_TITLES) {
+            logf("DLC: more than %u titles in %s: %s and the rest are not served\n",
+                 static_cast<unsigned>(RTDLC_MAX_TITLES), base.c_str(), folder.name.c_str());
+            break;
+        }
         const std::string dir = base + "/" + folder.name;
         const std::uint32_t code =
             (static_cast<std::uint32_t>(static_cast<unsigned char>(folder.name[0])) << 24) |

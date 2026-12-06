@@ -3018,8 +3018,24 @@ static int rt_dlc_open(struct rt_context* ctx, struct rt_fs_state* st, struct rt
     }
     file->position = 0;
     file->fd = fd;
-    /* Published last: the slot is a handle once every field is set. */
-    file->in_use = RTDLC_SLOT_OPEN;
+    /* The game closed its last /dev/es while this open waited for the
+     * card: the close skipped this slot, so it is released here, or the
+     * file would stay open with no descriptor left to close it. The
+     * check and the publish happen with interrupts off, so a close
+     * cannot fall between them. */
+    {
+        const uint32_t msr = rt_interrupts_off();
+        const int orphaned = d->known == 0;
+        /* Published last: the slot is a handle once every field is set. */
+        if (!orphaned) file->in_use = RTDLC_SLOT_OPEN;
+        rt_interrupts_restore(msr);
+        if (orphaned) {
+            rt_dlc_internal(ctx, st, RTFS_CMD_CLOSE, fd, 0, 0, 0, 0);
+            file->fd = -1;
+            file->in_use = 0;
+            return 0;
+        }
+    }
     *out_file = file;
     d->card_opens++;
     return 1;
