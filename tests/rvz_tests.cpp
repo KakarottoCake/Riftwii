@@ -581,6 +581,7 @@ unsigned g_issued = 0;
 unsigned g_status_trips = 0;
 unsigned g_largest_request = 0;
 rt_pending* g_record = nullptr;
+std::int32_t g_async_result = 0;
 
 void DeviceCopy(const std::vector<std::uint8_t>& device, std::uint32_t sector, std::uint32_t count, std::uint32_t dst) {
     EXPECT_EQ(dst % 32, 0u);
@@ -675,6 +676,7 @@ std::int32_t RuntimeRead(rt_context& ctx, std::uint64_t offset, std::uint32_t le
     std::uint32_t result = 0xFFFF;
     g_issued = 0;
     g_record = nullptr;
+    g_async_result = 0;
     EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 1);  // answered: nothing reaches the drive
     EXPECT_EQ(result, 0u);
     EXPECT_EQ(g_issued, 1u);
@@ -682,7 +684,7 @@ std::int32_t RuntimeRead(rt_context& ctx, std::uint64_t offset, std::uint32_t le
     if (rec == nullptr) return -100;
     for (int step = 0; step < 100000; ++step) {
         const unsigned before = g_issued;
-        std::int32_t res = 0;
+        std::int32_t res = g_async_result;
         std::uintptr_t cb = 0xFFFF;
         std::uintptr_t ud = 0;
         rt_on_di_complete(&ctx, &res, rec, &cb, &ud);
@@ -1007,6 +1009,437 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
 #endif
 }
 
+// Model IOS's timed poll separately from nonblocking socket calls. A silent
+// server consumes the supplied timeout in one poll, without a wall-clock wait.
+struct NetworkReply {
+    rt_rvz_state* state = nullptr;
+    std::vector<std::uint8_t> data;
+    std::vector<std::uint8_t> sent;
+    std::vector<std::uint8_t> reply;
+    std::size_t received = 0;
+    unsigned send_waits = 0;
+    unsigned recv_waits = 0;
+    unsigned interim_replies = 0;
+    unsigned calls = 0;
+    unsigned sends = 0;
+    unsigned recvs = 0;
+    unsigned early_polls = 0;
+    std::vector<std::uint32_t> poll_events;
+    std::vector<std::uint32_t> poll_timeouts;
+    std::uint32_t ready_event = 0;
+    std::uint32_t send_delay_ms = 0;
+    std::uint32_t recv_delay_ms = 0;
+    std::uint32_t poll_delay_ms = 0;
+    std::uint32_t eagain_ticks = 60750u * 125;
+    std::uint32_t socket_ticks = 0;
+    std::uint32_t hangup = 0;
+    std::int32_t poll_error = 0;
+    std::int32_t poll_queue_error = 0;
+    std::size_t stall_send_after = 0;
+    std::size_t stall_recv_after = 0;
+    std::uint32_t send_chunk = RTNET_REQUEST_BYTES;
+    std::uint32_t recv_chunk = RTNET_MAX_READ;
+    bool silent = false;
+    bool send_silent = false;
+    bool silence_after_eagain = false;
+    bool unwanted_event = false;
+    bool unwanted_at_deadline = false;
+    bool closed = false;
+};
+NetworkReply g_network;
+constexpr std::uint32_t kNetFd = 12;
+
+void NetPutLe32(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) {
+        bytes[at + i] = static_cast<std::uint8_t>(value >> (8 * i));
+    }
+}
+
+void NetAppendSmbReply(std::uint32_t status, bool interim) {
+    const std::uint64_t id = g_network.state->net.expect_id;
+    const std::size_t start = g_network.reply.size();
+    const std::size_t body = interim ? 9 : 16 + g_network.data.size();
+    std::vector<std::uint8_t> reply(4 + 64 + body, 0);
+    SetBe32(reply, 0, static_cast<std::uint32_t>(reply.size() - 4));
+    reply[4] = 0xFE;
+    reply[5] = 'S';
+    reply[6] = 'M';
+    reply[7] = 'B';
+    reply[8] = 64;
+    NetPutLe32(reply, 12, status);
+    reply[16] = 8;  // READ
+    NetPutLe32(reply, 20, interim ? 3 : 1);
+    NetPutLe32(reply, 28, static_cast<std::uint32_t>(id));
+    NetPutLe32(reply, 32, static_cast<std::uint32_t>(id >> 32));
+    reply[68] = interim ? 9 : 17;
+    if (!interim) {
+        reply[70] = 80;
+        NetPutLe32(reply, 72, static_cast<std::uint32_t>(g_network.data.size()));
+        std::copy(g_network.data.begin(), g_network.data.end(), reply.begin() + 84);
+    }
+    g_network.reply.resize(start + reply.size());
+    std::copy(reply.begin(), reply.end(), g_network.reply.begin() + start);
+}
+
+void NetBuildReply() {
+    g_network.reply.clear();
+    g_network.received = 0;
+    if (g_network.state->net.protocol == RTNET_SMB2) {
+        for (unsigned i = 0; i < g_network.interim_replies; ++i) {
+            NetAppendSmbReply(0x103, true);
+        }
+        NetAppendSmbReply(0, false);
+        return;
+    }
+    auto& reply = g_network.reply;
+    reply.assign(64 + g_network.data.size(), 0);
+    SetBe32(reply, 0, 0x80000000u | static_cast<std::uint32_t>(reply.size() - 4));
+    SetBe32(reply, 4, static_cast<std::uint32_t>(g_network.state->net.expect_id));
+    SetBe32(reply, 8, 1);   // RPC REPLY, accepted, empty verifier, SUCCESS
+    SetBe32(reply, 36, 2);  // COMPOUND: PUTFH and READ
+    SetBe32(reply, 40, 22);
+    SetBe32(reply, 48, 25);
+    SetBe32(reply, 60, static_cast<std::uint32_t>(g_network.data.size()));
+    std::copy(g_network.data.begin(), g_network.data.end(), reply.begin() + 64);
+}
+
+std::int32_t NetworkIoctl(std::uint32_t fd, std::uint32_t ioctl, std::uint32_t* in,
+                          std::uint32_t in_len, std::uint32_t out, std::uint32_t out_len,
+                          std::uint32_t callback, rt_pending* record) {
+    EXPECT_EQ(fd, kNetFd);
+    EXPECT_EQ(ioctl, 11u);
+    EXPECT_EQ(in_len, 8u);
+    EXPECT_EQ(out_len, 12u);  // one IOS pollsd, not the padded allocation's size
+    EXPECT_EQ(callback, kCompleteEntry);
+    EXPECT_EQ(record->phase, RT_PHASE_NET_POLL);
+    EXPECT_EQ(in, g_network.state->net_params);
+    EXPECT_EQ(out, Low(g_network.state->net_poll));
+    EXPECT_EQ(Low(in) % 32, 0u);
+    EXPECT_EQ(out % 32, 0u);
+    EXPECT_EQ(in[0], 0u);  // high word of the 64-bit timeout
+    const std::uint32_t timeout_ms = in[1];
+    const std::uint32_t elapsed = rt_host_rvz_ticks - g_network.state->net_start_ticks;
+    EXPECT_TRUE(elapsed < RT_RVZ_NET_READ_TICKS);
+    EXPECT_EQ(timeout_ms, (RT_RVZ_NET_READ_TICKS - elapsed + 60749u) / 60750u);
+    EXPECT_TRUE(timeout_ms >= 1 && timeout_ms <= 10000);
+    auto* poll = reinterpret_cast<std::uint32_t*>(static_cast<std::uintptr_t>(out));
+    EXPECT_EQ(poll[0], 5u);
+    EXPECT_EQ(poll[2], 0u);  // no stale readiness from the last completion
+    const std::uint32_t events = poll[1];
+    EXPECT_TRUE(events == 3u || events == 8u);  // Wii POLLIN / POLLOUT
+    g_network.poll_events.push_back(events);
+    g_network.poll_timeouts.push_back(timeout_ms);
+    g_network.ready_event = 0;
+    g_record = record;
+    ++g_issued;
+    ++g_network.calls;
+    if (g_network.poll_queue_error != 0) return g_network.poll_queue_error;
+    g_async_result = g_network.poll_error;
+    if (g_async_result < 0) return 0;
+    if (g_network.hangup != 0) {
+        // A closed or failed socket with nothing left to read or send: the
+        // error bit alone (readiness with it would hand over what is left).
+        poll[2] = g_network.hangup;
+        g_async_result = 1;
+        return 0;
+    }
+    const bool sending = events == 8u;
+    const bool silent = sending ? g_network.send_silent && g_network.sent.size() >= g_network.stall_send_after
+                                : g_network.silent && g_network.received >= g_network.stall_recv_after;
+    auto& initial_delay = sending ? g_network.send_delay_ms : g_network.recv_delay_ms;
+    const std::uint32_t delay_ms = initial_delay + g_network.poll_delay_ms;
+    initial_delay = 0;
+    if (silent || delay_ms >= timeout_ms || g_network.unwanted_at_deadline) {
+        rt_host_rvz_ticks += timeout_ms * 60750u;
+        poll[2] = g_network.unwanted_at_deadline ? (sending ? 3u : 8u) : 0;
+        g_async_result = g_network.unwanted_at_deadline ? 1 : 0;
+        return 0;
+    }
+    rt_host_rvz_ticks += delay_ms * 60750u;
+    if (g_network.early_polls != 0) {
+        --g_network.early_polls;
+        poll[2] = g_network.unwanted_event ? (sending ? 3u : 8u) : 0;
+        g_async_result = g_network.unwanted_event ? 1 : 0;
+        return 0;
+    }
+    poll[2] = events;
+    g_network.ready_event = events;
+    g_async_result = 1;
+    return 0;
+}
+
+std::int32_t NetworkIoctlv(std::uint32_t fd, std::uint32_t ioctl, std::uint32_t in_count,
+                           std::uint32_t out_count, rt_ioctlv* vec, std::uint32_t callback, rt_pending* record) {
+    g_async_result = 0;
+    if (fd != kNetFd) return RvzIoctlv(fd, ioctl, in_count, out_count, vec, callback, record);
+    EXPECT_EQ(callback, kCompleteEntry);
+    g_record = record;
+    ++g_issued;
+    ++g_network.calls;
+    rt_host_rvz_ticks += g_network.socket_ticks;
+    const unsigned params_index = ioctl == 13 ? 1 : 0;
+    const auto* params = reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(vec[params_index].data));
+    EXPECT_EQ(params[0], 5u);
+    EXPECT_EQ(params[1], 4u);  // IOS's per-call nonblocking flag, on every call
+    if (ioctl == 13) {
+        EXPECT_EQ(g_network.ready_event, 8u);
+        g_network.ready_event = 0;
+        ++g_network.sends;
+        EXPECT_EQ(in_count, 2u);
+        EXPECT_EQ(out_count, 0u);
+        if (g_network.send_waits != 0) {
+            --g_network.send_waits;
+            rt_host_rvz_ticks += g_network.eagain_ticks;
+            if (g_network.silence_after_eagain) g_network.send_silent = true;
+            g_async_result = -6;
+            return 0;
+        }
+        const std::uint32_t count = std::min(vec[0].len, g_network.send_chunk);
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(vec[0].data));
+        g_network.sent.insert(g_network.sent.end(), bytes, bytes + count);
+        g_async_result = static_cast<std::int32_t>(count);
+        if (g_network.sent.size() == g_network.state->net_request_len) {
+            EXPECT_TRUE(std::equal(g_network.sent.begin(), g_network.sent.end(), g_network.state->net_request));
+            NetBuildReply();
+        }
+        return 0;
+    }
+    EXPECT_EQ(ioctl, 12u);
+    EXPECT_EQ(g_network.ready_event, 3u);
+    g_network.ready_event = 0;
+    ++g_network.recvs;
+    EXPECT_EQ(in_count, 1u);
+    EXPECT_EQ(out_count, 2u);
+    if (g_network.recv_waits != 0) {
+        --g_network.recv_waits;
+        rt_host_rvz_ticks += g_network.eagain_ticks;
+        if (g_network.silence_after_eagain) g_network.silent = true;
+        g_async_result = -6;
+        return 0;
+    }
+    if (g_network.closed) return 0;
+    const std::size_t count = std::min<std::size_t>({vec[1].len, g_network.recv_chunk,
+                                                     g_network.reply.size() - g_network.received});
+    std::memcpy(reinterpret_cast<void*>(static_cast<std::uintptr_t>(vec[1].data)),
+                g_network.reply.data() + g_network.received, count);
+    g_network.received += count;
+    g_async_result = static_cast<std::int32_t>(count);
+    return 0;
+}
+
+void TestRuntimeNetwork() {
+    enum class Reply {
+        Normal, Silent, Slow, SendSlow, RecvAgain, SendAgain, RecvAgainStalled, SendAgainStalled,
+        SendStalled, SendSplit, Fragmented,
+        RecvPartStalled, SendPartStalled, FragmentDeadline, Interim, Late, Closed,
+        Hangup, PollEventError, PollInvalid, PollError, PollQueueError,
+        EarlyEmpty, Unwanted, UnwantedDeadline, LastMillisecond
+    };
+    unsigned cases = 0;
+    for (const auto protocol : {RTNET_SMB2, RTNET_NFS4}) {
+        for (const auto kind : {Reply::Normal, Reply::Silent, Reply::Slow, Reply::SendSlow,
+                                Reply::RecvAgain, Reply::SendAgain, Reply::RecvAgainStalled, Reply::SendAgainStalled,
+                                Reply::SendStalled, Reply::SendSplit, Reply::Fragmented, Reply::RecvPartStalled,
+                                Reply::SendPartStalled, Reply::FragmentDeadline, Reply::Interim, Reply::Late,
+                                Reply::Closed, Reply::Hangup, Reply::PollEventError, Reply::PollInvalid,
+                                Reply::PollError, Reply::PollQueueError,
+                                Reply::EarlyEmpty, Reply::Unwanted, Reply::UnwantedDeadline, Reply::LastMillisecond}) {
+            if (kind == Reply::Interim && protocol != RTNET_SMB2) continue;
+            // Repeat across the low time-base word's wrap, as on a running Wii.
+            for (const std::uint32_t start : {0u, 0xF0000000u}) {
+                constexpr std::size_t allocation = 0x40000;
+                std::uint8_t* low = LowBuffer(allocation);
+                EXPECT_TRUE(low != nullptr);
+                if (low == nullptr) return;
+                std::memset(low, 0, allocation);
+                auto& ctx = *reinterpret_cast<rt_context*>(low);
+                auto& st = *reinterpret_cast<rt_rvz_state*>(low + 0x10000);
+                std::uint8_t* out = low + 0x30000;
+                ctx.magic = RT_CONTEXT_MAGIC;
+                ctx.complete_entry = kCompleteEntry;
+                ctx.ioctlv_async = 0x8019445C;
+                ctx.di_read_entry = 0x80195560;
+                ctx.sdio_fd = 9;
+                ctx.sdio_sdhc = RT_SD_D2X;
+                ctx.rvz_state = Low(&st);
+                st.magic = RT_RVZ_MAGIC;
+                st.data_kib = 31;
+                st.group_kib = 31;
+                st.split_kib = 31;
+                st.first_groups = 1;
+                st.group_count = 1;
+                st.group_buffer = Low(low + 0x20000);
+                st.group_bytes = 0x8000;
+                st.cached_group = RT_RVZ_NO_GROUP;
+                st.entry_sector = 0;  // the table already holds one raw group at file offset 0
+                auto* entry = reinterpret_cast<std::uint8_t*>(st.entries);
+                entry[6] = 0x7C;     // stored size 31 KiB, big endian
+                st.on_net = 1;
+                st.net_fd = kNetFd;
+                st.net_file_bytes = 31 * 1024;
+                st.net_max_read = RTNET_MAX_READ;
+                st.net.protocol = protocol;
+                st.net.socket = 5;
+                st.net.fh_len = 28;
+                g_network = NetworkReply{};
+                g_network.state = &st;
+                g_network.data.resize(31 * 1024);
+                for (std::size_t i = 0; i < g_network.data.size(); ++i) {
+                    g_network.data[i] = static_cast<std::uint8_t>(i * 7 + 1);
+                }
+                g_network.silent = kind == Reply::Silent;
+                g_network.closed = kind == Reply::Closed;
+                if (kind == Reply::Slow) g_network.recv_delay_ms = 9000;
+                if (kind == Reply::SendSlow) g_network.send_delay_ms = 9000;
+                if (kind == Reply::RecvAgain) g_network.recv_waits = 1;
+                if (kind == Reply::SendAgain) g_network.send_waits = 1;
+                if (kind == Reply::RecvAgainStalled || kind == Reply::SendAgainStalled) {
+                    g_network.silence_after_eagain = true;
+                    g_network.recv_waits = kind == Reply::RecvAgainStalled ? 1 : 0;
+                    g_network.send_waits = kind == Reply::SendAgainStalled ? 1 : 0;
+                }
+                if (kind == Reply::SendStalled || kind == Reply::SendPartStalled) {
+                    g_network.send_silent = true;
+                    if (kind == Reply::SendPartStalled) {
+                        g_network.send_chunk = 32;
+                        g_network.stall_send_after = 32;
+                    }
+                }
+                if (kind == Reply::SendSplit) {
+                    g_network.send_chunk = 32;
+                    g_network.poll_delay_ms = 100;
+                }
+                if (kind == Reply::Fragmented || kind == Reply::FragmentDeadline || kind == Reply::RecvPartStalled) {
+                    g_network.recv_chunk = 4096;
+                    g_network.poll_delay_ms = kind == Reply::FragmentDeadline ? 1250 : 100;
+                }
+                if (kind == Reply::RecvPartStalled) {
+                    g_network.silent = true;
+                    g_network.stall_recv_after = 4096;
+                }
+                if (kind == Reply::Interim) {
+                    g_network.interim_replies = 8;
+                    g_network.poll_delay_ms = 625;
+                }
+                // A socket call completes exactly at the limit: even a positive
+                // result must fail once this READ's deadline has passed.
+                if (kind == Reply::Late) g_network.socket_ticks = RT_RVZ_NET_READ_TICKS / 4;
+                if (kind == Reply::Hangup) g_network.hangup = 0x40;
+                if (kind == Reply::PollEventError) g_network.hangup = 0x20;
+                if (kind == Reply::PollInvalid) g_network.hangup = 0x80;
+                if (kind == Reply::PollError) g_network.poll_error = -15;
+                if (kind == Reply::PollQueueError) g_network.poll_queue_error = -22;
+                if (kind == Reply::EarlyEmpty || kind == Reply::Unwanted) {
+                    g_network.early_polls = 1;
+                    g_network.unwanted_event = kind == Reply::Unwanted;
+                    g_network.poll_delay_ms = 100;
+                }
+                if (kind == Reply::UnwantedDeadline) g_network.unwanted_at_deadline = true;
+                if (kind == Reply::LastMillisecond) {
+                    g_network.recv_waits = 1;
+                    g_network.eagain_ticks = RT_RVZ_NET_READ_TICKS - 1;
+                    g_network.silence_after_eagain = true;
+                }
+                rt_host_rvz_ticks = start;
+                rt_host_ioctlv_async = &NetworkIoctlv;
+                rt_host_ioctl_async = &NetworkIoctl;
+                g_d2x = true;
+                const bool success = kind == Reply::Normal || kind == Reply::Slow || kind == Reply::SendSlow ||
+                                     kind == Reply::RecvAgain || kind == Reply::SendAgain ||
+                                     kind == Reply::SendSplit || kind == Reply::Fragmented ||
+                                     kind == Reply::EarlyEmpty || kind == Reply::Unwanted;
+                const bool closed = kind == Reply::Closed || kind == Reply::Hangup ||
+                                    kind == Reply::PollEventError || kind == Reply::PollInvalid;
+                std::int32_t failure = closed ? RTNET_ERR_CLOSED : RTNET_ERR_TIMEOUT;
+                if (kind == Reply::PollError) failure = -15;
+                if (kind == Reply::PollQueueError) failure = -22;
+                const auto result = RuntimeRead(ctx, 0, 0x400, out);
+                EXPECT_EQ(result, success ? RT_DI_SUCCESS : RT_DI_ERROR);
+                EXPECT_EQ(st.busy, 0u);
+                EXPECT_EQ(st.net_broken, success ? 0u : 1u);
+                EXPECT_TRUE(g_network.calls <= 40);
+                if (kind == Reply::Normal) {
+                    // One readiness wait and one operation for each send/recv,
+                    // independent of the time IOS spends waiting for the share.
+                    EXPECT_EQ(g_network.poll_timeouts.size(), g_network.sends + g_network.recvs);
+                    EXPECT_EQ(g_network.calls, 2 * (g_network.sends + g_network.recvs));
+                    EXPECT_TRUE(g_network.calls <= 10);
+                }
+                if (kind == Reply::Silent) {
+                    EXPECT_EQ(g_network.poll_events.size(), 2u);
+                    EXPECT_EQ(g_network.poll_events.back(), 3u);
+                    EXPECT_EQ(g_network.poll_timeouts.back(), 10000u);
+                    EXPECT_EQ(g_network.sends, 1u);
+                    EXPECT_EQ(g_network.recvs, 0u);
+                    EXPECT_EQ(g_network.calls, 3u);
+                }
+                if (kind == Reply::SendStalled) {
+                    EXPECT_EQ(g_network.poll_events.size(), 1u);
+                    EXPECT_EQ(g_network.sends + g_network.recvs, 0u);
+                    EXPECT_EQ(g_network.calls, 1u);
+                }
+                if (kind == Reply::RecvAgain || kind == Reply::SendAgain) {
+                    const std::size_t before = kind == Reply::SendAgain ? 0 : 1;
+                    EXPECT_EQ(g_network.poll_events[before], g_network.poll_events[before + 1]);
+                    EXPECT_EQ(g_network.poll_timeouts[before + 1], g_network.poll_timeouts[before] - 125);
+                    EXPECT_EQ(g_network.poll_timeouts.size(), g_network.sends + g_network.recvs);
+                }
+                if (kind == Reply::RecvAgainStalled || kind == Reply::SendAgainStalled) {
+                    EXPECT_EQ(g_network.poll_timeouts.back(), 9875u);
+                    EXPECT_EQ(g_network.recvs, kind == Reply::RecvAgainStalled ? 1u : 0u);
+                    EXPECT_EQ(g_network.sends, 1u);
+                    EXPECT_EQ(g_network.calls, kind == Reply::RecvAgainStalled ? 5u : 3u);
+                }
+                if (kind == Reply::EarlyEmpty || kind == Reply::Unwanted) {
+                    EXPECT_EQ(g_network.poll_timeouts[1], 9900u);
+                    EXPECT_EQ(g_network.poll_timeouts.size(), g_network.sends + g_network.recvs + 1);
+                }
+                if (kind == Reply::LastMillisecond) EXPECT_EQ(g_network.poll_timeouts.back(), 1u);
+                if (kind == Reply::Late) EXPECT_TRUE(g_async_result > 0);
+                if (kind == Reply::Fragmented) EXPECT_TRUE(g_network.recvs > 8);
+                if (kind == Reply::SendSplit) EXPECT_TRUE(g_network.sends > 1);
+                if (success) {
+                    EXPECT_EQ(std::memcmp(out, g_network.data.data(), 0x400), 0);
+                    EXPECT_EQ(st.net_reads, 1u);
+                    EXPECT_EQ(st.failures, 0u);
+                    // The next READ gets a fresh budget. The slow cases take
+                    // total connection use past ten seconds on this second read.
+                    st.cached_group = RT_RVZ_NO_GROUP;
+                    g_network.sent.clear();
+                    if (kind == Reply::Slow) g_network.recv_delay_ms = 9000;
+                    if (kind == Reply::SendSlow) g_network.send_delay_ms = 9000;
+                    EXPECT_EQ(RuntimeRead(ctx, 0, 0x400, out), RT_DI_SUCCESS);
+                    EXPECT_EQ(st.net_reads, 2u);
+                    EXPECT_EQ(st.net_broken, 0u);
+                } else {
+                    EXPECT_EQ(st.net_last, failure);
+                    EXPECT_EQ(st.last_error, 11u);  // existing network disc-read failure path
+                    EXPECT_EQ(st.failures, 1u);
+                    const unsigned calls = g_network.calls;
+                    g_network.silent = false;  // even a recovered server cannot reuse this stream
+                    g_network.send_waits = 0;
+                    EXPECT_EQ(RuntimeRead(ctx, 0, 0x400, out), RT_DI_ERROR);
+                    EXPECT_EQ(g_network.calls, calls);
+                    EXPECT_EQ(st.net_broken, 1u);
+                    EXPECT_EQ(st.failures, 2u);
+                    EXPECT_EQ(st.busy, 0u);
+                }
+                ++cases;
+#if defined(_WIN32) || defined(__CYGWIN__)
+                VirtualFree(low, 0, MEM_RELEASE);
+#elif defined(__linux__)
+                munmap(low, allocation);
+#endif
+            }
+        }
+    }
+    rt_host_ioctlv_async = nullptr;
+    rt_host_ioctl_async = nullptr;
+    rt_host_rvz_ticks = 0;
+    g_async_result = 0;
+    std::cout << "RVZ network deadline: " << cases << " cases checked" << std::endl;
+}
+
 void TestRuntime() {
     for (const char* name : {"zstd-128k-l5.rvz", "zstd-32k-l19.rvz", "zstd-256k-l22.rvz", "zstd-2m-l3.rvz", "none-128k.rvz"}) {
         CheckRuntime(name, true, 37);
@@ -1049,6 +1482,7 @@ int main(int argc, char** argv) {
         return g_failures == 0 ? 77 : 1;  // 77: ctest counts the run skipped, not passed
     }
     TestRuntime();
+    TestRuntimeNetwork();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

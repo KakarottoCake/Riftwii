@@ -367,6 +367,7 @@ static void rt_fs_wait_tick(struct rt_context* ctx, struct rt_fs_state* st) {
     rt_fs_ioctl_sync(st, (int32_t)ctx->sdio_fd, RT_SDIO_GETSTATUS, 0, 0, (uint32_t)(uintptr_t)st->wait_status, 4);
 }
 #else
+uint32_t rt_host_rvz_ticks = 0;
 int32_t (*rt_host_ioctlv_async)(uint32_t fd, uint32_t ioctl, uint32_t in_count, uint32_t out_count,
                                 struct rt_ioctlv* vec, uint32_t callback, struct rt_pending* record) = 0;
 int32_t (*rt_host_ioctl_async)(uint32_t fd, uint32_t ioctl, uint32_t* in, uint32_t in_len, uint32_t out,
@@ -3736,7 +3737,7 @@ static uint32_t rt_rvz_ticks(void) {
     __asm__ volatile("mftb %0" : "=r"(tb) : : "memory");
     return tb;
 #else
-    return 0;
+    return rt_host_rvz_ticks;
 #endif
 }
 
@@ -3917,6 +3918,20 @@ static int rt_rvz_card_read(struct rt_context* ctx, struct rt_rvz_state* st, str
  * net_recv send the same). */
 #define RT_NET_RECVFROM 12u
 #define RT_NET_SENDTO 13u
+#define RT_NET_POLL 11u
+#define RT_NET_POLLIN 0x0003u
+#define RT_NET_POLLOUT 0x0008u
+#define RT_NET_POLL_FAILED 0x00E0u /* POLLERR | POLLHUP | POLLNVAL */
+/* IOS waits in an async timed POLL before every send/receive. Each wait
+ * gets only the READ's remaining time, so silence costs one pending poll,
+ * not repeated IPC calls. Keep per-call nonblocking flag 4 and raw EAGAIN
+ * -6 (before libogc's errno conversion): a spurious readiness notification
+ * polls again instead of hanging in send/recv or retrying them in a loop.
+ * libogc's network_wii.c / headers and Dolphin's IOS/Network/IP/Top.cpp
+ * document the layout and behavior. Only completed calls can end a READ,
+ * so IOS cannot still be writing into its buffers after a disc error. */
+#define RT_NET_MSG_NONBLOCK 4u
+#define RT_NET_EAGAIN (-6)
 
 /* A network failure: the connection may be out of step with its replies,
  * so every read after this one fails at once (a disc error to the game)
@@ -3927,10 +3942,46 @@ static int rt_rvz_net_broke(struct rt_rvz_state* st, int32_t why) {
     return rt_rvz_fail(st, RT_RVZ_ERR_NET);
 }
 
+/* POLL (ioctl 11): input is an 8-byte big-endian millisecond timeout
+ * (high word 0, low word remaining ms); output is an in/out pollsd array,
+ * each entry three 32-bit words: socket, events, revents. Its byte length
+ * gives the entry count. Both buffers must outlive the async request. */
+static int rt_rvz_net_poll(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record,
+                           uint32_t events) {
+    const uint32_t elapsed = rt_rvz_ticks() - st->net_start_ticks;
+    uint32_t remaining_ticks;
+    int32_t queued;
+    if (elapsed >= RT_RVZ_NET_READ_TICKS) return rt_rvz_net_broke(st, RTNET_ERR_TIMEOUT);
+    remaining_ticks = RT_RVZ_NET_READ_TICKS - elapsed;
+    st->net_params[0] = 0;
+    /* Round up so even the final fraction of a millisecond waits at least 1 ms. */
+    st->net_params[1] = (remaining_ticks + 60749u) / 60750u;
+    st->net_poll_events = events;
+    st->net_poll[0] = (uint32_t)st->net.socket;
+    st->net_poll[1] = events;
+    st->net_poll[2] = 0;
+    rt_flush_range((uintptr_t)st->net_params, 8);
+    rt_flush_range((uintptr_t)st->net_poll, sizeof(st->net_poll));
+    record->phase = RT_PHASE_NET_POLL;
+#ifdef RT_TARGET_PPC
+    {
+        rt_ioctl_async_fn fn = (rt_ioctl_async_fn)(uintptr_t)ctx->di_read_entry;
+        queued = fn == 0 ? -1 : fn(st->net_fd, RT_NET_POLL, st->net_params, 8,
+                                    (uint32_t)(uintptr_t)st->net_poll, 12, ctx->complete_entry, record);
+    }
+#else
+    queued = ctx->di_read_entry == 0 || rt_host_ioctl_async == 0 ? -1
+        : rt_host_ioctl_async(st->net_fd, RT_NET_POLL, st->net_params, 8,
+                               (uint32_t)(uintptr_t)st->net_poll, 12, ctx->complete_entry, record);
+#endif
+    if (queued < 0) return rt_rvz_net_broke(st, queued);
+    return 1;
+}
+
 /* Sends the rest of the request. 1: in flight. */
 static int rt_rvz_net_send(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
     st->net_params[0] = (uint32_t)st->net.socket;
-    st->net_params[1] = 0; /* flags */
+    st->net_params[1] = RT_NET_MSG_NONBLOCK;
     st->net_params[2] = 0; /* no destination: the socket is connected */
     record->vec[0].data = (uint32_t)(uintptr_t)(st->net_request + st->net_sent);
     record->vec[0].len = st->net_request_len - st->net_sent;
@@ -3952,7 +4003,7 @@ static int rt_rvz_net_recv(struct rt_context* ctx, struct rt_rvz_state* st, stru
     uint32_t len = 0;
     if (rtnet_next(&st->net, &where, &len) != RTNET_MORE || len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
     st->net_params[0] = (uint32_t)st->net.socket;
-    st->net_params[1] = 0;
+    st->net_params[1] = RT_NET_MSG_NONBLOCK;
     record->vec[0].data = (uint32_t)(uintptr_t)st->net_params;
     record->vec[0].len = 8;
     record->vec[1].data = (uint32_t)where;
@@ -3991,25 +4042,47 @@ static int rt_rvz_net_fetch(struct rt_context* ctx, struct rt_rvz_state* st, str
                                            st->fetch_target + st->fetch_done * RT_SECTOR_BYTES, st->net_request);
     if (st->net_request_len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
     st->net_sent = 0;
+    st->net_start_ticks = rt_rvz_ticks();
     st->sd_requests++;
-    return rt_rvz_net_send(ctx, st, record);
+    return rt_rvz_net_poll(ctx, st, record, RT_NET_POLLOUT);
 }
 
-/* A send or receive came back with `result`. 1: the next one is in
+/* A poll, send or receive came back with `result`. 1: the next one is in
  * flight; 0: the piece has all landed; -1: the read fails. */
 static int rt_rvz_net_step(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record,
                            int32_t result) {
     int r;
+    /* Unsigned subtraction also works across the low time-base word's
+     * wrap. Progress and SMB interim replies do not restart the deadline. */
+    if (rt_rvz_ticks() - st->net_start_ticks >= RT_RVZ_NET_READ_TICKS) {
+        return rt_rvz_net_broke(st, RTNET_ERR_TIMEOUT);
+    }
+    if (record->phase == RT_PHASE_NET_POLL) {
+        if (result < 0) return rt_rvz_net_broke(st, result);
+        /* Ready wins over an error or hang-up in the same answer: the last
+         * of a reply can arrive with the close, and the receive then hands
+         * over what is left (or reports the end) itself. */
+        if (result > 0 && (st->net_poll[2] & st->net_poll_events) != 0) {
+            return st->net_poll_events == RT_NET_POLLOUT ? rt_rvz_net_send(ctx, st, record)
+                                                         : rt_rvz_net_recv(ctx, st, record);
+        }
+        if ((st->net_poll[2] & RT_NET_POLL_FAILED) != 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
+        return rt_rvz_net_poll(ctx, st, record, st->net_poll_events);
+    }
+    if (result == RT_NET_EAGAIN) {
+        const uint32_t events = record->phase == RT_PHASE_NET_SEND ? RT_NET_POLLOUT : RT_NET_POLLIN;
+        return rt_rvz_net_poll(ctx, st, record, events);
+    }
     if (result < 0) return rt_rvz_net_broke(st, result);
     if (record->phase == RT_PHASE_NET_SEND) {
         if (result == 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
         st->net_sent += (uint32_t)result;
         if (st->net_sent > st->net_request_len) return rt_rvz_net_broke(st, RTNET_ERR_SIZE);
-        return st->net_sent < st->net_request_len ? rt_rvz_net_send(ctx, st, record)
-                                                  : rt_rvz_net_recv(ctx, st, record);
+        const uint32_t events = st->net_sent < st->net_request_len ? RT_NET_POLLOUT : RT_NET_POLLIN;
+        return rt_rvz_net_poll(ctx, st, record, events);
     }
     r = rtnet_received(&st->net, (uint32_t)result);
-    if (r == RTNET_MORE) return rt_rvz_net_recv(ctx, st, record);
+    if (r == RTNET_MORE) return rt_rvz_net_poll(ctx, st, record, RT_NET_POLLIN);
     if (r != RTNET_DONE) {
         st->net_status = st->net.status;
         return rt_rvz_net_broke(st, r);
@@ -4229,8 +4302,9 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
         record->di_result = RT_DI_ERROR;
     } else if (record->phase == RT_PHASE_SD_WAIT) {
         /* A mod's chunk waited for the card: the loop below issues it. */
-    } else if (record->phase == RT_PHASE_NET_SEND || record->phase == RT_PHASE_NET_RECV) {
-        /* A socket's answer is a byte count, or an error below zero. */
+    } else if (record->phase == RT_PHASE_NET_SEND || record->phase == RT_PHASE_NET_RECV ||
+               record->phase == RT_PHASE_NET_POLL) {
+        /* A socket's answer is a readiness count, byte count, or error below zero. */
         const int step = rt_rvz_net_step(ctx, st, record, *result);
         const int next = step == 0 ? rt_rvz_piece_landed(ctx, st, record) : step;
         if (next > 0) {

@@ -111,11 +111,12 @@ over the network instead of from a drive:
 Things to know:
 
 - The game's connection is opened once. If the server closes it, the
-  game's next read fails, as a pulled-out card would. The game's reads
-  have no time limit yet, though: a share that stops answering without
-  closing the connection (a PC going to sleep, Wi-Fi dropping out) leaves
-  the game waiting on its read, so it freezes rather than showing a disc
-  error.
+  game's next read fails, as a pulled-out card would. Each network READ
+  has a ten-second limit, including sending the request and receiving its
+  whole reply. If the share stops answering (a PC going to sleep, Wi-Fi
+  dropping out), the read ends with the game's normal disc-read error.
+  Later reads that need the connection also fail; it is not reconnected
+  during play.
 - A game that starts or resets the Wii's network itself (online play,
   WiiConnect24) may close the connection.
 - The share must be reachable at the speed the game reads: wired or

@@ -102,7 +102,8 @@ const char* const kCredits[] = {
     "and network cleanup before a launch.",
     "",
     "Dolphin, wiibrew and the Riivolution patch format wiki: how the Wii and the patch format behave, "
-    "read as documentation. Dolphin also for how the Wii Remote extension's encryption key is used "
+    "read as documentation. Dolphin and libogc also for timed network waits used by the in-game read deadline, "
+    "and Dolphin for how the Wii Remote extension's encryption key is used "
     "(the Wii U Pro Controller translator).",
     "",
     "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.",

@@ -166,7 +166,8 @@ contains theirs names them in its file header, and
 - **Dolphin**, **wiibrew**, the **Riivolution patch format wiki** and
   **libruntimeiospatch**: how the Wii, IOS and the patch format behave,
   including read-only WAD title-key decryption through IOS
-  (read as documentation); Dolphin also for how the Wii Remote extension's
+  (read as documentation); Dolphin and libogc also for timed network waits
+  used by the in-game read deadline, and Dolphin for how the Wii Remote extension's
   encryption key is used (the Pro Controller translator). **libwbfs** by Kwiirk and contributors: the
   WBFS drive layout. **Friivolution** by december: the launch argument
   other loaders pass (both read as documentation, nothing copied).

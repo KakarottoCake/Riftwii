@@ -131,6 +131,7 @@ extern "C" {
 #define RT_PHASE_NO_DRIVE 8u /* a read the table serves whole: the null round trip that starts it */
 #define RT_PHASE_NET_SEND 9u  /* RVZ on a network share: a READ request is being sent */
 #define RT_PHASE_NET_RECV 10u /* RVZ on a network share: part of its reply is being received */
+#define RT_PHASE_NET_POLL 11u /* IOS waits for socket readiness within the READ's deadline */
 
 /* DI results as the DVD driver sees them (wiibrew /dev/di). */
 #define RT_DI_SUCCESS 1
@@ -749,6 +750,9 @@ static inline uint32_t rt_fs_state_bytes(uint32_t savegame, uint32_t clone) {
  * copy of the RVZ's own table for the game partition's groups in data
  * order): the file offset / 4, then the stored size with two flags. */
 #define RT_RVZ_MAGIC 0x5257525Au           /* 'RWRZ' */
+/* Ten seconds at the Wii's 60.75 MHz time base: allow a slow share, but
+ * return a disc error when a sleeping PC or lost Wi-Fi stops a READ. */
+#define RT_RVZ_NET_READ_TICKS 607500000u
 #define RT_RVZ_COMPRESSED 0x80000000u      /* stored with Zstandard */
 #define RT_RVZ_PACKED 0x40000000u          /* RVZ packing after the exception lists */
 #define RT_RVZ_SIZE_MASK 0x3FFFFFFFu
@@ -837,13 +841,16 @@ struct rt_rvz_state {
     uint32_t net_request_len;     /* bytes of the request */
     uint32_t net_sent;            /* of those, sent */
     uint32_t net_want;            /* data bytes it asks for */
+    uint32_t net_start_ticks;     /* this READ's deadline includes sending and every reply fragment */
     uint32_t net_broken;          /* a reply went wrong: the connection is out of step, so every
                                    * read after fails at once instead of reading the wrong bytes */
     int32_t net_last;             /* the last network result: a socket error, or rtnet's */
     uint32_t net_status;          /* the server's status when it refused a read */
     uint32_t net_reads;           /* READs answered */
     uint32_t net_recvs;           /* receives it took */
+    uint32_t net_poll_events;     /* wanted readiness, kept apart from IOS's output */
     uint32_t net_params[10] __attribute__((aligned(32)));  /* sendto's and recv's parameter block */
+    uint32_t net_poll[8] __attribute__((aligned(32)));     /* one pollsd, alone on its cache line */
     uint8_t net_request[RTNET_REQUEST_BYTES] __attribute__((aligned(32)));
     struct rtnet_conn net;
     uint32_t entries[RT_RVZ_ENTRIES_PER_SECTOR * 2] __attribute__((aligned(32)));  /* one table sector */
@@ -1036,6 +1043,7 @@ int rt_is_di_read(uint32_t ioctl, const uint32_t* in, uint32_t in_len);
 uint32_t rt_checksum(const uint8_t* bytes, uint32_t length); /* h = h * 31 + byte */
 
 #ifndef RT_TARGET_PPC
+extern uint32_t rt_host_rvz_ticks; /* the RVZ clock, advanced by host tests */
 /* Host stand-ins for the game's IOS_IoctlvAsync and the unhooked
  * IOS_IoctlAsync (the console calls through rt_context.ioctlv_async and
  * di_read_entry). Tests set them; they return the IPC result. */
