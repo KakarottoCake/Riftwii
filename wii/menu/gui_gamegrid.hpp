@@ -73,7 +73,8 @@ inline const std::string& CoverName(const GridItem& item) {
 
 // The tile's made-up cover (madecover.hpp): its name on a blank cover, for
 // a game with no cover, or nullptr until it is made. Not for the disc drive.
-const u8* MadeUpCoverFor(const GridItem& item);
+// `textBottom` reserves any overlaid labels, in stored cover pixels.
+const u8* MadeUpCoverFor(const GridItem& item, int textBottom = 95);
 
 class GuiGameGrid : public GuiElement {
 public:

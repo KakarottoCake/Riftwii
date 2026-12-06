@@ -58,6 +58,7 @@ enum class SlotState { Empty, Ready };
 struct Slot {
     std::string key;
     std::string label;  // the title and ID printed on it
+    int textBottom = 0;
     u8* data = nullptr;
     SlotState state = SlotState::Empty;
     u32 used = 0;  // the frame it was last asked for
@@ -65,6 +66,7 @@ struct Slot {
 
 struct Request {
     std::string key, label, title, id;
+    int textBottom;
 };
 
 Slot g_slots[kSlots];
@@ -250,6 +252,17 @@ void DrawCentred(const std::string& text, int size, GXColor colour, int top) {
     g_text->Draw();
 }
 
+// Top-aligned menu text includes the font's ascender and descender, not
+// just its nominal size. Reserve both so low glyphs stay above the badges.
+int LineHeight(int size) {
+    g_text->SetFontSize(size);
+    g_text->SetText("");
+    g_text->GetTextWidth();  // load the font at this size
+    ftgxDataOffset offset;
+    fontSystem[size]->getOffset(L"", &offset);
+    return offset.ascender - offset.descender;
+}
+
 // The blank cover and its name into the frame buffer's top left corner,
 // then copied out at half the size into `slot`. The windows draw over
 // that corner afterwards (the backdrop fills the whole screen first).
@@ -258,18 +271,42 @@ void Make(const Request& request, Slot& slot) {
     const int titleWidth = kDrawW - 2 * kTitleMargin;
     const int titleSize = TitleSizeFor(request.title, titleWidth);
     const int lineGap = kTitleLineGap * titleSize / kTitleSize;
-    g_text->SetFontSize(titleSize);
-    const std::vector<std::string> lines = WrapName(request.title, titleWidth, kTitleLines);
-    // The name and the ID under it, together in the middle of the space
-    // between the band and the foot (the covers view's badges sit there).
-    const int idHeight = request.id.empty() ? 0 : kIdGap;
-    const int blockHeight = static_cast<int>(lines.size()) * lineGap + idHeight;
-    int top = (kTitleTop + kTitleBottom - blockHeight) / 2;
+    const int titleHeight = LineHeight(titleSize);
+    const int idHeight = request.id.empty() ? 0 : LineHeight(kIdSize);
+    const int bottom = std::min(kTitleBottom, request.textBottom * 2);
+    const int availableHeight = bottom - kTitleTop;
+    std::vector<std::string> lines;
+    int blockHeight = 0;
+    int idOffset = 0;
+    // Narrow grid covers have a badge higher up their face. Keep the font
+    // readable and wrap to fewer lines, with the usual ellipsis, when the
+    // full title and ID would run into that reserved row.
+    for (int lineLimit = kTitleLines; lineLimit > 0; --lineLimit) {
+        g_text->SetFontSize(titleSize);
+        lines = WrapName(request.title, titleWidth, lineLimit);
+        const int lastLineTop = lines.empty() ? 0 : (static_cast<int>(lines.size()) - 1) * lineGap;
+        blockHeight = lines.empty() ? 0 : lastLineTop + titleHeight;
+        idOffset = lines.empty() ? 0 : lastLineTop + kIdGap;
+        if (idHeight > 0) blockHeight = std::max(blockHeight, idOffset + idHeight);
+        if (blockHeight <= availableHeight) break;
+    }
+    bool showId = idHeight > 0;
+    if (blockHeight > availableHeight) {
+        // An unusually small text area keeps the shortened title first.
+        showId = false;
+        blockHeight = lines.empty() ? 0 : titleHeight;
+        if (blockHeight > availableHeight) {
+            lines.clear();
+            blockHeight = 0;
+        }
+    }
+    int top = kTitleTop + (availableHeight - blockHeight) / 2;
+    const int idTop = top + idOffset;
     for (const std::string& line : lines) {
         DrawCentred(line, titleSize, g_ink, top);
         top += lineGap;
     }
-    if (!request.id.empty()) DrawCentred(request.id, kIdSize, g_inkDim, top + kIdGap - lineGap);
+    if (showId) DrawCentred(request.id, kIdSize, g_inkDim, idTop);
 
     GX_SetTexCopySrc(0, 0, kDrawW, kDrawH);
     GX_SetTexCopyDst(riftwii::kCoverWidth, riftwii::kCoverHeight, GX_TF_RGB5A3, GX_TRUE);
@@ -279,6 +316,7 @@ void Make(const Request& request, Slot& slot) {
     Menu_SetPictureCopy(false);
     slot.key = request.key;
     slot.label = request.label;
+    slot.textBottom = request.textBottom;
     slot.state = SlotState::Ready;
     slot.used = g_frame;
 }
@@ -297,13 +335,14 @@ Slot* FreeSlot() {
 
 }  // namespace
 
-const u8* MadeUpCover(const std::string& key, const std::string& title, const std::string& id) {
+const u8* MadeUpCover(const std::string& key, const std::string& title, const std::string& id, int textBottom) {
     if (key.empty() || !skin::blankCover.data || (g_poolTried && !g_poolReady)) return nullptr;
+    textBottom = std::clamp(textBottom, kTitleTop / 2, kTitleBottom / 2);
     const std::string label = title + '\n' + id;
     for (Slot& s : g_slots) {
         if (s.state == SlotState::Empty || s.key != key) continue;
-        if (s.label != label) {
-            // The name changed (GameTDB's names came): made again.
+        if (s.label != label || s.textBottom != textBottom) {
+            // The name or the view's room for text changed: made again.
             s.key.clear();
             break;
         }
@@ -312,7 +351,7 @@ const u8* MadeUpCover(const std::string& key, const std::string& title, const st
     }
     for (const Request& r : g_waiting)
         if (r.key == key) return nullptr;
-    if (g_waiting.size() < kMaxWaiting) g_waiting.push_back({key, label, title, id});
+    if (g_waiting.size() < kMaxWaiting) g_waiting.push_back({key, label, title, id, textBottom});
     return nullptr;
 }
 
