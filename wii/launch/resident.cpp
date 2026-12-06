@@ -80,6 +80,29 @@ bool unpack_blob(const std::uint8_t* packed, std::size_t size, std::vector<std::
     return true;
 }
 
+// An RVZ on a network share: the connection the loader opened and handed
+// over (netshare::Client::hand_off), as runtime/rtnet.h's reader goes on
+// from it.
+void fill_rvz_net(rt_rvz_state& st, const RvzResidentOptions& rvz) {
+    const netshare::StreamHandle& net = rvz.net;
+    st.on_net = 1;
+    st.net_fd = static_cast<std::uint32_t>(rvz.net_fd);
+    st.net_file_bytes = net.size;
+    rtnet_conn& conn = st.net;
+    conn.protocol = net.protocol == netshare::Protocol::Smb2 ? RTNET_SMB2 : RTNET_NFS4;
+    conn.socket = net.socket;
+    conn.message_id = net.next_message_id;
+    conn.session_id = net.session_id;
+    conn.tree_id = net.tree_id;
+    std::memcpy(conn.file_id, net.file_id.data(), sizeof(conn.file_id));
+    conn.xid = net.next_xid;
+    conn.uid = net.uid;
+    conn.gid = net.gid;
+    const std::size_t handle_bytes = std::min(net.file_handle.size(), sizeof(conn.fh));
+    conn.fh_len = static_cast<std::uint32_t>(handle_bytes);
+    if (handle_bytes != 0) std::memcpy(conn.fh, net.file_handle.data(), handle_bytes);
+}
+
 }  // namespace
 
 std::uint32_t game_arena1_hi() {
@@ -584,6 +607,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         st->extent_count = static_cast<std::uint32_t>(options.rvz.extents.size());
         st->table_extent_count = static_cast<std::uint32_t>(options.rvz.table_extents.size());
         st->on_usb = options.rvz.usb_fd >= 0 ? 1 : 0;
+        if (options.rvz.on_net) fill_rvz_net(*st, options.rvz);
         st->cached_group = RT_RVZ_NO_GROUP;
         st->entry_sector = RT_RVZ_NO_GROUP;
         std::copy(options.rvz.extents.begin(), options.rvz.extents.end(), st->extents);

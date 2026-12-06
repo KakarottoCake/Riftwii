@@ -3610,6 +3610,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     install_wpad_log_last(extras);
     settime(secs_to_ticks(static_cast<u64>(std::time(nullptr)) - kWiiEpochOffset));
 
+    // An RVZ on a network share: the loader's reads are done, and the
+    // runtime reads over a connection of its own.
+    close_share_reads();
     release_card_and_log();
     // The resident starts with the game; from here it needs the selected
     // raw-card fd for SD-backed reads and savegame writes.

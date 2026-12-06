@@ -10,6 +10,7 @@
 #include "filedevice.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/netshare_client.hpp"
 #include "riftwii/rvz.hpp"
 #include "rt_hook.h"
 #include "rtfat.h"
@@ -76,6 +77,12 @@ struct RvzResidentOptions {
     // The RVZ is on the USB drive: d2x's /dev/usb2 handle (wii/storage/umsdev.hpp)
     // and `extents` are its sectors. -1: on the card.
     std::int32_t usb_fd = -1;
+    // The RVZ is on a network share (docs/NETSHARES.md): no `extents`; the
+    // runtime reads it over the connection in `net`, through its own
+    // handle to IOS's /dev/net/ip/top.
+    bool on_net = false;
+    std::int32_t net_fd = -1;
+    netshare::StreamHandle net;
 };
 
 // The game's own Reset (riftwii/osrestart.hpp): the runtime takes OSRestart,
