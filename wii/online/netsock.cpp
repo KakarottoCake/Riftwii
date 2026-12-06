@@ -20,7 +20,7 @@
 namespace riftwii::wii {
 namespace {
 
-bool g_up = false;
+volatile bool g_up = false;
 // A failed start can still have started IOS's socket service.
 bool g_needs_cleanup = false;
 volatile bool g_failed = false;
@@ -237,7 +237,9 @@ DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::u
             sockaddr_in from;
             socklen_t from_len = sizeof(from);
             const s32 got = net_recvfrom(s, reply, sizeof(reply), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
-            if (got <= 0 || ntohl(from.sin_addr.s_addr) != server_ip || ntohs(from.sin_port) != kDnsPort) continue;
+            // The port is checked when IOS gives one (0: not filled in).
+            const bool wrong_port = from.sin_port != 0 && ntohs(from.sin_port) != kDnsPort;
+            if (got <= 0 || ntohl(from.sin_addr.s_addr) != server_ip || wrong_port) continue;
             const DnsReply parsed = parse_dns_reply(reply, static_cast<std::size_t>(got), host, id, ip);
             if (parsed == DnsReply::NotAnswer) continue;
             result = parsed;

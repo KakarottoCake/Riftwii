@@ -8389,7 +8389,11 @@ static int MenuSource(FrontendState& state)
 		// no answer meanwhile, and GameTDB's database, are asked for again.
 		if (riftwii::wii::NetRecoveries() != g_netRecoveriesSeen) {
 			g_netRecoveriesSeen = riftwii::wii::NetRecoveries();
+			// The card being full is not the network's doing: the 3D covers
+			// stay stopped for it.
+			const bool cardFailed = g_covers3dCardFailed;
 			ResetCoverDownloads();
+			g_covers3dCardFailed = cardFailed;
 			coverQueue.clear();
 			queueCovers();
 			g_gcBannersAsked.clear();
@@ -15462,6 +15466,12 @@ static void MenuCheats(FrontendState& state)
 		std::string text = tr("Downloading cheats...");
 		say(text);
 		ResumeGui();
+		// Download is the player asking: the network is tried now, not
+		// after the pause it is in since its last failure.
+		if (riftwii::wii::NetFailed()) {
+			std::string why;
+			riftwii::wii::NetStart(why, true);
+		}
 		std::string error;
 		const std::size_t before = loaded ? file.cheats.size() : 0;
 		const bool hadFile = loaded;
