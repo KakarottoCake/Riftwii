@@ -74,6 +74,15 @@ struct MemoryPatch {
     std::uint64_t align = 1;
 };
 
+// <dlc external=…>: the game's downloadable content (the 00010005 title
+// beside it) is read from `external`'s private/wii/data/<code> folder, as
+// Riivolution serves it, instead of from the console's NAND. The title
+// and the folder are the game's own, so the element only names the folder
+// its content comes from.
+struct DlcPatch {
+    std::string external;
+};
+
 struct SavegamePatch {
     std::string external;
     bool clone = true;
@@ -87,7 +96,7 @@ struct ShiftPatch {
     std::string destination;
 };
 
-enum class PatchKind { File, Folder, Memory, Savegame, Shift };
+enum class PatchKind { File, Folder, Memory, Savegame, Dlc, Shift };
 
 // Document order across the per-kind vectors below, so later runtime work
 // can honour "first entry wins / last entry wins" rules exactly as written.
@@ -102,6 +111,7 @@ struct Patch {
     std::vector<FolderPatch> folders;
     std::vector<MemoryPatch> memory;
     std::vector<SavegamePatch> savegames;
+    std::vector<DlcPatch> dlc;
     std::vector<ShiftPatch> shifts;
     std::vector<PatchStep> order;
 };
@@ -166,6 +176,10 @@ struct PlanOptions {
     bool allow_folders = false;
     bool allow_memory = false;
     bool allow_savegames = false;
+    // <dlc> needs a runtime that serves that folder: the resident runtime
+    // does for an SD or disc launch, which sets this. Off, a pack that
+    // selects it is refused (src/patching/patch.cpp), as for a network pack.
+    bool allow_dlc = false;
     bool allow_filename_targets = false;
 };
 
@@ -174,6 +188,7 @@ struct Plan {
     std::vector<FolderPatch> folders;
     std::vector<MemoryPatch> memory;
     std::vector<SavegamePatch> savegames;
+    std::vector<DlcPatch> dlc;
     std::vector<ShiftPatch> shifts;
     std::vector<PatchStep> order;
 };

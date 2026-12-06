@@ -1794,7 +1794,10 @@ plays on, and the game's rumble reaches both motors.
 
 As with the other USB pads, plug the controller in before starting a
 game. The session log names it ("an Xbox 360 maker's device, tried as a
-wired Xbox 360 pad") and its port. Wireless Xbox 360 controllers (through
+wired Xbox 360 pad") and its port. A maker's device that is not a pad
+(Logitech's USB microphone for Rock Band 3, 046d:0a03) is left to the
+game: only a device with the pad's own interface counts. Wireless Xbox
+360 controllers (through
 the Wireless Gaming Receiver) and Xbox One or Series controllers are not
 supported. These pads have been tested in Dolphin, but not yet on a real
 Wii.
@@ -1986,7 +1989,54 @@ works here:
   files; otherwise the shift is skipped with a note.
 
 The log notes each yes/no value, hex value and cut-off text read this way.
-`<dlc>` (Rock Band downloadable content) is not supported.
+`<dlc external="...">` is the game's downloadable content: Rock Band
+packs use it to make the game read its `00010005` title from that
+folder's `private/wii/data/<code>` folder (`sZJE` is Rock Band 3's, and
+`/` is the card's root) instead of from the console's NAND, where that
+copy lives at `title/00010005/<code>/content`. The path is read like
+every other external one and is required: an element without it stops
+the pack from loading, so a game never starts without the content its
+pack asked for. The title and the folder are the game's own.
+Riivolution's patch-format wiki does not document the element, so
+RiftWii's behaviour comes from testing. RiftWii reads the folder's
+`private/wii/data/<code>` itself and answers the game from there while
+it runs. Each `<NNN>.bin` file is the content the game opens by that
+number, and the folder must also hold the title's own `title.tmd`: its
+content records say each content's ID, type and size, which are not made
+up from the numbers (Rock Band 3's content 223 has the ID 0xE8, and its
+first content's type is 0x0001). Only the records whose `<NNN>.bin` file
+is there are served, so a pack can ship a title's whole TMD and just the
+songs it adds: a full Rock Band 3 title lists 501 contents, and the
+count the game reads is the number of contents the folder holds (every
+listed `<NNN>.bin` there, `000.bin` included, which is not a song). The game
+also reads the title's own TMD whole: the folder's `title.tmd` is served
+with its signature and all its records, as a console serves the title it
+has installed, while the songs the game lists and plays are the ones on
+the card. A record without its file, and a `<NNN>.bin` the TMD does not
+list, are named in `boot.log`. The folder must be on the SD card: a folder that is missing,
+holds no plain content, has no `title.tmd` or lies too far into the card
+for the game's paths stops the launch with the reason. A pack on a USB
+drive finds its folder on that drive, so its launch stops too, saying
+RiftWii reads DLC from the SD card only: put such a pack on the SD card.
+A pack from a network server can't carry DLC yet; its sync says `<dlc>`
+is not supported. A content file that can't be read, or is shorter than
+its `title.tmd` record, also stops the launch; a longer one is served up
+to the record's size. RiftWii also makes
+the card log for a pack whose only redirect is its DLC, without a save
+folder, so the menu's problem report says whether the card answered the
+game's content requests. A folder named in capitals (`SZJE` for Rock
+Band 3's `sZJE`) is served under both spellings. The folder must hold
+the files as the pack ships them, unencrypted. The game keeps its own
+copy of these songs in this same folder on the card when the player
+answers Yes to its SD card question, in the Wii Menu's standard backup:
+a 0x70-byte header whose `Bk` magic gives it away, then the TMD and the
+content encrypted for the console. RiftWii refuses one of those by name
+rather than serving a song that cannot play, and serves a file that is
+not a U8 archive with a note in `boot.log`, except content 0, which
+is a short text file in a correct pack. A `<dlc>` outside a
+`<patch>` is refused the
+same way,
+since nothing could carry it.
 
 ### Controls
 
@@ -2173,6 +2223,14 @@ when dpaste.com can't be reached, and RiftWii shows its link and a QR code
 of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.
+
+The last launch's card log also counts the game's requests for a pack's
+DLC that RiftWii answered (counts, not a list of songs). Those include
+the title's details, which RiftWii answers from memory without opening a
+file, so the count is not the number of songs read. A card error during
+play writes the counts as they were at that moment; only the game's own
+Reset or **Return to RiftWii** writes the final ones, so leave the game
+that way before sending a report.
 
 The report is also saved as `sd:/riftwii/report.txt`. If it could not be
 sent (no internet, or neither site answered), send that file instead.

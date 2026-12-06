@@ -64,9 +64,14 @@ bool parse_card_log(const std::uint8_t* bytes, std::size_t size, CardLog& out) {
     log.failures = be32(bytes + 20);
     log.retries = be32(bytes + 24);
     log.settle_polls = be32(bytes + 28);
+    log.es_requests = be32(bytes + 32);
+    log.es_refused = be32(bytes + 36);
+    log.es_short_reads = be32(bytes + 40);
+    log.es_card_opens = be32(bytes + 44);
+    log.es_learned = be32(bytes + 48);
     const std::size_t kept = log.events < kCardLogRecords ? log.events : kCardLogRecords;
     for (std::size_t i = 0; i < kept; ++i) {
-        const std::uint8_t* r = bytes + 32 + i * 32;
+        const std::uint8_t* r = bytes + kCardLogHeaderBytes + i * 32;
         CardLogEvent e;
         e.kind = r[0];
         e.attempt = r[1];
@@ -92,6 +97,16 @@ std::vector<std::string> describe_card_log(const CardLog& log) {
                            static_cast<unsigned>(log.events), log.path < 3 ? kPaths[log.path] : "an unknown path",
                            static_cast<unsigned>(log.transfers), static_cast<unsigned>(log.failures),
                            static_cast<unsigned>(log.retries), static_cast<unsigned>(log.settle_polls)));
+    // A pack's DLC: whether the card answered the game's requests for its
+    // contents, which a tester's report otherwise would not say.
+    if (log.es_requests != 0 || log.es_refused != 0 || log.es_short_reads != 0 || log.es_card_opens != 0 ||
+        log.es_learned != 0) {
+        lines.push_back(format("DLC: %u content request(s) the card answered, %u refused, %u read short; the game opened "
+                               "/dev/es %u time(s) and %u content file(s) on the card",
+                               static_cast<unsigned>(log.es_requests), static_cast<unsigned>(log.es_refused),
+                               static_cast<unsigned>(log.es_short_reads), static_cast<unsigned>(log.es_learned),
+                               static_cast<unsigned>(log.es_card_opens)));
+    }
     const std::uint32_t first = log.kept.empty() ? 0 : log.kept.front().time;
     for (const CardLogEvent& e : log.kept) {
         std::string line = format("  +%.3f s  ", (e.time - first) / kTicksPerSecond);
