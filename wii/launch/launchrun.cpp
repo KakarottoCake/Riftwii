@@ -750,9 +750,14 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                 // The app reloads IOS itself (CTGP asks for IOS37), which
                 // would drop d2x and the game with it: d2x blocks that.
                 Session s(source, "sd:/riftwii/boot.log");
-                if (ctgpr_channel && !prepare_channel_partition_layout(s.source.game, error)) {
+                bool no_fat32 = false;
+                if (ctgpr_channel && !prepare_channel_partition_layout(s.source.game, error, &no_fat32)) {
                     logf("CTGP-R channel: the virtual disc's partition layout could not be prepared (%s)\n", error.c_str());
-                    error = tr("CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log.");
+                    // The common case (an NTFS-only drive) gets its fix on
+                    // screen; boot.log keeps the detail for the rest.
+                    error = no_fat32
+                        ? tr("CTGP-R's channel can't start Mario Kart Wii from this USB drive, because the drive has no FAT32 partition. On a computer, add a small FAT32 partition (64 MB is enough) to this drive; your games can stay where they are.")
+                        : tr("CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log.");
                     return false;
                 }
                 if (!SetCtgpDefaults(app, true, error)) return false;

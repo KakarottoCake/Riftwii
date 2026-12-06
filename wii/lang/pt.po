@@ -4752,6 +4752,9 @@ msgstr "a atualização oferecida pelo servidor mudou depois de escolher Atualiz
 msgid "CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."
 msgstr "Não foi possível preparar a imagem de jogo do CTGP-R. O motivo está em sd:/riftwii/boot.log."
 
+msgid "CTGP-R's channel can't start Mario Kart Wii from this USB drive, because the drive has no FAT32 partition. On a computer, add a small FAT32 partition (64 MB is enough) to this drive; your games can stay where they are."
+msgstr "O canal do CTGP-R não pode iniciar o Mario Kart Wii a partir desta unidade USB, porque ela não tem uma partição FAT32. Em um computador, adicione uma pequena partição FAT32 (64 MB é suficiente) a esta unidade; seus jogos podem ficar onde estão."
+
 msgid "The SD card is full"
 msgstr "O cartão SD está cheio"
 

@@ -9367,6 +9367,14 @@ T["CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.
 )
 KO["CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."] = "CTGP-R 게임 이미지를 준비하지 못했습니다. 이유는 sd:/riftwii/boot.log에 있습니다."
 FR["CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."] = "Impossible de préparer l'image de jeu de CTGP-R. La raison se trouve dans sd:/riftwii/boot.log."
+T["CTGP-R's channel can't start Mario Kart Wii from this USB drive, because the drive has no FAT32 partition. On a computer, add a small FAT32 partition (64 MB is enough) to this drive; your games can stay where they are."] = (
+    "El canal de CTGP-R no puede iniciar Mario Kart Wii desde esta unidad USB, porque no tiene partición FAT32. En una computadora, añade una pequeña partición FAT32 (64 MB es suficiente) a esta unidad; tus juegos pueden quedarse donde están.",
+    "CTGP-RのチャンネルはこのUSBドライブからMario Kart Wiiを起動できません。FAT32パーティションがないためです。パソコンでこのドライブに小さなFAT32パーティション（64 MBで十分です）を追加してください。ゲームはそのままで大丈夫です。",
+    "O canal do CTGP-R não pode iniciar o Mario Kart Wii a partir desta unidade USB, porque ela não tem uma partição FAT32. Em um computador, adicione uma pequena partição FAT32 (64 MB é suficiente) a esta unidade; seus jogos podem ficar onde estão.",
+    "Il canale di CTGP-R non può avviare Mario Kart Wii da questa unità USB perché non ha una partizione FAT32. Su un computer, aggiungi una piccola partizione FAT32 (64 MB bastano) a questa unità; i tuoi giochi possono restare dove sono.",
+)
+KO["CTGP-R's channel can't start Mario Kart Wii from this USB drive, because the drive has no FAT32 partition. On a computer, add a small FAT32 partition (64 MB is enough) to this drive; your games can stay where they are."] = "CTGP-R 채널은 이 USB 드라이브에서 Mario Kart Wii를 시작할 수 없습니다. FAT32 파티션이 없기 때문입니다. 컴퓨터에서 이 드라이브에 작은 FAT32 파티션(64 MB면 충분합니다)을 추가하세요. 게임은 그대로 두어도 됩니다."
+FR["CTGP-R's channel can't start Mario Kart Wii from this USB drive, because the drive has no FAT32 partition. On a computer, add a small FAT32 partition (64 MB is enough) to this drive; your games can stay where they are."] = "Le canal de CTGP-R ne peut pas lancer Mario Kart Wii depuis ce lecteur USB, car il n'a pas de partition FAT32. Sur un ordinateur, ajoute une petite partition FAT32 (64 MB suffisent) à ce lecteur ; tes jeux peuvent rester où ils sont."
 
 T.update({
     "The SD card is full": (
