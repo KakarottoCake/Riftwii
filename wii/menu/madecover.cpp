@@ -342,18 +342,26 @@ const u8* MadeUpCover(const std::string& key, const std::string& title, const st
     // One cover per name and room for text: the grid (its badge row kept
     // clear) and the shelf (the whole cover) each keep theirs, so switching
     // between them does not make every cover again.
+    // A changed name retires every cover made with the old one, whatever
+    // its room for text, so MadeUpCoverMade never hands out a stale one.
+    for (Slot& s : g_slots) {
+        if (s.state != SlotState::Empty && s.key == key && s.label != label) s.key.clear();
+    }
     for (Slot& s : g_slots) {
         if (s.state == SlotState::Empty || s.key != key || s.textBottom != textBottom) continue;
-        if (s.label != label) {
-            // The name on it changed: made again.
-            s.key.clear();
-            break;
-        }
         s.used = g_frame;
         return s.data;
     }
-    for (const Request& r : g_waiting)
-        if (r.key == key && r.textBottom == textBottom) return nullptr;
+    for (Request& r : g_waiting) {
+        if (r.key != key || r.textBottom != textBottom) continue;
+        if (r.label != label) {
+            // Still waiting under the old name: made with the new one.
+            r.label = label;
+            r.title = title;
+            r.id = id;
+        }
+        return nullptr;
+    }
     if (g_waiting.size() < kMaxWaiting) g_waiting.push_back({key, label, title, id, textBottom});
     return nullptr;
 }
