@@ -24,12 +24,22 @@ bool g_up = false;
 // A failed start can still have started IOS's socket service.
 bool g_needs_cleanup = false;
 volatile bool g_failed = false;
-// A start that failed is not tried again for a minute: each try takes 20 s
-// or more (and a tester's menu sat for minutes on one, opening Cheats with
-// the network down); every download in between gets the same answer.
-constexpr unsigned kRetryMs = 60 * 1000;
+// A start that failed is tried again after a pause, so a Wii that starts
+// with no Wi-Fi (or loses it) finds the network again by itself. Each try
+// takes up to 20 s (a tester's menu sat for minutes on them, opening
+// Cheats with the network down), so the pause grows: 5 s after the first
+// failure, twice as long after each one more, at most a minute. Every
+// download in between gets the same answer at once.
+constexpr unsigned kFirstRetryMs = 5 * 1000;
+constexpr unsigned kLongestRetryMs = 60 * 1000;
+unsigned g_next_retry_ms = kFirstRetryMs;  // the pause after the next failure
+unsigned g_retry_ms = kFirstRetryMs;       // the pause after the last one
 u64 g_failed_at = 0;
 std::string g_failed_error;
+// The network failed or was lost since it was last up: the next start that
+// works is a recovery, which the menu hears of (NetRecoveries).
+bool g_had_trouble = false;
+volatile unsigned g_recoveries = 0;
 
 lwp_t g_job_thread = LWP_THREAD_NULL;
 void (*g_job)() = nullptr;
@@ -130,10 +140,57 @@ constexpr std::uint16_t kDnsPort = 53;
 constexpr int kDnsAnswerWaitMs = 2000;
 constexpr int kDnsTriesPerServer = 2;
 
+// The menu looks names up through public DNS servers first: Cloudflare's,
+// then Google's when Cloudflare's don't answer. A router's own DNS (what
+// IOS asks) is often slow or flaky, and some hand out no answer at all
+// for GameTDB. One try each with a shorter wait: the next server is the
+// retry, so a network that blocks them costs a few seconds once (they are
+// then skipped, below), not a minute.
+struct PublicDnsServer {
+    std::uint32_t ip;
+    const char* name;
+};
+constexpr PublicDnsServer kPublicDns[] = {
+    {0x01010101u, "1.1.1.1 (Cloudflare)"},
+    {0x01000001u, "1.0.0.1 (Cloudflare)"},
+    {0x08080808u, "8.8.8.8 (Google)"},
+    {0x08080404u, "8.8.4.4 (Google)"},
+};
+constexpr std::size_t kPublicDnsCount = sizeof(kPublicDns) / sizeof(kPublicDns[0]);
+constexpr int kPublicDnsWaitMs = 1500;
+// A server that did not answer is left out for five minutes, so every
+// lookup in between goes straight to the next one.
+constexpr unsigned kPublicDnsSkipMs = 5 * 60 * 1000;
+u64 g_public_dns_failed_at[kPublicDnsCount] = {};
+// One of them answered since the network last came up: from then on, none
+// of them answering means the connection itself was lost (a network that
+// blocks public DNS never sets this, and keeps the old behaviour).
+bool g_public_dns_answered = false;
+
+// Names found, kept for ten minutes: covers ask GameTDB's two names
+// hundreds of times a session, and each lookup is a round trip.
+constexpr unsigned kNameCacheMs = 10 * 60 * 1000;
+constexpr std::size_t kNameCacheSize = 32;
+struct CachedName {
+    std::string host;
+    std::uint32_t ip = 0;
+    u64 found_at = 0;
+};
+std::vector<CachedName> g_names;
+
+// Any change between questions will do for the ID: it only has to tell
+// this answer from a late one, and the source address is checked too.
+std::uint16_t next_dns_id() {
+    static std::uint16_t next_id = 0;
+    next_id = static_cast<std::uint16_t>(next_id + 1 + (static_cast<std::uint32_t>(gettime()) & 0xFF));
+    return next_id;
+}
+
 // One question to one DNS server, over UDP. Datagrams that are not the
 // answer to this question, or that come from another address, are ignored
 // until the wait ends.
-DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::uint16_t id, std::uint32_t& ip) {
+DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::uint16_t id, std::uint32_t& ip,
+                        int wait_ms = kDnsAnswerWaitMs, int tries = kDnsTriesPerServer) {
     std::uint8_t query[kDnsMaxMessage];
     const std::size_t query_size = build_dns_query(host, id, query, sizeof(query));
     if (query_size == 0) return DnsReply::NotAnswer;
@@ -146,15 +203,15 @@ DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::u
     sockaddr_in to = address_of(server);
 
     DnsReply result = DnsReply::NotAnswer;
-    for (int attempt = 0; attempt < kDnsTriesPerServer && result == DnsReply::NotAnswer; ++attempt) {
+    for (int attempt = 0; attempt < tries && result == DnsReply::NotAnswer; ++attempt) {
         if (net_sendto(s, query, static_cast<s32>(query_size), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to)) < 0)
             break;
         const u64 started = gettime();
         for (;;) {
             const u64 elapsed = diff_msec(started, gettime());
             // Stray datagrams must not restart the wait (as in DiscoverServers).
-            if (cancelled() || elapsed >= static_cast<u64>(kDnsAnswerWaitMs)) break;
-            if (!wait_for(s, POLLIN, kDnsAnswerWaitMs - static_cast<int>(elapsed))) break;
+            if (cancelled() || elapsed >= static_cast<u64>(wait_ms)) break;
+            if (!wait_for(s, POLLIN, wait_ms - static_cast<int>(elapsed))) break;
             std::uint8_t reply[kDnsMaxMessage];
             sockaddr_in from;
             socklen_t from_len = sizeof(from);
@@ -185,19 +242,126 @@ bool resolve_through_saved_dns(const std::string& host, std::uint32_t& ip) {
     const std::vector<std::uint32_t> servers = saved_dns_servers(config.data(), config.size());
     if (servers.empty()) return false;
 
-    // Any change between questions will do for the ID: it only has to tell
-    // this answer from a late one, and the source address is checked too.
-    static std::uint16_t next_id = 0;
     for (std::uint32_t server : servers) {
         if (cancelled()) return false;
-        next_id = static_cast<std::uint16_t>(next_id + 1 + (static_cast<std::uint32_t>(gettime()) & 0xFF));
         logf("DNS: asking the saved DNS server %u.%u.%u.%u for %s\n", (server >> 24) & 0xFF, (server >> 16) & 0xFF,
              (server >> 8) & 0xFF, server & 0xFF, host.c_str());
-        const DnsReply reply = ask_dns_server(server, host, next_id, ip);
+        const DnsReply reply = ask_dns_server(server, host, next_dns_id(), ip);
         if (reply == DnsReply::Address) return true;
         logf("DNS: that server %s\n", reply == DnsReply::NoAddress ? "has no address for it" : "did not answer");
     }
     return false;
+}
+
+// What the public DNS servers said about a name.
+enum class PublicLookup {
+    Found,      // `ip` is filled in
+    NoAddress,  // one answered: the internet has no IPv4 address by that name (a name on the home network may)
+    NoAnswer,   // none answered, or all are skipped for now
+};
+
+// Asks the public servers in order, leaving out the ones that did not
+// answer in the last five minutes.
+PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& ip) {
+    for (std::size_t i = 0; i < kPublicDnsCount; ++i) {
+        if (cancelled()) return PublicLookup::NoAnswer;
+        const u64 failed_at = g_public_dns_failed_at[i];
+        if (failed_at != 0 && diff_msec(failed_at, gettime()) < kPublicDnsSkipMs) continue;
+        const DnsReply reply = ask_dns_server(kPublicDns[i].ip, host, next_dns_id(), ip, kPublicDnsWaitMs, 1);
+        if (reply != DnsReply::NotAnswer) {
+            if (!g_public_dns_answered) logf("DNS: names are looked up through %s\n", kPublicDns[i].name);
+            g_public_dns_answered = true;
+            g_public_dns_failed_at[i] = 0;
+            return reply == DnsReply::Address ? PublicLookup::Found : PublicLookup::NoAddress;
+        }
+        g_public_dns_failed_at[i] = gettime();
+        logf("DNS: %s did not answer about %s; left out for five minutes\n", kPublicDns[i].name, host.c_str());
+    }
+    return PublicLookup::NoAnswer;
+}
+
+bool cached_name(const std::string& host, std::uint32_t& ip) {
+    for (const CachedName& name : g_names) {
+        if (name.host != host) continue;
+        if (diff_msec(name.found_at, gettime()) >= kNameCacheMs) return false;
+        ip = name.ip;
+        return true;
+    }
+    return false;
+}
+
+void remember_name(const std::string& host, std::uint32_t ip) {
+    CachedName* slot = nullptr;
+    for (CachedName& name : g_names) {
+        if (name.host == host) slot = &name;
+    }
+    if (slot == nullptr && g_names.size() < kNameCacheSize) {
+        g_names.emplace_back();
+        slot = &g_names.back();
+    }
+    // Full: the oldest makes room.
+    if (slot == nullptr) {
+        slot = &g_names.front();
+        for (CachedName& name : g_names) {
+            if (name.found_at < slot->found_at) slot = &name;
+        }
+    }
+    slot->host = host;
+    slot->ip = ip;
+    slot->found_at = gettime();
+}
+
+// What was learnt about this connection (which DNS servers answer, the
+// names found) is forgotten when it goes down: a new one may be another
+// network.
+void forget_connection() {
+    g_names.clear();
+    for (u64& failed_at : g_public_dns_failed_at) failed_at = 0;
+    g_public_dns_answered = false;
+}
+
+// Closes IOS's socket service (see NetStop).
+void shut_down_stack() {
+    net_deinit();
+    // libogc closes /dev/net/ip/top separately from the socket service
+    // started through KD. Both must be released when the next program
+    // keeps this IOS; an IOS reload would otherwise hide the leftover state.
+    net_wc24cleanup();
+    g_up = false;
+    g_needs_cleanup = false;
+    forget_connection();
+}
+
+// Asked after a lookup or a connection failed while the network is up: is
+// it this server, or did the Wi-Fi go? When the public DNS servers have
+// answered on this connection before and none of them does now, the
+// connection is gone: IOS's sockets are closed and the network counts as
+// failed, so the next start (after the first pause) connects again from
+// scratch. IOS does not do that by itself, and every download until then
+// would fail. `public_asked` says a lookup just found none answering, so
+// they need not be asked again.
+void check_connection(bool public_asked) {
+    if (!g_up || !g_public_dns_answered || cancelled()) return;
+    if (!public_asked) {
+        // Any name will do: an answer of any kind shows the link works.
+        // The skip marks are left alone so a server that is merely slow
+        // is not left out because of this probe.
+        for (const PublicDnsServer& server : kPublicDns) {
+            std::uint32_t ip = 0;
+            if (ask_dns_server(server.ip, "gametdb.com", next_dns_id(), ip, kPublicDnsWaitMs, 1) != DnsReply::NotAnswer)
+                return;
+            if (cancelled()) return;
+        }
+    }
+    logf("Network: the connection was lost (no DNS server answers any more); it is started again in %u s\n",
+         kFirstRetryMs / 1000);
+    shut_down_stack();
+    g_failed = true;
+    g_failed_at = gettime();
+    g_failed_error = "the network connection was lost; RiftWii is connecting again";
+    g_retry_ms = kFirstRetryMs;
+    g_next_retry_ms = kFirstRetryMs * 2;
+    g_had_trouble = true;
 }
 
 }  // namespace
@@ -205,7 +369,7 @@ bool resolve_through_saved_dns(const std::string& host, std::uint32_t& ip) {
 bool NetStart(std::string& error, bool retry) {
     NetWaitForBackground();
     if (g_up) return true;
-    if (!retry && g_failed && diff_msec(g_failed_at, gettime()) < kRetryMs) {
+    if (!retry && g_failed && diff_msec(g_failed_at, gettime()) < g_retry_ms) {
         error = g_failed_error;
         return false;
     }
@@ -236,30 +400,43 @@ bool NetStart(std::string& error, bool retry) {
                 "); check the connection in the Wii's Internet settings";
         g_failed_at = gettime();
         g_failed_error = error;
+        g_retry_ms = g_next_retry_ms;
+        g_next_retry_ms = g_next_retry_ms * 2 < kLongestRetryMs ? g_next_retry_ms * 2 : kLongestRetryMs;
+        g_had_trouble = true;
+        logf("Network: %s; trying again in %u s\n", error.c_str(), g_retry_ms / 1000);
+        // A start that failed leaves IOS half set up: the next try starts
+        // from a closed service, as after a lost connection (net_init
+        // returns at once while its handle is still open).
+        if (g_needs_cleanup) shut_down_stack();
         return false;
     }
     g_up = true;
     g_failed = false;
+    g_retry_ms = kFirstRetryMs;
+    g_next_retry_ms = kFirstRetryMs;
     const u32 ip = net_gethostip();
     // Only the network's part of the address: the log goes into problem
     // reports, which are posted publicly, and the first two numbers are
     // enough to tell a home network from none (0.0) or a self-assigned one.
     logf("Network: up, this Wii is %u.%u.x.x\n", (ip >> 24) & 0xFF, (ip >> 16) & 0xFF);
+    if (g_had_trouble) {
+        g_had_trouble = false;
+        g_recoveries = g_recoveries + 1;
+        logf("Network: connected again; downloads that failed meanwhile are tried again\n");
+    }
     return true;
 }
 
-bool NetFailed() { return g_failed; }
+// Only while the pause after a failure lasts: after it, the next download
+// tries the network again.
+bool NetFailed() { return g_failed && diff_msec(g_failed_at, gettime()) < g_retry_ms; }
+
+unsigned NetRecoveries() { return g_recoveries; }
 
 void NetStop() {
     NetWaitForBackground();
     if (!g_needs_cleanup) return;
-    net_deinit();
-    // libogc closes /dev/net/ip/top separately from the socket service
-    // started through KD. Both must be released when the next program
-    // keeps this IOS; an IOS reload would otherwise hide the leftover state.
-    net_wc24cleanup();
-    g_up = false;
-    g_needs_cleanup = false;
+    shut_down_stack();
 }
 
 void NetStopForLaunch() {
@@ -333,21 +510,38 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
         out.port = port;
         return true;
     }
-    hostent* host = net_gethostbyname(address.c_str());
-    if (host != nullptr && host->h_addr_list != nullptr && host->h_addr_list[0] != nullptr) {
-        std::uint32_t ip;
-        std::memcpy(&ip, host->h_addr_list[0], sizeof(ip));
-        out.ip = ntohl(ip);
+    std::uint32_t found = 0;
+    if (cached_name(address, found)) {
+        out.ip = found;
         out.port = port;
         return true;
     }
-    std::uint32_t saved_dns_ip = 0;
-    if (resolve_through_saved_dns(address, saved_dns_ip)) {
-        out.ip = saved_dns_ip;
+    // Public DNS first; a name it has no address for may be one on the home
+    // network (a RiiFS server, a share), which only the router knows, so
+    // IOS's resolver (the router's or the typed-in servers) comes next,
+    // then the typed-in servers asked directly.
+    const PublicLookup public_lookup = resolve_through_public_dns(address, found);
+    bool resolved = public_lookup == PublicLookup::Found;
+    if (!resolved && !cancelled()) {
+        hostent* host = net_gethostbyname(address.c_str());
+        if (host != nullptr && host->h_addr_list != nullptr && host->h_addr_list[0] != nullptr) {
+            std::uint32_t ip;
+            std::memcpy(&ip, host->h_addr_list[0], sizeof(ip));
+            found = ntohl(ip);
+            resolved = true;
+        }
+    }
+    if (!resolved && !cancelled()) resolved = resolve_through_saved_dns(address, found);
+    if (resolved) {
+        remember_name(address, found);
+        out.ip = found;
         out.port = port;
         return true;
     }
     error = "cannot find the address of " + address;
+    // None of the public servers answered: if they did earlier on this
+    // connection, the connection is gone.
+    if (public_lookup == PublicLookup::NoAnswer) check_connection(true);
     return false;
 }
 
@@ -425,6 +619,9 @@ bool SocketTransport::connect(const NetServer& server, int timeout_ms, std::stri
     if (rc != 0) {
         error = "cannot connect to " + server.label() + " (" + std::to_string(rc) + ")";
         close();
+        // A refusal is an answer: the network works, the server is not
+        // listening. Anything else (no answer at all) may be a lost Wi-Fi.
+        if (rc != -ECONNREFUSED && !cancelled()) check_connection(false);
         return false;
     }
     int on = 1;

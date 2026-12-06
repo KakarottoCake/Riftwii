@@ -86,13 +86,22 @@ bool exchange(const HttpUrl& url, const std::string& request, HttpResponse& resp
     // By address: GameTDB's names and covers come from one server under
     // two names.
     const std::string where = server.label();
+    // A network that came back may reach them now: the Wi-Fi may have been
+    // what failed.
+    static unsigned recoveries_seen = 0;
+    if (NetRecoveries() != recoveries_seen) {
+        recoveries_seen = NetRecoveries();
+        g_unreachable.clear();
+    }
     if (std::find(g_unreachable.begin(), g_unreachable.end(), where) != g_unreachable.end()) {
-        error = url.host + " (" + where + ") could not be reached earlier; not tried again until RiftWii starts again";
+        error = url.host + " (" + where + ") could not be reached earlier; not tried again until the network reconnects";
         return false;
     }
     SocketTransport socket;
     if (!socket.connect(server, timeout_ms, error)) {
-        g_unreachable.push_back(where);
+        // Not the server's fault when the connection itself was just found
+        // lost (NetFailed during the pause before reconnecting).
+        if (!NetFailed()) g_unreachable.push_back(where);
         return false;
     }
     // Each read waits at most the socket's timeout; the whole answer gets
