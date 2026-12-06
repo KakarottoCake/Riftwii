@@ -186,7 +186,8 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
 struct KeptOutCode {
     std::size_t line = 0;       // its first line (1 = the first after the header; at byte 8 * line)
     std::uint32_t lines = 0;    // the lines after its first (a string's, a C2's instructions)
-    std::uint32_t address = 0;  // where it writes
+    std::uint32_t address = 0;  // where it writes (0 when `unknown`)
+    bool unknown = false;       // it writes where the list alone can't say (only returned `with_unknown`)
 };
 
 // What codes_writing_into could and couldn't look at.
@@ -235,10 +236,13 @@ std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct
 // The same for the `size` bytes of a list at `gct`, read where they are
 // (the list as installed, with no copy to make), returning at most
 // `max_found` codes (`scan->more` says when there were more), so the
-// result's memory doesn't grow with the list.
+// result's memory doesn't grow with the list. `with_unknown` returns the
+// codes counted in `scan->unknown` too, marked `unknown`, so they can be
+// left out of the run along with the rest (one too long for one goto is
+// counted in `scan->too_long` instead).
 std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan = nullptr,
-                                            std::size_t max_found = SIZE_MAX);
+                                            std::size_t max_found = SIZE_MAX, bool with_unknown = false);
 
 // The first line of a code switched off by a goto over its `lines`
 // lines after the first (66200NNN, its value 0): goto, always, NNN lines

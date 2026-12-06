@@ -1177,7 +1177,8 @@ std::vector<SlotBCode> switch_off_slot_b_codes(std::vector<std::uint8_t>& gct, S
 namespace {
 
 std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t keep_out_start,
-                                            std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found) {
+                                            std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found,
+                                            bool with_unknown) {
     std::vector<KeptOutCode> found;
     bool more = false;     // found more than max_found
     bool no_room = false;  // no memory to note a found code: the scan says out_of_memory
@@ -1371,11 +1372,15 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             }
             if (!lands && tops_unknown && !absolute) cannot_tell = true;
         }
-        if (lands && !cannot_tell && extra > kMaxGotoLines) {
-            ++too_long;  // known to write there, but too long for one goto
-        } else if (lands && !cannot_tell && found.size() == max_found) {
+        if (cannot_tell) ++unknown;
+        // Returned: a code known to write there, and with `with_unknown`
+        // one that may.
+        const bool listed = cannot_tell ? with_unknown : lands;
+        if (listed && extra > kMaxGotoLines) {
+            ++too_long;  // too long for one goto
+        } else if (listed && found.size() == max_found) {
             more = true;
-        } else if (lands && !cannot_tell) {
+        } else if (listed) {
             // Grown twofold up to max_found, its room tried first, so a
             // full heap ends the scan with out_of_memory instead of
             // stopping RiftWii.
@@ -1386,11 +1391,10 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
                 KeptOutCode code;
                 code.line = (at - 8) / 8 + 1;
                 code.lines = static_cast<std::uint32_t>(extra);
-                code.address = static_cast<std::uint32_t>(address);
+                code.address = cannot_tell ? 0u : static_cast<std::uint32_t>(address);
+                code.unknown = cannot_tell;
                 found.push_back(code);
             }
-        } else if (cannot_tell) {
-            ++unknown;
         }
     });
     if (no_room || revisits.out_of_memory || stopped == kWalkOutOfMemory) {
@@ -1424,12 +1428,13 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
 
 std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,
                                             std::uint32_t keep_out_end, KeptOutScan* scan) {
-    return codes_writing_into(ListView{gct.data(), gct.size()}, keep_out_start, keep_out_end, scan, SIZE_MAX);
+    return codes_writing_into(ListView{gct.data(), gct.size()}, keep_out_start, keep_out_end, scan, SIZE_MAX, false);
 }
 
 std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t size, std::uint32_t keep_out_start,
-                                            std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found) {
-    return codes_writing_into(ListView{gct, size}, keep_out_start, keep_out_end, scan, max_found);
+                                            std::uint32_t keep_out_end, KeptOutScan* scan, std::size_t max_found,
+                                            bool with_unknown) {
+    return codes_writing_into(ListView{gct, size}, keep_out_start, keep_out_end, scan, max_found, with_unknown);
 }
 
 }  // namespace riftwii

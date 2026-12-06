@@ -617,6 +617,59 @@ void test_codes_writing_into() {
     EXPECT_FALSE(scan.more);
     EXPECT_EQ(scan.too_long, 0u);
 
+    // With `with_unknown`, the codes whose target the list can't tell come
+    // back too, marked, so a code build's run before the game leaves them
+    // out as well: here a C0 (its own instructions) and a write through the
+    // pointer, between a loader write and one to low memory, which stays.
+    {
+        const Bytes unknowns = gct({0x04A1A5B0, 0x60000000,                          // line 1: a word in the loader
+                                    0xC0000000, 0x00000001, 0x4E800020, 0x00000000,  // line 2: a C0, one line after
+                                    0x14000010, 0x00000001,                          // line 4: through the pointer
+                                    0x04001000, 0x00000001});                        // line 5: low memory, stays
+        EXPECT_EQ(codes_writing_into(unknowns.data(), unknowns.size(), lo, hi, &scan).size(), 1u);
+        EXPECT_EQ(scan.unknown, 2u);
+        const std::vector<KeptOutCode> all =
+            codes_writing_into(unknowns.data(), unknowns.size(), lo, hi, &scan, SIZE_MAX, true);
+        EXPECT_EQ(all.size(), 3u);
+        EXPECT_EQ(scan.unknown, 2u);
+        EXPECT_TRUE(scan.complete);
+        if (all.size() == 3) {
+            EXPECT_FALSE(all[0].unknown);
+            EXPECT_EQ(all[0].address, 0x80A1A5B0u);
+            EXPECT_TRUE(all[1].unknown);
+            EXPECT_EQ(all[1].line, 2u);
+            EXPECT_EQ(all[1].lines, 1u);
+            EXPECT_EQ(all[1].address, 0u);
+            EXPECT_TRUE(all[2].unknown);
+            EXPECT_EQ(all[2].line, 4u);
+            EXPECT_EQ(all[2].lines, 0u);
+        }
+        // They count toward max_found like the rest.
+        EXPECT_EQ(codes_writing_into(unknowns.data(), unknowns.size(), lo, hi, &scan, 2, true).size(), 2u);
+        EXPECT_TRUE(scan.more);
+    }
+    // A C0 too long for one goto (0x8000 lines of instructions) can't be
+    // left out: with `with_unknown` it is counted in too_long, so the plan
+    // starts the codes with the game.
+    {
+        Bytes long_c0;
+        put(long_c0, 0x00D0C0DE);
+        put(long_c0, 0x00D0C0DE);
+        put(long_c0, 0xC0000000);
+        put(long_c0, 0x00008000);
+        for (int i = 0; i < 0x8000; ++i) {
+            put(long_c0, 0x60000000);
+            put(long_c0, i == 0x7FFF ? 0x4E800020u : 0x60000000u);
+        }
+        put(long_c0, 0xF0000000);
+        put(long_c0, 0);
+        EXPECT_EQ(codes_writing_into(long_c0.data(), long_c0.size(), lo, hi, &scan, SIZE_MAX, true).size(), 0u);
+        EXPECT_EQ(scan.too_long, 1u);
+        EXPECT_EQ(scan.unknown, 1u);
+        EXPECT_EQ(codes_writing_into(long_c0.data(), long_c0.size(), lo, hi, &scan).size(), 0u);
+        EXPECT_EQ(scan.too_long, 0u);
+    }
+
     // A string into the range too long for one goto (0x40000 bytes, 0x8000
     // lines after its first): known to write there, so not "unknown", but
     // not returned either; the plan can't leave it out.

@@ -284,7 +284,11 @@ CodeHandler choose_code_handler(bool low_veneers) {
 // loader's own data, in MEM1: not the code list's room after the list,
 // which a code build's codes use as their own memory (REX's wrote over
 // such a table during the run, and 13 of its codes stayed switched off in
-// the game). Project+'s list has 136 such codes and REX's 188; the entry
+// the game). It also leaves out every code whose target the list can't
+// tell (through the game's pointers, a Gecko register or its own
+// instructions), as one could land on the loader too, its own data and
+// this table included. Project+'s list has 138 + 31 such codes, REX's
+// 189 + 22 and PMEX's 168 + 24; the entry
 // is small, as the loader's data sits below Home's scan stack, which must
 // still cover 0x81000000 (check_mem1_line.py): the code's line in the
 // list, the goto's length and the code's first word as it is just before
@@ -322,7 +326,8 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
     if (size == 0 || g_extras.code_builds.empty() || debug_off("prerunkeep")) return;
     KeptOutScan scan;
     const std::vector<KeptOutCode> found = codes_writing_into(reinterpret_cast<const std::uint8_t*>(list), size,
-                                                              kLoaderStart, kMem1End, &scan, kMaxLeftOutCodes);
+                                                              kLoaderStart, kMem1End, &scan, kMaxLeftOutCodes,
+                                                              true);
     bool lines_fit = true;  // every line fits the table's 16 bits
     for (const KeptOutCode& code : found) {
         if (code.line > 0xFFFF) lines_fit = false;
@@ -345,13 +350,13 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
              static_cast<unsigned>(scan.stopped_line), static_cast<unsigned>(scan.stopped_type));
         g_left_out_whole = false;
     } else if (scan.too_long != 0) {
-        logf("Codes: %u code(s) write where RiftWii's loader still runs but are too long to leave out (over %u "
-             "lines); the codes start with the game\n",
+        logf("Codes: %u code(s) write where RiftWii's loader still runs, or where the list can't tell, but are "
+             "too long to leave out (over %u lines); the codes start with the game\n",
              static_cast<unsigned>(scan.too_long), static_cast<unsigned>(kMaxGotoLines));
         g_left_out_whole = false;
     } else if (scan.more || !lines_fit) {
-        logf("Codes: more than %u codes write where RiftWii's loader still runs, or the list is too long to "
-             "plan; the codes start with the game\n",
+        logf("Codes: more than %u codes write where RiftWii's loader still runs or where the list can't tell, "
+             "or the list is too long to plan; the codes start with the game\n",
              static_cast<unsigned>(kMaxLeftOutCodes));
         g_left_out_whole = false;
     }
@@ -360,16 +365,24 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
         g_left_out[g_left_out_count++] =
             LeftOutCode{static_cast<std::uint16_t>(code.line), static_cast<std::uint16_t>(code.lines), 0};
     }
-    if (g_left_out_count != 0) {
+    // The ones known to write there, and the first's address.
+    std::size_t known = 0;
+    std::uint32_t first_address = 0;
+    for (const KeptOutCode& code : found) {
+        if (code.unknown) continue;
+        if (known == 0) first_address = code.address;
+        ++known;
+    }
+    if (known != 0) {
         logf("Codes: %u code(s) left out of the run before the game: they write where RiftWii's loader still runs "
              "(0x%08x up; the first at 0x%08x); the game gets them from its first frame\n",
-             static_cast<unsigned>(g_left_out_count), static_cast<unsigned>(kLoaderStart),
-             static_cast<unsigned>(found.front().address));
+             static_cast<unsigned>(known), static_cast<unsigned>(kLoaderStart), static_cast<unsigned>(first_address));
     }
     if (scan.unknown != 0) {
-        logf("Codes: %u code(s) write through the game's pointers, a Gecko register or their own instructions, "
-             "so where can't be told before they run; they run before the game as they are\n",
-             static_cast<unsigned>(scan.unknown));
+        logf("Codes: %u %scode(s) left out of the run before the game: they write through the game's pointers, "
+             "a Gecko register or their own instructions, so where can't be told before they run (it could be "
+             "RiftWii's loader); the game gets them from its first frame\n",
+             static_cast<unsigned>(scan.unknown), known != 0 ? "more " : "");
     }
 }
 
@@ -604,7 +617,8 @@ bool codes_run_first(bool debugger_handler, bool start_file_pending) {
 // patches Brawl's modules, which load there once the game runs), and
 // those writes landed on the loader's own code: on Project+ the pad hook
 // lost its GameCube controllers when they hit code still to run. So for
-// this run only, every code that writes there is switched off by a goto
+// this run only, every code that writes there, or may (one whose target
+// the list can't tell), is switched off by a goto
 // of its own length, and put back before the game starts; the game gets
 // it from its first frame, when the handler runs it again. The plan is
 // install_cheats' (g_left_out), as nothing in the heap may be read here.
