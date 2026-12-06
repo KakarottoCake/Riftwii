@@ -14,13 +14,15 @@ network tiles on the next scan. Choose All games to see games without
 mods; the Wii and GameCube views include their respective network games.
 The existing Games from setting still restricts Home to its chosen source.
 
-Picking a network game opens its game page with its cover. Play calls the
-network launch interface; a refused game shows its reason and no Play
-button. ISO and WBFS cannot start from shares yet. GameCube RVZs are
-listed as GameCube games but cannot start from shares either. The current
-launch interface still refuses RVZ starts with an explanation: actual
-streaming is separate work. Launch failures stay on the game page.
-There are no new settings; edit shares.txt on a computer.
+Picking a network game opens its game page with its cover. A Wii RVZ
+plays from the share: Play reads its headers over the network, makes it
+the selected game and leaves the menu, and the game starts as any other
+(see "Playing a game from a share" below). A game that cannot play shows
+its reason and no Play button: ISO and WBFS cannot start from shares yet,
+and GameCube RVZs are listed as GameCube games but cannot start from
+shares either. A failure to open the game stays on the game page. A
+network game starts without mod packs for now. There are no new
+settings; edit shares.txt on a computer.
 
 Put one address per line in `sd:/riftwii/shares.txt`:
 
@@ -68,6 +70,49 @@ The settings file is not added to problem reports.
 - **Windows NFS server:** its NFSv4 support is 4.1, which this NFSv4.0
   client does not speak. Use SMB instead.
 
+## Playing a game from a share
+
+Only RVZ files play from a share: the runtime in the game already serves
+an RVZ's reads itself, decrypted, so it only needs the bytes. ISO and WBFS
+would need it to decrypt the disc as well, which it does not do yet.
+
+A network game goes the way of an RVZ on the SD card, with its file read
+over the network instead of from a drive:
+
+1. Play opens the file (`open_share_game` in `wii/storage/usbcatalog.cpp`)
+   and reads its headers and what `check_rvz` says about it.
+2. The launch writes the RVZ's stub and group table to `sd:/riftwii/rvz/`,
+   reloads into d2x and reconnects after the reload. The loader reads the
+   disc's partition headers and the apploader reads the game's program
+   over this connection.
+3. The network is stopped for every launch (`NetStopForLaunch`), which
+   takes that connection with it. `rvz_resident_options` then starts the
+   network again, reconnects the loader's connection for the apploader,
+   and opens a second connection for the game. `netshare::Client::hand_off`
+   opens the file on it and gives up its socket without closing it,
+   together with the IDs the next request must carry (SMB2's message,
+   session and tree IDs and the file ID; NFS's next XID, the AUTH_SYS user
+   and the file handle).
+4. The runtime gets that socket and its own handle to IOS's
+   `/dev/net/ip/top`. Just before the game starts, the loader closes its own
+   connection (`close_share_reads`).
+5. In the game, each group of the RVZ the game needs is one READ request
+   (at most 64 KiB), sent and received asynchronously from the IPC
+   interrupt as the card's reads are (`runtime/rtnet.c`,
+   `rt_rvz_net_fetch` in `runtime/resident/rt_hook.c`). The group table
+   still comes from the SD card.
+
+Things to know:
+
+- The game's connection is opened once. If the server or the network
+  drops it, the game's next read fails, as a pulled-out card would.
+- A game that starts or resets the Wii's network itself (online play,
+  WiiConnect24) may close the connection.
+- The share must be reachable at the speed the game reads: wired or
+  strong Wi-Fi to a nearby PC.
+- Each network game takes the console's sockets for itself: two while it
+  loads, one while it runs.
+
 ## What the scan reads
 
 The configured folder and its immediate subfolders are scanned. For
@@ -111,7 +156,7 @@ Limits:
 - NFS file handles are at most 64 bytes. RPC replies use one record
   fragment and the requested TYPE, SIZE and TIME_MODIFY attributes.
 
-## Test command and reusable code
+## Test commands and reusable code
 
 Build with `make -f Makefile.wii TEST=1`. Put `netshares` on a line in
 `sd:/riftwii/autorun.txt`, and provide `riftwii/titles-en.txt` on the same
@@ -119,6 +164,19 @@ test card. The command starts a background scan, waits, and writes the
 safe share label, relative path, byte size, format, ID6 and title of each
 game to `autorun.log`. Dolphin forwards these sockets to the host PC;
 use the PC's LAN address rather than assuming a Wii loopback address.
+
+`netshare <address> <path> [cios]` picks one RVZ from a share as the game,
+as `sd` does for one on the card; follow it with `launch`. The address is
+written as in `shares.txt`, and the path is relative to its folder (no
+spaces). The line is logged without its address.
+
+A local test server: Samba and the kernel NFS server in WSL (Ubuntu), one
+read-only folder shared by both, a Samba user with `server signing =
+disabled`, and an export with `ro,insecure,all_squash`. Dolphin reaches
+WSL at its own address (`ip -4 addr show eth0` inside WSL), not
+`localhost`, where Windows' own SMB server answers on port 445. Newer
+Super Mario Bros. Wii reached its title demo this way in Dolphin's d2x
+build over both SMB and NFS, started from Home and from autorun.
 
 `include/riftwii/netshare.hpp` owns address parsing, the small `Share`
 interface and discovery. `netshare_client.hpp` owns the real client and
