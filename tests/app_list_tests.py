@@ -103,6 +103,32 @@ class CacheTests(unittest.TestCase):
         server.body = b"two"
         self.assertEqual(self.download(server), b"two")
 
+    def test_unreachable_site_keeps_the_copy(self):
+        server = FakeServer(b"one")
+        self.download(server)
+
+        def refused(request, timeout=None):
+            raise app_list.urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+        self.assertEqual(self.download(refused), b"one")
+
+    def test_unreachable_site_without_a_copy_fails(self):
+        def refused(request, timeout=None):
+            raise app_list.urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+        with self.assertRaises(app_list.urllib.error.URLError):
+            self.download(refused)
+
+    def test_missing_file_is_not_hidden_by_the_copy(self):
+        server = FakeServer(b"one")
+        self.download(server)
+
+        def gone(request, timeout=None):
+            raise app_list.urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+
+        with self.assertRaises(app_list.urllib.error.HTTPError):
+            self.download(gone)
+
     def test_github_stamp_keys_the_cache(self):
         server = FakeServer(b"one")
         self.assertEqual(self.download(server, "1-2026-11-01"), b"one")
