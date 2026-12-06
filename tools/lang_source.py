@@ -8043,7 +8043,7 @@ FR.update({
 def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
-    sources = ["wii/launch/modplan.cpp", "wii/launch/gclaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
+    sources = ["wii/launch/modplan.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
                "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
@@ -12188,6 +12188,59 @@ FR.update({
         "usmb2 par Ronnie Sahlberg (MIT), unfs4 par Ronnie Sahlberg (BSD-2-Clause).",
     "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm.":
         "RSA Data Security, Inc. MD4 Message-Digest Algorithm ; MD5 dérivé de RSA Data Security, Inc. MD5 Message-Digest Algorithm.",
+})
+
+T.update({
+    "NET": ("RED", "ネット", "REDE", "RETE"),
+    "Network share": ("Carpeta de red", "ネットワーク共有", "Pasta de rede", "Cartella di rete"),
+    "Some network shares could not be read. See session.log for details.": (
+        "No se pudieron leer algunas carpetas de red. Consulta session.log para más información.",
+        "一部のネットワーク共有を読み込めませんでした。詳しくはsession.logを確認してください。",
+        "Não foi possível ler algumas pastas de rede. Veja os detalhes em session.log.",
+        "Impossibile leggere alcune cartelle di rete. Consulta session.log per i dettagli."),
+    "GameCube games cannot be played from a network share yet.": (
+        "Todavía no se puede jugar a juegos de GameCube desde una carpeta de red.",
+        "ネットワーク共有のゲームキューブのゲームはまだ遊べません。",
+        "Ainda não é possível jogar jogos de GameCube de uma pasta de rede.",
+        "Non è ancora possibile avviare giochi GameCube da una cartella di rete."),
+    "Only RVZ games can be played from a network share for now.": (
+        "Por ahora, solo se puede jugar a juegos RVZ desde una carpeta de red.",
+        "ネットワーク共有では現在RVZのゲームだけ遊べます。",
+        "Por enquanto, só é possível jogar jogos RVZ de uma pasta de rede.",
+        "Per ora si possono avviare solo giochi RVZ da una cartella di rete."),
+    "Starting games from a network share is not finished yet.": (
+        "El inicio de juegos desde una carpeta de red aún no está terminado.",
+        "ネットワーク共有からのゲームの起動はまだ完成していません。",
+        "A inicialização de jogos de uma pasta de rede ainda não está pronta.",
+        "L'avvio dei giochi da una cartella di rete non è ancora pronto."),
+    "The game could not start": ("No se pudo iniciar el juego", "ゲームを起動できませんでした",
+                                 "Não foi possível iniciar o jogo", "Impossibile avviare il gioco"),
+})
+KO.update({
+    "NET": "네트워크",
+    "Network share": "네트워크 공유",
+    "Some network shares could not be read. See session.log for details.":
+        "일부 네트워크 공유를 읽을 수 없습니다. 자세한 내용은 session.log를 확인하세요.",
+    "GameCube games cannot be played from a network share yet.":
+        "네트워크 공유의 GameCube 게임은 아직 실행할 수 없습니다.",
+    "Only RVZ games can be played from a network share for now.":
+        "현재 네트워크 공유에서는 RVZ 게임만 실행할 수 있습니다.",
+    "Starting games from a network share is not finished yet.":
+        "네트워크 공유에서 게임을 시작하는 기능은 아직 완성되지 않았습니다.",
+    "The game could not start": "게임을 시작할 수 없습니다",
+})
+FR.update({
+    "NET": "RÉSEAU",
+    "Network share": "Dossier réseau",
+    "Some network shares could not be read. See session.log for details.":
+        "Certains dossiers réseau n'ont pas pu être lus. Consultez session.log pour les détails.",
+    "GameCube games cannot be played from a network share yet.":
+        "Les jeux GameCube ne peuvent pas encore être lancés depuis un dossier réseau.",
+    "Only RVZ games can be played from a network share for now.":
+        "Pour l'instant, seuls les jeux RVZ peuvent être lancés depuis un dossier réseau.",
+    "Starting games from a network share is not finished yet.":
+        "Le lancement des jeux depuis un dossier réseau n'est pas encore prêt.",
+    "The game could not start": "Le jeu n'a pas pu démarrer",
 })
 
 if __name__ == "__main__":

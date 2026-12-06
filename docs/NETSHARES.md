@@ -1,8 +1,26 @@
 # Games on a PC's network share
 
-RiftWii can discover Wii ISO and WBFS files on SMB shares and NFSv4.0
-exports. This pass provides the read-only clients and background scan;
-the normal menu screens and in-game streaming are not connected yet.
+RiftWii lists Wii ISO, WBFS and RVZ files on SMB shares and NFSv4.0
+exports alongside the SD and USB games on Home. Network games use the
+same game-ID cover cache and carry a network marker (NET in English).
+The shelf names their source as Network share.
+
+When `sd:/riftwii/shares.txt` exists, Home starts the share scan on the
+network's background worker after the drive scan. Home keeps answering
+buttons while it runs; results join the list when it finishes. Without
+that file no share scan or network connection is started. Looking for
+games again also scans shares again. Removing the file clears the
+network tiles on the next scan. Choose All games to see games without
+mods; the Wii and GameCube views include their respective network games.
+The existing Games from setting still restricts Home to its chosen source.
+
+Picking a network game opens its game page with its cover. Play calls the
+network launch interface; a refused game shows its reason and no Play
+button. ISO and WBFS cannot start from shares yet. GameCube RVZs are
+listed as GameCube games but cannot start from shares either. The current
+launch interface still refuses RVZ starts with an explanation: actual
+streaming is separate work. Launch failures stay on the game page.
+There are no new settings; edit shares.txt on a computer.
 
 Put one address per line in `sd:/riftwii/shares.txt`:
 
@@ -59,10 +77,17 @@ look for another `wbfs` folder below an arbitrary share root.
 
 The common Wii disc-header parser supplies the ID6 and title, rather than
 guessing them from the filename. WBFS uses the first disc-info record and
-the existing USB WBFS layout parser. Non-Wii images and unreadable files
+the existing USB WBFS layout parser. RVZ uses ranged reads of the
+uncompressed headers and partition table, checks their SHA-1 hashes and
+uses the embedded disc header. Discovery does not download or decompress
+the whole image. The same RVZ support checks as local games retain
+supported, at-your-own-risk and refused verdicts with their reasons.
+Unsupported compression and large chunks still appear in Home so the
+game page can explain the refusal. At-your-own-risk reasons are shown
+before Play and must be accepted. Damaged or unreadable headers
 are skipped with a log explanation. Split WBFS sets (`.wbfs` plus `.wbf1`,
-etc.) are skipped, including the primary file. RVZ and GameCube images are
-outside this pass. NFS special files and SMB directory entries marked as
+etc.) are skipped, including the primary file. Non-Wii ISO/WBFS images
+are skipped. NFS special files and SMB directory entries marked as
 links are skipped.
 
 Limits:
@@ -103,6 +128,12 @@ disconnect before an IOS reload. All paths passed to `Share` operations
 are relative to the configured folder. A returned `Game` retains the
 private connection settings for the launch side; print only
 `game.share.label()`.
+
+Home keeps the discovered games in memory rather than adding them to
+`homelist.txt`. Its saved tile order uses a hash of the share label,
+configured folder and relative path, so two copies remain distinct and
+the order file contains no connection settings. Password changes do not
+move a tile.
 
 `StartNetShareScan()` starts work only on the existing network worker.
 Wait until `NetSharesBusy()` is false before reading `NetShareGames()` and

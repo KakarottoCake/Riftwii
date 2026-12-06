@@ -176,6 +176,8 @@
 #include "riftwii/textlines.hpp"
 #include "netpacks.hpp"
 #include "netsock.hpp"
+#include "netshares.hpp"
+#include "netlaunch.hpp"
 #include "sharednandfind.hpp"
 #include "emunandmanage.hpp"
 #include "riftwii/emunand.hpp"
@@ -1301,7 +1303,7 @@ static bool MatchesSearch(const std::string& name, const std::string& id, bool g
 
 struct HomeEntry {
 	// Channel: a WiiWare or Virtual Console game installed on the Wii
-	enum class Kind { Disc, Usb, Sd, Channel, App, Emulator } kind;
+	enum class Kind { Disc, Usb, Sd, Network, Channel, App, Emulator } kind;
 	std::size_t index;
 	// One of the game's profiles (riftwii/profiles.hpp): its key. Empty for
 	// the game's own tile.
@@ -1309,6 +1311,15 @@ struct HomeEntry {
 	// What the search reads: the tile's name (and a profile's game's name).
 	std::string searchName;
 };
+
+// Network games live only in memory. The remembered Home list contains
+// drive paths, never a share's private connection settings. ImageGame is
+// used only for the common tile metadata, never for local image reads.
+static std::vector<riftwii::netshare::Game> g_networkGames;
+static std::vector<riftwii::wii::ImageGame> g_networkTiles;
+static bool g_networkScanDue = false;
+static bool g_networkScanStarted = false;
+static bool g_networkScanAbsent = false;
 
 // B held on the search button: a game at random from the ones Home shows.
 // Not the disc drive's tile or a homebrew app, and not a profile's tile
@@ -1339,7 +1350,7 @@ static std::string ChannelName(const riftwii::wii::NandChannel& c)
 // its disc, a channel's from the Wii's memory.
 static bool StoreEntryBanner(const FrontendState& state, const HomeEntry& e, std::string& why)
 {
-	if (e.kind == HomeEntry::Kind::App || e.kind == HomeEntry::Kind::Emulator) return false;
+	if (e.kind == HomeEntry::Kind::App || e.kind == HomeEntry::Kind::Emulator || e.kind == HomeEntry::Kind::Network) return false;
 	if (e.kind == HomeEntry::Kind::Channel) return riftwii::wii::StoreChannelBanner(state.channels[e.index], why);
 	const riftwii::wii::ImageGame& game = e.kind == HomeEntry::Kind::Usb ? state.usb_catalog.games[e.index]
 		: state.sd_catalog.games[e.index];
@@ -1356,6 +1367,8 @@ static std::string GameName(const riftwii::wii::ImageGame& g)
 // (a drive, or the Wii's own channels) and its ID.
 static std::string HomeKey(const FrontendState& state, const HomeEntry& entry)
 {
+	if (entry.kind == HomeEntry::Kind::Network)
+		return riftwii::netshare::game_key(g_networkGames[entry.index]);
 	if (entry.kind == HomeEntry::Kind::Emulator) return state.emulators.games[entry.index].key;
 	if (entry.kind == HomeEntry::Kind::App) {
 		const auto& apps = riftwii::wii::HomebrewApps();
@@ -1469,6 +1482,12 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 			if (state.channels[i].non_game && !riftwii::wii::Settings().nand_non_games) continue;
 			add(ChannelName(state.channels[i]), HomeEntry::Kind::Channel, i, state.channels[i].game_id, nullptr);
 		}
+	if (source == "all" || source == "gamecube")
+		for (std::size_t i = 0; i < g_networkTiles.size(); ++i) {
+			const auto& game = g_networkTiles[i];
+			if (source == "gamecube" && !game.gamecube) continue;
+			add(GameName(game), HomeEntry::Kind::Network, i, game.id, &game);
+		}
 	for (std::size_t i = 0; i < state.emulators.games.size(); ++i) {
 		const auto& game = state.emulators.games[i];
 		const bool onUsb = riftwii::is_usb_path(game.path);
@@ -1561,7 +1580,8 @@ static bool HomeRowIsGameCube(const HomeRow& row)
 static bool HomeRowIsWii(const HomeRow& row)
 {
 	if (row.entry.kind == HomeEntry::Kind::Channel) return true;
-	const bool onDrive = row.entry.kind == HomeEntry::Kind::Usb || row.entry.kind == HomeEntry::Kind::Sd;
+	const bool onDrive = row.entry.kind == HomeEntry::Kind::Usb || row.entry.kind == HomeEntry::Kind::Sd ||
+		row.entry.kind == HomeEntry::Kind::Network;
 	return onDrive && !HomeRowIsGameCube(row);
 }
 
@@ -1707,7 +1727,8 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		// A channel of an emulated NAND is on the SD card.
 		const bool wiiChannel = r.entry.kind == HomeEntry::Kind::Channel && state.channels[r.entry.index].emu_nand.empty();
 		const bool gamecube = r.game && r.game->gamecube;
-		item.badge = r.entry.kind == HomeEntry::Kind::Usb ? "USB" : wiiChannel ? "WII" : gamecube ? "GC" : "SD";
+		item.badge = r.entry.kind == HomeEntry::Kind::Network ? tr("NET") :
+			r.entry.kind == HomeEntry::Kind::Usb ? "USB" : wiiChannel ? "WII" : gamecube ? "GC" : "SD";
 		if (emulator) {
 			const auto& game = state.emulators.games[r.entry.index];
 			item.badge = state.emulators.addons[game.emulator].file.system;
@@ -6011,6 +6032,7 @@ static bool g_renameAfterScan = false;
 
 static void StartScan()
 {
+	g_networkScanDue = true;
 	g_sdScanOk = false;
 	g_sdScanError.clear();
 	g_openWhenScanned.clear();
@@ -7506,6 +7528,7 @@ static bool MenuAppStore(bool& checkUpdate, const std::string& gameId = "", cons
 static void CheckForUpdateFromStore();
 
 static bool ShowSdGameWhileScanning(const GridItem& item, bool& play);
+static void ShowNetShareGame(const riftwii::netshare::Game& game, const GridItem& item, bool play);
 
 static int MenuSource(FrontendState& state)
 {
@@ -8258,6 +8281,20 @@ static int MenuSource(FrontendState& state)
 		RestartIfOutOfMemory();
 		riftwii::wii::StartDriveScan();
 		PollMenuDiscCover();
+		// Drive discovery owns the card and network first. Start before the
+		// optional art downloads so those cannot keep the share scan waiting.
+		if (!g_scanning && !g_sdGone && !g_sdRemovalPending && g_networkScanDue &&
+		    !g_networkScanStarted && !riftwii::wii::NetBackgroundBusy()) {
+			FILE* shares = fopen("sd:/riftwii/shares.txt", "rb");
+			if (shares) {
+				fclose(shares);
+				g_networkScanStarted = riftwii::wii::StartNetShareScan();
+				if (g_networkScanStarted) g_networkScanDue = false;
+			} else {
+				g_networkScanDue = false;
+				g_networkScanAbsent = !g_networkGames.empty();
+			}
+		}
 		// While the GUI draws: Home stays live as the card writes the file.
 		if (viewSave.due && !g_sdGone && diff_msec(viewSave.asked, gettime()) >= kViewSaveDelayMs) viewSave.write();
 		std::string coverNote;
@@ -8414,6 +8451,7 @@ static int MenuSource(FrontendState& state)
 			std::set<std::string> wanted;
 			for (const riftwii::wii::ImageGame& g : state.usb_catalog.games) wanted.insert(g.id);
 			for (const riftwii::wii::ImageGame& g : state.sd_catalog.games) wanted.insert(g.id);
+			for (const auto& game : g_networkGames) wanted.insert(game.id);
 			// Channels sit in the genre choices too.
 			for (const riftwii::wii::NandChannel& c : state.channels) if (!c.code.empty()) wanted.insert(c.code);
 			// No database on the card: downloaded first, as the game names are.
@@ -8716,6 +8754,32 @@ static int MenuSource(FrontendState& state)
 			if (heldClick < 0)
 				logf("Home: a press on %s was dropped as games joined: the tile could not be found again\n", pressedTile.c_str());
 		};
+		if (!g_scanning && (g_networkScanStarted || g_networkScanAbsent) && !riftwii::wii::NetSharesBusy() &&
+		    !riftwii::wii::NetBackgroundBusy() && !grid.Carrying()) {
+			const std::string focused = focusedTile();
+			takePress();
+			std::string error;
+			if (g_networkScanAbsent) g_networkGames.clear();
+			else riftwii::wii::TakeNetShareGames(g_networkGames, error);
+			g_networkScanStarted = false;
+			g_networkScanAbsent = false;
+			g_networkTiles.clear();
+			if (riftwii::try_reserve(g_networkTiles, g_networkGames.size())) {
+				for (const auto& game : g_networkGames) {
+					riftwii::wii::ImageGame tile;
+					tile.id = game.id;
+					tile.title = game.title;
+					tile.display = riftwii::wii::GameDisplayName(game.id, game.title);
+					tile.gamecube = game.gamecube;
+					g_networkTiles.push_back(std::move(tile));
+				}
+			}
+			refreshKeepingTile(focused, false);
+			putPressBack();
+			queueCovers();
+			g_gameInfoReadDue = true;
+			if (!error.empty()) toast.Show(tr("Some network shares could not be read. See session.log for details."), true);
+		}
 		if (g_scanning && !grid.Carrying()) {
 			riftwii::wii::DriveScanPart part;
 			if (riftwii::wii::TakeSdScan(part)) {
@@ -9221,6 +9285,13 @@ static int MenuSource(FrontendState& state)
 			if (viewSave.due) viewSave.write();
 			g_homeFocus = clicked;
 			HomeEntry entry = entries[static_cast<std::size_t>(clicked)];
+			if (entry.kind == HomeEntry::Kind::Network) {
+				mainWindow->Remove(&w);
+				ShowNetShareGame(g_networkGames[entry.index], items[static_cast<std::size_t>(clicked)], randomStart);
+				mainWindow->Append(&w);
+				ResumeGui();
+				continue;
+			}
 			transition::Rect tile;
 			if (!grid.TileRect(clicked, tile.x, tile.y, tile.w, tile.h)) tile = transition::Rect{};
 			g_openRect = tile;
@@ -9259,7 +9330,8 @@ static int MenuSource(FrontendState& state)
 				const BannerLoader loadBanner = [&](int i, std::vector<std::uint8_t>& bytes) {
 					if (i < 0 || static_cast<std::size_t>(i) >= entries.size()) return false;
 					const HomeEntry& e = entries[static_cast<std::size_t>(i)];
-					if (e.kind == HomeEntry::Kind::Disc || e.kind == HomeEntry::Kind::App) return false;
+					if (e.kind == HomeEntry::Kind::Disc || e.kind == HomeEntry::Kind::App ||
+					    e.kind == HomeEntry::Kind::Network) return false;
 					const std::string& id = items[static_cast<std::size_t>(i)].id;
 					// The banner already reads the card. Prepare this tile's
 					// choices and cached facts here so Settings uses memory;
@@ -14091,6 +14163,7 @@ static riftwii::wii::GameInfoResult ReadGameInfo(const FrontendState& state, con
 	std::set<std::string> wanted;
 	for (const riftwii::wii::ImageGame& g : state.usb_catalog.games) wanted.insert(g.id);
 	for (const riftwii::wii::ImageGame& g : state.sd_catalog.games) wanted.insert(g.id);
+	for (const auto& game : g_networkGames) wanted.insert(game.id);
 	std::unique_ptr<ProgressBar> bar;
 	std::unique_ptr<PopupBox> box;
 	const auto progress = [&](double done) {
@@ -17873,6 +17946,107 @@ static bool MenuManageGame(FrontendState& state)
 		build();
 		return false;
 	}, true);
+}
+
+// Network games use the same cover, banner, safe page bounds and buttons
+// as the early SD page. Local image settings do not describe this source.
+// Called and returned with the GUI halted, like the other game pages.
+static void ShowNetShareGame(const riftwii::netshare::Game& game, const GridItem& item, bool play)
+{
+	std::string why;
+	bool launchable = riftwii::wii::NetShareGameLaunchable(game, why);
+	if (game.gamecube) {
+		launchable = false;
+		why = tr("GameCube games cannot be played from a network share yet.");
+	}
+	std::string reasons;
+	for (const std::string& reason : game.rvz_reasons) {
+		if (!reasons.empty()) reasons += "\n";
+		reasons += tr(reason.c_str());
+	}
+	if (game.format == riftwii::netshare::Format::Rvz && game.rvz_support == riftwii::RvzSupport::Unsupported) {
+		launchable = false;
+		if (!reasons.empty()) why = reasons;
+	}
+	const PageBounds page = WidePageBounds();
+	const int contentX = page.left + kHeroW + 12;
+	const int contentWidth = page.right - contentX;
+	GameBanner banner(item.hue, item.id, false, CoverName(item));
+	HeroCover hero(item.id, CoverName(item), false, item.hue);
+	hero.MoveTo(page.left, kHeroY, 1.0f);
+	hero.SetMadeUpName(item.title, item.id);
+	GuiText title(item.title.c_str(), 24, skin::kWhite);
+	title.SetWrap(true, contentWidth, 2);
+	OutlinedText heading(title, contentX, 42, skin::kWhite, 2, 2);
+	const std::string sourceName = game.gamecube
+		? std::string(tr("GameCube")) + " · " + tr("Network share") : tr("Network share");
+	GuiText source(sourceName.c_str(), 16, skin::kInkSoft);
+	Place(source, contentX, 130);
+	source.SetWrap(true, contentWidth, 1);
+	std::string message = launchable ? reasons : tr(why.c_str());
+	GuiText note(message.c_str(), 18, skin::kInk);
+	Place(note, contentX, 160);
+	note.SetWrap(true, contentWidth, 4);
+	note.SetScroll(SCROLL::VERTICAL);
+	// At 4:3 content starts at x=202, leaving 398 pixels; the 244x52
+	// buttons end at 446. Widescreen uses the same inset from SafeArea.
+	// The bottom button ends at y=397, inside the y=456 overscan edge.
+	SkinButton playBtn(skin::pillPrimary, skin::pillPrimaryOver, 4, contentX, 283, tr("Play"),
+		WPAD_BUTTON_PLUS | WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_PLUS | WPAD_CLASSIC_BUTTON_A,
+		PAD_BUTTON_START | PAD_BUTTON_X | PAD_BUTTON_A, WIIDRC_BUTTON_PLUS | WIIDRC_BUTTON_A);
+	SkinButton backBtn(skin::pill, skin::pillOver, 4, contentX, 345, tr("Back"),
+		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME,
+		PAD_BUTTON_B, WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME);
+	GuiWindow window(screenwidth, screenheight);
+	window.Append(&banner);
+	window.Append(&hero);
+	window.Append(&heading);
+	window.Append(&source);
+	window.Append(&note);
+	if (launchable) window.Append(&playBtn.button);
+	window.Append(&backBtn.button);
+	riftwii::wii::ForgetPopupPresses();
+	transition::Begin(transition::Kind::Fade);
+	mainWindow->Append(&window);
+	g_homeOpeningGame = true;
+	while (!ExitRequested) {
+		ResumeGui();
+		usleep(THREAD_SLEEP);
+		RestartIfOutOfMemory();
+		HaltGui();
+		ClearStaleButtons({&backBtn.button, &playBtn.button});
+		if (backBtn.Clicked()) break;
+		const bool requested = play || playBtn.Clicked();
+		play = false;
+		if (!launchable || !requested) continue;
+		playBtn.button.ResetState();
+		if (riftwii::parental_rules(riftwii::wii::Settings()).active) {
+			riftwii::GameInfo info;
+			const bool known = riftwii::wii::PeekGameInfo(game.id, info);
+			if (!known || ParentalVerdictFor(game.id, false) != riftwii::ParentalVerdict::Allowed) {
+				const char* locked = !known
+					? tr("This game's age rating could not be read, so parental controls lock it. Type the PIN to play it.")
+					: RatedAgeFor(game.id, false) < 0
+					? tr("This game has no known age rating, and parental controls lock games without one. Type the PIN to play it.")
+					: tr("This game's age rating is above what parental controls allow. Type the PIN to play it.");
+				if (!AskParentalPin(locked)) continue;
+			}
+		}
+		if (!reasons.empty() && ShowPopup(tr("Before you play"), reasons, tr("Play"), tr("Not now")) != 0) continue;
+		// The launch owns network shutdown and the transition into the game.
+		// Let drawing continue while it works; a returned error stays here.
+		ResumeGui();
+		std::string error;
+		riftwii::wii::LaunchNetShareGame(game, error);
+		HaltGui();
+		logf("Network game: %s could not start. %s\n", game.id.c_str(), error.c_str());
+		message = tr(error.c_str());
+		note.SetText(message.c_str());
+		ShowFullPopup(tr("The game could not start"), message);
+	}
+	mainWindow->Remove(&window);
+	g_homeOpeningGame = false;
+	riftwii::wii::ForgetPopupPresses();
 }
 
 // The SD tile already has enough information to draw a page. Probing the

@@ -13,6 +13,9 @@ bool StartNetShareScan();
 bool NetSharesBusy();
 const std::vector<netshare::Game>& NetShareGames();
 const std::string& NetShareError();
+// Menu thread, after both busy flags are false: hands the completed list
+// to Home without copying connection settings or retaining two lists.
+void TakeNetShareGames(std::vector<netshare::Game>& out, std::string& error);
 
 // The launch side may borrow the same bounded IOS transport independently
 // of discovery. Keep it alive longer than the netshare::Client that uses it.

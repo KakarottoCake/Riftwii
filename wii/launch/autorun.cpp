@@ -403,7 +403,8 @@ void RunAutorun() {
                     logf("  %s | %s | %llu bytes | %s | %s | %s\n",
                          game.share.label().c_str(), game.path.c_str(),
                          static_cast<unsigned long long>(game.size),
-                         game.format == netshare::Format::Iso ? "ISO" : "WBFS",
+                         game.format == netshare::Format::Iso ? "ISO" :
+                         game.format == netshare::Format::Rvz ? "RVZ" : "WBFS",
                          game.id.c_str(), game.title.c_str());
                 }
                 error = NetShareError();

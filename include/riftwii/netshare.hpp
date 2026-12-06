@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "riftwii/disc.hpp"
+#include "riftwii/rvz.hpp"
 
 namespace riftwii::netshare {
 
@@ -76,7 +77,14 @@ struct Game {
     Format format = Format::Iso;
     std::string id;
     std::string title;
+    bool gamecube = false;
+    RvzSupport rvz_support = RvzSupport::Supported;
+    std::vector<std::string> rvz_reasons;
 };
+
+// Home's stable identity for this copy, without storing its address or
+// credentials in the Home order file. Changing a password keeps its place.
+std::string game_key(const Game& game);
 
 using Log = void (*)(const std::string& message, void* context);
 using Stop = bool (*)();

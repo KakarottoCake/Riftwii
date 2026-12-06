@@ -3,6 +3,7 @@
 #include "riftwii/netshare.hpp"
 #include "riftwii/netshare_client.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/sha1.hpp"
 
 #include <algorithm>
 #include <array>
@@ -132,9 +133,15 @@ std::vector<std::uint8_t> disc(bool wii = true) {
 
 class MemoryShare final : public Share {
 public:
+    struct Read {
+        std::string path;
+        std::uint64_t offset;
+        std::size_t length;
+    };
     std::map<std::string, std::vector<Entry>> folders;
     std::map<std::string, std::vector<std::uint8_t>> files;
     std::vector<std::string> listed;
+    std::vector<Read> reads;
     bool connect(const Address&, std::string&) override { return true; }
     void disconnect() override {}
     bool list(const std::string& folder, std::vector<Entry>& out, std::string& error) override {
@@ -155,6 +162,7 @@ public:
     }
     bool read(const std::string& path, std::uint64_t offset, void* buffer,
               std::size_t length, std::string& error) override {
+        reads.push_back({path, offset, length});
         const auto found = files.find(path);
         if (found == files.end() || offset > found->second.size() || length > found->second.size() - offset) {
             error = "short fake read";
@@ -204,7 +212,7 @@ void discovery() {
         EXPECT(games[1].share.label() == "smb://u@host/Games");
     }
     EXPECT(share.listed == std::vector<std::string>({"", "folder"}));
-    EXPECT(logs.size() == 5);
+    EXPECT(logs.size() == 6);
     for (const auto& message : logs) EXPECT(message.find("secret") == std::string::npos);
     EXPECT(!discover(share, address, games, error, nullptr, nullptr, stop_scan));
     EXPECT(games.empty());
@@ -219,6 +227,114 @@ void discovery() {
     }
     EXPECT(!discover(share, address, games, error));
     EXPECT(error.find("16384") != std::string::npos);
+}
+
+// Only the uncompressed file/disc headers and one partition entry are
+// needed for discovery. These are independently sealed like RVZ files.
+std::vector<std::uint8_t> rvz_header(std::uint32_t chunk = kRvzTestedChunk,
+                                     RvzMethod method = RvzMethod::Zstd, bool gamecube = false) {
+    constexpr std::size_t disc_at = 0x48;
+    constexpr std::size_t parts_at = disc_at + 0xdc;
+    std::vector<std::uint8_t> bytes(parts_at + (gamecube ? 0 : 0x30));
+    std::memcpy(bytes.data(), "RVZ\x01", 4);
+    big32(bytes, 4, kRvzVersion);
+    big32(bytes, 8, kRvzVersion);
+    big32(bytes, 0x0c, 0xdc);
+    big32(bytes, 0x28, 0x200000);
+    big32(bytes, 0x30, static_cast<std::uint32_t>(bytes.size()));
+    big32(bytes, disc_at, gamecube ? 1 : 2);
+    big32(bytes, disc_at + 4, static_cast<std::uint32_t>(method));
+    big32(bytes, disc_at + 8, 5);
+    big32(bytes, disc_at + 12, chunk);
+    const auto header = disc(!gamecube);
+    std::copy_n(header.begin(), kDiscHeaderBytes, bytes.begin() + disc_at + 0x10);
+    if (!gamecube) {
+        big32(bytes, disc_at + 0x90, 1);
+        big32(bytes, disc_at + 0x94, 0x30);
+        big32(bytes, disc_at + 0x9c, parts_at);
+        const auto parts_hash = sha1(bytes.data() + parts_at, 0x30);
+        std::copy(parts_hash.begin(), parts_hash.end(), bytes.begin() + disc_at + 0xa0);
+    }
+    const auto disc_hash = sha1(bytes.data() + disc_at, 0xdc);
+    std::copy(disc_hash.begin(), disc_hash.end(), bytes.begin() + 0x10);
+    const auto file_hash = sha1(bytes.data(), 0x34);
+    std::copy(file_hash.begin(), file_hash.end(), bytes.begin() + 0x34);
+    return bytes;
+}
+
+void rvz_discovery() {
+    MemoryShare share;
+    share.files["good.RVZ"] = rvz_header();
+    share.files["folder/risk.rvz"] = rvz_header(256 * 1024);
+    share.files["refused.rvz"] = rvz_header(kRvzTestedChunk, RvzMethod::Bzip2);
+    share.files["gc.rvz"] = rvz_header(kRvzTestedChunk, RvzMethod::None, true);
+    share.files["damaged.rvz"] = rvz_header();
+    share.files["damaged.rvz"][0x60] ^= 1;
+    share.files["short.rvz"] = std::vector<std::uint8_t>(12);
+    share.files["incomplete.rvz"] = rvz_header();
+    share.files["extra.rvz"] = rvz_header();
+    share.folders[""] = {{"folder", 0, true}};
+    for (const auto& file : share.files) {
+        if (file.first.find('/') != std::string::npos) continue;
+        auto size = file.second.size();
+        if (file.first == "incomplete.rvz") --size;
+        if (file.first == "extra.rvz") ++size;
+        share.folders[""].push_back({file.first, size, false});
+    }
+    share.folders["folder"] = {{"risk.rvz", share.files["folder/risk.rvz"].size(), false}};
+    std::vector<Game> games;
+    std::vector<std::string> logs;
+    std::string error;
+    EXPECT(discover(share, parsed("nfs://host/export"), games, error, collect_log, &logs));
+    EXPECT(games.size() == 5);
+    std::map<std::string, Game> by_path;
+    for (const auto& game : games) by_path[game.path] = game;
+    EXPECT(by_path.count("good.RVZ") == 1);
+    EXPECT(by_path["good.RVZ"].format == Format::Rvz);
+    EXPECT(by_path["good.RVZ"].id == "RMCE01" && by_path["good.RVZ"].title == "A Wii game");
+    EXPECT(by_path["good.RVZ"].rvz_support == RvzSupport::Supported);
+    EXPECT(by_path["good.RVZ"].rvz_reasons.empty() && !by_path["good.RVZ"].gamecube);
+    EXPECT(by_path["folder/risk.rvz"].rvz_support == RvzSupport::AtOwnRisk);
+    EXPECT(!by_path["folder/risk.rvz"].rvz_reasons.empty());
+    EXPECT(by_path["refused.rvz"].rvz_support == RvzSupport::Unsupported);
+    EXPECT(!by_path["refused.rvz"].rvz_reasons.empty());
+    EXPECT(by_path["gc.rvz"].gamecube);
+    EXPECT(by_path["extra.rvz"].rvz_support == RvzSupport::Unsupported);
+    EXPECT(!by_path["extra.rvz"].rvz_reasons.empty());
+    EXPECT(by_path.count("damaged.rvz") == 0 && by_path.count("short.rvz") == 0);
+    EXPECT(by_path.count("incomplete.rvz") == 0);
+    EXPECT(logs.size() == 3);
+    std::vector<MemoryShare::Read> good_reads;
+    for (const auto& read : share.reads) {
+        EXPECT(read.length <= 0x1000);
+        if (read.path == "good.RVZ") good_reads.push_back(read);
+    }
+    EXPECT(good_reads.size() == 3);
+    if (good_reads.size() == 3) {
+        EXPECT(good_reads[0].offset == 0 && good_reads[0].length == 0x48);
+        EXPECT(good_reads[1].offset == 0x48 && good_reads[1].length == 0xdc);
+        EXPECT(good_reads[2].offset == 0x124 && good_reads[2].length == 0x30);
+    }
+
+    Game game = by_path["good.RVZ"];
+    const auto key = game_key(game);
+    EXPECT(key.size() == 68 && key.find("net-") == 0);
+    game.share.password = "private";
+    EXPECT(game_key(game) == key);
+    game.path = "other.rvz";
+    EXPECT(game_key(game) != key);
+    game = by_path["good.RVZ"];
+    game.share.folder = "other";
+    EXPECT(game_key(game) != key);
+    game.share.host = "other-host";
+    EXPECT(game_key(game) != key);
+    game = by_path["good.RVZ"];
+    game.share.host = "other-host";
+    EXPECT(game_key(game) != key);
+    game = by_path["good.RVZ"];
+    game.share.protocol = Protocol::Smb2;
+    game.share.share = "Games";
+    EXPECT(game_key(game) != key);
 }
 
 // A socket-shaped fake. Replies are canned protocol structures; request
@@ -558,6 +674,7 @@ int main() {
     addresses();
     names_and_limits();
     discovery();
+    rvz_discovery();
     clients();
     if (failures) std::cerr << failures << " netshare checks failed\n";
     return failures ? 1 : 0;

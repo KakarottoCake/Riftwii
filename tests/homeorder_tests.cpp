@@ -177,6 +177,10 @@ static void TestMergeRefillEdges() {
 }
 
 int main() {
+    const std::string network_key = "net-" + std::string(64, 'a');
+    EXPECT_EQ(riftwii::parse_home_order(riftwii::serialize_home_order({network_key})), Keys{network_key});
+    EXPECT_TRUE(riftwii::parse_home_order("net-" + std::string(63, 'a')).empty());
+    EXPECT_TRUE(riftwii::parse_home_order("net-" + std::string(64, 'z')).empty());
     TestKeys();
     TestProfileKeys();
     TestOversize();

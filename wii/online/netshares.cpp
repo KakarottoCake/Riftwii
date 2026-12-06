@@ -127,7 +127,7 @@ void scan_shares() {
         }
     }
     if (!g_error.empty()) logf("Network shares: %s.\n", g_error.c_str());
-    logf("Network shares: the scan found %u Wii games.\n", static_cast<unsigned>(g_games.size()));
+    logf("Network shares: the scan found %u games.\n", static_cast<unsigned>(g_games.size()));
     g_scanning.store(false, std::memory_order_release);
 }
 
@@ -152,6 +152,12 @@ const std::vector<netshare::Game>& NetShareGames() {
 const std::string& NetShareError() {
     NetWaitForBackground();
     return g_error;
+}
+
+void TakeNetShareGames(std::vector<netshare::Game>& out, std::string& error) {
+    NetWaitForBackground();
+    out = std::move(g_games);
+    error = g_error;
 }
 
 std::unique_ptr<netshare::Transport> NetShareTransport() {
