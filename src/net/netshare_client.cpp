@@ -346,6 +346,8 @@ bool Client::connect(const Address& address, std::string& error) {
     }
     // Address is public for the launch side. Validate even callers that did
     // not obtain it from parse_address; do not round-trip through a log URL.
+    // The host must come back from the parser unchanged ("server/extra"
+    // parses, as host "server", but must not reach the transport).
     Address checked;
     const auto credentials_valid = [](const std::string& text) {
         return text.size() <= 31 && std::all_of(text.begin(), text.end(), [](unsigned char c) {
@@ -355,6 +357,7 @@ bool Client::connect(const Address& address, std::string& error) {
     const bool smb = address.protocol == Protocol::Smb2;
     const bool nfs = address.protocol == Protocol::Nfs4;
     if ((!smb && !nfs) || !parse_address("smb://" + address.host + "/share", checked, error) ||
+        checked.host != address.host || !checked.user.empty() ||
         !credentials_valid(address.user) || !credentials_valid(address.password) ||
         (!address.password.empty() && address.user.empty()) ||
         (smb && !valid_name(address.share)) ||

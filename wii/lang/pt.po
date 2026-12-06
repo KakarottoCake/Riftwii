@@ -5846,3 +5846,6 @@ msgstr "Não foi possível iniciar o jogo"
 
 msgid "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again."
 msgstr "Jogos de uma pasta de rede precisam do d2x cIOS, que não está instalado. Instale o d2x cIOS seguindo o guia em wii.hacks.guide e tente de novo."
+
+msgid "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details."
+msgstr "Não foi possível ler o jogo da pasta de rede. Verifique se o computador que a compartilha está ligado e tente de novo. Veja os detalhes em session.log."

@@ -89,8 +89,13 @@ std::string game_key(const Game& game);
 using Log = void (*)(const std::string& message, void* context);
 using Stop = bool (*)();
 
-// Connected share; root and one level of game folders. A failed folder or
-// file is logged and skipped. Cancellation/bounds failures discard output.
+// Connected share; root and one level of game folders.
+// - The root's listing failing ends the scan with an error.
+// - A game folder whose listing fails, its 4096-entry limit included, and
+//   a file whose header cannot be read are logged and skipped; what was
+//   found so far is kept.
+// - Only the whole scan's 16384-entry limit, the 2048-game limit, running
+//   out of memory and `stop` discard the output and return false.
 bool discover(Share& share, const Address& address, std::vector<Game>& out, std::string& error,
               Log log = nullptr, void* context = nullptr, Stop stop = nullptr);
 

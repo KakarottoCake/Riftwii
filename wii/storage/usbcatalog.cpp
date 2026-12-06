@@ -161,11 +161,21 @@ public:
     // For after the network was stopped under the connection: its socket is
     // gone, and its number may already be a new socket's, so it is
     // forgotten rather than closed.
+    // The file must still be the one the image's header and group table
+    // were read from: a share reports only names and sizes, so a file that
+    // changed size since is refused (the same size is the best this check
+    // can see).
     bool reconnect(std::string& error) {
+        const std::uint64_t opened_size = size_;
         if (transport_) transport_->release_socket();
         client_.reset();
         transport_.reset();
-        return NetStart(error, true) && connect(error);
+        if (!NetStart(error, true) || !connect(error)) return false;
+        if (size_ != opened_size) {
+            error = "the file changed on the share since it was opened";
+            return false;
+        }
+        return true;
     }
 
     std::uint64_t size() const override { return size_; }
@@ -188,6 +198,8 @@ private:
     mutable std::unique_ptr<netshare::Client> client_;
 };
 std::shared_ptr<ShareFileSource> g_rvz_share;
+// The runtime's connection (rvz_resident_options) went to the game with it.
+bool g_share_stream_given = false;
 // After the reload into the cIOS: the USB drive through d2x's /dev/usb2,
 // for an RVZ game on it (libogc's USB driver is shut down by then).
 std::vector<MountedImageVolume> g_rvz_usb_volumes;
@@ -2196,7 +2208,18 @@ bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::stri
 void close_share_reads() {
     if (!g_rvz_share) return;
     close_rvz_reads();
+    g_share_stream_given = true;
     logf("RVZ: closed the loader's own connection to the network share\n");
+}
+
+void release_share_stream(RvzResidentOptions& rvz) {
+    if (!rvz.on_net || g_share_stream_given) return;
+    if (rvz.net.socket >= 0) net_close(rvz.net.socket);
+    if (rvz.net_fd >= 0) IOS_Close(rvz.net_fd);
+    rvz.net = netshare::StreamHandle{};
+    rvz.net_fd = -1;
+    rvz.on_net = false;
+    logf("RVZ: the launch stopped, so the game's own connection to the network share was closed\n");
 }
 
 namespace {
@@ -2241,6 +2264,14 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
         error = "RVZ: the game's connection to the network share could not be opened: " + error;
         return false;
     }
+    // As reconnect: the file the game reads must still be the one the group
+    // table was made from.
+    if (out.net.size != g_rvz_share->size()) {
+        error = "RVZ: the file changed on the network share since it was opened";
+        net_close(out.net.socket);
+        out.net = netshare::StreamHandle{};
+        return false;
+    }
     // The runtime's own handle to IOS's network device, to send and
     // receive on the socket it was given.
     out.net_fd = IOS_Open("/dev/net/ip/top", 0);
@@ -2251,6 +2282,7 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
         return false;
     }
     out.on_net = true;
+    g_share_stream_given = false;
     logf("RVZ: the game reads %s over its own %s connection (socket %d)\n", game.path.c_str(),
          out.net.protocol == netshare::Protocol::Smb2 ? "SMB2" : "NFS", static_cast<int>(out.net.socket));
     return true;

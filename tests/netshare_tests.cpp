@@ -70,13 +70,17 @@ void addresses() {
     EXPECT(address.label() == "nfs://server");
     EXPECT(parse_address("smb://host/Games/%E6%97%A5.iso", address, error));
     EXPECT(address.folder == u8"日.iso");
+    // A slash is a share separator only when written as one.
+    EXPECT(parse_address("smb://host/Team/Games", address, error));
+    EXPECT(address.share == "Team" && address.folder == "Games");
     for (const auto* bad : {"", "http://host/share", "smb://host", "smb://host/", "smb://host:445/share",
              "smb://999.1.1.1/share", "smb://1.2.3/share", "smb://host/a/../b", "smb://host/a/%2e%2e",
              "smb://host/a/%00", "smb://host/a/%0A", "smb://host/a/%xx", "smb://host/a/%2",
              "smb://host/a//b", "smb://host/a/%5cb", "smb://host/a/c:d", "smb://@host/share",
              "smb://u:p@ss@host/share", "nfs://user@host/export", "nfs://host/../export", "smb://[::1]/share",
              "smb://a.-host/share", "smb://a-.host/share", "smb://u:%C3%A9@host/share",
-             "smb://host/Games/%FF.iso", "nfs://host/export/%ED%A0%80", "smb://host/Games/%C0%AF"}) {
+             "smb://host/Games/%FF.iso", "nfs://host/export/%ED%A0%80", "smb://host/Games/%C0%AF",
+             "smb://host/Team%2FGames", "nfs://host/export%2fgames"}) {
         EXPECT(!parse_address(bad, address, error));
         EXPECT(address.host.empty() && address.password.empty());
     }
@@ -559,9 +563,11 @@ void hand_offs() {
         EXPECT(handle.socket == -1 && server.connected);
         Entry entry;
         EXPECT(client.stat("game.iso", entry, error));
-        EXPECT(!client.hand_off("../escape", handle, error));
-
+        // With a socket to give, a path outside the share is still refused
+        // and leaves the socket where it was.
         server.socket = 7;
+        EXPECT(!client.hand_off("../escape", handle, error));
+        EXPECT(handle.socket == -1 && server.socket == 7 && !server.released);
         EXPECT(client.hand_off("game.iso", handle, error));
         EXPECT(handle.socket == 7 && handle.protocol == protocol);
         EXPECT(handle.size == 0x100000011ull);

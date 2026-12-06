@@ -12215,6 +12215,11 @@ T.update({
         "ネットワーク共有のゲームにはd2x cIOSが必要ですが、インストールされていません。wii.hacks.guideの設定ガイドに従ってd2x cIOSをインストールしてから、もう一度お試しください。",
         "Jogos de uma pasta de rede precisam do d2x cIOS, que não está instalado. Instale o d2x cIOS seguindo o guia em wii.hacks.guide e tente de novo.",
         "I giochi da una cartella di rete richiedono d2x cIOS, che non è installato. Installa d2x cIOS seguendo la guida su wii.hacks.guide, poi riprova."),
+    "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details.": (
+        "No se pudo leer el juego desde la carpeta de red. Comprueba que el ordenador que la comparte está encendido y vuelve a intentarlo. Consulta session.log para más información.",
+        "ネットワーク共有からゲームを読み込めませんでした。共有しているパソコンの電源が入っているか確認してから、もう一度お試しください。詳しくはsession.logを確認してください。",
+        "Não foi possível ler o jogo da pasta de rede. Verifique se o computador que a compartilha está ligado e tente de novo. Veja os detalhes em session.log.",
+        "Impossibile leggere il gioco dalla cartella di rete. Controlla che il computer che la condivide sia acceso, poi riprova. Consulta session.log per i dettagli."),
 })
 KO.update({
     "NET": "네트워크",
@@ -12228,6 +12233,8 @@ KO.update({
     "The game could not start": "게임을 시작할 수 없습니다",
     "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
         "네트워크 공유 게임에는 d2x cIOS가 필요하지만 설치되어 있지 않습니다. wii.hacks.guide의 설치 안내에 따라 d2x cIOS를 설치한 뒤 다시 시도하세요.",
+    "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details.":
+        "네트워크 공유에서 게임을 읽을 수 없습니다. 공유하는 컴퓨터가 켜져 있는지 확인한 뒤 다시 시도하세요. 자세한 내용은 session.log를 확인하세요.",
 })
 FR.update({
     "NET": "RÉSEAU",
@@ -12241,6 +12248,8 @@ FR.update({
     "The game could not start": "Le jeu n'a pas pu démarrer",
     "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
         "Les jeux d'un dossier réseau ont besoin de d2x cIOS, qui n'est pas installé. Installez d2x cIOS en suivant le guide sur wii.hacks.guide, puis réessayez.",
+    "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details.":
+        "Le jeu n'a pas pu être lu depuis le dossier réseau. Vérifiez que l'ordinateur qui le partage est allumé, puis réessayez. Consultez session.log pour les détails.",
 })
 
 if __name__ == "__main__":

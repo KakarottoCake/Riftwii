@@ -96,8 +96,10 @@ over the network instead of from a drive:
 4. The runtime gets that socket and its own handle to IOS's
    `/dev/net/ip/top`. Just before the game starts, the loader closes its own
    connection (`close_share_reads`).
-5. In the game, each group of the RVZ the game needs is one READ request
-   (at most 64 KiB), sent and received asynchronously from the IPC
+5. In the game, each group of the RVZ the game needs is read in READ
+   requests of at most 64 KiB each (a bigger group takes several, and a
+   server that sends less than asked gets another READ for the rest),
+   sent and received asynchronously from the IPC
    interrupt as the card's reads are (`runtime/rtnet.c`,
    `rt_rvz_net_fetch` in `runtime/resident/rt_hook.c`). The group table
    still comes from the SD card.

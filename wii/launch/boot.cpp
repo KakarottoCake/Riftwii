@@ -4652,6 +4652,14 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         }
     }
     RvzResidentOptions rvz;
+    // A network RVZ's own connection and IOS network handle are the game's
+    // only once the launch hands over (close_share_reads); every failure
+    // return before that gives them back, or a retry from the menu would
+    // open another of each.
+    struct ShareStreamGuard {
+        RvzResidentOptions& rvz;
+        ~ShareStreamGuard() { release_share_stream(rvz); }
+    } share_stream_guard{rvz};
     if (di::has_partition_resolver()) {
         // An RVZ game: the apploader's reads come from the card, which an
         // IOS reload would take away, and the game's from the runtime.

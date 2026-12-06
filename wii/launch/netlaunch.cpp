@@ -25,7 +25,10 @@ bool SelectNetShareGame(FrontendState& state, const netshare::Game& game, std::s
     logf("Network share: opening %s on %s\n", game.path.c_str(), game.share.label().c_str());
     ImageGame opened;
     if (!open_share_game(game, opened, error)) {
+        // The reason (the share's address, the server's error) stays in the
+        // log; the player gets a sentence the menu has translations for.
         logf("Network share: %s cannot be started (%s)\n", game.path.c_str(), error.c_str());
+        error = "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details.";
         return false;
     }
     // No packs, profile or compiled mods from a game picked before: a

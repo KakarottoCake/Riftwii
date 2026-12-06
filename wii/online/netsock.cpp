@@ -782,6 +782,19 @@ bool SocketTransport::send(const void* data, std::size_t length) {
     return length == 0;
 }
 
+bool SocketTransport::send_some(const void* data, std::size_t max, std::size_t& sent) {
+    sent = 0;
+    while (socket_ >= 0) {
+        if (!wait_for(socket_, POLLOUT, timeout_ms_)) return false;
+        const s32 n = net_send(socket_, data, static_cast<s32>(max > 0x8000 ? 0x8000 : max), 0);
+        if (n == -EAGAIN) continue;
+        if (n <= 0) return false;
+        sent = static_cast<std::size_t>(n);
+        return true;
+    }
+    return false;
+}
+
 bool SocketTransport::receive(void* data, std::size_t length) {
     auto* p = static_cast<std::uint8_t*>(data);
     while (length > 0 && socket_ >= 0) {

@@ -102,6 +102,10 @@ public:
     // Whatever has arrived, up to `max`: `got` is 0 when the server closed.
     // False when nothing came within the timeout or the socket failed.
     bool receive_some(void* data, std::size_t max, std::size_t& got);
+    // Sends what the socket takes now, up to `max`, after one wait of the
+    // timeout for room: `sent` is how much. False when no room came or the
+    // socket failed.
+    bool send_some(const void* data, std::size_t max, std::size_t& sent);
     // The wait of each receive from now on (10 s until set).
     void set_receive_timeout(int timeout_ms) { timeout_ms_ = timeout_ms; }
 

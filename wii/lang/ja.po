@@ -5846,3 +5846,6 @@ msgstr "ゲームを起動できませんでした"
 
 msgid "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again."
 msgstr "ネットワーク共有のゲームにはd2x cIOSが必要ですが、インストールされていません。wii.hacks.guideの設定ガイドに従ってd2x cIOSをインストールしてから、もう一度お試しください。"
+
+msgid "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details."
+msgstr "ネットワーク共有からゲームを読み込めませんでした。共有しているパソコンの電源が入っているか確認してから、もう一度お試しください。詳しくはsession.logを確認してください。"

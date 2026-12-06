@@ -5,6 +5,7 @@
 #include <fat.h>
 #include <gccore.h>
 #include <ogc/isfs.h>
+#include <malloc.h>
 #include <ogc/machine/processor.h>
 #include <sdcard/wiisd_io.h>
 
@@ -14,6 +15,7 @@
 #include <cstring>
 
 #include "boot.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "ios_reload.hpp"
 #include "d2xsd.hpp"
 #include "log.hpp"
@@ -176,32 +178,25 @@ bool StartMenuIos(bool sd_mounted, bool fresh, int session_slot, const char* ses
     return g_menu_cios != 0;
 }
 
-PadPairings ReadPadPairings() {
+namespace {
+
+// The pad list in a SYSCONF image of kSysconfBytes (its BT.DINF entry).
+PadPairings ParsePadPairings(const std::uint8_t* conf) {
     PadPairings out;
-    static std::uint8_t conf[kSysconfBytes] ATTRIBUTE_ALIGN(32);
-    // Opened and closed per read: an IOS reload in between leaves a kept
-    // /dev/fs handle dead, and nothing else here uses ISFS.
-    if (NandOpen() < 0) return out;
-    const s32 fd = ISFS_Open("/shared2/sys/SYSCONF", ISFS_OPEN_READ);
-    s32 got = -1;
-    if (fd >= 0) {
-        got = ISFS_Read(fd, conf, sizeof(conf));
-        ISFS_Close(fd);
-    }
-    NandClose();
-    if (got != static_cast<s32>(sizeof(conf)) || std::memcmp(conf, "SCv0", 4) != 0) return out;
+    const std::size_t conf_bytes = kSysconfBytes;
+    if (std::memcmp(conf, "SCv0", 4) != 0) return out;
     const unsigned count = be16(conf + 4);
     static const char kName[] = "BT.DINF";
     const std::size_t name_len = sizeof(kName) - 1;
-    for (unsigned i = 0; i < count && 6 + 2 * i + 2 <= sizeof(conf); ++i) {
+    for (unsigned i = 0; i < count && 6 + 2 * i + 2 <= conf_bytes; ++i) {
         const std::size_t at = be16(conf + 6 + 2 * i);
-        if (at + 1 + name_len + 2 > sizeof(conf)) continue;
+        if (at + 1 + name_len + 2 > conf_bytes) continue;
         const std::uint8_t head = conf[at];
         if ((head >> 5) != kTypeBigArray || (head & 0x1F) + 1u != name_len) continue;
         if (std::memcmp(conf + at + 1, kName, name_len) != 0) continue;
         const std::size_t data = at + 1 + name_len + 2;
         const std::size_t length = be16(conf + at + 1 + name_len) + 1u;
-        if (length < 1 + kPadEntryBytes * kPadEntries || data + length > sizeof(conf)) return out;
+        if (length < 1 + kPadEntryBytes * kPadEntries || data + length > conf_bytes) return out;
         const int registered = conf[data];
         out.registered = registered > kPadEntries ? kPadEntries : registered;
         for (int e = 0; e < out.registered; ++e) {
@@ -216,6 +211,33 @@ PadPairings ReadPadPairings() {
         }
         return out;
     }
+    return out;
+}
+
+}  // namespace
+
+PadPairings ReadPadPairings() {
+    // From the heap, not a static: it is needed for a moment at a few
+    // launches, and 16 KiB of .bss is room the DOL's code needs below the
+    // 16 MiB line (wii/core/mem1tail.ld). The pairing list itself is on the
+    // heap too, so this read already needs it.
+    if (!can_allocate(kSysconfBytes)) return PadPairings{};
+    std::uint8_t* conf = static_cast<std::uint8_t*>(memalign(32, kSysconfBytes));
+    if (conf == nullptr) return PadPairings{};
+    // Opened and closed per read: an IOS reload in between leaves a kept
+    // /dev/fs handle dead, and nothing else here uses ISFS.
+    s32 got = -1;
+    if (NandOpen() >= 0) {
+        const s32 fd = ISFS_Open("/shared2/sys/SYSCONF", ISFS_OPEN_READ);
+        if (fd >= 0) {
+            got = ISFS_Read(fd, conf, kSysconfBytes);
+            ISFS_Close(fd);
+        }
+        NandClose();
+    }
+    PadPairings out;
+    if (got == static_cast<s32>(kSysconfBytes)) out = ParsePadPairings(conf);
+    free(conf);
     return out;
 }
 
