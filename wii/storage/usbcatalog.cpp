@@ -1480,8 +1480,9 @@ bool check_image_game(ImageGame& game, std::string& error) {
     return !rvz_refused(game, error);
 }
 
-bool prepare_channel_partition_layout(ImageGame& game, std::string& error) {
+bool prepare_channel_partition_layout(ImageGame& game, std::string& error, bool* no_fat32) {
     UsbLocked locked;
+    if (no_fat32) *no_fat32 = false;
     if (!game.checked || game.format == UsbImageFormat::Rvz) {
         error = "a channel's disc needs a checked ISO or WBFS image";
         return false;
@@ -1524,8 +1525,13 @@ bool prepare_channel_partition_layout(ImageGame& game, std::string& error) {
     if (usb) {
         const auto volume = std::find_if(g_usb_volumes.begin(), g_usb_volumes.end(),
             [](const MountedImageVolume& mounted) { return std::strcmp(mounted.volume->kind(), "FAT32") == 0; });
-        if (volume == g_usb_volumes.end() || volume->lba > 0xffffffffu) {
+        if (volume == g_usb_volumes.end()) {
+            if (no_fat32) *no_fat32 = true;
             error = "the channel's virtual disc needs a FAT32 partition on the image's drive for its header";
+            return false;
+        }
+        if (volume->lba > 0xffffffffu) {
+            error = "the drive's FAT32 partition starts past 2 TiB, beyond what d2x's fragment list can name";
             return false;
         }
         cache_lba = volume->lba;

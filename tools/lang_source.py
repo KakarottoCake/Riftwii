@@ -9367,6 +9367,14 @@ T["CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.
 )
 KO["CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."] = "CTGP-R 게임 이미지를 준비하지 못했습니다. 이유는 sd:/riftwii/boot.log에 있습니다."
 FR["CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."] = "Impossible de préparer l'image de jeu de CTGP-R. La raison se trouve dans sd:/riftwii/boot.log."
+T["CTGP-R's channel needs a FAT32 partition on this USB drive, and RiftWii found none it can use. On a computer, shrink a partition on the drive and add a small FAT32 one (64 MB is enough); your games stay where they are."] = (
+    'El canal de CTGP-R necesita una partición FAT32 en esta unidad USB, y RiftWii no encontró ninguna que pueda usar. En una computadora, reduce una partición de la unidad y añade una pequeña FAT32 (64 MB es suficiente); tus juegos se quedan donde están.',
+    'CTGP-RのチャンネルにはこのUSBドライブにFAT32パーティションが必要ですが、RiftWiiは使えるものを見つけられませんでした。パソコンでドライブのパーティションを縮小して小さなFAT32を追加してください（64 MBで十分です）。ゲームはそのまま残ります。',
+    'O canal do CTGP-R precisa de uma partição FAT32 nesta unidade USB, e o RiftWii não encontrou nenhuma que possa usar. No computador, reduza uma partição da unidade e adicione uma FAT32 pequena (64 MB é suficiente); seus jogos ficam onde estão.',
+    "Il canale di CTGP-R ha bisogno di una partizione FAT32 su questa unità USB, e RiftWii non ne ha trovata nessuna utilizzabile. Su un computer, riduci una partizione dell'unità e aggiungi una piccola partizione FAT32 (64 MB bastano); i tuoi giochi restano dove sono.",
+)
+KO["CTGP-R's channel needs a FAT32 partition on this USB drive, and RiftWii found none it can use. On a computer, shrink a partition on the drive and add a small FAT32 one (64 MB is enough); your games stay where they are."] = 'CTGP-R 채널에는 이 USB 드라이브에 FAT32 파티션이 필요하지만, RiftWii가 사용할 수 있는 파티션을 찾지 못했습니다. 컴퓨터에서 드라이브의 파티션을 줄이고 작은 FAT32 파티션을 추가하세요(64 MB면 충분합니다). 게임은 그대로 유지됩니다.'
+FR["CTGP-R's channel needs a FAT32 partition on this USB drive, and RiftWii found none it can use. On a computer, shrink a partition on the drive and add a small FAT32 one (64 MB is enough); your games stay where they are."] = "La chaîne de CTGP-R a besoin d'une partition FAT32 sur ce disque USB, et RiftWii n'en a trouvé aucune utilisable. Sur un ordinateur, réduis une partition du disque et ajoute une petite partition FAT32 (64 MB suffisent) ; tes jeux restent où ils sont."
 
 T.update({
     "The SD card is full": (

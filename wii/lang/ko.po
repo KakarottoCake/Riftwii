@@ -4752,6 +4752,9 @@ msgstr "업데이트를 선택한 뒤 서버가 제공하는 업데이트가 바
 msgid "CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."
 msgstr "CTGP-R 게임 이미지를 준비하지 못했습니다. 이유는 sd:/riftwii/boot.log에 있습니다."
 
+msgid "CTGP-R's channel needs a FAT32 partition on this USB drive, and RiftWii found none it can use. On a computer, shrink a partition on the drive and add a small FAT32 one (64 MB is enough); your games stay where they are."
+msgstr "CTGP-R 채널에는 이 USB 드라이브에 FAT32 파티션이 필요하지만, RiftWii가 사용할 수 있는 파티션을 찾지 못했습니다. 컴퓨터에서 드라이브의 파티션을 줄이고 작은 FAT32 파티션을 추가하세요(64 MB면 충분합니다). 게임은 그대로 유지됩니다."
+
 msgid "The SD card is full"
 msgstr "SD 카드가 가득 찼습니다"
 

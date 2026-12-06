@@ -4752,6 +4752,9 @@ msgstr "l'aggiornamento offerto dal server è cambiato dopo aver scelto Aggiorna
 msgid "CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log."
 msgstr "Impossibile preparare l'immagine di gioco di CTGP-R. Il motivo è in sd:/riftwii/boot.log."
 
+msgid "CTGP-R's channel needs a FAT32 partition on this USB drive, and RiftWii found none it can use. On a computer, shrink a partition on the drive and add a small FAT32 one (64 MB is enough); your games stay where they are."
+msgstr "Il canale di CTGP-R ha bisogno di una partizione FAT32 su questa unità USB, e RiftWii non ne ha trovata nessuna utilizzabile. Su un computer, riduci una partizione dell'unità e aggiungi una piccola partizione FAT32 (64 MB bastano); i tuoi giochi restano dove sono."
+
 msgid "The SD card is full"
 msgstr "La scheda SD è piena"
 
