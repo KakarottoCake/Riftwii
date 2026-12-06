@@ -83,12 +83,15 @@ space an RVZ's decoder would use). At Play the title key is unwrapped,
 trying three ways in turn: IOS (its ES_Decrypt call, so the common key
 never leaves it), then the common key in this Wii's OTP memory, then the
 one in BootMii's `sd:/keys.bin`. Each way's key must decrypt the game
-partition to its own game ID before it is used; `session.log` names the
-way that worked and why each other one failed, while the game page shows
-the most telling reason (a key that unwrapped but did not decrypt the
-game, rather than a way that had no key). Games whose ticket names the
-Korean common key (or the vWii's) cannot play from a share: none of the
-three ways unwraps them.
+partition to its own game ID before it is used. `session.log` names the
+way that worked and why each other one failed, and when none worked, the
+reason it gives for the failed Play is the most telling one (a key that
+unwrapped but did not decrypt the game, rather than a way that had no
+key); the game page itself shows its general "could not be read from the
+network share" message, which points to `session.log`. ISO and WBFS games
+whose ticket names the Korean common key (or the vWii's) cannot play from
+a share: none of the three ways unwraps them. RVZ files are not affected,
+as they are stored already decrypted.
 
 A WBFS's clusters are found through its block table; a block a WBFS
 dropped reads as zeros, in the loader as in the game, as a game never
