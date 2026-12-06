@@ -34,6 +34,7 @@
 #include "wfsdrive.hpp"
 #include "mem1tail.h"
 #include "menuios.hpp"
+#include "netshares.hpp"
 #include "netsock.hpp"
 #include "riftwii/apply.hpp"
 #include "riftwii/checkedalloc.hpp"
@@ -41,6 +42,7 @@
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/imagecache.hpp"
 #include "riftwii/launch.hpp"
+#include "riftwii/netshare_client.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/wbfspart.hpp"
@@ -134,6 +136,57 @@ std::unique_ptr<RvzPartitionSource> g_rvz_partition;
 std::size_t g_rvz_partition_index = SIZE_MAX;  // the partition last opened
 VolumeFile g_rvz_volume_file;
 bool g_rvz_on_usb = false;
+
+// An RVZ on a network share (issue #699, docs/NETSHARES.md), for the
+// loader's own reads. The game's reads go over a second connection that
+// the runtime takes over (rvz_resident_options).
+class ShareFileSource final : public ByteSource {
+public:
+    explicit ShareFileSource(netshare::Game game) : game_(std::move(game)) {}
+
+    bool connect(std::string& error) {
+        transport_ = NetShareTransport();
+        if (transport_) client_.reset(new (std::nothrow) netshare::Client(*transport_));
+        if (!client_) {
+            error = "out of memory for the share connection";
+            return false;
+        }
+        netshare::Entry entry;
+        if (!client_->connect(game_.share, error) || !client_->stat(game_.path, entry, error)) return false;
+        size_ = entry.size;
+        return true;
+    }
+
+    // For after the network was stopped under the connection: its socket is
+    // gone, and its number may already be a new socket's, so it is
+    // forgotten rather than closed.
+    bool reconnect(std::string& error) {
+        if (transport_) transport_->release_socket();
+        client_.reset();
+        transport_.reset();
+        return NetStart(error, true) && connect(error);
+    }
+
+    std::uint64_t size() const override { return size_; }
+
+    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
+        if (!client_) return false;
+        std::string error;
+        if (client_->read(game_.path, offset, destination, length, error)) return true;
+        logf("Network share: reading %s at 0x%llx failed (%s)\n", game_.path.c_str(),
+             static_cast<unsigned long long>(offset), error.c_str());
+        return false;
+    }
+
+    const netshare::Game& game() const { return game_; }
+
+private:
+    netshare::Game game_;
+    std::uint64_t size_ = 0;
+    std::unique_ptr<netshare::Transport> transport_;  // outlives the client, which borrows it
+    mutable std::unique_ptr<netshare::Client> client_;
+};
+std::shared_ptr<ShareFileSource> g_rvz_share;
 // After the reload into the cIOS: the USB drive through d2x's /dev/usb2,
 // for an RVZ game on it (libogc's USB driver is shut down by then).
 std::vector<MountedImageVolume> g_rvz_usb_volumes;
@@ -801,6 +854,7 @@ void close_rvz_reads() {
     g_rvz_partition_index = SIZE_MAX;
     g_rvz.reset();
     g_rvz_file.reset();
+    g_rvz_share.reset();
     g_rvz_volume_file = VolumeFile{};
     g_rvz_on_usb = false;
 }
@@ -828,6 +882,33 @@ bool open_rvz_reads(const ImageVolume* volume, const std::string& path, std::str
     return true;
 }
 
+// The same for an RVZ on a network share: the loader reads it over its own
+// connection, which starts the network if it is not up.
+bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
+    close_rvz_reads();
+    auto source = std::make_shared<ShareFileSource>(game);
+    if (!NetStart(error, true) || !source->connect(error)) {
+        error = game.share.label() + ": " + error;
+        return false;
+    }
+    g_rvz_share = source;
+    g_rvz_file = source;
+    if (!RvzImage::open(g_rvz_file, g_rvz, error)) {
+        error = game.path + ": " + error;
+        close_rvz_reads();
+        return false;
+    }
+    di::set_partition_resolver(&rvz_partition);
+    logf("RVZ: %s on %s, %s\n", game.path.c_str(), game.share.label().c_str(), describe_rvz(g_rvz->head()).c_str());
+    return true;
+}
+
+// An RVZ game's reads, opened from wherever it is.
+bool open_game_rvz_reads(const ImageGame& game, const ImageVolume* volume, std::string& error) {
+    if (game.share) return open_share_rvz_reads(*game.share, error);
+    return open_rvz_reads(volume, game.path, error);
+}
+
 bool write_if_changed(const std::string& path, const std::vector<std::uint8_t>& bytes, std::string& error) {
     std::vector<std::uint8_t> old;
     if (ReadWholeFile(path, old) && old == bytes) return true;
@@ -850,7 +931,8 @@ bool prepare_rvz_launch(const ImageGame& game, D2xFragmentList& fragments, std::
         return false;
     }
     const bool usb = game.device == ImageDevice::Usb;
-    if (!open_rvz_reads(usb ? find_image_volume(g_usb_volumes, game.path) : g_sd_volume.get(), game.path, error)) return false;
+    const ImageVolume* volume = usb ? find_image_volume(g_usb_volumes, game.path) : g_sd_volume.get();
+    if (!open_game_rvz_reads(game, volume, error)) return false;
     RvzStub stub;
     const bool built = build_rvz_stub(*g_rvz, stub, error);
     close_rvz_reads();
@@ -2074,6 +2156,48 @@ bool serve_disc_from_rvz(const std::string& sd_path, std::string& error) {
     return open_rvz_reads(g_sd_volume.get(), sd_path, error);
 }
 
+bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error) {
+    out = ImageGame{};
+    if (share_game.format != netshare::Format::Rvz) {
+        error = "only RVZ games can be played from a network share";
+        return false;
+    }
+    if (!open_share_rvz_reads(share_game, error)) return false;
+    const RvzHead head = g_rvz->head();
+    const std::uint64_t file_bytes = g_rvz_file->size();
+    close_rvz_reads();
+    DiscHeader header;
+    if (!parse_disc_header(head.disc_header.data(), head.disc_header.size(), header, error)) return false;
+    const RvzVerdict verdict = check_rvz(head, file_bytes);
+    out.device = ImageDevice::Sd;
+    out.path = share_game.share.label() + "/" + share_game.path;
+    out.format = UsbImageFormat::Rvz;
+    out.share = std::make_shared<const netshare::Game>(share_game);
+    out.gamecube = head.disc_type == 1;
+    out.id = header.game_id;
+    out.title = header.title;
+    out.display = share_game.title.empty() ? header.title : share_game.title;
+    out.revision = header.version;
+    out.disc_number = header.disc_number;
+    out.rvz_support = verdict.support;
+    out.rvz_reasons = verdict.reasons;
+    out.rvz_disc_bytes = head.iso_size;
+    out.rvz_chunk_bytes = head.chunk_size;
+    out.checked = true;
+    for (const std::string& r : out.rvz_reasons) logf("  %s\n", r.c_str());
+    if (out.gamecube) {
+        error = "GameCube games can't be played from a network share yet";
+        return false;
+    }
+    return !rvz_refused(out, error);
+}
+
+void close_share_reads() {
+    if (!g_rvz_share) return;
+    close_rvz_reads();
+    logf("RVZ: closed the loader's own connection to the network share\n");
+}
+
 namespace {
 
 // A file's pieces on the card for the runtime (absolute sectors).
@@ -2092,6 +2216,39 @@ bool card_extents(const VolumeFile& file, std::vector<rt_rvz_extent>& out, std::
     return true;
 }
 
+// An RVZ on a network share. The network was stopped before the launch
+// (NetStopForLaunch), taking the loader's connection with it: that one is
+// opened again for the apploader's reads, and a second one is opened and
+// given to the runtime, which reads the game's data through it.
+bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
+    const netshare::Game& game = g_rvz_share->game();
+    if (!g_rvz_share->reconnect(error)) {
+        error = "RVZ: the network share could not be reached again: " + error;
+        return false;
+    }
+    std::unique_ptr<netshare::Transport> transport = NetShareTransport();
+    if (!transport) {
+        error = "RVZ: out of memory for the game's share connection";
+        return false;
+    }
+    netshare::Client client(*transport);
+    if (!client.connect(game.share, error) || !client.hand_off(game.path, out.net, error)) {
+        error = "RVZ: the game's connection to the network share could not be opened: " + error;
+        return false;
+    }
+    // The runtime's own handle to IOS's network device, to send and
+    // receive on the socket it was given.
+    out.net_fd = IOS_Open("/dev/net/ip/top", 0);
+    if (out.net_fd < 0) {
+        error = "RVZ: IOS's network device did not open (" + std::to_string(out.net_fd) + ")";
+        return false;
+    }
+    out.on_net = true;
+    logf("RVZ: the game reads %s over its own %s connection (socket %d)\n", game.path.c_str(),
+         out.net.protocol == netshare::Protocol::Smb2 ? "SMB2" : "NFS", static_cast<int>(out.net.socket));
+    return true;
+}
+
 }  // namespace
 
 bool rvz_resident_options(RvzResidentOptions& out, std::string& error) {
@@ -2107,6 +2264,7 @@ bool rvz_resident_options(RvzResidentOptions& out, std::string& error) {
             return false;
         }
     }
+    if (g_rvz_share && !share_stream_for_runtime(out, error)) return false;
     if (!g_rvz->runtime_table(g_rvz_partition_index, out.table, error)) {
         error = "RVZ: " + error;
         return false;
@@ -2125,13 +2283,20 @@ bool rvz_resident_options(RvzResidentOptions& out, std::string& error) {
         error = "RVZ: cannot find " + path + " on the card: " + error;
         return false;
     }
-    if (!card_extents(g_rvz_volume_file, out.extents, error) || !card_extents(groups, out.table_extents, error)) {
+    const bool extents_found = (g_rvz_share || card_extents(g_rvz_volume_file, out.extents, error)) &&
+                               card_extents(groups, out.table_extents, error);
+    if (!extents_found) {
         error = "RVZ: " + error;
         return false;
     }
     out.enabled = true;
-    logf("RVZ: %u groups for the game, table %s, the RVZ in %u piece(s) on the %s\n", out.table.group_count,
-         path.c_str(), static_cast<unsigned>(out.extents.size()), g_rvz_on_usb ? "USB drive" : "SD card");
+    if (g_rvz_share) {
+        logf("RVZ: %u groups for the game, table %s, the RVZ on the network share\n", out.table.group_count,
+             path.c_str());
+    } else {
+        logf("RVZ: %u groups for the game, table %s, the RVZ in %u piece(s) on the %s\n", out.table.group_count,
+             path.c_str(), static_cast<unsigned>(out.extents.size()), g_rvz_on_usb ? "USB drive" : "SD card");
+    }
     error.clear();
     return true;
 }
@@ -3170,8 +3335,9 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
             return post_reload_failure(log_path, error);
         }
     }
-    if (rvz && !open_rvz_reads(game.device == ImageDevice::Usb ? find_image_volume(g_rvz_usb_volumes, game.path) : g_sd_volume.get(),
-                               game.path, error)) {
+    if (rvz && !open_game_rvz_reads(game, game.device == ImageDevice::Usb ? find_image_volume(g_rvz_usb_volumes, game.path)
+                                                                            : g_sd_volume.get(),
+                                     error)) {
         if (ums::Stuck()) {
             error = d2x_usb_unreadable_error(kD2xStuckReason);
             g_d2x_usb_drive_failed = true;

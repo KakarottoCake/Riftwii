@@ -308,7 +308,9 @@ void RunAutorun() {
         WordReader words(line);
         std::string cmd;
         words.next(cmd);
-        logf("> %s\n", line.c_str());
+        // A share's address can hold its password: never in the log.
+        if (cmd == "netshare") logf("> netshare (address not shown)\n");
+        else logf("> %s\n", line.c_str());
         bool ok = true;
         if (cmd == "test_channel_layout") {
             ok = TestChannelPartitionLayout(error);
@@ -331,6 +333,20 @@ void RunAutorun() {
                 if (!found) { ok=false; error="SD image '"+wanted+"' was not found in the SD catalog"; }
                 else if (!check_image_game(*found, error)) ok=false;
                 else { source=LaunchSource{}; source.kind=LaunchSource::Kind::Sd; source.game=*found; source.cios_slot=slot; s=Session(source, kAutorunLogPath); }
+            }
+        } else if (cmd == "netshare") {
+            // A Wii RVZ on a network share as the game, as "sd" picks one
+            // on the card: the address as shares.txt writes it, the file's
+            // path under its folder, and the cIOS slot (docs/NETSHARES.md).
+            std::string address_text, path; int slot=0; words.next(address_text); words.next(path); words.next(slot);
+            netshare::Game game;
+            if (address_text.empty() || path.empty()) { ok=false; error="netshare needs an address and a path"; }
+            else if (!netshare::parse_address(address_text, game.share, error)) ok=false;
+            else {
+                game.path=path; game.format=netshare::Format::Rvz;
+                ImageGame opened;
+                if (!open_share_game(game, opened, error)) ok=false;
+                else { source=LaunchSource{}; source.kind=LaunchSource::Kind::Sd; source.game=opened; source.cios_slot=slot; s=Session(source, kAutorunLogPath); }
             }
         } else if (cmd == "rvz") {
             // Dolphin only: boot the RVZ's stub as the disc and read the

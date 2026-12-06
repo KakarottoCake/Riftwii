@@ -4,11 +4,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "riftwii/bnr.hpp"
 #include "riftwii/fat32.hpp"
+#include "riftwii/netshare.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/titles.hpp"
@@ -61,6 +63,10 @@ struct ImageGame {
     // A patch-only mod listed as the game it makes (wii/launch/gcpatch.hpp):
     // `path` is the patch, this the original it is made from.
     std::string gc_patch_source;
+    // An RVZ on a network share (docs/NETSHARES.md): read over the network
+    // instead of from a drive. `device` is Sd, where its stub and group
+    // table go, and `path` names the share's file for the log.
+    std::shared_ptr<const netshare::Game> share;
 };
 
 struct ImageCatalog {
@@ -199,6 +205,12 @@ bool usb_file_pieces(const std::string& usb_path, std::uint64_t& size, std::vect
 // disc Dolphin boots (the RVZ's stub, made by tools/rvz) are answered from
 // the RVZ at `sd_path` instead.
 bool serve_disc_from_rvz(const std::string& sd_path, std::string& error);
+// A Wii RVZ on a network share as an image game: connects, reads its
+// headers and what check_rvz says, as a scan does for one on a drive.
+bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error);
+// Just before the game starts: closes the loader's own connection to the
+// share of an RVZ read over the network (the runtime keeps its own).
+void close_share_reads();
 // The RVZ game about to start (its game partition opened through the
 // loader's partition reads): what the in-game runtime needs, with the
 // group table written to sd:/riftwii/rvz/<ID>.groups. Needs the card
