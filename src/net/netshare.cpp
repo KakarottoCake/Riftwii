@@ -3,6 +3,8 @@
 #include "riftwii/netshare.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/source.hpp"
+#include "riftwii/sha256.hpp"
 #include "riftwii/usbgame.hpp"
 #include "riftwii/wbfspart.hpp"
 
@@ -146,11 +148,38 @@ bool split_piece(const std::string& name) {
     return std::all_of(suffix.begin() + 4, suffix.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
+// Header checks use the same bounded ranged reads as discovery; no image
+// data is downloaded or decompressed just to list a game.
+class ShareSource final : public ByteSource {
+public:
+    ShareSource(Share& share, const std::string& path, std::uint64_t size)
+        : share_(share), path_(path), size_(size) {}
+
+    std::uint64_t size() const override { return size_; }
+
+    bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
+        if (offset > size_ || length > size_ - offset) return false;
+        std::string error;
+        return share_.read(path_, offset, destination, length, error);
+    }
+
+private:
+    Share& share_;
+    const std::string& path_;
+    std::uint64_t size_;
+};
+
 bool disc_header(Share& share, const std::string& path, const Entry& entry, Format format,
-                 DiscHeader& header, std::string& error) {
+                 DiscHeader& header, RvzVerdict& verdict, std::string& error) {
     std::uint8_t bytes[512] = {};
     std::uint64_t offset = 0;
-    if (format == Format::Wbfs) {
+    if (format == Format::Rvz) {
+        ShareSource source(share, path, entry.size);
+        RvzHead head;
+        if (!read_rvz_head(source, head, error)) return false;
+        verdict = check_rvz(head, entry.size);
+        std::copy(head.disc_header.begin(), head.disc_header.end(), bytes);
+    } else if (format == Format::Wbfs) {
         if (entry.size < sizeof(bytes) || !share.read(path, 0, bytes, sizeof(bytes), error)) return false;
         WbfsLayout layout;
         if (!parse_wbfs_header(bytes, layout, error)) return false;
@@ -162,13 +191,15 @@ bool disc_header(Share& share, const std::string& path, const Entry& entry, Form
         }
         offset = 512;
     }
-    if (offset > entry.size || kDiscHeaderBytes > entry.size - offset) {
-        error = "the disc header is truncated";
-        return false;
+    if (format != Format::Rvz) {
+        if (offset > entry.size || kDiscHeaderBytes > entry.size - offset) {
+            error = "the disc header is truncated";
+            return false;
+        }
+        if (!share.read(path, offset, bytes, kDiscHeaderBytes, error)) return false;
     }
-    if (!share.read(path, offset, bytes, kDiscHeaderBytes, error)) return false;
     if (!parse_disc_header(bytes, kDiscHeaderBytes, header, error)) return false;
-    if (!header.wii_magic) {
+    if (!header.wii_magic && !(format == Format::Rvz && header.gamecube_magic)) {
         error = "the image is not a Wii disc";
         return false;
     }
@@ -184,6 +215,23 @@ bool disc_header(Share& share, const std::string& path, const Entry& entry, Form
 std::string Address::label() const {
     if (protocol == Protocol::Nfs4) return "nfs://" + host;
     return "smb://" + (user.empty() ? std::string() : escape(user) + "@") + host + "/" + escape(share);
+}
+
+std::string game_key(const Game& game) {
+    Sha256 hash;
+    const std::string label = game.share.label();
+    for (const std::string* field : {&label, &game.share.folder, &game.path}) {
+        hash.update(reinterpret_cast<const std::uint8_t*>(field->data()), field->size());
+        const std::uint8_t separator = 0;
+        hash.update(&separator, 1);
+    }
+    constexpr char digits[] = "0123456789abcdef";
+    std::string key = "net-";
+    for (std::uint8_t byte : hash.finish()) {
+        key += digits[byte >> 4];
+        key += digits[byte & 15];
+    }
+    return key;
 }
 
 bool valid_name(const std::string& name) {
@@ -382,6 +430,8 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
             Format format;
             if (extension(entry.name, ".iso")) {
                 format = Format::Iso;
+            } else if (extension(entry.name, ".rvz")) {
+                format = Format::Rvz;
             } else if (extension(entry.name, ".wbfs")) {
                 format = Format::Wbfs;
                 const std::string base = path_fold_case(entry.name.substr(0, entry.name.size() - 5));
@@ -397,11 +447,21 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
                 continue;
             }
             DiscHeader header;
-            if (!disc_header(share, path, entry, format, header, why)) {
-                note(log, context, "Skipped " + path + ": it could not be read as a Wii disc (" + why + ").");
+            RvzVerdict verdict;
+            if (!disc_header(share, path, entry, format, header, verdict, why)) {
+                note(log, context, "Skipped " + path + ": its disc header could not be read (" + why + ").");
                 continue;
             }
-            Game game{address, path, entry.size, format, header.game_id, header.title};
+            Game game;
+            game.share = address;
+            game.path = path;
+            game.size = entry.size;
+            game.format = format;
+            game.id = header.game_id;
+            game.title = header.title;
+            game.gamecube = header.gamecube_magic;
+            game.rvz_support = verdict.support;
+            game.rvz_reasons = std::move(verdict.reasons);
             if (out.size() == kMaxGames || !try_push_back(out, std::move(game))) {
                 error = "the game list exceeds its memory or 2048-game limit";
                 out.clear();

@@ -5825,3 +5825,24 @@ msgstr "usmb2 de Ronnie Sahlberg (MIT), unfs4 de Ronnie Sahlberg (BSD-2-Clause).
 
 msgid "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm."
 msgstr "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derivado de RSA Data Security, Inc. MD5 Message-Digest Algorithm."
+
+msgid "NET"
+msgstr "REDE"
+
+msgid "Network share"
+msgstr "Pasta de rede"
+
+msgid "Some network shares could not be read. See session.log for details."
+msgstr "Não foi possível ler algumas pastas de rede. Veja os detalhes em session.log."
+
+msgid "GameCube games cannot be played from a network share yet."
+msgstr "Ainda não é possível jogar jogos de GameCube de uma pasta de rede."
+
+msgid "Only RVZ games can be played from a network share for now."
+msgstr "Por enquanto, só é possível jogar jogos RVZ de uma pasta de rede."
+
+msgid "Starting games from a network share is not finished yet."
+msgstr "A inicialização de jogos de uma pasta de rede ainda não está pronta."
+
+msgid "The game could not start"
+msgstr "Não foi possível iniciar o jogo"

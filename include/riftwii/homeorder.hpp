@@ -8,7 +8,9 @@
 
 // Home's own order (Settings > Home order: Your order), which the player
 // sets by moving the tiles: sd:/riftwii/order.txt, one game a line, the
-// first tile first. A game is named by where it is and its ID ("usb:RMCE01",
+// first tile first. Network copies use netshare::game_key's "net-<hash>"
+// so neither private settings nor conflicting copies enter this file.
+// A local game is named by where it is and its ID ("usb:RMCE01",
 // "sd:SMNE01", a WiiWare or Virtual Console channel "wii:WBME01"; a second
 // disc "usb:R8PE01/2"), so the same game on the SD card and on a USB drive
 // has a place of its own, as it has a tile of its own. Games the file does not list come after the listed ones, A to Z.

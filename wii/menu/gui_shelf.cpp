@@ -745,6 +745,7 @@ std::string ShelfInfo(const GridItem& item) {
         out += part;
     };
     if (item.badge == "USB") add(tr("USB drive"));
+    else if (item.badge == tr("NET")) add(tr("Network share"));
     else if (item.badge == "SD") add(tr("SD card"));
     else if (item.badge == "GC") add(tr("GameCube"));
     else if (item.key.rfind("emu-", 0) == 0) add(tr(item.badge.c_str()));

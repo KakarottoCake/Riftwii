@@ -26,9 +26,9 @@ bool plausible_id(const std::string& id) {
 // a later disc.
 bool plausible_key(const std::string& key) {
     if (valid_app_tile_key(key)) return true;
-    // Emulator tiles use the full app/game path's SHA-256 rather than a
-    // disc ID, so equal ROM names in different folders stay distinct.
-    if (key.rfind("emu-", 0) == 0) {
+    // Emulator and network tiles hash their location rather than using a
+    // disc ID, so copies in different folders or shares stay distinct.
+    if (key.rfind("emu-", 0) == 0 || key.rfind("net-", 0) == 0) {
         if (key.size() != 68) return false;
         for (std::size_t i = 4; i < key.size(); ++i) {
             const char c = key[i];
