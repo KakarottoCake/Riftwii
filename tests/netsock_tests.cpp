@@ -410,6 +410,65 @@ void test_unaskable_name_blames_no_server() {
     reply = Reply::Quiet;
 }
 
+// A name only the home network knows (a RiiFS server, a share): the public
+// servers have no address for it, and the router's answer is taken.
+void test_router_finds_home_names() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering.clear();
+    fresh_network();
+    mock_router_address = 0xC0A80105u;
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("nas.home", 1137, found, error), "The router's answer for a home name was not taken");
+    expect(found.ip == 0xC0A80105u && found.port == 1137, "The router's answer was lost");
+    expect(asked.size() == 4, "The public servers were not asked first");
+    mock_router_address = 0;
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// A server that cannot be reached is not proof the Wi-Fi is gone: a refusal
+// is an answer, and a server that is simply off leaves the network up while
+// the public servers still answer. Only when they fall silent too is the
+// connection closed.
+void test_connect_failures() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    NetServer server;
+    server.ip = 0xC0A80114u;
+    server.port = 1137;
+    SocketTransport transport;
+
+    cleanup_calls.clear();
+    mock_connect_result = -ECONNREFUSED;
+    expect(!transport.connect(server, 1000, error), "A refused connection connected");
+    expect(cleanup_calls.empty() && !NetDown(), "A refusal took the network down");
+
+    asked.clear();
+    mock_connect_result = -EHOSTUNREACH;
+    expect(!transport.connect(server, 1000, error), "An unreachable server connected");
+    expect(!asked.empty(), "A server that could not be reached did not make the network check itself");
+    expect(cleanup_calls.empty() && !NetDown(), "A server that is off took the network down");
+
+    answering.clear();
+    expect(!transport.connect(server, 1000, error), "An unreachable server connected");
+    expect(cleanup_calls == "handle;service;", "No answer from anyone did not close IOS's sockets");
+    expect(NetFailed() && NetDown(), "No answer from anyone was not taken for a lost connection");
+    mock_connect_result = 0;
+    // Back up, so the next test starts from the shortest pause.
+    init_result = 0;
+    netsock_test_time += 5000;
+    expect(NetStart(error), "The network did not start again after the pause");
+    NetStop();
+    reply = Reply::Quiet;
+}
+
 // No Wi-Fi: each failed start is tried again after a pause that grows, and
 // downloads in between are told at once.
 void test_start_retries_with_pause() {
@@ -516,6 +575,8 @@ int main() {
     test_public_dns_fallback();
     test_public_dns_failures_move_on();
     test_unaskable_name_blames_no_server();
+    test_router_finds_home_names();
+    test_connect_failures();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();
     test_cancelled_retry();
