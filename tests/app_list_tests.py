@@ -155,12 +155,15 @@ class PinTests(unittest.TestCase):
         self.cache.cleanup()
 
     def download(self, bodies, stamp=None):
-        """Serves `bodies` one per request, the last one from then on."""
+        """Serves `bodies` one per request, the last one from then on; an
+        exception in `bodies` is raised instead."""
         served = []
 
         def urlopen(request, timeout=None):
             body = bodies[min(len(served), len(bodies) - 1)]
             served.append(body)
+            if isinstance(body, Exception):
+                raise body
             return FakeServer(body)(request, timeout)
 
         app_list.urllib.request.urlopen = urlopen
@@ -181,12 +184,23 @@ class PinTests(unittest.TestCase):
         self.assertIn("twice", message)
         self.assertIn("a web page", message)
         self.assertIn("'<!DOCTYPE html><p>Checking your browser.'", message)
+        # The failed file is not kept for the next run.
+        self.assertEqual(list(Path(self.cache.name).iterdir()), [])
 
-    def test_a_bad_cached_github_file_is_downloaded_again(self):
-        # A GitHub file's copy is otherwise reused without asking the site.
+    def test_a_network_failure_on_the_retry_keeps_the_first_description(self):
+        refused = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+        with self.assertRaises(app_list.AppError) as caught:
+            self.download([b"<html>robot check</html>", refused])
+        message = str(caught.exception)
+        self.assertIn("a web page", message)
+        self.assertIn("asking again failed", message)
+        self.assertEqual(list(Path(self.cache.name).iterdir()), [])
+
+    def test_a_bad_saved_github_copy_has_no_pause(self):
         stamp = "1-2026-12-06"
         app_list.urllib.request.urlopen = FakeServer(b"cut off")
         app_list.cached_download("https://example.com/app.zip", self.cache.name, stamp)
+        app_list.PIN_RETRY_PAUSE = 3600  # a pause would hang the test
         self.assertEqual(self.download([self.GOOD], stamp), (self.GOOD, 1))
 
     def test_describe_download(self):

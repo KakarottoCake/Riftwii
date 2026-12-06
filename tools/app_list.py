@@ -271,6 +271,13 @@ def release_asset(release, pattern, where):
     return hits[0]
 
 
+def cache_paths(url, cache, stamp=None):
+    """Where `url`'s saved copy and its validators are kept."""
+    name = hashlib.sha256(f"{url} {stamp or ''}".encode()).hexdigest()[:24]
+    path = os.path.join(cache, name)
+    return path, path + ".validators.json"
+
+
 def cached_download(url, cache, stamp=None, fresh=False):
     """The file at `url`, from the cache when it is still the same file:
     for a GitHub release file, `stamp` (its asset id and update time, from
@@ -282,9 +289,7 @@ def cached_download(url, cache, stamp=None, fresh=False):
     and the caller still checks the copy against the app's pin. With
     `fresh`, the copy is not used: the file is downloaded again."""
     os.makedirs(cache, exist_ok=True)
-    name = hashlib.sha256(f"{url} {stamp or ''}".encode()).hexdigest()[:24]
-    path = os.path.join(cache, name)
-    meta_path = path + ".validators.json"
+    path, meta_path = cache_paths(url, cache, stamp)
     if os.path.exists(path) and not fresh:
         if stamp:
             return open(path, "rb").read()
@@ -340,20 +345,42 @@ def describe_download(data):
 
 def pinned_download(url, cache, stamp, pinned, where):
     """The file at `url`, which must have the sha256 `pinned`. A mismatch is
-    downloaded once more, past the cache, after PIN_RETRY_PAUSE; a second
-    mismatch fails and says what came back."""
+    downloaded once more, past the cache; a second mismatch fails, says what
+    came back and drops the saved copy, so only a file that matched its pin
+    is kept for the next run."""
+    path, meta_path = cache_paths(url, cache, stamp)
+    # A GitHub file's saved copy is used without asking the site, so a bad
+    # one is no site hiccup: it is downloaded again with no pause.
+    from_saved_copy = bool(stamp) and os.path.exists(path)
     data = cached_download(url, cache, stamp)
     if hashlib.sha256(data).hexdigest() == pinned:
         return data
-    print(f"  {where}: the download is not the approved file ({describe_download(data)}); "
-          f"trying again in {PIN_RETRY_PAUSE} seconds", file=sys.stderr)
-    time.sleep(PIN_RETRY_PAUSE)
-    data = cached_download(url, cache, stamp, fresh=True)
+    first = describe_download(data)
+    if from_saved_copy:
+        print(f"  {where}: the saved copy is not the approved file ({first}); downloading it again",
+              file=sys.stderr)
+    else:
+        print(f"  {where}: the download is not the approved file ({first}); "
+              f"trying again in {PIN_RETRY_PAUSE} seconds", file=sys.stderr)
+        time.sleep(PIN_RETRY_PAUSE)
+    try:
+        data = cached_download(url, cache, stamp, fresh=True)
+    except (urllib.error.URLError, OSError) as e:
+        drop_saved_copy(path, meta_path)
+        raise AppError(f"{where}: the download is not the approved file (it is {first}), "
+                       f"and asking again failed: {e}")
     digest = hashlib.sha256(data).hexdigest()
     if digest != pinned:
+        drop_saved_copy(path, meta_path)
         raise AppError(f"{where}: the download is not the approved file, twice (sha256 {digest}, "
                        f"pinned {pinned}; it is {describe_download(data)})")
     return data
+
+
+def drop_saved_copy(path, meta_path):
+    for name in (path, meta_path):
+        if os.path.exists(name):
+            os.remove(name)
 
 
 def asset_stamp(asset):
