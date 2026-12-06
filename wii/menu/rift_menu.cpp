@@ -18053,8 +18053,18 @@ static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game
 		if (!launchable || !requested) continue;
 		playBtn.button.ResetState();
 		if (riftwii::parental_rules(riftwii::wii::Settings()).active) {
+			// As Start's parentalAllows: a game the cache has not seen is
+			// read for here, and one GameTDB does not list is unrated (Games
+			// with no rating then decides); no answer at all needs the PIN.
 			riftwii::GameInfo info;
-			const bool known = riftwii::wii::PeekGameInfo(game.id, info);
+			const std::string infoKey = GameInfoKey(game.id, false);
+			bool known = riftwii::wii::PeekGameInfo(infoKey, info);
+			if (!known && !game.id.empty()) {
+				std::string infoError;
+				const auto read = ReadGameInfo(state, infoKey, info, infoError);
+				known = read == riftwii::wii::GameInfoResult::Found || read == riftwii::wii::GameInfoResult::NotListed;
+				if (!known) logf("Parental controls: no rating could be read for %s, so it needs the PIN\n", game.id.c_str());
+			}
 			if (!known || ParentalVerdictFor(game.id, false) != riftwii::ParentalVerdict::Allowed) {
 				const char* locked = !known
 					? tr("This game's age rating could not be read, so parental controls lock it. Type the PIN to play it.")
@@ -18065,6 +18075,9 @@ static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game
 			}
 		}
 		if (!reasons.empty() && ShowPopup(tr("Before you play"), reasons, tr("Play"), tr("Not now")) != 0) continue;
+		// The same warning Play gives for a disc that is not a game (one
+		// that erases the Wii's system memory, 007E01).
+		if (!ConfirmNotAGameDisc(game.id)) continue;
 		// Reading its headers over the network takes a moment: drawing goes
 		// on meanwhile. The launch itself runs after the menu has closed.
 		// A cover download or share scan still running stops first, so the
@@ -21711,6 +21724,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		riftwii::wii::ReloadTitles();
 		riftwii::wii::RenameGames(state.usb_catalog);
 		riftwii::wii::RenameGames(state.sd_catalog);
+		// Network games keep the name they were given at their scan, which
+		// Home prefers: give them the new list's names too.
+		for (auto& tile : g_networkTiles) tile.display = riftwii::wii::GameDisplayName(tile.id, tile.title);
 		if (g_scanning) g_renameAfterScan = true;
 	};
 	versionTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);

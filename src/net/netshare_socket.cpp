@@ -87,7 +87,7 @@ public:
             }
             const int result = ::connect(socket_, address->ai_addr, static_cast<int>(address->ai_addrlen));
             const int remaining = timeout_ms - static_cast<int>(now_ms() - started);
-            if (result == 0 || (would_wait() && wait(true, remaining))) {
+            if (result == 0 || (would_wait() && wait(true, remaining, true))) {
                 int socket_error = 0;
 #ifdef _WIN32
                 int length = sizeof(socket_error);
@@ -126,17 +126,37 @@ public:
 private:
     Socket socket_ = kInvalidSocket;
 
-    bool wait(bool writing, int timeout_ms) {
+    // True when the socket is ready, or, while `connecting`, when the
+    // connection has failed (connect's caller reads SO_ERROR to tell).
+    bool wait(bool writing, int timeout_ms, bool connecting = false) {
         if (timeout_ms <= 0 || socket_ == kInvalidSocket) return false;
 #ifdef _WIN32
         fd_set sockets;
         FD_ZERO(&sockets);
         FD_SET(socket_, &sockets);
+        // Windows reports a refused connection in the error set, not as
+        // writable: without it, a refused first address would wait out
+        // the whole connect budget before the next one is tried. Only
+        // while connecting: a connected socket puts urgent data there.
+        fd_set failed;
+        FD_ZERO(&failed);
+        FD_SET(socket_, &failed);
         timeval timeout{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
-        return select(0, writing ? nullptr : &sockets, writing ? &sockets : nullptr, nullptr, &timeout) > 0;
+        return select(0, writing ? nullptr : &sockets, writing ? &sockets : nullptr, connecting ? &failed : nullptr,
+                      &timeout) > 0;
 #else
-        pollfd socket{socket_, static_cast<short>(writing ? POLLOUT : POLLIN), 0};
-        return poll(&socket, 1, timeout_ms) > 0 && (socket.revents & (writing ? POLLOUT : POLLIN)) != 0;
+        (void)connecting;  // poll reports a failed connect as writable, with POLLERR
+        const auto deadline = now_ms() + static_cast<unsigned>(timeout_ms);
+        for (;;) {
+            pollfd socket{socket_, static_cast<short>(writing ? POLLOUT : POLLIN), 0};
+            const int ready = poll(&socket, 1, timeout_ms);
+            if (ready > 0) return (socket.revents & (writing ? POLLOUT : POLLIN)) != 0;
+            if (ready == 0 || errno != EINTR) return false;
+            // A signal cut the wait short: wait out what is left of it.
+            const auto now = now_ms();
+            if (now >= deadline) return false;
+            timeout_ms = static_cast<int>(deadline - now);
+        }
 #endif
     }
 

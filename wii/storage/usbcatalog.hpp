@@ -209,8 +209,13 @@ bool serve_disc_from_rvz(const std::string& sd_path, std::string& error);
 // headers and what check_rvz says, as a scan does for one on a drive.
 bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error);
 // Just before the game starts: closes the loader's own connection to the
-// share of an RVZ read over the network (the runtime keeps its own).
+// share of an RVZ read over the network (the runtime keeps its own), which
+// marks the runtime's connection as the game's.
 void close_share_reads();
+// A launch that failed before that: closes the runtime's connection and its
+// handle to IOS's network device in `rvz`, so a retry does not leave them
+// open. Nothing once close_share_reads has handed them to the game.
+void release_share_stream(RvzResidentOptions& rvz);
 // The RVZ game about to start (its game partition opened through the
 // loader's partition reads): what the in-game runtime needs, with the
 // group table written to sd:/riftwii/rvz/<ID>.groups. Needs the card

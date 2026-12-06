@@ -295,9 +295,26 @@ bool parse_address(const std::string& text, Address& out, std::string& error) {
         return false;
     }
     parsed.host = host;
+    // Split on the literal slashes first and decode each part on its own,
+    // so "Team%2FGames" stays one name (and is refused) instead of turning
+    // into share "Team" and folder "Games".
+    std::string raw = text.substr(slash + 1);
+    if (!raw.empty() && raw.back() == '/') raw.pop_back();
     std::string path;
-    if (!decode(text.substr(slash + 1), kMaxPath, path)) return false;
-    if (!path.empty() && path.back() == '/') path.pop_back();
+    for (std::size_t part_start = 0;;) {
+        const auto part_end = raw.find('/', part_start);
+        const auto part_length = (part_end == std::string::npos ? raw.size() : part_end) - part_start;
+        std::string part;
+        if (!decode(raw.substr(part_start, part_length), kMaxPath, part)) return false;
+        if (part.find('/') != std::string::npos || path.size() + part.size() + 1 > kMaxPath) {
+            error = "invalid share path";
+            return false;
+        }
+        if (part_start != 0) path += '/';
+        path += part;
+        if (part_end == std::string::npos) break;
+        part_start = part_end + 1;
+    }
     if (path.empty() || !valid_path(path)) {
         error = "invalid share path";
         return false;
@@ -468,6 +485,13 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
                 return false;
             }
         }
+    }
+    // A stop asked for during the last folder's listing, which may have
+    // come back empty, still discards what was found.
+    if (stop && stop()) {
+        error = "the share scan was stopped";
+        out.clear();
+        return false;
     }
     return true;
 }

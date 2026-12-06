@@ -4011,9 +4011,13 @@ static int rt_rvz_net_step(struct rt_context* ctx, struct rt_rvz_state* st, stru
         return rt_rvz_net_broke(st, r);
     }
     st->net_reads++;
-    /* Fewer bytes than asked only at the end of the file, which the
-     * request never passes: anything else is a server out of step. */
-    if (st->net.got != st->net_want) return rt_rvz_net_broke(st, RTNET_ERR_SIZE);
+    if (st->net.got == st->net_want) return 0;
+    /* A server may send fewer bytes than asked without being at the end
+     * of the file (RFC 7530 16.25; one that caps reads below 64 KiB): the
+     * whole sectors that came count as the piece, and the next READ asks
+     * for the rest. Less than a sector is no progress at all. */
+    if (st->net.got < RT_SECTOR_BYTES) return rt_rvz_net_broke(st, RTNET_ERR_SIZE);
+    st->fetch_last = st->net.got / RT_SECTOR_BYTES;
     return 0;
 }
 
@@ -4065,6 +4069,9 @@ static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, s
         return 0;
     }
     byte = (uint64_t)word0 * 4u;
+    /* A share's file has an exact length: a group whose stored bytes end
+     * past it would decode from whatever the buffer held before. */
+    if (st->on_net && byte + size > st->net_file_bytes) return rt_rvz_fail(st, RT_RVZ_ERR_EXTENT);
     skip = (uint32_t)(byte % RT_SECTOR_BYTES);
     st->fetch_group = group;
     st->fetch_word0 = word0;

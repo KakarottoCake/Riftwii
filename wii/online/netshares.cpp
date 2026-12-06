@@ -26,10 +26,21 @@ public:
         return ResolveServer(host, port, server, error) && socket_.connect(server, timeout_ms, error);
     }
 
+    // One deadline for the whole send, as for a receive: each partial send
+    // waits only for what is left of it.
     bool send(const void* data, std::size_t length, int timeout_ms) override {
-        if (NetCancelRequested() || timeout_ms <= 0) return false;
-        socket_.set_receive_timeout(timeout_ms);
-        return socket_.send(data, length);
+        const auto started = now_ms();
+        const auto* source = static_cast<const std::uint8_t*>(data);
+        while (length != 0) {
+            const auto elapsed = now_ms() - started;
+            if (NetCancelRequested() || timeout_ms <= 0 || elapsed >= static_cast<unsigned>(timeout_ms)) return false;
+            socket_.set_receive_timeout(timeout_ms - static_cast<int>(elapsed));
+            std::size_t sent = 0;
+            if (!socket_.send_some(source, length, sent) || sent == 0) return false;
+            source += sent;
+            length -= sent;
+        }
+        return true;
     }
 
     bool receive(void* data, std::size_t length, int timeout_ms) override {

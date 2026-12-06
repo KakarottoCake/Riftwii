@@ -66,8 +66,10 @@ public:
 
     // Opens `relative` for the runtime and gives the connection up to it:
     // the file stays open on the server, the socket is no longer this
-    // client's, and the client is disconnected. False leaves the client as
-    // it was, connected.
+    // client's, and the client is disconnected. On false, a refusal from
+    // the server (no such file, a folder) leaves the client connected,
+    // while a transport failure (a timeout, a dropped connection) has
+    // closed it: later calls then fail with "the share is disconnected".
     bool hand_off(const std::string& relative, StreamHandle& out, std::string& error);
 
 private:

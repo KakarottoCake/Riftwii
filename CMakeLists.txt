@@ -44,12 +44,11 @@ add_library(netshare_vendor STATIC
     vendor-usmb2/unicode.c vendor-usmb2/hmac-md5.c
     vendor-usmb2/md5.c vendor-usmb2/md4c.c)
 target_include_directories(netshare_vendor PRIVATE vendor-usmb2 vendor-unfs4 src/net/compat src/net)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(netshare_vendor PRIVATE -w -fno-strict-aliasing
-        -include ${CMAKE_CURRENT_SOURCE_DIR}/src/net/netshare_vendor.h)
-elseif(MSVC)
-    target_compile_options(netshare_vendor PRIVATE /w /FI${CMAKE_CURRENT_SOURCE_DIR}/src/net/netshare_vendor.h)
-endif()
+# GCC or Clang only, as the rest of the host library (src/fs/rvz.cpp and
+# src/data/cardlog.cpp use GNU attributes too): usmb2.c's unaligned reads
+# rely on __attribute__((packed)).
+target_compile_options(netshare_vendor PRIVATE -w -fno-strict-aliasing
+    -include ${CMAKE_CURRENT_SOURCE_DIR}/src/net/netshare_vendor.h)
 add_library(pugixml STATIC vendor-pugixml/src/pugixml.cpp)
 target_include_directories(pugixml PUBLIC vendor-pugixml/src)
 # Zstandard's decoder only (zstddeclib.c, built from zstd 1.5.7's
