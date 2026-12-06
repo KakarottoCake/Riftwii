@@ -17,6 +17,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -335,15 +336,19 @@ void RunAutorun() {
                 else { source=LaunchSource{}; source.kind=LaunchSource::Kind::Sd; source.game=*found; source.cios_slot=slot; s=Session(source, kAutorunLogPath); }
             }
         } else if (cmd == "netshare") {
-            // A Wii RVZ on a network share as the game, as "sd" picks one
-            // on the card: the address as shares.txt writes it, the file's
-            // path under its folder, and the cIOS slot (docs/NETSHARES.md).
+            // A Wii RVZ, ISO or WBFS on a network share as the game, as "sd"
+            // picks one on the card: the address as shares.txt writes it,
+            // the file's path under its folder (its ending names the
+            // format), and the cIOS slot (docs/NETSHARES.md).
             std::string address_text, path; int slot=0; words.next(address_text); words.next(path); words.next(slot);
             netshare::Game game;
             if (address_text.empty() || path.empty()) { ok=false; error="netshare needs an address and a path"; }
             else if (!netshare::parse_address(address_text, game.share, error)) ok=false;
             else {
-                game.path=path; game.format=netshare::Format::Rvz;
+                game.path=path;
+                std::string ending=path.size()>=4?path.substr(path.size()-4):"";
+                for (char& c : ending) c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                game.format=ending==".iso"?netshare::Format::Iso:ending=="wbfs"?netshare::Format::Wbfs:netshare::Format::Rvz;
                 ImageGame opened;
                 if (!open_share_game(game, opened, error)) ok=false;
                 else { source=LaunchSource{}; source.kind=LaunchSource::Kind::Sd; source.game=opened; source.cios_slot=slot; s=Session(source, kAutorunLogPath); }

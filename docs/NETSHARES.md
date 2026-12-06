@@ -14,13 +14,13 @@ network tiles on the next scan. Choose All games to see games without
 mods; the Wii and GameCube views include their respective network games.
 The existing Games from setting still restricts Home to its chosen source.
 
-Picking a network game opens its game page with its cover. A Wii RVZ
-plays from the share: Play reads its headers over the network, makes it
-the selected game and leaves the menu, and the game starts as any other
-(see "Playing a game from a share" below). A game that cannot play shows
-its reason and no Play button: ISO and WBFS cannot start from shares yet,
-and GameCube RVZs are listed as GameCube games but cannot start from
-shares either. A failure to open the game stays on the game page. A
+Picking a network game opens its game page with its cover. A Wii ISO,
+WBFS or RVZ plays from the share: Play reads its headers over the
+network, makes it the selected game and leaves the menu, and the game
+starts as any other (see "Playing a game from a share" below). A game
+that cannot play shows its reason and no Play button: GameCube games are
+listed but cannot start from shares yet. A failure to open the game stays
+on the game page. A
 network game starts without mod packs for now. There are no new
 settings; edit shares.txt on a computer.
 
@@ -72,9 +72,19 @@ The settings file is not added to problem reports.
 
 ## Playing a game from a share
 
-Only RVZ files play from a share: the runtime in the game already serves
-an RVZ's reads itself, decrypted, so it only needs the bytes. ISO and WBFS
-would need it to decrypt the disc as well, which it does not do yet.
+The runtime in the game serves an RVZ's reads itself, already decrypted,
+so it only needs the file's bytes. An ISO or WBFS is played the same way:
+the loader treats it as an RVZ with one group per 32 KiB cluster of the
+game partition, stored as on the disc (`RvzImage::open_disc` in
+`src/fs/rvz.cpp`). Each cluster is fetched whole and its 31 KiB of data
+decrypted by the runtime with the partition's title key
+(`runtime/rtaes.c`, an AES-128 decryptor whose tables are built in the
+space an RVZ's decoder would use). The title key is unwrapped at Play
+with this console's common key, read from its OTP memory; a key that does
+not decrypt the game (the game ID inside the partition does not match)
+stops Play with that reason. A WBFS's clusters are found through its
+block table; a block a WBFS dropped reads as zeros, as a game never reads
+one.
 
 A network game goes the way of an RVZ on the SD card, with its file read
 over the network instead of from a drive:
@@ -176,8 +186,9 @@ safe share label, relative path, byte size, format, ID6 and title of each
 game to `autorun.log`. Dolphin forwards these sockets to the host PC;
 use the PC's LAN address rather than assuming a Wii loopback address.
 
-`netshare <address> <path> [cios]` picks one RVZ from a share as the game,
-as `sd` does for one on the card; follow it with `launch`. The address is
+`netshare <address> <path> [cios]` picks one game from a share as the game,
+as `sd` does for one on the card (the path's ending, `.iso`, `.wbfs` or
+`.rvz`, names its format); follow it with `launch`. The address is
 written as in `shares.txt`, and the path is relative to its folder (no
 spaces). The line is logged without its address.
 

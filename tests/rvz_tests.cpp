@@ -9,6 +9,7 @@
 #include "riftwii/rvz.hpp"
 #include "riftwii/sha1.hpp"
 #include "riftwii/source.hpp"
+#include "riftwii/wiicrypt.hpp"
 #include "rt_hook.h"
 
 #include <algorithm>
@@ -544,6 +545,169 @@ void TestHostile() {
     }
 }
 
+// ---- An ISO or WBFS read through RvzImage::open_disc ---------------------
+
+// A made-up Wii disc as an ISO holds it: one game partition at 0x50000
+// (ticket, header, then `clusters` clusters of data encrypted as a real
+// disc's), its data starting with the disc's game ID as a game's does.
+constexpr std::uint8_t kTestCommonKey[16] = {0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7,
+                                             0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF};
+constexpr std::uint64_t kDiscPartition = 0x50000;
+constexpr std::uint64_t kDiscDataAt = 0x20000;  // from the partition's start
+constexpr std::uint32_t kDiscClusters = 40;
+constexpr std::size_t kClusterBytes = 0x8000;
+constexpr std::size_t kClusterData = 0x7C00;
+
+void PutBe32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) b[at + i] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
+}
+
+std::vector<std::uint8_t> MakeDisc(std::vector<std::uint8_t>& plain, std::uint8_t title_key[16]) {
+    for (int i = 0; i < 16; ++i) title_key[i] = static_cast<std::uint8_t>(0x30 + 3 * i);
+    std::vector<std::uint8_t> disc(kDiscPartition + kDiscDataAt + kDiscClusters * kClusterBytes, 0);
+    std::memcpy(disc.data(), "RTSTE1", 6);
+    PutBe32(disc, 0x18, 0x5D1C9EA3);
+    PutBe32(disc, 0x40000, 1);
+    PutBe32(disc, 0x40004, 0x40020 >> 2);
+    PutBe32(disc, 0x40020, static_cast<std::uint32_t>(kDiscPartition >> 2));
+    PutBe32(disc, 0x40024, 0);  // the game partition
+    // Ticket: the title key encrypted with the common key, the title ID as IV.
+    const std::uint8_t title_id[8] = {0, 1, 0, 0, 'R', 'T', 'S', 'T'};
+    std::memcpy(disc.data() + kDiscPartition + 0x1DC, title_id, 8);
+    std::uint8_t iv[16] = {};
+    std::memcpy(iv, title_id, 8);
+    Aes128(kTestCommonKey).cbc_encrypt(iv, title_key, disc.data() + kDiscPartition + 0x1BF, 16);
+    PutBe32(disc, kDiscPartition + 0x2A4, 0x208);
+    PutBe32(disc, kDiscPartition + 0x2A8, 0x2C0 >> 2);
+    PutBe32(disc, kDiscPartition + 0x2B8, static_cast<std::uint32_t>(kDiscDataAt >> 2));
+    PutBe32(disc, kDiscPartition + 0x2BC, static_cast<std::uint32_t>((kDiscClusters * kClusterBytes) >> 2));
+    plain.resize(kDiscClusters * kClusterData);
+    for (std::size_t i = 0; i < plain.size(); ++i) plain[i] = static_cast<std::uint8_t>((i * 31) ^ (i >> 9));
+    std::memcpy(plain.data(), "RTSTE1", 6);
+    const Aes128 aes(title_key);
+    for (std::uint32_t c = 0; c < kDiscClusters; ++c) {
+        std::uint8_t* cluster = disc.data() + kDiscPartition + kDiscDataAt + c * kClusterBytes;
+        for (int i = 0; i < 0x400; ++i) cluster[i] = static_cast<std::uint8_t>(i * 13 + c);  // stand-in hashes
+        aes.cbc_encrypt(cluster + 0x3D0, plain.data() + c * kClusterData, cluster + 0x400, kClusterData);
+    }
+    return disc;
+}
+
+// Title keys unwrapped with a common key, as the Wii's console key would.
+RvzImage::TitleKeyReader KeyReader(const std::uint8_t* common_key) {
+    return [common_key](const std::vector<std::uint8_t>& ticket, std::uint8_t title_key[16]) {
+        std::string why;
+        return decrypt_title_key(ticket.data(), ticket.size(), common_key, title_key, why);
+    };
+}
+
+// An ISO: the file is the disc, byte for byte.
+bool OpenIso(const std::vector<std::uint8_t>& disc, const std::uint8_t common_key[16], std::unique_ptr<RvzImage>& out,
+             std::string& error) {
+    const std::uint64_t size = disc.size();
+    const RvzImage::DiscFileMap map = [size](std::uint64_t at, std::uint64_t length, std::uint64_t& file_offset) {
+        if (at + length > size) return false;
+        file_offset = at;
+        return true;
+    };
+    return RvzImage::open_disc(source(disc), map, KeyReader(common_key), out, error);
+}
+
+void TestDiscImage() {
+    std::vector<std::uint8_t> plain;
+    std::uint8_t title_key[16];
+    const std::vector<std::uint8_t> disc = MakeDisc(plain, title_key);
+    std::unique_ptr<RvzImage> image;
+    std::string error;
+    EXPECT_TRUE(OpenIso(disc, kTestCommonKey, image, error));
+    if (!image) {
+        std::cerr << "disc: " << error << std::endl;
+        return;
+    }
+    EXPECT_TRUE(image->is_disc());
+    EXPECT_EQ(image->head().disc_type, 2u);
+    EXPECT_EQ(image->head().chunk_size, 0x8000u);
+    EXPECT_EQ(image->head().iso_size, 143432ull * 0x8000);
+    EXPECT_EQ(image->partition_data_size(0), std::uint64_t(plain.size()));
+    // Across a cluster's seam, and the whole of the last cluster.
+    std::vector<std::uint8_t> got(0x8000);
+    EXPECT_TRUE(image->read_partition(0, kClusterData - 0x100, got.data(), 0x200));
+    EXPECT_EQ(std::memcmp(got.data(), plain.data() + kClusterData - 0x100, 0x200), 0);
+    EXPECT_TRUE(image->read_partition(0, plain.size() - kClusterData, got.data(), kClusterData));
+    EXPECT_EQ(std::memcmp(got.data(), plain.data() + plain.size() - kClusterData, kClusterData), 0);
+    // The runtime's table: one encrypted cluster per entry, at its place in
+    // the file, with the title key handed over.
+    RvzRuntimeTable table;
+    EXPECT_TRUE(image->runtime_table(0, table, error));
+    EXPECT_TRUE(table.encrypted);
+    EXPECT_EQ(std::memcmp(table.title_key.data(), title_key, 16), 0);
+    EXPECT_EQ(table.group_count, kDiscClusters);
+    EXPECT_EQ(table.group_kib, 31u);
+    EXPECT_EQ(table.entries.size(), std::size_t(kDiscClusters) * 8);
+    if (table.entries.size() == std::size_t(kDiscClusters) * 8) {
+        auto word = [&table](std::size_t at) {
+            return std::uint32_t(table.entries[at]) << 24 | std::uint32_t(table.entries[at + 1]) << 16 |
+                   std::uint32_t(table.entries[at + 2]) << 8 | table.entries[at + 3];
+        };
+        EXPECT_EQ(word(8 * 3), static_cast<std::uint32_t>((kDiscPartition + kDiscDataAt + 3 * kClusterBytes) / 4));
+        EXPECT_EQ(word(8 * 3 + 4), 0x20008000u);
+    }
+    const RvzBufferSizes buffers = rvz_buffer_sizes(table);
+    EXPECT_TRUE(buffers.aes);
+    EXPECT_FALSE(buffers.decoder);
+    EXPECT_TRUE(buffers.stored >= 0x8000 && buffers.group >= 0x7C00);
+
+    // A WBFS that dropped cluster 5's block: a zero entry, which the
+    // runtime serves as zeros.
+    {
+        const std::uint64_t hole = kDiscPartition + kDiscDataAt + 5 * kClusterBytes;
+        const std::uint64_t size = disc.size();
+        const RvzImage::DiscFileMap map = [size, hole](std::uint64_t at, std::uint64_t length, std::uint64_t& file_offset) {
+            if (at + length > size || (at < hole + kClusterBytes && at + length > hole)) return false;
+            file_offset = at;
+            return true;
+        };
+        std::unique_ptr<RvzImage> holed;
+        RvzRuntimeTable holed_table;
+        EXPECT_TRUE(RvzImage::open_disc(source(disc), map, KeyReader(kTestCommonKey), holed, error));
+        if (holed) {
+            EXPECT_TRUE(holed->runtime_table(0, holed_table, error));
+            if (holed_table.entries.size() == table.entries.size()) {
+                for (std::size_t i = 0; i < 8; ++i) EXPECT_EQ(holed_table.entries[8 * 5 + i], 0u);
+                EXPECT_EQ(holed_table.entries[8 * 6 + 4], 0x20u);
+            }
+        }
+    }
+
+    // Another console's key (or an emulator without one) decrypts noise:
+    // refused by name rather than started.
+    std::uint8_t wrong_key[16];
+    std::memcpy(wrong_key, kTestCommonKey, 16);
+    wrong_key[3] ^= 0x40;
+    std::unique_ptr<RvzImage> wrong;
+    EXPECT_FALSE(OpenIso(disc, wrong_key, wrong, error));
+    EXPECT_TRUE(error.find("game ID does not match") != std::string::npos);
+    // A key that cannot be unwrapped at all (IOS refusing the ticket).
+    const RvzImage::TitleKeyReader refuse = [](const std::vector<std::uint8_t>&, std::uint8_t*) { return false; };
+    const RvzImage::DiscFileMap whole = [&disc](std::uint64_t at, std::uint64_t length, std::uint64_t& file_offset) {
+        file_offset = at;
+        return at + length <= disc.size();
+    };
+    EXPECT_FALSE(RvzImage::open_disc(source(disc), whole, refuse, wrong, error));
+    EXPECT_TRUE(error.find("unwrapped") != std::string::npos);
+    // A GameCube disc, and a file that is no disc at all.
+    std::vector<std::uint8_t> gamecube(disc.begin(), disc.begin() + 0x50000);
+    PutBe32(gamecube, 0x18, 0);
+    PutBe32(gamecube, 0x1C, 0xC2339F3D);
+    EXPECT_FALSE(OpenIso(gamecube, kTestCommonKey, wrong, error));
+    EXPECT_TRUE(error.find("GameCube") != std::string::npos);
+    std::vector<std::uint8_t> junk(0x50000, 0x5A);
+    EXPECT_FALSE(OpenIso(junk, kTestCommonKey, wrong, error));
+    // A partition table that points past the file.
+    std::vector<std::uint8_t> cut(disc.begin(), disc.begin() + kDiscPartition + 0x100);
+    EXPECT_FALSE(OpenIso(cut, kTestCommonKey, wrong, error));
+}
+
 // ---- The in-game runtime serving an RVZ game (rt_hook.c, RT_RVZ) --------
 
 // The runtime addresses memory with 32-bit fields, so on a 64-bit host its
@@ -702,12 +866,25 @@ std::int32_t RuntimeRead(rt_context& ctx, std::uint64_t offset, std::uint32_t le
 
 // `mod`: a mod's table on top of the RVZ (memory, a file on the card, a
 // file on the USB drive, a relocated disc range), as modplan builds one.
+// `name` kDiscName: the made-up ISO (MakeDisc), whose clusters the runtime
+// decrypts.
+constexpr const char* kDiscName = "made-up ISO";
+
 void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = false, bool mod = false,
                   bool full_table = false) {
     std::unique_ptr<RvzImage> image;
     std::string error;
-    const std::vector<std::uint8_t> file = load(name);
-    EXPECT_TRUE(RvzImage::open(source(file), image, error));
+    const bool disc = std::string(name) == kDiscName;
+    std::vector<std::uint8_t> file;
+    if (disc) {
+        std::vector<std::uint8_t> plain;
+        std::uint8_t title_key[16];
+        file = MakeDisc(plain, title_key);
+        EXPECT_TRUE(OpenIso(file, kTestCommonKey, image, error));
+    } else {
+        file = load(name);
+        EXPECT_TRUE(RvzImage::open(source(file), image, error));
+    }
     if (!image) return;
     RvzRuntimeTable table;
     EXPECT_TRUE(image->runtime_table(0, table, error));
@@ -739,10 +916,16 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
     // decoder's workspace (the host library's is larger), the game's buffer.
     const RvzBufferSizes buffers = rvz_buffer_sizes(table);
     EXPECT_EQ(buffers.decoder, std::string(name).compare(0, 4, "zstd") == 0);
-    EXPECT_EQ(buffers.stored != 0, buffers.decoder);
-    EXPECT_TRUE(buffers.group >= table.max_raw && buffers.stored >= table.max_compressed);
-    EXPECT_EQ(table.max_stored, std::max(table.max_raw, table.max_compressed));
-    const std::uint32_t dctx_bytes = buffers.decoder ? 0x40000 : 0;
+    EXPECT_EQ(buffers.aes, disc);
+    EXPECT_EQ(table.encrypted, disc);
+    EXPECT_EQ(buffers.stored != 0, buffers.decoder || buffers.aes);
+    EXPECT_TRUE(buffers.group >= table.max_raw && buffers.stored >= table.max_compressed &&
+                buffers.stored >= table.max_encrypted);
+    EXPECT_EQ(table.max_stored, std::max({table.max_raw, table.max_compressed, table.max_encrypted}));
+    // The decoder's workspace, or for an ISO the AES tables in its place
+    // (rounded up so the game's buffer after it stays aligned).
+    const std::uint32_t aes_bytes = (RTAES_WORKSPACE_BYTES + 31) & ~31u;
+    const std::uint32_t dctx_bytes = buffers.decoder ? 0x40000 : buffers.aes ? aes_bytes : 0;
     const std::uint32_t state_bytes = rt_rvz_state_bytes(extents.size(), table_extents.size());
     const std::uint32_t aligned_state_bytes = (state_bytes + 31) & ~31u;
     const std::size_t low_bytes = 0x10000 + aligned_state_bytes + 32 + std::size_t(buffers.stored) + buffers.group +
@@ -778,6 +961,7 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
     st.group_buffer = Low(group);
     st.dctx_buffer = Low(dctx);
     st.dctx_bytes = dctx_bytes;
+    if (table.encrypted) std::copy(table.title_key.begin(), table.title_key.end(), st.title_key);
     st.table_sector = table_sector;
     st.extent_count = static_cast<std::uint32_t>(extents.size());
     st.table_extent_count = static_cast<std::uint32_t>(table_extents.size());
@@ -876,7 +1060,7 @@ void CheckRuntime(const char* name, bool d2x, std::uint32_t piece, bool usb = fa
         check(0x3F000, 0x3000);
         check(0x8000, 0x38000);
     }
-    check(std::uint64_t(table.split_kib) * 1024 - 0x100, 0x200);
+    if (table.split_kib < table.data_kib) check(std::uint64_t(table.split_kib) * 1024 - 0x100, 0x200);  // an ISO has no split
     check(size - 0x8000, 0x8000);
     for (int i = 0; i < 60; ++i) {
         const std::uint32_t length = static_cast<std::uint32_t>(next() % 0x3FFE0 + 0x20) & ~31u;
@@ -1258,7 +1442,7 @@ void TestRuntimeNetwork() {
         RecvPartStalled, SendPartStalled, FragmentDeadline, Interim, Late, Closed,
         Hangup, PollEventError, PollInvalid, PollError, PollQueueError,
         EarlyEmpty, Unwanted, UnwantedDeadline, LastMillisecond,
-        HangupWithReply, HangupEmpty, HangupAgain, TwoReads
+        HangupWithReply, HangupEmpty, HangupAgain, TwoReads, Encrypted
     };
     unsigned cases = 0;
     for (const auto protocol : {RTNET_SMB2, RTNET_NFS4}) {
@@ -1269,7 +1453,8 @@ void TestRuntimeNetwork() {
                                 Reply::Closed, Reply::Hangup, Reply::PollEventError, Reply::PollInvalid,
                                 Reply::PollError, Reply::PollQueueError,
                                 Reply::EarlyEmpty, Reply::Unwanted, Reply::UnwantedDeadline, Reply::LastMillisecond,
-                                Reply::HangupWithReply, Reply::HangupEmpty, Reply::HangupAgain, Reply::TwoReads}) {
+                                Reply::HangupWithReply, Reply::HangupEmpty, Reply::HangupAgain, Reply::TwoReads,
+                                Reply::Encrypted}) {
             if (kind == Reply::Interim && protocol != RTNET_SMB2) continue;
             // Repeat across the low time-base word's wrap, as on a running Wii.
             for (const std::uint32_t start : {0u, 0xF0000000u}) {
@@ -1363,6 +1548,24 @@ void TestRuntimeNetwork() {
                     st.net_max_read = 16 * 1024;
                     g_network.delay_each_read_ms = 6000;
                 }
+                // An ISO's cluster: 0x8000 bytes as on the disc, which the
+                // runtime decrypts into the 31 KiB the game reads.
+                std::vector<std::uint8_t> encrypted_plain;
+                if (kind == Reply::Encrypted) {
+                    std::uint8_t title_key[16];
+                    const std::vector<std::uint8_t> disc = MakeDisc(encrypted_plain, title_key);
+                    const std::size_t first = kDiscPartition + kDiscDataAt;
+                    g_network.data.assign(disc.begin() + first, disc.begin() + first + kClusterBytes);
+                    encrypted_plain.resize(kClusterData);
+                    entry[4] = 0x20;  // stored size 0x8000, encrypted
+                    entry[6] = 0x80;
+                    st.net_file_bytes = kClusterBytes;
+                    st.stored_buffer = Low(low + 0x28000);
+                    st.stored_bytes = kClusterBytes;
+                    st.dctx_buffer = Low(low + 0x3C000);
+                    st.dctx_bytes = RTAES_WORKSPACE_BYTES;
+                    std::copy(title_key, title_key + 16, st.title_key);
+                }
                 if (kind == Reply::PollEventError) g_network.hangup = 0x20;
                 if (kind == Reply::PollInvalid) g_network.hangup = 0x80;
                 if (kind == Reply::PollError) g_network.poll_error = -15;
@@ -1386,7 +1589,8 @@ void TestRuntimeNetwork() {
                                      kind == Reply::RecvAgain || kind == Reply::SendAgain ||
                                      kind == Reply::SendSplit || kind == Reply::Fragmented ||
                                      kind == Reply::EarlyEmpty || kind == Reply::Unwanted ||
-                                     kind == Reply::HangupWithReply || kind == Reply::TwoReads;
+                                     kind == Reply::HangupWithReply || kind == Reply::TwoReads ||
+                                     kind == Reply::Encrypted;
                 const bool closed = kind == Reply::Closed || kind == Reply::Hangup ||
                                     kind == Reply::PollEventError || kind == Reply::PollInvalid ||
                                     kind == Reply::HangupEmpty || kind == Reply::HangupAgain;
@@ -1449,7 +1653,9 @@ void TestRuntimeNetwork() {
                 if (kind == Reply::Fragmented) EXPECT_TRUE(g_network.recvs > 8);
                 if (kind == Reply::SendSplit) EXPECT_TRUE(g_network.sends > 1);
                 if (success) {
-                    EXPECT_EQ(std::memcmp(out, g_network.data.data(), 0x400), 0);
+                    const std::uint8_t* expected =
+                        kind == Reply::Encrypted ? encrypted_plain.data() : g_network.data.data();
+                    EXPECT_EQ(std::memcmp(out, expected, 0x400), 0);
                     EXPECT_EQ(st.net_reads, reads_per_disc_read);
                     EXPECT_EQ(st.failures, 0u);
                     // The next READ gets a fresh budget. The slow cases take
@@ -1504,6 +1710,12 @@ void TestRuntime() {
     CheckRuntime("none-128k.rvz", false, 37, false, true);
     CheckRuntime("zstd-2m-l3.rvz", true, 37, false, false, true);
     CheckRuntime("zstd-2m-l3.rvz", false, 37, true, false, true);
+    // An ISO's encrypted clusters, decrypted by the runtime: on the card in
+    // pieces that split clusters, on the drive, and with a mod on top.
+    CheckRuntime(kDiscName, true, 37);
+    CheckRuntime(kDiscName, false, 1000);
+    CheckRuntime(kDiscName, true, 53, true);
+    CheckRuntime(kDiscName, true, 37, false, true);
     // The KiB geometry of a dual-layer game's partition passes 4 GiB of
     // data, which the table and the runtime's arithmetic must carry.
     EXPECT_EQ(0x1D0000000ull / 1024 / (0x7C00 / 1024), 0x1D0000000ull / 0x7C00);
@@ -1524,6 +1736,7 @@ int main(int argc, char** argv) {
     TestVerdicts();
     TestDamage();
     TestHostile();
+    TestDiscImage();
     // The runtime keeps 32-bit addresses, so its tests need memory below
     // 4 GiB, which not every host gives (macOS has no way to ask for it).
     // The image tests above have run and still count.

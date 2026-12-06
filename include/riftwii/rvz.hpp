@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -105,9 +106,15 @@ struct RvzRuntimeTable {
     std::uint32_t max_compressed = 0;  // the largest Zstandard-compressed group as stored (0: none)
     std::uint32_t max_raw = 0;       // the largest group stored as it is
     std::uint32_t max_body = 0;      // the largest group's data after its exception lists
+    // An ISO or WBFS (RvzImage::open_disc): each group is one cluster as
+    // stored on the disc, encrypted, which the runtime decrypts with the
+    // partition's title key (never logged).
+    bool encrypted = false;
+    std::uint32_t max_encrypted = 0;  // the largest group of encrypted clusters
+    std::array<std::uint8_t, 16> title_key{};
     // 8 bytes per group in data order, big endian: the file offset / 4,
     // then the stored size | 0x80000000 when Zstandard-compressed |
-    // 0x40000000 when RVZ-packed.
+    // 0x40000000 when RVZ-packed | 0x20000000 when encrypted clusters.
     std::vector<std::uint8_t> entries;
 };
 
@@ -120,6 +127,7 @@ struct RvzBufferSizes {
     std::uint32_t stored = 0;
     std::uint32_t group = 0;
     bool decoder = false;
+    bool aes = false;  // the AES tables instead (an ISO or WBFS), in the decoder's place
 };
 // Hash exceptions a group's lists may hold before its decoded form
 // outgrows the buffer: a disc as pressed has none.
@@ -132,6 +140,30 @@ RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table);
 class RvzImage {
 public:
     static bool open(std::shared_ptr<const ByteSource> file, std::unique_ptr<RvzImage>& out, std::string& error);
+
+    // Where `length` bytes of the disc from `disc_offset` lie in its file,
+    // back to back: an ISO's at the same offset, a WBFS's through its
+    // block table (UsbDiscSource::file_offset). False for bytes the file
+    // does not hold (a WBFS's dropped blocks).
+    using DiscFileMap = std::function<bool(std::uint64_t disc_offset, std::uint64_t length, std::uint64_t& file_offset)>;
+    // Unwraps a partition's title key from its ticket (the ticket's
+    // 0x2A4 bytes); false when it cannot. On the Wii, IOS or the console's
+    // common key does it (wii/menu/otpkey.hpp), so the common key need not
+    // leave the system.
+    using TitleKeyReader = std::function<bool(const std::vector<std::uint8_t>& ticket, std::uint8_t title_key[16])>;
+    // A Wii disc as it is stored, encrypted (an ISO or WBFS game from a
+    // network share): `disc` reads the disc's bytes, `map` places them in
+    // the file the runtime reads, and `title_key` unwraps the partitions'
+    // title keys. Read the same way as an RVZ from then on: the loader's
+    // reads are decrypted here, and runtime_table gives the game's reads
+    // one encrypted cluster per group for the runtime to decrypt. Fails
+    // for a GameCube disc, for a game partition whose key cannot be
+    // unwrapped, and when the key does not decrypt the game partition to
+    // its own game ID (a wrong common key).
+    static bool open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map, const TitleKeyReader& title_key,
+                          std::unique_ptr<RvzImage>& out, std::string& error);
+    // True for an image opened with open_disc.
+    bool is_disc() const { return disc_ != nullptr; }
     ~RvzImage();
 
     const RvzHead& head() const { return head_; }
@@ -184,8 +216,18 @@ private:
     bool decode(std::uint64_t file_offset, std::uint32_t stored, bool compressed, std::uint32_t expected,
                 std::vector<std::uint8_t>& out) const;
     bool fail(std::string message) const;
+    bool read_disc_partition(std::size_t index, std::uint64_t offset, std::uint8_t* destination,
+                             std::size_t length) const;
+    bool disc_runtime_table_for(std::size_t index, RvzRuntimeTable& out, std::string& error) const;
 
     std::shared_ptr<const ByteSource> file_;
+    // An image opened with open_disc: the disc as stored, and where its
+    // clusters lie in the file. The last cluster read is kept decrypted.
+    std::shared_ptr<const ByteSource> disc_;
+    DiscFileMap disc_map_;
+    mutable std::size_t disc_cached_partition_ = SIZE_MAX;
+    mutable std::uint64_t disc_cached_cluster_ = UINT64_MAX;
+    mutable std::vector<std::uint8_t> disc_cluster_;
     RvzHead head_;
     std::vector<Raw> raw_;
     std::vector<Group> groups_;

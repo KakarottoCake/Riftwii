@@ -5838,9 +5838,6 @@ msgstr "Certains dossiers réseau n'ont pas pu être lus. Consultez session.log 
 msgid "GameCube games cannot be played from a network share yet."
 msgstr "Les jeux GameCube ne peuvent pas encore être lancés depuis un dossier réseau."
 
-msgid "Only RVZ games can be played from a network share for now."
-msgstr "Pour l'instant, seuls les jeux RVZ peuvent être lancés depuis un dossier réseau."
-
 msgid "The game could not start"
 msgstr "Le jeu n'a pas pu démarrer"
 

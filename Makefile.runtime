@@ -271,7 +271,7 @@ RVZOUT  := $(OUT)/rvz
 RVZBLOB := $(OUT)/riftwii_rt_rvz.bin
 RVZREL  := $(OUT)/riftwii_rt_rvz.rel
 RVZOBJS := $(RVZOUT)/rt_entry.o $(RVZOUT)/rt_hook.o $(RVZOUT)/rtable.o $(RVZOUT)/rtfat.o $(RVZOUT)/rtfs.o \
-           $(RVZOUT)/rtrvz.o $(RVZOUT)/rtnet.o $(RVZOUT)/rt_zstd.o
+           $(RVZOUT)/rtrvz.o $(RVZOUT)/rtnet.o $(RVZOUT)/rtaes.o $(RVZOUT)/rt_zstd.o
 # Zstandard is vendored code: its own warnings are not ours to fix, and
 # -Os keeps it near 46 KB (libgcc supplies its register save and
 # restore routines and 64-bit shifts, all position independent).
@@ -805,7 +805,7 @@ $(RVZOUT):
 $(RVZOUT)/rt_entry.o: $(SRC)/rt_entry.S $(SRC)/rt_hook.h | $(RVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
 
-$(RVZOUT)/rt_hook.o: $(SRC)/rt_hook.c $(SRC)/rt_hook.h runtime/rtable.h runtime/rtfs.h runtime/rtfat.h runtime/rtrvz.h runtime/rtnet.h | $(RVZOUT)
+$(RVZOUT)/rt_hook.o: $(SRC)/rt_hook.c $(SRC)/rt_hook.h runtime/rtable.h runtime/rtfs.h runtime/rtfat.h runtime/rtrvz.h runtime/rtnet.h runtime/rtaes.h | $(RVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
 
 $(RVZOUT)/rtable.o: runtime/rtable.c runtime/rtable.h | $(RVZOUT)
@@ -821,6 +821,9 @@ $(RVZOUT)/rtrvz.o: runtime/rtrvz.c runtime/rtrvz.h | $(RVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
 
 $(RVZOUT)/rtnet.o: runtime/rtnet.c runtime/rtnet.h | $(RVZOUT)
+	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
+
+$(RVZOUT)/rtaes.o: runtime/rtaes.c runtime/rtaes.h | $(RVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
 
 $(RVZOUT)/rt_zstd.o: $(SRC)/rt_zstd.c $(SRC)/rt_hook.h runtime/rtzstd.c runtime/rtzstd.h | $(RVZOUT)

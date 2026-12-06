@@ -4168,11 +4168,49 @@ static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, s
     st->fetch_sectors = (skip + size + RT_SECTOR_BYTES - 1u) / RT_SECTOR_BYTES;
     st->fetch_done = 0;
     {
-        const uint32_t room = (word1 & RT_RVZ_COMPRESSED) ? st->stored_bytes : st->group_bytes;
+        /* A compressed group or encrypted clusters land in the stored
+         * buffer and are decoded or decrypted into the group buffer. */
+        const int transformed = (word1 & (RT_RVZ_COMPRESSED | RT_RVZ_ENCRYPTED)) != 0;
+        const uint32_t room = transformed ? st->stored_bytes : st->group_bytes;
         if (size > room || st->fetch_sectors * RT_SECTOR_BYTES > room) return rt_rvz_fail(st, RT_RVZ_ERR_TOO_BIG);
+        st->fetch_target = transformed ? st->stored_buffer : st->group_buffer;
     }
-    st->fetch_target = (word1 & RT_RVZ_COMPRESSED) ? st->stored_buffer : st->group_buffer;
     return rt_rvz_fetch_piece(ctx, st, record);
+}
+
+/* An ISO's or WBFS's clusters have landed: each cluster's 0x7C00 bytes of
+ * data, decrypted with the title key and the IV at 0x3D0 of its (still
+ * encrypted) hash block (riftwii/wiicrypt.hpp), go back to back into the
+ * group buffer. The hashes are not checked, as the game never reads them. */
+static int rt_rvz_decrypt(struct rt_rvz_state* st) {
+    const uint32_t size = st->fetch_word1 & RT_RVZ_SIZE_MASK;
+    const uint32_t clusters = size / RT_CLUSTER_BYTES;
+    const uint8_t* stored = (const uint8_t*)(uintptr_t)st->stored_buffer + (st->fetch_word0 * 4u) % RT_SECTOR_BYTES;
+    uint8_t* data = (uint8_t*)(uintptr_t)st->group_buffer;
+    uint32_t c;
+    uint32_t t0;
+    if (size % RT_CLUSTER_BYTES != 0 || clusters * RT_CLUSTER_DATA_BYTES > st->group_bytes ||
+        clusters * RT_CLUSTER_DATA_BYTES < st->cached_payload || st->dctx_bytes < RTAES_WORKSPACE_BYTES) {
+        return rt_rvz_fail(st, RT_RVZ_ERR_DATA);
+    }
+    if (st->dctx == 0) {
+        rtaes_setup((struct rtaes*)(uintptr_t)st->dctx_buffer, st->title_key);
+        st->dctx = st->dctx_buffer;
+    }
+    t0 = rt_rvz_ticks();
+    for (c = 0; c < clusters; ++c) {
+        const uint8_t* cluster = stored + c * RT_CLUSTER_BYTES;
+        rtaes_cbc_decrypt((const struct rtaes*)(uintptr_t)st->dctx, cluster + RT_CLUSTER_IV_AT,
+                          cluster + RT_CLUSTER_HASH_BYTES, data + c * RT_CLUSTER_DATA_BYTES, RT_CLUSTER_DATA_BYTES);
+    }
+    st->decode_ticks += rt_rvz_ticks() - t0;
+    st->cached_data = (uint32_t)(uintptr_t)data;
+    st->cached_bytes = clusters * RT_CLUSTER_DATA_BYTES;
+    st->cached_skip = 0;
+    st->cached_packed = 0;
+    st->cached_group = st->fetch_group;
+    st->groups_loaded++;
+    return 0;
 }
 
 /* The fetched group's stored bytes have all landed: decode them. */
@@ -4183,6 +4221,7 @@ static int rt_rvz_decode(struct rt_rvz_state* st) {
     const uint8_t* data;
     uint32_t bytes;
     uint32_t lists = 0;
+    if (st->fetch_word1 & RT_RVZ_ENCRYPTED) return rt_rvz_decrypt(st);
     if (compressed) {
         uint32_t t0;
         int32_t got;
