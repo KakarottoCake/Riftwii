@@ -276,7 +276,9 @@ def cached_download(url, cache, stamp=None):
     the API) is part of the cache key; anything else is reused only when
     the server confirms its strong ETag, and downloaded again otherwise, so
     a file replaced at the same address fails its pin instead of passing on
-    old bytes."""
+    old bytes. A site that cannot be reached at all (refused, timed out)
+    keeps its cached copy: some sites turn away GitHub's build machines,
+    and the caller still checks the copy against the app's pin."""
     os.makedirs(cache, exist_ok=True)
     name = hashlib.sha256(f"{url} {stamp or ''}".encode()).hexdigest()[:24]
     path = os.path.join(cache, name)
@@ -289,14 +291,16 @@ def cached_download(url, cache, stamp=None):
             etag = strong_etag(json.load(open(meta_path, encoding="utf-8")).get("If-None-Match"))
             if etag:
                 validators = {"If-None-Match": etag}
-        if validators:
-            answer = {}
-            data = fetch(url, validators=validators, answer=answer)
-            if data is None:
-                return open(path, "rb").read()
-        else:
-            answer = {}
-            data = fetch(url, answer=answer)
+        answer = {}
+        try:
+            data = fetch(url, validators=validators or None, answer=answer)
+        except urllib.error.HTTPError:
+            raise  # the site answered: a missing or refused file fails
+        except (urllib.error.URLError, OSError) as e:
+            print(f"  {url} could not be reached ({e}): using the copy downloaded before", file=sys.stderr)
+            return open(path, "rb").read()
+        if data is None:
+            return open(path, "rb").read()
     else:
         answer = {}
         data = fetch(url, answer=answer)
@@ -526,7 +530,12 @@ def cmd_build(args, write=True):
         try:
             record = build_one(path, m, token, args.cache, icons)
         except (AppError, OSError, zipfile.BadZipFile, KeyError, ValueError) as e:
-            failures.append(str(e))
+            # A network error says nothing about which app it was for.
+            where = os.path.basename(path)
+            message = str(e)
+            if not message.startswith(where):
+                message = f"{where}: {message}"
+            failures.append(message)
             continue
         if record["id"].lower() in seen:
             failures.append(f"{record['id']}: a second app with this id")
