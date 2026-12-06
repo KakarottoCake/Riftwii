@@ -5,14 +5,24 @@
 
 #include "../../vendor-usmb2/usmb2.c"
 
-struct usmb2_context* rift_smb_context(int fd, const char* user, const char* password) {
+struct usmb2_context* rift_smb_context(int fd, const char* user, const char* password, uint32_t* max_read) {
     struct usmb2_context* smb = calloc(1, sizeof(*smb));
     if (smb == NULL) return NULL;
     smb->fd = fd;
     // The public parser and Client validate these lengths before entry.
     strcpy(smb->username, user);
     strcpy(smb->password, password);
-    if (usmb2_negotiateprotocol(smb) || usmb2_sessionsetup(smb)) {
+    if (usmb2_negotiateprotocol(smb)) {
+        memset(smb, 0, sizeof(*smb));
+        free(smb);
+        return NULL;
+    }
+    // usmb2 reads a reply's command body to the start of buf (its first 64
+    // bytes here): the NEGOTIATE reply's MaxReadSize is the little-endian
+    // word at 28. A server refuses a READ bigger than it (older Samba and
+    // many NAS boxes offer less than 64 KiB).
+    *max_read = le32toh(*(const uint32_t*)&smb->buf[28]);
+    if (usmb2_sessionsetup(smb)) {
         memset(smb, 0, sizeof(*smb));
         free(smb);
         return NULL;

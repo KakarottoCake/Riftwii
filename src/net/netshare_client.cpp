@@ -19,6 +19,8 @@ namespace {
 
 constexpr int kTimeoutMs = 10000;
 constexpr std::size_t kReadBytes = 32768;
+// The runtime's biggest READ (runtime/rtnet.h's RTNET_MAX_READ).
+constexpr std::uint32_t kStreamReadBytes = 0x10000;
 constexpr std::size_t kDirectoryBytes = 4096;
 // Even an all-ASCII path needs two bytes per byte on the wire. Keep the
 // public path cap below the configured CREATE/authentication buffer.
@@ -311,6 +313,10 @@ struct Client::State {
     usmb2_context* smb = nullptr;
     unfs4_context* nfs = nullptr;
     int descriptor = -1;
+    // The biggest READ the server takes: SMB's MaxReadSize from its
+    // NEGOTIATE reply, capped at what this client and the runtime ask for.
+    // NFS has no such limit to learn (a server may answer short instead).
+    std::uint32_t max_read = kStreamReadBytes;
 
     bool path(const std::string& relative, std::string& full, std::string& error) const {
         if (descriptor < 0 || exchange.failed) {
@@ -397,9 +403,18 @@ bool Client::connect(const Address& address, std::string& error) {
             disconnect();
             return false;
         }
-        state.smb = rift_smb_context(state.descriptor, address.user.c_str(), address.password.c_str());
+        std::uint32_t server_max_read = 0;
+        state.smb = rift_smb_context(state.descriptor, address.user.c_str(), address.password.c_str(),
+                                     &server_max_read);
         if (!state.smb || rift_smb_tree(state.smb, unc.c_str()) != 0) {
             error = "the SMB server refused the connection, user or share";
+            disconnect();
+            return false;
+        }
+        // Whole 512-byte sectors: the runtime reads groups in sectors.
+        state.max_read = std::min(server_max_read, kStreamReadBytes) & ~std::uint32_t{511};
+        if (state.max_read == 0) {
+            error = "the SMB server's largest read is smaller than one sector";
             disconnect();
             return false;
         }
@@ -592,7 +607,7 @@ bool Client::read(const std::string& relative, std::uint64_t offset, void* buffe
     bool ok = true;
     auto* destination = static_cast<std::uint8_t*>(buffer);
     while (length != 0) {
-        const auto count = static_cast<int>(std::min(length, kReadBytes));
+        const auto count = static_cast<int>(std::min({length, kReadBytes, std::size_t{state.max_read}}));
         state.exchange.begin();
         const auto got = state.smb ? usmb2_pread(state.smb, handle, destination, count, offset) :
                                      unfs4_pread(state.nfs, handle, destination, count, offset);
@@ -637,6 +652,7 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
     }
     out.protocol = state.address.protocol;
     out.size = entry.size;
+    out.max_read = state.max_read;
     if (state.smb) {
         // usmb2 counts message IDs itself and keeps the session ID as the
         // server sent it, little-endian bytes in a native word: read them

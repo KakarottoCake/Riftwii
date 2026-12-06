@@ -364,6 +364,7 @@ public:
     std::uint64_t clock = 0;
     unsigned directories = 0;
     std::int32_t socket = -1;  // What release_socket gives, once.
+    std::uint32_t smb_max_read = 0x800000;  // NEGOTIATE's MaxReadSize (Samba's 8 MiB)
     bool released = false;
     std::uint64_t last_smb_message = 0;
     std::uint32_t last_xid = 0;
@@ -447,6 +448,7 @@ public:
                 }
             }
         }
+        if (command == 0) little(reply, body + 28, smb_max_read);
         if (command == 5) {
             little(reply, body + 48, 0x100000011ull, 8);
             std::fill(reply.begin() + body + 64, reply.begin() + body + 80, 7);
@@ -571,6 +573,7 @@ void hand_offs() {
         EXPECT(client.hand_off("game.iso", handle, error));
         EXPECT(handle.socket == 7 && handle.protocol == protocol);
         EXPECT(handle.size == 0x100000011ull);
+        EXPECT(handle.max_read == 0x10000);  // Samba's 8 MiB, capped at the runtime's 64 KiB
         EXPECT(server.connected);  // Given up, not closed.
         if (smb) {
             EXPECT(handle.session_id == 0x123456789abcdef0ull);
@@ -584,6 +587,26 @@ void hand_offs() {
         }
         EXPECT(!client.stat("game.iso", entry, error));  // The client let go.
     }
+}
+
+// An SMB server whose MaxReadSize is under 64 KiB refuses a bigger READ:
+// the runtime is told the server's size, in whole sectors, and a server
+// that cannot take one sector is refused at the connect.
+void smb_max_read() {
+    Server server;
+    server.smb_max_read = 0x5100;  // 20 KiB and 256 bytes
+    Client client(server);
+    std::string error;
+    EXPECT(client.connect(parsed("smb://u:p@host/Games"), error));
+    server.socket = 7;
+    StreamHandle handle;
+    EXPECT(client.hand_off("game.iso", handle, error));
+    EXPECT(handle.max_read == 0x5000);
+
+    Server tiny;
+    tiny.smb_max_read = 511;
+    Client refused(tiny);
+    EXPECT(!refused.connect(parsed("smb://u:p@host/Games"), error));
 }
 
 void clients() {
@@ -665,6 +688,7 @@ void clients() {
         EXPECT(clients[4]->connect(address, error));
     }
     hand_offs();
+    smb_max_read();
     Server server;
     Client client(server);
     std::string error;

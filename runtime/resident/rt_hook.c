@@ -3970,15 +3970,19 @@ static int rt_rvz_net_recv(struct rt_context* ctx, struct rt_rvz_state* st, stru
     return 1;
 }
 
-/* Starts the READ of the group's next piece: at most 64 KiB, and never
- * past the end of the file. 1: in flight. */
+/* Starts the READ of the group's next piece: at most what the server
+ * takes (64 KiB, or less for an SMB server's MaxReadSize), and never past
+ * the end of the file. 1: in flight. */
 static int rt_rvz_net_fetch(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
     const uint64_t offset = ((uint64_t)st->fetch_file_sector + st->fetch_done) * RT_SECTOR_BYTES;
     uint32_t sectors = st->fetch_sectors - st->fetch_done;
     uint32_t bytes;
     if (st->net_broken) return rt_rvz_fail(st, RT_RVZ_ERR_NET);
     if (offset >= st->net_file_bytes) return rt_rvz_fail(st, RT_RVZ_ERR_EXTENT);
-    if (sectors > RTNET_MAX_READ / RT_SECTOR_BYTES) sectors = RTNET_MAX_READ / RT_SECTOR_BYTES;
+    if (st->net_max_read < RT_SECTOR_BYTES || st->net_max_read > RTNET_MAX_READ) {
+        return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+    }
+    if (sectors > st->net_max_read / RT_SECTOR_BYTES) sectors = st->net_max_read / RT_SECTOR_BYTES;
     bytes = sectors * RT_SECTOR_BYTES;
     if (st->net_file_bytes - offset < bytes) bytes = (uint32_t)(st->net_file_bytes - offset);
     st->fetch_last = sectors;

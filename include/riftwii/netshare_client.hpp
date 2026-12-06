@@ -36,6 +36,9 @@ struct StreamHandle {
     Protocol protocol = Protocol::Smb2;
     std::int32_t socket = -1;
     std::uint64_t size = 0;
+    // The biggest READ the runtime may send: a multiple of 512, at most
+    // 64 KiB, and for SMB no more than the server's MaxReadSize.
+    std::uint32_t max_read = 0x10000;
     // SMB2
     std::uint64_t next_message_id = 0;
     std::uint64_t session_id = 0;
