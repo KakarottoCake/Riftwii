@@ -18,10 +18,11 @@ struct usmb2_context* rift_smb_context(int fd, const char* user, const char* pas
         return NULL;
     }
     // usmb2 reads a reply's command body to the start of buf (its first 64
-    // bytes here): the NEGOTIATE reply's MaxReadSize is the little-endian
-    // word at 28. A server refuses a READ bigger than it (older Samba and
+    // bytes here). In the NEGOTIATE reply ([MS-SMB2] 2.2.4) Capabilities is
+    // at 24, MaxTransactSize at 28 and MaxReadSize, the little-endian word
+    // wanted, at 32. A server refuses a READ bigger than it (older Samba and
     // many NAS boxes offer less than 64 KiB).
-    *max_read = le32toh(*(const uint32_t*)&smb->buf[28]);
+    *max_read = le32toh(*(const uint32_t*)&smb->buf[32]);
     if (usmb2_sessionsetup(smb)) {
         memset(smb, 0, sizeof(*smb));
         free(smb);

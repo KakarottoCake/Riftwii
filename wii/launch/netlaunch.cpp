@@ -3,6 +3,7 @@
 #include "netlaunch.hpp"
 
 #include "log.hpp"
+#include "textfile.hpp"
 #include "usbcatalog.hpp"
 
 namespace riftwii::wii {
@@ -54,6 +55,15 @@ bool SelectNetShareGame(FrontendState& state, const netshare::Game& game, std::s
     state.game_revision = picked.revision;
     state.game_disc_number = picked.disc_number;
     state.choices_path = std::string(kChoicesDir) + "/" + picked.id + ".txt";
+    // The game's saved settings (video mode, language, aspect, ...), as its
+    // page on the SD card or a USB drive restores them. Packs are not
+    // offered for a network game yet, so the model holds none to tick.
+    std::string choices;
+    if (ReadReplacedFile(state.choices_path, choices)) {
+        state.model.restore(choices);
+        logf("Network share: %s's saved settings restored from %s\n", picked.id.c_str(),
+             state.choices_path.c_str());
+    }
     logf("Network share: %s \"%s\" selected\n", picked.id.c_str(), picked.title.c_str());
     error.clear();
     return true;

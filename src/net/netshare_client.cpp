@@ -374,6 +374,9 @@ bool Client::connect(const Address& address, std::string& error) {
     }
     auto& state = *state_;
     state.address = address;
+    // A refused SMB connection may have left a smaller (or zero) cap: each
+    // connection starts again from the full size.
+    state.max_read = kStreamReadBytes;
     state.exchange.protocol = address.protocol;
     state.exchange.failed = false;
     state.exchange.frame.clear();
