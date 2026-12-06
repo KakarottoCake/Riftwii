@@ -3695,9 +3695,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
 }  // namespace
 
 bool LaunchMayTakePadCode(bool ctgpr_native) {
-    // pads_may_be_wanted reads the USB pads' list: not even asked for CTGP-R.
-    if (ctgpr_native) return launch_preloads_pads(true, false);
-    return launch_preloads_pads(false, pads_may_be_wanted());
+    // pads_may_be_wanted reads the USB pads' list (HidPadsPreload), which
+    // only the pad code uses: not even asked for CTGP-R.
+    return launch_preloads_pads(ctgpr_native, !ctgpr_native && pads_may_be_wanted());
 }
 
 // Whether a pack's replacement executable has the SDK's IPC functions the
