@@ -49,7 +49,8 @@ std::vector<std::uint32_t> saved_dns_servers(const std::uint8_t* config, std::si
 // What a datagram from a DNS server turned out to be.
 enum class DnsReply {
     Address,    // it answers the question: the address is filled in
-    NoAddress,  // it answers, but the host has no IPv4 address there
+    NoAddress,  // it answers, but the host has no IPv4 address there (no such name, or no A record)
+    ServerFailed,  // it answers that it could not look the name up (a failure of its own, or a refusal): another may
     NotAnswer,  // not the answer to this question (another ID, malformed, cut short): keep waiting
 };
 

@@ -34,9 +34,11 @@ struct pollsd { s32 socket; u32 events; u32 revents; };
 // make them macros (netsock.cpp includes <fcntl.h> first), which these
 // definitions would otherwise be expanded through.
 #undef htons
+#undef ntohs
 #undef htonl
 #undef ntohl
 inline std::uint16_t htons(std::uint16_t value) { return value; }
+inline std::uint16_t ntohs(std::uint16_t value) { return value; }
 inline u32 htonl(u32 value) { return value; }
 inline u32 ntohl(u32 value) { return value; }
 s32 net_init();

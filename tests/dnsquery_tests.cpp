@@ -136,7 +136,9 @@ void test_no_address() {
     Bytes nx = reply_start(9, 0x8183, 0, "nothing.example");  // name error
     expect(parse(nx, "nothing.example", 9, ip) == DnsReply::NoAddress, "A name error was not NoAddress");
     Bytes servfail = reply_start(9, 0x8182, 0, "nothing.example");
-    expect(parse(servfail, "nothing.example", 9, ip) == DnsReply::NoAddress, "A server failure was not NoAddress");
+    expect(parse(servfail, "nothing.example", 9, ip) == DnsReply::ServerFailed, "A server failure was not ServerFailed");
+    Bytes refused = reply_start(9, 0x8185, 0, "nothing.example");
+    expect(parse(refused, "nothing.example", 9, ip) == DnsReply::ServerFailed, "A refusal was not ServerFailed");
     Bytes empty = reply_start(9, kResponse, 0, "nothing.example");
     expect(parse(empty, "nothing.example", 9, ip) == DnsReply::NoAddress, "An empty answer was not NoAddress");
     // Only an AAAA record: no IPv4 address.

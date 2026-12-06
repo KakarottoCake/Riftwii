@@ -260,6 +260,10 @@ bool StartCustomBannerFetch(const std::string& game_id) {
 
 const std::string& GameCubeBannerFetchGame() { return g_background.id; }
 
+// A game the server has no banner for stays left out by MissedLately (a
+// week, on the card); the ones here may only have lacked a network.
+void ForgetBannerDownloadMisses() { g_downloadMissed.clear(); }
+
 bool TakeGameCubeBannerFetch(std::string& game_id, BannerFetch& got, std::string& error) {
     // Another job may hold the network's thread once this one has ended.
     if (g_background.id.empty() || NetBackgroundBusy()) return false;

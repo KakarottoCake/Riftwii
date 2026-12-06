@@ -37,6 +37,10 @@ std::uint32_t last_destination = 0;
 std::vector<std::uint32_t> asked;  // every DNS server asked, in order
 // The DNS servers that answer (Reply::Dns); the others stay quiet.
 std::vector<std::uint32_t> answering;
+// Of those, the ones that answer "server failure", and the ones that
+// answer with an address on a private network (a captive portal).
+std::vector<std::uint32_t> failing;
+std::vector<std::uint32_t> private_answer;
 constexpr std::uint32_t kCloudflare = 0x01010101u;
 constexpr std::uint32_t kCloudflareBackup = 0x01000001u;
 constexpr std::uint32_t kGoogle = 0x08080808u;
@@ -52,17 +56,19 @@ void expect(bool condition, const char* message) {
     ++failures;
 }
 
-bool answers(std::uint32_t server) {
-    return std::find(answering.begin(), answering.end(), server) != answering.end();
+bool listed(const std::vector<std::uint32_t>& servers, std::uint32_t server) {
+    return std::find(servers.begin(), servers.end(), server) != servers.end();
 }
+bool answers(std::uint32_t server) { return listed(answering, server); }
 
 // A fresh connection: what the last one learnt (names, DNS servers that
-// did not answer) is forgotten when it closes.
+// did not answer) is forgotten when a start fails (a plain stop keeps it).
 void fresh_network() {
     std::string error;
-    init_result = 0;
-    riftwii::wii::NetStart(error, true);
     riftwii::wii::NetStop();
+    init_result = -EIO;
+    riftwii::wii::NetStart(error, true);
+    init_result = 0;
     riftwii::wii::NetStart(error, true);
     asked.clear();
     sent = received = closed = 0;
@@ -86,12 +92,14 @@ void test_cancelled_retry() {
 
         init_result = cancelled_result;
         cancel_during_init = true;
+        cleanup_calls.clear();
         expect(NetRunInBackground(start_network, true, false), "Could not start mock network job");
         current_thread = 2;
         pending_job(nullptr);
         current_thread = 1;
         NetWaitForBackground();
         expect(!NetFailed(), "Cancelled retry left the previous network failure cached");
+        expect(cleanup_calls == "handle;service;", "A cancelled start left IOS's sockets half set up");
 
         init_result = 0;
         init_calls = 0;
@@ -201,15 +209,21 @@ s32 net_recvfrom(s32, void* data, s32, int, sockaddr* address, socklen_t*) {
         std::vector<std::uint8_t> answer = last_sent;
         answer[2] = 0x81;
         answer[3] = 0x80;
-        answer[7] = 1;
-        const std::uint8_t record[] = {0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 1, 0x2C, 0, 4,
-                                       static_cast<std::uint8_t>(kAnsweredAddress >> 24),
-                                       static_cast<std::uint8_t>(kAnsweredAddress >> 16),
-                                       static_cast<std::uint8_t>(kAnsweredAddress >> 8),
-                                       static_cast<std::uint8_t>(kAnsweredAddress)};
-        answer.insert(answer.end(), record, record + sizeof(record));
+        const std::uint32_t address = listed(private_answer, last_destination) ? 0xC0A80101u : kAnsweredAddress;
+        if (listed(failing, last_destination)) {
+            answer[3] = 0x82;  // server failure, no records
+        } else {
+            answer[7] = 1;
+            const std::uint8_t record[] = {0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 1, 0x2C, 0, 4,
+                                           static_cast<std::uint8_t>(address >> 24),
+                                           static_cast<std::uint8_t>(address >> 16),
+                                           static_cast<std::uint8_t>(address >> 8),
+                                           static_cast<std::uint8_t>(address)};
+            answer.insert(answer.end(), record, record + sizeof(record));
+        }
         std::memcpy(data, answer.data(), answer.size());
         from->sin_addr.s_addr = htonl(reply == Reply::Dns ? last_destination : 0xC0A80114u);
+        from->sin_port = htons(53);
         return static_cast<s32>(answer.size());
     }
     from->sin_addr.s_addr = htonl(0xC0A80114u);
@@ -350,6 +364,28 @@ void test_public_dns_fallback() {
     reply = Reply::Quiet;
 }
 
+// A public server that fails or refuses the question is not the last word:
+// the next one is asked. One that points a public name into a private
+// network (a captive portal, a router taking over port 53) is not taken.
+void test_public_dns_failures_move_on() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare, kCloudflareBackup, kGoogle};
+    failing = {kCloudflare};
+    private_answer = {kCloudflareBackup};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("portal.example", 80, found, error), "No public server's answer was taken");
+    expect(found.ip == kAnsweredAddress, "A private address from a public server was taken");
+    expect(asked == std::vector<std::uint32_t>({kCloudflare, kCloudflareBackup, kGoogle}),
+           "A failing or private answer did not move on to the next server");
+    failing.clear();
+    private_answer.clear();
+    NetStop();
+    reply = Reply::Quiet;
+}
+
 // No Wi-Fi: each failed start is tried again after a pause that grows, and
 // downloads in between are told at once.
 void test_start_retries_with_pause() {
@@ -368,15 +404,35 @@ void test_start_retries_with_pause() {
     expect(NetFailed(), "The second pause was not longer than the first");
     netsock_test_time += 5000;
     expect(!NetFailed(), "The second pause lasted more than 10 s");
+    // Home starts the next try itself once a pause is over.
+    expect(NetRetryDue(), "A network down after its pause was not due another try");
+    // The pauses double to a minute, and stay there.
+    for (const unsigned pause : {20000u, 40000u, 60000u, 60000u}) {
+        expect(!NetStart(error), "A start with no network worked");
+        expect(!NetRetryDue(), "A try was due during a pause");
+        netsock_test_time += pause - 1;
+        expect(NetFailed(), "A pause ended early");
+        netsock_test_time += 1;
+        expect(!NetFailed(), "A pause lasted longer than it should");
+    }
 
     // The Wi-Fi back: the start works and counts as a recovery.
     const unsigned before = NetRecoveries();
     init_result = 0;
     expect(NetStart(error), "The network did not start once it was back");
     expect(NetRecoveries() == before + 1, "A start after failures was not counted as a recovery");
-    expect(NetStart(error) && NetRecoveries() == before + 1, "A start of a running network counted as a recovery");
+    expect(!NetRetryDue(), "A running network was due another try");
+    // Back to the shortest pause after a start that worked.
     NetStop();
-    expect(NetStart(error) && NetRecoveries() == before + 1, "A start after a plain stop counted as a recovery");
+    init_result = -EIO;
+    expect(!NetStart(error), "A start with no network worked");
+    netsock_test_time += 5000;
+    expect(!NetFailed(), "The pause did not go back to 5 s after the network was up");
+    init_result = 0;
+    expect(NetStart(error) && NetRecoveries() == before + 2, "The second recovery was not counted");
+    expect(NetStart(error) && NetRecoveries() == before + 2, "A start of a running network counted as a recovery");
+    NetStop();
+    expect(NetStart(error) && NetRecoveries() == before + 2, "A start after a plain stop counted as a recovery");
     NetStop();
 }
 
@@ -426,6 +482,7 @@ int main() {
     test_saved_dns_fallback();
     test_public_dns_first();
     test_public_dns_fallback();
+    test_public_dns_failures_move_on();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();
     test_cancelled_retry();
