@@ -70,8 +70,10 @@ bool ParseServerFolder(const std::string& name, NetServer& out);
 
 // An address as written in <network address>: dotted IPv4 or a host name.
 // Names are asked of Cloudflare's DNS (1.1.1.1, then 1.0.0.1), then
-// Google's (8.8.8.8, 8.8.4.4), then the Wii's own settings, and kept for
-// ten minutes.
+// Google's (8.8.8.8, 8.8.4.4), then the Wii's own settings. Home network
+// names (one word, or under .lan, .local, .home, .internal, .localdomain
+// or .home.arpa) go only to the Wii's own settings. Public addresses are
+// kept for ten minutes, until a connection to one fails.
 bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error);
 // RiiFS servers on the local network that answer a broadcast ping on
 // `port` within `timeout_ms`.

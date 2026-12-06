@@ -345,10 +345,11 @@ PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& 
 // to the router (and the Wii's own DNS settings), never to the public
 // servers, which cannot know it and need not hear it.
 bool home_network_name(const std::string& host) {
-    if (host.find('.') == std::string::npos) return true;
     std::string lower;
     for (const char c : host) lower += static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    // "nas." is "nas": DNS drops the final dot.
     while (!lower.empty() && lower.back() == '.') lower.pop_back();
+    if (lower.find('.') == std::string::npos) return true;
     for (const char* suffix : {".lan", ".local", ".home", ".internal", ".localdomain", ".home.arpa"}) {
         const std::size_t length = std::strlen(suffix);
         if (lower.size() > length && lower.compare(lower.size() - length, length, suffix) == 0) return true;
@@ -744,7 +745,8 @@ bool SocketTransport::connect(const NetServer& server, int timeout_ms, std::stri
     if (rc != 0) {
         error = "cannot connect to " + server.label() + " (" + std::to_string(rc) + ")";
         close();
-        forget_address(server.ip);
+        // A cancelled job says nothing about the address.
+        if (!cancelled()) forget_address(server.ip);
         // A refusal is an answer: the network works, the server is not
         // listening. Anything else (no answer at all) may be a lost Wi-Fi.
         if (rc != -ECONNREFUSED && !cancelled()) check_connection(false);
