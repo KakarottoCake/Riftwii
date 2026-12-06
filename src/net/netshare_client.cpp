@@ -614,6 +614,69 @@ bool Client::read(const std::string& relative, std::uint64_t offset, void* buffe
     return true;
 }
 
+bool Client::hand_off(const std::string& relative, StreamHandle& out, std::string& error) {
+    out = StreamHandle{};
+    std::string path;
+    if (!state_ || !state_->path(relative, path, error)) return false;
+    Entry entry;
+    if (!stat(relative, entry, error)) return false;
+    if (entry.is_folder) {
+        error = "the share path is a folder";
+        return false;
+    }
+    auto& state = *state_;
+    state.exchange.begin();
+    std::uint8_t* handle = state.smb ? usmb2_open(state.smb, path.c_str(), 0) : unfs4_open(state.nfs, path.c_str(), 0);
+    if (!handle || state.exchange.failed) {
+        std::free(handle);
+        error = "the share file could not be opened";
+        return false;
+    }
+    out.protocol = state.address.protocol;
+    out.size = entry.size;
+    if (state.smb) {
+        // usmb2 counts message IDs itself and keeps the session ID as the
+        // server sent it, little-endian bytes in a native word: read them
+        // back as bytes so a big-endian Wii gets the same number.
+        std::uint8_t session[8];
+        std::memcpy(session, &state.smb->session_id, sizeof(session));
+        out.next_message_id = state.smb->message_id;
+        out.session_id = (std::uint64_t{le32(session + 4)} << 32) | le32(session);
+        out.tree_id = state.smb->tree_id;  // made native by rift_smb_tree
+        std::memcpy(out.file_id.data(), handle, out.file_id.size());
+    } else {
+        // unfs4 counts up before each call, so the next XID is one more;
+        // its handle is an XDR opaque, a big-endian length and the bytes.
+        const std::uint32_t length = be32(handle);
+        if (length == 0 || length > UNFS4_MAX_FH) {
+            std::free(handle);
+            error = "the NFS server gave a file handle of an unusable size";
+            return false;
+        }
+        out.next_xid = state.nfs->xid + 1u;
+        out.uid = state.nfs->uid;
+        out.gid = state.nfs->gid;
+        out.file_handle.assign(handle + 4, handle + 4 + length);
+    }
+    out.socket = state.exchange.transport.release_socket();
+    if (out.socket < 0) {
+        if (state.smb) {
+            state.exchange.begin();
+            usmb2_close(state.smb, handle);
+        }
+        std::free(handle);
+        out = StreamHandle{};
+        error = "this connection cannot be handed to the game";
+        return false;
+    }
+    std::free(handle);
+    // The socket is the runtime's now: the client lets go of everything
+    // else without a word to the server.
+    disconnect();
+    error.clear();
+    return true;
+}
+
 }  // namespace riftwii::netshare
 
 extern "C" int rift_share_read(int fd, void* buffer, unsigned length) {
