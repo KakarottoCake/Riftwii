@@ -610,7 +610,7 @@ bool OpenIso(const std::vector<std::uint8_t>& disc, const std::uint8_t common_ke
         file_offset = at;
         return true;
     };
-    return RvzImage::open_disc(source(disc), map, KeyReader(common_key), out, error);
+    return RvzImage::open_disc(source(disc), map, KeyReader(common_key), false, out, error);
 }
 
 void TestDiscImage() {
@@ -669,14 +669,35 @@ void TestDiscImage() {
         };
         std::unique_ptr<RvzImage> holed;
         RvzRuntimeTable holed_table;
-        EXPECT_TRUE(RvzImage::open_disc(source(disc), map, KeyReader(kTestCommonKey), holed, error));
+        EXPECT_TRUE(RvzImage::open_disc(source(disc), map, KeyReader(kTestCommonKey), true, holed, error));
         if (holed) {
             EXPECT_TRUE(holed->runtime_table(0, holed_table, error));
             if (holed_table.entries.size() == table.entries.size()) {
                 for (std::size_t i = 0; i < 8; ++i) EXPECT_EQ(holed_table.entries[8 * 5 + i], 0u);
                 EXPECT_EQ(holed_table.entries[8 * 6 + 4], 0x20u);
             }
+            // The loader reads the hole as zeros too, and its neighbours
+            // as they are.
+            std::vector<std::uint8_t> across(2 * kClusterData);
+            EXPECT_TRUE(holed->read_partition(0, 5 * kClusterData - 0x100, across.data(), across.size()));
+            EXPECT_EQ(std::memcmp(across.data(), plain.data() + 5 * kClusterData - 0x100, 0x100), 0);
+            EXPECT_TRUE(std::all_of(across.begin() + 0x100, across.begin() + 0x100 + kClusterData,
+                                    [](std::uint8_t b) { return b == 0; }));
+            EXPECT_EQ(std::memcmp(across.data() + 0x100 + kClusterData, plain.data() + 6 * kClusterData,
+                                  kClusterData - 0x100), 0);
         }
+        // The same file as an ISO: an incomplete copy, refused.
+        std::unique_ptr<RvzImage> cut_iso;
+        EXPECT_FALSE(RvzImage::open_disc(source(disc), map, KeyReader(kTestCommonKey), false, cut_iso, error));
+        EXPECT_TRUE(error.find("not complete") != std::string::npos);
+    }
+    // An ISO cut short in its last cluster: its partition header already
+    // says more data than the file holds.
+    {
+        const std::vector<std::uint8_t> short_iso(disc.begin(), disc.end() - 0x100);
+        std::unique_ptr<RvzImage> cut;
+        EXPECT_FALSE(OpenIso(short_iso, kTestCommonKey, cut, error));
+        EXPECT_TRUE(error.find("exceeds the disc") != std::string::npos);
     }
 
     // Another console's key (or an emulator without one) decrypts noise:
@@ -693,7 +714,7 @@ void TestDiscImage() {
         file_offset = at;
         return at + length <= disc.size();
     };
-    EXPECT_FALSE(RvzImage::open_disc(source(disc), whole, refuse, wrong, error));
+    EXPECT_FALSE(RvzImage::open_disc(source(disc), whole, refuse, false, wrong, error));
     EXPECT_TRUE(error.find("unwrapped") != std::string::npos);
     // A GameCube disc, and a file that is no disc at all.
     std::vector<std::uint8_t> gamecube(disc.begin(), disc.begin() + 0x50000);
@@ -1199,6 +1220,7 @@ struct NetworkReply {
     rt_rvz_state* state = nullptr;
     std::vector<std::uint8_t> data;
     std::vector<std::uint8_t> sent;
+    std::vector<std::uint64_t> read_offsets;  // each READ's offset, as sent
     std::vector<std::uint8_t> reply;
     std::size_t received = 0;
     unsigned send_waits = 0;
@@ -1237,9 +1259,25 @@ constexpr std::uint32_t kNetFd = 12;
 
 // The bytes the current READ asks for: from the start of the piece being
 // fetched, as many as the runtime wants.
+// The offset and length the READ on the wire asks for: SMB2's READ body
+// (count at 4, offset at 8, little endian), NFS's READ4args at the end of
+// the call (offset, then count, big endian).
 std::vector<std::uint8_t> NetReadData() {
-    const std::size_t start = static_cast<std::size_t>(g_network.state->fetch_done) * 512u;
-    const std::size_t count = std::min<std::size_t>(g_network.state->net_want, g_network.data.size() - start);
+    const std::vector<std::uint8_t>& rq = g_network.sent;
+    std::uint64_t offset = 0;
+    std::uint32_t length = 0;
+    if (g_network.state->net.protocol == RTNET_SMB2) {
+        for (int i = 7; i >= 0; --i) offset = offset << 8 | rq[4 + 64 + 8 + i];
+        for (int i = 3; i >= 0; --i) length = length << 8 | rq[4 + 64 + 4 + i];
+    } else {
+        const std::size_t at = rq.size() - 12;
+        for (int i = 0; i < 8; ++i) offset = offset << 8 | rq[at + i];
+        for (int i = 0; i < 4; ++i) length = length << 8 | rq[at + 8 + i];
+    }
+    g_network.read_offsets.push_back(offset);
+    if (offset >= g_network.data.size()) return {};
+    const std::size_t start = static_cast<std::size_t>(offset);
+    const std::size_t count = std::min<std::size_t>(length, g_network.data.size() - start);
     return std::vector<std::uint8_t>(g_network.data.begin() + static_cast<std::ptrdiff_t>(start),
                                      g_network.data.begin() + static_cast<std::ptrdiff_t>(start + count));
 }
@@ -1598,7 +1636,9 @@ void TestRuntimeNetwork() {
                 std::int32_t failure = closed ? RTNET_ERR_CLOSED : RTNET_ERR_TIMEOUT;
                 if (kind == Reply::PollError) failure = -15;
                 if (kind == Reply::PollQueueError) failure = -22;
-                const auto result = RuntimeRead(ctx, 0, 0x400, out);
+                // Two READs: a disc read across the pieces' seam at 16 KiB.
+                const std::uint32_t read_bytes = kind == Reply::TwoReads ? 0x6000 : 0x400;
+                const auto result = RuntimeRead(ctx, 0, read_bytes, out);
                 EXPECT_EQ(result, success ? RT_DI_SUCCESS : RT_DI_ERROR);
                 EXPECT_EQ(st.busy, 0u);
                 EXPECT_EQ(st.net_broken, success ? 0u : 1u);
@@ -1655,8 +1695,12 @@ void TestRuntimeNetwork() {
                 if (success) {
                     const std::uint8_t* expected =
                         kind == Reply::Encrypted ? encrypted_plain.data() : g_network.data.data();
-                    EXPECT_EQ(std::memcmp(out, expected, 0x400), 0);
+                    EXPECT_EQ(std::memcmp(out, expected, read_bytes), 0);
                     EXPECT_EQ(st.net_reads, reads_per_disc_read);
+                    if (kind == Reply::TwoReads) {
+                        EXPECT_EQ(g_network.read_offsets.size(), 2u);
+                        if (g_network.read_offsets.size() == 2) EXPECT_EQ(g_network.read_offsets[1], 16u * 1024);
+                    }
                     EXPECT_EQ(st.failures, 0u);
                     // The next READ gets a fresh budget. The slow cases take
                     // total connection use past ten seconds on this second read.

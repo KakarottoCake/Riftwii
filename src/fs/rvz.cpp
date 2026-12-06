@@ -453,7 +453,7 @@ void RvzImage::remember(std::uint32_t index, std::uint32_t payload, std::uint64_
 }
 
 bool RvzImage::open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map, const TitleKeyReader& title_key,
-                         std::unique_ptr<RvzImage>& out, std::string& error) {
+                         bool holes, std::unique_ptr<RvzImage>& out, std::string& error) {
     constexpr std::uint32_t kWiiMagic = 0x5D1C9EA3;
     constexpr std::uint32_t kGameCubeMagic = 0xC2339F3D;
     constexpr std::uint64_t kSingleLayerBytes = 143432ull * kSector;  // as d2x sizes a disc
@@ -498,16 +498,18 @@ bool RvzImage::open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map
             error = "cannot read the ticket of the partition at disc offset " + std::to_string(entry.offset);
             return false;
         }
-        if (!title_key(ticket, part.title_key.data())) {
-            // Only the game partition is read; an update partition whose
-            // key cannot be unwrapped is listed for the stub and never
-            // decrypted.
+        const bool keyed = title_key(ticket, part.title_key.data());
+        if (!keyed) {
+            // An update partition whose key cannot be unwrapped is listed
+            // for the stub; reading it fails (read_disc_partition) rather
+            // than giving noise.
             if (entry.offset == game.offset) {
                 error = "the game partition's title key could not be unwrapped";
                 return false;
             }
             part.title_key.fill(0);
         }
+        image->disc_keyed_.push_back(keyed);
         part.data[0].first_sector = static_cast<std::uint32_t>(header.data_offset / kSector);
         part.data[0].sector_count = static_cast<std::uint32_t>(header.data_size / kSector);
         if (entry.offset == game.offset) game_index = head.partitions.size();
@@ -523,6 +525,20 @@ bool RvzImage::open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map
     head.file_size = disc->size();
     image->disc_ = std::move(disc);
     image->disc_map_ = std::move(map);
+    if (!holes) {
+        // An ISO holds every cluster: one past the file's end is an
+        // incomplete copy, which would otherwise play with zeros where
+        // its data should be.
+        const RvzPartition& part = head.partitions[game_index];
+        for (std::uint32_t c = 0; c < part.data[0].sector_count; ++c) {
+            std::uint64_t file_offset = 0;
+            const std::uint64_t at = (std::uint64_t(part.data[0].first_sector) + c) * kSector;
+            if (!image->disc_map_(at, kSector, file_offset)) {
+                error = "the file ends before the game's data does (the copy is not complete)";
+                return false;
+            }
+        }
+    }
     // A wrong common key (an emulator without the console's keys) decrypts
     // to noise: the game partition starts with its own copy of the disc
     // header, whose game ID must match.
@@ -544,6 +560,9 @@ bool RvzImage::read_disc_partition(std::size_t index, std::uint64_t offset, std:
                                    std::size_t length) const {
     const RvzPartition& part = head_.partitions[index];
     const std::uint64_t data_start = std::uint64_t(part.data[0].first_sector) * kSector;
+    if (index >= disc_keyed_.size() || !disc_keyed_[index]) {
+        return fail("partition " + std::to_string(index) + "'s title key could not be unwrapped");
+    }
     if (disc_cluster_.size() != kSector && !try_resize(disc_cluster_, kSector)) {
         return fail("not enough memory for a cluster");
     }
@@ -552,15 +571,21 @@ bool RvzImage::read_disc_partition(std::size_t index, std::uint64_t offset, std:
         if (disc_cached_partition_ != index || disc_cached_cluster_ != cluster) {
             std::vector<std::uint8_t>& raw = disc_cluster_;
             disc_cached_partition_ = SIZE_MAX;
-            if (!disc_->read(data_start + cluster * kSector, raw.data(), kSector)) {
+            std::uint64_t file_offset = 0;
+            if (!disc_map_(data_start + cluster * kSector, kSector, file_offset)) {
+                // A WBFS's dropped block: zeros, as the runtime serves it
+                // (a zero table entry), not zeros decrypted into noise.
+                std::fill(raw.begin(), raw.end(), std::uint8_t(0));
+            } else if (!disc_->read(data_start + cluster * kSector, raw.data(), kSector)) {
                 return fail("cannot read cluster " + std::to_string(cluster) + " of partition " + std::to_string(index));
+            } else {
+                // The data's IV is in the hash block, which is decrypted
+                // after it: copied out first, as the data overwrites its place.
+                std::uint8_t iv[16];
+                std::memcpy(iv, raw.data() + 0x3D0, sizeof(iv));
+                const Aes128 aes(part.title_key.data());
+                aes.cbc_decrypt(iv, raw.data() + 0x400, raw.data(), kSectorData);
             }
-            // The data's IV is in the hash block, which is decrypted
-            // after it: copied out first, as the data overwrites its place.
-            std::uint8_t iv[16];
-            std::memcpy(iv, raw.data() + 0x3D0, sizeof(iv));
-            const Aes128 aes(part.title_key.data());
-            aes.cbc_decrypt(iv, raw.data() + 0x400, raw.data(), kSectorData);
             disc_cached_partition_ = index;
             disc_cached_cluster_ = cluster;
         }

@@ -159,9 +159,12 @@ public:
     // one encrypted cluster per group for the runtime to decrypt. Fails
     // for a GameCube disc, for a game partition whose key cannot be
     // unwrapped, and when the key does not decrypt the game partition to
-    // its own game ID (a wrong common key).
+    // its own game ID (a wrong common key). `holes`: clusters the file
+    // does not hold are a WBFS's dropped blocks and read as zeros; without
+    // it (an ISO) a game partition the file does not wholly hold is an
+    // incomplete copy and is refused.
     static bool open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map, const TitleKeyReader& title_key,
-                          std::unique_ptr<RvzImage>& out, std::string& error);
+                          bool holes, std::unique_ptr<RvzImage>& out, std::string& error);
     // True for an image opened with open_disc.
     bool is_disc() const { return disc_ != nullptr; }
     ~RvzImage();
@@ -228,6 +231,7 @@ private:
     mutable std::size_t disc_cached_partition_ = SIZE_MAX;
     mutable std::uint64_t disc_cached_cluster_ = UINT64_MAX;
     mutable std::vector<std::uint8_t> disc_cluster_;
+    std::vector<bool> disc_keyed_;  // per partition: its title key was unwrapped
     RvzHead head_;
     std::vector<Raw> raw_;
     std::vector<Group> groups_;

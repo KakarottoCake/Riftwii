@@ -922,7 +922,11 @@ bool open_share_disc(const std::shared_ptr<ShareFileSource>& source, netshare::F
         const char* name;
     } ways[] = {{WadKeySource::Ios, "IOS"}, {WadKeySource::Otp, "this Wii's OTP key"},
                 {WadKeySource::BootMiiKeys, "sd:/keys.bin"}};
+    const bool holes = format == netshare::Format::Wbfs;
+    // The reason shown is the most telling one: a key that unwrapped but
+    // did not decrypt the game says more than a way that had no key.
     std::string why;
+    bool why_is_mismatch = false;
     for (const auto& way : ways) {
         const WadKeySource key_source = way.source;
         const RvzImage::TitleKeyReader title_key = [key_source](const std::vector<std::uint8_t>& ticket,
@@ -930,12 +934,23 @@ bool open_share_disc(const std::shared_ptr<ShareFileSource>& source, netshare::F
             return ConsoleWadTitleKey(key_source, ticket, out);
         };
         std::string attempt;
-        if (RvzImage::open_disc(disc, map, title_key, g_rvz, attempt)) {
+        if (RvzImage::open_disc(disc, map, title_key, holes, g_rvz, attempt)) {
             logf("Network share: the game's title key came from %s\n", way.name);
             return true;
         }
         logf("Network share: the title key from %s did not work (%s)\n", way.name, attempt.c_str());
-        why = attempt;
+        const bool mismatch = attempt.find("game ID does not match") != std::string::npos;
+        const bool keyless = attempt.find("could not be unwrapped") != std::string::npos;
+        if (!mismatch && !keyless) {
+            // Not about the key (an incomplete copy, a read that failed):
+            // another way would fail the same.
+            error = attempt;
+            return false;
+        }
+        if (why.empty() || (mismatch && !why_is_mismatch)) {
+            why = attempt;
+            why_is_mismatch = mismatch;
+        }
     }
     error = "the game cannot be decrypted on this console: " + why;
     return false;

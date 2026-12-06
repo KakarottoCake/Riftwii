@@ -79,12 +79,22 @@ game partition, stored as on the disc (`RvzImage::open_disc` in
 `src/fs/rvz.cpp`). Each cluster is fetched whole and its 31 KiB of data
 decrypted by the runtime with the partition's title key
 (`runtime/rtaes.c`, an AES-128 decryptor whose tables are built in the
-space an RVZ's decoder would use). The title key is unwrapped at Play
-with this console's common key, read from its OTP memory; a key that does
-not decrypt the game (the game ID inside the partition does not match)
-stops Play with that reason. A WBFS's clusters are found through its
-block table; a block a WBFS dropped reads as zeros, as a game never reads
-one.
+space an RVZ's decoder would use). At Play the title key is unwrapped,
+trying three ways in turn: IOS (its ES_Decrypt call, so the common key
+never leaves it), then the common key in this Wii's OTP memory, then the
+one in BootMii's `sd:/keys.bin`. Each way's key must decrypt the game
+partition to its own game ID before it is used; `session.log` names the
+way that worked and why each other one failed, while the game page shows
+the most telling reason (a key that unwrapped but did not decrypt the
+game, rather than a way that had no key). Games whose ticket names the
+Korean common key (or the vWii's) cannot play from a share: none of the
+three ways unwraps them.
+
+A WBFS's clusters are found through its block table; a block a WBFS
+dropped reads as zeros, in the loader as in the game, as a game never
+reads one. An ISO holds every cluster, so one that ends before its game
+partition's data does (an unfinished download or copy) is refused at Play
+rather than played with zeros where its data should be.
 
 A network game goes the way of an RVZ on the SD card, with its file read
 over the network instead of from a drive:

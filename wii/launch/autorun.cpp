@@ -619,6 +619,10 @@ void RunAutorun() {
             if (state.game_id.empty()) {
                 ok = false;
                 error = "launch needs a disc";
+            } else if (source.game.share && !selections.empty()) {
+                // As the menu, which offers no packs for a network game.
+                ok = false;
+                error = "mod packs cannot be used with a network game yet";
             } else if (scan_ran_out) {
                 logf("  out of memory reading the packs' folders\n");
                 ok = false;
