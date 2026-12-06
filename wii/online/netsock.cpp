@@ -109,11 +109,13 @@ s32 poll_for(std::int32_t socket, std::uint32_t events, int timeout_ms, std::uin
         // The first poll always runs (a timeout of 0 still asks once); after
         // it, no poll starts once the timeout is spent.
         if (!first && waited >= static_cast<u64>(timeout_ms)) return polled;
-        // A slice never runs past the timeout: the last one is what is left.
-        int slice = kSlice;
-        if (timeout_ms > 0 && waited < static_cast<u64>(timeout_ms) &&
-            static_cast<u64>(timeout_ms) - waited < static_cast<u64>(kSlice)) {
-            slice = static_cast<int>(static_cast<u64>(timeout_ms) - waited);
+        // A slice never runs past the timeout: the last one is what is left,
+        // and with no time left (a zero timeout, or one spent before the
+        // first poll) the poll only checks, without waiting.
+        int slice = 0;
+        if (timeout_ms > 0 && waited < static_cast<u64>(timeout_ms)) {
+            const u64 left = static_cast<u64>(timeout_ms) - waited;
+            slice = left < static_cast<u64>(kSlice) ? static_cast<int>(left) : kSlice;
         }
         pollsd p;
         p.socket = socket;
