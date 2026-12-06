@@ -398,6 +398,9 @@ void RunNetworkTest() {
 }  // namespace
 
 bool StartNetworkTest() {
+    // The player asked: the menu's own retry gives way; other downloads
+    // still make the test wait.
+    NetStopMenuRetry();
     if (NetBackgroundBusy()) return false;
     g_network_test_pending = true;
     // A test that never started has no result to hand out later.

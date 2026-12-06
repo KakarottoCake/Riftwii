@@ -8388,6 +8388,7 @@ static int MenuSource(FrontendState& state)
 			const bool cardFailed = g_covers3dCardFailed;
 			ResetCoverDownloads();
 			g_covers3dCardFailed = cardFailed;
+			g_covers3dOff = cardFailed;
 			coverQueue.clear();
 			queueCovers();
 			g_gcBannersAsked.clear();

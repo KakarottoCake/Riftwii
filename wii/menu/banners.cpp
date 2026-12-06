@@ -197,6 +197,7 @@ struct Background {
     bool custom = false;  // a custom Wii game's (StartCustomBannerFetch)
     BannerFetch got = BannerFetch::Failed;
     std::string error;
+    unsigned recoveries = 0;  // NetRecoveries() when it started
 };
 Background g_background;
 
@@ -241,6 +242,7 @@ bool StartGameCubeBannerFetch(const std::string& game_id, bool regional_fallback
     if (!ValidId(game_id) || !g_background.id.empty() || NetBackgroundBusy()) return false;
     g_background = Background{};
     g_background.id = game_id;
+    g_background.recoveries = NetRecoveries();
     g_background.regional_fallback = regional_fallback;
     if (NetRunInBackground(RunBackgroundFetch)) return true;
     g_background.id.clear();
@@ -251,6 +253,7 @@ bool StartCustomBannerFetch(const std::string& game_id) {
     if (!ValidId(game_id) || !g_background.id.empty() || NetBackgroundBusy()) return false;
     g_background = Background{};
     g_background.id = game_id;
+    g_background.recoveries = NetRecoveries();
     // Its own ID only: the three-letter banner is the game it was made from.
     g_background.custom = true;
     if (NetRunInBackground(RunBackgroundFetch)) return true;
@@ -271,6 +274,15 @@ bool TakeGameCubeBannerFetch(std::string& game_id, BannerFetch& got, std::string
     game_id = g_background.id;
     got = g_background.got;
     error = g_background.error;
+    // A failure from before the network came back is the old network's:
+    // the game is asked for again, and banner downloads do not stop.
+    if (got == BannerFetch::Failed && g_background.recoveries != NetRecoveries()) {
+        logf("Banners: %s failed before the network came back (%s); asked for again\n", game_id.c_str(),
+             error.c_str());
+        got = BannerFetch::NotFound;
+        g_background.id.clear();
+        return true;
+    }
     if (got != BannerFetch::Stored) g_downloadMissed.insert(game_id);
     g_background.id.clear();
     return true;

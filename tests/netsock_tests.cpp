@@ -498,6 +498,13 @@ void test_player_start_stops_menu_retry() {
     init_calls = 0;
     expect(!NetStart(error, true), "A start with no network worked");
     expect(init_calls == 1, "A player's start waited for the menu's retry to try the network first");
+    // A job the player starts (the network test) stops the retry first.
+    init_result = -EIO;
+    netsock_test_time += 60000;
+    expect(NetRetryDue() && NetRetryInBackground(), "The menu's retry did not start again");
+    init_calls = 0;
+    NetStopMenuRetry();
+    expect(!NetBackgroundBusy() && init_calls == 0, "The menu's retry was not stopped for the player's job");
     // Back up, for the tests that follow.
     init_result = 0;
     expect(NetStart(error, true), "The network did not start once it was back");
