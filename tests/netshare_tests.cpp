@@ -243,6 +243,10 @@ public:
     std::size_t position = 0;
     std::uint64_t clock = 0;
     unsigned directories = 0;
+    std::int32_t socket = -1;  // What release_socket gives, once.
+    bool released = false;
+    std::uint64_t last_smb_message = 0;
+    std::uint32_t last_xid = 0;
 
     bool connect(const std::string&, std::uint16_t port, int, std::string&) override {
         protocol = port == 445 ? Protocol::Smb2 : Protocol::Nfs4;
@@ -250,8 +254,17 @@ public:
         directories = 0;
         return true;
     }
-    void close() override { connected = false; }
+    // A given-up socket is someone else's: closing the transport leaves it.
+    void close() override {
+        if (!released) connected = false;
+    }
     std::uint64_t now_ms() const override { return clock; }
+    std::int32_t release_socket() override {
+        const auto given = socket;
+        released = given >= 0;
+        socket = -1;
+        return given;
+    }
 
     bool receive(void* data, std::size_t length, int wait) override {
         EXPECT(wait > 0 && wait <= 10000);
@@ -277,6 +290,7 @@ public:
 
     void smb(const std::uint8_t* request, std::size_t length) {
         const auto command = request[16];
+        last_smb_message = get_little(request + 28) | (std::uint64_t{get_little(request + 32)} << 32);
         std::size_t body_size = 8;
         if (command == 0) body_size = 64;
         if (command == 3) body_size = 16;
@@ -348,6 +362,7 @@ public:
     void nfs(const std::uint8_t* request, std::size_t length) {
         reply.assign(40, 0);
         std::memcpy(reply.data() + 4, request + 4, 4);
+        last_xid = be32(request + 4);
         big32(reply, 8, 1);
         const auto count = be32(request + 72);
         big32(reply, 36, count);
@@ -412,6 +427,42 @@ public:
         if (oversized) big32(reply, 0, 0xffffffff);
     }
 };
+
+// The runtime goes on from the client's own state: the next request's IDs,
+// the open file's handle and the socket, which must stay open.
+void hand_offs() {
+    for (const auto protocol : {Protocol::Smb2, Protocol::Nfs4}) {
+        const bool smb = protocol == Protocol::Smb2;
+        Server server;
+        Client client(server);
+        std::string error;
+        EXPECT(client.connect(parsed(smb ? "smb://u:p@host/Games" : "nfs://host/export"), error));
+        StreamHandle handle;
+        // A transport with no socket to give leaves the client connected.
+        EXPECT(!client.hand_off("game.iso", handle, error));
+        EXPECT(handle.socket == -1 && server.connected);
+        Entry entry;
+        EXPECT(client.stat("game.iso", entry, error));
+        EXPECT(!client.hand_off("../escape", handle, error));
+
+        server.socket = 7;
+        EXPECT(client.hand_off("game.iso", handle, error));
+        EXPECT(handle.socket == 7 && handle.protocol == protocol);
+        EXPECT(handle.size == 0x100000011ull);
+        EXPECT(server.connected);  // Given up, not closed.
+        if (smb) {
+            EXPECT(handle.session_id == 0x123456789abcdef0ull);
+            EXPECT(handle.tree_id == 0x12345678u);
+            EXPECT(handle.next_message_id == server.last_smb_message + 1);
+            for (const auto byte : handle.file_id) EXPECT(byte == 7);
+        } else {
+            EXPECT(handle.next_xid == server.last_xid + 1);
+            EXPECT(handle.uid == 65534 && handle.gid == 65534);
+            EXPECT(handle.file_handle == std::vector<std::uint8_t>({0x12, 0x34, 0x56, 0x78}));
+        }
+        EXPECT(!client.stat("game.iso", entry, error));  // The client let go.
+    }
+}
 
 void clients() {
     for (const auto protocol : {Protocol::Smb2, Protocol::Nfs4}) {
@@ -491,6 +542,7 @@ void clients() {
         clients[0]->disconnect();
         EXPECT(clients[4]->connect(address, error));
     }
+    hand_offs();
     Server server;
     Client client(server);
     std::string error;

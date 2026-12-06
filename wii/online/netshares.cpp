@@ -48,6 +48,7 @@ public:
     }
 
     void close() override { socket_.close(); }
+    std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
 
 private:

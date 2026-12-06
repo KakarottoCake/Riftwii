@@ -89,6 +89,14 @@ public:
     ~SocketTransport() override;
     bool connect(const NetServer& server, int timeout_ms, std::string& error);
     void close();
+    // Gives the socket up without closing it and returns it (-1 if none),
+    // for a connection something else goes on using: the in-game runtime
+    // reading a game from a network share.
+    std::int32_t release() {
+        const std::int32_t socket = socket_;
+        socket_ = -1;
+        return socket;
+    }
     bool send(const void* data, std::size_t length) override;
     bool receive(void* data, std::size_t length) override;
     // Whatever has arrived, up to `max`: `got` is 0 when the server closed.
