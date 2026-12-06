@@ -52,6 +52,7 @@ extern "C" {
 #define RTNET_ERR_SIZE (-4)   /* a length out of bounds */
 #define RTNET_ERR_CLOSED (-5) /* the connection ended in the middle of a reply */
 #define RTNET_ERR_STATE (-6)  /* called out of order */
+#define RTNET_ERR_TIMEOUT (-7) /* the runtime's READ deadline expired */
 
 /* SMB2's status for a read at or past the end of the file. */
 #define RTNET_SMB2_END_OF_FILE 0xC0000011u
