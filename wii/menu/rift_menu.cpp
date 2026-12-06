@@ -2266,6 +2266,12 @@ static std::set<std::string> g_bannerAbsent;   // not on the card when last look
 static bool g_gameInfoReadDue = false;
 // NetRecoveries() when Home last asked again for what failed to download.
 static unsigned g_netRecoveriesSeen = 0;
+// Home's own try at a network that is down (on the network's thread).
+static void RetryNetwork()
+{
+	std::string why;
+	riftwii::wii::NetStart(why);
+}
 // GameCube and custom Wii games whose banner was asked for this session;
 // none asked after a download failed for want of a network.
 static std::set<std::string> g_gcBannersAsked;
@@ -8388,9 +8394,16 @@ static int MenuSource(FrontendState& state)
 			queueCovers();
 			g_gcBannersAsked.clear();
 			g_gcBannersOff = false;
+			riftwii::wii::ForgetBannerDownloadMisses();
 			g_gameInfoReadDue = true;
 			logf("Covers: the network is back; the pictures that could not be downloaded are asked for again\n");
 		}
+		// While the network is down, nothing on Home may still ask for it
+		// (the covers stop after three failures in a row), so Home tries it
+		// again itself after each pause; its coming back is what starts the
+		// downloads again (above).
+		if (riftwii::wii::Settings().online && riftwii::wii::NetRetryDue() && !riftwii::wii::NetBackgroundBusy())
+			riftwii::wii::NetRunInBackground(RetryNetwork, true, false);
 		// GameTDB's database read for the drives' games, on the network's
 		// thread (taken further down once it ends): the games it lists as custom join the Mods
 		// view, and their banners are asked for below. Before the banners

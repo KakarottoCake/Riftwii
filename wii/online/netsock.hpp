@@ -29,6 +29,11 @@ bool NetFailed();
 // menu compares it with the count it last saw to ask again for what could
 // not be downloaded meanwhile.
 unsigned NetRecoveries();
+// The network is down after failing or being lost, and the pause before
+// the next try is over: the menu starts one itself (NetStart on its
+// background thread), so the Wii keeps looking for its Wi-Fi even when no
+// download is asking.
+bool NetRetryDue();
 
 // One network job on a thread of its own, so the menu keeps answering
 // while the network comes up (seconds). Until it ends, NetStart and

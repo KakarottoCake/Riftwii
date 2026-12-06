@@ -177,9 +177,12 @@ DnsReply parse_dns_reply(const std::uint8_t* data, std::size_t size, const std::
     if (read16(data + pos) != kTypeA || read16(data + pos + 2) != kClassIn) return DnsReply::NotAnswer;
     pos += 4;
 
-    // The server answered; any code but "no error" means it has no address
-    // for this name (not found, refused, its own failure).
-    if (rcode != 0) return DnsReply::NoAddress;
+    // The server answered. "No such name" is an answer about the name; any
+    // other error (its own failure, a refusal) is about the server, and
+    // another server may know.
+    constexpr unsigned kNameError = 3;
+    if (rcode == kNameError) return DnsReply::NoAddress;
+    if (rcode != 0) return DnsReply::ServerFailed;
 
     // An alias (CNAME) names the host that really has the address, so the
     // answers that count are those for the asked name and for its aliases.
