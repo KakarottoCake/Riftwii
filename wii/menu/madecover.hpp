@@ -17,8 +17,11 @@ namespace riftwii::wii {
 // The made-up cover for `key` (the tile's CoverName), with `title` and
 // `id` printed on it, or nullptr until it is made (MakeUpCovers, at the
 // start of a coming frame). An empty `id` prints none (an emulator game's
-// ID is only its cover key). GUI thread only.
-const u8* MadeUpCover(const std::string& key, const std::string& title, const std::string& id);
+// ID is only its cover key). `textBottom` is the lower text limit in stored
+// cover pixels; a view with labels over the cover reserves their row here.
+// GUI thread only.
+const u8* MadeUpCover(const std::string& key, const std::string& title, const std::string& id,
+                     int textBottom = 95);
 
 // The made-up cover already made for `key`, whatever name is on it, or
 // nullptr: for a box in flight, which knows only its game.

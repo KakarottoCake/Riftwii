@@ -29,12 +29,12 @@ namespace skin = riftwii::wii::skin;
 
 riftwii::PlayerActed GuiGameGrid::acted;
 
-const u8* MadeUpCoverFor(const GridItem& item) {
+const u8* MadeUpCoverFor(const GridItem& item, int textBottom) {
     if (item.badge == "DISC") return nullptr;
     // Apps and emulator games have internal picture keys, not IDs to print.
     const bool app = item.key.compare(0, 4, "app:") == 0;
     const std::string id = app || riftwii::emulator_cover_id(item.id) ? std::string() : item.id;
-    return riftwii::wii::MadeUpCover(CoverName(item), item.title, id);
+    return riftwii::wii::MadeUpCover(CoverName(item), item.title, id, textBottom);
 }
 
 namespace {
@@ -917,9 +917,18 @@ void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float s
     // The stored cover and its frame, drawn at CoverScale() about the tile's middle.
     const float kCoverScale = CoverScale();
     const float cx = x + tileW / 2.0f, cy = y + tileH / 2.0f;
+    constexpr int kBadgeBaselineInset = 22;
+    const int baseY = at_y(tileH - kBadgeBaselineInset);
+    // The name and ID are printed into the made-up texture. Reserve the
+    // badge row in that texture's units, with room for rounding and filtering.
+    // Use the resting tile so growing or carrying it does not remake its cover.
+    constexpr int kTextBadgeGap = 4;
+    const int badgeTop = tileH - kBadgeBaselineInset - 1;
+    const float coverTop = (tileH - riftwii::kCoverHeight * kCoverScale) / 2.0f;
+    const int textBottom = static_cast<int>(std::floor((badgeTop - kTextBadgeGap - coverTop) / kCoverScale));
     // No cover: one made up (the name on a blank cover) once it is made.
     const u8* cover = riftwii::wii::CoverTexture(CoverName(item));
-    const u8* madeUp = cover ? nullptr : MadeUpCoverFor(item);
+    const u8* madeUp = cover ? nullptr : MadeUpCoverFor(item, textBottom);
     // Real box art, not a made-up cover (which prints the name and ID into
     // its own picture, where MODS moved up a row would cover the ID).
     const bool boxArt = cover != nullptr;
@@ -979,7 +988,6 @@ void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float s
     if (!text) return;
     // Source badge and MODS tag along the bottom, over the cover. The disc
     // drive's box says what it is: no DISC badge over its disc.
-    const int baseY = at_y(tileH - 22);
     const int badgeW = text->badge->GetTextWidth() + 10 + kTinyBold;
     const int badgeX = at_x(tileW - 5) - badgeW;
     const bool tagged = item.mods || item.to_build;
