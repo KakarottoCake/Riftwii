@@ -1396,9 +1396,12 @@ game at a replacement:
 - *Custom*: the server in `wfc_domain = <domain>` in
   `sd:/riftwii/settings.txt` (4 to 16 characters, as it replaces
   "nintendowifi.net").
+- *RiftWii*: RiftWii's own server (wfc.riftwii.com). Mario Kart Wii
+  keeps its secure connection and trusts RiftWii's certificate instead
+  of Nintendo's; other games are pointed at it as for a custom server.
 
 Nothing changes while packs are on: Mario Kart Wii distributions bring
-their own online setup. On AltWFC or a custom server, Mario Kart Wii
+their own online setup. On AltWFC, a custom server or RiftWii, Mario Kart Wii
 also gets the fix for its remote code execution hole (Wiimmfi's and
 WiiLink's patches fix it themselves).
 

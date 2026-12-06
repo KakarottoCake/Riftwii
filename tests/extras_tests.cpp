@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The launch extras: HTTP for the downloads, cheat files and their GCT,
 // the video mode patcher, and the settings file.
+#include "riftwii/ca_riftwii_wfc.hpp"
 #include "riftwii/cheats.hpp"
 #include "riftwii/codehook.hpp"
 #include "riftwii/coverart.hpp"
@@ -1769,6 +1770,90 @@ void TestWfc() {
     EXPECT_EQ(back.game.server, "wiilink");
 }
 
+// RiftWii's own server: its name and domain, a setting that keeps it (it
+// needs no wfc_domain), and the finder for the SDK's SSL root CA calls that
+// Mario Kart Wii's patch uses, on small made-up code.
+void TestWfcRiftWii() {
+    WfcServer server = WfcServer::Off;
+    EXPECT_TRUE(parse_wfc_server("riftwii", server));
+    EXPECT_TRUE(server == WfcServer::RiftWii);
+    EXPECT_EQ(std::string(to_string(WfcServer::RiftWii)), "riftwii");
+    EXPECT_EQ(wfc_domain(WfcServer::RiftWii, "ignored.example"), "wfc.riftwii.com");
+    EXPECT_TRUE(valid_wfc_domain(wfc_domain(WfcServer::RiftWii, "")));
+    LoaderSettings global;
+    global.parse("wfc_server = riftwii\n");
+    GameSettings game;
+    EXPECT_TRUE(effective_wfc_server(game, global) == WfcServer::RiftWii);
+    LoaderSettings again;
+    again.parse(global.serialize());
+    EXPECT_EQ(again.wfc_server, "riftwii");
+    HeadlessLaunch h;
+    std::string error;
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCP01", "server=riftwii"}, h, error));
+
+    // The name becomes ours with https kept: "https://naswii." + our domain.
+    const char text[] = "https://naswii.nintendowifi.net/ac";
+    std::vector<std::uint8_t> names(text, text + sizeof(text));
+    EXPECT_EQ(patch_wfc_domain(names.data(), names.size(), wfc_domain(WfcServer::RiftWii, "")), 1u);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(names.data())), "https://naswii.wfc.riftwii.com/ac");
+
+    // The root is a whole DER certificate: a SEQUENCE whose length is the rest.
+    EXPECT_EQ(kRiftWiiWfcCaDerLen, 856u);
+    EXPECT_EQ(kRiftWiiWfcCaDer[0], 0x30);
+    EXPECT_EQ(kRiftWiiWfcCaDer[1], 0x82);
+    EXPECT_EQ(((kRiftWiiWfcCaDer[2] << 8) | kRiftWiiWfcCaDer[3]) + 4u, kRiftWiiWfcCaDerLen);
+
+    // Data: the device name at 0x8030A598, so lis takes 0x8031 and addi a
+    // negative 0xA598.
+    std::vector<std::uint8_t> data(0x5B0, 0xEE);
+    std::memcpy(data.data() + 0x598, "/dev/net/ssl", 13);
+    const std::uint32_t data_base = 0x8030A000;
+    EXPECT_EQ(find_ssl_device_name(data.data(), data.size(), data_base), 0x8030A598u);
+    EXPECT_EQ(find_ssl_device_name(data.data(), 0x598, data_base), 0u);
+
+    // Code: SSLSetRootCA-like (10), padding, SSLSetBuiltinRootCA-like (13),
+    // one that names the device with another ioctl (an SSLRead), and one
+    // with ioctl 13 that opens something else.
+    const auto ssl_call = [](std::uint32_t ioctl, std::uint32_t name_high, std::uint32_t name_low) {
+        return std::vector<std::uint32_t>{0x9421FFE0, 0x3CA00000 | name_high, 0x38650000 | name_low, 0x38800000,
+                                          0x48000001, 0x38800000 | ioctl,     0x38A00001,            0x38C00002,
+                                          0x48000001, 0x4E800020};
+    };
+    std::vector<std::uint32_t> words;
+    for (std::uint32_t w : ssl_call(10, 0x8031, 0xA598)) words.push_back(w);
+    words.push_back(0);
+    for (std::uint32_t w : ssl_call(13, 0x8031, 0xA598)) words.push_back(w);
+    for (std::uint32_t w : ssl_call(4, 0x8031, 0xA598)) words.push_back(w);
+    for (std::uint32_t w : ssl_call(13, 0x8031, 0xA5B0)) words.push_back(w);
+    std::vector<std::uint8_t> code;
+    for (std::uint32_t w : words) {
+        for (int shift = 24; shift >= 0; shift -= 8) code.push_back(static_cast<std::uint8_t>(w >> shift));
+    }
+    const std::uint32_t code_base = 0x80100000;
+    SslRootCaCalls calls;
+    find_ssl_root_ca_calls(code.data(), code.size(), code_base, 0x8030A598, calls);
+    EXPECT_EQ(calls.root_ca_matches, 1u);
+    EXPECT_EQ(calls.builtin_matches, 1u);
+    EXPECT_EQ(calls.set_root_ca, 0x80100000u);
+    EXPECT_EQ(calls.set_builtin_root_ca, 0x8010002Cu);  // after 10 words and the padding
+    // Without the device name nothing counts; a second region adds up, so a
+    // second copy of the code shows as two matches.
+    SslRootCaCalls none;
+    find_ssl_root_ca_calls(code.data(), code.size(), code_base, 0, none);
+    EXPECT_EQ(none.builtin_matches, 0u);
+    find_ssl_root_ca_calls(code.data(), code.size(), 0x80200000, 0x8030A598, calls);
+    EXPECT_EQ(calls.builtin_matches, 2u);
+
+    // The redirect: lis/addi of a MEM2 address whose low half is negative,
+    // the length, and a branch back to SSLSetRootCA.
+    std::uint32_t out[4] = {};
+    ssl_builtin_root_ca_redirect(0x8010002C, 0x80100000, 0x9377FCA0, 856, out);
+    EXPECT_EQ(out[0], 0x3C809378u);
+    EXPECT_EQ(out[1], 0x3884FCA0u);
+    EXPECT_EQ(out[2], 0x38A00358u);
+    EXPECT_EQ(out[3], 0x4BFFFFC8u);
+}
+
 // Issue #130: a game with no GameTDB cover (some titles have no entry)
 // stopped every download after it. Only a run of downloads with no answer,
 // or a card that cannot store one, stops them now.
@@ -2443,7 +2528,7 @@ void TestHeadlessArguments() {
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("video_width=") + v}, h, error));
     for (const char* v : {"ja", "en", "de", "fr", "es", "it", "nl", "zh-hans", "zh-hant", "ko", "console"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("language=") + v}, h, error));
-    for (const char* v : {"off", "wiimmfi", "altwfc", "custom"})
+    for (const char* v : {"off", "wiimmfi", "altwfc", "custom", "riftwii"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("server=") + v}, h, error));
     for (const char* v : {"auto", "248", "249", "250", "251", "252"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("cios=") + v}, h, error));
@@ -3604,6 +3689,7 @@ int main() {
     TestSettingsMusic();
     TestGameLanguage();
     TestWfc();
+    TestWfcRiftWii();
     TestCoverArt();
     TestHomeStart();
     TestPlayerActed();

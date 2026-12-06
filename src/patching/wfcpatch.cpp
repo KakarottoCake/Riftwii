@@ -40,12 +40,14 @@ const char* to_string(WfcServer s) {
         case WfcServer::WiiLink: return "wiilink";
         case WfcServer::AltWfc: return "altwfc";
         case WfcServer::Custom: return "custom";
+        case WfcServer::RiftWii: return "riftwii";
         default: return "off";
     }
 }
 
 bool parse_wfc_server(const std::string& s, WfcServer& out) {
-    for (WfcServer v : {WfcServer::Off, WfcServer::Wiimmfi, WfcServer::WiiLink, WfcServer::AltWfc, WfcServer::Custom}) {
+    for (WfcServer v : {WfcServer::Off, WfcServer::Wiimmfi, WfcServer::WiiLink, WfcServer::AltWfc, WfcServer::Custom,
+                        WfcServer::RiftWii}) {
         if (s == to_string(v)) {
             out = v;
             return true;
@@ -59,6 +61,7 @@ std::string wfc_domain(WfcServer s, const std::string& custom) {
         case WfcServer::Wiimmfi: return "wiimmfi.de";
         case WfcServer::AltWfc: return "zwei.moe";
         case WfcServer::Custom: return custom;
+        case WfcServer::RiftWii: return "wfc.riftwii.com";
         default: return "";
     }
 }
@@ -201,6 +204,80 @@ int patch_wiimmfi_generic(std::uint8_t* bytes, std::size_t size) {
     }
     if (gt2 && (master == 0 || p2p == 0)) return 2;
     return 0;
+}
+
+std::uint32_t find_ssl_device_name(const std::uint8_t* bytes, std::size_t size, std::uint32_t base) {
+    // With its terminator, so a longer name that starts the same is not it.
+    static const char kDevice[] = "/dev/net/ssl";
+    for (std::size_t at = 0; at + sizeof(kDevice) <= size; ++at) {
+        if (std::memcmp(bytes + at, kDevice, sizeof(kDevice)) == 0) return base + static_cast<std::uint32_t>(at);
+    }
+    return 0;
+}
+
+void find_ssl_root_ca_calls(const std::uint8_t* bytes, std::size_t size, std::uint32_t base,
+                            std::uint32_t device_name, SslRootCaCalls& found) {
+    constexpr std::uint32_t kBlr = 0x4E800020;
+    constexpr unsigned kLoadImmediate = 14;  // addi; li is addi from r0
+    constexpr unsigned kLoadShifted = 15;    // addis; lis is addis from r0
+    constexpr unsigned kIoctlRootCa = 10;
+    constexpr unsigned kIoctlBuiltinRootCa = 13;
+    if (device_name == 0) return;
+
+    const std::size_t words = size / 4;
+    std::size_t start = 0;
+    while (start < words) {
+        // Alignment padding after a blr is not the next function's start.
+        while (start < words && be32(bytes + start * 4) == 0) ++start;
+        std::size_t end = start;
+        while (end < words && be32(bytes + end * 4) != kBlr) ++end;
+
+        // What a lis left in each register, for the addi that follows it.
+        std::uint32_t high[32] = {};
+        bool has_high[32] = {};
+        bool names_device = false, r5_is_1 = false, r6_is_2 = false;
+        unsigned r4_ioctl = 0;
+        for (std::size_t i = start; i < end; ++i) {
+            const std::uint32_t inst = be32(bytes + i * 4);
+            const unsigned target = load_target(inst);
+            const unsigned source = compare_target(inst);  // rA, in the same bits
+            const std::uint32_t value = immediate(inst);
+            if (opcode(inst) == kLoadShifted && source == 0) {
+                high[target] = value << 16;
+                has_high[target] = true;
+            } else if (opcode(inst) == kLoadImmediate && source == 0) {
+                if (target == 4 && (value == kIoctlRootCa || value == kIoctlBuiltinRootCa)) r4_ioctl = value;
+                if (target == 5 && value == 1) r5_is_1 = true;
+                if (target == 6 && value == 2) r6_is_2 = true;
+            } else if (opcode(inst) == kLoadImmediate && target == 3 && has_high[source]) {
+                // addi sign-extends its immediate, which the lis half allowed for.
+                const std::uint32_t address = high[source] + static_cast<std::uint32_t>(static_cast<std::int16_t>(value));
+                if (address == device_name) names_device = true;
+            }
+        }
+        if (names_device && r5_is_1 && r6_is_2 && r4_ioctl != 0 && end > start + 4) {
+            const std::uint32_t entry = base + static_cast<std::uint32_t>(start * 4);
+            if (r4_ioctl == kIoctlRootCa) {
+                found.set_root_ca = entry;
+                ++found.root_ca_matches;
+            } else {
+                found.set_builtin_root_ca = entry;
+                ++found.builtin_matches;
+            }
+        }
+        start = end + 1;
+    }
+}
+
+void ssl_builtin_root_ca_redirect(std::uint32_t at, std::uint32_t set_root_ca, std::uint32_t ca,
+                                  std::uint32_t ca_length, std::uint32_t out[4]) {
+    // lis's half is rounded up when addi's will be negative.
+    const std::uint32_t ca_high = ((ca + 0x8000) >> 16) & 0xFFFF;
+    const std::uint32_t ca_low = ca & 0xFFFF;
+    out[0] = 0x3C800000 | ca_high;                       // lis  r4, ca@ha
+    out[1] = 0x38840000 | ca_low;                        // addi r4, r4, ca@l
+    out[2] = 0x38A00000 | (ca_length & 0x7FFF);          // li   r5, ca_length
+    out[3] = 0x48000000 | ((set_root_ca - (at + 12)) & 0x03FFFFFC);  // b SSLSetRootCA
 }
 
 }  // namespace riftwii

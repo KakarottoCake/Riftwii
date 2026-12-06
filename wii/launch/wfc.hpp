@@ -15,8 +15,11 @@
 // before it starts. Besides the string patches:
 //   - Wiimmfi on Mario Kart Wii: Wiimmfi's own patch (its code in 0x500
 //     bytes below the MEM1 arena end), from do_new_wiimmfi;
-//   - Wiimmfi, AltWFC or a custom server on Mario Kart Wii: the fix for its
-//     remote code execution hole (patch_error_codes);
+//   - Wiimmfi, AltWFC, a custom server or RiftWii on Mario Kart Wii: the fix
+//     for its remote code execution hole (patch_error_codes);
+//   - RiftWii on Mario Kart Wii: no https->http; the game's built-in root CA
+//     call is pointed at RiftWii's root, 856 bytes below the MEM2 arena end.
+//     Other games on RiftWii are patched as for a custom server;
 //   - WiiLink WFC: WiiLink's hook, done as their launcher does
 //     (vendor-wwfc): their downloader payload below the MEM1 arena end, a
 //     128 KB block below the MEM2 arena end for what it fetches, for the
