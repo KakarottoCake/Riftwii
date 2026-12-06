@@ -235,7 +235,7 @@ DnsReply ask_dns_server(std::uint32_t server_ip, const std::string& host, std::u
             if (cancelled() || elapsed >= static_cast<u64>(wait_ms)) break;
             if (!wait_for(s, POLLIN, wait_ms - static_cast<int>(elapsed))) break;
             std::uint8_t reply[kDnsMaxMessage];
-            sockaddr_in from;
+            sockaddr_in from = {};
             socklen_t from_len = sizeof(from);
             const s32 got = net_recvfrom(s, reply, sizeof(reply), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
             // The port is checked when IOS gives one (0: not filled in).
@@ -293,7 +293,7 @@ enum class PublicLookup {
 bool private_address(std::uint32_t ip) {
     const std::uint32_t a = ip >> 24, b = (ip >> 16) & 0xFF;
     return a == 0 || a == 10 || a == 127 || (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31) ||
-           (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127);
+           (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127) || a >= 224;  // 224+: multicast, reserved
 }
 
 bool public_dns_skipped(std::size_t i) {
@@ -551,6 +551,12 @@ bool NetRetryDue() { return g_had_trouble && !g_up && !in_retry_pause(); }
 bool NetDown() { return g_had_trouble && !g_up; }
 
 bool NetRetryInBackground() { return NetRunInBackground(retry_job, true, false); }
+
+void NetStopMenuRetry() {
+    if (g_job != retry_job || LWP_GetSelf() == g_job_thread) return;
+    NetCancelBackground();
+    NetWaitForBackground();
+}
 
 void NetStop() {
     NetWaitForBackground();

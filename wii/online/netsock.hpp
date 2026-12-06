@@ -42,6 +42,10 @@ bool NetDown();
 // if another job runs). A NetStart from the menu meanwhile stops it and
 // tries itself, so the player never waits for it.
 bool NetRetryInBackground();
+// Stops the menu's own retry, if it runs, and waits for it (a tenth of a
+// second): for a job the player starts (the network test), which would
+// otherwise find the network's thread busy.
+void NetStopMenuRetry();
 
 // One network job on a thread of its own, so the menu keeps answering
 // while the network comes up (seconds). Until it ends, NetStart and
