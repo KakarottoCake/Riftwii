@@ -6,6 +6,7 @@
 #include <ogc/lwp.h>
 #include <poll.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <iostream>
@@ -30,8 +31,16 @@ unsigned launch_log_calls = 0;
 bool cancel_during_init = false;
 lwp_t current_thread = 1;
 void* (*pending_job)(void*) = nullptr;
-// What the last net_sendto sent, for the DNS server to answer.
+// What the last net_sendto sent, and to whom, for the DNS server to answer.
 std::vector<std::uint8_t> last_sent;
+std::uint32_t last_destination = 0;
+std::vector<std::uint32_t> asked;  // every DNS server asked, in order
+// The DNS servers that answer (Reply::Dns); the others stay quiet.
+std::vector<std::uint32_t> answering;
+constexpr std::uint32_t kCloudflare = 0x01010101u;
+constexpr std::uint32_t kCloudflareBackup = 0x01000001u;
+constexpr std::uint32_t kGoogle = 0x08080808u;
+constexpr std::uint32_t kGoogleBackup = 0x08080404u;
 // The settings file the NAND "holds" and the address the DNS answer has.
 std::vector<std::uint8_t> nand_config;
 constexpr std::uint32_t kSavedDnsServer = 0x0A000035u;  // 10.0.0.53
@@ -41,6 +50,22 @@ void expect(bool condition, const char* message) {
     if (condition) return;
     std::cerr << message << '\n';
     ++failures;
+}
+
+bool answers(std::uint32_t server) {
+    return std::find(answering.begin(), answering.end(), server) != answering.end();
+}
+
+// A fresh connection: what the last one learnt (names, DNS servers that
+// did not answer) is forgotten when it closes.
+void fresh_network() {
+    std::string error;
+    init_result = 0;
+    riftwii::wii::NetStart(error, true);
+    riftwii::wii::NetStop();
+    riftwii::wii::NetStart(error, true);
+    asked.clear();
+    sent = received = closed = 0;
 }
 
 void start_network() {
@@ -84,15 +109,24 @@ void test_launch_cleanup() {
         NetStop();
         init_result = result;
         std::string error;
-        expect(NetStart(error, true) == (result == 0), "Unexpected network start result");
         cleanup_calls.clear();
+        expect(NetStart(error, true) == (result == 0), "Unexpected network start result");
+        // A failed start is cleaned straight away, so the next try (after
+        // its pause) starts IOS afresh; a working one at the launch.
+        if (result == 0) {
+            expect(cleanup_calls.empty(), "A working start closed IOS's sockets");
+        } else {
+            expect(cleanup_calls == "handle;service;", "A failed start left IOS's sockets half set up");
+            cleanup_calls.clear();
+        }
         launch_log_calls = 0;
 
         NetStopForLaunch();
-        expect(cleanup_calls == "handle;service;", "Launch did not close the handle and then clean IOS sockets");
+        expect(cleanup_calls == (result == 0 ? "handle;service;" : ""),
+               "Launch did not close the handle and then clean IOS sockets once");
         expect(launch_log_calls == 1, "Launch did not log that the network was closed");
         NetStop();
-        expect(cleanup_calls == "handle;service;", "Repeated stop cleaned IOS sockets twice");
+        expect(cleanup_calls == (result == 0 ? "handle;service;" : ""), "Repeated stop cleaned IOS sockets twice");
 
         // A failed launch may return to the menu and start networking again.
         init_result = 0;
@@ -138,7 +172,8 @@ s32 net_close(s32) {
 s32 net_poll(pollsd* sockets, unsigned, int timeout_ms) {
     // Stop the hostile stream eventually so the old code fails assertions
     // rather than hanging the test runner. A real sender need never stop.
-    if (reply != Reply::Quiet && received < 10000) {
+    const bool silent_dns = reply == Reply::Dns && !answers(last_destination);
+    if (reply != Reply::Quiet && !silent_dns && received < 10000) {
         ++netsock_test_time;
         sockets[0].revents = POLLIN;
         return 1;
@@ -148,10 +183,12 @@ s32 net_poll(pollsd* sockets, unsigned, int timeout_ms) {
     return 0;
 }
 
-s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr*, socklen_t) {
+s32 net_sendto(s32, const void* data, s32 size, int, const sockaddr* to, socklen_t) {
     ++sent;
     const auto* bytes = static_cast<const std::uint8_t*>(data);
     last_sent.assign(bytes, bytes + size);
+    last_destination = ntohl(reinterpret_cast<const sockaddr_in*>(to)->sin_addr.s_addr);
+    if (reply == Reply::Dns || reply == Reply::DnsOtherSender) asked.push_back(last_destination);
     return size;
 }
 
@@ -172,7 +209,7 @@ s32 net_recvfrom(s32, void* data, s32, int, sockaddr* address, socklen_t*) {
                                        static_cast<std::uint8_t>(kAnsweredAddress)};
         answer.insert(answer.end(), record, record + sizeof(record));
         std::memcpy(data, answer.data(), answer.size());
-        from->sin_addr.s_addr = htonl(reply == Reply::Dns ? kSavedDnsServer : 0xC0A80114u);
+        from->sin_addr.s_addr = htonl(reply == Reply::Dns ? last_destination : 0xC0A80114u);
         return static_cast<s32>(answer.size());
     }
     from->sin_addr.s_addr = htonl(0xC0A80114u);
@@ -233,11 +270,14 @@ void test_saved_dns_fallback() {
     std::string error;
 
     reply = Reply::Dns;
+    answering = {kSavedDnsServer};
     nand_config = typed_dns_config();
-    received = sent = closed = 0;
+    fresh_network();
     expect(ResolveServer("example.com", 80, found, error), "A name IOS could not find was not asked of the saved DNS server");
     expect(found.ip == kAnsweredAddress && found.port == 80, "The saved DNS server's answer was lost");
-    expect(sent == 1 && closed == 1, "The DNS question was not one datagram on one closed socket");
+    expect(asked == std::vector<std::uint32_t>({kCloudflare, kCloudflareBackup, kGoogle, kGoogleBackup, kSavedDnsServer}),
+           "The public DNS servers were not asked once each, in order, before the saved one");
+    expect(closed == 5, "A DNS question's socket was left open");
 
     // A dotted address needs no DNS at all.
     sent = 0;
@@ -245,27 +285,149 @@ void test_saved_dns_fallback() {
 
     // An answer from an address that was not asked is ignored.
     reply = Reply::DnsOtherSender;
-    received = sent = 0;
+    fresh_network();
     error.clear();
-    expect(!ResolveServer("example.com", 80, found, error), "An answer from another sender was accepted");
-    expect(error == "cannot find the address of example.com", "The failure did not name the host");
-    expect(sent == 2, "An unanswered DNS question was not asked twice");
+    expect(!ResolveServer("example.org", 80, found, error), "An answer from another sender was accepted");
+    expect(error == "cannot find the address of example.org", "The failure did not name the host");
+    expect(sent == 4 + 2, "The public servers were not asked once and the saved one twice");
 
     // No settings file, or no servers typed in: IOS's failure stands, and
     // nothing is sent.
     reply = Reply::Dns;
-    sent = 0;
+    answering = {kSavedDnsServer};
+    fresh_network();
     nand_config.clear();
-    expect(!ResolveServer("example.com", 80, found, error), "A name was found without any saved DNS server");
+    expect(!ResolveServer("example.net", 80, found, error), "A name was found without any saved DNS server");
     nand_config = typed_dns_config();
     nand_config[riftwii::kNetConfigHeaderSize] |= riftwii::kNetFlagDnsFromDhcp;
-    expect(!ResolveServer("example.com", 80, found, error), "A DNS-from-router connection asked a saved server");
-    expect(sent == 0, "DNS questions went out with no saved server to ask");
+    expect(!ResolveServer("example.net", 80, found, error), "A DNS-from-router connection asked a saved server");
+    expect(std::find(asked.begin(), asked.end(), kSavedDnsServer) == asked.end(),
+           "DNS questions went to a saved server with none to ask");
+    reply = Reply::Quiet;
+    nand_config.clear();
+}
+
+// Cloudflare first; a name found is kept, not asked again.
+void test_public_dns_first() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare, kGoogle};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("www.gametdb.com", 443, found, error), "Cloudflare's answer was not taken");
+    expect(found.ip == kAnsweredAddress && found.port == 443, "The public answer was lost");
+    expect(asked == std::vector<std::uint32_t>({kCloudflare}), "Another server was asked before Cloudflare");
+    expect(ResolveServer("www.gametdb.com", 80, found, error) && found.port == 80, "A kept name was not found");
+    expect(asked.size() == 1, "A name found a moment ago was asked again");
+    // Kept ten minutes, then asked again.
+    netsock_test_time += 10 * 60 * 1000;
+    expect(ResolveServer("www.gametdb.com", 80, found, error), "An old name was not found again");
+    expect(asked.size() == 2, "A name kept past ten minutes was not asked again");
+    reply = Reply::Quiet;
+}
+
+// Cloudflare silent: Google answers, and Cloudflare's servers are left out
+// for five minutes, then asked again.
+void test_public_dns_fallback() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kGoogle};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("a.example", 80, found, error), "Google's answer was not taken after Cloudflare's silence");
+    expect(asked == std::vector<std::uint32_t>({kCloudflare, kCloudflareBackup, kGoogle}),
+           "The servers were not asked Cloudflare first, then its backup, then Google");
+    asked.clear();
+    expect(ResolveServer("b.example", 80, found, error), "A second name was not found");
+    expect(asked == std::vector<std::uint32_t>({kGoogle}), "Silent servers were asked again within five minutes");
+    asked.clear();
+    answering = {kCloudflare, kGoogle};
+    netsock_test_time += 5 * 60 * 1000;
+    expect(ResolveServer("c.example", 80, found, error), "A third name was not found");
+    expect(asked == std::vector<std::uint32_t>({kCloudflare}), "Cloudflare was not asked again after five minutes");
+    reply = Reply::Quiet;
+}
+
+// No Wi-Fi: each failed start is tried again after a pause that grows, and
+// downloads in between are told at once.
+void test_start_retries_with_pause() {
+    using namespace riftwii::wii;
+    NetStop();
+    std::string error;
+    init_result = -EIO;
+    expect(!NetStart(error), "A start with no network worked");
+    expect(NetFailed(), "A failed start was not reported");
+    init_calls = 0;
+    expect(!NetStart(error) && init_calls == 0, "A start during the pause tried the network");
+    netsock_test_time += 5000;
+    expect(!NetFailed(), "The first pause lasted more than 5 s");
+    expect(!NetStart(error) && init_calls == 1, "A start after the pause did not try again");
+    netsock_test_time += 5000;
+    expect(NetFailed(), "The second pause was not longer than the first");
+    netsock_test_time += 5000;
+    expect(!NetFailed(), "The second pause lasted more than 10 s");
+
+    // The Wi-Fi back: the start works and counts as a recovery.
+    const unsigned before = NetRecoveries();
+    init_result = 0;
+    expect(NetStart(error), "The network did not start once it was back");
+    expect(NetRecoveries() == before + 1, "A start after failures was not counted as a recovery");
+    expect(NetStart(error) && NetRecoveries() == before + 1, "A start of a running network counted as a recovery");
+    NetStop();
+    expect(NetStart(error) && NetRecoveries() == before + 1, "A start after a plain stop counted as a recovery");
+    NetStop();
+}
+
+// The Wi-Fi lost while up: the public servers answered before and none does
+// now, so IOS's sockets are closed and the network reconnects after a pause.
+void test_lost_connection_reconnects() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    const unsigned before = NetRecoveries();
+
+    answering.clear();
+    cleanup_calls.clear();
+    expect(!ResolveServer("after.example", 80, found, error), "A name was found with no server answering");
+    expect(cleanup_calls == "handle;service;", "A lost connection did not close IOS's sockets");
+    expect(NetFailed(), "A lost connection did not hold downloads back");
+    init_calls = 0;
+    expect(!NetStart(error) && init_calls == 0, "The network restarted before the pause");
+    netsock_test_time += 5000;
+    expect(!NetFailed(), "The pause after a lost connection lasted more than 5 s");
+    answering = {kCloudflare};
+    expect(NetStart(error) && init_calls == 1, "The network did not start again after the pause");
+    expect(NetRecoveries() == before + 1, "Reconnecting was not counted as a recovery");
+    // The names learnt on the lost connection are gone: asked afresh.
+    asked.clear();
+    expect(ResolveServer("before.example", 80, found, error) && asked.size() == 1,
+           "A name from the lost connection was not asked again");
+
+    // A network that never let the public servers answer is not judged by
+    // them: a failed lookup there leaves the network up.
+    answering.clear();
+    fresh_network();
+    cleanup_calls.clear();
+    expect(!ResolveServer("x.example", 80, found, error), "A name was found with no server answering");
+    expect(cleanup_calls.empty() && !NetFailed(), "A network blocking public DNS was taken for a lost one");
+    NetStop();
     reply = Reply::Quiet;
 }
 
 int main() {
+    // A real clock never reads 0, which the code takes for "never".
+    netsock_test_time = 1000;
     test_saved_dns_fallback();
+    test_public_dns_first();
+    test_public_dns_fallback();
+    test_start_retries_with_pause();
+    test_lost_connection_reconnects();
     test_cancelled_retry();
     test_launch_cleanup();
     test_receive_timeout();

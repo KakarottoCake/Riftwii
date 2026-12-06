@@ -20,8 +20,15 @@ void NetStop();
 // After all launch-time network work, while the log and card are open.
 // Cancels cancellable jobs, waits for the rest and closes IOS's sockets.
 void NetStopForLaunch();
-// The last NetStart failed (and the next would wait as long again).
+// The network failed to start, or its connection was lost, a moment ago:
+// true only during the pause before it is tried again (5 s at first,
+// growing to a minute while it keeps failing), so downloads that check it
+// start again by themselves once the Wi-Fi is back.
 bool NetFailed();
+// How many times the network came back after failing or being lost: the
+// menu compares it with the count it last saw to ask again for what could
+// not be downloaded meanwhile.
+unsigned NetRecoveries();
 
 // One network job on a thread of its own, so the menu keeps answering
 // while the network comes up (seconds). Until it ends, NetStart and
@@ -49,6 +56,9 @@ struct NetServer {
 bool ParseServerFolder(const std::string& name, NetServer& out);
 
 // An address as written in <network address>: dotted IPv4 or a host name.
+// Names are asked of Cloudflare's DNS (1.1.1.1, then 1.0.0.1), then
+// Google's (8.8.8.8, 8.8.4.4), then the Wii's own settings, and kept for
+// ten minutes.
 bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& out, std::string& error);
 // RiiFS servers on the local network that answer a broadcast ping on
 // `port` within `timeout_ms`.

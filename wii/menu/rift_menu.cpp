@@ -2264,6 +2264,8 @@ static std::set<std::string> g_bannerAbsent;   // not on the card when last look
 // The drives' games are all in: GameTDB's database is read for them in the
 // background (wii/online/gameinfo.hpp), for the custom games it lists.
 static bool g_gameInfoReadDue = false;
+// NetRecoveries() when Home last asked again for what failed to download.
+static unsigned g_netRecoveriesSeen = 0;
 // GameCube and custom Wii games whose banner was asked for this session;
 // none asked after a download failed for want of a network.
 static std::set<std::string> g_gcBannersAsked;
@@ -8375,6 +8377,19 @@ static int MenuSource(FrontendState& state)
 					gcBannerArrived = fetched;
 				}
 			}
+		}
+		// The network came back after failing to start or losing its Wi-Fi
+		// (wii/online/netsock.cpp): the covers, boxes and 3D covers that got
+		// no answer meanwhile, and GameTDB's database, are asked for again.
+		if (riftwii::wii::NetRecoveries() != g_netRecoveriesSeen) {
+			g_netRecoveriesSeen = riftwii::wii::NetRecoveries();
+			ResetCoverDownloads();
+			coverQueue.clear();
+			queueCovers();
+			g_gcBannersAsked.clear();
+			g_gcBannersOff = false;
+			g_gameInfoReadDue = true;
+			logf("Covers: the network is back; the pictures that could not be downloaded are asked for again\n");
 		}
 		// GameTDB's database read for the drives' games, on the network's
 		// thread (taken further down once it ends): the games it lists as custom join the Mods
