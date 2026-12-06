@@ -97,17 +97,25 @@ over the network instead of from a drive:
    `/dev/net/ip/top`. Just before the game starts, the loader closes its own
    connection (`close_share_reads`).
 5. In the game, each group of the RVZ the game needs is read in READ
-   requests of at most 64 KiB each (a bigger group takes several, and a
-   server that sends less than asked gets another READ for the rest),
-   sent and received asynchronously from the IPC
+   requests of at most 64 KiB each, or less when an SMB server's
+   MaxReadSize (from its NEGOTIATE reply, carried in the hand-off) is
+   smaller. A bigger group takes several. A server that sends less than
+   asked, but at least one 512-byte sector, gets another READ for the
+   rest; a reply shorter than a sector fails the read and the connection,
+   as no progress was made. They are sent and received asynchronously
+   from the IPC
    interrupt as the card's reads are (`runtime/rtnet.c`,
    `rt_rvz_net_fetch` in `runtime/resident/rt_hook.c`). The group table
    still comes from the SD card.
 
 Things to know:
 
-- The game's connection is opened once. If the server or the network
-  drops it, the game's next read fails, as a pulled-out card would.
+- The game's connection is opened once. If the server closes it, the
+  game's next read fails, as a pulled-out card would. The game's reads
+  have no time limit yet, though: a share that stops answering without
+  closing the connection (a PC going to sleep, Wi-Fi dropping out) leaves
+  the game waiting on its read, so it freezes rather than showing a disc
+  error.
 - A game that starts or resets the Wii's network itself (online play,
   WiiConnect24) may close the connection.
 - The share must be reachable at the speed the game reads: wired or

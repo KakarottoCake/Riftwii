@@ -88,6 +88,7 @@ void fill_rvz_net(rt_rvz_state& st, const RvzResidentOptions& rvz) {
     st.on_net = 1;
     st.net_fd = static_cast<std::uint32_t>(rvz.net_fd);
     st.net_file_bytes = net.size;
+    st.net_max_read = net.max_read;
     rtnet_conn& conn = st.net;
     conn.protocol = net.protocol == netshare::Protocol::Smb2 ? RTNET_SMB2 : RTNET_NFS4;
     conn.socket = net.socket;

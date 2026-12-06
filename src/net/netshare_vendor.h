@@ -29,7 +29,8 @@ int rift_share_read(int fd, void* buffer, unsigned int length);
 int rift_share_write(int fd, const void* buffer, unsigned int length);
 int rift_share_close(int fd);
 
-struct usmb2_context* rift_smb_context(int fd, const char* user, const char* password);
+// `max_read` gets the server's MaxReadSize from its NEGOTIATE reply.
+struct usmb2_context* rift_smb_context(int fd, const char* user, const char* password, uint32_t* max_read);
 int rift_smb_tree(struct usmb2_context* smb, const char* unc);
 // A single page of FileDirectoryInformation, decoded by RiftWii rather
 // than upstream's small, in-place ASCII/UTF-16 directory buffer.

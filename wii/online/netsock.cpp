@@ -106,11 +106,17 @@ s32 poll_for(std::int32_t socket, std::uint32_t events, int timeout_ms, std::uin
     for (;;) {
         const u64 waited = diff_msec(started, gettime());
         if (cancelled()) return 0;
+        // A slice never runs past the timeout: the last one is what is left.
+        int slice = kSlice;
+        if (timeout_ms > 0 && waited < static_cast<u64>(timeout_ms) &&
+            static_cast<u64>(timeout_ms) - waited < static_cast<u64>(kSlice)) {
+            slice = static_cast<int>(static_cast<u64>(timeout_ms) - waited);
+        }
         pollsd p;
         p.socket = socket;
         p.events = events;
         p.revents = 0;
-        polled = net_poll(&p, 1, kSlice);
+        polled = net_poll(&p, 1, slice);
         revents = p.revents;
         if (polled != 0 || timeout_ms <= 0 || waited >= static_cast<u64>(timeout_ms)) return polled;
         usleep(1000);  // in case the poll returned at once
@@ -784,8 +790,13 @@ bool SocketTransport::send(const void* data, std::size_t length) {
 
 bool SocketTransport::send_some(const void* data, std::size_t max, std::size_t& sent) {
     sent = 0;
+    // One timeout for the call: a retry after EAGAIN waits only for what is
+    // left of it.
+    const u64 started = gettime();
     while (socket_ >= 0) {
-        if (!wait_for(socket_, POLLOUT, timeout_ms_)) return false;
+        const u64 waited = diff_msec(started, gettime());
+        if (waited >= static_cast<u64>(timeout_ms_)) return false;
+        if (!wait_for(socket_, POLLOUT, timeout_ms_ - static_cast<int>(waited))) return false;
         const s32 n = net_send(socket_, data, static_cast<s32>(max > 0x8000 ? 0x8000 : max), 0);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;

@@ -797,6 +797,8 @@ struct rt_rvz_state {
                                    * opened (rtnet.h). The group table is still on the card. */
     uint32_t net_fd;
     uint64_t net_file_bytes;      /* the RVZ's size: a read stops at its end */
+    uint32_t net_max_read;        /* the biggest READ the server takes: whole sectors,
+                                   * 512 to RTNET_MAX_READ (SMB's MaxReadSize) */
     /* Runtime state. */
     uint32_t dctx;                /* the decoder, set up at the first compressed group; 0 = not yet */
     uint32_t busy;                /* a read is being served (the cache and the fetch are one) */

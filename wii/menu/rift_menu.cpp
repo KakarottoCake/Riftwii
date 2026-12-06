@@ -18102,6 +18102,9 @@ static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game
 	mainWindow->Remove(&window);
 	g_homeOpeningGame = false;
 	riftwii::wii::ForgetPopupPresses();
+	// Cheats and video settings go with every launch (as the game page's
+	// Play does): a network game's too.
+	if (selected) riftwii::wii::PrepareLaunchExtras(state);
 	return selected;
 }
 
