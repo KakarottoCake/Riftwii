@@ -972,6 +972,17 @@ static void test_dlc() {
         "<patch id=\"p\"><dlc external=\"/dlc\"/></patch></wiidisc>",
         in_choice, err));
     EXPECT_TRUE(err.find("dlc must be inside a patch") != std::string::npos);
+    // And inside an element RiftWii skips whole: still refused, while the
+    // unknown element on its own stays a warning.
+    riftwii::Package in_unknown;
+    err.clear();
+    EXPECT_FALSE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><unknown><dlc external=\"/dlc\"/></unknown></wiidisc>", in_unknown, err));
+    EXPECT_TRUE(err.find("dlc must be inside a patch") != std::string::npos);
+    riftwii::Package unknown_only;
+    err.clear();
+    EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\"><unknown><other/></unknown></wiidisc>",
+                                       unknown_only, err));
 }
 
 int main() {

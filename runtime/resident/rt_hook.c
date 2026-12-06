@@ -3289,9 +3289,19 @@ static int rt_dlc_seek_content(struct rt_context* ctx, struct rt_fs_state* st, c
         int32_t offset = (int32_t)rt_dlc_rd32(where);
         int32_t moved;
         /* The content ends at its TMD's size, not at a longer file's end
-         * (the read stops there too). */
-        if (origin == RTFS_SEEK_END) {
-            offset += (int32_t)file->size;
+         * (the read stops there too): every origin's target is worked out
+         * here, and one outside 0 to that size is refused as IOS refuses
+         * a seek past a NAND file's end. Tell and flush go to the engine
+         * as they are. */
+        if (origin == RTFS_SEEK_SET || origin == RTFS_SEEK_CUR || origin == RTFS_SEEK_END) {
+            int64_t target = (int64_t)offset;
+            if (origin == RTFS_SEEK_CUR) target += (int64_t)file->position;
+            if (origin == RTFS_SEEK_END) target += (int64_t)file->size;
+            if (target < 0 || target > (int64_t)file->size) {
+                *result = RTFAT_EINVAL;
+                return 1;
+            }
+            offset = (int32_t)target;
             origin = RTFS_SEEK_SET;
         }
         moved = rt_dlc_internal(ctx, st, RTFS_CMD_SEEK, file->fd, 0, 0, offset, origin);

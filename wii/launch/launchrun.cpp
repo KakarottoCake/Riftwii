@@ -859,8 +859,10 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
         return false;
     }
     // The same for a pack's <dlc>: its folder is read from the SD card only,
-    // which is only known once the packs are compiled.
-    if (s.d2x_saves && !mod.dlc_dir.empty()) {
+    // which is only known once the packs are compiled. Saves d2x keeps on
+    // the USB drive leave the card to RiftWii, so only saves on the card
+    // stop the launch.
+    if (s.d2x_saves && !s.own_saves_on_usb && !mod.dlc_dir.empty()) {
         error = "a pack on the USB drive has downloadable content, which RiftWii reads from the SD card while the "
                 "game runs, and d2x's NAND emulation keeps the card to itself: pick another Saves choice for the game";
         return false;

@@ -108,7 +108,8 @@ std::int32_t USB_GetDescriptors(std::int32_t fd, usb_devdesc* description) {
     ++descriptor_calls;
     for (unsigned i = 0; i < ven_count; ++i) {
         if (ven_devices[i].device_id != fd) continue;
-        const bool pad = ven_devices[i].vid == 0x24C6 ||
+        // A device given another's ID (an F310 in the mic's port) is a pad.
+        const bool pad = reused_id || ven_devices[i].vid == 0x24C6 ||
                          (ven_devices[i].vid == 0x046D && ven_devices[i].pid == 0xC21D);
         std::memset(description, 0, sizeof(*description));
         description->bNumConfigurations = 1;
@@ -218,17 +219,20 @@ int main(int argc, char** argv) {
         riftwii::wii::HidPadsRememberVen(&unread, 1);
         CHECK(descriptor_calls == descriptors + 2u);
         CHECK(riftwii::wii::HidPadsXboxPlugged() == 0u);
-        // Another device given a remembered device's ID is asked too.
-        if (ven_count != 0) {
-            const rthid_device reused = {devices[0].id, 0x046D0A04u};
+        // Another device given a remembered device's ID is asked too: an
+        // F310 plugged in where device 61 (remembered in the xbox,
+        // logitech and mic runs) was is read, and taken for the pad it is.
+        if (ven_count > 1) {
+            const rthid_device reused = {devices[1].id, 0x046DC21Du};
             reused_id = true;
             riftwii::wii::HidPadsRememberVen(&reused, 1);
             reused_id = false;
             CHECK(descriptor_calls == descriptors + 3u);
+            CHECK(riftwii::wii::HidPadsXboxPlugged() == 0x046DC21Du);
         }
         // The real list again, answered from what was remembered.
         riftwii::wii::HidPadsRememberVen(devices, ven_count);
-        CHECK(descriptor_calls == descriptors + (ven_count != 0 ? 3u : 2u));
+        CHECK(descriptor_calls == descriptors + (ven_count > 1 ? 3u : 2u));
     }
     std::string why;
     CHECK(riftwii::wii::wpad_log_wanted(0, true, why) == plugged);

@@ -2224,10 +2224,13 @@ of it: send that link (on the Discord, or in a GitHub issue) with what
 you did and what the screen showed. Anyone who has the link can read
 the report, and nothing is sent unless you choose Send.
 
-How often the card answered a pack's DLC requests (counts, not a list of
-songs) is in the last launch's card log only when
-the game ended through its own Reset or **Return to RiftWii**, so leave
-the game that way before sending a report.
+The last launch's card log also counts the game's requests for a pack's
+DLC that RiftWii answered (counts, not a list of songs). Those include
+the title's details, which RiftWii answers from memory without opening a
+file, so the count is not the number of songs read. A card error during
+play writes the counts as they were at that moment; only the game's own
+Reset or **Return to RiftWii** writes the final ones, so leave the game
+that way before sending a report.
 
 The report is also saved as `sd:/riftwii/report.txt`. If it could not be
 sent (no internet, or neither site answered), send that file instead.

@@ -5073,6 +5073,15 @@ static void TestDlcEsCard() {
     EXPECT_EQ(es(0x23u, {fd, {0xFF, 0xFF, 0xFF, 0xFC}, {0x00, 0x00, 0x00, 0x02}}, 0), 16u);
     EXPECT_EQ(es(0x0Au, {fd}, 0x400), 4u);
     EXPECT_EQ(st->dlc.short_reads, 0u);
+    // A seek past the record's end is refused from every origin, as IOS
+    // refuses one past a NAND file's end (-101), though the card's file
+    // is longer; the position stays where it was (20).
+    const std::uint32_t refused = static_cast<std::uint32_t>(-101);
+    EXPECT_EQ(es(0x23u, {fd, {0x00, 0x00, 0x00, 0x01}, {0x00, 0x00, 0x00, 0x02}}, 0), refused);
+    EXPECT_EQ(es(0x23u, {fd, {0x00, 0x00, 0x00, 0x15}, {0x00, 0x00, 0x00, 0x00}}, 0), refused);
+    EXPECT_EQ(es(0x23u, {fd, {0x00, 0x00, 0x00, 0x01}, {0x00, 0x00, 0x00, 0x01}}, 0), refused);
+    EXPECT_EQ(es(0x23u, {fd, {0xFF, 0xFF, 0xFF, 0xEB}, {0x00, 0x00, 0x00, 0x01}}, 0), refused);
+    EXPECT_EQ(es(0x23u, {fd, {0xFF, 0xFF, 0xFF, 0xFC}, {0x00, 0x00, 0x00, 0x01}}, 0), 16u);
     st->dlc.files[0].size = 23u;
 
     // 0x0B: close the handle (one in vector, no out one).
@@ -5089,7 +5098,7 @@ static void TestDlcEsCard() {
         args[1] = 0x10u;
         EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
     }
-    EXPECT_EQ(st->dlc.requests, 16u);  // 11, and the five of the longer-file check
+    EXPECT_EQ(st->dlc.requests, 21u);  // 11, the five of the longer-file check and its five seeks
 
     // A game can hold two /dev/es descriptors: the second is
     // remembered too, and what it asks comes from the card.

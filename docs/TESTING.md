@@ -266,13 +266,17 @@ served with a note in `boot.log`.
   Bohemian Rhapsody is there with its chart and plays its audio. This
   item decides it: a song that is listed but won't play needs looking
   into, whatever the counters say. Encrypted data reaching the game is
-  one cause, a read that failed on the card (`boot.log`, the card log's
-  refusals and short reads) another.
+  one cause, a read that failed on the card another: while the game
+  runs that is in the card log (its refusals and short reads), since
+  `boot.log` stops before the game starts and only has what failed at
+  the launch.
 - [ ] **Leave through the game**, not Dolphin's stop button: its own Reset
   or Return to RiftWii, so the card log gets written (a switch-off
   leaves no DLC line).
-- [ ] **Card log**: after returning to RiftWii, read
-  `sd:/riftwii/cardlog.txt`. The menu writes it from
+- [ ] **Card log**: before the run, move or delete
+  `sd:/riftwii/cardlog.txt`, since the menu adds to it and an older DLC
+  line would look like this run's. After returning to RiftWii, read the
+  new `sd:/riftwii/cardlog.txt`; no new entry means this run wrote none. The menu writes it from
   `sd:/riftwii/cardlog.bin` (version 2) when it starts, and clears the
   `.bin` sector then, so copy the `.bin` before that start if you want
   it. The text carries the `DLC: N content request(s) the card answered,

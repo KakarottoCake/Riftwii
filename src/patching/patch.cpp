@@ -525,7 +525,12 @@ bool EnterElement(pugi::xml_node n, Ctx& ctx, int depth, const char* const* allo
     return true;
 }
 void WarnUnknownChild(Ctx& ctx, const std::string& label, pugi::xml_node child) {
-    if (std::string(child.name()) == "dlc") ctx.stray_dlc = true;
+    // An unsupported element's subtree is skipped whole, so a <dlc> inside
+    // it is outside any <patch> too: it is looked for there as well.
+    const auto is_dlc = [](pugi::xml_node n) {
+        return n.type() == pugi::node_element && std::string(n.name()) == "dlc";
+    };
+    if (is_dlc(child) || child.find_node(is_dlc)) ctx.stray_dlc = true;
     Warn(ctx, label + ": ignoring unsupported element '" + child.name() + "'");
 }
 bool ReadBool(pugi::xml_node n, const char* name, const std::string& label, bool& out, Ctx& ctx, std::string& error) {
