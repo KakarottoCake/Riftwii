@@ -117,4 +117,78 @@ enum class MkwRiftWiiPath {
 };
 MkwRiftWiiPath mkw_riftwii_path(unsigned names_changed, bool root_ca_planned);
 
+// A license that has been online on another server keeps the profile id that
+// server gave it, and the game's DWC login code compares it with the one our
+// server's GPCM login (lc 2) brings. On a mismatch Mario Kart Wii stops with
+// error 60000, every time, since the game never tells the server its stored
+// id. On RiftWii's server the mismatch is sent into the game's own
+// registration of a new license instead (CTGP-R's behaviour, nothing copied):
+// login state 3 with a temporary login id made of the console's NAS userid
+// and the license's pseudo login id; the game then asks for its own profile,
+// sets its lastname, logs in again and stores the new profile id. The
+// license's friend code changes once.
+//
+// Three pieces of the DWC library are found by what they do; each must be
+// found exactly once, with the same r13 offset for the login control:
+//   - the check: the login control from r13, its state compared with 2, then
+//     the user data's profile id compared with lc 2's and a bne to the error
+//     block (error -60000), which ends with a b just before the state-3
+//     check (cmpwi r0,3; bne) and the state-3 block that asks for the
+//     profile (a call with lc 2's profile id in r4);
+//   - the NAS userid: the registration's call that returns it in r3:r4 and
+//     hands it to the temporary login id (bl; lwz rX,control(r13); mr r5,r3;
+//     mr r6,r4; addi r3,rX,temp; bl);
+//   - the registration's copy of the user data's pseudo login id into the
+//     temporary one (three words, lwz/stw in the game's order).
+struct DwcReregisterSites {
+    std::uint32_t error_at = 0;         // first word of the error block
+    std::uint32_t error_words = 0;      // its words, the closing b included
+    std::uint32_t state3_at = 0;        // the state-3 block
+    std::int32_t control = 0;           // r13 offset of the login control pointer
+    std::uint32_t state_field = 0;      // the control's login state
+    std::uint32_t user_data_field = 0;  // the control's user data pointer
+    unsigned check_matches = 0;
+    // A check whose error block or state-3 block was not what it should be,
+    // or whose error block can be entered other than by its bne.
+    unsigned unclear_checks = 0;
+
+    std::uint32_t userid_getter = 0;  // returns the NAS userid in r3:r4
+    std::int32_t getter_control = 0;
+    std::uint32_t getter_temp_field = 0;
+    unsigned getter_matches = 0;
+
+    std::int32_t copy_control = 0;
+    std::uint32_t copy_user_data_field = 0;
+    std::uint32_t copy_temp_field = 0;
+    std::uint32_t pseudo_field = 0;  // the pseudo login id in the user data
+    unsigned copy_matches = 0;
+};
+// Adds what is in `bytes` (loaded at `base`) to `found`; once per region.
+void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std::uint32_t base,
+                               DwcReregisterSites& found);
+
+constexpr unsigned kDwcReregisterWords = 12;
+struct DwcReregisterPlan {
+    std::uint32_t at = 0;  // the error block's first word
+    std::uint32_t words[kDwcReregisterWords] = {};
+};
+// Checks the sites and builds what goes over the start of the error block:
+//   bl   userid_getter            r3:r4 = the NAS userid
+//   lwz  r5, control(r13)         the login control
+//   lwz  r6, user_data(r5)        its user data
+//   rlwinm r7, r3, 0, 21, 31      the userid's high 11 bits
+//   ori  r7, r7, 0x800            login id type 1, which the library needs
+//   stw  r7, temp(r5)               in a temporary login id
+//   stw  r4, temp+4(r5)           the userid's low word
+//   lwz  r0, pseudo+8(r6)         the pseudo login id's player id
+//   stw  r0, temp+8(r5)
+//   li   r0, 3
+//   stw  r0, state(r5)            login state 3: registration
+//   b    state3_at                ask for the own profile, as state 3 does
+// which is what the game's own registration puts in the temporary login id
+// (the NAS userid and the license's player id). Nothing new is added to
+// memory: the words go over the error block, which nothing else reaches.
+// Returns nullptr and fills `out`, or a sentence for boot.log saying why not.
+const char* plan_dwc_reregister(const DwcReregisterSites& sites, DwcReregisterPlan& out);
+
 }  // namespace riftwii

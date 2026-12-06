@@ -425,4 +425,251 @@ MkwRiftWiiPath mkw_riftwii_path(unsigned names_changed, bool root_ca_planned) {
     return root_ca_planned ? MkwRiftWiiPath::RootCa : MkwRiftWiiPath::PlainHttp;
 }
 
+namespace {
+
+constexpr unsigned kLoadWord = 32;   // lwz
+constexpr unsigned kStoreWord = 36;  // stw
+constexpr unsigned kSmallDataBase = 13;  // r13, the SDK's small-data pointer
+
+std::int32_t signed_immediate(std::uint32_t inst) { return static_cast<std::int16_t>(inst & 0xFFFF); }
+
+bool is_lwz(std::uint32_t inst, unsigned rd, unsigned ra) {
+    return opcode(inst) == kLoadWord && load_target(inst) == rd && compare_target(inst) == ra;
+}
+bool is_stw(std::uint32_t inst, unsigned rs, unsigned ra) {
+    return opcode(inst) == kStoreWord && load_target(inst) == rs && compare_target(inst) == ra;
+}
+// lwz rD, d(r13): what the SDK loads its globals with.
+bool is_small_data_load(std::uint32_t inst) {
+    return opcode(inst) == kLoadWord && compare_target(inst) == kSmallDataBase;
+}
+// bne on cr0 (with or without the static prediction bit), relative, no link.
+bool is_bne(std::uint32_t inst) {
+    const unsigned bo = (inst >> 21) & 0x1F;
+    const unsigned bi = (inst >> 16) & 0x1F;
+    return opcode(inst) == 16 && (bo & 0x1E) == 4 && bi == 2 && (inst & 3) == 0;
+}
+bool is_plain_b(std::uint32_t inst) { return opcode(inst) == 18 && (inst & 3) == 0; }
+bool is_bl(std::uint32_t inst) { return opcode(inst) == 18 && (inst & 3) == 1; }
+
+std::uint32_t branch_target(std::uint32_t inst, std::uint32_t at) {
+    if (opcode(inst) == 16) return at + static_cast<std::uint32_t>(static_cast<std::int16_t>(inst & 0xFFFC));
+    std::uint32_t offset = inst & 0x03FFFFFC;
+    if (offset & 0x02000000) offset |= 0xFC000000;  // sign-extend the 26-bit offset
+    return at + offset;
+}
+// A relative branch (b, bl, bc in any form) the code could take into a block.
+bool is_relative_branch(std::uint32_t inst) {
+    return (opcode(inst) == 16 || opcode(inst) == 18) && (inst & 2) == 0;
+}
+
+// cmpw cr0, rA, rB
+bool is_cmpw(std::uint32_t inst, unsigned ra, unsigned rb) {
+    return (inst & 0xFFE007FF) == 0x7C000000 && compare_target(inst) == ra && ((inst >> 11) & 0x1F) == rb;
+}
+
+// Checks the blocks around one profile-id check, whose bne at `mismatch_at`
+// goes to the error block at `error_at` and whose state check's bne goes to
+// `state3_check_at`. Fills the error block's length and the state-3 block's
+// start; false when they are not as the DWC library has them.
+bool check_reregister_blocks(const std::uint8_t* bytes, std::size_t words, std::uint32_t base,
+                             std::uint32_t mismatch_at, std::uint32_t error_at, std::uint32_t state3_check_at,
+                             unsigned info_reg, std::int32_t profile_field, DwcReregisterSites& found) {
+    const auto word_at = [&](std::uint32_t address, std::uint32_t& out) {
+        if (address < base || (address - base) / 4 >= words || (address & 3) != 0) return false;
+        out = be32(bytes + (address - base));
+        return true;
+    };
+    // The error block comes after the check and ends with a plain b to the
+    // function's end, right before the state-3 check.
+    if (error_at <= mismatch_at || state3_check_at <= error_at + 4) return false;
+    std::uint32_t inst = 0;
+    if (!word_at(state3_check_at, inst) || inst != 0x2C000003) return false;  // cmpwi r0,3
+    if (!word_at(state3_check_at + 4, inst) || !is_bne(inst)) return false;
+    const std::uint32_t closing_at = state3_check_at - 4;
+    if (!word_at(closing_at, inst) || !is_plain_b(inst) || branch_target(inst, closing_at) <= state3_check_at) {
+        return false;
+    }
+    // It reports -60000 (lis rX,-1 then addi rX,rX,0x15A0), and it calls
+    // something, so the function has saved its link register already.
+    bool reports_60000 = false, calls = false;
+    for (std::uint32_t at = error_at; at < closing_at; at += 4) {
+        word_at(at, inst);
+        if (is_bl(inst)) calls = true;
+        if (opcode(inst) == 15 && compare_target(inst) == 0 && immediate(inst) == 0xFFFF) {
+            const unsigned reg = load_target(inst);
+            for (std::uint32_t next = at + 4; next < closing_at && next <= at + 12; next += 4) {
+                std::uint32_t low = 0;
+                word_at(next, low);
+                if (opcode(low) == 14 && load_target(low) == reg && compare_target(low) == reg &&
+                    immediate(low) == 0x15A0) {
+                    reports_60000 = true;
+                }
+            }
+        }
+    }
+    if (!reports_60000 || !calls) return false;
+    // The state-3 block puts lc 2's profile id in r4 and makes a call.
+    const std::uint32_t state3_at = state3_check_at + 8;
+    bool profile_in_r4 = false, state3_calls = false;
+    for (std::uint32_t at = state3_at; at < state3_at + 12 * 4; at += 4) {
+        if (!word_at(at, inst)) return false;
+        if (opcode(inst) == kLoadWord && load_target(inst) == 4 && compare_target(inst) == info_reg &&
+            signed_immediate(inst) == profile_field) {
+            profile_in_r4 = true;
+        }
+        if (is_bl(inst) && profile_in_r4) {
+            state3_calls = true;
+            break;
+        }
+    }
+    if (!state3_calls) return false;
+    // Nothing but the check's bne may enter the error block: the new words
+    // go over its start, and code jumping into its middle would run them
+    // half way.
+    for (std::size_t i = 0; i < words; ++i) {
+        const std::uint32_t at = base + static_cast<std::uint32_t>(i * 4);
+        if (at >= error_at && at <= closing_at) continue;  // its own branches
+        const std::uint32_t w = be32(bytes + i * 4);
+        if (!is_relative_branch(w) || at == mismatch_at) continue;
+        const std::uint32_t target = branch_target(w, at);
+        if (target >= error_at && target <= closing_at) return false;
+    }
+    found.error_at = error_at;
+    found.error_words = (state3_check_at - error_at) / 4;
+    found.state3_at = state3_at;
+    return true;
+}
+
+}  // namespace
+
+void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std::uint32_t base,
+                               DwcReregisterSites& found) {
+    const std::size_t words = size / 4;
+    const auto word = [&](std::size_t i) { return be32(bytes + i * 4); };
+    for (std::size_t i = 0; i + 9 <= words; ++i) {
+        const std::uint32_t w0 = word(i);
+        if (!is_small_data_load(w0)) continue;
+        const unsigned control_reg = load_target(w0);
+        const std::int32_t control = signed_immediate(w0);
+
+        // The registration's copy of the pseudo login id into the temporary one.
+        {
+            const std::uint32_t c1 = word(i + 1);
+            const unsigned user_reg = load_target(c1);
+            if (opcode(c1) == kLoadWord && compare_target(c1) == control_reg && user_reg != control_reg) {
+                const std::uint32_t c2 = word(i + 2), c3 = word(i + 3), c4 = word(i + 4);
+                const std::uint32_t c5 = word(i + 5), c6 = word(i + 6), c7 = word(i + 7);
+                const unsigned first = load_target(c2), second = load_target(c3), third = load_target(c6);
+                const std::int32_t pseudo = signed_immediate(c2);
+                const std::int32_t temp = signed_immediate(c4);
+                const auto spare = [&](unsigned r) { return r != control_reg && r != user_reg; };
+                if (is_lwz(c2, first, user_reg) && is_lwz(c3, second, user_reg) && is_lwz(c6, third, user_reg) &&
+                    spare(first) && spare(second) && first != second && spare(third) &&
+                    signed_immediate(c3) == pseudo + 4 && signed_immediate(c6) == pseudo + 8 &&
+                    is_stw(c4, first, control_reg) && is_stw(c5, second, control_reg) &&
+                    is_stw(c7, third, control_reg) && signed_immediate(c5) == temp + 4 &&
+                    signed_immediate(c7) == temp + 8 && pseudo >= 0 && temp >= 0) {
+                    ++found.copy_matches;
+                    found.copy_control = control;
+                    found.copy_user_data_field = static_cast<std::uint32_t>(signed_immediate(c1));
+                    found.copy_temp_field = static_cast<std::uint32_t>(temp);
+                    found.pseudo_field = static_cast<std::uint32_t>(pseudo);
+                }
+            }
+        }
+
+        // The registration's NAS userid: bl getter just before this load,
+        // then mr r5,r3; mr r6,r4; addi r3,rX,temp; bl.
+        if (i >= 1) {
+            const std::uint32_t g0 = word(i - 1);
+            const std::uint32_t g4 = word(i + 3);
+            if (is_bl(g0) && word(i + 1) == 0x7C651B78 && word(i + 2) == 0x7C862378 && opcode(g4) == 14 &&
+                load_target(g4) == 3 && compare_target(g4) == control_reg && signed_immediate(g4) >= 0 &&
+                is_bl(word(i + 4))) {
+                const std::uint32_t at = base + static_cast<std::uint32_t>((i - 1) * 4);
+                ++found.getter_matches;
+                found.userid_getter = branch_target(g0, at);
+                found.getter_control = control;
+                found.getter_temp_field = static_cast<std::uint32_t>(signed_immediate(g4));
+            }
+        }
+
+        // The check: lwz r0,state(rC); cmpwi r0,2; bne; lwz rA,user(rC);
+        // lwz rB,profile(rI); lwz rA,id(rA); cmpw rA,rB; bne.
+        const std::uint32_t w1 = word(i + 1), w3 = word(i + 3), w4 = word(i + 4), w5 = word(i + 5);
+        const std::uint32_t w6 = word(i + 6), w7 = word(i + 7), w8 = word(i + 8);
+        if (!is_lwz(w1, 0, control_reg) || word(i + 2) != 0x2C000002 || !is_bne(w3)) continue;
+        const unsigned user_reg = load_target(w4);
+        const unsigned info_reg = compare_target(w5);
+        const unsigned lc_reg = load_target(w5);
+        if (!is_lwz(w4, user_reg, control_reg) || opcode(w5) != kLoadWord || lc_reg == user_reg ||
+            info_reg == control_reg || !is_lwz(w6, user_reg, user_reg) ||
+            !(is_cmpw(w7, user_reg, lc_reg) || is_cmpw(w7, lc_reg, user_reg)) || !is_bne(w8)) {
+            continue;
+        }
+        const std::uint32_t state_bne_at = base + static_cast<std::uint32_t>((i + 3) * 4);
+        const std::uint32_t mismatch_at = base + static_cast<std::uint32_t>((i + 8) * 4);
+        DwcReregisterSites blocks;
+        if (check_reregister_blocks(bytes, words, base, mismatch_at, branch_target(w8, mismatch_at),
+                                    branch_target(w3, state_bne_at), info_reg, signed_immediate(w5), blocks)) {
+            ++found.check_matches;
+            found.error_at = blocks.error_at;
+            found.error_words = blocks.error_words;
+            found.state3_at = blocks.state3_at;
+            found.control = control;
+            found.state_field = static_cast<std::uint32_t>(signed_immediate(w1));
+            found.user_data_field = static_cast<std::uint32_t>(signed_immediate(w4));
+        } else {
+            ++found.unclear_checks;
+        }
+    }
+}
+
+const char* plan_dwc_reregister(const DwcReregisterSites& sites, DwcReregisterPlan& out) {
+    if (sites.unclear_checks != 0)
+        return "a profile id check was found whose error or registration code is not the DWC library's";
+    if (sites.check_matches != 1) return "the DWC login's profile id check was not found exactly once";
+    if (sites.getter_matches != 1) return "the DWC registration's NAS userid call was not found exactly once";
+    if (sites.copy_matches != 1) return "the DWC registration's copy of the pseudo login id was not found exactly once";
+    if (sites.getter_control != sites.control || sites.copy_control != sites.control)
+        return "the DWC login code's three places do not use the same login control";
+    if (sites.copy_temp_field != sites.getter_temp_field || sites.copy_user_data_field != sites.user_data_field)
+        return "the DWC login code's three places do not agree on the login control's fields";
+    if (sites.error_words < kDwcReregisterWords) return "the DWC login's error block is too short for the patch";
+    const std::uint32_t temp = sites.copy_temp_field;
+    const std::uint32_t pseudo = sites.pseudo_field;
+    if (temp + 8 > 0x7FFF || pseudo + 8 > 0x7FFF || sites.state_field > 0x7FFF || sites.user_data_field > 0x7FFF)
+        return "a DWC login control field is out of reach of a load";
+    const std::uint32_t at = sites.error_at;
+    const std::uint32_t branch_at = at + (kDwcReregisterWords - 1) * 4;
+    const auto in_reach = [](std::uint32_t from, std::uint32_t to) {
+        const std::int64_t distance = static_cast<std::int64_t>(to) - static_cast<std::int64_t>(from);
+        return distance >= -0x2000000 && distance <= 0x1FFFFFC;
+    };
+    if (!in_reach(at, sites.userid_getter) || !in_reach(branch_at, sites.state3_at))
+        return "the DWC login's calls are out of a branch's reach";
+
+    // A login id's first word holds its type in bits 11-12 above the
+    // userid's high 11 bits; the DWC library takes a temporary login id as
+    // usable only when the type is 1 (its own check of the control's
+    // temporary id), so that is written whatever the pseudo id holds.
+    constexpr std::uint32_t kLoginIdTemporary = 1u << 11;
+    const std::uint32_t control = static_cast<std::uint32_t>(sites.control) & 0xFFFF;
+    out.at = at;
+    out.words[0] = 0x48000001 | ((sites.userid_getter - at) & 0x03FFFFFC);  // bl   userid_getter
+    out.words[1] = 0x80AD0000 | control;                                     // lwz  r5, control(r13)
+    out.words[2] = 0x80C50000 | sites.user_data_field;                       // lwz  r6, user_data(r5)
+    out.words[3] = 0x5467057E;                                               // rlwinm r7, r3, 0, 21, 31
+    out.words[4] = 0x60E70000 | kLoginIdTemporary;                           // ori  r7, r7, type 1
+    out.words[5] = 0x90E50000 | temp;                                        // stw  r7, temp(r5)
+    out.words[6] = 0x90850000 | (temp + 4);                                  // stw  r4, temp+4(r5)
+    out.words[7] = 0x80060000 | (pseudo + 8);                                // lwz  r0, pseudo+8(r6)
+    out.words[8] = 0x90050000 | (temp + 8);                                  // stw  r0, temp+8(r5)
+    out.words[9] = 0x38000003;                                               // li   r0, 3
+    out.words[10] = 0x90050000 | sites.state_field;                          // stw  r0, state(r5)
+    out.words[11] = 0x48000000 | ((sites.state3_at - branch_at) & 0x03FFFFFC);  // b state3
+    return nullptr;
+}
+
 }  // namespace riftwii

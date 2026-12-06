@@ -327,6 +327,34 @@ void ApplyMkwRiftWiiRootCa(const SslRootCaPlan& plan) {
          static_cast<unsigned>(length), static_cast<unsigned>(plan.ca));
 }
 
+// A license that was online on another server (Wiimmfi, Nintendo's) keeps
+// that server's profile id, and on ours the game would stop with error
+// 60000 at every sign-in. This sends that case into the game's own
+// registration, as CTGP-R does (its behaviour, nothing copied), so the
+// license gets a profile here and its friend code changes once. The few
+// words go over the error's own code in the game (MEM1, in place); nothing
+// is allocated.
+void ApplyMkwReregister(const std::vector<MemoryRegion>& loaded) {
+    DwcReregisterSites sites;
+    for (const MemoryRegion& r : loaded) {
+        find_dwc_reregister_sites(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address, sites);
+    }
+    DwcReregisterPlan plan;
+    const char* why_not = plan_dwc_reregister(sites, plan);
+    if (why_not != nullptr) {
+        logf("WFC: a license that was online on another server will get error 60000 on RiftWii's server, "
+             "because %s (profile id checks %u, unclear %u, NAS userid calls %u, pseudo id copies %u)\n",
+             why_not, sites.check_matches, sites.unclear_checks, sites.getter_matches, sites.copy_matches);
+        return;
+    }
+    for (u32 i = 0; i < kDwcReregisterWords; ++i) Write32(plan.at + i * 4, plan.words[i]);
+    Flush(plan.at, kDwcReregisterWords * 4);
+    logf("WFC: a license that was online on another server registers again here instead of stopping with "
+         "error 60000 (the profile id check's error code at %08X now goes to the registration at %08X); "
+         "its friend code changes once\n",
+         static_cast<unsigned>(plan.at), static_cast<unsigned>(sites.state3_at));
+}
+
 }  // namespace
 
 void ApplyWfc(const std::vector<MemoryRegion>& loaded, WfcServer server, const std::string& domain,
@@ -385,6 +413,9 @@ void ApplyWfc(const std::vector<MemoryRegion>& loaded, WfcServer server, const s
                      "for a server), so RiftWii's root CA is not put in and the game is left as it is\n");
                 break;
         }
+        // Only when the game is pointed at our server: our server is the
+        // one that gives an old license a new profile.
+        if (domains != 0) ApplyMkwReregister(loaded);
         MkwRceFix(region);
         return;
     }

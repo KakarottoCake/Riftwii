@@ -2036,6 +2036,213 @@ void TestWfcRiftWii() {
     EXPECT_EQ(wfc_domain(WfcServer::Custom, "wfc.example"), "wfc.example");
 }
 
+// A license that was online on another server: the DWC login's profile id
+// check, the registration's NAS userid call and its copy of the pseudo login
+// id, as synthetic code shaped like the library's (other registers, offsets
+// and addresses than any game's), and what goes over the error block.
+namespace {
+struct DwcCodeShape {
+    unsigned error_nops = 9;          // filler in the error block (12+ words in all with 9)
+    bool reports_60000 = true;
+    bool state3_asks_profile = true;  // the state-3 block puts lc 2's profile id in r4
+    bool branch_into_error = false;   // other code jumps into the error block's middle
+    bool getter = true;
+    std::int16_t getter_control = -0x5000;
+    bool copy = true;
+    std::uint16_t copy_temp = 80;
+};
+struct DwcCode {
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t error_at = 0, state3_at = 0, getter_at = 0;
+};
+DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
+    std::vector<std::uint32_t> w;
+    const auto here = [&] { return base + static_cast<std::uint32_t>(w.size() * 4); };
+    const auto branch = [](std::uint32_t op, std::uint32_t from, std::uint32_t to) {
+        return op | ((to - from) & (op >> 26 == 16 ? 0xFFFCu : 0x03FFFFFCu));
+    };
+    DwcCode code;
+    // The check, in a function with a frame. Labels are patched once known.
+    w.push_back(0x9421FFC0);  // stwu r1,-64(r1)
+    w.push_back(0x7C0802A6);  // mflr r0
+    w.push_back(0x806DB000);  // lwz  r3,-0x5000(r13)
+    w.push_back(0x80030008);  // lwz  r0,8(r3): state
+    w.push_back(0x2C000002);  // cmpwi r0,2
+    const std::size_t state_bne = w.size();
+    w.push_back(0);           // bne  state3 check
+    w.push_back(0x80630020);  // lwz  r3,32(r3): user data
+    w.push_back(0x801E0004);  // lwz  r0,4(r30): lc 2's profile id
+    w.push_back(0x8063001C);  // lwz  r3,28(r3): the stored one
+    w.push_back(0x7C030000);  // cmpw r3,r0
+    const std::size_t mismatch_bne = w.size();
+    w.push_back(0);           // bne  error
+    const std::size_t match_path = w.size();
+    w.push_back(0x38600000);  // li   r3,0
+    const std::size_t match_b = w.size();
+    w.push_back(0);           // b    end
+    code.error_at = here();
+    w.push_back(0x38600020);                          // li   r3,32
+    w.push_back(branch(0x48000001, here(), base));    // bl   (a report)
+    w.push_back(0x3C80FFFF);                          // lis  r4,-1
+    w.push_back(0x38600006);                          // li   r3,6
+    w.push_back(shape.reports_60000 ? 0x388415A0 : 0x388415A4);  // addi r4,r4,0x15A0: -60000
+    for (unsigned i = 0; i < shape.error_nops; ++i) w.push_back(0x60000000);
+    const std::size_t error_b = w.size();
+    w.push_back(0);           // b    end
+    const std::uint32_t state3_check = here();
+    w.push_back(0x2C000003);  // cmpwi r0,3
+    const std::size_t state3_bne = w.size();
+    w.push_back(0);           // bne  end
+    code.state3_at = here();
+    w.push_back(0x3CE08010);  // lis  r7,0x8010
+    w.push_back(shape.state3_asks_profile ? 0x809E0004 : 0x809E0008);  // lwz r4,4(r30)
+    w.push_back(0x7FA3EB78);  // mr   r3,r29
+    w.push_back(branch(0x48000001, here(), base));  // bl (ask for the profile)
+    const std::uint32_t end = here();
+    w.push_back(0x80010044);  // lwz  r0,68(r1)
+    w.push_back(0x7C0803A6);  // mtlr r0
+    w.push_back(0x38210040);  // addi r1,r1,64
+    w.push_back(0x4E800020);  // blr
+    w[state_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(state_bne * 4), state3_check);
+    w[mismatch_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(mismatch_bne * 4), code.error_at);
+    w[match_b] = branch(0x48000000, base + static_cast<std::uint32_t>(match_b * 4), end);
+    w[error_b] = branch(0x48000000, base + static_cast<std::uint32_t>(error_b * 4), end);
+    w[state3_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(state3_bne * 4), end);
+    if (shape.branch_into_error) {
+        w[match_path] = branch(0x41820000, base + static_cast<std::uint32_t>(match_path * 4), code.error_at + 8);
+    }
+
+    // The NAS userid getter: r3:r4 from a global.
+    code.getter_at = here();
+    w.push_back(0x3C808030);  // lis  r4,0x8030
+    w.push_back(0x80640100);  // lwz  r3,0x100(r4)
+    w.push_back(0x80840104);  // lwz  r4,0x104(r4)
+    w.push_back(0x4E800020);  // blr
+    // The registration: the userid into the temporary login id, and the
+    // copy of the pseudo login id.
+    w.push_back(0x9421FFF0);  // stwu r1,-16(r1)
+    if (shape.getter) {
+        w.push_back(branch(0x48000001, here(), code.getter_at));  // bl getter
+        w.push_back(0x80ED0000 | static_cast<std::uint16_t>(shape.getter_control));  // lwz r7,control(r13)
+        w.push_back(0x7C651B78);  // mr   r5,r3
+        w.push_back(0x7C862378);  // mr   r6,r4
+        w.push_back(0x38670050);  // addi r3,r7,80
+        w.push_back(branch(0x48000001, here(), base));  // bl (set the userid)
+    }
+    if (shape.copy) {
+        w.push_back(0x80ADB000);                         // lwz  r5,-0x5000(r13)
+        w.push_back(0x80850020);                         // lwz  r4,32(r5)
+        w.push_back(0x80640004);                         // lwz  r3,4(r4)
+        w.push_back(0x80040008);                         // lwz  r0,8(r4)
+        w.push_back(0x90650000 | shape.copy_temp);       // stw  r3,temp(r5)
+        w.push_back(0x90050000 | (shape.copy_temp + 4)); // stw  r0,temp+4(r5)
+        w.push_back(0x8004000C);                         // lwz  r0,12(r4)
+        w.push_back(0x90050000 | (shape.copy_temp + 8)); // stw  r0,temp+8(r5)
+    }
+    w.push_back(0x4E800020);  // blr
+    for (std::uint32_t x : w) {
+        for (int shift = 24; shift >= 0; shift -= 8) code.bytes.push_back(static_cast<std::uint8_t>(x >> shift));
+    }
+    return code;
+}
+DwcReregisterSites find_dwc(const DwcCode& code, std::uint32_t base) {
+    DwcReregisterSites sites;
+    find_dwc_reregister_sites(code.bytes.data(), code.bytes.size(), base, sites);
+    return sites;
+}
+}  // namespace
+
+void TestWfcOldLicense() {
+    const std::uint32_t base = 0x80100000;
+    const DwcCode code = dwc_code(DwcCodeShape{}, base);
+    DwcReregisterSites sites = find_dwc(code, base);
+    EXPECT_EQ(sites.check_matches, 1u);
+    EXPECT_EQ(sites.unclear_checks, 0u);
+    EXPECT_EQ(sites.error_at, code.error_at);
+    EXPECT_EQ(sites.error_words, 15u);
+    EXPECT_EQ(sites.state3_at, code.state3_at);
+    EXPECT_EQ(sites.control, -0x5000);
+    EXPECT_EQ(sites.state_field, 8u);
+    EXPECT_EQ(sites.user_data_field, 32u);
+    EXPECT_EQ(sites.getter_matches, 1u);
+    EXPECT_EQ(sites.userid_getter, code.getter_at);
+    EXPECT_EQ(sites.getter_temp_field, 80u);
+    EXPECT_EQ(sites.copy_matches, 1u);
+    EXPECT_EQ(sites.copy_temp_field, 80u);
+    EXPECT_EQ(sites.pseudo_field, 4u);
+
+    DwcReregisterPlan plan;
+    EXPECT_TRUE(plan_dwc_reregister(sites, plan) == nullptr);
+    EXPECT_EQ(plan.at, code.error_at);
+    // bl getter, from the block's first word (backwards here).
+    EXPECT_EQ(plan.words[0], 0x48000001u | ((code.getter_at - code.error_at) & 0x03FFFFFCu));
+    EXPECT_EQ(plan.words[1], 0x80ADB000u);  // lwz  r5,-0x5000(r13)
+    EXPECT_EQ(plan.words[2], 0x80C50020u);  // lwz  r6,32(r5)
+    EXPECT_EQ(plan.words[3], 0x5467057Eu);  // rlwinm r7,r3,0,21,31
+    EXPECT_EQ(plan.words[4], 0x60E70800u);  // ori  r7,r7,0x800
+    EXPECT_EQ(plan.words[5], 0x90E50050u);  // stw  r7,80(r5)
+    EXPECT_EQ(plan.words[6], 0x90850054u);  // stw  r4,84(r5)
+    EXPECT_EQ(plan.words[7], 0x8006000Cu);  // lwz  r0,12(r6): the pseudo id's player id
+    EXPECT_EQ(plan.words[8], 0x90050058u);  // stw  r0,88(r5)
+    EXPECT_EQ(plan.words[9], 0x38000003u);  // li   r0,3
+    EXPECT_EQ(plan.words[10], 0x90050008u); // stw  r0,8(r5): the state
+    const std::uint32_t last = code.error_at + 44;
+    EXPECT_EQ(plan.words[11], 0x48000000u | ((code.state3_at - last) & 0x03FFFFFCu));  // b state 3
+
+    // Refused, with nothing planned: an error block that does not report
+    // -60000, a state-3 block that does not ask for lc 2's profile, a jump
+    // into the error block from elsewhere.
+    DwcCodeShape no_60000;
+    no_60000.reports_60000 = false;
+    sites = find_dwc(dwc_code(no_60000, base), base);
+    EXPECT_EQ(sites.check_matches, 0u);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    DwcReregisterPlan refused;
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    EXPECT_EQ(refused.at, 0u);
+    DwcCodeShape no_profile;
+    no_profile.state3_asks_profile = false;
+    sites = find_dwc(dwc_code(no_profile, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    DwcCodeShape entered;
+    entered.branch_into_error = true;
+    sites = find_dwc(dwc_code(entered, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // Too short an error block for the twelve words.
+    DwcCodeShape short_block;
+    short_block.error_nops = 5;
+    sites = find_dwc(dwc_code(short_block, base), base);
+    EXPECT_EQ(sites.check_matches, 1u);
+    EXPECT_EQ(sites.error_words, 11u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A missing getter or copy, or one that uses another control or field.
+    DwcCodeShape no_getter;
+    no_getter.getter = false;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(no_getter, base), base), refused) != nullptr);
+    DwcCodeShape no_copy;
+    no_copy.copy = false;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(no_copy, base), base), refused) != nullptr);
+    DwcCodeShape other_control;
+    other_control.getter_control = -0x4FFC;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_control, base), base), refused) != nullptr);
+    DwcCodeShape other_temp;
+    other_temp.copy_temp = 96;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_temp, base), base), refused) != nullptr);
+    // Found twice (the same code in two regions): not exactly once.
+    sites = find_dwc(code, base);
+    find_dwc_reregister_sites(code.bytes.data(), code.bytes.size(), 0x80400000, sites);
+    EXPECT_EQ(sites.check_matches, 2u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // Nothing at all: refused.
+    EXPECT_TRUE(plan_dwc_reregister(DwcReregisterSites{}, refused) != nullptr);
+    // A getter more than 32 MB away can't be called.
+    sites = find_dwc(code, base);
+    sites.userid_getter = code.error_at + 0x2000000;
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+}
+
 // Issue #130: a game with no GameTDB cover (some titles have no entry)
 // stopped every download after it. Only a run of downloads with no answer,
 // or a card that cannot store one, stops them now.
@@ -3872,6 +4079,7 @@ int main() {
     TestGameLanguage();
     TestWfc();
     TestWfcRiftWii();
+    TestWfcOldLicense();
     TestCoverArt();
     TestHomeStart();
     TestPlayerActed();
