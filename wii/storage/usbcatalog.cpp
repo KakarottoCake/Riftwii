@@ -895,8 +895,54 @@ bool open_rvz_reads(const ImageVolume* volume, const std::string& path, std::str
     return true;
 }
 
-// The same for an RVZ on a network share: the loader reads it over its own
-// connection, which starts the network if it is not up.
+// An ISO or WBFS on a network share, read the way an RVZ is
+// (RvzImage::open_disc): the disc through the image's own layout (a WBFS's
+// block table), its partitions' title keys unwrapped by IOS (ES_Decrypt,
+// the common key never leaves it), else with the common key from this
+// Wii's OTP, else from BootMii's sd:/keys.bin. Each way is checked against
+// the game's ID before it is used: Dolphin, for one, answers IOS's way but
+// has no OTP. Nothing is kept beyond the title keys the runtime needs.
+bool open_share_disc(const std::shared_ptr<ShareFileSource>& source, netshare::Format format, std::string& error) {
+    UsbImage image;
+    image.format = format == netshare::Format::Wbfs ? UsbImageFormat::Wbfs : UsbImageFormat::Iso;
+    UsbImagePiece piece;
+    piece.source = source;
+    piece.file.entry.size = source->size();
+    piece.path = source->game().path;
+    image.pieces.push_back(std::move(piece));
+    std::unique_ptr<UsbDiscSource> opened;
+    if (!UsbDiscSource::open(image, opened, error)) return false;
+    const std::shared_ptr<const UsbDiscSource> disc(std::move(opened));
+    const RvzImage::DiscFileMap map = [disc](std::uint64_t disc_offset, std::uint64_t length,
+                                             std::uint64_t& file_offset) {
+        return disc->file_offset(disc_offset, length, file_offset);
+    };
+    const struct {
+        WadKeySource source;
+        const char* name;
+    } ways[] = {{WadKeySource::Ios, "IOS"}, {WadKeySource::Otp, "this Wii's OTP key"},
+                {WadKeySource::BootMiiKeys, "sd:/keys.bin"}};
+    std::string why;
+    for (const auto& way : ways) {
+        const WadKeySource key_source = way.source;
+        const RvzImage::TitleKeyReader title_key = [key_source](const std::vector<std::uint8_t>& ticket,
+                                                                std::uint8_t out[16]) {
+            return ConsoleWadTitleKey(key_source, ticket, out);
+        };
+        std::string attempt;
+        if (RvzImage::open_disc(disc, map, title_key, g_rvz, attempt)) {
+            logf("Network share: the game's title key came from %s\n", way.name);
+            return true;
+        }
+        logf("Network share: the title key from %s did not work (%s)\n", way.name, attempt.c_str());
+        why = attempt;
+    }
+    error = "the game cannot be decrypted on this console: " + why;
+    return false;
+}
+
+// The same for an RVZ, ISO or WBFS on a network share: the loader reads it
+// over its own connection, which starts the network if it is not up.
 bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
     close_rvz_reads();
     auto source = std::make_shared<ShareFileSource>(game);
@@ -906,13 +952,20 @@ bool open_share_rvz_reads(const netshare::Game& game, std::string& error) {
     }
     g_rvz_share = source;
     g_rvz_file = source;
-    if (!RvzImage::open(g_rvz_file, g_rvz, error)) {
+    const bool rvz = game.format == netshare::Format::Rvz;
+    if (!(rvz ? RvzImage::open(g_rvz_file, g_rvz, error) : open_share_disc(source, game.format, error))) {
         error = game.path + ": " + error;
         close_rvz_reads();
         return false;
     }
     di::set_partition_resolver(&rvz_partition);
-    logf("RVZ: %s on %s, %s\n", game.path.c_str(), game.share.label().c_str(), describe_rvz(g_rvz->head()).c_str());
+    if (rvz) {
+        logf("RVZ: %s on %s, %s\n", game.path.c_str(), game.share.label().c_str(),
+             describe_rvz(g_rvz->head()).c_str());
+    } else {
+        logf("RVZ: %s on %s, a Wii %s read as stored and decrypted as it is read\n", game.path.c_str(),
+             game.share.label().c_str(), game.format == netshare::Format::Wbfs ? "WBFS" : "ISO");
+    }
     return true;
 }
 
@@ -2171,17 +2224,17 @@ bool serve_disc_from_rvz(const std::string& sd_path, std::string& error) {
 
 bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error) {
     out = ImageGame{};
-    if (share_game.format != netshare::Format::Rvz) {
-        error = "Only RVZ games can be played from a network share for now.";
-        return false;
-    }
     if (!open_share_rvz_reads(share_game, error)) return false;
     const RvzHead head = g_rvz->head();
     const std::uint64_t file_bytes = g_rvz_file->size();
+    const bool disc = g_rvz->is_disc();
     close_rvz_reads();
     DiscHeader header;
     if (!parse_disc_header(head.disc_header.data(), head.disc_header.size(), header, error)) return false;
-    const RvzVerdict verdict = check_rvz(head, file_bytes);
+    // An ISO or WBFS goes the RVZ's way (its stub and table on the card,
+    // its reads served by the runtime), with nothing to check about
+    // compression: it is read as the disc's own clusters.
+    const RvzVerdict verdict = disc ? RvzVerdict{} : check_rvz(head, file_bytes);
     out.device = ImageDevice::Sd;
     out.path = share_game.share.label() + "/" + share_game.path;
     out.format = UsbImageFormat::Rvz;
@@ -2331,8 +2384,8 @@ bool rvz_resident_options(RvzResidentOptions& out, std::string& error) {
     if (g_rvz_share && !share_stream_for_runtime(out, error)) return false;
     out.enabled = true;
     if (g_rvz_share) {
-        logf("RVZ: %u groups for the game, table %s, the RVZ on the network share\n", out.table.group_count,
-             path.c_str());
+        logf("RVZ: %u %s for the game, table %s, the image on the network share\n", out.table.group_count,
+             out.table.encrypted ? "encrypted clusters" : "groups", path.c_str());
     } else {
         logf("RVZ: %u groups for the game, table %s, the RVZ in %u piece(s) on the %s\n", out.table.group_count,
              path.c_str(), static_cast<unsigned>(out.extents.size()), g_rvz_on_usb ? "USB drive" : "SD card");

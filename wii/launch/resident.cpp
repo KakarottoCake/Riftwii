@@ -297,7 +297,9 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         // Each buffer as large as this RVZ's groups need; no decoder for
         // one that compresses nothing.
         rvz_buffers = rvz_buffer_sizes(rvz_table);
-        rvz_dctx_bytes = rvz_buffers.decoder ? RT_RVZ_DCTX_BYTES : 0;
+        // The decoder's workspace, or for an ISO or WBFS the AES tables
+        // in its place (an image is one or the other).
+        rvz_dctx_bytes = rvz_buffers.decoder ? RT_RVZ_DCTX_BYTES : rvz_buffers.aes ? RTAES_WORKSPACE_BYTES : 0;
         rvz_state_bytes = rt_rvz_state_bytes(options.rvz.extents.size(), options.rvz.table_extents.size());
         rvz_bytes = ((rvz_state_bytes + 31) & ~31u) + rvz_buffers.stored + rvz_buffers.group + rvz_dctx_bytes + 32;
     }
@@ -608,6 +610,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         st->group_buffer = rvz_group_address;
         st->dctx_buffer = rvz_dctx_bytes ? rvz_dctx_address : 0;
         st->dctx_bytes = rvz_dctx_bytes;
+        if (rvz_table.encrypted) std::copy(rvz_table.title_key.begin(), rvz_table.title_key.end(), st->title_key);
         st->table_sector = 0;
         st->extent_count = static_cast<std::uint32_t>(options.rvz.extents.size());
         st->table_extent_count = static_cast<std::uint32_t>(options.rvz.table_extents.size());
@@ -777,13 +780,15 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
              options.savegame.volume.root_cluster, open_at_second ? ", IOS_Open hooked at +4" : "");
     }
     if (rvz) {
-        const std::string where = options.rvz.usb_fd >= 0
-                                      ? "USB drive (d2x fd " + std::to_string(options.rvz.usb_fd) + ")"
-                                      : std::string("card");
-        logf("Resident: RVZ game, %u groups of %u KiB in %u piece(s) on the %s; buffers %u (as stored) + %u "
-             "(decoded) bytes, decoder %u bytes, state at 0x%08x\n",
-             rvz_table.group_count, rvz_table.group_kib, static_cast<unsigned>(options.rvz.extents.size()),
-             where.c_str(), rvz_buffers.stored, rvz_buffers.group, rvz_dctx_bytes, rvz_state_address);
+        const std::string where = options.rvz.on_net        ? std::string("network share")
+                                  : options.rvz.usb_fd >= 0 ? "USB drive (d2x fd " + std::to_string(options.rvz.usb_fd) + ")"
+                                                            : std::string("card");
+        logf("Resident: %s game, %u groups of %u KiB in %u piece(s) on the %s; buffers %u (as stored) + %u "
+             "(%s) bytes, %s %u bytes, state at 0x%08x\n",
+             rvz_table.encrypted ? "ISO/WBFS" : "RVZ", rvz_table.group_count, rvz_table.group_kib,
+             static_cast<unsigned>(options.rvz.extents.size()), where.c_str(), rvz_buffers.stored, rvz_buffers.group,
+             rvz_table.encrypted ? "decrypted" : "decoded", rvz_table.encrypted ? "AES tables" : "decoder",
+             rvz_dctx_bytes, rvz_state_address);
     }
     if (has_fs && !options.savegame.enabled) {
         logf("Resident: card state %u bytes at 0x%08x, SD fd %d (%s)\n", static_cast<unsigned>(fs_state_bytes),

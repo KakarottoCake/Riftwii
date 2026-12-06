@@ -12203,11 +12203,6 @@ T.update({
         "ネットワーク共有のゲームキューブのゲームはまだ遊べません。",
         "Ainda não é possível jogar jogos de GameCube de uma pasta de rede.",
         "Non è ancora possibile avviare giochi GameCube da una cartella di rete."),
-    "Only RVZ games can be played from a network share for now.": (
-        "Por ahora, solo se puede jugar a juegos RVZ desde una carpeta de red.",
-        "ネットワーク共有では現在RVZのゲームだけ遊べます。",
-        "Por enquanto, só é possível jogar jogos RVZ de uma pasta de rede.",
-        "Per ora si possono avviare solo giochi RVZ da una cartella di rete."),
     "The game could not start": ("No se pudo iniciar el juego", "ゲームを起動できませんでした",
                                  "Não foi possível iniciar o jogo", "Impossibile avviare il gioco"),
     "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.": (
@@ -12228,8 +12223,6 @@ KO.update({
         "일부 네트워크 공유를 읽을 수 없습니다. 자세한 내용은 session.log를 확인하세요.",
     "GameCube games cannot be played from a network share yet.":
         "네트워크 공유의 GameCube 게임은 아직 실행할 수 없습니다.",
-    "Only RVZ games can be played from a network share for now.":
-        "현재 네트워크 공유에서는 RVZ 게임만 실행할 수 있습니다.",
     "The game could not start": "게임을 시작할 수 없습니다",
     "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
         "네트워크 공유 게임에는 d2x cIOS가 필요하지만 설치되어 있지 않습니다. wii.hacks.guide의 설치 안내에 따라 d2x cIOS를 설치한 뒤 다시 시도하세요.",
@@ -12243,8 +12236,6 @@ FR.update({
         "Certains dossiers réseau n'ont pas pu être lus. Consultez session.log pour les détails.",
     "GameCube games cannot be played from a network share yet.":
         "Les jeux GameCube ne peuvent pas encore être lancés depuis un dossier réseau.",
-    "Only RVZ games can be played from a network share for now.":
-        "Pour l'instant, seuls les jeux RVZ peuvent être lancés depuis un dossier réseau.",
     "The game could not start": "Le jeu n'a pas pu démarrer",
     "Network games need d2x cIOS, which is not installed. Install d2x cIOS by following the setup guide at wii.hacks.guide, then try again.":
         "Les jeux d'un dossier réseau ont besoin de d2x cIOS, qui n'est pas installé. Installez d2x cIOS en suivant le guide sur wii.hacks.guide, puis réessayez.",

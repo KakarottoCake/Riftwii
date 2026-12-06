@@ -156,6 +156,11 @@ public:
     static bool open(const UsbImage& image, std::unique_ptr<UsbDiscSource>& out, std::string& error);
     std::uint64_t size() const override;
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override;
+    // Where `length` bytes of the disc from `disc_offset` (512-byte
+    // aligned) lie in the image's files taken back to back: false for a
+    // hole (a WBFS block the image never stored) or bytes that do not lie
+    // back to back there.
+    bool file_offset(std::uint64_t disc_offset, std::uint64_t length, std::uint64_t& out) const;
 
 private:
     UsbDiscSource(UsbContainerSource container, std::vector<D2xFragment> map, std::uint64_t bytes)

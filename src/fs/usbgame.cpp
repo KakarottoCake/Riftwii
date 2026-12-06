@@ -912,6 +912,24 @@ bool UsbDiscSource::read(std::uint64_t offset, std::uint8_t* destination, std::s
     return true;
 }
 
+bool UsbDiscSource::file_offset(std::uint64_t disc_offset, std::uint64_t length, std::uint64_t& out) const {
+    if (length == 0 || disc_offset % kUsbSectorBytes != 0 || disc_offset > bytes_ || length > bytes_ - disc_offset) {
+        return false;
+    }
+    const std::uint64_t sector = disc_offset / kUsbSectorBytes;
+    const std::uint64_t sectors = (length + kUsbSectorBytes - 1) / kUsbSectorBytes;
+    // The map is in disc order (one entry for an ISO, one per stored block
+    // for a WBFS), so the piece holding the first sector is found by search.
+    const auto it = std::upper_bound(map_.begin(), map_.end(), sector,
+                                     [](std::uint64_t v, const D2xFragment& f) { return v < f.offset; });
+    if (it == map_.begin()) return false;
+    const D2xFragment& f = *std::prev(it);
+    const std::uint64_t piece_end = std::uint64_t(f.offset) + f.count;
+    if (sector >= piece_end || sectors > piece_end - sector) return false;
+    out = (std::uint64_t(f.sector) + (sector - f.offset)) * kUsbSectorBytes;
+    return true;
+}
+
 bool d2x_usb_capacity_available(std::int32_t sectors, std::uint32_t sector_bytes) {
     if (sectors == -1) {
         // Only the sizes whose sector 0 the caller can check: a hard drive's

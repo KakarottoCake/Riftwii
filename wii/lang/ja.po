@@ -5838,9 +5838,6 @@ msgstr "一部のネットワーク共有を読み込めませんでした。詳
 msgid "GameCube games cannot be played from a network share yet."
 msgstr "ネットワーク共有のゲームキューブのゲームはまだ遊べません。"
 
-msgid "Only RVZ games can be played from a network share for now."
-msgstr "ネットワーク共有では現在RVZのゲームだけ遊べます。"
-
 msgid "The game could not start"
 msgstr "ゲームを起動できませんでした"
 

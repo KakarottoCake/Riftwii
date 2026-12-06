@@ -5838,9 +5838,6 @@ msgstr "No se pudieron leer algunas carpetas de red. Consulta session.log para m
 msgid "GameCube games cannot be played from a network share yet."
 msgstr "Todavía no se puede jugar a juegos de GameCube desde una carpeta de red."
 
-msgid "Only RVZ games can be played from a network share for now."
-msgstr "Por ahora, solo se puede jugar a juegos RVZ desde una carpeta de red."
-
 msgid "The game could not start"
 msgstr "No se pudo iniciar el juego"
 

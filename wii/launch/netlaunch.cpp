@@ -8,11 +8,11 @@
 
 namespace riftwii::wii {
 
+// Every format a share lists: RVZ, and an ISO or WBFS, which the runtime
+// decrypts as it reads (docs/NETSHARES.md). GameCube games are refused by
+// the game page (netshare::Game::gamecube).
 bool NetShareGameLaunchable(const netshare::Game& game, std::string& why) {
-    if (game.format != netshare::Format::Rvz) {
-        why = "Only RVZ games can be played from a network share for now.";
-        return false;
-    }
+    (void)game;
     why.clear();
     return true;
 }
@@ -20,7 +20,8 @@ bool NetShareGameLaunchable(const netshare::Game& game, std::string& why) {
 // The game goes the way of an RVZ on the SD card (its stub and group table
 // are made there), with its image read over the network: by the loader
 // through its own connection, by the runtime in the game through a second
-// one the loader opens and hands over.
+// one the loader opens and hands over. An ISO or WBFS is read the same way,
+// one encrypted cluster at a time.
 bool SelectNetShareGame(FrontendState& state, const netshare::Game& game, std::string& error) {
     if (!NetShareGameLaunchable(game, error)) return false;
     logf("Network share: opening %s on %s\n", game.path.c_str(), game.share.label().c_str());

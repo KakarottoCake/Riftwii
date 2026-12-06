@@ -62,6 +62,7 @@
 
 #include "rtable.h"
 #include "rtfs.h"
+#include "rtaes.h"
 #include "rtnet.h"
 #include "rtrvz.h"
 
@@ -748,20 +749,31 @@ static inline uint32_t rt_fs_state_bytes(uint32_t savegame, uint32_t clone) {
 
 /* RVZ games. Group table entries (8 bytes, big endian, the loader's
  * copy of the RVZ's own table for the game partition's groups in data
- * order): the file offset / 4, then the stored size with two flags. */
+ * order): the file offset / 4, then the stored size with three flags.
+ * An ISO or WBFS game from a network share is read the same way: each of
+ * its groups is one or more of the disc's clusters as they are stored,
+ * encrypted, which the runtime decrypts instead of decoding. */
 #define RT_RVZ_MAGIC 0x5257525Au           /* 'RWRZ' */
 /* Ten seconds at the Wii's 60.75 MHz time base: allow a slow share, but
  * return a disc error when a sleeping PC or lost Wi-Fi stops a READ. */
 #define RT_RVZ_NET_READ_TICKS 607500000u
 #define RT_RVZ_COMPRESSED 0x80000000u      /* stored with Zstandard */
 #define RT_RVZ_PACKED 0x40000000u          /* RVZ packing after the exception lists */
-#define RT_RVZ_SIZE_MASK 0x3FFFFFFFu
+#define RT_RVZ_ENCRYPTED 0x20000000u       /* whole 0x8000-byte clusters as on the disc */
+#define RT_RVZ_SIZE_MASK 0x1FFFFFFFu
 #define RT_RVZ_ENTRIES_PER_SECTOR 64u
 #define RT_RVZ_MAX_EXTENTS 1024u           /* pieces of the RVZ file on the card */
 #define RT_RVZ_TABLE_EXTENTS 32u           /* pieces of the file holding the group table */
 #define RT_RVZ_REQUEST_SECTORS 128u        /* one card request moves at most 64 KiB */
 #define RT_RVZ_USB_REQUEST_SECTORS 64u     /* d2x's USB driver takes at most 32 KiB per read */
 #define RT_RVZ_NO_GROUP 0xFFFFFFFFu
+/* A Wii disc's cluster (https://wiibrew.org/wiki/Wii_disc): 0x400 bytes of
+ * hashes, whose bytes 0x3D0 to 0x3DF (still encrypted) are the IV for
+ * the 0x7C00 bytes of data after them. */
+#define RT_CLUSTER_BYTES 0x8000u
+#define RT_CLUSTER_HASH_BYTES 0x400u
+#define RT_CLUSTER_DATA_BYTES 0x7C00u
+#define RT_CLUSTER_IV_AT 0x3D0u
 
 /* One piece of a file on the card: `count` sectors of the file from
  * `file_sector` lie at `device_sector`. */
@@ -788,8 +800,11 @@ struct rt_rvz_state {
     uint32_t group_bytes;         /* size of group_buffer */
     uint32_t stored_buffer;       /* a compressed group as stored */
     uint32_t group_buffer;        /* a group decoded (or stored uncompressed) */
-    uint32_t dctx_buffer;         /* the Zstandard decoder's workspace */
+    uint32_t dctx_buffer;         /* the Zstandard decoder's workspace; for an ISO or WBFS
+                                   * (RT_RVZ_ENCRYPTED groups) the AES tables (rtaes.h) */
     uint32_t dctx_bytes;
+    uint8_t title_key[16];        /* the game partition's title key, decrypted (ISO or WBFS
+                                   * only); the loader's copy, never logged */
     uint32_t table_sector;        /* the table's first sector inside its file */
     uint32_t extent_count;
     uint32_t table_extent_count;
@@ -804,7 +819,8 @@ struct rt_rvz_state {
     uint32_t net_max_read;        /* the biggest READ the server takes: whole sectors,
                                    * 512 to RTNET_MAX_READ (SMB's MaxReadSize) */
     /* Runtime state. */
-    uint32_t dctx;                /* the decoder, set up at the first compressed group; 0 = not yet */
+    uint32_t dctx;                /* the decoder, set up at the first compressed group (or the
+                                   * AES tables at the first encrypted one); 0 = not yet */
     uint32_t busy;                /* a read is being served (the cache and the fetch are one) */
     uint32_t cached_group;        /* RT_RVZ_NO_GROUP: none */
     uint32_t cached_data;         /* address of its exception lists */
