@@ -756,7 +756,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                     // The common case (an NTFS-only drive) gets its fix on
                     // screen; boot.log keeps the detail for the rest.
                     error = no_fat32
-                        ? tr("CTGP-R's channel can't start Mario Kart Wii from this USB drive, because the drive has no FAT32 partition. On a computer, add a small FAT32 partition (64 MB is enough) to this drive; your games can stay where they are.")
+                        ? tr("CTGP-R's channel needs a FAT32 partition on this USB drive, and RiftWii found none it can use. On a computer, shrink a partition on the drive and add a small FAT32 one (64 MB is enough); your games stay where they are.")
                         : tr("CTGP-R's game image could not be prepared. The reason is in sd:/riftwii/boot.log.");
                     return false;
                 }

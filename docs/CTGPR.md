@@ -71,8 +71,10 @@ RiftWii uses a FAT32 partition of that USB drive, with an exclusive
 temporary mount; the image itself may be on another partition. For SD it
 uses the SD card. The file is closed and found again through a fresh raw
 FAT view, and its sector is read back before it is mapped. If a USB drive
-needs this correction but has no FAT32 partition for the header, the
-launch stops with the reason in boot.log. An already correct table needs
+needs this correction but has no FAT32 partition for the header (an
+NTFS-only drive, say), the launch stops and the screen tells the player
+to add a small FAT32 partition to that drive; boot.log has the detail.
+An already correct table needs
 no writable cache partition. USB DVD drives with 2048-byte sectors are
 rejected before any header read: this overlay requires 512-byte sectors.
 Layout preparation must succeed before CTGP-R's settings are written.
