@@ -38,6 +38,10 @@ bool NetRetryDue();
 // for what would make the player wait on it (a download the menu blocks
 // for), unlike NetFailed, which lets background downloads try again.
 bool NetDown();
+// Starts the menu's own try at the network on the network's thread (false
+// if another job runs). A NetStart from the menu meanwhile stops it and
+// tries itself, so the player never waits for it.
+bool NetRetryInBackground();
 
 // One network job on a thread of its own, so the menu keeps answering
 // while the network comes up (seconds). Until it ends, NetStart and
