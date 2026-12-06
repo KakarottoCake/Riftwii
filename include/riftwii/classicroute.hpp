@@ -37,10 +37,13 @@ struct ClassicRouteChoice {
     const char* why = "";  // for the launch log, where it's Off
 };
 
-// The 2006 KPAD's status size: it knows no Classic Controller. And the
-// largest KPAD status the pad code has room for (rtgcwii's
+// The 2006 KPAD's status size: it knows no Classic Controller. The
+// smallest KPAD status that holds a Classic Controller's last axis (the pad
+// code's PAD_KPAD_END, as its HOME Menu stand-in requires: KakarottoCake on
+// #670). And the largest KPAD status the pad code has room for (rtgcwii's
 // classic_kpad_status).
 constexpr std::uint32_t kClassicKpad2006Bytes = 136;
+constexpr std::uint32_t kClassicKpadMinBytes = 0x84;
 constexpr std::uint32_t kClassicKpadStatusRoom = 240;
 
 // Planned from what the search found. Off where the choice doesn't read

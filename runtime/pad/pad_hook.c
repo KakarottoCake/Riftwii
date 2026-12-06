@@ -88,6 +88,7 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status);
 #endif
 #ifdef RT_PAD_CLASSIC_SOURCE
 void pad_replay_wread(int32_t chan, void* status);
+static int pad_classic_hidden(const struct rt_pad_context* c, const struct rtgcwii* w, uint32_t chan);
 #endif
 /* The stand-in's rumble (#658): WPADControlMotor hooked in every stand-in
  * build but the GameCube controller choice's. */
@@ -974,6 +975,13 @@ static void pad_gcwii_read_pads(struct rt_pad_context* c) {
             interrupts_restore(msr);
             result = pad_replay_probe((int32_t)i, &type);
             msr = interrupts_off();
+#ifdef RT_PAD_CLASSIC_SOURCE
+            /* A Wii Remote whose Classic Controller has since turned up,
+             * hiding it from the game, is no real Wii Remote of the game's
+             * any more: the recheck doesn't keep it one, or it would keep
+             * the number from whoever plays as it (CodeRabbit on #670). */
+            if (result == 0 && pad_classic_hidden(c, w, i)) result = -1; /* WPAD_ERR_NO_CONTROLLER */
+#endif
             rtslot_rechecked(&w->slot, i, result, begun);
             interrupts_restore(msr);
         }
@@ -1498,6 +1506,13 @@ static void pad_classic_sample(const struct rt_pad_context* c, struct rtgcwii* w
         rtslot_classic_gone(&w->classic_wpad, chan);
     }
     if (found <= 0) return;
+    /* WPADProbe may have found the Wii Remote before any read found its
+     * Classic Controller, so the slot holds it as a real Wii Remote; hidden
+     * now, it is none, or it would take the number from whoever already
+     * plays as it in a game that doesn't probe that channel again
+     * (CodeRabbit on #670). */
+    if (((w->slot.real >> chan) & 1u) && pad_classic_hidden(c, w, chan))
+        rtslot_probed(&w->slot, chan, PAD_WPAD_NO_CONTROLLER);
     /* HOME newly pressed: the HOME Menu once the ports are filled
      * (pad_classic_homes), so its stand-in carries the port the Classic
      * Controller plays in after this read, not one a GameCube controller
@@ -1564,7 +1579,12 @@ static void pad_classic_poll(struct rt_pad_context* c, struct rtgcwii* w, uint32
         for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
         /* WPADRead is hooked (the game gets the stand-in's report there, or
          * in the GameCube controller choice no more than its own format's,
-         * pad_classic_wread): the original, through its replay slot. */
+         * pad_classic_wread): the original, through its replay slot. Four
+         * calls with interrupts off are safe: the SDK's WPADRead only copies
+         * the channel's newest report under its own interrupt lock
+         * (OSDisableInterrupts, the copy, OSRestoreInterrupts), with no wait,
+         * sleep or callback, so it nests inside ours and is short (the console
+         * runs agree; KakarottoCake on #670). */
         pad_replay_wread((int32_t)chan, report);
         found = rtsrc_classic_raw((const uint8_t*)report, &sample, &hold);
         pad_classic_sample(c, w, chan, found, &sample, hold, t);
@@ -1716,15 +1736,20 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
     if (!hidden && bytes == 0) return 0;
     for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
     if (hidden) {
+        /* The whole report the game's format has, zeroed past the empty
+         * core, so a Nunchuk's or Classic Controller's format doesn't keep
+         * the last report's extension bytes (KakarottoCake on #670). */
+        const uint32_t room = rtslot_report_bytes(sized_for);
         raw[PAD_RAW_DEV] = PAD_DEV_NONE;
         raw[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
-        bytes = RTGCWII_WPAD_CORE_BYTES;
+        if (bytes < RTGCWII_WPAD_CORE_BYTES) bytes = RTGCWII_WPAD_CORE_BYTES;
+        if (room != 0 && bytes > room) bytes = room;
     } else {
         const uint32_t room = rtslot_report_bytes(sized_for);
         if (room != 0 && bytes > room) bytes = room;
         pad_replay_wread(chan, report);
-        if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
     }
+    if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
     for (k = 0; k < bytes; ++k) status[k] = raw[k];
     return 1;
 }
@@ -1854,9 +1879,13 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
      * last asked for (rtslot_game_read). */
     how = rtslot_game_read(&w->classic_wpad, (uint32_t)chan, empty, present, ((w->classic.playing >> chan) & 1u) != 0,
                            &bytes);
+    /* An empty channel's report is the game's format's whole size, zeroed
+     * past the empty core (KakarottoCake on #670). */
+    if (how == RTSLOT_READ_EMPTY) bytes = rtslot_game_bytes(&w->classic_wpad, (uint32_t)chan);
     interrupts_restore(msr);
     if (how == RTSLOT_READ_EMPTY) {
-        for (k = 0; k < PAD_RAW_DEV; ++k) status[k] = 0;
+        if (bytes < RTGCWII_WPAD_CORE_BYTES || !pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
+        for (k = 0; k < bytes; ++k) status[k] = 0;
         status[PAD_RAW_DEV] = PAD_DEV_NONE;
         status[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
         return;
@@ -1941,8 +1970,11 @@ static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32
 #define PAD_CLASSIC_KPAD_MS 8u
 static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
     uint32_t chan, msr, t;
+    /* (A status too short for the Classic Controller's last axis is read
+     * no further either: classic_route plans no KPAD route then; KakarottoCake
+     * on #670.) */
     if (!w->classic_kpad || c->kpad_status_bytes > sizeof(w->classic_kpad_status) ||
-        c->kpad_status_bytes == PAD_KPAD_2006_BYTES)
+        c->kpad_status_bytes < PAD_KPAD_END || c->kpad_status_bytes == PAD_KPAD_2006_BYTES)
         return;
     msr = interrupts_off();
     t = now();

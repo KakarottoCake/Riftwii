@@ -25,6 +25,7 @@ ClassicRouteChoice classic_route(const ClassicRouteFacts& facts) {
         return choice;
     }
     const bool kpad_knows_classic = facts.kpad_read != 0 && facts.kpad_status_bytes != kClassicKpad2006Bytes &&
+                                    facts.kpad_status_bytes >= kClassicKpadMinBytes &&
                                     facts.kpad_status_bytes <= kClassicKpadStatusRoom;
     if (kpad_knows_classic) {
         choice.route = ClassicRoute::KpadRead;

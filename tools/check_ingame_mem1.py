@@ -82,7 +82,11 @@ CAPS = {
     # took them past their caps: about 1 KB in every Wii controller build.
     # Sizes with it (5 Dec): padc 40,736, padac 28,672 (above, under their
     # caps).
-    "padw": 54 * KIB,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble
+    # padw raised 256 bytes on 6 Dec (Grant's 256 bytes spare): a Wii Remote
+    # whose Classic Controller turned up after WPADProbe found it is no real
+    # Wii Remote any more, and a hidden channel's report is zeroed to the
+    # game's format's size (KakarottoCake on #670), which left it 128 spare.
+    "padw": 54 * KIB + 256,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble; 55,168 on 6 Dec
     # padaw, padsw, padasw and padpt raised 1 KiB more on 5 Dec: a game's
     # WPADRead report is the length its buffer was sized for, taken as the
     # call starts (#658 step 4), which left them 224, 64, 96 and 128 bytes
@@ -112,7 +116,9 @@ CAPS = {
     # its check that the game has stopped reading a channel clears an old
     # stamp so the time base's wrap can't make it look new (CodeRabbit CLI
     # on #670), which left it 224 bytes spare.
-    "padgc": 47 * KIB + 512,   # 46,624; 48,128 on 5 Dec; 48,160 later on 5 Dec
+    # padgc 256 more on 6 Dec: the same two changes (KakarottoCake on #670)
+    # left it 64 bytes spare.
+    "padgc": 47 * KIB + 768,   # 46,624; 48,128 on 5 Dec; 48,160 later on 5 Dec; 48,576 on 6 Dec
     "padagc": 36 * KIB,  # 34,560; 35,744 on 4 Dec
 }
 

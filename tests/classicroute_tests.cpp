@@ -45,6 +45,10 @@ void TestRoutes() {
         EXPECT_TRUE(classic_route(f).route == ClassicRoute::KpadRead);
         f.kpad_status_bytes = 132;
         EXPECT_TRUE(classic_route(f).route == ClassicRoute::KpadRead);
+        // Too short for a Classic Controller's last axis (KakarottoCake on
+        // #670): off.
+        f.kpad_status_bytes = 128;
+        EXPECT_TRUE(off(classic_route(f)));
     }
 }
 
