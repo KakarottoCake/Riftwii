@@ -8,6 +8,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/usbstorage.h>
 #include <malloc.h>
+#include <network.h>
 #include <unistd.h>
 #include <sdcard/wiisd_io.h>
 
@@ -2159,7 +2160,7 @@ bool serve_disc_from_rvz(const std::string& sd_path, std::string& error) {
 bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::string& error) {
     out = ImageGame{};
     if (share_game.format != netshare::Format::Rvz) {
-        error = "only RVZ games can be played from a network share";
+        error = "Only RVZ games can be played from a network share for now.";
         return false;
     }
     if (!open_share_rvz_reads(share_game, error)) return false;
@@ -2186,7 +2187,7 @@ bool open_share_game(const netshare::Game& share_game, ImageGame& out, std::stri
     out.checked = true;
     for (const std::string& r : out.rvz_reasons) logf("  %s\n", r.c_str());
     if (out.gamecube) {
-        error = "GameCube games can't be played from a network share yet";
+        error = "GameCube games cannot be played from a network share yet.";
         return false;
     }
     return !rvz_refused(out, error);
@@ -2218,14 +2219,18 @@ bool card_extents(const VolumeFile& file, std::vector<rt_rvz_extent>& out, std::
 
 // An RVZ on a network share. The network was stopped before the launch
 // (NetStopForLaunch), taking the loader's connection with it: that one is
-// opened again for the apploader's reads, and a second one is opened and
-// given to the runtime, which reads the game's data through it.
+// opened again for the group table and the apploader's reads.
+bool share_reconnect_for_launch(std::string& error) {
+    if (g_rvz_share->reconnect(error)) return true;
+    error = "RVZ: the network share could not be reached again: " + error;
+    return false;
+}
+
+// A second connection is opened and given to the runtime, which reads the
+// game's data through it. Last of the launch's steps that can fail, so a
+// failure after it only has this connection to give back.
 bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     const netshare::Game& game = g_rvz_share->game();
-    if (!g_rvz_share->reconnect(error)) {
-        error = "RVZ: the network share could not be reached again: " + error;
-        return false;
-    }
     std::unique_ptr<netshare::Transport> transport = NetShareTransport();
     if (!transport) {
         error = "RVZ: out of memory for the game's share connection";
@@ -2241,6 +2246,8 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     out.net_fd = IOS_Open("/dev/net/ip/top", 0);
     if (out.net_fd < 0) {
         error = "RVZ: IOS's network device did not open (" + std::to_string(out.net_fd) + ")";
+        net_close(out.net.socket);
+        out.net = netshare::StreamHandle{};
         return false;
     }
     out.on_net = true;
@@ -2264,7 +2271,7 @@ bool rvz_resident_options(RvzResidentOptions& out, std::string& error) {
             return false;
         }
     }
-    if (g_rvz_share && !share_stream_for_runtime(out, error)) return false;
+    if (g_rvz_share && !share_reconnect_for_launch(error)) return false;
     if (!g_rvz->runtime_table(g_rvz_partition_index, out.table, error)) {
         error = "RVZ: " + error;
         return false;
@@ -2289,6 +2296,7 @@ bool rvz_resident_options(RvzResidentOptions& out, std::string& error) {
         error = "RVZ: " + error;
         return false;
     }
+    if (g_rvz_share && !share_stream_for_runtime(out, error)) return false;
     out.enabled = true;
     if (g_rvz_share) {
         logf("RVZ: %u groups for the game, table %s, the RVZ on the network share\n", out.table.group_count,
