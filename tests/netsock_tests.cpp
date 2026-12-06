@@ -28,6 +28,8 @@ s32 init_result = 0;
 unsigned init_calls = 0;
 std::string cleanup_calls;
 unsigned launch_log_calls = 0;
+unsigned start_failure_logs = 0;
+unsigned recovery_logs = 0;
 bool cancel_during_init = false;
 lwp_t current_thread = 1;
 void* (*pending_job)(void*) = nullptr;
@@ -247,6 +249,8 @@ s32 net_recvfrom(s32, void* data, s32, int, sockaddr* address, socklen_t*) {
 namespace riftwii::wii {
 void logf(const char* format, ...) {
     if (std::strcmp(format, "Network: closed before the launch\n") == 0) ++launch_log_calls;
+    if (std::strncmp(format, "Network: %s; trying again", 25) == 0) ++start_failure_logs;
+    if (std::strncmp(format, "Network: connected again", 24) == 0) ++recovery_logs;
 }
 
 bool ReadSavedNetConfig(std::vector<std::uint8_t>& config, std::string& why) {
@@ -510,7 +514,8 @@ void test_home_names_stay_home() {
     mock_router_address = 0xC0A80105u;
     NetServer found;
     std::string error;
-    for (const char* name : {"nas", "MyPC.lan", "printer.local", "box.home.arpa"}) {
+    for (const char* name : {"nas", "nas.", "MyPC.lan", "printer.local", "router.home", "nas.internal",
+                             "pc.localdomain", "box.home.arpa", "tv.LAN."}) {
         asked.clear();
         expect(ResolveServer(name, 445, found, error) && found.ip == 0xC0A80105u, "The router's home name was lost");
         expect(asked.empty(), "A home network name was sent to a public server");
@@ -541,6 +546,34 @@ void test_unreachable_address_forgotten() {
            "An address that could not be reached was kept");
     NetStop();
     reply = Reply::Quiet;
+}
+
+// With no Wi-Fi the menu tries every so often for as long as it is open:
+// the log (which goes into problem reports) says so once, and says when
+// it is back.
+void test_failures_logged_once() {
+    using namespace riftwii::wii;
+    std::string error;
+    NetStop();
+    init_result = 0;
+    expect(NetStart(error, true), "The network did not start");
+    NetStop();
+    start_failure_logs = recovery_logs = 0;
+    init_result = -EIO;
+    for (int i = 0; i < 3; ++i) {
+        expect(!NetStart(error, true), "A start with no network worked");
+        netsock_test_time += 60000;
+    }
+    expect(start_failure_logs == 1, "Each failed start in a row was logged");
+    init_result = 0;
+    expect(NetStart(error) && recovery_logs == 1, "Coming back was not logged");
+    NetStop();
+    init_result = -EIO;
+    expect(!NetStart(error, true) && start_failure_logs == 2, "A new failure after a recovery was not logged");
+    init_result = 0;
+    netsock_test_time += 60000;
+    expect(NetStart(error), "The network did not start once it was back");
+    NetStop();
 }
 
 // No Wi-Fi: each failed start is tried again after a pause that grows, and
@@ -654,6 +687,7 @@ int main() {
     test_player_start_stops_menu_retry();
     test_home_names_stay_home();
     test_unreachable_address_forgotten();
+    test_failures_logged_once();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();
     test_cancelled_retry();
