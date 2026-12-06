@@ -199,6 +199,7 @@ struct KeptOutScan {
     bool more = false;               // more codes write into the range than the max_found returned
     std::size_t too_long = 0;        // codes that write into the range but are too long for one goto (not returned)
     bool out_of_memory = false;      // no room to note the list's jumps or the codes found: none returned
+    std::size_t jump_out_line = 0;   // a goto or gosub here may land past the list's end code: not complete
 };
 
 // The codes in `gct` whose writes land anywhere from `keep_out_start` up
@@ -223,7 +224,10 @@ struct KeptOutScan {
 // an address a Gecko register holds, run instructions (C0) or follow a
 // base address the
 // list loads from memory; those are only counted in `scan->unknown`. The
-// walk stops at a code type it can't size, as switch_off_slot_b_codes does.
+// walk stops at a code type it can't size, as switch_off_slot_b_codes does,
+// and a goto or gosub that may land past the list's end code (as this
+// handler takes it) leaves the scan incomplete, as what it runs there isn't
+// in `gct`: `scan->jump_out_line` says which.
 // Its note of the list's jumps and its list of the codes found try for their memory
 // first (checkedalloc.hpp): with no room, nothing is returned and `scan->out_of_memory` says so.
 std::vector<KeptOutCode> codes_writing_into(const std::vector<std::uint8_t>& gct, std::uint32_t keep_out_start,

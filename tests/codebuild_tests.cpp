@@ -898,7 +898,9 @@ void test_codes_writing_into() {
     EXPECT_EQ(scan.unknown, 0u);
     // A goto with a negative count is taken as going back over the base
     // set too. (This handler masks the count so it never goes back, but a
-    // list made for another handler may; counting it costs nothing.)
+    // list made for another handler may. As this handler takes it, it
+    // lands far past the end of a list this short, so the scan also says
+    // it may jump out: jump_out_line, tested below.)
     EXPECT_EQ(into(gct({0x42000000, 0x90000000, 0x04A00000, 0x00000001, 0x42000000, 0x80000000, 0x6610FFFD,
                         0x00000000})).size(), 1u);
     // With a base loaded from memory in the stretch, a write that no
@@ -994,6 +996,35 @@ void test_codes_writing_into() {
         EXPECT_EQ(into(many).size(), 0u);
         EXPECT_TRUE(scan.complete);
     }
+    // A goto (its condition may hold) over the list's end code: the
+    // handler runs what is after the list, here a loader write a poke put
+    // there, which the scan of the list's own bytes never sees. The scan
+    // says where it can leave and isn't complete, so the codes start with
+    // the game.
+    {
+        const Bytes list = gct({0x66000002, 0x00000000, 0x04001000, 0x00000001});
+        Bytes installed = list;
+        put(installed, 0x04A00000);
+        put(installed, 0x60000000);
+        put(installed, 0xF0000000);
+        put(installed, 0);
+        const std::vector<KeptOutCode> found =
+            codes_writing_into(installed.data(), list.size(), lo, hi, &scan, SIZE_MAX);
+        EXPECT_EQ(found.size(), 0u);
+        EXPECT_FALSE(scan.complete);
+        EXPECT_EQ(scan.jump_out_line, 1u);
+    }
+    // A gosub past the end, and a goto with a negative count (this handler
+    // takes it far forward), are the same.
+    EXPECT_EQ(into(gct({0x04001000, 0x00000001, 0x68000001, 0x00000000})).size(), 0u);
+    EXPECT_FALSE(scan.complete);
+    EXPECT_EQ(scan.jump_out_line, 2u);
+    EXPECT_EQ(into(gct({0x6600FFFF, 0x00000000})).size(), 0u);
+    EXPECT_EQ(scan.jump_out_line, 1u);
+    // A goto landing on the end code itself just ends the run.
+    EXPECT_EQ(into(gct({0x66000001, 0x00000000, 0x04A00000, 0x00000001})).size(), 1u);
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.jump_out_line, 0u);
 
     // A type it can't size stops the walk, saying where; what came before
     // is still found.

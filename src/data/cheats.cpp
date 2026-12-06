@@ -966,14 +966,22 @@ std::size_t walk_listed_codes(const ListView& gct, CodeVisit visit, void* contex
 // to 8 * count mod 0x800000). A repeat (62)
 // and a return (64) land on the line after a 60 or a gosub, which the walk
 // visits anyway.
+// Where this handler takes the goto or gosub at byte `at` (the second of
+// note_jump_entries' landings): never back, and past the list's end code
+// for a count that reaches it.
+std::uint64_t handler_landing(std::size_t at, std::uint32_t first) {
+    const std::int32_t count = static_cast<std::int16_t>(first & 0xFFFFu);
+    return std::uint64_t(at) + 8 + ((static_cast<std::uint32_t>(count) << 3) & 0x007FFFF8u);
+}
+
 void note_jump_entries(void* entries, std::size_t at, std::uint32_t first, std::uint32_t, std::uint32_t type,
                        std::size_t) {
     if (type != 0x66 && (type < 0x68 || type > 0x6E)) return;
     std::vector<std::size_t>& list = *static_cast<std::vector<std::size_t>*>(entries);
     const std::int64_t next = static_cast<std::int64_t>(at) + 8;
     const std::int32_t count = static_cast<std::int16_t>(first & 0xFFFFu);
-    const std::uint32_t handler_offset = (static_cast<std::uint32_t>(count) << 3) & 0x007FFFF8u;
-    const std::int64_t targets[] = {next + 8 * std::int64_t(count), next + std::int64_t(handler_offset)};
+    const std::int64_t targets[] = {next + 8 * std::int64_t(count),
+                                    static_cast<std::int64_t>(handler_landing(at, first))};
     for (const std::int64_t target : targets) {
         if (target >= 8) list.push_back(static_cast<std::size_t>(target));
     }
@@ -1032,7 +1040,9 @@ std::size_t walk_codes(const ListView& gct, Visit visit) {
 // be there. Only a list with a code that goes back has such a stretch: a
 // repeat's execute (62), a return (64), a gosub (68 to 6E) or a goto or
 // gosub with a negative count (this handler masks the count so it never
-// goes back, but a list made for another handler may expect it to). It starts at the first repeat or gosub, or
+// goes back, but a list made for another handler may expect it to; where
+// this handler takes it past the list's end, codes_writing_into also says
+// the list may be left). It starts at the first repeat or gosub, or
 // at the line a code going back lands on if that comes first; a return
 // with no repeat or gosub before it goes back to an address saved on an
 // earlier frame, so its stretch is the whole list. The lists of Project+
@@ -1223,6 +1233,7 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
     bool in_revisits = false;
     std::size_t unknown = 0;
     std::size_t too_long = 0;
+    std::size_t jump_out_line = 0;  // the first goto or gosub that can leave the list
     const std::size_t stopped = walk_codes(gct, [&](std::size_t at, std::uint32_t first, std::uint32_t value,
                                                      std::uint32_t type, std::size_t extra) {
         if (!in_revisits && at >= revisits.from) {
@@ -1327,6 +1338,13 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
             else_off = true;
         } else if (type >= 0x60 && type <= 0x6E) {
             jumps_seen = true;
+            // A goto or gosub (its condition may hold) that lands past the
+            // list's end code: the handler would run whatever is after the
+            // list, where gameconfig.txt's pokes may have put codes the
+            // walk never saw. (Landing on the end code itself just ends
+            // the run.)
+            if ((type == 0x66 || type >= 0x68) && jump_out_line == 0 && handler_landing(at, first) > gct.size() - 8)
+                jump_out_line = (at - 8) / 8 + 1;
         }
         if (bytes == 0 && !writes_elsewhere) return;
         // Where it lands (the first base that puts it in the range), or
@@ -1389,6 +1407,10 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
         scan->unknown = unknown;
         scan->too_long = too_long;
         scan->more = more;
+        if (jump_out_line != 0) {
+            scan->complete = false;
+            scan->jump_out_line = jump_out_line;
+        }
         if (stopped < gct.size() - 8) {
             scan->complete = false;
             scan->stopped_line = (stopped - 8) / 8 + 1;

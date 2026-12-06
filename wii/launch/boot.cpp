@@ -300,8 +300,9 @@ std::uint32_t g_left_out_list = 0;
 LeftOutCode g_left_out[kMaxLeftOutCodes];
 std::size_t g_left_out_count = 0;
 // Whether the plan covers every code the check can place. When it can't
-// (the list isn't whole, the check stopped, more codes write there than
-// the table holds, or one that does is too long for one goto), the code
+// (the list isn't whole, the check stopped, a jump can leave the list,
+// more codes write there than the table holds, or one that does is too
+// long for one goto), the code
 // build's codes start with the game instead
 // (codes_run_first): a run before the game would let those writes land on
 // the loader.
@@ -332,6 +333,11 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
         g_left_out_whole = false;
     } else if (scan.out_of_memory) {
         logf("Codes: no memory to check for writes into the loader; the codes start with the game\n");
+        g_left_out_whole = false;
+    } else if (scan.jump_out_line != 0) {
+        logf("Codes: a goto or gosub at line %u of the code list can jump past its end, to codes the check for "
+             "writes into the loader can't see (a poke may have put some there); the codes start with the game\n",
+             static_cast<unsigned>(scan.jump_out_line));
         g_left_out_whole = false;
     } else if (!scan.complete) {
         logf("Codes: the check for writes into the loader stopped at line %u (code type %02X, whose size it "
