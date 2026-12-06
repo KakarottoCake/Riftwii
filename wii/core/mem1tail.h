@@ -7,7 +7,7 @@
  * drive reads, the launch's disc reads and the d2x SD reads use.
  * wii/core/mem1tail.ld pins them in a section of their own at
  * 0x80FFC000, 16 KiB under the 16 MiB line, and tells the heap to start
- * after them (0x8106C000).
+ * after them (0x81070000).
  *
  * The line itself: libogc's SYS_Init, which crt0 runs before main, boots
  * the DSP by copying 128 bytes of DSP code to 0x81000000 (the address the

@@ -194,7 +194,8 @@ link with an overlap there instead of moving the stack up. The scan stack
 is 256 KiB; the Wii Menu music thread's 32 KiB stack, the cover loader's
 and the box-art reader's 32 KiB of stacks, and the 128 KiB the USB drive
 check, the USB DVD drive reads, the launch's disc reads and the d2x SD
-reads bounce through follow it, so the section ends at `0x8106C000`. That
+reads bounce through follow it, then the crash screen's 16 KiB fallback
+stack, so the section ends at `0x81070000`. That
 is where `tools/dol_stash.py` puts the start-up stash and where the heap
 starts (libogc's `__Arena1Lo`, and the `__bss_end` that
 `wii/core/stash.cpp` reads): the tool reaches the DOL's BSS that far, so

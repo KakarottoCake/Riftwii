@@ -48,9 +48,11 @@ u64 g_started = 0;
 // the crash screen's printing, logging and controllers ran past it, over
 // the end of the report (crash.txt garbled from R19 on, no stack line;
 // a tester's crash screen hung at "Saving..."). The MEM1 one is only a
-// fallback for a MEM2 that was full.
+// fallback for a MEM2 that was full. It is pinned past the 16 MiB line
+// with the other buffers nothing needs before main (wii/core/mem1tail.ld),
+// which leaves .bss room under the line.
 constexpr std::size_t kCrashStackBytes = 65536;
-alignas(16) u8 g_fallback_stack[0x4000];
+__attribute__((section(".mem1crash"), aligned(32))) u8 g_fallback_stack[0x4000];
 u8* g_stack = nullptr;
 std::size_t g_stack_bytes = 0;
 char g_report[3072];
