@@ -103,9 +103,12 @@ s32 poll_for(std::int32_t socket, std::uint32_t events, int timeout_ms, std::uin
     constexpr int kSlice = 100;
     s32 polled = 0;
     const u64 started = gettime();
-    for (;;) {
+    for (bool first = true;; first = false) {
         const u64 waited = diff_msec(started, gettime());
         if (cancelled()) return 0;
+        // The first poll always runs (a timeout of 0 still asks once); after
+        // it, no poll starts once the timeout is spent.
+        if (!first && waited >= static_cast<u64>(timeout_ms)) return polled;
         // A slice never runs past the timeout: the last one is what is left.
         int slice = kSlice;
         if (timeout_ms > 0 && waited < static_cast<u64>(timeout_ms) &&
@@ -118,7 +121,10 @@ s32 poll_for(std::int32_t socket, std::uint32_t events, int timeout_ms, std::uin
         p.revents = 0;
         polled = net_poll(&p, 1, slice);
         revents = p.revents;
-        if (polled != 0 || timeout_ms <= 0 || waited >= static_cast<u64>(timeout_ms)) return polled;
+        // Measured again after the poll, which may have used the rest.
+        if (polled != 0 || timeout_ms <= 0 || diff_msec(started, gettime()) >= static_cast<u64>(timeout_ms)) {
+            return polled;
+        }
         usleep(1000);  // in case the poll returned at once
     }
 }
