@@ -163,8 +163,14 @@ public:
     // does not hold are a WBFS's dropped blocks and read as zeros; without
     // it (an ISO) a game partition the file does not wholly hold is an
     // incomplete copy and is refused.
+    // Why open_disc failed, for a caller that tries several ways to unwrap
+    // the title key: NoKey (this way had no key), WrongKey (its key did
+    // not decrypt the game), Other (not about the key: another way would
+    // fail the same).
+    enum class DiscKeyFailure { None, NoKey, WrongKey, Other };
     static bool open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map, const TitleKeyReader& title_key,
-                          bool holes, std::unique_ptr<RvzImage>& out, std::string& error);
+                          bool holes, std::unique_ptr<RvzImage>& out, std::string& error,
+                          DiscKeyFailure* failure = nullptr);
     // True for an image opened with open_disc.
     bool is_disc() const { return disc_ != nullptr; }
     ~RvzImage();

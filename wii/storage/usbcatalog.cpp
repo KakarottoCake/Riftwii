@@ -934,14 +934,14 @@ bool open_share_disc(const std::shared_ptr<ShareFileSource>& source, netshare::F
             return ConsoleWadTitleKey(key_source, ticket, out);
         };
         std::string attempt;
-        if (RvzImage::open_disc(disc, map, title_key, holes, g_rvz, attempt)) {
+        RvzImage::DiscKeyFailure failure = RvzImage::DiscKeyFailure::None;
+        if (RvzImage::open_disc(disc, map, title_key, holes, g_rvz, attempt, &failure)) {
             logf("Network share: the game's title key came from %s\n", way.name);
             return true;
         }
         logf("Network share: the title key from %s did not work (%s)\n", way.name, attempt.c_str());
-        const bool mismatch = attempt.find("game ID does not match") != std::string::npos;
-        const bool keyless = attempt.find("could not be unwrapped") != std::string::npos;
-        if (!mismatch && !keyless) {
+        const bool mismatch = failure == RvzImage::DiscKeyFailure::WrongKey;
+        if (failure == RvzImage::DiscKeyFailure::Other) {
             // Not about the key (an incomplete copy, a read that failed):
             // another way would fail the same.
             error = attempt;
