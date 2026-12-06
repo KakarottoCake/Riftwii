@@ -747,10 +747,10 @@ bool second_game_partition(std::array<std::uint8_t, 512>& sector, std::uint64_t 
     if (count == 1) {
         // A game-only WBFS has no second entry to exchange. Give the same
         // partition a second name without inventing a missing update partition.
-        if (std::any_of(second, second + 8, [](std::uint8_t value) { return value != 0; })) {
-            error = "the unused second partition entry is not empty";
-            return false;
-        }
+        // The slot after the only entry is past the table's count, so nothing
+        // reads it. Some game-only images still hold a leftover entry there
+        // (seen in a tester's report); it is overwritten, only in this copy of
+        // the sector, never in the image.
         std::memcpy(second, sector.data() + start, 8);
         sector[3] = 2;
     } else {

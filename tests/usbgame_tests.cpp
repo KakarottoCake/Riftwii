@@ -1145,9 +1145,38 @@ void test_channel_partition_layout() {
     EXPECT_FALSE(second_game_partition(sector, 0x230480000ull, changed, error));
     sector = original;
     EXPECT_FALSE(second_game_partition(sector, 0x100000, changed, error));
+
+    // A game-only image whose scrubber left an old entry in the slot after
+    // the count (here the dropped channel partition's) still gets the alias.
     sector = original;
     sector[3] = 1;
-    EXPECT_FALSE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(sector[3], 2);
+    EXPECT_TRUE(std::equal(sector.begin() + 0x20, sector.begin() + 0x28, original.begin() + 0x20));
+    EXPECT_TRUE(std::equal(sector.begin() + 0x28, sector.begin() + 0x30, original.begin() + 0x20));
+    for (std::size_t i = 0x30; i < sector.size(); ++i) EXPECT_EQ(sector[i], original[i]);
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_FALSE(changed);
+
+    // The same when the leftover is the dropped update partition's entry.
+    sector = original;
+    sector[3] = 1;
+    const std::uint8_t update_entry[8] = {0x00, 0x01, 0x40, 0x00, 0x00, 0x00, 0x00, 0x01};  // 0x50000, type 1
+    std::copy(update_entry, update_entry + 8, sector.begin() + 0x28);
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(sector[3], 2);
+    EXPECT_TRUE(std::equal(sector.begin() + 0x20, sector.begin() + 0x28, sector.begin() + 0x28));
+
+    // The same when the leftover is a copy of the game entry itself.
+    sector = original;
+    sector[3] = 1;
+    std::copy(original.begin() + 0x20, original.begin() + 0x28, sector.begin() + 0x28);
+    EXPECT_TRUE(second_game_partition(sector, 0x230480000ull, changed, error));
+    EXPECT_TRUE(changed);
+    EXPECT_EQ(sector[3], 2);
+    EXPECT_TRUE(std::equal(sector.begin() + 0x20, sector.begin() + 0x28, sector.begin() + 0x28));
 }
 
 void test_replace_d2x_sector() {
