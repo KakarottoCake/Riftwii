@@ -1,0 +1,172 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/netshare_client.hpp"
+
+#ifndef GEKKO
+
+#include <algorithm>
+#include <chrono>
+#include <climits>
+#include <new>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+namespace riftwii::netshare {
+namespace {
+
+#ifdef _WIN32
+using Socket = SOCKET;
+constexpr Socket kInvalidSocket = INVALID_SOCKET;
+void close_socket(Socket socket) { closesocket(socket); }
+bool would_wait() {
+    const auto error = WSAGetLastError();
+    return error == WSAEWOULDBLOCK || error == WSAEINPROGRESS;
+}
+#else
+using Socket = int;
+constexpr Socket kInvalidSocket = -1;
+void close_socket(Socket socket) { ::close(socket); }
+bool would_wait() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS || errno == EINTR; }
+#endif
+
+class HostTransport final : public Transport {
+public:
+    ~HostTransport() override { close(); }
+
+    std::uint64_t now_ms() const override {
+        const auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
+        return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+    }
+
+    bool connect(const std::string& host, std::uint16_t port, int timeout_ms, std::string& error) override {
+        close();
+#ifdef _WIN32
+        static const bool initialized = [] {
+            WSADATA data;
+            return WSAStartup(MAKEWORD(2, 2), &data) == 0;
+        }();
+        if (!initialized) {
+            error = "Windows sockets could not be started";
+            return false;
+        }
+#endif
+        addrinfo hints{};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        addrinfo* addresses = nullptr;
+        const std::string service = std::to_string(port);
+        if (getaddrinfo(host.c_str(), service.c_str(), &hints, &addresses) != 0) {
+            error = "the share host could not be resolved";
+            return false;
+        }
+        const auto started = now_ms();
+        for (const addrinfo* address = addresses; address; address = address->ai_next) {
+            if (now_ms() - started >= static_cast<unsigned>(timeout_ms)) break;
+            socket_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            if (socket_ == kInvalidSocket) continue;
+#ifdef _WIN32
+            u_long nonblocking = 1;
+            const bool configured = ioctlsocket(socket_, FIONBIO, &nonblocking) == 0;
+#else
+            const int flags = fcntl(socket_, F_GETFL, 0);
+            const bool configured = flags >= 0 && fcntl(socket_, F_SETFL, flags | O_NONBLOCK) == 0;
+#endif
+            if (!configured) {
+                close();
+                continue;
+            }
+            const int result = ::connect(socket_, address->ai_addr, static_cast<int>(address->ai_addrlen));
+            const int remaining = timeout_ms - static_cast<int>(now_ms() - started);
+            if (result == 0 || (would_wait() && wait(true, remaining))) {
+                int socket_error = 0;
+#ifdef _WIN32
+                int length = sizeof(socket_error);
+                const int checked = getsockopt(socket_, SOL_SOCKET, SO_ERROR,
+                                               reinterpret_cast<char*>(&socket_error), &length);
+#else
+                socklen_t length = sizeof(socket_error);
+                const int checked = getsockopt(socket_, SOL_SOCKET, SO_ERROR, &socket_error, &length);
+#endif
+                if (checked == 0 && socket_error == 0) break;
+            }
+            close();
+        }
+        freeaddrinfo(addresses);
+        if (socket_ == kInvalidSocket) {
+            error = "the share server could not be reached before the connection timed out";
+            return false;
+        }
+        error.clear();
+        return true;
+    }
+
+    bool send(const void* data, std::size_t length, int timeout_ms) override {
+        return transfer(const_cast<void*>(data), length, timeout_ms, true);
+    }
+
+    bool receive(void* data, std::size_t length, int timeout_ms) override {
+        return transfer(data, length, timeout_ms, false);
+    }
+
+    void close() override {
+        if (socket_ != kInvalidSocket) close_socket(socket_);
+        socket_ = kInvalidSocket;
+    }
+
+private:
+    Socket socket_ = kInvalidSocket;
+
+    bool wait(bool writing, int timeout_ms) {
+        if (timeout_ms <= 0 || socket_ == kInvalidSocket) return false;
+#ifdef _WIN32
+        fd_set sockets;
+        FD_ZERO(&sockets);
+        FD_SET(socket_, &sockets);
+        timeval timeout{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
+        return select(0, writing ? nullptr : &sockets, writing ? &sockets : nullptr, nullptr, &timeout) > 0;
+#else
+        pollfd socket{socket_, static_cast<short>(writing ? POLLOUT : POLLIN), 0};
+        return poll(&socket, 1, timeout_ms) > 0 && (socket.revents & (writing ? POLLOUT : POLLIN)) != 0;
+#endif
+    }
+
+    bool transfer(void* data, std::size_t length, int timeout_ms, bool writing) {
+        const auto started = now_ms();
+        auto* bytes = static_cast<char*>(data);
+        while (length != 0) {
+            const auto elapsed = now_ms() - started;
+            if (timeout_ms <= 0 || elapsed >= static_cast<unsigned>(timeout_ms) ||
+                !wait(writing, timeout_ms - static_cast<int>(elapsed))) return false;
+            const int count = static_cast<int>(std::min<std::size_t>(length, 32768));
+            int flags = 0;
+#ifdef MSG_NOSIGNAL
+            if (writing) flags = MSG_NOSIGNAL;
+#endif
+            const auto transferred = writing ? ::send(socket_, bytes, count, flags) : ::recv(socket_, bytes, count, 0);
+            if (transferred < 0 && would_wait()) continue;
+            if (transferred <= 0) return false;
+            bytes += transferred;
+            length -= static_cast<std::size_t>(transferred);
+        }
+        return true;
+    }
+};
+
+}  // namespace
+
+std::unique_ptr<Transport> socket_transport() {
+    return std::unique_ptr<Transport>(new (std::nothrow) HostTransport);
+}
+
+}  // namespace riftwii::netshare
+#endif

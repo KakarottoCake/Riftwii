@@ -5819,3 +5819,9 @@ msgstr "Usa la musica del menu Wii se il tema non ne ha."
 
 msgid "Quiet makes the pointer click softer."
 msgstr "L’opzione Basso rende più lieve il clic del puntatore."
+
+msgid "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause)."
+msgstr "usmb2 di Ronnie Sahlberg (MIT), unfs4 di Ronnie Sahlberg (BSD-2-Clause)."
+
+msgid "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm."
+msgstr "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derivato da RSA Data Security, Inc. MD5 Message-Digest Algorithm."

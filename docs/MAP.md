@@ -80,6 +80,7 @@ headers, generated data and assets with the code that uses them.
 | A game's About page (GameTDB's details) | `wii/menu/rift_menu.cpp` (`MenuAbout`), `wii/online/gameinfo.cpp`, `src/data/gametdb.cpp` |
 | Downloads: game names, covers, cheats, updates | `wii/online/online.cpp`, `src/net/http.cpp`, `wii/online/netsock.cpp`, `wii/online/tls.cpp`, `src/data/titles.cpp`, `src/art/coverart.cpp`, `src/net/update.cpp` |
 | Packs served from a PC (RiiFS) | `wii/online/netpacks.cpp`, `src/net/riifs.cpp`, `src/net/riifs_sync.cpp`, `docs/RIIFS.md` |
+| Wii games on SMB/NFS shares | `include/riftwii/netshare*.hpp`, `src/net/netshare*`, `wii/online/netshares.*`, `tests/netshare_tests.cpp`, [NETSHARES.md](NETSHARES.md) |
 | A Wii game's own Reset (HOME Menu > Reset) starting the game again through RiftWii | `prepare_restart_request` and `plan_restart` in `wii/launch/boot.cpp`, `RestartArguments` in `wii/menu/gameextras.cpp`, `src/patching/launchargs.cpp` (the request), `src/patching/osrestart.cpp` (OSRestart), `rt_reset_*` in `runtime/resident/` (or, with no runtime and the adapter in use, `pad_on_restart` in `runtime/pad/` with `runtime/rtrestart.c`, `plan_pad_restart` in `wii/launch/boot.cpp`), `HeadlessArguments` in `wii/launch/headless.cpp`, [HEADLESS.md](HEADLESS.md) |
 | Returning to RiftWii (or another title) when a game exits | `src/patching/returnto.cpp`, `apply_return_to` in `wii/launch/boot.cpp`, `wii/core/restart.cpp` |
 | Starting a homebrew app: reading and checking its DOL, copying it into place (from a routine in MEM2 when it lands on RiftWii itself) | `StartHomebrewApp` in `wii/launch/channel.cpp`, `channel/common/dolboot.c`, `channel/common/dolfar.S` |
@@ -286,6 +287,7 @@ The build compiles every folder into one, so no two files share a name.
 | File | What |
 | --- | --- |
 | `netpacks.cpp` | Packs from a RiiFS server |
+| `netshares.cpp` | Background game discovery on SMB2 and NFSv4.0 shares |
 | `online.cpp` | Downloads (names, covers, cheats, the update check) |
 | `netsock.cpp` | Network sockets |
 | `tls.cpp`, `tlsroots.c` | https with BearSSL, and the certificates it trusts |
@@ -401,6 +403,7 @@ reader helpers stay beside their source.
 | `appcatalog` | The app store's categories, install state, search and install plan, and a zip read piece by piece from the card |
 | `httpchunk` | A chunked HTTP body decoded as it arrives (streamed downloads) |
 | `riifs`, `riifs_sync` | The RiiFS client and its mirror |
+| `netshare`, `netshare_client`, `netshare_socket` | Share settings, bounded read-only SMB/NFS access and game discovery; C wrappers in `netshare_smb`, `netshare_nfs`, `netshare_ntlm` adapt the whole vendor sources |
 | `riitag` | RiiTag: Wiinnertag.xml, the launch URL, the tag picture's URL for a Discord ID and its fit to the menu |
 | `dnsquery` | Looking up a host through the DNS servers typed into the Wii's settings when IOS's own lookup fails: the question, the bounded answer, the servers from `config.dat` |
 
@@ -609,6 +612,7 @@ code comments cite.
 | `vendor-kenney/input-prompts/` | Kenney's controller and button pictures (CC0); `tools/make_input_icons.py` turns them into `src/art/inputicons_data.cpp` |
 | `vendor-lucide/` | Lucide's `shopping-bag` icon (ISC; from Feather, MIT) and its license: the Rift Store's button on Home's bar, drawn by `src/art/skinpaint.cpp` |
 | `vendor-zstd/` | The Zstandard decoder (RVZ) |
+| `vendor-usmb2/`, `vendor-unfs4/` | Ronnie Sahlberg's read-only SMB2 and NFSv4.0 clients, with the pinned revisions and file lists in `README.riftwii.md` |
 | `vendor-gecko/` | The Gecko code handler and its WiiRD debugger builds (USB Gecko in slot B or A), with their source |
 | `vendor-wwfc/` | WiiLink WFC's patcher pieces |
 

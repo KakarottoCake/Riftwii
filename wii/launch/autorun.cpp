@@ -38,6 +38,8 @@
 #include "nandchannels.hpp"
 #include "modplan.hpp"
 #include "netpacks.hpp"
+#include "netshares.hpp"
+#include "netsock.hpp"
 #include "sdfile.hpp"
 #include "sharednandfind.hpp"
 #include "textfile.hpp"
@@ -375,6 +377,23 @@ void RunAutorun() {
                 ok = copy_return_channel_to_emu_nand(folder, title, error);
                 // The copy logs the IOS itself when it copies one.
                 if (ok) logf("  the way back is prepared in %s\n", folder.c_str());
+            }
+        } else if (cmd == "netshares") {
+            NetWaitForBackground();
+            ok = StartNetShareScan();
+            if (ok) {
+                NetWaitForBackground();
+                for (const auto& game : NetShareGames()) {
+                    logf("  %s | %s | %llu bytes | %s | %s | %s\n",
+                         game.share.label().c_str(), game.path.c_str(),
+                         static_cast<unsigned long long>(game.size),
+                         game.format == netshare::Format::Iso ? "ISO" : "WBFS",
+                         game.id.c_str(), game.title.c_str());
+                }
+                error = NetShareError();
+                ok = error.empty();
+            } else {
+                error = "the network share scan could not start";
             }
         } else if (cmd == "netscan") {
             // The network packs' list, as the menu's scan fetches it.

@@ -12162,5 +12162,33 @@ FR.update({
         "Le mode Discret adoucit le clic du pointeur.",
 })
 
+# Network-share libraries, shown with the other third-party credits.
+T.update({
+    "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause).": (
+        "usmb2 de Ronnie Sahlberg (MIT), unfs4 de Ronnie Sahlberg (BSD-2-Clause).",
+        "usmb2：Ronnie Sahlberg (MIT)、unfs4：Ronnie Sahlberg (BSD-2-Clause)。",
+        "usmb2 de Ronnie Sahlberg (MIT), unfs4 de Ronnie Sahlberg (BSD-2-Clause).",
+        "usmb2 di Ronnie Sahlberg (MIT), unfs4 di Ronnie Sahlberg (BSD-2-Clause).",
+    ),
+    "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm.": (
+        "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derivado de RSA Data Security, Inc. MD5 Message-Digest Algorithm.",
+        "RSA Data Security, Inc. MD4 Message-Digest Algorithm。MD5 は RSA Data Security, Inc. MD5 Message-Digest Algorithm に基づきます。",
+        "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derivado de RSA Data Security, Inc. MD5 Message-Digest Algorithm.",
+        "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derivato da RSA Data Security, Inc. MD5 Message-Digest Algorithm.",
+    ),
+})
+KO.update({
+    "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause).":
+        "usmb2: Ronnie Sahlberg (MIT), unfs4: Ronnie Sahlberg (BSD-2-Clause).",
+    "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm.":
+        "RSA Data Security, Inc. MD4 Message-Digest Algorithm. MD5는 RSA Data Security, Inc. MD5 Message-Digest Algorithm에 기반합니다.",
+})
+FR.update({
+    "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause).":
+        "usmb2 par Ronnie Sahlberg (MIT), unfs4 par Ronnie Sahlberg (BSD-2-Clause).",
+    "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm.":
+        "RSA Data Security, Inc. MD4 Message-Digest Algorithm ; MD5 dérivé de RSA Data Security, Inc. MD5 Message-Digest Algorithm.",
+})
+
 if __name__ == "__main__":
     main()
