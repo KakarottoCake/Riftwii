@@ -352,16 +352,19 @@ const u8* MadeUpCover(const std::string& key, const std::string& title, const st
         s.used = g_frame;
         return s.data;
     }
+    // Requests still waiting under the old name, for any room for text,
+    // are made with the new one.
+    bool waiting = false;
     for (Request& r : g_waiting) {
-        if (r.key != key || r.textBottom != textBottom) continue;
+        if (r.key != key) continue;
         if (r.label != label) {
-            // Still waiting under the old name: made with the new one.
             r.label = label;
             r.title = title;
             r.id = id;
         }
-        return nullptr;
+        if (r.textBottom == textBottom) waiting = true;
     }
+    if (waiting) return nullptr;
     if (g_waiting.size() < kMaxWaiting) g_waiting.push_back({key, label, title, id, textBottom});
     return nullptr;
 }
