@@ -448,7 +448,12 @@ public:
                 }
             }
         }
-        if (command == 0) little(reply, body + 28, smb_max_read);
+        // NEGOTIATE: MaxTransactSize (28) bigger than MaxReadSize (32), so
+        // reading the wrong word shows.
+        if (command == 0) {
+            little(reply, body + 28, 0x800000);
+            little(reply, body + 32, smb_max_read);
+        }
         if (command == 5) {
             little(reply, body + 48, 0x100000011ull, 8);
             std::fill(reply.begin() + body + 64, reply.begin() + body + 80, 7);
@@ -607,6 +612,13 @@ void smb_max_read() {
     tiny.smb_max_read = 511;
     Client refused(tiny);
     EXPECT(!refused.connect(parsed("smb://u:p@host/Games"), error));
+    // The refused SMB share's cap does not carry over to the next share.
+    EXPECT(refused.connect(parsed("nfs://host/export"), error));
+    std::vector<Entry> entries;
+    EXPECT(refused.list("", entries, error) && entries.size() == 1);
+    tiny.socket = 9;
+    EXPECT(refused.hand_off("game.iso", handle, error));
+    EXPECT(handle.max_read == 0x10000);
 }
 
 void clients() {
