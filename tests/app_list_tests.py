@@ -137,6 +137,64 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(self.download(server, "2-2026-11-23"), b"two")
 
 
+class PinTests(unittest.TestCase):
+    """A download that fails its pin is asked for once more, past the cache."""
+
+    GOOD = b"PK\x03\x04 the approved zip"
+    PINNED = app_list.hashlib.sha256(GOOD).hexdigest()
+
+    def setUp(self):
+        self.cache = tempfile.TemporaryDirectory()
+        self.real_urlopen = app_list.urllib.request.urlopen
+        self.real_pause = app_list.PIN_RETRY_PAUSE
+        app_list.PIN_RETRY_PAUSE = 0
+
+    def tearDown(self):
+        app_list.urllib.request.urlopen = self.real_urlopen
+        app_list.PIN_RETRY_PAUSE = self.real_pause
+        self.cache.cleanup()
+
+    def download(self, bodies, stamp=None):
+        """Serves `bodies` one per request, the last one from then on."""
+        served = []
+
+        def urlopen(request, timeout=None):
+            body = bodies[min(len(served), len(bodies) - 1)]
+            served.append(body)
+            return FakeServer(body)(request, timeout)
+
+        app_list.urllib.request.urlopen = urlopen
+        data = app_list.pinned_download("https://example.com/app.zip", self.cache.name, stamp,
+                                        self.PINNED, "app.json")
+        return data, len(served)
+
+    def test_a_hiccup_passes_on_the_second_try(self):
+        self.assertEqual(self.download([b"<html>robot check</html>", self.GOOD]), (self.GOOD, 2))
+
+    def test_the_approved_file_is_asked_for_once(self):
+        self.assertEqual(self.download([self.GOOD]), (self.GOOD, 1))
+
+    def test_a_changed_file_fails_and_says_what_came_back(self):
+        with self.assertRaises(app_list.AppError) as caught:
+            self.download([b"<!DOCTYPE html><p>Checking your browser\x00"])
+        message = str(caught.exception)
+        self.assertIn("twice", message)
+        self.assertIn("a web page", message)
+        self.assertIn("'<!DOCTYPE html><p>Checking your browser.'", message)
+
+    def test_a_bad_cached_github_file_is_downloaded_again(self):
+        # A GitHub file's copy is otherwise reused without asking the site.
+        stamp = "1-2026-12-06"
+        app_list.urllib.request.urlopen = FakeServer(b"cut off")
+        app_list.cached_download("https://example.com/app.zip", self.cache.name, stamp)
+        self.assertEqual(self.download([self.GOOD], stamp), (self.GOOD, 1))
+
+    def test_describe_download(self):
+        self.assertEqual(app_list.describe_download(b""), "0 bytes, empty, starting ''")
+        self.assertIn("a zip file", app_list.describe_download(self.GOOD))
+        self.assertIn("not a zip file", app_list.describe_download(b"\x1f\x8b gzip"))
+
+
 class RuleTests(unittest.TestCase):
     def test_reserved_ids(self):
         self.assertFalse(app_list.id_ok("RiftWii"))
