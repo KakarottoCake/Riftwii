@@ -3921,6 +3921,7 @@ static int rt_rvz_card_read(struct rt_context* ctx, struct rt_rvz_state* st, str
 #define RT_NET_POLL 11u
 #define RT_NET_POLLIN 0x0003u
 #define RT_NET_POLLOUT 0x0008u
+#define RT_NET_POLLHUP 0x0040u
 #define RT_NET_POLL_FAILED 0x00E0u /* POLLERR | POLLHUP | POLLNVAL */
 /* IOS waits in an async timed POLL before every send/receive. Each wait
  * gets only the READ's remaining time, so silence costs one pending poll,
@@ -4066,11 +4067,21 @@ static int rt_rvz_net_step(struct rt_context* ctx, struct rt_rvz_state* st, stru
             return st->net_poll_events == RT_NET_POLLOUT ? rt_rvz_net_send(ctx, st, record)
                                                          : rt_rvz_net_recv(ctx, st, record);
         }
+        /* A hang-up alone while waiting for the reply: the share may have
+         * closed right after sending the rest of it, which can still be
+         * waiting here. The receive hands it over, or returns 0 at the end. */
+        if (result > 0 && st->net_poll_events == RT_NET_POLLIN &&
+            (st->net_poll[2] & RT_NET_POLL_FAILED) == RT_NET_POLLHUP) {
+            return rt_rvz_net_recv(ctx, st, record);
+        }
         if ((st->net_poll[2] & RT_NET_POLL_FAILED) != 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
         return rt_rvz_net_poll(ctx, st, record, st->net_poll_events);
     }
     if (result == RT_NET_EAGAIN) {
         const uint32_t events = record->phase == RT_PHASE_NET_SEND ? RT_NET_POLLOUT : RT_NET_POLLIN;
+        /* Nothing to hand over after a hang-up: the socket is closed, and
+         * polling it again would only report the hang-up again. */
+        if ((st->net_poll[2] & RT_NET_POLLHUP) != 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
         return rt_rvz_net_poll(ctx, st, record, events);
     }
     if (result < 0) return rt_rvz_net_broke(st, result);
