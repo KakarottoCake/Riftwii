@@ -95,7 +95,9 @@ void test_cancelled_retry() {
         cleanup_calls.clear();
         expect(NetRunInBackground(start_network, true, false), "Could not start mock network job");
         current_thread = 2;
-        pending_job(nullptr);
+        void* (*job)(void*) = pending_job;
+        pending_job = nullptr;
+        job(nullptr);
         current_thread = 1;
         NetWaitForBackground();
         expect(!NetFailed(), "Cancelled retry left the previous network failure cached");
@@ -167,8 +169,17 @@ int LWP_CreateThread(lwp_t* thread, void* (*job)(void*), void*, void*, std::size
     return 0;
 }
 
+// Joining waits for the job to finish: one not run yet runs now, on its
+// own thread, as it would have meanwhile.
 int LWP_JoinThread(lwp_t, void**) {
+    void* (*job)(void*) = pending_job;
     pending_job = nullptr;
+    if (job != nullptr) {
+        const lwp_t joining = current_thread;
+        current_thread = 2;
+        job(nullptr);
+        current_thread = joining;
+    }
     return 0;
 }
 
@@ -410,8 +421,8 @@ void test_unaskable_name_blames_no_server() {
     reply = Reply::Quiet;
 }
 
-// A name only the home network knows (a RiiFS server, a share): the public
-// servers have no address for it, and the router's answer is taken.
+// A full name the public servers have no address for (a home network's own
+// domain): the router is asked after them, and its answer is taken.
 void test_router_finds_home_names() {
     using namespace riftwii::wii;
     reply = Reply::Dns;
@@ -420,7 +431,7 @@ void test_router_finds_home_names() {
     mock_router_address = 0xC0A80105u;
     NetServer found;
     std::string error;
-    expect(ResolveServer("nas.home", 1137, found, error), "The router's answer for a home name was not taken");
+    expect(ResolveServer("files.example.net", 1137, found, error), "The router's answer for a home name was not taken");
     expect(found.ip == 0xC0A80105u && found.port == 1137, "The router's answer was lost");
     expect(asked.size() == 4, "The public servers were not asked first");
     mock_router_address = 0;
@@ -465,6 +476,69 @@ void test_connect_failures() {
     init_result = 0;
     netsock_test_time += 5000;
     expect(NetStart(error), "The network did not start again after the pause");
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// The menu's own retry runs on the network's thread; a start the player is
+// waiting for stops it and tries at once, instead of waiting up to 20 s for
+// it and then trying again.
+void test_player_start_stops_menu_retry() {
+    using namespace riftwii::wii;
+    NetStop();
+    std::string error;
+    init_result = -EIO;
+    expect(!NetStart(error), "A start with no network worked");
+    netsock_test_time += 5000;
+    expect(NetRetryDue() && NetRetryInBackground(), "The menu's retry did not start");
+    init_calls = 0;
+    expect(!NetStart(error, true), "A start with no network worked");
+    expect(init_calls == 1, "A player's start waited for the menu's retry to try the network first");
+    // Back up, for the tests that follow.
+    init_result = 0;
+    expect(NetStart(error, true), "The network did not start once it was back");
+    NetStop();
+}
+
+// Names only the home network knows never go to the public servers, and
+// home addresses are not kept (a device's lease can change).
+void test_home_names_stay_home() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare};
+    fresh_network();
+    mock_router_address = 0xC0A80105u;
+    NetServer found;
+    std::string error;
+    for (const char* name : {"nas", "MyPC.lan", "printer.local", "box.home.arpa"}) {
+        asked.clear();
+        expect(ResolveServer(name, 445, found, error) && found.ip == 0xC0A80105u, "The router's home name was lost");
+        expect(asked.empty(), "A home network name was sent to a public server");
+    }
+    // Asked of the router again, at its new address, not kept.
+    mock_router_address = 0xC0A80106u;
+    expect(ResolveServer("nas", 445, found, error) && found.ip == 0xC0A80106u, "A home name's old address was kept");
+    mock_router_address = 0;
+    NetStop();
+    reply = Reply::Quiet;
+}
+
+// A kept address that cannot be reached is dropped: the next lookup asks.
+void test_unreachable_address_forgotten() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("moved.example", 80, found, error), "The name was not found");
+    SocketTransport transport;
+    mock_connect_result = -ECONNREFUSED;
+    expect(!transport.connect(found, 1000, error), "A refused connection connected");
+    mock_connect_result = 0;
+    asked.clear();
+    expect(ResolveServer("moved.example", 80, found, error) && asked.size() == 1,
+           "An address that could not be reached was kept");
     NetStop();
     reply = Reply::Quiet;
 }
@@ -577,6 +651,9 @@ int main() {
     test_unaskable_name_blames_no_server();
     test_router_finds_home_names();
     test_connect_failures();
+    test_player_start_stops_menu_retry();
+    test_home_names_stay_home();
+    test_unreachable_address_forgotten();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();
     test_cancelled_retry();

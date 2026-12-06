@@ -9,6 +9,7 @@
 #include <poll.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -339,6 +340,22 @@ PublicLookup resolve_through_public_dns(const std::string& host, std::uint32_t& 
     return no_address ? PublicLookup::NoAddress : PublicLookup::NoAnswer;
 }
 
+// A name only a home network can know: one word (a PC's name, "nas"), or
+// a name under one of the suffixes home routers and devices use. It goes
+// to the router (and the Wii's own DNS settings), never to the public
+// servers, which cannot know it and need not hear it.
+bool home_network_name(const std::string& host) {
+    if (host.find('.') == std::string::npos) return true;
+    std::string lower;
+    for (const char c : host) lower += static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    while (!lower.empty() && lower.back() == '.') lower.pop_back();
+    for (const char* suffix : {".lan", ".local", ".home", ".internal", ".localdomain", ".home.arpa"}) {
+        const std::size_t length = std::strlen(suffix);
+        if (lower.size() > length && lower.compare(lower.size() - length, length, suffix) == 0) return true;
+    }
+    return false;
+}
+
 bool cached_name(const std::string& host, std::uint32_t& ip) {
     for (const CachedName& name : g_names) {
         if (name.host != host) continue;
@@ -347,6 +364,13 @@ bool cached_name(const std::string& host, std::uint32_t& ip) {
         return true;
     }
     return false;
+}
+
+// A server that cannot be reached at a kept address is looked up afresh
+// next time: the name may have moved.
+void forget_address(std::uint32_t ip) {
+    g_names.erase(std::remove_if(g_names.begin(), g_names.end(), [ip](const CachedName& name) { return name.ip == ip; }),
+                  g_names.end());
 }
 
 void remember_name(const std::string& host, std::uint32_t ip) {
@@ -430,7 +454,17 @@ void check_connection(bool public_asked) {
 
 }  // namespace
 
+// The menu's own try at a network that is down (NetRetryInBackground).
+static void retry_job() {
+    std::string why;
+    NetStart(why);
+}
+
 bool NetStart(std::string& error, bool retry) {
+    // A start from the menu while its own retry runs (up to 20 s with no
+    // Wi-Fi) is someone waiting (Download, Test network, a save): the
+    // retry stops within a tenth of a second and this start tries itself.
+    if (g_job == retry_job && LWP_GetSelf() != g_job_thread) NetCancelBackground();
     NetWaitForBackground();
     if (g_up) return true;
     if (!retry && in_retry_pause()) {
@@ -472,7 +506,13 @@ bool NetStart(std::string& error, bool retry) {
         if (!retry) {
             g_next_retry_ms = g_next_retry_ms * 2 < kLongestRetryMs ? g_next_retry_ms * 2 : kLongestRetryMs;
         }
-        logf("Network: %s; trying again in %u s\n", error.c_str(), static_cast<unsigned>(pause_ms / 1000));
+        // Only the first failure in a row is logged (the log goes into
+        // problem reports, and the menu tries every minute while it is
+        // open); "connected again" says when it ends.
+        if (!g_had_trouble) {
+            logf("Network: %s; trying again in %u s, then every so often without logging until it is back\n",
+                 error.c_str(), static_cast<unsigned>(pause_ms / 1000));
+        }
         // A start that failed leaves IOS half set up: the next try starts
         // from a closed service, as after a lost connection (net_init
         // returns at once while its handle is still open). It may be
@@ -508,6 +548,8 @@ unsigned NetRecoveries() { return g_recoveries; }
 bool NetRetryDue() { return g_had_trouble && !g_up && !in_retry_pause(); }
 
 bool NetDown() { return g_had_trouble && !g_up; }
+
+bool NetRetryInBackground() { return NetRunInBackground(retry_job, true, false); }
 
 void NetStop() {
     NetWaitForBackground();
@@ -597,7 +639,9 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     // IOS's resolver (the router's or the typed-in servers) comes next,
     // then the typed-in servers asked directly.
     bool public_all_silent = false;
-    const PublicLookup public_lookup = resolve_through_public_dns(address, found, public_all_silent);
+    const PublicLookup public_lookup = home_network_name(address)
+                                           ? PublicLookup::NotAsked
+                                           : resolve_through_public_dns(address, found, public_all_silent);
     bool resolved = public_lookup == PublicLookup::Found;
     if (!resolved && !cancelled()) {
         hostent* host = net_gethostbyname(address.c_str());
@@ -610,7 +654,10 @@ bool ResolveServer(const std::string& address, std::uint16_t port, NetServer& ou
     }
     if (!resolved && !cancelled()) resolved = resolve_through_saved_dns(address, found);
     if (resolved) {
-        remember_name(address, found);
+        // Only public addresses are kept: a home device's can change at
+        // the router's next lease, and a private address for a public name
+        // is a login page's or a router's that took the question over.
+        if (!private_address(found)) remember_name(address, found);
         out.ip = found;
         out.port = port;
         return true;
@@ -697,6 +744,7 @@ bool SocketTransport::connect(const NetServer& server, int timeout_ms, std::stri
     if (rc != 0) {
         error = "cannot connect to " + server.label() + " (" + std::to_string(rc) + ")";
         close();
+        forget_address(server.ip);
         // A refusal is an answer: the network works, the server is not
         // listening. Anything else (no answer at all) may be a lost Wi-Fi.
         if (rc != -ECONNREFUSED && !cancelled()) check_connection(false);
