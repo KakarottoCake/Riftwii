@@ -5819,3 +5819,9 @@ msgstr "테마에 음악이 없으면 Wii 메뉴 음악을 써요."
 
 msgid "Quiet makes the pointer click softer."
 msgstr "조용하게를 고르면 포인터 소리가 작아져요."
+
+msgid "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause)."
+msgstr "usmb2: Ronnie Sahlberg (MIT), unfs4: Ronnie Sahlberg (BSD-2-Clause)."
+
+msgid "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm."
+msgstr "RSA Data Security, Inc. MD4 Message-Digest Algorithm. MD5는 RSA Data Security, Inc. MD5 Message-Digest Algorithm에 기반합니다."

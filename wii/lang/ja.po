@@ -5819,3 +5819,9 @@ msgstr "テーマに曲がなければ、Wiiメニューの曲を使います。
 
 msgid "Quiet makes the pointer click softer."
 msgstr "静かにするとポインターの音が小さくなります。"
+
+msgid "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause)."
+msgstr "usmb2：Ronnie Sahlberg (MIT)、unfs4：Ronnie Sahlberg (BSD-2-Clause)。"
+
+msgid "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm."
+msgstr "RSA Data Security, Inc. MD4 Message-Digest Algorithm。MD5 は RSA Data Security, Inc. MD5 Message-Digest Algorithm に基づきます。"

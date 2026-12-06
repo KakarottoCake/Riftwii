@@ -188,6 +188,10 @@ contains theirs names them in its file header, and
   code copied.
 - **pugixml** by Arseny Kapoulkine, **Zstandard** by Meta, **BearSSL**
   by Thomas Pornin, **FreeType**, **zlib**, **libogg**, **Tremor**, **libmad**.
+- **usmb2** (MIT) and **unfs4** (BSD-2-Clause) by Ronnie Sahlberg, for
+  read-only network shares. usmb2 includes the RSA Data Security, Inc.
+  MD4 Message-Digest Algorithm and code derived from the RSA Data
+  Security, Inc. MD5 Message-Digest Algorithm; their notices are retained.
 - **libretro-thumbnails** and its contributors (including MobyGames and Fandom)
   for emulator covers, and **SteamGridDB** and its contributors for optional
   fallback covers. Original game artwork belongs to its developers and publishers.

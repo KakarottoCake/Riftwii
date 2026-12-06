@@ -1,0 +1,512 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "riftwii/netshare.hpp"
+#include "riftwii/netshare_client.hpp"
+#include "riftwii/byteorder.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace riftwii;
+using namespace riftwii::netshare;
+
+namespace {
+
+int failures = 0;
+#define EXPECT(condition) do { if (!(condition)) { std::cerr << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
+
+void big32(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) bytes[at + i] = static_cast<std::uint8_t>(value >> (24 - i * 8));
+}
+
+void little(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint64_t value, unsigned count = 4) {
+    for (unsigned i = 0; i < count; ++i) bytes[at + i] = static_cast<std::uint8_t>(value >> (i * 8));
+}
+
+std::uint32_t get_little(const std::uint8_t* bytes) {
+    return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8) |
+           (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
+}
+
+void append32(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
+    const auto at = bytes.size();
+    bytes.resize(at + 4);
+    big32(bytes, at, value);
+}
+
+void append_attrs(std::vector<std::uint8_t>& bytes, std::uint32_t type = 1) {
+    for (auto value : {2u, 0x12u, 0x200000u, 24u, type, 1u, 17u, 0u, 0u, 0u}) append32(bytes, value);
+}
+
+Address parsed(const std::string& text) {
+    Address address;
+    std::string error;
+    EXPECT(parse_address(text, address, error));
+    return address;
+}
+
+void addresses() {
+    Address address;
+    std::string error;
+    EXPECT(parse_address("smb://192.168.1.20/Games", address, error));
+    EXPECT(address.host == "192.168.1.20" && address.share == "Games" && address.user.empty());
+    EXPECT(parse_address("smb://user@server/Games/Title", address, error));
+    EXPECT(address.user == "user" && address.password.empty() && address.folder == "Title");
+    EXPECT(parse_address("smb://u%40ser:p%40ss%3Aword@server/My%20Games/folder%20one/", address, error));
+    EXPECT(address.user == "u@ser" && address.password == "p@ss:word");
+    EXPECT(address.share == "My Games" && address.folder == "folder one");
+    EXPECT(address.label() == "smb://u%40ser@server/My%20Games");
+    EXPECT(address.label().find("p@ss") == std::string::npos);
+    EXPECT(parse_address("smb://user:@server/Games", address, error));
+    EXPECT(address.password.empty());
+    EXPECT(parse_address("nfs://server/export/path/folder%20one", address, error));
+    EXPECT(address.protocol == Protocol::Nfs4 && address.folder == "export/path/folder one");
+    EXPECT(address.label() == "nfs://server");
+    EXPECT(parse_address("smb://host/Games/%E6%97%A5.iso", address, error));
+    EXPECT(address.folder == u8"日.iso");
+    for (const auto* bad : {"", "http://host/share", "smb://host", "smb://host/", "smb://host:445/share",
+             "smb://999.1.1.1/share", "smb://1.2.3/share", "smb://host/a/../b", "smb://host/a/%2e%2e",
+             "smb://host/a/%00", "smb://host/a/%0A", "smb://host/a/%xx", "smb://host/a/%2",
+             "smb://host/a//b", "smb://host/a/%5cb", "smb://host/a/c:d", "smb://@host/share",
+             "smb://u:p@ss@host/share", "nfs://user@host/export", "nfs://host/../export", "smb://[::1]/share",
+             "smb://a.-host/share", "smb://a-.host/share", "smb://u:%C3%A9@host/share",
+             "smb://host/Games/%FF.iso", "nfs://host/export/%ED%A0%80", "smb://host/Games/%C0%AF"}) {
+        EXPECT(!parse_address(bad, address, error));
+        EXPECT(address.host.empty() && address.password.empty());
+    }
+    EXPECT(!parse_address("smb://" + std::string(32, 'u') + "@host/share", address, error));
+    EXPECT(!parse_address("smb://u:" + std::string(32, 'p') + "@host/share", address, error));
+    EXPECT(!parse_address("smb://host/" + std::string(256, 'a'), address, error));
+    EXPECT(!parse_address(std::string(kMaxAddress + 1, 'a'), address, error));
+    EXPECT(!parse_address(std::string("smb://u:p\0secret@host/share", 27), address, error));
+
+    std::vector<Address> shares;
+    std::vector<ConfigError> errors;
+    EXPECT(parse_config("# comment\r\n\n smb://u:private@host/a \r\ninvalid private\n\tnfs://host/export\n", shares, errors, error));
+    EXPECT(shares.size() == 2 && errors.size() == 1 && errors[0].line == 4);
+    EXPECT(errors[0].reason.find("private") == std::string::npos);
+    std::string many;
+    for (std::size_t i = 0; i <= kMaxShares; ++i) many += "smb://host/a\n";
+    EXPECT(parse_config(many, shares, errors, error));
+    EXPECT(shares.size() == kMaxShares && errors.size() == 1 && errors[0].line == kMaxShares + 1);
+    EXPECT(!parse_config(std::string(kMaxConfigBytes + 1, '#'), shares, errors, error));
+}
+
+void names_and_limits() {
+    EXPECT(valid_name("Title [RMCE01].iso"));
+    EXPECT(valid_name(std::string(255, 'a')));
+    for (const std::string& name : {std::string(), std::string("."), std::string(".."), std::string("a/b"),
+             std::string("a\\b"), std::string("a:b"), std::string("a\0b", 3), std::string(256, 'a'), std::string("a\nb")}) {
+        EXPECT(!valid_name(name));
+    }
+    EXPECT(valid_path("") && valid_path("a/b/c"));
+    EXPECT(!valid_path("/a") && !valid_path("a/") && !valid_path("a//b") && !valid_path("a/../b"));
+    std::string deep = "a";
+    for (std::size_t i = 1; i < kMaxDepth; ++i) deep += "/a";
+    EXPECT(valid_path(deep));
+    EXPECT(!valid_path(deep + "/a"));
+    std::vector<Entry> entries;
+    for (std::size_t i = 0; i < kMaxEntries; ++i) entries.push_back({std::to_string(i), 0, false});
+    std::string error;
+    EXPECT(validate_listing(entries, error));
+    entries.push_back({"overflow", 0, false});
+    EXPECT(!validate_listing(entries, error));
+    entries = {{"repeat", 0, false}, {"repeat", 0, true}};
+    EXPECT(!validate_listing(entries, error));
+    entries = {{"../escape.iso", 0, false}};
+    EXPECT(!validate_listing(entries, error));
+}
+
+std::vector<std::uint8_t> disc(bool wii = true) {
+    std::vector<std::uint8_t> bytes(0x100);
+    std::memcpy(bytes.data(), "RMCE01", 6);
+    std::memcpy(bytes.data() + 0x20, "A Wii game", 10);
+    big32(bytes, wii ? 0x18 : 0x1c, wii ? kWiiMagic : kGameCubeMagic);
+    return bytes;
+}
+
+class MemoryShare final : public Share {
+public:
+    std::map<std::string, std::vector<Entry>> folders;
+    std::map<std::string, std::vector<std::uint8_t>> files;
+    std::vector<std::string> listed;
+    bool connect(const Address&, std::string&) override { return true; }
+    void disconnect() override {}
+    bool list(const std::string& folder, std::vector<Entry>& out, std::string& error) override {
+        listed.push_back(folder);
+        const auto found = folders.find(folder);
+        if (found == folders.end()) {
+            error = "missing folder";
+            return false;
+        }
+        out = found->second;
+        return true;
+    }
+    bool stat(const std::string& path, Entry& out, std::string&) override {
+        const auto found = files.find(path);
+        if (found == files.end()) return false;
+        out = {path, found->second.size(), false};
+        return true;
+    }
+    bool read(const std::string& path, std::uint64_t offset, void* buffer,
+              std::size_t length, std::string& error) override {
+        const auto found = files.find(path);
+        if (found == files.end() || offset > found->second.size() || length > found->second.size() - offset) {
+            error = "short fake read";
+            return false;
+        }
+        std::memcpy(buffer, found->second.data() + offset, length);
+        return true;
+    }
+};
+
+void collect_log(const std::string& message, void* context) {
+    static_cast<std::vector<std::string>*>(context)->push_back(message);
+}
+
+bool stop_scan() { return true; }
+
+void discovery() {
+    MemoryShare share;
+    share.files["loose.ISO"] = disc();
+    share.files["folder/game.wbfs"].resize(1024);
+    auto& wbfs = share.files["folder/game.wbfs"];
+    std::memcpy(wbfs.data(), "WBFS", 4);
+    big32(wbfs, 4, 200000);
+    wbfs[8] = 9;
+    wbfs[9] = 21;
+    wbfs[12] = 1;
+    const auto header = disc();
+    std::copy(header.begin(), header.end(), wbfs.begin() + 512);
+    share.files["gc.iso"] = disc(false);
+    share.files["bad.iso"] = std::vector<std::uint8_t>(256);
+    share.files["short.iso"] = std::vector<std::uint8_t>(12);
+    share.files["split.wbfs"] = wbfs;
+    share.folders[""] = {{"loose.ISO", 0x100000011ull, false}, {"folder", 0, true},
+        {"gc.iso", 256, false}, {"bad.iso", 256, false}, {"short.iso", 12, false},
+        {"split.wbfs", 1024, false}, {"split.WBF1", 8, false}, {"ignore.rvz", 128, false}};
+    share.folders["folder"] = {{"game.wbfs", 1024, false}, {"nested", 0, true}};
+    std::vector<Game> games;
+    std::vector<std::string> logs;
+    std::string error;
+    const auto address = parsed("smb://u:secret@host/Games");
+    EXPECT(discover(share, address, games, error, collect_log, &logs));
+    EXPECT(games.size() == 2);
+    if (games.size() == 2) {
+        EXPECT(games[0].path == "loose.ISO" && games[0].size == 0x100000011ull);
+        EXPECT(games[0].id == "RMCE01" && games[0].title == "A Wii game");
+        EXPECT(games[1].path == "folder/game.wbfs" && games[1].format == Format::Wbfs);
+        EXPECT(games[1].share.label() == "smb://u@host/Games");
+    }
+    EXPECT(share.listed == std::vector<std::string>({"", "folder"}));
+    EXPECT(logs.size() == 5);
+    for (const auto& message : logs) EXPECT(message.find("secret") == std::string::npos);
+    EXPECT(!discover(share, address, games, error, nullptr, nullptr, stop_scan));
+    EXPECT(games.empty());
+    share.folders[""] = {{"../bad.iso", 100, false}};
+    EXPECT(!discover(share, address, games, error));
+    EXPECT(games.empty());
+    share.folders[""] = {};
+    for (std::size_t i = 0; i < 5; ++i) {
+        const auto folder = std::to_string(i);
+        share.folders[""].push_back({folder, 0, true});
+        for (std::size_t j = 0; j < kMaxEntries; ++j) share.folders[folder].push_back({std::to_string(j), 0, false});
+    }
+    EXPECT(!discover(share, address, games, error));
+    EXPECT(error.find("16384") != std::string::npos);
+}
+
+// A socket-shaped fake. Replies are canned protocol structures; request
+// IDs and offsets are read from the real upstream clients' requests.
+class Server final : public Transport {
+public:
+    Protocol protocol = Protocol::Smb2;
+    bool connected = false;
+    bool broken = false;
+    bool timeout = false;
+    bool oversized = false;
+    bool challenge = false;
+    bool bad_challenge = false;
+    bool bad_directory = false;
+    bool bad_attributes = false;
+    bool long_challenge = false;
+    bool saw_auth = false;
+    bool saw_high_offset = false;
+    bool fail_send = false;
+    bool unicode_name = false;
+    std::vector<std::uint8_t> reply;
+    std::size_t position = 0;
+    std::uint64_t clock = 0;
+    unsigned directories = 0;
+
+    bool connect(const std::string&, std::uint16_t port, int, std::string&) override {
+        protocol = port == 445 ? Protocol::Smb2 : Protocol::Nfs4;
+        connected = true;
+        directories = 0;
+        return true;
+    }
+    void close() override { connected = false; }
+    std::uint64_t now_ms() const override { return clock; }
+
+    bool receive(void* data, std::size_t length, int wait) override {
+        EXPECT(wait > 0 && wait <= 10000);
+        if (timeout) {
+            clock += wait;
+            return false;
+        }
+        if (!connected || position > reply.size() || length > reply.size() - position) return false;
+        std::memcpy(data, reply.data() + position, length);
+        position += length;
+        return true;
+    }
+
+    bool send(const void* data, std::size_t length, int wait) override {
+        EXPECT(wait > 0 && wait <= 10000);
+        if (!connected || fail_send) return false;
+        const auto* request = static_cast<const std::uint8_t*>(data);
+        if (protocol == Protocol::Smb2 && length >= 68) smb(request, length);
+        if (protocol == Protocol::Nfs4 && length >= 76) nfs(request, length);
+        position = 0;
+        return true;
+    }
+
+    void smb(const std::uint8_t* request, std::size_t length) {
+        const auto command = request[16];
+        std::size_t body_size = 8;
+        if (command == 0) body_size = 64;
+        if (command == 3) body_size = 16;
+        if (command == 5) body_size = 88;
+        if (command == 6) body_size = 60;
+        if (command == 8) body_size = 20;
+        if (command == 14 && directories++ == 0) body_size = 8 + 64 + 16;
+        if (command == 1 && challenge && !saw_auth) body_size = 8 + (long_challenge ? 700 : 56);
+        reply.assign(68 + body_size, 0);
+        big32(reply, 0, static_cast<std::uint32_t>(reply.size() - 4));
+        std::memcpy(reply.data() + 4, "\xfeSMB", 4);
+        little(reply, 8, 64, 2);
+        little(reply, 16, command, 2);
+        little(reply, 20, 1);
+        std::memcpy(reply.data() + 28, request + 28, 8);
+        little(reply, 40, 0x12345678);
+        little(reply, 44, 0x123456789abcdef0ull, 8);
+        const auto body = std::size_t(68);
+        if (command == 1 && challenge) {
+            if (!saw_auth) {
+                saw_auth = true;
+                little(reply, 12, 0xc0000016);
+                little(reply, body + 4, 72, 2);
+                little(reply, body + 6, long_challenge ? 700 : 56, 2);
+                std::memcpy(reply.data() + body + 8, "NTLMSSP\0", 8);
+                little(reply, body + 16, 2);
+                little(reply, body + 24, 48);
+                little(reply, body + 48, bad_challenge ? 65000 : (long_challenge ? 600 : 4), 2);
+                little(reply, body + 52, 48);
+                if (long_challenge) {
+                    little(reply, body + 8 + 48, 2, 2);
+                    little(reply, body + 8 + 50, 592, 2);
+                    std::fill(reply.begin() + body + 8 + 52, reply.begin() + body + 8 + 644, 0x61);
+                }
+            }
+        }
+        if (command == 5) {
+            little(reply, body + 48, 0x100000011ull, 8);
+            std::fill(reply.begin() + body + 64, reply.begin() + body + 80, 7);
+        }
+        if (command == 8) {
+            EXPECT(length >= 84 && get_little(request + 72) >= 4);
+            saw_high_offset = get_little(request + 80) != 0;
+            reply[body + 2] = 80;
+            little(reply, body + 4, 4);
+            std::memcpy(reply.data() + body + 16, "data", 4);
+        }
+        if (command == 14) {
+            if (directories == 1) {
+                little(reply, body + 2, 72, 2);
+                little(reply, body + 4, 80);
+                little(reply, body + 8 + 40, 0x100000011ull, 8);
+                little(reply, body + 8 + 60, bad_directory ? 10000 : 16);
+                const char* name = "game.iso";
+                for (unsigned i = 0; i < 8; ++i) reply[body + 8 + 64 + i * 2] = name[i];
+                if (unicode_name) {
+                    little(reply, body + 8 + 60, 10);
+                    const std::uint16_t units[] = {0x65e5, '.', 'i', 's', 'o'};
+                    for (unsigned i = 0; i < 5; ++i) little(reply, body + 8 + 64 + i * 2, units[i], 2);
+                }
+            } else {
+                little(reply, 12, 0x80000006);
+            }
+        }
+        if (broken) reply[4] = 0;
+        if (oversized) big32(reply, 0, 0xffffffff);
+    }
+
+    void nfs(const std::uint8_t* request, std::size_t length) {
+        reply.assign(40, 0);
+        std::memcpy(reply.data() + 4, request + 4, 4);
+        big32(reply, 8, 1);
+        const auto count = be32(request + 72);
+        big32(reply, 36, count);
+        std::size_t at = 76;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            EXPECT(at + 4 <= length);
+            if (at + 4 > length) return;
+            const auto operation = be32(request + at);
+            at += 4;
+            append32(reply, operation);
+            append32(reply, 0);
+            switch (operation) {
+            case 15:
+            case 22: {
+                const auto bytes = be32(request + at);
+                at += 4 + ((bytes + 3) & ~3u);
+                break;
+            }
+            case 24:
+                break;
+            case 10:
+                append32(reply, 4);
+                append32(reply, 0x12345678);
+                break;
+            case 9:
+                at += 12;
+                append_attrs(reply);
+                if (bad_attributes) big32(reply, reply.size() - 28, 20);
+                break;
+            case 25:
+                saw_high_offset = be32(request + at + 16) != 0;
+                at += 28;
+                append32(reply, 1);
+                append32(reply, 4);
+                reply.insert(reply.end(), {'d', 'a', 't', 'a'});
+                break;
+            case 26:
+                at += 36;
+                append32(reply, 0);
+                append32(reply, 0);
+                append32(reply, 1);
+                append32(reply, 0);
+                append32(reply, 1);
+                append32(reply, bad_directory ? 10000 : (unicode_name ? 7 : 8));
+                if (unicode_name) {
+                    const std::string name = u8"日.iso";
+                    reply.insert(reply.end(), name.begin(), name.end());
+                    reply.push_back(0);
+                } else {
+                    reply.insert(reply.end(), {'g', 'a', 'm', 'e', '.', 'i', 's', 'o'});
+                }
+                append_attrs(reply);
+                append32(reply, 0);
+                append32(reply, 1);
+                break;
+            default:
+                EXPECT(false);
+            }
+        }
+        big32(reply, 0, 0x80000000u | static_cast<std::uint32_t>(reply.size() - 4));
+        if (broken) big32(reply, 4, 0xffffffff);
+        if (oversized) big32(reply, 0, 0xffffffff);
+    }
+};
+
+void clients() {
+    for (const auto protocol : {Protocol::Smb2, Protocol::Nfs4}) {
+        Server server;
+        Client client(server);
+        std::string error;
+        const auto address = parsed(protocol == Protocol::Smb2 ? "smb://u:p@host/Games" : "nfs://host/export");
+        EXPECT(client.connect(address, error));
+        std::vector<Entry> entries;
+        EXPECT(client.list("", entries, error));
+        EXPECT(entries.size() == 1);
+        if (!entries.empty()) EXPECT(entries[0].name == "game.iso" && entries[0].size == 0x100000011ull);
+        server.unicode_name = true;
+        server.directories = 0;
+        EXPECT(client.list("", entries, error));
+        EXPECT(entries.size() == 1 && entries[0].name == u8"日.iso");
+        Entry entry;
+        EXPECT(client.stat("game.iso", entry, error));
+        EXPECT(entry.size == 0x100000011ull && !entry.is_folder);
+        char data[4] = {};
+        EXPECT(client.read("game.iso", 0x100000001ull, data, sizeof(data), error));
+        EXPECT(std::memcmp(data, "data", 4) == 0 && server.saw_high_offset);
+        EXPECT(!client.read("../escape", 0, data, sizeof(data), error));
+        EXPECT(!client.read("game.iso", UINT64_MAX, data, sizeof(data), error));
+        EXPECT(!client.read("game.iso", 0, nullptr, 4, error));
+        EXPECT(client.read("game.iso", UINT64_MAX, nullptr, 0, error));
+        client.disconnect();
+        EXPECT(!server.connected && !client.stat("game.iso", entry, error));
+
+        for (unsigned mode = 0; mode < 4; ++mode) {
+            Server failed;
+            failed.broken = mode == 0;
+            failed.timeout = mode == 1;
+            failed.oversized = mode == 2;
+            failed.fail_send = mode == 3;
+            Client other(failed);
+            EXPECT(!other.connect(address, error));
+            EXPECT(!failed.connected);
+        }
+        Server bad;
+        Client other(bad);
+        EXPECT(other.connect(address, error));
+        bad.bad_directory = true;
+        EXPECT(!other.list("", entries, error));
+        EXPECT(entries.empty());
+    }
+    for (bool bad : {false, true}) {
+        Server server;
+        server.challenge = true;
+        server.bad_challenge = bad;
+        Client client(server);
+        std::string error;
+        const bool connected = client.connect(parsed("smb://user:password@host/Games"), error);
+        EXPECT(connected == !bad);
+        EXPECT(server.saw_auth);
+    }
+    {
+        Server large;
+        large.challenge = true;
+        large.long_challenge = true;
+        Client client(large);
+        std::string error;
+        EXPECT(client.connect(parsed("smb://user:password@host/Game%25Share"), error));
+        Entry entry;
+        EXPECT(client.stat(std::string(255, 'a') + ".iso", entry, error) == false);
+        EXPECT(client.stat(std::string(251, 'a') + ".iso", entry, error));
+    }
+    {
+        std::array<Server, 5> servers;
+        std::array<std::unique_ptr<Client>, 5> clients;
+        std::string error;
+        const auto address = parsed("smb://host/Games");
+        for (std::size_t i = 0; i < clients.size(); ++i) {
+            clients[i] = std::make_unique<Client>(servers[i]);
+            EXPECT(clients[i]->connect(address, error) == (i < 4));
+        }
+        clients[0]->disconnect();
+        EXPECT(clients[4]->connect(address, error));
+    }
+    Server server;
+    Client client(server);
+    std::string error;
+    EXPECT(client.connect(parsed("nfs://host/export"), error));
+    server.bad_attributes = true;
+    Entry entry;
+    EXPECT(!client.stat("game.iso", entry, error));
+}
+
+}  // namespace
+
+int main() {
+    addresses();
+    names_and_limits();
+    discovery();
+    clients();
+    if (failures) std::cerr << failures << " netshare checks failed\n";
+    return failures ? 1 : 0;
+}

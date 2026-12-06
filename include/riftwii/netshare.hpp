@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "riftwii/disc.hpp"
+
+namespace riftwii::netshare {
+
+constexpr std::size_t kMaxAddress = 2048;
+constexpr std::size_t kMaxPath = 768;
+constexpr std::size_t kMaxDepth = 32;
+constexpr std::size_t kMaxShares = 32;
+constexpr std::size_t kMaxConfigBytes = 64 * 1024;
+constexpr std::size_t kMaxEntries = 4096;
+constexpr std::size_t kMaxScanEntries = 16384;
+constexpr std::size_t kMaxGames = 2048;
+
+enum class Protocol { Smb2, Nfs4 };
+
+struct Address {
+    Protocol protocol = Protocol::Smb2;
+    std::string host;
+    std::string user;
+    std::string password;  // Never print this struct or the original address.
+    std::string share;     // SMB share; empty for NFS (path starts at its v4 root).
+    std::string folder;    // Decoded path, without leading or trailing '/'.
+
+    // Omits the password and folder, even when either contains '@'.
+    std::string label() const;
+};
+
+struct ConfigError {
+    std::size_t line = 0;
+    std::string reason;  // Fixed explanation only; never the original line.
+};
+
+bool parse_address(const std::string& text, Address& out, std::string& error);
+bool parse_config(const std::string& text, std::vector<Address>& out,
+                  std::vector<ConfigError>& errors, std::string& error);
+bool valid_name(const std::string& name);
+bool valid_path(const std::string& path);  // Empty means the configured folder.
+
+struct Entry {
+    std::string name;
+    std::uint64_t size = 0;
+    bool is_folder = false;
+};
+
+// Rejects an oversized listing before walking it. Servers and test shares
+// use the same checks; names are never normalized into a different name.
+bool validate_listing(const std::vector<Entry>& entries, std::string& error);
+
+class Share {
+public:
+    virtual ~Share() = default;
+    virtual bool connect(const Address& address, std::string& error) = 0;
+    virtual bool list(const std::string& folder, std::vector<Entry>& out, std::string& error) = 0;
+    virtual bool stat(const std::string& path, Entry& out, std::string& error) = 0;
+    // Exact read. A short read, an overflowing range or a closed connection fails.
+    virtual bool read(const std::string& path, std::uint64_t offset, void* buffer,
+                      std::size_t length, std::string& error) = 0;
+    virtual void disconnect() = 0;
+};
+
+enum class Format { Iso, Wbfs };
+
+struct Game {
+    Address share;
+    std::string path;  // Relative to the configured folder, with '/' separators.
+    std::uint64_t size = 0;
+    Format format = Format::Iso;
+    std::string id;
+    std::string title;
+};
+
+using Log = void (*)(const std::string& message, void* context);
+using Stop = bool (*)();
+
+// Connected share; root and one level of game folders. A failed folder or
+// file is logged and skipped. Cancellation/bounds failures discard output.
+bool discover(Share& share, const Address& address, std::vector<Game>& out, std::string& error,
+              Log log = nullptr, void* context = nullptr, Stop stop = nullptr);
+
+}  // namespace riftwii::netshare

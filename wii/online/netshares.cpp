@@ -1,0 +1,160 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "netshares.hpp"
+
+#include "log.hpp"
+#include "netsock.hpp"
+#include "riftwii/checkedalloc.hpp"
+
+#include <ogc/lwp_watchdog.h>
+
+#include <atomic>
+#include <cstdio>
+#include <new>
+
+namespace riftwii::wii {
+namespace {
+
+std::atomic<bool> g_scanning{false};
+std::vector<netshare::Game> g_games;
+std::string g_error;
+
+class ShareSocket final : public netshare::Transport {
+public:
+    bool connect(const std::string& host, std::uint16_t port, int timeout_ms, std::string& error) override {
+        NetServer server;
+        return ResolveServer(host, port, server, error) && socket_.connect(server, timeout_ms, error);
+    }
+
+    bool send(const void* data, std::size_t length, int timeout_ms) override {
+        if (NetCancelRequested() || timeout_ms <= 0) return false;
+        socket_.set_receive_timeout(timeout_ms);
+        return socket_.send(data, length);
+    }
+
+    bool receive(void* data, std::size_t length, int timeout_ms) override {
+        const auto started = now_ms();
+        auto* destination = static_cast<std::uint8_t*>(data);
+        while (length != 0) {
+            const auto elapsed = now_ms() - started;
+            if (NetCancelRequested() || timeout_ms <= 0 || elapsed >= static_cast<unsigned>(timeout_ms)) return false;
+            socket_.set_receive_timeout(timeout_ms - static_cast<int>(elapsed));
+            std::size_t got = 0;
+            if (!socket_.receive_some(destination, length, got) || got == 0) return false;
+            destination += got;
+            length -= got;
+        }
+        return true;
+    }
+
+    void close() override { socket_.close(); }
+    std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
+
+private:
+    SocketTransport socket_;
+};
+
+void share_log(const std::string& message, void*) {
+    logf("Network shares: %s\n", message.c_str());
+}
+
+bool read_settings(std::string& text) {
+    FILE* file = std::fopen("sd:/riftwii/shares.txt", "rb");
+    if (!file) {
+        g_error = "shares.txt could not be opened";
+        return false;
+    }
+    char bytes[1024];
+    bool ok = true;
+    for (;;) {
+        const std::size_t count = std::fread(bytes, 1, sizeof(bytes), file);
+        if (count > netshare::kMaxConfigBytes - text.size() || !try_append(text, bytes, count)) {
+            g_error = "shares.txt exceeds 64 KiB or the available memory";
+            ok = false;
+            break;
+        }
+        if (count != sizeof(bytes)) {
+            ok = std::ferror(file) == 0;
+            if (!ok) g_error = "shares.txt could not be read";
+            break;
+        }
+    }
+    std::fclose(file);
+    return ok;
+}
+
+void scan_shares() {
+    g_games.clear();
+    g_error.clear();
+    std::string text;
+    std::vector<netshare::Address> addresses;
+    std::vector<netshare::ConfigError> errors;
+    if (read_settings(text) && netshare::parse_config(text, addresses, errors, g_error)) {
+        // Never log the text, including a malformed line: it can contain
+        // a password even when the parser cannot recognize the address.
+        text.clear();
+        for (const auto& error : errors) {
+            logf("Network shares: skipped shares.txt line %u (%s).\n",
+                 static_cast<unsigned>(error.line), error.reason.c_str());
+        }
+        if (!addresses.empty() && NetStart(g_error)) {
+            ShareSocket transport;
+            netshare::Client client(transport);
+            for (const auto& address : addresses) {
+                if (NetCancelRequested()) {
+                    g_error = "the share scan was stopped";
+                    break;
+                }
+                logf("Network shares: scanning %s.\n", address.label().c_str());
+                std::vector<netshare::Game> games;
+                std::string error;
+                const bool scanned = client.connect(address, error) &&
+                    netshare::discover(client, address, games, error, share_log, nullptr, NetCancelRequested);
+                client.disconnect();
+                if (!scanned) {
+                    logf("Network shares: %s could not be scanned (%s).\n", address.label().c_str(), error.c_str());
+                    if (g_error.empty()) g_error = error;
+                    continue;
+                }
+                if (games.size() > netshare::kMaxGames - g_games.size() ||
+                    !try_reserve(g_games, g_games.size() + games.size())) {
+                    g_error = "the share game list exceeds its memory or 2048-game limit";
+                    break;
+                }
+                for (auto& game : games) g_games.push_back(std::move(game));
+            }
+        }
+    }
+    if (!g_error.empty()) logf("Network shares: %s.\n", g_error.c_str());
+    logf("Network shares: the scan found %u Wii games.\n", static_cast<unsigned>(g_games.size()));
+    g_scanning.store(false, std::memory_order_release);
+}
+
+}  // namespace
+
+bool StartNetShareScan() {
+    if (NetBackgroundBusy() || g_scanning.exchange(true, std::memory_order_acq_rel)) return false;
+    if (!NetRunInBackground(scan_shares, true, false)) {
+        g_scanning.store(false, std::memory_order_release);
+        return false;
+    }
+    return true;
+}
+
+bool NetSharesBusy() { return g_scanning.load(std::memory_order_acquire); }
+
+const std::vector<netshare::Game>& NetShareGames() {
+    NetWaitForBackground();
+    return g_games;
+}
+
+const std::string& NetShareError() {
+    NetWaitForBackground();
+    return g_error;
+}
+
+std::unique_ptr<netshare::Transport> NetShareTransport() {
+    return std::unique_ptr<netshare::Transport>(new (std::nothrow) ShareSocket);
+}
+
+}  // namespace riftwii::wii

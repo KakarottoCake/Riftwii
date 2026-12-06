@@ -131,6 +131,9 @@ const char* const kCredits[] = {
     "(MIT), FreeType (FreeType License), zlib, Tremor and libogg (BSD-3-Clause), libmad by Underbit "
     "Technologies (GPL-2.0-or-later).",
     "",
+    "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause).",
+    "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm.",
+    "",
     "Menu font: M PLUS 1 SemiBold by the M+ Fonts Project (SIL Open Font License 1.1).",
     "Logo lettering and rare fallback characters: M PLUS Rounded 1c Bold by the M+ Fonts Project (SIL Open Font License 1.1).",
     "Korean font: Noto Sans KR by Adobe and the Noto authors (SIL Open Font License 1.1), "

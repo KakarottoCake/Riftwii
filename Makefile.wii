@@ -35,7 +35,7 @@ WII_DIRS	:=	wii wii/core wii/menu wii/launch wii/hooks wii/controllers wii/stora
 SRC_DIRS	:=	src/fs src/disc src/patching src/net src/art src/data src/ctgpr
 SOURCES		:=	$(WII_DIRS) $(SRC_DIRS) runtime vendor-pugixml/src vendor-zstd \
 				vendor-libgui/source/libwiigui \
-				vendor-libgui/source vendor-wwfc channel/common
+				vendor-libgui/source vendor-wwfc channel/common vendor-usmb2
 # wiidrc.c (FIX94's Wii U GamePad driver) is compiled in: the menus read
 # the GamePad through it, guarded so plain Wii and Dolphin are unaffected.
 EXCLUDES	:=	vendor-libgui/source/demo.cpp vendor-libgui/source/menu.cpp vendor-libgui/source/filebrowser.cpp \
@@ -50,6 +50,8 @@ EXCLUDES	+=	src/patching/gclayout.cpp src/patching/gcclock.cpp src/patching/gcre
 # pugixml's own stream functions (PUGIXML_NO_STL below), libstdc++'s locale
 # and iostream code (over 500 KiB) would be linked into the DOL.
 EXCLUDES	+=	src/patching/patchstream.cpp
+# These whole files are included by bounded RiftWii transport/auth wrappers.
+EXCLUDES	+=	vendor-usmb2/usmb2.c vendor-usmb2/ntlm.c
 # The native CTGP-R launch's planning lives in the ctgpr plugin
 # (Makefile.plugin's ctgpr_SRC, docs/PLUGINS.md "The ctgpr plugin"), loaded
 # only when CTGP-R starts; the DOL keeps ctgpplace.cpp, which places the
@@ -69,7 +71,7 @@ EXCLUDES	+=	src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgppac
 # store is open. The host tests still build them (CMakeLists.txt).
 EXCLUDES	+=	src/net/applist.cpp src/net/appcatalog.cpp
 INCLUDES	:=	$(WII_DIRS) vendor-libgui/source include runtime runtime/resident runtime/pad runtime/gc runtime/shot runtime/fault runtime/vsd vendor-pugixml/src vendor-bearssl/inc vendor-wwfc vendor-zstd \
-				channel/common build-runtime
+				channel/common build-runtime vendor-usmb2 vendor-unfs4
 DATA		:=	wii/assets wii/lang vendor-gecko vendor-libgui/source/images vendor-libgui/source/fonts vendor-libgui/source/sounds vendor-libgui/source/lang \
 				build-runtime
 
@@ -455,6 +457,10 @@ rtrvz.o: CFLAGS += -O2
 # the vendored ones (pugixml's known warning, libgui, zstd) do not.
 FIRST_PARTY_OBJS := $(patsubst %.cpp,%.o,$(patsubst %.c,%.o,$(notdir $(foreach dir,$(WII_DIRS) $(SRC_DIRS) runtime channel/common,$(wildcard $(PROJECT_ROOT)/$(dir)/*.c $(PROJECT_ROOT)/$(dir)/*.cpp)))))
 $(FIRST_PARTY_OBJS): CFLAGS += -Werror
+
+# These objects compile upstream code, with read-only features and an endian
+# header for newlib. The configurable SMB buffer is recorded in NOTICE.md.
+netshare_smb.o netshare_nfs.o netshare_ntlm.o unicode.o hmac-md5.o md5.o md4c.o: CFLAGS += -w -fno-strict-aliasing -I$(PROJECT_ROOT)/src/net/compat -include $(PROJECT_ROOT)/src/net/netshare_vendor.h -include $(PROJECT_ROOT)/src/net/compat/endian.h
 
 -include $(DEPENDS)
 

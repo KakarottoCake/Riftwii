@@ -5819,3 +5819,9 @@ msgstr "Utilise la musique du menu Wii si le thème n’en a pas."
 
 msgid "Quiet makes the pointer click softer."
 msgstr "Le mode Discret adoucit le clic du pointeur."
+
+msgid "usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause)."
+msgstr "usmb2 par Ronnie Sahlberg (MIT), unfs4 par Ronnie Sahlberg (BSD-2-Clause)."
+
+msgid "RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm."
+msgstr "RSA Data Security, Inc. MD4 Message-Digest Algorithm ; MD5 dérivé de RSA Data Security, Inc. MD5 Message-Digest Algorithm."

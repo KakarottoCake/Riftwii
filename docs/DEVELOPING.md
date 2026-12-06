@@ -136,6 +136,11 @@ Two scripts on the card drive a run without hands on a controller:
   in an existing emulated NAND and does not make a new one).
   `test_channel_layout` checks the channel's SD header overlay using
   synthetic one- and two-partition tables, without changing a game image.
+  `netshares` scans the SMB2/NFSv4.0 addresses in `sd:/riftwii/shares.txt`
+  on the network worker and logs every game's safe share label, relative
+  path, size, format, ID6 and title. It waits for the scan before the next
+  command; passwords and bad configuration lines are never logged. See
+  [NETSHARES.md](NETSHARES.md) for server setup and limits.
   The driver is in the test build only:
   `make -f Makefile.wii TEST=1` (the DOL is `riftwii.dol` again, so keep a
   copy of the release one). A release build leaves `wii/launch/autorun.cpp`
