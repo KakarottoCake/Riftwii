@@ -458,14 +458,66 @@ std::uint32_t branch_target(std::uint32_t inst, std::uint32_t at) {
     if (offset & 0x02000000) offset |= 0xFC000000;  // sign-extend the 26-bit offset
     return at + offset;
 }
-// A relative branch (b, bl, bc in any form) the code could take into a block.
-bool is_relative_branch(std::uint32_t inst) {
-    return (opcode(inst) == 16 || opcode(inst) == 18) && (inst & 2) == 0;
-}
 
 // cmpw cr0, rA, rB
 bool is_cmpw(std::uint32_t inst, unsigned ra, unsigned rb) {
     return (inst & 0xFFE007FF) == 0x7C000000 && compare_target(inst) == ra && ((inst >> 11) & 0x1F) == rb;
+}
+
+// The general registers an instruction reads, as a bit mask, for the forms
+// compiled C code uses. A form it does not know reads every volatile
+// register, so a check built on it refuses rather than guesses. rA of 0 in
+// addi/addis and the loads and stores is the number 0, not r0.
+std::uint32_t gpr_reads(std::uint32_t inst) {
+    const unsigned rs = load_target(inst);     // rS (rD for loads)
+    const unsigned ra = compare_target(inst);  // rA
+    const unsigned rb = (inst >> 11) & 0x1F;
+    const std::uint32_t base_a = ra == 0 ? 0 : gpr_bit(ra);
+    switch (opcode(inst)) {
+        case 14: case 15:                                      // addi addis (li lis from 0)
+        case 32: case 34: case 40: case 42: case 46:           // lwz lbz lhz lha lmw
+        case 48: case 50: case 56:                             // lfs lfd psq_l
+        case 52: case 54: case 60:                             // stfs stfd psq_st
+            return base_a;
+        case 33: case 35: case 41: case 43:                    // loads with update
+        case 49: case 51: case 53: case 55: case 57: case 61:  // fp loads and stores with update
+        case 7: case 8: case 12: case 13: case 10: case 11:    // mulli subfic addic addic. cmpli cmpi
+            return gpr_bit(ra);
+        case 36: case 38: case 44:                             // stw stb sth
+            return gpr_bit(rs) | base_a;
+        case 37: case 39: case 45:                             // stwu stbu sthu
+            return gpr_bit(rs) | gpr_bit(ra);
+        case 47:                                               // stmw: rS to r31
+            return (~0u << rs) | base_a;
+        case 21: case 24: case 25: case 26: case 27: case 28: case 29:  // rlwinm ori oris xori xoris andi. andis.
+            return gpr_bit(rs);
+        case 20:                                               // rlwimi keeps part of rA
+            return gpr_bit(rs) | gpr_bit(ra);
+        case 23:                                               // rlwnm
+            return gpr_bit(rs) | gpr_bit(rb);
+        case 16: case 18: case 19:                             // branches, cr logic: no general register
+        case 59: case 63: case 4:                              // floating point and paired singles
+            return 0;
+        case 31: break;
+        default: return kVolatileGprs;
+    }
+    switch ((inst >> 1) & 0x3FF) {
+        // and andc nor eqv xor orc or nand slw srw sraw: rS and rB
+        case 28: case 60: case 124: case 284: case 316: case 412: case 444: case 476:
+        case 24: case 536: case 792:
+            return gpr_bit(rs) | gpr_bit(rb);
+        case 824: case 26: case 922: case 954:                 // srawi cntlzw extsh extsb
+        case 467: case 144:                                    // mtspr mtcrf
+            return gpr_bit(rs);
+        case 339: case 19: case 83: case 371: case 598: case 854:  // mfspr mfcr mfmsr mftb sync eieio
+            return 0;
+        case 151: case 215: case 407: case 150: case 662: case 918:  // stwx stbx sthx stwcx. stwbrx sthbrx
+            return gpr_bit(rs) | base_a | gpr_bit(rb);
+        case 183: case 247: case 439:                          // stwux stbux sthux
+            return gpr_bit(rs) | gpr_bit(ra) | gpr_bit(rb);
+        default:  // add subf mullw divw neg cmpw, the indexed loads, ...: rA and rB
+            return gpr_bit(ra) | gpr_bit(rb);
+    }
 }
 
 // Checks the blocks around one profile-id check, whose bne at `mismatch_at`
@@ -484,6 +536,8 @@ bool check_reregister_blocks(const std::uint8_t* bytes, std::size_t words, std::
     // function's end, right before the state-3 check.
     if (error_at <= mismatch_at || state3_check_at <= error_at + 4) return false;
     std::uint32_t inst = 0;
+    // The code before the error block must not run on into it.
+    if (!word_at(error_at - 4, inst) || !(is_plain_b(inst) || inst == 0x4E800020)) return false;
     if (!word_at(state3_check_at, inst) || inst != 0x2C000003) return false;  // cmpwi r0,3
     if (!word_at(state3_check_at + 4, inst) || !is_bne(inst)) return false;
     const std::uint32_t closing_at = state3_check_at - 4;
@@ -509,36 +563,63 @@ bool check_reregister_blocks(const std::uint8_t* bytes, std::size_t words, std::
         }
     }
     if (!reports_60000 || !calls) return false;
-    // The state-3 block puts lc 2's profile id in r4 and makes a call.
+    // The state-3 block puts lc 2's profile id in r4 and makes a call. The
+    // new words reach it after a call of their own and with r0 and r3-r7
+    // changed, so up to its call it may read only registers a call keeps
+    // (r14-r31, and r1, r2, r13) or ones it set itself; and it may not
+    // branch before that call, so this reading covers every path.
+    if (info_reg < 14) return false;
     const std::uint32_t state3_at = state3_check_at + 8;
     bool profile_in_r4 = false, state3_calls = false;
+    std::uint32_t defined = 0;
     for (std::uint32_t at = state3_at; at < state3_at + 12 * 4; at += 4) {
         if (!word_at(at, inst)) return false;
+        if (is_bl(inst)) {
+            state3_calls = profile_in_r4;
+            break;
+        }
+        const unsigned xo = (inst >> 1) & 0x3FF;
+        if (opcode(inst) == 16 || opcode(inst) == 18 || (opcode(inst) == 19 && (xo == 16 || xo == 528))) {
+            return false;  // a branch (bc, b, blr, bctr); cr logic such as crclr is fine
+        }
+        if ((gpr_reads(inst) & ~defined & kVolatileGprs) != 0) return false;
+        defined |= gpr_writes(inst);
         if (opcode(inst) == kLoadWord && load_target(inst) == 4 && compare_target(inst) == info_reg &&
             signed_immediate(inst) == profile_field) {
             profile_in_r4 = true;
         }
-        if (is_bl(inst) && profile_in_r4) {
-            state3_calls = true;
-            break;
-        }
     }
     if (!state3_calls) return false;
-    // Nothing but the check's bne may enter the error block: the new words
-    // go over its start, and code jumping into its middle would run them
-    // half way.
-    for (std::size_t i = 0; i < words; ++i) {
-        const std::uint32_t at = base + static_cast<std::uint32_t>(i * 4);
-        if (at >= error_at && at <= closing_at) continue;  // its own branches
-        const std::uint32_t w = be32(bytes + i * 4);
-        if (!is_relative_branch(w) || at == mismatch_at) continue;
-        const std::uint32_t target = branch_target(w, at);
-        if (target >= error_at && target <= closing_at) return false;
-    }
+    found.mismatch_at = mismatch_at;
+    found.closing_at = closing_at;
     found.error_at = error_at;
     found.error_words = (state3_check_at - error_at) / 4;
     found.state3_at = state3_at;
     return true;
+}
+
+// Whether the function at `at` takes no arguments: read to its blr, with no
+// other branch, it must not read r3-r10 before setting them. False too when
+// it can't be read to the end within `words`.
+bool takes_no_arguments(const std::uint8_t* bytes, std::size_t words, std::uint32_t base, std::uint32_t at) {
+    constexpr std::uint32_t kArgumentGprs = 0x000007F8;  // r3-r10
+    constexpr unsigned kMostWords = 32;
+    std::uint32_t defined = 0;
+    for (unsigned n = 0; n < kMostWords; ++n, at += 4) {
+        if (at < base || (at & 3) != 0 || (at - base) / 4 >= words) return false;
+        const std::uint32_t inst = be32(bytes + (at - base));
+        if (inst == 0x4E800020) return true;  // blr
+        const unsigned xo = (inst >> 1) & 0x3FF;
+        if (opcode(inst) == 16 || opcode(inst) == 18 || (opcode(inst) == 19 && (xo == 16 || xo == 528))) return false;
+        if ((gpr_reads(inst) & ~defined & kArgumentGprs) != 0) return false;
+        defined |= gpr_writes(inst);
+    }
+    return false;
+}
+
+std::uint32_t any_branch_target(std::uint32_t inst, std::uint32_t at) {
+    if ((inst & 2) == 0) return branch_target(inst, at);
+    return branch_target(inst, 0);  // absolute: the offset is the address
 }
 
 }  // namespace
@@ -547,14 +628,16 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
                                DwcReregisterSites& found) {
     const std::size_t words = size / 4;
     const auto word = [&](std::size_t i) { return be32(bytes + i * 4); };
-    for (std::size_t i = 0; i + 9 <= words; ++i) {
+    // Each signature is read only as far as it goes: the copy is 8 words,
+    // the NAS userid call 1 before and 5 from here, the check 9.
+    for (std::size_t i = 0; i < words; ++i) {
         const std::uint32_t w0 = word(i);
         if (!is_small_data_load(w0)) continue;
         const unsigned control_reg = load_target(w0);
         const std::int32_t control = signed_immediate(w0);
 
         // The registration's copy of the pseudo login id into the temporary one.
-        {
+        if (i + 8 <= words) {
             const std::uint32_t c1 = word(i + 1);
             const unsigned user_reg = load_target(c1);
             if (opcode(c1) == kLoadWord && compare_target(c1) == control_reg && user_reg != control_reg) {
@@ -581,7 +664,7 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
 
         // The registration's NAS userid: bl getter just before this load,
         // then mr r5,r3; mr r6,r4; addi r3,rX,temp; bl.
-        if (i >= 1) {
+        if (i >= 1 && i + 5 <= words) {
             const std::uint32_t g0 = word(i - 1);
             const std::uint32_t g4 = word(i + 3);
             if (is_bl(g0) && word(i + 1) == 0x7C651B78 && word(i + 2) == 0x7C862378 && opcode(g4) == 14 &&
@@ -592,11 +675,14 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
                 found.userid_getter = branch_target(g0, at);
                 found.getter_control = control;
                 found.getter_temp_field = static_cast<std::uint32_t>(signed_immediate(g4));
+                // The new words call it with r3-r10 as they happen to be.
+                if (!takes_no_arguments(bytes, words, base, found.userid_getter)) ++found.getter_unclear;
             }
         }
 
         // The check: lwz r0,state(rC); cmpwi r0,2; bne; lwz rA,user(rC);
         // lwz rB,profile(rI); lwz rA,id(rA); cmpw rA,rB; bne.
+        if (i + 9 > words) continue;
         const std::uint32_t w1 = word(i + 1), w3 = word(i + 3), w4 = word(i + 4), w5 = word(i + 5);
         const std::uint32_t w6 = word(i + 6), w7 = word(i + 7), w8 = word(i + 8);
         if (!is_lwz(w1, 0, control_reg) || word(i + 2) != 0x2C000002 || !is_bne(w3)) continue;
@@ -616,6 +702,8 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
             ++found.check_matches;
             found.error_at = blocks.error_at;
             found.error_words = blocks.error_words;
+            found.mismatch_at = blocks.mismatch_at;
+            found.closing_at = blocks.closing_at;
             found.state3_at = blocks.state3_at;
             found.control = control;
             found.state_field = static_cast<std::uint32_t>(signed_immediate(w1));
@@ -626,11 +714,28 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
     }
 }
 
+void count_dwc_block_entries(const std::uint8_t* bytes, std::size_t size, std::uint32_t base,
+                             DwcReregisterSites& found) {
+    if (found.check_matches != 1 || found.error_at == 0) return;
+    // The new words go over the block's start, and a jump into its middle
+    // would run them half way.
+    for (std::size_t i = 0; i < size / 4; ++i) {
+        const std::uint32_t at = base + static_cast<std::uint32_t>(i * 4);
+        if (at >= found.error_at && at <= found.closing_at) continue;  // its own branches
+        const std::uint32_t w = be32(bytes + i * 4);
+        if ((opcode(w) != 16 && opcode(w) != 18) || at == found.mismatch_at) continue;
+        const std::uint32_t target = any_branch_target(w, at);
+        if (target >= found.error_at && target <= found.closing_at) ++found.block_entries;
+    }
+}
+
 const char* plan_dwc_reregister(const DwcReregisterSites& sites, DwcReregisterPlan& out) {
     if (sites.unclear_checks != 0)
         return "a profile id check was found whose error or registration code is not the DWC library's";
     if (sites.check_matches != 1) return "the DWC login's profile id check was not found exactly once";
+    if (sites.block_entries != 0) return "the DWC login's error block can be reached other than by its check";
     if (sites.getter_matches != 1) return "the DWC registration's NAS userid call was not found exactly once";
+    if (sites.getter_unclear != 0) return "the DWC registration's NAS userid function may take arguments";
     if (sites.copy_matches != 1) return "the DWC registration's copy of the pseudo login id was not found exactly once";
     if (sites.getter_control != sites.control || sites.copy_control != sites.control)
         return "the DWC login code's three places do not use the same login control";
@@ -650,10 +755,11 @@ const char* plan_dwc_reregister(const DwcReregisterSites& sites, DwcReregisterPl
     if (!in_reach(at, sites.userid_getter) || !in_reach(branch_at, sites.state3_at))
         return "the DWC login's calls are out of a branch's reach";
 
-    // A login id's first word holds its type in bits 11-12 above the
-    // userid's high 11 bits; the DWC library takes a temporary login id as
-    // usable only when the type is 1 (its own check of the control's
-    // temporary id), so that is written whatever the pseudo id holds.
+    // A login id's first word holds its type in bits 11-12 above the low 11
+    // bits of the userid's high word. The registration goes on only when
+    // the temporary id's type is 1 (in PAL its call at 0x800D06F0 to the
+    // type check at 0x800EBF54), so type 1 is written, whatever the pseudo
+    // id holds.
     constexpr std::uint32_t kLoginIdTemporary = 1u << 11;
     const std::uint32_t control = static_cast<std::uint32_t>(sites.control) & 0xFFFF;
     out.at = at;

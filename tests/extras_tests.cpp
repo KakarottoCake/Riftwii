@@ -2045,8 +2045,11 @@ struct DwcCodeShape {
     unsigned error_nops = 9;          // filler in the error block (12+ words in all with 9)
     bool reports_60000 = true;
     bool state3_asks_profile = true;  // the state-3 block puts lc 2's profile id in r4
-    bool branch_into_error = false;   // other code jumps into the error block's middle
+    unsigned info_reg = 30;           // where lc 2's info is (a register a call keeps)
+    bool state3_reads_volatile = false;  // the state-3 block reads r9, which the new words don't keep
+    bool falls_into_error = false;    // the word before the error block is not a b
     bool getter = true;
+    bool getter_reads_r3 = false;     // the getter takes an argument in r3
     std::int16_t getter_control = -0x5000;
     bool copy = true;
     std::uint16_t copy_temp = 80;
@@ -2071,7 +2074,7 @@ DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
     const std::size_t state_bne = w.size();
     w.push_back(0);           // bne  state3 check
     w.push_back(0x80630020);  // lwz  r3,32(r3): user data
-    w.push_back(0x801E0004);  // lwz  r0,4(r30): lc 2's profile id
+    w.push_back(0x80000004 | (shape.info_reg << 16));  // lwz  r0,4(rI): lc 2's profile id
     w.push_back(0x8063001C);  // lwz  r3,28(r3): the stored one
     w.push_back(0x7C030000);  // cmpw r3,r0
     const std::size_t mismatch_bne = w.size();
@@ -2095,8 +2098,8 @@ DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
     w.push_back(0);           // bne  end
     code.state3_at = here();
     w.push_back(0x3CE08010);  // lis  r7,0x8010
-    w.push_back(shape.state3_asks_profile ? 0x809E0004 : 0x809E0008);  // lwz r4,4(r30)
-    w.push_back(0x7FA3EB78);  // mr   r3,r29
+    w.push_back((shape.state3_asks_profile ? 0x80800004 : 0x80800008) | (shape.info_reg << 16));  // lwz r4,4(rI)
+    w.push_back(shape.state3_reads_volatile ? 0x7D234B78 : 0x7FA3EB78);  // mr r3,r9 / mr r3,r29
     w.push_back(branch(0x48000001, here(), base));  // bl (ask for the profile)
     const std::uint32_t end = here();
     w.push_back(0x80010044);  // lwz  r0,68(r1)
@@ -2108,12 +2111,12 @@ DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
     w[match_b] = branch(0x48000000, base + static_cast<std::uint32_t>(match_b * 4), end);
     w[error_b] = branch(0x48000000, base + static_cast<std::uint32_t>(error_b * 4), end);
     w[state3_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(state3_bne * 4), end);
-    if (shape.branch_into_error) {
-        w[match_path] = branch(0x41820000, base + static_cast<std::uint32_t>(match_path * 4), code.error_at + 8);
-    }
+    (void)match_path;
+    if (shape.falls_into_error) w[match_b] = 0x60000000;  // nop: the match path runs on into the error block
 
     // The NAS userid getter: r3:r4 from a global.
     code.getter_at = here();
+    if (shape.getter_reads_r3) w.push_back(0x80630000);  // lwz r3,0(r3): an argument
     w.push_back(0x3C808030);  // lis  r4,0x8030
     w.push_back(0x80640100);  // lwz  r3,0x100(r4)
     w.push_back(0x80840104);  // lwz  r4,0x104(r4)
@@ -2148,7 +2151,12 @@ DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
 DwcReregisterSites find_dwc(const DwcCode& code, std::uint32_t base) {
     DwcReregisterSites sites;
     find_dwc_reregister_sites(code.bytes.data(), code.bytes.size(), base, sites);
+    count_dwc_block_entries(code.bytes.data(), code.bytes.size(), base, sites);
     return sites;
+}
+std::vector<std::uint8_t> one_word(std::uint32_t x) {
+    return {static_cast<std::uint8_t>(x >> 24), static_cast<std::uint8_t>(x >> 16), static_cast<std::uint8_t>(x >> 8),
+            static_cast<std::uint8_t>(x)};
 }
 }  // namespace
 
@@ -2170,6 +2178,10 @@ void TestWfcOldLicense() {
     EXPECT_EQ(sites.copy_matches, 1u);
     EXPECT_EQ(sites.copy_temp_field, 80u);
     EXPECT_EQ(sites.pseudo_field, 4u);
+    EXPECT_EQ(sites.getter_unclear, 0u);
+    EXPECT_EQ(sites.block_entries, 0u);
+    // The login control is in r3 at the check, as in the game: allowed,
+    // since the new words load it again from r13.
 
     DwcReregisterPlan plan;
     EXPECT_TRUE(plan_dwc_reregister(sites, plan) == nullptr);
@@ -2190,8 +2202,7 @@ void TestWfcOldLicense() {
     EXPECT_EQ(plan.words[11], 0x48000000u | ((code.state3_at - last) & 0x03FFFFFCu));  // b state 3
 
     // Refused, with nothing planned: an error block that does not report
-    // -60000, a state-3 block that does not ask for lc 2's profile, a jump
-    // into the error block from elsewhere.
+    // -60000, a state-3 block that does not ask for lc 2's profile.
     DwcCodeShape no_60000;
     no_60000.reports_60000 = false;
     sites = find_dwc(dwc_code(no_60000, base), base);
@@ -2205,11 +2216,54 @@ void TestWfcOldLicense() {
     sites = find_dwc(dwc_code(no_profile, base), base);
     EXPECT_EQ(sites.unclear_checks, 1u);
     EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
-    DwcCodeShape entered;
-    entered.branch_into_error = true;
-    sites = find_dwc(dwc_code(entered, base), base);
+    // lc 2's info in a register the getter call may change.
+    DwcCodeShape volatile_info;
+    volatile_info.info_reg = 9;
+    sites = find_dwc(dwc_code(volatile_info, base), base);
     EXPECT_EQ(sites.unclear_checks, 1u);
     EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A state-3 block that reads a volatile register (r9) before setting it.
+    DwcCodeShape reads_volatile;
+    reads_volatile.state3_reads_volatile = true;
+    sites = find_dwc(dwc_code(reads_volatile, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // Code before the error block that runs on into it.
+    DwcCodeShape falls;
+    falls.falls_into_error = true;
+    sites = find_dwc(dwc_code(falls, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A getter that reads r3 before setting it: it takes an argument.
+    DwcCodeShape getter_argument;
+    getter_argument.getter_reads_r3 = true;
+    sites = find_dwc(dwc_code(getter_argument, base), base);
+    EXPECT_EQ(sites.getter_matches, 1u);
+    EXPECT_EQ(sites.getter_unclear, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A jump into the error block's middle from another region; a branch
+    // there that lands elsewhere does not count, nor does the check's bne.
+    const std::uint32_t elsewhere = 0x80500000;
+    const std::uint32_t into = code.error_at + 8;
+    sites = find_dwc(code, base);
+    const std::vector<std::uint8_t> outside = one_word(0x48000000u);  // b . (lands on itself)
+    count_dwc_block_entries(outside.data(), outside.size(), elsewhere, sites);
+    EXPECT_EQ(sites.block_entries, 0u);
+    const std::vector<std::uint8_t> jump = one_word(0x48000000u | ((into - elsewhere) & 0x03FFFFFCu));  // b error+8
+    count_dwc_block_entries(jump.data(), jump.size(), elsewhere, sites);
+    EXPECT_EQ(sites.block_entries, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // Each signature is read only as far as it goes: the copy is the last
+    // thing in a region and still found; one word less and it is not.
+    {
+        const std::size_t without_blr = code.bytes.size() - 4;
+        DwcReregisterSites cut;
+        find_dwc_reregister_sites(code.bytes.data(), without_blr, base, cut);
+        EXPECT_EQ(cut.copy_matches, 1u);
+        DwcReregisterSites shorter;
+        find_dwc_reregister_sites(code.bytes.data(), without_blr - 4, base, shorter);
+        EXPECT_EQ(shorter.copy_matches, 0u);
+    }
     // Too short an error block for the twelve words.
     DwcCodeShape short_block;
     short_block.error_nops = 5;

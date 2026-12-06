@@ -1402,9 +1402,12 @@ game at a replacement:
   connects without encryption instead, as other games do, and
   `boot.log` says why); other games are pointed at it as for a custom
   server. A Mario Kart Wii license that has been online on another
-  server (Wiimmfi, Nintendo's) signs up again the first time it goes
-  online on RiftWii's server, instead of stopping with error 60000, so
-  its friend code changes once; friends have to add the new one.
+  server (Wiimmfi, Nintendo's) would stop with error 60000 here; when
+  RiftWii can find the game's code for it, the license signs up again
+  the first time it goes online on RiftWii's server instead, and gets a
+  new friend code on this server, which friends have to add. If an old
+  license still gets error 60000, `boot.log` says why that fix could
+  not go in for this copy of the game.
 
 Nothing changes while packs are on: Mario Kart Wii distributions bring
 their own online setup. On AltWFC, a custom server or RiftWii, Mario Kart Wii
