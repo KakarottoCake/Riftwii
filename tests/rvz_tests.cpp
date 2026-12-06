@@ -708,14 +708,23 @@ void TestDiscImage() {
     std::unique_ptr<RvzImage> wrong;
     EXPECT_FALSE(OpenIso(disc, wrong_key, wrong, error));
     EXPECT_TRUE(error.find("game ID does not match") != std::string::npos);
-    // A key that cannot be unwrapped at all (IOS refusing the ticket).
-    const RvzImage::TitleKeyReader refuse = [](const std::vector<std::uint8_t>&, std::uint8_t*) { return false; };
     const RvzImage::DiscFileMap whole = [&disc](std::uint64_t at, std::uint64_t length, std::uint64_t& file_offset) {
         file_offset = at;
         return at + length <= disc.size();
     };
-    EXPECT_FALSE(RvzImage::open_disc(source(disc), whole, refuse, false, wrong, error));
+    {
+        RvzImage::DiscKeyFailure failure = RvzImage::DiscKeyFailure::None;
+        EXPECT_FALSE(RvzImage::open_disc(source(disc), whole, KeyReader(wrong_key), false, wrong, error, &failure));
+        EXPECT_TRUE(failure == RvzImage::DiscKeyFailure::WrongKey);
+        EXPECT_TRUE(RvzImage::open_disc(source(disc), whole, KeyReader(kTestCommonKey), false, wrong, error, &failure));
+        EXPECT_TRUE(failure == RvzImage::DiscKeyFailure::None);
+    }
+    // A key that cannot be unwrapped at all (IOS refusing the ticket).
+    const RvzImage::TitleKeyReader refuse = [](const std::vector<std::uint8_t>&, std::uint8_t*) { return false; };
+    RvzImage::DiscKeyFailure refused = RvzImage::DiscKeyFailure::None;
+    EXPECT_FALSE(RvzImage::open_disc(source(disc), whole, refuse, false, wrong, error, &refused));
     EXPECT_TRUE(error.find("unwrapped") != std::string::npos);
+    EXPECT_TRUE(refused == RvzImage::DiscKeyFailure::NoKey);
     // A GameCube disc, and a file that is no disc at all.
     std::vector<std::uint8_t> gamecube(disc.begin(), disc.begin() + 0x50000);
     PutBe32(gamecube, 0x18, 0);
@@ -724,6 +733,12 @@ void TestDiscImage() {
     EXPECT_TRUE(error.find("GameCube") != std::string::npos);
     std::vector<std::uint8_t> junk(0x50000, 0x5A);
     EXPECT_FALSE(OpenIso(junk, kTestCommonKey, wrong, error));
+    {
+        // Not about the key: another way to unwrap it would fail the same.
+        RvzImage::DiscKeyFailure failure = RvzImage::DiscKeyFailure::None;
+        EXPECT_FALSE(RvzImage::open_disc(source(junk), whole, KeyReader(kTestCommonKey), false, wrong, error, &failure));
+        EXPECT_TRUE(failure == RvzImage::DiscKeyFailure::Other);
+    }
     // A partition table that points past the file.
     std::vector<std::uint8_t> cut(disc.begin(), disc.begin() + kDiscPartition + 0x100);
     EXPECT_FALSE(OpenIso(cut, kTestCommonKey, wrong, error));

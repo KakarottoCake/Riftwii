@@ -453,7 +453,12 @@ void RvzImage::remember(std::uint32_t index, std::uint32_t payload, std::uint64_
 }
 
 bool RvzImage::open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map, const TitleKeyReader& title_key,
-                         bool holes, std::unique_ptr<RvzImage>& out, std::string& error) {
+                         bool holes, std::unique_ptr<RvzImage>& out, std::string& error,
+                         DiscKeyFailure* failure) {
+    // Anything that returns false below is Other unless it says otherwise.
+    DiscKeyFailure unused = DiscKeyFailure::None;
+    DiscKeyFailure& kind = failure ? *failure : unused;
+    kind = DiscKeyFailure::Other;
     constexpr std::uint32_t kWiiMagic = 0x5D1C9EA3;
     constexpr std::uint32_t kGameCubeMagic = 0xC2339F3D;
     constexpr std::uint64_t kSingleLayerBytes = 143432ull * kSector;  // as d2x sizes a disc
@@ -505,6 +510,7 @@ bool RvzImage::open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map
             // than giving noise.
             if (entry.offset == game.offset) {
                 error = "the game partition's title key could not be unwrapped";
+                kind = DiscKeyFailure::NoKey;
                 return false;
             }
             part.title_key.fill(0);
@@ -549,10 +555,12 @@ bool RvzImage::open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map
     }
     if (std::memcmp(id, head.disc_header.data(), sizeof(id)) != 0) {
         error = "the title key does not decrypt this game (its game ID does not match)";
+        kind = DiscKeyFailure::WrongKey;
         return false;
     }
     out = std::move(image);
     error.clear();
+    kind = DiscKeyFailure::None;
     return true;
 }
 
