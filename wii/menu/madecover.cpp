@@ -339,10 +339,13 @@ const u8* MadeUpCover(const std::string& key, const std::string& title, const st
     if (key.empty() || !skin::blankCover.data || (g_poolTried && !g_poolReady)) return nullptr;
     textBottom = std::clamp(textBottom, kTitleTop / 2, kTitleBottom / 2);
     const std::string label = title + '\n' + id;
+    // One cover per name and room for text: the grid (its badge row kept
+    // clear) and the shelf (the whole cover) each keep theirs, so switching
+    // between them does not make every cover again.
     for (Slot& s : g_slots) {
-        if (s.state == SlotState::Empty || s.key != key) continue;
-        if (s.label != label || s.textBottom != textBottom) {
-            // The name or the view's room for text changed: made again.
+        if (s.state == SlotState::Empty || s.key != key || s.textBottom != textBottom) continue;
+        if (s.label != label) {
+            // The name on it changed: made again.
             s.key.clear();
             break;
         }
@@ -350,7 +353,7 @@ const u8* MadeUpCover(const std::string& key, const std::string& title, const st
         return s.data;
     }
     for (const Request& r : g_waiting)
-        if (r.key == key) return nullptr;
+        if (r.key == key && r.textBottom == textBottom) return nullptr;
     if (g_waiting.size() < kMaxWaiting) g_waiting.push_back({key, label, title, id, textBottom});
     return nullptr;
 }
