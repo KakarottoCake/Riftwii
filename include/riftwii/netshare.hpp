@@ -67,7 +67,7 @@ public:
     virtual void disconnect() = 0;
 };
 
-enum class Format { Iso, Wbfs };
+enum class Format { Iso, Wbfs, Rvz };
 
 struct Game {
     Address share;
