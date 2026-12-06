@@ -1804,45 +1804,170 @@ void TestWfcRiftWii() {
     EXPECT_EQ(((kRiftWiiWfcCaDer[2] << 8) | kRiftWiiWfcCaDer[3]) + 4u, kRiftWiiWfcCaDerLen);
 
     // Data: the device name at 0x8030A598, so lis takes 0x8031 and addi a
-    // negative 0xA598.
+    // negative 0xA598. Every copy is found, across calls.
     std::vector<std::uint8_t> data(0x5B0, 0xEE);
     std::memcpy(data.data() + 0x598, "/dev/net/ssl", 13);
     const std::uint32_t data_base = 0x8030A000;
-    EXPECT_EQ(find_ssl_device_name(data.data(), data.size(), data_base), 0x8030A598u);
-    EXPECT_EQ(find_ssl_device_name(data.data(), 0x598, data_base), 0u);
+    SslDeviceNames ssl_names;
+    find_ssl_device_names(data.data(), data.size(), data_base, ssl_names);
+    EXPECT_EQ(ssl_names.count, 1u);
+    EXPECT_EQ(ssl_names.at[0], 0x8030A598u);
+    SslDeviceNames cut;
+    find_ssl_device_names(data.data(), 0x598, data_base, cut);
+    EXPECT_EQ(cut.count, 0u);
+    std::vector<std::uint8_t> two_names(data);
+    std::memcpy(two_names.data() + 0x100, "/dev/net/ssl", 13);
+    std::memcpy(two_names.data() + 0x200, "/dev/net/sslx", 14);  // a longer name is not it
+    SslDeviceNames both;
+    find_ssl_device_names(two_names.data(), two_names.size(), data_base, both);
+    EXPECT_EQ(both.count, 2u);
+    EXPECT_EQ(both.at[0], 0x8030A100u);
+    EXPECT_EQ(both.at[1], 0x8030A598u);
+    SslDeviceNames many;
+    for (int i = 0; i < 10; ++i) find_ssl_device_names(data.data(), data.size(), data_base, many);
+    EXPECT_EQ(many.count, 8u);
+    EXPECT_EQ(many.overflow, 2u);
 
-    // Code: SSLSetRootCA-like (10), padding, SSLSetBuiltinRootCA-like (13),
-    // one that names the device with another ioctl (an SSLRead), and one
-    // with ioctl 13 that opens something else.
+    // Code. ssl_call is shaped like the SDK's: a frame, the device name
+    // into r3 by lis/addi, IOS_Open, then the ioctl number and the buffer
+    // counts, IOS_Ioctlv, blr. aligned_call sets its frame up the SDK's
+    // aligned way, as Mario Kart Wii's two functions do.
     const auto ssl_call = [](std::uint32_t ioctl, std::uint32_t name_high, std::uint32_t name_low) {
         return std::vector<std::uint32_t>{0x9421FFE0, 0x3CA00000 | name_high, 0x38650000 | name_low, 0x38800000,
                                           0x48000001, 0x38800000 | ioctl,     0x38A00001,            0x38C00002,
                                           0x48000001, 0x4E800020};
     };
-    std::vector<std::uint32_t> words;
-    for (std::uint32_t w : ssl_call(10, 0x8031, 0xA598)) words.push_back(w);
-    words.push_back(0);
-    for (std::uint32_t w : ssl_call(13, 0x8031, 0xA598)) words.push_back(w);
-    for (std::uint32_t w : ssl_call(4, 0x8031, 0xA598)) words.push_back(w);
-    for (std::uint32_t w : ssl_call(13, 0x8031, 0xA5B0)) words.push_back(w);
-    std::vector<std::uint8_t> code;
-    for (std::uint32_t w : words) {
-        for (int shift = 24; shift >= 0; shift -= 8) code.push_back(static_cast<std::uint8_t>(w >> shift));
-    }
+    const auto aligned_call = [](std::uint32_t ioctl, std::uint32_t name_high, std::uint32_t name_low) {
+        return std::vector<std::uint32_t>{0x542B06FE, 0x7C2C0B78, 0x216BFF40, 0x7C21596E, 0x7C0802A6,
+                                          0x3CA00000 | name_high, 0x7C9E2378, 0x38800000, 0x38650000 | name_low,
+                                          0x48000001, 0x3880FFFF, 0x38800000 | ioctl, 0x38A00001, 0x38C00002,
+                                          0x48000001, 0x7D415378, 0x4E800020};
+    };
+    const auto to_bytes = [](const std::vector<std::uint32_t>& words) {
+        std::vector<std::uint8_t> bytes;
+        for (std::uint32_t w : words) {
+            for (int shift = 24; shift >= 0; shift -= 8) bytes.push_back(static_cast<std::uint8_t>(w >> shift));
+        }
+        return bytes;
+    };
+    const auto append = [](std::vector<std::uint32_t>& to, const std::vector<std::uint32_t>& more) {
+        to.insert(to.end(), more.begin(), more.end());
+    };
     const std::uint32_t code_base = 0x80100000;
-    SslRootCaCalls calls;
-    find_ssl_root_ca_calls(code.data(), code.size(), code_base, 0x8030A598, calls);
+    const auto find = [&](const std::vector<std::uint32_t>& words) {
+        SslRootCaCalls found;
+        const std::vector<std::uint8_t> code = to_bytes(words);
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, ssl_names, found);
+        return found;
+    };
+
+    // SSLSetRootCA-like (10), padding, SSLSetBuiltinRootCA-like (13), one
+    // that ssl_names the device with another ioctl (an SSLRead), and one with
+    // ioctl 13 that opens something else.
+    std::vector<std::uint32_t> words;
+    append(words, ssl_call(10, 0x8031, 0xA598));
+    words.push_back(0);
+    append(words, ssl_call(13, 0x8031, 0xA598));
+    append(words, ssl_call(4, 0x8031, 0xA598));
+    append(words, ssl_call(13, 0x8031, 0xA5B0));
+    SslRootCaCalls calls = find(words);
     EXPECT_EQ(calls.root_ca_matches, 1u);
     EXPECT_EQ(calls.builtin_matches, 1u);
+    EXPECT_EQ(calls.unclear_matches, 0u);
     EXPECT_EQ(calls.set_root_ca, 0x80100000u);
     EXPECT_EQ(calls.set_builtin_root_ca, 0x8010002Cu);  // after 10 words and the padding
-    // Without the device name nothing counts; a second region adds up, so a
+    // Without a device name nothing counts; a second region adds up, so a
     // second copy of the code shows as two matches.
-    SslRootCaCalls none;
-    find_ssl_root_ca_calls(code.data(), code.size(), code_base, 0, none);
-    EXPECT_EQ(none.builtin_matches, 0u);
-    find_ssl_root_ca_calls(code.data(), code.size(), 0x80200000, 0x8030A598, calls);
-    EXPECT_EQ(calls.builtin_matches, 2u);
+    {
+        const std::vector<std::uint8_t> code = to_bytes(words);
+        SslRootCaCalls none;
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, SslDeviceNames{}, none);
+        EXPECT_EQ(none.builtin_matches, 0u);
+        SslRootCaCalls twice = calls;
+        find_ssl_root_ca_calls(code.data(), code.size(), 0x80200000, ssl_names, twice);
+        EXPECT_EQ(twice.builtin_matches, 2u);
+        // A second copy of the name is accepted as well.
+        SslDeviceNames other;
+        other.at[0] = 0x80400000;
+        other.at[1] = 0x8030A598;
+        other.count = 2;
+        SslRootCaCalls via_second;
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, other, via_second);
+        EXPECT_EQ(via_second.builtin_matches, 1u);
+    }
+
+    // The aligned frame is a function start too.
+    {
+        std::vector<std::uint32_t> real;
+        append(real, aligned_call(10, 0x8031, 0xA598));
+        append(real, aligned_call(13, 0x8031, 0xA598));
+        const SslRootCaCalls found = find(real);
+        EXPECT_EQ(found.root_ca_matches, 1u);
+        EXPECT_EQ(found.builtin_matches, 1u);
+        EXPECT_EQ(found.unclear_matches, 0u);
+        EXPECT_EQ(found.set_builtin_root_ca, 0x80100044u);  // 17 words in
+    }
+
+    // A later li r4 with another number: not the ioctl made (CodeRabbit).
+    {
+        std::vector<std::uint32_t> later = ssl_call(13, 0x8031, 0xA598);
+        later.insert(later.end() - 1, 0x38800005);  // li r4, 5 before the blr
+        const SslRootCaCalls found = find(later);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 0u);
+    }
+
+    // Something else written to the lis register before the addi: the
+    // address is not the name's.
+    for (std::uint32_t clobber : {0x38A00000u,    // li r5, 0
+                                  0x80A10008u,    // lwz r5, 8(r1)
+                                  0x7C651B78u,    // mr r5, r3
+                                  0x54A5103Au,    // slwi r5, r5, 2
+                                  0x60A50000u,    // ori r5, r5, 0
+                                  0x7CA50214u,    // add r5, r5, r0
+                                  0x48000001u}) { // bl: r5 is the callee's
+        std::vector<std::uint32_t> broken = ssl_call(13, 0x8031, 0xA598);
+        broken.insert(broken.begin() + 2, clobber);
+        EXPECT_EQ(find(broken).builtin_matches, 0u);
+    }
+    // A store from it, or a write to another register, keeps it.
+    for (std::uint32_t harmless : {0x90A10008u,    // stw r5, 8(r1)
+                                   0x7C7A1B78u,    // mr r26, r3
+                                   0x3BFF7260u}) { // addi r31, r31, ...
+        std::vector<std::uint32_t> fine = ssl_call(13, 0x8031, 0xA598);
+        fine.insert(fine.begin() + 2, harmless);
+        EXPECT_EQ(find(fine).builtin_matches, 1u);
+    }
+
+    // Starts that can't be told for sure are counted as unclear, not found.
+    {
+        // An early return (cmpwi, blr) inside the function, before the
+        // work: what follows has no frame.
+        std::vector<std::uint32_t> early = ssl_call(13, 0x8031, 0xA598);
+        early.insert(early.begin() + 1, {0x2C030000, 0x4E800020});
+        SslRootCaCalls found = find(early);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // No frame at all.
+        std::vector<std::uint32_t> bare = ssl_call(13, 0x8031, 0xA598);
+        bare[0] = 0x60000000;  // nop
+        found = find(bare);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // A function before it that ends in a tail call's b, not a blr: two
+        // frames between the blr, so the first word isn't its start.
+        std::vector<std::uint32_t> tail{0x9421FFF0, 0x38600000, 0x38210010, 0x4BFFF000};
+        append(tail, ssl_call(13, 0x8031, 0xA598));
+        found = find(tail);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // ... and a leaf one with no frame of its own.
+        std::vector<std::uint32_t> leaf{0x38600000, 0x4BFFF000};
+        append(leaf, ssl_call(13, 0x8031, 0xA598));
+        found = find(leaf);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+    }
 
     // The redirect: lis/addi of a MEM2 address whose low half is negative,
     // the length, and a branch back to SSLSetRootCA.
@@ -1852,6 +1977,63 @@ void TestWfcRiftWii() {
     EXPECT_EQ(out[1], 0x3884FCA0u);
     EXPECT_EQ(out[2], 0x38A00358u);
     EXPECT_EQ(out[3], 0x4BFFFFC8u);
+
+    // The plan: everything found once and room in MEM2.
+    SslRootCaPlan plan;
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    EXPECT_EQ(plan.ca, (0x933E0000u - 856u) & ~31u);
+    EXPECT_EQ(plan.builtin_at, 0x8010002Cu);
+    EXPECT_EQ(plan.redirect[2], 0x38A00358u);
+    EXPECT_EQ(plan.redirect[3], 0x4BFFFFC8u);
+    // ... and each way it is refused.
+    SslRootCaPlan refused;
+    EXPECT_TRUE(plan_ssl_root_ca(calls, SslDeviceNames{}, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, both, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, many, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    SslRootCaCalls bad = calls;
+    bad.builtin_matches = 2;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad = calls;
+    bad.root_ca_matches = 0;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad = calls;
+    bad.unclear_matches = 1;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x817FFFFF, 856, refused) != nullptr);  // MEM1
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x94000100, 856, refused) != nullptr);  // past MEM2
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x80003000, 0x933E0000, 856, refused) != nullptr);  // lo in MEM1
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933E0000, 0x933E0000, 856, refused) != nullptr);  // empty
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFD00, 0x933E0000, 856, refused) != nullptr);  // 768 bytes
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFCA4, 0x933E0000, 856, refused) != nullptr);  // no room to align
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFC80, 0x933E0000, 856, plan) == nullptr);    // just fits
+    EXPECT_EQ(plan.ca, 0x933DFCA0u);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x933E0000, 0x8000, refused) != nullptr);
+    bad = calls;
+    bad.set_root_ca = 0x80100000;
+    bad.set_builtin_root_ca = 0x82100000;  // 32 MB away
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad.set_builtin_root_ca = 0x820FFFF4;  // the branch, 12 bytes in, is exactly 32 MB back: fits
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    EXPECT_EQ(plan.redirect[3], 0x4A000000u);  // b -0x2000000
+    bad.set_root_ca = 0x82100000;
+    bad.set_builtin_root_ca = 0x80100000;  // forward 32 MB less 12: fits; past 32 MB does not
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    bad.set_root_ca = 0x82100010;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+
+    // What the game gets: the root when it can go in; plain http, as other
+    // games on this server get, when it can't; nothing when no Nintendo
+    // name was changed.
+    EXPECT_TRUE(mkw_riftwii_path(3, true) == MkwRiftWiiPath::RootCa);
+    EXPECT_TRUE(mkw_riftwii_path(3, false) == MkwRiftWiiPath::PlainHttp);
+    EXPECT_TRUE(mkw_riftwii_path(0, true) == MkwRiftWiiPath::NoNames);
+    EXPECT_TRUE(mkw_riftwii_path(0, false) == MkwRiftWiiPath::NoNames);
+    // The other servers keep their domains (their paths in wii/launch/wfc.cpp
+    // come before RiftWii's and are unchanged).
+    EXPECT_EQ(wfc_domain(WfcServer::Wiimmfi, ""), "wiimmfi.de");
+    EXPECT_EQ(wfc_domain(WfcServer::WiiLink, "x.example"), "");
+    EXPECT_EQ(wfc_domain(WfcServer::AltWfc, ""), "zwei.moe");
+    EXPECT_EQ(wfc_domain(WfcServer::Custom, "wfc.example"), "wfc.example");
 }
 
 // Issue #130: a game with no GameTDB cover (some titles have no entry)

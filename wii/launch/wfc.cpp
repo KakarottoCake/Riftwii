@@ -286,42 +286,45 @@ bool WiiLink(const std::string& game_id, std::uint8_t disc_version) {
 // ask IOS for its built-in Nintendo root (SSLSetBuiltinRootCA); that call
 // is turned into SSLSetRootCA with our root, which the SDK copies into its
 // own buffer before IOS sees it. The root goes below the MEM2 arena end, as
-// WiiLink's block does. Returns false, with nothing written, when the SDK's
-// calls aren't found exactly once each.
-bool MkwRiftWiiRootCa(const std::vector<MemoryRegion>& loaded) {
-    std::uint32_t device_name = 0;
+// WiiLink's block does. This only looks: it returns nullptr with `plan`
+// filled when every check passed, otherwise why not, and writes nothing.
+const char* PlanMkwRiftWiiRootCa(const std::vector<MemoryRegion>& loaded, SslRootCaPlan& plan) {
+    SslDeviceNames names;
     for (const MemoryRegion& r : loaded) {
-        device_name = find_ssl_device_name(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address);
-        if (device_name != 0) break;
+        find_ssl_device_names(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address, names);
     }
     SslRootCaCalls calls;
     for (const MemoryRegion& r : loaded) {
-        find_ssl_root_ca_calls(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address, device_name, calls);
+        find_ssl_root_ca_calls(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address, names, calls);
     }
-    if (device_name == 0 || calls.root_ca_matches != 1 || calls.builtin_matches != 1) {
-        logf("WFC: the game's SSL root CA calls were not found (device name at %08X, %u and %u matches); "
-             "it keeps Nintendo's root, so a real Wii can't sign in to RiftWii's server\n",
-             static_cast<unsigned>(device_name), calls.root_ca_matches, calls.builtin_matches);
-        return false;
+    const char* why_not = plan_ssl_root_ca(calls, names, Read32(0x80003124), Read32(0x80003128),
+                                           kRiftWiiWfcCaDerLen, plan);
+    if (why_not != nullptr) {
+        logf("WFC: what the root CA patch found: %u device name(s) (first at %08X), SSLSetRootCA %u, "
+             "SSLSetBuiltinRootCA %u, unclear %u; MEM2 arena %08X to %08X\n",
+             names.count + names.overflow, static_cast<unsigned>(names.at[0]), calls.root_ca_matches,
+             calls.builtin_matches, calls.unclear_matches, static_cast<unsigned>(Read32(0x80003124)),
+             static_cast<unsigned>(Read32(0x80003128)));
+        return why_not;
     }
+    logf("WFC: SSLSetBuiltinRootCA at %08X will call SSLSetRootCA at %08X\n",
+         static_cast<unsigned>(calls.set_builtin_root_ca), static_cast<unsigned>(calls.set_root_ca));
+    return nullptr;
+}
 
+// Puts the root in and the redirect over SSLSetBuiltinRootCA's start, as
+// planned; the MEM2 arena end moves down to the root.
+void ApplyMkwRiftWiiRootCa(const SslRootCaPlan& plan) {
+    const u32 builtin_at = plan.builtin_at;
     const u32 length = kRiftWiiWfcCaDerLen;
-    const u32 mem2_end = Read32(0x80003128);
-    const u32 ca = (mem2_end - length) & ~31u;
-    std::memcpy(reinterpret_cast<void*>(ca), kRiftWiiWfcCaDer, length);
-    Flush(ca, length);
-    Write32(0x80003128, ca);
+    std::memcpy(reinterpret_cast<void*>(plan.ca), kRiftWiiWfcCaDer, length);
+    Flush(plan.ca, length);
+    Write32(0x80003128, plan.ca);
     Flush(0x80003128, 4);
-
-    u32 redirect[4];
-    ssl_builtin_root_ca_redirect(calls.set_builtin_root_ca, calls.set_root_ca, ca, length, redirect);
-    for (u32 i = 0; i < 4; ++i) Write32(calls.set_builtin_root_ca + i * 4, redirect[i]);
-    Flush(calls.set_builtin_root_ca, 16);
-    logf("WFC: the game trusts RiftWii's root CA (%u bytes at %08X) instead of Nintendo's; "
-         "SSLSetBuiltinRootCA at %08X now calls SSLSetRootCA at %08X\n",
-         static_cast<unsigned>(length), static_cast<unsigned>(ca), static_cast<unsigned>(calls.set_builtin_root_ca),
-         static_cast<unsigned>(calls.set_root_ca));
-    return true;
+    for (u32 i = 0; i < 4; ++i) Write32(builtin_at + i * 4, plan.redirect[i]);
+    Flush(builtin_at, 16);
+    logf("WFC: the game trusts RiftWii's root CA (%u bytes at %08X) instead of Nintendo's\n",
+         static_cast<unsigned>(length), static_cast<unsigned>(plan.ca));
 }
 
 }  // namespace
@@ -350,13 +353,38 @@ void ApplyWfc(const std::vector<MemoryRegion>& loaded, WfcServer server, const s
         // game is made to trust our root CA. A real Wii's IOS SSL sends no
         // SNI and speaks TLS 1.0, which the server answers with a
         // SHA-1-signed leaf under that root (include/riftwii/ca_riftwii_wfc.hpp).
+        // When the root can't go in, the game must not keep https with
+        // Nintendo's root (it could never sign in), so it is patched to
+        // plain http as other games are; the server answers http too.
+        SslRootCaPlan plan;
+        const char* why_not = PlanMkwRiftWiiRootCa(loaded, plan);
         unsigned domains = 0;
         for (const MemoryRegion& r : loaded) {
             domains += patch_wfc_domain(reinterpret_cast<std::uint8_t*>(r.address), r.length, domain);
             Flush(r.address, r.length);
         }
-        logf("WFC: %u server name(s) changed to %s, https kept\n", domains, domain.c_str());
-        MkwRiftWiiRootCa(loaded);
+        switch (mkw_riftwii_path(domains, why_not == nullptr)) {
+            case MkwRiftWiiPath::RootCa: {
+                logf("WFC: %u server name(s) changed to %s, https kept\n", domains, domain.c_str());
+                ApplyMkwRiftWiiRootCa(plan);
+                break;
+            }
+            case MkwRiftWiiPath::PlainHttp: {
+                unsigned https = 0;
+                for (const MemoryRegion& r : loaded) {
+                    https += patch_https_to_http(reinterpret_cast<std::uint8_t*>(r.address), r.length);
+                    Flush(r.address, r.length);
+                }
+                logf("WFC: RiftWii's root CA can't go in (%s), so the game uses plain http instead: "
+                     "%u https address(es) made http, %u server name(s) changed to %s\n",
+                     why_not, https, domains, domain.c_str());
+                break;
+            }
+            case MkwRiftWiiPath::NoNames:
+                logf("WFC: no Nintendo server name was found to change (the game looks already patched "
+                     "for a server), so RiftWii's root CA is not put in and the game is left as it is\n");
+                break;
+        }
         MkwRceFix(region);
         return;
     }

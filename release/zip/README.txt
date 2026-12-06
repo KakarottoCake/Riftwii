@@ -176,8 +176,8 @@ ONLINE PLAY
 Nintendo's Wi-Fi Connection closed in 2014. "Online server" points a
 game at a replacement: Wiimmfi (Mario Kart Wii gets Wiimmfi's own
 patch), WiiLink WFC (online communications credit to WiiLink WFC),
-AltWFC, or your own server (wfc_domain = <domain> in
-sd:/riftwii/settings.txt). Nothing changes while mod packs are on:
+AltWFC, RiftWii's own server (wfc.riftwii.com), or your own server
+(wfc_domain = <domain> in sd:/riftwii/settings.txt). Nothing changes while mod packs are on:
 Mario Kart Wii distributions bring their own online setup.
 
 COVERS

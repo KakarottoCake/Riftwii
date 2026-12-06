@@ -1398,7 +1398,10 @@ game at a replacement:
   "nintendowifi.net").
 - *RiftWii*: RiftWii's own server (wfc.riftwii.com). Mario Kart Wii
   keeps its secure connection and trusts RiftWii's certificate instead
-  of Nintendo's; other games are pointed at it as for a custom server.
+  of Nintendo's (if that can't be set up for a copy of the game, it
+  connects without encryption instead, as other games do, and
+  `boot.log` says why); other games are pointed at it as for a custom
+  server.
 
 Nothing changes while packs are on: Mario Kart Wii distributions bring
 their own online setup. On AltWFC, a custom server or RiftWii, Mario Kart Wii
