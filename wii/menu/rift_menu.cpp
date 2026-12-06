@@ -15490,9 +15490,10 @@ static void MenuCheats(FrontendState& state)
 	// A game opened for the first time gets its cheats straight away, with
 	// the page drawn and saying so (it was blank and still while the
 	// download waited: a tester's menu sat for minutes with the network
-	// down). Not when the network already failed this session.
+	// down). Not while the network is down (the menu keeps looking for
+	// it in the background; Download still tries at once).
 	if (!loaded && riftwii::wii::Settings().online && !state.game_id.empty()) {
-		if (riftwii::wii::NetFailed()) {
+		if (riftwii::wii::NetDown()) {
 			status = tr("No cheat file yet, and the network is not up. Check the Wii's Internet settings, then choose Download.");
 			logf("Cheats: none for %s yet; not downloaded, the network failed earlier\n", state.game_id.c_str());
 			build();

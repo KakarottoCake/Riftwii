@@ -386,6 +386,30 @@ void test_public_dns_failures_move_on() {
     reply = Reply::Quiet;
 }
 
+// A name no DNS question can carry (an address with a port, a link) is not
+// the servers' fault: none is asked, none is left out for five minutes,
+// and the connection is not taken for lost.
+void test_unaskable_name_blames_no_server() {
+    using namespace riftwii::wii;
+    reply = Reply::Dns;
+    answering = {kCloudflare};
+    fresh_network();
+    NetServer found;
+    std::string error;
+    expect(ResolveServer("before.example", 80, found, error), "The first name was not found");
+    asked.clear();
+    cleanup_calls.clear();
+    for (const char* name : {"192.168.1.5:1137", "http://a.example/", "two words.example"}) {
+        expect(!ResolveServer(name, 80, found, error), "A name DNS cannot carry was found");
+    }
+    expect(asked.empty(), "A public server was asked about a name DNS cannot carry");
+    expect(cleanup_calls.empty() && !NetFailed() && !NetDown(), "A name DNS cannot carry took the network down");
+    expect(ResolveServer("after.example", 80, found, error) && asked == std::vector<std::uint32_t>({kCloudflare}),
+           "Cloudflare was left out after a name it was never asked about");
+    NetStop();
+    reply = Reply::Quiet;
+}
+
 // No Wi-Fi: each failed start is tried again after a pause that grows, and
 // downloads in between are told at once.
 void test_start_retries_with_pause() {
@@ -395,6 +419,7 @@ void test_start_retries_with_pause() {
     init_result = -EIO;
     expect(!NetStart(error), "A start with no network worked");
     expect(NetFailed(), "A failed start was not reported");
+    expect(NetDown(), "A failed start was not down");
     init_calls = 0;
     expect(!NetStart(error) && init_calls == 0, "A start during the pause tried the network");
     netsock_test_time += 5000;
@@ -404,8 +429,14 @@ void test_start_retries_with_pause() {
     expect(NetFailed(), "The second pause was not longer than the first");
     netsock_test_time += 5000;
     expect(!NetFailed(), "The second pause lasted more than 10 s");
+    expect(NetDown(), "A network that never came back was not down after its pause");
     // Home starts the next try itself once a pause is over.
     expect(NetRetryDue(), "A network down after its pause was not due another try");
+    // Tries the player asks for keep the menu's own pause as it was.
+    for (int i = 0; i < 3; ++i) expect(!NetStart(error, true), "A start with no network worked");
+    expect(NetFailed(), "A failed try the player asked for was not reported");
+    netsock_test_time += 20000;
+    expect(!NetFailed(), "Tries the player asked for made the menu's own pause longer");
     // The pauses double to a minute, and stay there.
     for (const unsigned pause : {20000u, 40000u, 60000u, 60000u}) {
         expect(!NetStart(error), "A start with no network worked");
@@ -422,6 +453,7 @@ void test_start_retries_with_pause() {
     expect(NetStart(error), "The network did not start once it was back");
     expect(NetRecoveries() == before + 1, "A start after failures was not counted as a recovery");
     expect(!NetRetryDue(), "A running network was due another try");
+    expect(!NetDown(), "A running network was down");
     // Back to the shortest pause after a start that worked.
     NetStop();
     init_result = -EIO;
@@ -483,6 +515,7 @@ int main() {
     test_public_dns_first();
     test_public_dns_fallback();
     test_public_dns_failures_move_on();
+    test_unaskable_name_blames_no_server();
     test_start_retries_with_pause();
     test_lost_connection_reconnects();
     test_cancelled_retry();
