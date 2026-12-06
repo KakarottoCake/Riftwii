@@ -7528,7 +7528,7 @@ static bool MenuAppStore(bool& checkUpdate, const std::string& gameId = "", cons
 static void CheckForUpdateFromStore();
 
 static bool ShowSdGameWhileScanning(const GridItem& item, bool& play);
-static void ShowNetShareGame(const riftwii::netshare::Game& game, const GridItem& item, bool play);
+static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game& game, const GridItem& item, bool play);
 
 static int MenuSource(FrontendState& state)
 {
@@ -9287,7 +9287,9 @@ static int MenuSource(FrontendState& state)
 			HomeEntry entry = entries[static_cast<std::size_t>(clicked)];
 			if (entry.kind == HomeEntry::Kind::Network) {
 				mainWindow->Remove(&w);
-				ShowNetShareGame(g_networkGames[entry.index], items[static_cast<std::size_t>(clicked)], randomStart);
+				// Play selected it: wii/main.cpp starts it once the menu has closed.
+				if (ShowNetShareGame(state, g_networkGames[entry.index], items[static_cast<std::size_t>(clicked)], randomStart))
+					menu = MENU_LAUNCH;
 				mainWindow->Append(&w);
 				ResumeGui();
 				continue;
@@ -14015,6 +14017,7 @@ static std::string SourceWhere(const FrontendState& state)
 {
 	if (state.use_usb) return "USB drive";
 	if (state.use_sd) return "SD card";
+	if (state.use_share) return "Network share";
 	if (state.use_channel && state.channel_index < state.channels.size() && !state.channels[state.channel_index].emu_nand.empty())
 		return "SD card";
 	if (state.use_channel) return "Wii channels";
@@ -17950,8 +17953,10 @@ static bool MenuManageGame(FrontendState& state)
 // Network games use the same cover, banner, safe page bounds and buttons
 // as the early SD page. Local image settings do not describe this source.
 // Called and returned with the GUI halted, like the other game pages.
-static void ShowNetShareGame(const riftwii::netshare::Game& game, const GridItem& item, bool play)
+// True when Play selected the game: the caller leaves for the launch.
+static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game& game, const GridItem& item, bool play)
 {
+	bool selected = false;
 	std::string why;
 	bool launchable = riftwii::wii::NetShareGameLaunchable(game, why);
 	if (game.gamecube) {
@@ -18032,12 +18037,13 @@ static void ShowNetShareGame(const riftwii::netshare::Game& game, const GridItem
 			}
 		}
 		if (!reasons.empty() && ShowPopup(tr("Before you play"), reasons, tr("Play"), tr("Not now")) != 0) continue;
-		// The launch owns network shutdown and the transition into the game.
-		// Let drawing continue while it works; a returned error stays here.
+		// Reading its headers over the network takes a moment: drawing goes
+		// on meanwhile. The launch itself runs after the menu has closed.
 		ResumeGui();
 		std::string error;
-		riftwii::wii::LaunchNetShareGame(game, error);
+		selected = riftwii::wii::SelectNetShareGame(state, game, error);
 		HaltGui();
+		if (selected) break;
 		logf("Network game: %s could not start. %s\n", game.id.c_str(), error.c_str());
 		message = tr(error.c_str());
 		note.SetText(message.c_str());
@@ -18046,6 +18052,7 @@ static void ShowNetShareGame(const riftwii::netshare::Game& game, const GridItem
 	mainWindow->Remove(&window);
 	g_homeOpeningGame = false;
 	riftwii::wii::ForgetPopupPresses();
+	return selected;
 }
 
 // The SD tile already has enough information to draw a page. Probing the
@@ -23337,7 +23344,7 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 		: action == MENU_CHANNEL ? tr("Opening the installer for") : tr("Starting");
 	// The game page's band in the game's colour, as the page it starts from.
 	GameBanner banner(skin::HueFor(action == MENU_CHANNEL ? std::string("RIFTWII") : homebrew ? title : state.game_id),
-		action == MENU_CHANNEL || homebrew ? std::string() : state.game_id, !state.use_usb && !state.use_sd && !state.use_channel);
+		action == MENU_CHANNEL || homebrew ? std::string() : state.game_id, !state.use_usb && !state.use_sd && !state.use_channel && !state.use_share);
 	GuiText doingTxt(doing, 16, skin::WithAlpha(skin::kWhite, 200));
 	Place(doingTxt, 40, 26);
 	GuiText titleTxt(title.c_str(), 28, skin::kWhite);
@@ -23353,7 +23360,7 @@ static void ShowLaunchFrame(const FrontendState& state, int action, bool logOnly
 	// same test decides there.
 	const bool showBox = !logOnly && (action == MENU_LAUNCH || action == MENU_BOOT || action == MENU_PLAY_CHANNEL) &&
 		riftwii::wii::Settings().launch_log != "on";
-	HeroCover box(state.game_id, PageCoverName(state), !state.use_usb && !state.use_sd && !state.use_channel,
+	HeroCover box(state.game_id, PageCoverName(state), !state.use_usb && !state.use_sd && !state.use_channel && !state.use_share,
 		skin::HueFor(state.game_id), state.use_channel);
 	// Inside the card's log window (176 to 384 down), drop shadow and all
 	// (it reaches riftwii::kShadowMargin less its 6 drop above the box and

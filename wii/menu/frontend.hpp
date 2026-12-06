@@ -80,6 +80,11 @@ struct FrontendState {
     // its page offers cheats and the game's settings, and Play leaves
     // RiftWii for the channel loader (boot.hpp's boot_channel).
     bool use_channel = false;
+    // A Wii RVZ on a network share (wii/launch/netlaunch.hpp), opened when
+    // its Play was pressed: launched as an RVZ on the SD card, read over
+    // the network.
+    bool use_share = false;
+    ImageGame share_game;
     std::size_t usb_index = 0;
     std::size_t sd_index = 0;
     std::size_t channel_index = 0;

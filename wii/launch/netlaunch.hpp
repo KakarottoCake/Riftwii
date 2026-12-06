@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include "frontend.hpp"
 #include "riftwii/netshare.hpp"
 
 // Starting a game streamed from a network share (issue #699,
@@ -17,7 +18,11 @@ namespace riftwii::wii {
 // runtime to decrypt the disc, which it does not yet).
 bool NetShareGameLaunchable(const netshare::Game& game, std::string& why);
 
-// Starts `game`. Returns only on failure, with the reason in `error`.
-bool LaunchNetShareGame(const netshare::Game& game, std::string& error);
+// Opens `game` over the network (its headers and what check_rvz says) and
+// makes it the menu's selected game, with no packs: the menu then leaves
+// with MENU_LAUNCH and wii/main.cpp starts it as any other game
+// (SelectedSource). False, with the reason in `error`, leaves the selection
+// as it was.
+bool SelectNetShareGame(FrontendState& state, const netshare::Game& game, std::string& error);
 
 }  // namespace riftwii::wii

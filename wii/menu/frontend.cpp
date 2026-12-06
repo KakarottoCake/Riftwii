@@ -191,6 +191,7 @@ bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const
     state.use_usb = false;
     state.use_sd = false;
     state.use_channel = false;
+    state.use_share = false;
     state.usb_index = 0;
     state.sd_index = 0;
 
@@ -268,6 +269,7 @@ bool SelectUsbGame(FrontendState& state, std::size_t index, std::string& error) 
     state.use_usb = true;
     state.use_sd = false;
     state.use_channel = false;
+    state.use_share = false;
     state.usb_index = index;
     state.sd_index = 0;
     const UsbGame& g = state.usb_catalog.games[index];
@@ -306,7 +308,7 @@ bool SelectSdGame(FrontendState& state, std::size_t index, std::string& error) {
     state.has_compiled = false; state.compiled = CompiledMod{};
     if (index >= state.sd_catalog.games.size()) { error = "no such SD game"; return false; }
     if (!check_image_game(state.sd_catalog.games[index], error)) return false;
-    state.use_usb = false; state.use_sd = true; state.use_channel = false; state.usb_index = 0; state.sd_index = index;
+    state.use_usb = false; state.use_sd = true; state.use_channel = false; state.use_share = false; state.usb_index = 0; state.sd_index = index;
     const ImageGame& g = state.sd_catalog.games[index];
     const bool note_off = RvzNoteOff();
     state.launch_warning = g.gamecube ? GcRvzWarning(g, note_off) : rvz_warning(g, note_off);
@@ -341,6 +343,7 @@ bool SelectChannel(FrontendState& state, std::size_t index, std::string& error) 
     state.use_usb = false;
     state.use_sd = false;
     state.use_channel = true;
+    state.use_share = false;
     state.channel_index = index;
     state.launch_warning.clear();
     state.rvz_note_hideable = false;
@@ -379,6 +382,8 @@ LaunchSource SelectedSource(const FrontendState& state) {
     LaunchSource source;
     if (state.use_usb && state.usb_index < state.usb_catalog.games.size()) { source.kind=LaunchSource::Kind::Usb; source.game=state.usb_catalog.games[state.usb_index]; }
     if (state.use_sd && state.sd_index < state.sd_catalog.games.size()) { source.kind=LaunchSource::Kind::Sd; source.game=state.sd_catalog.games[state.sd_index]; }
+    // Its stub and group table go on the card, as for an RVZ there.
+    if (state.use_share && state.share_game.share) { source.kind=LaunchSource::Kind::Sd; source.game=state.share_game; }
     // The game's cIOS when one is picked, else the one the menu runs
     // under, so its modules (fakemote) stay with the game.
     const int picked = effective_game_cios(state.model.game, Settings());

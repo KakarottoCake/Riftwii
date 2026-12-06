@@ -5841,8 +5841,5 @@ msgstr "네트워크 공유의 GameCube 게임은 아직 실행할 수 없습니
 msgid "Only RVZ games can be played from a network share for now."
 msgstr "현재 네트워크 공유에서는 RVZ 게임만 실행할 수 있습니다."
 
-msgid "Starting games from a network share is not finished yet."
-msgstr "네트워크 공유에서 게임을 시작하는 기능은 아직 완성되지 않았습니다."
-
 msgid "The game could not start"
 msgstr "게임을 시작할 수 없습니다"

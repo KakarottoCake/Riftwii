@@ -278,7 +278,11 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
             error = "an RVZ game needs an open SD card and the game's IOS_IoctlvAsync";
             return false;
         }
-        if (options.rvz.extents.empty() || options.rvz.extents.size() > RT_RVZ_MAX_EXTENTS ||
+        // An RVZ on a network share has no pieces on a drive: the runtime
+        // reads it over its connection instead.
+        const bool extents_needed = !options.rvz.on_net;
+        const bool extents_missing = extents_needed && options.rvz.extents.empty();
+        if (extents_missing || options.rvz.extents.size() > RT_RVZ_MAX_EXTENTS ||
             options.rvz.table_extents.empty() || options.rvz.table_extents.size() > RT_RVZ_TABLE_EXTENTS) {
             error = "the RVZ is in " + std::to_string(options.rvz.extents.size()) +
                     " pieces on the card (at most " + std::to_string(RT_RVZ_MAX_EXTENTS) +

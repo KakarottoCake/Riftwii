@@ -5841,8 +5841,5 @@ msgstr "Todavía no se puede jugar a juegos de GameCube desde una carpeta de red
 msgid "Only RVZ games can be played from a network share for now."
 msgstr "Por ahora, solo se puede jugar a juegos RVZ desde una carpeta de red."
 
-msgid "Starting games from a network share is not finished yet."
-msgstr "El inicio de juegos desde una carpeta de red aún no está terminado."
-
 msgid "The game could not start"
 msgstr "No se pudo iniciar el juego"

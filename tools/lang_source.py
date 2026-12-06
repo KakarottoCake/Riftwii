@@ -12208,11 +12208,6 @@ T.update({
         "ネットワーク共有では現在RVZのゲームだけ遊べます。",
         "Por enquanto, só é possível jogar jogos RVZ de uma pasta de rede.",
         "Per ora si possono avviare solo giochi RVZ da una cartella di rete."),
-    "Starting games from a network share is not finished yet.": (
-        "El inicio de juegos desde una carpeta de red aún no está terminado.",
-        "ネットワーク共有からのゲームの起動はまだ完成していません。",
-        "A inicialização de jogos de uma pasta de rede ainda não está pronta.",
-        "L'avvio dei giochi da una cartella di rete non è ancora pronto."),
     "The game could not start": ("No se pudo iniciar el juego", "ゲームを起動できませんでした",
                                  "Não foi possível iniciar o jogo", "Impossibile avviare il gioco"),
 })
@@ -12225,8 +12220,6 @@ KO.update({
         "네트워크 공유의 GameCube 게임은 아직 실행할 수 없습니다.",
     "Only RVZ games can be played from a network share for now.":
         "현재 네트워크 공유에서는 RVZ 게임만 실행할 수 있습니다.",
-    "Starting games from a network share is not finished yet.":
-        "네트워크 공유에서 게임을 시작하는 기능은 아직 완성되지 않았습니다.",
     "The game could not start": "게임을 시작할 수 없습니다",
 })
 FR.update({
@@ -12238,8 +12231,6 @@ FR.update({
         "Les jeux GameCube ne peuvent pas encore être lancés depuis un dossier réseau.",
     "Only RVZ games can be played from a network share for now.":
         "Pour l'instant, seuls les jeux RVZ peuvent être lancés depuis un dossier réseau.",
-    "Starting games from a network share is not finished yet.":
-        "Le lancement des jeux depuis un dossier réseau n'est pas encore prêt.",
     "The game could not start": "Le jeu n'a pas pu démarrer",
 })
 

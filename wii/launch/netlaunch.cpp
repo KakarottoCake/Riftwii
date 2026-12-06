@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "netlaunch.hpp"
 
-#include "launchrun.hpp"
 #include "log.hpp"
 #include "usbcatalog.hpp"
 
@@ -21,17 +20,40 @@ bool NetShareGameLaunchable(const netshare::Game& game, std::string& why) {
 // are made there), with its image read over the network: by the loader
 // through its own connection, by the runtime in the game through a second
 // one the loader opens and hands over.
-bool LaunchNetShareGame(const netshare::Game& game, std::string& error) {
+bool SelectNetShareGame(FrontendState& state, const netshare::Game& game, std::string& error) {
     if (!NetShareGameLaunchable(game, error)) return false;
-    logf("Network share: starting %s from %s\n", game.path.c_str(), game.share.label().c_str());
-    LaunchSource source;
-    source.kind = LaunchSource::Kind::Sd;
-    if (!open_share_game(game, source.game, error)) {
+    logf("Network share: opening %s on %s\n", game.path.c_str(), game.share.label().c_str());
+    ImageGame opened;
+    if (!open_share_game(game, opened, error)) {
         logf("Network share: %s cannot be started (%s)\n", game.path.c_str(), error.c_str());
         return false;
     }
-    logf("Network share: %s \"%s\"\n", source.game.id.c_str(), source.game.title.c_str());
-    return RunLaunch({}, error, source, "nand", source.game.id);
+    // No packs, profile or compiled mods from a game picked before: a
+    // network game starts as it is (packs for it are later work).
+    state.profile_key.clear();
+    state.profile_name.clear();
+    state.has_compiled = false;
+    state.compiled = CompiledMod{};
+    state.model = LaunchModel{};
+    state.launch_warning.clear();
+    state.warning_shown = false;
+    state.rvz_note_hideable = false;
+    state.use_usb = false;
+    state.use_sd = false;
+    state.use_channel = false;
+    state.use_share = true;
+    state.share_game = std::move(opened);
+    const ImageGame& picked = state.share_game;
+    state.game_id = picked.id;
+    state.disc_title = picked.title;
+    state.disc_status = "Network share: " + (picked.display.empty() ? picked.title : picked.display) + "  (" +
+                        picked.id + ")";
+    state.game_revision = picked.revision;
+    state.game_disc_number = picked.disc_number;
+    state.choices_path = std::string(kChoicesDir) + "/" + picked.id + ".txt";
+    logf("Network share: %s \"%s\" selected\n", picked.id.c_str(), picked.title.c_str());
+    error.clear();
+    return true;
 }
 
 }  // namespace riftwii::wii
