@@ -1,0 +1,445 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The runtime's network READs (runtime/rtnet.c): the requests it sends to
+// an SMB2 or NFSv4.0 server, and its replies taken apart however the
+// socket splits them.
+#include "rtnet.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+int failures = 0;
+
+void expect(bool condition, const std::string& label) {
+    if (!condition) {
+        if (failures < 30) std::cerr << "FAILED: " << label << '\n';
+        ++failures;
+    }
+}
+
+void put_le16(Bytes& b, std::size_t at, std::uint32_t v) {
+    b[at] = static_cast<std::uint8_t>(v);
+    b[at + 1] = static_cast<std::uint8_t>(v >> 8);
+}
+
+void put_le32(Bytes& b, std::size_t at, std::uint32_t v) {
+    put_le16(b, at, v);
+    put_le16(b, at + 2, v >> 16);
+}
+
+void put_le64(Bytes& b, std::size_t at, std::uint64_t v) {
+    put_le32(b, at, static_cast<std::uint32_t>(v));
+    put_le32(b, at + 4, static_cast<std::uint32_t>(v >> 32));
+}
+
+void put_be32(Bytes& b, std::size_t at, std::uint32_t v) {
+    b[at] = static_cast<std::uint8_t>(v >> 24);
+    b[at + 1] = static_cast<std::uint8_t>(v >> 16);
+    b[at + 2] = static_cast<std::uint8_t>(v >> 8);
+    b[at + 3] = static_cast<std::uint8_t>(v);
+}
+
+std::uint32_t le32(const std::uint8_t* p) {
+    return p[0] | p[1] << 8 | p[2] << 16 | static_cast<std::uint32_t>(p[3]) << 24;
+}
+
+std::uint64_t le64(const std::uint8_t* p) {
+    return le32(p) | static_cast<std::uint64_t>(le32(p + 4)) << 32;
+}
+
+std::uint32_t be32(const std::uint8_t* p) {
+    return static_cast<std::uint32_t>(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3];
+}
+
+Bytes pattern(std::size_t n, std::uint8_t seed) {
+    Bytes data(n);
+    for (std::size_t i = 0; i < n; ++i) data[i] = static_cast<std::uint8_t>(seed + i * 7u);
+    return data;
+}
+
+// One SMB2 message (a NetBIOS length, then the SMB2 header and `body`).
+Bytes smb2_message(std::uint64_t message_id, std::uint32_t status, std::uint32_t flags, const Bytes& body) {
+    Bytes m(4 + 64 + body.size(), 0);
+    const std::uint32_t length = static_cast<std::uint32_t>(64 + body.size());
+    m[1] = static_cast<std::uint8_t>(length >> 16);
+    m[2] = static_cast<std::uint8_t>(length >> 8);
+    m[3] = static_cast<std::uint8_t>(length);
+    m[4] = 0xFE;
+    m[5] = 'S';
+    m[6] = 'M';
+    m[7] = 'B';
+    put_le16(m, 8, 64);
+    put_le32(m, 12, status);
+    put_le16(m, 16, 0x0008);  // READ
+    put_le16(m, 18, 1);       // credits granted
+    put_le32(m, 20, flags | 1u);
+    put_le64(m, 28, message_id);
+    std::copy(body.begin(), body.end(), m.begin() + 68);
+    return m;
+}
+
+// A successful READ response: DataOffset `offset` from the SMB2 header,
+// then `data`, then `tail` bytes the client must pass over.
+Bytes smb2_read_reply(std::uint64_t message_id, const Bytes& data, std::uint32_t offset = 0x50,
+                      std::uint32_t tail = 0) {
+    Bytes body(16 + (offset - 0x50) + data.size() + tail, 0xEE);
+    put_le16(body, 0, 17);
+    body[2] = static_cast<std::uint8_t>(offset);
+    body[3] = 0;
+    put_le32(body, 4, static_cast<std::uint32_t>(data.size()));
+    put_le32(body, 8, 0);
+    put_le32(body, 12, 0);
+    std::copy(data.begin(), data.end(), body.begin() + 16 + (offset - 0x50));
+    return smb2_message(message_id, 0, 0, body);
+}
+
+// An error response's body (MS-SMB2 2.2.2): 9 bytes.
+Bytes smb2_error_body() {
+    Bytes body(9, 0);
+    put_le16(body, 0, 9);
+    return body;
+}
+
+// One RPC reply record carrying a COMPOUND's results.
+Bytes nfs_reply(std::uint32_t xid, std::uint32_t compound_status, const Bytes& results, std::uint32_t verifier_len = 0) {
+    // XID, REPLY, MSG_ACCEPTED, the verifier (AUTH_NONE, its length and
+    // body), then SUCCESS, the COMPOUND's status, an empty tag and the
+    // result count.
+    Bytes m(4 + 20 + verifier_len + 16, 0);
+    put_be32(m, 4, xid);
+    put_be32(m, 8, 1);
+    put_be32(m, 12, 0);
+    put_be32(m, 16, 0);
+    put_be32(m, 20, verifier_len);
+    const std::size_t after = 20 + verifier_len;
+    put_be32(m, 4 + after, 0);
+    put_be32(m, 4 + after + 4, compound_status);
+    put_be32(m, 4 + after + 8, 0);
+    put_be32(m, 4 + after + 12, compound_status == 0 ? 2 : 1);
+    m.insert(m.end(), results.begin(), results.end());
+    put_be32(m, 0, 0x80000000u | static_cast<std::uint32_t>(m.size() - 4));
+    return m;
+}
+
+Bytes nfs_read_results(const Bytes& data, bool eof) {
+    Bytes r(24, 0);
+    put_be32(r, 0, 22);  // PUTFH
+    put_be32(r, 4, 0);
+    put_be32(r, 8, 25);  // READ
+    put_be32(r, 12, 0);
+    put_be32(r, 16, eof ? 1 : 0);
+    put_be32(r, 20, static_cast<std::uint32_t>(data.size()));
+    r.insert(r.end(), data.begin(), data.end());
+    while (r.size() % 4 != 0) r.push_back(0);
+    return r;
+}
+
+// Feeds `stream` to the connection the way a socket might hand it over:
+// at most `chunk` bytes per receive. The last result.
+int drive(rtnet_conn& c, const Bytes& stream, std::size_t chunk, std::size_t* used = nullptr) {
+    std::size_t at = 0;
+    int r = RTNET_MORE;
+    while (r == RTNET_MORE) {
+        std::uintptr_t where = 0;
+        std::uint32_t len = 0;
+        r = rtnet_next(&c, &where, &len);
+        if (r != RTNET_MORE) break;
+        std::size_t n = std::min<std::size_t>({len, chunk, stream.size() - at});
+        if (n != 0) std::memcpy(reinterpret_cast<void*>(where), stream.data() + at, n);
+        at += n;
+        r = rtnet_received(&c, static_cast<std::uint32_t>(n));
+    }
+    if (used) *used = at;
+    return r;
+}
+
+rtnet_conn smb2_conn() {
+    rtnet_conn c{};
+    c.protocol = RTNET_SMB2;
+    c.socket = 5;
+    c.message_id = 40;
+    c.session_id = 0x1122334455667788ull;
+    c.tree_id = 0xA1B2C3D4u;
+    for (unsigned i = 0; i < 16; ++i) c.file_id[i] = static_cast<std::uint8_t>(0xF0 + i);
+    return c;
+}
+
+rtnet_conn nfs_conn(std::uint32_t fh_len) {
+    rtnet_conn c{};
+    c.protocol = RTNET_NFS4;
+    c.socket = 6;
+    c.xid = 0x5000;
+    c.uid = 1000;
+    c.gid = 100;
+    c.fh_len = fh_len;
+    for (unsigned i = 0; i < fh_len; ++i) c.fh[i] = static_cast<std::uint8_t>(i + 1);
+    return c;
+}
+
+void test_smb2_request() {
+    rtnet_conn c = smb2_conn();
+    std::uint8_t out[RTNET_REQUEST_BYTES];
+    Bytes data(64);
+    const std::uint32_t n = rtnet_begin_read(&c, 0x123456789ull, 0x8000, reinterpret_cast<std::uintptr_t>(data.data()), out);
+    expect(n == 117, "SMB2 READ request is 4 + 64 + 49 bytes");
+    expect(out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 113, "NetBIOS length 113");
+    expect(out[4] == 0xFE && out[5] == 'S' && out[6] == 'M' && out[7] == 'B', "SMB2 protocol ID");
+    const std::uint8_t* h = out + 4;
+    expect(h[4] == 64 && h[6] == 1 && h[12] == 8, "header size, credit charge 1, READ");
+    expect(le64(h + 24) == 40, "message ID 40");
+    expect(le32(h + 36) == 0xA1B2C3D4u, "tree ID");
+    expect(le64(h + 40) == 0x1122334455667788ull, "session ID");
+    const std::uint8_t* b = h + 64;
+    expect(b[0] == 49 && b[2] == 0x50, "READ structure size 49, data asked at 0x50");
+    expect(le32(b + 4) == 0x8000, "length");
+    expect(le64(b + 8) == 0x123456789ull, "offset past 4 GiB");
+    expect(b[16] == 0xF0 && b[31] == 0xFF, "file ID");
+    expect(c.message_id == 41, "message ID advances");
+
+    expect(rtnet_begin_read(&c, 0, 0, 0, out) == 0, "a read of nothing is refused");
+    expect(rtnet_begin_read(&c, 0, RTNET_MAX_READ + 1, 0, out) == 0, "a read past 64 KiB is refused");
+    expect(rtnet_begin_read(&c, 0, RTNET_MAX_READ, 0, out) == 117, "a 64 KiB read is fine");
+}
+
+void test_smb2_reply_splits() {
+    for (std::uint32_t offset : {0x50u, 0x58u}) {
+        for (std::uint32_t tail : {0u, 3u}) {
+            for (std::size_t chunk : {std::size_t(1), std::size_t(3), std::size_t(17), std::size_t(100),
+                                      std::size_t(65536)}) {
+                rtnet_conn c = smb2_conn();
+                std::uint8_t out[RTNET_REQUEST_BYTES];
+                Bytes target(1000, 0);
+                rtnet_begin_read(&c, 0, 1000, reinterpret_cast<std::uintptr_t>(target.data()), out);
+                const Bytes data = pattern(1000, 9);
+                const Bytes reply = smb2_read_reply(40, data, offset, tail);
+                std::size_t used = 0;
+                const int r = drive(c, reply, chunk, &used);
+                const std::string label = "SMB2 reply, offset " + std::to_string(offset) + ", tail " +
+                                          std::to_string(tail) + ", chunks of " + std::to_string(chunk);
+                expect(r == RTNET_DONE, label + ": done");
+                expect(c.got == 1000 && target == data, label + ": the data in place");
+                expect(used == reply.size(), label + ": the whole reply taken, no more");
+                expect(c.reads == 1, label + ": counted");
+            }
+        }
+    }
+}
+
+void test_smb2_short_read_and_pending() {
+    // A read that reaches the end of the file gets fewer bytes.
+    {
+        rtnet_conn c = smb2_conn();
+        std::uint8_t out[RTNET_REQUEST_BYTES];
+        Bytes target(512, 0);
+        rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        const Bytes data = pattern(300, 1);
+        expect(drive(c, smb2_read_reply(40, data), 64) == RTNET_DONE && c.got == 300,
+               "SMB2 short read at the end of the file");
+    }
+    // An interim "pending" reply first, then the real one.
+    {
+        rtnet_conn c = smb2_conn();
+        std::uint8_t out[RTNET_REQUEST_BYTES];
+        Bytes target(256, 0);
+        rtnet_begin_read(&c, 0, 256, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        Bytes stream = smb2_message(40, 0x103, 2, smb2_error_body());
+        const Bytes data = pattern(256, 4);
+        const Bytes real = smb2_read_reply(40, data);
+        stream.insert(stream.end(), real.begin(), real.end());
+        for (std::size_t chunk : {std::size_t(1), std::size_t(5), std::size_t(4096)}) {
+            rtnet_conn d = c;
+            std::fill(target.begin(), target.end(), 0);
+            std::size_t used = 0;
+            expect(drive(d, stream, chunk, &used) == RTNET_DONE && target == data && used == stream.size(),
+                   "SMB2 interim reply passed over, chunks of " + std::to_string(chunk));
+            expect(d.pending == 1, "SMB2 interim reply counted");
+        }
+    }
+}
+
+void test_smb2_refusals() {
+    std::uint8_t out[RTNET_REQUEST_BYTES];
+    Bytes target(128, 0);
+    const auto start = [&](rtnet_conn& c, std::uint32_t want) {
+        rtnet_begin_read(&c, 0, want, reinterpret_cast<std::uintptr_t>(target.data()), out);
+    };
+    {
+        rtnet_conn c = smb2_conn();
+        start(c, 64);
+        expect(drive(c, smb2_message(40, RTNET_SMB2_END_OF_FILE, 0, smb2_error_body()), 7) == RTNET_ERR_STATUS &&
+                   c.status == RTNET_SMB2_END_OF_FILE,
+               "SMB2 end of file is the server's status");
+    }
+    {
+        rtnet_conn c = smb2_conn();
+        start(c, 64);
+        expect(drive(c, smb2_read_reply(41, pattern(64, 0)), 64) == RTNET_ERR_ID, "SMB2 reply to another request");
+    }
+    {
+        rtnet_conn c = smb2_conn();
+        start(c, 64);
+        expect(drive(c, smb2_read_reply(40, pattern(65, 0)), 64) == RTNET_ERR_SIZE, "SMB2 data past what was asked");
+    }
+    {
+        rtnet_conn c = smb2_conn();
+        start(c, 64);
+        Bytes huge = smb2_read_reply(40, pattern(64, 0));
+        huge[1] = 0x10;  // a 1 MiB message
+        expect(drive(c, huge, 64) == RTNET_ERR_SIZE, "SMB2 message longer than any READ reply");
+    }
+    {
+        rtnet_conn c = smb2_conn();
+        start(c, 64);
+        Bytes bad = smb2_read_reply(40, pattern(64, 0));
+        bad[0] = 0x85;  // a NetBIOS keep-alive, not a session message
+        expect(drive(c, bad, 64) == RTNET_ERR_FORMAT, "SMB2 non-session NetBIOS message");
+    }
+    {
+        rtnet_conn c = smb2_conn();
+        start(c, 64);
+        Bytes bad = smb2_read_reply(40, pattern(64, 0));
+        bad[4 + 64 + 2] = 0x40;  // DataOffset inside the header
+        expect(drive(c, bad, 64) == RTNET_ERR_FORMAT, "SMB2 DataOffset before the data can be");
+    }
+    {
+        rtnet_conn c = smb2_conn();
+        start(c, 64);
+        Bytes cut = smb2_read_reply(40, pattern(64, 0));
+        cut.resize(100);
+        expect(drive(c, cut, 64) == RTNET_ERR_CLOSED, "SMB2 connection closed mid-reply");
+    }
+    {
+        rtnet_conn c = smb2_conn();
+        std::uintptr_t where;
+        std::uint32_t len;
+        expect(rtnet_next(&c, &where, &len) == RTNET_ERR_STATE, "nothing to receive before a read");
+        expect(rtnet_received(&c, 4) == RTNET_ERR_STATE, "nothing to take before a read");
+    }
+}
+
+void test_nfs_request() {
+    for (std::uint32_t fh_len : {28u, 30u, 64u}) {
+        rtnet_conn c = nfs_conn(fh_len);
+        std::uint8_t out[RTNET_REQUEST_BYTES];
+        const std::uint32_t n = rtnet_begin_read(&c, 0x1'0000'8000ull, 0x4000, 0, out);
+        const std::uint32_t fh_room = (fh_len + 3) & ~3u;
+        const std::string label = "NFS request, handle of " + std::to_string(fh_len);
+        expect(n == 116 + fh_room && n <= RTNET_REQUEST_BYTES, label + ": length");
+        expect(be32(out) == (0x80000000u | (n - 4)), label + ": one record, last fragment");
+        const std::uint8_t* p = out + 4;
+        expect(be32(p) == 0x5000 && be32(p + 4) == 0 && be32(p + 8) == 2, label + ": XID, CALL, RPC 2");
+        expect(be32(p + 12) == 100003 && be32(p + 16) == 4 && be32(p + 20) == 1, label + ": NFS 4 COMPOUND");
+        expect(be32(p + 24) == 1 && be32(p + 28) == 20 && be32(p + 40) == 1000 && be32(p + 44) == 100,
+               label + ": AUTH_SYS with the uid and gid");
+        expect(be32(p + 68) == 2 && be32(p + 72) == 22 && be32(p + 76) == fh_len, label + ": PUTFH");
+        expect(p[80] == 1 && p[80 + fh_len - 1] == fh_len, label + ": the handle");
+        const std::uint8_t* r = p + 80 + fh_room;
+        expect(be32(r) == 25, label + ": READ");
+        bool zero_stateid = true;
+        for (int i = 4; i < 20; ++i) zero_stateid = zero_stateid && r[i] == 0;
+        expect(zero_stateid, label + ": the anonymous stateid");
+        expect(be32(r + 20) == 1 && be32(r + 24) == 0x8000 && be32(r + 28) == 0x4000, label + ": offset and count");
+        expect(c.xid == 0x5001, label + ": XID advances");
+    }
+    rtnet_conn none = nfs_conn(0);
+    std::uint8_t out[RTNET_REQUEST_BYTES];
+    expect(rtnet_begin_read(&none, 0, 16, 0, out) == 0, "NFS without a handle is refused");
+}
+
+void test_nfs_replies() {
+    for (std::size_t size : {std::size_t(5), std::size_t(8), std::size_t(4095)}) {
+        for (std::size_t chunk : {std::size_t(1), std::size_t(6), std::size_t(64), std::size_t(70000)}) {
+            rtnet_conn c = nfs_conn(32);
+            std::uint8_t out[RTNET_REQUEST_BYTES];
+            Bytes target(4096, 0);
+            rtnet_begin_read(&c, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
+            const Bytes data = pattern(size, 3);
+            const Bytes reply = nfs_reply(0x5000, 0, nfs_read_results(data, size < 4096));
+            std::size_t used = 0;
+            const std::string label = "NFS reply of " + std::to_string(size) + ", chunks of " + std::to_string(chunk);
+            expect(drive(c, reply, chunk, &used) == RTNET_DONE, label + ": done");
+            expect(c.got == size && std::equal(data.begin(), data.end(), target.begin()), label + ": data in place");
+            expect(std::all_of(target.begin() + size, target.end(), [](std::uint8_t b) { return b == 0; }),
+                   label + ": nothing past the data");
+            expect(used == reply.size(), label + ": the padding taken too");
+            expect(c.eof == 1, label + ": the end of the file noted");
+        }
+    }
+}
+
+void test_nfs_refusals() {
+    std::uint8_t out[RTNET_REQUEST_BYTES];
+    Bytes target(64, 0);
+    const auto start = [&](rtnet_conn& c) {
+        rtnet_begin_read(&c, 0, 64, reinterpret_cast<std::uintptr_t>(target.data()), out);
+    };
+    {
+        rtnet_conn c = nfs_conn(32);
+        start(c);
+        Bytes results(8, 0);
+        put_be32(results, 0, 22);
+        put_be32(results, 4, 70);  // NFS4ERR_STALE
+        expect(drive(c, nfs_reply(0x5000, 70, results), 3) == RTNET_ERR_STATUS && c.status == 70,
+               "NFS stale handle is the server's status");
+    }
+    {
+        rtnet_conn c = nfs_conn(32);
+        start(c);
+        expect(drive(c, nfs_reply(0x5001, 0, nfs_read_results(pattern(8, 0), false)), 64) == RTNET_ERR_ID,
+               "NFS reply to another call");
+    }
+    {
+        rtnet_conn c = nfs_conn(32);
+        start(c);
+        Bytes reply = nfs_reply(0x5000, 0, nfs_read_results(pattern(8, 0), false));
+        reply[0] &= 0x7F;  // not the last fragment
+        expect(drive(c, reply, 64) == RTNET_ERR_FORMAT, "NFS reply in several fragments");
+    }
+    {
+        rtnet_conn c = nfs_conn(32);
+        start(c);
+        Bytes reply = nfs_reply(0x5000, 0, nfs_read_results(pattern(8, 0), false), 8);
+        expect(drive(c, reply, 64) == RTNET_ERR_FORMAT, "NFS verifier with a body");
+    }
+    {
+        rtnet_conn c = nfs_conn(32);
+        start(c);
+        expect(drive(c, nfs_reply(0x5000, 0, nfs_read_results(pattern(65, 0), false)), 64) == RTNET_ERR_SIZE,
+               "NFS data past what was asked");
+    }
+    {
+        rtnet_conn c = nfs_conn(32);
+        start(c);
+        Bytes reply = nfs_reply(0x5000, 0, nfs_read_results(pattern(8, 0), false));
+        put_be32(reply, 12, 1);  // MSG_DENIED
+        reply.resize(4 + 20);
+        put_be32(reply, 0, 0x80000000u | 20u);
+        expect(drive(c, reply, 64) == RTNET_ERR_STATUS && c.status == 0x80000001u, "NFS call denied");
+    }
+}
+
+}  // namespace
+
+int main() {
+    test_smb2_request();
+    test_smb2_reply_splits();
+    test_smb2_short_read_and_pending();
+    test_smb2_refusals();
+    test_nfs_request();
+    test_nfs_replies();
+    test_nfs_refusals();
+    if (failures != 0) {
+        std::cerr << failures << " failure(s)\n";
+        return 1;
+    }
+    std::cout << "rtnet: all passed\n";
+    return 0;
+}

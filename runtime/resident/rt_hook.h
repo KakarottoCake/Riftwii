@@ -62,6 +62,7 @@
 
 #include "rtable.h"
 #include "rtfs.h"
+#include "rtnet.h"
 #include "rtrvz.h"
 
 #ifdef __cplusplus
@@ -128,6 +129,8 @@ extern "C" {
 #define RT_PHASE_SD_WAIT 6u  /* a null round trip while the card finishes a savegame write */
 #define RT_PHASE_RVZ_WAIT 7u /* RVZ: a null round trip before a read of the card (as RT_PHASE_SD_WAIT) */
 #define RT_PHASE_NO_DRIVE 8u /* a read the table serves whole: the null round trip that starts it */
+#define RT_PHASE_NET_SEND 9u  /* RVZ on a network share: a READ request is being sent */
+#define RT_PHASE_NET_RECV 10u /* RVZ on a network share: part of its reply is being received */
 
 /* DI results as the DVD driver sees them (wiibrew /dev/di). */
 #define RT_DI_SUCCESS 1
@@ -789,6 +792,11 @@ struct rt_rvz_state {
     uint32_t on_usb;              /* 1: the RVZ is on the USB drive, read through the context's
                                    * usb_fd (d2x's /dev/usb2); 0: on the card (sdio_fd). The
                                    * group table is always on the card. */
+    uint32_t on_net;              /* 1: the RVZ is on a network share, read through `net` on
+                                   * net_fd (IOS's /dev/net/ip/top) with the connection the loader
+                                   * opened (rtnet.h). The group table is still on the card. */
+    uint32_t net_fd;
+    uint64_t net_file_bytes;      /* the RVZ's size: a read stops at its end */
     /* Runtime state. */
     uint32_t dctx;                /* the decoder, set up at the first compressed group; 0 = not yet */
     uint32_t busy;                /* a read is being served (the cache and the fetch are one) */
@@ -823,6 +831,19 @@ struct rt_rvz_state {
     uint32_t wait_sector;
     uint32_t wait_target;
     uint32_t wait_how;            /* its phase << 16 | sectors */
+    /* The network READ in flight (on_net). */
+    uint32_t net_request_len;     /* bytes of the request */
+    uint32_t net_sent;            /* of those, sent */
+    uint32_t net_want;            /* data bytes it asks for */
+    uint32_t net_broken;          /* a reply went wrong: the connection is out of step, so every
+                                   * read after fails at once instead of reading the wrong bytes */
+    int32_t net_last;             /* the last network result: a socket error, or rtnet's */
+    uint32_t net_status;          /* the server's status when it refused a read */
+    uint32_t net_reads;           /* READs answered */
+    uint32_t net_recvs;           /* receives it took */
+    uint32_t net_params[10] __attribute__((aligned(32)));  /* sendto's and recv's parameter block */
+    uint8_t net_request[RTNET_REQUEST_BYTES] __attribute__((aligned(32)));
+    struct rtnet_conn net;
     uint32_t entries[RT_RVZ_ENTRIES_PER_SECTOR * 2] __attribute__((aligned(32)));  /* one table sector */
     uint32_t status[8] __attribute__((aligned(32)));  /* the null round trip's out word */
     rtrvz_junk junk;

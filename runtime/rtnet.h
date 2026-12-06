@@ -1,0 +1,117 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/*
+ * Reading a game image from a network share while the game runs: the
+ * READ requests and the parsing of their replies, for SMB2 (MS-SMB2
+ * 2.2.19 and 2.2.20) and NFSv4.0 (RFC 7530, COMPOUND of PUTFH and READ
+ * with the anonymous stateid). Freestanding C99 like rtrvz.c, so the host
+ * tests and the resident runtime share it.
+ *
+ * The loader does everything that needs more than a READ before the game
+ * starts (the connection, SMB2's negotiate, session and tree connect and
+ * the file's open; NFS's lookups), with the vendored clients, and fills a
+ * connection with what they left: the socket, the IDs and the file's
+ * handle. During play only READs go out, one at a time.
+ *
+ * A reply can arrive in pieces of any size, so it is taken apart as it
+ * comes: rtnet_next() says how many bytes to receive next and where to
+ * put them, and rtnet_received() takes what arrived. The data goes
+ * straight to the caller's buffer; the rest (headers, padding) to the
+ * connection's own.
+ */
+#ifndef RIFTWII_RTNET_H
+#define RIFTWII_RTNET_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RTNET_SMB2 1u
+#define RTNET_NFS4 2u
+
+/* The largest READ the runtime asks for: SMB2 charges one credit per
+ * 64 KiB, and one credit is all a request carries. */
+#define RTNET_MAX_READ 0x10000u
+/* An NFS file handle (RFC 7530 allows 128 bytes; Linux uses 28 to 40). */
+#define RTNET_MAX_FH 64u
+/* A READ request is at most this long (NFS with the largest handle). */
+#define RTNET_REQUEST_BYTES 192u
+/* The connection's own buffer for headers, short replies and bytes to
+ * throw away. */
+#define RTNET_HEAD_BYTES 128u
+
+/* rtnet_received() and rtnet_next() results. */
+#define RTNET_MORE 1          /* receive more (rtnet_next says what) */
+#define RTNET_DONE 0          /* the reply is complete: `got` bytes of data */
+#define RTNET_ERR_FORMAT (-1) /* not a reply this connection understands */
+#define RTNET_ERR_ID (-2)     /* a reply to another request */
+#define RTNET_ERR_STATUS (-3) /* the server refused the read (`status` says why) */
+#define RTNET_ERR_SIZE (-4)   /* a length out of bounds */
+#define RTNET_ERR_CLOSED (-5) /* the connection ended in the middle of a reply */
+#define RTNET_ERR_STATE (-6)  /* called out of order */
+
+/* SMB2's status for a read at or past the end of the file. */
+#define RTNET_SMB2_END_OF_FILE 0xC0000011u
+
+struct rtnet_conn {
+    uint32_t protocol;      /* RTNET_SMB2 or RTNET_NFS4 */
+    int32_t socket;         /* the IOS socket the loader connected */
+    /* SMB2 (loader-filled after the open). */
+    uint64_t message_id;    /* the next request's */
+    uint64_t session_id;
+    uint32_t tree_id;
+    uint8_t file_id[16];
+    /* NFSv4.0 (loader-filled after the lookups). */
+    uint32_t xid;           /* the next request's */
+    uint32_t uid;           /* AUTH_SYS, as the loader's lookups sent */
+    uint32_t gid;
+    uint32_t fh_len;
+    uint8_t fh[RTNET_MAX_FH];
+    /* The read in progress. */
+    uint32_t state;
+    uint64_t expect_id;     /* its message ID (SMB2) or XID (NFS) */
+    uint32_t want;          /* bytes asked for */
+    uintptr_t target;       /* where the data goes */
+    uint32_t got;           /* data bytes landed */
+    uint32_t data_len;      /* data bytes the reply carries */
+    uint32_t message_len;   /* the record's length after its 4-byte marker */
+    uint32_t message_done;  /* of those, bytes received */
+    uint32_t head_want;     /* bytes of the header phase to collect in `head` */
+    uint32_t head_have;
+    uint32_t skip;          /* bytes to throw away before the data */
+    uint32_t tail;          /* bytes to throw away after it */
+    uint32_t interim;       /* SMB2: the reply is an interim one, and the real one follows */
+    uint32_t status;        /* the server's status when it refused */
+    uint32_t eof;           /* NFS: the server said the file ends with this read */
+    uint32_t mark_have;     /* bytes of the 4-byte record marker received */
+    /* Counters. */
+    uint32_t reads;
+    uint32_t pending;       /* SMB2 interim "pending" replies passed over */
+    uint8_t head[RTNET_HEAD_BYTES] __attribute__((aligned(32)));
+};
+
+/* Builds the READ of `count` bytes (1 to RTNET_MAX_READ) at `offset` into
+ * `out` (RTNET_REQUEST_BYTES), ready to send, and makes it the read in
+ * progress, the data to land at `target`. The request's length, or 0 when
+ * the arguments are out of bounds. */
+uint32_t rtnet_begin_read(struct rtnet_conn* c, uint64_t offset, uint32_t count, uintptr_t target,
+                          uint8_t* out);
+
+/* What to receive next: `*where` (the data's place, or the connection's
+ * head buffer) and at most `*len` bytes. RTNET_MORE, or an error when no
+ * read is in progress. */
+int rtnet_next(struct rtnet_conn* c, uintptr_t* where, uint32_t* len);
+
+/* `n` bytes arrived where rtnet_next said (0: the server closed the
+ * connection). RTNET_MORE, RTNET_DONE (the data is all in place: `got`
+ * bytes, fewer than asked only at the end of the file) or an error. */
+int rtnet_received(struct rtnet_conn* c, uint32_t n);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

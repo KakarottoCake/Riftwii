@@ -198,6 +198,16 @@ static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record
     if (fn == 0) return -1;
     return fn(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
 }
+#ifdef RT_RVZ
+/* The same with other vector counts (a socket's send and receive, for an
+ * RVZ on a network share). */
+static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
+                                      uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
+    rt_ioctlv_async_fn fn = (rt_ioctlv_async_fn)(uintptr_t)ctx->ioctlv_async;
+    if (fn == 0) return -1;
+    return fn(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
+}
+#endif
 
 /* The unhooked IOS_IoctlAsync (the replay slot runs the displaced
  * instructions and continues in the original), for DVDLowReads of our
@@ -484,6 +494,13 @@ static int32_t rt_ioctlv_async(struct rt_context* ctx, struct rt_pending* record
     if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
     return rt_host_ioctlv_async(fd, ioctl, 2, 1, record->vec, ctx->complete_entry, record);
 }
+#ifdef RT_RVZ
+static int32_t rt_ioctlv_async_counts(struct rt_context* ctx, struct rt_pending* record, uint32_t fd,
+                                      uint32_t ioctl, uint32_t in_count, uint32_t out_count) {
+    if (ctx->ioctlv_async == 0 || rt_host_ioctlv_async == 0) return -1;
+    return rt_host_ioctlv_async(fd, ioctl, in_count, out_count, record->vec, ctx->complete_entry, record);
+}
+#endif
 #endif
 
 static void rt_gecko_hex(struct rt_context* ctx, uint32_t value) {
@@ -3706,6 +3723,7 @@ static int rt_next_window(struct rt_context* ctx, struct rt_pending* record) {
 #define RT_RVZ_ERR_DATA 8u
 #define RT_RVZ_ERR_EXTENT 9u
 #define RT_RVZ_ERR_START 10u
+#define RT_RVZ_ERR_NET 11u
 
 static struct rt_rvz_state* rt_rvz_of(const struct rt_context* ctx) {
     struct rt_rvz_state* st = (struct rt_rvz_state*)(uintptr_t)ctx->rvz_state;
@@ -3892,11 +3910,119 @@ static int rt_rvz_card_read(struct rt_context* ctx, struct rt_rvz_state* st, str
     return rt_issue_sd_read(ctx, record, 0, sector, sectors, target, phase);
 }
 
+/* An RVZ on a network share (docs/NETSHARES.md): each piece of a group is
+ * one READ on the connection the loader opened, sent and received through
+ * IOS's /dev/net/ip/top like the card's reads, from the IPC interrupt.
+ * The request numbers and vector layouts are IOS's (libogc's net_send and
+ * net_recv send the same). */
+#define RT_NET_RECVFROM 12u
+#define RT_NET_SENDTO 13u
+
+/* A network failure: the connection may be out of step with its replies,
+ * so every read after this one fails at once (a disc error to the game)
+ * rather than taking another reply's bytes for its own. */
+static int rt_rvz_net_broke(struct rt_rvz_state* st, int32_t why) {
+    st->net_broken = 1;
+    st->net_last = why;
+    return rt_rvz_fail(st, RT_RVZ_ERR_NET);
+}
+
+/* Sends the rest of the request. 1: in flight. */
+static int rt_rvz_net_send(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    st->net_params[0] = (uint32_t)st->net.socket;
+    st->net_params[1] = 0; /* flags */
+    st->net_params[2] = 0; /* no destination: the socket is connected */
+    record->vec[0].data = (uint32_t)(uintptr_t)(st->net_request + st->net_sent);
+    record->vec[0].len = st->net_request_len - st->net_sent;
+    record->vec[1].data = (uint32_t)(uintptr_t)st->net_params;
+    record->vec[1].len = sizeof(st->net_params);
+    rt_flush_range((uintptr_t)st->net_request, sizeof(st->net_request));
+    rt_flush_range((uintptr_t)st->net_params, sizeof(st->net_params));
+    rt_flush_range((uintptr_t)record->vec, sizeof(record->vec));
+    record->phase = RT_PHASE_NET_SEND;
+    if (rt_ioctlv_async_counts(ctx, record, st->net_fd, RT_NET_SENDTO, 2, 0) < 0) {
+        return rt_rvz_net_broke(st, -1);
+    }
+    return 1;
+}
+
+/* Receives the next part of the reply where rtnet says. 1: in flight. */
+static int rt_rvz_net_recv(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    uintptr_t where = 0;
+    uint32_t len = 0;
+    if (rtnet_next(&st->net, &where, &len) != RTNET_MORE || len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+    st->net_params[0] = (uint32_t)st->net.socket;
+    st->net_params[1] = 0;
+    record->vec[0].data = (uint32_t)(uintptr_t)st->net_params;
+    record->vec[0].len = 8;
+    record->vec[1].data = (uint32_t)where;
+    record->vec[1].len = len;
+    record->vec[2].data = 0; /* no sender's address wanted */
+    record->vec[2].len = 0;
+    rt_flush_range((uintptr_t)st->net_params, sizeof(st->net_params));
+    rt_flush_range((uintptr_t)record->vec, sizeof(record->vec));
+    rt_flush_range(where, len); /* no stale lines over what IOS writes */
+    record->phase = RT_PHASE_NET_RECV;
+    st->net_recvs++;
+    if (rt_ioctlv_async_counts(ctx, record, st->net_fd, RT_NET_RECVFROM, 1, 2) < 0) {
+        return rt_rvz_net_broke(st, -1);
+    }
+    return 1;
+}
+
+/* Starts the READ of the group's next piece: at most 64 KiB, and never
+ * past the end of the file. 1: in flight. */
+static int rt_rvz_net_fetch(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    const uint64_t offset = ((uint64_t)st->fetch_file_sector + st->fetch_done) * RT_SECTOR_BYTES;
+    uint32_t sectors = st->fetch_sectors - st->fetch_done;
+    uint32_t bytes;
+    if (st->net_broken) return rt_rvz_fail(st, RT_RVZ_ERR_NET);
+    if (offset >= st->net_file_bytes) return rt_rvz_fail(st, RT_RVZ_ERR_EXTENT);
+    if (sectors > RTNET_MAX_READ / RT_SECTOR_BYTES) sectors = RTNET_MAX_READ / RT_SECTOR_BYTES;
+    bytes = sectors * RT_SECTOR_BYTES;
+    if (st->net_file_bytes - offset < bytes) bytes = (uint32_t)(st->net_file_bytes - offset);
+    st->fetch_last = sectors;
+    st->net_want = bytes;
+    st->net_request_len = rtnet_begin_read(&st->net, offset, bytes,
+                                           st->fetch_target + st->fetch_done * RT_SECTOR_BYTES, st->net_request);
+    if (st->net_request_len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+    st->net_sent = 0;
+    st->sd_requests++;
+    return rt_rvz_net_send(ctx, st, record);
+}
+
+/* A send or receive came back with `result`. 1: the next one is in
+ * flight; 0: the piece has all landed; -1: the read fails. */
+static int rt_rvz_net_step(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record,
+                           int32_t result) {
+    int r;
+    if (result < 0) return rt_rvz_net_broke(st, result);
+    if (record->phase == RT_PHASE_NET_SEND) {
+        if (result == 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
+        st->net_sent += (uint32_t)result;
+        if (st->net_sent > st->net_request_len) return rt_rvz_net_broke(st, RTNET_ERR_SIZE);
+        return st->net_sent < st->net_request_len ? rt_rvz_net_send(ctx, st, record)
+                                                  : rt_rvz_net_recv(ctx, st, record);
+    }
+    r = rtnet_received(&st->net, (uint32_t)result);
+    if (r == RTNET_MORE) return rt_rvz_net_recv(ctx, st, record);
+    if (r != RTNET_DONE) {
+        st->net_status = st->net.status;
+        return rt_rvz_net_broke(st, r);
+    }
+    st->net_reads++;
+    /* Fewer bytes than asked only at the end of the file, which the
+     * request never passes: anything else is a server out of step. */
+    if (st->net.got != st->net_want) return rt_rvz_net_broke(st, RTNET_ERR_SIZE);
+    return 0;
+}
+
 /* Issues the next piece of the group being fetched. 1: in flight. */
 static int rt_rvz_fetch_piece(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
     uint32_t device = 0;
     uint32_t run = 0;
     uint32_t n = st->fetch_sectors - st->fetch_done;
+    if (st->on_net) return rt_rvz_net_fetch(ctx, st, record);
     if (!rt_rvz_locate(st->extents, st->extent_count, st->fetch_file_sector + st->fetch_done, &device, &run)) {
         return rt_rvz_fail(st, RT_RVZ_ERR_EXTENT);
     }
@@ -4067,6 +4193,14 @@ static int rt_rvz_serve_run(struct rt_context* ctx, struct rt_rvz_state* st, str
     return 0;
 }
 
+/* A piece of the group being fetched has landed: the next piece (1: in
+ * flight), or the group decoded (0), or -1. */
+static int rt_rvz_piece_landed(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    st->fetch_done += st->fetch_last;
+    if (st->fetch_done < st->fetch_sectors) return rt_rvz_fetch_piece(ctx, st, record) > 0 ? 1 : -1;
+    return rt_rvz_decode(st) < 0 ? -1 : 0;
+}
+
 /* The completion entry for an RVZ game's reads. */
 static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int32_t* result,
                             struct rt_pending* record, uintptr_t* callback, uintptr_t* user_data) {
@@ -4084,6 +4218,15 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
         record->di_result = RT_DI_ERROR;
     } else if (record->phase == RT_PHASE_SD_WAIT) {
         /* A mod's chunk waited for the card: the loop below issues it. */
+    } else if (record->phase == RT_PHASE_NET_SEND || record->phase == RT_PHASE_NET_RECV) {
+        /* A socket's answer is a byte count, or an error below zero. */
+        const int step = rt_rvz_net_step(ctx, st, record, *result);
+        const int next = step == 0 ? rt_rvz_piece_landed(ctx, st, record) : step;
+        if (next > 0) {
+            *callback = 0;
+            return;
+        }
+        if (next < 0) record->di_result = RT_DI_ERROR;
     } else if (*result < 0) {
         ctx->sd_failures++;
         st->last_error = RT_RVZ_ERR_SD;
@@ -4091,16 +4234,12 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
     } else if (record->phase == RT_PHASE_RVZ_ENTRY) {
         st->entry_sector = st->want_entry_sector;
     } else if (record->phase == RT_PHASE_RVZ_GROUP) {
-        st->fetch_done += st->fetch_last;
-        if (st->fetch_done < st->fetch_sectors) {
-            if (rt_rvz_fetch_piece(ctx, st, record) > 0) {
-                *callback = 0;
-                return;
-            }
-            record->di_result = RT_DI_ERROR;
-        } else if (rt_rvz_decode(st) < 0) {
-            record->di_result = RT_DI_ERROR;
+        const int next = rt_rvz_piece_landed(ctx, st, record);
+        if (next > 0) {
+            *callback = 0;
+            return;
         }
+        if (next < 0) record->di_result = RT_DI_ERROR;
     } else if (record->phase == RT_PHASE_SD) {
         /* A chunk of one of the table's SD or USB runs (a mod's file). */
         rt_take_chunk(record);
