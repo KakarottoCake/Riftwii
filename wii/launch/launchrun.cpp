@@ -247,7 +247,7 @@ bool Session::ensure_probe(std::string& error) {
     const bool plugins_off_sd = plugin::Directory().rfind("sd:", 0) != 0;
     const bool storage_goes =
         source.kind != LaunchSource::Kind::Disc || (usb_packs && MenuCiosSlot() == 0) || plugins_off_sd;
-    if (storage_goes && !pads_plugin) pads_plugin = std::make_shared<PadsPluginForLaunch>(LaunchMayTakePadCode());
+    if (storage_goes && !pads_plugin) pads_plugin = std::make_shared<PadsPluginForLaunch>(LaunchMayTakePadCode(ctgpr_native));
     if (source.kind != LaunchSource::Kind::Disc) {
         bool active = false;
         // Saves on the SD card kept by d2x (wii/storage/d2xsave.hpp): the
@@ -733,6 +733,7 @@ bool RunLaunch(const std::vector<PackageChoices>& packages, std::string& error, 
                              "start without saving\n", why.c_str());
                 }
                 Session s(source, "sd:/riftwii/boot.log");
+                s.ctgpr_native = true;
                 // CTGP's files are read from the card after the probe, and
                 // CTGP's own code reads the card in the game.
                 s.sd_in_use = true;

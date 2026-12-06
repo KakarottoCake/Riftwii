@@ -43,9 +43,21 @@ static void test_heavy() {
     EXPECT_EQ(whole_kb(1025), 2u);
 }
 
+// The pads plugin before a launch (launch_preloads_pads): CTGP-R started
+// natively never loads it, whatever the GameCube adapter or USB pads say,
+// so the ctgpr plugin always has the arena; every other launch loads it
+// exactly when it may take pad code.
+static void test_pads_preload() {
+    EXPECT_FALSE(launch_preloads_pads(true, true));
+    EXPECT_FALSE(launch_preloads_pads(true, false));
+    EXPECT_TRUE(launch_preloads_pads(false, true));
+    EXPECT_FALSE(launch_preloads_pads(false, false));
+}
+
 int main() {
     test_sums();
     test_heavy();
+    test_pads_preload();
     if (g_failures == 0) {
         std::cout << "ALL EXTRASBUDGET TESTS PASSED" << std::endl;
         return 0;

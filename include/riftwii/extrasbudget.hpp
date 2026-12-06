@@ -43,4 +43,13 @@ struct ExtrasBudget {
 // Whole KB, rounded up.
 std::uint32_t whole_kb(std::uint32_t bytes);
 
+// Whether a launch loads the pads plugin (the GameCube adapter's and USB
+// controllers' pad code) early, while the SD card is still RiftWii's.
+// Never for CTGP Revolution started natively: CTGP-R takes none of
+// RiftWii's in-game extras, so the pad code would never go into the game,
+// and the ctgpr plugin needs the plugin arena for itself (on a Wii, the
+// two together did not fit and the launch stopped). Else when the launch
+// may take pad code (boot.cpp's pads_may_be_wanted).
+bool launch_preloads_pads(bool ctgpr_native, bool pads_may_be_wanted);
+
 }  // namespace riftwii

@@ -284,8 +284,11 @@ was used at the most.
 
 The code itself is not in MEM1 either: the `ctgpr` plugin (about 150 KB of
 the 384 KiB plugin arena) is read from the card into MEM2 when CTGP-R starts
-and given back before the game loads. The DOL keeps about 7 KB for CTGP-R
-(the lockout, the placement and the launch's frame).
+and given back before the game loads. Nothing else is in the arena then:
+the native launch never loads the `pads` plugin (CTGP-R takes none of
+RiftWii's in-game extras, `launch_preloads_pads`), and `prepare_ctgpr_launch`
+shuts down any plugin still loaded before it starts `ctgpr`. The DOL keeps
+about 7 KB for CTGP-R (the lockout, the placement and the launch's frame).
 
 ### Checks
 

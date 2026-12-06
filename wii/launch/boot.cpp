@@ -3694,7 +3694,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
 
 }  // namespace
 
-bool LaunchMayTakePadCode() { return pads_may_be_wanted(); }
+bool LaunchMayTakePadCode(bool ctgpr_native) {
+    // pads_may_be_wanted reads the USB pads' list: not even asked for CTGP-R.
+    if (ctgpr_native) return launch_preloads_pads(true, false);
+    return launch_preloads_pads(false, pads_may_be_wanted());
+}
 
 // Whether a pack's replacement executable has the SDK's IPC functions the
 // resident runtime hooks (find_ipc_symbols over its text sections).
@@ -4773,8 +4777,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     if (!effective.preserve_current_ios) LaunchMusicEnd("the game's IOS is loaded next");
     // The pad code's plugin while the card is still RiftWii's: a reload
     // takes the card, and the build a game takes is known only once it is
-    // loaded (fetch_pad_build).
-    const PadsPluginForLaunch pads_plugin(pads_may_be_wanted());
+    // loaded (fetch_pad_build). Not for CTGP-R: it takes no pad code
+    // (plan_game_extras is skipped for it), and the plugin would only sit in
+    // the arena through the handover.
+    const PadsPluginForLaunch pads_plugin(LaunchMayTakePadCode(options.ctgpr != nullptr));
     // Everything IOS holds for us dies with a reload: the Wii Remote stack
     // (which also saves its pairings to NAND on shutdown, so it must go
     // while IPC is still alive), the log, DI and the SD card. With the

@@ -25,6 +25,8 @@ std::uint32_t ExtrasBudget::mem2() const {
 
 std::uint32_t whole_kb(std::uint32_t bytes) { return (bytes + 1023) / 1024; }
 
+bool launch_preloads_pads(bool ctgpr_native, bool pads_may_be_wanted) { return !ctgpr_native && pads_may_be_wanted; }
+
 std::string ExtrasBudget::list() const {
     std::vector<ExtraPiece> sorted = pieces;
     std::stable_sort(sorted.begin(), sorted.end(), [](const ExtraPiece& a, const ExtraPiece& b) {

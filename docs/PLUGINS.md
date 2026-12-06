@@ -548,6 +548,13 @@ lands in it. A launch that fails and comes back, or whose game takes no
 pad code, shuts it down when `PadsPluginForLaunch` goes out of scope. The
 copy itself is an ordinary heap block (the biggest build is about 33 KB)
 that lives until `install_pad_hook` has put the code into the game.
+CTGP-R started natively never loads it (`launch_preloads_pads`,
+`Session::ctgpr_native`): CTGP-R takes none of RiftWii's in-game extras,
+and the ctgpr plugin needs the arena: with the pads plugin (about 228 KB)
+already in it, only about 156 KB were left where ctgpr needs about 157 KB,
+and the launch stopped with "not enough memory for the ctgpr add-on". As a
+second guard, `prepare_ctgpr_launch` shuts down anything still loaded
+before it runs the ctgpr plugin.
 `plan_pad_hook` decides the build again from the same catalog snapshot
 and checks it is the one copied. In-game, nothing changes: the same bytes
 go to the same place.
