@@ -2454,6 +2454,9 @@ enum class ChannelChoice { Back, Start, Page };
 // as it opens (its checks and warnings, then the launch).
 static bool g_startOnOpen = false;
 static bool g_lastGameStartPending = false;
+// The last game wasn't on the drives and the share scan was still to come:
+// its start waits for the scan, then looks once more.
+static bool g_lastGameWaitsForShares = false;
 
 static bool MenuButtonHeld()
 {
@@ -9222,13 +9225,14 @@ static int MenuSource(FrontendState& state)
 			g_lastGameStartPending = false;
 			logf("Home: start-up input skipped starting the last game.\n");
 		}
-		// A network game as the last one waits for the share scan too (it
-		// starts after the drives' and its games join afterwards); any other
-		// game doesn't wait on the network.
-		const bool lastIsNetwork = g_lastGameStartPending && riftwii::wii::LastGameKey().rfind("net-", 0) == 0;
+		// A network game is remembered by its disc ID, as any other: when the
+		// last game isn't among the drives' games while the share scan is
+		// still to come, it may be on a share, so the start waits for the
+		// scan (it starts after the drives' and its games join afterwards)
+		// and looks once more. A game the drives have starts at once.
 		const bool shareScanPending = g_networkScanDue || g_networkScanStarted || g_networkScanAbsent;
 		if (g_lastGameStartPending && !g_scanning && !g_sdGone && menu == MENU_NONE &&
-			!(lastIsNetwork && shareScanPending)) {
+			!(g_lastGameWaitsForShares && shareScanPending)) {
 			g_lastGameStartPending = false;  // once per start, including missing games
 			const std::string lastGame = riftwii::wii::LastGameKey();
 			std::vector<GridItem> candidates;
@@ -9239,9 +9243,11 @@ static int MenuSource(FrontendState& state)
 			g_filter = Filter::All;
 			BuildHome(state, candidates, candidateEntries, true);
 			g_filter = previousFilter;
+			bool lastGameListed = false;
 			for (std::size_t i = 0; !lastGame.empty() && i < candidates.size(); ++i) {
 				if (candidates[i].key != lastGame || candidateEntries[i].kind == HomeEntry::Kind::Disc ||
 					candidateEntries[i].kind == HomeEntry::Kind::App) continue;
+				lastGameListed = true;
 				if (CountDownLastGame(candidates[i].title)) {
 					// Reuse the normal start path, including its checks and warnings.
 					g_filter = Filter::All;
@@ -9254,6 +9260,13 @@ static int MenuSource(FrontendState& state)
 					randomStart = true;
 				}
 				break;
+			}
+			// Not on the drives with the share scan still to come: once more
+			// when it's done (only once: then a missing game stays missing).
+			if (!lastGameListed && !lastGame.empty() && shareScanPending && !g_lastGameWaitsForShares) {
+				g_lastGameWaitsForShares = true;
+				g_lastGameStartPending = true;
+				logf("Home: the last game isn't on the drives; waiting for the network shares before starting it.\n");
 			}
 		}
 		bool reopening = false;

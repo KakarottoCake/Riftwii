@@ -22,8 +22,10 @@ network, makes it the selected game and leaves the menu, and the game
 starts as any other (see "Playing a game from a share" below). A game
 that cannot play shows its reason and no Play button: GameCube RVZ games
 are listed but cannot start from shares yet, and GameCube ISO and WBFS
-files are not listed at all. If the game's file changed since Home listed
-it, Play stops and asks for a restart, so Home reads it again. A failure
+files are not listed at all. If the file now holds another game (its
+game ID changed) or its RVZ checks give a different answer than when
+Home listed it, Play stops and asks for a restart, so Home reads it
+again; a file replaced by another copy of the same game passes. A failure
 to open the game stays
 on the game page. A
 network game starts without mod packs for now. There are no new
