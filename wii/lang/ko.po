@@ -5987,3 +5987,9 @@ msgstr "shares.txt를 저장하지 못했습니다. SD 카드의 여유 공간�
 
 msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
 msgstr "서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다."
+
+msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
+msgstr "서버가 로그인을 허용했지만 이 사용자는 공유를 읽을 수 없습니다. 공유 권한을 확인하세요."
+
+msgid "The connection could not be set up. See session.log for details."
+msgstr "연결하지 못했습니다. 자세한 내용은 session.log를 확인하세요."

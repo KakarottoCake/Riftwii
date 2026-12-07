@@ -96,6 +96,7 @@ struct Exchange {
     std::uint64_t started = 0;
     unsigned replies = 0;
     bool failed = false;
+    bool transport_failed = false;
     std::uint16_t command = 0;
     std::uint64_t message = 0;
     std::uint32_t xid = 0;
@@ -119,7 +120,11 @@ struct Exchange {
     }
 
     bool send(const void* data, unsigned length) {
-        if (failed || remaining() == 0) return false;
+        if (failed) return false;
+        if (remaining() == 0) {
+            transport_failed = true;
+            return false;
+        }
         const auto* bytes = static_cast<const std::uint8_t*>(data);
         if (protocol == Protocol::Smb2 && length >= 68 && std::memcmp(bytes + 4, "\xfeSMB", 4) == 0) {
             command = little16(bytes + 16);
@@ -129,6 +134,7 @@ struct Exchange {
             xid = be32(bytes + 4);
         }
         if (!transport.send(data, length, remaining())) {
+            transport_failed = true;
             close();
             return false;
         }
@@ -247,9 +253,17 @@ struct Exchange {
     }
 
     bool load() {
-        if (failed || remaining() == 0 || ++replies > 32) return false;
+        if (failed) return false;
+        if (remaining() == 0) {
+            transport_failed = true;
+            return false;
+        }
+        if (++replies > 32) return false;
         std::uint8_t mark[4];
-        if (!transport.receive(mark, sizeof(mark), remaining())) return false;
+        if (!transport.receive(mark, sizeof(mark), remaining())) {
+            transport_failed = true;
+            return false;
+        }
         std::uint32_t length = be32(mark);
         if (protocol == Protocol::Nfs4) {
             if ((length & 0x80000000) == 0) return false;
@@ -257,9 +271,16 @@ struct Exchange {
         }
         if (length < 36 || length > kReadBytes + kDirectoryBytes || !try_resize(frame, length + 4)) return false;
         std::memcpy(frame.data(), mark, 4);
-        if (remaining() == 0 || !transport.receive(frame.data() + 4, length, remaining())) return false;
+        if (remaining() == 0 || !transport.receive(frame.data() + 4, length, remaining())) {
+            transport_failed = true;
+            return false;
+        }
         position = 0;
-        if (protocol == Protocol::Nfs4) return nfs_frame();
+        if (protocol == Protocol::Nfs4) {
+            if (!nfs_frame()) return false;
+            last_status = be32(frame.data() + 28);
+            return true;
+        }
         if (!smb_frame()) return false;
         last_status = little32(frame.data() + 12);
         last_command = little16(frame.data() + 16);
@@ -352,6 +373,7 @@ Client::~Client() { disconnect(); }
 bool Client::connect(const Address& address, std::string& error) {
     disconnect();
     error.clear();
+    connect_failure_ = ConnectFailure::Protocol;
     if (!state_) {
         error = "not enough memory for a share connection";
         return false;
@@ -385,6 +407,7 @@ bool Client::connect(const Address& address, std::string& error) {
     state.max_read = kStreamReadBytes;
     state.exchange.protocol = address.protocol;
     state.exchange.failed = false;
+    state.exchange.transport_failed = false;
     state.exchange.frame.clear();
     state.exchange.position = 0;
     state.exchange.last_status = 0;
@@ -402,6 +425,7 @@ bool Client::connect(const Address& address, std::string& error) {
     }
     const auto port = address.protocol == Protocol::Smb2 ? 445 : 2049;
     if (!state.exchange.transport.connect(address.host, port, kTimeoutMs, error)) {
+        connect_failure_ = state.exchange.transport.connect_failure();
         disconnect();
         return false;
     }
@@ -419,15 +443,21 @@ bool Client::connect(const Address& address, std::string& error) {
                                      &server_max_read);
         if (!state.smb || rift_smb_tree(state.smb, unc.c_str()) != 0) {
             const auto status = state.exchange.last_status;
-            if (state.exchange.failed) {
+            if (state.exchange.failed || state.exchange.transport_failed) {
+                connect_failure_ = state.exchange.transport_failed
+                    ? ConnectFailure::Connection : ConnectFailure::Protocol;
                 error = "the SMB connection stopped answering or returned an invalid reply";
             } else if (status == 0xc00000cc) {
+                connect_failure_ = ConnectFailure::ShareNotFound;
                 error = "the SMB share name was not found on the server";
             } else if (state.exchange.last_command == 1 && status != 0 && status != 0xc0000016) {
+                connect_failure_ = ConnectFailure::LoginRefused;
                 error = "the SMB server refused the user name or password";
             } else if (state.exchange.last_command == 3 && status == 0xc0000022) {
+                connect_failure_ = ConnectFailure::ShareAccessDenied;
                 error = "the SMB server denied this user access to the share";
             } else {
+                connect_failure_ = ConnectFailure::UnsupportedSecurity;
                 error = "the SMB server refused the connection or requires unsupported security settings";
             }
             disconnect();
@@ -443,11 +473,20 @@ bool Client::connect(const Address& address, std::string& error) {
     } else {
         if (can_allocate(sizeof(unfs4_context))) state.nfs = rift_nfs_context(state.descriptor);
         if (!state.nfs || unfs4_mount(state.nfs, address.folder.c_str()) != 0) {
-            error = "the NFS server refused the export or folder";
+            if (state.exchange.transport_failed) {
+                connect_failure_ = ConnectFailure::Connection;
+                error = "the NFS connection stopped answering";
+            } else if (state.exchange.last_status != 0) {
+                connect_failure_ = ConnectFailure::NfsPath;
+                error = "the NFS server refused the export or folder";
+            } else {
+                error = "the NFS connection could not be set up or returned an invalid reply";
+            }
             disconnect();
             return false;
         }
     }
+    connect_failure_ = ConnectFailure::None;
     return true;
 }
 

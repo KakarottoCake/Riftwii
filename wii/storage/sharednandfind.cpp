@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "sharednandfind.hpp"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -25,33 +26,62 @@ constexpr std::size_t kLineBytes = 20 * 1024;
 // A settings file bigger than this is not read past it.
 constexpr long kMaxFileBytes = 4L * 1024 * 1024;
 
-// Calls `take` with each whole line of `path` (its end kept), until `take`
-// returns true. False when the file does not open.
+enum class SettingsRead { Missing, Read, Unreadable };
+
+// Only a missing file permits a fallback. An unreadable file may name a
+// different save folder, so continuing could put the player's saves elsewhere.
 template <typename Take>
-bool each_line(const std::string& path, Take take) {
+SettingsRead each_line(const std::string& path, Take take, std::string& error) {
     FILE* file = std::fopen(path.c_str(), "rb");
-    if (file == nullptr) return false;
+    if (file == nullptr) {
+        if (errno == ENOENT) return SettingsRead::Missing;
+        error = "the other loader's settings file could not be opened";
+        return SettingsRead::Unreadable;
+    }
     // This import is occasional. Keeping its 20 KiB buffer permanently in
     // the DOL leaves too little room below the pinned stacks in test builds.
     // Allocate only after opening a file, and release it before returning.
     std::unique_ptr<char[]> line;
     if (can_allocate(kLineBytes)) line.reset(new (std::nothrow) char[kLineBytes]);
     if (!line) {
-        logf("Shared saves: the other loader's settings could not be read because there is not enough memory.\n");
+        error = "the other loader's settings could not be read because there is not enough memory";
         std::fclose(file);
-        return false;
+        return SettingsRead::Unreadable;
     }
     bool at_line_start = true;
     long read = 0;
+    bool matched = false;
     while (read < kMaxFileBytes && std::fgets(line.get(), static_cast<int>(kLineBytes), file) != nullptr) {
         const std::size_t length = std::strlen(line.get());
         read += static_cast<long>(length);
         const bool whole_line_start = at_line_start;
         at_line_start = length > 0 && line[length - 1] == '\n';
-        if (whole_line_start && take(std::string(line.get(), length))) break;
+        if (whole_line_start && take(std::string(line.get(), length))) {
+            matched = true;
+            break;
+        }
     }
-    std::fclose(file);
-    return true;
+    const bool read_failed = std::ferror(file) != 0;
+    const bool too_large = !matched && (read > kMaxFileBytes ||
+        (read == kMaxFileBytes && std::fgetc(file) != EOF));
+    const bool check_failed = std::ferror(file) != 0;
+    const bool close_failed = std::fclose(file) != 0;
+    if (read_failed || check_failed || close_failed) {
+        error = "the other loader's settings file could not be read";
+        return SettingsRead::Unreadable;
+    }
+    if (too_large) {
+        error = "the other loader's settings file exceeds the 4 MiB read limit";
+        return SettingsRead::Unreadable;
+    }
+    return SettingsRead::Read;
+}
+
+SharedNandLookup unreadable_settings(const std::string& path, const std::string& error) {
+    SharedNandLookup found;
+    found.from = path;
+    found.error = error;
+    return found;
 }
 
 }  // namespace
@@ -72,10 +102,12 @@ SharedNandLookup look_up_shared_nand(const std::string& game_id) {
     for (const char* settings : kSettingsFolders) {
         const std::string global = std::string(settings) + "GXGlobal.cfg";
         std::string global_path;
-        const bool found = each_line(global, [&](const std::string& line) {
+        std::string error;
+        const SettingsRead result = each_line(global, [&](const std::string& line) {
             return shared_nand_global_line(line, global_path);
-        });
-        if (!found) continue;
+        }, error);
+        if (result == SettingsRead::Missing) continue;
+        if (result == SettingsRead::Unreadable) return unreadable_settings(global, error);
         if (!global_path.empty()) {
             configured = global_path;
             from = global;
@@ -83,7 +115,10 @@ SharedNandLookup look_up_shared_nand(const std::string& game_id) {
         // A game's own folder wins over the global one.
         const std::string games = std::string(settings) + "GXGameSettings.cfg";
         std::string game_path;
-        each_line(games, [&](const std::string& line) { return shared_nand_game_line(line, game_id, game_path); });
+        const SettingsRead game_result = each_line(games, [&](const std::string& line) {
+            return shared_nand_game_line(line, game_id, game_path);
+        }, error);
+        if (game_result == SettingsRead::Unreadable) return unreadable_settings(games, error);
         if (!game_path.empty()) {
             configured = game_path;
             from = games + " (this game's own)";
@@ -103,8 +138,12 @@ SharedNandLookup look_up_channel_nand() {
     for (const char* settings : kSettingsFolders) {
         const std::string global = std::string(settings) + "GXGlobal.cfg";
         std::string path;
-        const bool found = each_line(global, [&](const std::string& line) { return shared_nand_channels_line(line, path); });
-        if (!found) continue;
+        std::string error;
+        const SettingsRead result = each_line(global, [&](const std::string& line) {
+            return shared_nand_channels_line(line, path);
+        }, error);
+        if (result == SettingsRead::Missing) continue;
+        if (result == SettingsRead::Unreadable) return unreadable_settings(global, error);
         if (!path.empty()) {
             configured = path;
             from = global;

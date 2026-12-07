@@ -74,13 +74,13 @@ bool decode(const std::string& encoded, std::size_t limit, std::string& out) {
     return true;
 }
 
-std::string escape(const std::string& text) {
+std::string escape(const std::string& text, bool keep_slashes = false) {
     constexpr char digits[] = "0123456789ABCDEF";
     std::string out;
     for (unsigned char c : text) {
         const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                            (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
-        if (plain) {
+        if (plain || (keep_slashes && c == '/')) {
             out += static_cast<char>(c);
         } else {
             out += '%';
@@ -215,6 +215,10 @@ bool disc_header(Share& share, const std::string& path, const Entry& entry, Form
 std::string Address::label() const {
     if (protocol == Protocol::Nfs4) return "nfs://" + host;
     return "smb://" + (user.empty() ? std::string() : escape(user) + "@") + host + "/" + escape(share);
+}
+
+std::string Address::menu_label() const {
+    return label() + (folder.empty() ? "" : "/" + escape(folder, true));
 }
 
 std::string game_key(const Game& game) {

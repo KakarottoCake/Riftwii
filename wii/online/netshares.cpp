@@ -28,8 +28,15 @@ class ShareSocket final : public netshare::Transport {
 public:
     bool connect(const std::string& host, std::uint16_t port, int timeout_ms, std::string& error) override {
         NetServer server;
-        return ResolveServer(host, port, server, error) && socket_.connect(server, timeout_ms, error);
+        connect_failure_ = netshare::ConnectFailure::AddressNotFound;
+        if (!ResolveServer(host, port, server, error)) return false;
+        connect_failure_ = netshare::ConnectFailure::Connection;
+        if (!socket_.connect(server, timeout_ms, error)) return false;
+        connect_failure_ = netshare::ConnectFailure::None;
+        return true;
     }
+
+    netshare::ConnectFailure connect_failure() const override { return connect_failure_; }
 
     // One deadline for the whole send, as for a receive: each partial send
     // waits only for what is left of it.
@@ -69,6 +76,7 @@ public:
 
 private:
     SocketTransport socket_;
+    netshare::ConnectFailure connect_failure_ = netshare::ConnectFailure::None;
 };
 
 void share_log(const std::string& message, void*) {
@@ -164,17 +172,29 @@ void test_share() {
         ShareSocket transport;
         netshare::Client client(transport);
         if (!client.connect(g_test_address, error)) {
-            if (error.find("user") != std::string::npos) {
-                g_test_result.failure = ShareTestFailure::Login;
-            } else if (error.find("security") != std::string::npos) {
-                g_test_result.failure = ShareTestFailure::Other;
-            } else if (error.find("share name") != std::string::npos) {
-                g_test_result.failure = ShareTestFailure::Share;
-            } else if (g_test_address.protocol == netshare::Protocol::Nfs4 &&
-                       error.find("export") != std::string::npos) {
-                g_test_result.failure = ShareTestFailure::Folder;
-            } else {
-                g_test_result.failure = ShareTestFailure::Network;
+            switch (client.connect_failure()) {
+                case netshare::ConnectFailure::AddressNotFound:
+                case netshare::ConnectFailure::Connection:
+                    g_test_result.failure = ShareTestFailure::Network;
+                    break;
+                case netshare::ConnectFailure::LoginRefused:
+                    g_test_result.failure = ShareTestFailure::Login;
+                    break;
+                case netshare::ConnectFailure::ShareNotFound:
+                    g_test_result.failure = ShareTestFailure::Share;
+                    break;
+                case netshare::ConnectFailure::ShareAccessDenied:
+                    g_test_result.failure = ShareTestFailure::AccessDenied;
+                    break;
+                case netshare::ConnectFailure::NfsPath:
+                    g_test_result.failure = ShareTestFailure::Folder;
+                    break;
+                case netshare::ConnectFailure::UnsupportedSecurity:
+                    g_test_result.failure = ShareTestFailure::Other;
+                    break;
+                default:
+                    g_test_result.failure = ShareTestFailure::Protocol;
+                    break;
             }
         } else {
             std::vector<netshare::Game> games;

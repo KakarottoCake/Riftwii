@@ -5987,3 +5987,9 @@ msgstr "Impossibile salvare shares.txt. Controlla che la scheda SD abbia spazio 
 
 msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
 msgstr "Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza firma o cifratura obbligatorie."
+
+msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
+msgstr "Il server ha accettato l’accesso, ma questo utente non può leggere la condivisione. Controlla i permessi della condivisione."
+
+msgid "The connection could not be set up. See session.log for details."
+msgstr "Impossibile stabilire la connessione. Vedi session.log per i dettagli."

@@ -8,7 +8,8 @@
 // "Emulated NAND folder" names it (sd:/nands/01 or usb:/nands/01), or
 // leaves it to the other loader's settings on the SD card (then the USB
 // drive), read with riftwii/sharednand.hpp, with its default folder when
-// there are none. False with the reason when the folder cannot be used
+// there are none. False with the reason when existing settings cannot be
+// read or the folder cannot be used
 // (not a plain folder of the SD card or the USB drive): the launch stops
 // then, rather than keeping the save somewhere else.
 namespace riftwii::wii {

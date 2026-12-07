@@ -50,6 +50,7 @@ public:
 
     bool connect(const std::string& host, std::uint16_t port, int timeout_ms, std::string& error) override {
         close();
+        connect_failure_ = ConnectFailure::Connection;
 #ifdef _WIN32
         static const bool initialized = [] {
             WSADATA data;
@@ -66,6 +67,7 @@ public:
         addrinfo* addresses = nullptr;
         const std::string service = std::to_string(port);
         if (getaddrinfo(host.c_str(), service.c_str(), &hints, &addresses) != 0) {
+            connect_failure_ = ConnectFailure::AddressNotFound;
             error = "the share host could not be resolved";
             return false;
         }
@@ -107,8 +109,11 @@ public:
             return false;
         }
         error.clear();
+        connect_failure_ = ConnectFailure::None;
         return true;
     }
+
+    ConnectFailure connect_failure() const override { return connect_failure_; }
 
     bool send(const void* data, std::size_t length, int timeout_ms) override {
         return transfer(const_cast<void*>(data), length, timeout_ms, true);
@@ -125,6 +130,7 @@ public:
 
 private:
     Socket socket_ = kInvalidSocket;
+    ConnectFailure connect_failure_ = ConnectFailure::None;
 
     // True when the socket is ready, or, while `connecting`, when the
     // connection has failed (connect's caller reads SO_ERROR to tell).

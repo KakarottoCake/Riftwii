@@ -103,6 +103,15 @@ void addresses() {
 }
 
 void saved_addresses() {
+    const Address smb = parsed("smb://u%40ser:private@host/My%20Games/wbfs/one");
+    EXPECT(smb.menu_label() == "smb://u%40ser@host/My%20Games/wbfs/one");
+    EXPECT(smb.label() == "smb://u%40ser@host/My%20Games");
+    EXPECT(smb.menu_label().find("private") == std::string::npos);
+    EXPECT(parsed("smb://host/Games").menu_label() == "smb://host/Games");
+    EXPECT(parsed("nfs://host/export/one").menu_label() == "nfs://host/export/one");
+    EXPECT(parsed("nfs://host/export/two").menu_label() == "nfs://host/export/two");
+    EXPECT(parsed("nfs://host/export/a%40b").menu_label() == "nfs://host/export/a%40b");
+
     std::string encoded, error;
     for (const char* text : {"smb://u%40ser:p%25%3A%40%20@host/My%20Games/a%23b/c%25d",
                              "smb://host/Public", "smb://user:@host/Games",
@@ -453,6 +462,8 @@ public:
     bool unicode_name = false;
     std::uint16_t refused_command = 0xffff;
     std::uint32_t refused_status = 0;
+    std::uint32_t nfs_status = 0;
+    ConnectFailure connection_failure = ConnectFailure::None;
     std::vector<std::uint8_t> reply;
     std::size_t position = 0;
     std::uint64_t clock = 0;
@@ -463,12 +474,18 @@ public:
     std::uint64_t last_smb_message = 0;
     std::uint32_t last_xid = 0;
 
-    bool connect(const std::string&, std::uint16_t port, int, std::string&) override {
+    bool connect(const std::string&, std::uint16_t port, int, std::string& error) override {
+        if (connection_failure != ConnectFailure::None) {
+            // Deliberately contains "user": classification must not read it.
+            error = "cannot find the address of user-nas";
+            return false;
+        }
         protocol = port == 445 ? Protocol::Smb2 : Protocol::Nfs4;
         connected = true;
         directories = 0;
         return true;
     }
+    ConnectFailure connect_failure() const override { return connection_failure; }
     // A given-up socket is someone else's: closing the transport leaves it.
     void close() override {
         if (!released) connected = false;
@@ -589,6 +606,14 @@ public:
         const auto count = be32(request + 72);
         big32(reply, 36, count);
         std::size_t at = 76;
+        if (nfs_status != 0) {
+            big32(reply, 28, nfs_status);
+            big32(reply, 36, 1);
+            append32(reply, be32(request + at));
+            append32(reply, nfs_status);
+            big32(reply, 0, 0x80000000u | static_cast<std::uint32_t>(reply.size() - 4));
+            return;
+        }
         for (std::uint32_t i = 0; i < count; ++i) {
             EXPECT(at + 4 <= length);
             if (at + 4 > length) return;
@@ -707,6 +732,7 @@ void smb_max_read() {
     tiny.smb_max_read = 511;
     Client refused(tiny);
     EXPECT(!refused.connect(parsed("smb://u:p@host/Games"), error));
+    EXPECT(refused.connect_failure() == ConnectFailure::Protocol);
     // The refused SMB share's cap does not carry over to the next share.
     EXPECT(refused.connect(parsed("nfs://host/export"), error));
     std::vector<Entry> entries;
@@ -722,13 +748,14 @@ void connection_errors() {
         std::uint16_t command;
         std::uint32_t status;
         const char* explanation;
+        ConnectFailure kind;
     };
     const Refusal refusals[] = {
-        {1, 0xc000006d, "user name or password"},
-        {1, 0xc0000022, "user name or password"},
-        {3, 0xc00000cc, "share name was not found"},
-        {3, 0xc0000022, "access to the share"},
-        {0, 0xc00000bb, "unsupported security"},
+        {1, 0xc000006d, "user name or password", ConnectFailure::LoginRefused},
+        {1, 0xc0000022, "user name or password", ConnectFailure::LoginRefused},
+        {3, 0xc00000cc, "share name was not found", ConnectFailure::ShareNotFound},
+        {3, 0xc0000022, "access to the share", ConnectFailure::ShareAccessDenied},
+        {0, 0xc00000bb, "unsupported security", ConnectFailure::UnsupportedSecurity},
     };
     for (const Refusal& refusal : refusals) {
         Server server;
@@ -737,11 +764,15 @@ void connection_errors() {
         Client client(server);
         std::string error;
         EXPECT(!client.connect(address, error));
+        EXPECT(client.connect_failure() == refusal.kind);
+        client.disconnect();
+        EXPECT(client.connect_failure() == refusal.kind);
         EXPECT(error.find(refusal.explanation) != std::string::npos);
         EXPECT(error.find("private") == std::string::npos);
         // Reusing the client must forget the old refusal status.
         server.refused_command = 0xffff;
         EXPECT(client.connect(address, error));
+        EXPECT(client.connect_failure() == ConnectFailure::None);
     }
     Server server;
     server.timeout = true;
@@ -749,6 +780,45 @@ void connection_errors() {
     std::string error;
     EXPECT(!client.connect(address, error));
     EXPECT(error.find("stopped answering") != std::string::npos);
+    EXPECT(client.connect_failure() == ConnectFailure::Connection);
+
+    for (const auto kind : {ConnectFailure::AddressNotFound, ConnectFailure::Connection}) {
+        server.timeout = false;
+        server.connection_failure = kind;
+        EXPECT(!client.connect(parsed("smb://user-nas/Games"), error));
+        EXPECT(client.connect_failure() == kind);
+        EXPECT(error.find("user-nas") != std::string::npos);
+    }
+    server.connection_failure = ConnectFailure::None;
+    server.broken = true;
+    EXPECT(!client.connect(address, error));
+    EXPECT(client.connect_failure() == ConnectFailure::Protocol);
+    server.broken = false;
+
+    const Address nfs = parsed("nfs://user-nas/export");
+    server.nfs_status = 13;  // The server refused access to the export.
+    EXPECT(!client.connect(nfs, error));
+    EXPECT(client.connect_failure() == ConnectFailure::NfsPath);
+    server.nfs_status = 2;  // The export/path does not exist.
+    EXPECT(!client.connect(nfs, error));
+    EXPECT(client.connect_failure() == ConnectFailure::NfsPath);
+    server.nfs_status = 0;
+    server.broken = true;
+    EXPECT(!client.connect(nfs, error));
+    EXPECT(client.connect_failure() == ConnectFailure::Protocol);
+    server.broken = false;
+    server.timeout = true;
+    EXPECT(!client.connect(nfs, error));
+    EXPECT(client.connect_failure() == ConnectFailure::Connection);
+    server.timeout = false;
+    EXPECT(client.connect(nfs, error));
+    EXPECT(client.connect_failure() == ConnectFailure::None);
+    for (const auto& target : {address, nfs}) {
+        server.fail_send = true;
+        EXPECT(!client.connect(target, error));
+        EXPECT(client.connect_failure() == ConnectFailure::Connection);
+        server.fail_send = false;
+    }
 }
 
 void clients() {
