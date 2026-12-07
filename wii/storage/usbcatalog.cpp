@@ -45,6 +45,7 @@
 #include "riftwii/launch.hpp"
 #include "riftwii/netshare_client.hpp"
 #include "riftwii/rvz.hpp"
+#include "riftwii/sha1.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/wbfspart.hpp"
 #include "riftwii/bnr.hpp"
@@ -133,6 +134,11 @@ constexpr const char* kWiiUDriveError =
 // The RVZ game being launched: the loader's partition reads come from it.
 std::shared_ptr<const ByteSource> g_rvz_file;
 std::unique_ptr<RvzImage> g_rvz;
+// The file d2x's stub was made from (prepare_rvz_launch): its size and the
+// stub's SHA-1, for checking that the file read after the IOS reload is
+// still the same one.
+std::uint64_t g_stub_file_bytes = 0;
+Sha1Digest g_stub_digest{};
 std::unique_ptr<RvzPartitionSource> g_rvz_partition;
 std::size_t g_rvz_partition_index = SIZE_MAX;  // the partition last opened
 VolumeFile g_rvz_volume_file;
@@ -1000,6 +1006,29 @@ bool write_if_changed(const std::string& path, const std::vector<std::uint8_t>& 
     return true;
 }
 
+// After the IOS reload: d2x boots the stub made from the file before it,
+// and the partitions are read from the file opened again. A file replaced
+// meanwhile (another computer writing to the share, a card swapped) would
+// pair one disc's headers with another's data: same size and same stub, or
+// the launch stops.
+bool same_file_as_stub(std::string& error) {
+    if (g_rvz_file->size() != g_stub_file_bytes) {
+        error = "the game's file changed size during the IOS reload (" + std::to_string(g_stub_file_bytes) + " bytes, now " +
+                std::to_string(g_rvz_file->size()) + ")";
+        return false;
+    }
+    RvzStub stub;
+    if (!build_rvz_stub(*g_rvz, stub, error)) {
+        error = "cannot read the game's headers again after the IOS reload: " + error;
+        return false;
+    }
+    if (sha1(stub.bytes.data(), stub.bytes.size()) != g_stub_digest) {
+        error = "the game's file changed during the IOS reload (its disc headers are not the ones d2x was given)";
+        return false;
+    }
+    return true;
+}
+
 // Before the IOS reload: the stub d2x boots from (the disc's headers,
 // sd:/riftwii/rvz/<ID>.stub) and the fragment list that places it.
 bool prepare_rvz_launch(const ImageGame& game, D2xFragmentList& fragments, std::string& error) {
@@ -1016,6 +1045,8 @@ bool prepare_rvz_launch(const ImageGame& game, D2xFragmentList& fragments, std::
     if (!open_game_rvz_reads(game, volume, error)) return false;
     RvzStub stub;
     const bool built = build_rvz_stub(*g_rvz, stub, error);
+    g_stub_file_bytes = g_rvz_file->size();
+    if (built) g_stub_digest = sha1(stub.bytes.data(), stub.bytes.size());
     close_rvz_reads();
     if (!built) {
         error = "cannot make the RVZ's stub: " + error;
@@ -3450,6 +3481,10 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
             error = d2x_usb_unreadable_error(kD2xStuckReason);
             g_d2x_usb_drive_failed = true;
         }
+        return post_reload_failure(log_path, error);
+    }
+    if (rvz && !same_file_as_stub(error)) {
+        close_rvz_reads();
         return post_reload_failure(log_path, error);
     }
     logf("%s: d2x ready\n", device_name(game.device));

@@ -5846,3 +5846,6 @@ msgstr "네트워크 공유 게임에는 d2x cIOS가 필요하지만 설치되�
 
 msgid "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details."
 msgstr "네트워크 공유에서 게임을 읽을 수 없습니다. 공유하는 컴퓨터가 켜져 있는지 확인한 뒤 다시 시도하세요. 자세한 내용은 session.log를 확인하세요."
+
+msgid "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again."
+msgstr "홈에 표시된 뒤 네트워크 공유의 게임 파일이 바뀌었습니다. 홈이 다시 찾을 수 있도록 RiftWii를 다시 시작하세요."

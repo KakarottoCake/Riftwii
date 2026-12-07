@@ -672,6 +672,8 @@ void TestDiscImage() {
         EXPECT_TRUE(RvzImage::open_disc(source(disc), map, KeyReader(kTestCommonKey), true, holed, error));
         if (holed) {
             EXPECT_TRUE(holed->runtime_table(0, holed_table, error));
+            // One entry for every cluster, the dropped one too.
+            EXPECT_EQ(holed_table.entries.size(), table.entries.size());
             if (holed_table.entries.size() == table.entries.size()) {
                 for (std::size_t i = 0; i < 8; ++i) EXPECT_EQ(holed_table.entries[8 * 5 + i], 0u);
                 EXPECT_EQ(holed_table.entries[8 * 6 + 4], 0x20u);
@@ -1723,9 +1725,18 @@ void TestRuntimeNetwork() {
                     g_network.sent.clear();
                     if (kind == Reply::Slow) g_network.recv_delay_ms = 9000;
                     if (kind == Reply::SendSlow) g_network.send_delay_ms = 9000;
-                    EXPECT_EQ(RuntimeRead(ctx, 0, 0x400, out), RT_DI_SUCCESS);
-                    EXPECT_EQ(st.net_reads, 2u * reads_per_disc_read);
-                    EXPECT_EQ(st.net_broken, 0u);
+                    if (kind == Reply::HangupWithReply) {
+                        // The share has hung up: no reply comes for the next
+                        // READ, which fails, whether at once or at the end of
+                        // the stream.
+                        g_network.closed = true;
+                        EXPECT_EQ(RuntimeRead(ctx, 0, 0x400, out), RT_DI_ERROR);
+                        EXPECT_EQ(st.net_broken, 1u);
+                    } else {
+                        EXPECT_EQ(RuntimeRead(ctx, 0, 0x400, out), RT_DI_SUCCESS);
+                        EXPECT_EQ(st.net_reads, 2u * reads_per_disc_read);
+                        EXPECT_EQ(st.net_broken, 0u);
+                    }
                 } else {
                     EXPECT_EQ(st.net_last, failure);
                     EXPECT_EQ(st.last_error, 11u);  // existing network disc-read failure path

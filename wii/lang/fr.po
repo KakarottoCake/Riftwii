@@ -5846,3 +5846,6 @@ msgstr "Les jeux d'un dossier réseau ont besoin de d2x cIOS, qui n'est pas inst
 
 msgid "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details."
 msgstr "Le jeu n'a pas pu être lu depuis le dossier réseau. Vérifiez que l'ordinateur qui le partage est allumé, puis réessayez. Consultez session.log pour les détails."
+
+msgid "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again."
+msgstr "Le fichier du jeu dans le dossier réseau a changé depuis que l'Accueil l'a listé. Redémarrez RiftWii pour que l'Accueil le retrouve."

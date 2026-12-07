@@ -660,7 +660,16 @@ void RunAutorun() {
             options.savegame_dir = mods.savegame_dir;
             options.savegame_clone = mods.savegame_clone;
             options.dlc_dir = mods.dlc_dir;
-            if (!s.ensure_probe(error)) {
+            // As launch above: a network game takes no pack's files or patches
+            // yet, whichever command compiled them.
+            const bool pack_given = !replacements.empty() || !virtual_files.empty() || !sd_replacements.empty() ||
+                                    !mods.mem.empty() || !mods.entries.empty() || !mods.relocations.empty() ||
+                                    !mods.memory.empty() || !mods.main_dol.empty() || !mods.banner_names.empty() ||
+                                    !mods.savegame_dir.empty() || !mods.dlc_dir.empty();
+            if (source.game.share && pack_given) {
+                ok = false;
+                error = "mod packs cannot be used with a network game yet";
+            } else if (!s.ensure_probe(error)) {
                 ok = false;
             } else {
                 logf("boot: handing over to the game\n");

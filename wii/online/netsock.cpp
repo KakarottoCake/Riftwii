@@ -48,6 +48,14 @@ volatile unsigned g_recoveries = 0;
 
 u32 now_ms() { return static_cast<u32>(ticks_to_millisecs(gettime())); }
 
+// IOS's "don't wait" flag for one send (Dolphin's IP/Top: SO_MSG_NONBLOCK;
+// the in-game reader's RT_NET_MSG_NONBLOCK). libogc's MSG_DONTWAIT (0x40)
+// is lwIP's, for the GameCube's network adapter, not IOS's. connect()
+// leaves the socket blocking, and POLLOUT only says some room is free: a
+// blocking send to a server that stopped reading would wait in IOS past
+// every time limit, where this one returns EAGAIN to the loop.
+constexpr u32 kIosSendNoWait = 0x04;
+
 // Within the pause after the last failure.
 bool in_retry_pause() { return g_failed && now_ms() - g_failed_at_ms < g_retry_ms; }
 
@@ -784,14 +792,20 @@ void SocketTransport::close() {
 
 bool SocketTransport::send(const void* data, std::size_t length) {
     const auto* p = static_cast<const std::uint8_t*>(data);
+    // A server that stops reading must not hold the send for ever: the time
+    // limit counts from the last bytes that went out, so a long send that
+    // keeps moving is never cut, and EAGAIN after a ready poll can't loop.
+    u64 progress_at = gettime();
     while (length > 0 && socket_ >= 0) {
-        // A server that stops reading must not hold the send for ever.
-        if (!wait_for(socket_, POLLOUT, timeout_ms_)) return false;
-        const s32 n = net_send(socket_, p, static_cast<s32>(length > 0x8000 ? 0x8000 : length), 0);
+        const u64 waited = diff_msec(progress_at, gettime());
+        if (waited >= static_cast<u64>(timeout_ms_)) return false;
+        if (!wait_for(socket_, POLLOUT, timeout_ms_ - static_cast<int>(waited))) return false;
+        const s32 n = net_send(socket_, p, static_cast<s32>(length > 0x8000 ? 0x8000 : length), kIosSendNoWait);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;
         p += n;
         length -= static_cast<std::size_t>(n);
+        progress_at = gettime();
     }
     return length == 0;
 }
@@ -805,7 +819,7 @@ bool SocketTransport::send_some(const void* data, std::size_t max, std::size_t& 
         const u64 waited = diff_msec(started, gettime());
         if (waited >= static_cast<u64>(timeout_ms_)) return false;
         if (!wait_for(socket_, POLLOUT, timeout_ms_ - static_cast<int>(waited))) return false;
-        const s32 n = net_send(socket_, data, static_cast<s32>(max > 0x8000 ? 0x8000 : max), 0);
+        const s32 n = net_send(socket_, data, static_cast<s32>(max > 0x8000 ? 0x8000 : max), kIosSendNoWait);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;
         sent = static_cast<std::size_t>(n);
