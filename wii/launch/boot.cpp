@@ -1130,13 +1130,22 @@ bool g_native_home = false;
 // Whether a GameCube controller is plugged into one of the Wii's own ports.
 // A launch with no menu before it (autorun, a channel started from the card)
 // never started the ports: PAD_Init does it (and returns at once if the menu
-// already did), and a controller is seen only once the ports have been
-// polled, a frame or so later, so a few tries a frame apart.
+// already did). Each port then answers a controller, none, or not yet (still
+// being asked, a frame or so after PAD_Init): only "not yet" is worth another
+// try, so a launch from the menu with no controller (most players) answers
+// at once rather than after every try (JackW6809 on #709).
 bool gc_port_in_use() {
     if (is_wii_u()) return false;
     PAD_Init();
     for (int tries = 0; tries < 6; ++tries) {
-        if ((PAD_ScanPads() & 0xFu) != 0) return true;
+        PADStatus ports[PAD_CHANMAX];
+        PAD_Read(ports);
+        bool still_asking = false;
+        for (const PADStatus& port : ports) {
+            if (port.err == PAD_ERR_NONE) return true;
+            if (port.err != PAD_ERR_NO_CONTROLLER) still_asking = true;
+        }
+        if (!still_asking) return false;
         usleep(16000);
     }
     return false;
