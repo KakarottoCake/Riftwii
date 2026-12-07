@@ -3,7 +3,9 @@
 #include "netsock.hpp"
 
 #include <fcntl.h>
+#include <malloc.h>
 #include <network.h>
+#include <ogc/ipc.h>
 #include <ogc/lwp.h>
 #include <ogc/lwp_watchdog.h>
 #include <poll.h>
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "log.hpp"
@@ -55,6 +58,44 @@ u32 now_ms() { return static_cast<u32>(ticks_to_millisecs(gettime())); }
 // blocking send to a server that stopped reading would wait in IOS past
 // every time limit, where this one returns EAGAIN to the loop.
 constexpr u32 kIosSendNoWait = 0x04;
+
+// One SENDTO to IOS, not libogc's net_send: that one loops over its own
+// pieces and, when a piece after a partial one answers EAGAIN, returns
+// -EAGAIN and drops the count already sent (libogc's net_sendto), so a
+// retry would send those bytes twice into the share's or server's stream.
+// A don't-wait send can be partial, so the count must come back whole, as
+// the in-game reader's does (rt_rvz_net_send). Returns the bytes IOS took,
+// -EAGAIN when it took none for now, or another negative value.
+constexpr s32 kIosSendTo = 13;
+constexpr s32 kIosEagain = -6;  // IOS's own EAGAIN, before libogc converts it
+constexpr std::size_t kSendPiece = 0x8000;
+// RiftWii's own handle on IOS's socket device for these sends, opened at
+// the first one and kept until the socket service stops (shut_down_stack),
+// as the in-game reader keeps its own. Opening and closing it around each
+// send stalled the first SMB request in Dolphin.
+s32 g_send_top = -1;
+s32 ios_send_once(s32 socket, const void* data, std::size_t length) {
+    const std::size_t piece = std::min(length, kSendPiece);
+    // IOS reads the bytes by DMA: a 32-byte-aligned copy, flushed by
+    // IOS_Ioctlv, as libogc makes in its own heap.
+    void* buffer = memalign(32, (piece + 31) & ~std::size_t(31));
+    if (buffer == nullptr) return -ENOMEM;
+    std::memcpy(buffer, data, piece);
+    // socket, flags, "has a destination" (0: the socket is connected) and
+    // room for an address IOS doesn't read here; 0x28 bytes, as libogc.
+    alignas(32) u32 params[10] = {};
+    params[0] = static_cast<u32>(socket);
+    params[1] = kIosSendNoWait;
+    alignas(32) ioctlv vectors[2];
+    vectors[0].data = buffer;
+    vectors[0].len = static_cast<u32>(piece);
+    vectors[1].data = params;
+    vectors[1].len = sizeof(params);
+    if (g_send_top < 0) g_send_top = IOS_Open("/dev/net/ip/top", 0);
+    const s32 result = g_send_top >= 0 ? IOS_Ioctlv(g_send_top, kIosSendTo, 2, 0, vectors) : -ENODEV;
+    free(buffer);
+    return result == kIosEagain ? -EAGAIN : result;
+}
 
 // Within the pause after the last failure.
 bool in_retry_pause() { return g_failed && now_ms() - g_failed_at_ms < g_retry_ms; }
@@ -430,6 +471,8 @@ void forget_connection() {
 
 // Closes IOS's socket service (see NetStop).
 void shut_down_stack() {
+    if (g_send_top >= 0) IOS_Close(g_send_top);
+    g_send_top = -1;
     net_deinit();
     // libogc closes /dev/net/ip/top separately from the socket service
     // started through KD. Both must be released when the next program
@@ -800,7 +843,7 @@ bool SocketTransport::send(const void* data, std::size_t length) {
         const u64 waited = diff_msec(progress_at, gettime());
         if (waited >= static_cast<u64>(timeout_ms_)) return false;
         if (!wait_for(socket_, POLLOUT, timeout_ms_ - static_cast<int>(waited))) return false;
-        const s32 n = net_send(socket_, p, static_cast<s32>(length > 0x8000 ? 0x8000 : length), kIosSendNoWait);
+        const s32 n = ios_send_once(socket_, p, length);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;
         p += n;
@@ -819,7 +862,7 @@ bool SocketTransport::send_some(const void* data, std::size_t max, std::size_t& 
         const u64 waited = diff_msec(started, gettime());
         if (waited >= static_cast<u64>(timeout_ms_)) return false;
         if (!wait_for(socket_, POLLOUT, timeout_ms_ - static_cast<int>(waited))) return false;
-        const s32 n = net_send(socket_, data, static_cast<s32>(max > 0x8000 ? 0x8000 : max), kIosSendNoWait);
+        const s32 n = ios_send_once(socket_, data, max);
         if (n == -EAGAIN) continue;
         if (n <= 0) return false;
         sent = static_cast<std::size_t>(n);
