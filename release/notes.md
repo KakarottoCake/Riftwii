@@ -35,9 +35,9 @@ have it, or that haven't changed since the last release's tag.
 -->
 **RiftWii {{VERSION}}.** Play Wii games straight from a PC's network share, Riivolution mod packs can bring the game's DLC (Rock Band 3 songs), Mario Kart Wii can go online on RiftWii's own server, and a GameCube controller in the Wii's own ports can open the HOME Menu. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
 
-![Home with two games from a network share, marked NET]({{SCREENSHOTS}}2612-251-network.png)
+![Home with two games from a network share, marked NET]({{SCREENSHOTS}}2612-252-network.png)
 
-![What's new in this release]({{SCREENSHOTS}}2612-251-whatsnew.png)
+![What's new in this release]({{SCREENSHOTS}}2612-252-whatsnew.png)
 
 ## What changed
 

@@ -6434,7 +6434,7 @@ KO.update({
 FR.update({
 })
 
-# What's new in 2612-249.
+# What's new in 2612-252.
 T.update({
     'Play games from a network share': ('Juega desde una carpeta compartida en red', 'ネットワーク共有のゲームを遊べる', 'Jogue a partir de uma pasta compartilhada na rede', 'Gioca da una cartella condivisa in rete'),
     'Mod packs can add DLC': ('Los packs de mods pueden añadir DLC', 'MODパックでDLCを追加できる', 'Pacotes de mods podem adicionar DLC', 'I pacchetti di mod possono aggiungere DLC'),

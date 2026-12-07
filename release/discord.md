@@ -19,5 +19,5 @@ Please test: a network share if you have one, Mario Kart Wii on the RiftWii serv
 
 Sending logs (you don't need to take out your SD card): in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here.
 
-![Network games on Home](docs/screenshots/2612-251-network.png)
-![What's new](docs/screenshots/2612-251-whatsnew.png)
+![Network games on Home](docs/screenshots/2612-252-network.png)
+![What's new](docs/screenshots/2612-252-whatsnew.png)
