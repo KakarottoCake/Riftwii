@@ -662,9 +662,13 @@ void RunAutorun() {
             options.dlc_dir = mods.dlc_dir;
             // As launch above: a network game takes no pack's files or patches
             // yet, whichever command compiled them.
+            // banner_names is a fixed array of one name per language: a pack
+            // gave one only where a name isn't empty.
+            const bool banner_given = std::any_of(mods.banner_names.begin(), mods.banner_names.end(),
+                                                  [](const std::string& name) { return !name.empty(); });
             const bool pack_given = !replacements.empty() || !virtual_files.empty() || !sd_replacements.empty() ||
                                     !mods.mem.empty() || !mods.entries.empty() || !mods.relocations.empty() ||
-                                    !mods.memory.empty() || !mods.main_dol.empty() || !mods.banner_names.empty() ||
+                                    !mods.memory.empty() || !mods.main_dol.empty() || banner_given ||
                                     !mods.savegame_dir.empty() || !mods.dlc_dir.empty();
             if (source.game.share && pack_given) {
                 ok = false;
