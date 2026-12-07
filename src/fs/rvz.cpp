@@ -532,16 +532,17 @@ bool RvzImage::open_disc(std::shared_ptr<const ByteSource> disc, DiscFileMap map
     image->disc_ = std::move(disc);
     image->disc_map_ = std::move(map);
     if (!holes) {
-        // An ISO holds every cluster: one past the file's end is an
-        // incomplete copy, which would otherwise play with zeros where
-        // its data should be.
-        const RvzPartition& part = head.partitions[game_index];
-        for (std::uint32_t c = 0; c < part.data[0].sector_count; ++c) {
-            std::uint64_t file_offset = 0;
-            const std::uint64_t at = (std::uint64_t(part.data[0].first_sector) + c) * kSector;
-            if (!image->disc_map_(at, kSector, file_offset)) {
-                error = "the file ends before the game's data does (the copy is not complete)";
-                return false;
+        // An ISO holds every cluster of every partition: one past the
+        // file's end is an incomplete copy, which would otherwise play (or
+        // install an update) with zeros where its data should be.
+        for (const RvzPartition& part : head.partitions) {
+            for (std::uint32_t c = 0; c < part.data[0].sector_count; ++c) {
+                std::uint64_t file_offset = 0;
+                const std::uint64_t at = (std::uint64_t(part.data[0].first_sector) + c) * kSector;
+                if (!image->disc_map_(at, kSector, file_offset)) {
+                    error = "the file ends before the disc's data does (the copy is not complete)";
+                    return false;
+                }
             }
         }
     }
@@ -610,6 +611,12 @@ bool RvzImage::read_disc_partition(std::size_t index, std::uint64_t offset, std:
 bool RvzImage::disc_runtime_table_for(std::size_t index, RvzRuntimeTable& out, std::string& error) const {
     const RvzPartition& part = head_.partitions[index];
     const std::uint32_t clusters = part.data[0].sector_count;
+    // An update partition whose key could not be unwrapped stays in the
+    // stub, but a table for it would have the runtime decrypt with zeros.
+    if (index >= disc_keyed_.size() || !disc_keyed_[index]) {
+        error = "partition " + std::to_string(index) + "'s title key could not be unwrapped";
+        return false;
+    }
     out.encrypted = true;
     out.title_key = part.title_key;
     out.group_kib = kSectorData / 1024;
@@ -652,6 +659,15 @@ bool RvzImage::read_raw(std::uint64_t disc_offset, std::uint8_t* destination, st
     // past must not explain a later, unrelated one.
     error_.clear();
     if (disc_) {
+        // The file holds partition data encrypted: a raw read must stay
+        // out of it, as an RVZ's must (a read ending where it starts is fine).
+        for (const RvzPartition& part : head_.partitions) {
+            const std::uint64_t start = std::uint64_t(part.data[0].first_sector) * kSector;
+            const std::uint64_t end = start + std::uint64_t(part.data[0].sector_count) * kSector;
+            if (disc_offset < end && disc_offset + length > start) {
+                return fail("disc offset " + std::to_string(disc_offset) + " reaches into a partition's encrypted data");
+            }
+        }
         if (!disc_->read(disc_offset, destination, length)) {
             return fail("cannot read the disc at " + std::to_string(disc_offset));
         }

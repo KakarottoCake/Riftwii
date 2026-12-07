@@ -8,7 +8,9 @@ The shelf names their source as Network share.
 When `sd:/riftwii/shares.txt` exists, Home starts the share scan on the
 network's background worker after the drive scan. Home keeps answering
 buttons while it runs; results join the list when it finishes. Without
-that file no share scan or network connection is started. Looking for
+that file no share scan and no connection to a share is started (Home's
+other downloads, such as the update check, still use the network when
+they are on). Looking for
 games again also scans shares again. Removing the file clears the
 network tiles on the next scan. Choose All games to see games without
 mods; the Wii and GameCube views include their respective network games.
@@ -18,8 +20,11 @@ Picking a network game opens its game page with its cover. A Wii ISO,
 WBFS or RVZ plays from the share: Play reads its headers over the
 network, makes it the selected game and leaves the menu, and the game
 starts as any other (see "Playing a game from a share" below). A game
-that cannot play shows its reason and no Play button: GameCube games are
-listed but cannot start from shares yet. A failure to open the game stays
+that cannot play shows its reason and no Play button: GameCube RVZ games
+are listed but cannot start from shares yet, and GameCube ISO and WBFS
+files are not listed at all. If the game's file changed since Home listed
+it, Play stops and asks for a restart, so Home reads it again. A failure
+to open the game stays
 on the game page. A
 network game starts without mod packs for now. There are no new
 settings; edit shares.txt on a computer.
@@ -41,9 +46,10 @@ space around a line is ignored. A bad line is skipped and its line number
 and a short reason are logged; the line itself is never logged.
 
 Use percent escapes for special characters in a user name, password,
-share or path: `%20` is a space, `%40` is `@`, `%3A` is `:`, and `%25` is
-`%`. A literal `@` separates credentials from the host, and a literal `:`
-separates the user from the password. `smb://user:@host/share` gives an
+share or path: `%20` is a space, `%40` is `@`, and `%25` is `%`. In a
+user name or password `%3A` is `:`; a share or folder name can't contain
+a colon at all, escaped or not. A literal `@` separates credentials from
+the host, and a literal `:` separates the user from the password. `smb://user:@host/share` gives an
 empty password. A host is a dotted IPv4 address or DNS name. Ports are
 fixed at 445 for SMB and 2049 for NFS; IPv6 and port suffixes are not read.
 

@@ -33,6 +33,18 @@ bool SelectNetShareGame(FrontendState& state, const netshare::Game& game, std::s
         error = "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details.";
         return false;
     }
+    // Home showed the game (and checked its parental rating and RVZ warning)
+    // by what the scan read. A file replaced since then is another game, or
+    // the same one with other warnings: started as it is, it would skip
+    // both. The test command's game has no scan behind it (no ID).
+    const bool same_game = opened.id == game.id;
+    const bool same_warnings = opened.rvz_support == game.rvz_support && opened.rvz_reasons == game.rvz_reasons;
+    if (!game.id.empty() && (!same_game || !same_warnings)) {
+        logf("Network share: %s changed since Home listed it (%s, now %s%s); not started\n", game.path.c_str(),
+             game.id.c_str(), opened.id.c_str(), same_game ? ", with other RVZ warnings" : "");
+        error = "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again.";
+        return false;
+    }
     // No packs, profile or compiled mods from a game picked before: a
     // network game starts as it is (packs for it are later work).
     state.profile_key.clear();

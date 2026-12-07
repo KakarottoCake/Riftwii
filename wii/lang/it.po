@@ -5846,3 +5846,6 @@ msgstr "I giochi da una cartella di rete richiedono d2x cIOS, che non è install
 
 msgid "The game could not be read from the network share. Check that the computer sharing it is on, then try again. See session.log for details."
 msgstr "Impossibile leggere il gioco dalla cartella di rete. Controlla che il computer che la condivide sia acceso, poi riprova. Consulta session.log per i dettagli."
+
+msgid "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again."
+msgstr "Il file del gioco nella cartella di rete è cambiato da quando la Home lo ha elencato. Riavvia RiftWii perché la Home lo ritrovi."
