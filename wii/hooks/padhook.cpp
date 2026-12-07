@@ -3580,6 +3580,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     // GameCube controllers as Classic Controllers: the KPAD read's and
     // WPADProbe's hooks alone, with or without the HOME Menu's.
     bool standin_reads = hook.standin && hook.kpad_read != 0 && hook.wpad_probe != 0;
+    std::string reads_off;  // which of those two can't go in, and why
     const auto reads_site = [&](const Site& s) { return &s == home_sites[0] || &s == home_sites[1]; };
     const auto home_off = [&](const char* name, const std::string& reason) {
         if (!home) return;
@@ -3664,7 +3665,17 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                 logf("GameCube adapter: PADControlMotor cannot be hooked (%s); no rumble\n", reason.c_str());
             } else if (is_home_site(s)) {
                 home_off(s.name, "cannot be hooked (" + reason + ")");
-                if (reads_site(s)) standin_reads = false;
+                if (reads_site(s) && standin_reads) {
+                    // Said here: with the HOME Menu already off (a game
+                    // without HBMCalc), home_off says nothing, and a tester's
+                    // Super Mario Galaxy lost the stand-in with no line on
+                    // which hook or what was in its place.
+                    char buf[96];
+                    std::snprintf(buf, sizeof(buf), "%s's first instruction (0x%08x at 0x%08x)", s.name, first,
+                                  s.function);
+                    reads_off = std::string(buf) + " cannot be moved: " + reason;
+                    standin_reads = false;
+                }
             } else if (&s == &unified_site) {
                 logf("GameCube adapter: KPADGetUnifiedWpadStatus cannot be hooked (%s); the stand-in's raw status "
                      "isn't given\n",
@@ -3711,6 +3722,9 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         info_missing("is out of a branch's reach");
         info_site.function = 0;
     }
+    // A game with a PADRead keeps the adapter without the stand-in's reads.
+    if (!reads_off.empty() && hook.read != 0)
+        logf("GameCube adapter: %s; no stand-in this time\n", reads_off.c_str());
     if (!home && !standin_reads) {
         for (Site* s : home_sites) s->function = 0;
         unified_site.function = 0;
@@ -3734,7 +3748,9 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
             }
         }
         if (!reachable) {
-            if (why.empty())
+            if (why.empty() && !reads_off.empty())
+                why = reads_off + "; with no PADRead in this game, it and WPADProbe's are the only way in";
+            else if (why.empty())
                 why = "the KPAD read's and WPADProbe's hooks, the only way in for a game with no PADRead, can't go in";
             hook.active = false;
             close_pad_handles(hook);  // the plan's USB handles back (CodeRabbit on #609)
