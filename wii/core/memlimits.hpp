@@ -193,4 +193,10 @@ bool MenuOutOfMemoryRestartDue();
 // reload_ios once the new IOS is launched.
 void PoisonReloadArea();
 
+// Writes back every line of RiftWii's MEM2 (from where libogc left arena
+// 2's low end up to its top at start) that the data cache holds changed.
+// reload_ios calls it just before the new IOS starts, whose start-up
+// loses what is written to MEM2 for a few milliseconds.
+void FlushMem2Cache();
+
 }  // namespace riftwii::wii::mem

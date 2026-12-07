@@ -277,10 +277,22 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     }
     // A zeroed view is enough for Dolphin's HLE, which ignores it.
 
+    // Every MEM2 line the data cache holds changed goes to memory first. A
+    // changed line the cache writes back on its own inside the window
+    // (when the reload's own code, touching MEM1, takes its place) is lost
+    // there, and the heap goes back to what it was before that change: a
+    // tester's Wii on 2612-252 had the chunks freed just before the reload
+    // (the USB drive's game list) back as they were, links and sizes that
+    // no longer agree, and the launch refused for "memory damaged during
+    // the reload". At the top priority from here, so no other thread
+    // changes MEM2 between the flush and the call.
+    raise_priority();
+    const u64 flush_started = gettime();
+    mem::FlushMem2Cache();
+    const int flush_ms = ms_since(flush_started);
     write32(kIosVersionAddress, 0);
     arm_mem2_check();
     const u64 launched = gettime();
-    raise_priority();
     res = ES_LaunchTitleBackground(title, &g_view);
     // The window is counted from here: the call can take a while (libogc
     // waits for its reply inside it), and a wait counted from before it
@@ -379,7 +391,8 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
                   ")";
     g_reload_detail = "IOS" + std::to_string(version) + " announced itself after " + std::to_string(started_ms) +
                       " ms (" + std::to_string(announced_ms) + " ms after the call, which returned after " +
-                      std::to_string(returned_ms) + " ms); " + mem2_note + "; " +
+                      std::to_string(returned_ms) + " ms; MEM2's cache written back in " + std::to_string(flush_ms) +
+                      " ms before it); " + mem2_note + "; " +
                       (ipc_ms >= 0 ? "IPC ready after " + std::to_string(ipc_ms) + " ms"
                                    : std::string("IPC ack bit not seen in 400 ms, continued as libogc does"));
     IRQ_Request(IRQ_PI_ACR, handler, nullptr);
