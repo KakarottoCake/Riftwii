@@ -313,7 +313,11 @@ void find_ssl_root_ca_calls(const std::uint8_t* bytes, std::size_t size, std::ui
         // What a lis left in each register, for the addi that follows it.
         std::uint32_t high[32] = {};
         bool has_high[32] = {};
-        bool names_device = false, r5_is_1 = false, r6_is_2 = false;
+        // What an li left in each register, until something else writes it;
+        // the ioctl's arguments are read at the call itself.
+        std::uint32_t loaded[32] = {};
+        bool has_loaded[32] = {};
+        bool names_device = false, conflicting = false;
         unsigned r4_ioctl = 0;
         unsigned frames = 0;      // stack frames set up anywhere in the words
         bool frame_first = false; // ... and one at the first word
@@ -336,13 +340,17 @@ void find_ssl_root_ca_calls(const std::uint8_t* bytes, std::size_t size, std::ui
                 if (i == start) frame_first = true;
             }
 
-            if (opcode(inst) == kLoadImmediate && source == 0) {
-                // A later li r4 with another value means the ioctl seen
-                // before it isn't the one made.
-                if (target == 4) r4_ioctl = (value == kIoctlRootCa || value == kIoctlBuiltinRootCa) ? value : 0;
-                if (target == 5 && value == 1) r5_is_1 = true;
-                if (target == 6 && value == 2) r6_is_2 = true;
-            } else if (opcode(inst) == kLoadImmediate && target == 3 && has_high[source]) {
+            // A call with r4 = 10 or 13, r5 = 1 and r6 = 2 as an li left them
+            // (a write to one of them before the call voids it; a write after
+            // the call doesn't matter). Two such calls with different ioctls
+            // can't be told apart.
+            const bool call = opcode(inst) == 18 && (inst & 3) == 1;  // bl
+            if (call && has_loaded[4] && has_loaded[5] && has_loaded[6] && loaded[5] == 1 && loaded[6] == 2 &&
+                (loaded[4] == kIoctlRootCa || loaded[4] == kIoctlBuiltinRootCa)) {
+                if (r4_ioctl != 0 && r4_ioctl != loaded[4]) conflicting = true;
+                r4_ioctl = loaded[4];
+            }
+            if (opcode(inst) == kLoadImmediate && target == 3 && source != 0 && has_high[source]) {
                 // addi sign-extends its immediate, which the lis half allowed for.
                 const std::uint32_t address = high[source] + static_cast<std::uint32_t>(static_cast<std::int16_t>(value));
                 if (is_device_name(address)) names_device = true;
@@ -351,19 +359,23 @@ void find_ssl_root_ca_calls(const std::uint8_t* bytes, std::size_t size, std::ui
             // and then a new lis starts it again.
             const std::uint32_t written = gpr_writes(inst);
             for (unsigned r = 0; r < 32; ++r) {
-                if (written & gpr_bit(r)) has_high[r] = false;
+                if (written & gpr_bit(r)) has_high[r] = has_loaded[r] = false;
+            }
+            if (opcode(inst) == kLoadImmediate && source == 0) {
+                loaded[target] = value;  // only small positive values are compared
+                has_loaded[target] = true;
             }
             if (opcode(inst) == kLoadShifted && source == 0) {
                 high[target] = value << 16;
                 has_high[target] = true;
             }
         }
-        if (names_device && r5_is_1 && r6_is_2 && r4_ioctl != 0) {
+        if (names_device && r4_ioctl != 0) {
             // Its first four words are written over, so it must be at least
             // that long and start where its frame is set up, with no other
             // function's start inside (an early blr or a tail call's b
             // before it would put the start somewhere else).
-            if (!frame_first || frames != 1 || end < start + 5) {
+            if (!frame_first || frames != 1 || end < start + 5 || conflicting) {
                 ++found.unclear_matches;
             } else {
                 const std::uint32_t entry = base + static_cast<std::uint32_t>(start * 4);
@@ -584,6 +596,8 @@ bool check_reregister_blocks(const std::uint8_t* bytes, std::size_t words, std::
         }
         if ((gpr_reads(inst) & ~defined & kVolatileGprs) != 0) return false;
         defined |= gpr_writes(inst);
+        // r4 must still hold the profile id at the call: any other write ends it.
+        if (gpr_writes(inst) & gpr_bit(4)) profile_in_r4 = false;
         if (opcode(inst) == kLoadWord && load_target(inst) == 4 && compare_target(inst) == info_reg &&
             signed_immediate(inst) == profile_field) {
             profile_in_r4 = true;
@@ -689,8 +703,11 @@ void find_dwc_reregister_sites(const std::uint8_t* bytes, std::size_t size, std:
         const unsigned user_reg = load_target(w4);
         const unsigned info_reg = compare_target(w5);
         const unsigned lc_reg = load_target(w5);
+        // The loads on the way to the bne must not overwrite the info pointer:
+        // the state-3 block, reached from the error block now, reads it.
         if (!is_lwz(w4, user_reg, control_reg) || opcode(w5) != kLoadWord || lc_reg == user_reg ||
-            info_reg == control_reg || !is_lwz(w6, user_reg, user_reg) ||
+            info_reg == control_reg || info_reg == user_reg || info_reg == lc_reg ||
+            !is_lwz(w6, user_reg, user_reg) ||
             !(is_cmpw(w7, user_reg, lc_reg) || is_cmpw(w7, lc_reg, user_reg)) || !is_bne(w8)) {
             continue;
         }
@@ -746,6 +763,12 @@ const char* plan_dwc_reregister(const DwcReregisterSites& sites, DwcReregisterPl
     const std::uint32_t pseudo = sites.pseudo_field;
     if (temp + 8 > 0x7FFF || pseudo + 8 > 0x7FFF || sites.state_field > 0x7FFF || sites.user_data_field > 0x7FFF)
         return "a DWC login control field is out of reach of a load";
+    // Word fields, and the state stored last must not land on the temporary
+    // login id written just before it.
+    if (((temp | pseudo | sites.state_field | sites.user_data_field) & 3) != 0)
+        return "a DWC login control field is not word aligned";
+    if (sites.state_field < temp + 12 && temp < sites.state_field + 4)
+        return "the DWC login's state field overlaps the temporary login id";
     const std::uint32_t at = sites.error_at;
     const std::uint32_t branch_at = at + (kDwcReregisterWords - 1) * 4;
     const auto in_reach = [](std::uint32_t from, std::uint32_t to) {

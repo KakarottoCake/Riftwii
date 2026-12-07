@@ -1908,13 +1908,27 @@ void TestWfcRiftWii() {
         EXPECT_EQ(found.set_builtin_root_ca, 0x80100044u);  // 17 words in
     }
 
-    // A later li r4 with another number: not the ioctl made (CodeRabbit).
+    // The ioctl's arguments are read at the call (CodeRabbit): r4, r5 or r6
+    // written between the li and the call is not the ioctl made; a write
+    // after the call changes nothing. The unchanged wrapper is found.
     {
-        std::vector<std::uint32_t> later = ssl_call(13, 0x8031, 0xA598);
-        later.insert(later.end() - 1, 0x38800005);  // li r4, 5 before the blr
-        const SslRootCaCalls found = find(later);
-        EXPECT_EQ(found.builtin_matches, 0u);
-        EXPECT_EQ(found.unclear_matches, 0u);
+        EXPECT_EQ(find(ssl_call(13, 0x8031, 0xA598)).builtin_matches, 1u);
+        for (std::uint32_t clobber : {0x38800005u,    // li r4, 5
+                                      0x38A00000u,    // li r5, 0
+                                      0x7CC33378u}) { // mr r3, r6: writes only r3, so still found
+            std::vector<std::uint32_t> before = ssl_call(13, 0x8031, 0xA598);
+            before.insert(before.begin() + 8, clobber);  // after li r6,2, before the bl
+            const SslRootCaCalls found = find(before);
+            EXPECT_EQ(found.builtin_matches, clobber == 0x7CC33378u ? 1u : 0u);
+            EXPECT_EQ(found.unclear_matches, 0u);
+        }
+        std::vector<std::uint32_t> after = ssl_call(13, 0x8031, 0xA598);
+        after.insert(after.end() - 1, 0x38800005);  // li r4, 5 after the call, before the blr
+        EXPECT_EQ(find(after).builtin_matches, 1u);
+        // r6 = 2 written by something other than an li (lwz r6) isn't known.
+        std::vector<std::uint32_t> loaded = ssl_call(13, 0x8031, 0xA598);
+        loaded[7] = 0x80C10008;  // lwz r6, 8(r1)
+        EXPECT_EQ(find(loaded).builtin_matches, 0u);
     }
 
     // Something else written to the lis register before the addi: the
@@ -2046,6 +2060,9 @@ struct DwcCodeShape {
     bool reports_60000 = true;
     bool state3_asks_profile = true;  // the state-3 block puts lc 2's profile id in r4
     unsigned info_reg = 30;           // where lc 2's info is (a register a call keeps)
+    unsigned user_reg = 3;            // the check's user data and stored id
+    unsigned lc_reg = 0;              // the check's copy of lc 2's profile id
+    bool state3_clobbers_r4 = false;  // li r4,0 after the profile id load, before the call
     bool state3_reads_volatile = false;  // the state-3 block reads r9, which the new words don't keep
     bool falls_into_error = false;    // the word before the error block is not a b
     bool getter = true;
@@ -2073,10 +2090,11 @@ DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
     w.push_back(0x2C000002);  // cmpwi r0,2
     const std::size_t state_bne = w.size();
     w.push_back(0);           // bne  state3 check
-    w.push_back(0x80630020);  // lwz  r3,32(r3): user data
-    w.push_back(0x80000004 | (shape.info_reg << 16));  // lwz  r0,4(rI): lc 2's profile id
-    w.push_back(0x8063001C);  // lwz  r3,28(r3): the stored one
-    w.push_back(0x7C030000);  // cmpw r3,r0
+    const auto lwz = [](unsigned rd, unsigned ra, std::uint32_t d) { return 0x80000000u | rd << 21 | ra << 16 | d; };
+    w.push_back(lwz(shape.user_reg, 3, 32));                         // lwz  rU,32(r3): user data
+    w.push_back(lwz(shape.lc_reg, shape.info_reg, 4));               // lwz  rL,4(rI): lc 2's profile id
+    w.push_back(lwz(shape.user_reg, shape.user_reg, 28));            // lwz  rU,28(rU): the stored one
+    w.push_back(0x7C000000u | shape.user_reg << 16 | shape.lc_reg << 11);  // cmpw rU,rL
     const std::size_t mismatch_bne = w.size();
     w.push_back(0);           // bne  error
     const std::size_t match_path = w.size();
@@ -2099,6 +2117,7 @@ DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
     code.state3_at = here();
     w.push_back(0x3CE08010);  // lis  r7,0x8010
     w.push_back((shape.state3_asks_profile ? 0x80800004 : 0x80800008) | (shape.info_reg << 16));  // lwz r4,4(rI)
+    if (shape.state3_clobbers_r4) w.push_back(0x38800000);  // li r4,0
     w.push_back(shape.state3_reads_volatile ? 0x7D234B78 : 0x7FA3EB78);  // mr r3,r9 / mr r3,r29
     w.push_back(branch(0x48000001, here(), base));  // bl (ask for the profile)
     const std::uint32_t end = here();
@@ -2228,6 +2247,39 @@ void TestWfcOldLicense() {
     sites = find_dwc(dwc_code(reads_volatile, base), base);
     EXPECT_EQ(sites.unclear_checks, 1u);
     EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // r4 written again after the profile id load, before the call.
+    DwcCodeShape clobbers_r4;
+    clobbers_r4.state3_clobbers_r4 = true;
+    sites = find_dwc(dwc_code(clobbers_r4, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // The check's loads land in the info register (its user data, or lc 2's
+    // id): the state-3 block would get that, not the info pointer. Not
+    // found as a check at all. The same registers elsewhere are fine.
+    for (unsigned which = 0; which < 2; ++which) {
+        DwcCodeShape alias;
+        if (which == 0) alias.user_reg = 30; else alias.lc_reg = 30;
+        sites = find_dwc(dwc_code(alias, base), base);
+        EXPECT_EQ(sites.check_matches, 0u);
+        EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    }
+    {
+        DwcCodeShape other_regs;
+        other_regs.user_reg = 29;
+        other_regs.lc_reg = 28;
+        EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_regs, base), base), refused) == nullptr);
+    }
+    // A state field inside the temporary login id (80..91), or not aligned.
+    for (std::uint32_t state : {80u, 84u, 88u, 78u, 6u}) {
+        sites = find_dwc(code, base);
+        sites.state_field = state;
+        EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    }
+    sites = find_dwc(code, base);
+    sites.state_field = 92;  // just after it: fine
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) == nullptr);
+    sites.state_field = 76;  // just before it: fine
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) == nullptr);
     // Code before the error block that runs on into it.
     DwcCodeShape falls;
     falls.falls_into_error = true;
