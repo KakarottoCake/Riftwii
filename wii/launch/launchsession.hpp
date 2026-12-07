@@ -55,7 +55,9 @@ struct Session {
     bool keep_reload_block = false;
 
     explicit Session(const LaunchSource& launch_source = LaunchSource(), const char* active_log = nullptr)
-        : source(launch_source), log_path(active_log) {}
+        : source(launch_source), log_path(active_log) {
+        ForgetGcPortCheck();  // each launch looks at the GameCube ports once
+    }
 
     // A launch that comes back failed: d2x's IOS reload block (set for
     // every USB/SD game) would send the menu's later IOS reloads, and the

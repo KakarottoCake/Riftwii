@@ -1151,11 +1151,21 @@ bool gc_port_in_use() {
     return false;
 }
 
+// The ports' answer for this launch: -1 not asked yet, else 0 or 1. A
+// launch can ask twice (a source whose storage goes asks before it goes,
+// then boot_game asks again), and a controller plugged in between must not
+// turn the pad code on once the storage its plugin is on has gone: the
+// first answer stands until the next launch (CodeRabbit on #709).
+int g_gc_port_answer = -1;
+
 bool pads_may_be_wanted() {
     HidPadsPreload();
-    const bool gc_port_used = gc_port_in_use();
-    g_native_home = gc_port_used && Settings().leave_buttons != "off";
-    if (g_native_home) logf("GameCube controller in the Wii's own port: the HOME Menu's combo may need the pad code\n");
+    if (g_gc_port_answer < 0) {
+        g_gc_port_answer = gc_port_in_use() ? 1 : 0;
+        if (g_gc_port_answer == 1 && Settings().leave_buttons != "off")
+            logf("GameCube controller in the Wii's own port: the HOME Menu's combo may need the pad code\n");
+    }
+    g_native_home = g_gc_port_answer == 1 && Settings().leave_buttons != "off";
     return g_extras.gc_adapter != GcAdapterMode::Off || g_extras.gc_standin || g_native_home || HidPadsWanted() ||
            HidPadsConnected();
 }
@@ -3743,6 +3753,8 @@ bool LaunchMayTakePadCode(bool ctgpr_native) {
     return launch_preloads_pads(ctgpr_native, !ctgpr_native && pads_may_be_wanted());
 }
 
+void ForgetGcPortCheck() { g_gc_port_answer = -1; }
+
 // Whether a pack's replacement executable has the SDK's IPC functions the
 // resident runtime hooks (find_ipc_symbols over its text sections).
 static bool executable_has_ipc(const std::vector<std::uint8_t>& bytes, std::string& why) {
@@ -4998,6 +5010,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     };
     // The pad code's plugin while the card is still RiftWii's: each try
     // below reloads IOS, and d2x's NAND emulation may keep the card.
+    ForgetGcPortCheck();  // a channel's start looks at the GameCube ports once, here
     const PadsPluginForLaunch pads_plugin(pads_may_be_wanted());
     std::string attempts;
     const auto note_attempt = [&attempts](const std::string& line) {

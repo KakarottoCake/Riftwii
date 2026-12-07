@@ -317,6 +317,12 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error);
 // takes none of RiftWii's in-game extras, and its own plugin needs the arena.
 bool LaunchMayTakePadCode(bool ctgpr_native);
 
+// A new launch: the next LaunchMayTakePadCode looks at the Wii's own
+// GameCube ports again. Within one launch the first look's answer stands,
+// so a controller plugged in midway can't ask for the pads plugin after
+// the storage it is on has gone.
+void ForgetGcPortCheck();
+
 // Starts a WiiWare or Virtual Console game installed on the Wii with
 // RiftWii's own loader, so the game gets Back to RiftWii: reloads the IOS
 // its TMD asks for, has ES run it as its own title (ES_Identify, so its
