@@ -109,9 +109,15 @@ bool short_name_of_share_settings(const std::string& lowercase_name) {
 // be the one named before the NUL, which this check never saw.
 bool names_share_settings(const std::string& path) {
     if (path.find('\0') != std::string::npos) return true;
-    const std::size_t slash = path.find_last_of("/:");
-    std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1);
-    while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.pop_back();
+    // The SD card library may open "riftwii/shares.txt/" as the file itself,
+    // so trailing slashes (and FAT's ignored trailing dots and spaces) are
+    // dropped before the last name is taken.
+    std::string trimmed = path;
+    while (!trimmed.empty() && (trimmed.back() == '/' || trimmed.back() == '.' || trimmed.back() == ' ')) {
+        trimmed.pop_back();
+    }
+    const std::size_t slash = trimmed.find_last_of("/:");
+    std::string name = trimmed.substr(slash == std::string::npos ? 0 : slash + 1);
     for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (name == "shares.txt" || name == "shares.txt.bak" || name == "shares.txt.part") return true;
     return short_name_of_share_settings(name);
