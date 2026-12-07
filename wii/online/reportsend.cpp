@@ -163,14 +163,23 @@ void save_asked(const std::string& stamp) {
 // A title's version and content count from its TMD view; false when the
 // title is not installed.
 bool title_version(u64 title, unsigned& version, unsigned& contents) {
-    static u8 view[0x1000] ATTRIBUTE_ALIGN(32);
+    // Borrowed from the heap for the one title rather than kept in .bss
+    // (the test build's .bss reached the pinned buffers at 0x80FFC000 with
+    // the pad code's MEM2 move on top of main). With no memory the title
+    // is left out of the report, as an unreadable one is.
+    constexpr u32 kViewBytes = 0x1000;
     u32 size = 0;
-    if (ES_GetTMDViewSize(title, &size) < 0 || size < sizeof(tmd_view) || size > sizeof(view)) return false;
-    if (ES_GetTMDView(title, reinterpret_cast<tmd_view*>(view), size) < 0) return false;
-    const tmd_view* v = reinterpret_cast<const tmd_view*>(view);
-    version = v->title_version;
-    contents = v->num_contents;
-    return true;
+    if (ES_GetTMDViewSize(title, &size) < 0 || size < sizeof(tmd_view) || size > kViewBytes) return false;
+    u8* const view = static_cast<u8*>(memalign(32, kViewBytes));
+    if (view == nullptr) return false;
+    const bool read = ES_GetTMDView(title, reinterpret_cast<tmd_view*>(view), size) >= 0;
+    if (read) {
+        const tmd_view* v = reinterpret_cast<const tmd_view*>(view);
+        version = v->title_version;
+        contents = v->num_contents;
+    }
+    free(view);
+    return read;
 }
 
 const char* region_name() {

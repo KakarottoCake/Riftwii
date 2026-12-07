@@ -66,6 +66,8 @@
 
 namespace riftwii::wii {
 namespace {
+// A USB drive's first block, read with room for a 4 KiB sector.
+constexpr std::size_t kBlock0Bytes = 4096;
 // USB drives may be FAT32 or NTFS, or formatted as WBFS (read through
 // RiftWii's own walkers, the same way d2x will read the image: raw 512-byte
 // blocks); SD images stay FAT32 or NTFS. libfat is only asked to mount usb:
@@ -668,9 +670,15 @@ bool ensure_usb(std::string& error) {
     bool wbfs_drive = false;
     if (!g_libfat_mounted && __io_usbstorage_sector_size == 512) {
         // Room for a 4 KiB sector all the same: the size is the driver's
-        // word until libfat has asked the drive.
-        static std::uint8_t block0[4096] ATTRIBUTE_ALIGN(32);
-        wbfs_drive = usb_read(0, 1, block0) && classify_drive_block0(block0) == DriveBlock0::Wbfs;
+        // word until libfat has asked the drive. Borrowed from the heap for
+        // the read rather than kept in .bss (the test build's .bss reached
+        // the pinned buffers at 0x80FFC000); with no memory, libfat is
+        // simply tried first, as for any drive.
+        std::uint8_t* const block0 = static_cast<std::uint8_t*>(memalign(32, kBlock0Bytes));
+        if (block0 != nullptr) {
+            wbfs_drive = usb_read(0, 1, block0) && classify_drive_block0(block0) == DriveBlock0::Wbfs;
+            free(block0);
+        }
         if (wbfs_drive) logf("USB: a WBFS drive; read raw without trying libfat\n");
     }
     if (!g_libfat_mounted && !wbfs_drive) {
@@ -1542,8 +1550,35 @@ bool post_reload_failure(const char* log_path, std::string& error) {
 // been torn down and nothing can report the failure. Reading the installed
 // TMD view costs one IPC call on the *current* IOS and tells us the title
 // really is there, so a bad slot is skipped instead of stranding the
-// console. Only positive evidence of a bad slot rejects it.
-tmd_view g_tmd_view[(4096 + sizeof(tmd_view)) / sizeof(tmd_view)] ATTRIBUTE_ALIGN(32);
+// console. Only positive evidence of a bad slot rejects it. The view's room
+// is borrowed from the heap for the call, not kept in .bss (the test
+// build's .bss reached the pinned buffers at 0x80FFC000).
+constexpr std::size_t kTmdViewCount = (4096 + sizeof(tmd_view)) / sizeof(tmd_view);
+constexpr std::size_t kTmdViewBytes = kTmdViewCount * sizeof(tmd_view);
+// Whole 32-byte cache lines: the reply's cache invalidate covers the
+// buffer's last line, which must not hold the heap's next block.
+constexpr std::size_t kTmdViewRoom = (kTmdViewBytes + 31) & ~static_cast<std::size_t>(31);
+
+// What the installed TMD view says about the title; empty when it's fine.
+std::string tmd_view_problem(u64 title, u32 size) {
+    tmd_view* const view = static_cast<tmd_view*>(memalign(32, kTmdViewRoom));
+    // Unchecked, the slot could hold a stub that never brings IOS back, and
+    // nothing after the reload could recover from that: refused, as for an
+    // unreadable view (the launch stops and says so).
+    if (view == nullptr) return "not enough memory to check the title";
+    std::memset(view, 0, kTmdViewRoom);
+    std::string problem;
+    const s32 got = ES_GetTMDView(title, view, size);
+    if (got < 0) {
+        problem = "title metadata unreadable (ES " + std::to_string(got) + ")";
+    } else if (view[0].num_contents == 0) {
+        problem = "title has no contents";
+    } else if (cios_revision_is_stub(view[0].title_version)) {
+        problem = "holds a stub, not a cIOS";
+    }
+    free(view);
+    return problem;
+}
 
 bool slot_title_is_launchable(int slot, std::string& why) {
     const u64 title = 0x100000000ull | static_cast<u64>(slot);
@@ -1558,23 +1593,14 @@ bool slot_title_is_launchable(int slot, std::string& why) {
         why = "installed ticket but no title (ES " + std::to_string(sized) + ")";
         return false;
     }
-    if (size < sizeof(tmd_view) || size > sizeof(g_tmd_view)) {
+    if (size < sizeof(tmd_view) || size > kTmdViewBytes) {
         // An implausible size is not evidence the title is broken; let the
         // existing post-reload checks judge it.
         return true;
     }
-    std::memset(g_tmd_view, 0, sizeof(g_tmd_view));
-    const s32 got = ES_GetTMDView(title, g_tmd_view, size);
-    if (got < 0) {
-        why = "title metadata unreadable (ES " + std::to_string(got) + ")";
-        return false;
-    }
-    if (g_tmd_view[0].num_contents == 0) {
-        why = "title has no contents";
-        return false;
-    }
-    if (cios_revision_is_stub(g_tmd_view[0].title_version)) {
-        why = "holds a stub, not a cIOS";
+    const std::string problem = tmd_view_problem(title, size);
+    if (!problem.empty()) {
+        why = problem;
         return false;
     }
     return true;
@@ -2067,12 +2093,20 @@ bool usb_d2x_nand_partition(const std::string& usb_folder, std::int32_t& index, 
     std::uint64_t lba = 0;
     if (!usb_fat32_volume(usb_folder, lba, why)) return false;
     // A 4 KiB sector's room: d2x's FatFs reads the drive's own sector size.
-    static std::uint8_t block0[4096] ATTRIBUTE_ALIGN(32);
-    if (!usb_read(0, 1, block0)) {
-        why = "the USB drive's first block could not be read";
+    // Borrowed from the heap for the read, not kept in .bss (as above).
+    std::uint8_t* const block0 = static_cast<std::uint8_t*>(memalign(32, kBlock0Bytes));
+    if (block0 == nullptr) {
+        why = "there is not enough memory to read the USB drive's first block";
         return false;
     }
-    return d2x_usb_partition(block0, lba, index, why);
+    bool found = false;
+    if (!usb_read(0, 1, block0)) {
+        why = "the USB drive's first block could not be read";
+    } else {
+        found = d2x_usb_partition(block0, lba, index, why);
+    }
+    free(block0);
+    return found;
 }
 
 bool mount_usb_nand_folder(const std::string& usb_folder, std::string& writable, std::string& why) {
