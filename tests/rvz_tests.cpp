@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -562,9 +563,10 @@ void PutBe32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
     for (int i = 0; i < 4; ++i) b[at + i] = static_cast<std::uint8_t>(v >> (24 - 8 * i));
 }
 
-std::vector<std::uint8_t> MakeDisc(std::vector<std::uint8_t>& plain, std::uint8_t title_key[16]) {
+std::vector<std::uint8_t> MakeDisc(std::vector<std::uint8_t>& plain, std::uint8_t title_key[16],
+                                 std::uint32_t cluster_count = kDiscClusters) {
     for (int i = 0; i < 16; ++i) title_key[i] = static_cast<std::uint8_t>(0x30 + 3 * i);
-    std::vector<std::uint8_t> disc(kDiscPartition + kDiscDataAt + kDiscClusters * kClusterBytes, 0);
+    std::vector<std::uint8_t> disc(kDiscPartition + kDiscDataAt + cluster_count * kClusterBytes, 0);
     std::memcpy(disc.data(), "RTSTE1", 6);
     PutBe32(disc, 0x18, 0x5D1C9EA3);
     PutBe32(disc, 0x40000, 1);
@@ -580,12 +582,12 @@ std::vector<std::uint8_t> MakeDisc(std::vector<std::uint8_t>& plain, std::uint8_
     PutBe32(disc, kDiscPartition + 0x2A4, 0x208);
     PutBe32(disc, kDiscPartition + 0x2A8, 0x2C0 >> 2);
     PutBe32(disc, kDiscPartition + 0x2B8, static_cast<std::uint32_t>(kDiscDataAt >> 2));
-    PutBe32(disc, kDiscPartition + 0x2BC, static_cast<std::uint32_t>((kDiscClusters * kClusterBytes) >> 2));
-    plain.resize(kDiscClusters * kClusterData);
+    PutBe32(disc, kDiscPartition + 0x2BC, static_cast<std::uint32_t>((cluster_count * kClusterBytes) >> 2));
+    plain.resize(cluster_count * kClusterData);
     for (std::size_t i = 0; i < plain.size(); ++i) plain[i] = static_cast<std::uint8_t>((i * 31) ^ (i >> 9));
     std::memcpy(plain.data(), "RTSTE1", 6);
     const Aes128 aes(title_key);
-    for (std::uint32_t c = 0; c < kDiscClusters; ++c) {
+    for (std::uint32_t c = 0; c < cluster_count; ++c) {
         std::uint8_t* cluster = disc.data() + kDiscPartition + kDiscDataAt + c * kClusterBytes;
         for (int i = 0; i < 0x400; ++i) cluster[i] = static_cast<std::uint8_t>(i * 13 + c);  // stand-in hashes
         aes.cbc_encrypt(cluster + 0x3D0, plain.data() + c * kClusterData, cluster + 0x400, kClusterData);
@@ -768,6 +770,74 @@ std::uint8_t* LowBuffer(std::size_t bytes) {
 
 std::uint32_t Low(const void* p) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p)); }
 
+void TestNetworkHistoryPlacement() {
+    constexpr std::size_t allocation = 0x200000;
+    auto* low = LowBuffer(allocation);
+    EXPECT_TRUE(low != nullptr);
+    if (!low) return;
+    unsigned cases = 0;
+    for (const std::uint32_t groups : {1u, 7u, 8u, 9u, 63u, 64u, 65u, 1200u, 262145u}) {
+        for (const std::uint32_t workspace : {0u, RTAES_WORKSPACE_BYTES, RT_RVZ_DCTX_BYTES}) {
+            for (unsigned placement = 0; placement < 3u; ++placement) {
+                const auto state_bytes = rt_rvz_state_bytes(0, 1);
+                const auto stored_offset = (state_bytes + 31u) & ~31u;
+                const auto workspace_offset = stored_offset + 393216u + RT_CLUSTER_DATA_BYTES;
+                const auto history_offset = workspace_offset + workspace;
+                // These are the loader's shared reservation and initialization
+                // helpers, with its exact AES size rather than a padded mock.
+                const auto history_bytes = rt_rvz_net_test_history_reservation(groups);
+                const auto rvz_bytes = history_offset + history_bytes + 32u;
+                const auto bitmap_bytes = groups / 8u + (groups % 8u != 0u);
+                EXPECT_EQ(history_bytes, (bitmap_bytes + 31u) & ~31u);
+                ResidentPlacement place;
+                std::string error;
+                EXPECT_TRUE(plan_resident_placement(0x81700000u, 0x80004000u, 0x90004000u,
+                                                    0x93400000u, 0x20000u, rvz_bytes, place, error,
+                                                    placement != 0, placement == 2));
+                const auto payload_offset = placement != 0 ? place.code_bytes : 0u;
+                const auto bitmap_offset = payload_offset + history_offset;
+                EXPECT_TRUE(bitmap_offset + history_bytes <= place.data_bytes);
+                EXPECT_TRUE(place.data_bytes * 2u + 128u <= allocation);
+                if (place.data_bytes == 0 || place.data_bytes * 2u + 128u > allocation) continue;
+
+                std::memset(low, 0xFF, allocation);
+                auto* final = low + 32u;
+                auto* stage = place.stage_base == place.data_base ? final : final + place.data_bytes + 64u;
+                auto* state = reinterpret_cast<rt_rvz_state*>(stage + payload_offset);
+                std::memset(state, 0, state_bytes);
+                state->group_count = groups;
+                state->net_test_refetches = 123u;
+                state->net_test_reset = 1u;
+                const auto history_address = place.data_base + bitmap_offset;
+                rt_rvz_net_test_init_history(state, history_address, Low(stage + bitmap_offset));
+                if (stage != final) std::memcpy(final, stage, place.data_bytes);
+
+                const auto* installed = reinterpret_cast<const rt_rvz_state*>(final + payload_offset);
+                const auto* bitmap = final + bitmap_offset;
+                EXPECT_EQ(installed->net_test_seen, history_address);
+                EXPECT_EQ(installed->net_test_refetches, 0u);
+                EXPECT_EQ(installed->net_test_reset, 0u);
+                EXPECT_TRUE(std::all_of(bitmap, bitmap + bitmap_bytes,
+                                        [](std::uint8_t byte) { return byte == 0; }));
+                // Neither the workspace nor padding/next reservation is cleared.
+                const auto* workspace_begin = final + payload_offset + workspace_offset;
+                EXPECT_TRUE(std::all_of(workspace_begin, bitmap,
+                                        [](std::uint8_t byte) { return byte == 0xFF; }));
+                EXPECT_EQ(bitmap[bitmap_bytes], 0xFFu);
+                EXPECT_EQ(final[-1], 0xFFu);
+                EXPECT_EQ(final[place.data_bytes], 0xFFu);
+                ++cases;
+            }
+        }
+    }
+    std::cout << "Network history: " << cases << " dirty staging/placement cases checked\n";
+#if defined(_WIN32) || defined(__CYGWIN__)
+    VirtualFree(low, 0, MEM_RELEASE);
+#elif defined(__linux__)
+    munmap(low, allocation);
+#endif
+}
+
 constexpr std::uint32_t kCompleteEntry = 0x935D0100;
 constexpr std::uint32_t kGameCallback = 0x80005000;
 
@@ -784,6 +854,8 @@ unsigned g_status_trips = 0;
 unsigned g_largest_request = 0;
 rt_pending* g_record = nullptr;
 std::int32_t g_async_result = 0;
+bool g_async_clock = false;
+std::uint32_t g_ready_ticks = 0;
 
 void DeviceCopy(const std::vector<std::uint8_t>& device, std::uint32_t sector, std::uint32_t count, std::uint32_t dst) {
     EXPECT_EQ(dst % 32, 0u);
@@ -876,15 +948,20 @@ std::int32_t RuntimeRead(rt_context& ctx, std::uint64_t offset, std::uint32_t le
     std::uintptr_t args[8] = {3, 0x71, reinterpret_cast<std::uintptr_t>(di_cmd), 0x20,
                               reinterpret_cast<std::uintptr_t>(out), length, kGameCallback, 0x80006000};
     std::uint32_t result = 0xFFFF;
+    const auto* state = reinterpret_cast<const rt_rvz_state*>(static_cast<std::uintptr_t>(ctx.rvz_state));
+    const bool ahead = state != nullptr && state->net_ahead != 0;
     g_issued = 0;
-    g_record = nullptr;
-    g_async_result = 0;
+    if (!ahead) {
+        g_record = nullptr;
+        g_async_result = 0;
+    }
     EXPECT_EQ(rt_on_ioctl_async(&ctx, args, &result), 1);  // answered: nothing reaches the drive
     EXPECT_EQ(result, 0u);
-    EXPECT_EQ(g_issued, 1u);
+    EXPECT_EQ(g_issued, ahead ? 0u : 1u);
     rt_pending* rec = g_record;
     if (rec == nullptr) return -100;
     for (int step = 0; step < 100000; ++step) {
+        if (g_async_clock && g_ready_ticks > rt_host_rvz_ticks) rt_host_rvz_ticks = g_ready_ticks;
         const unsigned before = g_issued;
         std::int32_t res = g_async_result;
         std::uintptr_t cb = 0xFFFF;
@@ -893,11 +970,15 @@ std::int32_t RuntimeRead(rt_context& ctx, std::uint64_t offset, std::uint32_t le
         if (cb != 0) {
             EXPECT_EQ(cb, kGameCallback);
             EXPECT_EQ(ud, 0x80006000u);
-            EXPECT_EQ(rec->in_use, 0u);
+            if (state == nullptr || state->net_ahead == 0 ||
+                rec != &ctx.pending[state->net_ahead - 1u]) {
+                EXPECT_EQ(rec->in_use, 0u);
+            }
             return res;
         }
         EXPECT_EQ(g_issued, before + 1);  // each step issues exactly the next request
         if (g_issued != before + 1) return -101;
+        rec = g_record;
     }
     return -102;
 }
@@ -1264,12 +1345,18 @@ struct NetworkReply {
     std::size_t stall_recv_after = 0;
     std::uint32_t send_chunk = RTNET_REQUEST_BYTES;
     std::uint32_t recv_chunk = RTNET_MAX_READ;
+    std::uint32_t reply_limit = RTNET_MAX_READ;
+    std::vector<std::uint32_t> read_lengths;
+    std::uint64_t data_bytes = 0;
     bool silent = false;
     bool send_silent = false;
     bool silence_after_eagain = false;
     bool unwanted_event = false;
     bool unwanted_at_deadline = false;
     bool closed = false;
+    bool adapter_timing = false;
+    unsigned ahead_before_decode = 0;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> read_intervals;
 };
 NetworkReply g_network;
 constexpr std::uint32_t kNetFd = 12;
@@ -1292,9 +1379,17 @@ std::vector<std::uint8_t> NetReadData() {
         for (int i = 0; i < 4; ++i) length = length << 8 | rq[at + 8 + i];
     }
     g_network.read_offsets.push_back(offset);
+    g_network.read_lengths.push_back(length);
     if (offset >= g_network.data.size()) return {};
     const std::size_t start = static_cast<std::size_t>(offset);
-    const std::size_t count = std::min<std::size_t>(length, g_network.data.size() - start);
+    const std::size_t count = std::min<std::size_t>({length, g_network.reply_limit, g_network.data.size() - start});
+    g_network.data_bytes += count;
+    if (g_network.adapter_timing) {
+        const std::uint32_t duration_ms = 5u + static_cast<std::uint32_t>((count + 999u) / 1000u);
+        g_network.recv_delay_ms = duration_ms;
+        g_network.read_intervals.emplace_back(rt_host_rvz_ticks,
+                                               rt_host_rvz_ticks + duration_ms * 60750u);
+    }
     return std::vector<std::uint8_t>(g_network.data.begin() + static_cast<std::ptrdiff_t>(start),
                                      g_network.data.begin() + static_cast<std::ptrdiff_t>(start + count));
 }
@@ -1345,7 +1440,8 @@ void NetBuildReply() {
     }
     const std::vector<std::uint8_t> data = NetReadData();
     auto& reply = g_network.reply;
-    reply.assign(64 + data.size(), 0);
+    const std::size_t padding = (4 - (data.size() % 4)) % 4;
+    reply.assign(64 + data.size() + padding, 0);
     SetBe32(reply, 0, 0x80000000u | static_cast<std::uint32_t>(reply.size() - 4));
     SetBe32(reply, 4, static_cast<std::uint32_t>(g_network.state->net.expect_id));
     SetBe32(reply, 8, 1);   // RPC REPLY, accepted, empty verifier, SUCCESS
@@ -1416,7 +1512,11 @@ std::int32_t NetworkIoctl(std::uint32_t fd, std::uint32_t ioctl, std::uint32_t* 
         g_async_result = g_network.unwanted_at_deadline ? 1 : 0;
         return 0;
     }
-    rt_host_rvz_ticks += delay_ms * 60750u;
+    if (g_async_clock) {
+        g_ready_ticks = rt_host_rvz_ticks + delay_ms * 60750u;
+    } else {
+        rt_host_rvz_ticks += delay_ms * 60750u;
+    }
     if (g_network.early_polls != 0) {
         --g_network.early_polls;
         poll[2] = g_network.unwanted_event ? (sending ? 3u : 8u) : 0;
@@ -1438,16 +1538,31 @@ std::int32_t NetworkIoctlv(std::uint32_t fd, std::uint32_t ioctl, std::uint32_t 
     ++g_issued;
     ++g_network.calls;
     rt_host_rvz_ticks += g_network.socket_ticks;
+    if (g_async_clock) g_ready_ticks = rt_host_rvz_ticks;
     const unsigned params_index = ioctl == 13 ? 1 : 0;
     const auto* params = reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(vec[params_index].data));
     EXPECT_EQ(params[0], 5u);
     EXPECT_EQ(params[1], 4u);  // IOS's per-call nonblocking flag, on every call
     if (ioctl == 13) {
-        EXPECT_EQ(g_network.ready_event, 8u);
+        EXPECT_TRUE(g_network.ready_event == 8u ||
+                    (g_network.state->net_ahead != 0 && g_network.state->net_sent == 0));
         g_network.ready_event = 0;
         ++g_network.sends;
+        if (g_network.state->net_ahead != 0 && g_network.state->net_sent == 0 &&
+            g_network.state->cached_group == RT_RVZ_NO_GROUP) {
+            ++g_network.ahead_before_decode;
+        }
         // A new request (the next READ of the same disc read) starts over.
-        if (g_network.state->net_sent == 0) g_network.sent.clear();
+        if (g_network.state->net_sent == 0) {
+            EXPECT_TRUE(g_network.reply.empty() || g_network.received == g_network.reply.size());
+            const auto& state = *g_network.state;
+            const std::uint64_t target = state.fetch_target;
+            const std::uint64_t end = target + state.fetch_sectors * RT_SECTOR_BYTES;
+            for (const auto& cache : state.net_cache) {
+                EXPECT_TRUE(cache.bytes == 0 || end <= cache.target || target >= cache.target + cache.bytes);
+            }
+            g_network.sent.clear();
+        }
         EXPECT_EQ(in_count, 2u);
         EXPECT_EQ(out_count, 0u);
         if (g_network.send_waits != 0) {
@@ -1722,6 +1837,7 @@ void TestRuntimeNetwork() {
                     // The next READ gets a fresh budget. The slow cases take
                     // total connection use past ten seconds on this second read.
                     st.cached_group = RT_RVZ_NO_GROUP;
+                    std::memset(st.net_cache, 0, sizeof(st.net_cache));
                     g_network.sent.clear();
                     if (kind == Reply::Slow) g_network.recv_delay_ms = 9000;
                     if (kind == Reply::SendSlow) g_network.send_delay_ms = 9000;
@@ -1764,6 +1880,549 @@ void TestRuntimeNetwork() {
     rt_host_rvz_ticks = 0;
     g_async_result = 0;
     std::cout << "RVZ network deadline: " << cases << " cases checked" << std::endl;
+}
+
+// Deliver outstanding speculative completions without issuing a game read.
+// With a time limit, leave a queued IOS operation pending until it is ready.
+void NetworkWork(rt_context& ctx, rt_rvz_state& st, std::uint32_t milliseconds = 0) {
+    const std::uint32_t until = rt_host_rvz_ticks + milliseconds * 60750u;
+    for (unsigned step = 0; st.net_ahead != 0 && step < 100000; ++step) {
+        if (milliseconds != 0 && g_async_clock && g_ready_ticks > until) break;
+        if (g_async_clock && g_ready_ticks > rt_host_rvz_ticks) rt_host_rvz_ticks = g_ready_ticks;
+        std::int32_t result = g_async_result;
+        std::uintptr_t callback = 0xFFFF;
+        std::uintptr_t user_data = 0;
+        rt_on_di_complete(&ctx, &result, g_record, &callback, &user_data);
+        EXPECT_EQ(callback, 0u);
+    }
+    if (milliseconds != 0 && g_async_clock) rt_host_rvz_ticks = until;
+    if (milliseconds == 0) EXPECT_EQ(st.net_ahead, 0u);
+}
+
+// Exercise real image tables and bytes through the asynchronous socket
+// path. Count READs on the wire as well as checking every returned byte:
+// host timing alone would hide round trips on a slower Wii connection.
+void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t max_read,
+                        std::uint32_t reply_limit, bool streaming = false, bool interleaved = false) {
+    std::vector<std::uint8_t> file;
+    std::unique_ptr<RvzImage> image;
+    std::string error;
+    const bool disc = std::string(name) == "iso" || std::string(name) == "wbfs";
+    const bool wbfs = std::string(name) == "wbfs";
+    if (disc) {
+        std::vector<std::uint8_t> plain;
+        std::uint8_t title_key[16];
+        file = MakeDisc(plain, title_key, interleaved ? 1200u : streaming ? 220u : kDiscClusters);
+        if (wbfs) {
+            const auto logical_disc = source(file);
+            // A dropped block and two blocks stored out of disc order.
+            // Neither boundary may be crossed by a combined READ.
+            const std::size_t data = kDiscPartition + kDiscDataAt;
+            std::swap_ranges(file.begin() + data + 8 * kClusterBytes,
+                             file.begin() + data + 9 * kClusterBytes,
+                             file.begin() + data + 10 * kClusterBytes);
+            const auto map = [&file, data](std::uint64_t at, std::uint64_t length, std::uint64_t& offset) {
+                if (at + length > file.size()) return false;
+                offset = at;
+                if (at >= data) {
+                    const std::uint64_t cluster = (at - data) / kClusterBytes;
+                    if (cluster == 5) return false;
+                    if (cluster == 8) offset += 2 * kClusterBytes;
+                    if (cluster == 10) offset -= 2 * kClusterBytes;
+                }
+                return true;
+            };
+            EXPECT_TRUE(RvzImage::open_disc(logical_disc, map, KeyReader(kTestCommonKey), true, image, error));
+        } else {
+            EXPECT_TRUE(OpenIso(file, kTestCommonKey, image, error));
+        }
+    } else {
+        file = load(name);
+        EXPECT_TRUE(RvzImage::open(source(file), image, error));
+    }
+    if (!image) return;
+    RvzRuntimeTable table;
+    EXPECT_TRUE(image->runtime_table(0, table, error));
+    const RvzBufferSizes local_buffers = rvz_buffer_sizes(table);
+    const RvzBufferSizes buffers = rvz_buffer_sizes(table, true);
+    EXPECT_EQ(buffers.group, local_buffers.group);
+    const auto raw_ahead = table.max_raw == 0 ? 0u : std::min((table.max_raw + 1024u + 31u) & ~31u, 65536u);
+    const auto expected_stored = std::max(local_buffers.stored, disc ? 65536u : raw_ahead);
+    EXPECT_EQ(buffers.stored_slot, expected_stored);
+    EXPECT_EQ(buffers.stored, expected_stored <= 65536u ? expected_stored * RT_RVZ_NET_SLOTS : expected_stored);
+    // The host Zstandard library needs its larger workspace. AES uses the
+    // loader's exact size, placing history immediately after its round keys.
+    const std::uint32_t workspace = buffers.decoder ? 0x40000 : buffers.aes ? RTAES_WORKSPACE_BYTES : 0;
+    const auto history_bytes = rt_rvz_net_test_history_reservation(table.group_count);
+    const std::uint32_t stream_bytes = static_cast<std::uint32_t>(image->partition_data_size(0));
+    const std::size_t allocation = 0x20000 + buffers.stored + buffers.group + workspace + history_bytes + stream_bytes + 64u;
+    std::uint8_t* low = LowBuffer(allocation);
+    EXPECT_TRUE(low != nullptr);
+    if (low == nullptr) return;
+    std::memset(low, 0, allocation);
+    auto& ctx = *reinterpret_cast<rt_context*>(low);
+    auto& st = *reinterpret_cast<rt_rvz_state*>(low + 0x10000);
+    auto* stored = low + 0x20000;
+    auto* group = stored + buffers.stored;
+    auto* dctx = group + buffers.group;
+    auto* history = dctx + workspace;
+    const auto out_address = (Low(history) + history_bytes + 31u) & ~31u;
+    auto* out = reinterpret_cast<std::uint8_t*>(static_cast<std::uintptr_t>(out_address));
+    ctx.magic = RT_CONTEXT_MAGIC;
+    ctx.complete_entry = kCompleteEntry;
+    ctx.ioctlv_async = 0x8019445C;
+    ctx.di_read_entry = 0x80195560;
+    ctx.sdio_fd = 9;
+    ctx.sdio_sdhc = RT_SD_D2X;
+    ctx.rvz_state = Low(&st);
+    st.magic = RT_RVZ_MAGIC;
+    st.data_kib = table.data_kib;
+    st.group_kib = table.group_kib;
+    st.split_kib = table.split_kib;
+    st.first_groups = table.first_groups;
+    st.group_count = table.group_count;
+    st.lists = table.lists;
+    st.stored_buffer = Low(stored);
+    st.stored_bytes = buffers.stored;
+    st.net_slot_bytes = buffers.stored_slot;
+    st.group_buffer = Low(group);
+    st.group_bytes = buffers.group;
+    st.dctx_buffer = Low(dctx);
+    st.dctx_bytes = workspace;
+    std::copy(table.title_key.begin(), table.title_key.end(), st.title_key);
+    st.cached_group = RT_RVZ_NO_GROUP;
+    st.entry_sector = RT_RVZ_NO_GROUP;
+    st.on_net = 1;
+    st.net_fd = kNetFd;
+    st.net_file_bytes = file.size();
+    std::memset(history, 0xFF, history_bytes);
+    rt_rvz_net_test_init_history(&st, Low(history), Low(history));
+    st.net_max_read = max_read;
+    st.net.protocol = protocol;
+    st.net.socket = 5;
+    st.net.fh_len = 28;
+    g_card.clear();
+    const auto extents = Place(g_card, table.entries, 64, 1000, 0);
+    st.table_extent_count = static_cast<std::uint32_t>(extents.size());
+    std::copy(extents.begin(), extents.end(), rt_rvz_table_extents(&st));
+    g_d2x = true;
+    rt_host_ioctlv_async = &NetworkIoctlv;
+    rt_host_ioctl_async = &NetworkIoctl;
+    rt_host_rvz_ticks = 0;
+    auto reset = [&]() {
+        NetworkWork(ctx, st);
+        st.cached_group = RT_RVZ_NO_GROUP;
+        std::memset(st.net_cache, 0, sizeof(st.net_cache));
+        st.net_broken = 0;
+        std::memset(st.net_streams, 0, sizeof(st.net_streams));
+        st.net_sequential = 0;
+        rt_rvz_net_test_init_history(&st, Low(history), Low(history));
+        st.net_test_reads = 0;
+        st.net_test_bytes = 0;
+        st.net_test_ahead_reads = 0;
+        st.net_test_ahead_hits = 0;
+        st.net_test_ahead_misses = 0;
+        st.net_test_wait_ticks = 0;
+        st.net_test_waiting = 0;
+        rt_host_rvz_ticks = 0;
+        g_ready_ticks = 0;
+        g_network = NetworkReply{};
+        g_network.state = &st;
+        g_network.data = file;
+        g_network.reply_limit = reply_limit;
+        g_network.delay_each_read_ms = 5;
+    };
+    auto check = [&](std::uint64_t at, std::uint32_t bytes) {
+        std::vector<std::uint8_t> expected(bytes);
+        EXPECT_TRUE(image->read_partition(0, at, expected.data(), bytes));
+        out[bytes] = 0xA5;
+        EXPECT_EQ(RuntimeRead(ctx, at, bytes, out), RT_DI_SUCCESS);
+        if (std::memcmp(out, expected.data(), bytes) != 0) {
+            std::cerr << name << " network data differs at " << at << " + " << bytes << '\n';
+        }
+        EXPECT_EQ(std::memcmp(out, expected.data(), bytes), 0);
+        EXPECT_EQ(out[bytes], 0xA5);
+        EXPECT_TRUE(std::all_of(g_network.read_lengths.begin(), g_network.read_lengths.end(),
+                               [max_read](std::uint32_t bytes) { return bytes <= max_read; }));
+    };
+    if (interleaved) {
+        reset();
+        g_async_clock = true;
+        g_network.adapter_timing = true;
+        std::uint64_t asked = 0;
+        std::uint32_t stream_hits[2] = {};
+        std::set<std::uint32_t> requested_groups;
+        for (std::uint32_t step = 0; step < 180u; ++step) {
+            const std::uint32_t starts[] = {0x954u + step * 0x8000u,
+                                           0x800444u + step * 0x22000u};
+            const std::uint32_t lengths[] = {16384u, 40960u};
+            for (unsigned stream = 0; stream < 2u; ++stream) {
+                const auto hits = st.net_test_ahead_hits;
+                check(starts[stream], lengths[stream]);
+                stream_hits[stream] += st.net_test_ahead_hits - hits;
+                asked += lengths[stream];
+                const auto first = starts[stream] / kClusterData;
+                const auto last = (starts[stream] + lengths[stream] - 1u) / kClusterData;
+                for (auto group = first; group <= last; ++group) {
+                    if ((Be32(table.entries, 8u * group + 4u) & RT_RVZ_SIZE_MASK) != 0) {
+                        requested_groups.insert(group);
+                    }
+                }
+                const auto table_loads = st.entry_loads;
+                NetworkWork(ctx, st, 80);
+                EXPECT_EQ(st.entry_loads, table_loads);  // no speculative table reads
+            }
+        }
+        NetworkWork(ctx, st);
+        const auto rounded_bytes = requested_groups.size() * kClusterBytes;
+        EXPECT_TRUE(st.net_test_bytes >= rounded_bytes);
+        EXPECT_TRUE(st.net_test_bytes <= rounded_bytes + 4u * kClusterBytes);
+        EXPECT_EQ(st.net_test_refetches, 0u);
+        EXPECT_TRUE(st.net_test_ahead_misses <= 2u);
+        EXPECT_TRUE(stream_hits[0] > 100u && stream_hits[1] > 100u);
+        std::cout << "Interleaved " << name << " protocol=" << protocol << ": " << asked
+                  << " disc bytes, " << st.net_test_reads << " READs, " << st.net_test_bytes
+                  << " network bytes, " << st.net_test_ahead_reads << " ahead READs, "
+                  << st.net_test_ahead_hits << " hits, " << st.net_test_ahead_misses
+                  << " misses, " << st.net_test_refetches << " refetches, "
+                  << st.net_test_wait_ticks / 60750u << " ms game wait; " << rounded_bytes
+                  << " unique rounded bytes; stream hits " << stream_hits[0] << ", " << stream_hits[1] << '\n';
+        g_async_clock = false;
+
+        // The history lasts for the launch, including earlier playback.
+        // Repeating a movie can make every READ a refetch without adding
+        // any traffic compared with its first playback.
+        const auto replay_reads = st.net_test_reads;
+        const auto replay_bytes = st.net_test_bytes;
+        const auto replay_refetches = st.net_test_refetches;
+        for (std::uint32_t step = 0; step < 180u; ++step) {
+            check(0x954u + step * 0x8000u, 16384u);
+            NetworkWork(ctx, st, 80);
+            check(0x800444u + step * 0x22000u, 40960u);
+            NetworkWork(ctx, st, 80);
+        }
+        NetworkWork(ctx, st);
+        const auto repeated_reads = st.net_test_reads - replay_reads;
+        const auto repeated_bytes = st.net_test_bytes - replay_bytes;
+        const auto repeated_refetches = st.net_test_refetches - replay_refetches;
+        EXPECT_TRUE(repeated_reads > 0u);
+        EXPECT_EQ(repeated_refetches, repeated_reads);
+        EXPECT_TRUE(repeated_bytes <= rounded_bytes + 4u * kClusterBytes);
+        std::cout << "Replay " << name << " protocol=" << protocol << ": "
+                  << repeated_reads << " READs, " << repeated_bytes << " network bytes, "
+                  << repeated_refetches << " refetches\n";
+
+        // A fresh history window excludes that earlier playback while keeping
+        // cache contents, learned streams and all other counters intact.
+        st.net_test_reset = 1;
+        const auto window_reads = st.net_test_reads;
+        const auto window_bytes = st.net_test_bytes;
+        for (std::uint32_t step = 0; step < 180u; ++step) {
+            check(0x954u + step * 0x8000u, 16384u);
+            NetworkWork(ctx, st, 80);
+            check(0x800444u + step * 0x22000u, 40960u);
+            NetworkWork(ctx, st, 80);
+        }
+        NetworkWork(ctx, st);
+        EXPECT_EQ(st.net_test_reset, 0u);
+        EXPECT_EQ(st.net_test_refetches, 0u);
+        EXPECT_EQ(st.net_test_reads - window_reads, repeated_reads);
+        EXPECT_EQ(st.net_test_bytes - window_bytes, repeated_bytes);
+        std::cout << "Fresh history " << name << " protocol=" << protocol << ": "
+                  << st.net_test_reads - window_reads << " READs, "
+                  << st.net_test_bytes - window_bytes << " network bytes, "
+                  << st.net_test_refetches << " refetches\n";
+
+        // A reset requested during read-ahead waits for the next exchange.
+        // A decoded-cache hit must neither acknowledge it nor clear history.
+        reset();
+        check(0, kClusterData);
+        check(kClusterData, kClusterData);
+        check(2u * kClusterData, kClusterData);
+        EXPECT_TRUE(st.net_ahead != 0u);
+        st.net_test_reset = 1;
+        NetworkWork(ctx, st);
+        EXPECT_EQ(st.net_test_reset, 1u);
+        EXPECT_TRUE((history[0] & (1u << 3u)) != 0u);
+        const auto before_cache_hit = st.net_test_reads;
+        check(2u * kClusterData + 32u, 128u);
+        EXPECT_EQ(st.net_test_reads, before_cache_hit);
+        EXPECT_EQ(st.net_test_reset, 1u);
+        check(900u * kClusterData, 2048u);
+        EXPECT_EQ(st.net_test_reset, 0u);
+        EXPECT_EQ(st.net_test_refetches, 0u);
+        EXPECT_EQ(history[0], 0u);
+        EXPECT_TRUE((history[900u / 8u] & (1u << (900u % 8u))) != 0u);
+
+        // Four independent contiguous streams retain their own histories.
+        reset();
+        bool four_confirmed[4] = {};
+        bool four_predictions[4] = {};
+        for (unsigned step = 0; step < 12u; ++step) {
+            for (unsigned stream = 0; stream < 4u; ++stream) {
+                check(stream * 128u * kClusterData + step * kClusterData, kClusterData);
+                four_confirmed[stream] = four_confirmed[stream] || st.net_sequential != 0;
+                four_predictions[stream] = four_predictions[stream] || st.net_ahead != 0;
+                NetworkWork(ctx, st);
+            }
+        }
+        // Four histories survive even when six cache slots cannot retain
+        // both the current and predicted group of all four streams.
+        EXPECT_TRUE(std::all_of(std::begin(four_confirmed), std::end(four_confirmed),
+                                [](bool confirmed) { return confirmed; }));
+        EXPECT_TRUE(std::all_of(std::begin(four_predictions), std::end(four_predictions),
+                                [](bool predicted) { return predicted; }));
+
+        // Visit six distant clusters, refresh the oldest, then overflow the
+        // cache. Only the least recently used cluster needs fetching again.
+        reset();
+        auto distant = [&](unsigned index) {
+            std::memset(st.net_streams, 0, sizeof(st.net_streams));
+            check(index * 128u * kClusterData, 2048u);
+        };
+        for (unsigned index = 0; index < RT_RVZ_NET_SLOTS; ++index) distant(index);
+        const auto filled = st.net_test_reads;
+        distant(0);
+        EXPECT_EQ(st.net_test_reads, filled);
+        distant(RT_RVZ_NET_SLOTS);
+        distant(0);
+        EXPECT_EQ(st.net_test_reads, filled + 1u);
+        EXPECT_EQ(st.net_test_refetches, 0u);
+        distant(1);
+        EXPECT_EQ(st.net_test_reads, filled + 2u);
+        EXPECT_EQ(st.net_test_refetches, 1u);
+    } else if (streaming) {
+        std::cout << "Streaming buffers " << name << ": stored " << local_buffers.stored << " -> "
+                  << buffers.stored << ", decoded " << buffers.group << " bytes\n";
+        for (const bool ahead : {false, true}) {
+            reset();
+            g_async_clock = true;
+            g_network.adapter_timing = true;
+            std::vector<std::pair<std::uint32_t, std::uint32_t>> work;
+            const std::uint32_t bytes = std::min(stream_bytes, 400u * 16384u);
+            for (std::uint32_t at = 0; at < bytes; at += 16384u) {
+                if (!ahead) std::memset(st.net_streams, 0, sizeof(st.net_streams));
+                check(at, std::min(16384u, bytes - at));
+                const std::uint32_t start = rt_host_rvz_ticks;
+                NetworkWork(ctx, st, 40);
+                work.emplace_back(start, rt_host_rvz_ticks);
+            }
+            NetworkWork(ctx, st);
+            std::uint64_t overlap = 0;
+            std::uint64_t duration = 0;
+            std::map<std::uint32_t, unsigned> overlaps;
+            for (const auto& read : g_network.read_intervals) {
+                std::uint32_t shared = 0;
+                for (const auto& interval : work) {
+                    const auto start = std::max(interval.first, read.first);
+                    const auto end = std::min(interval.second, read.second);
+                    if (end > start) shared += end - start;
+                }
+                EXPECT_TRUE(shared <= read.second - read.first);
+                overlap += shared;
+                duration += read.second - read.first;
+                overlaps[shared / 60750u]++;
+            }
+            EXPECT_EQ(st.net_test_reads, g_network.read_offsets.size());
+            EXPECT_EQ(st.net_test_bytes, g_network.data_bytes);
+            if (ahead && st.stored_bytes != 0 && max_read == RTNET_MAX_READ) {
+                EXPECT_TRUE(st.net_test_ahead_hits > 0);
+                EXPECT_TRUE(overlap > 0);
+            }
+            if (!ahead) EXPECT_EQ(overlap, 0u);
+            if (disc && max_read < kClusterBytes) EXPECT_EQ(st.net_test_ahead_reads, 0u);
+            std::cout << "Streaming " << name << " protocol=" << protocol << " ahead=" << ahead
+                      << ": " << bytes << " disc bytes, " << st.net_test_reads << " READs, "
+                      << st.net_test_bytes << " network bytes, " << st.net_test_ahead_reads
+                      << " ahead READs, " << st.net_test_ahead_hits << " hits, "
+                      << overlap / 60750u << "/" << duration / 60750u << " ms overlap, "
+                      << st.net_test_wait_ticks / 60750u << " ms game wait; per-READ overlap ms: ";
+            for (const auto& item : overlaps) std::cout << item.first << "x" << item.second << " ";
+            std::cout << '\n';
+            g_async_clock = false;
+        }
+        if (disc && max_read == RTNET_MAX_READ && reply_limit == RTNET_MAX_READ) {
+            reset();
+            check(0, kClusterData);
+            check(kClusterData, kClusterData);
+            check(2u * kClusterData, kClusterData);
+            EXPECT_TRUE(g_network.ahead_before_decode > 0);
+            NetworkWork(ctx, st);
+            auto start_ahead = [&]() {
+                reset();
+                check(0, 16384);
+                check(16384, 16384);
+                check(32768, 16384);
+                EXPECT_TRUE(st.net_ahead != 0);
+            };
+            // Demand the in-flight bytes: one READ serves both requests.
+            start_ahead();
+            const auto sent = g_network.read_offsets.size();
+            check(2u * kClusterData, 2048);
+            EXPECT_EQ(g_network.read_offsets.size(), sent);
+            EXPECT_EQ(st.net_test_ahead_hits, 1u);
+
+            // A seek waits for the exchange before starting its own READ.
+            start_ahead();
+            const auto before_seek = g_network.read_offsets.size();
+            check(0, 2048);
+            EXPECT_EQ(g_network.read_offsets.size(), before_seek);
+            EXPECT_EQ(st.net_test_ahead_misses, 0u);  // both streams' stored bytes survive
+            EXPECT_EQ(st.net_ahead, 0u);  // no speculation after a seek
+
+            // Failure after handoff does not poison the decoded cluster.
+            start_ahead();
+            const auto failures = st.failures;
+            g_network.closed = true;
+            NetworkWork(ctx, st);
+            EXPECT_EQ(st.net_broken, 1u);
+            EXPECT_EQ(st.failures, failures);
+            check(kClusterData + 128u, 2048);
+            const auto calls = g_network.calls;
+            EXPECT_EQ(RuntimeRead(ctx, 2u * kClusterData, 2048, out), RT_DI_ERROR);
+            EXPECT_EQ(g_network.calls, calls);
+
+            // The same failure with a waiting game read fails that read.
+            start_ahead();
+            g_network.silent = true;
+            EXPECT_EQ(RuntimeRead(ctx, 2u * kClusterData, 2048, out), RT_DI_ERROR);
+            EXPECT_EQ(st.net_broken, 1u);
+            EXPECT_EQ(st.net_last, RTNET_ERR_TIMEOUT);
+
+            // A waiting seek into decoded bytes still succeeds on failure.
+            start_ahead();
+            g_network.closed = true;
+            check(kClusterData + 128u, 2048);
+            EXPECT_EQ(st.net_broken, 1u);
+
+            reset();
+            check(62u * kClusterData, kClusterData);
+            check(63u * kClusterData, kClusterData);
+            EXPECT_EQ(st.entry_sector, 0u);
+            EXPECT_EQ(st.net_ahead, 0u);  // the next table sector is not held
+
+            reset();
+            check(0, 16384);
+            st.net_file_bytes = kDiscPartition + kDiscDataAt + 2u * kClusterBytes;
+            check(16384, 16384);
+            check(32768, 16384);
+            EXPECT_EQ(st.net_ahead, 0u);
+            st.net_file_bytes = file.size();
+
+            if (wbfs) {
+                reset();
+                check(3u * kClusterData, kClusterData);
+                check(4u * kClusterData, kClusterData);
+                EXPECT_EQ(st.net_ahead, 0u);  // dropped cluster 5 stops read-ahead
+            }
+            reset();
+            check(stream_bytes - 4096u, 2048);
+            check(stream_bytes - 2048u, 2048);
+            EXPECT_EQ(st.net_ahead, 0u);  // no group beyond the partition's end
+        } else if (!disc) {
+            reset();
+            for (std::uint32_t at = 0; at + 16384u <= stream_bytes && st.net_ahead == 0; at += 16384u) {
+                check(at, 16384);
+            }
+            EXPECT_TRUE(st.net_ahead != 0);
+            const auto cached_at = std::uint64_t(st.cached_start_kib) << 10;
+            const auto failures = st.failures;
+            g_network.closed = true;
+            NetworkWork(ctx, st);
+            EXPECT_EQ(st.net_broken, 1u);
+            EXPECT_EQ(st.failures, failures);
+            check(cached_at, 128);  // raw and compressed RVZ caches survive failed speculation
+        }
+        NetworkWork(ctx, st);
+    } else {
+        reset();
+        check(0, 2048);
+        const unsigned reads = st.net_reads;
+        const unsigned decoded = st.groups_loaded;
+        check(2048, 2048);
+        EXPECT_EQ(st.net_reads, reads);
+        EXPECT_EQ(st.groups_loaded, decoded);
+        if (disc) {
+            // Non-sector short replies can repeat their final few bytes when
+            // the runtime resumes at the last complete sector.
+            EXPECT_TRUE(g_network.data_bytes >= kClusterBytes && g_network.data_bytes < kClusterBytes + 64);
+            for (std::uint32_t at = 4096; at < kClusterData; at += 2048) {
+                check(at, std::min<std::uint32_t>(2048, kClusterData - at));
+            }
+            EXPECT_EQ(std::count(g_network.read_offsets.begin(), g_network.read_offsets.end(),
+                                 kDiscPartition + kDiscDataAt), 1);
+            EXPECT_EQ(st.groups_loaded, decoded);
+        }
+
+        reset();
+        check(0, stream_bytes);
+        std::cout << "Network stream " << name << " protocol=" << protocol << " max=" << max_read
+                  << " reply=" << reply_limit << ": " << stream_bytes << " disc bytes, "
+                  << g_network.read_offsets.size() << " READs, " << g_network.data_bytes
+                  << " network bytes, " << g_network.calls << " socket IPC calls, "
+                  << g_network.read_offsets.size() * 5 << " ms modelled LAN wait\n";
+        if (disc && max_read == RTNET_MAX_READ && reply_limit == RTNET_MAX_READ) {
+            EXPECT_EQ(g_network.read_offsets.size(), wbfs ? 22u : 20u);
+            EXPECT_EQ(g_network.data_bytes, (kDiscClusters - (wbfs ? 1 : 0)) * kClusterBytes);
+            // The WBFS hole shifts the pairs, leaving its last cluster alone.
+            const unsigned first_cached = kDiscClusters - (wbfs ? 3 : 2);
+            if (wbfs) check(first_cached * kClusterData, 2 * kClusterData);
+            const unsigned fetched = st.net_reads;
+            check(first_cached * kClusterData + 32, 2048);
+            check((first_cached + 1) * kClusterData + 32, 2048);
+            EXPECT_EQ(st.net_reads, fetched);
+        }
+        // A backwards seek and the final group must not reuse bytes from an
+        // unrelated fetch, including an RVZ's partially filled last sector.
+        check(0, 4096);
+        check(stream_bytes - 2048, 2048);
+        EXPECT_EQ(st.failures, 0u);
+
+        // Stop in the middle of a combined fetch. Its partial bytes cannot
+        // become a cache hit for the next group, even if the server recovers.
+        if (disc) {
+            reset();
+            g_network.silent = true;
+            g_network.recv_chunk = 1024;
+            g_network.stall_recv_after = 1024;
+            EXPECT_EQ(RuntimeRead(ctx, 0, 2 * kClusterData, out), RT_DI_ERROR);
+            EXPECT_TRUE(std::all_of(std::begin(st.net_cache), std::end(st.net_cache),
+                                    [](const rt_rvz_net_cache& cache) { return cache.bytes == 0; }));
+            const unsigned calls = g_network.calls;
+            g_network.silent = false;
+            EXPECT_EQ(RuntimeRead(ctx, kClusterData, 2048, out), RT_DI_ERROR);
+            EXPECT_EQ(g_network.calls, calls);
+        }
+        NetworkWork(ctx, st);
+    }
+#if defined(_WIN32) || defined(__CYGWIN__)
+    VirtualFree(low, 0, MEM_RELEASE);
+#elif defined(__linux__)
+    munmap(low, allocation);
+#endif
+    rt_host_ioctlv_async = nullptr;
+    rt_host_ioctl_async = nullptr;
+    rt_host_rvz_ticks = 0;
+}
+
+void TestNetworkStreams() {
+    for (const auto protocol : {RTNET_SMB2, RTNET_NFS4}) {
+        for (const char* name : {"iso", "wbfs"}) {
+            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ, false, true);
+        }
+        for (const char* name : {"iso", "wbfs", "none-128k.rvz", "zstd-32k-l19.rvz",
+                                 "zstd-128k-l5.rvz", "zstd-256k-l22.rvz", "zstd-2m-l3.rvz"}) {
+            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ);
+        }
+        CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ);
+        CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097);
+        CheckNetworkStream("zstd-32k-l19.rvz", protocol, RTNET_MAX_READ, 4097);
+        for (const char* name : {"iso", "wbfs", "zstd-32k-l19.rvz", "zstd-128k-l5.rvz", "none-128k.rvz"}) {
+            CheckNetworkStream(name, protocol, RTNET_MAX_READ, RTNET_MAX_READ, true);
+        }
+        CheckNetworkStream("iso", protocol, 4096, RTNET_MAX_READ, true);
+        CheckNetworkStream("iso", protocol, RTNET_MAX_READ, 4097, true);
+    }
 }
 
 void TestRuntime() {
@@ -1814,8 +2473,10 @@ int main(int argc, char** argv) {
         std::cerr << "no memory below 4 GiB on this host; skipping the runtime tests" << std::endl;
         return g_failures == 0 ? 77 : 1;  // 77: ctest counts the run skipped, not passed
     }
+    TestNetworkHistoryPlacement();
     TestRuntime();
     TestRuntimeNetwork();
+    TestNetworkStreams();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

@@ -296,12 +296,16 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
         // Each buffer as large as this RVZ's groups need; no decoder for
         // one that compresses nothing.
-        rvz_buffers = rvz_buffer_sizes(rvz_table);
+        rvz_buffers = rvz_buffer_sizes(rvz_table, options.rvz.on_net);
         // The decoder's workspace, or for an ISO or WBFS the AES tables
         // in its place (an image is one or the other).
         rvz_dctx_bytes = rvz_buffers.decoder ? RT_RVZ_DCTX_BYTES : rvz_buffers.aes ? RTAES_WORKSPACE_BYTES : 0;
         rvz_state_bytes = rt_rvz_state_bytes(options.rvz.extents.size(), options.rvz.table_extents.size());
         rvz_bytes = ((rvz_state_bytes + 31) & ~31u) + rvz_buffers.stored + rvz_buffers.group + rvz_dctx_bytes + 32;
+#ifdef RIFTWII_TEST_BUILD
+        // Exact history for the refetch counter, including evicted groups.
+        if (options.rvz.on_net) rvz_bytes += rt_rvz_net_test_history_reservation(rvz_table.group_count);
+#endif
     }
     bool has_fs = options.savegame.enabled;
     bool file_device = options.savegame.file_device;
@@ -605,11 +609,18 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         st->group_count = rvz_table.group_count;
         st->lists = rvz_table.lists;
         st->stored_bytes = rvz_buffers.stored;
+        st->net_slot_bytes = rvz_buffers.stored_slot;
         st->group_bytes = rvz_buffers.group;
         st->stored_buffer = rvz_buffers.stored ? rvz_stored_address : 0;
         st->group_buffer = rvz_group_address;
         st->dctx_buffer = rvz_dctx_bytes ? rvz_dctx_address : 0;
         st->dctx_bytes = rvz_dctx_bytes;
+#ifdef RIFTWII_TEST_BUILD
+        if (options.rvz.on_net) {
+            const std::uint32_t history_address = rvz_dctx_address + rvz_dctx_bytes;
+            rt_rvz_net_test_init_history(st, history_address, staged(history_address));
+        }
+#endif
         if (rvz_table.encrypted) std::copy(rvz_table.title_key.begin(), rvz_table.title_key.end(), st->title_key);
         st->table_sector = 0;
         st->extent_count = static_cast<std::uint32_t>(options.rvz.extents.size());

@@ -846,7 +846,7 @@ bool RvzDiscSource::open(std::shared_ptr<const ByteSource> file, std::unique_ptr
     return true;
 }
 
-RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table) {
+RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table, bool on_net) {
     const auto align = [](std::uint32_t n) { return (n + 31u) & ~31u; };
     constexpr std::uint32_t kRounding = 2 * 512;  // a fetch starts mid-sector and ends on a whole one
     RvzBufferSizes out;
@@ -861,8 +861,25 @@ RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table) {
     if (table.max_encrypted != 0) {
         // Whole clusters at sector-aligned offsets: no rounding.
         out.stored = std::max(out.stored, align(table.max_encrypted));
+        // Two adjacent ISO/WBFS clusters share one network READ. Keep the
+        // second encrypted cluster here until the game needs it, without
+        // growing the decoded buffer or fetching unrequested clusters.
+        if (on_net) out.stored = std::max(out.stored, std::uint32_t(0x10000));
         out.aes = true;
         group = std::max(group, table.max_body);
+    }
+    if (on_net && table.max_raw != 0) {
+        // Speculation must preserve the decoded group if the connection
+        // fails or the game seeks back. Raw RVZ groups need a separate
+        // landing area too; keep it within one network READ.
+        const std::uint32_t ahead = std::min(align(table.max_raw + kRounding), std::uint32_t(0x10000));
+        out.stored = std::max(out.stored, ahead);
+    }
+    if (on_net && out.stored != 0) {
+        out.stored_slot = out.stored;
+        // Six independently replaceable ranges retain interleaved streams.
+        // Large RVZ groups keep one slot rather than multiplying MiB buffers.
+        if (out.stored_slot <= 0x10000u) out.stored *= 6u;
     }
     out.group = align(group);
     return out;

@@ -178,6 +178,86 @@ over the network instead of from a drive:
    `rt_rvz_net_fetch` in `runtime/resident/rt_hook.c`). The group table
    still comes from the SD card.
 
+The last decoded group stays in memory: reading 2 KiB and then the next
+2 KiB inside that group costs one fetch and one decode in total. Network
+images also retain six independently replaceable ranges of stored bytes,
+using the least recently used range first when the cache fills. ISO/WBFS
+uses six 64 KiB slots (384 KiB total); the decoded buffer stays 31 KiB.
+Returning to any retained encrypted cluster costs another decryption but
+no network transfer. RVZ slots are sized from the image's compressed and
+raw groups, up to 64 KiB each; images needing a larger slot keep one.
+Local images keep their existing buffer sizes.
+
+Adjacent compressed or encrypted groups covered by a demanded read can
+share a network READ. Batching stops at the slot size, server limit,
+group-table sector boundary, missing WBFS block or break in file offsets.
+No group already cached is fetched again, including inside a batch.
+
+Up to four streams keep separate read histories, so alternating videos
+do not look like repeated seeks. After two successful forward
+continuations, the runtime predicts the next read. Contiguous reads can
+change size; reads separated by gaps must repeat their stride before
+speculation starts. Learning a stride is bounded to eight decoded groups.
+A seek starts cold without erasing other streams. Reads with gaps fetch only the clusters covering the next predicted
+read. Fetching never crosses
+a file end, missing WBFS block, break in file offsets or the held table
+sector. No table sector is loaded speculatively.
+
+There is still only one network READ in flight. A game read arriving
+during speculation waits for that exchange before using the cache or
+sending another request. The same ten-second limit and short-reply
+handling apply. A failed speculative fetch leaves the decoded group
+usable; a broken connection stays broken, and later reads needing it fail
+as with a pulled card. Partial bytes never become reusable cached data.
+Slots are invalidated before IOS writes into them. When another slot is
+available, the next READ is sent before AES or decoding starts, with the
+source slot protected until the CPU finishes.
+
+Test builds keep READ, received-byte, read-ahead, cache-hit, discarded-group,
+refetch and network-wait counters in `rt_rvz_state` (`net_test_*` in
+`runtime/resident/rt_hook.h`). `boot.log` reports that state's address in
+the line ending `state at 0x...`. Counters wrap at 32 bits; wait time uses
+60,750,000 ticks per second and excludes background time before a game
+read waits. `net_test_refetches` counts READs overlapping any stored group
+completed since launch or the last history reset, including groups since
+evicted; short-reply
+continuations within their first fetch are excluded. A test-only bitmap
+uses one bit per group to retain this history. Release builds omit the
+bitmap, counters and updates.
+
+Taking a counter delta does not reset that history. A movie played earlier
+in the same launch can make every READ count as a refetch on replay, even
+with exactly the same network traffic as its first playback. This is not
+a measure of excess bytes over what the game currently asks for.
+
+For a fresh measurement window, pause execution, record the other counter
+baselines and write big-endian 1 to `net_test_reset`. Use zero as the
+refetch baseline. Resume, then sample after the desired interval. The
+runtime clears only the history and refetch count before the next READ
+starts, and acknowledges by writing 0 to `net_test_reset`. Check that
+acknowledgment in the final sample; with no new READ, the reset stays
+pending. A reply already in flight finishes before the reset takes effect.
+Cache contents, predictions and the other counters stay intact. Groups
+already cached at the reset are outside the new fetched-history window.
+
+For this TEST layout, add these offsets to the logged state address and
+read big-endian 32-bit words. Rebuild the loader and runtime together when
+changing their layout.
+
+| Counter | Offset |
+| --- | ---: |
+| `net_test_reads` | `0x218` |
+| `net_test_bytes` | `0x21C` |
+| `net_test_ahead_reads` | `0x220` |
+| `net_test_ahead_hits` | `0x224` |
+| `net_test_ahead_misses` | `0x228` |
+| `net_test_wait_ticks` | `0x22C` |
+| `net_test_wait_start` | `0x230` |
+| `net_test_waiting` | `0x234` |
+| `net_test_refetches` | `0x238` |
+| `net_test_seen` (bitmap address) | `0x23C` |
+| `net_test_reset` (write 1; 0 acknowledges) | `0x240` |
+
 Things to know:
 
 - The game's connection is opened once. If the server closes it, the

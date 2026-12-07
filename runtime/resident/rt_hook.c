@@ -3741,6 +3741,115 @@ static uint32_t rt_rvz_ticks(void) {
 #endif
 }
 
+static void rt_rvz_net_wait(struct rt_rvz_state* st, int waiting) {
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    if (waiting && !st->net_test_waiting) {
+        st->net_test_wait_start = rt_rvz_ticks();
+        st->net_test_waiting = 1;
+    } else if (!waiting && st->net_test_waiting) {
+        st->net_test_wait_ticks += rt_rvz_ticks() - st->net_test_wait_start;
+        st->net_test_waiting = 0;
+    }
+#else
+    (void)st;
+    (void)waiting;
+#endif
+}
+
+static void rt_rvz_net_evict(struct rt_rvz_state* st, uint32_t slot) {
+    struct rt_rvz_net_cache* cache = &st->net_cache[slot];
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    uint32_t i;
+    for (i = 0; i < 2u; ++i) {
+        uint32_t unused = cache->unused[i];
+        while (unused) {
+            st->net_test_ahead_misses++;
+            unused &= unused - 1u;
+        }
+        cache->unused[i] = 0;
+    }
+#endif
+    cache->bytes = 0;
+}
+
+static void rt_rvz_net_discard(struct rt_rvz_state* st) {
+    uint32_t i;
+    for (i = 0; i < RT_RVZ_NET_SLOTS; ++i) rt_rvz_net_evict(st, i);
+}
+
+static uint32_t rt_rvz_net_room(const struct rt_rvz_state* st) {
+    return st->net_slot_bytes ? st->net_slot_bytes : st->stored_bytes;
+}
+
+static uint32_t rt_rvz_net_find(const struct rt_rvz_state* st, uint64_t byte, uint32_t size) {
+    uint32_t i;
+    for (i = 0; i < RT_RVZ_NET_SLOTS; ++i) {
+        const struct rt_rvz_net_cache* cache = &st->net_cache[i];
+        const uint64_t start = (uint64_t)cache->sector * RT_SECTOR_BYTES;
+        if (cache->bytes && byte >= start && byte - start <= cache->bytes &&
+            size <= cache->bytes - (uint32_t)(byte - start)) return i;
+    }
+    return RT_RVZ_NET_SLOTS;
+}
+
+/* Exclude the slot whose CPU-owned bytes are still being decoded. Every
+ * other slot is independently reusable, including while a stream seeks. */
+static uint32_t rt_rvz_net_reserve(struct rt_rvz_state* st, uint32_t protect) {
+    const uint32_t room = rt_rvz_net_room(st);
+    uint32_t count = room ? st->stored_bytes / room : 1u;
+    uint32_t oldest = RT_RVZ_NET_SLOTS;
+    uint32_t i;
+    if (count > RT_RVZ_NET_SLOTS) count = RT_RVZ_NET_SLOTS;
+    for (i = 0; i < count; ++i) {
+        if (i == protect) continue;
+        if (st->net_cache[i].bytes == 0) return i;
+        if (oldest == RT_RVZ_NET_SLOTS ||
+            st->net_age - st->net_cache[i].age > st->net_age - st->net_cache[oldest].age) oldest = i;
+    }
+    return oldest;
+}
+
+/* A contiguous read can change size. A stream with gaps must repeat its
+ * positive stride twice before we predict it; unrelated seeks start cold.
+ * The bounded learning window is eight groups, never a disc-wide guess. */
+static void rt_rvz_net_track(struct rt_rvz_state* st, uint64_t start, uint32_t length) {
+    uint32_t chosen = RT_RVZ_NET_STREAMS;
+    uint32_t oldest = 0;
+    uint64_t nearest = ~(uint64_t)0;
+    uint64_t window = (uint64_t)st->group_kib * 1024u * 8u;
+    uint32_t i;
+    for (i = 0; i < RT_RVZ_NET_STREAMS; ++i) {
+        const struct rt_rvz_net_stream* stream = &st->net_streams[i];
+        if (!stream->age || st->net_age - stream->age > st->net_age - st->net_streams[oldest].age) oldest = i;
+        if (!stream->age || start <= stream->start) continue;
+        if (start == stream->end || (stream->stride && start - stream->start == stream->stride)) {
+            chosen = i;
+            break;
+        }
+        if (start >= stream->end && start - stream->start <= window && start - stream->end < nearest) {
+            nearest = start - stream->end;
+            chosen = i;
+        }
+    }
+    if (chosen == RT_RVZ_NET_STREAMS) {
+        chosen = oldest;
+        st->net_streams[chosen].age = 0;
+    }
+    {
+        struct rt_rvz_net_stream* stream = &st->net_streams[chosen];
+        const uint64_t stride = start - stream->start;
+        const int follows = stream->age &&
+            (start == stream->end || (stride <= 0xFFFFFFFFu && stride == stream->stride));
+        st->net_sequential = follows && stream->reads >= 1u;
+        if (!follows) stream->reads = 0;
+        stream->stride = stream->age && start != stream->end && stride <= window && stride <= 0xFFFFFFFFu
+                             ? (uint32_t)stride : 0;
+        st->net_stream = chosen;
+    }
+    st->net_read_start = start;
+    st->net_read_end = start + length;
+}
+
 /* Word `i` of the table sector held (big endian on the card). */
 static uint32_t rt_rvz_entry_word(const struct rt_rvz_state* st, uint32_t i) {
     const uint8_t* p = (const uint8_t*)st->entries + 4u * i;
@@ -3870,7 +3979,23 @@ static int rt_rvz_on_read(struct rt_context* ctx, struct rt_rvz_state* st, uintp
     rec->chunk_bytes = 0;
     rec->chunk_skip = 0;
     rec->di_result = RT_DI_SUCCESS;
+    if (st->on_net) {
+        const uint64_t start = (uint64_t)word_offset << 2;
+        rt_rvz_net_track(st, start, length);
+    }
     if (in_window) ctx->virtual_reads++;
+    msr = rt_interrupts_off();
+    if (st->net_ahead) {
+        /* The socket and its IPC buffers belong to the speculative READ.
+         * Its completion resumes this record, including after a seek. */
+        st->net_waiter = (uint32_t)(rec - ctx->pending) + 1u;
+        rt_rvz_net_wait(st, 1);
+        ctx->redirected_reads++;
+        *result = 0;
+        rt_interrupts_restore(msr);
+        return 1;
+    }
+    rt_interrupts_restore(msr);
     if (rt_rvz_null_trip(ctx, st, rec) < 0) {
         rec->in_use = 0;
         st->busy = 0;
@@ -3939,6 +4064,7 @@ static int rt_rvz_card_read(struct rt_context* ctx, struct rt_rvz_state* st, str
  * rather than taking another reply's bytes for its own. */
 static int rt_rvz_net_broke(struct rt_rvz_state* st, int32_t why) {
     st->net_broken = 1;
+    rt_rvz_net_discard(st);
     st->net_last = why;
     return rt_rvz_fail(st, RT_RVZ_ERR_NET);
 }
@@ -4042,9 +4168,18 @@ static int rt_rvz_net_fetch(struct rt_context* ctx, struct rt_rvz_state* st, str
     st->net_request_len = rtnet_begin_read(&st->net, offset, bytes,
                                            st->fetch_target + st->fetch_done * RT_SECTOR_BYTES, st->net_request);
     if (st->net_request_len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    /* A counter delta alone keeps earlier playback in the bitmap. Reset
+     * only between exchanges, after any preceding reply has landed. */
+    if (st->net_test_reset) rt_rvz_net_test_init_history(st, st->net_test_seen, st->net_test_seen);
+#endif
     st->net_sent = 0;
     st->net_start_ticks = rt_rvz_ticks();
     st->sd_requests++;
+    if (!st->net_ahead) rt_rvz_net_wait(st, 1);
+    /* A speculative first send is nonblocking too. Queue it before CPU
+     * decoding, without needing a poll completion to get it onto the wire. */
+    if (st->net_ahead) return rt_rvz_net_send(ctx, st, record);
     return rt_rvz_net_poll(ctx, st, record, RT_NET_POLLOUT);
 }
 
@@ -4089,10 +4224,38 @@ static int rt_rvz_net_step(struct rt_context* ctx, struct rt_rvz_state* st, stru
         if (result == 0) return rt_rvz_net_broke(st, RTNET_ERR_CLOSED);
         st->net_sent += (uint32_t)result;
         if (st->net_sent > st->net_request_len) return rt_rvz_net_broke(st, RTNET_ERR_SIZE);
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+        if (st->net_sent == st->net_request_len) {
+            const uint8_t* seen = (const uint8_t*)(uintptr_t)st->net_test_seen;
+            const uint64_t first = ((uint64_t)st->fetch_file_sector + st->fetch_done) * RT_SECTOR_BYTES;
+            uint32_t group;
+            st->net_test_reads++;
+            if (st->net_ahead) st->net_test_ahead_reads++;
+            for (group = st->fetch_group; seen && group < st->group_count &&
+                 group / RT_RVZ_ENTRIES_PER_SECTOR == st->entry_sector; ++group) {
+                const uint32_t slot = group % RT_RVZ_ENTRIES_PER_SECTOR;
+                const uint64_t byte = (uint64_t)rt_rvz_entry_word(st, 2u * slot) * 4u;
+                const uint32_t size = rt_rvz_entry_word(st, 2u * slot + 1u) & RT_RVZ_SIZE_MASK;
+                if (byte >= first + st->net_want) break;
+                if (size && byte + size > first && (seen[group / 8u] & (1u << (group % 8u)))) {
+                    st->net_test_refetches++;
+                    break;
+                }
+            }
+        }
+#endif
         const uint32_t events = st->net_sent < st->net_request_len ? RT_NET_POLLOUT : RT_NET_POLLIN;
         return rt_rvz_net_poll(ctx, st, record, events);
     }
-    r = rtnet_received(&st->net, (uint32_t)result);
+    {
+        const uint32_t previous = st->net.got;
+        r = rtnet_received(&st->net, (uint32_t)result);
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+        st->net_test_bytes += st->net.got - previous;
+#else
+        (void)previous;
+#endif
+    }
     if (r == RTNET_MORE) return rt_rvz_net_poll(ctx, st, record, RT_NET_POLLIN);
     if (r != RTNET_DONE) {
         st->net_status = st->net.status;
@@ -4134,10 +4297,137 @@ static int rt_rvz_fetch_piece(struct rt_context* ctx, struct rt_rvz_state* st, s
     return 1;
 }
 
+/* Extend a transformed group's fetch over adjacent groups that this run
+ * already asks for. The stored buffer keeps their bytes while each group
+ * is decoded into the separate group buffer. Never read another table
+ * sector just to batch or cross a hole in a WBFS. The caller supplies the
+ * run's end, or the partition's end for a confirmed sequential stream. */
+static void rt_rvz_net_batch(struct rt_rvz_state* st, uint32_t group, uint32_t start_kib,
+                              uint32_t payload, uint64_t requested_end, uint32_t room) {
+    uint32_t next_group = group + 1u;
+    uint32_t next_start_kib = start_kib + (payload >> 10);
+    const uint64_t first_byte = (uint64_t)st->fetch_file_sector * RT_SECTOR_BYTES;
+    uint64_t end_byte = (uint64_t)st->fetch_word0 * 4u + (st->fetch_word1 & RT_RVZ_SIZE_MASK);
+    uint32_t limit = room;
+    if (limit > st->net_max_read) limit = st->net_max_read;
+    while (next_group < st->group_count && next_start_kib < st->data_kib &&
+           ((uint64_t)next_start_kib << 10) < requested_end &&
+           next_group / RT_RVZ_ENTRIES_PER_SECTOR == st->entry_sector) {
+        const uint32_t slot = next_group % RT_RVZ_ENTRIES_PER_SECTOR;
+        const uint32_t word0 = rt_rvz_entry_word(st, 2u * slot);
+        const uint32_t word1 = rt_rvz_entry_word(st, 2u * slot + 1u);
+        const uint32_t size = word1 & RT_RVZ_SIZE_MASK;
+        const uint64_t byte = (uint64_t)word0 * 4u;
+        const uint64_t next_end = byte + size;
+        uint32_t mapped_group;
+        uint32_t mapped_start;
+        uint32_t next_payload;
+        uint32_t sectors;
+        if (rt_rvz_net_find(st, byte, size) != RT_RVZ_NET_SLOTS ||
+            size == 0 || !(word1 & (RT_RVZ_COMPRESSED | RT_RVZ_ENCRYPTED)) ||
+            byte != ((end_byte + 3u) & ~(uint64_t)3u) || next_end > st->net_file_bytes ||
+            next_end - first_byte > limit) break;
+        sectors = (uint32_t)((next_end - first_byte + RT_SECTOR_BYTES - 1u) / RT_SECTOR_BYTES);
+        if (sectors > limit / RT_SECTOR_BYTES) break;
+        rt_rvz_group_of(st, next_start_kib, &mapped_group, &mapped_start, &next_payload);
+        if (mapped_group != next_group || mapped_start != next_start_kib || next_payload == 0) break;
+        st->fetch_sectors = sectors;
+        end_byte = next_end;
+        next_start_kib += next_payload >> 10;
+        next_group++;
+    }
+}
+
+static int rt_rvz_decode(struct rt_rvz_state* st, uint32_t group, uint32_t word1,
+                          uint32_t target, uint32_t skip);
+
+/* Predict only the active stream. Never bring in a table sector for a
+ * guess, and never repeat a group already resident in any stored slot. */
+static void rt_rvz_net_ahead(struct rt_context* ctx, struct rt_rvz_state* st, uint32_t protect) {
+    const struct rt_rvz_net_stream* stream = &st->net_streams[st->net_stream];
+    uint64_t at = st->net_read_end;
+    uint64_t requested_end;
+    uint32_t group;
+    uint32_t start_kib;
+    uint32_t payload;
+    uint32_t word0 = 0;
+    uint32_t word1 = 0;
+    uint32_t size = 0;
+    uint32_t sectors;
+    uint32_t slot;
+    uint32_t room = rt_rvz_net_room(st);
+    uint64_t byte = 0;
+    struct rt_pending* ahead;
+    if (!st->on_net || !st->net_sequential || st->net_broken || st->net_ahead) return;
+    if (stream->stride && st->net_read_start + stream->stride > at) at = st->net_read_start + stream->stride;
+    requested_end = at + (st->net_read_end - st->net_read_start);
+    if (at == st->net_read_end) {
+        const uint64_t decoded_end = ((uint64_t)st->cached_start_kib << 10) + st->cached_payload;
+        if (at <= decoded_end && decoded_end - at <= 0x4000u && requested_end <= decoded_end) {
+            requested_end = decoded_end + 1u;
+        }
+    }
+    while (at < requested_end && (at >> 10) < st->data_kib) {
+        rt_rvz_group_of(st, (uint32_t)(at >> 10), &group, &start_kib, &payload);
+        if (group >= st->group_count || payload == 0 ||
+            group / RT_RVZ_ENTRIES_PER_SECTOR != st->entry_sector) return;
+        word0 = rt_rvz_entry_word(st, 2u * (group % RT_RVZ_ENTRIES_PER_SECTOR));
+        word1 = rt_rvz_entry_word(st, 2u * (group % RT_RVZ_ENTRIES_PER_SECTOR) + 1u);
+        size = word1 & RT_RVZ_SIZE_MASK;
+        byte = (uint64_t)word0 * 4u;
+        if (byte + size > st->net_file_bytes) return;
+        if (group != st->cached_group) {
+            if (size == 0) return;
+            if (rt_rvz_net_find(st, byte, size) == RT_RVZ_NET_SLOTS) break;
+        }
+        at = ((uint64_t)start_kib << 10) + payload;
+    }
+    if (at >= requested_end || (at >> 10) >= st->data_kib) return;
+    if (at == st->net_read_end || !stream->stride || stream->stride <= st->net_read_end - st->net_read_start) {
+        requested_end = (uint64_t)st->data_kib << 10;
+        if ((word1 & RT_RVZ_ENCRYPTED) && st->net_read_end - st->net_read_start <= RT_CLUSTER_DATA_BYTES &&
+            room > RT_CLUSTER_BYTES) room = RT_CLUSTER_BYTES;
+    }
+    sectors = ((uint32_t)(byte % RT_SECTOR_BYTES) + size + RT_SECTOR_BYTES - 1u) / RT_SECTOR_BYTES;
+    if (sectors > room / RT_SECTOR_BYTES || sectors > st->net_max_read / RT_SECTOR_BYTES) return;
+    slot = rt_rvz_net_reserve(st, protect);
+    if (slot == RT_RVZ_NET_SLOTS) return;
+    ahead = rt_claim_pending(ctx);
+    if (ahead == 0) return;
+    rt_rvz_net_evict(st, slot);
+    st->net_slot = slot;
+    st->fetch_group = group;
+    st->fetch_word0 = word0;
+    st->fetch_word1 = word1;
+    st->fetch_file_sector = (uint32_t)(byte / RT_SECTOR_BYTES);
+    st->fetch_sectors = sectors;
+    st->fetch_done = 0;
+    st->fetch_skip = (uint32_t)(byte % RT_SECTOR_BYTES);
+    st->fetch_target = st->stored_buffer + slot * rt_rvz_net_room(st);
+    rt_rvz_net_batch(st, group, start_kib, payload, requested_end, room);
+    st->net_ahead = (uint32_t)(ahead - ctx->pending) + 1u;
+    if (rt_rvz_net_fetch(ctx, st, ahead) < 0) {
+        ahead->in_use = 0;
+        st->net_ahead = 0;
+    }
+}
+
+static int rt_rvz_decode_ready(struct rt_context* ctx, struct rt_rvz_state* st,
+                                uint32_t group, uint32_t word1, uint32_t target, uint32_t skip) {
+    const uint64_t group_end = ((uint64_t)st->cached_start_kib << 10) + st->cached_payload;
+    if (st->on_net && st->net_read_end <= group_end) {
+        const uint32_t slot = rt_rvz_net_find(st, (uint64_t)st->fetch_word0 * 4u, word1 & RT_RVZ_SIZE_MASK);
+        /* Start the next transfer while AES/Zstandard consumes this slot.
+         * The transport may replace fetch_*; decode keeps its own arguments. */
+        rt_rvz_net_ahead(ctx, st, slot);
+    }
+    return rt_rvz_decode(st, group, word1, target, skip);
+}
+
 /* Makes `group` (entry in the held table sector) the cached one: at once
  * for a group of zeros, else by fetching its stored bytes (1: in flight). */
 static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record,
-                              uint32_t group, uint32_t start_kib, uint32_t payload) {
+                              uint32_t group, uint32_t start_kib, uint32_t payload, uint64_t requested_end) {
     const uint32_t slot = group % RT_RVZ_ENTRIES_PER_SECTOR;
     const uint32_t word0 = rt_rvz_entry_word(st, 2u * slot);
     const uint32_t word1 = rt_rvz_entry_word(st, 2u * slot + 1u);
@@ -4167,13 +4457,43 @@ static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, s
     st->fetch_file_sector = (uint32_t)(byte / RT_SECTOR_BYTES);
     st->fetch_sectors = (skip + size + RT_SECTOR_BYTES - 1u) / RT_SECTOR_BYTES;
     st->fetch_done = 0;
+    st->fetch_skip = skip;
     {
         /* A compressed group or encrypted clusters land in the stored
          * buffer and are decoded or decrypted into the group buffer. */
         const int transformed = (word1 & (RT_RVZ_COMPRESSED | RT_RVZ_ENCRYPTED)) != 0;
-        const uint32_t room = transformed ? st->stored_bytes : st->group_bytes;
+        const uint32_t slot_room = rt_rvz_net_room(st);
+        const int use_stored = transformed || (st->on_net && st->fetch_sectors <= slot_room / RT_SECTOR_BYTES);
+        const uint32_t room = use_stored ? slot_room : st->group_bytes;
         if (size > room || st->fetch_sectors * RT_SECTOR_BYTES > room) return rt_rvz_fail(st, RT_RVZ_ERR_TOO_BIG);
-        st->fetch_target = transformed ? st->stored_buffer : st->group_buffer;
+        st->fetch_target = use_stored ? st->stored_buffer : st->group_buffer;
+        if (st->on_net) {
+            uint32_t index = rt_rvz_net_find(st, byte, size);
+            if (st->net_broken) return rt_rvz_fail(st, RT_RVZ_ERR_NET);
+            if (index != RT_RVZ_NET_SLOTS) {
+                struct rt_rvz_net_cache* cache = &st->net_cache[index];
+                st->fetch_skip = (uint32_t)(byte - (uint64_t)cache->sector * RT_SECTOR_BYTES);
+                st->fetch_target = cache->target;
+                cache->age = ++st->net_age;
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+                if (group >= cache->first_group && group - cache->first_group < 64u) {
+                    const uint32_t relative = group - cache->first_group;
+                    const uint32_t bit = 1u << (relative % 32u);
+                    if (cache->unused[relative / 32u] & bit) {
+                        st->net_test_ahead_hits++;
+                        cache->unused[relative / 32u] &= ~bit;
+                    }
+                }
+#endif
+                return rt_rvz_decode_ready(ctx, st, group, word1, st->fetch_target, st->fetch_skip);
+            }
+            index = rt_rvz_net_reserve(st, RT_RVZ_NET_SLOTS);
+            if (index == RT_RVZ_NET_SLOTS) return rt_rvz_fail(st, RT_RVZ_ERR_TOO_BIG);
+            rt_rvz_net_evict(st, index);
+                    st->net_slot = index;
+            if (use_stored) st->fetch_target = st->stored_buffer + index * slot_room;
+            if (transformed) rt_rvz_net_batch(st, group, start_kib, payload, requested_end, room);
+        }
     }
     return rt_rvz_fetch_piece(ctx, st, record);
 }
@@ -4182,10 +4502,11 @@ static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, s
  * data, decrypted with the title key and the IV at 0x3D0 of its (still
  * encrypted) hash block (riftwii/wiicrypt.hpp), go back to back into the
  * group buffer. The hashes are not checked, as the game never reads them. */
-static int rt_rvz_decrypt(struct rt_rvz_state* st) {
-    const uint32_t size = st->fetch_word1 & RT_RVZ_SIZE_MASK;
+static int rt_rvz_decrypt(struct rt_rvz_state* st, uint32_t group, uint32_t word1,
+                           uint32_t target, uint32_t skip) {
+    const uint32_t size = word1 & RT_RVZ_SIZE_MASK;
     const uint32_t clusters = size / RT_CLUSTER_BYTES;
-    const uint8_t* stored = (const uint8_t*)(uintptr_t)st->stored_buffer + (st->fetch_word0 * 4u) % RT_SECTOR_BYTES;
+    const uint8_t* stored = (const uint8_t*)(uintptr_t)target + skip;
     uint8_t* data = (uint8_t*)(uintptr_t)st->group_buffer;
     uint32_t c;
     uint32_t t0;
@@ -4208,20 +4529,20 @@ static int rt_rvz_decrypt(struct rt_rvz_state* st) {
     st->cached_bytes = clusters * RT_CLUSTER_DATA_BYTES;
     st->cached_skip = 0;
     st->cached_packed = 0;
-    st->cached_group = st->fetch_group;
+    st->cached_group = group;
     st->groups_loaded++;
     return 0;
 }
 
 /* The fetched group's stored bytes have all landed: decode them. */
-static int rt_rvz_decode(struct rt_rvz_state* st) {
-    const uint32_t size = st->fetch_word1 & RT_RVZ_SIZE_MASK;
-    const uint32_t skip = (st->fetch_word0 * 4u) % RT_SECTOR_BYTES;
-    const int compressed = (st->fetch_word1 & RT_RVZ_COMPRESSED) != 0;
+static int rt_rvz_decode(struct rt_rvz_state* st, uint32_t group, uint32_t word1,
+                          uint32_t target, uint32_t skip) {
+    const uint32_t size = word1 & RT_RVZ_SIZE_MASK;
+    const int compressed = (word1 & RT_RVZ_COMPRESSED) != 0;
     const uint8_t* data;
     uint32_t bytes;
     uint32_t lists = 0;
-    if (st->fetch_word1 & RT_RVZ_ENCRYPTED) return rt_rvz_decrypt(st);
+    if (word1 & RT_RVZ_ENCRYPTED) return rt_rvz_decrypt(st, group, word1, target, skip);
     if (compressed) {
         uint32_t t0;
         int32_t got;
@@ -4229,27 +4550,36 @@ static int rt_rvz_decode(struct rt_rvz_state* st) {
         if (st->dctx == 0) return rt_rvz_fail(st, RT_RVZ_ERR_DECODER);
         t0 = rt_rvz_ticks();
         got = rt_zstd_decode(st->dctx, (uint8_t*)(uintptr_t)st->group_buffer, st->group_bytes,
-                             (const uint8_t*)(uintptr_t)st->stored_buffer + skip, size);
+                             (const uint8_t*)(uintptr_t)target + skip, size);
         st->decode_ticks += rt_rvz_ticks() - t0;
         if (got < 0) return rt_rvz_fail(st, RT_RVZ_ERR_DECODE);
         data = (const uint8_t*)(uintptr_t)st->group_buffer;
         bytes = (uint32_t)got;
     } else {
-        data = (const uint8_t*)(uintptr_t)st->group_buffer + skip;
+        /* Speculative raw groups land in stored_buffer too. Keep the
+         * decoded cache independent before the next fetch reuses it. */
+        if (target != st->group_buffer) {
+            if (size > st->group_bytes) return rt_rvz_fail(st, RT_RVZ_ERR_TOO_BIG);
+            rt_copy((uint8_t*)(uintptr_t)st->group_buffer,
+                      (const uint8_t*)(uintptr_t)target + skip, size);
+            data = (const uint8_t*)(uintptr_t)st->group_buffer;
+        } else {
+            data = (const uint8_t*)(uintptr_t)target + skip;
+        }
         bytes = size;
     }
     /* Groups stored as they are pad their exception lists to 4 bytes. */
     if (rtrvz_exception_bytes(data, bytes, st->lists, !compressed, &lists) != RTRVZ_OK) {
         return rt_rvz_fail(st, RT_RVZ_ERR_LISTS);
     }
-    if (!(st->fetch_word1 & RT_RVZ_PACKED) && bytes - lists < st->cached_payload) {
+    if (!(word1 & RT_RVZ_PACKED) && bytes - lists < st->cached_payload) {
         return rt_rvz_fail(st, RT_RVZ_ERR_DATA);
     }
     st->cached_data = (uint32_t)(uintptr_t)data;
     st->cached_bytes = bytes;
     st->cached_skip = lists;
-    st->cached_packed = (st->fetch_word1 & RT_RVZ_PACKED) != 0;
-    st->cached_group = st->fetch_group;
+    st->cached_packed = (word1 & RT_RVZ_PACKED) != 0;
+    st->cached_group = group;
     st->groups_loaded++;
     return 0;
 }
@@ -4298,6 +4628,11 @@ static int rt_rvz_serve_run(struct rt_context* ctx, struct rt_rvz_state* st, str
         if (st->cached_group != group) {
             const uint32_t sector = group / RT_RVZ_ENTRIES_PER_SECTOR;
             int rc;
+            if (st->net_ahead) {
+                st->net_waiter = (uint32_t)(record - ctx->pending) + 1u;
+                rt_rvz_net_wait(st, 1);
+                return 1;
+            }
             if (st->entry_sector != sector) {
                 uint32_t device = 0;
                 uint32_t contiguous = 0;
@@ -4315,7 +4650,7 @@ static int rt_rvz_serve_run(struct rt_context* ctx, struct rt_rvz_state* st, str
                 }
                 return 1;
             }
-            rc = rt_rvz_begin_group(ctx, st, record, group, start_kib, payload);
+            rc = rt_rvz_begin_group(ctx, st, record, group, start_kib, payload, base + run->length);
             if (rc != 0) return rc;
         }
         n = (uint32_t)(run->length - record->run_done);
@@ -4330,14 +4665,63 @@ static int rt_rvz_serve_run(struct rt_context* ctx, struct rt_rvz_state* st, str
 /* A piece of the group being fetched has landed: the next piece (1: in
  * flight), or the group decoded (0), or -1. */
 static int rt_rvz_piece_landed(struct rt_context* ctx, struct rt_rvz_state* st, struct rt_pending* record) {
+    const uint32_t group = st->fetch_group;
+    const uint32_t word1 = st->fetch_word1;
+    const uint32_t target = st->fetch_target;
+    const uint32_t skip = st->fetch_skip;
     st->fetch_done += st->fetch_last;
     if (st->fetch_done < st->fetch_sectors) return rt_rvz_fetch_piece(ctx, st, record) > 0 ? 1 : -1;
-    return rt_rvz_decode(st) < 0 ? -1 : 0;
+    if (st->on_net) {
+        const uint64_t byte = (uint64_t)st->fetch_file_sector * RT_SECTOR_BYTES;
+        uint32_t bytes = st->fetch_sectors * RT_SECTOR_BYTES;
+        if (st->net_file_bytes - byte < bytes) bytes = (uint32_t)(st->net_file_bytes - byte);
+        {
+            struct rt_rvz_net_cache* cache = &st->net_cache[st->net_slot];
+            cache->sector = st->fetch_file_sector;
+            cache->bytes = target == st->group_buffer ? 0 : bytes;
+            cache->target = target;
+            cache->age = ++st->net_age;
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+            uint32_t next;
+            uint8_t* seen = (uint8_t*)(uintptr_t)st->net_test_seen;
+            cache->first_group = group;
+            for (next = group; next < st->group_count &&
+                 next / RT_RVZ_ENTRIES_PER_SECTOR == st->entry_sector; ++next) {
+                const uint32_t entry = next % RT_RVZ_ENTRIES_PER_SECTOR;
+                const uint64_t entry_byte = (uint64_t)rt_rvz_entry_word(st, 2u * entry) * 4u;
+                const uint32_t size = rt_rvz_entry_word(st, 2u * entry + 1u) & RT_RVZ_SIZE_MASK;
+                const uint32_t relative = next - group;
+                if (size == 0 || entry_byte < byte || entry_byte + size > byte + bytes) break;
+                if (seen) seen[next / 8u] |= (uint8_t)(1u << (next % 8u));
+                if (st->net_ahead) cache->unused[relative / 32u] |= 1u << (relative % 32u);
+            }
+#endif
+        }
+        if (st->net_ahead) return 0; /* speculation stays encrypted until used */
+        rt_rvz_net_wait(st, 0);
+    }
+    return rt_rvz_decode_ready(ctx, st, group, word1, target, skip) < 0 ? -1 : 0;
 }
 
 /* The completion entry for an RVZ game's reads. */
 static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int32_t* result,
                             struct rt_pending* record, uintptr_t* callback, uintptr_t* user_data) {
+    if (st->net_ahead == (uint32_t)(record - ctx->pending) + 1u) {
+        const int step = rt_rvz_net_step(ctx, st, record, *result);
+        const int next = step == 0 ? rt_rvz_piece_landed(ctx, st, record) : step;
+        *callback = 0;
+        if (next > 0) return;
+        record->in_use = 0;
+        st->net_ahead = 0;
+        rt_rvz_net_wait(st, 0);
+        if (st->net_waiter == 0) return;
+        record = &ctx->pending[st->net_waiter - 1u];
+        st->net_waiter = 0;
+        if (record->phase != RT_PHASE_RVZ_START) record->phase = RT_PHASE_SD_WAIT;
+        /* A speculative error is visible only when the normal path needs
+         * uncached bytes. The connection itself remains broken. */
+        *result = RT_DI_SUCCESS;
+    }
     if (record->phase == RT_PHASE_RVZ_START) {
         rt_fill_memory_runs(record); /* MEM and ZERO runs, zeros in virtual gaps */
     } else if (record->phase == RT_PHASE_RVZ_WAIT) {
@@ -4415,6 +4799,19 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
     *user_data = (uintptr_t)record->user_data;
     if (record->di_result != RT_DI_SUCCESS) st->failures++;
     st->reads++;
+    rt_rvz_net_wait(st, 0);
+    if (st->on_net) {
+        struct rt_rvz_net_stream* stream = &st->net_streams[st->net_stream];
+        if (record->di_result == RT_DI_SUCCESS) {
+            if (stream->age && stream->reads < 2u) stream->reads++;
+            stream->start = st->net_read_start;
+            stream->end = st->net_read_end;
+            stream->age = ++st->net_age;
+        } else {
+            stream->reads = 0;
+            st->net_sequential = 0;
+        }
+    }
     if (ctx->flags & RT_FLAG_GECKO) {
         /* "Z<word offset>:<length>:<result>:<groups loaded>\n" */
         const uint32_t msr = rt_interrupts_off();
@@ -4431,6 +4828,9 @@ static void rt_rvz_complete(struct rt_context* ctx, struct rt_rvz_state* st, int
     }
     record->in_use = 0;
     st->busy = 0;
+    if (st->on_net && st->cached_group != RT_RVZ_NO_GROUP) {
+        rt_rvz_net_ahead(ctx, st, RT_RVZ_NET_SLOTS);
+    }
 }
 #endif
 

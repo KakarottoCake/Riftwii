@@ -119,12 +119,15 @@ struct RvzRuntimeTable {
 };
 
 // The in-game runtime's buffers for a table (32-byte multiples): `stored`
-// takes a compressed group as stored (0 when no group is compressed, and
-// then no decoder is needed either), `group` a group decoded or stored as
-// it is. Each is as large as the table needs, plus the whole sectors a
-// fetch rounds out to.
+// takes compressed or encrypted groups as stored, and network read-ahead
+// (0 when none is needed), `group` a group decoded or stored as it is. Each is as large
+// as the table needs, plus the whole sectors a
+// fetch rounds out to. Network images keep six independent stored ranges
+// when each fits in 64 KiB (ISO/WBFS: six 64 KiB slots); larger RVZ
+// groups keep one slot to avoid multiplying multi-MiB reservations.
 struct RvzBufferSizes {
     std::uint32_t stored = 0;
+    std::uint32_t stored_slot = 0;  // network cache entry capacity; zero for local images
     std::uint32_t group = 0;
     bool decoder = false;
     bool aes = false;  // the AES tables instead (an ISO or WBFS), in the decoder's place
@@ -132,7 +135,7 @@ struct RvzBufferSizes {
 // Hash exceptions a group's lists may hold before its decoded form
 // outgrows the buffer: a disc as pressed has none.
 constexpr std::uint32_t kRvzExceptionAllowance = 400;
-RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table);
+RvzBufferSizes rvz_buffer_sizes(const RvzRuntimeTable& table, bool on_net = false);
 
 // Reads a supported RVZ (Zstandard or no compression; any chunk size the
 // format allows, whatever check_rvz says about it). The last group read is
