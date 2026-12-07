@@ -465,6 +465,11 @@ void PoisonReloadArea() {
     DCFlushRange(reinterpret_cast<void*>(g_mem2_libogc_lo), kMem2Floor - g_mem2_libogc_lo);
 }
 
+void FlushMem2Cache() {
+    if (g_mem2_top <= g_mem2_libogc_lo) return;  // before Init
+    DCFlushRange(reinterpret_cast<void*>(g_mem2_libogc_lo), g_mem2_top - g_mem2_libogc_lo);
+}
+
 const char* const kLaunchOutOfMemory =
     "RiftWii ran out of memory while starting the game. Turn off menu music and try again, or send a problem report.";
 
