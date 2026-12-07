@@ -1119,9 +1119,35 @@ namespace {
 // asks before settle_gc_adapter, whose own read then returns at once). It
 // may load the plugin for a launch that ends up without it, never the
 // other way.
+// A GameCube controller in one of the Wii's own ports as the launch starts,
+// with the combo on: the pad code goes in for the HOME Menu's combo even
+// with no adapter (prepare_gc_pads), in a game that reads those ports itself.
+// Decided once, by pads_may_be_wanted, which every launch asks first: the
+// pads plugin is loaded for it then, and a launch never asks for pad code
+// its plugin wasn't loaded for. A Wii U has no GameCube ports.
+bool g_native_home = false;
+
+// Whether a GameCube controller is plugged into one of the Wii's own ports.
+// A launch with no menu before it (autorun, a channel started from the card)
+// never started the ports: PAD_Init does it (and returns at once if the menu
+// already did), and a controller is seen only once the ports have been
+// polled, a frame or so later, so a few tries a frame apart.
+bool gc_port_in_use() {
+    if (is_wii_u()) return false;
+    PAD_Init();
+    for (int tries = 0; tries < 6; ++tries) {
+        if ((PAD_ScanPads() & 0xFu) != 0) return true;
+        usleep(16000);
+    }
+    return false;
+}
+
 bool pads_may_be_wanted() {
     HidPadsPreload();
-    return g_extras.gc_adapter != GcAdapterMode::Off || g_extras.gc_standin || HidPadsWanted() ||
+    const bool gc_port_used = gc_port_in_use();
+    g_native_home = gc_port_used && Settings().leave_buttons != "off";
+    if (g_native_home) logf("GameCube controller in the Wii's own port: the HOME Menu's combo may need the pad code\n");
+    return g_extras.gc_adapter != GcAdapterMode::Off || g_extras.gc_standin || g_native_home || HidPadsWanted() ||
            HidPadsConnected();
 }
 
@@ -1312,14 +1338,16 @@ const char* whole_mem1_reason(bool code_build, bool clears_mem1_top) {
 // GameCube controllers as Classic Controllers setting wants the hook even
 // with no adapter (the Wii's own ports).
 bool prepare_gc_pads(const DolHeader& dol, bool gc_adapter, bool gx_protected, bool classic_without_usb,
-                     const std::vector<MemoryPatch>& patches, const std::vector<MemoryRegion>& loaded,
-                     bool program_from_pack, PadHook& pad) {
+                     bool home_without_usb, const std::vector<MemoryPatch>& patches,
+                     const std::vector<MemoryRegion>& loaded, bool program_from_pack, PadHook& pad) {
     if (gx_protected && g_extras.gc_adapter != GcAdapterMode::Off)
         logf("GameCube adapter: off: the game checks its own code (MetaFortress)\n");
     // With no adapter the hook still goes in for the Wii's own ports, and
-    // USB is left alone.
+    // USB is left alone: for the stand-in, or for the HOME Menu's combo on
+    // a GameCube controller plugged in there (find_pad_functions decides
+    // whether the game has what each needs).
     const bool usb = gc_adapter;
-    if (!gc_adapter && classic_without_usb && !gx_protected) gc_adapter = true;
+    if (!gc_adapter && (classic_without_usb || home_without_usb) && !gx_protected) gc_adapter = true;
     if (gc_adapter) {
         std::string why;
         // With the stand-in's form, which picks its pad build (fetch_pad_build),
@@ -2797,8 +2825,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // The adapter's PAD search while boot.log is open; the rest of its
     // setup comes after the runtime's, when the log has ended.
     GameExtras extras;
-    gc_adapter = prepare_gc_pads(dol, gc_adapter, gx_protected, g_extras.gc_standin && !clears_mem1_top && !code_build,
-                                 options.memory_patches, loaded, !options.main_dol.empty(), extras.pad);
+    const bool pad_code_fits = !clears_mem1_top && !code_build;
+    gc_adapter = prepare_gc_pads(dol, gc_adapter, gx_protected, g_extras.gc_standin && pad_code_fits,
+                                 g_native_home && pad_code_fits, options.memory_patches, loaded,
+                                 !options.main_dol.empty(), extras.pad);
     // Its code from the pads plugin while the card is still RiftWii's.
     // Refused before the adapter's handle was taken (pads_plugin_usable): the
     // launch stops here, the adapter left for the failure screen.
@@ -3697,6 +3727,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
 bool LaunchMayTakePadCode(bool ctgpr_native) {
     // pads_may_be_wanted reads the USB pads' list (HidPadsPreload), which
     // only the pad code uses: not even asked for CTGP-R.
+    if (ctgpr_native) g_native_home = false;
     return launch_preloads_pads(ctgpr_native, !ctgpr_native && pads_may_be_wanted());
 }
 
@@ -5198,8 +5229,8 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     extras_context.arena2_lo = read32(0x80003124);
     extras_context.mem1_floor = channel_extras_floor(dol, loader_end);
     extras_context.gc_adapter =
-        prepare_gc_pads(dol, adapter_wanted, gx_protected, g_extras.gc_standin && !clears_mem1_top, {}, {}, false,
-                        extras.pad);
+        prepare_gc_pads(dol, adapter_wanted, gx_protected, g_extras.gc_standin && !clears_mem1_top,
+                        g_native_home && !clears_mem1_top, {}, {}, false, extras.pad);
     // Its code from the pads plugin while the card is still RiftWii's
     // (a channel is never a code build).
     // Refused before the adapter's handle was taken (pads_plugin_usable), or

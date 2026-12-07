@@ -155,6 +155,9 @@ Now RiftWii has its own channel on the Wii Menu. It also lets games go
 
 - **Wii game:** press **HOME**, choose **Wii Menu**, then **Yes**. With
   the RiftWii channel installed (Step 7), you land back in RiftWii.
+  Playing with a GameCube controller, in the adapter or in the Wii's
+  own GameCube ports? Hold **L, R, Z and Start** for two seconds to open
+  the game's HOME Menu; **Start** is its HOME button there.
   (To land on the Wii Menu instead: **Settings > Games > Quitting a
   game > Wii Menu**.)
 - **GameCube game:** **hold** for two seconds:
@@ -1222,7 +1225,7 @@ RiftWii waits for a save in progress before it goes back to the menu.
 If a game's own button combos (or a pad held in a bag) keep leaving it
 by accident, set **Settings > Games > Leaving a game** to *HOME only*:
 L, R, Z and Start then leave nothing, in GameCube games and in Wii
-games played with the adapter, and HOME (HOME and − on a Wii Remote
+games played with a GameCube controller, and HOME (HOME and − on a Wii Remote
 alone, HOME on a Classic Controller or a Wii U Pro Controller) still
 leaves. A USB pad's Guide button presses L, R, Z and Start, so it
 leaves nothing either. Without a Wii Remote or a Wii U Pro Controller,
