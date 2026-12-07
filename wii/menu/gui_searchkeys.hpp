@@ -46,6 +46,11 @@ public:
     // screen. Shift switches letter case and stays set until pressed again.
     struct Secret {};
     GuiSearchKeys(Secret, const std::string& title);
+    // Connection fields: all printable ASCII symbols, persistent Shift,
+    // optional masking from the first frame (including an existing password).
+    struct Network { bool masked = false; };
+    GuiSearchKeys(Network field, const std::string& start, const std::string& title,
+                  std::size_t maxLength);
     ~GuiSearchKeys() override;
     const std::string& Text() const { return text; }
     // A short line at the right of the title (Home's live search: how many
@@ -68,7 +73,7 @@ private:
     struct Key {
         std::string label;
         char ch;  // typed; 0 for the action keys
-        enum class Act { Type, Space, Back, Clear, Cancel, Search, Shift } act;
+        enum class Act { Type, Space, Back, Clear, Cancel, Search, Shift, Symbols } act;
         int row, x, w;
         GuiText* caption;
         int captionSize = 18;
@@ -82,7 +87,7 @@ private:
     int Neighbour(int from, int dRow) const;
     int Y(int row) const;
 
-    enum class Mode { Search, Hex, Name, Pin, Secret };
+    enum class Mode { Search, Hex, Name, Pin, Secret, Network };
     // What the field shows: text, or stars for a PIN or API key.
     std::string Shown() const;
     void Build(const std::string& titleText, const std::string& noteText, Mode mode);
@@ -100,6 +105,9 @@ private:
     bool naming = false;  // the name mode
     bool pin = false;     // the PIN mode
     bool secret = false; // the API key mode
+    bool network = false;
+    bool masked = false;
+    bool symbols = false;
     riftwii::NameShift shift = riftwii::NameShift::Off;  // the name mode: what the next key types
     GuiText* shown;
     GuiText* title;

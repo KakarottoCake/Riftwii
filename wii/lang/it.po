@@ -5849,3 +5849,141 @@ msgstr "Impossibile leggere il gioco dalla cartella di rete. Controlla che il co
 
 msgid "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again."
 msgstr "Il file del gioco nella cartella di rete è cambiato da quando la Home lo ha elencato. Riavvia RiftWii perché la Home lo ritrovi."
+
+msgid "Network shares"
+msgstr "Cartelle di rete"
+
+msgid "Add share"
+msgstr "Aggiungi condivisione"
+
+msgid "Edit share"
+msgstr "Modifica condivisione"
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "Server"
+msgstr "Server"
+
+msgid "Share and folder"
+msgstr "Condivisione e cartella"
+
+msgid "User name"
+msgstr "Nome utente"
+
+msgid "Password"
+msgstr "Password"
+
+msgid "Guest"
+msgstr "Ospite"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Symbols"
+msgstr "Simboli"
+
+msgid "Test connection"
+msgstr "Prova connessione"
+
+msgid "Remove share?"
+msgstr "Rimuovere la condivisione?"
+
+msgid "Connected. Found {1} games."
+msgstr "Connesso. Trovati {1} giochi."
+
+msgid "Connected. Found 1 game."
+msgstr "Connesso. Trovato 1 gioco."
+
+msgid "Checking the share and looking for games..."
+msgstr "Verifica della condivisione e ricerca dei giochi..."
+
+msgid "The connection test was stopped."
+msgstr "La prova di connessione è stata interrotta."
+
+msgid "The network is busy. Try Test connection again in a moment."
+msgstr "La rete è occupata. Riprova il test di connessione tra poco."
+
+msgid "The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server."
+msgstr "Il server ha rifiutato nome utente o password, oppure il nome della condivisione è errato. Controllali o attiva l’accesso ospite sul server."
+
+msgid "The share name was not found. Check Share and folder on the server."
+msgstr "Condivisione non trovata. Controlla condivisione e cartella sul server."
+
+msgid "The folder could not be read. Check its path and read access. See session.log for details."
+msgstr "Impossibile leggere la cartella. Controlla percorso e permessi di lettura. Vedi session.log per i dettagli."
+
+msgid "Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details."
+msgstr "Impossibile collegarsi al server. Controlla l’indirizzo, che sia acceso e la connessione di rete della Wii. Vedi session.log per i dettagli."
+
+msgid "SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export."
+msgstr "SMB: Windows, Samba o NAS. NFS: una cartella esportata con NFSv4.0."
+
+msgid "Enter an IP address or server name, without a protocol, port or folder."
+msgstr "Inserisci un indirizzo IP o nome del server, senza protocollo, porta o cartella."
+
+msgid "For example, Games/wbfs. NFS uses the path from the server's NFSv4 root."
+msgstr "Per esempio, Games/wbfs. NFS usa il percorso dalla radice NFSv4 del server."
+
+msgid "SMB only. Leave empty for guest access. At most 31 ASCII characters."
+msgstr "Solo SMB. Lascia vuoto per l’accesso ospite. Massimo 31 caratteri ASCII."
+
+msgid "SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card."
+msgstr "Solo SMB. Massimo 31 caratteri ASCII. La password resta nascosta sullo schermo ed è salvata in chiaro sulla scheda SD."
+
+msgid "Check these details without saving. The menu keeps responding while the share is checked."
+msgstr "Verifica questi dati senza salvarli. Il menu continua a rispondere durante la verifica."
+
+msgid "Save to shares.txt and look for games again on Home. B goes back without saving."
+msgstr "Salva in shares.txt e cerca di nuovo i giochi nella Home. B torna indietro senza salvare."
+
+msgid "Add an SMB or NFS share. You can keep up to 32 shares."
+msgstr "Aggiungi una condivisione SMB o NFS. Puoi salvarne fino a 32."
+
+msgid "Some lines in shares.txt could not be used."
+msgstr "Alcune righe di shares.txt non sono utilizzabili."
+
+msgid "Those lines are kept unchanged. See session.log for details."
+msgstr "Queste righe restano invariate. Vedi session.log per i dettagli."
+
+msgid "Add, edit, remove or test the network shares that hold your games."
+msgstr "Aggiungi, modifica, rimuovi o prova le condivisioni di rete con i tuoi giochi."
+
+msgid "Could not read shares.txt. Check the SD card and the 64 KiB file limit."
+msgstr "Impossibile leggere shares.txt. Controlla la scheda SD e il limite di 64 KiB del file."
+
+msgid "The share changed. Open Network shares again."
+msgstr "La condivisione è cambiata. Riapri Cartelle di rete."
+
+msgid "At most 32 shares may be configured. Remove a share first."
+msgstr "Puoi configurare fino a 32 condivisioni. Prima rimuovine una."
+
+msgid "Enter a valid server IP address or name (up to 253 bytes)."
+msgstr "Inserisci un indirizzo IP o nome server valido (massimo 253 byte)."
+
+msgid "User name and password must each use at most 31 ASCII characters, with no control characters."
+msgstr "Nome utente e password devono avere al massimo 31 caratteri ASCII ciascuno, senza caratteri di controllo."
+
+msgid "Leave the password empty for guest access. NFS does not use a user name or password."
+msgstr "Lascia vuota la password per l’accesso ospite. NFS non usa nome utente o password."
+
+msgid "The share name must fit in 255 bytes and the folder must fit in 768 bytes."
+msgstr "Il nome della condivisione deve stare in 255 byte e la cartella in 768 byte."
+
+msgid "Use a share and folder path of at most 768 bytes, with at most 32 names of 255 bytes. No empty names, dot names, colons, backslashes or control characters."
+msgstr "Usa un percorso di al massimo 768 byte, con al massimo 32 nomi di 255 byte. Niente nomi vuoti, . o .., due punti, barre inverse o caratteri di controllo."
+
+msgid "The encoded share address must fit in 2048 bytes and use valid text."
+msgstr "L’indirizzo codificato deve stare in 2048 byte e usare testo valido."
+
+msgid "shares.txt exceeds 64 KiB. Make room in the file on a computer."
+msgstr "shares.txt supera 64 KiB. Riduci il file su un computer."
+
+msgid "Could not save shares.txt. Check that the SD card has room and can be written."
+msgstr "Impossibile salvare shares.txt. Controlla che la scheda SD abbia spazio e sia scrivibile."
+
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
+msgstr "Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza firma o cifratura obbligatorie."

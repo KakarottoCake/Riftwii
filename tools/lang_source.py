@@ -8048,6 +8048,7 @@ def check(repo):
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
                "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp",
+               "src/net/netshare.cpp", "wii/online/netshares.cpp",
                "plugins/appstore/storeui.cpp", "plugins/appstore/storedata.cpp", "plugins/appstore/storeentry.cpp", "src/net/appcatalog.cpp"]
     text = "".join(open(os.path.join(repo, p), encoding="utf-8").read() for p in sources)
     missing = [k for k in T if '"%s"' % escape(k) not in text]
@@ -12251,6 +12252,429 @@ FR.update({
     "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again.":
         "Le fichier du jeu dans le dossier réseau a changé depuis que l'Accueil l'a listé. Redémarrez RiftWii pour que l'Accueil le retrouve.",
 })
+
+
+# Network share setup, including fixed validation messages from netshare.cpp.
+T.update({
+    'Network shares': (
+        'Carpetas de red',
+        'ネットワーク共有',
+        'Pastas de rede',
+        'Cartelle di rete'),
+    'Add share': (
+        'Añadir carpeta de red',
+        '共有を追加',
+        'Adicionar pasta de rede',
+        'Aggiungi condivisione'),
+    'Edit share': (
+        'Editar carpeta de red',
+        '共有を編集',
+        'Editar pasta de rede',
+        'Modifica condivisione'),
+    'Edit': (
+        'Editar',
+        '編集',
+        'Editar',
+        'Modifica'),
+    'Kind': (
+        'Tipo',
+        '種類',
+        'Tipo',
+        'Tipo'),
+    'Server': (
+        'Servidor',
+        'サーバー',
+        'Servidor',
+        'Server'),
+    'Share and folder': (
+        'Carpeta compartida y ruta',
+        '共有とフォルダー',
+        'Compartilhamento e pasta',
+        'Condivisione e cartella'),
+    'User name': (
+        'Nombre de usuario',
+        'ユーザー名',
+        'Nome de usuário',
+        'Nome utente'),
+    'Password': (
+        'Contraseña',
+        'パスワード',
+        'Senha',
+        'Password'),
+    'Guest': (
+        'Invitado',
+        'ゲスト',
+        'Convidado',
+        'Ospite'),
+    'Save': (
+        'Guardar',
+        '保存',
+        'Salvar',
+        'Salva'),
+    'Symbols': (
+        'Símbolos',
+        '記号',
+        'Símbolos',
+        'Simboli'),
+    'Test connection': (
+        'Probar conexión',
+        '接続テスト',
+        'Testar conexão',
+        'Prova connessione'),
+    'Remove share?': (
+        '¿Eliminar carpeta de red?',
+        '共有を削除しますか？',
+        'Remover pasta de rede?',
+        'Rimuovere la condivisione?'),
+    'Connected. Found {1} games.': (
+        'Conectado. Se encontraron {1} juegos.',
+        '接続しました。ゲームが{1}本見つかりました。',
+        'Conectado. Foram encontrados {1} jogos.',
+        'Connesso. Trovati {1} giochi.'),
+    'Connected. Found 1 game.': (
+        'Conectado. Se encontró 1 juego.',
+        '接続しました。ゲームが1本見つかりました。',
+        'Conectado. Foi encontrado 1 jogo.',
+        'Connesso. Trovato 1 gioco.'),
+    'Checking the share and looking for games...': (
+        'Comprobando la carpeta y buscando juegos...',
+        '共有を確認してゲームを探しています…',
+        'Verificando a pasta e procurando jogos...',
+        'Verifica della condivisione e ricerca dei giochi...'),
+    'The connection test was stopped.': (
+        'Se detuvo la prueba de conexión.',
+        '接続テストを中止しました。',
+        'O teste de conexão foi interrompido.',
+        'La prova di connessione è stata interrotta.'),
+    'The network is busy. Try Test connection again in a moment.': (
+        'La red está ocupada. Vuelve a probar la conexión en un momento.',
+        'ネットワークを使用中です。しばらくしてから接続テストをお試しください。',
+        'A rede está ocupada. Tente testar a conexão daqui a pouco.',
+        'La rete è occupata. Riprova il test di connessione tra poco.'),
+    'The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server.': (
+        'El servidor rechazó el usuario o la contraseña, o el nombre de la carpeta compartida es incorrecto. Compruébalos o activa el acceso de invitados en el servidor.',
+        'ユーザー名やパスワードが拒否されたか、共有名が違います。入力を確認するか、サーバーでゲストアクセスを有効にしてください。',
+        'O servidor recusou o usuário ou a senha, ou o nome do compartilhamento está errado. Confira os dados ou ative o acesso de convidados no servidor.',
+        'Il server ha rifiutato nome utente o password, oppure il nome della condivisione è errato. Controllali o attiva l’accesso ospite sul server.'),
+    'The share name was not found. Check Share and folder on the server.': (
+        'No se encontró la carpeta compartida. Comprueba su nombre y ruta en el servidor.',
+        '共有名が見つかりません。サーバーの共有とフォルダーを確認してください。',
+        'O compartilhamento não foi encontrado. Confira seu nome e a pasta no servidor.',
+        'Condivisione non trovata. Controlla condivisione e cartella sul server.'),
+    'The folder could not be read. Check its path and read access. See session.log for details.': (
+        'No se pudo leer la carpeta. Comprueba su ruta y los permisos de lectura. Consulta session.log para más información.',
+        'フォルダーを読めませんでした。パスと読み取り権限を確認してください。詳しくはsession.logを確認してください。',
+        'Não foi possível ler a pasta. Confira o caminho e a permissão de leitura. Veja os detalhes em session.log.',
+        'Impossibile leggere la cartella. Controlla percorso e permessi di lettura. Vedi session.log per i dettagli.'),
+    "Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details.": (
+        'No se pudo conectar al servidor. Comprueba su dirección, que esté encendido y la conexión de red de Wii. Consulta session.log para más información.',
+        'サーバーに接続できませんでした。アドレス、サーバーの電源、Wiiのネットワーク接続を確認してください。詳しくはsession.logを確認してください。',
+        'Não foi possível conectar ao servidor. Confira o endereço, se ele está ligado e a conexão de rede do Wii. Veja os detalhes em session.log.',
+        'Impossibile collegarsi al server. Controlla l’indirizzo, che sia acceso e la connessione di rete della Wii. Vedi session.log per i dettagli.'),
+    'SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export.': (
+        'SMB: Windows, Samba o un NAS. NFS: una carpeta exportada con NFSv4.0.',
+        'SMBはWindows、Samba、NAS用です。NFSはNFSv4.0の公開フォルダー用です。',
+        'SMB: Windows, Samba ou NAS. NFS: uma pasta exportada por NFSv4.0.',
+        'SMB: Windows, Samba o NAS. NFS: una cartella esportata con NFSv4.0.'),
+    'Enter an IP address or server name, without a protocol, port or folder.': (
+        'Introduce una dirección IP o nombre de servidor, sin protocolo, puerto ni carpeta.',
+        'IPアドレスかサーバー名を入力してください。プロトコル、ポート、フォルダーは含めません。',
+        'Digite um endereço IP ou nome de servidor, sem protocolo, porta ou pasta.',
+        'Inserisci un indirizzo IP o nome del server, senza protocollo, porta o cartella.'),
+    "For example, Games/wbfs. NFS uses the path from the server's NFSv4 root.": (
+        'Por ejemplo, Games/wbfs. NFS usa la ruta desde la raíz NFSv4 del servidor.',
+        '例：Games/wbfs。NFSではサーバーのNFSv4ルートからのパスを使います。',
+        'Por exemplo, Games/wbfs. NFS usa o caminho a partir da raiz NFSv4 do servidor.',
+        'Per esempio, Games/wbfs. NFS usa il percorso dalla radice NFSv4 del server.'),
+    'SMB only. Leave empty for guest access. At most 31 ASCII characters.': (
+        'Solo SMB. Déjalo vacío para acceder como invitado. Hasta 31 caracteres ASCII.',
+        'SMB専用です。ゲストで接続するには空欄にします。ASCII文字で31文字までです。',
+        'Apenas SMB. Deixe vazio para acesso de convidado. Até 31 caracteres ASCII.',
+        'Solo SMB. Lascia vuoto per l’accesso ospite. Massimo 31 caratteri ASCII.'),
+    'SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card.': (
+        'Solo SMB. Hasta 31 caracteres ASCII. La contraseña se oculta en pantalla y se guarda como texto en la tarjeta SD.',
+        'SMB専用です。ASCII文字で31文字までです。パスワードは画面では隠され、SDカードには平文で保存されます。',
+        'Apenas SMB. Até 31 caracteres ASCII. A senha fica oculta na tela e é salva como texto simples no cartão SD.',
+        'Solo SMB. Massimo 31 caratteri ASCII. La password resta nascosta sullo schermo ed è salvata in chiaro sulla scheda SD.'),
+    'Check these details without saving. The menu keeps responding while the share is checked.': (
+        'Comprueba estos datos sin guardarlos. El menú sigue respondiendo durante la prueba.',
+        '保存せずに入力内容を確認します。共有の確認中もメニューを操作できます。',
+        'Confira estes dados sem salvar. O menu continua respondendo durante a verificação.',
+        'Verifica questi dati senza salvarli. Il menu continua a rispondere durante la verifica.'),
+    'Save to shares.txt and look for games again on Home. B goes back without saving.': (
+        'Guarda en shares.txt y vuelve a buscar juegos en Inicio. B vuelve sin guardar.',
+        'shares.txtに保存し、ホームでゲームを探し直します。Bで保存せずに戻ります。',
+        'Salva em shares.txt e procura jogos de novo no Início. B volta sem salvar.',
+        'Salva in shares.txt e cerca di nuovo i giochi nella Home. B torna indietro senza salvare.'),
+    'Add an SMB or NFS share. You can keep up to 32 shares.': (
+        'Añade una carpeta de red SMB o NFS. Puedes guardar hasta 32.',
+        'SMBかNFSの共有を追加します。32個まで保存できます。',
+        'Adicione uma pasta de rede SMB ou NFS. Você pode guardar até 32.',
+        'Aggiungi una condivisione SMB o NFS. Puoi salvarne fino a 32.'),
+    'Some lines in shares.txt could not be used.': (
+        'No se pudieron usar algunas líneas de shares.txt.',
+        'shares.txtの一部の行を使えませんでした。',
+        'Algumas linhas de shares.txt não puderam ser usadas.',
+        'Alcune righe di shares.txt non sono utilizzabili.'),
+    'Those lines are kept unchanged. See session.log for details.': (
+        'Esas líneas se conservan sin cambios. Consulta session.log para más información.',
+        'その行は変更せずに残します。詳しくはsession.logを確認してください。',
+        'Essas linhas são mantidas sem mudanças. Veja os detalhes em session.log.',
+        'Queste righe restano invariate. Vedi session.log per i dettagli.'),
+    'Add, edit, remove or test the network shares that hold your games.': (
+        'Añade, edita, elimina o prueba las carpetas de red que guardan tus juegos.',
+        'ゲームを置いたネットワーク共有を追加、編集、削除、テストします。',
+        'Adicione, edite, remova ou teste as pastas de rede dos seus jogos.',
+        'Aggiungi, modifica, rimuovi o prova le condivisioni di rete con i tuoi giochi.'),
+    'Could not read shares.txt. Check the SD card and the 64 KiB file limit.': (
+        'No se pudo leer shares.txt. Comprueba la tarjeta SD y el límite de 64 KiB.',
+        'shares.txtを読めませんでした。SDカードとファイルが64 KiB以内かを確認してください。',
+        'Não foi possível ler shares.txt. Confira o cartão SD e o limite de 64 KiB do arquivo.',
+        'Impossibile leggere shares.txt. Controlla la scheda SD e il limite di 64 KiB del file.'),
+    'The share changed. Open Network shares again.': (
+        'La carpeta de red cambió. Abre Carpetas de red de nuevo.',
+        '共有が変わりました。ネットワーク共有を開き直してください。',
+        'A pasta de rede mudou. Abra Pastas de rede de novo.',
+        'La condivisione è cambiata. Riapri Cartelle di rete.'),
+    'At most 32 shares may be configured. Remove a share first.': (
+        'Se pueden configurar hasta 32 carpetas de red. Elimina una primero.',
+        '共有は32個までです。先に1個削除してください。',
+        'Você pode configurar até 32 pastas de rede. Remova uma primeiro.',
+        'Puoi configurare fino a 32 condivisioni. Prima rimuovine una.'),
+    'Enter a valid server IP address or name (up to 253 bytes).': (
+        'Introduce una dirección IP o nombre de servidor válido (hasta 253 bytes).',
+        '有効なサーバーのIPアドレスか名前を入力してください（253バイトまで）。',
+        'Digite um endereço IP ou nome de servidor válido (até 253 bytes).',
+        'Inserisci un indirizzo IP o nome server valido (massimo 253 byte).'),
+    'User name and password must each use at most 31 ASCII characters, with no control characters.': (
+        'El usuario y la contraseña admiten hasta 31 caracteres ASCII cada uno, sin caracteres de control.',
+        'ユーザー名とパスワードはそれぞれASCII文字で31文字までです。制御文字は使えません。',
+        'Usuário e senha devem ter até 31 caracteres ASCII cada, sem caracteres de controle.',
+        'Nome utente e password devono avere al massimo 31 caratteri ASCII ciascuno, senza caratteri di controllo.'),
+    'Leave the password empty for guest access. NFS does not use a user name or password.': (
+        'Deja la contraseña vacía para acceder como invitado. NFS no usa usuario ni contraseña.',
+        'ゲストで接続するにはパスワードを空欄にします。NFSではユーザー名もパスワードも使いません。',
+        'Deixe a senha vazia para acesso de convidado. NFS não usa usuário nem senha.',
+        'Lascia vuota la password per l’accesso ospite. NFS non usa nome utente o password.'),
+    'The share name must fit in 255 bytes and the folder must fit in 768 bytes.': (
+        'El nombre compartido admite hasta 255 bytes y la carpeta hasta 768 bytes.',
+        '共有名は255バイト以内、フォルダーは768バイト以内にしてください。',
+        'O nome do compartilhamento deve ter até 255 bytes e a pasta até 768 bytes.',
+        'Il nome della condivisione deve stare in 255 byte e la cartella in 768 byte.'),
+    'Use a share and folder path of at most 768 bytes, with at most 32 names of 255 bytes. No empty names, dot names, colons, backslashes or control characters.': (
+        'Usa una ruta de hasta 768 bytes, con hasta 32 nombres de 255 bytes. Sin nombres vacíos, . o .., dos puntos, barras inversas ni caracteres de control.',
+        '共有とフォルダーのパスは768バイト以内、名前は各255バイトで32個までです。空の名前、.や..、コロン、バックスラッシュ、制御文字は使えません。',
+        'Use um caminho de até 768 bytes, até 32 nomes de 255 bytes. Sem nomes vazios, . ou .., dois-pontos, barras invertidas ou caracteres de controle.',
+        'Usa un percorso di al massimo 768 byte, con al massimo 32 nomi di 255 byte. Niente nomi vuoti, . o .., due punti, barre inverse o caratteri di controllo.'),
+    'The encoded share address must fit in 2048 bytes and use valid text.': (
+        'La dirección codificada debe caber en 2048 bytes y usar texto válido.',
+        '変換後の共有アドレスは2048バイト以内の有効な文字列にしてください。',
+        'O endereço codificado deve caber em 2048 bytes e usar texto válido.',
+        'L’indirizzo codificato deve stare in 2048 byte e usare testo valido.'),
+    'shares.txt exceeds 64 KiB. Make room in the file on a computer.': (
+        'shares.txt supera 64 KiB. Reduce el archivo en un ordenador.',
+        'shares.txtが64 KiBを超えています。パソコンでファイルを小さくしてください。',
+        'shares.txt passa de 64 KiB. Reduza o arquivo em um computador.',
+        'shares.txt supera 64 KiB. Riduci il file su un computer.'),
+    'Could not save shares.txt. Check that the SD card has room and can be written.': (
+        'No se pudo guardar shares.txt. Comprueba que la tarjeta SD tenga espacio y permita escribir.',
+        'shares.txtを保存できませんでした。SDカードの空き容量と書き込みができるかを確認してください。',
+        'Não foi possível salvar shares.txt. Confira se o cartão SD tem espaço e permite gravação.',
+        'Impossibile salvare shares.txt. Controlla che la scheda SD abbia spazio e sia scrivibile.'),
+})
+KO.update({
+    'Network shares':
+        '네트워크 공유',
+    'Add share':
+        '공유 추가',
+    'Edit share':
+        '공유 편집',
+    'Edit':
+        '편집',
+    'Kind':
+        '종류',
+    'Server':
+        '서버',
+    'Share and folder':
+        '공유 및 폴더',
+    'User name':
+        '사용자 이름',
+    'Password':
+        '비밀번호',
+    'Guest':
+        '게스트',
+    'Save':
+        '저장',
+    'Symbols':
+        '기호',
+    'Test connection':
+        '연결 테스트',
+    'Remove share?':
+        '공유를 삭제할까요?',
+    'Connected. Found {1} games.':
+        '연결했습니다. 게임 {1}개를 찾았습니다.',
+    'Connected. Found 1 game.':
+        '연결했습니다. 게임 1개를 찾았습니다.',
+    'Checking the share and looking for games...':
+        '공유를 확인하고 게임을 찾는 중...',
+    'The connection test was stopped.':
+        '연결 테스트를 중지했습니다.',
+    'The network is busy. Try Test connection again in a moment.':
+        '네트워크가 사용 중입니다. 잠시 후 연결 테스트를 다시 시도하세요.',
+    'The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server.':
+        '서버가 사용자 이름이나 비밀번호를 거부했거나 공유 이름이 잘못되었습니다. 입력을 확인하거나 서버에서 게스트 접근을 켜세요.',
+    'The share name was not found. Check Share and folder on the server.':
+        '공유 이름을 찾지 못했습니다. 서버의 공유 및 폴더를 확인하세요.',
+    'The folder could not be read. Check its path and read access. See session.log for details.':
+        '폴더를 읽지 못했습니다. 경로와 읽기 권한을 확인하세요. 자세한 내용은 session.log를 확인하세요.',
+    "Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details.":
+        '서버에 연결하지 못했습니다. 주소, 서버 전원과 Wii의 네트워크 연결을 확인하세요. 자세한 내용은 session.log를 확인하세요.',
+    'SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export.':
+        'SMB: Windows, Samba 또는 NAS. NFS: NFSv4.0으로 내보낸 폴더.',
+    'Enter an IP address or server name, without a protocol, port or folder.':
+        '프로토콜, 포트, 폴더를 빼고 IP 주소나 서버 이름을 입력하세요.',
+    "For example, Games/wbfs. NFS uses the path from the server's NFSv4 root.":
+        '예: Games/wbfs. NFS는 서버의 NFSv4 루트부터의 경로를 사용합니다.',
+    'SMB only. Leave empty for guest access. At most 31 ASCII characters.':
+        'SMB 전용. 게스트 접근은 비워 두세요. ASCII 문자 최대 31자.',
+    'SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card.':
+        'SMB 전용. ASCII 문자 최대 31자. 비밀번호는 화면에서 가려지며 SD 카드에는 일반 텍스트로 저장됩니다.',
+    'Check these details without saving. The menu keeps responding while the share is checked.':
+        '저장하지 않고 입력을 확인합니다. 공유를 확인하는 동안에도 메뉴가 응답합니다.',
+    'Save to shares.txt and look for games again on Home. B goes back without saving.':
+        'shares.txt에 저장하고 홈에서 게임을 다시 찾습니다. B는 저장하지 않고 돌아갑니다.',
+    'Add an SMB or NFS share. You can keep up to 32 shares.':
+        'SMB 또는 NFS 공유를 추가합니다. 최대 32개까지 저장할 수 있습니다.',
+    'Some lines in shares.txt could not be used.':
+        'shares.txt의 일부 줄을 사용할 수 없습니다.',
+    'Those lines are kept unchanged. See session.log for details.':
+        '해당 줄은 그대로 유지됩니다. 자세한 내용은 session.log를 확인하세요.',
+    'Add, edit, remove or test the network shares that hold your games.':
+        '게임이 있는 네트워크 공유를 추가, 편집, 삭제하거나 테스트합니다.',
+    'Could not read shares.txt. Check the SD card and the 64 KiB file limit.':
+        'shares.txt를 읽지 못했습니다. SD 카드와 파일 크기 제한 64 KiB를 확인하세요.',
+    'The share changed. Open Network shares again.':
+        '공유가 변경되었습니다. 네트워크 공유를 다시 여세요.',
+    'At most 32 shares may be configured. Remove a share first.':
+        '공유는 최대 32개까지 설정할 수 있습니다. 먼저 하나를 삭제하세요.',
+    'Enter a valid server IP address or name (up to 253 bytes).':
+        '올바른 서버 IP 주소나 이름을 입력하세요(최대 253바이트).',
+    'User name and password must each use at most 31 ASCII characters, with no control characters.':
+        '사용자 이름과 비밀번호는 각각 제어 문자 없는 ASCII 문자 최대 31자여야 합니다.',
+    'Leave the password empty for guest access. NFS does not use a user name or password.':
+        '게스트 접근은 비밀번호를 비워 두세요. NFS는 사용자 이름이나 비밀번호를 사용하지 않습니다.',
+    'The share name must fit in 255 bytes and the folder must fit in 768 bytes.':
+        '공유 이름은 255바이트 이내, 폴더는 768바이트 이내이어야 합니다.',
+    'Use a share and folder path of at most 768 bytes, with at most 32 names of 255 bytes. No empty names, dot names, colons, backslashes or control characters.':
+        '공유 및 폴더 경로는 768바이트 이내, 이름은 각 255바이트로 최대 32개입니다. 빈 이름, . 또는 .., 콜론, 역슬래시, 제어 문자는 사용할 수 없습니다.',
+    'The encoded share address must fit in 2048 bytes and use valid text.':
+        '인코딩된 공유 주소는 2048바이트 이내의 올바른 텍스트여야 합니다.',
+    'shares.txt exceeds 64 KiB. Make room in the file on a computer.':
+        'shares.txt가 64 KiB를 초과합니다. 컴퓨터에서 파일 크기를 줄이세요.',
+    'Could not save shares.txt. Check that the SD card has room and can be written.':
+        'shares.txt를 저장하지 못했습니다. SD 카드의 여유 공간과 쓰기 가능 여부를 확인하세요.',
+})
+FR.update({
+    'Network shares':
+        'Dossiers réseau',
+    'Add share':
+        'Ajouter un partage',
+    'Edit share':
+        'Modifier le partage',
+    'Edit':
+        'Modifier',
+    'Kind':
+        'Type',
+    'Server':
+        'Serveur',
+    'Share and folder':
+        'Partage et dossier',
+    'User name':
+        'Nom d’utilisateur',
+    'Password':
+        'Mot de passe',
+    'Guest':
+        'Invité',
+    'Save':
+        'Enregistrer',
+    'Symbols':
+        'Symboles',
+    'Test connection':
+        'Tester la connexion',
+    'Remove share?':
+        'Supprimer le partage ?',
+    'Connected. Found {1} games.':
+        'Connecté. {1} jeux trouvés.',
+    'Connected. Found 1 game.':
+        'Connecté. 1 jeu trouvé.',
+    'Checking the share and looking for games...':
+        'Vérification du partage et recherche des jeux...',
+    'The connection test was stopped.':
+        'Le test de connexion a été arrêté.',
+    'The network is busy. Try Test connection again in a moment.':
+        'Le réseau est occupé. Réessayez le test de connexion dans un instant.',
+    'The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server.':
+        'Le serveur a refusé le nom d’utilisateur ou le mot de passe, ou le nom du partage est incorrect. Vérifiez-les ou activez l’accès invité sur le serveur.',
+    'The share name was not found. Check Share and folder on the server.':
+        'Le partage est introuvable. Vérifiez le partage et le dossier sur le serveur.',
+    'The folder could not be read. Check its path and read access. See session.log for details.':
+        'Impossible de lire le dossier. Vérifiez son chemin et les droits de lecture. Consultez session.log pour les détails.',
+    "Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details.":
+        'Impossible de se connecter au serveur. Vérifiez son adresse, qu’il est allumé et la connexion réseau de la Wii. Consultez session.log pour les détails.',
+    'SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export.':
+        'SMB : Windows, Samba ou NAS. NFS : un dossier exporté en NFSv4.0.',
+    'Enter an IP address or server name, without a protocol, port or folder.':
+        'Saisissez une adresse IP ou un nom de serveur, sans protocole, port ni dossier.',
+    "For example, Games/wbfs. NFS uses the path from the server's NFSv4 root.":
+        'Par exemple, Games/wbfs. NFS utilise le chemin depuis la racine NFSv4 du serveur.',
+    'SMB only. Leave empty for guest access. At most 31 ASCII characters.':
+        'SMB uniquement. Laissez vide pour l’accès invité. 31 caractères ASCII au maximum.',
+    'SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card.':
+        'SMB uniquement. 31 caractères ASCII au maximum. Le mot de passe reste masqué à l’écran et est enregistré en clair sur la carte SD.',
+    'Check these details without saving. The menu keeps responding while the share is checked.':
+        'Vérifie ces informations sans enregistrer. Le menu reste réactif pendant le test.',
+    'Save to shares.txt and look for games again on Home. B goes back without saving.':
+        'Enregistre dans shares.txt et relance la recherche des jeux dans l’accueil. B revient sans enregistrer.',
+    'Add an SMB or NFS share. You can keep up to 32 shares.':
+        'Ajoutez un partage SMB ou NFS. Vous pouvez en conserver jusqu’à 32.',
+    'Some lines in shares.txt could not be used.':
+        'Certaines lignes de shares.txt sont inutilisables.',
+    'Those lines are kept unchanged. See session.log for details.':
+        'Ces lignes restent inchangées. Consultez session.log pour les détails.',
+    'Add, edit, remove or test the network shares that hold your games.':
+        'Ajoutez, modifiez, supprimez ou testez les partages réseau qui contiennent vos jeux.',
+    'Could not read shares.txt. Check the SD card and the 64 KiB file limit.':
+        'Impossible de lire shares.txt. Vérifiez la carte SD et la limite de 64 KiB du fichier.',
+    'The share changed. Open Network shares again.':
+        'Le partage a changé. Rouvrez Dossiers réseau.',
+    'At most 32 shares may be configured. Remove a share first.':
+        'Vous pouvez configurer jusqu’à 32 partages. Supprimez-en un d’abord.',
+    'Enter a valid server IP address or name (up to 253 bytes).':
+        'Saisissez une adresse IP ou un nom de serveur valide (253 octets au maximum).',
+    'User name and password must each use at most 31 ASCII characters, with no control characters.':
+        'Le nom d’utilisateur et le mot de passe acceptent chacun 31 caractères ASCII au maximum, sans caractères de contrôle.',
+    'Leave the password empty for guest access. NFS does not use a user name or password.':
+        'Laissez le mot de passe vide pour l’accès invité. NFS n’utilise ni nom d’utilisateur ni mot de passe.',
+    'The share name must fit in 255 bytes and the folder must fit in 768 bytes.':
+        'Le nom du partage doit tenir dans 255 octets et le dossier dans 768 octets.',
+    'Use a share and folder path of at most 768 bytes, with at most 32 names of 255 bytes. No empty names, dot names, colons, backslashes or control characters.':
+        'Utilisez un chemin de 768 octets au maximum, avec au plus 32 noms de 255 octets. Aucun nom vide, . ou .., deux-points, barre oblique inverse ni caractère de contrôle.',
+    'The encoded share address must fit in 2048 bytes and use valid text.':
+        'L’adresse encodée du partage doit tenir dans 2048 octets et utiliser du texte valide.',
+    'shares.txt exceeds 64 KiB. Make room in the file on a computer.':
+        'shares.txt dépasse 64 KiB. Réduisez le fichier sur un ordinateur.',
+    'Could not save shares.txt. Check that the SD card has room and can be written.':
+        'Impossible d’enregistrer shares.txt. Vérifiez que la carte SD a de la place et permet l’écriture.',
+})
+
+T['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = (
+    'El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir firma ni cifrado.',
+    'サーバーがSMBを拒否したか、非対応の設定を要求しています。署名や暗号化を必須にせず、SMB 3.0を許可する必要があります。',
+    'O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir assinatura ou criptografia.',
+    'Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza firma o cifratura obbligatorie.',
+)
+KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다.'
+FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans signature ni chiffrement obligatoires.'
 
 if __name__ == "__main__":
     main()

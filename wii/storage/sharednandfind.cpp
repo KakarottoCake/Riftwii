@@ -4,9 +4,12 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "loadersettings.hpp"
 #include "log.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/sharednand.hpp"
 
 namespace riftwii::wii {
@@ -21,7 +24,6 @@ const char* const kSettingsFolders[] = {"sd:/apps/usbloader_gx/", "usb:/apps/usb
 constexpr std::size_t kLineBytes = 20 * 1024;
 // A settings file bigger than this is not read past it.
 constexpr long kMaxFileBytes = 4L * 1024 * 1024;
-char g_line[kLineBytes];
 
 // Calls `take` with each whole line of `path` (its end kept), until `take`
 // returns true. False when the file does not open.
@@ -29,15 +31,24 @@ template <typename Take>
 bool each_line(const std::string& path, Take take) {
     FILE* file = std::fopen(path.c_str(), "rb");
     if (file == nullptr) return false;
-    char* const line = g_line;
+    // This import is occasional. Keeping its 20 KiB buffer permanently in
+    // the DOL leaves too little room below the pinned stacks in test builds.
+    // Allocate only after opening a file, and release it before returning.
+    std::unique_ptr<char[]> line;
+    if (can_allocate(kLineBytes)) line.reset(new (std::nothrow) char[kLineBytes]);
+    if (!line) {
+        logf("Shared saves: the other loader's settings could not be read because there is not enough memory.\n");
+        std::fclose(file);
+        return false;
+    }
     bool at_line_start = true;
     long read = 0;
-    while (read < kMaxFileBytes && std::fgets(line, static_cast<int>(kLineBytes), file) != nullptr) {
-        const std::size_t length = std::strlen(line);
+    while (read < kMaxFileBytes && std::fgets(line.get(), static_cast<int>(kLineBytes), file) != nullptr) {
+        const std::size_t length = std::strlen(line.get());
         read += static_cast<long>(length);
         const bool whole_line_start = at_line_start;
         at_line_start = length > 0 && line[length - 1] == '\n';
-        if (whole_line_start && take(std::string(line, length))) break;
+        if (whole_line_start && take(std::string(line.get(), length))) break;
     }
     std::fclose(file);
     return true;

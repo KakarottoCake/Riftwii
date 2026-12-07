@@ -687,6 +687,13 @@ goes from the options back to the list and from the list out to Home. With
 the pointer, pointing at a section shows it and A on it moves into its
 options.
 
+**Settings > Drives > Network shares** lets you add, edit, remove and test
+SMB or NFS shares. Enter the server and share/folder there; SMB also has
+user name and masked password fields (leave both empty for guest access).
+Test connection checks the folder without saving. Save and Remove refresh
+the network games when you return to Home. See [Network shares](NETSHARES.md)
+for server setup, limits and the alternative `shares.txt` file.
+
 Each row shows what it is set to now, with a line under it that says
 what it does in plain words; the note under the list explains the row you
 are on in more detail. A small tag at the end of that line says when a

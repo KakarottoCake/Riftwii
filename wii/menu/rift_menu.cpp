@@ -6560,6 +6560,260 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 	return started;  // the caller, like this page's actions, has the GUI halted
 }
 
+// Settings > Drives > Network shares. Source line numbers keep duplicate
+// addresses distinct and let edits leave every unrelated byte alone.
+static void ShareSettingsError(const std::string& error)
+{
+	// The parser and writer return fixed explanations, never input text.
+	const std::string message = error.find("not enough memory") != std::string::npos
+		? tr("There is not enough free memory.") : tr(error.c_str());
+	ShowPopup(tr("Network shares"), message, tr("OK"));
+}
+
+static bool AskShareField(std::string& text, const std::string& title, std::size_t limit, bool masked = false)
+{
+	GuiSearchKeys keys(GuiSearchKeys::Network{masked}, text, title, limit);
+	mainWindow->SetState(STATE::DISABLED);
+	mainWindow->Append(&keys);
+	ResumeGui();
+	while (keys.Result() == 0) {
+		usleep(20000);
+		RestartIfOutOfMemory();
+	}
+	HaltGui();
+	mainWindow->Remove(&keys);
+	mainWindow->SetState(STATE::DEFAULT);
+	if (keys.Result() < 0) return false;
+	text = keys.Text();
+	return true;
+}
+
+static bool SaveShareChange(const std::string& original, std::size_t line,
+	const riftwii::netshare::Address* address)
+{
+	std::string current, changed, error;
+	if (!riftwii::wii::LoadNetShareSettings(current, error)) {
+		ShareSettingsError(tr("Could not read shares.txt. Check the SD card and the 64 KiB file limit."));
+		return false;
+	}
+	if (current != original) {
+		ShareSettingsError(tr("The share changed. Open Network shares again."));
+		return false;
+	}
+	if (!riftwii::netshare::change_config(current, line, address, changed, error) ||
+		!riftwii::wii::SaveNetShareSettings(changed, error)) {
+		ShareSettingsError(error);
+		return false;
+	}
+	// Home takes any old pending result first, then starts this fresh scan.
+	g_networkScanDue = true;
+	return true;
+}
+
+static void TestShareConnection(const riftwii::netshare::Address& address)
+{
+	using namespace riftwii::wii;
+	NetStopMenuRetry();
+	if (!StartNetShareTest(address)) {
+		ShareSettingsError(tr("The network is busy. Try Test connection again in a moment."));
+		return;
+	}
+	bool stopped = false;
+	{
+		BusyScope busy;
+		PopupBox box(tr("Test connection"), tr("Checking the share and looking for games..."), "", tr("Stop"));
+		while (NetBackgroundBusy()) {
+			ResumeGui();
+			usleep(20000);
+			HaltGui();
+			if (box.Pressed() && !stopped) {
+				stopped = true;
+				NetCancelBackground();
+			}
+		}
+	}
+	const ShareTestResult result = NetShareTestResult();
+	std::string message;
+	if (stopped) {
+		message = tr("The connection test was stopped.");
+	} else {
+		switch (result.failure) {
+			case ShareTestFailure::None:
+				message = result.games == 1 ? tr("Connected. Found 1 game.")
+					: tr("Connected. Found {1} games.", {std::to_string(result.games)});
+				break;
+			case ShareTestFailure::Login:
+				message = tr("The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server.");
+				break;
+			case ShareTestFailure::Share:
+				message = tr("The share name was not found. Check Share and folder on the server.");
+				break;
+			case ShareTestFailure::Other:
+				message = tr("The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.");
+				break;
+			case ShareTestFailure::Folder:
+				message = tr("The folder could not be read. Check its path and read access. See session.log for details.");
+				break;
+			default:
+				message = tr("Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details.");
+				break;
+		}
+	}
+	ShowPopup(tr("Test connection"), message, tr("OK"));
+}
+
+static bool EditNetworkShare(const std::string& original, std::size_t line, riftwii::netshare::Address address)
+{
+	using namespace riftwii::netshare;
+	std::string path = address.protocol == Protocol::Smb2
+		? address.share + (address.folder.empty() ? "" : "/" + address.folder) : address.folder;
+	const char* const labels[] = {"Kind", "Server", "Share and folder", "User name", "Password", "Test connection", "Save"};
+	const char* const notes[] = {
+		"SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export.",
+		"Enter an IP address or server name, without a protocol, port or folder.",
+		"For example, Games/wbfs. NFS uses the path from the server's NFSv4 root.",
+		"SMB only. Leave empty for guest access. At most 31 ASCII characters.",
+		"SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card.",
+		"Check these details without saving. The menu keeps responding while the share is checked.",
+		"Save to shares.txt and look for games again on Home. B goes back without saving.",
+	};
+	std::vector<FlowRow> rows(7);
+	std::vector<std::string> help;
+	for (int index = 0; index < 7; ++index) {
+		rows[index].label = tr(labels[index]);
+		rows[index].opens = true;
+		help.push_back(tr(notes[index]));
+	}
+	const auto build = [&] {
+		for (FlowRow& row : rows) row.kind = FlowRow::Kind::Action;
+		rows[0].value = address.protocol == Protocol::Smb2 ? "SMB" : "NFS";
+		rows[1].value = FlatCapped(address.host, 28);
+		rows[2].value = FlatCapped(path, 28);
+		rows[3].value = address.user.empty() ? tr("Guest") : FlatCapped(address.user, 28);
+		// Always eight stars: the row must not tell an onlooker the length.
+		rows[4].value = address.password.empty() ? tr("None") : std::string(8, '*');
+		rows[5].value = tr("Open");
+		if (address.protocol == Protocol::Nfs4) {
+			// NFS sends no login: the rows stay, dimmed and empty, so the
+			// rows below keep their places.
+			rows[3].kind = FlowRow::Kind::Info;
+			rows[4].kind = FlowRow::Kind::Info;
+			rows[3].value.clear();
+			rows[4].value.clear();
+		}
+	};
+	bool saved = false;
+	build();
+	EmulatorRowsPage(line == 0 ? tr("Add share") : tr("Edit share"), rows, help, [&](int clicked, int) {
+		if (clicked == 0) {
+			address.protocol = address.protocol == Protocol::Smb2 ? Protocol::Nfs4 : Protocol::Smb2;
+			if (address.protocol == Protocol::Nfs4) {
+				address.user.clear();
+				address.password.clear();
+			}
+		} else if (clicked == 1) {
+			AskShareField(address.host, tr("Server"), 254);
+		} else if (clicked == 2) {
+			AskShareField(path, tr("Share and folder"), kMaxPath + 1);
+		} else if (clicked == 3 && address.protocol == Protocol::Smb2) {
+			AskShareField(address.user, tr("User name"), 32);
+		} else if (clicked == 4 && address.protocol == Protocol::Smb2) {
+			AskShareField(address.password, tr("Password"), 32, true);
+		} else if (clicked >= 5) {
+			address.share.clear();
+			address.folder = path;
+			if (address.protocol == Protocol::Smb2) {
+				const auto slash = path.find('/');
+				address.share = path.substr(0, slash);
+				address.folder = slash == std::string::npos ? "" : path.substr(slash + 1);
+			}
+			std::string encoded, error;
+			if (!encode_address(address, encoded, error)) {
+				ShareSettingsError(error);
+			} else if (clicked == 5) {
+				TestShareConnection(address);
+			} else {
+				saved = SaveShareChange(original, line, &address);
+				if (saved) return true;
+			}
+		}
+		build();
+		return false;
+	});
+	return saved;
+}
+
+static void MenuNetworkShares()
+{
+	using namespace riftwii::netshare;
+	std::string original, error;
+	std::vector<Address> addresses;
+	std::vector<ConfigError> errors;
+	std::vector<std::size_t> lines;
+	std::vector<FlowRow> rows;
+	std::vector<std::string> help;
+	const auto build = [&] {
+		if (!riftwii::wii::LoadNetShareSettings(original, error) ||
+			!parse_config(original, addresses, errors, error, &lines)) {
+			ShareSettingsError(tr("Could not read shares.txt. Check the SD card and the 64 KiB file limit."));
+			return false;
+		}
+		if (!riftwii::try_reserve(rows, addresses.size() + 2) ||
+			!riftwii::try_reserve(help, addresses.size() + 2)) {
+			ShareSettingsError(tr("There is not enough free memory."));
+			return false;
+		}
+		rows.clear();
+		help.clear();
+		FlowRow add;
+		add.kind = FlowRow::Kind::Action;
+		add.label = tr("Add share");
+		add.opens = true;
+		rows.push_back(add);
+		help.push_back(tr("Add an SMB or NFS share. You can keep up to 32 shares."));
+		for (const Address& address : addresses) {
+			FlowRow row;
+			row.kind = FlowRow::Kind::Action;
+			row.label = FlatCapped(address.label(), 46);
+			row.opens = true;
+			rows.push_back(std::move(row));
+			help.push_back(address.label());
+		}
+		if (!errors.empty()) {
+			FlowRow row;
+			row.kind = FlowRow::Kind::Info;
+			row.label = tr("Some lines in shares.txt could not be used.");
+			rows.push_back(std::move(row));
+			help.push_back(tr("Those lines are kept unchanged. See session.log for details."));
+		}
+		return true;
+	};
+	if (!build()) return;
+	EmulatorRowsPage(tr("Network shares"), rows, help, [&](int clicked, int) {
+		if (clicked == 0) {
+			if (addresses.size() == kMaxShares) {
+				ShareSettingsError(tr("At most 32 shares may be configured. Remove a share first."));
+			} else {
+				EditNetworkShare(original, 0, Address{});
+			}
+		} else if (static_cast<std::size_t>(clicked) <= addresses.size()) {
+			const std::size_t index = static_cast<std::size_t>(clicked - 1);
+			const Address address = addresses[index];
+			std::vector<FlowRow> actions(2);
+			actions[0].kind = actions[1].kind = FlowRow::Kind::Action;
+			actions[0].label = tr("Edit");
+			actions[1].label = tr("Remove");
+			std::vector<std::string> notes(2, address.label());
+			EmulatorRowsPage(tr("Network share"), actions, notes, [&](int action, int) {
+				if (action == 0) return EditNetworkShare(original, lines[index], address);
+				if (ShowPopup(tr("Remove share?"), address.label(), tr("Remove"), tr("Cancel")) != 0) return false;
+				return SaveShareChange(original, lines[index], nullptr);
+			});
+		}
+		return !build();
+	});
+}
+
 static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
 	std::uint64_t title, const std::string& label)
 {
@@ -8292,6 +8546,7 @@ static int MenuSource(FrontendState& state)
 		if (!g_scanning && !g_sdGone && !g_sdRemovalPending && g_networkScanDue &&
 		    !g_networkScanStarted && !riftwii::wii::NetBackgroundBusy()) {
 			FILE* shares = fopen("sd:/riftwii/shares.txt", "rb");
+			if (!shares) shares = fopen("sd:/riftwii/shares.txt.bak", "rb");
 			if (shares) {
 				fclose(shares);
 				g_networkScanStarted = riftwii::wii::StartNetShareScan();
@@ -20954,7 +21209,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		return folder;
 	};
 	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
-		kMissingCovers, kAll3dCovers, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
+		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
@@ -21026,6 +21281,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kSdGames: return tr("Whether games are looked for on the SD card.");
 			case kGameFolders: return tr("More folders to look for games in.");
 			case kPackFolder: return tr("Where to look for Riivolution XML files first.");
+			case kNetworkShares: return tr("Network shares");
 			case kRescan: return tr("Reads your drives again.");
 			case kPartitionFailures: return tr("Some USB partitions could not be read.");
 			case kNet: return tr("Finds mod packs shared from a PC.");
@@ -21102,7 +21358,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kOnline: case kNetTest: return "internet network wifi download";
 			case kUpdate: return "update version";
 			case kReport: return "bug problem help";
-			case kSdGames: case kGameFolders: case kPackFolder: case kRescan: return "drive scan usb sd folder";
+			case kSdGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: return "drive scan usb sd folder";
 			case kDiscCopy: return "rip dump disc copy";
 			case kClockFormat: case kNoClock: return "time clock";
 			case kFont: return "text letters";
@@ -21545,6 +21801,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		packFolder.on = !settings.pack_folder.empty();
 		rows.push_back(packFolder);
 		actions.push_back(kPackFolder);
+		command(tr("Network shares"), tr("Open"), kNetworkShares);
 		command("Look for games again", "Rescan", kRescan);
 		FlowRow net;
 		net.kind = FlowRow::Kind::Toggle;
@@ -21661,7 +21918,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					return SettingsSection::Look;
 				case kOnline: case kEmulatorCovers: case kSteamGridCovers: case kSteamGridKey: case kSteamGridClear: case kNetTest: case kNames: case kRiiTag: case kAppStore: case kMissingCovers: case kAll3dCovers: case kServer: case kUpdate:
 					return SettingsSection::Online;
-				case kSdGames: case kGameFolders: case kPackFolder: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
+				case kSdGames: case kGameFolders: case kPackFolder: case kNetworkShares: case kRescan: case kPartitionFailures: case kNet: case kResync: case kDiscCopy:
 					return SettingsSection::Finding;
 				case kHeading:
 				case kExit:  // the hub's Leave RiftWii tile
@@ -21975,6 +22232,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kSdGames: return tr("Skip SD games but keep using mods, themes and saves from the card.");
 			case kGameFolders: return tr("Add more folders where RiftWii looks for games.");
 			case kPackFolder: return tr("Add a folder where RiftWii looks for mod packs.");
+			case kNetworkShares: return tr("Add, edit, remove or test the network shares that hold your games.");
 			case kRescan: return tr("Look for games again and retry missing covers.");
 			case kPartitionFailures: return tr("See which parts of the USB drive RiftWii couldn't read and how to fix them.");
 			case kUpdate: return tr("Checks for a newer version of RiftWii.");
@@ -23108,6 +23366,14 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					rebuild();
 					break;
 				}
+				case kNetworkShares:
+					WaitForDriveScan(noteTxt);
+					transition::Hold(transition::Kind::SlideForward);
+					mainWindow->Remove(&w);
+					MenuNetworkShares();
+					transition::Hold(transition::Kind::SlideBack);
+					mainWindow->Append(&w);
+					break;
 				case kRescan:
 					WaitForDriveScan(noteTxt);
 					// Halted GUI: no tile can retain an icon that this frees.

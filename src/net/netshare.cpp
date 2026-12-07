@@ -331,11 +331,66 @@ bool parse_address(const std::string& text, Address& out, std::string& error) {
     return true;
 }
 
+bool encode_address(const Address& address, std::string& out, std::string& error) {
+    out.clear();
+    if (!valid_host(address.host)) {
+        error = "Enter a valid server IP address or name (up to 253 bytes).";
+        return false;
+    }
+    if (address.user.size() > 31 || address.password.size() > 31 ||
+        !ascii_credentials(address.user) || !ascii_credentials(address.password)) {
+        error = "User name and password must each use at most 31 ASCII characters, with no control characters.";
+        return false;
+    }
+    if ((address.protocol == Protocol::Nfs4 && (!address.user.empty() || !address.password.empty())) ||
+        (address.user.empty() && !address.password.empty())) {
+        error = "Leave the password empty for guest access. NFS does not use a user name or password.";
+        return false;
+    }
+    if (address.share.size() > 255 || address.folder.size() > kMaxPath) {
+        error = "The share name must fit in 255 bytes and the folder must fit in 768 bytes.";
+        return false;
+    }
+    if (!can_allocate(4 * kMaxAddress)) {
+        error = "There is not enough free memory.";
+        return false;
+    }
+    const bool smb = address.protocol == Protocol::Smb2;
+    if ((!smb && address.protocol != Protocol::Nfs4) || (!smb && !address.share.empty())) {
+        error = "The encoded share address must fit in 2048 bytes and use valid text.";
+        return false;
+    }
+    const std::string path = smb ? address.share + (address.folder.empty() ? "" : "/" + address.folder)
+                                 : address.folder;
+    // The SMB share is the first component of the same bounded path.
+    if ((smb && !valid_name(address.share)) || path.empty() ||
+        path.size() > kMaxPath || !valid_path(path)) {
+        error = "Use a share and folder path of at most 768 bytes, with at most 32 names of 255 bytes. No empty names, dot names, colons, backslashes or control characters.";
+        return false;
+    }
+    std::string encoded = smb ? "smb://" : "nfs://";
+    if (!address.user.empty()) encoded += escape(address.user) + ":" + escape(address.password) + "@";
+    encoded += address.host + "/";
+    for (char c : path) {
+        encoded += c == '/' ? "/" : escape(std::string(1, c));
+    }
+    Address checked;
+    if (!parse_address(encoded, checked, error)) {
+        error = "The encoded share address must fit in 2048 bytes and use valid text.";
+        return false;
+    }
+    out = std::move(encoded);
+    error.clear();
+    return true;
+}
+
 bool parse_config(const std::string& text, std::vector<Address>& out,
-                  std::vector<ConfigError>& errors, std::string& error) {
+                  std::vector<ConfigError>& errors, std::string& error,
+                  std::vector<std::size_t>* lines) {
     out.clear();
     errors.clear();
     error.clear();
+    if (lines) lines->clear();
     if (text.size() > kMaxConfigBytes) {
         error = "shares.txt exceeds 64 KiB";
         return false;
@@ -360,6 +415,9 @@ bool parse_config(const std::string& text, std::vector<Address>& out,
                 } else if (!try_push_back(out, std::move(address))) {
                     error = "not enough memory for the share list";
                     return false;
+                } else if (lines && !try_push_back(*lines, number)) {
+                    error = "not enough memory for the share lines";
+                    return false;
                 }
             }
             if (!reason.empty() && !try_push_back(errors, ConfigError{number, reason})) {
@@ -370,6 +428,54 @@ bool parse_config(const std::string& text, std::vector<Address>& out,
         if (newline == std::string::npos) break;
         start = newline + 1;
     }
+    return true;
+}
+
+bool change_config(const std::string& text, std::size_t line, const Address* replacement,
+                   std::string& out, std::string& error) {
+    out.clear();
+    std::vector<Address> addresses;
+    std::vector<ConfigError> errors;
+    std::vector<std::size_t> lines;
+    if (!parse_config(text, addresses, errors, error, &lines)) return false;
+    if (line != 0 && std::find(lines.begin(), lines.end(), line) == lines.end()) {
+        error = "The share changed. Open Network shares again.";
+        return false;
+    }
+    if (line == 0 && (!replacement || addresses.size() >= kMaxShares)) {
+        error = "At most 32 shares may be configured. Remove a share first.";
+        return false;
+    }
+    std::string encoded;
+    if (replacement && !encode_address(*replacement, encoded, error)) return false;
+    if (!can_allocate(kMaxConfigBytes + kMaxAddress + 3)) {
+        error = "There is not enough free memory.";
+        return false;
+    }
+    std::string changed = text;
+    if (line == 0) {
+        const std::string ending = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+        if (!changed.empty() && changed.back() != '\n') changed += ending;
+        changed += encoded + ending;
+    } else {
+        std::size_t start = 0;
+        for (std::size_t number = 1; number < line; ++number) start = text.find('\n', start) + 1;
+        const auto newline = text.find('\n', start);
+        const auto end = newline == std::string::npos ? text.size() : newline;
+        if (replacement) {
+            const auto first = text.find_first_not_of(" \t\r", start);
+            const auto last = text.find_last_not_of(" \t\r", end - 1);
+            changed.replace(first, last - first + 1, encoded);
+        } else {
+            changed.erase(start, end - start + (newline == std::string::npos ? 0 : 1));
+        }
+    }
+    if (changed.size() > kMaxConfigBytes) {
+        error = "shares.txt exceeds 64 KiB. Make room in the file on a computer.";
+        return false;
+    }
+    out = std::move(changed);
+    error.clear();
     return true;
 }
 
