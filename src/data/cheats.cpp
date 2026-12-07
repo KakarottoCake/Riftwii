@@ -1035,6 +1035,35 @@ std::size_t walk_codes(const ListView& gct, Visit visit) {
     return walk_codes_with(gct, call, &visit);
 }
 
+// A set of bases by their top seven bits (all a write uses), kept in the
+// order they were added: the landing search takes the first base that
+// lands, so the order decides the address it names. At most 128 of them,
+// held in place: no allocation, so a full heap can't end the scan here.
+class TopSet {
+public:
+    bool add(std::uint32_t top) {
+        const unsigned index = top >> 25;
+        const std::uint32_t mask = 1u << (index & 31u);
+        if ((present_[index >> 5] & mask) != 0) return false;
+        present_[index >> 5] |= mask;
+        order_[count_++] = top;
+        return true;
+    }
+    void clear() {
+        for (std::uint32_t& word : present_) word = 0;
+        count_ = 0;
+    }
+    std::size_t size() const { return count_; }
+    const std::uint32_t* data() const { return order_; }
+    const std::uint32_t* begin() const { return order_; }
+    const std::uint32_t* end() const { return order_ + count_; }
+
+private:
+    std::uint32_t order_[128] = {};
+    std::uint32_t present_[4] = {};
+    std::size_t count_ = 0;
+};
+
 // Where, within one run, the handler may run lines again or out of the
 // list's order (codehandleronly.s, _repeat_goto), and what the base may
 // be there. Only a list with a code that goes back has such a stretch: a
@@ -1050,7 +1079,7 @@ std::size_t walk_codes(const ListView& gct, Visit visit) {
 // walk can't size aren't looked at, as in the walk itself.
 struct Revisits {
     std::size_t from = 0;             // its first byte; the list's end when there is none
-    std::vector<std::uint32_t> tops;  // the top bits of every base set in it
+    TopSet tops;                      // the top bits of every base set in it
     bool unknown = false;             // a base in it that the list can't tell
     bool out_of_memory = false;       // no room for the walk's landings: nothing was looked at
 };
@@ -1093,8 +1122,7 @@ Revisits find_revisits(const ListView& gct) {
         const BaseChange change = base_change(type, first, value, to);
         if (change == BaseChange::Unknown) found.unknown = true;
         const std::uint32_t top = to & 0xFE000000u;
-        if (change == BaseChange::Set && std::find(found.tops.begin(), found.tops.end(), top) == found.tops.end())
-            found.tops.push_back(top);
+        if (change == BaseChange::Set) found.tops.add(top);
     });
     if (second_walk == kWalkOutOfMemory) found.out_of_memory = true;
     return found;
@@ -1204,11 +1232,10 @@ std::vector<KeptOutCode> codes_writing_into(const ListView& gct, std::uint32_t k
     // handler surely makes replaces them all; one it may not make adds to
     // them: a 42 or 46 runs only while the conditions hold, and past a
     // jump any line may have been jumped over.
-    std::vector<std::uint32_t> tops{0x80000000u};
+    TopSet tops;
+    tops.add(0x80000000u);
     bool tops_unknown = false;
-    const auto add_top = [&](std::uint32_t top) {
-        if (std::find(tops.begin(), tops.end(), top) == tops.end()) tops.push_back(top);
-    };
+    const auto add_top = [&](std::uint32_t top) { tops.add(top); };
     const auto change_base = [&](BaseChange change, std::uint32_t to, bool maybe_skipped) {
         if (change == BaseChange::None) return;
         if (!maybe_skipped) {

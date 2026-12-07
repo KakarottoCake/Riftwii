@@ -368,8 +368,9 @@ void rtslot_game_format_shown(struct rtslot_wpad* s, uint32_t slot, uint32_t gam
 void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask, int32_t result);
 
 /* A KPAD status showed `slot` reporting in `format`: noted as the slot's,
- * but not a bare one within `interval` of a Classic Controller's being
- * taken (KPAD may still hold a sample from before the switch). */
+ * but not, within `interval` of a Classic Controller's being taken, a bare
+ * one or another Classic Controller's (KPAD may still hold a sample from
+ * before the switch). */
 void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, uint32_t interval, uint32_t now);
 
 /* The Classic Controller on `slot` was taken off its Wii Remote: a format

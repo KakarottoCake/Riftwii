@@ -422,8 +422,16 @@ void rtslot_own_format_result(struct rtslot_wpad* s, uint32_t slot, uint32_t ask
 }
 
 void rtslot_format_seen(struct rtslot_wpad* s, uint32_t slot, uint32_t format, uint32_t interval, uint32_t now) {
+    uint32_t was;
     if (slot >= RTSLOT_SLOTS) return;
-    if (format < RTSLOT_FORMAT_CLASSIC && s->format[slot] >= RTSLOT_FORMAT_CLASSIC && s->asked[slot] != 0 &&
+    was = s->format[slot];
+    /* Just after a Classic Controller's format was taken, a status from
+     * before the switch may still show the old one: a bare format, or the
+     * game's own Classic Controller's other format (7 where it just took
+     * 8), which would make the slot look like RiftWii's (CodeRabbit on
+     * #680). */
+    if (format != was && was >= RTSLOT_FORMAT_CLASSIC &&
+        (format < RTSLOT_FORMAT_CLASSIC || was <= RTSLOT_FORMAT_KNOWN_LAST) && s->asked[slot] != 0 &&
         rtslot_elapsed(now, s->asked[slot]) < interval)
         return;
     s->format[slot] = (uint8_t)format;

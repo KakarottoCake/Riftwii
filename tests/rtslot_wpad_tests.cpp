@@ -346,6 +346,23 @@ void TestBareSampleAfterSwitch() {
     EXPECT_EQ(s.format[1], 7u);
 }
 
+// The game's own Classic Controller switched from 7 to 8: a status from
+// before the switch showing 7 within the interval doesn't make the slot
+// RiftWii's, which would read it as a bare Wii Remote (CodeRabbit on
+// #680); after the interval, a 7 shown is the slot's.
+void TestStaleClassicSampleAfterSwitch() {
+    rtslot_wpad s = fresh();
+    game_call(s, 2, 7, 0, 0, 1000);
+    game_call(s, 2, 8, 0, 0, 2000);
+    rtslot_format_seen(&s, 2, 7, kInterval, 2050);
+    EXPECT_EQ(s.format[2], 8u);
+    EXPECT_TRUE(!ours(s, 2));
+    rtslot_format_seen(&s, 2, 8, kInterval, 2060);
+    EXPECT_EQ(s.format[2], 8u);
+    rtslot_format_seen(&s, 2, 7, kInterval, 2000 + kInterval);
+    EXPECT_EQ(s.format[2], 7u);
+}
+
 // A Classic Controller that plays for RiftWii has its own format asked for,
 // the game's own with the Classic Controller's data (a Nunchuk's 4 as 7),
 // until WPAD takes it. One the game asked for itself stays the game's, and
@@ -571,13 +588,15 @@ void TestMaybeOurs() {
 // Each format's report size as WPADRead copies it, which caps a Classic
 // Controller channel's read at the format taken as the read started
 // (pad_classic_keeps_read; CodeRabbit on #680); none for a later device's.
+// The sizes are written out, not taken from rtslot.h, so a wrong constant
+// there fails here.
 void TestReportBytes() {
-    EXPECT_EQ(rtslot_report_bytes(0), (std::uint32_t)RTSLOT_REPORT_CORE);
-    EXPECT_EQ(rtslot_report_bytes(2), (std::uint32_t)RTSLOT_REPORT_CORE);
-    EXPECT_EQ(rtslot_report_bytes(3), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
-    EXPECT_EQ(rtslot_report_bytes(5), (std::uint32_t)RTSLOT_REPORT_NUNCHUK);
-    EXPECT_EQ(rtslot_report_bytes(6), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
-    EXPECT_EQ(rtslot_report_bytes(8), (std::uint32_t)RTSLOT_REPORT_CLASSIC);
+    EXPECT_EQ(rtslot_report_bytes(0), 42u);
+    EXPECT_EQ(rtslot_report_bytes(2), 42u);
+    EXPECT_EQ(rtslot_report_bytes(3), 50u);
+    EXPECT_EQ(rtslot_report_bytes(5), 50u);
+    EXPECT_EQ(rtslot_report_bytes(6), 54u);
+    EXPECT_EQ(rtslot_report_bytes(8), 54u);
     EXPECT_EQ(rtslot_report_bytes(9), 0u);
     EXPECT_EQ(rtslot_report_bytes(RTSLOT_FORMAT_UNKNOWN), 0u);
 }
@@ -620,6 +639,7 @@ int main() {
     TestGameRead();
     TestPlayingNotTwice();
     TestBareSampleAfterSwitch();
+    TestStaleClassicSampleAfterSwitch();
     TestReconcileAsksClassic();
     TestRefusedAskedAgain();
     TestOneCallAtATime();
