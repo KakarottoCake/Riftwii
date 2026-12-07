@@ -1568,7 +1568,10 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 static bool HomeRowHasMods(const HomeRow& row)
 {
 	if (row.entry.kind == HomeEntry::Kind::App) return false;
-	return !row.entry.profile.empty() || g_packs.has_packs(row.id) || riftwii::wii::IsCustomGame(row.id);
+	// A network game starts without packs (SelectNetShareGame), so a pack
+	// for its ID doesn't make its tile a modded one; a custom image still is.
+	const bool packs = row.entry.kind != HomeEntry::Kind::Network && g_packs.has_packs(row.id);
+	return !row.entry.profile.empty() || packs || riftwii::wii::IsCustomGame(row.id);
 }
 
 // A Wii game on a drive or one installed on the Wii (WiiWare, Virtual
@@ -9214,7 +9217,13 @@ static int MenuSource(FrontendState& state)
 			g_lastGameStartPending = false;
 			logf("Home: start-up input skipped starting the last game.\n");
 		}
-		if (g_lastGameStartPending && !g_scanning && !g_sdGone && menu == MENU_NONE) {
+		// A network game as the last one waits for the share scan too (it
+		// starts after the drives' and its games join afterwards); any other
+		// game doesn't wait on the network.
+		const bool lastIsNetwork = g_lastGameStartPending && riftwii::wii::LastGameKey().rfind("net-", 0) == 0;
+		const bool shareScanPending = g_networkScanDue || g_networkScanStarted || g_networkScanAbsent;
+		if (g_lastGameStartPending && !g_scanning && !g_sdGone && menu == MENU_NONE &&
+			!(lastIsNetwork && shareScanPending)) {
 			g_lastGameStartPending = false;  // once per start, including missing games
 			const std::string lastGame = riftwii::wii::LastGameKey();
 			std::vector<GridItem> candidates;
@@ -9652,9 +9661,13 @@ static int MenuSource(FrontendState& state)
 					for (std::size_t k = 0; k < entries.size(); ++k) {
 						const HomeEntry& e = entries[k];
 						if (e.searchName.empty()) continue;  // the disc drive's tile
+						// A network GameCube game's badge is NET, not GC.
+						const bool gamecube = items[k].badge == "GC" ||
+							(e.kind == HomeEntry::Kind::Network && e.index < g_networkTiles.size() &&
+							 g_networkTiles[e.index].gamecube);
 						if (WordsMatch(trial, e.searchName,
 							e.kind == HomeEntry::Kind::Emulator ? std::string() : items[k].id,
-							items[k].badge == "GC")) {
+							gamecube)) {
 							next += *c;
 							break;
 						}
