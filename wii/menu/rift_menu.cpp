@@ -6720,13 +6720,13 @@ static bool EditNetworkShare(const std::string& original, std::size_t line, rift
 		if (clicked == 0) {
 			address.protocol = address.protocol == Protocol::Smb2 ? Protocol::Nfs4 : Protocol::Smb2;
 		} else if (clicked == 1) {
-			AskShareField(address.host, tr("Server"), 254);
+			AskShareField(address.host, tr("Server"), 253);
 		} else if (clicked == 2) {
-			AskShareField(path, tr("Share and folder"), kMaxPath + 1);
+			AskShareField(path, tr("Share and folder"), kMaxPath);
 		} else if (clicked == 3 && address.protocol == Protocol::Smb2) {
-			AskShareField(address.user, tr("User name"), 32);
+			AskShareField(address.user, tr("User name"), 31);
 		} else if (clicked == 4 && address.protocol == Protocol::Smb2) {
-			AskShareField(address.password, tr("Password"), 32, true);
+			AskShareField(address.password, tr("Password"), 31, true);
 		} else if (clicked >= 5) {
 			// Keep the SMB login in the draft when trying NFS. Only the
 			// address used for validation, testing and saving omits it.

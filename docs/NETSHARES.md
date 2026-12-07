@@ -44,7 +44,8 @@ On Add share or Edit share:
   path visible from the server's NFSv4 root.
 - **User name** and **Password** apply to SMB. Leave both empty for guest
   access. Each takes at most 31 ASCII characters. Passwords stay masked,
-  including while editing. Switching to NFS clears the SMB login fields.
+  including while editing. NFS uses no login; switching to NFS and back
+  to SMB keeps the user name and password you entered.
 - The keyboard's **Shift** switches letter case; **Symbols** switches to
   punctuation. Both stay set until pressed again. A USB keyboard works too.
 - **Test connection** checks the entered details without saving, opens the

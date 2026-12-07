@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <ctime>
 #include <new>
@@ -83,13 +84,23 @@ bool read_text(const std::string& path, std::string& out) {
     return true;
 }
 
+// True for any file named shares.txt (or its .bak and .part copies), in any
+// folder and any letter case. FAT ignores case and the C library accepts
+// "//" and "..", so comparing the whole path would let "RiftWii//Shares.txt"
+// from a pack's list read the very same file.
+bool names_share_settings(const std::string& path) {
+    const std::size_t slash = path.find_last_of("/:");
+    std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1);
+    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return name.compare(0, 10, "shares.txt") == 0;
+}
+
 ReportPart file_part(const std::string& path) {
     ReportPart part;
     part.name = path;
     // Login details never belong in a public report, even if a pack's
     // choices accidentally name the settings file as one of its files.
-    if (path == "sd:/riftwii/shares.txt" || path == "sd:/riftwii/shares.txt.bak" ||
-        path == "sd:/riftwii/shares.txt.part") {
+    if (names_share_settings(path)) {
         part.found = false;
         return part;
     }
