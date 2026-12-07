@@ -883,9 +883,6 @@ struct rt_rvz_state {
     uint32_t net_test_wait_ticks;
     uint32_t net_test_wait_start;
     uint32_t net_test_waiting;
-    uint32_t net_test_refetches;   /* READs overlapping a group completed since launch or history reset */
-    uint32_t net_test_seen;       /* address of a zeroed bitmap, one bit per group */
-    uint32_t net_test_reset;      /* write 1: clear history before the next READ; runtime acknowledges with 0 */
 #endif
     /* Counters. */
     uint32_t reads;               /* DVDLowReads served */
@@ -934,32 +931,6 @@ static inline struct rt_rvz_extent* rt_rvz_table_extents(struct rt_rvz_state* st
 #define rt_rvz_state_bytes(extent_count, table_extent_count) \
     ((uint32_t)__builtin_offsetof(struct rt_rvz_state, extents) + \
      ((uint32_t)(extent_count) + (uint32_t)(table_extent_count)) * (uint32_t)sizeof(struct rt_rvz_extent))
-
-#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
-static inline uint32_t rt_rvz_net_test_seen_bytes(uint32_t group_count) {
-    return group_count / 8u + (group_count % 8u != 0u);
-}
-
-static inline uint32_t rt_rvz_net_test_history_reservation(uint32_t group_count) {
-    return (rt_rvz_net_test_seen_bytes(group_count) + 31u) & ~31u;
-}
-
-/* The loader writes at the staging address but keeps the final address in
- * the state. The runtime also uses this to begin a fresh measurement window,
- * between exchanges so an unfinished fetch cannot mark the old history. */
-static inline void rt_rvz_net_test_init_history(struct rt_rvz_state* state, uint32_t final_address,
-                                                uint32_t staging_address) {
-    uint8_t* seen = (uint8_t*)(uintptr_t)staging_address;
-    const uint32_t bytes = rt_rvz_net_test_seen_bytes(state->group_count);
-    uint32_t i;
-    state->net_test_seen = final_address;
-    if (seen) {
-        for (i = 0; i < bytes; ++i) seen[i] = 0;
-    }
-    state->net_test_refetches = 0;
-    state->net_test_reset = 0;
-}
-#endif
 
 /* Shared with the GameCube reader and checked against the decoder struct. */
 #include "rtzstd.h"

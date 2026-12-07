@@ -203,42 +203,37 @@ read. Fetching never crosses
 a file end, missing WBFS block, break in file offsets or the held table
 sector. No table sector is loaded speculatively.
 
-There is still only one network READ in flight. A game read arriving
-during speculation waits for that exchange before using the cache or
-sending another request. The same ten-second limit and short-reply
-handling apply. A failed speculative fetch leaves the decoded group
-usable; a broken connection stays broken, and later reads needing it fail
-as with a pulled card. Partial bytes never become reusable cached data.
+There is still only one network READ in flight. During speculation, reads
+served by the decoded group or retained stored bytes finish at once. Reads
+needing the socket or another table sector wait for that exchange. Reads
+fully replaced by the pack do not train network streams. Predictions skip
+fully replaced groups when at most eight table pieces cover the group; more
+fragmented groups keep the ordinary prediction path. The same ten-second
+limit and short-reply handling apply. A failed speculative fetch leaves the
+decoded group usable; a broken connection stays broken, and later reads
+needing it fail as with a pulled card. Partial bytes never become reusable
+cached data.
 Slots are invalidated before IOS writes into them. When another slot is
 available, the next READ is sent before AES or decoding starts, with the
 source slot protected until the CPU finishes.
 
-Test builds keep READ, received-byte, read-ahead, cache-hit, discarded-group,
-refetch and network-wait counters in `rt_rvz_state` (`net_test_*` in
+Test builds keep READ, received-byte, read-ahead, cache-hit, discarded-group
+and network-wait counters in `rt_rvz_state` (`net_test_*` in
 `runtime/resident/rt_hook.h`). `boot.log` reports that state's address in
 the line ending `state at 0x...`. Counters wrap at 32 bits; wait time uses
 60,750,000 ticks per second and excludes background time before a game
-read waits. `net_test_refetches` counts READs overlapping any stored group
-completed since launch or the last history reset, including groups since
-evicted; short-reply
-continuations within their first fetch are excluded. A test-only bitmap
-uses one bit per group to retain this history. Release builds omit the
-bitmap, counters and updates.
+read waits. Release builds omit these counters and their updates.
 
-Taking a counter delta does not reset that history. A movie played earlier
-in the same launch can make every READ count as a refetch on replay, even
-with exactly the same network traffic as its first playback. This is not
-a measure of excess bytes over what the game currently asks for.
+For a measurement window, pause execution with no READ in flight and
+record the counter baselines. Resume, then sample after the desired
+interval and subtract the baselines. A baseline taken during a READ is
+inconsistent: that READ's count is already in the baseline, while its
+remaining received bytes and waiting time land in the delta.
 
-For a fresh measurement window, pause execution, record the other counter
-baselines and write big-endian 1 to `net_test_reset`. Use zero as the
-refetch baseline. Resume, then sample after the desired interval. The
-runtime clears only the history and refetch count before the next READ
-starts, and acknowledges by writing 0 to `net_test_reset`. Check that
-acknowledgment in the final sample; with no new READ, the reset stays
-pending. A reply already in flight finishes before the reset takes effect.
-Cache contents, predictions and the other counters stay intact. Groups
-already cached at the reset are outside the new fetched-history window.
+The refetch counter and its bitmap/reset fields were removed because the
+counter could not be verified against Wii results. Use received bytes
+alongside the game's requested bytes to measure network traffic. Repeated
+playback can legitimately download the same bytes again.
 
 For this TEST layout, add these offsets to the logged state address and
 read big-endian 32-bit words. Rebuild the loader and runtime together when
@@ -254,9 +249,9 @@ changing their layout.
 | `net_test_wait_ticks` | `0x22C` |
 | `net_test_wait_start` | `0x230` |
 | `net_test_waiting` | `0x234` |
-| `net_test_refetches` | `0x238` |
-| `net_test_seen` (bitmap address) | `0x23C` |
-| `net_test_reset` (write 1; 0 acknowledges) | `0x240` |
+
+The remaining counters keep their offsets. The former fields at `0x238`
+through `0x240` are no longer measurement controls; do not write to them.
 
 Things to know:
 
