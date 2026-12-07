@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The launch extras: HTTP for the downloads, cheat files and their GCT,
 // the video mode patcher, and the settings file.
+#include "riftwii/ca_riftwii_wfc.hpp"
 #include "riftwii/cheats.hpp"
 #include "riftwii/codehook.hpp"
 #include "riftwii/coverart.hpp"
@@ -1769,6 +1770,585 @@ void TestWfc() {
     EXPECT_EQ(back.game.server, "wiilink");
 }
 
+// RiftWii's own server: its name and domain, a setting that keeps it (it
+// needs no wfc_domain), and the finder for the SDK's SSL root CA calls that
+// Mario Kart Wii's patch uses, on small made-up code.
+void TestWfcRiftWii() {
+    WfcServer server = WfcServer::Off;
+    EXPECT_TRUE(parse_wfc_server("riftwii", server));
+    EXPECT_TRUE(server == WfcServer::RiftWii);
+    EXPECT_EQ(std::string(to_string(WfcServer::RiftWii)), "riftwii");
+    EXPECT_EQ(wfc_domain(WfcServer::RiftWii, "ignored.example"), "wfc.riftwii.com");
+    EXPECT_TRUE(valid_wfc_domain(wfc_domain(WfcServer::RiftWii, "")));
+    LoaderSettings global;
+    global.parse("wfc_server = riftwii\n");
+    GameSettings game;
+    EXPECT_TRUE(effective_wfc_server(game, global) == WfcServer::RiftWii);
+    LoaderSettings again;
+    again.parse(global.serialize());
+    EXPECT_EQ(again.wfc_server, "riftwii");
+    HeadlessLaunch h;
+    std::string error;
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCP01", "server=riftwii"}, h, error));
+
+    // The name becomes ours with https kept: "https://naswii." + our domain.
+    const char text[] = "https://naswii.nintendowifi.net/ac";
+    std::vector<std::uint8_t> names(text, text + sizeof(text));
+    EXPECT_EQ(patch_wfc_domain(names.data(), names.size(), wfc_domain(WfcServer::RiftWii, "")), 1u);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(names.data())), "https://naswii.wfc.riftwii.com/ac");
+
+    // The root is a whole DER certificate: a SEQUENCE whose length is the rest.
+    EXPECT_EQ(kRiftWiiWfcCaDerLen, 856u);
+    EXPECT_EQ(kRiftWiiWfcCaDer[0], 0x30);
+    EXPECT_EQ(kRiftWiiWfcCaDer[1], 0x82);
+    EXPECT_EQ(((kRiftWiiWfcCaDer[2] << 8) | kRiftWiiWfcCaDer[3]) + 4u, kRiftWiiWfcCaDerLen);
+
+    // Data: the device name at 0x8030A598, so lis takes 0x8031 and addi a
+    // negative 0xA598. Every copy is found, across calls.
+    std::vector<std::uint8_t> data(0x5B0, 0xEE);
+    std::memcpy(data.data() + 0x598, "/dev/net/ssl", 13);
+    const std::uint32_t data_base = 0x8030A000;
+    SslDeviceNames ssl_names;
+    find_ssl_device_names(data.data(), data.size(), data_base, ssl_names);
+    EXPECT_EQ(ssl_names.count, 1u);
+    EXPECT_EQ(ssl_names.at[0], 0x8030A598u);
+    SslDeviceNames cut;
+    find_ssl_device_names(data.data(), 0x598, data_base, cut);
+    EXPECT_EQ(cut.count, 0u);
+    std::vector<std::uint8_t> two_names(data);
+    std::memcpy(two_names.data() + 0x100, "/dev/net/ssl", 13);
+    std::memcpy(two_names.data() + 0x200, "/dev/net/sslx", 14);  // a longer name is not it
+    SslDeviceNames both;
+    find_ssl_device_names(two_names.data(), two_names.size(), data_base, both);
+    EXPECT_EQ(both.count, 2u);
+    EXPECT_EQ(both.at[0], 0x8030A100u);
+    EXPECT_EQ(both.at[1], 0x8030A598u);
+    SslDeviceNames many;
+    for (int i = 0; i < 10; ++i) find_ssl_device_names(data.data(), data.size(), data_base, many);
+    EXPECT_EQ(many.count, 8u);
+    EXPECT_EQ(many.overflow, 2u);
+
+    // Code. ssl_call is shaped like the SDK's: a frame, the device name
+    // into r3 by lis/addi, IOS_Open, then the ioctl number and the buffer
+    // counts, IOS_Ioctlv, blr. aligned_call sets its frame up the SDK's
+    // aligned way, as Mario Kart Wii's two functions do.
+    const auto ssl_call = [](std::uint32_t ioctl, std::uint32_t name_high, std::uint32_t name_low) {
+        return std::vector<std::uint32_t>{0x9421FFE0, 0x3CA00000 | name_high, 0x38650000 | name_low, 0x38800000,
+                                          0x48000001, 0x38800000 | ioctl,     0x38A00001,            0x38C00002,
+                                          0x48000001, 0x4E800020};
+    };
+    const auto aligned_call = [](std::uint32_t ioctl, std::uint32_t name_high, std::uint32_t name_low) {
+        return std::vector<std::uint32_t>{0x542B06FE, 0x7C2C0B78, 0x216BFF40, 0x7C21596E, 0x7C0802A6,
+                                          0x3CA00000 | name_high, 0x7C9E2378, 0x38800000, 0x38650000 | name_low,
+                                          0x48000001, 0x3880FFFF, 0x38800000 | ioctl, 0x38A00001, 0x38C00002,
+                                          0x48000001, 0x7D415378, 0x4E800020};
+    };
+    const auto to_bytes = [](const std::vector<std::uint32_t>& words) {
+        std::vector<std::uint8_t> bytes;
+        for (std::uint32_t w : words) {
+            for (int shift = 24; shift >= 0; shift -= 8) bytes.push_back(static_cast<std::uint8_t>(w >> shift));
+        }
+        return bytes;
+    };
+    const auto append = [](std::vector<std::uint32_t>& to, const std::vector<std::uint32_t>& more) {
+        to.insert(to.end(), more.begin(), more.end());
+    };
+    const std::uint32_t code_base = 0x80100000;
+    const auto find = [&](const std::vector<std::uint32_t>& words) {
+        SslRootCaCalls found;
+        const std::vector<std::uint8_t> code = to_bytes(words);
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, ssl_names, found);
+        return found;
+    };
+
+    // SSLSetRootCA-like (10), padding, SSLSetBuiltinRootCA-like (13), one
+    // that ssl_names the device with another ioctl (an SSLRead), and one with
+    // ioctl 13 that opens something else.
+    std::vector<std::uint32_t> words;
+    append(words, ssl_call(10, 0x8031, 0xA598));
+    words.push_back(0);
+    append(words, ssl_call(13, 0x8031, 0xA598));
+    append(words, ssl_call(4, 0x8031, 0xA598));
+    append(words, ssl_call(13, 0x8031, 0xA5B0));
+    SslRootCaCalls calls = find(words);
+    EXPECT_EQ(calls.root_ca_matches, 1u);
+    EXPECT_EQ(calls.builtin_matches, 1u);
+    EXPECT_EQ(calls.unclear_matches, 0u);
+    EXPECT_EQ(calls.set_root_ca, 0x80100000u);
+    EXPECT_EQ(calls.set_builtin_root_ca, 0x8010002Cu);  // after 10 words and the padding
+    // Without a device name nothing counts; a second region adds up, so a
+    // second copy of the code shows as two matches.
+    {
+        const std::vector<std::uint8_t> code = to_bytes(words);
+        SslRootCaCalls none;
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, SslDeviceNames{}, none);
+        EXPECT_EQ(none.builtin_matches, 0u);
+        SslRootCaCalls twice = calls;
+        find_ssl_root_ca_calls(code.data(), code.size(), 0x80200000, ssl_names, twice);
+        EXPECT_EQ(twice.builtin_matches, 2u);
+        // A second copy of the name is accepted as well.
+        SslDeviceNames other;
+        other.at[0] = 0x80400000;
+        other.at[1] = 0x8030A598;
+        other.count = 2;
+        SslRootCaCalls via_second;
+        find_ssl_root_ca_calls(code.data(), code.size(), code_base, other, via_second);
+        EXPECT_EQ(via_second.builtin_matches, 1u);
+    }
+
+    // The aligned frame is a function start too.
+    {
+        std::vector<std::uint32_t> real;
+        append(real, aligned_call(10, 0x8031, 0xA598));
+        append(real, aligned_call(13, 0x8031, 0xA598));
+        const SslRootCaCalls found = find(real);
+        EXPECT_EQ(found.root_ca_matches, 1u);
+        EXPECT_EQ(found.builtin_matches, 1u);
+        EXPECT_EQ(found.unclear_matches, 0u);
+        EXPECT_EQ(found.set_builtin_root_ca, 0x80100044u);  // 17 words in
+    }
+
+    // The ioctl's arguments are read at the call (CodeRabbit): r4, r5 or r6
+    // written between the li and the call is not the ioctl made; a write
+    // after the call changes nothing. The unchanged wrapper is found.
+    {
+        EXPECT_EQ(find(ssl_call(13, 0x8031, 0xA598)).builtin_matches, 1u);
+        for (std::uint32_t clobber : {0x38800005u,    // li r4, 5
+                                      0x38A00000u,    // li r5, 0
+                                      0x7CC33378u}) { // mr r3, r6: writes only r3, so still found
+            std::vector<std::uint32_t> before = ssl_call(13, 0x8031, 0xA598);
+            before.insert(before.begin() + 8, clobber);  // after li r6,2, before the bl
+            const SslRootCaCalls found = find(before);
+            EXPECT_EQ(found.builtin_matches, clobber == 0x7CC33378u ? 1u : 0u);
+            EXPECT_EQ(found.unclear_matches, 0u);
+        }
+        std::vector<std::uint32_t> after = ssl_call(13, 0x8031, 0xA598);
+        after.insert(after.end() - 1, 0x38800005);  // li r4, 5 after the call, before the blr
+        EXPECT_EQ(find(after).builtin_matches, 1u);
+        // r6 = 2 written by something other than an li (lwz r6) isn't known.
+        std::vector<std::uint32_t> loaded = ssl_call(13, 0x8031, 0xA598);
+        loaded[7] = 0x80C10008;  // lwz r6, 8(r1)
+        EXPECT_EQ(find(loaded).builtin_matches, 0u);
+    }
+
+    // Something else written to the lis register before the addi: the
+    // address is not the name's.
+    for (std::uint32_t clobber : {0x38A00000u,    // li r5, 0
+                                  0x80A10008u,    // lwz r5, 8(r1)
+                                  0x7C651B78u,    // mr r5, r3
+                                  0x54A5103Au,    // slwi r5, r5, 2
+                                  0x60A50000u,    // ori r5, r5, 0
+                                  0x7CA50214u,    // add r5, r5, r0
+                                  0x48000001u}) { // bl: r5 is the callee's
+        std::vector<std::uint32_t> broken = ssl_call(13, 0x8031, 0xA598);
+        broken.insert(broken.begin() + 2, clobber);
+        EXPECT_EQ(find(broken).builtin_matches, 0u);
+    }
+    // A store from it, or a write to another register, keeps it.
+    for (std::uint32_t harmless : {0x90A10008u,    // stw r5, 8(r1)
+                                   0x7C7A1B78u,    // mr r26, r3
+                                   0x3BFF7260u}) { // addi r31, r31, ...
+        std::vector<std::uint32_t> fine = ssl_call(13, 0x8031, 0xA598);
+        fine.insert(fine.begin() + 2, harmless);
+        EXPECT_EQ(find(fine).builtin_matches, 1u);
+    }
+
+    // Starts that can't be told for sure are counted as unclear, not found.
+    {
+        // An early return (cmpwi, blr) inside the function, before the
+        // work: what follows has no frame.
+        std::vector<std::uint32_t> early = ssl_call(13, 0x8031, 0xA598);
+        early.insert(early.begin() + 1, {0x2C030000, 0x4E800020});
+        SslRootCaCalls found = find(early);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // No frame at all.
+        std::vector<std::uint32_t> bare = ssl_call(13, 0x8031, 0xA598);
+        bare[0] = 0x60000000;  // nop
+        found = find(bare);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // A function before it that ends in a tail call's b, not a blr: two
+        // frames between the blr, so the first word isn't its start.
+        std::vector<std::uint32_t> tail{0x9421FFF0, 0x38600000, 0x38210010, 0x4BFFF000};
+        append(tail, ssl_call(13, 0x8031, 0xA598));
+        found = find(tail);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+        // ... and a leaf one with no frame of its own.
+        std::vector<std::uint32_t> leaf{0x38600000, 0x4BFFF000};
+        append(leaf, ssl_call(13, 0x8031, 0xA598));
+        found = find(leaf);
+        EXPECT_EQ(found.builtin_matches, 0u);
+        EXPECT_EQ(found.unclear_matches, 1u);
+    }
+
+    // The redirect: lis/addi of a MEM2 address whose low half is negative,
+    // the length, and a branch back to SSLSetRootCA.
+    std::uint32_t out[4] = {};
+    ssl_builtin_root_ca_redirect(0x8010002C, 0x80100000, 0x9377FCA0, 856, out);
+    EXPECT_EQ(out[0], 0x3C809378u);
+    EXPECT_EQ(out[1], 0x3884FCA0u);
+    EXPECT_EQ(out[2], 0x38A00358u);
+    EXPECT_EQ(out[3], 0x4BFFFFC8u);
+
+    // The plan: everything found once and room in MEM2.
+    SslRootCaPlan plan;
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    EXPECT_EQ(plan.ca, (0x933E0000u - 856u) & ~31u);
+    EXPECT_EQ(plan.builtin_at, 0x8010002Cu);
+    EXPECT_EQ(plan.redirect[2], 0x38A00358u);
+    EXPECT_EQ(plan.redirect[3], 0x4BFFFFC8u);
+    // ... and each way it is refused.
+    SslRootCaPlan refused;
+    EXPECT_TRUE(plan_ssl_root_ca(calls, SslDeviceNames{}, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, both, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, many, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    SslRootCaCalls bad = calls;
+    bad.builtin_matches = 2;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad = calls;
+    bad.root_ca_matches = 0;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad = calls;
+    bad.unclear_matches = 1;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x817FFFFF, 856, refused) != nullptr);  // MEM1
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x94000100, 856, refused) != nullptr);  // past MEM2
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x80003000, 0x933E0000, 856, refused) != nullptr);  // lo in MEM1
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933E0000, 0x933E0000, 856, refused) != nullptr);  // empty
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFD00, 0x933E0000, 856, refused) != nullptr);  // 768 bytes
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFCA4, 0x933E0000, 856, refused) != nullptr);  // no room to align
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x933DFC80, 0x933E0000, 856, plan) == nullptr);    // just fits
+    EXPECT_EQ(plan.ca, 0x933DFCA0u);
+    EXPECT_TRUE(plan_ssl_root_ca(calls, ssl_names, 0x90100000, 0x933E0000, 0x8000, refused) != nullptr);
+    bad = calls;
+    bad.set_root_ca = 0x80100000;
+    bad.set_builtin_root_ca = 0x82100000;  // 32 MB away
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+    bad.set_builtin_root_ca = 0x820FFFF4;  // the branch, 12 bytes in, is exactly 32 MB back: fits
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    EXPECT_EQ(plan.redirect[3], 0x4A000000u);  // b -0x2000000
+    bad.set_root_ca = 0x82100000;
+    bad.set_builtin_root_ca = 0x80100000;  // forward 32 MB less 12: fits; past 32 MB does not
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, plan) == nullptr);
+    bad.set_root_ca = 0x82100010;
+    EXPECT_TRUE(plan_ssl_root_ca(bad, ssl_names, 0x90100000, 0x933E0000, 856, refused) != nullptr);
+
+    // What the game gets: the root when it can go in; plain http, as other
+    // games on this server get, when it can't; nothing when no Nintendo
+    // name was changed.
+    EXPECT_TRUE(mkw_riftwii_path(3, true) == MkwRiftWiiPath::RootCa);
+    EXPECT_TRUE(mkw_riftwii_path(3, false) == MkwRiftWiiPath::PlainHttp);
+    EXPECT_TRUE(mkw_riftwii_path(0, true) == MkwRiftWiiPath::NoNames);
+    EXPECT_TRUE(mkw_riftwii_path(0, false) == MkwRiftWiiPath::NoNames);
+    // The other servers keep their domains (their paths in wii/launch/wfc.cpp
+    // come before RiftWii's and are unchanged).
+    EXPECT_EQ(wfc_domain(WfcServer::Wiimmfi, ""), "wiimmfi.de");
+    EXPECT_EQ(wfc_domain(WfcServer::WiiLink, "x.example"), "");
+    EXPECT_EQ(wfc_domain(WfcServer::AltWfc, ""), "zwei.moe");
+    EXPECT_EQ(wfc_domain(WfcServer::Custom, "wfc.example"), "wfc.example");
+}
+
+// A license that was online on another server: the DWC login's profile id
+// check, the registration's NAS userid call and its copy of the pseudo login
+// id, as synthetic code shaped like the library's (other registers, offsets
+// and addresses than any game's), and what goes over the error block.
+namespace {
+struct DwcCodeShape {
+    unsigned error_nops = 9;          // filler in the error block (12+ words in all with 9)
+    bool reports_60000 = true;
+    bool state3_asks_profile = true;  // the state-3 block puts lc 2's profile id in r4
+    unsigned info_reg = 30;           // where lc 2's info is (a register a call keeps)
+    unsigned user_reg = 3;            // the check's user data and stored id
+    unsigned lc_reg = 0;              // the check's copy of lc 2's profile id
+    bool state3_clobbers_r4 = false;  // li r4,0 after the profile id load, before the call
+    bool state3_reads_volatile = false;  // the state-3 block reads r9, which the new words don't keep
+    bool falls_into_error = false;    // the word before the error block is not a b
+    bool getter = true;
+    bool getter_reads_r3 = false;     // the getter takes an argument in r3
+    std::int16_t getter_control = -0x5000;
+    bool copy = true;
+    std::uint16_t copy_temp = 80;
+};
+struct DwcCode {
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t error_at = 0, state3_at = 0, getter_at = 0;
+};
+DwcCode dwc_code(const DwcCodeShape& shape, std::uint32_t base) {
+    std::vector<std::uint32_t> w;
+    const auto here = [&] { return base + static_cast<std::uint32_t>(w.size() * 4); };
+    const auto branch = [](std::uint32_t op, std::uint32_t from, std::uint32_t to) {
+        return op | ((to - from) & (op >> 26 == 16 ? 0xFFFCu : 0x03FFFFFCu));
+    };
+    DwcCode code;
+    // The check, in a function with a frame. Labels are patched once known.
+    w.push_back(0x9421FFC0);  // stwu r1,-64(r1)
+    w.push_back(0x7C0802A6);  // mflr r0
+    w.push_back(0x806DB000);  // lwz  r3,-0x5000(r13)
+    w.push_back(0x80030008);  // lwz  r0,8(r3): state
+    w.push_back(0x2C000002);  // cmpwi r0,2
+    const std::size_t state_bne = w.size();
+    w.push_back(0);           // bne  state3 check
+    const auto lwz = [](unsigned rd, unsigned ra, std::uint32_t d) { return 0x80000000u | rd << 21 | ra << 16 | d; };
+    w.push_back(lwz(shape.user_reg, 3, 32));                         // lwz  rU,32(r3): user data
+    w.push_back(lwz(shape.lc_reg, shape.info_reg, 4));               // lwz  rL,4(rI): lc 2's profile id
+    w.push_back(lwz(shape.user_reg, shape.user_reg, 28));            // lwz  rU,28(rU): the stored one
+    w.push_back(0x7C000000u | shape.user_reg << 16 | shape.lc_reg << 11);  // cmpw rU,rL
+    const std::size_t mismatch_bne = w.size();
+    w.push_back(0);           // bne  error
+    const std::size_t match_path = w.size();
+    w.push_back(0x38600000);  // li   r3,0
+    const std::size_t match_b = w.size();
+    w.push_back(0);           // b    end
+    code.error_at = here();
+    w.push_back(0x38600020);                          // li   r3,32
+    w.push_back(branch(0x48000001, here(), base));    // bl   (a report)
+    w.push_back(0x3C80FFFF);                          // lis  r4,-1
+    w.push_back(0x38600006);                          // li   r3,6
+    w.push_back(shape.reports_60000 ? 0x388415A0 : 0x388415A4);  // addi r4,r4,0x15A0: -60000
+    for (unsigned i = 0; i < shape.error_nops; ++i) w.push_back(0x60000000);
+    const std::size_t error_b = w.size();
+    w.push_back(0);           // b    end
+    const std::uint32_t state3_check = here();
+    w.push_back(0x2C000003);  // cmpwi r0,3
+    const std::size_t state3_bne = w.size();
+    w.push_back(0);           // bne  end
+    code.state3_at = here();
+    w.push_back(0x3CE08010);  // lis  r7,0x8010
+    w.push_back((shape.state3_asks_profile ? 0x80800004 : 0x80800008) | (shape.info_reg << 16));  // lwz r4,4(rI)
+    if (shape.state3_clobbers_r4) w.push_back(0x38800000);  // li r4,0
+    w.push_back(shape.state3_reads_volatile ? 0x7D234B78 : 0x7FA3EB78);  // mr r3,r9 / mr r3,r29
+    w.push_back(branch(0x48000001, here(), base));  // bl (ask for the profile)
+    const std::uint32_t end = here();
+    w.push_back(0x80010044);  // lwz  r0,68(r1)
+    w.push_back(0x7C0803A6);  // mtlr r0
+    w.push_back(0x38210040);  // addi r1,r1,64
+    w.push_back(0x4E800020);  // blr
+    w[state_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(state_bne * 4), state3_check);
+    w[mismatch_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(mismatch_bne * 4), code.error_at);
+    w[match_b] = branch(0x48000000, base + static_cast<std::uint32_t>(match_b * 4), end);
+    w[error_b] = branch(0x48000000, base + static_cast<std::uint32_t>(error_b * 4), end);
+    w[state3_bne] = branch(0x40820000, base + static_cast<std::uint32_t>(state3_bne * 4), end);
+    (void)match_path;
+    if (shape.falls_into_error) w[match_b] = 0x60000000;  // nop: the match path runs on into the error block
+
+    // The NAS userid getter: r3:r4 from a global.
+    code.getter_at = here();
+    if (shape.getter_reads_r3) w.push_back(0x80630000);  // lwz r3,0(r3): an argument
+    w.push_back(0x3C808030);  // lis  r4,0x8030
+    w.push_back(0x80640100);  // lwz  r3,0x100(r4)
+    w.push_back(0x80840104);  // lwz  r4,0x104(r4)
+    w.push_back(0x4E800020);  // blr
+    // The registration: the userid into the temporary login id, and the
+    // copy of the pseudo login id.
+    w.push_back(0x9421FFF0);  // stwu r1,-16(r1)
+    if (shape.getter) {
+        w.push_back(branch(0x48000001, here(), code.getter_at));  // bl getter
+        w.push_back(0x80ED0000 | static_cast<std::uint16_t>(shape.getter_control));  // lwz r7,control(r13)
+        w.push_back(0x7C651B78);  // mr   r5,r3
+        w.push_back(0x7C862378);  // mr   r6,r4
+        w.push_back(0x38670050);  // addi r3,r7,80
+        w.push_back(branch(0x48000001, here(), base));  // bl (set the userid)
+    }
+    if (shape.copy) {
+        w.push_back(0x80ADB000);                         // lwz  r5,-0x5000(r13)
+        w.push_back(0x80850020);                         // lwz  r4,32(r5)
+        w.push_back(0x80640004);                         // lwz  r3,4(r4)
+        w.push_back(0x80040008);                         // lwz  r0,8(r4)
+        w.push_back(0x90650000 | shape.copy_temp);       // stw  r3,temp(r5)
+        w.push_back(0x90050000 | (shape.copy_temp + 4)); // stw  r0,temp+4(r5)
+        w.push_back(0x8004000C);                         // lwz  r0,12(r4)
+        w.push_back(0x90050000 | (shape.copy_temp + 8)); // stw  r0,temp+8(r5)
+    }
+    w.push_back(0x4E800020);  // blr
+    for (std::uint32_t x : w) {
+        for (int shift = 24; shift >= 0; shift -= 8) code.bytes.push_back(static_cast<std::uint8_t>(x >> shift));
+    }
+    return code;
+}
+DwcReregisterSites find_dwc(const DwcCode& code, std::uint32_t base) {
+    DwcReregisterSites sites;
+    find_dwc_reregister_sites(code.bytes.data(), code.bytes.size(), base, sites);
+    count_dwc_block_entries(code.bytes.data(), code.bytes.size(), base, sites);
+    return sites;
+}
+std::vector<std::uint8_t> one_word(std::uint32_t x) {
+    return {static_cast<std::uint8_t>(x >> 24), static_cast<std::uint8_t>(x >> 16), static_cast<std::uint8_t>(x >> 8),
+            static_cast<std::uint8_t>(x)};
+}
+}  // namespace
+
+void TestWfcOldLicense() {
+    const std::uint32_t base = 0x80100000;
+    const DwcCode code = dwc_code(DwcCodeShape{}, base);
+    DwcReregisterSites sites = find_dwc(code, base);
+    EXPECT_EQ(sites.check_matches, 1u);
+    EXPECT_EQ(sites.unclear_checks, 0u);
+    EXPECT_EQ(sites.error_at, code.error_at);
+    EXPECT_EQ(sites.error_words, 15u);
+    EXPECT_EQ(sites.state3_at, code.state3_at);
+    EXPECT_EQ(sites.control, -0x5000);
+    EXPECT_EQ(sites.state_field, 8u);
+    EXPECT_EQ(sites.user_data_field, 32u);
+    EXPECT_EQ(sites.getter_matches, 1u);
+    EXPECT_EQ(sites.userid_getter, code.getter_at);
+    EXPECT_EQ(sites.getter_temp_field, 80u);
+    EXPECT_EQ(sites.copy_matches, 1u);
+    EXPECT_EQ(sites.copy_temp_field, 80u);
+    EXPECT_EQ(sites.pseudo_field, 4u);
+    EXPECT_EQ(sites.getter_unclear, 0u);
+    EXPECT_EQ(sites.block_entries, 0u);
+    // The login control is in r3 at the check, as in the game: allowed,
+    // since the new words load it again from r13.
+
+    DwcReregisterPlan plan;
+    EXPECT_TRUE(plan_dwc_reregister(sites, plan) == nullptr);
+    EXPECT_EQ(plan.at, code.error_at);
+    // bl getter, from the block's first word (backwards here).
+    EXPECT_EQ(plan.words[0], 0x48000001u | ((code.getter_at - code.error_at) & 0x03FFFFFCu));
+    EXPECT_EQ(plan.words[1], 0x80ADB000u);  // lwz  r5,-0x5000(r13)
+    EXPECT_EQ(plan.words[2], 0x80C50020u);  // lwz  r6,32(r5)
+    EXPECT_EQ(plan.words[3], 0x5467057Eu);  // rlwinm r7,r3,0,21,31
+    EXPECT_EQ(plan.words[4], 0x60E70800u);  // ori  r7,r7,0x800
+    EXPECT_EQ(plan.words[5], 0x90E50050u);  // stw  r7,80(r5)
+    EXPECT_EQ(plan.words[6], 0x90850054u);  // stw  r4,84(r5)
+    EXPECT_EQ(plan.words[7], 0x8006000Cu);  // lwz  r0,12(r6): the pseudo id's player id
+    EXPECT_EQ(plan.words[8], 0x90050058u);  // stw  r0,88(r5)
+    EXPECT_EQ(plan.words[9], 0x38000003u);  // li   r0,3
+    EXPECT_EQ(plan.words[10], 0x90050008u); // stw  r0,8(r5): the state
+    const std::uint32_t last = code.error_at + 44;
+    EXPECT_EQ(plan.words[11], 0x48000000u | ((code.state3_at - last) & 0x03FFFFFCu));  // b state 3
+
+    // Refused, with nothing planned: an error block that does not report
+    // -60000, a state-3 block that does not ask for lc 2's profile.
+    DwcCodeShape no_60000;
+    no_60000.reports_60000 = false;
+    sites = find_dwc(dwc_code(no_60000, base), base);
+    EXPECT_EQ(sites.check_matches, 0u);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    DwcReregisterPlan refused;
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    EXPECT_EQ(refused.at, 0u);
+    DwcCodeShape no_profile;
+    no_profile.state3_asks_profile = false;
+    sites = find_dwc(dwc_code(no_profile, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // lc 2's info in a register the getter call may change.
+    DwcCodeShape volatile_info;
+    volatile_info.info_reg = 9;
+    sites = find_dwc(dwc_code(volatile_info, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A state-3 block that reads a volatile register (r9) before setting it.
+    DwcCodeShape reads_volatile;
+    reads_volatile.state3_reads_volatile = true;
+    sites = find_dwc(dwc_code(reads_volatile, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // r4 written again after the profile id load, before the call.
+    DwcCodeShape clobbers_r4;
+    clobbers_r4.state3_clobbers_r4 = true;
+    sites = find_dwc(dwc_code(clobbers_r4, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // The check's loads land in the info register (its user data, or lc 2's
+    // id): the state-3 block would get that, not the info pointer. Not
+    // found as a check at all. The same registers elsewhere are fine.
+    for (unsigned which = 0; which < 2; ++which) {
+        DwcCodeShape alias;
+        if (which == 0) alias.user_reg = 30; else alias.lc_reg = 30;
+        sites = find_dwc(dwc_code(alias, base), base);
+        EXPECT_EQ(sites.check_matches, 0u);
+        EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    }
+    {
+        DwcCodeShape other_regs;
+        other_regs.user_reg = 29;
+        other_regs.lc_reg = 28;
+        EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_regs, base), base), refused) == nullptr);
+    }
+    // A state field inside the temporary login id (80..91), or not aligned.
+    for (std::uint32_t state : {80u, 84u, 88u, 78u, 6u}) {
+        sites = find_dwc(code, base);
+        sites.state_field = state;
+        EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    }
+    sites = find_dwc(code, base);
+    sites.state_field = 92;  // just after it: fine
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) == nullptr);
+    sites.state_field = 76;  // just before it: fine
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) == nullptr);
+    // Code before the error block that runs on into it.
+    DwcCodeShape falls;
+    falls.falls_into_error = true;
+    sites = find_dwc(dwc_code(falls, base), base);
+    EXPECT_EQ(sites.unclear_checks, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A getter that reads r3 before setting it: it takes an argument.
+    DwcCodeShape getter_argument;
+    getter_argument.getter_reads_r3 = true;
+    sites = find_dwc(dwc_code(getter_argument, base), base);
+    EXPECT_EQ(sites.getter_matches, 1u);
+    EXPECT_EQ(sites.getter_unclear, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A jump into the error block's middle from another region; a branch
+    // there that lands elsewhere does not count, nor does the check's bne.
+    const std::uint32_t elsewhere = 0x80500000;
+    const std::uint32_t into = code.error_at + 8;
+    sites = find_dwc(code, base);
+    const std::vector<std::uint8_t> outside = one_word(0x48000000u);  // b . (lands on itself)
+    count_dwc_block_entries(outside.data(), outside.size(), elsewhere, sites);
+    EXPECT_EQ(sites.block_entries, 0u);
+    const std::vector<std::uint8_t> jump = one_word(0x48000000u | ((into - elsewhere) & 0x03FFFFFCu));  // b error+8
+    count_dwc_block_entries(jump.data(), jump.size(), elsewhere, sites);
+    EXPECT_EQ(sites.block_entries, 1u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // Each signature is read only as far as it goes: the copy is the last
+    // thing in a region and still found; one word less and it is not.
+    {
+        const std::size_t without_blr = code.bytes.size() - 4;
+        DwcReregisterSites cut;
+        find_dwc_reregister_sites(code.bytes.data(), without_blr, base, cut);
+        EXPECT_EQ(cut.copy_matches, 1u);
+        DwcReregisterSites shorter;
+        find_dwc_reregister_sites(code.bytes.data(), without_blr - 4, base, shorter);
+        EXPECT_EQ(shorter.copy_matches, 0u);
+    }
+    // Too short an error block for the twelve words.
+    DwcCodeShape short_block;
+    short_block.error_nops = 5;
+    sites = find_dwc(dwc_code(short_block, base), base);
+    EXPECT_EQ(sites.check_matches, 1u);
+    EXPECT_EQ(sites.error_words, 11u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // A missing getter or copy, or one that uses another control or field.
+    DwcCodeShape no_getter;
+    no_getter.getter = false;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(no_getter, base), base), refused) != nullptr);
+    DwcCodeShape no_copy;
+    no_copy.copy = false;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(no_copy, base), base), refused) != nullptr);
+    DwcCodeShape other_control;
+    other_control.getter_control = -0x4FFC;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_control, base), base), refused) != nullptr);
+    DwcCodeShape other_temp;
+    other_temp.copy_temp = 96;
+    EXPECT_TRUE(plan_dwc_reregister(find_dwc(dwc_code(other_temp, base), base), refused) != nullptr);
+    // Found twice (the same code in two regions): not exactly once.
+    sites = find_dwc(code, base);
+    find_dwc_reregister_sites(code.bytes.data(), code.bytes.size(), 0x80400000, sites);
+    EXPECT_EQ(sites.check_matches, 2u);
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+    // Nothing at all: refused.
+    EXPECT_TRUE(plan_dwc_reregister(DwcReregisterSites{}, refused) != nullptr);
+    // A getter more than 32 MB away can't be called.
+    sites = find_dwc(code, base);
+    sites.userid_getter = code.error_at + 0x2000000;
+    EXPECT_TRUE(plan_dwc_reregister(sites, refused) != nullptr);
+}
+
 // Issue #130: a game with no GameTDB cover (some titles have no entry)
 // stopped every download after it. Only a run of downloads with no answer,
 // or a card that cannot store one, stops them now.
@@ -2443,7 +3023,7 @@ void TestHeadlessArguments() {
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("video_width=") + v}, h, error));
     for (const char* v : {"ja", "en", "de", "fr", "es", "it", "nl", "zh-hans", "zh-hant", "ko", "console"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("language=") + v}, h, error));
-    for (const char* v : {"off", "wiimmfi", "altwfc", "custom"})
+    for (const char* v : {"off", "wiimmfi", "altwfc", "custom", "riftwii"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("server=") + v}, h, error));
     for (const char* v : {"auto", "248", "249", "250", "251", "252"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("cios=") + v}, h, error));
@@ -3604,6 +4184,8 @@ int main() {
     TestSettingsMusic();
     TestGameLanguage();
     TestWfc();
+    TestWfcRiftWii();
+    TestWfcOldLicense();
     TestCoverArt();
     TestHomeStart();
     TestPlayerActed();

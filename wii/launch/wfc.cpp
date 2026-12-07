@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "log.hpp"
+#include "riftwii/ca_riftwii_wfc.hpp"
 #include "wwfcGameAddresses.hpp"
 #include "wwfcStage1Payload.hpp"
 
@@ -280,6 +281,86 @@ bool WiiLink(const std::string& game_id, std::uint8_t disc_version) {
     return true;
 }
 
+// RiftWii's own server for Mario Kart Wii: HTTPS stays, and the game trusts
+// our root CA instead of Nintendo's. The game's NAS sign-in and Sake both
+// ask IOS for its built-in Nintendo root (SSLSetBuiltinRootCA); that call
+// is turned into SSLSetRootCA with our root, which the SDK copies into its
+// own buffer before IOS sees it. The root goes below the MEM2 arena end, as
+// WiiLink's block does. This only looks: it returns nullptr with `plan`
+// filled when every check passed, otherwise why not, and writes nothing.
+const char* PlanMkwRiftWiiRootCa(const std::vector<MemoryRegion>& loaded, SslRootCaPlan& plan) {
+    SslDeviceNames names;
+    for (const MemoryRegion& r : loaded) {
+        find_ssl_device_names(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address, names);
+    }
+    SslRootCaCalls calls;
+    for (const MemoryRegion& r : loaded) {
+        find_ssl_root_ca_calls(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address, names, calls);
+    }
+    const char* why_not = plan_ssl_root_ca(calls, names, Read32(0x80003124), Read32(0x80003128),
+                                           kRiftWiiWfcCaDerLen, plan);
+    if (why_not != nullptr) {
+        logf("WFC: what the root CA patch found: %u device name(s) (first at %08X), SSLSetRootCA %u, "
+             "SSLSetBuiltinRootCA %u, unclear %u; MEM2 arena %08X to %08X\n",
+             names.count + names.overflow, static_cast<unsigned>(names.at[0]), calls.root_ca_matches,
+             calls.builtin_matches, calls.unclear_matches, static_cast<unsigned>(Read32(0x80003124)),
+             static_cast<unsigned>(Read32(0x80003128)));
+        return why_not;
+    }
+    logf("WFC: SSLSetBuiltinRootCA at %08X will call SSLSetRootCA at %08X\n",
+         static_cast<unsigned>(calls.set_builtin_root_ca), static_cast<unsigned>(calls.set_root_ca));
+    return nullptr;
+}
+
+// Puts the root in and the redirect over SSLSetBuiltinRootCA's start, as
+// planned; the MEM2 arena end moves down to the root.
+void ApplyMkwRiftWiiRootCa(const SslRootCaPlan& plan) {
+    const u32 builtin_at = plan.builtin_at;
+    const u32 length = kRiftWiiWfcCaDerLen;
+    std::memcpy(reinterpret_cast<void*>(plan.ca), kRiftWiiWfcCaDer, length);
+    Flush(plan.ca, length);
+    Write32(0x80003128, plan.ca);
+    Flush(0x80003128, 4);
+    for (u32 i = 0; i < 4; ++i) Write32(builtin_at + i * 4, plan.redirect[i]);
+    Flush(builtin_at, 16);
+    logf("WFC: the game trusts RiftWii's root CA (%u bytes at %08X) instead of Nintendo's\n",
+         static_cast<unsigned>(length), static_cast<unsigned>(plan.ca));
+}
+
+// A license that was online on another server (Wiimmfi, Nintendo's) keeps
+// that server's profile id, and on ours the game would stop with error
+// 60000 at every sign-in. This sends that case into the game's own
+// registration, as CTGP-R does (its behaviour, nothing copied), so the
+// license gets a new profile here and so a new friend code on this server.
+// The few words go over the error's own code in the game (MEM1, in place);
+// nothing is allocated. MkwRceFix (0x808xxxxx) and the root CA's words
+// (SSLSetBuiltinRootCA's start, the root itself in MEM2) are elsewhere.
+void ApplyMkwReregister(const std::vector<MemoryRegion>& loaded) {
+    DwcReregisterSites sites;
+    for (const MemoryRegion& r : loaded) {
+        find_dwc_reregister_sites(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address, sites);
+    }
+    for (const MemoryRegion& r : loaded) {
+        count_dwc_block_entries(reinterpret_cast<const std::uint8_t*>(r.address), r.length, r.address, sites);
+    }
+    DwcReregisterPlan plan;
+    const char* why_not = plan_dwc_reregister(sites, plan);
+    if (why_not != nullptr) {
+        logf("WFC: a license that was online on another server will get error 60000 on RiftWii's server, "
+             "because %s (profile id checks %u, unclear %u, other entries %u, NAS userid calls %u, unclear %u, "
+             "pseudo id copies %u)\n",
+             why_not, sites.check_matches, sites.unclear_checks, sites.block_entries, sites.getter_matches,
+             sites.getter_unclear, sites.copy_matches);
+        return;
+    }
+    for (u32 i = 0; i < kDwcReregisterWords; ++i) Write32(plan.at + i * 4, plan.words[i]);
+    Flush(plan.at, kDwcReregisterWords * 4);
+    logf("WFC: a license that was online on another server registers again here instead of stopping with "
+         "error 60000 (the profile id check's error code at %08X now goes to the registration at %08X); "
+         "it gets a new profile, so a new friend code, on this server\n",
+         static_cast<unsigned>(plan.at), static_cast<unsigned>(sites.state3_at));
+}
+
 }  // namespace
 
 void ApplyWfc(const std::vector<MemoryRegion>& loaded, WfcServer server, const std::string& domain,
@@ -299,6 +380,49 @@ void ApplyWfc(const std::vector<MemoryRegion>& loaded, WfcServer server, const s
     if (mkw && server == WfcServer::Wiimmfi) {
         // Wiimmfi's own update fixes the RCE hole, so no MkwRceFix here.
         if (!MkwWiimmfi(region)) logf("WFC: no Wiimmfi patch for Mario Kart Wii region %c\n", region);
+        return;
+    }
+    if (mkw && server == WfcServer::RiftWii) {
+        // Our server keeps HTTPS: only the server names change, and the
+        // game is made to trust our root CA. A real Wii's IOS SSL sends no
+        // SNI and speaks TLS 1.0, which the server answers with a
+        // SHA-1-signed leaf under that root (include/riftwii/ca_riftwii_wfc.hpp).
+        // When the root can't go in, the game must not keep https with
+        // Nintendo's root (it could never sign in), so it is patched to
+        // plain http as other games are; the server answers http too.
+        SslRootCaPlan plan;
+        const char* why_not = PlanMkwRiftWiiRootCa(loaded, plan);
+        unsigned domains = 0;
+        for (const MemoryRegion& r : loaded) {
+            domains += patch_wfc_domain(reinterpret_cast<std::uint8_t*>(r.address), r.length, domain);
+            Flush(r.address, r.length);
+        }
+        switch (mkw_riftwii_path(domains, why_not == nullptr)) {
+            case MkwRiftWiiPath::RootCa: {
+                logf("WFC: %u server name(s) changed to %s, https kept\n", domains, domain.c_str());
+                ApplyMkwRiftWiiRootCa(plan);
+                break;
+            }
+            case MkwRiftWiiPath::PlainHttp: {
+                unsigned https = 0;
+                for (const MemoryRegion& r : loaded) {
+                    https += patch_https_to_http(reinterpret_cast<std::uint8_t*>(r.address), r.length);
+                    Flush(r.address, r.length);
+                }
+                logf("WFC: RiftWii's root CA can't go in (%s), so the game uses plain http instead: "
+                     "%u https address(es) made http, %u server name(s) changed to %s\n",
+                     why_not, https, domains, domain.c_str());
+                break;
+            }
+            case MkwRiftWiiPath::NoNames:
+                logf("WFC: no Nintendo server name was found to change (the game looks already patched "
+                     "for a server), so RiftWii's root CA is not put in and the game is left as it is\n");
+                break;
+        }
+        // Only when the game is pointed at our server: our server is the
+        // one that gives an old license a new profile.
+        if (domains != 0) ApplyMkwReregister(loaded);
+        MkwRceFix(region);
         return;
     }
     unsigned https = 0, domains = 0;

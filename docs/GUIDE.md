@@ -1396,9 +1396,21 @@ game at a replacement:
 - *Custom*: the server in `wfc_domain = <domain>` in
   `sd:/riftwii/settings.txt` (4 to 16 characters, as it replaces
   "nintendowifi.net").
+- *RiftWii*: RiftWii's own server (wfc.riftwii.com). Mario Kart Wii
+  keeps its secure connection and trusts RiftWii's certificate instead
+  of Nintendo's (if that can't be set up for a copy of the game, it
+  connects without encryption instead, as other games do, and
+  `boot.log` says why); other games are pointed at it as for a custom
+  server. A Mario Kart Wii license that has been online on another
+  server (Wiimmfi, Nintendo's) would stop with error 60000 here; when
+  RiftWii can find the game's code for it, the license signs up again
+  the first time it goes online on RiftWii's server instead, and gets a
+  new friend code on this server, which friends have to add. If an old
+  license still gets error 60000, `boot.log` says why that fix could
+  not go in for this copy of the game.
 
 Nothing changes while packs are on: Mario Kart Wii distributions bring
-their own online setup. On AltWFC or a custom server, Mario Kart Wii
+their own online setup. On AltWFC, a custom server or RiftWii, Mario Kart Wii
 also gets the fix for its remote code execution hole (Wiimmfi's and
 WiiLink's patches fix it themselves).
 
