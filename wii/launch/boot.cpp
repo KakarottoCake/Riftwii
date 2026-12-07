@@ -4112,6 +4112,10 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
                 logf("DLC: %s/%s is not listed in %s: not served\n", dir.c_str(), name.c_str(),
                      metadata->name.c_str());
             }
+            // An .app displaced by a .bin for the same record is never
+            // served, so it is not read: a bad copy of it must not stop a
+            // launch the .bin would serve.
+            if (record != kDlcNoRecord && choose_dlc_content(files, records[record]).file != &file) continue;
             // The game keeps its own copies of these songs in this same
             // folder when the player chooses the SD card: the Wii's
             // encrypted backups, with a "Bk" header and a copy of the TMD
@@ -4130,10 +4134,9 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
                         "content: copy the pack's files there, not the game's own backups";
                 return false;
             }
-            // Only the chosen file is served. An unknown ID or an .app
-            // displaced by a .bin must not get a note saying it is.
+            // Only the chosen file is served. An unknown ID must not get a
+            // note saying it is.
             if (record == kDlcNoRecord) continue;
-            if (choose_dlc_content(files, records[record]).file != &file) continue;
             // A plain song of these titles is a U8 archive; anything else
             // is served as the pack ships it, with a note, so a wrongly
             // exported song is visible in the log. Content 0 is not a song
