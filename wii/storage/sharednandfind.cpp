@@ -32,9 +32,12 @@ enum class SettingsRead { Missing, Read, Unreadable };
 // different save folder, so continuing could put the player's saves elsewhere.
 template <typename Take>
 SettingsRead each_line(const std::string& path, Take take, std::string& error) {
+    errno = 0;
     FILE* file = std::fopen(path.c_str(), "rb");
     if (file == nullptr) {
-        if (errno == ENOENT) return SettingsRead::Missing;
+        // No file, a parent that is not a folder, or no such drive (a usb:
+        // path with no drive mounted): all mean there is no file to read.
+        if (errno == ENOENT || errno == ENOTDIR || errno == ENODEV) return SettingsRead::Missing;
         error = "the other loader's settings file could not be opened";
         return SettingsRead::Unreadable;
     }
