@@ -2025,20 +2025,31 @@ Riivolution's patch-format wiki does not document the element, so
 RiftWii's behaviour comes from testing. RiftWii reads the folder's
 `private/wii/data/<code>` itself and answers the game from there while
 it runs. Each `<NNN>.bin` file is the content the game opens by that
-number, and the folder must also hold the title's own `title.tmd`: its
-content records say each content's ID, type and size, which are not made
-up from the numbers (Rock Band 3's content 223 has the ID 0xE8, and its
-first content's type is 0x0001). Only the records whose `<NNN>.bin` file
-is there are served, so a pack can ship a title's whole TMD and just the
+three-digit decimal index. A decrypted file named with its eight-digit
+hexadecimal content ID, such as `000000e8.app`, works too, with any mix
+of upper- and lowercase letters. These are the names used by WAD
+unpackers; RiftWii does not read a WAD or decrypt its contents here.
+If both names refer to the same content, the `.bin` wins and `boot.log`
+says which file was chosen.
+The folder must also hold the title's own `title.tmd`. If that name is
+absent, exactly one other file ending in `.tmd` is accepted, ignoring
+case. Several other `.tmd` files stop the launch: the error names them
+and asks for the one to use to be named `title.tmd`.
+The TMD's content records say each content's ID, type and size, which
+are not made up from the numbers (Rock Band 3's content 223 has the ID
+0xE8, and its first content's type is 0x0001). Only the records with a
+matching `.bin` or `.app` file are served, so a pack can ship a title's whole TMD and just the
 songs it adds: a full Rock Band 3 title lists 501 contents, and the
 count the game reads is the number of contents the folder holds (every
-listed `<NNN>.bin` there, `000.bin` included, which is not a song). The game
-also reads the title's own TMD whole: the folder's `title.tmd` is served
+listed content there, index 0 included, which is not a song). The game
+also reads the title's own TMD whole: the chosen `.tmd` file is served
 with its signature and all its records, as a console serves the title it
 has installed, while the songs the game lists and plays are the ones on
-the card. A record without its file, and a `<NNN>.bin` the TMD does not
-list, are named in `boot.log`. The folder must be on the SD card: a folder that is missing,
-holds no plain content, has no `title.tmd` or lies too far into the card
+the card. Missing contents are counted in `boot.log`, and each `.bin`
+or `.app` the TMD does not list is named there. A file shorter than its
+TMD size stops the launch; extra bytes, such as decryption padding, are
+logged and are not served. The folder must be on the SD card: a folder that is missing,
+holds no plain content, has no usable `.tmd` or lies too far into the card
 for the game's paths stops the launch with the reason. A pack on a USB
 drive finds its folder on that drive, so its launch stops too, saying
 RiftWii reads DLC from the SD card only: put such a pack on the SD card.

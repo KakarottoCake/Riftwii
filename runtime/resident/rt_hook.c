@@ -2925,12 +2925,22 @@ static const uint8_t* rt_dlc_record_of(const struct rtdlc_state* d, const struct
     return 0;
 }
 
-/* "file" plus <dlc root>/private/wii/data/<title>/<index>.bin, into the
+/* "file" plus <dlc root>/private/wii/data/<title>/<found filename>, into the
  * state's path buffer: the engine addresses it through 32-bit fields. */
 static int rt_dlc_content_path(const struct rtdlc_state* d, const struct rtdlc_title* t, uint32_t index,
                                char* out) {
     uint32_t at = 0, i;
-    if (d->root_len > RTFS_PATH_BYTES - 35u) return 0;
+    const uint8_t* tmd = rt_dlc_card_of(d, t);
+    const uint8_t* record = rt_dlc_record_of(d, t, index);
+    const uint32_t header = rt_dlc_tmd_header(t, tmd);
+    const uint8_t* name;
+    uint32_t ordinal, length = 0;
+    if (record == 0) return 0;
+    ordinal = (uint32_t)(record - tmd - header - RTDLC_TMD_CONTENTS_IN) / RTDLC_TMD_CONTENT_BYTES;
+    name = tmd + t->card_size + ordinal * RTDLC_CONTENT_NAME_BYTES;
+    while (length < RTDLC_CONTENT_NAME_BYTES && name[length] != 0) ++length;
+    if (length == 0 || length == RTDLC_CONTENT_NAME_BYTES ||
+        d->root_len + 28u + length > RTFS_PATH_BYTES) return 0;
     /* Spelled out like the import's hidden names: string literals would
      * land in .rodata and break the blob's position independence. */
     out[at++] = 'f'; out[at++] = 'i'; out[at++] = 'l'; out[at++] = 'e';
@@ -2944,10 +2954,7 @@ static int rt_dlc_content_path(const struct rtdlc_state* d, const struct rtdlc_t
     out[at++] = (char)((t->title >> 8) & 0xFFu);
     out[at++] = (char)(t->title & 0xFFu);
     out[at++] = '/';
-    out[at++] = (char)('0' + (char)(index / 100u));
-    out[at++] = (char)('0' + (char)((index / 10u) % 10u));
-    out[at++] = (char)('0' + (char)(index % 10u));
-    out[at++] = '.'; out[at++] = 'b'; out[at++] = 'i'; out[at++] = 'n';
+    for (i = 0; i < length; ++i) out[at++] = (char)name[i];
     out[at] = 0;
     return 1;
 }

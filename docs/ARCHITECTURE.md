@@ -108,6 +108,18 @@ requests, so a problem report says whether the card answered them. A game
 left any other way (power off, a crash) writes no DLC report. A pack whose only
 redirect is its DLC gets the log too, without a save folder.
 
+For a pack's `<dlc>` folder, `wii/launch/boot.cpp` stages the title's
+original TMD and a second TMD containing only the contents found on the
+card. `src/data/dlcfiles.cpp` matches three-digit `.bin` names by content
+index and eight-digit hexadecimal `.app` names by content ID; an explicit
+`.bin` takes priority when both match. It chooses `title.tmd` first, or
+the sole other `.tmd` file when that name is absent, ignoring case.
+The loader stores each chosen content filename in a fixed 13-byte slot
+immediately after the card TMD, in record order. These private names are
+not part of either TMD served to the game. The runtime uses them to open
+the actual card files while the game continues to ask by content index.
+The file engine's context and the title table keep their existing layout.
+
 **Pad hook** (`runtime/pad/`, `runtime/rtgcad.c`). With the GameCube
 adapter on, a second blob hooks the game's `PADRead` and
 `PADControlMotor` (found by structure too) and runs the WUP-028 driver
