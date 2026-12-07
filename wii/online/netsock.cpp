@@ -72,29 +72,47 @@ constexpr std::size_t kSendPiece = 0x8000;
 // RiftWii's own handle on IOS's socket device for these sends, opened at
 // the first one and kept until the socket service stops (shut_down_stack),
 // as the in-game reader keeps its own. Opening and closing it around each
-// send stalled the first SMB request in Dolphin.
+// send stalled the first SMB request in Dolphin. With it, the buffer the
+// bytes are copied into: IOS reads them by DMA, so a 32-byte-aligned copy
+// (flushed by IOS_Ioctlv), taken once rather than from the capped heap at
+// every send, as libogc keeps a heap of its own for its copies.
 s32 g_send_top = -1;
+void* g_send_buffer = nullptr;
+
+// Lets go of both (shut_down_stack, NetStop).
+void close_send_handle() {
+    if (g_send_top >= 0) IOS_Close(g_send_top);
+    g_send_top = -1;
+    free(g_send_buffer);
+    g_send_buffer = nullptr;
+}
+
 s32 ios_send_once(s32 socket, const void* data, std::size_t length) {
     const std::size_t piece = std::min(length, kSendPiece);
-    // IOS reads the bytes by DMA: a 32-byte-aligned copy, flushed by
-    // IOS_Ioctlv, as libogc makes in its own heap.
-    void* buffer = memalign(32, (piece + 31) & ~std::size_t(31));
-    if (buffer == nullptr) return -ENOMEM;
-    std::memcpy(buffer, data, piece);
+    if (g_send_buffer == nullptr) g_send_buffer = memalign(32, kSendPiece);
+    if (g_send_buffer == nullptr) return -ENOMEM;
+    if (g_send_top < 0) g_send_top = IOS_Open("/dev/net/ip/top", 0);
+    if (g_send_top < 0) {
+        logf("Network: IOS's socket device did not open for a send (%d)\n", static_cast<int>(g_send_top));
+        return -ENODEV;
+    }
+    std::memcpy(g_send_buffer, data, piece);
     // socket, flags, "has a destination" (0: the socket is connected) and
     // room for an address IOS doesn't read here; 0x28 bytes, as libogc.
     alignas(32) u32 params[10] = {};
     params[0] = static_cast<u32>(socket);
     params[1] = kIosSendNoWait;
     alignas(32) ioctlv vectors[2];
-    vectors[0].data = buffer;
+    vectors[0].data = g_send_buffer;
     vectors[0].len = static_cast<u32>(piece);
     vectors[1].data = params;
     vectors[1].len = sizeof(params);
-    if (g_send_top < 0) g_send_top = IOS_Open("/dev/net/ip/top", 0);
-    const s32 result = g_send_top >= 0 ? IOS_Ioctlv(g_send_top, kIosSendTo, 2, 0, vectors) : -ENODEV;
-    free(buffer);
-    return result == kIosEagain ? -EAGAIN : result;
+    const s32 result = IOS_Ioctlv(g_send_top, kIosSendTo, 2, 0, vectors);
+    if (result == kIosEagain) return -EAGAIN;
+    // IOS's other errors are its own numbers, not errno's: one that happens
+    // to equal -EAGAIN (IOS's -11, cancelled) must not read as "try again".
+    if (result == -EAGAIN) return -EIO;
+    return result;
 }
 
 // Within the pause after the last failure.
@@ -471,8 +489,7 @@ void forget_connection() {
 
 // Closes IOS's socket service (see NetStop).
 void shut_down_stack() {
-    if (g_send_top >= 0) IOS_Close(g_send_top);
-    g_send_top = -1;
+    close_send_handle();
     net_deinit();
     // libogc closes /dev/net/ip/top separately from the socket service
     // started through KD. Both must be released when the next program
@@ -625,6 +642,9 @@ void NetStopMenuRetry() {
 
 void NetStop() {
     NetWaitForBackground();
+    // A send can open the handle after the service was already stopped
+    // (shut_down_stack after a failure): it goes before any IOS reload too.
+    close_send_handle();
     if (!g_needs_cleanup) return;
     shut_down_stack();
 }
