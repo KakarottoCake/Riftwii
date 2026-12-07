@@ -8547,8 +8547,12 @@ static int MenuSource(FrontendState& state)
 			g_all3dDoneNote = tr("3D covers stopped: the SD card could not save one. Check that it has free space.");
 			g_all3dDoneUntil = gettime() + secs_to_ticks(8);
 		}
-		if (g_all3dCovers && !g_all3dListed && !g_scanning) {
-			// Every game of every drive, whatever view, search or genre Home shows,
+		// The list is made once, so it waits for the share scan's games too:
+		// listed before they are taken, they would never be looked at
+		// (CodeRabbit on #700).
+		const bool sharesStillToCome = g_networkScanDue || g_networkScanStarted || g_networkScanAbsent;
+		if (g_all3dCovers && !g_all3dListed && !g_scanning && !sharesStillToCome) {
+			// Every game of every drive and share, whatever view, search or genre Home shows,
 			// by the names their tiles ask for pictures by (CoverName).
 			std::set<std::string> listed;
 			for (const HomeRow& row : HomeRows(state, false, true)) {
