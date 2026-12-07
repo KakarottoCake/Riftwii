@@ -7,6 +7,8 @@
 #include <network.h>
 #include <ogc/ipc.h>
 #include <ogc/lwp.h>
+#include <ogc/machine/processor.h>
+#include <ogc/mutex.h>
 #include <ogc/lwp_watchdog.h>
 #include <poll.h>
 #include <unistd.h>
@@ -76,11 +78,33 @@ constexpr std::size_t kSendPiece = 0x8000;
 // bytes are copied into: IOS reads them by DMA, so a 32-byte-aligned copy
 // (flushed by IOS_Ioctlv), taken once rather than from the capped heap at
 // every send, as libogc keeps a heap of its own for its copies.
+// The menu's heap is full of its own art by the time the network is used,
+// so the buffer in practice comes from the heap's MEM2 part.
 s32 g_send_top = -1;
 void* g_send_buffer = nullptr;
+// One send at a time through them: the network's worker and the menu's
+// thread can both have a connection (a plugin's download doesn't go
+// through the worker), and NetStop closes them from either. Made at the
+// first use, with interrupts off so two threads can't both make it.
+mutex_t g_send_lock = LWP_MUTEX_NULL;
+
+class SendLock {
+public:
+    SendLock() {
+        u32 level;
+        _CPU_ISR_Disable(level);
+        if (g_send_lock == LWP_MUTEX_NULL) LWP_MutexInit(&g_send_lock, false);
+        _CPU_ISR_Restore(level);
+        LWP_MutexLock(g_send_lock);
+    }
+    ~SendLock() { LWP_MutexUnlock(g_send_lock); }
+    SendLock(const SendLock&) = delete;
+    SendLock& operator=(const SendLock&) = delete;
+};
 
 // Lets go of both (shut_down_stack, NetStop).
 void close_send_handle() {
+    const SendLock lock;
     if (g_send_top >= 0) IOS_Close(g_send_top);
     g_send_top = -1;
     free(g_send_buffer);
@@ -88,6 +112,7 @@ void close_send_handle() {
 }
 
 s32 ios_send_once(s32 socket, const void* data, std::size_t length) {
+    const SendLock lock;
     const std::size_t piece = std::min(length, kSendPiece);
     if (g_send_buffer == nullptr) g_send_buffer = memalign(32, kSendPiece);
     if (g_send_buffer == nullptr) return -ENOMEM;
