@@ -34,9 +34,11 @@ KIB = 1024
 CAPS = {
     # Below the MEM1 arena's top in an ordinary launch.
     # rt and rt_rvz raised on 5 Dec for main's DLC work (#679): the
-    # runtime grew there, not in this change.
+    # runtime grew there, not in this change. rt_rvz again on 7 Dec for
+    # main's network shares (#699: the RVZ runtime reads a game's groups
+    # from a share).
     "rt": 52 * KIB,             # the mods' runtime (46,816; 51,520 after #679)
-    "rt_rvz": 69 * KIB,         # the runtime with the RVZ reader (64,032; 69,152 after #679)
+    "rt_rvz": 74 * KIB,         # the runtime with the RVZ reader (64,032; 69,152 after #679; 74,688 after #699)
     "vsd": 12 * KIB,            # the SD card passed through (10,496)
     "fault": 4 * KIB,           # the crash recorder (2,560)
     "shot": 6 * KIB,            # screenshots (4,544)
@@ -63,8 +65,9 @@ CAPS = {
 # The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,
 # the SD card passed through, the crash recorder, screenshots, the Wii
 # Remote log (its biggest build) and the pad code's jumps (92,928 on 30 Nov;
-# 98,048 on 5 Dec, after main's DLC work, #679, grew the RVZ runtime).
-TOTAL_CAP = 97 * KIB
+# 98,048 on 5 Dec, after main's DLC work, #679, grew the RVZ runtime;
+# 103,584 on 7 Dec, after main's network shares, #699, grew it again).
+TOTAL_CAP = 103 * KIB
 TOTAL_PARTS = ("rt_rvz", "vsd", "fault", "shot")
 # A launch takes one Wii Remote log build: the biggest of them is charged.
 WLOG_BUILDS = ("wlog", "wlog_trace", "wlog_translate")
