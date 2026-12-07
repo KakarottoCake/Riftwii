@@ -84,6 +84,22 @@ bool read_text(const std::string& path, std::string& out) {
     return true;
 }
 
+// FAT also gives every long name a short 8.3 alias ("SHARES~1.BAK" for
+// shares.txt.bak, "SHARES~1.PAR" for shares.txt.part), and opening the alias
+// opens the same file. The alias's exact spelling depends on what else was in
+// the folder when the file was made (Windows switches to a hashed form such
+// as "SH3F2A~1.BAK" after a few clashes), so any 8.3 name with a "~" and the
+// extension TXT, BAK or PAR is treated as one. A pack that names its own
+// files by their short aliases is unheard of, so this costs nothing real.
+bool short_name_of_share_settings(const std::string& lowercase_name) {
+    const std::size_t dot = lowercase_name.rfind('.');
+    if (dot == std::string::npos || dot == 0 || dot > 8) return false;
+    const std::string base = lowercase_name.substr(0, dot);
+    const std::string extension = lowercase_name.substr(dot + 1);
+    if (base.find('~') == std::string::npos) return false;
+    return extension == "txt" || extension == "bak" || extension == "par";
+}
+
 // True for a file named shares.txt, shares.txt.bak or shares.txt.part (the
 // copies a save leaves), in any folder and any letter case. FAT ignores case
 // and the C library accepts "//" and "..", so comparing the whole path would
@@ -97,7 +113,8 @@ bool names_share_settings(const std::string& path) {
     std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1);
     while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.pop_back();
     for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return name == "shares.txt" || name == "shares.txt.bak" || name == "shares.txt.part";
+    if (name == "shares.txt" || name == "shares.txt.bak" || name == "shares.txt.part") return true;
+    return short_name_of_share_settings(name);
 }
 
 ReportPart file_part(const std::string& path) {
