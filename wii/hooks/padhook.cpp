@@ -1789,7 +1789,8 @@ void read_patched_code(const std::vector<MemoryPatch>& patches, PatchedCode& out
 
 bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<MemoryPatch>& patches,
                         const std::vector<MemoryRegion>& loaded, bool program_from_pack, bool standin, bool nunchuk,
-                        bool sideways, bool pointing, bool usb, PadHook& out, std::string& why) {
+                        bool sideways, bool pointing, bool usb, bool native_home, PadHook& out,
+                        std::string& why) {
     out = PadHook{};
     out.demo = demo;
     out.standin = standin;
@@ -2174,27 +2175,35 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     if (!usb) {
         // A pack that brings its own controller code turned the stand-in off:
         // with no adapter there's nothing left for the hook to do.
-        // Unless it's there for the HOME Menu's combo alone: a GameCube
-        // controller in the Wii's own port, in a game that reads those ports
-        // itself (PADRead), with the combo on (not Settings > Leaving a game:
-        // HOME only). Every pad build honours RT_PAD_FLAG_NO_USB.
-        const bool home_found = out.hbm_calc != 0 && (out.hbm_select != 0 || out.hbm_calc_selects);
-        const bool home_combo = !out.standin && out.read != 0 && Settings().leave_buttons != "off";
+        // Unless it's there for the combo alone: a GameCube controller was in
+        // the Wii's own port as the launch started (native_home), in a game
+        // that reads those ports itself (PADRead), with the combo on (not
+        // Settings > Leaving a game: HOME only). Every pad build honours
+        // RT_PAD_FLAG_NO_USB.
+        const bool home_found = out.kpad_read != 0 && out.wpad_probe != 0 && out.hbm_calc != 0 &&
+                                (out.hbm_select != 0 || out.hbm_calc_selects);
+        const bool home_combo = native_home && !out.standin && out.read != 0 && Settings().leave_buttons != "off";
         if (!out.standin && !home_combo) {
-            why = "no adapter, and a pack brings its own controller code (the stand-in is off), so there's nothing "
-                  "for the hook to do";
+            why = native_home ? "no adapter, and the game doesn't read the Wii's own GameCube ports itself, so "
+                                "there's nothing for the hook to do"
+                              : "no adapter, and a pack brings its own controller code (the stand-in is off), so "
+                                "there's nothing for the hook to do";
             return false;
         }
-        // No adapter: the hook is there for the stand-in or the combo, which
-        // need the game's KPAD read and WPADProbe (plan_pad_hook's
-        // wants_home_build), and the combo the HOME Menu too. Without them it
-        // would do nothing, so no hook, and no pads plugin to fail the launch
-        // over (CodeRabbit on #616).
-        if (out.kpad_read == 0 || out.wpad_probe == 0 || (home_combo && !home_found)) {
-            why = out.standin ? "no adapter, and the game's KPAD read or WPADProbe that the GameCube controllers' "
-                                "stand-in needs wasn't found"
-                              : "no adapter, and the game's HOME Menu, which the combo on the Wii's own GameCube "
-                                "ports opens, wasn't found";
+        // No adapter: the stand-in needs the game's KPAD read and WPADProbe
+        // (plan_pad_hook's wants_home_build). The combo opens the HOME Menu
+        // where it was found, else goes back to RiftWii as through the
+        // adapter, so it needs one of the two. Without them the hook would
+        // do nothing, so no hook, and no pads plugin to fail the launch over
+        // (CodeRabbit on #616).
+        if (out.standin && (out.kpad_read == 0 || out.wpad_probe == 0)) {
+            why = "no adapter, and the game's KPAD read or WPADProbe that the GameCube controllers' stand-in needs "
+                  "wasn't found";
+            return false;
+        }
+        if (home_combo && !home_found && out.return_to_menu == 0) {
+            why = "no adapter, and neither the game's HOME Menu nor its way back, which the combo on the Wii's own "
+                  "GameCube ports would use, was found";
             return false;
         }
         // A Wii U has no GameCube ports of its own: with no adapter nothing
@@ -2210,8 +2219,9 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
             logf("GameCube adapter: none in use; the hook goes in for the GameCube controllers' stand-in (the "
                  "Wii's own GameCube ports)\n");
         else
-            logf("GameCube adapter: none in use; the hook goes in for the HOME Menu's combo (L + R + Z + Start "
-                 "held) on the Wii's own GameCube ports\n");
+            logf("GameCube adapter: none in use; the hook goes in for the combo (L + R + Z + Start held) on the "
+                 "Wii's own GameCube ports, which %s\n",
+                 home_found ? "opens the game's HOME Menu" : "goes back to RiftWii (the game's HOME Menu wasn't found)");
         out.fd = -1;
         out.version = 5;
         out.no_usb = true;
@@ -2623,10 +2633,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // byte, and with Settings > Leaving a game on HOME only none were
     // looked for. Else the blob without it, as before it.
     out.home_blob = wants_home_build(out, code_build);
-    // With no adapter the hook is there only for the stand-in, which needs
-    // the HOME Menu's hooks; a build without them would ask USB on every
-    // PADRead anyway (only the stand-in builds leave it alone).
-    if (out.no_usb && !out.home_blob) {
+    // With no adapter the stand-in needs the HOME Menu's hooks. The combo
+    // on the Wii's own ports alone can take the build without them (every
+    // build leaves USB alone with RT_PAD_FLAG_NO_USB): its way back.
+    if (out.no_usb && out.standin && !out.home_blob) {
         why = "GameCube controllers as Wii controllers need the game's KPAD read, WPADProbe and HOME Menu, which "
               "weren't found";
         close_pad_handles(out);
