@@ -216,6 +216,12 @@ bool prepare_ctgpr_launch(const std::string& game_id, std::shared_ptr<const Ctgp
     request.plan = built;
 
     std::string message;
+    // The ctgpr plugin needs a large part of the plugin arena. Nothing else should
+    // be in it (the native launch never loads the pads plugin, Session's
+    // ctgpr_native), but anything that is goes now: CTGP-R takes none of
+    // RiftWii's in-game extras, so no other plugin is needed past here, and
+    // a launch must not stop only because two plugins did not fit together.
+    plugin::ShutdownAll("the ctgpr plugin needs the arena, and CTGP-R takes none of RiftWii's in-game extras");
     const std::int32_t result = plugin::Launch(kPluginName, &request, sizeof(request), message);
     // The plan needs none of the plugin's code (its containers are the DOL's
     // own types on the DOL's heap and MEM2 block): the plugin's arena goes

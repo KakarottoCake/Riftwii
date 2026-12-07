@@ -85,6 +85,10 @@ struct Session {
     // (ensure_probe), so boot_game's own load finds it already in memory.
     // Shut down with the session when the launch comes back.
     std::shared_ptr<PadsPluginForLaunch> pads_plugin;
+    // CTGP-R started natively: no pads plugin at all. CTGP-R takes none of
+    // RiftWii's in-game extras, and the ctgpr plugin, loaded after the
+    // probe, needs the plugin arena (a Wii's launch stopped with both in it).
+    bool ctgpr_native = false;
     // The game reads the SD card as it runs (packs, saves): the cIOS
     // choice keeps to the bases that reach it (image_cios_order).
     bool sd_in_use = false;

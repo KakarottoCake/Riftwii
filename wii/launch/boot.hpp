@@ -312,8 +312,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error);
 
 // Whether a launch may put the pad code in (Settings > GameCube adapter not
 // Off, or USB pads configured or plugged in), so the pads plugin is loaded
-// while the SD card is still RiftWii's (PadsPluginForLaunch).
-bool LaunchMayTakePadCode();
+// while the SD card is still RiftWii's (PadsPluginForLaunch). Never for
+// CTGP-R started natively (`ctgpr_native`, launch_preloads_pads): CTGP-R
+// takes none of RiftWii's in-game extras, and its own plugin needs the arena.
+bool LaunchMayTakePadCode(bool ctgpr_native);
 
 // Starts a WiiWare or Virtual Console game installed on the Wii with
 // RiftWii's own loader, so the game gets Back to RiftWii: reloads the IOS
