@@ -8292,7 +8292,12 @@ static int MenuSource(FrontendState& state)
 			if (shares) {
 				fclose(shares);
 				g_networkScanStarted = riftwii::wii::StartNetShareScan();
-				if (g_networkScanStarted) g_networkScanDue = false;
+				// With the network's worker free (checked above), a refusal
+				// means its job could not start (no memory for it): trying
+				// every frame would keep a network last game waiting for ever.
+				if (!g_networkScanStarted)
+					logf("Home: the network share scan could not start; network games are not looked for until the next scan.\n");
+				g_networkScanDue = false;
 			} else {
 				g_networkScanDue = false;
 				g_networkScanAbsent = !g_networkGames.empty();
