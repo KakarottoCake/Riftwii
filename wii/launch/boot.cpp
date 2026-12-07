@@ -144,8 +144,11 @@ constexpr std::uint32_t kMem2End = 0x94000000;
 constexpr std::uint32_t kMaxFstBytes = 8 * 1024 * 1024;
 constexpr std::uint64_t kWiiEpochOffset = 946684800;  // 2000-01-01 in Unix seconds
 
-
-std::uint8_t g_tmd[0x4A00] ATTRIBUTE_ALIGN(32);
+// The TMD the drive returns as a partition opens: 18.5 KiB, borrowed from
+// the heap for the open and given back straight after, as the start's
+// settings read is (the test build's .bss reached the pinned buffers at
+// 0x80FFC000 with the pad code's MEM2 move on top of main).
+constexpr std::size_t kTmdBytes = 0x4A00;
 
 // Through logf: on screen with the log, held behind the game's box
 // until it is asked for, and in boot.log either way.
@@ -813,22 +816,30 @@ bool write_sd_file(const std::string& sd_path, const void* data, std::size_t len
     return ok;
 }
 
-bool open_game_partition(const PartitionEntry& partition, Tmd& tmd, std::int32_t& es_result, std::string& error) {
+// `tmd_bytes`, when given, gets the TMD as the drive returned it.
+bool open_game_partition(const PartitionEntry& partition, Tmd& tmd, std::int32_t& es_result, std::string& error,
+                         std::vector<std::uint8_t>* tmd_bytes = nullptr) {
     if ((partition.offset >> 2) > 0xFFFFFFFFull) {
         error = "partition offset beyond the drive's range";
         return false;
     }
-    std::memset(g_tmd, 0, sizeof(g_tmd));
-    if (!di::open_partition(static_cast<std::uint32_t>(partition.offset >> 2), g_tmd, sizeof(g_tmd), es_result, error)) {
+    std::uint8_t* const buffer = static_cast<std::uint8_t*>(memalign(32, kTmdBytes));
+    if (buffer == nullptr) {
+        error = "no memory for the partition's TMD (18.5 KiB)";
         return false;
     }
-    if (es_result < 0) {
+    std::memset(buffer, 0, kTmdBytes);
+    bool ok = di::open_partition(static_cast<std::uint32_t>(partition.offset >> 2), buffer, kTmdBytes, es_result, error);
+    if (ok && es_result < 0) {
         // The drive answered but ES refused the ticket/TMD: the partition
         // key is not set up and every read would return garbage.
         error = "ES refused the partition (ES result " + std::to_string(es_result) + ")";
-        return false;
+        ok = false;
     }
-    return parse_tmd(g_tmd, di::kTmdBufferBytes, tmd, error);
+    if (ok) ok = parse_tmd(buffer, di::kTmdBufferBytes, tmd, error);
+    if (ok && tmd_bytes != nullptr) tmd_bytes->assign(buffer, buffer + di::kTmdBufferBytes);
+    free(buffer);
+    return ok;
 }
 
 // Region letter of the game id to the VI standard the game expects; -1
@@ -1037,8 +1048,7 @@ bool probe_disc(DiscProbe& out, std::string& error, const ProbeOptions& options)
     // Opening the partition identifies the game in ES. With this IOS
     // kept for the launch, even the probe is too late after that point.
     prepare_d2x_return_to(disc_d2x_return_title());
-    if (!open_game_partition(out.partition, out.tmd, out.es_result, error)) return false;
-    out.tmd_bytes.assign(g_tmd, g_tmd + di::kTmdBufferBytes);
+    if (!open_game_partition(out.partition, out.tmd, out.es_result, error, &out.tmd_bytes)) return false;
     out.running_ios = IOS_GetVersion();
     logf("TMD: title %08x-%08x v%u, needs IOS%u (ES result %d); running IOS%d\n",
          static_cast<unsigned>(out.tmd.title_id >> 32), static_cast<unsigned>(out.tmd.title_id),
