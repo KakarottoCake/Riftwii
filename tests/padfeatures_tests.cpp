@@ -189,6 +189,25 @@ void TestGameCubeInfoTaken() {
     EXPECT_FALSE(features.lost(PadFeature::StandIn, settled));
 }
 
+// The way back rides on the IPC submit routine's hook, which tells it a
+// save is under way: a code over that hook turns it off, so it can't leave
+// in the middle of a save; a code over OSSleepThread's alone (from where it
+// leaves) leaves it on (CodeRabbit on #670).
+void TestWayBackSubmitTaken() {
+    constexpr std::uint32_t kSubmit = 0x80200700u;
+    constexpr std::uint32_t kSleep = 0x80200800u;
+    CodeLedger ledger;
+    Memory memory;
+    hook(ledger, memory, {kSubmit, kSleep});
+    PadFeatureHooks features;
+    features.add(PadFeature::WayBack, ledger, {kSubmit});
+    EXPECT_FALSE(features.lost(PadFeature::WayBack, settle(ledger, memory)));
+    memory.words[kSleep] = kCodeWord;
+    EXPECT_FALSE(features.lost(PadFeature::WayBack, settle(ledger, memory)));
+    memory.words[kSubmit] = kCodeWord;
+    EXPECT_TRUE(features.lost(PadFeature::WayBack, settle(ledger, memory)));
+}
+
 // More hooks than a row holds: the part counts as lost, which only turns it
 // off.
 void TestTooMany() {
@@ -211,6 +230,7 @@ int main() {
     TestOtherOwners();
     TestStandInReadsTaken();
     TestGameCubeInfoTaken();
+    TestWayBackSubmitTaken();
     TestTooMany();
     if (g_failures) {
         std::cerr << g_failures << " padfeatures check(s) failed" << std::endl;

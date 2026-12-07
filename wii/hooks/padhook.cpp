@@ -3327,13 +3327,17 @@ PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
                           {hook.wpad_set_format, wpad_read, hook.kpad_read, hook.wpad_probe});
         keep.classic_state = hook.gcwii_base;
     }
+    if (hook.code_base == 0) return keep;
+    const auto* installed = reinterpret_cast<const rt_pad_header*>(hook.code_base);
+    const auto* ctx = reinterpret_cast<const rt_pad_context*>(hook.code_base + installed->context_offset);
+    keep.context = reinterpret_cast<std::uint32_t>(ctx);
+    // The way back, in either blob's context, where install turned it on: it
+    // learns of saves through the IPC submit routine's hook.
+    if (ctx->return_to_menu != 0) keep.features.add(riftwii::PadFeature::WayBack, ledger, {hook.ipc_submit});
     // The HOME Menu by the controller and the stand-in, where install turned
     // them on: only the HOME Menu's blob has home_on and gcwii in its
     // context (no_home).
-    if (hook.home_blob && hook.code_base != 0) {
-        const auto* installed = reinterpret_cast<const rt_pad_header*>(hook.code_base);
-        const auto* ctx = reinterpret_cast<const rt_pad_context*>(hook.code_base + installed->context_offset);
-        keep.context = reinterpret_cast<std::uint32_t>(ctx);
+    if (hook.home_blob) {
         if (ctx->home_on != 0)
             keep.features.add(riftwii::PadFeature::HomeByController, ledger,
                               {hook.kpad_read, hook.wpad_probe, hook.hbm_calc, hook.hbm_select});
@@ -3413,6 +3417,14 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
         ctx->gcwii = 0;
         ctx->kpad_connect = 0;
         DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
+    }
+    if (pad_stays && keep.features.lost(riftwii::PadFeature::WayBack, result.settled)) {
+        // With the IPC submit routine's hook gone, the way back can't tell a
+        // save is under way and could leave in the middle of one: off, as
+        // install leaves it without that hook (CodeRabbit on #670).
+        auto* ctx = reinterpret_cast<rt_pad_context*>(keep.context);
+        ctx->return_to_menu = 0;
+        DCFlushRange(&ctx->return_to_menu, sizeof(ctx->return_to_menu));
     }
     return result;
 }

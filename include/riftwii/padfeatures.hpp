@@ -31,8 +31,13 @@ enum class PadFeature : std::uint8_t {
     // leaves it off, so PADRead and the game's sleeps never announce a Wii
     // controller the game's reads can't get (CodeRabbit on #680).
     StandIn,
+    // The way back to RiftWii by the controller (ctx->return_to_menu): the
+    // IPC submit routine's hook, which tells it a save is under way. Without
+    // that hook it would leave with no save guard, so it goes off, as
+    // install leaves it off without the hook (CodeRabbit on #670).
+    WayBack,
 };
-constexpr unsigned kPadFeatures = 3;
+constexpr unsigned kPadFeatures = 4;
 
 class PadFeatureHooks {
 public:
