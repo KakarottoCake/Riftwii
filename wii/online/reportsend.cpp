@@ -84,15 +84,20 @@ bool read_text(const std::string& path, std::string& out) {
     return true;
 }
 
-// True for any file named shares.txt (or its .bak and .part copies), in any
-// folder and any letter case. FAT ignores case and the C library accepts
-// "//" and "..", so comparing the whole path would let "RiftWii//Shares.txt"
-// from a pack's list read the very same file.
+// True for a file named shares.txt, shares.txt.bak or shares.txt.part (the
+// copies a save leaves), in any folder and any letter case. FAT ignores case
+// and the C library accepts "//" and "..", so comparing the whole path would
+// let "RiftWii//Shares.txt" from a pack's list read the very same file. FAT
+// also drops trailing dots and spaces from a name, so those are dropped here
+// before comparing. A path with a NUL byte counts too: the file opened would
+// be the one named before the NUL, which this check never saw.
 bool names_share_settings(const std::string& path) {
+    if (path.find('\0') != std::string::npos) return true;
     const std::size_t slash = path.find_last_of("/:");
     std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1);
+    while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.pop_back();
     for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return name.compare(0, 10, "shares.txt") == 0;
+    return name == "shares.txt" || name == "shares.txt.bak" || name == "shares.txt.part";
 }
 
 ReportPart file_part(const std::string& path) {
