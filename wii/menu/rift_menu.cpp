@@ -1320,6 +1320,7 @@ static std::vector<riftwii::wii::ImageGame> g_networkTiles;
 static bool g_networkScanDue = false;
 static bool g_networkScanStarted = false;
 static bool g_networkScanAbsent = false;
+static bool g_networkScanDiscard = false;
 
 // B held on the search button: a game at random from the ones Home shows.
 // Not the disc drive's tile or a homebrew app, and not a profile's tile
@@ -6605,7 +6606,12 @@ static bool SaveShareChange(const std::string& original, std::size_t line,
 		ShareSettingsError(error);
 		return false;
 	}
-	// Home takes any old pending result first, then starts this fresh scan.
+	// Old tiles contain the old credentials. Remove them now, and discard
+	// any scan already running before letting a fresh scan repopulate Home.
+	g_networkGames.clear();
+	g_networkTiles.clear();
+	g_networkScanDiscard = g_networkScanStarted;
+	g_networkScanAbsent = false;
 	g_networkScanDue = true;
 	return true;
 }
@@ -6648,11 +6654,17 @@ static void TestShareConnection(const riftwii::netshare::Address& address)
 			case ShareTestFailure::Share:
 				message = tr("The share name was not found. Check Share and folder on the server.");
 				break;
+			case ShareTestFailure::AccessDenied:
+				message = tr("The server accepted the login, but this user may not read the share. Check the share's permissions.");
+				break;
 			case ShareTestFailure::Other:
 				message = tr("The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.");
 				break;
 			case ShareTestFailure::Folder:
 				message = tr("The folder could not be read. Check its path and read access. See session.log for details.");
+				break;
+			case ShareTestFailure::Protocol:
+				message = tr("The connection could not be set up. See session.log for details.");
 				break;
 			default:
 				message = tr("Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details.");
@@ -6707,10 +6719,6 @@ static bool EditNetworkShare(const std::string& original, std::size_t line, rift
 	EmulatorRowsPage(line == 0 ? tr("Add share") : tr("Edit share"), rows, help, [&](int clicked, int) {
 		if (clicked == 0) {
 			address.protocol = address.protocol == Protocol::Smb2 ? Protocol::Nfs4 : Protocol::Smb2;
-			if (address.protocol == Protocol::Nfs4) {
-				address.user.clear();
-				address.password.clear();
-			}
 		} else if (clicked == 1) {
 			AskShareField(address.host, tr("Server"), 254);
 		} else if (clicked == 2) {
@@ -6720,20 +6728,26 @@ static bool EditNetworkShare(const std::string& original, std::size_t line, rift
 		} else if (clicked == 4 && address.protocol == Protocol::Smb2) {
 			AskShareField(address.password, tr("Password"), 32, true);
 		} else if (clicked >= 5) {
-			address.share.clear();
-			address.folder = path;
-			if (address.protocol == Protocol::Smb2) {
+			// Keep the SMB login in the draft when trying NFS. Only the
+			// address used for validation, testing and saving omits it.
+			Address connection = address;
+			connection.share.clear();
+			connection.folder = path;
+			if (connection.protocol == Protocol::Smb2) {
 				const auto slash = path.find('/');
-				address.share = path.substr(0, slash);
-				address.folder = slash == std::string::npos ? "" : path.substr(slash + 1);
+				connection.share = path.substr(0, slash);
+				connection.folder = slash == std::string::npos ? "" : path.substr(slash + 1);
+			} else {
+				connection.user.clear();
+				connection.password.clear();
 			}
 			std::string encoded, error;
-			if (!encode_address(address, encoded, error)) {
+			if (!encode_address(connection, encoded, error)) {
 				ShareSettingsError(error);
 			} else if (clicked == 5) {
-				TestShareConnection(address);
+				TestShareConnection(connection);
 			} else {
-				saved = SaveShareChange(original, line, &address);
+				saved = SaveShareChange(original, line, &connection);
 				if (saved) return true;
 			}
 		}
@@ -6774,10 +6788,10 @@ static void MenuNetworkShares()
 		for (const Address& address : addresses) {
 			FlowRow row;
 			row.kind = FlowRow::Kind::Action;
-			row.label = FlatCapped(address.label(), 46);
+			row.label = FlatCapped(address.menu_label(), 46);
 			row.opens = true;
 			rows.push_back(std::move(row));
-			help.push_back(address.label());
+			help.push_back(address.menu_label());
 		}
 		if (!errors.empty()) {
 			FlowRow row;
@@ -6803,10 +6817,10 @@ static void MenuNetworkShares()
 			actions[0].kind = actions[1].kind = FlowRow::Kind::Action;
 			actions[0].label = tr("Edit");
 			actions[1].label = tr("Remove");
-			std::vector<std::string> notes(2, address.label());
+			std::vector<std::string> notes(2, address.menu_label());
 			EmulatorRowsPage(tr("Network share"), actions, notes, [&](int action, int) {
 				if (action == 0) return EditNetworkShare(original, lines[index], address);
-				if (ShowPopup(tr("Remove share?"), address.label(), tr("Remove"), tr("Cancel")) != 0) return false;
+				if (ShowPopup(tr("Remove share?"), address.menu_label(), tr("Remove"), tr("Cancel")) != 0) return false;
 				return SaveShareChange(original, lines[index], nullptr);
 			});
 		}
@@ -9040,6 +9054,11 @@ static int MenuSource(FrontendState& state)
 			std::string error;
 			if (g_networkScanAbsent) g_networkGames.clear();
 			else riftwii::wii::TakeNetShareGames(g_networkGames, error);
+			if (g_networkScanDiscard) {
+				g_networkGames.clear();
+				error.clear();
+				g_networkScanDiscard = false;
+			}
 			g_networkScanStarted = false;
 			g_networkScanAbsent = false;
 			g_networkTiles.clear();

@@ -5987,3 +5987,9 @@ msgstr "shares.txtを保存できませんでした。SDカードの空き容量
 
 msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
 msgstr "サーバーがSMBを拒否したか、非対応の設定を要求しています。署名や暗号化を必須にせず、SMB 3.0を許可する必要があります。"
+
+msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
+msgstr "ログインできましたが、このユーザーは共有を読み取れません。共有のアクセス権限を確認してください。"
+
+msgid "The connection could not be set up. See session.log for details."
+msgstr "接続できませんでした。詳しくはsession.logを確認してください。"

@@ -33,6 +33,8 @@ struct Address {
 
     // Omits the password and folder, even when either contains '@'.
     std::string label() const;
+    // The settings page also needs the configured path to distinguish shares.
+    std::string menu_label() const;
 };
 
 struct ConfigError {

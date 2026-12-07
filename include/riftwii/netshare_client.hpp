@@ -11,6 +11,11 @@
 
 namespace riftwii::netshare {
 
+enum class ConnectFailure {
+    None, AddressNotFound, Connection, LoginRefused, ShareNotFound,
+    ShareAccessDenied, UnsupportedSecurity, Protocol, NfsPath,
+};
+
 // One TCP connection. send/receive transfer exactly length bytes within
 // timeout_ms, including partial socket transfers. False closes the exchange.
 // Tests can provide scripted replies without a socket or a running server.
@@ -19,6 +24,8 @@ public:
     virtual ~Transport() = default;
     virtual bool connect(const std::string& host, std::uint16_t port, int timeout_ms,
                          std::string& error) = 0;
+    // The last failed connect, independent of its human-readable explanation.
+    virtual ConnectFailure connect_failure() const { return ConnectFailure::Connection; }
     virtual bool send(const void* data, std::size_t length, int timeout_ms) = 0;
     virtual bool receive(void* data, std::size_t length, int timeout_ms) = 0;
     virtual void close() = 0;
@@ -61,6 +68,8 @@ public:
     Client& operator=(const Client&) = delete;
 
     bool connect(const Address& address, std::string& error) override;
+    // Retained through disconnect; reset on every connect attempt.
+    ConnectFailure connect_failure() const { return connect_failure_; }
     bool list(const std::string& folder, std::vector<Entry>& out, std::string& error) override;
     bool stat(const std::string& path, Entry& out, std::string& error) override;
     bool read(const std::string& path, std::uint64_t offset, void* buffer,
@@ -78,6 +87,7 @@ public:
 private:
     struct State;
     std::unique_ptr<State> state_;
+    ConnectFailure connect_failure_ = ConnectFailure::None;
 };
 
 #ifndef GEKKO

@@ -12676,5 +12676,23 @@ T['The server refused SMB or requires unsupported settings. It must allow SMB 3.
 KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다.'
 FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans signature ni chiffrement obligatoires.'
 
+T["The server accepted the login, but this user may not read the share. Check the share's permissions."] = (
+    'El servidor aceptó el inicio de sesión, pero este usuario no tiene permiso para leer la carpeta compartida. Comprueba sus permisos.',
+    'ログインできましたが、このユーザーは共有を読み取れません。共有のアクセス権限を確認してください。',
+    'O servidor aceitou o login, mas este usuário não pode ler o compartilhamento. Confira as permissões do compartilhamento.',
+    'Il server ha accettato l’accesso, ma questo utente non può leggere la condivisione. Controlla i permessi della condivisione.',
+)
+KO["The server accepted the login, but this user may not read the share. Check the share's permissions."] = '서버가 로그인을 허용했지만 이 사용자는 공유를 읽을 수 없습니다. 공유 권한을 확인하세요.'
+FR["The server accepted the login, but this user may not read the share. Check the share's permissions."] = 'Le serveur a accepté la connexion, mais cet utilisateur ne peut pas lire le partage. Vérifiez les permissions du partage.'
+
+T['The connection could not be set up. See session.log for details.'] = (
+    'No se pudo establecer la conexión. Consulta session.log para más información.',
+    '接続できませんでした。詳しくはsession.logを確認してください。',
+    'Não foi possível estabelecer a conexão. Veja os detalhes em session.log.',
+    'Impossibile stabilire la connessione. Vedi session.log per i dettagli.',
+)
+KO['The connection could not be set up. See session.log for details.'] = '연결하지 못했습니다. 자세한 내용은 session.log를 확인하세요.'
+FR['The connection could not be set up. See session.log for details.'] = 'Impossible d’établir la connexion. Consultez session.log pour les détails.'
+
 if __name__ == "__main__":
     main()
