@@ -4813,7 +4813,7 @@ static std::int32_t DlcOpenSync(const char* path, std::uint32_t mode) {
 // Both of the /dev/es descriptors this test has the game open close.
 static std::int32_t DlcCloseSync(std::int32_t fd) { return (fd == 5 || fd == 6) ? 0 : -1; }
 
-static void TestDlcEsCard() {
+static void TestDlcEsCard(bool app_named) {
     FsMemory mem(false, false);
     if (!mem.ok) {
         g_skipped = true;
@@ -4825,8 +4825,9 @@ static void TestDlcEsCard() {
     FsFillCard(card, content, volume, 7);
     volume.root_cluster = 2;
     // The pack's DLC folder as the loader lists it: private/wii/data/sZJE
-    // holds 223.bin (23 bytes) and 224.bin (9 bytes), the two contents of
-    // one Rock Band 3 song.
+    // holds index 223 (23 bytes) and 224.bin (9 bytes), the two contents
+    // of one song. The first is tested under both naming conventions;
+    // its .app ID is deliberately different from its index.
     fatimg::Bytes first(23, 0);
     for (std::size_t i = 0; i < first.size(); ++i) first[i] = static_cast<std::uint8_t>(0x40 + i);
     fatimg::Bytes second(9, 0x7E);
@@ -4840,7 +4841,8 @@ static void TestDlcEsCard() {
     EXPECT_TRUE(card.image.write_dir({6}, fatimg::short_entry("DATA       ", 0x10, 8, 0)));
     EXPECT_TRUE(card.image.write_dir({8}, fatimg::short_entry("SZJE       ", 0x10, 10, 0)));
     {
-        fatimg::Bytes files = fatimg::short_entry("223     BIN", 0x20, 12, 23);
+        const char* first_name = app_named ? "000001DFAPP" : "223     BIN";
+        fatimg::Bytes files = fatimg::short_entry(first_name, 0x20, 12, 23);
         fatimg::Bytes other = fatimg::short_entry("224     BIN", 0x20, 13, 9);
         files.insert(files.end(), other.begin(), other.end());
         EXPECT_TRUE(card.image.write_dir({10}, files));
@@ -4889,11 +4891,18 @@ static void TestDlcEsCard() {
     card_tmd[0x1DE] = 0;
     card_tmd[0x1DF] = 2;
 
-    // What the loader stages: the pack's TMD first, then the card's.
+    // What the loader stages: the pack's TMD, the card's, then one actual
+    // filename per card record. These private names must not leak into
+    // the metadata the game reads.
     fatimg::Bytes staged;
     staged.insert(staged.end(), tmd.begin(), tmd.end());
     const std::uint32_t card_offset = static_cast<std::uint32_t>(staged.size());
     staged.insert(staged.end(), card_tmd.begin(), card_tmd.end());
+    const std::size_t names_at = staged.size();
+    staged.resize(names_at + 2 * RTDLC_CONTENT_NAME_BYTES, 0);
+    const char* first_name = app_named ? "000001dF.ApP" : "223.bin";
+    std::memcpy(staged.data() + names_at, first_name, std::strlen(first_name));
+    std::memcpy(staged.data() + names_at + RTDLC_CONTENT_NAME_BYTES, "224.bin", 7);
 
     rtdlc_title table[1];
     std::memset(table, 0, sizeof(table));
@@ -5046,6 +5055,7 @@ static void TestDlcEsCard() {
     // 0x0A: read the content through that handle. The bytes read are the
     // call's result, and the data lands in the out vector.
     EXPECT_EQ(es(0x0Au, {fd}, 0x400), 23u);
+    EXPECT_EQ(std::memcmp(low + 0x2000, first.data(), first.size()), 0);
     EXPECT_EQ(low[0x2000], 0x40);
     EXPECT_EQ(low[0x2016], 0x56);
     // The file ends there, so the answer is short because of the
@@ -5087,6 +5097,14 @@ static void TestDlcEsCard() {
     // 0x0B: close the handle (one in vector, no out one).
     EXPECT_EQ(es(0x0Bu, {fd}, 0), 0u);
 
+    // The second record keeps its own filename and bytes when the first
+    // uses .app. This also checks the slot order beside the card TMD.
+    const fatimg::Bytes second_index = {0x00, 0x00, 0x00, 0xE0};
+    EXPECT_EQ(es(0x24u, {title, view, second_index}, 0), RTDLC_HANDLE_BASE);
+    EXPECT_EQ(es(0x0Au, {fd}, 0x400), second.size());
+    EXPECT_EQ(std::memcmp(low + 0x2000, second.data(), second.size()), 0);
+    EXPECT_EQ(es(0x0Bu, {fd}, 0), 0u);
+
     // Another title, and another device: IOS's own answers.
     {
         const fatimg::Bytes other = {0x00, 0x01, 0x00, 0x05, 0x53, 0x5A, 0x4A, 0x45};
@@ -5098,7 +5116,7 @@ static void TestDlcEsCard() {
         args[1] = 0x10u;
         EXPECT_EQ(rt_on_ipc(&ctx, RT_IPC_SYNC(7), args, &result), 0);
     }
-    EXPECT_EQ(st->dlc.requests, 21u);  // 11, the five of the longer-file check and its five seeks
+    EXPECT_EQ(st->dlc.requests, 24u);  // includes the longer-file checks and the second content
 
     // A game can hold two /dev/es descriptors: the second is
     // remembered too, and what it asks comes from the card.
@@ -5150,7 +5168,8 @@ int main() {
     TestFsRenameImport();
     TestFsJobKirby();
     TestFsClone();
-    TestDlcEsCard();
+    TestDlcEsCard(false);
+    TestDlcEsCard(true);
     TestResidentHandler();
     TestRetailBca();
     TestPayloadTableFormats();

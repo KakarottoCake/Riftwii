@@ -510,6 +510,7 @@ struct rt_fs_state;
 #define RTDLC_TMD_CONTENT_BYTES 36u
 #define RTDLC_TMD_INDEX_IN 4u      /* a record's index, after its content ID */
 #define RTDLC_TMD_SIZE_IN 8u       /* its size, a 64-bit field after the type */
+#define RTDLC_CONTENT_NAME_BYTES 13u /* eight hex digits, .app and a null */
 #define RTDLC_VIEW_BYTES 0xD8u            /* a ticket view */
 /* Where the title ID of a ticket view starts, as libogc's tikview lays
  * it out: the view at 0, the ticket's ID at 4 and the device type at
@@ -525,10 +526,12 @@ struct rt_fs_state;
 /* One title of the card (loader-filled). The pack ships its whole TMD:
  * every record and the signature, as a console's own title has it, and
  * that is what the game reads for the title's metadata (0x34/0x35) at
- * `tmd_offset`. `count` is the contents whose <index>.bin file the
+ * `tmd_offset`. `count` is the contents whose .bin or .app file the
  * folder holds, and the game lists and opens those (0x10/0x11/0x24) from
  * a second TMD that holds just their records and the pack's header, at
- * `card_offset`: a record with no file has no song to play there. */
+ * `card_offset`: a record with no file has no song to play there. Fixed
+ * RTDLC_CONTENT_NAME_BYTES slots immediately follow the card TMD, one
+ * actual filename per served record. Those names are not sent to ES. */
 struct rtdlc_title {
     uint32_t title;       /* its title ID's low four bytes, as the folder names them */
     uint32_t count;       /* the contents on the card: the TMD's records with a file */

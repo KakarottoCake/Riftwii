@@ -73,6 +73,8 @@
 #include "riftwii/cardlog.hpp"
 #include "riftwii/cheats.hpp"
 #include "riftwii/codehook.hpp"
+#include "riftwii/checkedalloc.hpp"
+#include "riftwii/dlcfiles.hpp"
 #include "riftwii/extrasbudget.hpp"
 #include "riftwii/gamelang.hpp"
 #include "riftwii/gxpatches.hpp"
@@ -3894,17 +3896,18 @@ bool prepare_savegame(const DiscProbe& probe, const BootOptions& options, Savega
 }
 
 // <dlc>: the pack's downloadable content folder, listed for the runtime:
-// its private/wii/data/<code> folders, each one's title.tmd and the
-// <NNN>.bin contents that TMD lists. The runtime answers the game's
-// /dev/es content requests from there, with each content's own ID, type
-// and size from the TMD. A folder that is missing, holds no title.tmd or
+// its private/wii/data/<code> folders, each one's TMD and the
+// <NNN>.bin or <content ID>.app contents that TMD lists. The runtime
+// answers the game's /dev/es content requests from there, with each
+// content's own ID, type and size from the TMD. A folder that is missing, holds no TMD or
 // no content it lists stops the launch: a game started without the
 // content its pack asked for is what this work exists to prevent. A
 // folder too far into the card for the runtime's paths stops it too,
 // rather than being served from the card's root instead.
 // The runtime's path field holds RTFS_PATH_BYTES (64) bytes, and "file",
 // "/private/wii/data" and "/<code>/<NNN>.bin" take 35 of them
-// (rtdlc_init). The folder's card path must fit in the rest.
+// (rtdlc_init). The folder's card path must fit in the rest. An .app name
+// needs five more bytes; each chosen file's path is checked below too.
 constexpr std::size_t kDlcRootMaxBytes = 64 - 35;
 // A title's TMD is read whole and staged for the runtime: 0x1E4 bytes of a
 // signed one plus 36 for each content it lists, so a full Rock Band 3
@@ -3930,7 +3933,11 @@ bool read_sd_whole(const std::string& path, std::size_t limit, std::vector<std::
             error = path + " is larger than " + std::to_string(limit) + " bytes";
             return false;
         }
-        out.insert(out.end(), buffer, buffer + got);
+        if (!try_append(out, buffer, buffer + got)) {
+            std::fclose(f);
+            error = path + " does not fit in memory";
+            return false;
+        }
     }
     const bool failed = std::ferror(f) != 0;
     std::fclose(f);
@@ -4020,6 +4027,20 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             break;
         }
         const std::string dir = base + "/" + folder.name;
+        std::vector<Fat32Entry> files;
+        bool gone = false;
+        if (!list_sd_directory(dir, files, gone, error)) {
+            error = "the pack's downloadable content folder " + dir + ": " + error;
+            return false;
+        }
+        if (gone) continue;
+        const Fat32Entry* metadata = nullptr;
+        std::string why;
+        if (!choose_dlc_tmd(files, metadata, why)) {
+            error = "the pack's downloadable content folder " + dir + " " + why;
+            return false;
+        }
+        const std::string tmd_path = dir + "/" + metadata->name;
         const std::uint32_t code =
             (static_cast<std::uint32_t>(static_cast<unsigned char>(folder.name[0])) << 24) |
             (static_cast<std::uint32_t>(static_cast<unsigned char>(folder.name[1])) << 16) |
@@ -4030,10 +4051,8 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         // do not follow their index (Rock Band 3's 223 is 0xE8), so they
         // cannot be made up from the file names.
         std::vector<std::uint8_t> tmd;
-        std::string why;
-        if (!read_sd_whole(dir + "/title.tmd", kDlcTmdMaxBytes, tmd, why)) {
-            error = "the pack's downloadable content folder " + dir +
-                    " has no title.tmd to list its contents (" + why + ")";
+        if (!read_sd_whole(tmd_path, kDlcTmdMaxBytes, tmd, why)) {
+            error = "the pack's title metadata " + tmd_path + " could not be read (" + why + ")";
             return false;
         }
         std::uint32_t header = 0;
@@ -4043,8 +4062,8 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             if (type == RTDLC_TMD_RSA4096) header = RTDLC_TMD_SIG_4096;
         }
         if (header == 0 || tmd.size() < static_cast<std::size_t>(header) + RTDLC_TMD_CONTENTS_IN) {
-            error = "the pack's title metadata " + dir +
-                    "/title.tmd is not a TMD RiftWii reads: it is too short for its signature, or its signature "
+            error = "the pack's title metadata " + tmd_path +
+                    " is not a TMD RiftWii reads: it is too short for its signature, or its signature "
                     "type is not RSA-2048 (0x00010001) or RSA-4096 (0x00010000)";
             return false;
         }
@@ -4052,7 +4071,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         const std::size_t contents_at = static_cast<std::size_t>(header) + RTDLC_TMD_CONTENTS_IN;
         const std::uint32_t count = read16(tmd, count_at);
         if (contents_at + static_cast<std::size_t>(count) * RTDLC_TMD_CONTENT_BYTES > tmd.size()) {
-            error = "the pack's title metadata " + dir + "/title.tmd lists " + std::to_string(count) +
+            error = "the pack's title metadata " + tmd_path + " lists " + std::to_string(count) +
                     " contents, more than its own bytes hold";
             return false;
         }
@@ -4069,38 +4088,30 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         if (listed_type != RTDLC_TITLE_TYPE || lower_first(listed_code) != lower_first(code)) {
             char listed[32];
             std::snprintf(listed, sizeof(listed), "%08X%08X", listed_type, listed_code);
-            error = "the pack's title metadata " + dir + "/title.tmd is for title " + listed + ", not " +
+            error = "the pack's title metadata " + tmd_path + " is for title " + listed + ", not " +
                     folder.name + "'s: the title and the folder are the game's own";
             return false;
         }
-        std::vector<Fat32Entry> files;
-        bool gone = false;
-        if (!list_sd_directory(dir, files, gone, error)) {
-            error = "the pack's downloadable content folder " + dir + ": " + error;
+        std::vector<DlcContentRecord> records;
+        if (!try_reserve(records, count)) {
+            error = "the pack's title metadata " + tmd_path + " lists more contents than fit in memory";
             return false;
         }
-        if (gone) continue;
-        // The <NNN>.bin files: the number is the index the game opens the
-        // content by, and the file's bytes are the content.
-        struct DlcFile {
-            unsigned index;
-            std::uint32_t size;
-        };
-        std::vector<DlcFile> present;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::size_t at = contents_at + static_cast<std::size_t>(i) * RTDLC_TMD_CONTENT_BYTES;
+            records.push_back({read32(tmd, at), static_cast<std::uint16_t>(read16(tmd, at + RTDLC_TMD_INDEX_IN))});
+        }
+        // Both file forms hold plain content. The TMD connects an .app's
+        // hexadecimal ID to the index that the game opens.
         for (const Fat32Entry& file : files) {
             const std::string& name = file.name;
-            if (file.is_directory || name.size() != 7 || name[3] != '.') continue;
-            if ((name[4] | 0x20) != 'b' || (name[5] | 0x20) != 'i' || (name[6] | 0x20) != 'n') continue;
-            unsigned index = 0;
-            bool numbered = true;
-            for (unsigned i = 0; i < 3; ++i) {
-                if (name[i] < '0' || name[i] > '9') {
-                    numbered = false;
-                    break;
-                }
-                index = index * 10u + static_cast<unsigned>(name[i] - '0');
+            DlcContentName parsed;
+            if (file.is_directory || !parse_dlc_content_name(name, parsed)) continue;
+            const std::size_t record = dlc_content_record(parsed, records);
+            if (record == kDlcNoRecord) {
+                logf("DLC: %s/%s is not listed in %s: not served\n", dir.c_str(), name.c_str(),
+                     metadata->name.c_str());
             }
-            if (!numbered) continue;
             // The game keeps its own copies of these songs in this same
             // folder when the player chooses the SD card: the Wii's
             // encrypted backups, with a "Bk" header and a copy of the TMD
@@ -4119,17 +4130,28 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
                         "content: copy the pack's files there, not the game's own backups";
                 return false;
             }
+            // Only the chosen file is served. An unknown ID or an .app
+            // displaced by a .bin must not get a note saying it is.
+            if (record == kDlcNoRecord) continue;
+            if (choose_dlc_content(files, records[record]).file != &file) continue;
             // A plain song of these titles is a U8 archive; anything else
             // is served as the pack ships it, with a note, so a wrongly
             // exported song is visible in the log. Content 0 is not a song
             // (Rock Band 3's is a short text file), so its file gets no
             // note: a pack that is correct has one.
-            if (index != 0 &&
+            if (records[record].index != 0 &&
                 (got < 4 || head[0] != 0x55 || head[1] != 0xAA || head[2] != 0x38 || head[3] != 0x2D)) {
                 logf("DLC: %s/%s does not start with a U8 archive's magic: served as the pack ships it\n", dir.c_str(),
                      name.c_str());
             }
-            present.push_back({index, file.size});
+        }
+        // Reserve the original TMD, a full card TMD and one fixed filename
+        // slot per record before adding any pack-sized buffers.
+        const std::size_t staged_limit = tmds.size() + tmd.size() + contents_at +
+            static_cast<std::size_t>(count) * (RTDLC_TMD_CONTENT_BYTES + RTDLC_CONTENT_NAME_BYTES);
+        if (!try_reserve(tmds, staged_limit)) {
+            error = "the pack's downloadable content metadata in " + dir + " does not fit in memory";
+            return false;
         }
         // The pack's TMD as it ships it: every record and the signature,
         // which is what the game reads for the title's metadata (0x34/0x35),
@@ -4149,15 +4171,20 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         std::uint32_t served = 0;
         for (std::uint32_t i = 0; i < count; ++i) {
             const std::size_t at = contents_at + static_cast<std::size_t>(i) * RTDLC_TMD_CONTENT_BYTES;
-            const std::uint32_t index = read16(tmd, at + RTDLC_TMD_INDEX_IN);
-            const DlcFile* entry = nullptr;
-            for (const DlcFile& file : present) {
-                if (file.index == index) {
-                    entry = &file;
-                    break;
-                }
-            }
+            const DlcContentChoice choice = choose_dlc_content(files, records[i]);
+            const Fat32Entry* entry = choice.file;
             if (entry == nullptr) continue;
+            if (choice.alternate != nullptr) {
+                logf("DLC: %s/%s and %s name the same content: using %s because its explicit index wins\n",
+                     dir.c_str(), entry->name.c_str(), choice.alternate->name.c_str(), entry->name.c_str());
+            }
+            // The file device prefix, title folder, separators and null
+            // take 28 bytes in addition to the root and filename.
+            if (dlc.root.size() + 28 + entry->name.size() > RTFS_PATH_BYTES) {
+                error = "the pack's downloadable content " + dir + "/" + entry->name +
+                        " is too far into the card for the game's file paths: move the pack closer to the card's root";
+                return false;
+            }
             tmds.insert(tmds.end(), tmd.begin() + at, tmd.begin() + at + RTDLC_TMD_CONTENT_BYTES);
             ++served;
             const std::uint64_t size = (static_cast<std::uint64_t>(read32(tmd, at + RTDLC_TMD_SIZE_IN)) << 32) |
@@ -4168,34 +4195,29 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
             // decryption's padding) is served up to the TMD's size only.
             if (entry->size < size) {
                 char sizes[64];
-                std::snprintf(sizes, sizeof(sizes), " is %u bytes and its title.tmd says %u",
-                              static_cast<unsigned>(entry->size), static_cast<unsigned>(size));
-                char file_name[16];
-                std::snprintf(file_name, sizeof(file_name), "%03u.bin", index);
-                error = "the pack's downloadable content " + dir + "/" + file_name + sizes +
+                std::snprintf(sizes, sizeof(sizes), " is %u bytes and its TMD says %llu",
+                              static_cast<unsigned>(entry->size), static_cast<unsigned long long>(size));
+                error = "the pack's downloadable content " + dir + "/" + entry->name + sizes +
                         ": the file is cut short, so the game could not read all of it";
                 return false;
             }
             if (entry->size > size) {
-                logf("DLC: %s/%03u.bin is %u bytes and the title's TMD says %u: the bytes past the TMD's size are "
+                logf("DLC: %s/%s is %u bytes and the title's TMD says %llu: the bytes past the TMD's size are "
                      "not served\n",
-                     dir.c_str(), index, static_cast<unsigned>(entry->size), static_cast<unsigned>(size));
+                     dir.c_str(), entry->name.c_str(), static_cast<unsigned>(entry->size),
+                     static_cast<unsigned long long>(size));
             }
         }
         if (served == 0) {
             error = "the pack's downloadable content folder " + dir +
-                    " holds no <NNN>.bin content its title.tmd lists";
+                    " holds no <NNN>.bin or <content ID>.app content its TMD lists";
             return false;
         }
         tmds[card_at + count_at] = static_cast<std::uint8_t>(served >> 8);
         tmds[card_at + count_at + 1] = static_cast<std::uint8_t>(served);
         if (served != count) {
-            logf("DLC: %s/title.tmd lists %u contents, the folder holds %u of them: those are served\n", dir.c_str(),
+            logf("DLC: %s lists %u contents, the folder holds %u of them: those are served\n", tmd_path.c_str(),
                  static_cast<unsigned>(count), static_cast<unsigned>(served));
-        }
-        if (present.size() > served) {
-            logf("DLC: %s holds %u <NNN>.bin file(s) its title.tmd does not list: not served\n", dir.c_str(),
-                 static_cast<unsigned>(present.size() - served));
         }
         rtdlc_title title{};
         title.title = code;
@@ -4204,6 +4226,15 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
         title.card_size = static_cast<std::uint32_t>(tmds.size() - card_at);
         title.tmd_offset = tmd_offset;
         title.card_offset = card_offset;
+        // The game sees only card_size bytes. Filenames follow that TMD
+        // privately, in the same order as its served content records.
+        for (const DlcContentRecord& record : records) {
+            const DlcContentChoice choice = choose_dlc_content(files, record);
+            if (choice.file == nullptr) continue;
+            const std::size_t name_at = tmds.size();
+            tmds.resize(name_at + RTDLC_CONTENT_NAME_BYTES, 0);
+            std::memcpy(tmds.data() + name_at, choice.file->name.data(), choice.file->name.size());
+        }
         titles.push_back(title);
         // The game names its DLC title with the disc code's first letter
         // lowercased (sZJE for Rock Band 3), so a folder named in capitals
@@ -4216,7 +4247,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     }
     if (titles.empty()) {
         error = "the pack's downloadable content folder " + base +
-                " holds no <NNN>.bin content its title's title.tmd lists";
+                " holds no <NNN>.bin or <content ID>.app content its title's TMD lists";
         return false;
     }
     if (titles.size() > RTDLC_MAX_TITLES) {
@@ -4224,10 +4255,11 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
              static_cast<unsigned>(RTDLC_MAX_TITLES), base.c_str());
         titles.resize(RTDLC_MAX_TITLES);
         // Each title's card TMD follows its own, so the last served
-        // title's card TMD ends the block.
+        // title's card TMD and filenames end the block.
         std::size_t end = 0;
         for (const rtdlc_title& title : titles) {
-            const std::size_t card_end = static_cast<std::size_t>(title.card_offset) + title.card_size;
+            const std::size_t card_end = static_cast<std::size_t>(title.card_offset) + title.card_size +
+                static_cast<std::size_t>(title.count) * RTDLC_CONTENT_NAME_BYTES;
             if (card_end > end) end = card_end;
         }
         tmds.resize(end);
@@ -4236,7 +4268,7 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
     dlc.tmd_bytes = std::move(tmds);
     dlc.enabled = true;
     out = std::move(dlc);
-    logf("DLC: %u title(s) and %u bytes of title metadata served from %s\n",
+    logf("DLC: %u title(s) and %u bytes of title metadata and filenames staged from %s\n",
          static_cast<unsigned>(out.titles.size()), static_cast<unsigned>(out.tmd_bytes.size()), base.c_str());
     return true;
 }
