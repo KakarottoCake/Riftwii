@@ -785,6 +785,28 @@ struct rt_rvz_extent {
 
 /* Lives in the loader's MEM2 data block; the context holds its address.
  * The buffers are separate blocks there (32-byte aligned, IOS DMA). */
+#define RT_RVZ_NET_SLOTS 6u
+#define RT_RVZ_NET_STREAMS 4u
+
+struct rt_rvz_net_cache {
+    uint32_t sector;
+    uint32_t bytes;
+    uint32_t target;
+    uint32_t age;
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    uint32_t first_group;
+    uint32_t unused[2]; /* relative to first_group, independent of the held table */
+#endif
+};
+
+struct rt_rvz_net_stream {
+    uint64_t start;
+    uint64_t end;
+    uint32_t stride;
+    uint32_t reads; /* successful continuations, capped at two */
+    uint32_t age;
+};
+
 struct rt_rvz_state {
     uint32_t magic;               /* RT_RVZ_MAGIC */
     /* The game partition (loader-filled). Offsets and sizes in KiB: all
@@ -796,9 +818,9 @@ struct rt_rvz_state {
     uint32_t first_groups;        /* groups before `split_kib` */
     uint32_t group_count;         /* entries in the group table */
     uint32_t lists;               /* hash exception lists at the start of each group */
-    uint32_t stored_bytes;        /* size of stored_buffer (0: no group is compressed) */
+    uint32_t stored_bytes;        /* stored_buffer capacity for compressed, encrypted or speculative bytes */
     uint32_t group_bytes;         /* size of group_buffer */
-    uint32_t stored_buffer;       /* a compressed group as stored */
+    uint32_t stored_buffer;       /* compressed/encrypted bytes; on a share, adjacent groups may share a fetch */
     uint32_t group_buffer;        /* a group decoded (or stored uncompressed) */
     uint32_t dctx_buffer;         /* the Zstandard decoder's workspace; for an ISO or WBFS
                                    * (RT_RVZ_ENCRYPTED groups) the AES tables (rtaes.h) */
@@ -821,7 +843,7 @@ struct rt_rvz_state {
     /* Runtime state. */
     uint32_t dctx;                /* the decoder, set up at the first compressed group (or the
                                    * AES tables at the first encrypted one); 0 = not yet */
-    uint32_t busy;                /* a read is being served (the cache and the fetch are one) */
+    uint32_t busy;                /* a game read is being served; net_ahead owns speculation separately */
     uint32_t cached_group;        /* RT_RVZ_NO_GROUP: none */
     uint32_t cached_data;         /* address of its exception lists */
     uint32_t cached_bytes;        /* bytes from there */
@@ -839,6 +861,32 @@ struct rt_rvz_state {
     uint32_t fetch_done;          /* sectors landed */
     uint32_t fetch_last;          /* sectors of the request in flight */
     uint32_t fetch_target;        /* where they land */
+    uint32_t fetch_skip;          /* bytes before this group in the fetched buffer */
+    uint64_t net_read_end;        /* end of the current partition read */
+    uint32_t net_sequential;      /* this read follows the previous successful read */
+    uint32_t net_ahead;           /* pending slot + 1 owning the speculative fetch; 0: none */
+    uint32_t net_waiter;          /* pending slot + 1 waiting for that fetch; 0: none */
+    uint32_t net_slot_bytes;
+    uint32_t net_slot;            /* cache slot reserved by the transport */
+    uint32_t net_age;             /* LRU clock; unsigned differences handle wrapping */
+    uint32_t net_stream;          /* current read's stream slot */
+    uint64_t net_read_start;
+    struct rt_rvz_net_cache net_cache[RT_RVZ_NET_SLOTS];
+    struct rt_rvz_net_stream net_streams[RT_RVZ_NET_STREAMS];
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+    /* Test-only, modulo 2^32. Time uses the 60.75 MHz Wii time base. */
+    uint32_t net_test_reads;
+    uint32_t net_test_bytes;
+    uint32_t net_test_ahead_reads;
+    uint32_t net_test_ahead_hits;
+    uint32_t net_test_ahead_misses;
+    uint32_t net_test_wait_ticks;
+    uint32_t net_test_wait_start;
+    uint32_t net_test_waiting;
+    uint32_t net_test_refetches;   /* READs overlapping a group completed since launch or history reset */
+    uint32_t net_test_seen;       /* address of a zeroed bitmap, one bit per group */
+    uint32_t net_test_reset;      /* write 1: clear history before the next READ; runtime acknowledges with 0 */
+#endif
     /* Counters. */
     uint32_t reads;               /* DVDLowReads served */
     uint32_t groups_loaded;       /* groups fetched and decoded */
@@ -886,6 +934,32 @@ static inline struct rt_rvz_extent* rt_rvz_table_extents(struct rt_rvz_state* st
 #define rt_rvz_state_bytes(extent_count, table_extent_count) \
     ((uint32_t)__builtin_offsetof(struct rt_rvz_state, extents) + \
      ((uint32_t)(extent_count) + (uint32_t)(table_extent_count)) * (uint32_t)sizeof(struct rt_rvz_extent))
+
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+static inline uint32_t rt_rvz_net_test_seen_bytes(uint32_t group_count) {
+    return group_count / 8u + (group_count % 8u != 0u);
+}
+
+static inline uint32_t rt_rvz_net_test_history_reservation(uint32_t group_count) {
+    return (rt_rvz_net_test_seen_bytes(group_count) + 31u) & ~31u;
+}
+
+/* The loader writes at the staging address but keeps the final address in
+ * the state. The runtime also uses this to begin a fresh measurement window,
+ * between exchanges so an unfinished fetch cannot mark the old history. */
+static inline void rt_rvz_net_test_init_history(struct rt_rvz_state* state, uint32_t final_address,
+                                                uint32_t staging_address) {
+    uint8_t* seen = (uint8_t*)(uintptr_t)staging_address;
+    const uint32_t bytes = rt_rvz_net_test_seen_bytes(state->group_count);
+    uint32_t i;
+    state->net_test_seen = final_address;
+    if (seen) {
+        for (i = 0; i < bytes; ++i) seen[i] = 0;
+    }
+    state->net_test_refetches = 0;
+    state->net_test_reset = 0;
+}
+#endif
 
 /* Shared with the GameCube reader and checked against the decoder struct. */
 #include "rtzstd.h"

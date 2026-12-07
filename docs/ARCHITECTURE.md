@@ -969,6 +969,34 @@ image and `0x81200000`, and in MEM2 above `0x90800000`. In Dolphin it
 fills the reload area with `0xDEADBEEF` at each reload, so a heap that
 strays there fails in the emulator as it would on a Wii.
 
+Network ISO/WBFS games reserve 384 KiB for stored clusters in the
+resident data block at the bottom of the game's MEM2 arena: six independent
+64 KiB ranges, each able to batch two requested clusters. That is 320 KiB
+more than the earlier two-cluster buffer, or 352 KiB more than the original
+32 KiB buffer. Six ranges cover the current and predicted data of two
+interleaved streams even when a read spans three clusters and needs two
+READs. Four ranges still evicted useful bytes in the alternating host
+pattern. The extra 320 KiB is about 0.5% of the Wii's 64 MiB MEM2, taken
+through the ordinary arena reservation and room checks rather than a fixed
+address. The 31 KiB decoded buffer and 1,712-byte AES workspace stay the
+same. Decrypting a retained cluster again avoids another network transfer.
+
+Network RVZ slots use the larger of the existing compressed reservation
+and `min(align32(max_raw + 1024), 65536)`. A slot at most 64 KiB gets six
+ranges; a larger slot keeps one, so multi-MiB RVZ groups are never
+multiplied. Thus the cache is at most 384 KiB unless the image already
+requires a larger single stored group. This includes separate landing
+space for raw groups and preserves decoded bytes during speculation.
+Four stream records and six cache records live in the existing state;
+there is no heap or second decoded buffer. Test builds additionally reserve
+one zeroed bit per group for the refetch counter (about 32 KiB for a
+maximum dual-layer ISO). The history lasts from launch until a tester
+requests a fresh measurement window; taking counter deltas alone does not
+clear earlier playback. Release builds omit it. Local-image buffers do
+not grow. All sizes remain part of the launch's checked resident data
+reservation, so the game cannot allocate over them. See
+[NETSHARES.md](NETSHARES.md).
+
 ### The loader's size and the game's room
 
 The loader's own program (`boot.dol`) is linked at `0x80A00000` and

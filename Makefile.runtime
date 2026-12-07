@@ -34,8 +34,9 @@ OUT     := build-runtime
 # Test builds (make -f Makefile.wii TEST=1, which passes TEST on): the
 # GameCube blob keeps its test remote (gc_bt_fake, the Dolphin runs'
 # sd:/riftwii/gc/test/fakeremote and fakepro); release builds leave it
-# out, as the DOL leaves out autorun (#506). The blobs are shared by both
-# builds, so a change of TEST rebuilds the GameCube blob's objects.
+# out, as the DOL leaves out autorun (#506). The resident blob also keeps
+# network measurement counters only in test builds. The blobs are shared
+# by both builds, so changing TEST rebuilds the GameCube and resident objects.
 TEST    ?= 0
 ifeq ($(TEST),1)
 override RT_DEFINES += -DRT_TEST_BUILD
@@ -577,7 +578,7 @@ $(GCOUT)/rthid.o: runtime/rthid.c runtime/rthid.h runtime/rtgcad.h runtime/rtpad
 $(GCOUT)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(GCOBJS) $(GCRVZOBJS): $(RT_TEST_STAMP)
+$(GCOBJS) $(GCRVZOBJS) $(OBJS) $(RVZOBJS): $(RT_TEST_STAMP)
 
 $(GCOUT)/riftwii_gc.elf: $(GCOBJS) $(GCSRC)/gc.ld
 	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(GCSRC)/gc.ld \
