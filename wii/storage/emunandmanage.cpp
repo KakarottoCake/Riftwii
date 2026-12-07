@@ -1000,6 +1000,8 @@ std::string emunand_copy_destination(const std::string& folder) {
     // The folder Home lists channels from when it is on the SD card, else
     // sd:/nands/01.
     const SharedNandLookup channels = look_up_channel_nand();
+    // Settings that couldn't be read name an unknown folder: no copy.
+    if (channels.unread) return std::string();
     const bool channels_on_sd = channels.usable && channels.folder.compare(0, 4, "sd:/") == 0;
     const std::string sd_channels = channels_on_sd ? channels.folder : std::string(kSdSharedNand);
     if (shared_nand_on_usb(checked)) return sd_channels;

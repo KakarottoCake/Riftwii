@@ -506,8 +506,11 @@ static void test_mem2_code_pieces() {
     if (!scan.sites.empty()) EXPECT_EQ(scan.sites[0].bat, 4u);
     EXPECT_EQ(scan.odd_at, 0u);
     // A switched-off piece right at the range's end is still known: it is
-    // only its own three words (my own review pass).
-    std::vector<std::uint32_t> ends_off(kGhostbusters64.begin(), kGhostbusters64.begin() + 36);
+    // only its own three words (my own review pass). The range ends at the
+    // last switched-off BAT's isync, without leave()'s six words after it
+    // (CodeRabbit on #680).
+    std::vector<std::uint32_t> ends_off(kGhostbusters64.begin(), kGhostbusters64.end() - 6);
+    EXPECT_EQ(ends_off.back(), kIsyncWord);
     Code at_end;
     at_end.add(ends_off);
     scan = scan_mem2_code(at_end.text(0x80381960));

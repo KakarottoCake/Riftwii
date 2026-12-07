@@ -84,6 +84,7 @@ SharedNandLookup unreadable_settings(const std::string& path, const std::string&
     SharedNandLookup found;
     found.from = path;
     found.error = error;
+    found.unread = true;
     return found;
 }
 

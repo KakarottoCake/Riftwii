@@ -1735,18 +1735,22 @@ int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* 
     interrupts_restore(msr);
     if (!hidden && bytes == 0) return 0;
     for (k = 0; k < sizeof(report) / sizeof(report[0]); ++k) report[k] = 0;
-    if (hidden) {
-        /* The whole report the game's format has, zeroed past the empty
-         * core, so a Nunchuk's or Classic Controller's format doesn't keep
-         * the last report's extension bytes (KakarottoCake on #670). */
+    /* The whole report of the format the read started with (the game's
+     * buffer is sized for it), zeroed past what the channel sent, also when
+     * another thread asks for a shorter format before this look: a real
+     * Nunchuk's report then keeps its last 8 bytes (CodeRabbit on #680).
+     * Hidden, the empty core and zeros, so a Nunchuk's or Classic
+     * Controller's format doesn't keep the last report's extension bytes
+     * (KakarottoCake on #670). */
+    {
         const uint32_t room = rtslot_report_bytes(sized_for);
+        if (room != 0) bytes = room;
+        if (bytes < RTGCWII_WPAD_CORE_BYTES) bytes = RTGCWII_WPAD_CORE_BYTES;
+    }
+    if (hidden) {
         raw[PAD_RAW_DEV] = PAD_DEV_NONE;
         raw[PAD_RAW_ERR] = (uint8_t)PAD_WPAD_NO_CONTROLLER;
-        if (bytes < RTGCWII_WPAD_CORE_BYTES) bytes = RTGCWII_WPAD_CORE_BYTES;
-        if (room != 0 && bytes > room) bytes = room;
     } else {
-        const uint32_t room = rtslot_report_bytes(sized_for);
-        if (room != 0 && bytes > room) bytes = room;
         pad_replay_wread(chan, report);
     }
     if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
@@ -1862,7 +1866,7 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     const uint8_t* raw = (const uint8_t*)report;
     uint32_t k, bytes = RTGCWII_WPAD_CORE_BYTES, msr;
     enum rtslot_read how;
-    int empty, present;
+    int empty, present, menu;
     /* Where the pad code doesn't read Classic Controllers, it never asks for
      * their format, and the game's formats aren't noted (its
      * WPADSetDataFormat may not be hooked): the original as it is. */
@@ -1879,6 +1883,11 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
      * last asked for (rtslot_game_read). */
     how = rtslot_game_read(&w->classic_wpad, (uint32_t)chan, empty, present, ((w->classic.playing >> chan) & 1u) != 0,
                            &bytes);
+    /* While the game's HOME Menu runs it sees the Classic Controller, as at
+     * the KPAD read (pad_classic_hide_kpad): the report as it is, within
+     * the game's format's size (CodeRabbit on #680). */
+    menu = pad_classic_menu_runs(c, now());
+    if (how == RTSLOT_READ_AS_REMOTE && menu) how = RTSLOT_READ_COPY;
     /* An empty channel's report is the game's format's whole size, zeroed
      * past the empty core (KakarottoCake on #670). */
     if (how == RTSLOT_READ_EMPTY) bytes = rtslot_game_bytes(&w->classic_wpad, (uint32_t)chan);
@@ -1899,16 +1908,17 @@ void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) 
     /* Never past the end of RAM (a buffer there has at least WPAD's
      * smallest report, checked above; CodeRabbit CLI). */
     if (!pad_in_ram(status + bytes - 1u)) bytes = RTGCWII_WPAD_CORE_BYTES;
-    if (how == RTSLOT_READ_COPY) {
+    /* Only a Classic Controller's report becomes a bare Wii Remote's: any
+     * other device's (a real Nunchuk's while the format is unknown) is
+     * copied as it is, its extension bytes kept (CodeRabbit on #680). */
+    if (how == RTSLOT_READ_COPY || raw[PAD_RAW_DEV] != PAD_DEV_CLASSIC) {
         for (k = 0; k < bytes; ++k) status[k] = raw[k];
         return;
     }
     for (k = 0; k < bytes; ++k) status[k] = k < RTGCWII_WPAD_CORE_BYTES ? raw[k] : 0u;
-    if (raw[PAD_RAW_DEV] == PAD_DEV_CLASSIC) {
-        status[PAD_RAW_DEV] = PAD_DEV_CORE;
-        if (((((uint32_t)raw[PAD_RAW_CL_FIRST] << 8) | raw[PAD_RAW_CL_FIRST + 1]) & RTHOME_CL_HOME) != 0)
-            status[0] = (uint8_t)(status[0] | (RTHOME_WR_HOME >> 8));
-    }
+    status[PAD_RAW_DEV] = PAD_DEV_CORE;
+    if (((((uint32_t)raw[PAD_RAW_CL_FIRST] << 8) | raw[PAD_RAW_CL_FIRST + 1]) & RTHOME_CL_HOME) != 0)
+        status[0] = (uint8_t)(status[0] | (RTHOME_WR_HOME >> 8));
 }
 #endif
 

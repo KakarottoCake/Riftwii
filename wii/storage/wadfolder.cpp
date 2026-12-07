@@ -192,6 +192,7 @@ void merge_wad_channels(std::vector<NandChannel>& out, std::vector<NandChannel>&
 }
 
 std::string wad_nand_folder(const SharedNandLookup& nand) {
+    if (nand.unread) return std::string();
     const bool on_sd = nand.usable && nand.folder.compare(0, 4, "sd:/") == 0;
     return on_sd ? nand.folder : std::string("sd:/nands/01");
 }
@@ -231,6 +232,13 @@ unsigned list_wad_channels(bool usb, std::vector<NandChannel>& out, bool (*stop)
     if (!usb) std::sort(files.begin(), files.end());
     const SharedNandLookup nand = look_up_channel_nand();
     const std::string folder = wad_nand_folder(nand);
+    if (folder.empty()) {
+        // Left out rather than listed for a folder the settings may not name.
+        if (!files.empty())
+            logf("WiiWare folder: %u WADs were left out because %s couldn't be read (%s).\n",
+                 static_cast<unsigned>(files.size()), nand.from.c_str(), nand.error.c_str());
+        return static_cast<unsigned>(files.size());
+    }
     if (nand.usable && folder != nand.folder && !files.empty())
         logf("WiiWare folder: the emulated NAND for channels is %s, not on the SD card, so WADs are prepared in %s.\n",
              nand.folder.c_str(), folder.c_str());

@@ -21,6 +21,11 @@ struct SharedNandLookup {
     std::string folder;      // the folder to use, when usable
     std::string error;       // why it cannot be used, otherwise
     bool usable = false;
+    // The settings file is there but couldn't be read (a read error, past
+    // the 4 MiB limit, or no memory for the line buffer): which folder it
+    // names is unknown, so nothing may fall back to another folder in its
+    // place.
+    bool unread = false;
 };
 
 // Reads the settings without logging (the game page shows the result).

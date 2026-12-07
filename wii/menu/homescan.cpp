@@ -85,7 +85,13 @@ void ReadSdCard(DriveScanPart& part) {
     // (one on the USB drive can't be played from, and Install WAD files
     // and the wiiware folders put their games in sd:/nands/01 then).
     const SharedNandLookup emu = look_up_channel_nand();
-    list_emu_channels(wad_nand_folder(emu), part.channels, channelStatus, true);
+    const std::string emu_folder = wad_nand_folder(emu);
+    if (!emu_folder.empty()) {
+        list_emu_channels(emu_folder, part.channels, channelStatus, true);
+    } else {
+        logf("Wii channels: the emulated NAND's channels were left out because %s couldn't be read (%s).\n",
+             emu.from.c_str(), emu.error.c_str());
+    }
     part.unreadable_wads = list_wad_channels(false, part.channels);
     part.packs = ReadPackIndex(part.package_catalog);
     mem::CheckHeap("after the pack index");

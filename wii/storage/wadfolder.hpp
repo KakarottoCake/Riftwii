@@ -15,7 +15,9 @@ namespace riftwii::wii {
 // Install WAD files alike: USB Loader GX's channel folder when it is on the
 // SD card, else sd:/nands/01. RiftWii prepares and plays channels only from
 // the SD card; a tester's channel folder on the USB drive (usb1:/nands/01)
-// stopped every WAD. `nand` is look_up_channel_nand()'s answer.
+// stopped every WAD. `nand` is look_up_channel_nand()'s answer. Empty when
+// the settings couldn't be read (nand.unread): the folder they name is
+// unknown, and WADs must not go into another one.
 std::string wad_nand_folder(const SharedNandLookup& nand);
 
 // Runs on Home's drive worker, after the corresponding volumes are mounted.
