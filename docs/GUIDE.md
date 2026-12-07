@@ -157,7 +157,9 @@ Now RiftWii has its own channel on the Wii Menu. It also lets games go
   the RiftWii channel installed (Step 7), you land back in RiftWii.
   Playing with a GameCube controller, in the adapter or in the Wii's
   own GameCube ports? Hold **L, R, Z and Start** for two seconds to open
-  the game's HOME Menu; **Start** is its HOME button there.
+  the game's HOME Menu; **Start** is its HOME button there. In the
+  Wii's own ports, plug the controller in before you start the game.
+  **Settings > Games > Leaving a game > HOME only** turns the combo off.
   (To land on the Wii Menu instead: **Settings > Games > Quitting a
   game > Wii Menu**.)
 - **GameCube game:** **hold** for two seconds:
