@@ -119,6 +119,10 @@ struct rtgcwii {
     uint32_t classic_kpad;
     uint32_t classic_kpad_at;
     uint32_t classic_kpad_busy;  /* the thread doing that read (OSThread), 0: none */
+    /* When that read last also looked at the channels the game doesn't
+     * KPAD-read itself for a Classic Controller not yet known (low bit
+     * set), 0: never (pad_classic_kpad_poll; CodeRabbit on #680). */
+    uint32_t classic_discover_at;
     /* When the game's own KPAD read last read each channel (low bit set),
      * 0: never; a Classic Controller playing in a port the game is shown
      * its Wii Remote on is read by the pad code too once these stop

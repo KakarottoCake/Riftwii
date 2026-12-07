@@ -86,7 +86,11 @@ CAPS = {
     # whose Classic Controller turned up after WPADProbe found it is no real
     # Wii Remote any more, and a hidden channel's report is zeroed to the
     # game's format's size (KakarottoCake on #670), which left it 128 spare.
-    "padw": 54 * KIB + 256,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble; 55,168 on 6 Dec
+    # padw, padgc and padagc raised 256 bytes on 7 Dec (Grant's 256 bytes
+    # spare): RiftWii's own KPAD read also looks, every 250 ms, at the
+    # channels the game doesn't KPAD-read itself for a Classic Controller not
+    # yet known (CodeRabbit on #680), which left them 192, 96 and 160 spare.
+    "padw": 54 * KIB + 512,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble; 55,168 on 6 Dec; 55,360 on 7 Dec
     # padaw, padsw, padasw and padpt raised 1 KiB more on 5 Dec: a game's
     # WPADRead report is the length its buffer was sized for, taken as the
     # call starts (#658 step 4), which left them 224, 64, 96 and 128 bytes
@@ -118,8 +122,8 @@ CAPS = {
     # on #670), which left it 224 bytes spare.
     # padgc 256 more on 6 Dec: the same two changes (KakarottoCake on #670)
     # left it 64 bytes spare.
-    "padgc": 47 * KIB + 768,   # 46,624; 48,128 on 5 Dec; 48,160 later on 5 Dec; 48,576 on 6 Dec
-    "padagc": 36 * KIB,  # 34,560; 35,744 on 4 Dec
+    "padgc": 48 * KIB,   # 46,624; 48,128 on 5 Dec; 48,160 later on 5 Dec; 48,576 on 6 Dec; 48,800 on 7 Dec
+    "padagc": 36 * KIB + 256,  # 34,560; 35,744 on 4 Dec; 36,704 on 7 Dec
 }
 
 # The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,

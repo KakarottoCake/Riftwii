@@ -1966,10 +1966,19 @@ static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32
  * the hook's replay slot): KPAD keeps every report whether or not the game
  * reads. At most every PAD_CLASSIC_KPAD_MS, one status a channel, never
  * from within itself (KPAD's read may probe, which comes back here).
+ * And at most every PAD_CLASSIC_DISCOVER_MS, each channel the game hasn't
+ * KPAD-read lately with no Classic Controller known on it, so one there is
+ * found and gets its port: otherwise only the game's own KPAD read of the
+ * channel finds it (pad_classic_take), which a game that leaves a channel
+ * alone never does (CodeRabbit on #680). That read only ever adds one: a
+ * channel with nothing on it, or a Wii Remote without one, is left as it
+ * was.
  * Interrupts as the caller has them; KPAD's read turns them off itself. */
 #define PAD_CLASSIC_KPAD_MS 8u
+#define PAD_CLASSIC_DISCOVER_MS 250u
 static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
     uint32_t chan, msr, t;
+    int discover;
     /* (A status too short for the Classic Controller's last axis is read
      * no further either: classic_route plans no KPAD route then; KakarottoCake
      * on #670.) */
@@ -1985,12 +1994,15 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
     }
     w->classic_kpad_busy = *(volatile uint32_t*)(uintptr_t)0x800000E4u;  /* this thread */
     w->classic_kpad_at = t | 1u;
+    discover = w->classic_discover_at == 0 ||
+               t - (w->classic_discover_at & ~1u) >= PAD_CLASSIC_DISCOVER_MS * c->ticks_per_ms;
+    if (discover) w->classic_discover_at = t | 1u;
     interrupts_restore(msr);
     for (chan = 0; chan < RTSRC_PORTS; ++chan) {
         struct rtsrc_sample sample;
         uint32_t hold = 0;
         int32_t err = RTGCWII_NO_ERROR, result;
-        int found, hidden;
+        int found, hidden, looking;
         uint32_t game_read, seen;
         msr = interrupts_off();
         t = now();
@@ -2005,6 +2017,10 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
             !hidden && ((w->classic.playing >> chan) & 1u))
             hidden = 1;
 #endif
+        /* Looked at for a Classic Controller not yet known: one the game
+         * doesn't read itself, so it isn't found by the game's reads. */
+        looking = !hidden && discover && !((w->classic.present >> chan) & 1u) &&
+                  rtslot_reads_stopped(&w->classic_game_kpad[chan], t, PAD_CLASSIC_GRACE_MS / 2u * c->ticks_per_ms);
         /* The game's last KPAD read of this channel before the pad code's
          * own (pad_classic_take stamps each one), after the check above may
          * have cleared an old one; and the source's last report of it, which
@@ -2012,7 +2028,7 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         game_read = w->classic_game_kpad[chan];
         seen = w->classic.seen[chan];
         interrupts_restore(msr);
-        if (!hidden) continue;  /* the game reads it itself (pad_classic_take) */
+        if (!hidden && !looking) continue;  /* the game reads it itself (pad_classic_take) */
         result = pad_replay_kpad((int32_t)chan, w->classic_kpad_status, 1u, c->kpad_takes_error ? &err : 0);
         msr = interrupts_off();
         /* The read runs with interrupts on, so another thread's KPAD read
@@ -2030,6 +2046,10 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
         }
         found = pad_classic_kpad_found(w->classic_kpad_status, result, c->kpad_takes_error ? err : RTGCWII_NO_ERROR,
                                        &sample, &hold);
+        if (looking && found <= 0) {
+            interrupts_restore(msr);
+            continue;
+        }
         t = now();
         pad_classic_sample(c, w, chan, found, &sample, hold, t);
         /* The format the report shows, for the polls' asks. */
