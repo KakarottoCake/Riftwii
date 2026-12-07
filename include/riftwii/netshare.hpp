@@ -41,8 +41,15 @@ struct ConfigError {
 };
 
 bool parse_address(const std::string& text, Address& out, std::string& error);
+// Encodes decoded fields, with fixed, password-free validation errors.
+bool encode_address(const Address& address, std::string& out, std::string& error);
 bool parse_config(const std::string& text, std::vector<Address>& out,
-                  std::vector<ConfigError>& errors, std::string& error);
+                  std::vector<ConfigError>& errors, std::string& error,
+                  std::vector<std::size_t>* lines = nullptr);
+// One-based source line, or zero to append. A null replacement removes it.
+// Other bytes, including comments, invalid lines and line endings, survive.
+bool change_config(const std::string& text, std::size_t line, const Address* replacement,
+                   std::string& out, std::string& error);
 bool valid_name(const std::string& name);
 bool valid_path(const std::string& path);  // Empty means the configured folder.
 

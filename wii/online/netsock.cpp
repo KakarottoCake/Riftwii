@@ -859,7 +859,11 @@ bool SocketTransport::connect(const NetServer& server, int timeout_ms, std::stri
     }
     if (flags >= 0) net_fcntl(socket_, F_SETFL, static_cast<u32>(flags) & ~kIosNonBlock);
     if (rc != 0) {
-        error = "cannot connect to " + server.label() + " (" + std::to_string(rc) + ")";
+        if (rc == -ECONNREFUSED) {
+            error = "the server refused the connection at " + server.label();
+        } else {
+            error = "cannot connect to " + server.label() + " (" + std::to_string(rc) + ")";
+        }
         close();
         // A cancelled job says nothing about the address.
         if (!cancelled()) forget_address(server.ip);

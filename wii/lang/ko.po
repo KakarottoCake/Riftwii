@@ -5849,3 +5849,141 @@ msgstr "네트워크 공유에서 게임을 읽을 수 없습니다. 공유하�
 
 msgid "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again."
 msgstr "홈에 표시된 뒤 네트워크 공유의 게임 파일이 바뀌었습니다. 홈이 다시 찾을 수 있도록 RiftWii를 다시 시작하세요."
+
+msgid "Network shares"
+msgstr "네트워크 공유"
+
+msgid "Add share"
+msgstr "공유 추가"
+
+msgid "Edit share"
+msgstr "공유 편집"
+
+msgid "Edit"
+msgstr "편집"
+
+msgid "Kind"
+msgstr "종류"
+
+msgid "Server"
+msgstr "서버"
+
+msgid "Share and folder"
+msgstr "공유 및 폴더"
+
+msgid "User name"
+msgstr "사용자 이름"
+
+msgid "Password"
+msgstr "비밀번호"
+
+msgid "Guest"
+msgstr "게스트"
+
+msgid "Save"
+msgstr "저장"
+
+msgid "Symbols"
+msgstr "기호"
+
+msgid "Test connection"
+msgstr "연결 테스트"
+
+msgid "Remove share?"
+msgstr "공유를 삭제할까요?"
+
+msgid "Connected. Found {1} games."
+msgstr "연결했습니다. 게임 {1}개를 찾았습니다."
+
+msgid "Connected. Found 1 game."
+msgstr "연결했습니다. 게임 1개를 찾았습니다."
+
+msgid "Checking the share and looking for games..."
+msgstr "공유를 확인하고 게임을 찾는 중..."
+
+msgid "The connection test was stopped."
+msgstr "연결 테스트를 중지했습니다."
+
+msgid "The network is busy. Try Test connection again in a moment."
+msgstr "네트워크가 사용 중입니다. 잠시 후 연결 테스트를 다시 시도하세요."
+
+msgid "The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server."
+msgstr "서버가 사용자 이름이나 비밀번호를 거부했거나 공유 이름이 잘못되었습니다. 입력을 확인하거나 서버에서 게스트 접근을 켜세요."
+
+msgid "The share name was not found. Check Share and folder on the server."
+msgstr "공유 이름을 찾지 못했습니다. 서버의 공유 및 폴더를 확인하세요."
+
+msgid "The folder could not be read. Check its path and read access. See session.log for details."
+msgstr "폴더를 읽지 못했습니다. 경로와 읽기 권한을 확인하세요. 자세한 내용은 session.log를 확인하세요."
+
+msgid "Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details."
+msgstr "서버에 연결하지 못했습니다. 주소, 서버 전원과 Wii의 네트워크 연결을 확인하세요. 자세한 내용은 session.log를 확인하세요."
+
+msgid "SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export."
+msgstr "SMB: Windows, Samba 또는 NAS. NFS: NFSv4.0으로 내보낸 폴더."
+
+msgid "Enter an IP address or server name, without a protocol, port or folder."
+msgstr "프로토콜, 포트, 폴더를 빼고 IP 주소나 서버 이름을 입력하세요."
+
+msgid "For example, Games/wbfs. NFS uses the path from the server's NFSv4 root."
+msgstr "예: Games/wbfs. NFS는 서버의 NFSv4 루트부터의 경로를 사용합니다."
+
+msgid "SMB only. Leave empty for guest access. At most 31 ASCII characters."
+msgstr "SMB 전용. 게스트 접근은 비워 두세요. ASCII 문자 최대 31자."
+
+msgid "SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card."
+msgstr "SMB 전용. ASCII 문자 최대 31자. 비밀번호는 화면에서 가려지며 SD 카드에는 일반 텍스트로 저장됩니다."
+
+msgid "Check these details without saving. The menu keeps responding while the share is checked."
+msgstr "저장하지 않고 입력을 확인합니다. 공유를 확인하는 동안에도 메뉴가 응답합니다."
+
+msgid "Save to shares.txt and look for games again on Home. B goes back without saving."
+msgstr "shares.txt에 저장하고 홈에서 게임을 다시 찾습니다. B는 저장하지 않고 돌아갑니다."
+
+msgid "Add an SMB or NFS share. You can keep up to 32 shares."
+msgstr "SMB 또는 NFS 공유를 추가합니다. 최대 32개까지 저장할 수 있습니다."
+
+msgid "Some lines in shares.txt could not be used."
+msgstr "shares.txt의 일부 줄을 사용할 수 없습니다."
+
+msgid "Those lines are kept unchanged. See session.log for details."
+msgstr "해당 줄은 그대로 유지됩니다. 자세한 내용은 session.log를 확인하세요."
+
+msgid "Add, edit, remove or test the network shares that hold your games."
+msgstr "게임이 있는 네트워크 공유를 추가, 편집, 삭제하거나 테스트합니다."
+
+msgid "Could not read shares.txt. Check the SD card and the 64 KiB file limit."
+msgstr "shares.txt를 읽지 못했습니다. SD 카드와 파일 크기 제한 64 KiB를 확인하세요."
+
+msgid "The share changed. Open Network shares again."
+msgstr "공유가 변경되었습니다. 네트워크 공유를 다시 여세요."
+
+msgid "At most 32 shares may be configured. Remove a share first."
+msgstr "공유는 최대 32개까지 설정할 수 있습니다. 먼저 하나를 삭제하세요."
+
+msgid "Enter a valid server IP address or name (up to 253 bytes)."
+msgstr "올바른 서버 IP 주소나 이름을 입력하세요(최대 253바이트)."
+
+msgid "User name and password must each use at most 31 ASCII characters, with no control characters."
+msgstr "사용자 이름과 비밀번호는 각각 제어 문자 없는 ASCII 문자 최대 31자여야 합니다."
+
+msgid "Leave the password empty for guest access. NFS does not use a user name or password."
+msgstr "게스트 접근은 비밀번호를 비워 두세요. NFS는 사용자 이름이나 비밀번호를 사용하지 않습니다."
+
+msgid "The share name must fit in 255 bytes and the folder must fit in 768 bytes."
+msgstr "공유 이름은 255바이트 이내, 폴더는 768바이트 이내이어야 합니다."
+
+msgid "Use a share and folder path of at most 768 bytes, with at most 32 names of 255 bytes. No empty names, dot names, colons, backslashes or control characters."
+msgstr "공유 및 폴더 경로는 768바이트 이내, 이름은 각 255바이트로 최대 32개입니다. 빈 이름, . 또는 .., 콜론, 역슬래시, 제어 문자는 사용할 수 없습니다."
+
+msgid "The encoded share address must fit in 2048 bytes and use valid text."
+msgstr "인코딩된 공유 주소는 2048바이트 이내의 올바른 텍스트여야 합니다."
+
+msgid "shares.txt exceeds 64 KiB. Make room in the file on a computer."
+msgstr "shares.txt가 64 KiB를 초과합니다. 컴퓨터에서 파일 크기를 줄이세요."
+
+msgid "Could not save shares.txt. Check that the SD card has room and can be written."
+msgstr "shares.txt를 저장하지 못했습니다. SD 카드의 여유 공간과 쓰기 가능 여부를 확인하세요."
+
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
+msgstr "서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다."

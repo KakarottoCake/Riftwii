@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 #include "i18n.hpp"
 #include "riftwii/skinpaint.hpp"
@@ -28,6 +29,12 @@ constexpr int kPinKeyW = 100, kPinPitch = 108, kPinCaptionSize = 22;
 // The box above the card (a cheat value's note, Home's live matches): clear
 // of a TV's overscan at the top, ending above the card (kPanelY 102).
 constexpr int kBoxY = 24, kBoxH = 70;
+
+// Forty positions on the connection keyboard; Symbols gives every ASCII
+// punctuation character without changing the other keyboard modes.
+constexpr char kNetworkKeys[] = "1234567890QWERTYUIOPASDFGHJKL/ZXCVBNM-_.";
+constexpr char kNetworkSymbols[] = "!@#$%^&*()-_=+[]{}\\|;:'\",.<>/?`~01234567";
+static_assert(sizeof kNetworkKeys == sizeof kNetworkSymbols, "one symbol per key");
 
 bool Pressed(GuiTrigger* t, u32 wpad, u32 drc) {
     return (t->wpad && (t->wpad->btns_d & wpad)) || (t->wiidrcdata.btns_d & drc);
@@ -71,13 +78,21 @@ GuiSearchKeys::GuiSearchKeys(Secret, const std::string& titleText) : maxLength(1
     Build(titleText, "", Mode::Secret);
 }
 
-std::string GuiSearchKeys::Shown() const { return pin || secret ? std::string(text.size(), '*') : text; }
+GuiSearchKeys::GuiSearchKeys(Network field, const std::string& start, const std::string& titleText,
+                             std::size_t maxLength)
+    : text(start.substr(0, maxLength)), maxLength(maxLength), masked(field.masked) {
+    Build(titleText, "", Mode::Network);
+}
+
+std::string GuiSearchKeys::Shown() const { return pin || secret || masked ? std::string(text.size(), '*') : text; }
 
 void GuiSearchKeys::Build(const std::string& titleText, const std::string& noteText, Mode mode) {
     hex = mode == Mode::Hex;
     naming = mode == Mode::Name || mode == Mode::Secret;
     pin = mode == Mode::Pin;
     secret = mode == Mode::Secret;
+    network = mode == Mode::Network;
+    naming = naming || network;
     width = screenwidth;
     height = screenheight;
     selectable = true;
@@ -112,6 +127,18 @@ void GuiSearchKeys::Build(const std::string& titleText, const std::string& noteT
         keys.push_back({tr("Clear"), 0, Key::Act::Clear, 4, kKeyLeft + 2 * kKeyPitch, mid, nullptr});
         keys.push_back({tr("Cancel"), 0, Key::Act::Cancel, 4, kKeyLeft + 4 * kKeyPitch, mid, nullptr});
         keys.push_back({tr("OK"), 0, Key::Act::Search, 4, kKeyLeft + 6 * kKeyPitch, wide, nullptr});
+    } else if (network) {
+        for (int index = 0; index < 40; ++index) {
+            const char ch = kNetworkKeys[index];
+            keys.push_back({std::string(1, ch), ch, Key::Act::Type, index / 10,
+                            kKeyLeft + (index % 10) * kKeyPitch, kKeyW, nullptr});
+        }
+        const Key::Act actions[] = {Key::Act::Space, Key::Act::Shift, Key::Act::Symbols,
+                                   Key::Act::Back, Key::Act::Clear, Key::Act::Cancel, Key::Act::Search};
+        const char* labels[] = {tr("Space"), tr("Shift"), tr("Symbols"), tr("Del"), tr("Clear"), tr("Cancel"), tr("OK")};
+        for (int index = 0; index < 7; ++index) {
+            keys.push_back({labels[index], 0, actions[index], 4, kKeyLeft + index * 74, 70, nullptr});
+        }
     } else {
         const char* const rows[4] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL", secret ? "ZXCVBNM-_" : "ZXCVBNM-'."};
         for (int r = 0; r < 4; ++r) {
@@ -169,6 +196,7 @@ void GuiSearchKeys::Build(const std::string& titleText, const std::string& noteT
     // Show and Layout cards and the popups have their titles.
     title->SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
     title->SetPosition(0, 112);  // clear of the text field at y 148, descenders included
+    title->SetMaxWidth(540);
     matches = new GuiText("", 16, skin::kInk);
     matches->SetParent(this);
     matches->SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
@@ -185,13 +213,22 @@ void GuiSearchKeys::Build(const std::string& titleText, const std::string& noteT
     soundOver = new GuiSound(button_over_pcm, button_over_pcm_size, SOUND::PCM);
     soundClick = new GuiSound(button_click_pcm, button_click_pcm_size, SOUND::PCM);
     if (naming) {
-        shift = secret ? riftwii::NameShift::Off : riftwii::name_shift_for_text(text);
+        shift = secret || network ? riftwii::NameShift::Off : riftwii::name_shift_for_text(text);
         ShowCase();
     }
     riftwii::wii::UsbInputTyping(true);
 }
 
 char GuiSearchKeys::TypedCharacter(char key) const {
+    if (network) {
+        if (key == ' ') return key;
+        if (symbols) {
+            const char* position = std::strchr(kNetworkKeys, key);
+            return position ? kNetworkSymbols[position - kNetworkKeys] : key;
+        }
+        return static_cast<char>(shift == riftwii::NameShift::Off
+            ? std::tolower(static_cast<unsigned char>(key)) : key);
+    }
     if (secret) {
         if (shift != riftwii::NameShift::Off) return key;
         return static_cast<char>(std::tolower(static_cast<unsigned char>(key)));
@@ -203,7 +240,7 @@ void GuiSearchKeys::ShowCase() {
     for (Key& k : keys) {
         if (k.act != Key::Act::Type) continue;
         const bool letter = std::isalpha(static_cast<unsigned char>(k.ch));
-        if (!letter && !riftwii::name_key_has_symbol(k.ch)) continue;
+        if (!network && !letter && !riftwii::name_key_has_symbol(k.ch)) continue;
         const char typed = TypedCharacter(k.ch);
         k.caption->SetText(std::string(1, typed).c_str());
     }
@@ -297,7 +334,7 @@ void GuiSearchKeys::Press(const Key& k) {
     case Key::Act::Type:
     case Key::Act::Space:
         if (Live(k) && text.size() < maxLength) {
-            const char typed = TypedCharacter(k.ch);
+            const char typed = network && k.act == Key::Act::Space ? ' ' : TypedCharacter(k.ch);
             text += typed;
             // The fourth digit lights OK (the last key): from the 0 alone at
             // the bottom, Down would otherwise land on Cancel, the nearest
@@ -314,6 +351,9 @@ void GuiSearchKeys::Press(const Key& k) {
     case Key::Act::Shift:
         shift = riftwii::name_shift_pressed(shift);
         break;
+    case Key::Act::Symbols:
+        symbols = !symbols;
+        break;
     case Key::Act::Cancel:
         result = -1;
         break;
@@ -323,7 +363,7 @@ void GuiSearchKeys::Press(const Key& k) {
         result = 1;
         break;
     }
-    if (naming && !secret && k.act != Key::Act::Shift) shift = riftwii::name_shift_for_text(text);
+    if (naming && !secret && !network && k.act != Key::Act::Shift) shift = riftwii::name_shift_for_text(text);
     if (naming) ShowCase();
     shown->SetText(Shown().c_str());
 }
@@ -351,6 +391,14 @@ void GuiSearchKeys::TypeFromKeyboard() {
             continue;
         }
         if (press.ch == 0) continue;
+        if (network) {
+            if (press.ch >= 32 && press.ch < 127 && text.size() < maxLength) {
+                text += press.ch;
+                soundClick->Play();
+                shown->SetText(Shown().c_str());
+            }
+            continue;
+        }
         // The card's key for the character (its letters are capitals),
         // which must be one that can be typed now. A name also takes the
         // symbols its keys carry under Shift ("Project+", "(English)").
@@ -485,7 +533,8 @@ void GuiSearchKeys::Draw() {
         // accent; a lit key ringed in the accent, with its glow.
         // The name mode's Shift is lit while the next letter is a capital
         // (the number row shows when it also types symbols).
-        const bool shiftLit = k.act == Key::Act::Shift && shift != riftwii::NameShift::Off;
+        const bool shiftLit = (k.act == Key::Act::Shift && shift != riftwii::NameShift::Off) ||
+                              (k.act == Key::Act::Symbols && symbols);
         const bool primary = k.act == Key::Act::Search || shiftLit;
         skin::DrawNine(skin::keys[(primary ? 2 : 0) + (on ? 1 : 0)], k.x - 4, ky - 4, k.w + 8, kh + 8, riftwii::kKeyCorner);
         const bool live = Live(k);

@@ -5849,3 +5849,141 @@ msgstr "ネットワーク共有からゲームを読み込めませんでした
 
 msgid "The game's file on the network share has changed since Home listed it. Restart RiftWii so Home finds it again."
 msgstr "ネットワーク共有のゲームのファイルが、ホームに表示された後に変わりました。RiftWiiを再起動して、ホームにもう一度探させてください。"
+
+msgid "Network shares"
+msgstr "ネットワーク共有"
+
+msgid "Add share"
+msgstr "共有を追加"
+
+msgid "Edit share"
+msgstr "共有を編集"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "Kind"
+msgstr "種類"
+
+msgid "Server"
+msgstr "サーバー"
+
+msgid "Share and folder"
+msgstr "共有とフォルダー"
+
+msgid "User name"
+msgstr "ユーザー名"
+
+msgid "Password"
+msgstr "パスワード"
+
+msgid "Guest"
+msgstr "ゲスト"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Symbols"
+msgstr "記号"
+
+msgid "Test connection"
+msgstr "接続テスト"
+
+msgid "Remove share?"
+msgstr "共有を削除しますか？"
+
+msgid "Connected. Found {1} games."
+msgstr "接続しました。ゲームが{1}本見つかりました。"
+
+msgid "Connected. Found 1 game."
+msgstr "接続しました。ゲームが1本見つかりました。"
+
+msgid "Checking the share and looking for games..."
+msgstr "共有を確認してゲームを探しています…"
+
+msgid "The connection test was stopped."
+msgstr "接続テストを中止しました。"
+
+msgid "The network is busy. Try Test connection again in a moment."
+msgstr "ネットワークを使用中です。しばらくしてから接続テストをお試しください。"
+
+msgid "The server refused the user name or password, or the share name is wrong. Check them, or turn on guest access on the server."
+msgstr "ユーザー名やパスワードが拒否されたか、共有名が違います。入力を確認するか、サーバーでゲストアクセスを有効にしてください。"
+
+msgid "The share name was not found. Check Share and folder on the server."
+msgstr "共有名が見つかりません。サーバーの共有とフォルダーを確認してください。"
+
+msgid "The folder could not be read. Check its path and read access. See session.log for details."
+msgstr "フォルダーを読めませんでした。パスと読み取り権限を確認してください。詳しくはsession.logを確認してください。"
+
+msgid "Could not connect to the server. Check its address, that it is on, and the Wii's network connection. See session.log for details."
+msgstr "サーバーに接続できませんでした。アドレス、サーバーの電源、Wiiのネットワーク接続を確認してください。詳しくはsession.logを確認してください。"
+
+msgid "SMB: Windows, Samba or a NAS. NFS: an NFSv4.0 export."
+msgstr "SMBはWindows、Samba、NAS用です。NFSはNFSv4.0の公開フォルダー用です。"
+
+msgid "Enter an IP address or server name, without a protocol, port or folder."
+msgstr "IPアドレスかサーバー名を入力してください。プロトコル、ポート、フォルダーは含めません。"
+
+msgid "For example, Games/wbfs. NFS uses the path from the server's NFSv4 root."
+msgstr "例：Games/wbfs。NFSではサーバーのNFSv4ルートからのパスを使います。"
+
+msgid "SMB only. Leave empty for guest access. At most 31 ASCII characters."
+msgstr "SMB専用です。ゲストで接続するには空欄にします。ASCII文字で31文字までです。"
+
+msgid "SMB only. At most 31 ASCII characters. The password stays masked and is saved as plain text on the SD card."
+msgstr "SMB専用です。ASCII文字で31文字までです。パスワードは画面では隠され、SDカードには平文で保存されます。"
+
+msgid "Check these details without saving. The menu keeps responding while the share is checked."
+msgstr "保存せずに入力内容を確認します。共有の確認中もメニューを操作できます。"
+
+msgid "Save to shares.txt and look for games again on Home. B goes back without saving."
+msgstr "shares.txtに保存し、ホームでゲームを探し直します。Bで保存せずに戻ります。"
+
+msgid "Add an SMB or NFS share. You can keep up to 32 shares."
+msgstr "SMBかNFSの共有を追加します。32個まで保存できます。"
+
+msgid "Some lines in shares.txt could not be used."
+msgstr "shares.txtの一部の行を使えませんでした。"
+
+msgid "Those lines are kept unchanged. See session.log for details."
+msgstr "その行は変更せずに残します。詳しくはsession.logを確認してください。"
+
+msgid "Add, edit, remove or test the network shares that hold your games."
+msgstr "ゲームを置いたネットワーク共有を追加、編集、削除、テストします。"
+
+msgid "Could not read shares.txt. Check the SD card and the 64 KiB file limit."
+msgstr "shares.txtを読めませんでした。SDカードとファイルが64 KiB以内かを確認してください。"
+
+msgid "The share changed. Open Network shares again."
+msgstr "共有が変わりました。ネットワーク共有を開き直してください。"
+
+msgid "At most 32 shares may be configured. Remove a share first."
+msgstr "共有は32個までです。先に1個削除してください。"
+
+msgid "Enter a valid server IP address or name (up to 253 bytes)."
+msgstr "有効なサーバーのIPアドレスか名前を入力してください（253バイトまで）。"
+
+msgid "User name and password must each use at most 31 ASCII characters, with no control characters."
+msgstr "ユーザー名とパスワードはそれぞれASCII文字で31文字までです。制御文字は使えません。"
+
+msgid "Leave the password empty for guest access. NFS does not use a user name or password."
+msgstr "ゲストで接続するにはパスワードを空欄にします。NFSではユーザー名もパスワードも使いません。"
+
+msgid "The share name must fit in 255 bytes and the folder must fit in 768 bytes."
+msgstr "共有名は255バイト以内、フォルダーは768バイト以内にしてください。"
+
+msgid "Use a share and folder path of at most 768 bytes, with at most 32 names of 255 bytes. No empty names, dot names, colons, backslashes or control characters."
+msgstr "共有とフォルダーのパスは768バイト以内、名前は各255バイトで32個までです。空の名前、.や..、コロン、バックスラッシュ、制御文字は使えません。"
+
+msgid "The encoded share address must fit in 2048 bytes and use valid text."
+msgstr "変換後の共有アドレスは2048バイト以内の有効な文字列にしてください。"
+
+msgid "shares.txt exceeds 64 KiB. Make room in the file on a computer."
+msgstr "shares.txtが64 KiBを超えています。パソコンでファイルを小さくしてください。"
+
+msgid "Could not save shares.txt. Check that the SD card has room and can be written."
+msgstr "shares.txtを保存できませんでした。SDカードの空き容量と書き込みができるかを確認してください。"
+
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
+msgstr "サーバーがSMBを拒否したか、非対応の設定を要求しています。署名や暗号化を必須にせず、SMB 3.0を許可する必要があります。"

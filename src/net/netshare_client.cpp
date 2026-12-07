@@ -100,6 +100,8 @@ struct Exchange {
     std::uint64_t message = 0;
     std::uint32_t xid = 0;
     std::uint32_t requested = 0;
+    std::uint32_t last_status = 0;
+    std::uint16_t last_command = 0;
 
     void begin() {
         started = transport.now_ms();
@@ -257,7 +259,11 @@ struct Exchange {
         std::memcpy(frame.data(), mark, 4);
         if (remaining() == 0 || !transport.receive(frame.data() + 4, length, remaining())) return false;
         position = 0;
-        return protocol == Protocol::Smb2 ? smb_frame() : nfs_frame();
+        if (protocol == Protocol::Nfs4) return nfs_frame();
+        if (!smb_frame()) return false;
+        last_status = little32(frame.data() + 12);
+        last_command = little16(frame.data() + 16);
+        return true;
     }
 
     int receive(void* buffer, unsigned length) {
@@ -381,6 +387,8 @@ bool Client::connect(const Address& address, std::string& error) {
     state.exchange.failed = false;
     state.exchange.frame.clear();
     state.exchange.position = 0;
+    state.exchange.last_status = 0;
+    state.exchange.last_command = 0;
     for (std::size_t i = 0; i < exchanges.size(); ++i) {
         Exchange* empty = nullptr;
         if (exchanges[i].compare_exchange_strong(empty, &state.exchange, std::memory_order_acq_rel)) {
@@ -410,7 +418,18 @@ bool Client::connect(const Address& address, std::string& error) {
         state.smb = rift_smb_context(state.descriptor, address.user.c_str(), address.password.c_str(),
                                      &server_max_read);
         if (!state.smb || rift_smb_tree(state.smb, unc.c_str()) != 0) {
-            error = "the SMB server refused the connection, user or share";
+            const auto status = state.exchange.last_status;
+            if (state.exchange.failed) {
+                error = "the SMB connection stopped answering or returned an invalid reply";
+            } else if (status == 0xc00000cc) {
+                error = "the SMB share name was not found on the server";
+            } else if (state.exchange.last_command == 1 && status != 0 && status != 0xc0000016) {
+                error = "the SMB server refused the user name or password";
+            } else if (state.exchange.last_command == 3 && status == 0xc0000022) {
+                error = "the SMB server denied this user access to the share";
+            } else {
+                error = "the SMB server refused the connection or requires unsupported security settings";
+            }
             disconnect();
             return false;
         }

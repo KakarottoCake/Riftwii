@@ -86,6 +86,13 @@ bool read_text(const std::string& path, std::string& out) {
 ReportPart file_part(const std::string& path) {
     ReportPart part;
     part.name = path;
+    // Login details never belong in a public report, even if a pack's
+    // choices accidentally name the settings file as one of its files.
+    if (path == "sd:/riftwii/shares.txt" || path == "sd:/riftwii/shares.txt.bak" ||
+        path == "sd:/riftwii/shares.txt.part") {
+        part.found = false;
+        return part;
+    }
     part.found = read_text(path, part.text);
     // The player's RiiTag key never goes into a report: it is posted publicly.
     if (part.found && path == "sd:/riftwii/settings.txt") part.text = hide_settings_secrets(part.text);

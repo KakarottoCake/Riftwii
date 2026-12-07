@@ -102,6 +102,98 @@ void addresses() {
     EXPECT(!parse_config(std::string(kMaxConfigBytes + 1, '#'), shares, errors, error));
 }
 
+void saved_addresses() {
+    std::string encoded, error;
+    for (const char* text : {"smb://u%40ser:p%25%3A%40%20@host/My%20Games/a%23b/c%25d",
+                             "smb://host/Public", "smb://user:@host/Games",
+                             "nfs://host/export/games%20here", "smb://host/Games/%E6%97%A5.iso"}) {
+        const Address original = parsed(text);
+        EXPECT(encode_address(original, encoded, error));
+        Address restored;
+        EXPECT(parse_address(encoded, restored, error));
+        EXPECT(restored.protocol == original.protocol && restored.host == original.host);
+        EXPECT(restored.user == original.user && restored.password == original.password);
+        EXPECT(restored.share == original.share && restored.folder == original.folder);
+    }
+    Address address = parsed("smb://host/Games");
+    address.user = "user";
+    // Every printable credential character, including delimiters and a space.
+    for (int value = 32; value < 127; ++value) {
+        address.password.assign(1, static_cast<char>(value));
+        EXPECT(encode_address(address, encoded, error));
+        EXPECT(parsed(encoded).password == address.password);
+    }
+    for (const std::string& bad : {std::string(32, 'p'), std::string("bad\npassword"),
+                                   std::string("bad\0password", 12), std::string("\xc3\xa9")}) {
+        address.password = bad;
+        EXPECT(!encode_address(address, encoded, error));
+        EXPECT(encoded.empty() && error.find(bad) == std::string::npos);
+    }
+    address.password.clear();
+    address.user.clear();
+    address.password = "private";
+    EXPECT(!encode_address(address, encoded, error));
+    address.password.clear();
+    address.host = "host:445";
+    EXPECT(!encode_address(address, encoded, error));
+    address.host = "host";
+    address.folder = "../escape";
+    EXPECT(!encode_address(address, encoded, error));
+    address.folder = std::string(256, 'a');
+    EXPECT(!encode_address(address, encoded, error));
+    address.share = std::string(255, 'a');
+    address.folder = std::string(255, 'b') + "/" + std::string(253, 'c') + "/dd";
+    EXPECT(address.share.size() + 1 + address.folder.size() == kMaxPath);
+    EXPECT(encode_address(address, encoded, error));
+    EXPECT(parsed(encoded).folder == address.folder);
+    address.folder += 'e';
+    EXPECT(!encode_address(address, encoded, error));
+    address.share = "Games";
+    address.folder = std::string(230, ' ') + "/" + std::string(230, ' ') + "/" + std::string(230, ' ');
+    EXPECT(!encode_address(address, encoded, error));
+    address.folder = "a";
+    for (std::size_t index = 1; index < kMaxDepth; ++index) address.folder += "/a";
+    EXPECT(!encode_address(address, encoded, error));
+    address.folder.clear();
+    address.share.clear();
+    address.protocol = Protocol::Nfs4;
+    EXPECT(!encode_address(address, encoded, error));
+}
+
+void config_changes() {
+    const std::string original = "# keep this\r\n\r\n  smb://u:secret@host/Games \t\r\ninvalid private line\n"
+                                 "smb://host/Games";
+    Address address = parsed("smb://player:new%40password@server/New%20Games/wbfs");
+    std::string changed, error, encoded;
+    EXPECT(encode_address(address, encoded, error));
+    EXPECT(change_config(original, 3, &address, changed, error));
+    EXPECT(changed == "# keep this\r\n\r\n  " + encoded + " \t\r\ninvalid private line\nsmb://host/Games");
+    EXPECT(change_config(original, 3, nullptr, changed, error));
+    EXPECT(changed == "# keep this\r\n\r\ninvalid private line\nsmb://host/Games");
+    EXPECT(change_config(original, 5, nullptr, changed, error));
+    EXPECT(changed == "# keep this\r\n\r\n  smb://u:secret@host/Games \t\r\ninvalid private line\n");
+    EXPECT(change_config(original, 0, &address, changed, error));
+    EXPECT(changed == original + "\r\n" + encoded + "\r\n");
+    EXPECT(change_config("", 0, &address, changed, error));
+    EXPECT(changed == encoded + "\n");
+    EXPECT(!change_config(original, 4, &address, changed, error));
+    EXPECT(!change_config(original, 99, nullptr, changed, error));
+    EXPECT(!change_config(original, 0, nullptr, changed, error));
+    std::vector<Address> addresses;
+    std::vector<ConfigError> errors;
+    std::vector<std::size_t> lines;
+    EXPECT(parse_config(original, addresses, errors, error, &lines));
+    EXPECT(lines == std::vector<std::size_t>({3, 5}));
+    std::string full;
+    for (std::size_t index = 0; index < kMaxShares; ++index) full += "smb://host/Games\n";
+    EXPECT(!change_config(full, 0, &address, changed, error));
+    EXPECT(change_config(full, 1, &address, changed, error));
+    EXPECT(change_config(full, 1, nullptr, changed, error));
+    const std::string large = "#" + std::string(kMaxConfigBytes - 2, 'a') + "\n";
+    EXPECT(!change_config(large, 0, &address, changed, error));
+    EXPECT(!change_config(large + "x", 0, &address, changed, error));
+}
+
 void names_and_limits() {
     EXPECT(valid_name("Title [RMCE01].iso"));
     EXPECT(valid_name(std::string(255, 'a')));
@@ -359,6 +451,8 @@ public:
     bool saw_high_offset = false;
     bool fail_send = false;
     bool unicode_name = false;
+    std::uint16_t refused_command = 0xffff;
+    std::uint32_t refused_status = 0;
     std::vector<std::uint8_t> reply;
     std::size_t position = 0;
     std::uint64_t clock = 0;
@@ -482,6 +576,7 @@ public:
                 little(reply, 12, 0x80000006);
             }
         }
+        if (command == refused_command) little(reply, 12, refused_status);
         if (broken) reply[4] = 0;
         if (oversized) big32(reply, 0, 0xffffffff);
     }
@@ -621,6 +716,41 @@ void smb_max_read() {
     EXPECT(handle.max_read == 0x10000);
 }
 
+void connection_errors() {
+    const Address address = parsed("smb://user:private@host/Games");
+    struct Refusal {
+        std::uint16_t command;
+        std::uint32_t status;
+        const char* explanation;
+    };
+    const Refusal refusals[] = {
+        {1, 0xc000006d, "user name or password"},
+        {1, 0xc0000022, "user name or password"},
+        {3, 0xc00000cc, "share name was not found"},
+        {3, 0xc0000022, "access to the share"},
+        {0, 0xc00000bb, "unsupported security"},
+    };
+    for (const Refusal& refusal : refusals) {
+        Server server;
+        server.refused_command = refusal.command;
+        server.refused_status = refusal.status;
+        Client client(server);
+        std::string error;
+        EXPECT(!client.connect(address, error));
+        EXPECT(error.find(refusal.explanation) != std::string::npos);
+        EXPECT(error.find("private") == std::string::npos);
+        // Reusing the client must forget the old refusal status.
+        server.refused_command = 0xffff;
+        EXPECT(client.connect(address, error));
+    }
+    Server server;
+    server.timeout = true;
+    Client client(server);
+    std::string error;
+    EXPECT(!client.connect(address, error));
+    EXPECT(error.find("stopped answering") != std::string::npos);
+}
+
 void clients() {
     for (const auto protocol : {Protocol::Smb2, Protocol::Nfs4}) {
         Server server;
@@ -714,9 +844,12 @@ void clients() {
 
 int main() {
     addresses();
+    saved_addresses();
+    config_changes();
     names_and_limits();
     discovery();
     rvz_discovery();
+    connection_errors();
     clients();
     if (failures) std::cerr << failures << " netshare checks failed\n";
     return failures ? 1 : 0;

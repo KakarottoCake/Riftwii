@@ -28,8 +28,46 @@ Home listed it, Play stops and asks for a restart, so Home reads it
 again; a file replaced by another copy of the same game passes. A failure
 to open the game stays
 on the game page. A
-network game starts without mod packs for now. There are no new
-settings; edit shares.txt on a computer.
+network game starts without mod packs for now.
+
+## Set up a share in RiftWii
+
+Open **Settings > Drives > Network shares**. Choose **Add share**, or choose
+an existing share and then **Edit** or **Remove**. Each share is shown by its
+safe label, without its password.
+
+On Add share or Edit share:
+
+- **Kind** switches between SMB (Windows, Samba or a NAS) and NFSv4.0.
+- **Server** takes the server's IP address or name, without a protocol or port.
+- **Share and folder** takes a path such as `Games/wbfs`. For NFS, enter the
+  path visible from the server's NFSv4 root.
+- **User name** and **Password** apply to SMB. Leave both empty for guest
+  access. Each takes at most 31 ASCII characters. Passwords stay masked,
+  including while editing. Switching to NFS clears the SMB login fields.
+- The keyboard's **Shift** switches letter case; **Symbols** switches to
+  punctuation. Both stay set until pressed again. A USB keyboard works too.
+- **Test connection** checks the entered details without saving, opens the
+  folder and counts the games it can read. It runs on the network worker;
+  the menu continues drawing and **Stop** cancels the test. A busy worker
+  asks you to retry shortly. A refusal explains whether to check the login,
+  share name, folder permissions or server connection; `session.log` has
+  further details, without the password.
+- **Save** writes `sd:/riftwii/shares.txt` and queues another share scan when
+  you return to Home. Removing a share also queues a scan. **B** leaves an
+  editor without saving.
+
+Type normal characters in these fields: RiftWii adds the percent escapes
+for you. Invalid fields are refused before saving or testing. The limits
+below still apply. Saving replaces only that share's address; removing it
+removes only its line. Other lines, comments, spacing and line endings are
+kept. Saves use a temporary file and a backup so a failed write leaves the
+old settings readable. The menu refuses to overwrite a file changed since
+it opened. Passwords are stored as plain text on the SD card; keep it private.
+
+## Edit the file on a computer
+
+You can also edit the same settings on a computer.
 
 Put one address per line in `sd:/riftwii/shares.txt`:
 

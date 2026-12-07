@@ -4,13 +4,16 @@
 
 #include "log.hpp"
 #include "netsock.hpp"
+#include "textfile.hpp"
 #include "riftwii/checkedalloc.hpp"
 
 #include <ogc/lwp_watchdog.h>
 
 #include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <new>
+#include <sys/stat.h>
 
 namespace riftwii::wii {
 namespace {
@@ -18,6 +21,8 @@ namespace {
 std::atomic<bool> g_scanning{false};
 std::vector<netshare::Game> g_games;
 std::string g_error;
+netshare::Address g_test_address;
+ShareTestResult g_test_result;
 
 class ShareSocket final : public netshare::Transport {
 public:
@@ -70,24 +75,32 @@ void share_log(const std::string& message, void*) {
     logf("Network shares: %s\n", message.c_str());
 }
 
-bool read_settings(std::string& text) {
+bool read_settings(std::string& text, std::string& error) {
+    text.clear();
     FILE* file = std::fopen("sd:/riftwii/shares.txt", "rb");
     if (!file) {
-        g_error = "shares.txt could not be opened";
-        return false;
+        if (errno == ENOENT) {
+            // Recover an interrupted save between the two FAT renames.
+            file = std::fopen("sd:/riftwii/shares.txt.bak", "rb");
+            if (!file && errno == ENOENT) return true;
+        }
+        if (!file) {
+            error = "shares.txt could not be opened";
+            return false;
+        }
     }
     char bytes[1024];
     bool ok = true;
     for (;;) {
         const std::size_t count = std::fread(bytes, 1, sizeof(bytes), file);
         if (count > netshare::kMaxConfigBytes - text.size() || !try_append(text, bytes, count)) {
-            g_error = "shares.txt exceeds 64 KiB or the available memory";
+            error = "shares.txt exceeds 64 KiB or the available memory";
             ok = false;
             break;
         }
         if (count != sizeof(bytes)) {
             ok = std::ferror(file) == 0;
-            if (!ok) g_error = "shares.txt could not be read";
+            if (!ok) error = "shares.txt could not be read";
             break;
         }
     }
@@ -101,7 +114,7 @@ void scan_shares() {
     std::string text;
     std::vector<netshare::Address> addresses;
     std::vector<netshare::ConfigError> errors;
-    if (read_settings(text) && netshare::parse_config(text, addresses, errors, g_error)) {
+    if (read_settings(text, g_error) && netshare::parse_config(text, addresses, errors, g_error)) {
         // Never log the text, including a malformed line: it can contain
         // a password even when the parser cannot recognize the address.
         text.clear();
@@ -142,7 +155,81 @@ void scan_shares() {
     g_scanning.store(false, std::memory_order_release);
 }
 
+void test_share() {
+    g_test_result = {};
+    std::string error;
+    if (!NetStart(error, true)) {
+        g_test_result.failure = ShareTestFailure::Network;
+    } else {
+        ShareSocket transport;
+        netshare::Client client(transport);
+        if (!client.connect(g_test_address, error)) {
+            if (error.find("user") != std::string::npos) {
+                g_test_result.failure = ShareTestFailure::Login;
+            } else if (error.find("security") != std::string::npos) {
+                g_test_result.failure = ShareTestFailure::Other;
+            } else if (error.find("share name") != std::string::npos) {
+                g_test_result.failure = ShareTestFailure::Share;
+            } else if (g_test_address.protocol == netshare::Protocol::Nfs4 &&
+                       error.find("export") != std::string::npos) {
+                g_test_result.failure = ShareTestFailure::Folder;
+            } else {
+                g_test_result.failure = ShareTestFailure::Network;
+            }
+        } else {
+            std::vector<netshare::Game> games;
+            if (netshare::discover(client, g_test_address, games, error, share_log, nullptr, NetCancelRequested)) {
+                g_test_result.games = games.size();
+            } else {
+                g_test_result.failure = ShareTestFailure::Folder;
+            }
+        }
+        client.disconnect();
+    }
+    if (!error.empty()) {
+        logf("Network shares: the connection test for %s failed (%s).\n",
+             g_test_address.label().c_str(), error.c_str());
+    } else {
+        logf("Network shares: the connection test for %s found %u games.\n",
+             g_test_address.label().c_str(), static_cast<unsigned>(g_test_result.games));
+    }
+    g_test_address = {};
+}
+
 }  // namespace
+
+bool LoadNetShareSettings(std::string& text, std::string& error) {
+    error.clear();
+    return read_settings(text, error);
+}
+
+bool SaveNetShareSettings(const std::string& text, std::string& error) {
+    error.clear();
+    if (text.size() > netshare::kMaxConfigBytes) {
+        error = "shares.txt exceeds 64 KiB. Make room in the file on a computer.";
+        return false;
+    }
+    mkdir("sd:/riftwii", 0777);
+    const bool ok = ReplaceWholeFile("sd:/riftwii/shares.txt", text.data(), text.size());
+    if (!ok) {
+        error = "Could not save shares.txt. Check that the SD card has room and can be written.";
+    }
+    return ok;
+}
+
+bool StartNetShareTest(const netshare::Address& address) {
+    if (NetBackgroundBusy()) return false;
+    NetWaitForBackground();
+    g_test_address = address;
+    if (NetRunInBackground(test_share, true, false)) return true;
+    g_test_address = {};
+    return false;
+}
+
+ShareTestResult NetShareTestResult() {
+    NetWaitForBackground();
+    return g_test_result;
+}
 
 bool StartNetShareScan() {
     if (NetBackgroundBusy() || g_scanning.exchange(true, std::memory_order_acq_rel)) return false;
