@@ -3273,23 +3273,23 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "Settings in sections"
-msgstr "설정을 섹션별로 표시"
+msgid "Play games from a network share"
+msgstr "네트워크 공유 폴더의 게임 플레이"
 
-msgid "CTGP-R updates install from RiftWii"
-msgstr "CTGP-R 업데이트를 RiftWii에서 설치"
+msgid "Mod packs can add DLC"
+msgstr "모드 팩으로 DLC 추가 가능"
 
-msgid "Play time on each game's page"
-msgstr "게임마다 페이지에 플레이 시간 표시"
+msgid "RiftWii online server for Mario Kart Wii"
+msgstr "Mario Kart Wii용 RiftWii 온라인 서버"
 
-msgid "Faster game lists and RVZ games"
-msgstr "더 빨라진 게임 목록과 RVZ 게임"
+msgid "Open the HOME Menu from the Wii's GameCube ports"
+msgstr "Wii의 게임큐브 포트로 HOME 메뉴 열기"
 
-msgid "Download all 3D covers at once"
-msgstr "3D 커버를 한 번에 다운로드"
+msgid "The menu finds the network again by itself"
+msgstr "메뉴가 네트워크에 자동으로 다시 연결"
 
-msgid "Sonic Adventure 2 Battle plays"
-msgstr "Sonic Adventure 2 Battle 플레이 가능"
+msgid "CTGP-R starts more reliably"
+msgstr "CTGP-R 실행이 더 안정적"
 
 msgid "RVZ note before a game starts"
 msgstr "게임 시작 전 RVZ 안내"

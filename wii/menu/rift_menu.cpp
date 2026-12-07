@@ -5569,12 +5569,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"Settings in sections",
-	"CTGP-R updates install from RiftWii",
-	"Play time on each game's page",
-	"Faster game lists and RVZ games",
-	"Download all 3D covers at once",
-	"Sonic Adventure 2 Battle plays",
+	"Play games from a network share",
+	"Mod packs can add DLC",
+	"RiftWii online server for Mario Kart Wii",
+	"Open the HOME Menu from the Wii's GameCube ports",
+	"The menu finds the network again by itself",
+	"CTGP-R starts more reliably",
 };
 
 static std::string WhatsNewText()

@@ -6434,30 +6434,30 @@ KO.update({
 FR.update({
 })
 
-# What's new in 2612-173.
+# What's new in 2612-249.
 T.update({
-    'Settings in sections': ('Ajustes por secciones', '設定をセクションごとに表示', 'Configurações em seções', 'Impostazioni divise in sezioni'),
-    'CTGP-R updates install from RiftWii': ('Las actualizaciones de CTGP-R se instalan desde RiftWii', 'CTGP-Rの更新をRiftWiiでインストール', 'As atualizações do CTGP-R são instaladas pelo RiftWii', 'Gli aggiornamenti di CTGP-R si installano da RiftWii'),
-    "Play time on each game's page": ('Tiempo de juego en la página de cada juego', '各ゲームのページにプレイ時間', 'Tempo de jogo na página de cada jogo', 'Tempo di gioco nella pagina di ogni gioco'),
-    'Faster game lists and RVZ games': ('Listas de juegos y juegos RVZ más rápidos', 'ゲーム一覧とRVZのゲームが速く', 'Listas de jogos e jogos RVZ mais rápidos', 'Elenchi dei giochi e giochi RVZ più veloci'),
-    'Download all 3D covers at once': ('Descarga todas las portadas 3D de una vez', '3Dパッケージをまとめてダウンロード', 'Baixe todas as capas 3D de uma vez', 'Scarica tutte le copertine 3D in una volta'),
-    'Sonic Adventure 2 Battle plays': ('Sonic Adventure 2 Battle ya se puede jugar', 'Sonic Adventure 2 Battleが遊べる', 'Sonic Adventure 2 Battle já funciona', 'Sonic Adventure 2 Battle ora funziona'),
+    'Play games from a network share': ('Juega desde una carpeta compartida en red', 'ネットワーク共有のゲームを遊べる', 'Jogue a partir de uma pasta compartilhada na rede', 'Gioca da una cartella condivisa in rete'),
+    'Mod packs can add DLC': ('Los packs de mods pueden añadir DLC', 'MODパックでDLCを追加できる', 'Pacotes de mods podem adicionar DLC', 'I pacchetti di mod possono aggiungere DLC'),
+    'RiftWii online server for Mario Kart Wii': ('Servidor en línea de RiftWii para Mario Kart Wii', 'Mario Kart Wii用のRiftWiiオンラインサーバー', 'Servidor online do RiftWii para Mario Kart Wii', 'Server online di RiftWii per Mario Kart Wii'),
+    "Open the HOME Menu from the Wii's GameCube ports": ('Abre el menú HOME desde los puertos GameCube de la Wii', 'WiiのGameCubeポートからHOMEメニューを開ける', 'Abra o menu HOME pelas portas GameCube do Wii', 'Apri il menu HOME dalle porte GameCube della Wii'),
+    'The menu finds the network again by itself': ('El menú vuelve a encontrar la red solo', 'メニューが自動でネットワークに再接続', 'O menu reencontra a rede sozinho', 'Il menu ritrova la rete da solo'),
+    'CTGP-R starts more reliably': ('CTGP-R arranca con más fiabilidad', 'CTGP-Rの起動が安定', 'CTGP-R inicia com mais confiabilidade', 'CTGP-R si avvia in modo più affidabile'),
 })
 KO.update({
-    'Settings in sections': '설정을 섹션별로 표시',
-    'CTGP-R updates install from RiftWii': 'CTGP-R 업데이트를 RiftWii에서 설치',
-    "Play time on each game's page": '게임마다 페이지에 플레이 시간 표시',
-    'Faster game lists and RVZ games': '더 빨라진 게임 목록과 RVZ 게임',
-    'Download all 3D covers at once': '3D 커버를 한 번에 다운로드',
-    'Sonic Adventure 2 Battle plays': 'Sonic Adventure 2 Battle 플레이 가능',
+    'Play games from a network share': '네트워크 공유 폴더의 게임 플레이',
+    'Mod packs can add DLC': '모드 팩으로 DLC 추가 가능',
+    'RiftWii online server for Mario Kart Wii': 'Mario Kart Wii용 RiftWii 온라인 서버',
+    "Open the HOME Menu from the Wii's GameCube ports": 'Wii의 게임큐브 포트로 HOME 메뉴 열기',
+    'The menu finds the network again by itself': '메뉴가 네트워크에 자동으로 다시 연결',
+    'CTGP-R starts more reliably': 'CTGP-R 실행이 더 안정적',
 })
 FR.update({
-    'Settings in sections': 'Les réglages par sections',
-    'CTGP-R updates install from RiftWii': "Les mises à jour de CTGP-R s'installent depuis RiftWii",
-    "Play time on each game's page": 'Le temps de jeu sur la page de chaque jeu',
-    'Faster game lists and RVZ games': 'Listes de jeux et jeux RVZ plus rapides',
-    'Download all 3D covers at once': "Toutes les jaquettes 3D d'un coup",
-    'Sonic Adventure 2 Battle plays': 'Sonic Adventure 2 Battle fonctionne',
+    'Play games from a network share': 'Jouez depuis un partage réseau',
+    'Mod packs can add DLC': 'Les packs de mods peuvent ajouter des DLC',
+    'RiftWii online server for Mario Kart Wii': 'Serveur en ligne RiftWii pour Mario Kart Wii',
+    "Open the HOME Menu from the Wii's GameCube ports": 'Ouvrez le menu HOME depuis les ports GameCube de la Wii',
+    'The menu finds the network again by itself': 'Le menu retrouve le réseau tout seul',
+    'CTGP-R starts more reliably': 'CTGP-R démarre de façon plus fiable',
 })
 
 T.update({

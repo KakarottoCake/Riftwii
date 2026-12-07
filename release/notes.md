@@ -33,66 +33,59 @@ release, then delete the line below: the workflow refuses notes that still
 have it, or that haven't changed since the last release's tag.
 
 -->
-**RiftWii {{VERSION}}.** Settings is laid out in sections, CTGP Revolution's updates install from RiftWii, game pages show play time, and game lists and RVZ games load faster. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
+**RiftWii {{VERSION}}.** Play Wii games straight from a PC's network share, Riivolution mod packs can bring the game's DLC (Rock Band 3 songs), Mario Kart Wii can go online on RiftWii's own server, and a GameCube controller in the Wii's own ports can open the HOME Menu. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
 
-![Settings: sections on the left, their options on the right]({{SCREENSHOTS}}2612-173-settings.png)
+![Home with two games from a network share, marked NET]({{SCREENSHOTS}}2612-251-network.png)
 
-![The Picture section]({{SCREENSHOTS}}2612-173-settings-section.png)
+![What's new in this release]({{SCREENSHOTS}}2612-251-whatsnew.png)
 
 ## What changed
 
-### Settings
-- **Sections on the left, options on the right.** Pick Picture, Games, Controllers, Home, Menu, Online, Drives or Help, and only that section's options show. Search (the 1 button) still finds any setting.
-- **Plainer words everywhere.** About 210 hints, buttons and labels in Settings and on game pages were rewritten in short, everyday words, in all six translations.
-- **Rows are simpler.** Switches no longer have On or Off written beside them, and leaving Settings asks once whether to restart when a change needs it.
-- **Pick your own folder for Riivolution mod packs:** Settings > Drives > Pack folder.
-- **Download all 3D covers at once:** Settings > Online > Download all 3D covers.
+### Games from your home network
+- **Play Wii games from a PC's shared folder.** Put the share's address in `sd:/riftwii/shares.txt` (one per line, for example `smb://name:password@192.168.1.20/Games`), and Home lists the Wii ISO, WBFS and RVZ games it finds there next to your SD and USB games, marked NET. Windows and Samba shares (SMB) and NFS servers both work. Pick one and Play starts it over the network, like any other game.
+- **Your last game starts from the share too**, with Auto-start last game on: Home waits for the share's games before it counts down.
+- **Keep `shares.txt` private:** it holds the share's password as plain text. RiftWii never writes the password in its logs.
+- For now a network game starts without mod packs, and GameCube games on a share are listed but can't start yet. docs/NETSHARES.md has the details.
 
-### Games
-- **CTGP Revolution updates install from RiftWii.** When CTGP-R has an update, RiftWii asks, downloads it and installs it before the game starts, checking every file against CTGP-R's own signature and file list. If the power goes out during the install, it is undone at the next start. Before, the update never finished installing under RiftWii.
-- **Play time.** A Wii game's page shows how long you've played it, read from the Wii's own play record.
-- **Faster game lists.** RiftWii remembers what it found on your drives, so Home lists a large USB drive much faster after the first time.
-- **Faster RVZ games.** RVZ games read their data in bigger pieces, so they load faster. The RVZ note before a game starts has Don't show again.
-- **Open an SD card game while USB drives are still being read**, and WiiWare on the SD card is remembered between starts.
-- **Packs ask before they lose their SD card files.** A pack with its own code (Pulsar packs, for example) now says before the game starts when it won't be able to read or save its settings, ghosts or leaderboards on the SD card. Packs that only change the game's memory (60 fps, widescreen) no longer get that question at all.
+### Mod packs
+- **Riivolution packs can bring the game's DLC.** A pack that uses `<dlc>` (Rock Band packs, for example) now starts, and the game reads its downloadable songs from the pack's folder on the SD card instead of from the Wii's memory. In Dolphin, Rock Band 3 listed a DLC song from a pack this way, with its cover.
+- **A USB microphone is no longer mistaken for a controller.** A Logitech USB microphone (Rock Band 3's) used to switch the GameCube adapter on and keep the game from finding the microphone.
 
-### GameCube
-- **Sonic Adventure 2 Battle (USA)** gets past its title screen and plays its levels.
-- **Memory cards split into many pieces** on the SD card or USB drive work now, as Bring your Nintendont saves can leave them.
-- **A memory card that couldn't be connected** is named on Home, Play asks first, and the game's Saves pages say so.
-- **240p on a Wii set to PAL**: US and Japanese GameCube games in 240p now follow the Wii's TV setting (PAL 60) instead of always sending NTSC, which RGB SCART cables showed red or without colour.
+### Online
+- **A new online server choice: RiftWii.** Pick RiftWii in Online server (on a game's page or in Settings) and retail Mario Kart Wii goes online on RiftWii's own server, keeping its secure connection. A Mario Kart Wii license that was online on another server signs up again the first time, and gets a new friend code there, which friends have to add.
+- **The menu finds the network again by itself.** If the Wi-Fi isn't there when RiftWii starts, or the connection drops, Home keeps trying in the background instead of giving up, and the menu no longer freezes while it does.
+
+### Controllers
+- **A GameCube controller in the Wii's own ports can open the HOME Menu.** In a Wii game that reads those ports itself (Mario Kart Wii, for example), hold **L, R, Z and Start** for two seconds; **Start** is the HOME button there. Plug the controller in before you start the game. Before, this only worked with a USB GameCube adapter.
+
+### CTGP Revolution
+- **CTGP-R starts more reliably from its channel:** a game image with a leftover entry in its partition table is no longer refused, a USB drive without a FAT32 partition is explained on screen, and CTGP-R started natively has room for its own add-on again.
 
 ### Menu
-- **The opening sound plays when RiftWii opens**, Play only clicks, and the loading screen follows your theme.
-- **Start answers question boxes** like A does.
-- **Widescreen screenshots** are saved in the shape shown on the TV.
-- **3D covers no longer stay flat** after a failed load or a slow download.
-- **Smoother page turns on Home** and a smoother RiftWii channel start screen.
-- **Problem reports go to dpaste.com first**, since paste.rs refuses every upload.
-- **Emulator covers and banners** still download when libretro's thumbnail server is down.
+- **Made-up covers** are no longer made again and again between the grid and the shelf, and at 4:3 a game's name no longer runs under its source badge.
 
-Thanks to quatric for the faster game lists and RVZ games.
+Thanks to JackW for RiftWii's online server and Mario Kart Wii's sign-in on it.
 
 ## What to test
 
-1. **Settings: go through each section.** Check every option is where you'd expect it, and that the words are clear in your language.
-2. **CTGP Revolution with an update waiting.** Let RiftWii install it, then check CTGP-R starts and shows the new version.
-3. **Play a Wii game for a while, then look at its page.** Check the play time is shown and about right.
-4. **A big USB drive: start RiftWii twice.** The second time, Home should list the games much faster.
-5. **An RVZ game.** Check it loads at least as fast as before and plays normally.
-6. **A GameCube game in 240p on a Wii set to PAL**, if you use RGB SCART.
+1. **A network share**, if you have a PC with a shared folder: add it to `sd:/riftwii/shares.txt`, check its games show up marked NET, and play one for a while.
+2. **Mario Kart Wii on the RiftWii server:** Online server > RiftWii, then go online, race, and check your friend list.
+3. **A GameCube controller in the Wii's own ports** in Mario Kart Wii: hold L, R, Z and Start for two seconds and check the HOME Menu opens.
+4. **A Rock Band pack with DLC songs**, if you have one: check the songs show up and play.
+5. **Start RiftWii with the Wi-Fi off, then turn it on**, and check the covers start downloading by themselves.
+6. **CTGP-R from its channel.**
 7. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
 
 ## Known issues
 
+- **The new features have only been tried in Dolphin**, not on a real Wii yet: network shares, DLC, the RiftWii server and the GameCube ports' HOME combo.
+- **Network games:** no mod packs yet, and GameCube games on a share can't start yet.
+- **DLC is read from the SD card only.** A pack on a USB drive or from a network server can't bring DLC yet.
+- **The GameCube ports' HOME combo** isn't offered when the GameCube adapter setting is On but no adapter is plugged in. Set it to Automatic.
 - **The CTGP-R update install** has only been tried in Dolphin: a real Wii, a power cut during the install and a full SD card haven't been tried yet.
-- **240p for GameCube games on a Wii set to PAL** hasn't been tried on a real Wii; Dolphin can't act as one.
 - **No crash log for a game while a Controllers act as choice is picked.** Set it back to Default to get one.
 - **Super Monkey Ball: Banana Blitz and WarioWare: Smooth Moves** don't work with Controllers act as yet.
-- **The Zelda OoT / Master Quest disc**: picking a game went black in one Dolphin setup. A problem report from a real Wii helps.
 - **The GameCube crash screen doesn't go back to RiftWii** on A or HOME for some players; the console has to be turned off. A photo of the screen helps.
-- **SpongeBob SquarePants: The Movie (PAL)** crashes at random for one tester, and **Cars 2** doesn't start for another. A problem report helps.
-- **CTGP-R online:** a whole race and a Time Trial upload haven't been tried from RiftWii yet.
 - **Super Smash Bros. Brawl's Reset** still loses the GameCube adapter on an SD card over 2 GB.
 - **Phantasy Star Online Episode I & II Plus** doesn't start yet without patches.
 - **The Wii U GamePad** works in the menu only when RiftWii runs as a Wii VC inject, and never in games.
