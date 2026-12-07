@@ -448,6 +448,20 @@ void TestWpadStatusPendingShorterFormat() {
     EXPECT_EQ(rtgcwii_read_format(&w, 0), 1u);
     back(0, 1);
     EXPECT_EQ(rtgcwii_read_format(&w, 0), 1u);
+    // A Classic Controller's format asked for while the game has a
+    // Nunchuk's: its report (54 bytes) is longer than the Nunchuk's (50),
+    // so the read stays sized for the Nunchuk's (CodeRabbit on #680).
+    asks(0, 4);
+    back(0, 4);
+    asks(0, 6);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 4u);
+    EXPECT_EQ(rtslot_report_bytes(rtgcwii_read_format(&w, 0)), 50u);
+    back(0, 6);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 6u);
+    // And the other way round, the Nunchuk's the shorter.
+    asks(0, 4);
+    EXPECT_EQ(rtgcwii_read_format(&w, 0), 4u);
+    back(0, 4);
     // The shorter first, then the longer: the shorter still bounds the read
     // while either is under way, whichever comes back first (CodeRabbit
     // CLI).

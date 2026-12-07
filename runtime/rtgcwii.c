@@ -195,10 +195,15 @@ uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel) {
     /* The game's WPADSetDataFormat calls under way, as rtslot_game_asks
      * notes them (pad_on_format_ask, before WPAD's own runs): the game may
      * have sized its buffer for the shortest of them already (CodeRabbit on
-     * #680). A later device's format (its size not known) leaves it. */
+     * #680). A later device's format (its size not known) leaves it. Sizes
+     * are the real reports' (rtslot_report_bytes), the ones the read copies
+     * by: the stand-in's own count a Classic Controller's format as the
+     * bare 42 bytes, so an ask for one while the game has a Nunchuk's would
+     * look shorter and let 54 bytes into its 50-byte buffer (CodeRabbit on
+     * #680). */
     asking = w->classic_wpad.asking[channel];
     if (w->classic_wpad.pending[channel] != 0 && asking <= RTSLOT_FORMAT_KNOWN_LAST &&
-        rtdeliver_wpad_bytes(asking) < rtdeliver_wpad_bytes(format))
+        rtslot_report_bytes(asking) < rtslot_report_bytes(format))
         format = asking;
     return format;
 }
