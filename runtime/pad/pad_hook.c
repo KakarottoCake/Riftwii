@@ -2030,17 +2030,14 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
          * its analog bytes (from 2: stick x, y, C x, y, L, R). */
         if (cal) rtpadcal_apply(&cal->console[i], own + 2);
     }
-#ifdef RT_PAD_STANDIN
+    /* The Wii's own ports only (the stand-in, or the HOME Menu's combo on
+     * a GameCube controller with no adapter): USB is never asked. */
     if (c->flags & RT_PAD_FLAG_NO_USB) {
         usb_present = 0;
     } else {
         gcad_tick(g, t);
         usb_present = gcad_read_ports(g, taken, usb_pads, t);
     }
-#else
-    gcad_tick(g, t);
-    usb_present = gcad_read_ports(g, taken, usb_pads, t);
-#endif
     for (i = 0; i < GCAD_PORTS; ++i) {
         uint8_t* s = status + i * PAD_STATUS_BYTES;
         gcad_pad pad;
@@ -2252,15 +2249,6 @@ uint32_t pad_on_si_probe(struct rt_pad_context* c, uint32_t chan, uint32_t type)
     return rt_si_probe(chan, type, c->overlay_mask);
 }
 
-#ifndef RT_PAD_STANDIN
-void pad_on_motor(struct rt_pad_context* c, int32_t chan, uint32_t command) {
-    uint32_t msr;
-    if (chan < 0 || chan >= (int32_t)GCAD_PORTS || !c->inited) return;
-    msr = interrupts_off();
-    gcad_rumble((gcad*)(uintptr_t)c->state, (uint32_t)chan, (c->overlay_mask >> chan) & 1u ? command : 0u);
-    interrupts_restore(msr);
-}
-#else
 void pad_on_motor(struct rt_pad_context* c, int32_t chan, uint32_t command) {
     uint32_t msr;
     if (chan < 0 || chan >= (int32_t)GCAD_PORTS || !c->inited || (c->flags & RT_PAD_FLAG_NO_USB)) return;
@@ -2268,7 +2256,6 @@ void pad_on_motor(struct rt_pad_context* c, int32_t chan, uint32_t command) {
     gcad_rumble((gcad*)(uintptr_t)c->state, (uint32_t)chan, (c->overlay_mask >> chan) & 1u ? command : 0u);
     interrupts_restore(msr);
 }
-#endif
 
 void pad_on_complete(struct rt_pad_context* c, int32_t result, uint32_t tag) {
     const uint32_t msr = interrupts_off();
