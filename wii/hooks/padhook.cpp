@@ -3321,10 +3321,16 @@ PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
     // the KPAD read's hides the Classic Controller's statuses from the game,
     // which would otherwise get it twice, as itself and through its stand-in
     // (CodeRabbit on #670).
+    // KPADGetUnifiedWpadStatus's hook hides them from a game that reads
+    // that too (Mario Kart Wii), and in the GameCube controller choice they
+    // reach the game through PADRead's: a code over either takes the route
+    // out as well (CodeRabbit on #670). A hook that never went in is skipped.
     if (hook.classic.route != ClassicRoute::Off && hook.gcwii_base != 0) {
         const std::uint32_t wpad_read = hook.classic.route == ClassicRoute::WpadRead ? hook.wpad_read : 0u;
+        const std::uint32_t pad_read = hook.standin_gamecube ? hook.read : 0u;
         keep.features.add(riftwii::PadFeature::ClassicRoute, ledger,
-                          {hook.wpad_set_format, wpad_read, hook.kpad_read, hook.wpad_probe});
+                          {hook.wpad_set_format, wpad_read, hook.kpad_read, hook.wpad_probe, hook.kpad_unified,
+                           pad_read});
         keep.classic_state = hook.gcwii_base;
     }
     if (hook.code_base == 0) return keep;
@@ -3991,7 +3997,16 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
         // format asks, no reads of its own, the game's KPAD statuses as they
         // are: pad_classic_on).
         auto* state = reinterpret_cast<rtgcwii*>(ctx->gcwii);
-        const ClassicRouteChoice installed = classic_route_installed(hook.classic, wpad_format_in, wpad_read_in);
+        ClassicRouteChoice installed = classic_route_installed(hook.classic, wpad_format_in, wpad_read_in);
+        // A game that also reads WPAD through KPADGetUnifiedWpadStatus
+        // (Mario Kart Wii) gets the Classic Controller there too unless that
+        // hook hides it: without it the game would get the same presses
+        // twice, as a Classic Controller and through RiftWii (CodeRabbit on
+        // #670).
+        if (installed.route != ClassicRoute::Off && hook.kpad_unified != 0 && !unified) {
+            installed.route = ClassicRoute::Off;
+            installed.why = "KPADGetUnifiedWpadStatus's hook isn't in, so the game would get them there too";
+        }
         if (installed.route == ClassicRoute::Off && hook.classic.route != ClassicRoute::Off)
             logf("GameCube adapter: Classic Controllers stay the game's own: %s\n", installed.why);
         hook.classic = installed;

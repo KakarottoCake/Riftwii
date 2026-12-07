@@ -157,9 +157,8 @@ PadPlace choose_pad_place(const PadPlaceInput& in) {
     // and a code build's heaps take all of MEM1: both keep the pad code at
     // the MEM2 arena's top, as their runtime does, with no room for even the
     // veneers at the MEM1 arena's top. Without code from MEM2 (Ghostbusters)
-    // there is nowhere left.
-    if (in.code_build) return PadPlace::Mem2Top;
-    if (in.clears_mem1_top) return in.runs_no_mem2_code ? PadPlace::Off : PadPlace::Mem2Top;
+    // there is nowhere left, for a code build of it too (CodeRabbit on #670).
+    if (in.code_build || in.clears_mem1_top) return in.runs_no_mem2_code ? PadPlace::Off : PadPlace::Mem2Top;
     if (in.runs_no_mem2_code || in.mem1_asked) return PadPlace::Mem1;
     return PadPlace::Mem2;
 }

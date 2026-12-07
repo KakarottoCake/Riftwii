@@ -208,14 +208,35 @@ void TestWayBackSubmitTaken() {
     EXPECT_TRUE(features.lost(PadFeature::WayBack, settle(ledger, memory)));
 }
 
+// In the GameCube controller choice the Classic Controllers reach the game
+// through PADRead's hook, and KPADGetUnifiedWpadStatus's hides them from a
+// game that reads that too: a code over either takes the route out, with
+// the four hooks it already had still counted (CodeRabbit on #670).
+void TestClassicPadReadAndUnified() {
+    constexpr std::uint32_t kUnified = 0x80200900u;
+    constexpr std::uint32_t kPadRead = 0x80200A00u;
+    for (const std::uint32_t taken : {kUnified, kPadRead, kProbe}) {
+        CodeLedger ledger;
+        Memory memory;
+        hook(ledger, memory, {kSetFormat, kWpadRead, kKpadRead, kProbe, kUnified, kPadRead});
+        PadFeatureHooks features;
+        features.add(PadFeature::ClassicRoute, ledger, {kSetFormat, kWpadRead, kKpadRead, kProbe, kUnified, kPadRead});
+        EXPECT_FALSE(features.lost(PadFeature::ClassicRoute, settle(ledger, memory)));
+        memory.words[taken] = kCodeWord;
+        EXPECT_TRUE(features.lost(PadFeature::ClassicRoute, settle(ledger, memory)));
+    }
+}
+
 // More hooks than a row holds: the part counts as lost, which only turns it
 // off.
 void TestTooMany() {
     CodeLedger ledger;
     Memory memory;
-    hook(ledger, memory, {kSetFormat, kWpadRead, kKpadRead, kProbe, kHbmCalc});
+    constexpr std::uint32_t kExtra = 0x80200B00u;
+    hook(ledger, memory, {kSetFormat, kWpadRead, kKpadRead, kProbe, kHbmCalc, kHbmSelect, kExtra});
     PadFeatureHooks features;
-    features.add(PadFeature::HomeByController, ledger, {kSetFormat, kWpadRead, kKpadRead, kProbe, kHbmCalc});
+    features.add(PadFeature::HomeByController, ledger,
+                 {kSetFormat, kWpadRead, kKpadRead, kProbe, kHbmCalc, kHbmSelect, kExtra});
     EXPECT_TRUE(features.lost(PadFeature::HomeByController, settle(ledger, memory)));
 }
 
@@ -231,6 +252,7 @@ int main() {
     TestStandInReadsTaken();
     TestGameCubeInfoTaken();
     TestWayBackSubmitTaken();
+    TestClassicPadReadAndUnified();
     TestTooMany();
     if (g_failures) {
         std::cerr << g_failures << " padfeatures check(s) failed" << std::endl;

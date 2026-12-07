@@ -56,9 +56,13 @@ static void test_veneer_room() {
 static void test_choose() {
     // An ordinary game: MEM2.
     EXPECT_TRUE(place_of(false, false, false, false) == PadPlace::Mem2);
-    // A code build keeps all of MEM1, whatever the game.
+    // A code build keeps all of MEM1, whatever the game, but needs code
+    // from MEM2: in a game that runs none (Ghostbusters), nowhere is left
+    // (CodeRabbit on #670).
     EXPECT_TRUE(place_of(true, false, false, false) == PadPlace::Mem2Top);
-    EXPECT_TRUE(place_of(true, false, true, true) == PadPlace::Mem2Top);
+    EXPECT_TRUE(place_of(true, false, false, true) == PadPlace::Mem2Top);
+    EXPECT_TRUE(place_of(true, true, true, false) == PadPlace::Off);
+    EXPECT_TRUE(place_of(true, false, true, true) == PadPlace::Off);
     // Resident Evil 4: clears MEM1's top, runs code from MEM2.
     EXPECT_TRUE(place_of(false, true, false, false) == PadPlace::Mem2Top);
     EXPECT_TRUE(place_of(false, true, false, true) == PadPlace::Mem2Top);  // MEM1 would be wiped
