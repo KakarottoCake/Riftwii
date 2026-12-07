@@ -8445,11 +8445,20 @@ static int MenuSource(FrontendState& state)
 			g_gameInfoReadDue = true;
 			logf("Covers: the network is back; the pictures that could not be downloaded are asked for again\n");
 		}
+		// The network's worker is free for Home's own downloads below only
+		// once the share scan's games are in: the scan's results are taken
+		// further down this turn, and a download started before that would
+		// keep them (and a network last game's start) waiting through the
+		// whole cover queue (CodeRabbit on #700).
+		// Asked again at each start, as a job started above takes the worker.
+		const auto networkTaken = [&]() {
+			return riftwii::wii::NetBackgroundBusy() || g_networkScanStarted || g_networkScanAbsent;
+		};
 		// While the network is down, nothing on Home may still ask for it
 		// (the covers stop after three failures in a row), so Home tries it
 		// again itself after each pause; its coming back is what starts the
 		// downloads again (above).
-		if (riftwii::wii::Settings().online && riftwii::wii::NetRetryDue() && !riftwii::wii::NetBackgroundBusy())
+		if (riftwii::wii::Settings().online && riftwii::wii::NetRetryDue() && !networkTaken())
 			riftwii::wii::NetRetryInBackground();
 		// GameTDB's database read for the drives' games, on the network's
 		// thread (taken further down once it ends): the games it lists as custom join the Mods
@@ -8457,7 +8466,7 @@ static int MenuSource(FrontendState& state)
 		// and covers, which wait for the thread meanwhile.
 		// A rescan's request waits for an earlier read's answer to be taken
 		// (it may not cover the rescan's games), and for a free thread.
-		if (!g_sdGone && !g_sdRemovalPending && g_gameInfoReadDue && !g_scanning && !riftwii::wii::GameInfoReadPending() && !riftwii::wii::NetBackgroundBusy() &&
+		if (!g_sdGone && !g_sdRemovalPending && g_gameInfoReadDue && !g_scanning && !riftwii::wii::GameInfoReadPending() && !networkTaken() &&
 		    riftwii::wii::CoverFetchGame().empty() && riftwii::wii::GameCubeBannerFetchGame().empty()) {
 			std::set<std::string> wanted;
 			for (const riftwii::wii::ImageGame& g : state.usb_catalog.games) wanted.insert(g.id);
@@ -8470,7 +8479,7 @@ static int MenuSource(FrontendState& state)
 			if (riftwii::wii::StartGameInfoRead(wanted, download) != riftwii::wii::GameInfoReadStart::Busy)
 				g_gameInfoReadDue = false;
 		}
-		if (!g_scanning && grid.Channels() && !g_gcBannersOff && riftwii::wii::Settings().online && !riftwii::wii::NetBackgroundBusy() &&
+		if (!g_scanning && grid.Channels() && !g_gcBannersOff && riftwii::wii::Settings().online && !networkTaken() &&
 		    !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
 		    riftwii::wii::GameCubeBannerFetchGame().empty()) {
 			// The page shown, and the next page's column peeking in.
@@ -8508,7 +8517,7 @@ static int MenuSource(FrontendState& state)
 		// stops and restarts them, not the flat covers'.
 		RetryCovers3dWhenDue();
 		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && grid.Ring() && !g_covers3dOff && riftwii::wii::Settings().online &&
-		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
+		    !networkTaken() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() &&
 		    riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
 			bool started = false;
 			// The games not looked at yet are asked about in one go.
@@ -8562,7 +8571,7 @@ static int MenuSource(FrontendState& state)
 			     static_cast<unsigned>(g_all3dTotal));
 		}
 		if (g_all3dCovers && g_all3dListed && !g_sdGone && !g_sdRemovalPending && !g_scanning && !g_covers3dOff &&
-		    riftwii::wii::Settings().online && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
+		    riftwii::wii::Settings().online && !networkTaken() && !riftwii::wii::NetFailed() &&
 		    riftwii::wii::CoverFetchGame().empty() && riftwii::wii::Cover3dFetchGame().empty() && !DownloadsWaiting()) {
 			bool started = false;
 			riftwii::wii::ArtFolderLook look;
@@ -8606,7 +8615,7 @@ static int MenuSource(FrontendState& state)
 			}
 		}
 		// Not while the update check (or the scan) has the network.
-		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && !coverQueue.empty() && !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed() &&
+		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && !coverQueue.empty() && !networkTaken() && !riftwii::wii::NetFailed() &&
 		    riftwii::wii::CoverFetchGame().empty() && !DownloadsWaiting()) {
 			const std::size_t pick = NearestQueuedCover(coverQueue, items, grid);
 			if (pick < coverQueue.size() && !riftwii::wii::CoverWanted(coverQueue[pick])) {
@@ -8682,7 +8691,7 @@ static int MenuSource(FrontendState& state)
 		// for the whole session (a tester's menu ran out of memory, 2610-810).
 		bool boxesNearbyWaiting = false;
 		if (!g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && !g_boxQueue.empty() && !g_boxesOff && !g_coversOff && riftwii::wii::Settings().home_tiles != "names" && riftwii::wii::Settings().online &&
-		    !riftwii::wii::NetBackgroundBusy() && !riftwii::wii::NetFailed()) {
+		    !networkTaken() && !riftwii::wii::NetFailed()) {
 			std::vector<std::size_t> nearFirst;
 			if (grid.Shelf() && !grid.Ring()) {
 				for (const int i : grid.ShelfWanted()) nearFirst.push_back(static_cast<std::size_t>(i));
