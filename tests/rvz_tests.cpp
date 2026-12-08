@@ -12,6 +12,7 @@
 #include "riftwii/source.hpp"
 #include "riftwii/wiicrypt.hpp"
 #include "rt_hook.h"
+#include "rtsign.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1673,6 +1674,7 @@ void TestRuntimeNetwork() {
                 st.net.socket = 5;
                 st.net.fh_len = 28;
                 st.net.sign = NetSignContext(protocol);
+                st.net.sign_hook = st.net.sign != nullptr ? rtsign_hook : nullptr;
                 g_network = NetworkReply{};
                 g_network.state = &st;
                 g_network.data.resize(31 * 1024);
@@ -2037,6 +2039,7 @@ void CheckNetworkStream(const char* name, std::uint32_t protocol, std::uint32_t 
     st.net.socket = 5;
     st.net.fh_len = 28;
     st.net.sign = NetSignContext(protocol);
+    st.net.sign_hook = st.net.sign != nullptr ? rtsign_hook : nullptr;
     g_card.clear();
     const auto extents = Place(g_card, table.entries, 64, 1000, 0);
     st.table_extent_count = static_cast<std::uint32_t>(extents.size());

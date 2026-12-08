@@ -57,6 +57,21 @@ extern "C" {
 #define RTNET_ERR_TIMEOUT (-7) /* the runtime's READ deadline expired */
 #define RTNET_ERR_SIGNATURE (-8) /* SMB2: a reply's signature is wrong or missing */
 
+/* The read in progress's phases (rtnet_conn's state). */
+enum {
+    RTNET_ST_IDLE = 0,
+    RTNET_ST_MARK,  /* the 4-byte record marker (NetBIOS length, RPC record mark) */
+    RTNET_ST_HEAD,  /* the reply's fixed header, or the whole of a short reply */
+    RTNET_ST_SKIP,  /* bytes between the header and the data */
+    RTNET_ST_DATA,  /* the data, straight to the caller's buffer */
+    RTNET_ST_TAIL,  /* bytes after the data (padding, or the rest of an interim reply) */
+    RTNET_ST_DONE,
+};
+
+/* What the signing code is called for (rtnet_conn's sign_hook). */
+#define RTNET_SIGN_REQUEST 0u   /* `where` is a READ request's SMB2 header, `n` its bytes: sign it */
+#define RTNET_SIGN_RECEIVED 1u  /* `n` bytes landed at `where`, not yet counted: 0, or an error */
+
 /* SMB2's status for a read at or past the end of the file. */
 #define RTNET_SMB2_END_OF_FILE 0xC0000011u
 
@@ -68,10 +83,14 @@ struct rtnet_conn {
     uint64_t session_id;
     uint32_t tree_id;
     uint8_t file_id[16];
-    /* SMB signing (#715): the loader's AES-CMAC context for the session's
-     * signing key when the server requires signing, else 0. Every READ is
-     * then signed and every reply's signature checked (MS-SMB2 3.1.4.1). */
+    /* SMB signing (#715), when the server requires it, else both 0: the
+     * loader's AES-CMAC context for the session's signing key, and the
+     * code that signs every READ and checks every reply's signature
+     * (MS-SMB2 3.1.4.1; runtime/rtsign.c). Both live in MEM2, in the
+     * runtime's data area: the code is its own small blob
+     * (riftwii_sign.bin), so the MEM1 runtime carries only the calls. */
     struct rtaes_cmac* sign;
+    int (*sign_hook)(struct rtnet_conn* c, uint32_t what, uintptr_t where, uint32_t n);
     /* NFSv4.0 (loader-filled after the lookups). */
     uint32_t xid;           /* the next request's */
     uint32_t uid;           /* AUTH_SYS, as the loader's lookups sent */

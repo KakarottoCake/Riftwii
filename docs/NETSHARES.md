@@ -149,20 +149,25 @@ The settings file is not added to problem reports.
   the key derivation) and `src/net/netshare_ntlm.c` (the session key),
   used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.
   **Playing** a game from such a server works too: the menu hands the
-  signing key over with the connection, the loader builds the CMAC's
-  table, round keys and subkeys once in the data area (MEM2, 1,312 bytes,
-  only for a signing share), and the runtime in the game
-  (`runtime/rtnet.c`, `runtime/rtaes.c`) signs each READ and checks each
-  reply as its bytes arrive: the header with its signature field zeroed,
-  then the bytes before the data, the data and the tail, the last block
-  held back until the end. A wrong signature or an unsigned final reply
-  breaks the game's connection, which the runtime treats as any broken
-  connection. Interim STATUS_PENDING replies are skipped unchecked, as in
-  the menu. A read-ahead is never dropped part-way through its reply (it
-  completes, or the connection breaks), and every request, a re-sent one
-  too, is signed afresh, so no byte goes around the CMAC. A server that
-  doesn't require signing gets the same READs as before. The signing
-  code adds about 1 KB to the RVZ runtime in MEM1.
+  signing key over with the connection, and the loader puts two things in
+  the runtime's data area in MEM2, only for a signing share: the CMAC's
+  table, round keys and subkeys, built once (1,280 bytes), and the code
+  that signs and checks (`runtime/rtsign.c` with the CMAC of
+  `runtime/rtaes.c`, its own position-independent blob
+  `riftwii_sign.bin`, 1,312 bytes). The RVZ runtime in MEM1
+  (`runtime/rtnet.c`) only calls it: once for each READ it builds, which
+  it signs, and once for each piece of a reply that lands, before it is
+  counted. The header goes into the reply's CMAC with its signature field
+  zeroed, then the bytes before the data, the data and the tail, and the
+  signature is checked as the last byte comes in. A wrong signature or
+  an unsigned final reply breaks the game's connection, which the
+  runtime treats as any broken connection. Interim STATUS_PENDING
+  replies are skipped unchecked, as in the menu. A read-ahead is never
+  dropped part-way through its reply (it completes, or the connection
+  breaks), and every request, a re-sent one too, is signed afresh, so no
+  byte goes around the CMAC. A server that doesn't require signing gets
+  the same READs as before, and the RVZ runtime in MEM1 is 160 bytes
+  larger for the two calls.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS

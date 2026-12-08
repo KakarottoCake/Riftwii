@@ -5,6 +5,7 @@
 // an SMB2 or NFSv4.0 server, and its replies taken apart however the
 // socket splits them.
 #include "rtnet.h"
+#include "rtsign.h"
 
 #include "riftwii/smbsign.hpp"
 
@@ -451,7 +452,7 @@ void test_smb2_signing() {
     {
         rtnet_conn plain = smb2_conn();
         rtnet_conn c = smb2_conn();
-        c.sign = &s.context;
+        c.sign = &s.context; c.sign_hook = rtsign_hook;
         Bytes target(0x8000, 0);
         std::uint8_t unsigned_out[RTNET_REQUEST_BYTES];
         rtnet_begin_read(&plain, 0x123456789ull, 0x8000, reinterpret_cast<std::uintptr_t>(target.data()), unsigned_out);
@@ -478,7 +479,7 @@ void test_smb2_signing() {
             for (std::size_t chunk : {std::size_t(1), std::size_t(3), std::size_t(7), std::size_t(13),
                                       std::size_t(64), std::size_t(1000), std::size_t(100000)}) {
                 rtnet_conn c = smb2_conn();
-                c.sign = &s.context;
+                c.sign = &s.context; c.sign_hook = rtsign_hook;
                 Bytes target(4096, 0);
                 rtnet_begin_read(&c, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
                 const std::string label = " (offset " + std::to_string(offset) + ", tail " + std::to_string(tail) +
@@ -492,7 +493,7 @@ void test_smb2_signing() {
                     Bytes changed = reply;
                     changed[at] ^= 0x10;
                     rtnet_conn d = smb2_conn();
-                    d.sign = &s.context;
+                    d.sign = &s.context; d.sign_hook = rtsign_hook;
                     rtnet_begin_read(&d, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
                     expect(drive(d, changed, chunk) == RTNET_ERR_SIGNATURE,
                            "changed byte " + std::to_string(at) + " refused" + label);
@@ -503,7 +504,7 @@ void test_smb2_signing() {
     // An unsigned final reply is refused when signing is on.
     {
         rtnet_conn c = smb2_conn();
-        c.sign = &s.context;
+        c.sign = &s.context; c.sign_hook = rtsign_hook;
         Bytes target(512, 0);
         rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
         expect(drive(c, smb2_read_reply(40, pattern(512, 2)), 100) == RTNET_ERR_SIGNATURE, "unsigned reply refused");
@@ -513,7 +514,7 @@ void test_smb2_signing() {
         Signing other;
         other.key[3] ^= 1;
         rtnet_conn c = smb2_conn();
-        c.sign = &s.context;
+        c.sign = &s.context; c.sign_hook = rtsign_hook;
         Bytes target(512, 0);
         rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
         expect(drive(c, signed_reply(other, smb2_read_reply(40, pattern(512, 2))), 100) == RTNET_ERR_SIGNATURE,
@@ -522,7 +523,7 @@ void test_smb2_signing() {
     // Interim replies are never signed: passed over, then the signed one.
     {
         rtnet_conn c = smb2_conn();
-        c.sign = &s.context;
+        c.sign = &s.context; c.sign_hook = rtsign_hook;
         Bytes target(256, 0);
         rtnet_begin_read(&c, 0, 256, reinterpret_cast<std::uintptr_t>(target.data()), out);
         Bytes stream = smb2_message(40, 0x103, 2, smb2_error_body());
@@ -542,7 +543,7 @@ void test_smb2_signing() {
     // next READ's reply is checked from a clean start.
     {
         rtnet_conn c = smb2_conn();
-        c.sign = &s.context;
+        c.sign = &s.context; c.sign_hook = rtsign_hook;
         Bytes target(4096, 0);
         rtnet_begin_read(&c, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
         const Bytes first = signed_reply(s, smb2_read_reply(40, pattern(4096, 1)));
@@ -565,7 +566,7 @@ void test_smb2_signing() {
     // NFS ignores the SMB signing context.
     {
         rtnet_conn c = nfs_conn(28);
-        c.sign = &s.context;
+        c.sign = &s.context; c.sign_hook = rtsign_hook;
         Bytes target(64, 0);
         rtnet_conn plain = nfs_conn(28);
         std::uint8_t plain_out[RTNET_REQUEST_BYTES];
