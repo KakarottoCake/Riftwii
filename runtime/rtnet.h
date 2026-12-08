@@ -72,6 +72,14 @@ enum {
 #define RTNET_SIGN_REQUEST 0u   /* `where` is a READ request's SMB2 header, `n` its bytes: sign it */
 #define RTNET_SIGN_RECEIVED 1u  /* `n` bytes landed at `where`, not yet counted: 0, or an error */
 
+/* Whether a BAT whose upper word is `upper` is on and maps `address`:
+ * its block (128 KiB << the BL bits set) starts at the BEPI. The signing
+ * code runs from MEM2, which a 2009+ SDK maps for data only (rtnet.c). */
+static inline int rtnet_bat_covers(uint32_t upper, uint32_t address) {
+    const uint32_t block = ((upper & 0x1FFCu) << 15) | 0x1FFFFu;
+    return (upper & 2u) != 0 && ((address ^ upper) & ~block) == 0;
+}
+
 /* SMB2's status for a read at or past the end of the file. */
 #define RTNET_SMB2_END_OF_FILE 0xC0000011u
 

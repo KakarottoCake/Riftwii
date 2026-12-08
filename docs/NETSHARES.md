@@ -157,7 +157,11 @@ The settings file is not added to problem reports.
   `riftwii_sign.bin`, 1,312 bytes). The RVZ runtime in MEM1
   (`runtime/rtnet.c`) only calls it: once for each READ it builds, which
   it signs, and once for each piece of a reply that lands, before it is
-  counted. The header goes into the reply's CMAC with its signature field
+  counted. A game built with a 2009 or later SDK maps MEM2 for data
+  only (New Super Mario Bros. Wii stopped at its first read), so before
+  each signed READ the runtime gives IBAT4 DBAT4's mapping when IBAT4 is
+  off and DBAT4 maps the code, as the older SDKs set it; an IBAT4 already
+  on is left alone. The header goes into the reply's CMAC with its signature field
   zeroed, then the bytes before the data, the data and the tail, and the
   signature is checked as the last byte comes in. A wrong signature or
   an unsigned final reply breaks the game's connection, which the
@@ -166,8 +170,8 @@ The settings file is not added to problem reports.
   dropped part-way through its reply (it completes, or the connection
   breaks), and every request, a re-sent one too, is signed afresh, so no
   byte goes around the CMAC. A server that doesn't require signing gets
-  the same READs as before, and the RVZ runtime in MEM1 is 160 bytes
-  larger for the two calls.
+  the same READs as before, and the RVZ runtime in MEM1 is 256 bytes
+  larger for the two calls and the IBAT4 check.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS

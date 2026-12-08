@@ -576,9 +576,27 @@ void test_smb2_signing() {
     }
 }
 
+// Which MEM2 addresses a BAT maps, as the runtime checks before it makes
+// the signing code runnable (rtnet.c): the 2009+ SDK's 32 MiB BAT4 over
+// MEM2's bottom, a 128 KiB block, and a BAT that is off.
+void test_bat_covers() {
+    const std::uint32_t bat4 = 0x90000000u | (0xFFu << 2) | 2u;  // 32 MiB, valid in supervisor mode
+    expect(rtnet_bat_covers(bat4, 0x90000000u), "BAT4 maps MEM2's first byte");
+    expect(rtnet_bat_covers(bat4, 0x90A12340u), "BAT4 maps the runtime's data");
+    expect(rtnet_bat_covers(bat4, 0x91FFFFFCu), "BAT4 maps its last word");
+    expect(!rtnet_bat_covers(bat4, 0x92000000u), "BAT4 stops at 32 MiB");
+    expect(!rtnet_bat_covers(bat4, 0x80001000u), "BAT4 doesn't map MEM1");
+    expect(!rtnet_bat_covers(bat4 & ~2u, 0x90A12340u), "a BAT that is off maps nothing");
+    const std::uint32_t small = 0x93400000u | 2u;  // 128 KiB
+    expect(rtnet_bat_covers(small, 0x9341FFFCu) && !rtnet_bat_covers(small, 0x93420000u), "128 KiB block");
+    const std::uint32_t top = 0x93000000u | (0x7Fu << 2) | 3u;  // BAT7: MEM2's top 16 MiB
+    expect(rtnet_bat_covers(top, 0x935DF000u) && !rtnet_bat_covers(top, 0x92FFFFFCu), "BAT7 over MEM2's top");
+}
+
 }  // namespace
 
 int main() {
+    test_bat_covers();
     test_smb2_signing();
     test_smb2_request();
     test_smb2_reply_splits();

@@ -85,6 +85,30 @@ static uint32_t rtnet_xdr_pad(uint32_t len) {
     return (4u - (len & 3u)) & 3u;
 }
 
+#ifdef RT_TARGET_PPC
+/* The signing code is in MEM2, and a game built with a 2009 or later SDK
+ * maps MEM2 for data only: its start-up clears the IBATs (New Super Mario
+ * Bros. Wii; include/riftwii/padplace.hpp), so the first call into the code
+ * was an instruction fault and the game stopped at its first read. Where
+ * IBAT4 is off and DBAT4 maps the code (MEM2's bottom, where an RVZ
+ * runtime's data is), IBAT4 gets DBAT4's words, as the older SDKs set it,
+ * without W and G (not allowed in an IBAT). Done before each signed
+ * request, so a restarted game's start-up clearing it again is followed;
+ * an IBAT4 already on is left as it is. (The data is at MEM2's top only
+ * for a code build or a game that clears MEM1's top, whose older SDKs map
+ * MEM2 for code already.) */
+static void rtnet_map_sign_code(uint32_t code) {
+    uint32_t ibat4u, dbat4u, dbat4l;
+    __asm__ volatile("mfspr %0,560" : "=r"(ibat4u));
+    __asm__ volatile("mfspr %0,568" : "=r"(dbat4u));
+    if ((ibat4u & 2u) != 0 || !rtnet_bat_covers(dbat4u, code)) return;
+    __asm__ volatile("mfspr %0,569" : "=r"(dbat4l));
+    __asm__ volatile("mtspr 561,%0\n\tmtspr 560,%1\n\tisync" : : "r"(dbat4l & ~0x48u), "r"(dbat4u) : "memory");
+}
+#else
+#define rtnet_map_sign_code(code) ((void)(code))
+#endif
+
 static uint32_t rtnet_smb2_request(struct rtnet_conn* c, uint64_t offset, uint32_t count, uint8_t* out) {
     uint8_t* h = out + 4;
     uint8_t* b = h + RTNET_SMB2_HEADER;
@@ -111,8 +135,12 @@ static uint32_t rtnet_smb2_request(struct rtnet_conn* c, uint64_t offset, uint32
         uint32_t i;
         for (i = 0; i < 16u; ++i) b[16 + i] = c->file_id[i];
     }
-    /* SMB signing: the code in MEM2 signs it (rtsign.h). */
-    if (c->sign_hook != 0) c->sign_hook(c, RTNET_SIGN_REQUEST, (uintptr_t)h, RTNET_SMB2_READ_REQUEST);
+    /* SMB signing: the code in MEM2 signs it (rtsign.h), once the game
+     * lets code run there. */
+    if (c->sign_hook != 0) {
+        rtnet_map_sign_code((uint32_t)(uintptr_t)c->sign_hook);
+        c->sign_hook(c, RTNET_SIGN_REQUEST, (uintptr_t)h, RTNET_SMB2_READ_REQUEST);
+    }
     c->expect_id = c->message_id;
     c->message_id++;
     return 4u + RTNET_SMB2_READ_REQUEST;
