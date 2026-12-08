@@ -269,6 +269,10 @@ void SetLaunchExtras(LaunchExtras extras);
 // boot_game (a GameCube game's: wii/launch/gcplugin.cpp hands its cheats to
 // the gamecube plugin).
 const LaunchExtras& CurrentLaunchExtras();
+// Only the game's crash-log switch, for the test build's raw boot commands:
+// unlike SetLaunchExtras it leaves USB alone, since those commands may
+// already run under the image's cIOS.
+void SetLaunchCrashLogs(bool crash_logs);
 // The GameCube adapter for a GameCube game (runtime/gc/gc_gcad.h), by
 // Settings > GameCube adapter and the rules Wii games follow on the IOS
 // the game keeps (`game_on_usb`: d2x reads the USB drive for it): true

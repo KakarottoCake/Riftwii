@@ -4548,6 +4548,8 @@ void SetLaunchExtras(LaunchExtras extras) {
 
 const LaunchExtras& CurrentLaunchExtras() { return g_extras; }
 
+void SetLaunchCrashLogs(bool crash_logs) { g_extras.crash_logs = crash_logs; }
+
 bool TakeGcAdapterForGameCube(bool game_on_usb, std::int32_t& fd, std::uint32_t& version, std::int32_t& known_dev,
                               std::int32_t& ven_fd) {
     fd = -1;
