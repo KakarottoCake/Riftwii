@@ -311,7 +311,9 @@ struct CiosCheck {
     std::string name;  // "d2x v11 beta2" when out of date
     std::string why;   // when refused
 };
-CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd = false);
+// `riftwii_adapter` as for image_cios_order, so the check looks at the slot
+// the launch will take.
+CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd = false, bool riftwii_adapter = true);
 
 // On a Wii U, the d2x slot that reaches the GameCube adapter in any USB
 // port, 0 when none is known: the one on base 58; when no slot's base

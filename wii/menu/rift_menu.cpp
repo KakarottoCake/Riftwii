@@ -18848,11 +18848,14 @@ static int MenuHome(FrontendState& state)
 	};
 	// Start's cIOS check reads the slots from the NAND: with a banner
 	// playing on screen, with the GUI running (it stopped for 0.2 s).
+	// CTGP-R started natively takes the game's usual cIOS whatever the
+	// GameCube adapter setting (#716), so the check looks at that one too.
 	const auto ciosCheck = [&]() {
 		if (bannerHeld) ResumeGui();
+		const bool ctgprNative = riftwii::wii::CtgprNativeStandIn(state) && riftwii::wii::CtgprNativeOptedIn();
 		const riftwii::wii::CiosCheck check = riftwii::wii::image_cios_check(riftwii::wii::SelectedSource(state).game,
 			riftwii::wii::SelectedSource(state).cios_slot,
-			!state.model.selections().empty() || riftwii::wii::EffectiveSaveMode(state) != "nand");
+			!state.model.selections().empty() || riftwii::wii::EffectiveSaveMode(state) != "nand", !ctgprNative);
 		if (bannerHeld) HaltGui();
 		return check;
 	};
