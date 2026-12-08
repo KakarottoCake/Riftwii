@@ -52,10 +52,11 @@ struct File {
             return;
         }
         f = std::fopen(path.c_str(), mode);
-        if (f && mode[0] == 'r' && fseeko(f, 0, SEEK_END) == 0) {
-            size = static_cast<std::uint64_t>(ftello(f));
-            fseeko(f, 0, SEEK_SET);
-        }
+        // The size from the directory entry, not a seek to the end, which in
+        // libfat follows the file's whole cluster chain: the list's patch
+        // check opens every GameCube original at every start.
+        struct stat st;
+        if (f && mode[0] == 'r' && fstat(fileno(f), &st) == 0) size = static_cast<std::uint64_t>(st.st_size);
     }
     bool ok() const { return f != nullptr || !usb_path.empty(); }
     ~File() {

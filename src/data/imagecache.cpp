@@ -104,7 +104,6 @@ bool parse_entry_line(const std::string& line, CachedImage& entry) {
 const CachedImage* find_cached_image(const std::vector<CachedImage>& entries, const std::string& path,
                                      std::uint64_t size, std::uint64_t modified) {
     for (const CachedImage& entry : entries) {
-        if (entry.gamecube) continue;  // the GameCube scan opens its own images
         if (entry.path == path && entry.size == size && entry.modified == modified) return &entry;
     }
     return nullptr;

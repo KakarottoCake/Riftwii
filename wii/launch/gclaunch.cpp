@@ -5,6 +5,7 @@
 #include <ogc/conf.h>
 #include <ogc/lwp_watchdog.h>
 #include <ogc/video.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <cctype>
@@ -64,7 +65,12 @@ bool ends_with(const std::string& s, const char* tail) {
 class CardFile final : public ByteSource {
 public:
     explicit CardFile(const std::string& path) : f_(std::fopen(path.c_str(), "rb")) {
-        if (f_ && fseeko(f_, 0, SEEK_END) == 0) size_ = static_cast<std::uint64_t>(ftello(f_));
+        // The size from the file's directory entry. libfat's seek to the end
+        // follows the file's whole cluster chain, one FAT lookup per cluster
+        // (some 44,000 for a full GameCube disc on a card of 32 KiB
+        // clusters), and the GameCube scan opens every image at every start.
+        struct stat st;
+        if (f_ && fstat(fileno(f_), &st) == 0) size_ = static_cast<std::uint64_t>(st.st_size);
     }
     ~CardFile() override {
         if (f_) std::fclose(f_);
@@ -652,9 +658,10 @@ struct SkippedGcFiles {
 
 // The GameCube image at `full` (on the card or the USB drive) as the list
 // shows it, when it is one. A file that is not one is said in `skipped`,
-// unless it is a Wii disc, which the Wii games' scan lists.
-void add_gc_image(const std::string& full, std::vector<ImageGame>& out, SkippedGcFiles& skipped,
-                  CisoFinds* ciso) {
+// unless it is a Wii disc, which the Wii games' scan lists. `listing` is its
+// directory entry, for the image cache.
+void add_gc_image(const std::string& full, const VolumeEntry& listing, std::vector<ImageGame>& out,
+                  SkippedGcFiles& skipped, CisoFinds* ciso) {
     GcHead found;
     if (!read_gc_head(full, found)) {
         // Not read at all: the drive's file system says why when it can (a
@@ -719,8 +726,15 @@ void add_gc_image(const std::string& full, std::vector<ImageGame>& out, SkippedG
         logf("  %s\n", found.describe.c_str());
         for (const std::string& r : g.rvz_reasons) logf("  %s\n", r.c_str());
     }
+    remember_gamecube_image(g, listing.size, listing.modified);
     if (!try_push_back(out, std::move(g))) skipped.note(full, "there is not enough memory to list the game");
 }
+
+// What the GameCube scan of one drive did, for its closing log line.
+struct GcScanCounts {
+    unsigned opened = 0;
+    unsigned from_cache = 0;  // listed from sd:/riftwii/imagecache.txt without opening them
+};
 
 // Raw directory walkers bound corrupt chains and directory sizes, so a
 // damaged SD directory cannot trap libfat's readdir here.
@@ -734,12 +748,7 @@ bool list_gc_directory(const std::string& path, std::vector<VolumeEntry>& out, s
         error = "there is not enough memory to list the folder";
         return false;
     }
-    for (const Fat32Entry& entry : entries) {
-        VolumeEntry file;
-        file.name = entry.name;
-        file.is_directory = entry.is_directory;
-        out.push_back(std::move(file));
-    }
+    for (const Fat32Entry& entry : entries) out.push_back(volume_entry_from_fat(entry));
     return true;
 }
 
@@ -747,7 +756,7 @@ constexpr std::size_t kMaxGcImages = 4000;
 
 void scan_gc_directory(const std::string& directory, bool nested, bool report_other_files,
                        const std::vector<ImageGame>& listed, std::vector<ImageGame>& found,
-                       SkippedGcFiles& skipped, CisoFinds* ciso, unsigned& opened, bool (*stop)()) {
+                       SkippedGcFiles& skipped, CisoFinds* ciso, GcScanCounts& counts, bool (*stop)()) {
     if (stop && stop()) return;
     std::vector<VolumeEntry> entries;
     std::string error;
@@ -763,7 +772,7 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
         std::string path;
         if (!join_game_path(directory, entry.name, path)) continue;
         if (entry.is_directory) {
-            if (nested) scan_gc_directory(path, false, report_other_files, listed, found, skipped, ciso, opened, stop);
+            if (nested) scan_gc_directory(path, false, report_other_files, listed, found, skipped, ciso, counts, stop);
             continue;
         }
         if (is_gc_image_name(entry.name)) {
@@ -772,8 +781,16 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
                 return (game.checked || game.cached_wii) && !game.gamecube && path_fold_case(game.path) == folded;
             });
             if (!gc_scan_should_open(path, known_wii)) continue;
-            ++opened;
-            add_gc_image(path, found, skipped, ciso);
+            // A plain image opened at an earlier start and unchanged since.
+            // An RVZ is opened each time for its verdict (check_rvz), which
+            // the cache does not keep.
+            ImageGame cached;
+            if (!GcImageIsRvz(path) && cached_gamecube_image(path, entry.size, entry.modified, cached)) {
+                if (try_push_back(found, std::move(cached))) ++counts.from_cache;
+                continue;
+            }
+            ++counts.opened;
+            add_gc_image(path, entry, found, skipped, ciso);
         } else if (report_other_files && !nested) {
             // The Wii scan already reports CISO in the roots and wbfs
             // subfolders. Only games subfolders need that work here.
@@ -878,18 +895,18 @@ std::vector<std::string> gc_top_folders_with_games(const std::string& device,
 
 void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)() = nullptr) {
     const u64 started = gettime();
-    unsigned opened = 0;
+    GcScanCounts counts;
     SkippedGcFiles skipped;
     std::vector<ImageGame> found;
     std::vector<std::string> walked = {device + ":/games", device + ":/wbfs"};
-    scan_gc_directory(device + ":/games", true, true, out, found, skipped, ciso, opened, stop);
-    scan_gc_directory(device + ":/wbfs", true, false, out, found, skipped, ciso, opened, stop);
+    scan_gc_directory(device + ":/games", true, true, out, found, skipped, ciso, counts, stop);
+    scan_gc_directory(device + ":/wbfs", true, false, out, found, skipped, ciso, counts, stop);
     for (const std::string& folder : game_folders_on(Settings(), device)) {
         if (stop && stop()) return;
         const std::string directory = device + ":" + folder;
         if (gc_folder_walked(walked, directory)) continue;
         walked.push_back(directory);
-        scan_gc_directory(directory, true, false, out, found, skipped, ciso, opened, stop);
+        scan_gc_directory(directory, true, false, out, found, skipped, ciso, counts, stop);
     }
     if (stop && stop()) return;
     for (const std::string& directory : gc_top_folders_with_games(device, walked, stop)) {
@@ -897,14 +914,15 @@ void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, Ciso
         logf("%s scan: %s holds GameCube game folders (<game>/game.iso), so it is looked in as games is\n",
              device == "sd" ? "SD" : "USB", directory.c_str());
         walked.push_back(directory);
-        scan_gc_directory(directory, true, true, out, found, skipped, ciso, opened, stop);
+        scan_gc_directory(directory, true, true, out, found, skipped, ciso, counts, stop);
     }
     if (stop && stop()) return;
     skipped.finish(device == "sd" ? "SD" : "USB");
     append_gc_images(found, out, walked);
     const unsigned elapsed_ms = static_cast<unsigned>(ticks_to_millisecs(gettime() - started));
-    logf("%s scan: the GameCube scan opened %u image(s) in %u ms\n",
-         device == "sd" ? "SD" : "USB", opened, elapsed_ms);
+    logf("%s scan: the GameCube scan opened %u image(s) and listed %u unchanged one(s) from the image cache "
+         "in %u ms\n",
+         device == "sd" ? "SD" : "USB", counts.opened, counts.from_cache, elapsed_ms);
 }
 
 }  // namespace

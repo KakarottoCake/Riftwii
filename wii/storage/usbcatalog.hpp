@@ -194,6 +194,15 @@ bool usb_preferred_volume_lba(std::uint64_t& lba);
 // "." and "..": false when no drive is up or there is no such folder
 // (`error`, when given, says why: the file system's own words).
 bool list_usb_folder(const std::string& usb_path, std::vector<VolumeEntry>& out, std::string* error = nullptr);
+// The image cache (sd:/riftwii/imagecache.txt, riftwii/imagecache.hpp) for
+// the GameCube scans, which run inside a drive's scan. A GameCube ISO opened
+// at an earlier start whose path, size and last-written stamp still match,
+// as the scan would list it; false when there is no such entry.
+bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uint64_t modified, ImageGame& game);
+// What opening a GameCube image (ISO or RVZ) found, for the next start. An
+// RVZ's entry only spares the Wii scan from opening it: the GameCube scan
+// still opens an RVZ for its playability verdict.
+void remember_gamecube_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified);
 // A file on the USB drive as the menu's view finds it, whole (its entry,
 // its pieces, and the bytes an NTFS drive keeps in its file table for a
 // file of a few hundred bytes).

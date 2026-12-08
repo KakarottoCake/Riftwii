@@ -121,7 +121,8 @@ static void ByteLimitHonored() {
 }
 
 // Full-size discs share one size: only the path and the written time tell
-// a swapped file from the one that was opened. GameCube entries never match.
+// a swapped file from the one that was opened. GameCube entries match the
+// same way, marked as GameCube.
 static void LookupTellsSwappedFilesApart() {
     const std::vector<CachedImage> entries = Sample();
     const CachedImage& wii = entries[0];
@@ -131,7 +132,9 @@ static void LookupTellsSwappedFilesApart() {
     CHECK(riftwii::find_cached_image(entries, wii.path, wii.size + 1, wii.modified) == nullptr);
     CHECK(riftwii::find_cached_image(entries, "usb1:/games/Other.iso", wii.size, wii.modified) == nullptr);
     const CachedImage& gc = entries[1];
-    CHECK(riftwii::find_cached_image(entries, gc.path, gc.size, gc.modified) == nullptr);
+    const CachedImage* gc_hit = riftwii::find_cached_image(entries, gc.path, gc.size, gc.modified);
+    CHECK(gc_hit != nullptr && gc_hit->gamecube && gc_hit->id == "GALE01" && gc_hit->disc_number == 1);
+    CHECK(riftwii::find_cached_image(entries, gc.path, gc.size, gc.modified + 1) == nullptr);
 }
 
 int main() {
