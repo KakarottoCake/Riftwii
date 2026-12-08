@@ -908,17 +908,6 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
         out.gid = state.nfs->gid;
         out.file_handle.assign(handle + 4, handle + 4 + length);
     }
-    if (out.signing) {
-        // The in-game runtime does not sign its READs yet (#715's second
-        // part), and the server would refuse them in the middle of the
-        // game. Refuse here, at Play, instead.
-        state.exchange.begin();
-        usmb2_close(state.smb, handle);
-        std::free(handle);
-        out = StreamHandle{};
-        error = "this SMB server requires signing, which playing a game from a share does not support yet";
-        return false;
-    }
     out.socket = state.exchange.transport.release_socket();
     if (out.socket < 0) {
         if (state.smb) {

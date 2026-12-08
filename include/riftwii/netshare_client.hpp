@@ -61,8 +61,7 @@ struct StreamHandle {
     std::array<std::uint8_t, 16> file_id{};
     // SMB signing (#715): whether every request must be signed and every
     // reply checked, with this SMB 3.0 signing key ([MS-SMB2] 3.1.4.2,
-    // AES-CMAC). hand_off refuses such a connection until the runtime
-    // can sign; the fields are filled for that second part.
+    // AES-CMAC). The runtime does both for its READs (runtime/rtnet.c).
     bool signing = false;
     std::array<std::uint8_t, 16> signing_key{};
     // NFSv4.0

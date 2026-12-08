@@ -817,12 +817,11 @@ void smb_signing() {
         char data[4] = {};
         EXPECT(client.read("game.iso", 0, data, 4, error) && std::memcmp(data, "data", 4) == 0);
         EXPECT(server.signed_requests >= 6 && server.unsigned_requests == 0);
-        // The game can't sign its reads yet: Play is refused, clearly.
+        // The game goes on signing its reads with the session's key.
         server.socket = 7;
         StreamHandle handle;
-        EXPECT(!client.hand_off("game.iso", handle, error));
-        EXPECT(error.find("signing") != std::string::npos);
-        EXPECT(!handle.signing && handle.socket == -1 && server.socket == 7);
+        EXPECT(client.hand_off("game.iso", handle, error));
+        EXPECT(handle.signing && handle.socket == 7 && handle.signing_key == server.signing_key);
     }
 
     // Not required: nothing is signed, and the game may play.

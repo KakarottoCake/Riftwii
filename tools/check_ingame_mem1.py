@@ -37,9 +37,12 @@ CAPS = {
     # runtime grew there, not in this change. rt_rvz again on 7 Dec for
     # main's network shares (#699: the RVZ runtime reads a game's groups
     # from a share), and once more for their speed-up (keeping recently
-    # fetched clusters).
+    # fetched clusters). rt_rvz 1 KiB more on 8 Dec for SMB signing in the
+    # game's READs (#715: AES-CMAC on each request and reply, for shares
+    # that require it, as Windows 11 24H2 and later do; its tables are in
+    # MEM2, this is the code).
     "rt": 52 * KIB,             # the mods' runtime (46,816; 51,520 after #679)
-    "rt_rvz": 79 * KIB,         # the runtime with the RVZ reader (64,032; 69,152 after #679; 74,688 after #699; 79,872 after the share speed-up)
+    "rt_rvz": 80 * KIB,         # the runtime with the RVZ reader (64,032; 69,152 after #679; 74,688 after #699; 79,872 after the share speed-up; 80,928 after SMB signing, 81,696 in a test build)
     "vsd": 12 * KIB,            # the SD card passed through (10,496)
     "fault": 4 * KIB,           # the crash recorder (2,560)
     "shot": 6 * KIB,            # screenshots (4,544)
@@ -131,8 +134,10 @@ CAPS = {
 # Remote log (its biggest build) and the pad code's jumps (92,928 on 30 Nov;
 # 98,048 on 5 Dec, after main's DLC work, #679, grew the RVZ runtime;
 # 103,584 on 7 Dec, after main's network shares, #699, grew it again;
-# 108,768 later that day, after the shares' speed-up grew it once more).
-TOTAL_CAP = 108 * KIB
+# 108,768 later that day, after the shares' speed-up grew it once more;
+# 512 more on 8 Dec for SMB signing in the RVZ runtime, #715: 109,856, and
+# 110,624 in a test build).
+TOTAL_CAP = 108 * KIB + 512
 TOTAL_PARTS = ("rt_rvz", "vsd", "fault", "shot")
 # A launch takes one Wii Remote log build: the biggest of them is charged.
 WLOG_BUILDS = ("wlog", "wlog_trace", "wlog_translate")

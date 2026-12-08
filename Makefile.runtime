@@ -857,7 +857,7 @@ $(RVZOUT)/rtfs.o: runtime/rtfs.c runtime/rtfs.h runtime/rtfat.h | $(RVZOUT)
 $(RVZOUT)/rtrvz.o: runtime/rtrvz.c runtime/rtrvz.h | $(RVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
 
-$(RVZOUT)/rtnet.o: runtime/rtnet.c runtime/rtnet.h | $(RVZOUT)
+$(RVZOUT)/rtnet.o: runtime/rtnet.c runtime/rtnet.h runtime/rtaes.h | $(RVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
 
 $(RVZOUT)/rtaes.o: runtime/rtaes.c runtime/rtaes.h | $(RVZOUT)

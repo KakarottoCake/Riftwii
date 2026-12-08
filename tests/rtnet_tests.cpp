@@ -6,6 +6,8 @@
 // socket splits them.
 #include "rtnet.h"
 
+#include "riftwii/smbsign.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -426,9 +428,157 @@ void test_nfs_refusals() {
     }
 }
 
+// SMB signing (#715). The menu's signing code (src/net/smbsign.cpp) is the
+// independent check: it verifies the runtime's READs and signs the replies.
+struct Signing {
+    riftwii::netshare::SmbKey key{};
+    rtaes_cmac context{};
+    Signing() {
+        for (std::uint8_t i = 0; i < 16; ++i) key[i] = static_cast<std::uint8_t>(0x91 ^ (i * 13));
+        rtaes_cmac_setup(&context, key.data());
+    }
+};
+
+Bytes signed_reply(const Signing& s, Bytes message) {
+    riftwii::netshare::smb2_sign(message.data() + 4, message.size() - 4, s.key);
+    return message;
+}
+
+void test_smb2_signing() {
+    static Signing s;
+    std::uint8_t out[RTNET_REQUEST_BYTES];
+    // The READ is signed, and nothing else in it changes.
+    {
+        rtnet_conn plain = smb2_conn();
+        rtnet_conn c = smb2_conn();
+        c.sign = &s.context;
+        Bytes target(0x8000, 0);
+        std::uint8_t unsigned_out[RTNET_REQUEST_BYTES];
+        rtnet_begin_read(&plain, 0x123456789ull, 0x8000, reinterpret_cast<std::uintptr_t>(target.data()), unsigned_out);
+        const std::uint32_t n = rtnet_begin_read(&c, 0x123456789ull, 0x8000,
+                                                 reinterpret_cast<std::uintptr_t>(target.data()), out);
+        expect(n == 117, "signed READ keeps its length");
+        expect((out[4 + 16] & 8) != 0, "SMB2_FLAGS_SIGNED set");
+        expect(riftwii::netshare::smb2_signature_valid(out + 4, 113, s.key), "READ signature checks with the menu's code");
+        Bytes a(out, out + n);
+        Bytes b(unsigned_out, unsigned_out + n);
+        for (std::size_t i = 0; i < 16; ++i) a[4 + 48 + i] = 0;
+        a[4 + 16] &= static_cast<std::uint8_t>(~8u);
+        expect(a == b, "only the flag and the signature differ");
+        // The next READ, with the next message ID, has its own signature.
+        rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        expect(le64(out + 4 + 24) == 41 && riftwii::netshare::smb2_signature_valid(out + 4, 113, s.key),
+               "second READ signed with its message ID");
+    }
+    // Signed replies in pieces of every size, with skipped bytes and a tail.
+    for (std::uint32_t offset : {0x50u, 0x58u}) {
+        for (std::uint32_t tail : {0u, 5u}) {
+            const Bytes data = pattern(3000, 9);
+            const Bytes reply = signed_reply(s, smb2_read_reply(40, data, offset, tail));
+            for (std::size_t chunk : {std::size_t(1), std::size_t(3), std::size_t(7), std::size_t(13),
+                                      std::size_t(64), std::size_t(1000), std::size_t(100000)}) {
+                rtnet_conn c = smb2_conn();
+                c.sign = &s.context;
+                Bytes target(4096, 0);
+                rtnet_begin_read(&c, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
+                const std::string label = " (offset " + std::to_string(offset) + ", tail " + std::to_string(tail) +
+                                          ", pieces of " + std::to_string(chunk) + ")";
+                expect(drive(c, reply, chunk) == RTNET_DONE && c.got == 3000 &&
+                           std::equal(data.begin(), data.end(), target.begin()),
+                       "signed reply verified" + label);
+                // Any one byte changed fails the check: header, data, tail.
+                for (std::size_t at : {std::size_t(4 + 20), std::size_t(4 + 60), std::size_t(4 + 80 + (offset - 0x50)),
+                                       reply.size() - 1}) {
+                    Bytes changed = reply;
+                    changed[at] ^= 0x10;
+                    rtnet_conn d = smb2_conn();
+                    d.sign = &s.context;
+                    rtnet_begin_read(&d, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
+                    expect(drive(d, changed, chunk) == RTNET_ERR_SIGNATURE,
+                           "changed byte " + std::to_string(at) + " refused" + label);
+                }
+            }
+        }
+    }
+    // An unsigned final reply is refused when signing is on.
+    {
+        rtnet_conn c = smb2_conn();
+        c.sign = &s.context;
+        Bytes target(512, 0);
+        rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        expect(drive(c, smb2_read_reply(40, pattern(512, 2)), 100) == RTNET_ERR_SIGNATURE, "unsigned reply refused");
+    }
+    // A reply signed with another key is refused.
+    {
+        Signing other;
+        other.key[3] ^= 1;
+        rtnet_conn c = smb2_conn();
+        c.sign = &s.context;
+        Bytes target(512, 0);
+        rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        expect(drive(c, signed_reply(other, smb2_read_reply(40, pattern(512, 2))), 100) == RTNET_ERR_SIGNATURE,
+               "reply signed with another key refused");
+    }
+    // Interim replies are never signed: passed over, then the signed one.
+    {
+        rtnet_conn c = smb2_conn();
+        c.sign = &s.context;
+        Bytes target(256, 0);
+        rtnet_begin_read(&c, 0, 256, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        Bytes stream = smb2_message(40, 0x103, 2, smb2_error_body());
+        Bytes second = smb2_message(40, 0x103, 2, smb2_error_body());
+        stream.insert(stream.end(), second.begin(), second.end());
+        const Bytes data = pattern(256, 4);
+        const Bytes real = signed_reply(s, smb2_read_reply(40, data));
+        stream.insert(stream.end(), real.begin(), real.end());
+        for (std::size_t chunk : {std::size_t(1), std::size_t(5), std::size_t(4096)}) {
+            rtnet_conn d = c;
+            std::fill(target.begin(), target.end(), 0);
+            expect(drive(d, stream, chunk) == RTNET_DONE && target == data && d.pending == 2,
+                   "interim replies passed over, the signed reply checked, pieces of " + std::to_string(chunk));
+        }
+    }
+    // A READ given up part way (a read-ahead dropped, a failed reply): the
+    // next READ's reply is checked from a clean start.
+    {
+        rtnet_conn c = smb2_conn();
+        c.sign = &s.context;
+        Bytes target(4096, 0);
+        rtnet_begin_read(&c, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        const Bytes first = signed_reply(s, smb2_read_reply(40, pattern(4096, 1)));
+        const Bytes half(first.begin(), first.begin() + 1000);
+        expect(drive(c, half, 333) == RTNET_ERR_CLOSED, "half a reply, then the stream ends");
+        rtnet_begin_read(&c, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        const Bytes data = pattern(2048, 6);
+        expect(drive(c, signed_reply(s, smb2_read_reply(41, data)), 777) == RTNET_DONE &&
+                   std::equal(data.begin(), data.end(), target.begin()),
+               "the next reply verifies after an abandoned one");
+        // A failed signature leaves no state behind either.
+        rtnet_begin_read(&c, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        Bytes bad = signed_reply(s, smb2_read_reply(42, pattern(100, 3)));
+        bad[100] ^= 1;
+        expect(drive(c, bad, 50) == RTNET_ERR_SIGNATURE, "bad signature");
+        rtnet_begin_read(&c, 0, 4096, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        expect(drive(c, signed_reply(s, smb2_read_reply(43, pattern(100, 3))), 50) == RTNET_DONE,
+               "good reply after a bad one");
+    }
+    // NFS ignores the SMB signing context.
+    {
+        rtnet_conn c = nfs_conn(28);
+        c.sign = &s.context;
+        Bytes target(64, 0);
+        rtnet_conn plain = nfs_conn(28);
+        std::uint8_t plain_out[RTNET_REQUEST_BYTES];
+        const std::uint32_t n = rtnet_begin_read(&c, 0, 64, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        rtnet_begin_read(&plain, 0, 64, reinterpret_cast<std::uintptr_t>(target.data()), plain_out);
+        expect(std::memcmp(out, plain_out, n) == 0, "NFS request unchanged");
+    }
+}
+
 }  // namespace
 
 int main() {
+    test_smb2_signing();
     test_smb2_request();
     test_smb2_reply_splits();
     test_smb2_short_read_and_pending();

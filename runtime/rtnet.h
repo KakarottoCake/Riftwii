@@ -25,6 +25,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "rtaes.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -53,6 +55,7 @@ extern "C" {
 #define RTNET_ERR_CLOSED (-5) /* the connection ended in the middle of a reply */
 #define RTNET_ERR_STATE (-6)  /* called out of order */
 #define RTNET_ERR_TIMEOUT (-7) /* the runtime's READ deadline expired */
+#define RTNET_ERR_SIGNATURE (-8) /* SMB2: a reply's signature is wrong or missing */
 
 /* SMB2's status for a read at or past the end of the file. */
 #define RTNET_SMB2_END_OF_FILE 0xC0000011u
@@ -65,6 +68,10 @@ struct rtnet_conn {
     uint64_t session_id;
     uint32_t tree_id;
     uint8_t file_id[16];
+    /* SMB signing (#715): the loader's AES-CMAC context for the session's
+     * signing key when the server requires signing, else 0. Every READ is
+     * then signed and every reply's signature checked (MS-SMB2 3.1.4.1). */
+    struct rtaes_cmac* sign;
     /* NFSv4.0 (loader-filled after the lookups). */
     uint32_t xid;           /* the next request's */
     uint32_t uid;           /* AUTH_SYS, as the loader's lookups sent */
@@ -88,6 +95,8 @@ struct rtnet_conn {
     uint32_t status;        /* the server's status when it refused */
     uint32_t eof;           /* NFS: the server said the file ends with this read */
     uint32_t mark_have;     /* bytes of the 4-byte record marker received */
+    uint32_t signed_reply;  /* SMB2: this reply's bytes are going into the CMAC */
+    uint32_t signature[4];  /* SMB2: the signature the reply came with, its bytes as they came */
     /* Counters. */
     uint32_t reads;
     uint32_t pending;       /* SMB2 interim "pending" replies passed over */

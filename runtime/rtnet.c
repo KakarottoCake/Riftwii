@@ -28,6 +28,8 @@ enum {
 #define RTNET_SMB2_CMD_READ 0x0008u
 #define RTNET_SMB2_FLAG_RESPONSE 0x00000001u
 #define RTNET_SMB2_FLAG_ASYNC 0x00000002u
+#define RTNET_SMB2_FLAG_SIGNED 0x00000008u
+#define RTNET_SMB2_SIGNATURE 48u  /* the signature's 16 bytes in the header */
 #define RTNET_SMB2_STATUS_PENDING 0x00000103u
 /* Bytes a server may put before the data, or after it. */
 #define RTNET_SMB2_SLACK 64u
@@ -121,6 +123,15 @@ static uint32_t rtnet_smb2_request(struct rtnet_conn* c, uint64_t offset, uint32
         uint32_t i;
         for (i = 0; i < 16u; ++i) b[16 + i] = c->file_id[i];
     }
+    if (c->sign != 0) {
+        /* MS-SMB2 3.2.4.1.1: the flag first, as the signature covers it,
+         * then the CMAC of the message with the signature field zero
+         * (rtnet_zero left it so). */
+        h[16] = RTNET_SMB2_FLAG_SIGNED;  /* Flags, little-endian: the rest are zero */
+        rtaes_cmac_start(c->sign);
+        rtaes_cmac_update(c->sign, h, RTNET_SMB2_READ_REQUEST);
+        rtaes_cmac_finish(c->sign, h + RTNET_SMB2_SIGNATURE);
+    }
     c->expect_id = c->message_id;
     c->message_id++;
     return 4u + RTNET_SMB2_READ_REQUEST;
@@ -200,6 +211,7 @@ uint32_t rtnet_begin_read(struct rtnet_conn* c, uint64_t offset, uint32_t count,
     c->status = 0;
     c->eof = 0;
     c->mark_have = 0;
+    c->signed_reply = 0;
     return length;
 }
 
@@ -232,6 +244,21 @@ int rtnet_next(struct rtnet_conn* c, uintptr_t* where, uint32_t* len) {
     }
 }
 
+static int rtnet_fail(struct rtnet_conn* c, int error);
+
+/* The reply is all in: with signing, its CMAC must be the signature it
+ * came with. Every byte is compared, so the time says nothing of where a
+ * forged signature first differs. */
+static int rtnet_signature_ok(struct rtnet_conn* c) {
+    uint32_t mac[4];
+    uint32_t difference = 0;
+    uint32_t i;
+    if (!c->signed_reply) return 1;
+    rtaes_cmac_finish(c->sign, (uint8_t*)mac);
+    for (i = 0; i < 4u; ++i) difference |= mac[i] ^ c->signature[i];
+    return difference == 0;
+}
+
 /* After the header, the skip, the data or the tail: the next phase with
  * bytes to receive. */
 static int rtnet_advance(struct rtnet_conn* c) {
@@ -256,6 +283,7 @@ static int rtnet_advance(struct rtnet_conn* c) {
         c->state = RTNET_ST_MARK;
         return RTNET_MORE;
     }
+    if (!rtnet_signature_ok(c)) return rtnet_fail(c, RTNET_ERR_SIGNATURE);
     c->state = RTNET_ST_DONE;
     c->reads++;
     return RTNET_DONE;
@@ -264,6 +292,11 @@ static int rtnet_advance(struct rtnet_conn* c) {
 static int rtnet_fail(struct rtnet_conn* c, int error) {
     c->state = RTNET_ST_IDLE;
     return error;
+}
+
+/* Bytes of the reply after its header: into the CMAC when it is signed. */
+static void rtnet_mac(struct rtnet_conn* c, uintptr_t where, uint32_t n) {
+    if (c->signed_reply) rtaes_cmac_update(c->sign, (const uint8_t*)where, n);
 }
 
 static int rtnet_smb2_header(struct rtnet_conn* c) {
@@ -293,6 +326,21 @@ static int rtnet_smb2_header(struct rtnet_conn* c) {
     if (status != 0) {
         c->status = status;
         return rtnet_fail(c, RTNET_ERR_STATUS);
+    }
+    if (c->sign != 0) {
+        /* The final reply to a signed request must be signed too (MS-SMB2
+         * 3.2.5.1.3). Its CMAC starts with the header, the signature field
+         * as zeros; the rest goes in as it arrives. Interim replies (above)
+         * are never signed and stay out of it. */
+        uint32_t i;
+        if ((flags & RTNET_SMB2_FLAG_SIGNED) == 0) return rtnet_fail(c, RTNET_ERR_SIGNATURE);
+        for (i = 0; i < 16u; ++i) {
+            ((uint8_t*)c->signature)[i] = h[RTNET_SMB2_SIGNATURE + i];
+            c->head[4u + RTNET_SMB2_SIGNATURE + i] = 0;
+        }
+        rtaes_cmac_start(c->sign);
+        rtaes_cmac_update(c->sign, h, have);
+        c->signed_reply = 1;
     }
     if (have < RTNET_SMB2_READ_HEAD || rtnet_le16(h + RTNET_SMB2_HEADER) != 17u) {
         return rtnet_fail(c, RTNET_ERR_FORMAT);
@@ -385,6 +433,11 @@ int rtnet_received(struct rtnet_conn* c, uint32_t n) {
     if (rtnet_next(c, &where, &room) != RTNET_MORE) return rtnet_fail(c, RTNET_ERR_STATE);
     if (n == 0) return rtnet_fail(c, RTNET_ERR_CLOSED);
     if (n > room) return rtnet_fail(c, RTNET_ERR_SIZE);
+    /* The skip, the data and the tail go into a signed reply's CMAC as
+     * they land, before anything else can touch them. The header went in
+     * whole when it was checked, which is when signed_reply is set: the
+     * marker and header bytes before it never come here with it set. */
+    rtnet_mac(c, where, n);
     switch (c->state) {
     case RTNET_ST_MARK:
         c->mark_have += n;

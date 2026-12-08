@@ -2416,8 +2416,9 @@ bool share_stream_for_runtime(RvzResidentOptions& out, std::string& error) {
     }
     out.on_net = true;
     g_share_stream_given = false;
-    logf("RVZ: the game reads %s over its own %s connection (socket %d)\n", game.path.c_str(),
-         out.net.protocol == netshare::Protocol::Smb2 ? "SMB2" : "NFS", static_cast<int>(out.net.socket));
+    logf("RVZ: the game reads %s over its own %s connection (socket %d)%s\n", game.path.c_str(),
+         out.net.protocol == netshare::Protocol::Smb2 ? "SMB2" : "NFS", static_cast<int>(out.net.socket),
+         out.net.signing ? ", its READs signed" : "");
     return true;
 }
 
