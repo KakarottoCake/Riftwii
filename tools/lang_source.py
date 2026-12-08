@@ -12721,6 +12721,15 @@ T['The server refused SMB or requires unsupported settings. It must allow SMB 3.
 KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다. 서명을 필수로 요구하는 서버에는 사용자 이름과 비밀번호도 필요합니다.'
 FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans chiffrement obligatoire. Un serveur qui exige la signature demande aussi un nom d’utilisateur et un mot de passe.'
 
+T["The server's signed replies could not be checked. See session.log."] = (
+    'No se pudieron comprobar las respuestas firmadas del servidor. Consulta session.log.',
+    'サーバーの署名付き応答を確認できませんでした。session.logを確認してください。',
+    'Não foi possível verificar as respostas assinadas do servidor. Consulte session.log.',
+    'Non è stato possibile verificare le risposte firmate del server. Consulta session.log.',
+)
+KO["The server's signed replies could not be checked. See session.log."] = '서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요.'
+FR["The server's signed replies could not be checked. See session.log."] = 'Les réponses signées du serveur n’ont pas pu être vérifiées. Consultez session.log.'
+
 T["The server accepted the login, but this user may not read the share. Check the share's permissions."] = (
     'El servidor aceptó el inicio de sesión, pero este usuario no tiene permiso para leer la carpeta compartida. Comprueba sus permisos.',
     'ログインできましたが、このユーザーは共有を読み取れません。共有のアクセス権限を確認してください。',
