@@ -20,6 +20,8 @@ namespace riftwii::wii {
 
 // At start, once the card is mounted: the seed file and the console's ID.
 void EntropyStart();
+// Whether EntropyStart has run: before it the pool holds nothing.
+bool EntropyReady();
 // Mixes `size` bytes of `data` into the pool, with the time base now.
 void EntropyAdd(const void* data, std::size_t size);
 // `size` bytes from the pool for a seeding; the pool moves on (what was

@@ -85,7 +85,7 @@ target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp 
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)
 target_link_libraries(riftwii PRIVATE netshare_vendor)
 if(WIN32)
-    target_link_libraries(riftwii PRIVATE ws2_32)
+    target_link_libraries(riftwii PRIVATE ws2_32 bcrypt)
 endif()
 target_sources(riftwii PRIVATE src/net/savelist.cpp src/fs/saveinstall.cpp src/fs/saveinflate.cpp)
 target_link_libraries(riftwii PRIVATE pugixml zstddec ZLIB::ZLIB PUBLIC riftwii_runtime)

@@ -10,10 +10,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <new>
+#include <string>
 
 namespace riftwii::netshare {
 namespace {
@@ -91,12 +93,23 @@ constexpr std::uint16_t kSigningEnabled = 0x0001;  // SecurityMode
 constexpr std::uint16_t kSigningRequired = 0x0002;
 constexpr std::uint16_t kSessionGuest = 0x0001;    // SESSION_SETUP reply's SessionFlags
 constexpr std::uint16_t kSessionNull = 0x0002;
+constexpr std::uint16_t kSessionEncryptData = 0x0004;
+constexpr std::uint16_t kDialect300 = 0x0300;      // NEGOTIATE reply's DialectRevision
+constexpr std::uint16_t kDialect302 = 0x0302;
 constexpr std::uint32_t kStatusPending = 0x103;
+constexpr std::uint32_t kStatusAccessDenied = 0xc0000022;
+constexpr std::uint32_t kStatusLogonFailure = 0xc000006d;
 
 // Why a connection stopped over SMB signing (#715), for a clear message.
-enum class SigningFailure { None, GuestLogin, BadSignature, Unsigned, NoRandom };
+// BadDialect and Encryption are about what the server asks for, not about
+// a reply that failed its check.
+enum class SigningFailure {
+    None, GuestLogin, BadSignature, Unsigned, UnsignedError, NoRandom, BadDialect, Encryption,
+};
 
-const char* signing_message(SigningFailure failure) {
+std::string signing_message(SigningFailure failure, std::uint32_t status) {
+    char hex[16];
+    std::snprintf(hex, sizeof(hex), "0x%08x", static_cast<unsigned>(status));
     switch (failure) {
     case SigningFailure::GuestLogin:
         return "the SMB server requires signing, which a guest or anonymous login cannot do: "
@@ -105,11 +118,26 @@ const char* signing_message(SigningFailure failure) {
         return "an SMB reply failed its signature check (SMB signing), so the connection was closed";
     case SigningFailure::Unsigned:
         return "the SMB server requires signing but sent a reply without a signature";
+    case SigningFailure::UnsignedError:
+        return std::string("the SMB server sent an unsigned error reply (status ") + hex +
+               ") on a signed session, so the connection was closed";
     case SigningFailure::NoRandom:
         return "there were no random numbers for the SMB login's key exchange";
+    case SigningFailure::BadDialect:
+        return "the SMB server requires signing with a dialect other than SMB 3.0 or 3.0.2, "
+               "which RiftWii cannot do";
+    case SigningFailure::Encryption:
+        return "the SMB server requires encryption, which RiftWii doesn't support";
     default:
         return "";
     }
+}
+
+// Whether the failure is the server asking for something unsupported,
+// rather than a reply failing its check.
+bool signing_is_unsupported(SigningFailure failure) {
+    return failure == SigningFailure::GuestLogin || failure == SigningFailure::BadDialect ||
+           failure == SigningFailure::Encryption;
 }
 
 // A bounded frame is checked before upstream sees any bytes. Its socket
@@ -405,11 +433,26 @@ struct Exchange {
         const bool is_signed = (little32(bytes + 20) & kSmb2FlagSigned) != 0;
         if (last_command == 0 && last_status == 0) {
             server_requires_signing = (little16(bytes + kSmbBody + 2) & kSigningRequired) != 0;
+            // Only SMB 3.0 and 3.0.2 share the signing key derivation that
+            // is implemented here: 2.x signs with HMAC-SHA256 and 3.1.1's
+            // key depends on the pre-authentication hash. usmb2 offers
+            // 3.0 only, so this is a guard against a server that answers
+            // with another dialect.
+            const auto dialect = little16(bytes + kSmbBody + 4);
+            if (server_requires_signing && dialect != kDialect300 && dialect != kDialect302) {
+                signing_failure = SigningFailure::BadDialect;
+                return false;
+            }
             return true;
         }
         if (last_command == 1 && last_status == 0) {
             // The final SESSION_SETUP reply: the session exists now.
             const auto session_flags = little16(bytes + kSmbBody + 2);
+            if ((session_flags & kSessionEncryptData) != 0) {
+                // Everything after this would be encrypted ([MS-SMB2] 3.2.5.3.1).
+                signing_failure = SigningFailure::Encryption;
+                return false;
+            }
             if ((session_flags & (kSessionGuest | kSessionNull)) != 0 || !have_session_key) {
                 // No key to sign with ([MS-SMB2] 3.2.5.3.1).
                 guest_without_signing = server_requires_signing;
@@ -428,7 +471,9 @@ struct Exchange {
             return true;
         }
         if (signing && !is_signed) {
-            signing_failure = SigningFailure::Unsigned;
+            // An error reply needs no signature to be harmless, but a
+            // signed session takes none unsigned: say which it was.
+            signing_failure = last_status != 0 ? SigningFailure::UnsignedError : SigningFailure::Unsigned;
             return false;
         }
         return true;
@@ -494,7 +539,9 @@ struct Client::State {
 
     // A failure that came from SMB signing says so instead of `error`.
     void explain_signing(std::string& error) const {
-        if (exchange.signing_failure != SigningFailure::None) error = signing_message(exchange.signing_failure);
+        if (exchange.signing_failure != SigningFailure::None) {
+            error = signing_message(exchange.signing_failure, exchange.last_status);
+        }
     }
 
     bool path(const std::string& relative, std::string& full, std::string& error) const {
@@ -597,14 +644,18 @@ bool Client::connect(const Address& address, std::string& error) {
         if (!state.smb || rift_smb_tree(state.smb, unc.c_str()) != 0) {
             const auto status = state.exchange.last_status;
             auto signing_failure = state.exchange.signing_failure;
+            // A guest login that the server then refuses is put down to
+            // signing only when the refusal looks like one; a wrong share
+            // name or any other status gets the ordinary error below.
             if (signing_failure == SigningFailure::None && state.exchange.guest_without_signing &&
-                !state.exchange.transport_failed) {
+                !state.exchange.transport_failed &&
+                (status == kStatusAccessDenied || status == kStatusLogonFailure)) {
                 signing_failure = SigningFailure::GuestLogin;
             }
             if (signing_failure != SigningFailure::None) {
-                connect_failure_ = signing_failure == SigningFailure::GuestLogin
-                    ? ConnectFailure::UnsupportedSecurity : ConnectFailure::Protocol;
-                error = signing_message(signing_failure);
+                connect_failure_ = signing_is_unsupported(signing_failure)
+                    ? ConnectFailure::UnsupportedSecurity : ConnectFailure::Signing;
+                error = signing_message(signing_failure, status);
             } else if (state.exchange.failed || state.exchange.transport_failed) {
                 connect_failure_ = state.exchange.transport_failed
                     ? ConnectFailure::Connection : ConnectFailure::Protocol;

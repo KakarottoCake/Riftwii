@@ -117,10 +117,34 @@ The settings file is not added to problem reports.
   SP 800-108 with HMAC-SHA256, label `SMB2AESCMAC`, context `SmbSign`).
   A server that doesn't require signing gets the same unsigned exchange
   as before. A reply with a wrong or missing signature closes the
-  connection and says so in the log. A guest or anonymous login has no
-  key: Samba lets it on unsigned, while Windows refuses it, and the error
-  then says the server requires signing and needs a user name and
-  password. The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
+  connection and says so in the log; an unsigned *error* reply on a
+  signed session is reported as that, with its status. A guest or
+  anonymous login has no key: Samba lets it on unsigned, while Windows
+  refuses it; when the refusal after a guest login is ACCESS_DENIED or
+  LOGON_FAILURE the error says the server requires signing and needs a
+  user name and password, and any other status (a wrong share name, say)
+  gets its ordinary error. A session that asks for encryption
+  (`ENCRYPT_DATA` in the SESSION_SETUP reply) is refused with a clear
+  message. The limits, so that nothing here is read as more than it is:
+  - Whether signing is required comes from the SecurityMode of the
+    NEGOTIATE reply, which is itself unsigned, so a party that can alter
+    that one reply can make the menu not sign (and accept unsigned
+    replies). usmb2 offers only the 3.0 dialect, so there is no 3.1.1
+    pre-authentication integrity hash to protect the negotiation; the
+    client refuses signing with any dialect other than 3.0 (0x0300) and
+    3.0.2 (0x0302), the two that share this key derivation.
+  - Replies are matched to their request by the command and the
+    MessageId the client checks in its frame reader, and by the
+    signature once the session is signed; there is no separate table of
+    outstanding requests, and an interim STATUS_PENDING reply (never
+    signed, [MS-SMB2] 3.3.4.2) is skipped without a check.
+  - The signature is checked on the final SESSION_SETUP reply and on
+    every reply after it; the earlier NEGOTIATE and SESSION_SETUP
+    replies of the login are not covered by it.
+  - The random key of the key exchange comes from the operating system on
+    the host and from the TLS entropy pool on the Wii, and a login
+    without one fails rather than send a weak key.
+  The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
   the key derivation) and `src/net/netshare_ntlm.c` (the session key),
   used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.
   **Playing** a game from such a server is not supported yet: the runtime

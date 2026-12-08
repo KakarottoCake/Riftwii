@@ -75,7 +75,11 @@ public:
     std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
     // The TLS pool (entropy.hpp): the Wii has no random source of its own.
+    // Not before EntropyStart has seeded it, and no more than the key
+    // exchange asks for. Each take renews the card's seed file (entropy.hpp
+    // has no way to take bytes without that write), once per SMB login.
     bool random_bytes(std::uint8_t* out, std::size_t length) override {
+        if (!EntropyReady()) return false;
         EntropyTake(out, length);
         return true;
     }
@@ -197,6 +201,9 @@ void test_share() {
                     break;
                 case netshare::ConnectFailure::UnsupportedSecurity:
                     g_test_result.failure = ShareTestFailure::Other;
+                    break;
+                case netshare::ConnectFailure::Signing:
+                    g_test_result.failure = ShareTestFailure::Signing;
                     break;
                 default:
                     g_test_result.failure = ShareTestFailure::Protocol;

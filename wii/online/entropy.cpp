@@ -32,6 +32,9 @@ constexpr std::size_t kPoolBytes = 32;
 mutex_t g_lock = LWP_MUTEX_NULL;
 unsigned char g_pool[kPoolBytes] = {};
 std::uint64_t g_count = 0;
+// Set once EntropyStart has stirred in the clock and the console: before
+// that the pool is still all zeros.
+bool g_started = false;
 
 // The seed file is written outside g_lock, so the GUI thread's stirring
 // never waits on the card. This one is held across a seeding and its
@@ -173,6 +176,7 @@ bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
     if (had) Stir("seed file", saved, sizeof(saved));
     std::memset(saved, 0, sizeof(saved));
     Derive("seed file", next);
+    g_started = true;
     return had;
 }
 
@@ -208,6 +212,11 @@ void EntropyStart() {
          had ? "from the card's seed file, the console, its settings and the clock"
              : "from the console, its settings and the clock (no seed file yet; one is made now)",
          settings);
+}
+
+bool EntropyReady() {
+    Locked lock;
+    return g_started;
 }
 
 void EntropyAdd(const void* data, std::size_t size) {

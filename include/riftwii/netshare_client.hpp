@@ -14,6 +14,7 @@ namespace riftwii::netshare {
 enum class ConnectFailure {
     None, AddressNotFound, Connection, LoginRefused, ShareNotFound,
     ShareAccessDenied, UnsupportedSecurity, Protocol, NfsPath,
+    Signing,  // SMB signing's replies could not be checked (#715)
 };
 
 // One TCP connection. send/receive transfer exactly length bytes within

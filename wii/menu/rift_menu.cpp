@@ -6663,6 +6663,9 @@ static void TestShareConnection(const riftwii::netshare::Address& address)
 			case ShareTestFailure::Folder:
 				message = tr("The folder could not be read. Check its path and read access. See session.log for details.");
 				break;
+			case ShareTestFailure::Signing:
+				message = tr("The server's signed replies could not be checked. See session.log.");
+				break;
 			case ShareTestFailure::Protocol:
 				message = tr("The connection could not be set up. See session.log for details.");
 				break;
