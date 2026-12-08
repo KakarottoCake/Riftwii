@@ -21,10 +21,12 @@ exactly the gap, up or down: a field that doesn't (a split high/low
 offset, a short branch that would overflow) fails the build. A word outside
 a segment that changes with one of its two boundaries but not the other
 points into it: that is allowed only for the header's hook words (zeroed
-when the segment is left out, with the hook's replay and way-back words)
-and for a call to a guarded entry (a direct call the core only makes while
-the segment's code can run: pad_native_read). Anything else fails the
-build. A word changed by both is a reference across the whole segment: it
+when the segment is left out, with the hook's replay and way-back words),
+for another header word that names a place in the segment, such as the
+ports' native_from (zeroed too, so it reads 0 once the segment is left
+out), and for a call to a guarded entry (a direct call the core only makes
+while the segment's code can run: pad_native_read). Anything else fails
+the build. A word changed by both is a reference across the whole segment: it
 is corrected by the segment's size when the segment is left out.
 
 The table (big-endian words, after the build's bytes; the header's size
@@ -51,7 +53,7 @@ import subprocess
 import sys
 import tempfile
 
-SEGMENTS = ("info", "wread", "native")  # pad.ld's order; padseg.hpp's PadSegment
+SEGMENTS = ("info", "wread", "unified", "native")  # pad.ld's order; padseg.hpp's PadSegment
 GAP = 32
 MAGIC = 0x50534547  # 'PSEG'
 VERSION = 1

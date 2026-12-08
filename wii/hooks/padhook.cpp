@@ -428,10 +428,16 @@ bool blob_whole(int kind, std::uint32_t dropped = 0) {
     const std::uint32_t home_sites[][3] = {{h.hook_kpad, h.replay_kpad, h.continue_kpad},
                                            {h.hook_probe, h.replay_probe, h.continue_probe},
                                            {h.hook_menu, h.replay_menu, h.continue_menu},
-                                           {h.hook_select, h.replay_select, h.continue_select},
-                                           {h.hook_unified, h.replay_unified, h.continue_unified}};
+                                           {h.hook_select, h.replay_select, h.continue_select}};
     for (const auto& site : home_sites)
         if (site[0] == 0 || site[1] == 0 || site[2] == 0) return false;
+    // KPADGetUnifiedWpadStatus's too, but in a stand-in build's copy that
+    // left it out (the game has none found) all three are 0.
+    if (standin_kind(kind) && (dropped & pad_segment_bit(kPadSegmentUnified)) != 0) {
+        if (h.hook_unified != 0 || h.replay_unified != 0 || h.continue_unified != 0) return false;
+    } else if (h.hook_unified == 0 || h.replay_unified == 0 || h.continue_unified == 0) {
+        return false;
+    }
     // Every stand-in build has WPADGetInfoAsync's site (the 2006 KPAD games
     // wait for its answer); a copy with none would have the install write at
     // the blob's start (CodeRabbit CLI). WPADRead's and WPADSetDataFormat's
@@ -478,7 +484,9 @@ bool blob_whole(int kind, std::uint32_t dropped = 0) {
 // The segments of a stand-in build a launch leaves out (riftwii/padseg.hpp):
 // code that doesn't run in it, which the game keeps as memory instead.
 // WPADGetInfoAsync's hook where that function wasn't found (the install
-// hooks it only where it was), WPADRead's likewise, and the Wii's own
+// hooks it only where it was), WPADRead's and KPADGetUnifiedWpadStatus's
+// likewise (the last is a later KPAD's: 4 of 47 games scanned have it, New
+// Super Mario Bros. Wii not among them, 8 Dec), and the Wii's own
 // ports' code where it can't run (`native` false: a Wii U, a game with its
 // own PADRead, a pack that reads the ports). That last one's 2.8 KB more at
 // the top of MEM1 left New Super Mario Bros. Wii no room for its HOME Menu
@@ -488,6 +496,7 @@ std::uint32_t segments_to_drop(int kind, const PadHook& hook, bool native) {
     std::uint32_t drop = 0;
     if (hook.wpad_info == 0) drop |= pad_segment_bit(kPadSegmentInfo);
     if (hook.wpad_read == 0) drop |= pad_segment_bit(kPadSegmentWread);
+    if (hook.kpad_unified == 0) drop |= pad_segment_bit(kPadSegmentUnified);
     if (!native) drop |= pad_segment_bit(kPadSegmentNative);
     return drop;
 }
@@ -506,7 +515,7 @@ std::uint32_t close_up_build(int kind, std::uint32_t drop) {
     if (g_build_closed_bytes != 0 && !blob_whole(kind, drop)) g_build_closed_bytes = 0;
     if (g_build_closed_bytes != 0 && drop != 0) {
         const char* const names[kPadSegments] = {"WPADGetInfoAsync's hook", "WPADRead's hook",
-                                                 "the Wii's own ports' code"};
+                                                 "KPADGetUnifiedWpadStatus's hook", "the Wii's own ports' code"};
         std::string parts;
         for (unsigned i = 0; i < kPadSegments; ++i) {
             if ((drop & (1u << i)) == 0) continue;
@@ -3596,8 +3605,9 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                               {hook.hbm_calc, hh.hook_menu, hh.replay_menu, hh.continue_menu, "HBMCalc"},
                               {hook.hbm_select, hh.hook_select, hh.replay_select, hh.continue_select,
                                "HBMGetSelectBtnNum"},
-                              {hook.kpad_unified, hh.hook_unified, hh.replay_unified, hh.continue_unified,
-                               "KPADGetUnifiedWpadStatus"},
+                              // 0 in a stand-in copy that left it out (close_up_build).
+                              {hh.hook_unified != 0 ? hook.kpad_unified : 0u, hh.hook_unified, hh.replay_unified,
+                               hh.continue_unified, "KPADGetUnifiedWpadStatus"},
                               {hook.si_probe, h.hook_si_probe, h.replay_si_probe, h.continue_si_probe, "SIProbe"},
                               // The stand-in builds' own, through veneers too when the
                               // blob is in MEM2 (riftwii/padplace.hpp counts them).

@@ -2659,7 +2659,8 @@ static void pad_put_dots(uint8_t* obj, const int32_t* pointer, const int32_t* ho
  * permanent stand-in's own with the camera on; while the HOME Menu is open
  * on it, the HOME Menu's pointer); 0 for no dots, in the format without the
  * camera's. `horizon`: their line (pad_put_dots), 0 for level. */
-static void pad_gcwii_wpad_status(uint8_t* entry, uint32_t hold, const int32_t* pointer, const int32_t* horizon) {
+PAD_SEGMENT(unified) static void pad_gcwii_wpad_status(uint8_t* entry, uint32_t hold, const int32_t* pointer,
+                                                       const int32_t* horizon) {
     uint32_t i;
     for (i = 0; i < RTHOME_WPAD_STATUS_BYTES; ++i) entry[i] = 0;
     entry[0] = (uint8_t)(hold >> 8);
@@ -2677,8 +2678,10 @@ static void pad_gcwii_wpad_status(uint8_t* entry, uint32_t hold, const int32_t* 
 
 /* A later KPAD's longer entry (66 bytes: Donkey Kong Country Returns,
  * Batman: The Brave and the Bold) keeps its format in its own last-but-one
- * byte, past the 56-byte layout's that the writers above use. */
-static void pad_unified_format(const struct rt_pad_context* c, uint8_t* entry) {
+ * byte, past the 56-byte layout's that the writers above use. This and the
+ * stand-in's pad_on_unified are KPADGetUnifiedWpadStatus's segment (4 of
+ * 47 games scanned have that function, 8 Dec), with what only they call. */
+PAD_SEGMENT(unified) static void pad_unified_format(const struct rt_pad_context* c, uint8_t* entry) {
     uint32_t k;
     uint8_t format;
     if (c->kpad_unified_bytes <= RTHOME_WPAD_STATUS_BYTES) return;
@@ -2688,7 +2691,7 @@ static void pad_unified_format(const struct rt_pad_context* c, uint8_t* entry) {
     entry[c->kpad_unified_bytes - 2u] = format;
 }
 
-void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int32_t count) {
+PAD_SEGMENT(unified) void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int32_t count) {
     uint32_t msr, t, hold, trig, release, remote_hold, remote_trig, remote_release;
     int32_t axes[6], pointer[2], i;
     enum rtslot_owner owner;

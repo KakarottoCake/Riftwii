@@ -6,11 +6,12 @@
  *
  * After the core come the droppable segments (tools/pad_segments.py), in
  * this order, each 32-byte aligned: WPADGetInfoAsync's answer (.seg.info),
- * WPADRead's (.seg.wread), and the Wii's own ports' code (.seg.native:
+ * WPADRead's (.seg.wread), KPADGetUnifiedWpadStatus's (.seg.unified), and
+ * the Wii's own ports' code (.seg.native:
  * rtnative.o, outside LTO, comes with its .text renamed so, Makefile.runtime).
  * A launch leaves out the ones the
  * game can't use and closes the copy up (padseg.cpp). The tool links again
- * with PAD_GAP0..PAD_GAP3 bytes inserted at the four segment boundaries:
+ * with PAD_GAP0..PAD_GAP4 bytes inserted at the five segment boundaries:
  * the words that move with a gap are the references across it, which the
  * close-up corrects. Nothing else may differ. */
 OUTPUT_FORMAT("elf32-powerpc")
@@ -35,12 +36,17 @@ SECTIONS
         . = ALIGN(32);
         _pad_seg_wread_end = .;
         . += DEFINED(PAD_GAP2) ? PAD_GAP2 : 0;
+        _pad_seg_unified_start = .;
+        *(.seg.unified .seg.unified.*)
+        . = ALIGN(32);
+        _pad_seg_unified_end = .;
+        . += DEFINED(PAD_GAP3) ? PAD_GAP3 : 0;
         _pad_seg_native_start = .;
         _pad_native_start = .;
         *(.seg.native .seg.native.*)
         . = ALIGN(32);
         _pad_seg_native_end = .;
-        . += DEFINED(PAD_GAP3) ? PAD_GAP3 : 0;
+        . += DEFINED(PAD_GAP4) ? PAD_GAP4 : 0;
         _pad_blob_end = .;
     }
     .rodata : { *(.rodata .rodata.* .sdata2 .sbss2) }

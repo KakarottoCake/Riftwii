@@ -396,7 +396,12 @@ pad_hook_select:
 
 /* void KPADGetUnifiedWpadStatus(chan, status[], count): the original
  * first, then pad_on_unified(ctx, chan, status, count) puts the
- * stand-in's raw status in. Frame: 8 chan, 12 status, 16 count. */
+ * stand-in's raw status in. Frame: 8 chan, 12 status, 16 count. In the
+ * stand-in builds it is a droppable segment (.seg.unified, pad.ld): a
+ * later KPAD's function that few games have. */
+#ifdef RT_PAD_STANDIN
+    .section .seg.unified, "ax", @progbits
+#endif
     .globl pad_hook_unified
 pad_hook_unified:
     stwu 1, -0x20(1)
@@ -409,14 +414,21 @@ pad_hook_unified:
     lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
     lwz 6, 0x10(1)
+#ifdef RT_PAD_STANDIN
+    bl pad_context_of
+#else
     bl 11f
 11: mflr 3
     addi 3, 3, pad_context_data - 11b
+#endif
     bl pad_on_unified
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
     blr
+#ifdef RT_PAD_STANDIN
+    .section .text.pad_entry, "ax", @progbits
+#endif
 
 #ifdef RT_PAD_STANDIN
 /* s32 WPADGetInfoAsync(chan, info, callback), in the 2006 KPAD games: the
