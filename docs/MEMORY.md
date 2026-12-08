@@ -180,40 +180,41 @@ the line to `0x81000014`, and `SYS_RegisterResetFunc` then followed
 session log opened). The same code linked 3 KiB lower started normally
 on a tester's Wii.
 
-So the line must never be left to chance. `wii/core/mem1tail.ld` pins the
-buffers of `wii/core/mem1tail.o` in a section of their own at
-`0x80FFC000`, 16 KiB under the line, and `tools/check_mem1_line.py` fails
-the build unless the line is at least 4 KiB inside Home's scan stack,
-which comes first in that section. A stack needs no starting contents and
+So the line must never be left to chance. `wii/core/mem1tail.ld` puts the
+buffers of `wii/core/mem1tail.o` in a section of their own right after
+`.bss`, but never higher than `0x80FFF000` nor lower than `0x80FC1000`,
+and `tools/check_mem1_line.py` fails the build unless the line is at
+least 4 KiB inside Home's scan stack, which comes first in that section:
+between those two limits the 256 KiB stack always spans it with that
+margin. A stack needs no starting contents and
 that thread starts long after `SYS_Init`, so the DSP code copied over it
 is overwritten by the stack's own use.
 
-The position no longer depends on the DOL's size: `.bss` and the
-libraries end below `0x80FFC000`, and one that grew past it now fails the
-link with an overlap there instead of moving the stack up. Every Wii
-build prints the room still left below `0x80FFC000` (and CI's size report
-shows it), with a note when it is under 4 KiB. The scan stack
+The line's safety no longer depends on the DOL's size: a `.bss` that
+grows past `0x80FFF000` fails the link with an overlap there instead of
+moving the stack up. Every Wii build prints how much room is still left
+before that (and CI's size report shows it), with a note under 4 KiB,
+and fails under 2 KiB with a message that names `mem1tail`. The scan stack
 is 256 KiB; the Wii Menu music thread's 32 KiB stack, the cover loader's
 and the box-art reader's 32 KiB of stacks, and the 128 KiB the USB drive
 check, the USB DVD drive reads, the launch's disc reads and the d2x SD
 reads bounce through follow it, then the crash screen's 16 KiB fallback
-stack, so the section ends at `0x81070000`. That
+stack, 464 KiB in all. The section's end
 is where `tools/dol_stash.py` puts the start-up stash and where the heap
 starts (libogc's `__Arena1Lo`, and the `__bss_end` that
 `wii/core/stash.cpp` reads): the tool reaches the DOL's BSS that far, so
 every loader clears it, and crt0 copies the stash to MEM2 before anything
 else runs, after which its bytes are heap. The heap runs from there to
 `0x81200000`, the arena's top (the `arena1` line at the start of
-`boot.log`), about 1.58 MiB at this commit.
+`boot.log`).
 
-The pin costs the room between the end of `.bss` and `0x80FFC000`, which
-no longer has to stay free but now is: `110.7 KiB` in the release build
-(`0x1BAE0`, `.bss` ends at `0x80FE0520`) and `62.6 KiB` in the test one
-(`0xFA40`, `.bss` ends at `0x80FEC5C0`, since `make TEST=1` is bigger).
-A `.bss` that outgrows that gap fails the link (it would overlap the
-section pinned at `0x80FFC000`), and the test build gets there first,
-its gap being the smaller one. Before the pin none of that space was idle:
-the scan stack simply ended where `.bss` ended.
+From 5 to 8 Dec 2026 the section was pinned at `0x80FFC000`. That kept
+the line `0x4000` bytes into the scan stack in every build, but the room
+between the end of `.bss` and `0x80FFC000` sat unused (53 KiB in the
+release build), and the test build, about 51 KiB bigger, was down to
+1.9 KiB of it on a local build. Following `.bss` gives that room back to
+the heap in the release build and moves the test build's limit 12 KiB
+higher. The test build still gets there first.
 
 Before the pin every byte added before the stack moved it up. By
 November 2611 the line was only `0x6C0` bytes into the scan stack, and

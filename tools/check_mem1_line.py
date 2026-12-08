@@ -5,15 +5,18 @@
 
 libogc's SYS_Init copies 128 bytes of DSP code to 0x81000000 at start-up
 (wii/core/mem1tail.h). 2611-239 died on every console because libogc's
-list of reset handlers had moved there. wii/core/mem1tail.ld pins the
-stack in a section of its own at 0x80FFC000, so the line stays inside it
+list of reset handlers had moved there. wii/core/mem1tail.ld puts the
+stack first in a section of its own, right after .bss but never higher
+than 0x80FFF000 nor lower than 0x80FC1000, so the line stays inside it
 however big the DOL gets; this checks the section it was given, with
 room on both sides, and names what is there instead when it does not.
 
-It also says how much room the DOL has left below the pinned buffers.
-The .bss and everything before it must end under them, or the link fails
-with an overlap (the test build's did on CI on 6 Dec 2026). A build with
-under 4 KiB left says so, so the growth shows before the link stops.
+It also says how much room the DOL has left: how far .bss and
+everything before it can still grow before the section reaches its
+ceiling, 0x80FFF000, where the link fails with an overlap (the test
+build's did on CI on 6 Dec 2026, when the section was pinned at
+0x80FFC000). Under 4 KiB the build says so; under 2 KiB it fails here,
+with a message that says what to do, before the link's overlap does.
 
 Usage: check_mem1_line.py riftwii.elf
 """
@@ -32,8 +35,13 @@ AFTER = "riftwii_music_stack"
 # MEM1 as the program sees it (cached): the DOL's sections all start above it.
 MEM1 = 0x80000000
 SHF_ALLOC = 2
-# With less room than this below the pinned buffers, the build says so.
+# The highest address wii/core/mem1tail.ld starts the section at: the
+# line stays MARGIN bytes into the scan stack there.
+CEILING = LINE - MARGIN
+# With less room than this before the section reaches its ceiling, the
+# build says so; with less than ROOM_FLOOR, it fails.
 ROOM_NOTE = 4 * 1024
+ROOM_FLOOR = 2 * 1024
 
 
 def read_elf(path):
@@ -52,6 +60,14 @@ def end_below(sections, limit):
     ends = [sec[3] + sec[5] for sec in sections
             if sec[2] & SHF_ALLOC and sec[5] != 0 and MEM1 <= sec[3] < limit]
     return max(ends) if ends else MEM1
+
+
+def room(sections, start):
+    """How far the DOL's sections below the pinned ones (which start at
+    `start`) can still grow before the pinned section reaches CEILING, and
+    where they end now."""
+    end = end_below(sections, start)
+    return CEILING - end, end
 
 
 def symbols(data, sections):
@@ -95,14 +111,19 @@ def main():
     if start <= low and start + size >= high:
         print("MEM1 line: 0x%08x is 0x%x bytes into Home's scan stack (0x%08x-0x%08x)"
               % (LINE, LINE - start, start, start + size))
-        end = end_below(sections, start)
-        room = start - end
-        print("MEM1 room: 0x%x bytes (%d) between the end of the DOL's sections (0x%08x) and the pinned buffers "
-              "(0x%08x)" % (room, room, end, start))
-        if room < ROOM_NOTE:
-            print("check_mem1_line: under %d KiB of room left below the pinned buffers: once the DOL's sections "
-                  "reach 0x%08x, the link fails with an overlap (wii/core/mem1tail.h says which buffers can go "
-                  "after the line instead)" % (ROOM_NOTE // 1024, start), file=sys.stderr)
+        left, end = room(sections, start)
+        print("MEM1 room: 0x%x bytes (%d) before the pinned buffers reach 0x%08x: the DOL's sections end at "
+              "0x%08x, the pinned buffers start at 0x%08x" % (left, left, CEILING, end, start))
+        if left < ROOM_FLOOR:
+            print("check_mem1_line: under %d KiB of room left before the pinned buffers reach 0x%08x, where the "
+                  "link fails with an overlap. Make the DOL's code or .bss smaller, or move a buffer nothing "
+                  "needs before main into wii/core/mem1tail.c (mem1tail.h)" % (ROOM_FLOOR // 1024, CEILING),
+                  file=sys.stderr)
+            return 1
+        if left < ROOM_NOTE:
+            print("check_mem1_line: under %d KiB of room left before the pinned buffers reach 0x%08x: under %d KiB "
+                  "the build fails (wii/core/mem1tail.h says which buffers can go after the line instead)"
+                  % (ROOM_NOTE // 1024, CEILING, ROOM_FLOOR // 1024), file=sys.stderr)
         return 0
     near = sorted(s for s in syms if s[0] < high and s[0] + s[1] > low)
     print("check_mem1_line: 0x%08x must be at least 0x%x bytes inside %s (0x%08x-0x%08x), "
@@ -110,9 +131,10 @@ def main():
           "There now:" % (LINE, MARGIN, STACK, start, start + size), file=sys.stderr)
     for address, sym_size, name in near:
         print("  0x%08x %6d %s" % (address, sym_size, name), file=sys.stderr)
-    if start > low:
-        print("The section does not start where wii/core/mem1tail.ld puts it (0x80FFC000): "
-              "Home's scan stack must be first in it, and 256 KiB big.", file=sys.stderr)
+    if start > low or start + size < high:
+        print("The section is not where wii/core/mem1tail.ld puts it (from 0x%08x to 0x%08x): "
+              "Home's scan stack must be first in it, and 256 KiB big." % (LINE + MARGIN - size, CEILING),
+              file=sys.stderr)
     return 1
 
 
