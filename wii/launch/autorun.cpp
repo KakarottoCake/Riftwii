@@ -65,9 +65,9 @@ void PrepareCrashLogs(const std::string& game_id) {
     std::string choices;
     const std::string path = std::string(kChoicesDir) + "/" + game_id + ".txt";
     if (ReadReplacedFile(path, choices)) model.restore(choices);
-    LaunchExtras extras = CurrentLaunchExtras();
-    extras.crash_logs = model.game.crash_logs != "off";
-    SetLaunchExtras(std::move(extras));
+    // Not SetLaunchExtras: its USB refresh must not run after the probe has
+    // already reloaded to the image's cIOS.
+    SetLaunchCrashLogs(model.game.crash_logs != "off");
 }
 
 // Reads an SD file as the replacement for an FST entry of the same size.
