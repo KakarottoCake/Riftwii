@@ -125,6 +125,9 @@ void LoadCache(const std::string& lang) {
     // A cache from before the games' <type> was kept says no game is
     // custom: read the database again (as if it were newer) once there is one.
     const bool has_types = game_infos_have_types(text);
+    // Likewise one from before the games' case colours were kept: Home's
+    // boxes would all stand in the console's plain case.
+    const bool has_case_colours = game_infos_have_case_colours(text);
     // The games looked for and not found, on one line of their own.
     const std::size_t at = text.find(kNotListedLine);
     if (at != std::string::npos) {
@@ -134,7 +137,7 @@ void LoadCache(const std::string& lang) {
         std::string id;
         while (ids.next(id) && g_cache.not_listed.size() < 4096) g_cache.not_listed.insert(id);
     }
-    g_cache.written = has_types ? st.st_mtime : 0;
+    g_cache.written = has_types && has_case_colours ? st.st_mtime : 0;
 }
 
 bool SaveCache() {
@@ -729,6 +732,14 @@ bool DownloadGameInfo(std::string& error, const std::function<void(std::size_t r
     return true;
 }
 
+bool PeekCaseColour(const std::string& id, std::string& rrggbb) {
+    LoadCache(MenuLocale());
+    const auto found = g_cache.games.find(id);
+    if (found == g_cache.games.end()) return false;
+    rrggbb = found->second.case_colour;
+    return true;
+}
+
 bool IsCustomGame(const std::string& id) {
     LoadCache(MenuLocale());
     const auto found = g_cache.games.find(id);
@@ -838,8 +849,11 @@ bool TakeGameInfoRead(bool& changed) {
     if (read.lang != MenuLocale()) return true;
     LoadCache(read.lang);
     std::set<std::string> custom_before, custom_after;
-    for (const auto& kept : g_cache.games)
+    std::map<std::string, std::string> cases_before, cases_after;
+    for (const auto& kept : g_cache.games) {
         if (kept.second.custom) custom_before.insert(kept.first);
+        if (!kept.second.case_colour.empty()) cases_before[kept.first] = kept.second.case_colour;
+    }
     g_cache.games = std::move(read.games);
     g_cache.read_now = true;
     // As with the About page's read, the same pass found the Homebrew
@@ -849,12 +863,17 @@ bool TakeGameInfoRead(bool& changed) {
     g_cache.not_listed.clear();
     for (const std::string& id : read.ids)
         if (!g_cache.games.count(id)) g_cache.not_listed.insert(id);
-    for (const auto& kept : g_cache.games)
+    for (const auto& kept : g_cache.games) {
         if (kept.second.custom) custom_after.insert(kept.first);
-    logf("Game details: %u game(s) found, %u not listed, %u custom\n", static_cast<unsigned>(g_cache.games.size()),
-         static_cast<unsigned>(g_cache.not_listed.size()), static_cast<unsigned>(custom_after.size()));
+        if (!kept.second.case_colour.empty()) cases_after[kept.first] = kept.second.case_colour;
+    }
+    logf("Game details: %u game(s) found, %u not listed, %u custom, %u in a colored case\n",
+         static_cast<unsigned>(g_cache.games.size()), static_cast<unsigned>(g_cache.not_listed.size()),
+         static_cast<unsigned>(custom_after.size()), static_cast<unsigned>(cases_after.size()));
     if (!SaveCache()) logf("Game details: %s could not be written\n", CachePath(read.lang).c_str());
-    changed = custom_before != custom_after;
+    // Home is listed again when a game turns out custom (the Mods view) or
+    // its case colour arrives (the shelf's and carousel's boxes).
+    changed = custom_before != custom_after || cases_before != cases_after;
     return true;
 }
 

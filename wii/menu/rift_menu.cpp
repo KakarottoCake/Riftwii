@@ -1745,7 +1745,9 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		item.to_build = r.game && !r.game->gc_patch_source.empty();
 		item.hue = skin::HueFor(r.id);
 		std::uint8_t caseRgb[3];
-		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), caseRgb);
+		std::string databaseCase;
+		riftwii::wii::PeekCaseColour(r.id, databaseCase);
+		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), databaseCase, caseRgb);
 		item.caseColour = {caseRgb[0], caseRgb[1], caseRgb[2], 255};
 		items.push_back(std::move(item));
 		entries.push_back(r.entry);
@@ -9371,10 +9373,11 @@ static int MenuSource(FrontendState& state)
 			}
 		}
 		// GameTDB's database read in the background (started below): the
-		// games it lists as custom join the Mods view, and with a genre
-		// chosen, the games it gave that genre join Home's tiles.
+		// games it lists as custom join the Mods view, the boxes take the
+		// case colours it gives, and with a genre chosen, the games it gave
+		// that genre join Home's tiles.
 		{
-			bool customChanged = false;
+			bool customChanged = false;  // or a case colour
 			// Not while a tile is carried: the refresh would drop it.
 			// The read brings ratings too: with parental controls hiding
 			// games, the ones it rated may come or go.
