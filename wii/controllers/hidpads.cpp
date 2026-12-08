@@ -339,7 +339,12 @@ void HidPadsPreload(bool refresh_devices) {
     // Take the file buffer now, while the menu starts up with memory to
     // spare, so a controller connected later can't miss its file for want
     // of 8 KiB (the adapter's own scan has no later event to retry on).
-    TextBuffer();
+    // Its own scope: this early try is optional, so failing it must not
+    // count as the running launch's memory error.
+    {
+        OutOfMemoryScope optional_try;
+        TextBuffer();
+    }
     // A headless launch may reach here before any menu or adapter scan.
     // Use the unfiltered list so the keyboard/tablet filter cannot hide pads.
     static usb_device_entry list[RTHID_DEVICE_MAX] __attribute__((aligned(32)));
