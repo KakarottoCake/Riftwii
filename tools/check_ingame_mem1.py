@@ -48,88 +48,53 @@ CAPS = {
     "wlog_trace": 6 * KIB,      # recording only (4,352)
     "wlog_translate": 9 * KIB,  # translating only (7,936)
     # The pad builds (MEM2, or MEM1 on the fallback), in padhook.cpp's order.
-    "pad": 32 * KIB,     # 30,880
-    "pada": 20 * KIB,    # 18,848
-    "padp": 25 * KIB,    # 24,032
-    "padn": 27 * KIB,    # 26,080
-    "padan": 15 * KIB,   # 14,016
-    "padpn": 20 * KIB,   # 19,200
-    # padc and padac raised 1 KiB on 4 Dec: rumble (below) left them under
-    # 256 bytes spare (padc 40,736 of 40,960, padac 28,672 of 28,672), and
-    # the tight pad builds keep at least 256 bytes spare.
-    "padc": 41 * KIB,    # 39,648; 40,736 with rumble
-    "padac": 29 * KIB,   # 27,584; 28,672 with rumble
-    # The Wii Remote choices, raised 30 Nov: they read Classic Controllers as
-    # Wii Remotes too (#658, Grant: grow these builds), from WPAD or, where
-    # WPADRead isn't found, through KPAD's read: about 4.9 KB each, after
-    # four CodeRabbit CLI rounds (data formats, the KPAD read's 240-byte
-    # status) and the review copy's (formats asked per call, the HOME
-    # Menu's buttons, whose data formats are RiftWii's, a Classic Controller
-    # taken off by WPADProbe).
-    # padaw and padpt raised 1 KiB more on 4 Dec (Grant): a game's WPADRead
-    # on a channel the stand-in doesn't hold goes through RiftWii's buffer,
-    # within the game's format's size, and a Classic Controller's HOME
-    # stand-in no longer hands its hold to another player's combo
-    # (CodeRabbit on #670), which left them 160 and 128 bytes under.
-    # All six raised on 5 Dec (Grant: raise a cap when a change calls for
-    # it, 256 bytes kept spare): a Classic Controller's HOME opens the HOME
-    # Menu through its stand-in, as the combo and the GameCube controller
-    # choice do, so the menu's pointer is on its left stick (the console
-    # showed it on the right stick only, the sideways form's own pointer):
-    # about 1.35 KB each.
-    # All six raised 1 KiB more for the stand-in's rumble (#658 step 3:
-    # WPADControlMotor hooked, the rumble passed to the GameCube controller
-    # playing the slot, turned off when that controller leaves it), which
-    # took them past their caps: about 1 KB in every Wii controller build.
-    # Sizes with it (5 Dec): padc 40,736, padac 28,672 (above, under their
-    # caps).
-    # padw raised 256 bytes on 6 Dec (Grant's 256 bytes spare): a Wii Remote
-    # whose Classic Controller turned up after WPADProbe found it is no real
-    # Wii Remote any more, and a hidden channel's report is zeroed to the
-    # game's format's size (KakarottoCake on #670), which left it 128 spare.
-    # padw, padgc and padagc raised 256 bytes on 7 Dec (Grant's 256 bytes
-    # spare): RiftWii's own KPAD read also looks, every 250 ms, at the
-    # channels the game doesn't KPAD-read itself for a Classic Controller not
-    # yet known (CodeRabbit on #680), which left them 192, 96 and 160 spare.
-    # padw and padsw raised 256 bytes on 8 Dec (Grant's 256 bytes spare): a
-    # GameCube controller playing as a Wii controller is hidden from the
-    # game's own PADRead and SIProbe (Mario Kart Wii counted it as two
-    # players), and every stand-in's HOME Menu hand follows the control
-    # stick, which left them 160 and 224 bytes spare.
-    "padw": 54 * KIB + 768,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble; 55,168 on 6 Dec; 55,360 on 7 Dec; 55,648 on 8 Dec
-    # padaw, padsw, padasw and padpt raised 1 KiB more on 5 Dec: a game's
-    # WPADRead report is the length its buffer was sized for, taken as the
-    # call starts (#658 step 4), which left them 224, 64, 96 and 128 bytes
-    # spare (padaw 42,784 of 43,008, padsw 55,232 of 55,296, padasw 43,168
-    # of 43,264, padpt 55,168 of 55,296), under the 256 the tight pad
-    # builds keep.
-    "padaw": 43 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec; 42,464 with rumble; 42,784 with step 4
-    "padsw": 55 * KIB + 256,   # 51,296; 53,792 on 5 Dec; 54,880 with rumble; 55,232 with step 4; 56,096 on 8 Dec
-    "padasw": 43 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec; 42,848 with rumble; 43,168 with step 4
-    "padpt": 55 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec; 54,816 with rumble; 55,168 with step 4
-    # padapt raised 1 KiB more on 5 Dec: the adapter driver's rumble for a
-    # controller that changes port left it 160 bytes spare (42,848 of
-    # 43,008), under the 256 the tight pad builds keep.
-    "padapt": 43 * KIB,  # 39,168; 41,664 on 5 Dec; 42,752 with rumble; 42,848 with the driver fix
-    # Classic Controllers as GameCube controllers (#658), their size on 30 Nov
-    # reading the Classic Controllers from WPAD (or through KPAD), their Wii Remotes hidden,
-    # after five CodeRabbit CLI rounds (HOME, ports, data formats) and the
-    # Wii Remote choices' four, and with their own WPADRead hook (no report
-    # larger than the game's format: CodeRabbit on fork #27). padagc raised
-    # 1 KiB on 4 Dec (Grant): the same CodeRabbit fixes on #670 (the game's
-    # WPADRead bounded on a channel with no Classic Controller, the HOME
-    # stand-in's hold) left it 96 bytes under.
-    # padgc and padasw raised 256 bytes later on 5 Dec (Grant's 256 bytes
-    # spare): the pad code's own KPAD read no longer overwrites a newer
-    # sample from the game's (CodeRabbit on #670) left padasw 192 bytes
-    # spare, and padgc was at its cap to the byte. padgc 256 more again:
-    # its check that the game has stopped reading a channel clears an old
-    # stamp so the time base's wrap can't make it look new (CodeRabbit CLI
-    # on #670), which left it 224 bytes spare.
-    # padgc 256 more on 6 Dec: the same two changes (KakarottoCake on #670)
-    # left it 64 bytes spare.
-    "padgc": 48 * KIB,   # 46,624; 48,128 on 5 Dec; 48,160 later on 5 Dec; 48,576 on 6 Dec; 48,800 on 7 Dec
-    "padagc": 36 * KIB + 256,  # 34,560; 35,744 on 4 Dec; 36,704 on 7 Dec
+    # Set again on 8 Dec 2026 when they were built with LTO (phase 3 diet),
+    # which took 2.0 to 6.0 KB off each: its size rounded up to 256 bytes,
+    # plus 256, so each keeps 256 to 511 bytes spare. The raises before that,
+    # one by one with their reasons, are in this file's history (git log -p).
+    # A cap may be raised up to its family's budget (BUDGETS, below) in the
+    # change that needs it, saying why, as before.
+    "pad": 28672,     # 28,224 with LTO (31,104 without)
+    "pada": 16640,    # 16,384 (19,040)
+    "padp": 22272,    # 21,952 (24,224)
+    "padn": 24064,    # 23,712 (26,240)
+    "padan": 12288,   # 11,840 (14,176)
+    "padpn": 17664,   # 17,408 (19,360)
+    "padc": 36864,    # 36,576 (40,864)
+    "padac": 25088,   # 24,736 (28,768)
+    "padw": 49664,    # 49,344 (55,264)
+    "padaw": 37888,   # 37,472 (43,200)
+    "padsw": 50176,   # 49,728 (55,648)
+    "padasw": 38144,  # 37,888 (43,552)
+    "padpt": 50176,   # 49,696 (55,552)
+    "padapt": 38144,  # 37,856 (43,488)
+    "padgc": 44032,   # 43,744 (48,832)
+    "padagc": 32256,  # 31,904 (36,736)
+}
+
+# Each family of pad builds has a budget: the most its caps may be raised
+# to without a console check in the games that are tightest on memory (New
+# Super Mario Bros. Wii's HOME Menu, with the pad code in MEM2 and on the
+# MEM1 fallback, and Project+ for the code builds). Each leaves room for what
+# phase 3 adds (the controls-pack format, USB controllers on Default, a
+# Bluetooth source: 2.9 to 5.6 KB of room in the stand-in builds), and none is
+# above a size the console has run in those games. Raising one needs that
+# console check first.
+BUDGETS = {
+    # The six without the stand-in: no room to grow. The code builds (padn,
+    # padan, padpn) go into mods with almost no memory to spare (Project+
+    # had 512 bytes of MEM2 before LTO), so what LTO gave back stays theirs.
+    "pad": 28672, "pada": 16640, "padp": 22272, "padn": 24064, "padan": 12288, "padpn": 17664,
+    # The Wii Remote forms with every USB controller family: 54 KiB.
+    "padw": 54 * KIB, "padsw": 54 * KIB, "padpt": 54 * KIB,
+    # The Wii Remote forms with the adapter only: New Super Mario Bros. Wii
+    # takes these, and it ran its HOME Menu with 41,536 bytes of pad code on
+    # the MEM1 fallback (4 Dec 2026), its tightest. The budget stays under it.
+    "padaw": 40 * KIB + 512, "padasw": 40 * KIB + 512, "padapt": 40 * KIB + 512,
+    # The Classic Controller form.
+    "padc": 40 * KIB, "padac": 28 * KIB,
+    # Classic Controllers as GameCube controllers.
+    "padgc": 46 * KIB, "padagc": 34 * KIB,
 }
 
 # The heaviest ordinary launch's MEM1, all of it together: the RVZ runtime,
@@ -179,6 +144,16 @@ def main(argv):
         print("check_ingame_mem1: not given: %s" % ", ".join(missing), file=sys.stderr)
         return 1
     over = []
+    for name in sorted(n for n in CAPS if n.startswith("pad")):
+        if name not in BUDGETS:
+            print("check_ingame_mem1: the %s pad build has no budget: give it its family's in BUDGETS in "
+                  "tools/check_ingame_mem1.py" % name, file=sys.stderr)
+            return 1
+        if CAPS[name] > BUDGETS[name]:
+            print("check_ingame_mem1: the %s pad build's cap (%d) is above its family's budget (%d): raising a "
+                  "budget needs a console check in the games tightest on memory first (BUDGETS in "
+                  "tools/check_ingame_mem1.py)" % (name, CAPS[name], BUDGETS[name]), file=sys.stderr)
+            return 1
     for name in sorted(sizes):
         if sizes[name] > CAPS[name]:
             over.append("  %-15s %6d bytes, cap %6d (%d over)" % (name, sizes[name], CAPS[name],
@@ -209,10 +184,11 @@ def main(argv):
           "%s, %d bytes (cap %d)" % (total, TOTAL_CAP, biggest_pad, sizes[biggest_pad], CAPS[biggest_pad]))
     print("  With the pad code in MEM1 (Twilight Princess): %d bytes, cap %d, %d spare"
           % (mem1_pad_total, MEM1_PAD_TOTAL_CAP, MEM1_PAD_TOTAL_CAP - mem1_pad_total))
-    # Every pad build against its cap, so a change that grows them shows
-    # what it spent before a cap stops it.
+    # Every pad build against its cap and its family's budget, so a change
+    # that grows them shows what it spent before a cap stops it.
     for name in pads:
-        print("  %-7s %6d bytes, cap %6d, %5d spare" % (name, sizes[name], CAPS[name], CAPS[name] - sizes[name]))
+        print("  %-7s %6d bytes, cap %6d, %5d spare; budget %6d" % (name, sizes[name], CAPS[name],
+                                                                   CAPS[name] - sizes[name], BUDGETS[name]))
     return 0
 
 

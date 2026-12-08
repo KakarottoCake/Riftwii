@@ -574,6 +574,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `split_po.py` | Splits `wii/lang/*.po` for the start-up stash: the English lines once (`msgids.zst`), each language's translations alone (`<lang>.str.zst`); checks every file lists the same entries. `wii/core/i18n.cpp` pairs them up again |
 | `check_mem1_line.py` | Fails the Wii build unless `0x81000000` is well inside the buffers that need no starting contents (`wii/core/mem1tail.h`); prints how much the DOL can still grow before the buffers after it reach their ceiling, and fails under 2 KiB |
 | `check_ingame_mem1.py` | Fails the Wii build when the in-game blobs a launch can stack in MEM1 (the heaviest ordinary launch, and Twilight Princess's) take more than their cap |
+| `check_pad_stack.py` | Fails the runtime build when a pad build's hook takes more of the game's stack than its limit: each hook's deepest path, from the linked build's frames (`-fstack-usage`, LTO's included) |
 | `check_pads_arena.py` | Fails the plugins' build when the pads plugin and the dictionary its launch unpacks take more of the plugin arena than their budget |
 | `pack_dol.py` | Packs `riftwii.dol` last: each section a Zstandard frame behind the `runtime/dolpack` stub, every frame checked before it is written (`PACK=0` skips it) |
 | `make_release_zip.py`, `make_update_pack.py`, `release_notes.py` | A release: the zip, the in-app update's pack, the notes and the Discord message (run by `.github/workflows/release.yml`) |

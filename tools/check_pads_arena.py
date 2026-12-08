@@ -27,7 +27,10 @@ KIB = 1024
 
 # The plugin and its unpacked dictionary at a launch: 146,368 bytes on
 # 8 Dec 2026 (the plugin 71,680, the dictionary 74,688), of the arena's
-# 393,216. The rest of the budget is for the pad code's next features.
+# 393,216; 148,800 once the pad builds were built with LTO the same day
+# (the plugin 82,688, the dictionary 66,112: smaller builds, but less alike,
+# so each packs less well against the dictionary). The rest of the budget
+# is for the pad code's next features.
 BUDGET = 256 * KIB
 
 
