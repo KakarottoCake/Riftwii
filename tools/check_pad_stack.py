@@ -36,6 +36,12 @@ LIMIT = 1024
 # list of its own). Any other recursion fails the check.
 RECURSION = {"gcad_on_reply": 1, "gcad_refresh_hid": 1, "gcad_tick": 1}
 
+# A branch that links (a call): bl and bla, bcl, and a conditional branch
+# with its link suffix (bltl, beql, bdnzl, bnll). blt and ble are
+# conditional branches without one, and bnl is "not less", so a "bl" at the
+# start or an "l" at the end doesn't tell it alone (CodeRabbit CLI).
+LINKS = re.compile(r"b(?:c|dn?z[tf]?|lt|le|eq|ge|gt|nl|ne|ng|so|ns|un|nu)?la?$")
+
 
 def base_name(symbol):
     """A function's name with its clone numbers taken out, the same for the symbol and the
@@ -85,7 +91,7 @@ def read_code(elf, objdump):
             # A branch inside the function is a loop, not a call; but a
             # call (bl) to its own entry is recursion, kept for deepest()
             # to reject.
-            inside = "+" in target or (target == name and not mnemonic.startswith("bl"))
+            inside = "+" in target or (target == name and not LINKS.match(mnemonic))
             if not inside:
                 calls[name].add(target)
     return calls, own_frame
