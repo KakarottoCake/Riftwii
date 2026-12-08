@@ -2757,7 +2757,7 @@ bool cios_reaches_front_ports(const ImageGame& game, int cios_slot) {
     return false;
 }
 
-std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd) {
+std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter) {
     if (chosen != 0) return {chosen};
     // d2x reads the SD card for this launch: a game on it, a launch that
     // keeps it open, or an RVZ on either drive, whose stub d2x boots from
@@ -2768,7 +2768,14 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
     // The GameCube adapter on a Wii U: a base-58 d2x first, the only d2x
     // that reaches the front USB ports, for games on the SD card and on a
     // USB drive (a tester's Brawl from USB on IOS251 played with it).
-    if (!running_in_dolphin() && is_wii_u()) {
+    // Not for a launch that leaves RiftWii's adapter code out of the game:
+    // a tester's CTGP-R started natively from USB on a Wii U froze on its
+    // splash screen whenever the adapter put a base-58 slot first, adapter
+    // plugged in or not, and started on the game's usual choice (#716).
+    if (!running_in_dolphin() && is_wii_u() && !riftwii_adapter) {
+        logf("cIOS: the GameCube adapter setting leaves the cIOS choice alone: RiftWii's adapter code stays out of "
+             "this game\n");
+    } else if (!running_in_dolphin() && is_wii_u()) {
         const std::string& mode = Settings().gc_adapter;
         GcAdapterView seen;
         const bool adapter = mode == "on" || (mode == "auto" && GcAdapterMenuLastView(seen));
