@@ -23,10 +23,18 @@ import subprocess
 import sys
 
 # The most stack one hook may take, its entry's own frame included. Before
-# LTO the deepest was 928 bytes (padgc's KPAD read hook, in the builds the
-# console ran until 8 Dec 2026); with LTO it is 968. Raising this needs a
+# LTO the deepest was 936 bytes (padgc's KPAD read hook, in the builds the
+# console ran until 8 Dec 2026); with LTO it is 992. Raising this needs a
 # console run of the deepest hook's builds first.
 LIMIT = 1024
+
+# The USB driver's functions that call themselves, and how many times at
+# most (runtime/rtgcad.c). The /dev/usb/hid list's owner hands a reply to
+# one pad link or to the /dev/usb/ven list, ticks each of them, and
+# refreshes the ven list; none of those goes on to another (a pad link has
+# an owner and no links of its own; the ven list is marked ven and has no
+# list of its own). Any other recursion fails the check.
+RECURSION = {"gcad_on_reply": 1, "gcad_refresh_hid": 1, "gcad_tick": 1}
 
 
 def base_name(symbol):
@@ -69,10 +77,16 @@ def read_code(elf, objdump):
         stwu = re.search(r"\sstwu\s+r1,-(\d+)\(r1\)", line)
         if stwu and name not in own_frame:
             own_frame[name] = int(stwu[1])
-        branch = re.search(r"\s(?:b|bl|beq|bne|blt|bgt|ble|bge|bdnz|bdz)[+-]?\s+[0-9a-f]+ <([^>]+)>", line)
+        # Every branch with a target in the build, whatever its condition
+        # operands (beq cr7,<address>, bc 12,2,<address>).
+        branch = re.search(r"\s(b[a-z]*)[+-]?\s+(?:\S+,)?[0-9a-f]+ <([^>]+)>", line)
         if branch:
-            target = branch[1].split("+")[0]
-            if target != name:
+            mnemonic, target = branch[1], branch[2]
+            # A branch inside the function is a loop, not a call; but a
+            # call (bl) to its own entry is recursion, kept for deepest()
+            # to reject.
+            inside = "+" in target or (target == name and not mnemonic.startswith("bl"))
+            if not inside:
                 calls[name].add(target)
     return calls, own_frame
 
@@ -108,11 +122,16 @@ def check(name, elf, objdump, entry_source, extra):
         return own_frame.get(symbol, 0)
 
     def deepest(symbol, ancestors=()):
-        if symbol in ancestors:
+        if ancestors.count(symbol) > RECURSION.get(base_name(symbol), 0):
             raise ValueError("a call path that calls itself: %s" % " -> ".join(ancestors + (symbol,)))
         if symbol.startswith("pad_replay_") or symbol not in calls:
             return 0, ()
-        below = [deepest(child, ancestors + (symbol,)) for child in calls[symbol]]
+        path = ancestors + (symbol,)
+        # A listed function's call to itself is followed as many times as
+        # RECURSION allows, then no further.
+        children = [child for child in calls[symbol]
+                    if not (base_name(child) in RECURSION and path.count(child) > RECURSION[base_name(child)])]
+        below = [deepest(child, path) for child in children]
         used, path = max(below, default=(0, ()))
         return frame(symbol) + used, (symbol,) + path
 
