@@ -51,6 +51,20 @@ extern "C" int __wrap_wiiuse_init_cmd_queue(struct wiimote_t* wm) {
 
 namespace riftwii::wii {
 
+bool WpadReadAddress(int channel, PlayerAddress& address) {
+    address = {};
+    if (channel < WPAD_CHAN_0 || channel > WPAD_CHAN_3) return false;
+    const u32 level = IRQ_Disable();
+    const auto* remote = g_remotes[channel];
+    const bool connected = remote && WPAD_Probe(channel, nullptr) == WPAD_ERR_NONE;
+    if (connected) {
+        for (unsigned byte = 0; byte < address.size(); ++byte)
+            address[byte] = remote->bdaddr.addr[5 - byte];
+    }
+    IRQ_Restore(level);
+    return connected && !player_address_empty(address);
+}
+
 void WpadRefreshCameraMode(int channel) {
     if (channel < WPAD_CHAN_0 || channel > WPAD_CHAN_3) return;
 

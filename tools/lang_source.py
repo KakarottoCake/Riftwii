@@ -19,6 +19,53 @@ NAMES = {"es": "Spanish", "ja": "Japanese", "pt": "Portuguese", "it": "Italian"}
 
 # msgid: (es, ja, pt, it)
 T = {
+
+    # HOME Menu player assignment
+    "Player numbers": (
+        "Números de jugador",
+        "プレイヤー番号",
+        "Números dos jogadores",
+        "Numeri giocatore"),
+    "Player {1}": (
+        "Jugador {1}",
+        "プレイヤー{1}",
+        "Jogador {1}",
+        "Giocatore {1}"),
+    "Assign": (
+        "Asignar",
+        "割り当て",
+        "Atribuir",
+        "Assegna"),
+    "Wii Remote + Classic Controller": (
+        "Mando de Wii + mando clásico",
+        "Wiiリモコン + クラシックコントローラー",
+        "Wii Remote + Controle Clássico",
+        "Telecomando Wii + controller classico"),
+    "Player numbers need registered controllers. Pair them with SYNC first.": (
+        "Los números de jugador necesitan mandos registrados. Sincronízalos primero con SYNC.",
+        "プレイヤー番号には登録済みのコントローラーが必要です。先にSYNCで登録してください。",
+        "Os números dos jogadores precisam de controles registrados. Sincronize-os com SYNC primeiro.",
+        "I numeri giocatore richiedono controller registrati. Sincronizzali prima con SYNC."),
+    "Choose Assign, then press a controller button.": (
+        "Elige Asignar y pulsa un botón del mando.",
+        "割り当てを選んで、コントローラーのボタンを押してください。",
+        "Escolha Atribuir e aperte um botão do controle.",
+        "Scegli Assegna, poi premi un pulsante del controller."),
+    "Wii games use these numbers. The menu keeps its current numbers.": (
+        "Los juegos de Wii usarán estos números. El menú mantiene los actuales.",
+        "Wiiのゲームではこの番号を使います。メニューの番号は変わりません。",
+        "Os jogos de Wii usam estes números. O menu mantém os números atuais.",
+        "I giochi Wii usano questi numeri. Il menu mantiene quelli attuali."),
+    "Pair this controller with SYNC first.": (
+        "Sincroniza este mando con SYNC primero.",
+        "先にこのコントローラーをSYNCで登録してください。",
+        "Sincronize este controle com SYNC primeiro.",
+        "Sincronizza prima questo controller con SYNC."),
+    "Press any button on the controller for Player {1}.": (
+        "Pulsa un botón del mando para el jugador {1}.",
+        "プレイヤー{1}にするコントローラーのボタンを押してください。",
+        "Aperte um botão do controle para o jogador {1}.",
+        "Premi un pulsante del controller per il giocatore {1}."),
     "Y: view  Z: settings  L/R: pages": (
         "Y: vista  Z: ajustes  L/R: páginas",
         "Y: 表示  Z: 設定  L/R: ページ",
@@ -2082,6 +2129,15 @@ T = {
 # Korean, a table of its own (msgid: text), from DDinghoya's translation
 # (pull request 20). A msgid missing here shows in English.
 KO = {
+    "Player numbers": "플레이어 번호",
+    "Player {1}": "플레이어 {1}",
+    "Assign": "지정",
+    "Wii Remote + Classic Controller": "Wii 리모컨 + 클래식 컨트롤러",
+    "Player numbers need registered controllers. Pair them with SYNC first.": "플레이어 번호를 지정하려면 등록된 컨트롤러가 필요합니다. 먼저 SYNC로 연결하세요.",
+    "Choose Assign, then press a controller button.": "지정을 선택한 다음 컨트롤러의 버튼을 누르세요.",
+    "Wii games use these numbers. The menu keeps its current numbers.": "Wii 게임에서는 이 번호를 사용합니다. 메뉴의 번호는 유지됩니다.",
+    "Pair this controller with SYNC first.": "먼저 이 컨트롤러를 SYNC로 연결하세요.",
+    "Press any button on the controller for Player {1}.": "플레이어 {1}로 지정할 컨트롤러의 버튼을 누르세요.",
     "Layout": "배치",
     "Choose": "선택",
     "Y: view  Z: settings  L/R: pages": "Y: 보기  Z: 설정  L/R: 페이지",
@@ -3763,6 +3819,15 @@ KO = {
 # French, a table of its own (msgid: text), from MidyGamy's translation
 # (pull request 22). A msgid missing here shows in English.
 FR = {
+    "Player numbers": "Numéros des joueurs",
+    "Player {1}": "Joueur {1}",
+    "Assign": "Attribuer",
+    "Wii Remote + Classic Controller": "Télécommande Wii + manette classique",
+    "Player numbers need registered controllers. Pair them with SYNC first.": "Les numéros de joueur nécessitent des manettes enregistrées. Synchronisez-les d’abord avec SYNC.",
+    "Choose Assign, then press a controller button.": "Choisissez Attribuer, puis appuyez sur un bouton de la manette.",
+    "Wii games use these numbers. The menu keeps its current numbers.": "Les jeux Wii utilisent ces numéros. Le menu conserve ses numéros actuels.",
+    "Pair this controller with SYNC first.": "Synchronisez d’abord cette manette avec SYNC.",
+    "Press any button on the controller for Player {1}.": "Appuyez sur un bouton de la manette du joueur {1}.",
     "Layout": "Disposition",
     "Choose": "Choisir",
     "Y: view  Z: settings  L/R: pages": "Y: vue  Z: options  L/R: pages",

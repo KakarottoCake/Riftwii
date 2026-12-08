@@ -44,7 +44,8 @@ unsigned ms_since_ios_reload();
 // the reload runs.
 const std::string& last_reload_detail();
 
-// Shuts the Wii Remote stack down once. It keeps Bluetooth IPC in flight
+// Shuts the current Wii Remote stack down once, checking for a later
+// WPAD_Init before reusing that result. It keeps Bluetooth IPC in flight
 // and saves pairings to NAND on shutdown, so it must stop while the
 // running IOS is still alive: before any IOS reload and before handoff.
 void release_wii_remotes();

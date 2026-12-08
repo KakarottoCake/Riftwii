@@ -101,6 +101,9 @@ const char* const kCredits[] = {
     "others): the toolchain and the Wii library, the physical GameCube card protocol reference, "
     "and network cleanup before a launch.",
     "",
+    "doldecomp/ogws, libogc and Dolphin: controller reconnection and saved player numbers, "
+    "read as documentation; no code copied.",
+    "",
     "Dolphin, wiibrew and the Riivolution patch format wiki: how the Wii and the patch format behave, "
     "read as documentation. Dolphin and libogc also for timed network waits used by the in-game read deadline, "
     "and Dolphin for how the Wii Remote extension's encryption key is used "

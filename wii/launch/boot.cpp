@@ -39,6 +39,7 @@
 #include "channelidentity.hpp"
 #include "di.hpp"
 #include "ios_reload.hpp"
+#include "playerassign.hpp"
 #include "menuios.hpp"
 #include "menumusic.hpp"
 #include "log.hpp"
@@ -5156,6 +5157,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // while IPC is still alive), the log, DI and the SD card. With the
     // running IOS kept, the card and the log stay (release_card_and_log).
     release_wii_remotes();
+    SavePlayerOrderAfterShutdown();
     std::string ignored;
     di::close_partition(ignored);
     di::close();
@@ -5303,6 +5305,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // each reload kills their handles; the card comes back after it, for
     // the log, until the jump.
     release_wii_remotes();
+    SavePlayerOrderAfterShutdown();
     ProgressStage("Starting the game's IOS", 62);
     bool card = true;
     bool identified = false;

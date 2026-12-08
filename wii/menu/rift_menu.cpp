@@ -118,6 +118,8 @@
 #include "padcalstore.hpp"
 #include "usbinput.hpp"
 #include "startupinput.hpp"
+#include "playerassign.hpp"
+#include "wpadqueue.hpp"
 #include "ratingbadge.hpp"
 #include "skin.hpp"
 #include "ciso_face_png.h"
@@ -4752,9 +4754,14 @@ public:
 // The Wii Remotes' batteries, as the Wii's own HOME Menu shows them: P1
 // to P4 in a capsule across the bottom band's edge, each with a battery
 // that fills in four bars (empty and dim for a Remote not connected).
-class HomeBatteries : public GuiElement {
+class HomeBatteries : public GuiButton {
 public:
-	HomeBatteries() {
+	HomeBatteries() : GuiButton(528, 44) {
+		SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+		SetPosition(56, kHomeBandBottom - 22);
+		trigger.SetSimpleTrigger(-1, WPAD_BUTTON_A | WPAD_CLASSIC_BUTTON_A, PAD_BUTTON_A, WIIDRC_BUTTON_A);
+		SetTrigger(&trigger);
+		if (soundOver) SetSoundOver(soundOver);
 		for (int i = 0; i < 4; ++i) {
 			const std::string name = "P" + std::to_string(i + 1);
 			label[i] = new GuiText(name.c_str(), 22, skin::kWhite);
@@ -4766,15 +4773,17 @@ public:
 		for (GuiText* l : label) delete l;
 	}
 	void Draw() override {
-		const int segW = 130, h = 36, left = 320 - 2 * segW, top = kHomeBandBottom - h / 2;
+		const int segW = 130, h = 36, left = GetLeft() + 4, top = GetTop() + 4;
 		skin::DrawNine(skin::capsule9, left - 4, top - 4, 4 * segW + 8, h + 8, riftwii::kCapsuleCorner);
+		if (GetState() == STATE::SELECTED)
+			Menu_DrawRectangle(left - 2, top - 2, 4 * segW + 4, h + 4, skin::kAccent, 0);
 		for (int i = 0; i < 4; ++i) {
 			u32 type = 0;
 			const bool on = WPAD_Probe(i, &type) == WPAD_ERR_NONE;
 			const int x = left + i * segW;
 			if (i > 0) Menu_DrawRectangle(x, top + 2, 2, h - 4, (GXColor){200, 200, 200, 255}, 1);
 			label[i]->SetColor(on ? skin::kWhite : (GXColor){120, 120, 120, 255});
-			label[i]->SetPosition(x + 22, top + 5);
+			label[i]->SetPosition(4 + i * segW + 22, 9);
 			label[i]->Draw();
 			// The battery: an outline and its nub, filled bar by bar. The
 			// status report's level follows the batteries' voltage: the
@@ -4805,6 +4814,7 @@ public:
 		}
 	}
 private:
+	GuiTrigger trigger;
 	GuiText* label[4];
 };
 
@@ -4815,8 +4825,8 @@ class HomeFocus : public GuiElement {
 public:
 	// `twoOnly`: buttons 0 and 1 are not on the screen (parental controls
 	// left the Homebrew Channel and Priiloader out); 2 and 3 are the one row.
-	HomeFocus(GuiButton* const (&b)[5], bool twoOnly = false) : twoOnly(twoOnly) {
-		for (int i = 0; i < 5; ++i) buttons[i] = b[i];
+	HomeFocus(GuiButton* const (&b)[6], bool twoOnly = false) : twoOnly(twoOnly) {
+		for (int i = 0; i < 6; ++i) buttons[i] = b[i];
 	}
 	void Draw() override {}
 	void Update(GuiTrigger* t) override {
@@ -4828,7 +4838,7 @@ public:
 		else if (t->Left()) dx = -1;
 		else if (t->Right()) dx = 1;
 		if (!padFocus)
-			for (int i = 0; i < 5; ++i)
+			for (int i = 0; i < 6; ++i)
 				if (buttons[i]->GetState() == STATE::SELECTED) focus = i;
 		// A resting Remote can still report a pointer while its D-pad is
 		// used. Directions take focus; moving the pointer takes it back.
@@ -4838,19 +4848,19 @@ public:
 		for (GuiButton* button : buttons) button->SetPointerEnabled(!padFocus);
 		if (!padFocus) return;
 		int to = focus;
-		if (dy < 0) to = focus == 4 ? 4 : focus >= 2 ? focus - 2 : 4;
-		else if (dy > 0) to = focus == 4 ? 1 : focus < 2 ? focus + 2 : focus;
+		if (dy < 0) to = focus == 5 ? 2 : focus == 4 ? 4 : focus >= 2 ? focus - 2 : 4;
+		else if (dy > 0) to = focus == 5 ? 5 : focus == 4 ? 1 : focus < 2 ? focus + 2 : 5;
 		// Close spans both columns: either horizontal direction enters
 		// the matching column instead of leaving the small Close pill lit.
-		else if (dx < 0) to = focus == 4 ? 0 : focus & ~1;
-		else if (dx > 0) to = focus == 4 ? 1 : focus | 1;
+		else if (dx < 0 && focus != 5) to = focus == 4 ? 0 : focus & ~1;
+		else if (dx > 0 && focus != 5) to = focus == 4 ? 1 : focus | 1;
 		// With one row, up from it is Close and anything else lands on it.
 		if (twoOnly && to < 2) to = dy < 0 ? 4 : to + 2;
 		if (to != focus && soundOver) soundOver->Play();
 		focus = to;
 		// Restore pad focus after a pointer leaves, without losing a press
 		// already delivered by another controller in this frame.
-		for (int i = 0; i < 5; ++i)
+		for (int i = 0; i < 6; ++i)
 			if (buttons[i]->GetState() != STATE::CLICKED)
 				buttons[i]->SetState(i == focus ? STATE::SELECTED : STATE::DEFAULT);
 	}
@@ -4872,7 +4882,7 @@ private:
 		}
 		return moved;
 	}
-	GuiButton* buttons[5];
+	GuiButton* buttons[6];
 	bool twoOnly = false;
 	int focus = 4;  // Close first: a HOME pressed by mistake costs nothing
 	bool padFocus = true;
@@ -4889,6 +4899,229 @@ static bool AskPinOverHomeMenu(GuiWindow& window, const std::string& why)
 	mainWindow->SetState(STATE::DISABLED);
 	window.SetState(STATE::DEFAULT);
 	return right;
+}
+
+// The Player numbers screen's four cards, inside the safe area.
+static const int kPlayerCardLeft = 33, kPlayerCardWidth = 136, kPlayerCardPitch = 146;
+
+// Input capture lives on the GUI thread so a short button press cannot
+// disappear between the screen's 20 ms updates. Assignment waits for the
+// opening press to be released, including presses on other controllers.
+class PlayerCards : public GuiElement {
+public:
+	PlayerCards(GuiButton* const (&controls)[5]) {
+		for (int i = 0; i < 5; ++i) buttons[i] = controls[i];
+		for (int player = 0; player < 4; ++player) {
+			const std::string name = tr("Player {1}", {std::to_string(player + 1)});
+			titles[player].reset(new GuiText(name.c_str(), 22, skin::kInk));
+			names[player].reset(new GuiText("", 19, skin::kInk));
+			for (GuiText* text : {titles[player].get(), names[player].get()}) {
+				text->SetParent(this);
+				text->SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+			}
+			titles[player]->SetPosition(kPlayerCardLeft + kPlayerCardPitch * player + 12, 124);
+			titles[player]->SetMaxWidth(kPlayerCardWidth - 22);
+			names[player]->SetPosition(kPlayerCardLeft + kPlayerCardPitch * player + 12, 179);
+			names[player]->SetWrap(true, kPlayerCardWidth - 22, 5);
+		}
+	}
+	void Refresh(const riftwii::PlayerOrder& order) {
+		for (unsigned player = 0; player < order.size(); ++player) {
+			std::string name = tr("None");
+			for (int channel = 0; channel < 4; ++channel) {
+				riftwii::PlayerAddress address{};
+				if (!riftwii::wii::WpadReadAddress(channel, address) || address != order[player]) continue;
+				const WPADData* data = WPAD_Data(channel);
+				if (!data) continue;
+				if (data->exp.type == WPAD_EXP_CLASSIC) {
+					name = data->exp.classic.type == CLASSIC_TYPE_WIIU ? tr("Wii U Pro Controller")
+						: tr("Wii Remote + Classic Controller");
+				} else {
+					name = data->exp.type == WPAD_EXP_NUNCHUK ? tr("Wii Remote + Nunchuk") : tr("Wii Remote");
+				}
+				break;
+			}
+			if (shown[player] != name) {
+				shown[player] = name;
+				names[player]->SetText(name.c_str());
+			}
+		}
+	}
+	void Draw() override {
+		static const GXColor colors[4] = {{74, 150, 230, 255}, {224, 91, 91, 255},
+			{86, 177, 113, 255}, {218, 176, 68, 255}};
+		for (int player = 0; player < 4; ++player) {
+			const int x = kPlayerCardLeft + kPlayerCardPitch * player;
+			skin::DrawNine(skin::card9, x, 110, kPlayerCardWidth, 218, riftwii::kCardCorner);
+			Menu_DrawRectangle(x + 14, 157, kPlayerCardWidth - 28, 4, colors[player], 1);
+			titles[player]->Draw();
+			names[player]->Draw();
+		}
+	}
+	void Update(GuiTrigger* input) override {
+		if (!input) return;
+		if (waiting >= 0) {
+			if (!armed) {
+				bool held = false;
+				for (int channel = 0; channel < 4; ++channel)
+					if (userInput[channel].wpad && userInput[channel].wpad->btns_h) held = true;
+				armed = !held;
+				return;
+			}
+			if (riftwii::player_address_empty(captured) && input->wpad && input->wpad->btns_d)
+				riftwii::wii::WpadReadAddress(input->chan, captured);
+			return;
+		}
+		// A pointer selects directly; the pad moves across the four Assign
+		// buttons, with Down to Close and Up back to the last player.
+		const bool left = input->Left();
+		const bool right = input->Right();
+		const bool up = input->Up();
+		const bool down = input->Down();
+		const bool direction = left || right || up || down;
+		if (direction) padFocus = true;
+		else if (PointerMoved(input)) padFocus = false;
+		else if (!AnyPointerLive()) padFocus = true;
+		for (GuiButton* button : buttons) button->SetPointerEnabled(!padFocus);
+		if (!padFocus) return;
+		if (down) focus = 4;
+		else if (up && focus == 4) focus = lastPlayer;
+		else if (left) focus = focus == 4 ? 0 : (focus + 3) % 4;
+		else if (right) focus = focus == 4 ? 0 : (focus + 1) % 4;
+		if (focus < 4) lastPlayer = focus;
+		for (int i = 0; i < 5; ++i)
+			if (buttons[i]->GetState() != STATE::CLICKED)
+				buttons[i]->SetState(i == focus ? STATE::SELECTED : STATE::DEFAULT);
+	}
+	void WaitForPlayer(int player) {
+		waiting = player;
+		armed = false;
+		captured = {};
+		for (GuiButton* button : buttons) button->SetState(STATE::DISABLED);
+	}
+	void StopWaiting() {
+		waiting = -1;
+		for (GuiButton* button : buttons) button->ResetState();
+	}
+	int waiting = -1;
+	riftwii::PlayerAddress captured{};
+private:
+	bool PointerMoved(GuiTrigger* input) {
+		if (input->chan < 0 || input->chan >= 4 || !input->wpad) return false;
+		const int channel = input->chan;
+		if (!input->wpad->ir.valid) {
+			pointerKnown[channel] = false;
+			return false;
+		}
+		const float x = input->wpad->ir.x, y = input->wpad->ir.y;
+		const bool moved = !pointerKnown[channel] || std::fabs(x - pointerX[channel]) > 3 ||
+			std::fabs(y - pointerY[channel]) > 3;
+		if (moved) {
+			pointerKnown[channel] = true;
+			pointerX[channel] = x;
+			pointerY[channel] = y;
+		}
+		return moved;
+	}
+	GuiButton* buttons[5];
+	std::unique_ptr<GuiText> titles[4], names[4];
+	std::string shown[4];
+	int focus = 4, lastPlayer = 0;
+	bool armed = false, padFocus = true;
+	bool pointerKnown[4] = {};
+	float pointerX[4] = {}, pointerY[4] = {};
+};
+
+static void ShowPlayerAssignment()
+{
+	using namespace riftwii;
+	const PlayerOrder initial = wii::CurrentPlayerOrder();
+	PlayerOrder order = initial;
+	PlayerDevices devices{}, checked{};
+	if (!wii::ReadPlayerDevices(devices) || reorder_players(devices, order, checked) == PlayerOrderResult::Invalid) {
+		ShowPopup(tr("Player numbers"), tr("Player numbers need registered controllers. Pair them with SYNC first."), tr("Close"));
+		return;
+	}
+	HomeDim dim;
+	GuiText title(tr("Player numbers"), 30, skin::kWhite);
+	Place(title, 0, 36, true);
+	GuiText help(tr("Choose Assign, then press a controller button."), 20, skin::kWhite);
+	Place(help, 0, 77, true);
+	help.SetMaxWidth(560);
+	GuiText note(tr("Wii games use these numbers. The menu keeps its current numbers."), 18, skin::kWhite);
+	Place(note, 0, 346, true);
+	note.SetWrap(true, 550, 2);
+	SkinButton close(skin::pill, skin::pillOver, 4, 198, 404, tr("Close"),
+		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME,
+		PAD_BUTTON_B | PAD_BUTTON_START, WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME);
+	std::unique_ptr<SkinButton> assign[4];
+	GuiButton* buttons[5] = {nullptr, nullptr, nullptr, nullptr, &close.button};
+	for (int player = 0; player < 4; ++player) {
+		assign[player].reset(new SkinButton(skin::pill, skin::pillOver, 4,
+			kPlayerCardLeft + kPlayerCardPitch * player + 14, 285, tr("Assign"), 0, 0, 0, nullptr, 0.42f));
+		assign[player]->text.SetFontSize(16);
+		assign[player]->text.SetMaxWidth(96);
+		buttons[player] = &assign[player]->button;
+	}
+	PlayerCards cards(buttons);
+	cards.Refresh(order);
+	GuiWindow window(screenwidth, screenheight);
+	window.Append(&dim);
+	window.Append(&title);
+	window.Append(&help);
+	window.Append(&note);
+	window.Append(&cards);
+	for (GuiButton* button : buttons) window.Append(button);
+	mainWindow->Append(&window);
+	window.SetState(STATE::DEFAULT);
+	u64 waitingSince = 0;
+	ResumeGui();
+	for (;;) {
+		usleep(20000);
+		RestartIfOutOfMemory();
+		HaltGui();
+		cards.Refresh(order);
+		if (cards.waiting >= 0) {
+			if (!player_address_empty(cards.captured)) {
+				PlayerOrder proposed = order;
+				assign_player(proposed, cards.waiting, cards.captured);
+				// Re-read: a controller may have been paired while this screen
+				// was open. Guests never become permanent through assignment.
+				if (wii::ReadPlayerDevices(devices) && reorder_players(devices, proposed, checked) != PlayerOrderResult::Invalid) {
+					order = proposed;
+					help.SetText(tr("Choose Assign, then press a controller button."));
+				} else {
+					help.SetText(tr("Pair this controller with SYNC first."));
+				}
+				cards.StopWaiting();
+			} else if (ticks_to_secs(gettime() - waitingSince) >= 15) {
+				cards.StopWaiting();
+				help.SetText(tr("Choose Assign, then press a controller button."));
+			}
+		} else if (close.Clicked()) {
+			break;
+		} else {
+			for (int player = 0; player < 4; ++player) {
+				if (!assign[player]->Clicked()) continue;
+				cards.WaitForPlayer(player);
+				waitingSince = gettime();
+				help.SetText(tr("Press any button on the controller for Player {1}.", {std::to_string(player + 1)}).c_str());
+				break;
+			}
+		}
+		ResumeGui();
+	}
+	if (order != initial) {
+		wii::ChoosePlayerOrder(order);
+		for (int channel = 0; channel < 4; ++channel) {
+			PlayerAddress address{};
+			if (wii::WpadReadAddress(channel, address) && !player_order_contains(order, address)) {
+				WPAD_Disconnect(channel);
+				logf("The controller on menu player %d was disconnected because it was left without a game player number.\n", channel + 1);
+			}
+		}
+	}
+	mainWindow->Remove(&window);
 }
 
 // The HOME Menu, like the Wii's own: leave to the Homebrew Channel, the
@@ -4920,6 +5153,8 @@ static int ShowHomeMenu()
 		Place(titleTxt, 34 - wide, 18);
 	}
 	HomeBatteries batteries;
+	GuiText playersHint(tr("Player numbers"), 18, skin::kWhite);
+	Place(playersHint, 0, 424, true);
 	// The four in the middle, between the bands.
 	const int row1 = (kHomeBandTop + kHomeBandBottom) / 2 - 85, row2 = row1 + 98;
 	// The one row, halfway between the two.
@@ -4961,9 +5196,9 @@ static int ShowHomeMenu()
 	closeBtn.text.SetColor(ios ? skin::kWhite : skin::kInkSoft);
 	// HomeFocus's order: the top row, the bottom row, Close. With one row,
 	// Wii Menu and Power off are the bottom row and the top one isn't shown.
-	GuiButton* const allFour[5] = {&hbcBtn.button, &menuBtn.button, &priiBtn.button, &offBtn.button, &closeBtn.button};
-	GuiButton* const oneRow[5] = {&hbcBtn.button, &priiBtn.button, &menuBtn.button, &offBtn.button, &closeBtn.button};
-	GuiButton* const (&buttons)[5] = twoOnly ? oneRow : allFour;
+	GuiButton* const allFour[6] = {&hbcBtn.button, &menuBtn.button, &priiBtn.button, &offBtn.button, &closeBtn.button, &batteries};
+	GuiButton* const oneRow[6] = {&hbcBtn.button, &priiBtn.button, &menuBtn.button, &offBtn.button, &closeBtn.button, &batteries};
+	GuiButton* const (&buttons)[6] = twoOnly ? oneRow : allFour;
 	HomeFocus focus(buttons, twoOnly);
 
 	GuiWindow w(screenwidth, screenheight);
@@ -4975,6 +5210,7 @@ static int ShowHomeMenu()
 	top.Append(&closeBtn.button);
 	bottom.Append(&lowBand);
 	bottom.Append(&batteries);
+	bottom.Append(&playersHint);
 	w.Append(&focus);
 	for (int i = twoOnly ? 2 : 0; i < 4; ++i) middle.Append(buttons[i]);
 	w.Append(&top);
@@ -5002,7 +5238,13 @@ static int ShowHomeMenu()
 			restart = HomeRestartsConsole();
 			if (restart) priiBtn.text.SetText(tr("Restart"));
 		}
-		if (hbcBtn.Clicked() && !twoOnly) choice = 1;
+		if (batteries.GetState() == STATE::CLICKED) {
+			batteries.ResetState();
+			w.SetState(STATE::DISABLED);
+			ShowPlayerAssignment();
+			mainWindow->SetState(STATE::DISABLED);
+			w.SetState(STATE::DEFAULT);
+		} else if (hbcBtn.Clicked() && !twoOnly) choice = 1;
 		else if (menuBtn.Clicked()) choice = 2;
 		else if (priiBtn.Clicked() && !twoOnly) choice = restart ? 6 : 3;
 		else if (offBtn.Clicked()) choice = 4;
