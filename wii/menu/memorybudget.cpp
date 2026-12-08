@@ -156,7 +156,9 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
         // code is in MEM1 (boot.cpp; it stays only for an image whose BCA
         // read it answers, which the menu can't tell, so it isn't counted
         // then either; JackW6809 on #651). With the code in MEM2 it's back.
-        if (!standin || pad_place != PadPlace::Mem1)
+        // The game page's Crash logs Off leaves it out the same way.
+        const bool crash_logs = state.model.game.crash_logs != "off";
+        if (crash_logs && (!standin || pad_place != PadPlace::Mem1))
             b.add(tr("crash recorder"), blob_bytes<rt_fault_header>(riftwii_fault_bin), align(sizeof(rt_fault_state)));
         if (settings.screenshots != "off")
             b.add(tr("screenshots"), blob_bytes<rt_shot_header>(riftwii_shot_bin), align(sizeof(rt_shot_state)));

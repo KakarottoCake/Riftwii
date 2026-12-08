@@ -5385,6 +5385,9 @@ msgstr "Desligue a vibração só neste jogo."
 msgid "Turn Wii Remote sound off for this game only."
 msgstr "Desligue o som do Wii Remote só neste jogo."
 
+msgid "Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working."
+msgstr "Salva um registro quando o jogo trava, para relatar o problema. Desligue se a tela de erro do próprio jogo parar de funcionar."
+
 msgid "Lets an imported game use the country names it expects."
 msgstr "Deixa o jogo importado usar os nomes de país que ele espera."
 

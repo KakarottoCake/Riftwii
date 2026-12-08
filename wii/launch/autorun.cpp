@@ -57,6 +57,19 @@ std::string basename_of(const std::string& disc_path) {
     return slash == std::string::npos ? disc_path : disc_path.substr(slash + 1);
 }
 
+// The raw boot commands skip the frontend's extras preparation. Still
+// respect the game's crash-log switch, including when a previous command
+// selected another game. Keep the other diagnostic extras as they were.
+void PrepareCrashLogs(const std::string& game_id) {
+    LaunchModel model;
+    std::string choices;
+    const std::string path = std::string(kChoicesDir) + "/" + game_id + ".txt";
+    if (ReadReplacedFile(path, choices)) model.restore(choices);
+    LaunchExtras extras = CurrentLaunchExtras();
+    extras.crash_logs = model.game.crash_logs != "off";
+    SetLaunchExtras(std::move(extras));
+}
+
 // Reads an SD file as the replacement for an FST entry of the same size.
 bool LoadReplacement(const OpenedPartition& partition, const std::string& disc_path, const std::string& sd_path,
                      MemReplacement& out, std::string& error) {
@@ -375,6 +388,7 @@ void RunAutorun() {
                     return read_channel_boot(title, "", files, error);
                 });
                 if (ok && cmd == "channelboot") {
+                    PrepareCrashLogs(files.game_id);
                     ok = mem::GuardLaunchMemory(error, [&] {
                         return stage_moved_channel(title, {}, error) && boot_channel(std::move(files), error);
                     });
@@ -676,6 +690,7 @@ void RunAutorun() {
             } else if (!s.ensure_probe(error)) {
                 ok = false;
             } else {
+                PrepareCrashLogs(s.probe.header.game_id);
                 logf("boot: handing over to the game\n");
                 ok = boot_game(s.probe, std::move(options), error);  // returns only on failure, with the card remounted
                 if (reload_terminal_failure()) halt_after_terminal_reload();
