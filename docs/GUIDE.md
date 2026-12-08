@@ -8,6 +8,22 @@ you want to know more.
 
 For third-party emulators, see [Emulators](#emulators) below.
 
+### Choose controller numbers
+
+Press HOME in RiftWii and select the P1–P4 battery button, **Player
+numbers**. Choose **Assign** under a player, release the opening button,
+then press a button on that player's Wii Remote or Wii U Pro Controller.
+A controller moved from another player leaves that player empty. Assign
+the displaced controller too if you want to keep using it; otherwise it
+disconnects when you close the screen. Waiting ends after 15 seconds if
+no button is pressed. Closing without changes keeps everything as it was.
+
+The chosen numbers take effect when a Wii game starts; RiftWii's menu
+keeps its current controller numbers. Controllers must already be paired
+with the console using SYNC. GameCube ports, USB controllers and the Wii U
+GamePad keep their existing behavior. Dolphin does not save this order.
+GameCube games currently keep their own Bluetooth connection order.
+
 ### Step 1: Check you have these
 
 - [ ] A **Wii**, or a **Wii U**, with the **Homebrew Channel** on it.

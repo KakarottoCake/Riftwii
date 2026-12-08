@@ -3,6 +3,33 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Player numbers"
+msgstr "プレイヤー番号"
+
+msgid "Player {1}"
+msgstr "プレイヤー{1}"
+
+msgid "Assign"
+msgstr "割り当て"
+
+msgid "Wii Remote + Classic Controller"
+msgstr "Wiiリモコン + クラシックコントローラー"
+
+msgid "Player numbers need registered controllers. Pair them with SYNC first."
+msgstr "プレイヤー番号には登録済みのコントローラーが必要です。先にSYNCで登録してください。"
+
+msgid "Choose Assign, then press a controller button."
+msgstr "割り当てを選んで、コントローラーのボタンを押してください。"
+
+msgid "Wii games use these numbers. The menu keeps its current numbers."
+msgstr "Wiiのゲームではこの番号を使います。メニューの番号は変わりません。"
+
+msgid "Pair this controller with SYNC first."
+msgstr "先にこのコントローラーをSYNCで登録してください。"
+
+msgid "Press any button on the controller for Player {1}."
+msgstr "プレイヤー{1}にするコントローラーのボタンを押してください。"
+
 msgid "Y: view  Z: settings  L/R: pages"
 msgstr "Y: 表示  Z: 設定  L/R: ページ"
 

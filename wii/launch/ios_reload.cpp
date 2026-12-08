@@ -186,10 +186,15 @@ unsigned ms_since_ios_reload() {
 
 const std::string& last_reload_detail() { return g_reload_detail; }
 
-bool wii_remotes_released() { return g_wii_remotes_released; }
+bool wii_remotes_released() {
+    // A launch question or a menu IOS reload can initialize WPAD again.
+    // Its old shutdown flag alone must not let a live saver overwrite a
+    // chosen player order or leave Bluetooth running across the next IOS.
+    return g_wii_remotes_released && WPAD_GetStatus() == WPAD_STATE_DISABLED;
+}
 
 void release_wii_remotes() {
-    if (g_wii_remotes_released) return;
+    if (wii_remotes_released()) return;
     WPAD_Shutdown();
     g_wii_remotes_released = true;
 }

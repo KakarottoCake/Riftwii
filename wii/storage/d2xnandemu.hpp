@@ -87,6 +87,9 @@ bool usb_held_by_d2x_fat();
 // the USB drive: ES then reads tickets and titles from the emulated NAND.
 // Off once d2x accepted mode 0, even if its FAT module kept the card.
 bool d2x_nand_emulation_on();
+// Whether that emulation is of the whole NAND (a channel on an emulated
+// NAND): then the Wii's settings file is the emulated NAND's own too.
+bool d2x_whole_nand_emulated();
 // An IOS reload ends d2x and its emulation (reload_ios).
 void forget_d2x_nand_emulation();
 

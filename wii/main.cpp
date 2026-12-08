@@ -51,6 +51,7 @@
 #include "guiscript.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
+#include "playerassign.hpp"
 #include "padhook.hpp"
 #include "loadersettings.hpp"
 #include "d2xsd.hpp"
@@ -141,6 +142,8 @@ void StagingFailed(const std::string& error) {
 // Channel, which RiftWii's loader hands to the system).
 void HandToSystem(u64 title) {
     riftwii::wii::LaunchMusicEnd("the system starts the game");
+    riftwii::wii::release_wii_remotes();
+    riftwii::wii::SavePlayerOrderAfterShutdown();
     riftwii::wii::LogClose();
     fatUnmount("sd:");
     fatUnmount("usb:");
