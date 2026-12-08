@@ -17,7 +17,7 @@ Open a game's page, choose **Options**, and find **Controllers act as** under Ot
 - **Pointing Wii Remote**
 - **GameCube controller**: the other way round, each Classic Controller plays as a GameCube controller (see [Classic Controllers as GameCube controllers](#classic-controllers-as-gamecube-controllers)).
 
-With the first four, each GameCube controller plays as that Wii controller: port 1 as Wii Remote 1, port 2 as Wii Remote 2, and so on. A choice you make always wins over what a pack asks for. The setting is kept for each game.
+With the first four, each GameCube controller plays as that Wii controller: port 1 as Wii Remote 1, port 2 as Wii Remote 2, and so on. The game doesn't see it as a GameCube controller as well, so a game that takes both kinds (Mario Kart Wii, Super Smash Bros. Brawl) counts each person once. A choice you make always wins over what a pack asks for. The setting is kept for each game.
 
 Which one to pick: the one the game itself is played with. The back of the box, or the game's **About** tile, lists the controllers it takes. If a game takes a Classic Controller, that's usually the best fit, because nothing has to be faked. One limit: a GameCube controller has no button for the Classic Controller's ZL or −, so for a game that needs either, pick another controller the game takes, or use a pack that gives them a button.
 
