@@ -3584,11 +3584,11 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
  * context of the blob without the HOME Menu has no word left (256 bytes). */
 uint32_t pad_on_si_probe(struct rt_pad_context* c, uint32_t chan, uint32_t type) {
 #if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
-    /* A port the game's PADRead is shown empty (pad_gcwii_hide_ports) isn't
-     * answered as a controller either. */
+    /* A port the game's PADRead is shown empty (pad_gcwii_hide_ports) is
+     * answered as empty too, a Wii's own GameCube port included. */
     if (c->gcwii)
-        return rt_si_probe(chan, type,
-                           c->overlay_mask & ~rtslot_pad_hidden(&((const struct rtgcwii*)(uintptr_t)c->gcwii)->slot));
+        return rt_si_probe_hidden(chan, type, c->overlay_mask,
+                                  rtslot_pad_hidden(&((const struct rtgcwii*)(uintptr_t)c->gcwii)->slot));
 #endif
     return rt_si_probe(chan, type, c->overlay_mask);
 }
