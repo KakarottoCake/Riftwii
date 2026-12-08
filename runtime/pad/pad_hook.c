@@ -3180,6 +3180,32 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
 }
 #endif
 
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
+/* Once the stand-in has the ports (rtgcwii_pads) and the HOME check has
+ * seen them: each port whose GameCube controller plays as a Wii controller
+ * is shown to the game's PADRead as empty, so a game that reads both kinds
+ * (Mario Kart Wii: one GameCube controller as a Wii Remote + Nunchuk was
+ * two players) gets one player per person, the rule a Classic Controller's
+ * own Wii Remote already follows (pad_classic_hidden). Every port the
+ * stand-in has, a real Wii Remote on its number or not: in these choices a
+ * GameCube controller is never a GameCube controller to the game. Not with
+ * "connected only" (rtslot.inputless), where a pack reads the ports itself.
+ * The motor bit goes too; SIProbe keeps its answer (overlay_mask), since
+ * the stand-in's rumble goes through that port (pad_motor_set). */
+static uint32_t pad_gcwii_hide_ports(const struct rtgcwii* w, uint8_t* status, uint32_t motor) {
+    uint32_t i, k;
+    if (w->slot.inputless) return motor;
+    for (i = 0; i < GCAD_PORTS && i < RTGCWII_CHANNELS; ++i) {
+        uint8_t* const s = status + i * PAD_STATUS_BYTES;
+        if (!((w->slot.present >> i) & 1u)) continue;
+        for (k = 0; k < PAD_STATUS_BYTES; ++k) s[k] = 0;
+        s[10] = 0xFF; /* PAD_ERR_NO_CONTROLLER */
+        motor &= ~(0x80000000u >> i);
+    }
+    return motor;
+}
+#endif
+
 uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) {
     const uint32_t msr = interrupts_off();
 #ifndef RT_PAD_NO_HOME
@@ -3400,6 +3426,10 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
     }
 #else
     pad_leave_check(c, status, t);
+#endif
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
+    /* The game gets no GameCube controller the stand-in plays as a Wii one. */
+    if (c->gcwii) motor = pad_gcwii_hide_ports((const struct rtgcwii*)(uintptr_t)c->gcwii, status, motor);
 #endif
 #ifndef RT_PAD_NO_HOME
     if (c->kpad_connect != 0) {
