@@ -147,12 +147,21 @@ The settings file is not added to problem reports.
   The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
   the key derivation) and `src/net/netshare_ntlm.c` (the session key),
   used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.
-  **Playing** a game from such a server is not supported yet: the runtime
-  in the game would have to sign its reads too, so Play is refused with
-  a log line that names signing. Until then Windows 11 Pro users can turn
-  the requirement off on their PC from an administrator PowerShell
-  (`Set-SmbServerConfiguration -RequireSecuritySignature $false`), which
-  lowers that PC's security.
+  **Playing** a game from such a server works too: the menu hands the
+  signing key over with the connection, the loader builds the CMAC's
+  table, round keys and subkeys once in the data area (MEM2, 1,312 bytes,
+  only for a signing share), and the runtime in the game
+  (`runtime/rtnet.c`, `runtime/rtaes.c`) signs each READ and checks each
+  reply as its bytes arrive: the header with its signature field zeroed,
+  then the bytes before the data, the data and the tail, the last block
+  held back until the end. A wrong signature or an unsigned final reply
+  breaks the game's connection, which the runtime treats as any broken
+  connection. Interim STATUS_PENDING replies are skipped unchecked, as in
+  the menu. A read-ahead is never dropped part-way through its reply (it
+  completes, or the connection breaks), and every request, a re-sent one
+  too, is signed afresh, so no byte goes around the CMAC. A server that
+  doesn't require signing gets the same READs as before. The signing
+  code adds about 1 KB to the RVZ runtime in MEM1.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS
@@ -374,7 +383,8 @@ spaces). The line is logged without its address.
 
 A local test server: Samba and the kernel NFS server in WSL (Ubuntu), one
 read-only folder shared by both, a Samba user (`server signing =
-mandatory` checks the signing; `disabled` lets the game play from it), and an export with `ro,insecure,all_squash`. Dolphin reaches
+mandatory` checks the signing, the menu's and the game's; `disabled`
+checks the unsigned exchange), and an export with `ro,insecure,all_squash`. Dolphin reaches
 WSL at its own address (`ip -4 addr show eth0` inside WSL), not
 `localhost`, where Windows' own SMB server answers on port 445. Newer
 Super Mario Bros. Wii reached its title demo this way in Dolphin's d2x
