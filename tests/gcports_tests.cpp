@@ -367,6 +367,25 @@ void test_wii_pad_blob_probe() {
     }
 }
 
+// In the Wii controller choices a port whose GameCube controller plays as a
+// Wii controller is shown empty to the game's PADRead, and SIProbe answers
+// it as empty too (rt_si_probe_hidden), even when a Wii's own GameCube port
+// has a controller in it. The other ports answer as rt_si_probe has them.
+void test_wii_pad_blob_probe_hidden() {
+    const std::uint32_t no_response = 0x08u;
+    EXPECT_EQ(RT_SI_NO_RESPONSE, no_response);
+    EXPECT_EQ(rt_si_probe_hidden(0, no_response, kPort1, kPort1), no_response);              // the adapter's
+    EXPECT_EQ(rt_si_probe_hidden(0, RT_SI_GC_CONTROLLER, 0, kPort1), no_response);           // the Wii's own port
+    EXPECT_EQ(rt_si_probe_hidden(1, RT_SI_GC_CONTROLLER, 0, kPort1), RT_SI_GC_CONTROLLER);   // not hidden: its own
+    EXPECT_EQ(rt_si_probe_hidden(3, no_response, kAllPorts, kPort1), RT_SI_GC_CONTROLLER);
+    EXPECT_EQ(rt_si_probe_hidden(static_cast<std::uint32_t>(-1), no_response, kAllPorts, 0xFFFFFFFFu), no_response);
+    for (std::uint32_t chan = 0; chan < 6; ++chan) {
+        for (std::uint32_t played = 0; played < 16; ++played) {
+            EXPECT_EQ(rt_si_probe_hidden(chan, no_response, played, 0), rt_si_probe(chan, no_response, played));
+        }
+    }
+}
+
 // The way back's combo (gc_ports_leave_held): all four of Start, L, R
 // and Z on a port read without an error, on any port; never with HOME
 // only (Settings > Leaving a game).
@@ -409,6 +428,7 @@ int main() {
     test_idle_probe_ports();
     test_probe_answers();
     test_wii_pad_blob_probe();
+    test_wii_pad_blob_probe_hidden();
     test_disabled_native_ports();
     test_native_lifecycle();
     test_remote_only();

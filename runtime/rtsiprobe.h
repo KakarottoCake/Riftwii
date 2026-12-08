@@ -30,4 +30,17 @@ static inline uint32_t rt_si_probe(uint32_t chan, uint32_t probed, uint32_t play
     return RT_SI_GC_CONTROLLER;
 }
 
+/* SIProbe's answer for an empty port (the SDK's SI_ERROR_NO_RESPONSE). */
+#define RT_SI_NO_RESPONSE 0x08u
+
+/* rt_si_probe for the Wii games' pad blob in the Wii controller choices:
+ * a port in `hidden` (its GameCube controller plays as a Wii controller,
+ * and the game's PADRead is shown that port empty) answers as an empty
+ * port, even where a Wii's own GameCube port has the controller in it, so
+ * SIProbe and PADRead agree. */
+static inline uint32_t rt_si_probe_hidden(uint32_t chan, uint32_t probed, uint32_t played, uint32_t hidden) {
+    if (chan < 4u && (hidden & (1u << chan)) != 0) return RT_SI_NO_RESPONSE;
+    return rt_si_probe(chan, probed, played);
+}
+
 #endif
