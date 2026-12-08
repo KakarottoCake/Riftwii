@@ -197,6 +197,9 @@ void rthome_menu_frame(struct rthome* h, uint32_t now) {
 void rthome_selected(struct rthome* h, int32_t button) { h->selected = (uint32_t)button; }
 
 uint32_t rthome_stand_in(struct rthome* h, uint32_t now) {
+    /* The menu's last frame, once the linger has passed it: called at each
+     * PADRead and probe, so well before the time base wraps round. */
+    if (h->menu_seen != 0 && elapsed(now, h->menu_seen) >= h->linger) h->menu_over = h->menu_seen;
     if (h->phase == RTHOME_PRESSING && elapsed(now, h->since) >= h->announce + h->press) {
         h->phase = h->menu_seen != 0 ? RTHOME_OPEN : RTHOME_WAITING;
         h->since = now | 1u;
@@ -225,7 +228,7 @@ int rthome_reads_pads(const struct rthome* h, uint32_t now, uint32_t window) {
     if (h->phase == RTHOME_PRESSING || h->phase == RTHOME_WAITING || h->phase == RTHOME_OPEN ||
         h->phase == RTHOME_ASIDE)
         return 1;
-    return h->menu_seen != 0 && elapsed(now, h->menu_seen) < window;
+    return h->menu_seen != 0 && h->menu_seen != h->menu_over && elapsed(now, h->menu_seen) < window;
 }
 
 /* A stick's reading as a fraction of RTHOME_AXIS_FULL, past the dead zone. */
