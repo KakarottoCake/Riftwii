@@ -1479,10 +1479,13 @@ bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uin
     game.title = cached->title;
     game.revision = cached->revision;
     game.disc_number = cached->disc_number;
-    // As the GameCube scan lists an image it opened: its launch reads the
-    // image's own header and boot data again.
+    // Listed as the GameCube scan lists an image it opened. Its header was
+    // not read at this scan: picking it reads it again (check_image_game),
+    // since a file swapped for another of the same size and time would
+    // otherwise pick the old game's choices and memory card.
     game.checked = true;
     game.gamecube = true;
+    game.cached_gamecube = true;
     return true;
 }
 
@@ -1809,7 +1812,45 @@ bool slot_title_is_launchable(int slot, std::string& why) {
 // this decides whether a missing-cIOS warning is shown while games are
 // listed, and it is the same test that gates the reload itself, so the
 // warning and the launch never disagree.
+namespace {
+
+// A GameCube ISO listed from the image cache, picked: its header read now,
+// before its ID chooses the game's choices, memory card and fixes. A header
+// that no longer matches the entry corrects the listing and drops the entry,
+// so the next start opens the file again.
+bool refresh_cached_gamecube(ImageGame& game, std::string& error) {
+    ImageGame header = game;
+    if (!ReadGcImageHeader(game.path, header)) {
+        logf("%s: %s was listed from %s but is no longer a readable GameCube image\n", device_name(game.device),
+             game.path.c_str(), kImageCachePath);
+        forget_image(game.path, true);
+        write_image_cache();
+        error = "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again";
+        return false;
+    }
+    const bool same = header.id == game.id && header.title == game.title && header.revision == game.revision &&
+                      header.disc_number == game.disc_number;
+    if (!same) {
+        logf("%s: %s was listed from %s as %s, its header now says %s \"%s\"\n", device_name(game.device),
+             game.path.c_str(), kImageCachePath, game.id.c_str(), header.id.c_str(), header.title.c_str());
+        const bool id_changed = header.id != game.id;
+        game.id = header.id;
+        game.title = header.title;
+        game.revision = header.revision;
+        game.disc_number = header.disc_number;
+        if (id_changed) game.display = display_title(titles(), game.id, game.path, game.title);
+        forget_image(game.path, true);
+        write_image_cache();
+    }
+    game.cached_gamecube = false;
+    return true;
+}
+
+}  // namespace
+
 bool check_image_game(ImageGame& game, std::string& error) {
+    // Before the lock: reading a USB image takes it itself.
+    if (game.cached_gamecube && !refresh_cached_gamecube(game, error)) return false;
     UsbLocked locked;
     if (game.checked) return !rvz_refused(game, error);
     if (game.wbfs_slot >= 0) {

@@ -787,6 +787,7 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
             ImageGame cached;
             if (!GcImageIsRvz(path) && cached_gamecube_image(path, entry.size, entry.modified, cached)) {
                 if (try_push_back(found, std::move(cached))) ++counts.from_cache;
+                else skipped.note(path, "there is not enough memory to list the game");
                 continue;
             }
             ++counts.opened;
@@ -926,6 +927,20 @@ void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, Ciso
 }
 
 }  // namespace
+
+bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
+    GcHead head;
+    if (!read_gc_head(path, head)) return false;
+    std::string id(reinterpret_cast<const char*>(head.bytes), 6);
+    // As the scan: an ID with a slash would name files outside their folder.
+    if (id.find_first_of("/\\") != std::string::npos) return false;
+    game.id = id;
+    game.disc_number = head.bytes[6];
+    game.revision = head.bytes[7];
+    game.title.assign(reinterpret_cast<const char*>(head.bytes + 0x20),
+                      strnlen(reinterpret_cast<const char*>(head.bytes + 0x20), 0x40));
+    return true;
+}
 
 void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso) {
     forget_sd_layout();
@@ -1153,6 +1168,22 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
             error = "This RVZ cannot be played. " +
                     (head.verdict.reasons.empty() ? std::string() : head.verdict.reasons.front());
             return false;
+        }
+    }
+    // A plain image's ID from its own header, as an RVZ's is checked above:
+    // the list may have named it from the image cache, and the ID picks the
+    // game's choices, memory card and fixes. Picking the game already
+    // checked it (check_image_game); this covers a launch that did not.
+    if (!GcImageIsRvz(image.path) && image.patch_source.empty()) {
+        ImageGame header;
+        if (!ReadGcImageHeader(image.path, header)) {
+            error = "cannot read " + image.path;
+            return false;
+        }
+        if (header.id != image.id) {
+            logf("GameCube: %s was listed as %s, its header says %s; starting it as %s\n", image.path.c_str(),
+                 image.id.c_str(), header.id.c_str(), header.id.c_str());
+            image.id = header.id;
         }
     }
     // The game's own options, from the file the menu keeps them in (the
