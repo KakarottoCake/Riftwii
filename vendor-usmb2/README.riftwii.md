@@ -19,7 +19,11 @@ redirected to a bounded transport. It supplies an initializer for an
 already connected transport, corrects the tree ID's byte order on Wii,
 and obtains directory pages for a separate bounded UTF-16 decoder.
 `src/net/netshare_ntlm.c` checks the challenge and output sizes before
-calling the unchanged authentication code. `src/net/compat/endian.h`
+calling the unchanged authentication code, then adds what SMB signing
+needs to the message it built: the session key (with key exchange when
+the server asks), the negotiated flags in their own field. Requests and
+replies are signed and checked outside upstream, in
+`src/net/netshare_client.cpp`'s exchange (`src/net/smbsign.cpp`). `src/net/compat/endian.h`
 provides newlib/Windows byte-order macros.
 
 The sole vendor change adds `#ifndef USMB2_SIZE` around its default in

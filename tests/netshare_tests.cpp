@@ -4,6 +4,7 @@
 #include "riftwii/netshare_client.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/sha1.hpp"
+#include "riftwii/smbsign.hpp"
 
 #include <algorithm>
 #include <array>
@@ -473,6 +474,63 @@ public:
     bool released = false;
     std::uint64_t last_smb_message = 0;
     std::uint32_t last_xid = 0;
+    // SMB signing (#715): the server works the session key out of the
+    // AUTHENTICATE message as a real one does ([MS-NLMP] 3.2.5.1.2).
+    bool require_signing = false;
+    bool key_exchange = false;
+    bool guest = false;
+    bool corrupt_signature = false;  // replies after the login
+    bool unsigned_replies = false;   // replies after the login
+    bool has_random = true;
+    bool lenient_guest = false;  // Samba: a guest may go on unsigned
+    std::string password = "p";
+    bool have_key = false;
+    SmbKey signing_key{};
+    std::uint32_t auth_flags = 0;
+    unsigned signed_requests = 0;
+    unsigned unsigned_requests = 0;  // after the login, while it has a key
+
+    bool random_bytes(std::uint8_t* out, std::size_t length) override {
+        if (!has_random) return false;
+        for (std::size_t i = 0; i < length; ++i) out[i] = static_cast<std::uint8_t>(0x40 + i);
+        return true;
+    }
+
+    // The server's half of the key: NTOWFv2 from its own copy of the
+    // password, NTProofStr from the NT response, and the exported key
+    // decrypted from EncryptedRandomSessionKey when it was exchanged.
+    void learn_key(const std::uint8_t* request, std::size_t length) {
+        const auto* blob = request + 4 + 0x58;
+        EXPECT(length >= 4 + 0x58 + 72 && std::memcmp(blob, "NTLMSSP\0", 8) == 0 && blob[8] == 3);
+        const auto field = [&](std::size_t at, std::uint32_t& offset) {
+            offset = get_little(blob + at + 4);
+            return static_cast<std::uint32_t>(blob[at] | (blob[at + 1] << 8));
+        };
+        std::uint32_t nt_at, domain_at, user_at, key_at;
+        const auto nt_length = field(20, nt_at);
+        const auto domain_length = field(28, domain_at);
+        const auto user_length = field(36, user_at);
+        const auto key_length = field(52, key_at);
+        auth_flags = get_little(blob + 60);
+        EXPECT(nt_length >= 16);
+        std::string user;
+        for (std::uint32_t i = 0; i < user_length; i += 2) user += static_cast<char>(blob[user_at + i]);
+        std::uint8_t ntowfv2[16];
+        std::uint8_t session_key[16];
+        rift_ntlm_ntowfv2(user.c_str(), password.c_str(), blob + domain_at, static_cast<int>(domain_length), ntowfv2);
+        rift_ntlm_session_base_key(ntowfv2, blob + nt_at, session_key);
+        if (auth_flags & 0x40000000) {
+            EXPECT(key_length == 16);
+            std::uint8_t exported[16];
+            std::memcpy(exported, blob + key_at, 16);
+            rift_ntlm_rc4(session_key, 16, exported, 16);
+            std::memcpy(session_key, exported, 16);
+        } else {
+            EXPECT(key_length == 0);
+        }
+        signing_key = smb30_signing_key(session_key);
+        have_key = !guest;
+    }
 
     bool connect(const std::string&, std::uint16_t port, int, std::string& error) override {
         if (connection_failure != ConnectFailure::None) {
@@ -522,6 +580,16 @@ public:
 
     void smb(const std::uint8_t* request, std::size_t length) {
         const auto command = request[16];
+        const bool request_signed = (request[20] & 8) != 0;
+        if (have_key && command != 0 && command != 1) {
+            if (request_signed) {
+                EXPECT(smb2_signature_valid(request + 4, length - 4, signing_key));
+                ++signed_requests;
+            } else {
+                ++unsigned_requests;
+            }
+        }
+        const bool final_setup = command == 1 && (!challenge || saw_auth);
         last_smb_message = get_little(request + 28) | (std::uint64_t{get_little(request + 32)} << 32);
         std::size_t body_size = 8;
         if (command == 0) body_size = 64;
@@ -552,6 +620,7 @@ public:
                 little(reply, body + 24, 48);
                 little(reply, body + 48, bad_challenge ? 65000 : (long_challenge ? 600 : 4), 2);
                 little(reply, body + 52, 48);
+                little(reply, body + 8 + 20, key_exchange ? 0x60088215 : 0x20088215);  // NegotiateFlags
                 if (long_challenge) {
                     little(reply, body + 8 + 48, 2, 2);
                     little(reply, body + 8 + 50, 592, 2);
@@ -562,6 +631,7 @@ public:
         // NEGOTIATE: MaxTransactSize (28) bigger than MaxReadSize (32), so
         // reading the wrong word shows.
         if (command == 0) {
+            reply[body + 2] = require_signing ? 3 : 1;  // SecurityMode
             little(reply, body + 28, 0x800000);
             little(reply, body + 32, smb_max_read);
         }
@@ -594,6 +664,17 @@ public:
             }
         }
         if (command == refused_command) little(reply, 12, refused_status);
+        // Windows refuses an unsigned TREE_CONNECT when it requires signing.
+        if (command == 3 && require_signing && !request_signed && !lenient_guest) little(reply, 12, 0xc0000022);
+        if (final_setup) {
+            if (challenge) learn_key(request, length);
+            if (guest) reply[body + 2] = 1;  // SessionFlags: IS_GUEST
+        }
+        const bool after_login = command != 0 && command != 1;
+        if (have_key && (require_signing || request_signed) && !(after_login && unsigned_replies)) {
+            smb2_sign(reply.data() + 4, reply.size() - 4, signing_key);
+            if (after_login && corrupt_signature) reply[4 + kSmb2SignatureAt] ^= 1;
+        }
         if (broken) reply[4] = 0;
         if (oversized) big32(reply, 0, 0xffffffff);
     }
@@ -717,6 +798,100 @@ void hand_offs() {
 // An SMB server whose MaxReadSize is under 64 KiB refuses a bigger READ:
 // the runtime is told the server's size, in whole sectors, and a server
 // that cannot take one sector is refused at the connect.
+// SMB signing (#715): a server that requires it gets signed requests and
+// has its replies checked; one that doesn't sees no change.
+void smb_signing() {
+    const Address address = parsed("smb://u:p@host/Games");
+    for (const bool exchange : {true, false}) {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = exchange;
+        Client client(server);
+        std::string error;
+        EXPECT(client.connect(address, error));
+        EXPECT(((server.auth_flags & 0x40000000) != 0) == exchange);
+        EXPECT((server.auth_flags & 0x10) != 0);  // NTLMSSP_NEGOTIATE_SIGN
+        std::vector<Entry> entries;
+        EXPECT(client.list("", entries, error) && entries.size() == 1);
+        char data[4] = {};
+        EXPECT(client.read("game.iso", 0, data, 4, error) && std::memcmp(data, "data", 4) == 0);
+        EXPECT(server.signed_requests >= 6 && server.unsigned_requests == 0);
+        // The game can't sign its reads yet: Play is refused, clearly.
+        server.socket = 7;
+        StreamHandle handle;
+        EXPECT(!client.hand_off("game.iso", handle, error));
+        EXPECT(error.find("signing") != std::string::npos);
+        EXPECT(!handle.signing && handle.socket == -1 && server.socket == 7);
+    }
+
+    // Not required: nothing is signed, and the game may play.
+    {
+        Server server;
+        server.challenge = true;
+        server.key_exchange = true;
+        Client client(server);
+        std::string error;
+        EXPECT(client.connect(address, error));
+        Entry entry;
+        EXPECT(client.stat("game.iso", entry, error));
+        EXPECT(server.signed_requests == 0 && server.unsigned_requests > 0);
+        server.socket = 7;
+        StreamHandle handle;
+        EXPECT(client.hand_off("game.iso", handle, error));
+        EXPECT(!handle.signing && handle.socket == 7);
+    }
+
+    // Each refusal names its reason.
+    struct Case {
+        bool challenge, guest, corrupt, unsigned_replies, random;
+        const char* explanation;
+        ConnectFailure kind;
+    };
+    const Case cases[] = {
+        {false, false, false, false, true, "requires signing, which a guest", ConnectFailure::UnsupportedSecurity},
+        {true, true, false, false, true, "requires signing, which a guest", ConnectFailure::UnsupportedSecurity},
+        {true, false, true, false, true, "signature check", ConnectFailure::Protocol},
+        {true, false, false, true, true, "without a signature", ConnectFailure::Protocol},
+        {true, false, false, false, false, "random numbers", ConnectFailure::Protocol},
+    };
+    for (const Case& test : cases) {
+        Server server;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.challenge = test.challenge;
+        server.guest = test.guest;
+        server.corrupt_signature = test.corrupt;
+        server.unsigned_replies = test.unsigned_replies;
+        server.has_random = test.random;
+        Client client(server);
+        std::string error;
+        EXPECT(!client.connect(address, error));
+        EXPECT(error.find(test.explanation) != std::string::npos);
+        EXPECT(client.connect_failure() == test.kind);
+    }
+
+    // Samba lets a guest on unsigned even when it requires signing.
+    Server samba;
+    samba.require_signing = true;
+    samba.lenient_guest = true;
+    samba.challenge = true;
+    samba.guest = true;
+    Client samba_client(samba);
+    std::string samba_error;
+    EXPECT(samba_client.connect(address, samba_error));
+
+    // A guest login to a server that doesn't require signing works as before.
+    Server open_server;
+    open_server.challenge = true;
+    open_server.guest = true;
+    Client guest_client(open_server);
+    std::string error;
+    EXPECT(guest_client.connect(address, error));
+    Entry entry;
+    EXPECT(guest_client.stat("game.iso", entry, error));
+}
+
 void smb_max_read() {
     Server server;
     server.smb_max_read = 0x5100;  // 20 KiB and 256 bytes
@@ -900,6 +1075,7 @@ void clients() {
         EXPECT(clients[4]->connect(address, error));
     }
     hand_offs();
+    smb_signing();
     smb_max_read();
     Server server;
     Client client(server);

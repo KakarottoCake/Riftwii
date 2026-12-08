@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "netshares.hpp"
 
+#include "entropy.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
 #include "textfile.hpp"
@@ -73,6 +74,11 @@ public:
     void close() override { socket_.close(); }
     std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
+    // The TLS pool (entropy.hpp): the Wii has no random source of its own.
+    bool random_bytes(std::uint8_t* out, std::size_t length) override {
+        EntropyTake(out, length);
+        return true;
+    }
 
 private:
     SocketTransport socket_;

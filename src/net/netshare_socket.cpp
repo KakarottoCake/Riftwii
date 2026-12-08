@@ -8,6 +8,7 @@
 #include <chrono>
 #include <climits>
 #include <new>
+#include <random>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -42,6 +43,14 @@ bool would_wait() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == E
 class HostTransport final : public Transport {
 public:
     ~HostTransport() override { close(); }
+
+    // The host's own random source (std::random_device is the operating
+    // system's: /dev/urandom, or Windows' CryptGenRandom with MinGW).
+    bool random_bytes(std::uint8_t* out, std::size_t length) override {
+        std::random_device source;
+        for (std::size_t i = 0; i < length; ++i) out[i] = static_cast<std::uint8_t>(source());
+        return true;
+    }
 
     std::uint64_t now_ms() const override {
         const auto elapsed = std::chrono::steady_clock::now().time_since_epoch();

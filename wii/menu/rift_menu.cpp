@@ -6658,7 +6658,7 @@ static void TestShareConnection(const riftwii::netshare::Address& address)
 				message = tr("The server accepted the login, but this user may not read the share. Check the share's permissions.");
 				break;
 			case ShareTestFailure::Other:
-				message = tr("The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.");
+				message = tr("The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.");
 				break;
 			case ShareTestFailure::Folder:
 				message = tr("The folder could not be read. Check its path and read access. See session.log for details.");

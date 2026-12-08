@@ -6000,8 +6000,8 @@ msgstr "shares.txt dépasse 64 KiB. Réduisez le fichier sur un ordinateur."
 msgid "Could not save shares.txt. Check that the SD card has room and can be written."
 msgstr "Impossible d’enregistrer shares.txt. Vérifiez que la carte SD a de la place et permet l’écriture."
 
-msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption."
-msgstr "Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans signature ni chiffrement obligatoires."
+msgid "The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password."
+msgstr "Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans chiffrement obligatoire. Un serveur qui exige la signature demande aussi un nom d’utilisateur et un mot de passe."
 
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "Le serveur a accepté la connexion, mais cet utilisateur ne peut pas lire le partage. Vérifiez les permissions du partage."

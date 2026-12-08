@@ -4,6 +4,7 @@
 
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/smbsign.hpp"
 #include "netshare_vendor.h"
 
 #include <algorithm>
@@ -84,6 +85,33 @@ bool utf16_name(const std::uint8_t* bytes, std::size_t length, std::string& name
     return true;
 }
 
+// SMB2 numbers ([MS-SMB2] 2.2.1, 2.2.3 to 2.2.6) the signing code reads.
+constexpr std::size_t kSmbBody = 4 + 64;           // transport header, SMB2 header
+constexpr std::uint16_t kSigningEnabled = 0x0001;  // SecurityMode
+constexpr std::uint16_t kSigningRequired = 0x0002;
+constexpr std::uint16_t kSessionGuest = 0x0001;    // SESSION_SETUP reply's SessionFlags
+constexpr std::uint16_t kSessionNull = 0x0002;
+constexpr std::uint32_t kStatusPending = 0x103;
+
+// Why a connection stopped over SMB signing (#715), for a clear message.
+enum class SigningFailure { None, GuestLogin, BadSignature, Unsigned, NoRandom };
+
+const char* signing_message(SigningFailure failure) {
+    switch (failure) {
+    case SigningFailure::GuestLogin:
+        return "the SMB server requires signing, which a guest or anonymous login cannot do: "
+               "enter a user name and password for the share";
+    case SigningFailure::BadSignature:
+        return "an SMB reply failed its signature check (SMB signing), so the connection was closed";
+    case SigningFailure::Unsigned:
+        return "the SMB server requires signing but sent a reply without a signature";
+    case SigningFailure::NoRandom:
+        return "there were no random numbers for the SMB login's key exchange";
+    default:
+        return "";
+    }
+}
+
 // A bounded frame is checked before upstream sees any bytes. Its socket
 // reader assumes complete headers, contiguous command/data fields, and a
 // small NTLM challenge. Keep those assumptions at this one boundary.
@@ -103,6 +131,38 @@ struct Exchange {
     std::uint32_t requested = 0;
     std::uint32_t last_status = 0;
     std::uint16_t last_command = 0;
+    // SMB signing ([MS-SMB2] 3.2.4.1.1 and 3.2.5.1.3). A request is
+    // collected whole here before it is sent, as it must be signed whole.
+    std::vector<std::uint8_t> outgoing;
+    bool server_requires_signing = false;  // its NEGOTIATE reply's SecurityMode
+    bool have_session_key = false;         // the NTLM login made one
+    SmbKey session_key{};
+    bool have_signing_key = false;         // the login succeeded, not as a guest
+    SmbKey signing_key{};
+    // Sign every request and accept only signed replies. Only when the
+    // server requires it: a server that doesn't gets the same unsigned
+    // exchange as before signing was added, and the Wii spends no time on
+    // CMACs (a READ's reply is up to 32 KiB here, 64 KiB in the game).
+    bool signing = false;
+    // A guest or anonymous login to a server that requires signing: there
+    // is no key to sign with. Samba lets such a session on unsigned, so it
+    // goes on; a refusal later in the connection is put down to signing.
+    bool guest_without_signing = false;
+    SigningFailure signing_failure = SigningFailure::None;
+
+    void reset_signing() {
+        std::vector<std::uint8_t>().swap(outgoing);
+        server_requires_signing = false;
+        have_session_key = false;
+        have_signing_key = false;
+        signing = false;
+        guest_without_signing = false;
+        signing_failure = SigningFailure::None;
+        volatile std::uint8_t* keys[] = {session_key.data(), signing_key.data()};
+        for (auto* key : keys) {
+            for (std::size_t i = 0; i < 16; ++i) key[i] = 0;
+        }
+    }
 
     void begin() {
         started = transport.now_ms();
@@ -119,8 +179,56 @@ struct Exchange {
         transport.close();
     }
 
+    // Upstream writes a request in one or more pieces. SMB's are gathered
+    // until the transport header's length is complete, then sent whole.
     bool send(const void* data, unsigned length) {
         if (failed) return false;
+        if (protocol != Protocol::Smb2) return transmit(data, length);
+        const auto* bytes = static_cast<const std::uint8_t*>(data);
+        const std::size_t had = outgoing.size();
+        if (!try_resize(outgoing, had + length)) {
+            close();
+            return false;
+        }
+        std::memcpy(outgoing.data() + had, bytes, length);
+        if (outgoing.size() < 4) return true;
+        const std::size_t whole = 4 + (be32(outgoing.data()) & 0xffffff);
+        if (whole > 4 + 64 + USMB2_SIZE || outgoing.size() > whole) {
+            close();
+            return false;
+        }
+        if (outgoing.size() < whole) return true;
+        if (outgoing.size() >= kSmbBody && std::memcmp(outgoing.data() + 4, "\xfeSMB", 4) == 0) {
+            prepare_smb_request();
+        }
+        const bool sent = transmit(outgoing.data(), static_cast<unsigned>(outgoing.size()));
+        outgoing.clear();
+        return sent;
+    }
+
+    // Offers signing in NEGOTIATE and SESSION_SETUP (SecurityMode
+    // SIGNING_ENABLED; upstream sends 0), asks NTLM for the flags that
+    // give a session key, and signs the request once the session must be.
+    void prepare_smb_request() {
+        auto* frame_bytes = outgoing.data();
+        const auto size = outgoing.size();
+        const auto request_command = little16(frame_bytes + 16);
+        if (request_command == 0 && size >= kSmbBody + 6) {
+            frame_bytes[kSmbBody + 4] = static_cast<std::uint8_t>(kSigningEnabled);
+        } else if (request_command == 1 && size >= kSmbBody + 24) {
+            frame_bytes[kSmbBody + 3] = static_cast<std::uint8_t>(kSigningEnabled);
+            // NTLMSSP NEGOTIATE ([MS-NLMP] 2.2.1.1) at the buffer offset
+            // upstream uses (0x58 from the SMB2 header): its flags at 12.
+            auto* blob = frame_bytes + 4 + 0x58;
+            if (size >= 4 + 0x58 + 16 && std::memcmp(blob, "NTLMSSP\0", 8) == 0 && little32(blob + 8) == 1) {
+                const std::uint32_t flags = little32(blob + 12) | RIFT_NTLM_CLIENT_FLAGS;
+                for (int i = 0; i < 4; ++i) blob[12 + i] = static_cast<std::uint8_t>(flags >> (8 * i));
+            }
+        }
+        if (signing) smb2_sign(frame_bytes + 4, size - 4, signing_key);
+    }
+
+    bool transmit(const void* data, unsigned length) {
         if (remaining() == 0) {
             transport_failed = true;
             return false;
@@ -284,6 +392,45 @@ struct Exchange {
         if (!smb_frame()) return false;
         last_status = little32(frame.data() + 12);
         last_command = little16(frame.data() + 16);
+        return smb_signature();
+    }
+
+    // Checks a reply's signature and follows the session's signing state
+    // through NEGOTIATE and the end of SESSION_SETUP ([MS-SMB2] 3.2.5.2,
+    // 3.2.5.3.1 and 3.2.5.1.3). False stops the exchange.
+    bool smb_signature() {
+        const auto* bytes = frame.data();
+        const auto* message_bytes = bytes + 4;
+        const auto message_length = frame.size() - 4;
+        const bool is_signed = (little32(bytes + 20) & kSmb2FlagSigned) != 0;
+        if (last_command == 0 && last_status == 0) {
+            server_requires_signing = (little16(bytes + kSmbBody + 2) & kSigningRequired) != 0;
+            return true;
+        }
+        if (last_command == 1 && last_status == 0) {
+            // The final SESSION_SETUP reply: the session exists now.
+            const auto session_flags = little16(bytes + kSmbBody + 2);
+            if ((session_flags & (kSessionGuest | kSessionNull)) != 0 || !have_session_key) {
+                // No key to sign with ([MS-SMB2] 3.2.5.3.1).
+                guest_without_signing = server_requires_signing;
+                return true;
+            }
+            signing_key = smb30_signing_key(session_key.data());
+            have_signing_key = true;
+            signing = server_requires_signing;
+        }
+        if (last_status == kStatusPending) return true;  // Interim replies are never signed.
+        if (is_signed && have_signing_key) {
+            if (!smb2_signature_valid(message_bytes, message_length, signing_key)) {
+                signing_failure = SigningFailure::BadSignature;
+                return false;
+            }
+            return true;
+        }
+        if (signing && !is_signed) {
+            signing_failure = SigningFailure::Unsigned;
+            return false;
+        }
         return true;
     }
 
@@ -344,6 +491,11 @@ struct Client::State {
     // NEGOTIATE reply, capped at what this client and the runtime ask for.
     // NFS has no such limit to learn (a server may answer short instead).
     std::uint32_t max_read = kStreamReadBytes;
+
+    // A failure that came from SMB signing says so instead of `error`.
+    void explain_signing(std::string& error) const {
+        if (exchange.signing_failure != SigningFailure::None) error = signing_message(exchange.signing_failure);
+    }
 
     bool path(const std::string& relative, std::string& full, std::string& error) const {
         if (descriptor < 0 || exchange.failed) {
@@ -412,6 +564,7 @@ bool Client::connect(const Address& address, std::string& error) {
     state.exchange.position = 0;
     state.exchange.last_status = 0;
     state.exchange.last_command = 0;
+    state.exchange.reset_signing();
     for (std::size_t i = 0; i < exchanges.size(); ++i) {
         Exchange* empty = nullptr;
         if (exchanges[i].compare_exchange_strong(empty, &state.exchange, std::memory_order_acq_rel)) {
@@ -443,7 +596,16 @@ bool Client::connect(const Address& address, std::string& error) {
                                      &server_max_read);
         if (!state.smb || rift_smb_tree(state.smb, unc.c_str()) != 0) {
             const auto status = state.exchange.last_status;
-            if (state.exchange.failed || state.exchange.transport_failed) {
+            auto signing_failure = state.exchange.signing_failure;
+            if (signing_failure == SigningFailure::None && state.exchange.guest_without_signing &&
+                !state.exchange.transport_failed) {
+                signing_failure = SigningFailure::GuestLogin;
+            }
+            if (signing_failure != SigningFailure::None) {
+                connect_failure_ = signing_failure == SigningFailure::GuestLogin
+                    ? ConnectFailure::UnsupportedSecurity : ConnectFailure::Protocol;
+                error = signing_message(signing_failure);
+            } else if (state.exchange.failed || state.exchange.transport_failed) {
                 connect_failure_ = state.exchange.transport_failed
                     ? ConnectFailure::Connection : ConnectFailure::Protocol;
                 error = "the SMB connection stopped answering or returned an invalid reply";
@@ -506,6 +668,7 @@ void Client::disconnect() {
     std::free(state.nfs);
     state.nfs = nullptr;
     state.address = {};
+    state.exchange.reset_signing();
     std::vector<std::uint8_t>().swap(state.exchange.frame);
     state.exchange.position = 0;
 }
@@ -521,6 +684,7 @@ bool Client::list(const std::string& folder, std::vector<Entry>& out, std::strin
         auto* handle = usmb2_opendir(state.smb, path.c_str());
         if (!handle) {
             error = "the SMB folder could not be opened";
+            state.explain_signing(error);
             return false;
         }
         std::uint8_t bytes[kDirectoryBytes];
@@ -602,6 +766,7 @@ bool Client::list(const std::string& folder, std::vector<Entry>& out, std::strin
     }
     if (!ok || !validate_listing(out, error)) {
         if (error.empty()) error = "the server returned a broken or oversized folder listing";
+        state.explain_signing(error);
         out.clear();
         return false;
     }
@@ -620,6 +785,7 @@ bool Client::stat(const std::string& relative, Entry& out, std::string& error) {
         std::uint8_t attributes[56];
         if (usmb2_stat(state.smb, path.c_str(), attributes) != 0 || state.exchange.failed) {
             error = "the SMB file information could not be read";
+            state.explain_signing(error);
             return false;
         }
         const auto flags = little32(attributes + 48);
@@ -687,6 +853,7 @@ bool Client::read(const std::string& relative, std::uint64_t offset, void* buffe
     std::free(handle);
     if (!ok) {
         error = "the share read failed, ended early or timed out";
+        state.explain_signing(error);
         return false;
     }
     error.clear();
@@ -709,6 +876,7 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
     if (!handle || state.exchange.failed) {
         std::free(handle);
         error = "the share file could not be opened";
+        state.explain_signing(error);
         return false;
     }
     out.protocol = state.address.protocol;
@@ -724,6 +892,8 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
         out.session_id = (std::uint64_t{le32(session + 4)} << 32) | le32(session);
         out.tree_id = state.smb->tree_id;  // made native by rift_smb_tree
         std::memcpy(out.file_id.data(), handle, out.file_id.size());
+        out.signing = state.exchange.signing;
+        if (out.signing) out.signing_key = state.exchange.signing_key;
     } else {
         // unfs4 counts up before each call, so the next XID is one more;
         // its handle is an XDR opaque, a big-endian length and the bytes.
@@ -737,6 +907,17 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
         out.uid = state.nfs->uid;
         out.gid = state.nfs->gid;
         out.file_handle.assign(handle + 4, handle + 4 + length);
+    }
+    if (out.signing) {
+        // The in-game runtime does not sign its READs yet (#715's second
+        // part), and the server would refuse them in the middle of the
+        // game. Refuse here, at Play, instead.
+        state.exchange.begin();
+        usmb2_close(state.smb, handle);
+        std::free(handle);
+        out = StreamHandle{};
+        error = "this SMB server requires signing, which playing a game from a share does not support yet";
+        return false;
     }
     out.socket = state.exchange.transport.release_socket();
     if (out.socket < 0) {
@@ -771,6 +952,21 @@ extern "C" int rift_share_write(int fd, const void* buffer, unsigned length) {
     // SMB observes send failures through the synthetic error reply. Letting
     // upstream replace fd with -1 here would bypass that protected reader.
     return static_cast<int>(length);
+}
+
+extern "C" int rift_share_random(int fd, std::uint8_t* out, unsigned length) {
+    auto* exchange = riftwii::netshare::exchange_of(fd);
+    if (!exchange) return -1;
+    if (exchange->transport.random_bytes(out, length)) return 0;
+    exchange->signing_failure = riftwii::netshare::SigningFailure::NoRandom;
+    return -1;
+}
+
+extern "C" void rift_share_session_key(int fd, const std::uint8_t key[16]) {
+    auto* exchange = riftwii::netshare::exchange_of(fd);
+    if (!exchange) return;
+    std::memcpy(exchange->session_key.data(), key, 16);
+    exchange->have_session_key = true;
 }
 
 extern "C" int rift_share_close(int fd) {
