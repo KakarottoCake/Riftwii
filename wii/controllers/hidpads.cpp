@@ -24,19 +24,22 @@ namespace {
 
 rthid_catalog g_catalog{};
 std::atomic<unsigned> g_published_count{0};
-// A controller file's bounded text buffer, borrowed from the heap for one
-// file at a time: never on the GUI thread's 24 KiB stack, and not kept in
-// .bss either (the test build's .bss reached the pinned buffers at
-// 0x80FFC000 with the pad code's MEM2 move on top of main).
+// A controller file's bounded text buffer: never on the GUI thread's 24 KiB
+// stack, and not in .bss either (the test build's .bss reached the pinned
+// buffers at 0x80FFC000 with the pad code's MEM2 move on top of main). It
+// is taken from the heap the first time a file is read and kept, as the
+// .bss buffer was, so a later read can't fail for want of memory. Scans
+// run serially on the menu/loader side, one file at a time.
 constexpr std::size_t kTextBytes = kHidConfigMaxBytes + 1;
 
-std::unique_ptr<char[]> BorrowText() {
-    std::unique_ptr<char[]> text;
-    if (can_allocate(kTextBytes)) text.reset(new (std::nothrow) char[kTextBytes]);
+char* TextBuffer() {
+    static char* text = nullptr;
+    if (text == nullptr && can_allocate(kTextBytes)) text = new (std::nothrow) char[kTextBytes];
     return text;
 }
-// Set by LoadConfig when a file was there but there was no memory to read
-// it: that attempt isn't remembered, so the next scan tries again.
+// Set by LoadConfig when a file was there but there was no memory for the
+// buffer (only possible before its first read succeeded): that attempt
+// isn't remembered, so the next scan tries again.
 bool g_text_short = false;
 // One attempt per plugged-in device, including missing/bad configurations.
 rthid_device g_checked[RTHID_DEVICE_MAX]{};
@@ -96,7 +99,7 @@ bool LoadConfig(std::uint32_t id, rthid_mapping& mapping) {
             file = std::fopen(paths[i], "rb");
             if (!file) continue;
         }
-        const std::unique_ptr<char[]> text = BorrowText();
+        char* const text = TextBuffer();
         if (!text) {
             std::fclose(file);
             g_text_short = true;
@@ -105,11 +108,11 @@ bool LoadConfig(std::uint32_t id, rthid_mapping& mapping) {
                  paths[i]);
             return false;
         }
-        const std::size_t size = std::fread(text.get(), 1, kTextBytes, file);
+        const std::size_t size = std::fread(text, 1, kTextBytes, file);
         const bool read_error = std::ferror(file) != 0;
         std::fclose(file);
         std::string error;
-        if (read_error || !parse_hid_config(std::string_view(text.get(), size), mapping, error)) {
+        if (read_error || !parse_hid_config(std::string_view(text, size), mapping, error)) {
             logf("USB controller %04x:%04x: cannot use %s: %s\n", vid, pid, paths[i],
                  read_error ? "The file could not be read." : error.c_str());
             // A higher-priority file that exists but is broken must not
@@ -195,19 +198,19 @@ void PreloadSingleDeviceFile() {
     rthid_mapping mapping{};
     bool parsed = false;
     {
-        // Given back before LoadConfig, which borrows its own buffer.
-        const std::unique_ptr<char[]> text = BorrowText();
+        // Parsed before LoadConfig, which reads into the same buffer.
+        char* const text = TextBuffer();
         if (!text) {
             std::fclose(file);
             logf("USB controllers: sd:/controller.ini was not read: there is not enough memory to read it.\n");
             g_text_short = true;
             return;
         }
-        const std::size_t bytes = std::fread(text.get(), 1, kTextBytes, file);
+        const std::size_t bytes = std::fread(text, 1, kTextBytes, file);
         const bool read_error = std::ferror(file) != 0;
         std::fclose(file);
         std::string error;
-        parsed = !read_error && parse_hid_config(std::string_view(text.get(), bytes), mapping, error);
+        parsed = !read_error && parse_hid_config(std::string_view(text, bytes), mapping, error);
     }
     if (!parsed) return;
     const std::uint32_t id = (static_cast<std::uint32_t>(mapping.vid) << 16) | mapping.pid;
