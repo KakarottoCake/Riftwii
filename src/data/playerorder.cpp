@@ -26,6 +26,20 @@ void assign_player(PlayerOrder& order, unsigned player, const PlayerAddress& add
     order[player] = address;
 }
 
+void drop_unpaired_players(const PlayerDevices& devices, PlayerOrder& order) {
+    const unsigned count = devices.registered_count < devices.registered.size()
+                               ? devices.registered_count
+                               : static_cast<unsigned>(devices.registered.size());
+    for (auto& assigned : order) {
+        if (player_address_empty(assigned)) continue;
+        bool paired = false;
+        for (unsigned i = 0; i < count; ++i) {
+            if (devices.registered[i].address == assigned) paired = true;
+        }
+        if (!paired) assigned = {};
+    }
+}
+
 PlayerOrderResult reorder_players(const PlayerDevices& input, const PlayerOrder& order,
                                  PlayerDevices& output) {
     output = input;

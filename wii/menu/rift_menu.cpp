@@ -4968,8 +4968,13 @@ public:
 				armed = !held;
 				return;
 			}
-			if (riftwii::player_address_empty(captured) && input->wpad && input->wpad->btns_d)
-				riftwii::wii::WpadReadAddress(input->chan, captured);
+			// Only a button on the controller itself names it: a USB mouse
+			// or pen click is added to player 1's presses and would pick
+			// whichever Wii Remote holds that number.
+			if (riftwii::player_address_empty(captured) && input->wpad) {
+				const u32 own = input->wpad->btns_d & ~riftwii::wii::UsbInputAddedPresses(input->chan);
+				if (own) riftwii::wii::WpadReadAddress(input->chan, captured);
+			}
 			return;
 		}
 		// A pointer selects directly; the pad moves across the four Assign

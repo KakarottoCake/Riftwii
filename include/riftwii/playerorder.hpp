@@ -32,6 +32,9 @@ enum class PlayerOrderResult { Invalid, Unchanged, Changed };
 bool player_address_empty(const PlayerAddress& address);
 bool player_order_contains(const PlayerOrder& order, const PlayerAddress& address);
 void assign_player(PlayerOrder& order, unsigned player, const PlayerAddress& address);
+// Empties every player whose controller is not in the Wii's paired list
+// (unpaired since it was chosen, or connected for this session only).
+void drop_unpaired_players(const PlayerDevices& devices, PlayerOrder& order);
 
 // Invalid input leaves output identical to input. Only active[] can change.
 // Names travel with their existing entry, including bytes after its terminator.

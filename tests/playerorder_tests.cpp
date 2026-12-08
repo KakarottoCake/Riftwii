@@ -127,6 +127,27 @@ void TestInvalid() {
     ExpectRefused(input, order);
 }
 
+void TestDropUnpaired() {
+    const auto devices = Devices();
+    PlayerOrder order{};
+    order[0] = Address(2);
+    order[1] = Address(9);  // not paired
+    order[3] = Address(5);
+    drop_unpaired_players(devices, order);
+    EXPECT_TRUE(order[0] == Address(2));
+    EXPECT_TRUE(player_address_empty(order[1]));
+    EXPECT_TRUE(player_address_empty(order[2]));
+    EXPECT_TRUE(order[3] == Address(5));
+    // A paired list that claims too many entries is read only as far as it goes.
+    auto damaged = devices;
+    damaged.registered_count = 200;
+    order[1] = Address(1);
+    drop_unpaired_players(damaged, order);
+    EXPECT_TRUE(order[1] == Address(1));
+    PlayerDevices output{};
+    EXPECT_TRUE(reorder_players(devices, order, output) != PlayerOrderResult::Invalid);
+}
+
 }  // namespace
 
 int main() {
@@ -134,6 +155,7 @@ int main() {
     TestAssignments();
     TestEmptyAndPreviouslyInactive();
     TestInvalid();
+    TestDropUnpaired();
     if (g_failures == 0) std::cout << "Player order tests passed.\n";
     return g_failures == 0 ? 0 : 1;
 }
