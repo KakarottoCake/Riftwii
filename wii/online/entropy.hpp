@@ -26,6 +26,8 @@ bool EntropyReady();
 void EntropyAdd(const void* data, std::size_t size);
 // `size` bytes from the pool for a seeding; the pool moves on (what was
 // given cannot be worked out from it later) and the seed file is renewed.
+// Starts the pool first (EntropyStart) when nothing has: a test build's
+// autorun and a headless start skip the menu's start.
 void EntropyTake(void* out, std::size_t size);
 
 }  // namespace riftwii::wii

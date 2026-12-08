@@ -225,6 +225,13 @@ void EntropyAdd(const void* data, std::size_t size) {
 }
 
 void EntropyTake(void* out, std::size_t size) {
+    // The menu starts the pool with its session log (main.cpp), but a test
+    // build's autorun and a headless start run without it, and an SMB
+    // login's key exchange or a TLS handshake there still needs seeding
+    // (#715: a share requiring signing failed its login in autorun). So the
+    // first take starts it. On the menu's path it has started long before,
+    // on the main thread, so this never runs on two threads at once.
+    if (!EntropyReady()) EntropyStart();
     Locked file_lock(g_file_lock);
     unsigned char next[kPoolBytes];
     TakeLocked(static_cast<unsigned char*>(out), size, next);
