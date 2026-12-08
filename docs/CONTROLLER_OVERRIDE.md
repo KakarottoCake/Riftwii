@@ -77,7 +77,7 @@ Which one to pick: the one the game itself is played with. The back of the box, 
 | C-stick | Twist it (roll) |
 | R | Shake it |
 
-In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing; a Classic Controller's HOME still opens the game's HOME Menu (below).
+In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing; a Classic Controller's HOME still opens the game's HOME Menu (below). While the game's HOME Menu is open, every player's hand in it moves with the control stick (a Classic Controller's left stick), whoever opened it.
 
 The combo opens the HOME Menu without the adapter too, in a Wii game that reads the Wii's own GameCube ports itself (Mario Kart Wii, Super Smash Bros. Brawl), when a GameCube controller is plugged into one of those ports as the game starts. Plugging it in later, after the game has started, doesn't add the combo; a Wii U has no GameCube ports.
 
