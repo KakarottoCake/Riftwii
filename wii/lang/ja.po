@@ -3285,23 +3285,23 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "Play games from a network share"
-msgstr "ネットワーク共有のゲームを遊べる"
+msgid "Set up network shares in Settings"
+msgstr "設定でネットワーク共有を設定できる"
 
-msgid "Mod packs can add DLC"
-msgstr "MODパックでDLCを追加できる"
+msgid "Network games stream much faster"
+msgstr "ネットワークのゲームがずっと速く読み込める"
 
-msgid "RiftWii online server for Mario Kart Wii"
-msgstr "Mario Kart Wii用のRiftWiiオンラインサーバー"
+msgid "Classic Controllers can play as GameCube controllers"
+msgstr "クラシックコントローラをGameCubeコントローラとして使える"
 
-msgid "Open the HOME Menu from the Wii's GameCube ports"
-msgstr "WiiのGameCubeポートからHOMEメニューを開ける"
+msgid "GameCube controllers rumble as Wii Remotes"
+msgstr "Wiiリモコン役のGameCubeコントローラが振動する"
 
-msgid "The menu finds the network again by itself"
-msgstr "メニューが自動でネットワークに再接続"
+msgid "Turn crash logs off for one game"
+msgstr "ゲームごとにクラッシュログをオフにできる"
 
-msgid "CTGP-R starts more reliably"
-msgstr "CTGP-Rの起動が安定"
+msgid "Rock Band DLC from WAD files"
+msgstr "WADファイルからRock BandのDLCを使える"
 
 msgid "RVZ note before a game starts"
 msgstr "ゲーム開始前のRVZの注意"

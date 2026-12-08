@@ -5570,12 +5570,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"Play games from a network share",
-	"Mod packs can add DLC",
-	"RiftWii online server for Mario Kart Wii",
-	"Open the HOME Menu from the Wii's GameCube ports",
-	"The menu finds the network again by itself",
-	"CTGP-R starts more reliably",
+	"Set up network shares in Settings",
+	"Network games stream much faster",
+	"Classic Controllers can play as GameCube controllers",
+	"GameCube controllers rumble as Wii Remotes",
+	"Turn crash logs off for one game",
+	"Rock Band DLC from WAD files",
 };
 
 static std::string WhatsNewText()

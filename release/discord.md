@@ -9,15 +9,25 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 -->
 {{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
 
-* **Games from a network share**: list `smb://` or `nfs://` shares in `sd:/riftwii/shares.txt` and their Wii ISO, WBFS and RVZ games show on Home, marked NET, and play over the network.
-* **DLC in mod packs**: Riivolution packs with `<dlc>` (Rock Band songs) start, reading the songs from the SD card.
-* **RiftWii online server**: Online server > RiftWii takes Mario Kart Wii online on our own server (thanks JackW).
-* **HOME Menu from the Wii's own GameCube ports**: hold L, R, Z and Start for two seconds.
-* Also: the menu finds the network again by itself, CTGP-R starts more reliably from its channel, and a Logitech USB mic is no longer taken for a controller.
+**Play Wii games from your PC over the network**
+1. On the PC, share the folder with your Wii games (ISO, WBFS or RVZ). Windows: right-click the folder > Properties > Sharing > Share.
+2. Find the PC's IP address: on Windows, type `ipconfig` in a Command Prompt and use the IPv4 address (like `192.168.1.20`).
+3. In RiftWii: Settings > Drives > Network shares > Add share. Server: that IP. Share and folder: the shared folder's name. User name and password: your Windows login (for a Microsoft account, its email and password, not your PIN).
+4. Press Test connection, then Save. Back on Home, the PC's games show up marked NET. Pick one and Play.
 
-Please test: a network share if you have one, Mario Kart Wii on the RiftWii server, the GameCube ports' HOME combo, a Rock Band pack with DLC, and CTGP-R from its channel. None of this has been tried on a real Wii yet.
+If Test connection can't reach the PC, set the PC's network to Private in Windows settings.
 
-Sending logs (you don't need to take out your SD card): in RiftWii go to Settings > Help > Send a problem report, scan the QR code or copy the link, and post it here.
+Windows 11 Pro asks for a security feature RiftWii doesn't have yet. Until it does, run this once in PowerShell as administrator: `Set-SmbServerConfiguration -RequireSecuritySignature $false`. Windows 10 and 11 Home don't need it. A wired Wii (USB LAN adapter) streams best. Mod packs don't work on network games yet.
 
-![Network games on Home](docs/screenshots/2612-252-network.png)
-![What's new](docs/screenshots/2612-252-whatsnew.png)
+**Also new**
+* Network games stream much faster.
+* Classic Controllers can play as GameCube controllers or Wii Remotes (game page > Options > Controllers act as), and a GameCube controller playing as a Wii Remote now rumbles (thanks grantendo).
+* Crash logs can be turned off per game (game page > Options > Crash logs), for a game with its own crash screen, like Galaxy 2 with a debug pack.
+* Rock Band DLC folders take a WAD unpacker's files as they are.
+
+Please test: a network game from your PC (a Windows PC especially: so far it's only been tried with a Linux share), a Classic Controller as a GameCube controller, and rumble.
+
+Logs: Settings > Help > Send a problem report, then post the QR code's link here.
+
+![Add a network share](docs/screenshots/2612-425-addshare.png)
+![Crash logs switch](docs/screenshots/2612-425-crashlogs.png)

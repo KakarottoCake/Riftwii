@@ -90,6 +90,26 @@ reason. The SD card must be in the Wii even for an RVZ on the USB
 drive. For Wii RVZs, RiftWii keeps a small launch file in
 sd:/riftwii/rvz/.
 
+GAMES FROM A PC ON YOUR NETWORK
+-------------------------------
+RiftWii can play Wii ISO, WBFS and RVZ games straight from a shared
+folder on a PC or NAS (SMB or NFS).
+1. Share the folder with your games. On Windows: right-click it >
+   Properties > Sharing > Share.
+2. Find the PC's IP address. On Windows, type ipconfig in a Command
+   Prompt and use the IPv4 address (like 192.168.1.20).
+3. In RiftWii: Settings > Drives > Network shares > Add share. Server:
+   the IP address. Share and folder: the shared folder's name. User
+   name and password: your Windows login (for a Microsoft account, its
+   email and password, not the PIN).
+4. Press Test connection, then Save. The games show on Home marked NET.
+If Test connection can't reach the PC, set the PC's network to Private
+in Windows. Windows 11 Pro needs this once, in PowerShell run as
+administrator, until RiftWii supports signed connections:
+Set-SmbServerConfiguration -RequireSecuritySignature $false
+Network games start without mod packs for now. A wired Wii (USB LAN
+adapter) plays them best.
+
 WHERE MODS GO
 -------------
 - Mod packs go in sd:/riivolution, exactly as for Riivolution.

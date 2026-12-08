@@ -6470,30 +6470,30 @@ KO.update({
 FR.update({
 })
 
-# What's new in 2612-252.
+# What's new in this release.
 T.update({
-    'Play games from a network share': ('Juega desde una carpeta compartida en red', 'ネットワーク共有のゲームを遊べる', 'Jogue a partir de uma pasta compartilhada na rede', 'Gioca da una cartella condivisa in rete'),
-    'Mod packs can add DLC': ('Los packs de mods pueden añadir DLC', 'MODパックでDLCを追加できる', 'Pacotes de mods podem adicionar DLC', 'I pacchetti di mod possono aggiungere DLC'),
-    'RiftWii online server for Mario Kart Wii': ('Servidor en línea de RiftWii para Mario Kart Wii', 'Mario Kart Wii用のRiftWiiオンラインサーバー', 'Servidor online do RiftWii para Mario Kart Wii', 'Server online di RiftWii per Mario Kart Wii'),
-    "Open the HOME Menu from the Wii's GameCube ports": ('Abre el menú HOME desde los puertos GameCube de la Wii', 'WiiのGameCubeポートからHOMEメニューを開ける', 'Abra o menu HOME pelas portas GameCube do Wii', 'Apri il menu HOME dalle porte GameCube della Wii'),
-    'The menu finds the network again by itself': ('El menú vuelve a encontrar la red solo', 'メニューが自動でネットワークに再接続', 'O menu reencontra a rede sozinho', 'Il menu ritrova la rete da solo'),
-    'CTGP-R starts more reliably': ('CTGP-R arranca con más fiabilidad', 'CTGP-Rの起動が安定', 'CTGP-R inicia com mais confiabilidade', 'CTGP-R si avvia in modo più affidabile'),
+    'Set up network shares in Settings': ('Configura carpetas compartidas en Ajustes', '設定でネットワーク共有を設定できる', 'Configure pastas compartilhadas nas Configurações', 'Configura le cartelle condivise nelle Impostazioni'),
+    'Network games stream much faster': ('Los juegos en red cargan mucho más rápido', 'ネットワークのゲームがずっと速く読み込める', 'Jogos pela rede carregam muito mais rápido', 'I giochi in rete si caricano molto più velocemente'),
+    'Classic Controllers can play as GameCube controllers': ('El Mando Clásico puede jugar como mando de GameCube', 'クラシックコントローラをGameCubeコントローラとして使える', 'O Controle Clássico pode jogar como controle de GameCube', 'Il Controller Classic può giocare come controller GameCube'),
+    'GameCube controllers rumble as Wii Remotes': ('Los mandos de GameCube vibran como mandos de Wii', 'Wiiリモコン役のGameCubeコントローラが振動する', 'Controles de GameCube vibram como Wii Remote', 'I controller GameCube vibrano come telecomandi Wii'),
+    'Turn crash logs off for one game': ('Desactiva los registros de fallos para un juego', 'ゲームごとにクラッシュログをオフにできる', 'Desligue os registros de travamento de um jogo', 'Disattiva i registri degli arresti per un gioco'),
+    'Rock Band DLC from WAD files': ('DLC de Rock Band desde archivos WAD', 'WADファイルからRock BandのDLCを使える', 'DLC de Rock Band a partir de arquivos WAD', 'DLC di Rock Band dai file WAD'),
 })
 KO.update({
-    'Play games from a network share': '네트워크 공유 폴더의 게임 플레이',
-    'Mod packs can add DLC': '모드 팩으로 DLC 추가 가능',
-    'RiftWii online server for Mario Kart Wii': 'Mario Kart Wii용 RiftWii 온라인 서버',
-    "Open the HOME Menu from the Wii's GameCube ports": 'Wii의 게임큐브 포트로 HOME 메뉴 열기',
-    'The menu finds the network again by itself': '메뉴가 네트워크에 자동으로 다시 연결',
-    'CTGP-R starts more reliably': 'CTGP-R 실행이 더 안정적',
+    'Set up network shares in Settings': '설정에서 네트워크 공유 폴더 설정',
+    'Network games stream much faster': '네트워크 게임을 훨씬 빠르게 불러오기',
+    'Classic Controllers can play as GameCube controllers': '클래식 컨트롤러를 게임큐브 컨트롤러로 사용',
+    'GameCube controllers rumble as Wii Remotes': 'Wii 리모컨 역할의 게임큐브 컨트롤러 진동',
+    'Turn crash logs off for one game': '게임별로 충돌 기록 끄기',
+    'Rock Band DLC from WAD files': 'WAD 파일로 Rock Band DLC 사용',
 })
 FR.update({
-    'Play games from a network share': 'Jouez depuis un partage réseau',
-    'Mod packs can add DLC': 'Les packs de mods peuvent ajouter des DLC',
-    'RiftWii online server for Mario Kart Wii': 'Serveur en ligne RiftWii pour Mario Kart Wii',
-    "Open the HOME Menu from the Wii's GameCube ports": 'Ouvrez le menu HOME depuis les ports GameCube de la Wii',
-    'The menu finds the network again by itself': 'Le menu retrouve le réseau tout seul',
-    'CTGP-R starts more reliably': 'CTGP-R démarre de façon plus fiable',
+    'Set up network shares in Settings': 'Configurez les partages réseau dans les Paramètres',
+    'Network games stream much faster': 'Les jeux en réseau se chargent bien plus vite',
+    'Classic Controllers can play as GameCube controllers': 'La manette classique peut jouer comme une manette GameCube',
+    'GameCube controllers rumble as Wii Remotes': 'Les manettes GameCube vibrent comme des télécommandes Wii',
+    'Turn crash logs off for one game': 'Désactivez les journaux de plantage pour un jeu',
+    'Rock Band DLC from WAD files': 'DLC de Rock Band depuis des fichiers WAD',
 })
 
 T.update({
