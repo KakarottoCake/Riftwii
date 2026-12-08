@@ -23,6 +23,21 @@ constexpr std::size_t kMaxListItems = 24;   // genres, controls, features
 constexpr int kMaxPlayers = 99;
 // The cache's second line once it keeps the games' <type>.
 constexpr const char* kTypesLine = "# with each game's type\n";
+// And its third once it keeps the games' <case color>.
+constexpr const char* kCaseColoursLine = "# with each game's case color\n";
+
+// GameTDB's case colour as six lower-case hex digits; empty for anything
+// else (no colour, or a value that is not one).
+std::string clean_case_colour(const std::string& in) {
+    std::string colour = in;
+    if (colour.size() == 8 && colour[0] == '0' && (colour[1] == 'x' || colour[1] == 'X')) colour.erase(0, 2);
+    if (colour.size() != 6) return "";
+    for (char& c : colour) {
+        if (!std::isxdigit(static_cast<unsigned char>(c))) return "";
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return colour;
+}
 
 bool is_game_id(const std::string& id) {
     if (id.size() != 4 && id.size() != 6) return false;
@@ -219,6 +234,7 @@ bool parse_wiitdb_game(const std::string& block, const std::string& lang, GameIn
     info.custom = type == "CUSTOM";
     info.developer = clean(game.child_value("developer"), kMaxText);
     info.publisher = clean(game.child_value("publisher"), kMaxText);
+    info.case_colour = clean_case_colour(game.child("case").attribute("color").as_string());
     info.genres = split_list(game.child_value("genre"));
     const pugi::xml_node date = game.child("date");
     info.year = bounded(date.attribute("year").as_int(), 0, 2100);
@@ -265,6 +281,7 @@ bool parse_wiitdb_game(const std::string& block, const std::string& lang, GameIn
 std::string serialize_game_infos(const std::map<std::string, GameInfo>& games) {
     std::string out = "# GameTDB game details, made by RiftWii from wiitdb.zip\n";
     out += kTypesLine;
+    out += kCaseColoursLine;
     for (const auto& [id, g] : games) {
         out += "[" + id + "]\n";
         if (g.custom) out += "type=custom\n";
@@ -282,6 +299,7 @@ std::string serialize_game_infos(const std::map<std::string, GameInfo>& games) {
         }
         if (g.online_players) out += "online=" + std::to_string(g.online_players) + "\n";
         if (!g.online_features.empty()) out += "features=" + escape(join(g.online_features)) + "\n";
+        if (!g.case_colour.empty()) out += "case=" + g.case_colour + "\n";
         if (!g.synopsis.empty()) out += "synopsis=" + escape(g.synopsis) + "\n";
     }
     return out;
@@ -322,6 +340,7 @@ bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& 
         } else if (key == "players") current->players = bounded(std::strtol(value.c_str(), nullptr, 10), 0, kMaxPlayers);
         else if (key == "online") current->online_players = bounded(std::strtol(value.c_str(), nullptr, 10), 0, kMaxPlayers);
         else if (key == "features") current->online_features = split_list(value);
+        else if (key == "case") current->case_colour = clean_case_colour(value);
         else if (key == "synopsis") current->synopsis = clean(value, kMaxSynopsis, true);
         else if (key == "controls") {
             current->controls.clear();
@@ -338,6 +357,10 @@ bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& 
 }
 
 bool game_infos_have_types(const std::string& text) { return text.find(kTypesLine) != std::string::npos; }
+
+bool game_infos_have_case_colours(const std::string& text) {
+    return text.find(kCaseColoursLine) != std::string::npos;
+}
 
 static bool same_genre(const std::string& a, const std::string& b) {
     return a.size() == b.size() && strcasecmp(a.c_str(), b.c_str()) == 0;

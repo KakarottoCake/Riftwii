@@ -63,10 +63,11 @@ contains theirs names them in its file header, and
   USB Loader GX, d2x and Dolphin (source commits in NOTICE.md). Its disc
   install is the model for Settings > Copy a game disc (the WBFS file, its
   folder and its pieces; RiftWii keeps every partition). Its cover
-  flow's boxes are the model for the Home shelf's cases: the plastic
-  showing round the paper in the case's color, chosen from the player's
-  own colors, then GameTDB's, then a series', then black for GameCube
-  cases and white for Wii ones.
+  flow's boxes are the model for the Home shelf's and carousel's cases:
+  the plastic lip showing round the paper in the case's color, chosen from
+  the player's own colors, then the color GameTDB's database on the card
+  gives the game, then RiftWii's built-in copy of GameTDB's colors, then
+  black for GameCube cases and white for Wii ones.
 - **d2x cIOS**: the USB and SD game loading interface, and how its FAT
   module mounts and lets go of the SD card for its emulated NAND. USB
   Loader GX documents the generic channel identity; libogc and d2x document
