@@ -63,11 +63,18 @@ constexpr float kBoxW = kBoxH * 135.0f / 190.0f;  // spine to front edge, along 
 // (kSpineWrapU), left off so the spine's art keeps its shape on a case of
 // the real thickness instead of making every box fatter to fit it.
 constexpr float kBoxT = kBoxH * 14.0f / 190.0f;
-// The keep case's plastic lip round the paper: about 2.5 mm above and below
-// the insert, and as much along the open edge, as on a real Wii case. It is
-// drawn as a bevel catching the light, in the case's colour.
-constexpr float kRimHeight = 2.5f / 190.0f;
-constexpr float kRimOpenEdge = 2.5f / 135.0f;
+// The keep case's plastic lip round the paper on the front and the back,
+// as on a real Wii case: about 4.5 mm above and below the insert and 5 mm
+// along the open edge, wide enough to read as the case's colour on a box
+// in the carousel or at the shelf's focus. The spine's is narrower (3 mm),
+// so its printed name and logos keep their height. The lip is a moulded
+// bevel at the edge, catching the light, then a flat ledge in a slightly
+// deeper shade where it meets the paper (kRimBevelPart of it is bevel).
+constexpr float kRimHeight = 4.5f / 190.0f;
+constexpr float kRimOpenEdge = 5.0f / 135.0f;
+constexpr float kSpineRimHeight = 3.0f / 190.0f;
+constexpr float kRimBevelPart = 0.55f;
+constexpr float kRimLedgeShade = 0.86f;
 // The plank lands on the lower shelf a theme paints under Home's second
 // row of covers (themes/Bookshelf): its top seen from 247 to 250, its front
 // edge down to 268.
@@ -457,9 +464,11 @@ V3 Normalised(V3 v) {
 
 // A face with a plastic lip (Face::rimLeft...): the paper inside it, then
 // each side's lip as a strip from the face's edge to the paper's, mitred at
-// the corners. A strip is lit as if it sloped back from the paper at 45
-// degrees, as a keep case's moulded edge does, so the top lip catches the
-// light and the bottom one is in shade.
+// the corners. Each strip's outer part is lit as if it sloped back from the
+// paper at 45 degrees, as a keep case's moulded edge does, so the top lip
+// catches the light and the bottom one is in shade; its inner part is the
+// flat ledge round the paper, a little deeper in tone, so the lip reads as
+// plastic even on a white case.
 void DrawRimmedFace(const Face& f, int alpha) {
     const auto at = [&](float u, float v) { return Mix(Mix(f.c[0], f.c[1], u), Mix(f.c[3], f.c[2], u), v); };
     const auto fadeAt = [&](float u, float v) {
@@ -499,16 +508,32 @@ void DrawRimmedFace(const Face& f, int alpha) {
     const u8 a = static_cast<u8>(f.rimColor.a * alpha / 255);
     for (const Strip& strip : strips) {
         if (strip.share <= 0) continue;
-        V3 corners[4];
-        u8 fades[4];
+        // Corners 0 and 1 on the face's edge, 2 inside 1 and 3 inside 0;
+        // the bevel ends kRimBevelPart of the way in.
+        float u[6], v[6];
         for (int i = 0; i < 4; ++i) {
-            corners[i] = at(strip.u[i], strip.v[i]);
-            fades[i] = fadeAt(strip.u[i], strip.v[i]);
+            u[i] = strip.u[i];
+            v[i] = strip.v[i];
         }
-        const float light = Light(Normalised(Add(f.normal, strip.outward)));
-        const auto shade = [&](u8 c) { return static_cast<u8>(std::min(255.0f, c * light)); };
-        const GXColor lit = {shade(f.rimColor.r), shade(f.rimColor.g), shade(f.rimColor.b), a};
-        Quad(corners, lit, fades, nullptr, 0, 0, 0, 1, 0, 1, false, false);
+        u[4] = strip.u[0] + (strip.u[3] - strip.u[0]) * kRimBevelPart;
+        v[4] = strip.v[0] + (strip.v[3] - strip.v[0]) * kRimBevelPart;
+        u[5] = strip.u[1] + (strip.u[2] - strip.u[1]) * kRimBevelPart;
+        v[5] = strip.v[1] + (strip.v[2] - strip.v[1]) * kRimBevelPart;
+        const auto drawPart = [&](const int (&index)[4], float light) {
+            V3 corners[4];
+            u8 fades[4];
+            for (int i = 0; i < 4; ++i) {
+                corners[i] = at(u[index[i]], v[index[i]]);
+                fades[i] = fadeAt(u[index[i]], v[index[i]]);
+            }
+            const auto shade = [&](u8 c) { return static_cast<u8>(std::min(255.0f, c * light)); };
+            const GXColor lit = {shade(f.rimColor.r), shade(f.rimColor.g), shade(f.rimColor.b), a};
+            Quad(corners, lit, fades, nullptr, 0, 0, 0, 1, 0, 1, false, false);
+        };
+        const int bevel[4] = {0, 1, 5, 4};
+        const int ledge[4] = {4, 5, 2, 3};
+        drawPart(bevel, Light(Normalised(Add(f.normal, strip.outward))));
+        drawPart(ledge, Light(f.normal) * kRimLedgeShade);
     }
 }
 
@@ -674,7 +699,7 @@ void BoxFaces(const std::string& id, const Box& b, const u8* art, const u8* cove
         faces[0].u0 = kSpineWrapU;
         faces[0].u1 = kSpineU - kSpineWrapU;
         // The spine's paper stops at the lip above and below it too.
-        faces[0].rimTop = faces[0].rimBottom = kRimHeight;
+        faces[0].rimTop = faces[0].rimBottom = kSpineRimHeight;
         faces[1].tex = art;
         faces[1].texW = riftwii::kBoxWidth;
         faces[1].texH = riftwii::kBoxHeight;
@@ -784,6 +809,9 @@ void DrawReflection(const Face (&faces)[5], float k, int alpha) {
         r.madeUpBack = false;
         Dim(r, k);
         r.color.a = static_cast<u8>(r.color.a * kReflectAlpha / 255);
+        // The lip's reflection is as faint as the paper's: at its own
+        // strength it drew a bright outline under every box.
+        r.rimColor.a = static_cast<u8>(r.rimColor.a * kReflectAlpha / 255);
         DrawFace(r, alpha);
     }
 }
@@ -842,11 +870,13 @@ void DrawFocusRim(const Face& face, int alpha) {
     const V3 centre = Mix(face.c[0], face.c[2], 0.5f);
     V3 outer[4], inner[4];
     for (int corner = 0; corner < 4; ++corner) {
-        outer[corner] = face.c[corner];
-        outer[corner].x += face.normal.x * 0.7f;
-        outer[corner].y += face.normal.y * 0.7f;
-        outer[corner].z += face.normal.z * 0.7f;
-        inner[corner] = Mix(outer[corner], centre, 0.018f);
+        // Just outside the face's edge, so it frames the case's plastic lip
+        // instead of covering it.
+        inner[corner] = face.c[corner];
+        inner[corner].x += face.normal.x * 0.7f;
+        inner[corner].y += face.normal.y * 0.7f;
+        inner[corner].z += face.normal.z * 0.7f;
+        outer[corner] = Mix(inner[corner], centre, -0.018f);
     }
     const int opacity = static_cast<int>(alpha * riftwii::wii::transition::Pulse());
     for (int edge = 0; edge < 4; ++edge) {
