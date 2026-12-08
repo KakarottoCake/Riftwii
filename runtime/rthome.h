@@ -102,6 +102,11 @@ struct rthome {
      * Revolution III saw the stand-in's HOME held but never newly pressed
      * (9 Nov, Dolphin), so its menu never opened. */
     uint32_t announce;
+    /* menu_seen once rthome_stand_in has seen the linger pass it (the menu
+     * has closed), 0: none yet. The time base wraps round about every 70
+     * seconds, so without it a menu long closed would look like it had run
+     * just now for a moment after each wrap (rthome_reads_pads). */
+    uint32_t menu_over;
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game
@@ -168,7 +173,9 @@ uint32_t rthome_stand_in(struct rthome* h, uint32_t now);
  * HOME Menu runs (HBMCalc within `window` ticks; a Virtual Console game's
  * emulator stops while its menu is open, and the combo, let go there,
  * would never arm again). Not on an ordinary probe, such as a loading
- * screen's, where the game's own pad reads have simply paused. */
+ * screen's, where the game's own pad reads have simply paused, nor for a
+ * menu rthome_stand_in has already seen close (menu_over): `window` is at
+ * most the linger. */
 int rthome_reads_pads(const struct rthome* h, uint32_t now, uint32_t window);
 
 /* Whether the menu counts as open (for the status's data format: 8, with

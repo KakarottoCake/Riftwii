@@ -447,6 +447,26 @@ void TestReadsPads() {
     EXPECT_TRUE(rthome_reads_pads(&v, 5000 + kWindow - 1, kWindow));
     EXPECT_TRUE(!rthome_reads_pads(&v, 5000 + kWindow, kWindow));  // the menu has closed
     EXPECT_TRUE(!rthome_reads_pads(&v, 60000, kWindow));            // a loading screen later
+    // The time base wraps round (about every 70 seconds on the console): a
+    // menu seen to close stays closed when the low word comes back round to
+    // its last frame. The PADReads and probes in between see it close.
+    (void)rthome_stand_in(&v, 5000 + kWindow);  // within the linger: not yet
+    EXPECT_EQ(v.menu_over, 0u);
+    (void)rthome_stand_in(&v, 5000 + kLinger);
+    EXPECT_EQ(v.menu_over, v.menu_seen);
+    EXPECT_TRUE(!rthome_reads_pads(&v, 5000, kWindow));       // wrapped round to its last frame
+    EXPECT_TRUE(!rthome_reads_pads(&v, 5000 + 50, kWindow));
+    rthome_menu_frame(&v, 5000 + 40);  // the menu again, on a later lap
+    EXPECT_TRUE(rthome_reads_pads(&v, 5000 + 50, kWindow));
+    (void)rthome_stand_in(&v, 5000 + 50);  // a probe while it runs: still running
+    EXPECT_TRUE(rthome_reads_pads(&v, 5000 + 50, kWindow));
+    // Near the wrap itself: the frame's time and the probe's straddle it.
+    rthome w = Fresh();
+    rthome_menu_frame(&w, 0xFFFFFFF0u);
+    (void)rthome_stand_in(&w, 0x10u);  // 32 ticks later
+    EXPECT_TRUE(rthome_reads_pads(&w, 0x10u, kWindow));
+    (void)rthome_stand_in(&w, 0xFFFFFFF0u + kLinger);
+    EXPECT_TRUE(!rthome_reads_pads(&w, 0xFFFFFFF0u + 20u, kWindow));  // the next lap
 }
 
 void TestFloatBits() {
