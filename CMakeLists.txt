@@ -84,6 +84,10 @@ target_include_directories(riftwii PUBLIC include PRIVATE runtime/gc)
 target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/netshare_socket.cpp src/net/smbsign.cpp)
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)
 target_link_libraries(riftwii PRIVATE netshare_vendor)
+# netshare_ntlm.c calls back into the share client (its random source and
+# session key), so linkers that read static libraries once, in order (GNU
+# ld), need riftwii again after netshare_vendor.
+target_link_libraries(netshare_vendor INTERFACE riftwii)
 if(WIN32)
     target_link_libraries(riftwii PRIVATE ws2_32 bcrypt)
 endif()
