@@ -267,7 +267,12 @@ bool slot_has_ticket(int slot);
 // or saves there) though the game itself is on the USB drive: GX's rule
 // for the SD card applies as for a game on it (d2x bases 56-60 only; a
 // tester's Retro Rewind on base 38 failed the card's reset at the start).
-std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd = false);
+//
+// `riftwii_adapter`: false when RiftWii's own adapter code stays out of the
+// game (CTGP-R started natively drives the adapter itself), so the adapter
+// does not move a base-58 slot first (#716).
+std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd = false,
+                                  bool riftwii_adapter = true);
 
 // Automatic channel choices, with SD-capable bases first for a copied NAND
 // on SD. The caller adds any explicit player choice before these slots.
