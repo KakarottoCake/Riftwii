@@ -15,11 +15,11 @@ writes the sizes as JSON, which a later run reads back with --baseline.
 The runtime blobs are copied into the running game, and the DOL's highest
 address (BSS included) decides how much memory is left below the game's
 own area, so a layout problem shows here before it shows on a Wii.
-With --elf (the DOL's own ELF), it also gives the room left between the
-end of the DOL's sections and the buffers wii/core/mem1tail.ld pins under
-the 16 MiB line (tools/check_mem1_line.py): when that runs out the link
-fails. CI gives it the release build's ELF; the test build has less room,
-and its own build log prints it.
+With --elf (the DOL's own ELF), it also gives the room the DOL's sections
+have left to grow before the buffers wii/core/mem1tail.ld puts after
+them reach their ceiling under the 16 MiB line (tools/check_mem1_line.py):
+when that runs out the link fails. CI gives it the release build's ELF;
+the test build has less room, and its own build log prints it.
 
 The baseline file comes from another run's artifact and is untrusted: it
 is parsed strictly and anything unexpected is ignored, never trusted.
@@ -31,7 +31,7 @@ import os
 import struct
 import sys
 
-from check_mem1_line import STACK, end_below, read_elf, symbols
+from check_mem1_line import STACK, read_elf, room, symbols
 
 TEXT_SECTIONS = 7
 DATA_SECTIONS = 11
@@ -78,14 +78,15 @@ def read_dol_layout(path):
 
 
 def read_room(elf_path):
-    """The bytes between the end of the DOL's sections and the pinned buffers
-    (Home's scan stack comes first in them), or None when the ELF has no such
+    """How far the DOL's sections can still grow before the buffers
+    wii/core/mem1tail.ld puts after them reach their ceiling
+    (tools/check_mem1_line.py), or None when the ELF has no Home scan
     stack."""
     data, sections = read_elf(elf_path)
     stack = [address for address, _size, name in symbols(data, sections) if name == STACK]
     if not stack:
         return None
-    return stack[0] - end_below(sections, stack[0])
+    return room(sections, stack[0])[0]
 
 
 def valid_size(value):
@@ -191,7 +192,7 @@ def markdown(report, baseline):
         ("Program end (the MEM1 heap starts here)", "program_end", f"`0x{layout['program_end']:08X}`"),
     ]
     if "room_below_pinned" in layout:
-        parts.append(("Room below the pinned buffers (bytes; the link fails at 0)", "room_below_pinned",
+        parts.append(("Room for the DOL to grow (bytes; the link fails at 0)", "room_below_pinned",
                       f"{layout['room_below_pinned']:,}"))
     for label, key, shown in parts:
         row = f"| {label} | {shown} |"
