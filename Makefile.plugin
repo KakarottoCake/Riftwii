@@ -144,10 +144,13 @@ LDFLAGS := -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections
 all: $(foreach p,$(PLUGINS),$(SDDIR)/$(p).$(RIFTWII_VERSION).rwp) $(OUT)/pads-arena.ok
 
 # The pads plugin and the dictionary its launch unpacks, together, against
-# their budget in the plugin arena (tools/check_pads_arena.py).
-$(OUT)/pads-arena.ok: $(OUT)/pads.rwp $(RUNTIME_OUT)/riftwii_pads.dict tools/check_pads_arena.py tools/make_plugin.py \
-		include/riftwii/plugin_api.h
-	@$(PYTHON) tools/check_pads_arena.py $(OUT)/pads.rwp $(RUNTIME_OUT)/riftwii_pads.dict
+# their budget in the plugin arena (tools/check_pads_arena.py). It reads
+# the card's copy, the target `all` already asks for: asking for
+# $(OUT)/pads.rwp too could start the plugin's rule a second time in a
+# parallel build, writing the file while this reads it.
+$(OUT)/pads-arena.ok: $(SDDIR)/pads.$(RIFTWII_VERSION).rwp $(RUNTIME_OUT)/riftwii_pads.dict tools/check_pads_arena.py \
+		tools/make_plugin.py include/riftwii/plugin_api.h
+	@$(PYTHON) tools/check_pads_arena.py $(SDDIR)/pads.$(RIFTWII_VERSION).rwp $(RUNTIME_OUT)/riftwii_pads.dict
 	@touch $@
 
 # The stamp the plugins are sealed with; rewritten only when it changes,
