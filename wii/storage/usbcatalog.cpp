@@ -1322,16 +1322,31 @@ const CachedImage* cached_image(const std::string& path, std::uint64_t size, std
     return find_cached_image(g_image_cache, path, size, modified);
 }
 
-// Wii images only: the GameCube scans open their images themselves.
-void remember_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified) {
-    // The image that had this path before (another size or time, or a Wii
-    // image now replaced by a GameCube one) is gone.
+// The image that had this path before (another size or time, or a Wii image
+// now replaced by a GameCube one) is gone. `gamecube_too`: false leaves a
+// GameCube entry, which only the GameCube scan replaces.
+void forget_image(const std::string& path, bool gamecube_too) {
     const std::size_t before = g_image_cache.size();
     g_image_cache.erase(std::remove_if(g_image_cache.begin(), g_image_cache.end(),
-                                       [&](const CachedImage& entry) { return entry.path == game.path; }),
+                                       [&](const CachedImage& entry) {
+                                           return entry.path == path && (gamecube_too || !entry.gamecube);
+                                       }),
                         g_image_cache.end());
     if (g_image_cache.size() != before) g_image_cache_changed = true;
-    if (game.gamecube) return;
+}
+
+// The image's entry, written over the path's old one. Entries are told apart
+// by path, size and time; one already there as it would be written is kept,
+// so a scan that opens an image at every start (a GameCube RVZ) does not
+// rewrite the file each time.
+void store_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified) {
+    const bool already = std::any_of(g_image_cache.begin(), g_image_cache.end(), [&](const CachedImage& entry) {
+        return entry.path == game.path && entry.size == size && entry.modified == modified &&
+               entry.gamecube == game.gamecube && entry.id == game.id && entry.title == game.title &&
+               entry.revision == game.revision && entry.disc_number == game.disc_number;
+    });
+    if (already) return;
+    forget_image(game.path, true);
     // Never more than the file keeps: the oldest entries go first.
     if (g_image_cache.size() >= kImageCacheMaxEntries)
         g_image_cache.erase(g_image_cache.begin(), g_image_cache.begin() + (g_image_cache.size() + 1 - kImageCacheMaxEntries));
@@ -1346,6 +1361,17 @@ void remember_image(const ImageGame& game, std::uint64_t size, std::uint64_t mod
     entry.path = game.path;
     // Out of memory: the image is simply opened again next time.
     if (try_push_back(g_image_cache, std::move(entry))) g_image_cache_changed = true;
+}
+
+// What the Wii scan, or picking a Wii game, found by opening an image. A
+// GameCube image is the GameCube scan's to remember, from the header that
+// scan lists: here only a Wii entry the path had is dropped.
+void remember_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified) {
+    if (game.gamecube) {
+        forget_image(game.path, false);
+        return;
+    }
+    store_image(game, size, modified);
 }
 
 // Writes the cache when it changed. A failed write leaves it changed, so the
@@ -1414,6 +1440,8 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
     // with what its header said then. Picking it opens it again.
     g_image_cache_seen.insert(path);
     if (const CachedImage* cached = cached_image(path, size, modified)) {
+        // A GameCube image: the GameCube scan lists it, from the same entry.
+        if (cached->gamecube) return true;
         ++g_image_cache_hits;
         game.cached_wii = true;
         game.id = cached->id;
@@ -1436,6 +1464,35 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
     logf("  %s \"%s\", %u piece(s)\n", game.id.c_str(), game.title.c_str(), pieces);
     catalog.games.push_back(std::move(game)); return true;
 }
+
+}  // namespace
+
+bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uint64_t modified, ImageGame& game) {
+    const CachedImage* cached = cached_image(path, size, modified);
+    if (!cached || !cached->gamecube) return false;
+    g_image_cache_seen.insert(path);
+    game = ImageGame{};
+    game.device = is_usb_path(path) ? ImageDevice::Usb : ImageDevice::Sd;
+    game.path = path;
+    game.format = UsbImageFormat::Iso;
+    game.id = cached->id;
+    game.title = cached->title;
+    game.revision = cached->revision;
+    game.disc_number = cached->disc_number;
+    // As the GameCube scan lists an image it opened: its launch reads the
+    // image's own header and boot data again.
+    game.checked = true;
+    game.gamecube = true;
+    return true;
+}
+
+void remember_gamecube_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified) {
+    read_image_cache();
+    g_image_cache_seen.insert(game.path);
+    store_image(game, size, modified);
+}
+
+namespace {
 // A game folder ("Title [ID]") holding no .wbfs, .iso or .rvz the scan
 // can use: logged with the first few names it does hold (a split image's
 // .wbf1 alone, a short 8.3 name, a file one folder too deep).

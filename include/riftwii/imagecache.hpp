@@ -50,8 +50,10 @@ struct CachedImage {
 constexpr std::size_t kImageCacheMaxEntries = 8000;
 constexpr std::size_t kImageCacheMaxBytes = 2u << 20;
 
-// The entry for `path` that still matches the file (null for none). GameCube
-// entries never match: the GameCube scans open their images themselves.
+// The entry for `path` that still matches the file (null for none), Wii or
+// GameCube: the Wii scan leaves a GameCube entry's image to the GameCube
+// scan, which lists a plain GameCube ISO from its entry (an RVZ is still
+// opened, for its playability verdict).
 const CachedImage* find_cached_image(const std::vector<CachedImage>& entries, const std::string& path,
                                      std::uint64_t size, std::uint64_t modified);
 
