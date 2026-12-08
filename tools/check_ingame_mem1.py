@@ -187,9 +187,15 @@ def main(argv):
               "HOME Menu, 29 Nov 2026). Make it smaller, or raise the cap in tools/check_ingame_mem1.py on "
               "purpose and say why in the commit.", file=sys.stderr)
         return 1
-    biggest_pad = max((n for n in sizes if n.startswith("pad")), key=lambda n: sizes[n])
+    # The pad builds in the command line's order (padhook.cpp's).
+    pads = [n for n in sizes if n.startswith("pad")]
+    biggest_pad = max(pads, key=lambda n: sizes[n])
     print("In-game memory: the heaviest ordinary launch takes %d bytes of MEM1 (cap %d); the biggest pad build, "
           "%s, %d bytes (cap %d)" % (total, TOTAL_CAP, biggest_pad, sizes[biggest_pad], CAPS[biggest_pad]))
+    # Every pad build against its cap, so a change that grows them shows
+    # what it spent before a cap stops it.
+    for name in pads:
+        print("  %-7s %6d bytes, cap %6d, %5d spare" % (name, sizes[name], CAPS[name], CAPS[name] - sizes[name]))
     return 0
 
 

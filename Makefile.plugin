@@ -141,7 +141,14 @@ LDFLAGS := -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections
            -Wl,--undefined=rwp_init -Wl,--undefined=rwp_exports -T plugins/plugin.ld
 
 .PHONY: all clean
-all: $(foreach p,$(PLUGINS),$(SDDIR)/$(p).$(RIFTWII_VERSION).rwp)
+all: $(foreach p,$(PLUGINS),$(SDDIR)/$(p).$(RIFTWII_VERSION).rwp) $(OUT)/pads-arena.ok
+
+# The pads plugin and the dictionary its launch unpacks, together, against
+# their budget in the plugin arena (tools/check_pads_arena.py).
+$(OUT)/pads-arena.ok: $(OUT)/pads.rwp $(RUNTIME_OUT)/riftwii_pads.dict tools/check_pads_arena.py tools/make_plugin.py \
+		include/riftwii/plugin_api.h
+	@$(PYTHON) tools/check_pads_arena.py $(OUT)/pads.rwp $(RUNTIME_OUT)/riftwii_pads.dict
+	@touch $@
 
 # The stamp the plugins are sealed with; rewritten only when it changes,
 # so a new commit re-seals them without compiling them again.

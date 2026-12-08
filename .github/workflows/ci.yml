@@ -241,7 +241,7 @@ jobs:
           # The container's default shell is plain sh: no arrays, no pipefail.
           baseline=""
           if [ -s baseline.json ]; then baseline="--baseline baseline.json"; fi
-          python3 tools/size_report.py --dol build_wii/riftwii-unpacked.dol \
+          python3 tools/size_report.py --dol build_wii/riftwii-unpacked.dol --elf riftwii.elf \
             --blob build-runtime/riftwii_rt.bin \
             --blob build-runtime/riftwii_rt_rvz.bin \
             --blob build-runtime/riftwii_rt_rvz.rel \

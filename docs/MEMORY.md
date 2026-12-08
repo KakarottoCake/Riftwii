@@ -190,7 +190,9 @@ is overwritten by the stack's own use.
 
 The position no longer depends on the DOL's size: `.bss` and the
 libraries end below `0x80FFC000`, and one that grew past it now fails the
-link with an overlap there instead of moving the stack up. The scan stack
+link with an overlap there instead of moving the stack up. Every Wii
+build prints the room still left below `0x80FFC000` (and CI's size report
+shows it), with a note when it is under 4 KiB. The scan stack
 is 256 KiB; the Wii Menu music thread's 32 KiB stack, the cover loader's
 and the box-art reader's 32 KiB of stacks, and the 128 KiB the USB drive
 check, the USB DVD drive reads, the launch's disc reads and the d2x SD
