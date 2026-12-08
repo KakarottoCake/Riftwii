@@ -130,6 +130,24 @@ def veneer_room(header):
     return align32(int(m.group(1)) * 16)
 
 
+PAD_MAGIC = 0x52575044  # 'RWPD', runtime/pad/pad_entry.S
+
+
+def blob_bytes(path):
+    """What a blob takes in a game: the file's size, or for a pad build its header's size word.
+
+    A pad build's file ends with its segments' table (tools/pad_segments.py),
+    which only the DOL reads: the game gets the bytes up to the size word, and
+    fewer when a segment is dropped. Its cap is for the whole build, every
+    segment kept.
+    """
+    with open(path, "rb") as f:
+        head = f.read(12)
+    if len(head) == 12 and int.from_bytes(head[0:4], "big") == PAD_MAGIC:
+        return int.from_bytes(head[8:12], "big")
+    return os.path.getsize(path)
+
+
 def main(argv):
     if len(argv) < 3:
         print(__doc__.strip().splitlines()[-1], file=sys.stderr)
@@ -142,7 +160,7 @@ def main(argv):
             print("check_ingame_mem1: %s has no cap: give it one in tools/check_ingame_mem1.py" % name,
                   file=sys.stderr)
             return 1
-        sizes[name] = os.path.getsize(path)
+        sizes[name] = blob_bytes(path)
     missing = sorted(set(CAPS) - set(sizes))
     if missing:
         print("check_ingame_mem1: not given: %s" % ", ".join(missing), file=sys.stderr)

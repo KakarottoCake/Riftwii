@@ -1,0 +1,256 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The pad builds' close-up (include/riftwii/padseg.hpp): a made-up build
+// with three segments and the table tools/pad_segments.py would give it,
+// closed up for each set of segments a launch can leave out, and damaged
+// tables refused before a byte changes.
+#include <cstdint>
+#include <iostream>
+#include <vector>
+
+#include "riftwii/padseg.hpp"
+
+static int g_failures = 0;
+#define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
+#define EXPECT_EQ(a, b) EXPECT_TRUE((a) == (b))
+
+using namespace riftwii;
+
+namespace {
+
+std::uint32_t word(const std::vector<std::uint8_t>& b, std::uint32_t at) {
+    return (std::uint32_t{b[at]} << 24) | (std::uint32_t{b[at + 1]} << 16) | (std::uint32_t{b[at + 2]} << 8) | b[at + 3];
+}
+
+void put(std::vector<std::uint8_t>& b, std::uint32_t at, std::uint32_t value) {
+    b[at] = static_cast<std::uint8_t>(value >> 24);
+    b[at + 1] = static_cast<std::uint8_t>(value >> 16);
+    b[at + 2] = static_cast<std::uint8_t>(value >> 8);
+    b[at + 3] = static_cast<std::uint8_t>(value);
+}
+
+constexpr std::uint32_t kZero = 1u << 27;
+constexpr std::uint32_t kDown = 1u << 26;
+constexpr std::uint32_t entry(unsigned segment, std::uint32_t offset, std::uint32_t flags = 0) {
+    return (std::uint32_t{segment} << 28) | flags | offset;
+}
+
+// The core 0x00-0x40 (header 0x00-0x20, code after), then info 0x40-0x60,
+// wread 0x60-0xA0, native 0xA0-0xE0. Every other word is its own offset
+// with 0xC0DE0000 added, so a word's place after a move shows where it came
+// from.
+constexpr std::uint32_t kCoreEnd = 0x40, kInfoEnd = 0x60, kWreadEnd = 0xA0, kSize = 0xE0;
+constexpr std::uint32_t kInfoBytes = kInfoEnd - kCoreEnd, kWreadBytes = kWreadEnd - kInfoEnd,
+                        kNativeBytes = kSize - kWreadEnd;
+// The words the table corrects.
+constexpr std::uint32_t kHookInfo = 0x10;     // header: the info hook (into info)
+constexpr std::uint32_t kReplayInfo = 0x14;   // header: its replay (in the core)
+constexpr std::uint32_t kNativeFrom = 0x18;   // header: the native code's start
+constexpr std::uint32_t kCoreToNative = 0x24; // core: a reference past info and wread
+constexpr std::uint32_t kWreadToCore = 0x70;  // wread: a reference back to the core (no change)
+constexpr std::uint32_t kNativeToCore = 0xB0; // native: a reference back past wread and info (down)
+
+std::vector<std::uint8_t> make_build(std::vector<std::uint32_t> entries, std::uint32_t version = 1,
+                                     std::uint32_t count = 3) {
+    std::vector<std::uint8_t> b(kSize);
+    for (std::uint32_t at = 0; at < kSize; at += 4) put(b, at, 0xC0DE0000u + at);
+    put(b, 0, 0x52575044u);  // 'RWPD'
+    put(b, 4, 7);
+    put(b, 8, kSize);
+    put(b, 12, 0x20);
+    put(b, kHookInfo, kCoreEnd);
+    put(b, kReplayInfo, 0x30);
+    put(b, kNativeFrom, kWreadEnd);
+    put(b, kCoreToNative, kWreadEnd - kCoreToNative);
+    put(b, kNativeToCore, 0u - (kNativeToCore - 0x28));  // back to 0x28
+    const std::uint32_t spans[3][2] = {{kCoreEnd, kInfoEnd}, {kInfoEnd, kWreadEnd}, {kWreadEnd, kSize}};
+    std::vector<std::uint32_t> table = {0x50534547u, version, count, static_cast<std::uint32_t>(entries.size())};
+    for (std::uint32_t i = 0; i < count && i < 3; ++i) {
+        table.push_back(spans[i][0]);
+        table.push_back(spans[i][1]);
+    }
+    table.insert(table.end(), entries.begin(), entries.end());
+    for (const std::uint32_t w : table) {
+        b.resize(b.size() + 4);
+        put(b, static_cast<std::uint32_t>(b.size() - 4), w);
+    }
+    return b;
+}
+
+std::vector<std::uint32_t> good_entries() {
+    return {
+        // The size word refers across all three.
+        entry(0, 8), entry(1, 8), entry(2, 8),
+        // The info hook, zeroed with its replay when info goes.
+        entry(0, kHookInfo, kZero), entry(0, kReplayInfo, kZero),
+        // native_from: across info and wread, zeroed when native goes.
+        entry(0, kNativeFrom), entry(1, kNativeFrom), entry(2, kNativeFrom, kZero),
+        entry(0, kCoreToNative), entry(1, kCoreToNative),
+        entry(0, kNativeToCore, kDown), entry(1, kNativeToCore, kDown),
+    };
+}
+
+// What a word of the original build is after the close-up, found by its
+// marker (an unmarked word is one the table corrected).
+std::uint32_t moved_to(const std::vector<std::uint8_t>& b, std::uint32_t size, std::uint32_t original) {
+    for (std::uint32_t at = 0; at < size; at += 4)
+        if (word(b, at) == 0xC0DE0000u + original) return at;
+    return 0xFFFFFFFFu;
+}
+
+void test_game_bytes() {
+    const auto b = make_build(good_entries());
+    EXPECT_EQ(pad_build_game_bytes(b.data(), static_cast<std::uint32_t>(b.size())), kSize);
+    EXPECT_EQ(pad_build_game_bytes(b.data(), kSize - 4), 0u);  // the size word past the file
+    EXPECT_EQ(pad_build_game_bytes(b.data(), 8), 0u);
+    EXPECT_EQ(pad_build_game_bytes(nullptr, 64), 0u);
+}
+
+void test_drop_nothing() {
+    auto b = make_build(good_entries());
+    const auto before = b;
+    EXPECT_EQ(pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), 0), kSize);
+    EXPECT_TRUE(b == before);
+}
+
+void test_drop_info() {
+    auto b = make_build(good_entries());
+    const std::uint32_t size = pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), pad_segment_bit(kPadSegmentInfo));
+    EXPECT_EQ(size, kSize - kInfoBytes);
+    EXPECT_EQ(word(b, 8), size);
+    EXPECT_EQ(word(b, kHookInfo), 0u);
+    EXPECT_EQ(word(b, kReplayInfo), 0u);
+    EXPECT_EQ(word(b, kNativeFrom), kWreadEnd - kInfoBytes);
+    EXPECT_EQ(word(b, kCoreToNative), kWreadEnd - kCoreToNative - kInfoBytes);
+    // The core stays; wread and native move down by info's size.
+    EXPECT_EQ(moved_to(b, size, 0x20), 0x20u);
+    EXPECT_EQ(moved_to(b, size, kInfoEnd), kCoreEnd);
+    EXPECT_EQ(moved_to(b, size, kWreadToCore), kWreadToCore - kInfoBytes);
+    EXPECT_EQ(moved_to(b, size, kSize - 4), size - 4);
+    // The reference back from native, moved and corrected: still 0x28.
+    const std::uint32_t back_at = kNativeToCore - kInfoBytes;
+    EXPECT_EQ(back_at + word(b, back_at), 0x28u);
+    EXPECT_EQ(moved_to(b, size, kCoreEnd), 0xFFFFFFFFu);  // info's words are gone
+}
+
+void test_drop_native() {
+    auto b = make_build(good_entries());
+    const std::uint32_t size =
+        pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), pad_segment_bit(kPadSegmentNative));
+    EXPECT_EQ(size, kWreadEnd);
+    EXPECT_EQ(word(b, 8), size);
+    EXPECT_EQ(word(b, kNativeFrom), 0u);
+    // A reference to native's start that isn't the header's stays (the
+    // build tool only allows guarded calls there, which never run).
+    EXPECT_EQ(word(b, kCoreToNative), kWreadEnd - kCoreToNative);
+    EXPECT_EQ(word(b, kHookInfo), kCoreEnd);
+    EXPECT_EQ(moved_to(b, size, kWreadToCore), kWreadToCore);
+}
+
+void test_drop_all() {
+    auto b = make_build(good_entries());
+    const std::uint32_t all =
+        pad_segment_bit(kPadSegmentInfo) | pad_segment_bit(kPadSegmentWread) | pad_segment_bit(kPadSegmentNative);
+    const std::uint32_t size = pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), all);
+    EXPECT_EQ(size, kCoreEnd);
+    EXPECT_EQ(word(b, 8), kCoreEnd);
+    EXPECT_EQ(word(b, kHookInfo), 0u);
+    EXPECT_EQ(word(b, kNativeFrom), 0u);
+    EXPECT_EQ(word(b, kCoreToNative), kWreadEnd - kCoreToNative - kInfoBytes - kWreadBytes);
+    EXPECT_EQ(moved_to(b, size, 0x3C), 0x3Cu);
+}
+
+void test_drop_info_and_wread() {
+    auto b = make_build(good_entries());
+    const std::uint32_t size = pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()),
+                                            pad_segment_bit(kPadSegmentInfo) | pad_segment_bit(kPadSegmentWread));
+    EXPECT_EQ(size, kSize - kInfoBytes - kWreadBytes);
+    EXPECT_EQ(word(b, kNativeFrom), kCoreEnd);
+    EXPECT_EQ(moved_to(b, size, kWreadEnd), kCoreEnd);
+    const std::uint32_t back_at = kNativeToCore - kInfoBytes - kWreadBytes;
+    EXPECT_EQ(back_at + word(b, back_at), 0x28u);
+    (void)kNativeBytes;
+}
+
+// Each damaged table is refused with the build untouched.
+void expect_refused(std::vector<std::uint8_t> b, std::uint32_t drop, int line) {
+    const auto before = b;
+    const std::uint32_t size = pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), drop);
+    if (size != 0 || b != before) {
+        std::cerr << "FAILED: a damaged table was used (line " << line << ")" << std::endl;
+        g_failures++;
+    }
+}
+
+void test_damaged() {
+    const std::uint32_t info = pad_segment_bit(kPadSegmentInfo);
+    expect_refused(make_build(good_entries(), 2), info, __LINE__);     // another version
+    expect_refused(make_build(good_entries(), 1, 2), info, __LINE__);  // another segment count
+    {
+        auto b = make_build(good_entries());
+        put(b, kSize, 0x50534548u);  // not 'PSEG'
+        expect_refused(b, info, __LINE__);
+    }
+    {
+        auto entries = good_entries();
+        entries.push_back(entry(0, kSize));  // past the build's end
+        expect_refused(make_build(entries), info, __LINE__);
+    }
+    {
+        auto entries = good_entries();
+        entries.push_back(entry(0, 0x22));  // not a word
+        expect_refused(make_build(entries), info, __LINE__);
+    }
+    {
+        auto entries = good_entries();
+        entries.push_back(entry(3, 0x20));  // a segment that isn't there
+        expect_refused(make_build(entries), info, __LINE__);
+    }
+    {
+        auto b = make_build(good_entries());
+        put(b, kSize + 16, kCoreEnd + 4);  // info not 32-byte aligned
+        expect_refused(b, info, __LINE__);
+    }
+    {
+        auto b = make_build(good_entries());
+        put(b, kSize + 16 + 8, kCoreEnd);  // wread starting inside info
+        expect_refused(b, info, __LINE__);
+    }
+    {
+        auto b = make_build(good_entries());
+        put(b, kSize + 12, 1000);  // more entries than the file holds
+        expect_refused(b, info, __LINE__);
+    }
+    {
+        auto b = make_build(good_entries());
+        b.resize(b.size() - 4);  // the last entry cut off
+        expect_refused(b, info, __LINE__);
+    }
+    expect_refused(make_build(good_entries()), 1u << 3, __LINE__);  // a segment the build has no room for
+    // The size word not corrected: found after the move, so the build is
+    // damaged (0), whatever it holds now.
+    {
+        auto entries = good_entries();
+        entries.erase(entries.begin());  // the size word's entry for info
+        auto b = make_build(entries);
+        EXPECT_EQ(pad_close_up(b.data(), static_cast<std::uint32_t>(b.size()), info), 0u);
+    }
+}
+
+}  // namespace
+
+int main() {
+    test_game_bytes();
+    test_drop_nothing();
+    test_drop_info();
+    test_drop_native();
+    test_drop_all();
+    test_drop_info_and_wread();
+    test_damaged();
+    if (g_failures) {
+        std::cerr << g_failures << " padseg check(s) failed" << std::endl;
+        return 1;
+    }
+    std::cout << "padseg: all checks passed" << std::endl;
+    return 0;
+}

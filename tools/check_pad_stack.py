@@ -163,7 +163,8 @@ def without_report(symbol, labels):
 
 def check(name, elf, objdump, entry_source, extra, wlog_elfs):
     elf = Path(elf)
-    frames = read_frames(sorted(elf.parent.glob(elf.name + "*.su")) + [Path(p) for p in extra])
+    # The frames come from the build's LTO pass (riftwii_<name>.lto.o, Makefile.runtime's PAD_LINK).
+    frames = read_frames(sorted(elf.parent.glob(elf.stem + ".lto.o*.su")) + [Path(p) for p in extra])
     calls, own_frame, register_exits = read_code(elf, objdump)
     print_used = print_depth(wlog_elfs, objdump)
 
