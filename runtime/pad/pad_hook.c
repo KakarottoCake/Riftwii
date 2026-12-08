@@ -3292,6 +3292,12 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
          * counts from this sample; CodeRabbit, fork #23). */
         for (i = 0; i < RTGCWII_CHANNELS; ++i) pad_gcwii_camera_now(c, i);
 #endif
+#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS)
+        /* While the game's HOME Menu runs, every stand-in's pointer is on
+         * the control stick, as the hand of whoever opened it is
+         * (rtshape.menu). */
+        w->shape.menu = (uint32_t)pad_classic_menu_runs(c, t);
+#endif
 #if defined(RT_PAD_FORM_REMOTE)
         /* With the Classic Controllers among the ports (pad_classic_place),
          * then their HOME, - and + (pad_classic_extras), and the HOME Menu
