@@ -210,6 +210,26 @@ void TestPointerInHomeMenu() {
     EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
 }
 
+// The HOME Menu counts as running while its last frame is within the
+// linger; once seen past it, that frame never counts again, though the
+// time base wrapping round (about every 70 s) brings it back within; a new
+// frame (a new menu) counts at once.
+void TestMenuRunsNoWrap() {
+    rtgcwii w = fresh();
+    rtshape_menu(&w.shape, 0, 0);
+    EXPECT_EQ(w.shape.menu, 0u);
+    rtshape_menu(&w.shape, 1001, 1);  // a frame, within the linger
+    EXPECT_EQ(w.shape.menu, 1u);
+    rtshape_menu(&w.shape, 1001, 0);  // past it: closed
+    EXPECT_EQ(w.shape.menu, 0u);
+    rtshape_menu(&w.shape, 1001, 1);  // the time base wrapped round to it
+    EXPECT_EQ(w.shape.menu, 0u);
+    rtshape_menu(&w.shape, 5001, 1);  // the next menu's frame
+    EXPECT_EQ(w.shape.menu, 1u);
+    rtshape_menu(&w.shape, 0, 1);     // a HOME press clears the frame: no menu yet
+    EXPECT_EQ(w.shape.menu, 0u);
+}
+
 // With shake_flip (the loader's 33 ms), the shake keeps time, not samples:
 // read every 4 ms or every 16 ms, the swing turns about every two
 // shake_flips (a whole swing RTGCWII_SHAKE_PERIOD counts, four a flip),
@@ -732,6 +752,7 @@ int main() {
     TestStickAndRest();
     TestPointer();
     TestPointerInHomeMenu();
+    TestMenuRunsNoWrap();
     TestShake();
     TestCamera();
     TestFloatBits();

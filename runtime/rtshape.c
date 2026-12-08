@@ -289,6 +289,12 @@ void rtshape_reset(struct rtshape* sh, uint32_t i) {
 #endif
 }
 
+void rtshape_menu(struct rtshape* sh, uint32_t seen, int within) {
+    const int counts = seen != 0 && seen != sh->menu_over;
+    sh->menu = (uint32_t)(counts && within);
+    if (counts && !within) sh->menu_over = seen;
+}
+
 void rtshape_camera(struct rtshape* sh, uint32_t port, uint32_t mode) {
     if (port >= RTSHAPE_PORTS) return;
     if (mode != 0) {

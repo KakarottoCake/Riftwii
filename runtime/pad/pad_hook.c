@@ -3186,18 +3186,17 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
  * is shown to the game's PADRead as empty, so a game that reads both kinds
  * (Mario Kart Wii: one GameCube controller as a Wii Remote + Nunchuk was
  * two players) gets one player per person, the rule a Classic Controller's
- * own Wii Remote already follows (pad_classic_hidden). Every port the
- * stand-in has, a real Wii Remote on its number or not: in these choices a
- * GameCube controller is never a GameCube controller to the game. Not with
- * "connected only" (rtslot.inputless), where a pack reads the ports itself.
- * The motor bit goes too; SIProbe keeps its answer (overlay_mask), since
- * the stand-in's rumble goes through that port (pad_motor_set). */
+ * own Wii Remote already follows (pad_classic_hidden). Which ports is
+ * rtslot_pad_hidden's to say: not one whose number a real Wii Remote took,
+ * nor any with "connected only". The motor bit goes too. SIProbe leaves
+ * these ports to the game's own answer (pad_on_si_probe), but overlay_mask
+ * keeps them, since the stand-in's rumble goes through it (pad_motor_set). */
 static uint32_t pad_gcwii_hide_ports(const struct rtgcwii* w, uint8_t* status, uint32_t motor) {
+    const uint32_t hidden = rtslot_pad_hidden(&w->slot);
     uint32_t i, k;
-    if (w->slot.inputless) return motor;
     for (i = 0; i < GCAD_PORTS && i < RTGCWII_CHANNELS; ++i) {
         uint8_t* const s = status + i * PAD_STATUS_BYTES;
-        if (!((w->slot.present >> i) & 1u)) continue;
+        if (!((hidden >> i) & 1u)) continue;
         for (k = 0; k < PAD_STATUS_BYTES; ++k) s[k] = 0;
         s[10] = 0xFF; /* PAD_ERR_NO_CONTROLLER */
         motor &= ~(0x80000000u >> i);
@@ -3322,7 +3321,7 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
         /* While the game's HOME Menu runs, every stand-in's pointer is on
          * the control stick, as the hand of whoever opened it is
          * (rtshape.menu). */
-        w->shape.menu = (uint32_t)pad_classic_menu_runs(c, t);
+        rtshape_menu(&w->shape, c->home.menu_seen, pad_classic_menu_runs(c, t));
 #endif
 #if defined(RT_PAD_FORM_REMOTE)
         /* With the Classic Controllers among the ports (pad_classic_place),
@@ -3583,6 +3582,13 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
  * filled read the game's own answer stands. No counter of its calls: the
  * context of the blob without the HOME Menu has no word left (256 bytes). */
 uint32_t pad_on_si_probe(struct rt_pad_context* c, uint32_t chan, uint32_t type) {
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
+    /* A port the game's PADRead is shown empty (pad_gcwii_hide_ports) isn't
+     * answered as a controller either. */
+    if (c->gcwii)
+        return rt_si_probe(chan, type,
+                           c->overlay_mask & ~rtslot_pad_hidden(&((const struct rtgcwii*)(uintptr_t)c->gcwii)->slot));
+#endif
     return rt_si_probe(chan, type, c->overlay_mask);
 }
 

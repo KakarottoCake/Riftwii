@@ -227,6 +227,8 @@ enum rtslot_owner rtslot_owner(const struct rtslot* s, uint32_t slot, uint32_t h
 
 uint32_t rtslot_standin_slots(const struct rtslot* s) { return s->present & ~s->real; }
 
+uint32_t rtslot_pad_hidden(const struct rtslot* s) { return s->inputless ? 0u : rtslot_standin_slots(s); }
+
 int rtslot_next_tell(struct rtslot* s, uint32_t home, int remote_shapes, uint32_t skip, uint32_t* slot,
                      int32_t* reason) {
     const uint32_t keep = home < RTSLOT_SLOTS ? 1u << home : 0u;

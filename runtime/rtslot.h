@@ -75,6 +75,15 @@ enum rtslot_owner rtslot_owner(const struct rtslot* s, uint32_t slot, uint32_t h
 /* The slots the permanent stand-in holds (plugged in, no real controller),
  * one bit each; rtslot_on: whether it holds `slot`. */
 uint32_t rtslot_standin_slots(const struct rtslot* s);
+
+/* The GameCube ports the game's own PADRead is shown empty in the Wii
+ * controller choices (one bit each): those whose controller the permanent
+ * stand-in plays as a Wii controller, so a game that reads both kinds
+ * (Mario Kart Wii) gets one player per person. None with "connected only"
+ * (inputless: a pack reads the ports itself), and not one whose slot a
+ * real controller holds: that GameCube controller isn't playing as it, so
+ * it stays the game's GameCube controller, as before. */
+uint32_t rtslot_pad_hidden(const struct rtslot* s);
 int rtslot_on(const struct rtslot* s, uint32_t slot);
 
 /* --- A real controller's evidence. */
