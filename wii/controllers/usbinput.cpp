@@ -72,6 +72,8 @@ u8 g_udraw_buttons[kChannels] = {};
 // channel. libogc keeps btns_h as it was on a frame without a report from
 // that Remote, or with no Remote at all, so they are taken out again first.
 u32 g_wpad_held[kChannels] = {};
+// The presses among them that began this frame (UsbInputAddedPresses).
+u32 g_wpad_down[kChannels] = {};
 // The USB tablet's latest sample.
 tb_sample g_tablet;
 bool g_tablet_seen = false;
@@ -231,7 +233,10 @@ void PenButtons(int chan, bool a_now, bool a_before, bool b_now, bool b_before) 
             w->btns_u &= ~bit;  // libogc's, from last frame's held
             g_wpad_held[chan] |= bit;
         }
-        if (now && !before) w->btns_d |= bit;
+        if (now && !before) {
+            w->btns_d |= bit;
+            g_wpad_down[chan] |= bit;
+        }
         if (!now && before) w->btns_u |= bit;
     };
     apply(WPAD_BUTTON_A, a_now, a_before);
@@ -244,6 +249,7 @@ void ClearPenButtons() {
         WPADData* w = userInput[c].wpad;
         if (w) w->btns_h &= ~g_wpad_held[c];
         g_wpad_held[c] = 0;
+        g_wpad_down[c] = 0;
     }
 }
 
@@ -444,6 +450,11 @@ void UsbInputAfterPointers() {
     DrainTablets();
     MouseAndTablet();
     UDraws();
+}
+
+u32 UsbInputAddedPresses(int chan) {
+    if (chan < 0 || chan >= kChannels) return 0;
+    return g_wpad_down[chan];
 }
 
 int UsbInputTakePages() {

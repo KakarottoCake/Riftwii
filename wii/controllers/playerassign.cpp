@@ -41,10 +41,22 @@ bool ReadPlayerDevices(PlayerDevices& devices) {
 }
 
 PlayerOrder CurrentPlayerOrder() {
-    if (g_chosen) return g_order;
     PlayerOrder order{};
-    for (unsigned channel = 0; channel < order.size(); ++channel)
-        WpadReadAddress(channel, order[channel]);
+    if (g_chosen) {
+        order = g_order;
+    } else {
+        for (unsigned channel = 0; channel < order.size(); ++channel)
+            WpadReadAddress(channel, order[channel]);
+    }
+    // A controller unpaired since it was chosen, or one connected for this
+    // session only, can't be given a number: leave its player empty rather
+    // than refuse the whole screen. The stored order forgets it too, so the
+    // save at launch doesn't refuse it either.
+    PlayerDevices devices{};
+    if (ReadPlayerDevices(devices)) {
+        drop_unpaired_players(devices, order);
+        if (g_chosen) g_order = order;
+    }
     return order;
 }
 
@@ -78,6 +90,7 @@ void SavePlayerOrderAfterShutdown() {
         logf("Player numbers were not saved because the paired controller list could not be read.\n");
         return;
     }
+    drop_unpaired_players(before, g_order);
     const auto result = reorder_players(before, g_order, after);
     if (result == PlayerOrderResult::Invalid) {
         logf("Player numbers were not saved because the controller list is unexpected or a chosen controller is not registered.\n");
