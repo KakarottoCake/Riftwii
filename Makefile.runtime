@@ -345,12 +345,17 @@ $(LTO_OBJS) $(LTO_ELFS): Makefile.runtime
 # copy can end before the Wii's own ports' code (copy_bytes in padhook.cpp),
 # and LTO's merged objects have no such name. Every link writes its frames
 # (-fstack-usage) for tools/check_pad_stack.py, as the crash recorder's do.
+# -fconserve-stack keeps LTO from inlining into frames that grow the game's
+# stack: without it the stand-ins' KPAD hook, through the USB driver to the
+# game log's print, went past check_pad_stack.py's limit; with it the
+# deepest hook takes 848 bytes, less than the 1,048 before LTO, for at most
+# 128 bytes more code in a build.
 PADNAMES := pad pada padp padn padan padpn padc padac padw padaw padsw padasw padpt padapt padgc padagc
 PAD_LTO_OBJS := $(foreach b,$(PADNAMES),$(addprefix $(OUT)/$(b)/,pad_hook.o rtgcad.o rthid.o rtleave.o rthome.o \
                 rtrestart.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o))
 PAD_LTO_ELFS := $(foreach b,$(PADNAMES),$(OUT)/$(b)/riftwii_$(b).elf $(OUT)/$(b)/riftwii_$(b)_alt.elf)
 PAD_NATIVE_OBJS := $(foreach b,$(PADNAMES),$(OUT)/$(b)/rtnative.o)
-$(PAD_LTO_OBJS) $(PAD_LTO_ELFS): private CFLAGS += -flto=auto -fstack-usage
+$(PAD_LTO_OBJS) $(PAD_LTO_ELFS): private CFLAGS += -flto=auto -fstack-usage -fconserve-stack
 $(PAD_NATIVE_OBJS): private CFLAGS += -fstack-usage
 $(PAD_LTO_OBJS) $(PAD_LTO_ELFS) $(PAD_NATIVE_OBJS): Makefile.runtime
 
@@ -383,12 +388,15 @@ $(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(
 # The stack each pad build's hooks take on the game's own stack, measured
 # as linked (tools/check_pad_stack.py): fails the build when a hook's
 # deepest path passes its limit. The stand-in builds' rtnative.o, outside
-# LTO, has its own report.
+# LTO, has its own report. The game log's builds give the depth of its
+# print, which the pad code calls through a register while the log records.
 PADSTACK := $(OUT)/pad-stack.ok
-$(PADSTACK): $(PADBUILDS) tools/check_pad_stack.py $(PADSRC)/pad_entry.S
+PADSTACK_WLOG := $(WLOGOUT)/riftwii_wlog.elf $(WLOGTRACEOUT)/riftwii_wlog_trace.elf \
+                 $(WLOGTRANSLATEOUT)/riftwii_wlog_translate.elf
+$(PADSTACK): $(PADBUILDS) $(PADSTACK_WLOG) tools/check_pad_stack.py $(PADSRC)/pad_entry.S
 	@for b in $(PADNAMES); do \
 	  $(PYTHON) tools/check_pad_stack.py $$b $(OUT)/$$b/riftwii_$$b.elf $(PREFIX)objdump $(PADSRC)/pad_entry.S \
-	    $$(ls $(OUT)/$$b/rtnative.su 2>/dev/null) || exit 1; \
+	    $$(ls $(OUT)/$$b/rtnative.su 2>/dev/null) --print $(PADSTACK_WLOG) || exit 1; \
 	done
 	@touch $@
 

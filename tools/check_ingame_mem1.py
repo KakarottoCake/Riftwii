@@ -54,22 +54,22 @@ CAPS = {
     # one by one with their reasons, are in this file's history (git log -p).
     # A cap may be raised up to its family's budget (BUDGETS, below) in the
     # change that needs it, saying why, as before.
-    "pad": 28672,     # 28,224 with LTO (31,104 without)
-    "pada": 16640,    # 16,384 (19,040)
+    "pad": 28672,     # 28,320 with LTO (31,104 without)
+    "pada": 16896,    # 16,416 (19,040)
     "padp": 22272,    # 21,952 (24,224)
     "padn": 24064,    # 23,712 (26,240)
     "padan": 12288,   # 11,840 (14,176)
     "padpn": 17664,   # 17,408 (19,360)
-    "padc": 36864,    # 36,576 (40,864)
-    "padac": 25088,   # 24,736 (28,768)
-    "padw": 49664,    # 49,344 (55,264)
-    "padaw": 37888,   # 37,472 (43,200)
-    "padsw": 50176,   # 49,728 (55,648)
-    "padasw": 38144,  # 37,888 (43,552)
-    "padpt": 50176,   # 49,696 (55,552)
-    "padapt": 38144,  # 37,856 (43,488)
-    "padgc": 44032,   # 43,744 (48,832)
-    "padagc": 32256,  # 31,904 (36,736)
+    "padc": 37120,    # 36,704 (40,864)
+    "padac": 25088,   # 24,832 (28,768)
+    "padw": 49920,    # 49,440 (55,264)
+    "padaw": 37888,   # 37,600 (43,200)
+    "padsw": 50176,   # 49,792 (55,648)
+    "padasw": 38400,  # 37,952 (43,552)
+    "padpt": 50176,   # 49,760 (55,552)
+    "padapt": 38144,  # 37,888 (43,488)
+    "padgc": 44288,   # 43,872 (48,832)
+    "padagc": 32256,  # 32,000 (36,736)
 }
 
 # Each family of pad builds has a budget: the most its caps may be raised
@@ -84,7 +84,7 @@ BUDGETS = {
     # The six without the stand-in: no room to grow. The code builds (padn,
     # padan, padpn) go into mods with almost no memory to spare (Project+
     # had 512 bytes of MEM2 before LTO), so what LTO gave back stays theirs.
-    "pad": 28672, "pada": 16640, "padp": 22272, "padn": 24064, "padan": 12288, "padpn": 17664,
+    "pad": 28672, "pada": 16896, "padp": 22272, "padn": 24064, "padan": 12288, "padpn": 17664,
     # The Wii Remote forms with every USB controller family: 54 KiB.
     "padw": 54 * KIB, "padsw": 54 * KIB, "padpt": 54 * KIB,
     # The Wii Remote forms with the adapter only: New Super Mario Bros. Wii

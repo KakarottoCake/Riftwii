@@ -9,23 +9,33 @@ the frames come from -fstack-usage (the LTO link's reports and rtnative.o's,
 which stays out of LTO), the calls from the disassembly, and each hook's
 deepest path is added up from its entry in the build's header (pad_entry.S).
 
-Calls through a register (the game's own functions: IOS, KPAD and the like)
-are the game's frames, not RiftWii's, and so is the original function a
-replay slot runs; they count as nothing here. A path through RiftWii's own
-code that calls itself fails the check, and so does a hook deeper than
-LIMIT.
+Calls and jumps through a register go to addresses the loader puts in the
+pad context, and the entry's jumps back into the game. All but one are the
+game's own functions (its IOS calls, its connect callbacks, its
+PADControlMotor), whose frames are the game's, as is the original function a
+replay slot runs; they count as nothing here. The one that isn't is the USB
+diagnostic print, the game log's print entry (padhook.cpp's
+log_pad_diagnostics, set while the game log records). Its only caller,
+gcad_env_event, may be inlined into any of its callers, so the print's
+deepest path, measured in the game log's builds given after --print, is
+added at every call or jump through a register in RiftWii's C code. A path
+through RiftWii's own code that calls itself fails the check, and so does a
+hook deeper than LIMIT.
 
-Usage: check_pad_stack.py <name> <elf> <objdump> <pad_entry.S> [extra.su ...]
+Usage: check_pad_stack.py <name> <elf> <objdump> <pad_entry.S> [extra.su ...] --print <wlog.elf> ...
 """
 from pathlib import Path
 import re
 import subprocess
 import sys
 
-# The most stack one hook may take, its entry's own frame included. Before
-# LTO the deepest was 936 bytes (padgc's KPAD read hook, in the builds the
-# console ran until 8 Dec 2026); with LTO it is 992. Raising this needs a
-# console run of the deepest hook's builds first.
+# The most stack one hook may take, its entry's own frame included. In the
+# builds the console ran until 8 Dec 2026 (before LTO) the deepest path,
+# counted as below, was 1,048 bytes: padgc's KPAD read hook through the USB
+# driver to the game log's print, taken only when an IOS call fails while
+# the log records (936 without the print). With LTO and -fconserve-stack it
+# is 848 (padw's, padsw's and padpt's). Raising this needs a console run of
+# the deepest hook's builds first.
 LIMIT = 1024
 
 # The USB driver's functions that call themselves, and how many times at
@@ -41,6 +51,15 @@ RECURSION = {"gcad_on_reply": 1, "gcad_refresh_hid": 1, "gcad_tick": 1}
 # conditional branches without one, and bnl is "not less", so a "bl" at the
 # start or an "l" at the end doesn't tell it alone (CodeRabbit CLI).
 LINKS = re.compile(r"b(?:c|dn?z[tf]?|lt|le|eq|ge|gt|nl|ne|ng|so|ns|un|nu)?la?$")
+
+# A call or jump through a register: bctrl, blrl and bctr, conditional ones
+# included (beqctrl, bdnzlrl, bcctr). The pad code is built with
+# -fno-jump-tables, so a bctr in its C code is a call made last (its frame
+# already gone), not a switch. blr, a return, isn't one.
+REGISTER_EXIT = re.compile(r"\sb[a-z]*(?:ctrl?|lrl)[+-]?(?:\s|$)")
+
+# The game log's print entry, in its build's header (wlog_entry.S).
+PRINT_ENTRY = "wlog_hook_print"
 
 
 def base_name(symbol):
@@ -69,7 +88,7 @@ def read_frames(reports):
 
 def read_code(elf, objdump):
     assembly = subprocess.check_output([str(objdump), "-d", str(elf)], text=True)
-    calls, own_frame, name = {}, {}, None
+    calls, own_frame, register_exits, name = {}, {}, set(), None
     for line in assembly.splitlines():
         symbol = re.match(r"^[0-9a-f]+ <([^>]+)>:", line)
         if symbol:
@@ -83,6 +102,8 @@ def read_code(elf, objdump):
         stwu = re.search(r"\sstwu\s+r1,-(\d+)\(r1\)", line)
         if stwu and name not in own_frame:
             own_frame[name] = int(stwu[1])
+        if REGISTER_EXIT.search(line):
+            register_exits.add(name)
         # Every branch with a target in the build, whatever its condition
         # operands (beq cr7,<address>, bc 12,2,<address>).
         branch = re.search(r"\s(b[a-z]*)[+-]?\s+(?:\S+,)?[0-9a-f]+ <([^>]+)>", line)
@@ -94,7 +115,34 @@ def read_code(elf, objdump):
             inside = "+" in target or (target == name and not LINKS.match(mnemonic))
             if not inside:
                 calls[name].add(target)
-    return calls, own_frame
+    return calls, own_frame, register_exits
+
+
+def print_depth(wlog_elfs, objdump):
+    """The deepest path from the game log's print entry, the most of its builds that have
+    one. Its code is built without stack reports, so each function's frame is its first
+    stwu r1,-N(r1), which is the whole frame for C with no alloca or variable-length
+    arrays (the game log has neither)."""
+    deepest_seen = None
+    for wlog_elf in wlog_elfs:
+        calls, own_frame, register_exits = read_code(wlog_elf, objdump)
+        if PRINT_ENTRY not in calls:
+            continue
+
+        def deepest(symbol, ancestors=()):
+            if symbol in ancestors:
+                raise ValueError("the game log's print calls itself: %s" % " -> ".join(ancestors + (symbol,)))
+            if symbol in register_exits:
+                raise ValueError("the game log's print calls through a register in %s (%s), which this "
+                                 "check can't follow" % (wlog_elf, symbol))
+            below = [deepest(child, ancestors + (symbol,)) for child in calls.get(symbol, ())]
+            return own_frame.get(symbol, 0) + max(below, default=0)
+
+        used = deepest(PRINT_ENTRY)
+        deepest_seen = used if deepest_seen is None else max(deepest_seen, used)
+    if deepest_seen is None:
+        raise ValueError("none of the game log's builds has %s" % PRINT_ENTRY)
+    return deepest_seen
 
 
 def entries(entry_source):
@@ -113,10 +161,11 @@ def without_report(symbol, labels):
             or re.match(r"_(save|rest)[gf]pr", symbol) is not None)
 
 
-def check(name, elf, objdump, entry_source, extra):
+def check(name, elf, objdump, entry_source, extra, wlog_elfs):
     elf = Path(elf)
     frames = read_frames(sorted(elf.parent.glob(elf.name + "*.su")) + [Path(p) for p in extra])
-    calls, own_frame = read_code(elf, objdump)
+    calls, own_frame, register_exits = read_code(elf, objdump)
+    print_used = print_depth(wlog_elfs, objdump)
 
     hooks, labels = entries(entry_source)
 
@@ -138,6 +187,11 @@ def check(name, elf, objdump, entry_source, extra):
         children = [child for child in calls[symbol]
                     if not (base_name(child) in RECURSION and path.count(child) > RECURSION[base_name(child)])]
         below = [deepest(child, path) for child in children]
+        # The print's one caller can be inlined anywhere, so the print
+        # counts at every call or jump through a register in RiftWii's C
+        # code (the entry's assembly only jumps back into the game).
+        if symbol in register_exits and not without_report(symbol, labels):
+            below.append((print_used, ("(the game log's print)",)))
         used, path = max(below, default=(0, ()))
         return frame(symbol) + used, (symbol,) + path
 
@@ -159,11 +213,14 @@ def check(name, elf, objdump, entry_source, extra):
 
 
 def main(argv):
-    if len(argv) < 5:
+    args = argv[1:]
+    split = args.index("--print") if "--print" in args else len(args)
+    args, wlog_elfs = args[:split], args[split + 1:]
+    if len(args) < 4 or not wlog_elfs:
         print(__doc__.strip().splitlines()[-1], file=sys.stderr)
         return 2
     try:
-        check(argv[1], argv[2], argv[3], argv[4], argv[5:])
+        check(args[0], args[1], args[2], args[3], args[4:], wlog_elfs)
     except ValueError as e:
         print("check_pad_stack: %s" % e, file=sys.stderr)
         return 1
