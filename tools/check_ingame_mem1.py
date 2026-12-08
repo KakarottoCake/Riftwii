@@ -90,7 +90,12 @@ CAPS = {
     # spare): RiftWii's own KPAD read also looks, every 250 ms, at the
     # channels the game doesn't KPAD-read itself for a Classic Controller not
     # yet known (CodeRabbit on #680), which left them 192, 96 and 160 spare.
-    "padw": 54 * KIB + 512,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble; 55,168 on 6 Dec; 55,360 on 7 Dec
+    # padw and padsw raised 256 bytes on 8 Dec (Grant's 256 bytes spare): a
+    # GameCube controller playing as a Wii controller is hidden from the
+    # game's own PADRead and SIProbe (Mario Kart Wii counted it as two
+    # players), and every stand-in's HOME Menu hand follows the control
+    # stick, which left them 160 and 224 bytes spare.
+    "padw": 54 * KIB + 768,    # 50,912; 53,408 on 5 Dec; 54,528 with rumble; 55,168 on 6 Dec; 55,360 on 7 Dec; 55,648 on 8 Dec
     # padaw, padsw, padasw and padpt raised 1 KiB more on 5 Dec: a game's
     # WPADRead report is the length its buffer was sized for, taken as the
     # call starts (#658 step 4), which left them 224, 64, 96 and 128 bytes
@@ -98,7 +103,7 @@ CAPS = {
     # of 43,264, padpt 55,168 of 55,296), under the 256 the tight pad
     # builds keep.
     "padaw": 43 * KIB,   # 38,880; 39,776 on 4 Dec; 41,376 on 5 Dec; 42,464 with rumble; 42,784 with step 4
-    "padsw": 55 * KIB,   # 51,296; 53,792 on 5 Dec; 54,880 with rumble; 55,232 with step 4
+    "padsw": 55 * KIB + 256,   # 51,296; 53,792 on 5 Dec; 54,880 with rumble; 55,232 with step 4; 56,096 on 8 Dec
     "padasw": 43 * KIB + 256,  # 39,232; 41,728 on 5 Dec; 41,792 later on 5 Dec; 42,848 with rumble; 43,168 with step 4
     "padpt": 55 * KIB,   # 51,200; 52,096 on 4 Dec; 53,696 on 5 Dec; 54,816 with rumble; 55,168 with step 4
     # padapt raised 1 KiB more on 5 Dec: the adapter driver's rumble for a

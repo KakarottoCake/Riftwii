@@ -81,7 +81,7 @@ In every choice, holding **L + R + Z + Start** together for two seconds opens th
 
 The combo opens the HOME Menu without the adapter too, in a Wii game that reads the Wii's own GameCube ports itself (Mario Kart Wii, Super Smash Bros. Brawl), when a GameCube controller is plugged into one of those ports as the game starts. Plugging it in later, after the game has started, doesn't add the combo; a Wii U has no GameCube ports.
 
-A real Wii Remote that's turned on for the same player takes over from the GameCube controller, and the GameCube controller gets the player back when the Wii Remote is turned off.
+A real Wii Remote that's turned on for the same player takes over from the GameCube controller, and the GameCube controller gets the player back when the Wii Remote is turned off. Meanwhile, in a game that takes GameCube controllers too, the GameCube controller plays as one.
 
 ## Classic Controllers as Wii Remotes
 
