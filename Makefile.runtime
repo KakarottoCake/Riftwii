@@ -425,8 +425,10 @@ $(PADDICT): $(PADDICTBUILDS)
 $(PADDICT).zst: $(PADDICT)
 	$(ZSTD) -q -19 -f -o $@ $<
 
+# zstd gives the frame the .bin's time; touch it so a newer dictionary
+# doesn't make every build pack it again.
 $(OUT)/%.padz: $(OUT)/%.bin $(PADDICT)
-	$(ZSTD) -q -19 -f -D $(PADDICT) -o $@ $<
+	$(ZSTD) -q -19 -f -D $(PADDICT) -o $@ $< && touch $@
 
 $(OUT):
 	@mkdir -p $(OUT)
