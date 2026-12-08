@@ -5001,7 +5001,9 @@ public:
 	}
 	void StopWaiting() {
 		waiting = -1;
-		for (GuiButton* button : buttons) button->ResetState();
+		// ResetState leaves a disabled button disabled, and with the
+		// pointer in use Update never restores them, so enable them here.
+		for (GuiButton* button : buttons) button->SetState(STATE::DEFAULT);
 	}
 	int waiting = -1;
 	riftwii::PlayerAddress captured{};
