@@ -250,6 +250,7 @@ struct LaunchExtras {
     int aspect = -1;              // -1 the game's own, 0 4:3, 1 16:9 (gx_force_aspect)
     bool rumble_off = false;      // gx_rumble_off
     bool speaker_off = false;     // gx_speaker_off
+    bool crash_logs = true;       // the game page's switch, also for channels
     bool gc_standin = false;   // GameCube controllers as Wii controllers (#587, runtime/rtgcwii.h)
     bool gc_standin_nunchuk = false;  // ...as a Wii Remote + Nunchuk, else as Classic Controllers
     bool gc_standin_sideways = false;  // ...as a sideways Wii Remote

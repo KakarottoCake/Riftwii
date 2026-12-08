@@ -131,6 +131,7 @@ struct GameSettings {
     std::string aspect = "global";      // Settings' (LoaderSettings::aspect), or "game", "4:3", "16:9" (gx_force_aspect)
     std::string rumble = "on";          // "off": gx_rumble_off
     std::string speaker = "on";         // "off": gx_speaker_off
+    std::string crash_logs = "on";      // "off": leave the game's crash handler alone
     // GameCube controllers in a Wii game (#587), the menu's "Controllers act
     // as": "off", its Default, leaves them as they are unless an enabled
     // pack asks for a form (pack_gc_controllers), which it then takes;

@@ -5385,6 +5385,9 @@ msgstr "이 게임에서만 진동을 꺼요."
 msgid "Turn Wii Remote sound off for this game only."
 msgstr "이 게임에서만 Wii 리모컨 소리를 꺼요."
 
+msgid "Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working."
+msgstr "게임이 멈추면 문제 보고를 위한 기록을 저장해요. 게임 자체의 오류 화면이 작동하지 않으면 꺼 주세요."
+
 msgid "Lets an imported game use the country names it expects."
 msgstr "다른 지역의 게임이 자신의 지역에 맞는 나라 이름을 쓰게 해요."
 

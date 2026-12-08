@@ -539,6 +539,7 @@ std::string LaunchModel::save(const std::string& existing) const {
     if (game.aspect != "global") text += "*riftwii*\taspect\t" + clean(game.aspect) + "\n";
     if (game.rumble == "off") text += "*riftwii*\trumble\toff\n";
     if (game.speaker == "off") text += "*riftwii*\tspeaker\toff\n";
+    if (game.crash_logs == "off") text += "*riftwii*\tcrash_logs\toff\n";
     if (game.gc_controllers == "classic" || game.gc_controllers == "nunchuk" || game.gc_controllers == "sideways" ||
         game.gc_controllers == "pointing" || game.gc_controllers == "gamecube")
         text += "*riftwii*\tgccontrollers\t" + game.gc_controllers + "\n";
@@ -668,6 +669,8 @@ void LaunchModel::restore(const std::string& text) {
                 game.rumble = value == "off" ? "off" : "on";
             } else if (key == "speaker") {
                 game.speaker = value == "off" ? "off" : "on";
+            } else if (key == "crash_logs") {
+                game.crash_logs = value == "off" ? "off" : "on";
             } else if (key == "gccontrollers") {
                 game.gc_controllers = value == "classic" || value == "nunchuk" || value == "sideways" ||
                                               value == "pointing" || value == "gamecube"

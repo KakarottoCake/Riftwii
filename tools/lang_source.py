@@ -10608,6 +10608,11 @@ T.update({
         "このゲームだけWiiリモコンの音をオフにできます。",
         "Desligue o som do Wii Remote só neste jogo.",
         "Disattiva l’audio del telecomando Wii solo per questo gioco."),
+    "Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working.": (
+        "Guarda un registro si el juego falla, para informar del problema. Desactívalo si la pantalla de errores del propio juego deja de funcionar.",
+        "ゲームが停止したときに問題報告用の記録を保存します。ゲームのエラー画面が動かなくなる場合はオフにしてください。",
+        "Salva um registro quando o jogo trava, para relatar o problema. Desligue se a tela de erro do próprio jogo parar de funcionar.",
+        "Salva un registro quando il gioco si blocca, per segnalare il problema. Disattiva se la schermata di errore del gioco smette di funzionare."),
     "Lets an imported game use the country names it expects.": (
         "Permite que un juego importado use los nombres de país que espera.",
         "海外のゲームがその地域の国名を使えるようにします。",
@@ -11477,6 +11482,8 @@ KO.update({
         "이 게임에서만 진동을 꺼요.",
     "Turn Wii Remote sound off for this game only.":
         "이 게임에서만 Wii 리모컨 소리를 꺼요.",
+    "Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working.":
+        "게임이 멈추면 문제 보고를 위한 기록을 저장해요. 게임 자체의 오류 화면이 작동하지 않으면 꺼 주세요.",
     "Lets an imported game use the country names it expects.":
         "다른 지역의 게임이 자신의 지역에 맞는 나라 이름을 쓰게 해요.",
     "Downloads this game's cover.":
@@ -11899,6 +11906,8 @@ FR.update({
         "Coupez les vibrations pour ce jeu seulement.",
     "Turn Wii Remote sound off for this game only.":
         "Coupez le son de la télécommande Wii pour ce jeu seulement.",
+    "Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working.":
+        "Enregistre les plantages du jeu pour signaler un problème. Désactivez cette option si l’écran d’erreur du jeu ne fonctionne plus.",
     "Lets an imported game use the country names it expects.":
         "Permet à un jeu importé d’utiliser les noms de pays qu’il attend.",
     "Downloads this game's cover.":

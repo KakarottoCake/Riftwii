@@ -396,6 +396,10 @@ static void test_saves() {
     model.game.aspect = "16:9";
     model.game.rumble = "off";
     model.game.speaker = "off";
+    EXPECT_EQ(model.game.crash_logs, std::string("on"));
+    EXPECT_TRUE(model.save().find("crash_logs") == std::string::npos);
+    model.game.crash_logs = "off";
+    EXPECT_TRUE(model.save().find("*riftwii*\tcrash_logs\toff\n") != std::string::npos);
     EXPECT_TRUE(model.save().find("gccontrollers") == std::string::npos);  // off, the default, isn't written
     model.game.gc_controllers = "classic";
     model.game.region_strings = "on";
@@ -409,6 +413,21 @@ static void test_saves() {
     EXPECT_EQ(prefs.game.aspect, std::string("16:9"));
     EXPECT_EQ(prefs.game.rumble, std::string("off"));
     EXPECT_EQ(prefs.game.speaker, std::string("off"));
+    EXPECT_EQ(prefs.game.crash_logs, std::string("off"));
+    // Old files keep recording; only an explicit off disables it.
+    riftwii::LaunchModel old_prefs;
+    old_prefs.restore("*riftwii*\trumble\toff\n*riftwii*\tspeaker\toff\n");
+    EXPECT_EQ(old_prefs.game.crash_logs, std::string("on"));
+    prefs.restore("*riftwii*\tcrash_logs\ton\n");
+    EXPECT_EQ(prefs.game.crash_logs, std::string("on"));
+    prefs.restore("*riftwii*\tcrash_logs\toff\n");
+    prefs.restore("*riftwii*\tcrash_logs\tbogus\n");
+    EXPECT_EQ(prefs.game.crash_logs, std::string("on"));
+    model.game.crash_logs = "on";
+    EXPECT_TRUE(model.save().find("crash_logs") == std::string::npos);
+    old_prefs.game.crash_logs = "off";
+    old_prefs.forget_game_choices();
+    EXPECT_EQ(old_prefs.game.crash_logs, std::string("on"));
     EXPECT_EQ(prefs.game.gc_controllers, std::string("classic"));
     EXPECT_EQ(prefs.game.region_strings, std::string("on"));
     EXPECT_EQ(prefs.game.gc_disc_reads, std::string("drive"));

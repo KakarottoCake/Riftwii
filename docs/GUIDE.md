@@ -594,6 +594,13 @@ USB drive: choose another Saves option on its page.
   follows Settings > Picture > Aspect ratio). Not every game reads the setting in a
   way that can be changed.
 - **Wii Remote rumble** and **Wii Remote speaker**: turn either off for this game.
+- **Crash logs**: *On* (the default) saves a record when the game crashes,
+  for a problem report. Turn it *Off* if the game's own crash screen stops
+  working: for example, a Super Mario Galaxy 2 pack's crash screen that no
+  longer scrolls with the Wii Remote. This also applies to Wii channels
+  started by RiftWii's loader.
+  A code build's **Crash logs** switch on its Mods page must also be *On*
+  to record crashes; either switch being *Off* stops recording.
 - **Region strings fix** (off unless you turn it on) is for a game from
   another region: where the game looks up the console's country names, it
   finds its own region's.

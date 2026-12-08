@@ -10493,7 +10493,7 @@ static bool PrepareWadInMenu(riftwii::wii::NandChannel& channel)
 }
 
 struct RowRef {
-	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GcControllers,
+	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GameCrashLogs, GcControllers,
 		RegionStrings, Language, Cios, NandSource, Server, Favorite, Pack, Option, Note, ResetOptions,
 		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen,
 		GcSharp, GcWidth, GcSpeed, GcVolume, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
@@ -10992,6 +10992,18 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	speaker.on = game.speaker != "off";
 	speaker.value = speaker.on ? tr("On") : tr("Off");
 	add(speaker, {RowRef::What::Speaker});
+	// Channels on a WFS drive go straight to the
+	// system's loader, which never installs RiftWii's crash recorder.
+	const bool wfsChannel = state.use_channel && state.channel_index < state.channels.size() &&
+	                        state.channels[state.channel_index].kind.kind == riftwii::ChannelKind::Wfs;
+	if (!wfsChannel) {
+		FlowRow crashLogs;
+		crashLogs.kind = FlowRow::Kind::Toggle;
+		crashLogs.label = tr("Crash logs");
+		crashLogs.on = game.crash_logs != "off";
+		crashLogs.value = crashLogs.on ? tr("On") : tr("Off");
+		add(crashLogs, {RowRef::What::GameCrashLogs});
+	}
 	FlowRow gcControllers;
 	gcControllers.kind = FlowRow::Kind::Option;
 	gcControllers.label = tr("Controllers act as");
@@ -11258,7 +11270,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	show({W::Width, W::Deflicker, W::Borders, W::VideoMode, W::RegionVideo, W::Aspect});
 	heading(tr("Other"));
 	if (settingsOnly && GameRowNotApplied(state.game_id, W::Cheats)) show({W::Cheats});
-	show({W::Language, W::RegionStrings, W::Cios, W::Server, W::Rumble, W::Speaker, W::GcControllers});
+	show({W::Language, W::RegionStrings, W::Cios, W::Server, W::Rumble, W::Speaker, W::GameCrashLogs, W::GcControllers});
 	if (settingsOnly) show({W::Cover, W::CoverSet, W::CoverPick, W::GameTdbEntry});
 	// What RiftWii's extras take of the game's memory this time.
 	const riftwii::ExtrasBudget budget = riftwii::wii::EstimateExtras(state);
@@ -17298,6 +17310,7 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	if (riftwii::gc_volume_boost_db(g) != 0) ++changed;
 	if (g.rumble == "off") ++changed;
 	if (g.speaker == "off") ++changed;
+	if (g.crash_logs == "off") ++changed;
 	if (g.gc_controllers == "classic" || g.gc_controllers == "nunchuk" || g.gc_controllers == "sideways" ||
 	    g.gc_controllers == "pointing" || g.gc_controllers == "gamecube")
 		++changed;
@@ -17729,6 +17742,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Turn rumble off for this game only."));
 			else if (ref.what == RowRef::What::Speaker)
 				say(tr("Turn Wii Remote sound off for this game only."));
+			else if (ref.what == RowRef::What::GameCrashLogs)
+				say(tr("Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working."));
 			else if (ref.what == RowRef::What::GcControllers)
 				// The chosen one's help (GcControllersHelp).
 				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id)));
@@ -17900,6 +17915,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::Aspect) game.aspect = StepValue(kAspects, game.aspect, direction);
 			else if (ref.what == RowRef::What::Rumble) game.rumble = game.rumble == "off" ? "on" : "off";
 			else if (ref.what == RowRef::What::Speaker) game.speaker = game.speaker == "off" ? "on" : "off";
+			else if (ref.what == RowRef::What::GameCrashLogs) game.crash_logs = game.crash_logs == "off" ? "on" : "off";
 			else if (ref.what == RowRef::What::GcControllers) game.gc_controllers = StepValue(kGcControllers, game.gc_controllers, direction);
 			else if (ref.what == RowRef::What::RegionStrings) game.region_strings = game.region_strings == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::Language) game.language = StepValue(kGameLanguages, game.language, direction);
@@ -18020,6 +18036,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					game.language = fresh.language;
 					game.rumble = fresh.rumble;
 					game.speaker = fresh.speaker;
+					game.crash_logs = fresh.crash_logs;
 					game.gc_controllers = fresh.gc_controllers;
 					game.cios = fresh.cios;
 					game.server = fresh.server;
