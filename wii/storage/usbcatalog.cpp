@@ -2663,10 +2663,10 @@ bool d2x_slot_allowed(int slot, std::string& why) {
     return false;
 }
 
-CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd) {
+CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter) {
     CiosCheck check;
     if (running_in_dolphin()) return check;
-    for (int slot : image_cios_order(game, chosen, uses_sd)) {
+    for (int slot : image_cios_order(game, chosen, uses_sd, riftwii_adapter)) {
         if (!slot_has_ticket(slot)) continue;
         std::string why;
         if (!d2x_slot_allowed(slot, why)) {
