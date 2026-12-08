@@ -1745,8 +1745,11 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		item.to_build = r.game && !r.game->gc_patch_source.empty();
 		item.hue = skin::HueFor(r.id);
 		std::uint8_t caseRgb[3];
+		// GameTDB lists a channel under its four-letter key ("WBME"), and
+		// the game details keep it there; the player's file still goes by
+		// the whole ID.
 		std::string databaseCase;
-		riftwii::wii::PeekCaseColour(r.id, databaseCase);
+		riftwii::wii::PeekCaseColour(GameInfoKey(r.id, r.entry.kind == HomeEntry::Kind::Channel), databaseCase);
 		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), databaseCase, caseRgb);
 		item.caseColour = {caseRgb[0], caseRgb[1], caseRgb[2], 255};
 		items.push_back(std::move(item));
