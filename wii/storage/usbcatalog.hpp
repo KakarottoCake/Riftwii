@@ -51,6 +51,10 @@ struct ImageGame {
     // opened at this scan: the GameCube scan need not open it either. Not
     // `checked`: picking it still reads its header.
     bool cached_wii = false;
+    // A GameCube ISO listed from sd:/riftwii/imagecache.txt, without being
+    // opened at this scan. Picking it reads its header again
+    // (check_image_game) before its choices or memory card are chosen.
+    bool cached_gamecube = false;
     // An RVZ image: whether RiftWii plays it (riftwii/rvz.hpp's check_rvz),
     // filled when it is opened. Unsupported ones are listed, and picking
     // one says why it cannot play.
