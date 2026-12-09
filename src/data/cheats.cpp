@@ -323,7 +323,10 @@ std::string resolve_cheat_source(const std::string& game_id, const std::string& 
     missing = !saved.empty() && std::find(paths.begin(), paths.end(), saved) == paths.end();
     if (!saved.empty() && !missing && valid_cheat_source(saved) &&
         cheat_file_name(game_id, saved.substr(saved.rfind('/') + 1))) return saved;
-    return "sd:/riftwii/cheats/" + game_id + ".txt";
+    const std::string main = "sd:/riftwii/cheats/" + game_id + ".txt";
+    const bool main_there = std::find(paths.begin(), paths.end(), main) != paths.end();
+    if (missing && !main_there && !paths.empty()) return paths.front();
+    return main;
 }
 
 void GameSettings::select_cheat_source(const std::string& path) {

@@ -11097,11 +11097,25 @@ static std::string GameValue(const std::string& v, const std::string& global, st
 	if (v == "global") return tr("Default ({1})", {name(global)});
 	return name(v);
 }
-static std::string CheatsValue(const riftwii::GameSettings& g)
+// The cheats a launch applies: the picks of the file it uses. While the
+// chosen file is missing another stands in, and its own picks count, as
+// CheatGct applies them (picks never pass between files).
+static const std::set<std::string>& AppliedCheatNames(const FrontendState& state)
+{
+	static const std::set<std::string> none;
+	const riftwii::GameSettings& g = state.model.game;
+	if (!g.cheats || g.cheat_source.empty()) return g.cheat_names;
+	const std::string used = riftwii::wii::GameCheatPath(state.game_id, g.cheat_source, false);
+	if (used == g.cheat_source) return g.cheat_names;
+	const auto saved = g.cheat_picks.find(used);
+	return saved == g.cheat_picks.end() ? none : saved->second;
+}
+
+static std::string CheatsValue(const riftwii::GameSettings& g, const std::set<std::string>& picked)
 {
 	if (!g.cheats) return tr("Off");
-	if (g.cheat_names.empty()) return tr("On, none picked");
-	return tr("On, {1} picked", {std::to_string(g.cheat_names.size())});
+	if (picked.empty()) return tr("On, none picked");
+	return tr("On, {1} picked", {std::to_string(picked.size())});
 }
 
 // The packs made for the game, as the Mods row counts them.
@@ -11184,8 +11198,9 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	FlowRow cheats;
 	cheats.kind = FlowRow::Kind::Action;
 	cheats.label = tr("Cheats");
-	cheats.value = CheatsValue(game);
-	cheats.on = game.cheats && !game.cheat_names.empty();
+	const std::set<std::string>& cheatsPicked = AppliedCheatNames(state);
+	cheats.value = CheatsValue(game, cheatsPicked);
+	cheats.on = game.cheats && !cheatsPicked.empty();
 	add(cheats, {RowRef::What::Cheats});
 	FlowRow width;
 	width.kind = FlowRow::Kind::Option;
@@ -17806,6 +17821,7 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 	const std::size_t shown = ShownPacks(state, &enabled);
 	const std::string modsOn = enabled == 0 ? std::string() : tr("Mods on: {1}", {std::to_string(enabled)});
 	const riftwii::GameSettings& game = state.model.game;
+	const std::set<std::string>& cheatsPicked = AppliedCheatNames(state);
 	const int changed = ChangedGameSettings(game, state.game_id);
 	const bool favorite = riftwii::wii::Settings().favorites.count(riftwii::wii::TileKey(state)) != 0;
 	const riftwii::wii::ImageGame* gamecube = SelectedGcGame(state);
@@ -17823,7 +17839,7 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 	const bool cheatsLocked = CtgprLocksOthers(state);
 	const std::string cheats = cheatsLocked ? std::string(tr("Off (CTGP-R)"))
 		: GameRowNotApplied(state.game_id, RowRef::What::Cheats)
-		? std::string(tr("Not applied")) : CheatsValue(game);
+		? std::string(tr("Not applied")) : CheatsValue(game, cheatsPicked);
 	// Until a patch's game is made: what making it takes, where the mods
 	// count would be.
 	std::string play = tr("Play"), playValue = modsOn;
@@ -17843,7 +17859,7 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		// row, the cheats and the game's settings under it.
 		add(GameTile::Play, tilesX, kTilesTop, page.right - tilesX, 84, tr("Play"), "", &skin::iconPlay, false);
 		add(GameTile::Cheats, tilesX, 228, halfWidth, 58, tr("Cheats"), cheats, &skin::iconCheats,
-			game.cheats && !game.cheat_names.empty());
+			game.cheats && !cheatsPicked.empty());
 		add(GameTile::Saves, rightX, 228, halfWidth, 58, tr("Boot"), ChannelBootLabel(game.nand_source),
 			&skin::iconSaves, game.nand_source != "auto");
 		add(GameTile::Options, tilesX, kFavoriteY, halfWidth, kFavoriteH, tr("Options"),

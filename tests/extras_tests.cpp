@@ -4201,6 +4201,14 @@ static void TestCheatFileChoices() {
     EXPECT_FALSE(missing);
     EXPECT_EQ(resolve_cheat_source("RMCE01", online, {main, usb}, missing), main);
     EXPECT_TRUE(missing);
+    // The main file chosen and deleted: the file that is left is used.
+    EXPECT_EQ(resolve_cheat_source("RMCE01", main, {usb}, missing), usb);
+    EXPECT_TRUE(missing);
+    EXPECT_EQ(resolve_cheat_source("RMCE01", online, {usb}, missing), usb);
+    EXPECT_TRUE(missing);
+    // Nothing on the card yet (before the first download): the main file.
+    EXPECT_EQ(resolve_cheat_source("RMCE01", main, {}, missing), main);
+    EXPECT_TRUE(missing);
 
     LaunchModel game;
     game.game.cheats = true;

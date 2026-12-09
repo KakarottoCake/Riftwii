@@ -53,7 +53,9 @@ bool cheat_file_name(const std::string& game_id, const std::string& name);
 std::vector<std::string> sort_cheat_sources(const std::string& game_id,
                                            const std::vector<std::string>& paths);
 // No saved choice means the main file. A vanished choice also falls back
-// there, even when another file happens to be present.
+// there, even when another file happens to be present; when the main file
+// is gone too, to the first file that is there (paths' order), so a game
+// whose chosen main file was deleted still finds its other file.
 std::string resolve_cheat_source(const std::string& game_id, const std::string& saved,
                                  const std::vector<std::string>& paths, bool& missing);
 

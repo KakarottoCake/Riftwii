@@ -141,7 +141,9 @@ bool TakeNetworkTest(NetworkTest& result);
 std::string CheatPath(const std::string& game_id);
 // Bounded, sorted text sources on SD and mounted USB, main file first.
 std::vector<std::string> GameCheatSources(const std::string& game_id);
-std::string GameCheatPath(const std::string& game_id, const std::string& saved = {});
+// The file a launch uses for `saved` (resolve_cheat_source); `log` says
+// when the chosen file is gone, off for a page that only counts picks.
+std::string GameCheatPath(const std::string& game_id, const std::string& saved = {}, bool log = true);
 bool ReadGameCheatText(const std::string& path, std::string& text);
 bool SaveGameCheatText(const std::string& path, const std::string& text, std::string& error);
 // The note beside the cheat file that says its codes came from GameHacking.org
