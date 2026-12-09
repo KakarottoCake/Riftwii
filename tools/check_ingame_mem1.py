@@ -54,22 +54,26 @@ CAPS = {
     # one by one with their reasons, are in this file's history (git log -p).
     # A cap may be raised up to its family's budget (BUDGETS, below) in the
     # change that needs it, saying why, as before.
+    # Set again by the same rule on 9 Dec for the builds upstream's #721
+    # grew (a GameCube controller playing as a Wii controller hidden from the
+    # game's own PADRead and SIProbe, 64 to 384 bytes each): the size with
+    # it, the most of this branch and the droppable segments' (step 4).
     "pad": 28672,     # 28,320 with LTO (31,104 without)
     "pada": 16896,    # 16,416 (19,040)
     "padp": 22272,    # 21,952 (24,224)
     "padn": 24064,    # 23,712 (26,240)
     "padan": 12288,   # 11,840 (14,176)
     "padpn": 17664,   # 17,408 (19,360)
-    "padc": 37120,    # 36,704 (40,864)
-    "padac": 25088,   # 24,832 (28,768)
-    "padw": 49920,    # 49,440 (55,264)
-    "padaw": 37888,   # 37,600 (43,200)
-    "padsw": 50176,   # 49,792 (55,648)
-    "padasw": 38400,  # 37,952 (43,552)
-    "padpt": 50176,   # 49,760 (55,552)
-    "padapt": 38144,  # 37,888 (43,488)
+    "padc": 37376,    # 36,704 (40,864); 36,960 with #721
+    "padac": 25344,   # 24,832 (28,768); 25,088 with #721
+    "padw": 50176,    # 49,440 (55,264); 49,824 with #721
+    "padaw": 38400,   # 37,600 (43,200); 37,952 with #721
+    "padsw": 50432,   # 49,792 (55,648); 50,144 with #721
+    "padasw": 38656,  # 37,952 (43,552); 38,272 with #721
+    "padpt": 50432,   # 49,760 (55,552); 50,080 with #721
+    "padapt": 38656,  # 37,888 (43,488); 38,208 with #721
     "padgc": 44288,   # 43,872 (48,832)
-    "padagc": 32256,  # 32,000 (36,736)
+    "padagc": 32512,  # 32,000 (36,736); 32,064 with #721
 }
 
 # Each family of pad builds has a budget: the most its caps may be raised
