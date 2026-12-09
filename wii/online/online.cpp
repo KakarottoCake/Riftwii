@@ -1490,7 +1490,9 @@ std::vector<std::string> GameCheatSources(const std::string& game_id) {
 std::string GameCheatPath(const std::string& game_id, const std::string& saved) {
     bool missing = false;
     const std::string path = resolve_cheat_source(game_id, saved, GameCheatSources(game_id), missing);
-    if (missing)
+    // RiftWii's own file before its first download is "missing" too, and
+    // is still the file used: nothing to say then.
+    if (missing && path != saved)
         logf("Cheats: the chosen file %s is gone; using %s instead.\n", saved.c_str(), path.c_str());
     return path;
 }

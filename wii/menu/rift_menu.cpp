@@ -16009,7 +16009,8 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 			if (row == 1) return true;
 			if (row == 0) {
 				std::string current;
-				const bool unchanged = riftwii::wii::ReadGameCheatText(path, current) && current == original;
+				const bool readable = riftwii::wii::ReadGameCheatText(path, current);
+				const bool unchanged = readable && current == original;
 				current.clear();
 				if (unchanged && riftwii::replace_cheat_code_lines(original, name, lines, error, state.game_revision) &&
 					riftwii::wii::SaveGameCheatText(path, original, error)) {
@@ -16017,9 +16018,15 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 					saved = true;
 					return true;
 				}
+				// The file changed under the editor (edited on a computer, or
+				// downloaded again): the drive is fine, the edit is stale.
+				const bool changedMeanwhile = readable && !unchanged;
 				logf("Cheats: could not save the edited code in %s: %s\n", path.c_str(),
-					unchanged ? error.c_str() : "the file changed while it was being edited");
-				ShowPopup(tr("Edit code"), tr("Could not save code. Check that the drive has room and can be written."), tr("OK"));
+					changedMeanwhile ? "the file changed while it was being edited"
+					: !readable ? "the file could not be read again" : error.c_str());
+				ShowPopup(tr("Edit code"),
+					changedMeanwhile ? tr("The cheat file changed while you were editing, so the code was not saved. Open Edit code again.")
+					: tr("Could not save code. Check that the drive has room and can be written."), tr("OK"));
 				return true;
 			}
 			const std::size_t index = static_cast<std::size_t>(row - 2);
@@ -16057,6 +16064,20 @@ static void MenuCheats(FrontendState& state)
 	bool loaded = false;
 	std::string fileNote = tr("The cheats are in {1}. Edit it on a computer to add your own.",
 		{game.cheat_source.empty() ? riftwii::wii::CheatPath(state.game_id) : game.cheat_source});
+	// The player's chosen file while it is missing (a USB drive unplugged)
+	// and RiftWii's own is shown in its place: the choice is what is saved,
+	// so the file is used again once it is back. Empty when none is missing.
+	std::string keptSource;
+	// Saves the game's choices with the kept file as the choice, the picks
+	// of the file shown kept under its own name.
+	const auto saveChoices = [&](std::string& error) {
+		if (keptSource.empty()) return SaveChoices(state, error);
+		const std::string shown = game.cheat_source;
+		game.select_cheat_source(keptSource);
+		const bool ok = SaveChoices(state, error);
+		game.select_cheat_source(shown);
+		return ok;
+	};
 
 	enum class Act { Use, Source, Download, Cheat, Values, Edit, None };
 	struct Ref {
@@ -16142,14 +16163,18 @@ static void MenuCheats(FrontendState& state)
 		const bool firstChoice = game.cheat_source.empty();
 		const std::string main = riftwii::wii::CheatPath(state.game_id);
 		if (firstChoice) game.cheat_source = main;  // migrate legacy ticks to the main file
-		std::string chosen = riftwii::wii::GameCheatPath(state.game_id, game.cheat_source);
+		const std::string wanted = keptSource.empty() ? game.cheat_source : keptSource;
+		std::string chosen = riftwii::wii::GameCheatPath(state.game_id, wanted);
 		const auto sources = riftwii::wii::GameCheatSources(state.game_id);
 		if (firstChoice && !sources.empty() && std::find(sources.begin(), sources.end(), main) == sources.end())
 			chosen = sources.front();
-		const bool switched = chosen != game.cheat_source;
+		// The first choice is made and saved; a chosen file that is missing
+		// is only stood in for (keptSource).
+		const bool firstSwitch = firstChoice && chosen != game.cheat_source;
+		keptSource = !firstChoice && chosen != wanted ? wanted : std::string();
 		game.select_cheat_source(chosen);
 		fileNote = tr("The cheats are in {1}. Edit it on a computer to add your own.", {chosen});
-		if (switched) {
+		if (firstSwitch) {
 			std::string error;
 			if (!SaveChoices(state, error)) logf("Cheats: could not save the file choice: %s\n", error.c_str());
 		}
@@ -16166,7 +16191,7 @@ static void MenuCheats(FrontendState& state)
 			}
 		}
 		std::string error;
-		if (pruned) SaveChoices(state, error);
+		if (pruned) saveChoices(error);
 	};
 	load(false);
 	build();
@@ -16361,6 +16386,7 @@ static void MenuCheats(FrontendState& state)
 				backBtn.button.ResetState();
 				shownRow = -1;
 				if (picked >= 0) {
+					keptSource.clear();  // the player's own pick replaces a missing one
 					game.select_cheat_source(sources[static_cast<std::size_t>(picked)]);
 					load(false);
 					showSource();
@@ -16378,7 +16404,7 @@ static void MenuCheats(FrontendState& state)
 					game.cheat_names.insert(c.name);
 					game.cheats = true;
 					std::string saveError;
-					if (!SaveChoices(state, saveError)) logf("Cheats: %s\n", saveError.c_str());
+					if (!saveChoices(saveError)) logf("Cheats: %s\n", saveError.c_str());
 					build();
 					list.Refresh();
 					list.Select(acted);
@@ -16420,7 +16446,7 @@ static void MenuCheats(FrontendState& state)
 			}
 			if (changed) {
 				std::string error;
-				if (!SaveChoices(state, error)) say(error);
+				if (!saveChoices(error)) say(error);
 				build();
 				list.Refresh();
 				list.Select(acted);
@@ -16433,6 +16459,8 @@ static void MenuCheats(FrontendState& state)
 
 	HaltGui();
 	mainWindow->Remove(&w);
+	// The game page saves its choices again: with the kept file as the choice.
+	if (!keptSource.empty()) game.select_cheat_source(keptSource);
 }
 
 // What the game page says about the Mods row.
