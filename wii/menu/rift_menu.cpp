@@ -21716,8 +21716,8 @@ static std::string PowerOnNote(riftwii::wii::PowerOnStart state)
 	if (state == riftwii::wii::PowerOnStart::Unfinished)
 		return tr("A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before.");
 	if (state == riftwii::wii::PowerOnStart::OtherProgram)
-		return tr("Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.");
-	return tr("Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.");
+		return tr("Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.");
+	return tr("When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.");
 }
 
 // What turning it on or off did.
@@ -21739,6 +21739,8 @@ static std::string PowerOnResult(riftwii::wii::PowerOnError error, bool turnedOn
 			return tr("The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.");
 		case riftwii::wii::PowerOnError::BackupFailed:
 			return tr("The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.");
+		case riftwii::wii::PowerOnError::CardWriteFailed:
+			return tr("RiftWii couldn't write to the SD card, so nothing was changed.");
 		case riftwii::wii::PowerOnError::BackupUnreadable:
 			return tr("RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed.");
 		case riftwii::wii::PowerOnError::OutOfMemory:
@@ -21790,8 +21792,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	// Settings > Start at power-on, shown only where Priiloader is installed.
 	// Not looked for while the drive scan runs (as HomeRestartsConsole): the
 	// look shares the scan's NAND permission patch and could close it. The
-	// row appears once the scan is done and the section is built again.
-	riftwii::wii::PowerOnStart powerOn = riftwii::wii::DriveScanDone() ? riftwii::wii::ReadPowerOnStart()
+	// row appears when the scan is done (the loop below looks then).
+	bool powerOnLooked = riftwii::wii::DriveScanDone();
+	riftwii::wii::PowerOnStart powerOn = powerOnLooked ? riftwii::wii::ReadPowerOnStart()
 		: riftwii::wii::PowerOnStart::NoPriiloader;
 	// Plain, translated descriptions let search find a setting by what it does.
 	const auto searchDescription = [](RowAction a) -> std::string {
@@ -22876,6 +22879,19 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				ShowPopup(tr("Test network"), tr(networkTest.error.c_str()), tr("OK"));
 		}
 		ClearStaleButtons({&backBtn.button});
+		// Settings opened while the drive scan ran: Priiloader is looked for
+		// now that it has finished, and the rows built again if it is there.
+		if (!powerOnLooked && riftwii::wii::DriveScanDone()) {
+			powerOnLooked = true;
+			powerOn = riftwii::wii::ReadPowerOnStart();
+			if (powerOn != riftwii::wii::PowerOnStart::NoPriiloader) {
+				const int keep = list.Selected();
+				build();
+				list.Refresh();
+				if (!rows.empty()) list.Select(std::min(std::max(keep, 0), static_cast<int>(rows.size()) - 1));
+				shownRow = -1;
+			}
+		}
 		if (twoPane) {
 			ClearStaleButtons({&searchButton->button});
 			// Where the pointers are: on the rows (not the note under them), or on
