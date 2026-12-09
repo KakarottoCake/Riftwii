@@ -55,6 +55,14 @@
  * needs nothing before main either. Moved here on 9 Dec 2026 when the
  * test build's .bss reached 0x80FFF000. */
 #define RIFTWII_STARTUP_INPUT_STACK_BYTES (8 * 1024)
+/* Two buffers written only once the menu runs, moved here on 9 Dec 2026
+ * when Settings > Start at power-on took the test build's .bss past
+ * 0x80FFF000 again: the shelf view's two backdrop pictures
+ * (wii/menu/gui_shelf.cpp, riftwii::kBackdropBytes each, 32 x 44 RGB5A3),
+ * and a launch's copy of the low memory a loader left at 0x80001800 to
+ * 0x80003000 (wii/launch/boot.cpp, StarterLeftovers). */
+#define RIFTWII_SHELF_BACKDROP_BYTES (2 * 32 * 44 * 2)
+#define RIFTWII_STARTER_ROOM_BYTES (0x80003000 - 0x80001800)
 
 #ifdef __cplusplus
 extern "C" {
@@ -69,6 +77,10 @@ extern unsigned char riftwii_covers_stack[RIFTWII_COVERS_STACK_BYTES];
 extern unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
 /* wii/controllers/startupinput.cpp's thread. */
 extern unsigned char riftwii_startup_input_stack[RIFTWII_STARTUP_INPUT_STACK_BYTES];
+/* wii/menu/gui_shelf.cpp's backdrop pictures. */
+extern unsigned char riftwii_shelf_backdrop[RIFTWII_SHELF_BACKDROP_BYTES];
+/* wii/launch/boot.cpp's StarterLeftovers copy. */
+extern unsigned char riftwii_starter_room[RIFTWII_STARTER_ROOM_BYTES];
 /* wii/storage/usbcatalog.cpp's drive check (check_d2x_usb_drive): one
  * sector of any size, the first of the game's drive, read once the menu
  * has opened the game, never before main. */

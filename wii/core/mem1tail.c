@@ -24,6 +24,11 @@ __attribute__((section(".mem1boxart"), aligned(32))) unsigned char riftwii_boxar
  * main like the others. */
 __attribute__((section(".mem1startup"), aligned(32))) unsigned char
     riftwii_startup_input_stack[RIFTWII_STARTUP_INPUT_STACK_BYTES];
+/* The shelf's backdrop pictures and a launch's low-memory copy: filled
+ * before they are read, and only once the menu runs (mem1tail.h). */
+__attribute__((section(".mem1backdrop"), aligned(32))) unsigned char
+    riftwii_shelf_backdrop[RIFTWII_SHELF_BACKDROP_BYTES];
+__attribute__((section(".mem1starter"), aligned(32))) unsigned char riftwii_starter_room[RIFTWII_STARTER_ROOM_BYTES];
 
 /* The USB check's first sector (wii/storage/usbcatalog.cpp,
  * check_d2x_usb_drive): one sector of any size, the first of the game's

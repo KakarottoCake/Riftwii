@@ -6065,3 +6065,54 @@ msgstr "Code de {1} enregistré."
 
 msgid "Downloaded cheats to {1}. Your chosen file stays selected."
 msgstr "Codes téléchargés dans {1}. Le fichier choisi reste sélectionné."
+
+msgid "Start at power-on"
+msgstr "Lancer à l'allumage"
+
+msgid "Starts RiftWii when the Wii is turned on."
+msgstr "Lance RiftWii quand la Wii s'allume."
+
+msgid "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again."
+msgstr "RiftWii ne peut pas lire les réglages de ce Priiloader. Mettez Priiloader à jour, puis réessayez."
+
+msgid "Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off."
+msgstr "Priiloader lance un autre programme pour l'instant. RiftWii le garde sur la carte SD et le remet quand vous désactivez ceci."
+
+msgid "Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away."
+msgstr "Priiloader lance le RiftWii de votre carte SD ou de votre stockage USB quand vous allumez la Wii : les mises à jour s'appliquent tout de suite."
+
+msgid "On. Priiloader starts RiftWii the next time you turn on the Wii."
+msgstr "Activé. Priiloader lancera RiftWii la prochaine fois que vous allumerez la Wii."
+
+msgid "Off. Priiloader starts what it started before."
+msgstr "Désactivé. Priiloader lance ce qu'il lançait avant."
+
+msgid "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card."
+msgstr "Il faut l'installateur de la chaîne fourni avec RiftWii (apps/riftwii_channel) sur la carte SD."
+
+msgid "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again."
+msgstr "L'installateur de la chaîne sur la carte SD est endommagé. Recopiez apps/riftwii_channel depuis le téléchargement de RiftWii."
+
+msgid "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again."
+msgstr "Priiloader n'a pas encore enregistré ses réglages. Éteignez et rallumez la Wii une fois, puis réessayez."
+
+msgid "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again."
+msgstr "La Wii n'a pas laissé RiftWii modifier Priiloader. Lancez RiftWii depuis la Chaîne Homebrew, puis réessayez."
+
+msgid "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed."
+msgstr "Le programme que Priiloader lance pour l'instant n'a pas pu être enregistré sur la carte SD, donc rien n'a été modifié."
+
+msgid "RiftWii ran out of memory. Restart RiftWii, then try again."
+msgstr "RiftWii n'a plus de mémoire. Redémarrez RiftWii, puis réessayez."
+
+msgid "Changing Priiloader didn't work. The Wii still starts safely. Try again."
+msgstr "La modification de Priiloader a échoué. La Wii démarre toujours sans problème. Réessayez."
+
+msgid "Start RiftWii when the Wii turns on?"
+msgstr "Lancer RiftWii quand la Wii s'allume ?"
+
+msgid "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader."
+msgstr "Priiloader lancera RiftWii à chaque allumage de la Wii. Pour aller au menu Wii, utilisez le menu HOME de RiftWii, ou maintenez RESET en allumant la Wii pour ouvrir Priiloader."
+
+msgid "Changing Priiloader's settings..."
+msgstr "Modification des réglages de Priiloader..."

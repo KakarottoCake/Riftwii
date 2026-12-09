@@ -127,7 +127,8 @@ contains theirs names them in its file header, and
   CTGP-R's public signing key are carried as data; no code is copied
   (details in NOTICE.md).
 - **Priiloader** by DacoTaco: how to tell it is installed, from its
-  installer (read only; no code copied).
+  installer, and the layout of its settings and installed-file files, for
+  Start at power-on (read only; no code copied).
 - **Mario Party 4 community decompilation**: documentation of GameCube font
   encoding behavior (read only; no code copied).
 - **OGWS community decompilation**: documentation of Wii sequence envelopes,

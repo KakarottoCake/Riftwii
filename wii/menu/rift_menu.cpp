@@ -138,6 +138,7 @@
 #include "boot.hpp"
 #include "di.hpp"
 #include "nandchannels.hpp"
+#include "poweronboot.hpp"
 #include "demo.h"
 #include "input.h"
 #include "riftwii/apply.hpp"
@@ -21707,6 +21708,43 @@ static const char* SectionAbout(int index)
 // SettingsSection::Count is Settings' search: every section's rows that
 // match what the player types first, in a single list (the search button;
 // `backToHub` there: left with Back, for the two-pane page).
+// Settings > Start at power-on (wii/storage/poweronboot.hpp): the row's note.
+static std::string PowerOnNote(riftwii::wii::PowerOnStart state)
+{
+	if (state == riftwii::wii::PowerOnStart::UnknownSettings)
+		return tr("RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.");
+	if (state == riftwii::wii::PowerOnStart::OtherProgram)
+		return tr("Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.");
+	return tr("Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.");
+}
+
+// What turning it on or off did.
+static std::string PowerOnResult(riftwii::wii::PowerOnError error, bool turnedOn)
+{
+	switch (error) {
+		case riftwii::wii::PowerOnError::None:
+			return turnedOn ? tr("On. Priiloader starts RiftWii the next time you turn on the Wii.")
+				: tr("Off. Priiloader starts what it started before.");
+		case riftwii::wii::PowerOnError::NoInstaller:
+			return tr("This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.");
+		case riftwii::wii::PowerOnError::BadInstaller:
+			return tr("The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.");
+		case riftwii::wii::PowerOnError::NoSettings:
+			return tr("Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.");
+		case riftwii::wii::PowerOnError::UnknownSettings:
+			return PowerOnNote(riftwii::wii::PowerOnStart::UnknownSettings);
+		case riftwii::wii::PowerOnError::Refused:
+			return tr("The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.");
+		case riftwii::wii::PowerOnError::BackupFailed:
+			return tr("The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.");
+		case riftwii::wii::PowerOnError::OutOfMemory:
+			return tr("RiftWii ran out of memory. Restart RiftWii, then try again.");
+		case riftwii::wii::PowerOnError::WriteFailed:
+		default:
+			return tr("Changing Priiloader didn't work. The Wii still starts safely. Try again.");
+	}
+}
+
 static int MenuSettingsSection(FrontendState& state, SettingsSection section, bool& backToHub,
 	const SettingsRestartChoices& onEntry, SettingsPaneState* pane = nullptr)
 {
@@ -21739,12 +21777,14 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		return folder;
 	};
 	enum RowAction { kEmulators, kLanguage, kWidth, kDeflicker, kBorders, kVideoMode, kAspect, kGameLanguage, kGameCios, kWiiSaves, kEmuNandFolder, kEmuNandKeeps, kEmuNandManager, kNonGames, kServer, kHomeTiles, kChannelCorners, kChannelBackground, kPagePeek, kGridSpacing, kHomeSource, kHomeSort, kHomeStart, kStartLastGame, kShowHidden, kPlayHistory, kDiscTile, kWidescreen, kScreenSize, kTheme, kThemeBrowse, kClockFormat, kNoClock, kFont, kSounds, kWiiSounds, kWiiMusic, kMusic, kMusicFile, kLaunchMusic, kLaunchLog, kPageBannerSound, kDiscArt, kReturnTo, kShots, kOnline, kEmulatorCovers, kSteamGridCovers, kSteamGridKey, kSteamGridClear, kNetTest, kNames, kRiiTag, kAppStore, kGcAdapter, kGcRumble, kWiiRumble, kGcTest, kGcCalibrate, kNintendontImport, kUsbInput, kGcCard, kGcBackups, kLeaveButtons, kDiscLight, kNintendontSaves, kParental, kSdGames, kGameFolders, kPackFolder, kIos, kNet, kResync, kDiscCopy,
-		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
+		kMissingCovers, kAll3dCovers, kNetworkShares, kRescan, kPartitionFailures, kUpdate, kReport, kTests, kRvzNote, kGeckoLog, kWiirdDebugger, kWiiChannel, kPowerOn, kUsbHelp, kWhatsNew, kTutorial, kCredits, kResetAll, kExit, kNone, kHeading, kAdvanced };
 	// The RiftWii channel on the Wii Menu (wii/launch/channel.hpp).
 	unsigned channelVersion = 0;
 	const bool channelThere = riftwii::wii::ChannelInstalled(channelVersion);
 	std::string channelWhy;
 	const bool channelCan = riftwii::wii::ChannelInstallerPresent(channelWhy);
+	// Settings > Start at power-on, shown only where Priiloader is installed.
+	riftwii::wii::PowerOnStart powerOn = riftwii::wii::ReadPowerOnStart();
 	// Plain, translated descriptions let search find a setting by what it does.
 	const auto searchDescription = [](RowAction a) -> std::string {
 		switch (a) {
@@ -21838,6 +21878,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kUsbHelp: return tr("How to set up a USB drive.");
 			case kTutorial: return tr("A short tour of RiftWii.");
 			case kWiiChannel: return tr("Start RiftWii from the Wii Menu.");
+			case kPowerOn: return tr("Starts RiftWii when the Wii is turned on.");
 			case kResetAll: return tr("Puts every setting back as it came.");
 			case kCredits: return tr("Who made RiftWii's parts, and its license.");
 			default: return "";
@@ -21893,6 +21934,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kClockFormat: case kNoClock: return "time clock";
 			case kFont: return "text letters";
 			case kResetAll: return "default reset";
+			case kPowerOn: return "priiloader autoboot boot startup power";
 			default: return "";
 		}
 	};
@@ -22413,6 +22455,12 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		wiiChannel.dim = !channelCan;
 		rows.push_back(wiiChannel);
 		actions.push_back(kWiiChannel);
+		if (powerOn != riftwii::wii::PowerOnStart::NoPriiloader) {
+			const bool powerOnOn = powerOn == riftwii::wii::PowerOnStart::On;
+			option(tr("Start at power-on"), powerOnOn ? tr("On") : tr("Off"), powerOnOn, kPowerOn,
+				FlowRow::Kind::Toggle);
+			rows.back().dim = powerOn == riftwii::wii::PowerOnStart::UnknownSettings;
+		}
 		command(tr("Reset all settings"), tr("Reset"), kResetAll);
 		FlowRow credits;
 		credits.kind = FlowRow::Kind::Action;
@@ -22774,6 +22822,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kWiiChannel:
 				if (!channelCan) return std::string(tr(channelWhy.c_str())) + ".";
 				return tr("Add, update or remove the channel that opens RiftWii from the Wii Menu.");
+			case kPowerOn:
+				return PowerOnNote(powerOn);
 			case kExit:
 				if (riftwii::parental_rules(riftwii::wii::Settings()).exits == riftwii::ParentalExits::Hidden)
 					return tr("Return to the Wii Menu or turn off the console.");
@@ -24023,6 +24073,32 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 							tr("Open"), tr("Cancel")) == 0) {
 						menu = MENU_CHANNEL;
 					}
+					break;
+				}
+				case kPowerOn: {
+					if (powerOn == riftwii::wii::PowerOnStart::UnknownSettings) {
+						note(PowerOnNote(powerOn));
+						break;
+					}
+					const bool turnOn = powerOn != riftwii::wii::PowerOnStart::On;
+					if (turnOn && ShowPopup(tr("Start RiftWii when the Wii turns on?"),
+							tr("Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader."),
+							tr("Turn on"), tr("Cancel")) != 0)
+						break;
+					// The drive scan may still be reading the Wii's channels from its NAND.
+					WaitForDriveScan(noteTxt);
+					riftwii::wii::PowerOnError error = riftwii::wii::PowerOnError::None;
+					{
+						BusyScope busy;
+						noteTxt.SetText(tr("Changing Priiloader's settings..."));
+						ResumeGui();
+						usleep(60000);
+						HaltGui();
+						error = riftwii::wii::SetPowerOnStart(turnOn);
+					}
+					powerOn = riftwii::wii::ReadPowerOnStart();
+					rebuild();
+					note(PowerOnResult(error, turnOn));
 					break;
 				}
 				case kExit:

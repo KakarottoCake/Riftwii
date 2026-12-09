@@ -278,6 +278,7 @@ The build compiles every folder into one, so no two files share a name.
 | `wadinstall.cpp` | Settings > Games > Manage emulated NAND > Install WAD files: `.wad` files from `sd:/wad` into the emulated NAND the channels are listed from |
 | `disccopy.cpp`, `disccopy.hpp` | Settings > Copy a game disc: the Wii disc in the drive to a split `.wbfs` file in `wbfs/` on a FAT32 USB drive or the SD card, every partition kept; restarts the menu under d2x first when needed |
 | `nandchannels.cpp` | WiiWare and Virtual Console games on the Wii and in an emulated NAND on the card: listing them, their banners, the files a start needs |
+| `poweronboot.cpp`, `poweronboot.hpp` | Settings > Help > Start at power-on: the RiftWii channel's forwarder written as Priiloader's installed file and Priiloader set to start it, with Priiloader's own file and choice kept in `sd:/riftwii/priiloader/` and put back when turned off |
 | `movedchannels.cpp` | Channels the Wii Menu moved to the SD card (`sd:/private/wii/title/<code>/content.bin`): their contents read and decrypted with this Wii's key (or a BootMii `keys.bin`'s), copied to the title's NAND folder for the game and removed at the next start |
 | `wfsdrive.cpp`, `wfsdrive.hpp` | Dragon Quest X's WFS drive as the USB scan finds it: opened with the Wii's WFS key, what is installed on it kept for Home and the start |
 | `externalcard.cpp` | GameCube memory card images listed from a folder for import, and the path of a game's card from another source (`ListImportCards`, `ExternalCardPath`) |
@@ -464,6 +465,7 @@ reader helpers stay beside their source.
 | `channelupdate` | Deciding whether the installed RiftWii channel needs an update and tracking installer attempts |
 | `d2xversion` | Reading a cIOS's d2x identity, accepted versions and update reminders |
 | `nandcheck`, `nandlist` | The saved NAND-permission repair note and bounded NAND folder listings |
+| `priiloaderboot` | Priiloader's files for Start at power-on: the autoboot byte of `loader.ini`, the installed file's `main.nfo`, and finding the forwarder in the RiftWii Channel Installer (`tests/priiloaderboot_tests.cpp`) |
 | `offlinegames`, `offlinegames.inc` | GameTDB-derived game IDs with no online play |
 | `sha1`, `sha256` | Hashes used for game data, plugins and downloads |
 | `stashimage` | Validating/finding entries in the build's start-up stash |
