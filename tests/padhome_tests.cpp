@@ -469,6 +469,31 @@ void TestReadsPads() {
     EXPECT_TRUE(!rthome_reads_pads(&w, 0xFFFFFFF0u + 20u, kWindow));  // the next lap
 }
 
+// The pad code's own check between PADReads (the Classic Controllers'):
+// the menu runs within the whole linger, and a menu seen to close stays
+// closed when the time base wraps round to its last frame.
+void TestMenuRuns() {
+    rthome h = Fresh();
+    EXPECT_TRUE(!rthome_menu_runs(&h, 1000, kLinger));  // no menu yet
+    rthome_menu_frame(&h, 5000);
+    EXPECT_TRUE(rthome_menu_runs(&h, 5000, kLinger));
+    EXPECT_TRUE(rthome_menu_runs(&h, 5000 + kLinger - 1, kLinger));  // past the probes' window, still running
+    EXPECT_TRUE(!rthome_menu_runs(&h, 5000 + kLinger, kLinger));
+    (void)rthome_stand_in(&h, 5000 + kLinger - 1);  // a PADRead within the linger: nothing noted
+    EXPECT_TRUE(rthome_menu_runs(&h, 5000 + 10, kLinger));
+    (void)rthome_stand_in(&h, 5000 + kLinger);  // the PADRead that sees it close
+    EXPECT_TRUE(!rthome_menu_runs(&h, 5000, kLinger));                // wrapped round to its last frame
+    EXPECT_TRUE(!rthome_menu_runs(&h, 5000 + kLinger - 1, kLinger));
+    rthome_menu_frame(&h, 5000 + 40);  // the menu again, on a later lap
+    EXPECT_TRUE(rthome_menu_runs(&h, 5000 + 50, kLinger));
+    // Near the wrap itself: the frame's time and the check's straddle it.
+    rthome w = Fresh();
+    rthome_menu_frame(&w, 0xFFFFFFF0u);
+    EXPECT_TRUE(rthome_menu_runs(&w, 0x10u, kLinger));  // across the wrap itself
+    (void)rthome_stand_in(&w, 0xFFFFFFF0u + kLinger);
+    EXPECT_TRUE(!rthome_menu_runs(&w, 0xFFFFFFF0u, kLinger));  // the next lap
+}
+
 void TestFloatBits() {
     EXPECT_EQ(rthome_float_bits(0), 0u);
     EXPECT_EQ(rthome_float_bits(RTHOME_AXIS_FULL), 0x3F800000u);       // 1.0
@@ -576,6 +601,7 @@ int main() {
     TestPointer();
     TestKeep();
     TestReadsPads();
+    TestMenuRuns();
     TestFloatBits();
     TestWpadStatus();
     TestConnectChange();

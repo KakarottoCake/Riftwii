@@ -1335,9 +1335,12 @@ static enum rtslot_owner pad_owner(struct rt_pad_context* c, uint32_t chan, uint
 static uint32_t pad_get32(const uint8_t* p) { return *(const volatile uint32_t*)(const void*)p; }
 
 /* The game's HOME Menu runs: HBMCalc seen within the HOME Menu's linger
- * (pad_on_menu notes it only where the HOME Menu's hooks went in). */
+ * (pad_on_menu notes it only where the HOME Menu's hooks went in), and
+ * not a frame already seen past it (rthome_stand_in, at each PADRead and
+ * probe), so the time base's wrap can't bring the menu back for a moment
+ * (KakarottoCake on #725). */
 static int pad_classic_menu_runs(const struct rt_pad_context* c, uint32_t t) {
-    return c->home.menu_seen != 0 && t - (c->home.menu_seen & ~1u) < c->home.linger;
+    return rthome_menu_runs(&c->home, t, c->home.linger);
 }
 
 #ifdef RT_PAD_FORM_GAMECUBE
