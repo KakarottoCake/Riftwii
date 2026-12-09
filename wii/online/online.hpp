@@ -145,7 +145,10 @@ std::vector<std::string> GameCheatSources(const std::string& game_id);
 // when the chosen file is gone, off for a page that only counts picks.
 std::string GameCheatPath(const std::string& game_id, const std::string& saved = {}, bool log = true);
 bool ReadGameCheatText(const std::string& path, std::string& text);
-bool SaveGameCheatText(const std::string& path, const std::string& text, std::string& error);
+// `written` (when given) is set when the text reached the drive even
+// though the call failed: on USB, only reading the drive again did.
+bool SaveGameCheatText(const std::string& path, const std::string& text, std::string& error,
+                       bool* written = nullptr);
 // The note beside the cheat file that says its codes came from GameHacking.org
 // (riftwii/ghcheats.hpp), and whether it is there and valid.
 std::string CheatSourcePath(const std::string& game_id);

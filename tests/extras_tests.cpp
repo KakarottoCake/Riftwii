@@ -4287,6 +4287,23 @@ static void TestCheatCodeEditing() {
     EXPECT_TRUE(replace_cheat_code_lines(placeholder, "Value", {"04000000 00000007", "04000004 YYYYYYYY"}, error));
     EXPECT_EQ(placeholder, "Value\r\n04000000 00000007\r\n04000004 YYYYYYYY\r\n");
     EXPECT_FALSE(parse_cheat_text("Bad\n04000000 1234567!\n", parsed, error, 0, true));
+
+    // A cheat titled like another's number: every block still has a name
+    // of its own, and the name the list shows writes that block.
+    const std::string clash = "A\n04000000 00000001\n\nA\n04000004 00000002\n\nA (2)\n04000008 00000003\n";
+    EXPECT_TRUE(parse_cheat_text(clash, parsed, error, 0, true));
+    EXPECT_EQ(parsed.cheats.size(), 3u);
+    if (parsed.cheats.size() == 3) {
+        EXPECT_EQ(parsed.cheats[0].name, "A");
+        EXPECT_EQ(parsed.cheats[1].name, "A (2)");
+        EXPECT_EQ(parsed.cheats[2].name, "A (2) (2)");
+        text = clash;
+        EXPECT_TRUE(replace_cheat_code_lines(text, parsed.cheats[2].name, {"04000008 00000009"}, error, 0));
+        EXPECT_EQ(text, "A\n04000000 00000001\n\nA\n04000004 00000002\n\nA (2)\n04000008 00000009\n");
+        text = clash;
+        EXPECT_TRUE(replace_cheat_code_lines(text, parsed.cheats[1].name, {"04000004 00000009"}, error, 0));
+        EXPECT_EQ(text, "A\n04000000 00000001\n\nA\n04000004 00000009\n\nA (2)\n04000008 00000003\n");
+    }
 }
 
 int main() {

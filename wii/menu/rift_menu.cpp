@@ -16034,10 +16034,23 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 					const bool copied = riftwii::can_allocate(original.size() + 1);
 					if (copied) edited = original;
 					if (!copied) error = "not enough memory for a copy of the file";
+					bool written = false;
 					if (copied && riftwii::replace_cheat_code_lines(edited, name, lines, error, state.game_revision) &&
-						riftwii::wii::SaveGameCheatText(path, edited, error)) {
+						riftwii::wii::SaveGameCheatText(path, edited, error, &written)) {
 						original.swap(edited);
 						logf("Cheats: saved the edited code \"%s\" in %s.\n", name.c_str(), path.c_str());
+						saved = true;
+						return true;
+					}
+					if (written) {
+						// The edit is on the USB drive, but the drive couldn't be
+						// read again after it, so its files can't be used until
+						// RiftWii starts again.
+						original.swap(edited);
+						logf("Cheats: saved the edited code \"%s\" in %s, but could not read the USB drive again: %s\n",
+							name.c_str(), path.c_str(), error.c_str());
+						ShowPopup(tr("Edit code"),
+							tr("The code was saved, but the USB drive could not be read again. Restart RiftWii to use it."), tr("OK"));
 						saved = true;
 						return true;
 					}
@@ -16424,10 +16437,12 @@ static void MenuCheats(FrontendState& state)
 				const riftwii::Cheat c = file.cheats[ref.cheat];
 				std::string values, error;
 				if (AskCheatValues(state, c, values, error)) {
-					load(false);
-					// Set means wanted: it is turned on.
+					// Set means wanted: it is turned on, in the picks of the
+					// file the values went into, before the reload can switch
+					// to a chosen file that came back meanwhile.
 					game.cheat_names.insert(c.name);
 					game.cheats = true;
+					load(false);
 					std::string saveError;
 					if (!saveChoices(saveError)) logf("Cheats: %s\n", saveError.c_str());
 					build();

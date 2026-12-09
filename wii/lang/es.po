@@ -6054,6 +6054,9 @@ msgstr "Elige una línea para editar y luego Guardar. Cancelar deja el archivo c
 msgid "Could not save code. Check that the drive has room and can be written."
 msgstr "No se pudo guardar el código. Comprueba que la unidad tenga espacio y permita escribir."
 
+msgid "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it."
+msgstr "El código se guardó, pero la unidad USB no se pudo volver a leer. Reinicia RiftWii para usarla."
+
 msgid "The cheat file changed while you were editing, so the code was not saved. Open Edit code again."
 msgstr "El archivo de trucos cambió mientras lo editabas, así que el código no se guardó. Vuelve a abrir Editar código."
 

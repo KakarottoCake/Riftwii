@@ -6054,6 +6054,9 @@ msgstr "Choisissez une ligne à modifier, puis Enregistrer. Annuler garde le fic
 msgid "Could not save code. Check that the drive has room and can be written."
 msgstr "Impossible d’enregistrer le code. Vérifiez que le support a de la place et permet l’écriture."
 
+msgid "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it."
+msgstr "Le code a été enregistré, mais le stockage USB n'a pas pu être relu. Redémarrez RiftWii pour l'utiliser."
+
 msgid "The cheat file changed while you were editing, so the code was not saved. Open Edit code again."
 msgstr "Le fichier de codes a changé pendant la modification, le code n'a donc pas été enregistré. Rouvrez Modifier le code."
 
