@@ -237,6 +237,18 @@ bool save_backup(int choice, const Bytes& program, bool has_program) {
     return write_card(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length));
 }
 
+// Priiloader still holds RiftWii's program but was set to start something
+// else in its own menu: that choice is what Off should go back to, so it
+// replaces the copy's choice. The copy's program (what Priiloader held
+// before RiftWii's) stays: the program there now is RiftWii's own.
+bool save_backup_choice(int choice) {
+    mkdir("sd:/riftwii", 0777);
+    mkdir(kBackupFolder, 0777);
+    char line[16];
+    const int length = std::snprintf(line, sizeof line, "%d\n", choice);
+    return write_card(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length));
+}
+
 PowerOnError nand_error(s32 result) {
     if (result == kNandRefused) return PowerOnError::Refused;
     if (result == kNoMemory) return PowerOnError::OutOfMemory;
@@ -321,6 +333,15 @@ PowerOnError turn_on(PriiloaderNow& now) {
         }
         logf("Start at power-on: Priiloader's choice %d%s kept in %s.\n", now.choice,
              has_program ? " and its program" : "", kBackupFolder);
+    } else if (now.ours && !unfinished && now.choice != static_cast<int>(PriiloaderAutoboot::InstalledFile)) {
+        if (!save_backup_choice(now.choice)) {
+            logf("Start at power-on: Priiloader's choice %d could not be kept in %s; nothing was changed.\n",
+                 now.choice, kBackupFolder);
+            return PowerOnError::BackupFailed;
+        }
+        logf("Start at power-on: Priiloader holds RiftWii's program but was set to choice %d; that choice is "
+             "kept in %s.\n",
+             now.choice, kBackupFolder);
     }
     mkdir("sd:/riftwii", 0777);
     mkdir(kBackupFolder, 0777);
@@ -407,6 +428,10 @@ PowerOnError turn_off(PriiloaderNow& now) {
     // Menu in its place); a choice the player made since is theirs.
     const bool starts_ours = now.choice == static_cast<int>(PriiloaderAutoboot::InstalledFile) && now.ours;
     const bool restore_choice = starts_ours || unfinished;
+    // The folder may be gone (another card, or sd:/riftwii deleted) while
+    // Priiloader still starts RiftWii: Off must still be able to run.
+    mkdir("sd:/riftwii", 0777);
+    mkdir(kBackupFolder, 0777);
     if (!mark_unfinished()) {
         logf("Start at power-on: %s could not be written; Priiloader is left as it is.\n", kUnfinishedMark);
         return PowerOnError::CardWriteFailed;

@@ -22880,10 +22880,24 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			powerOnLooked = true;
 			powerOn = riftwii::wii::ReadPowerOnStart();
 			if (powerOn != riftwii::wii::PowerOnStart::NoPriiloader) {
-				const int keep = list.Selected();
+				// A press made on the old rows would land on the new ones'
+				// numbering (the row goes in above Reset all settings): it is
+				// dropped. The focus stays on the same setting.
+				(void)list.GetClicked();
+				(void)list.GetClickedBack();
+				const int keepIndex = list.Selected();
+				const bool hadFocus = keepIndex >= 0 && static_cast<std::size_t>(keepIndex) < actions.size();
+				const RowAction keepAction = hadFocus ? actions[static_cast<std::size_t>(keepIndex)] : kNone;
 				build();
 				list.Refresh();
-				if (!rows.empty()) list.Select(std::min(std::max(keep, 0), static_cast<int>(rows.size()) - 1));
+				int focusAt = 0;
+				for (std::size_t i = 0; i < actions.size(); ++i) {
+					if (hadFocus && actions[i] == keepAction) {
+						focusAt = static_cast<int>(i);
+						break;
+					}
+				}
+				if (!rows.empty()) list.Select(focusAt);
 				shownRow = -1;
 			}
 		}
