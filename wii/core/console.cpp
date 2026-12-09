@@ -85,10 +85,25 @@ private:
 
 }  // namespace
 
+namespace {
+void* g_console_xfb = nullptr;
+int g_console_width = 0, g_console_height = 0;
+}  // namespace
+
+bool ConsoleFramebuffer(void*& xfb, int& fb_width, int& fb_height) {
+    xfb = g_console_xfb;
+    fb_width = g_console_width;
+    fb_height = g_console_height;
+    return xfb != nullptr;
+}
+
 void ConsoleStart(bool video_initialised) {
     if (!video_initialised) VIDEO_Init();
     GXRModeObj* rmode = VIDEO_GetPreferredMode(nullptr);
     void* xfb = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
+    g_console_xfb = xfb;
+    g_console_width = rmode->fbWidth;
+    g_console_height = rmode->xfbHeight;
     console_init(xfb, 20, 20, rmode->fbWidth, rmode->xfbHeight, rmode->fbWidth * VI_DISPLAY_PIX_SZ);
     VIDEO_Configure(rmode);
     VIDEO_SetNextFramebuffer(xfb);

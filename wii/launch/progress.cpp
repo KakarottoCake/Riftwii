@@ -175,6 +175,18 @@ bool ToConsoleFont(const char* text, char* out, std::size_t size) {
 // only. A failure shows the log anyway (WaitForChoice).
 u64 g_last_look = 0;
 
+// ProgressLaunchScreen's hint under the card, painted over in its
+// backdrop once the log it promises is on screen.
+int g_hint_y = -1, g_hint_height = 0;
+Yuv g_hint_backdrop{};
+
+void ClearHint() {
+    if (!g_xfb || g_hint_y < 0) return;
+    Fill(0, g_hint_y, (g_stride * 2) & ~1, g_hint_height, g_hint_backdrop);
+    DCFlushRange(g_xfb + g_stride * g_hint_y, static_cast<u32>(g_stride) * 4 * static_cast<u32>(g_hint_height));
+    g_hint_y = -1;
+}
+
 void ShowLogOnButton() {
     if (!g_xfb || !ConsoleDeferred()) return;
     const u64 now = gettime();
@@ -193,6 +205,7 @@ void ShowLogOnButton() {
     }
     if (!pressed) return;
     ConsoleRevealDeferred();
+    ClearHint();
     Redraw();
 }
 
@@ -213,6 +226,73 @@ void ProgressAttach(void* xfb, int fb_width, int fb_height, int x, int y, int wi
     std::strcpy(g_stage, "Getting ready");
     Redraw();
 }
+
+void ProgressLaunchScreen(void* xfb, int fb_width, int fb_height, const char* doing, const char* doing_english,
+                          const char* title, const char* title_fallback, const char* hint, const char* hint_english,
+                          bool show_log) {
+    g_xfb = static_cast<u32*>(xfb);
+    g_stride = fb_width / 2;
+    g_screen_height = fb_height;
+    // Where the menu's launch screen puts them (wii/menu/rift_menu.cpp,
+    // ShowLaunchFrame), in menu units of 640x480 scaled to this
+    // framebuffer: the band down to 112, the card from 48,176 to 592,404,
+    // the hint at 438. Text stays inside the TV's overscan margin.
+    const auto across = [fb_width](int menu_x) { return (menu_x * fb_width / 640) & ~1; };
+    const auto down = [fb_height](int menu_y) { return menu_y * fb_height / 480; };
+    const Yuv backdrop = ToYuv(skin::kBar.r, skin::kBar.g, skin::kBar.b);
+    const Yuv band = ToYuv(skin::kAccent.r, skin::kAccent.g, skin::kAccent.b);
+    const Yuv on_band = ToYuv(skin::kTextOnAccent.r, skin::kTextOnAccent.g, skin::kTextOnAccent.b);
+    const Yuv card = ToYuv(skin::kCard.r, skin::kCard.g, skin::kCard.b);
+    const Yuv dim = ToYuv(skin::kInkDim.r, skin::kInkDim.g, skin::kInkDim.b);
+
+    Fill(0, 0, fb_width & ~1, fb_height, backdrop);
+    Fill(0, 0, fb_width & ~1, down(112), band);
+
+    const int text_x = across(40);
+    const int columns = (across(600) - text_x) / 8;
+    char line[96];
+    const std::size_t room = columns > 0 && static_cast<std::size_t>(columns) + 1 < sizeof(line)
+                                 ? static_cast<std::size_t>(columns) + 1
+                                 : sizeof(line);
+    g_ink = on_band;
+    g_paper = band;
+    if (!ToConsoleFont(doing, line, room)) ToConsoleFont(doing_english, line, room);
+    Text(text_x, down(40), line);
+    // A name the console font can't draw (Japanese, Korean) gives way to
+    // the game's ID.
+    if (ToConsoleFont(title, line, room) || ToConsoleFont(title_fallback, line, room)) {
+        Text(text_x, down(40) + 24, line);
+    }
+
+    const int card_x = across(48), card_y = down(176);
+    const int card_width = across(592) - card_x, card_height = down(404) - card_y;
+    Fill(card_x, card_y, card_width, card_height, card);
+
+    if (!show_log) {
+        g_ink = dim;
+        g_paper = backdrop;
+        if (!ToConsoleFont(hint, line, room)) ToConsoleFont(hint_english, line, room);
+        const int hint_width = 8 * static_cast<int>(std::strlen(line));
+        Text(((fb_width - hint_width) / 2) & ~1, down(438), line);
+        g_hint_y = down(438);
+        g_hint_height = 16;
+        g_hint_backdrop = backdrop;
+    }
+    DCFlushRange(g_xfb, static_cast<u32>(g_stride) * 4 * static_cast<u32>(fb_height));
+
+    // Inside the card: the log's window (whole 8x16 cells), and the
+    // progress line on the card's last rows.
+    const int inset = 16;
+    const int bar_y = card_y + card_height - inset - kBarTop - kBarHeight;
+    const int log_x = (card_x + inset + 1) & ~1;
+    const int log_width = (card_width - 2 * inset) & ~7;
+    const int log_height = (bar_y - inset - card_y - inset) & ~15;
+    if (show_log) ConsoleStartInFrame(xfb, fb_width, fb_height, log_x, card_y + inset, log_width, log_height);
+    else ConsoleDeferInFrame(xfb, fb_width, fb_height, log_x, card_y + inset, log_width, log_height);
+    ProgressAttach(xfb, fb_width, fb_height, log_x, bar_y, log_width);
+}
+
+void ProgressLogShown() { ClearHint(); }
 
 void ProgressStage(const char* stage, int percent) {
     std::snprintf(g_stage, sizeof(g_stage), "%s", stage);

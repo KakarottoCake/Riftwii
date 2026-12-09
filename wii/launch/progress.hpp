@@ -14,6 +14,22 @@ namespace riftwii::wii {
 // `xfb` is the YUYV frame on screen, `fb_width` x `fb_height`; the line
 // takes x..x+width, y..y+32 (the label row, then the bar).
 void ProgressAttach(void* xfb, int fb_width, int fb_height, int x, int y, int width);
+// A launch screen without the menu, for a start that carries on a game
+// the player already saw start from the menu (a GameCube game switching
+// to another program on its disc, a Wii game's own Reset): the theme's
+// band with `doing` and the game's `title`, a card with the progress
+// line on it, and `hint` under it, all in the theme's colours on the
+// whole framebuffer. The log is held behind the card until a button or a
+// failure shows it (console.hpp), as with the game's box on the menu's
+// launch screen; `show_log` (Settings > Launch screen showing the log)
+// prints it on the card from the start, and leaves the hint out. Each text is UTF-8 in the player's language, with its
+// English drawn instead when the console font lacks its letters (the
+// game's ID for its name).
+// The log is on screen (a failure): ProgressLaunchScreen's hint goes.
+void ProgressLogShown();
+void ProgressLaunchScreen(void* xfb, int fb_width, int fb_height, const char* doing, const char* doing_english,
+                          const char* title, const char* title_fallback, const char* hint, const char* hint_english,
+                          bool show_log);
 
 // A new stage at `percent` (0-100). The bar never goes back.
 void ProgressStage(const char* stage, int percent);

@@ -348,6 +348,37 @@ namespace {
 // until a button or a failure asks for it (console.hpp).
 bool g_log_behind_box = false;
 
+// The launch screen of a continuation (see its call in main). The game's
+// name comes from the names list, read for this and let go at once so
+// the launch keeps that memory; the game's ID when it isn't listed.
+void ShowContinuationScreen(const std::vector<std::string>& args) {
+    void* xfb = nullptr;
+    int fb_width = 0, fb_height = 0;
+    if (!riftwii::wii::ConsoleFramebuffer(xfb, fb_width, fb_height)) return;
+    // The progress line looks at the GameCube ports for a button that
+    // shows the log (progress.cpp, ShowLogOnButton): nothing started them
+    // on this path, and PAD_ScanPads without PAD_Init jumps to nowhere.
+    // The Wii Remotes are left off, as the IOS reload ahead would stop them.
+    PAD_Init();
+    // The lines logged behind the card are kept, so a button or a failure
+    // can show them (as the menu's launch does). Off the screen already for
+    // the names list's line, which would flash on the black console.
+    riftwii::wii::LogKeepScreen();
+    riftwii::wii::LogEchoToScreen(false);
+    std::string id;
+    for (const std::string& arg : args) {
+        if (arg.compare(0, 5, "game=") == 0) id = arg.substr(5);
+    }
+    std::string title = id.empty() ? std::string() : riftwii::wii::GameDisplayName(id, std::string());
+    riftwii::wii::ReloadTitles();
+    if (title.empty()) title = id;
+    riftwii::wii::ProgressLaunchScreen(xfb, fb_width, fb_height, riftwii::wii::tr("Starting"), "Starting", title.c_str(),
+                                       id.c_str(),
+                                       riftwii::wii::tr("Press any button to see what RiftWii is doing."),
+                                       "Press any button to see what RiftWii is doing.",
+                                       riftwii::wii::Settings().launch_log == "on");
+}
+
 void EnterConsolePhase(bool music_kept) {
     ShutoffRumble();
     if (!music_kept) ShutdownAudio();
@@ -578,9 +609,15 @@ int main() {
         // mirroring every line to it a second time.
         if (sd_mounted && riftwii::wii::Settings().usb_gecko_log == "on") riftwii::wii::GeckoStart();
         riftwii::wii::ConsoleStart(false);
+        // A game carrying on (a GameCube program switch, a Wii game's own
+        // Reset) looks like the launch the player saw start: a launch
+        // screen with the game's name and a progress bar, the log behind
+        // it. Another loader's start keeps its plain log (docs/HEADLESS.md).
+        if (headless_source == riftwii::wii::HeadlessSource::Continuation) ShowContinuationScreen(headless_args);
         riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
         riftwii::wii::RunHeadless(headless_args, headless_source);
         riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
+        riftwii::wii::ProgressLogShown();
         riftwii::wii::WaitForExit();
         std::exit(0);
     }
