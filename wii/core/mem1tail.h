@@ -50,6 +50,11 @@
  * the scan stack (main's #561). */
 #define RIFTWII_COVERS_STACK_BYTES (16 * 1024)
 #define RIFTWII_BOXART_STACK_BYTES (16 * 1024)
+/* The start-up input thread's (wii/controllers/startupinput.cpp), which
+ * looks for B while RiftWii starts: a thread made in main, so its stack
+ * needs nothing before main either. Moved here on 9 Dec 2026 when the
+ * test build's .bss reached 0x80FFF000. */
+#define RIFTWII_STARTUP_INPUT_STACK_BYTES (8 * 1024)
 
 #ifdef __cplusplus
 extern "C" {
@@ -62,6 +67,8 @@ extern unsigned char riftwii_music_stack[RIFTWII_MUSIC_STACK_BYTES];
  * reader. */
 extern unsigned char riftwii_covers_stack[RIFTWII_COVERS_STACK_BYTES];
 extern unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
+/* wii/controllers/startupinput.cpp's thread. */
+extern unsigned char riftwii_startup_input_stack[RIFTWII_STARTUP_INPUT_STACK_BYTES];
 /* wii/storage/usbcatalog.cpp's drive check (check_d2x_usb_drive): one
  * sector of any size, the first of the game's drive, read once the menu
  * has opened the game, never before main. */
