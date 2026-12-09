@@ -86,16 +86,13 @@ struct rtshape {
     uint32_t pointer_on;
     uint32_t pointer_l;
     uint32_t pointer_l_spoiled;
-    /* The game's HOME Menu runs (rtshape_menu, before each sample): the
-     * Nunchuk and sideways forms' pointer follows the control stick, not
-     * the C-stick, so every player's hand in that menu moves with the same
-     * stick as the hand of whoever opened it (the HOME Menu's own stand-in
-     * has its pointer there; Grant, 5 Dec console run, Mario Kart Wii).
-     * menu_over: the menu's last frame (rthome.menu_seen) once seen past
-     * its linger, so the time base wrapping round (about every 70 s) can't
-     * make that old frame look recent again. In every build, as above. */
+    /* The game's HOME Menu runs (set by the pad code before each sample,
+     * from rthome_menu_runs): the Nunchuk and sideways forms' pointer
+     * follows the control stick, not the C-stick, so every player's hand
+     * in that menu moves with the same stick as the hand of whoever opened
+     * it (the HOME Menu's own stand-in has its pointer there; Grant, 5 Dec
+     * console run, Mario Kart Wii). In every build, as above. */
     uint32_t menu;
-    uint32_t menu_over;
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,
@@ -173,12 +170,6 @@ void rtshape_reset(struct rtshape* sh, uint32_t port);
  * screen on), so the pointer is shown while it is on, as well as after the
  * C-stick moves. */
 void rtshape_camera(struct rtshape* sh, uint32_t port, uint32_t mode);
-
-/* Before each sample: whether the game's HOME Menu runs, from its last
- * frame `seen` (rthome.menu_seen, 0: none) and whether that frame is
- * within the HOME Menu's linger now (`within`). A frame once seen past its
- * linger counts no more, even if the time base wraps round to it. */
-void rtshape_menu(struct rtshape* sh, uint32_t seen, int within);
 
 /* A controller held still with nothing pressed: both accelerometers 1 g
  * along -Y (as KPAD reports a real one at rest), stick and pointer centred,
