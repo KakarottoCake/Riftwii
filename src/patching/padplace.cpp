@@ -168,6 +168,19 @@ PadPlace choose_pad_place(const PadPlaceInput& in) {
     return PadPlace::Mem2;
 }
 
+RuntimeMem2 runtime_mem2_place(const Mem2CodeScan& scan, bool has_reason) {
+    // A 2009+ SDK keeps MEM2 for data only: the runtime's code runs there
+    // only with the set-ups rewritten, and where they can't be, it stays in
+    // MEM1 (CodeRabbit on fork #36: with the adapter and the stand-in off,
+    // nothing else rewrites them).
+    const bool data_only = scan.verdict == Mem2Code::DataOnly ||
+                           (scan.verdict == Mem2Code::Unknown && (scan.data_only_seen || scan.mixed));
+    // Not known to keep MEM2 for data only: MEM2's top, as before.
+    if (!data_only) return RuntimeMem2::Top;
+    const bool rewritable = scan.verdict == Mem2Code::DataOnly && !has_reason;
+    return rewritable ? RuntimeMem2::TopRewrite : RuntimeMem2::Mem1;
+}
+
 const char* pad_place_name(PadPlace place) {
     switch (place) {
     case PadPlace::Mem2: return "MEM2";
