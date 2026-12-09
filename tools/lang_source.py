@@ -12894,16 +12894,21 @@ T.update({
         "RiftWiiはこのPriiloaderの設定を読めません。Priiloaderを更新してから、もう一度試してください。",
         "O RiftWii não consegue ler as configurações deste Priiloader. Atualize o Priiloader e tente de novo.",
         "RiftWii non riesce a leggere le impostazioni di questo Priiloader. Aggiorna Priiloader, poi riprova."),
-    "Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.": (
-        "Ahora Priiloader inicia otro programa. RiftWii lo guarda en la tarjeta SD y lo vuelve a poner cuando desactives esto.",
-        "今、Priiloaderは別のプログラムを起動します。RiftWiiはそれをSDカードに保存し、これをオフにすると元に戻します。",
-        "Agora o Priiloader inicia outro programa. O RiftWii o guarda no cartão SD e o coloca de volta quando você desligar isto.",
-        "Ora Priiloader avvia un altro programma. RiftWii lo conserva sulla scheda SD e lo rimette quando disattivi questa opzione."),
-    "Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.": (
-        "Priiloader inicia el RiftWii de tu tarjeta SD o unidad USB al encender la Wii, así que las actualizaciones se aplican enseguida.",
-        "Wiiの電源を入れると、PriiloaderがSDカードかUSBドライブのRiftWiiを起動するので、更新はすぐに反映されます。",
-        "O Priiloader inicia o RiftWii do cartão SD ou da unidade USB quando você liga o Wii, então as atualizações valem na hora.",
-        "Priiloader avvia il RiftWii sulla scheda SD o sull'unità USB quando accendi la Wii, così gli aggiornamenti valgono subito."),
+    "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.": (
+        "Ahora Priiloader inicia otro programa. Al activar esto se guarda una copia en la tarjeta SD, y al desactivarlo se vuelve a poner.",
+        "今、Priiloaderは別のプログラムを起動します。オンにするとそのコピーをSDカードに保存し、オフにすると元に戻します。",
+        "Agora o Priiloader inicia outro programa. Ao ativar isto, uma cópia fica no cartão SD, e ao desativar ele volta.",
+        "Ora Priiloader avvia un altro programma. Attivando questa opzione se ne conserva una copia sulla scheda SD, e disattivandola viene rimesso."),
+    "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.": (
+        "Cuando esto está activado, Priiloader inicia el RiftWii de tu tarjeta SD o unidad USB al encender la Wii, así que las actualizaciones se aplican enseguida.",
+        "オンのときは、Wiiの電源を入れるとPriiloaderがSDカードかUSBドライブのRiftWiiを起動するので、更新はすぐに反映されます。",
+        "Quando isto está ativado, o Priiloader inicia o RiftWii do cartão SD ou da unidade USB ao ligar o Wii, então as atualizações valem na hora.",
+        "Quando è attivo, Priiloader avvia il RiftWii sulla scheda SD o sull'unità USB all'accensione della Wii, così gli aggiornamenti valgono subito."),
+    "RiftWii couldn't write to the SD card, so nothing was changed.": (
+        "RiftWii no pudo escribir en la tarjeta SD, así que no se cambió nada.",
+        "RiftWiiがSDカードに書き込めなかったので、何も変更していません。",
+        "O RiftWii não conseguiu gravar no cartão SD, então nada foi mudado.",
+        "RiftWii non è riuscito a scrivere sulla scheda SD, quindi non è cambiato nulla."),
     "On. Priiloader starts RiftWii the next time you turn on the Wii.": (
         "Activado. Priiloader iniciará RiftWii la próxima vez que enciendas la Wii.",
         "オンにしました。次にWiiの電源を入れると、PriiloaderがRiftWiiを起動します。",
@@ -12980,10 +12985,12 @@ KO.update({
     "Starts RiftWii when the Wii is turned on.": "Wii를 켜면 RiftWii를 시작해요.",
     "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.":
         "RiftWii가 이 Priiloader의 설정을 읽을 수 없어요. Priiloader를 업데이트한 뒤 다시 시도하세요.",
-    "Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.":
-        "지금은 Priiloader가 다른 프로그램을 시작해요. RiftWii가 그 프로그램을 SD 카드에 보관했다가 이 설정을 끄면 되돌려 놓아요.",
-    "Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.":
-        "Wii를 켜면 Priiloader가 SD 카드나 USB 드라이브에 있는 RiftWii를 시작하므로 업데이트가 바로 적용돼요.",
+    "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.":
+        "지금은 Priiloader가 다른 프로그램을 시작해요. 이 설정을 켜면 그 사본을 SD 카드에 보관하고, 끄면 되돌려 놓아요.",
+    "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.":
+        "이 설정을 켜 두면 Wii를 켤 때 Priiloader가 SD 카드나 USB 드라이브에 있는 RiftWii를 시작하므로 업데이트가 바로 적용돼요.",
+    "RiftWii couldn't write to the SD card, so nothing was changed.":
+        "RiftWii가 SD 카드에 쓰지 못해서 아무것도 바꾸지 않았어요.",
     "On. Priiloader starts RiftWii the next time you turn on the Wii.":
         "켰어요. 다음에 Wii를 켜면 Priiloader가 RiftWii를 시작해요.",
     "Off. Priiloader starts what it started before.": "껐어요. Priiloader는 전과 같은 것을 시작해요.",
@@ -13015,10 +13022,12 @@ FR.update({
     "Starts RiftWii when the Wii is turned on.": "Lance RiftWii quand la Wii s'allume.",
     "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.":
         "RiftWii ne peut pas lire les réglages de ce Priiloader. Mettez Priiloader à jour, puis réessayez.",
-    "Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.":
-        "Priiloader lance un autre programme pour l'instant. RiftWii le garde sur la carte SD et le remet quand vous désactivez ceci.",
-    "Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.":
-        "Priiloader lance le RiftWii de votre carte SD ou de votre stockage USB quand vous allumez la Wii : les mises à jour s'appliquent tout de suite.",
+    "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.":
+        "Priiloader lance un autre programme pour l'instant. Activer ceci en garde une copie sur la carte SD, et le désactiver le remet.",
+    "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.":
+        "Quand ceci est activé, Priiloader lance le RiftWii de votre carte SD ou de votre stockage USB à l'allumage de la Wii : les mises à jour s'appliquent tout de suite.",
+    "RiftWii couldn't write to the SD card, so nothing was changed.":
+        "RiftWii n'a pas pu écrire sur la carte SD : rien n'a été changé.",
     "On. Priiloader starts RiftWii the next time you turn on the Wii.":
         "Activé. Priiloader lancera RiftWii la prochaine fois que vous allumerez la Wii.",
     "Off. Priiloader starts what it started before.": "Désactivé. Priiloader lance ce qu'il lançait avant.",

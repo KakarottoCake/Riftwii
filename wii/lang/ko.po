@@ -6075,11 +6075,14 @@ msgstr "Wii를 켜면 RiftWii를 시작해요."
 msgid "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again."
 msgstr "RiftWii가 이 Priiloader의 설정을 읽을 수 없어요. Priiloader를 업데이트한 뒤 다시 시도하세요."
 
-msgid "Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off."
-msgstr "지금은 Priiloader가 다른 프로그램을 시작해요. RiftWii가 그 프로그램을 SD 카드에 보관했다가 이 설정을 끄면 되돌려 놓아요."
+msgid "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back."
+msgstr "지금은 Priiloader가 다른 프로그램을 시작해요. 이 설정을 켜면 그 사본을 SD 카드에 보관하고, 끄면 되돌려 놓아요."
 
-msgid "Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away."
-msgstr "Wii를 켜면 Priiloader가 SD 카드나 USB 드라이브에 있는 RiftWii를 시작하므로 업데이트가 바로 적용돼요."
+msgid "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away."
+msgstr "이 설정을 켜 두면 Wii를 켤 때 Priiloader가 SD 카드나 USB 드라이브에 있는 RiftWii를 시작하므로 업데이트가 바로 적용돼요."
+
+msgid "RiftWii couldn't write to the SD card, so nothing was changed."
+msgstr "RiftWii가 SD 카드에 쓰지 못해서 아무것도 바꾸지 않았어요."
 
 msgid "On. Priiloader starts RiftWii the next time you turn on the Wii."
 msgstr "켰어요. 다음에 Wii를 켜면 Priiloader가 RiftWii를 시작해요."

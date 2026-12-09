@@ -156,6 +156,25 @@ bool card_file_exists(const char* path) {
     return stat(path, &st) == 0;
 }
 
+// Whether the unfinished mark is on the card. Absent only when the card
+// says there is no such file: any other answer could hide a mark, and a
+// hidden mark would let a copy still needed be saved over or deleted.
+enum class Mark { There, Absent, Unknown };
+
+Mark unfinished_mark() {
+    struct stat st;
+    if (stat(kUnfinishedMark, &st) == 0) return Mark::There;
+    return errno == ENOENT ? Mark::Absent : Mark::Unknown;
+}
+
+// Removes the mark; true once the card says it is gone.
+bool remove_mark() {
+    std::remove(kUnfinishedMark);
+    if (unfinished_mark() == Mark::Absent) return true;
+    logf("Start at power-on: %s could not be removed.\n", kUnfinishedMark);
+    return false;
+}
+
 // The choice Priiloader had before RiftWii, as autoboot.txt holds it.
 // `choice` is -1 when there is no file; false when it can't be read.
 bool read_saved_choice(int& choice) {
@@ -179,16 +198,14 @@ bool read_saved_choice(int& choice) {
 // The mark goes first: cut short after it, the leftover copy is only
 // stale (the next On saves over it), while a mark left without its copy
 // would make the next Off take "no copy" and delete the program just put
-// back.
-void remove_backup() {
-    if (std::remove(kUnfinishedMark) != 0 && card_file_exists(kUnfinishedMark)) {
-        logf("Start at power-on: %s could not be removed, so the copy beside it is kept.\n", kUnfinishedMark);
-        return;
-    }
+// back. False, with the copy kept, when the mark is not surely gone.
+bool remove_backup() {
+    if (!remove_mark()) return false;
     std::remove(kBackupProgram);
     std::remove(kBackupInfo);
     std::remove(kBackupChoice);
     std::remove(kBackupFolder);
+    return true;
 }
 
 bool mark_unfinished() {
@@ -281,7 +298,13 @@ PowerOnError turn_on(PriiloaderNow& now) {
     }
     // After a change that was cut short, Priiloader's files are part
     // RiftWii's: the copy from before stays as it is.
-    const bool unfinished = card_file_exists(kUnfinishedMark);
+    const Mark mark = unfinished_mark();
+    if (mark == Mark::Unknown) {
+        logf("Start at power-on: the card could not say whether %s is there; Priiloader is left as it is.\n",
+             kUnfinishedMark);
+        return PowerOnError::BackupUnreadable;
+    }
+    const bool unfinished = mark == Mark::There;
     if (!unfinished && now.program_read < 0 && now.program_read != kNandNoSuchFile) {
         // A program that is there but can't be read could not be kept.
         logf("Start at power-on: Priiloader's program could not be read (%d), so it is left as it is.\n",
@@ -303,7 +326,7 @@ PowerOnError turn_on(PriiloaderNow& now) {
     mkdir(kBackupFolder, 0777);
     if (!mark_unfinished()) {
         logf("Start at power-on: %s could not be written; nothing was changed.\n", kUnfinishedMark);
-        return PowerOnError::BackupFailed;
+        return PowerOnError::CardWriteFailed;
     }
     // Priiloader never starts a program half written: while the files
     // change, it starts the Wii Menu.
@@ -327,7 +350,11 @@ PowerOnError turn_on(PriiloaderNow& now) {
         logf("Start at power-on: the forwarder is in place, but Priiloader's settings could not be written.\n");
         return PowerOnError::WriteFailed;
     }
-    std::remove(kUnfinishedMark);
+    if (!remove_mark()) {
+        // Priiloader starts RiftWii, but the card still says the change
+        // didn't finish: the row shows that, and Off puts things back.
+        return PowerOnError::WriteFailed;
+    }
     logf("Start at power-on: on. Priiloader starts the RiftWii forwarder (%u bytes) when the Wii is turned on.\n",
          static_cast<unsigned>(length));
     return PowerOnError::None;
@@ -346,7 +373,13 @@ const char* choice_name(PriiloaderAutoboot choice) {
 }
 
 PowerOnError turn_off(PriiloaderNow& now) {
-    const bool unfinished = card_file_exists(kUnfinishedMark);
+    const Mark mark = unfinished_mark();
+    if (mark == Mark::Unknown) {
+        logf("Start at power-on: the card could not say whether %s is there; Priiloader is left as it is.\n",
+             kUnfinishedMark);
+        return PowerOnError::BackupUnreadable;
+    }
+    const bool unfinished = mark == Mark::There;
     if (!now.ours && !unfinished) {
         logf("Start at power-on: already off (Priiloader's program is not RiftWii's).\n");
         return PowerOnError::None;
@@ -376,7 +409,7 @@ PowerOnError turn_off(PriiloaderNow& now) {
     const bool restore_choice = starts_ours || unfinished;
     if (!mark_unfinished()) {
         logf("Start at power-on: %s could not be written; Priiloader is left as it is.\n", kUnfinishedMark);
-        return PowerOnError::BackupFailed;
+        return PowerOnError::CardWriteFailed;
     }
     // While the program changes back, Priiloader starts the Wii Menu (or
     // what it started before RiftWii, when that was not a program).
@@ -411,7 +444,11 @@ PowerOnError turn_off(PriiloaderNow& now) {
              "Off can be tried again.\n");
         return PowerOnError::WriteFailed;
     }
-    remove_backup();
+    if (!remove_backup()) {
+        // Priiloader is as it was, but the mark is still on the card: Off
+        // again is harmless (it puts back the same files) and tidies up.
+        return PowerOnError::WriteFailed;
+    }
     if (restore_choice) {
         logf("Start at power-on: off. Priiloader starts %s again.\n", choice_name(back));
     } else {
@@ -453,8 +490,12 @@ PowerOnStart read_power_on_start() {
              static_cast<unsigned>(now.settings.size));
         return PowerOnStart::UnknownSettings;
     }
-    if (card_file_exists(kUnfinishedMark)) {
-        logf("Start at power-on: an earlier change to Priiloader did not finish (%s is there).\n", kUnfinishedMark);
+    // A mark the card can't rule out counts as there: Off then says why
+    // it can't go on, rather than On saving over a copy still needed.
+    if (unfinished_mark() != Mark::Absent) {
+        logf("Start at power-on: an earlier change to Priiloader did not finish (%s is there or could not be "
+             "checked).\n",
+             kUnfinishedMark);
         return PowerOnStart::Unfinished;
     }
     if (now.choice != static_cast<int>(PriiloaderAutoboot::InstalledFile)) return PowerOnStart::Off;

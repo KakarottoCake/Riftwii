@@ -32,6 +32,7 @@ enum class PowerOnError {
     Refused,           // the Wii's memory refused RiftWii (no hardware access)
     BackupFailed,      // the program Priiloader started could not be kept on the card
     BackupUnreadable,  // Off: the copy on the card is there but could not be read
+    CardWriteFailed,   // the unfinished mark could not be written: nothing was changed
     WriteFailed,       // writing Priiloader's files failed
     OutOfMemory,
 };
