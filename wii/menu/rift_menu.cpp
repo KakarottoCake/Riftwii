@@ -17878,7 +17878,7 @@ static void BuildGameTiles(const FrontendState& state, std::vector<TileSpec>& ti
 		shown == 0 ? tr("None") : enabled == 0 ? tr("Off") : tr("On"),
 		&skin::iconMods, enabled != 0);
 	add(GameTile::Cheats, tilesX, 228, halfWidth, 58, tr("Cheats"), cheats, &skin::iconCheats,
-		game.cheats && !game.cheat_names.empty());
+		game.cheats && !cheatsPicked.empty());
 	add(GameTile::Saves, rightX, 228, halfWidth, 58, tr("Saves"), saves, &skin::iconSaves,
 		!gamecube && (!CtgprSaveFolder(state).empty() || riftwii::wii::EffectiveSaveMode(state) != "nand"));
 	// A full card is a warning, in the theme's colour for one.
