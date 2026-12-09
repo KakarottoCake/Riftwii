@@ -105,7 +105,7 @@ struct rthome {
     /* menu_seen once rthome_stand_in has seen the linger pass it (the menu
      * has closed), 0: none yet. The time base wraps round about every 70
      * seconds, so without it a menu long closed would look like it had run
-     * just now for a moment after each wrap (rthome_reads_pads). */
+     * just now for a moment after each wrap (rthome_menu_runs). */
     uint32_t menu_over;
 };
 
@@ -168,14 +168,19 @@ void rthome_selected(struct rthome* h, int32_t button);
  * refused) or has closed ends the stand-in. */
 uint32_t rthome_stand_in(struct rthome* h, uint32_t now);
 
+/* Whether the game's HOME Menu runs: HBMCalc seen within `window` ticks
+ * (at most the linger), and not a frame rthome_stand_in has already seen
+ * the linger pass (menu_over), so the time base wrapping round can't bring
+ * a menu long closed back for a moment. For the pad code's checks between
+ * PADReads as well (the Classic Controllers'), with the linger. */
+int rthome_menu_runs(const struct rthome* h, uint32_t now, uint32_t window);
+
 /* Whether the blob may read the pads itself at a WPADProbe, when the game
  * has stopped calling PADRead: only while a stand-in is up, or while a
- * HOME Menu runs (HBMCalc within `window` ticks; a Virtual Console game's
- * emulator stops while its menu is open, and the combo, let go there,
- * would never arm again). Not on an ordinary probe, such as a loading
- * screen's, where the game's own pad reads have simply paused, nor for a
- * menu rthome_stand_in has already seen close (menu_over): `window` is at
- * most the linger. */
+ * HOME Menu runs (rthome_menu_runs within `window`; a Virtual Console
+ * game's emulator stops while its menu is open, and the combo, let go
+ * there, would never arm again). Not on an ordinary probe, such as a
+ * loading screen's, where the game's own pad reads have simply paused. */
 int rthome_reads_pads(const struct rthome* h, uint32_t now, uint32_t window);
 
 /* Whether the menu counts as open (for the status's data format: 8, with
