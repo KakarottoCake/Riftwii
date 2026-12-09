@@ -642,9 +642,10 @@ void TestWpadGetInfoBlocking() {
 // block, and the status request (find_wpad_get_info_async_later).
 void TestWpadGetInfoAsyncLater() {
     const std::uint32_t table = 0x80760270u;
-    const auto async = [&](Section& t, std::uint32_t request, bool keeps_callback) {
+    const auto async = [&](Section& t, std::uint32_t request, bool keeps_callback, bool r5_written = false) {
         t.put(stwu_r1(0x90));
         t.put(kMflrR0);
+        if (r5_written) t.put(li(5, 0));
         t.put(lis(6, 0x8076));
         t.put(addi(6, 6, 0x0270));
         t.put(lwzx(30, 6, 0));
@@ -675,6 +676,13 @@ void TestWpadGetInfoAsyncLater() {
         // What it stores isn't its third argument.
         Section t{0x803975B0u, {}};
         async(t, 0x15, false);
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, table), 0u);
+    }
+    {
+        // r5 written before it's kept: no longer the third argument
+        // (CodeRabbit CLI).
+        Section t{0x803975B0u, {}};
+        async(t, 0x15, true, true);
         EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, table), 0u);
     }
     {
