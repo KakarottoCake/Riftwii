@@ -11103,11 +11103,6 @@ static std::string CheatsValue(const riftwii::GameSettings& g)
 	if (g.cheat_names.empty()) return tr("On, none picked");
 	return tr("On, {1} picked", {std::to_string(g.cheat_names.size())});
 }
-static std::string CheatFileShown(const std::string& id)
-{
-	// Named as the player sees the card on a PC.
-	return riftwii::wii::GameCheatPath(id);
-}
 
 // The packs made for the game, as the Mods row counts them.
 static std::size_t ShownPacks(const FrontendState& state, std::size_t* enabled = nullptr)
@@ -15938,7 +15933,7 @@ static bool AskCheatValues(const FrontendState& state, const riftwii::Cheat& c, 
 	std::string& error)
 {
 	error.clear();
-	std::vector<riftwii::CheatField> fields = riftwii::wii::CheatFields(state.game_id, c.name, state.game_revision);
+	std::vector<riftwii::CheatField> fields = riftwii::wii::CheatFields(state.model.game.cheat_source, c.name, state.game_revision);
 	if (fields.empty()) {
 		error = tr("Its values could not be found in the file.");
 		return false;
@@ -15961,11 +15956,97 @@ static bool AskCheatValues(const FrontendState& state, const riftwii::Cheat& c, 
 		if (keys.Result() < 0) return false;
 		f.value = keys.Text();
 	}
-	if (!riftwii::wii::FillCheatValues(state.game_id, c.name, fields, state.game_revision, error)) return false;
+	if (!riftwii::wii::FillCheatValues(state.model.game.cheat_source, c.name, fields, state.game_revision, error)) return false;
 	values.clear();
-	for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.game_id, c.name, state.game_revision))
+	for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.model.game.cheat_source, c.name, state.game_revision))
 		values += std::string(values.empty() ? "" : ", ") + f.letter + " = " + f.value;
 	return true;
+}
+
+// Edits stay in memory until Save. Byte offsets from the parser keep
+// comments, templates, whitespace and mixed line endings untouched.
+static bool EditCheatCode(const FrontendState& state, const std::string& name)
+{
+	const std::string path = state.model.game.cheat_source;
+	std::string original, error;
+	riftwii::CheatFile parsed;
+	if (!riftwii::wii::ReadGameCheatText(path, original) ||
+		!riftwii::parse_cheat_text(original, parsed, error, state.game_revision, true)) {
+		logf("Cheats: could not read the code in %s: %s\n", path.c_str(), error.c_str());
+		ShowPopup(tr("Edit code"), error.find("not enough memory") != std::string::npos
+			? tr("There is not enough free memory.") : tr("Its values could not be found in the file."), tr("OK"));
+		return false;
+	}
+	const riftwii::Cheat* selected = nullptr;
+	for (const riftwii::Cheat& cheat : parsed.cheats) {
+		if (cheat.name == name) selected = &cheat;
+	}
+	if (!selected || selected->code_lines.empty()) return false;
+	std::vector<std::string> lines;
+	std::vector<FlowRow> rows;
+	const std::size_t lineCount = selected->code_lines.size();
+	if (!riftwii::try_reserve(lines, lineCount) || !riftwii::try_resize(rows, lineCount + 2) ||
+		!riftwii::can_allocate(lineCount * 256)) return false;
+	rows[0].kind = FlowRow::Kind::Action;
+	rows[0].label = tr("Save");
+	rows[1].kind = FlowRow::Kind::Action;
+	rows[1].label = tr("Cancel");
+	for (std::size_t i = 0; i < lineCount; ++i) {
+		std::string line = selected->code_lines[i].text;
+		lines.push_back(line);
+		rows[i + 2].kind = FlowRow::Kind::Action;
+		rows[i + 2].label = tr("Line {1}", {std::to_string(i + 1)});
+		rows[i + 2].value = line;
+	}
+	std::string notes;
+	for (const std::string& note : selected->notes) notes += (notes.empty() ? "" : " ") + note;
+	parsed = riftwii::CheatFile{};
+	const std::string help = tr("Choose a line to edit, then Save. Cancel keeps the file as it was.");
+	bool saved = false;
+	RunRowPage(tr("Edit code"), FlatCapped(name, 40), rows,
+		[&](int) { return FlatCappedChars(help + " " + notes, kCheatNoteChars); },
+		[&](int row, const PageAside&) {
+			if (row == 1) return true;
+			if (row == 0) {
+				std::string current;
+				const bool unchanged = riftwii::wii::ReadGameCheatText(path, current) && current == original;
+				current.clear();
+				if (unchanged && riftwii::replace_cheat_code_lines(original, name, lines, error, state.game_revision) &&
+					riftwii::wii::SaveGameCheatText(path, original, error)) {
+					logf("Cheats: saved the edited code \"%s\" in %s.\n", name.c_str(), path.c_str());
+					saved = true;
+					return true;
+				}
+				logf("Cheats: could not save the edited code in %s: %s\n", path.c_str(),
+					unchanged ? error.c_str() : "the file changed while it was being edited");
+				ShowPopup(tr("Edit code"), tr("Could not save code. Check that the drive has room and can be written."), tr("OK"));
+				return true;
+			}
+			const std::size_t index = static_cast<std::size_t>(row - 2);
+			std::string digits = lines[index].substr(0, 8) + lines[index].substr(9, 8);
+			// Only the line being edited gets concrete starting values.
+			// Cancelling its keypad leaves its original placeholders intact.
+			for (char& digit : digits) {
+				if (!std::isxdigit(static_cast<unsigned char>(digit))) digit = '0';
+			}
+			GuiSearchKeys keys(digits, rows[static_cast<std::size_t>(row)].label,
+				FlatCappedChars(notes, kCheatNoteChars), 16);
+			mainWindow->SetState(STATE::DISABLED);
+			mainWindow->Append(&keys);
+			ResumeGui();
+			while (keys.Result() == 0) usleep(20000);
+			HaltGui();
+			mainWindow->Remove(&keys);
+			mainWindow->SetState(STATE::DEFAULT);
+			if (keys.Result() > 0) {
+				digits = keys.Text();
+				digits.insert(0, 16 - digits.size(), '0');
+				lines[index] = digits.substr(0, 8) + " " + digits.substr(8);
+				rows[static_cast<std::size_t>(row)].value = lines[index];
+			}
+			return false;
+		}, nullptr, 0, 2, &skin::iconCheats);
+	return saved;
 }
 
 static void MenuCheats(FrontendState& state)
@@ -15974,10 +16055,10 @@ static void MenuCheats(FrontendState& state)
 	riftwii::CheatFile file;
 	std::string status;
 	bool loaded = false;
-	const std::string fileNote = tr("The cheats are in {1}. Edit it on a computer to add your own.",
-		{CheatFileShown(state.game_id)});
+	std::string fileNote = tr("The cheats are in {1}. Edit it on a computer to add your own.",
+		{game.cheat_source.empty() ? riftwii::wii::CheatPath(state.game_id) : game.cheat_source});
 
-	enum class Act { Use, Source, Download, Cheat, Values, None };
+	enum class Act { Use, Source, Download, Cheat, Values, Edit, None };
 	struct Ref {
 		Act act;
 		std::size_t cheat;
@@ -15995,12 +16076,12 @@ static void MenuCheats(FrontendState& state)
 		rows.push_back(use);
 		refs.push_back({Act::Use, 0});
 		const auto sources = riftwii::wii::GameCheatSources(state.game_id);
-		if (!sources.empty()) {
+		if (sources.size() > 1) {
 			FlowRow source;
 			source.kind = FlowRow::Kind::Action;
-			source.label = tr("Cheat file");
-			source.value = sources.size() > 1 ? tr("Change") : "";
-			source.detail = riftwii::wii::GameCheatPath(state.game_id);
+			source.label = tr("Cheat file: {1}", {game.cheat_source.substr(game.cheat_source.rfind('/') + 1)});
+			source.value = tr("Change");
+			source.detail = game.cheat_source;
 			rows.push_back(source);
 			refs.push_back({Act::Source, 0});
 		}
@@ -16047,14 +16128,32 @@ static void MenuCheats(FrontendState& state)
 				rows.push_back(values);
 				refs.push_back({Act::Values, i});
 			}
+			FlowRow edit;
+			edit.kind = FlowRow::Kind::Action;
+			edit.label = tr("Edit code");
+			edit.indent = true;
+			rows.push_back(edit);
+			refs.push_back({Act::Edit, i});
 		}
 	};
 	// Picks of cheats the file no longer has are dropped, so the game page
 	// counts only what will be applied.
 	const auto load = [&](bool download) {
-		if (game.cheat_source.empty()) game.cheat_source = riftwii::wii::CheatPath(state.game_id);
-		game.select_cheat_source(riftwii::wii::GameCheatPath(state.game_id));
-		loaded = riftwii::wii::LoadGameCheats(state.game_id, state.game_revision, download, file, status);
+		const bool firstChoice = game.cheat_source.empty();
+		const std::string main = riftwii::wii::CheatPath(state.game_id);
+		if (firstChoice) game.cheat_source = main;  // migrate legacy ticks to the main file
+		std::string chosen = riftwii::wii::GameCheatPath(state.game_id, game.cheat_source);
+		const auto sources = riftwii::wii::GameCheatSources(state.game_id);
+		if (firstChoice && !sources.empty() && std::find(sources.begin(), sources.end(), main) == sources.end())
+			chosen = sources.front();
+		const bool switched = chosen != game.cheat_source;
+		game.select_cheat_source(chosen);
+		fileNote = tr("The cheats are in {1}. Edit it on a computer to add your own.", {chosen});
+		if (switched) {
+			std::string error;
+			if (!SaveChoices(state, error)) logf("Cheats: could not save the file choice: %s\n", error.c_str());
+		}
+		loaded = riftwii::wii::LoadGameCheats(state.game_id, state.game_revision, download, file, status, chosen);
 		if (!loaded) return;
 		std::set<std::string> names;
 		for (const riftwii::Cheat& c : file.cheats) names.insert(c.name);
@@ -16098,7 +16197,7 @@ static void MenuCheats(FrontendState& state)
 	// A fourth line of the note would run to y 410, over the source label, so
 	// the note keeps to three lines (ending by y 389) while the label shows.
 	const auto showSource = [&]() {
-		const bool fromGameHacking = riftwii::wii::CheatsFromGameHacking(state.game_id);
+		const bool fromGameHacking = riftwii::wii::CheatsFromGameHacking(state.game_id, game.cheat_source);
 		const std::string from = tr("Cheats from GameHacking.org");
 		sourceTxt.SetText(fromGameHacking ? from.c_str() : "");
 		noteTxt.SetWrap(true, NoteCard::kTextW, fromGameHacking ? NoteCard::kLines - 1 : NoteCard::kLines);
@@ -16142,11 +16241,22 @@ static void MenuCheats(FrontendState& state)
 		const std::size_t before = loaded ? file.cheats.size() : 0;
 		const bool hadFile = loaded;
 		riftwii::wii::CheatSource source = riftwii::wii::CheatSource::Archive;
-		const bool ok = riftwii::wii::DownloadCheats(state.game_id, error, state.model.game.cheat_names, &source);
+		const std::string main = riftwii::wii::CheatPath(state.game_id);
+		const auto savedMain = game.cheat_picks.find(main);
+		const std::set<std::string> none;
+		const auto& mainPicks = game.cheat_source == main ? game.cheat_names
+			: savedMain == game.cheat_picks.end() ? none : savedMain->second;
+		const bool ok = riftwii::wii::DownloadCheats(state.game_id, error, mainPicks, &source);
 		HaltGui();
 		showSource();
 		if (ok) {
 			load(false);
+			if (game.cheat_source != main) {
+				say(tr("Downloaded cheats to {1}. Your chosen file stays selected.", {main}));
+				build();
+				list.Refresh();
+				return;
+			}
 			// Said plainly either way: the same list again looked like
 			// nothing had happened (a tester).
 			const std::size_t now = loaded ? file.cheats.size() : 0;
@@ -16200,13 +16310,15 @@ static void MenuCheats(FrontendState& state)
 				say(FlatCappedChars(note.empty() ? c.name : c.name + ": " + note, kCheatNoteChars));
 			} else if (ref.act == Act::Values) {
 				std::string values;
-				for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.game_id, file.cheats[ref.cheat].name, state.game_revision))
+				for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.model.game.cheat_source, file.cheats[ref.cheat].name, state.game_revision))
 					values += std::string(values.empty() ? "" : ", ") + f.letter + " = " + f.value;
 				say(tr("Values of {1}: {2}. Press A to change them.", {FlatCapped(file.cheats[ref.cheat].name, 60), values}));
+			} else if (ref.act == Act::Edit) {
+				say(tr("Choose a line to edit, then Save. Cancel keeps the file as it was."));
 			} else if (ref.act == Act::Use) {
 				say(tr("Cheats are only applied when this is On."));
 			} else if (ref.act == Act::Source) {
-				say(tr("The cheats are in {1}. Edit it on a computer to add your own.", {riftwii::wii::GameCheatPath(state.game_id)}));
+				say(tr("The cheats are in {1}. Edit it on a computer to add your own.", {game.cheat_source}));
 			} else if (ref.act == Act::Download) {
 				say(riftwii::wii::Settings().online ? tr("Gets the latest cheats from the GeckoCodes archive. Your own cheats and values stay.")
 						      : tr("Downloads are off. Turn on Settings > Online > Downloads first."));
@@ -16225,13 +16337,34 @@ static void MenuCheats(FrontendState& state)
 				changed = true;
 			} else if (ref.act == Act::Source) {
 				const auto sources = riftwii::wii::GameCheatSources(state.game_id);
-				if (sources.size() > 1) {
-					const auto next = StepList(sources, riftwii::wii::GameCheatPath(state.game_id), 1);
-					if (riftwii::wii::SelectGameCheatSource(state.game_id, next)) {
-						load(false);
-						showSource();
-						changed = true;
-					} else say(tr("Could not save the settings to the SD card."));
+				std::vector<FlowRow> choices(sources.size());
+				int current = 0;
+				for (std::size_t i = 0; i < sources.size(); ++i) {
+					choices[i].kind = FlowRow::Kind::Action;
+					choices[i].label = sources[i].substr(sources[i].rfind('/') + 1);
+					choices[i].detail = sources[i];
+					if (sources[i] == game.cheat_source) {
+						choices[i].value = tr("In use");
+						current = static_cast<int>(i);
+					}
+				}
+				int picked = -1;
+				transition::Hold(transition::Kind::SlideForward);
+				mainWindow->Remove(&w);
+				RunRowPage(tr("Cheat file"), gameName, choices,
+					[&](int i) { return sources[static_cast<std::size_t>(i)]; },
+					[&](int i, const PageAside&) { picked = i; return true; }, nullptr, 0, current, &skin::iconCheats);
+				transition::Hold(transition::Kind::SlideBack);
+				mainWindow->Append(&w);
+				list.GetClicked();
+				list.GetClickedBack();
+				backBtn.button.ResetState();
+				shownRow = -1;
+				if (picked >= 0) {
+					game.select_cheat_source(sources[static_cast<std::size_t>(picked)]);
+					load(false);
+					showSource();
+					changed = true;
 				}
 			} else if (ref.act == Act::Download) {
 				if (!riftwii::wii::Settings().online) say(tr("Downloads are off. Turn on Settings > Online > Downloads first."));
@@ -16253,6 +16386,26 @@ static void MenuCheats(FrontendState& state)
 					say(tr("{1}: {2}. It is on.", {FlatCapped(c.name, 60), values}));
 				} else if (!error.empty()) {
 					say(tr("The values were not saved: {1}", {FlatCapped(error, 120)}));
+				}
+			} else if (ref.act == Act::Edit) {
+				const std::string name = file.cheats[ref.cheat].name;
+				transition::Hold(transition::Kind::SlideForward);
+				mainWindow->Remove(&w);
+				const bool saved = EditCheatCode(state, name);
+				transition::Hold(transition::Kind::SlideBack);
+				mainWindow->Append(&w);
+				list.GetClicked();
+				list.GetClickedBack();
+				backBtn.button.ResetState();
+				shownRow = -1;
+				if (saved) {
+					load(false);
+					build();
+					list.Refresh();
+					list.Select(acted);
+					shownRow = acted;
+					// Said plainly: the page looks the same after a save.
+					say(tr("Saved the code of {1}.", {FlatCapped(name, 60)}));
 				}
 			} else if (ref.act == Act::Cheat) {
 				const riftwii::Cheat& c = file.cheats[ref.cheat];

@@ -43,12 +43,36 @@
 // a file without headings is read whole, as before.
 namespace riftwii {
 
+constexpr std::size_t kMaxCheatFiles = 64;
+constexpr std::size_t kMaxCheatFileName = 128;
+constexpr std::size_t kMaxCheatText = 1u << 20;
+
+// Only direct children of the three cheat folders on SD or mounted USB.
+bool valid_cheat_source(const std::string& path);
+bool cheat_file_name(const std::string& game_id, const std::string& name);
+std::vector<std::string> sort_cheat_sources(const std::string& game_id,
+                                           const std::vector<std::string>& paths);
+// No saved choice means the main file. A vanished choice also falls back
+// there, even when another file happens to be present.
+std::string resolve_cheat_source(const std::string& game_id, const std::string& saved,
+                                 const std::vector<std::string>& paths, bool& missing);
+
+struct GameSettings;
+std::string serialize_cheat_choices(const GameSettings& game);
+bool restore_cheat_choice(GameSettings& game, const std::string& key, const std::string& value);
+
+struct CheatCodeLine {
+    std::size_t offset = 0;  // first digit's byte in the original text
+    std::string text;
+};
+
 struct Cheat {
     std::string name;
     std::vector<std::uint32_t> words;  // two per code line
     std::vector<std::string> notes;
     bool needs_values = false;         // placeholders left in: edit the file first
     bool has_template = false;         // values filled in by RiftWii: they can be changed
+    std::vector<CheatCodeLine> code_lines;  // only when locate_codes was requested
 };
 
 // A placeholder of a cheat's codes: its letter, how many hex digits it
@@ -82,7 +106,15 @@ int cheat_revision_heading(const std::string& line);
 // Lenient: lines it cannot place become notes. Fails only when the text
 // holds no cheats at all (for `revision`, when not kAnyRevision: the disc
 // header's revision byte).
-bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& error, int revision = kAnyRevision);
+bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& error,
+                       int revision = kAnyRevision, bool locate_codes = false);
+
+// Changes only the selected cheat's 17-byte code pairs. Changed lines
+// must be 8+8 hex digits; unchanged placeholders are kept as they were.
+// Nothing changes on failure, including when the line count differs.
+bool replace_cheat_code_lines(std::string& text, const std::string& name,
+                               const std::vector<std::string>& lines, std::string& error,
+                               int revision = kAnyRevision);
 
 // The GCT of the cheats named in `enabled` (cheats that need values are
 // skipped). `count` is how many went in.

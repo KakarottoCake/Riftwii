@@ -4,6 +4,7 @@
 #include "riftwii/emulatorart.hpp"
 
 #include <network.h>
+#include <dirent.h>
 #include <ogc/machine/processor.h>
 #include <poll.h>
 #include <sys/stat.h>
@@ -1423,119 +1424,122 @@ std::string CheatPath(const std::string& game_id) { return std::string(kCheatDir
 
 std::vector<std::string> GameCheatSources(const std::string& game_id) {
     std::vector<std::string> sources;
-    struct stat info {};
-    const std::string own = CheatPath(game_id);
-    if (stat(own.c_str(), &info) == 0) sources.push_back(own);
+    if (!loader_file_id(game_id)) return sources;
     std::vector<std::string> roots{"sd:/"};
     const auto usb = usb_volume_roots();
     roots.insert(roots.end(), usb.begin(), usb.end());
-    for (const std::string& relative : loader_cheat_paths(game_id)) {
-        for (const std::string& root : roots) {
-            const std::string path = root + relative.substr(1);
-            std::uint64_t bytes = 0;
-            const bool exists = is_usb_path(path)
-                ? read_usb_range(path, 0, nullptr, 0, bytes)
-                : stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) &&
-                  (bytes = static_cast<std::uint64_t>(info.st_size)) != 0;
-            if (exists && bytes > 0 && bytes <= (1u << 20)) sources.push_back(path);
+    const auto add = [&](const std::string& path) {
+        if (!try_reserve(sources, sources.size() + 1) || !can_allocate(path.size() + 1)) return;
+        sources.push_back(path);
+        sources = sort_cheat_sources(game_id, sources);
+    };
+    for (const std::string& root : roots) {
+        for (const char* folder : {"riftwii/cheats/", "txtcodes/", "codes/"}) {
+            const std::string directory = root + folder;
+            constexpr std::size_t kMaxEntries = 4096;
+            const std::string main = directory + game_id + ".txt";
+            if (is_usb_path(directory)) {
+                // Use the volume view: libfat's usb:/ alias may refer to
+                // another partition, and numbered partitions have no alias.
+                std::uint64_t bytes = 0;
+                const bool have_main = read_usb_range(main, 0, nullptr, 0, bytes) ||
+                    read_usb_range(main + ".bak", 0, nullptr, 0, bytes);
+                if (have_main && bytes <= kMaxCheatText) add(main);
+                std::vector<VolumeEntry> entries;
+                if (list_usb_folder(directory, entries)) {
+                    const std::size_t limit = std::min(entries.size(), kMaxEntries);
+                    for (std::size_t i = 0; i < limit; ++i) {
+                        const VolumeEntry& entry = entries[i];
+                        if (entry.is_directory || entry.size > kMaxCheatText ||
+                            entry.name.size() > kMaxCheatFileName + 4) continue;
+                        std::string name = entry.name;
+                        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".bak") == 0)
+                            name.resize(name.size() - 4);
+                        if (cheat_file_name(game_id, name)) add(directory + name);
+                    }
+                }
+                continue;
+            }
+            // Probe the main name separately: a busy folder's entry limit
+            // must never hide the file that unattended launches use.
+            struct stat info {};
+            if ((stat(main.c_str(), &info) == 0 || stat((main + ".bak").c_str(), &info) == 0) &&
+                S_ISREG(info.st_mode) && info.st_size <= static_cast<off_t>(kMaxCheatText)) add(main);
+            DIR* dir = opendir(directory.c_str());
+            if (!dir) continue;
+            for (std::size_t seen = 0; seen < kMaxEntries; ++seen) {
+                const dirent* entry = readdir(dir);
+                if (!entry) break;
+                const std::size_t length = strnlen(entry->d_name, kMaxCheatFileName + 5);
+                if (length > kMaxCheatFileName + 4) continue;
+                std::string name(entry->d_name, length);
+                // Recover a save interrupted between its two renames.
+                if (name.size() > 4 && name.compare(name.size() - 4, 4, ".bak") == 0)
+                    name.resize(name.size() - 4);
+                if (!cheat_file_name(game_id, name)) continue;
+                const std::string path = directory + name;
+                if ((stat(path.c_str(), &info) == 0 || stat((path + ".bak").c_str(), &info) == 0) &&
+                    S_ISREG(info.st_mode) && info.st_size <= static_cast<off_t>(kMaxCheatText)) add(path);
+            }
+            closedir(dir);
         }
     }
     return sources;
 }
 
-std::string GameCheatPath(const std::string& game_id) {
-    const auto sources = GameCheatSources(game_id);
-    const auto wanted = Settings().other.find("cheat_source_" + game_id);
-    if (wanted != Settings().other.end() && std::find(sources.begin(), sources.end(), wanted->second) != sources.end())
-        return wanted->second;
-    // A saved source that is gone falls back to one that is there. The
-    // launch still checks the picked cheats' source, so no cheat picked
-    // in the missing file is applied from another one.
-    return sources.empty() ? CheatPath(game_id) : sources.front();
+std::string GameCheatPath(const std::string& game_id, const std::string& saved) {
+    bool missing = false;
+    const std::string path = resolve_cheat_source(game_id, saved, GameCheatSources(game_id), missing);
+    if (missing)
+        logf("Cheats: the chosen file %s is gone; using %s instead.\n", saved.c_str(), path.c_str());
+    return path;
 }
 
-bool SelectGameCheatSource(const std::string& game_id, const std::string& path) {
-    const std::string key = "cheat_source_" + game_id;
-    const auto previous = Settings().other.find(key);
-    const bool existed = previous != Settings().other.end();
-    const std::string old = existed ? previous->second : std::string();
-    Settings().other[key] = path;
-    if (SaveSettings()) return true;
-    if (existed) Settings().other[key] = old;
-    else Settings().other.erase(key);
-    return false;
+bool ReadGameCheatText(const std::string& path, std::string& text) {
+    if (!valid_cheat_source(path)) return false;
+    if (is_usb_path(path)) return read_usb_text(path, text) || read_usb_text(path + ".bak", text);
+    return ReadReplacedFile(path, text, kMaxCheatText);
 }
 
-bool ReadGameCheatText(const std::string& game_id, std::string& text) {
-    const std::string path = GameCheatPath(game_id);
-    return is_usb_path(path) ? read_usb_text(path, text) : ReadTextFile(path, text, 1u << 20);
+bool SaveGameCheatText(const std::string& path, const std::string& text, std::string& error) {
+    if (!valid_cheat_source(path) || text.size() > kMaxCheatText ||
+        (is_usb_path(path) && !usb_file_writable(path))) {
+        error = "the cheat file cannot be written on this drive";
+        return false;
+    }
+    const CardWriteHold hold;
+    if (is_usb_path(path)) return replace_usb_file(path, text.data(), text.size(), error);
+    if (!ReplaceWholeFile(path, text.data(), text.size())) {
+        error = "cannot save " + path + "; check that the drive has room and can be written";
+        return false;
+    }
+    error.clear();
+    return true;
 }
 
 std::string CheatSourcePath(const std::string& game_id) { return std::string(kCheatDir) + "/" + game_id + ".source"; }
 
-bool CheatsFromGameHacking(const std::string& game_id) {
+bool CheatsFromGameHacking(const std::string& game_id, const std::string& path) {
     std::string text, zip;
-    return GameCheatPath(game_id) == CheatPath(game_id) &&
+    return path == CheatPath(game_id) &&
            ReadTextFile(CheatSourcePath(game_id), text, 1024) && gamehacking_source_parse(text, zip);
 }
 
-namespace {
-
-// Capped as downloads are (DownloadCheats takes at most 1 MB).
-std::string read_cheat_file(const std::string& game_id) {
+std::vector<CheatField> CheatFields(const std::string& path, const std::string& name, int revision) {
     std::string text;
-    ReadGameCheatText(game_id, text);
-    return text;
+    if (!ReadGameCheatText(path, text)) return {};
+    return cheat_fields(text, name, revision);
 }
 
-}  // namespace
-
-std::vector<CheatField> CheatFields(const std::string& game_id, const std::string& name, int revision) {
-    return cheat_fields(read_cheat_file(game_id), name, revision);
-}
-
-bool FillCheatValues(const std::string& game_id, const std::string& name, const std::vector<CheatField>& fields,
+bool FillCheatValues(const std::string& path, const std::string& name, const std::vector<CheatField>& fields,
                      int revision, std::string& error) {
-    std::string text = read_cheat_file(game_id);
-    if (text.empty()) {
-        error = "cannot read " + CheatPath(game_id);
+    std::string text;
+    if (!ReadGameCheatText(path, text)) {
+        error = "cannot read " + path;
         return false;
     }
-    if (!fill_cheat_values(text, name, fields, error, revision)) return false;
-    if (GameCheatPath(game_id) != CheatPath(game_id)) {
-        std::string own;
-        struct stat info {};
-        if (stat(CheatPath(game_id).c_str(), &info) == 0 && !ReadTextFile(CheatPath(game_id), own, 1u << 20)) {
-            error = "cannot read " + CheatPath(game_id);
-            return false;
-        }
-        CheatFile existing;
-        std::string why;
-        parse_cheat_text(own, existing, why, revision);
-        // Hold every existing code, except the one the player just filled.
-        std::set<std::string> preserve;
-        for (const Cheat& cheat : existing.cheats) {
-            if (cheat.name != name) preserve.insert(cheat.name);
-        }
-        std::size_t kept = 0;
-        bool conflict = false;
-        text = merge_cheat_text(text, own, kept, preserve, nullptr, &conflict);
-        if (conflict) {
-            error = "the cheat names would change; choose the RiftWii file first";
-            return false;
-        }
-    }
-    mkdir("sd:/riftwii", 0777);
-    mkdir(kCheatDir, 0777);
-    const std::vector<std::uint8_t> bytes(text.begin(), text.end());
-    if (!write_file(CheatPath(game_id), bytes, error)) return false;
-    if (!SelectGameCheatSource(game_id, CheatPath(game_id))) {
-        error = "cannot save the selected cheat file";
-        return false;
-    }
-    std::string values;
-    for (const CheatField& f : fields) values += std::string(values.empty() ? "" : ", ") + f.letter + "=" + f.value;
-    logf("Cheats: values for \"%s\" (%s): %s\n", name.c_str(), game_id.c_str(), values.c_str());
+    if (!fill_cheat_values(text, name, fields, error, revision) || !SaveGameCheatText(path, text, error)) return false;
+    logf("Cheats: saved the values of \"%s\" in %s.\n", name.c_str(), path.c_str());
     return true;
 }
 
@@ -1606,24 +1610,12 @@ bool DownloadCheats(const std::string& game_id, std::string& error, const std::s
     mkdir(kCheatDir, 0777);
     // Cheats added by hand and values filled in survive the download (a
     // tester lost theirs to one).
-    std::string old = read_cheat_file(game_id);
-    if (GameCheatPath(game_id) != CheatPath(game_id)) {
-        std::string own;
+    std::string old;
+    if (!ReadGameCheatText(CheatPath(game_id), old)) {
         struct stat info {};
-        if (stat(CheatPath(game_id).c_str(), &info) == 0 && !ReadTextFile(CheatPath(game_id), own, 1u << 20)) {
+        if (stat(CheatPath(game_id).c_str(), &info) == 0 ||
+            stat((CheatPath(game_id) + ".bak").c_str(), &info) == 0) {
             error = "cannot read " + CheatPath(game_id);
-            return false;
-        }
-        CheatFile own_file;
-        std::string why;
-        parse_cheat_text(own, own_file, why);
-        std::set<std::string> preserve;
-        for (const Cheat& cheat : own_file.cheats) preserve.insert(cheat.name);
-        std::size_t kept_own = 0;
-        bool conflict = false;
-        old = merge_cheat_text(old, own, kept_own, preserve, nullptr, &conflict);
-        if (conflict) {
-            error = "the cheat names would change; choose the RiftWii file first";
             return false;
         }
     }
@@ -1644,9 +1636,9 @@ bool DownloadCheats(const std::string& game_id, std::string& error, const std::s
     if (held != 0)
         logf("Cheats: %u turned-on cheat(s) of %s kept their own code; the archive has a different one now\n",
              static_cast<unsigned>(held), game_id.c_str());
-    if (!write_file(CheatPath(game_id), body, error)) return false;
-    if (!SelectGameCheatSource(game_id, CheatPath(game_id))) {
-        error = "cannot save the selected cheat file";
+    const CardWriteHold hold;
+    if (!ReplaceWholeFile(CheatPath(game_id), body.data(), body.size())) {
+        error = "cannot save " + CheatPath(game_id);
         return false;
     }
     logf("Cheats: %u for %s from %s, %u of the player's own kept\n", static_cast<unsigned>(file.cheats.size()),

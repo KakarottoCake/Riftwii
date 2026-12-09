@@ -139,16 +139,15 @@ bool TakeNetworkTest(NetworkTest& result);
 
 // sd:/riftwii/cheats/<ID>.txt.
 std::string CheatPath(const std::string& game_id);
-// The first existing text source: RiftWii's, then codes and txtcodes on
-// SD and every readable USB partition. Imported files stay read only.
+// Bounded, sorted text sources on SD and mounted USB, main file first.
 std::vector<std::string> GameCheatSources(const std::string& game_id);
-bool SelectGameCheatSource(const std::string& game_id, const std::string& path);
-std::string GameCheatPath(const std::string& game_id);
-bool ReadGameCheatText(const std::string& game_id, std::string& text);
+std::string GameCheatPath(const std::string& game_id, const std::string& saved = {});
+bool ReadGameCheatText(const std::string& path, std::string& text);
+bool SaveGameCheatText(const std::string& path, const std::string& text, std::string& error);
 // The note beside the cheat file that says its codes came from GameHacking.org
 // (riftwii/ghcheats.hpp), and whether it is there and valid.
 std::string CheatSourcePath(const std::string& game_id);
-bool CheatsFromGameHacking(const std::string& game_id);
+bool CheatsFromGameHacking(const std::string& game_id, const std::string& path);
 
 // Adds <ahb_access/> to the meta.xml next to this boot.dol when it lacks
 // it (an update through the menu replaces only boot.dol): the Homebrew
@@ -186,9 +185,9 @@ BannerDownload DownloadGameCubeBanner(const std::string& game_id, bool regional_
 // The placeholders (X, Y...) of cheat `name` in the game's cheat file,
 // with their values when they are filled in. Empty when none. `revision`
 // is the disc's, for a file with a section per release.
-std::vector<CheatField> CheatFields(const std::string& game_id, const std::string& name, int revision);
+std::vector<CheatField> CheatFields(const std::string& path, const std::string& name, int revision);
 // Fills them in, in the file (riftwii/cheats.hpp fill_cheat_values).
-bool FillCheatValues(const std::string& game_id, const std::string& name, const std::vector<CheatField>& fields,
+bool FillCheatValues(const std::string& path, const std::string& name, const std::vector<CheatField>& fields,
                      int revision, std::string& error);
 
 }  // namespace riftwii::wii

@@ -21,7 +21,10 @@ namespace riftwii::wii {
 // are no cheats (no file, none in the archive, offline...). `revision` is
 // the disc header's revision byte: a file with a section per release gives
 // only that release's cheats (riftwii/cheats.hpp).
-bool LoadGameCheats(const std::string& game_id, int revision, bool download, CheatFile& out, std::string& status);
+// `source_path` is the exact file to read after GameCheatPath resolves a
+// saved choice; empty means the main file for unattended launches.
+bool LoadGameCheats(const std::string& game_id, int revision, bool download, CheatFile& out,
+                     std::string& status, const std::string& source_path = {});
 
 // What the last launch of the game found about its borders (boot.cpp
 // writes sd:/riftwii/choices/<ID>.video): a sentence for the game page,

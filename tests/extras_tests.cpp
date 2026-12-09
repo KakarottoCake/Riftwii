@@ -4156,7 +4156,134 @@ static void TestUpdatePackMemory() {
     EXPECT_EQ(memory.total_bytes, 0u);
 }
 
+static void TestCheatFileChoices() {
+    using namespace riftwii;
+    const std::string main = "sd:/riftwii/cheats/RMCE01.txt";
+    const std::string online = "sd:/riftwii/cheats/RMCE01 online.txt";
+    const std::string usb = "usb2:/txtcodes/RMCE01-alt.TXT";
+    auto files = sort_cheat_sources("RMCE01", {usb, online, main, main, "sd:/riftwii/cheats/RMCE01.TXT",
+        "sd:/codes/RMCP01.txt", "sd:/codes/RMCE01/evil.txt", "sd:/codes/RMCE01../evil.txt"});
+    EXPECT_EQ(files.size(), 3u);
+    if (files.size() == 3) {
+        EXPECT_EQ(files[0], main);
+        EXPECT_EQ(files[1], online);
+        EXPECT_EQ(files[2], usb);
+    }
+    EXPECT_TRUE(cheat_file_name("RMCE01", "RMCE01custom.txt"));
+    EXPECT_TRUE(cheat_file_name("RMCE01", "RMCE01 online.txt"));
+    EXPECT_TRUE(cheat_file_name("RMCE01", "RMCE01-alt.TXT"));
+    EXPECT_TRUE(cheat_file_name("HABE", "HABE.txt"));
+    for (const char* name : {"RMCE01.txt.bak", "RMCE01.txt/evil.txt", "RMCE01..txt",
+                                   "RMCE01\\evil.txt", "RMCE01:evil.txt", "RMCE01\tevil.txt", "RMCE01*.txt"})
+        EXPECT_FALSE(cheat_file_name("RMCE01", name));
+    EXPECT_FALSE(cheat_file_name("../bad", "../bad.txt"));
+    EXPECT_FALSE(cheat_file_name("RMCE01", "RMCE01" + std::string(128, 'a') + ".txt"));
+    EXPECT_TRUE(valid_cheat_source("usb:/codes/RMCE01.txt"));
+    EXPECT_FALSE(valid_cheat_source("usb0:/codes/RMCE01.txt"));
+    EXPECT_FALSE(valid_cheat_source("sd:/other/RMCE01.txt"));
+    EXPECT_FALSE(valid_cheat_source("sd:/codes/../RMCE01.txt"));
+    EXPECT_FALSE(valid_cheat_source("sd:/codes/RMCE01.txt\n"));
+    EXPECT_FALSE(valid_cheat_source("sd://codes/RMCE01.txt"));
+    std::vector<std::string> many;
+    for (std::size_t i = 0; i < kMaxCheatFiles + 20; ++i)
+        many.push_back("sd:/riftwii/cheats/RMCE01-" + std::to_string(i) + ".txt");
+    many.push_back(main);
+    files = sort_cheat_sources("RMCE01", many);
+    EXPECT_EQ(files.size(), kMaxCheatFiles);
+    EXPECT_EQ(files.front(), main);
+    std::reverse(many.begin(), many.end());
+    EXPECT_TRUE(files == sort_cheat_sources("RMCE01", many));
+
+    bool missing = true;
+    EXPECT_EQ(resolve_cheat_source("RMCE01", "", {online}, missing), main);
+    EXPECT_FALSE(missing);  // unattended starts still use the main file
+    EXPECT_EQ(resolve_cheat_source("RMCE01", online, {main, online}, missing), online);
+    EXPECT_FALSE(missing);
+    EXPECT_EQ(resolve_cheat_source("RMCE01", online, {main, usb}, missing), main);
+    EXPECT_TRUE(missing);
+
+    LaunchModel game;
+    game.game.cheats = true;
+    game.game.cheat_source = main;
+    game.game.cheat_names = {"Same name", "Main only"};
+    game.game.select_cheat_source(online);
+    EXPECT_TRUE(game.game.cheat_names.empty());
+    game.game.cheat_names = {"Same name", "Online only"};
+    LaunchModel profile;
+    profile.game.cheat_source = usb;
+    profile.game.cheat_names = {"Profile only"};
+    LaunchModel restored, restored_profile;
+    restored.restore(game.save());
+    restored_profile.restore(profile.save());
+    EXPECT_EQ(restored.game.cheat_source, online);
+    EXPECT_EQ(restored_profile.game.cheat_source, usb);
+    EXPECT_EQ(restored_profile.game.cheat_names.count("Profile only"), 1u);
+    const std::string fallback = resolve_cheat_source("RMCE01", restored.game.cheat_source, {main}, missing);
+    restored.game.select_cheat_source(fallback);
+    EXPECT_TRUE(missing);
+    EXPECT_EQ(restored.game.cheat_names.count("Main only"), 1u);
+    EXPECT_EQ(restored.game.cheat_names.count("Online only"), 0u);
+    restored.game.select_cheat_source(online);
+    EXPECT_EQ(restored.game.cheat_names.count("Online only"), 1u);
+    EXPECT_EQ(restored.game.cheat_names.count("Main only"), 0u);
+    EXPECT_EQ(restored_profile.game.cheat_names.count("Online only"), 0u);
+    GameSettings bad;
+    EXPECT_TRUE(restore_cheat_choice(bad, "cheat_source", "sd:/codes/../RMCE01.txt"));
+    EXPECT_TRUE(bad.cheat_source.empty());
+    EXPECT_TRUE(restore_cheat_choice(bad, "cheat_pick", main + "\tBad\tname"));
+    EXPECT_TRUE(bad.cheat_picks.empty());
+}
+
+static void TestCheatCodeEditing() {
+    using namespace riftwii;
+    const std::string original =
+        "\xEF\xBB\xBF" "RMCE01\r\nMario Kart Wii\n\r\n"
+        "Same name\r\n  04000000 00000001 \t\r\nKeep this note.\n"
+        "04000004 12345678\r\nTemplate: 04000000 XXXXXXXX\r\n\r\n"
+        "Same name\n04000008 ABCDEF01\nOther note.\n\n"
+        "Version 1.1\r\n\r\nSame name\r\n0400000C 00000003";
+    std::string text = original;
+    std::string error;
+    CheatFile parsed;
+    EXPECT_TRUE(parse_cheat_text(text, parsed, error, 0, true));
+    EXPECT_EQ(parsed.cheats.size(), 2u);
+    if (parsed.cheats.size() == 2) {
+        EXPECT_EQ(parsed.cheats[0].code_lines.size(), 2u);
+        for (const auto& line : parsed.cheats[0].code_lines)
+            EXPECT_EQ(text.substr(line.offset, 17), line.text);
+    }
+    EXPECT_TRUE(replace_cheat_code_lines(text, "Same name", {"04000000 00000002", "04000004 12345678"}, error, 0));
+    std::string expected = original;
+    expected.replace(expected.find("04000000 00000001"), 17, "04000000 00000002");
+    EXPECT_EQ(text, expected);  // includes BOM, indentation, notes, CRLF and LF
+    EXPECT_TRUE(replace_cheat_code_lines(text, "Same name (2)", {"04000008 abcdef02"}, error, 0));
+    expected.replace(expected.find("04000008 ABCDEF01"), 17, "04000008 abcdef02");
+    EXPECT_EQ(text, expected);
+    EXPECT_TRUE(replace_cheat_code_lines(text, "Same name", {"04000000 00000002", "04000004 12345678"}, error, 1));
+    EXPECT_EQ(text, expected);  // the shared section is still the first cheat
+    EXPECT_TRUE(replace_cheat_code_lines(text, "Same name (3)", {"0400000C FFFFFFFF"}, error, 1));
+    expected.replace(expected.find("0400000C 00000003"), 17, "0400000C FFFFFFFF");
+    EXPECT_EQ(text, expected);  // final line had no newline
+    for (const char* invalid : {"04000000 1234567", "0400000012345678", "04000000 XXXXXXXX",
+                                      "04000000 1234567!", "04000000 123456789", "04000000\t12345678"}) {
+        EXPECT_FALSE(replace_cheat_code_lines(text, "Same name", {"04000000 00000002", invalid}, error, 0));
+        EXPECT_EQ(text, expected);  // validation completes before the first replacement
+    }
+    EXPECT_FALSE(replace_cheat_code_lines(text, "Same name", {"04000000 00000000"}, error, 0));
+    EXPECT_FALSE(replace_cheat_code_lines(text, "Not here", {"04000000 00000000"}, error, 0));
+    EXPECT_EQ(text, expected);
+    std::string placeholder = "Value\n04000000 XXXXXXXX\n";
+    EXPECT_TRUE(replace_cheat_code_lines(placeholder, "Value", {"04000000 00000007"}, error));
+    EXPECT_EQ(placeholder, "Value\n04000000 00000007\n");
+    placeholder = "Value\r\n04000000 XXXXXXXX\r\n04000004 YYYYYYYY\r\n";
+    EXPECT_TRUE(replace_cheat_code_lines(placeholder, "Value", {"04000000 00000007", "04000004 YYYYYYYY"}, error));
+    EXPECT_EQ(placeholder, "Value\r\n04000000 00000007\r\n04000004 YYYYYYYY\r\n");
+    EXPECT_FALSE(parse_cheat_text("Bad\n04000000 1234567!\n", parsed, error, 0, true));
+}
+
 int main() {
+    TestCheatFileChoices();
+    TestCheatCodeEditing();
     TestUpdatePackMemory();
     test_last_game_key();
     test_last_game_countdown();

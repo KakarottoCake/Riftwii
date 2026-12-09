@@ -12807,5 +12807,58 @@ T['The connection could not be set up. See session.log for details.'] = (
 KO['The connection could not be set up. See session.log for details.'] = '연결하지 못했습니다. 자세한 내용은 session.log를 확인하세요.'
 FR['The connection could not be set up. See session.log for details.'] = 'Impossible d’établir la connexion. Consultez session.log pour les détails.'
 
+# Choosing cheat files and editing their code lines.
+T.update({
+    "Cheat file: {1}": (
+        "Archivo de trucos: {1}", "コードファイル: {1}",
+        "Arquivo de códigos: {1}", "File dei trucchi: {1}"),
+    "Edit code": (
+        "Editar código", "コードを編集", "Editar código", "Modifica codice"),
+    "Line {1}": (
+        "Línea {1}", "{1}行目", "Linha {1}", "Riga {1}"),
+    "Choose a line to edit, then Save. Cancel keeps the file as it was.": (
+        "Elige una línea para editar y luego Guardar. Cancelar deja el archivo como estaba.",
+        "編集する行を選び、保存してください。キャンセルするとファイルは変更されません。",
+        "Escolha uma linha para editar e depois Salvar. Cancelar mantém o arquivo como estava.",
+        "Scegli una riga da modificare, poi Salva. Annulla lascia il file com’era."),
+    "Could not save code. Check that the drive has room and can be written.": (
+        "No se pudo guardar el código. Comprueba que la unidad tenga espacio y permita escribir.",
+        "コードを保存できませんでした。ドライブの空き容量と書き込みを確認してください。",
+        "Não foi possível salvar o código. Verifique se a unidade tem espaço e permite gravação.",
+        "Impossibile salvare il codice. Controlla che l’unità abbia spazio e consenta la scrittura."),
+    "Saved the code of {1}.": (
+        "Se guardó el código de {1}.", "{1}のコードを保存しました。",
+        "O código de {1} foi salvo.", "Codice di {1} salvato."),
+    "Downloaded cheats to {1}. Your chosen file stays selected.": (
+        "Trucos descargados en {1}. El archivo que elegiste sigue seleccionado.",
+        "コードを{1}にダウンロードしました。選んだファイルはそのままです。",
+        "Códigos baixados em {1}. O arquivo escolhido continua selecionado.",
+        "Trucchi scaricati in {1}. Il file scelto resta selezionato."),
+})
+KO.update({
+    "Cheat file: {1}": "치트 파일: {1}",
+    "Saved the code of {1}.": "{1}의 코드를 저장했습니다.",
+    "Edit code": "코드 편집",
+    "Line {1}": "{1}번째 줄",
+    "Choose a line to edit, then Save. Cancel keeps the file as it was.":
+        "편집할 줄을 선택한 후 저장하세요. 취소하면 파일이 그대로 유지됩니다.",
+    "Could not save code. Check that the drive has room and can be written.":
+        "코드를 저장하지 못했습니다. 드라이브에 여유 공간이 있고 쓰기가 가능한지 확인하세요.",
+    "Downloaded cheats to {1}. Your chosen file stays selected.":
+        "치트를 {1}에 다운로드했습니다. 선택한 파일은 그대로 유지됩니다.",
+})
+FR.update({
+    "Cheat file: {1}": "Fichier de codes : {1}",
+    "Saved the code of {1}.": "Code de {1} enregistré.",
+    "Edit code": "Modifier le code",
+    "Line {1}": "Ligne {1}",
+    "Choose a line to edit, then Save. Cancel keeps the file as it was.":
+        "Choisissez une ligne à modifier, puis Enregistrer. Annuler garde le fichier tel quel.",
+    "Could not save code. Check that the drive has room and can be written.":
+        "Impossible d’enregistrer le code. Vérifiez que le support a de la place et permet l’écriture.",
+    "Downloaded cheats to {1}. Your chosen file stays selected.":
+        "Codes téléchargés dans {1}. Le fichier choisi reste sélectionné.",
+})
+
 if __name__ == "__main__":
     main()

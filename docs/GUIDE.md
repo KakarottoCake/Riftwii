@@ -557,6 +557,19 @@ USB drive: choose another Saves option on its page.
   show **Set values**: A asks for each value on a keypad (0-9, A-F; +
   is OK), with the cheat's notes above it, and turns the cheat on.
   **Its values** under it changes them later.
+  Put extra lists beside the main file with names such as
+  `RMCE01 online.txt` or `RMCE01-mod.txt`. RiftWii also finds text files
+  in `sd:/txtcodes/` and `sd:/codes/`, and on mounted USB drives. When
+  there is more than one, **Cheat file: ...** opens a list to choose from.
+  Each game and named Home tile remembers its file, and each file keeps
+  its own ticked cheats. If the chosen file is gone, the main file is
+  used with its own ticks. **Download** only updates the main file.
+  **Edit code** under any cheat lists its code lines. Pick a line to
+  change its digits on the same keypad, then choose **Save** to write
+  the changes to that file. **Cancel** or B leaves it untouched. Notes,
+  other cheats and line endings stay as they were. A temporary file and
+  backup protect the original during saving. USB files can be edited on
+  writable FAT32 drives; NTFS files can only be read.
   If the RiiConnect24 archive has no cheats or cannot be reached,
   RiftWii tries GameHacking.org instead and names it on the page. Its
   downloaded archive stays in `sd:/riftwii/cheats/gamehacking/` for later

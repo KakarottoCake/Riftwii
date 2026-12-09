@@ -6038,3 +6038,24 @@ msgstr "ログインできましたが、このユーザーは共有を読み取
 
 msgid "The connection could not be set up. See session.log for details."
 msgstr "接続できませんでした。詳しくはsession.logを確認してください。"
+
+msgid "Cheat file: {1}"
+msgstr "コードファイル: {1}"
+
+msgid "Edit code"
+msgstr "コードを編集"
+
+msgid "Line {1}"
+msgstr "{1}行目"
+
+msgid "Choose a line to edit, then Save. Cancel keeps the file as it was."
+msgstr "編集する行を選び、保存してください。キャンセルするとファイルは変更されません。"
+
+msgid "Could not save code. Check that the drive has room and can be written."
+msgstr "コードを保存できませんでした。ドライブの空き容量と書き込みを確認してください。"
+
+msgid "Saved the code of {1}."
+msgstr "{1}のコードを保存しました。"
+
+msgid "Downloaded cheats to {1}. Your chosen file stays selected."
+msgstr "コードを{1}にダウンロードしました。選んだファイルはそのままです。"

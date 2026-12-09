@@ -7,6 +7,9 @@
 #include <cstdint>
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/imagevolume.hpp"
+#include "riftwii/launch.hpp"
+#include "riftwii/loaderfiles.hpp"
 #include "riftwii/textlines.hpp"
 
 namespace riftwii {
@@ -259,6 +262,108 @@ void insert_in_section(CheatBlocks& into, const CheatBlocks& from, std::size_t m
 
 }  // namespace
 
+bool cheat_file_name(const std::string& game_id, const std::string& name) {
+    if (!loader_file_id(game_id) || name.size() > kMaxCheatFileName ||
+        name.size() < game_id.size() + 4 || name.compare(0, game_id.size(), game_id) != 0) return false;
+    std::string extension = name.substr(name.size() - 4);
+    for (char& c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (extension != ".txt") return false;
+    for (unsigned char c : name) {
+        if (c < 0x20 || c == 0x7f || c == '/' || c == '\\' || c == ':' || c == '*'
+            || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') return false;
+    }
+    return name.find("..") == std::string::npos;
+}
+
+bool valid_cheat_source(const std::string& path) {
+    if (path.size() > kMaxCheatFileName + 40 ||
+        (path.compare(0, 4, "sd:/") != 0 && !is_usb_path(path))) return false;
+    const std::size_t folder = path.find(':') + 2;
+    const std::size_t slash = path.rfind('/');
+    if (slash == std::string::npos || slash < folder) return false;
+    const std::string relative = path.substr(folder, slash - folder + 1);
+    if (relative != "riftwii/cheats/" && relative != "txtcodes/" && relative != "codes/") return false;
+    const std::string name = path.substr(slash + 1);
+    return (name.size() >= 10 && cheat_file_name(name.substr(0, 6), name)) ||
+           (name.size() >= 8 && cheat_file_name(name.substr(0, 4), name));
+}
+
+std::vector<std::string> sort_cheat_sources(const std::string& game_id,
+                                           const std::vector<std::string>& paths) {
+    std::vector<std::string> sorted;
+    if (!try_reserve(sorted, std::min(paths.size(), kMaxCheatFiles))) return sorted;
+    const std::string main = "sd:/riftwii/cheats/" + game_id + ".txt";
+    const auto less = [&](const std::string& a, const std::string& b) {
+        if (a == main || b == main) return a == main && b != main;
+        return a < b;
+    };
+    // Retain the first 64 in sorted order, independent of directory order.
+    for (const std::string& candidate : paths) {
+        if (!valid_cheat_source(candidate)) continue;
+        const std::string name = candidate.substr(candidate.rfind('/') + 1);
+        if (!cheat_file_name(game_id, name) || !can_allocate(candidate.size() + 1)) continue;
+        std::string path = candidate;
+        // FAT32 and NTFS are case-insensitive. The direct probe uses
+        // .txt, so an on-disk .TXT must not appear as a second main file.
+        if (name.size() == game_id.size() + 4) path.replace(path.size() - 4, 4, ".txt");
+        const auto at = std::lower_bound(sorted.begin(), sorted.end(), path, less);
+        if (at != sorted.end() && *at == path) continue;
+        if (sorted.size() == kMaxCheatFiles) {
+            if (at == sorted.end()) continue;
+            sorted.pop_back();
+        }
+        if (!can_allocate(path.size() + 1)) return {};
+        sorted.insert(std::lower_bound(sorted.begin(), sorted.end(), path, less), path);
+    }
+    return sorted;
+}
+
+std::string resolve_cheat_source(const std::string& game_id, const std::string& saved,
+                                 const std::vector<std::string>& paths, bool& missing) {
+    missing = !saved.empty() && std::find(paths.begin(), paths.end(), saved) == paths.end();
+    if (!saved.empty() && !missing && valid_cheat_source(saved) &&
+        cheat_file_name(game_id, saved.substr(saved.rfind('/') + 1))) return saved;
+    return "sd:/riftwii/cheats/" + game_id + ".txt";
+}
+
+void GameSettings::select_cheat_source(const std::string& path) {
+    if (cheat_source == path || !valid_cheat_source(path)) return;
+    // Old choices belonged to RiftWii's file; callers migrate its empty key.
+    cheat_picks[cheat_source] = cheat_names;
+    const auto saved = cheat_picks.find(path);
+    cheat_names = saved == cheat_picks.end() ? std::set<std::string>{} : saved->second;
+    cheat_source = path;
+}
+
+std::string serialize_cheat_choices(const GameSettings& game) {
+    std::string text;
+    if (!game.cheat_source.empty() && valid_cheat_source(game.cheat_source))
+        text += "*riftwii*\tcheat_source\t" + game.cheat_source + "\n";
+    for (const auto& source : game.cheat_picks) {
+        if (source.first == game.cheat_source || !valid_cheat_source(source.first)) continue;
+        for (const std::string& name : source.second) {
+            if (name.find_first_of("\t\r\n") != std::string::npos) continue;
+            text += "*riftwii*\tcheat_pick\t" + source.first + "\t" + name + "\n";
+        }
+    }
+    return text;
+}
+
+bool restore_cheat_choice(GameSettings& game, const std::string& key, const std::string& value) {
+    if (key == "cheat_source") {
+        if (valid_cheat_source(value)) game.cheat_source = value;
+        return true;
+    }
+    if (key != "cheat_pick") return false;
+    const std::size_t tab = value.find('\t');
+    if (tab == std::string::npos || tab + 1 == value.size()) return true;
+    const std::string path = value.substr(0, tab);
+    if (!valid_cheat_source(path) || value.find_first_of("\t\r\n", tab + 1) != std::string::npos) return true;
+    if (game.cheat_picks.count(path) == 0 && game.cheat_picks.size() >= kMaxCheatFiles) return true;
+    if (can_allocate(value.size() + 256)) game.cheat_picks[path].insert(value.substr(tab + 1));
+    return true;
+}
+
 int cheat_revision_heading(const std::string& line) {
     if (line.size() > kMaxHeadingLength) return -1;
     // Decoration around it ("-- Version 1.0 --", "[v1.1]", "Version 1.0:").
@@ -490,12 +595,36 @@ std::string merge_cheat_text(const std::string& fresh, const std::string& old, s
     return join_blocks(merged);
 }
 
-bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& error, int revision) {
+bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& error,
+                       int revision, bool locate_codes) {
     out = CheatFile{};
+    if (locate_codes) {
+        if (text.size() > kMaxCheatText) {
+            error = "the cheat file is larger than 1 MiB";
+            return false;
+        }
+        // Empty lines still take vector entries. Account for them as well
+        // as the strings, codes and notes that the parser keeps and copies.
+        const std::size_t line_count = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1;
+        const std::size_t line_bytes = line_count * (sizeof(std::string) + sizeof(std::size_t)) * 3;
+        if (!can_allocate(text.size() * 12 + line_bytes + 4096)) {
+            error = "not enough memory to edit the cheat file";
+            return false;
+        }
+    }
     LineReader in(text);
     std::string raw;
     std::vector<std::string> lines;
-    while (in.next(raw)) lines.push_back(trim(raw));
+    std::vector<std::size_t> offsets;
+    std::size_t offset = 0;
+    while (in.next(raw)) {
+        if (locate_codes) {
+            const std::size_t first = raw.find_first_not_of(kTextSpace);
+            offsets.push_back(offset + (first == std::string::npos ? 0 : first));
+        }
+        offset += raw.size() + 1;
+        lines.push_back(trim(raw));
+    }
     // A UTF-8 byte order mark from a PC editor.
     if (!lines.empty() && lines[0].compare(0, 3, "\xEF\xBB\xBF") == 0) lines[0] = lines[0].substr(3);
     std::size_t i = 0;
@@ -548,6 +677,7 @@ bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& erro
         } else {
             current.notes.push_back(line);
         }
+        if (locate_codes && kind != 0) current.code_lines.push_back({offsets[i], line});
     }
     close();
     // Names must tell cheats apart: they are how choices are saved.
@@ -565,6 +695,33 @@ bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& erro
         return false;
     }
     return true;
+}
+
+bool replace_cheat_code_lines(std::string& text, const std::string& name,
+                               const std::vector<std::string>& lines, std::string& error, int revision) {
+    CheatFile file;
+    if (!parse_cheat_text(text, file, error, revision, true)) return false;
+    for (const Cheat& cheat : file.cheats) {
+        if (cheat.name != name) continue;
+        if (lines.size() != cheat.code_lines.size()) {
+            error = "the number of code lines changed";
+            return false;
+        }
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            if (lines[i] == cheat.code_lines[i].text) continue;
+            std::uint32_t a = 0, b = 0;
+            if (code_line(lines[i], a, b) != 1) {
+                error = "each code line must be eight hex digits, a space and eight hex digits";
+                return false;
+            }
+        }
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            text.replace(cheat.code_lines[i].offset, 17, lines[i]);
+        error.clear();
+        return true;
+    }
+    error = "the cheat could not be found in the file";
+    return false;
 }
 
 std::vector<std::uint8_t> build_gct(const CheatFile& file, const std::set<std::string>& enabled, std::size_t& count) {
