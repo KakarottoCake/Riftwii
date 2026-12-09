@@ -3312,23 +3312,23 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "Set up network shares in Settings"
-msgstr "Configure pastas compartilhadas nas Configurações"
+msgid "Choose which Wii Remote is Player 1"
+msgstr "Escolha qual Wii Remote é o jogador 1"
 
-msgid "Network games stream much faster"
-msgstr "Jogos pela rede carregam muito mais rápido"
+msgid "Pick which cheat file a game uses"
+msgstr "Escolha qual arquivo de trapaças um jogo usa"
 
-msgid "Classic Controllers can play as GameCube controllers"
-msgstr "O Controle Clássico pode jogar como controle de GameCube"
+msgid "Edit a cheat's code on the Wii"
+msgstr "Edite o código de uma trapaça no Wii"
 
-msgid "GameCube controllers rumble as Wii Remotes"
-msgstr "Controles de GameCube vibram como Wii Remote"
+msgid "A launch screen when a game restarts"
+msgstr "Tela de início quando um jogo reinicia"
 
-msgid "Turn crash logs off for one game"
-msgstr "Desligue os registros de travamento de um jogo"
+msgid "No progressive scan question in GameCube games"
+msgstr "Jogos de GameCube não perguntam mais sobre varredura progressiva"
 
-msgid "Rock Band DLC from WAD files"
-msgstr "DLC de Rock Band a partir de arquivos WAD"
+msgid "A GameCube controller no longer counts as two players"
+msgstr "Um controle de GameCube não conta mais como dois jogadores"
 
 msgid "RVZ note before a game starts"
 msgstr "Aviso de RVZ antes de iniciar um jogo"

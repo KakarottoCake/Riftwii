@@ -3312,23 +3312,23 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "Set up network shares in Settings"
-msgstr "設定でネットワーク共有を設定できる"
+msgid "Choose which Wii Remote is Player 1"
+msgstr "どのWiiリモコンをプレイヤー1にするか選べる"
 
-msgid "Network games stream much faster"
-msgstr "ネットワークのゲームがずっと速く読み込める"
+msgid "Pick which cheat file a game uses"
+msgstr "ゲームが使うチートファイルを選べる"
 
-msgid "Classic Controllers can play as GameCube controllers"
-msgstr "クラシックコントローラをGameCubeコントローラとして使える"
+msgid "Edit a cheat's code on the Wii"
+msgstr "Wiiでチートのコードを編集できる"
 
-msgid "GameCube controllers rumble as Wii Remotes"
-msgstr "Wiiリモコン役のGameCubeコントローラが振動する"
+msgid "A launch screen when a game restarts"
+msgstr "ゲームの再起動時に起動画面を表示"
 
-msgid "Turn crash logs off for one game"
-msgstr "ゲームごとにクラッシュログをオフにできる"
+msgid "No progressive scan question in GameCube games"
+msgstr "GameCubeのゲームでプログレッシブの質問が出ない"
 
-msgid "Rock Band DLC from WAD files"
-msgstr "WADファイルからRock BandのDLCを使える"
+msgid "A GameCube controller no longer counts as two players"
+msgstr "GameCubeコントローラが2人分に数えられない"
 
 msgid "RVZ note before a game starts"
 msgstr "ゲーム開始前のRVZの注意"

@@ -148,6 +148,9 @@ USING IT
    - Cheats opens the game's cheat codes. When the Wii is online they
      are downloaded the first time. Tick the ones you want. They live
      in sd:/riftwii/cheats/<ID>.txt, which you can edit on a computer.
+     A file of your own in sd:/txtcodes or sd:/codes can be picked
+     instead (Cheat file), and Edit code under a cheat changes its
+     numbers on the Wii.
    - Picture width, Deflicker and Black borders change how the game
      draws its picture. 720 fills the TV from side to side; Deflicker
      Off gives the sharpest picture. Black borders: Remove takes away

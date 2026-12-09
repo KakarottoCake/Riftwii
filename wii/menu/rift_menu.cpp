@@ -5819,12 +5819,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"Set up network shares in Settings",
-	"Network games stream much faster",
-	"Classic Controllers can play as GameCube controllers",
-	"GameCube controllers rumble as Wii Remotes",
-	"Turn crash logs off for one game",
-	"Rock Band DLC from WAD files",
+	"Choose which Wii Remote is Player 1",
+	"Pick which cheat file a game uses",
+	"Edit a cheat's code on the Wii",
+	"A launch screen when a game restarts",
+	"No progressive scan question in GameCube games",
+	"A GameCube controller no longer counts as two players",
 };
 
 static std::string WhatsNewText()

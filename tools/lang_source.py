@@ -6537,28 +6537,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    'Set up network shares in Settings': ('Configura carpetas compartidas en Ajustes', '設定でネットワーク共有を設定できる', 'Configure pastas compartilhadas nas Configurações', 'Configura le cartelle condivise nelle Impostazioni'),
-    'Network games stream much faster': ('Los juegos en red cargan mucho más rápido', 'ネットワークのゲームがずっと速く読み込める', 'Jogos pela rede carregam muito mais rápido', 'I giochi in rete si caricano molto più velocemente'),
-    'Classic Controllers can play as GameCube controllers': ('El Mando Clásico puede jugar como mando de GameCube', 'クラシックコントローラをGameCubeコントローラとして使える', 'O Controle Clássico pode jogar como controle de GameCube', 'Il Controller Classic può giocare come controller GameCube'),
-    'GameCube controllers rumble as Wii Remotes': ('Los mandos de GameCube vibran como mandos de Wii', 'Wiiリモコン役のGameCubeコントローラが振動する', 'Controles de GameCube vibram como Wii Remote', 'I controller GameCube vibrano come telecomandi Wii'),
-    'Turn crash logs off for one game': ('Desactiva los registros de fallos para un juego', 'ゲームごとにクラッシュログをオフにできる', 'Desligue os registros de travamento de um jogo', 'Disattiva i registri degli arresti per un gioco'),
-    'Rock Band DLC from WAD files': ('DLC de Rock Band desde archivos WAD', 'WADファイルからRock BandのDLCを使える', 'DLC de Rock Band a partir de arquivos WAD', 'DLC di Rock Band dai file WAD'),
+    'Choose which Wii Remote is Player 1': ('Elige qué mando de Wii es el jugador 1', 'どのWiiリモコンをプレイヤー1にするか選べる', 'Escolha qual Wii Remote é o jogador 1', 'Scegli quale telecomando Wii è il giocatore 1'),
+    'Pick which cheat file a game uses': ('Elige qué archivo de trucos usa un juego', 'ゲームが使うチートファイルを選べる', 'Escolha qual arquivo de trapaças um jogo usa', 'Scegli quale file dei trucchi usa un gioco'),
+    "Edit a cheat's code on the Wii": ('Edita el código de un truco en la Wii', 'Wiiでチートのコードを編集できる', 'Edite o código de uma trapaça no Wii', 'Modifica il codice di un trucco sulla Wii'),
+    'A launch screen when a game restarts': ('Pantalla de inicio cuando un juego se reinicia', 'ゲームの再起動時に起動画面を表示', 'Tela de início quando um jogo reinicia', 'Schermata di avvio quando un gioco si riavvia'),
+    'No progressive scan question in GameCube games': ('Los juegos de GameCube ya no preguntan por el barrido progresivo', 'GameCubeのゲームでプログレッシブの質問が出ない', 'Jogos de GameCube não perguntam mais sobre varredura progressiva', 'I giochi GameCube non chiedono più della scansione progressiva'),
+    'A GameCube controller no longer counts as two players': ('Un mando de GameCube ya no cuenta como dos jugadores', 'GameCubeコントローラが2人分に数えられない', 'Um controle de GameCube não conta mais como dois jogadores', 'Un controller GameCube non conta più come due giocatori'),
 })
 KO.update({
-    'Set up network shares in Settings': '설정에서 네트워크 공유 폴더 설정',
-    'Network games stream much faster': '네트워크 게임을 훨씬 빠르게 불러오기',
-    'Classic Controllers can play as GameCube controllers': '클래식 컨트롤러를 게임큐브 컨트롤러로 사용',
-    'GameCube controllers rumble as Wii Remotes': 'Wii 리모컨 역할의 게임큐브 컨트롤러 진동',
-    'Turn crash logs off for one game': '게임별로 충돌 기록 끄기',
-    'Rock Band DLC from WAD files': 'WAD 파일로 Rock Band DLC 사용',
+    'Choose which Wii Remote is Player 1': '어떤 Wii 리모컨을 플레이어 1로 할지 선택',
+    'Pick which cheat file a game uses': '게임이 사용할 치트 파일 선택',
+    "Edit a cheat's code on the Wii": 'Wii에서 치트 코드 편집',
+    'A launch screen when a game restarts': '게임이 다시 시작될 때 시작 화면 표시',
+    'No progressive scan question in GameCube games': '게임큐브 게임에서 프로그레시브 스캔 질문이 나오지 않음',
+    'A GameCube controller no longer counts as two players': '게임큐브 컨트롤러가 두 명으로 세어지지 않음',
 })
 FR.update({
-    'Set up network shares in Settings': 'Configurez les partages réseau dans les Paramètres',
-    'Network games stream much faster': 'Les jeux en réseau se chargent bien plus vite',
-    'Classic Controllers can play as GameCube controllers': 'La manette classique peut jouer comme une manette GameCube',
-    'GameCube controllers rumble as Wii Remotes': 'Les manettes GameCube vibrent comme des télécommandes Wii',
-    'Turn crash logs off for one game': 'Désactivez les journaux de plantage pour un jeu',
-    'Rock Band DLC from WAD files': 'DLC de Rock Band depuis des fichiers WAD',
+    'Choose which Wii Remote is Player 1': 'Choisissez quelle télécommande Wii est le joueur 1',
+    'Pick which cheat file a game uses': "Choisissez le fichier de codes de triche d'un jeu",
+    "Edit a cheat's code on the Wii": "Modifiez le code d'une triche sur la Wii",
+    'A launch screen when a game restarts': 'Un écran de démarrage quand un jeu redémarre',
+    'No progressive scan question in GameCube games': 'Plus de question sur le balayage progressif dans les jeux GameCube',
+    'A GameCube controller no longer counts as two players': 'Une manette GameCube ne compte plus pour deux joueurs',
 })
 
 T.update({
