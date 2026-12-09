@@ -6054,6 +6054,9 @@ msgstr "Escolha uma linha para editar e depois Salvar. Cancelar mantém o arquiv
 msgid "Could not save code. Check that the drive has room and can be written."
 msgstr "Não foi possível salvar o código. Verifique se a unidade tem espaço e permite gravação."
 
+msgid "The cheat file changed while you were editing, so the code was not saved. Open Edit code again."
+msgstr "O arquivo de códigos mudou enquanto você editava, então o código não foi salvo. Abra Editar código de novo."
+
 msgid "Saved the code of {1}."
 msgstr "O código de {1} foi salvo."
 

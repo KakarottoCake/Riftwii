@@ -12826,6 +12826,11 @@ T.update({
         "コードを保存できませんでした。ドライブの空き容量と書き込みを確認してください。",
         "Não foi possível salvar o código. Verifique se a unidade tem espaço e permite gravação.",
         "Impossibile salvare il codice. Controlla che l’unità abbia spazio e consenta la scrittura."),
+    "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.": (
+        "El archivo de trucos cambió mientras lo editabas, así que el código no se guardó. Vuelve a abrir Editar código.",
+        "編集中にコードファイルが変更されたため、コードは保存されませんでした。もう一度「コードを編集」を開いてください。",
+        "O arquivo de códigos mudou enquanto você editava, então o código não foi salvo. Abra Editar código de novo.",
+        "Il file dei trucchi è cambiato mentre lo modificavi, quindi il codice non è stato salvato. Apri di nuovo Modifica codice."),
     "Saved the code of {1}.": (
         "Se guardó el código de {1}.", "{1}のコードを保存しました。",
         "O código de {1} foi salvo.", "Codice di {1} salvato."),
@@ -12838,6 +12843,8 @@ T.update({
 KO.update({
     "Cheat file: {1}": "치트 파일: {1}",
     "Saved the code of {1}.": "{1}의 코드를 저장했습니다.",
+    "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.":
+        "편집하는 동안 치트 파일이 바뀌어서 코드가 저장되지 않았습니다. 코드 편집을 다시 여세요.",
     "Edit code": "코드 편집",
     "Line {1}": "{1}번째 줄",
     "Choose a line to edit, then Save. Cancel keeps the file as it was.":
@@ -12850,6 +12857,8 @@ KO.update({
 FR.update({
     "Cheat file: {1}": "Fichier de codes : {1}",
     "Saved the code of {1}.": "Code de {1} enregistré.",
+    "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.":
+        "Le fichier de codes a changé pendant la modification, le code n'a donc pas été enregistré. Rouvrez Modifier le code.",
     "Edit code": "Modifier le code",
     "Line {1}": "Ligne {1}",
     "Choose a line to edit, then Save. Cancel keeps the file as it was.":
