@@ -252,6 +252,15 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // after opening it would otherwise return the dead descriptor to the next
     // use on the menu's IOS.
     forget_usb_hid_handle();
+    // And libogc's own USB handles (its /dev/usb/ven and /dev/usb/hid),
+    // while the IOS that gave them out still answers. libogc keeps their
+    // numbers across the reload, and its next USB_Deinitialize (a launch
+    // handing the GameCube adapter to the game: take_adapter_handle)
+    // closed whatever the new IOS had given those numbers to by then. A
+    // network game's own connection went that way: Mario Kart Wii from a
+    // share, adapter on, timed out on its first read and stopped at "An
+    // error has occurred" in Dolphin.
+    USB_Deinitialize();
     // The running IOS's NAND permission check, put back while that IOS is
     // still there to put it back in: open, it would read as open for the
     // next IOS too, which nobody patched.
