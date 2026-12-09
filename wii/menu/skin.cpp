@@ -429,6 +429,12 @@ const Slot kSlots[] = {
 
 }  // namespace
 
+void LoadThemeColors() {
+    if (g_ready) return;  // Init has them already
+    LoadMenuTheme();
+    ApplyColors(MenuTheme());
+}
+
 void Init() {
     if (g_ready) return;
     LoadMenuTheme();

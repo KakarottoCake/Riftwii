@@ -131,6 +131,9 @@ Tex ArtFrame(int w, int h);
 
 // Reads the theme (wii/menu/menutheme.hpp), then paints or loads every picture.
 void Init();
+// Reads the theme and takes its colours only, no pictures: for a screen
+// drawn before (or without) the menu, such as a restart's launch screen.
+void LoadThemeColors();
 bool Ready();
 
 // A colour of the tile palette for a game ID (stable across runs).

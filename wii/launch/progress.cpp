@@ -154,8 +154,16 @@ bool ToConsoleFont(const char* text, char* out, std::size_t size) {
         } else if ((*p & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
             code = ((p[0] & 0x1Fu) << 6) | (p[1] & 0x3Fu);
             p += 2;
+        } else if ((*p & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+            // Beyond Latin-1, only the curly quotes a translation or a
+            // game's name often has (French "d’une"): drawn as plain ones.
+            const unsigned wide = ((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+            p += 3;
+            if (wide == 0x2018 || wide == 0x2019) code = '\'';
+            else if (wide == 0x201C || wide == 0x201D) code = '"';
+            else return false;
         } else {
-            return false;  // three bytes or more: beyond Latin-1
+            return false;  // four bytes, or not UTF-8
         }
         const u8 glyph = code < 0x80 ? static_cast<u8>(code) : Cp437(code);
         if (glyph == 0) return false;
@@ -289,8 +297,9 @@ void ProgressLaunchScreen(void* xfb, int fb_width, int fb_height, const char* do
             std::snprintf(line, sizeof(line), "%s", whole + split + (whole[split] == ' ' ? 1 : 0));
             Text(((fb_width - 8 * static_cast<int>(std::strlen(line))) / 2) & ~1, first_y + 18, line);
         }
+        const int last_y = whole[split] == '\0' ? first_y : first_y + 18;
         g_hint_y = first_y;
-        g_hint_height = down(438) + 16 - first_y;
+        g_hint_height = last_y + 16 - first_y;
         g_hint_backdrop = backdrop;
     }
     DCFlushRange(g_xfb, static_cast<u32>(g_stride) * 4 * static_cast<u32>(fb_height));
@@ -304,6 +313,7 @@ void ProgressLaunchScreen(void* xfb, int fb_width, int fb_height, const char* do
     const int log_height = (bar_y - inset - card_y - inset) & ~15;
     if (show_log) ConsoleStartInFrame(xfb, fb_width, fb_height, log_x, card_y + inset, log_width, log_height);
     else ConsoleDeferInFrame(xfb, fb_width, fb_height, log_x, card_y + inset, log_width, log_height);
+    if (!show_log) ConsoleOnReveal(ClearHint);
     ProgressAttach(xfb, fb_width, fb_height, log_x, bar_y, log_width);
 }
 
