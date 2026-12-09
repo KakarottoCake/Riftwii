@@ -6,6 +6,7 @@
 #include <malloc.h>
 #include <sys/stat.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -17,6 +18,7 @@
 #include "nandchannels.hpp"
 #include "nandpermissions.hpp"
 #include "nanduse.hpp"
+#include "online.hpp"
 #include "riftwii/priiloaderboot.hpp"
 
 namespace riftwii::wii {
@@ -24,11 +26,17 @@ namespace {
 
 // The channel installer, as wii/launch/channel.cpp starts it.
 constexpr const char* kInstallerPath = "sd:/apps/riftwii_channel/boot.dol";
-// What Priiloader started before RiftWii, kept for Off.
+// What Priiloader started before RiftWii, kept for Off. autoboot.txt is
+// written last, so a folder without it holds no finished copy.
 constexpr const char* kBackupFolder = "sd:/riftwii/priiloader";
 constexpr const char* kBackupProgram = "sd:/riftwii/priiloader/main.bin";
 constexpr const char* kBackupInfo = "sd:/riftwii/priiloader/main.nfo";
 constexpr const char* kBackupChoice = "sd:/riftwii/priiloader/autoboot.txt";
+// Written before RiftWii changes Priiloader's files and removed once the
+// change has gone through. While it is there, a change was cut short: the
+// copy above is still the one from before RiftWii, never what the cut-short
+// change left, and Off puts it back.
+constexpr const char* kUnfinishedMark = "sd:/riftwii/priiloader/unfinished.txt";
 // Priiloader's installed programs are homebrew DOLs and ELFs of a few MiB,
 // and the installer is about 2.5 MiB: anything past this is not one.
 constexpr std::size_t kMaxFileBytes = 16u << 20;
@@ -55,17 +63,18 @@ bool make_bytes(Bytes& out, std::size_t size) {
     return out.data != nullptr;
 }
 
-// Each ISFS call takes its path from an aligned buffer of its own.
-const char* nand_path(const char* path) {
-    alignas(32) static char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%s", path);
-    return buffer;
-}
+// An ISFS path in an aligned buffer of the caller's own, so no other
+// thread's NAND call can change it between the copy and the call.
+struct NandPath {
+    alignas(32) char text[64];
+    explicit NandPath(const char* path) { std::snprintf(text, sizeof text, "%s", path); }
+};
 
 s32 read_nand(const char* path, Bytes& out) {
-    const s32 fd = ISFS_Open(nand_path(path), ISFS_OPEN_READ);
+    const NandPath name(path);
+    const s32 fd = ISFS_Open(name.text, ISFS_OPEN_READ);
     if (fd < 0) return fd;
-    alignas(32) static fstats stats;
+    alignas(32) fstats stats;
     s32 result = ISFS_GetFileStats(fd, &stats);
     if (result >= 0 && stats.file_length > kMaxFileBytes) result = kTooBig;
     if (result >= 0 && !make_bytes(out, stats.file_length)) result = kNoMemory;
@@ -83,11 +92,12 @@ s32 write_nand(const char* path, const u8* data, std::size_t size) {
     Bytes buffer;
     if (!make_bytes(buffer, size)) return kNoMemory;
     if (size > 0) std::memcpy(buffer.data.get(), data, size);
-    s32 result = ISFS_Delete(nand_path(path));
+    const NandPath name(path);
+    s32 result = ISFS_Delete(name.text);
     if (result < 0 && result != kNandNoSuchFile) return result;
-    result = ISFS_CreateFile(nand_path(path), 0, 3, 3, 3);
+    result = ISFS_CreateFile(name.text, 0, 3, 3, 3);
     if (result < 0) return result;
-    const s32 fd = ISFS_Open(nand_path(path), ISFS_OPEN_WRITE);
+    const s32 fd = ISFS_Open(name.text, ISFS_OPEN_WRITE);
     if (fd < 0) return fd;
     const s32 written = size == 0 ? 0 : ISFS_Write(fd, buffer.data.get(), size);
     ISFS_Close(fd);
@@ -98,7 +108,8 @@ s32 write_nand(const char* path, const u8* data, std::size_t size) {
 // loader.ini is written over in place, as Priiloader saves it, so the
 // file Priiloader made stays its own.
 s32 write_settings(const Bytes& settings) {
-    const s32 fd = ISFS_Open(nand_path(kPriiloaderSettingsPath), ISFS_OPEN_RW);
+    const NandPath name(kPriiloaderSettingsPath);
+    const s32 fd = ISFS_Open(name.text, ISFS_OPEN_RW);
     if (fd < 0) return fd;
     s32 result = ISFS_Seek(fd, 0, SEEK_SET);
     if (result >= 0) {
@@ -110,19 +121,26 @@ s32 write_settings(const Bytes& settings) {
 }
 
 s32 delete_nand(const char* path) {
-    const s32 result = ISFS_Delete(nand_path(path));
+    const NandPath name(path);
+    const s32 result = ISFS_Delete(name.text);
     return result == kNandNoSuchFile ? 0 : result;
 }
 
-bool read_card(const char* path, Bytes& out) {
+// A file on the card: there and read whole, not there, or there but not
+// readable (which must never pass for "not there": Off would then delete
+// the program it was meant to put back).
+enum class CardRead { Read, Missing, Failed };
+
+CardRead read_card(const char* path, Bytes& out) {
     struct stat st;
-    if (stat(path, &st) != 0 || st.st_size < 0 || static_cast<std::size_t>(st.st_size) > kMaxFileBytes) return false;
-    if (!make_bytes(out, static_cast<std::size_t>(st.st_size))) return false;
+    if (stat(path, &st) != 0) return errno == ENOENT ? CardRead::Missing : CardRead::Failed;
+    if (st.st_size < 0 || static_cast<std::size_t>(st.st_size) > kMaxFileBytes) return CardRead::Failed;
+    if (!make_bytes(out, static_cast<std::size_t>(st.st_size))) return CardRead::Failed;
     FILE* file = std::fopen(path, "rb");
-    if (file == nullptr) return false;
+    if (file == nullptr) return CardRead::Failed;
     const std::size_t read = out.size == 0 ? 0 : std::fread(out.data.get(), 1, out.size, file);
     std::fclose(file);
-    return read == out.size;
+    return read == out.size ? CardRead::Read : CardRead::Failed;
 }
 
 bool write_card(const char* path, const u8* data, std::size_t size) {
@@ -133,51 +151,66 @@ bool write_card(const char* path, const u8* data, std::size_t size) {
     return wrote && closed;
 }
 
-// The choice Priiloader had before RiftWii (a number), or -1.
-int read_saved_choice() {
-    FILE* file = std::fopen(kBackupChoice, "r");
-    if (file == nullptr) return -1;
-    // fgets and strtol, not fscanf: RiftWii calls no scanf, which costs
-    // MEM1 (docs/MEMORY.md, "Linked out").
-    char text[16];
-    int value = -1;
-    if (std::fgets(text, sizeof text, file) != nullptr) {
-        char* end = nullptr;
-        const long number = std::strtol(text, &end, 10);
-        if (end != text) value = static_cast<int>(number);
-    }
-    std::fclose(file);
-    return value;
+bool card_file_exists(const char* path) {
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+// The choice Priiloader had before RiftWii, as autoboot.txt holds it.
+// `choice` is -1 when there is no file; false when it can't be read.
+bool read_saved_choice(int& choice) {
+    choice = -1;
+    Bytes text;
+    const CardRead read = read_card(kBackupChoice, text);
+    if (read == CardRead::Missing) return true;
+    if (read == CardRead::Failed || text.size == 0 || text.size > 15) return false;
+    // strtol, not sscanf: RiftWii calls no scanf, which costs MEM1
+    // (docs/MEMORY.md, "Linked out").
+    char line[16];
+    std::memcpy(line, text.data.get(), text.size);
+    line[text.size] = '\0';
+    char* end = nullptr;
+    const long number = std::strtol(line, &end, 10);
+    if (end == line) return false;
+    choice = static_cast<int>(number);
+    return true;
 }
 
 void remove_backup() {
     std::remove(kBackupProgram);
     std::remove(kBackupInfo);
     std::remove(kBackupChoice);
+    std::remove(kUnfinishedMark);
     std::remove(kBackupFolder);
 }
 
-// Keeps what Priiloader starts now on the card: its choice, and its
-// program and that program's info when it has one.
+bool mark_unfinished() {
+    static const char kLine[] = "A change to Priiloader's files is under way.\n";
+    return write_card(kUnfinishedMark, reinterpret_cast<const u8*>(kLine), sizeof kLine - 1);
+}
+
+// Keeps what Priiloader starts now on the card: its program and that
+// program's info when it has one, then its choice, last.
 bool save_backup(int choice, const Bytes& program, bool has_program) {
     mkdir("sd:/riftwii", 0777);
     mkdir(kBackupFolder, 0777);
-    char line[16];
-    const int length = std::snprintf(line, sizeof line, "%d\n", choice);
-    if (!write_card(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length))) return false;
+    std::remove(kBackupChoice);
     if (!has_program) {
         std::remove(kBackupProgram);
         std::remove(kBackupInfo);
-        return true;
+    } else {
+        if (!write_card(kBackupProgram, program.data.get(), program.size)) return false;
+        Bytes info;
+        const s32 info_read = read_nand(kPriiloaderProgramInfoPath, info);
+        if (info_read == kNandNoSuchFile) {
+            std::remove(kBackupInfo);
+        } else if (info_read < 0 || !write_card(kBackupInfo, info.data.get(), info.size)) {
+            return false;
+        }
     }
-    if (!write_card(kBackupProgram, program.data.get(), program.size)) return false;
-    Bytes info;
-    const s32 info_read = read_nand(kPriiloaderProgramInfoPath, info);
-    if (info_read == kNandNoSuchFile) {
-        std::remove(kBackupInfo);
-        return true;
-    }
-    return info_read >= 0 && write_card(kBackupInfo, info.data.get(), info.size);
+    char line[16];
+    const int length = std::snprintf(line, sizeof line, "%d\n", choice);
+    return write_card(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length));
 }
 
 PowerOnError nand_error(s32 result) {
@@ -228,10 +261,9 @@ bool set_choice(Bytes& settings, PriiloaderAutoboot choice) {
 
 PowerOnError turn_on(PriiloaderNow& now) {
     Bytes installer;
-    if (!read_card(kInstallerPath, installer)) {
-        struct stat st;
+    if (read_card(kInstallerPath, installer) != CardRead::Read) {
         logf("Start at power-on: %s could not be read.\n", kInstallerPath);
-        return stat(kInstallerPath, &st) == 0 ? PowerOnError::BadInstaller : PowerOnError::NoInstaller;
+        return card_file_exists(kInstallerPath) ? PowerOnError::BadInstaller : PowerOnError::NoInstaller;
     }
     std::size_t offset = 0;
     std::size_t length = 0;
@@ -240,13 +272,16 @@ PowerOnError turn_on(PriiloaderNow& now) {
         logf("Start at power-on: no forwarder to give Priiloader: %s.\n", why.c_str());
         return PowerOnError::BadInstaller;
     }
-    if (now.program_read < 0 && now.program_read != kNandNoSuchFile) {
+    // After a change that was cut short, Priiloader's files are part
+    // RiftWii's: the copy from before stays as it is.
+    const bool unfinished = card_file_exists(kUnfinishedMark);
+    if (!unfinished && now.program_read < 0 && now.program_read != kNandNoSuchFile) {
         // A program that is there but can't be read could not be kept.
         logf("Start at power-on: Priiloader's program could not be read (%d), so it is left as it is.\n",
              static_cast<int>(now.program_read));
         return now.program_read == kNandRefused ? PowerOnError::Refused : PowerOnError::BackupFailed;
     }
-    if (!now.ours) {
+    if (!now.ours && !unfinished) {
         const bool has_program = now.program_read >= 0;
         if (!save_backup(now.choice, now.program, has_program)) {
             logf("Start at power-on: what Priiloader starts now could not be kept in %s; nothing was changed.\n",
@@ -256,11 +291,17 @@ PowerOnError turn_on(PriiloaderNow& now) {
         logf("Start at power-on: Priiloader's choice %d%s kept in %s.\n", now.choice,
              has_program ? " and its program" : "", kBackupFolder);
     }
+    mkdir("sd:/riftwii", 0777);
+    mkdir(kBackupFolder, 0777);
+    if (!mark_unfinished()) {
+        logf("Start at power-on: %s could not be written; nothing was changed.\n", kUnfinishedMark);
+        return PowerOnError::BackupFailed;
+    }
     // Priiloader never starts a program half written: while the files
     // change, it starts the Wii Menu.
     const bool was_installed_file = now.choice == static_cast<int>(PriiloaderAutoboot::InstalledFile);
     if (was_installed_file && !set_choice(now.settings, PriiloaderAutoboot::WiiMenu)) {
-        logf("Start at power-on: Priiloader's settings could not be written; nothing was changed.\n");
+        logf("Start at power-on: Priiloader's settings could not be written; its files are unchanged.\n");
         return PowerOnError::WriteFailed;
     }
     s32 result = write_nand(kPriiloaderProgramPath, installer.data.get() + offset, length);
@@ -269,7 +310,8 @@ PowerOnError turn_on(PriiloaderNow& now) {
         result = write_nand(kPriiloaderProgramInfoPath, info.data(), info.size());
     }
     if (result < 0) {
-        logf("Start at power-on: Priiloader's program could not be written (%d); it starts %s now.\n",
+        logf("Start at power-on: Priiloader's program could not be written (%d); it starts %s now, and Off puts "
+             "back what it started before.\n",
              static_cast<int>(result), was_installed_file ? "the Wii Menu" : "what it started before");
         return nand_error(result);
     }
@@ -277,6 +319,7 @@ PowerOnError turn_on(PriiloaderNow& now) {
         logf("Start at power-on: the forwarder is in place, but Priiloader's settings could not be written.\n");
         return PowerOnError::WriteFailed;
     }
+    std::remove(kUnfinishedMark);
     logf("Start at power-on: on. Priiloader starts the RiftWii forwarder (%u bytes) when the Wii is turned on.\n",
          static_cast<unsigned>(length));
     return PowerOnError::None;
@@ -295,18 +338,37 @@ const char* choice_name(PriiloaderAutoboot choice) {
 }
 
 PowerOnError turn_off(PriiloaderNow& now) {
-    if (!now.ours) {
+    const bool unfinished = card_file_exists(kUnfinishedMark);
+    if (!now.ours && !unfinished) {
         logf("Start at power-on: already off (Priiloader's program is not RiftWii's).\n");
         return PowerOnError::None;
     }
+    // Everything to put back is read before anything changes: a copy that
+    // is there but can't be read stops here, rather than pass for none.
+    int saved_choice = -1;
     Bytes saved_program;
-    const bool has_saved_program = read_card(kBackupProgram, saved_program) && saved_program.size > 0;
-    PriiloaderAutoboot back = priiloader_autoboot_or_wii_menu(read_saved_choice());
+    Bytes saved_info;
+    const CardRead program_read = read_card(kBackupProgram, saved_program);
+    const CardRead info_read = read_card(kBackupInfo, saved_info);
+    if (!read_saved_choice(saved_choice) || program_read == CardRead::Failed || info_read == CardRead::Failed) {
+        logf("Start at power-on: the copy in %s could not be read; Priiloader is left as it is.\n", kBackupFolder);
+        return PowerOnError::BackupUnreadable;
+    }
+    const bool has_saved_program = program_read == CardRead::Read && saved_program.size > 0;
+    PriiloaderAutoboot back = priiloader_autoboot_or_wii_menu(saved_choice);
     if (back == PriiloaderAutoboot::InstalledFile && !has_saved_program) back = PriiloaderAutoboot::WiiMenu;
-    const bool starts_ours = now.choice == static_cast<int>(PriiloaderAutoboot::InstalledFile);
+    // Priiloader's choice is RiftWii's to change while it starts RiftWii's
+    // program, or after a cut-short change (which may have left the Wii
+    // Menu in its place); a choice the player made since is theirs.
+    const bool starts_ours = now.choice == static_cast<int>(PriiloaderAutoboot::InstalledFile) && now.ours;
+    const bool restore_choice = starts_ours || unfinished;
+    if (!mark_unfinished()) {
+        logf("Start at power-on: %s could not be written; Priiloader is left as it is.\n", kUnfinishedMark);
+        return PowerOnError::BackupFailed;
+    }
     // While the program changes back, Priiloader starts the Wii Menu (or
     // what it started before RiftWii, when that was not a program).
-    if (starts_ours) {
+    if (restore_choice) {
         const PriiloaderAutoboot meanwhile =
             back == PriiloaderAutoboot::InstalledFile ? PriiloaderAutoboot::WiiMenu : back;
         if (!set_choice(now.settings, meanwhile)) {
@@ -317,9 +379,8 @@ PowerOnError turn_off(PriiloaderNow& now) {
     s32 result = 0;
     if (has_saved_program) {
         result = write_nand(kPriiloaderProgramPath, saved_program.data.get(), saved_program.size);
-        Bytes saved_info;
         if (result >= 0) {
-            result = read_card(kBackupInfo, saved_info)
+            result = info_read == CardRead::Read
                          ? write_nand(kPriiloaderProgramInfoPath, saved_info.data.get(), saved_info.size)
                          : delete_nand(kPriiloaderProgramInfoPath);
         }
@@ -328,17 +389,18 @@ PowerOnError turn_off(PriiloaderNow& now) {
         if (result >= 0) result = delete_nand(kPriiloaderProgramInfoPath);
     }
     if (result < 0) {
-        logf("Start at power-on: Priiloader's program could not be %s (%d).\n",
+        logf("Start at power-on: Priiloader's program could not be %s (%d); Off can be tried again.\n",
              has_saved_program ? "put back" : "removed", static_cast<int>(result));
         return nand_error(result);
     }
-    if (starts_ours && back == PriiloaderAutoboot::InstalledFile &&
+    if (restore_choice && back == PriiloaderAutoboot::InstalledFile &&
         !set_choice(now.settings, PriiloaderAutoboot::InstalledFile)) {
-        logf("Start at power-on: the earlier program is back, but Priiloader's settings could not be written.\n");
+        logf("Start at power-on: the earlier program is back, but Priiloader's settings could not be written; "
+             "Off can be tried again.\n");
         return PowerOnError::WriteFailed;
     }
     remove_backup();
-    if (starts_ours) {
+    if (restore_choice) {
         logf("Start at power-on: off. Priiloader starts %s again.\n", choice_name(back));
     } else {
         logf("Start at power-on: off. RiftWii's program is out of Priiloader, which had already been set to "
@@ -379,6 +441,10 @@ PowerOnStart read_power_on_start() {
              static_cast<unsigned>(now.settings.size));
         return PowerOnStart::UnknownSettings;
     }
+    if (card_file_exists(kUnfinishedMark)) {
+        logf("Start at power-on: an earlier change to Priiloader did not finish (%s is there).\n", kUnfinishedMark);
+        return PowerOnStart::Unfinished;
+    }
     if (now.choice != static_cast<int>(PriiloaderAutoboot::InstalledFile)) return PowerOnStart::Off;
     return now.ours ? PowerOnStart::On : PowerOnStart::OtherProgram;
 }
@@ -395,6 +461,9 @@ PowerOnStart ReadPowerOnStart() {
 
 PowerOnError SetPowerOnStart(bool on) {
     g_known = false;  // read again after any change, or none
+    // The power button, RESET and HOME wait until Priiloader's files and
+    // the copy on the card agree again.
+    const CardWriteHold hold;
     NandUse nand;
     if (nand.opened < 0) {
         logf("Start at power-on: the Wii's memory could not be opened (%d).\n", static_cast<int>(nand.opened));

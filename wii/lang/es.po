@@ -6105,8 +6105,14 @@ msgstr "No se pudo guardar en la tarjeta SD el programa que inicia Priiloader ah
 msgid "RiftWii ran out of memory. Restart RiftWii, then try again."
 msgstr "RiftWii se quedó sin memoria. Reinicia RiftWii y vuelve a intentarlo."
 
-msgid "Changing Priiloader didn't work. The Wii still starts safely. Try again."
-msgstr "No se pudo cambiar Priiloader. La Wii sigue arrancando sin problemas. Vuelve a intentarlo."
+msgid "A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before."
+msgstr "Un cambio en Priiloader no terminó. Desactiva esto para recuperar lo que Priiloader iniciaba antes."
+
+msgid "RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed."
+msgstr "No se pudo leer de la tarjeta SD la copia de RiftWii de lo que Priiloader iniciaba antes, así que no se cambió nada."
+
+msgid "Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was."
+msgstr "El cambio en Priiloader no terminó, pero la Wii sigue arrancando sin problemas. Desactiva esto para dejar Priiloader como estaba."
 
 msgid "Start RiftWii when the Wii turns on?"
 msgstr "¿Iniciar RiftWii al encender la Wii?"

@@ -51,7 +51,9 @@ struct NandAccess {
     bool refused = false;
     NandPermissionSession permissions{"Wii channels"};
     s32 open(const std::string& path) {
-        static char name[64] ATTRIBUTE_ALIGN(32);
+        // On this call's own stack: the channel scan's thread and the menu's
+        // (Settings' Priiloader check) both open files through here.
+        char name[64] ATTRIBUTE_ALIGN(32);
         std::snprintf(name, sizeof name, "%s", path.c_str());
         if (trace) {
             logf("Wii channels: opening %s on the Wii.\n", name);

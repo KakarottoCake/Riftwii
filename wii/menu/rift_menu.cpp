@@ -21713,6 +21713,8 @@ static std::string PowerOnNote(riftwii::wii::PowerOnStart state)
 {
 	if (state == riftwii::wii::PowerOnStart::UnknownSettings)
 		return tr("RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.");
+	if (state == riftwii::wii::PowerOnStart::Unfinished)
+		return tr("A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before.");
 	if (state == riftwii::wii::PowerOnStart::OtherProgram)
 		return tr("Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.");
 	return tr("Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.");
@@ -21737,11 +21739,13 @@ static std::string PowerOnResult(riftwii::wii::PowerOnError error, bool turnedOn
 			return tr("The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.");
 		case riftwii::wii::PowerOnError::BackupFailed:
 			return tr("The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.");
+		case riftwii::wii::PowerOnError::BackupUnreadable:
+			return tr("RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed.");
 		case riftwii::wii::PowerOnError::OutOfMemory:
 			return tr("RiftWii ran out of memory. Restart RiftWii, then try again.");
 		case riftwii::wii::PowerOnError::WriteFailed:
 		default:
-			return tr("Changing Priiloader didn't work. The Wii still starts safely. Try again.");
+			return tr("Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was.");
 	}
 }
 
@@ -22456,7 +22460,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		rows.push_back(wiiChannel);
 		actions.push_back(kWiiChannel);
 		if (powerOn != riftwii::wii::PowerOnStart::NoPriiloader) {
-			const bool powerOnOn = powerOn == riftwii::wii::PowerOnStart::On;
+			// Unfinished shows On, so a press runs Off, which finishes it.
+			const bool powerOnOn = powerOn == riftwii::wii::PowerOnStart::On ||
+				powerOn == riftwii::wii::PowerOnStart::Unfinished;
 			option(tr("Start at power-on"), powerOnOn ? tr("On") : tr("Off"), powerOnOn, kPowerOn,
 				FlowRow::Kind::Toggle);
 			rows.back().dim = powerOn == riftwii::wii::PowerOnStart::UnknownSettings;
@@ -24080,7 +24086,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						note(PowerOnNote(powerOn));
 						break;
 					}
-					const bool turnOn = powerOn != riftwii::wii::PowerOnStart::On;
+					const bool turnOn = powerOn != riftwii::wii::PowerOnStart::On &&
+						powerOn != riftwii::wii::PowerOnStart::Unfinished;
 					if (turnOn && ShowPopup(tr("Start RiftWii when the Wii turns on?"),
 							tr("Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader."),
 							tr("Turn on"), tr("Cancel")) != 0)

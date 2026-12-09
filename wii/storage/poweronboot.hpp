@@ -16,6 +16,7 @@ enum class PowerOnStart {
     On,
     OtherProgram,     // Priiloader starts another installed program
     UnknownSettings,  // a Priiloader whose settings file RiftWii doesn't know
+    Unfinished,       // an earlier change was cut short: Off puts back what was there before
 };
 
 // What Priiloader starts now. Read from the Wii's memory (and logged) the
@@ -30,13 +31,16 @@ enum class PowerOnError {
     UnknownSettings,   // a Priiloader RiftWii doesn't know
     Refused,           // the Wii's memory refused RiftWii (no hardware access)
     BackupFailed,      // the program Priiloader started could not be kept on the card
+    BackupUnreadable,  // Off: the copy on the card is there but could not be read
     WriteFailed,       // writing Priiloader's files failed
     OutOfMemory,
 };
 
-// Turns it on or off. On an error Priiloader still starts what it did,
-// except after WriteFailed, when it may start the Wii Menu instead (never
-// a program half written). Off with nothing of RiftWii's there is no error.
+// Turns it on or off. On an error Priiloader still starts what it did, or
+// the Wii Menu (never a program half written); an error once the files
+// have begun to change leaves the state Unfinished, and Off then finishes
+// putting back what was there before. Off with nothing of RiftWii's there
+// is no error.
 PowerOnError SetPowerOnStart(bool on);
 
 }  // namespace riftwii::wii
