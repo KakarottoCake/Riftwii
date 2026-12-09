@@ -12878,5 +12878,155 @@ FR.update({
         "Codes téléchargés dans {1}. Le fichier choisi reste sélectionné.",
 })
 
+T.update({
+    "Start at power-on": (
+        "Iniciar al encender",
+        "電源オンで起動",
+        "Iniciar ao ligar",
+        "Avvia all'accensione"),
+    "Starts RiftWii when the Wii is turned on.": (
+        "Inicia RiftWii al encender la Wii.",
+        "Wiiの電源を入れるとRiftWiiを起動します。",
+        "Inicia o RiftWii quando o Wii é ligado.",
+        "Avvia RiftWii quando accendi la Wii."),
+    "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.": (
+        "RiftWii no puede leer los ajustes de este Priiloader. Actualiza Priiloader y vuelve a intentarlo.",
+        "RiftWiiはこのPriiloaderの設定を読めません。Priiloaderを更新してから、もう一度試してください。",
+        "O RiftWii não consegue ler as configurações deste Priiloader. Atualize o Priiloader e tente de novo.",
+        "RiftWii non riesce a leggere le impostazioni di questo Priiloader. Aggiorna Priiloader, poi riprova."),
+    "Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.": (
+        "Ahora Priiloader inicia otro programa. RiftWii lo guarda en la tarjeta SD y lo vuelve a poner cuando desactives esto.",
+        "今、Priiloaderは別のプログラムを起動します。RiftWiiはそれをSDカードに保存し、これをオフにすると元に戻します。",
+        "Agora o Priiloader inicia outro programa. O RiftWii o guarda no cartão SD e o coloca de volta quando você desligar isto.",
+        "Ora Priiloader avvia un altro programma. RiftWii lo conserva sulla scheda SD e lo rimette quando disattivi questa opzione."),
+    "Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.": (
+        "Priiloader inicia el RiftWii de tu tarjeta SD o unidad USB al encender la Wii, así que las actualizaciones se aplican enseguida.",
+        "Wiiの電源を入れると、PriiloaderがSDカードかUSBドライブのRiftWiiを起動するので、更新はすぐに反映されます。",
+        "O Priiloader inicia o RiftWii do cartão SD ou da unidade USB quando você liga o Wii, então as atualizações valem na hora.",
+        "Priiloader avvia il RiftWii sulla scheda SD o sull'unità USB quando accendi la Wii, così gli aggiornamenti valgono subito."),
+    "On. Priiloader starts RiftWii the next time you turn on the Wii.": (
+        "Activado. Priiloader iniciará RiftWii la próxima vez que enciendas la Wii.",
+        "オンにしました。次にWiiの電源を入れると、PriiloaderがRiftWiiを起動します。",
+        "Ativado. O Priiloader inicia o RiftWii na próxima vez que você ligar o Wii.",
+        "Attivato. Priiloader avvierà RiftWii la prossima volta che accendi la Wii."),
+    "Off. Priiloader starts what it started before.": (
+        "Desactivado. Priiloader inicia lo mismo que antes.",
+        "オフにしました。Priiloaderは前と同じものを起動します。",
+        "Desativado. O Priiloader inicia o mesmo que antes.",
+        "Disattivato. Priiloader avvia ciò che avviava prima."),
+    "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.": (
+        "Esto necesita el instalador del canal de la descarga de RiftWii (apps/riftwii_channel) en la tarjeta SD.",
+        "これには、RiftWiiのダウンロードに入っているチャンネルインストーラー（apps/riftwii_channel）がSDカードに必要です。",
+        "Isto precisa do instalador do canal do download do RiftWii (apps/riftwii_channel) no cartão SD.",
+        "Serve l'installer del canale incluso nel download di RiftWii (apps/riftwii_channel) sulla scheda SD."),
+    "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.": (
+        "El instalador del canal de la tarjeta SD está dañado. Vuelve a copiar apps/riftwii_channel de la descarga de RiftWii.",
+        "SDカードのチャンネルインストーラーが壊れています。RiftWiiのダウンロードからapps/riftwii_channelをもう一度コピーしてください。",
+        "O instalador do canal no cartão SD está danificado. Copie de novo apps/riftwii_channel do download do RiftWii.",
+        "L'installer del canale sulla scheda SD è danneggiato. Copia di nuovo apps/riftwii_channel dal download di RiftWii."),
+    "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.": (
+        "Priiloader aún no ha guardado sus ajustes. Apaga y enciende la Wii una vez y vuelve a intentarlo.",
+        "Priiloaderはまだ設定を保存していません。Wiiの電源を一度切って入れ直してから、もう一度試してください。",
+        "O Priiloader ainda não salvou as configurações. Desligue e ligue o Wii uma vez e tente de novo.",
+        "Priiloader non ha ancora salvato le impostazioni. Spegni e riaccendi la Wii una volta, poi riprova."),
+    "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.": (
+        "La Wii no dejó que RiftWii cambiara Priiloader. Abre RiftWii desde el Canal Homebrew y vuelve a intentarlo.",
+        "WiiがRiftWiiにPriiloaderの変更を許可しませんでした。Homebrew ChannelからRiftWiiを起動して、もう一度試してください。",
+        "O Wii não deixou o RiftWii mudar o Priiloader. Abra o RiftWii pelo Homebrew Channel e tente de novo.",
+        "La Wii non ha permesso a RiftWii di modificare Priiloader. Avvia RiftWii dall'Homebrew Channel, poi riprova."),
+    "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.": (
+        "No se pudo guardar en la tarjeta SD el programa que inicia Priiloader ahora, así que no se cambió nada.",
+        "今Priiloaderが起動するプログラムをSDカードに保存できなかったので、何も変更していません。",
+        "Não deu para salvar no cartão SD o programa que o Priiloader inicia agora, então nada foi mudado.",
+        "Non è stato possibile salvare sulla scheda SD il programma che Priiloader avvia ora, quindi non è cambiato nulla."),
+    "RiftWii ran out of memory. Restart RiftWii, then try again.": (
+        "RiftWii se quedó sin memoria. Reinicia RiftWii y vuelve a intentarlo.",
+        "RiftWiiのメモリーが足りなくなりました。RiftWiiを再起動してから、もう一度試してください。",
+        "O RiftWii ficou sem memória. Reinicie o RiftWii e tente de novo.",
+        "RiftWii ha esaurito la memoria. Riavvia RiftWii, poi riprova."),
+    "Changing Priiloader didn't work. The Wii still starts safely. Try again.": (
+        "No se pudo cambiar Priiloader. La Wii sigue arrancando sin problemas. Vuelve a intentarlo.",
+        "Priiloaderを変更できませんでした。Wiiは問題なく起動します。もう一度試してください。",
+        "Não deu para mudar o Priiloader. O Wii continua ligando sem problemas. Tente de novo.",
+        "Non è stato possibile modificare Priiloader. La Wii si avvia comunque senza problemi. Riprova."),
+    "Start RiftWii when the Wii turns on?": (
+        "¿Iniciar RiftWii al encender la Wii?",
+        "Wiiの電源を入れたらRiftWiiを起動しますか？",
+        "Iniciar o RiftWii quando o Wii ligar?",
+        "Avviare RiftWii quando si accende la Wii?"),
+    "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader.": (
+        "Priiloader iniciará RiftWii cada vez que enciendas la Wii. Para ir al menú de Wii, usa el menú HOME de RiftWii, o mantén RESET al encender la Wii para abrir Priiloader.",
+        "Wiiの電源を入れるたびに、PriiloaderがRiftWiiを起動します。Wiiメニューに行くには、RiftWiiのHOMEメニューを使うか、電源を入れるときにRESETを押し続けてPriiloaderを開いてください。",
+        "O Priiloader vai iniciar o RiftWii toda vez que você ligar o Wii. Para ir ao Menu Wii, use o Menu HOME do RiftWii, ou segure RESET ao ligar o Wii para abrir o Priiloader.",
+        "Priiloader avvierà RiftWii ogni volta che accendi la Wii. Per andare al menu Wii, usa il menu HOME di RiftWii, oppure tieni premuto RESET mentre accendi la Wii per aprire Priiloader."),
+    "Changing Priiloader's settings...": (
+        "Cambiando los ajustes de Priiloader...",
+        "Priiloaderの設定を変更しています...",
+        "Mudando as configurações do Priiloader...",
+        "Modifica delle impostazioni di Priiloader..."),
+})
+KO.update({
+    "Start at power-on": "전원을 켜면 시작",
+    "Starts RiftWii when the Wii is turned on.": "Wii를 켜면 RiftWii를 시작해요.",
+    "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.":
+        "RiftWii가 이 Priiloader의 설정을 읽을 수 없어요. Priiloader를 업데이트한 뒤 다시 시도하세요.",
+    "Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.":
+        "지금은 Priiloader가 다른 프로그램을 시작해요. RiftWii가 그 프로그램을 SD 카드에 보관했다가 이 설정을 끄면 되돌려 놓아요.",
+    "Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.":
+        "Wii를 켜면 Priiloader가 SD 카드나 USB 드라이브에 있는 RiftWii를 시작하므로 업데이트가 바로 적용돼요.",
+    "On. Priiloader starts RiftWii the next time you turn on the Wii.":
+        "켰어요. 다음에 Wii를 켜면 Priiloader가 RiftWii를 시작해요.",
+    "Off. Priiloader starts what it started before.": "껐어요. Priiloader는 전과 같은 것을 시작해요.",
+    "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.":
+        "RiftWii 다운로드에 들어 있는 채널 설치 프로그램(apps/riftwii_channel)이 SD 카드에 있어야 해요.",
+    "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.":
+        "SD 카드의 채널 설치 프로그램이 손상됐어요. RiftWii 다운로드에서 apps/riftwii_channel을 다시 복사하세요.",
+    "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.":
+        "Priiloader가 아직 설정을 저장하지 않았어요. Wii를 한 번 껐다 켠 뒤 다시 시도하세요.",
+    "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.":
+        "Wii가 RiftWii의 Priiloader 변경을 허용하지 않았어요. Homebrew Channel에서 RiftWii를 시작한 뒤 다시 시도하세요.",
+    "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.":
+        "지금 Priiloader가 시작하는 프로그램을 SD 카드에 저장하지 못해서 아무것도 바꾸지 않았어요.",
+    "RiftWii ran out of memory. Restart RiftWii, then try again.":
+        "RiftWii의 메모리가 부족해요. RiftWii를 다시 시작한 뒤 다시 시도하세요.",
+    "Changing Priiloader didn't work. The Wii still starts safely. Try again.":
+        "Priiloader를 바꾸지 못했어요. Wii는 문제없이 켜져요. 다시 시도하세요.",
+    "Start RiftWii when the Wii turns on?": "Wii를 켜면 RiftWii를 시작할까요?",
+    "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader.":
+        "Wii를 켤 때마다 Priiloader가 RiftWii를 시작해요. Wii 메뉴로 가려면 RiftWii의 HOME 메뉴를 쓰거나, Wii를 켤 때 RESET을 누르고 있어 Priiloader를 여세요.",
+    "Changing Priiloader's settings...": "Priiloader 설정을 바꾸는 중...",
+})
+FR.update({
+    "Start at power-on": "Lancer à l'allumage",
+    "Starts RiftWii when the Wii is turned on.": "Lance RiftWii quand la Wii s'allume.",
+    "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.":
+        "RiftWii ne peut pas lire les réglages de ce Priiloader. Mettez Priiloader à jour, puis réessayez.",
+    "Priiloader starts another program now. RiftWii keeps it on the SD card and puts it back when you turn this off.":
+        "Priiloader lance un autre programme pour l'instant. RiftWii le garde sur la carte SD et le remet quand vous désactivez ceci.",
+    "Priiloader starts the RiftWii on your SD card or USB drive when you turn on the Wii, so updates apply right away.":
+        "Priiloader lance le RiftWii de votre carte SD ou de votre stockage USB quand vous allumez la Wii : les mises à jour s'appliquent tout de suite.",
+    "On. Priiloader starts RiftWii the next time you turn on the Wii.":
+        "Activé. Priiloader lancera RiftWii la prochaine fois que vous allumerez la Wii.",
+    "Off. Priiloader starts what it started before.": "Désactivé. Priiloader lance ce qu'il lançait avant.",
+    "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.":
+        "Il faut l'installateur de la chaîne fourni avec RiftWii (apps/riftwii_channel) sur la carte SD.",
+    "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.":
+        "L'installateur de la chaîne sur la carte SD est endommagé. Recopiez apps/riftwii_channel depuis le téléchargement de RiftWii.",
+    "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.":
+        "Priiloader n'a pas encore enregistré ses réglages. Éteignez et rallumez la Wii une fois, puis réessayez.",
+    "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.":
+        "La Wii n'a pas laissé RiftWii modifier Priiloader. Lancez RiftWii depuis la Chaîne Homebrew, puis réessayez.",
+    "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.":
+        "Le programme que Priiloader lance pour l'instant n'a pas pu être enregistré sur la carte SD, donc rien n'a été modifié.",
+    "RiftWii ran out of memory. Restart RiftWii, then try again.":
+        "RiftWii n'a plus de mémoire. Redémarrez RiftWii, puis réessayez.",
+    "Changing Priiloader didn't work. The Wii still starts safely. Try again.":
+        "La modification de Priiloader a échoué. La Wii démarre toujours sans problème. Réessayez.",
+    "Start RiftWii when the Wii turns on?": "Lancer RiftWii quand la Wii s'allume ?",
+    "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader.":
+        "Priiloader lancera RiftWii à chaque allumage de la Wii. Pour aller au menu Wii, utilisez le menu HOME de RiftWii, ou maintenez RESET en allumant la Wii pour ouvrir Priiloader.",
+    "Changing Priiloader's settings...": "Modification des réglages de Priiloader...",
+})
+
 if __name__ == "__main__":
     main()

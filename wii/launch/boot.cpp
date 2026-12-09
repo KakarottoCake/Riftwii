@@ -45,6 +45,7 @@
 #include "log.hpp"
 #include "disclight.hpp"
 #include "memlimits.hpp"
+#include "mem1tail.h"
 #include "nandchannels.hpp"
 #include "stash.hpp"
 #include "playtimemark.hpp"
@@ -2390,12 +2391,13 @@ private:
         settle();
     }
 
-    // One launch at a time, so one copy (6 KB, in the loader's own memory).
-    static std::uint8_t g_saved[kBytes];
+    // One launch at a time, so one copy (6 KB, in the loader's own memory:
+    // the pinned buffers past .bss, wii/core/mem1tail.h).
+    static_assert(RIFTWII_STARTER_ROOM_BYTES == kBytes, "mem1tail.h sizes the low-memory copy");
+    static constexpr std::uint8_t* g_saved = riftwii_starter_room;
     static bool g_pending;
 };
 
-std::uint8_t StarterLeftovers::g_saved[StarterLeftovers::kBytes];
 bool StarterLeftovers::g_pending = false;
 
 // `known_os_restart`: OSRestart as found before the runtime hooked it (0:

@@ -26,6 +26,7 @@
 #include <string>
 
 #include "boxart.hpp"
+#include "mem1tail.h"
 #include "madecover.hpp"
 #include "transition.hpp"
 #include "cover3d.hpp"
@@ -644,7 +645,11 @@ void DrawFocusRim(const Face& face, int alpha) {
 // The backdrop: a blurred copy of the focused game's cover across the
 // screen, far behind the shelf, the last one fading out as the next one
 // fades in.
-alignas(32) u8 g_backPx[2][riftwii::kBackdropBytes];
+// In the pinned buffers past .bss (wii/core/mem1tail.h): a picture is
+// made in it before it is drawn (g_backId names the ones that hold one).
+static_assert(RIFTWII_SHELF_BACKDROP_BYTES == 2 * riftwii::kBackdropBytes, "mem1tail.h sizes the backdrop pictures");
+u8 (&g_backPx)[2][riftwii::kBackdropBytes] =
+    *reinterpret_cast<u8 (*)[2][riftwii::kBackdropBytes]>(riftwii_shelf_backdrop);
 std::string g_backId[2];
 float g_backShown[2] = {0, 0};
 int g_backCur = 0;

@@ -1154,6 +1154,7 @@ addresses into source lines (keep the `riftwii.elf` of each release).
 | `usb:/riivolution/` | Mod packs on a FAT32 or NTFS USB drive: listed through the menu's mount (`usb_xml_names`), read at launch through d2x's `/dev/usb2` (`wii/storage/umsdev.cpp`, an `ImageVolume`); table runs of kind `RT_KIND_USB`, and small NTFS files kept in their MFT record become MEM replacements (`CompiledMod::mem`). Code builds on USB are refused at Start (`usb_mod_folders`, `ModPlaceProblem`) |
 | `sd:/riftwii/settings.txt` | Settings |
 | `sd:/riftwii/menu_ios.txt` | The menu IOS slot |
+| `sd:/riftwii/priiloader/` | Start at power-on's copy of what Priiloader had before: its installed file (`main.bin`, `main.nfo`) and its start-up choice (`autoboot.txt`), put back when the setting is turned off (`wii/storage/poweronboot.cpp`) |
 | `sd:/riftwii/choices/<ID>.txt` | Per-game choices (packs, options, saves, cheats, picture) |
 | `sd:/riftwii/choices/<ID>.video` | Which borders the game drew last time |
 | `sd:/riftwii/cheats/<ID>.txt` | The game's cheat list |

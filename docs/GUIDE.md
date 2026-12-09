@@ -952,6 +952,20 @@ changes at once.
 - **Settings > Help > Tutorial** shows the short tour of the basics
   again: a new SD card
   starts with it, once.
+- **Settings > Help > Start at power-on** (only on a Wii with Priiloader)
+  starts RiftWii by itself when the Wii is turned on. RiftWii gives
+  Priiloader a small program, the same one the RiftWii channel runs, and
+  sets Priiloader to start it. That program only loads
+  `apps/riftwii/boot.dol` from the SD card (or the USB drive), so it never
+  gets out of date: every RiftWii update is started as it is, with nothing
+  to set up again. It needs the RiftWii Channel Installer on the card
+  (`sd:/apps/riftwii_channel/boot.dol`, in RiftWii's zip). If Priiloader
+  already started another program, RiftWii keeps a copy of it and of
+  Priiloader's choice in `sd:/riftwii/priiloader/`, and turning the setting
+  off puts both back. Hold **RESET** while the Wii turns on to open
+  Priiloader's own menu, as before. Going to the Wii Menu from RiftWii
+  still goes to the Wii Menu: Priiloader starts RiftWii only when the Wii
+  is turned on.
 - **Test switches are on** shows up only when `sd:/riftwii/settings.txt`
   has a `debug_off =` line, which turns parts of RiftWii off for
   testing. Clear it unless the RiftWii developers asked you to keep it.

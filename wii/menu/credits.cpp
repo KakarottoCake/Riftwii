@@ -71,7 +71,8 @@ const char* const kCredits[] = {
     "",
     "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.",
     "",
-    "Priiloader by DacoTaco: how to tell it is installed, from its installer (read only, no code copied).",
+    "Priiloader by DacoTaco: how to tell it is installed, from its installer, and the layout of its settings and "
+    "installed-file files, for Start at power-on (read only, no code copied).",
     "",
     "libwiigui by Tantric (GPL), FreeTypeGX by Armin Tamzarian (GPL-3.0-or-later), oggplayer and libasnd by "
     "Francisco Munoz \"Hermes\" (BSD-3-Clause): the menu's toolkit, text and music player, and the streaming mixer API reference.",
