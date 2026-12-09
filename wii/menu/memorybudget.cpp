@@ -176,14 +176,20 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
             b.add(tr("GameCube adapter"), kPadVeneerRoom, code + state);
         else if (adapter || standin)
             b.add(tr("GameCube adapter"), code, state);
-    } else if (!protected_game && pad_place == PadPlace::Mem2Top && adapter) {
+    } else if (!protected_game && pad_place == PadPlace::Mem2Top) {
         // A code build keeps all of MEM1, and a game that clears MEM1's top
         // (Resident Evil 4) would wipe it: the adapter's code and state both
         // go to the top of the MEM2 arena, reached through veneers in low
         // memory (wii/hooks/padhook.cpp). A game that clears MEM1's top and
-        // runs no code from MEM2 (Ghostbusters) gets no adapter at all.
-        b.add(tr("GameCube adapter"), 0,
-              pad_build_bytes(std::string()) + align(sizeof(gcad_hub)));
+        // runs no code from MEM2 (Ghostbusters) gets no adapter at all. Such
+        // a game that isn't a code build takes the stand-in there too
+        // (pad_standin_fits: 007: Quantum of Solace), with its build and state.
+        const bool standin_here = standin && pad_standin_fits(code_build, pad_place);
+        if (adapter || standin_here) {
+            const std::uint32_t code = pad_build_bytes(standin_here ? gc_controllers : std::string());
+            const std::uint32_t state = align(sizeof(gcad_hub)) + (standin_here ? align(sizeof(rtgcwii)) : 0);
+            b.add(tr("GameCube adapter"), 0, code + state);
+        }
     }
     return b;
 }

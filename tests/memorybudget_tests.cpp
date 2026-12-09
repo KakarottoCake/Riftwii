@@ -156,14 +156,15 @@ static void test_code_build_adapter_budget() {
     }
 }
 
-// A game that clears MEM1's top: Resident Evil 4 runs code from MEM2, so the
-// adapter's code and state go to MEM2's top as in a code build; Ghostbusters
-// doesn't, and gets no adapter.
+// A game that clears MEM1's top: Resident Evil 4 and 007: Quantum of Solace
+// run code from MEM2, so the adapter's code and state go to MEM2's top as in
+// a code build, and so does a stand-in; Ghostbusters doesn't, and gets
+// neither.
 static void test_clears_mem1_top_adapter_budget() {
     const struct {
         const char* id;
         bool adapter;
-    } games[] = {{"RB4E08", true}, {"RGQE70", false}};
+    } games[] = {{"RB4E08", true}, {"RJ2E52", true}, {"RGQE70", false}};
     for (const auto& g : games) {
         FrontendState state;
         state.game_id = g.id;
@@ -180,8 +181,21 @@ static void test_clears_mem1_top_adapter_budget() {
         EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), g.adapter ? budget_pad.size + state_bytes : 0u);
         EXPECT_EQ(with_adapter.list().find("GameCube adapter") != std::string::npos, g.adapter);
         // No stand-in where the whole of MEM1 is the game's.
+        // The stand-in goes to MEM2's top with the adapter's code where the
+        // pad code goes there (Resident Evil 4, 007: Quantum of Solace): its
+        // own build and its state instead of the adapter's build. Nowhere in
+        // a game with no place for pad code (Ghostbusters).
         state.model.game.gc_controllers = "sideways";
-        EXPECT_EQ(EstimateExtras(state).total(), with_adapter.total());
+        const ExtrasBudget with_standin = EstimateExtras(state);
+        const auto standin_state = state_bytes + ((sizeof(rtgcwii) + 31) & ~std::size_t(31));
+        EXPECT_EQ(with_standin.mem1(), without_adapter.mem1());
+        EXPECT_EQ(with_standin.mem2() - without_adapter.mem2(), g.adapter ? kBudgetSidewaysFull + standin_state : 0u);
+        // With the adapter off, the stand-in alone still takes its build (the
+        // Wii's own GameCube ports).
+        settings.gc_adapter = "off";
+        EXPECT_EQ(EstimateExtras(state).mem2() - without_adapter.mem2(),
+                  g.adapter ? kBudgetSidewaysFull + standin_state : 0u);
+        settings.gc_adapter = "on";
     }
     settings.gc_adapter = "off";
 }
