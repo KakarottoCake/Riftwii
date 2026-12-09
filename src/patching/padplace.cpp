@@ -163,6 +163,12 @@ PadPlace choose_pad_place(const PadPlaceInput& in) {
     return PadPlace::Mem2;
 }
 
+bool pad_standin_fits(bool code_build, PadPlace place) { return !code_build && place != PadPlace::Off; }
+
+bool pad_lean_build(bool code_build, PadPlace place, bool standin) {
+    return place == PadPlace::Mem2Top && (code_build || !standin);
+}
+
 const char* pad_place_name(PadPlace place) {
     switch (place) {
     case PadPlace::Mem2: return "MEM2";

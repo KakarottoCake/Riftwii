@@ -50,6 +50,21 @@ struct PadPlaceInput {
 // no room (lay_out_pad).
 PadPlace choose_pad_place(const PadPlaceInput& in);
 
+// Whether GameCube controllers can stand in for Wii controllers (Controllers
+// act as) in a launch whose pad code goes to `place`: not in a code build,
+// which needs every byte of the game's memory, nor where the pad code has no
+// place at all. A game that clears MEM1's top takes it at MEM2's top, where
+// the low-memory veneers have a site for each of the stand-in's hooks (007:
+// Quantum of Solace, Wii Remote + Nunchuk, plays in Dolphin).
+bool pad_standin_fits(bool code_build, PadPlace place);
+
+// Whether the pad code is the lean build: only the controllers plugged in at
+// the start, and none of the HOME Menu's hooks. A code build at MEM2's top
+// always is. A game sent there for clearing MEM1's top is too, unless it
+// takes the stand-in, whose builds all carry the HOME Menu's KPAD read and
+// WPADProbe hooks.
+bool pad_lean_build(bool code_build, PadPlace place, bool standin);
+
 // "MEM2", "MEM2's top", "MEM1", "off": for boot.log.
 const char* pad_place_name(PadPlace place);
 

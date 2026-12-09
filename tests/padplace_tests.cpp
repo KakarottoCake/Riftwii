@@ -77,6 +77,32 @@ static void test_choose() {
     EXPECT_EQ(std::string(pad_place_name(PadPlace::Off)), std::string("off"));
 }
 
+// The stand-in goes wherever the pad code has a place, a code build aside:
+// a game that clears MEM1's top (007: Quantum of Solace) takes it at MEM2's
+// top, and with it the stand-in's own build, not the lean one.
+static void test_standin_fits() {
+    const PadPlace clears = place_of(false, true, false, false);
+    EXPECT_TRUE(clears == PadPlace::Mem2Top);
+    EXPECT_TRUE(pad_standin_fits(false, clears));
+    EXPECT_TRUE(pad_standin_fits(false, PadPlace::Mem2));
+    EXPECT_TRUE(pad_standin_fits(false, PadPlace::Mem1));
+    // Ghostbusters: no place for any pad code.
+    EXPECT_FALSE(pad_standin_fits(false, place_of(false, true, true, false)));
+    // A code build: never, wherever its pad code goes.
+    EXPECT_FALSE(pad_standin_fits(true, place_of(true, false, false, false)));
+    EXPECT_FALSE(pad_standin_fits(true, PadPlace::Mem2));
+
+    // The lean build only at MEM2's top: a code build always, a game that
+    // clears MEM1's top unless it takes the stand-in.
+    EXPECT_TRUE(pad_lean_build(true, PadPlace::Mem2Top, false));
+    EXPECT_TRUE(pad_lean_build(true, PadPlace::Mem2Top, true));
+    EXPECT_TRUE(pad_lean_build(false, PadPlace::Mem2Top, false));
+    EXPECT_FALSE(pad_lean_build(false, PadPlace::Mem2Top, true));
+    EXPECT_FALSE(pad_lean_build(false, PadPlace::Mem2, false));
+    EXPECT_FALSE(pad_lean_build(false, PadPlace::Mem2, true));
+    EXPECT_FALSE(pad_lean_build(false, PadPlace::Mem1, true));
+}
+
 // MEM2: code then state at the arena's start, the veneers just below the
 // MEM1 arena's top, which comes down by them alone.
 static void test_mem2() {
@@ -630,6 +656,7 @@ int main() {
     test_arenas_clear();
     test_veneer_room();
     test_choose();
+    test_standin_fits();
     test_mem2();
     test_mem2_falls_back();
     test_mem1();

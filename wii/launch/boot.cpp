@@ -1508,17 +1508,18 @@ const char* whole_mem1_reason(bool code_build, bool clears_mem1_top) {
 bool launch_is_code_build() { return g_extras.code_list_start != 0 && !g_extras.cheat_gct.empty(); }
 
 // The GameCube controllers' stand-in (Controllers act as) is left out of a
-// code build and of a game that clears MEM1's top (Resident Evil 4,
-// Ghostbusters, 007 Quantum of Solace): its code would sit where the game
-// wipes or needs it. A game that checks its own code (MetaFortress) gets no
-// pad hook at all, so no stand-in either. The same holds for the other way
-// round, Classic Controllers as GameCube controllers (#658), which is
-// named as such. Said in boot.log, so a player who chose a form, or whose
+// code build, which needs all of the game's memory, and of a game that
+// clears MEM1's top and runs no code from MEM2 (Ghostbusters), where the pad
+// code has no place (pad_standin_fits). Another game that clears MEM1's top
+// (007: Quantum of Solace) takes it at MEM2's top. A game that checks its
+// own code (MetaFortress) gets no pad hook at all, so no stand-in either.
+// The same holds for the other way round, Classic Controllers as GameCube
+// controllers (#658), which is named as such. Said in boot.log, so a player who chose a form, or whose
 // pack asks for one, can see why the controllers don't play that way in
 // this game.
-void log_standin_skipped(bool code_build, bool clears_mem1_top, bool gx_protected) {
+void log_standin_skipped(bool code_build, bool clears_mem1_top, bool runs_no_mem2_code, bool gx_protected) {
     if (!g_extras.gc_standin) return;
-    const char* why = whole_mem1_reason(code_build, clears_mem1_top);
+    const char* why = whole_mem1_reason(code_build, clears_mem1_top && runs_no_mem2_code);
     if (why == nullptr && gx_protected) why = "the game checks its own code (MetaFortress)";
     if (why == nullptr) return;
     logf("%s: off: %s\n",
@@ -3090,7 +3091,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // setup comes after the runtime's, when the log has ended.
     GameExtras extras;
     const bool pad_code_fits = !clears_mem1_top && !code_build;
-    gc_adapter = prepare_gc_pads(dol, gc_adapter, gx_protected, g_extras.gc_standin && pad_code_fits,
+    gc_adapter = prepare_gc_pads(dol, gc_adapter, gx_protected,
+                                 g_extras.gc_standin && pad_standin_fits(code_build, pad_place),
                                  g_native_home && pad_code_fits, options.memory_patches, loaded,
                                  !options.main_dol.empty(), extras.pad);
     // Its code from the pads plugin while the card is still RiftWii's.
@@ -3100,6 +3102,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         error = pads_plugin_refusal();
         return false;
     }
+    // Whether it is the lean build (pad_lean_build) needs the launch's own
+    // word on a code build: find_pad_functions started the hook afresh.
+    extras.pad.code_build = code_build;
     if (gc_adapter && !fetch_pad_build(extras.pad, pad_place == PadPlace::Mem2Top, error)) return false;
     if (gc_adapter && extras.pad.no_usb) close_adapter_session();  // the Wii's own ports only (prepare_gc_pads)
     if (!gc_adapter) release_pads_plugin();
@@ -5147,6 +5152,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // Said now, while boot.log is open: a reload closes it below, before
     // boot_after_unmount gets to the GameCube controllers.
     log_standin_skipped(launch_is_code_build(), game_clears_mem1_top(probe.header.game_id),
+                        game_runs_no_mem2_code(probe.header.game_id),
                         !gx_patch_allowed(probe.header.game_id, GamePatchKind::RuntimeHooks));
     // The pad code's plugin while the card is still RiftWii's: a reload
     // takes the card, and the build a game takes is known only once it is
@@ -5300,8 +5306,10 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
 
     // Said now, while boot.log is open: with d2x's NAND emulation the card
     // can stay d2x's after the reloads below, and the log with it. A
-    // channel is never a code build.
-    log_standin_skipped(false, game_clears_mem1_top(files.game_id),
+    // channel is never a code build, and its pad code never goes to MEM2's
+    // top: one that clears MEM1's top gets no pad code at all, as if it ran
+    // no code from MEM2.
+    log_standin_skipped(false, game_clears_mem1_top(files.game_id), true,
                         !gx_patch_allowed(files.game_id, GamePatchKind::RuntimeHooks));
     // As for a disc game: the Wii Remotes, the log and the card go before
     // each reload kills their handles; the card comes back after it, for

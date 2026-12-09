@@ -343,11 +343,13 @@ bool pad_read_in_place(std::uint32_t address);
 // plugin"), and the plugin shut down. It needs no card: PadsPluginForLaunch
 // loads the plugin before the launch hands the storage over (an IOS reload,
 // d2x's NAND emulation), and the copy comes from that loaded plugin.
-// `code_build` as plan_pad_hook will be told (a nonzero mem1_veneer).
+// `mem2_top`: the pad code goes to MEM2's top, as plan_pad_hook will be told
+// (a nonzero mem1_veneer); with `hook.code_build` and the stand-in it picks
+// the lean build or not (riftwii::pad_lean_build).
 // False when the plugin can't give it: `message` is the sentence for the
 // player, and the launch stops (a player whose only controllers are
 // GameCube or USB ones could not play, nor leave, without it).
-bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message);
+bool fetch_pad_build(PadHook& hook, bool mem2_top, std::string& message);
 
 // Whether the last launch stopped because fetch_pad_build could not give
 // the pad code: a channel's caller then comes back to RiftWii instead of

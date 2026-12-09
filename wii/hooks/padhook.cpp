@@ -2672,12 +2672,14 @@ void release_pads_plugin() {
     forget_build();
 }
 
-bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
+bool fetch_pad_build(PadHook& hook, bool mem2_top, std::string& message) {
     forget_build();
     g_pads_refused = false;
-    decide_pad_inputs(hook, code_build, true);
+    const bool lean =
+        riftwii::pad_lean_build(hook.code_build, mem2_top ? PadPlace::Mem2Top : PadPlace::Mem2, hook.standin);
+    decide_pad_inputs(hook, lean, true);
     const int kind =
-        kind_of(hook.adapter_only, hook.pads_only, wants_home_build(hook, code_build), hook.standin, hook.standin_nunchuk,
+        kind_of(hook.adapter_only, hook.pads_only, wants_home_build(hook, lean), hook.standin, hook.standin_nunchuk,
                 hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
     const std::uint32_t bytes = kBuildBytes[kind];
     g_build = static_cast<std::uint8_t*>(memalign(32, (bytes + 31u) & ~31u));
@@ -2938,7 +2940,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
     const bool code_build = out.place == PadPlace::Mem2Top;
-    decide_pad_inputs(out, code_build, false);  // the catalog fetch_pad_build took
+    // As fetch_pad_build decided: a game sent to MEM2's top for clearing
+    // MEM1's top with the stand-in takes the stand-in's build, HOME Menu
+    // hooks and all, and room for any controller.
+    const bool lean = riftwii::pad_lean_build(out.code_build, out.place, out.standin);
+    decide_pad_inputs(out, lean, false);  // the catalog fetch_pad_build took
     const rthid_catalog& kept = g_pad_kept;
     gcad_layout layout{};
     gcad_layout_for(&layout, out.hid_dormant ? GCAD_LINK_BYTES : GCAD_OWNER_BYTES(version), out.link_count,
@@ -2947,7 +2953,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // and only where its functions were found: a code build needs every
     // byte, and with Settings > Leaving a game on HOME only none were
     // looked for. Else the blob without it, as before it.
-    out.home_blob = wants_home_build(out, code_build);
+    out.home_blob = wants_home_build(out, lean);
     // With no adapter the stand-in needs the HOME Menu's hooks. The combo
     // on the Wii's own ports alone can take the build without them (every
     // build leaves USB alone with RT_PAD_FLAG_NO_USB): its way back.
@@ -2964,7 +2970,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
     if (!out.home_blob) {
-        if (code_build && out.kpad_read != 0)
+        if (lean && out.kpad_read != 0)
             logf("GameCube adapter: no HOME Menu by the controller in a code build (the combo is the way back)\n");
         out.kpad_read = out.wpad_probe = out.hbm_calc = out.hbm_select = 0;
         out.kpad_unified = out.kpad_connect = 0;
@@ -3034,17 +3040,17 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // The reason, as it is: a code build never takes the stand-in's build
     // (it needs every byte, wants_home_build), whatever was found.
     if (out.standin && !out.home_blob)
-        logf(code_build ? "GameCube adapter: GameCube controllers don't stand in for Wii controllers here: a code "
-                          "build has no room for the stand-in (the setting applies to ordinary launches)\n"
-                        : "GameCube adapter: GameCube controllers don't stand in for Wii controllers here: the game's "
-                          "KPAD read or WPADProbe wasn't found\n");
+        logf(lean ? "GameCube adapter: GameCube controllers don't stand in for Wii controllers here: a code "
+                    "build has no room for the stand-in (the setting applies to ordinary launches)\n"
+                  : "GameCube adapter: GameCube controllers don't stand in for Wii controllers here: the game's "
+                    "KPAD read or WPADProbe wasn't found\n");
     // The build by its own name, as the fetch logs it (CodeRabbit on #616).
     logf("USB controllers: the %s's driver (%u bytes), room for %u other USB pad(s) and %u layout(s) (%u bytes)%s, state %u bytes%s\n",
          build_name(kind),
          static_cast<unsigned>(h.size), static_cast<unsigned>(out.link_count), static_cast<unsigned>(out.map_count),
          static_cast<unsigned>(out.map_bytes),
          out.ven_fd >= 0 ? " and the Xbox 360 list" : "", static_cast<unsigned>(out.state_bytes),
-         code_build ? " (a code build: what was plugged in at the start)" : "");
+         lean ? " (a code build: what was plugged in at the start)" : "");
     // The resident runtime's data (and the virtual SD card's) is built at the
     // MEM2 arena's top and stays there until the handover copies it down,
     // after this blob is written: keep below it in either MEM2 place. Where

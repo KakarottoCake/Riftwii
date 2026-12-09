@@ -49,4 +49,4 @@ To add a game or correct one, open a **Controller override: a game report** on t
 | Wii Play | RHAE01 | Pointing Wii Remote | Works, some moves need a pack | Shooting Range plays (the crosshair follows the stick, B shoots). The other games, several played by motion, aren't checked yet | Dolphin |
 | Wii Sports | RSPE01 | Pointing Wii Remote | Works, some moves need a pack | Menus work. The sports want swings: in tennis the shake tosses the serve but doesn't hit it, and bowling wants the Wii Remote swung back and forward | Console |
 | Ghostbusters: The Video Game | RGQE70 | – | Not available | RiftWii keeps its controller code out of this game for now (the game uses the memory it would sit in); being looked at | – |
-| 007: Quantum of Solace | RJ2E52 | – | Not available | As Ghostbusters | – |
+| 007: Quantum of Solace | RJ2E52 | Wii Remote + Nunchuk | Works | The game clears the top of the main memory, so the controller code sits at the top of the second memory instead. The menus' pointer follows the C-stick; in the first mission the stick walks and the C-stick turns and aims | Dolphin |
