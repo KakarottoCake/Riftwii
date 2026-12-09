@@ -6038,3 +6038,24 @@ msgstr "El servidor aceptó el inicio de sesión, pero este usuario no tiene per
 
 msgid "The connection could not be set up. See session.log for details."
 msgstr "No se pudo establecer la conexión. Consulta session.log para más información."
+
+msgid "Cheat file: {1}"
+msgstr "Archivo de trucos: {1}"
+
+msgid "Edit code"
+msgstr "Editar código"
+
+msgid "Line {1}"
+msgstr "Línea {1}"
+
+msgid "Choose a line to edit, then Save. Cancel keeps the file as it was."
+msgstr "Elige una línea para editar y luego Guardar. Cancelar deja el archivo como estaba."
+
+msgid "Could not save code. Check that the drive has room and can be written."
+msgstr "No se pudo guardar el código. Comprueba que la unidad tenga espacio y permita escribir."
+
+msgid "Saved the code of {1}."
+msgstr "Se guardó el código de {1}."
+
+msgid "Downloaded cheats to {1}. Your chosen file stays selected."
+msgstr "Trucos descargados en {1}. El archivo que elegiste sigue seleccionado."

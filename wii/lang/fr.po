@@ -6038,3 +6038,24 @@ msgstr "Le serveur a accepté la connexion, mais cet utilisateur ne peut pas lir
 
 msgid "The connection could not be set up. See session.log for details."
 msgstr "Impossible d’établir la connexion. Consultez session.log pour les détails."
+
+msgid "Cheat file: {1}"
+msgstr "Fichier de codes : {1}"
+
+msgid "Edit code"
+msgstr "Modifier le code"
+
+msgid "Line {1}"
+msgstr "Ligne {1}"
+
+msgid "Choose a line to edit, then Save. Cancel keeps the file as it was."
+msgstr "Choisissez une ligne à modifier, puis Enregistrer. Annuler garde le fichier tel quel."
+
+msgid "Could not save code. Check that the drive has room and can be written."
+msgstr "Impossible d’enregistrer le code. Vérifiez que le support a de la place et permet l’écriture."
+
+msgid "Saved the code of {1}."
+msgstr "Code de {1} enregistré."
+
+msgid "Downloaded cheats to {1}. Your chosen file stays selected."
+msgstr "Codes téléchargés dans {1}. Le fichier choisi reste sélectionné."

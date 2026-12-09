@@ -6038,3 +6038,24 @@ msgstr "서버가 로그인을 허용했지만 이 사용자는 공유를 읽을
 
 msgid "The connection could not be set up. See session.log for details."
 msgstr "연결하지 못했습니다. 자세한 내용은 session.log를 확인하세요."
+
+msgid "Cheat file: {1}"
+msgstr "치트 파일: {1}"
+
+msgid "Edit code"
+msgstr "코드 편집"
+
+msgid "Line {1}"
+msgstr "{1}번째 줄"
+
+msgid "Choose a line to edit, then Save. Cancel keeps the file as it was."
+msgstr "편집할 줄을 선택한 후 저장하세요. 취소하면 파일이 그대로 유지됩니다."
+
+msgid "Could not save code. Check that the drive has room and can be written."
+msgstr "코드를 저장하지 못했습니다. 드라이브에 여유 공간이 있고 쓰기가 가능한지 확인하세요."
+
+msgid "Saved the code of {1}."
+msgstr "{1}의 코드를 저장했습니다."
+
+msgid "Downloaded cheats to {1}. Your chosen file stays selected."
+msgstr "치트를 {1}에 다운로드했습니다. 선택한 파일은 그대로 유지됩니다."

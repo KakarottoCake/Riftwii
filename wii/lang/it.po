@@ -6038,3 +6038,24 @@ msgstr "Il server ha accettato l’accesso, ma questo utente non può leggere la
 
 msgid "The connection could not be set up. See session.log for details."
 msgstr "Impossibile stabilire la connessione. Vedi session.log per i dettagli."
+
+msgid "Cheat file: {1}"
+msgstr "File dei trucchi: {1}"
+
+msgid "Edit code"
+msgstr "Modifica codice"
+
+msgid "Line {1}"
+msgstr "Riga {1}"
+
+msgid "Choose a line to edit, then Save. Cancel keeps the file as it was."
+msgstr "Scegli una riga da modificare, poi Salva. Annulla lascia il file com’era."
+
+msgid "Could not save code. Check that the drive has room and can be written."
+msgstr "Impossibile salvare il codice. Controlla che l’unità abbia spazio e consenta la scrittura."
+
+msgid "Saved the code of {1}."
+msgstr "Codice di {1} salvato."
+
+msgid "Downloaded cheats to {1}. Your chosen file stays selected."
+msgstr "Trucchi scaricati in {1}. Il file scelto resta selezionato."

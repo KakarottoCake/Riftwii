@@ -50,18 +50,21 @@ bool read_text(const std::string& path, std::string& text) {
 
 }  // namespace
 
-bool LoadGameCheats(const std::string& game_id, int revision, bool download, CheatFile& out, std::string& status) {
+bool LoadGameCheats(const std::string& game_id, int revision, bool download, CheatFile& out,
+                     std::string& status, const std::string& source_path) {
     out = CheatFile{};
     if (game_id.empty()) {
         status = tr("No game is selected.");
         return false;
     }
-    const std::string path = GameCheatPath(game_id);
+    // Resolve once before loading. If a drive disappears between the
+    // choice and the read, fail rather than borrow another file's ticks.
+    const std::string path = source_path.empty() ? CheatPath(game_id) : source_path;
     std::string text;
-    bool have = ReadGameCheatText(game_id, text);
+    bool have = ReadGameCheatText(path, text);
     if (!have && download && Settings().online) {
         std::string error;
-        if (DownloadCheats(game_id, error)) have = ReadGameCheatText(game_id, text);
+        if (DownloadCheats(game_id, error)) have = ReadGameCheatText(path, text);
         else {
             logf("Cheats: not downloaded for %s: %s\n", game_id.c_str(), error.c_str());
             status = tr("No cheats found online for this game.");
@@ -447,20 +450,28 @@ namespace {
 // The cheats picked for the game, as a code list (empty when none).
 std::vector<std::uint8_t> CheatGct(const FrontendState& state, std::size_t& count, bool log) {
     count = 0;
-    if (!state.model.game.cheats || state.model.game.cheat_names.empty()) return {};
+    if (!state.model.game.cheats) return {};
     CheatFile file;
     std::string status;
-    if (!LoadGameCheats(state.game_id, state.game_revision, false, file, status)) {
+    const std::string source = GameCheatPath(state.game_id, state.model.game.cheat_source);
+    if (!LoadGameCheats(state.game_id, state.game_revision, false, file, status, source)) {
         if (log) logf("Cheats: none loaded for %s: %s\n", state.game_id.c_str(), status.c_str());
         return {};
     }
-    const std::string source = state.model.game.cheat_source.empty() ? CheatPath(state.game_id)
-                                                                   : state.model.game.cheat_source;
-    if (source != GameCheatPath(state.game_id)) return {};
-    std::vector<std::uint8_t> gct = build_gct(file, state.model.game.cheat_names, count);
+    // Missing sources use only the main file's own remembered picks.
+    // Identical names in two files must never borrow each other's ticks.
+    const auto& game = state.model.game;
+    const std::set<std::string>* names = &game.cheat_names;
+    if (!game.cheat_source.empty() && source != game.cheat_source) {
+        const auto saved = game.cheat_picks.find(source);
+        if (saved == game.cheat_picks.end()) return {};
+        names = &saved->second;
+    }
+    if (names->empty()) return {};
+    std::vector<std::uint8_t> gct = build_gct(file, *names, count);
     if (log)
         logf("Cheats: %u of %u picked for %s\n", static_cast<unsigned>(count),
-             static_cast<unsigned>(state.model.game.cheat_names.size()), state.game_id.c_str());
+             static_cast<unsigned>(names->size()), state.game_id.c_str());
     if (count == 0) gct.clear();
     return gct;
 }
