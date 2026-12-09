@@ -1863,11 +1863,16 @@ static void apply_picture_and_language(const GcImage& image, Code& code, ReplayH
              "answer yes for the game's own 480p; it may ask its \"progressive scan?\" question, and a game without "
              "its own 480p stays interlaced\n",
              static_cast<unsigned>(dtv.size()), static_cast<unsigned>(sram.progressive.size()));
-    } else if (!dtv.empty()) {
+    } else if (!dtv.empty() || !sram.progressive.empty() || !sram.progressive_asks.empty()) {
+        // Both answers, so neither a game that checks the cable nor one that
+        // only reads the console's 480p setting turns 480p on.
         for (std::uint32_t a : dtv) code.put(a, li(reg_d(code.at(a)), dtv_no_cable));  // no component cable
-        logf("GameCube: 480p off: %u cable check(s) say no component cable, so the game asks no \"progressive "
-             "scan?\" question\n",
-             static_cast<unsigned>(dtv.size()));
+        for (std::uint32_t a : sram.progressive) code.put(a, li(reg_d(code.at(a)), 0));  // the 480p setting is off
+        for (std::uint32_t a : sram.progressive_asks) code.put(a, li(reg_d(code.at(a)), 0));
+        logf("GameCube: 480p off: %u cable check(s) say no component cable and %u 480p setting read(s) say off, so "
+             "the game stays interlaced and asks no \"progressive scan?\" question\n",
+             static_cast<unsigned>(dtv.size()),
+             static_cast<unsigned>(sram.progressive.size() + sram.progressive_asks.size()));
     }
     // Game speed: a European game is told its TV takes 60 Hz. Each read of
     // either 60 Hz flag (riftwii/gcvideo.hpp) answers yes, and a game with
