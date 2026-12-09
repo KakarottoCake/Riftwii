@@ -118,12 +118,37 @@ void TestInvalid() {
     input = Devices();
     input.active[1].address = input.active[0].address;
     ExpectRefused(input, order);
-    input = Devices();
-    input.active[1].address = Address(99);
-    ExpectRefused(input, order);
     input = {};
     PlayerDevices output{};
     EXPECT_TRUE(reorder_players(input, {}, output) == PlayerOrderResult::Unchanged);
+    ExpectRefused(input, order);
+}
+
+// A player slot whose controller was unpaired since (8 pairings, then 7)
+// no longer refuses the screen: the order can leave it empty or give it to
+// a paired controller, and the other players keep their records.
+void TestStaleActiveEntry() {
+    auto input = Devices();
+    input.active[1].address = Address(99);
+    PlayerOrder order = Order(input);
+    drop_unpaired_players(input, order);
+    EXPECT_TRUE(player_address_empty(order[1]));
+    PlayerDevices output{};
+    EXPECT_TRUE(reorder_players(input, order, output) == PlayerOrderResult::Changed);
+    EXPECT_TRUE(player_address_empty(output.active[1].address));
+    EXPECT_TRUE(output.active[1].name == PlayerDevice{}.name);
+    EXPECT_TRUE(std::memcmp(&output.active[0], &input.active[0], sizeof(PlayerDevice)) == 0);
+    EXPECT_TRUE(std::memcmp(&output.active[2], &input.active[2], sizeof(PlayerDevice)) == 0);
+    EXPECT_TRUE(std::memcmp(&output.active[3], &input.active[3], sizeof(PlayerDevice)) == 0);
+
+    // The stale slot given to a paired controller that had no number.
+    order[1] = Address(5);
+    EXPECT_TRUE(reorder_players(input, order, output) == PlayerOrderResult::Changed);
+    EXPECT_TRUE(output.active[1].address == Address(5));
+    EXPECT_TRUE(output.active[1].name == input.registered[4].name);
+
+    // The order itself still can't name an unpaired controller.
+    order[1] = Address(99);
     ExpectRefused(input, order);
 }
 
@@ -155,6 +180,7 @@ int main() {
     TestAssignments();
     TestEmptyAndPreviouslyInactive();
     TestInvalid();
+    TestStaleActiveEntry();
     TestDropUnpaired();
     if (g_failures == 0) std::cout << "Player order tests passed.\n";
     return g_failures == 0 ? 0 : 1;

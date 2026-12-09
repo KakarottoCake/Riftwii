@@ -37,6 +37,8 @@ void assign_player(PlayerOrder& order, unsigned player, const PlayerAddress& add
 void drop_unpaired_players(const PlayerDevices& devices, PlayerOrder& order);
 
 // Invalid input leaves output identical to input. Only active[] can change.
+// A player slot naming a controller that is no longer paired is stale, not
+// invalid: its slot follows the order (emptied, or given to a paired one).
 // Names travel with their existing entry, including bytes after its terminator.
 PlayerOrderResult reorder_players(const PlayerDevices& input, const PlayerOrder& order,
                                  PlayerDevices& output);
