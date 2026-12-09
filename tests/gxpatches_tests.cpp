@@ -83,7 +83,7 @@ void test_protected() {
     EXPECT_TRUE(game_clears_mem1_top("RJ2P52"));
     EXPECT_FALSE(game_clears_mem1_top("RJ2E01"));  // another publisher's RJ2
     EXPECT_FALSE(game_runs_no_mem2_code("RJ2E52"));
-    EXPECT_TRUE(game_runs_no_mem2_code("RGQE70"));
+    EXPECT_FALSE(game_runs_no_mem2_code("RGQE70"));  // since #669 rewrites its MEM2 set-up
     EXPECT_FALSE(game_runs_no_mem2_code("RB4E08"));
     EXPECT_TRUE(game_needs_most_of_mem2("SMNE01"));
     EXPECT_TRUE(game_needs_most_of_mem2("SMNP01"));
