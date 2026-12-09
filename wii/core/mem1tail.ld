@@ -13,10 +13,10 @@
  * tools/check_mem1_line.py's 4 KiB margin, and change with them. The
  * scan stack comes first, so it stays the lowest buffer however big the
  * rest get; the music stack stays after the scan stack
- * (tools/check_mem1_line.py), and the cover loader's and box-art
- * reader's stacks, the USB drive's bounces and the launch's and the d2x
- * SD reads' bounces follow, then the crash screen's fallback stack
- * (wii/core/crash.cpp), 464 KiB in all.
+ * (tools/check_mem1_line.py), and the cover loader's, box-art reader's
+ * and start-up input thread's stacks, the USB drive's bounces and the
+ * launch's and the d2x SD reads' bounces follow, then the crash screen's
+ * fallback stack (wii/core/crash.cpp), 472 KiB in all.
  *
  * Until 8 Dec 2026 the section was pinned at 0x80FFC000, which kept the
  * line 0x4000 bytes into the scan stack in every build but left the room
@@ -42,6 +42,7 @@ SECTIONS
         KEEP(*(.mem1music))
         KEEP(*(.mem1covers))
         KEEP(*(.mem1boxart))
+        KEEP(*(.mem1startup))
         KEEP(*(.mem1usb))
         KEEP(*(.mem1usbdisc))
         KEEP(*(.mem1di))

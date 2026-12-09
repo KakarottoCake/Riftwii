@@ -20,6 +20,10 @@ __attribute__((section(".mem1music"), aligned(32))) unsigned char riftwii_music_
  * after the scan stack. */
 __attribute__((section(".mem1covers"), aligned(32))) unsigned char riftwii_covers_stack[RIFTWII_COVERS_STACK_BYTES];
 __attribute__((section(".mem1boxart"), aligned(32))) unsigned char riftwii_boxart_stack[RIFTWII_BOXART_STACK_BYTES];
+/* The start-up input thread's (wii/controllers/startupinput.cpp), made in
+ * main like the others. */
+__attribute__((section(".mem1startup"), aligned(32))) unsigned char
+    riftwii_startup_input_stack[RIFTWII_STARTUP_INPUT_STACK_BYTES];
 
 /* The USB check's first sector (wii/storage/usbcatalog.cpp,
  * check_d2x_usb_drive): one sector of any size, the first of the game's
