@@ -1338,7 +1338,8 @@ static uint32_t pad_get32(const uint8_t* p) { return *(const volatile uint32_t*)
  * (pad_on_menu notes it only where the HOME Menu's hooks went in), and
  * not a frame already seen past it (rthome_stand_in, at each PADRead and
  * probe), so the time base's wrap can't bring the menu back for a moment
- * (KakarottoCake on #725). */
+ * (KakarottoCake on #725). For the Classic Controllers' checks and the
+ * stand-ins' HOME Menu pointer (rtshape.menu) alike. */
 static int pad_classic_menu_runs(const struct rt_pad_context* c, uint32_t t) {
     return rthome_menu_runs(&c->home, t, c->home.linger);
 }
@@ -3321,7 +3322,7 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
         /* While the game's HOME Menu runs, every stand-in's pointer is on
          * the control stick, as the hand of whoever opened it is
          * (rtshape.menu). */
-        rtshape_menu(&w->shape, c->home.menu_seen, pad_classic_menu_runs(c, t));
+        w->shape.menu = (uint32_t)pad_classic_menu_runs(c, t);
 #endif
 #if defined(RT_PAD_FORM_REMOTE)
         /* With the Classic Controllers among the ports (pad_classic_place),
