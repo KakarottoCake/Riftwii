@@ -364,6 +364,15 @@ void ShowContinuationScreen(const std::vector<std::string>& args) {
     // Bluetooth before handing over (a GameCube one), so the hint names
     // a GameCube controller, and a failure shows the log anyway.
     PAD_Init();
+    // Only a GameCube controller in the Wii's own ports can show the log
+    // here (the USB adapter isn't started on this path, and a Wii U has no
+    // ports): without one plugged in, the log shows from the start, as it
+    // did before this screen. The ports answer after SI's first polls.
+    bool gamecube_pad = false;
+    for (int frame = 0; frame < 4 && !gamecube_pad; ++frame) {
+        VIDEO_WaitVSync();
+        gamecube_pad = PAD_ScanPads() != 0;
+    }
     // The lines logged behind the card are kept, so a button or a failure
     // can show them (as the menu's launch does). Off the screen already for
     // the names list's line, which would flash on the black console.
@@ -389,7 +398,7 @@ void ShowContinuationScreen(const std::vector<std::string>& args) {
                                        id.c_str(),
                                        riftwii::wii::tr("Press a button on a GameCube controller to see what RiftWii is doing."),
                                        "Press a button on a GameCube controller to see what RiftWii is doing.",
-                                       riftwii::wii::Settings().launch_log == "on");
+                                       riftwii::wii::Settings().launch_log == "on" || !gamecube_pad);
 }
 
 void EnterConsolePhase(bool music_kept) {
