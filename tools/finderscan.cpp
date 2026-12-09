@@ -77,7 +77,7 @@ bool scan(const std::string& path) {
     std::printf("%s | kpad %08x/%u/%d | probe %08x | unified %08x/%u | connect %08x %08x/%u+%u | info %08x | "
                 "infolater %08x | c2006 %08x+%u | later %08x+%u | ext %08x+%u | read %08x | fmt %08x | "
                 "dpd %08x %08x/%u+%u | idle %08x | sleep %08x | r13 %08x | hbm %08x %08x %08x%s | pad %s %08x/%u %08x %08x | infoblock %08x | "
-                "wmotor %08x/%d\n",
+                "wmotor %08x/%d | infoasync %08x\n",
                 path.c_str(), kpad.address, kpad.status_bytes, kpad.takes_error ? 1 : 0, probe, unified.address,
                 unified.status_bytes, connect.address, connect.block, connect.stride, connect.offset,
                 riftwii::find_wpad_get_info(text), riftwii::find_wpad_get_info_later(text, later.table), c2006.table,
@@ -86,7 +86,7 @@ bool scan(const std::string& path) {
                 riftwii::find_wii_remote_idle_reset(text, probe), riftwii::find_os_sleep_thread(text), small_data,
                 hbm.init, hbm.calc, hbm.select, hbm.calc_selects ? " (HBMCalc gives the button)" : "", pad_found ? "ok" : "none", pad.read, pad.read_sites,
                 pad.control_motor, pad.idle_reset, riftwii::find_wpad_get_info_blocking(text, later.table), motor.address,
-                static_cast<int>(motor.rumble_setting));
+                static_cast<int>(motor.rumble_setting), riftwii::find_wpad_get_info_async_later(text, later.table));
     return true;
 }
 

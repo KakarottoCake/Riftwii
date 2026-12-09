@@ -1088,6 +1088,15 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
         out.wpad_info = find_wpad_get_info_blocking(text, later_table);
         if (out.wpad_info != 0) out.info_answers = RTGCWII_INFO_BLOCKING;
     }
+    // A later WPAD's WPADGetInfoAsync that no blocking WPADGetInfo calls:
+    // the game asks it itself and waits for the callback (Ghostbusters: The
+    // Video Game, whose "Communications with the Wii Remote have been
+    // interrupted" never cleared). Nothing sleeps on it, so it's answered as
+    // in a 2006 KPAD game.
+    if (out.standin && !old_kpad && out.wpad_info == 0) {
+        out.wpad_info = find_wpad_get_info_async_later(text, later_table);
+        if (out.wpad_info != 0) out.info_answers = RTGCWII_INFO_ANSWER;
+    }
     if (out.standin) {
         if (out.info_answers == RTGCWII_INFO_BLOCKING)
             logf("GameCube adapter: WPADGetInfo at 0x%08x, its request built in (busy on the stand-in's channel "
@@ -1095,8 +1104,10 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
                  out.wpad_info);
         else if (out.wpad_info != 0)
             logf("GameCube adapter: WPADGetInfoAsync at 0x%08x (%s)\n", out.wpad_info,
-                 old_kpad ? "the 2006 KPAD game waits on its answer; the stand-in gives one"
-                          : "busy on the stand-in's channel, so a blocking WPADGetInfo doesn't sleep");
+                 out.info_answers != RTGCWII_INFO_ANSWER
+                     ? "busy on the stand-in's channel, so a blocking WPADGetInfo doesn't sleep"
+                 : old_kpad ? "the 2006 KPAD game waits on its answer; the stand-in gives one"
+                            : "the game asks it itself and waits on its answer; the stand-in gives one");
         else
             logf("GameCube adapter: WPADGetInfoAsync not found: %s\n",
                  old_kpad ? "a 2006 KPAD game may not take the stand-in"
