@@ -57,11 +57,12 @@ PlayerOrderResult reorder_players(const PlayerDevices& input, const PlayerOrder&
     for (unsigned i = 0; i < input.active.size(); ++i) {
         const auto& address = input.active[i].address;
         if (player_address_empty(address)) continue;
-        bool registered = false;
-        for (unsigned entry = 0; entry < input.registered_count; ++entry) {
-            if (input.registered[entry].address == address) registered = true;
-        }
-        if (!registered) return PlayerOrderResult::Invalid;
+        // A player slot can still name a controller that is no longer
+        // paired (the list went from 8 pairings to 7 on a tester's Wii U,
+        // and every later open said to pair with SYNC first). It is
+        // stale, not damage: the new order can't name it (it must be
+        // registered, below), so the slot it held is emptied or given to
+        // a paired controller.
         for (unsigned earlier = 0; earlier < i; ++earlier) {
             if (input.active[earlier].address == address) return PlayerOrderResult::Invalid;
         }

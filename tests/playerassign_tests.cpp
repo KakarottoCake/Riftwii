@@ -93,10 +93,20 @@ void TestRefusals() {
     g_cache.num_registered = 11;
     riftwii::wii::SavePlayerOrderAfterShutdown();
     EXPECT_TRUE(g_sets == 0 && g_saves == 0);
+}
+
+// A controller unpaired after it was given a number (its player slot names
+// an address no longer in the paired list): the save goes ahead, that slot
+// is emptied and the paired controller keeps the number it was given.
+void TestUnpairedSinceChosen() {
     Reset();
+    ChooseReversed();
     g_cache.registered[1].bdaddr[0] = 99;
+    g_saved = g_cache;
     riftwii::wii::SavePlayerOrderAfterShutdown();
-    EXPECT_TRUE(g_sets == 0 && g_saves == 0);
+    EXPECT_TRUE(g_sets == 1 && g_saves == 1);
+    EXPECT_TRUE(g_saved.active[0].bdaddr[0] == 0);
+    EXPECT_TRUE(g_saved.active[1].bdaddr[0] == 1);
 }
 
 void TestSuccessAndNoRepeat() {
@@ -179,6 +189,7 @@ void logf(const char* format, ...) {
 
 int main() {
     TestRefusals();
+    TestUnpairedSinceChosen();
     TestSuccessAndNoRepeat();
     TestWriteFailures();
     if (g_failures == 0) std::cout << "Player assignment settings tests passed.\n";

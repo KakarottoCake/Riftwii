@@ -5045,7 +5045,12 @@ static void ShowPlayerAssignment()
 	const PlayerOrder initial = wii::CurrentPlayerOrder();
 	PlayerOrder order = initial;
 	PlayerDevices devices{}, checked{};
-	if (!wii::ReadPlayerDevices(devices) || reorder_players(devices, order, checked) == PlayerOrderResult::Invalid) {
+	const bool listRead = wii::ReadPlayerDevices(devices);
+	if (!listRead || reorder_players(devices, order, checked) == PlayerOrderResult::Invalid) {
+		// Which one: a problem report then says whether the console's list
+		// couldn't be read or what it held was refused.
+		if (!listRead) logf("Player numbers: the console's controller list (BT.DINF) could not be read.\n");
+		else logf("Player numbers: the console's controller list was refused: %u paired, a duplicate or empty entry, or the order names an unpaired controller.\n", devices.registered_count);
 		ShowPopup(tr("Player numbers"), tr("Player numbers need registered controllers. Pair them with SYNC first."), tr("Close"));
 		return;
 	}
