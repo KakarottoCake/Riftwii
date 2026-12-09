@@ -8207,6 +8207,9 @@ MORE["fr"]["Log"] = "Journal"
 T["Press any button to see what RiftWii is doing."] = ("Pulsa cualquier botón para ver qué está haciendo RiftWii.", "ボタンを押すとRiftWiiの処理内容を表示します。", "Aperte qualquer botão para ver o que o RiftWii está fazendo.", "Premi un tasto qualsiasi per vedere cosa sta facendo RiftWii.")
 MORE["ko"]["Press any button to see what RiftWii is doing."] = "아무 버튼이나 누르면 RiftWii가 하는 일을 볼 수 있습니다."
 MORE["fr"]["Press any button to see what RiftWii is doing."] = "Appuyez sur un bouton pour voir ce que fait RiftWii."
+T["Press a button on a GameCube controller to see what RiftWii is doing."] = ("Pulsa un botón de un mando de GameCube para ver qué está haciendo RiftWii.", "ゲームキューブコントローラーのボタンを押すとRiftWiiの処理内容を表示します。", "Aperte um botão de um controle de GameCube para ver o que o RiftWii está fazendo.", "Premi un tasto di un controller GameCube per vedere cosa sta facendo RiftWii.")
+MORE["ko"]["Press a button on a GameCube controller to see what RiftWii is doing."] = "게임큐브 컨트롤러의 버튼을 누르면 RiftWii가 하는 일을 볼 수 있습니다."
+MORE["fr"]["Press a button on a GameCube controller to see what RiftWii is doing."] = "Appuyez sur un bouton d’une manette GameCube pour voir ce que fait RiftWii."
 
 
 # Game management: own display names and visibility, never file renames.

@@ -4071,6 +4071,9 @@ msgstr "Journal"
 msgid "Press any button to see what RiftWii is doing."
 msgstr "Appuyez sur un bouton pour voir ce que fait RiftWii."
 
+msgid "Press a button on a GameCube controller to see what RiftWii is doing."
+msgstr "Appuyez sur un bouton d’une manette GameCube pour voir ce que fait RiftWii."
+
 msgid "Manage game"
 msgstr "Gérer le jeu"
 

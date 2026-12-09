@@ -2525,6 +2525,24 @@ bool GameTitleListed(const std::string& id, std::string& title) {
     return true;
 }
 
+std::string GameTitleOnCard(const std::string& id) {
+    if (id.empty()) return std::string();
+    const std::string lang = MenuLanguage();
+    std::vector<std::string> paths = {TitlesPath(lang)};
+    if (lang != "en") paths.push_back(TitlesPath("en"));
+    for (const char* p : kTitleFiles) paths.push_back(p);
+    const std::set<std::string> wanted = {id};
+    for (const std::string& path : paths) {
+        std::string text;
+        if (!ReadWholeFile(path, text)) continue;
+        TitleTable table;
+        // Only this game's line is kept from the list.
+        table.add_text(text, &wanted);
+        if (const std::string* found = table.find(id)) return *found;
+    }
+    return std::string();
+}
+
 void ReloadTitles() {
     g_titles = TitleTable{};
     g_titles_loaded = false;
