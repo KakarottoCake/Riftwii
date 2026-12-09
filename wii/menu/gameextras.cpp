@@ -50,6 +50,13 @@ bool read_text(const std::string& path, std::string& text) {
 
 }  // namespace
 
+// A cheat file's path as the page shows it: an SD card's without "sd:"
+// (as before files could be chosen), a USB drive's whole, so its drive
+// number isn't cut in half.
+static std::string ShownPath(const std::string& path) {
+    return path.compare(0, 3, "sd:") == 0 ? path.substr(3) : path;
+}
+
 bool LoadGameCheats(const std::string& game_id, int revision, bool download, CheatFile& out,
                      std::string& status, const std::string& source_path) {
     out = CheatFile{};
@@ -73,7 +80,7 @@ bool LoadGameCheats(const std::string& game_id, int revision, bool download, Che
     }
     if (!have) {
         status = Settings().online ? tr("No cheat file yet. Choose Download to get one.")
-                                   : tr("No cheat file at {1}", {path.substr(3)});
+                                   : tr("No cheat file at {1}", {ShownPath(path)});
         return false;
     }
     std::string error;
@@ -85,7 +92,7 @@ bool LoadGameCheats(const std::string& game_id, int revision, bool download, Che
                  path.c_str(), static_cast<unsigned>(out.other_revision_cheats), revision);
             status = tr("The cheat file only has cheats for other versions of this game.");
         } else {
-            status = tr("The cheat file has no cheats in it: {1}", {path.substr(3)});
+            status = tr("The cheat file has no cheats in it: {1}", {ShownPath(path)});
         }
         return false;
     }

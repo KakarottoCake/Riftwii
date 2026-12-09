@@ -16012,14 +16012,24 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 				const bool readable = riftwii::wii::ReadGameCheatText(path, current);
 				const bool unchanged = readable && current == original;
 				current.clear();
-				if (unchanged && riftwii::replace_cheat_code_lines(original, name, lines, error, state.game_revision) &&
-					riftwii::wii::SaveGameCheatText(path, original, error)) {
-					logf("Cheats: saved the edited code \"%s\" in %s.\n", name.c_str(), path.c_str());
-					saved = true;
-					return true;
+				if (unchanged) {
+					// The edit goes into a copy, so a failed write leaves
+					// `original` as the file still is and Save can be tried again.
+					std::string edited;
+					const bool copied = riftwii::can_allocate(original.size() + 1);
+					if (copied) edited = original;
+					if (!copied) error = "not enough memory for a copy of the file";
+					if (copied && riftwii::replace_cheat_code_lines(edited, name, lines, error, state.game_revision) &&
+						riftwii::wii::SaveGameCheatText(path, edited, error)) {
+						original.swap(edited);
+						logf("Cheats: saved the edited code \"%s\" in %s.\n", name.c_str(), path.c_str());
+						saved = true;
+						return true;
+					}
 				}
 				// The file changed under the editor (edited on a computer, or
-				// downloaded again): the drive is fine, the edit is stale.
+				// downloaded again): the drive is fine, the edit is stale, and
+				// the page closes. Otherwise it stays open with the digits typed.
 				const bool changedMeanwhile = readable && !unchanged;
 				logf("Cheats: could not save the edited code in %s: %s\n", path.c_str(),
 					changedMeanwhile ? "the file changed while it was being edited"
@@ -16027,7 +16037,7 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 				ShowPopup(tr("Edit code"),
 					changedMeanwhile ? tr("The cheat file changed while you were editing, so the code was not saved. Open Edit code again.")
 					: tr("Could not save code. Check that the drive has room and can be written."), tr("OK"));
-				return true;
+				return changedMeanwhile;
 			}
 			const std::size_t index = static_cast<std::size_t>(row - 2);
 			std::string digits = lines[index].substr(0, 8) + lines[index].substr(9, 8);
