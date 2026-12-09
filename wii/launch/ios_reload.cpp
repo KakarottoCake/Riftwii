@@ -252,15 +252,6 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
     // after opening it would otherwise return the dead descriptor to the next
     // use on the menu's IOS.
     forget_usb_hid_handle();
-    // And libogc's own USB handles (its /dev/usb/ven and /dev/usb/hid),
-    // while the IOS that gave them out still answers. libogc keeps their
-    // numbers across the reload, and its next USB_Deinitialize (a launch
-    // handing the GameCube adapter to the game: take_adapter_handle)
-    // closed whatever the new IOS had given those numbers to by then. A
-    // network game's own connection went that way: Mario Kart Wii from a
-    // share, adapter on, timed out on its first read and stopped at "An
-    // error has occurred" in Dolphin.
-    USB_Deinitialize();
     // The running IOS's NAND permission check, put back while that IOS is
     // still there to put it back in: open, it would read as open for the
     // next IOS too, which nobody patched.
@@ -290,6 +281,19 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
         return ReloadResult::NotInstalled;
     }
     // A zeroed view is enough for Dolphin's HLE, which ignores it.
+
+    // libogc's own USB handles (its /dev/usb/ven and /dev/usb/hid) go now,
+    // while the IOS that gave them out still answers. libogc keeps their
+    // numbers across the reload, and its next USB_Deinitialize (a launch
+    // handing the GameCube adapter to the game: take_adapter_handle)
+    // closed whatever the new IOS had given those numbers to by then. A
+    // network game's own connection went that way: Mario Kart Wii from a
+    // share, adapter on, timed out on its first read and stopped at "An
+    // error has occurred" in Dolphin. Not earlier than here: the v5
+    // Shutdown it sends leaves a Wii U's IOS refusing new USB handles
+    // (padhook.cpp), so a reload refused above (no such IOS, no ticket)
+    // must leave the menu's USB as it was.
+    USB_Deinitialize();
 
     // Every MEM2 line the data cache holds changed goes to memory first. A
     // changed line the cache writes back on its own inside the window
