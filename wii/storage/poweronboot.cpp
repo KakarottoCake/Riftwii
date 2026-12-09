@@ -176,11 +176,18 @@ bool read_saved_choice(int& choice) {
     return true;
 }
 
+// The mark goes first: cut short after it, the leftover copy is only
+// stale (the next On saves over it), while a mark left without its copy
+// would make the next Off take "no copy" and delete the program just put
+// back.
 void remove_backup() {
+    if (std::remove(kUnfinishedMark) != 0 && card_file_exists(kUnfinishedMark)) {
+        logf("Start at power-on: %s could not be removed, so the copy beside it is kept.\n", kUnfinishedMark);
+        return;
+    }
     std::remove(kBackupProgram);
     std::remove(kBackupInfo);
     std::remove(kBackupChoice);
-    std::remove(kUnfinishedMark);
     std::remove(kBackupFolder);
 }
 
@@ -282,7 +289,8 @@ PowerOnError turn_on(PriiloaderNow& now) {
         return now.program_read == kNandRefused ? PowerOnError::Refused : PowerOnError::BackupFailed;
     }
     if (!now.ours && !unfinished) {
-        const bool has_program = now.program_read >= 0;
+        // An empty main.bin starts nothing: kept as no program, so Off never meets an empty copy.
+        const bool has_program = now.program_read >= 0 && now.program.size > 0;
         if (!save_backup(now.choice, now.program, has_program)) {
             logf("Start at power-on: what Priiloader starts now could not be kept in %s; nothing was changed.\n",
                  kBackupFolder);
@@ -350,11 +358,15 @@ PowerOnError turn_off(PriiloaderNow& now) {
     Bytes saved_info;
     const CardRead program_read = read_card(kBackupProgram, saved_program);
     const CardRead info_read = read_card(kBackupInfo, saved_info);
-    if (!read_saved_choice(saved_choice) || program_read == CardRead::Failed || info_read == CardRead::Failed) {
+    // An empty main.bin is no program RiftWii saved (save_backup writes a
+    // program whole, and Priiloader's are never empty): a damaged copy.
+    const bool empty_program = program_read == CardRead::Read && saved_program.size == 0;
+    if (!read_saved_choice(saved_choice) || program_read == CardRead::Failed || info_read == CardRead::Failed ||
+        empty_program) {
         logf("Start at power-on: the copy in %s could not be read; Priiloader is left as it is.\n", kBackupFolder);
         return PowerOnError::BackupUnreadable;
     }
-    const bool has_saved_program = program_read == CardRead::Read && saved_program.size > 0;
+    const bool has_saved_program = program_read == CardRead::Read;
     PriiloaderAutoboot back = priiloader_autoboot_or_wii_menu(saved_choice);
     if (back == PriiloaderAutoboot::InstalledFile && !has_saved_program) back = PriiloaderAutoboot::WiiMenu;
     // Priiloader's choice is RiftWii's to change while it starts RiftWii's

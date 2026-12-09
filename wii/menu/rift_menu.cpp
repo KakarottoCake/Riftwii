@@ -21783,7 +21783,11 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	std::string channelWhy;
 	const bool channelCan = riftwii::wii::ChannelInstallerPresent(channelWhy);
 	// Settings > Start at power-on, shown only where Priiloader is installed.
-	riftwii::wii::PowerOnStart powerOn = riftwii::wii::ReadPowerOnStart();
+	// Not looked for while the drive scan runs (as HomeRestartsConsole): the
+	// look shares the scan's NAND permission patch and could close it. The
+	// row appears once the scan is done and the section is built again.
+	riftwii::wii::PowerOnStart powerOn = riftwii::wii::DriveScanDone() ? riftwii::wii::ReadPowerOnStart()
+		: riftwii::wii::PowerOnStart::NoPriiloader;
 	// Plain, translated descriptions let search find a setting by what it does.
 	const auto searchDescription = [](RowAction a) -> std::string {
 		switch (a) {
