@@ -125,6 +125,13 @@ struct DeferredFrame {
     int fb_width = 0, fb_height = 0, x = 0, y = 0, width = 0, height = 0;
 };
 DeferredFrame g_deferred;
+void (*g_on_reveal)() = nullptr;
+
+void RunOnReveal() {
+    void (*const on_reveal)() = g_on_reveal;
+    g_on_reveal = nullptr;
+    if (on_reveal) on_reveal();
+}
 
 void ApplyFrameColors() {
     // Keep the log's rectangular window inside the rounded menu panel.
@@ -183,6 +190,7 @@ void ConsoleRevealDeferred() {
     g_deferred = DeferredFrame{};
     // Clears the card, and the box on it, and turns the echo on.
     ConsoleStartInFrame(frame.xfb, frame.fb_width, frame.fb_height, frame.x, frame.y, frame.width, frame.height);
+    RunOnReveal();
     LogPrintHeld();
 }
 
@@ -196,7 +204,10 @@ void ConsoleRevealForCrash() {
              frame.fb_width * VI_DISPLAY_PIX_SZ);
     LogEchoToScreen(true);
     ApplyFrameColors();
+    RunOnReveal();
 }
+
+void ConsoleOnReveal(void (*on_reveal)()) { g_on_reveal = on_reveal; }
 
 bool ConsoleDeferred() { return g_deferred.xfb != nullptr; }
 

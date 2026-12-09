@@ -35,6 +35,10 @@ void ConsoleRevealDeferred();
 void ConsoleRevealForCrash();
 // Whether the log is held back behind the box now.
 bool ConsoleDeferred();
+// Called when a deferred log comes out, by either reveal above, so a
+// screen can take away a line that talked about the hidden log. It must
+// not allocate (the crash screen's reveal calls it). nullptr for none.
+void ConsoleOnReveal(void (*on_reveal)());
 
 // Blocks until RESET, or HOME/Start on any pad, then returns. The
 // GameCube adapter's ports count as pads (GcAdapterScreenStart).

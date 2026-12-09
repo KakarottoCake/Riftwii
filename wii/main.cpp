@@ -372,6 +372,8 @@ void ShowContinuationScreen(const std::vector<std::string>& args) {
     // The screen's words in the player's language (only the menu loads it
     // otherwise); one the console font can't write shows them in English.
     riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
+    // And in the player's theme's colours, as the menu's launch screen is.
+    riftwii::wii::skin::LoadThemeColors();
     std::string id;
     bool packed_game = false;
     for (const std::string& arg : args) {

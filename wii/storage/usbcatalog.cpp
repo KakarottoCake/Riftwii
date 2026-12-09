@@ -2531,7 +2531,10 @@ std::string GameTitleOnCard(const std::string& id) {
     std::vector<std::string> paths = {TitlesPath(lang)};
     if (lang != "en") paths.push_back(TitlesPath("en"));
     for (const char* p : kTitleFiles) paths.push_back(p);
-    const std::set<std::string> wanted = {id};
+    // Lists may name a game by its first four characters alone (GALE for
+    // GALE01), which TitleTable::find falls back to.
+    std::set<std::string> wanted = {id};
+    if (id.size() == 6) wanted.insert(id.substr(0, 4));
     for (const std::string& path : paths) {
         std::string text;
         if (!ReadWholeFile(path, text)) continue;
