@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <map>
 
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/imagevolume.hpp"
@@ -113,6 +114,29 @@ bool shown_for(int section, int revision) {
     return revision == kAnyRevision || section == kAnyRevision || section == revision;
 }
 
+// The names the cheat list gives cheats titled `titles`, in file order.
+// A repeat gets " (2)", " (3)"; a number another cheat already has as its
+// title (a file with "A", "A" and "A (2)") moves on to the next free one,
+// so every name picks out one block: names are how choices are saved, and
+// how the code editor finds the block it writes.
+std::vector<std::string> numbered_cheat_names(const std::vector<std::string>& titles) {
+    std::vector<std::string> names;
+    names.reserve(titles.size());
+    std::map<std::string, int> repeats;
+    std::set<std::string> taken;
+    for (const std::string& title : titles) {
+        int occurrence = ++repeats[title];
+        std::string name = occurrence > 1 ? title + " (" + std::to_string(occurrence) + ")" : title;
+        while (taken.count(name)) {
+            ++occurrence;
+            name = title + " (" + std::to_string(occurrence) + ")";
+        }
+        taken.insert(name);
+        names.push_back(name);
+    }
+    return names;
+}
+
 // A cheat file as text: its header lines, then its blocks (one cheat or
 // note each, as the lines between blank lines), trimmed. `section[i]` is
 // the revision heading block i is under (a heading is under itself).
@@ -185,20 +209,30 @@ bool is_template(const std::string& line) {
     return line.compare(0, n, kCheatTemplateNote) == 0;
 }
 
+// The names of the cheats in `file` that the list shows for `revision`,
+// one per block (empty for a block it doesn't show), as parse_cheat_text
+// names them.
+std::vector<std::string> block_names(const CheatBlocks& file, int revision) {
+    std::vector<std::string> titles;
+    std::vector<std::size_t> shown;
+    for (std::size_t k = 0; k < file.blocks.size(); ++k) {
+        if (!is_cheat(file.blocks[k]) || !shown_for(file.section[k], revision)) continue;
+        titles.push_back(file.blocks[k][0]);
+        shown.push_back(k);
+    }
+    const std::vector<std::string> names = numbered_cheat_names(titles);
+    std::vector<std::string> by_block(file.blocks.size());
+    for (std::size_t s = 0; s < shown.size(); ++s) by_block[shown[s]] = names[s];
+    return by_block;
+}
+
 // The block of cheat `name`, named as parse_cheat_text names cheats for
 // `revision` ("Name (2)" for a second one of the same name); nullptr when
 // none.
 std::vector<std::string>* find_cheat(CheatBlocks& file, const std::string& name, int revision) {
-    std::vector<std::string> seen;
-    for (std::size_t k = 0; k < file.blocks.size(); ++k) {
-        std::vector<std::string>& block = file.blocks[k];
-        if (!is_cheat(block) || !shown_for(file.section[k], revision)) continue;
-        int n = 1;
-        for (const std::string& s : seen) {
-            if (s == block[0]) ++n;
-        }
-        seen.push_back(block[0]);
-        if ((n > 1 ? block[0] + " (" + std::to_string(n) + ")" : block[0]) == name) return &block;
+    const std::vector<std::string> names = block_names(file, revision);
+    for (std::size_t k = 0; k < names.size(); ++k) {
+        if (!names[k].empty() && names[k] == name) return &file.blocks[k];
     }
     return nullptr;
 }
@@ -498,12 +532,6 @@ bool fill_cheat_values(std::string& text, const std::string& name, const std::ve
 
 namespace {
 
-// The name the cheat list gives the `occurrence`-th block titled `title`
-// (1 for the first): repeats get " (2)", " (3)" as find_cheat names them.
-std::string listed_name(const std::string& title, int occurrence) {
-    return occurrence > 1 ? title + " (" + std::to_string(occurrence) + ")" : title;
-}
-
 // Whether a turned-on cheat's name would run other code in `after` than
 // in `before`. Names are numbered across the whole file ("Name (2)"), so a
 // download that adds a block of the same name earlier moves the player's
@@ -548,19 +576,26 @@ std::string merge_cheat_text(const std::string& fresh, const std::string& old, s
     CheatBlocks merged = split_blocks(fresh);
     const CheatBlocks before = split_blocks(old);
     std::vector<std::size_t> added;  // indexes into before.blocks
+    // The names the list gives the old file's blocks, by the revision they
+    // are listed for: their own heading's, or for a block under no heading
+    // those under no heading only (a number no heading uses), as before.
+    constexpr int kUnheadedRevision = 256;  // headings name 0..255
+    std::map<int, std::vector<std::string>> listed_names;
+    const auto listed_name = [&](std::size_t m) -> const std::string& {
+        const int revision = before.section[m] == kAnyRevision ? kUnheadedRevision : before.section[m];
+        auto it = listed_names.find(revision);
+        if (it == listed_names.end()) it = listed_names.emplace(revision, block_names(before, revision)).first;
+        return it->second[m];
+    };
     for (std::size_t m = 0; m < before.blocks.size(); ++m) {
         const std::vector<std::string>& mine = before.blocks[m];
         if (!is_cheat(mine)) continue;
-        // Which of its name this is: among the blocks the list shows with
-        // it (its own heading's and those for every revision, as find_cheat
-        // numbers them "(2)"), and within its heading (paired with the
+        // Which of its name this is within its heading (paired with the
         // download's block in the same place).
-        int listed = 1;
         int in_section = 0;
         for (std::size_t e = 0; e < m; ++e) {
             if (!is_cheat(before.blocks[e]) || before.blocks[e][0] != mine[0]) continue;
             if (before.section[e] == before.section[m]) ++in_section;
-            if (before.section[e] == before.section[m] || before.section[e] == kAnyRevision) ++listed;
         }
         bool found = false;
         int match = 0;
@@ -574,7 +609,7 @@ std::string merge_cheat_text(const std::string& fresh, const std::string& old, s
             if (has_placeholders(theirs) && !has_placeholders(mine)) {
                 theirs = mine;
                 ++kept;
-            } else if (codes_of(theirs) != codes_of(mine) && enabled.count(listed_name(mine[0], listed))) {
+            } else if (codes_of(theirs) != codes_of(mine) && enabled.count(listed_name(m))) {
                 // Turned on, and the code changed: the player's code stays
                 // (notes alone changing take the download's).
                 theirs = mine;
@@ -684,15 +719,10 @@ bool parse_cheat_text(const std::string& text, CheatFile& out, std::string& erro
     }
     close();
     // Names must tell cheats apart: they are how choices are saved.
-    std::vector<std::string> original;
-    for (const Cheat& c : out.cheats) original.push_back(c.name);
-    for (std::size_t k = 0; k < out.cheats.size(); ++k) {
-        int n = 1;
-        for (std::size_t j = 0; j < k; ++j) {
-            if (original[j] == original[k]) ++n;
-        }
-        if (n > 1) out.cheats[k].name += " (" + std::to_string(n) + ")";
-    }
+    std::vector<std::string> titles;
+    for (const Cheat& c : out.cheats) titles.push_back(c.name);
+    const std::vector<std::string> names = numbered_cheat_names(titles);
+    for (std::size_t k = 0; k < out.cheats.size(); ++k) out.cheats[k].name = names[k];
     if (out.cheats.empty()) {
         error = "no cheats in the file";
         return false;

@@ -6054,6 +6054,9 @@ msgstr "편집할 줄을 선택한 후 저장하세요. 취소하면 파일이 �
 msgid "Could not save code. Check that the drive has room and can be written."
 msgstr "코드를 저장하지 못했습니다. 드라이브에 여유 공간이 있고 쓰기가 가능한지 확인하세요."
 
+msgid "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it."
+msgstr "코드는 저장되었지만 USB 드라이브를 다시 읽지 못했습니다. 사용하려면 RiftWii를 다시 시작하세요."
+
 msgid "The cheat file changed while you were editing, so the code was not saved. Open Edit code again."
 msgstr "편집하는 동안 치트 파일이 바뀌어서 코드가 저장되지 않았습니다. 코드 편집을 다시 여세요."
 

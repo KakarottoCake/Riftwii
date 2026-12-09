@@ -12826,6 +12826,11 @@ T.update({
         "コードを保存できませんでした。ドライブの空き容量と書き込みを確認してください。",
         "Não foi possível salvar o código. Verifique se a unidade tem espaço e permite gravação.",
         "Impossibile salvare il codice. Controlla che l’unità abbia spazio e consenta la scrittura."),
+    "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it.": (
+        "El código se guardó, pero la unidad USB no se pudo volver a leer. Reinicia RiftWii para usarla.",
+        "コードは保存されましたが、USBドライブをもう一度読み込めませんでした。使うにはRiftWiiを再起動してください。",
+        "O código foi salvo, mas não foi possível ler a unidade USB de novo. Reinicie o RiftWii para usá-la.",
+        "Il codice è stato salvato, ma non è stato possibile rileggere l’unità USB. Riavvia RiftWii per usarla."),
     "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.": (
         "El archivo de trucos cambió mientras lo editabas, así que el código no se guardó. Vuelve a abrir Editar código.",
         "編集中にコードファイルが変更されたため、コードは保存されませんでした。もう一度「コードを編集」を開いてください。",
@@ -12843,6 +12848,8 @@ T.update({
 KO.update({
     "Cheat file: {1}": "치트 파일: {1}",
     "Saved the code of {1}.": "{1}의 코드를 저장했습니다.",
+    "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it.":
+        "코드는 저장되었지만 USB 드라이브를 다시 읽지 못했습니다. 사용하려면 RiftWii를 다시 시작하세요.",
     "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.":
         "편집하는 동안 치트 파일이 바뀌어서 코드가 저장되지 않았습니다. 코드 편집을 다시 여세요.",
     "Edit code": "코드 편집",
@@ -12857,6 +12864,8 @@ KO.update({
 FR.update({
     "Cheat file: {1}": "Fichier de codes : {1}",
     "Saved the code of {1}.": "Code de {1} enregistré.",
+    "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it.":
+        "Le code a été enregistré, mais le stockage USB n'a pas pu être relu. Redémarrez RiftWii pour l'utiliser.",
     "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.":
         "Le fichier de codes a changé pendant la modification, le code n'a donc pas été enregistré. Rouvrez Modifier le code.",
     "Edit code": "Modifier le code",

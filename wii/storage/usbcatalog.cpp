@@ -2075,8 +2075,10 @@ bool delete_usb_image_files(const std::vector<std::string>& paths, const std::st
     return ok;
 }
 
-bool replace_usb_file(const std::string& path, const void* data, std::size_t size, std::string& error) {
+bool replace_usb_file(const std::string& path, const void* data, std::size_t size, std::string& error,
+                      bool* written) {
     UsbLocked locked;
+    if (written) *written = false;
     const ImageVolume* volume = find_image_volume(g_usb_volumes, path);
     if (!volume || std::strcmp(volume->kind(), "FAT32") != 0) {
         error = "the file is not on a writable FAT32 partition";
@@ -2103,6 +2105,7 @@ bool replace_usb_file(const std::string& path, const void* data, std::size_t siz
         fatUnmount("rwcheat:");
     }
     if (remount_legacy) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    if (written) *written = saved;
     // Renaming changes clusters and directory entries. Refresh even after
     // failure: a failed final rename may have restored the backup.
     if (!refresh_usb_file_views(error)) return false;

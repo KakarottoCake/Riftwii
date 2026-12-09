@@ -1503,14 +1503,16 @@ bool ReadGameCheatText(const std::string& path, std::string& text) {
     return ReadReplacedFile(path, text, kMaxCheatText);
 }
 
-bool SaveGameCheatText(const std::string& path, const std::string& text, std::string& error) {
+bool SaveGameCheatText(const std::string& path, const std::string& text, std::string& error,
+                       bool* written) {
+    if (written) *written = false;
     if (!valid_cheat_source(path) || text.size() > kMaxCheatText ||
         (is_usb_path(path) && !usb_file_writable(path))) {
         error = "the cheat file cannot be written on this drive";
         return false;
     }
     const CardWriteHold hold;
-    if (is_usb_path(path)) return replace_usb_file(path, text.data(), text.size(), error);
+    if (is_usb_path(path)) return replace_usb_file(path, text.data(), text.size(), error, written);
     if (!ReplaceWholeFile(path, text.data(), text.size())) {
         error = "cannot save " + path + "; check that the drive has room and can be written";
         return false;

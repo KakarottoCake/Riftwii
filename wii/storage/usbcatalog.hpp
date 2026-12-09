@@ -194,7 +194,10 @@ bool list_usb_folder(const std::string& usb_path, std::vector<VolumeEntry>& out,
 bool usb_file_writable(const std::string& path);
 // Replace through a temporary file and backup on this exact FAT32
 // partition, then refresh the readers so they see its new allocation.
-bool replace_usb_file(const std::string& path, const void* data, std::size_t size, std::string& error);
+// `written` (when given) says whether the new bytes reached the drive, so
+// a false return after them means only the refresh failed.
+bool replace_usb_file(const std::string& path, const void* data, std::size_t size, std::string& error,
+                      bool* written = nullptr);
 // Overwrite existing FAT32 file sectors only; never changes its size or allocation.
 bool write_usb_file_range(const std::string& path, std::uint64_t offset, const std::uint8_t* data,
                           std::size_t length);

@@ -6054,6 +6054,9 @@ msgstr "編集する行を選び、保存してください。キャンセルす
 msgid "Could not save code. Check that the drive has room and can be written."
 msgstr "コードを保存できませんでした。ドライブの空き容量と書き込みを確認してください。"
 
+msgid "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it."
+msgstr "コードは保存されましたが、USBドライブをもう一度読み込めませんでした。使うにはRiftWiiを再起動してください。"
+
 msgid "The cheat file changed while you were editing, so the code was not saved. Open Edit code again."
 msgstr "編集中にコードファイルが変更されたため、コードは保存されませんでした。もう一度「コードを編集」を開いてください。"
 
