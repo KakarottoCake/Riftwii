@@ -1108,10 +1108,12 @@ the Wii's own **Screen Position** (Wii Settings > Screen), as Wii games
 do, when RiftWii finds where the game reads its position (the log says
 so); otherwise the game keeps its own.
 
-With **Picture lines** on *On (480p)*, games start in 480p without asking "Turn on
-progressive scan?". Games from 2001 such as Luigi's Mansion would ask
-every time, so RiftWii tells them the console's 480p setting is off and
-switches their picture to 480p itself.
+With **Picture lines** on *On (480p)*, games start in 480p without asking
+"Display in progressive scan mode?". Many games, Paper Mario: The
+Thousand-Year Door and Luigi's Mansion among them, would ask at every
+start, so RiftWii tells them no component cable is plugged in and
+switches their picture to 480p itself. With 480p off, games don't ask
+either, even on a component cable.
 
 **Memory cards** are files on the SD card, in `sd:/riftwii/gc/cards/`:
 one for each game (`GMSE01.raw`), or with **Memory card** set to
