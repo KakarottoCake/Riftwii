@@ -240,6 +240,11 @@ std::string GameDisplayName(const std::string& id, const std::string& internal);
 // without a list. With one, `title` gets the name for `id` (6 characters or
 // a 4-character WiiWare or Virtual Console code), empty when it has none.
 bool GameTitleListed(const std::string& id, std::string& title);
+// `id`'s name from the title list already on the card (the menu's
+// language, else English, else another loader's list), read for this
+// one name and let go: no download and nothing kept, for a start that
+// must not wait on the network. Empty when no list has it.
+std::string GameTitleOnCard(const std::string& id);
 // Reads the title list again (after a language change or a download).
 void ReloadTitles();
 // The title list the last scan read, without reading or downloading it

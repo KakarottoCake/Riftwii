@@ -271,11 +271,26 @@ void ProgressLaunchScreen(void* xfb, int fb_width, int fb_height, const char* do
     if (!show_log) {
         g_ink = dim;
         g_paper = backdrop;
-        if (!ToConsoleFont(hint, line, room)) ToConsoleFont(hint_english, line, room);
-        const int hint_width = 8 * static_cast<int>(std::strlen(line));
-        Text(((fb_width - hint_width) / 2) & ~1, down(438), line);
-        g_hint_y = down(438);
-        g_hint_height = 16;
+        // The whole hint (a translation can run longer than one line), then
+        // two lines split at a space when it does, centred under the card.
+        char whole[2 * sizeof(line)];
+        if (!ToConsoleFont(hint, whole, sizeof(whole))) ToConsoleFont(hint_english, whole, sizeof(whole));
+        const std::size_t per_line = room - 1;
+        std::size_t split = std::strlen(whole);
+        if (split > per_line) {
+            split = per_line;
+            while (split > 0 && whole[split] != ' ') --split;
+            if (split == 0) split = per_line;
+        }
+        const int first_y = whole[split] == '\0' ? down(438) : down(422);
+        std::snprintf(line, sizeof(line), "%.*s", static_cast<int>(split), whole);
+        Text(((fb_width - 8 * static_cast<int>(std::strlen(line))) / 2) & ~1, first_y, line);
+        if (whole[split] != '\0') {
+            std::snprintf(line, sizeof(line), "%s", whole + split + (whole[split] == ' ' ? 1 : 0));
+            Text(((fb_width - 8 * static_cast<int>(std::strlen(line))) / 2) & ~1, first_y + 18, line);
+        }
+        g_hint_y = first_y;
+        g_hint_height = down(438) + 16 - first_y;
         g_hint_backdrop = backdrop;
     }
     DCFlushRange(g_xfb, static_cast<u32>(g_stride) * 4 * static_cast<u32>(fb_height));

@@ -4071,6 +4071,9 @@ msgstr "로그"
 msgid "Press any button to see what RiftWii is doing."
 msgstr "아무 버튼이나 누르면 RiftWii가 하는 일을 볼 수 있습니다."
 
+msgid "Press a button on a GameCube controller to see what RiftWii is doing."
+msgstr "게임큐브 컨트롤러의 버튼을 누르면 RiftWii가 하는 일을 볼 수 있습니다."
+
 msgid "Manage game"
 msgstr "게임 관리"
 

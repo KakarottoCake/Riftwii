@@ -349,8 +349,10 @@ namespace {
 bool g_log_behind_box = false;
 
 // The launch screen of a continuation (see its call in main). The game's
-// name comes from the names list, read for this and let go at once so
-// the launch keeps that memory; the game's ID when it isn't listed.
+// name comes from the names list on the card, read for this and let go
+// at once so the launch keeps that memory, and never downloaded here: a
+// download would hold the black screen up to its timeout. The game's ID
+// when the list doesn't have it.
 void ShowContinuationScreen(const std::vector<std::string>& args) {
     void* xfb = nullptr;
     int fb_width = 0, fb_height = 0;
@@ -358,24 +360,33 @@ void ShowContinuationScreen(const std::vector<std::string>& args) {
     // The progress line looks at the GameCube ports for a button that
     // shows the log (progress.cpp, ShowLogOnButton): nothing started them
     // on this path, and PAD_ScanPads without PAD_Init jumps to nowhere.
-    // The Wii Remotes are left off, as the IOS reload ahead would stop them.
+    // The Wii Remotes are left off: not every launch path lets go of
+    // Bluetooth before handing over (a GameCube one), so the hint names
+    // a GameCube controller, and a failure shows the log anyway.
     PAD_Init();
     // The lines logged behind the card are kept, so a button or a failure
     // can show them (as the menu's launch does). Off the screen already for
     // the names list's line, which would flash on the black console.
     riftwii::wii::LogKeepScreen();
     riftwii::wii::LogEchoToScreen(false);
+    // The screen's words in the player's language (only the menu loads it
+    // otherwise); one the console font can't write shows them in English.
+    riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
     std::string id;
+    bool packed_game = false;
     for (const std::string& arg : args) {
         if (arg.compare(0, 5, "game=") == 0) id = arg.substr(5);
+        // A bonus disc's menu starting a game packed on it (gc_tgc=):
+        // game= is the disc's own ID, not the game's, so no name is shown.
+        if (arg.compare(0, 7, "gc_tgc=") == 0) packed_game = true;
     }
-    std::string title = id.empty() ? std::string() : riftwii::wii::GameDisplayName(id, std::string());
-    riftwii::wii::ReloadTitles();
+    if (packed_game) id.clear();
+    std::string title = riftwii::wii::GameTitleOnCard(id);
     if (title.empty()) title = id;
     riftwii::wii::ProgressLaunchScreen(xfb, fb_width, fb_height, riftwii::wii::tr("Starting"), "Starting", title.c_str(),
                                        id.c_str(),
-                                       riftwii::wii::tr("Press any button to see what RiftWii is doing."),
-                                       "Press any button to see what RiftWii is doing.",
+                                       riftwii::wii::tr("Press a button on a GameCube controller to see what RiftWii is doing."),
+                                       "Press a button on a GameCube controller to see what RiftWii is doing.",
                                        riftwii::wii::Settings().launch_log == "on");
 }
 

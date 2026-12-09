@@ -4071,6 +4071,9 @@ msgstr "Registro"
 msgid "Press any button to see what RiftWii is doing."
 msgstr "Aperte qualquer botão para ver o que o RiftWii está fazendo."
 
+msgid "Press a button on a GameCube controller to see what RiftWii is doing."
+msgstr "Aperte um botão de um controle de GameCube para ver o que o RiftWii está fazendo."
+
 msgid "Manage game"
 msgstr "Gerenciar jogo"
 

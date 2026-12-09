@@ -4071,6 +4071,9 @@ msgstr "ログ"
 msgid "Press any button to see what RiftWii is doing."
 msgstr "ボタンを押すとRiftWiiの処理内容を表示します。"
 
+msgid "Press a button on a GameCube controller to see what RiftWii is doing."
+msgstr "ゲームキューブコントローラーのボタンを押すとRiftWiiの処理内容を表示します。"
+
 msgid "Manage game"
 msgstr "ゲームの管理"
 
