@@ -34,9 +34,10 @@ bool Find(const char* name, const u8*& data, u32& size);
 
 // An entry unpacked (the stash's entries are zstd-compressed), up to
 // 1 MiB, asking for its memory first; false when it is missing, damaged
-// or doesn't fit. The text is a fresh copy, so the caller frees it once
-// done with it.
-bool UnpackText(const char* name, std::string& text);
+// or doesn't fit. `no_memory`, when given, is set to whether the failure
+// was only a lack of memory, which a later try may not have. The text is
+// a fresh copy, so the caller frees it once done with it.
+bool UnpackText(const char* name, std::string& text, bool* no_memory = nullptr);
 
 // session.log: what crt0 found and how much MEM2 the copy holds.
 void Log();

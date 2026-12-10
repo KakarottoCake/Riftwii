@@ -55,7 +55,10 @@ void test_every_layout_reads() {
     CHECK(!riftwii::builtin_pad_text(past, text));
     past.text_offset = 0xFFFFFFF0u;
     past.text_bytes = 0x20;
-    CHECK(!riftwii::builtin_pad_text(past, text));
+    // A bad range is not a lack of memory: trying again wouldn't help.
+    bool no_memory = true;
+    CHECK(!riftwii::builtin_pad_text(past, text, &no_memory));
+    CHECK(!no_memory);
 }
 
 // The pads players ask about are there, and an unknown one is not.

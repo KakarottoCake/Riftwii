@@ -207,30 +207,31 @@ SlowNet& TestSlowNet() {
     read = true;
     FILE* f = std::fopen("sd:/riftwii/test_slow_net.txt", "r");
     if (!f) return slow;
-    // One "name value" pair a line, read without fscanf: the scan engine
-    // and the locale tables it brings take about 25 KiB of MEM1, which
-    // the release build doesn't have either (wii/core/notimezone.c).
-    char line[128];
-    while (std::fgets(line, sizeof(line), f) != nullptr) {
-        const std::size_t length = std::strlen(line);
-        if (length + 1 == sizeof(line) && line[length - 1] != '\n') {
-            // Longer than any real setting: skip the rest of it rather
-            // than read its tail as a line of its own.
-            int next = 0;
-            while ((next = std::fgetc(f)) != EOF && next != '\n') {
-            }
-            continue;
+    // "name value" pairs, read a character at a time without fscanf: the
+    // scan engine and the locale tables it brings take about 25 KiB of
+    // MEM1, which the release build doesn't have either
+    // (wii/core/notimezone.c). No line buffer, so no line is too long.
+    const auto is_blank = [](int c) { return c == ' ' || c == '\t'; };
+    const auto is_line_end = [](int c) { return c == '\r' || c == '\n'; };
+    int c = std::fgetc(f);
+    for (;;) {
+        while (is_blank(c) || is_line_end(c)) c = std::fgetc(f);
+        if (c == EOF) break;
+        std::string key;
+        while (c != EOF && !is_blank(c) && !is_line_end(c)) {
+            if (key.size() < 32) key += static_cast<char>(c);
+            c = std::fgetc(f);
         }
-        char* cursor = line;
-        while (*cursor == ' ' || *cursor == '\t') ++cursor;
-        char* name_start = cursor;
-        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t' && *cursor != '\r' && *cursor != '\n') ++cursor;
-        const std::string key(name_start, cursor);
-        char* number_end = nullptr;
-        const unsigned long parsed = std::strtoul(cursor, &number_end, 10);
-        if (key.empty()) continue;  // a blank line
-        if (number_end == cursor) break;
-        const unsigned value = static_cast<unsigned>(parsed);
+        while (is_blank(c)) c = std::fgetc(f);
+        // As fscanf did: a name without a number ends the file.
+        if (c < '0' || c > '9') break;
+        unsigned long long parsed = 0;
+        while (c >= '0' && c <= '9') {
+            if (parsed <= 0xFFFFFFFFull) parsed = parsed * 10 + static_cast<unsigned>(c - '0');
+            c = std::fgetc(f);
+        }
+        while (c != EOF && c != '\n') c = std::fgetc(f);  // the rest of the line
+        const unsigned value = parsed > 0xFFFFFFFFull ? 0xFFFFFFFFu : static_cast<unsigned>(parsed);
         if (key == "rate_kbps") slow.rate_kbps = value;
         else if (key == "latency_ms") slow.latency_ms = value;
         else if (key == "stall_every") slow.stall_every = value;

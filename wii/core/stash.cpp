@@ -92,8 +92,9 @@ bool Find(const char* name, const u8*& data, u32& size) {
     return riftwii::stash_find(image(), name, data, size);
 }
 
-bool UnpackText(const char* name, std::string& text) {
+bool UnpackText(const char* name, std::string& text, bool* no_memory) {
     text.clear();
+    if (no_memory != nullptr) *no_memory = false;
     const u8* packed = nullptr;
     u32 packed_size = 0;
     if (!Find(name, packed, packed_size)) return false;
@@ -102,7 +103,10 @@ bool UnpackText(const char* name, std::string& text) {
     if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size == 0 || size > kMaxBytes) {
         return false;
     }
-    if (!riftwii::can_allocate(static_cast<std::size_t>(size))) return false;
+    if (!riftwii::can_allocate(static_cast<std::size_t>(size))) {
+        if (no_memory != nullptr) *no_memory = true;
+        return false;
+    }
     text.resize(static_cast<std::size_t>(size));
     if (ZSTD_decompress(&text[0], text.size(), packed, packed_size) != text.size()) {
         text.clear();
