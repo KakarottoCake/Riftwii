@@ -37,8 +37,9 @@ bool builtin_pad_text(const BuiltinPad& pad, std::string& text, bool* no_memory)
                   static_cast<unsigned>(all.size()), static_cast<unsigned>(kBuiltinPadTextBytes));
         return false;
     }
-    // The layout's own copy is asked for too, while the whole text is held.
-    if (!riftwii::can_allocate(pad.text_bytes)) {
+    // The layout's own copy is asked for too, while the whole text is held
+    // (and its terminating zero).
+    if (!riftwii::can_allocate(static_cast<std::size_t>(pad.text_bytes) + 1)) {
         if (no_memory != nullptr) *no_memory = true;
         wii::logf("USB controllers: RiftWii's own layout was not copied: there is not enough memory\n");
         return false;
