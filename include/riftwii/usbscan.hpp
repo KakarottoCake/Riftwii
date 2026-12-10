@@ -9,7 +9,7 @@
 
 namespace riftwii {
 
-enum class UsbReadFailure { Unspecified, NotReady, Interface, SectorSize };
+enum class UsbReadFailure { Unspecified, NotReady, Interface, SectorSize, RequestSlots, Memory };
 
 // Unknown descriptors do not prove an unsupported interface. A readable
 // medium keeps its formatting error instead of being blamed on the enclosure.
@@ -60,7 +60,10 @@ public:
     static constexpr int kInvalid = -4;
 
     UsbScanTransfer(void* buffer = nullptr, std::size_t capacity = 0) : buffer_(buffer), capacity_(capacity) {}
-    int run(UsbScanIo& io, const UsbScanRequest& request, void* data, std::uint64_t deadline);
+    // Only a validated IOS reply before the deadline may be delivered inline
+    // to libogc. This includes completed errors, but excludes queue rejection.
+    int run(UsbScanIo& io, const UsbScanRequest& request, void* data, std::uint64_t deadline,
+            bool* replied = nullptr);
     void complete(int result);
     bool pending() const { return pending_.load(std::memory_order_acquire); }
 
@@ -73,23 +76,32 @@ private:
 };
 
 // The pool and its backing memory must live until every IOS reply arrives.
-// A silent request reserves one slot; only a later scan may move past it.
+// A silent request reserves one slot. Other devices may use the remaining slots.
 class UsbScanPool {
 public:
     static constexpr std::size_t kSlots = 4;
     static constexpr int kExhausted = -10020;
 
     UsbScanPool(void* buffer, std::size_t slot_capacity);
-    int run(UsbScanIo& io, const UsbScanRequest& request, void* data, std::uint64_t deadline);
+    // Forget diagnoses from the old scope without touching its live requests.
+    void begin_scan();
+    int run(UsbScanIo& io, const UsbScanRequest& request, void* data, std::uint64_t deadline,
+            bool* replied = nullptr);
     bool exhausted() const { return exhausted_; }
-    bool pending() const { return active_ != kSlots && slots_[active_].pending(); }
+    bool pending() const;
+    bool pending(std::int32_t device) const;
 
 private:
     std::array<UsbScanTransfer, kSlots> slots_;
-    std::size_t active_ = kSlots;
-    std::uint64_t active_deadline_ = 0;
-    std::int32_t active_device_ = -1;
+    struct SlotState {
+        std::int32_t device = -1;
+        std::uint64_t deadline = 0;
+        bool current_scan = false;
+        bool abandoned = false;
+    };
+    std::array<SlotState, kSlots> state_{};
     bool exhausted_ = false;
+    bool exhaustion_logged_ = false;
 };
 
 }  // namespace riftwii

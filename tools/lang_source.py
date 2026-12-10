@@ -13072,6 +13072,14 @@ T["USB {1} is listed but cannot be read. See session.log; try another USB enclos
 KO["USB {1} is listed but cannot be read. See session.log; try another USB enclosure."] = "USB {1}이(가) 표시되지만 읽을 수 없습니다. session.log를 확인하고 다른 USB 케이스를 사용해 보세요."
 FR["USB {1} is listed but cannot be read. See session.log; try another USB enclosure."] = "Le stockage USB {1} est détecté mais illisible. Consultez session.log ; essayez un autre boîtier USB."
 
+T["USB scanning is waiting for earlier requests. Try again later, or restart the console."] = (
+    "La búsqueda USB espera solicitudes anteriores. Inténtalo más tarde o reinicia la consola.",
+    "USBの検索は前のリクエストを待っています。後でもう一度試すか、本体を再起動してください。",
+    "A busca USB aguarda pedidos anteriores. Tente mais tarde ou reinicie o console.",
+    "La ricerca USB attende le richieste precedenti. Riprova più tardi o riavvia la console.")
+KO["USB scanning is waiting for earlier requests. Try again later, or restart the console."] = "USB 검색이 이전 요청을 기다리고 있습니다. 나중에 다시 시도하거나 본체를 재시작하세요."
+FR["USB scanning is waiting for earlier requests. Try again later, or restart the console."] = "La recherche USB attend les requêtes précédentes. Réessayez plus tard ou redémarrez la console."
+
 T["libogc: USB storage request lifetime and interface reference."] = (
     "libogc: referencia de la gestión de solicitudes e interfaces de almacenamiento USB.",
     "libogc：USBストレージのリクエスト管理とインターフェースの参考。",
