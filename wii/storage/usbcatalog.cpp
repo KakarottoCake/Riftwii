@@ -13,6 +13,7 @@
 #include <sdcard/wiisd_io.h>
 
 #include <algorithm>
+#include <optional>
 #include <functional>
 #include <cctype>
 #include <cerrno>
@@ -56,6 +57,7 @@
 #include "menumusic.hpp"
 #include "progress.hpp"
 #include "umsdev.hpp"
+#include "usbscanlimit.hpp"
 #include "gcadapter.hpp"
 #include "usbinput.hpp"
 #include "netsock.hpp"
@@ -129,6 +131,8 @@ bool g_libfat_mounted = false;
 bool g_usb_started = false;  // libogc's USB storage driver runs
 bool g_sd_back = false;  // SD remounted (and the log reopened) after an IOS reload
 bool g_usb_wiiu_drive = false;  // the only drive found is a Wii U's own (usb_only_wiiu_drive)
+std::string g_usb_unreadable_devices;
+UsbReadFailure g_usb_read_failure = UsbReadFailure::Unspecified;
 // What a drive whose block 0 looks encrypted is called in the log and the
 // scan's error (the menu words it for players itself).
 constexpr const char* kWiiUDriveError =
@@ -253,7 +257,7 @@ bool picked_read_once(sec_t sector, sec_t count, void* out) {
     return true;
 }
 bool picked_write(sec_t sector, sec_t count, const void* in) {
-    if (!g_picked.open || g_picked.sector_bytes == 0) return false;
+    if (!g_picked.open || g_picked.sector_bytes == 0 || UsbScanPending()) return false;
     const auto* src = static_cast<const std::uint8_t*>(in);
     const u32 per = kPickedBounce / g_picked.sector_bytes;
     while (count > 0) {
@@ -271,6 +275,9 @@ bool picked_write(sec_t sector, sec_t count, const void* in) {
 // again once, under its new device id after a USB device change (a USB
 // LAN adapter starting), and is tried again.
 bool picked_read(sec_t sector, sec_t count, void* out) {
+    // A scan may have returned while IOS still owns a request. Ordinary
+    // reads must not start another storage command until that reply drains.
+    if (UsbScanPending()) return false;
     if (picked_read_once(sector, count, out)) return true;
     const bool back = reopen_picked();
     logf("USB: a read of sector %lu failed; the drive %s\n", static_cast<unsigned long>(sector),
@@ -293,6 +300,7 @@ const DISC_INTERFACE kPickedIo = {DEVICE_TYPE_WII_USB, FEATURE_MEDIUM_CANREAD | 
 // that once and is tried again.
 bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
     UsbLocked locked;
+    if (UsbScanPending()) return false;
     if (g_picked.open) return picked_read(sector, count, out);
     if (__io_usbstorage.readSectors(sector, count, out)) return true;
     const bool back = __io_usbstorage.isInserted();
@@ -339,25 +347,46 @@ bool join(const std::string& a, const std::string& b, std::string& out) {
 // always on the first start). Such an entry is asked for its interfaces as
 // libogc's storage driver does; opening one there only resumes it and
 // closing does not suspend it. Under a cIOS (device id 0) IOS filters the
-// class itself. A device that cannot be asked is not counted.
+// class itself. An unreadable descriptor is kept as an unknown device: it
+// must not turn a listed, broken drive into a claim that nothing is plugged in.
 bool is_mass_storage(const usb_device_entry& entry) {
+    bool bulk_only = false;
     if (entry.device_id == 0) return true;
     s32 fd = -1;
-    if (USB_OpenDevice(entry.device_id, entry.vid, entry.pid, &fd) < 0) return false;
+    if (USB_OpenDevice(entry.device_id, entry.vid, entry.pid, &fd) < 0) {
+        logf("USB: device %04x:%04x is listed but its descriptors could not be opened.\n", entry.vid, entry.pid);
+        return true;
+    }
     usb_devdesc desc;
     std::memset(&desc, 0, sizeof(desc));
     bool storage = false;
-    if (USB_GetDescriptors(fd, &desc) >= 0) {
-        for (u8 c = 0; c < desc.bNumConfigurations && !storage; ++c) {
+    const s32 described = USB_GetDescriptors(fd, &desc);
+    if (described >= 0) {
+        for (u8 c = 0; c < desc.bNumConfigurations; ++c) {
             const usb_configurationdesc& conf = desc.configurations[c];
             for (u8 i = 0; i < conf.bNumInterfaces; ++i) {
                 const usb_interfacedesc& iface = conf.interfaces[i];
-                if (iface.bInterfaceClass == kUsbClassMassStorage && iface.bInterfaceProtocol == 0x50) storage = true;
+                logf("USB: device %04x:%04x interface %u alternate %u: class %02x, subclass %02x, protocol %02x, %u endpoints.\n",
+                     entry.vid, entry.pid, iface.bInterfaceNumber, iface.bAlternateSetting,
+                     iface.bInterfaceClass, iface.bInterfaceSubClass, iface.bInterfaceProtocol, iface.bNumEndpoints);
+                if (iface.bInterfaceClass == kUsbClassMassStorage) {
+                    storage = true;
+                    if (iface.bInterfaceProtocol == 0x50) bulk_only = true;
+                    if (iface.bInterfaceProtocol != 0x50) {
+                        logf("USB: device %04x:%04x does not expose bulk-only storage on this interface; IOS58's storage driver cannot use UASP.\n",
+                             entry.vid, entry.pid);
+                    }
+                }
             }
         }
         USB_FreeDescriptors(&desc);
     }
     USB_CloseDevice(&fd);
+    if (described < 0) {
+        logf("USB: device %04x:%04x is listed but reading its descriptors failed (%d).\n", entry.vid, entry.pid, described);
+        return true;
+    }
+    if (storage && !bulk_only) g_usb_read_failure = UsbReadFailure::Interface;
     if (!storage) logf("USB: %04x:%04x is not a drive (a network adapter or hub?), not counted\n", entry.vid, entry.pid);
     return storage;
 }
@@ -371,6 +400,7 @@ bool reopen_picked() {
     u8 listed = 0;
     if (USB_GetDeviceList(devices, 8, kUsbClassMassStorage, &listed) < 0) return false;
     for (u8 i = 0; i < listed && i < 8; ++i) {
+        if (UsbScanExpired()) break;
         const usb_device_entry& d = devices[i];
         if (d.vid != g_picked.vid || d.pid != g_picked.pid) continue;
         usbstorage_handle h{};
@@ -403,7 +433,10 @@ bool pick_drive(const usb_device_entry* devices, u8 listed, std::string& error) 
         error = "no MEM2 left for the USB buffer";
         return false;
     }
-    USBStorage_Initialize();
+    if (USBStorage_Initialize() < 0) {
+        error = "USB storage could not allocate its request memory";
+        return false;
+    }
     const std::vector<std::string> wanted = usb_wanted_folders();
     struct Candidate {
         usbstorage_handle handle{};
@@ -416,19 +449,32 @@ bool pick_drive(const usb_device_entry* devices, u8 listed, std::string& error) 
     std::vector<Candidate> readable;
     bool saw_wiiu = false;
     for (u8 i = 0; i < listed && i < 8; ++i) {
+        if (UsbScanExpired()) break;
         const usb_device_entry& d = devices[i];
-        if (!is_mass_storage(d)) continue;
         usbstorage_handle h{};
-        if (USBStorage_Open(&h, d.device_id, d.vid, d.pid) < 0) {
-            logf("USB: drive %04x:%04x did not open\n", d.vid, d.pid);
+        const s32 opened = USBStorage_Open(&h, d.device_id, d.vid, d.pid);
+        if (opened < 0) {
+            logf("USB: drive %04x:%04x did not open (%d; -10000 means no bulk-only storage interface, -10008 means a timeout).\n",
+                 d.vid, d.pid, opened);
             continue;
         }
         bool kept = false;
         const s32 luns = std::max<s32>(1, USBStorage_GetMaxLUN(&h));
+        logf("USB: drive %04x:%04x selected interface %u alternate %u, bulk endpoints %02x/%02x, %d logical drive(s).\n",
+             d.vid, d.pid, static_cast<unsigned>(h.interface), static_cast<unsigned>(h.altInterface), h.ep_in, h.ep_out, luns);
         for (s32 lun = 0; lun < luns && lun < 8; ++lun) {
+            if (UsbScanExpired()) break;
             u32 bytes = 0, sectors = 0;
-            if (USBStorage_MountLUN(&h, static_cast<u8>(lun)) < 0 ||
-                USBStorage_ReadCapacity(&h, static_cast<u8>(lun), &bytes, &sectors) < 0) {
+            const s32 mounted = USBStorage_MountLUN(&h, static_cast<u8>(lun));
+            const s32 capacity = mounted < 0 ? mounted : USBStorage_ReadCapacity(&h, static_cast<u8>(lun), &bytes, &sectors);
+            if (capacity < 0) {
+                logf("USB: drive %04x:%04x logical drive %d did not become readable (readiness %d, capacity %d).\n",
+                     d.vid, d.pid, static_cast<int>(lun), mounted, capacity);
+                continue;
+            }
+            if (bytes != 512 && bytes != 2048) {
+                logf("USB: drive %04x:%04x logical drive %d has %u-byte sectors; game files need 512-byte sectors.\n",
+                     d.vid, d.pid, static_cast<int>(lun), static_cast<unsigned>(bytes));
                 continue;
             }
             bool ok = bytes == 2048, games = ok;
@@ -538,7 +584,8 @@ bool pick_drive(const usb_device_entry* devices, u8 listed, std::string& error) 
     g_picked.known = true;
     g_picked.open = true;
     __io_usbstorage_sector_size = c.bytes;  // as libogc's driver sets it: the rest reads it
-    logf("USB: using drive %04x:%04x%s\n", c.vid, c.pid, c.games ? "" : " (no game folder found on any drive)");
+    logf("USB: using drive %04x:%04x%s\n", c.vid, c.pid,
+         c.games ? "" : " (no game folder found on any drive)");
     return true;
 }
 
@@ -609,6 +656,7 @@ bool open_usb_raw_disc(std::string& error) {
 }
 
 bool ensure_usb(std::string& error) {
+    UsbLocked scan_locked;
     if (g_raw_mounted && (!g_usb_volumes.empty() || g_usb_raw_disc || !g_usb_wbfs.empty())) return true;
     // Without the lock (InitUsbLock failed), the drive is shared by threads
     // that would trip over each other: not mounted at all.
@@ -620,53 +668,84 @@ bool ensure_usb(std::string& error) {
     g_usb_preferred_known = false;
     g_usb_wiiu_drive = false;
     ForgetWfsDrive();
-    // libogc's storage driver and d2x each pick one drive, not always the
-    // same one when two are plugged in (a Wii U's own drive and the games'),
-    // so with more than one RiftWii picks the drive it can read itself.
-    USB_Initialize();
+    // The limit covers finding the drive and waiting for it to be ready,
+    // nothing after: mounting a big drive can take seconds on its own (a
+    // tester's 326-game WBFS hard drive spent 7 s in libfat's attempt), and
+    // a spinning-up disk must not leave it less time than it had before.
+    std::optional<UsbScanLimit> ready_limit(std::in_place, 10000);
+    struct CloseFailedMount {
+        ~CloseFailedMount() {
+            if (!g_raw_mounted) release_usb_driver();
+        }
+    } close_failed_mount;
+    g_usb_unreadable_devices.clear();
+    g_usb_read_failure = UsbReadFailure::Unspecified;
+    logf("USB: looking for readable storage; requests and retries share a 10 s limit.\n");
+    if (USB_Initialize() < 0) {
+        error = "USB storage did not start";
+        return false;
+    }
     static usb_device_entry devices[8] ATTRIBUTE_ALIGN(32);
     u8 listed = 0;
-    u8 drives = 0;
-    if (USB_GetDeviceList(devices, 8, kUsbClassMassStorage, &listed) >= 0 && listed > 1) {
-        for (u8 i = 0; i < listed && i < 8; ++i) drives += is_mass_storage(devices[i]) ? 1 : 0;
+    if (USB_GetDeviceList(devices, 8, kUsbClassMassStorage, &listed) < 0) {
+        error = "the USB device list could not be read";
+        return false;
     }
+    u8 drives = 0;
+    for (u8 i = 0; i < listed && i < 8; ++i) {
+        if (!is_mass_storage(devices[i])) continue;
+        devices[drives++] = devices[i];
+        char ids[16];
+        std::snprintf(ids, sizeof ids, "%04x:%04x", devices[i].vid, devices[i].pid);
+        if (!g_usb_unreadable_devices.empty()) g_usb_unreadable_devices += ", ";
+        g_usb_unreadable_devices += ids;
+    }
+    if (drives == 0) {
+        error = "no USB mass-storage device is inserted";
+        return false;
+    }
+    if (drives > 1) g_usb_read_failure = UsbReadFailure::Unspecified;
+    // Keep libogc's standard reader for one drive. Only several drives
+    // need RiftWii to choose the one with readable games.
+    bool ready = g_picked.open;
     if (drives > 1) {
-        // libogc's driver and d2x would each take whichever drive answers
-        // first: the one with a volume RiftWii reads is opened by hand (d2x
-        // finds it the same way at launch, umsdev.cpp).
         logf("USB: %u drives plugged in; looking for the one with the games\n", static_cast<unsigned>(drives));
-        if (!g_picked.open && !pick_drive(devices, listed, error)) return false;
-        g_usb_started = true;
+        while (!ready && !ready_limit->expired()) {
+            ready = pick_drive(devices, drives, error);
+            if (g_usb_wiiu_drive) return false;
+            if (!ready) usleep(250000);
+        }
     } else {
         logf("USB: starting storage\n");
-        if (!__io_usbstorage.startup()) { error = "USB storage did not start (use a powered USB drive)"; return false; }
+        if (!__io_usbstorage.startup()) {
+            error = "USB storage did not start (use a powered USB drive)";
+            return false;
+        }
         g_usb_started = true;
         logf("USB: checking for a device\n");
-    }
-    if (!g_picked.open && !__io_usbstorage.isInserted()) {
-        // A DVD drive answers only once its disc has spun up.
-        // A LAN adapter lists as storage on IOS 58: only a real drive waits.
-        u8 any = 0;
-        bool drive = false;
-        if (USB_GetDeviceList(devices, 8, kUsbClassMassStorage, &any) >= 0) {
-            for (u8 i = 0; i < any && i < 8 && !drive; ++i) drive = is_mass_storage(devices[i]);
+        while (!ready && !ready_limit->expired()) {
+            ready = __io_usbstorage.isInserted();
+            if (!ready) usleep(250000);
         }
-        if (drive) {
-            for (int wait = 0; wait < 10 && !__io_usbstorage.isInserted(); ++wait) {
-                if (wait == 0) logf("USB: a device is plugged in but not ready; waiting up to 10 s\n");
-                usleep(1000000);
-            }
-        }
-        if (!__io_usbstorage.isInserted()) { error = "no USB mass-storage device is inserted"; return false; }
     }
-    // libfat's mount path performs the interface setup that populates the
-    // storage capacity/sector-size state. It fails on NTFS, which is fine:
-    // the drive is read raw below.
-    // A drive a USB loader formatted as WBFS says so in its block 0, and
-    // libfat cannot mount it: on a tester's 326-game WBFS hard drive the
-    // attempt took 7 s before the drive was read raw (PR 158). Such a drive
-    // goes straight to the raw read. Only when the sector size is known
-    // already: libfat's mount is what finds it otherwise.
+    if (!ready) {
+        if (g_usb_read_failure == UsbReadFailure::Interface) {
+            error = "USB device " + g_usb_unreadable_devices +
+                    " is listed but has no bulk-only storage interface available under the menu IOS";
+        } else {
+            error = "USB device(s) " + g_usb_unreadable_devices +
+                    " are listed but could not be read within 10 s; see the storage results in session.log";
+        }
+        logf("USB: %s.\n", error.c_str());
+        return false;
+    }
+    // Ready: the rest is ordinary reads with libogc's own per-request limits.
+    ready_limit.reset();
+    g_usb_read_failure = UsbReadFailure::Unspecified;
+    // libfat's mount path populates the default driver's sector-size state.
+    // It fails on NTFS, which is fine: the drive is read raw below.
+    // Skip libfat for a known WBFS drive, whose failed FAT mount can take
+    // seconds. When the sector size is unknown, libfat must be tried first.
     bool wbfs_drive = false;
     if (!g_libfat_mounted && __io_usbstorage_sector_size == 512) {
         // Room for a 4 KiB sector all the same: the size is the driver's
@@ -690,7 +769,11 @@ bool ensure_usb(std::string& error) {
     }
     logf("USB: %u-byte sectors\n", static_cast<unsigned>(__io_usbstorage_sector_size));
     if (__io_usbstorage_sector_size != 512) {
-        if (!open_usb_raw_disc(error)) {
+        if (__io_usbstorage_sector_size != 2048) {
+            g_usb_read_failure = UsbReadFailure::SectorSize;
+        }
+        const bool disc_opened = open_usb_raw_disc(error);
+        if (!disc_opened) {
             unmount_usb_games();
             return false;
         }
@@ -768,7 +851,8 @@ bool ensure_usb(std::string& error) {
         // Wii's WFS drive (Dragon Quest X's), which looks the same until
         // this Wii's key opens it; its size is worked out from the drive.
         static std::uint8_t block0[512] ATTRIBUTE_ALIGN(32);
-        if (usb_read(0, 1, block0) && classify_drive_block0(block0) == DriveBlock0::WiiU) {
+        const bool block_read = usb_read(0, 1, block0);
+        if (block_read && classify_drive_block0(block0) == DriveBlock0::WiiU) {
             if (ProbeWfsDrive(&usb_read, 0, "the USB drive")) {
                 logf("USB: the drive is this Wii's WFS drive (Dragon Quest X's); it holds no Wii game images\n");
                 g_usb_wiiu_drive = true;
@@ -1987,6 +2071,14 @@ void InitUsbLock() {
     if (LWP_MutexInit(&g_usb_lock, true) < 0) g_usb_lock = LWP_MUTEX_NULL;  // ensure_usb then mounts nothing
 }
 
+void LockUsbScan() {
+    if (g_usb_lock != LWP_MUTEX_NULL) LWP_MutexLock(g_usb_lock);
+}
+
+void UnlockUsbScan() {
+    if (g_usb_lock != LWP_MUTEX_NULL) LWP_MutexUnlock(g_usb_lock);
+}
+
 bool usb_volume_ready() {
     UsbLocked locked;
     return !g_usb_volumes.empty();
@@ -2259,6 +2351,7 @@ bool write_usb_file_range(const std::string& path, std::uint64_t offset, const s
         offset > file.entry.size || length > file.entry.size - offset) return false;
     // Only file data is changed. Allocation tables and directory entries stay
     // intact, as for the runtime's card writes through these same extents.
+    if (UsbScanPending()) return false;
     const DISC_INTERFACE& io = g_picked.open ? kPickedIo : __io_usbstorage;
     std::uint8_t buffer[8192] ATTRIBUTE_ALIGN(32);
     std::uint64_t file_offset = 0;
@@ -2963,6 +3056,7 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
     // Home and USB scan details still name them.
     out.partition_failures = g_usb_partition_failures;
     if (!mounted) return false;
+    g_usb_unreadable_devices.clear();
     begin_image_cache_scan();
     if (defer_listing && defer_listing()) return true;
     if (g_usb_raw_disc) {
@@ -3032,6 +3126,8 @@ std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes) {
 }
 
 bool usb_only_wiiu_drive() { return g_usb_wiiu_drive; }
+const std::string& usb_unreadable_devices() { return g_usb_unreadable_devices; }
+UsbReadFailure usb_read_failure() { return g_usb_read_failure; }
 
 bool usb_picked_drive(std::uint32_t& sector_bytes, std::uint64_t& sector0_hash) {
     if (!g_picked.known) return false;

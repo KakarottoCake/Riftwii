@@ -102,6 +102,8 @@ const char* const kCredits[] = {
     "others): the toolchain and the Wii library, the physical GameCube card protocol reference, "
     "and network cleanup before a launch.",
     "",
+    "libogc: USB storage request lifetime and interface reference.",
+    "",
     "doldecomp/ogws, libogc and Dolphin: controller reconnection and saved player numbers, "
     "read as documentation; no code copied.",
     "",

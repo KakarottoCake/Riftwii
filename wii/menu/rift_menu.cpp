@@ -5681,6 +5681,17 @@ static bool ShowUsbHelp(bool offerOff)
 	return box.Wait() == 1;
 }
 
+static std::string UsbReadProblem(const std::string& error)
+{
+	const std::string& ids = riftwii::wii::usb_unreadable_devices();
+	if (ids.empty() || riftwii::wii::usb_only_wiiu_drive()) return error;
+	if (riftwii::wii::usb_read_failure() == riftwii::wii::UsbReadFailure::Interface)
+		return tr("USB {1} has no storage connection supported by this Wii. Try another USB enclosure.", {ids});
+	if (riftwii::wii::usb_read_failure() == riftwii::wii::UsbReadFailure::SectorSize)
+		return tr("USB {1} uses unsupported sector sizes. Game files need 512-byte sectors.", {ids});
+	return tr("USB {1} is listed but cannot be read. See session.log; try another USB enclosure.", {ids});
+}
+
 static void WarnAboutDrives(const std::string& sdError, const std::string& usbError)
 {
 	static std::string shown;
@@ -5688,7 +5699,7 @@ static void WarnAboutDrives(const std::string& sdError, const std::string& usbEr
 	const auto missing = [](const std::string& e) { return e.find("is inserted") != std::string::npos; };
 	const bool usbProblem = !usbError.empty() && !missing(usbError);
 	if (!sdError.empty() && !missing(sdError)) text += tr("SD card: {1}", {FlatCapped(sdError, 260)}) + "\n";
-	if (usbProblem) text += tr("USB drive: {1}", {FlatCapped(usbError, 260)}) + "\n";
+	if (usbProblem) text += tr("USB drive: {1}", {FlatCapped(UsbReadProblem(usbError), 260)}) + "\n";
 	if (text.empty() || text == shown) return;
 	shown = text;
 	// A USB problem offers the checklist, unless it was turned off.
@@ -6497,7 +6508,7 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 		state.usb_catalog.status = WiiUDriveStatus();
 	} else if (!usb) {
 		logf("USB scan failed: %s\n", error.c_str());
-		state.usb_catalog.status = "USB: " + (error.empty() ? std::string(tr("scan failed")) : error);
+		state.usb_catalog.status = "USB: " + (error.empty() ? std::string(tr("scan failed")) : UsbReadProblem(error));
 		if (riftwii::wii::MenuCiosSlot() != 0 && error.find("more than one") == std::string::npos) {
 			state.usb_catalog.status += " " + tr("(the menu runs under IOS {1}; USB drives need a base-58 cIOS for that, or set the menu IOS back to 58)",
 				{std::to_string(riftwii::wii::MenuCiosSlot())});

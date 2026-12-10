@@ -115,6 +115,11 @@ LDFLAGS		+=	-T $(PROJECT_ROOT)/wii/core/noexcept.ld -T $(DEVKITPPC)/powerpc-eabi
 # FILE and console output share snprintf's formatter. Keep stdio's writes
 # and buffering, without a second 15 KiB engine (wii/core/streamprint.cpp).
 LDFLAGS		+=	-Wl,--wrap=printf,--wrap=fprintf,--wrap=vprintf,--wrap=vfprintf
+# Bound storage requests during a USB scan without changing libogc. The
+# adapter keeps late IOS answers away from the storage driver's freed handles.
+LDFLAGS		+=	-Wl,--wrap=USB_WriteBlkMsgAsync,--wrap=USB_WriteCtrlMsgAsync \
+				-Wl,--wrap=USB_ClearHalt,--wrap=USB_GetConfiguration,--wrap=USB_SetConfiguration \
+				-Wl,--wrap=USB_SetAlternativeInterface,--wrap=SYS_SetAlarm,--wrap=usleep
 
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project

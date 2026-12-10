@@ -17,7 +17,8 @@
  * and start-up input thread's stacks, the shelf's backdrop pictures and a
  * launch's low-memory copy, the USB drive's bounces and the launch's and
  * the d2x SD reads' bounces follow, then the crash screen's fallback
- * stack (wii/core/crash.cpp), 483.5 KiB in all.
+ * stack (wii/core/crash.cpp), followed by the launch's two USB controller
+ * snapshots (wii/hooks/padhook.cpp), about 495 KiB in all.
  *
  * Until 8 Dec 2026 the section was pinned at 0x80FFC000, which kept the
  * line 0x4000 bytes into the scan stack in every build but left the room
@@ -51,6 +52,10 @@ SECTIONS
         KEEP(*(.mem1di))
         KEEP(*(.mem1d2xsd))
         KEEP(*(.mem1crash))
+        KEEP(*(.mem1pads))
+        /* The catalog size need not be a cache-line multiple. The startup
+         * stash and the heap that follows still require aligned addresses. */
+        . = ALIGN(32);
     }
 
     __bss_end = ADDR(.mem1tail) + SIZEOF(.mem1tail);

@@ -165,7 +165,7 @@ contains theirs names them in its file header, and
   Martin, Sven Peter and others): the toolchain and the Wii library;
   libogc also documents the physical GameCube card read protocol, SRAM behavior
   and MEM1-only EXI DMA, SD card initialization when IOS cannot do it,
-  and network cleanup before a launch.
+  network cleanup before a launch, and USB storage request lifetime and interfaces.
 - **Dolphin**, **wiibrew**, the **Riivolution patch format wiki** and
   **libruntimeiospatch**: how the Wii, IOS and the patch format behave,
   including read-only WAD title-key decryption through IOS
