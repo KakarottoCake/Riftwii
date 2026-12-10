@@ -626,6 +626,10 @@ public:
     std::uint16_t pending_command = 0xffff;  // gets an interim STATUS_PENDING reply first
     unsigned pending_sent = 0;
     bool proof_ok = true;           // the AUTHENTICATE's NTProofStr was right
+    std::uint32_t challenge_flags = 0;  // NegotiateFlags in the CHALLENGE; 0: the usual ones
+    std::string target_name;        // the CHALLENGE's TargetName (the domain), ASCII
+    bool async_final = false;       // the final reply after an interim one has an async header
+    std::uint32_t auth_buffer = 0;  // the AUTHENTICATE's SecurityBufferLength
     Bytes auth_message;             // the last AUTHENTICATE message, as sent
     Bytes server_challenge = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
     std::string password = "p";
@@ -647,12 +651,26 @@ public:
     // session base key, and the exported key decrypted from
     // EncryptedRandomSessionKey when it was exchanged.
     void learn_key(const std::uint8_t* request, std::size_t length) {
+        // Only the security buffer the SESSION_SETUP declares is read: the
+        // AUTHENTICATE must fit in it, its encrypted key included.
+        EXPECT(length >= 4 + 64 + 24);
+        if (length < 4 + 64 + 24) return;
+        auth_buffer = static_cast<std::uint32_t>(request[4 + 64 + 14] | (request[4 + 64 + 15] << 8));
+        EXPECT(static_cast<std::uint32_t>(request[4 + 64 + 12] | (request[4 + 64 + 13] << 8)) == 0x58);
+        EXPECT(4 + 0x58 + std::size_t{auth_buffer} <= length && auth_buffer >= 72);
+        if (4 + 0x58 + std::size_t{auth_buffer} > length || auth_buffer < 72) return;
         const auto* blob = request + 4 + 0x58;
-        EXPECT(length >= 4 + 0x58 + 72 && std::memcmp(blob, "NTLMSSP\0", 8) == 0 && blob[8] == 3);
-        auth_message.assign(blob, request + length);
+        const auto* end = blob + auth_buffer;
+        EXPECT(std::memcmp(blob, "NTLMSSP\0", 8) == 0 && blob[8] == 3);
+        auth_message.assign(blob, end);
+        // Every field must lie inside the buffer; parsing stops at the
+        // first that doesn't.
+        bool fields_ok = true;
         const auto field = [&](std::size_t at, std::uint32_t& offset) {
             offset = get_little(blob + at + 4);
-            return static_cast<std::uint32_t>(blob[at] | (blob[at + 1] << 8));
+            const auto field_length = static_cast<std::uint32_t>(blob[at] | (blob[at + 1] << 8));
+            if (offset > auth_buffer || field_length > auth_buffer - offset) fields_ok = false;
+            return field_length;
         };
         std::uint32_t nt_at, domain_at, user_at, key_at;
         const auto nt_length = field(20, nt_at);
@@ -660,10 +678,16 @@ public:
         const auto user_length = field(36, user_at);
         const auto key_length = field(52, key_at);
         auth_flags = get_little(blob + 60);
-        EXPECT(nt_length >= 16 && blob + nt_at + nt_length <= request + length);
+        EXPECT(fields_ok && nt_length >= 16);
+        if (!fields_ok || nt_length < 16) {
+            proof_ok = false;
+            return;
+        }
         std::string user;
         for (std::uint32_t i = 0; i < user_length; i += 2) user += static_cast<char>(blob[user_at + i]);
-        const Bytes ntowfv2 = own_ntowfv2(user, password, Bytes(blob + domain_at, blob + domain_at + domain_length));
+        const Bytes domain(blob + domain_at, blob + domain_at + domain_length);
+        EXPECT(domain == utf16le(target_name));
+        const Bytes ntowfv2 = own_ntowfv2(user, password, domain);
         // NTProofStr = HMAC_MD5(NTOWFv2, ServerChallenge + the response's temp blob).
         Bytes proof_input = server_challenge;
         proof_input.insert(proof_input.end(), blob + nt_at + 16, blob + nt_at + nt_length);
@@ -671,8 +695,10 @@ public:
         proof_ok = std::equal(proof.begin(), proof.end(), blob + nt_at);
         EXPECT(proof_ok);
         Bytes session_key = own_hmac_md5(ntowfv2, proof);
-        if (auth_flags & 0x40000000) {
+        // [MS-NLMP] 3.1.5.1.2: a random key only with KEY_EXCH and SIGN or SEAL.
+        if ((auth_flags & 0x40000000) != 0 && (auth_flags & 0x30) != 0) {
             EXPECT(key_length == 16);
+            if (key_length != 16) return;
             session_key = own_rc4(session_key, Bytes(blob + key_at, blob + key_at + 16));
         } else {
             EXPECT(key_length == 0);
@@ -749,7 +775,8 @@ public:
         if (command == 6) body_size = 60;
         if (command == 8) body_size = 20;
         if (command == 14 && directories++ == 0) body_size = 8 + 64 + 16;
-        if (command == 1 && challenge && !saw_auth) body_size = 8 + (long_challenge ? 700 : 56);
+        const std::size_t name_bytes = long_challenge ? 0 : 2 * target_name.size();
+        if (command == 1 && challenge && !saw_auth) body_size = 8 + (long_challenge ? 700 : 56 + name_bytes);
         reply.assign(68 + body_size, 0);
         big32(reply, 0, static_cast<std::uint32_t>(reply.size() - 4));
         std::memcpy(reply.data() + 4, "\xfeSMB", 4);
@@ -765,13 +792,22 @@ public:
                 saw_auth = true;
                 little(reply, 12, 0xc0000016);
                 little(reply, body + 4, 72, 2);
-                little(reply, body + 6, long_challenge ? 700 : 56, 2);
+                little(reply, body + 6, static_cast<std::uint32_t>(long_challenge ? 700 : 56 + name_bytes), 2);
                 std::memcpy(reply.data() + body + 8, "NTLMSSP\0", 8);
                 little(reply, body + 16, 2);
                 little(reply, body + 24, 48);
                 little(reply, body + 48, bad_challenge ? 65000 : (long_challenge ? 600 : 4), 2);
                 little(reply, body + 52, 48);
-                little(reply, body + 8 + 20, key_exchange ? 0x60088215 : 0x20088215);  // NegotiateFlags
+                little(reply, body + 8 + 20,
+                       challenge_flags != 0 ? challenge_flags : (key_exchange ? 0x60088215 : 0x20088215));  // NegotiateFlags
+                if (name_bytes != 0) {
+                    // TargetName after the TargetInfo's EndOfList.
+                    little(reply, body + 8 + 12, static_cast<std::uint32_t>(name_bytes), 2);
+                    little(reply, body + 8 + 14, static_cast<std::uint32_t>(name_bytes), 2);
+                    little(reply, body + 8 + 16, 56);
+                    const Bytes name = utf16le(target_name);
+                    std::copy(name.begin(), name.end(), reply.begin() + body + 8 + 56);
+                }
                 std::copy(server_challenge.begin(), server_challenge.end(), reply.begin() + body + 8 + 24);
                 if (long_challenge) {
                     little(reply, body + 8 + 48, 2, 2);
@@ -830,6 +866,13 @@ public:
         const bool is_error = get_little(reply.data() + 12) != 0;
         const bool leave_unsigned = (after_login && (unsigned_replies || (unsigned_errors && is_error))) ||
                                     (final_setup && unsigned_final);
+        if (command == pending_command && async_final && (command != 1 || final_setup)) {
+            // Windows may send the final reply with the async header too:
+            // SMB2_FLAGS_ASYNC_COMMAND and the interim reply's AsyncId where
+            // the Reserved and TreeId words were ([MS-SMB2] 2.2.1.1).
+            little(reply, 20, 1 | 2);
+            little(reply, 36, 0x0000000500000007ull, 8);
+        }
         if (have_key && (require_signing || request_signed) && !leave_unsigned) {
             smb2_sign(reply.data() + 4, reply.size() - 4, signing_key);
             if (after_login && corrupt_signature) reply[4 + kSmb2SignatureAt] ^= 1;
@@ -843,8 +886,9 @@ public:
             little(interim, 8, 64, 2);
             little(interim, 12, 0x103);
             little(interim, 16, command, 2);
-            little(interim, 20, 1);
+            little(interim, 20, 1 | 2);  // a response, async
             std::memcpy(interim.data() + 28, request + 28, 8);
+            if (async_final) little(interim, 36, 0x0000000500000007ull, 8);  // AsyncId
             little(interim, 68, 9, 2);
             reply.insert(reply.begin(), interim.begin(), interim.end());
             ++pending_sent;
@@ -1102,6 +1146,90 @@ void smb_signing() {
         char data[4] = {};
         EXPECT(client.read("game.iso", 0, data, 4, error) && std::memcmp(data, "data", 4) == 0);
         EXPECT(server.pending_sent >= 1);
+    }
+
+    // The final reply may come with an async header ([MS-SMB2] 2.2.1.1:
+    // the ASYNC flag and the interim reply's nonzero AsyncId), signed: it
+    // is checked and accepted like a synchronous one.
+    for (const std::uint16_t command : {std::uint16_t{8}, std::uint16_t{1}}) {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.pending_command = command;
+        server.async_final = true;
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        char data[4] = {};
+        EXPECT(client.read("game.iso", 0, data, 4, error) && std::memcmp(data, "data", 4) == 0);
+        EXPECT(server.pending_sent >= 1 && server.signed_requests > 0 && server.unsigned_requests == 0);
+    }
+    // The same async final reply with a wrong signature is refused.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.pending_command = 8;
+        server.async_final = true;
+        server.corrupt_signature = true;
+        Client client(server);
+        EXPECT(!client.connect(address, error));
+        EXPECT(client.connect_failure() == ConnectFailure::Signing);
+    }
+
+    // A server with a domain name: the proof and the session key use the
+    // domain where the AUTHENTICATE says it is, and the server reads only
+    // the security buffer the SESSION_SETUP declares, which holds the
+    // encrypted random key too.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.target_name = "Domain";
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        EXPECT(server.proof_ok && server.have_key);
+        EXPECT(server.auth_message.size() == server.auth_buffer);
+        EXPECT(server.auth_message.size() >= 16 &&
+               get_little(server.auth_message.data() + 56) + 16 == server.auth_buffer);  // the key is last
+        char data[4] = {};
+        EXPECT(client.read("game.iso", 0, data, 4, error) && server.signed_requests > 0);
+    }
+
+    // KEY_EXCH without SIGN or SEAL ([MS-NLMP] 3.1.5.1.2): no random key is
+    // sent, and the session key is the key exchange key; the server works
+    // it out the same way and the signed session goes on.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.challenge_flags = 0x60088205;
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        EXPECT(server.proof_ok && (server.auth_flags & 0x40000030) == 0x40000000);
+        char data[4] = {};
+        EXPECT(client.read("game.iso", 0, data, 4, error) && server.signed_requests > 0 &&
+               server.unsigned_requests == 0);
+    }
+
+    // A login that found no random numbers once: the same client logs in
+    // once they are there.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.has_random = false;
+        Client client(server);
+        EXPECT(!client.connect(address, error));
+        EXPECT(client.connect_failure() == ConnectFailure::Signing);
+        server.has_random = true;
+        server.saw_auth = false;
+        EXPECT(client.connect(address, error));
+        char data[4] = {};
+        EXPECT(client.read("game.iso", 0, data, 4, error) && server.signed_requests > 0);
     }
 
     // Errors after the login: a signed one is accepted and passed on as
