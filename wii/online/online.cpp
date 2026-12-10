@@ -230,7 +230,7 @@ SlowNet& TestSlowNet() {
             if (parsed <= 0xFFFFFFFFull) parsed = parsed * 10 + static_cast<unsigned>(c - '0');
             c = std::fgetc(f);
         }
-        while (c != EOF && c != '\n') c = std::fgetc(f);  // the rest of the line
+        while (c != EOF && !is_line_end(c)) c = std::fgetc(f);  // the rest of the line
         const unsigned value = parsed > 0xFFFFFFFFull ? 0xFFFFFFFFu : static_cast<unsigned>(parsed);
         if (key == "rate_kbps") slow.rate_kbps = value;
         else if (key == "latency_ms") slow.latency_ms = value;

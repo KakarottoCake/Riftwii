@@ -103,7 +103,8 @@ bool UnpackText(const char* name, std::string& text, bool* no_memory) {
     if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size == 0 || size > kMaxBytes) {
         return false;
     }
-    if (!riftwii::can_allocate(static_cast<std::size_t>(size))) {
+    // A std::string holds a terminating zero past its text.
+    if (!riftwii::can_allocate(static_cast<std::size_t>(size) + 1)) {
         if (no_memory != nullptr) *no_memory = true;
         return false;
     }
