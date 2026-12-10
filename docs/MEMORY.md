@@ -27,8 +27,9 @@ tables went (`-fno-exceptions`, "Linked out" below), and the GameCube loader mov
 plugin. For today's numbers, read the "Size report" step of CI's Wii build
 (`tools/size_report.py`) or run the same commands on a fresh build. Of the
 items still in MEM1, the largest that could move are the menu sounds (226
-KiB, below) and the controller button pictures (`src/art/inputicons_data.cpp`,
-56 KiB of uncompressed alpha masks that zstd shrinks to about 3 KiB).
+KiB, below). The controller button pictures (`src/art/inputicons_data.cpp`)
+were 56 KiB of alpha masks; they are stored as runs of equal bytes now,
+about 8 KiB, and unpacked only while a picture is drawn.
 
 ## The sections
 
