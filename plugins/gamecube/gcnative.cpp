@@ -3045,7 +3045,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 ready = false;
             }
             if (blank) {
-                const bool shift_jis = gc_card_shift_jis(game_id);
+                // The card belongs to the outer disc, including its encoding.
+                const bool shift_jis = gc_card_shift_jis(image.id);
                 format_card(card_image, shift_jis);
                 logf("GameCube: a newly formatted memory card, %s (%u KB)\n", path.c_str(), GC_CARD_BYTES / 1024);
                 std::FILE* f = std::fopen(path.c_str(), "wb");
@@ -3770,9 +3771,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // too, is told the strap is set (riftwii/gcfont.hpp). The 480p patch
         // above matches only reads of the low two bits, never this bit test,
         // and once the load is replaced nothing later can match it either.
-        if (game_id.size() > 3 && game_id[3] == 'J') {
+        // Region follows the outer disc, as the card selection does. A
+        // localized disc can reuse a TGC with a Japanese header: D43E01's
+        // Ocarina of Time / Master Quest program says D43J01. Treating it
+        // as Japanese made CARDInit expect Shift-JIS and reject its ANSI
+        // card with -13 (encoding), including when asked to format it.
+        if (image.id.size() > 3 && image.id[3] == 'J') {
             std::vector<GcFontRead> unclassified;
-            const std::vector<GcFontPatch> fonts = find_gc_font_patches(code.ranges(), game_id, &unclassified);
+            const std::vector<GcFontPatch> fonts = find_gc_font_patches(code.ranges(), image.id, &unclassified);
             for (const GcFontPatch& font : fonts) code.put(font.address, font.instruction);
             if (!fonts.empty()) {
                 logf("GameCube: %u font choice(s) (OSGetFontEncode, first at 0x%08x) see a Japanese console, so the "
