@@ -92,8 +92,9 @@ public:
     // showing its front, the focused one forward in the middle (no plank).
     void SetCarousel(bool on);
     // With the shelf on: GameTDB's 3D covers (pictures of the cases, not
-    // models) standing round a ring that never ends: past the last game
-    // comes the first. The focused one stands large in front.
+    // models) along the top of a big wheel turning under the screen: past
+    // the last game comes the first. The focused one stands largest at
+    // the top, the others smaller and leaning as they go down its sides.
     void SetRing(bool on);
     bool Ring() const { return ring; }
     // A 3D cover was stored for `id`: draw it from now on.
@@ -319,6 +320,8 @@ private:
     struct SpineRect {
         int index;
         float x0, y0, x1, y1;
+        bool quad = false;
+        float cornerX[4] = {}, cornerY[4] = {};
     };
     void DrawShelf(int alpha);
     void DrawRing(int alpha);

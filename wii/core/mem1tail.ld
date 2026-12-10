@@ -11,7 +11,8 @@
  * - .mem1blank, the blank buffers (__riftwii_blank_start to
  *   __riftwii_blank_end):
  *   thread stacks, read bounces, the shelf's backdrop pictures, a launch's
- *   low-memory copy and the crash screen's fallback stack, about 484 KiB.
+ *   low-memory copy, the menu's GX FIFO and the crash screen's fallback
+ *   stack, about 740 KiB.
  *   Each is written before it is read, and only once main runs, so the DSP
  *   code libogc's start-up leaves at 0x81000000 can land in any of them.
  *   The line may fall anywhere in this part, at least 4 KiB from either
@@ -58,6 +59,7 @@ SECTIONS
         KEEP(*(.mem1startup))
         KEEP(*(.mem1backdrop))
         KEEP(*(.mem1starter))
+        KEEP(*(.mem1gxfifo))
         KEEP(*(.mem1usb))
         KEEP(*(.mem1usbdisc))
         KEEP(*(.mem1di))
