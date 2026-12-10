@@ -1472,9 +1472,13 @@ game at a replacement:
   new friend code on this server, which friends have to add. If an old
   license still gets error 60000, `boot.log` says why that fix could
   not go in for this copy of the game.
+- *NoSSL*: only makes the game's https addresses plain http and leaves
+  its server names alone, as USB Loader GX's NoSSL does: for a game
+  already patched for a server, or a network that redirects
+  nintendowifi.net itself (DNS).
 
 Nothing changes while packs are on: Mario Kart Wii distributions bring
-their own online setup. On AltWFC, a custom server or RiftWii, Mario Kart Wii
+their own online setup. On AltWFC, NoSSL, a custom server or RiftWii, Mario Kart Wii
 also gets the fix for its remote code execution hole (Wiimmfi's and
 WiiLink's patches fix it themselves).
 

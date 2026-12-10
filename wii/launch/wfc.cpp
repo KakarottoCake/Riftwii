@@ -437,7 +437,8 @@ void ApplyWfc(const std::vector<MemoryRegion>& loaded, WfcServer server, const s
         }
         Flush(r.address, r.length);
     }
-    logf("WFC: %u https address(es) made http, %u server name(s) changed to %s\n", https, domains, domain.c_str());
+    if (server == WfcServer::NoSsl) logf("WFC: %u https address(es) made http, server names left as they are\n", https);
+    else logf("WFC: %u https address(es) made http, %u server name(s) changed to %s\n", https, domains, domain.c_str());
     if (server == WfcServer::Wiimmfi) logf("WFC: Wiimmfi's game patch: %d (0 is done)\n", generic);
     // Other servers do not fix Mario Kart Wii's RCE hole themselves.
     if (mkw && server != WfcServer::Wiimmfi) MkwRceFix(region);
