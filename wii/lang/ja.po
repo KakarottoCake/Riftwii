@@ -5304,8 +5304,8 @@ msgstr "すべてのゲームか、1つのドライブやWii本体のゲーム�
 msgid "Show the front cover of each game."
 msgstr "ゲームごとにカバーの表を表示します。"
 
-msgid "Show 3D game boxes in a circle."
-msgstr "ゲームの3Dケースを輪に並べます。"
+msgid "Show 3D game boxes on a turning wheel."
+msgstr "ゲームの3Dケースを回る輪の上に並べます。"
 
 msgid "Fan out the game boxes."
 msgstr "ゲームの箱を広げて並べます。"

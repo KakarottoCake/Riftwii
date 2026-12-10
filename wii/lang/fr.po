@@ -5304,8 +5304,8 @@ msgstr "Affiche tous vos jeux, ou seulement ceux d’un support ou de la Wii ell
 msgid "Show the front cover of each game."
 msgstr "Affiche le devant de chaque jaquette."
 
-msgid "Show 3D game boxes in a circle."
-msgstr "Dispose les boîtes 3D des jeux en cercle."
+msgid "Show 3D game boxes on a turning wheel."
+msgstr "Dispose les boîtes 3D des jeux sur une roue qui tourne."
 
 msgid "Fan out the game boxes."
 msgstr "Dispose les boîtes des jeux en éventail."
