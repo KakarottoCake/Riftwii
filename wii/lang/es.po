@@ -33,6 +33,9 @@ msgstr "Pulsa un botón del mando para el jugador {1}."
 msgid "Y: view  Z: settings  L/R: pages"
 msgstr "Y: vista  Z: ajustes  L/R: páginas"
 
+msgid "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again"
+msgstr "este archivo ya no es un juego de GameCube que RiftWii pueda leer; vuelve a Inicio para listar los juegos de nuevo"
+
 msgid "Layout"
 msgstr "Diseño"
 

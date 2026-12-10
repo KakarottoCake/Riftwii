@@ -26,6 +26,7 @@
 #include <sys/stat.h>
 
 #include "d2xsd.hpp"
+#include "i18n.hpp"
 #include "gclaunch.hpp"
 #include "loadersettings.hpp"
 #include "online.hpp"
@@ -1825,7 +1826,7 @@ bool refresh_cached_gamecube(ImageGame& game, std::string& error) {
              game.path.c_str(), kImageCachePath);
         forget_image(game.path, true);
         write_image_cache();
-        error = "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again";
+        error = tr("this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again");
         return false;
     }
     const bool same = header.id == game.id && header.title == game.title && header.revision == game.revision &&
