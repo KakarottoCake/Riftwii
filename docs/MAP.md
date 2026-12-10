@@ -140,6 +140,7 @@ The build compiles every folder into one, so no two files share a name.
 | `nanduse.cpp` | The NAND (`/dev/fs`) opened and closed for everyone, counted |
 | `loadersettings.cpp` | Settings as the app reads and writes them |
 | `memlimits.cpp` | Keeps the app's heap out of memory a launch overwrites |
+| `iosread.cpp` | NAND file reads that end partway through a 32-byte cache line read that piece through a line of their own, so the bytes just past the buffer aren't lost (libogc drops the whole line before a read) |
 | `restart.cpp` | Starting RiftWii again without the Homebrew Channel (after a game, or the channel) |
 | `stash.cpp` | The start-up stash: crt0's copy to MEM2, and finding the font, translations and GPL in it |
 | `mem1tail.c`, `mem1tail.h`, `mem1tail.ld` | The buffers that need no starting contents (thread stacks, read bounces), placed after `.bss` so that together they span `0x81000000`, where libogc's start-up copies its DSP boot code, then the ones that start zeroed past the line: the launch's controller snapshots and the Bluetooth stack's buffers (`docs/MEMORY.md`, "The 16 MiB line") |
