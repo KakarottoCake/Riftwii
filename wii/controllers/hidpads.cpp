@@ -137,8 +137,10 @@ bool LoadConfig(std::uint32_t id, rthid_mapping& mapping) {
     // any (Nintendont's collection, riftwii/builtinpads.hpp).
     const BuiltinPad* builtin = find_builtin_pad(id);
     if (builtin == nullptr) return false;
+    std::string text;
+    if (!builtin_pad_text(*builtin, text)) return false;
     std::string error;
-    if (!parse_hid_config(builtin->text, mapping, error)) {
+    if (!parse_hid_config(text, mapping, error)) {
         logf("USB controller %04x:%04x: RiftWii's own layout (%s) cannot be used: %s\n", vid, pid, builtin->file,
              error.c_str());
         return false;

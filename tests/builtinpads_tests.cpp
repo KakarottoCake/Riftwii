@@ -23,21 +23,39 @@ unsigned failures = 0;
 // reader's size limit; the table is sorted with no ID twice.
 void test_every_layout_reads() {
     CHECK(riftwii::kBuiltinPadCount > 0);
+    std::uint32_t expected_offset = 0;
     for (std::size_t i = 0; i < riftwii::kBuiltinPadCount; ++i) {
         const riftwii::BuiltinPad& pad = riftwii::kBuiltinPads[i];
+        std::string text;
+        CHECK(riftwii::builtin_pad_text(pad, text));
+        CHECK(text.size() == pad.text_bytes);
+        // Each file starts at its own [section] line, right after the last.
+        CHECK(pad.text_offset == expected_offset);
+        expected_offset += pad.text_bytes;
         rthid_mapping mapping{};
         std::string error;
-        const bool valid = riftwii::parse_hid_config(pad.text, mapping, error);
+        const bool valid = riftwii::parse_hid_config(text, mapping, error);
         if (!valid) std::cerr << pad.file << ": " << error << '\n';
         CHECK(valid);
         CHECK(rthid_valid(&mapping));
         CHECK(((static_cast<std::uint32_t>(mapping.vid) << 16) | mapping.pid) == pad.vid_pid);
-        CHECK(std::strlen(pad.text) <= riftwii::kHidConfigMaxBytes);
+        CHECK(text.size() <= riftwii::kHidConfigMaxBytes);
         CHECK(pad.name != nullptr && pad.name[0] != 0);
         if (i > 0) CHECK(riftwii::kBuiltinPads[i - 1].vid_pid < pad.vid_pid);
         // The Wii U GameCube adapter is RiftWii's own driver's.
         CHECK(pad.vid_pid != 0x057E0337u);
     }
+    // The text ends with the last file, and a layout that points past it
+    // is refused instead of read.
+    CHECK(expected_offset == riftwii::kBuiltinPadTextBytes);
+    riftwii::BuiltinPad past = riftwii::kBuiltinPads[0];
+    past.text_offset = static_cast<std::uint32_t>(riftwii::kBuiltinPadTextBytes);
+    past.text_bytes = 1;
+    std::string text;
+    CHECK(!riftwii::builtin_pad_text(past, text));
+    past.text_offset = 0xFFFFFFF0u;
+    past.text_bytes = 0x20;
+    CHECK(!riftwii::builtin_pad_text(past, text));
 }
 
 // The pads players ask about are there, and an unknown one is not.
@@ -151,7 +169,9 @@ void test_packed_decodes_the_same() {
     for (std::size_t i = 0; i < riftwii::kBuiltinPadCount; ++i) {
         rthid_mapping base{};
         std::string error;
-        if (!riftwii::parse_hid_config(riftwii::kBuiltinPads[i].text, base, error)) continue;
+        std::string text;
+        if (!riftwii::builtin_pad_text(riftwii::kBuiltinPads[i], text)) continue;
+        if (!riftwii::parse_hid_config(text, base, error)) continue;
         for (std::uint16_t lr = 0; lr <= 2; ++lr) {
             rthid_mapping m = base;
             m.digital_lr = lr;

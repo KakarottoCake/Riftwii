@@ -4,6 +4,8 @@
 
 #include <gctypes.h>
 
+#include <string>
+
 // The start-up stash (include/riftwii/stashimage.hpp, docs/MEMORY.md):
 // the menu's translations and the GPL's text, which boot.dol
 // carries as one more section just above .bss, where the heap grows.
@@ -29,6 +31,12 @@ u32 ReservedEnd();
 // An entry ("es.str.zst", "licence.zst"); false when the
 // stash is missing (riftwii.elf started directly has none) or damaged.
 bool Find(const char* name, const u8*& data, u32& size);
+
+// An entry unpacked (the stash's entries are zstd-compressed), up to
+// 1 MiB, asking for its memory first; false when it is missing, damaged
+// or doesn't fit. The text is a fresh copy, so the caller frees it once
+// done with it.
+bool UnpackText(const char* name, std::string& text);
 
 // session.log: what crt0 found and how much MEM2 the copy holds.
 void Log();

@@ -88,7 +88,13 @@ const char* tr(const char* english) {
 }
 
 namespace stash {
-bool Find(const char*, const u8*&, u32&) { return false; }
+// credits.txt as the stash would give it: one paragraph per line. The
+// license is left out, so its fixed download message follows.
+bool UnpackText(const char* name, std::string& text) {
+    if (std::string(name) != "credits.zst") return false;
+    text = "Emulator covers: libretro-thumbnails contributors.\n";
+    return true;
+}
 }  // namespace stash
 
 }  // namespace riftwii::wii
