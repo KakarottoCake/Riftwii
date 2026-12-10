@@ -6128,3 +6128,15 @@ msgstr "Wiiの電源を入れるたびに、PriiloaderがRiftWiiを起動しま�
 
 msgid "Changing Priiloader's settings..."
 msgstr "Priiloaderの設定を変更しています..."
+
+msgid "USB {1} is listed but cannot be read. See session.log; try another USB enclosure."
+msgstr "USB {1}は接続されていますが読み取れません。session.logを確認し、別のUSBケースを試してください。"
+
+msgid "libogc: USB storage request lifetime and interface reference."
+msgstr "libogc：USBストレージのリクエスト管理とインターフェースの参考。"
+
+msgid "USB {1} has no storage connection supported by this Wii. Try another USB enclosure."
+msgstr "USB {1}にはこのWiiで使えるストレージ接続がありません。別のUSBケースを試してください。"
+
+msgid "USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."
+msgstr "USB {1}のセクターサイズには対応していません。ゲームファイルには512バイトのセクターが必要です。"

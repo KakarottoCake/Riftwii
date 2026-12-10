@@ -4,6 +4,7 @@
 #include "memlimits.hpp"
 #include "netsock.hpp"
 #include "sharednandfind.hpp"
+#include "usbscanlimit.hpp"
 
 #include <ogc/lwp.h>
 #include <ogc/mutex.h>
@@ -32,6 +33,8 @@ bool earlier_catalog_was_the_cards = true;
 bool fail_worker = false;
 bool worker_finished = false;
 bool play_during_usb_scan = false;
+int usb_limit_depth = 0;
+std::uint64_t listing_milliseconds = 0;
 int wads_listed = 0;
 int emulators_listed = 0;
 void* (*worker_entry)(void*) = nullptr;
@@ -78,6 +81,14 @@ s32 LWP_JoinThread(lwp_t, void**) {
 
 namespace riftwii::wii {
 
+// Home must leave the request adapter inactive outside mounting. The real
+// adapter's timing and pass-through behavior are tested in usbscanlimit_tests.
+UsbScanLimit::UsbScanLimit(std::uint32_t) : previous_deadline_(0), previous_owner_(0) {
+    ++usb_limit_depth;
+}
+UsbScanLimit::~UsbScanLimit() { --usb_limit_depth; }
+bool UsbScanLimit::expired() const { return listing_milliseconds >= 30000; }
+
 bool NetBackgroundBusy() {
     if (busy_polls_left > 0) {
         --busy_polls_left;
@@ -121,6 +132,12 @@ bool scan_usb_games(UsbCatalog& out, std::string&, bool (*defer_listing)()) {
         PrioritizeDriveScanForPlay();
         EXPECT(defer_listing());
     }
+    // Model ensure_usb's readiness scope ending before listing starts.
+    {
+        UsbScanLimit readiness(10000);
+        EXPECT(usb_limit_depth == 1);
+    }
+    EXPECT(usb_limit_depth == 0);
     out.status = "new USB result";
     return true;
 }
@@ -129,6 +146,7 @@ bool list_nand_channels(std::vector<NandChannel>&, std::string&, bool) { return 
 bool list_emu_channels(const std::string&, std::vector<NandChannel>&, std::string&, bool) { return true; }
 SharedNandLookup look_up_channel_nand() { return {}; }
 PackageCatalog ReadPackageCatalog(PackIndex*, const PackageCatalog* earlier) {
+    EXPECT(usb_limit_depth == 0);
     ++pack_catalogs_read;
     PackageCatalog catalog;
     catalog.ready = true;
@@ -146,11 +164,15 @@ PackageCatalog ReadPackageCatalog(PackIndex*, const PackageCatalog* earlier) {
 }
 void ScanEmulators(EmulatorCatalog&, bool (*stop)()) {
     EXPECT(stop && !stop());
+    EXPECT(usb_limit_depth == 0);
     ++emulators_listed;
 }
 unsigned list_wad_channels(bool usb, std::vector<NandChannel>&, bool (*stop)()) {
     if (usb) {
         EXPECT(stop && !stop());
+        EXPECT(usb_limit_depth == 0);
+        // A legitimate listing can take longer than the removed 30 s cap.
+        listing_milliseconds += 45000;
         ++wads_listed;
     }
     return 0;
@@ -288,5 +310,11 @@ int main() {
     EXPECT(!part.library_deferred);
     EXPECT(wads_listed == 5);
     EXPECT(emulators_listed == 5);
+    EXPECT(listing_milliseconds > 30000);
+    EXPECT(part.ok);
+    EXPECT(part.catalog.status == "new USB result");
+    EXPECT(part.package_catalog.ready);
+    EXPECT(part.package_catalog.files.size() == 2);
+    EXPECT(usb_limit_depth == 0);
     return failures == 0 ? 0 : 1;
 }

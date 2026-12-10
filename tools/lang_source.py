@@ -13064,5 +13064,36 @@ FR.update({
     "Changing Priiloader's settings...": "Modification des réglages de Priiloader...",
 })
 
+T["USB {1} is listed but cannot be read. See session.log; try another USB enclosure."] = (
+    "El USB {1} aparece, pero no se puede leer. Consulta session.log; prueba otra carcasa USB.",
+    "USB {1}は接続されていますが読み取れません。session.logを確認し、別のUSBケースを試してください。",
+    "O USB {1} aparece, mas não pode ser lido. Veja session.log; tente outro gabinete USB.",
+    "USB {1} è presente ma non si può leggere. Vedi session.log; prova un altro contenitore USB.")
+KO["USB {1} is listed but cannot be read. See session.log; try another USB enclosure."] = "USB {1}이(가) 표시되지만 읽을 수 없습니다. session.log를 확인하고 다른 USB 케이스를 사용해 보세요."
+FR["USB {1} is listed but cannot be read. See session.log; try another USB enclosure."] = "Le stockage USB {1} est détecté mais illisible. Consultez session.log ; essayez un autre boîtier USB."
+
+T["libogc: USB storage request lifetime and interface reference."] = (
+    "libogc: referencia de la gestión de solicitudes e interfaces de almacenamiento USB.",
+    "libogc：USBストレージのリクエスト管理とインターフェースの参考。",
+    "libogc: referência da gestão de pedidos e interfaces de armazenamento USB.",
+    "libogc: riferimento per la gestione delle richieste e le interfacce di archiviazione USB.")
+KO["libogc: USB storage request lifetime and interface reference."] = "libogc: USB 저장 장치 요청 관리와 인터페이스 참고 자료."
+FR["libogc: USB storage request lifetime and interface reference."] = "libogc : référence pour la gestion des requêtes et les interfaces de stockage USB."
+
+T["USB {1} has no storage connection supported by this Wii. Try another USB enclosure."] = (
+    "El USB {1} no ofrece una conexión de almacenamiento compatible con esta Wii. Prueba otra carcasa USB.",
+    "USB {1}にはこのWiiで使えるストレージ接続がありません。別のUSBケースを試してください。",
+    "O USB {1} não oferece uma conexão de armazenamento compatível com este Wii. Tente outro gabinete USB.",
+    "USB {1} non offre una connessione di archiviazione supportata da questa Wii. Prova un altro contenitore USB.")
+KO["USB {1} has no storage connection supported by this Wii. Try another USB enclosure."] = "USB {1}에 이 Wii가 지원하는 저장 장치 연결이 없습니다. 다른 USB 케이스를 사용해 보세요."
+FR["USB {1} has no storage connection supported by this Wii. Try another USB enclosure."] = "USB {1} ne propose pas de connexion de stockage compatible avec cette Wii. Essayez un autre boîtier USB."
+T["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = (
+    "El USB {1} usa sectores no compatibles. Los juegos necesitan sectores de 512 bytes.",
+    "USB {1}のセクターサイズには対応していません。ゲームファイルには512バイトのセクターが必要です。",
+    "O USB {1} usa setores não compatíveis. Os jogos precisam de setores de 512 bytes.",
+    "USB {1} usa settori di dimensioni non supportate. I giochi richiedono settori da 512 byte.")
+KO["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = "USB {1}의 섹터 크기는 지원되지 않습니다. 게임 파일에는 512바이트 섹터가 필요합니다."
+FR["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = "USB {1} utilise des tailles de secteur non prises en charge. Les jeux exigent des secteurs de 512 octets."
+
 if __name__ == "__main__":
     main()

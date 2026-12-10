@@ -6128,3 +6128,15 @@ msgstr "Priiloader lancera RiftWii à chaque allumage de la Wii. Pour aller au m
 
 msgid "Changing Priiloader's settings..."
 msgstr "Modification des réglages de Priiloader..."
+
+msgid "USB {1} is listed but cannot be read. See session.log; try another USB enclosure."
+msgstr "Le stockage USB {1} est détecté mais illisible. Consultez session.log ; essayez un autre boîtier USB."
+
+msgid "libogc: USB storage request lifetime and interface reference."
+msgstr "libogc : référence pour la gestion des requêtes et les interfaces de stockage USB."
+
+msgid "USB {1} has no storage connection supported by this Wii. Try another USB enclosure."
+msgstr "USB {1} ne propose pas de connexion de stockage compatible avec cette Wii. Essayez un autre boîtier USB."
+
+msgid "USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."
+msgstr "USB {1} utilise des tailles de secteur non prises en charge. Les jeux exigent des secteurs de 512 octets."

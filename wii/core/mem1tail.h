@@ -93,6 +93,11 @@ extern unsigned char riftwii_usb_disc_bounce[32 * 1024];
  * once the menu has opened the game. */
 extern unsigned char riftwii_di_bounce[32 * 1024];
 extern unsigned char riftwii_d2xsd_bounce[64 * 512];
+/* Launch snapshots, filled from the menu's controller catalog before use.
+ * Keeping them in .bss exceeds the test DOL's fixed ceiling by 4,000 bytes,
+ * even with the USB listing deadlines removed (docs/USB_SCAN.md). */
+extern struct rthid_catalog riftwii_pad_catalog;
+extern struct rthid_catalog riftwii_pad_kept;
 
 #ifdef __cplusplus
 }

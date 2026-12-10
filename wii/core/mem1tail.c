@@ -4,6 +4,7 @@
  * mem1tail.h. Each buffer is in its own input section so that
  * wii/core/mem1tail.ld, not this file's order, decides where it lands. */
 #include "mem1tail.h"
+#include "rthid.h"
 
 /* The scan reads FAT and NTFS volumes, parses pack XMLs (pugixml) and
  * looks for network packs: the menu thread's own depth, so a stack as
@@ -42,3 +43,8 @@ __attribute__((section(".mem1usbdisc"), aligned(32))) unsigned char riftwii_usb_
 __attribute__((section(".mem1di"), aligned(32))) unsigned char riftwii_di_bounce[32 * 1024];
 /* wii/storage/d2xsd.cpp's d2x SD reads (64 sectors), likewise. */
 __attribute__((section(".mem1d2xsd"), aligned(32))) unsigned char riftwii_d2xsd_bounce[64 * 512];
+
+/* padhook.cpp copies the menu's controller catalog and clears the working
+ * snapshot at the start of each launch, before either snapshot is read. */
+__attribute__((section(".mem1pads"), aligned(32))) rthid_catalog riftwii_pad_catalog;
+__attribute__((section(".mem1pads"), aligned(32))) rthid_catalog riftwii_pad_kept;
