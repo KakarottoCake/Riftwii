@@ -108,7 +108,14 @@ bool UnpackText(const char* name, std::string& text, bool* no_memory) {
         return false;
     }
     text.resize(static_cast<std::size_t>(size));
-    if (ZSTD_decompress(&text[0], text.size(), packed, packed_size) != text.size()) {
+    // ZSTD_decompress borrows its own working memory (about 100 KiB) from
+    // the heap, so a shortage can also show up here, as an error code.
+    const std::size_t unpacked = ZSTD_decompress(&text[0], text.size(), packed, packed_size);
+    if (unpacked != text.size()) {
+        if (no_memory != nullptr && ZSTD_isError(unpacked) &&
+            ZSTD_getErrorCode(unpacked) == ZSTD_error_memory_allocation) {
+            *no_memory = true;
+        }
         text.clear();
         return false;
     }
