@@ -47,7 +47,7 @@ headers, generated data and assets with the code that uses them.
 | The entire menu font from `font.ttf` on the card, kept in MEM2 | `tools/make_menu_font.py`, `wii/menu/fullfont.cpp`, `SetMissingGlyphSource` in `vendor-libgui/source/FreeTypeGX.cpp`, `tests/menufont_tests.cpp` |
 | Settings and what they mean | `src/data/settingsfile.cpp`, `wii/core/loadersettings.cpp`, the Settings screen in `wii/menu/rift_menu.cpp` |
 | Parental controls (a PIN that locks or hides games by age rating) | `src/data/parental.cpp` (ages, the PIN's salted hash), `src/data/settingsfile.cpp` (`parental_*` lines), Settings > Games > Parental controls, Home's list and the game page's Start in `wii/menu/rift_menu.cpp`, the PIN pad in `wii/menu/gui_searchkeys.cpp`, `tests/parental_tests.cpp` |
-| Finding games on the SD card and USB drives | `wii/menu/homescan.cpp` (Home's scan thread), `wii/storage/usbcatalog.cpp`, `src/fs/usbgame.cpp`, `src/fs/imagevolume.cpp`, `src/fs/fat32.cpp`, `src/fs/ntfs.cpp`, `src/fs/wbfspart.cpp` |
+| Finding games on the SD card and USB drives | `wii/menu/homescan.cpp` (Home's scan thread), `wii/storage/usbcatalog.cpp`, `src/fs/usbgame.cpp`, `src/fs/imagevolume.cpp`, `src/fs/fat32.cpp`, `src/fs/ntfs.cpp`, `src/fs/wbfspart.cpp`; USB discovery deadlines: `wii/storage/usbscanlimit.cpp`, `src/fs/usbscan.cpp`, [USB_SCAN.md](USB_SCAN.md) |
 | Riivolution packs: reading the XML | `src/patching/patch.cpp` |
 | Riivolution packs: what a launch does with them | `wii/launch/modplan.cpp`, `src/patching/apply.cpp`, `src/patching/expand.cpp`, `src/patching/redirect.cpp`, `src/patching/mempatch.cpp` |
 | Starting a game (IOS, disc, apploader, patches) | `wii/launch/boot.cpp` |
@@ -62,8 +62,9 @@ headers, generated data and assets with the code that uses them.
 | Dragon Quest X on its WFS USB drive ([WFS.md](WFS.md)) | `src/fs/wfs.cpp` (the drive), `src/fs/wfstitle.cpp` (what is installed, the disc's installer partition), `wii/storage/wfsdrive.cpp` (the USB scan's look at the drive), `wii/menu/wfskey.cpp` (the Wii's WFS key), `StartWfsTitle` in `wii/main.cpp` (the start), `tests/wfs_tests.cpp`, `tests/wfstitle_tests.cpp` |
 | RVZ games | `src/fs/rvz.cpp`, `runtime/rtrvz.c`, `runtime/resident/rt_zstd.c`, `runtime/gc/gc_rvz.c` (GameCube games), `docs/RVZ.md` |
 | Plugins (optional code loaded from the card into MEM2 on first use) | `docs/PLUGINS.md`, `include/riftwii/plugin_api.h` (the tables), `wii/core/plugins.cpp` (the loader), `src/data/pluginfile.cpp` (the file's checks), `plugins/`, `Makefile.plugin`, `tools/make_plugin.py`; the in-app update writes them before the DOL (`plan_update_writes` in `src/net/update.cpp`, `wii/online/online.cpp`) |
-| What takes MEM1, and the start-up stash (translations and GPL copied to MEM2 at start) | `docs/MEMORY.md`, `tools/dol_stash.py`, `wii/core/stash.cpp`, `src/data/stashimage.cpp` |
+| What takes MEM1, and the start-up stash (translations, GPL, credits and controller layouts copied to MEM2 at start) | `docs/MEMORY.md`, `tools/dol_stash.py`, `wii/core/stash.cpp`, `src/data/stashimage.cpp` |
 | The GameCube controller adapter | `runtime/rtgcad.c` (the driver), `wii/controllers/gcadapter.cpp` (menu), `runtime/pad/` and `wii/hooks/padhook.cpp` (games) |
+| Player numbers for Wii Remotes (HOME Menu > P1-P4) | `src/data/playerorder.cpp` (the order, `tests/playerorder_tests.cpp`), `wii/controllers/playerassign.cpp` (the Wii's controller list, saved after the menu lets go of Bluetooth, `tests/playerassign_tests.cpp`), `ShowPlayerAssignment` in `wii/menu/rift_menu.cpp`, [PLAYER_ORDER.md](PLAYER_ORDER.md) |
 | Calibrating a GameCube controller | `GcCalibratePage` in `wii/menu/rift_menu.cpp` (Settings > Controllers), `src/data/padcal.cpp` (the file and the stretch, `tests/padcal_tests.cpp`), `wii/controllers/padcalstore.cpp`, `runtime/rtpadcal.h` (applied in games by `runtime/pad/pad_hook.c`, `runtime/rtgcad.c` and `runtime/gc/gc_rt.c`) |
 | USB keyboards, USB mice, pen tablets and the uDraw GameTablet in the menu | `wii/controllers/usbinput.cpp` (into player 1's controls, called from `UpdatePads` in `vendor-libgui/source/input.cpp`), `wii/controllers/usbkeyboard.cpp`, `wii/controllers/pentablet.c` and `tablethid.c` (USB tablets), `wii/controllers/udraw.c`; typing in `wii/menu/gui_searchkeys.cpp` |
 | The way back from a Wii game by a GameCube controller (L, R, Z and Start held; off with Settings > Games > Leaving a game on HOME only) | `runtime/rtleave.c` (when it goes: the hold, the save guard; `tests/padleave_tests.cpp`), `runtime/pad/` (the submit, OSSleepThread and OSSuspendThread hooks; SIProbe, `runtime/rtsiprobe.h`), `find_way_back` and `install_pad_hook` in `wii/hooks/padhook.cpp`, `find_os_return_to_menu` in `src/patching/symsearch.cpp` |
@@ -139,9 +140,11 @@ The build compiles every folder into one, so no two files share a name.
 | `nanduse.cpp` | The NAND (`/dev/fs`) opened and closed for everyone, counted |
 | `loadersettings.cpp` | Settings as the app reads and writes them |
 | `memlimits.cpp` | Keeps the app's heap out of memory a launch overwrites |
+| `iosread.cpp` | NAND file reads that end partway through a 32-byte cache line read that piece through a line of their own, so the bytes just past the buffer aren't lost (libogc drops the whole line before a read) |
 | `restart.cpp` | Starting RiftWii again without the Homebrew Channel (after a game, or the channel) |
-| `stash.cpp` | The start-up stash: crt0's copy to MEM2, and finding the font, translations and GPL in it |
-| `mem1tail.c`, `mem1tail.h` | Home's scan stack (and the music thread's after it), linked after every library so it is what spans `0x81000000`, where libogc's start-up copies its DSP boot code (`docs/MEMORY.md`, "The 16 MiB line") |
+| `stash.cpp` | The start-up stash: crt0's copy to MEM2, and finding and unpacking the translations, GPL, credits and controller layouts in it |
+| `notimezone.c` | An empty time zone setup in place of newlib's, which parsed a `TZ` variable no Wii sets (about 29 KiB of MEM1) |
+| `mem1tail.c`, `mem1tail.h`, `mem1tail.ld` | The buffers that need no starting contents (thread stacks, read bounces), placed after `.bss` so that together they span `0x81000000`, where libogc's start-up copies its DSP boot code, then the ones that start zeroed past the line: the launch's controller snapshots and the Bluetooth stack's buffers (`docs/MEMORY.md`, "The 16 MiB line") |
 | `startuptrace.cpp` | The start-up note: the step each start reached before its log opened, reported by the next start as "The last start stopped at" (`include/riftwii/startupnote.hpp`, `tests/startupnote_tests.cpp`) |
 | `plugins.cpp` | The plugin loader: the file's checks, the arena at the top of MEM2, relocation, the table RiftWii gives a plugin, refusals, crash ranges, the test switch |
 | `pluginhost.cpp` | The plugin table's network and file entries: downloads into a buffer or streamed to the card with their SHA-256, the network thread's job, removing, renaming and listing |
@@ -173,7 +176,8 @@ The build compiles every folder into one, so no two files share a name.
 | `themesounds.cpp` | Playback-time theme WAV replacements, then the selected Wii Menu sounds |
 | `menusounds.cpp` | RiftWii's own effects, decoded once at startup |
 | `ftnopng.c` | Keeps FreeType from pulling in libpng |
-| `credits.cpp` | Settings > Credits and license |
+| `credits.cpp` | Settings > Credits and license: the credits from the stash, then the GPL |
+| `credits.txt` | The credits' text, one paragraph a line (`{version}` is the version); packed into the start-up stash |
 | `wfskey.cpp` | The Wii's WFS key (`ConsoleWfsKey`, `otpkey.hpp`) for Dragon Quest X's drive, from the dump on the card (`sd:/riftwii/wfskey.bin`, raw or hex; `parse_wfs_key`) |
 | `frontend.cpp` | The menu's state for a game: its packs, code builds and saved choices; Start's checks |
 | `packcatalog.cpp` | The pack text and code mod list shared by Home's scan and each game's page |
@@ -256,6 +260,7 @@ The build compiles every folder into one, so no two files share a name.
 | `usbprobe.cpp` | Check each cIOS: the adapter's USB checks across IOS 58 and installed d2x slots, and the saved results |
 | `wpadqueue.cpp` | Wii Remote command queues in MEM2, avoiding libogc's small kernel heap |
 | `hidpads.cpp` | USB controllers for games: their `controller.ini` layouts (the card's, or `src/data/builtinpads.cpp`), the devices plugged in, wired Xbox 360 pads |
+| `builtinpadstash.cpp` | The built-in layouts' text, unpacked from the start-up stash when one is needed |
 | `startupinput.cpp` | B held at start-up (skip the last game's countdown) remembered while start-up work keeps the menu halted |
 
 ### `wii/storage/`: SD cards and USB drives: game images, raw access, d2x devices, saves
@@ -277,6 +282,7 @@ The build compiles every folder into one, so no two files share a name.
 | `wadinstall.cpp` | Settings > Games > Manage emulated NAND > Install WAD files: `.wad` files from `sd:/wad` into the emulated NAND the channels are listed from |
 | `disccopy.cpp`, `disccopy.hpp` | Settings > Copy a game disc: the Wii disc in the drive to a split `.wbfs` file in `wbfs/` on a FAT32 USB drive or the SD card, every partition kept; restarts the menu under d2x first when needed |
 | `nandchannels.cpp` | WiiWare and Virtual Console games on the Wii and in an emulated NAND on the card: listing them, their banners, the files a start needs |
+| `poweronboot.cpp`, `poweronboot.hpp` | Settings > Help > Start at power-on: the RiftWii channel's forwarder written as Priiloader's installed file and Priiloader set to start it, with Priiloader's own file and choice kept in `sd:/riftwii/priiloader/` and put back when turned off |
 | `movedchannels.cpp` | Channels the Wii Menu moved to the SD card (`sd:/private/wii/title/<code>/content.bin`): their contents read and decrypted with this Wii's key (or a BootMii `keys.bin`'s), copied to the title's NAND folder for the game and removed at the next start |
 | `wfsdrive.cpp`, `wfsdrive.hpp` | Dragon Quest X's WFS drive as the USB scan finds it: opened with the Wii's WFS key, what is installed on it kept for Home and the start |
 | `externalcard.cpp` | GameCube memory card images listed from a folder for import, and the path of a game's card from another source (`ListImportCards`, `ExternalCardPath`) |
@@ -463,10 +469,12 @@ reader helpers stay beside their source.
 | `channelupdate` | Deciding whether the installed RiftWii channel needs an update and tracking installer attempts |
 | `d2xversion` | Reading a cIOS's d2x identity, accepted versions and update reminders |
 | `nandcheck`, `nandlist` | The saved NAND-permission repair note and bounded NAND folder listings |
+| `priiloaderboot` | Priiloader's files for Start at power-on: the autoboot byte of `loader.ini`, the installed file's `main.nfo`, and finding the forwarder in the RiftWii Channel Installer (`tests/priiloaderboot_tests.cpp`) |
 | `offlinegames`, `offlinegames.inc` | GameTDB-derived game IDs with no online play |
 | `sha1`, `sha256` | Hashes used for game data, plugins and downloads |
 | `stashimage` | Validating/finding entries in the build's start-up stash |
 | `hidconfig`, `builtinpads` | Nintendont's `controller.ini` format, read strictly; the layouts RiftWii knows without a file (`builtinpads_data.cpp`) |
+| `timetext` | `format_time`, the six-field date formatter used instead of `strftime` |
 | `gamepage` | A game page's own name, hiding, and the files Manage game > Delete may remove |
 | `homebrewmatch` | A homebrew app's GameTDB entry found by its name, for its cover |
 | `modcover` | A mod's own GameTDB cover, found by its name, strictly (one match or none) |
@@ -563,10 +571,12 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `rtreloc.py` | Relocations for the RVZ runtime blob |
 | `make_plugin.py` | Plugin files: built from the two links (header, image, relocations, SHA-256), checked against the DOL's build stamp, varied for refusal tests |
 | `dol_stash.py` | Adds the start-up stash (translations, GPL) to `riftwii.dol` above its BSS, at the heap's start past the buffers `wii/core/mem1tail.ld` pins (`docs/MEMORY.md`) |
-| `check_mem1_line.py` | Fails the Wii build unless `0x81000000` is well inside Home's scan stack (`wii/core/mem1tail.h`) |
+| `split_po.py` | Splits `wii/lang/*.po` for the start-up stash: the English lines once (`msgids.zst`), each language's translations alone (`<lang>.str.zst`); checks every file lists the same entries. `wii/core/i18n.cpp` pairs them up again |
+| `check_mem1_line.py` | Fails the Wii build unless `0x81000000` is well inside the buffers that need no starting contents (`wii/core/mem1tail.h`); prints how much the DOL can still grow before the buffers after it reach their ceiling, and fails under 2 KiB |
+| `check_pads_arena.py` | Fails the plugins' build when the pads plugin and the dictionary its launch unpacks take more of the plugin arena than their budget |
 | `pack_dol.py` | Packs `riftwii.dol` last: each section a Zstandard frame behind the `runtime/dolpack` stub, every frame checked before it is written (`PACK=0` skips it) |
 | `make_release_zip.py`, `make_update_pack.py`, `release_notes.py` | A release: the zip, the in-app update's pack, the notes and the Discord message (run by `.github/workflows/release.yml`) |
-| `size_report.py` | CI's size table: the DOL's sections, its program end and the stash's end, the runtime blobs, the plugins' share of their arena |
+| `size_report.py` | CI's size table: the DOL's sections, its program end and the stash's end, the room the DOL has left to grow, the runtime blobs, the plugins' share of their arena |
 | `menusound_list.cpp` | Lists a NAND content copy's U8 files and BRSAR names/types, optionally validates a named sound in memory; never extracts audio |
 | `ipcscan.cpp`, `rvzstub.cpp` | Host tools: the IPC search on a game's DOL; an RVZ's stub disc for Dolphin |
 | `theme_kit.cpp`, `make_theme_kit.py` | The theme kit zip: template pictures, a starter theme.ini, the guide |
@@ -609,7 +619,7 @@ code comments cite.
 | `vendor-libgui/` | libwiigui (menu widgets, video, input), with RiftWii's changes; `wiidrc.*` is the Wii U GamePad |
 | `vendor-pugixml/` | XML parsing |
 | `vendor-bearssl/` | TLS |
-| `vendor-nintendont-controllers/` | Nintendont's controller.ini files (used with its developers' permission, NOTICE.md); `tools/make_builtin_pads.py` turns them into `src/data/builtinpads_data.cpp`, the USB controller layouts RiftWii knows without a file on the SD card |
+| `vendor-nintendont-controllers/` | Nintendont's controller.ini files (used with its developers' permission, NOTICE.md); `tools/make_builtin_pads.py` turns them into `src/data/builtinpads_data.cpp` and `builtinpads_text.cpp`, the USB controller layouts RiftWii knows without a file on the SD card |
 | `vendor-kenney/input-prompts/` | Kenney's controller and button pictures (CC0); `tools/make_input_icons.py` turns them into `src/art/inputicons_data.cpp` |
 | `vendor-lucide/` | Lucide's `shopping-bag` icon (ISC; from Feather, MIT) and its license: the Rift Store's button on Home's bar, drawn by `src/art/skinpaint.cpp` |
 | `vendor-zstd/` | The Zstandard decoder (RVZ) |

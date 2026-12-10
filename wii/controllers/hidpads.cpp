@@ -27,8 +27,9 @@ std::atomic<unsigned> g_published_count{0};
 // A controller file's bounded text buffer: never on the GUI thread's 24 KiB
 // stack, and not in .bss either (the test build's .bss reached the pinned
 // buffers at 0x80FFC000 with the pad code's MEM2 move on top of main). It
-// is taken from the heap the first time a file is read and kept, as the
-// .bss buffer was, so a later read can't fail for want of memory. Scans
+// is taken from the heap at the first USB controller scan (the start-up
+// preload, or the first file read) and kept, as the .bss buffer was, so a
+// controller plugged in later never needs new memory to be read. Scans
 // run serially on the menu/loader side, one file at a time.
 constexpr std::size_t kTextBytes = kHidConfigMaxBytes + 1;
 
@@ -38,8 +39,8 @@ char* TextBuffer() {
     return text;
 }
 // Set by LoadConfig when a file was there but there was no memory for the
-// buffer (only possible before its first read succeeded): that attempt
-// isn't remembered, so the next scan tries again.
+// buffer (only possible if the first scan found no 8 KiB to spare): that
+// attempt isn't remembered, so the next scan tries again.
 bool g_text_short = false;
 // One attempt per plugged-in device, including missing/bad configurations.
 rthid_device g_checked[RTHID_DEVICE_MAX]{};
@@ -136,8 +137,18 @@ bool LoadConfig(std::uint32_t id, rthid_mapping& mapping) {
     // any (Nintendont's collection, riftwii/builtinpads.hpp).
     const BuiltinPad* builtin = find_builtin_pad(id);
     if (builtin == nullptr) return false;
+    std::string text;
+    bool no_memory = false;
+    if (!builtin_pad_text(*builtin, text, &no_memory)) {
+        // No room now is tried again at the next scan, as a file the text
+        // buffer had no room for is; a stash that can't be unpacked is not.
+        if (no_memory) g_text_short = true;
+        logf("USB controller %04x:%04x: RiftWii's own layout (%s) could not be read%s.\n", vid, pid,
+             builtin->file, no_memory ? " for want of memory; it is tried again at the next scan" : "");
+        return false;
+    }
     std::string error;
-    if (!parse_hid_config(builtin->text, mapping, error)) {
+    if (!parse_hid_config(text, mapping, error)) {
         logf("USB controller %04x:%04x: RiftWii's own layout (%s) cannot be used: %s\n", vid, pid, builtin->file,
              error.c_str());
         return false;
@@ -335,6 +346,15 @@ void HidPadsCopyCatalog(rthid_catalog& out) {
 
 void HidPadsPreload(bool refresh_devices) {
     if ((g_preloaded && !refresh_devices) || Settings().usb_input == "off") return;
+    // Take the file buffer now, while the menu starts up with memory to
+    // spare, so a controller connected later can't miss its file for want
+    // of 8 KiB (the adapter's own scan has no later event to retry on).
+    // Its own scope: this early try is optional, so failing it must not
+    // count as the running launch's memory error.
+    {
+        OutOfMemoryScope optional_try;
+        TextBuffer();
+    }
     // A headless launch may reach here before any menu or adapter scan.
     // Use the unfiltered list so the keyboard/tablet filter cannot hide pads.
     static usb_device_entry list[RTHID_DEVICE_MAX] __attribute__((aligned(32)));

@@ -15,7 +15,7 @@
 <table>
   <tr>
     <td width="50%"><img src="docs/images/home.png" alt="Home"><br><p align="center">Your games, with covers from GameTDB</p></td>
-    <td width="50%"><img src="docs/images/covers3d.png" alt="3D covers view"><br><p align="center">Or as 3D cases, round a ring</p></td>
+    <td width="50%"><img src="docs/images/covers3d.png" alt="3D covers view"><br><p align="center">Or as 3D cases on a turning wheel</p></td>
   </tr>
   <tr>
     <td><img src="docs/images/carousel.png" alt="Carousel view"><br><p align="center">Fanned out on a carousel</p></td>
@@ -53,7 +53,7 @@
 - **Saves kept apart.** Modded saves can live on the SD card, away from your Wii saves, or in the same emulated NAND as USB Loader GX's.
 - **Per game settings.** Play time, cheats (downloaded for you), picture width, deflicker, borders, video mode (480p, PAL 60), game language and cIOS.
 - **Online play.** Wiimmfi, WiiLink WFC, AltWFC, RiftWii's own server or your own server.
-- **Feels like a Wii.** Covers, names and game details from GameTDB, several ways to show your games (covers, names, 3D cases on a ring, a carousel, a shelf of boxes, or channels with each game's animated icon and banner), your own order (move games around as on the Wii Menu), themes (more to download from inside RiftWii), optional sounds and music read from your own Wii Menu into memory, favourites, recently played, search, letter jumps (hold B, or L on a GameCube controller, and press Left or Right), genres from GameTDB (hold B or L and press Up or Down), a HOME Menu and seven languages (English, Spanish, Japanese, Portuguese, Italian, French and Korean).
+- **Feels like a Wii.** Covers, names and game details from GameTDB, several ways to show your games (covers, names, 3D cases on a turning wheel, a carousel, a shelf of boxes, or channels with each game's animated icon and banner), your own order (move games around as on the Wii Menu), themes (more to download from inside RiftWii), optional sounds and music read from your own Wii Menu into memory, favourites, recently played, search, letter jumps (hold B, or L on a GameCube controller, and press Left or Right), genres from GameTDB (hold B or L and press Up or Down), a HOME Menu and seven languages (English, Spanish, Japanese, Portuguese, Italian, French and Korean).
 - **Any controller.** Wii Remote, Classic Controller, GameCube controller, the GameCube adapter for Wii U, the Wii U Pro Controller (in games, as a Classic Controller), the Wii U GamePad (in the menu, when RiftWii runs as a Wii VC inject), and USB DS3/DS4 pads through fakemote; in the menu, a USB keyboard, mouse or pen tablet, and the uDraw GameTablet.
 - **A Wii Menu channel**, on a Wii or a Wii U, and **updates** from inside RiftWii, always to the latest release.
 - **The Rift Store.** Homebrew apps and emulators to download and update from Home, without a computer.
@@ -127,11 +127,14 @@ contains theirs names them in its file header, and
   CTGP-R's public signing key are carried as data; no code is copied
   (details in NOTICE.md).
 - **Priiloader** by DacoTaco: how to tell it is installed, from its
-  installer (read only; no code copied).
+  installer, and the layout of its settings and installed-file files, for
+  Start at power-on (read only; no code copied).
 - **Mario Party 4 community decompilation**: documentation of GameCube font
   encoding behavior (read only; no code copied).
 - **OGWS community decompilation**: documentation of Wii sequence envelopes,
-  volume controls and pan, checked against the Wii Menu in Dolphin.
+  volume controls and pan, checked against the Wii Menu in Dolphin, and of
+  how a reconnecting Wii Remote gets its player number, with libogc and
+  Dolphin (`docs/PLAYER_ORDER.md`; read only, no code copied).
 - **libwiigui** by Tantric, **FreeTypeGX** by Armin Tamzarian,
   **oggplayer** and **libasnd** by Hermes: the menu's toolkit, text and music
     player, and the streaming mixer API reference.
@@ -162,7 +165,7 @@ contains theirs names them in its file header, and
   Martin, Sven Peter and others): the toolchain and the Wii library;
   libogc also documents the physical GameCube card read protocol, SRAM behavior
   and MEM1-only EXI DMA, SD card initialization when IOS cannot do it,
-  and network cleanup before a launch.
+  network cleanup before a launch, and USB storage request lifetime and interfaces.
 - **Dolphin**, **wiibrew**, the **Riivolution patch format wiki** and
   **libruntimeiospatch**: how the Wii, IOS and the patch format behave,
   including read-only WAD title-key decryption through IOS

@@ -9,25 +9,14 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 -->
 {{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
 
-**Play Wii games from your PC over the network**
-1. On the PC, share the folder with your Wii games (ISO, WBFS or RVZ). Windows: right-click the folder > Properties > Sharing > Share.
-2. Find the PC's IP address: on Windows, type `ipconfig` in a Command Prompt and use the IPv4 address (like `192.168.1.20`).
-3. In RiftWii: Settings > Drives > Network shares > Add share. Server: that IP. Share and folder: the shared folder's name. User name and password: your Windows login (for a Microsoft account, its email and password, not your PIN).
-4. Press Test connection, then Save. Back on Home, the PC's games show up marked NET. Pick one and Play.
+* **3D covers turn on a big wheel** now: the picked game stands tall at the top, the rest lean down the sides. Small libraries lie in one row.
+* **The disc drive has its own 3D case** in that view.
+* **RiftWii takes less memory and the download is smaller.** That leaves room for new features.
+* **Reading the Wii's own files is fixed on a real Wii** (it could wipe a few bytes of RiftWii's memory; thanks quatric).
+* Also: a USB controller's built-in layout is tried again if memory ran short the first time.
 
-If Test connection can't reach the PC, set the PC's network to Private in Windows settings.
+Please test: start RiftWii on a real Wii or Wii U, from the Homebrew Channel and from the channel, and check the menu comes up (the memory changes were only tried in Dolphin). Then scroll the 3D covers view and try a USB controller that has no file on the SD card.
 
-Windows 11 Pro asks for a security feature RiftWii doesn't have yet. Until it does, run this once in PowerShell as administrator: `Set-SmbServerConfiguration -RequireSecuritySignature $false`. Windows 10 and 11 Home don't need it. A wired Wii (USB LAN adapter) streams best. Mod packs don't work on network games yet.
+Logs (you don't need to take out your SD card): Settings > Help > Send a problem report, then post the QR code's link here.
 
-**Also new**
-* Network games stream much faster.
-* Classic Controllers can play as GameCube controllers or Wii Remotes (game page > Options > Controllers act as), and a GameCube controller playing as a Wii Remote now rumbles (thanks grantendo).
-* Crash logs can be turned off per game (game page > Options > Crash logs), for a game with its own crash screen, like Galaxy 2 with a debug pack.
-* Rock Band DLC folders take a WAD unpacker's files as they are.
-
-Please test: a network game from your PC (a Windows PC especially: so far it's only been tried with a Linux share), a Classic Controller as a GameCube controller, and rumble.
-
-Logs: Settings > Help > Send a problem report, then post the QR code's link here.
-
-![Add a network share](docs/screenshots/2612-425-addshare.png)
-![Crash logs switch](docs/screenshots/2612-425-crashlogs.png)
+![The 3D covers wheel](docs/screenshots/2612-495-wheel.png)

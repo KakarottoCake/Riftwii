@@ -9,7 +9,9 @@
 
 #include "log.hpp"
 #include "memlimits.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/stashimage.hpp"
+#include "zstd.h"
 
 // libogc's linker script: the end of .bss. The heap (__Arena1Lo) starts
 // at it rounded up to 32 bytes, and tools/dol_stash.py puts the stash there.
@@ -88,6 +90,37 @@ bool Find(const char* name, const u8*& data, u32& size) {
     Check();
     if (g_total == 0) return false;
     return riftwii::stash_find(image(), name, data, size);
+}
+
+bool UnpackText(const char* name, std::string& text, bool* no_memory) {
+    text.clear();
+    if (no_memory != nullptr) *no_memory = false;
+    const u8* packed = nullptr;
+    u32 packed_size = 0;
+    if (!Find(name, packed, packed_size)) return false;
+    const unsigned long long size = ZSTD_getFrameContentSize(packed, packed_size);
+    constexpr unsigned long long kMaxBytes = 1u << 20;
+    if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size == 0 || size > kMaxBytes) {
+        return false;
+    }
+    // A std::string holds a terminating zero past its text.
+    if (!riftwii::can_allocate(static_cast<std::size_t>(size) + 1)) {
+        if (no_memory != nullptr) *no_memory = true;
+        return false;
+    }
+    text.resize(static_cast<std::size_t>(size));
+    // ZSTD_decompress borrows its own working memory (about 100 KiB) from
+    // the heap, so a shortage can also show up here, as an error code.
+    const std::size_t unpacked = ZSTD_decompress(&text[0], text.size(), packed, packed_size);
+    if (unpacked != text.size()) {
+        if (no_memory != nullptr && ZSTD_isError(unpacked) &&
+            ZSTD_getErrorCode(unpacked) == ZSTD_error_memory_allocation) {
+            *no_memory = true;
+        }
+        text.clear();
+        return false;
+    }
+    return true;
 }
 
 void Log() {

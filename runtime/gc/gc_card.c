@@ -23,9 +23,14 @@ typedef void (*gc_exi_callback_fn)(int32_t chan, uint32_t os_context);
 
 static struct gc_card* card_of(struct gc_rt_context* ctx) { return (struct gc_card*)(uintptr_t)ctx->card; }
 
+/* Every change to the image goes through here, so this is also where the
+ * card's activity is counted: the write-back and the way back wait for it
+ * to stop changing, and a write to the SD card that a change overlapped
+ * keeps its sectors dirty. */
 static void card_dirty(struct gc_card* card, uint32_t address, uint32_t length) {
     uint32_t s = address / 512u;
     const uint32_t end = (address + length + 511u) / 512u;
+    card->activity++;
     for (; s < end && s < card->bytes / 512u; ++s) {
         uint8_t* bit = &card->dirty[s >> 3];
         const uint8_t mask = (uint8_t)(1u << (s & 7u));
@@ -204,6 +209,7 @@ static void real_deselect(struct gc_rt_context* ctx, struct gc_card* card) {
     card->selected = 0;
     if (cmd == GC_CARD_PROGRAM) card->programs++;
     if (cmd == GC_CARD_ERASE_SECTOR || cmd == GC_CARD_ERASE_ALL) card->erases++;
+    if (cmd == GC_CARD_PROGRAM || cmd == GC_CARD_ERASE_SECTOR || cmd == GC_CARD_ERASE_ALL) card->activity++;
     /* The card raises its interrupt when the program or erase is done. Its
      * channel's interrupt stays masked (the game's SDK never set up slot
      * B), so the bit is polled from the alarm instead. */
@@ -285,7 +291,6 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
         if (!card->locked) return 0;
     }
     *pass = 0;
-    if (fn != GC_EXI_PROBE && fn != GC_EXI_PROBE_EX) card->activity++;
     if (fn == GC_EXI_SELECT) {
         if (card->selected) return 0;
         real_select(card, a2);
@@ -338,10 +343,15 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
         if (!card->locked) return 0;
     }
     *pass = 0;
-    /* What keeps the card from being written back. A probe is not: the
-     * 2001 SDK's card library probes about 30 times a second while the
-     * game runs, and the card file was then never written until HOME. */
-    if (fn != GC_EXI_PROBE && fn != GC_EXI_PROBE_EX) card->activity++;
+    /* card->activity counts changes only (card_dirty: programmed bytes and
+     * erases), not accesses. Games poll their card all the time: the 2001
+     * SDK probes about 30 times a second, and Mario Kart: Double Dash!!
+     * (2003) makes about 30 other card calls a second while racing, without
+     * reading or writing a byte of save. Counted, those kept the
+     * card from ever looking quiet: its file was never written back during
+     * play, and HOME or L, R, Z and Start never left the game (a tester's
+     * Wii U, 2612-457; Dolphin trace: activity +15 a heartbeat, 0 reads or
+     * writes, no leave in 9,900 pad reads with the combo held). */
     if (fn == GC_EXI_SELECT) {
         if (card->selected) return 0;
         card->selected = 1;
@@ -433,7 +443,8 @@ static const struct gc_card_run* card_find_run(const struct gc_card* card, uint3
 }
 
 /* The dirty sectors, a run of them per write, once the card has had a
- * heartbeat without traffic (a save is many programs in a row). */
+ * heartbeat without a write or erase (a save is many programs in a row;
+ * the game's polls of the card don't count). */
 GC_EMUTEST_ENTRY void gc_card_flush(struct gc_rt_context* ctx, struct gc_card* card, int force) {
     uint32_t start = card->dirty_start;
     const uint32_t sectors = card->bytes / 512u;

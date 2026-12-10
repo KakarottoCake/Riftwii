@@ -241,7 +241,7 @@ jobs:
           # The container's default shell is plain sh: no arrays, no pipefail.
           baseline=""
           if [ -s baseline.json ]; then baseline="--baseline baseline.json"; fi
-          python3 tools/size_report.py --dol build_wii/riftwii-unpacked.dol \
+          python3 tools/size_report.py --dol build_wii/riftwii-unpacked.dol --elf riftwii.elf \
             --blob build-runtime/riftwii_rt.bin \
             --blob build-runtime/riftwii_rt_rvz.bin \
             --blob build-runtime/riftwii_rt_rvz.rel \
@@ -338,6 +338,12 @@ jobs:
             echo "::error::wii/lang/*.po differ from tools/lang_source.py. Run python3 tools/lang_source.py and commit the result."
             exit 1
           }
+      # The stash keeps the English lines once and each language's
+      # translations alone (tools/split_po.py), paired up line by line.
+      - name: Translations split for the start-up stash
+        run: |
+          python3 tools/split_po.py test
+          python3 tools/split_po.py ids wii/lang/*.po > /dev/null
 
   generated-tables:
     name: Generated tables
@@ -354,7 +360,7 @@ jobs:
         run: |
           python3 tools/make_sjis_table.py src/fs/sjis_table.inc
           python3 tools/make_builtin_pads.py
-          git diff --exit-code -- src/fs/sjis_table.inc src/data/builtinpads_data.cpp || {
+          git diff --exit-code -- src/fs/sjis_table.inc src/data/builtinpads_data.cpp src/data/builtinpads_text.cpp || {
             echo "::error::A generated table differs from its script. Run the script named at the top of the file and commit the result."
             exit 1
           }

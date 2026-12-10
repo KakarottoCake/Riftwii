@@ -27,9 +27,12 @@ struct GcFontRead {
 // which is clear on Western Wiis. Trace a nearby constant VI address and
 // require the loaded register to be reduced to that bit before any other
 // use, followed by a conditional test. Cache and TV-format layouts may vary.
-// Only Japanese IDs receive patches. Uncertain reads stay unchanged and
-// can be collected for the boot log; no instruction crosses a section edge.
-std::vector<GcFontPatch> find_gc_font_patches(const std::vector<CodeRange>& text, const std::string& game_id,
+// Use the outer disc's ID: a localized bonus disc may keep a Japanese ID
+// in its packed TGC. The card library uses this font choice as its card
+// encoding too. Only Japanese disc IDs receive patches. Uncertain reads
+// stay unchanged and can be collected for the boot log; no instruction
+// crosses a section edge.
+std::vector<GcFontPatch> find_gc_font_patches(const std::vector<CodeRange>& text, const std::string& disc_id,
                                            std::vector<GcFontRead>* unclassified = nullptr);
 
 }  // namespace riftwii

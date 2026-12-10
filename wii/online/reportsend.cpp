@@ -41,6 +41,7 @@
 #include "riftwii/profiles.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/wpadlog.hpp"
+#include "riftwii/timetext.hpp"
 #include "rtwlog.h"
 #include "wiidrc.h"
 #include "wpadhook.hpp"
@@ -211,7 +212,7 @@ std::string describe_ios() {
 std::string describe_system(const std::string& reason) {
     char when[64] = "unknown time";
     const std::time_t now = std::time(nullptr);
-    if (const std::tm* t = std::localtime(&now)) std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", t);
+    if (const std::tm* t = std::localtime(&now)) format_time(when, sizeof(when), "%Y-%m-%d %H:%M:%S", *t);
     unsigned menu_version = 0, menu_contents = 0;
     const bool menu = title_version(0x100000002ull, menu_version, menu_contents);
     std::string s = "RiftWii problem report\n";

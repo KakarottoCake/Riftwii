@@ -39,11 +39,13 @@
 #include "channelidentity.hpp"
 #include "di.hpp"
 #include "ios_reload.hpp"
+#include "playerassign.hpp"
 #include "menuios.hpp"
 #include "menumusic.hpp"
 #include "log.hpp"
 #include "disclight.hpp"
 #include "memlimits.hpp"
+#include "mem1tail.h"
 #include "nandchannels.hpp"
 #include "stash.hpp"
 #include "playtimemark.hpp"
@@ -2389,12 +2391,13 @@ private:
         settle();
     }
 
-    // One launch at a time, so one copy (6 KB, in the loader's own memory).
-    static std::uint8_t g_saved[kBytes];
+    // One launch at a time, so one copy (6 KB, in the loader's own memory:
+    // the pinned buffers past .bss, wii/core/mem1tail.h).
+    static_assert(RIFTWII_STARTER_ROOM_BYTES == kBytes, "mem1tail.h sizes the low-memory copy");
+    static constexpr std::uint8_t* g_saved = riftwii_starter_room;
     static bool g_pending;
 };
 
-std::uint8_t StarterLeftovers::g_saved[StarterLeftovers::kBytes];
 bool StarterLeftovers::g_pending = false;
 
 // `known_os_restart`: OSRestart as found before the runtime hooked it (0:
@@ -5156,6 +5159,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     // while IPC is still alive), the log, DI and the SD card. With the
     // running IOS kept, the card and the log stay (release_card_and_log).
     release_wii_remotes();
+    SavePlayerOrderAfterShutdown();
     std::string ignored;
     di::close_partition(ignored);
     di::close();
@@ -5303,6 +5307,7 @@ bool boot_channel(ChannelBootFiles files, std::string& error) {
     // each reload kills their handles; the card comes back after it, for
     // the log, until the jump.
     release_wii_remotes();
+    SavePlayerOrderAfterShutdown();
     ProgressStage("Starting the game's IOS", 62);
     bool card = true;
     bool identified = false;

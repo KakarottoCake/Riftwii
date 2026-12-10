@@ -7,7 +7,7 @@ that changed against a baseline from the base branch.
     python3 tools/size_report.py --dol riftwii.dol \\
         --blob build-runtime/riftwii_rt.bin ... \\
         --plugin build-plugins/selftest.rwp ... \\
-        [--baseline base.json] [--json-out size-report.json]
+        [--elf riftwii.elf] [--baseline base.json] [--json-out size-report.json]
 
 Prints a Markdown table on stdout (CI appends it to the job summary) and
 writes the sizes as JSON, which a later run reads back with --baseline.
@@ -15,6 +15,11 @@ writes the sizes as JSON, which a later run reads back with --baseline.
 The runtime blobs are copied into the running game, and the DOL's highest
 address (BSS included) decides how much memory is left below the game's
 own area, so a layout problem shows here before it shows on a Wii.
+With --elf (the DOL's own ELF), it also gives the room the DOL's sections
+have left to grow before the buffers wii/core/mem1tail.ld puts after
+them reach their ceiling under the 16 MiB line (tools/check_mem1_line.py):
+when that runs out the link fails. CI gives it the release build's ELF;
+the test build has less room, and its own build log prints it.
 
 The baseline file comes from another run's artifact and is untrusted: it
 is parsed strictly and anything unexpected is ignored, never trusted.
@@ -25,6 +30,8 @@ import json
 import os
 import struct
 import sys
+
+from check_mem1_line import BLANK_START, all_symbols, mark, read_elf, room
 
 TEXT_SECTIONS = 7
 DATA_SECTIONS = 11
@@ -70,6 +77,18 @@ def read_dol_layout(path):
     }
 
 
+def read_room(elf_path):
+    """How far the DOL's sections can still grow before the buffers
+    wii/core/mem1tail.ld puts after them reach their ceiling
+    (tools/check_mem1_line.py), or None when the ELF has no blank
+    buffers' mark."""
+    data, sections = read_elf(elf_path)
+    start = mark(all_symbols(data, sections), BLANK_START)
+    if start is None:
+        return None
+    return room(sections, start)[0]
+
+
 def valid_size(value):
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < MAX_SIZE
 
@@ -95,7 +114,7 @@ def load_baseline(path):
     dol = {}
     raw_dol = raw.get("dol")
     if isinstance(raw_dol, dict):
-        for key in ("text", "data", "bss", "end", "program_end"):
+        for key in ("text", "data", "bss", "end", "program_end", "room_below_pinned"):
             if valid_size(raw_dol.get(key)):
                 dol[key] = raw_dol[key]
     if not files:
@@ -131,12 +150,16 @@ def read_plugin(path):
     return name, {"image": image, "bss": bss, "relocations": relocs, "state": state, "memory": memory}
 
 
-def build_report(dol_path, blob_paths, plugin_paths=()):
+def build_report(dol_path, blob_paths, plugin_paths=(), elf_path=None):
     files = {}
     for path in [dol_path] + blob_paths + list(plugin_paths):
         files[os.path.basename(path)] = os.path.getsize(path)
     plugins = dict(read_plugin(path) for path in plugin_paths)
-    return {"version": JSON_VERSION, "files": files, "dol": read_dol_layout(dol_path), "plugins": plugins}
+    layout = read_dol_layout(dol_path)
+    room = read_room(elf_path) if elf_path else None
+    if room is not None:
+        layout["room_below_pinned"] = room
+    return {"version": JSON_VERSION, "files": files, "dol": layout, "plugins": plugins}
 
 
 def markdown(report, baseline):
@@ -168,6 +191,9 @@ def markdown(report, baseline):
         ("Highest end address (the start-up stash's end)", "end", f"`0x{layout['end']:08X}`"),
         ("Program end (the MEM1 heap starts here)", "program_end", f"`0x{layout['program_end']:08X}`"),
     ]
+    if "room_below_pinned" in layout:
+        parts.append(("Room for the DOL to grow (bytes; the link fails at 0)", "room_below_pinned",
+                      f"{layout['room_below_pinned']:,}"))
     for label, key, shown in parts:
         row = f"| {label} | {shown} |"
         if baseline is not None:
@@ -191,18 +217,19 @@ def main():
     parser.add_argument("--dol", required=True)
     parser.add_argument("--blob", action="append", default=[])
     parser.add_argument("--plugin", action="append", default=[])
+    parser.add_argument("--elf", help="the DOL's ELF, for the room below the pinned buffers")
     parser.add_argument("--baseline")
     parser.add_argument("--json-out")
     args = parser.parse_args()
 
     # A blob or plugin that did not build is a CI failure, not a missing row.
-    for path in [args.dol] + args.blob + args.plugin:
+    for path in [args.dol] + args.blob + args.plugin + ([args.elf] if args.elf else []):
         if not os.path.isfile(path):
             print(f"size_report: {path} not found", file=sys.stderr)
             return 1
 
     baseline = load_baseline(args.baseline) if args.baseline else None
-    report = build_report(args.dol, args.blob, args.plugin)
+    report = build_report(args.dol, args.blob, args.plugin, args.elf)
     sys.stdout.write(markdown(report, baseline))
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as handle:

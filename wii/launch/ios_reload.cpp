@@ -186,10 +186,15 @@ unsigned ms_since_ios_reload() {
 
 const std::string& last_reload_detail() { return g_reload_detail; }
 
-bool wii_remotes_released() { return g_wii_remotes_released; }
+bool wii_remotes_released() {
+    // A launch question or a menu IOS reload can initialize WPAD again.
+    // Its old shutdown flag alone must not let a live saver overwrite a
+    // chosen player order or leave Bluetooth running across the next IOS.
+    return g_wii_remotes_released && WPAD_GetStatus() == WPAD_STATE_DISABLED;
+}
 
 void release_wii_remotes() {
-    if (g_wii_remotes_released) return;
+    if (wii_remotes_released()) return;
     WPAD_Shutdown();
     g_wii_remotes_released = true;
 }
@@ -276,6 +281,19 @@ ReloadResult reload_ios(int version, std::string& error, bool force) {
         return ReloadResult::NotInstalled;
     }
     // A zeroed view is enough for Dolphin's HLE, which ignores it.
+
+    // libogc's own USB handles (its /dev/usb/ven and /dev/usb/hid) go now,
+    // while the IOS that gave them out still answers. libogc keeps their
+    // numbers across the reload, and its next USB_Deinitialize (a launch
+    // handing the GameCube adapter to the game: take_adapter_handle)
+    // closed whatever the new IOS had given those numbers to by then. A
+    // network game's own connection went that way: Mario Kart Wii from a
+    // share, adapter on, timed out on its first read and stopped at "An
+    // error has occurred" in Dolphin. Not earlier than here: the v5
+    // Shutdown it sends leaves a Wii U's IOS refusing new USB handles
+    // (padhook.cpp), so a reload refused above (no such IOS, no ticket)
+    // must leave the menu's USB as it was.
+    USB_Deinitialize();
 
     // Every MEM2 line the data cache holds changed goes to memory first. A
     // changed line the cache writes back on its own inside the window

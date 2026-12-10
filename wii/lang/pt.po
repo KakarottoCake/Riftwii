@@ -3,6 +3,33 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Player numbers"
+msgstr "Números dos jogadores"
+
+msgid "Player {1}"
+msgstr "Jogador {1}"
+
+msgid "Assign"
+msgstr "Atribuir"
+
+msgid "Wii Remote + Classic Controller"
+msgstr "Wii Remote + Controle Clássico"
+
+msgid "Player numbers need registered controllers. Pair them with SYNC first."
+msgstr "Os números dos jogadores precisam de controles registrados. Sincronize-os com SYNC primeiro."
+
+msgid "Choose Assign, then press a controller button."
+msgstr "Escolha Atribuir e aperte um botão do controle."
+
+msgid "Wii games use these numbers. The menu keeps its current numbers."
+msgstr "Os jogos de Wii usam estes números. O menu mantém os números atuais."
+
+msgid "Pair this controller with SYNC first."
+msgstr "Sincronize este controle com SYNC primeiro."
+
+msgid "Press any button on the controller for Player {1}."
+msgstr "Aperte um botão do controle para o jogador {1}."
+
 msgid "Y: view  Z: settings  L/R: pages"
 msgstr "Y: visão  Z: opções  L/R: páginas"
 
@@ -581,6 +608,9 @@ msgstr "Ver"
 
 msgid "Credits and license"
 msgstr "Créditos e licença"
+
+msgid "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license."
+msgstr "Não foi possível descompactar os créditos. O NOTICE.md, no código-fonte e em cada versão, lista cada parte do RiftWii com a sua origem e licença."
 
 msgid "View"
 msgstr "Ver"
@@ -3285,23 +3315,20 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "Set up network shares in Settings"
-msgstr "Configure pastas compartilhadas nas Configurações"
+msgid "3D covers turn on a big wheel"
+msgstr "As capas 3D giram numa grande roda"
 
-msgid "Network games stream much faster"
-msgstr "Jogos pela rede carregam muito mais rápido"
+msgid "The disc drive has a 3D case of its own"
+msgstr "O leitor de discos tem sua própria caixa 3D"
 
-msgid "Classic Controllers can play as GameCube controllers"
-msgstr "O Controle Clássico pode jogar como controle de GameCube"
+msgid "RiftWii uses less memory, and the download is smaller"
+msgstr "O RiftWii usa menos memória e o download é menor"
 
-msgid "GameCube controllers rumble as Wii Remotes"
-msgstr "Controles de GameCube vibram como Wii Remote"
+msgid "Reading the Wii's own files is fixed on a real Wii"
+msgstr "Leitura dos arquivos do próprio Wii corrigida no console"
 
-msgid "Turn crash logs off for one game"
-msgstr "Desligue os registros de travamento de um jogo"
-
-msgid "Rock Band DLC from WAD files"
-msgstr "DLC de Rock Band a partir de arquivos WAD"
+msgid "USB controller layouts load again after low memory"
+msgstr "Perfis de controles USB carregam após pouca memória"
 
 msgid "RVZ note before a game starts"
 msgstr "Aviso de RVZ antes de iniciar um jogo"
@@ -4043,6 +4070,9 @@ msgstr "Registro"
 
 msgid "Press any button to see what RiftWii is doing."
 msgstr "Aperte qualquer botão para ver o que o RiftWii está fazendo."
+
+msgid "Press a button on a GameCube controller to see what RiftWii is doing."
+msgstr "Aperte um botão de um controle de GameCube para ver o que o RiftWii está fazendo."
 
 msgid "Manage game"
 msgstr "Gerenciar jogo"
@@ -5271,8 +5301,8 @@ msgstr "Mostra todos os seus jogos, ou só os de uma unidade ou do próprio Wii.
 msgid "Show the front cover of each game."
 msgstr "Mostra a capa de cada jogo."
 
-msgid "Show 3D game boxes in a circle."
-msgstr "Mostra as caixas 3D dos jogos em círculo."
+msgid "Show 3D game boxes on a turning wheel."
+msgstr "Mostra as caixas 3D dos jogos sobre uma roda que gira."
 
 msgid "Fan out the game boxes."
 msgstr "Espalha as caixas dos jogos em leque."
@@ -6011,3 +6041,108 @@ msgstr "O servidor aceitou o login, mas este usuário não pode ler o compartilh
 
 msgid "The connection could not be set up. See session.log for details."
 msgstr "Não foi possível estabelecer a conexão. Veja os detalhes em session.log."
+
+msgid "Cheat file: {1}"
+msgstr "Arquivo de códigos: {1}"
+
+msgid "Edit code"
+msgstr "Editar código"
+
+msgid "Line {1}"
+msgstr "Linha {1}"
+
+msgid "Choose a line to edit, then Save. Cancel keeps the file as it was."
+msgstr "Escolha uma linha para editar e depois Salvar. Cancelar mantém o arquivo como estava."
+
+msgid "Could not save code. Check that the drive has room and can be written."
+msgstr "Não foi possível salvar o código. Verifique se a unidade tem espaço e permite gravação."
+
+msgid "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it."
+msgstr "O código foi salvo, mas não foi possível ler a unidade USB de novo. Reinicie o RiftWii para usá-la."
+
+msgid "The cheat file changed while you were editing, so the code was not saved. Open Edit code again."
+msgstr "O arquivo de códigos mudou enquanto você editava, então o código não foi salvo. Abra Editar código de novo."
+
+msgid "Saved the code of {1}."
+msgstr "O código de {1} foi salvo."
+
+msgid "Downloaded cheats to {1}. Your chosen file stays selected."
+msgstr "Códigos baixados em {1}. O arquivo escolhido continua selecionado."
+
+msgid "Start at power-on"
+msgstr "Iniciar ao ligar"
+
+msgid "Starts RiftWii when the Wii is turned on."
+msgstr "Inicia o RiftWii quando o Wii é ligado."
+
+msgid "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again."
+msgstr "O RiftWii não consegue ler as configurações deste Priiloader. Atualize o Priiloader e tente de novo."
+
+msgid "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back."
+msgstr "Agora o Priiloader inicia outro programa. Ao ativar isto, uma cópia fica no cartão SD, e ao desativar ele volta."
+
+msgid "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away."
+msgstr "Quando isto está ativado, o Priiloader inicia o RiftWii do cartão SD ou da unidade USB ao ligar o Wii, então as atualizações valem na hora."
+
+msgid "RiftWii couldn't write to the SD card, so nothing was changed."
+msgstr "O RiftWii não conseguiu gravar no cartão SD, então nada foi mudado."
+
+msgid "RiftWii couldn't read Priiloader's files, so nothing was changed."
+msgstr "O RiftWii não conseguiu ler os arquivos do Priiloader, então nada foi mudado."
+
+msgid "On. Priiloader starts RiftWii the next time you turn on the Wii."
+msgstr "Ativado. O Priiloader inicia o RiftWii na próxima vez que você ligar o Wii."
+
+msgid "Off. Priiloader starts what it started before."
+msgstr "Desativado. O Priiloader inicia o mesmo que antes."
+
+msgid "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card."
+msgstr "Isto precisa do instalador do canal do download do RiftWii (apps/riftwii_channel) no cartão SD."
+
+msgid "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again."
+msgstr "O instalador do canal no cartão SD está danificado. Copie de novo apps/riftwii_channel do download do RiftWii."
+
+msgid "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again."
+msgstr "O Priiloader ainda não salvou as configurações. Desligue e ligue o Wii uma vez e tente de novo."
+
+msgid "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again."
+msgstr "O Wii não deixou o RiftWii mudar o Priiloader. Abra o RiftWii pelo Homebrew Channel e tente de novo."
+
+msgid "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed."
+msgstr "Não deu para salvar no cartão SD o programa que o Priiloader inicia agora, então nada foi mudado."
+
+msgid "RiftWii ran out of memory. Restart RiftWii, then try again."
+msgstr "O RiftWii ficou sem memória. Reinicie o RiftWii e tente de novo."
+
+msgid "A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before."
+msgstr "Uma mudança no Priiloader não terminou. Desative isto para voltar ao que o Priiloader iniciava antes."
+
+msgid "RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed."
+msgstr "Não deu para ler do cartão SD a cópia do RiftWii do que o Priiloader iniciava antes, então nada foi mudado."
+
+msgid "Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was."
+msgstr "A mudança no Priiloader não terminou, mas o Wii continua ligando sem problemas. Desative isto para deixar o Priiloader como estava."
+
+msgid "Start RiftWii when the Wii turns on?"
+msgstr "Iniciar o RiftWii quando o Wii ligar?"
+
+msgid "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader."
+msgstr "O Priiloader vai iniciar o RiftWii toda vez que você ligar o Wii. Para ir ao Menu Wii, use o Menu HOME do RiftWii, ou segure RESET ao ligar o Wii para abrir o Priiloader."
+
+msgid "Changing Priiloader's settings..."
+msgstr "Mudando as configurações do Priiloader..."
+
+msgid "USB {1} is listed but cannot be read. See session.log; try another USB enclosure."
+msgstr "O USB {1} aparece, mas não pode ser lido. Veja session.log; tente outro gabinete USB."
+
+msgid "USB scanning is waiting for earlier requests. Try again later, or restart the console."
+msgstr "A busca USB aguarda pedidos anteriores. Tente mais tarde ou reinicie o console."
+
+msgid "libogc: USB storage request lifetime and interface reference."
+msgstr "libogc: referência da gestão de pedidos e interfaces de armazenamento USB."
+
+msgid "USB {1} has no storage connection supported by this Wii. Try another USB enclosure."
+msgstr "O USB {1} não oferece uma conexão de armazenamento compatível com este Wii. Tente outro gabinete USB."
+
+msgid "USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."
+msgstr "O USB {1} usa setores não compatíveis. Os jogos precisam de setores de 512 bytes."

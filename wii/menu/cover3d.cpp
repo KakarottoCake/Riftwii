@@ -33,9 +33,9 @@ namespace {
 
 constexpr const char* kDir = "sd:/riftwii/covers3d";
 constexpr std::time_t kRetryAfter = 7 * 24 * 60 * 60;
-// The view draws 20 at most (wii/menu/gui_shelf.cpp, kRingPlaces) and keeps
-// kRingReach either side of the focus ready (21): room for those and one
-// more, about 2 MB of MEM2, taken slot by slot as the view first needs them.
+// The wheel considers at most eleven pictures (gui_shelf.cpp, kRingReach),
+// culling those outside the screen before loading. Two sets leave room
+// for the preceding frame while scrolling; slots take MEM2 only as needed.
 constexpr int kSlots = 22;
 // GameTDB's 3D covers are some 60 KB; a larger answer is not one.
 constexpr std::size_t kMaxPng = 1u << 20;

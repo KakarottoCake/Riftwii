@@ -201,7 +201,9 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
 #if defined(RT_PAD_FORM_POINTING)
     if (i < RTSHAPE_PORTS) rtshape_pointing_step(sh, i, s, now);
 #elif defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS)
-    const int32_t* axes = s->axes;  /* the C-stick is axes 2 and 3 */
+    /* The pointer's stick: the C-stick (axes 2 and 3), or the control stick
+     * (0 and 1) while the game's HOME Menu runs (rtshape.menu). */
+    const int32_t* aim = s->axes + (sh->menu ? 0 : 2);
     int32_t k;
     uint32_t shaking;
     if (i >= RTSHAPE_PORTS) return;
@@ -231,14 +233,14 @@ void rtshape_step(struct rtshape* sh, uint32_t i, const struct rtsrc_sample* s, 
     shaking = s->buttons & RTSRC_X;
 #endif
     for (k = 0; k < 2; ++k) {
-        /* Up on the C-stick is up on the screen (KPAD's y grows downward). */
-        const int32_t step = (k == 0 ? axes[2] : -axes[3]) * RTSHAPE_POINTER_STEP / RTHOME_AXIS_FULL;
+        /* Up on the stick is up on the screen (KPAD's y grows downward). */
+        const int32_t step = (k == 0 ? aim[0] : -aim[1]) * RTSHAPE_POINTER_STEP / RTHOME_AXIS_FULL;
         int32_t p = sh->pointer[i][k] + step;
         if (p > RTSHAPE_POINTER_EDGE) p = RTSHAPE_POINTER_EDGE;
         if (p < -RTSHAPE_POINTER_EDGE) p = -RTSHAPE_POINTER_EDGE;
         sh->pointer[i][k] = p;
     }
-    if (axes[2] != 0 || axes[3] != 0) {
+    if (aim[0] != 0 || aim[1] != 0) {
         sh->pointer_moved[i] = now | 1u;
     } else if (sh->pointer_moved[i] != 0 && rtshape_elapsed(now, sh->pointer_moved[i]) >= sh->pointer_show) {
         /* Hidden for good until the C-stick moves again: the time base

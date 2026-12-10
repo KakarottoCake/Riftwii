@@ -3,6 +3,33 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Player numbers"
+msgstr "プレイヤー番号"
+
+msgid "Player {1}"
+msgstr "プレイヤー{1}"
+
+msgid "Assign"
+msgstr "割り当て"
+
+msgid "Wii Remote + Classic Controller"
+msgstr "Wiiリモコン + クラシックコントローラー"
+
+msgid "Player numbers need registered controllers. Pair them with SYNC first."
+msgstr "プレイヤー番号には登録済みのコントローラーが必要です。先にSYNCで登録してください。"
+
+msgid "Choose Assign, then press a controller button."
+msgstr "割り当てを選んで、コントローラーのボタンを押してください。"
+
+msgid "Wii games use these numbers. The menu keeps its current numbers."
+msgstr "Wiiのゲームではこの番号を使います。メニューの番号は変わりません。"
+
+msgid "Pair this controller with SYNC first."
+msgstr "先にこのコントローラーをSYNCで登録してください。"
+
+msgid "Press any button on the controller for Player {1}."
+msgstr "プレイヤー{1}にするコントローラーのボタンを押してください。"
+
 msgid "Y: view  Z: settings  L/R: pages"
 msgstr "Y: 表示  Z: 設定  L/R: ページ"
 
@@ -581,6 +608,9 @@ msgstr "表示"
 
 msgid "Credits and license"
 msgstr "クレジットとライセンス"
+
+msgid "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license."
+msgstr "クレジットを展開できませんでした。ソースと各リリースにあるNOTICE.mdに、RiftWiiの各部分の出どころとライセンスが載っています。"
 
 msgid "View"
 msgstr "表示"
@@ -3285,23 +3315,20 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "Set up network shares in Settings"
-msgstr "設定でネットワーク共有を設定できる"
+msgid "3D covers turn on a big wheel"
+msgstr "3Dパッケージが大きなホイールで回る"
 
-msgid "Network games stream much faster"
-msgstr "ネットワークのゲームがずっと速く読み込める"
+msgid "The disc drive has a 3D case of its own"
+msgstr "ディスクドライブに専用の3Dパッケージ"
 
-msgid "Classic Controllers can play as GameCube controllers"
-msgstr "クラシックコントローラをGameCubeコントローラとして使える"
+msgid "RiftWii uses less memory, and the download is smaller"
+msgstr "RiftWiiのメモリ使用量とダウンロードサイズを削減"
 
-msgid "GameCube controllers rumble as Wii Remotes"
-msgstr "Wiiリモコン役のGameCubeコントローラが振動する"
+msgid "Reading the Wii's own files is fixed on a real Wii"
+msgstr "本体のWiiでWii内部のファイル読み込みを修正"
 
-msgid "Turn crash logs off for one game"
-msgstr "ゲームごとにクラッシュログをオフにできる"
-
-msgid "Rock Band DLC from WAD files"
-msgstr "WADファイルからRock BandのDLCを使える"
+msgid "USB controller layouts load again after low memory"
+msgstr "メモリ不足の後もUSBコントローラの設定を再読み込み"
 
 msgid "RVZ note before a game starts"
 msgstr "ゲーム開始前のRVZの注意"
@@ -4043,6 +4070,9 @@ msgstr "ログ"
 
 msgid "Press any button to see what RiftWii is doing."
 msgstr "ボタンを押すとRiftWiiの処理内容を表示します。"
+
+msgid "Press a button on a GameCube controller to see what RiftWii is doing."
+msgstr "ゲームキューブコントローラーのボタンを押すとRiftWiiの処理内容を表示します。"
 
 msgid "Manage game"
 msgstr "ゲームの管理"
@@ -5271,8 +5301,8 @@ msgstr "すべてのゲームか、1つのドライブやWii本体のゲーム�
 msgid "Show the front cover of each game."
 msgstr "ゲームごとにカバーの表を表示します。"
 
-msgid "Show 3D game boxes in a circle."
-msgstr "ゲームの3Dケースを輪に並べます。"
+msgid "Show 3D game boxes on a turning wheel."
+msgstr "ゲームの3Dケースを回る輪の上に並べます。"
 
 msgid "Fan out the game boxes."
 msgstr "ゲームの箱を広げて並べます。"
@@ -6011,3 +6041,108 @@ msgstr "ログインできましたが、このユーザーは共有を読み取
 
 msgid "The connection could not be set up. See session.log for details."
 msgstr "接続できませんでした。詳しくはsession.logを確認してください。"
+
+msgid "Cheat file: {1}"
+msgstr "コードファイル: {1}"
+
+msgid "Edit code"
+msgstr "コードを編集"
+
+msgid "Line {1}"
+msgstr "{1}行目"
+
+msgid "Choose a line to edit, then Save. Cancel keeps the file as it was."
+msgstr "編集する行を選び、保存してください。キャンセルするとファイルは変更されません。"
+
+msgid "Could not save code. Check that the drive has room and can be written."
+msgstr "コードを保存できませんでした。ドライブの空き容量と書き込みを確認してください。"
+
+msgid "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it."
+msgstr "コードは保存されましたが、USBドライブをもう一度読み込めませんでした。使うにはRiftWiiを再起動してください。"
+
+msgid "The cheat file changed while you were editing, so the code was not saved. Open Edit code again."
+msgstr "編集中にコードファイルが変更されたため、コードは保存されませんでした。もう一度「コードを編集」を開いてください。"
+
+msgid "Saved the code of {1}."
+msgstr "{1}のコードを保存しました。"
+
+msgid "Downloaded cheats to {1}. Your chosen file stays selected."
+msgstr "コードを{1}にダウンロードしました。選んだファイルはそのままです。"
+
+msgid "Start at power-on"
+msgstr "電源オンで起動"
+
+msgid "Starts RiftWii when the Wii is turned on."
+msgstr "Wiiの電源を入れるとRiftWiiを起動します。"
+
+msgid "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again."
+msgstr "RiftWiiはこのPriiloaderの設定を読めません。Priiloaderを更新してから、もう一度試してください。"
+
+msgid "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back."
+msgstr "今、Priiloaderは別のプログラムを起動します。オンにするとそのコピーをSDカードに保存し、オフにすると元に戻します。"
+
+msgid "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away."
+msgstr "オンのときは、Wiiの電源を入れるとPriiloaderがSDカードかUSBドライブのRiftWiiを起動するので、更新はすぐに反映されます。"
+
+msgid "RiftWii couldn't write to the SD card, so nothing was changed."
+msgstr "RiftWiiがSDカードに書き込めなかったので、何も変更していません。"
+
+msgid "RiftWii couldn't read Priiloader's files, so nothing was changed."
+msgstr "RiftWiiがPriiloaderのファイルを読めなかったので、何も変更していません。"
+
+msgid "On. Priiloader starts RiftWii the next time you turn on the Wii."
+msgstr "オンにしました。次にWiiの電源を入れると、PriiloaderがRiftWiiを起動します。"
+
+msgid "Off. Priiloader starts what it started before."
+msgstr "オフにしました。Priiloaderは前と同じものを起動します。"
+
+msgid "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card."
+msgstr "これには、RiftWiiのダウンロードに入っているチャンネルインストーラー（apps/riftwii_channel）がSDカードに必要です。"
+
+msgid "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again."
+msgstr "SDカードのチャンネルインストーラーが壊れています。RiftWiiのダウンロードからapps/riftwii_channelをもう一度コピーしてください。"
+
+msgid "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again."
+msgstr "Priiloaderはまだ設定を保存していません。Wiiの電源を一度切って入れ直してから、もう一度試してください。"
+
+msgid "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again."
+msgstr "WiiがRiftWiiにPriiloaderの変更を許可しませんでした。Homebrew ChannelからRiftWiiを起動して、もう一度試してください。"
+
+msgid "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed."
+msgstr "今Priiloaderが起動するプログラムをSDカードに保存できなかったので、何も変更していません。"
+
+msgid "RiftWii ran out of memory. Restart RiftWii, then try again."
+msgstr "RiftWiiのメモリーが足りなくなりました。RiftWiiを再起動してから、もう一度試してください。"
+
+msgid "A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before."
+msgstr "Priiloaderの変更が途中で止まりました。オフにすると、Priiloaderが前に起動していたものに戻します。"
+
+msgid "RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed."
+msgstr "Priiloaderが前に起動していたもののRiftWiiのコピーをSDカードから読めなかったので、何も変更していません。"
+
+msgid "Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was."
+msgstr "Priiloaderの変更が途中で止まりましたが、Wiiは問題なく起動します。オフにするとPriiloaderを元に戻します。"
+
+msgid "Start RiftWii when the Wii turns on?"
+msgstr "Wiiの電源を入れたらRiftWiiを起動しますか？"
+
+msgid "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader."
+msgstr "Wiiの電源を入れるたびに、PriiloaderがRiftWiiを起動します。Wiiメニューに行くには、RiftWiiのHOMEメニューを使うか、電源を入れるときにRESETを押し続けてPriiloaderを開いてください。"
+
+msgid "Changing Priiloader's settings..."
+msgstr "Priiloaderの設定を変更しています..."
+
+msgid "USB {1} is listed but cannot be read. See session.log; try another USB enclosure."
+msgstr "USB {1}は接続されていますが読み取れません。session.logを確認し、別のUSBケースを試してください。"
+
+msgid "USB scanning is waiting for earlier requests. Try again later, or restart the console."
+msgstr "USBの検索は前のリクエストを待っています。後でもう一度試すか、本体を再起動してください。"
+
+msgid "libogc: USB storage request lifetime and interface reference."
+msgstr "libogc：USBストレージのリクエスト管理とインターフェースの参考。"
+
+msgid "USB {1} has no storage connection supported by this Wii. Try another USB enclosure."
+msgstr "USB {1}にはこのWiiで使えるストレージ接続がありません。別のUSBケースを試してください。"
+
+msgid "USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."
+msgstr "USB {1}のセクターサイズには対応していません。ゲームファイルには512バイトのセクターが必要です。"

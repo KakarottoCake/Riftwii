@@ -51,6 +51,7 @@
 #include "guiscript.hpp"
 #include "i18n.hpp"
 #include "ios_reload.hpp"
+#include "playerassign.hpp"
 #include "padhook.hpp"
 #include "loadersettings.hpp"
 #include "d2xsd.hpp"
@@ -141,6 +142,8 @@ void StagingFailed(const std::string& error) {
 // Channel, which RiftWii's loader hands to the system).
 void HandToSystem(u64 title) {
     riftwii::wii::LaunchMusicEnd("the system starts the game");
+    riftwii::wii::release_wii_remotes();
+    riftwii::wii::SavePlayerOrderAfterShutdown();
     riftwii::wii::LogClose();
     fatUnmount("sd:");
     fatUnmount("usb:");
@@ -344,6 +347,59 @@ namespace {
 // stays on the card (ShowLaunchFrame drew it) and the log is held back
 // until a button or a failure asks for it (console.hpp).
 bool g_log_behind_box = false;
+
+// The launch screen of a continuation (see its call in main). The game's
+// name comes from the names list on the card, read for this and let go
+// at once so the launch keeps that memory, and never downloaded here: a
+// download would hold the black screen up to its timeout. The game's ID
+// when the list doesn't have it.
+void ShowContinuationScreen(const std::vector<std::string>& args) {
+    void* xfb = nullptr;
+    int fb_width = 0, fb_height = 0;
+    if (!riftwii::wii::ConsoleFramebuffer(xfb, fb_width, fb_height)) return;
+    // The progress line looks at the GameCube ports for a button that
+    // shows the log (progress.cpp, ShowLogOnButton): nothing started them
+    // on this path, and PAD_ScanPads without PAD_Init jumps to nowhere.
+    // The Wii Remotes are left off: not every launch path lets go of
+    // Bluetooth before handing over (a GameCube one), so the hint names
+    // a GameCube controller, and a failure shows the log anyway.
+    PAD_Init();
+    // Only a GameCube controller in the Wii's own ports can show the log
+    // here (the USB adapter isn't started on this path, and a Wii U has no
+    // ports): without one plugged in, the log shows from the start, as it
+    // did before this screen. The ports answer after SI's first polls.
+    bool gamecube_pad = false;
+    for (int frame = 0; frame < 4 && !gamecube_pad; ++frame) {
+        VIDEO_WaitVSync();
+        gamecube_pad = PAD_ScanPads() != 0;
+    }
+    // The lines logged behind the card are kept, so a button or a failure
+    // can show them (as the menu's launch does). Off the screen already for
+    // the names list's line, which would flash on the black console.
+    riftwii::wii::LogKeepScreen();
+    riftwii::wii::LogEchoToScreen(false);
+    // The screen's words in the player's language (only the menu loads it
+    // otherwise); one the console font can't write shows them in English.
+    riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
+    // And in the player's theme's colours, as the menu's launch screen is.
+    riftwii::wii::skin::LoadThemeColors();
+    std::string id;
+    bool packed_game = false;
+    for (const std::string& arg : args) {
+        if (arg.compare(0, 5, "game=") == 0) id = arg.substr(5);
+        // A bonus disc's menu starting a game packed on it (gc_tgc=):
+        // game= is the disc's own ID, not the game's, so no name is shown.
+        if (arg.compare(0, 7, "gc_tgc=") == 0) packed_game = true;
+    }
+    if (packed_game) id.clear();
+    std::string title = riftwii::wii::GameTitleOnCard(id);
+    if (title.empty()) title = id;
+    riftwii::wii::ProgressLaunchScreen(xfb, fb_width, fb_height, riftwii::wii::tr("Starting"), "Starting", title.c_str(),
+                                       id.c_str(),
+                                       riftwii::wii::tr("Press a button on a GameCube controller to see what RiftWii is doing."),
+                                       "Press a button on a GameCube controller to see what RiftWii is doing.",
+                                       riftwii::wii::Settings().launch_log == "on" || !gamecube_pad);
+}
 
 void EnterConsolePhase(bool music_kept) {
     ShutoffRumble();
@@ -575,9 +631,15 @@ int main() {
         // mirroring every line to it a second time.
         if (sd_mounted && riftwii::wii::Settings().usb_gecko_log == "on") riftwii::wii::GeckoStart();
         riftwii::wii::ConsoleStart(false);
+        // A game carrying on (a GameCube program switch, a Wii game's own
+        // Reset) looks like the launch the player saw start: a launch
+        // screen with the game's name and a progress bar, the log behind
+        // it. Another loader's start keeps its plain log (docs/HEADLESS.md).
+        if (headless_source == riftwii::wii::HeadlessSource::Continuation) ShowContinuationScreen(headless_args);
         riftwii::wii::CrashSetPhase(riftwii::wii::CrashPhase::Console);
         riftwii::wii::RunHeadless(headless_args, headless_source);
         riftwii::wii::logf("Press HOME, Start or RESET to exit.\n");
+        riftwii::wii::ProgressLogShown();
         riftwii::wii::WaitForExit();
         std::exit(0);
     }

@@ -9,6 +9,9 @@ namespace riftwii::wii {
 // Settings > USB Gecko log on, the log's own copy of stdout stays).
 // Safe to call after the libwiigui renderer has been stopped.
 void ConsoleStart(bool video_initialised);
+// The framebuffer ConsoleStart put on screen and its size; false before
+// it ran.
+bool ConsoleFramebuffer(void*& xfb, int& fb_width, int& fb_height);
 
 // Starts the console in a window of the picture already on screen (the
 // menu's launch frame): `xfb` is that YUYV framebuffer, `fb_width` x
@@ -32,6 +35,10 @@ void ConsoleRevealDeferred();
 void ConsoleRevealForCrash();
 // Whether the log is held back behind the box now.
 bool ConsoleDeferred();
+// Called when a deferred log comes out, by either reveal above, so a
+// screen can take away a line that talked about the hidden log. It must
+// not allocate (the crash screen's reveal calls it). nullptr for none.
+void ConsoleOnReveal(void (*on_reveal)());
 
 // Blocks until RESET, or HOME/Start on any pad, then returns. The
 // GameCube adapter's ports count as pads (GcAdapterScreenStart).

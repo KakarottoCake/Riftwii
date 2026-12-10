@@ -146,6 +146,15 @@ line, how long the card took to start and to mount), and
 `build-channel/forwarder.dol` still runs from the Homebrew Channel or
 Dolphin by itself.
 
+The same forwarder is what Settings > Help > Start at power-on gives
+Priiloader as its installed file (`wii/storage/poweronboot.cpp`): RiftWii
+takes it out of the installer's vWii package (part 4,
+`find_channel_forwarder` in `src/data/priiloaderboot.cpp`), which runs on
+a Wii too, and recognises it by its error line about `apps/riftwii/boot.dol`.
+Change that line in `channel/forwarder/main.c` and RiftWii no longer
+recognises an older forwarder that Priiloader holds (turning the setting
+off would leave it there).
+
 After the intro, the forwarder reads the SD card and the USB drive on a
 thread of its own and shows each step under the logo: starting the SD
 card, mounting it, reading `boot.dol`, trying the USB drive, starting

@@ -1829,36 +1829,57 @@ static void apply_picture_and_language(const GcImage& image, Code& code, ReplayH
         vi_hooked = vi_configure != 0 &&
                     replay_hook(vi_configure, h.hook_vi_configure, h.replay_vi_configure, h.continue_vi_configure);
     }
-    // 480p. A game offers it when VIGetDTVStatus says a component cable is
-    // in and OSGetProgressiveMode says the console's 480p setting is on
-    // (or the player holds B at start): both are told yes. A game that has
-    // no 480p is switched to it by VIConfigure (gc_on_vi_configure).
-    // A 2001 SDK game (Luigi's Mansion) asks "Turn on progressive scan?"
-    // when its setting says yes, so its setting answers no instead
-    // (riftwii/gcvideo.hpp, progressive_asks) and VIConfigure makes its
-    // picture 480p without the question.
+    // 480p. A game offers it only when VIGetDTVStatus says a component
+    // cable is in, and many then ask "Display in progressive scan mode?"
+    // at every start when the console's 480p setting (OSGetProgressiveMode)
+    // is on: Paper Mario: The Thousand-Year Door does (#654), as Luigi's
+    // Mansion's 2001 SDK does. So with VIConfigure hooked the game is told
+    // there is no component cable: it never asks, starts in its interlaced
+    // mode, and VIConfigure turns that into 480p (gc_on_vi_configure).
+    // Only without the hook is the game told yes to both, to use its own
+    // 480p, asking its question if it has one.
+    // With 480p off the game is told there is no cable as well, so a Wii
+    // on a component cable doesn't ask about a picture the player turned
+    // off. The cable check keeps the register's other bit (0x2, a Japanese
+    // console's strap) as this console has it.
+    const std::vector<std::uint32_t> dtv = find_dtv_reads(code);
+    const std::uint16_t dtv_no_cable =
+        static_cast<std::uint16_t>(*reinterpret_cast<volatile std::uint16_t*>(0xCC00206E) & 0x2);
     if (pal_480p) {
         logf("GameCube: 480p left off: %s is a PAL game, its picture is not NTSC's 480 lines\n", image.id.c_str());
+    } else if (progressive && vi_hooked) {
+        for (std::uint32_t a : dtv) code.put(a, li(reg_d(code.at(a)), dtv_no_cable));  // no component cable
+        for (std::uint32_t a : sram.progressive) code.put(a, li(reg_d(code.at(a)), 0));  // the 480p setting is off
+        for (std::uint32_t a : sram.progressive_asks) code.put(a, li(reg_d(code.at(a)), 0));
+        ctx->flags |= GC_FLAG_PROGRESSIVE;
+        logf("GameCube: 480p: %u cable check(s) say no component cable and %u 480p setting read(s) say off, so the "
+             "game asks no \"progressive scan?\" question; VIConfigure 0x%08x turns its interlaced modes into 480p\n",
+             static_cast<unsigned>(dtv.size()),
+             static_cast<unsigned>(sram.progressive.size() + sram.progressive_asks.size()), vi_configure);
     } else if (progressive) {
-        const std::vector<std::uint32_t> dtv = find_dtv_reads(code);
         for (std::uint32_t a : dtv) code.put(a, li(reg_d(code.at(a)), 1));  // a component cable is in
         for (std::uint32_t a : sram.progressive) code.put(a, li(reg_d(code.at(a)), 0x80));  // the 480p setting is on
-        const bool skip_question = vi_hooked && !sram.progressive_asks.empty();
-        if (skip_question) {
-            for (std::uint32_t a : sram.progressive_asks) code.put(a, li(reg_d(code.at(a)), 0));  // the setting is off
+        logf("GameCube: 480p: VIConfigure not found or not hooked, so %u cable check(s) and %u 480p setting read(s) "
+             "answer yes for the game's own 480p; it may ask its \"progressive scan?\" question, and a game without "
+             "its own 480p stays interlaced\n",
+             static_cast<unsigned>(dtv.size()), static_cast<unsigned>(sram.progressive.size()));
+    } else if (!dtv.empty() || !sram.progressive.empty() || !sram.progressive_asks.empty()) {
+        // Both answers, so neither a game that checks the cable nor one that
+        // only reads the console's 480p setting turns 480p on. Not the 2001
+        // SDK's flag in a European game: there it is the console's 60 Hz
+        // setting (riftwii/gcvideo.hpp), which stays the console's (the
+        // Game speed block below sets it when 60 Hz is chosen). The cable
+        // check alone keeps such a game from 480p.
+        const bool flag_is_sixty_hz = gc_pal_game(image.id);
+        for (std::uint32_t a : dtv) code.put(a, li(reg_d(code.at(a)), dtv_no_cable));  // no component cable
+        for (std::uint32_t a : sram.progressive) code.put(a, li(reg_d(code.at(a)), 0));  // the 480p setting is off
+        if (!flag_is_sixty_hz) {
+            for (std::uint32_t a : sram.progressive_asks) code.put(a, li(reg_d(code.at(a)), 0));
         }
-        if (vi_hooked) ctx->flags |= GC_FLAG_PROGRESSIVE;
-        logf("GameCube: 480p: %u cable check(s) and %u 480p setting read(s) answer yes; VIConfigure 0x%08x %s\n",
-             static_cast<unsigned>(dtv.size()), static_cast<unsigned>(sram.progressive.size()), vi_configure,
-             vi_hooked ? "turns interlaced modes into 480p" : "not hooked: a game without its own 480p stays interlaced");
-        if (skip_question) {
-            logf("GameCube: 480p: %u read(s) of the 2001 SDK's 480p setting answer no, so the game skips its "
-                 "\"progressive scan?\" question and VIConfigure gives it 480p\n",
-                 static_cast<unsigned>(sram.progressive_asks.size()));
-        } else if (!sram.progressive_asks.empty()) {
-            logf("GameCube: 480p: the 2001 SDK's 480p setting is left as the console has it, since VIConfigure is not "
-                 "hooked; the game may ask its \"progressive scan?\" question\n");
-        }
+        const std::size_t setting_reads = sram.progressive.size() + (flag_is_sixty_hz ? 0 : sram.progressive_asks.size());
+        logf("GameCube: 480p off: %u cable check(s) say no component cable and %u 480p setting read(s) say off, so "
+             "the game stays interlaced and asks no \"progressive scan?\" question\n",
+             static_cast<unsigned>(dtv.size()), static_cast<unsigned>(setting_reads));
     }
     // Game speed: a European game is told its TV takes 60 Hz. Each read of
     // either 60 Hz flag (riftwii/gcvideo.hpp) answers yes, and a game with
@@ -3024,7 +3045,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 ready = false;
             }
             if (blank) {
-                const bool shift_jis = gc_card_shift_jis(game_id);
+                // The card belongs to the outer disc, including its encoding.
+                const bool shift_jis = gc_card_shift_jis(image.id);
                 format_card(card_image, shift_jis);
                 logf("GameCube: a newly formatted memory card, %s (%u KB)\n", path.c_str(), GC_CARD_BYTES / 1024);
                 std::FILE* f = std::fopen(path.c_str(), "wb");
@@ -3749,9 +3771,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // too, is told the strap is set (riftwii/gcfont.hpp). The 480p patch
         // above matches only reads of the low two bits, never this bit test,
         // and once the load is replaced nothing later can match it either.
-        if (game_id.size() > 3 && game_id[3] == 'J') {
+        // Region follows the outer disc, as the card selection does. A
+        // localized disc can reuse a TGC with a Japanese header: D43E01's
+        // Ocarina of Time / Master Quest program says D43J01. Treating it
+        // as Japanese made CARDInit expect Shift-JIS and reject its ANSI
+        // card with -13 (encoding), including when asked to format it.
+        if (image.id.size() > 3 && image.id[3] == 'J') {
             std::vector<GcFontRead> unclassified;
-            const std::vector<GcFontPatch> fonts = find_gc_font_patches(code.ranges(), game_id, &unclassified);
+            const std::vector<GcFontPatch> fonts = find_gc_font_patches(code.ranges(), image.id, &unclassified);
             for (const GcFontPatch& font : fonts) code.put(font.address, font.instruction);
             if (!fonts.empty()) {
                 logf("GameCube: %u font choice(s) (OSGetFontEncode, first at 0x%08x) see a Japanese console, so the "

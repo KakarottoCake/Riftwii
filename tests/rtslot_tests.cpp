@@ -460,7 +460,29 @@ void TestConnectedToldAfterRealCameAndWent() {
     EXPECT_EQ(t.leaves, 0);  // the game's last word is already "gone"
 }
 
+// The ports the game's own PADRead is shown empty (Mario Kart Wii counted
+// one GameCube controller as a Wii Remote + Nunchuk as two players): each
+// one the stand-in plays, not one a real Wii Remote took the slot from,
+// and none with "connected only", where a pack reads the ports itself.
+void TestPadHidden() {
+    rtslot s = fresh();
+    EXPECT_EQ(rtslot_pad_hidden(&s), 0u);
+    plug(s, 0);
+    plug(s, 2);
+    EXPECT_EQ(rtslot_pad_hidden(&s), 0x5u);
+    s.real |= 1u << 0;  // a real Wii Remote 1: port 1's controller is the game's again
+    EXPECT_EQ(rtslot_pad_hidden(&s), 0x4u);
+    s.real |= 1u << 3;  // a real Wii Remote with no GameCube controller behind it
+    EXPECT_EQ(rtslot_pad_hidden(&s), 0x4u);
+    s.inputless = 1;
+    EXPECT_EQ(rtslot_pad_hidden(&s), 0u);
+    s.inputless = 0;
+    unplug(s, 2);
+    EXPECT_EQ(rtslot_pad_hidden(&s), 0u);
+}
+
 int main() {
+    TestPadHidden();
     TestEmptyGapExact();
     TestOwnerOrder();
     TestRealBeatsHome();

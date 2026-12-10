@@ -38,6 +38,13 @@ files RiftWii's runtime writes for them (`restart.txt`, `gc/exec.txt`); a
 `reset=1` or `gc_dol=` in another loader's arguments or `launch.txt` is
 asked like any other start.
 
+Those two (a game's own Reset, a GameCube program switch) also look like
+the launch the player saw start from the menu: a launch screen in the
+theme's colours with the game's name and a progress bar, the log held
+behind it until a button or a failure shows it (Settings > Launch screen
+showing the log shows it from the start). A loader's start keeps the
+console screen.
+
 A loader that mounted the USB drive itself must let go of it before it
 starts RiftWii (unmount it and shut its driver down, as it does the SD
 card). If RiftWii lists no drive after 4 seconds, it reloads the IOS, which

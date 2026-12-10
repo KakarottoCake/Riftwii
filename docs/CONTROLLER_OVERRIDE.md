@@ -17,7 +17,7 @@ Open a game's page, choose **Options**, and find **Controllers act as** under Ot
 - **Pointing Wii Remote**
 - **GameCube controller**: the other way round, each Classic Controller plays as a GameCube controller (see [Classic Controllers as GameCube controllers](#classic-controllers-as-gamecube-controllers)).
 
-With the first four, each GameCube controller plays as that Wii controller: port 1 as Wii Remote 1, port 2 as Wii Remote 2, and so on. A choice you make always wins over what a pack asks for. The setting is kept for each game.
+With the first four, each GameCube controller plays as that Wii controller: port 1 as Wii Remote 1, port 2 as Wii Remote 2, and so on. The game doesn't see it as a GameCube controller as well, so a game that takes both kinds (Mario Kart Wii, Super Smash Bros. Brawl) counts each person once. A choice you make always wins over what a pack asks for. The setting is kept for each game.
 
 Which one to pick: the one the game itself is played with. The back of the box, or the game's **About** tile, lists the controllers it takes. If a game takes a Classic Controller, that's usually the best fit, because nothing has to be faked. One limit: a GameCube controller has no button for the Classic Controller's ZL or −, so for a game that needs either, pick another controller the game takes, or use a pack that gives them a button.
 
@@ -77,11 +77,11 @@ Which one to pick: the one the game itself is played with. The back of the box, 
 | C-stick | Twist it (roll) |
 | R | Shake it |
 
-In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing; a Classic Controller's HOME still opens the game's HOME Menu (below).
+In every choice, holding **L + R + Z + Start** together for two seconds opens the game's HOME Menu on that player's own controller. Where RiftWii can't open the game's HOME Menu (a game without one, or one whose HOME Menu RiftWii doesn't find), the same hold goes back to RiftWii instead, as long as RiftWii found the game's way back; if it didn't, the combo does nothing, and `sd:/riftwii/boot.log` says so. With Settings > **Leaving a game** set to **HOME only**, the combo does nothing; a Classic Controller's HOME still opens the game's HOME Menu (below). While the game's HOME Menu is open, every player's hand in it moves with the control stick (a Classic Controller's left stick), whoever opened it.
 
 The combo opens the HOME Menu without the adapter too, in a Wii game that reads the Wii's own GameCube ports itself (Mario Kart Wii, Super Smash Bros. Brawl), when a GameCube controller is plugged into one of those ports as the game starts. Plugging it in later, after the game has started, doesn't add the combo; a Wii U has no GameCube ports.
 
-A real Wii Remote that's turned on for the same player takes over from the GameCube controller, and the GameCube controller gets the player back when the Wii Remote is turned off.
+A real Wii Remote that's turned on for the same player takes over from the GameCube controller, and the GameCube controller gets the player back when the Wii Remote is turned off. Meanwhile, in a game that takes GameCube controllers too, the GameCube controller plays as one.
 
 ## Classic Controllers as Wii Remotes
 

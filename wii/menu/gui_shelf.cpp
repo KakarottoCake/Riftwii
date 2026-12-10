@@ -15,9 +15,10 @@
 // held direction speeds up, and the pointer with A held drags the shelf
 // and lets it glide.
 //
-// The same input and backdrop serve the ring (DrawRing): GameTDB's 3D
-// cover pictures round a ring seen from a little above, the focused one
-// large in front, with no first or last.
+// The same input and backdrop serve the 3D covers view (DrawRing): large
+// cover pictures along the top of a big wheel, the focused one at its
+// top, the others lower and leaning out with the rim. One row only, with
+// overlapping neighbours and no first or last game.
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
 
@@ -26,6 +27,7 @@
 #include <string>
 
 #include "boxart.hpp"
+#include "mem1tail.h"
 #include "madecover.hpp"
 #include "transition.hpp"
 #include "cover3d.hpp"
@@ -100,22 +102,26 @@ constexpr float kArcDrop = 150.0f;
 // Where the reflection's mirror lies: under the plank's edge, or (the
 // carousel, no plank) right under the boxes.
 float g_mirrorY = kMirrorY;
-// The ring (the 3D covers view): the pictures stand round a ring seen
-// from a little above, close enough to overlap, the focused one large in
-// front and the ring's far side small and high behind. Up to kRingPlaces
-// stand round it (all the games, when there are fewer), the ring's size
-// set so the front ones stand kRingSpacing apart (overlapping), but never
-// narrower than kRingMinRadiusX either side; its far side stands
-// kRingRise higher. kRingReach: the games either side of the focus fetched
-// and kept ready.
-constexpr int kRingPlaces = 20;
-constexpr int kRingReach = kRingPlaces / 2;
-// Leave room for the hover at its highest point inside the top safe edge.
-constexpr float kRingFrontH = 220.0f;
-constexpr float kRingFloor = 266.0f;
-constexpr float kRingSpacing = 124.0f;
-constexpr float kRingMinRadiusX = 200.0f;
-constexpr float kRingRise = 150.0f;
+// The 3D covers view: the pictures stand along the top of a wheel of
+// kRingRadius whose middle is far below the screen, kRingStep (radians)
+// apart, so only the top of it shows. The focused one stands at the top,
+// kRingFrontH tall with its top at kRingTop, lifted kRingLift above where
+// the rim would put it; the others are kRingSide of its height, lower the
+// further out and leaning out by kRingLean of their angle (a little less
+// than the rim, which reads better than full radial cards). About nine
+// pictures span 16:9, seven 4:3; kRingReach also covers the picture
+// entering during a scroll, out to the visible edge of a widescreen menu
+// at 80% Screen size (x 853: a picture 5.5 out starts at x 809, 6 out at
+// 850). Only pictures on screen load.
+constexpr int kRingReach = 6;
+constexpr float kRingRadius = 900.0f;
+constexpr float kRingStep = 0.13f;
+constexpr float kRingLean = 0.6f;
+constexpr float kRingFrontH = 256.0f;
+constexpr float kRingSide = 0.74f;
+constexpr float kRingTop = 50.0f;
+constexpr float kRingLift = 10.0f;
+constexpr float kRingCaptionY = 300.0f;
 constexpr float kRingReflect = 0.22f;  // of a picture's height, mirrored under its foot
 constexpr float kReflectPart = 0.30f;
 constexpr int kReflectAlpha = 54;
@@ -155,6 +161,112 @@ float HomeCornerWeight(float left, float right) {
     const float byLeft = std::clamp((112.0f - wide - left) / 32.0f, 0.0f, 1.0f);
     const float byRight = std::clamp((right - (528.0f + wide)) / 32.0f, 0.0f, 1.0f);
     return std::max(byLeft, byRight);
+}
+
+struct RingPicture {
+    V3 corners[4];
+    float left, top, right, bottom;
+};
+
+void RingBounds(RingPicture& picture) {
+    picture.left = picture.top = 10000.0f;
+    picture.right = picture.bottom = -10000.0f;
+    for (const V3& corner : picture.corners) {
+        float x, y;
+        Project(corner, x, y);
+        picture.left = std::min(picture.left, x);
+        picture.top = std::min(picture.top, y);
+        picture.right = std::max(picture.right, x);
+        picture.bottom = std::max(picture.bottom, y);
+    }
+}
+
+RingPicture MakeRingPicture(float distance, float aspect, float hover = 0.0f, float bob = 0.0f, float size = 1.0f) {
+    const float angle = distance * kRingStep;
+    const float front = std::max(0.0f, 1.0f - std::fabs(distance));
+    const float height = kRingFrontH * size * (kRingSide + (1.0f - kRingSide) * front) * (1.0f + 0.04f * hover);
+    const float halfWidth = height * aspect / 2.0f;
+    const float halfHeight = height / 2.0f;
+    // The picture's middle on the rim: the further round, the lower.
+    const float centreX = 320.0f + kRingRadius * std::sin(angle);
+    const float centreY = kRingTop + kRingFrontH / 2.0f + kRingRadius * (1.0f - std::cos(angle)) -
+                          kRingLift * front - 8.0f * hover - bob;
+    // Leaning out with the rim: a picture right of the focus turns
+    // clockwise (screen y runs down), one left of it the other way.
+    const float lean = angle * kRingLean;
+    const float leanCos = std::cos(lean);
+    const float leanSin = std::sin(lean);
+    RingPicture picture;
+    for (int corner = 0; corner < 4; ++corner) {
+        const float localX = (corner == 0 || corner == 3) ? -halfWidth : halfWidth;
+        const float localY = corner < 2 ? -halfHeight : halfHeight;
+        picture.corners[corner] = {centreX + localX * leanCos - localY * leanSin,
+                                   centreY + localX * leanSin + localY * leanCos, 0.0f};
+    }
+    RingBounds(picture);
+    // Lower the picture enough to clear both corner buttons, even at full
+    // hover. It stands in the screen's plane (z 0), so a screen pixel is
+    // a world unit.
+    const float cornerWeight = HomeCornerWeight(picture.left, picture.right);
+    const float lowering = std::max(0.0f, kHomeCornerTop - picture.top) * cornerWeight;
+    if (lowering > 0.0f) {
+        for (V3& corner : picture.corners) corner.y += lowering;
+        RingBounds(picture);
+    }
+    return picture;
+}
+
+struct RingEntry {
+    int index;
+    float distance;
+};
+
+// A library this big fills the wheel's reach on both sides, so where the
+// last game meets the first is always off the screen and the wheel can
+// go round for ever. A smaller one would show that seam: its games lie in
+// one row instead, and the wheel turns back to the first game.
+bool RingWraps(int count) { return count >= 2 * kRingReach + 1; }
+
+bool InsideQuad(float x, float y, const float (&cornerX)[4], const float (&cornerY)[4]) {
+    for (int corner = 0; corner < 4; ++corner) {
+        const int next = (corner + 1) % 4;
+        const float edgeX = cornerX[next] - cornerX[corner];
+        const float edgeY = cornerY[next] - cornerY[corner];
+        const float cross = edgeX * (y - cornerY[corner]) - edgeY * (x - cornerX[corner]);
+        if (cross < 0.0f) return false;
+    }
+    return true;
+}
+
+// Shared by drawing and fetching: each game once, nearest first, and no
+// pictures beyond the screen. Work stays bounded even for a large library.
+std::vector<RingEntry> RingEntries(int count, float position) {
+    std::vector<RingEntry> entries;
+    if (count <= 0) return entries;
+    entries.reserve(2 * kRingReach + 1);
+    const int base = static_cast<int>(std::floor(position));
+    for (int offset = -kRingReach; offset <= kRingReach; ++offset) {
+        const int index = ((base + offset) % count + count) % count;
+        const float distance = RingWraps(count) ? base + offset - position : index - position;
+        auto found = std::find_if(entries.begin(), entries.end(), [index](const RingEntry& entry) {
+            return entry.index == index;
+        });
+        if (found == entries.end()) entries.push_back({index, distance});
+        else if (std::fabs(distance) < std::fabs(found->distance)) found->distance = distance;
+    }
+    // The whole visible screen, which is wider than the safe area when the
+    // Screen size setting is under 100%.
+    f32 screenX, screenY, screenW, screenH;
+    Menu_VisibleArea(&screenX, &screenY, &screenW, &screenH);
+    entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const RingEntry& entry) {
+        const float aspect = static_cast<float>(riftwii::kCover3dWidth) / riftwii::kCover3dHeight;
+        const RingPicture picture = MakeRingPicture(entry.distance, aspect);
+        return picture.right <= screenX || picture.left >= screenX + screenW;
+    }), entries.end());
+    std::sort(entries.begin(), entries.end(), [](const RingEntry& a, const RingEntry& b) {
+        return std::fabs(a.distance) < std::fabs(b.distance);
+    });
+    return entries;
 }
 
 bool PressedPage(GuiTrigger* t, int delta) {
@@ -244,6 +356,18 @@ void Quad(const V3 (&c)[4], GXColor col, const u8* fade, const u8* tex, int w, i
         if (tex) GX_TexCoord2f32(us[i], vs[i]);
     }
     GX_End();
+}
+
+// A 3D covers picture and its reflection: its foot mirrored down its own
+// leaning sides, fading away from the foot. No texture: plain colour.
+void DrawRingPart(const V3 (&q)[4], GXColor colour, const u8* texture, int width, int height, bool rgba8,
+                  bool opaque) {
+    const V3 mirrored[4] = {q[3], q[2], Add(q[2], Scale(Sub(q[2], q[1]), kRingReflect)),
+                            Add(q[3], Scale(Sub(q[3], q[0]), kRingReflect))};
+    static const u8 kReflectionFade[4] = {70, 70, 0, 0};
+    static const u8 kFull[4] = {255, 255, 255, 255};
+    Quad(mirrored, colour, kReflectionFade, texture, width, height, 0, 1, 1, 1 - kRingReflect, rgba8, false, opaque);
+    Quad(q, colour, kFull, texture, width, height, 0, 1, 0, 1, rgba8, false, opaque);
 }
 
 // The made-up back (Face::madeUpBack) over its paper: a grey band along
@@ -644,7 +768,11 @@ void DrawFocusRim(const Face& face, int alpha) {
 // The backdrop: a blurred copy of the focused game's cover across the
 // screen, far behind the shelf, the last one fading out as the next one
 // fades in.
-alignas(32) u8 g_backPx[2][riftwii::kBackdropBytes];
+// In the pinned buffers past .bss (wii/core/mem1tail.h): a picture is
+// made in it before it is drawn (g_backId names the ones that hold one).
+static_assert(RIFTWII_SHELF_BACKDROP_BYTES == 2 * riftwii::kBackdropBytes, "mem1tail.h sizes the backdrop pictures");
+u8 (&g_backPx)[2][riftwii::kBackdropBytes] =
+    *reinterpret_cast<u8 (*)[2][riftwii::kBackdropBytes]>(riftwii_shelf_backdrop);
 std::string g_backId[2];
 float g_backShown[2] = {0, 0};
 int g_backCur = 0;
@@ -797,14 +925,8 @@ std::vector<int> GuiGameGrid::ShelfWanted() const {
     std::vector<int> out;
     if (!shelf) return out;
     if (ring) {
-        // Round the ring both ways from the focus, each game once.
-        const int n = Count();
-        for (int d = 0; d <= kRingReach && static_cast<int>(out.size()) < n; ++d) {
-            for (const int k : {focus + d, focus - d}) {
-                const int i = ((k % n) + n) % n;
-                if (std::find(out.begin(), out.end(), i) == out.end()) out.push_back(i);
-            }
-        }
+        const float position = ringPlaced ? ringPos : static_cast<float>(focus);
+        for (const RingEntry& entry : RingEntries(Count(), position)) out.push_back(entry.index);
         return out;
     }
     // Every box the shelf draws, not only kReach of them: on a 16:9 menu it
@@ -833,17 +955,28 @@ void GuiGameGrid::ShelfStep(int delta) {
 }
 
 int GuiGameGrid::ShelfHit(int x, int y) const {
-    // The nearest drawn box first: they were stored back to front.
-    for (auto it = spineRects.rbegin(); it != spineRects.rend(); ++it)
-        if (x >= it->x0 && x < it->x1 && y >= it->y0 && y < it->y1) return it->index;
-    // A box pointed at rises (kLift, 8 px on the ring), so a pointer at its
+    // A box pointed at rises (kLift, 8 px in the 3D covers view), so a pointer at its
     // foot was below it the next frame: it fell, was pointed at again and
     // rose, over and over, which shook it (a tester's photo, the ring). The
     // box pointed at keeps the pointer as far below it as it rose.
     constexpr float kRiseSlack = 14.0f;
-    if (shelfHover >= 0)
-        for (const SpineRect& r : spineRects)
-            if (r.index == shelfHover && x >= r.x0 && x < r.x1 && y >= r.y1 && y < r.y1 + kRiseSlack) return r.index;
+    auto keepsHover = [&](const SpineRect& r) {
+        if (r.index != shelfHover) return false;
+        // Turned pictures have sloping feet: retain the hover below that
+        // edge, rather than below the bounds' bottom.
+        if (r.quad) return InsideQuad(x, y - kRiseSlack, r.cornerX, r.cornerY);
+        return x >= r.x0 && x < r.x1 && y >= r.y1 && y < r.y1 + kRiseSlack;
+    };
+    // The nearest drawn box first: they were stored back to front. The
+    // pointed-at box keeps the pointer before any box behind it is tried:
+    // in the 3D covers view a picture that rose uncovered its neighbour
+    // behind, which took the pointer, so the caption and the hover sound
+    // went back and forth (CodeRabbit on #744).
+    for (auto it = spineRects.rbegin(); it != spineRects.rend(); ++it) {
+        if (keepsHover(*it)) return it->index;
+        if (x < it->x0 || x >= it->x1 || y < it->y0 || y >= it->y1) continue;
+        if (!it->quad || InsideQuad(x, y, it->cornerX, it->cornerY)) return it->index;
+    }
     return -1;
 }
 
@@ -1281,14 +1414,17 @@ void GuiGameGrid::DrawRing(int alpha) {
         }
         if (std::fabs(glide) < 0.8f) glide = glideAccum = 0.0f;
     }
-    // The ring turns towards the focus the short way round.
+    // Turn the wheel towards the focus: the short way across the wrap when
+    // it goes round (RingWraps), else straight along the row.
     if (!ringPlaced) {
         ringPos = static_cast<float>(focus);
         ringPlaced = true;
     }
     float ahead = focus - ringPos;
-    while (ahead > n / 2.0f) ahead -= n;
-    while (ahead < -n / 2.0f) ahead += n;
+    if (RingWraps(n)) {
+        while (ahead > n / 2.0f) ahead -= n;
+        while (ahead < -n / 2.0f) ahead += n;
+    }
     ringPos = riftwii::wii::transition::Follow(ringPos, ringPos + ahead, 75.0f, 0.002f);
     while (ringPos >= n) ringPos -= n;
     while (ringPos < 0) ringPos += n;
@@ -1299,105 +1435,77 @@ void GuiGameGrid::DrawRing(int alpha) {
     DrawBackdrop(alpha);
     LoadFlat();
 
-    // Each game once, at its angle round the ring: a whole ring of
-    // kRingPlaces places, or of as many as there are games.
-    const int places = std::min(n, kRingPlaces);
-    const float step = kTau / places;
-    const float radiusX = std::max(kRingMinRadiusX, kRingSpacing / std::sin(std::min(step, 1.2f)));
-    const int base = static_cast<int>(std::floor(ringPos));
-    const float frac = ringPos - base;
-    struct Placed {
-        int index;
-        float angle;
-    };
-    std::vector<Placed> placed;
-    const int behind = places / 2;
-    for (int k = -behind; k <= places - behind; ++k) {
-        const int index = ((base + k) % n + n) % n;
-        const float angle = (k - frac) * step;
-        if (std::fabs(angle) > static_cast<float>(M_PI) + 0.01f) continue;
-        bool seen = false;
-        for (Placed& p : placed) {
-            if (p.index != index) continue;
-            seen = true;
-            if (std::fabs(angle) < std::fabs(p.angle)) p.angle = angle;
-        }
-        if (!seen) placed.push_back({index, angle});
-    }
-    // Back to front.
-    std::sort(placed.begin(), placed.end(), [](const Placed& x, const Placed& y) { return std::cos(x.angle) < std::cos(y.angle); });
-
+    const std::vector<RingEntry> placed = RingEntries(n, ringPos);
     const float settle = std::clamp((shelfStill - 40) / 60.0f, 0.0f, 1.0f);
-    // The card gives one picture a frame: the ones nearest the focus first
-    // (a mod tile's own, then its game's; no cover is asked for here).
-    for (const int i : ShelfWanted())
-        riftwii::wii::TileCover3dTexture(CoverName((*items)[i]), (*items)[i].id, nullptr);
-    spineRects.clear();
-    for (const Placed& p : placed) {
-        const GridItem& item = (*items)[p.index];
-        // 1 in front, 0 at the back: smaller, higher and darker behind.
-        const float near = 0.5f + 0.5f * std::cos(p.angle);
-        // The focused picture at full size; the rest at most 72% of it,
-        // smaller further round, so the ring's far side shows over them.
-        const float others = 0.30f + 0.42f * std::pow(near, 1.6f);
-        const float front = std::max(0.0f, 1.0f - std::fabs(p.angle) / step);
-        const float scale = others + (1.0f - others) * front;
-        const float hover = poses[p.index].hover.Advance(p.index == shelfHover);
-        const float h = kRingFrontH * scale * (1 + 0.04f * hover);
-        const float cx = 320.0f + radiusX * std::sin(p.angle);
-        float foot = kRingFloor - kRingRise * (1.0f - near);
-        // The ring is already tall: four percent leaves the caption clear.
-        foot -= 8.0f * hover;
-        if (p.index == focus) foot -= 3.0f * (0.5f + 0.5f * std::sin(shelfClock * 0.045f)) * settle;
-        const u8 shade = static_cast<u8>(255 * (0.36f + 0.64f * near));
-        const GXColor lit = {shade, shade, shade, static_cast<u8>(alpha)};
-        const u8 glint = static_cast<u8>(70 * near * alpha / 255);
-        const GXColor mirrorTop = {shade, shade, shade, glint}, mirrorEnd = {shade, shade, shade, 0};
-        // The player's own cover (#384) comes before GameTDB's 3D one; a
-        // mod tile's own 3D cover, then its own flat one (#385), before the
-        // game's 3D cover.
-        const u8* flat = riftwii::wii::CoverTexture(CoverName(item));
-        const u8* tex = riftwii::wii::TileCover3dTexture(CoverName(item), item.id, flat);
-        if (!tex && !flat) flat = MadeUpCoverFor(item);
-        const u8* cover = tex ? nullptr : flat;
-        const float ph = tex ? h : h * 0.92f;
-        float w = ph * riftwii::kCoverWidth / riftwii::kCoverHeight;
-        if (tex) w = ph * riftwii::kCover3dWidth / riftwii::kCover3dHeight;
-        else if (!cover && item.badge == "DISC" && skin::discCase.data)
-            w = ph * skin::discCase.w / skin::discCase.h;
-        const float pictureTop = foot - ph;
-        const float cornerWeight = HomeCornerWeight(cx - w / 2, cx + w / 2);
-        const float lowering = std::max(0.0f, kHomeCornerTop - pictureTop);
-        foot += lowering * cornerWeight;
-        if (tex) {
-            skin::DrawRgb5a3Region(tex, riftwii::kCover3dWidth, riftwii::kCover3dHeight, 0, 0, 1, 1, cx - w / 2, foot - ph,
-                                   w, ph, lit, lit);
-            // The reflection: the picture's foot mirrored under it, fading out.
-            skin::DrawRgb5a3Region(tex, riftwii::kCover3dWidth, riftwii::kCover3dHeight, 0, 1, 1, 1 - kRingReflect,
-                                   cx - w / 2, foot, w, ph * kRingReflect, mirrorTop, mirrorEnd);
-        } else if (cover) {
-            // No 3D cover (yet): the flat cover, as tall as a case in one.
-            // Square to its corners, as a case is: the stored cover's
-            // rounded corners are for the covers view's tiles.
-            skin::DrawRgb5a3Region(cover, riftwii::kCoverWidth, riftwii::kCoverHeight, 0, 0, 1, 1, cx - w / 2, foot - ph,
-                                   w, ph, lit, lit, true);
-            skin::DrawRgb5a3Region(cover, riftwii::kCoverWidth, riftwii::kCoverHeight, 0, 1, 1, 1 - kRingReflect,
-                                   cx - w / 2, foot, w, ph * kRingReflect, mirrorTop, mirrorEnd, true);
-        } else if (item.badge == "DISC" && skin::discCase.data) {
-            const float k = ph / skin::discCase.h;
-            skin::Draw(skin::discCase, cx - w / 2, foot - ph, alpha * shade / 255, k);
-        } else {
-            // Nothing to show yet: the game's colour where its case goes.
-            GXColor hue = item.hue;
-            hue.r = static_cast<u8>(hue.r * shade / 255);
-            hue.g = static_cast<u8>(hue.g * shade / 255);
-            hue.b = static_cast<u8>(hue.b * shade / 255);
-            hue.a = static_cast<u8>(alpha);
-            Menu_DrawRectangle(cx - w / 2, foot - ph, w, ph, hue, 1);
-        }
-        // Nearest last, for the pointer (ShelfHit).
-        spineRects.push_back({p.index, cx - w / 2, foot - ph, cx + w / 2, foot});
+    // The card gives one picture a frame, nearest first. Drawing below
+    // only uses these same visible games, so it cannot fetch a hidden row.
+    for (const RingEntry& entry : placed) {
+        const GridItem& item = (*items)[entry.index];
+        riftwii::wii::TileCover3dTexture(CoverName(item), item.id, nullptr);
     }
+    LoadPerspective();
+    spineRects.clear();
+    for (auto it = placed.rbegin(); it != placed.rend(); ++it) {
+        const RingEntry& entry = *it;
+        const GridItem& item = (*items)[entry.index];
+        const float hover = poses[entry.index].hover.Advance(entry.index == shelfHover);
+        const float bob = entry.index == focus
+            ? 3.0f * (0.5f + 0.5f * std::sin(shelfClock * 0.045f)) * settle : 0.0f;
+        const u8 shade = static_cast<u8>(255.0f * (1.0f - 0.035f * std::min(4.0f, std::fabs(entry.distance))));
+        const u8 pictureAlpha = static_cast<u8>(alpha);
+        GXColor colour = {shade, shade, shade, pictureAlpha};
+        // The player's own cover and a mod tile's own art retain their
+        // usual priority. Every fallback uses the same turned plane.
+        const u8* flat = riftwii::wii::CoverTexture(CoverName(item));
+        const u8* texture = riftwii::wii::TileCover3dTexture(CoverName(item), item.id, flat);
+        int width = riftwii::kCover3dWidth;
+        int height = riftwii::kCover3dHeight;
+        bool rgba8 = false;
+        bool opaque = false;
+        // The disc drive's own 3D case (skin::DiscCase3d), the size of a
+        // GameTDB 3D picture. Anything else but a 3D picture is only a
+        // front: as tall as the front of a case in a 3D picture, not as
+        // the whole picture.
+        float size = 1.0f;
+        const skin::Tex& discCase3d = item.badge == "DISC" && !texture ? skin::DiscCase3d() : skin::Tex();
+        if (discCase3d.data) {
+            texture = discCase3d.data;
+            width = discCase3d.w;
+            height = discCase3d.h;
+            rgba8 = true;
+        } else if (!texture) {
+            size = 0.92f;
+            if (!flat) flat = MadeUpCoverFor(item);
+            texture = flat;
+            width = riftwii::kCoverWidth;
+            height = riftwii::kCoverHeight;
+            opaque = true;  // tile art's rounded corners do not cut the case
+            if (!texture && item.badge == "DISC" && skin::discCase.data) {
+                texture = skin::discCase.data;
+                width = skin::discCase.w;
+                height = skin::discCase.h;
+                rgba8 = true;
+                opaque = false;
+            } else if (!texture) {
+                colour.r = static_cast<u8>(item.hue.r * shade / 255);
+                colour.g = static_cast<u8>(item.hue.g * shade / 255);
+                colour.b = static_cast<u8>(item.hue.b * shade / 255);
+            }
+        }
+        const float aspect = static_cast<float>(width) / height;
+        const RingPicture picture = MakeRingPicture(entry.distance, aspect, hover, bob, size);
+        DrawRingPart(picture.corners, colour, texture, width, height, rgba8, opaque);
+        // Keep both bounds and the actual projected outline. Reverse draw
+        // order in ShelfHit gives the overlapping, nearer picture priority.
+        SpineRect hit = {entry.index, picture.left, picture.top, picture.right, picture.bottom};
+        hit.quad = true;
+        for (int corner = 0; corner < 4; ++corner)
+            Project(picture.corners[corner], hit.cornerX[corner], hit.cornerY[corner]);
+        spineRects.push_back(hit);
+    }
+    LoadFlat();
+    caption->SetPosition(0, kRingCaptionY);
+    captionInfo->SetPosition(0, kRingCaptionY + 24);
     DrawShelfCaption(alpha);
 }
 

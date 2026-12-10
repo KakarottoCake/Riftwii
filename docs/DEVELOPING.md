@@ -614,7 +614,7 @@ py -3.13 tools/release_notes.py render --version YYMM-N --dol riftwii.dol --out 
    from with the commit, license), `SPDX-FileCopyrightText` lines (one per
    holder, above the license line) in each file that follows it, and a
    line in the README's Credits and in
-   `wii/menu/credits.cpp`. Binaries built from someone else's source ship
+   `wii/menu/credits.txt`. Binaries built from someone else's source ship
    with that source, as `vendor-gecko/` does.
 
 ### How an update is trusted

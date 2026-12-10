@@ -15,6 +15,7 @@
 #include "riftwii/rvz.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/usbgame.hpp"
+#include "riftwii/usbscan.hpp"
 #include "resident.hpp"
 #include "usbnand.hpp"
 
@@ -124,6 +125,11 @@ bool usb_picked_drive(std::uint32_t& sector_bytes, std::uint64_t& sector0_hash);
 // classify_drive_block0): the menu says so once and leaves the drive alone
 // instead of reporting a broken drive at every start.
 bool usb_only_wiiu_drive();
+// IDs of devices that were listed but could not be read in the last scan.
+// Empty for an absent drive or a successful scan. Read after the scan ends.
+const std::string& usb_unreadable_devices();
+using riftwii::UsbReadFailure;
+UsbReadFailure usb_read_failure();
 std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes);
 // Opens a listed game that is not checked yet: its pieces, disc header and
 // d2x fragment list, filling title, revision and disc number (and the ID
@@ -192,6 +198,12 @@ bool list_usb_folder(const std::string& usb_path, std::vector<VolumeEntry>& out,
 // its pieces, and the bytes an NTFS drive keeps in its file table for a
 // file of a few hundred bytes).
 bool usb_file_writable(const std::string& path);
+// Replace through a temporary file and backup on this exact FAT32
+// partition, then refresh the readers so they see its new allocation.
+// `written` (when given) says whether the new bytes reached the drive, so
+// a false return after them means only the refresh failed.
+bool replace_usb_file(const std::string& path, const void* data, std::size_t size, std::string& error,
+                      bool* written = nullptr);
 // Overwrite existing FAT32 file sectors only; never changes its size or allocation.
 bool write_usb_file_range(const std::string& path, std::uint64_t offset, const std::uint8_t* data,
                           std::size_t length);
@@ -240,6 +252,11 @@ std::string GameDisplayName(const std::string& id, const std::string& internal);
 // without a list. With one, `title` gets the name for `id` (6 characters or
 // a 4-character WiiWare or Virtual Console code), empty when it has none.
 bool GameTitleListed(const std::string& id, std::string& title);
+// `id`'s name from the title list already on the card (the menu's
+// language, else English, else another loader's list), read for this
+// one name and let go: no download and nothing kept, for a start that
+// must not wait on the network. Empty when no list has it.
+std::string GameTitleOnCard(const std::string& id);
 // Reads the title list again (after a language change or a download).
 void ReloadTitles();
 // The title list the last scan read, without reading or downloading it
@@ -267,7 +284,12 @@ bool slot_has_ticket(int slot);
 // or saves there) though the game itself is on the USB drive: GX's rule
 // for the SD card applies as for a game on it (d2x bases 56-60 only; a
 // tester's Retro Rewind on base 38 failed the card's reset at the start).
-std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd = false);
+//
+// `riftwii_adapter`: false when RiftWii's own adapter code stays out of the
+// game (CTGP-R started natively drives the adapter itself), so the adapter
+// does not move a base-58 slot first (#716).
+std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd = false,
+                                  bool riftwii_adapter = true);
 
 // Automatic channel choices, with SD-capable bases first for a copied NAND
 // on SD. The caller adds any explicit player choice before these slots.
@@ -306,7 +328,9 @@ struct CiosCheck {
     std::string name;  // "d2x v11 beta2" when out of date
     std::string why;   // when refused
 };
-CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd = false);
+// `riftwii_adapter` as for image_cios_order, so the check looks at the slot
+// the launch will take.
+CiosCheck image_cios_check(const ImageGame& game, int chosen, bool uses_sd = false, bool riftwii_adapter = true);
 
 // On a Wii U, the d2x slot that reaches the GameCube adapter in any USB
 // port, 0 when none is known: the one on base 58; when no slot's base
