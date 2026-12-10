@@ -13,7 +13,6 @@
 #define RTSIGN_HEADER 64u           /* SMB2's header */
 #define RTSIGN_FLAGS 16u            /* its Flags field */
 #define RTSIGN_SIGNATURE 48u        /* its signature's 16 bytes */
-#define RTSIGN_FLAG_ASYNC 0x00000002u
 #define RTSIGN_FLAG_SIGNED 0x00000008u
 #define RTSIGN_STATUS_PENDING 0x00000103u
 
@@ -22,19 +21,24 @@ static uint32_t rtsign_le32(const uint8_t* p) {
 }
 
 /* The reply's header is all in (`have` bytes in c->head after the
- * marker): a final reply that succeeded starts the CMAC. */
+ * marker): every final reply, whatever its status, must be signed, and
+ * its CMAC starts here (MS-SMB2 3.2.5.1.3). Only an interim
+ * STATUS_PENDING reply is never signed (3.3.4.2) and is let through
+ * unchecked: rtnet skips it when it is one (async), and refuses it with
+ * its status when it isn't, so nothing in it is ever used. An unsigned
+ * error reply is refused as a bad signature, which breaks the connection,
+ * rather than trusted for its status. A signed error reply short enough
+ * to be all in the header (as error replies are) is checked at once,
+ * before rtnet reads its status; a longer one is refused by rtnet for its
+ * status before its last byte, which breaks the connection all the same. */
 static int rtsign_header(struct rtnet_conn* c, uint32_t have) {
     uint8_t* h = c->head + 4;
     uint32_t flags;
-    uint32_t status;
     uint32_t i;
     /* Not an SMB2 header: rtnet refuses it for its format. */
     if (have < RTSIGN_HEADER || h[0] != 0xFE || h[1] != 'S' || h[2] != 'M' || h[3] != 'B') return 0;
+    if (rtsign_le32(h + 8) == RTSIGN_STATUS_PENDING) return 0;
     flags = rtsign_le32(h + RTSIGN_FLAGS);
-    status = rtsign_le32(h + 8);
-    /* An interim reply is never signed (MS-SMB2 3.3.4.2); an error is
-     * refused by rtnet with its status, signed or not. */
-    if (status != 0) return 0;
     if ((flags & RTSIGN_FLAG_SIGNED) == 0) return RTNET_ERR_SIGNATURE;
     for (i = 0; i < 16u; ++i) {
         ((uint8_t*)c->signature)[i] = h[RTSIGN_SIGNATURE + i];

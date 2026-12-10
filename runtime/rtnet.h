@@ -56,6 +56,7 @@ extern "C" {
 #define RTNET_ERR_STATE (-6)  /* called out of order */
 #define RTNET_ERR_TIMEOUT (-7) /* the runtime's READ deadline expired */
 #define RTNET_ERR_SIGNATURE (-8) /* SMB2: a reply's signature is wrong or missing */
+#define RTNET_ERR_SIGN_CODE (-9) /* SMB2: no IBAT maps the signing code in MEM2, so it can't run */
 
 /* The read in progress's phases (rtnet_conn's state). */
 enum {
@@ -119,7 +120,8 @@ struct rtnet_conn {
     uint32_t skip;          /* bytes to throw away before the data */
     uint32_t tail;          /* bytes to throw away after it */
     uint32_t interim;       /* SMB2: the reply is an interim one, and the real one follows */
-    uint32_t status;        /* the server's status when it refused */
+    uint32_t status;        /* the server's status when it refused; after a READ that
+                             * couldn't be signed, RTNET_ERR_SIGN_CODE (rtnet_begin_read) */
     uint32_t eof;           /* NFS: the server said the file ends with this read */
     uint32_t mark_have;     /* bytes of the 4-byte record marker received */
     uint32_t signed_reply;  /* SMB2: this reply's bytes are going into the CMAC */
@@ -133,7 +135,11 @@ struct rtnet_conn {
 /* Builds the READ of `count` bytes (1 to RTNET_MAX_READ) at `offset` into
  * `out` (RTNET_REQUEST_BYTES), ready to send, and makes it the read in
  * progress, the data to land at `target`. The request's length, or 0 when
- * the arguments are out of bounds. */
+ * the arguments are out of bounds, when the signing code can't run, or
+ * (host builds only) when a reply is still coming in. When the signing
+ * code can't run, `status` is left at RTNET_ERR_SIGN_CODE (as a
+ * uint32_t), where a memory dump of the runtime's state finds it; it is 0
+ * once a request is built. */
 uint32_t rtnet_begin_read(struct rtnet_conn* c, uint64_t offset, uint32_t count, uintptr_t target,
                           uint8_t* out);
 

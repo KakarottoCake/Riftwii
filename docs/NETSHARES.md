@@ -169,15 +169,30 @@ The settings file is not added to problem reports.
   only (New Super Mario Bros. Wii stopped at its first read), so before
   each signed READ the runtime gives IBAT4 DBAT4's mapping when IBAT4 is
   off and DBAT4 maps the code, as the older SDKs set it; an IBAT4 already
-  on is left alone. The header goes into the reply's CMAC with its signature field
-  zeroed, then the bytes before the data, the data and the tail, and the
-  signature is checked as the last byte comes in. A wrong signature or
-  an unsigned final reply breaks the game's connection, which the
-  runtime treats as any broken connection. Interim STATUS_PENDING
-  replies are skipped unchecked, as in the menu. A read-ahead is never
+  on is left alone. It then checks that IBAT4 really maps the code (and
+  that HID4's SBE bit, which BATs 4 to 7 need, is set); when not, the
+  READ is not sent and fails as on a broken connection, so the game gets
+  a read error instead of crashing, and the runtime's state keeps the
+  reason (`net.status` = `RTNET_ERR_SIGN_CODE`). The header goes into the
+  reply's CMAC with its signature field zeroed, then the bytes before the
+  data, the data and the tail, and the signature is checked as the last
+  byte comes in. **The data reaches the game's buffer before that
+  check**: it is received straight into place as it arrives, and only the
+  reply's last byte completes the signature. A reply that fails the check
+  fails its READ and breaks the game's connection (every later read fails
+  too), so the game never gets a success for those bytes, but the buffer
+  may hold them. Every final reply must be signed, an error reply
+  included (MS-SMB2 3.2.5.1.3): a signed error is checked like any other
+  reply (an async-header final reply too), and an unsigned one breaks the
+  connection as a bad signature rather than being trusted for its status.
+  Only interim STATUS_PENDING replies are skipped unchecked, as in the
+  menu. A read-ahead is never
   dropped part-way through its reply (it completes, or the connection
-  breaks), and every request, a re-sent one too, is signed afresh, so no
-  byte goes around the CMAC. A server that doesn't require signing gets
+  breaks), a READ is never sent while an earlier reply is still coming in
+  (the read and the read-ahead share the one connection in turn; the host
+  build of `rtnet_begin_read` refuses such a READ, so the tests would
+  catch a change that broke it), and every request, a re-sent one too, is
+  signed afresh, so no byte goes around the CMAC. A server that doesn't require signing gets
   the same READs as before, and the RVZ runtime in MEM1 is 256 bytes
   larger for the two calls and the IBAT4 check.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii

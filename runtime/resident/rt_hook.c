@@ -4178,6 +4178,9 @@ static int rt_rvz_net_fetch(struct rt_context* ctx, struct rt_rvz_state* st, str
     st->net_want = bytes;
     st->net_request_len = rtnet_begin_read(&st->net, offset, bytes,
                                            st->fetch_target + st->fetch_done * RT_SECTOR_BYTES, st->net_request);
+    /* No request: out of bounds, or the signing code can't run (then
+     * net.status is RTNET_ERR_SIGN_CODE, rtnet.h). Either way the game gets
+     * a read error, as for a broken connection. */
     if (st->net_request_len == 0) return rt_rvz_net_broke(st, RTNET_ERR_STATE);
     st->net_sent = 0;
     st->net_start_ticks = rt_rvz_ticks();

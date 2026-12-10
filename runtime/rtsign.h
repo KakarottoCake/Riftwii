@@ -18,9 +18,13 @@ extern "C" {
  * them, and returns 0 or RTNET_ERR_SIGNATURE. A reply's CMAC starts when
  * its header is complete (the signature field zeroed), takes every byte
  * after it, and is checked as its last byte comes in. Interim
- * STATUS_PENDING replies are never signed and stay out of it; a final
- * reply without SMB2_FLAGS_SIGNED is refused; an error reply is left to
- * rtnet, which refuses it with its status (MS-SMB2 3.1.4.1, 3.2.5.1.3).
+ * STATUS_PENDING replies are never signed and stay out of it; any other
+ * reply without SMB2_FLAGS_SIGNED, an error one included, is refused, and
+ * a signed error reply is checked like any other (MS-SMB2 3.1.4.1,
+ * 3.2.5.1.3). The data of a READ reply lands in the game's buffer as it
+ * comes, before its last byte and so before the check: a reply that fails
+ * it fails the READ and breaks the connection, so the game never gets a
+ * success for those bytes.
  *
  * On the Wii this is its own blob (runtime/sign, riftwii_sign.bin), which
  * the loader copies into the runtime's data area in MEM2 beside the CMAC
