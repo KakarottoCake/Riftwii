@@ -567,6 +567,7 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `rtreloc.py` | Relocations for the RVZ runtime blob |
 | `make_plugin.py` | Plugin files: built from the two links (header, image, relocations, SHA-256), checked against the DOL's build stamp, varied for refusal tests |
 | `dol_stash.py` | Adds the start-up stash (translations, GPL) to `riftwii.dol` above its BSS, at the heap's start past the buffers `wii/core/mem1tail.ld` pins (`docs/MEMORY.md`) |
+| `split_po.py` | Splits `wii/lang/*.po` for the start-up stash: the English lines once (`msgids.zst`), each language's translations alone (`<lang>.str.zst`); checks every file lists the same entries. `wii/core/i18n.cpp` pairs them up again |
 | `check_mem1_line.py` | Fails the Wii build unless `0x81000000` is well inside the buffers that need no starting contents (`wii/core/mem1tail.h`); prints how much the DOL can still grow before the buffers after it reach their ceiling, and fails under 2 KiB |
 | `check_pads_arena.py` | Fails the plugins' build when the pads plugin and the dictionary its launch unpacks take more of the plugin arena than their budget |
 | `pack_dol.py` | Packs `riftwii.dol` last: each section a Zstandard frame behind the `runtime/dolpack` stub, every frame checked before it is written (`PACK=0` skips it) |
