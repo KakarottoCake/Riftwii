@@ -34,7 +34,9 @@ const BuiltinPad* find_builtin_pad(std::uint32_t vid_pid);
 // its program (src/data/builtinpads_text.cpp); the Wii build keeps it in
 // the start-up stash instead, so its 17 KiB take no MEM1 below the 16 MiB
 // line, and unpacks it when a controller needs it
-// (wii/controllers/builtinpadstash.cpp). False when it can't be read.
-bool builtin_pad_text(const BuiltinPad& pad, std::string& text);
+// (wii/controllers/builtinpadstash.cpp). False when it can't be read;
+// `no_memory`, when given, says whether that was only for lack of memory,
+// so the caller can try again later.
+bool builtin_pad_text(const BuiltinPad& pad, std::string& text, bool* no_memory = nullptr);
 
 }  // namespace riftwii

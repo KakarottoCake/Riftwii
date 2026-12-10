@@ -90,7 +90,8 @@ const char* tr(const char* english) {
 namespace stash {
 // credits.txt as the stash would give it: one paragraph per line. The
 // license is left out, so its fixed download message follows.
-bool UnpackText(const char* name, std::string& text) {
+bool UnpackText(const char* name, std::string& text, bool* no_memory) {
+    if (no_memory != nullptr) *no_memory = false;
     if (std::string(name) != "credits.zst") return false;
     text = "Emulator covers: libretro-thumbnails contributors.\n";
     return true;

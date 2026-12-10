@@ -9,14 +9,22 @@
 #include "riftwii/builtinpads.hpp"
 
 #include "log.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "stash.hpp"
 
 namespace riftwii {
 
-bool builtin_pad_text(const BuiltinPad& pad, std::string& text) {
+bool builtin_pad_text(const BuiltinPad& pad, std::string& text, bool* no_memory) {
+    if (no_memory != nullptr) *no_memory = false;
     std::string all;
-    if (!wii::stash::UnpackText("builtinpads.zst", all)) {
-        wii::logf("USB controllers: RiftWii's own layouts could not be unpacked from the start-up data\n");
+    bool unpack_no_memory = false;
+    if (!wii::stash::UnpackText("builtinpads.zst", all, &unpack_no_memory)) {
+        if (unpack_no_memory) {
+            if (no_memory != nullptr) *no_memory = true;
+            wii::logf("USB controllers: RiftWii's own layouts were not unpacked: there is not enough memory\n");
+        } else {
+            wii::logf("USB controllers: RiftWii's own layouts could not be unpacked from the start-up data\n");
+        }
         return false;
     }
     // The table and the text come from the same script; a stash from
@@ -27,6 +35,12 @@ bool builtin_pad_text(const BuiltinPad& pad, std::string& text) {
         wii::logf("USB controllers: RiftWii's own layouts in the start-up data are %u bytes, not the %u this "
                   "program expects\n",
                   static_cast<unsigned>(all.size()), static_cast<unsigned>(kBuiltinPadTextBytes));
+        return false;
+    }
+    // The layout's own copy is asked for too, while the whole text is held.
+    if (!riftwii::can_allocate(pad.text_bytes)) {
+        if (no_memory != nullptr) *no_memory = true;
+        wii::logf("USB controllers: RiftWii's own layout was not copied: there is not enough memory\n");
         return false;
     }
     text.assign(all, pad.text_offset, pad.text_bytes);
