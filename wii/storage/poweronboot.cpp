@@ -32,6 +32,10 @@ constexpr const char* kBackupFolder = "sd:/riftwii/priiloader";
 constexpr const char* kBackupProgram = "sd:/riftwii/priiloader/main.bin";
 constexpr const char* kBackupInfo = "sd:/riftwii/priiloader/main.nfo";
 constexpr const char* kBackupChoice = "sd:/riftwii/priiloader/autoboot.txt";
+// A replacement choice is written here whole before it takes autoboot.txt's
+// place, so a failed write never leaves the copy without a choice. Found
+// alone, the swap was cut short between its two steps: it is the choice.
+constexpr const char* kBackupChoiceNew = "sd:/riftwii/priiloader/autoboot.new";
 // Written before RiftWii changes Priiloader's files and removed once the
 // change has gone through. While it is there, a change was cut short: the
 // copy above is still the one from before RiftWii, never what the cut-short
@@ -180,7 +184,8 @@ bool remove_mark() {
 bool read_saved_choice(int& choice) {
     choice = -1;
     Bytes text;
-    const CardRead read = read_card(kBackupChoice, text);
+    CardRead read = read_card(kBackupChoice, text);
+    if (read == CardRead::Missing) read = read_card(kBackupChoiceNew, text);
     if (read == CardRead::Missing) return true;
     if (read == CardRead::Failed || text.size == 0 || text.size > 15) return false;
     // strtol, not sscanf: RiftWii calls no scanf, which costs MEM1
@@ -204,6 +209,7 @@ bool remove_backup() {
     std::remove(kBackupProgram);
     std::remove(kBackupInfo);
     std::remove(kBackupChoice);
+    std::remove(kBackupChoiceNew);
     std::remove(kBackupFolder);
     return true;
 }
@@ -219,6 +225,7 @@ bool save_backup(int choice, const Bytes& program, bool has_program) {
     mkdir("sd:/riftwii", 0777);
     mkdir(kBackupFolder, 0777);
     std::remove(kBackupChoice);
+    std::remove(kBackupChoiceNew);
     if (!has_program) {
         std::remove(kBackupProgram);
         std::remove(kBackupInfo);
@@ -240,13 +247,24 @@ bool save_backup(int choice, const Bytes& program, bool has_program) {
 // Priiloader still holds RiftWii's program but was set to start something
 // else in its own menu: that choice is what Off should go back to, so it
 // replaces the copy's choice. The copy's program (what Priiloader held
-// before RiftWii's) stays: the program there now is RiftWii's own.
+// before RiftWii's) stays: the program there now is RiftWii's own. The old
+// choice stays until the new one is on the card whole (kBackupChoiceNew).
 bool save_backup_choice(int choice) {
     mkdir("sd:/riftwii", 0777);
     mkdir(kBackupFolder, 0777);
     char line[16];
     const int length = std::snprintf(line, sizeof line, "%d\n", choice);
-    return write_card(kBackupChoice, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length));
+    if (!write_card(kBackupChoiceNew, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length))) {
+        std::remove(kBackupChoiceNew);
+        return false;
+    }
+    // libfat won't rename onto an existing file: the old one goes first.
+    // Cut short between the two, read_saved_choice takes the new file.
+    if (card_file_exists(kBackupChoice) && std::remove(kBackupChoice) != 0) {
+        std::remove(kBackupChoiceNew);
+        return false;
+    }
+    return std::rename(kBackupChoiceNew, kBackupChoice) == 0;
 }
 
 PowerOnError nand_error(s32 result) {
