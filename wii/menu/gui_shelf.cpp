@@ -110,8 +110,10 @@ float g_mirrorY = kMirrorY;
 // further out and leaning out by kRingLean of their angle (a little less
 // than the rim, which reads better than full radial cards). About nine
 // pictures span 16:9, seven 4:3; kRingReach also covers the picture
-// entering during a scroll. Only pictures on screen load.
-constexpr int kRingReach = 5;
+// entering during a scroll, out to the visible edge of a widescreen menu
+// at 80% Screen size (x 853: a picture 5.5 out starts at x 809, 6 out at
+// 850). Only pictures on screen load.
+constexpr int kRingReach = 6;
 constexpr float kRingRadius = 900.0f;
 constexpr float kRingStep = 0.13f;
 constexpr float kRingLean = 0.6f;
@@ -252,8 +254,10 @@ std::vector<RingEntry> RingEntries(int count, float position) {
         if (found == entries.end()) entries.push_back({index, distance});
         else if (std::fabs(distance) < std::fabs(found->distance)) found->distance = distance;
     }
-    f32 screenX, screenW;
-    Menu_SafeArea(&screenX, &screenW);
+    // The whole visible screen, which is wider than the safe area when the
+    // Screen size setting is under 100%.
+    f32 screenX, screenY, screenW, screenH;
+    Menu_VisibleArea(&screenX, &screenY, &screenW, &screenH);
     entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const RingEntry& entry) {
         const float aspect = static_cast<float>(riftwii::kCover3dWidth) / riftwii::kCover3dHeight;
         const RingPicture picture = MakeRingPicture(entry.distance, aspect);
@@ -951,27 +955,27 @@ void GuiGameGrid::ShelfStep(int delta) {
 }
 
 int GuiGameGrid::ShelfHit(int x, int y) const {
-    // The nearest drawn box first: they were stored back to front.
-    for (auto it = spineRects.rbegin(); it != spineRects.rend(); ++it) {
-        if (x < it->x0 || x >= it->x1 || y < it->y0 || y >= it->y1) continue;
-        if (!it->quad || InsideQuad(x, y, it->cornerX, it->cornerY)) return it->index;
-    }
     // A box pointed at rises (kLift, 8 px in the 3D covers view), so a pointer at its
     // foot was below it the next frame: it fell, was pointed at again and
     // rose, over and over, which shook it (a tester's photo, the ring). The
     // box pointed at keeps the pointer as far below it as it rose.
     constexpr float kRiseSlack = 14.0f;
-    if (shelfHover >= 0) {
-        for (const SpineRect& r : spineRects) {
-            if (r.index != shelfHover) continue;
-            if (r.quad) {
-                // Turned pictures have sloping feet: retain the hover
-                // below that edge, rather than below the bounds' bottom.
-                if (InsideQuad(x, y - kRiseSlack, r.cornerX, r.cornerY)) return r.index;
-            } else if (x >= r.x0 && x < r.x1 && y >= r.y1 && y < r.y1 + kRiseSlack) {
-                return r.index;
-            }
-        }
+    auto keepsHover = [&](const SpineRect& r) {
+        if (r.index != shelfHover) return false;
+        // Turned pictures have sloping feet: retain the hover below that
+        // edge, rather than below the bounds' bottom.
+        if (r.quad) return InsideQuad(x, y - kRiseSlack, r.cornerX, r.cornerY);
+        return x >= r.x0 && x < r.x1 && y >= r.y1 && y < r.y1 + kRiseSlack;
+    };
+    // The nearest drawn box first: they were stored back to front. The
+    // pointed-at box keeps the pointer before any box behind it is tried:
+    // in the 3D covers view a picture that rose uncovered its neighbour
+    // behind, which took the pointer, so the caption and the hover sound
+    // went back and forth (CodeRabbit on #744).
+    for (auto it = spineRects.rbegin(); it != spineRects.rend(); ++it) {
+        if (keepsHover(*it)) return it->index;
+        if (x < it->x0 || x >= it->x1 || y < it->y0 || y >= it->y1) continue;
+        if (!it->quad || InsideQuad(x, y, it->cornerX, it->cornerY)) return it->index;
     }
     return -1;
 }
