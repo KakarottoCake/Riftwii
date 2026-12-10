@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/http.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/timetext.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -250,7 +251,7 @@ std::string tls_failure_reason(int bearssl_code, std::time_t wii_now) {
         // The date shown is the Wii's clock as set in Wii Settings.
         std::tm clock_time = {};
         std::tm* clock_ok = ::gmtime_r(&wii_now, &clock_time);
-        if (clock_ok != nullptr && std::strftime(date, sizeof(date), "%Y-%m-%d", &clock_time) != 0)
+        if (clock_ok != nullptr && format_time(date, sizeof(date), "%Y-%m-%d", clock_time) != 0)
             return "the certificate is outside its valid dates; the Wii's clock says " +
                 std::string(date) +
                 "; if that date is wrong, set it in Wii Settings";

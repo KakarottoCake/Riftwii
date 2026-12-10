@@ -70,6 +70,10 @@ EXCLUDES	+=	src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgppac
 # (Makefile.plugin's appstore_SRC, docs/APPSTORE.md), loaded only while the
 # store is open. The host tests still build them (CMakeLists.txt).
 EXCLUDES	+=	src/net/applist.cpp src/net/appcatalog.cpp
+# The USB controller layouts' text is the host build's only: the Wii keeps
+# it in the start-up stash (builtinpads.zst below,
+# wii/controllers/builtinpadstash.cpp).
+EXCLUDES	+=	src/data/builtinpads_text.cpp
 INCLUDES	:=	$(WII_DIRS) vendor-libgui/source include runtime runtime/resident runtime/pad runtime/gc runtime/shot runtime/fault runtime/vsd vendor-pugixml/src vendor-bearssl/inc vendor-wwfc vendor-zstd \
 				channel/common build-runtime vendor-usmb2 vendor-unfs4
 DATA		:=	wii/assets wii/lang vendor-gecko vendor-libgui/source/images vendor-libgui/source/fonts vendor-libgui/source/sounds vendor-libgui/source/lang \
@@ -232,11 +236,12 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.ttf) \
 BINFILES	+=	riftwii_rt.zst riftwii_rt_rvz.zst riftwii_rt_rvz.rel riftwii_shot.bin riftwii_fault.bin riftwii_wlog.bin riftwii_wlog_trace.bin riftwii_wlog_translate.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
 # The start-up stash (wii/core/stash.hpp): not linked, but added to the
 # DOL as a section above .bss that crt0 copies to MEM2, so its MEM1 is
-# the heap's after the start. The GPL's text (credits) and translations
+# the heap's after the start. The GPL's text and the credits (credits.cpp),
+# the built-in USB controller layouts (builtinpads.zst) and translations
 # (wii/lang/*.po), zstd-compressed: the English lines once (msgids.zst),
 # then each language's translated lines alone (<lang>.str.zst), as
 # tools/split_po.py splits them. All menu fonts are external files.
-export STASHFILES	:=	licence.zst msgids.zst \
+export STASHFILES	:=	licence.zst credits.zst builtinpads.zst msgids.zst \
 					$(foreach dir,$(DATA),$(addsuffix .str.zst,$(basename $(notdir $(wildcard $(dir)/*.po)))))
 
 #---------------------------------------------------------------------------------
@@ -444,6 +449,19 @@ msgids.zst : $(LANG_PO_FILES) $(PROJECT_ROOT)/tools/split_po.py
 licence.zst : $(PROJECT_ROOT)/LICENSE
 	@echo $(notdir $@)
 	@zstd -q -19 -f -o $@ $<
+
+credits.zst : $(PROJECT_ROOT)/wii/menu/credits.txt
+	@echo $(notdir $@)
+	@zstd -q -19 -f -o $@ $<
+
+# The same text as src/data/builtinpads_text.cpp, from the same script and
+# inputs, so the table's offsets (builtinpads_data.cpp) point into it. It
+# depends on that committed copy rather than on the .ini files, some of
+# whose names have spaces make can't take; CI checks the copy matches them.
+builtinpads.zst : $(PROJECT_ROOT)/tools/make_builtin_pads.py $(PROJECT_ROOT)/src/data/builtinpads_text.cpp
+	@echo $(notdir $@)
+	@$(PYTHON) $(PROJECT_ROOT)/tools/make_builtin_pads.py --text builtinpads.txt
+	@zstd -q -19 -f -o $@ builtinpads.txt
 
 %.png.o %_png.h : %.png
 	@echo $(notdir $<)

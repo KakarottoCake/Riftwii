@@ -8152,6 +8152,10 @@ def check(repo):
                "src/net/netshare.cpp", "wii/online/netshares.cpp",
                "plugins/appstore/storeui.cpp", "plugins/appstore/storedata.cpp", "plugins/appstore/storeentry.cpp", "src/net/appcatalog.cpp"]
     text = "".join(open(os.path.join(repo, p), encoding="utf-8").read() for p in sources)
+    # The credits' paragraphs (wii/menu/credits.txt) go through tr() too,
+    # one per line, so a translation of one is looked up there.
+    credits = open(os.path.join(repo, "wii/menu/credits.txt"), encoding="utf-8").read()
+    text += "".join('"%s"' % escape(line) for line in credits.splitlines() if line)
     missing = [k for k in T if '"%s"' % escape(k) not in text]
     for k in missing:
         print("not in the sources:", k)

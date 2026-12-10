@@ -207,10 +207,21 @@ SlowNet& TestSlowNet() {
     read = true;
     FILE* f = std::fopen("sd:/riftwii/test_slow_net.txt", "r");
     if (!f) return slow;
-    char name[32];
-    unsigned value = 0;
-    while (std::fscanf(f, "%31s %u", name, &value) == 2) {
-        const std::string key = name;
+    // One "name value" pair a line, read without fscanf: the scan engine
+    // and the locale tables it brings take about 25 KiB of MEM1, which
+    // the release build doesn't have either (wii/core/notimezone.c).
+    char line[64];
+    while (std::fgets(line, sizeof(line), f) != nullptr) {
+        char* cursor = line;
+        while (*cursor == ' ' || *cursor == '\t') ++cursor;
+        char* name_start = cursor;
+        while (*cursor != '\0' && *cursor != ' ' && *cursor != '\t' && *cursor != '\r' && *cursor != '\n') ++cursor;
+        const std::string key(name_start, cursor);
+        char* number_end = nullptr;
+        const unsigned long parsed = std::strtoul(cursor, &number_end, 10);
+        if (key.empty()) continue;  // a blank line
+        if (number_end == cursor) break;
+        const unsigned value = static_cast<unsigned>(parsed);
         if (key == "rate_kbps") slow.rate_kbps = value;
         else if (key == "latency_ms") slow.latency_ms = value;
         else if (key == "stall_every") slow.stall_every = value;

@@ -196,6 +196,7 @@
 #include <sys/stat.h>
 #include "riftwii/sdhotplug.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/timetext.hpp"
 
 namespace transition = riftwii::wii::transition;
 
@@ -15874,8 +15875,8 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 	std::time_t written = 0;
 	std::string sourceLine = tr("From GameTDB, the database of Wii games its community keeps.");
 	if (riftwii::wii::GameInfoSource(source, written)) {
-		char date[16];
-		std::strftime(date, sizeof date, "%Y-%m-%d", std::localtime(&written));
+		char date[16] = "";
+		if (const std::tm* local = std::localtime(&written)) riftwii::format_time(date, sizeof date, "%Y-%m-%d", *local);
 		sourceLine = tr("Game details of {1}", {date}) + " \xC2\xB7 GameTDB";
 	}
 	GuiText footTxt(sourceLine.c_str(), 14, skin::kInkDim);

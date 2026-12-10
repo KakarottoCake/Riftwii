@@ -360,7 +360,7 @@ jobs:
         run: |
           python3 tools/make_sjis_table.py src/fs/sjis_table.inc
           python3 tools/make_builtin_pads.py
-          git diff --exit-code -- src/fs/sjis_table.inc src/data/builtinpads_data.cpp || {
+          git diff --exit-code -- src/fs/sjis_table.inc src/data/builtinpads_data.cpp src/data/builtinpads_text.cpp || {
             echo "::error::A generated table differs from its script. Run the script named at the top of the file and commit the result."
             exit 1
           }

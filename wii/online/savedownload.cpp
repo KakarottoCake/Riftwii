@@ -27,6 +27,7 @@
 #include "riftwii/saveinflate.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/sharednand.hpp"
+#include "riftwii/timetext.hpp"
 
 namespace riftwii::wii::saves {
 namespace {
@@ -243,7 +244,7 @@ bool install_wii() {
     struct tm local;
     localtime_r(&now, &local);
     char timestamp[32];
-    std::strftime(timestamp, sizeof(timestamp), "%Y%m%d-%H%M%S", &local);
+    format_time(timestamp, sizeof(timestamp), "%Y%m%d-%H%M%S", local);
     // An earlier download that stopped halfway leaves data.download; the
     // installer moves it aside (data.download-<time>-N) and carries on.
     // Say so here, so a tester knows the folder can be tidied away.

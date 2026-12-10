@@ -128,6 +128,10 @@ Japanese with RiftWii's font.
 | Menu font (`wii/font/menu.ttf`) | 0 | Read from `apps/riftwii/font.ttf` once at start | **External file**, copied completely into MEM2, no font bytes in the DOL or stash. Replaces the former 310,920-byte core plus 384 KiB stream pool; see `wii/menu/fullfont.hpp`. | 750 |
 | Six translations (`wii/lang/*.po`, zstd: the English lines once, then each language's translations alone, `tools/split_po.py`; with the GPL the stash is 216 KiB, where whole files took 357) | 166 | At start and when the language changes, one catalog | **Start-up stash** (built) | 165 |
 | The GPL (`LICENSE`, zstd) | 11 | On the credits page | **Start-up stash** (built) | 11 |
+| The credits (`wii/menu/credits.txt`, zstd) | 9 | On the credits page | **Start-up stash** (built) | 9 |
+| The built-in USB controller layouts (`builtinpads.zst`, the same text as `src/data/builtinpads_text.cpp`) | 16 | When a USB controller without a file on the card is plugged in | **Start-up stash** (built); the table of names and offsets stays in the DOL | 16 |
+| newlib's time zone parser (`TZ`, with the scanf engine and locale tables it pulls in) | 29 | Never: nothing on a Wii sets `TZ` | **Left out**: `wii/core/notimezone.c` stands in for it, with the same result | 29 |
+| newlib's `strftime` (with the `snprintf` engine only it used) | 19 | Dates in file names, logs and the game details | **Replaced** by `format_time` (`src/data/timetext.cpp`, six fields) | 19 |
 | Menu sounds (`button_click`, `button_over`, `home_open`, `home_close`, raw PCM) | 226 | Played from memory by the DSP whenever the menu makes a sound | Stash next (played straight from the MEM2 copy, as theme sounds already are), not built: `vendor-libgui` names the sounds as linked arrays | 217 (all but the 8 KiB hover tick, which could stay) |
 | Runtime blobs (`riftwii_rt`, `_rvz`, `_gc`, `_gc_rvz`, pad, shot, fault, wlog, vsd, code handler) | 173 | Copied into the game at a launch | The GameCube ones (`riftwii_gc.bin`, `riftwii_gc_rvz.zst` and `.rel`, 73 KiB) are the `gamecube` plugin's since stage (b) ([PLUGINS.md](PLUGINS.md)), and the six pad builds the `pads` plugin's (the DOL copies the one a game takes at the launch, [PLUGINS.md](PLUGINS.md#the-pads-plugin)); the rest stay: their MEM2 copy would have to survive everything a launch does in MEM2 | 73 (with the GameCube loader's code: 196 KiB in all) |
 
@@ -139,7 +143,8 @@ pool; allocations that do not fit still use the heap. There are no open
 font files to close on unmount or while an update replaces them. Historical
 size tables above describe the older builds named in their headings.
 
-The **start-up stash** keeps translations and the GPL in `boot.dol`,
+The **start-up stash** keeps translations, the GPL, the credits and the
+built-in USB controller layouts in `boot.dol`,
 outside RiftWii's resident image. Menu fonts are now external. `tools/dol_stash.py` adds
 them after the link as one more DOL data section placed right above `.bss`,
 which is where libogc starts the heap. crt0 copies the section to MEM2
@@ -152,7 +157,8 @@ The menu font is now external. `font.ttf` is already installed by older
 in-app updaters before the new DOL. A missing file uses the Wii Menu's NAND
 font, and libogc's built-in console can explain recovery when NAND is also
 unavailable. This removes the earlier reason to embed the font.
-Translations and the GPL remain in the stash; they cost no MEM1 after start.
+Translations, the GPL, the credits and the controller layouts remain in
+the stash; they cost no MEM1 after start.
 
 ## The limits
 
