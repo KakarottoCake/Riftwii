@@ -97,7 +97,7 @@ struct gc_card {
     uint8_t* dirty;
     uint32_t dirty_count;
     uint32_t dirty_start;   /* earliest sector that may be dirty */
-    uint32_t activity;      /* bumped on every access */
+    uint32_t activity;      /* bumped on every change (a program or an erase), not on polls */
     uint32_t seen_activity; /* activity at the last heartbeat */
     /* For the trace. */
     uint32_t reads;
