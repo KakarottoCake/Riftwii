@@ -2140,6 +2140,8 @@ T = {
 # Korean, a table of its own (msgid: text), from DDinghoya's translation
 # (pull request 20). A msgid missing here shows in English.
 KO = {
+    "this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again":
+        "이 파일은 더 이상 RiftWii가 읽을 수 있는 게임큐브 게임이 아닙니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 사용하세요",
     "Player numbers": "플레이어 번호",
     "Player {1}": "플레이어 {1}",
     "Assign": "지정",
@@ -3836,6 +3838,8 @@ KO = {
 # French, a table of its own (msgid: text), from MidyGamy's translation
 # (pull request 22). A msgid missing here shows in English.
 FR = {
+    "this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again":
+        "ce fichier n'est plus un jeu GameCube que RiftWii peut lire ; utilisez Paramètres > Supports > Rechercher à nouveau les jeux",
     "Player numbers": "Numéros des joueurs",
     "Player {1}": "Joueur {1}",
     "Assign": "Attribuer",
