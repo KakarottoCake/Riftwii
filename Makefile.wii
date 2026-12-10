@@ -133,7 +133,16 @@ LDFLAGS		+=	-Wl,--wrap=USB_WriteBlkMsgAsync,--wrap=USB_WriteCtrlMsgAsync \
 # libogc's functions above: two keep wiiuse from taking a uDraw for a Classic
 # Controller, one hides tablets and the GameCube adapter from libogc's own
 # USB mouse and keyboard scans.
-LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte $(LIBOGC_LIB)/libmad.a -lasnd -logc -lvorbisidec -logg -lfreetype -lbz2
+# The Bluetooth stack (libbte) is linked from a copy whose zero-filled
+# sections are renamed .latebss (LATE_BSS_LIBS, below): wii/core/mem1tail.ld
+# puts those past the 16 MiB line, after the buffers that may hold it, so
+# their 290 KiB leave the room under the line. Only as much moves as keeps
+# the program reaching the section's floor (tools/check_mem1_line.py
+# reports the bytes left unused when it doesn't): libmad's 120 KiB too
+# left 41 KiB of the release build's MEM1 unused on 10 Dec 2026.
+LATE_BSS_LIBS :=	libbte-late.a
+LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse libbte-late.a $(LIBOGC_LIB)/libmad.a -lasnd -logc \
+		-lvorbisidec -logg -lfreetype -lbz2
 # Linked after every library, so its .bss (Home's scan stack) is the last
 # in RiftWii's .bss and spans 0x81000000, where libogc's start-up copies
 # its DSP boot code (wii/core/mem1tail.h). Checked after the link, below.
@@ -357,10 +366,19 @@ endif
 # devkitPro's link rule, except that mem1tail.o, a prerequisite so a
 # change to it relinks, is left out of $^: it is linked from LIBS, after
 # every library.
-$(OUTPUT).elf: $(OFILES) $(PROJECT_ROOT)/build-bearssl/libbearssl.a $(MEM1_TAIL)
+# A copy of a libogc library with every .bss* section renamed .latebss*
+# (.bss.ram_block becomes .latebss.ram_block), which rvl.ld's .bss rule
+# does not match, so wii/core/mem1tail.ld can place them. Small data
+# (.sbss) stays where it is: the code reaches it through r13.
+lib%-late.a: $(LIBOGC_LIB)/lib%.a $(PROJECT_ROOT)/Makefile.wii
+	@echo late bss ... $(notdir $@)
+	@renames=$$($(PREFIX)objdump -h $< | awk '$$2 ~ /^\.bss/ { print "--rename-section " $$2 "=.latebss" substr($$2, 5) }' | sort -u); \
+		$(OBJCOPY) $$renames $< $@
+
+$(OUTPUT).elf: $(OFILES) $(PROJECT_ROOT)/build-bearssl/libbearssl.a $(MEM1_TAIL) $(LATE_BSS_LIBS)
 	$(SILENTMSG) linking ... $(notdir $@)
 	$(ADD_COMPILE_COMMAND) end
-	$(SILENTCMD)$(LD) $(filter-out $(MEM1_TAIL),$^) $(LDFLAGS) $(LIBPATHS) $(LIBS) -o $@
+	$(SILENTCMD)$(LD) $(filter-out $(MEM1_TAIL) $(LATE_BSS_LIBS),$^) $(LDFLAGS) $(LIBPATHS) $(LIBS) -o $@
 
 # The plugins, built with this build's version and stamp (Makefile.plugin).
 .PHONY: plugins

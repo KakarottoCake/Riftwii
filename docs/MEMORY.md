@@ -182,24 +182,46 @@ on a tester's Wii.
 
 So the line must never be left to chance. `wii/core/mem1tail.ld` puts the
 buffers of `wii/core/mem1tail.o` in a section of their own right after
-`.bss`, but never higher than `0x80FFF000` nor lower than `0x80FC1000`,
-and `tools/check_mem1_line.py` fails the build unless the line is at
-least 4 KiB inside Home's scan stack, which comes first in that section:
-between those two limits the 256 KiB stack always spans it with that
-margin. A stack needs no starting contents and
-that thread starts long after `SYS_Init`, so the DSP code copied over it
-is overwritten by the stack's own use.
+`.bss`, but never higher than `0x80FFF000` nor lower than `0x81001000`
+less their size (the linker works it out from the section's size).
+The section starts with the blank buffers, the ones that need no
+starting contents (about 484 KiB, between `__riftwii_blank_start` and
+`__riftwii_blank_end`), and `tools/check_mem1_line.py` fails the build
+unless the line is at least 4 KiB inside them: between those two limits
+they always span it with that margin. They are thread stacks, the bounces
+reads go through, the shelf's backdrop pictures and a launch's copy of
+low memory: each is written before it is read, long after `SYS_Init`, so
+the DSP code copied over one of them is overwritten by its own use.
+
+After the blank buffers come the ones that must start zeroed: the
+launch's two USB controller snapshots, then the zero-filled buffers of
+the Bluetooth stack (`libbte`, about 290 KiB of packet pools).
+`Makefile.wii` links that library from a copy in `build_wii` whose `.bss`
+sections are renamed `.latebss` (`LATE_BSS_LIBS`), which libogc's script
+doesn't place, so `mem1tail.ld` puts them past the line. crt0 clears everything from
+`.sbss` to `__bss_end` before `SYS_Init`, this section included, so they
+start zeroed as they did in `.bss`. Their small data (`.sbss`) stays where
+it was, since the code reaches it through a register. Until 10 Dec 2026
+those buffers sat in `.bss`, under the line, and the line had to be
+inside the scan stack alone: the release build had 55 KiB left to grow,
+the test build 2 KiB. Now both have more than 340 KiB.
+
+Moving more of a library's buffers past the line isn't always better.
+Below the section's floor (`0x81001000` less the blank buffers' size) the
+section can't start, so when the program ends lower than that, the bytes
+between them are lost to everyone; the build says how many. libmad's
+120 KiB (libogc's MP3 player) moved too at first, and the release build
+then ended 41 KiB below the floor, so libmad stays in `.bss`: the room to
+grow is smaller, and the heap 41 KiB bigger. A library joins
+`LATE_BSS_LIBS` only when the room runs short again.
 
 The line's safety no longer depends on the DOL's size: a `.bss` that
 grows past `0x80FFF000` fails the link with an overlap there instead of
 moving the stack up. Every Wii build prints how much room is still left
 before that (and CI's size report shows it), with a note under 4 KiB,
-and fails under 2 KiB with a message that names `mem1tail`. The scan stack
-is 256 KiB; the Wii Menu music thread's 32 KiB stack, the cover loader's
-and the box-art reader's 32 KiB of stacks, and the 128 KiB the USB drive
-check, the USB DVD drive reads, the launch's disc reads and the d2x SD
-reads bounce through follow it, then the crash screen's 16 KiB fallback
-stack, 464 KiB in all. The section's end
+and fails under 2 KiB with a message that names `mem1tail`. When `.bss`
+ends below the section's floor, the build says how many bytes between
+them nothing uses. The section's end
 is where `tools/dol_stash.py` puts the start-up stash and where the heap
 starts (libogc's `__Arena1Lo`, and the `__bss_end` that
 `wii/core/stash.cpp` reads): the tool reaches the DOL's BSS that far, so
