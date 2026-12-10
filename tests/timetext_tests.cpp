@@ -64,6 +64,11 @@ void test_unsupported() {
     // A year past four digits keeps all of them.
     CHECK(riftwii::format_time(out, sizeof(out), "%Y", make_time(12345, 1, 1, 0, 0, 0)) == 5);
     CHECK(std::string(out) == "12345");
+    // The largest tm_year doesn't overflow when 1900 is added.
+    std::tm last{};
+    last.tm_year = 2147483647;
+    CHECK(riftwii::format_time(out, sizeof(out), "%Y", last) == 10);
+    CHECK(std::string(out) == "2147485547");
 }
 
 }  // namespace
