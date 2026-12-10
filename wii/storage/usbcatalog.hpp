@@ -203,6 +203,10 @@ bool list_usb_folder(const std::string& usb_path, std::vector<VolumeEntry>& out,
 // at an earlier start whose path, size and last-written stamp still match,
 // as the scan would list it; false when there is no such entry.
 bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uint64_t modified, ImageGame& game);
+// Drops the path's cache entry, for a GameCube image whose header no longer
+// says what the entry did; the scan's end writes the cache, and the next
+// start opens the file again.
+void forget_cached_gamecube(const std::string& path);
 // What opening a GameCube image (ISO or RVZ) found, for the next start. An
 // RVZ's entry only spares the Wii scan from opening it: the GameCube scan
 // still opens an RVZ for its playability verdict.

@@ -73,11 +73,11 @@ T = {
         "Y: visão  Z: opções  L/R: páginas",
         "Y: vista  Z: opzioni  L/R: pagine"),
     # Home
-    "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again": (
-        "este archivo ya no es un juego de GameCube que RiftWii pueda leer; vuelve a Inicio para listar los juegos de nuevo",
-        "このファイルはRiftWiiが読めるゲームキューブのゲームではなくなりました。ホームに戻ってゲームを一覧し直してください",
-        "este arquivo não é mais um jogo de GameCube que o RiftWii consiga ler; volte ao Início para listar os jogos de novo",
-        "questo file non è più un gioco GameCube leggibile da RiftWii; torna alla Home per elencare di nuovo i giochi"),
+    "this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again": (
+        "este archivo ya no es un juego de GameCube que RiftWii pueda leer; usa Ajustes > Unidades > Buscar juegos de nuevo",
+        "このファイルはRiftWiiが読めるゲームキューブのゲームではなくなりました。設定 > ドライブ > ゲームをもう一度探す を使ってください",
+        "este arquivo não é mais um jogo de GameCube que o RiftWii consiga ler; use Configurações > Unidades > Procurar jogos de novo",
+        "questo file non è più un gioco GameCube leggibile da RiftWii; usa Impostazioni > Unità > Cerca di nuovo i giochi"),
     "Layout": ("Diseño", "レイアウト", "Layout", "Disposizione"),
     "Choose": ("Elegir", "選ぶ", "Escolher", "Scegli"),
     "All games": ("Todos los juegos", "すべてのゲーム", "Todos os jogos", "Tutti i giochi"),
@@ -2151,6 +2151,8 @@ KO = {
     "Press any button on the controller for Player {1}.": "플레이어 {1}로 지정할 컨트롤러의 버튼을 누르세요.",
     "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again":
         "이 파일은 더 이상 RiftWii가 읽을 수 있는 게임큐브 게임이 아닙니다. 홈으로 돌아가 게임을 다시 목록에 불러오세요",
+    "this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again":
+        "이 파일은 더 이상 RiftWii가 읽을 수 있는 게임큐브 게임이 아닙니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 사용하세요",
     "Layout": "배치",
     "Choose": "선택",
     "Y: view  Z: settings  L/R: pages": "Y: 보기  Z: 설정  L/R: 페이지",
@@ -3845,6 +3847,8 @@ FR = {
     "Press any button on the controller for Player {1}.": "Appuyez sur un bouton de la manette du joueur {1}.",
     "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again":
         "ce fichier n'est plus un jeu GameCube que RiftWii peut lire ; retournez à l'accueil pour relister les jeux",
+    "this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again":
+        "ce fichier n'est plus un jeu GameCube que RiftWii peut lire ; utilisez Paramètres > Supports > Rechercher à nouveau les jeux",
     "Layout": "Disposition",
     "Choose": "Choisir",
     "Y: view  Z: settings  L/R: pages": "Y: vue  Z: options  L/R: pages",

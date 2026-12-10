@@ -10095,7 +10095,7 @@ static int MenuSource(FrontendState& state)
 				g_startOnOpen = false;
 				g_reopenBanner.clear();
 				logf("Home: %s\n", error.c_str());
-				std::string shown = FlatCapped(error, 150);
+				std::string shown = FlatCappedChars(error, 150);
 				if (!shown.empty() && shown[0] >= 'a' && shown[0] <= 'z') shown[0] = static_cast<char>(shown[0] - 'a' + 'A');
 				// The error on a notice of its own; the status line goes back to what it says.
 				toast.Show(shown, true);

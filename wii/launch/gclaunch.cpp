@@ -822,6 +822,11 @@ void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out
         for (const std::size_t k : {i, static_cast<std::size_t>(hidden_by[i])}) {
             ImageGame header;
             if (!found[k].cached_gamecube || !ReadGcImageHeader(found[k].path, header)) continue;
+            // A changed header leaves the cache entry stale: drop it, so a later
+            // start opens the file again instead of listing the old title.
+            if (found[k].id != header.id || found[k].title != header.title ||
+                found[k].revision != header.revision || found[k].disc_number != header.disc_number)
+                forget_cached_gamecube(found[k].path);
             found[k].id = header.id;
             found[k].title = header.title;
             found[k].revision = header.revision;

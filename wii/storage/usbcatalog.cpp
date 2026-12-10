@@ -1468,6 +1468,8 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
 
 }  // namespace
 
+void forget_cached_gamecube(const std::string& path) { forget_image(path, true); }
+
 bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uint64_t modified, ImageGame& game) {
     const CachedImage* cached = cached_image(path, size, modified);
     if (!cached || !cached->gamecube) return false;
@@ -1826,7 +1828,7 @@ bool refresh_cached_gamecube(ImageGame& game, std::string& error) {
              game.path.c_str(), kImageCachePath);
         forget_image(game.path, true);
         write_image_cache();
-        error = tr("this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again");
+        error = tr("this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again");
         return false;
     }
     const bool same = header.id == game.id && header.title == game.title && header.revision == game.revision &&
