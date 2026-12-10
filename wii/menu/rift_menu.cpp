@@ -5843,12 +5843,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"Choose which Wii Remote is Player 1",
-	"Pick which cheat file a game uses",
-	"Edit a cheat's code on the Wii",
-	"A launch screen when a game restarts",
-	"No progressive scan question in GameCube games",
-	"A GameCube controller no longer counts as two players",
+	"Start RiftWii when the Wii turns on (Priiloader)",
+	"Zelda: Master Quest (GameCube) saves again",
+	"Mario Kart: Double Dash!! can be left again",
+	"A USB drive that never answers no longer stalls Home",
+	"Network games keep working with the GameCube adapter",
+	"Player numbers open after unpairing a Wii Remote",
 };
 
 static std::string WhatsNewText()

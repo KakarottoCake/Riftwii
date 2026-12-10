@@ -6537,28 +6537,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    'Choose which Wii Remote is Player 1': ('Elige qué mando de Wii es el jugador 1', 'どのWiiリモコンをプレイヤー1にするか選べる', 'Escolha qual Wii Remote é o jogador 1', 'Scegli quale telecomando Wii è il giocatore 1'),
-    'Pick which cheat file a game uses': ('Elige qué archivo de trucos usa un juego', 'ゲームが使うチートファイルを選べる', 'Escolha qual arquivo de trapaças um jogo usa', 'Scegli quale file dei trucchi usa un gioco'),
-    "Edit a cheat's code on the Wii": ('Edita el código de un truco en la Wii', 'Wiiでチートのコードを編集できる', 'Edite o código de uma trapaça no Wii', 'Modifica il codice di un trucco sulla Wii'),
-    'A launch screen when a game restarts': ('Pantalla de inicio cuando un juego se reinicia', 'ゲームの再起動時に起動画面を表示', 'Tela de início quando um jogo reinicia', 'Schermata di avvio quando un gioco si riavvia'),
-    'No progressive scan question in GameCube games': ('Los juegos de GameCube ya no preguntan por el barrido progresivo', 'GameCubeのゲームでプログレッシブの質問が出ない', 'Jogos de GameCube não perguntam mais sobre varredura progressiva', 'I giochi GameCube non chiedono più della scansione progressiva'),
-    'A GameCube controller no longer counts as two players': ('Un mando de GameCube ya no cuenta como dos jugadores', 'GameCubeコントローラが2人分に数えられない', 'Um controle de GameCube não conta mais como dois jogadores', 'Un controller GameCube non conta più come due giocatori'),
+    'Start RiftWii when the Wii turns on (Priiloader)': ('Inicia RiftWii al encender la Wii (Priiloader)', 'Wiiの電源オンでRiftWiiを起動 (Priiloader)', 'Inicie o RiftWii ao ligar o Wii (Priiloader)', "Avvia RiftWii all'accensione della Wii (Priiloader)"),
+    'Zelda: Master Quest (GameCube) saves again': ('Zelda: Master Quest (GameCube) vuelve a guardar', 'Zelda: Master Quest (GameCube) でセーブできる', 'Zelda: Master Quest (GameCube) volta a salvar', 'Zelda: Master Quest (GameCube) salva di nuovo'),
+    'Mario Kart: Double Dash!! can be left again': ('Se puede volver a salir de Mario Kart: Double Dash!!', 'Mario Kart: Double Dash!! を終了できる', 'Dá para sair de Mario Kart: Double Dash!! de novo', 'Si può di nuovo uscire da Mario Kart: Double Dash!!'),
+    'A USB drive that never answers no longer stalls Home': ('Una unidad USB que no responde ya no bloquea Inicio', '応答しないUSBドライブでホームが止まらない', 'Um drive USB que não responde não trava mais o Início', "Un'unità USB che non risponde non blocca più Home"),
+    'Network games keep working with the GameCube adapter': ('Los juegos en red funcionan con el adaptador de GameCube', 'GCコントローラ接続タップでもネットワークのゲームが動く', 'Jogos em rede funcionam com o adaptador de GameCube', "I giochi in rete funzionano con l'adattatore GameCube"),
+    'Player numbers open after unpairing a Wii Remote': ('Números de jugador se abre tras desvincular un mando', 'Wiiリモコンの登録を解除してもプレイヤー番号を開ける', 'Números dos jogadores abre após desparear um Wii Remote', 'Numeri giocatore si apre dopo aver tolto un telecomando'),
 })
 KO.update({
-    'Choose which Wii Remote is Player 1': '어떤 Wii 리모컨을 플레이어 1로 할지 선택',
-    'Pick which cheat file a game uses': '게임이 사용할 치트 파일 선택',
-    "Edit a cheat's code on the Wii": 'Wii에서 치트 코드 편집',
-    'A launch screen when a game restarts': '게임이 다시 시작될 때 시작 화면 표시',
-    'No progressive scan question in GameCube games': '게임큐브 게임에서 프로그레시브 스캔 질문이 나오지 않음',
-    'A GameCube controller no longer counts as two players': '게임큐브 컨트롤러가 두 명으로 세어지지 않음',
+    'Start RiftWii when the Wii turns on (Priiloader)': 'Wii를 켜면 RiftWii 시작 (Priiloader)',
+    'Zelda: Master Quest (GameCube) saves again': 'Zelda: Master Quest (게임큐브) 다시 저장 가능',
+    'Mario Kart: Double Dash!! can be left again': 'Mario Kart: Double Dash!!에서 다시 나갈 수 있음',
+    'A USB drive that never answers no longer stalls Home': '응답하지 않는 USB 드라이브가 홈을 멈추지 않음',
+    'Network games keep working with the GameCube adapter': '게임큐브 어댑터를 써도 네트워크 게임이 작동',
+    'Player numbers open after unpairing a Wii Remote': 'Wii 리모컨 페어링을 해제해도 플레이어 번호가 열림',
 })
 FR.update({
-    'Choose which Wii Remote is Player 1': 'Choisissez quelle télécommande Wii est le joueur 1',
-    'Pick which cheat file a game uses': "Choisissez le fichier de codes de triche d'un jeu",
-    "Edit a cheat's code on the Wii": "Modifiez le code d'une triche sur la Wii",
-    'A launch screen when a game restarts': 'Un écran de démarrage quand un jeu redémarre',
-    'No progressive scan question in GameCube games': 'Plus de question sur le balayage progressif dans les jeux GameCube',
-    'A GameCube controller no longer counts as two players': 'Une manette GameCube ne compte plus pour deux joueurs',
+    'Start RiftWii when the Wii turns on (Priiloader)': "Lancer RiftWii à l'allumage de la Wii (Priiloader)",
+    'Zelda: Master Quest (GameCube) saves again': 'Zelda: Master Quest (GameCube) sauvegarde à nouveau',
+    'Mario Kart: Double Dash!! can be left again': 'On peut de nouveau quitter Mario Kart: Double Dash!!',
+    'A USB drive that never answers no longer stalls Home': "Un disque USB qui ne répond pas ne bloque plus l'Accueil",
+    'Network games keep working with the GameCube adapter': "Les jeux en réseau marchent avec l'adaptateur GameCube",
+    'Player numbers open after unpairing a Wii Remote': "Numéros des joueurs s'ouvre après une dissociation",
 })
 
 T.update({

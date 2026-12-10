@@ -9,15 +9,14 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 -->
 {{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
 
-* **Choose which Wii Remote is Player 1 to 4**: press HOME in RiftWii, pick the battery bar, choose Assign on a card and press a button on that Wii Remote. The game gets the same numbers.
-* **Cheats**: pick which cheat file a game uses (your own in `sd:/txtcodes` or `sd:/codes` works too), and edit a cheat's code on the Wii with Edit code.
-* **Restarts**: a GameCube game switching programs or a Wii game's own Reset shows a launch screen instead of black text.
-* **GameCube games** no longer ask about progressive scan.
-* Also: a GameCube controller playing as a Wii controller no longer counts as two players, every player's hand in the HOME Menu moves with the control stick, and CTGP-R no longer freezes on a Wii U with the GameCube adapter (thanks grantendo for the controller work).
+* **Start at power-on**: with Priiloader, Settings > Help > Start at power-on makes the Wii start RiftWii when you turn it on. Updates still apply right away, and turning it off puts back what Priiloader started before.
+* **Zelda: Ocarina of Time / Master Quest (GameCube)** saves again and plays its menu music (it said the memory card was corrupted).
+* **Mario Kart: Double Dash!!** can be left again with HOME + MINUS or L+R+Z+Start.
+* **A USB drive that never answers** no longer holds up Home for over a minute: RiftWii gives up after 10 seconds and says so.
+* Also: Player numbers opens again after a Wii Remote was unpaired, and network games keep their connection with the GameCube adapter on.
 
-Please test: player numbers in a game with several players (only tried in Dolphin so far), a cheat file of your own with Edit code, a GameCube game with 480p on and off, and CTGP-R on a Wii U with the adapter plugged in.
+Please test: Start at power-on on a real Wii or Wii U (only tried in Dolphin so far), a Zelda Master Quest save, leaving Double Dash, and any USB drive that didn't show up before.
 
-Logs: Settings > Help > Send a problem report, then post the QR code's link here.
+Logs (you don't need to take out your SD card): Settings > Help > Send a problem report, then post the QR code's link here.
 
-![Player numbers](docs/screenshots/2612-457-players.png)
-![Cheat file](docs/screenshots/2612-457-cheatfile.png)
+![Start at power-on](docs/screenshots/2612-474-poweron.png)

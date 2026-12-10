@@ -3312,23 +3312,23 @@ msgstr "Chi ha creato le parti di RiftWii e la sua licenza."
 msgid "Your SteamGridDB key."
 msgstr "La tua chiave SteamGridDB."
 
-msgid "Choose which Wii Remote is Player 1"
-msgstr "Scegli quale telecomando Wii è il giocatore 1"
+msgid "Start RiftWii when the Wii turns on (Priiloader)"
+msgstr "Avvia RiftWii all'accensione della Wii (Priiloader)"
 
-msgid "Pick which cheat file a game uses"
-msgstr "Scegli quale file dei trucchi usa un gioco"
+msgid "Zelda: Master Quest (GameCube) saves again"
+msgstr "Zelda: Master Quest (GameCube) salva di nuovo"
 
-msgid "Edit a cheat's code on the Wii"
-msgstr "Modifica il codice di un trucco sulla Wii"
+msgid "Mario Kart: Double Dash!! can be left again"
+msgstr "Si può di nuovo uscire da Mario Kart: Double Dash!!"
 
-msgid "A launch screen when a game restarts"
-msgstr "Schermata di avvio quando un gioco si riavvia"
+msgid "A USB drive that never answers no longer stalls Home"
+msgstr "Un'unità USB che non risponde non blocca più Home"
 
-msgid "No progressive scan question in GameCube games"
-msgstr "I giochi GameCube non chiedono più della scansione progressiva"
+msgid "Network games keep working with the GameCube adapter"
+msgstr "I giochi in rete funzionano con l'adattatore GameCube"
 
-msgid "A GameCube controller no longer counts as two players"
-msgstr "Un controller GameCube non conta più come due giocatori"
+msgid "Player numbers open after unpairing a Wii Remote"
+msgstr "Numeri giocatore si apre dopo aver tolto un telecomando"
 
 msgid "RVZ note before a game starts"
 msgstr "Avviso RVZ prima di avviare un gioco"

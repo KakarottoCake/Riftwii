@@ -34,45 +34,37 @@ have it, or that haven't changed since the last release's tag.
 
 -->
 
-**RiftWii {{VERSION}}.** You can now choose which Wii Remote is Player 1 to 4, pick which cheat file a game uses and edit a cheat's code right on the Wii. A game that restarts itself shows a proper launch screen, and GameCube games stop asking about progressive scan. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
+**RiftWii {{VERSION}}.** RiftWii can now start when you turn the Wii on, if you have Priiloader. Zelda: Master Quest on GameCube saves again, Mario Kart: Double Dash!! can be left again, and a USB drive that never answers no longer holds up the game list. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
 
-![The Player numbers screen, opened from the HOME Menu's battery bar]({{SCREENSHOTS}}2612-457-players.png)
-
-![A game's Cheats page with the Cheat file row]({{SCREENSHOTS}}2612-457-cheatfile.png)
-
-![Edit code: a cheat's lines, ready to change]({{SCREENSHOTS}}2612-457-editcode.png)
-
-![What's new in this release]({{SCREENSHOTS}}2612-457-whatsnew.png)
+![Settings > Help > Start at power-on]({{SCREENSHOTS}}2612-474-poweron.png)
 
 ## What changed
 
-### Controllers
-- **Choose which Wii Remote is Player 1 to 4.** In RiftWii, press HOME and pick the battery bar at the bottom. Choose **Assign** on a player's card, then press a button on the Wii Remote that should be that player. RiftWii writes the order to the Wii's own controller list when you start a game, so the game hands out the same numbers. Thanks Awesome-guyy for the idea (#708).
-- **A GameCube controller no longer counts as two players** when it plays as a Wii controller (Controllers act as: Classic Controller, Wii Remote + Nunchuk, Sideways or Pointing). Mario Kart Wii saw both the stand-in Wii Remote and the GameCube controller itself. Now it's one person, one player.
-- **In a game's HOME Menu, every GameCube controller moves its hand with the control stick**, the same stick as whoever opened the menu. Before, the other players' hands moved only with the C-stick.
-- **A rare HOME Menu mix-up is gone:** about once every 70 seconds, a game could briefly think its HOME Menu had just been open, which could disturb a Classic Controller or a loading screen for a moment.
-- Thanks to grantendo for the controller work.
+### Start at power-on
+- **RiftWii can start when the Wii turns on.** On a Wii with Priiloader, Settings > Help has a new **Start at power-on** switch. Turn it on and Priiloader starts RiftWii every time you power on. Priiloader gets the RiftWii channel's small starter, not a copy of RiftWii, so it always loads the RiftWii on your SD card or USB drive and updates apply right away. Whatever Priiloader started before is kept in `sd:/riftwii/priiloader` and put back when you turn the switch off. Tried in Dolphin with a copy of a real Wii U's Wii mode and Priiloader, not yet on a console (#737).
 
-### Cheats
-- **Pick which cheat file a game uses.** If a game has more than one cheat file (RiftWii's own in `sd:/riftwii/cheats`, or one of yours in `sd:/txtcodes` or `sd:/codes`, on the SD card or a USB drive), its Cheats page has a **Cheat file** row to choose. Each file keeps its own ticks. If the chosen file goes missing (a USB drive unplugged), RiftWii uses another one meanwhile and goes back to yours when it's there again.
-- **Edit a cheat's code on the Wii.** Every cheat has an **Edit code** row: pick a line, change its digits on the keypad and choose **Save**. Only the digits you changed are written; the rest of the file, notes included, stays exactly as it was (#663).
+### GameCube
+- **The Legend of Zelda: Ocarina of Time / Master Quest (USA) saves again, and its file-select music plays.** The bonus disc's game calls itself the Japanese version inside, so RiftWii set it up for Japanese text. The game then took the memory card for a Japanese one, said it was corrupted and couldn't format it either. Its music was missing because it kept checking the card. RiftWii now goes by the disc's own region. The memory card file itself was never damaged (#743).
+- **Mario Kart: Double Dash!! can be left again** with the leave buttons (hold HOME and MINUS together on a Wii Remote, L+R+Z+Start on a GameCube controller). The game checks its memory card about 30 times a second, and RiftWii counted every check as the card being busy, so it waited forever to write the card back. Now only real saves count (#741).
 
-### Starting games
-- **A game that restarts itself shows a launch screen.** A GameCube game that switches to another program (like a bonus disc's menu) and a Wii game's own Reset now show "Starting" with the game's name, in your theme's colours, instead of a black screen of text. With a GameCube controller plugged in, press a button on it to see the log (#453).
-- **GameCube games no longer ask "Display in progressive scan mode?"** With 480p on, the game starts and RiftWii shows it in 480p. With 480p off, a Wii on component cables doesn't ask about a picture you turned off (#654).
-- **CTGP-R on a Wii U with the GameCube adapter:** started natively, it no longer freezes on its splash screen when the adapter setting is On or Automatic (#716). This only happens on a Wii U, so it hasn't been tried in Dolphin.
+### USB drives
+- **A USB drive that never gets ready no longer holds up Home for over a minute.** RiftWii now really gives up after 10 seconds. It then says the drive was found but couldn't be read, and suggests another USB enclosure (the case or adapter the drive sits in), instead of saying no drive is there. `session.log` now records what the drive answered, which helps us with enclosures that don't work yet (#742).
+
+### Controllers and network games
+- **Player numbers opens again after a Wii Remote was unpaired.** A tester's Wii U went from 8 paired remotes to 7, and from then on the screen refused to open. It now just frees that player's slot.
+- **Network games keep their connection with the GameCube adapter on.** Starting a game from a network share with the GameCube adapter setting on could cut the game's own connection, so it stopped at "An error has occurred".
 
 ## What to test
 
-1. **Player numbers** on a real Wii: assign the Wii Remotes in a different order, start a game with several players, and check the game gives each the number you picked.
-2. **A cheat file of your own** in `sd:/txtcodes` or `sd:/codes`: pick it on the Cheats page, turn on a cheat, play.
-3. **Edit code** on a cheat, then play with it on.
-4. **A GameCube game with 480p on and off**: it should start without the progressive scan question.
-5. **CTGP-R from USB on a Wii U** with the GameCube adapter plugged in.
-6. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
+1. **Start at power-on** on a Wii or Wii U with Priiloader: turn it on, power the Wii off and on, and check RiftWii starts. Then turn it off and check Priiloader starts what it did before.
+2. **Zelda: Ocarina of Time / Master Quest (GameCube)**: load your save, save again, restart and load it.
+3. **Mario Kart: Double Dash!!**: leave the game with HOME and MINUS, and check your save is still there next time.
+4. **A USB drive that didn't show up before**: send a problem report even if it still doesn't work.
+5. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
 
 ## Known issues
 
+- **Start at power-on and the USB drive change** have been tried in Dolphin only, not on a real Wii or Wii U yet.
 - **Player numbers** have been tried in Dolphin only: the order a game hands out on a real Wii hasn't been checked yet.
 - **Windows 11 Pro shares need a PowerShell step** until RiftWii supports signed connections: `Set-SmbServerConfiguration -RequireSecuritySignature $false`, once, as administrator.
 - **Network games have only been tried with a Linux share and in Dolphin** so far, not with a Windows PC or on a real Wii.
