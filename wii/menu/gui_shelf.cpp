@@ -217,8 +217,13 @@ RingPicture MakeRingPicture(float distance, float aspect, float hover = 0.0f, fl
 struct RingEntry {
     int index;
     float distance;
-    float opacity;
 };
+
+// A library this big fills the wheel's reach on both sides, so where the
+// last game meets the first is always off the screen and the wheel can
+// go round for ever. A smaller one would show that seam: its games lie in
+// one row instead, and the wheel turns back to the first game.
+bool RingWraps(int count) { return count >= 2 * kRingReach + 1; }
 
 bool InsideQuad(float x, float y, const float (&cornerX)[4], const float (&cornerY)[4]) {
     for (int corner = 0; corner < 4; ++corner) {
@@ -240,29 +245,19 @@ std::vector<RingEntry> RingEntries(int count, float position) {
     const int base = static_cast<int>(std::floor(position));
     for (int offset = -kRingReach; offset <= kRingReach; ++offset) {
         const int index = ((base + offset) % count + count) % count;
-        // With two games, travel back and forth rather than moving the
-        // other case across the screen when it reaches the wrap seam.
-        const float distance = count <= 2 ? index - position : base + offset - position;
+        const float distance = RingWraps(count) ? base + offset - position : index - position;
         auto found = std::find_if(entries.begin(), entries.end(), [index](const RingEntry& entry) {
             return entry.index == index;
         });
-        if (found == entries.end()) entries.push_back({index, distance, 1.0f});
+        if (found == entries.end()) entries.push_back({index, distance});
         else if (std::fabs(distance) < std::fabs(found->distance)) found->distance = distance;
     }
     f32 screenX, screenW;
     Menu_SafeArea(&screenX, &screenW);
-    for (RingEntry& entry : entries) {
-        // A short library's last neighbour changes sides at the wrap seam.
-        // Fade it there, between slots, instead of showing it twice or
-        // letting a full-size case jump across the middle of the row.
-        if (count > 2 && count < 2 * kRingReach + 1) {
-            entry.opacity = std::clamp((count / 2.0f - std::fabs(entry.distance)) * 2.0f, 0.0f, 1.0f);
-        }
-    }
     entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const RingEntry& entry) {
         const float aspect = static_cast<float>(riftwii::kCover3dWidth) / riftwii::kCover3dHeight;
         const RingPicture picture = MakeRingPicture(entry.distance, aspect);
-        return entry.opacity <= 0.0f || picture.right <= screenX || picture.left >= screenX + screenW;
+        return picture.right <= screenX || picture.left >= screenX + screenW;
     }), entries.end());
     std::sort(entries.begin(), entries.end(), [](const RingEntry& a, const RingEntry& b) {
         return std::fabs(a.distance) < std::fabs(b.distance);
@@ -1415,14 +1410,17 @@ void GuiGameGrid::DrawRing(int alpha) {
         }
         if (std::fabs(glide) < 0.8f) glide = glideAccum = 0.0f;
     }
-    // Slide the arc towards the focus, taking the short way across the wrap.
+    // Turn the wheel towards the focus: the short way across the wrap when
+    // it goes round (RingWraps), else straight along the row.
     if (!ringPlaced) {
         ringPos = static_cast<float>(focus);
         ringPlaced = true;
     }
     float ahead = focus - ringPos;
-    while (ahead > n / 2.0f) ahead -= n;
-    while (ahead < -n / 2.0f) ahead += n;
+    if (RingWraps(n)) {
+        while (ahead > n / 2.0f) ahead -= n;
+        while (ahead < -n / 2.0f) ahead += n;
+    }
     ringPos = riftwii::wii::transition::Follow(ringPos, ringPos + ahead, 75.0f, 0.002f);
     while (ringPos >= n) ringPos -= n;
     while (ringPos < 0) ringPos += n;
@@ -1450,7 +1448,7 @@ void GuiGameGrid::DrawRing(int alpha) {
         const float bob = entry.index == focus
             ? 3.0f * (0.5f + 0.5f * std::sin(shelfClock * 0.045f)) * settle : 0.0f;
         const u8 shade = static_cast<u8>(255.0f * (1.0f - 0.035f * std::min(4.0f, std::fabs(entry.distance))));
-        const u8 pictureAlpha = static_cast<u8>(alpha * entry.opacity);
+        const u8 pictureAlpha = static_cast<u8>(alpha);
         GXColor colour = {shade, shade, shade, pictureAlpha};
         // The player's own cover and a mod tile's own art retain their
         // usual priority. Every fallback uses the same turned plane.
