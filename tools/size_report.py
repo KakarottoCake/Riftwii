@@ -31,7 +31,7 @@ import os
 import struct
 import sys
 
-from check_mem1_line import STACK, read_elf, room, symbols
+from check_mem1_line import BLANK_START, all_symbols, mark, read_elf, room
 
 TEXT_SECTIONS = 7
 DATA_SECTIONS = 11
@@ -80,13 +80,13 @@ def read_dol_layout(path):
 def read_room(elf_path):
     """How far the DOL's sections can still grow before the buffers
     wii/core/mem1tail.ld puts after them reach their ceiling
-    (tools/check_mem1_line.py), or None when the ELF has no Home scan
-    stack."""
+    (tools/check_mem1_line.py), or None when the ELF has no blank
+    buffers' mark."""
     data, sections = read_elf(elf_path)
-    stack = [address for address, _size, name in symbols(data, sections) if name == STACK]
-    if not stack:
+    start = mark(all_symbols(data, sections), BLANK_START)
+    if start is None:
         return None
-    return room(sections, stack[0])[0]
+    return room(sections, start)[0]
 
 
 def valid_size(value):
