@@ -103,12 +103,15 @@ void AddCredits(std::size_t width, std::vector<std::string>& out) {
         // A Windows checkout may give the file CRLF line ends; the
         // translation table's keys have none.
         if (!paragraph.empty() && paragraph.back() == '\r') paragraph.pop_back();
-        for (std::size_t mark = paragraph.find(version_mark); mark != std::string::npos;
-             mark = paragraph.find(version_mark, mark)) {
-            paragraph.replace(mark, version_mark.size(), RIFTWII_VERSION);
+        // Translated first: the table's keys keep {version}, which a
+        // translation keeps too, so the version goes in afterwards.
+        std::string shown = tr(paragraph.c_str());
+        for (std::size_t mark = shown.find(version_mark); mark != std::string::npos;
+             mark = shown.find(version_mark, mark)) {
+            shown.replace(mark, version_mark.size(), RIFTWII_VERSION);
             mark += sizeof(RIFTWII_VERSION) - 1;
         }
-        Wrap(tr(paragraph.c_str()), width, out);
+        Wrap(shown, width, out);
     }
 }
 
