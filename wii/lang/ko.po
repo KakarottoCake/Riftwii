@@ -33,8 +33,8 @@ msgstr "플레이어 {1}로 지정할 컨트롤러의 버튼을 누르세요."
 msgid "Y: view  Z: settings  L/R: pages"
 msgstr "Y: 보기  Z: 설정  L/R: 페이지"
 
-msgid "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again"
-msgstr "이 파일은 더 이상 RiftWii가 읽을 수 있는 게임큐브 게임이 아닙니다. 홈으로 돌아가 게임을 다시 목록에 불러오세요"
+msgid "this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again"
+msgstr "이 파일은 더 이상 RiftWii가 읽을 수 있는 게임큐브 게임이 아닙니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 사용하세요"
 
 msgid "Layout"
 msgstr "배치"
