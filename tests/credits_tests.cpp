@@ -12,6 +12,9 @@ namespace {
 
 int failures = 0;
 std::string attribution;
+// The translation of credits.txt's "RiftWii {version}" line; empty leaves
+// that line out, so the other tests see the attribution alone.
+std::string version_line;
 
 #define EXPECT(condition) do { if (!(condition)) { std::cerr << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
 
@@ -78,17 +81,37 @@ void CharacterBoundaries() {
     }
 }
 
+// A translation keeps {version}, and the version goes into the translated
+// text: the table's key has the mark, not this build's version.
+void VersionAfterTranslation() {
+    version_line = "Version {version}";
+    attribution = "covers";
+    const auto lines = riftwii::wii::CreditsLines(80);
+    version_line.clear();
+    EXPECT(!lines.empty() && lines.front() == "Version " RIFTWII_VERSION);
+}
+
 }  // namespace
 
 namespace riftwii::wii {
 
 const char* tr(const char* english) {
     // Isolate the translated attribution while still exercising CreditsLines.
-    return std::string(english).rfind("Emulator covers:", 0) == 0 ? attribution.c_str() : "";
+    const std::string key = english;
+    if (key == "RiftWii {version}") return version_line.c_str();
+    return key.rfind("Emulator covers:", 0) == 0 ? attribution.c_str() : "";
 }
 
 namespace stash {
-bool Find(const char*, const u8*&, u32&) { return false; }
+// credits.txt as the stash would give it: one paragraph per line. The
+// license is left out, so its fixed download message follows.
+bool UnpackText(const char* name, std::string& text, bool* no_memory) {
+    if (no_memory != nullptr) *no_memory = false;
+    if (std::string(name) != "credits.zst") return false;
+    // CRLF after one line and a lone CR after the other: both end a line.
+    text = "RiftWii {version}\r\nEmulator covers: libretro-thumbnails contributors.\r";
+    return true;
+}
 }  // namespace stash
 
 }  // namespace riftwii::wii
@@ -96,6 +119,7 @@ bool Find(const char*, const u8*&, u32&) { return false; }
 int main() {
     TranslatedAttribution();
     CharacterBoundaries();
+    VersionAfterTranslation();
     EXPECT(Wrapped("one two three", 7) == (std::vector<std::string>{"one two", "three"}));
     EXPECT(Wrapped("longword", 4) == (std::vector<std::string>{"long", "word"}));
     return failures ? 1 : 0;

@@ -157,6 +157,32 @@ void TestCamera() {
     EXPECT_EQ(f.pointer[0], 0);  // hidden: not reported
 }
 
+// While the game's HOME Menu runs (rtshape.menu), the pointer the camera
+// shows follows the control stick, as the hand of whoever opened the menu
+// does, and the C-stick leaves it alone.
+void TestPointerInHomeMenu() {
+    rtgcwii w = fresh();
+    Pads p;
+    std::uint8_t* s = p.plug(0);
+    rtshape_out f;
+    rtgcwii_camera(&w, 0, 1);
+    w.shape.menu = 1;
+    s[2] = 72;  // control stick full right
+    rtgcwii_pads(&w, p.s, 1);
+    rtgcwii_sideways(&w, 0, 1, &f);
+    EXPECT_EQ(f.pointer_shown, 1);
+    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    s[2] = 0;
+    s[4] = 72;  // C-stick full right
+    rtgcwii_pads(&w, p.s, 17);
+    rtgcwii_sideways(&w, 0, 17, &f);
+    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    w.shape.menu = 0;
+    rtgcwii_pads(&w, p.s, 33);
+    rtgcwii_sideways(&w, 0, 33, &f);
+    EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
+}
+
 // The camera on but the pointer not wanted (Super Paper Mario and Metroid:
 // Other M change their controls whenever the pointer is seen): off screen
 // until the C-stick moves it, then seen for pointer_show ticks after it
@@ -636,6 +662,7 @@ int main() {
     TestTilt();
     TestCamera();
     TestPointerOnDemand();
+    TestPointerInHomeMenu();
     TestShake();
     TestWords();
     TestWpadStatus();

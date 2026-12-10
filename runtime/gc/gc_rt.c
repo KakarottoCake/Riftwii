@@ -556,7 +556,7 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
         w[GC_TR_CARD_FLUSHES] = card->flushes;
         w[GC_TR_CARD_DIRTY] = card->dirty_count;
         w[GC_TR_CARD_ERROR] = (uint32_t)card->flush_error;
-        w[GC_TR_CARD_LAST] = card->last_cmd << 24 | (card->activity & 0xFFFFFFu);
+        w[GC_TR_CARD_LAST] = card->last_cmd << 24 | (card->activity & 0xFFFFFFu);  /* changes, not polls */
     }
     w[GC_TR_VI_CONFIGURES] = ctx->vi_configures;
     w[GC_TR_VI_MODE] = ctx->vi_mode;
@@ -2038,11 +2038,11 @@ static void gc_leave(struct gc_rt_context* ctx) {
  * Start together on a GameCube controller (the pads as the game reads
  * them; not with GC_FLAG_HOME_ONLY), held for leave_hold ticks; checked
  * at every pad read. Not while storage is preparing buffers, nor within
- * half a second of the game's last memory card access (a save may be
+ * half a second of the game's last memory card write (a save may be
  * under way): the next read tries again. */
 #define GC_CARD_QUIET_TICKS 30375000u  /* half a second of the timebase */
 #define GC_LEAVE_PAD GC_PORTS_LEAVE_BUTTONS  /* Start, L, R, Z */
-/* Since when the memory card has had no access (leave_card_quiet), noted
+/* Since when the memory card has had no write or erase (leave_card_quiet), noted
  * while something waits for it to be quiet. Elapsed checks mask off the
  * low-bit marker so an even tick cannot look like a wrapped timer. */
 static void gc_card_note(struct gc_rt_context* ctx, uint32_t now) {

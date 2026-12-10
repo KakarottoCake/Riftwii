@@ -8,6 +8,22 @@ you want to know more.
 
 For third-party emulators, see [Emulators](#emulators) below.
 
+### Choose controller numbers
+
+Press HOME in RiftWii and select the P1–P4 battery button, **Player
+numbers**. Choose **Assign** under a player, release the opening button,
+then press a button on that player's Wii Remote or Wii U Pro Controller.
+A controller moved from another player leaves that player empty. Assign
+the displaced controller too if you want to keep using it; otherwise it
+disconnects when you close the screen. Waiting ends after 15 seconds if
+no button is pressed. Closing without changes keeps everything as it was.
+
+The chosen numbers take effect when a Wii game starts; RiftWii's menu
+keeps its current controller numbers. Controllers must already be paired
+with the console using SYNC. GameCube ports, USB controllers and the Wii U
+GamePad keep their existing behavior. Dolphin does not save this order.
+GameCube games currently keep their own Bluetooth connection order.
+
 ### Step 1: Check you have these
 
 - [ ] A **Wii**, or a **Wii U**, with the **Homebrew Channel** on it.
@@ -541,6 +557,19 @@ USB drive: choose another Saves option on its page.
   show **Set values**: A asks for each value on a keypad (0-9, A-F; +
   is OK), with the cheat's notes above it, and turns the cheat on.
   **Its values** under it changes them later.
+  Put extra lists beside the main file with names such as
+  `RMCE01 online.txt` or `RMCE01-mod.txt`. RiftWii also finds text files
+  in `sd:/txtcodes/` and `sd:/codes/`, and on mounted USB drives. When
+  there is more than one, **Cheat file: ...** opens a list to choose from.
+  Each game and named Home tile remembers its file, and each file keeps
+  its own ticked cheats. If the chosen file is gone, the main file is
+  used with its own ticks. **Download** only updates the main file.
+  **Edit code** under any cheat lists its code lines. Pick a line to
+  change its digits on the same keypad, then choose **Save** to write
+  the changes to that file. **Cancel** or B leaves it untouched. Notes,
+  other cheats and line endings stay as they were. A temporary file and
+  backup protect the original during saving. USB files can be edited on
+  writable FAT32 drives; NTFS files can only be read.
   If the RiiConnect24 archive has no cheats or cannot be reached,
   RiftWii tries GameHacking.org instead and names it on the page. Its
   downloaded archive stays in `sd:/riftwii/cheats/gamehacking/` for later
@@ -923,6 +952,20 @@ changes at once.
 - **Settings > Help > Tutorial** shows the short tour of the basics
   again: a new SD card
   starts with it, once.
+- **Settings > Help > Start at power-on** (only on a Wii with Priiloader)
+  starts RiftWii by itself when the Wii is turned on. RiftWii gives
+  Priiloader a small program, the same one the RiftWii channel runs, and
+  sets Priiloader to start it. That program only loads
+  `apps/riftwii/boot.dol` from the SD card (or the USB drive), so it never
+  gets out of date: every RiftWii update is started as it is, with nothing
+  to set up again. It needs the RiftWii Channel Installer on the card
+  (`sd:/apps/riftwii_channel/boot.dol`, in RiftWii's zip). If Priiloader
+  already started another program, RiftWii keeps a copy of it and of
+  Priiloader's choice in `sd:/riftwii/priiloader/`, and turning the setting
+  off puts both back. Hold **RESET** while the Wii turns on to open
+  Priiloader's own menu, as before. Going to the Wii Menu from RiftWii
+  still goes to the Wii Menu: Priiloader starts RiftWii only when the Wii
+  is turned on.
 - **Test switches are on** shows up only when `sd:/riftwii/settings.txt`
   has a `debug_off =` line, which turns parts of RiftWii off for
   testing. Clear it unless the RiftWii developers asked you to keep it.
@@ -1092,10 +1135,12 @@ the Wii's own **Screen Position** (Wii Settings > Screen), as Wii games
 do, when RiftWii finds where the game reads its position (the log says
 so); otherwise the game keeps its own.
 
-With **Picture lines** on *On (480p)*, games start in 480p without asking "Turn on
-progressive scan?". Games from 2001 such as Luigi's Mansion would ask
-every time, so RiftWii tells them the console's 480p setting is off and
-switches their picture to 480p itself.
+With **Picture lines** on *On (480p)*, games start in 480p without asking
+"Display in progressive scan mode?". Many games, Paper Mario: The
+Thousand-Year Door and Luigi's Mansion among them, would ask at every
+start, so RiftWii tells them no component cable is plugged in and
+switches their picture to 480p itself. With 480p off, games don't ask
+either, even on a component cable.
 
 **Memory cards** are files on the SD card, in `sd:/riftwii/gc/cards/`:
 one for each game (`GMSE01.raw`), or with **Memory card** set to

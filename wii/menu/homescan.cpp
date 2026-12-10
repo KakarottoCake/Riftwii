@@ -25,8 +25,8 @@ namespace {
 mutex_t g_lock = LWP_MUTEX_NULL;
 lwp_t g_thread = LWP_THREAD_NULL;
 // The scan's stack, riftwii_home_scan_stack, is in wii/core/mem1tail.c:
-// wii/core/mem1tail.ld pins it at 0x80FFC000, which keeps 0x81000000
-// inside it (mem1tail.h says why).
+// wii/core/mem1tail.ld places it so that it always spans 0x81000000
+// (mem1tail.h says why).
 
 // Written by the scan thread, read by the menu's, under g_lock.
 std::string g_status;

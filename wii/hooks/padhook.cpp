@@ -24,6 +24,7 @@
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "memlimits.hpp"
+#include "mem1tail.h"
 #include "pad_hook.h"
 #include "rtgcwii.h"
 #include "pentablet.h"
@@ -2541,11 +2542,16 @@ namespace {
 // catalog (`snapshot`), and plan_pad_hook decides again from that same
 // copy, so the two always pick the same build. The kept catalog
 // (g_pad_kept) is what plan_pad_hook copies into the game.
-rthid_catalog g_pad_catalog;
-rthid_catalog g_pad_kept;
+rthid_catalog& g_pad_catalog = riftwii_pad_catalog;
+rthid_catalog& g_pad_kept = riftwii_pad_kept;
 void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
     rthid_catalog& catalog = g_pad_catalog;
-    if (snapshot) HidPadsCopyCatalog(catalog);
+    if (snapshot) {
+        // These buffers need no initial contents, so they can follow the
+        // pinned scan stack instead of crowding the test DOL's .bss.
+        HidPadsCopyCatalog(catalog);
+        std::memset(&g_pad_kept, 0, sizeof(g_pad_kept));
+    }
     // A code build (its blob goes to MEM2's top, through veneers) takes the
     // USB controllers plugged in when it starts and no others: room for
     // those, their mappings, and the blob without what none of them needs

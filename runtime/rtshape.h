@@ -86,6 +86,13 @@ struct rtshape {
     uint32_t pointer_on;
     uint32_t pointer_l;
     uint32_t pointer_l_spoiled;
+    /* The game's HOME Menu runs (set by the pad code before each sample,
+     * from rthome_menu_runs): the Nunchuk and sideways forms' pointer
+     * follows the control stick, not the C-stick, so every player's hand
+     * in that menu moves with the same stick as the hand of whoever opened
+     * it (the HOME Menu's own stand-in has its pointer there; Grant, 5 Dec
+     * console run, Mario Kart Wii). In every build, as above. */
+    uint32_t menu;
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,

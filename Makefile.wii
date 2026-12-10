@@ -70,6 +70,10 @@ EXCLUDES	+=	src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgpupdater.cpp src/ctgpr/ctgppac
 # (Makefile.plugin's appstore_SRC, docs/APPSTORE.md), loaded only while the
 # store is open. The host tests still build them (CMakeLists.txt).
 EXCLUDES	+=	src/net/applist.cpp src/net/appcatalog.cpp
+# The USB controller layouts' text is the host build's only: the Wii keeps
+# it in the start-up stash (builtinpads.zst below,
+# wii/controllers/builtinpadstash.cpp).
+EXCLUDES	+=	src/data/builtinpads_text.cpp
 INCLUDES	:=	$(WII_DIRS) vendor-libgui/source include runtime runtime/resident runtime/pad runtime/gc runtime/shot runtime/fault runtime/vsd vendor-pugixml/src vendor-bearssl/inc vendor-wwfc vendor-zstd \
 				channel/common build-runtime vendor-usmb2 vendor-unfs4
 DATA		:=	wii/assets wii/lang vendor-gecko vendor-libgui/source/images vendor-libgui/source/fonts vendor-libgui/source/sounds vendor-libgui/source/lang \
@@ -115,6 +119,14 @@ LDFLAGS		+=	-T $(PROJECT_ROOT)/wii/core/noexcept.ld -T $(DEVKITPPC)/powerpc-eabi
 # FILE and console output share snprintf's formatter. Keep stdio's writes
 # and buffering, without a second 15 KiB engine (wii/core/streamprint.cpp).
 LDFLAGS		+=	-Wl,--wrap=printf,--wrap=fprintf,--wrap=vprintf,--wrap=vfprintf
+# NAND file reads that end partway through a cache line read that piece
+# through a line of their own (wii/core/iosread.cpp).
+LDFLAGS		+=	-Wl,--wrap=IOS_Read
+# Bound storage requests during a USB scan without changing libogc. The
+# adapter keeps late IOS answers away from the storage driver's freed handles.
+LDFLAGS		+=	-Wl,--wrap=USB_WriteBlkMsgAsync,--wrap=USB_WriteCtrlMsgAsync \
+				-Wl,--wrap=USB_ClearHalt,--wrap=USB_GetConfiguration,--wrap=USB_SetConfiguration \
+				-Wl,--wrap=USB_SetAlternativeInterface,--wrap=SYS_SetAlarm,--wrap=usleep
 
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
@@ -128,7 +140,16 @@ LDFLAGS		+=	-Wl,--wrap=printf,--wrap=fprintf,--wrap=vprintf,--wrap=vfprintf
 # libogc's functions above: two keep wiiuse from taking a uDraw for a Classic
 # Controller, one hides tablets and the GameCube adapter from libogc's own
 # USB mouse and keyboard scans.
-LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte $(LIBOGC_LIB)/libmad.a -lasnd -logc -lvorbisidec -logg -lfreetype -lbz2
+# The Bluetooth stack (libbte) is linked from a copy whose zero-filled
+# sections are renamed .latebss (LATE_BSS_LIBS, below): wii/core/mem1tail.ld
+# puts those past the 16 MiB line, after the buffers that may hold it, so
+# their 290 KiB leave the room under the line. Only as much moves as keeps
+# the program reaching the section's floor (tools/check_mem1_line.py
+# reports the bytes left unused when it doesn't): libmad's 120 KiB too
+# left 41 KiB of the release build's MEM1 unused on 10 Dec 2026.
+LATE_BSS_LIBS :=	libbte-late.a
+LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse libbte-late.a $(LIBOGC_LIB)/libmad.a -lasnd -logc \
+		-lvorbisidec -logg -lfreetype -lbz2
 # Linked after every library, so its .bss (Home's scan stack) is the last
 # in RiftWii's .bss and spans 0x81000000, where libogc's start-up copies
 # its DSP boot code (wii/core/mem1tail.h). Checked after the link, below.
@@ -215,10 +236,13 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.ttf) \
 BINFILES	+=	riftwii_rt.zst riftwii_rt_rvz.zst riftwii_rt_rvz.rel riftwii_shot.bin riftwii_fault.bin riftwii_wlog.bin riftwii_wlog_trace.bin riftwii_wlog_translate.bin riftwii_vsd.bin codehandleronly.bin codehandler.bin codehandlerslota.bin riftwii_stub.bin
 # The start-up stash (wii/core/stash.hpp): not linked, but added to the
 # DOL as a section above .bss that crt0 copies to MEM2, so its MEM1 is
-# the heap's after the start. The GPL's text (credits) and translations
-# (wii/lang/*.po), zstd-compressed. All menu fonts are external files.
-export STASHFILES	:=	licence.zst \
-					$(foreach dir,$(DATA),$(addsuffix .zst,$(notdir $(wildcard $(dir)/*.po))))
+# the heap's after the start. The GPL's text and the credits (credits.cpp),
+# the built-in USB controller layouts (builtinpads.zst) and translations
+# (wii/lang/*.po), zstd-compressed: the English lines once (msgids.zst),
+# then each language's translated lines alone (<lang>.str.zst), as
+# tools/split_po.py splits them. All menu fonts are external files.
+export STASHFILES	:=	licence.zst credits.zst builtinpads.zst msgids.zst \
+					$(foreach dir,$(DATA),$(addsuffix .str.zst,$(basename $(notdir $(wildcard $(dir)/*.po)))))
 
 #---------------------------------------------------------------------------------
 # use CXX for linking C++ projects, CC for standard C
@@ -352,10 +376,19 @@ endif
 # devkitPro's link rule, except that mem1tail.o, a prerequisite so a
 # change to it relinks, is left out of $^: it is linked from LIBS, after
 # every library.
-$(OUTPUT).elf: $(OFILES) $(PROJECT_ROOT)/build-bearssl/libbearssl.a $(MEM1_TAIL)
+# A copy of a libogc library with every .bss* section renamed .latebss*
+# (.bss.ram_block becomes .latebss.ram_block), which rvl.ld's .bss rule
+# does not match, so wii/core/mem1tail.ld can place them. Small data
+# (.sbss) stays where it is: the code reaches it through r13.
+lib%-late.a: $(LIBOGC_LIB)/lib%.a $(PROJECT_ROOT)/Makefile.wii
+	@echo late bss ... $(notdir $@)
+	@renames=$$($(PREFIX)objdump -h $< | awk '$$2 ~ /^\.bss/ { print "--rename-section " $$2 "=.latebss" substr($$2, 5) }' | sort -u); \
+		$(OBJCOPY) $$renames $< $@
+
+$(OUTPUT).elf: $(OFILES) $(PROJECT_ROOT)/build-bearssl/libbearssl.a $(MEM1_TAIL) $(LATE_BSS_LIBS)
 	$(SILENTMSG) linking ... $(notdir $@)
 	$(ADD_COMPILE_COMMAND) end
-	$(SILENTCMD)$(LD) $(filter-out $(MEM1_TAIL),$^) $(LDFLAGS) $(LIBPATHS) $(LIBS) -o $@
+	$(SILENTCMD)$(LD) $(filter-out $(MEM1_TAIL) $(LATE_BSS_LIBS),$^) $(LDFLAGS) $(LIBPATHS) $(LIBS) -o $@
 
 # The plugins, built with this build's version and stamp (Makefile.plugin).
 .PHONY: plugins
@@ -402,13 +435,33 @@ $(TEST_USERS): $(TEST_STAMP)
 # The menu's translations (wii/core/i18n.cpp) and the GPL
 # (credits.cpp) are zstd-compressed into the start-up stash (above) and
 # unpacked when needed: none of them takes MEM1 after the start.
-%.po.zst : %.po
+LANG_PO_FILES := $(foreach dir,$(DATA),$(wildcard $(PROJECT_ROOT)/$(dir)/*.po))
+msgids.zst : $(LANG_PO_FILES) $(PROJECT_ROOT)/tools/split_po.py
 	@echo $(notdir $@)
-	@zstd -q -19 -f -o $@ $<
+	@$(PYTHON) $(PROJECT_ROOT)/tools/split_po.py ids $(LANG_PO_FILES) > msgids.txt
+	@zstd -q -19 -f -o $@ msgids.txt
+
+%.str.zst : %.po $(PROJECT_ROOT)/tools/split_po.py
+	@echo $(notdir $@)
+	@$(PYTHON) $(PROJECT_ROOT)/tools/split_po.py strings $< > $*.str
+	@zstd -q -19 -f -o $@ $*.str
 
 licence.zst : $(PROJECT_ROOT)/LICENSE
 	@echo $(notdir $@)
 	@zstd -q -19 -f -o $@ $<
+
+credits.zst : $(PROJECT_ROOT)/wii/menu/credits.txt
+	@echo $(notdir $@)
+	@zstd -q -19 -f -o $@ $<
+
+# The same text as src/data/builtinpads_text.cpp, from the same script and
+# inputs, so the table's offsets (builtinpads_data.cpp) point into it. It
+# depends on that committed copy rather than on the .ini files, some of
+# whose names have spaces make can't take; CI checks the copy matches them.
+builtinpads.zst : $(PROJECT_ROOT)/tools/make_builtin_pads.py $(PROJECT_ROOT)/src/data/builtinpads_text.cpp
+	@echo $(notdir $@)
+	@$(PYTHON) $(PROJECT_ROOT)/tools/make_builtin_pads.py --text builtinpads.txt
+	@zstd -q -19 -f -o $@ builtinpads.txt
 
 %.png.o %_png.h : %.png
 	@echo $(notdir $<)

@@ -13,12 +13,60 @@ sd:/riftwii/lang/<lang>.po (same format).
 """
 
 import os
+import re
 
 LANGS = ["es", "ja", "pt", "it"]
 NAMES = {"es": "Spanish", "ja": "Japanese", "pt": "Portuguese", "it": "Italian"}
 
 # msgid: (es, ja, pt, it)
 T = {
+
+    # HOME Menu player assignment
+    "Player numbers": (
+        "Números de jugador",
+        "プレイヤー番号",
+        "Números dos jogadores",
+        "Numeri giocatore"),
+    "Player {1}": (
+        "Jugador {1}",
+        "プレイヤー{1}",
+        "Jogador {1}",
+        "Giocatore {1}"),
+    "Assign": (
+        "Asignar",
+        "割り当て",
+        "Atribuir",
+        "Assegna"),
+    "Wii Remote + Classic Controller": (
+        "Mando de Wii + mando clásico",
+        "Wiiリモコン + クラシックコントローラー",
+        "Wii Remote + Controle Clássico",
+        "Telecomando Wii + controller classico"),
+    "Player numbers need registered controllers. Pair them with SYNC first.": (
+        "Los números de jugador necesitan mandos registrados. Sincronízalos primero con SYNC.",
+        "プレイヤー番号には登録済みのコントローラーが必要です。先にSYNCで登録してください。",
+        "Os números dos jogadores precisam de controles registrados. Sincronize-os com SYNC primeiro.",
+        "I numeri giocatore richiedono controller registrati. Sincronizzali prima con SYNC."),
+    "Choose Assign, then press a controller button.": (
+        "Elige Asignar y pulsa un botón del mando.",
+        "割り当てを選んで、コントローラーのボタンを押してください。",
+        "Escolha Atribuir e aperte um botão do controle.",
+        "Scegli Assegna, poi premi un pulsante del controller."),
+    "Wii games use these numbers. The menu keeps its current numbers.": (
+        "Los juegos de Wii usarán estos números. El menú mantiene los actuales.",
+        "Wiiのゲームではこの番号を使います。メニューの番号は変わりません。",
+        "Os jogos de Wii usam estes números. O menu mantém os números atuais.",
+        "I giochi Wii usano questi numeri. Il menu mantiene quelli attuali."),
+    "Pair this controller with SYNC first.": (
+        "Sincroniza este mando con SYNC primero.",
+        "先にこのコントローラーをSYNCで登録してください。",
+        "Sincronize este controle com SYNC primeiro.",
+        "Sincronizza prima questo controller con SYNC."),
+    "Press any button on the controller for Player {1}.": (
+        "Pulsa un botón del mando para el jugador {1}.",
+        "プレイヤー{1}にするコントローラーのボタンを押してください。",
+        "Aperte um botão do controle para o jogador {1}.",
+        "Premi un pulsante del controller per il giocatore {1}."),
     "Y: view  Z: settings  L/R: pages": (
         "Y: vista  Z: ajustes  L/R: páginas",
         "Y: 表示  Z: 設定  L/R: ページ",
@@ -488,6 +536,11 @@ T = {
     "Tutorial": ("Tutorial", "チュートリアル", "Tutorial", "Tutorial"),
     "Show": ("Ver", "表示", "Ver", "Mostra"),
     "Credits and license": ("Créditos y licencia", "クレジットとライセンス", "Créditos e licença", "Riconoscimenti e licenza"),
+    "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.": (
+        "No se pudieron desempaquetar los créditos. NOTICE.md, en el código fuente y en cada versión, enumera cada parte de RiftWii con su origen y licencia.",
+        "クレジットを展開できませんでした。ソースと各リリースにあるNOTICE.mdに、RiftWiiの各部分の出どころとライセンスが載っています。",
+        "Não foi possível descompactar os créditos. O NOTICE.md, no código-fonte e em cada versão, lista cada parte do RiftWii com a sua origem e licença.",
+        "Impossibile estrarre i riconoscimenti. NOTICE.md, nel codice sorgente e in ogni versione, elenca ogni parte di RiftWii con la sua origine e licenza."),
     "View": ("Ver", "表示", "Ver", "Vedi"),
     "A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.": (
         "Un juego de GameCube va en su propia carpeta, como usb:/games/<su ID>/game.iso.",
@@ -2082,6 +2135,15 @@ T = {
 # Korean, a table of its own (msgid: text), from DDinghoya's translation
 # (pull request 20). A msgid missing here shows in English.
 KO = {
+    "Player numbers": "플레이어 번호",
+    "Player {1}": "플레이어 {1}",
+    "Assign": "지정",
+    "Wii Remote + Classic Controller": "Wii 리모컨 + 클래식 컨트롤러",
+    "Player numbers need registered controllers. Pair them with SYNC first.": "플레이어 번호를 지정하려면 등록된 컨트롤러가 필요합니다. 먼저 SYNC로 연결하세요.",
+    "Choose Assign, then press a controller button.": "지정을 선택한 다음 컨트롤러의 버튼을 누르세요.",
+    "Wii games use these numbers. The menu keeps its current numbers.": "Wii 게임에서는 이 번호를 사용합니다. 메뉴의 번호는 유지됩니다.",
+    "Pair this controller with SYNC first.": "먼저 이 컨트롤러를 SYNC로 연결하세요.",
+    "Press any button on the controller for Player {1}.": "플레이어 {1}로 지정할 컨트롤러의 버튼을 누르세요.",
     "Layout": "배치",
     "Choose": "선택",
     "Y: view  Z: settings  L/R: pages": "Y: 보기  Z: 설정  L/R: 페이지",
@@ -2435,6 +2497,8 @@ KO = {
         "표시",
     "Credits and license":
         "크레딧 및 라이선스",
+    "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.":
+        "크레딧을 풀지 못했습니다. 소스와 각 릴리스에 있는 NOTICE.md에 RiftWii의 모든 부분과 그 출처, 라이선스가 나와 있습니다.",
     "View":
         "보기",
     "Adapter: working":
@@ -3763,6 +3827,15 @@ KO = {
 # French, a table of its own (msgid: text), from MidyGamy's translation
 # (pull request 22). A msgid missing here shows in English.
 FR = {
+    "Player numbers": "Numéros des joueurs",
+    "Player {1}": "Joueur {1}",
+    "Assign": "Attribuer",
+    "Wii Remote + Classic Controller": "Télécommande Wii + manette classique",
+    "Player numbers need registered controllers. Pair them with SYNC first.": "Les numéros de joueur nécessitent des manettes enregistrées. Synchronisez-les d’abord avec SYNC.",
+    "Choose Assign, then press a controller button.": "Choisissez Attribuer, puis appuyez sur un bouton de la manette.",
+    "Wii games use these numbers. The menu keeps its current numbers.": "Les jeux Wii utilisent ces numéros. Le menu conserve ses numéros actuels.",
+    "Pair this controller with SYNC first.": "Synchronisez d’abord cette manette avec SYNC.",
+    "Press any button on the controller for Player {1}.": "Appuyez sur un bouton de la manette du joueur {1}.",
     "Layout": "Disposition",
     "Choose": "Choisir",
     "Y: view  Z: settings  L/R: pages": "Y: vue  Z: options  L/R: pages",
@@ -4116,6 +4189,8 @@ FR = {
         "Afficher",
     "Credits and license":
         "Crédits et licence",
+    "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.":
+        "Impossible de décompresser les crédits. NOTICE.md, dans le code source et dans chaque version, liste chaque partie de RiftWii avec son origine et sa licence.",
     "View":
         "Voir",
     "Adapter: working":
@@ -6472,28 +6547,25 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    'Set up network shares in Settings': ('Configura carpetas compartidas en Ajustes', '設定でネットワーク共有を設定できる', 'Configure pastas compartilhadas nas Configurações', 'Configura le cartelle condivise nelle Impostazioni'),
-    'Network games stream much faster': ('Los juegos en red cargan mucho más rápido', 'ネットワークのゲームがずっと速く読み込める', 'Jogos pela rede carregam muito mais rápido', 'I giochi in rete si caricano molto più velocemente'),
-    'Classic Controllers can play as GameCube controllers': ('El Mando Clásico puede jugar como mando de GameCube', 'クラシックコントローラをGameCubeコントローラとして使える', 'O Controle Clássico pode jogar como controle de GameCube', 'Il Controller Classic può giocare come controller GameCube'),
-    'GameCube controllers rumble as Wii Remotes': ('Los mandos de GameCube vibran como mandos de Wii', 'Wiiリモコン役のGameCubeコントローラが振動する', 'Controles de GameCube vibram como Wii Remote', 'I controller GameCube vibrano come telecomandi Wii'),
-    'Turn crash logs off for one game': ('Desactiva los registros de fallos para un juego', 'ゲームごとにクラッシュログをオフにできる', 'Desligue os registros de travamento de um jogo', 'Disattiva i registri degli arresti per un gioco'),
-    'Rock Band DLC from WAD files': ('DLC de Rock Band desde archivos WAD', 'WADファイルからRock BandのDLCを使える', 'DLC de Rock Band a partir de arquivos WAD', 'DLC di Rock Band dai file WAD'),
+    '3D covers turn on a big wheel': ('Las portadas 3D giran en una gran rueda', '3Dパッケージが大きなホイールで回る', 'As capas 3D giram numa grande roda', 'Le copertine 3D girano su una grande ruota'),
+    'The disc drive has a 3D case of its own': ('El lector de discos tiene su propia caja 3D', 'ディスクドライブに専用の3Dパッケージ', 'O leitor de discos tem sua própria caixa 3D', 'Il lettore di dischi ha una sua custodia 3D'),
+    'RiftWii uses less memory, and the download is smaller': ('RiftWii usa menos memoria y la descarga es menor', 'RiftWiiのメモリ使用量とダウンロードサイズを削減', 'O RiftWii usa menos memória e o download é menor', 'RiftWii usa meno memoria e il download è più piccolo'),
+    "Reading the Wii's own files is fixed on a real Wii": ('Leer los archivos de la propia Wii, corregido en consola', '本体のWiiでWii内部のファイル読み込みを修正', 'Leitura dos arquivos do próprio Wii corrigida no console', 'Lettura dei file della Wii corretta sulla console'),
+    'USB controller layouts load again after low memory': ('Los perfiles de mandos USB cargan tras falta de memoria', 'メモリ不足の後もUSBコントローラの設定を再読み込み', 'Perfis de controles USB carregam após pouca memória', 'I profili dei controller USB si caricano dopo poca memoria'),
 })
 KO.update({
-    'Set up network shares in Settings': '설정에서 네트워크 공유 폴더 설정',
-    'Network games stream much faster': '네트워크 게임을 훨씬 빠르게 불러오기',
-    'Classic Controllers can play as GameCube controllers': '클래식 컨트롤러를 게임큐브 컨트롤러로 사용',
-    'GameCube controllers rumble as Wii Remotes': 'Wii 리모컨 역할의 게임큐브 컨트롤러 진동',
-    'Turn crash logs off for one game': '게임별로 충돌 기록 끄기',
-    'Rock Band DLC from WAD files': 'WAD 파일로 Rock Band DLC 사용',
+    '3D covers turn on a big wheel': '3D 커버가 큰 바퀴 위에서 돌아감',
+    'The disc drive has a 3D case of its own': '디스크 드라이브 전용 3D 케이스',
+    'RiftWii uses less memory, and the download is smaller': 'RiftWii가 메모리를 덜 쓰고 다운로드도 작아짐',
+    "Reading the Wii's own files is fixed on a real Wii": '실제 Wii에서 Wii 내부 파일 읽기 수정',
+    'USB controller layouts load again after low memory': '메모리가 부족했어도 USB 컨트롤러 설정을 다시 읽음',
 })
 FR.update({
-    'Set up network shares in Settings': 'Configurez les partages réseau dans les Paramètres',
-    'Network games stream much faster': 'Les jeux en réseau se chargent bien plus vite',
-    'Classic Controllers can play as GameCube controllers': 'La manette classique peut jouer comme une manette GameCube',
-    'GameCube controllers rumble as Wii Remotes': 'Les manettes GameCube vibrent comme des télécommandes Wii',
-    'Turn crash logs off for one game': 'Désactivez les journaux de plantage pour un jeu',
-    'Rock Band DLC from WAD files': 'DLC de Rock Band depuis des fichiers WAD',
+    '3D covers turn on a big wheel': 'Les jaquettes 3D tournent sur une grande roue',
+    'The disc drive has a 3D case of its own': 'Le lecteur de disque a son propre boîtier 3D',
+    'RiftWii uses less memory, and the download is smaller': 'RiftWii utilise moins de mémoire, téléchargement allégé',
+    "Reading the Wii's own files is fixed on a real Wii": 'Lecture des fichiers de la Wii corrigée sur console',
+    'USB controller layouts load again after low memory': 'Profils des manettes USB rechargés après manque de mémoire',
 })
 
 T.update({
@@ -8087,13 +8159,17 @@ def check(repo):
                "src/net/netshare.cpp", "wii/online/netshares.cpp",
                "plugins/appstore/storeui.cpp", "plugins/appstore/storedata.cpp", "plugins/appstore/storeentry.cpp", "src/net/appcatalog.cpp"]
     text = "".join(open(os.path.join(repo, p), encoding="utf-8").read() for p in sources)
+    # The credits' paragraphs (wii/menu/credits.txt) go through tr() too,
+    # one per line, so a translation of one is looked up there. Lines end
+    # as wii/menu/credits.cpp ends them: at LF, CRLF or a lone CR.
+    credits = open(os.path.join(repo, "wii/menu/credits.txt"), encoding="utf-8", newline="").read()
+    text += "".join('"%s"' % escape(line) for line in re.split(r"\r\n|\r|\n", credits) if line)
     missing = [k for k in T if '"%s"' % escape(k) not in text]
     for k in missing:
         print("not in the sources:", k)
     # And which tr("...") in the menu's code has no entry yet, so new text
     # is not left in English unnoticed.
     import glob
-    import re
     untranslated = set()
     # The plugins too (docs/PLUGINS.md): their text is shown through the
     # loader's tr(), so it needs its translations here like the menu's.
@@ -8142,6 +8218,9 @@ MORE["fr"]["Log"] = "Journal"
 T["Press any button to see what RiftWii is doing."] = ("Pulsa cualquier botón para ver qué está haciendo RiftWii.", "ボタンを押すとRiftWiiの処理内容を表示します。", "Aperte qualquer botão para ver o que o RiftWii está fazendo.", "Premi un tasto qualsiasi per vedere cosa sta facendo RiftWii.")
 MORE["ko"]["Press any button to see what RiftWii is doing."] = "아무 버튼이나 누르면 RiftWii가 하는 일을 볼 수 있습니다."
 MORE["fr"]["Press any button to see what RiftWii is doing."] = "Appuyez sur un bouton pour voir ce que fait RiftWii."
+T["Press a button on a GameCube controller to see what RiftWii is doing."] = ("Pulsa un botón de un mando de GameCube para ver qué está haciendo RiftWii.", "ゲームキューブコントローラーのボタンを押すとRiftWiiの処理内容を表示します。", "Aperte um botão de um controle de GameCube para ver o que o RiftWii está fazendo.", "Premi un tasto di un controller GameCube per vedere cosa sta facendo RiftWii.")
+MORE["ko"]["Press a button on a GameCube controller to see what RiftWii is doing."] = "게임큐브 컨트롤러의 버튼을 누르면 RiftWii가 하는 일을 볼 수 있습니다."
+MORE["fr"]["Press a button on a GameCube controller to see what RiftWii is doing."] = "Appuyez sur un bouton d’une manette GameCube pour voir ce que fait RiftWii."
 
 
 # Game management: own display names and visibility, never file renames.
@@ -10418,11 +10497,11 @@ T.update({
         "ゲームごとにカバーの表を表示します。",
         "Mostra a capa de cada jogo.",
         "Mostra la copertina di ogni gioco."),
-    "Show 3D game boxes in a circle.": (
-        "Muestra las cajas 3D de los juegos en un círculo.",
-        "ゲームの3Dケースを輪に並べます。",
-        "Mostra as caixas 3D dos jogos em círculo.",
-        "Mostra le confezioni 3D dei giochi in cerchio."),
+    "Show 3D game boxes on a turning wheel.": (
+        "Muestra las cajas 3D de los juegos sobre una rueda que gira.",
+        "ゲームの3Dケースを回る輪の上に並べます。",
+        "Mostra as caixas 3D dos jogos sobre uma roda que gira.",
+        "Mostra le confezioni 3D dei giochi su una ruota che gira."),
     "Fan out the game boxes.": (
         "Coloca las cajas de los juegos en abanico.",
         "ゲームの箱を広げて並べます。",
@@ -11406,8 +11485,8 @@ KO.update({
         "모든 게임을 표시하거나, 한 드라이브나 Wii 본체의 게임만 표시해요.",
     "Show the front cover of each game.":
         "게임마다 앞 표지를 보여 줘요.",
-    "Show 3D game boxes in a circle.":
-        "3D 게임 상자를 둥글게 배치해요.",
+    "Show 3D game boxes on a turning wheel.":
+        "3D 게임 상자를 도는 바퀴 위에 배치해요.",
     "Fan out the game boxes.":
         "게임 상자를 부채꼴로 펼쳐요.",
     "Line up the game boxes on a shelf.":
@@ -11830,8 +11909,8 @@ FR.update({
         "Affiche tous vos jeux, ou seulement ceux d’un support ou de la Wii elle-même.",
     "Show the front cover of each game.":
         "Affiche le devant de chaque jaquette.",
-    "Show 3D game boxes in a circle.":
-        "Dispose les boîtes 3D des jeux en cercle.",
+    "Show 3D game boxes on a turning wheel.":
+        "Dispose les boîtes 3D des jeux sur une roue qui tourne.",
     "Fan out the game boxes.":
         "Dispose les boîtes des jeux en éventail.",
     "Line up the game boxes on a shelf.":
@@ -12747,6 +12826,302 @@ T['The connection could not be set up. See session.log for details.'] = (
 )
 KO['The connection could not be set up. See session.log for details.'] = '연결하지 못했습니다. 자세한 내용은 session.log를 확인하세요.'
 FR['The connection could not be set up. See session.log for details.'] = 'Impossible d’établir la connexion. Consultez session.log pour les détails.'
+
+# Choosing cheat files and editing their code lines.
+T.update({
+    "Cheat file: {1}": (
+        "Archivo de trucos: {1}", "コードファイル: {1}",
+        "Arquivo de códigos: {1}", "File dei trucchi: {1}"),
+    "Edit code": (
+        "Editar código", "コードを編集", "Editar código", "Modifica codice"),
+    "Line {1}": (
+        "Línea {1}", "{1}行目", "Linha {1}", "Riga {1}"),
+    "Choose a line to edit, then Save. Cancel keeps the file as it was.": (
+        "Elige una línea para editar y luego Guardar. Cancelar deja el archivo como estaba.",
+        "編集する行を選び、保存してください。キャンセルするとファイルは変更されません。",
+        "Escolha uma linha para editar e depois Salvar. Cancelar mantém o arquivo como estava.",
+        "Scegli una riga da modificare, poi Salva. Annulla lascia il file com’era."),
+    "Could not save code. Check that the drive has room and can be written.": (
+        "No se pudo guardar el código. Comprueba que la unidad tenga espacio y permita escribir.",
+        "コードを保存できませんでした。ドライブの空き容量と書き込みを確認してください。",
+        "Não foi possível salvar o código. Verifique se a unidade tem espaço e permite gravação.",
+        "Impossibile salvare il codice. Controlla che l’unità abbia spazio e consenta la scrittura."),
+    "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it.": (
+        "El código se guardó, pero la unidad USB no se pudo volver a leer. Reinicia RiftWii para usarla.",
+        "コードは保存されましたが、USBドライブをもう一度読み込めませんでした。使うにはRiftWiiを再起動してください。",
+        "O código foi salvo, mas não foi possível ler a unidade USB de novo. Reinicie o RiftWii para usá-la.",
+        "Il codice è stato salvato, ma non è stato possibile rileggere l’unità USB. Riavvia RiftWii per usarla."),
+    "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.": (
+        "El archivo de trucos cambió mientras lo editabas, así que el código no se guardó. Vuelve a abrir Editar código.",
+        "編集中にコードファイルが変更されたため、コードは保存されませんでした。もう一度「コードを編集」を開いてください。",
+        "O arquivo de códigos mudou enquanto você editava, então o código não foi salvo. Abra Editar código de novo.",
+        "Il file dei trucchi è cambiato mentre lo modificavi, quindi il codice non è stato salvato. Apri di nuovo Modifica codice."),
+    "Saved the code of {1}.": (
+        "Se guardó el código de {1}.", "{1}のコードを保存しました。",
+        "O código de {1} foi salvo.", "Codice di {1} salvato."),
+    "Downloaded cheats to {1}. Your chosen file stays selected.": (
+        "Trucos descargados en {1}. El archivo que elegiste sigue seleccionado.",
+        "コードを{1}にダウンロードしました。選んだファイルはそのままです。",
+        "Códigos baixados em {1}. O arquivo escolhido continua selecionado.",
+        "Trucchi scaricati in {1}. Il file scelto resta selezionato."),
+})
+KO.update({
+    "Cheat file: {1}": "치트 파일: {1}",
+    "Saved the code of {1}.": "{1}의 코드를 저장했습니다.",
+    "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it.":
+        "코드는 저장되었지만 USB 드라이브를 다시 읽지 못했습니다. 사용하려면 RiftWii를 다시 시작하세요.",
+    "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.":
+        "편집하는 동안 치트 파일이 바뀌어서 코드가 저장되지 않았습니다. 코드 편집을 다시 여세요.",
+    "Edit code": "코드 편집",
+    "Line {1}": "{1}번째 줄",
+    "Choose a line to edit, then Save. Cancel keeps the file as it was.":
+        "편집할 줄을 선택한 후 저장하세요. 취소하면 파일이 그대로 유지됩니다.",
+    "Could not save code. Check that the drive has room and can be written.":
+        "코드를 저장하지 못했습니다. 드라이브에 여유 공간이 있고 쓰기가 가능한지 확인하세요.",
+    "Downloaded cheats to {1}. Your chosen file stays selected.":
+        "치트를 {1}에 다운로드했습니다. 선택한 파일은 그대로 유지됩니다.",
+})
+FR.update({
+    "Cheat file: {1}": "Fichier de codes : {1}",
+    "Saved the code of {1}.": "Code de {1} enregistré.",
+    "The code was saved, but the USB drive could not be read again. Restart RiftWii to use it.":
+        "Le code a été enregistré, mais le stockage USB n'a pas pu être relu. Redémarrez RiftWii pour l'utiliser.",
+    "The cheat file changed while you were editing, so the code was not saved. Open Edit code again.":
+        "Le fichier de codes a changé pendant la modification, le code n'a donc pas été enregistré. Rouvrez Modifier le code.",
+    "Edit code": "Modifier le code",
+    "Line {1}": "Ligne {1}",
+    "Choose a line to edit, then Save. Cancel keeps the file as it was.":
+        "Choisissez une ligne à modifier, puis Enregistrer. Annuler garde le fichier tel quel.",
+    "Could not save code. Check that the drive has room and can be written.":
+        "Impossible d’enregistrer le code. Vérifiez que le support a de la place et permet l’écriture.",
+    "Downloaded cheats to {1}. Your chosen file stays selected.":
+        "Codes téléchargés dans {1}. Le fichier choisi reste sélectionné.",
+})
+
+T.update({
+    "Start at power-on": (
+        "Iniciar al encender",
+        "電源オンで起動",
+        "Iniciar ao ligar",
+        "Avvia all'accensione"),
+    "Starts RiftWii when the Wii is turned on.": (
+        "Inicia RiftWii al encender la Wii.",
+        "Wiiの電源を入れるとRiftWiiを起動します。",
+        "Inicia o RiftWii quando o Wii é ligado.",
+        "Avvia RiftWii quando accendi la Wii."),
+    "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.": (
+        "RiftWii no puede leer los ajustes de este Priiloader. Actualiza Priiloader y vuelve a intentarlo.",
+        "RiftWiiはこのPriiloaderの設定を読めません。Priiloaderを更新してから、もう一度試してください。",
+        "O RiftWii não consegue ler as configurações deste Priiloader. Atualize o Priiloader e tente de novo.",
+        "RiftWii non riesce a leggere le impostazioni di questo Priiloader. Aggiorna Priiloader, poi riprova."),
+    "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.": (
+        "Ahora Priiloader inicia otro programa. Al activar esto se guarda una copia en la tarjeta SD, y al desactivarlo se vuelve a poner.",
+        "今、Priiloaderは別のプログラムを起動します。オンにするとそのコピーをSDカードに保存し、オフにすると元に戻します。",
+        "Agora o Priiloader inicia outro programa. Ao ativar isto, uma cópia fica no cartão SD, e ao desativar ele volta.",
+        "Ora Priiloader avvia un altro programma. Attivando questa opzione se ne conserva una copia sulla scheda SD, e disattivandola viene rimesso."),
+    "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.": (
+        "Cuando esto está activado, Priiloader inicia el RiftWii de tu tarjeta SD o unidad USB al encender la Wii, así que las actualizaciones se aplican enseguida.",
+        "オンのときは、Wiiの電源を入れるとPriiloaderがSDカードかUSBドライブのRiftWiiを起動するので、更新はすぐに反映されます。",
+        "Quando isto está ativado, o Priiloader inicia o RiftWii do cartão SD ou da unidade USB ao ligar o Wii, então as atualizações valem na hora.",
+        "Quando è attivo, Priiloader avvia il RiftWii sulla scheda SD o sull'unità USB all'accensione della Wii, così gli aggiornamenti valgono subito."),
+    "RiftWii couldn't write to the SD card, so nothing was changed.": (
+        "RiftWii no pudo escribir en la tarjeta SD, así que no se cambió nada.",
+        "RiftWiiがSDカードに書き込めなかったので、何も変更していません。",
+        "O RiftWii não conseguiu gravar no cartão SD, então nada foi mudado.",
+        "RiftWii non è riuscito a scrivere sulla scheda SD, quindi non è cambiato nulla."),
+    "RiftWii couldn't read Priiloader's files, so nothing was changed.": (
+        "RiftWii no pudo leer los archivos de Priiloader, así que no se cambió nada.",
+        "RiftWiiがPriiloaderのファイルを読めなかったので、何も変更していません。",
+        "O RiftWii não conseguiu ler os arquivos do Priiloader, então nada foi mudado.",
+        "RiftWii non è riuscito a leggere i file di Priiloader, quindi non è cambiato nulla."),
+    "On. Priiloader starts RiftWii the next time you turn on the Wii.": (
+        "Activado. Priiloader iniciará RiftWii la próxima vez que enciendas la Wii.",
+        "オンにしました。次にWiiの電源を入れると、PriiloaderがRiftWiiを起動します。",
+        "Ativado. O Priiloader inicia o RiftWii na próxima vez que você ligar o Wii.",
+        "Attivato. Priiloader avvierà RiftWii la prossima volta che accendi la Wii."),
+    "Off. Priiloader starts what it started before.": (
+        "Desactivado. Priiloader inicia lo mismo que antes.",
+        "オフにしました。Priiloaderは前と同じものを起動します。",
+        "Desativado. O Priiloader inicia o mesmo que antes.",
+        "Disattivato. Priiloader avvia ciò che avviava prima."),
+    "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.": (
+        "Esto necesita el instalador del canal de la descarga de RiftWii (apps/riftwii_channel) en la tarjeta SD.",
+        "これには、RiftWiiのダウンロードに入っているチャンネルインストーラー（apps/riftwii_channel）がSDカードに必要です。",
+        "Isto precisa do instalador do canal do download do RiftWii (apps/riftwii_channel) no cartão SD.",
+        "Serve l'installer del canale incluso nel download di RiftWii (apps/riftwii_channel) sulla scheda SD."),
+    "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.": (
+        "El instalador del canal de la tarjeta SD está dañado. Vuelve a copiar apps/riftwii_channel de la descarga de RiftWii.",
+        "SDカードのチャンネルインストーラーが壊れています。RiftWiiのダウンロードからapps/riftwii_channelをもう一度コピーしてください。",
+        "O instalador do canal no cartão SD está danificado. Copie de novo apps/riftwii_channel do download do RiftWii.",
+        "L'installer del canale sulla scheda SD è danneggiato. Copia di nuovo apps/riftwii_channel dal download di RiftWii."),
+    "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.": (
+        "Priiloader aún no ha guardado sus ajustes. Apaga y enciende la Wii una vez y vuelve a intentarlo.",
+        "Priiloaderはまだ設定を保存していません。Wiiの電源を一度切って入れ直してから、もう一度試してください。",
+        "O Priiloader ainda não salvou as configurações. Desligue e ligue o Wii uma vez e tente de novo.",
+        "Priiloader non ha ancora salvato le impostazioni. Spegni e riaccendi la Wii una volta, poi riprova."),
+    "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.": (
+        "La Wii no dejó que RiftWii cambiara Priiloader. Abre RiftWii desde el Canal Homebrew y vuelve a intentarlo.",
+        "WiiがRiftWiiにPriiloaderの変更を許可しませんでした。Homebrew ChannelからRiftWiiを起動して、もう一度試してください。",
+        "O Wii não deixou o RiftWii mudar o Priiloader. Abra o RiftWii pelo Homebrew Channel e tente de novo.",
+        "La Wii non ha permesso a RiftWii di modificare Priiloader. Avvia RiftWii dall'Homebrew Channel, poi riprova."),
+    "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.": (
+        "No se pudo guardar en la tarjeta SD el programa que inicia Priiloader ahora, así que no se cambió nada.",
+        "今Priiloaderが起動するプログラムをSDカードに保存できなかったので、何も変更していません。",
+        "Não deu para salvar no cartão SD o programa que o Priiloader inicia agora, então nada foi mudado.",
+        "Non è stato possibile salvare sulla scheda SD il programma che Priiloader avvia ora, quindi non è cambiato nulla."),
+    "RiftWii ran out of memory. Restart RiftWii, then try again.": (
+        "RiftWii se quedó sin memoria. Reinicia RiftWii y vuelve a intentarlo.",
+        "RiftWiiのメモリーが足りなくなりました。RiftWiiを再起動してから、もう一度試してください。",
+        "O RiftWii ficou sem memória. Reinicie o RiftWii e tente de novo.",
+        "RiftWii ha esaurito la memoria. Riavvia RiftWii, poi riprova."),
+    "A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before.": (
+        "Un cambio en Priiloader no terminó. Desactiva esto para recuperar lo que Priiloader iniciaba antes.",
+        "Priiloaderの変更が途中で止まりました。オフにすると、Priiloaderが前に起動していたものに戻します。",
+        "Uma mudança no Priiloader não terminou. Desative isto para voltar ao que o Priiloader iniciava antes.",
+        "Una modifica a Priiloader non è finita. Disattiva questa opzione per ripristinare ciò che Priiloader avviava prima."),
+    "RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed.": (
+        "No se pudo leer de la tarjeta SD la copia de RiftWii de lo que Priiloader iniciaba antes, así que no se cambió nada.",
+        "Priiloaderが前に起動していたもののRiftWiiのコピーをSDカードから読めなかったので、何も変更していません。",
+        "Não deu para ler do cartão SD a cópia do RiftWii do que o Priiloader iniciava antes, então nada foi mudado.",
+        "Non è stato possibile leggere dalla scheda SD la copia di RiftWii di ciò che Priiloader avviava prima, quindi non è cambiato nulla."),
+    "Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was.": (
+        "El cambio en Priiloader no terminó, pero la Wii sigue arrancando sin problemas. Desactiva esto para dejar Priiloader como estaba.",
+        "Priiloaderの変更が途中で止まりましたが、Wiiは問題なく起動します。オフにするとPriiloaderを元に戻します。",
+        "A mudança no Priiloader não terminou, mas o Wii continua ligando sem problemas. Desative isto para deixar o Priiloader como estava.",
+        "La modifica a Priiloader non è finita, ma la Wii si avvia comunque senza problemi. Disattiva questa opzione per riportare Priiloader com'era."),
+    "Start RiftWii when the Wii turns on?": (
+        "¿Iniciar RiftWii al encender la Wii?",
+        "Wiiの電源を入れたらRiftWiiを起動しますか？",
+        "Iniciar o RiftWii quando o Wii ligar?",
+        "Avviare RiftWii quando si accende la Wii?"),
+    "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader.": (
+        "Priiloader iniciará RiftWii cada vez que enciendas la Wii. Para ir al menú de Wii, usa el menú HOME de RiftWii, o mantén RESET al encender la Wii para abrir Priiloader.",
+        "Wiiの電源を入れるたびに、PriiloaderがRiftWiiを起動します。Wiiメニューに行くには、RiftWiiのHOMEメニューを使うか、電源を入れるときにRESETを押し続けてPriiloaderを開いてください。",
+        "O Priiloader vai iniciar o RiftWii toda vez que você ligar o Wii. Para ir ao Menu Wii, use o Menu HOME do RiftWii, ou segure RESET ao ligar o Wii para abrir o Priiloader.",
+        "Priiloader avvierà RiftWii ogni volta che accendi la Wii. Per andare al menu Wii, usa il menu HOME di RiftWii, oppure tieni premuto RESET mentre accendi la Wii per aprire Priiloader."),
+    "Changing Priiloader's settings...": (
+        "Cambiando los ajustes de Priiloader...",
+        "Priiloaderの設定を変更しています...",
+        "Mudando as configurações do Priiloader...",
+        "Modifica delle impostazioni di Priiloader..."),
+})
+KO.update({
+    "Start at power-on": "전원을 켜면 시작",
+    "Starts RiftWii when the Wii is turned on.": "Wii를 켜면 RiftWii를 시작해요.",
+    "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.":
+        "RiftWii가 이 Priiloader의 설정을 읽을 수 없어요. Priiloader를 업데이트한 뒤 다시 시도하세요.",
+    "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.":
+        "지금은 Priiloader가 다른 프로그램을 시작해요. 이 설정을 켜면 그 사본을 SD 카드에 보관하고, 끄면 되돌려 놓아요.",
+    "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.":
+        "이 설정을 켜 두면 Wii를 켤 때 Priiloader가 SD 카드나 USB 드라이브에 있는 RiftWii를 시작하므로 업데이트가 바로 적용돼요.",
+    "RiftWii couldn't write to the SD card, so nothing was changed.":
+        "RiftWii가 SD 카드에 쓰지 못해서 아무것도 바꾸지 않았어요.",
+    "RiftWii couldn't read Priiloader's files, so nothing was changed.":
+        "RiftWii가 Priiloader의 파일을 읽지 못해서 아무것도 바꾸지 않았어요.",
+    "On. Priiloader starts RiftWii the next time you turn on the Wii.":
+        "켰어요. 다음에 Wii를 켜면 Priiloader가 RiftWii를 시작해요.",
+    "Off. Priiloader starts what it started before.": "껐어요. Priiloader는 전과 같은 것을 시작해요.",
+    "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.":
+        "RiftWii 다운로드에 들어 있는 채널 설치 프로그램(apps/riftwii_channel)이 SD 카드에 있어야 해요.",
+    "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.":
+        "SD 카드의 채널 설치 프로그램이 손상됐어요. RiftWii 다운로드에서 apps/riftwii_channel을 다시 복사하세요.",
+    "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.":
+        "Priiloader가 아직 설정을 저장하지 않았어요. Wii를 한 번 껐다 켠 뒤 다시 시도하세요.",
+    "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.":
+        "Wii가 RiftWii의 Priiloader 변경을 허용하지 않았어요. Homebrew Channel에서 RiftWii를 시작한 뒤 다시 시도하세요.",
+    "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.":
+        "지금 Priiloader가 시작하는 프로그램을 SD 카드에 저장하지 못해서 아무것도 바꾸지 않았어요.",
+    "RiftWii ran out of memory. Restart RiftWii, then try again.":
+        "RiftWii의 메모리가 부족해요. RiftWii를 다시 시작한 뒤 다시 시도하세요.",
+    "A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before.":
+        "Priiloader 변경이 끝나지 않았어요. 이 설정을 끄면 Priiloader가 전에 시작하던 것으로 되돌려요.",
+    "RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed.":
+        "Priiloader가 전에 시작하던 것의 RiftWii 사본을 SD 카드에서 읽지 못해서 아무것도 바꾸지 않았어요.",
+    "Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was.":
+        "Priiloader 변경이 끝나지 않았지만 Wii는 문제없이 켜져요. 이 설정을 끄면 Priiloader를 원래대로 되돌려요.",
+    "Start RiftWii when the Wii turns on?": "Wii를 켜면 RiftWii를 시작할까요?",
+    "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader.":
+        "Wii를 켤 때마다 Priiloader가 RiftWii를 시작해요. Wii 메뉴로 가려면 RiftWii의 HOME 메뉴를 쓰거나, Wii를 켤 때 RESET을 누르고 있어 Priiloader를 여세요.",
+    "Changing Priiloader's settings...": "Priiloader 설정을 바꾸는 중...",
+})
+FR.update({
+    "Start at power-on": "Lancer à l'allumage",
+    "Starts RiftWii when the Wii is turned on.": "Lance RiftWii quand la Wii s'allume.",
+    "RiftWii can't read this Priiloader's settings. Update Priiloader, then try again.":
+        "RiftWii ne peut pas lire les réglages de ce Priiloader. Mettez Priiloader à jour, puis réessayez.",
+    "Priiloader starts another program now. Turning this on keeps a copy of it on the SD card, and turning it off puts it back.":
+        "Priiloader lance un autre programme pour l'instant. Activer ceci en garde une copie sur la carte SD, et le désactiver le remet.",
+    "When this is on, Priiloader starts the RiftWii on your SD card or USB drive as the Wii turns on, so updates apply right away.":
+        "Quand ceci est activé, Priiloader lance le RiftWii de votre carte SD ou de votre stockage USB à l'allumage de la Wii : les mises à jour s'appliquent tout de suite.",
+    "RiftWii couldn't write to the SD card, so nothing was changed.":
+        "RiftWii n'a pas pu écrire sur la carte SD : rien n'a été changé.",
+    "RiftWii couldn't read Priiloader's files, so nothing was changed.":
+        "RiftWii n'a pas pu lire les fichiers de Priiloader : rien n'a été changé.",
+    "On. Priiloader starts RiftWii the next time you turn on the Wii.":
+        "Activé. Priiloader lancera RiftWii la prochaine fois que vous allumerez la Wii.",
+    "Off. Priiloader starts what it started before.": "Désactivé. Priiloader lance ce qu'il lançait avant.",
+    "This needs the channel installer from RiftWii's download (apps/riftwii_channel) on the SD card.":
+        "Il faut l'installateur de la chaîne fourni avec RiftWii (apps/riftwii_channel) sur la carte SD.",
+    "The channel installer on the SD card is damaged. Copy apps/riftwii_channel from RiftWii's download again.":
+        "L'installateur de la chaîne sur la carte SD est endommagé. Recopiez apps/riftwii_channel depuis le téléchargement de RiftWii.",
+    "Priiloader hasn't saved its settings yet. Turn the Wii off and on once, then try again.":
+        "Priiloader n'a pas encore enregistré ses réglages. Éteignez et rallumez la Wii une fois, puis réessayez.",
+    "The Wii didn't let RiftWii change Priiloader. Start RiftWii from the Homebrew Channel, then try again.":
+        "La Wii n'a pas laissé RiftWii modifier Priiloader. Lancez RiftWii depuis la Chaîne Homebrew, puis réessayez.",
+    "The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.":
+        "Le programme que Priiloader lance pour l'instant n'a pas pu être enregistré sur la carte SD, donc rien n'a été modifié.",
+    "RiftWii ran out of memory. Restart RiftWii, then try again.":
+        "RiftWii n'a plus de mémoire. Redémarrez RiftWii, puis réessayez.",
+    "A change to Priiloader didn't finish. Turn this off to put back what Priiloader started before.":
+        "Une modification de Priiloader n'est pas allée au bout. Désactivez ceci pour remettre ce que Priiloader lançait avant.",
+    "RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed.":
+        "La copie par RiftWii de ce que Priiloader lançait avant n'a pas pu être lue sur la carte SD : rien n'a été changé.",
+    "Changing Priiloader didn't finish, but the Wii still starts safely. Turn this off to put Priiloader back as it was.":
+        "La modification de Priiloader n'est pas allée au bout, mais la Wii démarre toujours sans problème. Désactivez ceci pour remettre Priiloader comme avant.",
+    "Start RiftWii when the Wii turns on?": "Lancer RiftWii quand la Wii s'allume ?",
+    "Priiloader will start RiftWii every time you turn on the Wii. To get to the Wii Menu, use the HOME Menu in RiftWii, or hold RESET while you turn on the Wii to open Priiloader.":
+        "Priiloader lancera RiftWii à chaque allumage de la Wii. Pour aller au menu Wii, utilisez le menu HOME de RiftWii, ou maintenez RESET en allumant la Wii pour ouvrir Priiloader.",
+    "Changing Priiloader's settings...": "Modification des réglages de Priiloader...",
+})
+
+T["USB {1} is listed but cannot be read. See session.log; try another USB enclosure."] = (
+    "El USB {1} aparece, pero no se puede leer. Consulta session.log; prueba otra carcasa USB.",
+    "USB {1}は接続されていますが読み取れません。session.logを確認し、別のUSBケースを試してください。",
+    "O USB {1} aparece, mas não pode ser lido. Veja session.log; tente outro gabinete USB.",
+    "USB {1} è presente ma non si può leggere. Vedi session.log; prova un altro contenitore USB.")
+KO["USB {1} is listed but cannot be read. See session.log; try another USB enclosure."] = "USB {1}이(가) 표시되지만 읽을 수 없습니다. session.log를 확인하고 다른 USB 케이스를 사용해 보세요."
+FR["USB {1} is listed but cannot be read. See session.log; try another USB enclosure."] = "Le stockage USB {1} est détecté mais illisible. Consultez session.log ; essayez un autre boîtier USB."
+
+T["USB scanning is waiting for earlier requests. Try again later, or restart the console."] = (
+    "La búsqueda USB espera solicitudes anteriores. Inténtalo más tarde o reinicia la consola.",
+    "USBの検索は前のリクエストを待っています。後でもう一度試すか、本体を再起動してください。",
+    "A busca USB aguarda pedidos anteriores. Tente mais tarde ou reinicie o console.",
+    "La ricerca USB attende le richieste precedenti. Riprova più tardi o riavvia la console.")
+KO["USB scanning is waiting for earlier requests. Try again later, or restart the console."] = "USB 검색이 이전 요청을 기다리고 있습니다. 나중에 다시 시도하거나 본체를 재시작하세요."
+FR["USB scanning is waiting for earlier requests. Try again later, or restart the console."] = "La recherche USB attend les requêtes précédentes. Réessayez plus tard ou redémarrez la console."
+
+T["libogc: USB storage request lifetime and interface reference."] = (
+    "libogc: referencia de la gestión de solicitudes e interfaces de almacenamiento USB.",
+    "libogc：USBストレージのリクエスト管理とインターフェースの参考。",
+    "libogc: referência da gestão de pedidos e interfaces de armazenamento USB.",
+    "libogc: riferimento per la gestione delle richieste e le interfacce di archiviazione USB.")
+KO["libogc: USB storage request lifetime and interface reference."] = "libogc: USB 저장 장치 요청 관리와 인터페이스 참고 자료."
+FR["libogc: USB storage request lifetime and interface reference."] = "libogc : référence pour la gestion des requêtes et les interfaces de stockage USB."
+
+T["USB {1} has no storage connection supported by this Wii. Try another USB enclosure."] = (
+    "El USB {1} no ofrece una conexión de almacenamiento compatible con esta Wii. Prueba otra carcasa USB.",
+    "USB {1}にはこのWiiで使えるストレージ接続がありません。別のUSBケースを試してください。",
+    "O USB {1} não oferece uma conexão de armazenamento compatível com este Wii. Tente outro gabinete USB.",
+    "USB {1} non offre una connessione di archiviazione supportata da questa Wii. Prova un altro contenitore USB.")
+KO["USB {1} has no storage connection supported by this Wii. Try another USB enclosure."] = "USB {1}에 이 Wii가 지원하는 저장 장치 연결이 없습니다. 다른 USB 케이스를 사용해 보세요."
+FR["USB {1} has no storage connection supported by this Wii. Try another USB enclosure."] = "USB {1} ne propose pas de connexion de stockage compatible avec cette Wii. Essayez un autre boîtier USB."
+T["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = (
+    "El USB {1} usa sectores no compatibles. Los juegos necesitan sectores de 512 bytes.",
+    "USB {1}のセクターサイズには対応していません。ゲームファイルには512バイトのセクターが必要です。",
+    "O USB {1} usa setores não compatíveis. Os jogos precisam de setores de 512 bytes.",
+    "USB {1} usa settori di dimensioni non supportate. I giochi richiedono settori da 512 byte.")
+KO["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = "USB {1}의 섹터 크기는 지원되지 않습니다. 게임 파일에는 512바이트 섹터가 필요합니다."
+FR["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = "USB {1} utilise des tailles de secteur non prises en charge. Les jeux exigent des secteurs de 512 octets."
 
 if __name__ == "__main__":
     main()

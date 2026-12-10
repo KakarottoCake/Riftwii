@@ -148,6 +148,9 @@ USING IT
    - Cheats opens the game's cheat codes. When the Wii is online they
      are downloaded the first time. Tick the ones you want. They live
      in sd:/riftwii/cheats/<ID>.txt, which you can edit on a computer.
+     A file of your own in sd:/txtcodes or sd:/codes can be picked
+     instead (Cheat file), and Edit code under a cheat changes its
+     numbers on the Wii.
    - Picture width, Deflicker and Black borders change how the game
      draws its picture. 720 fills the TV from side to side; Deflicker
      Off gives the sharpest picture. Black borders: Remove takes away
@@ -273,7 +276,7 @@ The zip also holds the RiftWii Channel Installer (sd-card/apps/
 riftwii_channel). It puts a RiftWii channel on the Wii Menu, so RiftWii
 starts without the Homebrew Channel. The channel holds no copy of
 RiftWii: it starts apps/riftwii/boot.dol from the SD card (or the USB
-drive), so RiftWii's own updates keep working and the channel never
+drive), so RiftWii's own updates keep working and the channel
 usually needs no reinstall when RiftWii updates. If an older channel
 needs updating, RiftWii asks you to run the installer again.
 - Open it from RiftWii (Settings > RiftWii channel on the Wii Menu; the
@@ -290,6 +293,12 @@ needs updating, RiftWii asks you to run the installer again.
   music.ogg are kept; edits to built-in themes can be replaced.
 - With the channel installed, the Wii Menu button in a game's HOME Menu
   starts RiftWii again (Settings > Wii Menu button switches it back).
+- With Priiloader installed, Settings > Help > Start at power-on makes
+  the Wii start RiftWii when it is turned on. Priiloader gets the
+  channel's small starter, which loads apps/riftwii/boot.dol from the
+  SD card or USB drive, so updates apply right away. Priiloader's
+  earlier choice is kept in sd:/riftwii/priiloader and put back when
+  you turn the setting off.
 
 UPDATES
 -------

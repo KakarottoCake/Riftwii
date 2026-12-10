@@ -295,7 +295,10 @@ bool Session::ensure_probe(std::string& error) {
         std::string first_error;
         std::vector<D2xSlotFailure> usb_failures;
         int used_slot = 0;
-        const std::vector<int> cios_order = image_cios_order(source.game, source.cios_slot, sd_in_use);
+        // CTGP-R started natively takes none of RiftWii's adapter code, so
+        // the adapter doesn't pick its cIOS (#716).
+        const std::vector<int> cios_order =
+            image_cios_order(source.game, source.cios_slot, sd_in_use, !ctgpr_native);
         std::string slots;
         for (int slot : cios_order) slots += (slots.empty() ? "IOS" : ", IOS") + std::to_string(slot);
         logf("%s: %s will try cIOS slots in this order: %s\n",

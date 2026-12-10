@@ -172,7 +172,7 @@ understand it on the first read.
   `SPDX-License-Identifier: GPL-3.0-or-later`.
 - Third-party code or a design learned from someone's code gets a row in
   `NOTICE.md` (what, where from with the commit, license), a line in the
-  README's Credits and in `wii/menu/credits.cpp`. `tools/attribution_audit.py
+  README's Credits and in `wii/menu/credits.txt`. `tools/attribution_audit.py
   <other tree>` compares RiftWii's code with another project's.
 - Anything RiftWii downloads or reads from a network (RiiFS servers, update
   packs, GameTDB, cheats) is untrusted: bound every size and count, and never

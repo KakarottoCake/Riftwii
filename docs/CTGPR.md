@@ -186,6 +186,14 @@ channel and Rankings buttons return to RiftWii; on a real Wii the channel
 button is a known black-screen bug, so leave CTGP with the power button or
 Reset.
 
+The GameCube adapter setting doesn't choose the cIOS for a native launch
+either. Elsewhere on a Wii U, an adapter in use puts a d2x on base 58 first
+so RiftWii's adapter code reaches every USB port; a tester's CTGP-R 1.03
+from USB froze on its splash screen on that cIOS, adapter plugged in or not
+(#716). The native launch takes the game's usual cIOS choice instead.
+*Not confirmed:* whether CTGP-R's own adapter support can work under
+RiftWii at all; on the base-56 choice it didn't for that tester.
+
 ### Files the native launch needs
 
 Only CTGP-R's own files, as its installer leaves them on the card:

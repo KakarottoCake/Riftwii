@@ -297,10 +297,10 @@ bool matches_strap_test(const Words& words, std::size_t load, std::size_t count)
 
 }  // namespace
 
-std::vector<GcFontPatch> find_gc_font_patches(const std::vector<CodeRange>& text, const std::string& game_id,
+std::vector<GcFontPatch> find_gc_font_patches(const std::vector<CodeRange>& text, const std::string& disc_id,
                                            std::vector<GcFontRead>* unclassified) {
     std::vector<GcFontPatch> patches;
-    if (game_id.size() < 4 || game_id[3] != 'J') {
+    if (disc_id.size() < 4 || disc_id[3] != 'J') {
         return patches;
     }
     for (const CodeRange& range : text) {

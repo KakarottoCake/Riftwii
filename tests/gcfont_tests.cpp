@@ -126,8 +126,13 @@ void test_shapes() {
         }
     }
     Fixture text = make_fixture();
-    for (const std::string id : {"GGFJ01", "GKQJ01"}) EXPECT_EQ(text.patches(id).size(), 1u);
-    for (const std::string id : {"", "J", "GGF", "GMPE01", "GMPP01", "GGFj01"}) {
+    // The region comes from the outer disc even when its TGC says D43J01.
+    // Japanese discs still select Shift-JIS; USA and PAL keep ANSI so the
+    // card library accepts the same cards the menu selects for them.
+    for (const std::string id : {"GGFJ01", "GKQJ01", "D43J01"}) {
+        EXPECT_EQ(text.patches(id).size(), 1u);
+    }
+    for (const std::string id : {"", "J", "GGF", "GMPE01", "GMPP01", "GGFj01", "D43E01", "D43P01"}) {
         EXPECT_TRUE(text.patches(id).empty());
     }
     Fixture second = make_fixture(true, true);

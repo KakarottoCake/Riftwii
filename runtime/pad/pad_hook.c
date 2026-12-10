@@ -1335,9 +1335,13 @@ static enum rtslot_owner pad_owner(struct rt_pad_context* c, uint32_t chan, uint
 static uint32_t pad_get32(const uint8_t* p) { return *(const volatile uint32_t*)(const void*)p; }
 
 /* The game's HOME Menu runs: HBMCalc seen within the HOME Menu's linger
- * (pad_on_menu notes it only where the HOME Menu's hooks went in). */
+ * (pad_on_menu notes it only where the HOME Menu's hooks went in), and
+ * not a frame already seen past it (rthome_stand_in, at each PADRead and
+ * probe), so the time base's wrap can't bring the menu back for a moment
+ * (KakarottoCake on #725). For the Classic Controllers' checks and the
+ * stand-ins' HOME Menu pointer (rtshape.menu) alike. */
 static int pad_classic_menu_runs(const struct rt_pad_context* c, uint32_t t) {
-    return c->home.menu_seen != 0 && t - (c->home.menu_seen & ~1u) < c->home.linger;
+    return rthome_menu_runs(&c->home, t, c->home.linger);
 }
 
 #ifdef RT_PAD_FORM_GAMECUBE
@@ -3177,6 +3181,31 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
 }
 #endif
 
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
+/* Once the stand-in has the ports (rtgcwii_pads) and the HOME check has
+ * seen them: each port whose GameCube controller plays as a Wii controller
+ * is shown to the game's PADRead as empty, so a game that reads both kinds
+ * (Mario Kart Wii: one GameCube controller as a Wii Remote + Nunchuk was
+ * two players) gets one player per person, the rule a Classic Controller's
+ * own Wii Remote already follows (pad_classic_hidden). Which ports is
+ * rtslot_pad_hidden's to say: not one whose number a real Wii Remote took,
+ * nor any with "connected only". The motor bit goes too. SIProbe leaves
+ * these ports to the game's own answer (pad_on_si_probe), but overlay_mask
+ * keeps them, since the stand-in's rumble goes through it (pad_motor_set). */
+static uint32_t pad_gcwii_hide_ports(const struct rtgcwii* w, uint8_t* status, uint32_t motor) {
+    const uint32_t hidden = rtslot_pad_hidden(&w->slot);
+    uint32_t i, k;
+    for (i = 0; i < GCAD_PORTS && i < RTGCWII_CHANNELS; ++i) {
+        uint8_t* const s = status + i * PAD_STATUS_BYTES;
+        if (!((hidden >> i) & 1u)) continue;
+        for (k = 0; k < PAD_STATUS_BYTES; ++k) s[k] = 0;
+        s[10] = 0xFF; /* PAD_ERR_NO_CONTROLLER */
+        motor &= ~(0x80000000u >> i);
+    }
+    return motor;
+}
+#endif
+
 uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) {
     const uint32_t msr = interrupts_off();
 #ifndef RT_PAD_NO_HOME
@@ -3289,6 +3318,12 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
          * counts from this sample; CodeRabbit, fork #23). */
         for (i = 0; i < RTGCWII_CHANNELS; ++i) pad_gcwii_camera_now(c, i);
 #endif
+#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS)
+        /* While the game's HOME Menu runs, every stand-in's pointer is on
+         * the control stick, as the hand of whoever opened it is
+         * (rtshape.menu). */
+        w->shape.menu = (uint32_t)pad_classic_menu_runs(c, t);
+#endif
 #if defined(RT_PAD_FORM_REMOTE)
         /* With the Classic Controllers among the ports (pad_classic_place),
          * then their HOME, - and + (pad_classic_extras), and the HOME Menu
@@ -3391,6 +3426,10 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
     }
 #else
     pad_leave_check(c, status, t);
+#endif
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
+    /* The game gets no GameCube controller the stand-in plays as a Wii one. */
+    if (c->gcwii) motor = pad_gcwii_hide_ports((const struct rtgcwii*)(uintptr_t)c->gcwii, status, motor);
 #endif
 #ifndef RT_PAD_NO_HOME
     if (c->kpad_connect != 0) {
@@ -3544,6 +3583,13 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
  * filled read the game's own answer stands. No counter of its calls: the
  * context of the blob without the HOME Menu has no word left (256 bytes). */
 uint32_t pad_on_si_probe(struct rt_pad_context* c, uint32_t chan, uint32_t type) {
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
+    /* A port the game's PADRead is shown empty (pad_gcwii_hide_ports) is
+     * answered as empty too, a Wii's own GameCube port included. */
+    if (c->gcwii)
+        return rt_si_probe_hidden(chan, type, c->overlay_mask,
+                                  rtslot_pad_hidden(&((const struct rtgcwii*)(uintptr_t)c->gcwii)->slot));
+#endif
     return rt_si_probe(chan, type, c->overlay_mask);
 }
 

@@ -168,6 +168,48 @@ void TestPointer() {
     EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_EDGE);  // still where it was left
 }
 
+// While the game's HOME Menu runs (rtshape.menu), the pointer follows the
+// control stick, as the hand of whoever opened the menu does (Mario Kart
+// Wii's second hand moved only with the right stick; Grant, 5 Dec), and
+// the C-stick leaves it alone; once the menu is gone, the C-stick again.
+void TestPointerInHomeMenu() {
+    rtgcwii w = fresh();
+    Pads p;
+    std::uint8_t* s = p.plug(0);
+    rtshape_out f;
+    w.shape.menu = 1;
+    s[2] = 72;  // control stick full right
+    rtgcwii_pads(&w, p.s, 100);
+    rtgcwii_nunchuk(&w, 0, 100, &f);
+    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    EXPECT_EQ(f.pointer[1], 0);
+    EXPECT_EQ(f.pointer_shown, 1);
+    EXPECT_EQ(f.stick[0], RTHOME_AXIS_FULL);  // the Nunchuk's stick as ever
+    // Up on the control stick is up on the screen.
+    s[2] = 0;
+    s[3] = 72;
+    rtgcwii_pads(&w, p.s, 116);
+    rtgcwii_nunchuk(&w, 0, 116, &f);
+    EXPECT_EQ(f.pointer[1], -RTGCWII_POINTER_STEP);
+    // The C-stick does nothing to it meanwhile.
+    s[3] = 0;
+    s[4] = 59;
+    rtgcwii_pads(&w, p.s, 132);
+    rtgcwii_nunchuk(&w, 0, 132, &f);
+    EXPECT_EQ(f.pointer[0], RTGCWII_POINTER_STEP);
+    EXPECT_EQ(f.pointer[1], -RTGCWII_POINTER_STEP);
+    // The menu gone: the C-stick moves it, the control stick doesn't.
+    w.shape.menu = 0;
+    rtgcwii_pads(&w, p.s, 148);
+    rtgcwii_nunchuk(&w, 0, 148, &f);
+    EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
+    s[4] = 0;
+    s[2] = 72;
+    rtgcwii_pads(&w, p.s, 164);
+    rtgcwii_nunchuk(&w, 0, 164, &f);
+    EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
+}
+
 // With shake_flip (the loader's 33 ms), the shake keeps time, not samples:
 // read every 4 ms or every 16 ms, the swing turns about every two
 // shake_flips (a whole swing RTGCWII_SHAKE_PERIOD counts, four a flip),
@@ -689,6 +731,7 @@ int main() {
     TestWords();
     TestStickAndRest();
     TestPointer();
+    TestPointerInHomeMenu();
     TestShake();
     TestCamera();
     TestFloatBits();
