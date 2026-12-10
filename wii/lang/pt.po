@@ -609,6 +609,9 @@ msgstr "Ver"
 msgid "Credits and license"
 msgstr "Créditos e licença"
 
+msgid "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license."
+msgstr "Não foi possível descompactar os créditos. O NOTICE.md, no código-fonte e em cada versão, lista cada parte do RiftWii com a sua origem e licença."
+
 msgid "View"
 msgstr "Ver"
 

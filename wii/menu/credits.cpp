@@ -87,9 +87,9 @@ void AddCredits(std::size_t width, std::vector<std::string>& out) {
     if (!stash::UnpackText("credits.zst", text)) {
         Wrap("RiftWii " RIFTWII_VERSION, width, out);
         out.emplace_back();
-        Wrap("The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every "
-             "piece of RiftWii with its origin and license.",
-             width, out);
+        const char* message = tr(
+            "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.");
+        Wrap(message, width, out);
         out.emplace_back();
         return;
     }
@@ -100,6 +100,9 @@ void AddCredits(std::size_t width, std::vector<std::string>& out) {
         if (end == std::string::npos) end = text.size();
         std::string paragraph = text.substr(at, end - at);
         at = end + 1;
+        // A Windows checkout may give the file CRLF line ends; the
+        // translation table's keys have none.
+        if (!paragraph.empty() && paragraph.back() == '\r') paragraph.pop_back();
         for (std::size_t mark = paragraph.find(version_mark); mark != std::string::npos;
              mark = paragraph.find(version_mark, mark)) {
             paragraph.replace(mark, version_mark.size(), RIFTWII_VERSION);
