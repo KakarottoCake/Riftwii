@@ -33,6 +33,9 @@ msgstr "プレイヤー{1}にするコントローラーのボタンを押して
 msgid "Y: view  Z: settings  L/R: pages"
 msgstr "Y: 表示  Z: 設定  L/R: ページ"
 
+msgid "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again"
+msgstr "このファイルはRiftWiiが読めるゲームキューブのゲームではなくなりました。ホームに戻ってゲームを一覧し直してください"
+
 msgid "Layout"
 msgstr "レイアウト"
 

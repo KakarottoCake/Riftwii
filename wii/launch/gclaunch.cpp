@@ -616,20 +616,20 @@ bool FindGcImage(const std::string& game, const std::string& path, GcImage& out)
     std::vector<ImageGame> all;
     ScanGcImages(all);
     ScanUsbGcImages(all);
-    for (const ImageGame& g : all) {
-        if (!g.gc_patch_source.empty() || g.id.compare(0, game.size(), game) != 0)
-            continue;
+    // A cached ID was not read from the file at this scan: read it now, so
+    // parental authorization and the launch name the same game.
+    auto matches = [&](const ImageGame& g, bool patched) {
+        if (g.gc_patch_source.empty() == patched) return false;
+        std::string id = g.id;
+        if (g.cached_gamecube && !read_gc_id(g.path, id)) return false;
+        if (id.compare(0, game.size(), game) != 0) return false;
         out.path = g.path;
-        out.id = g.id;
+        out.id = id;
+        if (patched) out.patch_source = g.gc_patch_source;
         return true;
-    }
-    for (const ImageGame& g : all) {
-        if (g.gc_patch_source.empty() || g.id.compare(0, game.size(), game) != 0) continue;
-        out.path = g.path;
-        out.id = g.id;
-        out.patch_source = g.gc_patch_source;
-        return true;
-    }
+    };
+    for (const ImageGame& g : all) if (matches(g, false)) return true;
+    for (const ImageGame& g : all) if (matches(g, true)) return true;
     return false;
 }
 
@@ -812,7 +812,26 @@ void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out
         return;
     }
     for (const ImageGame& game : found) images.push_back({game.path, game.id, game.disc_number});
-    const std::vector<int> hidden_by = gc_catalog_hidden_by(images, folder_roots);
+    std::vector<int> hidden_by = gc_catalog_hidden_by(images, folder_roots);
+    // A cached entry's ID and disc number were not read at this scan. One
+    // that would hide, or be hidden, is read again first: a file swapped for
+    // another of the same size and time must not hide or replace a game.
+    bool refreshed = false;
+    for (std::size_t i = 0; i < found.size() && hidden_by.size() == found.size(); ++i) {
+        if (hidden_by[i] < 0) continue;
+        for (const std::size_t k : {i, static_cast<std::size_t>(hidden_by[i])}) {
+            ImageGame header;
+            if (!found[k].cached_gamecube || !ReadGcImageHeader(found[k].path, header)) continue;
+            found[k].id = header.id;
+            found[k].title = header.title;
+            found[k].revision = header.revision;
+            found[k].disc_number = header.disc_number;
+            found[k].cached_gamecube = false;
+            images[k] = {found[k].path, found[k].id, found[k].disc_number};
+            refreshed = true;
+        }
+    }
+    if (refreshed) hidden_by = gc_catalog_hidden_by(images, folder_roots);
     if (hidden_by.size() != found.size()) {
         logf("GameCube scan: there is not enough memory to choose which images to list\n");
         return;

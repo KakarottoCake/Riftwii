@@ -73,6 +73,11 @@ T = {
         "Y: visão  Z: opções  L/R: páginas",
         "Y: vista  Z: opzioni  L/R: pagine"),
     # Home
+    "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again": (
+        "este archivo ya no es un juego de GameCube que RiftWii pueda leer; vuelve a Inicio para listar los juegos de nuevo",
+        "このファイルはRiftWiiが読めるゲームキューブのゲームではなくなりました。ホームに戻ってゲームを一覧し直してください",
+        "este arquivo não é mais um jogo de GameCube que o RiftWii consiga ler; volte ao Início para listar os jogos de novo",
+        "questo file non è più un gioco GameCube leggibile da RiftWii; torna alla Home per elencare di nuovo i giochi"),
     "Layout": ("Diseño", "レイアウト", "Layout", "Disposizione"),
     "Choose": ("Elegir", "選ぶ", "Escolher", "Scegli"),
     "All games": ("Todos los juegos", "すべてのゲーム", "Todos os jogos", "Tutti i giochi"),
@@ -2144,6 +2149,8 @@ KO = {
     "Wii games use these numbers. The menu keeps its current numbers.": "Wii 게임에서는 이 번호를 사용합니다. 메뉴의 번호는 유지됩니다.",
     "Pair this controller with SYNC first.": "먼저 이 컨트롤러를 SYNC로 연결하세요.",
     "Press any button on the controller for Player {1}.": "플레이어 {1}로 지정할 컨트롤러의 버튼을 누르세요.",
+    "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again":
+        "이 파일은 더 이상 RiftWii가 읽을 수 있는 게임큐브 게임이 아닙니다. 홈으로 돌아가 게임을 다시 목록에 불러오세요",
     "Layout": "배치",
     "Choose": "선택",
     "Y: view  Z: settings  L/R: pages": "Y: 보기  Z: 설정  L/R: 페이지",
@@ -3836,6 +3843,8 @@ FR = {
     "Wii games use these numbers. The menu keeps its current numbers.": "Les jeux Wii utilisent ces numéros. Le menu conserve ses numéros actuels.",
     "Pair this controller with SYNC first.": "Synchronisez d’abord cette manette avec SYNC.",
     "Press any button on the controller for Player {1}.": "Appuyez sur un bouton de la manette du joueur {1}.",
+    "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again":
+        "ce fichier n'est plus un jeu GameCube que RiftWii peut lire ; retournez à l'accueil pour relister les jeux",
     "Layout": "Disposition",
     "Choose": "Choisir",
     "Y: view  Z: settings  L/R: pages": "Y: vue  Z: options  L/R: pages",
@@ -8151,7 +8160,7 @@ FR.update({
 def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
-    sources = ["wii/launch/modplan.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
+    sources = ["wii/launch/modplan.cpp", "wii/storage/usbcatalog.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
                "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
