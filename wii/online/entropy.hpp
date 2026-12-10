@@ -20,14 +20,18 @@ namespace riftwii::wii {
 
 // At start, once the card is mounted: the seed file and the console's ID.
 void EntropyStart();
-// Whether EntropyStart has run: before it the pool holds nothing.
-bool EntropyReady();
+// Whether the pool holds more than the clock and the console's ID: the
+// card's seed file or at least one of the console's settings. Starts the
+// pool first, as EntropyTake does. A key that must not be guessed (the SMB
+// login's key exchange) is refused when this is false.
+bool EntropySeeded();
 // Mixes `size` bytes of `data` into the pool, with the time base now.
 void EntropyAdd(const void* data, std::size_t size);
 // `size` bytes from the pool for a seeding; the pool moves on (what was
 // given cannot be worked out from it later) and the seed file is renewed.
 // Starts the pool first (EntropyStart) when nothing has: a test build's
-// autorun and a headless start skip the menu's start.
+// autorun and a headless start skip the menu's start. EntropyStart, this
+// and EntropySeeded may be called from any thread; the pool starts once.
 void EntropyTake(void* out, std::size_t size);
 
 }  // namespace riftwii::wii

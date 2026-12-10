@@ -75,11 +75,20 @@ public:
     std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
     // The TLS pool (entropy.hpp): the Wii has no random source of its own.
-    // EntropyTake starts the pool when nothing has (autorun, a headless
-    // start), so the login never goes without; no more than the key
-    // exchange asks for. Each take renews the card's seed file (entropy.hpp
-    // has no way to take bytes without that write), once per SMB login.
+    // EntropySeeded starts the pool when nothing has (autorun, a headless
+    // start) and says whether it holds more than the clock and the
+    // console's ID; when it doesn't, the login fails with its "no random
+    // numbers" error rather than send a key someone could guess. No more
+    // than the key exchange asks for. Each take renews the card's seed
+    // file (entropy.hpp has no way to take bytes without that write), once
+    // per SMB login.
     bool random_bytes(std::uint8_t* out, std::size_t length) override {
+        if (!EntropySeeded()) {
+            logf("SMB login: the random numbers have only the clock and the console's ID behind them "
+                 "(no seed file on the card, none of the console's settings readable), so the key "
+                 "exchange is refused\n");
+            return false;
+        }
         EntropyTake(out, length);
         return true;
     }

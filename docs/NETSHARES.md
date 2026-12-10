@@ -144,7 +144,15 @@ The settings file is not added to problem reports.
   - The random key of the key exchange comes from the operating system on
     the host and from the TLS entropy pool on the Wii (started by the
     first take when the menu hasn't started it, as in a test build's
-    autorun), and a login without one fails rather than send a weak key.
+    autorun). The Wii has no random source of its own: the pool is
+    seeded from the card's seed file (`sd:/riftwii/seed.bin`, renewed at
+    every take), the console's network connections, paired Wii Remotes
+    and nickname, its ID and the clock, and stirred with the Wii
+    Remotes' input while the menu runs. When neither the seed file nor
+    any of those settings could be read, so that only the clock and the
+    console's ID went in, the login fails with "there were no random
+    numbers for the SMB login's key exchange" rather than send a key that
+    could be guessed.
   The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
   the key derivation) and `src/net/netshare_ntlm.c` (the session key),
   used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.
