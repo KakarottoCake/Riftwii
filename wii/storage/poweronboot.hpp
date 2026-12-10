@@ -33,6 +33,7 @@ enum class PowerOnError {
     BackupFailed,      // the program Priiloader started could not be kept on the card
     BackupUnreadable,  // Off: the copy on the card is there but could not be read
     CardWriteFailed,   // the unfinished mark could not be written: nothing was changed
+    ReadFailed,        // Priiloader's files could not be read: nothing was changed
     WriteFailed,       // writing Priiloader's files failed
     OutOfMemory,
 };

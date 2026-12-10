@@ -273,6 +273,13 @@ PowerOnError nand_error(s32 result) {
     return PowerOnError::WriteFailed;
 }
 
+// A read before any change: nothing was written, so not WriteFailed.
+PowerOnError read_error(s32 result) {
+    if (result == kNandRefused) return PowerOnError::Refused;
+    if (result == kNoMemory) return PowerOnError::OutOfMemory;
+    return PowerOnError::ReadFailed;
+}
+
 // The NAND, opened for this file's whole job and closed after it.
 struct NandUse {
     s32 opened = NandOpen();
@@ -339,7 +346,7 @@ PowerOnError turn_on(PriiloaderNow& now) {
         // A program that is there but can't be read could not be kept.
         logf("Start at power-on: Priiloader's program could not be read (%d), so it is left as it is.\n",
              static_cast<int>(now.program_read));
-        return now.program_read == kNandRefused ? PowerOnError::Refused : PowerOnError::BackupFailed;
+        return read_error(now.program_read);
     }
     if (!now.ours && !unfinished) {
         // An empty main.bin starts nothing: kept as no program, so Off never meets an empty copy.
@@ -571,7 +578,7 @@ PowerOnError SetPowerOnStart(bool on) {
     if (now.settings_read == kNandNoSuchFile) return PowerOnError::NoSettings;
     if (now.settings_read < 0) {
         logf("Start at power-on: Priiloader's settings could not be read (%d).\n", static_cast<int>(now.settings_read));
-        return nand_error(now.settings_read);
+        return read_error(now.settings_read);
     }
     if (now.choice < 0) return PowerOnError::UnknownSettings;
     return on ? turn_on(now) : turn_off(now);

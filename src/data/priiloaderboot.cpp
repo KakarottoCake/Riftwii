@@ -4,6 +4,7 @@
 #include "riftwii/priiloaderboot.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 #include "riftwii/dol.hpp"
@@ -27,8 +28,22 @@ constexpr std::uint32_t kVwiiPackageParts = 5;
 constexpr std::uint32_t kVwiiForwarderPart = 4;
 
 // From the forwarder's screen when RiftWii is missing
-// (channel/forwarder/main.c): only the forwarder shows it.
-constexpr const char kForwarderLine[] = "apps/riftwii/boot.dol is not on the SD card or the USB drive.";
+// (channel/forwarder/main.c): only the forwarder shows it. Kept here with
+// every byte XORed with kLineKey and put back only for the search, so
+// RiftWii's own program never holds the line: unpacked (PACK=0, or once
+// tools/pack_dol.py's output is unpacked in memory) it would otherwise
+// pass for the forwarder when a player installs it in Priiloader by hand.
+constexpr std::uint8_t kLineKey = 0x5A;
+constexpr std::size_t kForwarderLineBytes = 61;
+
+constexpr std::array<std::uint8_t, kForwarderLineBytes> scramble(const char (&line)[kForwarderLineBytes + 1]) {
+    std::array<std::uint8_t, kForwarderLineBytes> out{};
+    for (std::size_t i = 0; i < kForwarderLineBytes; ++i) out[i] = static_cast<std::uint8_t>(line[i]) ^ kLineKey;
+    return out;
+}
+// constexpr: only the scrambled bytes reach the object file.
+constexpr std::array<std::uint8_t, kForwarderLineBytes> kForwarderLineScrambled =
+    scramble("apps/riftwii/boot.dol is not on the SD card or the USB drive.");
 
 // The forwarder in the package at `at`, if it is a vWii package whose
 // parts all lie inside the file.
@@ -79,11 +94,34 @@ std::vector<std::uint8_t> priiloader_program_info(bool keep_hardware_access) {
     return {access, argument_count, line_length[0], line_length[1], line_length[2], line_length[3], empty_line};
 }
 
-bool is_riftwii_forwarder(const std::uint8_t* program, std::size_t size) {
+namespace {
+
+bool holds_forwarder_line(const std::uint8_t* program, std::size_t size) {
     if (program == nullptr) return false;
-    const std::uint8_t* line = reinterpret_cast<const std::uint8_t*>(kForwarderLine);
-    const std::size_t line_size = sizeof(kForwarderLine) - 1;
-    return std::search(program, program + size, line, line + line_size) != program + size;
+    std::array<std::uint8_t, kForwarderLineBytes> line{};
+    for (std::size_t i = 0; i < kForwarderLineBytes; ++i) line[i] = kForwarderLineScrambled[i] ^ kLineKey;
+    return std::search(program, program + size, line.begin(), line.end()) != program + size;
+}
+
+// Whether `file` carries a whole vWii channel package: the channel
+// installer does (the forwarder is one of its parts), the forwarder doesn't.
+bool holds_channel_package(const std::uint8_t* file, std::size_t size) {
+    const std::uint8_t* magic = reinterpret_cast<const std::uint8_t*>(kPackageMagic);
+    const std::uint8_t* end = file + size;
+    for (const std::uint8_t* at = file; (at = std::search(at, end, magic, magic + sizeof kPackageMagic)) != end;
+         ++at) {
+        std::size_t offset = 0;
+        std::size_t length = 0;
+        if (forwarder_in_package(file, size, static_cast<std::size_t>(at - file), offset, length)) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+bool is_riftwii_forwarder(const std::uint8_t* program, std::size_t size) {
+    // The installer holds the line too, inside the forwarder it carries.
+    return holds_forwarder_line(program, size) && !holds_channel_package(program, size);
 }
 
 bool find_channel_forwarder(const std::uint8_t* installer, std::size_t size, std::size_t& offset,

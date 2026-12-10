@@ -12909,6 +12909,11 @@ T.update({
         "RiftWiiがSDカードに書き込めなかったので、何も変更していません。",
         "O RiftWii não conseguiu gravar no cartão SD, então nada foi mudado.",
         "RiftWii non è riuscito a scrivere sulla scheda SD, quindi non è cambiato nulla."),
+    "RiftWii couldn't read Priiloader's files, so nothing was changed.": (
+        "RiftWii no pudo leer los archivos de Priiloader, así que no se cambió nada.",
+        "RiftWiiがPriiloaderのファイルを読めなかったので、何も変更していません。",
+        "O RiftWii não conseguiu ler os arquivos do Priiloader, então nada foi mudado.",
+        "RiftWii non è riuscito a leggere i file di Priiloader, quindi non è cambiato nulla."),
     "On. Priiloader starts RiftWii the next time you turn on the Wii.": (
         "Activado. Priiloader iniciará RiftWii la próxima vez que enciendas la Wii.",
         "オンにしました。次にWiiの電源を入れると、PriiloaderがRiftWiiを起動します。",
@@ -12991,6 +12996,8 @@ KO.update({
         "이 설정을 켜 두면 Wii를 켤 때 Priiloader가 SD 카드나 USB 드라이브에 있는 RiftWii를 시작하므로 업데이트가 바로 적용돼요.",
     "RiftWii couldn't write to the SD card, so nothing was changed.":
         "RiftWii가 SD 카드에 쓰지 못해서 아무것도 바꾸지 않았어요.",
+    "RiftWii couldn't read Priiloader's files, so nothing was changed.":
+        "RiftWii가 Priiloader의 파일을 읽지 못해서 아무것도 바꾸지 않았어요.",
     "On. Priiloader starts RiftWii the next time you turn on the Wii.":
         "켰어요. 다음에 Wii를 켜면 Priiloader가 RiftWii를 시작해요.",
     "Off. Priiloader starts what it started before.": "껐어요. Priiloader는 전과 같은 것을 시작해요.",
@@ -13028,6 +13035,8 @@ FR.update({
         "Quand ceci est activé, Priiloader lance le RiftWii de votre carte SD ou de votre stockage USB à l'allumage de la Wii : les mises à jour s'appliquent tout de suite.",
     "RiftWii couldn't write to the SD card, so nothing was changed.":
         "RiftWii n'a pas pu écrire sur la carte SD : rien n'a été changé.",
+    "RiftWii couldn't read Priiloader's files, so nothing was changed.":
+        "RiftWii n'a pas pu lire les fichiers de Priiloader : rien n'a été changé.",
     "On. Priiloader starts RiftWii the next time you turn on the Wii.":
         "Activé. Priiloader lancera RiftWii la prochaine fois que vous allumerez la Wii.",
     "Off. Priiloader starts what it started before.": "Désactivé. Priiloader lance ce qu'il lançait avant.",
