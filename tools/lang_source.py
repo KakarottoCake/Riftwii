@@ -535,6 +535,11 @@ T = {
     "Tutorial": ("Tutorial", "チュートリアル", "Tutorial", "Tutorial"),
     "Show": ("Ver", "表示", "Ver", "Mostra"),
     "Credits and license": ("Créditos y licencia", "クレジットとライセンス", "Créditos e licença", "Riconoscimenti e licenza"),
+    "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.": (
+        "No se pudieron desempaquetar los créditos. NOTICE.md, en el código fuente y en cada versión, enumera cada parte de RiftWii con su origen y licencia.",
+        "クレジットを展開できませんでした。ソースと各リリースにあるNOTICE.mdに、RiftWiiの各部分の出どころとライセンスが載っています。",
+        "Não foi possível descompactar os créditos. O NOTICE.md, no código-fonte e em cada versão, lista cada parte do RiftWii com a sua origem e licença.",
+        "Impossibile estrarre i riconoscimenti. NOTICE.md, nel codice sorgente e in ogni versione, elenca ogni parte di RiftWii con la sua origine e licenza."),
     "View": ("Ver", "表示", "Ver", "Vedi"),
     "A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.": (
         "Un juego de GameCube va en su propia carpeta, como usb:/games/<su ID>/game.iso.",
@@ -2491,6 +2496,8 @@ KO = {
         "표시",
     "Credits and license":
         "크레딧 및 라이선스",
+    "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.":
+        "크레딧을 풀지 못했습니다. 소스와 각 릴리스에 있는 NOTICE.md에 RiftWii의 모든 부분과 그 출처, 라이선스가 나와 있습니다.",
     "View":
         "보기",
     "Adapter: working":
@@ -4181,6 +4188,8 @@ FR = {
         "Afficher",
     "Credits and license":
         "Crédits et licence",
+    "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.":
+        "Impossible de décompresser les crédits. NOTICE.md, dans le code source et dans chaque version, liste chaque partie de RiftWii avec son origine et sa licence.",
     "View":
         "Voir",
     "Adapter: working":

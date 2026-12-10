@@ -609,6 +609,9 @@ msgstr "표시"
 msgid "Credits and license"
 msgstr "크레딧 및 라이선스"
 
+msgid "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license."
+msgstr "크레딧을 풀지 못했습니다. 소스와 각 릴리스에 있는 NOTICE.md에 RiftWii의 모든 부분과 그 출처, 라이선스가 나와 있습니다."
+
 msgid "View"
 msgstr "보기"
 
