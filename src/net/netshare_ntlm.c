@@ -9,6 +9,8 @@
 
 // NTLMSSP flags ([MS-NLMP] 2.2.2.5) this file reads from the CHALLENGE.
 #define RIFT_NTLM_KEY_EXCH 0x40000000u
+#define RIFT_NTLM_SIGN 0x00000010u
+#define RIFT_NTLM_SEAL 0x00000020u
 
 void rift_ntlm_ntowfv2(const char* user, const char* password, const uint8_t* domain,
                        int domain_length, uint8_t out[16]) {
@@ -81,20 +83,25 @@ static int finish_auth(struct usmb2_context* smb, const char* user, const char* 
                        uint32_t challenge_flags, int length) {
     uint8_t* message = smb->buf + 4 + 64 + 24;
     const uint32_t domain_length = little16(message + 28);
+    const uint32_t domain_at = little32(message + 32);
     const uint32_t proof_at = little32(message + 24);
     uint8_t ntowfv2[16], session_key[16], exported[16];
     uint32_t flags = challenge_flags & RIFT_NTLM_CLIENT_FLAGS;
 
     if (length <= 0 || smb->fd < 0) return length;
-    // The domain upstream used is at 72 (its fixed payload start), the
-    // NT response's first 16 bytes are NTProofStr.
-    rift_ntlm_ntowfv2(user, password, message + 72, (int)domain_length, ntowfv2);
+    // The domain where the message says it is (upstream always puts it at
+    // 72, its fixed payload start); the NT response's first 16 bytes are
+    // NTProofStr. Both lie inside the length checked by the caller.
+    rift_ntlm_ntowfv2(user, password, message + domain_at, (int)domain_length, ntowfv2);
     rift_ntlm_session_base_key(ntowfv2, message + proof_at, session_key);
     memset(ntowfv2, 0, sizeof(ntowfv2));
 
     // EncryptedRandomSessionKeyFields at 52: empty unless exchanged.
     memset(message + 52, 0, 8);
-    if (flags & RIFT_NTLM_KEY_EXCH) {
+    // [MS-NLMP] 3.1.5.1.2: a random key is exchanged only when KEY_EXCH
+    // comes with SIGN or SEAL; with KEY_EXCH alone the field stays empty
+    // and the exported key is the key exchange key itself.
+    if ((flags & RIFT_NTLM_KEY_EXCH) != 0 && (flags & (RIFT_NTLM_SIGN | RIFT_NTLM_SEAL)) != 0) {
         // With NTLMv2 the key-exchange key is the session base key.
         if (rift_share_random(smb->fd, exported, sizeof(exported)) != 0) {
             memset(session_key, 0, sizeof(session_key));
