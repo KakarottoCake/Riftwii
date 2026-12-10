@@ -69,8 +69,15 @@ still lets Home defer listing when the player starts an SD game.
 The player still sees the device IDs and the translated unreadable-drive,
 unsupported-interface or unsupported-sector-size message. In particular,
 "listed but could not be read within 10 s" remains a read failure, never
-an absent-drive result. For a single drive, the interface diagnosis comes
-from descriptors; sector size comes from the default driver's mounted state.
+an absent-drive result. The generic enclosure message is selected only for
+`NotReady`; a readable drive's formatting, partition and WBFS errors keep
+their original explanation. Several listed drives retain the interface
+message when every drive is known to lack a bulk-only interface. A candidate
+whose capacity reply proves incompatible sectors records the sector-size
+reason; a readable medium with a formatting problem takes precedence over
+an incompatible second drive. Unknown descriptors do not prove that a
+storage interface is unsupported. For a single drive, the interface diagnosis
+comes from descriptors; sector size comes from the default driver's mounted state.
 Selected endpoints, logical-drive counts and the direct MountLUN/capacity
 return codes are logged only on the several-drive picked path. They are
 not available from libogc's private single-drive handle. Failed storage
@@ -82,8 +89,23 @@ The linker routes the storage library's USB transfer calls through
 RiftWii waits on its own asynchronous request with at most two seconds per
 transfer and the remaining overall budget. Replies use permanent private
 MEM2 memory, never the caller's stack or storage handle. If IOS answers late,
-that memory remains reserved and new requests are refused until the answer
-arrives. The adapter does not kill a worker or free memory owned by IOS.
+that memory remains reserved. A fixed pool has four transfer objects and
+four 16 KiB buffers (64 KiB of MEM2 total). Until the old scan's deadline,
+retries return a timeout without using another slot. A later scan can reserve
+a different slot even if the old request never answers. Moving past a stuck
+slot is logged once; its completion object and buffer stay untouched until
+IOS replies. An eventual reply makes that slot reusable. With all four
+slots stuck, the adapter logs the shortage once and refuses new requests;
+the scan reports that it must wait for replies or the console must restart.
+It never allocates more buffers or frees memory IOS may still write.
+
+Ordinary reads and writes no longer test whether any old scan request is
+pending. Failed scans close their storage handles, so an old request must
+not block a replacement drive's normal I/O. The pending check is used only
+within readiness: a candidate that still has an unanswered probe cannot be
+handed to the ordinary reader as ready. A new readiness scope has no pending
+request until it submits one, so a previous handle's request cannot replace
+the new drive's interface diagnosis. Nested scopes share that state.
 
 Successful requests answer the library inline. Its following timer is
 suppressed exactly once, avoiding a timer aimed at a closed handle. Failed
@@ -101,9 +123,13 @@ marker that libogc never used is cleared when that scope ends, so it cannot
 suppress an unrelated alarm in a later readiness attempt.
 
 The host suites exercise both the request engine and the actual Wii adapter:
-shared deadlines, late replies, rescan refusal/recovery, copied buffers,
+shared deadlines, late replies, rescans without an old reply, copied buffers,
 short/error replies, nested limits, timer suppression and other-thread
-pass-through. They also check that a simulated 45-second listing preserves
+pass-through. They fill all four slots, check bounded allocation and one-time
+abandonment/exhaustion logs, then recover a slot through a late reply. The
+message-choice tests cover formatting errors, multiple unsupported interfaces,
+unknown interfaces and incompatible sector sizes. They also check that a
+simulated 45-second listing preserves
 Home's results, and that USB requests, sleeps and alarms on the same thread
 pass through after readiness ends. A regression test covers the unused
 inline-answer marker across two readiness scopes. There is no configured
@@ -127,15 +153,16 @@ The host build and all 251 tests pass, including the request adapter and
 Home's long-listing behavior. Both `make -f Makefile.wii -j8` and
 `make -f Makefile.wii TEST=1 -j8` pass their memory, startup-stash, plugin
 and packed-DOL checks. With the controller snapshots in the retained layout,
-the release build has 59,520 bytes before the pinned buffers' ceiling; the
-test build has 7,840 bytes. Project rules pass, and the translation check
+the release build has 58,240 bytes before the pinned buffers' ceiling; the
+test build has 6,592 bytes. Project rules pass, and the translation check
 passes all 2,046 entries in six languages. Only the two expected vendor
 warnings appear (pugixml and libwiigui).
 
 Local logs and copies of both packed DOLs are in the ignored
-`build-host/usb-scan-checks/` folder, with `review-` filenames. The final
+`build-host/usb-scan-checks/` folder, with `round2-` filenames. The final
 build leaves `riftwii.dol` as the release DOL. The checked packed copies are
-`review-release-riftwii.dol` and `review-test-riftwii.dol`.
+`round2-release-riftwii.dol` and `round2-test-riftwii.dol`. The final release
+build log is `round2-release-final.log`.
 
 No Dolphin run was started: it cannot validate a real USB enclosure or d2x.
 A Wii U with this enclosure must confirm the elapsed times, request/sense

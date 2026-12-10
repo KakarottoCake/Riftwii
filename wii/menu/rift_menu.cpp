@@ -5684,12 +5684,15 @@ static bool ShowUsbHelp(bool offerOff)
 static std::string UsbReadProblem(const std::string& error)
 {
 	const std::string& ids = riftwii::wii::usb_unreadable_devices();
-	if (ids.empty() || riftwii::wii::usb_only_wiiu_drive()) return error;
-	if (riftwii::wii::usb_read_failure() == riftwii::wii::UsbReadFailure::Interface)
+	const auto failure = riftwii::usb_read_problem(riftwii::wii::usb_read_failure(),
+		!ids.empty(), riftwii::wii::usb_only_wiiu_drive());
+	if (failure == riftwii::wii::UsbReadFailure::Interface)
 		return tr("USB {1} has no storage connection supported by this Wii. Try another USB enclosure.", {ids});
-	if (riftwii::wii::usb_read_failure() == riftwii::wii::UsbReadFailure::SectorSize)
+	if (failure == riftwii::wii::UsbReadFailure::SectorSize)
 		return tr("USB {1} uses unsupported sector sizes. Game files need 512-byte sectors.", {ids});
-	return tr("USB {1} is listed but cannot be read. See session.log; try another USB enclosure.", {ids});
+	if (failure == riftwii::wii::UsbReadFailure::NotReady)
+		return tr("USB {1} is listed but cannot be read. See session.log; try another USB enclosure.", {ids});
+	return error;
 }
 
 static void WarnAboutDrives(const std::string& sdError, const std::string& usbError)
