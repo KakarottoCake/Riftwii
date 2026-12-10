@@ -713,6 +713,11 @@ static void test_card_paths() {
     // Not a plain ID: by its bytes, so no slash or dot reaches the name.
     EXPECT_EQ(gc_card_path("GM/../J", false), std::string("sd:/riftwii/gc/cards/x474d2f2e2e2f4a.raw"));
     EXPECT_FALSE(gc_card_shift_jis("GMS"));
+    // Match the outer disc's region to the font choice, even when the
+    // USA/PAL Zelda bonus disc's packed program identifies as D43J01.
+    EXPECT_FALSE(gc_card_shift_jis("D43E01"));
+    EXPECT_FALSE(gc_card_shift_jis("D43P01"));
+    EXPECT_TRUE(gc_card_shift_jis("D43J01"));
 }
 
 static void test_card_off_paths() {
