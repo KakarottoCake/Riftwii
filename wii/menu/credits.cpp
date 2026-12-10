@@ -96,13 +96,13 @@ void AddCredits(std::size_t width, std::vector<std::string>& out) {
     const std::string version_mark = kVersionMark;
     std::size_t at = 0;
     while (at < text.size()) {
-        std::size_t end = text.find('\n', at);
+        // A line ends at LF, CRLF (a Windows checkout) or a lone CR (an old
+        // Mac editor), as tools/lang_source.py splits it for the keys.
+        std::size_t end = text.find_first_of("\r\n", at);
         if (end == std::string::npos) end = text.size();
         std::string paragraph = text.substr(at, end - at);
         at = end + 1;
-        // A Windows checkout may give the file CRLF line ends; the
-        // translation table's keys have none.
-        if (!paragraph.empty() && paragraph.back() == '\r') paragraph.pop_back();
+        if (end + 1 < text.size() && text[end] == '\r' && text[end + 1] == '\n') ++at;
         // Translated first: the table's keys keep {version}, which a
         // translation keeps too, so the version goes in afterwards.
         std::string shown = tr(paragraph.c_str());

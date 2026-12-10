@@ -108,7 +108,8 @@ namespace stash {
 bool UnpackText(const char* name, std::string& text, bool* no_memory) {
     if (no_memory != nullptr) *no_memory = false;
     if (std::string(name) != "credits.zst") return false;
-    text = "RiftWii {version}\nEmulator covers: libretro-thumbnails contributors.\n";
+    // CRLF after one line and a lone CR after the other: both end a line.
+    text = "RiftWii {version}\r\nEmulator covers: libretro-thumbnails contributors.\r";
     return true;
 }
 }  // namespace stash

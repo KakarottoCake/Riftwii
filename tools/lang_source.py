@@ -13,6 +13,7 @@ sd:/riftwii/lang/<lang>.po (same format).
 """
 
 import os
+import re
 
 LANGS = ["es", "ja", "pt", "it"]
 NAMES = {"es": "Spanish", "ja": "Japanese", "pt": "Portuguese", "it": "Italian"}
@@ -8162,16 +8163,16 @@ def check(repo):
                "plugins/appstore/storeui.cpp", "plugins/appstore/storedata.cpp", "plugins/appstore/storeentry.cpp", "src/net/appcatalog.cpp"]
     text = "".join(open(os.path.join(repo, p), encoding="utf-8").read() for p in sources)
     # The credits' paragraphs (wii/menu/credits.txt) go through tr() too,
-    # one per line, so a translation of one is looked up there.
-    credits = open(os.path.join(repo, "wii/menu/credits.txt"), encoding="utf-8").read()
-    text += "".join('"%s"' % escape(line) for line in credits.splitlines() if line)
+    # one per line, so a translation of one is looked up there. Lines end
+    # as wii/menu/credits.cpp ends them: at LF, CRLF or a lone CR.
+    credits = open(os.path.join(repo, "wii/menu/credits.txt"), encoding="utf-8", newline="").read()
+    text += "".join('"%s"' % escape(line) for line in re.split(r"\r\n|\r|\n", credits) if line)
     missing = [k for k in T if '"%s"' % escape(k) not in text]
     for k in missing:
         print("not in the sources:", k)
     # And which tr("...") in the menu's code has no entry yet, so new text
     # is not left in English unnoticed.
     import glob
-    import re
     untranslated = set()
     # The plugins too (docs/PLUGINS.md): their text is shown through the
     # loader's tr(), so it needs its translations here like the menu's.

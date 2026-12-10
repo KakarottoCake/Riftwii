@@ -26,6 +26,7 @@ Two files with the same IDs: PREFERRED names the one kept.
 import argparse
 import pathlib
 import re
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "vendor-nintendont-controllers"
@@ -88,7 +89,7 @@ def all_text(layouts):
     return "".join(text for _, _, _, text in layouts)
 
 
-def write_table(layouts):
+def table_source(layouts):
     lines = HEADER + [
         '#include "riftwii/builtinpads.hpp"',
         "",
@@ -110,10 +111,10 @@ def write_table(layouts):
         "}  // namespace riftwii",
         "",
     ]
-    TABLE.write_text("\n".join(lines), encoding="ascii", newline="\n")
+    return "\n".join(lines)
 
 
-def write_host_text(layouts):
+def host_text_source(layouts):
     lines = HEADER + [
         "// The host build's copy of the layouts' text (riftwii/builtinpads.hpp); the",
         "// Wii build reads the same text from its start-up stash instead.",
@@ -128,7 +129,14 @@ def write_host_text(layouts):
         "}  // namespace riftwii",
         "",
     ]
-    TEXT.write_text("\n".join(lines), encoding="ascii", newline="\n")
+    return "\n".join(lines)
+
+
+def committed(path):
+    """The file as committed, with a Windows checkout's CRLF undone."""
+    if not path.exists():
+        return None
+    return path.read_text(encoding="ascii").replace("\r\n", "\n")
 
 
 def main():
@@ -137,10 +145,21 @@ def main():
     args = parser.parse_args()
     layouts = read_layouts()
     if args.text:
+        # The Wii build compiles the committed table and packs this text;
+        # the table's offsets point into it, so both must come from the
+        # same .ini files. A layout edited without rerunning this script
+        # would otherwise make the Wii refuse every built-in layout.
+        stale = [path.relative_to(ROOT).as_posix()
+                 for path, source in ((TABLE, table_source(layouts)), (TEXT, host_text_source(layouts)))
+                 if committed(path) != source]
+        if stale:
+            verb = "no longer match" if len(stale) > 1 else "no longer matches"
+            sys.exit("make_builtin_pads.py: " + " and ".join(stale) + f" {verb} the controller files; "
+                     "run py tools/make_builtin_pads.py and commit the result")
         args.text.write_bytes(all_text(layouts).encode("ascii"))
         return
-    write_table(layouts)
-    write_host_text(layouts)
+    TABLE.write_text(table_source(layouts), encoding="ascii", newline="\n")
+    TEXT.write_text(host_text_source(layouts), encoding="ascii", newline="\n")
     print(f"{TABLE.relative_to(ROOT)}, {TEXT.relative_to(ROOT)}: {len(layouts)} layouts")
 
 
