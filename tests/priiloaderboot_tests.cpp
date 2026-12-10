@@ -113,6 +113,9 @@ void forwarder_found() {
     EXPECT_TRUE(offset + length <= file.size());
     EXPECT_TRUE(std::memcmp(file.data() + offset, dol.data(), dol.size()) == 0);
     EXPECT_TRUE(is_riftwii_forwarder(file.data() + offset, length));
+    // The installer holds the forwarder's line too, inside the package it
+    // carries: installed in Priiloader by hand it is not the forwarder.
+    EXPECT_TRUE(!is_riftwii_forwarder(file.data(), file.size()));
 }
 
 void forwarder_refused() {

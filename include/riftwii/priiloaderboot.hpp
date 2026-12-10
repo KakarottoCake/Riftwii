@@ -53,7 +53,9 @@ PriiloaderAutoboot priiloader_autoboot_or_wii_menu(int value);
 std::vector<std::uint8_t> priiloader_program_info(bool keep_hardware_access);
 
 // Whether `program` (main.bin) is the RiftWii channel's forwarder, by a
-// line of its own error screen that no other RiftWii program has.
+// line of its own error screen that no other RiftWii program has (RiftWii
+// keeps it scrambled; the channel installer carries the forwarder inside
+// a package, and a file with a whole package is not the forwarder).
 bool is_riftwii_forwarder(const std::uint8_t* program, std::size_t size);
 
 // The forwarder inside the RiftWii channel installer

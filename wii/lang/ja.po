@@ -6084,6 +6084,9 @@ msgstr "オンのときは、Wiiの電源を入れるとPriiloaderがSDカード
 msgid "RiftWii couldn't write to the SD card, so nothing was changed."
 msgstr "RiftWiiがSDカードに書き込めなかったので、何も変更していません。"
 
+msgid "RiftWii couldn't read Priiloader's files, so nothing was changed."
+msgstr "RiftWiiがPriiloaderのファイルを読めなかったので、何も変更していません。"
+
 msgid "On. Priiloader starts RiftWii the next time you turn on the Wii."
 msgstr "オンにしました。次にWiiの電源を入れると、PriiloaderがRiftWiiを起動します。"
 

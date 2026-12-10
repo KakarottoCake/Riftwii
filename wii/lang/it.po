@@ -6084,6 +6084,9 @@ msgstr "Quando è attivo, Priiloader avvia il RiftWii sulla scheda SD o sull'uni
 msgid "RiftWii couldn't write to the SD card, so nothing was changed."
 msgstr "RiftWii non è riuscito a scrivere sulla scheda SD, quindi non è cambiato nulla."
 
+msgid "RiftWii couldn't read Priiloader's files, so nothing was changed."
+msgstr "RiftWii non è riuscito a leggere i file di Priiloader, quindi non è cambiato nulla."
+
 msgid "On. Priiloader starts RiftWii the next time you turn on the Wii."
 msgstr "Attivato. Priiloader avvierà RiftWii la prossima volta che accendi la Wii."
 

@@ -21736,6 +21736,8 @@ static std::string PowerOnResult(riftwii::wii::PowerOnError error, bool turnedOn
 			return tr("The program Priiloader starts now couldn't be saved to the SD card, so nothing was changed.");
 		case riftwii::wii::PowerOnError::CardWriteFailed:
 			return tr("RiftWii couldn't write to the SD card, so nothing was changed.");
+		case riftwii::wii::PowerOnError::ReadFailed:
+			return tr("RiftWii couldn't read Priiloader's files, so nothing was changed.");
 		case riftwii::wii::PowerOnError::BackupUnreadable:
 			return tr("RiftWii's copy of what Priiloader started before couldn't be read from the SD card, so nothing was changed.");
 		case riftwii::wii::PowerOnError::OutOfMemory:

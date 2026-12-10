@@ -6084,6 +6084,9 @@ msgstr "이 설정을 켜 두면 Wii를 켤 때 Priiloader가 SD 카드나 USB �
 msgid "RiftWii couldn't write to the SD card, so nothing was changed."
 msgstr "RiftWii가 SD 카드에 쓰지 못해서 아무것도 바꾸지 않았어요."
 
+msgid "RiftWii couldn't read Priiloader's files, so nothing was changed."
+msgstr "RiftWii가 Priiloader의 파일을 읽지 못해서 아무것도 바꾸지 않았어요."
+
 msgid "On. Priiloader starts RiftWii the next time you turn on the Wii."
 msgstr "켰어요. 다음에 Wii를 켜면 Priiloader가 RiftWii를 시작해요."
 
