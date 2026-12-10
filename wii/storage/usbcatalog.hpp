@@ -15,6 +15,7 @@
 #include "riftwii/rvz.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/usbgame.hpp"
+#include "riftwii/usbscan.hpp"
 #include "resident.hpp"
 #include "usbnand.hpp"
 
@@ -127,7 +128,7 @@ bool usb_only_wiiu_drive();
 // IDs of devices that were listed but could not be read in the last scan.
 // Empty for an absent drive or a successful scan. Read after the scan ends.
 const std::string& usb_unreadable_devices();
-enum class UsbReadFailure { Unspecified, Interface, SectorSize };
+using riftwii::UsbReadFailure;
 UsbReadFailure usb_read_failure();
 std::uint64_t usb_sector0_hash(const std::uint8_t* sector, std::size_t bytes);
 // Opens a listed game that is not checked yet: its pieces, disc header and

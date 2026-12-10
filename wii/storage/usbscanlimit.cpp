@@ -31,6 +31,7 @@ namespace {
 std::uint64_t g_deadline = 0;
 std::atomic<lwp_t> g_owner{LWP_THREAD_NULL};
 bool g_inline_answer = false;
+bool g_submitted_in_scan = false;
 u8 g_command = 0xff;
 u8 g_lun = 0;
 
@@ -46,7 +47,16 @@ class ScanIo final : public UsbScanIo {
 public:
     std::uint64_t now_us() const override { return clock_now_us(); }
     void sleep_us(std::uint32_t duration) override { __real_usleep(duration); }
+    void abandoned(std::int32_t device) override {
+        logf("USB: device %08x still has an unanswered request after its scan ended; keeping its buffer reserved and using another slot.\n",
+             static_cast<unsigned>(device));
+    }
+    void exhausted() override {
+        logf("USB: all %u scan request slots still have unanswered IOS requests; this scan cannot submit another request.\n",
+             static_cast<unsigned>(UsbScanPool::kSlots));
+    }
     int submit(const UsbScanRequest& request, void* buffer, UsbScanTransfer& completion) override {
+        g_submitted_in_scan = true;
         // libogc rejects a non-null payload for a zero-length request.
         void* const payload = request.length == 0 ? nullptr : buffer;
         if (request.control) {
@@ -58,16 +68,17 @@ public:
     }
 };
 
-UsbScanTransfer& scan_transfer() {
-    // One private MEM2 buffer, shared only by the thread holding the USB lock.
-    // It stays allocated even after a timeout: IOS may still write to it.
-    static UsbScanTransfer transfer(skin::Mem2Alloc(16 * 1024), 16 * 1024);
-    return transfer;
+UsbScanPool& scan_pool() {
+    // Fixed at 64 KiB of MEM2. Each silent request keeps its own buffer and
+    // completion object, even when its storage handle has since been closed.
+    constexpr std::size_t capacity = 16 * 1024;
+    static UsbScanPool pool(skin::Mem2Alloc(UsbScanPool::kSlots * capacity), capacity);
+    return pool;
 }
 
 int transfer(const UsbScanRequest& request, void* data) {
     ScanIo io;
-    return scan_transfer().run(io, request, data, g_deadline);
+    return scan_pool().run(io, request, data, g_deadline);
 }
 
 int control(s32 fd, u8 type, u8 request, u16 value, u16 index, u16 length, void* data) {
@@ -114,7 +125,9 @@ UsbScanLimit::UsbScanLimit(std::uint32_t milliseconds)
     previous_deadline_ = g_deadline;
     previous_owner_ = g_owner.load(std::memory_order_acquire);
     const std::uint64_t end = clock_now_us() + static_cast<std::uint64_t>(milliseconds) * 1000;
-    g_deadline = limited() ? std::min(g_deadline, end) : end;
+    const bool nested = limited();
+    if (!nested) g_submitted_in_scan = false;
+    g_deadline = nested ? std::min(g_deadline, end) : end;
     g_owner = LWP_GetSelf();
 }
 
@@ -129,7 +142,12 @@ UsbScanLimit::~UsbScanLimit() {
 
 bool UsbScanLimit::expired() const { return clock_now_us() >= g_deadline; }
 bool UsbScanExpired() { return limited() && clock_now_us() >= g_deadline; }
-bool UsbScanPending() { return scan_transfer().pending(); }
+bool UsbScanExhausted() { return scan_pool().exhausted(); }
+bool UsbScanPending() {
+    // A new scope may not have submitted anything yet. Its drive must not
+    // inherit the pending state of a previous scan's already closed handle.
+    return limited() && g_submitted_in_scan && scan_pool().pending();
+}
 }  // namespace riftwii::wii
 
 // libogc's storage calls use asynchronous USB requests followed by their own

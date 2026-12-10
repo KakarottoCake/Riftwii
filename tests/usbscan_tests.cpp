@@ -22,10 +22,18 @@ public:
     int submitted = 0;
     int queue_result = 0;
     int answer = 8;
+    int abandoned_count = 0;
+    int exhausted_count = 0;
+    std::int32_t abandoned_device = -1;
     unsigned char* request_buffer = nullptr;
     UsbScanTransfer* completion = nullptr;
 
     std::uint64_t now_us() const override { return now; }
+    void abandoned(std::int32_t device) override {
+        ++abandoned_count;
+        abandoned_device = device;
+    }
+    void exhausted() override { ++exhausted_count; }
     void sleep_us(std::uint32_t duration) override {
         now += duration;
         if (completion && now >= answer_at) finish();
@@ -147,6 +155,109 @@ void test_control_and_output_buffers() {
     EXPECT(caller[0] == 0x42);
     EXPECT(caller[1] == 0xa5);
 }
+
+void test_stuck_slots_and_recovery() {
+    constexpr std::size_t capacity = 32;
+    std::array<unsigned char, UsbScanPool::kSlots * capacity> private_buffers{};
+    std::array<unsigned char, 8> caller{};
+    UsbScanPool pool(private_buffers.data(), capacity);
+    std::array<FakeIo, UsbScanPool::kSlots> stuck;
+    auto request = read_request();
+    for (std::size_t i = 0; i < stuck.size(); ++i) {
+        FakeIo& io = stuck[i];
+        io.now = i * 10000000;
+        io.latency = 70000000;
+        request.device = static_cast<std::int32_t>(100 + i);
+        const std::uint64_t deadline = io.now + 10000000;
+        EXPECT(pool.run(io, request, caller.data(), deadline) == UsbScanTransfer::kTimeout);
+        EXPECT(pool.pending());
+        EXPECT(io.submitted == 1);
+        EXPECT(io.abandoned_count == (i == 0 ? 0 : 1));
+        if (i != 0) {
+            EXPECT(io.abandoned_device == static_cast<std::int32_t>(99 + i));
+            EXPECT(io.request_buffer != stuck[i - 1].request_buffer);
+            EXPECT(io.completion != stuck[i - 1].completion);
+        }
+        // Retries inside the old deadline reserve no additional slots.
+        EXPECT(pool.run(io, request, caller.data(), deadline) == UsbScanTransfer::kTimeout);
+        EXPECT(io.submitted == 1);
+    }
+    FakeIo next;
+    next.now = 40000000;
+    EXPECT(pool.run(next, request, caller.data(), 50000000) == UsbScanPool::kExhausted);
+    EXPECT(pool.exhausted());
+    EXPECT(next.submitted == 0);
+    EXPECT(next.abandoned_count == 1);
+    EXPECT(next.exhausted_count == 1);
+    EXPECT(pool.run(next, request, caller.data(), 50000000) == UsbScanPool::kExhausted);
+    EXPECT(next.abandoned_count == 1);
+    EXPECT(next.exhausted_count == 1);
+
+    // A late reply touches only its reserved memory. Once it has completed,
+    // even a previously exhausted pool can reuse that slot without a reboot.
+    caller.fill(0xa5);
+    stuck[0].finish();
+    for (auto byte : caller) EXPECT(byte == 0xa5);
+    EXPECT(pool.run(next, request, caller.data(), 50000000) == 8);
+    EXPECT(!pool.exhausted());
+    EXPECT(next.request_buffer == stuck[0].request_buffer);
+    EXPECT(next.submitted == 1);
+    for (auto byte : caller) EXPECT(byte == 0x42);
+    caller.fill(0xa5);
+    for (std::size_t i = 1; i < stuck.size(); ++i) stuck[i].finish();
+    for (auto byte : caller) EXPECT(byte == 0xa5);
+}
+
+void test_rescan_without_old_reply() {
+    std::array<unsigned char, UsbScanPool::kSlots * 32> private_buffers{};
+    std::array<unsigned char, 8> old_caller{};
+    std::array<unsigned char, 8> new_caller{};
+    UsbScanPool pool(private_buffers.data(), 32);
+    FakeIo old_io;
+    old_io.latency = 70000000;
+    auto request = read_request();
+    EXPECT(pool.run(old_io, request, old_caller.data(), 10000000) == UsbScanTransfer::kTimeout);
+    FakeIo new_io;
+    new_io.now = 9999999;
+    request.device = 456;
+    EXPECT(pool.run(new_io, request, new_caller.data(), 20000000) == UsbScanTransfer::kTimeout);
+    EXPECT(new_io.submitted == 0);
+    new_io.now = 10000000;
+    EXPECT(pool.run(new_io, request, new_caller.data(), 20000000) == 8);
+    EXPECT(new_io.submitted == 1);
+    EXPECT(old_io.completion != nullptr);
+    EXPECT(new_io.request_buffer != old_io.request_buffer);
+    old_caller.fill(0xa5);
+    new_caller.fill(0x19);
+    old_io.finish();
+    for (auto byte : old_caller) EXPECT(byte == 0xa5);
+    for (auto byte : new_caller) EXPECT(byte == 0x19);
+}
+
+void test_read_failure_messages() {
+    UsbScanDiagnosis diagnosis;
+    EXPECT(diagnosis.failure() == UsbReadFailure::Unspecified);
+    diagnosis.listed_device(true);
+    diagnosis.listed_device(true);
+    EXPECT(diagnosis.failure() == UsbReadFailure::Interface);
+    // One supported or unknown interface prevents blaming every drive's
+    // interface just because another enclosure exposes only UASP.
+    diagnosis.listed_device(false);
+    EXPECT(diagnosis.failure() == UsbReadFailure::NotReady);
+    diagnosis.unsupported_sector_size();
+    EXPECT(diagnosis.failure() == UsbReadFailure::SectorSize);
+    // A readable disk with an unsupported format keeps its formatting error,
+    // including when another listed disk has incompatible sectors.
+    diagnosis.readable_media();
+    EXPECT(diagnosis.failure() == UsbReadFailure::Unspecified);
+    EXPECT(usb_read_problem(diagnosis.failure(), true, false) == UsbReadFailure::Unspecified);
+    for (const auto failure : {UsbReadFailure::NotReady, UsbReadFailure::Interface, UsbReadFailure::SectorSize}) {
+        EXPECT(usb_read_problem(failure, true, false) == failure);
+        EXPECT(usb_read_problem(failure, false, false) == UsbReadFailure::Unspecified);
+        EXPECT(usb_read_problem(failure, true, true) == UsbReadFailure::Unspecified);
+    }
+    EXPECT(usb_read_problem(UsbReadFailure::Unspecified, true, false) == UsbReadFailure::Unspecified);
+}
 }  // namespace
 
 int main() {
@@ -154,5 +265,8 @@ int main() {
     test_late_answer_and_rescan();
     test_transfer_errors_and_boundaries();
     test_control_and_output_buffers();
+    test_stuck_slots_and_recovery();
+    test_rescan_without_old_reply();
+    test_read_failure_messages();
     return failures == 0 ? 0 : 1;
 }

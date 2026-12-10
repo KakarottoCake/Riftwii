@@ -7,6 +7,59 @@
 
 namespace riftwii {
 
+void UsbScanDiagnosis::listed_device(bool no_interface) {
+    listed_ = true;
+    all_no_interface_ = all_no_interface_ && no_interface;
+}
+
+UsbReadFailure UsbScanDiagnosis::failure() const {
+    if (!listed_ || readable_) return UsbReadFailure::Unspecified;
+    if (unsupported_sectors_) return UsbReadFailure::SectorSize;
+    if (all_no_interface_) return UsbReadFailure::Interface;
+    return UsbReadFailure::NotReady;
+}
+
+UsbReadFailure usb_read_problem(UsbReadFailure failure, bool has_devices, bool wiiu_drive) {
+    if (!has_devices || wiiu_drive) return UsbReadFailure::Unspecified;
+    return failure;
+}
+
+UsbScanPool::UsbScanPool(void* buffer, std::size_t slot_capacity) {
+    auto* bytes = static_cast<unsigned char*>(buffer);
+    for (std::size_t i = 0; i < kSlots; ++i) {
+        slots_[i].buffer_ = bytes ? bytes + i * slot_capacity : nullptr;
+        slots_[i].capacity_ = slot_capacity;
+    }
+}
+
+int UsbScanPool::run(UsbScanIo& io, const UsbScanRequest& request, void* data,
+                     std::uint64_t deadline) {
+    if (io.now_us() >= deadline) return UsbScanTransfer::kTimeout;
+    if (active_ != kSlots && slots_[active_].pending()) {
+        // Do not spend a new slot on every command retry within one scan.
+        if (io.now_us() < active_deadline_) return UsbScanTransfer::kTimeout;
+        io.abandoned(active_device_);
+        active_ = kSlots;
+    }
+    if (active_ == kSlots) {
+        for (std::size_t i = 0; i < kSlots; ++i) {
+            if (!slots_[i].pending()) {
+                active_ = i;
+                break;
+            }
+        }
+    }
+    if (active_ == kSlots) {
+        if (!exhausted_) io.exhausted();
+        exhausted_ = true;
+        return kExhausted;
+    }
+    exhausted_ = false;
+    active_deadline_ = deadline;
+    active_device_ = request.device;
+    return slots_[active_].run(io, request, data, deadline);
+}
+
 void UsbScanTransfer::complete(int result) {
     result_ = result;
     pending_.store(false, std::memory_order_release);

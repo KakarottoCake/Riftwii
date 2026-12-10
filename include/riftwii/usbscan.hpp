@@ -3,10 +3,31 @@
 #pragma once
 
 #include <atomic>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
 namespace riftwii {
+
+enum class UsbReadFailure { Unspecified, NotReady, Interface, SectorSize };
+
+// Unknown descriptors do not prove an unsupported interface. A readable
+// medium keeps its formatting error instead of being blamed on the enclosure.
+class UsbScanDiagnosis {
+public:
+    void listed_device(bool no_interface);
+    void unsupported_sector_size() { unsupported_sectors_ = true; }
+    void readable_media() { readable_ = true; }
+    UsbReadFailure failure() const;
+
+private:
+    bool listed_ = false;
+    bool all_no_interface_ = true;
+    bool unsupported_sectors_ = false;
+    bool readable_ = false;
+};
+
+UsbReadFailure usb_read_problem(UsbReadFailure failure, bool has_devices, bool wiiu_drive);
 
 struct UsbScanRequest {
     std::int32_t device = -1;
@@ -26,6 +47,8 @@ public:
     virtual std::uint64_t now_us() const = 0;
     virtual void sleep_us(std::uint32_t duration) = 0;
     virtual int submit(const UsbScanRequest& request, void* buffer, UsbScanTransfer& completion) = 0;
+    virtual void abandoned(std::int32_t device) { (void)device; }
+    virtual void exhausted() {}
 };
 
 // IOS may answer after the deadline. Both this object and its private buffer
@@ -36,16 +59,37 @@ public:
     static constexpr int kTimeout = -10008;  // libogc's storage timeout
     static constexpr int kInvalid = -4;
 
-    UsbScanTransfer(void* buffer, std::size_t capacity) : buffer_(buffer), capacity_(capacity) {}
+    UsbScanTransfer(void* buffer = nullptr, std::size_t capacity = 0) : buffer_(buffer), capacity_(capacity) {}
     int run(UsbScanIo& io, const UsbScanRequest& request, void* data, std::uint64_t deadline);
     void complete(int result);
     bool pending() const { return pending_.load(std::memory_order_acquire); }
 
 private:
+    friend class UsbScanPool;
     void* buffer_;
     std::size_t capacity_;
     std::atomic<bool> pending_{false};
     int result_ = 0;
+};
+
+// The pool and its backing memory must live until every IOS reply arrives.
+// A silent request reserves one slot; only a later scan may move past it.
+class UsbScanPool {
+public:
+    static constexpr std::size_t kSlots = 4;
+    static constexpr int kExhausted = -10020;
+
+    UsbScanPool(void* buffer, std::size_t slot_capacity);
+    int run(UsbScanIo& io, const UsbScanRequest& request, void* data, std::uint64_t deadline);
+    bool exhausted() const { return exhausted_; }
+    bool pending() const { return active_ != kSlots && slots_[active_].pending(); }
+
+private:
+    std::array<UsbScanTransfer, kSlots> slots_;
+    std::size_t active_ = kSlots;
+    std::uint64_t active_deadline_ = 0;
+    std::int32_t active_device_ = -1;
+    bool exhausted_ = false;
 };
 
 }  // namespace riftwii

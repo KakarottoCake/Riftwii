@@ -7,11 +7,13 @@
 namespace riftwii::wii {
 
 bool UsbScanExpired();
+bool UsbScanExhausted();
+// Only the current readiness scope, not abandoned requests on closed handles.
 bool UsbScanPending();
 // The request adapter and catalog share the same recursive storage lock.
 void LockUsbScan();
 void UnlockUsbScan();
-// Hold the storage lock while discovering, readying and mounting the drive.
+// Hold the storage lock while discovering and readying the drive.
 // Nested limits can shorten, never restart, a scan.
 class UsbScanLimit {
 public:
