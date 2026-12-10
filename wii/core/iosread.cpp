@@ -35,8 +35,10 @@ constexpr u32 kCacheLine = 32;
 extern "C" s32 __real_IOS_Read(s32 fd, void* buf, s32 len);
 
 extern "C" s32 __wrap_IOS_Read(s32 fd, void* buf, s32 len) {
+    // A null buffer is also "on a line"; IOS refuses it as it always did,
+    // instead of this reading into the stack and copying to address 0.
     const bool line_aligned = (reinterpret_cast<u32>(buf) & (kCacheLine - 1)) == 0;
-    if (len <= 0 || !line_aligned) return __real_IOS_Read(fd, buf, len);
+    if (buf == nullptr || len <= 0 || !line_aligned) return __real_IOS_Read(fd, buf, len);
 
     const u32 length = static_cast<u32>(len);
     const u32 whole_lines = length & ~(kCacheLine - 1);
