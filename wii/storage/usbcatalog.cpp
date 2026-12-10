@@ -1836,12 +1836,11 @@ bool refresh_cached_gamecube(ImageGame& game, std::string& error) {
     if (!same) {
         logf("%s: %s was listed from %s as %s, its header now says %s \"%s\"\n", device_name(game.device),
              game.path.c_str(), kImageCachePath, game.id.c_str(), header.id.c_str(), header.title.c_str());
-        const bool id_changed = header.id != game.id;
         game.id = header.id;
         game.title = header.title;
         game.revision = header.revision;
         game.disc_number = header.disc_number;
-        if (id_changed) game.display = display_title(titles(), game.id, game.path, game.title);
+        game.display = display_title(titles(), game.id, game.path, game.title);
         forget_image(game.path, true);
         write_image_cache();
     }
