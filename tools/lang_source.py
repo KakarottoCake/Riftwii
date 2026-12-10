@@ -10500,11 +10500,11 @@ T.update({
         "ゲームごとにカバーの表を表示します。",
         "Mostra a capa de cada jogo.",
         "Mostra la copertina di ogni gioco."),
-    "Show 3D game boxes in a circle.": (
-        "Muestra las cajas 3D de los juegos en un círculo.",
-        "ゲームの3Dケースを輪に並べます。",
-        "Mostra as caixas 3D dos jogos em círculo.",
-        "Mostra le confezioni 3D dei giochi in cerchio."),
+    "Show 3D game boxes on a turning wheel.": (
+        "Muestra las cajas 3D de los juegos sobre una rueda que gira.",
+        "ゲームの3Dケースを回る輪の上に並べます。",
+        "Mostra as caixas 3D dos jogos sobre uma roda que gira.",
+        "Mostra le confezioni 3D dei giochi su una ruota che gira."),
     "Fan out the game boxes.": (
         "Coloca las cajas de los juegos en abanico.",
         "ゲームの箱を広げて並べます。",
@@ -11488,8 +11488,8 @@ KO.update({
         "모든 게임을 표시하거나, 한 드라이브나 Wii 본체의 게임만 표시해요.",
     "Show the front cover of each game.":
         "게임마다 앞 표지를 보여 줘요.",
-    "Show 3D game boxes in a circle.":
-        "3D 게임 상자를 둥글게 배치해요.",
+    "Show 3D game boxes on a turning wheel.":
+        "3D 게임 상자를 도는 바퀴 위에 배치해요.",
     "Fan out the game boxes.":
         "게임 상자를 부채꼴로 펼쳐요.",
     "Line up the game boxes on a shelf.":
@@ -11912,8 +11912,8 @@ FR.update({
         "Affiche tous vos jeux, ou seulement ceux d’un support ou de la Wii elle-même.",
     "Show the front cover of each game.":
         "Affiche le devant de chaque jaquette.",
-    "Show 3D game boxes in a circle.":
-        "Dispose les boîtes 3D des jeux en cercle.",
+    "Show 3D game boxes on a turning wheel.":
+        "Dispose les boîtes 3D des jeux sur une roue qui tourne.",
     "Fan out the game boxes.":
         "Dispose les boîtes des jeux en éventail.",
     "Line up the game boxes on a shelf.":

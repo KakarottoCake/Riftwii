@@ -1834,7 +1834,7 @@ static std::string HomeTilesName(const std::string& tiles)
 static std::string HomeTilesNote(const std::string& tiles)
 {
 	if (tiles == "covers") return tr("Show the front cover of each game.");
-	if (tiles == "covers3d") return tr("Show 3D game boxes in a circle.");
+	if (tiles == "covers3d") return tr("Show 3D game boxes on a turning wheel.");
 	if (tiles == "carousel") return tr("Fan out the game boxes.");
 	if (tiles == "shelf") return tr("Line up the game boxes on a shelf.");
 	if (tiles == "channels") return tr("Show moving game icons like the Wii Menu.");

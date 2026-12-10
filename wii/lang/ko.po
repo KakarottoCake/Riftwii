@@ -5304,8 +5304,8 @@ msgstr "모든 게임을 표시하거나, 한 드라이브나 Wii 본체의 게�
 msgid "Show the front cover of each game."
 msgstr "게임마다 앞 표지를 보여 줘요."
 
-msgid "Show 3D game boxes in a circle."
-msgstr "3D 게임 상자를 둥글게 배치해요."
+msgid "Show 3D game boxes on a turning wheel."
+msgstr "3D 게임 상자를 도는 바퀴 위에 배치해요."
 
 msgid "Fan out the game boxes."
 msgstr "게임 상자를 부채꼴로 펼쳐요."

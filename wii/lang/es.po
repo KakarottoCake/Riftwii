@@ -5304,8 +5304,8 @@ msgstr "Muestra todos tus juegos, o solo los de una unidad o los de la propia Wi
 msgid "Show the front cover of each game."
 msgstr "Muestra la carátula de cada juego."
 
-msgid "Show 3D game boxes in a circle."
-msgstr "Muestra las cajas 3D de los juegos en un círculo."
+msgid "Show 3D game boxes on a turning wheel."
+msgstr "Muestra las cajas 3D de los juegos sobre una rueda que gira."
 
 msgid "Fan out the game boxes."
 msgstr "Coloca las cajas de los juegos en abanico."
