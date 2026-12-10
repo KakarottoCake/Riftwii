@@ -9,14 +9,14 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 -->
 {{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
 
-* **Start at power-on**: with Priiloader, Settings > Help > Start at power-on makes the Wii start RiftWii when you turn it on. Updates still apply right away, and turning it off puts back what Priiloader started before.
-* **Zelda: Ocarina of Time / Master Quest (GameCube)** saves again and plays its menu music (it said the memory card was corrupted).
-* **Mario Kart: Double Dash!!** can be left again with HOME + MINUS or L+R+Z+Start.
-* **A USB drive that never answers** no longer holds up Home for over a minute: RiftWii gives up after 10 seconds and says so.
-* Also: Player numbers opens again after a Wii Remote was unpaired, and network games keep their connection with the GameCube adapter on.
+* **3D covers turn on a big wheel** now: the picked game stands tall at the top, the rest lean down the sides. Small libraries lie in one row.
+* **The disc drive has its own 3D case** in that view.
+* **RiftWii takes less memory and the download is smaller.** That leaves room for new features.
+* **Reading the Wii's own files is fixed on a real Wii** (it could wipe a few bytes of RiftWii's memory; thanks quatric).
+* Also: a USB controller's built-in layout is tried again if memory ran short the first time.
 
-Please test: Start at power-on on a real Wii or Wii U (only tried in Dolphin so far), a Zelda Master Quest save, leaving Double Dash, and any USB drive that didn't show up before.
+Please test: start RiftWii on a real Wii or Wii U, from the Homebrew Channel and from the channel, and check the menu comes up (the memory changes were only tried in Dolphin). Then scroll the 3D covers view and try a USB controller that has no file on the SD card.
 
 Logs (you don't need to take out your SD card): Settings > Help > Send a problem report, then post the QR code's link here.
 
-![Start at power-on](docs/screenshots/2612-474-poweron.png)
+![The 3D covers wheel](docs/screenshots/2612-495-wheel.png)

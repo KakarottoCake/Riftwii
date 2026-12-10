@@ -5844,12 +5844,11 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"Start RiftWii when the Wii turns on (Priiloader)",
-	"Zelda: Master Quest (GameCube) saves again",
-	"Mario Kart: Double Dash!! can be left again",
-	"A USB drive that never answers no longer stalls Home",
-	"Network games keep working with the GameCube adapter",
-	"Player numbers open after unpairing a Wii Remote",
+	"3D covers turn on a big wheel",
+	"The disc drive has a 3D case of its own",
+	"RiftWii uses less memory, and the download is smaller",
+	"Reading the Wii's own files is fixed on a real Wii",
+	"USB controller layouts load again after low memory",
 };
 
 static std::string WhatsNewText()

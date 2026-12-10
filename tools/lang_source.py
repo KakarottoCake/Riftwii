@@ -6547,28 +6547,25 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    'Start RiftWii when the Wii turns on (Priiloader)': ('Inicia RiftWii al encender la Wii (Priiloader)', 'Wiiの電源オンでRiftWiiを起動 (Priiloader)', 'Inicie o RiftWii ao ligar o Wii (Priiloader)', "Avvia RiftWii all'accensione della Wii (Priiloader)"),
-    'Zelda: Master Quest (GameCube) saves again': ('Zelda: Master Quest (GameCube) vuelve a guardar', 'Zelda: Master Quest (GameCube) でセーブできる', 'Zelda: Master Quest (GameCube) volta a salvar', 'Zelda: Master Quest (GameCube) salva di nuovo'),
-    'Mario Kart: Double Dash!! can be left again': ('Se puede volver a salir de Mario Kart: Double Dash!!', 'Mario Kart: Double Dash!! を終了できる', 'Dá para sair de Mario Kart: Double Dash!! de novo', 'Si può di nuovo uscire da Mario Kart: Double Dash!!'),
-    'A USB drive that never answers no longer stalls Home': ('Una unidad USB que no responde ya no bloquea Inicio', '応答しないUSBドライブでホームが止まらない', 'Um drive USB que não responde não trava mais o Início', "Un'unità USB che non risponde non blocca più Home"),
-    'Network games keep working with the GameCube adapter': ('Los juegos en red funcionan con el adaptador de GameCube', 'GCコントローラ接続タップでもネットワークのゲームが動く', 'Jogos em rede funcionam com o adaptador de GameCube', "I giochi in rete funzionano con l'adattatore GameCube"),
-    'Player numbers open after unpairing a Wii Remote': ('Números de jugador se abre tras desvincular un mando', 'Wiiリモコンの登録を解除してもプレイヤー番号を開ける', 'Números dos jogadores abre após desparear um Wii Remote', 'Numeri giocatore si apre dopo aver tolto un telecomando'),
+    '3D covers turn on a big wheel': ('Las portadas 3D giran en una gran rueda', '3Dパッケージが大きなホイールで回る', 'As capas 3D giram numa grande roda', 'Le copertine 3D girano su una grande ruota'),
+    'The disc drive has a 3D case of its own': ('El lector de discos tiene su propia caja 3D', 'ディスクドライブに専用の3Dパッケージ', 'O leitor de discos tem sua própria caixa 3D', 'Il lettore di dischi ha una sua custodia 3D'),
+    'RiftWii uses less memory, and the download is smaller': ('RiftWii usa menos memoria y la descarga es menor', 'RiftWiiのメモリ使用量とダウンロードサイズを削減', 'O RiftWii usa menos memória e o download é menor', 'RiftWii usa meno memoria e il download è più piccolo'),
+    "Reading the Wii's own files is fixed on a real Wii": ('Leer los archivos de la propia Wii, corregido en consola', '本体のWiiでWii内部のファイル読み込みを修正', 'Leitura dos arquivos do próprio Wii corrigida no console', 'Lettura dei file della Wii corretta sulla console'),
+    'USB controller layouts load again after low memory': ('Los perfiles de mandos USB cargan tras falta de memoria', 'メモリ不足の後もUSBコントローラの設定を再読み込み', 'Perfis de controles USB carregam após pouca memória', 'I profili dei controller USB si caricano dopo poca memoria'),
 })
 KO.update({
-    'Start RiftWii when the Wii turns on (Priiloader)': 'Wii를 켜면 RiftWii 시작 (Priiloader)',
-    'Zelda: Master Quest (GameCube) saves again': 'Zelda: Master Quest (게임큐브) 다시 저장 가능',
-    'Mario Kart: Double Dash!! can be left again': 'Mario Kart: Double Dash!!에서 다시 나갈 수 있음',
-    'A USB drive that never answers no longer stalls Home': '응답하지 않는 USB 드라이브가 홈을 멈추지 않음',
-    'Network games keep working with the GameCube adapter': '게임큐브 어댑터를 써도 네트워크 게임이 작동',
-    'Player numbers open after unpairing a Wii Remote': 'Wii 리모컨 페어링을 해제해도 플레이어 번호가 열림',
+    '3D covers turn on a big wheel': '3D 커버가 큰 바퀴 위에서 돌아감',
+    'The disc drive has a 3D case of its own': '디스크 드라이브 전용 3D 케이스',
+    'RiftWii uses less memory, and the download is smaller': 'RiftWii가 메모리를 덜 쓰고 다운로드도 작아짐',
+    "Reading the Wii's own files is fixed on a real Wii": '실제 Wii에서 Wii 내부 파일 읽기 수정',
+    'USB controller layouts load again after low memory': '메모리가 부족했어도 USB 컨트롤러 설정을 다시 읽음',
 })
 FR.update({
-    'Start RiftWii when the Wii turns on (Priiloader)': "Lancer RiftWii à l'allumage de la Wii (Priiloader)",
-    'Zelda: Master Quest (GameCube) saves again': 'Zelda: Master Quest (GameCube) sauvegarde à nouveau',
-    'Mario Kart: Double Dash!! can be left again': 'On peut de nouveau quitter Mario Kart: Double Dash!!',
-    'A USB drive that never answers no longer stalls Home': "Un disque USB qui ne répond pas ne bloque plus l'Accueil",
-    'Network games keep working with the GameCube adapter': "Les jeux en réseau marchent avec l'adaptateur GameCube",
-    'Player numbers open after unpairing a Wii Remote': "Numéros des joueurs s'ouvre après une dissociation",
+    '3D covers turn on a big wheel': 'Les jaquettes 3D tournent sur une grande roue',
+    'The disc drive has a 3D case of its own': 'Le lecteur de disque a son propre boîtier 3D',
+    'RiftWii uses less memory, and the download is smaller': 'RiftWii utilise moins de mémoire, téléchargement allégé',
+    "Reading the Wii's own files is fixed on a real Wii": 'Lecture des fichiers de la Wii corrigée sur console',
+    'USB controller layouts load again after low memory': 'Profils des manettes USB rechargés après manque de mémoire',
 })
 
 T.update({

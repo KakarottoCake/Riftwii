@@ -33,38 +33,32 @@ release, then delete the line below: the workflow refuses notes that still
 have it, or that haven't changed since the last release's tag.
 
 -->
+**RiftWii {{VERSION}}.** The 3D covers view turns your games on a big wheel, and the disc drive gets a 3D case of its own. Under the hood, RiftWii takes less memory and its download is smaller, which leaves room for what comes next. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
 
-**RiftWii {{VERSION}}.** RiftWii can now start when you turn the Wii on, if you have Priiloader. Zelda: Master Quest on GameCube saves again, Mario Kart: Double Dash!! can be left again, and a USB drive that never answers no longer holds up the game list. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
-
-![Settings > Help > Start at power-on]({{SCREENSHOTS}}2612-474-poweron.png)
+![The 3D covers wheel on Home]({{SCREENSHOTS}}2612-495-wheel.png)
 
 ## What changed
 
-### Start at power-on
-- **RiftWii can start when the Wii turns on.** On a Wii with Priiloader, Settings > Help has a new **Start at power-on** switch. Turn it on and Priiloader starts RiftWii every time you power on. Priiloader gets the RiftWii channel's small starter, not a copy of RiftWii, so it always loads the RiftWii on your SD card or USB drive and updates apply right away. Whatever Priiloader started before is kept in `sd:/riftwii/priiloader` and put back when you turn the switch off. Tried in Dolphin with a copy of a real Wii U's Wii mode and Priiloader, not yet on a console (#737).
+### Home
+- **3D covers turn on a big wheel.** The picked game stands largest at the top and grows a little when you pick it. The others get smaller and lean as they go down the wheel's sides, each with its reflection. A small library (10 games or fewer) lies in one row instead of going round. A game without a 3D cover shows its flat cover in the wheel (#744).
+- **The disc drive has a 3D case of its own** in that view: a plain white case with a disc, drawn for RiftWii. A theme can bring its own (`disc_case3d.png`).
 
-### GameCube
-- **The Legend of Zelda: Ocarina of Time / Master Quest (USA) saves again, and its file-select music plays.** The bonus disc's game calls itself the Japanese version inside, so RiftWii set it up for Japanese text. The game then took the memory card for a Japanese one, said it was corrupted and couldn't format it either. Its music was missing because it kept checking the card. RiftWii now goes by the disc's own region. The memory card file itself was never damaged (#743).
-- **Mario Kart: Double Dash!! can be left again** with the leave buttons (hold HOME and MINUS together on a Wii Remote, L+R+Z+Start on a GameCube controller). The game checks its memory card about 30 times a second, and RiftWii counted every check as the card being busy, so it waited forever to write the card back. Now only real saves count (#741).
-
-### USB drives
-- **A USB drive that never gets ready no longer holds up Home for over a minute.** RiftWii now really gives up after 10 seconds. It then says the drive was found but couldn't be read, and suggests another USB enclosure (the case or adapter the drive sits in), instead of saying no drive is there. `session.log` now records what the drive answered, which helps us with enclosures that don't work yet (#742).
-
-### Controllers and network games
-- **Player numbers opens again after a Wii Remote was unpaired.** A tester's Wii U went from 8 paired remotes to 7, and from then on the screen refused to open. It now just frees that player's slot.
-- **Network games keep their connection with the GameCube adapter on.** Starting a game from a network share with the GameCube adapter setting on could cut the game's own connection, so it stopped at "An error has occurred".
+### Memory and download
+- **RiftWii takes less memory.** The translations, the credits and the 40 built-in USB controller layouts are packed tighter and unpacked only when they're needed, and the controller button pictures take less room. That frees memory for the menu now and for new features later (#745, #746).
+- **The download and the update are smaller** (about 140 KB less), because the menu's six translations no longer each carry their own copy of the English text.
+- **Reading the Wii's own files is fixed on a real Wii.** A read whose size wasn't a multiple of 32 bytes could wipe a few bytes right after it in RiftWii's memory. Dolphin doesn't show this, only a console does. Thanks to quatric for finding it (#745).
+- **A USB controller's built-in layout is tried again** if memory ran short the first time, instead of leaving that controller unmapped until you unplug it.
 
 ## What to test
 
-1. **Start at power-on** on a Wii or Wii U with Priiloader: turn it on, power the Wii off and on, and check RiftWii starts. Then turn it off and check Priiloader starts what it did before.
-2. **Zelda: Ocarina of Time / Master Quest (GameCube)**: load your save, save again, restart and load it.
-3. **Mario Kart: Double Dash!!**: leave the game with HOME and MINUS, and check your save is still there next time.
-4. **A USB drive that didn't show up before**: send a problem report even if it still doesn't work.
-5. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
+1. **Start RiftWii on a real Wii or Wii U**, from the Homebrew Channel and from the RiftWii channel, and check the menu comes up. The memory changes have been checked in Dolphin, which doesn't behave exactly like a console at start-up.
+2. **3D covers** (Settings > Home layout): scroll through your library, and check the picked game, the edges of the screen and the disc drive's case look right.
+3. **A USB controller with no file on the SD card** (one of the built-in ones): check it works in a game.
+4. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
 
 ## Known issues
 
-- **Start at power-on and the USB drive change** have been tried in Dolphin only, not on a real Wii or Wii U yet.
+- **The memory changes, the 3D covers wheel and Start at power-on** have been tried in Dolphin only, not on a real Wii or Wii U yet.
 - **Player numbers** have been tried in Dolphin only: the order a game hands out on a real Wii hasn't been checked yet.
 - **Windows 11 Pro shares need a PowerShell step** until RiftWii supports signed connections: `Set-SmbServerConfiguration -RequireSecuritySignature $false`, once, as administrator.
 - **Network games have only been tried with a Linux share and in Dolphin** so far, not with a Windows PC or on a real Wii.

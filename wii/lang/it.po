@@ -3315,23 +3315,20 @@ msgstr "Chi ha creato le parti di RiftWii e la sua licenza."
 msgid "Your SteamGridDB key."
 msgstr "La tua chiave SteamGridDB."
 
-msgid "Start RiftWii when the Wii turns on (Priiloader)"
-msgstr "Avvia RiftWii all'accensione della Wii (Priiloader)"
+msgid "3D covers turn on a big wheel"
+msgstr "Le copertine 3D girano su una grande ruota"
 
-msgid "Zelda: Master Quest (GameCube) saves again"
-msgstr "Zelda: Master Quest (GameCube) salva di nuovo"
+msgid "The disc drive has a 3D case of its own"
+msgstr "Il lettore di dischi ha una sua custodia 3D"
 
-msgid "Mario Kart: Double Dash!! can be left again"
-msgstr "Si può di nuovo uscire da Mario Kart: Double Dash!!"
+msgid "RiftWii uses less memory, and the download is smaller"
+msgstr "RiftWii usa meno memoria e il download è più piccolo"
 
-msgid "A USB drive that never answers no longer stalls Home"
-msgstr "Un'unità USB che non risponde non blocca più Home"
+msgid "Reading the Wii's own files is fixed on a real Wii"
+msgstr "Lettura dei file della Wii corretta sulla console"
 
-msgid "Network games keep working with the GameCube adapter"
-msgstr "I giochi in rete funzionano con l'adattatore GameCube"
-
-msgid "Player numbers open after unpairing a Wii Remote"
-msgstr "Numeri giocatore si apre dopo aver tolto un telecomando"
+msgid "USB controller layouts load again after low memory"
+msgstr "I profili dei controller USB si caricano dopo poca memoria"
 
 msgid "RVZ note before a game starts"
 msgstr "Avviso RVZ prima di avviare un gioco"
