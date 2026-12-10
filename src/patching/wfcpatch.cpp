@@ -41,13 +41,14 @@ const char* to_string(WfcServer s) {
         case WfcServer::AltWfc: return "altwfc";
         case WfcServer::Custom: return "custom";
         case WfcServer::RiftWii: return "riftwii";
+        case WfcServer::NoSsl: return "nossl";
         default: return "off";
     }
 }
 
 bool parse_wfc_server(const std::string& s, WfcServer& out) {
     for (WfcServer v : {WfcServer::Off, WfcServer::Wiimmfi, WfcServer::WiiLink, WfcServer::AltWfc, WfcServer::Custom,
-                        WfcServer::RiftWii}) {
+                        WfcServer::RiftWii, WfcServer::NoSsl}) {
         if (s == to_string(v)) {
             out = v;
             return true;

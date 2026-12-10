@@ -18,13 +18,15 @@ namespace riftwii {
 // RiftWii is our own server at wfc.riftwii.com: Mario Kart Wii keeps HTTPS
 // there and trusts our root CA (include/riftwii/ca_riftwii_wfc.hpp); other
 // games get the Custom treatment with that domain.
-enum class WfcServer { Off, Wiimmfi, WiiLink, AltWfc, Custom, RiftWii };
+// NoSsl only makes https http and leaves the server names alone, as USB
+// Loader GX's "NoSSL" does (for a game already pointed at a server, or a DNS redirect).
+enum class WfcServer { Off, Wiimmfi, WiiLink, AltWfc, Custom, RiftWii, NoSsl };
 
-// "off", "wiimmfi", "wiilink", "altwfc", "custom", "riftwii".
+// "off", "wiimmfi", "wiilink", "altwfc", "custom", "riftwii", "nossl".
 const char* to_string(WfcServer s);
 bool parse_wfc_server(const std::string& s, WfcServer& out);
-// The domain that replaces "nintendowifi.net" (empty for Off and WiiLink,
-// which needs no domain patch); `custom` for Custom.
+// The domain that replaces "nintendowifi.net" (empty for Off, NoSsl and
+// WiiLink, which needs no domain patch); `custom` for Custom.
 std::string wfc_domain(WfcServer s, const std::string& custom);
 // A custom domain must fit where "nintendowifi.net" was: 4 to 16 letters,
 // digits, dots and hyphens.

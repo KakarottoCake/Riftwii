@@ -71,7 +71,7 @@ from its own menu (the game's saved choices, then RiftWii's Settings).
 | `borders` | `keep`, `remove`, `remove_all` | `remove`: the side bars; `remove_all` also the top and bottom (experimental). |
 | `language` | `console`, `ja`, `en`, `de`, `fr`, `es`, `it`, `nl`, `zh-hans`, `zh-hant`, `ko` | The language the game is told the console uses. |
 | `cios` | `auto`, `248` … `252` | The d2x cIOS for a USB or SD game. |
-| `server` | `off`, `wiimmfi`, `wiilink`, `altwfc`, `custom`, `riftwii` | The online server; `custom` uses `wfc_domain`, `riftwii` is RiftWii's own server (wfc.riftwii.com). |
+| `server` | `off`, `wiimmfi`, `wiilink`, `altwfc`, `custom`, `riftwii`, `nossl` | The online server; `custom` uses `wfc_domain`, `riftwii` is RiftWii's own server (wfc.riftwii.com), `nossl` only makes https http and changes no server name. |
 | `wfc_domain` | `example.net` | The custom server's domain (4 to 16 characters). |
 | `code_build` | `sd:/projectplus`, `projectplus` or `sd:/projectplus/codes/RSBE01.gct` | A code build to turn on (Project+, REX and the like), by its folder on the SD card, the folder's name, or its code file; repeat it for several. As with `xml`, every pack not named is off, and the two can be given together. A build inside an SD image is named the way RiftWii keeps it: `pplus.raw/Project+/RSBE01.gct`. Code builds are read from the SD card only. |
 | `gct` | `sd:/codes/RMCE01.gct`, or `none` | Gecko codes to run. `none`: no codes. Code builds (Project+) keep their own. Wii games only: a GameCube game started this way, a bonus disc's TGC game through `gc_tgc` among them, runs without cheats (its cheats are picked on its game page). |

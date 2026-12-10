@@ -10973,7 +10973,7 @@ static std::string StepList(const std::vector<std::string>& values, const std::s
 	const int at = static_cast<int>(found - values.begin());
 	return values[static_cast<std::size_t>(((at + direction) % n + n) % n)];
 }
-static const char* const kServers[] = {"global", "off", "wiimmfi", "wiilink", "altwfc", "custom", "riftwii"};
+static const char* const kServers[] = {"global", "off", "nossl", "wiimmfi", "wiilink", "altwfc", "custom", "riftwii"};
 
 template <std::size_t N>
 static std::string StepValue(const char* const (&list)[N], const std::string& value, int direction, bool withGlobal = true)
@@ -11106,6 +11106,7 @@ static std::string ServerName(const std::string& v)
 	if (v == "wiilink") return "WiiLink WFC";
 	if (v == "altwfc") return "AltWFC";
 	if (v == "riftwii") return "RiftWii";
+	if (v == "nossl") return "NoSSL";
 	if (v == "custom") {
 		const std::string& domain = riftwii::wii::Settings().wfc_domain;
 		if (!riftwii::valid_wfc_domain(domain)) return tr("Custom (no wfc_domain set)");
@@ -21938,7 +21939,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kGameCios: case kIos: return "cios ios d2x";
 			case kWiiSaves: return "save saves nand";
 			case kEmuNandFolder: case kEmuNandKeeps: case kEmuNandManager: return "nand emunand saves wad";
-			case kServer: return "online wiimmfi wfc wiilink riftwii";
+			case kServer: return "online wiimmfi wfc wiilink riftwii nossl ssl https";
 			case kGcCard: return "memory card save saves gamecube";
 			case kGcBackups: return "memory card backup save saves restore gamecube";
 			case kNintendontSaves: return "memory card save saves nintendont import";

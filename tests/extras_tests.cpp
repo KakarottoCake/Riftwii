@@ -3023,7 +3023,7 @@ void TestHeadlessArguments() {
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("video_width=") + v}, h, error));
     for (const char* v : {"ja", "en", "de", "fr", "es", "it", "nl", "zh-hans", "zh-hant", "ko", "console"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("language=") + v}, h, error));
-    for (const char* v : {"off", "wiimmfi", "altwfc", "custom", "riftwii"})
+    for (const char* v : {"off", "wiimmfi", "altwfc", "custom", "riftwii", "nossl"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("server=") + v}, h, error));
     for (const char* v : {"auto", "248", "249", "250", "251", "252"})
         EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCE01", std::string("cios=") + v}, h, error));
