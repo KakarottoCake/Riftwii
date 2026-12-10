@@ -210,8 +210,17 @@ SlowNet& TestSlowNet() {
     // One "name value" pair a line, read without fscanf: the scan engine
     // and the locale tables it brings take about 25 KiB of MEM1, which
     // the release build doesn't have either (wii/core/notimezone.c).
-    char line[64];
+    char line[128];
     while (std::fgets(line, sizeof(line), f) != nullptr) {
+        const std::size_t length = std::strlen(line);
+        if (length + 1 == sizeof(line) && line[length - 1] != '\n') {
+            // Longer than any real setting: skip the rest of it rather
+            // than read its tail as a line of its own.
+            int next = 0;
+            while ((next = std::fgetc(f)) != EOF && next != '\n') {
+            }
+            continue;
+        }
         char* cursor = line;
         while (*cursor == ' ' || *cursor == '\t') ++cursor;
         char* name_start = cursor;

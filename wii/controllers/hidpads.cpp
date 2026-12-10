@@ -137,6 +137,15 @@ bool LoadConfig(std::uint32_t id, rthid_mapping& mapping) {
     // any (Nintendont's collection, riftwii/builtinpads.hpp).
     const BuiltinPad* builtin = find_builtin_pad(id);
     if (builtin == nullptr) return false;
+    // Unpacking takes the whole text and then the layout's part of it. No
+    // room for that now is tried again at the next scan, as a file the
+    // text buffer had no room for is; a stash that can't be unpacked is not.
+    if (!riftwii::can_allocate(kBuiltinPadTextBytes + builtin->text_bytes)) {
+        g_text_short = true;
+        logf("USB controller %04x:%04x: RiftWii's own layout was not read: there is not enough memory to unpack it.\n",
+             vid, pid);
+        return false;
+    }
     std::string text;
     if (!builtin_pad_text(*builtin, text)) return false;
     std::string error;

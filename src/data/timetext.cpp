@@ -7,11 +7,11 @@ namespace {
 
 // Appends `value` with at least `digits` digits (zeros in front); false
 // when it doesn't fit before the terminating zero.
-bool append_number(char* out, std::size_t size, std::size_t& at, int value, int digits) {
+bool append_number(char* out, std::size_t size, std::size_t& at, long long value, int digits) {
     // A field out of its range (a negative year) is written as 0, as no
     // clock RiftWii reads gives one.
-    unsigned remaining = value < 0 ? 0u : static_cast<unsigned>(value);
-    char reversed[12];
+    unsigned long long remaining = value < 0 ? 0u : static_cast<unsigned long long>(value);
+    char reversed[24];
     int count = 0;
     do {
         reversed[count++] = static_cast<char>('0' + remaining % 10);
@@ -37,7 +37,8 @@ std::size_t format_time(char* out, std::size_t size, const char* format, const s
         ++c;
         bool fits = true;
         switch (*c) {
-            case 'Y': fits = append_number(out, size, at, time.tm_year + 1900, 4); break;
+            // Widened first: tm_year near INT_MAX would overflow an int.
+            case 'Y': fits = append_number(out, size, at, static_cast<long long>(time.tm_year) + 1900, 4); break;
             case 'm': fits = append_number(out, size, at, time.tm_mon + 1, 2); break;
             case 'd': fits = append_number(out, size, at, time.tm_mday, 2); break;
             case 'H': fits = append_number(out, size, at, time.tm_hour, 2); break;
