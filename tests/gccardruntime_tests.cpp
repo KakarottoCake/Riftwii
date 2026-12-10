@@ -100,6 +100,9 @@ static int test_real_slot_b() {
     CHECK(exi_starts[1] == 2);
     CHECK((exi_regs[1][GC_EXI_CSR] & GC_EXI_CSR_CS0) == 0);
     // A select goes to channel 1 at the game's clock, masks kept.
+    // Polls are not activity: Mario Kart: Double Dash!! calls into its card
+    // all the time, and counting that kept the way back from ever running.
+    const std::uint32_t activity_before = card.activity;
     CHECK(call(GC_EXI_LOCK, 0, 0) == 1 && card.locked == 1);
     CHECK(call(GC_EXI_SELECT, 0, 0, 4) == 1 && pass == 0);
     CHECK((exi_regs[1][GC_EXI_CSR] & 0x7F5u) == (GC_EXI_CSR_MASKS | GC_EXI_CSR_CS0 | (4u << 4)));
@@ -112,6 +115,7 @@ static int test_real_slot_b() {
     CHECK(card.irq_on == 1);
     CHECK((exi_regs[1][GC_EXI_CSR] & GC_EXI_CSR_TCINT) == 0);  // cleared after the transfer
     CHECK(call(GC_EXI_DESELECT, 0) == 1 && card.selected == 0 && card.real_wait == 0);
+    CHECK(card.activity == activity_before);
     // A page program: the command, its address, the page by DMA, then the
     // deselect starts the wait for the card's interrupt.
     CHECK(call(GC_EXI_SELECT, 0, 0, 4) == 1);
@@ -126,6 +130,7 @@ static int test_real_slot_b() {
     const unsigned alarms_before = alarms_set;
     CHECK(call(GC_EXI_DESELECT, 0) == 1);
     CHECK(card.programs == 1 && card.real_wait == GC_CARD_REAL_WAIT_POLLS);
+    CHECK(card.activity == activity_before + 1);
     CHECK(alarms_set == alarms_before + 1 && last_alarm_ticks == GC_CARD_REAL_POLL_TICKS);
     // Not done yet: looked at again later.
     gc_card_on_alarm(&context, &card, 0);
@@ -149,6 +154,7 @@ static int test_real_slot_b() {
     CHECK(call(GC_EXI_DMA, 0, 0x80200000u, 512, GC_EXI_READ) == 1 && card.reads == 1);
     CHECK(call(GC_EXI_DESELECT, 0) == 1 && card.real_wait == 0);
     CHECK(call(GC_EXI_UNLOCK, 0) == 1 && card.locked == 0);
+    CHECK(card.activity == activity_before + 1);  // the read changed nothing
     // Nothing reached channel 0's registers.
     CHECK(exi_regs[0][GC_EXI_CR] == 0 && exi_starts[0] == 0);
     return 0;
@@ -232,7 +238,12 @@ static int test_fragmented_card_flush() {
     write_result = 0;
     const unsigned writes_before = sd_writes;
 
+    const std::uint32_t activity_before = card.activity;
     card_dirty(&card, (last_run + 2) * 512, 20 * 512);
+    CHECK(card.activity == activity_before + 1);  // a change is activity
+    // The heartbeat that sees the change only notes it; the next quiet one writes.
+    gc_card_flush(&context, &card, 0);
+    CHECK(sd_writes == writes_before);
     gc_card_flush(&context, &card, 0);
     CHECK(sd_writes == writes_before + 1 && written_sector == 302 && written_count == 16);
     CHECK(written_source == card.image + (last_run + 2) * 512 && card.dirty_count == 4);
