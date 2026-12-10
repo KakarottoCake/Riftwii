@@ -252,6 +252,13 @@ bool save_backup(int choice, const Bytes& program, bool has_program) {
 bool save_backup_choice(int choice) {
     mkdir("sd:/riftwii", 0777);
     mkdir(kBackupFolder, 0777);
+    // An earlier swap cut short before its rename left autoboot.new as the
+    // only choice: it takes autoboot.txt's name first, so a failed write
+    // below can't lose it.
+    if (!card_file_exists(kBackupChoice) && card_file_exists(kBackupChoiceNew) &&
+        std::rename(kBackupChoiceNew, kBackupChoice) != 0) {
+        return false;
+    }
     char line[16];
     const int length = std::snprintf(line, sizeof line, "%d\n", choice);
     if (!write_card(kBackupChoiceNew, reinterpret_cast<const u8*>(line), static_cast<std::size_t>(length))) {
