@@ -19,6 +19,7 @@ enum rtsrc_event rtsrc_port(struct rtsrc* s, uint32_t port, const uint8_t* statu
     if ((int8_t)status[RTSRC_PAD_ERR] == 0) {
         const int arrived = !(s->present & bit);
         for (k = 0; k < RTSRC_PAD_BYTES; ++k) s->pad[port][k] = status[k];
+        s->pad[port][RTSRC_PAD_EXTRA] = 0;  /* the game's padding, not ours */
         s->seen[port] = now | 1u;
         ++s->samples[port];
         s->present |= bit;
@@ -37,11 +38,16 @@ enum rtsrc_event rtsrc_port(struct rtsrc* s, uint32_t port, const uint8_t* statu
     return RTSRC_REPEAT;
 }
 
+void rtsrc_extra(struct rtsrc* s, uint32_t port, uint8_t extra) {
+    if (port < RTSRC_PORTS) s->pad[port][RTSRC_PAD_EXTRA] = extra;
+}
+
 void rtsrc_decode(const uint8_t* status, struct rtsrc_sample* out) {
     out->buttons = ((uint32_t)status[0] << 8) | status[1];
     rthome_classic_axes(status, out->axes);
     out->trigger[0] = status[6];
     out->trigger[1] = status[7];
+    out->extra = status[RTSRC_PAD_EXTRA];
 }
 
 void rtsrc_latest(const struct rtsrc* s, uint32_t port, struct rtsrc_sample* out) {
@@ -56,6 +62,7 @@ void rtsrc_latest(const struct rtsrc* s, uint32_t port, struct rtsrc_sample* out
     out->buttons = 0;
     for (k = 0; k < 6; ++k) out->axes[k] = 0;
     out->trigger[0] = out->trigger[1] = 0;
+    out->extra = 0;
 }
 
 /* --- A real Classic Controller as a source (the "GameCube controller" choice). */

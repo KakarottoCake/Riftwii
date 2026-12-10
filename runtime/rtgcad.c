@@ -103,10 +103,13 @@ static int8_t xbox_axis(const uint8_t* p) {
 
 /* Report type 0, at least 0x14 bytes long: buttons at 2 and 3, the
  * triggers at 4 and 5, then the two sticks. LED and rumble status
- * reports (types 1, 3, 8) carry no input. */
+ * reports (types 1, 3, 8) carry no input. Beyond the GameCube shape
+ * (gcad_pad.extra): LB and RB as L and R, the triggers as ZL and ZR, Back
+ * as -, Guide as HOME. */
 int gcad_xbox_decode(const uint8_t* report, uint32_t bytes, gcad_pad* out) {
     uint16_t buttons = 0;
     uint8_t dpad, face;
+    uint32_t extra;
     if (!report || !out || bytes < GCAD_XBOX_REPORT_BYTES || report[0] != 0 || report[1] < 0x14) return 0;
     dpad = report[2];
     face = report[3];
@@ -124,6 +127,11 @@ int gcad_xbox_decode(const uint8_t* report, uint32_t bytes, gcad_pad* out) {
     out->trigger_r = report[5];
     if (report[4] >= XBOX_TRIGGER_CLICK) buttons |= GCAD_PAD_L;
     if (report[5] >= XBOX_TRIGGER_CLICK) buttons |= GCAD_PAD_R;
+    /* As bit moves, not six tests (the bits as gcad_pad.extra has them):
+     * LB 0x01 and RB 0x02 in place, Back 0x20 to 0x10, Guide 0x04 to 0x20;
+     * ZL and ZR from the triggers, as the GameCube L and R above. */
+    extra = GCAD_EXTRA_SHOULDERS | (face & 0x03u) | ((dpad & 0x20u) >> 1) | ((face & 0x04u) << 3) |
+            ((buttons & GCAD_PAD_L) ? GCAD_EXTRA_ZL : 0u) | ((buttons & GCAD_PAD_R) ? GCAD_EXTRA_ZR : 0u);
     /* The Guide button, or Back with Start, holds the way back's
      * L+R+Z+Start, which no player reaches on this pad otherwise. */
     if ((face & 0x04) || (dpad & 0x30) == 0x30) {
@@ -135,6 +143,11 @@ int gcad_xbox_decode(const uint8_t* report, uint32_t bytes, gcad_pad* out) {
     out->substick_x = xbox_axis(report + 10);
     out->substick_y = xbox_axis(report + 12);
     out->wireless = 0;  /* wired: it has motors */
+#if GCAD_EXTRAS
+    out->extra = (uint8_t)extra;
+#else
+    (void)extra;
+#endif
     return 1;
 }
 
@@ -197,11 +210,13 @@ int gcad_switch_sticks(const uint8_t* report, uint32_t bytes, uint8_t sticks[4])
 
 /* Buttons at 3 (the right side's), 4 (the middle's) and 5 (the left
  * side's). A, B, X and Y keep their names; ZL and ZR are the GameCube's
- * L and R pressed all the way, R is Z and + is Start. L, -, HOME and
- * Capture are left free. */
+ * L and R pressed all the way, R is Z and + is Start. Beyond the GameCube
+ * shape (gcad_pad.extra): L, R, ZL and ZR as themselves, - and HOME;
+ * Capture is left free. */
 int gcad_switch_decode(const uint8_t* report, uint32_t bytes, const uint8_t origin[4], gcad_pad* out) {
     uint16_t buttons = 0;
     uint8_t right, middle, left;
+    uint32_t extra;
     if (!out || !origin || !switch_input(report, bytes)) return 0;
     right = report[3];
     middle = report[4];
@@ -218,6 +233,12 @@ int gcad_switch_decode(const uint8_t* report, uint32_t bytes, const uint8_t orig
     if (left & 0x04) buttons |= GCAD_PAD_RIGHT;
     if (left & 0x08) buttons |= GCAD_PAD_LEFT;
     if (left & 0x80) buttons |= GCAD_PAD_L;       /* ZL */
+    /* As bit moves, not six tests (the bits as gcad_pad.extra has them):
+     * L (left 0x40) to 0x01, R (right 0x40) to 0x02, ZL (left 0x80) to
+     * 0x04, ZR (right 0x80) to 0x08, - (middle 0x01) to 0x10, HOME
+     * (middle 0x10) to 0x20. */
+    extra = GCAD_EXTRA_SHOULDERS | ((left & 0x40u) >> 6) | ((right & 0x40u) >> 5) | ((left & 0x80u) >> 5) |
+            ((right & 0x80u) >> 4) | ((middle & 0x01u) << 4) | ((middle & 0x10u) << 1);
     out->buttons = buttons;
     out->trigger_l = (left & 0x80) ? 255 : 0;
     out->trigger_r = (right & 0x80) ? 255 : 0;
@@ -226,6 +247,11 @@ int gcad_switch_decode(const uint8_t* report, uint32_t bytes, const uint8_t orig
     out->substick_x = switch_axis(switch_x(report + 9), origin[2]);
     out->substick_y = switch_axis(switch_y(report + 9), origin[3]);
     out->wireless = 1;  /* no motor: rumble isn't sent to it */
+#if GCAD_EXTRAS
+    out->extra = (uint8_t)extra;
+#else
+    (void)extra;
+#endif
     return 1;
 }
 
@@ -313,6 +339,9 @@ int gcad_decode(const uint8_t raw[9], const uint8_t origin[6], gcad_pad* out) {
     out->trigger_l = above(raw[7], origin[4]);
     out->trigger_r = above(raw[8], origin[5]);
     out->wireless = (status & 0x10) == 0;
+#if GCAD_EXTRAS
+    out->extra = 0;  /* a GameCube controller has nothing beyond its own buttons */
+#endif
     return 1;
 }
 

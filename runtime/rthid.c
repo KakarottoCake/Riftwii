@@ -244,6 +244,41 @@ static uint8_t trigger_value(uint8_t offset, const uint8_t* report) {
     return (uint8_t)(value > 255u ? 255u : value);
 }
 
+#if GCAD_EXTRAS
+/* The keys and gcad_pad.extra's bits in the same order (extras' loop). */
+typedef char rthid_extras_in_order[(RTHID_CLASSIC_R == RTHID_CLASSIC_L + 1 && RTHID_CLASSIC_ZL == RTHID_CLASSIC_L + 2 &&
+                                    RTHID_CLASSIC_ZR == RTHID_CLASSIC_L + 3 && RTHID_MINUS == RTHID_CLASSIC_L + 4 &&
+                                    RTHID_HOME == RTHID_CLASSIC_L + 5 && GCAD_EXTRA_L == 0x01u && GCAD_EXTRA_R == 0x02u &&
+                                    GCAD_EXTRA_ZL == 0x04u && GCAD_EXTRA_ZR == 0x08u && GCAD_EXTRA_MINUS == 0x10u &&
+                                    GCAD_EXTRA_HOME == 0x20u)
+                                       ? 1
+                                       : -1];
+
+/* gcad_pad.extra from RiftWii's own keys (rthid_button). The shoulders
+ * count as known only with all four keys: a file naming some keeps the
+ * GameCube L, R and Z for the rest. Without a Minus key, the Power key's
+ * button is - (Select or Share in the PlayStation files, a button no game
+ * reads otherwise), but only a single button: many files give Power a
+ * combination or a hat's bits, which would press - with other buttons. */
+static uint8_t extras(const rthid_layout* m, const uint8_t* report) {
+    /* One loop, not six tests. */
+    uint32_t k, extra = 0, shoulders = 0;
+    for (k = 0; k < 6; ++k) {
+        uint32_t index = RTHID_CLASSIC_L + k;
+        const int given = m->button_offset[index] != RTHID_NONE;
+        if (k < 4 && given) ++shoulders;
+        if (k == 4 && !given) {
+            const uint32_t power = m->button_mask[RTHID_POWER];
+            if (power & (power - 1u)) continue;
+            index = RTHID_POWER;
+        }
+        if (pressed(m, index, report)) extra |= 1u << k;
+    }
+    if (shoulders == 4) extra |= GCAD_EXTRA_SHOULDERS;
+    return (uint8_t)extra;
+}
+#endif
+
 int rthid_decode(const rthid_layout* m, const uint8_t* report, uint32_t bytes, struct gcad_pad* out) {
     uint16_t buttons = 0;
     int left, right;
@@ -281,6 +316,9 @@ int rthid_decode(const rthid_layout* m, const uint8_t* report, uint32_t bytes, s
         out->trigger_r = m->digital_lr == 1 ? (right ? 255 : 0) : trigger_value(m->analog_r, report);
     }
     out->buttons = buttons;
+#if GCAD_EXTRAS
+    out->extra = extras(m, report);
+#endif
     out->stick_x = axis_value(m, 0, report, 0);
     out->stick_y = axis_value(m, 1, report, 1);
     out->substick_x = axis_value(m, 2, report, 0);

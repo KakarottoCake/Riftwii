@@ -193,7 +193,35 @@ typedef struct gcad_pad {
     int8_t stick_x, stick_y, substick_x, substick_y;
     uint8_t trigger_l, trigger_r;
     uint8_t wireless;          /* a WaveBird receiver: no rumble */
+    uint8_t extra;             /* GCAD_EXTRA_*: what a GameCube controller has no button for (USB pads) */
 } gcad_pad;
+
+/* gcad_pad.extra: the buttons a USB pad has beyond a GameCube controller's,
+ * by name and position, as a Wii U Pro Controller's are (the top shoulders
+ * L and R, the lower ones ZL and ZR, Select/Share/Create/Back as -, the
+ * home or logo button HOME). Its `buttons` stay as before: GameCube games
+ * and the GameCube controller shapes never read these. In the spare byte
+ * gcad_pad had (sizeof 10 either way). */
+#define GCAD_EXTRA_L 0x01u
+#define GCAD_EXTRA_R 0x02u
+#define GCAD_EXTRA_ZL 0x04u
+#define GCAD_EXTRA_ZR 0x08u
+#define GCAD_EXTRA_MINUS 0x10u
+#define GCAD_EXTRA_HOME 0x20u
+/* The decoder knows the pad's four shoulder buttons: the Classic
+ * Controller's L, R, ZL and ZR come from the bits above, not from the
+ * GameCube L, R and Z (a pad without it keeps the GameCube shape). */
+#define GCAD_EXTRA_SHOULDERS 0x40u
+/* Only a Wii controller stand-in reads them (RT_PAD_STANDIN: those pad
+ * builds, whose driver is built with it and the form too, and the host
+ * tests), and not the one the other way round (RT_PAD_FORM_GAMECUBE,
+ * Classic Controllers as GameCube controllers): every other build leaves
+ * `extra` unwritten and unread, its code as before. */
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_FORM_GAMECUBE)
+#define GCAD_EXTRAS 1
+#else
+#define GCAD_EXTRAS 0
+#endif
 
 /* One port's reading, origin and rumble. The adapter has four; a pad link
  * plays one controller and holds only the first (gcad.port is last in a
@@ -229,7 +257,8 @@ typedef struct gcad_descriptor {
 /* An adapter port's status byte: the gray plug is in (rumble power). */
 #define GCAD_STATUS_RUMBLE_POWER 0x04u
 /* The driver's own layout for a wired Xbox 360 pad (no config file),
- * with room for its rumble messages: 96 bytes, 396 before #506. */
+ * with room for its rumble messages: 108 bytes (96 before the extra
+ * buttons, 396 before #506). */
 typedef struct gcad_xbox_layout {
     rthid_layout layout;
     uint8_t rumble[2 * GCAD_XBOX_RUMBLE_BYTES];
