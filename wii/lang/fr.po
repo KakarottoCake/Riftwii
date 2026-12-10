@@ -6132,6 +6132,9 @@ msgstr "Modification des réglages de Priiloader..."
 msgid "USB {1} is listed but cannot be read. See session.log; try another USB enclosure."
 msgstr "Le stockage USB {1} est détecté mais illisible. Consultez session.log ; essayez un autre boîtier USB."
 
+msgid "USB scanning is waiting for earlier requests. Try again later, or restart the console."
+msgstr "La recherche USB attend les requêtes précédentes. Réessayez plus tard ou redémarrez la console."
+
 msgid "libogc: USB storage request lifetime and interface reference."
 msgstr "libogc : référence pour la gestion des requêtes et les interfaces de stockage USB."
 

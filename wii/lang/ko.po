@@ -6132,6 +6132,9 @@ msgstr "Priiloader 설정을 바꾸는 중..."
 msgid "USB {1} is listed but cannot be read. See session.log; try another USB enclosure."
 msgstr "USB {1}이(가) 표시되지만 읽을 수 없습니다. session.log를 확인하고 다른 USB 케이스를 사용해 보세요."
 
+msgid "USB scanning is waiting for earlier requests. Try again later, or restart the console."
+msgstr "USB 검색이 이전 요청을 기다리고 있습니다. 나중에 다시 시도하거나 본체를 재시작하세요."
+
 msgid "libogc: USB storage request lifetime and interface reference."
 msgstr "libogc: USB 저장 장치 요청 관리와 인터페이스 참고 자료."
 

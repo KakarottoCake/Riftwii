@@ -8,8 +8,10 @@ namespace riftwii::wii {
 
 bool UsbScanExpired();
 bool UsbScanExhausted();
+bool UsbScanAllocationFailed();
 // Only the current readiness scope, not abandoned requests on closed handles.
 bool UsbScanPending();
+bool UsbScanPending(std::int32_t device);
 // The request adapter and catalog share the same recursive storage lock.
 void LockUsbScan();
 void UnlockUsbScan();

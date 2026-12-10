@@ -6,7 +6,10 @@
 
 #include <array>
 #include <cstring>
+#include <cstdarg>
+#include <cstdio>
 #include <iostream>
+#include <string>
 #include <unistd.h>
 
 extern "C" {
@@ -40,6 +43,12 @@ int storage_lock_depth = 0;
 int abandoned_logs = 0;
 int exhausted_logs = 0;
 int allocations = 0;
+bool fail_allocation = true;
+bool pending_control = false;
+int queue_result = 0;
+int reply_result = 0;
+std::uint64_t recovery_delay_us = 0;
+std::string last_log;
 
 struct SavedRequest {
     usbcallback callback = nullptr;
@@ -64,7 +73,8 @@ void finish() {
     if (pending_length != 0) std::memset(pending_buffer, 0x42, pending_length);
     const auto callback = pending_callback;
     pending_callback = nullptr;
-    if (callback) callback(pending_length, pending_context);
+    const int result = reply_result < 0 ? reply_result : pending_length + (pending_control ? 8 : 0);
+    if (callback) callback(result, pending_context);
 }
 
 s32 record(s32 result, void* context) {
@@ -80,6 +90,7 @@ s32 storage_read(void* buffer, u16 length) {
     // The real storage library installs its timer after submitting. The
     // inline answer must suppress exactly this timer, not unrelated timers.
     __wrap_SYS_SetAlarm(1, &duration, nullptr, nullptr);
+    if (answer < 0) __wrap_USB_ClearHalt(123, 0x81);
     return answer;
 }
 }
@@ -95,6 +106,8 @@ extern "C" s32 __real_USB_WriteBlkMsgAsync(s32, u8, u16 length, void* buffer, us
     EXPECT(pending_callback == nullptr);
     EXPECT((length == 0) == (buffer == nullptr));
     ++submitted;
+    if (queue_result < 0) return queue_result;
+    pending_control = false;
     pending_callback = callback;
     pending_context = context;
     pending_buffer = buffer;
@@ -104,7 +117,9 @@ extern "C" s32 __real_USB_WriteBlkMsgAsync(s32, u8, u16 length, void* buffer, us
 }
 extern "C" s32 __real_USB_WriteCtrlMsgAsync(s32 fd, u8, u8, u16, u16, u16 length,
                                            void* buffer, usbcallback callback, void* context) {
-    return __real_USB_WriteBlkMsgAsync(fd, 0x80, length, buffer, callback, context);
+    const s32 result = __real_USB_WriteBlkMsgAsync(fd, 0x80, length, buffer, callback, context);
+    pending_control = true;
+    return result;
 }
 extern "C" s32 __real_SYS_SetAlarm(syswd_t, const timespec*, alarmcallback, void*) {
     ++alarms;
@@ -112,6 +127,7 @@ extern "C" s32 __real_SYS_SetAlarm(syswd_t, const timespec*, alarmcallback, void
 }
 extern "C" s32 __real_USB_ClearHalt(s32, u8) {
     ++unbounded_controls;
+    clock_us += recovery_delay_us;
     return 0;
 }
 extern "C" s32 __real_USB_GetConfiguration(s32, u8*) {
@@ -133,12 +149,19 @@ void UnlockUsbScan() { --storage_lock_depth; }
 void logf(const char* format, ...) {
     if (std::strstr(format, "keeping its buffer reserved")) ++abandoned_logs;
     if (std::strstr(format, "this scan cannot submit another request")) ++exhausted_logs;
+    char message[512];
+    va_list arguments;
+    va_start(arguments, format);
+    std::vsnprintf(message, sizeof(message), format, arguments);
+    va_end(arguments);
+    last_log = message;
 }
 namespace skin {
 unsigned char* Mem2Alloc(std::size_t size) {
     static std::array<unsigned char, riftwii::UsbScanPool::kSlots * 16 * 1024> buffer;
     ++allocations;
     EXPECT(size <= buffer.size());
+    if (fail_allocation) return nullptr;
     return buffer.data();
 }
 }
@@ -148,22 +171,33 @@ int main() {
     using namespace riftwii::wii;
     std::array<unsigned char, 32> caller{};
     {
+        UsbScanLimit failed_allocation(10000);
+        EXPECT(UsbScanAllocationFailed());
+        EXPECT(!UsbScanExhausted());
+        const int before = submitted;
+        EXPECT(storage_read(caller.data(), caller.size()) == -22);
+        EXPECT(submitted == before);
+    }
+    fail_allocation = false;
+    {
         UsbScanLimit scan(10000);
+        EXPECT(!UsbScanAllocationFailed());
         EXPECT(storage_lock_depth == 1);
         EXPECT(storage_read(caller.data(), caller.size()) == 32);
         EXPECT(caller[0] == 0x42);
         EXPECT(alarms == 0);
         u8 configuration = 0;
-        EXPECT(__wrap_USB_GetConfiguration(123, &configuration) == 1);
+        EXPECT(__wrap_USB_GetConfiguration(123, &configuration) == 9);
         EXPECT(configuration == 0x42);
-        EXPECT(__wrap_USB_SetConfiguration(123, 1) == 0);
-        EXPECT(__wrap_USB_SetAlternativeInterface(123, 0, 0) == 0);
+        EXPECT(__wrap_USB_SetConfiguration(123, 1) == 8);
+        EXPECT(__wrap_USB_SetAlternativeInterface(123, 0, 0) == 8);
+        EXPECT(__wrap_USB_ClearHalt(1, 0x81) == 8);  // V0 uses CLEAR_FEATURE.
         EXPECT(__wrap_USB_ClearHalt(123, 0x81) == 0);
-        EXPECT(unbounded_controls == 0);
+        EXPECT(unbounded_controls == 1);  // V5 keeps libogc's cancellation.
         // The other threads keep ordinary asynchronous USB and alarms.
         thread = 2;
         EXPECT(__wrap_USB_ClearHalt(123, 0x81) == 0);
-        EXPECT(unbounded_controls == 1);
+        EXPECT(unbounded_controls == 2);
         const timespec duration{1, 0};
         __wrap_SYS_SetAlarm(2, &duration, nullptr, nullptr);
         EXPECT(alarms == 1);
@@ -171,6 +205,8 @@ int main() {
         latency_us = 70000000;
         EXPECT(storage_read(caller.data(), caller.size()) == -10008);
         EXPECT(UsbScanPending());
+        EXPECT(UsbScanPending(123));
+        EXPECT(!UsbScanPending(456));
         caller.fill(0xa5);
         const int before = submitted;
         EXPECT(storage_read(caller.data(), caller.size()) == -10008);
@@ -224,7 +260,7 @@ int main() {
     EXPECT(!UsbScanExpired());
     EXPECT(storage_lock_depth == 0);
     __wrap_USB_ClearHalt(123, 0x81);
-    EXPECT(unbounded_controls == 2);
+    EXPECT(unbounded_controls == 3);
     // Listing after mounting has no scan deadline, even on the same thread.
     // USB requests, retry sleeps and alarms must all return to libogc.
     const std::uint64_t listing_started = clock_us;
@@ -290,6 +326,7 @@ int main() {
     EXPECT(caller[0] == 0xa5);
     {
         UsbScanLimit readiness(10000);
+        EXPECT(!UsbScanExhausted());  // The previous scan's shortage is not inherited.
         latency_us = 1000;
         EXPECT(storage_read(caller.data(), caller.size()) == 32);
         EXPECT(!UsbScanExhausted());
@@ -301,6 +338,83 @@ int main() {
         if (request.callback) request.finish();
     }
     EXPECT(caller[0] == 0xa5);
-    EXPECT(allocations == 1);
+    EXPECT(allocations == 2);
+
+    // A completed IOS error reaches libogc's callback and endpoint cleanup.
+    // Queue rejection and an unanswered request cannot safely do that.
+    {
+        UsbScanLimit readiness(10000);
+        reply_result = -9;
+        const int recovery_before = unbounded_controls;
+        const int alarms_before = alarms;
+        EXPECT(storage_read(caller.data(), caller.size()) == -9);
+        EXPECT(unbounded_controls == recovery_before + 1);
+        EXPECT(alarms == alarms_before);
+        queue_result = -7;
+        EXPECT(storage_read(caller.data(), caller.size()) == -7);
+        EXPECT(unbounded_controls == recovery_before + 1);
+        queue_result = 0;
+        reply_result = 0;
+    }
+
+    {
+        UsbScanLimit readiness(10000);
+        std::array<unsigned char, 31> command{};
+        std::memcpy(command.data(), "USBC", 4);
+        command[13] = 2;
+        command[15] = 0x03;
+        s32 answer = -1;
+        EXPECT(__wrap_USB_WriteBlkMsgAsync(123, 0x02, command.size(), command.data(), record, &answer) == 0);
+        __wrap_SYS_SetAlarm(5, &duration, nullptr, nullptr);
+        reply_result = -9;
+        EXPECT(__wrap_USB_WriteBlkMsgAsync(123, 0x81, caller.size(), caller.data(), record, &answer) == 0);
+        EXPECT(last_log.find("logical drive 2 command 03") != std::string::npos);
+        __wrap_SYS_SetAlarm(6, &duration, nullptr, nullptr);
+        EXPECT(__wrap_USB_WriteBlkMsgAsync(456, 0x81, caller.size(), caller.data(), record, &answer) == 0);
+        EXPECT(answer == -9);
+        EXPECT(last_log.find("logical drive and command are unknown") != std::string::npos);
+        __wrap_SYS_SetAlarm(7, &duration, nullptr, nullptr);
+        reply_result = 0;
+    }
+    {
+        UsbScanLimit readiness(1);
+        latency_us = 70000000;
+        EXPECT(storage_read(caller.data(), caller.size()) == -10008);
+        EXPECT(UsbScanExpired());
+        EXPECT(last_log.find("transfer failed") != std::string::npos);
+        EXPECT(last_log.find("unknown") != std::string::npos);
+    }
+    SavedRequest final_request = detach_request();
+    final_request.finish();
+    {
+        UsbScanLimit readiness(1);
+        recovery_delay_us = 2000;
+        EXPECT(__wrap_USB_ClearHalt(123, 0x81) == -10008);
+        const int before = unbounded_controls;
+        EXPECT(__wrap_USB_ClearHalt(123, 0x81) == -10008);
+        EXPECT(unbounded_controls == before);
+        recovery_delay_us = 0;
+    }
+    {
+        UsbScanLimit readiness(10000);
+        latency_us = 70000000;
+        EXPECT(storage_read(caller.data(), caller.size()) == -10008);
+        SavedRequest stalled = detach_request();
+        latency_us = 1000;
+        s32 answer = -1;
+        EXPECT(__wrap_USB_WriteBlkMsgAsync(456, 0x81, caller.size(), caller.data(), record, &answer) == 0);
+        EXPECT(answer == 32);
+        EXPECT(UsbScanPending(123));
+        EXPECT(!UsbScanPending(456));
+        EXPECT(pending_buffer != stalled.buffer);
+        __wrap_SYS_SetAlarm(8, &duration, nullptr, nullptr);
+        const int before = submitted;
+        EXPECT(storage_read(caller.data(), caller.size()) == -10008);
+        EXPECT(submitted == before);
+        caller.fill(0xa5);
+        stalled.finish();
+        EXPECT(caller[0] == 0xa5);
+        EXPECT(!UsbScanPending(123));
+    }
     return failures == 0 ? 0 : 1;
 }

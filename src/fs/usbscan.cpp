@@ -20,6 +20,7 @@ UsbReadFailure UsbScanDiagnosis::failure() const {
 }
 
 UsbReadFailure usb_read_problem(UsbReadFailure failure, bool has_devices, bool wiiu_drive) {
+    if (failure == UsbReadFailure::RequestSlots || failure == UsbReadFailure::Memory) return failure;
     if (!has_devices || wiiu_drive) return UsbReadFailure::Unspecified;
     return failure;
 }
@@ -32,32 +33,57 @@ UsbScanPool::UsbScanPool(void* buffer, std::size_t slot_capacity) {
     }
 }
 
-int UsbScanPool::run(UsbScanIo& io, const UsbScanRequest& request, void* data,
-                     std::uint64_t deadline) {
-    if (io.now_us() >= deadline) return UsbScanTransfer::kTimeout;
-    if (active_ != kSlots && slots_[active_].pending()) {
-        // Do not spend a new slot on every command retry within one scan.
-        if (io.now_us() < active_deadline_) return UsbScanTransfer::kTimeout;
-        io.abandoned(active_device_);
-        active_ = kSlots;
+void UsbScanPool::begin_scan() {
+    exhausted_ = false;
+    for (auto& state : state_) state.current_scan = false;
+}
+
+bool UsbScanPool::pending() const {
+    for (std::size_t i = 0; i < kSlots; ++i) {
+        if (state_[i].current_scan && slots_[i].pending()) return true;
     }
-    if (active_ == kSlots) {
-        for (std::size_t i = 0; i < kSlots; ++i) {
-            if (!slots_[i].pending()) {
-                active_ = i;
-                break;
-            }
+    return false;
+}
+
+bool UsbScanPool::pending(std::int32_t device) const {
+    for (std::size_t i = 0; i < kSlots; ++i) {
+        if (state_[i].current_scan && state_[i].device == device && slots_[i].pending()) return true;
+    }
+    return false;
+}
+
+int UsbScanPool::run(UsbScanIo& io, const UsbScanRequest& request, void* data,
+                     std::uint64_t deadline, bool* replied) {
+    if (replied) *replied = false;
+    const std::uint64_t now = io.now_us();
+    if (now >= deadline) return UsbScanTransfer::kTimeout;
+    std::size_t available = kSlots;
+    for (std::size_t i = 0; i < kSlots; ++i) {
+        if (!slots_[i].pending()) {
+            if (available == kSlots) available = i;
+            continue;
+        }
+        auto& state = state_[i];
+        // Retrying this device cannot spend another slot within its budget,
+        // but an unanswered drive must not prevent probing a different one.
+        if (state.device == request.device && now < state.deadline) {
+            state.current_scan = true;
+            return UsbScanTransfer::kTimeout;
+        }
+        if (now >= state.deadline && !state.abandoned) {
+            io.abandoned(state.device);
+            state.abandoned = true;
         }
     }
-    if (active_ == kSlots) {
-        if (!exhausted_) io.exhausted();
+    if (available == kSlots) {
+        if (!exhaustion_logged_) io.exhausted();
+        exhaustion_logged_ = true;
         exhausted_ = true;
         return kExhausted;
     }
-    exhausted_ = false;
-    active_deadline_ = deadline;
-    active_device_ = request.device;
-    return slots_[active_].run(io, request, data, deadline);
+    exhaustion_logged_ = false;
+    state_[available] = {request.device, deadline, true, false};
+    return slots_[available].run(io, request, data, deadline, replied);
 }
 
 void UsbScanTransfer::complete(int result) {
@@ -66,7 +92,8 @@ void UsbScanTransfer::complete(int result) {
 }
 
 int UsbScanTransfer::run(UsbScanIo& io, const UsbScanRequest& request, void* data,
-                         std::uint64_t deadline) {
+                         std::uint64_t deadline, bool* replied) {
+    if (replied) *replied = false;
     if (pending() || io.now_us() >= deadline) return kTimeout;
     if (!buffer_ || request.length > capacity_ || (request.length != 0 && !data)) return kInvalid;
 
@@ -91,8 +118,12 @@ int UsbScanTransfer::run(UsbScanIo& io, const UsbScanRequest& request, void* dat
     }
     // Do not accept an answer at or beyond the caller's deadline.
     if (io.now_us() >= deadline) return kTimeout;
-    if (result_ > request.length) return kInvalid;
-    if (input && result_ > 0) std::memcpy(data, buffer_, static_cast<std::size_t>(result_));
+    // IOS control results include the eight-byte setup packet. Keep the
+    // library's result, but only copy the payload from our private buffer.
+    const int payload_bytes = request.control && result_ >= 0 ? result_ - 8 : result_;
+    if (result_ >= 0 && (payload_bytes < 0 || payload_bytes > request.length)) return kInvalid;
+    if (input && payload_bytes > 0) std::memcpy(data, buffer_, static_cast<std::size_t>(payload_bytes));
+    if (replied) *replied = true;
     return result_;
 }
 

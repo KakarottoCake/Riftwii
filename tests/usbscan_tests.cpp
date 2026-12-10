@@ -22,6 +22,7 @@ public:
     int submitted = 0;
     int queue_result = 0;
     int answer = 8;
+    std::uint16_t payload_length = 0;
     int abandoned_count = 0;
     int exhausted_count = 0;
     std::int32_t abandoned_device = -1;
@@ -38,17 +39,18 @@ public:
         now += duration;
         if (completion && now >= answer_at) finish();
     }
-    int submit(const UsbScanRequest&, void* buffer, UsbScanTransfer& receiver) override {
+    int submit(const UsbScanRequest& request, void* buffer, UsbScanTransfer& receiver) override {
         ++submitted;
         if (queue_result < 0) return queue_result;
         request_buffer = static_cast<unsigned char*>(buffer);
+        payload_length = request.length;
         completion = &receiver;
         answer_at = now + latency;
         if (latency == 0) finish();
         return 0;
     }
     void finish() {
-        if (answer > 0) std::memset(request_buffer, 0x42, static_cast<std::size_t>(answer));
+        if (answer > 0) std::memset(request_buffer, 0x42, payload_length);
         completion->complete(answer);
         completion = nullptr;
     }
@@ -117,17 +119,23 @@ void test_transfer_errors_and_boundaries() {
     EXPECT(io.submitted == 0);
     request.length = 8;
     io.queue_result = -7;
-    EXPECT(transfer.run(io, request, caller.data(), 10000) == -7);
+    bool replied = true;
+    EXPECT(transfer.run(io, request, caller.data(), 10000, &replied) == -7);
+    EXPECT(!replied);
     EXPECT(!transfer.pending());
     io.queue_result = 0;
     io.answer = -9;
-    EXPECT(transfer.run(io, request, caller.data(), 10000) == -9);
+    EXPECT(transfer.run(io, request, caller.data(), 10000, &replied) == -9);
+    EXPECT(replied);
     for (auto byte : caller) EXPECT(byte == 0);
     io.answer = 4;
     io.latency = 0;  // IOS can answer before submit returns.
     EXPECT(transfer.run(io, request, caller.data(), 10000) == 4);
     EXPECT(caller[3] == 0x42);
     EXPECT(caller[4] == 0);
+    io.answer = 9;
+    EXPECT(transfer.run(io, request, caller.data(), 10000, &replied) == UsbScanTransfer::kInvalid);
+    EXPECT(!replied);
     // A completed answer at the deadline does not turn a timeout into success.
     io.latency = 1000;
     EXPECT(transfer.run(io, request, caller.data(), io.now + 1000) == UsbScanTransfer::kTimeout);
@@ -150,10 +158,17 @@ void test_control_and_output_buffers() {
     io.finish();
     request.request_type = 0xa1;  // GET_MAX_LUN is device to host
     io.latency = 0;
-    io.answer = 1;
-    EXPECT(transfer.run(io, request, caller.data(), 10000000) == 1);
+    io.answer = 9;
+    request.length = 1;
+    EXPECT(transfer.run(io, request, caller.data(), 10000000) == 9);
     EXPECT(caller[0] == 0x42);
     EXPECT(caller[1] == 0xa5);
+    request.length = 0;
+    io.answer = 8;
+    EXPECT(transfer.run(io, request, nullptr, 10000000) == 8);
+    request.length = 1;
+    io.answer = 10;
+    EXPECT(transfer.run(io, request, caller.data(), 10000000) == UsbScanTransfer::kInvalid);
 }
 
 void test_stuck_slots_and_recovery() {
@@ -198,6 +213,7 @@ void test_stuck_slots_and_recovery() {
     caller.fill(0xa5);
     stuck[0].finish();
     for (auto byte : caller) EXPECT(byte == 0xa5);
+    pool.begin_scan();
     EXPECT(pool.run(next, request, caller.data(), 50000000) == 8);
     EXPECT(!pool.exhausted());
     EXPECT(next.request_buffer == stuck[0].request_buffer);
@@ -220,11 +236,10 @@ void test_rescan_without_old_reply() {
     FakeIo new_io;
     new_io.now = 9999999;
     request.device = 456;
-    EXPECT(pool.run(new_io, request, new_caller.data(), 20000000) == UsbScanTransfer::kTimeout);
-    EXPECT(new_io.submitted == 0);
-    new_io.now = 10000000;
     EXPECT(pool.run(new_io, request, new_caller.data(), 20000000) == 8);
     EXPECT(new_io.submitted == 1);
+    EXPECT(pool.pending(0x12345678));
+    EXPECT(!pool.pending(456));
     EXPECT(old_io.completion != nullptr);
     EXPECT(new_io.request_buffer != old_io.request_buffer);
     old_caller.fill(0xa5);
@@ -232,6 +247,21 @@ void test_rescan_without_old_reply() {
     old_io.finish();
     for (auto byte : old_caller) EXPECT(byte == 0xa5);
     for (auto byte : new_caller) EXPECT(byte == 0x19);
+}
+
+void test_new_scan_state() {
+    std::array<unsigned char, UsbScanPool::kSlots * 32> buffers{};
+    std::array<unsigned char, 8> caller{};
+    UsbScanPool pool(buffers.data(), 32);
+    FakeIo io;
+    io.latency = 70000000;
+    const auto request = read_request();
+    EXPECT(pool.run(io, request, caller.data(), 10000000) == UsbScanTransfer::kTimeout);
+    EXPECT(pool.pending(request.device));
+    pool.begin_scan();
+    EXPECT(!pool.pending(request.device));
+    EXPECT(io.completion != nullptr);
+    io.finish();
 }
 
 void test_read_failure_messages() {
@@ -257,6 +287,10 @@ void test_read_failure_messages() {
         EXPECT(usb_read_problem(failure, true, true) == UsbReadFailure::Unspecified);
     }
     EXPECT(usb_read_problem(UsbReadFailure::Unspecified, true, false) == UsbReadFailure::Unspecified);
+    for (const auto failure : {UsbReadFailure::RequestSlots, UsbReadFailure::Memory}) {
+        EXPECT(usb_read_problem(failure, false, false) == failure);
+        EXPECT(usb_read_problem(failure, true, true) == failure);
+    }
 }
 }  // namespace
 
@@ -267,6 +301,7 @@ int main() {
     test_control_and_output_buffers();
     test_stuck_slots_and_recovery();
     test_rescan_without_old_reply();
+    test_new_scan_state();
     test_read_failure_messages();
     return failures == 0 ? 0 : 1;
 }

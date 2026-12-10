@@ -53,9 +53,18 @@ reader, as before. Descriptor logging records device IDs and the interfaces
 IOS exposes without changing which reader opens the drive. A listed device
 remains a listed-but-unreadable device even when its descriptors cannot be
 opened. Proven non-storage devices are excluded.
+Before descriptor probes on a rescan, the standard reader is shut down.
+On IOS58, closing a descriptor probe invokes and removes the live reader's
+removal callback for the same device identifier. Starting the reader again
+after the probes lets libogc reopen it and register a fresh callback.
+An already-open picked handle is not descriptor-probed.
 
 `UsbScanLimit` gives discovery, readiness and their retries a shared
 ten-second deadline, including the default reader's `isInserted()` calls.
+An empty or non-storage-only device list is retried within that same budget;
+a drive appearing later gets only the time remaining. Picked-reader buffer
+and storage initialization failures stop immediately with their setup error,
+instead of being retried and relabeled as a drive failure.
 It ends as soon as the drive is ready: mounting its partitions is not
 bounded by it, since a big drive's mount can take seconds on its own (a
 326-game WBFS hard drive spent 7 s in libfat's attempt) and a spinning-up
@@ -83,6 +92,8 @@ return codes are logged only on the several-drive picked path. They are
 not available from libogc's private single-drive handle. Failed storage
 statuses, command transfer failures and sense replies still go through the
 request adapter on either path while `ensure_usb` is active.
+Successful mounts clear the unreadable-device identifiers in `ensure_usb`
+itself, including font mounts and DVD/WBFS mounts. Failed attempts retain them.
 
 The linker routes the storage library's USB transfer calls through
 `usbscanlimit.cpp` on the mounting thread, under the USB lock. Until the drive is ready,
@@ -91,30 +102,50 @@ transfer and the remaining overall budget. Replies use permanent private
 MEM2 memory, never the caller's stack or storage handle. If IOS answers late,
 that memory remains reserved. A fixed pool has four transfer objects and
 four 16 KiB buffers (64 KiB of MEM2 total). Until the old scan's deadline,
-retries return a timeout without using another slot. A later scan can reserve
+retries for that handle return a timeout without using another slot. Another
+device can use a free slot immediately. A later scan can reserve
 a different slot even if the old request never answers. Moving past a stuck
 slot is logged once; its completion object and buffer stay untouched until
 IOS replies. An eventual reply makes that slot reusable. With all four
 slots stuck, the adapter logs the shortage once and refuses new requests;
 the scan reports that it must wait for replies or the console must restart.
 It never allocates more buffers or frees memory IOS may still write.
+If the initial MEM2 allocation fails, no pool is constructed; the next outer
+readiness scope retries the allocation. Allocation failure has its own
+out-of-memory diagnosis. Request-pool exhaustion has a translated recovery
+message and is recorded only in the scan that actually refused a request;
+a later scan with no transfers cannot inherit that diagnosis.
 
 Ordinary reads and writes no longer test whether any old scan request is
 pending. Failed scans close their storage handles, so an old request must
 not block a replacement drive's normal I/O. The pending check is used only
-within readiness: a candidate that still has an unanswered probe cannot be
+within readiness and checked for the selected handle: a candidate that still has an unanswered probe cannot be
 handed to the ordinary reader as ready. A new readiness scope has no pending
 request until it submits one, so a previous handle's request cannot replace
 the new drive's interface diagnosis. Nested scopes share that state.
 
-Successful requests answer the library inline. Its following timer is
+Completed requests, including IOS errors, answer the library inline. Its following timer is
 suppressed exactly once, avoiding a timer aimed at a closed handle. Failed
-submissions return directly, without a callback. Storage control requests
+submissions and unanswered requests return directly, without a callback.
+Delivering completed errors lets libogc perform its usual endpoint cleanup.
+Control results retain IOS's count including the eight-byte setup packet,
+but only the payload bytes are copied to the caller. Bulk results keep their
+separate size check. Command/LUN logging is invalidated when the handle changes
+and at a new scan; errors before a command header say those values are unknown,
+including errors at the deadline.
+Storage control requests
 and retry sleeps use the same deadline. Other threads and ordinary reads
 outside `ensure_usb` retain the library behavior. The readiness scope holds
 the recursive storage lock, so another thread cannot replace its deadline.
 IOS58's cached device list, descriptor and resume operations still depend on IOS itself returning;
 the deadline bounds device transfers, not a hung IOS kernel or scheduler.
+V5 endpoint recovery also retains libogc's synchronous `USB_ClearHalt`:
+it issues IOS `CANCELENDPOINT` for three queues, which a `CLEAR_FEATURE`
+control request cannot replace. The wrapper checks the deadline before and
+after recovery and refuses further work if it expired, but cannot interrupt
+those IOS calls. Thus a stalled synchronous recovery can overrun ten seconds.
+V0 recovery still uses the bounded `CLEAR_FEATURE` path. This is a deliberate
+compatibility limit, rather than a new implementation of IOS endpoint recovery.
 Network pack downloads retain their separate network timeouts. This adapter
 does not interrupt parsing or a network request.
 
@@ -135,6 +166,10 @@ pass through after readiness ends. A regression test covers the unused
 inline-answer marker across two readiness scopes. There is no configured
 formatter or linter; surrounding style is matched by hand and
 `tools/ci_rules.py` checks the project rules.
+The third review adds control results of nine bytes for a one-byte payload
+and eight bytes for no payload, oversized bulk replies, completed-error cleanup,
+queue rejection, allocation failure followed by retry, per-handle pending
+checks, scan-local exhaustion, unknown command logs, and both recovery paths.
 
 The controller snapshots remain in `mem1tail.c`. After narrowing the fix,
 both builds were attempted with `g_pad_catalog` and `g_pad_kept` restored to
@@ -153,16 +188,17 @@ The host build and all 251 tests pass, including the request adapter and
 Home's long-listing behavior. Both `make -f Makefile.wii -j8` and
 `make -f Makefile.wii TEST=1 -j8` pass their memory, startup-stash, plugin
 and packed-DOL checks. With the controller snapshots in the retained layout,
-the release build has 58,240 bytes before the pinned buffers' ceiling; the
-test build has 6,592 bytes. Project rules pass, and the translation check
-passes all 2,046 entries in six languages. Only the two expected vendor
+the release build has 56,576 bytes before the pinned buffers' ceiling; the
+test build has 4,864 bytes. Project rules pass, and the translation check
+passes all 2,047 entries in six languages. Only the two expected vendor
 warnings appear (pugixml and libwiigui).
 
 Local logs and copies of both packed DOLs are in the ignored
-`build-host/usb-scan-checks/` folder, with `round2-` filenames. The final
+`build-host/usb-scan-checks/` folder, with `round3-` filenames. The final
 build leaves `riftwii.dol` as the release DOL. The checked packed copies are
-`round2-release-riftwii.dol` and `round2-test-riftwii.dol`. The final release
-build log is `round2-release-final.log`.
+`round3-release-riftwii.dol` and `round3-test-riftwii.dol`. The final release
+build log is `round3-release-final.log`; the final host build and test logs
+are `round3-host-final-build.log` and `round3-host-final-tests.log`.
 
 No Dolphin run was started: it cannot validate a real USB enclosure or d2x.
 A Wii U with this enclosure must confirm the elapsed times, request/sense

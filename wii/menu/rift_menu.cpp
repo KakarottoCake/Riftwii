@@ -5686,6 +5686,10 @@ static std::string UsbReadProblem(const std::string& error)
 	const std::string& ids = riftwii::wii::usb_unreadable_devices();
 	const auto failure = riftwii::usb_read_problem(riftwii::wii::usb_read_failure(),
 		!ids.empty(), riftwii::wii::usb_only_wiiu_drive());
+	if (failure == riftwii::wii::UsbReadFailure::RequestSlots)
+		return tr("USB scanning is waiting for earlier requests. Try again later, or restart the console.");
+	if (failure == riftwii::wii::UsbReadFailure::Memory)
+		return tr("RiftWii ran out of memory. Restart RiftWii, then try again.");
 	if (failure == riftwii::wii::UsbReadFailure::Interface)
 		return tr("USB {1} has no storage connection supported by this Wii. Try another USB enclosure.", {ids});
 	if (failure == riftwii::wii::UsbReadFailure::SectorSize)
