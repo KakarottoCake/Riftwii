@@ -501,6 +501,10 @@ void GuiGameGrid::SetRing(bool on) {
     EndCoverZoom();
     ringPlaced = false;
     poses.clear();
+    if (!on) {
+        caption->SetPosition(0, shelf ? kShelfCaptionY : kCaptionY);
+        captionInfo->SetPosition(0, kShelfCaptionY + 24);
+    }
 }
 
 void GuiGameGrid::SetShelf(bool on) {

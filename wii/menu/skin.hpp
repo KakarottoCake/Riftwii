@@ -49,6 +49,11 @@ const Tex& ControlIcon(const std::string& type);
 // RiftWii's own. One the menu does not load at start is read now and kept.
 // A Tex without data for an unknown name or a wall.
 const Tex& Picture(const std::string& name);
+// The disc drive's 3D case, 176x248 RGBA8 like a GameTDB 3D cover (the
+// 3D covers view): the theme's disc_case3d.png, else RiftWii's own
+// (wii/assets/disc_case3d.png). Read the first time it is asked for;
+// no data if neither can be read.
+const Tex& DiscCase3d();
 // A button's picture ("A", "B", "+", "-", "1", "2", "HOME", "C", "Z") at
 // `size` x `size`, or a Tex without data for a button that has none.
 const Tex& ButtonIcon(const std::string& button, int size);                       // 48x44 a lit channel's name pill (riftwii::paint_label9), nine-sliced                  // 64x64 soft shadow (riftwii::paint_drop_shadow9), nine-sliced

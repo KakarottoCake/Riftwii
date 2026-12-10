@@ -69,6 +69,11 @@
  * 0x80003000 (wii/launch/boot.cpp, StarterLeftovers). */
 #define RIFTWII_SHELF_BACKDROP_BYTES (2 * 32 * 44 * 2)
 #define RIFTWII_STARTER_ROOM_BYTES (0x80003000 - 0x80001800)
+/* The menu's GX command FIFO (vendor-libgui/source/video.cpp,
+ * InitVideo): cleared and handed to GX_Init in main, so it needs nothing
+ * before main either. 256 KiB, as libwiigui sized it; in .bss it was the
+ * biggest single thing below the pinned buffers. */
+#define RIFTWII_GX_FIFO_BYTES (256 * 1024)
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,6 +92,8 @@ extern unsigned char riftwii_startup_input_stack[RIFTWII_STARTUP_INPUT_STACK_BYT
 extern unsigned char riftwii_shelf_backdrop[RIFTWII_SHELF_BACKDROP_BYTES];
 /* wii/launch/boot.cpp's StarterLeftovers copy. */
 extern unsigned char riftwii_starter_room[RIFTWII_STARTER_ROOM_BYTES];
+/* vendor-libgui/source/video.cpp's GX FIFO. */
+extern unsigned char riftwii_gx_fifo[RIFTWII_GX_FIFO_BYTES];
 /* wii/storage/usbcatalog.cpp's drive check (check_d2x_usb_drive): one
  * sector of any size, the first of the game's drive, read once the menu
  * has opened the game, never before main. */

@@ -22,12 +22,14 @@
 
 #include "input.h"
 #include "libwiigui/gui.h"
+#include "mem1tail.h"
 
-#define DEFAULT_FIFO_SIZE 256 * 1024
+// RiftWii: the FIFO is riftwii_gx_fifo, past .bss (wii/core/mem1tail.h).
+#define DEFAULT_FIFO_SIZE RIFTWII_GX_FIFO_BYTES
 static u32 *xfb[2] = { nullptr, nullptr }; // Double buffered
 static int whichfb = 0; // Switch
 static GXRModeObj *vmode; // Menu video mode
-static unsigned char gp_fifo[DEFAULT_FIFO_SIZE] ATTRIBUTE_ALIGN (32);
+static unsigned char* const gp_fifo = riftwii_gx_fifo;
 static Mtx GXmodelView2D;
 int screenheight;
 int screenwidth;
@@ -152,8 +154,8 @@ InitVideo ()
 
 	// Initialize GX
 	GXColor background = { 0, 0, 0, 0xff };
-	memset (&gp_fifo, 0, DEFAULT_FIFO_SIZE);
-	GX_Init (&gp_fifo, DEFAULT_FIFO_SIZE);
+	memset (gp_fifo, 0, DEFAULT_FIFO_SIZE);
+	GX_Init (gp_fifo, DEFAULT_FIFO_SIZE);
 	GX_SetCopyClear (background, 0x00ffffff);
 	GX_SetDispCopyGamma (GX_GM_1_0);
 	GX_SetCullMode (GX_CULL_NONE);

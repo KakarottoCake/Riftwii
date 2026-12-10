@@ -30,6 +30,9 @@ __attribute__((section(".mem1startup"), aligned(32))) unsigned char
 __attribute__((section(".mem1backdrop"), aligned(32))) unsigned char
     riftwii_shelf_backdrop[RIFTWII_SHELF_BACKDROP_BYTES];
 __attribute__((section(".mem1starter"), aligned(32))) unsigned char riftwii_starter_room[RIFTWII_STARTER_ROOM_BYTES];
+/* The menu's GX FIFO (vendor-libgui/source/video.cpp), cleared before
+ * GX_Init in main. */
+__attribute__((section(".mem1gxfifo"), aligned(32))) unsigned char riftwii_gx_fifo[RIFTWII_GX_FIFO_BYTES];
 
 /* The USB check's first sector (wii/storage/usbcatalog.cpp,
  * check_d2x_usb_drive): one sector of any size, the first of the game's

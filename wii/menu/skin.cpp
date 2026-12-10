@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "covers.hpp"
+#include "disc_case3d_png.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "menutheme.hpp"
@@ -513,6 +515,34 @@ const Tex& Picture(const std::string& name) {
         return loaded.back().second;
     }
     return kNone;
+}
+
+const Tex& DiscCase3d() {
+    static Tex picture;
+    static bool tried = false;
+    if (tried) return picture;
+    tried = true;
+    constexpr int kWidth = 176, kHeight = 248;
+    std::vector<std::uint8_t> rgba;
+    if (!LoadThemeImage("disc_case3d", kWidth, kHeight, rgba)) {
+        const std::vector<std::uint8_t> png(disc_case3d_png, disc_case3d_png + disc_case3d_png_size);
+        int width = 0, height = 0;
+        std::string error;
+        if (!DecodePngRgba(png, rgba, width, height, error) || width != kWidth || height != kHeight) {
+            logf("The disc drive's 3D case could not be read (%s); the 3D covers view shows its flat picture\n",
+                 error.empty() ? "wrong size" : error.c_str());
+            return picture;
+        }
+    }
+    picture.data = Mem2Alloc(rgba.size());
+    if (!picture.data || !to_gx_rgba8(rgba.data(), kWidth, kHeight, picture.data)) {
+        picture.data = nullptr;
+        return picture;
+    }
+    DCFlushRange(picture.data, rgba.size());
+    picture.w = kWidth;
+    picture.h = kHeight;
+    return picture;
 }
 
 void EnsureBackgrounds() {
