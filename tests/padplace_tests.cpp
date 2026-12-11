@@ -71,6 +71,15 @@ static void test_choose() {
     // A game that runs no code from MEM2 only, or the test switch: MEM1.
     EXPECT_TRUE(place_of(false, false, true, false) == PadPlace::Mem1);
     EXPECT_TRUE(place_of(false, false, false, true) == PadPlace::Mem1);
+    // Twilight Princess keeps MEM2's bottom for itself: MEM2's top, even
+    // with the test switch (MEM1's fallback keeps its state at the bottom).
+    PadPlaceInput keeps;
+    keeps.keeps_mem2_bottom = true;
+    EXPECT_TRUE(choose_pad_place(keeps) == PadPlace::Mem2Top);
+    keeps.mem1_asked = true;
+    EXPECT_TRUE(choose_pad_place(keeps) == PadPlace::Mem2Top);
+    keeps.runs_no_mem2_code = true;
+    EXPECT_TRUE(choose_pad_place(keeps) == PadPlace::Off);
     EXPECT_EQ(std::string(pad_place_name(PadPlace::Mem2)), std::string("MEM2"));
     EXPECT_EQ(std::string(pad_place_name(PadPlace::Mem2Top)), std::string("MEM2's top"));
     EXPECT_EQ(std::string(pad_place_name(PadPlace::Mem1)), std::string("MEM1"));

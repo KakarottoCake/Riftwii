@@ -2188,6 +2188,13 @@ launch:
   use the memory the cheat list would go in, and the game starts without
   cheats (boot.log: "Codes are off"). A code build whose gameconfig.txt
   moves the list elsewhere can still run codes.
+- **The Legend of Zelda: Twilight Princess** uses the bottom of the Wii's
+  second memory for itself, where RiftWii keeps its working data. RiftWii
+  puts its parts at the top of that memory instead, as for Resident Evil
+  4: no in-game screenshots, crash recording or *Controllers act as*,
+  and from an RVZ, a network share or with a mod pack its ordinary
+  cheats stay off (boot.log: "Codes are off"). *Return to RiftWii*
+  works as usual.
 - **New Super Mario Bros. Wii** (its disc check), **Resident Evil 4**
   (GameCube controllers), **Excite Truck** and Kirby from the SD card.
 - Every game: the older error #002 check, and the wrong 480p setting some

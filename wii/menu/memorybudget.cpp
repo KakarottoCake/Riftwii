@@ -98,7 +98,10 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     const bool rvz = is_rvz(state);
     const bool protected_game = gx_protected_game(id);
     const bool clears_mem1_top = game_clears_mem1_top(id);
-    const bool whole_mem1 = code_build || clears_mem1_top;
+    // Twilight Princess keeps MEM2's bottom for itself: boot.cpp places as
+    // for a game that clears MEM1's top.
+    const bool keeps_mem2_bottom = game_keeps_mem2_bottom(id);
+    const bool whole_mem1 = code_build || clears_mem1_top || keeps_mem2_bottom;
 
     // The mods' runtime (wii/launch/resident.cpp): its code below the MEM1 arena's
     // top (in MEM2 when the game needs all of MEM1), its data in MEM2. Brawl's
@@ -149,6 +152,7 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     PadPlaceInput place_input;
     place_input.code_build = code_build;
     place_input.clears_mem1_top = clears_mem1_top;
+    place_input.keeps_mem2_bottom = keeps_mem2_bottom;
     place_input.runs_no_mem2_code = game_runs_no_mem2_code(id);
     const PadPlace pad_place = choose_pad_place(place_input);
     if (!protected_game && !whole_mem1) {

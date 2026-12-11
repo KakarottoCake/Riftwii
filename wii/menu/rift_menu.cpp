@@ -10881,7 +10881,8 @@ static std::string GcFormShortName(const std::string& form)
 // for (`fromPack`, empty: none). A code build never takes the stand-in (it
 // needs every byte): said with every form (CodeRabbit on #609). Nor does a
 // game that clears MEM1's top (`clearsMem1Top`: riftwii::game_clears_mem1_top,
-// Resident Evil 4 among them): said for that game wherever a form would be
+// Resident Evil 4 among them), or keeps MEM2's bottom (Twilight Princess,
+// game_keeps_mem2_bottom): said for that game wherever a form would be
 // used (Classic Controllers as GameCube controllers too), as boot.log says
 // it at launch.
 static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top)
@@ -18241,7 +18242,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working."));
 			else if (ref.what == RowRef::What::GcControllers)
 				// The chosen one's help (GcControllersHelp).
-				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id)));
+				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id) || riftwii::game_keeps_mem2_bottom(state.game_id)));
 			else if (ref.what == RowRef::What::RegionStrings)
 				say(tr("Lets an imported game use the country names it expects."));
 			else if (ref.what == RowRef::What::Language)
@@ -18381,7 +18382,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					const auto choiceHelp = [&](int i) -> std::string {
 						constexpr int kGcChoices = static_cast<int>(sizeof(kGcControllers) / sizeof(kGcControllers[0]));
 						if (ref.what == RowRef::What::GcControllers && i >= 0 && i < kGcChoices)
-							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id));
+							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id) || riftwii::game_keeps_mem2_bottom(state.game_id));
 						return about;
 					};
 					RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,
