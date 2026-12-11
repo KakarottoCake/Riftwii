@@ -147,7 +147,10 @@ $(OUT)/$(1)/rtrestart.o: runtime/rtrestart.c runtime/rtrestart.h | $(OUT)/$(1)
 
 $$(eval $$(call PAD_LINK,$(1),$(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o),no HOME Menu))
 endef
-PADNOHOME := $(OUT)/riftwii_padn.bin $(OUT)/riftwii_padan.bin $(OUT)/riftwii_padpn.bin
+# And the lean one (GCAD_NO_SPECIAL, padln): the full one without the Switch
+# Pro Controller's and DualShock 3's start-ups, for a code build started with
+# the adapter and other USB pads but neither of those two (PadHook::no_special).
+PADNOHOME := $(OUT)/riftwii_padn.bin $(OUT)/riftwii_padan.bin $(OUT)/riftwii_padpn.bin $(OUT)/riftwii_padln.bin
 
 # The HOME Menu builds again with the Wii controller stand-ins (#587,
 # runtime/rtgcwii.c), built with RT_PAD_STANDIN: the full one and the
@@ -349,7 +352,7 @@ $(RVZOUT)/rt_zstd.o: private ZSTDFLAGS += -flto=auto
 $(FAULTOBJS) $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf: private CFLAGS += -fstack-usage
 $(LTO_OBJS) $(LTO_ELFS): Makefile.runtime
 
-# The sixteen pad builds with LTO too (phase 3 diet): each build seen whole
+# The seventeen pad builds with LTO too (phase 3 diet): each build seen whole
 # saves 2 to 6 KB of the game's memory. Two objects stay out: the entry
 # (assembly) and rtnative.o, the Wii's own ports' code, built as one .text
 # section that its segment's object renames (rtnative-seg.o, pad.ld). The
@@ -360,7 +363,7 @@ $(LTO_OBJS) $(LTO_ELFS): Makefile.runtime
 # game log's print, went past check_pad_stack.py's limit; with it the
 # deepest hook takes 848 bytes, less than the 1,048 before LTO, for at most
 # 128 bytes more code in a build.
-PADNAMES := pad pada padp padn padan padpn padc padac padw padaw padsw padasw padpt padapt padgc padagc
+PADNAMES := pad pada padp padn padan padpn padc padac padw padaw padsw padasw padpt padapt padgc padagc padln
 PAD_LTO_OBJS := $(foreach b,$(PADNAMES),$(addprefix $(OUT)/$(b)/,pad_hook.o rtgcad.o rthid.o rtleave.o rthome.o \
                 rtrestart.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o))
 PAD_LTO_LINKS := $(foreach b,$(PADNAMES),$(OUT)/$(b)/riftwii_$(b).lto.o)
@@ -369,13 +372,14 @@ $(PAD_LTO_OBJS) $(PAD_LTO_LINKS): private CFLAGS += -flto=auto -fstack-usage -fc
 $(PAD_NATIVE_OBJS): private CFLAGS += -fstack-usage -fno-function-sections
 $(PAD_LTO_OBJS) $(PAD_LTO_LINKS) $(PAD_NATIVE_OBJS): Makefile.runtime
 
-# The sixteen pad builds (six, and the stand-ins' ten) are the pads
+# The seventeen pad builds (six, the stand-ins' ten and the lean code build) are the pads
 # plugin's (plugins/pads, docs/PLUGINS.md),
 # not the DOL's. The DOL keeps only their sizes, to size its copy of the one
 # a game takes (the file, with its segments' table) and for the game page's
 # memory budget (what the game gets): this header, in padhook.cpp's
 # BlobKind order (riftwii/plugin_pads.h).
-PADBUILDS := $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(OUT)/riftwii_padn.bin $(OUT)/riftwii_padan.bin $(OUT)/riftwii_padpn.bin $(PADSTANDIN)
+PADBUILDS := $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(OUT)/riftwii_padn.bin $(OUT)/riftwii_padan.bin $(OUT)/riftwii_padpn.bin $(PADSTANDIN) \
+             $(OUT)/riftwii_padln.bin
 PADSIZES := $(OUT)/riftwii_pad_sizes.h
 $(PADSIZES): $(PADBUILDS) Makefile.runtime
 	@{ echo "/* Made by Makefile.runtime: the pad builds' sizes (the builds are the pads plugin's). */"; \
@@ -589,6 +593,7 @@ $(PADPOUT)/rthid.o: runtime/rthid.c runtime/rthid.h | $(PADPOUT)
 $(eval $(call PAD_NOHOME_BLOB,padn,,rthid.o rtrestart.o))
 $(eval $(call PAD_NOHOME_BLOB,padan,-DGCAD_ADAPTER_ONLY,rtrestart.o))
 $(eval $(call PAD_NOHOME_BLOB,padpn,-DGCAD_PADS_ONLY,rthid.o))
+$(eval $(call PAD_NOHOME_BLOB,padln,-DGCAD_NO_SPECIAL,rthid.o rtrestart.o))
 $(eval $(call PAD_STANDIN_BLOB,padc,,rthid.o))
 $(eval $(call PAD_STANDIN_BLOB,padac,-DGCAD_ADAPTER_ONLY,))
 $(eval $(call PAD_STANDIN_BLOB,padw,,rthid.o,-DRT_PAD_FORM_NUNCHUK))

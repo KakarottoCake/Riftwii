@@ -208,7 +208,12 @@ bool own_list(std::int32_t fd, s32& count) {
 // the pointing Wii Remote form (kBlobPointing, RT_PAD_FORM_POINTING;
 // PadHook::standin_pointing). And the other way round, Classic Controllers as
 // GameCube controllers (kBlobGameCube, RT_PAD_FORM_GAMECUBE;
-// PadHook::standin_gamecube, #658).
+// PadHook::standin_gamecube, #658). Last, the lean code build: the full
+// one without the HOME Menu and without the Switch Pro Controller's and
+// DualShock 3's start-ups, for a code build started with the adapter and
+// other USB pads but neither of those two (kBlobLean, GCAD_NO_SPECIAL;
+// PadHook::no_special): about 3 KB less, which a large code build can need
+// to load a match with the adapter and a DualSense or an Xbox 360 pad.
 enum BlobKind {
     kBlobFull = 0,
     kBlobAdapter = 1,
@@ -219,10 +224,11 @@ enum BlobKind {
     kBlobSideways = 10,
     kBlobPointing = 12,
     kBlobGameCube = 14,
-    kBlobKinds = 16
+    kBlobLean = 16,
+    kBlobKinds = 17
 };
-int kind_of(bool adapter_only, bool pads_only, bool home, bool standin, bool nunchuk, bool sideways, bool pointing,
-            bool gamecube) {
+int kind_of(bool adapter_only, bool pads_only, bool no_special, bool home, bool standin, bool nunchuk, bool sideways,
+            bool pointing, bool gamecube) {
     if (home && standin)
         return (nunchuk     ? kBlobNunchuk
                 : sideways ? kBlobSideways
@@ -230,16 +236,17 @@ int kind_of(bool adapter_only, bool pads_only, bool home, bool standin, bool nun
                 : gamecube ? kBlobGameCube
                            : kBlobClassic) +
                (adapter_only ? 1 : 0);
+    if (!home && no_special && !adapter_only && !pads_only) return kBlobLean;
     return (adapter_only ? kBlobAdapter : pads_only ? kBlobPads : kBlobFull) + (home ? 0 : kBlobNoHome);
 }
 int kind_of(const PadHook& hook) {
-    return kind_of(hook.adapter_only, hook.pads_only, hook.home_blob, hook.standin, hook.standin_nunchuk,
-                   hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
+    return kind_of(hook.adapter_only, hook.pads_only, hook.no_special, hook.home_blob, hook.standin,
+                   hook.standin_nunchuk, hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
 }
 // A build without the HOME Menu (its smaller context and header).
-bool no_home(int kind) { return kind >= kBlobNoHome && kind < kBlobClassic; }
+bool no_home(int kind) { return (kind >= kBlobNoHome && kind < kBlobClassic) || kind == kBlobLean; }
 // A build with the stand-ins (its own header after rt_pad_header).
-bool standin_kind(int kind) { return kind >= kBlobClassic; }
+bool standin_kind(int kind) { return kind >= kBlobClassic && kind < kBlobLean; }
 const char* build_name(int kind) {
     static const char* const names[kBlobKinds] = {"full build",
                                                   "adapter's build",
@@ -256,7 +263,8 @@ const char* build_name(int kind) {
                                                   "full build with the stand-ins as a pointing Wii Remote",
                                                   "adapter's build with the stand-ins as a pointing Wii Remote",
                                                   "full build with Classic Controllers as GameCube controllers",
-                                                  "adapter's build with Classic Controllers as GameCube controllers"};
+                                                  "adapter's build with Classic Controllers as GameCube controllers",
+                                                  "lean build (no Switch Pro or DualShock 3) without the HOME Menu"};
     return names[kind];
 }
 // The builds are the pads plugin's (plugins/pads, docs/PLUGINS.md "The
@@ -2645,6 +2653,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         // Only what is plugged in now; an adapter plugged in later is not looked for.
         out.adapter_only = adapter_in && hid_pads == 0 && out.ven_fd < 0;
         out.pads_only = !adapter_in && !special_pad;
+        out.no_special = adapter_in && !special_pad;
         out.hid_dormant = !adapter_in && hid_pads == 0 && out.ven_fd >= 0;
         const unsigned links = hid_pads + xbox_pads;
         out.link_count = links == 0 ? 1u : links < GCAD_HID_PADS ? links : GCAD_HID_PADS;
@@ -2657,6 +2666,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         // pads plugged in, the models seen but not plugged in now, and one
         // spare (gcad_links_for_launch). `kept` holds the plugged-in models'.
         out.adapter_only = catalog.count == 0 && out.ven_fd < 0 && catalog.adapter_disabled == 0;
+        out.no_special = false;  // the lean build is a code build's: here a Switch Pro may be plugged in mid-game
         unsigned models_away = 0;
         for (unsigned i = 0; i < catalog.count; ++i) {
             const rthid_layout* m = rthid_layout_at(&catalog, i);
@@ -2681,6 +2691,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         out.map_count = 0;
         out.map_bytes = 0;
         out.pads_only = false;
+        out.no_special = false;
         out.hid_dormant = false;
     }
     if (out.adapter_only && out.known_dev < 0) {
@@ -2748,8 +2759,8 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     hook.slim_build = code_build;
     decide_pad_inputs(hook, code_build, true);
     const int kind =
-        kind_of(hook.adapter_only, hook.pads_only, wants_home_build(hook, code_build), hook.standin, hook.standin_nunchuk,
-                hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
+        kind_of(hook.adapter_only, hook.pads_only, hook.no_special, wants_home_build(hook, code_build), hook.standin,
+                hook.standin_nunchuk, hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
     const std::uint32_t bytes = kBuildBytes[kind];
     g_build = static_cast<std::uint8_t*>(memalign(32, (bytes + 31u) & ~31u));
     if (g_build == nullptr) {

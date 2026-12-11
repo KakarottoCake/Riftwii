@@ -74,6 +74,10 @@ CAPS = {
     "padapt": 38656,  # 37,888 (43,488); 38,208 with #721
     "padgc": 44288,   # 43,872 (48,832)
     "padagc": 32512,  # 32,000 (36,736); 32,064 with #721
+    # The lean code build (10 Dec 2026), set by the same rule: 20,896, the
+    # full one without the HOME Menu less the Switch Pro Controller's and
+    # DualShock 3's start-ups.
+    "padln": 21248,
 }
 
 # Each family of pad builds has a budget: the most its caps may be raised
@@ -85,10 +89,10 @@ CAPS = {
 # above a size the console has run in those games. Raising one needs that
 # console check first.
 BUDGETS = {
-    # The six without the stand-in: no room to grow. The code builds (padn,
-    # padan, padpn) go into mods with almost no memory to spare (Project+
+    # The seven without the stand-in: no room to grow. The code builds (padn,
+    # padan, padpn, padln) go into mods with almost no memory to spare (Project+
     # had 512 bytes of MEM2 before LTO), so what LTO gave back stays theirs.
-    "pad": 28672, "pada": 16896, "padp": 22272, "padn": 24064, "padan": 12288, "padpn": 17664,
+    "pad": 28672, "pada": 16896, "padp": 22272, "padn": 24064, "padan": 12288, "padpn": 17664, "padln": 21248,
     # The Wii Remote forms with every USB controller family: 54 KiB.
     "padw": 54 * KIB, "padsw": 54 * KIB, "padpt": 54 * KIB,
     # The Wii Remote forms with the adapter only: New Super Mario Bros. Wii

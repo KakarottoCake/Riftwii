@@ -40,8 +40,17 @@
  * adapter's own code (its reports, start command, rumble and the hunt
  * for it in the device list) and the two pads' start-ups, about 6 KB less
  * of the game's memory than the full blob. */
+/* And the lean blob (GCAD_NO_SPECIAL): for a code build started with the
+ * adapter and other USB pads but no Switch Pro Controller or DualShock 3,
+ * the full blob without those two's start-ups (about 3 KB). A large code
+ * build with the adapter and a DualSense or an Xbox 360 pad can need it to
+ * load a match (in Dolphin, 800 bytes spare and 1,312 short with the full
+ * blob, 3,808 and 1,696 spare with this one). */
 #ifdef GCAD_PADS_ONLY
 #define ADAPTER_CODE 0
+#define SPECIAL_PADS 0
+#elif defined(GCAD_NO_SPECIAL)
+#define ADAPTER_CODE 1
 #define SPECIAL_PADS 0
 #else
 #define ADAPTER_CODE 1

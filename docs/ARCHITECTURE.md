@@ -135,12 +135,15 @@ every frame), the blob hooks it as RiftWii's GameCube loader does (see
 adapter or a USB pad answers as a GameCube controller while nothing of
 the console's own answers there (`runtime/rtsiprobe.h`, #510).
 
-The blob comes in three builds of the same driver: the full one;
+The blob comes in four builds of the same driver: the full one;
 `GCAD_ADAPTER_ONLY`, without the other USB pads' code, when the adapter
-is the only USB controller the game can use; and `GCAD_PADS_ONLY`,
+is the only USB controller the game can use; `GCAD_PADS_ONLY`,
 without the adapter's code and the Switch Pro Controller's and
 DualShock 3's start-ups, for a code build started with USB pads but none
-of those three. Its state is laid out by `gcad_layout_for`: the adapter
+of those three; and `GCAD_NO_SPECIAL`, without those two's start-ups
+only, for a code build started with the adapter and other USB pads but
+neither of them (about 3 KB less: a large code build with the adapter and
+a DualSense or an Xbox 360 pad can need it to load a match). Its state is laid out by `gcad_layout_for`: the adapter
 (the device list's owner, only as long as its USB version's list), the
 Xbox 360 list when an Xbox 360 pad is in play, the pad links packed
 without the list's bookkeeping and with one controller's port of the
@@ -215,7 +218,8 @@ and Settings > Leaving a game on HOME only get the pad blob built without
 the HOME Menu (`RT_PAD_NO_HOME`: none of its hooks or code, and the
 256-byte context), so they give up none of their memory to it. SIProbe's
 hook is in both builds. The six builds (adapter only, other USB pads only,
-or both, each with and without the HOME Menu), and eight more with the Wii
+or both, each with and without the HOME Menu), the lean code build (both
+without the Switch Pro Controller or DualShock 3), and eight more with the Wii
 controller stand-ins (two for each of the four forms) for a game whose GameCube
 controllers setting is on,
 are the `pads` plugin's, and the DOL copies the one a game takes from it at
