@@ -18,8 +18,8 @@ std::vector<std::string> CreditsLines(std::size_t width);
 
 // The same lines with how each is shown. In credits.txt a line starting
 // with "# " is a section's heading; inside the sections, an entry
-// "Name: what it gave" shows its name on a line of its own and the rest,
-// wrapped `width` - 3 bytes wide, indented under it, and one with no colon
+// "Name // what it gave" shows its name on a line of its own and the rest,
+// wrapped `width` - 3 bytes wide, indented under it, and one with no " // "
 // is all names. The notice above the first heading and the license are
 // plain text.
 struct CreditLine {

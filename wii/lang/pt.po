@@ -3666,8 +3666,8 @@ msgstr "Chave encontrada"
 msgid "No API key"
 msgstr "Sem chave de API"
 
-msgid "Emulator covers: libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers."
-msgstr "Capas de emuladores: colaboradores do libretro-thumbnails, MobyGames e Fandom. Capas opcionais: colaboradores do SteamGridDB. A arte original pertence aos criadores e editores dos jogos."
+msgid "Emulator covers // libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers."
+msgstr "Capas de emuladores // colaboradores do libretro-thumbnails, MobyGames e Fandom. Capas opcionais: colaboradores do SteamGridDB. A arte original pertence aos criadores e editores dos jogos."
 
 msgid "Mod files are missing"
 msgstr "Faltam arquivos do mod"
@@ -3870,8 +3870,8 @@ msgstr "Não foi possível preparar o jogo"
 msgid "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log."
 msgstr "O WAD pode estar danificado, ou o cartão SD cheio ou travado. Confira o arquivo e o espaço livre e tente de novo. Detalhes em sd:/riftwii/session.log."
 
-msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
-msgstr "Serviço ES do Dolphin (GPL-2.0-or-later) e wiibrew: como ler a chave de título de um WAD pelo IOS sem gravar no console. Consultados como documentação; nenhum código ou chave foi copiado."
+msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
+msgstr "Serviço ES do Dolphin (GPL-2.0-or-later) e wiibrew // como ler a chave de título de um WAD pelo IOS sem gravar no console. Consultados como documentação; nenhum código ou chave foi copiado."
 
 msgid "No games here"
 msgstr "Nenhum jogo aqui"
@@ -5001,8 +5001,8 @@ msgstr "Outros títulos"
 msgid "Emulated + Wii"
 msgstr "Emulada + Wii"
 
-msgid "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
-msgstr "Canal do CTGP-R: como o CTGP-R assina seus arquivos de atualização e suas listas de hashes (o que a assinatura cobre e o padrão de preenchimento de 48 bytes que ocupa o lugar dela), consultado como documentação do comportamento. O padrão e a chave pública de assinatura do CTGP-R são incluídos como dados; nenhum código foi copiado."
+msgid "CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
+msgstr "Canal do CTGP-R // como o CTGP-R assina seus arquivos de atualização e suas listas de hashes (o que a assinatura cobre e o padrão de preenchimento de 48 bytes que ocupa o lugar dela), consultado como documentação do comportamento. O padrão e a chave pública de assinatura do CTGP-R são incluídos como dados; nenhum código foi copiado."
 
 msgid "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked."
 msgstr "A atualização do CTGP-R no cartão SD é para {1}, mas as listas de hashes deste cartão são para {2}, que é mais antiga, então os arquivos dela não podem ser verificados."
@@ -6135,8 +6135,8 @@ msgstr "O USB {1} aparece, mas não pode ser lido. Veja session.log; tente outro
 msgid "USB scanning is waiting for earlier requests. Try again later, or restart the console."
 msgstr "A busca USB aguarda pedidos anteriores. Tente mais tarde ou reinicie o console."
 
-msgid "libogc: USB storage request lifetime and interface reference."
-msgstr "libogc: referência da gestão de pedidos e interfaces de armazenamento USB."
+msgid "libogc // USB storage request lifetime and interface reference."
+msgstr "libogc // referência da gestão de pedidos e interfaces de armazenamento USB."
 
 msgid "# Code in RiftWii"
 msgstr "# Código no RiftWii"

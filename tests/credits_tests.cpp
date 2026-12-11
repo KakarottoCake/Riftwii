@@ -95,16 +95,16 @@ void VersionAfterTranslation() {
 }
 
 // Headings, names and descriptions: the notice stays plain, a "# " line is
-// a heading without its mark, and from there on "Name: what" splits into
-// the name and its indented description (a French " : " and a Japanese
-// full-width colon too); a paragraph with no colon is all names.
+// a heading without its mark, and from there on "Name // what" splits into
+// the name and its indented description, a colon in the name or the
+// description staying where it is; a paragraph with no mark is all names.
 void StyledSections() {
     using riftwii::wii::CreditLine;
     using Style = CreditLine::Style;
     styled_text =
-        "Notice: stays one paragraph\n\n# Code\n\nTool by Someone (MIT): the boot\n\n"
-        "libogc : reference\n\n\xE3\x83\x95\xE3\x82\xA9\xE3\x83\xB3\xE3\x83\x88\xEF\xBC\x9A"
-        "M PLUS\n\nNo colon here\n";
+        "Notice: stays one paragraph\n\n# Code\n\nTool by Someone (MIT) // the boot: all of it\n\n"
+        "Mario Kart: Double Dash!! // reference\n\n\xE3\x83\x95\xE3\x82\xA9\xE3\x83\xB3\xE3\x83\x88 // "
+        "M PLUS\n\nNo mark here: just names\n";
     const auto rows = riftwii::wii::CreditsRows(80);
     styled_text.clear();
     // The license's absent-stash message follows the credits.
@@ -113,15 +113,15 @@ void StyledSections() {
         {"", Style::Plain},
         {"Code", Style::Heading},
         {"Tool by Someone (MIT)", Style::Name},
-        {"the boot", Style::Detail},
+        {"the boot: all of it", Style::Detail},
         {"", Style::Plain},
-        {"libogc", Style::Name},
+        {"Mario Kart: Double Dash!!", Style::Name},
         {"reference", Style::Detail},
         {"", Style::Plain},
         {"\xE3\x83\x95\xE3\x82\xA9\xE3\x83\xB3\xE3\x83\x88", Style::Name},
         {"M PLUS", Style::Detail},
         {"", Style::Plain},
-        {"No colon here", Style::Name},
+        {"No mark here: just names", Style::Name},
     };
     EXPECT(rows.size() > expected.size());
     for (std::size_t i = 0; i < expected.size() && i < rows.size(); ++i) {
@@ -129,7 +129,7 @@ void StyledSections() {
         EXPECT(rows[i].style == expected[i].second);
     }
     // The plain list is the same lines without their styles.
-    styled_text = "# Code\n\nTool: the boot\n";
+    styled_text = "# Code\n\nTool // the boot\n";
     const auto plain = riftwii::wii::CreditsLines(80);
     styled_text.clear();
     EXPECT(plain.size() >= 3 && plain[0] == "Code" && plain[1] == "Tool" && plain[2] == "the boot");
