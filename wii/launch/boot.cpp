@@ -410,6 +410,15 @@ void plan_codes_left_out(std::uint32_t list, std::size_t size) {
 // cheats it is installed with an empty list, for the PC's own codes.
 // `debugger_handler`, when given, says whether the handler installed is
 // the WiiRD debugger's (with no USB Gecko answering it is the plain one).
+// gameconfig.txt's pokes: whole words in the game's memory below this
+// loader ("<= limit - 4": address + 4 wraps to 0 for 0xFFFFFFFC), and a
+// pokeifequal's check anywhere in MEM1.
+constexpr PokeLimits kPokeLimits{kMem1Start, kLoaderStart - 4, kMem1End - 4};
+
+// Whether a launch's codes that write to memory card slot B are switched
+// off (install_cheats): on a Wii U, whose vWii has no card slots.
+bool slot_b_codes_switched_off() { return (is_wii_u() || mem::TestWiiUCardSlots()) && !debug_off("slotb"); }
+
 bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<MemoryPatch>& patches,
                     const std::vector<MemoryRegion>& keep_out, std::string& why,
                     std::uint32_t default_list_end = kCodeListEnd, bool low_veneers = false,
@@ -423,7 +432,7 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     // and the game stays on a black screen (grantendo/wiiu#37). Such codes
     // are switched off for every launch with codes on a Wii U: cheats and
     // code builds alike. A Wii keeps them (a USB Gecko may be plugged in).
-    if (!g_extras.cheat_gct.empty() && (is_wii_u() || mem::TestWiiUCardSlots()) && !debug_off("slotb")) {
+    if (!g_extras.cheat_gct.empty() && slot_b_codes_switched_off()) {
         SlotBScan scan;
         const std::vector<SlotBCode> switched_off = switch_off_slot_b_codes(g_extras.cheat_gct, &scan);
         if (!scan.valid) {
@@ -576,13 +585,12 @@ bool install_cheats(const std::vector<MemoryRegion>& loaded, const std::vector<M
     // gameconfig.txt's words, last: they may turn off what would undo the
     // codes (a Project+ build stops the game clearing the memory its list is in).
     for (const GamePoke& p : g_extras.pokes) {
-        // As "> limit - 4": address + 4 wraps to 0 for 0xFFFFFFFC.
-        if (p.address < kMem1Start || p.address > kLoaderStart - 4 || (p.address & 3) != 0) {
+        if (!poke_target_ok(p, kPokeLimits)) {
             logf("  poke 0x%08x skipped: outside the game's memory\n", static_cast<unsigned>(p.address));
             continue;
         }
         if (p.conditional) {
-            if (p.check_address < kMem1Start || p.check_address > kMem1End - 4 || (p.check_address & 3) != 0 ||
+            if (!poke_check_ok(p, kPokeLimits) ||
                 *reinterpret_cast<volatile std::uint32_t*>(p.check_address) != p.check_value) {
                 continue;
             }
@@ -3234,6 +3242,35 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     if (pads_plugin_stopped_launch()) {
         error = pads_plugin_refusal();
         return false;
+    }
+    // A code build's codes, for the pad code's place to stay clear of where
+    // they write (plan_pad_hook): as install_cheats will leave them, its
+    // slot B codes switched off on a Wii U and gameconfig.txt's pokes in
+    // (one can switch a code off). A pokeifequal into the list can't be
+    // judged yet, nor a list the slot B check can't read (install_cheats
+    // then leaves the codes out): then none of this, and the check after
+    // the codes' run stays the only one, as before.
+    static std::vector<std::uint8_t> poked_list;
+    poked_list.clear();
+    if (code_build) {
+        std::vector<std::uint8_t> installed = g_extras.cheat_gct;
+        bool known = true;
+        if (slot_b_codes_switched_off()) {
+            SlotBScan scan;
+            switch_off_slot_b_codes(installed, &scan);
+            known = scan.valid;
+        }
+        if (known)
+            poked_list = code_list_as_poked(installed, g_extras.code_list_start, g_extras.pokes, kPokeLimits, known);
+        if (known) {
+            extras.pad.code_list = poked_list.data();
+            extras.pad.code_list_bytes = poked_list.size();
+        } else {
+            poked_list.clear();
+            logf("GameCube adapter: the code list as it will be installed can't be told yet (a pokeifequal in "
+                 "gameconfig.txt changes it, or the slot B check can't read it), so where its codes write is checked "
+                 "only after their first run\n");
+        }
     }
     if (gc_adapter && !fetch_pad_build(extras.pad, pad_slim, error)) return false;
     if (gc_adapter && extras.pad.no_usb) close_adapter_session();  // the Wii's own ports only (prepare_gc_pads)

@@ -118,4 +118,36 @@ GameConfig parse_gameconfig(const std::string& text, const std::string& game_id)
     return out;
 }
 
+bool poke_target_ok(const GamePoke& p, const PokeLimits& limits) {
+    return (p.address & 3) == 0 && p.address >= limits.lowest && p.address <= limits.highest;
+}
+
+bool poke_check_ok(const GamePoke& p, const PokeLimits& limits) {
+    return (p.check_address & 3) == 0 && p.check_address >= limits.lowest && p.check_address <= limits.check_highest;
+}
+
+std::vector<std::uint8_t> code_list_as_poked(const std::vector<std::uint8_t>& gct, std::uint32_t list_start,
+                                             const std::vector<GamePoke>& pokes, const PokeLimits& limits,
+                                             bool& known) {
+    known = true;
+    std::vector<std::uint8_t> list = gct;
+    const std::uint64_t end = static_cast<std::uint64_t>(list_start) + list.size();
+    for (const GamePoke& p : pokes) {
+        // Those install_cheats skips change nothing.
+        if (!poke_target_ok(p, limits) || (p.conditional && !poke_check_ok(p, limits))) continue;
+        // A word that overlaps the list at all (one half in it still changes it).
+        if (p.address + 4ull <= list_start || p.address >= end) continue;
+        if (p.conditional) {
+            known = false;
+            return gct;
+        }
+        for (unsigned i = 0; i < 4; ++i) {
+            const std::uint64_t at = static_cast<std::uint64_t>(p.address) + i;
+            if (at < list_start || at >= end) continue;
+            list[static_cast<std::size_t>(at - list_start)] = static_cast<std::uint8_t>(p.value >> (24 - 8 * i));
+        }
+    }
+    return list;
+}
+
 }  // namespace riftwii

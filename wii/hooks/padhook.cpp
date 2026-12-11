@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #include "boot.hpp"
 #include "hidsession.hpp"
@@ -32,6 +33,7 @@
 #include "progress.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/cheats.hpp"
 #include "riftwii/hbmsearch.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/mempatch.hpp"
@@ -54,6 +56,13 @@ constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
 constexpr std::uint32_t kArena1HiField = 0x80000034;
 constexpr std::uint32_t kOsArena1HiField = 0x80003110;
 constexpr std::uint32_t kMem2ArenaStartField = 0x80003124;
+// The top of MEM2 where a code build's pad code goes (under the game's MEM2
+// end, 0x93400000 or 0x935e0000 by IOS, less RiftWii's other blocks: the
+// runtime's and the virtual SD card's data and the pad code itself, a few
+// hundred KB at most, far from the 4 MB below 0x93400000 this leaves): a
+// code writing anywhere here is reason to copy the spare build.
+constexpr std::uint32_t kMem2NearTop = 0x93000000;
+constexpr std::uint32_t kMem2End = 0x94000000;
 // A constant: boot.cpp writes the bus clock to 0x800000F8 only at the handover, after this is planned (read there,
 // a launch from the RiftWii channel got 0, leaving the adapter's timeouts at a few microseconds and its ports empty).
 constexpr std::uint32_t kBusClock = 0x0E7BE2C0;  // the time base runs at a quarter of it
@@ -282,6 +291,14 @@ int g_build_kind = -1;
 bool g_build_closed = false;
 std::uint32_t g_build_dropped = 0;
 std::uint32_t g_build_closed_bytes = 0;
+// A second build, copied beside it only for a code build started with the
+// adapter and other USB pads whose codes write near the top of MEM2: the
+// adapter's own (the smallest with it), which plan_pad_hook takes when a
+// code writes where the first would go (Project M EX Remix writes a table
+// at 0x935ce558, inside the full build there; the check after the codes'
+// first run would otherwise take every hook out, unlogged).
+std::uint8_t* g_spare_build = nullptr;
+int g_spare_kind = -1;
 bool g_pads_refused = false;  // fetch_pad_build (or the check before the adapter's handle) stopped this launch
 std::string g_pads_refusal;   // the sentence for the player when the check before the handle refused
 
@@ -299,6 +316,11 @@ bool pads_plugin_usable() {
                          : tr("A part of RiftWii couldn't be used (the {1} add-on). Update RiftWii again.", {kPadsPlugin});
     return false;
 }
+void drop_spare_build() {
+    std::free(g_spare_build);
+    g_spare_build = nullptr;
+    g_spare_kind = -1;
+}
 void forget_build() {
     std::free(g_build);
     g_build = nullptr;
@@ -306,6 +328,61 @@ void forget_build() {
     g_build_closed = false;
     g_build_dropped = 0;
     g_build_closed_bytes = 0;
+    drop_spare_build();
+}
+// The spare build (g_spare_build) in place of the first, not yet closed up.
+// False when there is none.
+bool use_spare_build() {
+    if (g_spare_build == nullptr) return false;
+    std::free(g_build);
+    g_build = g_spare_build;
+    g_build_kind = g_spare_kind;
+    g_spare_build = nullptr;
+    g_spare_kind = -1;
+    g_build_closed = false;
+    g_build_dropped = 0;
+    g_build_closed_bytes = 0;
+    return true;
+}
+bool blob_whole(int kind, std::uint32_t dropped);
+// The spare as the first copy is checked (fetch_pad_build): its header and
+// segment table whole, read in g_build's place and put back.
+bool spare_whole(int kind) {
+    std::swap(g_build, g_spare_build);
+    std::swap(g_build_kind, kind);
+    const bool whole = blob_whole(g_build_kind, 0) && pad_close_up(g_build, kBuildBytes[g_build_kind], 0) != 0;
+    std::swap(g_build_kind, kind);
+    std::swap(g_build, g_spare_build);
+    return whole;
+}
+// The first code of a code build's list (PadHook::code_list) that may
+// write into [start, start + bytes), by what the list alone says
+// (codes_writing_into: fixed addresses, the base address included, whether
+// or not a condition before it lets it run); false when none may or there
+// is no list. A string too long for codes_writing_into to name counts too,
+// with no line or address (`found` then all 0).
+bool code_writes_into(const PadHook& hook, std::uint32_t start, std::uint32_t bytes, KeptOutCode& found) {
+    if (hook.code_list == nullptr || hook.code_list_bytes == 0 || bytes == 0) return false;
+    KeptOutScan scan;
+    const std::vector<KeptOutCode> codes =
+        codes_writing_into(hook.code_list, hook.code_list_bytes, start, start + bytes, &scan, 1, false);
+    if (!codes.empty()) {
+        found = codes.front();
+        return true;
+    }
+    if (scan.too_long == 0) return false;
+    found = KeptOutCode{};
+    return true;
+}
+// Which code that was, for the log.
+std::string code_named(const KeptOutCode& code) {
+    char text[80];
+    if (code.line == 0)
+        std::snprintf(text, sizeof(text), "a long string write in the code list");
+    else
+        std::snprintf(text, sizeof(text), "line %u of the code list (at 0x%08x)", static_cast<unsigned>(code.line),
+                      static_cast<unsigned>(code.address));
+    return text;
 }
 const std::uint8_t* blob(int kind) { return kind == g_build_kind ? g_build : nullptr; }
 std::uint32_t blob_size(int kind) { return kBuildBytes[kind]; }
@@ -2651,6 +2728,16 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
     }
     if (code_build) {
         // Only what is plugged in now; an adapter plugged in later is not looked for.
+        out.adapter_in = adapter_in;
+        // The USB pads left out (plan_pad_hook, a code writing where their
+        // build would go): the adapter's build, as if none were plugged in.
+        if (out.usb_left_out && adapter_in) {
+            hid_pads = 0;
+            xbox_pads = 0;
+            special_pad = false;
+            kept.count = 0;
+            kept.layout_bytes = 0;
+        }
         out.adapter_only = adapter_in && hid_pads == 0 && out.ven_fd < 0;
         out.pads_only = !adapter_in && !special_pad;
         out.no_special = adapter_in && !special_pad;
@@ -2780,6 +2867,37 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     // value of the caller's string never does (CodeRabbit on #616).
     message.clear();
     const std::int32_t result = plugin::Launch(kPadsPlugin, &request, sizeof(request), message);
+    // A code build started with the adapter and other USB pads, whose codes
+    // write near the top of MEM2, where its pad code goes: the adapter's own
+    // build as well, while the plugin is here, for plan_pad_hook to take if
+    // one of those writes lands where this build would go. Without it the
+    // launch goes on as before.
+    // The adapter's build without the HOME Menu: a code build never takes
+    // the HOME Menu's (wants_home_build).
+    KeptOutCode near_top;
+    const int spare_kind = kBlobAdapter + kBlobNoHome;
+    if (result == RWP_PADS_COPIED && code_build && hook.adapter_in && !hook.adapter_only && kind != spare_kind &&
+        code_writes_into(hook, kMem2NearTop, kMem2End - kMem2NearTop, near_top)) {
+        const std::uint32_t spare_bytes = kBuildBytes[spare_kind];
+        g_spare_build = static_cast<std::uint8_t*>(memalign(32, (spare_bytes + 31u) & ~31u));
+        rwp_pads_request spare{};
+        spare.size = sizeof(spare);
+        spare.build = static_cast<std::uint32_t>(spare_kind);
+        spare.out = g_spare_build;
+        spare.capacity = spare_bytes;
+        std::string spare_message;
+        if (g_spare_build != nullptr &&
+            plugin::Launch(kPadsPlugin, &spare, sizeof(spare), spare_message) == RWP_PADS_COPIED &&
+            spare.written == spare_bytes && spare_whole(spare_kind)) {
+            g_spare_kind = spare_kind;
+        } else {
+            std::free(g_spare_build);
+            g_spare_build = nullptr;
+            logf("GameCube adapter and USB controllers: the adapter's own build couldn't be copied as a spare (%s may "
+                 "write near the top of MEM2); the launch goes on without one\n",
+                 code_named(near_top).c_str());
+        }
+    }
     // The copy needs none of the plugin's code: its arena goes back to the
     // heap before anything else of the launch is placed.
     plugin::ShutdownAll("the pad code is copied");
@@ -2821,6 +2939,11 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
                     true);
     logf("GameCube adapter and USB controllers: the pad code's %s (%u bytes) copied from the %s plugin\n", build_name(kind),
          static_cast<unsigned>(header(kind).size), kPadsPlugin);
+    if (g_spare_build != nullptr)
+        logf("GameCube adapter and USB controllers: the %s (%u bytes) copied too, as a spare: %s may write near the "
+             "top of MEM2, and where that is in the pad code's memory the game gets the spare instead, with the "
+             "adapter but without the USB controllers (said on screen)\n",
+             build_name(g_spare_kind), static_cast<unsigned>(kBuildBytes[g_spare_kind]), code_named(near_top).c_str());
     return true;
 }
 
@@ -2925,6 +3048,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                    std::uint32_t ioctl_async, std::uint32_t ioctlv_async,
                    const std::vector<MemoryPatch>& patches, const std::vector<MemoryRegion>& loaded,
                    PadHook& out, std::string& why, std::uint32_t mem1_veneer, std::uint32_t stage_base) {
+    // The spare build (fetch_pad_build) goes with this plan, whatever its
+    // answer: taken, it is the build by then; otherwise it isn't needed.
+    struct DropSpare {
+        ~DropSpare() { drop_spare_build(); }
+    } drop_spare;
     const bool demo = out.demo;
     // Without PADRead only GameCube controllers as Classic Controllers can
     // go on (checked again once their KPAD hooks are known, below).
@@ -3295,6 +3423,41 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     if (out.restart_os != 0) out.restart_block = out.state_base + restart_block_at;
     out.new_arena1_hi = placed.new_arena1_hi;
     out.new_arena2_lo = placed.new_arena2_lo;
+
+    // A code build's codes that may write into the pad code's memory: run
+    // before the game, a write there changes it, and the check after that
+    // run (keep_pad_after_codes) then takes every hook out, after the log
+    // has ended; run later, in the game, nothing checks it at all. With the
+    // adapter plugged in, its own build is taken instead where it is smaller
+    // and clear of them, the USB pads left out (a large code build's table
+    // at MEM2's top, as Project M EX Remix's at 0x935ce558). The list alone
+    // can't say whether a condition lets such a code run, so nothing is
+    // refused here: what still may write there is said, and the check after
+    // the codes' run decides, as before.
+    if (code_build) {
+        KeptOutCode clash;
+        const bool on_code = code_writes_into(out, out.code_base, out.code_bytes, clash);
+        if (on_code || code_writes_into(out, out.state_base, out.state_bytes, clash)) {
+            if (!out.usb_left_out && use_spare_build()) {
+                logf("GameCube adapter: %s may write into the pad code's %s; the adapter's own build instead, "
+                     "without the USB controllers\n",
+                     code_named(clash).c_str(), on_code ? "code" : "state");
+                out.usb_left_out = true;
+                if (out.ven_fd >= 0) IOS_Close(out.ven_fd);
+                out.ven_fd = -1;
+                return plan_pad_hook(dol, arena1_hi, mem1_floor, arena2_lo, ioctl_async, ioctlv_async, patches,
+                                     loaded, out, why, mem1_veneer, stage_base);
+            }
+            logf("GameCube adapter: %s may write into the pad code's %s%s; if it does before the game, the pad "
+                 "code is taken out then\n",
+                 code_named(clash).c_str(), on_code ? "code" : "state",
+                 out.usb_left_out ? ", even in the adapter's own build" : "");
+        }
+        if (code_writes_into(out, out.veneer, kPadVeneerBytes, clash))
+            logf("GameCube adapter: %s may write into the pad code's veneers; if it does before the game, the pad "
+                 "code is taken out then\n",
+                 code_named(clash).c_str());
+    }
 
     // 4. The blob and its context; the hooks come after the patches.
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
