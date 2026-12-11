@@ -81,28 +81,26 @@ static inline int rtnet_bat_covers(uint32_t upper, uint32_t address) {
     return (upper & 2u) != 0 && ((address ^ upper) & ~block) == 0;
 }
 
-/* Which IBAT lets the signing code at `code` run (rtnet.c), from the
- * IBATs' upper words (`ibat`, `count` of them: 4, or 8 when HID4[SBE] makes
- * BATs 4 to 7 exist) and DBAT4 to 7's (`dbat`; only DBAT4 and DBAT7,
- * dbat[0] and dbat[3], are read, and only when `count` is 8). 0: a valid IBAT maps it already. 4 or 7: none does, but that DBAT
- * maps it and its IBAT is off, so the IBAT may get the DBAT's words, as
- * the older SDKs set them. Only BAT4 and BAT7 are taken over: the code is
- * at MEM2's bottom (BAT4) or its top (BAT7 in the 52 and 56 MiB layouts);
- * BAT5 is the uncached mirror and BAT6 MEM2's middle. -1: nothing can
- * map it. Resident Evil 4's 52
- * MiB layout maps MEM2's first 32 MiB with BAT4 and its top with BAT7,
- * both for code; a 2009+ SDK game's start-up clears the IBATs. */
-static inline int rtnet_sign_bat_plan(const uint32_t* ibat, const uint32_t* dbat, uint32_t count,
+/* What rtnet.c's rtnet_sign_code_mapped does before a signed READ, for
+ * the host tests: from the upper words of IBAT4, IBAT7, DBAT4 and DBAT7
+ * (BATs 4 to 7 exist: HID4[SBE] is set), 0 when an IBAT maps the code at
+ * `code` already (it is on with its DBAT's upper word, so it maps the same
+ * block), 4 or 7 when that IBAT is off and gets its DBAT's words, -1 when
+ * the READ is refused (an IBAT on with anything else). The pair whose DBAT maps the code decides,
+ * BAT4 first: Resident Evil 4's 52 MiB layout maps MEM2's first 32 MiB
+ * with BAT4 and its top with BAT7, both for code; a 2009+ SDK game's
+ * start-up clears the IBATs. */
+static inline int rtnet_sign_bat_plan(uint32_t ibat4, uint32_t ibat7, uint32_t dbat4, uint32_t dbat7,
                                       uint32_t code) {
-    uint32_t i;
-    for (i = 0; i < count; ++i) {
-        if (rtnet_bat_covers(ibat[i], code)) return 0;
+    uint32_t ibat = ibat4;
+    int n = 4;
+    if (!rtnet_bat_covers(dbat4, code)) {
+        if (!rtnet_bat_covers(dbat7, code)) return -1;
+        ibat = ibat7;
+        n = 7;
     }
-    /* BAT4, then BAT7 (4 + 3), with BATs 4 to 7 there. */
-    for (i = 4; i < count; i += 3) {
-        if ((ibat[i] & 2u) == 0 && rtnet_bat_covers(dbat[i - 4u], code)) return (int)i;
-    }
-    return -1;
+    if ((ibat & 2u) == 0) return n;
+    return ibat == (n == 4 ? dbat4 : dbat7) ? 0 : -1;
 }
 
 /* SMB2's status for a read at or past the end of the file. */

@@ -3748,6 +3748,13 @@ static uint32_t rt_rvz_ticks(void) {
 #endif
 }
 
+#if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
+/* Out of line in test builds: inlined at its six calls, the network-wait
+ * counters made the test build's RVZ runtime a few hundred bytes bigger
+ * than it needs to be, against the same MEM1 cap as the release build's
+ * (tools/check_ingame_mem1.py). The release build's is empty. */
+__attribute__((noinline))
+#endif
 static void rt_rvz_net_wait(struct rt_rvz_state* st, int waiting) {
 #if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
     if (waiting && !st->net_test_waiting) {
@@ -4479,8 +4486,9 @@ static int rt_rvz_begin_group(struct rt_context* ctx, struct rt_rvz_state* st, s
             const uint32_t cached_skip = (uint32_t)(byte - (uint64_t)cache->sector * RT_SECTOR_BYTES);
             cache->age = ++st->net_age;
 #if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
-            if (group >= cache->first_group && group - cache->first_group < 64u) {
-                const uint32_t relative = group - cache->first_group;
+            /* Unsigned: a group before first_group wraps to a large value. */
+            const uint32_t relative = group - cache->first_group;
+            if (relative < 64u) {
                 const uint32_t bit = 1u << (relative % 32u);
                 if (cache->unused[relative / 32u] & bit) {
                     st->net_test_ahead_hits++;
@@ -4722,14 +4730,16 @@ static int rt_rvz_piece_landed(struct rt_context* ctx, struct rt_rvz_state* st, 
 #if defined(RT_TEST_BUILD) || defined(RIFTWII_TEST_BUILD)
             uint32_t next;
             cache->first_group = group;
-            for (next = group; next < st->group_count &&
+            /* Only a read-ahead marks its groups unused; nothing else
+             * happens in the loop. */
+            for (next = group; st->net_ahead && next < st->group_count &&
                  next / RT_RVZ_ENTRIES_PER_SECTOR == st->entry_sector; ++next) {
                 const uint32_t entry = next % RT_RVZ_ENTRIES_PER_SECTOR;
                 const uint64_t entry_byte = (uint64_t)rt_rvz_entry_word(st, 2u * entry) * 4u;
                 const uint32_t size = rt_rvz_entry_word(st, 2u * entry + 1u) & RT_RVZ_SIZE_MASK;
                 const uint32_t relative = next - group;
                 if (size == 0 || entry_byte < byte || entry_byte + size > byte + bytes) break;
-                if (st->net_ahead) cache->unused[relative / 32u] |= 1u << (relative % 32u);
+                cache->unused[relative / 32u] |= 1u << (relative % 32u);
             }
 #endif
         }
