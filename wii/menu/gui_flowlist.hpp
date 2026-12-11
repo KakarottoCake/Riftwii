@@ -30,6 +30,7 @@ struct FlowRow {
     bool dim = false;      // greyed and fixed (broken pack, notes, unavailable)
     bool heading = false;  // larger label (a pack)
     bool indent = false;   // under a heading (a pack's options)
+    bool accent = false;   // the label in the accent's ink (a credit's name on the credits page)
     // An Action with no value that opens another screen, a choice or the
     // keyboard: a ">" at its end, as a tile that opens a page has. One
     // that acts at once (Hide from Home) has none, so the two look different.

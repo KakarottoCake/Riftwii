@@ -20641,14 +20641,25 @@ static void CreditsPage()
 	versionTxt.SetPosition(-40, 40);
 	// About 900 lines of 60 characters (64 ran past the list's 548 px with wide letters): moved into
 	// the rows, not copied (the MEM1 heap is small).
+	// A section's heading is the list's larger heading; an entry's name is
+	// in the accent's ink, its description indented under it in the softer
+	// one.
 	std::vector<FlowRow> rows;
 	{
-		std::vector<std::string> lines = riftwii::wii::CreditsLines(60);
+		std::vector<riftwii::wii::CreditLine> lines = riftwii::wii::CreditsRows(60);
 		rows.resize(lines.size());
-		for (std::size_t i = 0; i < lines.size(); ++i) rows[i].label = std::move(lines[i]);
+		for (std::size_t i = 0; i < lines.size(); ++i) {
+			rows[i].label = std::move(lines[i].text);
+			rows[i].heading = lines[i].style == riftwii::wii::CreditLine::Style::Heading;
+			rows[i].indent = lines[i].style == riftwii::wii::CreditLine::Style::Detail;
+			rows[i].accent = lines[i].style == riftwii::wii::CreditLine::Style::Name;
+		}
 	}
 	Panel panel(skin::panelSettings, 34, 76);
-	GuiFlowList list(40, 82, 560, 6);
+	// Lines of text, not buttons: rows 33 high, so the list's most rows
+	// (eight) fill the panel's 264 (six of the usual 44).
+	GuiFlowList list(40, 82, 560, 8);
+	list.SetRowHeight(33);
 	list.SetRows(&rows);
 	list.Select(0);
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",

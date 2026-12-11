@@ -7,9 +7,11 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 
 Source code: https://github.com/KakarottoCake/Riftwii, the tag v{version} for this version. Each release's zip also carries LICENSE.txt, NOTICE.md and SOURCE.txt.
 
-CREDITS
-
 RiftWii contains or follows the work below. NOTICE.md, in the source and in each release, lists every piece with its origin and license, and each file that follows someone's work names them in its header.
+
+RiftWii contains no Riivolution code and no Nintendo keys or assets.
+
+# Code in RiftWii
 
 USB Loader GX (github.com/wiidev/usbloadergx, GPL-3.0): its fixes for particular games (Kirby's Return to Dream Land, New Super Mario Bros. Wii, Prince of Persia, Resident Evil 4, Excite Truck, the error #002 and 480p fixes), the IOS reload block, the region video fix (WiiPower's VIDTV patch), the region strings fix, the aspect ratio, rumble and speaker options, the online server patches, the Mario Kart Wii security fix and the Gecko code handler's hook. With thanks to those whose work it carries: ToadKing (wiilauncher-nossl), Leseratte and the Wiimmfi team (the Wiimmfi patches), giantpune (the return-to-channel patch), Nuke (the language patch), crediar (Kirby's MetaFortress patch), dcx2, container12345, blackb0x and WiiPower. Read as a reference for its automatic cIOS choice, d2x's emulated NAND and USB device, the Wiinnertag file, the Wii Menu's fonts, the channel ticket layout, the video mode tables, the disc language fallback and hooking a game's second executable.
 
@@ -17,29 +19,32 @@ Gecko OS by Nuke, brkirch, Link and the Gecko authors: the cheat code handler an
 
 Brainslug by Alex Chadwick and Florian Bach (MIT): the boot sequence.
 
-libruntimeiospatch by Joseph Jordan, damysteryman, Christopher Bratusek, DarkMatterCore, megazig and FIX94: how a reloaded IOS keeps hardware access (followed, not copied).
-
 wup-028-bslug by Alex Chadwick (MIT): the GameCube controller adapter.
 
 Nintendont by FIX94 and contributors: the USB controller layouts RiftWii carries and the GameCube sound program patches, used with its developers' permission. Its USB HID driver and controller.ini format were read as a reference.
 
-Mario Party 4 community decompilation: GameCube font encoding behavior, read as documentation only.
-
-OGWS community decompilation: Wii sequence envelopes, volume controls and pan, read as documentation only.
-
 WiiDRC by FIX94 (MIT): the Wii U GamePad.
-
-libwiiinput by quatric: the USB keyboard, pen tablet and uDraw GameTablet drivers.
-
-dolxz by FIX94 (MIT): the idea of the packed boot.dol (RiftWii's own stub and format).
-
-CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.
-
-Priiloader by DacoTaco: how to tell it is installed, from its installer, and the layout of its settings and installed-file files, for Start at power-on (read only, no code copied).
 
 libwiigui by Tantric (GPL), FreeTypeGX by Armin Tamzarian (GPL-3.0-or-later), oggplayer and libasnd by Francisco Munoz "Hermes" (BSD-3-Clause): the menu's toolkit, text and music player, and the streaming mixer API reference.
 
 WiiLink WFC, wfc-patcher-wii (GPL-2.0-or-later): WiiLink online play. Online communications credit to WiiLink WFC, wfc.wiilink.ca.
+
+devkitPro, libogc and libfat (Michael Wiedenbauer, Dave Murphy, Hector Martin, Sven Peter and others): the toolchain and the Wii library, the physical GameCube card protocol reference, and network cleanup before a launch.
+
+pugixml by Arseny Kapoulkine (MIT), Zstandard by Meta (BSD-3-Clause), BearSSL by Thomas Pornin (MIT), FreeType (FreeType License), zlib, Tremor and libogg (BSD-3-Clause), libmad by Underbit Technologies (GPL-2.0-or-later).
+
+usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause).
+RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm.
+
+# Learned from
+
+dolxz by FIX94 (MIT): the idea of the packed boot.dol (RiftWii's own stub and format).
+
+libruntimeiospatch by Joseph Jordan, damysteryman, Christopher Bratusek, DarkMatterCore, megazig and FIX94: how a reloaded IOS keeps hardware access (followed, not copied).
+
+CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.
+
+Priiloader by DacoTaco: how to tell it is installed, from its installer, and the layout of its settings and installed-file files, for Start at power-on (read only, no code copied).
 
 wad2bin and Yet Another BlueDump Mod by DarkMatterCore (GPL-3.0): the layout of the content.bin the Wii Menu writes when it moves a channel to the SD card.
 
@@ -51,15 +56,19 @@ WiiFlow Lite and USB Loader GX: channel application type and BI2 setup; USB Load
 
 d2x cIOS: the USB and SD game loading interface, and how its FAT module mounts and lets go of the SD card for its emulated NAND. USB Loader GX documents the generic channel identity; libogc and d2x document the channel launch and ticket-view interfaces used by the fallback.
 
-devkitPro, libogc and libfat (Michael Wiedenbauer, Dave Murphy, Hector Martin, Sven Peter and others): the toolchain and the Wii library, the physical GameCube card protocol reference, and network cleanup before a launch.
-
 libogc: USB storage request lifetime and interface reference.
 
-doldecomp/ogws, libogc and Dolphin: controller reconnection and saved player numbers, read as documentation; no code copied.
+libwbfs by Kwiirk and contributors, as in Wiimm's WBFS tools: the layout of a WBFS drive. Friivolution by december: the launch argument other loaders pass. Both read as documentation, nothing copied.
 
 Dolphin, wiibrew and the Riivolution patch format wiki: how the Wii and the patch format behave, read as documentation. Dolphin and libogc also for timed network waits used by the in-game read deadline, and Dolphin for how the Wii Remote extension's encryption key is used (the Wii U Pro Controller translator).
 
 Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.
+
+doldecomp/ogws, libogc and Dolphin: controller reconnection and saved player numbers, read as documentation; no code copied.
+
+Mario Party 4 community decompilation: GameCube font encoding behavior, read as documentation only.
+
+OGWS community decompilation: Wii sequence envelopes, volume controls and pan, read as documentation only.
 
 naari3's Mario Kart Arcade GP2 decompilation and Dolphin's Triforce boards: how the arcade boards answer the game, read as documentation; no code copied.
 
@@ -71,33 +80,41 @@ zeldaret's oot-gc decompilation: how the N64 emulator on the Zelda Ocarina of Ti
 
 dekuNukem's Nintendo Switch reverse engineering notes, HIDtoVPAD by Maschell (its controller_patcher, GPL-3.0), Linux's hid-nintendo and SDL's Switch driver: the wired Switch Pro Controller's start-up messages and reports, read as documentation; no code copied.
 
-libwbfs by Kwiirk and contributors, as in Wiimm's WBFS tools: the layout of a WBFS drive. Friivolution by december: the launch argument other loaders pass. Both read as documentation, nothing copied.
-
-pugixml by Arseny Kapoulkine (MIT), Zstandard by Meta (BSD-3-Clause), BearSSL by Thomas Pornin (MIT), FreeType (FreeType License), zlib, Tremor and libogg (BSD-3-Clause), libmad by Underbit Technologies (GPL-2.0-or-later).
-
-usmb2 by Ronnie Sahlberg (MIT), unfs4 by Ronnie Sahlberg (BSD-2-Clause).
-RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA Data Security, Inc. MD5 Message-Digest Algorithm.
+# Fonts, pictures and music
 
 Menu font: M PLUS 1 SemiBold by the M+ Fonts Project (SIL Open Font License 1.1).
-Logo lettering and rare fallback characters: M PLUS Rounded 1c Bold by the M+ Fonts Project (SIL Open Font License 1.1).
-Korean font: Noto Sans KR by Adobe and the Noto authors (SIL Open Font License 1.1), cut down and rounded for RiftWii; korean.ttf and Korean-OFL.txt beside boot.dol.
-Controller and button pictures: Input Prompts by Kenney (kenney.nl, CC0).
-The Rift Store's bag: Lucide (lucide.dev, ISC), from Feather by Cole Bemis (MIT).
-Age rating marks: the ESRB's, PEGI's, CERO's, the GRAC's and the GSRR's, as drawn on Wikimedia Commons (public domain).
 
-Korean translation: DDinghoya. French translation: MidyGamy.
+Logo lettering and rare fallback characters: M PLUS Rounded 1c Bold by the M+ Fonts Project (SIL Open Font License 1.1).
+
+Korean font: Noto Sans KR by Adobe and the Noto authors (SIL Open Font License 1.1), cut down and rounded for RiftWii; korean.ttf and Korean-OFL.txt beside boot.dol.
 
 Menu music: "Insect Factory (Wii-style music)" by Zane Little (CC0).
 
+Controller and button pictures: Input Prompts by Kenney (kenney.nl, CC0).
+
+The Rift Store's bag: Lucide (lucide.dev, ISC), from Feather by Cole Bemis (MIT).
+
+Age rating marks: the ESRB's, PEGI's, CERO's, the GRAC's and the GSRR's, as drawn on Wikimedia Commons (public domain).
+
 The soyjak in one theme you may find: from soyjak.party, used with their permission.
 
-Game names and covers from GameTDB (gametdb.com). Cheat codes from the GeckoCodes archive kept by RiiConnect24 (codes.rc24.xyz). When that has none, cheat codes from GameHacking.org (gamehacking.org), where the Gecko codes went after geckocodes.org closed.
+# Translations
+
+Korean: DDinghoya
+
+French: MidyGamy
+
+# Game names, covers and cheats
+
+GameTDB (gametdb.com): game names and covers.
+
+RiiConnect24 (codes.rc24.xyz): the GeckoCodes cheat archive it keeps.
+
+GameHacking.org (gamehacking.org): cheat codes the archive lacks, where the Gecko codes went after geckocodes.org closed.
 
 Animated GameCube banners: the community's banners, hosted by RiiConnect24 (banner.rc24.xyz).
 
 Emulator covers: libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers.
 
-RiftWii contains no Riivolution code and no Nintendo keys or assets.
-
-THE GNU GENERAL PUBLIC LICENSE, VERSION 3
+# The GNU General Public License, version 3
 

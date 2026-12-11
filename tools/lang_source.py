@@ -13099,6 +13099,26 @@ T["libogc: USB storage request lifetime and interface reference."] = (
 KO["libogc: USB storage request lifetime and interface reference."] = "libogc: USB 저장 장치 요청 관리와 인터페이스 참고 자료."
 FR["libogc: USB storage request lifetime and interface reference."] = "libogc : référence pour la gestion des requêtes et les interfaces de stockage USB."
 
+# The credits page's section headings (wii/menu/credits.txt): the "# " marks a heading.
+T['# Code in RiftWii'] = ('# Código en RiftWii', '# RiftWiiに含まれるコード', '# Código no RiftWii', '# Codice in RiftWii')
+KO['# Code in RiftWii'] = '# RiftWii에 포함된 코드'
+FR['# Code in RiftWii'] = '# Code dans RiftWii'
+T['# Learned from'] = ('# Aprendido de', '# 参考にしたもの', '# Aprendido com', '# Appreso da')
+KO['# Learned from'] = '# 참고한 자료'
+FR['# Learned from'] = '# Appris de'
+T['# Fonts, pictures and music'] = ('# Fuentes, imágenes y música', '# フォント、画像、音楽', '# Fontes, imagens e música', '# Caratteri, immagini e musica')
+KO['# Fonts, pictures and music'] = '# 글꼴, 그림, 음악'
+FR['# Fonts, pictures and music'] = '# Polices, images et musique'
+T['# Translations'] = ('# Traducciones', '# 翻訳', '# Traduções', '# Traduzioni')
+KO['# Translations'] = '# 번역'
+FR['# Translations'] = '# Traductions'
+T['# Game names, covers and cheats'] = ('# Nombres de juegos, carátulas y trucos', '# ゲーム名、カバー、チート', '# Nomes de jogos, capas e trapaças', '# Nomi dei giochi, copertine e trucchi')
+KO['# Game names, covers and cheats'] = '# 게임 이름, 표지, 치트'
+FR['# Game names, covers and cheats'] = '# Noms des jeux, jaquettes et codes de triche'
+T['# The GNU General Public License, version 3'] = ('# La Licencia Pública General de GNU, versión 3', '# GNU一般公衆利用許諾書 第3版', '# A Licença Pública Geral GNU, versão 3', '# La GNU General Public License, versione 3')
+KO['# The GNU General Public License, version 3'] = '# GNU 일반 공중 사용 허가서 버전 3'
+FR['# The GNU General Public License, version 3'] = '# La Licence publique générale GNU, version 3'
+
 T["USB {1} has no storage connection supported by this Wii. Try another USB enclosure."] = (
     "El USB {1} no ofrece una conexión de almacenamiento compatible con esta Wii. Prueba otra carcasa USB.",
     "USB {1}にはこのWiiで使えるストレージ接続がありません。別のUSBケースを試してください。",
