@@ -3366,9 +3366,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // (#458) gives the game the same pass-through: it could not open a card
     // held open.
     bool game_uses_sd = false;
+    SdhcDriverPlan sdhc_driver;  // a card over 2 GB: the game's driver for it, kept from packs' writes below
     if (!g_vsd.enabled && (options.install_resident || pad_reset) && card.fd >= 0) {
         std::string why;
-        SdhcDriverPlan sdhc_driver;  // a card over 2 GB: the game's driver for it
         VsdImage whole;
         // The card's size, from its first sector (its file systems' end).
         const auto card_span = [&]() {
@@ -3733,6 +3733,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             exclusions.push_back(MemoryRegion{vsd.code_base, vsd.code_bytes});
             exclusions.push_back(MemoryRegion{vsd.data_base, vsd.data_bytes});
             exclusions.push_back(MemoryRegion{vsd.stage_base, vsd.data_bytes});
+            // A pack's word over the driver's changed ones would send the
+            // card byte addresses again, which it would take as blocks.
+            for (const SdhcWord& w : sdhc_driver.words) exclusions.push_back(MemoryRegion{w.address, 4});
         }
         extras.add_ranges(exclusions, true);
         if (options.install_resident) {

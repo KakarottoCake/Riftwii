@@ -112,7 +112,8 @@ std::uint32_t word_at(const std::uint8_t* p) {
     return (std::uint32_t{p[0]} << 24) | (std::uint32_t{p[1]} << 16) | (std::uint32_t{p[2]} << 8) | p[3];
 }
 
-// Every address the pattern matches at (the site's, not the pattern's start).
+// The addresses the pattern matches at (the site's, not the pattern's
+// start): one past the expected count is enough to tell it is wrong.
 std::vector<std::uint32_t> find_site(const std::vector<CodeRange>& text, const Site& s) {
     std::vector<std::uint32_t> found;
     for (const CodeRange& range : text) {
@@ -124,7 +125,9 @@ std::vector<std::uint32_t> find_site(const std::vector<CodeRange>& text, const S
                 const std::uint32_t word = word_at(range.bytes + 4 * (i + k));
                 match = (word & s.pattern[k].mask) == s.pattern[k].bits;
             }
-            if (match) found.push_back(range.address + static_cast<std::uint32_t>(4 * (i + s.at)));
+            if (!match) continue;
+            found.push_back(range.address + static_cast<std::uint32_t>(4 * (i + s.at)));
+            if (found.size() > s.expected) return found;
         }
     }
     return found;
@@ -179,7 +182,10 @@ SdhcDriverPlan plan_sdhc_driver(const std::vector<CodeRange>& text) {
     for (const Found& f : found) {
         if (f.at.size() != f.site->expected) {
             plan.why = "its SD card driver is not one RiftWii knows (" + std::string(f.site->name) + " was found " +
-                       std::to_string(f.at.size()) + " times, not " + std::to_string(f.site->expected) + ")";
+                       (f.at.size() > f.site->expected ? "more than " + std::to_string(f.site->expected) + " times"
+                                                       : std::to_string(f.at.size()) + " times, not " +
+                                                             std::to_string(f.site->expected)) +
+                       ")";
             return plan;
         }
     }

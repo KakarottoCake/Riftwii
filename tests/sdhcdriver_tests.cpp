@@ -128,6 +128,16 @@ void test_part_missing_is_unknown() {
     EXPECT_TRUE(plan.why.find("offset check was found 1 times, not 2") != std::string::npos);
 }
 
+void test_extra_copies_are_unknown() {
+    Code code;
+    put_old_driver(code);
+    for (int i = 0; i < 5; ++i) code.put(kAlign);
+    const SdhcDriverPlan plan = riftwii::plan_sdhc_driver(code.ranges());
+    EXPECT_TRUE(plan.kind == SdhcDriver::Unknown);
+    EXPECT_TRUE(plan.words.empty());
+    EXPECT_TRUE(plan.why.find("offset check was found more than 2 times") != std::string::npos);
+}
+
 void test_two_drivers_are_unknown() {
     Code code;
     put_old_driver(code);
@@ -150,6 +160,7 @@ int main() {
     test_old_driver_is_patched();
     test_later_driver_needs_nothing();
     test_part_missing_is_unknown();
+    test_extra_copies_are_unknown();
     test_two_drivers_are_unknown();
     test_no_driver_is_unknown();
     if (g_failures != 0) {
