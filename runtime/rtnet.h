@@ -25,6 +25,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "rtaes.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -53,6 +55,53 @@ extern "C" {
 #define RTNET_ERR_CLOSED (-5) /* the connection ended in the middle of a reply */
 #define RTNET_ERR_STATE (-6)  /* called out of order */
 #define RTNET_ERR_TIMEOUT (-7) /* the runtime's READ deadline expired */
+#define RTNET_ERR_SIGNATURE (-8) /* SMB2: a reply's signature is wrong or missing */
+#define RTNET_ERR_SIGN_CODE (-9) /* SMB2: no IBAT maps the signing code in MEM2, so it can't run */
+
+/* The read in progress's phases (rtnet_conn's state). */
+enum {
+    RTNET_ST_IDLE = 0,
+    RTNET_ST_MARK,  /* the 4-byte record marker (NetBIOS length, RPC record mark) */
+    RTNET_ST_HEAD,  /* the reply's fixed header, or the whole of a short reply */
+    RTNET_ST_SKIP,  /* bytes between the header and the data */
+    RTNET_ST_DATA,  /* the data, straight to the caller's buffer */
+    RTNET_ST_TAIL,  /* bytes after the data (padding, or the rest of an interim reply) */
+    RTNET_ST_DONE,
+};
+
+/* What the signing code is called for (rtnet_conn's sign_hook). */
+#define RTNET_SIGN_REQUEST 0u   /* `where` is a READ request's SMB2 header, `n` its bytes: sign it */
+#define RTNET_SIGN_RECEIVED 1u  /* `n` bytes landed at `where`, not yet counted: 0, or an error */
+
+/* Whether a BAT whose upper word is `upper` is on and maps `address`:
+ * its block (128 KiB << the BL bits set) starts at the BEPI. The signing
+ * code runs from MEM2, which a 2009+ SDK maps for data only (rtnet.c). */
+static inline int rtnet_bat_covers(uint32_t upper, uint32_t address) {
+    const uint32_t block = ((upper & 0x1FFCu) << 15) | 0x1FFFFu;
+    return (upper & 2u) != 0 && ((address ^ upper) & ~block) == 0;
+}
+
+/* What rtnet.c's rtnet_sign_code_mapped does before a signed READ, for
+ * the host tests: from the upper words of IBAT4, IBAT7, DBAT4 and DBAT7
+ * (BATs 4 to 7 exist: HID4[SBE] is set), 0 when an IBAT maps the code at
+ * `code` already (it is on with its DBAT's upper word, so it maps the same
+ * block), 4 or 7 when that IBAT is off and gets its DBAT's words, -1 when
+ * the READ is refused (an IBAT on with anything else). The pair whose DBAT maps the code decides,
+ * BAT4 first: Resident Evil 4's 52 MiB layout maps MEM2's first 32 MiB
+ * with BAT4 and its top with BAT7, both for code; a 2009+ SDK game's
+ * start-up clears the IBATs. */
+static inline int rtnet_sign_bat_plan(uint32_t ibat4, uint32_t ibat7, uint32_t dbat4, uint32_t dbat7,
+                                      uint32_t code) {
+    uint32_t ibat = ibat4;
+    int n = 4;
+    if (!rtnet_bat_covers(dbat4, code)) {
+        if (!rtnet_bat_covers(dbat7, code)) return -1;
+        ibat = ibat7;
+        n = 7;
+    }
+    if ((ibat & 2u) == 0) return n;
+    return ibat == (n == 4 ? dbat4 : dbat7) ? 0 : -1;
+}
 
 /* SMB2's status for a read at or past the end of the file. */
 #define RTNET_SMB2_END_OF_FILE 0xC0000011u
@@ -65,6 +114,14 @@ struct rtnet_conn {
     uint64_t session_id;
     uint32_t tree_id;
     uint8_t file_id[16];
+    /* SMB signing (#715), when the server requires it, else both 0: the
+     * loader's AES-CMAC context for the session's signing key, and the
+     * code that signs every READ and checks every reply's signature
+     * (MS-SMB2 3.1.4.1; runtime/rtsign.c). Both live in MEM2, in the
+     * runtime's data area: the code is its own small blob
+     * (riftwii_sign.bin), so the MEM1 runtime carries only the calls. */
+    struct rtaes_cmac* sign;
+    int (*sign_hook)(struct rtnet_conn* c, uint32_t what, uintptr_t where, uint32_t n);
     /* NFSv4.0 (loader-filled after the lookups). */
     uint32_t xid;           /* the next request's */
     uint32_t uid;           /* AUTH_SYS, as the loader's lookups sent */
@@ -85,9 +142,15 @@ struct rtnet_conn {
     uint32_t skip;          /* bytes to throw away before the data */
     uint32_t tail;          /* bytes to throw away after it */
     uint32_t interim;       /* SMB2: the reply is an interim one, and the real one follows */
-    uint32_t status;        /* the server's status when it refused */
+    uint32_t status;        /* the server's status when it refused; after a READ that
+                             * couldn't be signed, RTNET_ERR_SIGN_CODE (rtnet_begin_read) */
+    uint32_t error_status;  /* SMB2 with signing: the reply's status, held by the signing
+                             * code until its signature has checked, then given out as
+                             * `status` with RTNET_ERR_STATUS when it isn't 0 (rtsign.c) */
     uint32_t eof;           /* NFS: the server said the file ends with this read */
     uint32_t mark_have;     /* bytes of the 4-byte record marker received */
+    uint32_t signed_reply;  /* SMB2: this reply's bytes are going into the CMAC */
+    uint32_t signature[4];  /* SMB2: the signature the reply came with, its bytes as they came */
     /* Counters. */
     uint32_t reads;
     uint32_t pending;       /* SMB2 interim "pending" replies passed over */
@@ -97,7 +160,11 @@ struct rtnet_conn {
 /* Builds the READ of `count` bytes (1 to RTNET_MAX_READ) at `offset` into
  * `out` (RTNET_REQUEST_BYTES), ready to send, and makes it the read in
  * progress, the data to land at `target`. The request's length, or 0 when
- * the arguments are out of bounds. */
+ * the arguments are out of bounds, when the signing code can't run, or
+ * (host builds only) when a reply is still coming in. When the signing
+ * code can't run, `status` is left at RTNET_ERR_SIGN_CODE (as a
+ * uint32_t), where a memory dump of the runtime's state finds it; it is 0
+ * once a request is built. */
 uint32_t rtnet_begin_read(struct rtnet_conn* c, uint64_t offset, uint32_t count, uintptr_t target,
                           uint8_t* out);
 

@@ -239,6 +239,14 @@ SHOTOUT  := $(OUT)/shot
 SHOTBLOB := $(OUT)/riftwii_shot.bin
 SHOTOBJS := $(SHOTOUT)/shot_entry.o $(SHOTOUT)/shot_hook.o $(SHOTOUT)/rtshot.o
 
+# SMB signing for the RVZ runtime's READs (runtime/rtsign.h, #715): its own
+# blob, which the loader copies into the runtime's data area in MEM2 only
+# for a share that requires signing, so none of it is in MEM1.
+SIGNSRC  := runtime/sign
+SIGNOUT  := $(OUT)/sign
+SIGNBLOB := $(OUT)/riftwii_sign.bin
+SIGNOBJS := $(SIGNOUT)/sign_entry.o $(SIGNOUT)/rtsign.o $(SIGNOUT)/rtaes.o
+
 # The game crash blob (runtime/fault): __OSUnhandledException hooked, the
 # crash written to the NAND through the IPC registers.
 FAULTSRC  := runtime/fault
@@ -377,7 +385,7 @@ PADDICTBUILDS := $(OUT)/riftwii_pada.bin $(OUT)/riftwii_padsw.bin
 PADDICT := $(OUT)/riftwii_pads.dict
 PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
-all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
+all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(SIGNBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
      $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP)
 
 $(DPOUT):
@@ -713,6 +721,33 @@ $(SHOTBLOB): $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf
 	@cmp $@ $(SHOTOUT)/riftwii_shot_alt.bin || { echo "runtime: shot blob differs between link bases; not position independent"; rm -f $@; exit 1; }
 	@echo "shot blob: $$(stat -c %s $@) bytes"
 
+$(SIGNOUT):
+	@mkdir -p $(SIGNOUT)
+
+$(SIGNOUT)/sign_entry.o: $(SIGNSRC)/sign_entry.S | $(SIGNOUT)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(SIGNOUT)/rtsign.o: runtime/rtsign.c runtime/rtsign.h runtime/rtnet.h runtime/rtaes.h | $(SIGNOUT)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(SIGNOUT)/rtaes.o: runtime/rtaes.c runtime/rtaes.h | $(SIGNOUT)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(SIGNOUT)/riftwii_sign.elf: $(SIGNOBJS) $(SIGNSRC)/sign.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SIGNSRC)/sign.ld \
+		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(SIGNOBJS) -lgcc
+	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the sign blob"; bad = 1 } END { exit bad }'
+
+$(SIGNOUT)/riftwii_sign_alt.elf: $(SIGNOBJS) $(SIGNSRC)/sign.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(SIGNSRC)/sign.ld \
+		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(SIGNOBJS) -lgcc
+
+$(SIGNBLOB): $(SIGNOUT)/riftwii_sign.elf $(SIGNOUT)/riftwii_sign_alt.elf
+	$(OBJCOPY) -O binary $(SIGNOUT)/riftwii_sign.elf $@
+	$(OBJCOPY) -O binary $(SIGNOUT)/riftwii_sign_alt.elf $(SIGNOUT)/riftwii_sign_alt.bin
+	@cmp $@ $(SIGNOUT)/riftwii_sign_alt.bin || { echo "runtime: sign blob differs between link bases; not position independent"; rm -f $@; exit 1; }
+	@echo "sign blob: $$(wc -c < $@) bytes"
+
 $(FAULTOUT):
 	@mkdir -p $(FAULTOUT)
 
@@ -859,7 +894,7 @@ $(RVZOUT)/rtfs.o: runtime/rtfs.c runtime/rtfs.h runtime/rtfat.h | $(RVZOUT)
 $(RVZOUT)/rtrvz.o: runtime/rtrvz.c runtime/rtrvz.h | $(RVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
 
-$(RVZOUT)/rtnet.o: runtime/rtnet.c runtime/rtnet.h | $(RVZOUT)
+$(RVZOUT)/rtnet.o: runtime/rtnet.c runtime/rtnet.h runtime/rtaes.h | $(RVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -c -o $@ $<
 
 $(RVZOUT)/rtaes.o: runtime/rtaes.c runtime/rtaes.h | $(RVZOUT)

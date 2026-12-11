@@ -156,12 +156,50 @@ The settings file is not added to problem reports.
   The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
   the key derivation) and `src/net/netshare_ntlm.c` (the session key),
   used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.
-  **Playing** a game from such a server is not supported yet: the runtime
-  in the game would have to sign its reads too, so Play is refused with
-  a log line that names signing. Until then Windows 11 Pro users can turn
-  the requirement off on their PC from an administrator PowerShell
-  (`Set-SmbServerConfiguration -RequireSecuritySignature $false`), which
-  lowers that PC's security.
+  **Playing** a game from such a server works too: the menu hands the
+  signing key over with the connection, and the loader puts two things in
+  the runtime's data area in MEM2, only for a signing share: the CMAC's
+  table, round keys and subkeys, built once (1,280 bytes), and the code
+  that signs and checks (`runtime/rtsign.c` with the CMAC of
+  `runtime/rtaes.c`, its own position-independent blob
+  `riftwii_sign.bin`, 1,344 bytes). The RVZ runtime in MEM1
+  (`runtime/rtnet.c`) only calls it: once for each READ it builds, which
+  it signs, and once for each piece of a reply that lands, before it is
+  counted. A game built with a 2009 or later SDK maps MEM2 for data
+  only (New Super Mario Bros. Wii stopped at its first read), so before
+  each signed READ the runtime reads the IBATs back (BATs 4 to 7 only
+  when HID4's SBE bit, which they need, is set). When a valid one maps
+  the code, nothing changes: Resident Evil 4's older SDK maps MEM2's top,
+  where the code is in that launch, with IBAT7. When none does, IBAT4 or
+  IBAT7 gets DBAT4's or DBAT7's mapping, whichever maps the code, if that
+  IBAT is off, as the older SDKs set it. When nothing can map it, the
+  READ is not sent and fails as on a broken connection, so the game gets
+  a read error instead of crashing, and the runtime's state keeps the
+  reason (`net.status` = `RTNET_ERR_SIGN_CODE`). The header goes into the
+  reply's CMAC with its signature field zeroed, then the bytes before the
+  data, the data and the tail, and the signature is checked as the last
+  byte comes in. **The data reaches the game's buffer before that
+  check**: it is received straight into place as it arrives, and only the
+  reply's last byte completes the signature. A reply that fails the check
+  fails its READ and breaks the game's connection (every later read fails
+  too), so the game never gets a success for those bytes, but the buffer
+  may hold them. Every final reply must be signed, an error reply
+  included (MS-SMB2 3.2.5.1.3): a signed error is checked like any other
+  reply (an async-header final reply too), all of it, and its status is
+  given out only once the signature has checked; an unsigned one breaks
+  the connection as a bad signature rather than being trusted for its
+  status. Only interim replies (STATUS_PENDING with the async flag) are
+  skipped unchecked; a synchronous STATUS_PENDING is a final reply and
+  must be signed. A read-ahead is never
+  dropped part-way through its reply (it completes, or the connection
+  breaks), a READ is never sent while an earlier reply is still coming in
+  (the read and the read-ahead share the one connection in turn; the host
+  build of `rtnet_begin_read` refuses such a READ, so the tests would
+  catch a change that broke it), and every request, a re-sent one too, is
+  signed afresh, so no byte goes around the CMAC. A server that doesn't require signing gets
+  the same READs as before, and the RVZ runtime in MEM1 is about 540
+  bytes larger for the two calls, the IBAT check and the signed error
+  replies taken whole.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS
@@ -383,7 +421,8 @@ spaces). The line is logged without its address.
 
 A local test server: Samba and the kernel NFS server in WSL (Ubuntu), one
 read-only folder shared by both, a Samba user (`server signing =
-mandatory` checks the signing; `disabled` lets the game play from it), and an export with `ro,insecure,all_squash`. Dolphin reaches
+mandatory` checks the signing, the menu's and the game's; `disabled`
+checks the unsigned exchange), and an export with `ro,insecure,all_squash`. Dolphin reaches
 WSL at its own address (`ip -4 addr show eth0` inside WSL), not
 `localhost`, where Windows' own SMB server answers on port 445. Newer
 Super Mario Bros. Wii reached its title demo this way in Dolphin's d2x
