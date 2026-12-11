@@ -97,7 +97,8 @@ headers, generated data and assets with the code that uses them.
 
 | File | What |
 | --- | --- |
-| `README.md` | The project page: what it is, installing, credits |
+| `README.md` | The project page: what it is, installing |
+| `CREDITS.md` | Thanks to every project and person RiftWii builds on (NOTICE.md has the licenses) |
 | `NOTICE.md` | Every third-party piece RiftWii contains or follows: origin, license, what was used |
 | `LICENSE` | GNU GPL version 3 |
 | `CMakeLists.txt` | The host build: the portable library, the runtime's C code and the test suites (`ctest`) |
