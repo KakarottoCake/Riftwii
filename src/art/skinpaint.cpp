@@ -24,7 +24,7 @@ struct Painter {
           bar(ToRgba(t.colors.bar)), banner_stripe(ToRgba(t.colors.banner_stripe)),
           backdrop(ToRgba(t.colors.backdrop)), backdrop_stripe(ToRgba(t.colors.backdrop_stripe)),
           shelf(ToRgba(t.colors.shelf)), shelf_edge(ToRgba(t.colors.shelf_edge)), corners(t.corners),
-          stripes(t.stripes), grain(t.shelf_grain), dials(t.clock_dials), gloss(t.gloss), bump(t.bar_bump), ios6(t.home_ios6), clock(ToRgba(t.colors.clock)) {
+          stripes(t.stripes), grain(t.shelf_grain), dials(t.clock_dials), gloss(t.gloss), ios6(t.home_ios6), clock(ToRgba(t.colors.clock)) {
         const ThemeColor* p[4] = {&t.colors.pointer1, &t.colors.pointer2, &t.colors.pointer3, &t.colors.pointer4};
         for (int i = 0; i < 4; ++i) pointer[i] = ToRgba(*p[i]);
     }
@@ -32,7 +32,7 @@ struct Painter {
     Rgba card, edge, edge_strong, shadow, accent, glow, glyph, chip_on, chip_off, chip_off_edge, switch_off, bar,
         banner_stripe, backdrop, backdrop_stripe, pointer[4], shelf, shelf_edge;
     float corners;
-    bool stripes, grain, dials, gloss, bump, ios6;
+    bool stripes, grain, dials, gloss, ios6;
     Rgba clock;
 
     // A glossy theme's shine: the top half of a shape, white fading down.
@@ -943,9 +943,8 @@ struct Painter {
     // `w` across. The Wii Menu's: high at the sides, sinking in the middle
     // (58% of the width) where the clock sits; a body shaded down from the
     // line, faint lines across it, the accent's line along the top with a
-    // light edge under it. A bump theme's: rising in the middle instead.
+    // light edge under it.
     Canvas Bar(int w = 640) const {
-        if (bump) return BumpBar(w);
         Canvas c(w, 124);
         std::vector<float> top(static_cast<std::size_t>(w));
         const float dip = w * 0.58f, dipLeft = w / 2.0f - dip / 2.0f;
@@ -981,23 +980,6 @@ struct Painter {
         for (float& v : under) v += 3.0f;
         c.curve(under, 2.0f, rgba(0xFFFFFF, 150));
         c.curve(top, 3.5f, accent);
-        return c;
-    }
-
-    Canvas BumpBar(int w) const {
-        Canvas c(w, 124);
-        std::vector<float> top(static_cast<std::size_t>(w));
-        const float bumpLeft = w / 2.0f - 144.0f;
-        for (int x = 0; x < w; ++x) {
-            const float t = (x + 0.5f - bumpLeft) / 288.0f;
-            const float bump = (t > 0.0f && t < 1.0f) ? (1.0f - std::cos(t * 2.0f * 3.14159265f)) * 0.5f : 0.0f;
-            top[x] = 46.0f - 32.0f * bump;
-        }
-        std::vector<float> shade(top);
-        for (float& v : shade) v -= 3.0f;
-        c.area_below(shade, rgba(0x000000, 18), 5.0f);  // the bar covers the rest
-        c.area_below(top, bar);
-        c.curve(top, 2.5f, accent);
         return c;
     }
 
