@@ -155,6 +155,7 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     place_input.keeps_mem2_bottom = keeps_mem2_bottom;
     place_input.runs_no_mem2_code = game_runs_no_mem2_code(id);
     const PadPlace pad_place = choose_pad_place(place_input);
+    const bool mem2_top_extras = !code_build && clears_mem1_top && !game_runs_no_mem2_code(id);
     if (!protected_game && !whole_mem1) {
         // The stand-in's hook takes the crash recorder's place where its
         // code is in MEM1 (boot.cpp; it stays only for an image whose BCA
@@ -180,12 +181,27 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
             b.add(tr("GameCube adapter"), kPadVeneerRoom, code + state);
         else if (adapter || standin)
             b.add(tr("GameCube adapter"), code, state);
+    } else if (!protected_game && mem2_top_extras) {
+        // A game that clears MEM1's top and runs code from MEM2 (Resident
+        // Evil 4, 007 Quantum of Solace): every extra's code and state go to
+        // the top of the MEM2 arena, reached through veneers in low memory.
+        const bool crash_logs = state.model.game.crash_logs != "off";
+        if (crash_logs)
+            b.add(tr("crash recorder"), 0,
+                  blob_bytes<rt_fault_header>(riftwii_fault_bin) + align(sizeof(rt_fault_state)));
+        if (settings.screenshots != "off")
+            b.add(tr("screenshots"), 0,
+                  blob_bytes<rt_shot_header>(riftwii_shot_bin) + align(sizeof(rt_shot_state)));
+        if (adapter || standin) {
+            const std::uint32_t code = pad_build_bytes(gc_controllers);
+            const std::uint32_t state = align(sizeof(gcad_hub)) + (standin ? align(sizeof(rtgcwii)) : 0);
+            b.add(tr("GameCube adapter"), 0, code + state);
+        }
     } else if (!protected_game && pad_place == PadPlace::Mem2Top && adapter) {
-        // A code build keeps all of MEM1, and a game that clears MEM1's top
-        // (Resident Evil 4) would wipe it: the adapter's code and state both
-        // go to the top of the MEM2 arena, reached through veneers in low
-        // memory (wii/hooks/padhook.cpp). A game that clears MEM1's top and
-        // runs no code from MEM2 (Ghostbusters) gets no adapter at all.
+        // A code build keeps all of MEM1: the adapter's code and state go
+        // to MEM2's top through low-memory veneers (wii/hooks/padhook.cpp).
+        // A game that clears MEM1's top and runs no code from MEM2
+        // (Ghostbusters) gets no adapter at all.
         b.add(tr("GameCube adapter"), 0,
               pad_build_bytes(std::string()) + align(sizeof(gcad_hub)));
     }

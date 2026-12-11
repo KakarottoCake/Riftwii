@@ -94,11 +94,14 @@ wlog_hook_exit:
     lwz 12, 0x30(1)
     lwz 0, 0x08(1)
     addi 1, 1, 0x60
-/* Loader-filled: the displaced instruction, then a relative branch to the
- * instruction after it (the blob is within reach: just below the MEM1
- * arena's top). */
+/* Loader-filled: the displaced instruction, then either a relative branch
+ * (when in MEM1) or a 4-word absolute jump through r12 (when in MEM2) to
+ * the instruction after it. */
     .globl wlog_replay_exit
 wlog_replay_exit:
+    nop
+    nop
+    nop
     nop
     nop
 

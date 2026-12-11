@@ -156,14 +156,14 @@ static void test_code_build_adapter_budget() {
     }
 }
 
-// A game that clears MEM1's top: Resident Evil 4 runs code from MEM2, so the
-// adapter's code and state go to MEM2's top as in a code build; Ghostbusters
-// doesn't, and gets no adapter.
+// A game that clears MEM1's top: Resident Evil 4 and 007 Quantum of Solace run
+// code from MEM2, so the crash recorder, screenshots, GameCube adapter and
+// stand-in all go to MEM2's top (0 MEM1); Ghostbusters doesn't, and gets none.
 static void test_clears_mem1_top_adapter_budget() {
     const struct {
         const char* id;
-        bool adapter;
-    } games[] = {{"RB4E08", true}, {"RGQE70", false}};
+        bool mem2_code;
+    } games[] = {{"RB4E08", true}, {"RJ2E52", true}, {"RGQE70", false}};
     for (const auto& g : games) {
         FrontendState state;
         state.game_id = g.id;
@@ -172,16 +172,24 @@ static void test_clears_mem1_top_adapter_budget() {
         state.sd_catalog.games.push_back(ImageGame{});
         adapter_plugged = false;
         settings.gc_adapter = "off";
+        settings.screenshots = "on";
         const ExtrasBudget without_adapter = EstimateExtras(state);
+        EXPECT_EQ(without_adapter.mem1(), 0u);
+        EXPECT_EQ(without_adapter.list().find("crash recorder") != std::string::npos, g.mem2_code);
+        EXPECT_EQ(without_adapter.list().find("screenshots") != std::string::npos, g.mem2_code);
         settings.gc_adapter = "on";
         const ExtrasBudget with_adapter = EstimateExtras(state);
         const auto state_bytes = (sizeof(gcad_hub) + 31) & ~std::size_t(31);
-        EXPECT_EQ(with_adapter.mem1(), without_adapter.mem1());
-        EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), g.adapter ? budget_pad.size + state_bytes : 0u);
-        EXPECT_EQ(with_adapter.list().find("GameCube adapter") != std::string::npos, g.adapter);
-        // No stand-in where the whole of MEM1 is the game's.
+        const auto standin_state_bytes = (sizeof(rtgcwii) + 31) & ~std::size_t(31);
+        EXPECT_EQ(with_adapter.mem1(), 0u);
+        EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), g.mem2_code ? budget_pad.size + state_bytes : 0u);
+        EXPECT_EQ(with_adapter.list().find("GameCube adapter") != std::string::npos, g.mem2_code);
+        // Stand-in ("Controllers act as") works at MEM2's top for RE4/007, not Ghostbusters.
         state.model.game.gc_controllers = "sideways";
-        EXPECT_EQ(EstimateExtras(state).total(), with_adapter.total());
+        const ExtrasBudget with_standin = EstimateExtras(state);
+        EXPECT_EQ(with_standin.mem1(), 0u);
+        EXPECT_EQ(with_standin.mem2() - without_adapter.mem2(),
+                  g.mem2_code ? kBudgetSidewaysFull + state_bytes + standin_state_bytes : 0u);
     }
     settings.gc_adapter = "off";
 }

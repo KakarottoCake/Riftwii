@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/codeledger.hpp"
+#include "riftwii/blobstate.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
@@ -39,21 +40,19 @@ struct FaultHook {
     std::uint32_t state_bytes = 0;
     std::uint32_t new_arena1_hi = 0;
     std::uint32_t new_arena2_lo = 0;
-    // A code build uses all of MEM1: the blob and its state go to the top
+    // A code build or RE4/007 uses all of MEM1: code and state go to the top
     // of the MEM2 arena instead (its end, new_arena2_hi, comes down), the
     // game's function reaching them through a 16-byte veneer in low MEM1.
     std::uint32_t veneer = 0;  // 0: the blob is in MEM1
-    std::uint32_t new_arena2_hi = 0;
+    std::uint32_t new_arena2_hi = 0;  // top code or state reservation, else zero
 };
 
 // Before the <memory> patches; `arena1_hi` and `arena2_lo` are the arena
-// ends the other blobs left. With `mem1_veneer`, the MEM2 placement above
-// (the MEM2 arena's end as the other blobs left it, at 0x80003128).
-// state_top_floor != 0: reserve state below MEM2's end, above this
-// floor (the game's private memory and the loader); code stays in MEM1.
+// ends the other blobs left. The placement can move code and state to
+// MEM2's top through a veneer, or move only state above a private floor.
 bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                      bool answer_bca, const std::vector<MemoryPatch>& patches, FaultHook& out, std::string& why,
-                     std::uint32_t mem1_veneer = 0, bool record_crashes = true, std::uint32_t state_top_floor = 0);
+                     bool record_crashes = true, const BlobHookPlacement& placement = {});
 
 // After the patches, the cheats and the other blobs' hooks.
 bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why);

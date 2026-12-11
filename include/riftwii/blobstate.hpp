@@ -6,11 +6,34 @@
 
 namespace riftwii {
 
+// Optional placement for the Wii's extra hooks. A veneer moves code and
+// state to MEM2's top; a state floor alone leaves code in MEM1.
+struct BlobHookPlacement {
+    std::uint32_t state_top_floor = 0;
+    std::uint32_t mem1_veneer = 0;
+    std::uint32_t arena2_hi = 0;       // zero: use the current arena end
+    std::uint32_t loader_mem2_hi = 0;  // caller supplies the live loader end for a veneer
+};
+
 struct BlobStatePlacement {
     std::uint32_t base = 0;
     std::uint32_t new_arena2_lo = 0;
     std::uint32_t new_arena2_hi = 0;
 };
+
+// Shared downward allocation for state alone or a code-and-state image.
+// Accept the combined size before narrowing it so oversized images fail.
+inline bool plan_blob_top(std::uint32_t arena2_lo, std::uint32_t arena2_end,
+                          std::uint64_t bytes, std::uint32_t floor, BlobStatePlacement& out) {
+    out = BlobStatePlacement{};
+    if (bytes > arena2_end) return false;
+    const std::uint32_t base = (arena2_end - static_cast<std::uint32_t>(bytes)) & ~31u;
+    if (base < floor || base < arena2_lo) return false;
+    out.base = base;
+    out.new_arena2_lo = arena2_lo;
+    out.new_arena2_hi = base;
+    return true;
+}
 
 // A nonzero top_floor keeps state at MEM2's top, above both the game's
 // private memory and the loader's live memory. Otherwise reserve from the
@@ -19,12 +42,7 @@ inline bool plan_blob_state(std::uint32_t arena2_lo, std::uint32_t arena2_end,
                             std::uint32_t bytes, std::uint32_t top_floor, BlobStatePlacement& out) {
     out = BlobStatePlacement{};
     if (top_floor != 0) {
-        if (bytes > arena2_end) return false;
-        const std::uint32_t base = (arena2_end - bytes) & ~31u;
-        if (base < top_floor || base < arena2_lo) return false;
-        out.base = base;
-        out.new_arena2_lo = arena2_lo;
-        out.new_arena2_hi = base;
+        return plan_blob_top(arena2_lo, arena2_end, bytes, top_floor, out);
     } else {
         const std::uint64_t base = (std::uint64_t{arena2_lo} + 31u) & ~std::uint64_t{31u};
         const std::uint64_t end = base + bytes;

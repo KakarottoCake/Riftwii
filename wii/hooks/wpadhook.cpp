@@ -5,13 +5,14 @@
 #include <gccore.h>
 #include <ogc/cache.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
 #include "log.hpp"
-#include "riftwii/blobstate.hpp"
 #include "hidpads.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/padplace.hpp"
 #include "riftwii/returnto.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii/wpadlog.hpp"
@@ -82,10 +83,17 @@ bool prepare_ioctlv(const WpadLogHook& hook, const rt_wlog_header& h) {
     std::uint32_t target = 0;
     std::string reason;
     if (is_plain_branch(first, hook.ioctlv, target)) {
-        // Another blob's hook already: the replay takes the same branch.
+        // Another blob's hook already: the replay takes the same branch (or a
+        // 4-word absolute jump when this blob is in MEM2 and the target is in
+        // MEM1).
         if (!encode_branch(hook.code_base + h.replay_ioctlv, target, replay[0])) {
-            logf("Wii Remote log: IOS_IoctlvAsync's hook at 0x%08x is out of reach; no Bluetooth trace\n", target);
-            return false;
+            if (hook.veneer != 0) {
+                const auto jump = encode_absolute_jump(kScratchRegister, target);
+                for (int i = 0; i < 4; ++i) replay[i] = jump[i];
+            } else {
+                logf("Wii Remote log: IOS_IoctlvAsync's hook at 0x%08x is out of reach; no Bluetooth trace\n", target);
+                return false;
+            }
         }
         logf("Wii Remote log: IOS_IoctlvAsync already hooked (to 0x%08x); chained\n", target);
     } else if (!displaceable(first, kScratchRegister, reason)) {
@@ -104,7 +112,8 @@ bool prepare_ioctlv(const WpadLogHook& hook, const rt_wlog_header& h) {
 bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    const std::uint32_t known_ios[4], std::uint32_t known_ioctlv,
                    const std::vector<std::array<std::uint8_t, 6>>& pros, bool translate, bool record,
-                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why, std::uint32_t state_top_floor) {
+                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why,
+                   const BlobHookPlacement& placement) {
     out = WpadLogHook{};
     if (!record && !translate) {
         why = "neither logging nor Pro Controller translation was requested";
@@ -186,25 +195,41 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         return false;
     }
 
-    // 3. Memory: the blob below the MEM1 arena's top, the log at the
-    //    bottom of MEM2, or its top with state_top_floor.
+    // 3. Memory: code below MEM1's top and state at MEM2's bottom.
+    //    A state floor moves only state to MEM2's top; a low-memory
+    //    veneer moves code there too for games that clear MEM1's top.
     out.code_bytes = align_up(h.size);
     out.state_bytes = rt_wlog_state_bytes(record, out.translate);
-    out.code_base = (arena1_hi - out.code_bytes) & ~31u;
-    const std::uint32_t arena2_end = load_word(kMem2ArenaEndField);
+    const std::uint32_t read_arena2_end = load_word(kMem2ArenaEndField);
+    const std::uint32_t arena2_end = placement.arena2_hi != 0
+                                        ? std::min(read_arena2_end, placement.arena2_hi) : read_arena2_end;
     BlobStatePlacement state;
-    const bool state_fits = plan_blob_state(arena2_lo, arena2_end, out.state_bytes, state_top_floor, state);
-    out.state_base = state.base;
-    out.new_arena2_hi = state.new_arena2_hi;
-    if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || !state_fits) {
-        char buf[160];
-        std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
-                      arena1_hi, mem1_floor, arena2_lo, arena2_end);
-        why = buf;
-        return false;
+    if (placement.mem1_veneer != 0) {
+        const std::uint32_t loader_top = std::max(placement.loader_mem2_hi, placement.state_top_floor);
+        Mem2TopBlobLayout placed;
+        if (!lay_out_mem2_top_blob(arena2_lo, arena2_end, loader_top, out.code_bytes, out.state_bytes, placed, why))
+            return false;
+        out.code_base = placed.code_base;
+        out.state_base = placed.state_base;
+        out.veneer = placement.mem1_veneer;
+        out.new_arena2_hi = placed.new_arena2_hi;
+    } else {
+        out.code_base = (arena1_hi - out.code_bytes) & ~31u;
+        const bool state_fits = plan_blob_state(arena2_lo, arena2_end, out.state_bytes,
+                                                 placement.state_top_floor, state);
+        out.state_base = state.base;
+        out.new_arena2_hi = state.new_arena2_hi;
+        if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || !state_fits) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
+                          arena1_hi, mem1_floor, arena2_lo, arena2_end);
+            why = buf;
+            return false;
+        }
     }
     for (const MemoryPatch& p : patches) {
-        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes)) {
+        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes) ||
+            (out.veneer != 0 && overlaps(p, out.veneer, 3 * 16))) {
             char buf[128];
             std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
                           static_cast<unsigned>(p.offset));
@@ -212,8 +237,8 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
             return false;
         }
     }
-    out.new_arena1_hi = out.code_base;
-    out.new_arena2_lo = state.new_arena2_lo;
+    out.new_arena1_hi = placement.mem1_veneer != 0 ? arena1_hi : out.code_base;
+    out.new_arena2_lo = placement.mem1_veneer != 0 ? arena2_lo : state.new_arena2_lo;
 
     // 4. The blob and its context; the hooks come last. The log needs
     //    nothing now (MEM2's bottom is still this loader's until the
@@ -250,13 +275,14 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.active = true;
     if (!record) {
         logf("Pro Controller translation: blob %u bytes at 0x%08x, state %u bytes at 0x%08x; "
-             "no report buffer is reserved.\n", h.size, out.code_base, out.state_bytes, out.state_base);
+             "no report buffer is reserved%s.\n", h.size, out.code_base, out.state_bytes, out.state_base,
+             placement.mem1_veneer != 0 ? "; in MEM2, through veneers" : "");
         return true;
     }
     logf("Wii Remote log: blob %u bytes at 0x%08x, state %u bytes at 0x%08x; %u print function(s), "
-         "HOME Menu exit at 0x%08x\n",
+         "HOME Menu exit at 0x%08x%s\n",
          h.size, out.code_base, out.state_bytes, out.state_base, static_cast<unsigned>(out.stubs.size()),
-         out.exit_site);
+         out.exit_site, placement.mem1_veneer != 0 ? "; in MEM2, through veneers" : "");
     if (out.ioctlv == 0) {
         logf("Wii Remote log: the game's IOS_IoctlvAsync was not found; no Bluetooth trace, no Pro Controller "
              "translator\n");
@@ -274,15 +300,23 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
     const rt_wlog_header& h = *reinterpret_cast<const rt_wlog_header*>(hook.code_base);
     rt_wlog_context* ctx = reinterpret_cast<rt_wlog_context*>(hook.code_base + h.context_offset);
 
+    const auto write_veneer = [](std::uint32_t at, std::uint32_t target) {
+        const auto jump = encode_absolute_jump(kScratchRegister, target);
+        for (int i = 0; i < 4; ++i) store_word(at + 4 * i, jump[i]);
+        sync_code(at, 16);
+    };
+
     // The exit site, checked after the patches: something else may have
-    // taken it. The replay is the instruction itself and a branch back.
+    // taken it. The replay is the instruction itself and a jump back (a
+    // relative branch in MEM1, or a 4-word absolute jump when in MEM2).
     std::uint32_t to_exit = 0;
     if (hook.record) {
         const std::uint32_t exit_word = load_word(hook.exit_site);
+        const std::uint32_t exit_target = hook.veneer != 0 ? hook.veneer + 16 : hook.code_base + h.hook_exit;
         std::uint32_t back = 0;
-        if (!is_li_zero(exit_word) ||
-            !encode_branch(hook.code_base + h.replay_exit + 4, hook.exit_site + 4, back) ||
-            !encode_branch(hook.exit_site, hook.code_base + h.hook_exit, to_exit)) {
+        const bool can_return =
+            hook.veneer != 0 || encode_branch(hook.code_base + h.replay_exit + 4, hook.exit_site + 4, back);
+        if (!is_li_zero(exit_word) || !can_return || !encode_branch(hook.exit_site, exit_target, to_exit)) {
             char buf[96];
             std::snprintf(buf, sizeof(buf), "the HOME Menu exit at 0x%08x (0x%08x) cannot be hooked", hook.exit_site,
                           exit_word);
@@ -291,16 +325,23 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
             return false;
         }
         store_word(hook.code_base + h.replay_exit, exit_word);
-        store_word(hook.code_base + h.replay_exit + 4, back);
+        if (hook.veneer != 0) {
+            const auto jump_back = encode_absolute_jump(kScratchRegister, hook.exit_site + 4);
+            for (int i = 0; i < 4; ++i) store_word(hook.code_base + h.replay_exit + 4 + 4 * i, jump_back[i]);
+        } else {
+            store_word(hook.code_base + h.replay_exit + 4, back);
+        }
     }
 
     // The print functions: each one's first word becomes a branch to the
-    // blob, which returns to the caller itself (the stub does nothing else).
+    // blob (or its shared low-memory veneer when in MEM2), which returns to
+    // the caller itself (the stub does nothing else).
+    const std::uint32_t print_target = hook.veneer != 0 ? hook.veneer : hook.code_base + h.hook_print;
     std::vector<std::uint32_t> branches;
     unsigned hooked = 0;
     for (const std::uint32_t stub : hook.stubs) {
         std::uint32_t branch = 0;
-        if (load_word(stub) != kPrintStubFirst || !encode_branch(stub, hook.code_base + h.hook_print, branch)) {
+        if (load_word(stub) != kPrintStubFirst || !encode_branch(stub, print_target, branch)) {
             branches.push_back(0);
             continue;
         }
@@ -317,8 +358,9 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
     ctx->probe_at = hook.probe_at;
     // IOS_IoctlvAsync, checked now, after the other blobs' hooks.
     const bool bluetooth = hook.ioctlv != 0 && prepare_ioctlv(hook, h);
+    const std::uint32_t ioctlv_target = hook.veneer != 0 ? hook.veneer + 32 : hook.code_base + h.hook_ioctlv;
     std::uint32_t to_ioctlv = 0;
-    if (bluetooth && !encode_branch(hook.ioctlv, hook.code_base + h.hook_ioctlv, to_ioctlv)) {
+    if (bluetooth && !encode_branch(hook.ioctlv, ioctlv_target, to_ioctlv)) {
         logf("Wii Remote log: IOS_IoctlvAsync is out of a branch's reach; no Bluetooth trace\n");
     }
     if (!hook.record && to_ioctlv == 0) {
@@ -329,6 +371,11 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
     ctx->hooked = to_ioctlv != 0 ? 1u : 0u;
     if (to_ioctlv == 0) ctx->flags = 0;
     sync_code(hook.code_base, hook.code_bytes);
+    if (hook.veneer != 0) {
+        if (hooked != 0) write_veneer(hook.veneer, hook.code_base + h.hook_print);
+        if (hook.record) write_veneer(hook.veneer + 16, hook.code_base + h.hook_exit);
+        if (to_ioctlv != 0) write_veneer(hook.veneer + 32, hook.code_base + h.hook_ioctlv);
+    }
     for (std::size_t i = 0; i < hook.stubs.size(); ++i) {
         if (branches[i] == 0) continue;
         store_word(hook.stubs[i], branches[i]);

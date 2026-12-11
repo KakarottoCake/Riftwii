@@ -345,9 +345,39 @@ static void test_report() {
     EXPECT_FALSE(gone.ours(format));
 }
 
+// A MEM2 blob (screenshots at MEM2's top) chaining over a MEM1-veneered pad
+// hook writes a 4-word absolute jump into its replay slot. Taking the pad out
+// must overwrite all four words (the original instruction + three nops), not
+// leave the trailing ori/mtctr/bctr behind.
+static void test_chain_four_word_replay() {
+    constexpr std::uint32_t kMem2ShotReplay = 0x93501200u;
+    constexpr std::uint32_t kNop = 0x60000000u;
+    CodeLedger ledger;
+    Memory memory;
+    const std::uint32_t pad_branch = branch(kPadRead, kPadJump);
+    const std::uint32_t shot_branch = branch(kPadRead, 0x80002420u);
+    ledger.add_hook(CodeOwner::Pad, kPadRead, kPadReadFirst, pad_branch);
+    // 4-word absolute jump in MEM2 replay: lis r12; ori r12; mtctr r12; bctr.
+    memory.words[kMem2ShotReplay + 0] = 0x3D808000u;
+    memory.words[kMem2ShotReplay + 4] = 0x618C2EE0u;
+    memory.words[kMem2ShotReplay + 8] = 0x7D8903A6u;
+    memory.words[kMem2ShotReplay + 12] = 0x4E800420u;
+    memory.words[kPadRead] = shot_branch;
+    ledger.add_hook(CodeOwner::Screenshots, kPadRead, pad_branch, shot_branch, kMem2ShotReplay,
+                    memory.words[kMem2ShotReplay + 0], 4);
+    const CodeSettled settled = settle_after_codes(ledger, memory, kPadOut);
+    EXPECT_EQ(settled.reverted, 1u);
+    EXPECT_EQ(memory.read(kPadRead), shot_branch);
+    EXPECT_EQ(memory.read(kMem2ShotReplay + 0), kPadReadFirst);
+    EXPECT_EQ(memory.read(kMem2ShotReplay + 4), kNop);
+    EXPECT_EQ(memory.read(kMem2ShotReplay + 8), kNop);
+    EXPECT_EQ(memory.read(kMem2ShotReplay + 12), kNop);
+}
+
 int main() {
     test_guard();
     test_report();
+    test_chain_four_word_replay();
     test_revert();
     test_code_hook_kept();
     test_chain_pad_out();

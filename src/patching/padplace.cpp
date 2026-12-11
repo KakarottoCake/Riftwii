@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/padplace.hpp"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "riftwii/blobstate.hpp"
@@ -194,27 +195,24 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
         // Code and state together below the arena's end, which comes down;
         // above this loader's MEM2, or the loader would overwrite them before
         // the jump, and above the arena's start, the game's heap.
-        const std::uint64_t bytes = static_cast<std::uint64_t>(code) + state;
-        const std::uint32_t base = in.arena2_end >= bytes ? (in.arena2_end - static_cast<std::uint32_t>(bytes)) & ~31u : 0;
-        const bool above_loader = in.loader_mem2_hi == 0 || base >= in.loader_mem2_hi;
         if (in.low_veneers == 0) {
             // Not a matter of room: the planner had no low-memory place for
             // the jumps (CodeRabbit on #669).
             why = "no place in low memory for its jumps";
             return false;
         }
-        if (in.arena2_end < bytes || base < align_up(in.arena2_lo) || base < in.state_top_floor || !above_loader) {
-            why = "no room in the MEM2 arena (" + hex(in.arena2_lo) + "-" + hex(in.arena2_end) +
-                  ", this loader's memory ends at " + hex(in.loader_mem2_hi) + ")";
+        Mem2TopBlobLayout placed;
+        const std::uint32_t floor = std::max(in.loader_mem2_hi, in.state_top_floor);
+        if (!lay_out_mem2_top_blob(in.arena2_lo, in.arena2_end, floor, code, state, placed, why)) {
             return false;
         }
         out.place = PadPlace::Mem2Top;
-        out.code_base = base;
-        out.state_base = base + code;
+        out.code_base = placed.code_base;
+        out.state_base = placed.state_base;
         out.veneer = in.low_veneers;
         out.new_arena1_hi = in.arena1_hi;
         out.new_arena2_lo = in.arena2_lo;
-        out.new_arena2_hi = base;
+        out.new_arena2_hi = placed.new_arena2_hi;
         return true;
     }
     if (in.place == PadPlace::Mem2) {
@@ -264,6 +262,23 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
     out.new_arena1_hi = base;
     out.new_arena2_lo = placed_state.new_arena2_lo;
     out.new_arena2_hi = placed_state.new_arena2_hi;
+    return true;
+}
+
+bool lay_out_mem2_top_blob(std::uint32_t arena2_lo, std::uint32_t arena2_end, std::uint32_t loader_mem2_hi,
+                           std::uint32_t code_bytes, std::uint32_t state_bytes, Mem2TopBlobLayout& out,
+                           std::string& why) {
+    out = Mem2TopBlobLayout{};
+    const std::uint64_t bytes = static_cast<std::uint64_t>(code_bytes) + state_bytes;
+    BlobStatePlacement placed;
+    if (!plan_blob_top(arena2_lo, arena2_end, bytes, loader_mem2_hi, placed)) {
+        why = "no room in the MEM2 arena (" + hex(arena2_lo) + "-" + hex(arena2_end) +
+              ", this loader's memory ends at " + hex(loader_mem2_hi) + ")";
+        return false;
+    }
+    out.code_base = placed.base;
+    out.state_base = placed.base + code_bytes;
+    out.new_arena2_hi = placed.new_arena2_hi;
     return true;
 }
 

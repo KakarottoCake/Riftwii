@@ -2676,6 +2676,7 @@ void release_pads_plugin() {
 bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     forget_build();
     g_pads_refused = false;
+    hook.slim_build = code_build;
     decide_pad_inputs(hook, code_build, true);
     const int kind =
         kind_of(hook.adapter_only, hook.pads_only, wants_home_build(hook, code_build), hook.standin, hook.standin_nunchuk,
@@ -2938,7 +2939,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         close_pad_handles(out);
         return false;
     }
-    const bool code_build = out.place == PadPlace::Mem2Top;
+    const bool code_build = out.slim_build;
     decide_pad_inputs(out, code_build, false);  // the catalog fetch_pad_build took
     const rthid_catalog& kept = g_pad_kept;
     gcad_layout layout{};
