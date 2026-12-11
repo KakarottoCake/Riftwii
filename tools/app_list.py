@@ -20,6 +20,7 @@ names it, so the Wii's own parser has the last word.
 import argparse
 import fnmatch
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -254,8 +255,10 @@ def fetch(url, token=None, accept=None, validators=None, answer=None):
                 return None
             return fetch(url, token, accept, None, answer)
         raise
-    except (urllib.error.URLError, OSError) as e:
-        # A refused or timed-out connection, or one cut off mid-file.
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        # A refused or timed-out connection, or one cut off mid-file: a
+        # chunked reply cut short raises http.client.IncompleteRead, which
+        # is no OSError, and would otherwise end the whole run.
         raise Unreachable(url, getattr(e, "reason", e)) from e
     if len(data) > MAX_DOWNLOAD:
         raise AppError(f"{url}: bigger than {MAX_DOWNLOAD >> 20} MB")
