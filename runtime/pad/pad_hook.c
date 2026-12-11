@@ -1267,7 +1267,25 @@ static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint
     (void)rthome_stand_in(&c->home, t);
     if (pad_home_judge(c, status, t)) return;
 #ifdef RT_PAD_STANDIN
-    rthome_pads_own(&c->home, status, t, pad_gcwii_own(c), pad_home_taken(c));
+    {
+        uint32_t own = pad_gcwii_own(c), taken = pad_home_taken(c);
+#if RTGCWII_USB_ONLY
+        /* Default's USB pads play numbers apart from their ports, and
+         * rthome_pads_own starts the HOME Menu on a port's own number when
+         * that number is a stand-in's: only one whose USB pad is in that
+         * very port counts as the port's own; the others' numbers are taken
+         * (never the HOME Menu's: another player plays there). */
+        const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
+        uint32_t ch;
+        if (w && w->usb_only)
+            for (ch = 0; ch < RTGCWII_CHANNELS; ++ch)
+                if (((own >> ch) & 1u) && rtgcwii_usb_port(w, ch) != ch) {
+                    own &= ~(1u << ch);
+                    taken |= 1u << ch;
+                }
+#endif
+        rthome_pads_own(&c->home, status, t, own, taken);
+    }
 #else
     rthome_pads(&c->home, status, t);
 #endif
@@ -3224,7 +3242,11 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
  * these ports to the game's own answer (pad_on_si_probe), but overlay_mask
  * keeps them, since the stand-in's rumble goes through it (pad_motor_set). */
 static uint32_t pad_gcwii_hide_ports(const struct rtgcwii* w, uint8_t* status, uint32_t motor) {
-    const uint32_t hidden = rtslot_pad_hidden(&w->slot);
+    uint32_t hidden = rtslot_pad_hidden(&w->slot);
+#if RTGCWII_USB_ONLY
+    /* Default's USB pads play numbers apart from their ports. */
+    if (w->usb_only) hidden = rtgcwii_usb_ports(w, hidden);
+#endif
     uint32_t i, k;
     for (i = 0; i < GCAD_PORTS && i < RTGCWII_CHANNELS; ++i) {
         uint8_t* const s = status + i * PAD_STATUS_BYTES;
@@ -3276,6 +3298,10 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
      * for the stand-in (rtgcwii.extra): 0 where none filled the port. */
     uint8_t extra[GCAD_PORTS] = {0, 0, 0, 0};
 #endif
+#if RTGCWII_USB_ONLY
+    /* Each port's USB link (rtgcwii.port_link), for Default's stand-in. */
+    uint8_t link[GCAD_PORTS] = {0, 0, 0, 0};
+#endif
     for (i = 0; i < GCAD_PORTS; ++i) {
         uint8_t* own = status + i * PAD_STATUS_BYTES;
         if ((int8_t)own[10] != 0) continue;
@@ -3326,8 +3352,9 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
 #if GCAD_EXTRAS && !defined(RT_PAD_NO_HOME)
         extra[i] = pad.extra;
 #if RTGCWII_USB_ONLY
-        /* A USB pad's port, for Default's stand-in (rtgcwii.usb_only). */
-        if (!(c->flags & RT_PAD_FLAG_DEMO) && g->port_source[i] >= GCAD_PORTS) extra[i] |= GCAD_EXTRA_USB;
+        /* A USB pad's link, for Default's stand-in (rtgcwii.usb_only). */
+        if (!(c->flags & RT_PAD_FLAG_DEMO) && g->port_source[i] >= GCAD_PORTS && g->port_source[i] < 2u * GCAD_PORTS)
+            link[i] = (uint8_t)(g->port_source[i] - GCAD_PORTS + 1u);
 #endif
 #endif
         mask |= 1u << i;
@@ -3377,6 +3404,9 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
 #if GCAD_EXTRAS
         for (i = 0; i < RTGCWII_CHANNELS; ++i) w->extra[i] = extra[i];
 #endif
+#if RTGCWII_USB_ONLY
+        for (i = 0; i < RTGCWII_CHANNELS; ++i) w->port_link[i] = link[i];
+#endif
 #ifdef RT_PAD_FORM_REMOTE
         /* The game's camera switch as it is now, before these samples move
          * the pointer (a switch turned on or off since the last KPAD read
@@ -3407,6 +3437,9 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
                 placed_on = 1;
                 pads = placed;
             }
+#elif RTGCWII_USB_ONLY
+            /* Default's USB pads on the lowest free Wii Remote numbers. */
+            if (w->usb_only) rtgcwii_usb_place(w);
 #endif
             pad_shot_combo(c, w, pads, classic_ports);
             rtgcwii_pads(w, pads, t);
@@ -3661,9 +3694,14 @@ uint32_t pad_on_si_probe(struct rt_pad_context* c, uint32_t chan, uint32_t type)
 #if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
     /* A port the game's PADRead is shown empty (pad_gcwii_hide_ports) is
      * answered as empty too, a Wii's own GameCube port included. */
-    if (c->gcwii)
-        return rt_si_probe_hidden(chan, type, c->overlay_mask,
-                                  rtslot_pad_hidden(&((const struct rtgcwii*)(uintptr_t)c->gcwii)->slot));
+    if (c->gcwii) {
+        const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
+        uint32_t hidden = rtslot_pad_hidden(&w->slot);
+#if RTGCWII_USB_ONLY
+        if (w->usb_only) hidden = rtgcwii_usb_ports(w, hidden);
+#endif
+        return rt_si_probe_hidden(chan, type, c->overlay_mask, hidden);
+    }
 #endif
     return rt_si_probe(chan, type, c->overlay_mask);
 }

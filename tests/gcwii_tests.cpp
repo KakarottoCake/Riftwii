@@ -750,34 +750,116 @@ void TestRumble() {
 }
 
 // "Controllers act as" on Default (rtgcwii.usb_only): the stand-in plays
-// only the ports a USB pad fills (GCAD_EXTRA_USB); the adapter's port stays
-// free for the game, as a GameCube controller, and a USB pad that goes
-// leaves its channel as usual.
+// only the ports a USB pad fills (port_link), placed by rtgcwii_usb_place;
+// the adapter's port stays free for the game, as a GameCube controller, and
+// a USB pad that goes leaves its channel as usual.
 void TestUsbOnlyOnDefault() {
 #if RTGCWII_USB_ONLY
     rtgcwii w = fresh();
     w.usb_only = 1;
     Pads pads;
     pads.plug(0, kGcA);  // the adapter's controller
-    pads.plug(1, kGcA);  // a USB pad
-    w.extra[1] = GCAD_EXTRA_USB;
+    pads.plug(1, kGcA);  // a USB pad, USB link 1
+    w.port_link[1] = 1;
+    rtgcwii_usb_place(&w);
     rtgcwii_pads(&w, pads.s, 1000);
-    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
-    // With every port: both play (a chosen form or a pack's).
+    EXPECT_EQ(rtgcwii_on(&w, 0), 1);  // the USB pad, on the lowest free number
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtgcwii_usb_ports(&w, 0xFu), 1u << 1);  // only its port is hidden from the game
+    // With every port: both play, port N as Wii Remote N (a chosen form or a pack's).
     rtgcwii all = fresh();
-    all.extra[1] = GCAD_EXTRA_USB;
     rtgcwii_pads(&all, pads.s, 1000);
     EXPECT_EQ(rtgcwii_on(&all, 0), 1);
     EXPECT_EQ(rtgcwii_on(&all, 1), 1);
-    // The USB pad unplugged (its mark gone with it): its channel goes after
-    // the grace period; the adapter's port never took one.
+    // The USB pad unplugged: its channel goes after the grace period; the
+    // adapter's port never took one.
     pads.unplug(1);
-    w.extra[1] = 0;
+    w.port_link[1] = 0;
+    rtgcwii_usb_place(&w);
     rtgcwii_pads(&w, pads.s, 1016);
+    rtgcwii_usb_place(&w);
     rtgcwii_pads(&w, pads.s, 1016 + kGrace);
-    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
     EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+#endif
+}
+
+// Default's USB pads take the lowest free Wii Remote numbers
+// (rtgcwii_usb_place) and keep them: through a move up a port (a USB pad
+// seen before the adapter's controller was ready), a dropped report and
+// another pad's coming and going; one moves when a real controller takes its
+// number, and a number is free again after the grace period.
+void TestUsbLowestFreeNumber() {
+#if RTGCWII_USB_ONLY
+    rtgcwii w = fresh();
+    w.usb_only = 1;
+    Pads pads;
+    std::uint8_t* const link = w.port_link;
+    const auto read = [&](std::uint32_t t) {
+        rtgcwii_usb_place(&w);
+        rtgcwii_pads(&w, pads.s, t);
+    };
+    // A DualSense (USB link 1) seen first, in port 1, then the adapter's
+    // controller ready: the DualSense moves to port 2 and stays Wii Remote 1.
+    pads.plug(0, kGcA);
+    link[0] = 1;
+    read(1000);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    pads.plug(0, kGcB);
+    pads.plug(1, kGcA);
+    link[0] = 0;
+    link[1] = 1;
+    read(1016);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 0), 1u);
+    EXPECT_EQ(rtgcwii_usb_ports(&w, rtslot_pad_hidden(&w.slot)), 1u << 1);  // port 2 hidden, port 1 the game's
+    std::uint32_t hold = 0, trig = 0, release = 0;
+    std::int32_t axes[6];
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_A);  // its buttons, not the adapter's B
+    // A second USB pad (link 2), port 3: Wii Remote 2.
+    pads.plug(2);
+    link[2] = 2;
+    read(1032);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 1), 2u);
+    // A dropped report on the first: it keeps Wii Remote 1.
+    pads.unplug(1);
+    link[1] = 0;
+    read(1048);
+    pads.plug(1, kGcA);
+    link[1] = 1;
+    read(1064);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 0), 1u);
+    // A real Wii Remote takes number 1: the first USB pad moves to the
+    // lowest number free (3; 2 is the other pad's).
+    w.slot.real |= 1u;
+    read(1080);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 2), 1u);
+    EXPECT_EQ(rtgcwii_on(&w, 2), 1);
+    w.slot.real &= ~1u;
+    // The second unplugged for good: number 2 goes after the grace period,
+    // and a new USB pad (link 3) then takes the lowest free number.
+    pads.unplug(2);
+    link[2] = 0;
+    read(1096);
+    read(1096 + kGrace);
+    read(1096 + kGrace + 16);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 1), RTGCWII_CHANNELS);
+    pads.plug(3);
+    link[3] = 3;
+    read(2000);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 0), 3u);  // number 1 is free again
+    // The adapter's controller alone: never placed.
+    rtgcwii v = fresh();
+    v.usb_only = 1;
+    Pads only;
+    only.plug(0);
+    rtgcwii_usb_place(&v);
+    rtgcwii_pads(&v, only.s, 1000);
+    EXPECT_EQ(rtslot_standin_slots(&v.slot), 0u);
 #endif
 }
 
@@ -800,6 +882,7 @@ int main() {
     TestDroppedReportAndHomeKeep();
     TestConnectedOnly();
     TestUsbOnlyOnDefault();
+    TestUsbLowestFreeNumber();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

@@ -29,10 +29,10 @@
 
 #define RTGCWII_CHANNELS 4u
 /* Default's USB pads as Classic Controllers (rtgcwii.usb_only): the
- * Classic Controller form's builds only, where a USB pad's port is known
- * (GCAD_EXTRA_USB, filled with the extra buttons). */
+ * Classic Controller form's builds with USB pads, where the pad code
+ * fills rtgcwii.port_link. */
 #if defined(RT_PAD_STANDIN) && !defined(RT_PAD_FORM_NUNCHUK) && !defined(RT_PAD_FORM_SIDEWAYS) && \
-    !defined(RT_PAD_FORM_POINTING) && !defined(RT_PAD_FORM_GAMECUBE)
+    !defined(RT_PAD_FORM_POINTING) && !defined(RT_PAD_FORM_GAMECUBE) && !defined(GCAD_ADAPTER_ONLY)
 #define RTGCWII_USB_ONLY 1
 #else
 #define RTGCWII_USB_ONLY 0
@@ -161,12 +161,23 @@ struct rtgcwii {
     /* Where each slot's rumble went (RTGCWII_MOTOR_*), 0: nowhere (off). */
     uint8_t motor_to[RTGCWII_CHANNELS];
     /* "Controllers act as" on Default (the Classic Controller form): the
-     * stand-in plays USB pads only (rtgcwii.extra's GCAD_EXTRA_USB); every
-     * other port counts as empty to it, so the game keeps that controller
-     * as a GameCube controller. 0: every port, as a chosen form or a pack's.
+     * stand-in plays USB pads only (port_link), each on the lowest
+     * free Wii Remote number (rtgcwii_usb_place); every other port counts as
+     * empty to it, so the game keeps that controller as a GameCube
+     * controller. 0: every port, port N as Wii Remote N, as a chosen form or
+     * a pack's.
      * Loader-filled; read only where RTGCWII_USB_ONLY (in every build's
      * struct, so the loader's layout is each build's). */
     uint32_t usb_only;
+    /* With usb_only, by port: the USB link of the pad there (gcad's
+     * port_source past the adapter's ports, 1 to 4), 0: none or not a USB
+     * pad; filled at each PADRead. A USB pad is followed by its link, which
+     * stays as the ports move (one that came before the adapter's controller
+     * moves up a port when that one is ready). */
+    uint8_t port_link[RTGCWII_CHANNELS];
+    /* With usb_only, by Wii Remote number: the USB link it plays, 0: none
+     * (rtgcwii_usb_place). */
+    uint8_t usb_link[RTGCWII_CHANNELS];
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game
@@ -175,6 +186,23 @@ struct rtgcwii {
  * `grace` ticks loses its channel's stand-in. A short gap (a wireless pad's
  * dropped report) never unplugs the player. */
 void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now);
+
+#if RTGCWII_USB_ONLY
+/* Default's USB pads (usb_only), before rtgcwii_pads, which then plays
+ * each number's USB pad (rtgcwii.usb_link) and nothing else, from
+ * port_link. A USB pad keeps its number while it plays
+ * (a dropped report and a move to another port included); a
+ * new one takes the lowest number no other USB pad and no real controller
+ * holds, and one whose number a real controller takes moves to the lowest
+ * free one. None free: it waits, and the game sees it as a GameCube
+ * controller meanwhile. */
+void rtgcwii_usb_place(struct rtgcwii* w);
+/* The port whose USB pad plays `channel` now, RTGCWII_CHANNELS: none. */
+uint32_t rtgcwii_usb_port(const struct rtgcwii* w, uint32_t channel);
+/* The ports of the USB pads playing the numbers in `channels` (one bit
+ * each): what the game's PADRead and SIProbe are shown empty. */
+uint32_t rtgcwii_usb_ports(const struct rtgcwii* w, uint32_t channels);
+#endif
 
 /* The Wii Remote + Nunchuk and sideways forms' buttons for a PADStatus
  * (rtshape_nunchuk_buttons, rtshape_sideways_buttons): in every build;
