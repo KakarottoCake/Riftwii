@@ -162,15 +162,17 @@ The settings file is not added to problem reports.
   table, round keys and subkeys, built once (1,280 bytes), and the code
   that signs and checks (`runtime/rtsign.c` with the CMAC of
   `runtime/rtaes.c`, its own position-independent blob
-  `riftwii_sign.bin`, 1,312 bytes). The RVZ runtime in MEM1
+  `riftwii_sign.bin`, 1,344 bytes). The RVZ runtime in MEM1
   (`runtime/rtnet.c`) only calls it: once for each READ it builds, which
   it signs, and once for each piece of a reply that lands, before it is
   counted. A game built with a 2009 or later SDK maps MEM2 for data
   only (New Super Mario Bros. Wii stopped at its first read), so before
-  each signed READ the runtime gives IBAT4 DBAT4's mapping when IBAT4 is
-  off and DBAT4 maps the code, as the older SDKs set it; an IBAT4 already
-  on is left alone. It then checks that IBAT4 really maps the code (and
-  that HID4's SBE bit, which BATs 4 to 7 need, is set); when not, the
+  each signed READ the runtime reads the IBATs back (BATs 4 to 7 only
+  when HID4's SBE bit, which they need, is set). When a valid one maps
+  the code, nothing changes: Resident Evil 4's older SDK maps MEM2's top,
+  where the code is in that launch, with IBAT7. When none does, IBAT4 or
+  IBAT7 gets DBAT4's or DBAT7's mapping, whichever maps the code, if that
+  IBAT is off, as the older SDKs set it. When nothing can map it, the
   READ is not sent and fails as on a broken connection, so the game gets
   a read error instead of crashing, and the runtime's state keeps the
   reason (`net.status` = `RTNET_ERR_SIGN_CODE`). The header goes into the
@@ -183,18 +185,21 @@ The settings file is not added to problem reports.
   too), so the game never gets a success for those bytes, but the buffer
   may hold them. Every final reply must be signed, an error reply
   included (MS-SMB2 3.2.5.1.3): a signed error is checked like any other
-  reply (an async-header final reply too), and an unsigned one breaks the
-  connection as a bad signature rather than being trusted for its status.
-  Only interim STATUS_PENDING replies are skipped unchecked, as in the
-  menu. A read-ahead is never
+  reply (an async-header final reply too), all of it, and its status is
+  given out only once the signature has checked; an unsigned one breaks
+  the connection as a bad signature rather than being trusted for its
+  status. Only interim replies (STATUS_PENDING with the async flag) are
+  skipped unchecked; a synchronous STATUS_PENDING is a final reply and
+  must be signed. A read-ahead is never
   dropped part-way through its reply (it completes, or the connection
   breaks), a READ is never sent while an earlier reply is still coming in
   (the read and the read-ahead share the one connection in turn; the host
   build of `rtnet_begin_read` refuses such a READ, so the tests would
   catch a change that broke it), and every request, a re-sent one too, is
   signed afresh, so no byte goes around the CMAC. A server that doesn't require signing gets
-  the same READs as before, and the RVZ runtime in MEM1 is 256 bytes
-  larger for the two calls and the IBAT4 check.
+  the same READs as before, and the RVZ runtime in MEM1 is about 540
+  bytes larger for the two calls, the IBAT check and the signed error
+  replies taken whole.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS

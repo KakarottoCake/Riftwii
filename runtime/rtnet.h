@@ -81,6 +81,30 @@ static inline int rtnet_bat_covers(uint32_t upper, uint32_t address) {
     return (upper & 2u) != 0 && ((address ^ upper) & ~block) == 0;
 }
 
+/* Which IBAT lets the signing code at `code` run (rtnet.c), from the
+ * IBATs' upper words (`ibat`, `count` of them: 4, or 8 when HID4[SBE] makes
+ * BATs 4 to 7 exist) and DBAT4 to 7's (`dbat`; only DBAT4 and DBAT7,
+ * dbat[0] and dbat[3], are read, and only when `count` is 8). 0: a valid IBAT maps it already. 4 or 7: none does, but that DBAT
+ * maps it and its IBAT is off, so the IBAT may get the DBAT's words, as
+ * the older SDKs set them. Only BAT4 and BAT7 are taken over: the code is
+ * at MEM2's bottom (BAT4) or its top (BAT7 in the 52 and 56 MiB layouts);
+ * BAT5 is the uncached mirror and BAT6 MEM2's middle. -1: nothing can
+ * map it. Resident Evil 4's 52
+ * MiB layout maps MEM2's first 32 MiB with BAT4 and its top with BAT7,
+ * both for code; a 2009+ SDK game's start-up clears the IBATs. */
+static inline int rtnet_sign_bat_plan(const uint32_t* ibat, const uint32_t* dbat, uint32_t count,
+                                      uint32_t code) {
+    uint32_t i;
+    for (i = 0; i < count; ++i) {
+        if (rtnet_bat_covers(ibat[i], code)) return 0;
+    }
+    /* BAT4, then BAT7 (4 + 3), with BATs 4 to 7 there. */
+    for (i = 4; i < count; i += 3) {
+        if ((ibat[i] & 2u) == 0 && rtnet_bat_covers(dbat[i - 4u], code)) return (int)i;
+    }
+    return -1;
+}
+
 /* SMB2's status for a read at or past the end of the file. */
 #define RTNET_SMB2_END_OF_FILE 0xC0000011u
 
@@ -122,6 +146,9 @@ struct rtnet_conn {
     uint32_t interim;       /* SMB2: the reply is an interim one, and the real one follows */
     uint32_t status;        /* the server's status when it refused; after a READ that
                              * couldn't be signed, RTNET_ERR_SIGN_CODE (rtnet_begin_read) */
+    uint32_t error_status;  /* SMB2 with signing: the reply's status, held by the signing
+                             * code until its signature has checked, then given out as
+                             * `status` with RTNET_ERR_STATUS when it isn't 0 (rtsign.c) */
     uint32_t eof;           /* NFS: the server said the file ends with this read */
     uint32_t mark_have;     /* bytes of the 4-byte record marker received */
     uint32_t signed_reply;  /* SMB2: this reply's bytes are going into the CMAC */

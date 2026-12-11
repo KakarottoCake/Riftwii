@@ -89,37 +89,55 @@ static uint32_t rtnet_xdr_pad(uint32_t len) {
 /* The signing code is in MEM2, and a game built with a 2009 or later SDK
  * maps MEM2 for data only: its start-up clears the IBATs (New Super Mario
  * Bros. Wii; include/riftwii/padplace.hpp), so the first call into the code
- * was an instruction fault and the game stopped at its first read. Where
- * IBAT4 is off and DBAT4 maps the code (MEM2's bottom, where an RVZ
- * runtime's data is), IBAT4 gets DBAT4's words, as the older SDKs set it,
- * without W and G (not allowed in an IBAT). Done before every signed
- * READ, so a restarted game's start-up clearing it again is followed;
- * an IBAT4 already on is left as it is. (The data is at MEM2's top only
- * for a code build or a game that clears MEM1's top, whose older SDKs map
- * MEM2 for code already.)
+ * was an instruction fault and the game stopped at its first read. Before
+ * every signed READ (so a restarted game's start-up clearing them again is
+ * followed) the IBATs are read back: when a valid one maps the code
+ * (Resident Evil 4's older SDK maps MEM2's top, where the code is in that
+ * launch, with IBAT7), nothing changes. Otherwise, where a DBAT from 4 to
+ * 7 maps it and its IBAT is off (only BAT4 and BAT7, see rtnet.h), the IBAT gets the DBAT's words, as the
+ * older SDKs set it, without W and G (not allowed in an IBAT);
+ * rtnet_sign_bat_plan in rtnet.h decides, and the host tests check it.
+ * When nothing maps it, 0: the READ is refused rather than the game
+ * crashed.
  *
  * BATs 4 to 7 exist only while HID4[SBE] (0x02000000) is set; with it
- * clear the processor ignores them, so IBAT4 then counts for nothing and
- * is not written. Every Wii SDK sets SBE in its start-up and the game
- * never clears it, but it is one mfspr to check. Whether the code can run
- * is then read back from IBAT4 itself, not assumed: 1 when it maps the
- * code. Only IBAT4 is read (IBAT0 to 3 map MEM1, and no SDK seen maps
- * MEM2 for code with another); a game that did would get a read error
- * from a signing share, not a crash. */
-static int rtnet_sign_code_mapped(uint32_t code) {
-    uint32_t hid4, ibat4u, dbat4u, dbat4l;
-    __asm__ volatile("mfspr %0,1011" : "=r"(hid4));
-    if ((hid4 & 0x02000000u) == 0) return 0;
-    __asm__ volatile("mfspr %0,560" : "=r"(ibat4u));
-    if ((ibat4u & 2u) == 0) {
-        __asm__ volatile("mfspr %0,568" : "=r"(dbat4u));
-        if (!rtnet_bat_covers(dbat4u, code)) return 0;
-        __asm__ volatile("mfspr %0,569" : "=r"(dbat4l));
-        __asm__ volatile("mtspr 561,%0\n\tmtspr 560,%1\n\tisync" : : "r"(dbat4l & ~0x48u), "r"(dbat4u) : "memory");
-        ibat4u = dbat4u;
+ * clear the processor ignores them, so only IBAT0 to 3 count and none of
+ * 4 to 7 is written. Every Wii SDK sets SBE in its start-up. */
+#define RTNET_COPY_BAT(upper_spr, lower_spr)                                                   \
+    {                                                                                             \
+        uint32_t lower;                                                                           \
+        __asm__ volatile("mfspr %0," #lower_spr : "=r"(lower));                                   \
+        __asm__ volatile("mtspr %c0,%1\n\tmtspr %c2,%3\n\tisync"                                \
+                         : : "i"(upper_spr - 7), "r"(lower & ~0x48u), "i"(upper_spr - 8),         \
+                           "r"(dbat[(upper_spr - 568) / 2])                                       \
+                         : "memory");                                                              \
     }
-    return rtnet_bat_covers(ibat4u, code);
+static int rtnet_sign_code_mapped(uint32_t code) {
+    uint32_t ibat[8], dbat[4], hid4;
+    uint32_t count = 4;
+    int plan;
+    __asm__ volatile("mfspr %0,528\n\tmfspr %1,530\n\tmfspr %2,532\n\tmfspr %3,534"
+                     : "=r"(ibat[0]), "=r"(ibat[1]), "=r"(ibat[2]), "=r"(ibat[3]));
+    /* DBAT4 and DBAT7, the two rtnet_sign_bat_plan may copy (5 and 6 are
+     * never read there). */
+    __asm__ volatile("mfspr %0,568\n\tmfspr %1,574" : "=r"(dbat[0]), "=r"(dbat[3]));
+    __asm__ volatile("mfspr %0,1011" : "=r"(hid4));
+    if ((hid4 & 0x02000000u) != 0) {
+        __asm__ volatile("mfspr %0,560\n\tmfspr %1,562\n\tmfspr %2,564\n\tmfspr %3,566"
+                         : "=r"(ibat[4]), "=r"(ibat[5]), "=r"(ibat[6]), "=r"(ibat[7]));
+        count = 8;
+    }
+    plan = rtnet_sign_bat_plan(ibat, dbat, count, code);
+    /* IBATnL first, then IBATnU (the upper word turns it on). The SPRs:
+     * IBATnU 560 + 2 (n - 4), IBATnL one above; DBATnU 568 + 2 (n - 4). */
+    if (plan == 4) {
+        RTNET_COPY_BAT(568, 569)
+    } else if (plan == 7) {
+        RTNET_COPY_BAT(574, 575)
+    }
+    return plan >= 0;
 }
+#undef RTNET_COPY_BAT
 #else
 #define rtnet_sign_code_mapped(code) ((void)(code), 1)
 #endif
@@ -353,6 +371,17 @@ static int rtnet_smb2_header(struct rtnet_conn* c) {
         return rtnet_advance(c);
     }
     if (status != 0) {
+        if (c->sign_hook != 0) {
+            /* A signed session: the status is the server's only once the
+             * reply's signature has checked, at its last byte. The rest
+             * of the reply is taken, and the signing code gives the status
+             * out then, as RTNET_ERR_STATUS, or none with
+             * RTNET_ERR_SIGNATURE (rtsign.c). (A reply all in the header
+             * has been checked before this runs.) */
+            c->tail = c->message_len - c->message_done;
+            if (c->tail > RTNET_SMB2_SLACK) return rtnet_fail(c, RTNET_ERR_SIZE);
+            return rtnet_advance(c);
+        }
         c->status = status;
         return rtnet_fail(c, RTNET_ERR_STATUS);
     }

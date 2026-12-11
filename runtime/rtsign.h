@@ -15,13 +15,15 @@ extern "C" {
  * sign_hook: with RTNET_SIGN_REQUEST it signs the READ request whose SMB2
  * header is at `where` (`n` bytes); with RTNET_SIGN_RECEIVED it takes the
  * `n` bytes of a reply that just landed at `where`, before rtnet counts
- * them, and returns 0 or RTNET_ERR_SIGNATURE. A reply's CMAC starts when
+ * them, and returns 0, RTNET_ERR_SIGNATURE, or RTNET_ERR_STATUS with
+ * `status` set for a signed error reply whose signature checked. A reply's CMAC starts when
  * its header is complete (the signature field zeroed), takes every byte
- * after it, and is checked as its last byte comes in. Interim
- * STATUS_PENDING replies are never signed and stay out of it; any other
+ * after it, and is checked as its last byte comes in. Interim replies
+ * (STATUS_PENDING with the async flag) are never signed and stay out of
+ * it; any other
  * reply without SMB2_FLAGS_SIGNED, an error one included, is refused, and
- * a signed error reply is checked like any other (MS-SMB2 3.1.4.1,
- * 3.2.5.1.3). The data of a READ reply lands in the game's buffer as it
+ * a signed error reply is checked like any other, all of it, before its
+ * status is given out (MS-SMB2 3.1.4.1, 3.2.5.1.3). The data of a READ reply lands in the game's buffer as it
  * comes, before its last byte and so before the check: a reply that fails
  * it fails the READ and breaks the connection, so the game never gets a
  * success for those bytes.

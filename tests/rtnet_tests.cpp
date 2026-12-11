@@ -563,15 +563,62 @@ void test_smb2_signing() {
                    "error reply with a changed status refused" + label);
         }
         {
-            // STATUS_PENDING without the async flag is no interim reply:
-            // let past the signature check, refused by rtnet for its status.
+            // STATUS_PENDING without the async flag is no interim reply: a
+            // final one, so unsigned it fails the signature check...
             rtnet_conn c = smb2_conn();
             c.sign = &s.context; c.sign_hook = rtsign_hook;
             rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
-            expect(drive(c, smb2_message(40, 0x103, 0, smb2_error_body()), chunk) == RTNET_ERR_STATUS &&
-                       c.status == 0x103,
-                   "synchronous STATUS_PENDING refused for its status" + label);
+            expect(drive(c, smb2_message(40, 0x103, 0, smb2_error_body()), chunk) == RTNET_ERR_SIGNATURE &&
+                       c.status == 0 && c.pending == 0,
+                   "unsigned synchronous STATUS_PENDING refused as a bad signature" + label);
         }
+        {
+            // ...and signed it checks, then rtnet refuses it for its status.
+            rtnet_conn c = smb2_conn();
+            c.sign = &s.context; c.sign_hook = rtsign_hook;
+            rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+            expect(drive(c, signed_reply(s, smb2_message(40, 0x103, 0, smb2_error_body())), chunk) ==
+                           RTNET_ERR_STATUS &&
+                       c.status == 0x103,
+                   "signed synchronous STATUS_PENDING refused for its status" + label);
+        }
+        // An error reply longer than the header collects (81 bytes and
+        // more, with error data): its status is given out only after the
+        // whole reply's signature has checked.
+        for (std::size_t extra : {std::size_t(8), std::size_t(40)}) {
+            Bytes body = smb2_error_body();
+            body.resize(body.size() + extra, 0x5A);
+            const Bytes long_error = smb2_message(40, RTNET_SMB2_END_OF_FILE, 0, body);
+            const std::string what = " (" + std::to_string(long_error.size() - 4) + " bytes" + label + ")";
+            {
+                rtnet_conn c = smb2_conn();
+                c.sign = &s.context; c.sign_hook = rtsign_hook;
+                rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+                expect(drive(c, signed_reply(s, long_error), chunk) == RTNET_ERR_STATUS &&
+                           c.status == RTNET_SMB2_END_OF_FILE,
+                       "long signed error reply checked, then refused with its status" + what);
+            }
+            {
+                Bytes bad = signed_reply(s, long_error);
+                bad[bad.size() - 1] ^= 0x01;  // its last byte, after the header
+                rtnet_conn c = smb2_conn();
+                c.sign = &s.context; c.sign_hook = rtsign_hook;
+                rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+                expect(drive(c, bad, chunk) == RTNET_ERR_SIGNATURE && c.status == 0,
+                       "long error reply with a bad signature: no status given out" + what);
+            }
+        }
+    }
+    // Without signing an error reply is refused at its header, as before.
+    {
+        Bytes body = smb2_error_body();
+        body.resize(body.size() + 40, 0x5A);
+        rtnet_conn c = smb2_conn();
+        Bytes target(512, 0);
+        rtnet_begin_read(&c, 0, 512, reinterpret_cast<std::uintptr_t>(target.data()), out);
+        expect(drive(c, smb2_message(40, RTNET_SMB2_END_OF_FILE, 0, body), 7) == RTNET_ERR_STATUS &&
+                   c.status == RTNET_SMB2_END_OF_FILE,
+               "unsigned session: long error reply refused with its status");
     }
     // A reply signed with another key is refused.
     {
@@ -695,6 +742,43 @@ void test_bat_covers() {
     expect(rtnet_bat_covers(small, 0x9341FFFCu) && !rtnet_bat_covers(small, 0x93420000u), "128 KiB block");
     const std::uint32_t top = 0x93000000u | (0x7Fu << 2) | 3u;  // BAT7: MEM2's top 16 MiB
     expect(rtnet_bat_covers(top, 0x935DF000u) && !rtnet_bat_covers(top, 0x92FFFFFCu), "BAT7 over MEM2's top");
+
+    // Which IBAT lets the signing code run (rtnet_sign_bat_plan). The
+    // 52 MiB SDK layout: BAT4 over MEM2's first 32 MiB, BAT7 over its top
+    // 16 MiB; IBAT0 and 1 over MEM1, as every SDK sets them.
+    const std::uint32_t mem1 = 0x80000000u | (0x7FFu << 2) | 2u;
+    const std::uint32_t mem1_uncached = 0xC0000000u | (0x7FFu << 2) | 2u;
+    const std::uint32_t bottom_code = 0x90A12340u;
+    const std::uint32_t top_code = 0x935DF000u;
+    const std::uint32_t dbat[4] = {bat4, 0xD0000000u | (0x3FFu << 2) | 2u, 0, top};
+    {
+        // Resident Evil 4's older SDK: the IBATs as the DBATs, so code at
+        // MEM2's top runs through IBAT7, and nothing is written.
+        const std::uint32_t ibat[8] = {mem1, mem1_uncached, 0, 0, bat4, 0, 0, top};
+        expect(rtnet_sign_bat_plan(ibat, dbat, 8, top_code) == 0, "RE4 layout: IBAT7 maps the code at MEM2's top");
+        expect(rtnet_sign_bat_plan(ibat, dbat, 8, bottom_code) == 0, "RE4 layout: IBAT4 maps the code at MEM2's bottom");
+        expect(rtnet_sign_bat_plan(ibat, dbat, 4, top_code) == -1, "without SBE, IBAT7 counts for nothing");
+    }
+    {
+        // A 2009+ SDK: the IBATs cleared, the DBATs as before. Each place
+        // gets its own DBAT's IBAT.
+        const std::uint32_t ibat[8] = {mem1, mem1_uncached, 0, 0, 0, 0, 0, 0};
+        expect(rtnet_sign_bat_plan(ibat, dbat, 8, bottom_code) == 4, "cleared IBATs: IBAT4 from DBAT4");
+        expect(rtnet_sign_bat_plan(ibat, dbat, 8, top_code) == 7, "cleared IBATs: IBAT7 from DBAT7");
+        expect(rtnet_sign_bat_plan(ibat, dbat, 4, bottom_code) == -1, "without SBE nothing is written");
+    }
+    {
+        // IBAT4 on but mapping something else, DBAT4 the code: IBAT4 is
+        // not taken over; nothing else maps it, so the READ is refused.
+        const std::uint32_t other = 0x98000000u | (0x3FFu << 2) | 2u;
+        const std::uint32_t ibat[8] = {mem1, mem1_uncached, 0, 0, other, 0, 0, 0};
+        const std::uint32_t only4[4] = {bat4, 0, 0, 0};
+        expect(rtnet_sign_bat_plan(ibat, only4, 8, bottom_code) == -1, "IBAT4 in use elsewhere: refused");
+        // No DBAT maps it either.
+        const std::uint32_t none[4] = {0, 0, 0, 0};
+        const std::uint32_t cleared[8] = {mem1, mem1_uncached, 0, 0, 0, 0, 0, 0};
+        expect(rtnet_sign_bat_plan(cleared, none, 8, top_code) == -1, "nothing maps it: refused");
+    }
 }
 
 }  // namespace
