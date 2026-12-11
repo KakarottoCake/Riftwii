@@ -10,9 +10,10 @@ noticed until a console test, and New Super Mario Bros. Wii had no room left
 to open its HOME Menu. So each in-game blob has a cap here, and so has the
 MEM1 they take together in the heaviest ordinary launch (the RVZ runtime,
 the SD card passed through, the crash recorder, screenshots, the Wii Remote
-log and the pad code's jumps). The pad builds live in MEM2 since the move
-(riftwii/padplace.hpp), but each still has a cap: it is their size on the
-MEM1 fallback (a game that runs no code from MEM2), and MEM2 isn't endless
+log and the pad code's jumps), and in Twilight Princess with the largest
+pad build in MEM1 alongside those extras. The pad builds ordinarily live
+in MEM2 (riftwii/padplace.hpp), but each still has a cap: it is their size
+in MEM1 (Twilight Princess, or a game that runs no code from MEM2), and MEM2 isn't endless
 either (an early screenshots build's 0.8 MB of it stopped New Super Mario
 Bros. Wii and the Kirby games).
 
@@ -139,6 +140,10 @@ CAPS = {
 # 108,768 later that day, after the shares' speed-up grew it once more).
 TOTAL_CAP = 108 * KIB
 TOTAL_PARTS = ("rt_rvz", "vsd", "fault", "shot")
+# Twilight Princess keeps the pad blob in MEM1 alongside every other
+# extra (memorybudget.cpp). Its 11 Dec baseline is about 161 KiB: give
+# this case its own 164 KiB cap without relaxing the ordinary launch cap.
+MEM1_PAD_TOTAL_CAP = 164 * KIB
 # A launch takes one Wii Remote log build: the biggest of them is charged.
 WLOG_BUILDS = ("wlog", "wlog_trace", "wlog_translate")
 
@@ -180,9 +185,16 @@ def main(argv):
                                                                     sizes[name] - CAPS[name]))
     wlog = max(WLOG_BUILDS, key=lambda n: align32(sizes[n]))
     total = sum(align32(sizes[n]) for n in TOTAL_PARTS) + align32(sizes[wlog]) + jumps
+    pads = [name for name in sizes if name.startswith("pad")]
+    biggest_pad = max(pads, key=lambda name: align32(sizes[name]))
+    mem1_pad_total = total - jumps + align32(sizes[biggest_pad])
     if total > TOTAL_CAP:
         over.append("  %-15s %6d bytes, cap %6d (%d over): %s, %s and the pad code's jumps (%d)"
                     % ("MEM1 together", total, TOTAL_CAP, total - TOTAL_CAP, ", ".join(TOTAL_PARTS), wlog, jumps))
+    if mem1_pad_total > MEM1_PAD_TOTAL_CAP:
+        over.append("  MEM1 with pad   %6d bytes, cap %6d (%d over): %s, %s and %s"
+                    % (mem1_pad_total, MEM1_PAD_TOTAL_CAP, mem1_pad_total - MEM1_PAD_TOTAL_CAP,
+                       ", ".join(TOTAL_PARTS), wlog, biggest_pad))
     if over:
         print("check_ingame_mem1: RiftWii's in-game code takes more of a game's memory than its cap:",
               file=sys.stderr)
@@ -193,10 +205,10 @@ def main(argv):
               "purpose and say why in the commit.", file=sys.stderr)
         return 1
     # The pad builds in the command line's order (padhook.cpp's).
-    pads = [n for n in sizes if n.startswith("pad")]
-    biggest_pad = max(pads, key=lambda n: sizes[n])
     print("In-game memory: the heaviest ordinary launch takes %d bytes of MEM1 (cap %d); the biggest pad build, "
           "%s, %d bytes (cap %d)" % (total, TOTAL_CAP, biggest_pad, sizes[biggest_pad], CAPS[biggest_pad]))
+    print("  With the pad code in MEM1 (Twilight Princess): %d bytes, cap %d, %d spare"
+          % (mem1_pad_total, MEM1_PAD_TOTAL_CAP, MEM1_PAD_TOTAL_CAP - mem1_pad_total))
     # Every pad build against its cap, so a change that grows them shows
     # what it spent before a cap stops it.
     for name in pads:

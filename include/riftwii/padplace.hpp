@@ -36,12 +36,13 @@ enum class PadPlace {
     Off,      // no pad code: the game clears MEM1's top and runs no code from MEM2 (Ghostbusters)
     Mem2,     // the MEM2 arena's bottom, its state right after; veneers at the MEM1 arena's top
     Mem2Top,  // the MEM2 arena's top with its state; veneers in low memory (code builds, Resident Evil 4)
-    Mem1,     // the fallback: below the MEM1 arena's top, its state at the MEM2 arena's bottom
+    Mem1,     // below MEM1's arena top; state at MEM2's bottom, or top with state_top_floor
 };
 
 struct PadPlaceInput {
     bool code_build = false;         // a code build (Project+): the game's heaps take all of MEM1
     bool clears_mem1_top = false;    // game_clears_mem1_top (Resident Evil 4, Ghostbusters, 007)
+    bool keeps_mem2_bottom = false;  // game_keeps_mem2_bottom (Twilight Princess)
     bool runs_no_mem2_code = false;  // game_runs_no_mem2_code (Ghostbusters)
     bool mem1_asked = false;         // settings.txt debug_off = padmem2: the old place, for a test
 };
@@ -63,6 +64,7 @@ struct PadLayoutInput {
     // stay out of it (the loader still runs). 0, 0: none to keep out of.
     std::uint32_t loader_mem2_lo = 0;
     std::uint32_t loader_mem2_hi = 0;
+    std::uint32_t state_top_floor = 0;  // nonzero: state at MEM2's top, minimum address there
     std::uint32_t low_veneers = 0;  // Mem2Top: the veneers' address in low memory
     std::uint32_t code_bytes = 0;   // 32-byte multiples
     std::uint32_t state_bytes = 0;
@@ -82,6 +84,22 @@ struct PadLayout {
 // The addresses for `in.place`, or false with `why` (no room anywhere).
 // `mem2_why` says why MEM2 was given up when it falls back to MEM1.
 bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std::string* mem2_why = nullptr);
+
+// Placement for an extra's blob (screenshots, crash recorder, Wii Remote log)
+// at the top of the MEM2 arena when the game clears MEM1's top and runs code
+// from MEM2 (Resident Evil 4, 007 Quantum of Solace).
+struct Mem2TopBlobLayout {
+    std::uint32_t code_base = 0;
+    std::uint32_t state_base = 0;
+    std::uint32_t new_arena2_hi = 0;
+};
+
+// Places `code_bytes` then `state_bytes` (32-byte multiples) below
+// `arena2_end`, above `arena2_lo` and above this loader's MEM2
+// (`loader_mem2_hi`). Returns false with `why` when there is no room.
+bool lay_out_mem2_top_blob(std::uint32_t arena2_lo, std::uint32_t arena2_end, std::uint32_t loader_mem2_hi,
+                           std::uint32_t code_bytes, std::uint32_t state_bytes, Mem2TopBlobLayout& out,
+                           std::string& why);
 
 // Whether a game lets code run from MEM2. The SDK's memory set-up
 // (ConfigMEM2_*, run by OSInit with address translation off) writes MEM2's
@@ -150,6 +168,7 @@ bool search_patch_may_write(const MemoryPatch& p, const std::vector<MemoryRegion
 // its code, its state, and its veneers (0 bytes: none).
 struct PadSpans {
     PadPlace place = PadPlace::Off;
+    bool state_at_mem2_top = false;
     std::uint32_t code_base = 0, code_bytes = 0;
     std::uint32_t state_base = 0, state_bytes = 0;
     std::uint32_t veneer = 0, veneer_bytes = 0;
@@ -161,7 +180,8 @@ struct PadSpans {
 // MEM1 (its code on the MEM1 fallback, its veneers below the arena's top for
 // MEM2), the MEM2 arena's start (0x80003124) at or past the end of its state
 // (MEM2 and the MEM1 fallback), and at MEM2's top the arena's end
-// (0x80003128) at or below its code. A pack's patch or a code can write any
+// (0x80003128) at or below its code (or state for a MEM1 blob with
+// state_at_mem2_top). A pack's patch or a code can write any
 // of these words, which the patcher doesn't keep out, so they are read as
 // they are at install and again after the codes' run (CodeRabbit on #669).
 bool pad_arenas_clear(const PadSpans& pad, std::uint32_t arena1_hi, std::uint32_t os_arena1_hi,

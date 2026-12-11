@@ -511,6 +511,7 @@ bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes, co
 riftwii::PadSpans spans_of(const PadHook& hook) {
     riftwii::PadSpans spans;
     spans.place = hook.place;
+    spans.state_at_mem2_top = hook.state_top_floor != 0;
     spans.code_base = hook.code_base;
     spans.code_bytes = hook.code_bytes;
     spans.state_base = hook.state_base;
@@ -2675,6 +2676,7 @@ void release_pads_plugin() {
 bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     forget_build();
     g_pads_refused = false;
+    hook.slim_build = code_build;
     decide_pad_inputs(hook, code_build, true);
     const int kind =
         kind_of(hook.adapter_only, hook.pads_only, wants_home_build(hook, code_build), hook.standin, hook.standin_nunchuk,
@@ -2937,7 +2939,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         close_pad_handles(out);
         return false;
     }
-    const bool code_build = out.place == PadPlace::Mem2Top;
+    const bool code_build = out.slim_build;
     decide_pad_inputs(out, code_build, false);  // the catalog fetch_pad_build took
     const rthid_catalog& kept = g_pad_kept;
     gcad_layout layout{};
@@ -3063,6 +3065,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // to its arena's end. Written before the jump, the blob stays out of it.
     where.loader_mem2_lo = mem::kMem2Floor;
     where.loader_mem2_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    where.state_top_floor = out.state_top_floor;
     where.low_veneers = mem1_veneer;
     where.code_bytes = out.code_bytes;
     where.state_bytes = out.state_bytes;
@@ -3181,7 +3184,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.state_base = placed.state_base;
     out.veneer = placed.veneer;
     out.new_arena2_hi = placed.new_arena2_hi;
-    // At MEM2's top the MEM1 arena and the MEM2 arena's start stay as they were.
+    // With state at MEM2's top, only the MEM1 code lowers MEM1's arena;
+    // the MEM2 arena's start stays as it was.
     if (out.restart_os != 0) out.restart_block = out.state_base + restart_block_at;
     out.new_arena1_hi = placed.new_arena1_hi;
     out.new_arena2_lo = placed.new_arena2_lo;
@@ -3396,7 +3400,11 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     }
     // The screenshots and the crash recorder stay: nothing after the codes
     // judges their memory. The walk does the rest (riftwii/codeledger.hpp).
-    const bool stays[riftwii::kCodeOwners] = {pad_stays, true, true};
+    // With no pad code at all, the pad owns nothing: the MEM2 set-ups an
+    // extra recorded are put back only while an installed extra needs them
+    // (ledger.mappings_needed_by_extras), not for a pad that isn't there,
+    // or a code's own start-up write there would be undone (CodeRabbit on #753).
+    const bool stays[riftwii::kCodeOwners] = {keep.active && pad_stays, true, true};
     WiiCodeMemory memory;
     AfterCodes result;
     result.pad_stays = pad_stays;

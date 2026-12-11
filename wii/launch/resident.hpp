@@ -130,9 +130,12 @@ struct ResidentOptions {
     // jumps there through a 16-byte veneer written from this MEM1 address
     // (RT_IPC_ENTRIES of them at most), so the MEM1 arena stays whole.
     std::uint32_t mem1_veneers = 0;
-    // With mem1_veneers: code and data at the top of MEM2, its end lowered
+    // Data at MEM2's top, its end lowered; code stays in MEM1 unless
+    // mem1_veneers or veneers_at_arena_top moves it to MEM2 as well
     // (riftwii/hook.hpp plan_resident_placement mem2_top).
     bool mem2_top = false;
+    // A game may own memory below this address regardless of its arena start.
+    std::uint32_t mem2_floor = 0;
     // Instead of mem1_veneers: the code goes to MEM2 with the data and its
     // veneers to the MEM1 arena's top, where the code would have been
     // (kResidentArenaTopVeneerBytes; game_needs_runtime_code_in_mem2). The

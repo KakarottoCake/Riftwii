@@ -228,12 +228,8 @@ bool displaceable(std::uint32_t instruction, unsigned scratch_reg, std::string& 
 bool plan_resident_placement(std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                              std::uint32_t arena2_end, std::uint32_t blob_size, std::uint32_t extra_bytes,
                              ResidentPlacement& out, std::string& error, bool code_in_mem2, bool mem2_top,
-                             std::uint32_t mem1_veneer_bytes) {
+                             std::uint32_t mem1_veneer_bytes, std::uint32_t mem2_floor) {
     ResidentPlacement p;
-    if (mem2_top && !code_in_mem2) {
-        error = "the top of MEM2 takes the code too";
-        return false;
-    }
     if (mem1_veneer_bytes != 0 && (!code_in_mem2 || mem2_top)) {
         error = "veneers at the MEM1 arena's top are only for code at the bottom of MEM2";
         return false;
@@ -289,7 +285,7 @@ bool plan_resident_placement(std::uint32_t arena1_hi, std::uint32_t mem1_floor, 
             return false;
         }
         const std::uint32_t stage = static_cast<std::uint32_t>(arena2_end - bytes) & ~31u;
-        if (stage < kMem2ArenaFloor || (!mem2_top && stage < end)) {
+        if (stage < kMem2ArenaFloor || (mem2_top && stage < mem2_floor) || (!mem2_top && stage < end)) {
             error = "resident data does not fit in the MEM2 arena";
             return false;
         }
