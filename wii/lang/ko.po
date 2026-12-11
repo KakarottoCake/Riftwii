@@ -3873,6 +3873,9 @@ msgstr "WAD가 손상되었거나 SD 카드가 가득 찼거나 잠겨 있을 �
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Dolphin의 ES 서비스(GPL-2.0-or-later)와 wiibrew: 본체에 쓰지 않고 IOS로 WAD 타이틀 키를 읽는 방법을 문서로 참고했습니다. 코드나 키 값은 복사하지 않았습니다."
 
+msgid "Bero's SDHC Extension, as quatric's Wii-Patches apply it: SD cards over 2 GB in games with the SDK's old SD card driver."
+msgstr "Bero의 SDHC Extension(quatric의 Wii-Patches가 적용하는 방식): SDK의 옛 SD 카드 드라이버를 쓰는 게임에서 2GB가 넘는 SD 카드를 쓸 수 있게 합니다."
+
 msgid "No games here"
 msgstr "여기에 게임이 없습니다"
 

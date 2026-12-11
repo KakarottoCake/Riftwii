@@ -7747,6 +7747,23 @@ FR.update({
 })
 
 
+# The old SD card driver's SDHC fix, shown with the other credits.
+T.update({
+    "Bero's SDHC Extension, as quatric's Wii-Patches apply it: SD cards over 2 GB in games with the SDK's old SD card driver.": (
+        "SDHC Extension de Bero, tal como la aplican los Wii-Patches de quatric: tarjetas SD de más de 2 GB en juegos con el antiguo controlador de tarjetas SD del SDK.",
+        "BeroのSDHC Extension（quatricのWii-Patchesでの適用方法）：SDKの古いSDカードドライバーを使うゲームで、2GBを超えるSDカードを使えるようにします。",
+        "SDHC Extension de Bero, como os Wii-Patches de quatric a aplicam: cartões SD de mais de 2 GB em jogos com o antigo driver de cartão SD do SDK.",
+        "SDHC Extension di Bero, come la applicano i Wii-Patches di quatric: schede SD oltre 2 GB nei giochi con il vecchio driver delle schede SD dell'SDK.",
+    ),
+})
+KO.update({
+    "Bero's SDHC Extension, as quatric's Wii-Patches apply it: SD cards over 2 GB in games with the SDK's old SD card driver.": "Bero의 SDHC Extension(quatric의 Wii-Patches가 적용하는 방식): SDK의 옛 SD 카드 드라이버를 쓰는 게임에서 2GB가 넘는 SD 카드를 쓸 수 있게 합니다.",
+})
+FR.update({
+    "Bero's SDHC Extension, as quatric's Wii-Patches apply it: SD cards over 2 GB in games with the SDK's old SD card driver.": "SDHC Extension de Bero, telle que l'appliquent les Wii-Patches de quatric : cartes SD de plus de 2 Go dans les jeux utilisant l'ancien pilote de carte SD du SDK.",
+})
+
+
 # Home's category chooser and recovery actions.
 T.update({
     "No games here": ("No hay juegos aquí", "ここにゲームはありません", "Nenhum jogo aqui", "Nessun gioco qui"),

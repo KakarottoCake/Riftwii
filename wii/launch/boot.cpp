@@ -89,6 +89,7 @@
 #include "channel.hpp"
 #include "loadersettings.hpp"
 #include "restart.hpp"
+#include "riftwii/sdhcdriver.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii/vsdparts.hpp"
 #include "riftwii/wpadlog.hpp"
@@ -239,6 +240,39 @@ void install_dol_switch(const std::vector<CodeRange>& text, const std::uint32_t*
         logf("Codes: the jump to another executable at 0x%08x goes through 0x%08x, which hooks it too\n",
              static_cast<unsigned>(at), kDolSwitchStub);
     }
+}
+
+// An SD card over 2 GB passed through to a game (the virtual SD card then
+// presents it as SDHC): whether the game's own SD card driver can take it,
+// a later SDK driver by itself, the old one with riftwii/sdhcdriver.hpp's
+// fix. `why` says what stops it otherwise.
+bool sdhc_driver_fits(const DolHeader& dol, SdhcDriverPlan& plan, std::string& why) {
+    std::vector<CodeRange> text;
+    for (std::size_t i = 0; i < kDolTextSections; ++i) {
+        const DolSection& s = dol.sections[i];
+        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
+    }
+    plan = plan_sdhc_driver(text);
+    if (plan.kind != SdhcDriver::Unknown) return true;
+    why = "it is an SDHC card (over 2 GB), and " + plan.why;
+    return false;
+}
+
+// The old driver's fix, once the card is passed through.
+void apply_sdhc_driver(const SdhcDriverPlan& plan) {
+    if (plan.kind == SdhcDriver::HandlesSdhc) {
+        logf("SD card for the game: an SDHC card, which the game's SD card driver reads by itself\n");
+        return;
+    }
+    for (const SdhcWord& w : plan.words) {
+        volatile std::uint32_t* at = reinterpret_cast<volatile std::uint32_t*>(w.address);
+        *at = w.replacement;
+        DCFlushRange(reinterpret_cast<void*>(w.address & ~31u), 32);
+        ICInvalidateRange(reinterpret_cast<void*>(w.address & ~31u), 32);
+    }
+    logf("SD card for the game: an SDHC card; the game's SD card driver, written for cards up to 2 GB, now addresses "
+         "it in blocks (%u words changed, the capacity maths at 0x%08x)\n",
+         static_cast<unsigned>(plan.words.size()), static_cast<unsigned>(plan.words.front().address));
 }
 
 // Which Gecko code handler a launch loads (vendor-gecko/README.md).
@@ -3332,6 +3366,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // (#458) gives the game the same pass-through: it could not open a card
     // held open.
     bool game_uses_sd = false;
+    SdhcDriverPlan sdhc_driver;  // a card over 2 GB: the game's driver for it, kept from packs' writes below
     if (!g_vsd.enabled && (options.install_resident || pad_reset) && card.fd >= 0) {
         std::string why;
         VsdImage whole;
@@ -3369,14 +3404,14 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             why = "the game has no SD card driver";
         } else if (!card_span()) {
             // why says what the card's first sector lacked.
-        } else if (whole.sectors > RTVSD_SDSC_MAX_SECTORS) {
+        } else if (whole.sectors > RTVSD_SDSC_MAX_SECTORS && !sdhc_driver_fits(dol, sdhc_driver, why)) {
             // An SDHC card (over 2 GB) takes block numbers where the SDK's
-            // SD card drivers of 2008 send byte addresses, 512 times as
+            // SD card drivers of 2006-08 send byte addresses, 512 times as
             // far: Brawl's Album copied a snapshot "fine" in Dolphin, its
             // folder entry landing at 512 times its place on a 4 GB card,
-            // over whatever was there (2610-343 to 2610-355). Such a card
-            // is left to the game as before 2610-343: no card.
-            why = "it is an SDHC card (over 2 GB), which older games' SD card drivers write to the wrong places on";
+            // over whatever was there (2610-343 to 2610-355). That driver
+            // is fixed for the card when found whole (sdhc_driver_fits);
+            // a driver RiftWii does not know gets no card, as before.
         } else {
             whole.enabled = true;
             whole.path = "the SD card itself";
@@ -3422,6 +3457,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                 DCFlushRange(reinterpret_cast<void*>(line), 64);
             }
         }
+        if (vsd.active && whole.sectors > RTVSD_SDSC_MAX_SECTORS) apply_sdhc_driver(sdhc_driver);
         if (!vsd.active) logf("SD card for the game: not passed through: %s\n", why.c_str());
         else logf("SD card for the game: passed through%s (%u sectors)\n",
                   options.install_resident ? " beside the runtime" : " beside the Reset's request", whole.sectors);
@@ -3697,6 +3733,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             exclusions.push_back(MemoryRegion{vsd.code_base, vsd.code_bytes});
             exclusions.push_back(MemoryRegion{vsd.data_base, vsd.data_bytes});
             exclusions.push_back(MemoryRegion{vsd.stage_base, vsd.data_bytes});
+            // A pack's word over the driver's changed ones would send the
+            // card byte addresses again, which it would take as blocks.
+            for (const SdhcWord& w : sdhc_driver.words) exclusions.push_back(MemoryRegion{w.address, 4});
         }
         extras.add_ranges(exclusions, true);
         if (options.install_resident) {

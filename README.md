@@ -119,7 +119,9 @@ contains theirs names them in its file header, and
   developers' permission. Its USB HID driver and controller.ini format
   were read as a reference.
   **WiiDRC** by FIX94: the Wii U GamePad. **libwiiinput** by quatric: the
-  USB keyboard, pen tablet and uDraw GameTablet drivers. **dolxz** by FIX94 (MIT): the
+  USB keyboard, pen tablet and uDraw GameTablet drivers. **Bero's SDHC
+  Extension**, as quatric's Wii-Patches apply it: SD cards over 2 GB in games
+  with the SDK's old SD card driver. **dolxz** by FIX94 (MIT): the
   idea of the packed DOL (RiftWii's own stub and format).
 - **CTGP-R's channel**: how CTGP-R signs its update files and hash
   lists (what the signature covers and the 48-byte filler pattern that

@@ -3873,6 +3873,9 @@ msgstr "O WAD pode estar danificado, ou o cartão SD cheio ou travado. Confira o
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Serviço ES do Dolphin (GPL-2.0-or-later) e wiibrew: como ler a chave de título de um WAD pelo IOS sem gravar no console. Consultados como documentação; nenhum código ou chave foi copiado."
 
+msgid "Bero's SDHC Extension, as quatric's Wii-Patches apply it: SD cards over 2 GB in games with the SDK's old SD card driver."
+msgstr "SDHC Extension de Bero, como os Wii-Patches de quatric a aplicam: cartões SD de mais de 2 GB em jogos com o antigo driver de cartão SD do SDK."
+
 msgid "No games here"
 msgstr "Nenhum jogo aqui"
 
