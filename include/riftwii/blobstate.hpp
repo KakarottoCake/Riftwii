@@ -21,6 +21,18 @@ struct BlobStatePlacement {
     std::uint32_t new_arena2_hi = 0;
 };
 
+// Extras must stay below both temporary copies and in-place reservations.
+// A zero limit means that launch has no allocation of that kind.
+inline std::uint32_t blob_top_limit(std::uint32_t arena_end, std::uint32_t resident_limit,
+                                   std::uint32_t vsd_stage, std::uint32_t vsd_state_limit) {
+    std::uint32_t end = arena_end;
+    const std::uint32_t limits[] = {resident_limit, vsd_stage, vsd_state_limit};
+    for (const std::uint32_t limit : limits) {
+        if (limit != 0 && limit < end) end = limit;
+    }
+    return end;
+}
+
 // Shared downward allocation for state alone or a code-and-state image.
 // Accept the combined size before narrowing it so oversized images fail.
 inline bool plan_blob_top(std::uint32_t arena2_lo, std::uint32_t arena2_end,

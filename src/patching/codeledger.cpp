@@ -82,8 +82,59 @@ void CodeLedger::guard(int index, std::uint32_t at, std::uint32_t word) {
 }
 
 bool CodeLedger::add_mapping(const Mem2CodeSite& site) {
+    for (unsigned n = 0; n < mapping_count; ++n)
+        if (mappings[n].window_at == site.window_at) return true;
     if (mapping_count >= kMaxMappings) return false;
     mappings[mapping_count++] = site;
+    return true;
+}
+
+bool mem2_extra_code_known(const Mem2CodeScan& scan, std::string& why) {
+    if ((scan.verdict != Mem2Code::Runs && scan.verdict != Mem2Code::DataOnly) || scan.sites.empty()) {
+        why = "the game's MEM2 set-up is not known to run code";
+        return false;
+    }
+    if (scan.sites.size() > CodeLedger::kMaxMappings) {
+        why = "the game has more MEM2 mappings than RiftWii can keep track of";
+        return false;
+    }
+    return true;
+}
+
+bool install_mem2_extra_code(const Mem2CodeScan& scan, CodeMemory& memory, CodeLedger& ledger, std::string& why) {
+    if (!mem2_extra_code_known(scan, why)) return false;
+    unsigned new_mappings = 0;
+    for (const Mem2CodeSite& site : scan.sites) {
+        bool original = true;
+        bool installed = true;
+        const unsigned first = (site.at - site.window_at) / 4;
+        for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i) {
+            const std::uint32_t now = memory.read(site.window_at + 4 * i);
+            std::uint32_t expected = site.window[i];
+            if (i >= first && i - first < site.words) expected = site.patched[i - first];
+            original = original && now == site.window[i];
+            installed = installed && now == expected;
+        }
+        if (!original && !installed) {
+            why = "the game's MEM2 set-up changed after the patches went in";
+            return false;
+        }
+        bool recorded = false;
+        for (unsigned n = 0; n < ledger.mapping_count; ++n)
+            if (ledger.mappings[n].window_at == site.window_at) recorded = true;
+        if (!recorded) ++new_mappings;
+    }
+    if (new_mappings > CodeLedger::kMaxMappings - ledger.mapping_count) {
+        why = "there is no room to keep track of the extras' MEM2 mappings";
+        return false;
+    }
+    // All checks precede writes: a later changed window leaves every
+    // mapping alone and all of these extras can safely stay unhooked.
+    for (const Mem2CodeSite& site : scan.sites) {
+        ledger.add_mapping(site);
+        if (site.rewrites()) memory.write(site.at, site.patched, site.words);
+    }
+    ledger.mappings_needed_by_extras = true;
     return true;
 }
 
@@ -163,9 +214,9 @@ CodeSettled settle_after_codes(const CodeLedger& ledger, CodeMemory& memory, con
             live_words[under] = 1;
         }
     }
-    // The MEM2 mappings the pad's code runs from, as installed, only while
-    // it stays: otherwise what a code made of them is left as it is.
-    if (stays[static_cast<unsigned>(CodeOwner::Pad)]) {
+    // Any remaining MEM2 code needs its mappings, including extras that
+    // were installed without a controller hook.
+    if (stays[static_cast<unsigned>(CodeOwner::Pad)] || ledger.mappings_needed_by_extras) {
         for (unsigned n = 0; n < ledger.mapping_count; ++n) {
             const Mem2CodeSite& site = ledger.mappings[n];
             std::uint32_t want[kWindowWords];

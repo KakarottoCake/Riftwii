@@ -735,12 +735,39 @@ static void test_mem2_top_blob_stack() {
     EXPECT_EQ(shot.new_arena2_hi, state.new_arena2_hi);
 }
 
+static void test_vsd_top_limit() {
+    constexpr std::uint32_t arena_end = 0x933E0000;
+    constexpr std::uint32_t resident_stage = 0x933C0000;
+    constexpr std::uint32_t vsd_stage = 0x933B0000;
+    constexpr std::uint32_t vsd_state_end = 0x933A0000;
+    EXPECT_EQ(blob_top_limit(arena_end, 0, 0, 0), arena_end);
+    // In-place pass-through has no stage, but still owns state at the top.
+    const std::uint32_t in_place = blob_top_limit(arena_end, 0, 0, vsd_state_end);
+    EXPECT_EQ(in_place, vsd_state_end);
+    EXPECT_EQ(blob_top_limit(arena_end, resident_stage, 0, vsd_state_end), vsd_state_end);
+    // A staged card continues to bound the extras by its temporary copy.
+    EXPECT_EQ(blob_top_limit(arena_end, resident_stage, vsd_stage, 0), vsd_stage);
+    EXPECT_EQ(blob_top_limit(arena_end, vsd_state_end, vsd_stage, 0), vsd_state_end);
+    std::uint32_t end = in_place;
+    std::string why;
+    for (unsigned i = 0; i < 3; ++i) {
+        Mem2TopBlobLayout extra;
+        EXPECT_TRUE(lay_out_mem2_top_blob(0x90000800, end, 0x91800000, 0x2000, 0x4000, extra, why));
+        EXPECT_TRUE(extra.state_base + 0x4000 <= vsd_state_end);
+        end = extra.new_arena2_hi;
+    }
+    BlobStatePlacement state;
+    EXPECT_TRUE(plan_blob_state(0x90000800, in_place, 0x2000, 0x91100000, state));
+    EXPECT_TRUE(state.base + 0x2000 <= vsd_state_end);
+}
+
 int main() {
     test_mem2_code_scan();
     test_mem2_code_pieces();
     test_search_reach();
     test_arenas_clear();
     test_mem2_top_blob_stack();
+    test_vsd_top_limit();
     test_veneer_room();
     test_choose();
     test_private_mem2_bottom();

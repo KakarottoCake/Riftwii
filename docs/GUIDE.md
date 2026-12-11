@@ -2183,8 +2183,15 @@ launch:
   *Controllers act as*, the Wii Remote log, and the mod/RVZ runtime) to
   the top of the Wii's second memory instead, reached through small jump
   stubs in low memory, and places the *Return to RiftWii* stub and any
-  ordinary cheat list in low memory beside them. Every RiftWii feature
-  stays on. **Ghostbusters: The Video Game** also clears the top of main
+  ordinary cheat list in low memory beside them. These extras are enabled
+  only when the game's memory setup is known to allow their code there;
+  otherwise `boot.log` says why they are off. A cheat list that is too long
+  for the remaining room is switched off in full. The Wii Remote log's
+  exit hook stays off in this placement, so it cannot save a report.
+  Resident Evil 4's placement has been tried in Dolphin; 007 has not been
+  run with RiftWii code in this memory. Crash recording and the Wii Remote
+  log have not been tested in either game.
+  **Ghostbusters: The Video Game** also clears the top of main
   memory and cannot run code from the second memory, so it still runs
   without screenshots, crash recording, the GameCube adapter, or
   *Controllers act as*.
@@ -2194,6 +2201,8 @@ launch:
   the first memory. In-game screenshots, crash recording, Wii Remote logs,
   *Controllers act as*, ordinary cheats and *Return to RiftWii* remain
   available, including from an RVZ, a network share or with a mod pack.
+  These are the planned placements; crash recording and the Wii Remote
+  log have not yet been tested in this game.
 - **New Super Mario Bros. Wii** (its disc check), **Resident Evil 4**
   (GameCube controllers), **Excite Truck** and Kirby from the SD card.
 - Every game: the older error #002 check, and the wrong 480p setting some

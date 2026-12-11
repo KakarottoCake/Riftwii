@@ -236,6 +236,71 @@ static void test_mappings() {
     EXPECT_EQ(gone.writes, 0u);
 }
 
+static void test_extra_mem2_mappings() {
+    Mem2CodeScan scan;
+    std::string why;
+    Memory memory;
+    CodeLedger ledger;
+    EXPECT_FALSE(install_mem2_extra_code(scan, memory, ledger, why));
+    EXPECT_EQ(memory.writes, 0u);
+    Mem2CodeSite site;
+    site.window_at = 0x80380000;
+    site.at = site.window_at + 16;
+    site.words = 2;
+    for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i) site.window[i] = 0x60000000 + i;
+    site.original[0] = site.window[4];
+    site.original[1] = site.window[5];
+    site.patched[0] = 0x7C958BA6;
+    site.patched[1] = 0x7C748BA6;
+    scan.verdict = Mem2Code::DataOnly;
+    scan.sites.push_back(site);
+    Mem2CodeSite second = site;
+    second.window_at += 0x100;
+    second.at += 0x100;
+    scan.sites.push_back(second);
+    for (const Mem2CodeSite& entry : scan.sites)
+        for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i)
+            memory.words[entry.window_at + 4 * i] = entry.window[i];
+    // A changed later window must leave the earlier mapping untouched too.
+    memory.words[second.window_at] = 0xDEADBEEF;
+    EXPECT_FALSE(install_mem2_extra_code(scan, memory, ledger, why));
+    EXPECT_EQ(memory.writes, 0u);
+    EXPECT_EQ(ledger.mapping_count, 0u);
+    memory.words[second.window_at] = second.window[0];
+    // No controller hook: both data-only mappings must still be enabled.
+    EXPECT_TRUE(install_mem2_extra_code(scan, memory, ledger, why));
+    EXPECT_EQ(memory.read(site.at), site.patched[0]);
+    EXPECT_EQ(memory.read(second.at + 4), second.patched[1]);
+    EXPECT_EQ(ledger.mapping_count, 2u);
+    EXPECT_TRUE(ledger.mappings_needed_by_extras);
+    // A controller already installed the same mappings: share each once.
+    EXPECT_TRUE(install_mem2_extra_code(scan, memory, ledger, why));
+    EXPECT_EQ(ledger.mapping_count, 2u);
+    memory.words[site.at] = 0;
+    const CodeSettled settled = settle_after_codes(ledger, memory, kPadOut);
+    EXPECT_EQ(settled.restored, 1u);
+    EXPECT_EQ(memory.read(site.at), site.patched[0]);
+    // Unknown, mixed or incomplete scans never authorize MEM2 extras.
+    scan.verdict = Mem2Code::Unknown;
+    EXPECT_FALSE(mem2_extra_code_known(scan, why));
+    scan.mixed = true;
+    EXPECT_FALSE(mem2_extra_code_known(scan, why));
+    scan.verdict = Mem2Code::Runs;
+    scan.sites.resize(CodeLedger::kMaxMappings + 1, site);
+    EXPECT_FALSE(mem2_extra_code_known(scan, why));
+    // A mapping that already runs code needs no rewrite, but is guarded.
+    scan.sites.resize(1);
+    scan.sites[0].patched[0] = site.original[0];
+    scan.sites[0].patched[1] = site.original[1];
+    Memory runs;
+    CodeLedger runs_ledger;
+    for (unsigned i = 0; i < Mem2CodeSite::kWindowWords; ++i)
+        runs.words[site.window_at + 4 * i] = site.window[i];
+    EXPECT_TRUE(install_mem2_extra_code(scan, runs, runs_ledger, why));
+    EXPECT_EQ(runs.writes, 0u);
+    EXPECT_EQ(runs_ledger.mapping_count, 1u);
+}
+
 static void test_relocate() {
     std::uint32_t out = 0;
     // b from 0x80001000 to 0x80002000, moved to 0x80001800: still to 0x80002000.
@@ -386,6 +451,7 @@ int main() {
     test_chain_three();
     test_requires();
     test_mappings();
+    test_extra_mem2_mappings();
     test_relocate();
     test_chain_relative_original();
     test_full();

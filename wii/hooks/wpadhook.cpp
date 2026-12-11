@@ -147,8 +147,12 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         why = "the game has no empty print functions";
         return false;
     }
-    if (record) out.exit_site = find_launch_menu_exit(spans);
-    if (record && out.exit_site == 0) {
+    // The exit is mid-function: r12 and CTR may both be live. The MEM2
+    // veneers use them before the blob can save them, and again on return.
+    // Keep this hook out until there is room for a preserving round trip.
+    const bool hook_exit = record && placement.mem1_veneer == 0;
+    if (hook_exit) out.exit_site = find_launch_menu_exit(spans);
+    if (hook_exit && out.exit_site == 0) {
         why = "__OSLaunchMenu was not found (the log could never be saved)";
         return false;
     }
@@ -279,10 +283,15 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
              placement.mem1_veneer != 0 ? "; in MEM2, through veneers" : "");
         return true;
     }
-    logf("Wii Remote log: blob %u bytes at 0x%08x, state %u bytes at 0x%08x; %u print function(s), "
-         "HOME Menu exit at 0x%08x%s\n",
+    logf("Wii Remote log: blob %u bytes at 0x%08x, state %u bytes at 0x%08x; %u print function(s)%s\n",
          h.size, out.code_base, out.state_bytes, out.state_base, static_cast<unsigned>(out.stubs.size()),
-         out.exit_site, placement.mem1_veneer != 0 ? "; in MEM2, through veneers" : "");
+         placement.mem1_veneer != 0 ? "; in MEM2, through veneers" : "");
+    if (out.veneer != 0) {
+        logf("Wii Remote log: the HOME Menu exit hook is off because its MEM2 jumps would change the game's "
+             "live registers; the log cannot be saved.\n");
+    } else {
+        logf("Wii Remote log: HOME Menu exit hook planned at 0x%08x\n", out.exit_site);
+    }
     if (out.ioctlv == 0) {
         logf("Wii Remote log: the game's IOS_IoctlvAsync was not found; no Bluetooth trace, no Pro Controller "
              "translator\n");
@@ -306,16 +315,14 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
         sync_code(at, 16);
     };
 
-    // The exit site, checked after the patches: something else may have
-    // taken it. The replay is the instruction itself and a jump back (a
-    // relative branch in MEM1, or a 4-word absolute jump when in MEM2).
+    // Only the MEM1 path hooks this mid-function site; both branches are
+    // relative so the game's r12 and CTR survive the round trip.
     std::uint32_t to_exit = 0;
-    if (hook.record) {
+    if (hook.record && hook.veneer == 0) {
         const std::uint32_t exit_word = load_word(hook.exit_site);
-        const std::uint32_t exit_target = hook.veneer != 0 ? hook.veneer + 16 : hook.code_base + h.hook_exit;
+        const std::uint32_t exit_target = hook.code_base + h.hook_exit;
         std::uint32_t back = 0;
-        const bool can_return =
-            hook.veneer != 0 || encode_branch(hook.code_base + h.replay_exit + 4, hook.exit_site + 4, back);
+        const bool can_return = encode_branch(hook.code_base + h.replay_exit + 4, hook.exit_site + 4, back);
         if (!is_li_zero(exit_word) || !can_return || !encode_branch(hook.exit_site, exit_target, to_exit)) {
             char buf[96];
             std::snprintf(buf, sizeof(buf), "the HOME Menu exit at 0x%08x (0x%08x) cannot be hooked", hook.exit_site,
@@ -325,12 +332,7 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
             return false;
         }
         store_word(hook.code_base + h.replay_exit, exit_word);
-        if (hook.veneer != 0) {
-            const auto jump_back = encode_absolute_jump(kScratchRegister, hook.exit_site + 4);
-            for (int i = 0; i < 4; ++i) store_word(hook.code_base + h.replay_exit + 4 + 4 * i, jump_back[i]);
-        } else {
-            store_word(hook.code_base + h.replay_exit + 4, back);
-        }
+        store_word(hook.code_base + h.replay_exit + 4, back);
     }
 
     // The print functions: each one's first word becomes a branch to the
@@ -373,7 +375,6 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
     sync_code(hook.code_base, hook.code_bytes);
     if (hook.veneer != 0) {
         if (hooked != 0) write_veneer(hook.veneer, hook.code_base + h.hook_print);
-        if (hook.record) write_veneer(hook.veneer + 16, hook.code_base + h.hook_exit);
         if (to_ioctlv != 0) write_veneer(hook.veneer + 32, hook.code_base + h.hook_ioctlv);
     }
     for (std::size_t i = 0; i < hook.stubs.size(); ++i) {
@@ -381,7 +382,7 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
         store_word(hook.stubs[i], branches[i]);
         sync_code(hook.stubs[i] & ~31u, 32);
     }
-    if (hook.record) {
+    if (to_exit != 0) {
         store_word(hook.exit_site, to_exit);
         sync_code(hook.exit_site & ~31u, 32);
     }
@@ -391,6 +392,11 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
     }
     if (!hook.record) {
         logf("Pro Controller translation: hooked IOS_IoctlvAsync without a report buffer or file save.\n");
+        return true;
+    }
+    if (hook.veneer != 0) {
+        logf("Wii Remote log: hooked %u print function(s)%s; no HOME Menu exit hook or saved report\n",
+             hooked, to_ioctlv != 0 ? " and IOS_IoctlvAsync" : "");
         return true;
     }
     logf("Wii Remote log: hooked %u print function(s), the HOME Menu exit%s; saved when the player picks "

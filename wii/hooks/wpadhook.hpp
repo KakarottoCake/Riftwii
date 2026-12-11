@@ -32,15 +32,16 @@
 // trace and leaves the traffic alone. The blob goes below the MEM1 arena's
 // top, under the other blobs, its log at the bottom of the MEM2 arena,
 // above theirs. A state floor moves only the log to MEM2's top; a low-memory
-// veneer moves code there too. Anything in the way turns it off with a reason for the
+// veneer moves code there too, without an exit hook or a saved report.
+// Anything in the way turns it off with a reason for the
 // log, never fails the launch.
 namespace riftwii::wii {
 
 struct WpadLogHook {
     bool active = false;
-    bool record = true;               // report buffer, print hooks and NAND save
+    bool record = true;               // report buffer and print hooks; NAND save only with code in MEM1
     std::vector<std::uint32_t> stubs;  // the print functions hooked
-    std::uint32_t exit_site = 0;       // __OSLaunchMenu's "li rZ,0"
+    std::uint32_t exit_site = 0;       // __OSLaunchMenu's "li rZ,0", 0: no exit hook in MEM2
     std::uint32_t ioctlv = 0;          // IOS_IoctlvAsync (0: no Bluetooth trace or translator)
     bool translate = false;            // the Pro Controller translator, else the trace only
     std::uint32_t tables = 0;          // the game's encryption lookup tables (riftwii/wpadlog.hpp), 0: none
@@ -55,7 +56,8 @@ struct WpadLogHook {
     // A game that clears MEM1's top (Resident Evil 4, 007 Quantum of Solace):
     // the blob and its log go to the top of the MEM2 arena (its end,
     // new_arena2_hi, comes down), reached through 3 veneers in low MEM1
-    // (print, exit, IOS_IoctlvAsync).
+    // (print, unused exit slot, IOS_IoctlvAsync). The exit stays unhooked:
+    // its mid-function site needs registers these veneers would clobber.
     std::uint32_t veneer = 0;  // 0: the blob is in MEM1
     std::uint32_t new_arena2_hi = 0;  // top code or state reservation, else zero
     // What the Pro Controller test did to the firmware probe (RTWLOG_PROBE_*),
