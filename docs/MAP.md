@@ -335,6 +335,7 @@ reader helpers stay beside their source.
 | `wpadlog` | The Wii Remote log: the game's empty print functions, its HOME Menu exit, and the saved log as text |
 | `gxpatches` | USB Loader GX's per-game fixes and cIOS choice |
 | `osrestart` | A Wii game's own Reset: finding OSRestart and OSSleepThread, the `debug_reset` test switch's stub; finding OSSuspendThread (the way back in N64 Virtual Console games) |
+| `sdhcdriver` | SD cards over 2 GB for games with the SDK's 2006-08 SD card driver: finding it (or a later one that reads such cards itself) and the words that fix it |
 | `hbmsearch` | The HOME Menu by a GameCube controller: finding the KPAD read (and its status size), WPADProbe, the small-data base, HBMInit and HBMCalc |
 | `returnto` | Returning to RiftWii from a game |
 | `returnstub` | The return stub for homebrew apps: its image filled with the titles to try, RiftWii's stub told from the Homebrew Channel's, and apps that would load over it |

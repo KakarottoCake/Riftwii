@@ -31,6 +31,8 @@ WiiDRC by FIX94 (MIT): the Wii U GamePad.
 
 libwiiinput by quatric: the USB keyboard, pen tablet and uDraw GameTablet drivers.
 
+Bero's SDHC Extension, as quatric's Wii-Patches apply it: SD cards over 2 GB in games with the SDK's old SD card driver.
+
 dolxz by FIX94 (MIT): the idea of the packed boot.dol (RiftWii's own stub and format).
 
 CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.
