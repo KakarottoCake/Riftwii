@@ -130,6 +130,7 @@ private:
     bool clickStepped = false;
     bool compact = false;
     bool stackedButton[kMaxVisible + 1] = {};
+    int labelPoints[kMaxVisible + 1] = {};  // each label's size after FitLabel
     bool sideKeys = false, leftPressed = false;
     // A held on the list: which Wii Remote, where it started, what it was on.
     int grabChan = -1, grabY = 0, grabRow = -1;
