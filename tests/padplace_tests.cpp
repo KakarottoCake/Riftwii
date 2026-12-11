@@ -632,11 +632,43 @@ static void test_arenas_clear() {
     EXPECT_TRUE(pad_arenas_clear(off, 0x81800000, 0x81800000, 0x90000000, 0x93600000));
 }
 
+static void test_mem2_top_blob_stack() {
+    // Stacking screenshots, crash recorder and Wii Remote log down from
+    // MEM2's top (below the runtime and pad code): each lowers arena2_hi,
+    // stays 32-byte aligned, and refuses to overlap the loader or arena2_lo.
+    Mem2TopBlobLayout shot, fault, wlog, nope;
+    std::string why;
+    const std::uint32_t arena2_lo = 0x90000800;
+    const std::uint32_t loader_hi = 0x91800000;
+    const std::uint32_t after_pad = 0x93500000;
+    EXPECT_TRUE(lay_out_mem2_top_blob(arena2_lo, after_pad, loader_hi, 0x1800, 0x1000, shot, why));
+    EXPECT_EQ(shot.code_base, after_pad - 0x2800);
+    EXPECT_EQ(shot.state_base, shot.code_base + 0x1800);
+    EXPECT_EQ(shot.new_arena2_hi, shot.code_base);
+
+    EXPECT_TRUE(lay_out_mem2_top_blob(arena2_lo, shot.new_arena2_hi, loader_hi, 0x1200, 0x1400, fault, why));
+    EXPECT_EQ(fault.code_base, shot.new_arena2_hi - 0x2600);
+    EXPECT_EQ(fault.state_base, fault.code_base + 0x1200);
+    EXPECT_EQ(fault.new_arena2_hi, fault.code_base);
+
+    EXPECT_TRUE(lay_out_mem2_top_blob(arena2_lo, fault.new_arena2_hi, loader_hi, 0x2000, 0x10000, wlog, why));
+    EXPECT_EQ(wlog.code_base, fault.new_arena2_hi - 0x12000);
+    EXPECT_EQ(wlog.state_base, wlog.code_base + 0x2000);
+    EXPECT_EQ(wlog.new_arena2_hi, wlog.code_base);
+
+    // Refuses when it would dip below loader_mem2_hi.
+    EXPECT_FALSE(lay_out_mem2_top_blob(arena2_lo, loader_hi + 0x1000, loader_hi, 0x1000, 0x1000, nope, why));
+    EXPECT_TRUE(why.find("no room in the MEM2 arena") != std::string::npos);
+    // Refuses when it would dip below arena2_lo (even with loader_mem2_hi == 0).
+    EXPECT_FALSE(lay_out_mem2_top_blob(arena2_lo, arena2_lo + 0x800, 0, 0x600, 0x400, nope, why));
+}
+
 int main() {
     test_mem2_code_scan();
     test_mem2_code_pieces();
     test_search_reach();
     test_arenas_clear();
+    test_mem2_top_blob_stack();
     test_veneer_room();
     test_choose();
     test_mem2();

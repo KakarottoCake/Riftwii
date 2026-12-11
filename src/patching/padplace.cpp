@@ -265,6 +265,24 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
     return true;
 }
 
+bool lay_out_mem2_top_blob(std::uint32_t arena2_lo, std::uint32_t arena2_end, std::uint32_t loader_mem2_hi,
+                           std::uint32_t code_bytes, std::uint32_t state_bytes, Mem2TopBlobLayout& out,
+                           std::string& why) {
+    out = Mem2TopBlobLayout{};
+    const std::uint64_t bytes = static_cast<std::uint64_t>(code_bytes) + state_bytes;
+    const std::uint32_t base = arena2_end >= bytes ? (arena2_end - static_cast<std::uint32_t>(bytes)) & ~31u : 0;
+    const bool above_loader = loader_mem2_hi == 0 || base >= loader_mem2_hi;
+    if (arena2_end < bytes || base < align_up(arena2_lo) || !above_loader) {
+        why = "no room in the MEM2 arena (" + hex(arena2_lo) + "-" + hex(arena2_end) +
+              ", this loader's memory ends at " + hex(loader_mem2_hi) + ")";
+        return false;
+    }
+    out.code_base = base;
+    out.state_base = base + code_bytes;
+    out.new_arena2_hi = base;
+    return true;
+}
+
 bool search_patch_may_write(const MemoryPatch& p, const std::vector<MemoryRegion>& loaded, std::uint32_t start,
                             std::uint32_t bytes) {
     if (!p.search || p.value.empty() || bytes == 0) return false;

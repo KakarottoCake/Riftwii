@@ -48,10 +48,10 @@ struct FaultHook {
 
 // Before the <memory> patches; `arena1_hi` and `arena2_lo` are the arena
 // ends the other blobs left. With `mem1_veneer`, the MEM2 placement above
-// (the MEM2 arena's end as the other blobs left it, at 0x80003128).
+// (below `arena2_hi` when nonzero, else the MEM2 arena's end at 0x80003128).
 bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                      bool answer_bca, const std::vector<MemoryPatch>& patches, FaultHook& out, std::string& why,
-                     std::uint32_t mem1_veneer = 0, bool record_crashes = true);
+                     std::uint32_t mem1_veneer = 0, bool record_crashes = true, std::uint32_t arena2_hi = 0);
 
 // After the patches, the cheats and the other blobs' hooks.
 bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why);

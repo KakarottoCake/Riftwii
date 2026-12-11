@@ -2177,17 +2177,17 @@ launch:
   them alone: no in-game screenshots, GameCube adapter or crash recording,
   and the video width, deflicker and borders stay as the game has them.
 - **Resident Evil 4** clears the top of the Wii's main memory at its
-  title screen, where RiftWii keeps the code for in-game screenshots,
-  the GameCube adapter and crash recording. It gets no screenshots or
-  crash recording; the adapter's code goes to the top of the Wii's
-  second memory instead, so GameCube controllers on an adapter still
-  work (the game's own Reset then restarts it without them), and
-  *Return to RiftWii* goes to the Wii Menu instead. Its ordinary cheats
-  stay off too, and so do those of Ghostbusters: The Video Game and 007
-  Quantum of Solace, which RiftWii starts the same way: its hooks then
-  use the memory the cheat list would go in, and the game starts without
-  cheats (boot.log: "Codes are off"). A code build whose gameconfig.txt
-  moves the list elsewhere can still run codes.
+  title screen, where RiftWii ordinarily keeps its in-game code, and **007
+  Quantum of Solace** needs all of main memory. RiftWii moves all of its
+  in-game features (screenshots, crash recording, the GameCube adapter and
+  *Controllers act as*, the Wii Remote log, and the mod/RVZ runtime) to
+  the top of the Wii's second memory instead, reached through small jump
+  stubs in low memory, and places the *Return to RiftWii* stub and any
+  ordinary cheat list in low memory beside them. Every RiftWii feature
+  stays on. **Ghostbusters: The Video Game** also clears the top of main
+  memory and cannot run code from the second memory, so it still runs
+  without screenshots, crash recording, the GameCube adapter, or
+  *Controllers act as*.
 - **The Legend of Zelda: Twilight Princess** uses the bottom of the Wii's
   second memory for itself, where RiftWii keeps its working data. RiftWii
   puts its parts at the top of that memory instead, as for Resident Evil

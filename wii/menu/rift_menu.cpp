@@ -18242,7 +18242,9 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working."));
 			else if (ref.what == RowRef::What::GcControllers)
 				// The chosen one's help (GcControllersHelp).
-				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id) || riftwii::game_keeps_mem2_bottom(state.game_id)));
+				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(),
+					(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)) ||
+					riftwii::game_keeps_mem2_bottom(state.game_id)));
 			else if (ref.what == RowRef::What::RegionStrings)
 				say(tr("Lets an imported game use the country names it expects."));
 			else if (ref.what == RowRef::What::Language)
@@ -18382,7 +18384,9 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					const auto choiceHelp = [&](int i) -> std::string {
 						constexpr int kGcChoices = static_cast<int>(sizeof(kGcControllers) / sizeof(kGcControllers[0]));
 						if (ref.what == RowRef::What::GcControllers && i >= 0 && i < kGcChoices)
-							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id) || riftwii::game_keeps_mem2_bottom(state.game_id));
+							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(),
+								(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)) ||
+								riftwii::game_keeps_mem2_bottom(state.game_id));
 						return about;
 					};
 					RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,

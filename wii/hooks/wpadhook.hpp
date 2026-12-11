@@ -42,7 +42,7 @@ struct WpadLogHook {
     std::uint32_t ioctlv = 0;          // IOS_IoctlvAsync (0: no Bluetooth trace or translator)
     bool translate = false;            // the Pro Controller translator, else the trace only
     std::uint32_t tables = 0;          // the game's encryption lookup tables (riftwii/wpadlog.hpp), 0: none
-    std::uint32_t code_base = 0;       // the blob (MEM1)
+    std::uint32_t code_base = 0;       // the blob (MEM1, or MEM2 with `veneer`)
     std::uint32_t code_bytes = 0;
     std::uint32_t print_entry = 0;
     bool usb_diagnostics = false;
@@ -50,6 +50,12 @@ struct WpadLogHook {
     std::uint32_t state_bytes = 0;
     std::uint32_t new_arena1_hi = 0;
     std::uint32_t new_arena2_lo = 0;
+    // A game that clears MEM1's top (Resident Evil 4, 007 Quantum of Solace):
+    // the blob and its log go to the top of the MEM2 arena (its end,
+    // new_arena2_hi, comes down), reached through 3 veneers in low MEM1
+    // (print, exit, IOS_IoctlvAsync).
+    std::uint32_t veneer = 0;  // 0: the blob is in MEM1
+    std::uint32_t new_arena2_hi = 0;
     // What the Pro Controller test did to the firmware probe (RTWLOG_PROBE_*),
     // kept in the log's header: boot.log ends before it is done.
     std::uint32_t probe = 0;
@@ -84,7 +90,8 @@ bool pro_translator_every_link();
 bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    const std::uint32_t known_ios[4], std::uint32_t known_ioctlv,
                    const std::vector<std::array<std::uint8_t, 6>>& pros, bool translate, bool record,
-                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why);
+                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why,
+                   std::uint32_t mem1_veneer = 0, std::uint32_t arena2_hi = 0, std::uint32_t loader_mem2_hi = 0);
 
 // After the patches, the cheats, the other blobs' hooks and Return to
 // RiftWii, which finds __OSLaunchMenu by the instruction the exit hook takes.

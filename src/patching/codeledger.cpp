@@ -7,6 +7,7 @@ namespace riftwii {
 namespace {
 
 constexpr unsigned kWindowWords = Mem2CodeSite::kWindowWords;
+constexpr std::uint32_t kNop = 0x60000000u;
 
 std::int32_t sign_extend(std::uint32_t value, unsigned bits) {
     const std::uint32_t sign = 1u << (bits - 1);
@@ -39,7 +40,7 @@ bool relocate_word(std::uint32_t word, std::uint32_t from, std::uint32_t to, std
 }
 
 int CodeLedger::add_hook(CodeOwner owner, std::uint32_t function, std::uint32_t original, std::uint32_t installed,
-                         std::uint32_t replay_at, std::uint32_t replay_word) {
+                         std::uint32_t replay_at, std::uint32_t replay_word, std::uint8_t replay_words) {
     if (hook_count >= kMaxHooks) return -1;
     const int index = static_cast<int>(hook_count);
     LedgerHook& hook = hooks[hook_count++];
@@ -50,6 +51,7 @@ int CodeLedger::add_hook(CodeOwner owner, std::uint32_t function, std::uint32_t 
     hook.owner = owner;
     hook.live_at = function;
     hook.live_word = installed;
+    hook.live_words = 1;
     if (replay_at == 0) return index;
     // Another owner's hook already on this function, now run from this
     // hook's replay: the one that was live at the function's first word.
@@ -59,6 +61,7 @@ int CodeLedger::add_hook(CodeOwner owner, std::uint32_t function, std::uint32_t 
         under.covered_by = index;
         under.live_at = replay_at;
         under.live_word = replay_word;
+        under.live_words = replay_words == 4 ? 4 : 1;
         hook.covers = n;
         break;
     }
@@ -97,12 +100,14 @@ CodeSettled settle_after_codes(const CodeLedger& ledger, CodeMemory& memory, con
     // over another moves the one under it back to the function's first word.
     std::uint32_t live_at[CodeLedger::kMaxHooks];
     std::uint32_t live_word[CodeLedger::kMaxHooks];
+    std::uint8_t live_words[CodeLedger::kMaxHooks];
     bool out[CodeLedger::kMaxHooks] = {};
     std::uint64_t gone = 0;  // taken out, or a code put its own hook over it
     for (unsigned n = 0; n < count; ++n) {
         const LedgerHook& hook = ledger.hooks[n];
         live_at[n] = hook.live_at;
         live_word[n] = hook.live_word;
+        live_words[n] = hook.live_words;
         const std::uint64_t bit = std::uint64_t{1} << n;
         // Its owner going, or a word it relies on changed by a code.
         out[n] = !stays[static_cast<unsigned>(hook.owner)] ||
@@ -141,7 +146,12 @@ CodeSettled settle_after_codes(const CodeLedger& ledger, CodeMemory& memory, con
         // a newer hook's replay, the same instruction re-encoded there.
         std::uint32_t word = 0;
         if (!relocate_word(hook.original, hook.function, live_at[k], word)) continue;
-        memory.write(live_at[k], &word, 1);
+        if (live_words[k] == 4) {
+            const std::uint32_t restored[4] = {word, kNop, kNop, kNop};
+            memory.write(live_at[k], restored, 4);
+        } else {
+            memory.write(live_at[k], &word, 1);
+        }
         ++result.reverted;
         // What was written is the branch of the hook it sat over, re-encoded
         // where it now lives: that hook is live there now, at the function's
@@ -150,6 +160,7 @@ CodeSettled settle_after_codes(const CodeLedger& ledger, CodeMemory& memory, con
             const unsigned under = static_cast<unsigned>(hook.covers);
             live_at[under] = live_at[k];
             live_word[under] = word;
+            live_words[under] = 1;
         }
     }
     // The MEM2 mappings the pad's code runs from, as installed, only while

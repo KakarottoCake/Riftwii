@@ -50,6 +50,10 @@ struct LedgerHook {
     // `live_word`).
     std::uint32_t live_at = 0;
     std::uint32_t live_word = 0;
+    // How many words the hook occupies at `live_at`: 1 for a single relative
+    // branch, or 4 for a 16-byte absolute jump written in a MEM2 blob's
+    // replay slot (reverted to the original instruction plus 3 nops).
+    std::uint8_t live_words = 1;
     int covered_by = -1;  // the hook put over this one, -1: none
     int covers = -1;      // the hook this one was put over, -1: none
     // A word elsewhere in the game this hook relies on (0: none): a code
@@ -75,9 +79,10 @@ struct CodeLedger {
     // A hook just written at `function` by `owner`; returns its index, or -1
     // with no room (the caller then takes its branch back out). When another
     // owner's hook is already on `function`, `replay_at` is where the new
-    // hook's replay re-branches to it, with `replay_word` (0 otherwise).
+    // hook's replay re-branches to it, with `replay_word` (0 otherwise) and
+    // `replay_words` (1 for a relative branch, 4 for an absolute jump in MEM2).
     int add_hook(CodeOwner owner, std::uint32_t function, std::uint32_t original, std::uint32_t installed,
-                 std::uint32_t replay_at = 0, std::uint32_t replay_word = 0);
+                 std::uint32_t replay_at = 0, std::uint32_t replay_word = 0, std::uint8_t replay_words = 1);
     // Hooks[index] goes in only with hooks[needed] (both the same owner's).
     void require(int index, int needed);
     // Hooks[index] comes out if the word at `at` no longer reads `word`.

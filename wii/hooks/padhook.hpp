@@ -119,6 +119,12 @@ struct PadHook {
     // top it tells a code build, which has always run its code from MEM2,
     // from a game sent there for clearing MEM1's top (Resident Evil 4).
     bool code_build = false;
+    // The slim pad build (no stand-in, no HOME Menu by controller, no Reset
+    // block, only what was plugged in at launch): true for code builds and
+    // games that keep MEM2's bottom; false for games that clear MEM1's top
+    // (Resident Evil 4, 007 Quantum of Solace), which run the full build at
+    // MEM2's top. Set by fetch_pad_build so plan_pad_hook picks the same build.
+    bool slim_build = false;
     // In MEM2, a game whose SDK keeps MEM2 for data only (2009 on): its MEM2
     // set-ups, each rewritten by install_pad_hook to map MEM2 for code too
     // (riftwii/padplace.hpp, scan_mem2_code). Empty: nothing to change.

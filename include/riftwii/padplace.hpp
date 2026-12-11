@@ -85,6 +85,22 @@ struct PadLayout {
 // `mem2_why` says why MEM2 was given up when it falls back to MEM1.
 bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std::string* mem2_why = nullptr);
 
+// Placement for an extra's blob (screenshots, crash recorder, Wii Remote log)
+// at the top of the MEM2 arena when the game clears MEM1's top and runs code
+// from MEM2 (Resident Evil 4, 007 Quantum of Solace).
+struct Mem2TopBlobLayout {
+    std::uint32_t code_base = 0;
+    std::uint32_t state_base = 0;
+    std::uint32_t new_arena2_hi = 0;
+};
+
+// Places `code_bytes` then `state_bytes` (32-byte multiples) below
+// `arena2_end`, above `arena2_lo` and above this loader's MEM2
+// (`loader_mem2_hi`). Returns false with `why` when there is no room.
+bool lay_out_mem2_top_blob(std::uint32_t arena2_lo, std::uint32_t arena2_end, std::uint32_t loader_mem2_hi,
+                           std::uint32_t code_bytes, std::uint32_t state_bytes, Mem2TopBlobLayout& out,
+                           std::string& why);
+
 // Whether a game lets code run from MEM2. The SDK's memory set-up
 // (ConfigMEM2_*, run by OSInit with address translation off) writes MEM2's
 // mapping into DBAT4, and in its 52 and 56 MB layouts (the ones a Wii and
