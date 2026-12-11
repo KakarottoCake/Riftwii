@@ -72,7 +72,6 @@ author = RiftWii contributors
 # Rounded glass, its own gloss drawn in the pictures.
 corners = 0.9
 gloss = no
-bar = dip
 shelf_grain = no
 home_menu = wii
 

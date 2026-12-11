@@ -325,10 +325,9 @@ Theme parse_theme(const std::string& text, std::vector<std::string>& notes) {
                     add_note(notes, line_num, "gloss: \"" + val + "\" is not a boolean (yes/no/true/false/on/off/1/0); the default stays");
                 }
             } else if (key == "bar") {
-                const std::string lower_val = to_lower(val);
-                if (lower_val == "bump") theme.bar_bump = true;
-                else if (lower_val == "dip") theme.bar_bump = false;
-                else add_note(notes, line_num, "bar: \"" + val + "\" is not dip or bump; the default stays");
+                // Retired: Home's bar always dips under the clock now. Older
+                // themes still say "bar = dip" (or "bump"), so the key is
+                // accepted and ignored rather than reported as unknown.
             } else if (key == "shelf_grain") {
                 const std::string lower_val = to_lower(val);
                 if (lower_val == "yes" || lower_val == "true" || lower_val == "on" || lower_val == "1") {

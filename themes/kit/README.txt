@@ -64,8 +64,6 @@ Under [shape] in theme.ini:
 
   corners    How round corners are, 0 (square) to 2.
   gloss      yes: a shine across the top of tiles and buttons.
-  bar        dip: Home's bar sinks under the clock, as the Wii Menu's
-             (the default). bump: it rises there instead.
   home_menu  wii: the HOME Menu as the Wii's own (the default).
              ios6: glossy bars in your bar colour, dark linen between
              them, iOS 6 style buttons with a red Power off (Bookshelf).
@@ -101,8 +99,8 @@ All of these are optional; each falls back to background.png:
                              page): Bookshelf's wall without the shelves.
 
 Each has a _wide version too (856x480). bar.png (640x124) and
-bar_wide.png (856x124) are Home's bottom bar; keep the shape your [shape]
-bar setting says (dip or bump) so the clock and buttons sit right.
+bar_wide.png (856x124) are Home's bottom bar; keep its dip under the
+clock, as the Wii Menu's, so the clock and buttons sit right.
 
 A theme can also loop a short animation instead of every wall picture:
 backdrop_00.png, backdrop_01.png, and so on, with frames and fps under
