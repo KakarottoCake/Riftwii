@@ -447,11 +447,17 @@ void ExtraKeys() {
     report[6] = 127;
     gcad_pad pad{};
     // ZL and ZR alone: the shoulders aren't known, so the stand-in keeps the
-    // GameCube L, R and Z for the Classic Controller's L, R and ZR.
+    // GameCube L, R and Z for the Classic Controller's L, R and ZR, and the
+    // two keys press nothing of their own (one button would otherwise be
+    // both a GameCube button and its own).
     auto some = Parse(Config("ClassicZL=2,10\nClassicZR=2,20\n"));
     report[2] = 0x10;
     CHECK(Decode(some, report.data(), 7, &pad));
-    CHECK(pad.extra == GCAD_EXTRA_ZL);
+    CHECK(pad.extra == 0);
+    report[2] = 0x30;
+    CHECK(Decode(some, report.data(), 7, &pad));
+    CHECK(pad.extra == 0);
+    report[2] = 0x10;
     auto all = Parse(Config("ClassicL=2,10\nClassicR=2,20\nClassicZL=2,40\nClassicZR=2,80\n"));
     CHECK(Decode(all, report.data(), 7, &pad));
     CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_L));

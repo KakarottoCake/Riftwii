@@ -196,6 +196,12 @@ void TestUsbExtraButtons() {
     rtgcwii_pads(&w, pads.s, 1048);
     rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
     EXPECT_EQ(hold, RTHOME_CL_HOME);
+    // A Switch Pro's HOME adds no combo: + held with it stays +.
+    pads.plug(0, kGcStart);
+    w.extra[0] = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, pads.s, 1052);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_HOME | RTHOME_CL_PLUS);
     // A pad whose shoulders aren't known (a controller.ini without RiftWii's
     // keys): the GameCube shape, Z as ZR, and its Power button as -.
     pads.plug(0, kGcL | kGcZ);

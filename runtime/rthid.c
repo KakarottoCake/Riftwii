@@ -256,7 +256,7 @@ typedef char rthid_extras_in_order[(RTHID_CLASSIC_R == RTHID_CLASSIC_L + 1 && RT
 
 /* gcad_pad.extra from RiftWii's own keys (rthid_button). The shoulders
  * count as known only with all four keys: a file naming some keeps the
- * GameCube L, R and Z for the rest. Without a Minus key, the Power key's
+ * GameCube L, R and Z for all of them. Without a Minus key, the Power key's
  * button is - (Select or Share in the PlayStation files, a button no game
  * reads otherwise), but only a single button: many files give Power a
  * combination or a hat's bits, which would press - with other buttons. */
@@ -274,7 +274,10 @@ static uint8_t extras(const rthid_layout* m, const uint8_t* report) {
         }
         if (pressed(m, index, report)) extra |= 1u << k;
     }
-    if (shoulders == 4) extra |= GCAD_EXTRA_SHOULDERS;
+    /* Some shoulder keys alone: none of them, so the pad keeps its GameCube
+     * L, R and Z (one button would otherwise press both a GameCube button
+     * and its own). */
+    extra = shoulders == 4 ? extra | GCAD_EXTRA_SHOULDERS : extra & ~0x0Fu;
     return (uint8_t)extra;
 }
 #endif

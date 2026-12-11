@@ -169,6 +169,8 @@ std::uint8_t reference_extra(const rthid_mapping* m, const uint8_t* report) {
     if (ref_pressed(m, RTHID_CLASSIC_R, report)) extra |= GCAD_EXTRA_R;
     if (ref_pressed(m, RTHID_CLASSIC_ZL, report)) extra |= GCAD_EXTRA_ZL;
     if (ref_pressed(m, RTHID_CLASSIC_ZR, report)) extra |= GCAD_EXTRA_ZR;
+    if (!(extra & GCAD_EXTRA_SHOULDERS))  // some shoulder keys alone count for nothing
+        extra &= static_cast<std::uint8_t>(~(GCAD_EXTRA_L | GCAD_EXTRA_R | GCAD_EXTRA_ZL | GCAD_EXTRA_ZR));
     const uint32_t power = m->buttons[RTHID_POWER].mask;
     const bool one_power = (power & (power - 1u)) == 0;
     if (m->buttons[RTHID_MINUS].offset != RTHID_ABSENT ? ref_pressed(m, RTHID_MINUS, report)

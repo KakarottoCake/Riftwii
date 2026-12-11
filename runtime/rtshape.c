@@ -30,11 +30,14 @@ static uint32_t rtshape_elapsed(uint32_t now, uint32_t noted) { return now - (no
 #define RTSHAPE_STICK_PRESS 128  /* of RTHOME_AXIS_FULL: the control stick past half way is the D-pad */
 
 /* A sample's GameCube buttons as the player's own: while a USB pad's HOME
- * is held, none of the combo's. (An Xbox 360 pad's Guide also holds the
- * combo in the GameCube status, for the way back and the GameCube games;
- * in a Wii controller's shape it is HOME alone.) */
+ * is held with the whole combo, none of the combo's. (An Xbox 360 pad's
+ * Guide also holds the combo in the GameCube status, for the way back and
+ * the GameCube games; in a Wii controller's shape it is HOME alone. A
+ * Switch Pro's HOME adds no combo, so its + held with HOME stays +,
+ * in either shape.) */
 static uint32_t rtshape_held(const struct rtsrc_sample* p) {
-    return p->extra & GCAD_EXTRA_HOME ? p->buttons & ~RTSRC_COMBO : p->buttons;
+    return (p->extra & GCAD_EXTRA_HOME) && (p->buttons & RTSRC_COMBO) == RTSRC_COMBO ? p->buttons & ~RTSRC_COMBO
+                                                                                     : p->buttons;
 }
 
 /* A USB pad's buttons beyond a GameCube controller's (rtsrc_sample.extra)
