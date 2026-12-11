@@ -94,6 +94,28 @@ int ControlWidth(const FlowRow& r) {
     return 0;
 }
 
+// A name too long for its room steps down to the next smaller sizes the
+// menu already uses, at most two steps, before it is cut with "...": a
+// pack's "Select Your Region" showed as "Select Your Regi..." beside the
+// stepper. Only sizes the menu draws elsewhere are tried, so no extra
+// glyph cache is made for this. Returns the size it settled on.
+int FitLabel(GuiText* text, int points, int room) {
+    static constexpr int kSizes[] = {20, 18, 16, 15, 14, 13};
+    text->SetFontSize(points);
+    int steps = 0;
+    for (int smaller : kSizes) {
+        if (text->GetTextWidth() <= room || steps == 2) break;
+        if (smaller >= points) continue;
+        points = smaller;
+        text->SetFontSize(points);
+        ++steps;
+    }
+    // GuiText keeps its cut lines until the width is set again, so the
+    // width goes last, after the size is final.
+    text->SetMaxWidth(room);
+    return points;
+}
+
 }  // namespace
 
 GuiFlowList::GuiFlowList(int x, int y, int w, int n)
@@ -281,7 +303,8 @@ void GuiFlowList::Draw() {
             const FlowRow& r = (*rows)[index];
             label[i]->SetText(r.label.c_str());
             const bool note = r.kind == FlowRow::Kind::Info && r.value.empty();
-            label[i]->SetFontSize(r.heading ? 20 : note ? 15 : 18);
+            labelPoints[i] = r.heading ? 20 : note ? 15 : 18;
+            label[i]->SetFontSize(labelPoints[i]);
             label[i]->SetColor(r.dim ? skin::kInkDim : r.indent ? skin::kInkSoft : skin::kInk);
             // GuiText translates what it is given, but an action's value
             // gets the arrow first, and "Rescan  >" is no catalog key: the
@@ -312,10 +335,11 @@ void GuiFlowList::Draw() {
                 // Chevrons and facts stay at the row's end rather than under the name.
                 else if (OpensScreen(r)) end = kOpensW;
                 else if (r.kind == FlowRow::Kind::Info && !r.value.empty()) end = std::min(value[i]->GetTextWidth(), kChipW - 20);
-                label[i]->SetFontSize(r.heading ? 18 : note ? 14 : 16);
+                const int compactPoints = r.heading ? 18 : note ? 14 : 16;
+                label[i]->SetFontSize(compactPoints);
                 const int textRoom = room - (end ? end + kPad : 0);
                 stackedButton[i] = onButton && label[i]->GetTextWidth() > textRoom;
-                label[i]->SetMaxWidth(stackedButton[i] ? room : textRoom);
+                labelPoints[i] = FitLabel(label[i], compactPoints, stackedButton[i] ? room : textRoom);
                 if (!onButton && r.kind != FlowRow::Kind::Info) value[i]->SetMaxWidth(textRoom);
                 detail[i]->SetText(nullptr);
                 continue;
@@ -335,7 +359,7 @@ void GuiFlowList::Draw() {
                 control = StepperWidth(index);
             }
             const int labelRoom = textRoom - (control ? control + kPad : 0);
-            label[i]->SetMaxWidth(labelRoom);
+            labelPoints[i] = FitLabel(label[i], labelPoints[i], labelRoom);
             detail[i]->SetText(r.detail.empty() ? nullptr : r.detail.c_str());
             detail[i]->SetColor(skin::kInkDim);
             detail[i]->SetMaxWidth(labelRoom);
@@ -416,7 +440,9 @@ void GuiFlowList::Draw() {
             Menu_DrawRectangle(left, y + rowH - 1, lineRight - left, 1, skin::WithAlpha(skin::kDivider, alpha), 1);
         }
 
-        const int labelH = r.heading ? 20 : (r.kind == FlowRow::Kind::Info && !fact) ? 15 : 18;
+        // The label's own size (FitLabel may have made it smaller), so a
+        // shrunk name stays centred on the row.
+        const int labelH = labelPoints[i];
         const int labelX = x0 + kPad + (r.indent ? 22 : 0);
         if (r.icon)
             skin::DrawRgb5a3(r.icon, kIconSide, kIconSide, static_cast<float>(labelX), static_cast<float>(y + (rowH - kIconSide) / 2),
@@ -429,7 +455,7 @@ void GuiFlowList::Draw() {
                                 !SwitchSaysIt(r);
         const bool buttonUnder = compact && stackedButton[i] && cards && r.button && !r.value.empty();
         if (compact) {
-            const int compactPoints = r.heading ? 18 : (r.kind == FlowRow::Kind::Info && !fact) ? 14 : 16;
+            const int compactPoints = labelPoints[i];
             const int nameTop = y + kCardGap + kCompactTop;
             int labelY = y + (rowH - compactPoints) / 2 - 2;
             if (buttonUnder) labelY = nameTop - 1;
@@ -440,7 +466,8 @@ void GuiFlowList::Draw() {
             label[i]->SetPosition(textLeft, y + (rowH - labelH) / 2 - 2);
             label[i]->Draw();
         } else {
-            label[i]->SetPosition(textLeft, y + rowH / 2 - 21);
+            const int fullPoints = r.heading ? 20 : (r.kind == FlowRow::Kind::Info && !fact) ? 15 : 18;
+            label[i]->SetPosition(textLeft, y + rowH / 2 - 21 + (fullPoints - labelH) / 2);
             label[i]->Draw();
             detail[i]->SetPosition(textLeft, y + rowH / 2 + 3);
             detail[i]->Draw();
