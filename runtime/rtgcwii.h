@@ -28,6 +28,15 @@
 #include "rtnative.h"
 
 #define RTGCWII_CHANNELS 4u
+/* Default's USB pads as Classic Controllers (rtgcwii.usb_only): the
+ * Classic Controller form's builds only, where a USB pad's port is known
+ * (GCAD_EXTRA_USB, filled with the extra buttons). */
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_FORM_NUNCHUK) && !defined(RT_PAD_FORM_SIDEWAYS) && \
+    !defined(RT_PAD_FORM_POINTING) && !defined(RT_PAD_FORM_GAMECUBE)
+#define RTGCWII_USB_ONLY 1
+#else
+#define RTGCWII_USB_ONLY 0
+#endif
 #define RTGCWII_PAD_BYTES 12u
 
 /* rtgcwii.info_answers: what the hooked WPADGetInfo(Async) gets on the
@@ -151,6 +160,13 @@ struct rtgcwii {
     uint32_t ports_motor_off;
     /* Where each slot's rumble went (RTGCWII_MOTOR_*), 0: nowhere (off). */
     uint8_t motor_to[RTGCWII_CHANNELS];
+    /* "Controllers act as" on Default (the Classic Controller form): the
+     * stand-in plays USB pads only (rtgcwii.extra's GCAD_EXTRA_USB); every
+     * other port counts as empty to it, so the game keeps that controller
+     * as a GameCube controller. 0: every port, as a chosen form or a pack's.
+     * Loader-filled; read only where RTGCWII_USB_ONLY (in every build's
+     * struct, so the loader's layout is each build's). */
+    uint32_t usb_only;
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game

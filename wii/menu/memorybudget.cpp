@@ -138,7 +138,15 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     // Remote + Nunchuk, Sideways or Pointing Wii Remote) puts the hook in for
     // the Wii's own GameCube ports even with no adapter or USB pads, and
     // takes the chosen stand-in's build and its state.
-    const std::string gc_controllers = state.model.effective_gc_controllers();  // a pack's form too
+    // Default with a USB pad seen (and no code build, nor a game that clears
+    // MEM1's top): USB controllers play as Classic Controllers, through the
+    // Classic Controller stand-in (gameextras.cpp's UsbClassicOnDefault, as
+    // the menu's view of the pads tells it).
+    const std::string chosen = state.model.effective_gc_controllers();  // a pack's form too
+    const bool usb_classic = chosen == "off" && settings.usb_input != "off" && view.hid_pads != 0 &&
+                             state.model.code_builds().empty() &&
+                             !clears_mem1_top && !game_needs_most_of_mem2(id);
+    const std::string gc_controllers = usb_classic ? std::string("classic") : chosen;
     // A Wii U has no GameCube ports of its own: with no adapter the
     // Classic Controller choice's hook doesn't go in (padhook.cpp). The
     // other choices read real Classic Controllers, which need no adapter,

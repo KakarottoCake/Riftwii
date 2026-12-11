@@ -6179,3 +6179,9 @@ msgstr "El USB {1} no ofrece una conexión de almacenamiento compatible con esta
 
 msgid "USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."
 msgstr "El USB {1} usa sectores no compatibles. Los juegos necesitan sectores de 512 bytes."
+
+msgid "USB: Classic"
+msgstr "USB: Clásico"
+
+msgid "USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers."
+msgstr "Los mandos USB funcionan como Mando Clásico; los mandos del adaptador de GameCube no cambian. En un juego que solo acepta mandos de GameCube, elige Mando de GameCube para que los mandos USB funcionen como mandos de GameCube."

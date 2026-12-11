@@ -10,6 +10,7 @@
 
 #include "boot.hpp"
 #include "codebuilds.hpp"
+#include "hidpads.hpp"
 #include "i18n.hpp"
 #include "loadersettings.hpp"
 #include "log.hpp"
@@ -19,6 +20,7 @@
 #include "online.hpp"
 #include "padcalstore.hpp"
 #include "textfile.hpp"
+#include "riftwii/gxpatches.hpp"
 #include "riftwii/homeorder.hpp"
 #include "riftwii/settingsfile.hpp"
 #include "riftwii/imagevolume.hpp"
@@ -587,6 +589,11 @@ bool CheckCodeBuilds(const FrontendState& state, std::string& error) {
     return PrepareCodeBuilds(state.model, state.game_id, CheatGct(state, count, false), launch, error);
 }
 
+bool UsbClassicOnDefault(const FrontendState& state) {
+    return state.model.pack_gc_controllers().empty() && HidPadsConnected() && state.model.code_builds().empty() &&
+           !riftwii::game_clears_mem1_top(state.game_id) && !riftwii::game_needs_most_of_mem2(state.game_id);
+}
+
 void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headless) {
     LaunchExtras extras;
     extras.game_id = state.game_id;
@@ -617,6 +624,18 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     extras.gc_standin_sideways = gc_controllers == "sideways";
     extras.gc_standin_pointing = gc_controllers == "pointing";
     extras.gc_standin_gamecube = gc_controllers == "gamecube";
+    // Default (no form chosen, none from a pack): USB controllers play as
+    // Classic Controllers where a USB pad was seen in the menu, USB input is
+    // on and the adapter's driver runs (it serves the USB pads too). The
+    // GameCube adapter's controllers, and the Wii's own ports', stay as they
+    // are. A code build, or a game that clears MEM1's top, keeps USB pads as
+    // GameCube controllers (the launch leaves the stand-in out there).
+    // (A launch from autorun or another loader can come before the menu
+    // has looked for USB pads: their layouts are loaded first, as the
+    // launch's own adapter set-up does.)
+    if (!extras.gc_standin) HidPadsPreload();
+    extras.gc_usb_classic = !extras.gc_standin && UsbClassicOnDefault(state);
+    if (extras.gc_usb_classic) extras.gc_standin = true;
     extras.region_strings = state.model.game.region_strings == "on";
     extras.wfc_domain = wfc_domain(extras.server, Settings().wfc_domain);
     const std::string& adapter = Settings().gc_adapter;

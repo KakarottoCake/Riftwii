@@ -217,6 +217,13 @@ struct PadHook {
     // Controllers as GameCube controllers, through the game's PADRead; the
     // GameCube controllers stay as they are.
     bool standin_gamecube = false;
+    // "Controllers act as" on Default with a USB pad seen in the menu: the
+    // Classic Controller stand-in for USB pads only (rtgcwii.usb_only); the
+    // adapter's and the Wii's own GameCube controllers stay as they are.
+    bool standin_usb_only = false;
+    // find_pad_functions got as far as taking the adapter's handle (its
+    // refusals before that are about the game, not the adapter).
+    bool handle_tried = false;
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on
     // the info's answer before it uses a Wii Remote), 0: not hooked.
     std::uint32_t wpad_info = 0;

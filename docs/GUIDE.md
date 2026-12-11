@@ -1805,8 +1805,9 @@ and product IDs, for example `1234_5678`:
 3. `sd:/controller.ini`, when its VID and PID match the pad.
 4. RiftWii's own layout for the pad, if it has one.
 
-Where **Controllers act as** has a USB pad play as a Classic Controller,
-its buttons go by name and place, as on a Wii U Pro Controller: the top
+Where **Controllers act as** has a USB pad play as a Classic Controller
+(on Default too, where it reads "Default (USB: Classic)"; see
+[CONTROLLER_OVERRIDE.md](CONTROLLER_OVERRIDE.md)), its buttons go by name and place, as on a Wii U Pro Controller: the top
 shoulder buttons are L and R, the lower ones ZL and ZR, Select, Share,
 Create or Back is −, and the home or PS button is HOME (as a Wii Remote,
 a pad's − and HOME are the Wii Remote's). RiftWii's own layouts for the

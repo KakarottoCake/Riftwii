@@ -2549,6 +2549,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
               "handle is taken";
         return false;
     }
+    out.handle_tried = true;
     if (!take_adapter_handle(out.fd, out.version, out.known_dev, why, &out.devices_unknown)) {
         // Classic Controllers need no adapter: with the functions they need,
         // the hook goes in without one, as with no adapter in use (above;
@@ -3531,6 +3532,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->rumble_setting = out.rumble_setting;
         state->pad_control_motor = out.motor;
         state->ports_motor_off = out.gc_rumble_off ? 1u : 0u;
+        // Default's USB pads as Classic Controllers: the stand-in leaves the
+        // other ports to the game (rtgcwii.usb_only).
+        state->usb_only = out.standin_usb_only ? 1u : 0u;
         // A game whose PADRead was found but not its PADControlMotor: the
         // Wii's own ports are the game's to read (no pad code polling there),
         // so nothing can tell their motors; only the adapter's rumble.

@@ -6179,3 +6179,9 @@ msgstr "USB {1}にはこのWiiで使えるストレージ接続がありませ�
 
 msgid "USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."
 msgstr "USB {1}のセクターサイズには対応していません。ゲームファイルには512バイトのセクターが必要です。"
+
+msgid "USB: Classic"
+msgstr "USB: クラシック"
+
+msgid "USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers."
+msgstr "USBコントローラはクラシックコントローラとして使えます。ゲームキューブアダプターにつないだコントローラは変わりません。ゲームキューブコントローラにしか対応していないゲームでは、「ゲームキューブコントローラ」を選ぶとUSBコントローラがゲームキューブコントローラとして使えます。"

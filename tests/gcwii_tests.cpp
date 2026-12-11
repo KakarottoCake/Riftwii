@@ -749,6 +749,38 @@ void TestRumble() {
     EXPECT_TRUE(!RTGCWII_MOTOR_IS_REMOTE(RTGCWII_MOTOR_NONE));
 }
 
+// "Controllers act as" on Default (rtgcwii.usb_only): the stand-in plays
+// only the ports a USB pad fills (GCAD_EXTRA_USB); the adapter's port stays
+// free for the game, as a GameCube controller, and a USB pad that goes
+// leaves its channel as usual.
+void TestUsbOnlyOnDefault() {
+#if RTGCWII_USB_ONLY
+    rtgcwii w = fresh();
+    w.usb_only = 1;
+    Pads pads;
+    pads.plug(0, kGcA);  // the adapter's controller
+    pads.plug(1, kGcA);  // a USB pad
+    w.extra[1] = GCAD_EXTRA_USB;
+    rtgcwii_pads(&w, pads.s, 1000);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
+    // With every port: both play (a chosen form or a pack's).
+    rtgcwii all = fresh();
+    all.extra[1] = GCAD_EXTRA_USB;
+    rtgcwii_pads(&all, pads.s, 1000);
+    EXPECT_EQ(rtgcwii_on(&all, 0), 1);
+    EXPECT_EQ(rtgcwii_on(&all, 1), 1);
+    // The USB pad unplugged (its mark gone with it): its channel goes after
+    // the grace period; the adapter's port never took one.
+    pads.unplug(1);
+    w.extra[1] = 0;
+    rtgcwii_pads(&w, pads.s, 1016);
+    rtgcwii_pads(&w, pads.s, 1016 + kGrace);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+#endif
+}
+
 int main() {
     TestRumble();
     TestProbeCount();
@@ -767,6 +799,7 @@ int main() {
     TestSkipMissingCallback();
     TestDroppedReportAndHomeKeep();
     TestConnectedOnly();
+    TestUsbOnlyOnDefault();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

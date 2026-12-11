@@ -40,6 +40,13 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
 // Whether the code builds turned on for the game (with its cheats) can
 // run; `error` says why not, for the game page. Needs the card mounted.
 bool CheckCodeBuilds(const FrontendState& state, std::string& error);
+// "Controllers act as" on Default (where no pack asks for a form): whether USB
+// controllers play as Classic Controllers in this game (a USB pad RiftWii
+// can use plugged in, HidPadsConnected: a layout on the card alone isn't
+// enough; no code build turned on, and not a game that clears
+// MEM1's top, nor New Super Mario Bros. Wii, which needs most of MEM2 and
+// takes no Classic Controller: game_needs_most_of_mem2). The row's "Default (USB: Classic)" and the launch both ask.
+bool UsbClassicOnDefault(const FrontendState& state);
 
 // Which games were started from RiftWii (sd:/riftwii/history.txt), read
 // once.

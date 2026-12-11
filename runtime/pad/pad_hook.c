@@ -3325,6 +3325,10 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
         s[10] = 0;
 #if GCAD_EXTRAS && !defined(RT_PAD_NO_HOME)
         extra[i] = pad.extra;
+#if RTGCWII_USB_ONLY
+        /* A USB pad's port, for Default's stand-in (rtgcwii.usb_only). */
+        if (!(c->flags & RT_PAD_FLAG_DEMO) && g->port_source[i] >= GCAD_PORTS) extra[i] |= GCAD_EXTRA_USB;
+#endif
 #endif
         mask |= 1u << i;
         if (!pad.wireless) motor |= 0x80000000u >> i;  /* PADRead's "has a motor" bits */

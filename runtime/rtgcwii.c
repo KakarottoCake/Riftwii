@@ -40,11 +40,22 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
      * all at rest (buttons up, sticks centred, no motion); it still comes
      * and goes as usual. */
     uint8_t at_rest[RTGCWII_PAD_BYTES];  /* (on the stack: the blob has no .rodata) */
+#if RTGCWII_USB_ONLY
+    /* On Default, a port with no USB pad: no controller, to the stand-in. */
+    uint8_t absent[RTGCWII_PAD_BYTES];
+#endif
     uint32_t i;
     for (i = 0; i < RTGCWII_PAD_BYTES; ++i) at_rest[i] = 0;
+#if RTGCWII_USB_ONLY
+    for (i = 0; i < RTGCWII_PAD_BYTES; ++i) absent[i] = 0;
+    absent[RTSRC_PAD_ERR] = 0xFF;  /* PAD_ERR_NO_CONTROLLER */
+#endif
     for (i = 0; i < RTGCWII_CHANNELS; ++i) {
         const uint32_t bit = 1u << i;
         const uint8_t* s = status + i * RTGCWII_PAD_BYTES;
+#if RTGCWII_USB_ONLY
+        if (w->usb_only && !(w->extra[i] & GCAD_EXTRA_USB)) s = absent;
+#endif
         const enum rtsrc_event event = rtsrc_port(
             &w->src, i, w->slot.inputless && (int8_t)s[RTSRC_PAD_ERR] == 0 ? at_rest : s, w->slot.grace, now);
         if (event == RTSRC_ARRIVED || event == RTSRC_REPORT) {

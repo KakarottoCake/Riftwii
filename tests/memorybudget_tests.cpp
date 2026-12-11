@@ -17,6 +17,7 @@ static int g_failures = 0;
 namespace riftwii::wii {
 static LoaderSettings settings;
 static bool adapter_plugged = false;
+static unsigned usb_pads = 0;  // the menu's view: USB pads reporting
 static bool wii_u = false;
 
 bool is_wii_u() { return wii_u; }
@@ -30,6 +31,7 @@ std::string EffectiveSaveMode(const FrontendState& state) {
 bool GcAdapterMenuLastView(GcAdapterView& view) {
     view.open = adapter_plugged;
     view.link = adapter_plugged ? GCAD_LINK_POLL : GCAD_LINK_NONE;
+    view.hid_pads = usb_pads;
     return true;
 }
 }  // namespace riftwii::wii
@@ -216,9 +218,53 @@ static void test_private_mem2_bottom_budget() {
     settings.screenshots = "off";
 }
 
+// "Controllers act as" on Default with a USB pad seen: USB controllers play
+// as Classic Controllers, so the Classic Controller stand-in is counted (its
+// build and state) where the plain build was; not with USB input off, nor
+// in New Super Mario Bros. Wii (game_needs_most_of_mem2), nor where a form
+// is chosen.
+static void test_usb_classic_on_default() {
+    FrontendState state;
+    state.game_id = "RMCE01";
+    state.model.save_mode = "nand";
+    state.use_sd = true;
+    state.sd_catalog.games.push_back(ImageGame{});
+    settings.gc_adapter = "auto";
+    adapter_plugged = true;
+    settings.usb_input = "on";
+    usb_pads = 0;
+    const ExtrasBudget plain = EstimateExtras(state);
+    usb_pads = 1;
+    const ExtrasBudget usb = EstimateExtras(state);
+    const auto standin_state = (sizeof(rtgcwii) + 31) & ~std::size_t(31);
+    EXPECT_EQ(usb.mem1(), plain.mem1());
+    EXPECT_EQ(usb.mem2() - plain.mem2(), kBudgetClassicFull - budget_pad.size + standin_state);
+    EXPECT_TRUE(usb.list().find("crash recorder") != std::string::npos);
+    // A chosen form is counted as before, whatever USB pads are seen.
+    state.model.game.gc_controllers = "gamecube";
+    const ExtrasBudget gamecube = EstimateExtras(state);
+    usb_pads = 0;
+    EXPECT_EQ(EstimateExtras(state).total(), gamecube.total());
+    state.model.game.gc_controllers.clear();
+    // USB input off: the plain build, USB pads or not.
+    usb_pads = 1;
+    settings.usb_input = "off";
+    EXPECT_EQ(EstimateExtras(state).total(), plain.total());
+    settings.usb_input = "on";
+    // New Super Mario Bros. Wii takes no Classic Controller and needs most
+    // of MEM2: the plain build.
+    state.game_id = "SMNE01";
+    const ExtrasBudget nsmbw = EstimateExtras(state);
+    usb_pads = 0;
+    EXPECT_EQ(EstimateExtras(state).total(), nsmbw.total());
+    settings.gc_adapter = "off";
+    adapter_plugged = false;
+}
+
 int main() {
     test_adapter_budget();
     test_private_mem2_bottom_budget();
+    test_usb_classic_on_default();
     test_clears_mem1_top_adapter_budget();
     test_code_build_adapter_budget();
     test_classic_without_adapter();

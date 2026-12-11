@@ -212,6 +212,10 @@ typedef struct gcad_pad {
  * Controller's L, R, ZL and ZR come from the bits above, not from the
  * GameCube L, R and Z (a pad without it keeps the GameCube shape). */
 #define GCAD_EXTRA_SHOULDERS 0x40u
+/* Set by the pad code, not a decoder: the port's controller is a USB pad
+ * (gcad.port_source past the adapter's ports), not the adapter's. On
+ * Default the stand-in takes only these (rtgcwii.usb_only). */
+#define GCAD_EXTRA_USB 0x80u
 /* Only a Wii controller stand-in reads them (RT_PAD_STANDIN: those pad
  * builds, whose driver is built with it and the form too, and the host
  * tests), and not the one the other way round (RT_PAD_FORM_GAMECUBE,
