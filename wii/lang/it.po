@@ -6138,6 +6138,24 @@ msgstr "La ricerca USB attende le richieste precedenti. Riprova più tardi o ria
 msgid "libogc: USB storage request lifetime and interface reference."
 msgstr "libogc: riferimento per la gestione delle richieste e le interfacce di archiviazione USB."
 
+msgid "# Code in RiftWii"
+msgstr "# Codice in RiftWii"
+
+msgid "# Learned from"
+msgstr "# Appreso da"
+
+msgid "# Fonts, pictures and music"
+msgstr "# Caratteri, immagini e musica"
+
+msgid "# Translations"
+msgstr "# Traduzioni"
+
+msgid "# Game names, covers and cheats"
+msgstr "# Nomi dei giochi, copertine e trucchi"
+
+msgid "# The GNU General Public License, version 3"
+msgstr "# La GNU General Public License, versione 3"
+
 msgid "USB {1} has no storage connection supported by this Wii. Try another USB enclosure."
 msgstr "USB {1} non offre una connessione di archiviazione supportata da questa Wii. Prova un altro contenitore USB."
 

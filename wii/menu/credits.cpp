@@ -13,6 +13,19 @@ namespace {
 // 16 MiB line. One paragraph per line, an empty line for a gap, and
 // {version} for this build's version.
 constexpr const char* kVersionMark = "{version}";
+// A section's heading in credits.txt (and in its translations).
+constexpr const char* kHeadingMark = "# ";
+// An entry's name ends at its first ": "; one longer than this is a
+// sentence that happens to hold a colon, and stays one paragraph.
+constexpr std::size_t kLongestName = 90;
+// An entry's description is indented under its name: about three
+// characters of the line's width.
+constexpr std::size_t kDetailIndent = 3;
+
+using Style = CreditLine::Style;
+
+// Wraps `text` and adds its lines in `style`.
+void AddStyled(const std::string& text, std::size_t width, Style style, std::vector<CreditLine>& out);
 
 // Word-wrapped to `width` bytes; long words are cut between UTF-8 characters.
 void Wrap(const std::string& text, std::size_t width, std::vector<std::string>& out) {
@@ -48,11 +61,13 @@ void Wrap(const std::string& text, std::size_t width, std::vector<std::string>& 
 // The license's paragraphs, rewrapped: a paragraph starts after a blank
 // line or at an indented line (the license indents each paragraph's
 // first line, and every line of its title block and sample notice).
-void AddLicence(std::size_t width, std::vector<std::string>& out) {
+void AddLicence(std::size_t width, std::vector<CreditLine>& styled) {
+    std::vector<std::string> out;
     // LICENSE, zstd-compressed in the start-up stash (Makefile.wii).
     std::string text;
     if (!stash::UnpackText("licence.zst", text)) {
-        out.push_back("The license could not be unpacked. It is at https://www.gnu.org/licenses/gpl-3.0.txt");
+        styled.push_back({"The license could not be unpacked. It is at https://www.gnu.org/licenses/gpl-3.0.txt",
+                          Style::Plain});
         return;
     }
     std::string paragraph;
@@ -78,22 +93,59 @@ void AddLicence(std::size_t width, std::vector<std::string>& out) {
         }
     }
     flush();
+    for (std::string& line : out) styled.push_back({std::move(line), Style::Plain});
+}
+
+void AddStyled(const std::string& text, std::size_t width, Style style, std::vector<CreditLine>& out) {
+    std::vector<std::string> lines;
+    Wrap(text, width, lines);
+    for (std::string& line : lines) out.push_back({std::move(line), style});
+}
+
+// One credit inside a section: "Name: what it gave" as the name's line and
+// the rest indented under it; a paragraph with no colon as names alone.
+void AddEntry(const std::string& shown, std::size_t width, std::vector<CreditLine>& out) {
+    // Japanese writes the colon full width (U+FF1A, three bytes).
+    static const std::string kWideColon = "\xEF\xBC\x9A";
+    std::size_t colon = shown.find(": ");
+    std::size_t after = 2;
+    const std::size_t wide = shown.find(kWideColon);
+    if (wide != std::string::npos && (colon == std::string::npos || wide < colon)) {
+        colon = wide;
+        after = kWideColon.size();
+    }
+    if (colon == std::string::npos || colon == 0 || colon > kLongestName) {
+        // A list of names with nothing after it (the libraries RiftWii
+        // links): all of it is names.
+        AddStyled(shown, width, Style::Name, out);
+        return;
+    }
+    std::string name = shown.substr(0, colon);
+    // French sets its colon off with a space ("libogc : ...").
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    const std::size_t detail_width = width > kDetailIndent ? width - kDetailIndent : width;
+    AddStyled(name, width, Style::Name, out);
+    AddStyled(shown.substr(colon + after), detail_width, Style::Detail, out);
 }
 
 // credits.txt's paragraphs, each through tr() so a translation can stand
 // in for one, with {version} filled in.
-void AddCredits(std::size_t width, std::vector<std::string>& out) {
+void AddCredits(std::size_t width, std::vector<CreditLine>& out) {
     std::string text;
     if (!stash::UnpackText("credits.zst", text)) {
-        Wrap("RiftWii " RIFTWII_VERSION, width, out);
-        out.emplace_back();
+        AddStyled("RiftWii " RIFTWII_VERSION, width, Style::Plain, out);
+        out.push_back({});
         const char* message = tr(
             "The credits could not be unpacked. NOTICE.md, in the source and in each release, lists every piece of RiftWii with its origin and license.");
-        Wrap(message, width, out);
-        out.emplace_back();
+        AddStyled(message, width, Style::Plain, out);
+        out.push_back({});
         return;
     }
     const std::string version_mark = kVersionMark;
+    const std::string heading_mark = kHeadingMark;
+    // The notice comes first, as plain text; entries are split into name
+    // and description only from the first heading on.
+    bool in_sections = false;
     std::size_t at = 0;
     while (at < text.size()) {
         // A line ends at LF, CRLF (a Windows checkout) or a lone CR (an old
@@ -111,22 +163,42 @@ void AddCredits(std::size_t width, std::vector<std::string>& out) {
             shown.replace(mark, version_mark.size(), RIFTWII_VERSION);
             mark += sizeof(RIFTWII_VERSION) - 1;
         }
-        Wrap(shown, width, out);
+        if (paragraph.empty()) {
+            out.push_back({});
+        } else if (paragraph.compare(0, heading_mark.size(), heading_mark) == 0) {
+            // The mark is the key's; a translation may keep it or not.
+            if (shown.compare(0, heading_mark.size(), heading_mark) == 0) shown.erase(0, heading_mark.size());
+            in_sections = true;
+            AddStyled(shown, width, Style::Heading, out);
+        } else if (in_sections) {
+            AddEntry(shown, width, out);
+        } else {
+            AddStyled(shown, width, Style::Plain, out);
+        }
     }
 }
 
 }  // namespace
 
-std::vector<std::string> CreditsLines(std::size_t width) {
-    std::vector<std::string> out;
+std::vector<CreditLine> CreditsRows(std::size_t width) {
+    std::vector<CreditLine> out;
     AddCredits(width, out);
     AddLicence(width, out);
-    // No run of blank rows.
-    std::vector<std::string> lines;
-    for (const std::string& line : out) {
-        if (line.empty() && (lines.empty() || lines.back().empty())) continue;
-        lines.push_back(line);
+    // No run of blank rows, and none straight under a heading.
+    std::vector<CreditLine> lines;
+    for (CreditLine& line : out) {
+        if (line.text.empty() &&
+            (lines.empty() || lines.back().text.empty() || lines.back().style == Style::Heading)) {
+            continue;
+        }
+        lines.push_back(std::move(line));
     }
+    return lines;
+}
+
+std::vector<std::string> CreditsLines(std::size_t width) {
+    std::vector<std::string> lines;
+    for (CreditLine& line : CreditsRows(width)) lines.push_back(std::move(line.text));
     return lines;
 }
 

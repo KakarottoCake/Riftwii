@@ -6138,6 +6138,24 @@ msgstr "USB 검색이 이전 요청을 기다리고 있습니다. 나중에 다�
 msgid "libogc: USB storage request lifetime and interface reference."
 msgstr "libogc: USB 저장 장치 요청 관리와 인터페이스 참고 자료."
 
+msgid "# Code in RiftWii"
+msgstr "# RiftWii에 포함된 코드"
+
+msgid "# Learned from"
+msgstr "# 참고한 자료"
+
+msgid "# Fonts, pictures and music"
+msgstr "# 글꼴, 그림, 음악"
+
+msgid "# Translations"
+msgstr "# 번역"
+
+msgid "# Game names, covers and cheats"
+msgstr "# 게임 이름, 표지, 치트"
+
+msgid "# The GNU General Public License, version 3"
+msgstr "# GNU 일반 공중 사용 허가서 버전 3"
+
 msgid "USB {1} has no storage connection supported by this Wii. Try another USB enclosure."
 msgstr "USB {1}에 이 Wii가 지원하는 저장 장치 연결이 없습니다. 다른 USB 케이스를 사용해 보세요."
 

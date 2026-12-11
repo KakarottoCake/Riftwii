@@ -15,6 +15,9 @@ std::string attribution;
 // The translation of credits.txt's "RiftWii {version}" line; empty leaves
 // that line out, so the other tests see the attribution alone.
 std::string version_line;
+// When set, the stash gives this as credits.txt and tr() hands every key
+// back unchanged (StyledSections).
+std::string styled_text;
 
 #define EXPECT(condition) do { if (!(condition)) { std::cerr << __LINE__ << ": " #condition "\n"; ++failures; } } while (0)
 
@@ -91,6 +94,47 @@ void VersionAfterTranslation() {
     EXPECT(!lines.empty() && lines.front() == "Version " RIFTWII_VERSION);
 }
 
+// Headings, names and descriptions: the notice stays plain, a "# " line is
+// a heading without its mark, and from there on "Name: what" splits into
+// the name and its indented description (a French " : " and a Japanese
+// full-width colon too); a paragraph with no colon is all names.
+void StyledSections() {
+    using riftwii::wii::CreditLine;
+    using Style = CreditLine::Style;
+    styled_text =
+        "Notice: stays one paragraph\n\n# Code\n\nTool by Someone (MIT): the boot\n\n"
+        "libogc : reference\n\n\xE3\x83\x95\xE3\x82\xA9\xE3\x83\xB3\xE3\x83\x88\xEF\xBC\x9A"
+        "M PLUS\n\nNo colon here\n";
+    const auto rows = riftwii::wii::CreditsRows(80);
+    styled_text.clear();
+    // The license's absent-stash message follows the credits.
+    const std::vector<std::pair<std::string, Style>> expected = {
+        {"Notice: stays one paragraph", Style::Plain},
+        {"", Style::Plain},
+        {"Code", Style::Heading},
+        {"Tool by Someone (MIT)", Style::Name},
+        {"the boot", Style::Detail},
+        {"", Style::Plain},
+        {"libogc", Style::Name},
+        {"reference", Style::Detail},
+        {"", Style::Plain},
+        {"\xE3\x83\x95\xE3\x82\xA9\xE3\x83\xB3\xE3\x83\x88", Style::Name},
+        {"M PLUS", Style::Detail},
+        {"", Style::Plain},
+        {"No colon here", Style::Name},
+    };
+    EXPECT(rows.size() > expected.size());
+    for (std::size_t i = 0; i < expected.size() && i < rows.size(); ++i) {
+        EXPECT(rows[i].text == expected[i].first);
+        EXPECT(rows[i].style == expected[i].second);
+    }
+    // The plain list is the same lines without their styles.
+    styled_text = "# Code\n\nTool: the boot\n";
+    const auto plain = riftwii::wii::CreditsLines(80);
+    styled_text.clear();
+    EXPECT(plain.size() >= 3 && plain[0] == "Code" && plain[1] == "Tool" && plain[2] == "the boot");
+}
+
 }  // namespace
 
 namespace riftwii::wii {
@@ -98,6 +142,7 @@ namespace riftwii::wii {
 const char* tr(const char* english) {
     // Isolate the translated attribution while still exercising CreditsLines.
     const std::string key = english;
+    if (!styled_text.empty()) return english;
     if (key == "RiftWii {version}") return version_line.c_str();
     return key.rfind("Emulator covers:", 0) == 0 ? attribution.c_str() : "";
 }
@@ -108,6 +153,10 @@ namespace stash {
 bool UnpackText(const char* name, std::string& text, bool* no_memory) {
     if (no_memory != nullptr) *no_memory = false;
     if (std::string(name) != "credits.zst") return false;
+    if (!styled_text.empty()) {
+        text = styled_text;
+        return true;
+    }
     // CRLF after one line and a lone CR after the other: both end a line.
     text = "RiftWii {version}\r\nEmulator covers: libretro-thumbnails contributors.\r";
     return true;
@@ -120,6 +169,7 @@ int main() {
     TranslatedAttribution();
     CharacterBoundaries();
     VersionAfterTranslation();
+    StyledSections();
     EXPECT(Wrapped("one two three", 7) == (std::vector<std::string>{"one two", "three"}));
     EXPECT(Wrapped("longword", 4) == (std::vector<std::string>{"long", "word"}));
     return failures ? 1 : 0;

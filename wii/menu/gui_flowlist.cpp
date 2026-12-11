@@ -305,7 +305,10 @@ void GuiFlowList::Draw() {
             const bool note = r.kind == FlowRow::Kind::Info && r.value.empty();
             labelPoints[i] = r.heading ? 20 : note ? 15 : 18;
             label[i]->SetFontSize(labelPoints[i]);
-            label[i]->SetColor(r.dim ? skin::kInkDim : r.indent ? skin::kInkSoft : skin::kInk);
+            label[i]->SetColor(r.dim      ? skin::kInkDim
+                               : r.accent ? skin::kAccentInk
+                               : r.indent ? skin::kInkSoft
+                                          : skin::kInk);
             // GuiText translates what it is given, but an action's value
             // gets the arrow first, and "Rescan  >" is no catalog key: the
             // value is translated here, before the arrow (issue 84). A value
