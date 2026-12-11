@@ -15,9 +15,9 @@ namespace {
 constexpr const char* kVersionMark = "{version}";
 // A section's heading in credits.txt (and in its translations).
 constexpr const char* kHeadingMark = "# ";
-// An entry's name ends at its first ": "; one longer than this is a
-// sentence that happens to hold a colon, and stays one paragraph.
-constexpr std::size_t kLongestName = 90;
+// An entry's name ends at its first " // " (credits.txt marks it, since a
+// name can hold a colon: "Mario Kart: Double Dash!!").
+constexpr const char* kNameEnd = " // ";
 // An entry's description is indented under its name: about three
 // characters of the line's width.
 constexpr std::size_t kDetailIndent = 3;
@@ -102,30 +102,21 @@ void AddStyled(const std::string& text, std::size_t width, Style style, std::vec
     for (std::string& line : lines) out.push_back({std::move(line), style});
 }
 
-// One credit inside a section: "Name: what it gave" as the name's line and
-// the rest indented under it; a paragraph with no colon as names alone.
+// One credit inside a section: "Name // what it gave" as the name's line
+// and the rest indented under it; a paragraph with no mark as names alone.
 void AddEntry(const std::string& shown, std::size_t width, std::vector<CreditLine>& out) {
-    // Japanese writes the colon full width (U+FF1A, three bytes).
-    static const std::string kWideColon = "\xEF\xBC\x9A";
-    std::size_t colon = shown.find(": ");
-    std::size_t after = 2;
-    const std::size_t wide = shown.find(kWideColon);
-    if (wide != std::string::npos && (colon == std::string::npos || wide < colon)) {
-        colon = wide;
-        after = kWideColon.size();
-    }
-    if (colon == std::string::npos || colon == 0 || colon > kLongestName) {
+    const std::string name_end = kNameEnd;
+    const std::size_t mark = shown.find(name_end);
+    if (mark == std::string::npos || mark == 0) {
         // A list of names with nothing after it (the libraries RiftWii
         // links): all of it is names.
         AddStyled(shown, width, Style::Name, out);
         return;
     }
-    std::string name = shown.substr(0, colon);
-    // French sets its colon off with a space ("libogc : ...").
-    while (!name.empty() && name.back() == ' ') name.pop_back();
+    const std::string name = shown.substr(0, mark);
     const std::size_t detail_width = width > kDetailIndent ? width - kDetailIndent : width;
     AddStyled(name, width, Style::Name, out);
-    AddStyled(shown.substr(colon + after), detail_width, Style::Detail, out);
+    AddStyled(shown.substr(mark + name_end.size()), detail_width, Style::Detail, out);
 }
 
 // credits.txt's paragraphs, each through tr() so a translation can stand
