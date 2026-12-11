@@ -354,6 +354,29 @@ void TestInstaller() {
         CHECK(!plan_wpad_log(dol, arena1, arena1, arena2, ios, ioctlv, {},
                              translate, record, {}, hook, why));
         CHECK(!hook.active);
+        // A game can own MEM2's bottom even though its arena start is low.
+        // The real planner must put the selected image's state at the top
+        // and pass that address to its context in every log/translator mode.
+        restore();
+        constexpr std::uint32_t top_end = 0x933E0000;
+        constexpr std::uint32_t private_end = 0x91100000;
+        *At<std::uint32_t>(0x80003128) = top_end;
+        CHECK(plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                            ioctlv, {}, translate, record, {}, hook, why, private_end));
+        CHECK(hook.state_base == ((top_end - hook.state_bytes) & ~31u));
+        CHECK(hook.state_base >= private_end);
+        CHECK(hook.new_arena2_lo == arena2);
+        CHECK(hook.new_arena2_hi == hook.state_base);
+        CHECK(At<rt_wlog_context>(hook.code_base + 64)->state == hook.state_base);
+        conflict.offset = hook.state_base;
+        CHECK(!plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                             ioctlv, {}, translate, record, {conflict}, hook, why, private_end));
+        CHECK(!hook.active);
+        *At<std::uint32_t>(0x80003128) = private_end;
+        CHECK(!plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                             ioctlv, {}, translate, record, {}, hook, why, private_end));
+        CHECK(!hook.active);
+        *At<std::uint32_t>(0x80003128) = 0x90040000;
     }
     restore();
     WpadLogHook hook;

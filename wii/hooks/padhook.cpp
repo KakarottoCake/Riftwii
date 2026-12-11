@@ -511,6 +511,7 @@ bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes, co
 riftwii::PadSpans spans_of(const PadHook& hook) {
     riftwii::PadSpans spans;
     spans.place = hook.place;
+    spans.state_at_mem2_top = hook.state_top_floor != 0;
     spans.code_base = hook.code_base;
     spans.code_bytes = hook.code_bytes;
     spans.state_base = hook.state_base;
@@ -3063,6 +3064,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // to its arena's end. Written before the jump, the blob stays out of it.
     where.loader_mem2_lo = mem::kMem2Floor;
     where.loader_mem2_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    where.state_top_floor = out.state_top_floor;
     where.low_veneers = mem1_veneer;
     where.code_bytes = out.code_bytes;
     where.state_bytes = out.state_bytes;
@@ -3181,7 +3183,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.state_base = placed.state_base;
     out.veneer = placed.veneer;
     out.new_arena2_hi = placed.new_arena2_hi;
-    // At MEM2's top the MEM1 arena and the MEM2 arena's start stay as they were.
+    // With state at MEM2's top, only the MEM1 code lowers MEM1's arena;
+    // the MEM2 arena's start stays as it was.
     if (out.restart_os != 0) out.restart_block = out.state_base + restart_block_at;
     out.new_arena1_hi = placed.new_arena1_hi;
     out.new_arena2_lo = placed.new_arena2_lo;

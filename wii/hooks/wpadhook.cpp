@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "log.hpp"
+#include "riftwii/blobstate.hpp"
 #include "hidpads.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/returnto.hpp"
@@ -103,7 +104,7 @@ bool prepare_ioctlv(const WpadLogHook& hook, const rt_wlog_header& h) {
 bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    const std::uint32_t known_ios[4], std::uint32_t known_ioctlv,
                    const std::vector<std::array<std::uint8_t, 6>>& pros, bool translate, bool record,
-                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why) {
+                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why, std::uint32_t state_top_floor) {
     out = WpadLogHook{};
     if (!record && !translate) {
         why = "neither logging nor Pro Controller translation was requested";
@@ -186,13 +187,16 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     }
 
     // 3. Memory: the blob below the MEM1 arena's top, the log at the
-    //    bottom of the MEM2 arena.
+    //    bottom of MEM2, or its top with state_top_floor.
     out.code_bytes = align_up(h.size);
     out.state_bytes = rt_wlog_state_bytes(record, out.translate);
     out.code_base = (arena1_hi - out.code_bytes) & ~31u;
-    out.state_base = align_up(arena2_lo);
     const std::uint32_t arena2_end = load_word(kMem2ArenaEndField);
-    if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || out.state_base + out.state_bytes > arena2_end) {
+    BlobStatePlacement state;
+    const bool state_fits = plan_blob_state(arena2_lo, arena2_end, out.state_bytes, state_top_floor, state);
+    out.state_base = state.base;
+    out.new_arena2_hi = state.new_arena2_hi;
+    if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || !state_fits) {
         char buf[160];
         std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
                       arena1_hi, mem1_floor, arena2_lo, arena2_end);
@@ -209,7 +213,7 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         }
     }
     out.new_arena1_hi = out.code_base;
-    out.new_arena2_lo = out.state_base + out.state_bytes;
+    out.new_arena2_lo = state.new_arena2_lo;
 
     // 4. The blob and its context; the hooks come last. The log needs
     //    nothing now (MEM2's bottom is still this loader's until the

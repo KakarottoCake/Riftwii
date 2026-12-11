@@ -186,8 +186,31 @@ static void test_clears_mem1_top_adapter_budget() {
     settings.gc_adapter = "off";
 }
 
+static void test_private_mem2_bottom_budget() {
+    for (const char* id : {"RZDE01", "RZDP01", "RZDJ01"}) {
+        FrontendState state;
+        state.game_id = id;
+        state.model.save_mode = "nand";
+        state.use_sd = true;
+        state.sd_catalog.games.push_back(ImageGame{});
+        settings.gc_adapter = "off";
+        settings.screenshots = "on";
+        const ExtrasBudget without = EstimateExtras(state);
+        EXPECT_TRUE(without.list().find("crash recorder") != std::string::npos);
+        EXPECT_TRUE(without.list().find("screenshots") != std::string::npos);
+        state.model.game.gc_controllers = "nunchuk";
+        const ExtrasBudget with = EstimateExtras(state);
+        EXPECT_TRUE(with.list().find("crash recorder") != std::string::npos);
+        EXPECT_EQ(with.mem1() - without.mem1(), kBudgetNunchukFull);
+        EXPECT_EQ(with.mem2() - without.mem2(), ((sizeof(gcad_hub) + 31) & ~std::size_t(31)) +
+                                               ((sizeof(rtgcwii) + 31) & ~std::size_t(31)));
+    }
+    settings.screenshots = "off";
+}
+
 int main() {
     test_adapter_budget();
+    test_private_mem2_bottom_budget();
     test_clears_mem1_top_adapter_budget();
     test_code_build_adapter_budget();
     test_classic_without_adapter();

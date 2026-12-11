@@ -5,12 +5,14 @@
 #include <gccore.h>
 #include <ogc/cache.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <sys/stat.h>
 
 #include "log.hpp"
+#include "riftwii/blobstate.hpp"
 #include "riftwii/fat32.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/symsearch.hpp"
@@ -292,7 +294,7 @@ bool find_vsd_image(const std::string& name, VsdImage& out, std::string& why) {
 bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice& device, std::uint32_t arena1_hi,
                    std::uint32_t mem1_floor, std::uint32_t arena2_lo, std::uint32_t mem1_veneers,
                    const std::vector<MemoryPatch>& patches, VsdHook& out, std::string& why, bool after_runtime,
-                   std::uint32_t runtime_stage, const std::uint32_t* known_functions) {
+                   std::uint32_t runtime_stage, const std::uint32_t* known_functions, std::uint32_t mem2_floor) {
     out = VsdHook{};
     const vsd_header& h = header();
     if (riftwii_vsd_bin_size < sizeof(vsd_header) || h.magic != VSD_MAGIC || h.version != VSD_VERSION ||
@@ -368,7 +370,10 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
     out.data_bytes = out.state_bytes + (out.code_in_mem2 ? out.code_bytes : 0);
     const std::uint32_t arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
     const std::uint32_t loader_top = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
-    out.data_base = (arena2_end - out.data_bytes) & ~31u;
+    BlobStatePlacement top;
+    const bool top_fits = plan_blob_state(arena2_lo, arena2_end, out.data_bytes,
+                                          std::max(loader_top, mem2_floor), top);
+    out.data_base = top.base;
     if (out.code_in_mem2) {
         out.code_base = out.data_base;
         out.state_base = out.data_base + out.code_bytes;
@@ -405,7 +410,7 @@ bool plan_vsd_hook(const DolHeader& dol, const VsdImage& image, const VsdDevice&
             why = buf;
             return false;
         }
-    } else if (arena2_end < out.data_bytes || out.data_base < loader_top || out.data_base < align_up(arena2_lo)) {
+    } else if (!top_fits) {
         char buf[160];
         std::snprintf(buf, sizeof(buf), "no room in the MEM2 arena (0x%08x-0x%08x, this loader's memory ends at 0x%08x)",
                       arena2_lo, arena2_end, loader_top);

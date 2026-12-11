@@ -50,6 +50,7 @@ struct WpadLogHook {
     std::uint32_t state_bytes = 0;
     std::uint32_t new_arena1_hi = 0;
     std::uint32_t new_arena2_lo = 0;
+    std::uint32_t new_arena2_hi = 0;  // state at MEM2's top, else zero
     // What the Pro Controller test did to the firmware probe (RTWLOG_PROBE_*),
     // kept in the log's header: boot.log ends before it is done.
     std::uint32_t probe = 0;
@@ -81,10 +82,12 @@ bool pro_translator_every_link();
 // file to a pack's save folder), all 0 to search the game; `known_ioctlv`
 // the IOS_IoctlvAsync the resident found (0: searched). `pros` are the
 // Pro Controller pairings' addresses, as SYSCONF keeps them.
+// state_top_floor != 0: reserve state below MEM2's end, above this
+// floor (the game's private memory and the loader); code stays in MEM1.
 bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    const std::uint32_t known_ios[4], std::uint32_t known_ioctlv,
                    const std::vector<std::array<std::uint8_t, 6>>& pros, bool translate, bool record,
-                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why);
+                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why, std::uint32_t state_top_floor = 0);
 
 // After the patches, the cheats, the other blobs' hooks and Return to
 // RiftWii, which finds __OSLaunchMenu by the instruction the exit hook takes.

@@ -115,6 +115,7 @@ struct PadHook {
     // where plan_pad_hook put it coming out (MEM2 falls back to MEM1
     // without room there).
     PadPlace place = PadPlace::Mem1;
+    std::uint32_t state_top_floor = 0;  // reserve state at MEM2's top when nonzero
     // A code build (Project+ and the like), as the launch decided. At MEM2's
     // top it tells a code build, which has always run its code from MEM2,
     // from a game sent there for clearing MEM1's top (Resident Evil 4).
@@ -137,7 +138,7 @@ struct PadHook {
     std::uint32_t new_arena1_hi = 0; // the veneers in MEM2, code_base in MEM1 (unchanged at MEM2's top)
     std::uint32_t new_arena2_lo = 0; // the end of the state (unchanged at MEM2's top)
     std::uint32_t veneer = 0;        // the first veneer: below the MEM1 arena's top (MEM2), in low MEM1 (MEM2's top), 0 in MEM1
-    std::uint32_t new_arena2_hi = 0; // at MEM2's top: the MEM2 arena's new end (== code_base), else 0
+    std::uint32_t new_arena2_hi = 0; // MEM2's new end: code_base for Mem2Top, state_base for top state, else 0
     std::int32_t fd = -1;            // /dev/usb/hid
     std::uint32_t version = 0;       // 4 or 5
     std::int32_t known_dev = -1;     // the adapter's v5 device id from libogc's list, -1: none

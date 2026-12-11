@@ -49,9 +49,11 @@ struct FaultHook {
 // Before the <memory> patches; `arena1_hi` and `arena2_lo` are the arena
 // ends the other blobs left. With `mem1_veneer`, the MEM2 placement above
 // (the MEM2 arena's end as the other blobs left it, at 0x80003128).
+// state_top_floor != 0: reserve state below MEM2's end, above this
+// floor (the game's private memory and the loader); code stays in MEM1.
 bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                      bool answer_bca, const std::vector<MemoryPatch>& patches, FaultHook& out, std::string& why,
-                     std::uint32_t mem1_veneer = 0, bool record_crashes = true);
+                     std::uint32_t mem1_veneer = 0, bool record_crashes = true, std::uint32_t state_top_floor = 0);
 
 // After the patches, the cheats and the other blobs' hooks.
 bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why);

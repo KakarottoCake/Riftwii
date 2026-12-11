@@ -10,6 +10,7 @@
 
 #include "fault_hook.h"
 #include "log.hpp"
+#include "riftwii/blobstate.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii_fault_bin.h"
@@ -60,7 +61,7 @@ bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
 
 bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                      bool answer_bca, const std::vector<MemoryPatch>& patches, FaultHook& out, std::string& why,
-                     std::uint32_t mem1_veneer, bool record_crashes) {
+                     std::uint32_t mem1_veneer, bool record_crashes, std::uint32_t state_top_floor) {
     out = FaultHook{};
     const rt_fault_header& h = header();
     if (riftwii_fault_bin_size < sizeof(rt_fault_header) || h.magic != RT_FAULT_MAGIC ||
@@ -97,7 +98,8 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
     }
 
     // 2. Memory: the blob below the MEM1 arena's top, its state at the
-    //    bottom of the MEM2 arena. For a code build, which uses all of
+    //    bottom of MEM2, or its top with state_top_floor. For a code
+    //    build, which uses all of
     //    MEM1, both at the MEM2 arena's top instead, its end lowered (as
     //    the virtual SD card does: the start stays, Project M's codes read
     //    fixed addresses in Brawl's MEM2 heaps).
@@ -121,10 +123,16 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
         out.new_arena2_hi = base;
     } else {
         out.code_base = (arena1_hi - out.code_bytes) & ~31u;
-        out.state_base = align_up(arena2_lo);
+    }
+    BlobStatePlacement state;
+    const bool state_fits = mem1_veneer != 0 ||
+                            plan_blob_state(arena2_lo, arena2_end, out.state_bytes, state_top_floor, state);
+    if (mem1_veneer == 0 && state_fits) {
+        out.state_base = state.base;
+        out.new_arena2_hi = state.new_arena2_hi;
     }
     if (mem1_veneer == 0 &&
-        (arena1_hi < out.code_bytes || out.code_base < mem1_floor || out.state_base + out.state_bytes > arena2_end)) {
+        (arena1_hi < out.code_bytes || out.code_base < mem1_floor || !state_fits)) {
         char buf[160];
         std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
                       arena1_hi, mem1_floor, arena2_lo, arena2_end);
@@ -142,7 +150,7 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
         }
     }
     out.new_arena1_hi = mem1_veneer != 0 ? arena1_hi : out.code_base;
-    out.new_arena2_lo = mem1_veneer != 0 ? arena2_lo : out.state_base + out.state_bytes;
+    out.new_arena2_lo = mem1_veneer != 0 ? arena2_lo : state.new_arena2_lo;
 
     // 3. The blob and its context; the hook comes last. The state needs
     //    nothing now (MEM2's bottom is still this loader's until the

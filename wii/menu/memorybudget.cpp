@@ -98,10 +98,10 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     const bool rvz = is_rvz(state);
     const bool protected_game = gx_protected_game(id);
     const bool clears_mem1_top = game_clears_mem1_top(id);
-    // Twilight Princess keeps MEM2's bottom for itself: boot.cpp places as
-    // for a game that clears MEM1's top.
+    // Twilight Princess leaves MEM1 alone. Its code stays there, while
+    // boot.cpp reserves the data from MEM2's top instead of its bottom.
     const bool keeps_mem2_bottom = game_keeps_mem2_bottom(id);
-    const bool whole_mem1 = code_build || clears_mem1_top || keeps_mem2_bottom;
+    const bool whole_mem1 = code_build || clears_mem1_top;
 
     // The mods' runtime (wii/launch/resident.cpp): its code below the MEM1 arena's
     // top (in MEM2 when the game needs all of MEM1), its data in MEM2. Brawl's
@@ -162,7 +162,7 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
         // then either; JackW6809 on #651). With the code in MEM2 it's back.
         // The game page's Crash logs Off leaves it out the same way.
         const bool crash_logs = state.model.game.crash_logs != "off";
-        if (crash_logs && (!standin || pad_place != PadPlace::Mem1))
+        if (crash_logs && (!standin || pad_place != PadPlace::Mem1 || keeps_mem2_bottom))
             b.add(tr("crash recorder"), blob_bytes<rt_fault_header>(riftwii_fault_bin), align(sizeof(rt_fault_state)));
         if (settings.screenshots != "off")
             b.add(tr("screenshots"), blob_bytes<rt_shot_header>(riftwii_shot_bin), align(sizeof(rt_shot_state)));

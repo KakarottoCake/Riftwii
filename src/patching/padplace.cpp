@@ -4,6 +4,7 @@
 
 #include <cstdio>
 
+#include "riftwii/blobstate.hpp"
 #include "riftwii/checkedalloc.hpp"
 
 namespace riftwii {
@@ -158,11 +159,11 @@ PadPlace choose_pad_place(const PadPlaceInput& in) {
     // the MEM2 arena's top, as their runtime does, with no room for even the
     // veneers at the MEM1 arena's top. Without code from MEM2 (Ghostbusters)
     // there is nowhere left, for a code build of it too (CodeRabbit on #670).
-    // A game that uses MEM2's bottom itself (Twilight Princess) overwrote
-    // the code there, and the state the MEM1 fallback keeps there too.
-    if (in.code_build || in.clears_mem1_top || in.keeps_mem2_bottom)
+    // A game that owns MEM2's bottom (Twilight Princess) leaves MEM1
+    // alone: keep code there, with state reserved at MEM2's top.
+    if (in.code_build || in.clears_mem1_top)
         return in.runs_no_mem2_code ? PadPlace::Off : PadPlace::Mem2Top;
-    if (in.runs_no_mem2_code || in.mem1_asked) return PadPlace::Mem1;
+    if (in.keeps_mem2_bottom || in.runs_no_mem2_code || in.mem1_asked) return PadPlace::Mem1;
     return PadPlace::Mem2;
 }
 
@@ -202,7 +203,7 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
             why = "no place in low memory for its jumps";
             return false;
         }
-        if (in.arena2_end < bytes || base < align_up(in.arena2_lo) || !above_loader) {
+        if (in.arena2_end < bytes || base < align_up(in.arena2_lo) || base < in.state_top_floor || !above_loader) {
             why = "no room in the MEM2 arena (" + hex(in.arena2_lo) + "-" + hex(in.arena2_end) +
                   ", this loader's memory ends at " + hex(in.loader_mem2_hi) + ")";
             return false;
@@ -245,23 +246,24 @@ bool lay_out_pad(const PadLayoutInput& in, PadLayout& out, std::string& why, std
         out.fell_back = true;
     }
     // MEM1: the code below the arena's top, the state at the MEM2 arena's
-    // start, as before the move; that state is written before the jump too,
+    // start, or its top with state_top_floor; state is written before the jump too,
     // so it stays out of this loader's MEM2 as the code in MEM2 does
     // (CodeRabbit CLI).
     const std::uint32_t base = in.arena1_hi >= code ? (in.arena1_hi - code) & ~31u : 0;
-    const std::uint32_t state_base = align_up(in.arena2_lo);
-    const std::uint64_t state_end = static_cast<std::uint64_t>(state_base) + state;
-    if (in.arena1_hi < code || base < in.mem1_floor || state_end > in.arena2_end ||
-        in_loader(state_base, static_cast<std::uint32_t>(state_end))) {
+    BlobStatePlacement placed_state;
+    const bool state_fits = plan_blob_state(in.arena2_lo, in.arena2_end, state, in.state_top_floor, placed_state);
+    if (in.arena1_hi < code || base < in.mem1_floor || !state_fits ||
+        in_loader(placed_state.base, placed_state.base + state)) {
         why = "no room (" + arenas + ")";
         out.fell_back = false;
         return false;
     }
     out.place = PadPlace::Mem1;
     out.code_base = base;
-    out.state_base = state_base;
+    out.state_base = placed_state.base;
     out.new_arena1_hi = base;
-    out.new_arena2_lo = static_cast<std::uint32_t>(state_end);
+    out.new_arena2_lo = placed_state.new_arena2_lo;
+    out.new_arena2_hi = placed_state.new_arena2_hi;
     return true;
 }
 
@@ -293,6 +295,7 @@ bool pad_arenas_clear(const PadSpans& pad, std::uint32_t arena1_hi, std::uint32_
                                                                   : 0u;
     if (mem1_part != 0 && (arena1_hi > mem1_part || os_arena1_hi > mem1_part)) return false;
     if (pad.place == PadPlace::Mem2Top) return arena2_hi <= pad.code_base;
+    if (pad.state_at_mem2_top) return arena2_hi <= pad.state_base;
     // The state is last at the bottom of MEM2 (after the code in MEM2).
     return std::uint64_t{arena2_lo} >= std::uint64_t{pad.state_base} + pad.state_bytes;
 }

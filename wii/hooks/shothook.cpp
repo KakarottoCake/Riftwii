@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "log.hpp"
+#include "riftwii/blobstate.hpp"
 #include "padhook.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/symsearch.hpp"
@@ -62,7 +63,7 @@ bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t& target
 bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                     std::uint32_t arena2_lo, const ShotIpc& known, std::uint32_t pad_read, bool pad_read_in_patch, bool demo,
                     bool direct,
-                    const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why) {
+                    const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why, std::uint32_t state_top_floor) {
     out = ShotHook{};
     out.demo = demo;
     const rt_shot_header& h = header();
@@ -122,14 +123,17 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     }
 
     // 2. Memory: the blob below the MEM1 arena's top, the state and the
-    //    frame at the bottom of the MEM2 arena.
+    //    frame at MEM2's bottom, or its top with state_top_floor.
     out.code_bytes = align_up(h.size);
     out.code_base = (arena1_hi - out.code_bytes) & ~31u;
     const std::uint32_t state_bytes = align_up(sizeof(rt_shot_state));
     out.state_bytes = state_bytes + (direct ? 0u : align_up(RTSHOT_FRAME_BYTES));
-    out.state_base = align_up(arena2_lo);
     const std::uint32_t arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
-    if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || out.state_base + out.state_bytes > arena2_end) {
+    BlobStatePlacement state;
+    const bool state_fits = plan_blob_state(arena2_lo, arena2_end, out.state_bytes, state_top_floor, state);
+    out.state_base = state.base;
+    out.new_arena2_hi = state.new_arena2_hi;
+    if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || !state_fits) {
         char buf[160];
         std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
                       arena1_hi, mem1_floor, arena2_lo, arena2_end);
@@ -146,7 +150,7 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
         }
     }
     out.new_arena1_hi = out.code_base;
-    out.new_arena2_lo = out.state_base + out.state_bytes;
+    out.new_arena2_lo = state.new_arena2_lo;
 
     // 3. The blob and its context; the hooks come last. The state is
     //    zeroed by the blob itself at its first call: MEM2's bottom is

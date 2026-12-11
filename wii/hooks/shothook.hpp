@@ -40,6 +40,7 @@ struct ShotHook {
     std::uint32_t state_bytes = 0;
     std::uint32_t new_arena1_hi = 0;
     std::uint32_t new_arena2_lo = 0;
+    std::uint32_t new_arena2_hi = 0;  // state at MEM2's top, else zero
 };
 
 // The IOS functions the blob calls, when another blob has hooked them:
@@ -60,10 +61,12 @@ struct ShotIpc {
 // written straight from the frame buffer), for games that need all their
 // memory, such as big mods: Newer Super Mario Bros. Wii crashes on its
 // title screen with 0.8 MB of MEM2 gone, and runs with 300 KB.
+// state_top_floor != 0: reserve state below MEM2's end, above this
+// floor (the game's private memory and the loader); code stays in MEM1.
 bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                     std::uint32_t arena2_lo, const ShotIpc& known, std::uint32_t pad_read, bool pad_read_in_patch, bool demo,
                     bool direct,
-                    const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why);
+                    const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why, std::uint32_t state_top_floor = 0);
 
 // Last of the hooks (after the patches, the cheats and the adapter's).
 bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why);
