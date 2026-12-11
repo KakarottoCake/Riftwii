@@ -2201,6 +2201,9 @@ launch:
   the first memory. In-game screenshots, crash recording, Wii Remote logs,
   *Controllers act as*, ordinary cheats and *Return to RiftWii* remain
   available, including from an RVZ, a network share or with a mod pack.
+  A code build (a mod pack that brings its own code) is the exception, as
+  in every game: it needs all of the game's memory, so it runs without
+  screenshots or the Wii Remote log.
   These are the planned placements; crash recording and the Wii Remote
   log have not yet been tested in this game.
 - **New Super Mario Bros. Wii** (its disc check), **Resident Evil 4**
