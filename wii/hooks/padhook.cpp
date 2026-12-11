@@ -3400,7 +3400,11 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     }
     // The screenshots and the crash recorder stay: nothing after the codes
     // judges their memory. The walk does the rest (riftwii/codeledger.hpp).
-    const bool stays[riftwii::kCodeOwners] = {pad_stays, true, true};
+    // With no pad code at all, the pad owns nothing: the MEM2 set-ups an
+    // extra recorded are put back only while an installed extra needs them
+    // (ledger.mappings_needed_by_extras), not for a pad that isn't there,
+    // or a code's own start-up write there would be undone (CodeRabbit on #753).
+    const bool stays[riftwii::kCodeOwners] = {keep.active && pad_stays, true, true};
     WiiCodeMemory memory;
     AfterCodes result;
     result.pad_stays = pad_stays;
