@@ -75,6 +75,10 @@ public:
     virtual bool read(const std::string& path, std::uint64_t offset, void* buffer,
                       std::size_t length, std::string& error) = 0;
     virtual void disconnect() = 0;
+    // Whether the last failure was SMB signing's (a reply that failed its
+    // check, or one that should have been signed), so a scan can tell it
+    // from a folder it simply cannot read (#715).
+    virtual bool signing_failed() const { return false; }
 };
 
 enum class Format { Iso, Wbfs, Rvz };

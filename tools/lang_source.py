@@ -12827,6 +12827,15 @@ T["The server's signed replies could not be checked. See session.log."] = (
 KO["The server's signed replies could not be checked. See session.log."] = '서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요.'
 FR["The server's signed replies could not be checked. See session.log."] = 'Les réponses signées du serveur n’ont pas pu être vérifiées. Consultez session.log.'
 
+T["The Wii has no good random numbers for this server's login, because none of its settings could be read. Save a network connection or pair a Wii Remote, then try again. See session.log."] = (
+    'La Wii no tiene buenos números aleatorios para el inicio de sesión de este servidor, porque no se pudo leer ninguno de sus ajustes. Guarda una conexión de red o vincula un Wii Remote y vuelve a intentarlo. Consulta session.log.',
+    'このサーバーのログインに使える十分な乱数がWiiにありません。本体の設定をどれも読み取れませんでした。ネットワーク接続を保存するかWiiリモコンを登録してから、もう一度お試しください。session.logを確認してください。',
+    'O Wii não tem bons números aleatórios para o login deste servidor, porque nenhuma das suas configurações pôde ser lida. Salve uma conexão de rede ou pareie um Wii Remote e tente de novo. Consulte session.log.',
+    'Il Wii non ha buoni numeri casuali per l’accesso a questo server, perché nessuna delle sue impostazioni è stata leggibile. Salva una connessione di rete o associa un Wii Remote, poi riprova. Consulta session.log.',
+)
+KO["The Wii has no good random numbers for this server's login, because none of its settings could be read. Save a network connection or pair a Wii Remote, then try again. See session.log."] = '이 서버 로그인에 쓸 만한 난수가 Wii에 없습니다. 본체 설정을 하나도 읽을 수 없었습니다. 네트워크 연결을 저장하거나 Wii 리모컨을 페어링한 뒤 다시 시도하세요. session.log를 확인하세요.'
+FR["The Wii has no good random numbers for this server's login, because none of its settings could be read. Save a network connection or pair a Wii Remote, then try again. See session.log."] = 'La Wii n’a pas de bons nombres aléatoires pour la connexion à ce serveur, car aucun de ses réglages n’a pu être lu. Enregistrez une connexion réseau ou associez une Wiimote, puis réessayez. Consultez session.log.'
+
 T["The server accepted the login, but this user may not read the share. Check the share's permissions."] = (
     'El servidor aceptó el inicio de sesión, pero este usuario no tiene permiso para leer la carpeta compartida. Comprueba sus permisos.',
     'ログインできましたが、このユーザーは共有を読み取れません。共有のアクセス権限を確認してください。',

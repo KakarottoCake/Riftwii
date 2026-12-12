@@ -524,7 +524,10 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
         std::string why;
         if (!share.list(folders[i], entries, why) || !validate_listing(entries, why)) {
             note(log, context, "The share folder could not be scanned: " + why + ".");
-            if (i != 0) continue;
+            // A reply that failed its signature ends the connection: what
+            // is left of the scan would be partial, so it fails as a whole.
+            if (i != 0 && !share.signing_failed()) continue;
+            out.clear();
             error = why;
             return false;
         }

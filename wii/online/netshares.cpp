@@ -82,6 +82,8 @@ public:
     // than the key exchange asks for. Each take renews the card's seed
     // file (entropy.hpp has no way to take bytes without that write), once
     // per SMB login.
+    bool random_ready() const override { return EntropySeeded(); }
+
     bool random_bytes(std::uint8_t* out, std::size_t length) override {
         if (!EntropySeeded()) {
             logf("SMB login: the random numbers have only the clock and the console's ID behind them "
@@ -214,6 +216,9 @@ void test_share() {
                 case netshare::ConnectFailure::Signing:
                     g_test_result.failure = ShareTestFailure::Signing;
                     break;
+                case netshare::ConnectFailure::RandomSource:
+                    g_test_result.failure = ShareTestFailure::Random;
+                    break;
                 default:
                     g_test_result.failure = ShareTestFailure::Protocol;
                     break;
@@ -223,7 +228,10 @@ void test_share() {
             if (netshare::discover(client, g_test_address, games, error, share_log, nullptr, NetCancelRequested)) {
                 g_test_result.games = games.size();
             } else {
-                g_test_result.failure = ShareTestFailure::Folder;
+                // A reply that failed its signature is not a folder the
+                // player can fix.
+                g_test_result.failure = client.signing_failed() ? ShareTestFailure::Signing
+                                                                : ShareTestFailure::Folder;
             }
         }
         client.disconnect();

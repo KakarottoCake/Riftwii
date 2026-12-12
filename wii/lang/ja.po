@@ -6042,6 +6042,9 @@ msgstr "サーバーがSMBを拒否したか、非対応の設定を要求して
 msgid "The server's signed replies could not be checked. See session.log."
 msgstr "サーバーの署名付き応答を確認できませんでした。session.logを確認してください。"
 
+msgid "The Wii has no good random numbers for this server's login, because none of its settings could be read. Save a network connection or pair a Wii Remote, then try again. See session.log."
+msgstr "このサーバーのログインに使える十分な乱数がWiiにありません。本体の設定をどれも読み取れませんでした。ネットワーク接続を保存するかWiiリモコンを登録してから、もう一度お試しください。session.logを確認してください。"
+
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "ログインできましたが、このユーザーは共有を読み取れません。共有のアクセス権限を確認してください。"
 

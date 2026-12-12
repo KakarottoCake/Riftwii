@@ -104,7 +104,7 @@ constexpr std::uint32_t kStatusLogonFailure = 0xc000006d;
 // BadDialect and Encryption are about what the server asks for, not about
 // a reply that failed its check.
 enum class SigningFailure {
-    None, GuestLogin, BadSignature, Unsigned, UnsignedError, NoRandom, BadDialect, Encryption,
+    None, GuestLogin, BadSignature, Unsigned, UnsignedError, NoRandom, BadDialect, Encryption, NoSessionKey,
 };
 
 std::string signing_message(SigningFailure failure, std::uint32_t status) {
@@ -128,6 +128,8 @@ std::string signing_message(SigningFailure failure, std::uint32_t status) {
                "which RiftWii cannot do";
     case SigningFailure::Encryption:
         return "the SMB server requires encryption, which RiftWii doesn't support";
+    case SigningFailure::NoSessionKey:
+        return "the SMB server requires signing but its login gave no session key to sign with";
     default:
         return "";
     }
@@ -177,8 +179,14 @@ struct Exchange {
     // goes on; a refusal later in the connection is put down to signing.
     bool guest_without_signing = false;
     SigningFailure signing_failure = SigningFailure::None;
+    // The NTLM flags offered in this login's NEGOTIATE (what the CHALLENGE
+    // may agree to): KEY_EXCH is left out when signing is optional and the
+    // transport has no random source, so a server cannot pick it and fail
+    // a login that needed no key exchange.
+    std::uint32_t offered_flags = RIFT_NTLM_CLIENT_FLAGS;
 
     void reset_signing() {
+        offered_flags = RIFT_NTLM_CLIENT_FLAGS;
         std::vector<std::uint8_t>().swap(outgoing);
         server_requires_signing = false;
         have_session_key = false;
@@ -249,7 +257,9 @@ struct Exchange {
             // upstream uses (0x58 from the SMB2 header): its flags at 12.
             auto* blob = frame_bytes + 4 + 0x58;
             if (size >= 4 + 0x58 + 16 && std::memcmp(blob, "NTLMSSP\0", 8) == 0 && little32(blob + 8) == 1) {
-                const std::uint32_t flags = little32(blob + 12) | RIFT_NTLM_CLIENT_FLAGS;
+                offered_flags = RIFT_NTLM_CLIENT_FLAGS;
+                if (!server_requires_signing && !transport.random_ready()) offered_flags &= ~RIFT_NTLM_KEY_EXCH;
+                const std::uint32_t flags = little32(blob + 12) | offered_flags;
                 for (int i = 0; i < 4; ++i) blob[12 + i] = static_cast<std::uint8_t>(flags >> (8 * i));
             }
         }
@@ -453,9 +463,17 @@ struct Exchange {
                 signing_failure = SigningFailure::Encryption;
                 return false;
             }
-            if ((session_flags & (kSessionGuest | kSessionNull)) != 0 || !have_session_key) {
-                // No key to sign with ([MS-SMB2] 3.2.5.3.1).
-                guest_without_signing = server_requires_signing;
+            const bool guest = (session_flags & (kSessionGuest | kSessionNull)) != 0;
+            if (guest || !have_session_key) {
+                // No key to sign with ([MS-SMB2] 3.2.5.3.1). Only a reply
+                // that says guest or anonymous may go on unsigned; any
+                // other login that got no key cannot be told from a
+                // downgrade when the server requires signing.
+                if (!guest && server_requires_signing) {
+                    signing_failure = SigningFailure::NoSessionKey;
+                    return false;
+                }
+                guest_without_signing = guest && server_requires_signing;
                 return true;
             }
             signing_key = smb30_signing_key(session_key.data());
@@ -653,8 +671,9 @@ bool Client::connect(const Address& address, std::string& error) {
                 signing_failure = SigningFailure::GuestLogin;
             }
             if (signing_failure != SigningFailure::None) {
-                connect_failure_ = signing_is_unsupported(signing_failure)
-                    ? ConnectFailure::UnsupportedSecurity : ConnectFailure::Signing;
+                connect_failure_ = signing_is_unsupported(signing_failure) ? ConnectFailure::UnsupportedSecurity
+                    : signing_failure == SigningFailure::NoRandom ? ConnectFailure::RandomSource
+                    : ConnectFailure::Signing;
                 error = signing_message(signing_failure, status);
             } else if (state.exchange.failed || state.exchange.transport_failed) {
                 connect_failure_ = state.exchange.transport_failed
@@ -701,6 +720,10 @@ bool Client::connect(const Address& address, std::string& error) {
     }
     connect_failure_ = ConnectFailure::None;
     return true;
+}
+
+bool Client::signing_failed() const {
+    return state_ && state_->exchange.signing_failure != SigningFailure::None;
 }
 
 void Client::disconnect() {
@@ -880,6 +903,7 @@ bool Client::read(const std::string& relative, std::uint64_t offset, void* buffe
     auto* handle = state.smb ? usmb2_open(state.smb, path.c_str(), 0) : unfs4_open(state.nfs, path.c_str(), 0);
     if (!handle) {
         error = "the share file could not be opened";
+        state.explain_signing(error);
         return false;
     }
     bool ok = true;
@@ -915,6 +939,13 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
     out = StreamHandle{};
     std::string path;
     if (!state_ || !state_->path(relative, path, error)) return false;
+    if (state_->smb && state_->exchange.signing) {
+        // The in-game runtime does not sign its READs yet (#715's second
+        // part), and the server would refuse them in the middle of the
+        // game. Refuse here, at Play, before any further request goes out.
+        error = "this SMB server requires signing, which playing a game from a share does not support yet";
+        return false;
+    }
     Entry entry;
     if (!stat(relative, entry, error)) return false;
     if (entry.is_folder) {
@@ -943,6 +974,8 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
         out.session_id = (std::uint64_t{le32(session + 4)} << 32) | le32(session);
         out.tree_id = state.smb->tree_id;  // made native by rift_smb_tree
         std::memcpy(out.file_id.data(), handle, out.file_id.size());
+        // Signing was refused above, so these stay unsigned for now; the
+        // fields are for the runtime's signing, still to come (#715).
         out.signing = state.exchange.signing;
         if (out.signing) out.signing_key = state.exchange.signing_key;
     } else {
@@ -958,17 +991,6 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
         out.uid = state.nfs->uid;
         out.gid = state.nfs->gid;
         out.file_handle.assign(handle + 4, handle + 4 + length);
-    }
-    if (out.signing) {
-        // The in-game runtime does not sign its READs yet (#715's second
-        // part), and the server would refuse them in the middle of the
-        // game. Refuse here, at Play, instead.
-        state.exchange.begin();
-        usmb2_close(state.smb, handle);
-        std::free(handle);
-        out = StreamHandle{};
-        error = "this SMB server requires signing, which playing a game from a share does not support yet";
-        return false;
     }
     out.socket = state.exchange.transport.release_socket();
     if (out.socket < 0) {
@@ -1011,6 +1033,11 @@ extern "C" int rift_share_random(int fd, std::uint8_t* out, unsigned length) {
     if (exchange->transport.random_bytes(out, length)) return 0;
     exchange->signing_failure = riftwii::netshare::SigningFailure::NoRandom;
     return -1;
+}
+
+extern "C" std::uint32_t rift_share_offered_flags(int fd) {
+    auto* exchange = riftwii::netshare::exchange_of(fd);
+    return exchange ? exchange->offered_flags : 0;
 }
 
 extern "C" void rift_share_session_key(int fd, const std::uint8_t key[16]) {

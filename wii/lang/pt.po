@@ -6042,6 +6042,9 @@ msgstr "O servidor recusou SMB ou exige opções não suportadas. Ele deve permi
 msgid "The server's signed replies could not be checked. See session.log."
 msgstr "Não foi possível verificar as respostas assinadas do servidor. Consulte session.log."
 
+msgid "The Wii has no good random numbers for this server's login, because none of its settings could be read. Save a network connection or pair a Wii Remote, then try again. See session.log."
+msgstr "O Wii não tem bons números aleatórios para o login deste servidor, porque nenhuma das suas configurações pôde ser lida. Salve uma conexão de rede ou pareie um Wii Remote e tente de novo. Consulte session.log."
+
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "O servidor aceitou o login, mas este usuário não pode ler o compartilhamento. Confira as permissões do compartilhamento."
 

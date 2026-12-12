@@ -8,7 +8,6 @@
 #undef ntlm_generate_auth
 
 // NTLMSSP flags ([MS-NLMP] 2.2.2.5) this file reads from the CHALLENGE.
-#define RIFT_NTLM_KEY_EXCH 0x40000000u
 #define RIFT_NTLM_SIGN 0x00000010u
 #define RIFT_NTLM_SEAL 0x00000020u
 
@@ -64,6 +63,13 @@ void rift_ntlm_rc4(const uint8_t* key, int key_length, uint8_t* data, int length
     memset(state, 0, sizeof(state));
 }
 
+// Whether an exported (random) session key goes in the AUTHENTICATE message
+// ([MS-NLMP] 3.1.5.1.2): KEY_EXCH together with SIGN or SEAL. One answer
+// for both the size check and the append, so they cannot drift apart.
+static int exchanges_key(uint32_t flags) {
+    return (flags & RIFT_NTLM_KEY_EXCH) != 0 && (flags & (RIFT_NTLM_SIGN | RIFT_NTLM_SEAL)) != 0;
+}
+
 static uint16_t little16(const uint8_t* p) {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
 }
@@ -86,7 +92,8 @@ static int finish_auth(struct usmb2_context* smb, const char* user, const char* 
     const uint32_t domain_at = little32(message + 32);
     const uint32_t proof_at = little32(message + 24);
     uint8_t ntowfv2[16], session_key[16], exported[16];
-    uint32_t flags = challenge_flags & RIFT_NTLM_CLIENT_FLAGS;
+    // challenge_flags is already cut to what this login offered.
+    uint32_t flags = challenge_flags;
 
     if (length <= 0 || smb->fd < 0) return length;
     // The domain where the message says it is (upstream always puts it at
@@ -101,7 +108,7 @@ static int finish_auth(struct usmb2_context* smb, const char* user, const char* 
     // [MS-NLMP] 3.1.5.1.2: a random key is exchanged only when KEY_EXCH
     // comes with SIGN or SEAL; with KEY_EXCH alone the field stays empty
     // and the exported key is the key exchange key itself.
-    if ((flags & RIFT_NTLM_KEY_EXCH) != 0 && (flags & (RIFT_NTLM_SIGN | RIFT_NTLM_SEAL)) != 0) {
+    if (exchanges_key(flags)) {
         // With NTLMv2 the key-exchange key is the session base key.
         if (rift_share_random(smb->fd, exported, sizeof(exported)) != 0) {
             memset(session_key, 0, sizeof(session_key));
@@ -157,10 +164,12 @@ int ntlm_generate_auth(struct usmb2_context* smb, char* user, char* password) {
     if (used + 4 > info_length) goto bad;
     // Header, domain, ASCII-to-UTF16 user, NT response, appended target
     // name and terminator, then the 16-byte encrypted session key added
-    // below. Upstream rounds the request to eight bytes.
-    output_length = 92 + 72 + domain_length + 2 * strlen(user) + 44 + used + 14 + domain_length + 8 + 16;
+    // below when the key is exchanged. Upstream rounds the request to
+    // eight bytes.
+    challenge_flags = little32(input + 20) & rift_share_offered_flags(smb->fd);
+    output_length = 92 + 72 + domain_length + 2 * strlen(user) + 44 + used + 14 + domain_length + 8 +
+                    (exchanges_key(challenge_flags) ? 16 : 0);
     if (output_length > USMB2_SIZE - 7) goto bad;
-    challenge_flags = little32(input + 20);
     return finish_auth(smb, user, password, challenge_flags, rift_ntlm_unchecked(smb, user, password));
 
 bad:
