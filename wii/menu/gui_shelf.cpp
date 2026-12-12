@@ -379,6 +379,19 @@ void Quad(const V3 (&c)[4], GXColor col, const u8* fade, const u8* tex, int w, i
     GX_End();
 }
 
+// One untextured quad with a colour per corner, for a shade that blends
+// across it (the case's lip) in one layer.
+void ShadedQuad(const V3 (&c)[4], const GXColor (&colours)[4]) {
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+    for (int i = 0; i < 4; ++i) {
+        GX_Position3f32(c[i].x, c[i].y, c[i].z);
+        GX_Color4u8(colours[i].r, colours[i].g, colours[i].b, colours[i].a);
+    }
+    GX_End();
+}
+
 // A 3D covers picture and its reflection: its foot mirrored down its own
 // leaning sides, fading away from the foot. No texture: plain colour.
 void DrawRingPart(const V3 (&q)[4], GXColor colour, const u8* texture, int width, int height, bool rgba8,
@@ -521,23 +534,30 @@ void DrawRimmedFace(const Face& f, int alpha) {
         v[4] = strip.v[0] + (strip.v[3] - strip.v[0]) * kRimBevelPart;
         u[5] = strip.u[1] + (strip.u[2] - strip.u[1]) * kRimBevelPart;
         v[5] = strip.v[1] + (strip.v[2] - strip.v[1]) * kRimBevelPart;
-        // `fadeOut`: the part's inner corners (2 and 3 of `index`) fully
-        // transparent, so it blends into what is under it.
-        const auto drawPart = [&](const int (&index)[4], float light, bool fadeOut) {
+        // Two parts side by side, never one over the other: a translucent
+        // box (its reflection, a fade) would show an overlap twice as
+        // strong. The bevel shades from its own light at the edge into the
+        // ledge's colour at 4 and 5, so there is no hard line between them.
+        const float bevelLight = Light(Normalised(Add(f.normal, strip.outward)));
+        const float ledgeLight = Light(f.normal) * kRimLedgeShade;
+        const auto lit = [&](float light, float cu, float cv) {
+            const auto shade = [&](u8 c) { return static_cast<u8>(std::min(255.0f, c * light)); };
+            return GXColor{shade(f.rimColor.r), shade(f.rimColor.g), shade(f.rimColor.b),
+                           static_cast<u8>(a * fadeAt(cu, cv) / 255)};
+        };
+        const auto drawPart = [&](const int (&index)[4], const float (&lights)[4]) {
             V3 corners[4];
-            u8 fades[4];
+            GXColor colours[4];
             for (int i = 0; i < 4; ++i) {
                 corners[i] = at(u[index[i]], v[index[i]]);
-                fades[i] = fadeOut && i >= 2 ? 0 : fadeAt(u[index[i]], v[index[i]]);
+                colours[i] = lit(lights[i], u[index[i]], v[index[i]]);
             }
-            const auto shade = [&](u8 c) { return static_cast<u8>(std::min(255.0f, c * light)); };
-            const GXColor lit = {shade(f.rimColor.r), shade(f.rimColor.g), shade(f.rimColor.b), a};
-            Quad(corners, lit, fades, nullptr, 0, 0, 0, 1, 0, 1, false, false);
+            ShadedQuad(corners, colours);
         };
-        const int whole[4] = {0, 1, 2, 3};
         const int bevel[4] = {0, 1, 5, 4};
-        drawPart(whole, Light(f.normal) * kRimLedgeShade, false);
-        drawPart(bevel, Light(Normalised(Add(f.normal, strip.outward))), true);
+        const int ledge[4] = {4, 5, 2, 3};
+        drawPart(bevel, {bevelLight, bevelLight, ledgeLight, ledgeLight});
+        drawPart(ledge, {ledgeLight, ledgeLight, ledgeLight, ledgeLight});
     }
 }
 
