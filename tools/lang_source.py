@@ -2151,10 +2151,6 @@ KO = {
     "Wii games use these numbers. The menu keeps its current numbers.": "Wii 게임에서는 이 번호를 사용합니다. 메뉴의 번호는 유지됩니다.",
     "Pair this controller with SYNC first.": "먼저 이 컨트롤러를 SYNC로 연결하세요.",
     "Press any button on the controller for Player {1}.": "플레이어 {1}로 지정할 컨트롤러의 버튼을 누르세요.",
-    "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again":
-        "이 파일은 더 이상 RiftWii가 읽을 수 있는 게임큐브 게임이 아닙니다. 홈으로 돌아가 게임을 다시 목록에 불러오세요",
-    "this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again":
-        "이 파일은 더 이상 RiftWii가 읽을 수 있는 게임큐브 게임이 아닙니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 사용하세요",
     "Layout": "배치",
     "Choose": "선택",
     "Y: view  Z: settings  L/R: pages": "Y: 보기  Z: 설정  L/R: 페이지",
@@ -3849,10 +3845,6 @@ FR = {
     "Wii games use these numbers. The menu keeps its current numbers.": "Les jeux Wii utilisent ces numéros. Le menu conserve ses numéros actuels.",
     "Pair this controller with SYNC first.": "Synchronisez d’abord cette manette avec SYNC.",
     "Press any button on the controller for Player {1}.": "Appuyez sur un bouton de la manette du joueur {1}.",
-    "this file is no longer a GameCube game RiftWii can read; go back to Home to list the games again":
-        "ce fichier n'est plus un jeu GameCube que RiftWii peut lire ; retournez à l'accueil pour relister les jeux",
-    "this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again":
-        "ce fichier n'est plus un jeu GameCube que RiftWii peut lire ; utilisez Paramètres > Supports > Rechercher à nouveau les jeux",
     "Layout": "Disposition",
     "Choose": "Choisir",
     "Y: view  Z: settings  L/R: pages": "Y: vue  Z: options  L/R: pages",
