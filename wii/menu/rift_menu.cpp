@@ -18327,11 +18327,35 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	};
 	int shownRow = -1;
 	bool done = false;
+	// "Controllers act as" on Default names USB controllers as Classic
+	// Controllers when one is plugged in: a pad plugged in or pulled out
+	// while this page is open changes the row and its help, as the launch
+	// would see it (CodeRabbit). Looked at about twice a second, against
+	// what the row shows (a rebuilt row may already have it).
+	unsigned usbLook = 0;
 	while (!done)
 	{
 		usleep(10000);
 		HaltGui();
 		ClearStaleButtons({&backBtn.button});
+
+		if (++usbLook >= 50) {
+			usbLook = 0;
+			const riftwii::GameSettings& game = state.model.game;
+			const bool gcForm = game.gc_controllers == "classic" || game.gc_controllers == "nunchuk" ||
+			                    game.gc_controllers == "sideways" || game.gc_controllers == "pointing" ||
+			                    game.gc_controllers == "gamecube";
+			if (!gcForm) {
+				const std::string label = GcDefaultName(state.model.pack_gc_controllers(), UsbClassicOnDefault(state));
+				for (std::size_t i = 0; i < refs.size() && i < rows.size(); ++i) {
+					// (A dimmed row says "Not applied": left as it is.)
+					if (refs[i].what != RowRef::What::GcControllers || rows[i].dim || rows[i].value == label) continue;
+					rows[i].value = label;
+					if (shownRow == static_cast<int>(i)) shownRow = -1;  // its help again, below
+					list.Refresh();
+				}
+			}
+		}
 
 		const int row = list.Selected();
 		if (row != shownRow && row >= 0 && static_cast<std::size_t>(row) < refs.size()) {

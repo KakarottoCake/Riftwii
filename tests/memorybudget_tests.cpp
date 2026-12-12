@@ -28,6 +28,8 @@ const char* tr(const char* english) { return english; }
 std::string EffectiveSaveMode(const FrontendState& state) {
     return effective_save_mode(state.model.save_mode, settings.saves_every_game);
 }
+// hidpads.cpp's, as the menu's view of the pads tells it here.
+bool HidPadsConnected() { return usb_pads != 0; }
 bool GcAdapterMenuLastView(GcAdapterView& view) {
     view.open = adapter_plugged;
     view.link = adapter_plugged ? GCAD_LINK_POLL : GCAD_LINK_NONE;

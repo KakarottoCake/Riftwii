@@ -2854,6 +2854,24 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     g_pads_refused = false;
     hook.slim_build = code_build;
     decide_pad_inputs(hook, code_build, true);
+    // Default's USB pads as Classic Controllers, but no USB pad can be used
+    // now (no mapping the menu loaded, and no Xbox 360 list: its handle
+    // didn't open): the adapter's stand-in build would make the adapter's
+    // own controllers Classic Controllers (it has no USB-only filter). The
+    // plain build instead, the adapter's controllers as GameCube ones.
+    // Nor where the game's KPAD read or WPADProbe wasn't found (it has a
+    // PADRead, so the search passed): the plain build, said here while the
+    // log is still on the card.
+    const bool no_usb_pad = hook.standin_usb_only && hook.adapter_only;
+    if (hook.standin_usb_only && (no_usb_pad || !wants_home_build(hook, code_build))) {
+        logf(no_usb_pad ? "USB controllers as Classic Controllers: off: no USB controller other than the adapter can be "
+                          "used at the start; the adapter's controllers play as GameCube controllers\n"
+                        : "USB controllers as Classic Controllers: off: the game's KPAD read or WPADProbe wasn't "
+                          "found; they play as GameCube controllers\n");
+        hook.standin = false;
+        hook.standin_usb_only = false;
+        hook.standin_nunchuk = hook.standin_sideways = hook.standin_pointing = hook.standin_gamecube = false;
+    }
     const int kind =
         kind_of(hook.adapter_only, hook.pads_only, hook.no_special, wants_home_build(hook, code_build), hook.standin,
                 hook.standin_nunchuk, hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);

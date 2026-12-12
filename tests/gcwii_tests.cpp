@@ -294,6 +294,42 @@ void TestHomeOnOwnChannel() {
     EXPECT_EQ(rthome_stand_in(&h, 1200), 1u);
 }
 
+// Default's USB pads play numbers apart from their ports
+// (rthome_pads_map): the combo on a USB pad's port starts the HOME Menu on
+// the number that pad plays, even with real Wii Remotes on all the others;
+// on a port with no USB pad (the adapter's controller) never on a player's.
+void TestHomeOnUsbPadsNumber() {
+    const auto fresh_home = [] {
+        rthome h;
+        std::memset(&h, 0, sizeof(h));
+        h.hold = 100;
+        h.press = 50;
+        h.wait = 1000;
+        h.linger = 100;
+        h.channel = RTHOME_NO_CHANNEL;
+        h.selected = RTHOME_NO_SELECTION;
+        // Every channel probed: real Wii Remotes on 0, 2 and 3.
+        for (std::uint32_t c = 0; c < 4; ++c) rthome_probed(&h, c, c == 1 ? -1 : 0);
+        return h;
+    };
+    const std::uint32_t real = (1u << 0) | (1u << 2) | (1u << 3);
+    const std::uint32_t map = 0xFFF1u;  // port 1's USB pad plays number 2
+    rthome h = fresh_home();
+    Pads pads;
+    pads.plug(0, kGcCombo);
+    rthome_pads_map(&h, pads.s, 1000, 1u << 1, real, map);
+    rthome_pads_map(&h, pads.s, 1200, 1u << 1, real, map);
+    EXPECT_EQ(rthome_stand_in(&h, 1200), 1u);
+    // The same combo on the adapter's port 4: no number of its own, and
+    // every other is a player's.
+    rthome a = fresh_home();
+    Pads adapter;
+    adapter.plug(3, kGcCombo);
+    rthome_pads_map(&a, adapter.s, 1000, 1u << 1, real, map);
+    rthome_pads_map(&a, adapter.s, 1200, 1u << 1, real, map);
+    EXPECT_EQ(rthome_stand_in(&a, 1200), RTHOME_NO_CHANNEL);
+}
+
 // When the blob calls the game's PADRead itself: only when the game hasn't
 // within 50 ms, at most every 8 ms, and never fooled by the time base's low
 // word wrapping (a signed difference 35 s after the game's one PADRead
@@ -839,6 +875,13 @@ void TestUsbLowestFreeNumber() {
     EXPECT_EQ(rtgcwii_usb_port(&w, 2), 1u);
     EXPECT_EQ(rtgcwii_on(&w, 2), 1);
     w.slot.real &= ~1u;
+    // Number 1's stand-in went with it at once: the real one gone again
+    // within the grace period, the pad's last report doesn't come back on
+    // number 1 while the pad plays number 3.
+    read(1088);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 0), RTGCWII_CHANNELS);
+    EXPECT_EQ(rtgcwii_on(&w, 2), 1);
     // The second unplugged for good: number 2 goes after the grace period,
     // and a new USB pad (link 3) then takes the lowest free number.
     pads.unplug(2);
@@ -873,6 +916,7 @@ int main() {
     TestButtonsAndSticks();
     TestUsbExtraButtons();
     TestHomeOnOwnChannel();
+    TestHomeOnUsbPadsNumber();
     TestShouldRead();
     TestRealCheckDue();
     TestPressBetweenReadsAndLateCallback();

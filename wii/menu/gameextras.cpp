@@ -590,6 +590,10 @@ bool CheckCodeBuilds(const FrontendState& state, std::string& error) {
 }
 
 bool UsbClassicOnDefault(const FrontendState& state) {
+    // A channel on the Wii's own NAND is handed to the system as the Wii
+    // Menu starts it (main.cpp's StartChannel), with none of RiftWii's pad
+    // code: not promised there (CodeRabbit).
+    if (state.use_channel && state.model.game.nand_source == "real") return false;
     return state.model.pack_gc_controllers().empty() && HidPadsConnected() && state.model.code_builds().empty() &&
            !riftwii::game_clears_mem1_top(state.game_id) && !riftwii::game_needs_most_of_mem2(state.game_id);
 }

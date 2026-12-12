@@ -110,11 +110,27 @@ void rtgcwii_usb_place(struct rtgcwii* w) {
     for (c = 0; c < RTGCWII_CHANNELS; ++c) {
         const uint32_t link = w->usb_link[c];
         if (link == 0) continue;
-        if (((w->slot.real >> c) & 1u) ||
-            (rtgcwii_usb_port(w, c) == RTGCWII_CHANNELS && !((w->slot.present >> c) & 1u)))
+        if ((w->slot.real >> c) & 1u) {
+            /* A real controller took the number: the pad moves, and the
+             * number's stand-in goes at once, not after the grace period,
+             * so a real one that leaves soon after doesn't bring back the
+             * pad's last report there while the pad plays another number
+             * too (CodeRabbit). */
+            const uint32_t bit = 1u << c;
             w->usb_link[c] = 0;
-        else
+            w->src.present &= ~bit;
+            w->src.seen[c] = 0;
+            if (w->slot.present & bit) {
+                w->slot.present &= ~bit;
+                w->hold[c] = 0;
+                rtdeliver_gone(&w->deliver, c);
+                rtshape_reset(&w->shape, c);
+            }
+        } else if (rtgcwii_usb_port(w, c) == RTGCWII_CHANNELS && !((w->slot.present >> c) & 1u)) {
+            w->usb_link[c] = 0;
+        } else {
             placed |= 1u << link;
+        }
     }
     /* A new one, or one that moves: the lowest number nobody holds, nor
      * still lets go of (a stand-in present there in its grace period). */

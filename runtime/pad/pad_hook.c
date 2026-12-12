@@ -1268,23 +1268,24 @@ static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint
     if (pad_home_judge(c, status, t)) return;
 #ifdef RT_PAD_STANDIN
     {
-        uint32_t own = pad_gcwii_own(c), taken = pad_home_taken(c);
+        const uint32_t own = pad_gcwii_own(c), taken = pad_home_taken(c);
+        uint32_t map = RTHOME_PORT_MAP_SAME;
 #if RTGCWII_USB_ONLY
-        /* Default's USB pads play numbers apart from their ports, and
-         * rthome_pads_own starts the HOME Menu on a port's own number when
-         * that number is a stand-in's: only one whose USB pad is in that
-         * very port counts as the port's own; the others' numbers are taken
-         * (never the HOME Menu's: another player plays there). */
+        /* Default's USB pads play numbers apart from their ports: the combo
+         * on a USB pad's port starts the HOME Menu on the number that pad
+         * plays, and on any other port (the adapter's controllers) on a free
+         * one, never a player's (CodeRabbit). */
         const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
         uint32_t ch;
-        if (w && w->usb_only)
-            for (ch = 0; ch < RTGCWII_CHANNELS; ++ch)
-                if (((own >> ch) & 1u) && rtgcwii_usb_port(w, ch) != ch) {
-                    own &= ~(1u << ch);
-                    taken |= 1u << ch;
-                }
+        if (w && w->usb_only) {
+            map = RTHOME_PORT_MAP_NONE;
+            for (ch = 0; ch < RTGCWII_CHANNELS; ++ch) {
+                const uint32_t port = rtgcwii_usb_port(w, ch);
+                if (port < RTGCWII_CHANNELS) map = (map & ~(0xFu << (port * 4u))) | (ch << (port * 4u));
+            }
+        }
 #endif
-        rthome_pads_own(&c->home, status, t, own, taken);
+        rthome_pads_map(&c->home, status, t, own, taken, map);
     }
 #else
     rthome_pads(&c->home, status, t);
