@@ -148,8 +148,9 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
     // Classic Controller stand-in (gameextras.cpp's UsbClassicOnDefault, as
     // the menu's view of the pads tells it).
     const std::string chosen = state.model.effective_gc_controllers();  // a pack's form too
-    // (Not for a channel the system starts from the Wii's own NAND.)
-    const bool direct_channel = state.use_channel && state.model.game.nand_source == "real";
+    // (Not for a channel the system's loader starts: the Wii's own NAND, a
+    // WFS drive.)
+    const bool direct_channel = ChannelStartsWithoutRiftWii(state);
     const bool usb_classic = chosen == "off" && usb_pad && !direct_channel && state.model.code_builds().empty() &&
                              !clears_mem1_top && !game_needs_most_of_mem2(id);
     const std::string gc_controllers = usb_classic ? std::string("classic") : chosen;

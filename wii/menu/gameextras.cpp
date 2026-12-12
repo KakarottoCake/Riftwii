@@ -590,10 +590,10 @@ bool CheckCodeBuilds(const FrontendState& state, std::string& error) {
 }
 
 bool UsbClassicOnDefault(const FrontendState& state) {
-    // A channel on the Wii's own NAND is handed to the system as the Wii
-    // Menu starts it (main.cpp's StartChannel), with none of RiftWii's pad
-    // code: not promised there (CodeRabbit).
-    if (state.use_channel && state.model.game.nand_source == "real") return false;
+    // A channel on the Wii's own NAND or a WFS drive is handed to the
+    // system's loader, with none of RiftWii's pad code: not promised there
+    // (CodeRabbit).
+    if (ChannelStartsWithoutRiftWii(state)) return false;
     return state.model.pack_gc_controllers().empty() && HidPadsConnected() && state.model.code_builds().empty() &&
            !riftwii::game_clears_mem1_top(state.game_id) && !riftwii::game_needs_most_of_mem2(state.game_id);
 }
@@ -637,7 +637,10 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     // (A launch from autorun or another loader can come before the menu
     // has looked for USB pads: their layouts are loaded first, as the
     // launch's own adapter set-up does.)
-    if (!extras.gc_standin) HidPadsPreload();
+    // The device list is refreshed first, so a pad plugged in since the
+    // menu's last look counts (SetLaunchExtras refreshes it again, before
+    // any IOS reload, as here; CodeRabbit).
+    if (!extras.gc_standin) HidPadsPreload(true);
     extras.gc_usb_classic = !extras.gc_standin && UsbClassicOnDefault(state);
     if (extras.gc_usb_classic) extras.gc_standin = true;
     extras.region_strings = state.model.game.region_strings == "on";

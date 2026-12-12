@@ -11192,6 +11192,15 @@ static const riftwii::wii::ImageGame* SelectedGcGame(const FrontendState& state)
 // and the rest), without the ones the game page has as tiles. File details
 // are left blank and dimmed until the page has drawn: a slow card must
 // not hold up its first frame.
+// The memory row's value: about how many KB RiftWii's extras take this time
+// (riftwii::wii::EstimateExtras), and whether that's a lot.
+static void SetMemoryRowValue(FlowRow& memory, const riftwii::ExtrasBudget& budget)
+{
+	memory.value = tr("about {1} KB", {std::to_string(riftwii::whole_kb(budget.total()))});
+	if (budget.heavy()) memory.value += std::string(" ") + tr("(a lot)");
+	memory.on = budget.heavy();
+}
+
 static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows, std::vector<RowRef>& refs,
 	bool settingsOnly = false, bool readFiles = true)
 {
@@ -11591,9 +11600,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		// A memory estimate is a fact; focus still shows its advice below.
 		memory.kind = FlowRow::Kind::Info;
 		memory.label = tr("Memory for RiftWii's extras");
-		memory.value = tr("about {1} KB", {std::to_string(riftwii::whole_kb(budget.total()))});
-		if (budget.heavy()) memory.value += std::string(" ") + tr("(a lot)");
-		memory.on = budget.heavy();
+		SetMemoryRowValue(memory, budget);
 		rows.push_back(memory);
 		refs.push_back({W::Memory});
 	}
@@ -18347,11 +18354,23 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			                    game.gc_controllers == "gamecube";
 			if (!gcForm) {
 				const std::string label = GcDefaultName(state.model.pack_gc_controllers(), UsbClassicOnDefault(state));
+				bool changed = false;
 				for (std::size_t i = 0; i < refs.size() && i < rows.size(); ++i) {
 					// (A dimmed row says "Not applied": left as it is.)
 					if (refs[i].what != RowRef::What::GcControllers || rows[i].dim || rows[i].value == label) continue;
 					rows[i].value = label;
 					if (shownRow == static_cast<int>(i)) shownRow = -1;  // its help again, below
+					changed = true;
+				}
+				// The memory row counts the Classic Controller stand-in on
+				// Default too: it changes with the label.
+				if (changed) {
+					const riftwii::ExtrasBudget budget = riftwii::wii::EstimateExtras(state);
+					for (std::size_t i = 0; i < refs.size() && i < rows.size(); ++i) {
+						if (refs[i].what != RowRef::What::Memory) continue;
+						SetMemoryRowValue(rows[i], budget);
+						if (shownRow == static_cast<int>(i)) shownRow = -1;
+					}
 					list.Refresh();
 				}
 			}
