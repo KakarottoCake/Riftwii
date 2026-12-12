@@ -170,7 +170,7 @@ PADNOHOME := $(OUT)/riftwii_padn.bin $(OUT)/riftwii_padan.bin $(OUT)/riftwii_pad
 # includes rtgcwii.h depends on these too, or a field moved in one of them
 # leaves an object reading the old layout (Super Mario Galaxy 2's Nunchuk
 # was never told: the restructure's own review build).
-STANDIN_HEADERS := runtime/rtslot.h runtime/rtsrc.h runtime/rtshape.h runtime/rtdeliver.h runtime/rtnative.h
+STANDIN_HEADERS := runtime/rtslot.h runtime/rtsrc.h runtime/rtshape.h runtime/rtdeliver.h runtime/rtnative.h runtime/rtshot.h
 define PAD_STANDIN_BLOB
 $(OUT)/$(1):
 	@mkdir -p $$@
@@ -410,14 +410,16 @@ $(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(
 # as linked (tools/check_pad_stack.py): fails the build when a hook's
 # deepest path passes its limit. The stand-in builds' rtnative.o, outside
 # LTO, has its own report. The game log's builds give the depth of its
-# print, which the pad code calls through a register while the log records.
+# print, which the pad code calls through a register while the log records,
+# and the screenshot blob the depth of its take, which the stand-ins call
+# on their combo.
 PADSTACK := $(OUT)/pad-stack.ok
 PADSTACK_WLOG := $(WLOGOUT)/riftwii_wlog.elf $(WLOGTRACEOUT)/riftwii_wlog_trace.elf \
                  $(WLOGTRANSLATEOUT)/riftwii_wlog_translate.elf
-$(PADSTACK): $(PADBUILDS) $(PADSTACK_WLOG) tools/check_pad_stack.py $(PADSRC)/pad_entry.S
+$(PADSTACK): $(PADBUILDS) $(PADSTACK_WLOG) $(SHOTOUT)/riftwii_shot.elf tools/check_pad_stack.py $(PADSRC)/pad_entry.S
 	@for b in $(PADNAMES); do \
 	  $(PYTHON) tools/check_pad_stack.py $$b $(OUT)/$$b/riftwii_$$b.elf $(PREFIX)objdump $(PADSRC)/pad_entry.S \
-	    $$(ls $(OUT)/$$b/rtnative.su 2>/dev/null) --print $(PADSTACK_WLOG) || exit 1; \
+	    $$(ls $(OUT)/$$b/rtnative.su 2>/dev/null) --take $(SHOTOUT)/riftwii_shot.elf --print $(PADSTACK_WLOG) || exit 1; \
 	done
 	@touch $@
 

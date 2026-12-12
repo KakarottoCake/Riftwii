@@ -82,6 +82,41 @@ int rtshot_acl(struct rtshot_input* in, uint8_t* acl, uint32_t size);
  * the combo. */
 int rtshot_pads(struct rtshot_input* in, uint8_t* status);
 
+/* The GameCube controller combo on the ports in `ports` (bit n: port n) of
+ * four 12-byte PADStatus records, with each port's Down and masking as
+ * last seen in `down` and `masking`: rtshot_pads on every port, and the
+ * adapter's pad code on the ports its stand-ins play (runtime/pad), which
+ * it hides from the game's PADRead before the screenshot blob's hook sees
+ * them, and reads itself in a game with no PADRead. Inline, so the pad
+ * code needs no more of this file. Returns 1 when one completed it. */
+static inline int rtshot_pad_combo(uint8_t* down, uint8_t* masking, uint8_t* status, uint32_t ports) {
+    uint32_t i;
+    int fired = 0;
+    for (i = 0; i < RTSHOT_PADS; ++i) {
+        uint8_t* s = status + i * 12u;
+        uint32_t buttons, d, l, r;
+        if (!((ports >> i) & 1u)) continue;
+        if (s[10] != 0) {  /* err: no pad there, or no new data */
+            if ((int8_t)s[10] == -1) down[i] = masking[i] = 0;  /* unplugged */
+            continue;
+        }
+        buttons = ((uint32_t)s[0] << 8) | s[1];
+        d = buttons & RTSHOT_PAD_DOWN;
+        l = (buttons & RTSHOT_PAD_L) || s[6] >= RTSHOT_PAD_TRIGGER;
+        r = (buttons & RTSHOT_PAD_R) || s[7] >= RTSHOT_PAD_TRIGGER;
+        if (masking[i]) {
+            if (d) s[1] = (uint8_t)(s[1] & ~RTSHOT_PAD_DOWN);
+            else masking[i] = 0;
+        } else if (d && !down[i] && l && r) {
+            masking[i] = 1;
+            s[1] = (uint8_t)(s[1] & ~RTSHOT_PAD_DOWN);
+            fired = 1;
+        }
+        down[i] = d ? 1u : 0u;
+    }
+    return fired;
+}
+
 /* What the video interface shows. */
 struct rtshot_frame {
     uint32_t address;     /* physical, of the first line */

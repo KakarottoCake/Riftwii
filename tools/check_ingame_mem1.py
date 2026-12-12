@@ -62,20 +62,24 @@ CAPS = {
     # USB pad's buttons beyond a GameCube controller's grew (L, R, ZL, ZR,
     # - and HOME by name and position, read by the stand-in: 192 to 480
     # bytes each), all under their family's budget.
+    # Set again by the same rule on 12 Dec for in-game screenshots on the
+    # ports the stand-ins play (the combo watched in the pad code, which
+    # hides those ports from the game's PADRead): seven of the eight builds
+    # with a stand-in for a Wii controller, all under their budget.
     "pad": 28672,     # 28,320 with LTO (31,104 without)
     "pada": 16896,    # 16,416 (19,040)
     "padp": 22272,    # 21,952 (24,224)
     "padn": 24064,    # 23,712 (26,240)
     "padan": 12288,   # 11,840 (14,176)
     "padpn": 17664,   # 17,408 (19,360)
-    "padc": 37888,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons
-    "padac": 25856,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons
-    "padw": 50688,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons
-    "padaw": 38400,   # 37,600 (43,200); 37,952 with #721
-    "padsw": 50944,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons
-    "padasw": 38656,  # 37,952 (43,552); 38,272 with #721
-    "padpt": 50944,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons
-    "padapt": 38656,  # 37,888 (43,488); 38,208 with #721
+    "padc": 38400,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots
+    "padac": 25856,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons; 25,824 with screenshots
+    "padw": 51200,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons; 50,848 with screenshots
+    "padaw": 38912,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots
+    "padsw": 51456,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons; 51,104 with screenshots
+    "padasw": 39168,  # 37,952 (43,552); 38,272 with #721; 38,912 with screenshots
+    "padpt": 51456,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons; 51,008 with screenshots
+    "padapt": 39168,  # 37,888 (43,488); 38,208 with #721; 38,816 with screenshots
     "padgc": 44288,   # 43,872 (48,832)
     "padagc": 32512,  # 32,000 (36,736); 32,064 with #721
     # The lean code build (10 Dec 2026), set by the same rule: 20,896, the

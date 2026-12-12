@@ -414,6 +414,59 @@ void test_pad_combo() {
     EXPECT_EQ(rtshot_pads(&in, status), 0);
 }
 
+// The pad code's share (rtshot_pad_combo with its own state): only the ports
+// the stand-ins play, which the game's PADRead then shows empty, so the
+// screenshot blob's own check on that PADRead resets its state for them
+// without ever taking the same press twice.
+void test_pad_combo_ports() {
+    std::uint8_t down[4] = {}, masking[4] = {};
+    rtshot_input blob{};
+    std::uint8_t status[48] = {};
+    auto set = [&](int port, unsigned buttons, int err = 0) {
+        std::uint8_t* s = status + port * 12;
+        for (int k = 0; k < 12; ++k) s[k] = 0;
+        s[0] = std::uint8_t(buttons >> 8);
+        s[1] = std::uint8_t(buttons);
+        s[10] = std::uint8_t(err);
+    };
+    // The game's PADRead as the pad code leaves it: a hidden port reads as
+    // unplugged.
+    auto hide = [&](int port) { set(port, 0, -1); };
+    const unsigned combo = RTSHOT_PAD_L | RTSHOT_PAD_R | RTSHOT_PAD_DOWN;
+    for (int p = 0; p < 4; ++p) set(p, 0, -1);
+    // Port 1 is a stand-in's (bit 1); port 0 is the game's own GameCube
+    // controller, left to the blob.
+    set(1, RTSHOT_PAD_L | RTSHOT_PAD_R);
+    set(0, combo);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);  // port 0 isn't the pad code's
+    EXPECT_EQ(status[1] & RTSHOT_PAD_DOWN, RTSHOT_PAD_DOWN);          // and is left as it was
+    EXPECT_EQ(down[0], 0u);
+    set(0, 0, -1);
+    hide(1);
+    EXPECT_EQ(rtshot_pads(&blob, status), 0);
+    set(1, combo);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 1);
+    EXPECT_EQ(status[12 + 1] & RTSHOT_PAD_DOWN, 0u);  // the stand-in doesn't get the Down
+    hide(1);
+    EXPECT_EQ(rtshot_pads(&blob, status), 0);  // the blob sees nothing there
+    // Held over the next reads: once only, Down still kept from the stand-in.
+    for (int frame = 0; frame < 3; ++frame) {
+        set(1, combo);
+        EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);
+        EXPECT_EQ(status[12 + 1] & RTSHOT_PAD_DOWN, 0u);
+        hide(1);
+        EXPECT_EQ(rtshot_pads(&blob, status), 0);
+    }
+    set(1, RTSHOT_PAD_L | RTSHOT_PAD_R);  // Down let go, then pressed again: a second shot
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);
+    set(1, combo);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 1);
+    // No stand-in on any port: nothing is looked at.
+    set(2, combo);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 0u), 0);
+    EXPECT_EQ(status[24 + 1] & RTSHOT_PAD_DOWN, RTSHOT_PAD_DOWN);
+}
+
 void test_vi_frame() {
     struct rtshot_frame f{};
     const std::uint32_t mem1 = (1u << 28) | (0x00F00000u >> 5);
@@ -580,6 +633,7 @@ int main() {
     test_header();
     test_remote_combo();
     test_pad_combo();
+    test_pad_combo_ports();
     test_vi_frame();
     test_shot_file();
     test_wide();

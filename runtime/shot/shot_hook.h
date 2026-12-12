@@ -35,7 +35,7 @@
 #include "rtshot.h"
 
 #define RT_SHOT_MAGIC 0x52575353u          /* "RWSS" */
-#define RT_SHOT_VERSION 1u                 /* also in shot_entry.S's header */
+#define RT_SHOT_VERSION 2u                 /* also in shot_entry.S's header */
 #define RT_SHOT_CONTEXT_MAGIC 0x52575358u  /* "RWSX" */
 #define RT_SHOT_CONTEXT_BYTES 96u
 
@@ -76,6 +76,7 @@ struct rt_shot_header {
     uint32_t continue_pad;
     uint32_t complete_bt;      /* the IPC callback of a watched Bluetooth read */
     uint32_t complete_nand;    /* the IPC callback of the NAND job */
+    uint32_t take;             /* void shot_take(void): a shot now, for the adapter's pad code (its stand-ins' combo) */
 };
 
 struct rt_shot_context {

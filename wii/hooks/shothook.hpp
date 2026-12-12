@@ -47,6 +47,9 @@ struct ShotHook {
     // new_arena2_hi, comes down), reached through 16-byte veneers in low MEM1.
     std::uint32_t veneer = 0;  // 0: the blob is in MEM1
     std::uint32_t new_arena2_hi = 0;  // top code or state reservation, else zero
+    // shot_take, for the adapter's pad code: its stand-ins' ports never reach
+    // the game's PADRead, so it watches the GameCube controller combo there.
+    std::uint32_t take_entry = 0;
 };
 
 // The IOS functions the blob calls, when another blob has hooked them:

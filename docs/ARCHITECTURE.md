@@ -278,7 +278,14 @@ through the game's own asynchronous IOS calls, one request from each
 completion, so the game never waits. Where another blob already hooked
 the function (the resident runtime's `IOS_IoctlvAsync`, the adapter's
 `PADRead`), the replay slot takes that blob's branch and both run. The
-menu turns the files into PNGs at its next start. `docs/BLUETOOTH.md`
+ports a *Controllers act as* stand-in plays never reach the game's
+`PADRead`, and a game may have none, so the adapter's pad code watches
+the GameCube combo on those ports itself (`rtshot_pad_combo`, inline in
+`runtime/rtshot.h`, with its own state in the pad context) before the
+stand-in reads them, and calls the blob's `shot_take` entry, whose address
+the loader writes into the pad context after both are installed
+(`connect_pad_screenshots`). The menu turns the files into PNGs at its
+next start. `docs/BLUETOOTH.md`
 has what the same tap would take to support other Bluetooth
 controllers.
 
