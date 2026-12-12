@@ -464,11 +464,13 @@ V3 Normalised(V3 v) {
 
 // A face with a plastic lip (Face::rimLeft...): the paper inside it, then
 // each side's lip as a strip from the face's edge to the paper's, mitred at
-// the corners. Each strip's outer part is lit as if it sloped back from the
-// paper at 45 degrees, as a keep case's moulded edge does, so the top lip
-// catches the light and the bottom one is in shade; its inner part is the
-// flat ledge round the paper, a little deeper in tone, so the lip reads as
-// plastic even on a white case.
+// the corners. The strip is the flat ledge round the paper, a little deeper
+// in tone so the lip reads as plastic even on a white case, with the
+// moulded edge's light laid over it: lit as if it sloped back from the
+// paper at 45 degrees (the top lip catches the light, the bottom one is in
+// shade), strongest at the face's edge and gone kRimBevelPart of the way
+// in. One smooth blend rather than two flat bands: on a tilted box, the
+// hard line between two bands broke into visible steps.
 void DrawRimmedFace(const Face& f, int alpha) {
     const auto at = [&](float u, float v) { return Mix(Mix(f.c[0], f.c[1], u), Mix(f.c[3], f.c[2], u), v); };
     const auto fadeAt = [&](float u, float v) {
@@ -509,7 +511,7 @@ void DrawRimmedFace(const Face& f, int alpha) {
     for (const Strip& strip : strips) {
         if (strip.share <= 0) continue;
         // Corners 0 and 1 on the face's edge, 2 inside 1 and 3 inside 0;
-        // the bevel ends kRimBevelPart of the way in.
+        // the bevel's light fades out kRimBevelPart of the way in (4, 5).
         float u[6], v[6];
         for (int i = 0; i < 4; ++i) {
             u[i] = strip.u[i];
@@ -519,21 +521,23 @@ void DrawRimmedFace(const Face& f, int alpha) {
         v[4] = strip.v[0] + (strip.v[3] - strip.v[0]) * kRimBevelPart;
         u[5] = strip.u[1] + (strip.u[2] - strip.u[1]) * kRimBevelPart;
         v[5] = strip.v[1] + (strip.v[2] - strip.v[1]) * kRimBevelPart;
-        const auto drawPart = [&](const int (&index)[4], float light) {
+        // `fadeOut`: the part's inner corners (2 and 3 of `index`) fully
+        // transparent, so it blends into what is under it.
+        const auto drawPart = [&](const int (&index)[4], float light, bool fadeOut) {
             V3 corners[4];
             u8 fades[4];
             for (int i = 0; i < 4; ++i) {
                 corners[i] = at(u[index[i]], v[index[i]]);
-                fades[i] = fadeAt(u[index[i]], v[index[i]]);
+                fades[i] = fadeOut && i >= 2 ? 0 : fadeAt(u[index[i]], v[index[i]]);
             }
             const auto shade = [&](u8 c) { return static_cast<u8>(std::min(255.0f, c * light)); };
             const GXColor lit = {shade(f.rimColor.r), shade(f.rimColor.g), shade(f.rimColor.b), a};
             Quad(corners, lit, fades, nullptr, 0, 0, 0, 1, 0, 1, false, false);
         };
+        const int whole[4] = {0, 1, 2, 3};
         const int bevel[4] = {0, 1, 5, 4};
-        const int ledge[4] = {4, 5, 2, 3};
-        drawPart(bevel, Light(Normalised(Add(f.normal, strip.outward))));
-        drawPart(ledge, Light(f.normal) * kRimLedgeShade);
+        drawPart(whole, Light(f.normal) * kRimLedgeShade, false);
+        drawPart(bevel, Light(Normalised(Add(f.normal, strip.outward))), true);
     }
 }
 
@@ -870,13 +874,15 @@ void DrawFocusRim(const Face& face, int alpha) {
     const V3 centre = Mix(face.c[0], face.c[2], 0.5f);
     V3 outer[4], inner[4];
     for (int corner = 0; corner < 4; ++corner) {
-        // Just outside the face's edge, so it frames the case's plastic lip
-        // instead of covering it.
-        inner[corner] = face.c[corner];
-        inner[corner].x += face.normal.x * 0.7f;
-        inner[corner].y += face.normal.y * 0.7f;
-        inner[corner].z += face.normal.z * 0.7f;
-        outer[corner] = Mix(inner[corner], centre, -0.018f);
+        // Astride the face's edge, half over the lip's moulded edge and half
+        // outside it: wholly outside, it stood off the box with the case's
+        // top showing through the gap; wholly inside, it hid the lip.
+        V3 edge = face.c[corner];
+        edge.x += face.normal.x * 0.7f;
+        edge.y += face.normal.y * 0.7f;
+        edge.z += face.normal.z * 0.7f;
+        inner[corner] = Mix(edge, centre, 0.009f);
+        outer[corner] = Mix(edge, centre, -0.009f);
     }
     const int opacity = static_cast<int>(alpha * riftwii::wii::transition::Pulse());
     for (int edge = 0; edge < 4; ++edge) {
