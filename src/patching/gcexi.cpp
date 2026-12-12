@@ -163,7 +163,6 @@ BothTables find_block_tables(const Words& code) {
                 for (unsigned r = 0; r < 32; ++r) {
                     if (codescan::writes_register(x, r)) forget(r);
                 }
-                if (codescan::writes_register(x, offset_register)) offset_live = false;
                 // A call (bl, bctrl, blrl) may change r0 and r3-r12.
                 const bool call = (op == 18 && (x & 1)) || x == 0x4E800421 || x == 0x4E800021;
                 if (call) {
@@ -172,6 +171,10 @@ BothTables find_block_tables(const Words& code) {
                     if (offset_register == 0 || (offset_register >= 3 && offset_register <= 12)) offset_live = false;
                 }
             }
+            // Any write to the offset register ends it, the tracked lis and
+            // addi included (CodeRabbit on #759); the add checks its operands
+            // first, below.
+            if (!index_add && codescan::writes_register(x, offset_register)) offset_live = false;
             if (b == a) offset_live = true;  // the index instruction makes the offset
             if (op == 15 && ra == 0) {
                 hi[d] = (x & 0xFFFF) << 16;
