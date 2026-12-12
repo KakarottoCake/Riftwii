@@ -124,6 +124,17 @@ bool is_logical_xo(unsigned xo) {
     }
 }
 
+// X-form loads and stores with update: they also write rA.
+bool is_update_indexed_xo(unsigned xo) {
+    switch (xo) {
+        case 55: case 119: case 183: case 247: case 311: case 375: case 439: case 567: case 599: case 631:
+        case 695: case 759:
+            return true;
+        default:
+            return false;
+    }
+}
+
 // X-form stores and cache operations: they write no register except an
 // update form's rA, which never holds a table here.
 bool is_store_xo(unsigned xo) {
@@ -173,12 +184,20 @@ BothTables find_block_tables(const Words& code) {
             const unsigned xo = (x >> 1) & 0x1FF;
             const bool tracked = (op == 15 && ra == 0) || (op == 14 && ra != 0 && hi_known[ra]);
             if (!tracked) {
+                // X-form operations name themselves in ten bits (add's nine
+                // above leave room for its overflow bit).
+                const unsigned xo10 = (x >> 1) & 0x3FF;
+                // Update forms (lwzu, stwu, lwzux, stwux, ...) also write
+                // their base register rA (CodeRabbit on #759). 47 is stmw.
+                const bool update_form = (op >= 33 && op <= 55 && (op & 1) && op != 47) ||
+                                         (op == 31 && is_update_indexed_xo(xo10));
+                if (update_form) forget(ra);
                 if (op == 18 && (x & 1)) {  // bl: the callee may change r0 and r3-r12
                     forget(0);
                     for (unsigned r = 3; r <= 12; ++r) forget(r);
-                } else if ((op >= 20 && op <= 29) || (op == 31 && is_logical_xo(xo))) {
+                } else if ((op >= 20 && op <= 29) || (op == 31 && is_logical_xo(xo10))) {
                     forget(ra);  // rotates and logical operations write rA
-                } else if (op == 31 && !is_store_xo(xo)) {
+                } else if (op == 31 && !is_store_xo(xo10)) {
                     forget(d);
                 } else if ((op >= 7 && op <= 15) || (op >= 32 && op <= 35) || (op >= 40 && op <= 43) ||
                            (op >= 48 && op <= 51)) {
