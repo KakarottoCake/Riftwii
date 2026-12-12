@@ -1228,10 +1228,15 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
         LaunchModel choices;
         choices.restore(text);
         image.drive_timing = kGcDriveTimingReady && choices.game.gc_disc_reads != "fast";
-        // "global" follows Settings' GameCube memory card.
-        const std::string card = gc_card_effective(choices.game, Settings().gc_card);
+        const LaunchExtras& extras = CurrentLaunchExtras();
+        // The page's card when it sent one for this game (a Home tile's
+        // choices are in a file this does not read); otherwise the game's
+        // own, where "global" follows Settings' GameCube memory card.
+        const bool fromPage = extras.game_id == image.id && !extras.gc_card.empty();
+        const std::string card = fromPage ? extras.gc_card : gc_card_effective(choices.game, Settings().gc_card);
+        const std::string& cardName = fromPage ? extras.gc_card_name : choices.game.gc_card_name;
         image.shared_card = card == "shared";
-        image.card_path = gc_card_file(image.id, card, choices.game.gc_card_name);
+        image.card_path = gc_card_file(image.id, card, cardName);
         if (card == "named") logf("GameCube: the game's memory card is the named card %s\n", image.card_path.c_str());
         image.real_card = card == "real";
         image.real_card_b = card == "real_b";
@@ -1242,16 +1247,6 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
                 error = tr("The selected memory card is missing. Choose another card on the game's page.");
                 return false;
             }
-        }
-        const LaunchExtras& extras = CurrentLaunchExtras();
-        if (extras.game_id == image.id && extras.gc_card_slot_b_as_a && !image.real_card_b_as_a) {
-            logf("GameCube: this launch plays with the real card in slot B as slot A, as the game's page chose\n");
-            image.real_card = false;
-            image.real_card_b = false;
-            image.real_card_b_as_a = true;
-            image.shared_card = false;
-            image.card_path.clear();  // as gc_card_file gives a real card
-            image.external_card_path.clear();
         }
         if (extras.game_id == image.id && extras.gc_card_fallback) {
             image.real_card = false;
