@@ -183,9 +183,9 @@ Two scripts on the card drive a run without hands on a controller:
   The release blob leaves their code out too, so every GameCube game keeps
   those bytes of MEM1 (`GC_TEST_ONLY_FLAGS`, `runtime/gc/gc_rt.h`).
   The rest (`trace`, `sd_slow`, `nowiden`, `keeparam`, `novihook`,
-  `nomotor`, `nosisample`, `handover480p`, `handover480i`, `avekeep`) work
-  in both builds, for testers' runs on a Wii. `press` (presses on
-  port 1), `leave` (holds the way back), `crash` and `crashblack` (a
+  `nomotor`, `nosisample`, `handover480p`, `handover480i`, `avekeep`,
+  `nodsppatch`, `noarhold`, `nobt`) work in both builds, for testers'
+  runs on a Wii. `press` (presses on port 1), `leave` (holds the way back), `crash` and `crashblack` (a
   crash on purpose, also on a blanked screen), `streamonly` (disc music
   alone), `nowiden` (16:9's hook without the widening), `keeparam` (ARAM
   addresses as the SDK gives them), `fakeremote` (a made-up Wii Remote
@@ -197,7 +197,10 @@ Two scripts on the card drive a run without hands on a controller:
   480p only through the game's own mode), `nomotor` (PADControlMotor not
   hooked), `nosisample` (the SI's polling interrupt kept off, as on a Wii
   with no GameCube controller plugged in, so the PAD sampling stand-in
-  runs), `handover480i` (an NTSC game given 480p handed over in 480i, as earlier
+  runs), `nodsppatch` (the game's sound program left unpatched on a Wii),
+  `noarhold` (ARAM DMA interrupts fire at once, without RiftWii's hold-back
+  alarm), `nobt` (no Wii Remotes during the game: their Bluetooth is left
+  alone), `handover480i` (an NTSC game given 480p handed over in 480i, as earlier
   builds did), `handover480p` (an NTSC game handed over with the VI and the
   Wii's video encoder already in NTSC 480p instead of 480i), `avekeep`
   (the encoder left as the menu's own mode set it, not set to the game's
