@@ -88,8 +88,6 @@ std::string StarterIni() {
          "corners = 1\n"
          "# A shine across the top of buttons and tiles: yes or no.\n"
          "gloss = no\n"
-         "# Home's bottom bar: dip (sinks under the clock, as the Wii Menu's) or bump.\n"
-         "bar = dip\n"
          "# The HOME Menu: wii (the Wii's own) or ios6 (glossy bars and linen).\n"
          "home_menu = wii\n"
          "# Wood grain along Home's shelf: yes or no (no: a smooth shelf with a thin\n"

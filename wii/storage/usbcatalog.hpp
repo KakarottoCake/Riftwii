@@ -51,6 +51,10 @@ struct ImageGame {
     // opened at this scan: the GameCube scan need not open it either. Not
     // `checked`: picking it still reads its header.
     bool cached_wii = false;
+    // A GameCube ISO listed from sd:/riftwii/imagecache.txt, without being
+    // opened at this scan. Picking it reads its header again
+    // (check_image_game) before its choices or memory card are chosen.
+    bool cached_gamecube = false;
     // An RVZ image: whether RiftWii plays it (riftwii/rvz.hpp's check_rvz),
     // filled when it is opened. Unsupported ones are listed, and picking
     // one says why it cannot play.
@@ -194,6 +198,23 @@ bool usb_preferred_volume_lba(std::uint64_t& lba);
 // "." and "..": false when no drive is up or there is no such folder
 // (`error`, when given, says why: the file system's own words).
 bool list_usb_folder(const std::string& usb_path, std::vector<VolumeEntry>& out, std::string* error = nullptr);
+// The image cache (sd:/riftwii/imagecache.txt, riftwii/imagecache.hpp) for
+// the GameCube scans, which run inside a drive's scan. A GameCube ISO opened
+// at an earlier start whose path, size and last-written stamp still match,
+// as the scan would list it; false when there is no such entry.
+bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uint64_t modified, ImageGame& game);
+// Verify a cached listing before it can hide a copy or choose a game.
+// The caller writes any changes at scan end or after selection.
+bool refresh_cached_gamecube(ImageGame& game);
+// A headless scan only visits GameCube folders, so save without pruning Wii entries.
+void flush_image_cache();
+// Outside a scan, persist the removal immediately.
+void forget_cached_gamecube(const std::string& path);
+std::string GameCubeRescanMessage();
+// What opening a GameCube image (ISO or RVZ) found, for the next start. An
+// RVZ's entry only spares the Wii scan from opening it: the GameCube scan
+// still opens an RVZ for its playability verdict.
+void remember_gamecube_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified);
 // A file on the USB drive as the menu's view finds it, whole (its entry,
 // its pieces, and the bytes an NTFS drive keeps in its file table for a
 // file of a few hundred bytes).

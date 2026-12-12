@@ -5,6 +5,7 @@
 #include <ogc/conf.h>
 #include <ogc/lwp_watchdog.h>
 #include <ogc/video.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <cctype>
@@ -41,6 +42,7 @@
 #include "riftwii/redirect.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/imagecache.hpp"
 #include "sdfile.hpp"
 #include "textfile.hpp"
 #include "umsdev.hpp"
@@ -64,14 +66,19 @@ bool ends_with(const std::string& s, const char* tail) {
 class CardFile final : public ByteSource {
 public:
     explicit CardFile(const std::string& path) : f_(std::fopen(path.c_str(), "rb")) {
-        if (f_ && fseeko(f_, 0, SEEK_END) == 0) size_ = static_cast<std::uint64_t>(ftello(f_));
+        // The size from the file's directory entry. libfat's seek to the end
+        // follows the file's whole cluster chain, one FAT lookup per cluster
+        // (some 44,000 for a full GameCube disc on a card of 32 KiB
+        // clusters), even though the scan needs only its header.
+        struct stat st;
+        if (f_ && fstat(fileno(f_), &st) == 0 && st.st_size > 0) size_ = static_cast<std::uint64_t>(st.st_size);
     }
     ~CardFile() override {
         if (f_) std::fclose(f_);
     }
     CardFile(const CardFile&) = delete;
     CardFile& operator=(const CardFile&) = delete;
-    bool ok() const { return f_ != nullptr; }
+    bool ok() const { return f_ != nullptr && size_ != 0; }
     std::uint64_t size() const override { return size_; }
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
         if (offset > size_ || length > size_ - offset) return false;
@@ -180,12 +187,7 @@ bool read_gc_id(const std::string& path, std::string& id) {
     GcHead head;
     if (!read_gc_head(path, head)) return false;
     id.assign(reinterpret_cast<const char*>(head.bytes), 6);
-    // The ID names files downstream (an RVZ's group table, the choices
-    // file): a crafted header may fill it with slashes, so such an image
-    // is no image here.
-    for (char c : id)
-        if (c == '/' || c == '\\') return false;
-    return true;
+    return valid_gc_image_id(id);
 }
 
 // A range of the image's disc: a disc file, for the packs' planning.
@@ -610,20 +612,26 @@ bool FindGcImage(const std::string& game, const std::string& path, GcImage& out)
     std::vector<ImageGame> all;
     ScanGcImages(all);
     ScanUsbGcImages(all);
-    for (const ImageGame& g : all) {
-        if (!g.gc_patch_source.empty() || g.id.compare(0, game.size(), game) != 0)
-            continue;
+    flush_image_cache();
+    // A cached ID was not read from the file at this scan: read it now, so
+    // parental authorization and the launch name the same game.
+    auto matches = [&](const ImageGame& g, bool patched) {
+        if (g.gc_patch_source.empty() == patched) return false;
+        if (g.id.compare(0, game.size(), game) != 0) return false;
+        std::string id = g.id;
+        if (g.cached_gamecube && !read_gc_id(g.path, id)) {
+            forget_cached_gamecube(g.path);
+            return false;
+        }
+        if (id != g.id) forget_cached_gamecube(g.path);
+        if (id.compare(0, game.size(), game) != 0) return false;
         out.path = g.path;
-        out.id = g.id;
-        return true;
-    }
-    for (const ImageGame& g : all) {
-        if (g.gc_patch_source.empty() || g.id.compare(0, game.size(), game) != 0) continue;
-        out.path = g.path;
-        out.id = g.id;
+        out.id = id;
         out.patch_source = g.gc_patch_source;
         return true;
-    }
+    };
+    for (const ImageGame& g : all) if (matches(g, false)) return true;
+    for (const ImageGame& g : all) if (matches(g, true)) return true;
     return false;
 }
 
@@ -652,9 +660,10 @@ struct SkippedGcFiles {
 
 // The GameCube image at `full` (on the card or the USB drive) as the list
 // shows it, when it is one. A file that is not one is said in `skipped`,
-// unless it is a Wii disc, which the Wii games' scan lists.
-void add_gc_image(const std::string& full, std::vector<ImageGame>& out, SkippedGcFiles& skipped,
-                  CisoFinds* ciso) {
+// unless it is a Wii disc, which the Wii games' scan lists. `listing` is its
+// directory entry, for the image cache.
+void add_gc_image(const std::string& full, const VolumeEntry& listing, std::vector<ImageGame>& out,
+                  SkippedGcFiles& skipped, CisoFinds* ciso) {
     GcHead found;
     if (!read_gc_head(full, found)) {
         // Not read at all: the drive's file system says why when it can (a
@@ -700,14 +709,9 @@ void add_gc_image(const std::string& full, std::vector<ImageGame>& out, SkippedG
         g.rvz_chunk_bytes = found.chunk_bytes;
     }
     g.id.assign(reinterpret_cast<const char*>(head), 6);
-    // The ID names files downstream (an RVZ's group table, the choices
-    // file): a crafted header may fill it with slashes, so such an image
-    // is said in skipped instead of listed.
-    for (char c : g.id) {
-        if (c == '/' || c == '\\') {
-            skipped.note(full, "its game ID holds a slash, so it is not listed");
-            return;
-        }
+    if (!valid_gc_image_id(g.id)) {
+        skipped.note(full, "its game ID cannot safely name a folder, so it is not listed");
+        return;
     }
     g.disc_number = head[6];
     g.revision = head[7];
@@ -719,8 +723,15 @@ void add_gc_image(const std::string& full, std::vector<ImageGame>& out, SkippedG
         logf("  %s\n", found.describe.c_str());
         for (const std::string& r : g.rvz_reasons) logf("  %s\n", r.c_str());
     }
+    remember_gamecube_image(g, listing.size, listing.modified);
     if (!try_push_back(out, std::move(g))) skipped.note(full, "there is not enough memory to list the game");
 }
+
+// What the GameCube scan of one drive did, for its closing log line.
+struct GcScanCounts {
+    unsigned opened = 0;
+    unsigned from_cache = 0;  // listed from sd:/riftwii/imagecache.txt without opening them
+};
 
 // Raw directory walkers bound corrupt chains and directory sizes, so a
 // damaged SD directory cannot trap libfat's readdir here.
@@ -734,12 +745,7 @@ bool list_gc_directory(const std::string& path, std::vector<VolumeEntry>& out, s
         error = "there is not enough memory to list the folder";
         return false;
     }
-    for (const Fat32Entry& entry : entries) {
-        VolumeEntry file;
-        file.name = entry.name;
-        file.is_directory = entry.is_directory;
-        out.push_back(std::move(file));
-    }
+    for (const Fat32Entry& entry : entries) out.push_back(volume_entry_from_fat(entry));
     return true;
 }
 
@@ -747,7 +753,7 @@ constexpr std::size_t kMaxGcImages = 4000;
 
 void scan_gc_directory(const std::string& directory, bool nested, bool report_other_files,
                        const std::vector<ImageGame>& listed, std::vector<ImageGame>& found,
-                       SkippedGcFiles& skipped, CisoFinds* ciso, unsigned& opened, bool (*stop)()) {
+                       SkippedGcFiles& skipped, CisoFinds* ciso, GcScanCounts& counts, bool (*stop)()) {
     if (stop && stop()) return;
     std::vector<VolumeEntry> entries;
     std::string error;
@@ -763,7 +769,7 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
         std::string path;
         if (!join_game_path(directory, entry.name, path)) continue;
         if (entry.is_directory) {
-            if (nested) scan_gc_directory(path, false, report_other_files, listed, found, skipped, ciso, opened, stop);
+            if (nested) scan_gc_directory(path, false, report_other_files, listed, found, skipped, ciso, counts, stop);
             continue;
         }
         if (is_gc_image_name(entry.name)) {
@@ -772,8 +778,17 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
                 return (game.checked || game.cached_wii) && !game.gamecube && path_fold_case(game.path) == folded;
             });
             if (!gc_scan_should_open(path, known_wii)) continue;
-            ++opened;
-            add_gc_image(path, found, skipped, ciso);
+            // A plain image opened at an earlier start and unchanged since.
+            // An RVZ is opened each time for its verdict (check_rvz), which
+            // the cache does not keep.
+            ImageGame cached;
+            if (!GcImageIsRvz(path) && cached_gamecube_image(path, entry.size, entry.modified, cached)) {
+                if (try_push_back(found, std::move(cached))) ++counts.from_cache;
+                else skipped.note(path, "there is not enough memory to list the game");
+                continue;
+            }
+            ++counts.opened;
+            add_gc_image(path, entry, found, skipped, ciso);
         } else if (report_other_files && !nested) {
             // The Wii scan already reports CISO in the roots and wbfs
             // subfolders. Only games subfolders need that work here.
@@ -787,14 +802,43 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
 // `folder_roots`: the folders besides games and wbfs whose subfolders are
 // game folders (gc_catalog_hidden_by).
 void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out,
-                      const std::vector<std::string>& folder_roots) {
+                      const std::vector<std::string>& folder_roots, GcScanCounts& counts) {
     std::vector<GcCatalogImage> images;
     if (!try_reserve(images, found.size())) {
         logf("GameCube scan: there is not enough memory to choose which images to list\n");
         return;
     }
-    for (const ImageGame& game : found) images.push_back({game.path, game.id, game.disc_number});
-    const std::vector<int> hidden_by = gc_catalog_hidden_by(images, folder_roots);
+    std::vector<int> hidden_by;
+    // A corrected ID can reveal another duplicate. Each pass that changes
+    // the grouping verifies at least one more file and never reopens it.
+    for (;;) {
+        images.clear();
+        for (const ImageGame& game : found) images.push_back({game.path, game.id, game.disc_number});
+        hidden_by = gc_catalog_hidden_by(images, folder_roots);
+        if (hidden_by.size() != found.size()) break;
+        bool regroup = false;
+        for (std::size_t index = 0; index < found.size(); ++index) {
+            if (hidden_by[index] < 0) continue;
+            for (const std::size_t member : {index, static_cast<std::size_t>(hidden_by[index])}) {
+                ImageGame& game = found[member];
+                if (!game.cached_gamecube) continue;
+                --counts.from_cache;
+                ++counts.opened;
+                if (!refresh_cached_gamecube(game)) {
+                    // An unreadable preferred copy must not hide a good one.
+                    game.cached_gamecube = false;
+                    game.path.clear();
+                    regroup = true;
+                } else if (game.id != images[member].id || game.disc_number != images[member].disc_number) {
+                    regroup = true;
+                }
+            }
+        }
+        if (!regroup) break;
+        found.erase(std::remove_if(found.begin(), found.end(), [](const ImageGame& game) {
+            return game.path.empty();
+        }), found.end());
+    }
     if (hidden_by.size() != found.size()) {
         logf("GameCube scan: there is not enough memory to choose which images to list\n");
         return;
@@ -876,20 +920,19 @@ std::vector<std::string> gc_top_folders_with_games(const std::string& device,
     return out;
 }
 
-void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)() = nullptr) {
-    const u64 started = gettime();
-    unsigned opened = 0;
+void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, CisoFinds* ciso,
+                    GcScanCounts& counts, bool (*stop)() = nullptr) {
     SkippedGcFiles skipped;
     std::vector<ImageGame> found;
     std::vector<std::string> walked = {device + ":/games", device + ":/wbfs"};
-    scan_gc_directory(device + ":/games", true, true, out, found, skipped, ciso, opened, stop);
-    scan_gc_directory(device + ":/wbfs", true, false, out, found, skipped, ciso, opened, stop);
+    scan_gc_directory(device + ":/games", true, true, out, found, skipped, ciso, counts, stop);
+    scan_gc_directory(device + ":/wbfs", true, false, out, found, skipped, ciso, counts, stop);
     for (const std::string& folder : game_folders_on(Settings(), device)) {
         if (stop && stop()) return;
         const std::string directory = device + ":" + folder;
         if (gc_folder_walked(walked, directory)) continue;
         walked.push_back(directory);
-        scan_gc_directory(directory, true, false, out, found, skipped, ciso, opened, stop);
+        scan_gc_directory(directory, true, false, out, found, skipped, ciso, counts, stop);
     }
     if (stop && stop()) return;
     for (const std::string& directory : gc_top_folders_with_games(device, walked, stop)) {
@@ -897,30 +940,64 @@ void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, Ciso
         logf("%s scan: %s holds GameCube game folders (<game>/game.iso), so it is looked in as games is\n",
              device == "sd" ? "SD" : "USB", directory.c_str());
         walked.push_back(directory);
-        scan_gc_directory(directory, true, true, out, found, skipped, ciso, opened, stop);
+        scan_gc_directory(directory, true, true, out, found, skipped, ciso, counts, stop);
     }
     if (stop && stop()) return;
     skipped.finish(device == "sd" ? "SD" : "USB");
-    append_gc_images(found, out, walked);
+    append_gc_images(found, out, walked, counts);
+}
+
+void finish_gc_scan(ImageDevice device, std::vector<ImageGame>& games, GcScanCounts counts, u64 started,
+                    bool (*stop)() = nullptr) {
+    // Headless scans can share one list across drives. Count only this
+    // drive's entries that the patch check opened or discarded.
+    const auto cached_count = [&] {
+        return std::count_if(games.begin(), games.end(), [&](const ImageGame& game) {
+            return game.device == device && game.cached_gamecube;
+        });
+    };
+    const auto before = cached_count();
+    ScanGcPatches(games, stop);
+    const unsigned refreshed = static_cast<unsigned>(before - cached_count());
+    counts.opened += refreshed;
+    counts.from_cache -= refreshed;
     const unsigned elapsed_ms = static_cast<unsigned>(ticks_to_millisecs(gettime() - started));
-    logf("%s scan: the GameCube scan opened %u image(s) in %u ms\n",
-         device == "sd" ? "SD" : "USB", opened, elapsed_ms);
+    logf("%s scan: the GameCube scan opened %u image(s) and listed %u unchanged one(s) from the image cache "
+         "in %u ms\n",
+         device == ImageDevice::Sd ? "SD" : "USB", counts.opened, counts.from_cache, elapsed_ms);
 }
 
 }  // namespace
 
+bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
+    GcHead head;
+    if (!read_gc_head(path, head)) return false;
+    std::string id(reinterpret_cast<const char*>(head.bytes), 6);
+    if (!valid_gc_image_id(id)) return false;
+    game.id = id;
+    game.disc_number = head.bytes[6];
+    game.revision = head.bytes[7];
+    game.title.assign(reinterpret_cast<const char*>(head.bytes + 0x20),
+                      strnlen(reinterpret_cast<const char*>(head.bytes + 0x20), 0x40));
+    return true;
+}
+
 void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso) {
     forget_sd_layout();
-    scan_gc_images("sd", out, ciso);
-    ScanGcPatches(out);
+    const u64 started = gettime();
+    GcScanCounts counts;
+    scan_gc_images("sd", out, ciso, counts);
+    finish_gc_scan(ImageDevice::Sd, out, counts, started);
 }
 
 void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)()) {
+    const u64 started = gettime();
+    GcScanCounts counts;
     for (const std::string& root : usb_volume_roots()) {
         if (stop && stop()) return;
-        scan_gc_images(root.substr(0, root.size() - 2), out, ciso, stop);
+        scan_gc_images(root.substr(0, root.size() - 2), out, ciso, counts, stop);
     }
-    if (!stop || !stop()) ScanGcPatches(out, stop);
+    if (!stop || !stop()) finish_gc_scan(ImageDevice::Usb, out, counts, started, stop);
 }
 
 namespace {
@@ -1121,14 +1198,18 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
     DiscLightActivity discLight;
     GcImage image = wanted;
     if (!image.patch_source.empty() && !PrepareGcPatch(image, error)) return false;
-    // An RVZ is checked again here, as a Wii game's is before its launch:
-    // one RiftWii cannot play stops now, with the reason.
-    if (GcImageIsRvz(image.path)) {
-        GcHead head;
-        if (!read_gc_head(image.path, head)) {
-            error = "cannot read " + image.path;
-            return false;
-        }
+    // Parental controls approved a specific game, not whatever now lives
+    // at this path. Check the prepared output too, before loading choices.
+    GcHead head;
+    if (!read_gc_head(image.path, head) ||
+        !gc_image_matches_id(std::string(reinterpret_cast<const char*>(head.bytes), 6), image.id)) {
+        logf("GameCube: %s can no longer be read as %s, so the game was not started.\n",
+             image.path.c_str(), image.id.c_str());
+        forget_cached_gamecube(image.path);
+        error = GameCubeRescanMessage();
+        return false;
+    }
+    if (head.rvz) {
         logf("GameCube: %s is an RVZ: %s\n", image.path.c_str(), head.describe.c_str());
         for (const std::string& r : head.verdict.reasons) logf("GameCube: %s\n", r.c_str());
         if (head.verdict.support == RvzSupport::Unsupported) {

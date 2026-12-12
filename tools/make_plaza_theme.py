@@ -73,7 +73,6 @@ author = RiftWii contributors
 # Thick, well rounded glass bezels, their gloss drawn in the pictures.
 corners = 1.3
 gloss = no
-bar = dip
 shelf_grain = no
 home_menu = wii
 # Every cover sits in its glass bezel (cover_tile.png), not only the lit one.

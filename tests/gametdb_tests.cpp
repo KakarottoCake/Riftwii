@@ -109,6 +109,35 @@ static void test_custom_type() {
     EXPECT_FALSE(game_infos_have_types("# GameTDB game details, made by RiftWii from wiitdb.zip\n[RMCE01]\nplayers=4\n"));
 }
 
+static void test_case_colour() {
+    // <case color>: six hex digits, kept in lower case; anything else is no
+    // colour (the console's usual case).
+    GameInfo red;
+    EXPECT_TRUE(parse_wiitdb_game("<game><id>SMNE01</id><case color=\"FF0000\" versions=\"1\"/></game>", "EN", red));
+    EXPECT_EQ(red.case_colour, "ff0000");
+    GameInfo prefixed;
+    EXPECT_TRUE(parse_wiitdb_game("<game><id>SMNP01</id><case color=\"0xff0000\"/></game>", "EN", prefixed));
+    EXPECT_EQ(prefixed.case_colour, "ff0000");
+    GameInfo plain;
+    EXPECT_TRUE(parse_wiitdb_game("<game><id>RMCE01</id><case color=\"\"/></game>", "EN", plain));
+    EXPECT_TRUE(plain.case_colour.empty());
+    GameInfo junk;
+    EXPECT_TRUE(parse_wiitdb_game("<game><id>RMCP01</id><case color=\"red\"/></game>", "EN", junk));
+    EXPECT_TRUE(junk.case_colour.empty());
+    // Kept in the cache; a cache from before case colours says so.
+    std::map<std::string, GameInfo> games = {{red.id, red}, {plain.id, plain}};
+    const std::string text = serialize_game_infos(games);
+    EXPECT_TRUE(game_infos_have_case_colours(text));
+    std::map<std::string, GameInfo> back;
+    EXPECT_TRUE(parse_game_infos(text, back));
+    EXPECT_EQ(back["SMNE01"].case_colour, "ff0000");
+    EXPECT_TRUE(back["RMCE01"].case_colour.empty());
+    EXPECT_TRUE(parse_game_infos("[RMCE01]\ncase=zzzzzz\n", back));
+    EXPECT_TRUE(back["RMCE01"].case_colour.empty());
+    EXPECT_FALSE(game_infos_have_case_colours("# GameTDB game details, made by RiftWii from wiitdb.zip\n"
+                                              "# with each game's type\n[RMCE01]\nplayers=4\n"));
+}
+
 static void test_bad_blocks() {
     GameInfo g;
     EXPECT_FALSE(parse_wiitdb_game("<game><id>../../x</id></game>", "EN", g));
@@ -299,6 +328,7 @@ int main() {
     test_text();
     test_parse_one();
     test_custom_type();
+    test_case_colour();
     test_bad_blocks();
     test_scanner_pieces();
     test_scanner_completion();

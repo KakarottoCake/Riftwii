@@ -5,12 +5,14 @@
 #include <gccore.h>
 #include <ogc/cache.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
 #include "log.hpp"
 #include "padhook.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/padplace.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii_shot_bin.h"
 #include "shot_hook.h"
@@ -62,7 +64,8 @@ bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t& target
 bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                     std::uint32_t arena2_lo, const ShotIpc& known, std::uint32_t pad_read, bool pad_read_in_patch, bool demo,
                     bool direct,
-                    const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why) {
+                    const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why,
+                    const BlobHookPlacement& placement) {
     out = ShotHook{};
     out.demo = demo;
     const rt_shot_header& h = header();
@@ -121,23 +124,42 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
         return false;
     }
 
-    // 2. Memory: the blob below the MEM1 arena's top, the state and the
-    //    frame at the bottom of the MEM2 arena.
+    // 2. Memory: code below MEM1's top and state at MEM2's bottom.
+    //    A state floor moves only state to MEM2's top; a low-memory
+    //    veneer moves code there too for games that clear MEM1's top.
     out.code_bytes = align_up(h.size);
-    out.code_base = (arena1_hi - out.code_bytes) & ~31u;
     const std::uint32_t state_bytes = align_up(sizeof(rt_shot_state));
     out.state_bytes = state_bytes + (direct ? 0u : align_up(RTSHOT_FRAME_BYTES));
-    out.state_base = align_up(arena2_lo);
-    const std::uint32_t arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
-    if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || out.state_base + out.state_bytes > arena2_end) {
-        char buf[160];
-        std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
-                      arena1_hi, mem1_floor, arena2_lo, arena2_end);
-        why = buf;
-        return false;
+    const std::uint32_t read_arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
+    const std::uint32_t arena2_end = placement.arena2_hi != 0
+                                        ? std::min(read_arena2_end, placement.arena2_hi) : read_arena2_end;
+    BlobStatePlacement state;
+    if (placement.mem1_veneer != 0) {
+        const std::uint32_t loader_top = std::max(placement.loader_mem2_hi, placement.state_top_floor);
+        Mem2TopBlobLayout placed;
+        if (!lay_out_mem2_top_blob(arena2_lo, arena2_end, loader_top, out.code_bytes, out.state_bytes, placed, why))
+            return false;
+        out.code_base = placed.code_base;
+        out.state_base = placed.state_base;
+        out.veneer = placement.mem1_veneer;
+        out.new_arena2_hi = placed.new_arena2_hi;
+    } else {
+        out.code_base = (arena1_hi - out.code_bytes) & ~31u;
+        const bool state_fits = plan_blob_state(arena2_lo, arena2_end, out.state_bytes,
+                                                 placement.state_top_floor, state);
+        out.state_base = state.base;
+        out.new_arena2_hi = state.new_arena2_hi;
+        if (arena1_hi < out.code_bytes || out.code_base < mem1_floor || !state_fits) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "no room (MEM1 arena top 0x%08x, floor 0x%08x; MEM2 arena 0x%08x-0x%08x)",
+                          arena1_hi, mem1_floor, arena2_lo, arena2_end);
+            why = buf;
+            return false;
+        }
     }
     for (const MemoryPatch& p : patches) {
-        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes)) {
+        if (overlaps(p, out.code_base, out.code_bytes) || overlaps(p, out.state_base, out.state_bytes) ||
+            (out.veneer != 0 && overlaps(p, out.veneer, 2 * 16))) {
             char buf[128];
             std::snprintf(buf, sizeof(buf), "a pack's memory patch at 0x%08x uses the memory it needs",
                           static_cast<unsigned>(p.offset));
@@ -145,8 +167,8 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
             return false;
         }
     }
-    out.new_arena1_hi = out.code_base;
-    out.new_arena2_lo = out.state_base + out.state_bytes;
+    out.new_arena1_hi = placement.mem1_veneer != 0 ? arena1_hi : out.code_base;
+    out.new_arena2_lo = placement.mem1_veneer != 0 ? arena2_lo : state.new_arena2_lo;
 
     // 3. The blob and its context; the hooks come last. The state is
     //    zeroed by the blob itself at its first call: MEM2's bottom is
@@ -175,9 +197,10 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     ctx->number = 1;
     out.active = true;
     logf("Screenshots: blob %u bytes at 0x%08x, state%s %u bytes at 0x%08x; IOS_IoctlvAsync 0x%08x, "
-         "PADRead 0x%08x%s; pictures saved %s\n",
+         "PADRead 0x%08x%s; pictures saved %s%s\n",
          h.size, out.code_base, direct ? " (direct: no frame copy)" : " and frame", out.state_bytes, out.state_base,
-         out.ioctlv, out.pad_read, demo ? " (demo)" : "", wide ? "at 16:9 (the console is set to 16:9)" : "at 4:3");
+         out.ioctlv, out.pad_read, demo ? " (demo)" : "", wide ? "at 16:9 (the console is set to 16:9)" : "at 4:3",
+         placement.mem1_veneer != 0 ? "; in MEM2, through veneers" : "");
     return true;
 }
 
@@ -188,8 +211,9 @@ bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why) {
         std::uint32_t function, hook, replay, resume;
         const char* name;
         std::uint32_t chained_word;  // the replay's branch to the hook already there, 0: none
-    } sites[2] = {{hook.ioctlv, h.hook_ioctlv, h.replay_ioctlv, h.continue_ioctlv, "IOS_IoctlvAsync", 0},
-                  {hook.pad_read, h.hook_pad, h.replay_pad, h.continue_pad, "PADRead", 0}};
+        std::uint8_t chained_words;  // 1 for a relative branch, 4 for an absolute jump in MEM2
+    } sites[2] = {{hook.ioctlv, h.hook_ioctlv, h.replay_ioctlv, h.continue_ioctlv, "IOS_IoctlvAsync", 0, 1},
+                  {hook.pad_read, h.hook_pad, h.replay_pad, h.continue_pad, "PADRead", 0, 1}};
     // Checked now, after the packs' patches, the cheats and the adapter.
     unsigned ready = 0;
     for (Site& s : sites) {
@@ -199,14 +223,23 @@ bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why) {
         std::uint32_t target = 0;
         std::string reason;
         if (is_plain_branch(first, s.function, target)) {
-            // Another hook already: the replay takes the same branch.
-            if (!encode_branch(hook.code_base + s.replay, target, replay[0])) {
+            // Another hook already: the replay takes the same branch (or a
+            // 4-word absolute jump when this blob is in MEM2 and the target
+            // is in MEM1).
+            if (encode_branch(hook.code_base + s.replay, target, replay[0])) {
+                s.chained_word = replay[0];
+                s.chained_words = 1;
+            } else if (hook.veneer != 0) {
+                const auto jump = encode_absolute_jump(kScratchRegister, target);
+                for (int i = 0; i < 4; ++i) replay[i] = jump[i];
+                s.chained_word = replay[0];
+                s.chained_words = 4;
+            } else {
                 logf("Screenshots: %s's hook at 0x%08x is out of reach; not watched\n", s.name, target);
                 s.function = 0;
                 continue;
             }
             logf("Screenshots: %s already hooked (to 0x%08x); chained\n", s.name, target);
-            s.chained_word = replay[0];
         } else if (!displaceable(first, kScratchRegister, reason)) {
             logf("Screenshots: %s's first instruction (0x%08x) cannot be moved (%s); not watched\n", s.name, first,
                  reason.c_str());
@@ -225,10 +258,20 @@ bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why) {
     }
     sync_code(hook.code_base, hook.code_bytes);
     unsigned hooked = 0;
+    unsigned veneers = 0;
     for (const Site& s : sites) {
         if (s.function == 0) continue;
+        std::uint32_t target = hook.code_base + s.hook;
+        if (hook.veneer != 0) {
+            // MEM2 is out of a branch's reach: an absolute jump in low MEM1.
+            const std::uint32_t at = hook.veneer + veneers++ * 16;
+            const auto jump = encode_absolute_jump(kScratchRegister, target);
+            store_words(at, jump.data(), 4);
+            sync_code(at, 16);
+            target = at;
+        }
         std::uint32_t branch = 0;
-        if (!encode_branch(s.function, hook.code_base + s.hook, branch)) {
+        if (!encode_branch(s.function, target, branch)) {
             logf("Screenshots: %s is out of a branch's reach\n", s.name);
             continue;
         }
@@ -237,7 +280,7 @@ bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why) {
         const std::uint32_t first = *reinterpret_cast<const std::uint32_t*>(s.function);
         const bool chained = s.chained_word != 0;
         if (ledger.add_hook(CodeOwner::Screenshots, s.function, first, branch, chained ? hook.code_base + s.replay : 0,
-                            s.chained_word) < 0) {
+                            s.chained_word, s.chained_words) < 0) {
             logf("Screenshots: %s not hooked: no room to record it\n", s.name);
             continue;
         }

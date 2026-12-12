@@ -4,6 +4,7 @@
 
 #include <ctime>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -55,6 +56,16 @@ bool PeekGameGenres(const std::string& id, std::vector<std::string>& out);
 // none for it.
 bool PeekGameRating(const std::string& id, std::string& system, std::string& rating);
 
+// The colour GameTDB's database gives the game's case (GameInfo::case_colour,
+// "rrggbb", empty for the usual case), from the cache as PeekGameInfo reads
+// it. False when the database was not read for the game yet.
+bool PeekCaseColour(const std::string& id, std::string& rrggbb);
+// What the cache says that changes how Home draws a game, by game: its case
+// colour, and whether it is custom (the MODS badge, the Mods view). Compared
+// before and after something that may read the database (Home's network
+// page) to see whether Home needs drawing again.
+std::map<std::string, std::string> CachedHomeDetails();
+
 // Whether GameTDB's database lists the game as custom (GameInfo::custom:
 // <type>CUSTOM</type>), from the cache: false until the database was read
 // for it (StartGameInfoRead, or the About page).
@@ -78,7 +89,7 @@ GameInfoReadStart StartGameInfoRead(const std::set<std::string>& wanted, bool do
 bool GameInfoReadPending();
 // True, once, when a started read has ended, the cache then updated; also
 // while another job holds the network's thread by then. `changed`: the
-// games found custom are not the ones before.
+// games found custom, or the games' case colours, are not the ones before.
 bool TakeGameInfoRead(bool& changed);
 
 // GameTDB's homebrew apps (riftwii/homebrewmatch.hpp), kept in

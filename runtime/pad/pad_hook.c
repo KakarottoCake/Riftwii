@@ -25,6 +25,14 @@
 typedef char rt_pad_context_without_home[(offsetof(struct rt_pad_context, home_on) <= RT_PAD_CONTEXT_BASE_BYTES) ? 1 : -1];
 #endif
 
+/* A droppable segment's code (pad.ld, tools/pad_segments.py): linked
+ * after the core, and left out of a launch's copy where the scan found no
+ * site for the hook it serves (padseg.cpp closes the copy up). Its only way
+ * in is that hook's trampoline (pad_entry.S, in the segment too): a call
+ * from outside fails the build. noinline keeps LTO from copying it into a
+ * caller outside the segment. */
+#define PAD_SEGMENT(name) __attribute__((noinline, section(".seg." #name)))
+
 #define PAD_STATUS_BYTES 12u  /* PADStatus: button, stick x/y, substick x/y, L, R, analog A/B, err, pad */
 
 uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor);
@@ -867,13 +875,14 @@ static uint32_t pad_gcwii_own(const struct rt_pad_context* c) {
 #define PAD_SI_COMCSR_READ ((3u << 16) | (8u << 8))  /* three bytes out, eight back */
 #define PAD_SI_SR_ERRORS(chan) (0x0F000000u >> (8u * (chan)))
 #define PAD_SI_SR_NO_ANSWER(chan) (0x08000000u >> (8u * (chan)))
-/* The Wii's own ports' code sits at the end of the blob (.native, pad.ld)
- * and is left out of a copy where it can't run (native.on 0: a Wii U, a
- * game with its own PADRead, a pack that reads the ports): the extra
- * 2.8 KB at the top of MEM1 left New Super Mario Bros. Wii no room for its
- * HOME Menu (29 Nov). Only pad_gcwii_read_pads calls in, after checking
- * native.on. */
-#define PAD_NATIVE_CODE __attribute__((noinline, section(".native")))
+/* The Wii's own ports' code is the last segment (.seg.native and
+ * rtnative.o, pad.ld), left out of a copy where it can't run (native.on 0:
+ * a Wii U, a game with its own PADRead, a pack that reads the ports): the
+ * extra 2.8 KB at the top of MEM1 left New Super Mario Bros. Wii no room for
+ * its HOME Menu (29 Nov). Only pad_gcwii_read_pads calls in, after checking
+ * native.on: pad_native_read is the one call into a segment the build tool
+ * allows (tools/pad_segments.py, its guarded entries). */
+#define PAD_NATIVE_CODE __attribute__((noinline, section(".seg.native")))
 PAD_NATIVE_CODE static int pad_si_ask(struct rt_pad_context* c, uint32_t chan, uint32_t command, uint32_t* high,
                                       uint32_t* low) {
     volatile uint32_t* const csr = (volatile uint32_t*)(uintptr_t)PAD_SI_COMCSR;
@@ -1716,7 +1725,7 @@ static void pad_classic_extras(const struct rt_pad_context* c, struct rtgcwii* w
  * started: no more than its report's size reaches the game, also when
  * another thread's format change for this channel completes in between
  * (CodeRabbit on #680). */
-int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for) {
+PAD_SEGMENT(wread) int32_t pad_classic_keeps_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for) {
     uint32_t report[PAD_WPAD_ROOM / 4u];
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     uint8_t* raw = (uint8_t*)report;
@@ -1864,7 +1873,7 @@ int32_t pad_classic_format_result(struct rt_pad_context* c, int32_t chan, int32_
  * Controller's format there between slot ownership's answer and WPAD's copy
  * (CodeRabbit on #670). Only a later device's format the game asked for
  * (which RiftWii never changes) has the original run as it is. */
-void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
+PAD_SEGMENT(wread) void pad_classic_wread(struct rt_pad_context* c, int32_t chan, uint8_t* status) {
     uint32_t report[PAD_WPAD_ROOM / 4u];
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     const uint8_t* raw = (const uint8_t*)report;
@@ -2650,7 +2659,8 @@ static void pad_put_dots(uint8_t* obj, const int32_t* pointer, const int32_t* ho
  * permanent stand-in's own with the camera on; while the HOME Menu is open
  * on it, the HOME Menu's pointer); 0 for no dots, in the format without the
  * camera's. `horizon`: their line (pad_put_dots), 0 for level. */
-static void pad_gcwii_wpad_status(uint8_t* entry, uint32_t hold, const int32_t* pointer, const int32_t* horizon) {
+PAD_SEGMENT(unified) static void pad_gcwii_wpad_status(uint8_t* entry, uint32_t hold, const int32_t* pointer,
+                                                       const int32_t* horizon) {
     uint32_t i;
     for (i = 0; i < RTHOME_WPAD_STATUS_BYTES; ++i) entry[i] = 0;
     entry[0] = (uint8_t)(hold >> 8);
@@ -2668,8 +2678,10 @@ static void pad_gcwii_wpad_status(uint8_t* entry, uint32_t hold, const int32_t* 
 
 /* A later KPAD's longer entry (66 bytes: Donkey Kong Country Returns,
  * Batman: The Brave and the Bold) keeps its format in its own last-but-one
- * byte, past the 56-byte layout's that the writers above use. */
-static void pad_unified_format(const struct rt_pad_context* c, uint8_t* entry) {
+ * byte, past the 56-byte layout's that the writers above use. This and the
+ * stand-in's pad_on_unified are KPADGetUnifiedWpadStatus's segment (4 of
+ * 47 games scanned have that function, 8 Dec), with what only they call. */
+PAD_SEGMENT(unified) static void pad_unified_format(const struct rt_pad_context* c, uint8_t* entry) {
     uint32_t k;
     uint8_t format;
     if (c->kpad_unified_bytes <= RTHOME_WPAD_STATUS_BYTES) return;
@@ -2679,7 +2691,7 @@ static void pad_unified_format(const struct rt_pad_context* c, uint8_t* entry) {
     entry[c->kpad_unified_bytes - 2u] = format;
 }
 
-void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int32_t count) {
+PAD_SEGMENT(unified) void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int32_t count) {
     uint32_t msr, t, hold, trig, release, remote_hold, remote_trig, remote_release;
     int32_t axes[6], pointer[2], i;
     enum rtslot_owner owner;
@@ -2839,14 +2851,14 @@ void pad_on_unified(struct rt_pad_context* c, int32_t chan, uint8_t* status, int
  * reply, so on the stand-in's channel it is busy (-2) at once, and the game
  * skips its battery check, as a later game's WPADGetInfo does with
  * WPADGetInfoAsync busy. */
-int32_t pad_info_first(struct rt_pad_context* c, int32_t chan) {
+PAD_SEGMENT(info) int32_t pad_info_first(struct rt_pad_context* c, int32_t chan) {
     const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
     if (!c->gcwii || w->info_answers != RTGCWII_INFO_BLOCKING || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS)
         return 0;
     return rtslot_on(&w->slot, (uint32_t)chan) ? PAD_INFO_BUSY : 0;
 }
 
-int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint32_t callback, int32_t result) {
+PAD_SEGMENT(info) int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint32_t callback, int32_t result) {
     uint32_t msr, i;
     int on, pending;
     if (!c->gcwii || result != -1 || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS || !pad_in_ram(info) ||
@@ -2892,7 +2904,7 @@ int32_t pad_on_info(struct rt_pad_context* c, int32_t chan, uint8_t* info, uint3
  * pads read first as at a KPAD read, in `sized_for`, the format
  * pad_wread_format took as the call started. The game reading it there has
  * heard of the stand-in (rtgcwii_heard). */
-void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for) {
+PAD_SEGMENT(wread) void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, uint32_t sized_for) {
     struct rtgcwii* w = (struct rtgcwii*)(uintptr_t)c->gcwii;
     uint32_t msr;
     int camera = 0, real = 0;
@@ -2984,7 +2996,7 @@ void pad_on_wpad_read(struct rt_pad_context* c, int32_t chan, uint8_t* status, u
  * for a Nunchuk format there put 50 bytes into a 42-byte buffer. A new
  * format counts from the game's next read. The hook keeps the answer on its
  * own stack, so reads on other channels or threads don't share it. */
-uint32_t pad_wread_format(struct rt_pad_context* c, int32_t chan) {
+PAD_SEGMENT(wread) uint32_t pad_wread_format(struct rt_pad_context* c, int32_t chan) {
     uint32_t msr, format;
     if (!c->gcwii || chan < 0 || chan >= (int32_t)RTGCWII_CHANNELS) return 0;
     msr = interrupts_off();

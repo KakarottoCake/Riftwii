@@ -81,49 +81,71 @@ PADPOUT  := $(OUT)/padp
 PADPBLOB := $(OUT)/riftwii_padp.bin
 PADPOBJS := $(PADPOUT)/pad_entry.o $(PADPOUT)/pad_hook.o $(PADPOUT)/rtgcad.o $(PADPOUT)/rthid.o $(PADPOUT)/rtleave.o $(PADPOUT)/rthome.o
 
+# Each pad build's link (phase 3 diet: LTO, then segments). One LTO pass
+# over its objects to a plain object (riftwii_<name>.lto.o), with
+# -fwhole-program: nothing outside the build calls in but through its own
+# header, which is part of it (without it LTO keeps every global, 4 KB more
+# in padsw). Then plain links of that object, which take a fraction of a
+# second: the build at 0, again at 0x12340000 to check it is position
+# independent, and tools/pad_segments.py's own, which append the table the
+# DOL's close-up reads (padseg.cpp) after the build's bytes; the header's
+# size still ends before it. pad_native_read is the one call into a segment
+# allowed: the core makes it only while the Wii's own ports' code runs.
+# $(1): its name (and folder), $(2): its objects, $(3): what it is.
+PAD_LINK_FLAGS = $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld
+define PAD_LINK
+$(OUT)/$(1)/riftwii_$(1).lto.o: $(2) $(PADSRC)/pad.ld
+	$$(CC) $$(CFLAGS) -fwhole-program -nostdlib -nostartfiles -r -flinker-output=nolto-rel -o $$@ $(2)
+
+$(OUT)/$(1)/riftwii_$(1).elf: $(OUT)/$(1)/riftwii_$(1).lto.o $(PADSRC)/pad.ld
+	$$(CC) $$(PAD_LINK_FLAGS) -Wl,--defsym,RT_BASE=0x00000000 -o $$@ $$< -lgcc
+	@sections=$$$$($(SIZE) -A $$@) || exit 1; \
+	printf '%s\n' "$$$$sections" | awk '$$$$1 ~ /^\.(rodata|data|bss)$$$$/ && $$$$2 != 0 { print "runtime: section " $$$$1 " is not empty (" $$$$2 " bytes) in the $(1) pad blob"; bad = 1 } END { exit bad }'
+
+$(OUT)/$(1)/riftwii_$(1)_alt.elf: $(OUT)/$(1)/riftwii_$(1).lto.o $(PADSRC)/pad.ld
+	$$(CC) $$(PAD_LINK_FLAGS) -Wl,--defsym,RT_BASE=0x12340000 -o $$@ $$< -lgcc
+
+$(OUT)/riftwii_$(1).bin: $(OUT)/$(1)/riftwii_$(1).elf $(OUT)/$(1)/riftwii_$(1)_alt.elf tools/pad_segments.py
+	$(OBJCOPY) -O binary $(OUT)/$(1)/riftwii_$(1).elf $(OUT)/$(1)/riftwii_$(1).img
+	$(OBJCOPY) -O binary $(OUT)/$(1)/riftwii_$(1)_alt.elf $(OUT)/$(1)/riftwii_$(1)_alt.bin
+	@cmp $(OUT)/$(1)/riftwii_$(1).img $(OUT)/$(1)/riftwii_$(1)_alt.bin || { echo "runtime: $(1) pad blob differs between link bases; not position independent"; exit 1; }
+	$(PYTHON) tools/pad_segments.py $(1) $(OUT)/$(1)/riftwii_$(1).img $(OUT)/$(1)/riftwii_$(1).elf $(PREFIX)nm $(OBJCOPY) $$@ \
+		--guarded pad_native_read -- $$(CC) $$(PAD_LINK_FLAGS) -Wl,--defsym,RT_BASE=0x00000000 $(OUT)/$(1)/riftwii_$(1).lto.o -lgcc
+	@echo "$(1) pad blob ($(3)): $$$$(stat -c %s $(OUT)/$(1)/riftwii_$(1).img) bytes"
+endef
+
 # Each of the three again without the HOME Menu by the controller (#387),
 # built with RT_PAD_NO_HOME: the blob as it was before it (SIProbe's hook
 # aside, which both have), for code builds
 # and with Settings > Leaving a game on HOME only (padhook.cpp picks).
 # Only the one picked goes into the game. $(1): its folder and name,
 # $(2): its defines, $(3): rthid.o for the two with other USB pads.
+# Their recipes read $$(CFLAGS) when they run, as the other rules do, so
+# the flags set per target (LTO and the stack reports, below) reach them;
+# the stand-ins' macro does the same.
 define PAD_NOHOME_BLOB
 $(OUT)/$(1):
 	@mkdir -p $$@
 
 $(OUT)/$(1)/pad_entry.o: $(PADSRC)/pad_entry.S $(PADSRC)/pad_hook.h runtime/rtleave.h runtime/rthome.h runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) $(2) -DRT_PAD_NO_HOME -I$(PADSRC) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) $(2) -DRT_PAD_NO_HOME -I$(PADSRC) -c -o $$@ $$<
 
 $(OUT)/$(1)/pad_hook.o: $(PADSRC)/pad_hook.c $(PADSRC)/pad_hook.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h runtime/rtleave.h runtime/rthome.h runtime/rtsiprobe.h runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) $(2) -DRT_PAD_NO_HOME -I$(PADSRC) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) $(2) -DRT_PAD_NO_HOME -I$(PADSRC) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) $(2) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) $(2) -c -o $$@ $$<
 
 $(OUT)/$(1)/rthid.o: runtime/rthid.c runtime/rthid.h runtime/rtgcad.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtleave.o: runtime/rtleave.c runtime/rtleave.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtrestart.o: runtime/rtrestart.c runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -c -o $$@ $$<
 
-$(OUT)/$(1)/riftwii_$(1).elf: $(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $$@ $$(filter %.o,$$^) -lgcc
-	@sections=$$$$($(SIZE) -A $$@) || exit 1; \
-	printf '%s\n' "$$$$sections" | awk '$$$$1 ~ /^\.(rodata|data|bss)$$$$/ && $$$$2 != 0 { print "runtime: section " $$$$1 " is not empty (" $$$$2 " bytes) in the $(1) pad blob"; bad = 1 } END { exit bad }'
-
-$(OUT)/$(1)/riftwii_$(1)_alt.elf: $(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $$@ $$(filter %.o,$$^) -lgcc
-
-$(OUT)/riftwii_$(1).bin: $(OUT)/$(1)/riftwii_$(1).elf $(OUT)/$(1)/riftwii_$(1)_alt.elf
-	$(OBJCOPY) -O binary $(OUT)/$(1)/riftwii_$(1).elf $$@
-	$(OBJCOPY) -O binary $(OUT)/$(1)/riftwii_$(1)_alt.elf $(OUT)/$(1)/riftwii_$(1)_alt.bin
-	@cmp $$@ $(OUT)/$(1)/riftwii_$(1)_alt.bin || { echo "runtime: $(1) pad blob differs between link bases; not position independent"; rm -f $$@; exit 1; }
-	@echo "$(1) pad blob (no HOME Menu): $$$$(stat -c %s $$@) bytes"
+$$(eval $$(call PAD_LINK,$(1),$(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o),no HOME Menu))
 endef
 PADNOHOME := $(OUT)/riftwii_padn.bin $(OUT)/riftwii_padan.bin $(OUT)/riftwii_padpn.bin
 
@@ -151,63 +173,54 @@ $(OUT)/$(1):
 	@mkdir -p $$@
 
 $(OUT)/$(1)/pad_entry.o: $(PADSRC)/pad_entry.S $(PADSRC)/pad_hook.h runtime/rtleave.h runtime/rthome.h runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) $(2) -DRT_PAD_STANDIN $(4) -I$(PADSRC) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) $(2) -DRT_PAD_STANDIN $(4) -I$(PADSRC) -c -o $$@ $$<
 
 $(OUT)/$(1)/pad_hook.o: $(PADSRC)/pad_hook.c $(PADSRC)/pad_hook.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h runtime/rtleave.h runtime/rthome.h runtime/rtgcwii.h $(STANDIN_HEADERS) runtime/rtsiprobe.h runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) $(2) -DRT_PAD_STANDIN $(4) -I$(PADSRC) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) $(2) -DRT_PAD_STANDIN $(4) -I$(PADSRC) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtgcad.o: runtime/rtgcad.c runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) $(2) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) $(2) -c -o $$@ $$<
 
 $(OUT)/$(1)/rthid.o: runtime/rthid.c runtime/rthid.h runtime/rtgcad.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtleave.o: runtime/rtleave.c runtime/rtleave.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -c -o $$@ $$<
 
 $(OUT)/$(1)/rthome.o: runtime/rthome.c runtime/rthome.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtslot.o: runtime/rtslot.c runtime/rtslot.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtsrc.o: runtime/rtsrc.c runtime/rtsrc.h runtime/rthome.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtshape.o: runtime/rtshape.c runtime/rtshape.h runtime/rtsrc.h runtime/rthome.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtdeliver.o: runtime/rtdeliver.c runtime/rtdeliver.h runtime/rtshape.h runtime/rtsrc.h runtime/rthome.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtgcwii.o: runtime/rtgcwii.c runtime/rtgcwii.h $(STANDIN_HEADERS) runtime/rthome.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -DRT_PAD_STANDIN $(4) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtrestart.o: runtime/rtrestart.c runtime/rtrestart.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -c -o $$@ $$<
 
 $(OUT)/$(1)/rtnative.o: runtime/rtnative.c runtime/rtnative.h runtime/rtgcad.h | $(OUT)/$(1)
-	$(CC) $(CFLAGS) -c -o $$@ $$<
+	$(CC) $$(CFLAGS) -c -o $$@ $$<
 
-$(OUT)/$(1)/riftwii_$(1).elf: $(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o rthome.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o rtrestart.o rtnative.o) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $$@ $$(filter %.o,$$^) -lgcc
-	@sections=$$$$($(SIZE) -A $$@) || exit 1; \
-	printf '%s\n' "$$$$sections" | awk '$$$$1 ~ /^\.(rodata|data|bss)$$$$/ && $$$$2 != 0 { print "runtime: section " $$$$1 " is not empty (" $$$$2 " bytes) in the $(1) pad blob"; bad = 1 } END { exit bad }'
+# The Wii's own ports' code, outside LTO, as its segment (pad.ld): one
+# .text section, renamed so the link places it last.
+$(OUT)/$(1)/rtnative-seg.o: $(OUT)/$(1)/rtnative.o
+	$(OBJCOPY) --rename-section .text=.seg.native $$< $$@
 
-$(OUT)/$(1)/riftwii_$(1)_alt.elf: $(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o rthome.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o rtrestart.o rtnative.o) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $$@ $$(filter %.o,$$^) -lgcc
-
-$(OUT)/riftwii_$(1).bin: $(OUT)/$(1)/riftwii_$(1).elf $(OUT)/$(1)/riftwii_$(1)_alt.elf
-	$(OBJCOPY) -O binary $(OUT)/$(1)/riftwii_$(1).elf $$@
-	$(OBJCOPY) -O binary $(OUT)/$(1)/riftwii_$(1)_alt.elf $(OUT)/$(1)/riftwii_$(1)_alt.bin
-	@cmp $$@ $(OUT)/$(1)/riftwii_$(1)_alt.bin || { echo "runtime: $(1) pad blob differs between link bases; not position independent"; rm -f $$@; exit 1; }
-	@echo "$(1) pad blob (with the stand-ins): $$$$(stat -c %s $$@) bytes"
+$$(eval $$(call PAD_LINK,$(1),$(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o rthome.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o rtrestart.o rtnative-seg.o),with the stand-ins))
 
 # Their form's defines are in these recipes: a change to one rebuilds them
 # (CodeRabbit on #610).
-$(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o rthome.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o rtrestart.o rtnative.o riftwii_$(1).elf riftwii_$(1)_alt.elf): Makefile.runtime
+$(addprefix $(OUT)/$(1)/,pad_entry.o pad_hook.o rtgcad.o $(3) rtleave.o rthome.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o rtrestart.o rtnative.o riftwii_$(1).lto.o): Makefile.runtime
 endef
 PADSTANDIN := $(OUT)/riftwii_padc.bin $(OUT)/riftwii_padac.bin $(OUT)/riftwii_padw.bin $(OUT)/riftwii_padaw.bin \
               $(OUT)/riftwii_padsw.bin $(OUT)/riftwii_padasw.bin               $(OUT)/riftwii_padpt.bin $(OUT)/riftwii_padapt.bin               $(OUT)/riftwii_padgc.bin $(OUT)/riftwii_padagc.bin
@@ -312,8 +325,8 @@ STUBOUT  := $(OUT)/stub
 STUBBLOB := $(OUT)/riftwii_stub.bin
 STUBOBJS := $(STUBOUT)/stub_start.o $(STUBOUT)/stub_main.o
 
-# Optimize only the images that shrink. Keep pad's flags independent of
-# this work, and leave VSD alone because LTO makes it larger. The GameCube
+# Optimize only the images that shrink (the pad builds have their own list
+# below), and leave VSD alone because LTO makes it larger. The GameCube
 # decoder stays a separate compilation: its fixed r31 carries the worker
 # through decoder checkpoints and must not leak into other C functions.
 LTO_OBJS := $(filter-out %_entry.o $(GCRVZOUT)/rt_zstd.o,\
@@ -336,17 +349,42 @@ $(RVZOUT)/rt_zstd.o: private ZSTDFLAGS += -flto=auto
 $(FAULTOBJS) $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf: private CFLAGS += -fstack-usage
 $(LTO_OBJS) $(LTO_ELFS): Makefile.runtime
 
+# The sixteen pad builds with LTO too (phase 3 diet): each build seen whole
+# saves 2 to 6 KB of the game's memory. Two objects stay out: the entry
+# (assembly) and rtnative.o, the Wii's own ports' code, built as one .text
+# section that its segment's object renames (rtnative-seg.o, pad.ld). The
+# LTO pass (PAD_LINK's riftwii_<name>.lto.o) writes its frames
+# (-fstack-usage) for tools/check_pad_stack.py, as the crash recorder's do.
+# -fconserve-stack keeps LTO from inlining into frames that grow the game's
+# stack: without it the stand-ins' KPAD hook, through the USB driver to the
+# game log's print, went past check_pad_stack.py's limit; with it the
+# deepest hook takes 848 bytes, less than the 1,048 before LTO, for at most
+# 128 bytes more code in a build.
+PADNAMES := pad pada padp padn padan padpn padc padac padw padaw padsw padasw padpt padapt padgc padagc
+PAD_LTO_OBJS := $(foreach b,$(PADNAMES),$(addprefix $(OUT)/$(b)/,pad_hook.o rtgcad.o rthid.o rtleave.o rthome.o \
+                rtrestart.o rtgcwii.o rtslot.o rtsrc.o rtshape.o rtdeliver.o))
+PAD_LTO_LINKS := $(foreach b,$(PADNAMES),$(OUT)/$(b)/riftwii_$(b).lto.o)
+PAD_NATIVE_OBJS := $(foreach b,$(PADNAMES),$(OUT)/$(b)/rtnative.o)
+$(PAD_LTO_OBJS) $(PAD_LTO_LINKS): private CFLAGS += -flto=auto -fstack-usage -fconserve-stack
+$(PAD_NATIVE_OBJS): private CFLAGS += -fstack-usage -fno-function-sections
+$(PAD_LTO_OBJS) $(PAD_LTO_LINKS) $(PAD_NATIVE_OBJS): Makefile.runtime
+
 # The sixteen pad builds (six, and the stand-ins' ten) are the pads
 # plugin's (plugins/pads, docs/PLUGINS.md),
 # not the DOL's. The DOL keeps only their sizes, to size its copy of the one
-# a game takes and for the game page's memory budget: this header, in
-# padhook.cpp's BlobKind order (riftwii/plugin_pads.h).
+# a game takes (the file, with its segments' table) and for the game page's
+# memory budget (what the game gets): this header, in padhook.cpp's
+# BlobKind order (riftwii/plugin_pads.h).
 PADBUILDS := $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(OUT)/riftwii_padn.bin $(OUT)/riftwii_padan.bin $(OUT)/riftwii_padpn.bin $(PADSTANDIN)
 PADSIZES := $(OUT)/riftwii_pad_sizes.h
 $(PADSIZES): $(PADBUILDS) Makefile.runtime
 	@{ echo "/* Made by Makefile.runtime: the pad builds' sizes (the builds are the pads plugin's). */"; \
 	   printf '#define RIFTWII_PAD_BUILD_BYTES {'; \
 	   for f in $(PADBUILDS); do n=$$(wc -c < $$f | tr -d ' ') && [ -n "$$n" ] || exit 1; printf '%su, ' $$n; done; \
+	   echo '}'; \
+	   echo "/* What a game gets of each, every segment kept: its header's size word (the files end with their segments' table). */"; \
+	   printf '#define RIFTWII_PAD_GAME_BYTES {'; \
+	   for f in $(PADBUILDS); do n=$$(od -An -tx1 -j8 -N4 $$f | tr -d ' \n') && [ -n "$$n" ] || exit 1; printf '%su, ' $$((0x$$n)); done; \
 	   echo '}'; } > $@.tmp && mv $@.tmp $@
 
 # The cap on how much of a game's memory the in-game code may take
@@ -360,6 +398,21 @@ MEMCAP_BLOBS := rt=$(BLOB) rt_rvz=$(RVZBLOB) vsd=$(VSDBLOB) fault=$(FAULTBLOB) s
 $(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) \
            $(PADBUILDS) tools/check_ingame_mem1.py include/riftwii/padplace.hpp
 	$(PYTHON) tools/check_ingame_mem1.py include/riftwii/padplace.hpp $(MEMCAP_BLOBS)
+	@touch $@
+
+# The stack each pad build's hooks take on the game's own stack, measured
+# as linked (tools/check_pad_stack.py): fails the build when a hook's
+# deepest path passes its limit. The stand-in builds' rtnative.o, outside
+# LTO, has its own report. The game log's builds give the depth of its
+# print, which the pad code calls through a register while the log records.
+PADSTACK := $(OUT)/pad-stack.ok
+PADSTACK_WLOG := $(WLOGOUT)/riftwii_wlog.elf $(WLOGTRACEOUT)/riftwii_wlog_trace.elf \
+                 $(WLOGTRANSLATEOUT)/riftwii_wlog_translate.elf
+$(PADSTACK): $(PADBUILDS) $(PADSTACK_WLOG) tools/check_pad_stack.py $(PADSRC)/pad_entry.S
+	@for b in $(PADNAMES); do \
+	  $(PYTHON) tools/check_pad_stack.py $$b $(OUT)/$$b/riftwii_$$b.elf $(PREFIX)objdump $(PADSRC)/pad_entry.S \
+	    $$(ls $(OUT)/$$b/rtnative.su 2>/dev/null) --print $(PADSTACK_WLOG) || exit 1; \
+	done
 	@touch $@
 
 .PHONY: all clean
@@ -378,7 +431,7 @@ PADDICT := $(OUT)/riftwii_pads.dict
 PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
 all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
-     $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP)
+     $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP) $(PADSTACK)
 
 $(DPOUT):
 	mkdir -p $@
@@ -485,20 +538,7 @@ $(PADOUT)/rthome.o: runtime/rthome.c runtime/rthome.h | $(PADOUT)
 $(PADOUT)/rtrestart.o: runtime/rtrestart.c runtime/rtrestart.h | $(PADOUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(PADOUT)/riftwii_pad.elf: $(PADOBJS) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(PADOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the pad blob"; bad = 1 } END { exit bad }'
-
-$(PADOUT)/riftwii_pad_alt.elf: $(PADOBJS) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(PADOBJS) -lgcc
-
-$(PADBLOB): $(PADOUT)/riftwii_pad.elf $(PADOUT)/riftwii_pad_alt.elf
-	$(OBJCOPY) -O binary $(PADOUT)/riftwii_pad.elf $@
-	$(OBJCOPY) -O binary $(PADOUT)/riftwii_pad_alt.elf $(PADOUT)/riftwii_pad_alt.bin
-	@cmp $@ $(PADOUT)/riftwii_pad_alt.bin || { echo "runtime: pad blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "pad blob: $$(stat -c %s $@) bytes"
+$(eval $(call PAD_LINK,pad,$(PADOBJS),the full one))
 
 $(PADAOUT):
 	@mkdir -p $(PADAOUT)
@@ -521,20 +561,7 @@ $(PADAOUT)/rthome.o: runtime/rthome.c runtime/rthome.h | $(PADAOUT)
 $(PADAOUT)/rtrestart.o: runtime/rtrestart.c runtime/rtrestart.h | $(PADAOUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(PADAOUT)/riftwii_pada.elf: $(PADAOBJS) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(PADAOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the adapter-only pad blob"; bad = 1 } END { exit bad }'
-
-$(PADAOUT)/riftwii_pada_alt.elf: $(PADAOBJS) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(PADAOBJS) -lgcc
-
-$(PADABLOB): $(PADAOUT)/riftwii_pada.elf $(PADAOUT)/riftwii_pada_alt.elf
-	$(OBJCOPY) -O binary $(PADAOUT)/riftwii_pada.elf $@
-	$(OBJCOPY) -O binary $(PADAOUT)/riftwii_pada_alt.elf $(PADAOUT)/riftwii_pada_alt.bin
-	@cmp $@ $(PADAOUT)/riftwii_pada_alt.bin || { echo "runtime: adapter-only pad blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "adapter-only pad blob: $$(stat -c %s $@) bytes"
+$(eval $(call PAD_LINK,pada,$(PADAOBJS),adapter only))
 
 $(PADPOUT):
 	@mkdir -p $(PADPOUT)
@@ -554,20 +581,7 @@ $(PADPOUT)/rtleave.o: runtime/rtleave.c runtime/rtleave.h | $(PADPOUT)
 $(PADPOUT)/rthome.o: runtime/rthome.c runtime/rthome.h | $(PADPOUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(PADPOUT)/riftwii_padp.elf: $(PADPOBJS) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x00000000 -o $@ $(PADPOBJS) -lgcc
-	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the USB pads pad blob"; bad = 1 } END { exit bad }'
-
-$(PADPOUT)/riftwii_padp_alt.elf: $(PADPOBJS) $(PADSRC)/pad.ld
-	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(PADSRC)/pad.ld \
-		-Wl,--defsym,RT_BASE=0x12340000 -o $@ $(PADPOBJS) -lgcc
-
-$(PADPBLOB): $(PADPOUT)/riftwii_padp.elf $(PADPOUT)/riftwii_padp_alt.elf
-	$(OBJCOPY) -O binary $(PADPOUT)/riftwii_padp.elf $@
-	$(OBJCOPY) -O binary $(PADPOUT)/riftwii_padp_alt.elf $(PADPOUT)/riftwii_padp_alt.bin
-	@cmp $@ $(PADPOUT)/riftwii_padp_alt.bin || { echo "runtime: USB pads pad blob differs between link bases; not position independent"; rm -f $@; exit 1; }
-	@echo "USB pads pad blob: $$(stat -c %s $@) bytes"
+$(eval $(call PAD_LINK,padp,$(PADPOBJS),USB pads only))
 
 $(PADPOUT)/rthid.o: runtime/rthid.c runtime/rthid.h | $(PADPOUT)
 	$(CC) $(CFLAGS) -c -o $@ $<

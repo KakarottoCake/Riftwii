@@ -1745,7 +1745,12 @@ static void BuildHome(const FrontendState& state, std::vector<GridItem>& items, 
 		item.to_build = r.game && !r.game->gc_patch_source.empty();
 		item.hue = skin::HueFor(r.id);
 		std::uint8_t caseRgb[3];
-		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), caseRgb);
+		// GameTDB lists a channel under its four-letter key ("WBME"), and
+		// the game details keep it there; the player's file still goes by
+		// the whole ID.
+		std::string databaseCase;
+		riftwii::wii::PeekCaseColour(GameInfoKey(r.id, r.entry.kind == HomeEntry::Kind::Channel), databaseCase);
+		riftwii::resolve_case_colour(r.id, gamecube, riftwii::wii::PlayerCaseColours(), databaseCase, caseRgb);
 		item.caseColour = {caseRgb[0], caseRgb[1], caseRgb[2], 255};
 		items.push_back(std::move(item));
 		entries.push_back(r.entry);
@@ -1867,7 +1872,6 @@ static void SetHomeMovable(GuiGameGrid& grid, const std::vector<HomeEntry>& entr
 	grid.SetMovable(HomeCanMove(), discFirst ? 1 : 0);
 }
 
-// The bottom bar with the clock's bump.
 // A flat band in the bar's colours from `top` down to the screen's
 // bottom: a shadow over what is above it, the accent's line with a lit
 // edge under it, faint lines across the body, a little darker lower down
@@ -1934,13 +1938,13 @@ public:
 		Menu_VisibleArea(&vx, &vy, &vw, &vh);
 		// A widescreen menu takes the theme's wide bar when it has one. Past
 		// the picture's sides, its flat ends (kFlat columns, clear of the
-		// bump) are mirrored out to the screen's; below it, down to the
+		// dip) are mirrored out to the screen's; below it, down to the
 		// screen's bottom, its lowest kBody rows.
 		const skin::Tex& picture = skin::WideMenu() && skin::barWide.data ? skin::barWide : skin::bar;
 		skin::DrawExtended(picture, 320.0f - picture.w / 2.0f, kTop, vx, kTop, vx + vw, vy + vh, kFlat, kBody);
 	}
 private:
-	static constexpr int kFlat = 140;  // clear of the dip (53% of 640) and of a bump (288)
+	static constexpr int kFlat = 140;  // clear of the dip (53% of 640)
 	static constexpr int kBody = 40;
 };
 
@@ -2868,7 +2872,6 @@ static std::string HomeStatusLines(const FrontendState& state, const std::vector
 static std::string HomeStatus(const FrontendState& state, const std::vector<GridItem>& items)
 {
 	std::string text = HomeStatusLines(state, items);
-	if (skin::BarBump()) return text;
 	const std::size_t newline = text.find('\n');
 	if (newline == std::string::npos) return text;
 	const std::string first = text.substr(0, newline), second = text.substr(newline + 1);
@@ -8190,36 +8193,25 @@ static int MenuSource(FrontendState& state)
 	Menu_SafeArea(&safeX, &safeW);
 	const int wide = safeX < 0 ? static_cast<int>(-safeX) : 0;
 	// The Wii Menu's bar (it dips under the clock): the view and the page
-	// on its high sides, under its line; a bar that bumps: above it.
-	const bool dip = !skin::BarBump();
+	// on its high sides, under its line.
 	// The page's ink and the accent's ink for text, a point larger, not the
 	// dim ink and the bright accent: those came to under 2:1 through a
 	// composite cable on the bar's grey.
 	GuiText pageTxt("", 15, skin::kInk);
-	GuiText viewTxt("", dip ? 15 : 16, skin::kAccentInk);
-	// The room each label has beside the dip; 0 on a bar that bumps, where
-	// the view's own cut-off below applies and the page has no limit.
-	int sideW = 0;
-	if (dip) {
-		// Clear of the dip (58% of the bar, which is 856 wide on a widescreen menu).
-		const int dipLeft = 320 - static_cast<int>(0.29f * (wide > 0 ? 856 : 640));
-		// From the overscan's edges inwards (x 36 and 604, 4 inside the safe
-		// area), over the round buttons under them; one line, clear of the dip.
-		// That leaves 320 - 185 - 10 - 36 = 89 px on a 4:3 menu (about 134 on
-		// a widescreen one). "Page 1 of 28" at 14 px is wider than that, so
-		// the old cut ended it in "...".
-		sideW = dipLeft - 10 - (36 - wide);  // a widescreen menu's start further out, at its own edge
-		viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-		viewTxt.SetPosition(36 - wide, 354);
-		viewTxt.SetMaxWidth(sideW);
-		pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-		pageTxt.SetPosition(-36 + wide, 354);
-	} else {
-		Place(pageTxt, 40 - wide, 300);
-		// The view in use, always on screen (the status line below gives way to notices).
-		Place(viewTxt, 40 - wide, 324);
-		viewTxt.SetMaxWidth(190 + wide);  // ends by x 230, clear of the clock; a longer one ends in "..."
-	}
+	GuiText viewTxt("", 15, skin::kAccentInk);
+	// Clear of the dip (58% of the bar, which is 856 wide on a widescreen menu).
+	const int dipLeft = 320 - static_cast<int>(0.29f * (wide > 0 ? 856 : 640));
+	// The room each label has beside the dip: from the overscan's edges
+	// inwards (x 36 and 604, 4 inside the safe area), over the round buttons
+	// under them; one line, clear of the dip. That leaves 320 - 185 - 10 - 36
+	// = 89 px on a 4:3 menu (about 134 on a widescreen one). "Page 1 of 28"
+	// at 14 px is wider than that, so the old cut ended it in "...".
+	const int sideW = dipLeft - 10 - (36 - wide);  // a widescreen menu's start further out, at its own edge
+	viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+	viewTxt.SetPosition(36 - wide, 354);
+	viewTxt.SetMaxWidth(sideW);
+	pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
+	pageTxt.SetPosition(-36 + wide, 354);
 	// A name while the pointer rests on a round button. Every one of them
 	// (Show, Layout, Search and the gear) shares the bar's status line, so
 	// no name covers a game's tile and none pops up anywhere else.
@@ -8243,7 +8235,7 @@ static int MenuSource(FrontendState& state)
 	// apart, as Search and the gear are). Clear of the date in the dip; the
 	// status line runs under it.
 	const int storeX = searchX - 44;
-	const int statusY = dip ? 434 : 392;
+	const int statusY = 434;
 	actionHint.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 	actionHint.SetPosition(0, statusY);
 	actionHint.SetMaxWidth(312 + 2 * wide);
@@ -8254,26 +8246,19 @@ static int MenuSource(FrontendState& state)
 	actionHint.SetVisible(false);
 	std::string clock, date;
 	ClockText(clock, date);
-	// The Wii Menu's way (a bar that dips): the clock in the dip, the date
-	// under it on the bar, notices under that. A bar that bumps: the clock
-	// above the bump, the date in it.
-	GuiText clockTxt(clock.c_str(), 34, skin::kClock);
-	Place(clockTxt, 0, 296, true);
+	// The Wii Menu's way: the clock in the dip, the date under it on the
+	// bar, notices under that.
 	LcdClock lcd(320, 351, 40);
 	lcd.SetClock(clock);
-	if (dip) clockTxt.SetVisible(false);
-	else lcd.SetVisible(false);
-	GuiText dateTxt(date.c_str(), dip ? 22 : 18, skin::kInkSoft);
-	Place(dateTxt, 0, dip ? 407 : 359, true);
-	// Ending by y 456, inside a TV's overscan: one line under the date on a
-	// bar that dips, three above the bottom on one that bumps.
+	GuiText dateTxt(date.c_str(), 22, skin::kInkSoft);
+	Place(dateTxt, 0, 407, true);
+	// Ending by y 456, inside a TV's overscan: one line under the date.
 	// The page's ink: the softer one came to 2:1 on composite.
-	GuiText statusTxt("", dip ? 15 : 17, skin::kInk);
+	GuiText statusTxt("", 15, skin::kInk);
 	Place(statusTxt, 0, statusY, true);
 	// The bar's small buttons end at x 156 and start at x 440 (the store's).
-	// Under the dip the line is below them and keeps x 164..476; on a bar
-	// that bumps it is level with them, so x 208..432, centred.
-	statusTxt.SetWrap(true, (dip ? 312 : 224) + 2 * wide, dip ? 1 : 3);
+	// The line is below them and keeps x 164..476.
+	statusTxt.SetWrap(true, 312 + 2 * wide, 1);
 	EmptyHomeNote emptyNote;
 	emptyNote.SetVisible(false);
 	HomeEmptyState emptyState;
@@ -8333,7 +8318,6 @@ static int MenuSource(FrontendState& state)
 	w.Append(&pageTxt);
 	w.Append(&viewTxt);
 	w.Append(&actionHint);
-	w.Append(&clockTxt);
 	w.Append(&lcd);
 	w.Append(&dateTxt);
 	w.Append(&statusTxt);
@@ -8369,7 +8353,7 @@ static int MenuSource(FrontendState& state)
 	const auto setPageText = [&](int page, int pages) {
 		const std::string full = tr("Page {1} of {2}", {std::to_string(page), std::to_string(pages)});
 		pageTxt.SetText(full.c_str());
-		if (sideW > 0 && pageTxt.GetTextWidth() > sideW) {
+		if (pageTxt.GetTextWidth() > sideW) {
 			const std::string compact = std::to_string(page) + " / " + std::to_string(pages);
 			pageTxt.SetText(compact.c_str());
 		}
@@ -8379,21 +8363,20 @@ static int MenuSource(FrontendState& state)
 	// 4:3 menu at 14 px, and a name reads better small than ended in "...".
 	const auto setViewText = [&](const std::string& text) {
 		viewTxt.SetText(text.c_str());
-		if (sideW <= 0) return;
-		for (int size = dip ? 15 : 16; size >= 12; --size) {
+		for (int size = 15; size >= 12; --size) {
 			viewTxt.SetFontSize(size);
 			if (viewTxt.GetTextWidth() <= sideW) break;
 		}
 	};
 	const auto showView = [&] {
 		// A search lists every game whatever the filter, so it is the view.
-		// Over the view's own round button on a bar that dips: its name is enough.
-		std::string name = g_search.empty() ? std::string(tr(dip ? FilterShortLabel(g_filter) : FilterLabel(g_filter)))
+		// Over the view's own round button: its name is enough.
+		std::string name = g_search.empty() ? std::string(tr(FilterShortLabel(g_filter)))
 			: tr("Search \"{1}\"", {g_search});
 		const bool sourceLimited = g_search.empty() && g_filter != Filter::Homebrew &&
 			riftwii::wii::Settings().home_source != "all";
 		if (sourceLimited) name += std::string(" · ") + HomeSourceName(riftwii::wii::Settings().home_source);
-		if (dip && sourceLimited && wide == 0 && !grid.Channels()) {
+		if (sourceLimited && wide == 0 && !grid.Channels()) {
 			// The corner beside the clock is only 89px in 4:3. A scoped
 			// category gets the full line above the bar, below the tiles.
 			// A widescreen menu's corner has the room, and its covers'
@@ -8405,19 +8388,9 @@ static int MenuSource(FrontendState& state)
 			viewTxt.SetMaxWidth(544 + 2 * wide);
 			viewTxt.SetText(name.c_str());
 		} else {
-			if (dip) {
-				viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-				viewTxt.SetPosition(36 - wide, 354);
-				viewTxt.SetMaxWidth(sideW);
-			} else {
-				// Two short lines keep both the category and the source
-				// readable beside the clock in themes with a raised bar.
-				if (sourceLimited) {
-					name = std::string(tr(FilterShortLabel(g_filter))) + "\n" +
-						HomeSourceName(riftwii::wii::Settings().home_source);
-				}
-				viewTxt.SetWrap(true, 190 + wide, sourceLimited ? 2 : 1);
-			}
+			viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
+			viewTxt.SetPosition(36 - wide, 354);
+			viewTxt.SetMaxWidth(sideW);
 			setViewText(name);
 		}
 		filterLabel = tr("Show");
@@ -9406,10 +9379,11 @@ static int MenuSource(FrontendState& state)
 			}
 		}
 		// GameTDB's database read in the background (started below): the
-		// games it lists as custom join the Mods view, and with a genre
-		// chosen, the games it gave that genre join Home's tiles.
+		// games it lists as custom join the Mods view, the boxes take the
+		// case colours it gives, and with a genre chosen, the games it gave
+		// that genre join Home's tiles.
 		{
-			bool customChanged = false;
+			bool customChanged = false;  // or a case colour
 			// Not while a tile is carried: the refresh would drop it.
 			// The read brings ratings too: with parental controls hiding
 			// games, the ones it rated may come or go.
@@ -9675,7 +9649,6 @@ static int MenuSource(FrontendState& state)
 		if (nowClock != clock) {
 			clock = nowClock;
 			date = nowDate;
-			clockTxt.SetText(clock.c_str());
 			lcd.SetClock(clock);
 			dateTxt.SetText(date.c_str());
 		}
@@ -9877,9 +9850,16 @@ static int MenuSource(FrontendState& state)
 			HomeEntry entry = entries[static_cast<std::size_t>(clicked)];
 			if (entry.kind == HomeEntry::Kind::Network) {
 				mainWindow->Remove(&w);
+				// With parental controls on, Play may read the game details
+				// there and then, for every listed game, which brings their
+				// case colours and which of them are custom: Home is drawn
+				// again when any changed, as after a background read.
+				const std::map<std::string, std::string> detailsBefore = riftwii::wii::CachedHomeDetails();
 				// Play selected it: wii/main.cpp starts it once the menu has closed.
 				if (ShowNetShareGame(state, g_networkGames[entry.index], items[static_cast<std::size_t>(clicked)], randomStart))
 					menu = MENU_LAUNCH;
+				if (menu != MENU_LAUNCH && riftwii::wii::CachedHomeDetails() != detailsBefore)
+					refreshKeepingTile(focusedTile(), false);
 				mainWindow->Append(&w);
 				ResumeGui();
 				continue;
@@ -10118,7 +10098,7 @@ static int MenuSource(FrontendState& state)
 				g_startOnOpen = false;
 				g_reopenBanner.clear();
 				logf("Home: %s\n", error.c_str());
-				std::string shown = FlatCapped(error, 150);
+				std::string shown = FlatCappedChars(error, 150);
 				if (!shown.empty() && shown[0] >= 'a' && shown[0] <= 'z') shown[0] = static_cast<char>(shown[0] - 'a' + 'A');
 				// The error on a notice of its own; the status line goes back to what it says.
 				toast.Show(shown, true);
@@ -10976,7 +10956,7 @@ static std::string StepList(const std::vector<std::string>& values, const std::s
 	const int at = static_cast<int>(found - values.begin());
 	return values[static_cast<std::size_t>(((at + direction) % n + n) % n)];
 }
-static const char* const kServers[] = {"global", "off", "wiimmfi", "wiilink", "altwfc", "custom", "riftwii"};
+static const char* const kServers[] = {"global", "off", "nossl", "wiimmfi", "wiilink", "altwfc", "custom", "riftwii"};
 
 template <std::size_t N>
 static std::string StepValue(const char* const (&list)[N], const std::string& value, int direction, bool withGlobal = true)
@@ -11109,6 +11089,7 @@ static std::string ServerName(const std::string& v)
 	if (v == "wiilink") return "WiiLink WFC";
 	if (v == "altwfc") return "AltWFC";
 	if (v == "riftwii") return "RiftWii";
+	if (v == "nossl") return "NoSSL";
 	if (v == "custom") {
 		const std::string& domain = riftwii::wii::Settings().wfc_domain;
 		if (!riftwii::valid_wfc_domain(domain)) return tr("Custom (no wfc_domain set)");
@@ -15814,6 +15795,8 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 			online = tr("Left to the mod");
 		else if (server == "off" || server.empty())
 			online = tr("Off: no server chosen");
+		else if (server == "nossl")
+			online = tr("Without https");
 		else
 			online = tr("Through {1}", {ServerName(server)});
 		if (state.model.packs_patch_game() || (server != "off" && !server.empty()))
@@ -18244,7 +18227,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Saves a record when the game crashes, for a problem report. Turn it off if the game's own crash screen stops working."));
 			else if (ref.what == RowRef::What::GcControllers)
 				// The chosen one's help (GcControllersHelp).
-				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id)));
+				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(),
+					(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id))));
 			else if (ref.what == RowRef::What::RegionStrings)
 				say(tr("Lets an imported game use the country names it expects."));
 			else if (ref.what == RowRef::What::Language)
@@ -18317,7 +18301,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::Server && state.model.packs_patch_game())
 				say(tr("Turn off the mod pack to choose your own online server."));
 			else if (ref.what == RowRef::What::Server)
-				say(tr("Choose a server to play online. For Custom, set wfc_domain in settings.txt."));
+				say(tr("Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt."));
 			else if (ref.what == RowRef::What::ResetOptions)
 				say(tr("Restore this game's default options without changing saves, cheats, mods or favorites."));
 			else if (ref.what == RowRef::What::ShowAdvanced)
@@ -18384,7 +18368,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					const auto choiceHelp = [&](int i) -> std::string {
 						constexpr int kGcChoices = static_cast<int>(sizeof(kGcControllers) / sizeof(kGcControllers[0]));
 						if (ref.what == RowRef::What::GcControllers && i >= 0 && i < kGcChoices)
-							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(), riftwii::game_clears_mem1_top(state.game_id));
+							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(),
+								(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)));
 						return about;
 					};
 					RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,
@@ -20675,14 +20660,25 @@ static void CreditsPage()
 	versionTxt.SetPosition(-40, 40);
 	// About 900 lines of 60 characters (64 ran past the list's 548 px with wide letters): moved into
 	// the rows, not copied (the MEM1 heap is small).
+	// A section's heading is the list's larger heading; an entry's name is
+	// in the accent's ink, its description indented under it in the softer
+	// one.
 	std::vector<FlowRow> rows;
 	{
-		std::vector<std::string> lines = riftwii::wii::CreditsLines(60);
+		std::vector<riftwii::wii::CreditLine> lines = riftwii::wii::CreditsRows(60);
 		rows.resize(lines.size());
-		for (std::size_t i = 0; i < lines.size(); ++i) rows[i].label = std::move(lines[i]);
+		for (std::size_t i = 0; i < lines.size(); ++i) {
+			rows[i].label = std::move(lines[i].text);
+			rows[i].heading = lines[i].style == riftwii::wii::CreditLine::Style::Heading;
+			rows[i].indent = lines[i].style == riftwii::wii::CreditLine::Style::Detail;
+			rows[i].accent = lines[i].style == riftwii::wii::CreditLine::Style::Name;
+		}
 	}
 	Panel panel(skin::panelSettings, 34, 76);
-	GuiFlowList list(40, 82, 560, 6);
+	// Lines of text, not buttons: rows 33 high, so the list's most rows
+	// (eight) fill the panel's 264 (six of the usual 44).
+	GuiFlowList list(40, 82, 560, 8);
+	list.SetRowHeight(33);
 	list.SetRows(&rows);
 	list.Select(0);
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
@@ -21941,7 +21937,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kGameCios: case kIos: return "cios ios d2x";
 			case kWiiSaves: return "save saves nand";
 			case kEmuNandFolder: case kEmuNandKeeps: case kEmuNandManager: return "nand emunand saves wad";
-			case kServer: return "online wiimmfi wfc wiilink riftwii";
+			case kServer: return "online wiimmfi wfc wiilink riftwii nossl ssl https";
 			case kGcCard: return "memory card save saves gamecube";
 			case kGcBackups: return "memory card backup save saves restore gamecube";
 			case kNintendontSaves: return "memory card save saves nintendont import";
@@ -22805,7 +22801,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kDiscArt: return tr("Show the disc under the box on the game's page.");
 			case kMusicFile: return MusicFileNote(settings.music_file);
 			case kMusic: return (riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii.");
-			case kServer: return tr("Choose a server to play online. For Custom, set wfc_domain in settings.txt.");
+			case kServer: return tr("Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.");
 			case kOnline:
 				return tr("Let RiftWii get files and updates online. Your saved files still work when this is off.");
 			case kEmulatorCovers: return tr("Get covers for emulator games instead of adding them yourself.");

@@ -16,15 +16,6 @@ constexpr std::size_t kMaxGptEntries = 128;
 
 std::uint64_t le64(const std::uint8_t* p) { return le32(p) | (static_cast<std::uint64_t>(le32(p + 4)) << 32); }
 
-VolumeEntry from_fat(const Fat32Entry& e) {
-    VolumeEntry v;
-    v.name = e.name;
-    v.is_directory = e.is_directory;
-    v.size = e.size;
-    v.modified = static_cast<std::uint64_t>(e.write_date) << 16 | e.write_time;
-    return v;
-}
-
 class Fat32ImageVolume final : public ImageVolume {
 public:
     explicit Fat32ImageVolume(Fat32Volume volume) : volume_(std::move(volume)) {}
@@ -32,7 +23,7 @@ public:
     bool lookup(const std::string& path, VolumeFile& out, std::string& error) const override {
         Fat32File f;
         if (!volume_.lookup(path, f, error)) return false;
-        out.entry = from_fat(f.entry);
+        out.entry = volume_entry_from_fat(f.entry);
         out.fragments = std::move(f.fragments);
         return true;
     }
@@ -41,7 +32,7 @@ public:
         if (!volume_.list(path, entries, error)) return false;
         out.clear();
         out.reserve(entries.size());
-        for (const Fat32Entry& e : entries) out.push_back(from_fat(e));
+        for (const Fat32Entry& e : entries) out.push_back(volume_entry_from_fat(e));
         return true;
     }
     bool read(const VolumeFile& file, std::uint64_t offset, std::uint8_t* out, std::size_t length) const override {
@@ -154,6 +145,15 @@ void gpt_partitions(const BlockReader& reader, std::vector<DrivePartition>& out)
 }
 
 }  // namespace
+
+VolumeEntry volume_entry_from_fat(const Fat32Entry& e) {
+    VolumeEntry v;
+    v.name = e.name;
+    v.is_directory = e.is_directory;
+    v.size = e.size;
+    v.modified = static_cast<std::uint64_t>(e.write_date) << 16 | e.write_time;
+    return v;
+}
 
 std::vector<DrivePartition> drive_partitions(const BlockReader& reader, const std::uint8_t* mbr) {
     std::vector<DrivePartition> out;

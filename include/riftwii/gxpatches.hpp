@@ -77,7 +77,13 @@ bool gx_kirby_game(const std::string& game_id);
 // set: Resident Evil 4 Wii Edition does at its title screen. Whatever a
 // loader puts below the FST is wiped, so RiftWii's blobs stay out.
 bool game_clears_mem1_top(const std::string& game_id);
-// Of those, the ones whose SDK maps no MEM2 for instructions: the runtime
+// Games that use the bottom of MEM2 themselves, whatever the MEM2 arena's
+// start says (Twilight Princess). Their code can stay in MEM1; all state
+// and buffers in MEM2 must instead be reserved from its top.
+bool game_keeps_mem2_bottom(const std::string& game_id);
+// The end of that private memory, excluded from every top reservation.
+constexpr std::uint32_t kGameMem2BottomEnd = 0x91100000;
+// Of the games that clear MEM1's top, the ones whose SDK maps no MEM2 for instructions: the runtime
 // (an RVZ's reads, a pack's files) cannot move its code to the top of MEM2
 // for them, and stays below the FST, where the game overwrites it.
 bool game_runs_no_mem2_code(const std::string& game_id);

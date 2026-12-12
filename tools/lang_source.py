@@ -73,6 +73,11 @@ T = {
         "Y: visão  Z: opções  L/R: páginas",
         "Y: vista  Z: opzioni  L/R: pagine"),
     # Home
+    "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.": (
+        "El archivo de GameCube cambió o no se puede leer. Usa Ajustes > Unidades > Buscar juegos de nuevo.",
+        "ゲームキューブのファイルが変わったか、読めません。設定 > ドライブ > ゲームをもう一度探す を使ってください。",
+        "O arquivo de GameCube mudou ou não pode ser lido. Use Configurações > Unidades > Procurar jogos de novo.",
+        "Il file GameCube è cambiato o non è leggibile. Usa Impostazioni > Unità > Cerca di nuovo i giochi."),
     "Layout": ("Diseño", "レイアウト", "Layout", "Disposizione"),
     "Choose": ("Elegir", "選ぶ", "Escolher", "Scegli"),
     "All games": ("Todos los juegos", "すべてのゲーム", "Todos os jogos", "Tutti i giochi"),
@@ -2135,6 +2140,8 @@ T = {
 # Korean, a table of its own (msgid: text), from DDinghoya's translation
 # (pull request 20). A msgid missing here shows in English.
 KO = {
+    "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
+        "게임큐브 파일이 변경되었거나 읽을 수 없습니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
     "Player numbers": "플레이어 번호",
     "Player {1}": "플레이어 {1}",
     "Assign": "지정",
@@ -3827,6 +3834,8 @@ KO = {
 # French, a table of its own (msgid: text), from MidyGamy's translation
 # (pull request 22). A msgid missing here shows in English.
 FR = {
+    "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
+        "Le fichier GameCube a changé ou est illisible. Utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
     "Player numbers": "Numéros des joueurs",
     "Player {1}": "Joueur {1}",
     "Assign": "Attribuer",
@@ -7246,14 +7255,14 @@ FR.update({
 
 
 T.update({
-    "Emulator covers: libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers.": (
-        "Carátulas de emuladores: colaboradores de libretro-thumbnails, MobyGames y Fandom. Carátulas opcionales: colaboradores de SteamGridDB. El arte original pertenece a los creadores y editores de los juegos.",
-        "エミュレータのカバー：libretro-thumbnailsの参加者、MobyGames、Fandom。予備のカバー：SteamGridDBの参加者。元の画像はゲームの開発者と発売元のものです。",
-        "Capas de emuladores: colaboradores do libretro-thumbnails, MobyGames e Fandom. Capas opcionais: colaboradores do SteamGridDB. A arte original pertence aos criadores e editores dos jogos.",
-        "Copertine degli emulatori: collaboratori di libretro-thumbnails, MobyGames e Fandom. Copertine opzionali: collaboratori di SteamGridDB. La grafica originale appartiene agli sviluppatori e agli editori dei giochi."),
+    "Emulator covers // libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers.": (
+        "Carátulas de emuladores // colaboradores de libretro-thumbnails, MobyGames y Fandom. Carátulas opcionales: colaboradores de SteamGridDB. El arte original pertenece a los creadores y editores de los juegos.",
+        "エミュレータのカバー // libretro-thumbnailsの参加者、MobyGames、Fandom。予備のカバー：SteamGridDBの参加者。元の画像はゲームの開発者と発売元のものです。",
+        "Capas de emuladores // colaboradores do libretro-thumbnails, MobyGames e Fandom. Capas opcionais: colaboradores do SteamGridDB. A arte original pertence aos criadores e editores dos jogos.",
+        "Copertine degli emulatori // collaboratori di libretro-thumbnails, MobyGames e Fandom. Copertine opzionali: collaboratori di SteamGridDB. La grafica originale appartiene agli sviluppatori e agli editori dei giochi."),
 })
-KO.update({"Emulator covers: libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers.": "에뮬레이터 표지: libretro-thumbnails 기여자, MobyGames, Fandom. 선택 표지: SteamGridDB 기여자. 원본 그림은 게임 개발자와 배급사의 소유입니다."})
-FR.update({"Emulator covers: libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers.": "Jaquettes des émulateurs : contributeurs de libretro-thumbnails, MobyGames et Fandom. Jaquettes facultatives : contributeurs de SteamGridDB. Les images originales appartiennent aux créateurs et éditeurs des jeux."})
+KO.update({"Emulator covers // libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers.": "에뮬레이터 표지 // libretro-thumbnails 기여자, MobyGames, Fandom. 선택 표지: SteamGridDB 기여자. 원본 그림은 게임 개발자와 배급사의 소유입니다."})
+FR.update({"Emulator covers // libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers.": "Jaquettes des émulateurs // contributeurs de libretro-thumbnails, MobyGames et Fandom. Jaquettes facultatives : contributeurs de SteamGridDB. Les images originales appartiennent aux créateurs et éditeurs des jeux."})
 
 
 # Missing selected mod files and partial USB scans.
@@ -7732,18 +7741,18 @@ FR.update({
 
 # The ES fallback's behavior reference, shown with the other credits.
 T.update({
-    "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.": (
-        "Servicio ES de Dolphin (GPL-2.0-or-later) y wiibrew: cómo leer la clave de título de un WAD mediante IOS sin escribir en la consola. Consultados como documentación; no se copió código ni claves.",
-        "DolphinのESサービス（GPL-2.0-or-later）とwiibrew：本体に書き込まず、IOSを使ってWADのタイトルキーを読み出すしくみを参照しました。コードやキーの値はコピーしていません。",
-        "Serviço ES do Dolphin (GPL-2.0-or-later) e wiibrew: como ler a chave de título de um WAD pelo IOS sem gravar no console. Consultados como documentação; nenhum código ou chave foi copiado.",
-        "Servizio ES di Dolphin (GPL-2.0-or-later) e wiibrew: lettura della chiave del titolo di un WAD tramite IOS senza scrivere sulla console. Consultati come documentazione; nessun codice o chiave copiato.",
+    "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.": (
+        "Servicio ES de Dolphin (GPL-2.0-or-later) y wiibrew // cómo leer la clave de título de un WAD mediante IOS sin escribir en la consola. Consultados como documentación; no se copió código ni claves.",
+        "DolphinのESサービス（GPL-2.0-or-later）とwiibrew // 本体に書き込まず、IOSを使ってWADのタイトルキーを読み出すしくみを参照しました。コードやキーの値はコピーしていません。",
+        "Serviço ES do Dolphin (GPL-2.0-or-later) e wiibrew // como ler a chave de título de um WAD pelo IOS sem gravar no console. Consultados como documentação; nenhum código ou chave foi copiado.",
+        "Servizio ES di Dolphin (GPL-2.0-or-later) e wiibrew // lettura della chiave del titolo di un WAD tramite IOS senza scrivere sulla console. Consultati come documentazione; nessun codice o chiave copiato.",
     ),
 })
 KO.update({
-    "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.": "Dolphin의 ES 서비스(GPL-2.0-or-later)와 wiibrew: 본체에 쓰지 않고 IOS로 WAD 타이틀 키를 읽는 방법을 문서로 참고했습니다. 코드나 키 값은 복사하지 않았습니다.",
+    "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.": "Dolphin의 ES 서비스(GPL-2.0-or-later)와 wiibrew // 본체에 쓰지 않고 IOS로 WAD 타이틀 키를 읽는 방법을 문서로 참고했습니다. 코드나 키 값은 복사하지 않았습니다.",
 })
 FR.update({
-    "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.": "Service ES de Dolphin (GPL-2.0-or-later) et wiibrew : lecture de la clé de titre d'un WAD par IOS sans écrire sur la console. Consultés comme documentation ; aucun code ni clé copiés.",
+    "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.": "Service ES de Dolphin (GPL-2.0-or-later) et wiibrew // lecture de la clé de titre d'un WAD par IOS sans écrire sur la console. Consultés comme documentation ; aucun code ni clé copiés.",
 })
 
 
@@ -8151,7 +8160,7 @@ FR.update({
 def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
-    sources = ["wii/launch/modplan.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
+    sources = ["wii/launch/modplan.cpp", "wii/storage/usbcatalog.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
                "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
@@ -9913,18 +9922,18 @@ FR.update({
 
 # The CTGP-R updater's behavior reference, shown with the other credits.
 T.update({
-    "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": (
-        "Canal de CTGP-R: cómo CTGP-R firma sus archivos de actualización y sus listas de hashes (qué cubre la firma y el patrón de relleno de 48 bytes que ocupa su lugar), consultado como documentación del comportamiento. El patrón y la clave pública de firma de CTGP-R se incluyen como datos; no se copió código.",
-        "CTGP-Rのチャンネル：CTGP-Rが更新ファイルとハッシュ一覧に署名するしくみ（署名が対象とする範囲と、署名の代わりに入れる48バイトの固定パターン）を、動作の資料として参照しました。このパターンとCTGP-Rの公開署名キーはデータとして収録しています。コードはコピーしていません。",
-        "Canal do CTGP-R: como o CTGP-R assina seus arquivos de atualização e suas listas de hashes (o que a assinatura cobre e o padrão de preenchimento de 48 bytes que ocupa o lugar dela), consultado como documentação do comportamento. O padrão e a chave pública de assinatura do CTGP-R são incluídos como dados; nenhum código foi copiado.",
-        "Canale di CTGP-R: come CTGP-R firma i file di aggiornamento e le liste di hash (cosa copre la firma e il motivo di riempimento di 48 byte che ne prende il posto), consultato come documentazione del comportamento. Il motivo e la chiave pubblica di firma di CTGP-R sono inclusi come dati; nessun codice è stato copiato.",
+    "CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": (
+        "Canal de CTGP-R // cómo CTGP-R firma sus archivos de actualización y sus listas de hashes (qué cubre la firma y el patrón de relleno de 48 bytes que ocupa su lugar), consultado como documentación del comportamiento. El patrón y la clave pública de firma de CTGP-R se incluyen como datos; no se copió código.",
+        "CTGP-Rのチャンネル // CTGP-Rが更新ファイルとハッシュ一覧に署名するしくみ（署名が対象とする範囲と、署名の代わりに入れる48バイトの固定パターン）を、動作の資料として参照しました。このパターンとCTGP-Rの公開署名キーはデータとして収録しています。コードはコピーしていません。",
+        "Canal do CTGP-R // como o CTGP-R assina seus arquivos de atualização e suas listas de hashes (o que a assinatura cobre e o padrão de preenchimento de 48 bytes que ocupa o lugar dela), consultado como documentação do comportamento. O padrão e a chave pública de assinatura do CTGP-R são incluídos como dados; nenhum código foi copiado.",
+        "Canale di CTGP-R // come CTGP-R firma i file di aggiornamento e le liste di hash (cosa copre la firma e il motivo di riempimento di 48 byte che ne prende il posto), consultato come documentazione del comportamento. Il motivo e la chiave pubblica di firma di CTGP-R sono inclusi come dati; nessun codice è stato copiato.",
     ),
 })
 KO.update({
-    "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": "CTGP-R 채널: CTGP-R이 업데이트 파일과 해시 목록에 서명하는 방식(서명이 다루는 범위와 서명 자리에 넣는 48바이트 고정 패턴)을 동작 문서로 참고했습니다. 이 패턴과 CTGP-R의 공개 서명 키는 데이터로 포함되어 있으며, 코드는 복사하지 않았습니다.",
+    "CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": "CTGP-R 채널 // CTGP-R이 업데이트 파일과 해시 목록에 서명하는 방식(서명이 다루는 범위와 서명 자리에 넣는 48바이트 고정 패턴)을 동작 문서로 참고했습니다. 이 패턴과 CTGP-R의 공개 서명 키는 데이터로 포함되어 있으며, 코드는 복사하지 않았습니다.",
 })
 FR.update({
-    "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": "Chaîne de CTGP-R : comment CTGP-R signe ses fichiers de mise à jour et ses listes de hachages (ce que couvre la signature et le motif de remplissage de 48 octets qui la remplace), consulté comme documentation du comportement. Le motif et la clé publique de signature de CTGP-R sont repris comme données ; aucun code n’a été copié.",
+    "CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied.": "Chaîne de CTGP-R // comment CTGP-R signe ses fichiers de mise à jour et ses listes de hachages (ce que couvre la signature et le motif de remplissage de 48 octets qui la remplace), consulté comme documentation du comportement. Le motif et la clé publique de signature de CTGP-R sont repris comme données ; aucun code n’a été copié.",
 })
 
 # The CTGP-R updater: a waiting update the hash lists can't vouch for (the
@@ -10982,11 +10991,16 @@ T.update({
         "曲が見つかりません。曲のあるテーマを選ぶか、music.oggをsd:/riftwiiに入れてください。",
         "Nenhuma música encontrada. Escolha um tema com música ou coloque music.ogg em sd:/riftwii.",
         "Nessuna musica trovata. Scegli un tema con musica o metti music.ogg in sd:/riftwii."),
-    "Choose a server to play online. For Custom, set wfc_domain in settings.txt.": (
-        "Elige un servidor para jugar en línea. Para usar uno propio, pon wfc_domain en settings.txt.",
-        "対戦に使うサーバーを選べます。カスタムを使うにはsettings.txtのwfc_domainを設定してください。",
-        "Escolha um servidor para jogar online. Para usar um próprio, defina wfc_domain em settings.txt.",
-        "Scegli un server per giocare online. Per usarne uno tuo, imposta wfc_domain in settings.txt."),
+    "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.": (
+        "Elige un servidor para jugar en línea. NoSSL usa el servidor del propio juego sin https. Para usar uno propio, pon wfc_domain en settings.txt.",
+        "対戦に使うサーバーを選べます。NoSSLはゲーム本来のサーバーをhttpsなしで使います。カスタムを使うにはsettings.txtのwfc_domainを設定してください。",
+        "Escolha um servidor para jogar online. NoSSL usa o servidor do próprio jogo sem https. Para usar um próprio, defina wfc_domain em settings.txt.",
+        "Scegli un server per giocare online. NoSSL usa il server del gioco senza https. Per usarne uno tuo, imposta wfc_domain in settings.txt."),
+    "Without https": (
+        "Sin https",
+        "httpsなし",
+        "Sem https",
+        "Senza https"),
     "Let RiftWii get files and updates online. Your saved files still work when this is off.": (
         "Permite que RiftWii descargue archivos y actualizaciones. Los que ya guardaste siguen funcionando aunque lo desactives.",
         "RiftWiiがファイルや更新をダウンロードします。オフでも保存済みのファイルは使えます。",
@@ -11679,8 +11693,10 @@ KO.update({
         "메뉴를 쓰는 동안 음악이 나와요.",
     "No music found. Pick a theme with music or add music.ogg to sd:/riftwii.":
         "음악이 없어요. 음악이 있는 테마를 고르거나 sd:/riftwii에 music.ogg를 넣으세요.",
-    "Choose a server to play online. For Custom, set wfc_domain in settings.txt.":
-        "온라인으로 플레이할 서버를 골라요. 사용자 지정을 쓰려면 settings.txt에서 wfc_domain을 설정하세요.",
+    "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.":
+        "온라인으로 플레이할 서버를 골라요. NoSSL은 게임 원래 서버를 https 없이 써요. 사용자 지정을 쓰려면 settings.txt에서 wfc_domain을 설정하세요.",
+    "Without https":
+        "https 없이",
     "Let RiftWii get files and updates online. Your saved files still work when this is off.":
         "RiftWii가 파일과 업데이트를 내려받게 해요. 꺼도 저장한 파일은 쓸 수 있어요.",
     "Get covers for emulator games instead of adding them yourself.":
@@ -12103,8 +12119,10 @@ FR.update({
         "Joue de la musique pendant que vous utilisez le menu.",
     "No music found. Pick a theme with music or add music.ogg to sd:/riftwii.":
         "Aucune musique trouvée. Choisissez un thème avec de la musique ou mettez music.ogg dans sd:/riftwii.",
-    "Choose a server to play online. For Custom, set wfc_domain in settings.txt.":
-        "Choisissez un serveur pour jouer en ligne. Pour utiliser le vôtre, réglez wfc_domain dans settings.txt.",
+    "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.":
+        "Choisissez un serveur pour jouer en ligne. NoSSL garde le serveur du jeu, sans https. Pour utiliser le vôtre, réglez wfc_domain dans settings.txt.",
+    "Without https":
+        "Sans https",
     "Let RiftWii get files and updates online. Your saved files still work when this is off.":
         "Autorise RiftWii à télécharger des fichiers et des mises à jour. Les fichiers déjà enregistrés restent utilisables.",
     "Get covers for emulator games instead of adding them yourself.":
@@ -13100,13 +13118,33 @@ T["USB scanning is waiting for earlier requests. Try again later, or restart the
 KO["USB scanning is waiting for earlier requests. Try again later, or restart the console."] = "USB 검색이 이전 요청을 기다리고 있습니다. 나중에 다시 시도하거나 본체를 재시작하세요."
 FR["USB scanning is waiting for earlier requests. Try again later, or restart the console."] = "La recherche USB attend les requêtes précédentes. Réessayez plus tard ou redémarrez la console."
 
-T["libogc: USB storage request lifetime and interface reference."] = (
-    "libogc: referencia de la gestión de solicitudes e interfaces de almacenamiento USB.",
-    "libogc：USBストレージのリクエスト管理とインターフェースの参考。",
-    "libogc: referência da gestão de pedidos e interfaces de armazenamento USB.",
-    "libogc: riferimento per la gestione delle richieste e le interfacce di archiviazione USB.")
-KO["libogc: USB storage request lifetime and interface reference."] = "libogc: USB 저장 장치 요청 관리와 인터페이스 참고 자료."
-FR["libogc: USB storage request lifetime and interface reference."] = "libogc : référence pour la gestion des requêtes et les interfaces de stockage USB."
+T["libogc // USB storage request lifetime and interface reference."] = (
+    "libogc // referencia de la gestión de solicitudes e interfaces de almacenamiento USB.",
+    "libogc // USBストレージのリクエスト管理とインターフェースの参考。",
+    "libogc // referência da gestão de pedidos e interfaces de armazenamento USB.",
+    "libogc // riferimento per la gestione delle richieste e le interfacce di archiviazione USB.")
+KO["libogc // USB storage request lifetime and interface reference."] = "libogc // USB 저장 장치 요청 관리와 인터페이스 참고 자료."
+FR["libogc // USB storage request lifetime and interface reference."] = "libogc // référence pour la gestion des requêtes et les interfaces de stockage USB."
+
+# The credits page's section headings (wii/menu/credits.txt): the "# " marks a heading.
+T['# Code in RiftWii'] = ('# Código en RiftWii', '# RiftWiiに含まれるコード', '# Código no RiftWii', '# Codice in RiftWii')
+KO['# Code in RiftWii'] = '# RiftWii에 포함된 코드'
+FR['# Code in RiftWii'] = '# Code dans RiftWii'
+T['# Learned from'] = ('# Aprendido de', '# 参考にしたもの', '# Aprendido com', '# Appreso da')
+KO['# Learned from'] = '# 참고한 자료'
+FR['# Learned from'] = '# Appris de'
+T['# Fonts, pictures and music'] = ('# Fuentes, imágenes y música', '# フォント、画像、音楽', '# Fontes, imagens e música', '# Caratteri, immagini e musica')
+KO['# Fonts, pictures and music'] = '# 글꼴, 그림, 음악'
+FR['# Fonts, pictures and music'] = '# Polices, images et musique'
+T['# Translations'] = ('# Traducciones', '# 翻訳', '# Traduções', '# Traduzioni')
+KO['# Translations'] = '# 번역'
+FR['# Translations'] = '# Traductions'
+T['# Game names, covers and cheats'] = ('# Nombres de juegos, carátulas y trucos', '# ゲーム名、カバー、チート', '# Nomes de jogos, capas e trapaças', '# Nomi dei giochi, copertine e trucchi')
+KO['# Game names, covers and cheats'] = '# 게임 이름, 표지, 치트'
+FR['# Game names, covers and cheats'] = '# Noms des jeux, jaquettes et codes de triche'
+T['# The GNU General Public License, version 3'] = ('# La Licencia Pública General de GNU, versión 3', '# GNU一般公衆利用許諾書 第3版', '# A Licença Pública Geral GNU, versão 3', '# La GNU General Public License, versione 3')
+KO['# The GNU General Public License, version 3'] = '# GNU 일반 공중 사용 허가서 버전 3'
+FR['# The GNU General Public License, version 3'] = '# La Licence publique générale GNU, version 3'
 
 T["USB {1} has no storage connection supported by this Wii. Try another USB enclosure."] = (
     "El USB {1} no ofrece una conexión de almacenamiento compatible con esta Wii. Prueba otra carcasa USB.",

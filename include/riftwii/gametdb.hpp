@@ -44,6 +44,10 @@ struct GameInfo {
     // (Newer Super Mario Bros. Wii, a Mario Kart Wii track pack). Home's
     // Mods view shows it, and the banner server is asked for its own banner.
     bool custom = false;
+    // <case color="rrggbb">: the colour of the game's keep case (New Super
+    // Mario Bros. Wii's red), six lower-case hex digits; empty when GameTDB
+    // gives none, which means the console's usual case.
+    std::string case_colour;
 };
 
 // Feeds wiitdb.xml's text in pieces of any size; keeps the games in
@@ -94,6 +98,9 @@ bool parse_game_infos(const std::string& text, std::map<std::string, GameInfo>& 
 // Whether the cache was made by a RiftWii that keeps each game's <type>:
 // an older one's says no game is custom, so the database is read again.
 bool game_infos_have_types(const std::string& text);
+// Whether the cache was made by a RiftWii that keeps each game's case
+// colour: an older one's has none, so the database is read again once.
+bool game_infos_have_case_colours(const std::string& text);
 
 // Home's genres, stepped through with B and Up or Down: every genre the
 // listed games have (`game_genres`, one list a game), the most common

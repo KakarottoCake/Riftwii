@@ -19,6 +19,7 @@ DECLARE_ENTRIES(translate)
 
 #include "wpadhook.hpp"
 #include "wlog_images.hpp"
+#include "riftwii/hook.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -339,6 +340,15 @@ void TestInstaller() {
         *At<std::uint32_t>(code) = 0x9421FF90;
         if (record) *At<std::uint32_t>(hook.exit_site) = 0x38A00000;
         CHECK(install_wpad_log(hook, why));
+        if (record) {
+            std::uint32_t to_exit = 0;
+            std::uint32_t from_exit = 0;
+            CHECK(encode_branch(hook.exit_site, hook.code_base + 208, to_exit));
+            CHECK(encode_branch(hook.code_base + 228, hook.exit_site + 4, from_exit));
+            CHECK(*At<std::uint32_t>(hook.exit_site) == to_exit);
+            CHECK(*At<std::uint32_t>(hook.code_base + 224) == 0x38A00000);
+            CHECK(*At<std::uint32_t>(hook.code_base + 228) == from_exit);
+        }
         CHECK(context->hooked == 1);
         CHECK((*At<std::uint32_t>(ioctlv) & 0xFC000003u) == 0x48000000);
         CHECK(((*At<std::uint32_t>(code) & 0xFC000003u) == 0x48000000) == record);
@@ -353,6 +363,81 @@ void TestInstaller() {
         CHECK(!hook.active);
         CHECK(!plan_wpad_log(dol, arena1, arena1, arena2, ios, ioctlv, {},
                              translate, record, {}, hook, why));
+        CHECK(!hook.active);
+        // A game can own MEM2's bottom even though its arena start is low.
+        // The real planner must put the selected image's state at the top
+        // and pass that address to its context in every log/translator mode.
+        restore();
+        constexpr std::uint32_t top_end = 0x933E0000;
+        constexpr std::uint32_t private_end = 0x91100000;
+        BlobHookPlacement top_state;
+        top_state.state_top_floor = private_end;
+        *At<std::uint32_t>(0x80003128) = top_end;
+        CHECK(plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                            ioctlv, {}, translate, record, {}, hook, why, top_state));
+        CHECK(hook.state_base == ((top_end - hook.state_bytes) & ~31u));
+        CHECK(hook.state_base >= private_end);
+        CHECK(hook.new_arena2_lo == arena2);
+        CHECK(hook.new_arena2_hi == hook.state_base);
+        CHECK(At<rt_wlog_context>(hook.code_base + 64)->state == hook.state_base);
+        conflict.offset = hook.state_base;
+        CHECK(!plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                             ioctlv, {}, translate, record, {conflict}, hook, why, top_state));
+        CHECK(!hook.active);
+        *At<std::uint32_t>(0x80003128) = private_end;
+        CHECK(!plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                             ioctlv, {}, translate, record, {}, hook, why, top_state));
+        CHECK(!hook.active);
+
+        // RE4/007 put the selected image and its state below an earlier
+        // reservation, reached through low-memory veneers. Exercise both
+        // the four-word chained replay. The mid-function HOME exit and its
+        // unused veneer/replay slots must stay untouched in MEM2.
+        *At<std::uint32_t>(0x80003128) = 0x90040000;
+        BlobHookPlacement top_blob;
+        top_blob.mem1_veneer = 0x80002440;
+        top_blob.arena2_hi = 0x9003E000;
+        top_blob.loader_mem2_hi = 0x90010000;
+        restore();
+        CHECK(plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                            ioctlv, {}, translate, record, {}, hook, why, top_blob));
+        CHECK(hook.veneer == top_blob.mem1_veneer);
+        CHECK(hook.new_arena1_hi == arena1 && hook.new_arena2_lo == arena2);
+        CHECK(hook.code_base == ((top_blob.arena2_hi - hook.code_bytes - hook.state_bytes) & ~31u));
+        CHECK(hook.state_base == hook.code_base + hook.code_bytes);
+        CHECK(hook.new_arena2_hi == hook.code_base);
+        CHECK(At<rt_wlog_context>(hook.code_base + 64)->state == hook.state_base);
+        CHECK(hook.exit_site == 0);
+        const std::uint32_t exit_site = code + 22 * 4;
+        constexpr std::uint32_t untouched = 0xDEADBEEF;
+        *At<std::uint32_t>(top_blob.mem1_veneer + 16) = untouched;
+        *At<std::uint32_t>(hook.code_base + 224) = untouched;
+        *At<std::uint32_t>(hook.code_base + 228) = untouched;
+        constexpr std::uint32_t chained_target = 0x80002340;
+        std::uint32_t chained_branch = 0;
+        CHECK(encode_branch(ioctlv, chained_target, chained_branch));
+        *At<std::uint32_t>(ioctlv) = chained_branch;
+        *At<std::uint32_t>(code) = 0x9421FF90;
+        if (record) *At<std::uint32_t>(exit_site) = 0x38A00000;
+        CHECK(install_wpad_log(hook, why));
+        const auto replay = encode_absolute_jump(12, chained_target);
+        const auto veneer = encode_absolute_jump(12, hook.code_base + 240);
+        if (record) CHECK(*At<std::uint32_t>(exit_site) == 0x38A00000);
+        CHECK(*At<std::uint32_t>(top_blob.mem1_veneer + 16) == untouched);
+        CHECK(*At<std::uint32_t>(hook.code_base + 224) == untouched);
+        CHECK(*At<std::uint32_t>(hook.code_base + 228) == untouched);
+        for (unsigned i = 0; i < 4; ++i) {
+            CHECK(*At<std::uint32_t>(hook.code_base + 256 + 4 * i) == replay[i]);
+            CHECK(*At<std::uint32_t>(top_blob.mem1_veneer + 32 + 4 * i) == veneer[i]);
+        }
+        restore();
+        conflict.offset = top_blob.mem1_veneer + 32;
+        CHECK(!plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                             ioctlv, {}, translate, record, {conflict}, hook, why, top_blob));
+        CHECK(!hook.active);
+        top_blob.loader_mem2_hi = top_blob.arena2_hi;
+        CHECK(!plan_wpad_log(dol, arena1, code + 0x2000, arena2, record ? ios : no_ios,
+                             ioctlv, {}, translate, record, {}, hook, why, top_blob));
         CHECK(!hook.active);
     }
     restore();

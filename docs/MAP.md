@@ -63,13 +63,13 @@ headers, generated data and assets with the code that uses them.
 | RVZ games | `src/fs/rvz.cpp`, `runtime/rtrvz.c`, `runtime/resident/rt_zstd.c`, `runtime/gc/gc_rvz.c` (GameCube games), `docs/RVZ.md` |
 | Plugins (optional code loaded from the card into MEM2 on first use) | `docs/PLUGINS.md`, `include/riftwii/plugin_api.h` (the tables), `wii/core/plugins.cpp` (the loader), `src/data/pluginfile.cpp` (the file's checks), `plugins/`, `Makefile.plugin`, `tools/make_plugin.py`; the in-app update writes them before the DOL (`plan_update_writes` in `src/net/update.cpp`, `wii/online/online.cpp`) |
 | What takes MEM1, and the start-up stash (translations, GPL, credits and controller layouts copied to MEM2 at start) | `docs/MEMORY.md`, `tools/dol_stash.py`, `wii/core/stash.cpp`, `src/data/stashimage.cpp` |
-| The GameCube controller adapter | `runtime/rtgcad.c` (the driver), `wii/controllers/gcadapter.cpp` (menu), `runtime/pad/` and `wii/hooks/padhook.cpp` (games) |
+| The GameCube controller adapter | `runtime/rtgcad.c` (the driver), `wii/controllers/gcadapter.cpp` (menu), `runtime/pad/` and `wii/hooks/padhook.cpp` (games); the parts of the stand-in builds a launch leaves out when the game can't use them: `src/patching/padseg.cpp` (`include/riftwii/padseg.hpp`, `tests/padseg_tests.cpp`), `tools/pad_segments.py` |
 | Player numbers for Wii Remotes (HOME Menu > P1-P4) | `src/data/playerorder.cpp` (the order, `tests/playerorder_tests.cpp`), `wii/controllers/playerassign.cpp` (the Wii's controller list, saved after the menu lets go of Bluetooth, `tests/playerassign_tests.cpp`), `ShowPlayerAssignment` in `wii/menu/rift_menu.cpp`, [PLAYER_ORDER.md](PLAYER_ORDER.md) |
 | Calibrating a GameCube controller | `GcCalibratePage` in `wii/menu/rift_menu.cpp` (Settings > Controllers), `src/data/padcal.cpp` (the file and the stretch, `tests/padcal_tests.cpp`), `wii/controllers/padcalstore.cpp`, `runtime/rtpadcal.h` (applied in games by `runtime/pad/pad_hook.c`, `runtime/rtgcad.c` and `runtime/gc/gc_rt.c`) |
 | USB keyboards, USB mice, pen tablets and the uDraw GameTablet in the menu | `wii/controllers/usbinput.cpp` (into player 1's controls, called from `UpdatePads` in `vendor-libgui/source/input.cpp`), `wii/controllers/usbkeyboard.cpp`, `wii/controllers/pentablet.c` and `tablethid.c` (USB tablets), `wii/controllers/udraw.c`; typing in `wii/menu/gui_searchkeys.cpp` |
 | The way back from a Wii game by a GameCube controller (L, R, Z and Start held; off with Settings > Games > Leaving a game on HOME only) | `runtime/rtleave.c` (when it goes: the hold, the save guard; `tests/padleave_tests.cpp`), `runtime/pad/` (the submit, OSSleepThread and OSSuspendThread hooks; SIProbe, `runtime/rtsiprobe.h`), `find_way_back` and `install_pad_hook` in `wii/hooks/padhook.cpp`, `find_os_return_to_menu` in `src/patching/symsearch.cpp` |
 | The HOME Menu from a GameCube controller (the same combo, where the game allows it) | `runtime/rthome.c` (the stand-in Classic Controller: when it comes and goes, its channel, its buttons; `tests/padhome_tests.cpp`), `runtime/pad/` (the KPAD read, WPADProbe and HBMCalc hooks), `find_home_menu` in `wii/hooks/padhook.cpp`, `src/patching/hbmsearch.cpp` (`tests/hbmsearch_tests.cpp`; `tools/ipcscan.cpp` runs it on a dumped program) |
-| Cheat codes that run before the game: every word RiftWii wrote into the game's code (the adapter's, screenshots' and crash recorder's hooks, the MEM2 set-up rewrites) kept or taken back out after them | `src/patching/codeledger.cpp` (`include/riftwii/codeledger.hpp`, `tests/codeledger_tests.cpp`), `keep_pad_after_codes` and `install_pad_hook` in `wii/hooks/padhook.cpp`, `install_shot_hook` in `wii/hooks/shothook.cpp`, `install_fault_hook` in `wii/hooks/faulthook.cpp`; the controller code's parts that ride on hooks of their own (the Classic Controllers' reading, the HOME Menu by the controller), each switched off after them where a code took one of its hooks: `src/patching/padfeatures.cpp` (`include/riftwii/padfeatures.hpp`, `tests/padfeatures_tests.cpp`) |
+| Cheat codes that run before the game: every word RiftWii wrote into the game's code (the adapter's, screenshots' and crash recorder's hooks, the MEM2 set-up rewrites) kept or taken back out after them | `src/patching/codeledger.cpp` (`include/riftwii/codeledger.hpp`, `tests/codeledger_tests.cpp`), `keep_pad_after_codes` and `install_pad_hook` in `wii/hooks/padhook.cpp`, `install_shot_hook` in `wii/hooks/shothook.cpp`, `install_fault_hook` in `wii/hooks/faulthook.cpp`; the controller code's parts that ride on hooks of their own (the Classic Controllers' reading, the HOME Menu by the controller), each switched off after them where a code took one of its hooks: `src/patching/padfeatures.cpp` (`include/riftwii/padfeatures.hpp`, `tests/padfeatures_tests.cpp`); where the in-game blobs' hooks and saved state go when a game keeps the top of MEM1 or the bottom of MEM2 for itself (Twilight Princess, Resident Evil 4, 007): `include/riftwii/blobstate.hpp` |
 | Screenshots | `wii/menu/screenshot.cpp`, `runtime/shot/`, `wii/hooks/shothook.cpp`, `src/data/shotfile.cpp`, `src/art/pngencode.cpp` |
 | Problem reports and the QR code | `wii/online/reportsend.cpp`, `src/data/problemreport.cpp`, `src/art/qrcode.cpp` |
 | A game's crash record | `runtime/fault/`, `runtime/rtfault.c`, `wii/hooks/faulthook.cpp`, `src/data/gamefault.cpp` |
@@ -97,7 +97,8 @@ headers, generated data and assets with the code that uses them.
 
 | File | What |
 | --- | --- |
-| `README.md` | The project page: what it is, installing, credits |
+| `README.md` | The project page: what it is, installing |
+| `CREDITS.md` | Thanks to every project and person RiftWii builds on (NOTICE.md has the licenses) |
 | `NOTICE.md` | Every third-party piece RiftWii contains or follows: origin, license, what was used |
 | `LICENSE` | GNU GPL version 3 |
 | `CMakeLists.txt` | The host build: the portable library, the runtime's C code and the test suites (`ctest`) |
@@ -448,7 +449,7 @@ reader helpers stay beside their source.
 | `homeorder` | `order.txt`: Home's own order (Settings > Home order: Your order) |
 | `miidb` | The Wii's Mii database (`RFL_DB.dat`): its check, its Miis by name and ID, one Mii copied in or taken out (Manage emulated NAND > Miis) |
 | `homelist` | `homelist.txt`: the games Home found the last time it read the drives, shown at the next start until each drive is read again |
-| `imagecache` | `imagecache.txt`: what the scan read from game images whose name has no ID, by path and size, so the next start lists them without opening them |
+| `imagecache` | `imagecache.txt`: what the scan read from game images whose name has no ID and from GameCube images, by path, size and time, so the next start lists them without opening them |
 | `foldernames` | A folder's file names kept as hashes, to answer "is this file there?" for many files from one listing |
 | `padcal` | `gccalibration.txt`: each GameCube controller's calibration (Settings > Controllers), and the stretch a game applies, worked out ahead (`runtime/rtpadcal.h`) |
 | `codemods` | `codemods.txt`: each code build's Extras and Crash logs, per game and mod, the rule for several code builds on together, and older builds reading the crash logs' lines |
@@ -555,7 +556,7 @@ deliberate change pass: delete the copy and its comparison instead.
 Most other suites follow the same `<area>_tests.cpp` naming. Channel
 entry/loader tests also use `.c`, and `channel_package_tests.py` checks the
 packaged installer; `shrink_theme_pictures_tests.py` checks the theme
-picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling. `vcdiff_data.inc` is patch-test data. Test-only headers
+picture shrinker (Pillow); `release_notes_tests.py` checks the release texts' comment handling; `ingame_mem1_tests.py` checks `tools/check_ingame_mem1.py`. `vcdiff_data.inc` is patch-test data. Test-only headers
 and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 
 ## `tools/`
@@ -573,6 +574,9 @@ and the `*_mock/` folders provide synthetic files, discs and hardware calls.
 | `dol_stash.py` | Adds the start-up stash (translations, GPL) to `riftwii.dol` above its BSS, at the heap's start past the buffers `wii/core/mem1tail.ld` pins (`docs/MEMORY.md`) |
 | `split_po.py` | Splits `wii/lang/*.po` for the start-up stash: the English lines once (`msgids.zst`), each language's translations alone (`<lang>.str.zst`); checks every file lists the same entries. `wii/core/i18n.cpp` pairs them up again |
 | `check_mem1_line.py` | Fails the Wii build unless `0x81000000` is well inside the buffers that need no starting contents (`wii/core/mem1tail.h`); prints how much the DOL can still grow before the buffers after it reach their ceiling, and fails under 2 KiB |
+| `check_ingame_mem1.py` | Fails the Wii build when the in-game blobs a launch can stack in MEM1 (the heaviest ordinary launch, and Twilight Princess's) take more than their cap |
+| `check_pad_stack.py` | Fails the runtime build when a pad build's hook takes more of the game's stack than its limit: each hook's deepest path, from the linked build's frames (`-fstack-usage`, LTO's included) |
+| `pad_segments.py` | Runs in the runtime build for each pad build: finds the words a launch must correct when it leaves a droppable segment out (WPADGetInfoAsync's hook, WPADRead's, KPADGetUnifiedWpadStatus's, the Wii's own ports' code), fails the build on a reference into a segment it can't correct, checks the close-up against links without the segments and appends its table ([PLUGINS.md](PLUGINS.md#the-pads-plugin)) |
 | `check_pads_arena.py` | Fails the plugins' build when the pads plugin and the dictionary its launch unpacks take more of the plugin arena than their budget |
 | `pack_dol.py` | Packs `riftwii.dol` last: each section a Zstandard frame behind the `runtime/dolpack` stub, every frame checked before it is written (`PACK=0` skips it) |
 | `make_release_zip.py`, `make_update_pack.py`, `release_notes.py` | A release: the zip, the in-app update's pack, the notes and the Discord message (run by `.github/workflows/release.yml`) |

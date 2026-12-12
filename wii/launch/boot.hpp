@@ -207,7 +207,7 @@ struct LaunchExtras {
     VideoSettings video;  // its target is set at boot, from its mode
     int language = -1;    // riftwii/gamelang.hpp code; -1: the console's
     WfcServer server = WfcServer::Off;  // online play (wii/launch/wfc.hpp)
-    std::string wfc_domain;             // the server's domain; empty for WiiLink
+    std::string wfc_domain;             // the server's domain; empty for WiiLink and NoSSL
     std::vector<std::uint8_t> cheat_gct;  // empty: no codes (a code build's, then the cheats)
     std::size_t cheat_count = 0;
     // Code builds (wii/launch/codebuilds.hpp), from their gameconfig.txt: where the

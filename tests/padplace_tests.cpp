@@ -6,6 +6,9 @@
 #include <vector>
 
 #include "riftwii/padplace.hpp"
+#include "riftwii/blobstate.hpp"
+#include "riftwii/gxpatches.hpp"
+#include "riftwii/hook.hpp"
 
 static int g_failures = 0;
 #define EXPECT_TRUE(cond) do { if (!(cond)) { std::cerr << "FAILED: " #cond " at line " << __LINE__ << std::endl; g_failures++; } } while (0)
@@ -71,6 +74,14 @@ static void test_choose() {
     // A game that runs no code from MEM2 only, or the test switch: MEM1.
     EXPECT_TRUE(place_of(false, false, true, false) == PadPlace::Mem1);
     EXPECT_TRUE(place_of(false, false, false, true) == PadPlace::Mem1);
+    // Twilight Princess leaves MEM1 alone: code there, state at MEM2's top.
+    PadPlaceInput keeps;
+    keeps.keeps_mem2_bottom = true;
+    EXPECT_TRUE(choose_pad_place(keeps) == PadPlace::Mem1);
+    keeps.mem1_asked = true;
+    EXPECT_TRUE(choose_pad_place(keeps) == PadPlace::Mem1);
+    keeps.runs_no_mem2_code = true;
+    EXPECT_TRUE(choose_pad_place(keeps) == PadPlace::Mem1);
     EXPECT_EQ(std::string(pad_place_name(PadPlace::Mem2)), std::string("MEM2"));
     EXPECT_EQ(std::string(pad_place_name(PadPlace::Mem2Top)), std::string("MEM2's top"));
     EXPECT_EQ(std::string(pad_place_name(PadPlace::Mem1)), std::string("MEM1"));
@@ -623,13 +634,143 @@ static void test_arenas_clear() {
     EXPECT_TRUE(pad_arenas_clear(off, 0x81800000, 0x81800000, 0x90000000, 0x93600000));
 }
 
+// Plan the complete stack with a runtime, an RVZ's buffers and a controller
+// stand-in. Every top allocation must survive the game's fixed MEM2 heap.
+static void test_private_mem2_bottom() {
+    for (const char* id : {"RZDE01", "RZDP01", "RZDJ01"}) {
+        EXPECT_TRUE(game_keeps_mem2_bottom(id));
+        ResidentPlacement resident;
+        std::string why;
+        const std::uint32_t floor = kGameMem2BottomEnd;
+        EXPECT_TRUE(plan_resident_placement(0x817FC000, 0x81240000, 0x90000800, 0x933E0000,
+                                            0x20000, 0x100000, resident, why, false, true, 0, floor));
+        EXPECT_TRUE(resident.data_base >= floor);
+        EXPECT_EQ(resident.stage_base, resident.data_base);
+        EXPECT_EQ(resident.veneer_base, 0u);
+        PadLayoutInput in = disc(PadPlace::Mem1);
+        in.arena1_hi = resident.new_arena1_hi;
+        in.arena2_end = resident.new_arena2_hi;
+        in.state_top_floor = floor;
+        PadLayout pad;
+        EXPECT_TRUE(lay_out_pad(in, pad, why));
+        EXPECT_EQ(pad.veneer, 0u);
+        EXPECT_TRUE(pad.code_base < 0x81800000u);
+        EXPECT_TRUE(pad.state_base >= floor);
+        EXPECT_EQ(pad.state_base + in.state_bytes, resident.data_base);
+        EXPECT_EQ(pad.new_arena2_lo, in.arena2_lo);
+        PadSpans spans;
+        spans.place = pad.place;
+        spans.code_base = pad.code_base;
+        spans.state_base = pad.state_base;
+        spans.state_bytes = in.state_bytes;
+        spans.state_at_mem2_top = true;
+        EXPECT_TRUE(pad_arenas_clear(spans, pad.new_arena1_hi, pad.new_arena1_hi,
+                                     in.arena2_lo, pad.new_arena2_hi));
+        EXPECT_FALSE(pad_arenas_clear(spans, pad.new_arena1_hi, pad.new_arena1_hi,
+                                      in.arena2_lo, pad.new_arena2_hi + 32));
+        EXPECT_FALSE(pad_arenas_clear(spans, pad.new_arena1_hi + 32, pad.new_arena1_hi,
+                                      in.arena2_lo, pad.new_arena2_hi));
+        std::uint32_t end = pad.new_arena2_hi;
+        // SD pass-through, screenshots, crash records, Wii Remote log.
+        for (std::uint32_t bytes : {0x10000u, 0x2000u, 0x1400u, 0x40000u}) {
+            BlobStatePlacement state;
+            EXPECT_TRUE(plan_blob_state(in.arena2_lo, end, bytes, floor, state));
+            EXPECT_TRUE(state.base >= floor);
+            EXPECT_TRUE(state.base + bytes <= end);
+            EXPECT_EQ(state.new_arena2_lo, in.arena2_lo);
+            end = state.new_arena2_hi;
+        }
+        // Exhaustion fails instead of ever falling back into private MEM2.
+        BlobStatePlacement state;
+        EXPECT_FALSE(plan_blob_state(in.arena2_lo, floor + 31, 32, floor, state));
+        EXPECT_FALSE(plan_blob_state(in.arena2_lo, 16, 32, floor, state));
+        in.arena2_end = floor;
+        EXPECT_FALSE(lay_out_pad(in, pad, why));
+        // The loader may extend above the game's private floor too.
+        in.arena2_end = 0x933E0000;
+        in.state_top_floor = 0x933D0000;
+        in.state_bytes = 0x20000;
+        EXPECT_FALSE(lay_out_pad(in, pad, why));
+    }
+}
+
+static void test_mem2_top_blob_stack() {
+    // Stacking screenshots, crash recorder and Wii Remote log down from
+    // MEM2's top (below the runtime and pad code): each lowers arena2_hi,
+    // stays 32-byte aligned, and refuses to overlap the loader or arena2_lo.
+    Mem2TopBlobLayout shot, fault, wlog, nope;
+    std::string why;
+    const std::uint32_t arena2_lo = 0x90000800;
+    const std::uint32_t loader_hi = 0x91800000;
+    const std::uint32_t after_pad = 0x93500000;
+    EXPECT_TRUE(lay_out_mem2_top_blob(arena2_lo, after_pad, loader_hi, 0x1800, 0x1000, shot, why));
+    EXPECT_EQ(shot.code_base, after_pad - 0x2800);
+    EXPECT_EQ(shot.state_base, shot.code_base + 0x1800);
+    EXPECT_EQ(shot.new_arena2_hi, shot.code_base);
+
+    EXPECT_TRUE(lay_out_mem2_top_blob(arena2_lo, shot.new_arena2_hi, loader_hi, 0x1200, 0x1400, fault, why));
+    EXPECT_EQ(fault.code_base, shot.new_arena2_hi - 0x2600);
+    EXPECT_EQ(fault.state_base, fault.code_base + 0x1200);
+    EXPECT_EQ(fault.new_arena2_hi, fault.code_base);
+
+    EXPECT_TRUE(lay_out_mem2_top_blob(arena2_lo, fault.new_arena2_hi, loader_hi, 0x2000, 0x10000, wlog, why));
+    EXPECT_EQ(wlog.code_base, fault.new_arena2_hi - 0x12000);
+    EXPECT_EQ(wlog.state_base, wlog.code_base + 0x2000);
+    EXPECT_EQ(wlog.new_arena2_hi, wlog.code_base);
+
+    // Refuses when it would dip below loader_mem2_hi.
+    EXPECT_FALSE(lay_out_mem2_top_blob(arena2_lo, loader_hi + 0x1000, loader_hi, 0x1000, 0x1000, nope, why));
+    EXPECT_TRUE(why.find("no room in the MEM2 arena") != std::string::npos);
+    // Refuses when it would dip below arena2_lo (even with loader_mem2_hi == 0).
+    EXPECT_FALSE(lay_out_mem2_top_blob(arena2_lo, arena2_lo + 0x800, 0, 0x600, 0x400, nope, why));
+    // A combined size must not wrap into an apparently small reservation.
+    EXPECT_FALSE(lay_out_mem2_top_blob(arena2_lo, after_pad, loader_hi, 0xFFFFFFE0, 0x1000, nope, why));
+    EXPECT_EQ(nope.code_base, 0u);
+    // Both layouts share the same alignment and floor at an exact fit.
+    BlobStatePlacement state;
+    EXPECT_TRUE(plan_blob_state(arena2_lo, loader_hi + 0x281F, 0x2800, loader_hi, state));
+    EXPECT_TRUE(lay_out_mem2_top_blob(arena2_lo, loader_hi + 0x281F, loader_hi, 0x1800, 0x1000, shot, why));
+    EXPECT_EQ(state.base, loader_hi);
+    EXPECT_EQ(shot.code_base, state.base);
+    EXPECT_EQ(shot.new_arena2_hi, state.new_arena2_hi);
+}
+
+static void test_vsd_top_limit() {
+    constexpr std::uint32_t arena_end = 0x933E0000;
+    constexpr std::uint32_t resident_stage = 0x933C0000;
+    constexpr std::uint32_t vsd_stage = 0x933B0000;
+    constexpr std::uint32_t vsd_state_end = 0x933A0000;
+    EXPECT_EQ(blob_top_limit(arena_end, 0, 0, 0), arena_end);
+    // In-place pass-through has no stage, but still owns state at the top.
+    const std::uint32_t in_place = blob_top_limit(arena_end, 0, 0, vsd_state_end);
+    EXPECT_EQ(in_place, vsd_state_end);
+    EXPECT_EQ(blob_top_limit(arena_end, resident_stage, 0, vsd_state_end), vsd_state_end);
+    // A staged card continues to bound the extras by its temporary copy.
+    EXPECT_EQ(blob_top_limit(arena_end, resident_stage, vsd_stage, 0), vsd_stage);
+    EXPECT_EQ(blob_top_limit(arena_end, vsd_state_end, vsd_stage, 0), vsd_state_end);
+    std::uint32_t end = in_place;
+    std::string why;
+    for (unsigned i = 0; i < 3; ++i) {
+        Mem2TopBlobLayout extra;
+        EXPECT_TRUE(lay_out_mem2_top_blob(0x90000800, end, 0x91800000, 0x2000, 0x4000, extra, why));
+        EXPECT_TRUE(extra.state_base + 0x4000 <= vsd_state_end);
+        end = extra.new_arena2_hi;
+    }
+    BlobStatePlacement state;
+    EXPECT_TRUE(plan_blob_state(0x90000800, in_place, 0x2000, 0x91100000, state));
+    EXPECT_TRUE(state.base + 0x2000 <= vsd_state_end);
+}
+
 int main() {
     test_mem2_code_scan();
     test_mem2_code_pieces();
     test_search_reach();
     test_arenas_clear();
+    test_mem2_top_blob_stack();
+    test_vsd_top_limit();
     test_veneer_room();
     test_choose();
+    test_private_mem2_bottom();
     test_mem2();
     test_mem2_falls_back();
     test_mem1();

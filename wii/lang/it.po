@@ -33,6 +33,9 @@ msgstr "Premi un pulsante del controller per il giocatore {1}."
 msgid "Y: view  Z: settings  L/R: pages"
 msgstr "Y: vista  Z: opzioni  L/R: pagine"
 
+msgid "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again."
+msgstr "Il file GameCube è cambiato o non è leggibile. Usa Impostazioni > Unità > Cerca di nuovo i giochi."
+
 msgid "Layout"
 msgstr "Disposizione"
 
@@ -3666,8 +3669,8 @@ msgstr "Chiave trovata"
 msgid "No API key"
 msgstr "Nessuna chiave API"
 
-msgid "Emulator covers: libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers."
-msgstr "Copertine degli emulatori: collaboratori di libretro-thumbnails, MobyGames e Fandom. Copertine opzionali: collaboratori di SteamGridDB. La grafica originale appartiene agli sviluppatori e agli editori dei giochi."
+msgid "Emulator covers // libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers."
+msgstr "Copertine degli emulatori // collaboratori di libretro-thumbnails, MobyGames e Fandom. Copertine opzionali: collaboratori di SteamGridDB. La grafica originale appartiene agli sviluppatori e agli editori dei giochi."
 
 msgid "Mod files are missing"
 msgstr "Mancano file della mod"
@@ -3870,8 +3873,8 @@ msgstr "Impossibile preparare il gioco"
 msgid "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log."
 msgstr "Il WAD potrebbe essere danneggiato o la scheda SD piena o bloccata. Controlla il file e lo spazio libero e riprova. Dettagli in sd:/riftwii/session.log."
 
-msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
-msgstr "Servizio ES di Dolphin (GPL-2.0-or-later) e wiibrew: lettura della chiave del titolo di un WAD tramite IOS senza scrivere sulla console. Consultati come documentazione; nessun codice o chiave copiato."
+msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
+msgstr "Servizio ES di Dolphin (GPL-2.0-or-later) e wiibrew // lettura della chiave del titolo di un WAD tramite IOS senza scrivere sulla console. Consultati come documentazione; nessun codice o chiave copiato."
 
 msgid "No games here"
 msgstr "Nessun gioco qui"
@@ -5001,8 +5004,8 @@ msgstr "Altri titoli"
 msgid "Emulated + Wii"
 msgstr "Emulata + Wii"
 
-msgid "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
-msgstr "Canale di CTGP-R: come CTGP-R firma i file di aggiornamento e le liste di hash (cosa copre la firma e il motivo di riempimento di 48 byte che ne prende il posto), consultato come documentazione del comportamento. Il motivo e la chiave pubblica di firma di CTGP-R sono inclusi come dati; nessun codice è stato copiato."
+msgid "CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
+msgstr "Canale di CTGP-R // come CTGP-R firma i file di aggiornamento e le liste di hash (cosa copre la firma e il motivo di riempimento di 48 byte che ne prende il posto), consultato come documentazione del comportamento. Il motivo e la chiave pubblica di firma di CTGP-R sono inclusi come dati; nessun codice è stato copiato."
 
 msgid "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked."
 msgstr "L'aggiornamento di CTGP-R sulla scheda SD è per {1}, ma le liste di hash di questa scheda sono per {2}, che è più vecchia, quindi i suoi file non possono essere verificati."
@@ -5592,8 +5595,11 @@ msgstr "Riproduce musica mentre usi il menu."
 msgid "No music found. Pick a theme with music or add music.ogg to sd:/riftwii."
 msgstr "Nessuna musica trovata. Scegli un tema con musica o metti music.ogg in sd:/riftwii."
 
-msgid "Choose a server to play online. For Custom, set wfc_domain in settings.txt."
-msgstr "Scegli un server per giocare online. Per usarne uno tuo, imposta wfc_domain in settings.txt."
+msgid "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt."
+msgstr "Scegli un server per giocare online. NoSSL usa il server del gioco senza https. Per usarne uno tuo, imposta wfc_domain in settings.txt."
+
+msgid "Without https"
+msgstr "Senza https"
 
 msgid "Let RiftWii get files and updates online. Your saved files still work when this is off."
 msgstr "Consente a RiftWii di scaricare file e aggiornamenti. I file già salvati funzionano anche se lo disattivi."
@@ -6138,8 +6144,26 @@ msgstr "USB {1} è presente ma non si può leggere. Vedi session.log; prova un a
 msgid "USB scanning is waiting for earlier requests. Try again later, or restart the console."
 msgstr "La ricerca USB attende le richieste precedenti. Riprova più tardi o riavvia la console."
 
-msgid "libogc: USB storage request lifetime and interface reference."
-msgstr "libogc: riferimento per la gestione delle richieste e le interfacce di archiviazione USB."
+msgid "libogc // USB storage request lifetime and interface reference."
+msgstr "libogc // riferimento per la gestione delle richieste e le interfacce di archiviazione USB."
+
+msgid "# Code in RiftWii"
+msgstr "# Codice in RiftWii"
+
+msgid "# Learned from"
+msgstr "# Appreso da"
+
+msgid "# Fonts, pictures and music"
+msgstr "# Caratteri, immagini e musica"
+
+msgid "# Translations"
+msgstr "# Traduzioni"
+
+msgid "# Game names, covers and cheats"
+msgstr "# Nomi dei giochi, copertine e trucchi"
+
+msgid "# The GNU General Public License, version 3"
+msgstr "# La GNU General Public License, versione 3"
 
 msgid "USB {1} has no storage connection supported by this Wii. Try another USB enclosure."
 msgstr "USB {1} non offre una connessione di archiviazione supportata da questa Wii. Prova un altro contenitore USB."

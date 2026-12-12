@@ -382,7 +382,7 @@ public:
     //   *riftwii*\tcheat\t<name>          (one per cheat picked)
     //   *riftwii*\tvideo\t<width>, deflicker\t<filter>, borders\t<keep|remove|remove_all>
     //   *riftwii*\tvideomode\t<mode>, gamelang\t<language>, cios\t<auto|slot>
-    //   *riftwii*\tserver\t<off|wiimmfi|wiilink|altwfc|custom|riftwii>
+    //   *riftwii*\tserver\t<off|wiimmfi|wiilink|altwfc|custom|riftwii|nossl>
     //   <file>\t<on|off>
     //   <file>\t<Section/Option>\t<choice name or empty>
     // Restoring ignores files, options and choices it no longer finds, and
