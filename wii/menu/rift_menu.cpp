@@ -18556,9 +18556,11 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 						// Another named card than the one the game uses is a
 						// switch too: its saves stay on the old card. Asked
 						// once per visit, like a switch of kind (CodeRabbit on
-						// #760).
+						// #760). Names ignore case, as the card files do: the
+						// picker hands back the file's own spelling (DeepSeek
+						// on #760).
 						const bool otherName = pick == NamedCardPick::Picked && game.gc_card == "named" &&
-							!game.gc_card_name.empty() && name != game.gc_card_name;
+							!game.gc_card_name.empty() && LowerAscii(name) != LowerAscii(game.gc_card_name);
 						if (otherName && !gcCardSwitchAsked && !AskGcCardSwitch()) {
 							changed = false;
 						} else if (pick == NamedCardPick::Picked) {
