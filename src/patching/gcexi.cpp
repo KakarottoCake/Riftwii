@@ -112,6 +112,31 @@ struct BothTables {
     BlockTables old;     // kOldIndex
 };
 
+// X-form logical operations (and, or, xor, nand, nor, eqv, andc, orc,
+// shifts, extsb/extsh, cntlzw): they write rA, not rD.
+bool is_logical_xo(unsigned xo) {
+    switch (xo) {
+        case 24: case 26: case 28: case 60: case 124: case 284: case 316: case 412: case 444: case 476:
+        case 536: case 792: case 824: case 922: case 954:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// X-form stores and cache operations: they write no register except an
+// update form's rA, which never holds a table here.
+bool is_store_xo(unsigned xo) {
+    switch (xo) {
+        case 150: case 151: case 183: case 215: case 247: case 407: case 439: case 662: case 663:
+        case 695: case 727: case 759: case 918: case 983: case 54: case 86: case 246: case 278: case 470:
+        case 1014:
+            return true;
+        default:
+            return false;
+    }
+}
+
 BothTables find_block_tables(const Words& code) {
     BothTables both;
     code.each([&](std::uint32_t a, std::uint32_t w) {
@@ -133,16 +158,41 @@ BothTables find_block_tables(const Words& code) {
         bool address_known[32] = {};
         std::uint32_t table = 0;
         auto in_ram = [](std::uint32_t value) { return value >= 0x80000000 && value < 0x81800000; };
+        // A register written by anything else no longer holds the address
+        // tracked in it (CodeRabbit on #759: a stale address picked as table).
+        auto forget = [&](unsigned r) {
+            hi_known[r] = false;
+            address_known[r] = false;
+        };
         const std::uint32_t scan_end = std::max(f + 0x50, a + 0x20);
         for (std::uint32_t b = f; b < scan_end && code.has(b); b += 4) {
             const std::uint32_t x = code.at(b);
+            // This function ends here: the next one's table is not its own.
+            if (x == 0x4E800020) break;  // blr
             const unsigned op = x >> 26, d = (x >> 21) & 31, ra = (x >> 16) & 31, rb = (x >> 11) & 31;
             const unsigned xo = (x >> 1) & 0x1FF;
+            const bool tracked = (op == 15 && ra == 0) || (op == 14 && ra != 0 && hi_known[ra]);
+            if (!tracked) {
+                if (op == 18 && (x & 1)) {  // bl: the callee may change r0 and r3-r12
+                    forget(0);
+                    for (unsigned r = 3; r <= 12; ++r) forget(r);
+                } else if ((op >= 20 && op <= 29) || (op == 31 && is_logical_xo(xo))) {
+                    forget(ra);  // rotates and logical operations write rA
+                } else if (op == 31 && !is_store_xo(xo)) {
+                    forget(d);
+                } else if ((op >= 7 && op <= 15) || (op >= 32 && op <= 35) || (op >= 40 && op <= 43) ||
+                           (op >= 48 && op <= 51)) {
+                    forget(d);  // arithmetic with an immediate, and loads
+                }
+            }
             if (op == 15 && ra == 0) {
                 hi[d] = (x & 0xFFFF) << 16;
                 hi_known[d] = true;
+                address_known[d] = false;
             } else if (op == 14 && ra != 0 && hi_known[ra]) {
                 const std::uint32_t value = hi[ra] + static_cast<std::uint32_t>(static_cast<std::int16_t>(x & 0xFFFF));
+                hi_known[d] = false;
+                address_known[d] = false;
                 if (in_ram(value)) {
                     address[d] = value;
                     address_known[d] = true;
@@ -156,6 +206,7 @@ BothTables find_block_tables(const Words& code) {
                     table = address[table_register];
                     break;
                 }
+                forget(d);
             }
         }
         if (table != 0) {
@@ -307,14 +358,18 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
     out[GC_EXI_PROBE] = only([&](const Fn& fn) {
         return calls(fn, probe) && calls(fn, out[GC_EXI_GET_ID]) && !fn.minus_one && !fn.sets[3] && fn.size < 0x100;
     });
-    out[GC_EXI_PROBE_EX] = only([&](const Fn& fn) {
+    auto probe_ex_shape = [&](const Fn& fn) {
         return calls(fn, probe) && calls(fn, out[GC_EXI_GET_ID]) && fn.minus_one && !fn.sets[3];
-    });
+    };
+    out[GC_EXI_PROBE_EX] = only(probe_ex_shape);
+    // Two such functions are doubtful, not missing: the fallback below is
+    // only for a game where none indexes a block (CodeRabbit on #759).
+    const bool probe_ex_ambiguous = out[GC_EXI_PROBE_EX] == 0 && std::any_of(fns.begin(), fns.end(), probe_ex_shape);
     // The debug SDK (Billy Hatcher and the Giant Egg USA): its EXIProbeEx
     // indexes no control block, so it is not among `fns`. It is the SDK's
     // next function after EXIProbe, calls EXIProbe, reads the probe times
     // and returns -1: all four are required.
-    if (out[GC_EXI_PROBE_EX] == 0 && out[GC_EXI_PROBE] != 0) {
+    if (out[GC_EXI_PROBE_EX] == 0 && !probe_ex_ambiguous && out[GC_EXI_PROBE] != 0) {
         const Fn* probe_fn = function_at(out[GC_EXI_PROBE]);
         const std::uint32_t after =
             probe_fn != nullptr && probe_fn->size != 0 ? next_function(code, probe_fn->start + probe_fn->size) : 0;
