@@ -536,7 +536,7 @@ The builds share most of their code, so the plugin keeps them packed against one
 | The sizes | `build-runtime/riftwii_pad_sizes.h` (`Makefile.runtime`), for the copy's buffer and the game page's memory budget (`wii/menu/memorybudget.cpp`) |
 | Out of the DOL | `Makefile.wii`: the `riftwii_pad*.bin` builds out of `BINFILES` |
 | Packaging | `tools/make_release_zip.py` and `tools/make_update_pack.py` require it beside `gamecube`, `ctgpr` and `appstore`; CI's size report lists it |
-| Its budget | `tools/check_pads_arena.py` (`Makefile.plugin`): the plugin and the dictionary unpacked, together, against 256 KiB of the 384 KiB plugin arena (146,368 bytes on 8 Dec 2026) |
+| Its budget | `tools/check_pads_arena.py` (`Makefile.plugin`): the plugin and the dictionary unpacked, together, against 256 KiB of the 384 KiB plugin arena (150,816 bytes on 8 Dec 2026, with the pad builds built with LTO) |
 
 **When.** The build a game takes is known only once the game is loaded
 (the search for the HOME Menu's functions reads it), but by then a launch
