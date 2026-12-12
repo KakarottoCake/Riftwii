@@ -269,6 +269,19 @@ void test_rewritten_register_is_not_a_table() {
     sdk.expect_found();
 }
 
+// The block offset's register rewritten (li r3,0) before an add of another
+// table's address to it: that add no longer adds the offset, so it names no
+// table and the function keeps its own (CodeRabbit on #759).
+void test_rewritten_offset_is_not_an_index() {
+    Sdk sdk(modern_shape());
+    const std::uint32_t at = sdk.expected[GC_EXI_SYNC] + 4 * (4 + 12);
+    sdk.text.put(at, 0x3CA00000 | (kOtherBlocks >> 16));         // lis r5,other@h
+    sdk.text.put(at + 4, 0x38A50000 | (kOtherBlocks & 0xFFFF));  // addi r5,r5,other@l
+    sdk.text.put(at + 8, 0x38600000);                            // li r3,0
+    sdk.text.put(at + 12, 0x7CC51A14);                           // add r6,r5,r3
+    sdk.expect_found();
+}
+
 // The table's own register as the add's destination (add r0,r0,r4): the
 // add reads the table before overwriting it, so it still names the table
 // rather than the assert message built first (CodeRabbit on #759).
@@ -730,6 +743,7 @@ int main() {
     test_old_sdk_with_and_without_probe_ex();
     test_debug_sdk();
     test_rewritten_register_is_not_a_table();
+    test_rewritten_offset_is_not_an_index();
     test_add_into_table_register();
     test_scheduled_words_keep_the_table();
     test_stray_ori_3_is_no_dma();
