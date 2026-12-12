@@ -46,6 +46,14 @@ std::uint32_t clear_bit(unsigned bit) {
 struct Text {
     std::vector<std::uint32_t> words{kBlr};
     std::vector<std::uint8_t> bytes;
+    // The debug SDK's prologue (Billy Hatcher and the Giant Egg USA): each
+    // function loads its own assert message's address before the table's,
+    // and adds the table to the channel's offset.
+    bool debug_prologue = false;
+    // A word the compiler scheduled between the debug prologue's addi and
+    // add (0: none).
+    std::uint32_t scheduled = 0;
+    unsigned prologue_words() const { return debug_prologue ? (scheduled != 0 ? 8 : 7) : 4; }
 
     // A function of four prologue words, `body`, nops to `size` and a blr.
     // With a table, the prologue turns the channel into a block offset
@@ -56,7 +64,17 @@ struct Text {
         const auto start = kBase + 4 * static_cast<std::uint32_t>(words.size());
         words.push_back(0x7C0802A6);  // mflr r0
         if (table == kNoTable) {
-            words.insert(words.end(), {kNop, kNop, kNop});
+            while (words.size() < (start - kBase) / 4 + prologue_words()) words.push_back(kNop);
+        } else if (debug_prologue) {
+            // A message address of its own per function, below 0x8000 low half.
+            const std::uint32_t message = 0x80280000 + static_cast<std::uint32_t>(words.size());
+            words.push_back(0x3C600000 | (message >> 16));     // lis r3,message@h
+            words.push_back(0x3BE30000 | (message & 0xFFFF));  // addi r31,r3,message@l
+            words.push_back(0x54643032);                       // slwi r4,r3,6
+            words.push_back(0x3C600000 | (table >> 16));       // lis r3,table@h
+            words.push_back(0x38030000 | (table & 0xFFFF));    // addi r0,r3,table@l
+            if (scheduled != 0) words.push_back(scheduled);
+            words.push_back(0x7FC02214);                       // add r30,r0,r4
         } else {
             words.push_back(old_sdk ? 0x1C030038 : 0x54033032);  // channel times the block size
             words.push_back(0x3C800000 | (table >> 16));          // lis r4,table@h
@@ -74,7 +92,7 @@ struct Text {
     }
 
     void call(std::uint32_t function, unsigned body_index, std::uint32_t target) {
-        const std::uint32_t address = function + 16 + 4 * body_index;
+        const std::uint32_t address = function + 4 * (prologue_words() + body_index);
         put(address, branch_link(address, target));
     }
 
@@ -96,6 +114,8 @@ struct SdkShape {
     bool separate_probe = true;   // EXIProbe is its own function around the internal probe
     bool probe_ex = true;         // links an EXIProbeEx after EXIProbe
     bool select_variant = false;  // a second selected-bit setter, as Pokemon Channel's
+    bool debug_sdk = false;       // the debug SDK's prologue, DMA control word and EXIProbeEx
+    std::uint32_t scheduled = 0;  // a word between the debug prologue's addi and add
     std::uint32_t table = kBlocks;
 };
 
@@ -124,11 +144,15 @@ struct Sdk {
     void build(const SdkShape& shape) {
         const bool old_sdk = shape.old_sdk;
         table = shape.table;
+        text.debug_prologue = shape.debug_sdk;
+        text.scheduled = shape.scheduled;
         auto add = [&](const std::vector<std::uint32_t>& body, std::uint32_t size = 0x60) {
             return text.add_function(old_sdk, table, body, size);
         };
         expected[GC_EXI_IMM] = add({0x90040010, 0x90040014, 0x60000002});
-        expected[GC_EXI_DMA] = add({0x60000003});
+        // The debug SDK builds the control word in another register, from
+        // the shifted transfer type: slwi r0,r26,2, then ori r4,r0,3.
+        expected[GC_EXI_DMA] = shape.debug_sdk ? add({0x5740103A, 0x60040003}) : add({0x60000003});
         expected[GC_EXI_SYNC] = add({});
         expected[GC_EXI_SELECT] = add({0x60000004, kNop});
         expected[GC_EXI_DESELECT] = add({clear_bit(2)});
@@ -137,14 +161,25 @@ struct Sdk {
         probe = add({});
         if (shape.separate_probe) {
             expected[GC_EXI_PROBE] = add({kNop, kNop});
-            if (shape.probe_ex) expected[GC_EXI_PROBE_EX] = add({kNop, kNop, kMinusOne});
+            if (shape.probe_ex && shape.debug_sdk) {
+                // Indexes no block: calls EXIProbe, reads the probe times, -1.
+                expected[GC_EXI_PROBE_EX] = text.add_function(old_sdk, kNoTable, {kNop, kProbeTimes, kMinusOne});
+            } else if (shape.probe_ex) {
+                expected[GC_EXI_PROBE_EX] = add({kNop, kNop, kMinusOne});
+            }
         } else {
             expected[GC_EXI_PROBE] = probe;
         }
-        expected[GC_EXI_ATTACH] = add({0x60000008, kNop});
+        const std::uint32_t attach_helper = add({0x60000008, kNop});
+        text.call(attach_helper, 1, probe);
+        expected[GC_EXI_ATTACH] = attach_helper;
+        if (shape.debug_sdk) {
+            expected[GC_EXI_ATTACH] = add({kNop, kNop});
+            text.call(expected[GC_EXI_ATTACH], 0, expected[GC_EXI_PROBE]);
+            text.call(expected[GC_EXI_ATTACH], 1, attach_helper);
+        }
         expected[GC_EXI_GET_ID] = add({old_sdk ? kNop : kProbeTimes, kNop, kNop, kNop, kNop});
         text.call(expected[GC_EXI_SELECT], 1, probe);
-        text.call(expected[GC_EXI_ATTACH], 1, probe);
         text.call(expected[GC_EXI_GET_ID], 1, expected[GC_EXI_LOCK]);
         text.call(expected[GC_EXI_GET_ID], 2, expected[GC_EXI_SELECT]);
         text.call(expected[GC_EXI_GET_ID], 3, expected[GC_EXI_IMM]);
@@ -152,6 +187,10 @@ struct Sdk {
         if (shape.separate_probe) {
             for (unsigned index : {GC_EXI_PROBE, GC_EXI_PROBE_EX}) {
                 if (expected[index] == 0) continue;
+                if (index == GC_EXI_PROBE_EX && shape.debug_sdk) {
+                    text.call(expected[index], 0, expected[GC_EXI_PROBE]);
+                    continue;
+                }
                 text.call(expected[index], 0, probe);
                 text.call(expected[index], 1, expected[GC_EXI_GET_ID]);
             }
@@ -195,6 +234,107 @@ void test_supported_layouts() {
     with_variant.select_variant = true;
     Sdk select_variant(with_variant);
     select_variant.expect_found();
+}
+
+// The debug SDK (Billy Hatcher and the Giant Egg USA): every function
+// builds its assert message's address before the table's, its DMA control
+// word comes from another register, and its EXIProbeEx only calls EXIProbe.
+// Without the next function's checks, EXIProbeEx stays unplaced and the
+// card is refused.
+void test_debug_sdk() {
+    SdkShape debug = modern_shape();
+    debug.debug_sdk = true;
+    Sdk sdk(debug);
+    sdk.expect_found();
+    EXPECT_TRUE(sdk.expected[GC_EXI_PROBE_EX] != 0);
+
+    // An EXIProbeEx-like function after EXIProbe that does not return -1 is
+    // not taken, and the card is refused rather than half hooked.
+    Sdk no_minus_one(debug);
+    no_minus_one.text.put(no_minus_one.expected[GC_EXI_PROBE_EX] + 4 * (7 + 2), kNop);
+    no_minus_one.expect_rejected();
+}
+
+// A register that held an address and was then rewritten (here as the
+// base of a stwu) no longer names a table: an add of it to the block
+// offset later must not move the function to that stale address, which
+// would leave the EXI group short and refuse the card (CodeRabbit on #759).
+void test_rewritten_register_is_not_a_table() {
+    Sdk sdk(modern_shape());
+    const std::uint32_t at = sdk.expected[GC_EXI_SYNC] + 4 * (4 + 12);
+    sdk.text.put(at, 0x3CA00000 | (kOtherBlocks >> 16));     // lis r5,other@h
+    sdk.text.put(at + 4, 0x38A50000 | (kOtherBlocks & 0xFFFF));  // addi r5,r5,other@l
+    sdk.text.put(at + 8, 0x94850004);                        // stwu r4,4(r5)
+    sdk.text.put(at + 12, 0x7CC51A14);                       // add r6,r5,r3
+    sdk.expect_found();
+}
+
+// The block offset's register rewritten (li r3,0) before an add of another
+// table's address to it: that add no longer adds the offset, so it names no
+// table and the function keeps its own (CodeRabbit on #759).
+void test_rewritten_offset_is_not_an_index() {
+    Sdk sdk(modern_shape());
+    const std::uint32_t at = sdk.expected[GC_EXI_SYNC] + 4 * (4 + 12);
+    sdk.text.put(at, 0x3CA00000 | (kOtherBlocks >> 16));         // lis r5,other@h
+    sdk.text.put(at + 4, 0x38A50000 | (kOtherBlocks & 0xFFFF));  // addi r5,r5,other@l
+    sdk.text.put(at + 8, 0x38600000);                            // li r3,0
+    sdk.text.put(at + 12, 0x7CC51A14);                           // add r6,r5,r3
+    sdk.expect_found();
+    // The same through the tracked lis and addi forms.
+    for (std::uint32_t rewrite : {0x3C600000u,     // lis r3,0
+                                  0x38650000u}) {  // addi r3,r5,0
+        Sdk again(modern_shape());
+        const std::uint32_t where = again.expected[GC_EXI_SYNC] + 4 * (4 + 12);
+        again.text.put(where, 0x3CA00000 | (kOtherBlocks >> 16));
+        again.text.put(where + 4, 0x38A50000 | (kOtherBlocks & 0xFFFF));
+        again.text.put(where + 8, rewrite);
+        again.text.put(where + 12, 0x7CC51A14);
+        again.expect_found();
+    }
+}
+
+// The table's own register as the add's destination (add r0,r0,r4): the
+// add reads the table before overwriting it, so it still names the table
+// rather than the assert message built first (CodeRabbit on #759).
+void test_add_into_table_register() {
+    SdkShape debug = modern_shape();
+    debug.debug_sdk = true;
+    Sdk sdk(debug);
+    for (std::uint32_t function : sdk.expected) {
+        if (function == 0) continue;
+        const std::uint32_t at = function + 4 * 6;
+        if (sdk.text.words.at((at - kBase) / 4) == 0x7FC02214)  // add r30,r0,r4
+            sdk.text.put(at, 0x7C002214);                       // add r0,r0,r4
+    }
+    sdk.expect_found();
+}
+
+// Words that write no general register, scheduled between the debug
+// prologue's addi r0 and its add, leave the table in r0 (DeepSeek on #759):
+// compares write a condition field, lfdx a floating-point register.
+void test_scheduled_words_keep_the_table() {
+    for (std::uint32_t word : {0x2C030000u,     // cmpwi cr0,r3,0
+                               0x28030000u,     // cmplwi cr0,r3,0
+                               0x7C0004AEu}) {  // lfdx f0,0,r0
+        SdkShape debug = modern_shape();
+        debug.debug_sdk = true;
+        debug.scheduled = word;
+        Sdk sdk(debug);
+        sdk.expect_found();
+    }
+}
+
+// Another function's ori ...,3 that is not a transfer's control word (not
+// ori rX,rX,3, nor right after the shifted type) is no second EXIDma
+// (DeepSeek on #759).
+void test_stray_ori_3_is_no_dma() {
+    for (bool debug_sdk : {false, true}) {
+        SdkShape shape = modern_shape();
+        shape.debug_sdk = debug_sdk;
+        Sdk sdk(shape);
+        sdk.text.put(sdk.expected[GC_EXI_SYNC] + 4 * sdk.text.prologue_words(), 0x60A60003);  // ori r6,r5,3
+        sdk.expect_found();
+    }
 }
 
 // The 2001 SDK's 0x38-byte blocks, also with an EXIProbe and EXIProbeEx of
@@ -612,6 +752,12 @@ void test_rejection_names_what_was_missing() {
 int main() {
     test_supported_layouts();
     test_old_sdk_with_and_without_probe_ex();
+    test_debug_sdk();
+    test_rewritten_register_is_not_a_table();
+    test_rewritten_offset_is_not_an_index();
+    test_add_into_table_register();
+    test_scheduled_words_keep_the_table();
+    test_stray_ori_3_is_no_dma();
     test_missing_or_ambiguous_functions();
     test_decoy_table_with_more_users();
     test_two_resolving_tables_are_rejected();
