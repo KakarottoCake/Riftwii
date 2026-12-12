@@ -18427,10 +18427,14 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				if (set >= 0 && labels.size() > 1) {
 					const std::string about = said;
 					std::vector<FlowRow> choiceRows(labels.size());
+					// A game's memory card that is not in the list (a Nintendont
+					// card whose file is gone) leaves the focus on Default, but
+					// Default is not what the game uses, so nothing is marked.
+					const bool currentListed = ref.what != RowRef::What::GcCard || shownCardListed;
 					for (std::size_t i = 0; i < labels.size(); ++i) {
 						choiceRows[i].kind = FlowRow::Kind::Action;
 						choiceRows[i].label = labels[i];
-						if (static_cast<int>(i) == set) {
+						if (static_cast<int>(i) == set && currentListed) {
 							choiceRows[i].on = true;
 							choiceRows[i].value = tr("In use");
 						}
