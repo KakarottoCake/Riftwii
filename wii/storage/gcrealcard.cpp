@@ -107,7 +107,7 @@ int read_sector(int slot, unsigned address, unsigned latency, void* buffer) {
 }
 
 // libogc reports a device it has just seen as "busy" (CARD_ERROR_BUSY,
-// EXI_ProbeEx -1) until it has stayed in the slot for a moment, and the
+// EXI_ProbeEx 0) until it has stayed in the slot for a moment, and the
 // first probe after the menu starts is always such a first sighting. A
 // single probe therefore said "no card" for a card that was there all
 // along (a maintainer's Wii, 2612-495). Asked again until it settles; an
@@ -129,14 +129,14 @@ s32 probe_card_settled(s32 slot, s32* mbits, s32* sector) {
     return probe;
 }
 
-// The same wait for any device (EXI_ProbeEx: 1 there, 0 none, -1 still
-// settling).
+// The same wait for any device (EXI_ProbeEx: 1 there, 0 seen but still
+// settling, -1 none; libogc's exi.o, CodeRabbit on #760).
 bool slot_has_device_settled(int slot) {
     constexpr u32 kSettleMs = 1000;
     constexpr u32 kStepMs = 50;
     const u64 started = gettime();
     s32 probe = EXI_ProbeEx(slot);
-    while (probe < 0 && ticks_to_millisecs(gettime() - started) < kSettleMs) {
+    while (probe == 0 && ticks_to_millisecs(gettime() - started) < kSettleMs) {
         usleep(kStepMs * 1000);
         probe = EXI_ProbeEx(slot);
     }
@@ -158,6 +158,15 @@ void InitGcRealCards() {
 bool GcRealSlotHasCard(int slot) {
     if (is_wii_u() || slot < 0 || slot > 1 || session_slot >= 0) return false;
     return slot_has_device_settled(slot);
+}
+
+bool GcRealSlotHasMemoryCard(int slot) {
+    if (is_wii_u() || slot < 0 || slot > 1 || session_slot >= 0) return false;
+    s32 mbits = 0;
+    s32 sector = 0;
+    const s32 probe = probe_card_settled(slot, &mbits, &sector);
+    // A card still settling after the wait counts: it is a card, only slow.
+    return probe >= 0 || probe == CARD_ERROR_BUSY;
 }
 
 GcRealCard::~GcRealCard() { Close(); }
