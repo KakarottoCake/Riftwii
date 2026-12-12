@@ -2640,8 +2640,8 @@ msgstr "Usar cartão SD"
 msgid "Use slot B"
 msgstr "Usar slot B"
 
-msgid "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?"
-msgstr "O slot A está vazio, mas há um cartão de memória no slot B. Jogar com o cartão do slot B?"
+msgid "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B? RiftWii will remember this for this game."
+msgstr "O slot A está vazio, mas há um cartão de memória no slot B. Jogar com o cartão do slot B? O RiftWii vai lembrar disso para este jogo."
 
 msgid "The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now."
 msgstr "Não foi possível ler o cartão de memória do slot {1}. Verifique se está bem encaixado ou use o cartão SD por enquanto."

@@ -14426,14 +14426,31 @@ static bool ReadyGcStart(FrontendState& state)
 		// as "Real card in slot B, as slot A" (saved as the game's choice).
 		if (result < 0 && !timedOut && used == "real" && check.other_slot_has_card && !riftwii::wii::is_wii_u()) {
 			const int answer = ShowPopup(tr("Real card in slot A"),
-				tr("Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?"),
+				tr("Slot A is empty, but there is a memory card in slot B. Play with the card in slot B? RiftWii will remember this for this game."),
 				tr("Use slot B"), tr("No"));
 			// No goes on to the usual question, which still offers the
 			// SD card for this launch (DeepSeek on #760).
 			if (answer == 0) {
 				riftwii::GameSettings& choices = state.model.game;
 				const riftwii::GameSettings before = choices;
+				// Checked again from the start, now from slot B, and saved
+				// only once slot B passes: a card that fails its check (or a
+				// Cancel) leaves the game's earlier choice in place
+				// (CodeRabbit on #760).
 				choices.gc_card = "real_b_as_a";
+				const bool ready = ReadyGcStart(state);
+				// The recheck settled on another card itself (and saved it).
+				if (choices.gc_card != "real_b_as_a") return ready;
+				if (!ready) {
+					choices = before;
+					return false;
+				}
+				// Slot B failed too and the player took the SD card for this
+				// launch: nothing is saved.
+				if (state.gc_card_fallback) {
+					choices = before;
+					return true;
+				}
 				std::string saveError;
 				if (!SaveChoices(state, saveError)) {
 					choices = before;
@@ -14443,8 +14460,7 @@ static bool ReadyGcStart(FrontendState& state)
 				}
 				logf("Memory card: slot A was empty and slot B holds a card, so %s now plays with the card in slot B as slot A.\n",
 					state.game_id.c_str());
-				// Checked again from the start, now from slot B.
-				return ReadyGcStart(state);
+				return true;
 			}
 		}
 		if (result < 0) {
@@ -18537,7 +18553,16 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 						const NamedCardPick pick = MenuPickNamedGcCard(state.game_id, name, afterNamedShown);
 						transition::Hold(transition::Kind::SlideBack);
 						mainWindow->Append(&w);
-						if (pick == NamedCardPick::Picked) {
+						// Another named card than the one the game uses is a
+						// switch too: its saves stay on the old card. Asked
+						// once per visit, like a switch of kind (CodeRabbit on
+						// #760).
+						const bool otherName = pick == NamedCardPick::Picked && game.gc_card == "named" &&
+							!game.gc_card_name.empty() && name != game.gc_card_name;
+						if (otherName && !gcCardSwitchAsked && !AskGcCardSwitch()) {
+							changed = false;
+						} else if (pick == NamedCardPick::Picked) {
+							if (otherName) gcCardSwitchAsked = true;
 							game.gc_card = "named";
 							game.gc_card_name = name;
 						} else if (pick == NamedCardPick::Other) {
