@@ -91,6 +91,8 @@ public:
     // left arrow), since the last call; -1 when none.
     int GetClicked();
     int GetClickedBack();
+    // Whether a press waits for GetClicked() or GetClickedBack(), left there.
+    bool HasClick() const { return clicked >= 0 || clickedBack >= 0; }
     // Whether the last GetClicked() row was stepped on (its right arrow, or
     // Right on the D-pad) rather than pressed with A: Settings opens a
     // choice's list on A and steps it on the arrows.

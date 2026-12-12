@@ -649,6 +649,16 @@ static void TestRawPutReadsBack() {
     EXPECT_EQ(static_cast<std::int16_t>((f.b[RTSRC_RAW_CL + 2] << 8) | f.b[RTSRC_RAW_CL + 3]), -308);
     EXPECT_EQ(static_cast<std::int16_t>((f.b[RTSRC_RAW_CL + 4] << 8) | f.b[RTSRC_RAW_CL + 5]), 308);
     EXPECT_EQ(static_cast<int>(f.b[RTSRC_RAW_CL + 10]), 180);
+    // A corner past the circle (a USB pad's stick pushed into it): read back
+    // on the circle's edge, the same direction, as KPAD keeps a pair.
+    const std::int32_t corner[6] = {RTHOME_AXIS_FULL, -RTHOME_AXIS_FULL, 0, 0, 0, 0};
+    Report k;
+    rtsrc_classic_put(k.b + RTSRC_RAW_CL, corner);
+    rtsrc_sample back{};
+    std::uint32_t back_hold = 0;
+    ASSERT_EQ(rtsrc_classic_raw(k.b, &back, &back_hold), 1);
+    EXPECT_EQ(back.axes[0], 180);
+    EXPECT_EQ(back.axes[1], -180);
 }
 
 int main() {

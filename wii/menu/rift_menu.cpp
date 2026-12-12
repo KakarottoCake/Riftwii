@@ -18153,7 +18153,12 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	// Show the settings already in memory before touching the card.
 	while (FrameTimer == firstFrame) usleep(1000);
 
-	const auto refreshRows = [&] {
+	// `keepFocus` (the automatic refresh): the focus stays on the row it is
+	// on once the new rows are ready (a move made while they were built
+	// counts), found again among them by what it is; and a press made while
+	// they were built keeps the old rows, for the press to be handled on the
+	// rows it was made on (false: the next look builds them; CodeRabbit).
+	const auto refreshRows = [&](bool keepFocus = false) -> bool {
 		// Build into separate vectors while the GUI keeps drawing its own.
 		// Read fresh details on each refresh, including a cover that a
 		// download may have finished while this page was open.
@@ -18163,12 +18168,22 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 		BuildGameRows(state, readyRows, readyRefs, true);
 		DecorateGameSettingRows(state, readyRows, readyRefs);
 		HaltGui();
+		if (keepFocus && list.HasClick()) return false;
 		// A press while the GUI ran named a row of the old list.
 		list.GetClicked();
 		list.GetClickedBack();
+		const int selected = keepFocus ? list.Selected() : -1;
+		const bool known = selected >= 0 && static_cast<std::size_t>(selected) < refs.size();
+		const RowRef::What focus = known ? refs[static_cast<std::size_t>(selected)].what : RowRef::What::Memory;
 		rows.swap(readyRows);
 		refs.swap(readyRefs);
 		list.Refresh();
+		for (std::size_t i = 0; known && i < refs.size(); ++i)
+			if (refs[i].what == focus) {
+				list.Select(static_cast<int>(i));
+				break;
+			}
+		return true;
 	};
 	refreshRows();
 	ResumeGui();
@@ -18358,21 +18373,18 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				for (std::size_t i = 0; i < refs.size() && i < rows.size(); ++i) {
 					// (A dimmed row says "Not applied": left as it is.)
 					if (refs[i].what != RowRef::What::GcControllers || rows[i].dim || rows[i].value == label) continue;
-					rows[i].value = label;
-					if (shownRow == static_cast<int>(i)) shownRow = -1;  // its help again, below
 					changed = true;
+					break;
 				}
 				// The memory row counts the Classic Controller stand-in on
-				// Default too: it changes with the label.
-				if (changed) {
-					const riftwii::ExtrasBudget budget = riftwii::wii::EstimateExtras(state);
-					for (std::size_t i = 0; i < refs.size() && i < rows.size(); ++i) {
-						if (refs[i].what != RowRef::What::Memory) continue;
-						SetMemoryRowValue(rows[i], budget);
-						if (shownRow == static_cast<int>(i)) shownRow = -1;
-					}
-					list.Refresh();
-				}
+				// Default too: it changes with the label, and comes or goes
+				// with it where nothing else is counted (BuildGameRows lists
+				// it only with something in it). So the rows are built again,
+				// the focus kept on the row it was on (CodeRabbit). Not with a
+				// press waiting: it is handled below first, and the next look
+				// builds them (CodeRabbit).
+				if (changed && !list.HasClick() && refreshRows(true))
+					shownRow = -1;  // its help again, below
 			}
 		}
 

@@ -157,7 +157,10 @@ int rtsrc_classic_raw(const uint8_t* status, struct rtsrc_sample* out, uint32_t*
  * rtsrc_sample has them, over RTHOME_AXIS_FULL) put in a raw Classic
  * Controller report whose buttons are at `cl` (RTSRC_RAW_CL in WPAD's
  * status), so the game's KPAD read of that report and rtsrc_classic_raw
- * both read them back (to within one step). The buttons are left as they
+ * both read them back: to within one step for a stick inside the circle
+ * a real Classic Controller's stays in; one past it (a USB pad's corner,
+ * (256, 256)) is read back on the circle's edge in the same direction
+ * ((180, 180)), as KPAD keeps any pair in it. The buttons are left as they
  * are. */
 void rtsrc_classic_put(uint8_t* cl, const int32_t* axes);
 
