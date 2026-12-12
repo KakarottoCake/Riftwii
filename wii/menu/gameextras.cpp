@@ -591,6 +591,10 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     LaunchExtras extras;
     extras.game_id = state.game_id;
     extras.gc_card_fallback = state.gc_card_fallback;
+    // A tile keeps its choices in a file of its own, and the launch reads
+    // the game's: slot B, checked by the page, is passed on here
+    // (CodeRabbit on #760).
+    extras.gc_card_slot_b_as_a = gc_card_effective(state.model.game, Settings().gc_card) == "real_b_as_a";
     extras.video = effective_video(state.model.game, Settings());
     extras.language = effective_game_language(state.model.game, Settings());
     extras.server = effective_wfc_server(state.model.game, Settings());
