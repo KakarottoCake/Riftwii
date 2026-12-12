@@ -13,6 +13,14 @@
 // does the rest, runtime/gc/gc_video.h).
 namespace riftwii {
 
+struct GcFifoFix {
+    std::uint32_t address;
+    std::uint32_t word;
+};
+
+// PI write-pointer reads identified by the SDK's FIFO save sequence.
+std::vector<GcFifoFix> find_gc_fifo_fixes(const std::vector<CodeRange>& text);
+
 // Sharper picture. A GameCube game blends neighbouring lines when it
 // copies its picture to the frame buffer, to hide an interlaced TV's
 // flicker: GXSetCopyFilter(aa, sample_pattern, vf, vfilter) takes the

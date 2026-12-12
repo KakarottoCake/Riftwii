@@ -4363,6 +4363,13 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         const bool aram_check_skipped = skip_aram_size_check(code);
         const unsigned ai_waits = skip_ai_stream_waits(code);
         logf("GameCube: %u wait(s) for the AI stream counter skipped\n", ai_waits);
+        const auto fifo_fixes = find_gc_fifo_fixes(code.ranges());
+        for (const GcFifoFix& fix : fifo_fixes) code.put(fix.address, fix.word);
+        if (!fifo_fixes.empty()) {
+            logf("GameCube: Changed %u graphics buffer read(s) to use the Wii's wrap flag so an empty buffer "
+                 "does not look full.\n", static_cast<unsigned>(fifo_fixes.size()));
+        }
+
         // Colour-indexed textures (C4/C8/C14X2) get their palettes through
         // GXInitTlutObj, whose older SDK builds the load word from the old
         // word's top bits and whose newer one keeps its low bits instead

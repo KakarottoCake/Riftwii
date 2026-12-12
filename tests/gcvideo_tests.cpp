@@ -44,6 +44,43 @@ struct Text {
     }
 };
 
+void test_fifo_wrap() {
+    Text text;
+    text.words = {
+        0x806D1234, 0x8063000C, 0x3C038000, 0x901E0000,  // save base
+        0x806D1234, 0x80630010, 0x3C038000, 0x901E0004,  // save end
+        0x806D1234, 0x80030014, 0x54030188, 0x3C038000, 0x901E0018,
+        0x80CD1234, 0x80060014, 0x54060188, 0x3C068000, 0x90030018,
+        0x808D1234, 0x7FE3FB78, 0x80040014, 0x541E37FE, 0x4BFFFF81,
+        0x54000188, 0x90030014,  // setting the pointer, not reading it
+    };
+    const auto fixes = riftwii::find_gc_fifo_fixes(text.ranges());
+    EXPECT_EQ(fixes.size(), 3u);
+    if (fixes.size() != 3) return;
+    EXPECT_EQ(fixes[0].address, kBase + 40);
+    EXPECT_EQ(fixes[0].word, 0x540300C2u);  // rlwinm r3,r0,0,3,1
+    EXPECT_EQ(fixes[1].address, kBase + 60);
+    EXPECT_EQ(fixes[1].word, 0x540600C2u);
+    EXPECT_EQ(fixes[2].address, kBase + 84);
+    EXPECT_EQ(fixes[2].word, 0x541E1FFEu);  // rotate bit 29 into bit zero
+
+    Text changed = text;
+    changed.words[13] = 0x80CD1238;
+    changed.words[18] = 0x808D1238;
+    EXPECT_EQ(riftwii::find_gc_fifo_fixes(changed.ranges()).size(), 1u);
+    changed = text;
+    changed.words[5] = 0x80630014;
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    changed = text;
+    changed.words.resize(12);
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    changed = text;
+    changed.words.insert(changed.words.end(), text.words.begin(), text.words.end());
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    for (const auto& fix : fixes) text.words[(fix.address - kBase) / 4] = fix.word;
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(text.ranges()).empty());
+}
+
 // GXSetCopyFilter's shape: the test of vf, the sample pattern's writes,
 // `beq` to the sharp weights, the weights from vfilter, then the sharp
 // ones. `sharp_first` puts the sharp weights' halves in the other order.
@@ -576,6 +613,7 @@ static void test_projection_widen() {
 }
 
 int main() {
+    test_fifo_wrap();
     test_projection_widen();
     test_copy_filter();
     test_video_pick();
