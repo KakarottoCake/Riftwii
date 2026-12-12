@@ -1770,6 +1770,46 @@ void TestWfc() {
     EXPECT_EQ(back.game.server, "wiilink");
 }
 
+// NoSSL: its name round-trips through settings, per-game choices and headless
+// arguments without needing a wfc_domain, and patching turns https into http
+// while leaving every server name untouched.
+void TestWfcNoSsl() {
+    WfcServer server = WfcServer::Off;
+    EXPECT_TRUE(parse_wfc_server("nossl", server));
+    EXPECT_TRUE(server == WfcServer::NoSsl);
+    EXPECT_EQ(std::string(to_string(WfcServer::NoSsl)), "nossl");
+    EXPECT_EQ(wfc_domain(WfcServer::NoSsl, "ignored.example"), "");
+
+    LoaderSettings global;
+    global.parse("wfc_server = nossl\n");
+    GameSettings game;
+    EXPECT_TRUE(effective_wfc_server(game, global) == WfcServer::NoSsl);
+    LoaderSettings again;
+    again.parse(global.serialize());
+    EXPECT_EQ(again.wfc_server, "nossl");
+
+    LaunchModel m;
+    m.game.server = "nossl";
+    LaunchModel back;
+    back.restore(m.save());
+    EXPECT_EQ(back.game.server, "nossl");
+    LoaderSettings off_global;
+    EXPECT_TRUE(effective_wfc_server(back.game, off_global) == WfcServer::NoSsl);
+
+    HeadlessLaunch h;
+    std::string error;
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=RMCP01", "server=nossl"}, h, error));
+    EXPECT_EQ(h.settings.server, "nossl");
+
+    const char text[] = "https://naswii.nintendowifi.net/ac\0gamespy.nintendowifi.net\0https://custom.example.org/ac";
+    std::vector<std::uint8_t> b(text, text + sizeof(text));
+    EXPECT_EQ(patch_https_to_http(b.data(), b.size()), 2u);
+    EXPECT_EQ(patch_wfc_domain(b.data(), b.size(), wfc_domain(WfcServer::NoSsl, "ignored.example")), 0u);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(b.data())), "http://naswii.nintendowifi.net/ac");
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(b.data() + 35)), "gamespy.nintendowifi.net");
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(b.data() + 60)), "http://custom.example.org/ac");
+}
+
 // RiftWii's own server: its name and domain, a setting that keeps it (it
 // needs no wfc_domain), and the finder for the SDK's SSL root CA calls that
 // Mario Kart Wii's patch uses, on small made-up code.
@@ -4336,6 +4376,7 @@ int main() {
     TestSettingsMusic();
     TestGameLanguage();
     TestWfc();
+    TestWfcNoSsl();
     TestWfcRiftWii();
     TestWfcOldLicense();
     TestCoverArt();
