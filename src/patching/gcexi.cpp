@@ -183,7 +183,10 @@ BothTables find_block_tables(const Words& code) {
             const unsigned op = x >> 26, d = (x >> 21) & 31, ra = (x >> 16) & 31, rb = (x >> 11) & 31;
             const unsigned xo = (x >> 1) & 0x1FF;
             const bool tracked = (op == 15 && ra == 0) || (op == 14 && ra != 0 && hi_known[ra]);
-            if (!tracked) {
+            // An add after the index is checked below before its destination
+            // is forgotten: add r5,r3,r5 reads the table it overwrites.
+            const bool index_add = op == 31 && xo == 266 && b > a;
+            if (!tracked && !index_add) {
                 // X-form operations name themselves in ten bits (add's nine
                 // above leave room for its overflow bit).
                 const unsigned xo10 = (x >> 1) & 0x3FF;
