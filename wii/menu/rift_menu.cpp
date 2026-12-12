@@ -14427,22 +14427,25 @@ static bool ReadyGcStart(FrontendState& state)
 		if (result < 0 && !timedOut && used == "real" && check.other_slot_has_card && !riftwii::wii::is_wii_u()) {
 			const int answer = ShowPopup(tr("Real card in slot A"),
 				tr("Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?"),
-				tr("Use slot B"), tr("Cancel"));
-			if (answer != 0) return false;
-			riftwii::GameSettings& choices = state.model.game;
-			const riftwii::GameSettings before = choices;
-			choices.gc_card = "real_b_as_a";
-			std::string saveError;
-			if (!SaveChoices(state, saveError)) {
-				choices = before;
-				logf("Memory card: slot B was not saved as this game's card: %s\n", saveError.c_str());
-				ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
-				return false;
+				tr("Use slot B"), tr("No"));
+			// No goes on to the usual question, which still offers the
+			// SD card for this launch (DeepSeek on #760).
+			if (answer == 0) {
+				riftwii::GameSettings& choices = state.model.game;
+				const riftwii::GameSettings before = choices;
+				choices.gc_card = "real_b_as_a";
+				std::string saveError;
+				if (!SaveChoices(state, saveError)) {
+					choices = before;
+					logf("Memory card: slot B was not saved as this game's card: %s\n", saveError.c_str());
+					ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
+					return false;
+				}
+				logf("Memory card: slot A was empty and slot B holds a card, so %s now plays with the card in slot B as slot A.\n",
+					state.game_id.c_str());
+				// Checked again from the start, now from slot B.
+				return ReadyGcStart(state);
 			}
-			logf("Memory card: slot A was empty and slot B holds a card, so %s now plays with the card in slot B as slot A.\n",
-				state.game_id.c_str());
-			// Checked again from the start, now from slot B.
-			return ReadyGcStart(state);
 		}
 		if (result < 0) {
 			std::string why = result == CARD_ERROR_ENCODING || result == CARD_ERROR_BROKEN
@@ -18454,7 +18457,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					// The Memory card's Named entry opens its card picker
 					// even when it is the one in use (to change cards).
 					const bool reopenNamed = ref.what == RowRef::What::GcCard && picked == set &&
-						state.model.game.gc_card == "named";
+						state.model.game.gc_card == "named" && !state.model.game.gc_card_name.empty();
 					// A card that is no longer listed shows Default as in use;
 					// picking Default then still switches to it.
 					const bool unlistedCard = ref.what == RowRef::What::GcCard && !shownCardListed;
@@ -18532,7 +18535,13 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 							game.gc_card = "named";
 							game.gc_card_name = name;
 						} else if (pick == NamedCardPick::Other) {
-							game.gc_card = afterNamed;
+							// Leaving named cards is a switch of kind: asked
+							// here when reopening the picker skipped it
+							// (DeepSeek on #760).
+							if (gcCardSwitchAsked || AskGcCardSwitch()) {
+								gcCardSwitchAsked = true;
+								game.gc_card = afterNamed;
+							} else changed = false;
 						} else changed = false;
 					} else game.gc_card = next;
 				}
