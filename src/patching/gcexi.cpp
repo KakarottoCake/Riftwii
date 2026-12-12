@@ -141,6 +141,10 @@ BothTables find_block_tables(const Words& code) {
             address_known[r] = false;
         };
         const std::uint32_t scan_end = std::max(f + 0x50, a + 0x20);
+        // Whether the offset register still holds the block offset the index
+        // instruction made: another write or a call ends it, and an add of a
+        // register that no longer holds it names no table (CodeRabbit on #759).
+        bool offset_live = false;
         for (std::uint32_t b = f; b < scan_end && code.has(b); b += 4) {
             const std::uint32_t x = code.at(b);
             // This function ends here: the next one's table is not its own.
@@ -159,13 +163,16 @@ BothTables find_block_tables(const Words& code) {
                 for (unsigned r = 0; r < 32; ++r) {
                     if (codescan::writes_register(x, r)) forget(r);
                 }
+                if (codescan::writes_register(x, offset_register)) offset_live = false;
                 // A call (bl, bctrl, blrl) may change r0 and r3-r12.
                 const bool call = (op == 18 && (x & 1)) || x == 0x4E800421 || x == 0x4E800021;
                 if (call) {
                     forget(0);
                     for (unsigned r = 3; r <= 12; ++r) forget(r);
+                    if (offset_register == 0 || (offset_register >= 3 && offset_register <= 12)) offset_live = false;
                 }
             }
+            if (b == a) offset_live = true;  // the index instruction makes the offset
             if (op == 15 && ra == 0) {
                 hi[d] = (x & 0xFFFF) << 16;
                 hi_known[d] = true;
@@ -183,11 +190,12 @@ BothTables find_block_tables(const Words& code) {
                 unsigned table_register = 32;
                 if (ra == offset_register) table_register = rb;
                 if (rb == offset_register) table_register = ra;
-                if (table_register < 32 && address_known[table_register]) {
+                if (offset_live && table_register < 32 && address_known[table_register]) {
                     table = address[table_register];
                     break;
                 }
                 forget(d);
+                if (d == offset_register) offset_live = false;
             }
         }
         if (table != 0) {
