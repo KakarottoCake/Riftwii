@@ -4,6 +4,7 @@
 
 #include <ctime>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -59,6 +60,10 @@ bool PeekGameRating(const std::string& id, std::string& system, std::string& rat
 // "rrggbb", empty for the usual case), from the cache as PeekGameInfo reads
 // it. False when the database was not read for the game yet.
 bool PeekCaseColour(const std::string& id, std::string& rrggbb);
+// Every case colour the cache holds, by game: compared before and after
+// something that may read the database (Home's network page) to see whether
+// any box needs drawing again.
+std::map<std::string, std::string> CachedCaseColours();
 
 // Whether GameTDB's database lists the game as custom (GameInfo::custom:
 // <type>CUSTOM</type>), from the cache: false until the database was read
