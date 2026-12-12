@@ -88,6 +88,26 @@ static void test_choose() {
     EXPECT_EQ(std::string(pad_place_name(PadPlace::Off)), std::string("off"));
 }
 
+// Where the resident runtime of a game that clears MEM1's top goes
+// (CodeRabbit on fork #36): MEM2's top unless the game keeps MEM2 for data
+// only, then rewritten where its set-ups can be, else MEM1.
+static void test_runtime_mem2_place() {
+    Mem2CodeScan scan;
+    scan.verdict = Mem2Code::Runs;  // Resident Evil 4, Quantum of Solace
+    EXPECT_TRUE(runtime_mem2_place(scan, false) == RuntimeMem2::Top);
+    EXPECT_TRUE(runtime_mem2_place(scan, true) == RuntimeMem2::Top);  // a pack's patch on a set-up: as before
+    scan.verdict = Mem2Code::DataOnly;  // Ghostbusters
+    EXPECT_TRUE(runtime_mem2_place(scan, false) == RuntimeMem2::TopRewrite);
+    EXPECT_TRUE(runtime_mem2_place(scan, true) == RuntimeMem2::Mem1);
+    scan.verdict = Mem2Code::Unknown;  // no set-up found, or one of another shape: as before
+    EXPECT_TRUE(runtime_mem2_place(scan, true) == RuntimeMem2::Top);
+    scan.data_only_seen = true;  // a data-only set-up beside an unknown one
+    EXPECT_TRUE(runtime_mem2_place(scan, true) == RuntimeMem2::Mem1);
+    scan.data_only_seen = false;
+    scan.mixed = true;  // both SDKs' shapes
+    EXPECT_TRUE(runtime_mem2_place(scan, true) == RuntimeMem2::Mem1);
+}
+
 // MEM2: code then state at the arena's start, the veneers just below the
 // MEM1 arena's top, which comes down by them alone.
 static void test_mem2() {
@@ -762,6 +782,7 @@ static void test_vsd_top_limit() {
 }
 
 int main() {
+    test_runtime_mem2_place();
     test_mem2_code_scan();
     test_mem2_code_pieces();
     test_search_reach();

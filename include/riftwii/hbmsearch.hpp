@@ -110,6 +110,17 @@ std::uint32_t find_wpad_get_info_later(const std::vector<CodeRange>& text, std::
 // channel it sends nothing and still sleeps. 0 when not exactly one.
 std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, std::uint32_t block_table);
 
+// A later WPAD's WPADGetInfoAsync that no blocking WPADGetInfo calls, for a
+// game that asks it directly and waits for its callback (Ghostbusters: The
+// Video Game: 0x803975b0, a 2008 WPAD that keeps the callback in the
+// channel's block). A framed function that makes the address of WPAD's
+// control-block table `block_table`, checks the channel for "no controller"
+// (`cmpwi rN,-1`), keeps its third argument (`mr rX,r5`) and stores it
+// (`stw rX`), and builds the status request (`li rN,0x15`). With no Wii
+// Remote there it returns "no controller" and the game takes the channel
+// for gone. 0 when not exactly one.
+std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text, std::uint32_t block_table);
+
 // Where the 2006 WPAD (Excite Truck, Marvel Ultimate Alliance: both its
 // Oct 3 2006 build) keeps each channel's connect callback, which those games
 // wait on before they use a Wii Remote (KPAD has none of its own there):

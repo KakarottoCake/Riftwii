@@ -661,6 +661,18 @@ static void pad_put32(uint8_t* p, uint32_t v) { *(volatile uint32_t*)(void*)p = 
 #define PAD_KPAD_CL_HOLD 0x60u
 #define PAD_KPAD_CL_AXES 0x6Cu  /* left stick x/y, right stick x/y, L, R: six floats */
 #define PAD_KPAD_END 0x84u
+/* A 192-byte status (Ghostbusters: The Video Game's KPAD) has 16 bytes more
+ * before its extension union: an emulated Nunchuk's stick and acceleration
+ * at 0x70, not 0x60 (Dolphin, 8 Dec). With the stand-in's at 0x60 the game
+ * read the Nunchuk's acceleration (1.0) as its stick held forward, so the
+ * player walked on his own whatever the stick did (console, 8 Dec). */
+#define PAD_KPAD_192_BYTES 192u
+#define PAD_KPAD_192_EX_SHIFT 16u
+/* The status as the union's offsets (PAD_KPAD_CL_* and PAD_KPAD_FS_*)
+ * take it: itself, or 16 bytes on in a 192-byte status. */
+static uint8_t* pad_ex(uint32_t status_bytes, uint8_t* status) {
+    return status_bytes == PAD_KPAD_192_BYTES ? status + PAD_KPAD_192_EX_SHIFT : status;
+}
 #define PAD_DEV_CLASSIC 2u
 /* The permanent stand-in's device as WPADProbe reports it: a Classic
  * Controller, with RT_PAD_FORM_NUNCHUK a Wii Remote with a Nunchuk
@@ -734,6 +746,7 @@ static void pad_home_status(struct rt_pad_context* c, uint8_t* status, uint32_t 
     status[PAD_KPAD_WPAD_ERR] = 0;
     status[PAD_KPAD_DPD_VALID] = (uint8_t)(menu_open ? PAD_DPD_SEEN : 0u);
     status[PAD_KPAD_DATA_FORMAT] = (uint8_t)(menu_open ? PAD_FORMAT_CLASSIC_POINTER : PAD_FORMAT_CLASSIC);
+    status = pad_ex(c->kpad_status_bytes, status);
     pad_put32(status + PAD_KPAD_CL_HOLD, hold);
     pad_put32(status + PAD_KPAD_CL_HOLD + 4, trig);
     pad_put32(status + PAD_KPAD_CL_HOLD + 8, release);
@@ -1102,6 +1115,7 @@ static void pad_gcwii_status(struct rt_pad_context* c, uint32_t chan, uint8_t* s
                    rtslot_on(&w->slot, chan) && ((w->shape.camera >> chan) & 1u) ? PAD_FORMAT_STANDIN_DPD
                                                                                   : PAD_FORMAT_STANDIN);
 #ifdef RT_PAD_FORM_NUNCHUK
+    status = pad_ex(c->kpad_status_bytes, status);
     pad_put32(status + PAD_KPAD_FS_STICK, rthome_float_bits(f.stick[0]));
     pad_put32(status + PAD_KPAD_FS_STICK + 4, rthome_float_bits(f.stick[1]));
     for (i = 0; i < 3; ++i) pad_put32(status + PAD_KPAD_FS_ACC + 4 * i, rtgcwii_float_bits(f.fs_acc[i]));
@@ -1125,8 +1139,8 @@ static void pad_gcwii_home_status(struct rt_pad_context* c, uint8_t* status, con
     pad_put32(status + PAD_KPAD_TRIG, p->remote_trig);
     pad_put32(status + PAD_KPAD_RELEASE, p->remote_release);
 #ifdef RT_PAD_FORM_NUNCHUK
-    pad_put32(status + PAD_KPAD_FS_STICK, 0);
-    pad_put32(status + PAD_KPAD_FS_STICK + 4, 0);
+    pad_put32(pad_ex(c->kpad_status_bytes, status) + PAD_KPAD_FS_STICK, 0);
+    pad_put32(pad_ex(c->kpad_status_bytes, status) + PAD_KPAD_FS_STICK + 4, 0);
 #endif
     if (p->menu_open) {
         pad_put32(status + PAD_KPAD_POS_X, rthome_float_bits(p->pointer[0] * RTHOME_AXIS_FULL / RTHOME_POINTER_FULL));
@@ -1177,6 +1191,7 @@ static void pad_classic_status(const struct rt_pad_context* c, uint8_t* status, 
     pad_put32(status + PAD_KPAD_VERTICAL_Y, PAD_FLOAT_ONE);
     pad_put_device(c, status, PAD_DEV_CLASSIC, p->menu_open ? PAD_DPD_SEEN : 0u,
                    p->menu_open ? PAD_FORMAT_CLASSIC_POINTER : PAD_FORMAT_CLASSIC);
+    status = pad_ex(c->kpad_status_bytes, status);
     pad_put32(status + PAD_KPAD_CL_HOLD, p->hold);
     pad_put32(status + PAD_KPAD_CL_HOLD + 4, p->trig);
     pad_put32(status + PAD_KPAD_CL_HOLD + 8, p->release);
@@ -1355,17 +1370,18 @@ static uint8_t pad_classic_format(uint8_t format) {
  * Classic Controller's HOME (held, newly pressed, let go) as the Wii
  * Remote's, the device a Wii Remote, the data format its own, the Classic
  * Controller's words and axes 0. */
-static void pad_classic_hide(uint8_t* s) {
+static void pad_classic_hide(uint32_t status_bytes, uint8_t* s) {
+    uint8_t* const ex = pad_ex(status_bytes, s);
     uint32_t k;
     for (k = 0; k < 3; ++k) {
         /* hold, trig, release: the Wii Remote's at 0, 4, 8, the Classic
          * Controller's at PAD_KPAD_CL_HOLD and the two words after. */
-        if (pad_get32(s + PAD_KPAD_CL_HOLD + 4u * k) & RTHOME_CL_HOME)
+        if (pad_get32(ex + PAD_KPAD_CL_HOLD + 4u * k) & RTHOME_CL_HOME)
             pad_put32(s + PAD_KPAD_HOLD + 4u * k, pad_get32(s + PAD_KPAD_HOLD + 4u * k) | RTHOME_WR_HOME);
     }
     s[PAD_KPAD_DEV_TYPE] = PAD_DEV_CORE;
     s[PAD_KPAD_DATA_FORMAT] = pad_classic_format(s[PAD_KPAD_DATA_FORMAT]);
-    for (k = PAD_KPAD_CL_HOLD; k < PAD_KPAD_END; k += 4) pad_put32(s + k, 0);
+    for (k = PAD_KPAD_CL_HOLD; k < PAD_KPAD_END; k += 4) pad_put32(ex + k, 0);
 }
 #endif
 
@@ -1549,8 +1565,8 @@ static int pad_classic_plays(const struct rtgcwii* w, uint32_t chan) {
  * report) keeps its last sample; a bare Wii Remote or one with a Nunchuk
  * is none (taken off); a device WPAD is still working out (its "unknown"
  * and "not found" types, 250 and up) changes nothing yet. */
-static int pad_classic_kpad_found(const uint8_t* status, int32_t result, int32_t err, struct rtsrc_sample* sample,
-                                  uint32_t* hold) {
+static int pad_classic_kpad_found(uint32_t status_bytes, uint8_t* status, int32_t result, int32_t err,
+                                  struct rtsrc_sample* sample, uint32_t* hold) {
     uint32_t axes[6], k;
     uint8_t dev;
     int found;
@@ -1558,6 +1574,7 @@ static int pad_classic_kpad_found(const uint8_t* status, int32_t result, int32_t
     dev = status[PAD_KPAD_DEV_TYPE];
     found = dev == PAD_DEV_CLASSIC ? ((int8_t)status[PAD_KPAD_WPAD_ERR] == 0 ? 1 : 0) : dev < PAD_DEV_WORKING_OUT ? -1 : 0;
     if (found <= 0) return found;
+    status = pad_ex(status_bytes, status);
     for (k = 0; k < 6; ++k) axes[k] = pad_get32(status + PAD_KPAD_CL_AXES + 4u * k);
     *hold = pad_get32(status + PAD_KPAD_CL_HOLD);
     rtsrc_classic_decode(*hold, axes, sample);
@@ -1942,7 +1959,7 @@ static void pad_classic_hide_kpad(const struct rt_pad_context* c, const struct r
     for (k = 0; k < statuses; ++k) {
         uint8_t* s = status + k * c->kpad_status_bytes;
         if (!pad_in_ram(s + c->kpad_status_bytes - 1u)) break;
-        if (s[PAD_KPAD_DEV_TYPE] == PAD_DEV_CLASSIC) pad_classic_hide(s);
+        if (s[PAD_KPAD_DEV_TYPE] == PAD_DEV_CLASSIC) pad_classic_hide(c->kpad_status_bytes, s);
     }
 }
 #endif
@@ -1962,7 +1979,7 @@ static void pad_classic_take(struct rt_pad_context* c, struct rtgcwii* w, uint32
     uint32_t hold = 0;
     int found;
     if (chan >= RTSRC_PORTS || c->kpad_status_bytes == PAD_KPAD_2006_BYTES || !pad_classic_on(w)) return;
-    found = pad_classic_kpad_found(status, result, err, &sample, &hold);
+    found = pad_classic_kpad_found(c->kpad_status_bytes, status, result, err, &sample, &hold);
     if (w->classic_wpad_read == 0) pad_classic_sample(c, w, chan, found, &sample, hold, t);
     /* What the channel reports in now (a Classic Controller in a bare Wii
      * Remote's format brings no buttons or sticks: the polls ask for its
@@ -2058,8 +2075,8 @@ static void pad_classic_kpad_poll(struct rt_pad_context* c, struct rtgcwii* w) {
             interrupts_restore(msr);
             continue;
         }
-        found = pad_classic_kpad_found(w->classic_kpad_status, result, c->kpad_takes_error ? err : RTGCWII_NO_ERROR,
-                                       &sample, &hold);
+        found = pad_classic_kpad_found(c->kpad_status_bytes, w->classic_kpad_status, result,
+                                       c->kpad_takes_error ? err : RTGCWII_NO_ERROR, &sample, &hold);
         if (looking && found <= 0) {
             interrupts_restore(msr);
             continue;

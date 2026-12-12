@@ -235,7 +235,8 @@ bool gx_patch_allowed(const std::string& game_id, GamePatchKind kind) {
 // Ghostbusters: The Video Game (RGQ) hung in the Sedgewick Hotel, at the
 // PKE meter's tutorial, from a WBFS and an ISO, and the crash recorder
 // alone below its FST did it: without it (debug_off = fault) a tester's
-// Wii played on (2610-350). Its runtime stays in MEM1 (game_runs_no_mem2_code).
+// Wii played on (2610-350). Its runtime, the adapter's code and the
+// stand-in now go to the top of MEM2 (game_runs_no_mem2_code).
 // A game that needs all of MEM1 gets the same: 007 Quantum of Solace
 // (RJ2?52) stopped at "Out of memory: physicalmemory.cpp, line 1303" with
 // the runtime's 108 KiB off MEM1's top (an RVZ, on a tester's Wii and in
@@ -258,8 +259,17 @@ bool game_clears_mem1_top(const std::string& id) {
 bool game_keeps_mem2_bottom(const std::string& id) { return id_is(id, "RZD"); }
 
 // Ghostbusters' SDK: the runtime's code at the top of MEM2 stopped it at
-// its first disc read (Dolphin: an instruction fetch from 0x93572248).
-bool game_runs_no_mem2_code(const std::string& id) { return id_is(id, "RGQ"); }
+// its first disc read (Dolphin: an instruction fetch from 0x93572248), so
+// it was listed here. That was its SDK mapping MEM2 for data only, in three
+// pieces; since #669 the launch rewrites every piece for code too (Dolphin:
+// the adapter at MEM2's top reads from the start into the firehouse), and
+// with the stand-in at MEM2's top a GameCube controller can play it. No game
+// is listed now; the list stays for one whose MEM2 set-up the launch can't
+// rewrite.
+bool game_runs_no_mem2_code(const std::string& id) {
+    (void)id;
+    return false;
+}
 
 // Super Smash Bros. Brawl (RSB): its match heap ("MenuInstance", 629,504
 // bytes of MEM1, from its heap table) did not fit with a pack: in Dolphin,

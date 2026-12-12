@@ -154,6 +154,17 @@ struct Mem2CodeScan {
 
 Mem2CodeScan scan_mem2_code(const std::vector<CodeRange>& text);
 
+// Where the resident runtime of a game that clears MEM1's top goes, from
+// its MEM2 scan and whether a reason against counting on MEM2 for code was
+// found (a pack's patch on a set-up, a set-up in an unknown shape).
+enum class RuntimeMem2 {
+    Top,         // MEM2's top: the game runs code there itself, or isn't known not to
+                 // (Resident Evil 4 and Quantum of Solace map it for code, as they always did)
+    TopRewrite,  // MEM2's top, with the game's data-only set-ups rewritten for code (Ghostbusters)
+    Mem1,        // MEM1 below the FST: a data-only game whose set-ups can't be rewritten
+};
+RuntimeMem2 runtime_mem2_place(const Mem2CodeScan& scan, bool has_reason);
+
 // Whether a search patch may write anywhere in [start, start + bytes): its
 // pattern (`original`) is looked for whole inside one region of the game's
 // loaded image (`loaded`, which it searches), at starts on the patch's

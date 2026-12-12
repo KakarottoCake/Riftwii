@@ -636,6 +636,77 @@ void TestWpadGetInfoBlocking() {
     }
 }
 
+// A later WPAD's WPADGetInfoAsync that no blocking WPADGetInfo calls
+// (Ghostbusters: The Video Game, 0x803975b0): the table's address, a "no
+// controller" check, its callback (r5) kept and stored in the channel's
+// block, and the status request (find_wpad_get_info_async_later).
+void TestWpadGetInfoAsyncLater() {
+    const std::uint32_t table = 0x80760270u;
+    const auto async = [&](Section& t, std::uint32_t request, bool keeps_callback, bool r5_written = false) {
+        t.put(stwu_r1(0x90));
+        t.put(kMflrR0);
+        if (r5_written) t.put(li(5, 0));
+        t.put(lis(6, 0x8076));
+        t.put(addi(6, 6, 0x0270));
+        t.put(lwzx(30, 6, 0));
+        t.put(mr(31, 4));
+        t.put(keeps_callback ? mr(29, 5) : mr(29, 6));
+        t.put(lwz(26, 30, 0x8F8));
+        t.put(d_form(11, 0, 26, -1));  // cmpwi r26,-1
+        t.put(stw(29, 30, 0x9D8));
+        t.put(li(12, static_cast<std::int32_t>(request)));
+        t.put(addi(1, 1, 0x90));
+        t.put(kBlr);
+    };
+    {
+        Section t{0x803975B0u, {}};
+        async(t, 0x15, true);
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, table), 0x803975B0u);
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, 0), 0u);
+        // Another table: not this WPAD's.
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, 0x805D6170u), 0u);
+    }
+    {
+        // Another request than the status one.
+        Section t{0x803975B0u, {}};
+        async(t, 0x12, true);
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, table), 0u);
+    }
+    {
+        // What it stores isn't its third argument.
+        Section t{0x803975B0u, {}};
+        async(t, 0x15, false);
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, table), 0u);
+    }
+    {
+        // r5 written before it's kept: no longer the third argument
+        // (CodeRabbit CLI).
+        Section t{0x803975B0u, {}};
+        async(t, 0x15, true, true);
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, table), 0u);
+    }
+    {
+        // Two such functions: not guessed.
+        Section t{0x803975B0u, {}};
+        async(t, 0x15, true);
+        async(t, 0x15, true);
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range()}, table), 0u);
+    }
+    {
+        // A blocking WPADGetInfo calls it and checks for busy: left to the
+        // later finder (busy), never answered.
+        Section t{0x803975B0u, {}};
+        async(t, 0x15, true);
+        Section caller{0x80397800u, {}};
+        caller.put(stwu_r1(0x20));
+        caller.put(bl(caller.here(), 0x803975B0u));
+        caller.put(d_form(11, 0, 3, -2));  // cmpwi r3,-2
+        caller.put(addi(1, 1, 0x20));
+        caller.put(kBlr);
+        EXPECT_EQ(riftwii::find_wpad_get_info_async_later({t.range(), caller.range()}, table), 0u);
+    }
+}
+
 // The later WPAD's WPADGetInfoAsync through its blocking caller: the table's
 // address made, then `bl X; cmpwi r3,-2` (find_wpad_get_info_later).
 void TestWpadGetInfoLater() {
@@ -1997,6 +2068,7 @@ int main() {
     TestWpadControlMotor();
     TestWpadGetInfoLater();
     TestWpadGetInfoBlocking();
+    TestWpadGetInfoAsyncLater();
     TestKpadRead();
     TestWpadProbe();
     TestWpadGetInfo();

@@ -11,6 +11,7 @@ To add a game or correct one, open a **Controller override: a game report** on t
 - **Partly**: gets into the game, but something gets in the way. The notes say what.
 - **Doesn't work yet**: can't get past the start.
 - **Not available**: RiftWii keeps its controller code out of this game for now, so the override can't run in it.
+- **Not tried yet**: the override can run in it now, but it hasn't been played with it yet.
 
 **Checked on**: *Console* is a Wii U's Wii mode with the GameCube controller adapter; *Dolphin* is the Dolphin emulator with its emulated adapter.
 
@@ -48,5 +49,5 @@ To add a game or correct one, open a **Controller override: a game report** on t
 | WarioWare: Smooth Moves | RODE01 | Pointing Wii Remote | Doesn't work yet | The pointer reaches START on the title, but A doesn't start the game | Dolphin |
 | Wii Play | RHAE01 | Pointing Wii Remote | Works, some moves need a pack | Shooting Range plays (the crosshair follows the stick, B shoots). The other games, several played by motion, aren't checked yet | Dolphin |
 | Wii Sports | RSPE01 | Pointing Wii Remote | Works, some moves need a pack | Menus work. The sports want swings: in tennis the shake tosses the serve but doesn't hit it, and bowling wants the Wii Remote swung back and forward | Console |
-| Ghostbusters: The Video Game | RGQE70 | – | Not available | RiftWii keeps its controller code out of this game for now (the game uses the memory it would sit in); being looked at | – |
-| 007: Quantum of Solace | RJ2E52 | – | Not available | As Ghostbusters | – |
+| Ghostbusters: The Video Game | RGQE70 | Wii Remote + Nunchuk | Works | Dolphin: the profile locker (the C-stick moves the pointer) and the firehouse, walking; the hotel not reached yet. The pointer stays where the C-stick leaves it, and the game turns its camera while the pointer is near the screen's edge, as with a real Wii Remote: bring it back to the middle with the C-stick | Dolphin |
+| 007: Quantum of Solace | RJ2E52 | Wii Remote + Nunchuk | Not tried yet | The game clears the top of the main memory, so the controller code sits at the top of the second memory instead, as for Resident Evil 4; not played with it there yet | – |

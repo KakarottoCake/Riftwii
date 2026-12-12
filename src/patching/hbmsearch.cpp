@@ -579,6 +579,58 @@ std::uint32_t find_wpad_get_info_blocking(const std::vector<CodeRange>& text, st
     return matches == 1 ? found : 0;
 }
 
+std::uint32_t find_wpad_get_info_async_later(const std::vector<CodeRange>& text, std::uint32_t block_table) {
+    constexpr std::size_t kMaxWords = 160;
+    constexpr std::uint32_t kStatusRequest = 0x15;  // the status request report
+    if (block_table == 0) return 0;
+    std::uint32_t found = 0;
+    unsigned matches = 0;
+    each_framed_function(text, kMaxWords, [&](const CodeRange& r, std::size_t start, std::size_t end) {
+        RegTrack regs(text, r, start, end, RegTrack::kAddresses);
+        bool table = false, gone = false, request = false, stored = false;
+        std::uint32_t kept = 0;  // registers holding the third argument (`mr rX,r5`), a bit each
+        bool argument = true;    // r5 still the third argument (nothing wrote it yet; CodeRabbit CLI)
+        for (std::size_t k = start; k < end; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            regs.step(k);
+            if (opcode(insn) == 14 && reg_a(insn) != 0 && regs.address(reg_d(insn)) == block_table) table = true;
+            if (opcode(insn) == 14 && reg_a(insn) == 0 && simm(insn) == kStatusRequest) request = true;
+            if (opcode(insn) == 11 && simm(insn) == -1) gone = true;  // cmpwi rN,-1
+            // mr rX,r5 (or rX,r5,r5), before anything else writes r5.
+            if (argument && (insn & 0xFC0007FFu) == 0x7C000378u && reg_d(insn) == 5 && ((insn >> 11) & 31u) == 5) {
+                kept |= 1u << reg_a(insn);
+                continue;
+            }
+            if (writes_register(insn, 5)) argument = false;
+            if (opcode(insn) == 36 && ((kept >> reg_d(insn)) & 1u) != 0 && reg_a(insn) != 1) stored = true;  // stw rX
+            for (std::uint32_t reg = 0; reg < 32; ++reg)
+                if (((kept >> reg) & 1u) != 0 && writes_register(insn, reg)) kept &= ~(1u << reg);
+        }
+        if (!table || !gone || !request || !stored) return;
+        if (lr_saved_before_frame(r.bytes, start)) return;  // its entry is earlier: not hooked
+        const std::uint32_t here = r.address + static_cast<std::uint32_t>(4 * start);
+        if (here != found) ++matches;
+        found = here;
+    });
+    if (matches != 1) return 0;
+    // No blocking WPADGetInfo waits on it (`bl found; cmpwi r3,-2`): an
+    // answer's callback would then have to wake a caller already asleep,
+    // and such a game takes busy instead (find_wpad_get_info_later).
+    constexpr std::uint32_t kCmpwiR3Busy = 0x2C03FFFEu;  // cmpwi r3,-2
+    for (const CodeRange& r : text) {
+        if (r.bytes == nullptr) continue;
+        const std::size_t words = r.size / 4;
+        for (std::size_t k = 0; k + 1 < words; ++k) {
+            const std::uint32_t insn = be32(r.bytes + 4 * k);
+            if (!is_call(insn) || be32(r.bytes + 4 * (k + 1)) != kCmpwiR3Busy) continue;
+            std::uint32_t offset = insn & 0x03FFFFFCu;  // bl: its target
+            if (offset & 0x02000000u) offset |= 0xFC000000u;
+            if (r.address + static_cast<std::uint32_t>(4 * k) + offset == found) return 0;
+        }
+    }
+    return found;
+}
+
 WpadConnect2006 find_wpad_connect_later(const std::vector<CodeRange>& text) {
     constexpr std::uint32_t kBctrl = 0x4E800421u;
     constexpr unsigned kCallWindow = 8;  // words from the slot's load to its call

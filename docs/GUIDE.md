@@ -2196,9 +2196,12 @@ launch:
   run with RiftWii code in this memory. Crash recording and the Wii Remote
   log have not been tested in either game.
   **Ghostbusters: The Video Game** also clears the top of main
-  memory and cannot run code from the second memory, so it still runs
-  without screenshots, crash recording, the GameCube adapter, or
-  *Controllers act as*.
+  memory, and its memory setup keeps the second memory for data only:
+  RiftWii changes that setup to allow code there too, then places its
+  features the same way. Where the setup is not the one RiftWii knows
+  (a pack's patch on it, for example), the runtime stays in main memory
+  below the game's file table, and `boot.log` says which features are
+  off.
 - **The Legend of Zelda: Twilight Princess** uses the bottom of the Wii's
   second memory for itself, where RiftWii keeps its working data. RiftWii
   puts its working data at the top of that memory and keeps its code in

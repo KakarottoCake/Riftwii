@@ -1088,6 +1088,15 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
         out.wpad_info = find_wpad_get_info_blocking(text, later_table);
         if (out.wpad_info != 0) out.info_answers = RTGCWII_INFO_BLOCKING;
     }
+    // A later WPAD's WPADGetInfoAsync that no blocking WPADGetInfo calls:
+    // the game asks it itself and waits for the callback (Ghostbusters: The
+    // Video Game, whose "Communications with the Wii Remote have been
+    // interrupted" never cleared). Nothing sleeps on it, so it's answered as
+    // in a 2006 KPAD game.
+    if (out.standin && !old_kpad && out.wpad_info == 0) {
+        out.wpad_info = find_wpad_get_info_async_later(text, later_table);
+        if (out.wpad_info != 0) out.info_answers = RTGCWII_INFO_ANSWER;
+    }
     if (out.standin) {
         if (out.info_answers == RTGCWII_INFO_BLOCKING)
             logf("GameCube adapter: WPADGetInfo at 0x%08x, its request built in (busy on the stand-in's channel "
@@ -1095,8 +1104,10 @@ void find_home_menu(const DolHeader& dol, const std::vector<CodeRange>& text, co
                  out.wpad_info);
         else if (out.wpad_info != 0)
             logf("GameCube adapter: WPADGetInfoAsync at 0x%08x (%s)\n", out.wpad_info,
-                 old_kpad ? "the 2006 KPAD game waits on its answer; the stand-in gives one"
-                          : "busy on the stand-in's channel, so a blocking WPADGetInfo doesn't sleep");
+                 out.info_answers != RTGCWII_INFO_ANSWER
+                     ? "busy on the stand-in's channel, so a blocking WPADGetInfo doesn't sleep"
+                 : old_kpad ? "the 2006 KPAD game waits on its answer; the stand-in gives one"
+                            : "the game asks it itself and waits on its answer; the stand-in gives one");
         else
             logf("GameCube adapter: WPADGetInfoAsync not found: %s\n",
                  old_kpad ? "a 2006 KPAD game may not take the stand-in"
@@ -2746,6 +2757,99 @@ namespace {
 
 }  // namespace
 
+Mem2CodePlan plan_mem2_code(const DolHeader& dol, const std::vector<MemoryPatch>& patches,
+                            const std::vector<MemoryRegion>& loaded, bool incomplete_is_reason) {
+    Mem2CodePlan out;
+    std::vector<CodeRange> text;
+    for (std::size_t i = 0; i < kDolTextSections; ++i) {
+        const DolSection& s = dol.sections[i];
+        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
+    }
+    out.scan = scan_mem2_code(text);
+    Mem2CodeScan& scan = out.scan;
+    char (&reason)[sizeof(out.reason)] = out.reason;
+    // A pack's patch on a set-up (one that maps MEM2 for code already
+    // too: it could turn that off; CodeRabbit CLI), in either place: at
+    // MEM2's top too, where a game whose set-ups can't be vouched for
+    // gets no adapter (CodeRabbit on fork #28).
+    out.check_sites = scan.verdict == Mem2Code::DataOnly || scan.verdict == Mem2Code::Runs;
+    const bool check_sites = out.check_sites;
+    if (check_sites && scan.sites.size() > riftwii::CodeLedger::kMaxMappings) {
+        // More than the ledger keeps for after the codes' run.
+        std::snprintf(reason, sizeof(reason), "the game has %u MEM2 mappings, more than RiftWii follows (%u)",
+                      static_cast<unsigned>(scan.sites.size()), riftwii::CodeLedger::kMaxMappings);
+    } else if (check_sites && !patches.empty()) {
+        // Where the pack's patches will write, as the patcher goes
+        // (plan_pack_writes): a plain patch only where its guard
+        // matches, in the address form it's written in, and a search
+        // patch wherever its pattern is found (CodeRabbit on fork #28).
+        // The program as loaded: the regions the patcher searches, in
+        // its order (a search's cursor carries from one to the next;
+        // CodeRabbit CLI), or the DOL's sections without that list, as
+        // find_pad_functions takes them.
+        std::vector<CodeRange> image;
+        const bool held = try_reserve(image, loaded.empty() ? std::size_t(kDolSections) : loaded.size());
+        for (std::size_t i = 0; held && i < loaded.size(); ++i)
+            image.push_back({loaded[i].address, reinterpret_cast<const std::uint8_t*>(loaded[i].address),
+                             loaded[i].length});
+        for (std::size_t i = 0; held && loaded.empty() && i < kDolSections; ++i) {
+            const DolSection& s = dol.sections[i];
+            if (s.used()) image.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
+        }
+        PackWrites plan;
+        if (held) plan = plan_pack_writes(patches, image);
+        constexpr std::uint64_t kWindowBytes = Mem2CodeSite::kWindowWords * 4;
+        const auto on_site = [&](std::uint32_t at, std::uint64_t bytes) -> const Mem2CodeSite* {
+            for (const Mem2CodeSite& site : scan.sites) {
+                if (at < site.window_at + kWindowBytes && at + bytes > site.window_at) return &site;
+            }
+            return nullptr;
+        };
+        if (!held || plan.incomplete) {
+            // Where there's a MEM1 place to go back to, a reason; else
+            // the set-ups are checked at install as always.
+            if (incomplete_is_reason)
+                std::snprintf(reason, sizeof(reason),
+                              "the pack's memory patches can't all be followed here, and they may change the "
+                              "game's MEM2 set-up");
+        } else {
+            for (const PackWrite& w : plan.writes) {
+                const Mem2CodeSite* site = on_site(w.at, patches[w.patch].value.size());
+                if (reason[0] == '\0' && site != nullptr)
+                    std::snprintf(reason, sizeof(reason),
+                                  "a pack's memory patch (0x%08x) is on the game's MEM2 set-up at 0x%08x",
+                                  static_cast<unsigned>(w.at), static_cast<unsigned>(site->window_at));
+            }
+            // A file patch's bytes aren't read yet: as long as a file may be.
+            for (const PackWrites::File& f : plan.files) {
+                const Mem2CodeSite* site = on_site(f.at, kMaxMemoryValueBytes);
+                if (reason[0] == '\0' && site != nullptr)
+                    std::snprintf(reason, sizeof(reason),
+                                  "a pack's file patch (0x%08x) may be on the game's MEM2 set-up at 0x%08x",
+                                  static_cast<unsigned>(f.at), static_cast<unsigned>(site->window_at));
+            }
+        }
+    } else if (scan.verdict == Mem2Code::Unknown && scan.no_memory) {
+        std::snprintf(reason, sizeof(reason), "no memory to list the game's MEM2 set-ups");
+    } else if (scan.verdict == Mem2Code::Unknown && scan.mixed) {
+        std::snprintf(reason, sizeof(reason),
+                      "the game has MEM2 set-ups of both SDKs' shapes, so MEM2 can't be counted on for its code");
+    } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0 && scan.data_only_seen) {
+        std::snprintf(reason, sizeof(reason),
+                      "the game keeps MEM2 for data only, and its MEM2 set-up at 0x%08x isn't in a shape RiftWii "
+                      "knows, so it can't be mapped for code",
+                      static_cast<unsigned>(scan.odd_at));
+    } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0) {
+        std::snprintf(reason, sizeof(reason),
+                      "the game's MEM2 set-up at 0x%08x isn't in a shape RiftWii knows, so it may keep MEM2 "
+                      "for data only",
+                      static_cast<unsigned>(scan.odd_at));
+    } else if (scan.verdict == Mem2Code::Unknown) {
+        std::snprintf(reason, sizeof(reason), "the game's MEM2 set-up wasn't found");
+    }
+    return out;
+}
+
 bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    std::uint32_t ioctl_async, std::uint32_t ioctlv_async,
                    const std::vector<MemoryPatch>& patches, const std::vector<MemoryRegion>& loaded,
@@ -2801,86 +2905,10 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     //     adapter goes off instead).
     out.mem2_code_sites.clear();
     if (out.place == PadPlace::Mem2 || out.place == PadPlace::Mem2Top) {
-        Mem2CodeScan scan = scan_mem2_code(text);
-        char reason[160] = "";
-        // A pack's patch on a set-up (one that maps MEM2 for code already
-        // too: it could turn that off; CodeRabbit CLI), in either place: at
-        // MEM2's top too, where a game whose set-ups can't be vouched for
-        // gets no adapter (CodeRabbit on fork #28).
-        const bool check_sites = scan.verdict == Mem2Code::DataOnly || scan.verdict == Mem2Code::Runs;
-        if (check_sites && scan.sites.size() > riftwii::CodeLedger::kMaxMappings) {
-            // More than the ledger keeps for after the codes' run.
-            std::snprintf(reason, sizeof(reason), "the game has %u MEM2 mappings, more than RiftWii follows (%u)",
-                          static_cast<unsigned>(scan.sites.size()), riftwii::CodeLedger::kMaxMappings);
-        } else if (check_sites && !patches.empty()) {
-            // Where the pack's patches will write, as the patcher goes
-            // (plan_pack_writes): a plain patch only where its guard
-            // matches, in the address form it's written in, and a search
-            // patch wherever its pattern is found (CodeRabbit on fork #28).
-            // The program as loaded: the regions the patcher searches, in
-            // its order (a search's cursor carries from one to the next;
-            // CodeRabbit CLI), or the DOL's sections without that list, as
-            // find_pad_functions takes them.
-            std::vector<CodeRange> image;
-            const bool held = try_reserve(image, loaded.empty() ? std::size_t(kDolSections) : loaded.size());
-            for (std::size_t i = 0; held && i < loaded.size(); ++i)
-                image.push_back({loaded[i].address, reinterpret_cast<const std::uint8_t*>(loaded[i].address),
-                                 loaded[i].length});
-            for (std::size_t i = 0; held && loaded.empty() && i < kDolSections; ++i) {
-                const DolSection& s = dol.sections[i];
-                if (s.used()) image.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
-            }
-            PackWrites plan;
-            if (held) plan = plan_pack_writes(patches, image);
-            constexpr std::uint64_t kWindowBytes = Mem2CodeSite::kWindowWords * 4;
-            const auto on_site = [&](std::uint32_t at, std::uint64_t bytes) -> const Mem2CodeSite* {
-                for (const Mem2CodeSite& site : scan.sites) {
-                    if (at < site.window_at + kWindowBytes && at + bytes > site.window_at) return &site;
-                }
-                return nullptr;
-            };
-            if (!held || plan.incomplete) {
-                // In MEM2 the old place is left; at MEM2's top, where there
-                // is none, the set-ups are checked at install as always.
-                if (out.place == PadPlace::Mem2)
-                    std::snprintf(reason, sizeof(reason),
-                                  "the pack's memory patches can't all be followed here, and they may change the "
-                                  "game's MEM2 set-up");
-            } else {
-                for (const PackWrite& w : plan.writes) {
-                    const Mem2CodeSite* site = on_site(w.at, patches[w.patch].value.size());
-                    if (reason[0] == '\0' && site != nullptr)
-                        std::snprintf(reason, sizeof(reason),
-                                      "a pack's memory patch (0x%08x) is on the game's MEM2 set-up at 0x%08x",
-                                      static_cast<unsigned>(w.at), static_cast<unsigned>(site->window_at));
-                }
-                // A file patch's bytes aren't read yet: as long as a file may be.
-                for (const PackWrites::File& f : plan.files) {
-                    const Mem2CodeSite* site = on_site(f.at, kMaxMemoryValueBytes);
-                    if (reason[0] == '\0' && site != nullptr)
-                        std::snprintf(reason, sizeof(reason),
-                                      "a pack's file patch (0x%08x) may be on the game's MEM2 set-up at 0x%08x",
-                                      static_cast<unsigned>(f.at), static_cast<unsigned>(site->window_at));
-                }
-            }
-        } else if (scan.verdict == Mem2Code::Unknown && scan.no_memory) {
-            std::snprintf(reason, sizeof(reason), "no memory to list the game's MEM2 set-ups");
-        } else if (scan.verdict == Mem2Code::Unknown && scan.mixed) {
-            std::snprintf(reason, sizeof(reason),
-                          "the game has MEM2 set-ups of both SDKs' shapes, so MEM2 can't be counted on for its code");
-        } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0 && scan.data_only_seen) {
-            std::snprintf(reason, sizeof(reason),
-                          "the game keeps MEM2 for data only, and its MEM2 set-up at 0x%08x isn't in a shape RiftWii "
-                          "knows, so it can't be mapped for code",
-                          static_cast<unsigned>(scan.odd_at));
-        } else if (scan.verdict == Mem2Code::Unknown && scan.odd_at != 0) {
-            std::snprintf(reason, sizeof(reason),
-                          "the game's MEM2 set-up at 0x%08x isn't in a shape RiftWii knows, so it may keep MEM2 "
-                          "for data only",
-                          static_cast<unsigned>(scan.odd_at));
-        } else if (scan.verdict == Mem2Code::Unknown) {
-            std::snprintf(reason, sizeof(reason), "the game's MEM2 set-up wasn't found");
-        }
+        Mem2CodePlan m2 = plan_mem2_code(dol, patches, loaded, out.place == PadPlace::Mem2);
+        Mem2CodeScan& scan = m2.scan;
+        const char* const reason = m2.reason;
+        const bool check_sites = m2.check_sites;
         if (reason[0] == '\0') {
             if (scan.verdict == Mem2Code::DataOnly)
                 logf("GameCube adapter: the game keeps MEM2 for data only (a 2009 or later SDK); its %u MEM2 "
@@ -3489,7 +3517,9 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     // rewritten, before anything branches into MEM2. A
     // set-up changed since can't be trusted, and the blob is already placed
     // in MEM2, so the adapter stays off rather than crash the game.
+    // Not when the launch did all this for the runtime already (mem2_code_done).
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        if (hook.mem2_code_done) break;
         // The whole piece, its IBAT writes and what feeds them.
         const auto* now = reinterpret_cast<const std::uint32_t*>(site.window_at);
         bool same = true;
@@ -3818,6 +3848,7 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     }
     unsigned rewritten = 0;
     for (const riftwii::Mem2CodeSite& site : hook.mem2_code_sites) {
+        if (hook.mem2_code_done) break;  // rewritten, and in the ledger, for the runtime
         // Every mapping, rewritten or not, kept as installed while the pad
         // stays after the codes' run (plan_pad_hook keeps them within room).
         ledger.add_mapping(site);
