@@ -1692,14 +1692,15 @@ static uint32_t pad_classic_home_port(const struct rt_pad_context* c, const stru
  * Wii Remote's where that is free (Grant, 30 Nov: the port a GameCube
  * controller is plugged into is the player's choice), never one a real Wii
  * Remote plays on. */
-static void pad_classic_place(const struct rt_pad_context* c, struct rtgcwii* w, const uint8_t* status,
-                              uint8_t* merged, uint32_t t) {
+static uint32_t pad_classic_place(const struct rt_pad_context* c, struct rtgcwii* w, const uint8_t* status,
+                                  uint8_t* merged, uint32_t t) {
     uint32_t k;
     for (k = 0; k < RTSRC_PORTS * RTSRC_PAD_BYTES; ++k) merged[k] = status[k];
     /* (A Classic Controller's own Wii Remote counts as real until it is hidden:
-     * never taken from it.) */
-    (void)rtsrc_classic_fill(&w->classic, merged, PAD_CLASSIC_GRACE_MS * c->ticks_per_ms, t, 1,
-                             w->slot.real & ~w->classic.present);
+     * never taken from it.) The ports filled: for the screenshot combo
+     * (pad_shot_combo). */
+    return rtsrc_classic_fill(&w->classic, merged, PAD_CLASSIC_GRACE_MS * c->ticks_per_ms, t, 1,
+                              w->slot.real & ~w->classic.present);
 }
 
 /* After rtgcwii_pads: a Classic Controller's HOME, - and + as its Wii
@@ -3236,6 +3237,22 @@ static uint32_t pad_gcwii_hide_ports(const struct rtgcwii* w, uint8_t* status, u
 }
 #endif
 
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
+/* In-game screenshots (L and R held, then Down) on the ports the stand-ins
+ * play, in `pads`, the ports as the stand-in reads them: its GameCube
+ * controllers and USB controllers (hidden from the game's PADRead, and
+ * read by the hook itself in a game with none) and `classic`, the ports
+ * the Classic Controllers were placed on (pad_classic_place, in a copy the
+ * game never sees). The screenshot blob's PADRead hook sees none of them.
+ * Just before the stand-in reads the ports, so the Down that completes it
+ * is left out while it is held. */
+static void pad_shot_combo(struct rt_pad_context* c, const struct rtgcwii* w, uint8_t* pads, uint32_t classic) {
+    if (c->shot_take != 0 &&
+        rtshot_pad_combo(c->shot_down, c->shot_masking, pads, rtslot_pad_hidden(&w->slot) | classic))
+        ((void (*)(void))(uintptr_t)c->shot_take)();
+}
+#endif
+
 uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) {
     const uint32_t msr = interrupts_off();
 #ifndef RT_PAD_NO_HOME
@@ -3356,16 +3373,6 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
 #if GCAD_EXTRAS
         for (i = 0; i < RTGCWII_CHANNELS; ++i) w->extra[i] = extra[i];
 #endif
-#ifndef RT_PAD_FORM_GAMECUBE
-        /* In-game screenshots (L and R held, then Down) on the ports the
-         * stand-ins play: hidden from the game's PADRead below, and read by
-         * the hook itself in a game with none, so the screenshot blob never
-         * sees them. Before the stand-ins take the buttons, so the Down that
-         * completes it is left out of their status while it is held. */
-        if (c->shot_take != 0 &&
-            rtshot_pad_combo(c->shot_down, c->shot_masking, status, rtslot_pad_hidden(&w->slot)))
-            ((void (*)(void))(uintptr_t)c->shot_take)();
-#endif
 #ifdef RT_PAD_FORM_REMOTE
         /* The game's camera switch as it is now, before these samples move
          * the pointer (a switch turned on or off since the last KPAD read
@@ -3378,24 +3385,34 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
          * (rtshape.menu). */
         w->shape.menu = (uint32_t)pad_classic_menu_runs(c, t);
 #endif
+#ifndef RT_PAD_FORM_GAMECUBE
+        {
+            /* The ports as the stand-in reads them, and those of them the
+             * Classic Controllers were placed on. (The GameCube controller
+             * choice has no GameCube controller stand in for a Wii
+             * controller: its ports are left to the game.) */
+            uint8_t* pads = status;
+            uint32_t classic_ports = 0;
 #if defined(RT_PAD_FORM_REMOTE)
-        /* With the Classic Controllers among the ports (pad_classic_place),
-         * then their HOME, - and + (pad_classic_extras), and the HOME Menu
-         * for each that newly pressed HOME (pad_classic_homes), as the
-         * GameCube controller choice does once its ports are filled. */
-        if (w->classic_wpad_read != 0 || w->classic_kpad != 0) {
-            pad_classic_place(c, w, status, placed, t);
-            placed_on = 1;
-            rtgcwii_pads(w, placed, t);
-            pad_classic_extras(c, w, t);
-            pad_classic_homes(c, w, status, t);
-        } else {
-            rtgcwii_pads(w, status, t);
+            /* With the Classic Controllers among the ports (pad_classic_place),
+             * then their HOME, - and + (pad_classic_extras), and the HOME Menu
+             * for each that newly pressed HOME (pad_classic_homes), as the
+             * GameCube controller choice does once its ports are filled. */
+            if (w->classic_wpad_read != 0 || w->classic_kpad != 0) {
+                classic_ports = pad_classic_place(c, w, status, placed, t);
+                placed_on = 1;
+                pads = placed;
+            }
+#endif
+            pad_shot_combo(c, w, pads, classic_ports);
+            rtgcwii_pads(w, pads, t);
+#if defined(RT_PAD_FORM_REMOTE)
+            if (placed_on) {
+                pad_classic_extras(c, w, t);
+                pad_classic_homes(c, w, status, t);
+            }
+#endif
         }
-#elif !defined(RT_PAD_FORM_GAMECUBE)
-        /* (The GameCube controller choice has no GameCube controller stand
-         * in for a Wii controller: its ports are left to the game.) */
-        rtgcwii_pads(w, status, t);
 #endif
 #ifdef RT_PAD_FORM_REMOTE
         /* Only the Wii Remote forms hook WPADRead (retell_ticks stays 0 in the others). */
