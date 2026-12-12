@@ -56,6 +56,7 @@ s32 EXI_ImmEx(s32 slot, void* data, u32 bytes, u32 direction);
 s32 EXI_Dma(s32 slot, void* data, u32 bytes, u32 direction, EXICallback callback);
 s32 EXI_Sync(s32 slot);
 s32 EXI_Probe(s32 slot);
+s32 EXI_ProbeEx(s32 slot);
 EXICallback EXI_RegisterEXICallback(s32 slot, EXICallback callback);
 void DCInvalidateRange(void* buffer, unsigned bytes);
 u64 gettime();

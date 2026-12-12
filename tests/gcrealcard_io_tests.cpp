@@ -27,6 +27,10 @@ struct Bus {
 };
 Bus buses[2];
 int probe_result = 0;
+// Probes answering CARD_ERROR_BUSY before probe_result, as libogc does for a
+// card it has only just seen.
+unsigned probe_busy_left = 0;
+unsigned probe_calls = 0;
 int mount_result = 0;
 int card_mbits = 4;
 bool id_ok = true;
@@ -47,6 +51,7 @@ bool mount_changes_sram_id = false;
 
 void reset_faults() {
     probe_result = mount_result = 0;
+    probe_busy_left = 0;
     card_mbits = 4;
     id_ok = select_ok = sync_ok = dma_ok = true;
     remove_during_dma = remove_during_mount = wii_u = false;
@@ -90,6 +95,11 @@ void* test_card_memalign(std::size_t alignment, std::size_t bytes) {
 
 int CARD_Init(const char*, const char*) { return 0; }
 int CARD_ProbeEx(int, s32* mbits, s32* sector) {
+    ++probe_calls;
+    if (probe_busy_left > 0) {
+        --probe_busy_left;
+        return CARD_ERROR_BUSY;
+    }
     *mbits = card_mbits;
     *sector = 8192;
     return probe_result;
@@ -180,6 +190,7 @@ s32 EXI_Sync(s32 slot) {
     return sync_ok;
 }
 s32 EXI_Probe(s32) { return 1; }
+s32 EXI_ProbeEx(s32) { return 1; }
 EXICallback EXI_RegisterEXICallback(s32 slot, EXICallback callback) {
     const EXICallback before = buses[slot].callback;
     buses[slot].callback = callback;
@@ -232,6 +243,15 @@ int main(int argc, char**) {
     reset_faults();
     remove_during_mount = true;
     CHECK(card.Open(0) == CARD_ERROR_NOCARD);
+    closed(0);
+    reset_faults();
+    // A card libogc has only just seen answers busy for a moment: asked
+    // again until it settles, not reported missing (a maintainer's Wii).
+    probe_busy_left = 1;
+    probe_calls = 0;
+    CHECK(card.Open(0) == 0);
+    CHECK(probe_calls == 2);
+    card.Close();
     closed(0);
     reset_faults();
     const unsigned before_probe_failure = unmount_calls;
