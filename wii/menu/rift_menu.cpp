@@ -18122,6 +18122,12 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	// The value picked from an option's list, for options whose handler
 	// needs it rather than a step count (the Memory card).
 	int listPicked = -1;
+	// The Memory card list as its page showed it, and whether the game's
+	// card was in it: a pick is read against that list, not one rebuilt
+	// after it (a Nintendont or Dolphin card can come or go meanwhile),
+	// and a card no longer listed lets Default be picked (CodeRabbit on #760).
+	std::vector<std::string> shownCardSources;
+	bool shownCardListed = false;
 	const auto choicesOf = [&](RowRef::What what, std::vector<std::string>& labels) -> int {
 		using W = RowRef::What;
 		labels.clear();
@@ -18212,8 +18218,13 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
 				const std::string current = namedUnusable ? std::string("global") : game.gc_card;
 				int set = 0;
+				shownCardSources = sources;
+				shownCardListed = false;
 				for (std::size_t i = 0; i < sources.size(); ++i) {
-					if (sources[i] == current) set = static_cast<int>(i);
+					if (sources[i] == current) {
+						set = static_cast<int>(i);
+						shownCardListed = true;
+					}
 					if (sources[i] == "global")
 						labels.push_back(tr("Default ({1})", {GcCardName(riftwii::gc_card_effective(riftwii::GameSettings(), global.gc_card))}));
 					else if (sources[i] == "named")
@@ -18444,7 +18455,10 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					// even when it is the one in use (to change cards).
 					const bool reopenNamed = ref.what == RowRef::What::GcCard && picked == set &&
 						state.model.game.gc_card == "named";
-					if (picked < 0 || (picked == set && !reopenNamed)) {
+					// A card that is no longer listed shows Default as in use;
+					// picking Default then still switches to it.
+					const bool unlistedCard = ref.what == RowRef::What::GcCard && !shownCardListed;
+					if (picked < 0 || (picked == set && !reopenNamed && !unlistedCard)) {
 						ResumeGui();
 						continue;
 					}
@@ -18479,7 +18493,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			else if (ref.what == RowRef::What::GcDiscReads) game.gc_disc_reads = game.gc_disc_reads == "fast" ? "drive" : "fast";
 			else if (ref.what == RowRef::What::GcCard) {
-				const std::vector<std::string> sources = gcCardSources();
+				// A pick from the list is read against the list that was shown.
+				const std::vector<std::string> sources = listPicked >= 0 ? shownCardSources : gcCardSources();
 				const bool fromList = listPicked >= 0 && listPicked < static_cast<int>(sources.size());
 				// Asked when switching, where it matters: the saves stay
 				// behind. Once per visit; reopening the named picker for

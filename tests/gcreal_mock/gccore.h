@@ -15,6 +15,7 @@ constexpr unsigned CARD_WORKAREA_SIZE = 5 * 8192;
 constexpr unsigned CARD_READSIZE = 512;
 constexpr int CARD_ERROR_READY = 0;
 constexpr int CARD_ERROR_BUSY = -1;
+constexpr int CARD_ERROR_WRONGDEVICE = -2;
 constexpr int CARD_ERROR_NOCARD = -3;
 constexpr int CARD_ERROR_IOERROR = -5;
 constexpr int CARD_ERROR_BROKEN = -6;

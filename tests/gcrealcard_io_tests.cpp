@@ -254,6 +254,15 @@ int main(int argc, char**) {
     card.Close();
     closed(0);
     reset_faults();
+    // Slot B is offered only for a memory card: another device there (a
+    // USB Gecko) is not one, while a card still settling is.
+    probe_result = CARD_ERROR_WRONGDEVICE;
+    CHECK(!riftwii::wii::GcRealSlotHasMemoryCard(1));
+    probe_result = 0;
+    CHECK(riftwii::wii::GcRealSlotHasMemoryCard(1));
+    probe_result = CARD_ERROR_BUSY;
+    CHECK(riftwii::wii::GcRealSlotHasMemoryCard(1));
+    reset_faults();
     const unsigned before_probe_failure = unmount_calls;
     probe_result = CARD_ERROR_NOCARD;
     CHECK(card.Open(0) == CARD_ERROR_NOCARD);
