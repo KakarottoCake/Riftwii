@@ -138,13 +138,23 @@ std::uint32_t find_gc_unhandled_exception(const GcCodeReader& read, const std::v
                     (w << 16) + static_cast<std::uint32_t>(static_cast<std::int16_t>(add & 0xFFFFu));
                 if (base > text_addr || text_addr - base >= 0x200u) break;
                 const std::uint32_t held = (add >> 21) & 31u;
-                if (base == text_addr && held == 3u) return function_start_of(a);
+                // A match whose start can't be found (no blr before it) is
+                // skipped, not the end of the search (CodeRabbit on #761).
+                if (base == text_addr && held == 3u) {
+                    const std::uint32_t start = function_start_of(a);
+                    if (start != 0) return start;
+                    break;
+                }
                 const std::uint32_t wanted =
                     (14u << 26) | (3u << 21) | (held << 16) | (text_addr - base);  // addi r3,rY,off
                 for (std::uint32_t c = b + 4; c < b + 0x300u; c += 4) {
                     std::uint32_t use = 0;
                     if (!read(c, use) || use == kBlr) break;
-                    if (use == wanted) return function_start_of(a);
+                    if (use == wanted) {
+                        const std::uint32_t start = function_start_of(a);
+                        if (start != 0) return start;
+                        break;
+                    }
                 }
                 break;
             }

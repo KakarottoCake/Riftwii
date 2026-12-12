@@ -348,6 +348,31 @@ void finds_unhandled_exception_without_crossing_blr() {
     EXPECT_EQ(find_gc_unhandled_exception(reader, ranges, 0u), 0u);
 }
 
+void unhandled_exception_search_skips_a_match_without_a_start() {
+    // A match at the very start of the text has no blr before it, so its
+    // function start is unknown: the search goes on to the next match
+    // instead of giving up (CodeRabbit on #761).
+    const std::uint32_t base = 0x80004000;
+    const std::vector<std::uint32_t> words = {
+        0x3C60801E,  // lis r3, 0x801e: no blr before it
+        0x3863674C,  // addi r3, r3, 0x674c
+        0x4E800020,  // blr
+        0x7C0802A6,  // 0x8000400c: the next function
+        0x3C60801E,  // lis r3, 0x801e
+        0x3863674C,  // addi r3, r3, 0x674c
+        0x4E800020,  // blr
+    };
+    const GcCodeReader reader = [&](std::uint32_t addr, std::uint32_t& out) -> bool {
+        if (addr < base || (addr - base) % 4u != 0) return false;
+        const std::size_t idx = (addr - base) / 4u;
+        if (idx >= words.size()) return false;
+        out = words[idx];
+        return true;
+    };
+    const std::vector<GcTextRange> ranges = {{base, base + static_cast<std::uint32_t>(words.size() * 4u)}};
+    EXPECT_EQ(find_gc_unhandled_exception(reader, ranges, 0x801e674cu), 0x8000400cu);
+}
+
 int main() {
     finds_a_stack_at_the_top_of_mem1();
     finds_a_stack_after_the_sections();
@@ -365,6 +390,7 @@ int main() {
     leaves_bi2_arguments_above_the_bottom_reservation();
     places_the_di_slots_last();
     finds_unhandled_exception_without_crossing_blr();
+    unhandled_exception_search_skips_a_match_without_a_start();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;
