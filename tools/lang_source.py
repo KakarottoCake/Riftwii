@@ -5565,7 +5565,16 @@ T.update({
         "Nada é gravado no cartão. As cópias vão para o cartão SD.",
         "Sulla scheda non viene scritto nulla. Le copie vanno sulla scheda SD.",
     ),
-    "Use this game's SD card": ('Usar la tarjeta SD de este juego', 'このゲームのSDカードを使う', 'Usar o cartão SD deste jogo', 'Usa la scheda SD di questo gioco'),
+    "Use SD card": ('Usar tarjeta SD', 'SDカードを使う', 'Usar cartão SD', 'Usa scheda SD'),
+    "Use slot B": ('Usar ranura B', 'スロットBを使う', 'Usar slot B', 'Usa slot B'),
+    "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?": ('La ranura A está vacía, pero hay una tarjeta de memoria en la ranura B. ¿Jugar con la tarjeta de la ranura B?',
+           'スロットAは空ですが、スロットBにメモリーカードがあります。スロットBのカードで遊びますか？',
+           'O slot A está vazio, mas há um cartão de memória no slot B. Jogar com o cartão do slot B?',
+           "Lo slot A è vuoto, ma c'è una scheda di memoria nello slot B. Giocare con la scheda dello slot B?"),
+    "The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now.": ('No se pudo leer la tarjeta de memoria de la ranura {1}. Comprueba que esté bien metida o usa la tarjeta SD por ahora.',
+           'スロット{1}のメモリーカードを読めませんでした。奥までしっかり差し込んでください。今はSDカードも使えます。',
+           'Não foi possível ler o cartão de memória do slot {1}. Verifique se está bem encaixado ou use o cartão SD por enquanto.',
+           'Impossibile leggere la scheda di memoria nello slot {1}. Controlla che sia inserita fino in fondo o usa la scheda SD per ora.'),
     'Wii U has no GameCube memory card slots.': ('Wii U no tiene ranuras para tarjetas de memoria de GameCube.', 'Wii Uにはゲームキューブのメモリーカードスロットがありません。', 'O Wii U não tem slots para cartões de memória do GameCube.', 'Wii U non ha slot per schede di memoria GameCube.'),
 })
 KO.update({
@@ -5590,7 +5599,10 @@ KO.update({
     'The SD image is damaged or uses the other text encoding. Nothing was copied.': 'SD 이미지가 손상되었거나 다른 문자 인코딩을 사용합니다. 복사하지 않았습니다.',
     'Copy failed. The card in the Wii was left unchanged.': '복사에 실패했습니다. Wii의 카드는 변경하지 않았습니다.',
     "Nothing is written to the card. Copies go to the SD card.": "카드에는 아무것도 쓰지 않습니다. 복사본은 SD 카드에 저장됩니다.",
-    "Use this game's SD card": '이 게임의 SD 카드 사용',
+    "Use SD card": 'SD 카드 사용',
+    "Use slot B": '슬롯 B 사용',
+    "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?": '슬롯 A는 비어 있지만 슬롯 B에 메모리 카드가 있습니다. 슬롯 B의 카드로 플레이할까요?',
+    "The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now.": '슬롯 {1}의 메모리 카드를 읽을 수 없습니다. 끝까지 꽂혀 있는지 확인하거나 지금은 SD 카드를 사용하세요.',
     'Wii U has no GameCube memory card slots.': 'Wii U에는 게임큐브 메모리 카드 슬롯이 없습니다.',
 })
 FR.update({
@@ -5615,7 +5627,10 @@ FR.update({
     'The SD image is damaged or uses the other text encoding. Nothing was copied.': "L'image SD est endommagée ou utilise l'autre encodage. Rien n'a été copié.",
     'Copy failed. The card in the Wii was left unchanged.': 'Échec de la copie. La carte dans la Wii reste inchangée.',
     "Nothing is written to the card. Copies go to the SD card.": "Rien n'est écrit sur la carte. Les copies vont sur la carte SD.",
-    "Use this game's SD card": 'Utiliser la carte SD de ce jeu',
+    "Use SD card": 'Utiliser la carte SD',
+    "Use slot B": 'Utiliser le port B',
+    "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?": "Le port A est vide, mais une carte mémoire se trouve dans le port B. Jouer avec la carte du port B ?",
+    "The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now.": "Impossible de lire la carte mémoire du port {1}. Vérifiez qu'elle est bien enfoncée, ou utilisez la carte SD pour l'instant.",
     'Wii U has no GameCube memory card slots.': "La Wii U n'a pas de ports pour cartes mémoire GameCube.",
 })
 

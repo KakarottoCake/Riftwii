@@ -2634,8 +2634,17 @@ msgstr "La copia falló. La tarjeta de Wii no se ha modificado."
 msgid "Nothing is written to the card. Copies go to the SD card."
 msgstr "No se escribe nada en la tarjeta. Las copias van a la tarjeta SD."
 
-msgid "Use this game's SD card"
-msgstr "Usar la tarjeta SD de este juego"
+msgid "Use SD card"
+msgstr "Usar tarjeta SD"
+
+msgid "Use slot B"
+msgstr "Usar ranura B"
+
+msgid "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?"
+msgstr "La ranura A está vacía, pero hay una tarjeta de memoria en la ranura B. ¿Jugar con la tarjeta de la ranura B?"
+
+msgid "The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now."
+msgstr "No se pudo leer la tarjeta de memoria de la ranura {1}. Comprueba que esté bien metida o usa la tarjeta SD por ahora."
 
 msgid "Wii U has no GameCube memory card slots."
 msgstr "Wii U no tiene ranuras para tarjetas de memoria de GameCube."
