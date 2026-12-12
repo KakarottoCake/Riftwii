@@ -255,6 +255,11 @@ void rtgcwii_classic(struct rtgcwii* w, uint32_t channel, uint32_t* hold, uint32
  * moves nothing on; 0 where the stand-in doesn't answer. */
 uint32_t rtgcwii_hold(const struct rtgcwii* w, uint32_t channel);
 
+/* Its sticks and triggers alone, as rtgcwii_classic gives them, for a raw
+ * status too (moving nothing on). Only where the stand-in answers
+ * (rtgcwii_on): the caller checks. */
+void rtgcwii_classic_axes(const struct rtgcwii* w, uint32_t channel, int32_t axes[6]);
+
 /* At a KPAD read or WPADProbe: whether the blob should call the game's
  * PADRead now (and, if so, notes the time it does). Only when the game
  * hasn't called it itself within 50 ms, and at most every 8 ms (about once

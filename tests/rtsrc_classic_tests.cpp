@@ -616,6 +616,41 @@ void TestWiiRemoteNumbers() {
     EXPECT_EQ(f.port[1], 3u);
 }
 
+// The other way (rtsrc_classic_put): a stand-in's sticks and triggers put in
+// a raw Classic Controller report read back as they were, within one step
+// (Mario Kart Wii reads a Classic Controller's sticks from its raw reports,
+// KPADGetUnifiedWpadStatus; console, 12 Dec: a DualSense's steering was
+// dead there with the buttons alone). The buttons stay as they were.
+static void TestRawPutReadsBack() {
+    const std::int32_t cases[][6] = {
+        {0, 0, 0, 0, 0, 0},
+        {RTHOME_AXIS_FULL, 0, 0, -RTHOME_AXIS_FULL, 0, 0},
+        {-RTHOME_AXIS_FULL / 2, RTHOME_AXIS_FULL / 2, 100, -37, RTHOME_AXIS_FULL, 64},  // inside the circle KPAD keeps a pair in
+        {1, -1, 181, -181, 1, RTHOME_AXIS_FULL},
+    };
+    for (const auto& axes : cases) {
+        Report r(RTHOME_CL_A | RTHOME_CL_ZR);
+        rtsrc_classic_put(r.b + RTSRC_RAW_CL, axes);
+        rtsrc_sample s{};
+        std::uint32_t hold = 0;
+        ASSERT_EQ(rtsrc_classic_raw(r.b, &s, &hold), 1);
+        EXPECT_EQ(hold, static_cast<std::uint32_t>(RTHOME_CL_A | RTHOME_CL_ZR));
+        for (unsigned k = 0; k < 6; ++k) {
+            const std::int32_t d = s.axes[k] - axes[k];
+            EXPECT_TRUE(d >= -1 && d <= 1);
+            EXPECT_EQ(s.axes[k] == 0, axes[k] == 0);  // at rest exactly when it was
+        }
+    }
+    // Full left and up: the raw values KPAD reads as full (308 from the
+    // centre, a trigger at 180).
+    const std::int32_t full[6] = {-RTHOME_AXIS_FULL, RTHOME_AXIS_FULL, 0, 0, RTHOME_AXIS_FULL, 0};
+    Report f;
+    rtsrc_classic_put(f.b + RTSRC_RAW_CL, full);
+    EXPECT_EQ(static_cast<std::int16_t>((f.b[RTSRC_RAW_CL + 2] << 8) | f.b[RTSRC_RAW_CL + 3]), -308);
+    EXPECT_EQ(static_cast<std::int16_t>((f.b[RTSRC_RAW_CL + 4] << 8) | f.b[RTSRC_RAW_CL + 5]), 308);
+    EXPECT_EQ(static_cast<int>(f.b[RTSRC_RAW_CL + 10]), 180);
+}
+
 int main() {
     TestFloats();
     TestButtons();
@@ -631,6 +666,7 @@ int main() {
     TestHomeAsk();
     TestHomeOnlyNoCombo();
     TestRawAsKpadReadsIt();
+    TestRawPutReadsBack();
     TestRawDevices();
     TestGoneAndStale();
     if (g_failures != 0) {

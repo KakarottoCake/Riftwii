@@ -153,6 +153,14 @@ struct rtsrc_classic {
  * controller, or another device). */
 int rtsrc_classic_raw(const uint8_t* status, struct rtsrc_sample* out, uint32_t* hold);
 
+/* rtsrc_classic_raw's sticks and triggers the other way: `axes` (as
+ * rtsrc_sample has them, over RTHOME_AXIS_FULL) put in a raw Classic
+ * Controller report whose buttons are at `cl` (RTSRC_RAW_CL in WPAD's
+ * status), so the game's KPAD read of that report and rtsrc_classic_raw
+ * both read them back (to within one step). The buttons are left as they
+ * are. */
+void rtsrc_classic_put(uint8_t* cl, const int32_t* axes);
+
 /* What the game's KPAD read on `channel` found: `found` 1, a Classic
  * Controller's sample (`sample`); 0, nothing new (no sample this read, or
  * an error other than "no controller"): the last one stands; -1, no Classic

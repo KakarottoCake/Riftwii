@@ -179,18 +179,21 @@ void rtgcwii_classic(struct rtgcwii* w, uint32_t channel, uint32_t* hold, uint32
     }
     *hold = w->hold[channel];
     rtdeliver_take(&w->deliver, channel, w->src.samples[channel], *hold, trig, release);
-    {
-        struct rtsrc_sample p;
-        rtsrc_latest(&w->src, channel, &p);
-        for (i = 0; i < 6; ++i) axes[i] = p.axes[i];
-        /* A USB pad with its shoulders known: L and R are its top shoulder
-         * buttons (rtshape_classic_buttons), so the analog L and R are
-         * those, all the way or not, as a Wii U Pro Controller's are
-         * (rtpro.c), not its lower triggers'. */
-        if (p.extra & GCAD_EXTRA_SHOULDERS) {
-            axes[4] = p.extra & GCAD_EXTRA_L ? RTHOME_AXIS_FULL : 0;
-            axes[5] = p.extra & GCAD_EXTRA_R ? RTHOME_AXIS_FULL : 0;
-        }
+    rtgcwii_classic_axes(w, channel, axes);
+}
+
+void rtgcwii_classic_axes(const struct rtgcwii* w, uint32_t channel, int32_t axes[6]) {
+    struct rtsrc_sample p;
+    uint32_t i;
+    rtsrc_latest(&w->src, channel, &p);
+    for (i = 0; i < 6; ++i) axes[i] = p.axes[i];
+    /* A USB pad with its shoulders known: L and R are its top shoulder
+     * buttons (rtshape_classic_buttons), so the analog L and R are those,
+     * all the way or not, as a Wii U Pro Controller's are (rtpro.c), not
+     * its lower triggers'. */
+    if (p.extra & GCAD_EXTRA_SHOULDERS) {
+        axes[4] = p.extra & GCAD_EXTRA_L ? RTHOME_AXIS_FULL : 0;
+        axes[5] = p.extra & GCAD_EXTRA_R ? RTHOME_AXIS_FULL : 0;
     }
 }
 

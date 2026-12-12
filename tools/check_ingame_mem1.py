@@ -68,6 +68,10 @@ CAPS = {
     # controller is Wii Remote 1, not its port's number): 736 bytes, under
     # its family's budget. The adapter-only one (padac) has no USB pads and
     # leaves it out.
+    # Set again by the same rule on 12 Dec for padc: the stand-in's raw
+    # Classic Controller statuses carry its sticks and triggers as well as
+    # its buttons (Mario Kart Wii steers from them: a USB pad's left stick
+    # was dead there on the console): 256 bytes, under its family's budget.
     # Set again by the same rule on 12 Dec for in-game screenshots on the
     # ports the stand-ins play (the combo watched in the pad code, which
     # hides those ports from the game's PADRead): seven of the eight builds
@@ -78,7 +82,7 @@ CAPS = {
     "padn": 24064,    # 23,712 (26,240)
     "padan": 12288,   # 11,840 (14,176)
     "padpn": 17664,   # 17,408 (19,360)
-    "padc": 39168,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots
+    "padc": 39424,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots
     "padac": 25856,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons; 25,824 with screenshots
     "padw": 51200,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons; 50,848 with screenshots
     "padaw": 38912,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots

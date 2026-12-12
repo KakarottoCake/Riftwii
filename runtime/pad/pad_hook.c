@@ -2792,9 +2792,21 @@ PAD_SEGMENT(unified) void pad_on_unified(struct rt_pad_context* c, int32_t chan,
                 entry[c->kpad_unified_bytes - 2u] = written != 0 ? written : raw[RTHOME_WPAD_STATUS_BYTES - 2u];
             }
 #else
+#ifndef RT_PAD_FORM_GAMECUBE
+            /* The Classic Controller's sticks and triggers too, as the KPAD
+             * read has them: Mario Kart Wii reads a Classic Controller's
+             * sticks from these raw statuses, so with buttons alone its
+             * steering was dead (console, 12 Dec: a DualSense and a Switch
+             * Pro Controller as Classic Controllers on Default). */
+            rtgcwii_classic_axes((const struct rtgcwii*)(uintptr_t)c->gcwii, (uint32_t)chan, axes);
+#endif
             for (i = 0; i < count; ++i) {
-                rthome_wpad_status(status + (uint32_t)i * c->kpad_unified_bytes, 0, hold);
-                pad_unified_format(c, status + (uint32_t)i * c->kpad_unified_bytes);
+                uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
+                rthome_wpad_status(entry, 0, hold);
+#ifndef RT_PAD_FORM_GAMECUBE
+                rtsrc_classic_put(entry + RTSRC_RAW_CL, axes);
+#endif
+                pad_unified_format(c, entry);
             }
 #endif
         }

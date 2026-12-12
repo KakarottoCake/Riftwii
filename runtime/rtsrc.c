@@ -235,6 +235,26 @@ static int32_t rtsrc_raw_trigger(uint8_t value) {
     return numerator > RTHOME_AXIS_FULL ? RTHOME_AXIS_FULL : numerator;
 }
 
+/* A numerator over RTHOME_AXIS_FULL as the raw reading rtsrc_raw_axis takes
+ * back to it: 0 at rest, else `rest` plus its share of `span`. */
+static int32_t rtsrc_raw_value(int32_t numerator, uint32_t rest, uint32_t span) {
+    uint32_t magnitude = (uint32_t)(numerator < 0 ? -numerator : numerator);
+    if (magnitude == 0) return 0;
+    magnitude = rest + ((magnitude * span + RTHOME_AXIS_FULL / 2) >> 8);  /* over RTHOME_AXIS_FULL, 256 */
+    return numerator < 0 ? -(int32_t)magnitude : (int32_t)magnitude;
+}
+
+void rtsrc_classic_put(uint8_t* cl, const int32_t* axes) {
+    uint32_t k;
+    for (k = 0; k < 4; ++k) {
+        const uint32_t v = (uint32_t)rtsrc_raw_value(axes[k], RTSRC_CL_STICK_DEAD, RTSRC_CL_STICK_SPAN);
+        cl[2u + 2u * k] = (uint8_t)(v >> 8);
+        cl[3u + 2u * k] = (uint8_t)v;
+    }
+    cl[10] = (uint8_t)rtsrc_raw_value(axes[4], RTSRC_CL_TRIGGER_REST, RTSRC_CL_TRIGGER_SPAN);
+    cl[11] = (uint8_t)rtsrc_raw_value(axes[5], RTSRC_CL_TRIGGER_REST, RTSRC_CL_TRIGGER_SPAN);
+}
+
 int rtsrc_classic_raw(const uint8_t* status, struct rtsrc_sample* out, uint32_t* hold) {
     const uint8_t device = status[RTSRC_RAW_DEVICE];
     const int8_t error = (int8_t)status[RTSRC_RAW_ERROR];
