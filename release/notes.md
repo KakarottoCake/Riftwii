@@ -46,7 +46,7 @@ have it, or that haven't changed since the last release's tag.
 ### Memory and download
 - **RiftWii takes less memory.** The translations, the credits and the 40 built-in USB controller layouts are packed tighter and unpacked only when they're needed, and the controller button pictures take less room. That frees memory for the menu now and for new features later (#745, #746).
 - **The download and the update are smaller** (about 140 KB less), because the menu's six translations no longer each carry their own copy of the English text.
-- **Reading the Wii's own files is fixed on a real Wii.** A read whose size wasn't a multiple of 32 bytes could wipe a few bytes right after it in RiftWii's memory. Dolphin doesn't show this, only a console does. Thanks to quatric for finding it (#745).
+- **Reading the Wii's own files is fixed on a real Wii.** A read whose size wasn't a multiple of 32 bytes could wipe a few bytes right after it in RiftWii's memory. Dolphin doesn't show this, only a console does. (#745)
 - **A USB controller's built-in layout is tried again** if memory ran short the first time, instead of leaving that controller unmapped until you unplug it.
 
 ## What to test

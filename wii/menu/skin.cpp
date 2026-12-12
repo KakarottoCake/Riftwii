@@ -608,7 +608,6 @@ void SetChannelCorners(const std::string& choice) {
     paint(channelCardOver9, true, true);
 }
 
-bool BarBump() { return MenuTheme().bar_bump; }
 
 bool HomeIos6() { return MenuTheme().home_ios6; }
 

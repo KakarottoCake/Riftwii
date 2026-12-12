@@ -60,7 +60,6 @@ author = RiftWii
 
 [shape]
 corners = 1
-bar = dip
 shelf_grain = yes
 gloss = yes
 # The HOME Menu as iOS 6 drew things (iBooks kept its books on a wooden shelf).

@@ -317,8 +317,20 @@ static void TestPlacement() {
     EXPECT_EQ(p.new_arena2_hi, p.data_base);
     EXPECT_EQ(p.new_arena2_lo, 0x90000800u);
     EXPECT_EQ(p.new_arena1_hi, 0x817E9E60u);
-    EXPECT_FALSE(riftwii::plan_resident_placement(0x817E9E60, 0x81240000, 0x90000800, 0x935E0000, 7840, 32, p, error,
-                                                  false, true));  // the code would stay in MEM1
+    // A game that leaves MEM1 alone can keep its code there and only its
+    // data at MEM2's top. No low-memory jumps consume the cheat list.
+    EXPECT_TRUE(riftwii::plan_resident_placement(0x817E9E60, 0x81240000, 0x90000800, 0x935E0000, 7840, 32, p, error,
+                                                 false, true, 0, 0x91100000));
+    EXPECT_EQ(p.code_base, 0x817E9E60u - 7840u);
+    EXPECT_EQ(p.data_base, 0x935E0000u - 32u);
+    EXPECT_EQ(p.new_arena1_hi, p.code_base);
+    EXPECT_EQ(p.new_arena2_lo, 0x90000800u);
+    EXPECT_EQ(p.new_arena2_hi, p.data_base);
+    EXPECT_EQ(p.stage_base, p.data_base);
+    EXPECT_EQ(p.veneer_base, 0u);
+    EXPECT_TRUE(p.data_base >= 0x91100000u);
+    EXPECT_FALSE(riftwii::plan_resident_placement(0x817E9E60, 0x81240000, 0x90000800, 0x91100000, 7840, 32, p, error,
+                                                  false, true, 0, 0x91100000));
     // The code in MEM2, its veneers at the MEM1 arena's top (Brawl): only
     // their room comes off MEM1, on a 32-byte line.
     EXPECT_TRUE(riftwii::plan_resident_placement(0x817E9E60, 0x81240000, 0x90000800, 0x935E0000, 7840, 32, p, error, true,

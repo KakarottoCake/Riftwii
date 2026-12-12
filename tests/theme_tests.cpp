@@ -58,10 +58,12 @@ static void test_default_theme() {
     EXPECT_EQ(notes.size(), 0U);
     EXPECT_TRUE(themes_equal(def, parsed_bom));
 
-    // The bar dips unless a theme says bump.
-    EXPECT_TRUE(!def.bar_bump);
+    // The retired bar key (Home's bar always dips now): older themes that
+    // still set it load with no notes, as if the line were not there.
     notes.clear();
-    EXPECT_TRUE(parse_theme("[shape]\nbar = bump\n", notes).bar_bump);
+    EXPECT_TRUE(themes_equal(def, parse_theme("[shape]\nbar = bump\n", notes)));
+    EXPECT_EQ(notes.size(), 0U);
+    EXPECT_TRUE(themes_equal(def, parse_theme("[shape]\nbar = dip\n", notes)));
     EXPECT_EQ(notes.size(), 0U);
     // Covers stand on their own unless a theme frames them.
     EXPECT_TRUE(!def.cover_frames);

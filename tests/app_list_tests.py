@@ -119,6 +119,34 @@ class CacheTests(unittest.TestCase):
         with self.assertRaises(app_list.urllib.error.URLError):
             self.download(refused)
 
+    def test_a_timeout_names_the_address(self):
+        # urlopen raises a bare TimeoutError when a read stalls, and its
+        # message is only "timed out".
+        def stalled(request, timeout=None):
+            raise TimeoutError("timed out")
+
+        with self.assertRaises(app_list.urllib.error.URLError) as caught:
+            self.download(stalled)
+        self.assertEqual(str(caught.exception), "https://example.com/app.zip could not be reached (timed out)")
+
+        server = FakeServer(b"one")
+        self.download(server)
+        self.assertEqual(self.download(stalled), b"one")
+
+    def test_a_reply_cut_short_names_the_address(self):
+        # A chunked reply that stops mid-file raises IncompleteRead, an
+        # HTTPException rather than an OSError.
+        def cut_short(request, timeout=None):
+            raise app_list.http.client.IncompleteRead(b"par", 10)
+
+        with self.assertRaises(app_list.urllib.error.URLError) as caught:
+            self.download(cut_short)
+        self.assertIn("https://example.com/app.zip could not be reached", str(caught.exception))
+
+        server = FakeServer(b"one")
+        self.download(server)
+        self.assertEqual(self.download(cut_short), b"one")
+
     def test_missing_file_is_not_hidden_by_the_copy(self):
         server = FakeServer(b"one")
         self.download(server)

@@ -447,7 +447,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
     if (!plan_resident_placement(arena1_hi, options.mem1_floor, arena2_lo, arena2_end, blob.size,
                                  static_cast<std::uint32_t>(payload.size()) + bounce_bytes + fs_bytes + rvz_bytes + restart_bytes,
                                  place, error, code_in_mem2, options.mem2_top,
-                                 options.veneers_at_arena_top ? kResidentArenaTopVeneerBytes : 0)) {
+                                 options.veneers_at_arena_top ? kResidentArenaTopVeneerBytes : 0, options.mem2_floor)) {
         return false;
     }
     // Where the veneers into code in MEM2 are written from: the code
@@ -752,11 +752,11 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
              options.mem1_veneers);
     }
     if (place.new_arena2_hi != 0) {
-        logf("Resident: at the top of MEM2, 0x%08x, the MEM2 arena end 0x%08x -> 0x%08x (the game clears MEM1's top "
-             "and uses MEM2's bottom)\n", place.data_base, arena2_end, place.new_arena2_hi);
+        logf("Resident: data at MEM2's top, 0x%08x, MEM2 arena end 0x%08x -> 0x%08x\n",
+             place.data_base, arena2_end, place.new_arena2_hi);
     }
     if (place.data_bytes != 0) {
-        logf("Resident: %u bytes of data at 0x%08x (staged at 0x%08x), MEM2 arena start 0x%08x -> 0x%08x, end 0x%08x kept\n",
+        logf("Resident: %u bytes of data at 0x%08x (staged at 0x%08x), MEM2 arena start 0x%08x -> 0x%08x, original end 0x%08x\n",
              place.data_bytes, place.data_base, place.stage_base, arena2_lo, place.new_arena2_lo, arena2_end);
     }
     if (in_place_bytes != 0) {

@@ -1514,7 +1514,7 @@ bool ctgp_dia_verify_signature(const CtgpUpdateRead& read, std::uint64_t size, c
     // rule (a DSA signature of the SHA-1 of the whole file, length zeroed,
     // these 48 bytes in the signature's place) and this pattern were learned
     // from CTGP-R's own channel; the pattern is carried as data and the
-    // checking code is RiftWii's. Recorded in NOTICE.md, README.md's Credits
+    // checking code is RiftWii's. Recorded in NOTICE.md, CREDITS.md
     // and wii/menu/credits.cpp.
     static const std::uint8_t kFill[0x30] = {
         0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF,

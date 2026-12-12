@@ -69,10 +69,10 @@ Controls the painted parts' shape:
   shaded body, a soft white gloss and a fine inner edge, including tiles,
   prompts, list cards, option arrows, switches and keyboard keys. The gloss
   is quieter on dark colours. Picture frames stay flat unless this is `yes`.
-- `bar`: `dip` or `bump`. Home's bottom bar sinks in the middle with the
-  clock in the dip and the date under it, as the Wii Menu's (`dip`, the
-  default), or rises there with the clock above it (`bump`). A theme's own
-  `bar.png` should have the same shape.
+- `bar`: no longer used. Home's bottom bar always sinks in the middle with
+  the clock in the dip and the date under it, as the Wii Menu's, and a
+  theme's own `bar.png` should have that shape. Older themes that still say
+  `bar = dip` or `bar = bump` load as before; the line is ignored.
 - `home_menu`: `wii` or `ios6`. The HOME Menu as the Wii's own (`wii`, the
   default: black bars, round pale buttons) or as iOS 6 drew things
   (`ios6`: glossy bars in the `bar` colour, dark linen between them,
@@ -227,7 +227,7 @@ Pictures ending in `_over` are the highlighted versions. Transparency
 | `pointer1` to `pointer4` | 96x96 | Each player's pointer; the fingertip must be at the centre (48, 48) |
 | `shelf` | 256x64 | Home's shelf: rows 0-47 are its top (the far edge first), rows 48-63 its front edge. It repeats along the shelf, so make the left and right edges meet |
 | `background_wide` | 856x480 | `background` for a widescreen menu (optional) |
-| `bar_wide` | 856x124 | `bar` for a widescreen menu, its dip (or bump) in the middle (optional) |
+| `bar_wide` | 856x124 | `bar` for a widescreen menu, its dip in the middle (optional) |
 | `background_shelf` / `background_shelf_wide` | 640x480 / 856x480 | `background` / `background_wide` while Home shows the shelf, the carousel or 3D covers (Settings > Home tiles), for a background drawn to go with Home's rows of covers (optional) |
 | `background_plain` / `background_plain_wide` | 640x480 / 856x480 | `background` / `background_wide` on every screen but Home, for a background drawn around Home (Bookshelf: its wall without the shelves) (optional) |
 | `background_channels` / `background_channels_wide` | 640x480 / 856x480 | `background` / `background_wide` while Home shows Channels, for a background drawn to go with its three rows (Bookshelf: a shelf under each) (optional) |

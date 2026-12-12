@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "riftwii/blobstate.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
@@ -26,23 +27,25 @@
 //
 // It is on when the menu saw a Pro Controller, a mapped USB pad is connected
 // at launch and its hook is active, or settings.txt says wpad_log = on;
-// never in a code build or a game that clears MEM1's top.
+// never in a code build or a MEM1-clearing game that cannot run MEM2 code.
 // settings.txt pro_controller = off keeps the
 // trace and leaves the traffic alone. The blob goes below the MEM1 arena's
 // top, under the other blobs, its log at the bottom of the MEM2 arena,
-// above theirs. Anything in the way turns it off with a reason for the
+// above theirs. A state floor moves only the log to MEM2's top; a low-memory
+// veneer moves code there too, without an exit hook or a saved report.
+// Anything in the way turns it off with a reason for the
 // log, never fails the launch.
 namespace riftwii::wii {
 
 struct WpadLogHook {
     bool active = false;
-    bool record = true;               // report buffer, print hooks and NAND save
+    bool record = true;               // report buffer and print hooks; NAND save only with code in MEM1
     std::vector<std::uint32_t> stubs;  // the print functions hooked
-    std::uint32_t exit_site = 0;       // __OSLaunchMenu's "li rZ,0"
+    std::uint32_t exit_site = 0;       // __OSLaunchMenu's "li rZ,0", 0: no exit hook in MEM2
     std::uint32_t ioctlv = 0;          // IOS_IoctlvAsync (0: no Bluetooth trace or translator)
     bool translate = false;            // the Pro Controller translator, else the trace only
     std::uint32_t tables = 0;          // the game's encryption lookup tables (riftwii/wpadlog.hpp), 0: none
-    std::uint32_t code_base = 0;       // the blob (MEM1)
+    std::uint32_t code_base = 0;       // the blob (MEM1, or MEM2 with `veneer`)
     std::uint32_t code_bytes = 0;
     std::uint32_t print_entry = 0;
     bool usb_diagnostics = false;
@@ -50,6 +53,13 @@ struct WpadLogHook {
     std::uint32_t state_bytes = 0;
     std::uint32_t new_arena1_hi = 0;
     std::uint32_t new_arena2_lo = 0;
+    // A game that clears MEM1's top (Resident Evil 4, 007 Quantum of Solace):
+    // the blob and its log go to the top of the MEM2 arena (its end,
+    // new_arena2_hi, comes down), reached through 3 veneers in low MEM1
+    // (print, unused exit slot, IOS_IoctlvAsync). The exit stays unhooked:
+    // its mid-function site needs registers these veneers would clobber.
+    std::uint32_t veneer = 0;  // 0: the blob is in MEM1
+    std::uint32_t new_arena2_hi = 0;  // top code or state reservation, else zero
     // What the Pro Controller test did to the firmware probe (RTWLOG_PROBE_*),
     // kept in the log's header: boot.log ends before it is done.
     std::uint32_t probe = 0;
@@ -81,10 +91,13 @@ bool pro_translator_every_link();
 // file to a pack's save folder), all 0 to search the game; `known_ioctlv`
 // the IOS_IoctlvAsync the resident found (0: searched). `pros` are the
 // Pro Controller pairings' addresses, as SYSCONF keeps them.
+// The placement can move code and state to MEM2's top through a
+// veneer, or move only state above the game's and loader's private floor.
 bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                    const std::uint32_t known_ios[4], std::uint32_t known_ioctlv,
                    const std::vector<std::array<std::uint8_t, 6>>& pros, bool translate, bool record,
-                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why);
+                   const std::vector<MemoryPatch>& patches, WpadLogHook& out, std::string& why,
+                   const BlobHookPlacement& placement = {});
 
 // After the patches, the cheats, the other blobs' hooks and Return to
 // RiftWii, which finds __OSLaunchMenu by the instruction the exit hook takes.

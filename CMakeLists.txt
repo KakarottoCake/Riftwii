@@ -289,6 +289,7 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(NAME mod_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/mod_list_tests.py)
+        add_test(NAME ingame_mem1 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/ingame_mem1_tests.py)
     endif()
     add_executable(nandpermissions_tests tests/nandpermissions_tests.cpp wii/launch/nandpermissions.cpp)
     target_include_directories(nandpermissions_tests PRIVATE

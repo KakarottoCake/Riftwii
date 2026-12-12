@@ -12,7 +12,7 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 * **3D covers turn on a big wheel** now: the picked game stands tall at the top, the rest lean down the sides. Small libraries lie in one row.
 * **The disc drive has its own 3D case** in that view.
 * **RiftWii takes less memory and the download is smaller.** That leaves room for new features.
-* **Reading the Wii's own files is fixed on a real Wii** (it could wipe a few bytes of RiftWii's memory; thanks quatric).
+* **Reading the Wii's own files is fixed on a real Wii** (it could wipe a few bytes of RiftWii's memory).
 * Also: a USB controller's built-in layout is tried again if memory ran short the first time.
 
 Please test: start RiftWii on a real Wii or Wii U, from the Homebrew Channel and from the channel, and check the menu comes up (the memory changes were only tried in Dolphin). Then scroll the 3D covers view and try a USB controller that has no file on the SD card.

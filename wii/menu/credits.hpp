@@ -16,4 +16,17 @@ namespace riftwii::wii {
 // A character wider than `width` is kept whole on its own line.
 std::vector<std::string> CreditsLines(std::size_t width);
 
+// The same lines with how each is shown. In credits.txt a line starting
+// with "# " is a section's heading; inside the sections, an entry
+// "Name // what it gave" shows its name on a line of its own and the rest,
+// wrapped `width` - 3 bytes wide, indented under it, and one with no " // "
+// is all names. The notice above the first heading and the license are
+// plain text.
+struct CreditLine {
+    enum class Style { Plain, Heading, Name, Detail };
+    std::string text;
+    Style style = Style::Plain;
+};
+std::vector<CreditLine> CreditsRows(std::size_t width);
+
 }  // namespace riftwii::wii

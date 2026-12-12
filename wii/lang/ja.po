@@ -3666,8 +3666,8 @@ msgstr "キーあり"
 msgid "No API key"
 msgstr "APIキーなし"
 
-msgid "Emulator covers: libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers."
-msgstr "エミュレータのカバー：libretro-thumbnailsの参加者、MobyGames、Fandom。予備のカバー：SteamGridDBの参加者。元の画像はゲームの開発者と発売元のものです。"
+msgid "Emulator covers // libretro-thumbnails contributors, MobyGames and Fandom. Optional covers: SteamGridDB contributors. Original artwork belongs to the games' developers and publishers."
+msgstr "エミュレータのカバー // libretro-thumbnailsの参加者、MobyGames、Fandom。予備のカバー：SteamGridDBの参加者。元の画像はゲームの開発者と発売元のものです。"
 
 msgid "Mod files are missing"
 msgstr "MODのファイルがありません"
@@ -3870,8 +3870,8 @@ msgstr "ゲームを準備できませんでした"
 msgid "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log."
 msgstr "WADの破損、SDカードの空き容量やロックを確認して、もう一度お試しください。詳細はsd:/riftwii/session.logにあります。"
 
-msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew: read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
-msgstr "DolphinのESサービス（GPL-2.0-or-later）とwiibrew：本体に書き込まず、IOSを使ってWADのタイトルキーを読み出すしくみを参照しました。コードやキーの値はコピーしていません。"
+msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
+msgstr "DolphinのESサービス（GPL-2.0-or-later）とwiibrew // 本体に書き込まず、IOSを使ってWADのタイトルキーを読み出すしくみを参照しました。コードやキーの値はコピーしていません。"
 
 msgid "No games here"
 msgstr "ここにゲームはありません"
@@ -5001,8 +5001,8 @@ msgstr "その他のタイトル"
 msgid "Emulated + Wii"
 msgstr "仮想NANDとWii"
 
-msgid "CTGP-R's channel: how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
-msgstr "CTGP-Rのチャンネル：CTGP-Rが更新ファイルとハッシュ一覧に署名するしくみ（署名が対象とする範囲と、署名の代わりに入れる48バイトの固定パターン）を、動作の資料として参照しました。このパターンとCTGP-Rの公開署名キーはデータとして収録しています。コードはコピーしていません。"
+msgid "CTGP-R's channel // how CTGP-R signs its update files and hash lists (what the signature covers and the 48-byte filler pattern that stands in for it), read as documentation of behavior. The pattern and CTGP-R's public signing key are carried as data; no code is copied."
+msgstr "CTGP-Rのチャンネル // CTGP-Rが更新ファイルとハッシュ一覧に署名するしくみ（署名が対象とする範囲と、署名の代わりに入れる48バイトの固定パターン）を、動作の資料として参照しました。このパターンとCTGP-Rの公開署名キーはデータとして収録しています。コードはコピーしていません。"
 
 msgid "The CTGP-R update on the SD card is for {1}, but this card's hash lists are for {2}, which is older, so its files can't be checked."
 msgstr "SDカードにあるCTGP-Rの更新は{1}用ですが、このカードのハッシュ一覧はそれより古い{2}用のため、ファイルを確認できません。"
@@ -6135,8 +6135,26 @@ msgstr "USB {1}は接続されていますが読み取れません。session.log
 msgid "USB scanning is waiting for earlier requests. Try again later, or restart the console."
 msgstr "USBの検索は前のリクエストを待っています。後でもう一度試すか、本体を再起動してください。"
 
-msgid "libogc: USB storage request lifetime and interface reference."
-msgstr "libogc：USBストレージのリクエスト管理とインターフェースの参考。"
+msgid "libogc // USB storage request lifetime and interface reference."
+msgstr "libogc // USBストレージのリクエスト管理とインターフェースの参考。"
+
+msgid "# Code in RiftWii"
+msgstr "# RiftWiiに含まれるコード"
+
+msgid "# Learned from"
+msgstr "# 参考にしたもの"
+
+msgid "# Fonts, pictures and music"
+msgstr "# フォント、画像、音楽"
+
+msgid "# Translations"
+msgstr "# 翻訳"
+
+msgid "# Game names, covers and cheats"
+msgstr "# ゲーム名、カバー、チート"
+
+msgid "# The GNU General Public License, version 3"
+msgstr "# GNU一般公衆利用許諾書 第3版"
 
 msgid "USB {1} has no storage connection supported by this Wii. Try another USB enclosure."
 msgstr "USB {1}にはこのWiiで使えるストレージ接続がありません。別のUSBケースを試してください。"

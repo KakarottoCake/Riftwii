@@ -246,6 +246,17 @@ bool game_clears_mem1_top(const std::string& id) {
            (by_publisher && id_is(id, "RJ2") && id.compare(4, 2, "52") == 0);
 }
 
+// The Legend of Zelda: Twilight Princess (RZD): its MEM2 heap starts at a
+// fixed 0x91100000 whatever the arena's start says (the function that
+// takes the arena reads OSGetMEM2ArenaLo only to print it, at 0x802ccd84
+// in RZDE01 rev 2), and the 17 MiB below are the game's own. What RiftWii
+// put at the MEM2 arena's bottom was overwritten there: the pad code's way
+// back jumped into the game's data (an RVZ over the network, on a tester's
+// Wii U and in Felk Dolphin, 2612-495), and that RVZ's reads landed among
+// the game's own (no music on the tester's Wii U). The arena's end the game
+// keeps to: RiftWii's pieces go to MEM2's top, as Resident Evil 4's do.
+bool game_keeps_mem2_bottom(const std::string& id) { return id_is(id, "RZD"); }
+
 // Ghostbusters' SDK: the runtime's code at the top of MEM2 stopped it at
 // its first disc read (Dolphin: an instruction fetch from 0x93572248).
 bool game_runs_no_mem2_code(const std::string& id) { return id_is(id, "RGQ"); }

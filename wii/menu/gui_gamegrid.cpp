@@ -671,10 +671,9 @@ void GuiGameGrid::TurnPage(int delta) {
         std::swap(slots, leaving);
         for (Slot& s : leaving) s.scale = 1.0f;
         leavingPage = page;
-    } else if (carryFrom < 0 && !skin::BarBump()) {
+    } else if (carryFrom < 0) {
         // The old page slides out the other way inside the rows' band,
-        // while this one slides in (Draw). A bump theme puts its clock and
-        // page labels above the bar in this band, so only slide in the new page there.
+        // while this one slides in (Draw).
         f32 vx, vy, vw, vh;
         Menu_VisibleArea(&vx, &vy, &vw, &vh);
         const float top = static_cast<float>(TileY(0) - 16);

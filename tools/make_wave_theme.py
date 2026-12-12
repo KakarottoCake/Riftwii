@@ -71,7 +71,6 @@ author = RiftWii contributors
 # Softly rounded frosted glass, flat, lit by a white glow.
 corners = 0.8
 gloss = no
-bar = dip
 shelf_grain = no
 home_menu = wii
 

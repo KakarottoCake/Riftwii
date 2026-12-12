@@ -180,9 +180,11 @@ struct ResidentPlacement {
 // code_in_mem2: the code goes first in the MEM2 reservation (data_base ==
 // code_base, the data after it) and the MEM1 arena stays whole, for games
 // that size their heaps to all of MEM1 (Project+).
-// mem2_top (with code_in_mem2): code and data at the top of the MEM2 arena,
+// mem2_top: data (and code with code_in_mem2) at the top of the MEM2 arena,
 // where they are built (data_base == stage_base), and the arena's end comes
-// down to them; MEM1's arena top and MEM2's start stay. For games that
+// down to them; MEM2's start stays. Code in MEM1 still lowers its arena top.
+// mem2_floor bounds this reservation above a game's private MEM2 and the
+// loader's live memory. For games that
 // clear the top of MEM1 and use the bottom of MEM2 as they like (Resident
 // Evil 4: its audio RAM from 0x90004000).
 // mem1_veneer_bytes (with code_in_mem2, not mem2_top): that much of the
@@ -193,6 +195,7 @@ struct ResidentPlacement {
 bool plan_resident_placement(std::uint32_t arena1_hi, std::uint32_t mem1_floor, std::uint32_t arena2_lo,
                              std::uint32_t arena2_end, std::uint32_t blob_size, std::uint32_t extra_bytes,
                              ResidentPlacement& out, std::string& error, bool code_in_mem2 = false,
-                             bool mem2_top = false, std::uint32_t mem1_veneer_bytes = 0);
+                             bool mem2_top = false, std::uint32_t mem1_veneer_bytes = 0,
+                             std::uint32_t mem2_floor = 0);
 
 }  // namespace riftwii

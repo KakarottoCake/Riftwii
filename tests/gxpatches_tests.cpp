@@ -62,6 +62,15 @@ void test_protected() {
     EXPECT_FALSE(game_clears_mem1_top("RLBEWR"));  // play with the adapter on too
     EXPECT_TRUE(game_clears_mem1_top("RGQE70"));  // Ghostbusters: the hotel's PKE tutorial
     EXPECT_TRUE(game_clears_mem1_top("RJ2E52"));  // 007 Quantum of Solace: out of memory
+    // Twilight Princess: its MEM2 heap at a fixed 0x91100000, every region;
+    // its MEM1 top is kept, so it is not a game that clears it.
+    EXPECT_TRUE(game_keeps_mem2_bottom("RZDE01"));
+    EXPECT_TRUE(game_keeps_mem2_bottom("RZDP01"));
+    EXPECT_TRUE(game_keeps_mem2_bottom("RZDJ01"));
+    EXPECT_FALSE(game_clears_mem1_top("RZDE01"));
+    EXPECT_FALSE(game_keeps_mem2_bottom("RB4E08"));
+    EXPECT_FALSE(game_keeps_mem2_bottom("GZ2E01"));  // the GameCube version
+    EXPECT_FALSE(game_keeps_mem2_bottom("RMCE01"));
     // Brawl's match heap: the runtime's code to MEM2, every region; its
     // MEM1 top is kept, so it is not a game that clears it.
     EXPECT_TRUE(game_needs_runtime_code_in_mem2("RSBE01"));

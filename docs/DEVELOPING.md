@@ -613,7 +613,7 @@ py -3.13 tools/release_notes.py render --version YYMM-N --dol riftwii.dol --out 
 6. When a third-party piece is added: a row in `NOTICE.md` (what, where
    from with the commit, license), `SPDX-FileCopyrightText` lines (one per
    holder, above the license line) in each file that follows it, and a
-   line in the README's Credits and in
+   line in `CREDITS.md` and in
    `wii/menu/credits.txt`. Binaries built from someone else's source ship
    with that source, as `vendor-gecko/` does.
 

@@ -30,6 +30,11 @@ namespace riftwii {
 constexpr std::uint32_t kCodeHandlerAddress = 0x80001800;
 constexpr std::uint32_t kCodeHandlerEntry = 0x800018A8;
 constexpr std::uint32_t kCodeListAddress = 0x800022A8;
+// When low-memory veneers occupy 0x80002300 up (resident runtime / virtual SD
+// card, crash recorder, screenshots, Wii Remote log), an ordinary cheat list
+// is relocated past them in low MEM1 so C2/C0 assembly codes can still branch
+// into it.
+constexpr std::uint32_t kLowCodeListStart = 0x80002480;
 constexpr std::uint32_t kCodeListEnd = 0x80003000;
 
 enum class CodeHook { Retrace, AudioFrame, GcRetrace };

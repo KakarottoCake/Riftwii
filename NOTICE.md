@@ -303,7 +303,7 @@ only (how its choices files and macros work), never copied. Behavioural referenc
   OS's interrupt handler table at 0x80003040. Behaviour only: neither
   project's code was read or copied for this, so no commit applies; the
   state machine, the second disc's checks and its MEM2 tables are
-  RiftWii's own. Nintendont is already credited in the README's Credits
+  RiftWii's own. Nintendont is already credited in CREDITS.md
   and `wii/menu/credits.txt`.
 
 ## Emulator artwork services
