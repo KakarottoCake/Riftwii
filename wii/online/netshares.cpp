@@ -74,21 +74,23 @@ public:
     void close() override { socket_.close(); }
     std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
-    // The TLS pool (entropy.hpp): the Wii has no random source of its own.
-    // EntropySeeded starts the pool when nothing has (autorun, a headless
-    // start) and says whether it holds more than the clock and the
-    // console's ID; when it doesn't, the login fails with its "no random
-    // numbers" error rather than send a key someone could guess. No more
-    // than the key exchange asks for. Each take renews the card's seed
-    // file (entropy.hpp has no way to take bytes without that write), once
-    // per SMB login.
+    // Whether the TLS pool (entropy.hpp) holds more than the clock and
+    // the console's ID. EntropySeeded starts the pool when nothing has
+    // (autorun, a headless start); the answer stays until RiftWii restarts.
     bool random_ready() const override { return EntropySeeded(); }
 
+    // The TLS pool: the Wii has no random source of its own. When it is
+    // not seeded the login fails with its "no random numbers" error
+    // rather than send a key someone could guess. No more than the key
+    // exchange asks for. Each take renews the card's seed file
+    // (entropy.hpp has no way to take bytes without that write), once per
+    // SMB login.
     bool random_bytes(std::uint8_t* out, std::size_t length) override {
         if (!EntropySeeded()) {
-            logf("SMB login: the random numbers have only the clock and the console's ID behind them "
-                 "(no seed file on the card, none of the console's settings readable), so the key "
-                 "exchange is refused\n");
+            logf("SMB login: only the clock and the console's ID are behind the random numbers: the "
+                 "card has no seed file with a mark (none, an old one, or one made from those two "
+                 "alone), and none of the console's settings could be read (or there was no memory "
+                 "or CONF_Init failed), so the key exchange is refused\n");
             return false;
         }
         EntropyTake(out, length);

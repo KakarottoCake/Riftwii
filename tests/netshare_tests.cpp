@@ -1219,6 +1219,24 @@ void smb_signing() {
         EXPECT(error.find("signature check") != std::string::npos);
     }
 
+    // Only ISOs in the root, every header READ reply badly signed: the scan
+    // fails as signing's, not "0 games found". Unsigned, the same share
+    // just skips the file.
+    for (const bool corrupt : {true, false}) {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.corrupt_signature = corrupt;
+        server.corrupt_command = 8;
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        std::vector<Game> games;
+        EXPECT(discover(client, address, games, error, nullptr, nullptr) == !corrupt);
+        EXPECT(client.signing_failed() == corrupt && games.empty());
+        if (corrupt) EXPECT(error.find("signature") != std::string::npos);
+    }
+
     // A CREATE reply with a wrong signature: the open's error says why.
     {
         Server server;
@@ -1269,6 +1287,29 @@ void smb_signing() {
         tight.info_length = 3840;
         Client tight_client(tight);
         EXPECT(!tight_client.connect(address, error));
+        EXPECT(tight_client.connect_failure() == ConnectFailure::Protocol);
+        // The thresholds (TargetInfo lengths are even): with the key the
+        // largest that fits is 3836 bytes, without it 3852, so 3840 is
+        // between them (the message is 236 + that, + 16 with the key).
+        for (const auto test : {std::pair<std::size_t, bool>{3836, true}, {3838, false}}) {
+            Server edge;
+            edge.challenge = true;
+            edge.require_signing = true;
+            edge.key_exchange = true;
+            edge.long_challenge = true;
+            edge.info_length = test.first;
+            Client edge_client(edge);
+            EXPECT(edge_client.connect(address, error) == test.second);
+        }
+        for (const auto test : {std::pair<std::size_t, bool>{3852, true}, {3854, false}}) {
+            Server edge;
+            edge.challenge = true;
+            edge.require_signing = true;
+            edge.long_challenge = true;
+            edge.info_length = test.first;
+            Client edge_client(edge);
+            EXPECT(edge_client.connect(address, error) == test.second);
+        }
     }
 
     // Play on a signing server is refused before any CREATE goes out.

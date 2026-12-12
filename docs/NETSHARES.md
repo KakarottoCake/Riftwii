@@ -146,11 +146,15 @@ The settings file is not added to problem reports.
     first take when the menu hasn't started it, as in a test build's
     autorun). The Wii has no random source of its own: the pool is
     seeded from the card's seed file (`sd:/riftwii/seed.bin`, renewed at
-    every take), the console's network connections, paired Wii Remotes
+    every take; 32 bytes of seed, plus a 4-byte `RWQ1` mark only when
+    the pool that wrote it had a source nobody outside the Wii could
+    guess, so an unmarked file, an old one or one made from the clock
+    and the console's ID alone, is stirred in but doesn't count as a
+    source), the console's network connections, paired Wii Remotes
     and nickname, its ID and the clock, and stirred with the Wii
-    Remotes' input while the menu runs. When neither the seed file nor
-    any of those settings could be read, so that only the clock and the
-    console's ID went in, the login fails with "there were no random
+    Remotes' input while the menu runs. When neither a marked seed file
+    nor any of those settings could be read, so that only the clock and
+    the console's ID went in (the answer holds until RiftWii restarts), the login fails with "there were no random
     numbers for the SMB login's key exchange" rather than send a key that
     could be guessed.
   The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,

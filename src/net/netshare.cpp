@@ -579,6 +579,13 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
             DiscHeader header;
             RvzVerdict verdict;
             if (!disc_header(share, path, entry, format, header, verdict, why)) {
+                // A reply that failed its signature closed the connection:
+                // the list would be partial, so the scan fails instead.
+                if (share.signing_failed()) {
+                    error = why;
+                    out.clear();
+                    return false;
+                }
                 note(log, context, "Skipped " + path + ": its disc header could not be read (" + why + ").");
                 continue;
             }
