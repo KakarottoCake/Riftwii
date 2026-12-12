@@ -280,6 +280,17 @@ void test_rewritten_offset_is_not_an_index() {
     sdk.text.put(at + 8, 0x38600000);                            // li r3,0
     sdk.text.put(at + 12, 0x7CC51A14);                           // add r6,r5,r3
     sdk.expect_found();
+    // The same through the tracked lis and addi forms.
+    for (std::uint32_t rewrite : {0x3C600000u,     // lis r3,0
+                                  0x38650000u}) {  // addi r3,r5,0
+        Sdk again(modern_shape());
+        const std::uint32_t where = again.expected[GC_EXI_SYNC] + 4 * (4 + 12);
+        again.text.put(where, 0x3CA00000 | (kOtherBlocks >> 16));
+        again.text.put(where + 4, 0x38A50000 | (kOtherBlocks & 0xFFFF));
+        again.text.put(where + 8, rewrite);
+        again.text.put(where + 12, 0x7CC51A14);
+        again.expect_found();
+    }
 }
 
 // The table's own register as the add's destination (add r0,r0,r4): the
