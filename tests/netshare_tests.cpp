@@ -1290,7 +1290,7 @@ void smb_signing() {
         // The thresholds (TargetInfo lengths are even): with the key the
         // largest that fits is 3836 bytes, without it 3852, so 3840 is
         // between them (the message is 236 + that, + 16 with the key).
-        for (const auto test : {std::pair<std::size_t, bool>{3836, true}, {3838, false}}) {
+        for (const auto& test : {std::pair<std::size_t, bool>{3836, true}, {3838, false}}) {
             Server edge;
             edge.challenge = true;
             edge.require_signing = true;
@@ -1300,7 +1300,7 @@ void smb_signing() {
             Client edge_client(edge);
             EXPECT(edge_client.connect(address, error) == test.second);
         }
-        for (const auto test : {std::pair<std::size_t, bool>{3852, true}, {3854, false}}) {
+        for (const auto& test : {std::pair<std::size_t, bool>{3852, true}, {3854, false}}) {
             Server edge;
             edge.challenge = true;
             edge.require_signing = true;
