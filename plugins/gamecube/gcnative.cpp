@@ -836,30 +836,14 @@ std::uint32_t find_unhandled_exception(const Code& code, const Dol& dol) {
         }
     }
     if (text == 0) return 0;
-    std::uint32_t found = 0;
-    code.each([&](std::uint32_t a, std::uint32_t w) {
-        if (found != 0 || (w & 0xFC1F0000) != 0x3C000000) return;  // lis rX,hi
-        const std::uint32_t reg = (w >> 21) & 31;
-        for (std::uint32_t b = a + 4; b <= a + 40; b += 4) {
-            const std::uint32_t add = code.at(b);
-            if ((add >> 26) != 14 || ((add >> 16) & 31) != reg) continue;  // addi rY,rX,lo
-            const std::uint32_t base = (w << 16) + static_cast<std::uint32_t>(static_cast<std::int16_t>(add & 0xFFFF));
-            if (base > text || text - base >= 0x200) return;
-            const std::uint32_t held = (add >> 21) & 31;
-            const std::uint32_t wanted = (14u << 26) | (3u << 21) | (held << 16) | (text - base);  // addi r3,rY,off
-            if (base == text && held == 3) {
-                found = function_start(code, a);
-                return;
-            }
-            for (std::uint32_t c = b + 4; code.has(c) && c < b + 0x300; c += 4)
-                if (code.at(c) == wanted) {
-                    found = function_start(code, a);
-                    return;
-                }
-            return;
-        }
-    });
-    return found;
+    std::vector<GcTextRange> ranges;
+    for (const Section& s : dol.text) ranges.push_back({s.address, s.address + static_cast<std::uint32_t>(s.bytes.size())});
+    const GcCodeReader reader = [&](std::uint32_t addr, std::uint32_t& word) {
+        if (!code.has(addr)) return false;
+        word = code.at(addr);
+        return true;
+    };
+    return find_gc_unhandled_exception(reader, ranges, text);
 }
 
 // ARAM DMA moves nothing in Wii mode (the blob's gc_aram_copy does the
@@ -2587,6 +2571,13 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const bool test_handover_480p = stat("sd:/riftwii/gc/test/handover480p", &st_press) == 0;
     const bool test_handover_480i = stat("sd:/riftwii/gc/test/handover480i", &st_press) == 0;
     const bool test_ave_keep = stat("sd:/riftwii/gc/test/avekeep", &st_press) == 0;
+    // Diagnostics for real-Wii hangs (Super Monkey Ball, GMBE8P / GM2E8P):
+    // leave the DSP sound program unpatched, let ARAM DMA interrupts fire
+    // immediately without the hold-back alarm, or skip Wii Remote Bluetooth
+    // polling during the game.
+    const bool test_no_dsp_patch = stat("sd:/riftwii/gc/test/nodsppatch", &st_press) == 0;
+    const bool test_no_ar_hold = stat("sd:/riftwii/gc/test/noarhold", &st_press) == 0;
+    const bool test_no_bt = stat("sd:/riftwii/gc/test/nobt", &st_press) == 0;
     // The first GameCube line of boot.log names every test switch that is
     // on, so a log from a run with one set (say a copied sd:/riftwii/gc/test/
     // folder) cannot be mistaken for a player's.
@@ -2615,6 +2606,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                          {test_handover_480p, "handover480p"},
                          {test_handover_480i, "handover480i"},
                          {test_ave_keep, "avekeep"},
+                         {test_no_dsp_patch, "nodsppatch"},
+                         {test_no_ar_hold, "noarhold"},
+                         {test_no_bt, "nobt"},
                          {test_reset, "reset"},
                          {test_exec, "exec"},
                          {test_disc_change, "discchange"}};
@@ -3650,11 +3644,19 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         ctx->flags |= GC_FLAG_SD_SLOW;
         logf("GameCube: the SD timing test is on, so each SD request takes at least 1.5 ms plus 0.12 ms per KB.\n");
     }
+    if (test_no_ar_hold) {
+        ctx->flags |= GC_FLAG_NO_AR_HOLD;
+        logf("GameCube: ARAM interrupt hold-back is off, as sd:/riftwii/gc/test/noarhold asks.\n");
+    }
     // The Wii Remotes' state (gc_bt.h), zeroed in MEM2's stage: the blob
     // opens the Bluetooth controller at the game's first PADRead. After
     // start-up, idle discovery is serviced by the heartbeat.
-    ctx->bt = bt_addr;
-    static_cast<gc_bt*>(staged(bt_addr))->map = controls;
+    if (test_no_bt) {
+        logf("GameCube: Wii Remote Bluetooth polling is off, as sd:/riftwii/gc/test/nobt asks.\n");
+    } else {
+        ctx->bt = bt_addr;
+        static_cast<gc_bt*>(staged(bt_addr))->map = controls;
+    }
     // A Triforce game's boards: what they answer with, then the hooks below.
     if (tri_addr != 0) {
         gc_tri_identity(*static_cast<gc_tri*>(staged(tri_addr)), game_id.size() > 3 ? game_id[3] : 'E');
@@ -4323,7 +4325,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         //  - in Dolphin, and for a program not in Nintendont's list, the game's
         //    ARAM addresses are raised.
         const bool on_wii = !extras.in_dolphin;
-        const unsigned dsp_patched = on_wii ? patch_dsp_programs(dol) : 0;
+        const unsigned dsp_patched = (on_wii && !test_no_dsp_patch) ? patch_dsp_programs(dol) : 0;
+        if (on_wii && test_no_dsp_patch) {
+            logf("GameCube: DSP sound program left unpatched, as sd:/riftwii/gc/test/nodsppatch asks.\n");
+        }
         std::vector<std::uint32_t> stub_words;
         // A game whose own checks need the SDK's ARAM addresses keeps them
         // (gxpatches.hpp's gc_keeps_aram_addresses).

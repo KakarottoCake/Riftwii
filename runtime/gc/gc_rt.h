@@ -324,6 +324,8 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_FLAG_NO_SI_SAMPLE 0x40000u  /* tests in Dolphin (sd:/riftwii/gc/test/nosisample): the SI's polling
                                         * interrupt is kept off, as a Wii with no GameCube controller plugged in
                                         * never raises it, so the PAD sampling stand-in runs (gc_sample_tick) */
+#define GC_FLAG_NO_AR_HOLD 0x100000u  /* diagnostics (sd:/riftwii/gc/test/noarhold): let ARAM DMA interrupts fire
+                                       * right away instead of holding ARINTMSK back on an alarm (gc_ar_hold) */
 
 /* Every flag shares the one word, so each must be its own single bit: the
  * sum equals the OR only when no two overlap, and a flag added on a bit that
@@ -333,12 +335,12 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
                          GC_FLAG_FAKE_REMOTE | GC_FLAG_FAKE_PRO | GC_FLAG_CRASH_BLACK | GC_FLAG_STREAM_ONLY | \
                          GC_FLAG_PROGRESSIVE | GC_FLAG_RESET_TEST | GC_FLAG_EXEC_TEST | GC_FLAG_DISC_TEST | \
                          GC_FLAG_SD_SLOW | GC_FLAG_WIDEN | GC_FLAG_PAD_TRACE_PENDING | GC_FLAG_TRACE_GAMEPLAY | \
-                         GC_FLAG_OLD_REBOOT | GC_FLAG_NO_SI_SAMPLE | GC_FLAG_HOME_ONLY)
+                         GC_FLAG_OLD_REBOOT | GC_FLAG_NO_SI_SAMPLE | GC_FLAG_HOME_ONLY | GC_FLAG_NO_AR_HOLD)
 #define GC_FLAGS_ALL_SUM (GC_FLAG_PRESS + GC_FLAG_CRASH + GC_FLAG_LEAVE + GC_FLAG_REMOTE_RUMBLE + GC_FLAG_RUMBLE_TEST + \
                           GC_FLAG_FAKE_REMOTE + GC_FLAG_FAKE_PRO + GC_FLAG_CRASH_BLACK + GC_FLAG_STREAM_ONLY + \
                           GC_FLAG_PROGRESSIVE + GC_FLAG_RESET_TEST + GC_FLAG_EXEC_TEST + GC_FLAG_DISC_TEST + \
                           GC_FLAG_SD_SLOW + GC_FLAG_WIDEN + GC_FLAG_PAD_TRACE_PENDING + GC_FLAG_TRACE_GAMEPLAY + \
-                          GC_FLAG_OLD_REBOOT + GC_FLAG_NO_SI_SAMPLE + GC_FLAG_HOME_ONLY)
+                          GC_FLAG_OLD_REBOOT + GC_FLAG_NO_SI_SAMPLE + GC_FLAG_HOME_ONLY + GC_FLAG_NO_AR_HOLD)
 /* The runtime is built as C99 (-Wpedantic rejects _Static_assert), so C uses an
  * array whose size goes negative when the check fails. */
 #ifdef __cplusplus
@@ -393,7 +395,8 @@ GC_FLAG_CHECK(gc_flags_single_bits, GC_FLAG_IS_BIT(GC_FLAG_PRESS) &&
                GC_FLAG_IS_BIT(GC_FLAG_TRACE_GAMEPLAY) &&
                GC_FLAG_IS_BIT(GC_FLAG_OLD_REBOOT) &&
                GC_FLAG_IS_BIT(GC_FLAG_NO_SI_SAMPLE) &&
-               GC_FLAG_IS_BIT(GC_FLAG_HOME_ONLY),
+               GC_FLAG_IS_BIT(GC_FLAG_HOME_ONLY) &&
+               GC_FLAG_IS_BIT(GC_FLAG_NO_AR_HOLD),
                "GC_FLAG_* values must be single bits");
 
 /* A stopped game's crash record remains available to problem reports

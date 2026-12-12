@@ -3134,7 +3134,9 @@ static void gc_ar_mask_set(int on) {
 
 static void gc_ar_hold(struct gc_rt_context* ctx, uint32_t length) {
     struct gc_rt_cold* cold = gc_cold(ctx);
-    const uint32_t msr = gc_irq_off();
+    uint32_t msr;
+    if (ctx->flags & GC_FLAG_NO_AR_HOLD) return;
+    msr = gc_irq_off();
     if (ctx->set_alarm != 0 && (cold->ar_held || (gc_read16(GC_DSP_CSR) & GC_DSP_CSR_ARINTMSK) != 0)) {
         const uint32_t end = gc_timebase() + GC_AR_HOLD_TICKS(length);
         gc_ar_mask_set(0);

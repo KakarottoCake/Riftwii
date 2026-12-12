@@ -316,6 +316,38 @@ void places_the_di_slots_last() {
     }
 }
 
+void finds_unhandled_exception_without_crossing_blr() {
+    // 2001 SDK layout (Super Monkey Ball, GMBE8P): OSPanic and
+    // __OSUnhandledException are adjacent and load the same .rodata string
+    // block base (0x801e66d0) into r31. Scanning past OSPanic's blr used to
+    // match __OSUnhandledException's `addi r3, r31, 0x7c` and hook OSPanic.
+    const std::uint32_t base = 0x800c3c9c;
+    const std::uint32_t text_addr = 0x801e674c;  // 0x801e66d0 + 0x7c
+    const std::vector<std::uint32_t> words = {
+        0x4E800020,  // 0x800c3c9c: previous function's blr
+        0x7C0802A6,  // 0x800c3ca0: OSPanic start
+        0x3CC0801E,  // lis r6, 0x801e
+        0x3BE666D0,  // addi r31, r6, 0x66d0
+        0x387F0000,  // addi r3, r31, 0
+        0x4E800020,  // 0x800c3cb0: OSPanic blr
+        0x7C0802A6,  // 0x800c3cb4: __OSUnhandledException start
+        0x3C80801E,  // lis r4, 0x801e
+        0x3BE466D0,  // addi r31, r4, 0x66d0
+        0x387F007C,  // addi r3, r31, 0x7c ("Unhandled Exception %d")
+        0x4E800020,  // __OSUnhandledException blr
+    };
+    const GcCodeReader reader = [&](std::uint32_t addr, std::uint32_t& out) -> bool {
+        if (addr < base || (addr - base) % 4u != 0) return false;
+        const std::size_t idx = (addr - base) / 4u;
+        if (idx >= words.size()) return false;
+        out = words[idx];
+        return true;
+    };
+    const std::vector<GcTextRange> ranges = {{base, base + static_cast<std::uint32_t>(words.size() * 4u)}};
+    EXPECT_EQ(find_gc_unhandled_exception(reader, ranges, text_addr), 0x800c3cb4u);
+    EXPECT_EQ(find_gc_unhandled_exception(reader, ranges, 0u), 0u);
+}
+
 int main() {
     finds_a_stack_at_the_top_of_mem1();
     finds_a_stack_after_the_sections();
@@ -332,6 +364,7 @@ int main() {
     refuses_bottom_collisions_and_bad_bounds();
     leaves_bi2_arguments_above_the_bottom_reservation();
     places_the_di_slots_last();
+    finds_unhandled_exception_without_crossing_blr();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;
