@@ -1298,7 +1298,7 @@ bool open_game(const ImageVolume& volume, const std::string& prefix, const std::
 // entry was stale; a menu action and a scan never run at the same time.
 constexpr const char* kImageCachePath = "sd:/riftwii/imagecache.txt";
 std::vector<CachedImage> g_image_cache;
-std::set<std::string> g_image_cache_seen;  // this scan's images without an ID in their name
+std::set<std::string> g_image_cache_seen;  // entries claimed by their own scan
 // The volumes this scan walked ("sd:/", "usb1:/"): only their entries can be
 // forgotten, so a drive that is not plugged in, or a WBFS drive in its
 // place, keeps the list of the one that will come back.
@@ -1318,11 +1318,6 @@ void read_image_cache() {
         logf("Scan: %s is not whole, so every image without an ID in its name is opened again\n", kImageCachePath);
 }
 
-const CachedImage* cached_image(const std::string& path, std::uint64_t size, std::uint64_t modified) {
-    read_image_cache();
-    return find_cached_image(g_image_cache, path, size, modified);
-}
-
 // The image that had this path before (another size or time, or a Wii image
 // now replaced by a GameCube one) is gone. `gamecube_too`: false leaves a
 // GameCube entry, which only the GameCube scan replaces.
@@ -1336,21 +1331,19 @@ void forget_image(const std::string& path, bool gamecube_too) {
     if (g_image_cache.size() != before) g_image_cache_changed = true;
 }
 
+const CachedImage* cached_image(const std::string& path, std::uint64_t size, std::uint64_t modified) {
+    read_image_cache();
+    const std::size_t before = g_image_cache.size();
+    const CachedImage* match = scan_cached_image(g_image_cache, path, size, modified);
+    if (g_image_cache.size() != before) g_image_cache_changed = true;
+    return match;
+}
+
 // The image's entry, written over the path's old one. Entries are told apart
 // by path, size and time; one already there as it would be written is kept,
 // so a scan that opens an image at every start (a GameCube RVZ) does not
 // rewrite the file each time.
 void store_image(const ImageGame& game, std::uint64_t size, std::uint64_t modified) {
-    const bool already = std::any_of(g_image_cache.begin(), g_image_cache.end(), [&](const CachedImage& entry) {
-        return entry.path == game.path && entry.size == size && entry.modified == modified &&
-               entry.gamecube == game.gamecube && entry.id == game.id && entry.title == game.title &&
-               entry.revision == game.revision && entry.disc_number == game.disc_number;
-    });
-    if (already) return;
-    forget_image(game.path, true);
-    // Never more than the file keeps: the oldest entries go first.
-    if (g_image_cache.size() >= kImageCacheMaxEntries)
-        g_image_cache.erase(g_image_cache.begin(), g_image_cache.begin() + (g_image_cache.size() + 1 - kImageCacheMaxEntries));
     CachedImage entry;
     entry.size = size;
     entry.modified = modified;
@@ -1360,8 +1353,7 @@ void store_image(const ImageGame& game, std::uint64_t size, std::uint64_t modifi
     entry.gamecube = game.gamecube;
     entry.title = game.title;
     entry.path = game.path;
-    // Out of memory: the image is simply opened again next time.
-    if (try_push_back(g_image_cache, std::move(entry))) g_image_cache_changed = true;
+    if (store_cached_image(g_image_cache, std::move(entry))) g_image_cache_changed = true;
 }
 
 // What the Wii scan, or picking a Wii game, found by opening an image. A
@@ -1439,10 +1431,11 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
     if (!game.id.empty()) { catalog.games.push_back(std::move(game)); return true; }
     // Opened at an earlier start and unchanged since: listed the same way,
     // with what its header said then. Picking it opens it again.
-    g_image_cache_seen.insert(path);
     if (const CachedImage* cached = cached_image(path, size, modified)) {
-        // A GameCube image: the GameCube scan lists it, from the same entry.
+        // Only the GameCube scan can keep this entry alive. In particular,
+        // a failed RVZ check must let the next Wii scan retry the file.
         if (cached->gamecube) return true;
+        g_image_cache_seen.insert(path);
         ++g_image_cache_hits;
         game.cached_wii = true;
         game.id = cached->id;
@@ -1462,13 +1455,17 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
     }
     remember_image(game, size, modified);
     if (game.gamecube) return true;
+    g_image_cache_seen.insert(path);
     logf("  %s \"%s\", %u piece(s)\n", game.id.c_str(), game.title.c_str(), pieces);
     catalog.games.push_back(std::move(game)); return true;
 }
 
 }  // namespace
 
-void forget_cached_gamecube(const std::string& path) { forget_image(path, true); }
+void forget_cached_gamecube(const std::string& path) {
+    forget_image(path, true);
+    write_image_cache();
+}
 
 bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uint64_t modified, ImageGame& game) {
     const CachedImage* cached = cached_image(path, size, modified);
@@ -1809,26 +1806,20 @@ bool slot_title_is_launchable(int slot, std::string& why) {
 }
 }
 
-// Read-only per-slot query: is there a title here that could actually be
-// launched, without touching the running IOS. Identity (d2x vs some other
-// cIOS) is still decided at launch by the F9/FA probe after the reload;
-// this decides whether a missing-cIOS warning is shown while games are
-// listed, and it is the same test that gates the reload itself, so the
-// warning and the launch never disagree.
-namespace {
+std::string GameCubeRescanMessage() {
+    return tr("This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.");
+}
 
 // A GameCube ISO listed from the image cache, picked: its header read now,
 // before its ID chooses the game's choices, memory card and fixes. A header
 // that no longer matches the entry corrects the listing and drops the entry,
 // so the next start opens the file again.
-bool refresh_cached_gamecube(ImageGame& game, std::string& error) {
-    ImageGame header = game;
+bool refresh_cached_gamecube(ImageGame& game) {
+    ImageGame header;
     if (!ReadGcImageHeader(game.path, header)) {
         logf("%s: %s was listed from %s but is no longer a readable GameCube image\n", device_name(game.device),
              game.path.c_str(), kImageCachePath);
         forget_image(game.path, true);
-        write_image_cache();
-        error = tr("this file is no longer a GameCube game RiftWii can read; use Settings > Drives > Look for games again");
         return false;
     }
     const bool same = header.id == game.id && header.title == game.title && header.revision == game.revision &&
@@ -1840,19 +1831,23 @@ bool refresh_cached_gamecube(ImageGame& game, std::string& error) {
         game.title = header.title;
         game.revision = header.revision;
         game.disc_number = header.disc_number;
-        game.display = display_title(titles(), game.id, game.path, game.title);
         forget_image(game.path, true);
-        write_image_cache();
     }
     game.cached_gamecube = false;
     return true;
 }
 
-}  // namespace
-
 bool check_image_game(ImageGame& game, std::string& error) {
     // Before the lock: reading a USB image takes it itself.
-    if (game.cached_gamecube && !refresh_cached_gamecube(game, error)) return false;
+    if (game.cached_gamecube) {
+        const bool readable = refresh_cached_gamecube(game);
+        write_image_cache();
+        if (!readable) {
+            error = GameCubeRescanMessage();
+            return false;
+        }
+        game.display = display_title(titles(), game.id, game.path, game.title);
+    }
     UsbLocked locked;
     if (game.checked) return !rvz_refused(game, error);
     if (game.wbfs_slot >= 0) {

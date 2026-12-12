@@ -42,6 +42,7 @@
 #include "riftwii/redirect.hpp"
 #include "riftwii/rvz.hpp"
 #include "riftwii/imagevolume.hpp"
+#include "riftwii/imagecache.hpp"
 #include "sdfile.hpp"
 #include "textfile.hpp"
 #include "umsdev.hpp"
@@ -68,16 +69,16 @@ public:
         // The size from the file's directory entry. libfat's seek to the end
         // follows the file's whole cluster chain, one FAT lookup per cluster
         // (some 44,000 for a full GameCube disc on a card of 32 KiB
-        // clusters), and the GameCube scan opens every image at every start.
+        // clusters), even though the scan needs only its header.
         struct stat st;
-        if (f_ && fstat(fileno(f_), &st) == 0) size_ = static_cast<std::uint64_t>(st.st_size);
+        if (f_ && fstat(fileno(f_), &st) == 0 && st.st_size > 0) size_ = static_cast<std::uint64_t>(st.st_size);
     }
     ~CardFile() override {
         if (f_) std::fclose(f_);
     }
     CardFile(const CardFile&) = delete;
     CardFile& operator=(const CardFile&) = delete;
-    bool ok() const { return f_ != nullptr; }
+    bool ok() const { return f_ != nullptr && size_ != 0; }
     std::uint64_t size() const override { return size_; }
     bool read(std::uint64_t offset, std::uint8_t* destination, std::size_t length) const override {
         if (offset > size_ || length > size_ - offset) return false;
@@ -186,12 +187,7 @@ bool read_gc_id(const std::string& path, std::string& id) {
     GcHead head;
     if (!read_gc_head(path, head)) return false;
     id.assign(reinterpret_cast<const char*>(head.bytes), 6);
-    // The ID names files downstream (an RVZ's group table, the choices
-    // file): a crafted header may fill it with slashes, so such an image
-    // is no image here.
-    for (char c : id)
-        if (c == '/' || c == '\\') return false;
-    return true;
+    return valid_gc_image_id(id);
 }
 
 // A range of the image's disc: a disc file, for the packs' planning.
@@ -621,11 +617,15 @@ bool FindGcImage(const std::string& game, const std::string& path, GcImage& out)
     auto matches = [&](const ImageGame& g, bool patched) {
         if (g.gc_patch_source.empty() == patched) return false;
         std::string id = g.id;
-        if (g.cached_gamecube && !read_gc_id(g.path, id)) return false;
+        if (g.cached_gamecube && !read_gc_id(g.path, id)) {
+            forget_cached_gamecube(g.path);
+            return false;
+        }
+        if (id != g.id) forget_cached_gamecube(g.path);
         if (id.compare(0, game.size(), game) != 0) return false;
         out.path = g.path;
         out.id = id;
-        if (patched) out.patch_source = g.gc_patch_source;
+        out.patch_source = g.gc_patch_source;
         return true;
     };
     for (const ImageGame& g : all) if (matches(g, false)) return true;
@@ -707,14 +707,9 @@ void add_gc_image(const std::string& full, const VolumeEntry& listing, std::vect
         g.rvz_chunk_bytes = found.chunk_bytes;
     }
     g.id.assign(reinterpret_cast<const char*>(head), 6);
-    // The ID names files downstream (an RVZ's group table, the choices
-    // file): a crafted header may fill it with slashes, so such an image
-    // is said in skipped instead of listed.
-    for (char c : g.id) {
-        if (c == '/' || c == '\\') {
-            skipped.note(full, "its game ID holds a slash, so it is not listed");
-            return;
-        }
+    if (!valid_gc_image_id(g.id)) {
+        skipped.note(full, "its game ID cannot safely name a folder, so it is not listed");
+        return;
     }
     g.disc_number = head[6];
     g.revision = head[7];
@@ -805,38 +800,43 @@ void scan_gc_directory(const std::string& directory, bool nested, bool report_ot
 // `folder_roots`: the folders besides games and wbfs whose subfolders are
 // game folders (gc_catalog_hidden_by).
 void append_gc_images(std::vector<ImageGame>& found, std::vector<ImageGame>& out,
-                      const std::vector<std::string>& folder_roots) {
+                      const std::vector<std::string>& folder_roots, GcScanCounts& counts) {
     std::vector<GcCatalogImage> images;
     if (!try_reserve(images, found.size())) {
         logf("GameCube scan: there is not enough memory to choose which images to list\n");
         return;
     }
-    for (const ImageGame& game : found) images.push_back({game.path, game.id, game.disc_number});
-    std::vector<int> hidden_by = gc_catalog_hidden_by(images, folder_roots);
-    // A cached entry's ID and disc number were not read at this scan. One
-    // that would hide, or be hidden, is read again first: a file swapped for
-    // another of the same size and time must not hide or replace a game.
-    bool refreshed = false;
-    for (std::size_t i = 0; i < found.size() && hidden_by.size() == found.size(); ++i) {
-        if (hidden_by[i] < 0) continue;
-        for (const std::size_t k : {i, static_cast<std::size_t>(hidden_by[i])}) {
-            ImageGame header;
-            if (!found[k].cached_gamecube || !ReadGcImageHeader(found[k].path, header)) continue;
-            // A changed header leaves the cache entry stale: drop it, so a later
-            // start opens the file again instead of listing the old title.
-            if (found[k].id != header.id || found[k].title != header.title ||
-                found[k].revision != header.revision || found[k].disc_number != header.disc_number)
-                forget_cached_gamecube(found[k].path);
-            found[k].id = header.id;
-            found[k].title = header.title;
-            found[k].revision = header.revision;
-            found[k].disc_number = header.disc_number;
-            found[k].cached_gamecube = false;
-            images[k] = {found[k].path, found[k].id, found[k].disc_number};
-            refreshed = true;
+    std::vector<int> hidden_by;
+    // A corrected ID can reveal another duplicate. Each pass that changes
+    // the grouping verifies at least one more file and never reopens it.
+    for (;;) {
+        images.clear();
+        for (const ImageGame& game : found) images.push_back({game.path, game.id, game.disc_number});
+        hidden_by = gc_catalog_hidden_by(images, folder_roots);
+        if (hidden_by.size() != found.size()) break;
+        bool regroup = false;
+        for (std::size_t index = 0; index < found.size(); ++index) {
+            if (hidden_by[index] < 0) continue;
+            for (const std::size_t member : {index, static_cast<std::size_t>(hidden_by[index])}) {
+                ImageGame& game = found[member];
+                if (!game.cached_gamecube) continue;
+                --counts.from_cache;
+                ++counts.opened;
+                if (!refresh_cached_gamecube(game)) {
+                    // An unreadable preferred copy must not hide a good one.
+                    game.cached_gamecube = false;
+                    game.path.clear();
+                    regroup = true;
+                } else if (game.id != images[member].id || game.disc_number != images[member].disc_number) {
+                    regroup = true;
+                }
+            }
         }
+        if (!regroup) break;
+        found.erase(std::remove_if(found.begin(), found.end(), [](const ImageGame& game) {
+            return game.path.empty();
+        }), found.end());
     }
-    if (refreshed) hidden_by = gc_catalog_hidden_by(images, folder_roots);
     if (hidden_by.size() != found.size()) {
         logf("GameCube scan: there is not enough memory to choose which images to list\n");
         return;
@@ -943,7 +943,7 @@ void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, Ciso
     }
     if (stop && stop()) return;
     skipped.finish(device == "sd" ? "SD" : "USB");
-    append_gc_images(found, out, walked);
+    append_gc_images(found, out, walked, counts);
     const unsigned elapsed_ms = static_cast<unsigned>(ticks_to_millisecs(gettime() - started));
     logf("%s scan: the GameCube scan opened %u image(s) and listed %u unchanged one(s) from the image cache "
          "in %u ms\n",
@@ -956,8 +956,7 @@ bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
     GcHead head;
     if (!read_gc_head(path, head)) return false;
     std::string id(reinterpret_cast<const char*>(head.bytes), 6);
-    // As the scan: an ID with a slash would name files outside their folder.
-    if (id.find_first_of("/\\") != std::string::npos) return false;
+    if (!valid_gc_image_id(id)) return false;
     game.id = id;
     game.disc_number = head.bytes[6];
     game.revision = head.bytes[7];
@@ -1178,36 +1177,24 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
     DiscLightActivity discLight;
     GcImage image = wanted;
     if (!image.patch_source.empty() && !PrepareGcPatch(image, error)) return false;
-    // An RVZ is checked again here, as a Wii game's is before its launch:
-    // one RiftWii cannot play stops now, with the reason.
-    if (GcImageIsRvz(image.path)) {
-        GcHead head;
-        if (!read_gc_head(image.path, head)) {
-            error = "cannot read " + image.path;
-            return false;
-        }
+    // Parental controls approved a specific game, not whatever now lives
+    // at this path. Check the prepared output too, before loading choices.
+    GcHead head;
+    if (!read_gc_head(image.path, head) ||
+        !gc_image_matches_id(std::string(reinterpret_cast<const char*>(head.bytes), 6), image.id)) {
+        logf("GameCube: %s can no longer be read as %s, so the game was not started.\n",
+             image.path.c_str(), image.id.c_str());
+        forget_cached_gamecube(image.path);
+        error = GameCubeRescanMessage();
+        return false;
+    }
+    if (head.rvz) {
         logf("GameCube: %s is an RVZ: %s\n", image.path.c_str(), head.describe.c_str());
         for (const std::string& r : head.verdict.reasons) logf("GameCube: %s\n", r.c_str());
         if (head.verdict.support == RvzSupport::Unsupported) {
             error = "This RVZ cannot be played. " +
                     (head.verdict.reasons.empty() ? std::string() : head.verdict.reasons.front());
             return false;
-        }
-    }
-    // A plain image's ID from its own header, as an RVZ's is checked above:
-    // the list may have named it from the image cache, and the ID picks the
-    // game's choices, memory card and fixes. Picking the game already
-    // checked it (check_image_game); this covers a launch that did not.
-    if (!GcImageIsRvz(image.path) && image.patch_source.empty()) {
-        ImageGame header;
-        if (!ReadGcImageHeader(image.path, header)) {
-            error = "cannot read " + image.path;
-            return false;
-        }
-        if (header.id != image.id) {
-            logf("GameCube: %s was listed as %s, its header says %s; starting it as %s\n", image.path.c_str(),
-                 image.id.c_str(), header.id.c_str(), header.id.c_str());
-            image.id = header.id;
         }
     }
     // The game's own options, from the file the menu keeps them in (the

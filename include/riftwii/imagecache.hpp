@@ -50,6 +50,16 @@ struct CachedImage {
 constexpr std::size_t kImageCacheMaxEntries = 8000;
 constexpr std::size_t kImageCacheMaxBytes = 2u << 20;
 
+// Replace the path's old listing. True only if the file needs rewriting.
+bool store_cached_image(std::vector<CachedImage>& entries, CachedImage entry);
+
+// The six header bytes become a folder name for prepared games.
+bool valid_gc_image_id(const std::string& id);
+
+// A request can name a prefix, but the header at launch must match the
+// entire ID that passed parental controls.
+bool gc_image_matches_id(const std::string& current, const std::string& authorized);
+
 // The entry for `path` that still matches the file (null for none), Wii or
 // GameCube: the Wii scan leaves a GameCube entry's image to the GameCube
 // scan, which lists a plain GameCube ISO from its entry (an RVZ is still
@@ -57,9 +67,13 @@ constexpr std::size_t kImageCacheMaxBytes = 2u << 20;
 const CachedImage* find_cached_image(const std::vector<CachedImage>& entries, const std::string& path,
                                      std::uint64_t size, std::uint64_t modified);
 
-// Entries that cannot be written as a line and read back the same (an ID
-// that is not one to six plain characters, a tab or line break in the title
-// or path, an empty path) are left out; at most kImageCacheMaxEntries, the
+// During a scan, discard stale entries even if opening their replacements
+// fails. A miss for another path leaves the cache alone.
+const CachedImage* scan_cached_image(std::vector<CachedImage>& entries, const std::string& path,
+                                    std::uint64_t size, std::uint64_t modified);
+
+// Unsafe paths, invalid IDs (GameCube needs all six characters) and fields
+// with control characters are left out; at most kImageCacheMaxEntries, the
 // last ones kept, and no more than kImageCacheMaxBytes in all. Empty when
 // memory for the text ran out.
 std::string serialize_image_cache(const std::vector<CachedImage>& entries);

@@ -57,8 +57,14 @@ bool same_path(const std::string& a, const std::string& b) {
 
 // The image path= names, else one whose ID is game= (all six characters,
 // or the first four).
-bool wanted(const HeadlessLaunch& h, const ImageGame& g) {
+bool wanted(const HeadlessLaunch& h, ImageGame& g) {
     if (!h.path.empty() && !same_path(g.path, h.path)) return false;
+    // USB requests can bypass FindGcImage. Match the requested ID against
+    // the file, not the previous occupant of this path.
+    if (g.cached_gamecube) {
+        std::string error;
+        if (!check_image_game(g, error)) return false;
+    }
     return h.game.empty() || g.id.compare(0, h.game.size(), h.game) == 0;
 }
 

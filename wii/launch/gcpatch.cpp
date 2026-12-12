@@ -19,6 +19,7 @@
 #include "progress.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/imagecache.hpp"
 #include "riftwii/vcdiff.hpp"
 #include "riftwii/imagevolume.hpp"
 
@@ -56,7 +57,14 @@ struct File {
         // libfat follows the file's whole cluster chain: the list's patch
         // check opens every GameCube original at every start.
         struct stat st;
-        if (f && mode[0] == 'r' && fstat(fileno(f), &st) == 0) size = static_cast<std::uint64_t>(st.st_size);
+        if (f && mode[0] == 'r') {
+            if (fstat(fileno(f), &st) != 0 || st.st_size <= 0) {
+                std::fclose(f);
+                f = nullptr;
+                return;
+            }
+            size = static_cast<std::uint64_t>(st.st_size);
+        }
     }
     bool ok() const { return f != nullptr || !usb_path.empty(); }
     ~File() {
@@ -170,8 +178,8 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
             x.id.assign(reinterpret_cast<const char*>(head.data()), 6);
             // Patch output is untrusted too: this ID names the generated
             // image and its choices file when the player launches it.
-            if (x.id.find_first_of("/\\") != std::string::npos) {
-                logf("GameCube patch %s: its game ID holds a slash, so it is not listed\n", path.c_str());
+            if (!valid_gc_image_id(x.id)) {
+                logf("GameCube patch %s: its game ID cannot safely name a folder, so it is not listed.\n", path.c_str());
                 listed = true;
                 break;
             }
@@ -183,8 +191,15 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
             x.gamecube = true;
             x.gc_patch_source = g.path;
             bool have = false;
-            for (const ImageGame& other : games)
-                if (other.gamecube && other.id == x.id && other.gc_patch_source.empty()) have = true;
+            for (ImageGame& other : games) {
+                if (!other.gamecube || other.id != x.id || !other.gc_patch_source.empty()) continue;
+                // A replaced output must not make the patch disappear.
+                if (other.cached_gamecube && !refresh_cached_gamecube(other)) continue;
+                if (other.id == x.id) {
+                    have = true;
+                    break;
+                }
+            }
             logf("GameCube patch %s: makes %s \"%s\" from %s%s\n", path.c_str(), x.id.c_str(), x.title.c_str(),
                  g.path.c_str(), have ? " (already there: not listed)" : "");
             if (!have) found.push_back(std::move(x));

@@ -3,7 +3,10 @@
 #include "riftwii/imagecache.hpp"
 
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/imagevolume.hpp"
+#include "riftwii/usbgame.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace riftwii {
@@ -23,17 +26,36 @@ bool has_control_character(const std::string& text) {
 }
 
 bool valid_id(const std::string& id) {
-    if (id.empty() || id.size() > 6) return false;
+    if (id.empty() || id.size() > 6 || id == "." || id == "..") return false;
     for (const char c : id) {
         const unsigned char byte = static_cast<unsigned char>(c);
-        if (byte <= 0x20 || byte >= 0x7F || c == '/' || c == '\\') return false;
+        if (byte <= 0x20 || byte >= 0x7F || c == '/' || c == '\\' || c == ':') return false;
     }
     return true;
 }
 
-bool valid_entry(const CachedImage& entry) {
-    return valid_id(entry.id) && !entry.path.empty() && entry.path.size() <= kMaxPath &&
-           !has_control_character(entry.path) && entry.title.size() <= 64 && !has_control_character(entry.title);
+bool valid_path(const std::string& path) {
+    if (path.size() > kMaxPath || has_control_character(path)) return false;
+    if (path.compare(0, 4, "sd:/") != 0 && !is_usb_path(path)) return false;
+    std::size_t start = path.find('/') + 1;
+    if (path.find_first_of("\\:", start) != std::string::npos) return false;
+    for (;;) {
+        const std::size_t slash = path.find('/', start);
+        const std::size_t end = slash == std::string::npos ? path.size() : slash;
+        const std::size_t length = end - start;
+        if (length == 0 || path.compare(start, length, ".") == 0 ||
+            path.compare(start, length, "..") == 0) return false;
+        if (slash == std::string::npos) return true;
+        start = slash + 1;
+    }
+}
+
+bool valid_cached_image(const CachedImage& entry) {
+    if (!valid_id(entry.id) || !valid_path(entry.path)) return false;
+    if (entry.title.size() > 64 || has_control_character(entry.title)) return false;
+    // A forged GameCube mark must not make the Wii scan skip a WBFS file.
+    if (!entry.gamecube) return true;
+    return entry.id.size() == 6 && is_gc_image_name(entry.path.substr(entry.path.rfind('/') + 1));
 }
 
 // The decimal number `text` is, when it is one of at most `max` (no
@@ -64,7 +86,7 @@ std::size_t line_bytes(const CachedImage& entry) {
            entry.title.size() + entry.path.size() + 8;  // seven tabs and the newline
 }
 
-// The longest entry line valid_entry allows: a 20-digit size, a 6-character
+// The longest entry line valid_cached_image allows: a 20-digit size, a 6-character
 // ID, two 3-digit numbers, the flag, a 64-character title, a path and the
 // seven tabs between those eight fields.
 constexpr std::size_t kMaxLine = 20 + 20 + 6 + 3 + 3 + 1 + 64 + kMaxPath + 7;
@@ -96,10 +118,34 @@ bool parse_entry_line(const std::string& line, CachedImage& entry) {
     else if (fields[5] != "-") return false;
     entry.title = fields[6];
     entry.path = fields[7];
-    return valid_entry(entry);
+    return valid_cached_image(entry);
 }
 
 }  // namespace
+
+bool store_cached_image(std::vector<CachedImage>& entries, CachedImage entry) {
+    const auto same_path = [&](const CachedImage& other) { return other.path == entry.path; };
+    const auto old = std::find_if(entries.begin(), entries.end(), same_path);
+    if (old != entries.end() && old->size == entry.size && old->modified == entry.modified &&
+        old->gamecube == entry.gamecube && old->id == entry.id && old->title == entry.title &&
+        old->revision == entry.revision && old->disc_number == entry.disc_number) return false;
+
+    const bool replaced = old != entries.end();
+    if (replaced) entries.erase(std::remove_if(old, entries.end(), same_path), entries.end());
+    // Never evict a usable entry or dirty the cache for a line that the
+    // writer would skip at every start.
+    if (!valid_cached_image(entry)) return replaced;
+    if (entries.size() >= kImageCacheMaxEntries) entries.erase(entries.begin());
+    return try_push_back(entries, std::move(entry)) || replaced;
+}
+
+bool valid_gc_image_id(const std::string& id) {
+    return id.size() == 6 && valid_id(id);
+}
+
+bool gc_image_matches_id(const std::string& current, const std::string& authorized) {
+    return valid_gc_image_id(current) && current == authorized;
+}
 
 const CachedImage* find_cached_image(const std::vector<CachedImage>& entries, const std::string& path,
                                      std::uint64_t size, std::uint64_t modified) {
@@ -109,11 +155,21 @@ const CachedImage* find_cached_image(const std::vector<CachedImage>& entries, co
     return nullptr;
 }
 
+const CachedImage* scan_cached_image(std::vector<CachedImage>& entries, const std::string& path,
+                                    std::uint64_t size, std::uint64_t modified) {
+    const auto same_path = [&](const CachedImage& entry) { return entry.path == path; };
+    const auto found = std::find_if(entries.begin(), entries.end(), same_path);
+    if (found == entries.end()) return nullptr;
+    if (found->size == size && found->modified == modified) return &*found;
+    entries.erase(std::remove_if(found, entries.end(), same_path), entries.end());
+    return nullptr;
+}
+
 std::string serialize_image_cache(const std::vector<CachedImage>& entries) {
     std::vector<const CachedImage*> kept;
     if (!try_reserve(kept, entries.size())) return std::string();
     for (const CachedImage& entry : entries) {
-        if (valid_entry(entry)) kept.push_back(&entry);
+        if (valid_cached_image(entry)) kept.push_back(&entry);
     }
     // The newest entries are at the end: they are the ones kept, as many as
     // fit both the entry limit and the byte limit parse_image_cache enforces.
