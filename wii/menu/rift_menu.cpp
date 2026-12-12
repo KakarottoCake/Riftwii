@@ -18502,17 +18502,19 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				// Asked when switching, where it matters: the saves stay
 				// behind. Once per visit; reopening the named picker for
 				// another name is no switch of kind.
-				const bool sameKind = fromList && sources[static_cast<std::size_t>(listPicked)] == game.gc_card;
+				// Named with no usable name plays as Default, so it is compared
+				// as Default: picking Named cards from it is a switch (DeepSeek
+				// on #760).
+				const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
+				const std::string current = namedUnusable ? std::string("global") : game.gc_card;
+				const bool sameKind = fromList && sources[static_cast<std::size_t>(listPicked)] == current;
 				const bool goOn = sameKind || gcCardSwitchAsked || AskGcCardSwitch();
 				if (goOn) {
 					if (!sameKind) gcCardSwitchAsked = true;
 					// A named card opens its picker: on the way to it, and
 					// with A on it again (to change cards; Left steps on).
 					// (Named with no usable name plays as Default: it steps on.)
-					const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
 					const bool onNamed = !fromList && game.gc_card == "named" && !namedUnusable && direction > 0;
-					// Shown as Default, so it steps from Default.
-					const std::string current = namedUnusable ? std::string("global") : game.gc_card;
 					const std::string next = fromList ? sources[static_cast<std::size_t>(listPicked)]
 						: onNamed ? std::string("named") : StepList(sources, current, direction);
 					if (next == "named") {
