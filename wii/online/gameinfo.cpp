@@ -740,12 +740,14 @@ bool PeekCaseColour(const std::string& id, std::string& rrggbb) {
     return true;
 }
 
-std::map<std::string, std::string> CachedCaseColours() {
+std::map<std::string, std::string> CachedHomeDetails() {
     LoadCache(MenuLocale());
-    std::map<std::string, std::string> colours;
-    for (const auto& kept : g_cache.games)
-        if (!kept.second.case_colour.empty()) colours[kept.first] = kept.second.case_colour;
-    return colours;
+    std::map<std::string, std::string> details;
+    for (const auto& kept : g_cache.games) {
+        if (kept.second.case_colour.empty() && !kept.second.custom) continue;
+        details[kept.first] = kept.second.case_colour + (kept.second.custom ? " custom" : "");
+    }
+    return details;
 }
 
 bool IsCustomGame(const std::string& id) {
