@@ -5595,8 +5595,8 @@ msgstr "Nessuna musica trovata. Scegli un tema con musica o metti music.ogg in s
 msgid "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt."
 msgstr "Scegli un server per giocare online. NoSSL usa il server del gioco senza https. Per usarne uno tuo, imposta wfc_domain in settings.txt."
 
-msgid "The game's own server, without https"
-msgstr "Il server del gioco, senza https"
+msgid "Without https"
+msgstr "Senza https"
 
 msgid "Let RiftWii get files and updates online. Your saved files still work when this is off."
 msgstr "Consente a RiftWii di scaricare file e aggiornamenti. I file già salvati funzionano anche se lo disattivi."

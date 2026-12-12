@@ -15780,7 +15780,7 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 		else if (server == "off" || server.empty())
 			online = tr("Off: no server chosen");
 		else if (server == "nossl")
-			online = tr("The game's own server, without https");
+			online = tr("Without https");
 		else
 			online = tr("Through {1}", {ServerName(server)});
 		if (state.model.packs_patch_game() || (server != "off" && !server.empty()))

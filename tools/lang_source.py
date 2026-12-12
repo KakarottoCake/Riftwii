@@ -10987,11 +10987,11 @@ T.update({
         "対戦に使うサーバーを選べます。NoSSLはゲーム本来のサーバーをhttpsなしで使います。カスタムを使うにはsettings.txtのwfc_domainを設定してください。",
         "Escolha um servidor para jogar online. NoSSL usa o servidor do próprio jogo sem https. Para usar um próprio, defina wfc_domain em settings.txt.",
         "Scegli un server per giocare online. NoSSL usa il server del gioco senza https. Per usarne uno tuo, imposta wfc_domain in settings.txt."),
-    "The game's own server, without https": (
-        "El servidor del propio juego, sin https",
-        "ゲーム本来のサーバー(httpsなし)",
-        "O servidor do próprio jogo, sem https",
-        "Il server del gioco, senza https"),
+    "Without https": (
+        "Sin https",
+        "httpsなし",
+        "Sem https",
+        "Senza https"),
     "Let RiftWii get files and updates online. Your saved files still work when this is off.": (
         "Permite que RiftWii descargue archivos y actualizaciones. Los que ya guardaste siguen funcionando aunque lo desactives.",
         "RiftWiiがファイルや更新をダウンロードします。オフでも保存済みのファイルは使えます。",
@@ -11686,8 +11686,8 @@ KO.update({
         "음악이 없어요. 음악이 있는 테마를 고르거나 sd:/riftwii에 music.ogg를 넣으세요.",
     "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.":
         "온라인으로 플레이할 서버를 골라요. NoSSL은 게임 원래 서버를 https 없이 써요. 사용자 지정을 쓰려면 settings.txt에서 wfc_domain을 설정하세요.",
-    "The game's own server, without https":
-        "게임 원래 서버, https 없이",
+    "Without https":
+        "https 없이",
     "Let RiftWii get files and updates online. Your saved files still work when this is off.":
         "RiftWii가 파일과 업데이트를 내려받게 해요. 꺼도 저장한 파일은 쓸 수 있어요.",
     "Get covers for emulator games instead of adding them yourself.":
@@ -12112,8 +12112,8 @@ FR.update({
         "Aucune musique trouvée. Choisissez un thème avec de la musique ou mettez music.ogg dans sd:/riftwii.",
     "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.":
         "Choisissez un serveur pour jouer en ligne. NoSSL garde le serveur du jeu, sans https. Pour utiliser le vôtre, réglez wfc_domain dans settings.txt.",
-    "The game's own server, without https":
-        "Le serveur du jeu, sans https",
+    "Without https":
+        "Sans https",
     "Let RiftWii get files and updates online. Your saved files still work when this is off.":
         "Autorise RiftWii à télécharger des fichiers et des mises à jour. Les fichiers déjà enregistrés restent utilisables.",
     "Get covers for emulator games instead of adding them yourself.":
