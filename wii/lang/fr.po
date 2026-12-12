@@ -2634,8 +2634,17 @@ msgstr "Échec de la copie. La carte dans la Wii reste inchangée."
 msgid "Nothing is written to the card. Copies go to the SD card."
 msgstr "Rien n'est écrit sur la carte. Les copies vont sur la carte SD."
 
-msgid "Use this game's SD card"
-msgstr "Utiliser la carte SD de ce jeu"
+msgid "Use SD card"
+msgstr "Utiliser la carte SD"
+
+msgid "Use slot B"
+msgstr "Utiliser le port B"
+
+msgid "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?"
+msgstr "Le port A est vide, mais une carte mémoire se trouve dans le port B. Jouer avec la carte du port B ?"
+
+msgid "The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now."
+msgstr "Impossible de lire la carte mémoire du port {1}. Vérifiez qu'elle est bien enfoncée, ou utilisez la carte SD pour l'instant."
 
 msgid "Wii U has no GameCube memory card slots."
 msgstr "La Wii U n'a pas de ports pour cartes mémoire GameCube."

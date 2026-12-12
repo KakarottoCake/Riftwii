@@ -106,6 +106,43 @@ int read_sector(int slot, unsigned address, unsigned latency, void* buffer) {
     return ok ? CARD_ERROR_READY : CARD_ERROR_IOERROR;
 }
 
+// libogc reports a device it has just seen as "busy" (CARD_ERROR_BUSY,
+// EXI_ProbeEx -1) until it has stayed in the slot for a moment, and the
+// first probe after the menu starts is always such a first sighting. A
+// single probe therefore said "no card" for a card that was there all
+// along (a maintainer's Wii, 2612-495). Asked again until it settles; an
+// empty slot is asked a few more times too, in case it was read mid-change.
+s32 probe_card_settled(s32 slot, s32* mbits, s32* sector) {
+    constexpr u32 kSettleMs = 1500;
+    constexpr u32 kEmptyMs = 300;
+    constexpr u32 kStepMs = 50;
+    const u64 started = gettime();
+    s32 probe = CARD_ProbeEx(slot, mbits, sector);
+    for (;;) {
+        const u32 waited = ticks_to_millisecs(gettime() - started);
+        const bool settling = probe == CARD_ERROR_BUSY && waited < kSettleMs;
+        const bool maybe_empty = probe == CARD_ERROR_NOCARD && waited < kEmptyMs;
+        if (!settling && !maybe_empty) break;
+        usleep(kStepMs * 1000);
+        probe = CARD_ProbeEx(slot, mbits, sector);
+    }
+    return probe;
+}
+
+// The same wait for any device (EXI_ProbeEx: 1 there, 0 none, -1 still
+// settling).
+bool slot_has_device_settled(int slot) {
+    constexpr u32 kSettleMs = 1000;
+    constexpr u32 kStepMs = 50;
+    const u64 started = gettime();
+    s32 probe = EXI_ProbeEx(slot);
+    while (probe < 0 && ticks_to_millisecs(gettime() - started) < kSettleMs) {
+        usleep(kStepMs * 1000);
+        probe = EXI_ProbeEx(slot);
+    }
+    return probe > 0;
+}
+
 }  // namespace
 
 void InitGcRealCards() {
@@ -120,7 +157,7 @@ void InitGcRealCards() {
 
 bool GcRealSlotHasCard(int slot) {
     if (is_wii_u() || slot < 0 || slot > 1 || session_slot >= 0) return false;
-    return EXI_Probe(slot) != 0;
+    return slot_has_device_settled(slot);
 }
 
 GcRealCard::~GcRealCard() { Close(); }
@@ -153,7 +190,12 @@ int GcRealCard::Open(int slot) {
     s32 mbits = 0;
     s32 sector = 0;
     logf("Memory card: asking slot %c for a memory card\n", slot_name);
-    const s32 probe = CARD_ProbeEx(slot, &mbits, &sector);
+    const s32 probe = probe_card_settled(slot, &mbits, &sector);
+    if (probe == CARD_ERROR_BUSY) {
+        logf("Memory card: something is in slot %c, but it never settled into a memory card that answers (libogc's probe said %d)\n",
+             slot_name, static_cast<int>(probe));
+        return probe;
+    }
     if (probe < 0) {
         logf("Memory card: nothing answered as a memory card in slot %c (libogc's probe said %d)\n", slot_name,
              static_cast<int>(probe));

@@ -41,6 +41,14 @@ void* CheckMain(void*) {
             result.result = card.ReadSystem(result.system);
         }
     }
+    // A card in the wrong slot is the likeliest reason for an empty one:
+    // the menu can then say where the card is.
+    if (result.result == CARD_ERROR_NOCARD || result.result == CARD_ERROR_WRONGDEVICE) {
+        const int other = 1 - g_slot;
+        result.other_slot_has_card = GcRealSlotHasCard(other);
+        if (result.other_slot_has_card)
+            logf("Memory card: slot %c is empty, but something is in slot %c\n", 'A' + g_slot, 'A' + other);
+    }
     g_result = std::move(result);
     g_state = CheckState::Done;
     return nullptr;
