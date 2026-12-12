@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -139,6 +140,7 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
         File patch(path);
         if (!patch.ok()) continue;
         bool listed = false;
+        bool dropped = false;
         // Why each GameCube game was not its original, for the log: a
         // tester's patch matched none and the log could not say why.
         std::string why;
@@ -194,17 +196,29 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
             for (ImageGame& other : games) {
                 if (!other.gamecube || other.id != x.id || !other.gc_patch_source.empty()) continue;
                 // A replaced output must not make the patch disappear.
-                if (other.cached_gamecube && !refresh_cached_gamecube(other)) continue;
+                if (other.cached_gamecube && !refresh_cached_gamecube(other)) {
+                    other.cached_gamecube = false;
+                    other.path.clear();
+                    dropped = true;
+                    continue;
+                }
                 if (other.id == x.id) {
                     have = true;
                     break;
                 }
             }
             logf("GameCube patch %s: makes %s \"%s\" from %s%s\n", path.c_str(), x.id.c_str(), x.title.c_str(),
-                 g.path.c_str(), have ? " (already there: not listed)" : "");
+                 x.gc_patch_source.c_str(), have ? " (already there: not listed)" : "");
             if (!have) found.push_back(std::move(x));
             listed = true;
             break;
+        }
+        // Both loops hold references into games. Remove failed copies only
+        // after leaving them, before another patch can use a stale ID.
+        if (dropped) {
+            games.erase(std::remove_if(games.begin(), games.end(), [](const ImageGame& game) {
+                return game.path.empty();
+            }), games.end());
         }
         if (!listed)
             logf("GameCube patch %s: none of the GameCube games is its original (%s)\n", path.c_str(),

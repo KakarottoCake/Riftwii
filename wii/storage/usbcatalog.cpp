@@ -1462,7 +1462,12 @@ bool add_game(const ImageVolume& volume, const std::string& prefix, ImageDevice 
 
 }  // namespace
 
+void flush_image_cache() {
+    write_image_cache();
+}
+
 void forget_cached_gamecube(const std::string& path) {
+    read_image_cache();
     forget_image(path, true);
     write_image_cache();
 }

@@ -3015,6 +3015,39 @@ void TestCoverArt() {
     EXPECT_EQ(full.game_folders.size(), kMaxGameFolders);
 }
 
+void TestHeadlessImageMatch() {
+    HeadlessLaunch request;
+    std::string error;
+    const std::string path = "usb:/games/Example/game.iso";
+    std::string id = "GABC01";
+    unsigned reads = 0;
+    const auto unreadable = [&] {
+        ++reads;
+        return false;
+    };
+    const auto replaced = [&] {
+        ++reads;
+        id = "GXYZ01";
+        return true;
+    };
+    using Match = HeadlessImageMatch;
+    EXPECT_TRUE(parse_headless_launch({"--launch", "path=usb:/games/example/GAME.ISO"}, request, error));
+    EXPECT_EQ(request.from, std::string("usb"));
+    EXPECT_TRUE(headless_image_match(request, path, id, true, unreadable) == Match::Unreadable);
+    EXPECT_TRUE(headless_image_match(request, "usb:/games/other.iso", id, true, unreadable) == Match::Skip);
+    EXPECT_EQ(reads, 1u);
+    request.game = "GXYZ";
+    EXPECT_TRUE(headless_image_match(request, path, id, true, replaced) == Match::Match);
+    EXPECT_TRUE(parse_headless_launch({"--launch", "game=GABC"}, request, error));
+    EXPECT_TRUE(headless_image_match(request, path, id, true, unreadable) == Match::Skip);
+    EXPECT_EQ(reads, 2u);
+    id = "GABC01";
+    EXPECT_TRUE(headless_image_match(request, path, id, false, unreadable) == Match::Match);
+    EXPECT_TRUE(headless_image_match(request, path, id, true, replaced) == Match::Skip);
+    EXPECT_EQ(reads, 3u);
+    EXPECT_FALSE(parse_headless_launch({"--launch", "path=sd:/games/game.iso", "from=disc"}, request, error));
+}
+
 void TestHeadlessArguments() {
     HeadlessLaunch h;
     std::string error;
@@ -4355,6 +4388,7 @@ int main() {
     TestPlayLogRecord();
     TestReturnPlans();
     TestReturnTo();
+    TestHeadlessImageMatch();
     TestHeadlessArguments();
     TestResetRequest();
     TestPinLaunchCios();

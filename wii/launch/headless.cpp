@@ -5,7 +5,6 @@
 
 #include <gccore.h>
 
-#include <cctype>
 #include <cstdio>
 #include <strings.h>
 
@@ -47,25 +46,13 @@ constexpr const char* kGcExecFile = "sd:/riftwii/gc/exec.txt";
 // runs, and leaves for the RiftWii channel. Read like the GameCube's.
 constexpr const char* kRestartFile = "sd:/riftwii/restart.txt";
 
-bool same_path(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return true;
-}
-
-// The image path= names, else one whose ID is game= (all six characters,
-// or the first four).
-bool wanted(const HeadlessLaunch& h, ImageGame& g) {
-    if (!h.path.empty() && !same_path(g.path, h.path)) return false;
-    // USB requests can bypass FindGcImage. Match the requested ID against
-    // the file, not the previous occupant of this path.
-    if (g.cached_gamecube) {
-        std::string error;
-        if (!check_image_game(g, error)) return false;
-    }
-    return h.game.empty() || g.id.compare(0, h.game.size(), h.game) == 0;
+HeadlessImageMatch wanted(const HeadlessLaunch& request, ImageGame& game, std::string& error) {
+    std::string why;
+    const auto match = headless_image_match(request, game.path, game.id, game.cached_gamecube, [&] {
+        return check_image_game(game, why);
+    });
+    if (match == HeadlessImageMatch::Unreadable) error = why;
+    return match;
 }
 
 // Waits for the USB drive and mounts it, listing its games in `catalog`.
@@ -94,7 +81,9 @@ bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& err
         std::string& scan_error = usb_error;
         if (ready_usb_drive(state.usb_catalog, scan_error)) {
             for (std::size_t i = 0; i < state.usb_catalog.games.size(); ++i) {
-                if (wanted(h, state.usb_catalog.games[i])) return SelectUsbGame(state, i, error);
+                const auto match = wanted(h, state.usb_catalog.games[i], error);
+                if (match == HeadlessImageMatch::Unreadable) return false;
+                if (match == HeadlessImageMatch::Match) return SelectUsbGame(state, i, error);
             }
         }
         if (h.from == "usb") {
@@ -106,7 +95,9 @@ bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& err
         std::string scan_error;
         if (scan_sd_games(state.sd_catalog, scan_error)) {
             for (std::size_t i = 0; i < state.sd_catalog.games.size(); ++i) {
-                if (wanted(h, state.sd_catalog.games[i])) return SelectSdGame(state, i, error);
+                const auto match = wanted(h, state.sd_catalog.games[i], error);
+                if (match == HeadlessImageMatch::Unreadable) return false;
+                if (match == HeadlessImageMatch::Match) return SelectSdGame(state, i, error);
             }
         }
         if (h.from == "sd") {
@@ -128,9 +119,9 @@ bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& err
 // A pack named by its file name alone (sd:/riivolution/ctgp.xml for
 // "ctgp.xml"), in any folder the packs were found in.
 bool same_pack(const std::string& path, const std::string& xml) {
-    if (xml.find_first_of(":/") != std::string::npos) return same_path(path, xml);
+    if (xml.find_first_of(":/") != std::string::npos) return same_launch_path(path, xml);
     const std::size_t slash = path.find_last_of('/');
-    return same_path(slash == std::string::npos ? path : path.substr(slash + 1), xml);
+    return same_launch_path(slash == std::string::npos ? path : path.substr(slash + 1), xml);
 }
 
 // The other loader's picks over RiftWii's saved ones: the packs it named
@@ -166,8 +157,8 @@ bool apply_choices(const HeadlessLaunch& h, FrontendState& state, std::string& e
                 if (!p.code_build()) continue;
                 const std::size_t slash = p.path.find_last_of('/');
                 const std::string name = slash == std::string::npos ? p.path : p.path.substr(slash + 1);
-                if (!same_path(p.path, build) && !same_path(p.gct_path, build) && !same_path(name, build) &&
-                    !same_path(p.file, build))
+                if (!same_launch_path(p.path, build) && !same_launch_path(p.gct_path, build) &&
+                    !same_launch_path(name, build) && !same_launch_path(p.file, build))
                     continue;
                 found = true;
                 if (!model.set_enabled(i, true)) {

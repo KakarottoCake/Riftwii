@@ -206,6 +206,8 @@ bool cached_gamecube_image(const std::string& path, std::uint64_t size, std::uin
 // Verify a cached listing before it can hide a copy or choose a game.
 // The caller writes any changes at scan end or after selection.
 bool refresh_cached_gamecube(ImageGame& game);
+// A headless scan only visits GameCube folders, so save without pruning Wii entries.
+void flush_image_cache();
 // Outside a scan, persist the removal immediately.
 void forget_cached_gamecube(const std::string& path);
 std::string GameCubeRescanMessage();
