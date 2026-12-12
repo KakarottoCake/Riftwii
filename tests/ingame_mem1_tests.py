@@ -26,7 +26,8 @@ class IngameMemoryTests(unittest.TestCase):
 
     def run_check(self):
         output = io.StringIO()
-        with mock.patch.object(check.os.path, "getsize", side_effect=self.sizes.__getitem__):
+        # Each blob's size as the check reads it (a pad build's from its header).
+        with mock.patch.object(check, "blob_bytes", side_effect=self.sizes.__getitem__):
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                 result = check.main(self.args)
         return result, output.getvalue()
