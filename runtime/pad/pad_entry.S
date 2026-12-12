@@ -396,7 +396,12 @@ pad_hook_select:
 
 /* void KPADGetUnifiedWpadStatus(chan, status[], count): the original
  * first, then pad_on_unified(ctx, chan, status, count) puts the
- * stand-in's raw status in. Frame: 8 chan, 12 status, 16 count. */
+ * stand-in's raw status in. Frame: 8 chan, 12 status, 16 count. In the
+ * stand-in builds it is a droppable segment (.seg.unified, pad.ld): a
+ * later KPAD's function that few games have. */
+#ifdef RT_PAD_STANDIN
+    .section .seg.unified, "ax", @progbits
+#endif
     .globl pad_hook_unified
 pad_hook_unified:
     stwu 1, -0x20(1)
@@ -409,14 +414,21 @@ pad_hook_unified:
     lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
     lwz 6, 0x10(1)
+#ifdef RT_PAD_STANDIN
+    bl pad_context_of
+#else
     bl 11f
 11: mflr 3
     addi 3, 3, pad_context_data - 11b
+#endif
     bl pad_on_unified
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
     blr
+#ifdef RT_PAD_STANDIN
+    .section .text.pad_entry, "ax", @progbits
+#endif
 
 #ifdef RT_PAD_STANDIN
 /* s32 WPADGetInfoAsync(chan, info, callback), in the 2006 KPAD games: the
@@ -425,6 +437,7 @@ pad_hook_unified:
  * with the request built in is asked about first: pad_info_first(ctx, chan)
  * nonzero is its answer and the original never runs (it would sleep).
  * Frame: 8 chan, 12 info, 16 callback. */
+    .section .seg.info, "ax", @progbits
     .globl pad_hook_info
 pad_hook_info:
     stwu 1, -0x20(1)
@@ -434,9 +447,7 @@ pad_hook_info:
     stw 4, 0x0C(1)
     stw 5, 0x10(1)
     mr 4, 3
-    bl 15f
-15: mflr 3
-    addi 3, 3, pad_context_data - 15b
+    bl pad_context_of
     bl pad_info_first
     cmpwi 3, 0
     bne 16f
@@ -448,14 +459,13 @@ pad_hook_info:
     lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
     lwz 6, 0x10(1)
-    bl 12f
-12: mflr 3
-    addi 3, 3, pad_context_data - 12b
+    bl pad_context_of
     bl pad_on_info
 16: lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
     blr
+    .section .text.pad_entry, "ax", @progbits
 
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 /* void WPADRead(chan, status), for a game that reads WPAD itself:
@@ -470,6 +480,7 @@ pad_hook_info:
  * for a later device's format.
  * Frame: 8 chan, 12 status, 16 the format (this call's own, so reads on
  * other channels or threads don't share it). */
+    .section .seg.wread, "ax", @progbits
     .globl pad_hook_wread
 pad_hook_wread:
     stwu 1, -0x20(1)
@@ -478,17 +489,13 @@ pad_hook_wread:
     stw 3, 0x08(1)
     stw 4, 0x0C(1)
     mr 4, 3
-    bl 24f
-24: mflr 3
-    addi 3, 3, pad_context_data - 24b
+    bl pad_context_of
     bl pad_wread_format
     stw 3, 0x10(1)
     lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
     lwz 6, 0x10(1)
-    bl 17f
-17: mflr 3
-    addi 3, 3, pad_context_data - 17b
+    bl pad_context_of
     bl pad_classic_keeps_read
     cmpwi 3, 0
     lwz 3, 0x08(1)
@@ -498,14 +505,13 @@ pad_hook_wread:
 18: lwz 4, 0x08(1)
     lwz 5, 0x0C(1)
     lwz 6, 0x10(1)
-    bl 13f
-13: mflr 3
-    addi 3, 3, pad_context_data - 13b
+    bl pad_context_of
     bl pad_on_wpad_read
     lwz 0, 0x24(1)
     mtlr 0
     addi 1, 1, 0x20
     blr
+    .section .text.pad_entry, "ax", @progbits
 
 /* s32 WPADSetDataFormat(chan, format): pad_on_format_ask(ctx, chan,
  * format) picks the format the Wii Remote gets (a Classic Controller's own
@@ -577,6 +583,7 @@ pad_hook_wmotor:
  * controllers (#658): pad_classic_wread(ctx, chan, status) runs the
  * original itself (its replay slot), and hands the game no report larger
  * than the format it asked for. */
+    .section .seg.wread, "ax", @progbits
     .globl pad_hook_wread
 pad_hook_wread:
     stwu 1, -0x10(1)
@@ -584,14 +591,13 @@ pad_hook_wread:
     stw 0, 0x14(1)
     mr 5, 4
     mr 4, 3
-    bl 22f
-22: mflr 3
-    addi 3, 3, pad_context_data - 22b
+    bl pad_context_of
     bl pad_classic_wread
     lwz 0, 0x14(1)
     mtlr 0
     addi 1, 1, 0x10
     blr
+    .section .text.pad_entry, "ax", @progbits
 
 /* s32 WPADSetDataFormat(chan, format), with Classic Controllers as GameCube
  * controllers (#658): pad_on_format_ask(ctx, chan, format) picks the
@@ -632,6 +638,21 @@ pad_hook_format:
 #endif
 #endif
 
+#endif
+
+#ifdef RT_PAD_STANDIN
+/* r3 = the context (pad_context_data), for a segment's trampolines:
+ * linked after the core, they are too far from it for the 16-bit offset
+ * the others use. The caller has saved LR; r11 is used. Only the stand-in
+ * builds have segments. */
+    .globl pad_context_of
+pad_context_of:
+    mflr 11
+    bl 31f
+31: mflr 3
+    mtlr 11
+    addi 3, 3, pad_context_data - 31b
+    blr
 #endif
 
 /* Loader-filled: the hooked function's first word (and nops), then the

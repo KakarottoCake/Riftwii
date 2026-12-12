@@ -138,8 +138,9 @@ struct rt_pad_standin_header {
     uint32_t hook_wmotor;
     uint32_t replay_wmotor;
     uint32_t continue_wmotor;
-    /* Where the Wii's own ports' code starts (.native, at the blob's end):
-     * a copy for a launch where it can't run (rtnative.on 0) ends here. */
+    /* Where the Wii's own ports' code starts (its segment, .seg.native,
+     * pad.ld); 0 in a copy that left it out (padseg.hpp). The DOL only
+     * range-checks it with the other offsets (blob_whole). */
     uint32_t native_from;
 };
 

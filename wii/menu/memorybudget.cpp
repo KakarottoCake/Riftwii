@@ -48,12 +48,13 @@ std::uint32_t blob_bytes(const std::uint8_t* blob) {
 
 // The pad code's full build, or with the game's GameCube controllers
 // setting on its stand-in's full build (the pads plugin carries the builds;
-// the DOL keeps their sizes, Makefile.runtime's riftwii_pad_sizes.h, in
+// the DOL keeps what a game gets of each, Makefile.runtime's
+// riftwii_pad_sizes.h, every segment kept (riftwii/padseg.hpp), in
 // padhook.cpp's order: the full Classic Controller, Wii Remote + Nunchuk,
 // sideways and pointing Wii Remote builds are the seventh, ninth, eleventh
 // and thirteenth, Classic Controllers as GameCube controllers' the fifteenth).
 std::uint32_t pad_build_bytes(const std::string& gc_controllers) {
-    constexpr std::uint32_t kBytes[] = RIFTWII_PAD_BUILD_BYTES;
+    constexpr std::uint32_t kBytes[] = RIFTWII_PAD_GAME_BYTES;
     constexpr std::size_t kClassicFull = 6, kNunchukFull = 8, kSidewaysFull = 10, kPointingFull = 12,
                           kGameCubeFull = 14;
     static_assert(sizeof(kBytes) / sizeof(kBytes[0]) > kGameCubeFull, "the pad builds' sizes miss a stand-in's");

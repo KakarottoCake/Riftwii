@@ -36,6 +36,7 @@
 #include "riftwii/hook.hpp"
 #include "riftwii/mempatch.hpp"
 #include "riftwii/osrestart.hpp"
+#include "riftwii/padseg.hpp"
 #include "riftwii/plugin_api.h"
 #include "riftwii/plugin_pads.h"
 #include "riftwii/symsearch.hpp"
@@ -268,6 +269,11 @@ constexpr std::uint32_t kBuildBytes[kBlobKinds] = RIFTWII_PAD_BUILD_BYTES;
 constexpr char kPadsPlugin[] = "pads";
 std::uint8_t* g_build = nullptr;
 int g_build_kind = -1;
+// Once plan_pad_hook has closed g_build up (close_up_build): the segments
+// it left out and the size left, 0 when that failed.
+bool g_build_closed = false;
+std::uint32_t g_build_dropped = 0;
+std::uint32_t g_build_closed_bytes = 0;
 bool g_pads_refused = false;  // fetch_pad_build (or the check before the adapter's handle) stopped this launch
 std::string g_pads_refusal;   // the sentence for the player when the check before the handle refused
 
@@ -289,6 +295,9 @@ void forget_build() {
     std::free(g_build);
     g_build = nullptr;
     g_build_kind = -1;
+    g_build_closed = false;
+    g_build_dropped = 0;
+    g_build_closed_bytes = 0;
 }
 const std::uint8_t* blob(int kind) { return kind == g_build_kind ? g_build : nullptr; }
 std::uint32_t blob_size(int kind) { return kBuildBytes[kind]; }
@@ -296,7 +305,9 @@ const rt_pad_header& header(int kind) { return *reinterpret_cast<const rt_pad_he
 // The context's size in that blob.
 std::uint32_t context_bytes(int kind) { return no_home(kind) ? RT_PAD_CONTEXT_BASE_BYTES : RT_PAD_CONTEXT_BYTES; }
 
-bool blob_whole(int kind) {
+// `dropped`: the segments close_up_build left out of the copy (their hooks
+// are 0 then, where the build as fetched must have them).
+bool blob_whole(int kind, std::uint32_t dropped = 0) {
     const rt_pad_header& h = header(kind);
     const std::uint32_t size = blob_size(kind);
     // The blob without the HOME Menu has a header that ends before its
@@ -417,10 +428,16 @@ bool blob_whole(int kind) {
     const std::uint32_t home_sites[][3] = {{h.hook_kpad, h.replay_kpad, h.continue_kpad},
                                            {h.hook_probe, h.replay_probe, h.continue_probe},
                                            {h.hook_menu, h.replay_menu, h.continue_menu},
-                                           {h.hook_select, h.replay_select, h.continue_select},
-                                           {h.hook_unified, h.replay_unified, h.continue_unified}};
+                                           {h.hook_select, h.replay_select, h.continue_select}};
     for (const auto& site : home_sites)
         if (site[0] == 0 || site[1] == 0 || site[2] == 0) return false;
+    // KPADGetUnifiedWpadStatus's too, but in a stand-in build's copy that
+    // left it out (the game has none found) all three are 0.
+    if (standin_kind(kind) && (dropped & pad_segment_bit(kPadSegmentUnified)) != 0) {
+        if (h.hook_unified != 0 || h.replay_unified != 0 || h.continue_unified != 0) return false;
+    } else if (h.hook_unified == 0 || h.replay_unified == 0 || h.continue_unified == 0) {
+        return false;
+    }
     // Every stand-in build has WPADGetInfoAsync's site (the 2006 KPAD games
     // wait for its answer); a copy with none would have the install write at
     // the blob's start (CodeRabbit CLI). WPADRead's and WPADSetDataFormat's
@@ -428,7 +445,11 @@ bool blob_whole(int kind) {
     if (!standin_kind(kind)) return true;
     const rt_pad_standin_header& sh =
         *reinterpret_cast<const rt_pad_standin_header*>(blob(kind) + sizeof(rt_pad_header));
-    if (sh.hook_info == 0 || sh.replay_info == 0 || sh.continue_info == 0) return false;
+    if ((dropped & pad_segment_bit(kPadSegmentInfo)) != 0) {
+        if (sh.hook_info != 0 || sh.replay_info != 0 || sh.continue_info != 0) return false;
+    } else if (sh.hook_info == 0 || sh.replay_info == 0 || sh.continue_info == 0) {
+        return false;
+    }
     // WPADRead's and WPADSetDataFormat's: all three of each or none (the
     // Classic Controller's builds have none); a hook with no replay or way
     // back would have the install write at the blob's start (CodeRabbit on
@@ -453,34 +474,58 @@ bool blob_whole(int kind) {
     // buttons out of a game that asks for a bare Wii Remote's), WPADRead so
     // a game that reads WPAD itself never gets a report larger than the
     // format it asked for (CodeRabbit on fork #27).
-    if (kind >= kBlobGameCube) return sh.hook_format != 0 && sh.hook_wread != 0;
-    return kind < kBlobNunchuk || (sh.hook_wread != 0 && sh.hook_format != 0);
+    // WPADRead's left out (the game has none found): its hook is 0 then.
+    const bool wread_as_built = (dropped & pad_segment_bit(kPadSegmentWread)) != 0 ? sh.hook_wread == 0
+                                                                                   : sh.hook_wread != 0;
+    if (kind >= kBlobGameCube) return sh.hook_format != 0 && wread_as_built;
+    return kind < kBlobNunchuk || (wread_as_built && sh.hook_format != 0);
 }
 
-// The bytes a launch copies of the build: all of it, or, in a stand-in
-// build where the Wii's own ports' code can't run (`native` false: a Wii U,
-// a game with its own PADRead, a pack that reads the ports), only up to that
-// code, which sits at the blob's end (rt_pad_standin_header.native_from) and
-// is called only when it runs. Its 2.8 KB more at the top of MEM1 left New
-// Super Mario Bros. Wii no room for its HOME Menu on a console (29 Nov). The
-// whole blob unless the context and every hook, replay, way back and the IPC
-// callback lie before that point.
-std::uint32_t copy_bytes(int kind, bool native) {
-    const rt_pad_header& h = header(kind);
-    if (native || !standin_kind(kind)) return h.size;
-    const rt_pad_standin_header& sh =
-        *reinterpret_cast<const rt_pad_standin_header*>(blob(kind) + sizeof(rt_pad_header));
-    const std::uint32_t from = sh.native_from;
-    if (from == 0 || from >= h.size || from % 32 != 0 || h.context_offset > from ||
-        context_bytes(kind) > from - h.context_offset)
-        return h.size;
-    constexpr std::uint32_t kSiteBytes = 16;
-    const auto* words = reinterpret_cast<const std::uint32_t*>(blob(kind));
-    const std::size_t first = offsetof(rt_pad_header, hook_read) / sizeof(std::uint32_t);
-    const std::size_t last = (sizeof(rt_pad_header) + offsetof(rt_pad_standin_header, native_from)) / sizeof(std::uint32_t);
-    for (std::size_t i = first; i < last; ++i)
-        if (words[i] != 0 && (words[i] > from || from - words[i] < kSiteBytes)) return h.size;
-    return from;
+// The segments of a stand-in build a launch leaves out (riftwii/padseg.hpp):
+// code that doesn't run in it, which the game keeps as memory instead.
+// WPADGetInfoAsync's hook where that function wasn't found (the install
+// hooks it only where it was), WPADRead's and KPADGetUnifiedWpadStatus's
+// likewise (the last is a later KPAD's: 4 of 47 games scanned have it, New
+// Super Mario Bros. Wii not among them, 8 Dec), and the Wii's own
+// ports' code where it can't run (`native` false: a Wii U, a game with its
+// own PADRead, a pack that reads the ports). That last one's 2.8 KB more at
+// the top of MEM1 left New Super Mario Bros. Wii no room for its HOME Menu
+// on a console (29 Nov). The other builds have none.
+std::uint32_t segments_to_drop(int kind, const PadHook& hook, bool native) {
+    if (!standin_kind(kind)) return 0;
+    std::uint32_t drop = 0;
+    if (hook.wpad_info == 0) drop |= pad_segment_bit(kPadSegmentInfo);
+    if (hook.wpad_read == 0) drop |= pad_segment_bit(kPadSegmentWread);
+    if (hook.kpad_unified == 0) drop |= pad_segment_bit(kPadSegmentUnified);
+    if (!native) drop |= pad_segment_bit(kPadSegmentNative);
+    return drop;
+}
+
+// Closes the fetched build up without those segments, once: the copy can't
+// be put back, so a second plan of the same launch gets the first answer,
+// and one asking for other segments is refused. Returns the build's size
+// for the game, or 0 when its table is damaged or the closed copy fails
+// blob_whole.
+std::uint32_t close_up_build(int kind, std::uint32_t drop) {
+    if (g_build_closed) return g_build_dropped == drop ? g_build_closed_bytes : 0;
+    const std::uint32_t whole = header(kind).size;
+    g_build_closed = true;
+    g_build_dropped = drop;
+    g_build_closed_bytes = pad_close_up(g_build, kBuildBytes[kind], drop);
+    if (g_build_closed_bytes != 0 && !blob_whole(kind, drop)) g_build_closed_bytes = 0;
+    if (g_build_closed_bytes != 0 && drop != 0) {
+        const char* const names[kPadSegments] = {"WPADGetInfoAsync's hook", "WPADRead's hook",
+                                                 "KPADGetUnifiedWpadStatus's hook", "the Wii's own ports' code"};
+        std::string parts;
+        for (unsigned i = 0; i < kPadSegments; ++i) {
+            if ((drop & (1u << i)) == 0) continue;
+            if (!parts.empty()) parts += ", ";
+            parts += names[i];
+        }
+        logf("GameCube adapter: left out of the pad code, as this launch doesn't run it: %s (%u bytes)\n",
+             parts.c_str(), static_cast<unsigned>(whole - g_build_closed_bytes));
+    }
+    return g_build_closed_bytes;
 }
 
 void store_words(std::uint32_t address, const std::uint32_t* words, std::size_t count) {
@@ -2733,12 +2778,14 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
                     !no_room);
     }
     g_build_kind = kind;
-    if (request.written != bytes || !blob_whole(kind))
+    // Its segment table too (riftwii/padseg.hpp), checked whole now: the
+    // plan closes the copy up with it later, after the plugin is gone.
+    if (request.written != bytes || !blob_whole(kind) || pad_close_up(g_build, bytes, 0) == 0)
         return fail("build " + std::to_string(kind) + " is not the one this RiftWii was built with (" +
                         std::to_string(request.written) + " bytes, " + std::to_string(bytes) + " expected)",
                     true);
     logf("GameCube adapter and USB controllers: the pad code's %s (%u bytes) copied from the %s plugin\n", build_name(kind),
-         static_cast<unsigned>(bytes), kPadsPlugin);
+         static_cast<unsigned>(header(kind).size), kPadsPlugin);
     return true;
 }
 
@@ -2981,10 +3028,17 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     const rt_pad_header& h = header(kind);
     // No PADRead to read the Wii's own ports: the pad code does, on a Wii (a
     // Wii U has no GameCube ports, so its serial interface is left alone),
-    // unless a pack reads them itself. Where it doesn't, that code isn't
-    // copied (copy_bytes).
+    // unless a pack reads them itself. Where it doesn't, that code is left
+    // out of the copy, with the hooks the game has no function for
+    // (segments_to_drop).
     const bool native = out.standin && out.read == 0 && !out.pack_reads_ports && !is_wii_u();
-    const std::uint32_t copied = copy_bytes(kind, native);
+    const std::uint32_t copied = close_up_build(kind, segments_to_drop(kind, out, native));
+    if (copied == 0) {
+        // fetch_pad_build checked the table: only a bug gets here.
+        why = "the pad code's build couldn't be closed up without the parts this launch doesn't run";
+        close_pad_handles(out);
+        return false;
+    }
     out.code_bytes = align_up(copied);
     out.state_bytes = align_up(out.adapter_only ? GCAD_OWNER_BYTES(version) : layout.bytes);
     // The game's own Reset (#458): its block follows the driver's state, in
@@ -3193,9 +3247,6 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // 4. The blob and its context; the hooks come after the patches.
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
     std::memcpy(reinterpret_cast<void*>(out.code_base), blob(kind), copied);
-    if (copied != h.size)
-        logf("GameCube adapter: the Wii's own ports' code is left out (%u bytes): it doesn't run in this launch\n",
-             static_cast<unsigned>(h.size - copied));
     rt_pad_context* ctx = reinterpret_cast<rt_pad_context*>(out.code_base + h.context_offset);
     if (ctx->magic != RT_PAD_CONTEXT_MAGIC) {
         why = "the pad blob's context is not where its header says";
@@ -3554,12 +3605,14 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
                               {hook.hbm_calc, hh.hook_menu, hh.replay_menu, hh.continue_menu, "HBMCalc"},
                               {hook.hbm_select, hh.hook_select, hh.replay_select, hh.continue_select,
                                "HBMGetSelectBtnNum"},
-                              {hook.kpad_unified, hh.hook_unified, hh.replay_unified, hh.continue_unified,
-                               "KPADGetUnifiedWpadStatus"},
+                              // 0 in a stand-in copy that left it out (close_up_build).
+                              {hh.hook_unified != 0 ? hook.kpad_unified : 0u, hh.hook_unified, hh.replay_unified,
+                               hh.continue_unified, "KPADGetUnifiedWpadStatus"},
                               {hook.si_probe, h.hook_si_probe, h.replay_si_probe, h.continue_si_probe, "SIProbe"},
                               // The stand-in builds' own, through veneers too when the
                               // blob is in MEM2 (riftwii/padplace.hpp counts them).
-                              {standin_kind(kind) ? hook.wpad_info : 0u, sh.hook_info,
+                              // 0 in a copy that left WPADGetInfoAsync's hook out (close_up_build).
+                              {standin_kind(kind) && sh.hook_info != 0 ? hook.wpad_info : 0u, sh.hook_info,
                                sh.replay_info, sh.continue_info, "WPADGetInfoAsync"},
                               // The stand-in below KPAD: only the Wii Remote forms' builds have them.
                               {standin_kind(kind) && sh.hook_wread != 0 ? hook.wpad_read : 0u,
