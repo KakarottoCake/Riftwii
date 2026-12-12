@@ -33,7 +33,10 @@ inline const auto budget_pad = budget_blob<rt_pad_header>(8192);
 // Classic Controller, Wii Remote + Nunchuk, sideways and pointing stand-ins
 // are the seventh, ninth, eleventh and thirteenth, Classic Controllers as
 // GameCube controllers (#658) the fifteenth.
-#define RIFTWII_PAD_BUILD_BYTES {8192u, 7168u, 6144u, 7680u, 6656u, 5632u, 8448u, 7424u, 8704u, 7936u, 8960u, 8000u, 9216u, 8064u, 9472u, 8128u}
+#define RIFTWII_PAD_GAME_BYTES {8192u, 7168u, 6144u, 7680u, 6656u, 5632u, 8448u, 7424u, 8704u, 7936u, 8960u, 8000u, 9216u, 8064u, 9472u, 8128u}
+// The files are bigger by their segments' table, which the game never gets
+// (tools/pad_segments.py): the budget counting one shows here.
+#define RIFTWII_PAD_BUILD_BYTES {8448u, 7424u, 6400u, 7936u, 6912u, 5888u, 8704u, 7680u, 8960u, 8192u, 9216u, 8256u, 9472u, 8320u, 9728u, 8384u}
 inline constexpr std::uint32_t kBudgetClassicFull = 8448u, kBudgetNunchukFull = 8704u, kBudgetSidewaysFull = 8960u,
                                  kBudgetPointingFull = 9216u, kBudgetGameCubeFull = 9472u;
 

@@ -34,14 +34,18 @@ int parse_case_colour_overrides(const std::string& text, CaseColourOverrides& ou
 
 // Where a game's case colour came from, the first that knows it.
 enum class CaseColourSource {
-    Player,   // the player's file
-    GameTdb,  // GameTDB, for this exact game (its whole six-character ID)
-    Console,  // the console's own: white for the Wii, black for the GameCube
+    Player,    // the player's file
+    Database,  // GameTDB's database on the card (GameInfo::case_colour)
+    GameTdb,   // the list built into RiftWii, for this exact game (its whole six-character ID)
+    Console,   // the console's own: white for the Wii, black for the GameCube
 };
 
 // The colour of the game's case, as a Wii case on a real shelf: the
-// player's choice, then GameTDB's for that exact ID, then the console's.
+// player's choice, then the colour GameTDB's database on the card gives
+// this game (`database_colour`, "rrggbb", empty when it gives none or was
+// not read yet), then the built-in list's for that exact ID, then the
+// console's. A colour near white counts as the plain white case.
 CaseColourSource resolve_case_colour(const std::string& game_id, bool gamecube, const CaseColourOverrides& overrides,
-                                     std::uint8_t (&rgb)[3]);
+                                     const std::string& database_colour, std::uint8_t (&rgb)[3]);
 
 }  // namespace riftwii

@@ -26,6 +26,11 @@ struct VolumeEntry {
     std::uint64_t modified = 0;
 };
 
+// A FAT32 directory entry as a volume lists it, with the same `modified`:
+// the SD card's own walker (wii/storage/sdfile.hpp) and the FAT32 volume give
+// one file the same stamp, so the image cache matches it from either.
+VolumeEntry volume_entry_from_fat(const Fat32Entry& e);
+
 struct VolumeFile {
     VolumeEntry entry;
     std::vector<Fragment> fragments;  // absolute 512-byte device blocks, in file order, coalesced

@@ -91,9 +91,6 @@ struct Theme {
     // covers view, not only the lit one (a theme whose covers sit in frames).
     bool cover_frames = false;
     bool gloss = false;    // [shape] gloss: a shine across the top of buttons and tiles
-    // [shape] bar: "dip" (the Wii Menu's: the bar sinks in the middle and
-    // the clock sits in the dip) or "bump" (it rises there, the clock above).
-    bool bar_bump = false;
     bool home_ios6 = false;  // [shape] home_menu = ios6: the HOME Menu in iOS 6's manner, not the Wii's
     // Not from theme.ini: the wall is big clock faces that read NOTHING
     // (time_theme(), Settings' "Disable clock" row).

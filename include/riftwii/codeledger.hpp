@@ -50,6 +50,10 @@ struct LedgerHook {
     // `live_word`).
     std::uint32_t live_at = 0;
     std::uint32_t live_word = 0;
+    // How many words the hook occupies at `live_at`: 1 for a single relative
+    // branch, or 4 for a 16-byte absolute jump written in a MEM2 blob's
+    // replay slot (reverted to the original instruction plus 3 nops).
+    std::uint8_t live_words = 1;
     int covered_by = -1;  // the hook put over this one, -1: none
     int covers = -1;      // the hook this one was put over, -1: none
     // A word elsewhere in the game this hook relies on (0: none): a code
@@ -71,24 +75,34 @@ struct CodeLedger {
     unsigned hook_count = 0;
     riftwii::Mem2CodeSite mappings[kMaxMappings];
     unsigned mapping_count = 0;
+    // MEM2-top screenshots, crashes or Wii Remote hooks still need these
+    // mappings even if the controller hook comes out after the codes run.
+    bool mappings_needed_by_extras = false;
 
     // A hook just written at `function` by `owner`; returns its index, or -1
     // with no room (the caller then takes its branch back out). When another
     // owner's hook is already on `function`, `replay_at` is where the new
-    // hook's replay re-branches to it, with `replay_word` (0 otherwise).
+    // hook's replay re-branches to it, with `replay_word` (0 otherwise) and
+    // `replay_words` (1 for a relative branch, 4 for an absolute jump in MEM2).
     int add_hook(CodeOwner owner, std::uint32_t function, std::uint32_t original, std::uint32_t installed,
-                 std::uint32_t replay_at = 0, std::uint32_t replay_word = 0);
+                 std::uint32_t replay_at = 0, std::uint32_t replay_word = 0, std::uint8_t replay_words = 1);
     // Hooks[index] goes in only with hooks[needed] (both the same owner's).
     void require(int index, int needed);
     // Hooks[index] comes out if the word at `at` no longer reads `word`.
     void guard(int index, std::uint32_t at, std::uint32_t word);
-    // The pad's MEM2 set-up mappings, kept as installed while the pad stays.
+    // MEM2 set-up mappings, shared by the pad and MEM2-top extras.
     bool add_mapping(const riftwii::Mem2CodeSite& site);
     // The index of `owner`'s hook on `function`, -1: none.
     int find(CodeOwner owner, std::uint32_t function) const;
 };
 static_assert(CodeLedger::kMaxHooks <= 64, "a bit each in LedgerHook::needs");
 static_assert(CodeLedger::kMaxHooks >= kPadHookSites + 4 + 4, "the pad's sites, the screenshots' and crashes', spare");
+
+// MEM2-top extras have no MEM1 fallback. Require a complete known scan,
+// then check every window after patches before rewriting any mapping.
+// Already-installed pad mappings are accepted and shared in the ledger.
+bool mem2_extra_code_known(const Mem2CodeScan& scan, std::string& why);
+bool install_mem2_extra_code(const Mem2CodeScan& scan, CodeMemory& memory, CodeLedger& ledger, std::string& why);
 
 struct CodeSettled {
     unsigned reverted = 0;      // hooks taken back out
@@ -110,9 +124,9 @@ struct CodeSettled {
 // hook sits over it, that hook's replay gets the function's first
 // instruction back instead, so the other hook carries on into the game's own
 // function. A staying owner's hook comes out too when a code changed its
-// guard word, or when one it `needs` was rewritten or came out. The pad's
-// mappings are put back as installed only while the pad stays; otherwise
-// they are left as the codes left them.
+// guard word, or when one it `needs` was rewritten or came out. MEM2
+// mappings are put back as installed while the pad or MEM2-top extras
+// need them; otherwise they are left as the codes left them.
 CodeSettled settle_after_codes(const CodeLedger& ledger, CodeMemory& memory, const bool (&stays)[kCodeOwners]);
 
 // `word` as it was at `from`, re-encoded to mean the same at `to`: a relative

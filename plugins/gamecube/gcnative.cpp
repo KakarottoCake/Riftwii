@@ -2914,6 +2914,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
              !trace_count ? "unavailable" : test_trace ? "on for gameplay diagnostics" :
              usb_pads ? "reserved for USB controller setup and a crash" : "reserved for a crash only",
              trace_sector, trace_count, why.empty() ? "" : ": ", why.c_str());
+        if (test_trace && trace_count != 0)
+            logf("GameCube: After a disc music request, trace.bin records the track, bytes read and played, "
+                 "stream volume and hardware sample counter at each heartbeat.\n");
     }
 
     gc_progress("Getting the memory card ready", 35);

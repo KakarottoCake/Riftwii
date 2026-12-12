@@ -20,6 +20,7 @@ names it, so the Wii's own parser has the last word.
 import argparse
 import fnmatch
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -214,6 +215,20 @@ def strong_etag(value):
     return value if value.startswith('"') and value.endswith('"') and len(value) >= 2 else ""
 
 
+class Unreachable(urllib.error.URLError):
+    """A download that got no answer from its site. urllib's own message
+    ("timed out", "Connection refused") names no address, so a store run
+    with many apps could not tell which download failed; this one says.
+    It stays a URLError, so callers that keep a saved copy still catch it."""
+
+    def __init__(self, url, reason):
+        super().__init__(reason)
+        self.url = url
+
+    def __str__(self):
+        return f"{self.url} could not be reached ({self.reason})"
+
+
 def fetch(url, token=None, accept=None, validators=None, answer=None):
     """GET `url`. With `validators` (a cached copy's strong ETag), a 304
     returns None: the copy is still the file. `answer` receives the
@@ -240,6 +255,11 @@ def fetch(url, token=None, accept=None, validators=None, answer=None):
                 return None
             return fetch(url, token, accept, None, answer)
         raise
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        # A refused or timed-out connection, or one cut off mid-file: a
+        # chunked reply cut short raises http.client.IncompleteRead, which
+        # is no OSError, and would otherwise end the whole run.
+        raise Unreachable(url, getattr(e, "reason", e)) from e
     if len(data) > MAX_DOWNLOAD:
         raise AppError(f"{url}: bigger than {MAX_DOWNLOAD >> 20} MB")
     return data
@@ -304,7 +324,8 @@ def cached_download(url, cache, stamp=None, fresh=False):
         except urllib.error.HTTPError:
             raise  # the site answered: a missing or refused file fails
         except (urllib.error.URLError, OSError) as e:
-            print(f"  {url} could not be reached ({e}): using the copy downloaded before", file=sys.stderr)
+            print(f"  {url} could not be reached ({getattr(e, 'reason', e)}): using the copy downloaded before",
+                  file=sys.stderr)
             return open(path, "rb").read()
         if data is None:
             return open(path, "rb").read()

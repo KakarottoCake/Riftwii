@@ -57,12 +57,24 @@ constexpr float kFovY = 43.6028f;  // 2 * atan(240 / kEye), in degrees
 constexpr float kBoxH = 164.0f;
 // A Wii case's shape: a DVD keep case, 190 x 135 x 14 mm.
 constexpr float kBoxW = kBoxH * 135.0f / 190.0f;  // spine to front edge, along z
-// The spine's width: as wide as the spine printed on GameTDB's full cover,
-// 58 of its 680 rows' height (1024 x 680, two 135/190 faces either side),
-// which wraps a little round the case's edges. At the case's own 14 mm the
-// printed spine was squeezed to 86% of its width on every box, the names
-// and logos on it narrower than they are; the height stays the case's.
-constexpr float kBoxT = kBoxH * 58.0f / 680.0f;
+// The case's own 14 mm. GameTDB's full cover prints the spine 58 of its 680
+// rows wide, a little more than 14 mm because the paper wraps round the
+// case's edges; the stored spine's outer column on each side is that wrap
+// (kSpineWrapU), left off so the spine's art keeps its shape on a case of
+// the real thickness instead of making every box fatter to fit it.
+constexpr float kBoxT = kBoxH * 14.0f / 190.0f;
+// The keep case's plastic lip round the paper on the front and the back,
+// as on a real Wii case: about 4.5 mm above and below the insert and 5 mm
+// along the open edge, wide enough to read as the case's colour on a box
+// in the carousel or at the shelf's focus. The spine's is narrower (3 mm),
+// so its printed name and logos keep their height. The lip is a moulded
+// bevel at the edge, catching the light, then a flat ledge in a slightly
+// deeper shade where it meets the paper (kRimBevelPart of it is bevel).
+constexpr float kRimHeight = 4.5f / 190.0f;
+constexpr float kRimOpenEdge = 5.0f / 135.0f;
+constexpr float kSpineRimHeight = 3.0f / 190.0f;
+constexpr float kRimBevelPart = 0.55f;
+constexpr float kRimLedgeShade = 0.86f;
 // The plank lands on the lower shelf a theme paints under Home's second
 // row of covers (themes/Bookshelf): its top seen from 247 to 250, its front
 // edge down to 268.
@@ -134,6 +146,9 @@ constexpr float kSwayCycle = kTau / 0.015f;
 
 // The texture's spine, front and back, across its kBoxWidth.
 constexpr float kSpineU = static_cast<float>(riftwii::kBoxSpineWidth) / riftwii::kBoxWidth;
+// One stored column each side of the spine: the paper wrapping round the
+// case's edges (see kBoxT).
+constexpr float kSpineWrapU = 1.0f / riftwii::kBoxWidth;
 constexpr float kBackU = static_cast<float>(riftwii::kBoxSpineWidth + riftwii::kBoxFrontWidth) / riftwii::kBoxWidth;
 
 struct V3 {
@@ -323,6 +338,12 @@ struct Face {
     GXColor accent = {0, 0, 0, 255};
     // The open edge of a keep case: rounded across its thickness.
     bool rounded = false;
+    // The case's plastic lip round the paper, each side's share of the
+    // face (0: the paper runs to that edge), in `rimColor`. The paper is
+    // drawn inside it and the lip as four strips round it, never under the
+    // paper, so a box drawn faded shows no colour through its picture.
+    float rimLeft = 0, rimRight = 0, rimTop = 0, rimBottom = 0;
+    GXColor rimColor = {0, 0, 0, 0};
 };
 
 V3 Mix(V3 a, V3 b, float t) { return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t}; }
@@ -354,6 +375,19 @@ void Quad(const V3 (&c)[4], GXColor col, const u8* fade, const u8* tex, int w, i
         GX_Position3f32(c[i].x, c[i].y, c[i].z);
         GX_Color4u8(col.r, col.g, col.b, static_cast<u8>(col.a * fade[i] / 255));
         if (tex) GX_TexCoord2f32(us[i], vs[i]);
+    }
+    GX_End();
+}
+
+// One untextured quad with a colour per corner, for a shade that blends
+// across it (the case's lip) in one layer.
+void ShadedQuad(const V3 (&c)[4], const GXColor (&colours)[4]) {
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
+    for (int i = 0; i < 4; ++i) {
+        GX_Position3f32(c[i].x, c[i].y, c[i].z);
+        GX_Color4u8(colours[i].r, colours[i].g, colours[i].b, colours[i].a);
     }
     GX_End();
 }
@@ -434,7 +468,104 @@ void DrawMadeUpBack(const Face& f, float light, u8 a) {
     }
 }
 
+void DrawFace(const Face& f, int alpha);
+
+V3 Normalised(V3 v) {
+    const float len = std::sqrt(Dot(v, v));
+    return len > 0 ? Scale(v, 1.0f / len) : v;
+}
+
+// A face with a plastic lip (Face::rimLeft...): the paper inside it, then
+// each side's lip as a strip from the face's edge to the paper's, mitred at
+// the corners. The strip is the flat ledge round the paper, a little deeper
+// in tone so the lip reads as plastic even on a white case, with the
+// moulded edge's light laid over it: lit as if it sloped back from the
+// paper at 45 degrees (the top lip catches the light, the bottom one is in
+// shade), strongest at the face's edge and gone kRimBevelPart of the way
+// in. One smooth blend rather than two flat bands: on a tilted box, the
+// hard line between two bands broke into visible steps.
+void DrawRimmedFace(const Face& f, int alpha) {
+    const auto at = [&](float u, float v) { return Mix(Mix(f.c[0], f.c[1], u), Mix(f.c[3], f.c[2], u), v); };
+    const auto fadeAt = [&](float u, float v) {
+        const float top = f.fade[0] + (f.fade[1] - f.fade[0]) * u;
+        const float bottom = f.fade[3] + (f.fade[2] - f.fade[3]) * u;
+        return static_cast<u8>(top + (bottom - top) * v);
+    };
+    const float left = f.rimLeft, right = 1 - f.rimRight, top = f.rimTop, bottom = 1 - f.rimBottom;
+
+    Face paper = f;
+    paper.rimLeft = paper.rimRight = paper.rimTop = paper.rimBottom = 0;
+    paper.c[0] = at(left, top);
+    paper.c[1] = at(right, top);
+    paper.c[2] = at(right, bottom);
+    paper.c[3] = at(left, bottom);
+    paper.fade[0] = fadeAt(left, top);
+    paper.fade[1] = fadeAt(right, top);
+    paper.fade[2] = fadeAt(right, bottom);
+    paper.fade[3] = fadeAt(left, bottom);
+    DrawFace(paper, alpha);
+
+    // Each strip: its two corners on the face's edge, then the paper's two
+    // corners inside them, and the way out across that edge.
+    struct Strip {
+        float share;
+        float u[4], v[4];
+        V3 outward;
+    };
+    const V3 up = Normalised(Sub(f.c[0], f.c[3]));
+    const V3 across = Normalised(Sub(f.c[1], f.c[0]));
+    const Strip strips[4] = {
+        {f.rimTop, {0, 1, right, left}, {0, 0, top, top}, up},
+        {f.rimRight, {1, 1, right, right}, {0, 1, bottom, top}, across},
+        {f.rimBottom, {1, 0, left, right}, {1, 1, bottom, bottom}, Scale(up, -1)},
+        {f.rimLeft, {0, 0, left, left}, {1, 0, top, bottom}, Scale(across, -1)},
+    };
+    const u8 a = static_cast<u8>(f.rimColor.a * alpha / 255);
+    for (const Strip& strip : strips) {
+        if (strip.share <= 0) continue;
+        // Corners 0 and 1 on the face's edge, 2 inside 1 and 3 inside 0;
+        // the bevel's light fades out kRimBevelPart of the way in (4, 5).
+        float u[6], v[6];
+        for (int i = 0; i < 4; ++i) {
+            u[i] = strip.u[i];
+            v[i] = strip.v[i];
+        }
+        u[4] = strip.u[0] + (strip.u[3] - strip.u[0]) * kRimBevelPart;
+        v[4] = strip.v[0] + (strip.v[3] - strip.v[0]) * kRimBevelPart;
+        u[5] = strip.u[1] + (strip.u[2] - strip.u[1]) * kRimBevelPart;
+        v[5] = strip.v[1] + (strip.v[2] - strip.v[1]) * kRimBevelPart;
+        // Two parts side by side, never one over the other: a translucent
+        // box (its reflection, a fade) would show an overlap twice as
+        // strong. The bevel shades from its own light at the edge into the
+        // ledge's colour at 4 and 5, so there is no hard line between them.
+        const float bevelLight = Light(Normalised(Add(f.normal, strip.outward)));
+        const float ledgeLight = Light(f.normal) * kRimLedgeShade;
+        const auto lit = [&](float light, float cu, float cv) {
+            const auto shade = [&](u8 c) { return static_cast<u8>(std::min(255.0f, c * light)); };
+            return GXColor{shade(f.rimColor.r), shade(f.rimColor.g), shade(f.rimColor.b),
+                           static_cast<u8>(a * fadeAt(cu, cv) / 255)};
+        };
+        const auto drawPart = [&](const int (&index)[4], const float (&lights)[4]) {
+            V3 corners[4];
+            GXColor colours[4];
+            for (int i = 0; i < 4; ++i) {
+                corners[i] = at(u[index[i]], v[index[i]]);
+                colours[i] = lit(lights[i], u[index[i]], v[index[i]]);
+            }
+            ShadedQuad(corners, colours);
+        };
+        const int bevel[4] = {0, 1, 5, 4};
+        const int ledge[4] = {4, 5, 2, 3};
+        drawPart(bevel, {bevelLight, bevelLight, ledgeLight, ledgeLight});
+        drawPart(ledge, {ledgeLight, ledgeLight, ledgeLight, ledgeLight});
+    }
+}
+
 void DrawFace(const Face& f, int alpha) {
+    if (f.rimLeft > 0 || f.rimRight > 0 || f.rimTop > 0 || f.rimBottom > 0) {
+        DrawRimmedFace(f, alpha);
+        return;
+    }
     // Lit from above and the left, never darker than half.
     const float light = Light(f.normal);
     const auto shade = [&](u8 c) { return static_cast<u8>(std::min(255.0f, c * light)); };
@@ -571,8 +702,16 @@ void BoxFaces(const std::string& id, const Box& b, const u8* art, const u8* cove
     // The top (-y) and the open edge (-z).
     faces[3] = face(0, 1, 5, 4);
     faces[4] = face(1, 0, 2, 3);
-    faces[3].color = faces[4].color = CasePlastic(id, caseColour);
+    const GXColor casePlastic = CasePlastic(id, caseColour);
+    faces[3].color = faces[4].color = casePlastic;
     faces[4].rounded = true;
+    // The plastic lip round the front's and the back's paper: above, below
+    // and along the open edge (the paper wraps round the spine's side).
+    faces[1].rimTop = faces[1].rimBottom = kRimHeight;
+    faces[1].rimRight = kRimOpenEdge;  // the front: c[1] is on the open edge
+    faces[2].rimTop = faces[2].rimBottom = kRimHeight;
+    faces[2].rimLeft = kRimOpenEdge;  // the back: c[0] is on the open edge
+    for (Face& f : faces) f.rimColor = casePlastic;
     // The paper (a scan or a cover) through plain white: through the
     // plastic's off-white, every picture came out a little grey.
     constexpr GXColor kPaper = {255, 255, 255, 255};
@@ -581,8 +720,10 @@ void BoxFaces(const std::string& id, const Box& b, const u8* art, const u8* cove
         faces[0].tex = art;
         faces[0].texW = riftwii::kBoxWidth;
         faces[0].texH = riftwii::kBoxHeight;
-        faces[0].u0 = 0;
-        faces[0].u1 = kSpineU;
+        faces[0].u0 = kSpineWrapU;
+        faces[0].u1 = kSpineU - kSpineWrapU;
+        // The spine's paper stops at the lip above and below it too.
+        faces[0].rimTop = faces[0].rimBottom = kSpineRimHeight;
         faces[1].tex = art;
         faces[1].texW = riftwii::kBoxWidth;
         faces[1].texH = riftwii::kBoxHeight;
@@ -636,11 +777,6 @@ void BoxFaces(const std::string& id, const Box& b, const u8* art, const u8* cove
         faces[2].art = cover;
         faces[2].accent = {hue.r, hue.g, hue.b, 255};
     }
-    // The paper runs to the faces' edges, as on WiiFlow's boxes: a keep
-    // case's plastic showing round it (a few millimetres above, below and
-    // along the open edge) was drawn as a grey frame round every front,
-    // back and spine, which players found distracting. The case's colour
-    // still shows on its top and open edge.
 }
 
 // The game whose box is flying (DrawShelfFlight): the shelf leaves its
@@ -665,6 +801,10 @@ void Dim(Face& f, float k) {
     f.color.r = static_cast<u8>(f.color.r * k);
     f.color.g = static_cast<u8>(f.color.g * k);
     f.color.b = static_cast<u8>(f.color.b * k);
+    // The lip round the paper darkens with it.
+    f.rimColor.r = static_cast<u8>(f.rimColor.r * k);
+    f.rimColor.g = static_cast<u8>(f.rimColor.g * k);
+    f.rimColor.b = static_cast<u8>(f.rimColor.b * k);
 }
 
 // The upright faces' lower part, mirrored under the plank and fading out
@@ -685,9 +825,17 @@ void DrawReflection(const Face (&faces)[5], float k, int alpha) {
         r.v1 = f.v1 - (f.v1 - f.v0) * kReflectPart;
         r.fade[0] = r.fade[1] = 255;
         r.fade[2] = r.fade[3] = 0;
+        // Upside down and only part of the face: the lip under the paper
+        // comes first, at its share of the reflected part; the top one is
+        // never reflected.
+        r.rimTop = std::min(1.0f, f.rimBottom / kReflectPart);
+        r.rimBottom = 0;
         r.madeUpBack = false;
         Dim(r, k);
         r.color.a = static_cast<u8>(r.color.a * kReflectAlpha / 255);
+        // The lip's reflection is as faint as the paper's: at its own
+        // strength it drew a bright outline under every box.
+        r.rimColor.a = static_cast<u8>(r.rimColor.a * kReflectAlpha / 255);
         DrawFace(r, alpha);
     }
 }
@@ -723,6 +871,7 @@ void DrawWallShadow(const Box& b, float strength, int alpha) {
 void DrawSheen(const Face& f, float phase, int alpha) {
     if (!FacesEye(f)) return;
     Face g = f;
+    g.rimLeft = g.rimRight = g.rimTop = g.rimBottom = 0;  // the sleeve covers the lip too
     for (V3& c : g.c) {
         c.x += f.normal.x * 0.5f;
         c.y += f.normal.y * 0.5f;
@@ -745,11 +894,15 @@ void DrawFocusRim(const Face& face, int alpha) {
     const V3 centre = Mix(face.c[0], face.c[2], 0.5f);
     V3 outer[4], inner[4];
     for (int corner = 0; corner < 4; ++corner) {
-        outer[corner] = face.c[corner];
-        outer[corner].x += face.normal.x * 0.7f;
-        outer[corner].y += face.normal.y * 0.7f;
-        outer[corner].z += face.normal.z * 0.7f;
-        inner[corner] = Mix(outer[corner], centre, 0.018f);
+        // Astride the face's edge, half over the lip's moulded edge and half
+        // outside it: wholly outside, it stood off the box with the case's
+        // top showing through the gap; wholly inside, it hid the lip.
+        V3 edge = face.c[corner];
+        edge.x += face.normal.x * 0.7f;
+        edge.y += face.normal.y * 0.7f;
+        edge.z += face.normal.z * 0.7f;
+        inner[corner] = Mix(edge, centre, 0.009f);
+        outer[corner] = Mix(edge, centre, -0.009f);
     }
     const int opacity = static_cast<int>(alpha * riftwii::wii::transition::Pulse());
     for (int edge = 0; edge < 4; ++edge) {
@@ -1218,6 +1371,7 @@ void GuiGameGrid::DrawShelf(int alpha) {
             // paper spine, a thin line over its foot strip.
             const bool paper = faces[0].tex != nullptr;
             Face band = faces[0];
+            band.rimTop = band.rimBottom = 0;
             const auto along = [&](V3 top, V3 bottom, float t) {
                 return V3{top.x + (bottom.x - top.x) * t, top.y + (bottom.y - top.y) * t, top.z + (bottom.z - top.z) * t};
             };
@@ -1270,6 +1424,7 @@ void GuiGameGrid::DrawShelf(int alpha) {
             const float su = 0.6f, sv = tall > 0 ? su * wide / tall : su;
             const float v0 = 0.42f - sv / 2;
             Face disc = fr;
+            disc.rimLeft = disc.rimRight = disc.rimTop = disc.rimBottom = 0;
             disc.c[0] = at(0.2f, v0);
             disc.c[1] = at(0.8f, v0);
             disc.c[2] = at(0.8f, v0 + sv);

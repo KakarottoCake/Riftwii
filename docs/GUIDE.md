@@ -1472,9 +1472,13 @@ game at a replacement:
   new friend code on this server, which friends have to add. If an old
   license still gets error 60000, `boot.log` says why that fix could
   not go in for this copy of the game.
+- *NoSSL*: only makes the game's https addresses plain http and leaves
+  its server names alone, as USB Loader GX's NoSSL does: for a game
+  already patched for a server, or a network that redirects
+  nintendowifi.net itself (DNS).
 
 Nothing changes while packs are on: Mario Kart Wii distributions bring
-their own online setup. On AltWFC, a custom server or RiftWii, Mario Kart Wii
+their own online setup. On AltWFC, NoSSL, a custom server or RiftWii, Mario Kart Wii
 also gets the fix for its remote code execution hole (Wiimmfi's and
 WiiLink's patches fix it themselves).
 
@@ -2177,17 +2181,35 @@ launch:
   them alone: no in-game screenshots, GameCube adapter or crash recording,
   and the video width, deflicker and borders stay as the game has them.
 - **Resident Evil 4** clears the top of the Wii's main memory at its
-  title screen, where RiftWii keeps the code for in-game screenshots,
-  the GameCube adapter and crash recording. It gets no screenshots or
-  crash recording; the adapter's code goes to the top of the Wii's
-  second memory instead, so GameCube controllers on an adapter still
-  work (the game's own Reset then restarts it without them), and
-  *Return to RiftWii* goes to the Wii Menu instead. Its ordinary cheats
-  stay off too, and so do those of Ghostbusters: The Video Game and 007
-  Quantum of Solace, which RiftWii starts the same way: its hooks then
-  use the memory the cheat list would go in, and the game starts without
-  cheats (boot.log: "Codes are off"). A code build whose gameconfig.txt
-  moves the list elsewhere can still run codes.
+  title screen, where RiftWii ordinarily keeps its in-game code, and **007
+  Quantum of Solace** needs all of main memory. RiftWii moves all of its
+  in-game features (screenshots, crash recording, the GameCube adapter and
+  *Controllers act as*, the Wii Remote log, and the mod/RVZ runtime) to
+  the top of the Wii's second memory instead, reached through small jump
+  stubs in low memory, and places the *Return to RiftWii* stub and any
+  ordinary cheat list in low memory beside them. These extras are enabled
+  only when the game's memory setup is known to allow their code there;
+  otherwise `boot.log` says why they are off. A cheat list that is too long
+  for the remaining room is switched off in full. The Wii Remote log's
+  exit hook stays off in this placement, so it cannot save a report.
+  Resident Evil 4's placement has been tried in Dolphin; 007 has not been
+  run with RiftWii code in this memory. Crash recording and the Wii Remote
+  log have not been tested in either game.
+  **Ghostbusters: The Video Game** also clears the top of main
+  memory and cannot run code from the second memory, so it still runs
+  without screenshots, crash recording, the GameCube adapter, or
+  *Controllers act as*.
+- **The Legend of Zelda: Twilight Princess** uses the bottom of the Wii's
+  second memory for itself, where RiftWii keeps its working data. RiftWii
+  puts its working data at the top of that memory and keeps its code in
+  the first memory. In-game screenshots, crash recording, Wii Remote logs,
+  *Controllers act as*, ordinary cheats and *Return to RiftWii* remain
+  available, including from an RVZ, a network share or with a mod pack.
+  A code build (a mod pack that brings its own code) is the exception, as
+  in every game: it needs all of the game's memory, so it runs without
+  screenshots or the Wii Remote log.
+  These are the planned placements; crash recording and the Wii Remote
+  log have not yet been tested in this game.
 - **New Super Mario Bros. Wii** (its disc check), **Resident Evil 4**
   (GameCube controllers), **Excite Truck** and Kirby from the SD card.
 - Every game: the older error #002 check, and the wrong 480p setting some

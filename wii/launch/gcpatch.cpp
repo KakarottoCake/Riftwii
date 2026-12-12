@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +20,7 @@
 #include "progress.hpp"
 #include "usbcatalog.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/imagecache.hpp"
 #include "riftwii/vcdiff.hpp"
 #include "riftwii/imagevolume.hpp"
 
@@ -52,9 +54,17 @@ struct File {
             return;
         }
         f = std::fopen(path.c_str(), mode);
-        if (f && mode[0] == 'r' && fseeko(f, 0, SEEK_END) == 0) {
-            size = static_cast<std::uint64_t>(ftello(f));
-            fseeko(f, 0, SEEK_SET);
+        // The size from the directory entry, not a seek to the end, which in
+        // libfat follows the file's whole cluster chain: the list's patch
+        // check opens every GameCube original at every start.
+        struct stat st;
+        if (f && mode[0] == 'r') {
+            if (fstat(fileno(f), &st) != 0 || st.st_size <= 0) {
+                std::fclose(f);
+                f = nullptr;
+                return;
+            }
+            size = static_cast<std::uint64_t>(st.st_size);
         }
     }
     bool ok() const { return f != nullptr || !usb_path.empty(); }
@@ -130,6 +140,7 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
         File patch(path);
         if (!patch.ok()) continue;
         bool listed = false;
+        bool dropped = false;
         // Why each GameCube game was not its original, for the log: a
         // tester's patch matched none and the log could not say why.
         std::string why;
@@ -169,8 +180,8 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
             x.id.assign(reinterpret_cast<const char*>(head.data()), 6);
             // Patch output is untrusted too: this ID names the generated
             // image and its choices file when the player launches it.
-            if (x.id.find_first_of("/\\") != std::string::npos) {
-                logf("GameCube patch %s: its game ID holds a slash, so it is not listed\n", path.c_str());
+            if (!valid_gc_image_id(x.id)) {
+                logf("GameCube patch %s: its game ID cannot safely name a folder, so it is not listed.\n", path.c_str());
                 listed = true;
                 break;
             }
@@ -182,13 +193,32 @@ void ScanGcPatches(std::vector<ImageGame>& games, bool (*stop)()) {
             x.gamecube = true;
             x.gc_patch_source = g.path;
             bool have = false;
-            for (const ImageGame& other : games)
-                if (other.gamecube && other.id == x.id && other.gc_patch_source.empty()) have = true;
+            for (ImageGame& other : games) {
+                if (!other.gamecube || other.id != x.id || !other.gc_patch_source.empty()) continue;
+                // A replaced output must not make the patch disappear.
+                if (other.cached_gamecube && !refresh_cached_gamecube(other)) {
+                    other.cached_gamecube = false;
+                    other.path.clear();
+                    dropped = true;
+                    continue;
+                }
+                if (other.id == x.id) {
+                    have = true;
+                    break;
+                }
+            }
             logf("GameCube patch %s: makes %s \"%s\" from %s%s\n", path.c_str(), x.id.c_str(), x.title.c_str(),
-                 g.path.c_str(), have ? " (already there: not listed)" : "");
+                 x.gc_patch_source.c_str(), have ? " (already there: not listed)" : "");
             if (!have) found.push_back(std::move(x));
             listed = true;
             break;
+        }
+        // Both loops hold references into games. Remove failed copies only
+        // after leaving them, before another patch can use a stale ID.
+        if (dropped) {
+            games.erase(std::remove_if(games.begin(), games.end(), [](const ImageGame& game) {
+                return game.path.empty();
+            }), games.end());
         }
         if (!listed)
             logf("GameCube patch %s: none of the GameCube games is its original (%s)\n", path.c_str(),

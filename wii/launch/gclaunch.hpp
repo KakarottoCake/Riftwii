@@ -100,6 +100,10 @@ void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr);
 void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso = nullptr, bool (*stop)() = nullptr);
 // Whether the image at `path` is an RVZ (by its name, as the scan lists it).
 bool GcImageIsRvz(const std::string& path);
+// The ID, revision, disc number and title in the header of the GameCube
+// image at `path` (sd:/ or usb:/), into `game`. False when it cannot be read
+// or is not a GameCube image.
+bool ReadGcImageHeader(const std::string& path, ImageGame& game);
 
 // The disc of the GameCube image at `path` as its bytes: the file itself,
 // or for an RVZ the disc it holds (riftwii/rvz.hpp's RvzDiscSource).

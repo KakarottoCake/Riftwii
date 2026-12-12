@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/launchargs.hpp"
 
+#include <cctype>
 #include <cstddef>
 #include <cstdlib>
 #include <utility>
@@ -313,6 +314,16 @@ bool parse_headless_launch(const std::vector<std::string>& args, HeadlessLaunch&
     if (out.gc_tgc_args_dropped && out.gc_tgc == 0) {
         error = "gc_tgc_args= is only for gc_tgc=";
         return false;
+    }
+    return true;
+}
+
+bool same_launch_path(const std::string& left, const std::string& right) {
+    if (left.size() != right.size()) return false;
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        const int first = std::tolower(static_cast<unsigned char>(left[index]));
+        const int second = std::tolower(static_cast<unsigned char>(right[index]));
+        if (first != second) return false;
     }
     return true;
 }

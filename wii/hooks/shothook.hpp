@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "riftwii/codeledger.hpp"
+#include "riftwii/blobstate.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
@@ -20,7 +21,8 @@
 //
 // The blob goes below the MEM1 arena's top, under the adapter's and the
 // resident runtime's; its state and a frame's room (about 830 KB) at the
-// bottom of the MEM2 arena, above theirs. It chains with their hooks:
+// bottom of the MEM2 arena, above theirs. A state floor moves only state
+// to MEM2's top; a low-memory veneer moves code there too. It chains with their hooks:
 // where the resident runtime (IOS_IoctlvAsync) or the adapter (PADRead)
 // already put a branch, this blob's replay takes that branch.
 //
@@ -34,12 +36,17 @@ struct ShotHook {
     std::uint32_t ioctlv = 0;      // IOS_IoctlvAsync (0: no Wii Remote combo)
     std::uint32_t pad_read = 0;    // PADRead (0: no GameCube controller combo)
     bool pad_read_in_patch = false;  // found in the packs' memory patches (checked again once they're in)
-    std::uint32_t code_base = 0;   // the blob (MEM1)
+    std::uint32_t code_base = 0;   // the blob (MEM1, or MEM2 with `veneer`)
     std::uint32_t code_bytes = 0;
     std::uint32_t state_base = 0;  // state and frame (MEM2)
     std::uint32_t state_bytes = 0;
     std::uint32_t new_arena1_hi = 0;
     std::uint32_t new_arena2_lo = 0;
+    // A game that clears MEM1's top (Resident Evil 4, 007 Quantum of Solace):
+    // the blob and its state go to the top of the MEM2 arena (its end,
+    // new_arena2_hi, comes down), reached through 16-byte veneers in low MEM1.
+    std::uint32_t veneer = 0;  // 0: the blob is in MEM1
+    std::uint32_t new_arena2_hi = 0;  // top code or state reservation, else zero
 };
 
 // The IOS functions the blob calls, when another blob has hooked them:
@@ -60,10 +67,13 @@ struct ShotIpc {
 // written straight from the frame buffer), for games that need all their
 // memory, such as big mods: Newer Super Mario Bros. Wii crashes on its
 // title screen with 0.8 MB of MEM2 gone, and runs with 300 KB.
+// The placement can move code and state to MEM2's top through a
+// veneer, or move only state above the game's and loader's private floor.
 bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t mem1_floor,
                     std::uint32_t arena2_lo, const ShotIpc& known, std::uint32_t pad_read, bool pad_read_in_patch, bool demo,
                     bool direct,
-                    const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why);
+                    const std::vector<MemoryPatch>& patches, ShotHook& out, std::string& why,
+                    const BlobHookPlacement& placement = {});
 
 // Last of the hooks (after the patches, the cheats and the adapter's).
 bool install_shot_hook(ShotHook& hook, CodeLedger& ledger, std::string& why);
