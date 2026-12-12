@@ -357,7 +357,7 @@ GC_FLAG_CHECK(gc_flags_distinct, GC_FLAGS_ALL_OR == GC_FLAGS_ALL_SUM, "GC_FLAG_*
  * the game keeps those bytes of MEM1. They are the switches that act for
  * the player, which a release plugin never sets (its player_test_switch).
  * The diagnostics a tester may be asked to switch on on a Wii stay in both
- * builds: GC_FLAG_SD_SLOW, the trace and GC_FLAG_NO_SI_SAMPLE. */
+ * builds: GC_FLAG_SD_SLOW, the trace, GC_FLAG_NO_SI_SAMPLE and GC_FLAG_NO_AR_HOLD. */
 #define GC_TEST_ONLY_FLAGS (GC_FLAG_PRESS | GC_FLAG_CRASH | GC_FLAG_CRASH_BLACK | GC_FLAG_LEAVE | GC_FLAG_RUMBLE_TEST | \
                             GC_FLAG_STREAM_ONLY | GC_FLAG_RESET_TEST | GC_FLAG_EXEC_TEST | GC_FLAG_DISC_TEST)
 #ifdef RT_TEST_BUILD

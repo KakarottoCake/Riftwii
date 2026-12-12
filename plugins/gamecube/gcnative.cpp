@@ -4318,7 +4318,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // and they play right on a Wii. Dolphin turns the register into a byte
         // address first and looks at bit 28 of that, and its fast HLE audio
         // reads byte addresses itself and stops on a patched program. So:
-        //  - on a Wii, the program is patched (patch_dsp_programs). Raising
+        //  - on a Wii, the program is patched (patch_dsp_programs), unless
+        //    sd:/riftwii/gc/test/nodsppatch asks it not to be. Raising
         //    the game's byte addresses instead (raise_aram_base) put bit 29,
         //    not 28, into a 4-bit sample's register, and Super Mario Eclipse's
         //    music came out garbled on a Wii (clean in Dolphin);
@@ -4353,7 +4354,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         else
             logf("GameCube: ARAM addresses from 0x10004000 (%u place(s), %u sound heap limit(s) raised with them) for the "
                  "sound program to read MEM2 (%s)\n",
-                 aram_raised, aram_limits, on_wii ? "a Wii, the program not one Nintendont's list knows" : "Dolphin");
+                 aram_raised, aram_limits, !on_wii ? "Dolphin"
+                 : test_no_dsp_patch ? "a Wii, the program patch turned off by sd:/riftwii/gc/test/nodsppatch"
+                 : "a Wii, the program not one Nintendont's list knows");
         const bool aram_check_skipped = skip_aram_size_check(code);
         const unsigned ai_waits = skip_ai_stream_waits(code);
         logf("GameCube: %u wait(s) for the AI stream counter skipped\n", ai_waits);
@@ -4427,7 +4430,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         logf("GameCube: __OSUnhandledException 0x%08x\n", unhandled);
         logf("GameCube: PADRead 0x%08x%s%s, ARStartDMA 0x%08x\n", pad_read, test_presses ? " (test presses)" : "",
              test_fake_remote ? " (test remote)" : "", ar_dma);
-        logf("GameCube: Wii Remotes %s\n", pad_read == 0 ? "off (no PADRead found)" : "on");
+        logf("GameCube: Wii Remotes %s\n", test_no_bt ? "off (sd:/riftwii/gc/test/nobt asks)"
+             : pad_read == 0 ? "off (no PADRead found)" : "on");
         if (pad_read != 0) {
             if (ctx->si_type_cache != 0 && ctx->pad_enabled_offset != 0) {
                 logf("GameCube: a port where the game found a GameCube controller stays the controller's, even while the "
