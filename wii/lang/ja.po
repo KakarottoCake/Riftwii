@@ -6042,6 +6042,9 @@ msgstr "サーバーがSMBを拒否したか、非対応の設定を要求して
 msgid "The server's signed replies could not be checked. See session.log."
 msgstr "サーバーの署名付き応答を確認できませんでした。session.logを確認してください。"
 
+msgid "This server's login needs random numbers the Wii could not get. See session.log."
+msgstr "このサーバーのログインに必要な乱数をWiiが取得できませんでした。session.logを確認してください。"
+
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "ログインできましたが、このユーザーは共有を読み取れません。共有のアクセス権限を確認してください。"
 

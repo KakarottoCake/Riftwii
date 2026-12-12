@@ -15,6 +15,7 @@ enum class ConnectFailure {
     None, AddressNotFound, Connection, LoginRefused, ShareNotFound,
     ShareAccessDenied, UnsupportedSecurity, Protocol, NfsPath,
     Signing,  // SMB signing's replies could not be checked (#715)
+    RandomSource,  // the login's key exchange had no random numbers (#715)
 };
 
 // One TCP connection. send/receive transfer exactly length bytes within
@@ -34,6 +35,10 @@ public:
     // Gives the connected socket up: close() no longer closes it, and its
     // number is returned (-1 when this transport has no socket to give).
     virtual std::int32_t release_socket() { return -1; }
+    // Whether random_bytes can be expected to work, asked without taking
+    // any: the login offers key exchange only when signing is required or
+    // this says yes.
+    virtual bool random_ready() const { return false; }
     // `length` unpredictable bytes (the SMB login's random session key,
     // [MS-NLMP] 3.1.5.1.2). False when there is no good source: a login
     // whose server asks for key exchange then fails.
@@ -89,6 +94,7 @@ public:
     bool read(const std::string& path, std::uint64_t offset, void* buffer,
               std::size_t length, std::string& error) override;
     void disconnect() override;
+    bool signing_failed() const override;
 
     // Opens `relative` for the runtime and gives the connection up to it:
     // the file stays open on the server, the socket is no longer this

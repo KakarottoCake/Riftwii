@@ -20,6 +20,7 @@
 #include "log.hpp"
 #include "nanduse.hpp"
 #include "online.hpp"
+#include "riftwii/seedfile.hpp"
 
 namespace riftwii::wii {
 
@@ -38,7 +39,8 @@ std::uint64_t g_count = 0;
 // which every start and take holds, so the pool starts exactly once.
 bool g_started = false;
 // How many sources the start found that someone outside this Wii can't
-// read or guess: the card's seed file and each of the console's settings
+// read or guess: the card's seed file, but only one that a seeded pool
+// made (seedfile.hpp: its mark), and each of the console's settings
 // (StirConsoleSettings). The clock and the console's 32-bit ID go into the
 // pool too but don't count: the time is guessable to within seconds and
 // the ID is no secret. Zero means EntropySeeded says no.
@@ -113,11 +115,13 @@ void Derive(const char* label, unsigned char out[kPoolBytes]) {
 // hold a frame back), with g_file_lock held by the caller, and under a
 // card hold, so the power button waits for it rather than unmounting the
 // card mid-write (NEW-02).
-void WriteSeedFile(unsigned char next[kPoolBytes]) {
+void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
     {
         CardWriteHold hold;
+        std::uint8_t bytes[seedfile::kMaxFileBytes];
+        const std::size_t count = seedfile::encode(next, qualifying, bytes);
         if (FILE* f = std::fopen(kSeedFile, "wb")) {
-            const bool ok = std::fwrite(next, 1, kPoolBytes, f) == kPoolBytes;
+            const bool ok = std::fwrite(bytes, 1, count, f) == count;
             if (std::fclose(f) != 0 || !ok) std::remove(kSeedFile);
         }
     }
@@ -192,16 +196,24 @@ bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
     u32 console = 0;
     if (ES_GetDeviceID(&console) >= 0) Stir("console", &console, sizeof(console));
     settings = StirConsoleSettings();
-    unsigned char saved[kPoolBytes];
+    std::uint8_t file[seedfile::kMaxFileBytes + 1];
+    std::uint8_t saved[kPoolBytes];
     bool had = false;
+    bool qualifying = false;
     if (FILE* f = std::fopen(kSeedFile, "rb")) {
-        had = std::fread(saved, 1, sizeof(saved), f) == sizeof(saved);
+        const std::size_t got = std::fread(file, 1, sizeof(file), f);
         std::fclose(f);
+        // A longer file than this program writes is not one of its own.
+        had = got <= seedfile::kMaxFileBytes && seedfile::decode(file, got, saved, qualifying);
     }
     if (had) Stir("seed file", saved, sizeof(saved));
     std::memset(saved, 0, sizeof(saved));
+    std::memset(file, 0, sizeof(file));
     Derive("seed file", next);
-    g_sources = (had ? 1u : 0u) + settings;
+    // The file is a source only when it was made from one (its mark): a
+    // file written from the clock and the console's ID alone adds nothing
+    // a bystander couldn't guess, however many starts have passed.
+    g_sources = (had && qualifying ? 1u : 0u) + settings;
     return had;
 }
 
@@ -232,7 +244,7 @@ void StartLocked() {
     g_started = true;
     // Replaced at once: a start that stops before its first connection
     // must not leave the next start the same file.
-    WriteSeedFile(next);
+    WriteSeedFile(next, g_sources != 0);
     logf("TLS: random seed %s (%u of the console's settings)\n",
          had ? "from the card's seed file, the console, its settings and the clock"
              : "from the console, its settings and the clock (no seed file yet; one is made now)",
@@ -268,7 +280,7 @@ void EntropyTake(void* out, std::size_t size) {
     StartLocked();
     unsigned char next[kPoolBytes];
     TakeLocked(static_cast<unsigned char*>(out), size, next);
-    WriteSeedFile(next);
+    WriteSeedFile(next, g_sources != 0);
 }
 
 }  // namespace riftwii::wii

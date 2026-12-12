@@ -524,7 +524,10 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
         std::string why;
         if (!share.list(folders[i], entries, why) || !validate_listing(entries, why)) {
             note(log, context, "The share folder could not be scanned: " + why + ".");
-            if (i != 0) continue;
+            // A reply that failed its signature ends the connection: what
+            // is left of the scan would be partial, so it fails as a whole.
+            if (i != 0 && !share.signing_failed()) continue;
+            out.clear();
             error = why;
             return false;
         }
@@ -576,6 +579,13 @@ bool discover(Share& share, const Address& address, std::vector<Game>& out, std:
             DiscHeader header;
             RvzVerdict verdict;
             if (!disc_header(share, path, entry, format, header, verdict, why)) {
+                // A reply that failed its signature closed the connection:
+                // the list would be partial, so the scan fails instead.
+                if (share.signing_failed()) {
+                    error = why;
+                    out.clear();
+                    return false;
+                }
                 note(log, context, "Skipped " + path + ": its disc header could not be read (" + why + ").");
                 continue;
             }

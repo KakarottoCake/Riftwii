@@ -74,6 +74,12 @@ class HostTransport final : public Transport {
 public:
     ~HostTransport() override { close(); }
 
+    // Whether the operating system's random source can be read.
+    bool random_ready() const override {
+        std::uint8_t probe;
+        return os_random(&probe, 1);
+    }
+
     // The operating system's own random source: BCryptGenRandom on
     // Windows, /dev/urandom elsewhere. False when it can't be read: the
     // login then stops rather than send a guessable session key.

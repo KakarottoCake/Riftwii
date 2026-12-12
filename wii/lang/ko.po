@@ -6042,6 +6042,9 @@ msgstr "서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합
 msgid "The server's signed replies could not be checked. See session.log."
 msgstr "서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요."
 
+msgid "This server's login needs random numbers the Wii could not get. See session.log."
+msgstr "이 서버 로그인에 필요한 난수를 Wii가 얻지 못했습니다. session.log를 확인하세요."
+
 msgid "The server accepted the login, but this user may not read the share. Check the share's permissions."
 msgstr "서버가 로그인을 허용했지만 이 사용자는 공유를 읽을 수 없습니다. 공유 권한을 확인하세요."
 

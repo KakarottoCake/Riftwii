@@ -12827,6 +12827,15 @@ T["The server's signed replies could not be checked. See session.log."] = (
 KO["The server's signed replies could not be checked. See session.log."] = '서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요.'
 FR["The server's signed replies could not be checked. See session.log."] = 'Les réponses signées du serveur n’ont pas pu être vérifiées. Consultez session.log.'
 
+T["This server's login needs random numbers the Wii could not get. See session.log."] = (
+    'La Wii no pudo obtener los números aleatorios que necesita el inicio de sesión de este servidor. Consulta session.log.',
+    'このサーバーのログインに必要な乱数をWiiが取得できませんでした。session.logを確認してください。',
+    'O Wii não conseguiu os números aleatórios de que o login deste servidor precisa. Consulte session.log.',
+    'Il Wii non è riuscito a ottenere i numeri casuali necessari per l’accesso a questo server. Consulta session.log.',
+)
+KO["This server's login needs random numbers the Wii could not get. See session.log."] = '이 서버 로그인에 필요한 난수를 Wii가 얻지 못했습니다. session.log를 확인하세요.'
+FR["This server's login needs random numbers the Wii could not get. See session.log."] = 'La Wii n’a pas pu obtenir les nombres aléatoires dont la connexion à ce serveur a besoin. Consultez session.log.'
+
 T["The server accepted the login, but this user may not read the share. Check the share's permissions."] = (
     'El servidor aceptó el inicio de sesión, pero este usuario no tiene permiso para leer la carpeta compartida. Comprueba sus permisos.',
     'ログインできましたが、このユーザーは共有を読み取れません。共有のアクセス権限を確認してください。',

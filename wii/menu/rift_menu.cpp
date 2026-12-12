@@ -6942,6 +6942,9 @@ static void TestShareConnection(const riftwii::netshare::Address& address)
 			case ShareTestFailure::Signing:
 				message = tr("The server's signed replies could not be checked. See session.log.");
 				break;
+			case ShareTestFailure::Random:
+				message = tr("This server's login needs random numbers the Wii could not get. See session.log.");
+				break;
 			case ShareTestFailure::Protocol:
 				message = tr("The connection could not be set up. See session.log for details.");
 				break;

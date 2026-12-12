@@ -251,10 +251,18 @@ public:
     std::map<std::string, std::vector<std::uint8_t>> files;
     std::vector<std::string> listed;
     std::vector<Read> reads;
+    std::string signing_folder;  // listing it fails the way a bad signature does
+    bool signing = false;
     bool connect(const Address&, std::string&) override { return true; }
     void disconnect() override {}
+    bool signing_failed() const override { return signing; }
     bool list(const std::string& folder, std::vector<Entry>& out, std::string& error) override {
         listed.push_back(folder);
+        if (folder == signing_folder && !folder.empty()) {
+            signing = true;
+            error = "an SMB reply failed its signature check";
+            return false;
+        }
         const auto found = folders.find(folder);
         if (found == folders.end()) {
             error = "missing folder";
@@ -369,6 +377,26 @@ std::vector<std::uint8_t> rvz_header(std::uint32_t chunk = kRvzTestedChunk,
     const auto file_hash = sha1(bytes.data(), 0x34);
     std::copy(file_hash.begin(), file_hash.end(), bytes.begin() + 0x34);
     return bytes;
+}
+
+// A subfolder that cannot be read is skipped, but one whose reply failed
+// its signature closed the connection: the scan fails, not a partial list.
+void discovery_signing() {
+    const auto address = parsed("smb://u:secret@host/Games");
+    for (const bool signing : {false, true}) {
+        MemoryShare share;
+        share.files["loose.ISO"] = disc();
+        share.folders[""] = {{"loose.ISO", 0x100000011ull, false}, {"broken", 0, true}};
+        if (signing) share.signing_folder = "broken";  // else the folder is just missing
+        std::vector<Game> games;
+        std::vector<std::string> logs;
+        std::string error;
+        const bool found = discover(share, address, games, error, collect_log, &logs);
+        EXPECT(found == !signing);
+        EXPECT(share.signing_failed() == signing);
+        EXPECT(games.size() == (signing ? 0u : 1u));
+        if (signing) EXPECT(error.find("signature") != std::string::npos);
+    }
 }
 
 void rvz_discovery() {
@@ -624,6 +652,9 @@ public:
     bool encrypt_data = false;     // SessionFlags ENCRYPT_DATA in the last SESSION_SETUP reply
     std::uint16_t dialect = 0x0300;  // NEGOTIATE reply's DialectRevision
     std::uint16_t pending_command = 0xffff;  // gets an interim STATUS_PENDING reply first
+    std::uint16_t corrupt_command = 0xffff;  // with corrupt_signature: only this command's replies
+    std::size_t info_length = 592;  // long_challenge's TargetInfo pair length
+    unsigned creates = 0;           // CREATE requests seen
     unsigned pending_sent = 0;
     bool proof_ok = true;           // the AUTHENTICATE's NTProofStr was right
     std::uint32_t challenge_flags = 0;  // NegotiateFlags in the CHALLENGE; 0: the usual ones
@@ -638,6 +669,8 @@ public:
     std::uint32_t auth_flags = 0;
     unsigned signed_requests = 0;
     unsigned unsigned_requests = 0;  // after the login, while it has a key
+
+    bool random_ready() const override { return has_random; }
 
     bool random_bytes(std::uint8_t* out, std::size_t length) override {
         if (!has_random) return false;
@@ -776,7 +809,7 @@ public:
         if (command == 8) body_size = 20;
         if (command == 14 && directories++ == 0) body_size = 8 + 64 + 16;
         const std::size_t name_bytes = long_challenge ? 0 : 2 * target_name.size();
-        if (command == 1 && challenge && !saw_auth) body_size = 8 + (long_challenge ? 700 : 56 + name_bytes);
+        if (command == 1 && challenge && !saw_auth) body_size = 8 + (long_challenge ? 108 + info_length : 56 + name_bytes);
         reply.assign(68 + body_size, 0);
         big32(reply, 0, static_cast<std::uint32_t>(reply.size() - 4));
         std::memcpy(reply.data() + 4, "\xfeSMB", 4);
@@ -792,11 +825,11 @@ public:
                 saw_auth = true;
                 little(reply, 12, 0xc0000016);
                 little(reply, body + 4, 72, 2);
-                little(reply, body + 6, static_cast<std::uint32_t>(long_challenge ? 700 : 56 + name_bytes), 2);
+                little(reply, body + 6, static_cast<std::uint32_t>(long_challenge ? 108 + info_length : 56 + name_bytes), 2);
                 std::memcpy(reply.data() + body + 8, "NTLMSSP\0", 8);
                 little(reply, body + 16, 2);
                 little(reply, body + 24, 48);
-                little(reply, body + 48, bad_challenge ? 65000 : (long_challenge ? 600 : 4), 2);
+                little(reply, body + 48, bad_challenge ? 65000 : (long_challenge ? info_length + 8 : 4), 2);
                 little(reply, body + 52, 48);
                 little(reply, body + 8 + 20,
                        challenge_flags != 0 ? challenge_flags : (key_exchange ? 0x60088215 : 0x20088215));  // NegotiateFlags
@@ -811,8 +844,8 @@ public:
                 std::copy(server_challenge.begin(), server_challenge.end(), reply.begin() + body + 8 + 24);
                 if (long_challenge) {
                     little(reply, body + 8 + 48, 2, 2);
-                    little(reply, body + 8 + 50, 592, 2);
-                    std::fill(reply.begin() + body + 8 + 52, reply.begin() + body + 8 + 644, 0x61);
+                    little(reply, body + 8 + 50, static_cast<std::uint32_t>(info_length), 2);
+                    std::fill(reply.begin() + body + 8 + 52, reply.begin() + body + 8 + 52 + info_length, 0x61);
                 }
             }
         }
@@ -825,6 +858,7 @@ public:
             little(reply, body + 32, smb_max_read);
         }
         if (command == 5) {
+            ++creates;
             little(reply, body + 48, 0x100000011ull, 8);
             std::fill(reply.begin() + body + 64, reply.begin() + body + 80, 7);
         }
@@ -875,7 +909,7 @@ public:
         }
         if (have_key && (require_signing || request_signed) && !leave_unsigned) {
             smb2_sign(reply.data() + 4, reply.size() - 4, signing_key);
-            if (after_login && corrupt_signature) reply[4 + kSmb2SignatureAt] ^= 1;
+            if (after_login && corrupt_signature && (corrupt_command == 0xffff || corrupt_command == command)) reply[4 + kSmb2SignatureAt] ^= 1;
         }
         if (command == pending_command && (command != 1 || final_setup)) {
             // An interim reply ([MS-SMB2] 3.3.4.2) comes first: unsigned,
@@ -1083,11 +1117,13 @@ void smb_signing() {
         ConnectFailure kind;
     };
     const Case cases[] = {
-        {false, false, false, false, true, "requires signing, which a guest", ConnectFailure::UnsupportedSecurity},
+        // A login that reached SESSION_SETUP's end with no key and no guest
+        // flag is not a guest: it cannot go on unsigned.
+        {false, false, false, false, true, "gave no session key", ConnectFailure::Signing},
         {true, true, false, false, true, "requires signing, which a guest", ConnectFailure::UnsupportedSecurity},
         {true, false, true, false, true, "signature check", ConnectFailure::Signing},
         {true, false, false, true, true, "without a signature", ConnectFailure::Signing},
-        {true, false, false, false, false, "random numbers", ConnectFailure::Signing},
+        {true, false, false, false, false, "random numbers", ConnectFailure::RandomSource},
     };
     for (const Case& test : cases) {
         Server server;
@@ -1173,9 +1209,106 @@ void smb_signing() {
         server.pending_command = 8;
         server.async_final = true;
         server.corrupt_signature = true;
+        server.corrupt_command = 8;  // only the READ's final reply
         Client client(server);
-        EXPECT(!client.connect(address, error));
-        EXPECT(client.connect_failure() == ConnectFailure::Signing);
+        EXPECT(client.connect(address, error));
+        char data[4] = {};
+        EXPECT(!client.read("game.iso", 0, data, 4, error));
+        EXPECT(server.pending_sent >= 1);
+        EXPECT(error.find("signature check") != std::string::npos);
+    }
+
+    // Only ISOs in the root, every header READ reply badly signed: the scan
+    // fails as signing's, not "0 games found". Unsigned, the same share
+    // just skips the file.
+    for (const bool corrupt : {true, false}) {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.corrupt_signature = corrupt;
+        server.corrupt_command = 8;
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        std::vector<Game> games;
+        EXPECT(discover(client, address, games, error, nullptr, nullptr) == !corrupt);
+        EXPECT(client.signing_failed() == corrupt && games.empty());
+        if (corrupt) EXPECT(error.find("signature") != std::string::npos);
+    }
+
+    // A CREATE reply with a wrong signature: the open's error says why.
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.key_exchange = true;
+        server.corrupt_signature = true;
+        server.corrupt_command = 5;
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        char data[4] = {};
+        EXPECT(!client.read("game.iso", 0, data, 4, error));
+        EXPECT(error.find("signature check") != std::string::npos);
+    }
+
+    // Optional signing and no random source: the login offers no key
+    // exchange, so a server that would pick it cannot fail the login.
+    {
+        Server server;
+        server.challenge = true;
+        server.key_exchange = true;
+        server.has_random = false;
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        EXPECT(server.proof_ok && (server.auth_flags & 0x40000000) == 0 && (server.auth_flags & 0x10) != 0);
+        Entry entry;
+        EXPECT(client.stat("game.iso", entry, error));
+    }
+
+    // A message that fits without the exchanged key is not refused for
+    // room the key would have needed (here, no key is exchanged).
+    {
+        Server server;
+        server.challenge = true;
+        server.require_signing = true;
+        server.long_challenge = true;
+        server.info_length = 3840;
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        EXPECT(server.proof_ok && (server.auth_flags & 0x40000000) == 0);
+        // The same message with the key exchange needs 16 more bytes, which
+        // the buffer cannot take.
+        Server tight;
+        tight.challenge = true;
+        tight.require_signing = true;
+        tight.key_exchange = true;
+        tight.long_challenge = true;
+        tight.info_length = 3840;
+        Client tight_client(tight);
+        EXPECT(!tight_client.connect(address, error));
+        EXPECT(tight_client.connect_failure() == ConnectFailure::Protocol);
+        // The thresholds (TargetInfo lengths are even): with the key the
+        // largest that fits is 3836 bytes, without it 3852, so 3840 is
+        // between them (the message is 236 + that, + 16 with the key).
+        for (const auto test : {std::pair<std::size_t, bool>{3836, true}, {3838, false}}) {
+            Server edge;
+            edge.challenge = true;
+            edge.require_signing = true;
+            edge.key_exchange = true;
+            edge.long_challenge = true;
+            edge.info_length = test.first;
+            Client edge_client(edge);
+            EXPECT(edge_client.connect(address, error) == test.second);
+        }
+        for (const auto test : {std::pair<std::size_t, bool>{3852, true}, {3854, false}}) {
+            Server edge;
+            edge.challenge = true;
+            edge.require_signing = true;
+            edge.long_challenge = true;
+            edge.info_length = test.first;
+            Client edge_client(edge);
+            EXPECT(edge_client.connect(address, error) == test.second);
+        }
     }
 
     // A server with a domain name: the proof and the session key use the
@@ -1224,7 +1357,7 @@ void smb_signing() {
         server.has_random = false;
         Client client(server);
         EXPECT(!client.connect(address, error));
-        EXPECT(client.connect_failure() == ConnectFailure::Signing);
+        EXPECT(client.connect_failure() == ConnectFailure::RandomSource);
         server.has_random = true;
         server.saw_auth = false;
         EXPECT(client.connect(address, error));
@@ -1582,6 +1715,7 @@ int main() {
     config_changes();
     names_and_limits();
     discovery();
+    discovery_signing();
     rvz_discovery();
     connection_errors();
     clients();
