@@ -2634,8 +2634,17 @@ msgstr "복사에 실패했습니다. Wii의 카드는 변경하지 않았습니
 msgid "Nothing is written to the card. Copies go to the SD card."
 msgstr "카드에는 아무것도 쓰지 않습니다. 복사본은 SD 카드에 저장됩니다."
 
-msgid "Use this game's SD card"
-msgstr "이 게임의 SD 카드 사용"
+msgid "Use SD card"
+msgstr "SD 카드 사용"
+
+msgid "Use slot B"
+msgstr "슬롯 B 사용"
+
+msgid "Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?"
+msgstr "슬롯 A는 비어 있지만 슬롯 B에 메모리 카드가 있습니다. 슬롯 B의 카드로 플레이할까요?"
+
+msgid "The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now."
+msgstr "슬롯 {1}의 메모리 카드를 읽을 수 없습니다. 끝까지 꽂혀 있는지 확인하거나 지금은 SD 카드를 사용하세요."
 
 msgid "Wii U has no GameCube memory card slots."
 msgstr "Wii U에는 게임큐브 메모리 카드 슬롯이 없습니다."

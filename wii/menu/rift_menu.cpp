@@ -14422,8 +14422,35 @@ static bool ReadyGcStart(FrontendState& state)
 		}
 		if (result >= 0 && ((system[0x25] != 0) != riftwii::gc_card_shift_jis(state.game_id)))
 			result = CARD_ERROR_ENCODING;
+		// Slot A empty while a card sits in slot B: offered straight away,
+		// as "Real card in slot B, as slot A" (saved as the game's choice).
+		if (result < 0 && !timedOut && used == "real" && check.other_slot_has_card && !riftwii::wii::is_wii_u()) {
+			const int answer = ShowPopup(tr("Real card in slot A"),
+				tr("Slot A is empty, but there is a memory card in slot B. Play with the card in slot B?"),
+				tr("Use slot B"), tr("No"));
+			// No goes on to the usual question, which still offers the
+			// SD card for this launch (DeepSeek on #760).
+			if (answer == 0) {
+				riftwii::GameSettings& choices = state.model.game;
+				const riftwii::GameSettings before = choices;
+				choices.gc_card = "real_b_as_a";
+				std::string saveError;
+				if (!SaveChoices(state, saveError)) {
+					choices = before;
+					logf("Memory card: slot B was not saved as this game's card: %s\n", saveError.c_str());
+					ShowPopup(tr("Options"), tr("Could not save the settings to the SD card."), tr("OK"));
+					return false;
+				}
+				logf("Memory card: slot A was empty and slot B holds a card, so %s now plays with the card in slot B as slot A.\n",
+					state.game_id.c_str());
+				// Checked again from the start, now from slot B.
+				return ReadyGcStart(state);
+			}
+		}
 		if (result < 0) {
-			std::string why = GcRealError(result);
+			std::string why = result == CARD_ERROR_ENCODING || result == CARD_ERROR_BROKEN
+				? GcRealError(result)
+				: tr("The memory card in slot {1} could not be read. Check that it is pushed all the way in, or use the SD card for now.", {slotName});
 			if (riftwii::wii::is_wii_u()) why = tr("Wii U has no GameCube memory card slots.");
 			else if (timedOut)
 				why = tr("The memory card in slot {1} did not answer. Take it out, put it back in and restart RiftWii, or use this game's SD card for now.", {slotName});
@@ -14431,7 +14458,7 @@ static bool ReadyGcStart(FrontendState& state)
 				why = tr("Slot A has no readable memory card. For a card in slot B, choose Real card in slot B, as slot A.");
 			else if (result == CARD_ERROR_NOCARD || result == CARD_ERROR_WRONGDEVICE)
 				why = tr("The memory card in slot B could not be read. Put it back in, or choose another card on the game's page.");
-			if (ShowPopup(GcCardName(used), why, tr("Use this game's SD card"), tr("Cancel")) != 0) return false;
+			if (ShowPopup(GcCardName(used), why, tr("Use SD card"), tr("Cancel")) != 0) return false;
 			// That SD card may be the one that couldn't be connected last
 			// time (CodeRabbit on #666): ask as Play does for it.
 			if (!ConfirmGcCardOff(state, true)) return false;
@@ -18078,6 +18105,32 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	// A choice's values in the order its row steps through them, named as
 	// the row shows them, and which is set: -1 for a row with no list
 	// (picking value i steps the row i - set, as Settings' lists do).
+	// The Memory card choices in the order the arrows step through them.
+	const auto gcCardSources = [&]() {
+		std::vector<std::string> sources{"global", "own", "shared", "named"};
+		if (!riftwii::wii::is_wii_u()) {
+			sources.push_back("real");
+			sources.push_back("real_b");
+			sources.push_back("real_b_as_a");
+		}
+		for (const char* source : {"nintendont", "dolphin"}) {
+			if (!riftwii::wii::ExternalCardPath(state.game_id, source).empty()) sources.push_back(source);
+		}
+		return sources;
+	};
+	// Switching cards leaves the saves behind: said once per visit to this
+	// page, not at every step (asked at each press, it made stepping
+	// through the cards a chore).
+	bool gcCardSwitchAsked = false;
+	// The value picked from an option's list, for options whose handler
+	// needs it rather than a step count (the Memory card).
+	int listPicked = -1;
+	// The Memory card list as its page showed it, and whether the game's
+	// card was in it: a pick is read against that list, not one rebuilt
+	// after it (a Nintendont or Dolphin card can come or go meanwhile),
+	// and a card no longer listed lets Default be picked (CodeRabbit on #760).
+	std::vector<std::string> shownCardSources;
+	bool shownCardListed = false;
 	const auto choicesOf = [&](RowRef::What what, std::vector<std::string>& labels) -> int {
 		using W = RowRef::What;
 		labels.clear();
@@ -18160,6 +18213,30 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			case W::GcDiscReads:
 				labels = {tr("Fast"), tr("As on a GameCube (slower)")};
 				return game.gc_disc_reads == "drive" ? 1 : 0;
+			// The Memory card: A lists every card instead of stepping one
+			// at a time.
+			case W::GcCard: {
+				const std::vector<std::string> sources = gcCardSources();
+				// A named card without a usable name plays as Default.
+				const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
+				const std::string current = namedUnusable ? std::string("global") : game.gc_card;
+				int set = 0;
+				shownCardSources = sources;
+				shownCardListed = false;
+				for (std::size_t i = 0; i < sources.size(); ++i) {
+					if (sources[i] == current) {
+						set = static_cast<int>(i);
+						shownCardListed = true;
+					}
+					if (sources[i] == "global")
+						labels.push_back(tr("Default ({1})", {GcCardName(riftwii::gc_card_effective(riftwii::GameSettings(), global.gc_card))}));
+					else if (sources[i] == "named")
+						labels.push_back(current == "named" ? tr("Named: {1}", {game.gc_card_name}) : std::string(tr("Named cards")));
+					else
+						labels.push_back(GcCardName(sources[i]));
+				}
+				return set;
+			}
 			// The GameCube controllers setting: A opens its list too
 			// (CodeRabbit on #610).
 			case W::GcControllers: {
@@ -18343,6 +18420,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			// A on a choice (not its arrows) lists its values to pick from,
 			// as on Settings' pages; the arrows still step.
 			const FlowRow actedRow = rows[static_cast<std::size_t>(acted)];
+			listPicked = -1;
 			if (direction > 0 && !list.LastClickStepped() && actedRow.kind == FlowRow::Kind::Option && !actedRow.dim) {
 				std::vector<std::string> labels;
 				const int set = choicesOf(ref.what, labels);
@@ -18376,11 +18454,19 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 					list.GetClicked();
 					list.GetClickedBack();
 					backBtn.button.ResetState();
-					if (picked < 0 || picked == set) {
+					// The Memory card's Named entry opens its card picker
+					// even when it is the one in use (to change cards).
+					const bool reopenNamed = ref.what == RowRef::What::GcCard && picked == set &&
+						state.model.game.gc_card == "named" && !state.model.game.gc_card_name.empty();
+					// A card that is no longer listed shows Default as in use;
+					// picking Default then still switches to it.
+					const bool unlistedCard = ref.what == RowRef::What::GcCard && !shownCardListed;
+					if (picked < 0 || (picked == set && !reopenNamed && !unlistedCard)) {
 						ResumeGui();
 						continue;
 					}
 					direction = picked - set;
+					listPicked = picked;
 				}
 			}
 			riftwii::GameSettings& game = state.model.game;
@@ -18410,31 +18496,35 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			else if (ref.what == RowRef::What::GcDiscReads) game.gc_disc_reads = game.gc_disc_reads == "fast" ? "drive" : "fast";
 			else if (ref.what == RowRef::What::GcCard) {
-				// Asked when switching, where it matters: the saves stay behind.
-				if (AskGcCardSwitch()) {
-					std::vector<std::string> sources{"global", "own", "shared", "named"};
-					if (!riftwii::wii::is_wii_u()) {
-						sources.push_back("real");
-						sources.push_back("real_b");
-						sources.push_back("real_b_as_a");
-					}
-					for (const char* source : {"nintendont", "dolphin"}) {
-						if (!riftwii::wii::ExternalCardPath(state.game_id, source).empty()) sources.push_back(source);
-					}
+				// A pick from the list is read against the list that was shown.
+				const std::vector<std::string> sources = listPicked >= 0 ? shownCardSources : gcCardSources();
+				const bool fromList = listPicked >= 0 && listPicked < static_cast<int>(sources.size());
+				// Asked when switching, where it matters: the saves stay
+				// behind. Once per visit; reopening the named picker for
+				// another name is no switch of kind.
+				// Named with no usable name plays as Default, so it is compared
+				// as Default: picking Named cards from it is a switch (DeepSeek
+				// on #760).
+				const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
+				const std::string current = namedUnusable ? std::string("global") : game.gc_card;
+				const bool sameKind = fromList && sources[static_cast<std::size_t>(listPicked)] == current;
+				const bool goOn = sameKind || gcCardSwitchAsked || AskGcCardSwitch();
+				if (goOn) {
+					if (!sameKind) gcCardSwitchAsked = true;
 					// A named card opens its picker: on the way to it, and
 					// with A on it again (to change cards; Left steps on).
 					// (Named with no usable name plays as Default: it steps on.)
-					const bool namedUnusable = game.gc_card == "named" && game.gc_card_name.empty();
-					const bool onNamed = game.gc_card == "named" && !namedUnusable && direction > 0;
-					// Shown as Default, so it steps from Default.
-					const std::string current = namedUnusable ? std::string("global") : game.gc_card;
-					const std::string next = onNamed ? std::string("named") : StepList(sources, current, direction);
+					const bool onNamed = !fromList && game.gc_card == "named" && !namedUnusable && direction > 0;
+					const std::string next = fromList ? sources[static_cast<std::size_t>(listPicked)]
+						: onNamed ? std::string("named") : StepList(sources, current, direction);
 					if (next == "named") {
 						// Lit only when the game is on it now; a name left from
 						// before another kind of card was picked is not.
 						std::string name = game.gc_card == "named" ? game.gc_card_name : std::string();
 						// Where Other kinds of card goes, named as the row would show it.
-						const std::string afterNamed = StepList(sources, "named", direction);
+						// One step on, in the direction picked (a pick from the
+						// list may be several entries away, or Named itself).
+						const std::string afterNamed = StepList(sources, "named", direction < 0 ? -1 : 1);
 						const std::string afterNamedShown = afterNamed == "global"
 							? tr("Default ({1})", {GcCardName(riftwii::gc_card_effective(riftwii::GameSettings(), riftwii::wii::Settings().gc_card))})
 							: GcCardName(afterNamed);
@@ -18447,7 +18537,13 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 							game.gc_card = "named";
 							game.gc_card_name = name;
 						} else if (pick == NamedCardPick::Other) {
-							game.gc_card = afterNamed;
+							// Leaving named cards is a switch of kind: asked
+							// here when reopening the picker skipped it
+							// (DeepSeek on #760).
+							if (gcCardSwitchAsked || AskGcCardSwitch()) {
+								gcCardSwitchAsked = true;
+								game.gc_card = afterNamed;
+							} else changed = false;
 						} else changed = false;
 					} else game.gc_card = next;
 				}
