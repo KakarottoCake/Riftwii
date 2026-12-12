@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "netshares.hpp"
 
+#include "entropy.hpp"
 #include "log.hpp"
 #include "netsock.hpp"
 #include "textfile.hpp"
@@ -73,6 +74,24 @@ public:
     void close() override { socket_.close(); }
     std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
+    // The TLS pool (entropy.hpp): the Wii has no random source of its own.
+    // EntropySeeded starts the pool when nothing has (autorun, a headless
+    // start) and says whether it holds more than the clock and the
+    // console's ID; when it doesn't, the login fails with its "no random
+    // numbers" error rather than send a key someone could guess. No more
+    // than the key exchange asks for. Each take renews the card's seed
+    // file (entropy.hpp has no way to take bytes without that write), once
+    // per SMB login.
+    bool random_bytes(std::uint8_t* out, std::size_t length) override {
+        if (!EntropySeeded()) {
+            logf("SMB login: the random numbers have only the clock and the console's ID behind them "
+                 "(no seed file on the card, none of the console's settings readable), so the key "
+                 "exchange is refused\n");
+            return false;
+        }
+        EntropyTake(out, length);
+        return true;
+    }
 
 private:
     SocketTransport socket_;
@@ -191,6 +210,9 @@ void test_share() {
                     break;
                 case netshare::ConnectFailure::UnsupportedSecurity:
                     g_test_result.failure = ShareTestFailure::Other;
+                    break;
+                case netshare::ConnectFailure::Signing:
+                    g_test_result.failure = ShareTestFailure::Signing;
                     break;
                 default:
                     g_test_result.failure = ShareTestFailure::Protocol;

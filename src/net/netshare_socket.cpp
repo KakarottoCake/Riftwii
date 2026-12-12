@@ -12,6 +12,7 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <bcrypt.h>
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -39,9 +40,46 @@ void close_socket(Socket socket) { ::close(socket); }
 bool would_wait() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS || errno == EINTR; }
 #endif
 
+// Fills `out` from the operating system's random source. No exceptions: it
+// is called from C code (the NTLM login), which can't take one.
+bool os_random(std::uint8_t* out, std::size_t length) {
+#ifdef _WIN32
+    while (length != 0) {
+        const ULONG piece = length > 0x10000 ? 0x10000 : static_cast<ULONG>(length);
+        if (BCryptGenRandom(nullptr, out, piece, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return false;
+        out += piece;
+        length -= piece;
+    }
+    return true;
+#else
+    const int file = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (file < 0) return false;
+    bool ok = true;
+    while (length != 0) {
+        const auto got = ::read(file, out, length);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) {
+            ok = false;
+            break;
+        }
+        out += got;
+        length -= static_cast<std::size_t>(got);
+    }
+    ::close(file);
+    return ok;
+#endif
+}
+
 class HostTransport final : public Transport {
 public:
     ~HostTransport() override { close(); }
+
+    // The operating system's own random source: BCryptGenRandom on
+    // Windows, /dev/urandom elsewhere. False when it can't be read: the
+    // login then stops rather than send a guessable session key.
+    bool random_bytes(std::uint8_t* out, std::size_t length) override {
+        return os_random(out, length);
+    }
 
     std::uint64_t now_ms() const override {
         const auto elapsed = std::chrono::steady_clock::now().time_since_epoch();

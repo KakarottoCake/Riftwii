@@ -21,7 +21,7 @@ void TakeNetShareGames(std::vector<netshare::Game>& out, std::string& error);
 bool LoadNetShareSettings(std::string& text, std::string& error);
 bool SaveNetShareSettings(const std::string& text, std::string& error);
 
-enum class ShareTestFailure { None, Network, Login, Share, AccessDenied, Folder, Protocol, Other };
+enum class ShareTestFailure { None, Network, Login, Share, AccessDenied, Folder, Protocol, Signing, Other };
 struct ShareTestResult {
     std::size_t games = 0;
     ShareTestFailure failure = ShareTestFailure::None;

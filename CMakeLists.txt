@@ -84,11 +84,15 @@ target_include_directories(riftwii PUBLIC include PRIVATE runtime/gc)
 target_sources(riftwii PRIVATE src/data/playerorder.cpp)
 target_sources(riftwii PRIVATE src/fs/usbscan.cpp)
 
-target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/netshare_socket.cpp)
+target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/netshare_socket.cpp src/net/smbsign.cpp)
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)
 target_link_libraries(riftwii PRIVATE netshare_vendor)
+# netshare_ntlm.c calls back into the share client (its random source and
+# session key), so linkers that read static libraries once, in order (GNU
+# ld), need riftwii again after netshare_vendor.
+target_link_libraries(netshare_vendor INTERFACE riftwii)
 if(WIN32)
-    target_link_libraries(riftwii PRIVATE ws2_32)
+    target_link_libraries(riftwii PRIVATE ws2_32 bcrypt)
 endif()
 target_sources(riftwii PRIVATE src/net/savelist.cpp src/fs/saveinstall.cpp src/fs/saveinflate.cpp)
 target_link_libraries(riftwii PRIVATE pugixml zstddec ZLIB::ZLIB PUBLIC riftwii_runtime)
@@ -636,7 +640,7 @@ if(BUILD_TESTING)
         add_test(NAME hidpads_${mode} COMMAND hidpads_tests ${mode}
             "${CMAKE_CURRENT_BINARY_DIR}/hidpads-test-${mode}")
     endforeach()
-    foreach(suite usbscan timetext playerorder dlcfiles netshare ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont zipstream cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot)
+    foreach(suite usbscan timetext playerorder dlcfiles netshare smbsign ctgprsave dnsquery applist appcatalog httpchunk foldernames homelist imagecache disccache patch overlay apply expand mempatch launch compat fst disc redirect fat32 ntfs titles canvas usbgame wbfspart wfs wfstitle rtfat rtfs dol hook riifs extras gcad hidconfig hidimport builtinpads png shot rvz codebuild qrcode report gamefault rtfaultstack vsd vsdblob gxpatches ctgpconfig ctgparena ctgpapply ctgpefa ctgpfat ctgpfields ctgpfiles ctgpdsa ctgphash ctgpimage ctgplaunch ctgpmmu ctgppackages ctgpsign ctgptables ctgpupdate ctgphashupdate ctgpchain ctgppackwrite ctgppending timeleft ctgpjournal ctgpcheck ctgphashlookup ctgpstage2 ctgpyaz0 theme riitag sysfont brfnt vsdparts vsdbuild modart bnr bnrsound themepack d2xversion nandcheck offlinegames casecolour extrasbudget wpadlog gametdb pro vcdiff gcoverlay gccard gccrash gclayout gcload gcclock gcbanner gcrvz gcports gccontrols sharednand emunand nandchannel wadfile contentbin homeorder homeinput profiles namekeys gcvideo gcfont gcreset gcprograms gctgc gcexi gctri gcvolume gcaram stash plugin gcrequest gcmempatch gcexecpacks gcgcad gcdsp gcreal osrestart rtrestart textlines appmeta homebrewmatch themebrowse gcdisc ghcheats menufont zipstream cardvolume returnstub padleave channelupdate sdhotplug sdwrite wiisound nandlist ratingmark parental musiclist menumotion streamformat emulatorfile emulatorart emulatorbanner picturepick wiiflowplugin codemods modcover homechord discdump gamepage rtzstd vsdra gcstorage padcal hbmsearch padhome miidb codescan gcwii padnative rtnet rtaes padplace codeledger classicroute padfeatures priiloaderboot)
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
         if(suite STREQUAL "redirect")

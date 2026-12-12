@@ -14,6 +14,7 @@ namespace riftwii::netshare {
 enum class ConnectFailure {
     None, AddressNotFound, Connection, LoginRefused, ShareNotFound,
     ShareAccessDenied, UnsupportedSecurity, Protocol, NfsPath,
+    Signing,  // SMB signing's replies could not be checked (#715)
 };
 
 // One TCP connection. send/receive transfer exactly length bytes within
@@ -33,6 +34,14 @@ public:
     // Gives the connected socket up: close() no longer closes it, and its
     // number is returned (-1 when this transport has no socket to give).
     virtual std::int32_t release_socket() { return -1; }
+    // `length` unpredictable bytes (the SMB login's random session key,
+    // [MS-NLMP] 3.1.5.1.2). False when there is no good source: a login
+    // whose server asks for key exchange then fails.
+    virtual bool random_bytes(std::uint8_t* out, std::size_t length) {
+        (void)out;
+        (void)length;
+        return false;
+    }
 };
 
 // What the in-game runtime needs to go on reading one file over the
@@ -51,6 +60,12 @@ struct StreamHandle {
     std::uint64_t session_id = 0;
     std::uint32_t tree_id = 0;
     std::array<std::uint8_t, 16> file_id{};
+    // SMB signing (#715): whether every request must be signed and every
+    // reply checked, with this SMB 3.0 signing key ([MS-SMB2] 3.1.4.2,
+    // AES-CMAC). hand_off refuses such a connection until the runtime
+    // can sign; the fields are filled for that second part.
+    bool signing = false;
+    std::array<std::uint8_t, 16> signing_key{};
     // NFSv4.0
     std::uint32_t next_xid = 0;
     std::uint32_t uid = 0;

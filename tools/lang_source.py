@@ -12809,14 +12809,23 @@ FR.update({
         'Impossible d’enregistrer shares.txt. Vérifiez que la carte SD a de la place et permet l’écriture.',
 })
 
-T['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = (
-    'El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir firma ni cifrado.',
-    'サーバーがSMBを拒否したか、非対応の設定を要求しています。署名や暗号化を必須にせず、SMB 3.0を許可する必要があります。',
-    'O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir assinatura ou criptografia.',
-    'Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza firma o cifratura obbligatorie.',
+T['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = (
+    'El servidor rechazó SMB o requiere opciones no compatibles. Debe permitir SMB 3.0 sin exigir cifrado. Un servidor que exige firma también necesita un nombre de usuario y una contraseña.',
+    'サーバーがSMBを拒否したか、非対応の設定を要求しています。暗号化を必須にせず、SMB 3.0を許可する必要があります。署名を必須にするサーバーでは、ユーザー名とパスワードも必要です。',
+    'O servidor recusou SMB ou exige opções não suportadas. Ele deve permitir SMB 3.0 sem exigir criptografia. Um servidor que exige assinatura também precisa de um nome de usuário e uma senha.',
+    'Il server ha rifiutato SMB o richiede impostazioni non supportate. Deve consentire SMB 3.0 senza cifratura obbligatoria. Un server che richiede la firma ha bisogno anche di nome utente e password.',
 )
-KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 서명이나 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다.'
-FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans signature ni chiffrement obligatoires.'
+KO['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = '서버가 SMB를 거부했거나 지원하지 않는 설정이 필요합니다. 암호화를 필수로 요구하지 않는 SMB 3.0을 허용해야 합니다. 서명을 필수로 요구하는 서버에는 사용자 이름과 비밀번호도 필요합니다.'
+FR['The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.'] = 'Le serveur a refusé SMB ou exige des réglages non pris en charge. Il doit autoriser SMB 3.0 sans chiffrement obligatoire. Un serveur qui exige la signature demande aussi un nom d’utilisateur et un mot de passe.'
+
+T["The server's signed replies could not be checked. See session.log."] = (
+    'No se pudieron comprobar las respuestas firmadas del servidor. Consulta session.log.',
+    'サーバーの署名付き応答を確認できませんでした。session.logを確認してください。',
+    'Não foi possível verificar as respostas assinadas do servidor. Consulte session.log.',
+    'Non è stato possibile verificare le risposte firmate del server. Consulta session.log.',
+)
+KO["The server's signed replies could not be checked. See session.log."] = '서버의 서명된 응답을 확인할 수 없습니다. session.log를 확인하세요.'
+FR["The server's signed replies could not be checked. See session.log."] = 'Les réponses signées du serveur n’ont pas pu être vérifiées. Consultez session.log.'
 
 T["The server accepted the login, but this user may not read the share. Check the share's permissions."] = (
     'El servidor aceptó el inicio de sesión, pero este usuario no tiene permiso para leer la carpeta compartida. Comprueba sus permisos.',

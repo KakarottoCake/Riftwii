@@ -104,10 +104,64 @@ The settings file is not added to problem reports.
 - **Windows and Samba:** use an account with read access to the share.
   Modern Windows normally disables guest access. The pinned usmb2 client
   uses NTLMv2 and negotiates the SMB 3.0 dialect of the SMB2 protocol
-  family. Servers that require SMB signing or encryption are unsupported;
-  a server advertising only SMB 2.0/2.1 is also unsupported. User names
+  family. Servers that require encryption are unsupported, and so is a
+  server advertising only SMB 2.0/2.1. User names
   and passwords are limited to 31 ASCII bytes each. Domain authentication
   and non-ASCII credentials are not supported in this pass.
+- **SMB signing** (Windows 11 Pro, Enterprise and Education since 24H2
+  require it, issue #715): the menu signs every request and checks every
+  reply's signature whenever the server requires signing, with SMB 3.0's
+  AES-CMAC ([MS-SMB2] 3.1.4.1). The key comes from the NTLMv2 login's
+  session key, with key exchange when the server asks for it ([MS-NLMP]
+  3.1.5.1.2), through SMB 3.0's key derivation (3.1.4.2:
+  SP 800-108 with HMAC-SHA256, label `SMB2AESCMAC`, context `SmbSign`).
+  A server that doesn't require signing gets the same unsigned exchange
+  as before. A reply with a wrong or missing signature closes the
+  connection and says so in the log; an unsigned *error* reply on a
+  signed session is reported as that, with its status. A guest or
+  anonymous login has no key: Samba lets it on unsigned, while Windows
+  refuses it; when the refusal after a guest login is ACCESS_DENIED or
+  LOGON_FAILURE the error says the server requires signing and needs a
+  user name and password, and any other status (a wrong share name, say)
+  gets its ordinary error. A session that asks for encryption
+  (`ENCRYPT_DATA` in the SESSION_SETUP reply) is refused with a clear
+  message. The limits, so that nothing here is read as more than it is:
+  - Whether signing is required comes from the SecurityMode of the
+    NEGOTIATE reply, which is itself unsigned, so a party that can alter
+    that one reply can make the menu not sign (and accept unsigned
+    replies). usmb2 offers only the 3.0 dialect, so there is no 3.1.1
+    pre-authentication integrity hash to protect the negotiation; the
+    client refuses signing with any dialect other than 3.0 (0x0300) and
+    3.0.2 (0x0302), the two that share this key derivation.
+  - Replies are matched to their request by the command and the
+    MessageId the client checks in its frame reader, and by the
+    signature once the session is signed; there is no separate table of
+    outstanding requests, and an interim STATUS_PENDING reply (never
+    signed, [MS-SMB2] 3.3.4.2) is skipped without a check.
+  - The signature is checked on the final SESSION_SETUP reply and on
+    every reply after it; the earlier NEGOTIATE and SESSION_SETUP
+    replies of the login are not covered by it.
+  - The random key of the key exchange comes from the operating system on
+    the host and from the TLS entropy pool on the Wii (started by the
+    first take when the menu hasn't started it, as in a test build's
+    autorun). The Wii has no random source of its own: the pool is
+    seeded from the card's seed file (`sd:/riftwii/seed.bin`, renewed at
+    every take), the console's network connections, paired Wii Remotes
+    and nickname, its ID and the clock, and stirred with the Wii
+    Remotes' input while the menu runs. When neither the seed file nor
+    any of those settings could be read, so that only the clock and the
+    console's ID went in, the login fails with "there were no random
+    numbers for the SMB login's key exchange" rather than send a key that
+    could be guessed.
+  The code is `src/net/smbsign.cpp` (AES-CMAC, HMAC-SHA256,
+  the key derivation) and `src/net/netshare_ntlm.c` (the session key),
+  used by `netshare_client.cpp`'s exchange, so usmb2 is unchanged.
+  **Playing** a game from such a server is not supported yet: the runtime
+  in the game would have to sign its reads too, so Play is refused with
+  a log line that names signing. Until then Windows 11 Pro users can turn
+  the requirement off on their PC from an administrator PowerShell
+  (`Set-SmbServerConfiguration -RequireSecuritySignature $false`), which
+  lowers that PC's security.
 - **Linux knfsd:** export through NFSv4.0 with `insecure`, because the Wii
   connects from an unprivileged port. The export must grant read and
   directory-search access to user/group 65534. The client uses AUTH_SYS
@@ -328,8 +382,8 @@ written as in `shares.txt`, and the path is relative to its folder (no
 spaces). The line is logged without its address.
 
 A local test server: Samba and the kernel NFS server in WSL (Ubuntu), one
-read-only folder shared by both, a Samba user with `server signing =
-disabled`, and an export with `ro,insecure,all_squash`. Dolphin reaches
+read-only folder shared by both, a Samba user (`server signing =
+mandatory` checks the signing; `disabled` lets the game play from it), and an export with `ro,insecure,all_squash`. Dolphin reaches
 WSL at its own address (`ip -4 addr show eth0` inside WSL), not
 `localhost`, where Windows' own SMB server answers on port 445. Newer
 Super Mario Bros. Wii reached its title demo this way in Dolphin's d2x
