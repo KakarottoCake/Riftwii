@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 
+#include "codescan.hpp"
 #include "gc_card.h"
 
 namespace riftwii {
@@ -112,42 +113,6 @@ struct BothTables {
     BlockTables old;     // kOldIndex
 };
 
-// X-form logical operations (and, or, xor, nand, nor, eqv, andc, orc,
-// shifts, extsb/extsh, cntlzw): they write rA, not rD.
-bool is_logical_xo(unsigned xo) {
-    switch (xo) {
-        case 24: case 26: case 28: case 60: case 124: case 284: case 316: case 412: case 444: case 476:
-        case 536: case 792: case 824: case 922: case 954:
-            return true;
-        default:
-            return false;
-    }
-}
-
-// X-form loads and stores with update: they also write rA.
-bool is_update_indexed_xo(unsigned xo) {
-    switch (xo) {
-        case 55: case 119: case 183: case 247: case 311: case 375: case 439: case 567: case 599: case 631:
-        case 695: case 759:
-            return true;
-        default:
-            return false;
-    }
-}
-
-// X-form stores and cache operations: they write no register except an
-// update form's rA, which never holds a table here.
-bool is_store_xo(unsigned xo) {
-    switch (xo) {
-        case 150: case 151: case 183: case 215: case 247: case 407: case 439: case 662: case 663:
-        case 695: case 727: case 759: case 918: case 983: case 54: case 86: case 246: case 278: case 470:
-        case 1014:
-            return true;
-        default:
-            return false;
-    }
-}
-
 BothTables find_block_tables(const Words& code) {
     BothTables both;
     code.each([&](std::uint32_t a, std::uint32_t w) {
@@ -187,24 +152,18 @@ BothTables find_block_tables(const Words& code) {
             // is forgotten: add r5,r3,r5 reads the table it overwrites.
             const bool index_add = op == 31 && xo == 266 && b > a;
             if (!tracked && !index_add) {
-                // X-form operations name themselves in ten bits (add's nine
-                // above leave room for its overflow bit).
-                const unsigned xo10 = (x >> 1) & 0x3FF;
-                // Update forms (lwzu, stwu, lwzux, stwux, ...) also write
-                // their base register rA (CodeRabbit on #759). 47 is stmw.
-                const bool update_form = (op >= 33 && op <= 55 && (op & 1) && op != 47) ||
-                                         (op == 31 && is_update_indexed_xo(xo10));
-                if (update_form) forget(ra);
-                if (op == 18 && (x & 1)) {  // bl: the callee may change r0 and r3-r12
+                // Which registers an instruction writes is the controller
+                // finders' shared reading (codescan.cpp), so compares, cache
+                // operations and floating-point loads leave the table alone
+                // (DeepSeek on #759).
+                for (unsigned r = 0; r < 32; ++r) {
+                    if (codescan::writes_register(x, r)) forget(r);
+                }
+                // A call (bl, bctrl, blrl) may change r0 and r3-r12.
+                const bool call = (op == 18 && (x & 1)) || x == 0x4E800421 || x == 0x4E800021;
+                if (call) {
                     forget(0);
                     for (unsigned r = 3; r <= 12; ++r) forget(r);
-                } else if ((op >= 20 && op <= 29) || (op == 31 && is_logical_xo(xo10))) {
-                    forget(ra);  // rotates and logical operations write rA
-                } else if (op == 31 && !is_store_xo(xo10)) {
-                    forget(d);
-                } else if ((op >= 7 && op <= 15) || (op >= 32 && op <= 35) || (op >= 40 && op <= 43) ||
-                           (op >= 48 && op <= 51)) {
-                    forget(d);  // arithmetic with an immediate, and loads
                 }
             }
             if (op == 15 && ra == 0) {
@@ -280,7 +239,8 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
         fn.start = f;
         bool stores_buffer = false;
         bool stores_length = false;
-        for (std::uint32_t a = f; code.has(a) && a < f + 0x800; a += 4) {
+        std::uint32_t before = 0;  // the previous word
+        for (std::uint32_t a = f; code.has(a) && a < f + 0x800; before = code.at(a), a += 4) {
             const std::uint32_t x = code.at(a);
             const unsigned op = x >> 26;
             const bool self_ori = op == 24 && ((x >> 21) & 31) == ((x >> 16) & 31);
@@ -289,9 +249,13 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
                     if ((x & 0xFFFF) == (1u << bit)) fn.sets[bit] = true;  // ori rX,rX,1<<bit
                 }
             }
-            // A DMA's control word: ori rX,rX,3, or in the debug SDK (Billy
-            // Hatcher USA) ori rX,rY,3 from the shifted transfer type.
-            if (op == 24 && (x & 0xFFFF) == 3) fn.dma_start = true;
+            // A DMA's control word: ori rX,rX,3 (65 of the 92 images, all
+            // ori r0,r0,3), or in the debug SDK (Billy Hatcher USA) ori rY,rX,3
+            // straight after slwi rX,rT,2 shifted the transfer type. Any
+            // other ori ...,3 is not taken for one (DeepSeek on #759).
+            const bool shifted_type = (before & 0xFC00FFFF) == 0x5400103A &&  // rlwinm rX,rT,2,0,29
+                                      ((before >> 16) & 31) == ((x >> 21) & 31);
+            if (op == 24 && (x & 0xFFFF) == 3 && (self_ori || shifted_type)) fn.dma_start = true;
             if (op == 21 && ((x >> 11) & 31) == 0) {  // rlwinm rA,rS,0,MB,ME clearing one bit
                 const unsigned mb = (x >> 6) & 31, me = (x >> 1) & 31;
                 if (mb == (me + 2) % 32) fn.clears[31 - ((me + 1) % 32)] = true;
