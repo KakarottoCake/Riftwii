@@ -1244,6 +1244,15 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
             }
         }
         const LaunchExtras& extras = CurrentLaunchExtras();
+        if (extras.game_id == image.id && extras.gc_card_slot_b_as_a && !image.real_card_b_as_a) {
+            logf("GameCube: this launch plays with the real card in slot B as slot A, as the game's page chose\n");
+            image.real_card = false;
+            image.real_card_b = false;
+            image.real_card_b_as_a = true;
+            image.shared_card = false;
+            image.card_path.clear();  // as gc_card_file gives a real card
+            image.external_card_path.clear();
+        }
         if (extras.game_id == image.id && extras.gc_card_fallback) {
             image.real_card = false;
             image.real_card_b = false;
