@@ -27,7 +27,7 @@ below names the files that own it.
 | Dragon Quest X on its WFS USB drive: the drive read with the Wii's WFS key, the game started by the system with IOS59 ([WFS.md](WFS.md)) | `src/fs/wfs.cpp`, `src/fs/wfstitle.cpp`, `wii/storage/wfsdrive.cpp`, `wii/main.cpp` |
 | Cover art (GameTDB), stored as ready GX textures | `wii/menu/covers.cpp`, `src/art/coverart.cpp`, `wii/menu/gui_gamegrid.cpp` |
 | Game names (GameTDB), cheats (GeckoCodes archive) | `wii/online/online.cpp`, `src/data/titles.cpp`, `src/data/cheats.cpp`, `src/net/http.cpp`, `wii/online/netsock.cpp` |
-| Online servers (Wiimmfi, WiiLink WFC, AltWFC, custom, RiftWii) | `src/patching/wfcpatch.cpp`, `wii/launch/wfc.cpp`, `include/riftwii/ca_riftwii_wfc.hpp`, `vendor-wwfc/` |
+| Online servers (Wiimmfi, WiiLink WFC, AltWFC, custom, RiftWii, NoSSL) | `src/patching/wfcpatch.cpp`, `wii/launch/wfc.cpp`, `include/riftwii/ca_riftwii_wfc.hpp`, `vendor-wwfc/` |
 | Per-game fixes (Kirby's MetaFortress, NSMBW, Prince of Persia, RE4, Excite Truck, error #002, 480p) and the automatic cIOS choice, as USB Loader GX makes them | `src/patching/gxpatches.cpp`, `src/patching/gxkirby.inc`, `wii/launch/boot.cpp`, `wii/storage/usbcatalog.cpp` |
 | Update check (GitHub over https: BearSSL, `Makefile.bearssl`) | `wii/online/online.cpp`, `src/net/update.cpp`, `wii/online/tls.cpp`, `wii/online/tlsroots.c` |
 | Network packs (RiiFS) | `wii/online/netpacks.cpp`, `src/net/riifs.cpp`, `src/net/riifs_sync.cpp`, `docs/RIIFS.md` |

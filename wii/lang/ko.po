@@ -5592,8 +5592,11 @@ msgstr "메뉴를 쓰는 동안 음악이 나와요."
 msgid "No music found. Pick a theme with music or add music.ogg to sd:/riftwii."
 msgstr "음악이 없어요. 음악이 있는 테마를 고르거나 sd:/riftwii에 music.ogg를 넣으세요."
 
-msgid "Choose a server to play online. For Custom, set wfc_domain in settings.txt."
-msgstr "온라인으로 플레이할 서버를 골라요. 사용자 지정을 쓰려면 settings.txt에서 wfc_domain을 설정하세요."
+msgid "Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt."
+msgstr "온라인으로 플레이할 서버를 골라요. NoSSL은 게임 원래 서버를 https 없이 써요. 사용자 지정을 쓰려면 settings.txt에서 wfc_domain을 설정하세요."
+
+msgid "The game's own server, without https"
+msgstr "게임 원래 서버, https 없이"
 
 msgid "Let RiftWii get files and updates online. Your saved files still work when this is off."
 msgstr "RiftWii가 파일과 업데이트를 내려받게 해요. 꺼도 저장한 파일은 쓸 수 있어요."

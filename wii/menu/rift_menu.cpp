@@ -15779,6 +15779,8 @@ static bool ShowAbout(const FrontendState& state, const riftwii::GameInfo& info)
 			online = tr("Left to the mod");
 		else if (server == "off" || server.empty())
 			online = tr("Off: no server chosen");
+		else if (server == "nossl")
+			online = tr("The game's own server, without https");
 		else
 			online = tr("Through {1}", {ServerName(server)});
 		if (state.model.packs_patch_game() || (server != "off" && !server.empty()))
@@ -18283,7 +18285,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::Server && state.model.packs_patch_game())
 				say(tr("Turn off the mod pack to choose your own online server."));
 			else if (ref.what == RowRef::What::Server)
-				say(tr("Choose a server to play online. For Custom, set wfc_domain in settings.txt."));
+				say(tr("Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt."));
 			else if (ref.what == RowRef::What::ResetOptions)
 				say(tr("Restore this game's default options without changing saves, cheats, mods or favorites."));
 			else if (ref.what == RowRef::What::ShowAdvanced)
@@ -22783,7 +22785,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kDiscArt: return tr("Show the disc under the box on the game's page.");
 			case kMusicFile: return MusicFileNote(settings.music_file);
 			case kMusic: return (riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii.");
-			case kServer: return tr("Choose a server to play online. For Custom, set wfc_domain in settings.txt.");
+			case kServer: return tr("Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.");
 			case kOnline:
 				return tr("Let RiftWii get files and updates online. Your saved files still work when this is off.");
 			case kEmulatorCovers: return tr("Get covers for emulator games instead of adding them yourself.");
