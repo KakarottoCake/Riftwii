@@ -612,10 +612,12 @@ bool FindGcImage(const std::string& game, const std::string& path, GcImage& out)
     std::vector<ImageGame> all;
     ScanGcImages(all);
     ScanUsbGcImages(all);
+    flush_image_cache();
     // A cached ID was not read from the file at this scan: read it now, so
     // parental authorization and the launch name the same game.
     auto matches = [&](const ImageGame& g, bool patched) {
         if (g.gc_patch_source.empty() == patched) return false;
+        if (g.id.compare(0, game.size(), game) != 0) return false;
         std::string id = g.id;
         if (g.cached_gamecube && !read_gc_id(g.path, id)) {
             forget_cached_gamecube(g.path);
@@ -918,9 +920,8 @@ std::vector<std::string> gc_top_folders_with_games(const std::string& device,
     return out;
 }
 
-void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)() = nullptr) {
-    const u64 started = gettime();
-    GcScanCounts counts;
+void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, CisoFinds* ciso,
+                    GcScanCounts& counts, bool (*stop)() = nullptr) {
     SkippedGcFiles skipped;
     std::vector<ImageGame> found;
     std::vector<std::string> walked = {device + ":/games", device + ":/wbfs"};
@@ -944,10 +945,26 @@ void scan_gc_images(const std::string& device, std::vector<ImageGame>& out, Ciso
     if (stop && stop()) return;
     skipped.finish(device == "sd" ? "SD" : "USB");
     append_gc_images(found, out, walked, counts);
+}
+
+void finish_gc_scan(ImageDevice device, std::vector<ImageGame>& games, GcScanCounts counts, u64 started,
+                    bool (*stop)() = nullptr) {
+    // Headless scans can share one list across drives. Count only this
+    // drive's entries that the patch check opened or discarded.
+    const auto cached_count = [&] {
+        return std::count_if(games.begin(), games.end(), [&](const ImageGame& game) {
+            return game.device == device && game.cached_gamecube;
+        });
+    };
+    const auto before = cached_count();
+    ScanGcPatches(games, stop);
+    const unsigned refreshed = static_cast<unsigned>(before - cached_count());
+    counts.opened += refreshed;
+    counts.from_cache -= refreshed;
     const unsigned elapsed_ms = static_cast<unsigned>(ticks_to_millisecs(gettime() - started));
     logf("%s scan: the GameCube scan opened %u image(s) and listed %u unchanged one(s) from the image cache "
          "in %u ms\n",
-         device == "sd" ? "SD" : "USB", counts.opened, counts.from_cache, elapsed_ms);
+         device == ImageDevice::Sd ? "SD" : "USB", counts.opened, counts.from_cache, elapsed_ms);
 }
 
 }  // namespace
@@ -967,16 +984,20 @@ bool ReadGcImageHeader(const std::string& path, ImageGame& game) {
 
 void ScanGcImages(std::vector<ImageGame>& out, CisoFinds* ciso) {
     forget_sd_layout();
-    scan_gc_images("sd", out, ciso);
-    ScanGcPatches(out);
+    const u64 started = gettime();
+    GcScanCounts counts;
+    scan_gc_images("sd", out, ciso, counts);
+    finish_gc_scan(ImageDevice::Sd, out, counts, started);
 }
 
 void ScanUsbGcImages(std::vector<ImageGame>& out, CisoFinds* ciso, bool (*stop)()) {
+    const u64 started = gettime();
+    GcScanCounts counts;
     for (const std::string& root : usb_volume_roots()) {
         if (stop && stop()) return;
-        scan_gc_images(root.substr(0, root.size() - 2), out, ciso, stop);
+        scan_gc_images(root.substr(0, root.size() - 2), out, ciso, counts, stop);
     }
-    if (!stop || !stop()) ScanGcPatches(out, stop);
+    if (!stop || !stop()) finish_gc_scan(ImageDevice::Usb, out, counts, started, stop);
 }
 
 namespace {

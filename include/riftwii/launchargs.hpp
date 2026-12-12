@@ -96,6 +96,27 @@ bool is_headless_launch(const std::vector<std::string>& args);
 // argument that is missing, unknown or has a value RiftWii does not take.
 bool parse_headless_launch(const std::vector<std::string>& args, HeadlessLaunch& out, std::string& error);
 
+bool same_launch_path(const std::string& left, const std::string& right);
+
+enum class HeadlessImageMatch { Skip, Match, Unreadable };
+
+// Refresh updates the listed ID in place. A named file can have a new ID;
+// otherwise only open images whose listed ID matches the request.
+template <typename Refresh>
+HeadlessImageMatch headless_image_match(const HeadlessLaunch& request, const std::string& path,
+                                       const std::string& id, bool cached_gamecube, Refresh refresh) {
+    const auto matches_id = [&] { return id.compare(0, request.game.size(), request.game) == 0; };
+    if (!request.path.empty()) {
+        if (!same_launch_path(request.path, path)) return HeadlessImageMatch::Skip;
+    } else if (!matches_id()) {
+        return HeadlessImageMatch::Skip;
+    }
+    if (cached_gamecube && !refresh()) {
+        return request.path.empty() ? HeadlessImageMatch::Skip : HeadlessImageMatch::Unreadable;
+    }
+    return matches_id() ? HeadlessImageMatch::Match : HeadlessImageMatch::Skip;
+}
+
 // The arguments that start `h` again, "--launch" first and one key=value
 // each, only what `h` sets: parse_headless_launch reads them back to the
 // same launch. A Wii game's own Reset makes its request from these.
