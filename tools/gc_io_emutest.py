@@ -742,6 +742,8 @@ def test_cancel_before_start(layout):
 
 
 def test_stream(layout):
+    test_stream_without_polls(layout)
+    test_stream_ring_tail(layout)
     stream = 0x90040000
     for cancel in (False, True):
         machine = Machine(layout, slow=True)
@@ -763,6 +765,50 @@ def test_stream(layout):
             expected = bytes((10 * 512 + 37 + 8192 + i) % 251 for i in range(fetched))
             assert bytes(machine.uc.mem_read(0x90060000, fetched)) == expected
     print("Music ring: PADRead returns before I/O, complete bytes publish once, cancellation discards them")
+
+
+def test_stream_without_polls(layout):
+    # A movie or menu can keep handing over sound buffers without reading
+    # the controller or the disc. Only an alarm may do the actual USB I/O.
+    machine = Machine(layout, usb=True)
+    stream = 0x90040000
+    machine.put("stream", stream)
+    machine.put_object(stream, "stream", "buf", 0x90060000)
+    machine.put_object(stream, "stream", "buf_bytes", 32768)
+    machine.uc.mem_write(0xCD006C00, struct.pack(">II", 1, 0xFFFF))
+    machine.call("gc_on_audio_stream", machine.ctx, 0, 65536, 8192, CALLBACK)
+    machine.drain()
+    initial = machine.get_object(stream, "stream", "fetched")
+    assert initial > 0
+    for _ in range(20):
+        sends = len(machine.sends)
+        machine.call("gc_on_ai_dma", machine.ctx, 0x80020000, 2048)
+        assert len(machine.sends) == sends, "the audio interrupt sent a storage request"
+        machine.drain()
+    assert machine.get_object(stream, "stream", "fetched") > initial, "music stopped without PADRead"
+    assert machine.get_object(stream, "stream", "consumed") >= 20 * 512 * 32 // 28
+
+
+def test_stream_ring_tail(layout):
+    # A track ending on an ADPCM block instead of a sector can leave less
+    # than a sector at the ring's end. The next track must still wrap.
+    machine = Machine(layout, usb=True)
+    stream = 0x90040000
+    ring = 0x90060000
+    machine.put("stream", stream)
+    for name, value in {"buf": ring, "buf_bytes": 32768, "playing": 1, "start": 8192,
+                        "length": 65536, "pos": 8192, "fetched": 32736, "consumed": 32736}.items():
+        machine.put_object(stream, "stream", name, value)
+    # The first 32 bytes also straddle two noncontiguous USB runs.
+    machine.put("run_count", 2)
+    machine.uc.mem_write(0x90000000, struct.pack(">10I", 0, 8208, 10, 37, 4, 8208, 65536, 90, 0, 4))
+    machine.call("gc_on_pad_read", machine.ctx, 0, 0)
+    machine.drain()
+    assert machine.get_object(stream, "stream", "fetched") > 32768, "music stalled at the ring tail"
+    expected = bytes((10 * 512 + 37 + 8192 + index) % 251 for index in range(16))
+    expected += bytes((90 * 512 + index) % 251 for index in range(48))
+    actual = machine.uc.mem_read(ring + 32736, 32) + machine.uc.mem_read(ring, 32)
+    assert actual == expected
 
 
 def test_card(layout):

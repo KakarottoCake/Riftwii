@@ -266,6 +266,13 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_TR_DISC_STOPS (GC_TR_CRASH_R1 + 1)
 #define GC_TR_DISC_DICVR (GC_TR_CRASH_R1 + 2)
 #define GC_TR_DISC_STEP (GC_TR_CRASH_R1 + 3)
+/* Heartbeats after a stream request reuse six crash-only words. */
+#define GC_TR_STREAM_START GC_TR_CRASH_R1
+#define GC_TR_STREAM_LENGTH (GC_TR_CRASH_R1 + 1)
+#define GC_TR_STREAM_FETCHED (GC_TR_CRASH_R1 + 2)
+#define GC_TR_STREAM_CONSUMED (GC_TR_CRASH_R1 + 3)
+#define GC_TR_AI_VR (GC_TR_CRASH_R1 + 4)
+#define GC_TR_AI_SC (GC_TR_CRASH_R1 + 5)
 /* where: what wrote the record */
 #define GC_TRACE_READ 1u
 #define GC_TRACE_PAD 2u
@@ -282,6 +289,7 @@ typedef char gc_trace_fits[(GC_TR_WORDS * 4 <= 512) ? 1 : -1];
 #define GC_TRACE_DISC 13u   /* a two-disc game's disc change moved on (gc_disc.h) */
 #define GC_TRACE_HID 14u    /* crash_r1 overlay: VID/PID, diagnostic, result, pad slot */
 #define GC_TRACE_PROGRAM 15u /* a program the game loaded itself starts (gc_programs.h) */
+#define GC_TRACE_STREAM 16u /* a heartbeat with disc audio diagnostics */
 /* The last records of the trace go round; the others stay. */
 #define GC_TRACE_RING 16u
 
@@ -414,8 +422,9 @@ static inline int gc_trace_allowed(uint32_t flags, uint32_t where) {
  * game's audio as it goes out. In MEM1 beside the blob (loader-placed).
  *
  * The ADPCM comes off the card into a ring ahead of the decoder. The card
- * is read by worker top-ups queued from PADRead, disc reads and the
- * stream's start. The AI interrupt only decodes already fetched bytes:
+ * is read by worker top-ups queued from PADRead, disc reads, the start
+ * of a stream and AIInitDMA when the ring runs low. The AI interrupt
+ * only decodes already fetched bytes:
  * waiting for the card there held up the game's next audio buffer. The two
  * sides each own one counter: `fetched` (the card side) and `consumed`
  * (the decoder), so neither waits for the other. */

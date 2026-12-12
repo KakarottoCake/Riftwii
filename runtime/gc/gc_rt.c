@@ -409,6 +409,7 @@ typedef char gc_fake_log_fits[(GC_TR_RVZ_GROUPS - GC_TR_PROJECTION_CALLERS == GC
  * accesses too); the DSP's registers stay at 0xCC005000. */
 #define GC_AI_CR 0xCD006C00u
 #define GC_AI_VR 0xCD006C04u
+#define GC_AI_SC 0xCD006C08u  /* samples counted by the hardware, not the software mixer */
 #define GC_AI_IT 0xCD006C0Cu  /* the sample count that raises the AI interrupt */
 #define GC_AI_PSTAT 0x01u     /* the stream plays */
 #define GC_AI_AFR 0x02u       /* the stream's rate, as the game set it */
@@ -630,6 +631,17 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
     w[GC_TR_PI_MASK] = gc_read32(0xCC003004u);
     w[GC_TR_HW_IRQ_FLAG] = gc_read32(0xCD000030u);
     w[GC_TR_HW_IRQ_MASK] = gc_read32(0xCD000034u);
+    /* A heartbeat has no crash registers. Keep the last track even after
+     * cancellation, so a brief start is distinct from no request at all. */
+    if (where == GC_TRACE_BEAT && st != 0 && st->length != 0) {
+        w[GC_TR_WHERE] = GC_TRACE_STREAM;
+        w[GC_TR_STREAM_START] = st->start;
+        w[GC_TR_STREAM_LENGTH] = st->length;
+        w[GC_TR_STREAM_FETCHED] = st->fetched;
+        w[GC_TR_STREAM_CONSUMED] = st->consumed;
+        w[GC_TR_AI_VR] = gc_read32(GC_AI_VR);
+        w[GC_TR_AI_SC] = gc_read32(GC_AI_SC);
+    }
     if (where == GC_TRACE_PAD_SI) {
         const volatile uint32_t* types = (const volatile uint32_t*)(uintptr_t)ctx->si_type_cache;
         for (i = 0; i < GC_PORTS; ++i) w[GC_TR_PAD_SI_TYPES + i] = types != 0 ? types[i] : 0;
@@ -1575,7 +1587,7 @@ static void gc_stream_fill(struct gc_rt_context* ctx) {
     uint32_t at;
     uint32_t n;
     if (st == 0 || !st->playing || st->ended) return;
-    if (st->pos >= st->start + st->length) {
+    if (st->pos - st->start >= (st->length & ~(GC_ADP_BLOCK - 1))) {
         if (st->next_length == 0) {
             st->ended = 1;
             return;
@@ -1586,16 +1598,17 @@ static void gc_stream_fill(struct gc_rt_context* ctx) {
     }
     buffered = st->fetched - st->consumed;
     free_bytes = st->buf_bytes - buffered;
-    /* Fewer, larger reads: each is one IOS request, a millisecond or more
-     * on a Wii. Whole sectors keep them going straight into the ring (a
-     * stream starts on a sector, as the drive's own blocks do). */
+    /* Prefer whole sectors, but a track may end between sectors. Clamp
+     * to the ring AFTER rounding or its final 32-480 bytes can never be
+     * filled, leaving every subsequent refill stuck at the same byte. */
     if (free_bytes < GC_STREAM_CHUNK / 2) return;
     at = st->fetched % st->buf_bytes;
     n = GC_STREAM_CHUNK;
     if (n > free_bytes) n = free_bytes;
-    if (n > st->buf_bytes - at) n = st->buf_bytes - at;
     n &= ~(GC_SECTOR - 1);
-    if (n > st->start + st->length - st->pos) n = (st->start + st->length - st->pos) & ~(GC_ADP_BLOCK - 1);
+    if (n > st->buf_bytes - at) n = st->buf_bytes - at;
+    const uint32_t remaining = st->length - (st->pos - st->start);
+    if (n > remaining) n = remaining & ~(GC_ADP_BLOCK - 1);
     if (n == 0) return;
     const int ok = gc_read_disc(ctx, (uint8_t*)(uintptr_t)ctx->io_buffer, n, st->pos, 1);
     if (generation != ctx->stream_generation) return;
@@ -1912,7 +1925,14 @@ void gc_on_ai_dma(struct gc_rt_context* ctx, uint32_t start, uint32_t length) {
     /* A buffer handed over again unchanged was scaled already
      * (gc_volume_print): its fingerprint is the one kept after the last. */
     if (boost_on) boost = gc_volume_print(out, length / 2) != ctx->volume_last;
-    if (mix_stream) gc_stream_mix(ctx, st, out, length / 4, cr);
+    if (mix_stream) {
+        gc_stream_mix(ctx, st, out, length / 4, cr);
+        /* A game can keep playing sound without polling pads or reading
+         * the disc. At low water request an alarm, never a storage read or
+         * recovery of an outstanding IOS request in the audio interrupt. */
+        if (st->fetched - st->consumed < GC_STREAM_CHUNK && ctx->read_state == GC_READ_NONE &&
+            !ctx->io_pending && !ctx->ipc_sending) gc_stream_fetch(ctx);
+    }
     if (boost) {
         gc_volume_scale(out, length / 2, ctx->volume_gain);
         ctx->volume_buffers++;

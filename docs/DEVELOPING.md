@@ -169,7 +169,14 @@ Two scripts on the card drive a run without hands on a controller:
   player's cards, saves and controls cannot set one. `trace` enables repeated
   SD trace writes for diagnostics; normally only a crash writes a record,
   preserving its problem report without periodic writes during play. Full
-  tracing can itself cause stutter. PAD diagnostics are coalesced until the
+  tracing can itself cause stutter. After a disc music request, heartbeats
+  appear as `where=stream` in `py -3.13 tools/gc_trace.py trace.bin --all`.
+  Compare `stream_fetched` and `stream_consumed` (bytes read and decoded
+  for this playback), `ai_vr` (stream volume, one byte per channel) and
+  `ai_cr` (bit 0 enables playback). `ai_sc` is the hardware sample counter;
+  RiftWii's software mixer does not need it to advance. The last track
+  stays visible after cancellation; check `stream_playing` too.
+  PAD diagnostics are coalesced until the
   next heartbeat, so their timestamp and live SI registers describe that
   later sample rather than the triggering PADRead. Without `trace`, a hang
   has no saved heartbeat history, and a normal exit has no saved Bluetooth
@@ -236,7 +243,8 @@ Two scripts on the card drive a run without hands on a controller:
   checks the built PowerPC worker with Unicorn (`pip install unicorn`)
   and devkitPro's zstd executable. It exercises slow IOS completions,
   preserved registers/stack, SD/USB bytes, replacement commands, stream
-  cancellation, save changes during writes, and a compressed RVZ group.
+  cancellation, refills without controller polls, ring wrap across USB
+  fragments, save changes during writes, and a compressed RVZ group.
   Its simulated instruction clock is a deadline test, not a hardware
   performance measurement, and it does not replace game tests in Dolphin.
   `--keep-going` runs every test after a failure and lists the failures.
