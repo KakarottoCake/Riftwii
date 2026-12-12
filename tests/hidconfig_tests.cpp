@@ -462,6 +462,17 @@ void ExtraKeys() {
     CHECK(Decode(all, report.data(), 7, &pad));
     CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_L));
     report[2] = 0;
+    // A Home key: the pad has a HOME of its own, pressed or not (the HOME
+    // Menu's combo leaves its port alone, pad_home_check); without one, not.
+    auto home = Parse(Config("Home=2,10\n"));
+    CHECK(Decode(home, report.data(), 7, &pad));
+    CHECK(pad.extra == GCAD_EXTRA_HAS_HOME);
+    report[2] = 0x10;
+    CHECK(Decode(home, report.data(), 7, &pad));
+    CHECK(pad.extra == (GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_HOME));
+    report[2] = 0;
+    CHECK(Decode(some, report.data(), 7, &pad));
+    CHECK((pad.extra & GCAD_EXTRA_HAS_HOME) == 0);
     // Power=0,40 is one button: it is - without a Minus key.
     report[0] = 0x40;
     CHECK(Decode(some, report.data(), 7, &pad));
@@ -757,26 +768,26 @@ void XboxReports() {
     CHECK(pad.trigger_l == 255 && pad.trigger_r == 100);
     // Beyond the GameCube shape: LB and RB as L and R, the left trigger all
     // the way as ZL (the right one only part way: no ZR).
-    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_L | GCAD_EXTRA_R | GCAD_EXTRA_ZL));
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_L | GCAD_EXTRA_R | GCAD_EXTRA_ZL));
     CHECK(pad.stick_x == 103 && pad.stick_y == -104);
     CHECK(pad.substick_x == 0 && pad.substick_y == -4);
     // The Guide button, or Back with Start: the way back's L+R+Z+Start.
     const std::uint16_t way_back = GCAD_PAD_L | GCAD_PAD_R | GCAD_PAD_Z | GCAD_PAD_START;
     std::memset(report + 2, 0, 12);
-    CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.extra == GCAD_EXTRA_SHOULDERS);
+    CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME));
     report[3] = 0x04;  // Guide: also HOME
     CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.buttons == way_back);
-    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HOME));
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_HOME));
     report[3] = 0;
     report[2] = 0x20;  // Back alone: - only
     CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.buttons == 0);
-    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_MINUS));
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_MINUS));
     report[2] = 0x30;
     CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.buttons == way_back);
     report[2] = 0;
     report[5] = 255;  // the right trigger all the way: ZR
     CHECK(gcad_xbox_decode(report, sizeof(report), &pad) && pad.buttons == GCAD_PAD_R);
-    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_ZR));
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_ZR));
     report[5] = 0;
     // LED and rumble status reports, and a cut-off report, are no input.
     const std::uint8_t led[3] = {1, 3, 6};
@@ -969,17 +980,17 @@ void SwitchReports() {
                           GCAD_PAD_RIGHT));
     CHECK(pad.trigger_l == 255 && pad.trigger_r == 255);
     // Beyond the GameCube shape: ZL and ZR as themselves, R as R (and Z).
-    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_R | GCAD_EXTRA_ZL | GCAD_EXTRA_ZR));
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_R | GCAD_EXTRA_ZL | GCAD_EXTRA_ZR));
     report = SwitchReport(0x08, 0, 0x02);
     CHECK(gcad_switch_decode(report.data(), report.size(), sticks, &pad));
     CHECK(pad.buttons == (GCAD_PAD_A | GCAD_PAD_UP) && pad.trigger_l == 0 && pad.trigger_r == 0);
-    CHECK(pad.extra == GCAD_EXTRA_SHOULDERS);
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME));
     // Left out of the GameCube shape: L, -, the stick clicks, HOME, Capture
     // (and a Joy-Con's SL and SR). L, - and HOME come as extras.
     report = SwitchReport(0x30, 0x01 | 0x04 | 0x08 | 0x10 | 0x20, 0x40 | 0x30);
     CHECK(gcad_switch_decode(report.data(), report.size(), sticks, &pad));
     CHECK(pad.buttons == 0);
-    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_L | GCAD_EXTRA_MINUS | GCAD_EXTRA_HOME));
+    CHECK(pad.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | GCAD_EXTRA_L | GCAD_EXTRA_MINUS | GCAD_EXTRA_HOME));
 
     // Sticks against the origin: about 1,500 of the 12-bit range each way
     // is a GameCube stick's 104 at its gate; up is positive, as on a

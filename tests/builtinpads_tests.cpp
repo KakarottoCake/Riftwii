@@ -177,6 +177,7 @@ std::uint8_t reference_extra(const rthid_mapping* m, const uint8_t* report) {
                                                        : one_power && ref_pressed(m, RTHID_POWER, report))
         extra |= GCAD_EXTRA_MINUS;
     if (ref_pressed(m, RTHID_HOME, report)) extra |= GCAD_EXTRA_HOME;
+    if (m->buttons[RTHID_HOME].offset != RTHID_ABSENT) extra |= GCAD_EXTRA_HAS_HOME;  // held or not
     return extra;
 }
 
@@ -282,9 +283,10 @@ void test_playstation_extras() {
             report[buttons[k] >> 8] = static_cast<std::uint8_t>(buttons[k]);
             gcad_pad out{};
             CHECK(rthid_decode(packed, report, m.report_bytes, &out) == 1);
-            if ((out.extra & ~GCAD_EXTRA_SHOULDERS) != bits[k])
+            if ((out.extra & ~(GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME)) != bits[k])
                 std::cerr << pad->file << ": button " << k << " gave extra " << unsigned(out.extra) << '\n';
-            CHECK(out.extra == (GCAD_EXTRA_SHOULDERS | bits[k]));
+            // Each has a Home key, so each says it has a HOME, pressed or not.
+            CHECK(out.extra == (GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | bits[k]));
         }
     }
     // Another pad from the table (no RiftWii keys): no shoulders known, and

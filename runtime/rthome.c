@@ -38,11 +38,19 @@ static uint32_t pad_buttons(const uint8_t* s) { return ((uint32_t)s[0] << 8) | s
  * largest there is (the stand-in ended at once in Dolphin). */
 static uint32_t elapsed(uint32_t now, uint32_t noted) { return now - (noted & ~1u); }
 
-/* The first port, with no error, holding the combo; RTHOME_CHANNELS: none. */
+/* The first port, with no error, holding the combo; RTHOME_CHANNELS: none.
+ * With the stand-in, not a port `map` marks RTHOME_PORT_NO_COMBO. */
+#ifdef RT_PAD_STANDIN
+static uint32_t combo_port(const uint8_t* status, uint32_t map) {
+#else
 static uint32_t combo_port(const uint8_t* status) {
+#endif
     uint32_t i;
     for (i = 0; i < RTHOME_CHANNELS; ++i) {
         const uint8_t* s = status + i * RTHOME_PAD_STATUS_BYTES;
+#ifdef RT_PAD_STANDIN
+        if (((map >> (i * 4u)) & 0xFu) == RTHOME_PORT_NO_COMBO) continue;
+#endif
         if ((int8_t)s[RTHOME_PAD_ERR] == 0 && (pad_buttons(s) & RTHOME_COMBO) == RTHOME_COMBO) return i;
     }
     return RTHOME_CHANNELS;
@@ -89,7 +97,11 @@ void rthome_pads_map(struct rthome* h, const uint8_t* status, uint32_t now, uint
 #else
 void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
 #endif
+#ifdef RT_PAD_STANDIN
+    const uint32_t port = combo_port(status, map);
+#else
     const uint32_t port = combo_port(status);
+#endif
     if (h->phase == RTHOME_DONE) {
         if (port == RTHOME_CHANNELS) {
             h->phase = RTHOME_IDLE;

@@ -139,7 +139,7 @@ int gcad_xbox_decode(const uint8_t* report, uint32_t bytes, gcad_pad* out) {
     /* As bit moves, not six tests (the bits as gcad_pad.extra has them):
      * LB 0x01 and RB 0x02 in place, Back 0x20 to 0x10, Guide 0x04 to 0x20;
      * ZL and ZR from the triggers, as the GameCube L and R above. */
-    extra = GCAD_EXTRA_SHOULDERS | (face & 0x03u) | ((dpad & 0x20u) >> 1) | ((face & 0x04u) << 3) |
+    extra = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | (face & 0x03u) | ((dpad & 0x20u) >> 1) | ((face & 0x04u) << 3) |
             ((buttons & GCAD_PAD_L) ? GCAD_EXTRA_ZL : 0u) | ((buttons & GCAD_PAD_R) ? GCAD_EXTRA_ZR : 0u);
     /* The Guide button, or Back with Start, holds the way back's
      * L+R+Z+Start, which no player reaches on this pad otherwise. */
@@ -246,7 +246,7 @@ int gcad_switch_decode(const uint8_t* report, uint32_t bytes, const uint8_t orig
      * L (left 0x40) to 0x01, R (right 0x40) to 0x02, ZL (left 0x80) to
      * 0x04, ZR (right 0x80) to 0x08, - (middle 0x01) to 0x10, HOME
      * (middle 0x10) to 0x20. */
-    extra = GCAD_EXTRA_SHOULDERS | ((left & 0x40u) >> 6) | ((right & 0x40u) >> 5) | ((left & 0x80u) >> 5) |
+    extra = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | ((left & 0x40u) >> 6) | ((right & 0x40u) >> 5) | ((left & 0x80u) >> 5) |
             ((right & 0x80u) >> 4) | ((middle & 0x01u) << 4) | ((middle & 0x10u) << 1);
     out->buttons = buttons;
     out->trigger_l = (left & 0x80) ? 255 : 0;
