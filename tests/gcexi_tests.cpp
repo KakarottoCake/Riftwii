@@ -262,6 +262,22 @@ void test_rewritten_register_is_not_a_table() {
     sdk.expect_found();
 }
 
+// The table's own register as the add's destination (add r0,r0,r4): the
+// add reads the table before overwriting it, so it still names the table
+// rather than the assert message built first (CodeRabbit on #759).
+void test_add_into_table_register() {
+    SdkShape debug = modern_shape();
+    debug.debug_sdk = true;
+    Sdk sdk(debug);
+    for (std::uint32_t function : sdk.expected) {
+        if (function == 0) continue;
+        const std::uint32_t at = function + 4 * 6;
+        if (sdk.text.words.at((at - kBase) / 4) == 0x7FC02214)  // add r30,r0,r4
+            sdk.text.put(at, 0x7C002214);                       // add r0,r0,r4
+    }
+    sdk.expect_found();
+}
+
 // The 2001 SDK's 0x38-byte blocks, also with an EXIProbe and EXIProbeEx of
 // their own (all eleven hooked), and without the EXIProbeEx (EXIProbe the
 // internal probe, as Luigi's Mansion USA; ten hooked).
@@ -679,6 +695,7 @@ int main() {
     test_old_sdk_with_and_without_probe_ex();
     test_debug_sdk();
     test_rewritten_register_is_not_a_table();
+    test_add_into_table_register();
     test_missing_or_ambiguous_functions();
     test_decoy_table_with_more_users();
     test_two_resolving_tables_are_rejected();
