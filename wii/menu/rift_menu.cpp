@@ -9847,9 +9847,19 @@ static int MenuSource(FrontendState& state)
 			HomeEntry entry = entries[static_cast<std::size_t>(clicked)];
 			if (entry.kind == HomeEntry::Kind::Network) {
 				mainWindow->Remove(&w);
+				// With parental controls on, Play may read the game's details
+				// there and then, which brings its case colour: Home's box is
+				// drawn again when it changed, as after a background read.
+				const std::string caseKey = GameInfoKey(g_networkGames[entry.index].id, false);
+				std::string caseBefore;
+				std::string caseAfter;
+				const bool caseKnownBefore = riftwii::wii::PeekCaseColour(caseKey, caseBefore);
 				// Play selected it: wii/main.cpp starts it once the menu has closed.
 				if (ShowNetShareGame(state, g_networkGames[entry.index], items[static_cast<std::size_t>(clicked)], randomStart))
 					menu = MENU_LAUNCH;
+				const bool caseKnownAfter = riftwii::wii::PeekCaseColour(caseKey, caseAfter);
+				if (menu != MENU_LAUNCH && (caseKnownBefore != caseKnownAfter || caseBefore != caseAfter))
+					refreshKeepingTile(focusedTile(), false);
 				mainWindow->Append(&w);
 				ResumeGui();
 				continue;
