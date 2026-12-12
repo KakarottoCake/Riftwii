@@ -248,6 +248,20 @@ void test_debug_sdk() {
     no_minus_one.expect_rejected();
 }
 
+// A register that held an address and was then rewritten (here as the
+// base of a stwu) no longer names a table: an add of it to the block
+// offset later must not move the function to that stale address, which
+// would leave the EXI group short and refuse the card (CodeRabbit on #759).
+void test_rewritten_register_is_not_a_table() {
+    Sdk sdk(modern_shape());
+    const std::uint32_t at = sdk.expected[GC_EXI_SYNC] + 4 * (4 + 12);
+    sdk.text.put(at, 0x3CA00000 | (kOtherBlocks >> 16));     // lis r5,other@h
+    sdk.text.put(at + 4, 0x38A50000 | (kOtherBlocks & 0xFFFF));  // addi r5,r5,other@l
+    sdk.text.put(at + 8, 0x94850004);                        // stwu r4,4(r5)
+    sdk.text.put(at + 12, 0x7CC51A14);                       // add r6,r5,r3
+    sdk.expect_found();
+}
+
 // The 2001 SDK's 0x38-byte blocks, also with an EXIProbe and EXIProbeEx of
 // their own (all eleven hooked), and without the EXIProbeEx (EXIProbe the
 // internal probe, as Luigi's Mansion USA; ten hooked).
@@ -664,6 +678,7 @@ int main() {
     test_supported_layouts();
     test_old_sdk_with_and_without_probe_ex();
     test_debug_sdk();
+    test_rewritten_register_is_not_a_table();
     test_missing_or_ambiguous_functions();
     test_decoy_table_with_more_users();
     test_two_resolving_tables_are_rejected();
