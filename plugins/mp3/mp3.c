@@ -28,6 +28,9 @@ typedef struct mp3_session {
     uint32_t pcm_offset;
     uint32_t pcm_length;
     uint32_t eof;
+    /* A later frame had another sample rate or channel count than the
+     * first: the song ends there (the voice keeps the first format). */
+    uint32_t format_changed;
     struct mad_stream stream;
     struct mad_frame frame;
     struct mad_synth synth;
@@ -195,6 +198,13 @@ static int32_t decode_one_frame(void) {
             if (g_session.sample_rate == 0) {
                 g_session.sample_rate = g_session.synth.pcm.samplerate;
                 g_session.channels = g_session.synth.pcm.channels;
+            } else if (g_session.synth.pcm.samplerate != g_session.sample_rate ||
+                       g_session.synth.pcm.channels != g_session.channels) {
+                /* The DOL set the voice's rate and layout from the first
+                 * frame; copying this one would play at the wrong speed. */
+                g_session.format_changed = 1;
+                g_session.eof = 1;
+                return 0;
             }
             g_session.pcm_offset = 0;
             g_session.pcm_length = g_session.synth.pcm.length;
@@ -228,6 +238,8 @@ static void fill_output(rwp_mp3_request* r) {
             if (!decode_one_frame()) break;
         }
     }
+    if (g_session.format_changed && r->error[0] == '\0')
+        say(r, "the song changes its sample rate or channel count part way, so it stops there");
     r->out_bytes = written;
     r->sample_rate = g_session.sample_rate;
     r->channels = g_session.channels;

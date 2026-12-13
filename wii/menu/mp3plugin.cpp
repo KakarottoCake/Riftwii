@@ -42,6 +42,10 @@ bool g_initial_eof = false;
 // to the voice: together they say how long the voice still plays at the end.
 u32 g_bytes_per_second = 0;
 u32 g_last_block_bytes = 0;
+// The song now playing, and the one whose decoder note (a format change part
+// way) is already in the log: a lone song repeats, its note is written once.
+const u8* g_song = nullptr;
+const u8* g_noted_song = nullptr;
 
 void StreamCallback(s32) {
     // Keeps voice 0 in SND_WAITING on an underrun instead of releasing it.
@@ -98,6 +102,10 @@ void* Mp3Thread(void*) {
         if (result != RWP_MP3_OK) {
             stream_eof = true;
             continue;
+        }
+        if (req.error[0] != '\0' && g_noted_song != g_song) {
+            g_noted_song = g_song;
+            logf("Menu music: %s\n", req.error);
         }
         if (req.out_bytes > 0) {
             DCFlushRange(data, req.out_bytes);
@@ -156,6 +164,7 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
     }
     DCFlushRange(g_stream, req.out_bytes);
     g_initial_eof = req.eof != 0;
+    g_song = data;
     g_bytes_per_second = req.sample_rate * req.channels * 2;
     g_last_block_bytes = req.out_bytes;
     g_ended.store(false, std::memory_order_release);
