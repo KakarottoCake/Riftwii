@@ -360,12 +360,20 @@ bool spare_whole(int kind) {
 // (codes_writing_into: fixed addresses, the base address included, whether
 // or not a condition before it lets it run); false when none may or there
 // is no list. A string too long for codes_writing_into to name counts too,
-// with no line or address (`found` then all 0).
+// with no line or address (`found` then all 0). Without room for the scan
+// nothing can be told: as with no list, false, and the log says the check
+// after the codes' first run is the only one for this range.
 bool code_writes_into(const PadHook& hook, std::uint32_t start, std::uint32_t bytes, KeptOutCode& found) {
     if (hook.code_list == nullptr || hook.code_list_bytes == 0 || bytes == 0) return false;
     KeptOutScan scan;
     const std::vector<KeptOutCode> codes =
         codes_writing_into(hook.code_list, hook.code_list_bytes, start, start + bytes, &scan, 1, false);
+    if (scan.out_of_memory) {
+        logf("GameCube adapter: no room to scan the code list for writes into 0x%08x-0x%08x, so they're checked only "
+             "after the codes' first run\n",
+             static_cast<unsigned>(start), static_cast<unsigned>(start + bytes));
+        return false;
+    }
     if (!codes.empty()) {
         found = codes.front();
         return true;
