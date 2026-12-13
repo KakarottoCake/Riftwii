@@ -2132,7 +2132,14 @@ void install_game_extras(GameExtras& extras) {
     }
     if (extras.shot.active) {
         std::string why;
-        if (!install_shot_hook(extras.shot, extras.ledger, why)) logf("Screenshots: off: %s\n", why.c_str());
+        if (!install_shot_hook(extras.shot, extras.ledger, why)) {
+            logf("Screenshots: off: %s\n", why.c_str());
+        } else if (extras.pad.active && connect_pad_screenshots(extras.pad, extras.shot.take_entry)) {
+            // The stand-ins' ports are hidden from the game's PADRead, which
+            // the blob's own hook reads.
+            logf("Screenshots: the GameCube controllers standing in as Wii controllers take them too (L and R held, "
+                 "then Down)\n");
+        }
     }
     if (extras.fault.active) {
         std::string why;

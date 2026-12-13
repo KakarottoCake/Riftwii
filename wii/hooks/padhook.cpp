@@ -3594,6 +3594,19 @@ void log_pad_diagnostics(std::uint32_t code_base, std::uint32_t print_entry) {
     DCFlushRange(ctx, RT_PAD_CONTEXT_BASE_BYTES);  // its words are in either blob's context
 }
 
+bool connect_pad_screenshots(const PadHook& hook, std::uint32_t take_entry) {
+    // shot_take is in the context's HOME Menu part, which only the builds
+    // with stand-ins have whole. The GameCube form's ports stay in the
+    // game's PADRead, where the blob's own hook sees them.
+    if (!hook.active || !hook.standin || hook.standin_gamecube || take_entry == 0 || no_home(kind_of(hook)))
+        return false;
+    const auto* installed = reinterpret_cast<const rt_pad_header*>(hook.code_base);
+    auto* ctx = reinterpret_cast<rt_pad_context*>(hook.code_base + installed->context_offset);
+    ctx->shot_take = take_entry;
+    DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
+    return true;
+}
+
 PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
     PadKeep keep;
     if (!hook.active) return keep;

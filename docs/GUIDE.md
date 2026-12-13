@@ -2191,7 +2191,11 @@ a GameCube controller and press **Down**.
   the game, so its HOME Menu does not open. A game keeps at most 32
   pictures per session. The Wii Remote combo works with the Wii Remote
   alone, not with buttons on a Classic Controller. The GameCube combo
-  works in games that support the GameCube controller.
+  works in games that support the GameCube controller, and in any game on
+  a controller that *Controllers act as* turns into a Wii controller: a
+  GameCube controller, a USB controller (its L and R, or ZL and ZR, and
+  Down) or a Classic Controller (L, R and Down). The Down that finishes it
+  never reaches the game.
 - With the Wii set to 16:9 (Wii Settings > Screen > Widescreen), the
   pictures are saved 854 pixels wide rather than 640, as the TV shows
   them; at 4:3 they stay 640.

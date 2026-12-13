@@ -230,6 +230,13 @@ struct rt_pad_context {
      * ended on itself (the 2007 C++ HOME Menu: Wii Sports, Wii Play), so
      * HBMCalc's hook passes its answer on (pad_on_menu_result). Loader-filled. */
     uint32_t home_calc_selects;
+    /* In-game screenshots: the screenshot blob's shot_take (loader-filled,
+     * 0: none), and the GameCube controller combo's state on the ports the
+     * stand-ins play (rtshot_pad_combo), which the game's PADRead, and so
+     * the screenshot blob's hook on it, never sees. */
+    uint32_t shot_take;
+    uint8_t shot_down[4];
+    uint8_t shot_masking[4];
 };
 
 #ifdef RT_TARGET_PPC

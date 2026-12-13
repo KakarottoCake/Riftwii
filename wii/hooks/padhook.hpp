@@ -457,6 +457,12 @@ Mem2CodePlan plan_mem2_code(const DolHeader& dol, const std::vector<MemoryPatch>
 // the MEM2 set-up rewrites go into `ledger` (riftwii/codeledger.hpp).
 bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& why);
 
+// The installed screenshot blob's shot_take, for a pad build with stand-ins:
+// the ports they play are hidden from the game's PADRead (and a game may have
+// none), so the pad code watches the GameCube controller combo on them and
+// calls it. Returns false, changing nothing, for a build without stand-ins.
+bool connect_pad_screenshots(const PadHook& hook, std::uint32_t take_entry);
+
 // After the codes' run before the game starts (run_codes_before_game), which
 // comes after install_pad_hook's checks. A code that changed the pad code's
 // memory (its code, state or veneers) or the game's arena bounds so its heap
