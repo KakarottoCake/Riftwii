@@ -5847,8 +5847,8 @@ msgstr "채널 배너 뒤에 흰 배경을 넣어요."
 msgid "Roomy makes Names and Channels tiles smaller and farther apart."
 msgstr "넓게를 고르면 이름과 채널 타일이 작아지고 간격이 넓어져요."
 
-msgid "Point at a page edge and press A to open it in Channels or Covers."
-msgstr "채널이나 커버 보기에서 옆 페이지를 가리키고 A를 누르면 열려요."
+msgid "Point at a page edge and press A to open that page."
+msgstr "옆 페이지를 가리키고 A를 누르면 열려요."
 
 msgid "Match the menu to your TV so pictures keep their shape."
 msgstr "사진이 찌그러지지 않도록 메뉴를 TV에 맞춰요."

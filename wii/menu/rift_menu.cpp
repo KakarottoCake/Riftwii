@@ -22493,7 +22493,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			option(tr("Channel background"), settings.channel_background == "card" ? tr("White") : tr("Transparent"),
 				settings.channel_background == "card", kChannelBackground);
 		}
-		if (settings.home_tiles == "channels" || settings.home_tiles == "covers") {
+		if (settings.home_tiles == "channels") {  // Covers shows no other pages
 			option(tr("Pages at the sides"), settings.page_peek == "off" ? tr("Off") : tr("On"),
 				settings.page_peek != "off", kPagePeek, FlowRow::Kind::Toggle);
 		}
@@ -22950,7 +22950,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kChannelBackground:
 				return tr("Put a white background behind channel banners.");
 			case kGridSpacing: return tr("Roomy makes Names and Channels tiles smaller and farther apart.");
-			case kPagePeek: return tr("Point at a page edge and press A to open it in Channels or Covers.");
+			case kPagePeek: return tr("Point at a page edge and press A to open that page.");
 			case kWidescreen: return tr("Match the menu to your TV so pictures keep their shape.");
 			case kScreenSize: return tr("Make the menu smaller if your TV cuts off the edges.");
 			case kTheme: return tr("Change the menu's colors and pictures.");

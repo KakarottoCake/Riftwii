@@ -11411,11 +11411,11 @@ T.update({
         "ゆったり表示では名前やチャンネルが小さくなり、間が広がります。",
         "O modo Amplo diminui os blocos de nomes e canais e deixa mais espaço entre eles.",
         "La vista Ampio riduce i riquadri di nomi e canali e lascia più spazio tra loro."),
-    "Point at a page edge and press A to open it in Channels or Covers.": (
-        "En Canales o Portadas, apunta al borde de otra página y pulsa A para abrirla.",
-        "チャンネルやパッケージでは、横のページを指してAで開けます。",
-        "Em Canais ou Capas, aponte para a beira da página e aperte A para abri-la.",
-        "In Canali o Copertine, punta al bordo di una pagina e premi A per aprirla."),
+    "Point at a page edge and press A to open that page.": (
+        "Apunta al borde de otra página y pulsa A para abrirla.",
+        "横のページを指してAで開けます。",
+        "Aponte para a beira de outra página e aperte A para abri-la.",
+        "Punta al bordo di un'altra pagina e premi A per aprirla."),
     "Match the menu to your TV so pictures keep their shape.": (
         "Ajusta el menú a tu tele para que las imágenes no se deformen.",
         "画像が伸びないよう、メニューをテレビに合わせます。",
@@ -11870,8 +11870,8 @@ KO.update({
         "채널 배너 뒤에 흰 배경을 넣어요.",
     "Roomy makes Names and Channels tiles smaller and farther apart.":
         "넓게를 고르면 이름과 채널 타일이 작아지고 간격이 넓어져요.",
-    "Point at a page edge and press A to open it in Channels or Covers.":
-        "채널이나 커버 보기에서 옆 페이지를 가리키고 A를 누르면 열려요.",
+    "Point at a page edge and press A to open that page.":
+        "옆 페이지를 가리키고 A를 누르면 열려요.",
     "Match the menu to your TV so pictures keep their shape.":
         "사진이 찌그러지지 않도록 메뉴를 TV에 맞춰요.",
     "Make the menu smaller if your TV cuts off the edges.":
@@ -12296,8 +12296,8 @@ FR.update({
         "Ajoute un fond blanc derrière les bannières des chaînes.",
     "Roomy makes Names and Channels tiles smaller and farther apart.":
         "Le mode Aéré réduit les cases des noms et des chaînes et les éloigne.",
-    "Point at a page edge and press A to open it in Channels or Covers.":
-        "Dans Chaînes ou Jaquettes, pointez le bord d’une page et appuyez sur A pour l’ouvrir.",
+    "Point at a page edge and press A to open that page.":
+        "Pointez le bord d’une autre page et appuyez sur A pour l’ouvrir.",
     "Match the menu to your TV so pictures keep their shape.":
         "Adapte le menu à votre télé pour ne pas déformer les images.",
     "Make the menu smaller if your TV cuts off the edges.":

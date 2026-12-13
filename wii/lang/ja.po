@@ -5847,8 +5847,8 @@ msgstr "チャンネルのバナーに白い背景をつけます。"
 msgid "Roomy makes Names and Channels tiles smaller and farther apart."
 msgstr "ゆったり表示では名前やチャンネルが小さくなり、間が広がります。"
 
-msgid "Point at a page edge and press A to open it in Channels or Covers."
-msgstr "チャンネルやパッケージでは、横のページを指してAで開けます。"
+msgid "Point at a page edge and press A to open that page."
+msgstr "横のページを指してAで開けます。"
 
 msgid "Match the menu to your TV so pictures keep their shape."
 msgstr "画像が伸びないよう、メニューをテレビに合わせます。"

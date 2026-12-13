@@ -5847,8 +5847,8 @@ msgstr "Coloca um fundo branco atrás dos banners dos canais."
 msgid "Roomy makes Names and Channels tiles smaller and farther apart."
 msgstr "O modo Amplo diminui os blocos de nomes e canais e deixa mais espaço entre eles."
 
-msgid "Point at a page edge and press A to open it in Channels or Covers."
-msgstr "Em Canais ou Capas, aponte para a beira da página e aperte A para abri-la."
+msgid "Point at a page edge and press A to open that page."
+msgstr "Aponte para a beira de outra página e aperte A para abri-la."
 
 msgid "Match the menu to your TV so pictures keep their shape."
 msgstr "Ajusta o menu à TV para as imagens manterem a forma."

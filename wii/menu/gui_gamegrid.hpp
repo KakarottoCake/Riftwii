@@ -133,7 +133,7 @@ public:
     // Roomy spacing: names and channels smaller, with wider gaps and sides
     // (grid_spacing = roomy). Covers and the shelf keep their own sizes.
     void SetRoomy(bool on);
-    // Channels and Covers: the neighbouring pages' nearest columns at the screen's
+    // Channels: the neighbouring pages' nearest columns at the screen's
     // sides (page_peek), read from the settings when Home is built: the
     // GUI thread asks every frame, so not from the settings' string.
     void SetPagePeek(bool on);
@@ -301,9 +301,9 @@ private:
     // at (x, y); false when it has neither (its name is drawn instead).
     bool DrawChannelTile(int index, float x, float y, float scale, bool on, int alpha);
     void DrawDiscChannel(const IconBox& box, float cx);
-    // Channels and Covers, page_peek on: the pages either side, their nearest column
+    // Channels, page_peek on: the pages either side, their nearest column
     // showing at the screen's sides, dimmed, carried along by a page turn.
-    bool PagePeek() const;  // SetPagePeek's, in Channels and Covers only
+    bool PagePeek() const;  // SetPagePeek's, in Channels only
     float PageStride() const;  // one page to the next, in menu units
     int PeekAlpha(float x, int alpha) const;  // a tile at x: dimmed the further out of the page's columns
     void DrawNeighbourPages(int alpha);

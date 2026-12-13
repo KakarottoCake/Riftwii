@@ -5847,8 +5847,8 @@ msgstr "Ajoute un fond blanc derrière les bannières des chaînes."
 msgid "Roomy makes Names and Channels tiles smaller and farther apart."
 msgstr "Le mode Aéré réduit les cases des noms et des chaînes et les éloigne."
 
-msgid "Point at a page edge and press A to open it in Channels or Covers."
-msgstr "Dans Chaînes ou Jaquettes, pointez le bord d’une page et appuyez sur A pour l’ouvrir."
+msgid "Point at a page edge and press A to open that page."
+msgstr "Pointez le bord d’une autre page et appuyez sur A pour l’ouvrir."
 
 msgid "Match the menu to your TV so pictures keep their shape."
 msgstr "Adapte le menu à votre télé pour ne pas déformer les images."
