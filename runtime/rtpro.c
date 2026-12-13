@@ -42,6 +42,12 @@
 #define STAND_IN_ROOM 0xE0u
 /* A read answer's error for an address past the end of the memory. */
 #define READ_ERROR_ADDRESS 8u
+/* ... and for registers no device answers for (a Wii Motion Plus that is
+ * not plugged in, at 0xA6xxxx): what a Wii Remote without one says when
+ * the game looks for it (wiibrew, "Wii Motion Plus"; Dolphin's emulated
+ * Wii Remote answers the same, error 7). */
+#define READ_ERROR_NO_DEVICE 7u
+#define MOTION_PLUS_REGISTERS 0xA60000u
 
 /* HCI events. */
 #define EVENT_CONNECTION_COMPLETE 0x03u
@@ -547,14 +553,26 @@ static uint8_t eeprom_byte(uint32_t address) {
 
 /* A part of the stand-in read's answer, made the answer to the read the
  * game asked for: its address, the Wii Remote's bytes (none of the other
- * registers: zeros), and error 8 for a read past the end of the memory
- * (or longer than the stand-in has room for), in one part. */
+ * registers: zeros), error 8 for a read past the end of the memory (or
+ * longer than the stand-in has room for), and error 7 for the Wii Motion
+ * Plus's registers, in one part. A newer game looks for a Motion Plus as
+ * soon as the Wii Remote connects (Pro Evolution Soccer 2013: a 16-byte
+ * read at 0xA600F0, a tester's trace on 2612-602), and when that read
+ * came back as 16 zeros instead of "no device" the game hung up as soon as
+ * it had the answer, on every connection. */
 static uint32_t stand_in_answer(uint8_t* p, const struct rtpro_read* r, uint32_t addr16, uint32_t len,
                                 uint32_t error) {
     const uint32_t asked = r->asked & 0xFFFFFFu;
     const int memory = !(r->asked & RTPRO_REGISTERS);
     const uint32_t at = asked + (addr16 - (r->address & 0xFFFFu));
     uint32_t k;
+    if (!memory && (asked & 0xFF0000u) == MOTION_PLUS_REGISTERS) {
+        p[4] = (uint8_t)(0xF0u | READ_ERROR_NO_DEVICE);
+        p[5] = (uint8_t)(asked >> 8);
+        p[6] = (uint8_t)asked;
+        for (k = 0; k < 16u; ++k) p[7 + k] = 0;
+        return RTPRO_CHANGED;
+    }
     if ((memory && asked + r->asked_size > RTPRO_EEPROM_END) || r->asked_size == 0 || r->asked_size > STAND_IN_ROOM) {
         p[4] = (uint8_t)(0xF0u | READ_ERROR_ADDRESS);
         p[5] = (uint8_t)(asked >> 8);
