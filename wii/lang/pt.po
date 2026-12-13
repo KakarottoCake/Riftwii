@@ -3327,20 +3327,23 @@ msgstr "Quem fez as partes do RiftWii e sua licença."
 msgid "Your SteamGridDB key."
 msgstr "Sua chave do SteamGridDB."
 
-msgid "3D covers turn on a big wheel"
-msgstr "As capas 3D giram numa grande roda"
+msgid "All games has a new look, with bigger covers"
+msgstr "Todos os jogos tem novo visual e capas maiores"
 
-msgid "The disc drive has a 3D case of its own"
-msgstr "O leitor de discos tem sua própria caixa 3D"
+msgid "No more names or text cut off in the menus"
+msgstr "Nomes e textos não ficam mais cortados nos menus"
 
-msgid "RiftWii uses less memory, and the download is smaller"
-msgstr "O RiftWii usa menos memória e o download é menor"
+msgid "Fixes for Twilight Princess, Resident Evil 4 and more"
+msgstr "Correções para Twilight Princess, Resident Evil 4 e mais"
 
-msgid "Reading the Wii's own files is fixed on a real Wii"
-msgstr "Leitura dos arquivos do próprio Wii corrigida no console"
+msgid "Brawl and City Folk see SD cards over 2 GB"
+msgstr "Brawl e City Folk veem cartões SD de mais de 2 GB"
 
-msgid "USB controller layouts load again after low memory"
-msgstr "Perfis de controles USB carregam após pouca memória"
+msgid "Real GameCube memory cards are easier to use"
+msgstr "Cartões de memória reais do GameCube mais fáceis de usar"
+
+msgid "The menu has more free memory"
+msgstr "O menu tem mais memória livre"
 
 msgid "RVZ note before a game starts"
 msgstr "Aviso de RVZ antes de iniciar um jogo"

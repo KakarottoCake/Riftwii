@@ -5867,11 +5867,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"3D covers turn on a big wheel",
-	"The disc drive has a 3D case of its own",
-	"RiftWii uses less memory, and the download is smaller",
-	"Reading the Wii's own files is fixed on a real Wii",
-	"USB controller layouts load again after low memory",
+	"All games has a new look, with bigger covers",
+	"No more names or text cut off in the menus",
+	"Fixes for Twilight Princess, Resident Evil 4 and more",
+	"Brawl and City Folk see SD cards over 2 GB",
+	"Real GameCube memory cards are easier to use",
+	"The menu has more free memory",
 };
 
 static std::string WhatsNewText()

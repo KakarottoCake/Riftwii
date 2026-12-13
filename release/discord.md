@@ -9,14 +9,15 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 -->
 {{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
 
-* **3D covers turn on a big wheel** now: the picked game stands tall at the top, the rest lean down the sides. Small libraries lie in one row.
-* **The disc drive has its own 3D case** in that view.
-* **RiftWii takes less memory and the download is smaller.** That leaves room for new features.
-* **Reading the Wii's own files is fixed on a real Wii** (it could wipe a few bytes of RiftWii's memory).
-* Also: a USB controller's built-in layout is tried again if memory ran short the first time.
+* **All games has a new look** with bigger covers and a name card under them.
+* **No more cut-off names or text** anywhere in the menus: long names go smaller and onto more lines, long help notes roll.
+* **Twilight Princess** no longer freezes at the wrist-strap screen; **Resident Evil 4** and **Ghostbusters** fixes too.
+* **Brawl, City Folk and a few others see SD cards over 2 GB.**
+* **GameCube:** Super Monkey Ball 2 and Puyo Pop Fever no longer freeze on a Wii, Billy Hatcher saves, real memory cards are easier to use.
+* **USB pads** get L, R, ZL, ZR, - and HOME as a Classic Controller, and the menu has more free memory.
 
-Please test: start RiftWii on a real Wii or Wii U, from the Homebrew Channel and from the channel, and check the menu comes up (the memory changes were only tried in Dolphin). Then scroll the 3D covers view and try a USB controller that has no file on the SD card.
+Please test: start RiftWii on a real Wii or Wii U and check the menu comes up (the memory changes were only tried in emulators). Then look through All games and the other Home views for anything cut off or overlapping, and try Twilight Princess, Brawl or City Folk (SD card over 2 GB) or a real GameCube memory card if you have them.
 
 Logs (you don't need to take out your SD card): Settings > Help > Send a problem report, then post the QR code's link here.
 
-![The 3D covers wheel](docs/screenshots/2612-495-wheel.png)
+![The new All games page](docs/screenshots/2612-605-home.png)

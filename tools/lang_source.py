@@ -6571,25 +6571,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    '3D covers turn on a big wheel': ('Las portadas 3D giran en una gran rueda', '3Dパッケージが大きなホイールで回る', 'As capas 3D giram numa grande roda', 'Le copertine 3D girano su una grande ruota'),
-    'The disc drive has a 3D case of its own': ('El lector de discos tiene su propia caja 3D', 'ディスクドライブに専用の3Dパッケージ', 'O leitor de discos tem sua própria caixa 3D', 'Il lettore di dischi ha una sua custodia 3D'),
-    'RiftWii uses less memory, and the download is smaller': ('RiftWii usa menos memoria y la descarga es menor', 'RiftWiiのメモリ使用量とダウンロードサイズを削減', 'O RiftWii usa menos memória e o download é menor', 'RiftWii usa meno memoria e il download è più piccolo'),
-    "Reading the Wii's own files is fixed on a real Wii": ('Leer los archivos de la propia Wii, corregido en consola', '本体のWiiでWii内部のファイル読み込みを修正', 'Leitura dos arquivos do próprio Wii corrigida no console', 'Lettura dei file della Wii corretta sulla console'),
-    'USB controller layouts load again after low memory': ('Los perfiles de mandos USB cargan tras falta de memoria', 'メモリ不足の後もUSBコントローラの設定を再読み込み', 'Perfis de controles USB carregam após pouca memória', 'I profili dei controller USB si caricano dopo poca memoria'),
+    "All games has a new look, with bigger covers": ("Todos los juegos tiene nuevo diseño y portadas más grandes", "「すべてのゲーム」が新しいデザインに、パッケージも大きく", "Todos os jogos tem novo visual e capas maiores", "Tutti i giochi ha un nuovo aspetto e copertine più grandi"),
+    "No more names or text cut off in the menus": ("Ya no se cortan nombres ni textos en los menús", "メニューの名前や文字が途中で切れなくなった", "Nomes e textos não ficam mais cortados nos menus", "Nomi e testi non sono più tagliati nei menu"),
+    "Fixes for Twilight Princess, Resident Evil 4 and more": ("Arreglos para Twilight Princess, Resident Evil 4 y más", "トワイライトプリンセス、バイオハザード4などを修正", "Correções para Twilight Princess, Resident Evil 4 e mais", "Correzioni per Twilight Princess, Resident Evil 4 e altri"),
+    "Brawl and City Folk see SD cards over 2 GB": ("Brawl y City Folk ven tarjetas SD de más de 2 GB", "スマブラXと街へいこうよで2GB超のSDカードが使える", "Brawl e City Folk veem cartões SD de mais de 2 GB", "Brawl e City Folk vedono le schede SD oltre 2 GB"),
+    "Real GameCube memory cards are easier to use": ("Las tarjetas de memoria de GameCube son más fáciles de usar", "本物のゲームキューブのメモリーカードが使いやすく", "Cartões de memória reais do GameCube mais fáceis de usar", "Le Memory Card del GameCube sono più facili da usare"),
+    "The menu has more free memory": ("El menú tiene más memoria libre", "メニューの空きメモリが増えた", "O menu tem mais memória livre", "Il menu ha più memoria libera"),
 })
 KO.update({
-    '3D covers turn on a big wheel': '3D 커버가 큰 바퀴 위에서 돌아감',
-    'The disc drive has a 3D case of its own': '디스크 드라이브 전용 3D 케이스',
-    'RiftWii uses less memory, and the download is smaller': 'RiftWii가 메모리를 덜 쓰고 다운로드도 작아짐',
-    "Reading the Wii's own files is fixed on a real Wii": '실제 Wii에서 Wii 내부 파일 읽기 수정',
-    'USB controller layouts load again after low memory': '메모리가 부족했어도 USB 컨트롤러 설정을 다시 읽음',
+    "All games has a new look, with bigger covers": "모든 게임 화면이 새롭게 바뀌고 커버가 커짐",
+    "No more names or text cut off in the menus": "메뉴의 이름과 글자가 더 이상 잘리지 않음",
+    "Fixes for Twilight Princess, Resident Evil 4 and more": "황혼의 공주, 바이오하자드 4 등 수정",
+    "Brawl and City Folk see SD cards over 2 GB": "브롤과 놀러오세요 동물의 숲이 2GB 넘는 SD 카드를 인식",
+    "Real GameCube memory cards are easier to use": "실제 게임큐브 메모리 카드를 더 쉽게 사용",
+    "The menu has more free memory": "메뉴의 여유 메모리가 늘어남",
 })
 FR.update({
-    '3D covers turn on a big wheel': 'Les jaquettes 3D tournent sur une grande roue',
-    'The disc drive has a 3D case of its own': 'Le lecteur de disque a son propre boîtier 3D',
-    'RiftWii uses less memory, and the download is smaller': 'RiftWii utilise moins de mémoire, téléchargement allégé',
-    "Reading the Wii's own files is fixed on a real Wii": 'Lecture des fichiers de la Wii corrigée sur console',
-    'USB controller layouts load again after low memory': 'Profils des manettes USB rechargés après manque de mémoire',
+    "All games has a new look, with bigger covers": "Tous les jeux a un nouveau look, jaquettes plus grandes",
+    "No more names or text cut off in the menus": "Plus de noms ni de textes coupés dans les menus",
+    "Fixes for Twilight Princess, Resident Evil 4 and more": "Corrections pour Twilight Princess, Resident Evil 4, etc.",
+    "Brawl and City Folk see SD cards over 2 GB": "Brawl et City Folk voient les cartes SD de plus de 2 Go",
+    "Real GameCube memory cards are easier to use": "Les vraies cartes mémoire GameCube sont plus simples",
+    "The menu has more free memory": "Le menu a plus de mémoire libre",
 })
 
 T.update({

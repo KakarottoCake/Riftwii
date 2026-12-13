@@ -33,32 +33,53 @@ release, then delete the line below: the workflow refuses notes that still
 have it, or that haven't changed since the last release's tag.
 
 -->
-**RiftWii {{VERSION}}.** The 3D covers view turns your games on a big wheel, and the disc drive gets a 3D case of its own. Under the hood, RiftWii takes less memory and its download is smaller, which leaves room for what comes next. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
+**RiftWii {{VERSION}}.** Home's All games page has a new look with bigger covers, and no name or text is cut off anywhere in the menus any more. Twilight Princess, Resident Evil 4, Ghostbusters and several GameCube games work better, and the menu has more free memory. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
 
-![The 3D covers wheel on Home]({{SCREENSHOTS}}2612-495-wheel.png)
+![The new All games page]({{SCREENSHOTS}}2612-605-home.png)
 
 ## What changed
 
-### Home
-- **3D covers turn on a big wheel.** The picked game stands largest at the top and grows a little when you pick it. The others get smaller and lean as they go down the wheel's sides, each with its reflection. A small library (10 games or fewer) lies in one row instead of going round. A game without a 3D cover shows its flat cover in the wheel (#744).
-- **The disc drive has a 3D case of its own** in that view: a plain white case with a disc, drawn for RiftWii. A theme can bring its own (`disc_case3d.png`).
+### Home and the menus
+- **All games has a new look.** The covers are bigger and evenly spaced, each stands on a soft shadow, and the picked game's name sits on a card under the covers with where it is (SD card, USB drive...), its region and when you last played it.
+- **No more cut-off text.** A long game name now goes smaller and onto more lines instead of ending in "...": on Names and Channels tiles, on the name card and on made-up covers. Long help notes and messages roll up slowly so you can read all of them, and Settings rows with a long name shrink it to fit beside their button.
+- **Game boxes look like real Wii cases**, with a thin plastic edge in the case's own color from GameTDB.
+- **The disc drive's box is a picture now**: a disc floating over a light blue stage, like a Wii case's cover.
+- **Settings > Credits and license is easier to read**, grouped under headings.
+- **"Pages at the sides" is now only offered for the Channels view**, the only one that shows other pages.
 
-### Memory and download
-- **RiftWii takes less memory.** The translations, the credits and the 40 built-in USB controller layouts are packed tighter and unpacked only when they're needed, and the controller button pictures take less room. That frees memory for the menu now and for new features later (#745, #746).
-- **The download and the update are smaller** (about 140 KB less), because the menu's six translations no longer each carry their own copy of the English text.
-- **Reading the Wii's own files is fixed on a real Wii.** A read whose size wasn't a multiple of 32 bytes could wipe a few bytes right after it in RiftWii's memory. Dolphin doesn't show this, only a console does. (#745)
-- **A USB controller's built-in layout is tried again** if memory ran short the first time, instead of leaving that controller unmapped until you unplug it.
+### Games
+- **The Legend of Zelda: Twilight Princess** no longer freezes at the wrist-strap screen or plays without music, and keeps screenshots, crash logs, cheats and Controllers act as.
+- **Resident Evil 4 and 007: Quantum of Solace** keep screenshots, crash logs, cheats, Controllers act as and the GameCube adapter's Reset.
+- **Ghostbusters: The Video Game** no longer says the Wii Remote's connection was interrupted when GameCube controllers play as Wii controllers and its Nunchuk stick works.
+- **Brawl, Animal Crossing: City Folk, Excite Truck, Endless Ocean and My Pokémon Ranch see SD cards over 2 GB.** Their old SD card code couldn't read bigger cards, so RiftWii used to hide the card from them.
+- **GameCube games:** Super Monkey Ball 2 and Puyo Pop Fever no longer freeze on a real Wii, Billy Hatcher and the Giant Egg can save to its memory card, Super Monkey Ball shows RiftWii's crash screen again, and disc music keeps playing instead of stopping.
+- **Online server has a NoSSL choice** that only switches a game's https addresses to http, for games already patched for a server.
+
+### GameCube memory cards
+- **Real memory cards are easier to use.** RiftWii waits for a card to settle instead of calling it missing, offers slot B when slot A is empty, and says plainly when a card can't be read.
+- **The game page's Memory card option opens a list**, and asks about saves staying behind once instead of at every step. A Home tile's memory card choice now reaches the launch whatever it is.
+
+### Controllers
+- **A USB pad playing as a Classic Controller or Wii Remote has L, R, ZL, ZR, - and HOME**, placed as on a Wii U Pro Controller.
+- **Big code builds such as Project M EX Remix have room again** with the GameCube adapter and a DualSense or Xbox 360 pad, and a code build that writes where the pad code goes now keeps the adapter instead of losing every controller.
+- **A USB controller plugged in during a game** is picked up even when it has several parts (sound and gamepad).
+- **The pad code is 2 to 6 KB smaller**, so games keep more of their memory.
+
+### Memory and speed
+- **The menu has about 440 KB more free memory**, and MP3 menu music now loads only when it plays, which frees about 200 KB more.
+- **SD card games list faster**: GameCube images are no longer measured at every start.
 
 ## What to test
 
-1. **Start RiftWii on a real Wii or Wii U**, from the Homebrew Channel and from the RiftWii channel, and check the menu comes up. The memory changes have been checked in Dolphin, which doesn't behave exactly like a console at start-up.
-2. **3D covers** (Settings > Home layout): scroll through your library, and check the picked game, the edges of the screen and the disc drive's case look right.
-3. **A USB controller with no file on the SD card** (one of the built-in ones): check it works in a game.
-4. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
+1. **Start RiftWii on a real Wii or Wii U**, from the Homebrew Channel and from the RiftWii channel, and check the menu comes up. The memory changes have been checked in emulators only.
+2. **Home**: look through All games and the other views (Settings > Home tiles) and check that no name is cut off and nothing overlaps.
+3. **Twilight Princess, Resident Evil 4, Brawl or City Folk** if you have them, Brawl and City Folk with an SD card over 2 GB.
+4. **A real GameCube memory card**, in slot A or B.
+5. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
 
 ## Known issues
 
-- **The memory changes, the 3D covers wheel and Start at power-on** have been tried in Dolphin only, not on a real Wii or Wii U yet.
+- **The memory changes (this release's and the last one's), the new All games page, the 3D covers wheel and Start at power-on** have been tried in emulators only, not on a real Wii or Wii U yet.
 - **Player numbers** have been tried in Dolphin only: the order a game hands out on a real Wii hasn't been checked yet.
 - **Windows 11 Pro shares need a PowerShell step** until RiftWii supports signed connections: `Set-SmbServerConfiguration -RequireSecuritySignature $false`, once, as administrator.
 - **Network games have only been tried with a Linux share and in Dolphin** so far, not with a Windows PC or on a real Wii.

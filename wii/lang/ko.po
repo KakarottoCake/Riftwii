@@ -3327,20 +3327,23 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "3D covers turn on a big wheel"
-msgstr "3D 커버가 큰 바퀴 위에서 돌아감"
+msgid "All games has a new look, with bigger covers"
+msgstr "모든 게임 화면이 새롭게 바뀌고 커버가 커짐"
 
-msgid "The disc drive has a 3D case of its own"
-msgstr "디스크 드라이브 전용 3D 케이스"
+msgid "No more names or text cut off in the menus"
+msgstr "메뉴의 이름과 글자가 더 이상 잘리지 않음"
 
-msgid "RiftWii uses less memory, and the download is smaller"
-msgstr "RiftWii가 메모리를 덜 쓰고 다운로드도 작아짐"
+msgid "Fixes for Twilight Princess, Resident Evil 4 and more"
+msgstr "황혼의 공주, 바이오하자드 4 등 수정"
 
-msgid "Reading the Wii's own files is fixed on a real Wii"
-msgstr "실제 Wii에서 Wii 내부 파일 읽기 수정"
+msgid "Brawl and City Folk see SD cards over 2 GB"
+msgstr "브롤과 놀러오세요 동물의 숲이 2GB 넘는 SD 카드를 인식"
 
-msgid "USB controller layouts load again after low memory"
-msgstr "메모리가 부족했어도 USB 컨트롤러 설정을 다시 읽음"
+msgid "Real GameCube memory cards are easier to use"
+msgstr "실제 게임큐브 메모리 카드를 더 쉽게 사용"
+
+msgid "The menu has more free memory"
+msgstr "메뉴의 여유 메모리가 늘어남"
 
 msgid "RVZ note before a game starts"
 msgstr "게임 시작 전 RVZ 안내"
