@@ -2617,7 +2617,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
     // A device list that could not be read at the launch is no sign the
     // adapter is out: planned for then, as it may be plugged in.
     bool adapter_in = catalog.adapter_disabled == 0 && (out.known_dev >= 0 || out.devices_unknown);
-    for (unsigned i = 0; i < catalog.known_count && i < RTHID_DEVICE_MAX; ++i) {
+    for (unsigned i = 0; i < catalog.known_count && i < RTHID_KNOWN_MAX; ++i) {
         if (catalog.adapter_disabled == 0 && catalog.known[i].vid_pid == GCAD_VID_PID) adapter_in = true;
     }
     rthid_catalog& kept = g_pad_kept;
@@ -2626,7 +2626,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
     kept.layout_bytes = 0;
     unsigned hid_pads = 0, xbox_pads = 0;
     bool special_pad = false;  // a Switch Pro Controller or DualShock 3: their start-ups are in the full blob
-    for (unsigned i = 0; i < catalog.known_count && i < RTHID_DEVICE_MAX; ++i) {
+    for (unsigned i = 0; i < catalog.known_count && i < RTHID_KNOWN_MAX; ++i) {
         const std::uint32_t id = catalog.known[i].vid_pid;
         const rthid_layout* m = id == GCAD_VID_PID ? nullptr : rthid_find(&catalog, id);
         if (m == nullptr) continue;
@@ -2637,7 +2637,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         if (!have) rthid_catalog_add(&kept, m);
     }
     if (out.ven_fd >= 0) {
-        for (unsigned i = 0; i < catalog.ven_known_count && i < RTHID_DEVICE_MAX; ++i) {
+        for (unsigned i = 0; i < catalog.ven_known_count && i < RTHID_VEN_KNOWN_MAX; ++i) {
             if (gcad_xbox_vendor(catalog.ven_known[i].vid_pid >> 16)) ++xbox_pads;
         }
     }
@@ -2653,9 +2653,22 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         if (!adapter_in) kept.adapter_disabled = 1;
     } else {
         // As before (#494): the adapter alone when no other USB pad could be
-        // used; otherwise room for four and every mapping the menu loaded.
+        // used; otherwise every mapping the menu loaded, and links for the
+        // pads plugged in, the models seen but not plugged in now, and one
+        // spare (gcad_links_for_launch). `kept` holds the plugged-in models'.
         out.adapter_only = catalog.count == 0 && out.ven_fd < 0 && catalog.adapter_disabled == 0;
-        out.link_count = GCAD_HID_PADS;
+        unsigned models_away = 0;
+        for (unsigned i = 0; i < catalog.count; ++i) {
+            const rthid_layout* m = rthid_layout_at(&catalog, i);
+            if (m == nullptr) continue;
+            const std::uint32_t id = (static_cast<std::uint32_t>(m->vid) << 16) | m->pid;
+            if (rthid_find(&kept, id) == nullptr) ++models_away;
+        }
+        // /dev/usb/ven opens only with an Xbox 360 pad plugged in at the
+        // launch (open_usb_ven_for_game); one its list left out still gets
+        // a link.
+        if (out.ven_fd >= 0 && xbox_pads == 0) ++models_away;
+        out.link_count = gcad_links_for_launch(hid_pads + xbox_pads, models_away);
         out.map_count = catalog.count;
         out.map_bytes = catalog.layout_bytes;
         std::memcpy(&kept, &catalog, sizeof(kept));
@@ -2673,7 +2686,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
     if (out.adapter_only && out.known_dev < 0) {
         // The hub would find the adapter in the menu's device list
         // (gcad_links_init); alone, the driver is told it directly.
-        for (unsigned i = 0; i < catalog.known_count && i < RTHID_DEVICE_MAX; ++i) {
+        for (unsigned i = 0; i < catalog.known_count && i < RTHID_KNOWN_MAX; ++i) {
             if (catalog.known[i].vid_pid == GCAD_VID_PID) out.known_dev = catalog.known[i].id;
         }
     }
@@ -3003,7 +3016,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // Only the adapter's own state when no other USB pad could be used in
     // the game: a pad's mapping is loaded in the menu when it is plugged
     // in there, and an Xbox 360 pad needs /dev/usb/ven opened before the
-    // launch (open_usb_ven_for_game). Without either, the four pad links,
+    // launch (open_usb_ven_for_game). Without either, the pad links,
     // the catalog and the ven list are about 26 KB the game never uses
     // (Project+ with the adapter had 512 bytes to spare).
     const std::uint32_t version = out.version == 4 ? 4u : 5u;
@@ -3018,7 +3031,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     decide_pad_inputs(out, code_build, false);  // the catalog fetch_pad_build took
     const rthid_catalog& kept = g_pad_kept;
     gcad_layout layout{};
-    gcad_layout_for(&layout, out.hid_dormant ? GCAD_LINK_BYTES : GCAD_OWNER_BYTES(version), out.link_count,
+    gcad_layout_for(&layout, out.hid_dormant ? GCAD_DORMANT_BYTES : GCAD_OWNER_BYTES(version), out.link_count,
                     out.ven_fd >= 0, out.map_bytes);
     // The HOME Menu by the controller (#387) only in ordinary Wii games,
     // and only where its functions were found: a code build needs every

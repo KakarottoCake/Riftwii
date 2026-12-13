@@ -10,6 +10,13 @@
 #define RTHID_RUMBLE_MAX 128u
 #define RTHID_CONFIG_MAX 16u
 #define RTHID_DEVICE_MAX 32u
+/* The device lists the menu read before a launch, which the game's copy of
+ * the catalog carries (rthid_catalog). /dev/usb/hid names a pad once on a
+ * Wii U (a DualSense: one entry), a composite device once per interface:
+ * room for the adapter and every pad with room to spare. /dev/usb/ven's
+ * keeps one entry per Xbox 360 pad. */
+#define RTHID_KNOWN_MAX 16u
+#define RTHID_VEN_KNOWN_MAX 8u
 #define RTHID_ABSENT 0xFFFFu
 #define RTHID_BUTTONS 18u
 
@@ -94,12 +101,12 @@ typedef struct rthid_catalog {
     /* A v5 list already consumed by the menu may never be sent again
      * until hotplug. Keep that snapshot alongside the mappings. */
     uint32_t known_count;
-    rthid_device known[RTHID_DEVICE_MAX];
+    rthid_device known[RTHID_KNOWN_MAX];  /* the adapter and the pads with a mapping first */
     /* The same for /dev/usb/ven's list (wired Xbox 360 pads): the menu's
      * libogc took its one answer, and the game's request waits for the
      * next plug or unplug. */
     uint32_t ven_known_count;
-    rthid_device ven_known[RTHID_DEVICE_MAX];
+    rthid_device ven_known[RTHID_VEN_KNOWN_MAX];
     /* Last: `count` layouts back to back, `layout_bytes` in all; a game's
      * copy holds only those bytes (gcad_layout). */
     uint32_t layout_bytes;

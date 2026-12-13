@@ -222,7 +222,7 @@ void set_up(gc_gcad& ad, std::uint32_t ports, bool wireless = false) {
     for (std::uint32_t i = 0; i < GCAD_PORTS; ++i) {
         ad.port_of[i] = GC_PORT_NONE;
         if (!(ports & (1u << i))) continue;
-        std::uint8_t* raw = ad.g.raw[i];
+        std::uint8_t* raw = ad.g.port[i].raw;
         raw[0] = wireless ? 0x24 : 0x14;  // wired, or a WaveBird receiver; the gray plug in
         raw[1] = 0x01;                    // A
         raw[3] = 128 + 20;                // stick x
@@ -230,8 +230,8 @@ void set_up(gc_gcad& ad, std::uint32_t ports, bool wireless = false) {
         raw[5] = 128;
         raw[6] = 128;
         const std::uint8_t origin[6] = {128, 128, 128, 128, 0, 0};
-        std::memcpy(ad.g.origin[i], origin, sizeof(origin));
-        ad.g.origin_valid[i] = 1;
+        std::memcpy(ad.g.port[i].origin, origin, sizeof(origin));
+        ad.g.port[i].origin_valid = 1;
     }
 }
 
@@ -335,21 +335,21 @@ void test_motor() {
     status.err(0) = 0;  // a real controller: the adapter's moves to port 2
     gc_gcad_fill(&ad, status.bytes, 0, 0);
     gc_gcad_motor(&ad, 0, 1);  // port 1 is the real controller's
-    EXPECT_EQ(ad.g.rumble_want[0], 0);
+    EXPECT_EQ(ad.g.port[0].rumble_want, 0);
     gc_gcad_motor(&ad, 1, 1);
-    EXPECT_EQ(ad.g.rumble_want[0], 1);
+    EXPECT_EQ(ad.g.port[0].rumble_want, 1);
     gc_gcad_motor(&ad, 1, 2);  // stop hard
-    EXPECT_EQ(ad.g.rumble_want[0], 0);
+    EXPECT_EQ(ad.g.port[0].rumble_want, 0);
     ad.rumble = 0;
     gc_gcad_motor(&ad, 1, 1);
-    EXPECT_EQ(ad.g.rumble_want[0], 0);
+    EXPECT_EQ(ad.g.port[0].rumble_want, 0);
 
     gc_gcad wavebird;
     set_up(wavebird, 0x1u, true);
     Status free_ports;
     gc_gcad_fill(&wavebird, free_ports.bytes, 0, 0);
     gc_gcad_motor(&wavebird, 0, 1);
-    EXPECT_EQ(wavebird.g.rumble_want[0], 0);
+    EXPECT_EQ(wavebird.g.port[0].rumble_want, 0);
 }
 
 void test_hid_after_adapter() {
@@ -377,12 +377,12 @@ void test_hid_after_adapter() {
     EXPECT_EQ(status.buttons(2), GCAD_PAD_B);
     EXPECT_EQ(ad.filled, 6u);
     gc_gcad_motor(&ad, 2, 1);
-    EXPECT_EQ(hid.rumble_want[0], 1);
+    EXPECT_EQ(hid.port[0].rumble_want, 1);
     gc_gcad_motor(&ad, 1, 1);
-    EXPECT_EQ(ad.g.rumble_want[0], 1);
+    EXPECT_EQ(ad.g.port[0].rumble_want, 1);
     ad.rumble = 0;
     gc_gcad_motor(&ad, 2, 1);
-    EXPECT_EQ(hid.rumble_want[0], 0);
+    EXPECT_EQ(hid.port[0].rumble_want, 0);
     hid.stale = 1;
     Status unplugged;
     gc_gcad_fill(&ad, unplugged.bytes, 0, 0);
@@ -394,7 +394,7 @@ void test_hid_after_adapter() {
 void test_adapter_own_port_before_displaced_and_hid() {
     gc_gcad ad;
     set_up(ad, 0x3u);
-    ad.g.raw[1][1] = 0x02;  // adapter pad 1 presses B
+    ad.g.port[1].raw[1] = 0x02;  // adapter pad 1 presses B
     ad.g.peers = ad.pads;
     ad.g.peer_count = GCAD_HID_PADS;
     ad.g.peer_stride = sizeof(gcad);
@@ -426,12 +426,12 @@ void test_adapter_own_port_before_displaced_and_hid() {
     EXPECT_EQ(hid.announced_port, 3);
 
     gc_gcad_motor(&ad, 1, 1);
-    EXPECT_EQ(ad.g.rumble_want[1], 1);
-    EXPECT_EQ(ad.g.rumble_want[0], 0);
+    EXPECT_EQ(ad.g.port[1].rumble_want, 1);
+    EXPECT_EQ(ad.g.port[0].rumble_want, 0);
     gc_gcad_motor(&ad, 2, 1);
-    EXPECT_EQ(ad.g.rumble_want[0], 1);
+    EXPECT_EQ(ad.g.port[0].rumble_want, 1);
     gc_gcad_motor(&ad, 3, 1);
-    EXPECT_EQ(hid.rumble_want[0], 1);
+    EXPECT_EQ(hid.port[0].rumble_want, 1);
 }
 
 }  // namespace

@@ -94,7 +94,7 @@ static int layout_fits(const rthid_layout* l, uint32_t left) {
 
 int rthid_catalog_valid(const rthid_catalog* catalog) {
     if (!catalog || catalog->adapter_disabled > 1 || catalog->count > RTHID_CONFIG_MAX ||
-        catalog->known_count > RTHID_DEVICE_MAX || catalog->ven_known_count > RTHID_DEVICE_MAX ||
+        catalog->known_count > RTHID_KNOWN_MAX || catalog->ven_known_count > RTHID_VEN_KNOWN_MAX ||
         catalog->layout_bytes > sizeof(catalog->layouts)) return 0;
 #ifndef RT_TARGET_PPC
     {

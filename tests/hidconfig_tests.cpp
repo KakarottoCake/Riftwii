@@ -189,8 +189,13 @@ void ParserAndReports() {
     SetOnly(catalog, mapping);
     CHECK(rthid_catalog_valid(&catalog));
     CHECK(rthid_find(&catalog, 0x12345678) == rthid_layout_at(&catalog, 0));
-    catalog.known_count = 33;
+    catalog.known_count = RTHID_KNOWN_MAX + 1;
     CHECK(!rthid_catalog_valid(&catalog));
+    catalog.known_count = RTHID_KNOWN_MAX;
+    CHECK(rthid_catalog_valid(&catalog));
+    catalog.ven_known_count = RTHID_VEN_KNOWN_MAX + 1;
+    CHECK(!rthid_catalog_valid(&catalog));
+    catalog.ven_known_count = 0;
     catalog.known_count = 0;
     catalog.count = 17;
     CHECK(!rthid_catalog_valid(&catalog));
@@ -237,18 +242,20 @@ struct Bus {
     }
 
     // A code build's state as RiftWii lays it out (#496): `links` pad links
-    // GCAD_LINK_BYTES apart, the catalog with one mapping, the ven list when
-    // `ven_fd` >= 0, and a dormant /dev/usb/hid owner when `dormant`.
-    Bus(unsigned version, unsigned links, std::int32_t ven_fd, bool dormant) {
+    // GCAD_LINK_BYTES apart, the catalog with one mapping (`config`), the
+    // ven list when `ven_fd` >= 0, and a dormant /dev/usb/hid owner when
+    // `dormant`.
+    Bus(unsigned version, unsigned links, std::int32_t ven_fd, bool dormant, const std::string& config = Config()) {
         gcad_layout l{};
-        const std::uint32_t owner_bytes = dormant ? GCAD_LINK_BYTES : GCAD_OWNER_BYTES(version);
-        gcad_layout_for(&l, owner_bytes, links, ven_fd >= 0, RTHID_LAYOUT_BYTES(Parse(Config()).rumble_bytes));
+        const std::uint32_t owner_bytes = dormant ? GCAD_DORMANT_BYTES : GCAD_OWNER_BYTES(version);
+        const auto mapping = Parse(config);
+        gcad_layout_for(&l, owner_bytes, links, ven_fd >= 0, RTHID_LAYOUT_BYTES(mapping.rumble_bytes));
         game_bytes = l.bytes;
         game.assign(l.bytes + kGuardBytes + 64, kGuard);
         std::uint8_t* base = Base();
         std::memset(base, 0, l.bytes);
         auto* catalog = reinterpret_cast<rthid_catalog*>(base + l.catalog);
-        SetOnly(*catalog, Parse(Config()));
+        SetOnly(*catalog, mapping);
         owner = reinterpret_cast<gcad*>(base);
         gcad_links_init_ex(owner, owner_bytes, dormant ? 1 : 0, reinterpret_cast<gcad*>(base + l.links), links,
                            GCAD_LINK_BYTES, catalog, this, 42, version, 1);
@@ -591,24 +598,24 @@ void SharedDriver(unsigned version) {
     adapter.link = GCAD_LINK_POLL;
     adapter.stale = 0;
     adapter.data_time = bus.clock;
-    adapter.raw[1][0] = 0x14;  // wired, the gray plug in
-    adapter.raw[1][1] = 4;
-    adapter.origin_valid[1] = 1;
+    adapter.port[1].raw[0] = 0x14;  // wired, the gray plug in
+    adapter.port[1].raw[1] = 4;
+    adapter.port[1].origin_valid = 1;
     CHECK(gcad_read_ports(&adapter, 2, pads, bus.clock) == 13);
     CHECK(pads[0].buttons == GCAD_PAD_X);
     CHECK(pads[2].buttons == GCAD_PAD_A && pads[3].buttons == GCAD_PAD_B);
     gcad_rumble(&adapter, 0, 1);
-    CHECK(adapter.rumble_want[1] == 1);
+    CHECK(adapter.port[1].rumble_want == 1);
     // The Wii's own port 1 taken too: the adapter's controller moves to
     // port 3 and the first USB pad to port 4, so each stops rumbling, and
     // the second USB pad, left without a port, stops too (CodeRabbit on
     // #680: a stop for the old port would no longer reach them).
-    bus.hub.pads[0].rumble_want[0] = 1;
-    bus.hub.pads[1].rumble_want[0] = 1;
+    bus.hub.pads[0].port[0].rumble_want = 1;
+    bus.hub.pads[1].port[0].rumble_want = 1;
     CHECK(gcad_read_ports(&adapter, 3, pads, bus.clock) == 12);
     CHECK(pads[2].buttons == GCAD_PAD_X && pads[3].buttons == GCAD_PAD_A);
-    CHECK(adapter.rumble_want[1] == 0);
-    CHECK(bus.hub.pads[0].rumble_want[0] == 0 && bus.hub.pads[1].rumble_want[0] == 0);
+    CHECK(adapter.port[1].rumble_want == 0);
+    CHECK(bus.hub.pads[0].port[0].rumble_want == 0 && bus.hub.pads[1].port[0].rumble_want == 0);
     adapter.link = GCAD_LINK_NONE;
     bus.List({{12, 0x12345678}, {13, 0x99990001}});
     CHECK(bus.lost == 1 && bus.missing == 1);
@@ -639,6 +646,27 @@ void CompositeV4() {
     CHECK(bus.Count(GCAD_HID_INTERFACE) == 3);
     bus.List({{14, 0x12345678}});
     CHECK(bus.hub.adapter.excluded_count == 0);
+}
+
+// The same composite controller on a launch that reserved only two links:
+// its audio interfaces take both first, give them back once found out, and
+// the gamepad gets one in the same change (CodeRabbit).
+void CompositeV4FewLinks() {
+    Bus bus(4, 2, -1, false);
+    bus.List({{11, 0x12345678}, {12, 0x12345678}, {13, 0x12345678}, {14, 0x12345678}});
+    for (unsigned i = 0; i < 3; ++i) {
+        auto& info = bus.owner->descriptors[i];
+        info.interface_number = static_cast<std::uint8_t>(i);
+        info.interface_class = 1;
+    }
+    gcad_refresh_hid(bus.owner, bus.clock);
+    bus.Settle();
+    CHECK(bus.owner->excluded_count == 3);
+    unsigned linked = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        if (bus.Pad(i).dev_id == 14 && bus.Pad(i).link == GCAD_LINK_POLL) ++linked;
+    CHECK(linked == 1);
+    CHECK(bus.GuardIntact());
 }
 
 void XboxReports() {
@@ -1330,7 +1358,7 @@ void RumbleAndControl() {
     bus.Reply(GCAD_TAGS + GCAD_TAG_OUT);
     CHECK(out.pending && out.payload[0] == 0xCC && out.payload[1] == 0xDD);
     bus.Reply(GCAD_TAGS + GCAD_TAG_OUT);
-    CHECK(bus.hub.pads[0].rumble_sent[0] == 1);
+    CHECK(bus.hub.pads[0].port[0].rumble_sent == 1);
 
     Bus control(5, "VID=054C\nPID=0268\nPolltype=0\nA=2,40\n");
     control.List({{11, 0x054C0268}});
@@ -1440,6 +1468,86 @@ void GameLayoutTwo(unsigned version) {
     CHECK(bus.GuardIntact());
 }
 
+// A pad link holds one port of the adapter's four (GCAD_LINK_BYTES ends
+// after port[0]): a pad's set-up, reports, rumble, going quiet and being
+// unplugged stay in its own bytes, and the idle link packed right after it
+// is left as it was. The list owner keeps all four ports, dormant or not.
+void LinkKeepsToItsBytes(unsigned version) {
+    Bus bus(version, 2, -1, false,
+            Config("Rumble=1\nRumbleType=1\nRumbleDataLen=4\nRumbleDataOn=AA,BB,CC,DD\n"
+                   "RumbleDataOff=0,0,0,0\nRumbleTransferLen=2\nRumbleTransfers=2\n"));
+    CHECK(bus.owner->port_count == GCAD_PORTS);
+    CHECK(bus.Pad(0).port_count == 1 && bus.Pad(1).port_count == 1);
+    bus.List({{11, 0x12345678}});
+    bus.Settle();
+    CHECK(bus.Pad(0).link == GCAD_LINK_POLL && bus.Pad(1).dev_id == GCAD_NO_DEVICE);
+    std::vector<std::uint8_t> idle(GCAD_LINK_BYTES);
+    std::memcpy(idle.data(), &bus.Pad(1), GCAD_LINK_BYTES);
+    bus.Report(0, 1);
+    bus.Settle();  // the first motor-off command goes out
+    gcad_pad pads[GCAD_PORTS]{};
+    CHECK(gcad_read_ports(bus.owner, 0, pads, bus.clock) == 0x1u);
+    // Rumble on and off: each goes out from the next report (two transfers
+    // each), and only into this link's port.
+    const unsigned output = GCAD_TAGS + GCAD_TAG_OUT;
+    auto& out = bus.requests[output];
+    gcad_rumble(bus.owner, 0, 1);
+    bus.Report(0, 1);
+    CHECK(out.pending && out.bytes == 2 && out.payload[0] == 0xAA && out.payload[1] == 0xBB);
+    bus.Reply(output);
+    CHECK(out.pending && out.payload[0] == 0xCC && out.payload[1] == 0xDD);
+    bus.Reply(output);
+    CHECK(bus.Pad(0).port[0].rumble_sent == 1);
+    CHECK(std::memcmp(idle.data(), &bus.Pad(1), GCAD_LINK_BYTES) == 0);
+    gcad_rumble(bus.owner, 0, 0);
+    bus.Report(0, 1);
+    CHECK(out.pending && out.payload[0] == 0 && out.payload[1] == 0);
+    bus.Reply(output);
+    CHECK(out.pending);
+    bus.Reply(output);
+    CHECK(bus.Pad(0).port[0].rumble_sent == 0);
+    // No report for longer than GCAD_TIMEOUT_MS: the pad reads as unplugged.
+    bus.clock += GCAD_TIMEOUT_MS + 1;
+    gcad_tick(bus.owner, bus.clock);
+    CHECK(gcad_read_ports(bus.owner, 0, pads, bus.clock) == 0u);
+    if (bus.requests[GCAD_TAGS + GCAD_TAG_IN].pending) bus.Reply(GCAD_TAGS + GCAD_TAG_IN, -1);
+    bus.List({});
+    bus.Settle();
+    CHECK(std::memcmp(idle.data(), &bus.Pad(1), GCAD_LINK_BYTES) == 0);
+    gcad_stop(bus.owner, bus.clock);
+    CHECK(bus.GuardIntact());
+
+    Bus dormant(5, 1, 77, true);
+    CHECK(dormant.owner->port_count == GCAD_PORTS);
+}
+
+// The state's sizes: a v5 list owner stops before the descriptor list only
+// v4 fills; a dormant owner keeps its four ports; a link keeps one.
+void StateSizes() {
+    CHECK(GCAD_LINK_BYTES >= offsetof(gcad, port) + sizeof(gcad_port_state));
+    CHECK(GCAD_LINK_BYTES < offsetof(gcad, port) + 2 * sizeof(gcad_port_state) + 32);
+    CHECK(GCAD_LINK_BYTES < GCAD_DORMANT_BYTES);
+    CHECK(GCAD_DORMANT_BYTES >= offsetof(gcad, port) + GCAD_PORTS * sizeof(gcad_port_state));
+    CHECK(GCAD_DORMANT_BYTES <= offsetof(gcad, ignored_count) + 31u);
+    CHECK(GCAD_OWNER_BYTES(5) <= offsetof(gcad, descriptors));
+    CHECK(GCAD_OWNER_BYTES(5) >= offsetof(gcad, change) + 0x180u);
+    CHECK(GCAD_OWNER_BYTES(4) >= sizeof(gcad));
+    CHECK(GCAD_OWNER_BYTES(4) % 32 == 0 && GCAD_OWNER_BYTES(5) % 32 == 0 && GCAD_LINK_BYTES % 32 == 0);
+    // The catalog's two device lists are the short ones a game carries.
+    CHECK(sizeof(((rthid_catalog*)nullptr)->known) == RTHID_KNOWN_MAX * sizeof(rthid_device));
+    CHECK(sizeof(((rthid_catalog*)nullptr)->ven_known) == RTHID_VEN_KNOWN_MAX * sizeof(rthid_device));
+    // An ordinary launch's links: the pads plugged in, the models away and
+    // one spare, at most four.
+    CHECK(gcad_links_for_launch(0, 0) == 1);
+    CHECK(gcad_links_for_launch(1, 0) == 2);
+    CHECK(gcad_links_for_launch(0, 1) == 2);
+    CHECK(gcad_links_for_launch(2, 0) == 3);
+    CHECK(gcad_links_for_launch(1, 1) == 3);
+    CHECK(gcad_links_for_launch(3, 0) == 4);
+    CHECK(gcad_links_for_launch(2, 3) == GCAD_HID_PADS);
+    CHECK(gcad_links_for_launch(4, 0) == GCAD_HID_PADS);
+}
+
 // Only Xbox 360 pads at a code build's start (#496): the /dev/usb/hid
 // owner lies dormant (no list asked for, a pad link's size) and the ven
 // list's pad takes the one link.
@@ -1475,6 +1583,7 @@ int main() {
     SharedDriver(4);
     SharedDriver(5);
     CompositeV4();
+    CompositeV4FewLinks();
     RumbleAndControl();
     XboxReports();
     XboxPads();
@@ -1490,6 +1599,9 @@ int main() {
     GameLayoutTwo(4);
     GameLayoutTwo(5);
     GameLayoutXboxOnly();
+    LinkKeepsToItsBytes(4);
+    LinkKeepsToItsBytes(5);
+    StateSizes();
     if (failures) std::cerr << failures << " failures\n";
     return failures ? 1 : 0;
 }

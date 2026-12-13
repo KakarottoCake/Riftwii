@@ -541,7 +541,7 @@ std::string GcAdapterDiag() {
                   static_cast<unsigned>(g.reports), static_cast<unsigned>(g.bad_reports),
                   static_cast<unsigned>(g.errors), static_cast<int>(g.last_error), StepName(g.last_error_step),
                   static_cast<int>(g.ctrl_result), static_cast<int>(g.resume_result), static_cast<int>(g.info_result),
-                  static_cast<int>(g.init_result), g.raw[0][0], g.raw[1][0], g.raw[2][0], g.raw[3][0]);
+                  static_cast<int>(g.init_result), g.port[0].raw[0], g.port[1].raw[0], g.port[2].raw[0], g.port[3].raw[0]);
     return buf;
 }
 
@@ -581,7 +581,7 @@ void GcAdapterPoll(GcAdapterView& out) {
     if (out.adapter_present && g_state->reports != 0) {
         out.adapter_reporting = true;
         for (unsigned p = 0; p < GCAD_PORTS; ++p) {
-            if (g_state->raw[p][0] & GCAD_STATUS_RUMBLE_POWER) out.rumble_power = true;
+            if (g_state->port[p].raw[0] & GCAD_STATUS_RUMBLE_POWER) out.rumble_power = true;
         }
     }
     for (unsigned i = 0; i < GCAD_HID_PADS; ++i) {

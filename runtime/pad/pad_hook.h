@@ -59,11 +59,11 @@
 #define RT_PAD_FLAG_DEMO 1u  /* no adapter needed: the first empty port presses A about once a second (Dolphin tests) */
 /* The state is the adapter's alone (struct gcad, not struct gcad_hub):
  * no other USB pad's mapping was loaded before the launch and no Xbox 360
- * pad was plugged in, so the four pad links, the catalog and the ven list
+ * pad was plugged in, so the pad links, the catalog and the ven list
  * could never be used. */
 #define RT_PAD_FLAG_ADAPTER_ONLY 2u
 /* A code build started with Xbox 360 pads only (no adapter, no other USB
- * pad): the /dev/usb/hid list owner lies dormant, a pad link's size,
+ * pad): the /dev/usb/hid list owner lies dormant (GCAD_DORMANT_BYTES),
  * asking for no list (#496). */
 #define RT_PAD_FLAG_HID_DORMANT 4u
 /* No adapter and no USB pad (GameCube controllers as Classic Controllers on

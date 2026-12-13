@@ -221,7 +221,7 @@ static gcad* state(struct rt_pad_context* c) {
         if (!(c->flags & RT_PAD_FLAG_ADAPTER_ONLY)) {
             uint8_t* base = (uint8_t*)(void*)g;
             const int dormant = (c->flags & RT_PAD_FLAG_HID_DORMANT) != 0;
-            gcad_links_init_ex(g, dormant ? GCAD_LINK_BYTES : GCAD_OWNER_BYTES(c->version), dormant,
+            gcad_links_init_ex(g, dormant ? GCAD_DORMANT_BYTES : GCAD_OWNER_BYTES(c->version), dormant,
                                (gcad*)(void*)(base + c->links_at), c->link_count, GCAD_LINK_BYTES,
                                (rthid_catalog*)(void*)(base + c->catalog_at), c, c->fd, c->version, c->ticks_per_ms);
             if (c->known_dev != GCAD_NO_DEVICE) gcad_expect(g, c->known_dev);

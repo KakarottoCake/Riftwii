@@ -234,10 +234,41 @@ bool HidPadsConfigured(std::uint32_t vid_pid) {
     return Settings().usb_input == "on" && rthid_find(&g_catalog, vid_pid) != nullptr;
 }
 
+namespace {
+
+// Where the game's copy of the catalog keeps a listed device: the adapter
+// first, then whatever has a mapping, then the rest, each in the list's
+// order. The copy has room for RTHID_KNOWN_MAX entries, and a device it
+// leaves out is one the game hears of only when something is plugged in or
+// out (a composite pad lists an interface per mapping, so mapped entries
+// alone could crowd the adapter out).
+unsigned KnownRank(std::uint32_t vid_pid) {
+    if (vid_pid == 0x057E0337u) return 0;
+    return rthid_find(&g_catalog, vid_pid) != nullptr ? 1u : 2u;
+}
+
+void KeepKnown(const rthid_device* devices, unsigned count) {
+    unsigned kept = 0;
+    for (unsigned rank = 0; rank < 3; ++rank) {
+        for (unsigned i = 0; i < count && kept < RTHID_KNOWN_MAX; ++i) {
+            if (KnownRank(devices[i].vid_pid) == rank) g_catalog.known[kept++] = devices[i];
+        }
+    }
+    // Once per list length: the menu reads the list again at every scan.
+    static unsigned said_for = 0;
+    if (kept < count && count != said_for) {
+        logf("USB devices: %u listed; the game is told of %u (the adapter and the controllers with a mapping "
+             "first).\n", count, kept);
+    }
+    if (kept == count) said_for = 0;
+    else said_for = count;
+    g_catalog.known_count = kept;
+}
+
+}  // namespace
+
 void HidPadsRemember(const rthid_device* devices, unsigned count) {
     if (count > RTHID_DEVICE_MAX) count = RTHID_DEVICE_MAX;
-    g_catalog.known_count = count;
-    for (unsigned i = 0; i < count; ++i) g_catalog.known[i] = devices[i];
     rthid_device checked[RTHID_DEVICE_MAX];
     unsigned checked_count = 0;
     for (unsigned i = 0; i < count; ++i) {
@@ -270,6 +301,9 @@ void HidPadsRemember(const rthid_device* devices, unsigned count) {
     }
     std::memcpy(g_checked, checked, checked_count * sizeof(checked[0]));
     g_checked_count = checked_count;
+    // After the mappings above: a pad whose mapping was just loaded ranks
+    // with the others that have one.
+    KeepKnown(devices, count);
 }
 
 const rthid_catalog& HidPadsCatalog() {
@@ -292,6 +326,7 @@ void HidPadsRememberVen(const rthid_device* devices, unsigned count) {
     unsigned kept = 0;
     for (unsigned i = 0; i < count; ++i) {
         if (!on || !gcad_xbox_vendor(devices[i].vid_pid >> 16) || !XboxPadDevice(devices[i])) continue;
+        if (kept == RTHID_VEN_KNOWN_MAX) break;
         g_catalog.ven_known[kept++] = devices[i];
     }
     g_catalog.ven_known_count = kept;
