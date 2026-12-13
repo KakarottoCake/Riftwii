@@ -42,10 +42,11 @@
 #define STAND_IN_ROOM 0xE0u
 /* A read answer's error for an address past the end of the memory. */
 #define READ_ERROR_ADDRESS 8u
-/* ... and for registers no device answers for (a Wii Motion Plus that is
- * not plugged in, at 0xA6xxxx): what a Wii Remote without one says when
- * the game looks for it (wiibrew, "Wii Motion Plus"; Dolphin's emulated
- * Wii Remote answers the same, error 7). */
+/* ... and for the Wii Motion Plus's registers (0xA6xxxx) when none is
+ * plugged in: nothing on the Wii Remote's bus answers there, and its read
+ * ends with error 7 (Dolphin's emulated Wii Remote answers the same, its
+ * "no answer from that address"). The IR camera (0xB0xxxx) and speaker
+ * (0xA2xxxx) are on every Wii Remote, so their reads keep getting zeros. */
 #define READ_ERROR_NO_DEVICE 7u
 #define MOTION_PLUS_REGISTERS 0xA60000u
 
@@ -394,6 +395,7 @@ uint32_t rtpro_acl_out(struct rtpro_state* st, uint8_t* acl, uint32_t* size, uin
         /* An answer that is only an error comes in one part. */
         if (stand_in_size == 0 || stand_in_size > STAND_IN_ROOM) stand_in_size = 1;
         if (!(asked & RTPRO_REGISTERS) && address + asked_size > RTPRO_EEPROM_END) stand_in_size = 1;
+        if ((asked & RTPRO_REGISTERS) && (address & 0xFF0000u) == MOTION_PLUS_REGISTERS) stand_in_size = 1;
         p[2] = (uint8_t)((p[2] & OUT_RUMBLE_BIT) | OUT_REGISTERS_BIT);
         p[3] = (uint8_t)(STAND_IN_ADDRESS >> 16);
         p[4] = (uint8_t)(STAND_IN_ADDRESS >> 8);
@@ -558,8 +560,9 @@ static uint8_t eeprom_byte(uint32_t address) {
  * Plus's registers, in one part. A newer game looks for a Motion Plus as
  * soon as the Wii Remote connects (Pro Evolution Soccer 2013: a 16-byte
  * read at 0xA600F0, a tester's trace on 2612-602), and when that read
- * came back as 16 zeros instead of "no device" the game hung up as soon as
- * it had the answer, on every connection. */
+ * came back as 16 zeros the game hung up as soon as it had the answer, on
+ * every connection). An error ends a read, so the stand-in asks the Pro
+ * for one byte, and the answer comes in one part. */
 static uint32_t stand_in_answer(uint8_t* p, const struct rtpro_read* r, uint32_t addr16, uint32_t len,
                                 uint32_t error) {
     const uint32_t asked = r->asked & 0xFFFFFFu;
