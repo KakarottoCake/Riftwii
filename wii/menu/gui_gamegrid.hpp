@@ -201,11 +201,12 @@ private:
     const int homeBarTop;
 
     struct Slot {
-        GuiText* lines[3];
+        GuiText* lines[4];
         GuiText* id;
         GuiText* badge;
         GuiText* mods;
         float scale = 1.0f;
+        int nameLines = 2;  // a name tile's lines: more, and smaller, for a long name
         riftwii::wii::HoverSwell swell;
     };
     struct Geometry {
@@ -219,6 +220,8 @@ private:
     mutable Geometry coverGeo{};    // Geo()'s for covers (their size follows the menu's width)
     mutable Geometry channelGeo{};  // Geo()'s for channels (in pixels: the icons drawn one texel to a pixel)
     int CoverCaptionY() const;      // the lit game's name, under the covers or channels
+    int CoverCardY(bool hasInfo) const;  // the covers' name card's top (its sheet starts 2 lower)
+    int captionPoints = 0;          // the covers' name card's title size, for the game in captionFor
     int ArrowX(int dir) const;      // a page arrow's left edge (-1 left, +1 right)
     void DrawTilePicture(const riftwii::wii::skin::Tex& t, float x, float y, int alpha, float scale) const;
     int Cols() const { return Geo().cols; }
@@ -228,7 +231,11 @@ private:
     int Count() const { return items ? static_cast<int>(items->size()) : 0; }
     // `text` in at most `lines` lines of `width` at the measure's size; the
     // last one cut with an ellipsis when it is longer still.
+    // wrapCut says whether the last call had to cut it, wrapSplit whether
+    // a word too long for a line was broken inside it.
     std::vector<std::string> Wrap(const std::string& text, int width, int lines);
+    bool wrapCut = false;
+    bool wrapSplit = false;
     std::string Fit(const std::string& text, int width);
     void Layout();  // fits the visible titles
     void TurnPage(int delta);

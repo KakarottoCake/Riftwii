@@ -389,6 +389,14 @@ const GuiGameGrid::Geometry& GuiGameGrid::Geo() const {
     return stretched;
 }
 
+int GuiGameGrid::CoverCardY(bool hasInfo) const {
+    const int cardH = hasInfo ? 50 : 34;
+    const int row2Bottom = BaseY(kPerPage - 1) + Geo().tileH;
+    // Stay clear of the bar's side curves (y 349) and the LCD clock (y 348).
+    const int bandBottom = WideFactor() > 1.0f ? 348 : 344;
+    return row2Bottom + std::max(6, (bandBottom - row2Bottom - cardH) / 2);
+}
+
 int GuiGameGrid::CoverCaptionY() const {
     // Under the channels' taller grid, 4 under it: centred between the
     // tiles and the clock (8 under left it 4 nearer the clock).
@@ -448,6 +456,7 @@ void GuiGameGrid::SetItems(const std::vector<GridItem>* list) {
     laidOut = false;
     leavingPage = -1;  // its names were the old list's
     captionFor = -1;
+    infoFor = -1;  // a search's first game is another game at the same index
 }
 
 void GuiGameGrid::SetCovers(bool on) {
@@ -594,11 +603,15 @@ std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLim
     };
     std::vector<std::string> out;
     std::string rest = text;
+    wrapCut = false;
+    wrapSplit = false;
     for (int l = 0; l < lines; ++l) {
         while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
         if (rest.empty()) break;
         if (l == lines - 1) {
-            out.push_back(Fit(rest, widthLimit));
+            const std::string fitted = Fit(rest, widthLimit);
+            wrapCut = fitted != rest;
+            out.push_back(fitted);
             break;
         }
         // Words onto the line while they fit.
@@ -619,6 +632,7 @@ std::vector<std::string> GuiGameGrid::Wrap(const std::string& text, int widthLim
             while (n > 1 && width_of(rest.substr(0, n)) > widthLimit) n = CharBoundary(rest, n - 1);
             line = rest.substr(0, n);
             at = n;
+            wrapSplit = n < rest.size() && rest[n] != ' ';
         }
         out.push_back(line);
         rest = at < rest.size() ? rest.substr(at) : "";
@@ -637,14 +651,41 @@ void GuiGameGrid::Layout() {
         s.scale = 1.0f;
         if (page * kPerPage + i >= Count()) continue;
         const GridItem& item = (*items)[ItemAt(i)];
-        // A name tile's disc (top right, from tileW - 46) keeps its name short of it.
+        // A name tile's disc (top right, its 40-pixel picture from
+        // tileW - 46) keeps its name 2 short of it.
         const bool disc = !covers && item.badge == "DISC";
         // A profile's name keeps short of its picture in the corner.
         const bool corner = item.profile && (channels || ProfilePictureOf(ItemAt(i)));
         const int pictureRoom = !covers && corner ? static_cast<int>(ProfilePictureSize()) + 2 : 0;
-        const std::vector<std::string> lines =
-            Wrap(item.title, disc ? Geo().tileW - 46 - kTextLeft - 4 : textWidth - pictureRoom, lineCount);
-        for (int l = 0; l < 3; ++l) s.lines[l]->SetText(l < static_cast<int>(lines.size()) ? lines[l].c_str() : "");
+        const int nameWidth = disc ? Geo().tileW - 46 - kTextLeft - 2 : textWidth - pictureRoom;
+        std::vector<std::string> lines = Wrap(item.title, nameWidth, lineCount);
+        // A name tile's name that two lines cut, or that breaks inside a
+        // word ("Disc Channel" beside the disc on a 4:3 menu), steps down
+        // to smaller and more lines, the first that shows all of it whole
+        // ("Mario & Sonic at the London 2012 Olympic Games" takes four on a
+        // 4:3 menu); a channel without its icon too. A roomy grid's shorter
+        // tile has no room for more lines above the ID. With no step that
+        // fits, the two lines stay, the second ending in "...".
+        s.nameLines = 2;
+        int namePoints = kTitleSize;
+        if (!covers && Geo().tileH >= 84 && (wrapCut || wrapSplit)) {
+            struct Step { int points, lines; };
+            static constexpr Step kSteps[] = {{13, 2}, {13, 3}, {12, 2}, {12, 3}, {12, 4}};
+            for (const Step& step : kSteps) {
+                measure->SetFontSize(step.points);
+                std::vector<std::string> tried = Wrap(item.title, nameWidth, step.lines);
+                if (wrapCut || wrapSplit) continue;
+                lines = std::move(tried);
+                s.nameLines = step.lines;
+                namePoints = step.points;
+                break;
+            }
+            measure->SetFontSize(size);
+        }
+        for (int l = 0; l < 4; ++l) {
+            if (!covers) s.lines[l]->SetFontSize(namePoints);
+            s.lines[l]->SetText(l < static_cast<int>(lines.size()) ? lines[l].c_str() : "");
+        }
         // Apps' folder keys and emulator picture hashes stay out of the UI;
         // their badges say what they are.
         const bool app = item.key.compare(0, 4, "app:") == 0;
@@ -687,6 +728,9 @@ void GuiGameGrid::TurnPage(int delta) {
         Menu_VisibleArea(&vx, &vy, &vw, &vh);
         const float top = static_cast<float>(TileY(0) - 16);
         int bottom = std::min(TileY(kPerPage - 1) + Geo().tileH + (covers ? 14 : 30), homeBarTop);
+        // Covers: above the name card (the higher one, with a details
+        // line), which stays put, or the old page's card slid over the new.
+        if (covers && !shelf) bottom = std::min(bottom, CoverCardY(true) - 2);
         if (channels) {
             const int captionTop = CoverCaptionY();
             const int captionBottom = captionTop + kCaptionBandHeight;
@@ -765,7 +809,8 @@ void GuiGameGrid::DrawNameTile(int index, Slot& s, float x, float y, bool on, in
         // stay as they were, whole while the tile fades.)
         const int gridAlpha = GetAlpha();
         const int textAlpha = gridAlpha > 0 ? std::min(255, alpha * 255 / gridAlpha) : 0;
-        for (GuiText* t : {s.lines[0], s.lines[1], s.id, s.badge, s.mods}) t->SetAlpha(textAlpha);
+        for (GuiText* line : s.lines) line->SetAlpha(textAlpha);
+        for (GuiText* t : {s.id, s.badge, s.mods}) t->SetAlpha(textAlpha);
     }
     if (channels && skin::channelCard9.data) {
         // A game without a banner in the Channels view: the channel's own
@@ -789,20 +834,27 @@ void GuiGameGrid::DrawNameTile(int index, Slot& s, float x, float y, bool on, in
     const float by = y + tileH - 7 + grow * tileH / 2;
     Menu_DrawRectangle(bx, by, bw, 3, skin::WithAlpha(item.hue, alpha), 1);
     const float dx = -grow * (tileW / 2.0f - kTextLeft), dy = -grow * (tileH / 2.0f - 9);
-    s.lines[0]->SetPosition(static_cast<int>(x + kTextLeft + dx), static_cast<int>(y + 9 + dy));
-    s.lines[1]->SetPosition(static_cast<int>(x + kTextLeft + dx), static_cast<int>(y + 27 + dy));
-    s.lines[0]->Draw();
-    s.lines[1]->Draw();
+    // Two lines 18 apart or three smaller ones 15 apart, ending above the
+    // ID (y + tileH - 26); four 14 apart take the ID's place.
+    const int lineCount = s.nameLines;
+    const int firstLine = lineCount == 4 ? 6 : lineCount == 3 ? 7 : 9;
+    const int lineGap = lineCount == 4 ? 14 : lineCount == 3 ? 15 : 18;
+    for (int l = 0; l < lineCount; ++l) {
+        s.lines[l]->SetPosition(static_cast<int>(x + kTextLeft + dx), static_cast<int>(y + firstLine + l * lineGap + dy));
+        s.lines[l]->Draw();
+    }
     if (item.badge == "DISC")
         skin::Draw(skin::iconDisc, x + tileW - 46 - dx, y + 8 + dy, alpha, s.scale);
     // Source badge and MODS tag along the bottom line.
     const int baseY = static_cast<int>(y + tileH - 26 + grow * (tileH / 2.0f - 26));
     const int badgeW = s.badge->GetTextWidth() + 10 + kTinyBold;
     const int badgeX = static_cast<int>(x + tileW - kTextLeft - badgeW - dx);
-    // The ID gives way to the MODS tag on a tile too narrow for both.
+    // The ID gives way to the MODS tag on a tile too narrow for both, and
+    // to a name's fourth line, which reaches down to it (the game's page
+    // still shows the ID).
     const int idX = static_cast<int>(x + kTextLeft + dx);
     const int modsLeft = item.mods || item.to_build ? badgeX - (s.mods->GetTextWidth() + 10 + kTinyBold) - 5 : badgeX;
-    if (idX + s.id->GetTextWidth() + 4 <= modsLeft) {
+    if (s.nameLines < 4 && idX + s.id->GetTextWidth() + 4 <= modsLeft) {
         s.id->SetPosition(idX, baseY);
         s.id->Draw();
     }
@@ -920,8 +972,8 @@ void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float s
             textAlpha = 0;
             if (gridAlpha > 0) textAlpha = std::min(255, alpha * 255 / gridAlpha);
         }
-        for (GuiText* label : {text->lines[0], text->lines[1], text->lines[2], text->id, text->badge, text->mods})
-            label->SetAlpha(textAlpha);
+        for (GuiText* line : text->lines) line->SetAlpha(textAlpha);
+        for (GuiText* label : {text->id, text->badge, text->mods}) label->SetAlpha(textAlpha);
     }
     // A point of the tile, scaled about its centre with the tile.
     const auto at_x = [&](float off) { return static_cast<int>(x + tileW / 2.0f + (off - tileW / 2.0f) * scale); };
@@ -1414,7 +1466,17 @@ void GuiGameGrid::DrawCoverCaption(int alpha, int shown) {
     const int maxTextW = wide ? 440 : 420;
     if (shown != captionFor) {
         captionFor = shown;
-        measure->SetFontSize(kCoverCaptionSize);
+        // A long name steps down a size or two before it is cut ("Mario &
+        // Sonic at the London 2012 Olympic Games" at 19 is wider than the
+        // card can grow).
+        static constexpr int kTitlePoints[] = {kCoverCaptionSize, 17, 15};
+        for (const int points : kTitlePoints) {
+            captionPoints = points;
+            measure->SetFontSize(points);
+            measure->SetText(item.title.c_str());
+            if (measure->GetTextWidth() <= maxTextW) break;
+        }
+        caption->SetFontSize(captionPoints);
         caption->SetText(Fit(item.title, maxTextW).c_str());
         measure->SetFontSize(kCoverTitleSize);
     }
@@ -1434,20 +1496,22 @@ void GuiGameGrid::DrawCoverCaption(int alpha, int shown) {
     const bool hasInfo = infoW > 0;
     const int cardW = std::clamp(std::max(titleW, infoW) + 40, 220, maxTextW + 40);
     const int cardH = hasInfo ? 50 : 34;
-    const int row2Bottom = BaseY(kPerPage - 1) + Geo().tileH;
-    // Stay clear of the bar's side curves (y 349) and the LCD clock (y 348).
-    const int bandBottom = wide ? 348 : 344;
-    const int cardY = row2Bottom + std::max(6, (bandBottom - row2Bottom - cardH) / 2);
+    const int cardY = CoverCardY(hasInfo);
     const float cardX = 320.0f - cardW / 2.0f;
     // Plain theme sheet (card9, not a glossy button) so it reads as an
     // informational nameplate rather than a pressable control.
     skin::DrawNine(skin::card9, cardX - 8.0f, cardY - 8.0f, cardW + 16.0f, cardH + 16.0f, riftwii::kCardCorner, alpha);
     caption->SetAlpha(alpha);
-    caption->SetPosition(0, cardY + (hasInfo ? 5 : 6));
+    // The card's visible sheet runs from cardY + 2 to cardY + cardH - 3
+    // (card9's shadow fills the rest): the text sits in its middle, about
+    // 7 px from its top and bottom edges.
+    // A smaller title keeps the middle of the 19-point line.
+    const int smaller = (kCoverCaptionSize - captionPoints) / 2;
+    caption->SetPosition(0, cardY + (hasInfo ? 2 : 3) + smaller);
     caption->Draw();
     if (hasInfo) {
         captionInfo->SetAlpha(alpha);
-        captionInfo->SetPosition(0, cardY + 28);
+        captionInfo->SetPosition(0, cardY + 25);
         captionInfo->Draw();
     }
 }

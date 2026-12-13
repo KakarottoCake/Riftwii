@@ -1042,7 +1042,9 @@ std::string GameCaptionInfo(const GridItem& item) {
             default: break;
         }
         // Play history off (Settings): no count, as the game page shows none.
-        const riftwii::PlayRecord* played = riftwii::wii::History().find(item.id);
+        // Launches are recorded under the tile's key (a profile's own, not
+        // its game's), as the Recently played view reads them.
+        const riftwii::PlayRecord* played = riftwii::wii::History().find(item.key);
         const unsigned count = played ? played->count : 0;
         if (riftwii::wii::Settings().play_history != "off")
             add(count == 0   ? std::string(tr("Not played yet"))
