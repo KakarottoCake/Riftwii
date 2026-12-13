@@ -148,6 +148,7 @@ bool ReadIntoBlock(const std::string& path, std::size_t reserve, bool quiet = fa
     }
     g_bytes = static_cast<long>(bytes);
     g_loaded = path;
+    Mp3PlayerNewSong();
     return true;
 }
 
