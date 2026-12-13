@@ -319,8 +319,11 @@ MEM1 (Newer Super Mario Bros. Wii from an RVZ ran out of MEM2 with them).
 log: it gets the Pro Controller translator alone (`riftwii_wlog_translate`,
 about 9 KB), at the top of the game's MEM2 below the adapter's code and the
 crash recorder, through jumps in low memory, when the menu saw a Pro
-(`pro_controller = every` in Dolphin). Where it doesn't fit, boot.log says
-so and the game starts without it.
+(`pro_controller = every` in Dolphin). It stays out where it doesn't fit,
+where a code in the list writes into its memory, or where the game's MEM2
+set-up isn't one RiftWii knows how to run code from. boot.log says which,
+except with a virtual SD card on the SD card: that log ends before the plan,
+so it says only that the translator was wanted, and the rest is on screen.
 
 Test builds (`make -f Makefile.wii WII_DEFINES=-DRIFTWII_TEST_LIMITS`) can
 also run a game short of memory, to find out whether a crash is one:

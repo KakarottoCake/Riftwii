@@ -1847,6 +1847,67 @@ struct GameExtras {
     }
 };
 
+// The Wii Remote log's name in boot.log: a code build's translator alone
+// (no recording) is the Pro Controller translation.
+const char* wlog_name(const WpadLogHook& wlog) {
+    return wlog.record ? "Wii Remote log" : "Pro Controller translation";
+}
+
+// The game's MEM2 set-ups, scanned in the DOL's loaded text, for an extra
+// at MEM2's top (riftwii/padplace.hpp): false with no room for the list.
+bool scan_extras_mem2_code(const DolHeader& dol, Mem2CodeScan& scan) {
+    std::vector<CodeRange> text;
+    if (!try_reserve(text, kDolTextSections)) return false;
+    for (std::size_t i = 0; i < kDolTextSections; ++i) {
+        const DolSection& section = dol.sections[i];
+        if (section.used())
+            text.push_back({section.address, reinterpret_cast<const std::uint8_t*>(section.address), section.size});
+    }
+    scan = scan_mem2_code(text);
+    return true;
+}
+
+// A code build's translator alone (#710) has no check after the codes' run,
+// as the adapter's code has (keep_pad_after_codes), so a code that may write
+// into its blob, its state or its jumps in low memory, by what the list
+// alone says, keeps it out, as the adapter's plan keeps its own place clear
+// (code_writes_into in padhook.cpp). A list nothing can read (a poke lands
+// on it, or no room for the scan) keeps it out too. True with `why` set when
+// it must stay out.
+bool translator_meets_codes(const PadHook& pad, const WpadLogHook& wlog, std::string& why) {
+    if (pad.code_list == nullptr || pad.code_list_bytes == 0) {
+        why = "where the code list writes can't be told (a poke changes the list), and nothing checks the "
+              "translator's memory after the codes run";
+        return true;
+    }
+    const std::uint32_t blob_start = std::min(wlog.code_base, wlog.state_base);
+    const std::uint32_t blob_end = std::max(wlog.code_base + wlog.code_bytes, wlog.state_base + wlog.state_bytes);
+    const std::uint32_t ranges[2][2] = {{blob_start, blob_end},
+                                        {wlog.veneer, wlog.veneer + kWlogVeneerCount * 16}};
+    for (const auto& range : ranges) {
+        KeptOutScan scan;
+        const std::vector<KeptOutCode> codes =
+            codes_writing_into(pad.code_list, pad.code_list_bytes, range[0], range[1], &scan, 1, false);
+        char text[160];
+        if (!scan.valid || scan.out_of_memory) {
+            std::snprintf(text, sizeof(text), "the code list's writes into 0x%08x-0x%08x can't be checked",
+                          static_cast<unsigned>(range[0]), static_cast<unsigned>(range[1]));
+        } else if (!codes.empty()) {
+            std::snprintf(text, sizeof(text), "line %u of the code list writes at 0x%08x, inside 0x%08x-0x%08x",
+                          static_cast<unsigned>(codes.front().line), static_cast<unsigned>(codes.front().address),
+                          static_cast<unsigned>(range[0]), static_cast<unsigned>(range[1]));
+        } else if (scan.too_long != 0) {
+            std::snprintf(text, sizeof(text), "a long string write in the code list lands in 0x%08x-0x%08x",
+                          static_cast<unsigned>(range[0]), static_cast<unsigned>(range[1]));
+        } else {
+            continue;
+        }
+        why = text;
+        return true;
+    }
+    return false;
+}
+
 // Before the <memory> patches, on the game as loaded: where each extra's
 // blob goes, and whether it can go in at all. `out.pad` holds what
 // prepare_gc_pads found. Says in boot.log what is off and why.
@@ -1864,16 +1925,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     if (mem2_top_extras) {
         // The adapter may be absent or fail its own plan. Each other extra
         // still needs a known mapping and the rewrites at install time.
-        std::vector<CodeRange> text;
-        if (try_reserve(text, kDolTextSections)) {
-            for (std::size_t i = 0; i < kDolTextSections; ++i) {
-                const DolSection& section = dol.sections[i];
-                if (section.used())
-                    text.push_back({section.address, reinterpret_cast<const std::uint8_t*>(section.address),
-                                    section.size});
-            }
-            out.mem2_extra_code = scan_mem2_code(text);
-        }
+        scan_extras_mem2_code(dol, out.mem2_extra_code);
         mem2_top_extras = mem2_extra_code_known(out.mem2_extra_code, mem2_why);
         if (!mem2_top_extras) whole_mem1_why = mem2_why.c_str();
     }
@@ -2067,12 +2119,32 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         logf("Pro Controller translation: on (%s): the translator alone, at MEM2's top (a code build has no room "
              "for the Wii Remote log)\n",
              why.c_str());
+        // Its code runs from MEM2, which a game built with a 2009 or later
+        // SDK maps for data only: the set-ups are scanned as for Resident
+        // Evil 4, and rewritten at install (install_game_extras) when the
+        // scan knows them; in a shape it doesn't know, the translator stays
+        // out (CodeRabbit CLI).
+        Mem2CodeScan scan;
         const std::uint32_t no_ios[4] = {0, 0, 0, 0};
         const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
-        if (!plan_wpad_log(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo), no_ios,
-                           known_ioctlv, pairings.pro,
-                           true, false, patches, out.wlog, why, hook_placement(kWlogVeneers))) {
+        if (!scan_extras_mem2_code(dol, scan)) {
+            logf("Pro Controller translation: off: no room to scan the game's MEM2 set-ups\n");
+        } else if (!mem2_extra_code_known(scan, why)) {
             logf("Pro Controller translation: off: %s\n", why.c_str());
+        } else if (!plan_wpad_log(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
+                                  no_ios, known_ioctlv, pairings.pro, true, false, patches, out.wlog, why,
+                                  hook_placement(kWlogVeneers))) {
+            logf("Pro Controller translation: off: %s\n", why.c_str());
+        } else if (translator_meets_codes(out.pad, out.wlog, why)) {
+            logf("Pro Controller translation: off: %s\n", why.c_str());
+            out.wlog = WpadLogHook{};
+        } else {
+            logf("Pro Controller translation: at 0x%08x-0x%08x (MEM2 arena end 0x%08x)\n",
+                 static_cast<unsigned>(std::min(out.wlog.code_base, out.wlog.state_base)),
+                 static_cast<unsigned>(std::max(out.wlog.code_base + out.wlog.code_bytes,
+                                                out.wlog.state_base + out.wlog.state_bytes)),
+                 static_cast<unsigned>(out.wlog.new_arena2_hi));
+            if (out.mem2_extra_code.sites.empty()) out.mem2_extra_code = std::move(scan);
         }
     } else {
         logf("Wii Remote log: on (%s)\n", why.c_str());
@@ -2168,7 +2240,7 @@ void install_game_extras(GameExtras& extras) {
         if (!install_mem2_extra_code(extras.mem2_extra_code, memory, extras.ledger, why)) {
             if (extras.shot.active) logf("Screenshots: off: %s\n", why.c_str());
             if (extras.fault.active) logf("Game crashes: not recorded: %s\n", why.c_str());
-            if (extras.wlog.active) logf("Wii Remote log: off: %s\n", why.c_str());
+            if (extras.wlog.active) logf("%s: off: %s\n", wlog_name(extras.wlog), why.c_str());
             extras.shot.active = false;
             extras.fault.active = false;
             extras.wlog.active = false;
@@ -2199,7 +2271,7 @@ void install_game_extras(GameExtras& extras) {
 void install_wpad_log_last(GameExtras& extras) {
     if (extras.wlog.active) {
         std::string why;
-        if (!install_wpad_log(extras.wlog, why)) logf("Wii Remote log: off: %s\n", why.c_str());
+        if (!install_wpad_log(extras.wlog, why)) logf("%s: off: %s\n", wlog_name(extras.wlog), why.c_str());
         else if (extras.pad.active && extras.wlog.record) log_pad_diagnostics(extras.pad.code_base, extras.wlog.print_entry);
     }
     // Keep shared mappings after the codes only if an extra actually went
