@@ -593,6 +593,26 @@ only set up, not plugged in, the plugin is loaded early in case one is
 
 Measured: see the pull request (the DOL and MEM1 before and after).
 
+## The mp3 plugin
+
+MP3 menu music (a theme's or the player's `music_file`) is decoded by the
+`mp3` plugin, so libmad and its 120 KiB of buffers are no longer in the DOL
+(about 198 KiB of MEM1). The plugin is only a decoder: its `launch` takes
+`rwp_mp3_request` (`include/riftwii/plugin_mp3.h`) to open a song, decode the
+next block of PCM or close it. The thread, the two 16 KiB PCM buffers (MEM2)
+and ASND voice 0 stay in the DOL (`wii/menu/mp3plugin.cpp`), so the plugin
+owns no thread that could outlive it. It links libmad's decoder objects only
+(not libogc's `mp3player.o`), taken from devkitPro's `libmad.a`;
+`tools/patch_mad_sda.py` rewrites the one small-data reference in `layer3.o`
+that a plugin can't keep, and fails the build if the library ever changes.
+
+The plugin stays loaded while the music plays. When another plugin's
+`ShutdownAll` runs (the store, the CTGP-R updater), the music is stopped
+first and started again from the song's beginning once the arena is back.
+A launch always stops MP3 music, even with Launch music on, since the
+GameCube and pad plugins need the whole arena then. Without the plugin
+file, MP3 music doesn't play and `session.log` says why.
+
 ## The appstore plugin
 
 The app store ([APPSTORE.md](APPSTORE.md)) is a plugin with a screen of its

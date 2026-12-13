@@ -135,9 +135,8 @@ LDFLAGS		+=	-Wl,--wrap=USB_WriteBlkMsgAsync,--wrap=USB_WriteCtrlMsgAsync \
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
 # libbearssl.a comes from Makefile.bearssl (the TLS client, wii/online/tls.cpp).
-# libogc's own libmad.a, by its path: it carries libogc's MP3 player (the
-# menu's .mp3 music, wii/menu/menumusic.cpp), which the portlibs' libmad,
-# found first through -L, does not.
+# MP3 decoding (libmad) lives in the mp3 plugin (Makefile.plugin), not in the
+# DOL, so its code and fixed buffers stay out of MEM1.
 # libwiikeyboard: the menu's USB keyboard (wii/controllers/usbkeyboard.cpp).
 # The pen tablet driver (wii/controllers/pentablet.c, udraw.c) wraps three of
 # libogc's functions above: two keep wiiuse from taking a uDraw for a Classic
@@ -147,7 +146,7 @@ LDFLAGS		+=	-Wl,--wrap=USB_WriteBlkMsgAsync,--wrap=USB_WriteCtrlMsgAsync \
 # line would leave a gap below the blank buffers. If room runs short,
 # list libbte-late.a here and replace -lbte with it in LIBS as well.
 LATE_BSS_LIBS :=
-LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte $(LIBOGC_LIB)/libmad.a -lasnd -logc \
+LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte -lasnd -logc \
 		-lvorbisidec -logg -lfreetype -lbz2
 # The blank buffers together span 0x81000000 (wii/core/mem1tail.h).
 MEM1_TAIL :=	mem1tail.o
