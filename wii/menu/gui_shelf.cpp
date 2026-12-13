@@ -1274,18 +1274,19 @@ void GuiGameGrid::DrawShelf(int alpha) {
         ShelfArt& a = g_shelfArt[i - first];
         a.front = riftwii::wii::CoverTexture(CoverName(item));
         a.art = riftwii::wii::TileBoxTexture(CoverName(item), item.id, a.front);
-        // A preferred front can hide a box without evicting it. Report
-        // transitions, not every frame or a tile's first load (#595).
-        static int lossesLogged = 0;
-        if (poses[i].hadBox && !a.art && lossesLogged < 3) {
+        // A preferred front can hide a box without evicting it (#595). Only
+        // that is logged: a box that is merely read again (after its
+        // download or a new card) is gone for a frame or two, which says
+        // nothing. A few lines a session, at the change, not every frame.
+        static int takeoversLogged = 0;
+        if (poses[i].hadBox && !a.art && a.front && takeoversLogged < 3) {
             const std::string& name = CoverName(item);
-            const char* reason = "the full box is no longer ready";
-            if (a.front && riftwii::wii::CoverBeforeBox(name)) {
-                reason = riftwii::wii::CoverIsOwn(name) ? "your cover takes priority"
-                                                       : "a second-set or mod cover takes priority";
+            if (riftwii::wii::CoverBeforeBox(name)) {
+                const char* reason = riftwii::wii::CoverIsOwn(name) ? "your own cover comes first"
+                                                                   : "its second-set or mod cover comes first";
+                riftwii::wii::logf("Shelf: %s shows a plain case instead of its box, as %s.\n", name.c_str(), reason);
+                ++takeoversLogged;
             }
-            riftwii::wii::logf("Shelf: %s switched to a plain case because %s.\n", name.c_str(), reason);
-            ++lossesLogged;
         }
         poses[i].hadBox = a.art != nullptr;
         if (!a.art && !a.front) a.front = MadeUpCoverFor(item);
