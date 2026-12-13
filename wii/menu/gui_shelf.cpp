@@ -1015,9 +1015,11 @@ void DrawBackdrop(int alpha) {
     }
 }
 
+}  // namespace
+
 // Under the focused game's name: where it is, its region, how often it
 // was played, whether it has mods.
-std::string ShelfInfo(const GridItem& item) {
+std::string GameCaptionInfo(const GridItem& item) {
     using riftwii::wii::tr;
     std::string out;
     const auto add = [&](const std::string& part) {
@@ -1051,6 +1053,8 @@ std::string ShelfInfo(const GridItem& item) {
     else if (item.mods) add(tr("Mods"));
     return out;
 }
+
+namespace {
 
 // How many boxes the shelf draws each side of the focus: enough to reach
 // past the screen's edges (a widescreen menu's are further out), so they
@@ -1538,7 +1542,7 @@ void GuiGameGrid::DrawShelfCaption(int alpha) {
     caption->Draw();
     if (shown != infoFor) {
         infoFor = shown;
-        captionInfo->SetText(shown >= 0 && shown < Count() ? ShelfInfo((*items)[shown]).c_str() : "");
+        captionInfo->SetText(shown >= 0 && shown < Count() ? GameCaptionInfo((*items)[shown]).c_str() : "");
     }
     captionInfo->SetAlpha(alpha);
     captionInfo->Draw();

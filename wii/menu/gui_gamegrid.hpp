@@ -77,6 +77,10 @@ inline const std::string& CoverName(const GridItem& item) {
 // `textBottom` reserves any overlaid labels, in stored cover pixels.
 const u8* MadeUpCoverFor(const GridItem& item, int textBottom = 95);
 
+// Formatted metadata line under the focused game's title (source, region,
+// play count, mods): shared by the shelf and the covers grid.
+std::string GameCaptionInfo(const GridItem& item);
+
 class GuiGameGrid : public GuiElement {
 public:
     static constexpr int kPerPage = 12;
@@ -86,6 +90,7 @@ public:
     void SetItems(const std::vector<GridItem>* items);  // must outlive the grid
     // Covers (6x2) or names (4x3).
     void SetCovers(bool on);
+    bool Covers() const { return covers && !shelf; }
     // The shelf instead of either (covers drawn on its boxes' fronts).
     void SetShelf(bool on);
     bool Shelf() const { return shelf; }
@@ -298,6 +303,7 @@ private:
     // A neighbouring page not laid out yet has no text slot: its cover or
     // blank frame is drawn until the made-up cover is ready.
     void DrawCoverTile(int index, Slot* text, float x, float y, float scale, bool on, int alpha);
+    void DrawCoverCaption(int alpha, int shown);
     // The cover zoom (CoverZoomed). zoomItem is the game zoomed (-1 none),
     // zoomSlot its tile (-1 on the shelf, which zooms from the box's middle
     // and height, zoomFrom*); zoomBack shows the box's back. zoomShown runs

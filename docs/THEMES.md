@@ -248,10 +248,10 @@ it:
   the whole background, the bar's first and last 176 columns at its
   sides and its lowest 40 rows below it. Keep those parts plain (no
   words or shapes) so the mirror images look like more of the same.
-- Home's covers are larger on 16:9. At normal spacing their two rows end
-  at y 134 and 248 on 4:3, and y 164 and 308 on 16:9. A background with
-  shelves under those covers needs both sizes, as Bookshelf provides.
-  Leave the area below the last shelf light enough for the game's name.
+- Home's covers are larger on 16:9. Their two rows end at y 152 and 272 on
+  4:3, and y 154 and 286 on 16:9. A background with shelves under those covers
+  needs both sizes, as Bookshelf provides. Leave the area below the last shelf
+  light enough for the focused game's card.
 - A view's own background takes precedence over the general background.
   If its `_wide` picture is absent, its 640-pixel picture is mirrored at
   the sides, even when the theme supplies a general `background_wide`.
