@@ -355,6 +355,10 @@ int gcad_pad_moved(const gcad_pad* before, const gcad_pad* now) {
     const int32_t is[6] = {now->stick_x, now->stick_y, now->substick_x, now->substick_y, now->trigger_l, now->trigger_r};
     uint32_t axis;
     if (now->buttons != before->buttons) return 1;
+#if GCAD_EXTRAS
+    /* A USB pad's L, R, ZL, ZR, - or HOME alone is a press too. */
+    if (now->extra != before->extra) return 1;
+#endif
     for (axis = 0; axis < 6; ++axis) {
         const int32_t distance = is[axis] > was[axis] ? is[axis] - was[axis] : was[axis] - is[axis];
         if (distance >= GCAD_ACTIVE_STEP) return 1;

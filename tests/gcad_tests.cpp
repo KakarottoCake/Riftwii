@@ -546,6 +546,9 @@ static void TestPadMoved() {
     now = before;
     now.wireless = 1;  // not something the player does
     EXPECT_FALSE(gcad_pad_moved(&before, &now));
+    now = before;
+    now.extra = GCAD_EXTRA_L;  // a USB pad's L alone, where the build has them
+    EXPECT_EQ(gcad_pad_moved(&before, &now) != 0, GCAD_EXTRAS != 0);
 }
 
 static void ExpectPort(gcad* g, std::uint32_t port, std::uint16_t buttons, int stick_x, std::uint32_t now) {
