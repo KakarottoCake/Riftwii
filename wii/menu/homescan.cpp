@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cstring>
 #include <utility>
 
 #include "codebuilds.hpp"
@@ -24,9 +25,7 @@ namespace {
 
 mutex_t g_lock = LWP_MUTEX_NULL;
 lwp_t g_thread = LWP_THREAD_NULL;
-// The scan's stack, riftwii_home_scan_stack, is in wii/core/mem1tail.c:
-// wii/core/mem1tail.ld places it so that it always spans 0x81000000
-// (mem1tail.h says why).
+constexpr unsigned char kStackFill = 0xa5;
 
 // Written by the scan thread, read by the menu's, under g_lock.
 std::string g_status;
@@ -124,7 +123,7 @@ void ReadUsbDrive(DriveScanPart& part, const PackageCatalog& card_packs) {
     mem::CheckHeap("after the pack index");
 }
 
-void* ScanMain(void*) {
+void* ScanMain(void* stack) {
     // The probe finishes before the scan can reload IOS.
     // The menu waits for the scan before unmounting.
     {
@@ -149,6 +148,16 @@ void* ScanMain(void*) {
     ReadUsbDrive(usb, card_packs);
     // Its texts (up to 2 MiB) go before the part is handed over.
     card_packs = PackageCatalog{};
+    if (stack) {
+        // PowerPC stacks grow down. Check before publishing completion:
+        // Home may not join the worker until the player leaves the menu.
+        constexpr unsigned capacity = sizeof(riftwii_home_scan_stack);
+        const volatile unsigned char* bytes = riftwii_home_scan_stack;
+        unsigned untouched = 0;
+        while (untouched < capacity && bytes[untouched] == kStackFill) ++untouched;
+        logf("Home scan: its thread used %u KiB of its %u KiB stack\n",
+             (capacity - untouched + 1023) / 1024, capacity / 1024);
+    }
     {
         Lock lock;
         g_usb = std::move(usb);
@@ -191,7 +200,9 @@ void StartDriveScan() {
     logf("Home: looking for games on the SD card, then the USB drive, while the menu runs\n");
     // Below the GUI thread (70) and the menu's, as the cover loader is: the
     // scan mostly waits on the drives, and the menu answers meanwhile.
-    if (LWP_CreateThread(&g_thread, ScanMain, nullptr, riftwii_home_scan_stack, sizeof(riftwii_home_scan_stack), 40) < 0) {
+    auto* stack = riftwii_home_scan_stack;
+    std::memset(stack, kStackFill, sizeof(riftwii_home_scan_stack));
+    if (LWP_CreateThread(&g_thread, ScanMain, stack, stack, sizeof(riftwii_home_scan_stack), 40) < 0) {
         g_thread = LWP_THREAD_NULL;
         logf("Home: no thread for the scan; the drives are read before the menu answers\n");
         ScanMain(nullptr);

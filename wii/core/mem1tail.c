@@ -6,10 +6,7 @@
 #include "mem1tail.h"
 #include "rthid.h"
 
-/* The scan reads FAT and NTFS volumes, parses pack XMLs (pugixml) and
- * looks for network packs: the menu thread's own depth, so a stack as
- * big. It comes first in the script's section, so it spans 0x81000000
- * (mem1tail.h). */
+/* Home fills this stack before each scan to measure how much it uses. */
 __attribute__((section(".mem1scan"), aligned(32))) unsigned char riftwii_home_scan_stack[RIFTWII_HOME_SCAN_STACK_BYTES];
 
 /* The Wii Menu music thread's stack; the script keeps it after the scan
