@@ -1432,7 +1432,7 @@ void GuiGameGrid::DrawCoverCaption(int alpha, int shown) {
     const int titleW = caption->GetTextWidth();
     const int infoW = captionInfo->GetTextWidth();
     const bool hasInfo = infoW > 0;
-    const int cardW = std::clamp(std::max(titleW, infoW) + 52, 220, maxTextW + 52);
+    const int cardW = std::clamp(std::max(titleW, infoW) + 40, 220, maxTextW + 40);
     const int cardH = hasInfo ? 50 : 34;
     const int row2Bottom = BaseY(kPerPage - 1) + Geo().tileH;
     // Stay clear of the bar's side curves (y 349) and the LCD clock (y 348).
@@ -1442,8 +1442,6 @@ void GuiGameGrid::DrawCoverCaption(int alpha, int shown) {
     // Plain theme sheet (card9, not a glossy button) so it reads as an
     // informational nameplate rather than a pressable control.
     skin::DrawNine(skin::card9, cardX - 8.0f, cardY - 8.0f, cardW + 16.0f, cardH + 16.0f, riftwii::kCardCorner, alpha);
-    const GXColor stripe = item.badge == "DISC" ? skin::kAccent : item.hue;
-    Menu_DrawRectangle(cardX + 9.0f, cardY + 7.0f, 3.0f, cardH - 14.0f, skin::WithAlpha(stripe, alpha), 1);
     caption->SetAlpha(alpha);
     caption->SetPosition(0, cardY + (hasInfo ? 5 : 6));
     caption->Draw();
