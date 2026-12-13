@@ -44,6 +44,8 @@ u32 g_bytes_per_second = 0;
 u32 g_last_block_bytes = 0;
 // The song now playing, and the one whose decoder note (a format change part
 // way) is already in the log: a lone song repeats, its note is written once.
+// Mp3PlayerNewSong clears the mark, since every song of a list is read into
+// the same block.
 const u8* g_song = nullptr;
 const u8* g_noted_song = nullptr;
 
@@ -193,6 +195,8 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
     }
     return true;
 }
+
+void Mp3PlayerNewSong() { g_noted_song = nullptr; }
 
 void Mp3PlayerStop() {
     g_running.store(false, std::memory_order_release);

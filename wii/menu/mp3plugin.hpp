@@ -14,5 +14,8 @@ void Mp3PlayerStop();
 bool Mp3PlayerIsPlaying();
 void Mp3PlayerPause(bool pause);
 void Mp3PlayerVolume(int volume);
+// A new song was read into the music block: its decoder notes are logged
+// again (the block is reused, so its address can't tell songs apart).
+void Mp3PlayerNewSong();
 
 }  // namespace riftwii::wii
