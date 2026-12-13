@@ -139,11 +139,23 @@ struct PadHook {
     std::uint32_t state_bytes = 0;
     bool adapter_only = false;       // the state is the adapter's alone (no other USB pad could be used)
     bool pads_only = false;          // the USB pads blob: no adapter, Switch Pro or DualShock 3 code (a code build)
+    bool no_special = false;         // the lean blob: the adapter and USB pads, no Switch Pro or DualShock 3 code
     bool home_blob = false;          // the blob with the HOME Menu by the controller (#387); else the one without
     std::uint32_t link_count = 0;    // pad links in the state (gcad_links_for_launch, or a code build's pads plugged in at the launch)
     std::uint32_t map_count = 0;     // the catalog's layouts the game keeps
     std::uint32_t map_bytes = 0;     // and their bytes (packed, #506)
     bool hid_dormant = false;        // a code build with only Xbox 360 pads: the /dev/usb/hid list owner lies dormant
+    bool adapter_in = false;         // a code build: the adapter was plugged in at the start (decide_pad_inputs)
+    // A code build's list of codes, as read for the launch (not yet installed
+    // or poked): plan_pad_hook keeps the pad code's memory out of the fixed
+    // addresses its codes write (Project M EX Remix writes a table into
+    // MEM2's top). nullptr: none.
+    const std::uint8_t* code_list = nullptr;
+    std::size_t code_list_bytes = 0;
+    // The USB pads left out of a code build for that (the adapter's build
+    // instead, which is smaller): plan_pad_hook sets it, decide_pad_inputs
+    // follows it.
+    bool usb_left_out = false;
     std::uint32_t new_arena1_hi = 0; // the veneers in MEM2, code_base in MEM1 (unchanged at MEM2's top)
     std::uint32_t new_arena2_lo = 0; // the end of the state (unchanged at MEM2's top)
     std::uint32_t veneer = 0;        // the first veneer: below the MEM1 arena's top (MEM2), in low MEM1 (MEM2's top), 0 in MEM1

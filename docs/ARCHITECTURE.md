@@ -135,12 +135,15 @@ every frame), the blob hooks it as RiftWii's GameCube loader does (see
 adapter or a USB pad answers as a GameCube controller while nothing of
 the console's own answers there (`runtime/rtsiprobe.h`, #510).
 
-The blob comes in three builds of the same driver: the full one;
+The blob comes in four builds of the same driver: the full one;
 `GCAD_ADAPTER_ONLY`, without the other USB pads' code, when the adapter
-is the only USB controller the game can use; and `GCAD_PADS_ONLY`,
+is the only USB controller the game can use; `GCAD_PADS_ONLY`,
 without the adapter's code and the Switch Pro Controller's and
 DualShock 3's start-ups, for a code build started with USB pads but none
-of those three. Its state is laid out by `gcad_layout_for`: the adapter
+of those three; and `GCAD_NO_SPECIAL`, without those two's start-ups
+only, for a code build started with the adapter and other USB pads but
+neither of them (about 3 KB less: a large code build with the adapter and
+a DualSense or an Xbox 360 pad can need it to load a match). Its state is laid out by `gcad_layout_for`: the adapter
 (the device list's owner, only as long as its USB version's list), the
 Xbox 360 list when an Xbox 360 pad is in play, the pad links packed
 without the list's bookkeeping and with one controller's port of the
@@ -215,7 +218,8 @@ and Settings > Leaving a game on HOME only get the pad blob built without
 the HOME Menu (`RT_PAD_NO_HOME`: none of its hooks or code, and the
 256-byte context), so they give up none of their memory to it. SIProbe's
 hook is in both builds. The six builds (adapter only, other USB pads only,
-or both, each with and without the HOME Menu), and eight more with the Wii
+or both, each with and without the HOME Menu), the lean code build (both
+without the Switch Pro Controller or DualShock 3), and eight more with the Wii
 controller stand-ins (two for each of the four forms) for a game whose GameCube
 controllers setting is on,
 are the `pads` plugin's, and the DOL copies the one a game takes from it at
@@ -972,7 +976,7 @@ ID, including this change, consistently.
 | From the end of `.bss` (start-up only) | The start-up stash as `boot.dol` loads it, until crt0 has copied it to MEM2; then the MEM1 heap |
 | Bottom of the game's MEM2 arena | Except Twilight Princess and RE4/007/Ghostbusters (see below): resident runtime data, its code first for code builds and Brawl (or the virtual SD card's code and state, about 49 KB plus 12 bytes for each piece of the image on its card), then the pad blob and its state (the blob only when it isn't on the MEM1 fallback; a game built with a 2009 or later SDK maps MEM2 for data only, so the pad code rewrites its start-up's five MEM2 set-ups to map it for code too, as the older SDKs do (every BAT that maps MEM2: BAT4, and BAT6 and BAT7, with which a Wii's 52 MB layout maps MEM2's top), and a set-up of another shape keeps the blob in MEM1: `scan_mem2_code` in `src/patching/padplace.cpp`; its memory is checked unchanged, and the arena bounds clear of it, at install and again after the codes' run, so a pack's patch or a code that changed either leaves the adapter off: `pad_arenas_clear` there, `install_pad_hook` and `keep_pad_after_codes` in `wii/hooks/padhook.cpp`; what goes back after the codes, for every hook RiftWii writes into the game, follows one list: `src/patching/codeledger.cpp`), the screenshot state (a few KB: its picture is written straight from the frame buffer), then the crash blob's state (about 5 KB), then the Reset's request block (about 1.5 KB) |
 | Top of the game's MEM2 arena, RE4/007/Ghostbusters | Resident runtime code and data, then pad code and state, screenshot code and state, crash-recorder code and state, then Wii Remote log code and state, each reached through low-memory veneers. Extras require a known executable MEM2 mapping scan independently of the pad hook; data-only mappings are rewritten at install and preserved after the codes run. Ghostbusters keeps MEM2 for data only: the launch rewrites its mappings itself for the resident runtime before the extras go in (`install_mem2_extra_code`, the same rewrite), so the runtime runs there whether the pad code does or not, and stays below the FST where a pack's patch is on a set-up. The Wii Remote exit hook stays off because its mid-function site needs registers the veneers clobber, so no Wii Remote report is saved. The final `0x80003128` is the lowest reservation; `0x80003124` stays unchanged. |
-| Top of the game's MEM2 arena, code builds | The slim pad code and state and any available crash recorder stay below the resident and virtual SD staging areas. The ordinary code-build resident is staged at the top and copied to the arena's bottom at handover. Code builds keep no screenshots or Wii Remote log, and crash recording only without the resident runtime. The crash blob now follows the same staging limits as the pad blob. |
+| Top of the game's MEM2 arena, code builds | The slim pad code and state and any available crash recorder stay below the resident and virtual SD staging areas. The ordinary code-build resident is staged at the top and copied to the arena's bottom at handover. Code builds keep no screenshots or Wii Remote log, and crash recording only without the resident runtime. The crash blob now follows the same staging limits as the pad blob. Where a code in the list writes into the pad code's memory (a large code build's table, as Project M EX Remix's at 0x935ce558), the adapter's own build is taken instead and the other USB pads are left out (`plan_pad_hook`; `fetch_pad_build` copies that build as a spare when a code writes near MEM2's top), so the check after the codes' run doesn't take every pad hook out. |
 | Top of the game's MEM2 arena, Twilight Princess | Only data: resident payload, RVZ state and buffers, optional SD pass-through state, pad state (including the controller stand-in, calibration and Reset block), screenshot state, crash state, then Wii Remote log state. Code stays at MEM1's arena top, with no veneers in the cheat list. Every reservation lowers `0x80003128`, leaves `0x80003124` unchanged and refuses to go below `0x91100000` or into the loader's live memory. The game keeps `0x90000000`–`0x91100000` for itself regardless of its arena start (`game_keeps_mem2_bottom`). |
 | `0x90000000`–`0x91000000` | A GameCube game's ARAM (in a GameCube game only) |
 | `0x91000000`–`0x91200000` | A GameCube game's memory card image |
