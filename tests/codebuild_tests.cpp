@@ -1194,6 +1194,44 @@ void test_codes_writing_into() {
     EXPECT_TRUE(scan.complete);
 }
 
+// The plan for a code build's run before the game holds Project M 3.6's
+// list: 457 codes that write into the loader and 155 whose target the list
+// can't tell. At 512 it couldn't, so the launch gave up the run and the
+// game stopped at a black screen at its scBoot scene.
+void test_left_out_plan_size() {
+    const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
+    Bytes list;
+    put(list, 0x00D0C0DE);
+    put(list, 0x00D0C0DE);
+    std::size_t known = 0, unknown = 0;
+    for (std::size_t i = 0; known + unknown < 612; ++i) {
+        if ((i % 3 == 2 && unknown < 155) || known == 457) {
+            put(list, 0x14000010);  // through the pointer: where can't be told
+            put(list, 0x00000001);
+            ++unknown;
+        } else {
+            put(list, 0x04A10000 + 4 * static_cast<std::uint32_t>(known));  // a word in the loader
+            put(list, 0x60000000);
+            ++known;
+        }
+    }
+    put(list, 0xF0000000);
+    put(list, 0);
+    EXPECT_EQ(known, 457u);
+    EXPECT_EQ(unknown, 155u);
+    KeptOutScan scan;
+    const std::vector<KeptOutCode> found =
+        codes_writing_into(list.data(), list.size(), lo, hi, &scan, kMaxLeftOutCodes, true);
+    EXPECT_EQ(found.size(), 612u);
+    EXPECT_FALSE(scan.more);
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.unknown, 155u);
+    EXPECT_EQ(scan.too_long, 0u);
+    // The old size, for the record: too few.
+    EXPECT_EQ(codes_writing_into(list.data(), list.size(), lo, hi, &scan, 512, true).size(), 512u);
+    EXPECT_TRUE(scan.more);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "usage: codebuild_tests <source tree>" << std::endl;
@@ -1210,6 +1248,7 @@ int main(int argc, char** argv) {
     test_slot_b_codes();
     test_codes_writing_into();
     test_codes_writing_into_mem2_top();
+    test_left_out_plan_size();
     test_model();
     if (g_failures == 0) std::cout << "codebuild tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;

@@ -278,6 +278,15 @@ std::vector<KeptOutCode> codes_writing_into(const std::uint8_t* gct, std::size_t
                                             std::uint32_t keep_out_end, KeptOutScan* scan = nullptr,
                                             std::size_t max_found = SIZE_MAX, bool with_unknown = false);
 
+// The most codes a code build's run before the game can leave out: the
+// size of wii/launch/boot.cpp's plan (8 bytes a code, in the loader's own
+// MEM1, nothing in game), and the `max_found` it scans with. A list with
+// more codes that write into the loader, or whose target the list can't
+// tell, gets no run before the game, and Project M 3.6 can't start without
+// it: it has 457 and 155 (612), and at 512 it stopped at a black screen at
+// Super Smash Bros. Brawl's scBoot scene.
+constexpr std::size_t kMaxLeftOutCodes = 1024;
+
 // The first line of a code switched off by a goto over its `lines`
 // lines after the first (66200NNN, its value 0): goto, always, NNN lines
 // forward. A one-line code becomes a goto of none, which does nothing.
