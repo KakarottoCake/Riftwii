@@ -729,8 +729,10 @@ void GuiGameGrid::TurnPage(int delta) {
         const float top = static_cast<float>(TileY(0) - 16);
         int bottom = std::min(TileY(kPerPage - 1) + Geo().tileH + (covers ? 14 : 30), homeBarTop);
         // Covers: above the name card (the higher one, with a details
-        // line), which stays put, or the old page's card slid over the new.
-        if (covers && !shelf) bottom = std::min(bottom, CoverCardY(true) - 2);
+        // line) and its shadow, 6 above it (Painter::Sheet), which stay
+        // put, or the old page's card slid over the new. That is 5 under
+        // the tiles on a 4:3 menu and at their bottom edge on 16:9.
+        if (covers && !shelf) bottom = std::min(bottom, CoverCardY(true) - 6);
         if (channels) {
             const int captionTop = CoverCaptionY();
             const int captionBottom = captionTop + kCaptionBandHeight;
