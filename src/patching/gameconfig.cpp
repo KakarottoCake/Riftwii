@@ -126,28 +126,33 @@ bool poke_check_ok(const GamePoke& p, const PokeLimits& limits) {
     return (p.check_address & 3) == 0 && p.check_address >= limits.lowest && p.check_address <= limits.check_highest;
 }
 
-std::vector<std::uint8_t> code_list_as_poked(const std::vector<std::uint8_t>& gct, std::uint32_t list_start,
-                                             const std::vector<GamePoke>& pokes, const PokeLimits& limits,
-                                             bool& known) {
-    known = true;
-    std::vector<std::uint8_t> list = gct;
-    const std::uint64_t end = static_cast<std::uint64_t>(list_start) + list.size();
+bool poke_code_list(std::uint8_t* list, std::size_t bytes, std::uint32_t list_start,
+                    const std::vector<GamePoke>& pokes, const PokeLimits& limits, bool* lands) {
+    const std::uint64_t end = static_cast<std::uint64_t>(list_start) + bytes;
+    // Those install_cheats skips change nothing; a word that overlaps the
+    // list at all does (one half in it still changes it).
+    const auto in_list = [&](const GamePoke& p) {
+        if (!poke_target_ok(p, limits) || (p.conditional && !poke_check_ok(p, limits))) return false;
+        return p.address + 4ull > list_start && p.address < end;
+    };
+    bool any = false;
+    // Every pokeifequal first, so an unknown list is left whole.
     for (const GamePoke& p : pokes) {
-        // Those install_cheats skips change nothing.
-        if (!poke_target_ok(p, limits) || (p.conditional && !poke_check_ok(p, limits))) continue;
-        // A word that overlaps the list at all (one half in it still changes it).
-        if (p.address + 4ull <= list_start || p.address >= end) continue;
-        if (p.conditional) {
-            known = false;
-            return gct;
-        }
+        if (!in_list(p)) continue;
+        if (p.conditional) return false;
+        any = true;
+    }
+    if (lands) *lands = any;
+    if (!list) return true;
+    for (const GamePoke& p : pokes) {
+        if (!in_list(p)) continue;
         for (unsigned i = 0; i < 4; ++i) {
             const std::uint64_t at = static_cast<std::uint64_t>(p.address) + i;
             if (at < list_start || at >= end) continue;
             list[static_cast<std::size_t>(at - list_start)] = static_cast<std::uint8_t>(p.value >> (24 - 8 * i));
         }
     }
-    return list;
+    return true;
 }
 
 }  // namespace riftwii

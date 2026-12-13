@@ -607,22 +607,33 @@ void test_codes_writing_into_mem2_top() {
     // write off, so nothing is in the pad code's way.
     const std::uint32_t list_start = 0x80566528;
     const std::uint32_t line3 = list_start + 8 + 2 * 8;  // after the header and two lines
-    bool known = false;
     // install_cheats' limits (boot.cpp kPokeLimits).
     const PokeLimits limits{0x80000000u, 0x80A00000u - 4, 0x81800000u - 4};
+    // The list with the pokes applied, as launch does it: asked first
+    // whether any lands (no copy when none does), then poked in place.
+    bool lands = false;
+    const auto poked_at = [&](std::uint32_t at, const std::vector<GamePoke>& pokes, bool& known) {
+        Bytes list = table;
+        known = poke_code_list(nullptr, list.size(), at, pokes, limits, &lands);
+        if (known) EXPECT_TRUE(poke_code_list(list.data(), list.size(), at, pokes, limits));
+        return list;
+    };
+    bool known = false;
     std::vector<GamePoke> pokes(2);
     pokes[0].address = line3;
     pokes[0].value = 0x66200002;
     pokes[1].address = line3 + 4;
     pokes[1].value = 0;
-    Bytes poked = code_list_as_poked(table, list_start, pokes, limits, known);
+    Bytes poked = poked_at(list_start, pokes, known);
     EXPECT_TRUE(known);
+    EXPECT_TRUE(lands);
     EXPECT_EQ(codes_writing_into(poked.data(), poked.size(), 0x935CE520u, 0x935D0000u, &scan, 1).size(), 0u);
-    // Pokes outside the list leave it as it was.
+    // Pokes outside the list leave it as it was, and need no copy.
     pokes[0].address = list_start - 4;
     pokes[1].address = list_start + static_cast<std::uint32_t>(table.size());
-    poked = code_list_as_poked(table, list_start, pokes, limits, known);
+    poked = poked_at(list_start, pokes, known);
     EXPECT_TRUE(known);
+    EXPECT_FALSE(lands);
     EXPECT_TRUE(poked == table);
     // Pokes install_cheats skips change nothing: an unaligned one (whose
     // bytes would turn a harmless write into the table's) and one past its
@@ -630,31 +641,35 @@ void test_codes_writing_into_mem2_top() {
     pokes.resize(1);
     pokes[0].address = line3 + 1;
     pokes[0].value = 0x66200002;
-    poked = code_list_as_poked(table, list_start, pokes, limits, known);
+    poked = poked_at(list_start, pokes, known);
     EXPECT_TRUE(known);
+    EXPECT_FALSE(lands);
     EXPECT_TRUE(poked == table);
     pokes[0].address = 0x80A00000u;  // the list placed across the loader's start
-    poked = code_list_as_poked(table, 0x809FFFE0u, pokes, limits, known);
+    poked = poked_at(0x809FFFE0u, pokes, known);
     EXPECT_TRUE(known);
     EXPECT_TRUE(poked == table);
     pokes[0].address = 0x809FFFF0u;  // and a word below it, which is written
-    poked = code_list_as_poked(table, 0x809FFFE0u, pokes, limits, known);
+    poked = poked_at(0x809FFFE0u, pokes, known);
+    EXPECT_TRUE(lands);
     EXPECT_FALSE(poked == table);
     pokes[0].address = line3;
     pokes[0].conditional = true;
     pokes[0].check_address = 0x81800000u;
-    poked = code_list_as_poked(table, list_start, pokes, limits, known);
+    poked = poked_at(list_start, pokes, known);
     EXPECT_TRUE(known);
     EXPECT_TRUE(poked == table);
     EXPECT_TRUE(poke_target_ok(pokes[0], limits));
     EXPECT_FALSE(poke_check_ok(pokes[0], limits));
-    // A pokeifequal into the list can't be judged before the install: not known.
+    // A pokeifequal into the list can't be judged before the install: not
+    // known, and the list is left whole even with a plain poke before it.
     pokes[0].check_address = 0x80001000u;
-    pokes[0].address = line3;
-    pokes[0].conditional = true;
-    poked = code_list_as_poked(table, list_start, pokes, limits, known);
-    EXPECT_FALSE(known);
-    EXPECT_TRUE(poked == table);
+    pokes.insert(pokes.begin(), GamePoke{});
+    pokes[0].address = line3 + 4;
+    pokes[0].value = 0;
+    Bytes list = table;
+    EXPECT_FALSE(poke_code_list(list.data(), list.size(), list_start, pokes, limits));
+    EXPECT_TRUE(list == table);
 }
 
 void test_codes_writing_into() {

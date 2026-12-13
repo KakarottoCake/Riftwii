@@ -509,9 +509,9 @@ pads and the HOME Menu by the controller) is six builds of one blob
 each again without the HOME Menu), and a seventh for code builds: the
 full one without the HOME Menu and without the Switch Pro Controller's
 and DualShock 3's start-ups (`GCAD_NO_SPECIAL`, `riftwii_padln.bin`, last
-in the table), for a code build started with neither of those two. A game takes one of them, but all six
-were embedded in the DOL. They are the `pads` plugin's now
-(`plugins/pads/`), and the DOL keeps only their sizes.
+in the table), for a code build started with neither of those two. A game takes one of these seven.
+The first six used to be embedded in the DOL; all of them are the `pads`
+plugin's now (`plugins/pads/`), and the DOL keeps only their sizes.
 
 The Wii controller stand-ins (#587, `runtime/rtgcwii.c`) are ten more
 builds there: the full and adapter-only HOME Menu builds again with

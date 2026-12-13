@@ -3249,24 +3249,40 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // (one can switch a code off). A pokeifequal into the list can't be
     // judged yet, nor a list the slot B check can't read (install_cheats
     // then leaves the codes out): then none of this, and the check after
-    // the codes' run stays the only one, as before.
+    // the codes' run stays the only one, as before. The list is copied only
+    // when something changes it, and that copy (up to kMaxGctBytes) is
+    // checked: without room, the check after the codes' run is the only one
+    // too. Unchanged, the list itself is read: install_cheats, the only one
+    // that changes it, runs after the plan.
     static std::vector<std::uint8_t> poked_list;
-    poked_list.clear();
+    std::vector<std::uint8_t>().swap(poked_list);
     if (code_build) {
-        std::vector<std::uint8_t> installed = g_extras.cheat_gct;
-        bool known = true;
-        if (slot_b_codes_switched_off()) {
-            SlotBScan scan;
-            switch_off_slot_b_codes(installed, &scan);
-            known = scan.valid;
+        const std::vector<std::uint8_t>& gct = g_extras.cheat_gct;
+        const bool slot_b = slot_b_codes_switched_off();
+        bool lands = false;
+        bool known = poke_code_list(nullptr, gct.size(), g_extras.code_list_start, g_extras.pokes, kPokeLimits, &lands);
+        if (known && !slot_b && !lands) {
+            extras.pad.code_list = gct.data();
+            extras.pad.code_list_bytes = gct.size();
+        } else if (known && !try_assign_range(poked_list, gct.begin(), gct.end())) {
+            logf("GameCube adapter: no room for a copy of the code list (%u bytes), so where its codes write is "
+                 "checked only after their first run\n",
+                 static_cast<unsigned>(gct.size()));
+        } else if (known) {
+            if (slot_b) {
+                SlotBScan scan;
+                switch_off_slot_b_codes(poked_list, &scan);
+                known = scan.valid;
+            }
+            if (known) {
+                poke_code_list(poked_list.data(), poked_list.size(), g_extras.code_list_start, g_extras.pokes,
+                               kPokeLimits);
+                extras.pad.code_list = poked_list.data();
+                extras.pad.code_list_bytes = poked_list.size();
+            }
         }
-        if (known)
-            poked_list = code_list_as_poked(installed, g_extras.code_list_start, g_extras.pokes, kPokeLimits, known);
-        if (known) {
-            extras.pad.code_list = poked_list.data();
-            extras.pad.code_list_bytes = poked_list.size();
-        } else {
-            poked_list.clear();
+        if (!known) {
+            std::vector<std::uint8_t>().swap(poked_list);
             logf("GameCube adapter: the code list as it will be installed can't be told yet (a pokeifequal in "
                  "gameconfig.txt changes it, or the slot B check can't read it), so where its codes write is checked "
                  "only after their first run\n");

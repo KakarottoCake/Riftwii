@@ -59,13 +59,14 @@ struct PokeLimits {
 bool poke_target_ok(const GamePoke& p, const PokeLimits& limits);
 bool poke_check_ok(const GamePoke& p, const PokeLimits& limits);
 
-// A code list (`gct`, as written at `list_start`) with the pokes that land in
-// it applied, as install_cheats leaves it before the codes' first run (the
-// pokes it skips, skipped). A pokeifequal into the list can't be judged
-// before then (what it checks is only there at install): `known` is false
-// and the list comes back unpoked.
-std::vector<std::uint8_t> code_list_as_poked(const std::vector<std::uint8_t>& gct, std::uint32_t list_start,
-                                             const std::vector<GamePoke>& pokes, const PokeLimits& limits,
-                                             bool& known);
+// Applies to a code list (`bytes` long, as written at `list_start`) the
+// pokes that land in it, in place, as install_cheats leaves it before the
+// codes' first run (the pokes it skips, skipped). A pokeifequal into the
+// list can't be judged before then (what it checks is only there at
+// install): false, with the list left as it was. With `list` null nothing
+// is written, and `lands` only tells whether a poke would change it, so the
+// caller copies the list only when one does.
+bool poke_code_list(std::uint8_t* list, std::size_t bytes, std::uint32_t list_start,
+                    const std::vector<GamePoke>& pokes, const PokeLimits& limits, bool* lands = nullptr);
 
 }  // namespace riftwii
