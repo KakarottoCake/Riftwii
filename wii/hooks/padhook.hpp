@@ -511,7 +511,10 @@ struct AfterCodes {
     bool pad_stays = true;
     riftwii::CodeSettled settled;
 };
-AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger);
+// `translator_stays`: a code build's Pro Controller translator alone kept its
+// memory through the codes (translator_stays_after_codes); its hook comes
+// out with the rest of the walk if not.
+AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger, bool translator_stays = true);
 
 // After Return to RiftWii has been patched in for the channel (the Reset
 // leaves through the game's OSReturnToMenu, which starts it): turns the

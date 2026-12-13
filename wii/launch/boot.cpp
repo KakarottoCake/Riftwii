@@ -1872,13 +1872,14 @@ bool scan_extras_mem2_code(const DolHeader& dol, Mem2CodeScan& scan) {
     return true;
 }
 
-// A code build's translator alone (#710) has no check after the codes' run,
-// as the adapter's code has (keep_pad_after_codes), so a code that may write
-// into its blob, its state or its jumps in low memory, by what the list
-// alone says, keeps it out, as the adapter's plan keeps its own place clear
-// (code_writes_into in padhook.cpp). A list nothing can read (a poke lands
-// on it, or no room for the scan) keeps it out too. True with `why` set when
-// it must stay out.
+// A code build's translator alone (#710): a code that may write into its
+// blob, its state or its jumps in low memory, by what the list alone says,
+// keeps it out, as the adapter's plan keeps its own place clear
+// (code_writes_into in padhook.cpp). The check after the codes' run
+// (translator_stays_after_codes) catches the rest, but would leave a code
+// build that always hits it with no translator and no reason given at
+// planning. A list nothing can read (a poke lands on it, or no room for the
+// scan) keeps it out too. True with `why` set when it must stay out.
 bool translator_meets_codes(const PadHook& pad, const WpadLogHook& wlog, std::string& why) {
     if (pad.code_list == nullptr || pad.code_list_bytes == 0) {
         why = "where the code list writes can't be told (a poke changes the list), and nothing checks the "
@@ -2279,7 +2280,8 @@ void install_game_extras(GameExtras& extras) {
 void install_wpad_log_last(GameExtras& extras) {
     if (extras.wlog.active) {
         std::string why;
-        if (!install_wpad_log(extras.wlog, why)) logf("%s: off: %s\n", wlog_name(extras.wlog), why.c_str());
+        if (!install_wpad_log(extras.wlog, why, &extras.ledger))
+            logf("%s: off: %s\n", wlog_name(extras.wlog), why.c_str());
         else if (extras.pad.active && extras.wlog.record) log_pad_diagnostics(extras.pad.code_base, extras.wlog.print_entry);
     }
     // Keep shared mappings after the codes only if an extra actually went
@@ -4390,6 +4392,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // onto the stack before the resident's data goes over this loader's MEM2
     // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
     PadKeep pad_keep = pad_keep_of(extras.pad, extras.ledger);
+    TranslatorKeep translator_keep = translator_keep_of(extras.wlog);
     const CodeLedger code_ledger = extras.ledger;
     // The last moment for the menu's music: libogc shuts down next, and
     // the game then takes the DSP and the audio interrupt.
@@ -4410,10 +4413,16 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     if (options.ctgpr) start_ctgp_memory_map(*options.ctgpr);
     if (codes_first && !debug_off("prerun")) {
         note_pad_before_codes(pad_keep);
+        note_translator_before_codes(translator_keep);
         run_codes_before_game();
         // The adapter's hooks need MEM2 mapped for code and their memory as
-        // it was before the codes; out again where a code changed it.
-        keep_pad_after_codes(pad_keep, code_ledger);
+        // it was before the codes; out again where a code changed it. The
+        // translator's hook likewise (#710).
+        const bool translator_stays = translator_stays_after_codes(translator_keep);
+        if (!translator_stays)
+            logf("Pro Controller translation: off: a code changed its memory, or gave it to the game's heap, in the "
+                 "codes' run before the game; its hook is taken back out\n");
+        keep_pad_after_codes(pad_keep, code_ledger, translator_stays);
     }
     if (!late.empty()) {
         // The start file's parts over this loader: the stub, its table and

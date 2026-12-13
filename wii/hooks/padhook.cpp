@@ -3693,7 +3693,7 @@ public:
 
 }  // namespace
 
-AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger) {
+AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger, bool translator_stays) {
     // Whether the pad's hooks stay, judged against the memory and the bounds
     // just before the codes: a bound only where a code changed it and it now
     // gives the pad code's memory to the game's heap. Decided before anything
@@ -3714,7 +3714,7 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     // extra recorded are put back only while an installed extra needs them
     // (ledger.mappings_needed_by_extras), not for a pad that isn't there,
     // or a code's own start-up write there would be undone (CodeRabbit on #753).
-    const bool stays[riftwii::kCodeOwners] = {keep.active && pad_stays, true, true};
+    const bool stays[riftwii::kCodeOwners] = {keep.active && pad_stays, true, true, translator_stays};
     WiiCodeMemory memory;
     AfterCodes result;
     result.pad_stays = pad_stays;

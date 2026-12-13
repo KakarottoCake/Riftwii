@@ -304,7 +304,7 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     return true;
 }
 
-bool install_wpad_log(WpadLogHook& hook, std::string& why) {
+bool install_wpad_log(WpadLogHook& hook, std::string& why, riftwii::CodeLedger* ledger) {
     if (!hook.active) return false;
     const rt_wlog_header& h = *reinterpret_cast<const rt_wlog_header*>(hook.code_base);
     rt_wlog_context* ctx = reinterpret_cast<rt_wlog_context*>(hook.code_base + h.context_offset);
@@ -386,6 +386,24 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
         store_word(hook.exit_site, to_exit);
         sync_code(hook.exit_site & ~31u, 32);
     }
+    if (!hook.record && ledger != nullptr) {
+        // Into the ledger before the branch goes in: without room there it
+        // stays out, as nothing could take it back out after the codes. No
+        // other owner hooks IOS_IoctlvAsync; if one ever does, it stays out
+        // too rather than lose track of whose replay holds what.
+        for (unsigned owner = 0; owner < riftwii::kCodeOwners; ++owner) {
+            if (ledger->find(static_cast<riftwii::CodeOwner>(owner), hook.ioctlv) >= 0) {
+                why = "another of RiftWii's hooks is on IOS_IoctlvAsync";
+                hook.active = false;
+                return false;
+            }
+        }
+        if (ledger->add_hook(riftwii::CodeOwner::Translator, hook.ioctlv, load_word(hook.ioctlv), to_ioctlv) < 0) {
+            why = "no room in the list of RiftWii's hooks for the clean-up after the codes";
+            hook.active = false;
+            return false;
+        }
+    }
     if (to_ioctlv != 0) {
         store_word(hook.ioctlv, to_ioctlv);
         sync_code(hook.ioctlv & ~31u, 32);
@@ -403,6 +421,49 @@ bool install_wpad_log(WpadLogHook& hook, std::string& why) {
          "Wii Menu\n", hooked, to_ioctlv == 0 ? "" : ctx->flags ? " and IOS_IoctlvAsync (trace, translator)"
                                                                  : " and IOS_IoctlvAsync (trace)");
     return true;
+}
+
+namespace {
+
+// FNV-1a over the translator's memory, as pad_memory_sum does the adapter's.
+std::uint32_t translator_memory_sum(const TranslatorKeep& keep) {
+    std::uint32_t sum = 2166136261u;
+    const auto add = [&sum](std::uint32_t base, std::uint32_t bytes) {
+        const auto* p = reinterpret_cast<const std::uint8_t*>(base);
+        for (std::uint32_t i = 0; i < bytes; ++i) sum = (sum ^ p[i]) * 16777619u;
+    };
+    add(keep.code_base, keep.code_bytes);
+    add(keep.state_base, keep.state_bytes);
+    add(keep.jump, 16);
+    return sum;
+}
+
+}  // namespace
+
+TranslatorKeep translator_keep_of(const WpadLogHook& hook) {
+    TranslatorKeep keep;
+    if (!hook.active || hook.record || hook.veneer == 0) return keep;
+    keep.active = true;
+    keep.code_base = hook.code_base;
+    keep.code_bytes = hook.code_bytes;
+    keep.state_base = hook.state_base;
+    keep.state_bytes = hook.state_bytes;
+    keep.jump = hook.veneer + 32;  // install_wpad_log's IOS_IoctlvAsync slot
+    return keep;
+}
+
+void note_translator_before_codes(TranslatorKeep& keep) {
+    if (!keep.active) return;
+    keep.sum = translator_memory_sum(keep);
+    keep.arena2_hi = load_word(kMem2ArenaEndField);
+}
+
+bool translator_stays_after_codes(const TranslatorKeep& keep) {
+    if (!keep.active) return true;
+    const std::uint32_t lowest = std::min(keep.code_base, keep.state_base);
+    const std::uint32_t arena2_hi = load_word(kMem2ArenaEndField);
+    const bool arena_clear = arena2_hi == keep.arena2_hi || arena2_hi <= lowest;
+    return arena_clear && translator_memory_sum(keep) == keep.sum;
 }
 
 }  // namespace riftwii::wii
