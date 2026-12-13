@@ -2041,20 +2041,39 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     }
     reserve_top(out.fault.active, out.fault.new_arena2_hi);
     // The Wii Remote log and the Wii U Pro Controller translator: below all
-    // of the above, when the menu saw a Pro Controller.
+    // of the above, when the menu saw a Pro Controller. A code build has no
+    // room for the log (MEM1's top and MEM2's bottom are the mod's), so it
+    // gets the translator alone, at MEM2's top like the adapter's code and
+    // the crash recorder, through jumps in low memory (#710: a Pro worked
+    // in Brawl but not in Super Smash Bros. REX).
     std::string why;
     const PadPairings pairings = ReadPadPairings();
-    const bool wanted = wpad_log_wanted(pairings.pro.size(), out.pad.active, why);
+    const bool translator_alone = ctx.code_build && !ctx.clears_mem1_top;
+    const char* const what = translator_alone ? "Pro Controller translation" : "Wii Remote log";
+    const bool wanted = translator_alone ? pro_translator_alone_wanted(pairings.pro.size(), why)
+                                         : wpad_log_wanted(pairings.pro.size(), out.pad.active, why);
     if (!wanted) {
         // Said only when a setting turned it off or a Pro is paired: most
         // launches never want it.
-        if (why == "wpad_log = off" || !pairings.pro.empty()) logf("Wii Remote log: off: %s\n", why.c_str());
+        if (why == "wpad_log = off" || why == "pro_controller = off" || !pairings.pro.empty())
+            logf("%s: off: %s\n", what, why.c_str());
     } else if (ctx.gx_protected) {
-        logf("Wii Remote log: off: the game checks its own code (MetaFortress)\n");
-    } else if (whole_mem1 && !mem2_top_extras) {
+        logf("%s: off: the game checks its own code (MetaFortress)\n", what);
+    } else if (whole_mem1 && !mem2_top_extras && !translator_alone) {
         logf("Wii Remote log: off: %s\n", whole_mem1_why);
     } else if (debug_off("wpadlog")) {
-        logf("Wii Remote log: off: debug_off\n");
+        logf("%s: off: debug_off\n", what);
+    } else if (translator_alone) {
+        logf("Pro Controller translation: on (%s): the translator alone, at MEM2's top (a code build has no room "
+             "for the Wii Remote log)\n",
+             why.c_str());
+        const std::uint32_t no_ios[4] = {0, 0, 0, 0};
+        const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
+        if (!plan_wpad_log(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo), no_ios,
+                           known_ioctlv, pairings.pro,
+                           true, false, patches, out.wlog, why, hook_placement(kWlogVeneers))) {
+            logf("Pro Controller translation: off: %s\n", why.c_str());
+        }
     } else {
         logf("Wii Remote log: on (%s)\n", why.c_str());
         std::uint32_t known_ios[4] = {0, 0, 0, 0};
@@ -3240,6 +3259,18 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // blobs there were wiped and the screenshot hook then wrote through a
     // null state (the crash at Start Game on a console; in Dolphin too).
     const bool clears_mem1_top = game_clears_mem1_top(probe.header.game_id);
+    // A code build's Pro Controller translator is planned with the other
+    // extras, after boot.log ends when a virtual SD card is on the SD card
+    // (Super Smash Bros. REX in #710): whether it was wanted is said now,
+    // while the log is open, and where it went with the extras (or on
+    // screen).
+    if (code_build && !clears_mem1_top) {
+        std::string why;
+        if (pro_translator_alone_wanted(ReadPadPairings().pro.size(), why))
+            logf("Pro Controller translation: wanted (%s); where it goes is planned with the extras below (on screen "
+                 "if this log ends first)\n",
+                 why.c_str());
+    }
     // Twilight Princess keeps MEM2's bottom for itself whatever the arena
     // says: its working data goes to MEM2's top instead. MEM1 stays usable
     // for code, the controller stand-in and the return stub.

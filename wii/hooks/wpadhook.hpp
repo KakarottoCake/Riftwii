@@ -74,6 +74,11 @@ void note_wiiu_pro_seen();
 // a mapped USB pad is connected and the shared pad hook is active
 // (the console's `pro_pairings` only go into `why`, for boot.log).
 bool wpad_log_wanted(std::size_t pro_pairings, bool pad_hook_active, std::string& why);
+// A code build's: the Pro Controller translator alone, never the log (a
+// code build has no room for it). Wanted when a Pro Controller was seen in
+// the menu, or with pro_controller = every (a test); not with
+// pro_controller = off or wpad_log = off. `why` says which, for boot.log.
+bool pro_translator_alone_wanted(std::size_t pro_pairings, std::string& why);
 // Whether the translator runs (settings.txt pro_controller, on unless off).
 bool pro_translator_wanted();
 // settings.txt pro_controller = every: every link is taken as a Pro
