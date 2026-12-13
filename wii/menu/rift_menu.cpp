@@ -813,6 +813,22 @@ static void Place(GuiText& t, int x, int y, bool centre = false)
 	t.SetPosition(x, y);
 }
 
+// A text that rolls up when it is longer than its lines (SCROLL::VERTICAL).
+// GuiText::SetText starts the roll over from the top, and pages set their
+// help note on every pass of their loop: given the text it already shows,
+// this one keeps its place, so a long note gets past its first lines. It
+// compares with the text it really holds, so a change made through a
+// GuiText& (WaitForDriveScan) counts too.
+struct RollingText : GuiText {
+	using GuiText::GuiText;
+	bool Shows(const char* t) const { return t && origText && std::strcmp(t, origText) == 0; }
+	void SetText(const char* t)
+	{
+		if (Shows(t)) return;
+		GuiText::SetText(t);
+	}
+};
+
 // Keep the familiar 40-pixel inset at 4:3. Wider pages retain the TV's
 // five-percent margin plus eight pixels for the cards' soft shadows.
 struct PageBounds {
@@ -3694,7 +3710,7 @@ private:
 	Dim dim;
 	Panel panel;
 	GuiText titleTxt;
-	GuiText bodyTxt;
+	RollingText bodyTxt;
 	SkinButton okBtn;
 	SkinButton cancelBtn;
 	PopupDefaultHighlight defaultHighlight;
@@ -6783,7 +6799,7 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(first);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, page.left + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -7393,7 +7409,7 @@ static void MenuEmulatedNandMiis(const std::string& folder)
 	int active = 0;
 	emulatedList.SetKeysActive(false);
 	NoteCard noteCard(page.left);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, page.left + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -8265,10 +8281,11 @@ static int MenuSource(FrontendState& state)
 	// to 13 points; one longer still (a translation of "No games found
 	// (usb:/wbfs, ...)") shows its lines in turn, as a page's long help
 	// does, rather than ending in "...".
-	struct StatusLine : GuiText {
-		using GuiText::GuiText;
+	struct StatusLine : RollingText {
+		using RollingText::RollingText;
 		void SetText(const char* text)
 		{
+			if (Shows(text)) return;  // a note set again keeps its size and its place in the roll
 			GuiText::SetText(text);
 			for (int size = 15; size >= 13; --size) {
 				SetFontSize(size);
@@ -12585,7 +12602,7 @@ static void RunRowPage(const std::string& title, const std::string& subtitle, st
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(initial);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines (a long translation) rolls up, not cut (CodeRabbit on #651)
@@ -16327,7 +16344,7 @@ static void MenuCheats(FrontendState& state)
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt(fileNote.c_str(), 15, skin::kInkSoft);
+	RollingText noteTxt(fileNote.c_str(), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a long cheat note rolls up, not cut
@@ -16661,7 +16678,7 @@ static bool MenuPickCodes(const FrontendState& state, std::string& key)
 	// not the way up.
 	const auto firstRow = [&]() { return folder != "sd:" && rows.size() > 1 ? 1 : 0; };
 	list.Select(firstRow());
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -16823,7 +16840,7 @@ static bool MenuPickMusic(std::string& choice)
 	// In a folder, its first song or folder, not the way up.
 	const auto firstRow = [&]() { return folder.empty() ? 0 : std::min<int>(2, static_cast<int>(rows.size()) - 1); };
 	list.Select(firstRow());
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -17006,7 +17023,7 @@ static bool MenuPickFolder(std::string& picked, bool packs = false)
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -17114,7 +17131,7 @@ static bool MenuPackFolder(std::string& folder)
 	};
 	fill();
 	list.Select(0);
-	GuiText noteTxt(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."), 15, skin::kInkSoft);
+	RollingText noteTxt(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -17225,7 +17242,7 @@ static bool MenuGameFolders(std::vector<std::string>& folders)
 	list.SetRows(&rows);
 	// With no folders yet, Add is the only thing to do.
 	list.Select(static_cast<int>(rows.size()) - 1);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -17433,7 +17450,7 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -18092,7 +18109,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, page.left + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines (a long translation) rolls up, not cut
@@ -19004,7 +19021,7 @@ static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game
 	Place(source, contentX, 130);
 	source.SetWrap(true, contentWidth, 1);
 	std::string message = launchable ? reasons : tr(why.c_str());
-	GuiText note(message.c_str(), 18, skin::kInk);
+	RollingText note(message.c_str(), 18, skin::kInk);
 	Place(note, contentX, 160);
 	note.SetWrap(true, contentWidth, 4);
 	note.SetScroll(SCROLL::VERTICAL);
@@ -19305,7 +19322,7 @@ static int MenuHome(FrontendState& state)
 	HideButton(reportBtn);
 	// Both help lines fit above the controls band, even at 4:3. Longer
 	// errors and translated help scroll through this same two-line area.
-	GuiText statusTxt("", 15, skin::kInkSoft);
+	RollingText statusTxt("", 15, skin::kInkSoft);
 	Place(statusTxt, page.left, 366);
 	statusTxt.SetWrap(true, page.Width(), 2);
 	statusTxt.SetScroll(SCROLL::VERTICAL);
@@ -20237,7 +20254,7 @@ static void GcAdapterTestPage()
 	GuiText portTxt[GCAD_PORTS] = {GuiText("", 17, skin::kInkSoft), GuiText("", 17, skin::kInkSoft),
 		GuiText("", 17, skin::kInkSoft), GuiText("", 17, skin::kInkSoft)};
 	for (unsigned p = 0; p < GCAD_PORTS; ++p) Place(portTxt[p], 56, 150 + static_cast<int>(p) * 26);
-	GuiText noteTxt(tr("Press buttons on a controller in the adapter, or on a USB pad, to see them here. In a game that supports the GameCube controller, they fill the ports that have no controller plugged in."),
+	RollingText noteTxt(tr("Press buttons on a controller in the adapter, or on a USB pad, to see them here. In a game that supports the GameCube controller, they fill the ports that have no controller plugged in."),
 		15, skin::kInkDim);
 	// Three lines end near 318, about as far above the sheet's edge as the
 	// status line is below its top.
@@ -21290,7 +21307,7 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 	GuiText factsTxt("", 14, skin::kInkSoft);
 	Place(factsTxt, kPreviewX, kPreviewY + ThemePreview::kHeight + 10);
 	factsTxt.SetWrap(true, ThemePreview::kWidth, 4);
-	GuiText noteTxt(tr("Getting the list of themes..."), 15, skin::kInkSoft);
+	RollingText noteTxt(tr("Getting the list of themes..."), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -21597,7 +21614,7 @@ static void MenuRiiTag(const std::string& discordId)
 	pictureTxt.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 	pictureTxt.SetPosition(0, RiiTagPicture::kY + riftwii::kRiiTagShownHeight / 2 - 10);
 	NoteCard noteCard;
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
@@ -22873,7 +22890,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	list.Select(twoPane ? pane->rowMemory[static_cast<int>(section)] : 0);
 	if (twoPane) list.SetKeysActive(false);
 	const int noteLines = NoteCard::kLines;  // four lines of 13 points end at y 402 at 4:3, 15 points at y 410 at 16:9
-	GuiText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
+	RollingText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
 	Place(noteTxt, noteX + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, noteW, noteLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut

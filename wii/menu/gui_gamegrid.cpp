@@ -835,10 +835,12 @@ void GuiGameGrid::DrawNameTile(int index, Slot& s, float x, float y, bool on, in
     Menu_DrawRectangle(bx, by, bw, 3, skin::WithAlpha(item.hue, alpha), 1);
     const float dx = -grow * (tileW / 2.0f - kTextLeft), dy = -grow * (tileH / 2.0f - 9);
     // Two lines 18 apart or three smaller ones 15 apart, ending above the
-    // ID (y + tileH - 26); four 14 apart take the ID's place.
+    // ID (y + tileH - 26); four 13 apart take the ID's place, from higher
+    // up so the fourth line's letters end above the badge row's boxes
+    // (source and MODS, from y + tileH - 27).
     const int lineCount = s.nameLines;
-    const int firstLine = lineCount == 4 ? 6 : lineCount == 3 ? 7 : 9;
-    const int lineGap = lineCount == 4 ? 14 : lineCount == 3 ? 15 : 18;
+    const int firstLine = lineCount == 4 ? 3 : lineCount == 3 ? 7 : 9;
+    const int lineGap = lineCount == 4 ? 13 : lineCount == 3 ? 15 : 18;
     for (int l = 0; l < lineCount; ++l) {
         s.lines[l]->SetPosition(static_cast<int>(x + kTextLeft + dx), static_cast<int>(y + firstLine + l * lineGap + dy));
         s.lines[l]->Draw();
