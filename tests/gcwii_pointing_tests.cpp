@@ -314,7 +314,7 @@ void TestHorizon() {
     EXPECT_EQ(f.horizon[1], 0);
 }
 
-// R (or its analog trigger past a third) shakes it; X (1) and L don't.
+// R (or its analog trigger pushed about a fifth of the way) shakes it; X (1) and L don't.
 void TestShake() {
     rtgcwii w = fresh();
     Pads p;

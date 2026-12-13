@@ -53,7 +53,7 @@ rtgcwii fresh() {
     return w;
 }
 
-// The buttons, one by one, and the triggers past a third of the way.
+// The buttons, one by one, and the triggers pushed about a fifth of the way.
 void TestMapping() {
     std::uint8_t pad[12] = {};
     const struct {
@@ -67,9 +67,9 @@ void TestMapping() {
         EXPECT_EQ(rtgcwii_map_nunchuk(pad), c.wii);
     }
     pad[0] = pad[1] = 0;
-    pad[6] = 84;  // L just short of a third
+    pad[6] = 47;  // L just short of the point
     EXPECT_EQ(rtgcwii_map_nunchuk(pad), 0u);
-    pad[6] = 85;
+    pad[6] = 48;
     EXPECT_EQ(rtgcwii_map_nunchuk(pad), kNcZ);
     pad[6] = 0;
     pad[7] = 200;

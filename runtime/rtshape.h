@@ -127,7 +127,7 @@ struct rtshape_out {
  * sticks, A B X Y as a b x y, L and R as themselves, Z as ZR, Start as +,
  * the D-pad as the D-pad. Wii Remote + Nunchuk: A and B as A and B, Y as
  * 2, Z as -, Start as +, the D-pad as the D-pad, L as the Nunchuk's Z and
- * R as its C (each also from its analog trigger, pushed past a third of
+ * R as its C (each also from its analog trigger, pushed about a fifth of
  * the way, as a Nunchuk's buttons need no hard press); X is the shake.
  * Sideways: A as 2, B as 1, X as A, Y as B, Z as -, Start as +, and the
  * D-pad and the control stick (past half way) as the Wii Remote's D-pad
