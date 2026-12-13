@@ -87,15 +87,18 @@ int rtshot_pads(struct rtshot_input* in, uint8_t* status);
  * last seen in `down` and `masking`: rtshot_pads on every port, and the
  * adapter's pad code on the ports its stand-ins play (runtime/pad), which
  * it hides from the game's PADRead before the screenshot blob's hook sees
- * them, and reads itself in a game with no PADRead. Inline, so the pad
- * code needs no more of this file. Returns 1 when one completed it. */
+ * them, and reads itself in a game with no PADRead. Down and masking
+ * follow every port, so a port that only just became one of `ports` (a
+ * controller that has just arrived, or a channel a real Wii Remote has
+ * just left) brings the Down it already held, or has let go of, with it;
+ * only a port in `ports` takes a screenshot. Inline, so the pad code needs
+ * no more of this file. Returns 1 when one completed it. */
 static inline int rtshot_pad_combo(uint8_t* down, uint8_t* masking, uint8_t* status, uint32_t ports) {
     uint32_t i;
     int fired = 0;
     for (i = 0; i < RTSHOT_PADS; ++i) {
         uint8_t* s = status + i * 12u;
         uint32_t buttons, d, l, r;
-        if (!((ports >> i) & 1u)) continue;
         if (s[10] != 0) {  /* err: no pad there, or no new data */
             if ((int8_t)s[10] == -1) down[i] = masking[i] = 0;  /* unplugged */
             continue;
@@ -107,7 +110,7 @@ static inline int rtshot_pad_combo(uint8_t* down, uint8_t* masking, uint8_t* sta
         if (masking[i]) {
             if (d) s[1] = (uint8_t)(s[1] & ~RTSHOT_PAD_DOWN);
             else masking[i] = 0;
-        } else if (d && !down[i] && l && r) {
+        } else if (((ports >> i) & 1u) && d && !down[i] && l && r) {
             masking[i] = 1;
             s[1] = (uint8_t)(s[1] & ~RTSHOT_PAD_DOWN);
             fired = 1;

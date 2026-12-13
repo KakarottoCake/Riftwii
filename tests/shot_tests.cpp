@@ -440,7 +440,7 @@ void test_pad_combo_ports() {
     set(0, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);  // port 0 isn't the pad code's
     EXPECT_EQ(status[1] & RTSHOT_PAD_DOWN, RTSHOT_PAD_DOWN);          // and is left as it was
-    EXPECT_EQ(down[0], 0u);
+    EXPECT_EQ(down[0], 1u);  // though its Down is followed, for when it becomes one
     set(0, 0, -1);
     hide(1);
     EXPECT_EQ(rtshot_pads(&blob, status), 0);
@@ -465,6 +465,42 @@ void test_pad_combo_ports() {
     set(2, combo);
     EXPECT_EQ(rtshot_pad_combo(down, masking, status, 0u), 0);
     EXPECT_EQ(status[24 + 1] & RTSHOT_PAD_DOWN, RTSHOT_PAD_DOWN);
+}
+
+// A port that becomes the stand-in's between two reads keeps the Down it had:
+// a controller that arrives with Down held, then adds L and R, took no shot;
+// one whose Down was let go while a real Wii Remote had its channel can take
+// the next one.
+void test_pad_combo_ports_change() {
+    std::uint8_t down[4] = {}, masking[4] = {};
+    std::uint8_t status[48] = {};
+    auto set = [&](int port, unsigned buttons, int err = 0) {
+        std::uint8_t* s = status + port * 12;
+        for (int k = 0; k < 12; ++k) s[k] = 0;
+        s[0] = std::uint8_t(buttons >> 8);
+        s[1] = std::uint8_t(buttons);
+        s[10] = std::uint8_t(err);
+    };
+    const unsigned combo = RTSHOT_PAD_L | RTSHOT_PAD_R | RTSHOT_PAD_DOWN;
+    for (int p = 0; p < 4; ++p) set(p, 0, -1);
+    // Arrives with Down alone, before the stand-in has it.
+    set(1, RTSHOT_PAD_DOWN);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 0u), 0);
+    set(1, combo);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 0);
+    EXPECT_EQ(status[12 + 1] & RTSHOT_PAD_DOWN, RTSHOT_PAD_DOWN);
+    // A shot, then a real Wii Remote takes the channel while Down is let go.
+    set(1, RTSHOT_PAD_L | RTSHOT_PAD_R);
+    rtshot_pad_combo(down, masking, status, 1u << 1);
+    set(1, combo);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 1);
+    set(1, RTSHOT_PAD_L | RTSHOT_PAD_R);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 0u), 0);
+    EXPECT_EQ(masking[1], 0u);
+    // The Wii Remote leaves: the next press is a shot.
+    set(1, combo);
+    EXPECT_EQ(rtshot_pad_combo(down, masking, status, 1u << 1), 1);
+    EXPECT_EQ(status[12 + 1] & RTSHOT_PAD_DOWN, 0u);
 }
 
 void test_vi_frame() {
@@ -634,6 +670,7 @@ int main() {
     test_remote_combo();
     test_pad_combo();
     test_pad_combo_ports();
+    test_pad_combo_ports_change();
     test_vi_frame();
     test_shot_file();
     test_wide();
