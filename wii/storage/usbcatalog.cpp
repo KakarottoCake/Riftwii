@@ -3525,6 +3525,16 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
         g_d2x_usb_drive_failed = true;
         return false;
     }
+    if (ums::SectorBytes() != kUsbSectorBytes) {
+        // d2x reads Wii games in 512-byte sectors, as the GameCube and RVZ
+        // launches already check: a 4 KiB-sector drive would be misread.
+        logf("USB (d2x): the drive has %u-byte sectors, and d2x reads only 512-byte ones, so the game is not "
+             "started\n",
+             static_cast<unsigned>(ums::SectorBytes()));
+        error = d2x_sector_size_problem(ums::SectorBytes(), "Wii games");
+        g_d2x_usb_drive_failed = true;
+        return false;
+    }
     char id[7];
     for (int i = 0; i < 6; ++i) id[i] = first[i] >= 0x20 && first[i] < 0x7F ? static_cast<char>(first[i]) : '.';
     id[6] = 0;
@@ -3537,6 +3547,26 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
         error = d2x_usb_other_drive_error();
         g_d2x_usb_drive_failed = true;
         return false;
+    }
+    // The check above reads only the image's first piece. Reading the
+    // start of its last one too shows in boot.log whether the drive
+    // answers as well further into the file (#674: a game that stalled
+    // once it was running, after a normal launch).
+    if (list.entries.size() > 1) {
+        const D2xFragment& last = list.entries.back();
+        const u64 tail_started = gettime();
+        const bool tail_ok = ums::Read(last.sector, 1, first);
+        logf("USB (d2x): The image's last piece (disc sector %u, drive sector %u) %s in %u ms.\n",
+             static_cast<unsigned>(last.offset), static_cast<unsigned>(last.sector),
+             tail_ok ? "read fine" : "could not be read",
+             static_cast<unsigned>(ticks_to_millisecs(gettime() - tail_started)));
+        if (ums::Stuck()) {
+            logf("USB (d2x): d2x stopped answering while reading the image's last piece, so the game is not "
+                 "started\n");
+            error = d2x_usb_unreadable_error(kD2xStuckReason);
+            g_d2x_usb_drive_failed = true;
+            return false;
+        }
     }
     return true;
 }
