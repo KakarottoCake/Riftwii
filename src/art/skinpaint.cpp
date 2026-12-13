@@ -3,6 +3,7 @@
 #include "riftwii/skinpaint.hpp"
 
 #include "riftwii/inputicons.hpp"
+#include "disccase_data.hpp"
 
 #include <cmath>
 #include <algorithm>
@@ -587,33 +588,27 @@ struct Painter {
         return c;
     }
 
-    // The disc drive's box: a pale blue case like a drive's front, the
-    // slot across its top, the disc behind the clear sleeve, the sleeve
-    // catching the light from the top left.
+    // The disc drive's box: a disc floating over a light blue stage under
+    // a white band, as a Wii case's cover (tools/art/disc_case.png, stored
+    // as 256 colours by tools/make_disc_case.py). The same picture in every
+    // theme; a theme can still give its own disc_case.png.
     Canvas DiscCase() const {
-        Canvas c(128, 176);
-        c.rounded_gradient(0, 0, 128, 176, 7, rgba(0xEEF4FB), rgba(0xB7CCE6));
-        c.rounded_border(0, 0, 128, 176, 7, 2, rgba(0x8EA8C8));
-        // The drive: a blue band with its slot.
-        c.rounded_gradient(7, 8, 114, 30, 5, rgba(0x4C8FE0), rgba(0x2C63B0));
-        c.rounded_rect(18, 21, 92, 5, 2.5f, rgba(0x163A6E));
-        c.rect(22, 22, 84, 1, rgba(0xFFFFFF, 70));
-        // The disc, half out of the slot's way.
-        const Canvas disc = GlossyDisc(108);
-        const int ox = 10, oy = 56;
-        for (int y = 0; y < disc.height(); ++y)
-            for (int x = 0; x < disc.width(); ++x) {
-                const Rgba s = disc.at(x, y);
-                if (s.a == 0) continue;
-                const Rgba d = c.at(ox + x, oy + y);
-                const int a = s.a;
-                c.put(ox + x, oy + y,
-                      Rgba{static_cast<std::uint8_t>((s.r * a + d.r * (255 - a)) / 255),
-                           static_cast<std::uint8_t>((s.g * a + d.g * (255 - a)) / 255),
-                           static_cast<std::uint8_t>((s.b * a + d.b * (255 - a)) / 255), d.a});
+        Canvas c(kDiscCaseWidth, kDiscCaseHeight);
+        for (int y = 0; y < kDiscCaseHeight; ++y)
+            for (int x = 0; x < kDiscCaseWidth; ++x) {
+                const unsigned index = kDiscCaseIndices[y * kDiscCaseWidth + x];
+                if (index == 0) continue;  // clear, outside the rounded corners
+                const unsigned char* rgb = &kDiscCasePalette[index * 3];
+                c.put(x, y, Rgba{rgb[0], rgb[1], rgb[2], 255});
             }
-        // The sleeve's sheen: a soft band from the top left.
-        c.polygon({{2, 40}, {64, 2}, {104, 2}, {2, 74}}, rgba(0xFFFFFF, 34));
+        // The corners' soft edge.
+        for (unsigned i = 0; i < kDiscCaseEdgeCount; ++i) {
+            const DiscCaseEdge& edge = kDiscCaseEdge[i];
+            const int x = edge.pixel % kDiscCaseWidth, y = edge.pixel / kDiscCaseWidth;
+            Rgba p = c.at(x, y);
+            p.a = edge.alpha;
+            c.put(x, y, p);
+        }
         return c;
     }
 

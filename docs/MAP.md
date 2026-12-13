@@ -427,6 +427,7 @@ reader helpers stay beside their source.
 | `pngencode` | Writing screenshot PNGs |
 | `casecolour`, `casecolours.inc` | Game cases' colors and the generated game-ID table |
 | `inputicons`, `inputicons_data.cpp` | Controller button pictures and their generated image data |
+| `disccase_data.cpp` | The Disc drive's box picture as 256 colours, made by `tools/make_disc_case.py` from `tools/art/disc_case.png` |
 | `modart` | Candidate picture paths for XML packs, code builds and virtual SD images |
 | `ratingmark` | Choosing the age-rating board's picture from a game's rating |
 | `themelist`, `themepack` | Community theme listings and the built-in themes/apps update-pack format |
