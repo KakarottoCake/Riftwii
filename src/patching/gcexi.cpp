@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 
+#include "codescan.hpp"
 #include "gc_card.h"
 
 namespace riftwii {
@@ -120,22 +121,89 @@ BothTables find_block_tables(const Words& code) {
         BlockTables& tables = index == kModernIndex ? both.modern : both.old;
         const std::uint32_t f = function_start(code, a);
         if (f == 0 || a - f > 0x40) return;
+        // The register holding the block's offset: slwi writes rA, mulli rD.
+        const unsigned offset_register = index == kModernIndex ? (w >> 16) & 31 : (w >> 21) & 31;
+        // The table is the address added to that offset. The first address
+        // the function builds is taken when no add links one: the release
+        // SDK builds the table first. The debug SDK (Billy Hatcher and the
+        // Giant Egg USA) builds its assert messages' address before it, and
+        // taking that one filed most EXI functions under the wrong table.
         std::uint32_t hi[32] = {};
-        bool known[32] = {};
-        for (std::uint32_t b = f; b < f + 0x50; b += 4) {
+        bool hi_known[32] = {};
+        std::uint32_t address[32] = {};
+        bool address_known[32] = {};
+        std::uint32_t table = 0;
+        auto in_ram = [](std::uint32_t value) { return value >= 0x80000000 && value < 0x81800000; };
+        // A register written by anything else no longer holds the address
+        // tracked in it (CodeRabbit on #759: a stale address picked as table).
+        auto forget = [&](unsigned r) {
+            hi_known[r] = false;
+            address_known[r] = false;
+        };
+        const std::uint32_t scan_end = std::max(f + 0x50, a + 0x20);
+        // Whether the offset register still holds the block offset the index
+        // instruction made: another write or a call ends it, and an add of a
+        // register that no longer holds it names no table (CodeRabbit on #759).
+        bool offset_live = false;
+        for (std::uint32_t b = f; b < scan_end && code.has(b); b += 4) {
             const std::uint32_t x = code.at(b);
-            const unsigned op = x >> 26, d = (x >> 21) & 31, ra = (x >> 16) & 31;
-            if (op == 15 && ra == 0) {
-                hi[d] = (x & 0xFFFF) << 16;
-                known[d] = true;
-            } else if (op == 14 && ra != 0 && known[ra]) {
-                const std::uint32_t value = hi[ra] + static_cast<std::uint32_t>(static_cast<std::int16_t>(x & 0xFFFF));
-                if (value >= 0x80000000 && value < 0x81800000) {
-                    tables.users[value]++;
-                    tables.base_of[f] = value;
-                    return;
+            // This function ends here: the next one's table is not its own.
+            if (x == 0x4E800020) break;  // blr
+            const unsigned op = x >> 26, d = (x >> 21) & 31, ra = (x >> 16) & 31, rb = (x >> 11) & 31;
+            const unsigned xo = (x >> 1) & 0x1FF;
+            const bool tracked = (op == 15 && ra == 0) || (op == 14 && ra != 0 && hi_known[ra]);
+            // An add after the index is checked below before its destination
+            // is forgotten: add r5,r3,r5 reads the table it overwrites.
+            const bool index_add = op == 31 && xo == 266 && b > a;
+            if (!tracked && !index_add) {
+                // Which registers an instruction writes is the controller
+                // finders' shared reading (codescan.cpp), so compares, cache
+                // operations and floating-point loads leave the table alone
+                // (DeepSeek on #759).
+                for (unsigned r = 0; r < 32; ++r) {
+                    if (codescan::writes_register(x, r)) forget(r);
+                }
+                // A call (bl, bctrl, blrl) may change r0 and r3-r12.
+                const bool call = (op == 18 && (x & 1)) || x == 0x4E800421 || x == 0x4E800021;
+                if (call) {
+                    forget(0);
+                    for (unsigned r = 3; r <= 12; ++r) forget(r);
+                    if (offset_register == 0 || (offset_register >= 3 && offset_register <= 12)) offset_live = false;
                 }
             }
+            // Any write to the offset register ends it, the tracked lis and
+            // addi included (CodeRabbit on #759); the add checks its operands
+            // first, below.
+            if (!index_add && codescan::writes_register(x, offset_register)) offset_live = false;
+            if (b == a) offset_live = true;  // the index instruction makes the offset
+            if (op == 15 && ra == 0) {
+                hi[d] = (x & 0xFFFF) << 16;
+                hi_known[d] = true;
+                address_known[d] = false;
+            } else if (op == 14 && ra != 0 && hi_known[ra]) {
+                const std::uint32_t value = hi[ra] + static_cast<std::uint32_t>(static_cast<std::int16_t>(x & 0xFFFF));
+                hi_known[d] = false;
+                address_known[d] = false;
+                if (in_ram(value)) {
+                    address[d] = value;
+                    address_known[d] = true;
+                    if (table == 0 && b < f + 0x50) table = value;  // the old window
+                }
+            } else if (op == 31 && xo == 266 && b > a) {  // add rD,rA,rB after the index
+                unsigned table_register = 32;
+                if (ra == offset_register) table_register = rb;
+                if (rb == offset_register) table_register = ra;
+                if (offset_live && table_register < 32 && address_known[table_register]) {
+                    table = address[table_register];
+                    break;
+                }
+                forget(d);
+                if (d == offset_register) offset_live = false;
+            }
+        }
+        if (table != 0) {
+            tables.users[table]++;
+            tables.base_of[f] = table;
         }
     });
     return both;
@@ -172,7 +240,7 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
         bool stores_16_20 = false;
         bool minus_one = false;
         bool probe_times = false;
-        bool dma_start = false;  // ori rX,rX,3: a DMA transfer's control word
+        bool dma_start = false;  // ori rA,rS,3: a DMA transfer's control word
         std::vector<std::uint32_t> calls;
     };
     std::vector<Fn> fns;
@@ -182,7 +250,8 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
         fn.start = f;
         bool stores_buffer = false;
         bool stores_length = false;
-        for (std::uint32_t a = f; code.has(a) && a < f + 0x800; a += 4) {
+        std::uint32_t before = 0;  // the previous word
+        for (std::uint32_t a = f; code.has(a) && a < f + 0x800; before = code.at(a), a += 4) {
             const std::uint32_t x = code.at(a);
             const unsigned op = x >> 26;
             const bool self_ori = op == 24 && ((x >> 21) & 31) == ((x >> 16) & 31);
@@ -191,7 +260,13 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
                     if ((x & 0xFFFF) == (1u << bit)) fn.sets[bit] = true;  // ori rX,rX,1<<bit
                 }
             }
-            if (self_ori && (x & 0xFFFF) == 3) fn.dma_start = true;
+            // A DMA's control word: ori rX,rX,3 (65 of the 92 images, all
+            // ori r0,r0,3), or in the debug SDK (Billy Hatcher USA) ori rY,rX,3
+            // straight after slwi rX,rT,2 shifted the transfer type. Any
+            // other ori ...,3 is not taken for one (DeepSeek on #759).
+            const bool shifted_type = (before & 0xFC00FFFF) == 0x5400103A &&  // rlwinm rX,rT,2,0,29
+                                      ((before >> 16) & 31) == ((x >> 21) & 31);
+            if (op == 24 && (x & 0xFFFF) == 3 && (self_ori || shifted_type)) fn.dma_start = true;
             if (op == 21 && ((x >> 11) & 31) == 0) {  // rlwinm rA,rS,0,MB,ME clearing one bit
                 const unsigned mb = (x >> 6) & 31, me = (x >> 1) & 31;
                 if (mb == (me + 2) % 32) fn.clears[31 - ((me + 1) % 32)] = true;
@@ -280,9 +355,46 @@ bool resolve_exi_functions(const Words& code, std::uint32_t index_word, std::uin
     out[GC_EXI_PROBE] = only([&](const Fn& fn) {
         return calls(fn, probe) && calls(fn, out[GC_EXI_GET_ID]) && !fn.minus_one && !fn.sets[3] && fn.size < 0x100;
     });
-    out[GC_EXI_PROBE_EX] = only([&](const Fn& fn) {
+    auto probe_ex_shape = [&](const Fn& fn) {
         return calls(fn, probe) && calls(fn, out[GC_EXI_GET_ID]) && fn.minus_one && !fn.sets[3];
-    });
+    };
+    out[GC_EXI_PROBE_EX] = only(probe_ex_shape);
+    // Two such functions are doubtful, not missing: the fallback below is
+    // only for a game where none indexes a block (CodeRabbit on #759).
+    const bool probe_ex_ambiguous = out[GC_EXI_PROBE_EX] == 0 && std::any_of(fns.begin(), fns.end(), probe_ex_shape);
+    // The debug SDK (Billy Hatcher and the Giant Egg USA): its EXIProbeEx
+    // indexes no control block, so it is not among `fns`. It is the SDK's
+    // next function after EXIProbe, calls EXIProbe, reads the probe times
+    // and returns -1: all four are required.
+    if (out[GC_EXI_PROBE_EX] == 0 && !probe_ex_ambiguous && out[GC_EXI_PROBE] != 0) {
+        const Fn* probe_fn = function_at(out[GC_EXI_PROBE]);
+        const std::uint32_t after =
+            probe_fn != nullptr && probe_fn->size != 0 ? next_function(code, probe_fn->start + probe_fn->size) : 0;
+        bool calls_probe = false;
+        bool probe_times = false;
+        bool minus_one = false;
+        for (std::uint32_t a = after; after != 0 && code.has(a) && a < after + 0x100; a += 4) {
+            const std::uint32_t x = code.at(a);
+            if (bl_target(a, x) == out[GC_EXI_PROBE]) calls_probe = true;
+            if ((x >> 26) == 14 && (x & 0xFFFF) == 0x30C0) probe_times = true;
+            if (x == 0x3860FFFF) minus_one = true;
+            if (x == 0x4E800020) break;
+        }
+        if (calls_probe && probe_times && minus_one) {
+            out[GC_EXI_PROBE_EX] = after;
+            // Billy Hatcher's public EXIAttach calls EXIProbe, checks the
+            // cached ID's timestamp, then calls the helper that sets the attached bit.
+            // Our virtual probe leaves that cache empty, so the public
+            // function would reject the card before reaching a hooked helper.
+            const std::uint32_t helper = out[GC_EXI_ATTACH];
+            auto wraps_attach = [&](const Fn& fn) {
+                return calls(fn, out[GC_EXI_PROBE]) && calls(fn, helper) && fn.start != get_id;
+            };
+            if (std::any_of(fns.begin(), fns.end(), wraps_attach)) {
+                out[GC_EXI_ATTACH] = only(wraps_attach);
+            }
+        }
+    }
     // The 2001 SDK: no EXIProbe around the probe, and no EXIProbeEx.
     const bool old_sdk = index_word == kOldIndex;
     const bool old_probe = old_sdk && out[GC_EXI_PROBE] == 0 && out[GC_EXI_PROBE_EX] == 0 && probe != 0;

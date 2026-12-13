@@ -157,13 +157,13 @@ static void test_code_build_adapter_budget() {
 }
 
 // A game that clears MEM1's top: Resident Evil 4 and 007 Quantum of Solace run
-// code from MEM2, so the crash recorder, screenshots, GameCube adapter and
-// stand-in all go to MEM2's top (0 MEM1); Ghostbusters doesn't, and gets none.
+// code from MEM2, and Ghostbusters' MEM2 set-ups are rewritten to, so the crash
+// recorder, screenshots, GameCube adapter and stand-in all go to MEM2's top (0 MEM1).
 static void test_clears_mem1_top_adapter_budget() {
     const struct {
         const char* id;
         bool mem2_code;
-    } games[] = {{"RB4E08", true}, {"RJ2E52", true}, {"RGQE70", false}};
+    } games[] = {{"RB4E08", true}, {"RJ2E52", true}, {"RGQE70", true}};
     for (const auto& g : games) {
         FrontendState state;
         state.game_id = g.id;
@@ -184,7 +184,7 @@ static void test_clears_mem1_top_adapter_budget() {
         EXPECT_EQ(with_adapter.mem1(), 0u);
         EXPECT_EQ(with_adapter.mem2() - without_adapter.mem2(), g.mem2_code ? budget_pad.size + state_bytes : 0u);
         EXPECT_EQ(with_adapter.list().find("GameCube adapter") != std::string::npos, g.mem2_code);
-        // Stand-in ("Controllers act as") works at MEM2's top for RE4/007, not Ghostbusters.
+        // Stand-in ("Controllers act as") at MEM2's top too.
         state.model.game.gc_controllers = "sideways";
         const ExtrasBudget with_standin = EstimateExtras(state);
         EXPECT_EQ(with_standin.mem1(), 0u);

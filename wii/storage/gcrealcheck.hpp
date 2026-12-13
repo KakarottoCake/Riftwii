@@ -12,6 +12,7 @@ struct GcRealCardCheck {
     int result = 0;                     // libogc's CARD_ERROR_* (0 or more: read)
     std::vector<std::uint8_t> system;   // the card's system area, when read
     unsigned bytes = 0;                 // the card's size in bytes, when opened
+    bool other_slot_has_card = false;   // the slot was empty, but the other slot holds a device
 };
 
 // Opens the card in `slot` (0: A, 1: B) and reads its system area on a

@@ -131,8 +131,10 @@ The settings file is not added to problem reports.
     that one reply can make the menu not sign (and accept unsigned
     replies). usmb2 offers only the 3.0 dialect, so there is no 3.1.1
     pre-authentication integrity hash to protect the negotiation; the
-    client refuses signing with any dialect other than 3.0 (0x0300) and
-    3.0.2 (0x0302), the two that share this key derivation.
+    client negotiates SMB 3.0 only (so a server that speaks only 3.0.2
+    cannot be used), and refuses signing with any reply dialect other than
+    3.0 (0x0300); 3.0.2 (0x0302) shares the key derivation and is
+    accepted only defensively.
   - Replies are matched to their request by the command and the
     MessageId the client checks in its frame reader, and by the
     signature once the session is signed; there is no separate table of
