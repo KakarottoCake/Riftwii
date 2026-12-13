@@ -18155,7 +18155,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 
 	// `keepFocus` (the automatic refresh): the focus stays on the row it is
 	// on once the new rows are ready (a move made while they were built
-	// counts), found again among them by what it is; and a press made while
+	// counts), found again among them by what it is; and a press made or held while
 	// they were built keeps the old rows, for the press to be handled on the
 	// rows it was made on (false: the next look builds them; CodeRabbit).
 	const auto refreshRows = [&](bool keepFocus = false) -> bool {
@@ -18168,7 +18168,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 		BuildGameRows(state, readyRows, readyRefs, true);
 		DecorateGameSettingRows(state, readyRows, readyRefs);
 		HaltGui();
-		if (keepFocus && list.HasClick()) return false;
+		if (keepFocus && list.HasPress()) return false;
 		// A press while the GUI ran named a row of the old list.
 		list.GetClicked();
 		list.GetClickedBack();
@@ -18383,7 +18383,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				// the focus kept on the row it was on (CodeRabbit). Not with a
 				// press waiting: it is handled below first, and the next look
 				// builds them (CodeRabbit).
-				if (changed && !list.HasClick() && refreshRows(true))
+				if (changed && !list.HasPress() && refreshRows(true))
 					shownRow = -1;  // its help again, below
 			}
 		}
