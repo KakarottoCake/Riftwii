@@ -4,6 +4,7 @@
 
 #include <asndlib.h>
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -25,6 +26,9 @@ constexpr const char* kMp3Plugin = "mp3";
 // 16 KiB per buffer (~93 ms at 44.1 kHz stereo 16-bit), double-buffered in
 // MEM2 so the DOL keeps no fixed MP3 buffers in MEM1.
 constexpr std::size_t kStreamBytes = 16384;
+// Extra time after the last block's length before the song counts as over,
+// for the mixer's own buffering.
+constexpr u32 kTailMarginMs = 20;
 
 u8* g_stream = nullptr;
 const rwp_plugin* g_plugin = nullptr;
@@ -34,6 +38,10 @@ std::atomic<bool> g_ended{false};
 std::atomic<bool> g_paused{false};
 std::atomic<int> g_volume{110};
 bool g_initial_eof = false;
+// Bytes per second of the song's PCM, and the size of the last block given
+// to the voice: together they say how long the voice still plays at the end.
+u32 g_bytes_per_second = 0;
+u32 g_last_block_bytes = 0;
 
 void StreamCallback(s32) {
     // Keeps voice 0 in SND_WAITING on an underrun instead of releasing it.
@@ -51,19 +59,30 @@ void CloseDecoder() {
 void* Mp3Thread(void*) {
     unsigned buffer = 1;
     bool stream_eof = g_initial_eof;
+    u64 tail_deadline = 0;
     while (g_running.load(std::memory_order_acquire)) {
         if (stream_eof) {
-            const s32 status = ASND_StatusVoice(0);
-            if (!g_paused.load(std::memory_order_acquire) &&
-                (status == SND_WAITING || status == SND_UNUSED) &&
-                ASND_TestPointer(0, g_stream) == 0 &&
-                ASND_TestPointer(0, g_stream + kStreamBytes) == 0) {
-                ASND_StopVoice(0);
-                g_ended.store(true, std::memory_order_release);
-                break;
+            // A voice with a stream callback never finishes on its own: it
+            // waits in SND_WAITING with its last block still its current
+            // pointer, so the pointers never clear. Once nothing is queued
+            // behind the last block, wait for as long as that block plays.
+            // A pause starts the wait again (the song ends a little later).
+            if (g_paused.load(std::memory_order_acquire) || ASND_TestVoiceBufferReady(0) != 1) {
+                tail_deadline = 0;
+                usleep(2000);
+                continue;
             }
-            usleep(2000);
-            continue;
+            if (tail_deadline == 0) {
+                const u32 tail_ms = g_bytes_per_second == 0 ? 0 : g_last_block_bytes * 1000u / g_bytes_per_second;
+                tail_deadline = gettime() + millisecs_to_ticks(tail_ms + kTailMarginMs);
+            }
+            if (gettime() < tail_deadline) {
+                usleep(2000);
+                continue;
+            }
+            ASND_StopVoice(0);
+            g_ended.store(true, std::memory_order_release);
+            break;
         }
         u8* const data = g_stream + buffer * kStreamBytes;
         if (g_paused.load(std::memory_order_acquire) || ASND_TestPointer(0, data) != 0) {
@@ -93,6 +112,7 @@ void* Mp3Thread(void*) {
                 }
                 usleep(2000);
             }
+            g_last_block_bytes = req.out_bytes;
             buffer ^= 1;
         }
         if (req.eof != 0 || req.out_bytes == 0) stream_eof = true;
@@ -136,6 +156,8 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
     }
     DCFlushRange(g_stream, req.out_bytes);
     g_initial_eof = req.eof != 0;
+    g_bytes_per_second = req.sample_rate * req.channels * 2;
+    g_last_block_bytes = req.out_bytes;
     g_ended.store(false, std::memory_order_release);
     g_paused.store(false, std::memory_order_release);
     g_volume.store(volume, std::memory_order_release);
