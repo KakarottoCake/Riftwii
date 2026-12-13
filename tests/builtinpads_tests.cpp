@@ -159,6 +159,27 @@ int reference_decode(const rthid_mapping* m, const uint8_t* report, uint32_t byt
     return 1;
 }
 
+// RiftWii's own keys (gcad_pad.extra), added after the reference above:
+// read from the full mapping the same plain way.
+std::uint8_t reference_extra(const rthid_mapping* m, const uint8_t* report) {
+    std::uint8_t extra = GCAD_EXTRA_SHOULDERS;
+    for (uint32_t i = RTHID_CLASSIC_L; i <= RTHID_CLASSIC_ZR; ++i)
+        if (m->buttons[i].offset == RTHID_ABSENT) extra = 0;
+    if (ref_pressed(m, RTHID_CLASSIC_L, report)) extra |= GCAD_EXTRA_L;
+    if (ref_pressed(m, RTHID_CLASSIC_R, report)) extra |= GCAD_EXTRA_R;
+    if (ref_pressed(m, RTHID_CLASSIC_ZL, report)) extra |= GCAD_EXTRA_ZL;
+    if (ref_pressed(m, RTHID_CLASSIC_ZR, report)) extra |= GCAD_EXTRA_ZR;
+    if (!(extra & GCAD_EXTRA_SHOULDERS))  // some shoulder keys alone count for nothing
+        extra &= static_cast<std::uint8_t>(~(GCAD_EXTRA_L | GCAD_EXTRA_R | GCAD_EXTRA_ZL | GCAD_EXTRA_ZR));
+    const uint32_t power = m->buttons[RTHID_POWER].mask;
+    const bool one_power = (power & (power - 1u)) == 0;
+    if (m->buttons[RTHID_MINUS].offset != RTHID_ABSENT ? ref_pressed(m, RTHID_MINUS, report)
+                                                       : one_power && ref_pressed(m, RTHID_POWER, report))
+        extra |= GCAD_EXTRA_MINUS;
+    if (ref_pressed(m, RTHID_HOME, report)) extra |= GCAD_EXTRA_HOME;
+    return extra;
+}
+
 // The packed layouts decode every report exactly as the full mappings did:
 // each built-in layout, in each L/R mode, with and without a first-byte
 // filter and with rumble, against thousands of random reports.
@@ -213,6 +234,7 @@ void test_packed_decodes_the_same() {
             if (n % 50 == 2) std::memset(report, 0xFF, sizeof(report));
             gcad_pad before{}, after{};
             const int was = reference_decode(&m, report, bytes, &before);
+            if (was) before.extra = reference_extra(&m, report);
             const int is = rthid_decode(packed, report, bytes, &after);
             if (was != is || std::memcmp(&before, &after, sizeof(before)) != 0) ++differences;
             ++compared;
@@ -223,12 +245,93 @@ void test_packed_decodes_the_same() {
     CHECK(compared > 10000);
 }
 
+// The PlayStation pads' buttons beyond a GameCube controller's, by name and
+// position (RiftWii's own keys after Nintendont's): L1/R1 as L and R, L2/R2
+// as ZL and ZR, Select/Share/Create as -, PS as HOME. A pad without the
+// keys knows no shoulders, and its Power button is -.
+void test_playstation_extras() {
+    struct Case {
+        std::uint32_t id;
+        unsigned l, r, zl, zr, minus, home;  // (byte << 8) | mask
+    };
+    const Case cases[] = {
+        {0x054C0268u, 0x0304, 0x0308, 0x0301, 0x0302, 0x0201, 0x0401},  // DualShock 3
+        {0x054C05C4u, 0x0601, 0x0602, 0x0604, 0x0608, 0x0610, 0x0701},  // DualShock 4
+        {0x054C09CCu, 0x0601, 0x0602, 0x0604, 0x0608, 0x0610, 0x0701},  // DualShock 4, second model
+        {0x054C0CE6u, 0x0901, 0x0902, 0x0904, 0x0908, 0x0910, 0x0A01},  // DualSense
+    };
+    for (const Case& c : cases) {
+        const riftwii::BuiltinPad* pad = riftwii::find_builtin_pad(c.id);
+        CHECK(pad != nullptr);
+        if (!pad) continue;
+        std::string text;
+        CHECK(riftwii::builtin_pad_text(*pad, text));
+        rthid_mapping m{};
+        std::string error;
+        CHECK(riftwii::parse_hid_config(text, m, error));
+        alignas(4) std::uint8_t packed_bytes[RTHID_LAYOUT_MAX] = {};
+        auto* packed = reinterpret_cast<rthid_layout*>(packed_bytes);
+        CHECK(rthid_pack(&m, packed, sizeof(packed_bytes)) != 0);
+        const unsigned buttons[] = {c.l, c.r, c.zl, c.zr, c.minus, c.home};
+        const std::uint8_t bits[] = {GCAD_EXTRA_L, GCAD_EXTRA_R, GCAD_EXTRA_ZL, GCAD_EXTRA_ZR, GCAD_EXTRA_MINUS,
+                                     GCAD_EXTRA_HOME};
+        for (unsigned k = 0; k < 6; ++k) {
+            std::uint8_t report[RTHID_REPORT_MAX] = {};
+            // A DualShock 3's sticks rest at 0x80 (bytes 6-9), as do the others'.
+            for (unsigned b = 0; b < RTHID_REPORT_MAX; ++b) report[b] = 0;
+            report[buttons[k] >> 8] = static_cast<std::uint8_t>(buttons[k]);
+            gcad_pad out{};
+            CHECK(rthid_decode(packed, report, m.report_bytes, &out) == 1);
+            if ((out.extra & ~GCAD_EXTRA_SHOULDERS) != bits[k])
+                std::cerr << pad->file << ": button " << k << " gave extra " << unsigned(out.extra) << '\n';
+            CHECK(out.extra == (GCAD_EXTRA_SHOULDERS | bits[k]));
+        }
+    }
+    // Another pad from the table (no RiftWii keys): no shoulders known, and
+    // its Power button as - when it is one button; a combination (Gravis
+    // Eliminator AfterShock 7,03 and others) or a hat's bits press nothing,
+    // one of its bits alone or all of them.
+    unsigned single = 0, combined = 0;
+    for (std::size_t i = 0; i < riftwii::kBuiltinPadCount; ++i) {
+        const riftwii::BuiltinPad& pad = riftwii::kBuiltinPads[i];
+        if ((pad.vid_pid >> 16) == 0x054Cu) continue;
+        std::string text;
+        if (!riftwii::builtin_pad_text(pad, text)) continue;
+        rthid_mapping m{};
+        std::string error;
+        if (!riftwii::parse_hid_config(text, m, error)) continue;
+        if (m.buttons[RTHID_POWER].offset == RTHID_ABSENT || m.buttons[RTHID_POWER].mask == 0) continue;
+        alignas(4) std::uint8_t packed_bytes[RTHID_LAYOUT_MAX] = {};
+        auto* packed = reinterpret_cast<rthid_layout*>(packed_bytes);
+        CHECK(rthid_pack(&m, packed, sizeof(packed_bytes)) != 0);
+        std::uint8_t report[RTHID_REPORT_MAX] = {};
+        if (m.multi_in) report[0] = static_cast<std::uint8_t>(m.multi_value);
+        gcad_pad out{};
+        if (!rthid_decode(packed, report, m.report_bytes, &out)) continue;
+        CHECK((out.extra & GCAD_EXTRA_SHOULDERS) == 0);
+        const unsigned power = m.buttons[RTHID_POWER].mask;
+        const bool one = (power & (power - 1u)) == 0;
+        const unsigned low = power & (0u - power);
+        report[m.buttons[RTHID_POWER].offset] |= static_cast<std::uint8_t>(low);
+        CHECK(rthid_decode(packed, report, m.report_bytes, &out) == 1);
+        CHECK(((out.extra & GCAD_EXTRA_MINUS) != 0) == one);
+        report[m.buttons[RTHID_POWER].offset] |= static_cast<std::uint8_t>(power);
+        CHECK(rthid_decode(packed, report, m.report_bytes, &out) == 1);
+        CHECK(((out.extra & GCAD_EXTRA_MINUS) != 0) == one);
+        if (one) ++single;
+        else ++combined;
+    }
+    // Both kinds are in the table, so both checks above ran.
+    CHECK(single > 0 && combined > 0);
+}
+
 }  // namespace
 
 int main() {
     test_every_layout_reads();
     test_lookup();
     test_packed_decodes_the_same();
+    test_playstation_extras();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;

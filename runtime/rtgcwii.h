@@ -40,6 +40,10 @@ struct rtgcwii {
     struct rtslot slot;        /* who holds each Wii Remote slot, and what the game was told (rtslot.h) */
     struct rtsrc src;          /* each player's controller, one sample per report (rtsrc.h) */
     uint32_t hold[RTGCWII_CHANNELS];  /* each channel's Wii buttons now, in its shape */
+    /* Each port's USB pad buttons beyond a GameCube controller's this read
+     * (gcad_pad.extra), 0 for any other controller: pad_on_read's, for
+     * rtgcwii_pads (the game's PADStatus has no room for them). */
+    uint8_t extra[RTGCWII_CHANNELS];
     struct rtdeliver deliver;  /* what the game's KPAD read last got on each slot (rtdeliver.h) */
     /* Many games that take a Classic Controller never call PADRead (Kamen
      * Rider: Dragon Knight reads only through KPAD), so the adapter would

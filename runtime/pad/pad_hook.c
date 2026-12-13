@@ -3253,6 +3253,11 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
     uint8_t placed[RTSRC_PORTS * RTSRC_PAD_BYTES];
     int placed_on = 0;
 #endif
+#if GCAD_EXTRAS && !defined(RT_PAD_NO_HOME)
+    /* Each port's USB pad buttons beyond the GameCube status (gcad_pad.extra),
+     * for the stand-in (rtgcwii.extra): 0 where none filled the port. */
+    uint8_t extra[GCAD_PORTS] = {0, 0, 0, 0};
+#endif
     for (i = 0; i < GCAD_PORTS; ++i) {
         uint8_t* own = status + i * PAD_STATUS_BYTES;
         if ((int8_t)own[10] != 0) continue;
@@ -3282,6 +3287,9 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
             pad.stick_x = pad.stick_y = pad.substick_x = pad.substick_y = 0;
             pad.trigger_l = pad.trigger_r = 0;
             pad.wireless = 1;
+#if GCAD_EXTRAS
+            pad.extra = 0;
+#endif
         } else {
             if (!(usb_present & (1u << i))) continue;
             pad = usb_pads[i];
@@ -3297,6 +3305,9 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
         s[8] = 0;
         s[9] = 0;
         s[10] = 0;
+#if GCAD_EXTRAS && !defined(RT_PAD_NO_HOME)
+        extra[i] = pad.extra;
+#endif
         mask |= 1u << i;
         if (!pad.wireless) motor |= 0x80000000u >> i;  /* PADRead's "has a motor" bits */
         /* Against the pad as it was when it last counted, not the last
@@ -3341,6 +3352,9 @@ uint32_t pad_on_read(struct rt_pad_context* c, uint8_t* status, uint32_t motor) 
          * (one nested in a callback the hook makes, too) fills the game's
          * (CodeRabbit on #609). */
         rtgcwii_read_by(w, t, status == c->pad_scratch);
+#if GCAD_EXTRAS
+        for (i = 0; i < RTGCWII_CHANNELS; ++i) w->extra[i] = extra[i];
+#endif
 #ifdef RT_PAD_FORM_REMOTE
         /* The game's camera switch as it is now, before these samples move
          * the pointer (a switch turned on or off since the last KPAD read

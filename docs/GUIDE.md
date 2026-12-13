@@ -1805,6 +1805,20 @@ and product IDs, for example `1234_5678`:
 3. `sd:/controller.ini`, when its VID and PID match the pad.
 4. RiftWii's own layout for the pad, if it has one.
 
+Where **Controllers act as** has a USB pad play as a Classic Controller,
+its buttons go by name and place, as on a Wii U Pro Controller: the top
+shoulder buttons are L and R, the lower ones ZL and ZR, Select, Share,
+Create or Back is −, and the home or PS button is HOME (as a Wii Remote,
+a pad's − and HOME are the Wii Remote's). RiftWii's own layouts for the
+DualShock 3, both DualShock 4 models, the DualSense and DualSense Edge
+know these buttons, as do the Xbox 360 and Switch Pro Controllers below.
+In a `controller.ini` of your own, add RiftWii's keys for them, each a
+byte and a mask like the other buttons: `ClassicL`, `ClassicR`,
+`ClassicZL`, `ClassicZR`, `Minus` and `Home`. Without all four shoulder
+keys the pad keeps its GameCube L, R and Z as a Classic Controller (Z is
+ZR). Without `Minus`, its `Power` button is − when that is one button; a
+`Power` of several buttons together gives no −.
+
 To bring an existing file over, open **Settings > Controllers > Check USB
 controllers > Import from Nintendont**. Choose a file from the list and
 press A. RiftWii checks `controller.ini` in the root and `nintendont` folder
@@ -1880,6 +1894,9 @@ plays on, and the game's rumble reaches both motors.
 | D-pad, Start | D-pad, Start |
 | Guide, or Back with Start | L+R+Z+Start, which held goes back to RiftWii where the way back is on |
 
+As a Classic Controller (**Controllers act as**), LB and RB are L and R,
+LT and RT are ZL and ZR, Back is − and Guide is HOME.
+
 As with the other USB pads, plug the controller in before starting a
 game. The session log names it ("an Xbox 360 maker's device, tried as a
 wired Xbox 360 pad") and its port. A maker's device that is not a pad
@@ -1906,7 +1923,10 @@ gamepads above and shares their four slots and ports.
 | Left stick, right stick | Control stick, C-stick |
 | D-pad, + | D-pad, Start |
 
-L, −, HOME and Capture do nothing yet. The sticks' resting point is taken
+As a GameCube controller, L, −, HOME and Capture do nothing. As a
+Classic Controller (**Controllers act as**), every button is the one of
+its name (L, R, ZL, ZR, −, + and HOME), and Capture still does nothing.
+The sticks' resting point is taken
 in the first moments after the controller is read, as for controllers in
 the GameCube adapter, so leave the sticks alone while it starts; holding
 X, Y and + for three seconds takes it again. There is no rumble, and the

@@ -87,12 +87,38 @@ void TestSampleDecode() {
     EXPECT_EQ(rtsrc_port(&s, 9, p.b, kGrace, 5), RTSRC_NOTHING);
 }
 
+// A USB pad's extra buttons (rtsrc_extra) ride in the copy's spare byte:
+// never the game's own padding there, kept through a dropped report, gone
+// with the next report until set again, and nothing for an empty port.
+void TestExtraByte() {
+    rtsrc s = fresh();
+    Pad p = report(RTSRC_A);
+    p.b[RTSRC_PAD_EXTRA] = 0xFF;  // whatever the game left in its padding
+    EXPECT_EQ(rtsrc_port(&s, 1, p.b, kGrace, 10), RTSRC_ARRIVED);
+    rtsrc_sample out;
+    rtsrc_latest(&s, 1, &out);
+    EXPECT_EQ(out.extra, 0);
+    rtsrc_extra(&s, 1, 0x30);
+    rtsrc_latest(&s, 1, &out);
+    EXPECT_EQ(out.extra, 0x30);
+    EXPECT_EQ(rtsrc_port(&s, 1, none().b, kGrace, 20), RTSRC_REPEAT);
+    rtsrc_latest(&s, 1, &out);
+    EXPECT_EQ(out.extra, 0x30);
+    EXPECT_EQ(rtsrc_port(&s, 1, p.b, kGrace, 30), RTSRC_REPORT);
+    rtsrc_latest(&s, 1, &out);
+    EXPECT_EQ(out.extra, 0);
+    rtsrc_extra(&s, 9, 0x30);  // no such port: nothing written
+    rtsrc_latest(&s, 2, &out);
+    EXPECT_EQ(out.extra, 0);
+}
+
 }  // namespace
 
 int main() {
     TestPlugReportUnplug();
     TestGraceAcrossWrap();
     TestSampleDecode();
+    TestExtraByte();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

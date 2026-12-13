@@ -13,8 +13,9 @@ vendor-nintendont-controllers:
     Makefile.wii compresses into the start-up stash, so the Wii's copy
     takes no MEM1 below the 16 MiB line.
 
-The layouts are Nintendont's controller.ini files, kept as they are. Each
-becomes one entry keyed by its VID and PID. Left out:
+The layouts are Nintendont's controller.ini files, kept as they are, with
+RiftWii's own keys added after a few (RIFTWII_KEYS). Each becomes one
+entry keyed by its VID and PID. Left out:
   - Nintendo's Wii U GameCube adapter (057E:0337), which RiftWii drives
     itself (wii/controllers/gcadapter.cpp);
   - files with MultiIn=2, 3 or 4, reports that carry several pads, which
@@ -44,6 +45,23 @@ HEADER = [
     "// SPDX-License-Identifier: GPL-3.0-or-later",
     "// Made by tools/make_builtin_pads.py from vendor-nintendont-controllers: do not edit.",
 ]
+
+# RiftWii's own keys (runtime/rthid.h, rthid_button), added after the
+# files' own: the buttons a GameCube controller has none for, by name and
+# position as on a Wii U Pro Controller. L1 and R1 as L and R, L2 and R2 as
+# ZL and ZR, Select, Share or Create as -, the PS button as HOME. From each
+# pad's USB report: a DualShock 3's shoulders in byte 3 and PS in 4; a
+# DualShock 4's in 6 and 7; a DualSense's in 9 and 0A (offsets are hex, as
+# in every controller.ini).
+_DS4 = "ClassicL=6,01\nClassicR=6,02\nClassicZL=6,04\nClassicZR=6,08\nMinus=6,10\nHome=7,01\n"
+_DUALSENSE = "ClassicL=9,01\nClassicR=9,02\nClassicZL=9,04\nClassicZR=9,08\nMinus=9,10\nHome=0A,01\n"
+RIFTWII_KEYS = {
+    "controller_ps3.ini": "ClassicL=3,04\nClassicR=3,08\nClassicZL=3,01\nClassicZR=3,02\nMinus=2,01\nHome=4,01\n",
+    "controller_ps4.ini": _DS4,
+    "controller_ps4v2.ini": _DS4,
+    "controller_ps5.ini": _DUALSENSE,
+    "controller_ps5_edge.ini": _DUALSENSE,
+}
 
 
 def value(text, key):
@@ -78,6 +96,9 @@ def read_layouts():
             if PREFERRED.get(key) != entries[key][0]:
                 raise SystemExit(f"{path.name}: {key:08X} again, and PREFERRED names neither file")
             continue
+        if path.name in RIFTWII_KEYS:
+            text += ("" if text.endswith("\n") else "\n") + "# RiftWii's own keys (tools/make_builtin_pads.py)\n"
+            text += RIFTWII_KEYS[path.name]
         header = re.search(r"^\[(.+?)\]", text, re.MULTILINE)
         name = (header.group(1).strip() if header else path.stem).replace("\\", "\\\\").replace("\"", "\\\"")
         entries[key] = (path.name, name, text)

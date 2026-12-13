@@ -9,6 +9,7 @@
 #define RT_PAD_STANDIN
 #endif
 #include "rtgcwii.h"
+#include "rtgcad.h"
 #include "rtshape.h"
 
 #include "rthome.h"
@@ -48,6 +49,7 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
             &w->src, i, w->slot.inputless && (int8_t)s[RTSRC_PAD_ERR] == 0 ? at_rest : s, w->slot.grace, now);
         if (event == RTSRC_ARRIVED || event == RTSRC_REPORT) {
             struct rtsrc_sample p;
+            if (!w->slot.inputless) rtsrc_extra(&w->src, i, w->extra[i]);
             rtsrc_latest(&w->src, i, &p);
 #if defined(RT_PAD_FORM_NUNCHUK)
             w->hold[i] = rtshape_nunchuk_buttons(&p);
@@ -103,6 +105,14 @@ void rtgcwii_classic(struct rtgcwii* w, uint32_t channel, uint32_t* hold, uint32
         struct rtsrc_sample p;
         rtsrc_latest(&w->src, channel, &p);
         for (i = 0; i < 6; ++i) axes[i] = p.axes[i];
+        /* A USB pad with its shoulders known: L and R are its top shoulder
+         * buttons (rtshape_classic_buttons), so the analog L and R are
+         * those, all the way or not, as a Wii U Pro Controller's are
+         * (rtpro.c), not its lower triggers'. */
+        if (p.extra & GCAD_EXTRA_SHOULDERS) {
+            axes[4] = p.extra & GCAD_EXTRA_L ? RTHOME_AXIS_FULL : 0;
+            axes[5] = p.extra & GCAD_EXTRA_R ? RTHOME_AXIS_FULL : 0;
+        }
     }
 }
 
