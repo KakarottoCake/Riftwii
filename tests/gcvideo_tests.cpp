@@ -81,6 +81,34 @@ void test_fifo_wrap() {
     EXPECT_TRUE(riftwii::find_gc_fifo_fixes(text.ranges()).empty());
 }
 
+// Puyo Pop Fever's SDK: no GXSaveCPUFifo of Super Monkey Ball's shape,
+// only GXGetFifoPtrs's write-pointer read (0x800e94d8 in GPUE8P).
+void test_fifo_wrap_get_ptrs() {
+    Text text;
+    text.words = {
+        0x800D9288, 0x7C030040, 0x40820018,              // the CPU's FIFO?
+        0x80CD9278, 0x80060014, 0x54060188, 0x3C068000, 0x90030018,
+        0x800D928C, 0x7C030040, 0x40820034,              // the GP's?
+    };
+    const auto fixes = riftwii::find_gc_fifo_fixes(text.ranges());
+    EXPECT_EQ(fixes.size(), 1u);
+    if (fixes.size() != 1) return;
+    EXPECT_EQ(fixes[0].address, kBase + 20);
+    EXPECT_EQ(fixes[0].word, 0x540600C2u);  // rlwinm r6,r0,0,3,1
+
+    Text changed = text;
+    changed.words[9] = 0x7C040040;  // not the same FIFO compared
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    changed = text;
+    changed.words[3] = 0x80C39278;  // the PI's registers not from a global
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    changed = text;
+    changed.words.insert(changed.words.end(), text.words.begin(), text.words.end());
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(changed.ranges()).empty());
+    text.words[5] = fixes[0].word;
+    EXPECT_TRUE(riftwii::find_gc_fifo_fixes(text.ranges()).empty());
+}
+
 // GXSetCopyFilter's shape: the test of vf, the sample pattern's writes,
 // `beq` to the sharp weights, the weights from vfilter, then the sharp
 // ones. `sharp_first` puts the sharp weights' halves in the other order.
@@ -614,6 +642,7 @@ static void test_projection_widen() {
 
 int main() {
     test_fifo_wrap();
+    test_fifo_wrap_get_ptrs();
     test_projection_widen();
     test_copy_filter();
     test_video_pick();
