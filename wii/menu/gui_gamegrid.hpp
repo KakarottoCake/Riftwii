@@ -329,6 +329,7 @@ private:
     struct BoxPose {
         float x = 320.0f, z = 0.0f, turn = 0.0f, lift = 0.0f;
         bool placed = false;
+        bool hadBox = false;  // full art on the last draw of this tile
         riftwii::wii::HoverSwell hover;
     };
     struct SpineRect {

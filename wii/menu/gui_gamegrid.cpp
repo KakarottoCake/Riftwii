@@ -451,6 +451,7 @@ void GuiGameGrid::SetItems(const std::vector<GridItem>* list) {
     carryDropped = false;
     shiftPage = -1;
     EndCoverZoom();  // its index was into the old list too
+    for (BoxPose& pose : poses) pose.hadBox = false;  // the same index may now be another game
     if (focus >= Count()) focus = Count() > 0 ? Count() - 1 : 0;
     page = focus / kPerPage;
     laidOut = false;

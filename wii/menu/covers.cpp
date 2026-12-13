@@ -400,14 +400,17 @@ void* LoaderMain(void*) {
         // shown: the first set's download replaces it (CoverWanted).
         const bool wrong_set = !ok && !app && !emulator && !banner && StoredIsSecond(game) && !CoverSecondSet(game);
         if (!ok && !app && !banner && cache_allowed && !wrong_set) ok = ReadStoredCover(game, slot->data);
-        if (!ok && !app && !emulator && !banner && ReadLoaderCover(game, local)) {
-            std::memcpy(slot->data, local.data() + kCoverHeaderSize, kCoverPixelBytes);
-            ok = own = true;
-        }
-        if (ok) DCFlushRange(slot->data, pixel_bytes);
         // GameTDB's full box art is of the first set only: a second-set
         // cover comes before it, as the player's own does.
         const bool second_set = ok && !own && !mod_cover && !app && !emulator && !banner && StoredIsSecond(game);
+        // Another loader's front is a fallback, not the player's own PNG
+        // or a second-set download. Neither should hide a full box just
+        // because the fallback finished loading (#595).
+        if (!ok && !app && !emulator && !banner && ReadLoaderCover(game, local)) {
+            std::memcpy(slot->data, local.data() + kCoverHeaderSize, kCoverPixelBytes);
+            ok = true;
+        }
+        if (ok) DCFlushRange(slot->data, pixel_bytes);
 
         LWP_MutexLock(g_lock);
         g_reading = false;

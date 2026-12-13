@@ -36,6 +36,7 @@
 #include "gui_gamegrid.hpp"
 #include "i18n.hpp"
 #include "loadersettings.hpp"
+#include "log.hpp"
 #include "menutheme.hpp"
 #include "riftwii/coverart.hpp"
 #include "skin.hpp"
@@ -1273,6 +1274,20 @@ void GuiGameGrid::DrawShelf(int alpha) {
         ShelfArt& a = g_shelfArt[i - first];
         a.front = riftwii::wii::CoverTexture(CoverName(item));
         a.art = riftwii::wii::TileBoxTexture(CoverName(item), item.id, a.front);
+        // A preferred front can hide a box without evicting it. Report
+        // transitions, not every frame or a tile's first load (#595).
+        static int lossesLogged = 0;
+        if (poses[i].hadBox && !a.art && lossesLogged < 3) {
+            const std::string& name = CoverName(item);
+            const char* reason = "the full box is no longer ready";
+            if (a.front && riftwii::wii::CoverBeforeBox(name)) {
+                reason = riftwii::wii::CoverIsOwn(name) ? "your cover takes priority"
+                                                       : "a second-set or mod cover takes priority";
+            }
+            riftwii::wii::logf("Shelf: %s switched to a plain case because %s.\n", name.c_str(), reason);
+            ++lossesLogged;
+        }
+        poses[i].hadBox = a.art != nullptr;
         if (!a.art && !a.front) a.front = MadeUpCoverFor(item);
     };
     for (int d = 0; d <= reach; ++d) {
