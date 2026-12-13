@@ -648,6 +648,27 @@ void CompositeV4() {
     CHECK(bus.hub.adapter.excluded_count == 0);
 }
 
+// The same composite controller on a launch that reserved only two links:
+// its audio interfaces take both first, give them back once found out, and
+// the gamepad gets one in the same change (CodeRabbit).
+void CompositeV4FewLinks() {
+    Bus bus(4, 2, -1, false);
+    bus.List({{11, 0x12345678}, {12, 0x12345678}, {13, 0x12345678}, {14, 0x12345678}});
+    for (unsigned i = 0; i < 3; ++i) {
+        auto& info = bus.owner->descriptors[i];
+        info.interface_number = static_cast<std::uint8_t>(i);
+        info.interface_class = 1;
+    }
+    gcad_refresh_hid(bus.owner, bus.clock);
+    bus.Settle();
+    CHECK(bus.owner->excluded_count == 3);
+    unsigned linked = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        if (bus.Pad(i).dev_id == 14 && bus.Pad(i).link == GCAD_LINK_POLL) ++linked;
+    CHECK(linked == 1);
+    CHECK(bus.GuardIntact());
+}
+
 void XboxReports() {
     std::uint8_t report[20] = {0, 0x14};
     gcad_pad pad{};
@@ -1562,6 +1583,7 @@ int main() {
     SharedDriver(4);
     SharedDriver(5);
     CompositeV4();
+    CompositeV4FewLinks();
     RumbleAndControl();
     XboxReports();
     XboxPads();

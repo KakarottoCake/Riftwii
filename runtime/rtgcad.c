@@ -1521,11 +1521,18 @@ static void on_change(gcad* g, int32_t result, uint32_t now) {
 }
 
 void gcad_refresh_hid(gcad* g, uint32_t now) {
-    uint32_t i, j;
+    uint32_t i, j, excluded;
     if (GCAD_VEN_LIST(g)) gcad_refresh_hid(GCAD_VEN_LIST(g), now);
     if (!GCAD_PEERS(g) || !g->changes || g->stopping) return;
-    hid_devices(g, g->devices, g->device_count, now);
-    if (g->version == 4) {
+    /* An interface the v4 check leaves out gives its link back, and the
+     * list is gone through again: a composite controller's gamepad listed
+     * after its audio interfaces gets a link in this same change, however
+     * few links the launch reserved (CodeRabbit). Each pass leaves out one
+     * more interface or ends it. */
+    do {
+        hid_devices(g, g->devices, g->device_count, now);
+        if (g->version != 4) return;
+        excluded = g->excluded_count;
         for (i = 0; i < GCAD_NPEERS(g); ++i) {
             gcad* peer = GCAD_PEER(g, i);
             if (peer->link != GCAD_LINK_SETTLE || GCAD_VEN(peer)) continue;
@@ -1539,7 +1546,7 @@ void gcad_refresh_hid(gcad* g, uint32_t now) {
                 }
             }
         }
-    }
+    } while (g->excluded_count != excluded);
 }
 
 static void on_setup(gcad* g, int32_t result, int current, uint32_t now) {
