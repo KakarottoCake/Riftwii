@@ -1786,9 +1786,11 @@ struct GameExtras {
     CodeLedger ledger;
 
     bool any() const { return pad.active || shot.active || fault.active || wlog.active; }
-    bool has_mem2_extra_code() const {
+    // `with_wlog` false: all but the Wii Remote log's blob (a code build's
+    // translator alone can come out after the codes' run, #710).
+    bool has_mem2_extra_code(bool with_wlog = true) const {
         return (shot.active && shot.veneer != 0) || (fault.active && fault.veneer != 0) ||
-               (wlog.active && wlog.veneer != 0);
+               (with_wlog && wlog.active && wlog.veneer != 0);
     }
     // The MEM1 arena's top below the lowest blob planned so far; `none`
     // when there is none.
@@ -4393,7 +4395,12 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
     PadKeep pad_keep = pad_keep_of(extras.pad, extras.ledger);
     TranslatorKeep translator_keep = translator_keep_of(extras.wlog);
-    const CodeLedger code_ledger = extras.ledger;
+    CodeLedger code_ledger = extras.ledger;
+    // The MEM2 mappings the extras keep without the translator, for when it
+    // comes out after the codes: with no other blob there, they are left as
+    // the codes made them, as they are when the adapter's code comes out.
+    const bool mappings_without_translator =
+        code_ledger.mappings_needed_by_extras && (extras.runtime_mem2_code || extras.has_mem2_extra_code(false));
     // The last moment for the menu's music: libogc shuts down next, and
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
@@ -4419,9 +4426,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // it was before the codes; out again where a code changed it. The
         // translator's hook likewise (#710).
         const bool translator_stays = translator_stays_after_codes(translator_keep);
-        if (!translator_stays)
+        if (!translator_stays) {
             logf("Pro Controller translation: off: a code changed its memory, or gave it to the game's heap, in the "
                  "codes' run before the game; its hook is taken back out\n");
+            code_ledger.mappings_needed_by_extras = mappings_without_translator;
+        }
         keep_pad_after_codes(pad_keep, code_ledger, translator_stays);
     }
     if (!late.empty()) {
