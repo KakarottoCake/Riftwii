@@ -35,10 +35,6 @@ public:
     // Gives the connected socket up: close() no longer closes it, and its
     // number is returned (-1 when this transport has no socket to give).
     virtual std::int32_t release_socket() { return -1; }
-    // Whether random_bytes can be expected to work, asked without taking
-    // any: the login offers key exchange only when signing is required or
-    // this says yes.
-    virtual bool random_ready() const { return false; }
     // `length` unpredictable bytes (the SMB login's random session key,
     // [MS-NLMP] 3.1.5.1.2). False when there is no good source: a login
     // whose server asks for key exchange then fails.

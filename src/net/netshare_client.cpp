@@ -97,7 +97,6 @@ constexpr std::uint16_t kSessionEncryptData = 0x0004;
 constexpr std::uint16_t kDialect300 = 0x0300;      // NEGOTIATE reply's DialectRevision
 constexpr std::uint16_t kDialect302 = 0x0302;
 constexpr std::uint32_t kStatusPending = 0x103;
-constexpr std::uint32_t kStatusAccessDenied = 0xc0000022;
 constexpr std::uint32_t kStatusLogonFailure = 0xc000006d;
 
 // Why a connection stopped over SMB signing (#715), for a clear message.
@@ -180,9 +179,9 @@ struct Exchange {
     bool guest_without_signing = false;
     SigningFailure signing_failure = SigningFailure::None;
     // The NTLM flags offered in this login's NEGOTIATE (what the CHALLENGE
-    // may agree to): KEY_EXCH is left out when signing is optional and the
-    // transport has no random source, so a server cannot pick it and fail
-    // a login that needed no key exchange.
+    // may agree to): KEY_EXCH is left out unless the server requires
+    // signing, so a server cannot pick it for a session that is never
+    // signed.
     std::uint32_t offered_flags = RIFT_NTLM_CLIENT_FLAGS;
 
     void reset_signing() {
@@ -258,7 +257,11 @@ struct Exchange {
             auto* blob = frame_bytes + 4 + 0x58;
             if (size >= 4 + 0x58 + 16 && std::memcmp(blob, "NTLMSSP\0", 8) == 0 && little32(blob + 8) == 1) {
                 offered_flags = RIFT_NTLM_CLIENT_FLAGS;
-                if (!server_requires_signing && !transport.random_ready()) offered_flags &= ~RIFT_NTLM_KEY_EXCH;
+                // Key exchange only where the session will be signed: an
+                // optional-signing session is never signed here, and the
+                // 16 bytes of exchanged key could push an AUTHENTICATE
+                // that fits over the size limit.
+                if (!server_requires_signing) offered_flags &= ~RIFT_NTLM_KEY_EXCH;
                 const std::uint32_t flags = little32(blob + 12) | offered_flags;
                 for (int i = 0; i < 4; ++i) blob[12 + i] = static_cast<std::uint8_t>(flags >> (8 * i));
             }
@@ -449,6 +452,9 @@ struct Exchange {
             // 3.0 only, so this is a guard against a server that answers
             // with another dialect.
             const auto dialect = little16(bytes + kSmbBody + 4);
+            // The vendored NEGOTIATE offers 3.0 (0x0300) only, so 0x0302 is
+            // accepted here only defensively: a 3.0.2-only server has no
+            // common dialect with this client.
             if (server_requires_signing && dialect != kDialect300 && dialect != kDialect302) {
                 signing_failure = SigningFailure::BadDialect;
                 return false;
@@ -663,11 +669,13 @@ bool Client::connect(const Address& address, std::string& error) {
             const auto status = state.exchange.last_status;
             auto signing_failure = state.exchange.signing_failure;
             // A guest login that the server then refuses is put down to
-            // signing only when the refusal looks like one; a wrong share
-            // name or any other status gets the ordinary error below.
+            // signing only when the refusal looks like one (a refused
+            // logon); a wrong share name or any other status gets the
+            // ordinary error below. ACCESS_DENIED at TREE_CONNECT stays a
+            // share permission result: a server that allows unsigned
+            // guests may still deny this one share.
             if (signing_failure == SigningFailure::None && state.exchange.guest_without_signing &&
-                !state.exchange.transport_failed &&
-                (status == kStatusAccessDenied || status == kStatusLogonFailure)) {
+                !state.exchange.transport_failed && status == kStatusLogonFailure) {
                 signing_failure = SigningFailure::GuestLogin;
             }
             if (signing_failure != SigningFailure::None) {
@@ -687,7 +695,10 @@ bool Client::connect(const Address& address, std::string& error) {
                 error = "the SMB server refused the user name or password";
             } else if (state.exchange.last_command == 3 && status == 0xc0000022) {
                 connect_failure_ = ConnectFailure::ShareAccessDenied;
-                error = "the SMB server denied this user access to the share";
+                error = state.exchange.guest_without_signing
+                    ? "the SMB server denied this guest access to the share: either the share's permissions "
+                      "do not allow a guest, or the server requires signing, which a guest cannot do"
+                    : "the SMB server denied this user access to the share";
             } else {
                 connect_failure_ = ConnectFailure::UnsupportedSecurity;
                 error = "the SMB server refused the connection or requires unsupported security settings";

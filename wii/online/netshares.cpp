@@ -74,11 +74,6 @@ public:
     void close() override { socket_.close(); }
     std::int32_t release_socket() override { return socket_.release(); }
     std::uint64_t now_ms() const override { return ticks_to_millisecs(gettime()); }
-    // Whether the TLS pool (entropy.hpp) holds more than the clock and
-    // the console's ID. EntropySeeded starts the pool when nothing has
-    // (autorun, a headless start); the answer stays until RiftWii restarts.
-    bool random_ready() const override { return EntropySeeded(); }
-
     // The TLS pool: the Wii has no random source of its own. When it is
     // not seeded the login fails with its "no random numbers" error
     // rather than send a key someone could guess. No more than the key

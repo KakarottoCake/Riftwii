@@ -252,6 +252,7 @@ public:
     std::vector<std::string> listed;
     std::vector<Read> reads;
     std::string signing_folder;  // listing it fails the way a bad signature does
+    std::string signing_read;    // reading it fails the way a bad signature does
     bool signing = false;
     bool connect(const Address&, std::string&) override { return true; }
     void disconnect() override {}
@@ -280,6 +281,11 @@ public:
     bool read(const std::string& path, std::uint64_t offset, void* buffer,
               std::size_t length, std::string& error) override {
         reads.push_back({path, offset, length});
+        if (path == signing_read) {
+            signing = true;
+            error = "an SMB reply failed its signature check";
+            return false;
+        }
         const auto found = files.find(path);
         if (found == files.end() || offset > found->second.size() || length > found->second.size() - offset) {
             error = "short fake read";
@@ -395,6 +401,24 @@ void discovery_signing() {
         EXPECT(found == !signing);
         EXPECT(share.signing_failed() == signing);
         EXPECT(games.size() == (signing ? 0u : 1u));
+        if (signing) EXPECT(error.find("signature") != std::string::npos);
+    }
+}
+
+// A first game that reads fine, then one whose header READ fails its
+// signature: the scan fails and returns no list at all, not the first game.
+void discovery_header_signing() {
+    const auto address = parsed("smb://u:secret@host/Games");
+    for (const bool signing : {false, true}) {
+        MemoryShare share;
+        share.files["a.iso"] = disc();
+        share.files["b.iso"] = disc();
+        share.folders[""] = {{"a.iso", 0x100000011ull, false}, {"b.iso", 0x100000011ull, false}};
+        if (signing) share.signing_read = "b.iso";
+        std::vector<Game> games;
+        std::string error;
+        EXPECT(discover(share, address, games, error, nullptr, nullptr) == !signing);
+        EXPECT(games.size() == (signing ? 0u : 2u));
         if (signing) EXPECT(error.find("signature") != std::string::npos);
     }
 }
@@ -646,6 +670,7 @@ public:
     bool corrupt_signature = false;  // replies after the login
     bool unsigned_replies = false;   // replies after the login
     bool has_random = true;
+    std::uint32_t negotiate_flags = 0;  // the NTLM NEGOTIATE's flags, as offered
     bool lenient_guest = false;  // Samba: a guest may go on unsigned
     bool unsigned_final = false;   // the last SESSION_SETUP reply carries no signature
     bool unsigned_errors = false;  // error replies after the login carry no signature
@@ -669,8 +694,6 @@ public:
     std::uint32_t auth_flags = 0;
     unsigned signed_requests = 0;
     unsigned unsigned_requests = 0;  // after the login, while it has a key
-
-    bool random_ready() const override { return has_random; }
 
     bool random_bytes(std::uint8_t* out, std::size_t length) override {
         if (!has_random) return false;
@@ -800,6 +823,10 @@ public:
             }
         }
         const bool final_setup = command == 1 && (!challenge || saw_auth);
+        if (command == 1 && challenge && !saw_auth && length >= 4 + 0x58 + 16 &&
+            std::memcmp(request + 4 + 0x58, "NTLMSSP\0", 8) == 0) {
+            negotiate_flags = get_little(request + 4 + 0x58 + 12);
+        }
         last_smb_message = get_little(request + 28) | (std::uint64_t{get_little(request + 32)} << 32);
         std::size_t body_size = 8;
         if (command == 0) body_size = 64;
@@ -1121,7 +1148,10 @@ void smb_signing() {
         // A login that reached SESSION_SETUP's end with no key and no guest
         // flag is not a guest: it cannot go on unsigned.
         {false, false, false, false, true, "gave no session key", ConnectFailure::Signing},
-        {true, true, false, false, true, "requires signing, which a guest", ConnectFailure::UnsupportedSecurity},
+        // A guest that the server then denies the share (the fake does so
+        // for an unsigned TREE_CONNECT): a share permission result, whose
+        // text names both possible causes.
+        {true, true, false, false, true, "or the server requires signing", ConnectFailure::ShareAccessDenied},
         {true, false, true, false, true, "signature check", ConnectFailure::Signing},
         {true, false, false, true, true, "without a signature", ConnectFailure::Signing},
         {true, false, false, false, false, "random numbers", ConnectFailure::RandomSource},
@@ -1262,8 +1292,34 @@ void smb_signing() {
         Client client(server);
         EXPECT(client.connect(address, error));
         EXPECT(server.proof_ok && (server.auth_flags & 0x40000000) == 0 && (server.auth_flags & 0x10) != 0);
+        EXPECT((server.negotiate_flags & 0x40000000) == 0 && (server.negotiate_flags & 0x10) != 0);
         Entry entry;
         EXPECT(client.stat("game.iso", entry, error));
+    }
+
+    // Optional signing never offers key exchange, random numbers or not;
+    // required signing with random numbers does.
+    for (const bool required : {false, true}) {
+        Server server;
+        server.challenge = true;
+        server.key_exchange = true;
+        server.require_signing = required;
+        Client client(server);
+        EXPECT(client.connect(address, error));
+        EXPECT(((server.negotiate_flags & 0x40000000) != 0) == required);
+        EXPECT(((server.auth_flags & 0x40000000) != 0) == required);
+    }
+
+    // Optional signing with a TargetInfo that would not fit with the key:
+    // no key is offered, so the login goes through.
+    {
+        Server server;
+        server.challenge = true;
+        server.key_exchange = true;
+        server.long_challenge = true;
+        server.info_length = 3840;
+        Client client(server);
+        EXPECT(client.connect(address, error));
     }
 
     // A message that fits without the exchanged key is not refused for
@@ -1414,8 +1470,9 @@ void smb_signing() {
         EXPECT(error.find("without a signature") == std::string::npos);
     }
 
-    // Signing only works with SMB 3.0 and 3.0.2 here: another dialect is
-    // refused when the server requires signing, and fine when it doesn't.
+    // Signing only works with SMB 3.0 here (0x0302 is accepted defensively;
+    // the client never offers it): another dialect is refused when the
+    // server requires signing, and fine when it doesn't.
     for (const std::uint16_t dialect : {std::uint16_t{0x0210}, std::uint16_t{0x0311}, std::uint16_t{0x02ff}}) {
         Server server;
         server.challenge = true;
@@ -1432,18 +1489,6 @@ void smb_signing() {
         Client relaxed_client(relaxed);
         EXPECT(relaxed_client.connect(address, error));
     }
-    {
-        Server server;
-        server.challenge = true;
-        server.require_signing = true;
-        server.key_exchange = true;
-        server.dialect = 0x0302;
-        Client client(server);
-        EXPECT(client.connect(address, error));
-        std::vector<Entry> entries;
-        EXPECT(client.list("", entries, error) && entries.size() == 1);
-    }
-
     // A session that asks for encryption is refused, signing or not.
     for (const bool signing : {true, false}) {
         Server server;
@@ -1731,6 +1776,7 @@ int main() {
     names_and_limits();
     discovery();
     discovery_signing();
+    discovery_header_signing();
     rvz_discovery();
     connection_errors();
     clients();
