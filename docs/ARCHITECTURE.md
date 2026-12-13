@@ -148,8 +148,9 @@ adapter's four, and the mappings. A code build gets a link and a mapping
 for each USB pad plugged in when it starts, and no others (#496: these
 builds use all of the game's memory); other games keep every mapping the
 menu loaded and a link for each pad plugged in, each model seen in the
-menu but not plugged in now, and one spare (`gcad_links_for_launch`), so
-a pad can be plugged in mid-game.
+menu but not plugged in now, and one spare, so a pad can be plugged in
+mid-game: four links at most (`gcad_links_for_launch`), so with four pads
+plugged in none is spare.
 
 The same blob gives Wii games the GameCube games' way back: L, R, Z and
 Start held two seconds on a GameCube controller (the adapter's or the
