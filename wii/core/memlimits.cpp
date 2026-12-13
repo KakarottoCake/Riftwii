@@ -64,10 +64,8 @@ void Init() {
 
 void* TryMem2Alloc(std::size_t& bytes) {
     if (g_mem1_floor == 0 || bytes == 0 || bytes > kMaxCheckedBytes) return nullptr;
-    // The early update pack must be freeable after the menu has taken art.
-    // An arena allocation would be trapped below that art. A heap block
-    // larger than all of MEM1's heap can only be handed out in MEM2; its
-    // free list remains usable after later arena allocations split the heap.
+    // Keep the early update pack on malloc's free list so other heap users
+    // can reuse it even if menu art has since grown above it.
     const std::size_t mem1_bytes = kMem1Ceiling > g_mem1_floor ? kMem1Ceiling - g_mem1_floor : 0;
     bytes = std::max(bytes, mem1_bytes + 32);
     // malloc/memalign return null when _sbrk_r refuses growth. Only
@@ -212,17 +210,25 @@ u32 HeapBytesInMem2();  // with the heap's pieces, below
 void LogUsage(const char* when) {
     const u32 mem1_lo = Address(SYS_GetArena1Lo());
     const u32 mem1_hi = Address(SYS_GetArena1Hi());
+    u32 level;
+    _CPU_ISR_Disable(level);
     const u32 mem2_lo = Address(SYS_GetArena2Lo());
     const u32 mem2_hi = Address(SYS_GetArena2Hi());
-    // Taken: by the heap, the menu's textures and font, never given back.
-    // (mallinfo would count the gap between the banks as in use once the
-    // heap has spilled into MEM2.)
+    const u32 reusable = skin::Mem2ReusableBytes();
+    _CPU_ISR_Restore(level);
+    // Count menu gaps as free, but distinguish them from room for malloc.
+    const u32 reserved = mem2_lo > kMem2Floor ? mem2_lo - kMem2Floor : 0;
+    const u32 shared = mem2_hi > mem2_lo ? mem2_hi - mem2_lo : 0;
     logf("Memory (%s): MEM1 %u KiB taken, %u KiB free; MEM2 %u KiB taken, %u KiB free\n", when,
          Kib(mem1_lo - g_mem1_floor), Kib(mem1_hi > mem1_lo ? mem1_hi - mem1_lo : 0),
-         Kib(mem2_lo > kMem2Floor ? mem2_lo - kMem2Floor : 0), Kib(mem2_hi > mem2_lo ? mem2_hi - mem2_lo : 0));
+         Kib(reserved - std::min(reserved, reusable)), Kib(shared + reusable));
+    if (reusable) {
+        logf("Memory (%s): %u KiB of free MEM2 is in gaps only the menu can reuse.\n", when, Kib(reusable));
+    }
     // Who holds MEM2: the heap's pieces there, each part's Mem2Alloc blocks,
-    // and the rest (IOS's and libogc's own, a block not tagged) as not named.
-    const u32 mem2_taken = mem2_lo > kMem2Floor ? mem2_lo - kMem2Floor : 0;
+    // and the rest (IOS's and libogc's own, the menu blocks' 32-byte labels,
+    // a block not tagged) as not named. The menu's free gaps are not taken.
+    const u32 mem2_taken = reserved - std::min(reserved, reusable);
     const u32 heap_in_mem2 = HeapBytesInMem2();
     const Mem2PartBytes parts = skin::Mem2Parts();
     u32 named = heap_in_mem2;

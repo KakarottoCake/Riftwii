@@ -129,11 +129,12 @@ extern Tex backgroundWide, barWide;
 // nullptr when MEM2 is full. `part` is who holds it, for the memory log's
 // "MEM2 by part" line (riftwii/mem2ledger.hpp).
 u8* Mem2Alloc(std::size_t bytes, Mem2Part part = Mem2Part::NotNamed);
-// Gives `block` (what Mem2Alloc returned for `bytes`) back when it is the
-// last thing taken; false when another was taken after it.
+// Return a live Mem2Alloc block with its original size, in any order.
 bool Mem2Release(u8* block, std::size_t bytes);
 // How much of MEM2 each part holds now (the memory log's "MEM2 by part").
 Mem2PartBytes Mem2Parts();
+// For the memory log, sampled with interrupts off alongside the arena ends.
+std::size_t Mem2ReusableBytes();
 
 // A hover name's rounded box (riftwii/skinpaint.hpp), `w` x `h` plus
 // its shadow's margin; painted once per size and kept.
