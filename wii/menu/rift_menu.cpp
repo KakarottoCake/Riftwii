@@ -3493,6 +3493,10 @@ public:
 		// A list (lines of its own) reads better from the left.
 		PlaceBody(body.find('\n') == std::string::npos);
 		bodyTxt.SetWrap(true, 528 + 2 * extra, kBodyLines);
+		// A message longer than its lines rolls up rather than being cut
+		// (USB drive help beside its QR code lost its last two lines);
+		// one that fits stays still.
+		bodyTxt.SetScroll(SCROLL::VERTICAL);
 		w.Append(&dim);
 		w.Append(&panel);
 		w.Append(&titleTxt);
@@ -6782,6 +6786,7 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, page.left + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -7391,6 +7396,7 @@ static void MenuEmulatedNandMiis(const std::string& folder)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, page.left + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	SkinButton leftBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
@@ -8227,7 +8233,7 @@ static int MenuSource(FrontendState& state)
 	// Search and Layout: small, on the bar beside the gear and Show, in
 	// every layout. Channels' icons reach the top corners, and buttons
 	// that moved there when the layout changed felt like a jump.
-	const int searchX = 484 + wide, searchY = 398;  // centred on the round buttons
+	const int searchX = 484 + wide, searchY = 394;  // level with the date, clear of the line under them
 	const int layoutX = 120 - wide;
 	const int layoutY = searchY;
 	// The Rift Store: one more small button, left of Search (36 wide and 8
@@ -8237,7 +8243,7 @@ static int MenuSource(FrontendState& state)
 	const int statusY = 430;
 	actionHint.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 	actionHint.SetPosition(0, statusY);
-	actionHint.SetMaxWidth(312 + 2 * wide);
+	actionHint.SetMaxWidth(404 + 2 * wide);
 	// The shared hint stays clear of All games, the clock and the date,
 	// and of the hand at either button.
 	int actionHintAlpha = 0;
@@ -8255,11 +8261,27 @@ static int MenuSource(FrontendState& state)
 	// Ending by y 450, inside a TV's overscan (y 456): one line under the
 	// date, with room between them.
 	// The page's ink: the softer one came to 2:1 on composite.
-	GuiText statusTxt("", 15, skin::kInk);
+	// A long note (the USB drive's, a search that found nothing) steps down
+	// to 13 points; one longer still (a translation of "No games found
+	// (usb:/wbfs, ...)") shows its lines in turn, as a page's long help
+	// does, rather than ending in "...".
+	struct StatusLine : GuiText {
+		using GuiText::GuiText;
+		void SetText(const char* text)
+		{
+			GuiText::SetText(text);
+			for (int size = 15; size >= 13; --size) {
+				SetFontSize(size);
+				if (GetTextWidth() <= maxWidth) break;
+			}
+			SetScroll(GetTextWidth() > maxWidth ? SCROLL::VERTICAL : SCROLL::NONE);
+		}
+	};
+	StatusLine statusTxt("", 15, skin::kInk);
 	Place(statusTxt, 0, statusY, true);
-	// The bar's small buttons end at x 156 and start at x 440 (the store's).
-	// The line keeps x 164..476, between them, not under their edges.
-	statusTxt.SetWrap(true, 312 + 2 * wide, 1);
+	// Under the small buttons, between the round ones (x 110 and 530) with
+	// 8 px to spare on each side.
+	statusTxt.SetWrap(true, 404 + 2 * wide, 1);
 	EmptyHomeNote emptyNote;
 	emptyNote.SetVisible(false);
 	HomeEmptyState emptyState;
@@ -16642,6 +16664,7 @@ static bool MenuPickCodes(const FrontendState& state, std::string& key)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	const std::string help = "Open the build's folder and pick its code file (" + state.game_id +
 		".gct). Its gameconfig.txt is read from the same folder, a folder above it or the top of the card.";
 	noteTxt.SetText(help.c_str());
@@ -16803,6 +16826,7 @@ static bool MenuPickMusic(std::string& choice)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	const std::string help = tr("Pick a song (.ogg or .mp3) or a playlist (.m3u/.m3u8), or open a folder and pick Shuffle this folder to hear all its songs in a shuffled order.");
 	noteTxt.SetText(help.c_str());
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
@@ -16985,6 +17009,7 @@ static bool MenuPickFolder(std::string& picked, bool packs = false)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	const std::string help = packs
 		? tr("Open the folder that holds your Riivolution XML files, then pick Use this folder.")
 		: tr("Open the folder that holds your games, then pick Use this folder.");
@@ -17092,6 +17117,7 @@ static bool MenuPackFolder(std::string& folder)
 	GuiText noteTxt(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -17202,6 +17228,7 @@ static bool MenuGameFolders(std::vector<std::string>& folders)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	const std::string help = tr("RiftWii always looks for games in wbfs and games. It also looks in these folders, and in the folders inside them. Press a folder to remove it.");
 	noteTxt.SetText(help.c_str());
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
@@ -17409,6 +17436,7 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	int noteWidth = NoteCard::kTextW;  // narrower while the picture is beside it
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
@@ -20198,18 +20226,24 @@ static void GcAdapterTestPage()
 	GuiText titleTxt(tr("USB controllers"), 30, skin::kInk);
 	Place(titleTxt, 40, 28);
 	TitleBand titleBand;
-	Panel panel(skin::panelSettings, 34, 76);
+	// A shorter panel than the Settings one, so the buttons fit between it
+	// and the bar's line (they sat on the line, over the Back prompt, and
+	// the note's last line on the panel's edge). Its sheet ends near 340.
+	Panel panel(skin::panelSettings, 34, 76, 0, 272);
 	GuiText statusTxt("", 18, skin::kInk);
 	Place(statusTxt, 56, 96);
 	GuiText hidTxt("", 15, skin::kInkDim);
 	Place(hidTxt, 56, 122);
 	GuiText portTxt[GCAD_PORTS] = {GuiText("", 17, skin::kInkSoft), GuiText("", 17, skin::kInkSoft),
 		GuiText("", 17, skin::kInkSoft), GuiText("", 17, skin::kInkSoft)};
-	for (unsigned p = 0; p < GCAD_PORTS; ++p) Place(portTxt[p], 56, 154 + static_cast<int>(p) * 32);
+	for (unsigned p = 0; p < GCAD_PORTS; ++p) Place(portTxt[p], 56, 150 + static_cast<int>(p) * 26);
 	GuiText noteTxt(tr("Press buttons on a controller in the adapter, or on a USB pad, to see them here. In a game that supports the GameCube controller, they fill the ports that have no controller plugged in."),
 		15, skin::kInkDim);
-	Place(noteTxt, 56, 288);
+	// Three lines end near 318, about as far above the sheet's edge as the
+	// status line is below its top.
+	Place(noteTxt, 56, 258);
 	noteTxt.SetWrap(true, 528, 3);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a longer translation rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 326, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -20217,9 +20251,9 @@ static void GcAdapterTestPage()
 	prompts.Add("B", tr("Back"));
 	// Which IOS reaches the adapter: games run on a d2x cIOS, the menu on
 	// IOS 58 (a Wii U's front ports work in the menu only).
-	SkinButton checkBtn(skin::pill, skin::pillOver, 4, 56, 380, tr("Check each cIOS"),
+	SkinButton checkBtn(skin::pill, skin::pillOver, 4, 56, 348, tr("Check each cIOS"),
 		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X);
-	SkinButton importBtn(skin::pill, skin::pillOver, 4, 328, 380, tr("Import from Nintendont"), 0, 0, 0);
+	SkinButton importBtn(skin::pill, skin::pillOver, 4, 328, 348, tr("Import from Nintendont"), 0, 0, 0);
 	// The French label is the widest of the six translations.
 	importBtn.text.SetFontSize(16);
 
@@ -21259,6 +21293,7 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 	GuiText noteTxt(tr("Getting the list of themes..."), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -21565,6 +21600,7 @@ static void MenuRiiTag(const std::string& discordId)
 	GuiText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -22840,6 +22876,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	GuiText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
 	Place(noteTxt, noteX + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, noteW, noteLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	if (searching && rows.empty()) noteTxt.SetText(tr("No settings match \"{1}\".", {query}).c_str());
 
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
