@@ -325,7 +325,10 @@ where a code in the list writes into its memory, or where the game's MEM2
 set-up isn't one RiftWii knows how to run code from. boot.log says which,
 except where the log ends before the plan (a virtual SD card on the SD card,
 or the game-time runtime reading the SD card): it then says only that the
-translator was wanted, and the rest is on screen.
+translator was wanted, and the rest is on screen. A code in the run before
+the game that changes its memory, or moves the MEM2 arena's end over it,
+takes its hook back out (as the adapter's check does for its own code);
+codes that change it later, while the game runs, aren't seen.
 
 Test builds (`make -f Makefile.wii WII_DEFINES=-DRIFTWII_TEST_LIMITS`) can
 also run a game short of memory, to find out whether a crash is one:
