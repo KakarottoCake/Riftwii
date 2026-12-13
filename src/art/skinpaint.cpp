@@ -588,6 +588,8 @@ struct Painter {
         return c;
     }
 
+#ifndef GEKKO
+    // The Wii loads the same pixels from the start-up stash in skin.cpp.
     // The disc drive's box: a disc floating over a light blue stage under
     // a white band, as a Wii case's cover (tools/art/disc_case.png, stored
     // as 256 colours by tools/make_disc_case.py). The same picture in every
@@ -612,6 +614,7 @@ struct Painter {
         return c;
     }
 
+#endif
     // A game's cover when there is no art for it: a plain white paper
     // insert, a grey band sweeping across its top and a strip along its
     // foot, as a game case's sleeve has; the menu prints the game's name
@@ -1407,7 +1410,9 @@ bool paint_theme_image(const std::string& name, const Theme& theme, Canvas& out)
         {"icon_exit", [](const Painter& q) { return q.Exit(); }},
         {"icon_wii", [](const Painter& q) { return q.WiiRemote(); }},
         {"icon_gamecube", [](const Painter& q) { return q.GameCubePad(); }},
+#ifndef GEKKO
         {"disc_case", [](const Painter& q) { return q.DiscCase(); }},
+#endif
         {"blank_cover", [](const Painter& q) { return q.BlankCover(); }},
         {"blank_back", [](const Painter& q) { return q.BlankBack(); }},
         {"pointer1", [](const Painter& q) { return Painter::Hand(q.pointer[0]); }},

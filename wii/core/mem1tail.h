@@ -47,9 +47,10 @@
 #ifndef RIFTWII_WII_MEM1TAIL_H
 #define RIFTWII_WII_MEM1TAIL_H
 
-/* 256 KiB, though the scan itself needs far less: the stack is sized so
- * it spans the line wherever the section starts between its limits. */
-#define RIFTWII_HOME_SCAN_STACK_BYTES (256 * 1024)
+/* Home used 8 KiB in Gecko. Allow 32 KiB for deeper filesystem and
+ * pack reads on a Wii, then double it. The blank buffers span the line
+ * together; this stack no longer has to do it alone. */
+#define RIFTWII_HOME_SCAN_STACK_BYTES (64 * 1024)
 #define RIFTWII_MUSIC_STACK_BYTES (32 * 1024)
 /* The cover loader's and the box-art reader's threads (wii/menu/covers.cpp,
  * wii/menu/boxart.cpp): also never used before main, so they too come after
@@ -71,9 +72,8 @@
 #define RIFTWII_STARTER_ROOM_BYTES (0x80003000 - 0x80001800)
 /* The menu's GX command FIFO (vendor-libgui/source/video.cpp,
  * InitVideo): cleared and handed to GX_Init in main, so it needs nothing
- * before main either. 256 KiB, as libwiigui sized it; in .bss it was the
- * biggest single thing below the pinned buffers. */
-#define RIFTWII_GX_FIFO_BYTES (256 * 1024)
+ * before main either. Keep twice GX's 64 KiB minimum. */
+#define RIFTWII_GX_FIFO_BYTES (128 * 1024)
 
 #ifdef __cplusplus
 extern "C" {

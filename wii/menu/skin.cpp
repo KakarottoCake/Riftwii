@@ -17,14 +17,16 @@
 #include <vector>
 
 #include "covers.hpp"
-#include "disc_case3d_png.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "menutheme.hpp"
 #include "riftwii/canvas.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/inputicons.hpp"
 #include "riftwii/skinpaint.hpp"
 #include "riftwii/theme.hpp"
+#include "stash.hpp"
+#include "zstd.h"
 
 namespace riftwii::wii::skin {
 
@@ -263,6 +265,17 @@ void AddSoyjak(Canvas& c) {
     }
 }
 
+// The flat box is already painted by tools/make_disc_case.py. Bound the
+// output by the menu's known dimensions, not the compressed frame header.
+bool LoadDiscCase(const ThemeImage& image, std::vector<std::uint8_t>& rgba) {
+    const u8* packed = nullptr;
+    u32 size = 0;
+    const std::size_t bytes = image.w * image.h * 4;
+    if (!stash::Find("disc_case.zst", packed, size) || !can_allocate(bytes)) return false;
+    rgba.resize(bytes);
+    return ZSTD_decompress(rgba.data(), bytes, packed, size) == bytes;
+}
+
 // The theme's <name>.png, else RiftWii's own picture in the theme's
 // colours (src/art/skinpaint.cpp). The theme's picture must be the painted
 // one's size (riftwii/theme.hpp lists them). The backdrop has no picture
@@ -272,7 +285,8 @@ Tex Pick(const ThemeImage& im) {
     // A theme made before the exit sign has the power icon in its place.
     const bool exitFromPower = std::strcmp(im.name, "icon_exit") == 0 && !ThemeImageExists("icon_exit") &&
                                ThemeImageExists("icon_power");
-    if (LoadThemeImage(exitFromPower ? "icon_power" : im.name, im.w, im.h, rgba)) {
+    if (LoadThemeImage(exitFromPower ? "icon_power" : im.name, im.w, im.h, rgba) ||
+        (std::strcmp(im.name, "disc_case") == 0 && LoadDiscCase(im, rgba))) {
         Tex t;
         t.data = Mem2Alloc(rgba.size());
         if (t.data && to_gx_rgba8(rgba.data(), im.w, im.h, t.data)) {
@@ -281,6 +295,10 @@ Tex Pick(const ThemeImage& im) {
             t.h = im.h;
             return t;
         }
+    }
+    if (std::strcmp(im.name, "disc_case") == 0) {
+        logf("The disc drive's flat case could not be loaded from the theme or the start-up data\n");
+        return Tex();
     }
     // Only a theme's own: without them the menu paints the backdrop
     // (GuiBackdrop) and mirrors the 640 bar outward.
@@ -525,7 +543,13 @@ const Tex& DiscCase3d() {
     constexpr int kWidth = 176, kHeight = 248;
     std::vector<std::uint8_t> rgba;
     if (!LoadThemeImage("disc_case3d", kWidth, kHeight, rgba)) {
-        const std::vector<std::uint8_t> png(disc_case3d_png, disc_case3d_png + disc_case3d_png_size);
+        const u8* data = nullptr;
+        u32 size = 0;
+        if (!stash::Find("disc_case3d.png", data, size) || !can_allocate(size)) {
+            logf("The disc drive's 3D case was unavailable at start-up; the 3D covers view shows its flat picture\n");
+            return picture;
+        }
+        const std::vector<std::uint8_t> png(data, data + size);
         int width = 0, height = 0;
         std::string error;
         if (!DecodePngRgba(png, rgba, width, height, error) || width != kWidth || height != kHeight) {

@@ -5,21 +5,21 @@
 
     python tools/make_disc_case.py            # from tools/art/disc_case.png
     python tools/make_disc_case.py --check    # exit 1 when the file is stale
+    python tools/make_disc_case.py --rgba FILE  # Wii stash, from the checked-in arrays
 
 tools/art/disc_case.png is the picture at twice the box's size (256x352).
 It is halved to the box's 128x176, given the rounded corners and the thin
 edge the painted boxes have, and stored as 256 colours: a palette and one
-byte a pixel, about 23 KB in the DOL where the picture's PNG would be
-twice that, and decoded by src/art/skinpaint.cpp without a PNG reader.
+byte a pixel, decoded by src/art/skinpaint.cpp on the host. On the Wii
+the same pixels are compressed into the start-up stash.
 The menu's texture is the same 128x176 RGBA8 as before (88 KB in MEM2).
-Needs Pillow.
+Only regenerating or checking the arrays needs Pillow.
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
-
-from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "tools" / "art" / "disc_case.png"
@@ -33,6 +33,8 @@ SUPERSAMPLE = 4       # for smooth corners
 
 def rounded_mask(width, height, radius, inset=0):
     """A soft-edged rounded rectangle as an 8-bit mask."""
+    from PIL import Image, ImageDraw
+
     big = Image.new("L", (width * SUPERSAMPLE, height * SUPERSAMPLE), 0)
     s = SUPERSAMPLE
     ImageDraw.Draw(big).rounded_rectangle(
@@ -42,6 +44,8 @@ def rounded_mask(width, height, radius, inset=0):
 
 
 def make_box():
+    from PIL import Image
+
     picture = Image.open(SOURCE).convert("RGB")
     if picture.size != (WIDTH * 2, HEIGHT * 2):
         sys.exit(f"{SOURCE} must be {WIDTH * 2}x{HEIGHT * 2}, not {picture.size[0]}x{picture.size[1]}")
@@ -58,6 +62,8 @@ def make_box():
 
 def quantize(box):
     """255 colours for the opaque and half-clear pixels, index 0 clear."""
+    from PIL import Image
+
     rgb = box.convert("RGB").quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG)
     palette = rgb.getpalette()[:255 * 3]
     alpha = box.getchannel("A")
@@ -100,10 +106,36 @@ def render(colours, indices, partial):
     return "\n".join(lines)
 
 
+def stash_pixels():
+    """Expand the host's exact palette and soft corners without requantizing."""
+    source = OUTPUT.read_text(encoding="utf-8")
+
+    def values(name):
+        body = source.split(name + "[", 1)[1].split("= {", 1)[1].split("};", 1)[0]
+        return [int(number) for number in re.findall(r"\d+", body)]
+
+    palette = bytes(values("kDiscCasePalette"))
+    indices = bytes(values("kDiscCaseIndices"))
+    if len(palette) != 256 * 3 or len(indices) != WIDTH * HEIGHT:
+        raise ValueError("wrong disc case palette or image size")
+    colours = [palette[offset:offset + 3] + b"\xff" for offset in range(0, len(palette), 3)]
+    colours[0] = bytes(4)
+    pixels = bytearray().join(colours[index] for index in indices)
+    edges = values("kDiscCaseEdge")
+    for offset in range(0, len(edges), 2):
+        pixel, alpha = edges[offset:offset + 2]
+        pixels[4 * pixel + 3] = alpha
+    return pixels
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="exit 1 when disccase_data.cpp is stale")
+    parser.add_argument("--rgba", type=Path, help="write the flat box's RGBA pixels for the Wii stash")
     args = parser.parse_args()
+    if args.rgba:
+        args.rgba.write_bytes(stash_pixels())
+        return 0
     text = render(*quantize(make_box()))
     if args.check:
         current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""

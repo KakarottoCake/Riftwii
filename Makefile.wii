@@ -74,6 +74,9 @@ EXCLUDES	+=	src/net/applist.cpp src/net/appcatalog.cpp
 # it in the start-up stash (builtinpads.zst below,
 # wii/controllers/builtinpadstash.cpp).
 EXCLUDES	+=	src/data/builtinpads_text.cpp
+# The host and theme kit paint the flat box from these arrays. The Wii
+# gets the same pixels from the start-up stash, like the 3D box below.
+EXCLUDES	+=	src/art/disccase_data.cpp
 INCLUDES	:=	$(WII_DIRS) vendor-libgui/source include runtime runtime/resident runtime/pad runtime/gc runtime/shot runtime/fault runtime/vsd vendor-pugixml/src vendor-bearssl/inc vendor-wwfc vendor-zstd \
 				channel/common build-runtime vendor-usmb2 vendor-unfs4
 DATA		:=	wii/assets wii/lang vendor-gecko vendor-libgui/source/images vendor-libgui/source/fonts vendor-libgui/source/sounds vendor-libgui/source/lang \
@@ -140,19 +143,13 @@ LDFLAGS		+=	-Wl,--wrap=USB_WriteBlkMsgAsync,--wrap=USB_WriteCtrlMsgAsync \
 # libogc's functions above: two keep wiiuse from taking a uDraw for a Classic
 # Controller, one hides tablets and the GameCube adapter from libogc's own
 # USB mouse and keyboard scans.
-# The Bluetooth stack (libbte) is linked from a copy whose zero-filled
-# sections are renamed .latebss (LATE_BSS_LIBS, below): wii/core/mem1tail.ld
-# puts those past the 16 MiB line, after the buffers that may hold it, so
-# their 290 KiB leave the room under the line. Only as much moves as keeps
-# the program reaching the section's floor (tools/check_mem1_line.py
-# reports the bytes left unused when it doesn't): libmad's 120 KiB too
-# left 41 KiB of the release build's MEM1 unused on 10 Dec 2026.
-LATE_BSS_LIBS :=	libbte-late.a
-LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse libbte-late.a $(LIBOGC_LIB)/libmad.a -lasnd -logc \
+# With the smaller scan stack and FIFO, moving libbte's pools past the
+# line would leave a gap below the blank buffers. If room runs short,
+# list libbte-late.a here and replace -lbte with it in LIBS as well.
+LATE_BSS_LIBS :=
+LIBS :=	-lbearssl -lz -lfat -lwiikeyboard -lwiiuse -lbte $(LIBOGC_LIB)/libmad.a -lasnd -logc \
 		-lvorbisidec -logg -lfreetype -lbz2
-# Linked after every library, so its .bss (Home's scan stack) is the last
-# in RiftWii's .bss and spans 0x81000000, where libogc's start-up copies
-# its DSP boot code (wii/core/mem1tail.h). Checked after the link, below.
+# The blank buffers together span 0x81000000 (wii/core/mem1tail.h).
 MEM1_TAIL :=	mem1tail.o
 LIBS +=	$(MEM1_TAIL)
 #---------------------------------------------------------------------------------
@@ -226,6 +223,7 @@ CPPFILES	:=	$(filter-out $(notdir $(EXCLUDES)),$(CPPFILES))
 BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.ttf) \
 					$(wildcard $(dir)/*.lang) $(wildcard $(dir)/*.png) \
 					$(wildcard $(dir)/*.ogg) $(wildcard $(dir)/*.pcm)))
+BINFILES	:=	$(filter-out disc_case3d.png,$(BINFILES))
 # Do not discover this through wildcard: the outer build evaluates BINFILES
 # before runtime-blob creates build-runtime/riftwii_rt.bin. VPATH resolves it
 # for the recursive build after runtime-blob has completed. licence.zst
@@ -242,6 +240,7 @@ BINFILES	+=	riftwii_rt.zst riftwii_rt_rvz.zst riftwii_rt_rvz.rel riftwii_shot.bi
 # then each language's translated lines alone (<lang>.str.zst), as
 # tools/split_po.py splits them. All menu fonts are external files.
 export STASHFILES	:=	licence.zst credits.zst builtinpads.zst msgids.zst \
+					disc_case.zst $(PROJECT_ROOT)/wii/assets/disc_case3d.png \
 					$(foreach dir,$(DATA),$(addsuffix .str.zst,$(basename $(notdir $(wildcard $(dir)/*.po)))))
 
 #---------------------------------------------------------------------------------
@@ -364,7 +363,7 @@ $(OUTPUT).dol: $(OUTPUT).elf $(STASHFILES) $(PROJECT_ROOT)/tools/dol_stash.py $(
 	@$(PYTHON) $(PROJECT_ROOT)/tools/check_mem1_line.py $<
 	@elf2dol $< "$(UNPACKED)"
 	@$(PYTHON) $(PROJECT_ROOT)/tools/dol_stash.py "$(UNPACKED)" --version "$(RIFTWII_VERSION)" --limit $(STASH_LIMIT) \
-		--elf "$<" $(foreach f,$(STASHFILES),$(f)=$(f))
+		--elf "$<" $(foreach f,$(STASHFILES),$(notdir $(f))=$(f))
 	@$(PYTHON) $(PROJECT_ROOT)/tools/make_plugin.py check --dol "$(UNPACKED)" --stamp "$(RIFTWII_BUILD_STAMP)" \
 		--version "$(RIFTWII_VERSION)" $(PLUGIN_FILES)
 ifeq ($(PACK),0)
@@ -453,6 +452,10 @@ licence.zst : $(PROJECT_ROOT)/LICENSE
 credits.zst : $(PROJECT_ROOT)/wii/menu/credits.txt
 	@echo $(notdir $@)
 	@zstd -q -19 -f -o $@ $<
+
+disc_case.zst: $(PROJECT_ROOT)/tools/make_disc_case.py $(PROJECT_ROOT)/src/art/disccase_data.cpp
+	@$(PYTHON) $< --rgba disc_case.rgba
+	@zstd -q -19 -f -o $@ disc_case.rgba
 
 # The same text as src/data/builtinpads_text.cpp, from the same script and
 # inputs, so the table's offsets (builtinpads_data.cpp) point into it. It
