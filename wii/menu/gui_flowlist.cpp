@@ -684,6 +684,7 @@ void GuiFlowList::Update(GuiTrigger* t) {
             fling = 0;
         }
         grabChan = -1;
+        grabRow = -1;  // let go: HasPress() no longer counts it
         dragging = grabTrack = false;
         return;
     }

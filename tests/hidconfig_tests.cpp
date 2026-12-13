@@ -552,7 +552,13 @@ void SetupDiagnostics(unsigned version) {
     }
     CHECK(small.Count(GCAD_HID_DESCRIPTORS) == 1);
     CHECK(!small.requests[input].pending);
-    CHECK(small.hub.pads[0].link == GCAD_LINK_FAILED || small.hub.pads[0].link == GCAD_LINK_BUSY);
+    if (version == 5) {
+        CHECK(small.hub.pads[0].link == GCAD_LINK_FAILED || small.hub.pads[0].link == GCAD_LINK_BUSY);
+    } else {
+        // v4's list descriptors don't change while it stays plugged in: left
+        // out, its link given back.
+        CHECK(small.hub.adapter.excluded_count == 1 && small.hub.pads[0].dev_id == GCAD_NO_DEVICE);
+    }
 }
 
 void SetupFailures() {
@@ -707,6 +713,23 @@ void CompositeV4FewLinks() {
     unsigned linked = 0;
     for (unsigned i = 0; i < 2; ++i)
         if (bus.Pad(i).dev_id == 14 && bus.Pad(i).link == GCAD_LINK_POLL) ++linked;
+    CHECK(linked == 1);
+    CHECK(bus.GuardIntact());
+}
+
+// The same with HID interfaces whose packets can't carry the mapping's
+// report: left out like the audio ones, so the one that can gets a link
+// (CodeRabbit).
+void CompositeV4SmallPackets() {
+    Bus bus(4, 2, -1, false);
+    bus.List({{11, 0x12345678}, {12, 0x12345678}, {13, 0x12345678}});
+    for (unsigned i = 0; i < 2; ++i) bus.owner->descriptors[i].packet_bytes = 4;
+    gcad_refresh_hid(bus.owner, bus.clock);
+    bus.Settle();
+    CHECK(bus.owner->excluded_count == 2);
+    unsigned linked = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        if (bus.Pad(i).dev_id == 13 && bus.Pad(i).link == GCAD_LINK_POLL) ++linked;
     CHECK(linked == 1);
     CHECK(bus.GuardIntact());
 }
@@ -1643,6 +1666,7 @@ int main() {
     SharedDriver(5);
     CompositeV4();
     CompositeV4FewLinks();
+    CompositeV4SmallPackets();
     RumbleAndControl();
     XboxReports();
     XboxPads();

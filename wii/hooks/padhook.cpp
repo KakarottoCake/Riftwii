@@ -2856,13 +2856,14 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     decide_pad_inputs(hook, code_build, true);
     // Default's USB pads as Classic Controllers, but no USB pad can be used
     // now (no mapping the menu loaded, and no Xbox 360 list: its handle
-    // didn't open): the adapter's stand-in build would make the adapter's
-    // own controllers Classic Controllers (it has no USB-only filter). The
-    // plain build instead, the adapter's controllers as GameCube ones.
+    // didn't open; with the adapter Off too, CodeRabbit): the adapter's
+    // stand-in build would make the adapter's own controllers Classic
+    // Controllers (it has no USB-only filter). The plain build instead, the
+    // adapter's controllers as GameCube ones.
     // Nor where the game's KPAD read or WPADProbe wasn't found (it has a
     // PADRead, so the search passed): the plain build, said here while the
     // log is still on the card.
-    const bool no_usb_pad = hook.standin_usb_only && hook.adapter_only;
+    const bool no_usb_pad = hook.standin_usb_only && (hook.adapter_only || (hook.map_count == 0 && hook.ven_fd < 0));
     if (hook.standin_usb_only && (no_usb_pad || !wants_home_build(hook, code_build))) {
         logf(no_usb_pad ? "USB controllers as Classic Controllers: off: no USB controller other than the adapter can be "
                           "used at the start; the adapter's controllers play as GameCube controllers\n"
