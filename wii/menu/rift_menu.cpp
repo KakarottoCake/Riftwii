@@ -8194,8 +8194,8 @@ static int MenuSource(FrontendState& state)
 	// The page's ink and the accent's ink for text, a point larger, not the
 	// dim ink and the bright accent: those came to under 2:1 through a
 	// composite cable on the bar's grey.
-	GuiText pageTxt("", 16, skin::kInk);
-	GuiText viewTxt("", 16, skin::kAccentInk);
+	GuiText pageTxt("", 15, skin::kInk);
+	GuiText viewTxt("", 15, skin::kAccentInk);
 	// Clear of the dip (58% of the bar, which is 856 wide on a widescreen menu).
 	const int dipLeft = 320 - static_cast<int>(0.29f * (wide > 0 ? 856 : 640));
 	// The room each label has beside the dip: from the overscan's edges
@@ -8205,10 +8205,12 @@ static int MenuSource(FrontendState& state)
 	// at 14 px is wider than that, so the old cut ended it in "...".
 	const int sideW = dipLeft - 2 - (36 - wide);  // a widescreen menu's start further out, at its own edge
 	viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-	viewTxt.SetPosition(36 - wide, 352);
+	// About 10 px clear of the bar's line above (y 350) and of the round
+	// buttons' rims below (y 382).
+	viewTxt.SetPosition(36 - wide, 355);
 	viewTxt.SetMaxWidth(sideW);
 	pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	pageTxt.SetPosition(-36 + wide, 352);
+	pageTxt.SetPosition(-36 + wide, 355);
 	// A name while the pointer rests on a round button. Every one of them
 	// (Show, Layout, Search and the gear) shares the bar's status line, so
 	// no name covers a game's tile and none pops up anywhere else.
@@ -8225,17 +8227,17 @@ static int MenuSource(FrontendState& state)
 	// Search and Layout: small, on the bar beside the gear and Show, in
 	// every layout. Channels' icons reach the top corners, and buttons
 	// that moved there when the layout changed felt like a jump.
-	const int searchX = 484 + wide, searchY = 388;
+	const int searchX = 484 + wide, searchY = 398;  // centred on the round buttons
 	const int layoutX = 120 - wide;
 	const int layoutY = searchY;
 	// The Rift Store: one more small button, left of Search (36 wide and 8
 	// apart, as Search and the gear are). Clear of the date in the dip; the
-	// status line runs cleanly below them (y 428) with room inside overscan.
+	// status line runs under it.
 	const int storeX = searchX - 44;
-	const int statusY = 428;
+	const int statusY = 430;
 	actionHint.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 	actionHint.SetPosition(0, statusY);
-	actionHint.SetMaxWidth(384 + 2 * wide);
+	actionHint.SetMaxWidth(312 + 2 * wide);
 	// The shared hint stays clear of All games, the clock and the date,
 	// and of the hand at either button.
 	int actionHintAlpha = 0;
@@ -8244,31 +8246,32 @@ static int MenuSource(FrontendState& state)
 	std::string clock, date;
 	ClockText(clock, date);
 	// The Wii Menu's way: the clock in the dip, the date under it on the
-	// bar, notices and hints cleanly below with breathing room inside overscan.
-	LcdClock lcd(320, 348, 38);
+	// bar, notices under that, each with room around it.
+	LcdClock lcd(320, 351, 40);
 	lcd.SetClock(clock);
 	GuiText dateTxt(date.c_str(), 20, skin::kInkSoft);
-	Place(dateTxt, 0, 396, true);
-	// Ending by y 446, comfortably inside a TV's overscan (y 456): one line
-	// under the date, clear of the small buttons (which end at y 426).
+	// About 9 px under the bottom of the bar's dip (y 401).
+	Place(dateTxt, 0, 406, true);
+	// Ending by y 450, inside a TV's overscan (y 456): one line under the
+	// date, with room between them.
 	// The page's ink: the softer one came to 2:1 on composite.
 	GuiText statusTxt("", 15, skin::kInk);
 	Place(statusTxt, 0, statusY, true);
-	// Between the two big round buttons (x 110 and x 530), clear of the small
-	// buttons above it: wide enough that button hints never feel cramped.
-	statusTxt.SetWrap(true, 384 + 2 * wide, 1);
+	// The bar's small buttons end at x 156 and start at x 440 (the store's).
+	// The line keeps x 164..476, between them, not under their edges.
+	statusTxt.SetWrap(true, 312 + 2 * wide, 1);
 	EmptyHomeNote emptyNote;
 	emptyNote.SetVisible(false);
 	HomeEmptyState emptyState;
 
 	// Inside a TV's overscan: 5% in from the sides and the bottom.
-	SkinButton filterBtn(skin::roundBtn, skin::roundBtnOver, 2, 34 - wide, 374, nullptr,
+	SkinButton filterBtn(skin::roundBtn, skin::roundBtnOver, 2, 34 - wide, 378, nullptr,
 		0, 0, 0, &skin::iconDrives);
 	// Keep the familiar one-press cycle separate from pointing at Show.
 	SkinButton nextFilterBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
 		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X);
 	HideButton(nextFilterBtn);
-	SkinButton settingsBtn(skin::roundBtn, skin::roundBtnOver, 2, 530 + wide, 374, nullptr,
+	SkinButton settingsBtn(skin::roundBtn, skin::roundBtnOver, 2, 530 + wide, 378, nullptr,
 		WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X, PAD_TRIGGER_Z, WIIDRC_BUTTON_Y, &skin::iconGear);
 	// Search: B on a GameCube controller, ZL on a Classic Controller (a
 	// Wii Remote has no button left; point and press A). Small, on the bar
@@ -8361,7 +8364,7 @@ static int MenuSource(FrontendState& state)
 	// 4:3 menu at 14 px, and a name reads better small than ended in "...".
 	const auto setViewText = [&](const std::string& text) {
 		viewTxt.SetText(text.c_str());
-		for (int size = 16; size >= 13; --size) {
+		for (int size = 15; size >= 12; --size) {
 			viewTxt.SetFontSize(size);
 			if (viewTxt.GetTextWidth() <= sideW) break;
 		}
@@ -8385,7 +8388,7 @@ static int MenuSource(FrontendState& state)
 			viewTxt.SetText(name.c_str());
 		} else {
 			viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-			viewTxt.SetPosition(36 - wide, 352);
+			viewTxt.SetPosition(36 - wide, 355);
 			viewTxt.SetMaxWidth(sideW);
 			setViewText(name);
 		}

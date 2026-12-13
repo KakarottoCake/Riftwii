@@ -936,7 +936,7 @@ void GuiGameGrid::DrawCoverTile(int index, Slot* text, float x, float y, float s
     // The name and ID are printed into the made-up texture. Reserve the
     // badge row in that texture's units, with room for rounding and filtering.
     // Use the resting tile so growing or carrying it does not remake its cover.
-    constexpr int kTextBadgeGap = 4;
+    constexpr int kTextBadgeGap = 8;  // the ID keeps clear of the badge
     const int badgeTop = tileH - kBadgeBaselineInset - 2;
     const float coverTop = (tileH - riftwii::kCoverHeight * kCoverScale) / 2.0f;
     const int textBottom = static_cast<int>(std::floor((badgeTop - kTextBadgeGap - coverTop) / kCoverScale));
