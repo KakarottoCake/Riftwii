@@ -162,6 +162,12 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
         CloseDecoder();
         return false;
     }
+    // A note from the first block (a format change that early): the thread
+    // starts at the song's end and never sees this request, so log it here.
+    if (req.error[0] != '\0' && g_noted_song != data) {
+        g_noted_song = data;
+        logf("Menu music: %s\n", req.error);
+    }
     DCFlushRange(g_stream, req.out_bytes);
     g_initial_eof = req.eof != 0;
     g_song = data;
