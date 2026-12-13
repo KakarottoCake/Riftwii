@@ -1889,7 +1889,10 @@ bool translator_meets_codes(const PadHook& pad, const WpadLogHook& wlog, std::st
         const std::vector<KeptOutCode> codes =
             codes_writing_into(pad.code_list, pad.code_list_bytes, range[0], range[1], &scan, 1, false);
         char text[160];
-        if (!scan.valid || scan.out_of_memory) {
+        // A scan that stopped early (a code type it can't follow, a goto
+        // that may jump past the list's end) can't vouch for the rest of the
+        // list, as plan_codes_left_out also takes it (CodeRabbit CLI).
+        if (!scan.valid || scan.out_of_memory || !scan.complete || scan.jump_out_line != 0) {
             std::snprintf(text, sizeof(text), "the code list's writes into 0x%08x-0x%08x can't be checked",
                           static_cast<unsigned>(range[0]), static_cast<unsigned>(range[1]));
         } else if (!codes.empty()) {
