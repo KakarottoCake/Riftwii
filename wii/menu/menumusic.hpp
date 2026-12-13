@@ -40,6 +40,10 @@ void MenuMusicUpdate();
 void MenuMusicService();
 // Stops it; before audio is shut down and before any launch.
 void MenuMusicStop();
+// Called by plugin::ShutdownAll so an MP3 song stops cleanly before the
+// mp3 plugin is unloaded and restarts afterwards while the menu is open.
+bool MenuMusicPauseForPluginShutdown();
+void MenuMusicResumeAfterPluginShutdown();
 // Before the music is started again for another SD card: forgets the pick's
 // songs and whether it failed, so they are read again.
 void MenuMusicForgetPick();

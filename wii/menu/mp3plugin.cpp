@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "mp3plugin.hpp"
+
+#include <asndlib.h>
+#include <gccore.h>
+#include <unistd.h>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+#include "log.hpp"
+#include "mem1tail.h"
+#include "plugins.hpp"
+#include "riftwii/plugin_mp3.h"
+#include "skin.hpp"
+
+namespace riftwii::wii {
+namespace {
+
+constexpr const char* kMp3Plugin = "mp3";
+// 16 KiB per buffer (~93 ms at 44.1 kHz stereo 16-bit), double-buffered in
+// MEM2 so the DOL keeps no fixed MP3 buffers in MEM1.
+constexpr std::size_t kStreamBytes = 16384;
+
+u8* g_stream = nullptr;
+const rwp_plugin* g_plugin = nullptr;
+lwp_t g_thread = LWP_THREAD_NULL;
+std::atomic<bool> g_running{false};
+std::atomic<bool> g_ended{false};
+std::atomic<bool> g_paused{false};
+std::atomic<int> g_volume{110};
+bool g_initial_eof = false;
+
+void StreamCallback(s32) {
+    // Keeps voice 0 in SND_WAITING on an underrun instead of releasing it.
+}
+
+void CloseDecoder() {
+    if (g_plugin == nullptr || g_plugin->launch == nullptr) return;
+    rwp_mp3_request req{};
+    req.size = sizeof(req);
+    req.op = RWP_MP3_OP_CLOSE;
+    g_plugin->launch(&req, sizeof(req));
+    g_plugin = nullptr;
+}
+
+void* Mp3Thread(void*) {
+    unsigned buffer = 1;
+    bool stream_eof = g_initial_eof;
+    while (g_running.load(std::memory_order_acquire)) {
+        if (stream_eof) {
+            const s32 status = ASND_StatusVoice(0);
+            if (!g_paused.load(std::memory_order_acquire) &&
+                (status == SND_WAITING || status == SND_UNUSED) &&
+                ASND_TestPointer(0, g_stream) == 0 &&
+                ASND_TestPointer(0, g_stream + kStreamBytes) == 0) {
+                ASND_StopVoice(0);
+                g_ended.store(true, std::memory_order_release);
+                break;
+            }
+            usleep(2000);
+            continue;
+        }
+        u8* const data = g_stream + buffer * kStreamBytes;
+        if (g_paused.load(std::memory_order_acquire) || ASND_TestPointer(0, data) != 0) {
+            usleep(2000);
+            continue;
+        }
+        rwp_mp3_request req{};
+        req.size = sizeof(req);
+        req.op = RWP_MP3_OP_DECODE;
+        req.out = data;
+        req.out_capacity = static_cast<uint32_t>(kStreamBytes);
+        const int32_t result = g_plugin->launch(&req, sizeof(req));
+        if (result != RWP_MP3_OK) {
+            stream_eof = true;
+            continue;
+        }
+        if (req.out_bytes > 0) {
+            DCFlushRange(data, req.out_bytes);
+            while (g_running.load(std::memory_order_acquire) && ASND_TestVoiceBufferReady(0) != 1) usleep(2000);
+            if (!g_running.load(std::memory_order_acquire)) break;
+            unsigned retries = 0;
+            while (g_running.load(std::memory_order_acquire) &&
+                   ASND_AddVoice(0, data, static_cast<s32>(req.out_bytes)) != SND_OK) {
+                if (++retries == 250) {
+                    stream_eof = true;
+                    break;
+                }
+                usleep(2000);
+            }
+            buffer ^= 1;
+        }
+        if (req.eof != 0 || req.out_bytes == 0) stream_eof = true;
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
+    Mp3PlayerStop();
+    if (data == nullptr || bytes <= 0) return false;
+    if (g_stream == nullptr) {
+        g_stream = skin::Mem2Alloc(kStreamBytes * 2);
+        if (g_stream == nullptr) {
+            logf("Menu music: there is no MEM2 for the MP3 audio buffers\n");
+            return false;
+        }
+    }
+    std::string message;
+    const rwp_plugin* const table = plugin::Use(kMp3Plugin, &message);
+    if (table == nullptr || table->launch == nullptr) {
+        logf("Menu music: MP3 music could not play because the mp3 add-on could not be used (%s)\n",
+             message.empty() ? "no reason given" : message.c_str());
+        return false;
+    }
+    rwp_mp3_request req{};
+    req.size = sizeof(req);
+    req.op = RWP_MP3_OP_OPEN;
+    req.input = data;
+    req.input_bytes = static_cast<uint32_t>(bytes);
+    req.out = g_stream;
+    req.out_capacity = static_cast<uint32_t>(kStreamBytes);
+    const int32_t result = plugin::Launch(kMp3Plugin, &req, sizeof(req), message);
+    g_plugin = table;
+    if (result != RWP_MP3_OK || req.out_bytes == 0 || req.sample_rate == 0 || req.channels == 0 || req.channels > 2) {
+        logf("Menu music: the mp3 add-on could not decode this file (%s)\n",
+             req.error[0] ? req.error : "no audio frames found");
+        CloseDecoder();
+        return false;
+    }
+    DCFlushRange(g_stream, req.out_bytes);
+    g_initial_eof = req.eof != 0;
+    g_ended.store(false, std::memory_order_release);
+    g_paused.store(false, std::memory_order_release);
+    g_volume.store(volume, std::memory_order_release);
+    g_running.store(true, std::memory_order_release);
+
+    const s32 format = req.channels == 1 ? VOICE_MONO_16BIT : VOICE_STEREO_16BIT;
+    ASND_Pause(0);
+    // Shares riftwii_music_stack with WiiMenuMusicStart; only one music
+    // source ever runs at a time on voice 0.
+    if (ASND_SetVoice(0, format, static_cast<s32>(req.sample_rate), 0, g_stream, static_cast<s32>(req.out_bytes),
+                      volume, volume, StreamCallback) != SND_OK ||
+        LWP_CreateThread(&g_thread, Mp3Thread, nullptr, riftwii_music_stack, sizeof riftwii_music_stack, 60) < 0) {
+        g_running.store(false, std::memory_order_release);
+        ASND_StopVoice(0);
+        CloseDecoder();
+        logf("Menu music: the MP3 audio thread could not start\n");
+        return false;
+    }
+    return true;
+}
+
+void Mp3PlayerStop() {
+    g_running.store(false, std::memory_order_release);
+    if (g_thread != LWP_THREAD_NULL) {
+        LWP_JoinThread(g_thread, nullptr);
+        g_thread = LWP_THREAD_NULL;
+        ASND_StopVoice(0);
+    }
+    CloseDecoder();
+    g_ended.store(false, std::memory_order_release);
+    g_paused.store(false, std::memory_order_release);
+}
+
+bool Mp3PlayerIsPlaying() {
+    return g_running.load(std::memory_order_acquire) && !g_ended.load(std::memory_order_acquire);
+}
+
+void Mp3PlayerPause(bool pause) {
+    g_paused.store(pause, std::memory_order_release);
+    if (g_thread != LWP_THREAD_NULL) ASND_PauseVoice(0, pause ? 1 : 0);
+}
+
+void Mp3PlayerVolume(int volume) {
+    g_volume.store(volume, std::memory_order_release);
+    if (g_thread != LWP_THREAD_NULL) ASND_ChangeVolumeVoice(0, volume, volume);
+}
+
+}  // namespace riftwii::wii
