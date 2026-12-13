@@ -40,16 +40,31 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
      * all at rest (buttons up, sticks centred, no motion); it still comes
      * and goes as usual. */
     uint8_t at_rest[RTGCWII_PAD_BYTES];  /* (on the stack: the blob has no .rodata) */
+#if RTGCWII_USB_ONLY
+    uint8_t none[RTGCWII_PAD_BYTES]; /* Default's number with no USB pad: no controller */
+#endif
     uint32_t i;
+#if RTGCWII_USB_ONLY
+    for (i = 0; i < RTGCWII_PAD_BYTES; ++i) at_rest[i] = none[i] = 0;
+    none[RTSRC_PAD_ERR] = 0xFF; /* PAD_ERR_NO_CONTROLLER */
+#else
     for (i = 0; i < RTGCWII_PAD_BYTES; ++i) at_rest[i] = 0;
+#endif
     for (i = 0; i < RTGCWII_CHANNELS; ++i) {
         const uint32_t bit = 1u << i;
+        uint32_t port = i; /* the port this number plays */
+#if RTGCWII_USB_ONLY
+        /* Default: the USB pad rtgcwii_usb_place gave this number. */
+        if (w->usb_only) port = rtgcwii_usb_port(w, i);
+        const uint8_t* s = port < RTGCWII_CHANNELS ? status + port * RTGCWII_PAD_BYTES : none;
+#else
         const uint8_t* s = status + i * RTGCWII_PAD_BYTES;
+#endif
         const enum rtsrc_event event = rtsrc_port(
             &w->src, i, w->slot.inputless && (int8_t)s[RTSRC_PAD_ERR] == 0 ? at_rest : s, w->slot.grace, now);
         if (event == RTSRC_ARRIVED || event == RTSRC_REPORT) {
             struct rtsrc_sample p;
-            if (!w->slot.inputless) rtsrc_extra(&w->src, i, w->extra[i]);
+            if (!w->slot.inputless) rtsrc_extra(&w->src, i, w->extra[port]);
             rtsrc_latest(&w->src, i, &p);
 #if defined(RT_PAD_FORM_NUNCHUK)
             w->hold[i] = rtshape_nunchuk_buttons(&p);
@@ -76,6 +91,69 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
     }
 }
 
+#if RTGCWII_USB_ONLY
+uint32_t rtgcwii_usb_port(const struct rtgcwii* w, uint32_t channel) {
+    uint32_t p;
+    if (w->usb_link[channel] == 0) return RTGCWII_CHANNELS;
+    for (p = 0; p < RTGCWII_CHANNELS && w->port_link[p] != w->usb_link[channel]; ++p) {
+    }
+    return p;
+}
+
+void rtgcwii_usb_place(struct rtgcwii* w) {
+    const uint32_t held = w->slot.real | w->slot.present;
+    uint32_t c, p, placed = 0; /* links with a number, one bit each */
+    /* Who keeps a number: a USB pad still plugged in, in whatever port, or
+     * none (unplugged, or a dropped report) while its stand-in is still
+     * present (the grace period). The grace period's end or a real
+     * controller on the number ends it (then the pad moves, below). */
+    for (c = 0; c < RTGCWII_CHANNELS; ++c) {
+        const uint32_t link = w->usb_link[c];
+        if (link == 0) continue;
+        if ((w->slot.real >> c) & 1u) {
+            /* A real controller took the number: the pad moves, and the
+             * number's stand-in goes at once, not after the grace period,
+             * so a real one that leaves soon after doesn't bring back the
+             * pad's last report there while the pad plays another number
+             * too (CodeRabbit). */
+            const uint32_t bit = 1u << c;
+            w->usb_link[c] = 0;
+            w->src.present &= ~bit;
+            w->src.seen[c] = 0;
+            if (w->slot.present & bit) {
+                w->slot.present &= ~bit;
+                w->hold[c] = 0;
+                rtdeliver_gone(&w->deliver, c);
+                rtshape_reset(&w->shape, c);
+            }
+        } else if (rtgcwii_usb_port(w, c) == RTGCWII_CHANNELS && !((w->slot.present >> c) & 1u)) {
+            w->usb_link[c] = 0;
+        } else {
+            placed |= 1u << link;
+        }
+    }
+    /* A new one, or one that moves: the lowest number nobody holds, nor
+     * still lets go of (a stand-in present there in its grace period). */
+    c = 0;
+    for (p = 0; p < RTGCWII_CHANNELS; ++p) {
+        const uint32_t link = w->port_link[p];
+        if (link == 0 || ((placed >> link) & 1u)) continue;
+        while (c < RTGCWII_CHANNELS && (w->usb_link[c] != 0 || ((held >> c) & 1u))) ++c;
+        if (c == RTGCWII_CHANNELS) break;
+        w->usb_link[c] = (uint8_t)link;
+    }
+}
+
+uint32_t rtgcwii_usb_ports(const struct rtgcwii* w, uint32_t channels) {
+    uint32_t c, ports = 0;
+    for (c = 0; c < RTGCWII_CHANNELS; ++c) {
+        const uint32_t port = rtgcwii_usb_port(w, c);
+        if (((channels >> c) & 1u) && port < RTGCWII_CHANNELS) ports |= 1u << port;
+    }
+    return ports;
+}
+#endif
+
 int rtgcwii_should_read(struct rtgcwii* w, uint32_t now, uint32_t ticks_per_ms) {
     if (w->reading) return 0;
     if (w->game_read != 0) {
@@ -101,18 +179,21 @@ void rtgcwii_classic(struct rtgcwii* w, uint32_t channel, uint32_t* hold, uint32
     }
     *hold = w->hold[channel];
     rtdeliver_take(&w->deliver, channel, w->src.samples[channel], *hold, trig, release);
-    {
-        struct rtsrc_sample p;
-        rtsrc_latest(&w->src, channel, &p);
-        for (i = 0; i < 6; ++i) axes[i] = p.axes[i];
-        /* A USB pad with its shoulders known: L and R are its top shoulder
-         * buttons (rtshape_classic_buttons), so the analog L and R are
-         * those, all the way or not, as a Wii U Pro Controller's are
-         * (rtpro.c), not its lower triggers'. */
-        if (p.extra & GCAD_EXTRA_SHOULDERS) {
-            axes[4] = p.extra & GCAD_EXTRA_L ? RTHOME_AXIS_FULL : 0;
-            axes[5] = p.extra & GCAD_EXTRA_R ? RTHOME_AXIS_FULL : 0;
-        }
+    rtgcwii_classic_axes(w, channel, axes);
+}
+
+void rtgcwii_classic_axes(const struct rtgcwii* w, uint32_t channel, int32_t axes[6]) {
+    struct rtsrc_sample p;
+    uint32_t i;
+    rtsrc_latest(&w->src, channel, &p);
+    for (i = 0; i < 6; ++i) axes[i] = p.axes[i];
+    /* A USB pad with its shoulders known: L and R are its top shoulder
+     * buttons (rtshape_classic_buttons), so the analog L and R are those,
+     * all the way or not, as a Wii U Pro Controller's are (rtpro.c), not
+     * its lower triggers'. */
+    if (p.extra & GCAD_EXTRA_SHOULDERS) {
+        axes[4] = p.extra & GCAD_EXTRA_L ? RTHOME_AXIS_FULL : 0;
+        axes[5] = p.extra & GCAD_EXTRA_R ? RTHOME_AXIS_FULL : 0;
     }
 }
 
@@ -305,6 +386,13 @@ uint32_t rtgcwii_motor_source(const struct rtgcwii* w, uint32_t slot, int classi
         return classic_remote ? RTGCWII_MOTOR_REMOTE(channel) : RTGCWII_MOTOR_NONE;
     }
     if (w->ports_motor_off) return RTGCWII_MOTOR_NONE;
+#if RTGCWII_USB_ONLY
+    /* Default's USB pads: the port of the one playing this number. */
+    if (w->usb_only) {
+        const uint32_t port = rtgcwii_usb_port(w, slot);
+        return ((w->src.present >> slot) & 1u) && port < RTGCWII_CHANNELS ? RTGCWII_MOTOR_PORT(port) : RTGCWII_MOTOR_NONE;
+    }
+#endif
     return ((w->src.present >> slot) & 1u) ? RTGCWII_MOTOR_PORT(slot) : RTGCWII_MOTOR_NONE;
 }
 

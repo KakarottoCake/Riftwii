@@ -50,9 +50,10 @@ static uint32_t combo_port(const uint8_t* status) {
 
 #ifdef RT_PAD_STANDIN
 /* The lowest empty channel, else the lowest the game never asked about. */
-static uint32_t free_channel(const struct rthome* h, uint32_t port, uint32_t own, uint32_t real) {
+static uint32_t free_channel(const struct rthome* h, uint32_t port, uint32_t own, uint32_t real, uint32_t map) {
     uint32_t i;
-    if ((own >> port) & 1u) return port;
+    const uint32_t mine = (map >> (port * 4u)) & 0xFu; /* the channel this port's controller plays */
+    if (mine < RTHOME_CHANNELS && ((own >> mine) & 1u)) return mine;
     /* Never another player's permanent stand-in's channel, nor one a real Wii
      * Remote holds, whatever the last probe there said (KPAD reads found it
      * since; CodeRabbit, fork #22). */
@@ -83,7 +84,8 @@ static void keep_pad(struct rthome* h, const uint8_t* status) {
 }
 
 #ifdef RT_PAD_STANDIN
-void rthome_pads_own(struct rthome* h, const uint8_t* status, uint32_t now, uint32_t own, uint32_t real) {
+void rthome_pads_map(struct rthome* h, const uint8_t* status, uint32_t now, uint32_t own, uint32_t real,
+                     uint32_t map) {
 #else
 void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
 #endif
@@ -115,7 +117,7 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
 #endif
     if (elapsed(now, h->since) < h->hold) return;
 #ifdef RT_PAD_STANDIN
-    h->channel = free_channel(h, port, own, real);
+    h->channel = free_channel(h, port, own, real, map);
 #else
     h->channel = free_channel(h);
 #endif
@@ -139,6 +141,9 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) {
 }
 
 #ifdef RT_PAD_STANDIN
+void rthome_pads_own(struct rthome* h, const uint8_t* status, uint32_t now, uint32_t own, uint32_t real) {
+    rthome_pads_map(h, status, now, own, real, RTHOME_PORT_MAP_SAME);
+}
 void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now) { rthome_pads_own(h, status, now, 0u, 0u); }
 #endif
 

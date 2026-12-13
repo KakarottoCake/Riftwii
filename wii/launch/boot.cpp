@@ -1585,8 +1585,10 @@ void log_standin_skipped(bool code_build, bool clears_mem1_top, bool runs_no_mem
     if (why == nullptr && gx_protected) why = "the game checks its own code (MetaFortress)";
     if (why == nullptr) return;
     logf("%s: off: %s\n",
-         g_extras.gc_standin_gamecube ? "Classic Controllers as GameCube controllers"
-                                      : "GameCube controllers as Wii controllers",
+         g_extras.gc_usb_classic        ? "USB controllers as Classic Controllers (Default; they play as GameCube "
+                                          "controllers here)"
+         : g_extras.gc_standin_gamecube ? "Classic Controllers as GameCube controllers"
+                                        : "GameCube controllers as Wii controllers",
          why);
 }
 
@@ -1609,6 +1611,9 @@ bool prepare_gc_pads(const DolHeader& dol, bool gc_adapter, bool gx_protected, b
     // a GameCube controller plugged in there (find_pad_functions decides
     // whether the game has what each needs).
     const bool usb = gc_adapter;
+    // Default's USB pads as Classic Controllers: with USB not in use there's
+    // nothing for that stand-in to play (it never takes the Wii's own ports).
+    if (g_extras.gc_usb_classic && !usb) classic_without_usb = false;
     if (!gc_adapter && (classic_without_usb || home_without_usb) && !gx_protected) gc_adapter = true;
     if (gc_adapter) {
         std::string why;
@@ -1621,9 +1626,31 @@ bool prepare_gc_pads(const DolHeader& dol, bool gc_adapter, bool gx_protected, b
                                 classic_without_usb, g_extras.gc_standin_nunchuk, g_extras.gc_standin_sideways,
                                 g_extras.gc_standin_pointing, g_extras.gc_standin_gamecube, usb, home_without_usb, pad,
                                 why)) {
-            logf("GameCube adapter: off: %s\n", why.c_str());
-            gc_adapter = false;
+            // Default's USB pads as Classic Controllers where the game lacks
+            // what the stand-in needs: the plain build, USB pads as GameCube
+            // controllers, as before the rule: only for a refusal about the
+            // game, before the adapter's handle was taken (an adapter that
+            // won't open would refuse the plain build the same way).
+            if (classic_without_usb && g_extras.gc_usb_classic && !pad.handle_tried && !pads_plugin_stopped_launch()) {
+                logf("USB controllers as Classic Controllers: off: %s; they play as GameCube controllers\n",
+                     why.c_str());
+                classic_without_usb = false;
+                why.clear();
+                if (!find_pad_functions(dol, g_extras.gc_adapter == GcAdapterMode::Demo, patches, loaded,
+                                        program_from_pack, false, false, false, false, false, usb, home_without_usb,
+                                        pad, why)) {
+                    logf("GameCube adapter: off: %s\n", why.c_str());
+                    gc_adapter = false;
+                }
+            } else {
+                logf("GameCube adapter: off: %s\n", why.c_str());
+                gc_adapter = false;
+            }
         }
+        // Default's USB pads as Classic Controllers: the stand-in for USB
+        // pads only, and only with USB in use (find_pad_functions may have
+        // turned the stand-in off where the game lacks what it needs).
+        pad.standin_usb_only = gc_adapter && usb && pad.standin && g_extras.gc_usb_classic;
     }
     // The adapter off: the menu's adapter session is let go, except after a
     // launch the pads plugin refused: the failure screen comes next and
@@ -5155,6 +5182,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         g_extras.rumble_off = false;
         g_extras.speaker_off = false;
         g_extras.gc_standin = false;
+        g_extras.gc_usb_classic = false;
         g_extras.region_strings = false;
         g_extras.language = -1;
         g_extras.gc_rumble_off = false;

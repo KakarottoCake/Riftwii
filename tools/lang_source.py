@@ -13170,5 +13170,18 @@ T["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = 
 KO["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = "USB {1}의 섹터 크기는 지원되지 않습니다. 게임 파일에는 512바이트 섹터가 필요합니다."
 FR["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = "USB {1} utilise des tailles de secteur non prises en charge. Les jeux exigent des secteurs de 512 octets."
 
+# "Controllers act as" on Default: USB controllers as Classic Controllers.
+T["USB: Classic"] = ("USB: Clásico", "USB: クラシック", "USB: Clássico", "USB: Tradizionale")
+KO["USB: Classic"] = "USB: 클래식"
+FR["USB: Classic"] = "USB : Classique"
+_USB_CLASSIC_HELP = "USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers."
+T[_USB_CLASSIC_HELP] = (
+    "Los mandos USB funcionan como Mando Clásico; los mandos del adaptador de GameCube no cambian. En un juego que solo acepta mandos de GameCube, elige Mando de GameCube para que los mandos USB funcionen como mandos de GameCube.",
+    "USBコントローラはクラシックコントローラとして使えます。ゲームキューブアダプターにつないだコントローラは変わりません。ゲームキューブコントローラにしか対応していないゲームでは、「ゲームキューブコントローラ」を選ぶとUSBコントローラがゲームキューブコントローラとして使えます。",
+    "Os controles USB funcionam como Classic Controller; os controles do adaptador de GameCube não mudam. Num jogo que só aceita controles do GameCube, escolha Controle do GameCube para que os controles USB funcionem como controles do GameCube.",
+    "I controller USB funzionano come Controller tradizionale; i controller dell'adattatore GameCube non cambiano. In un gioco che accetta solo controller GameCube, scegli Controller GameCube per usare i controller USB come controller GameCube.")
+KO[_USB_CLASSIC_HELP] = "USB 컨트롤러는 클래식 컨트롤러로 작동하며, 게임큐브 어댑터의 컨트롤러는 그대로입니다. 게임큐브 컨트롤러만 지원하는 게임에서는 게임큐브 컨트롤러를 고르면 USB 컨트롤러를 게임큐브 컨트롤러로 쓸 수 있습니다."
+FR[_USB_CLASSIC_HELP] = "Les manettes USB jouent comme une Manette Classique ; les manettes de l'adaptateur GameCube ne changent pas. Dans un jeu qui n'accepte que les manettes GameCube, choisissez Manette GameCube pour que les manettes USB jouent comme des manettes GameCube."
+
 if __name__ == "__main__":
     main()

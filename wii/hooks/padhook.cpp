@@ -2549,6 +2549,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
               "handle is taken";
         return false;
     }
+    out.handle_tried = true;
     if (!take_adapter_handle(out.fd, out.version, out.known_dev, why, &out.devices_unknown)) {
         // Classic Controllers need no adapter: with the functions they need,
         // the hook goes in without one, as with no adapter in use (above;
@@ -2853,6 +2854,25 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     g_pads_refused = false;
     hook.slim_build = code_build;
     decide_pad_inputs(hook, code_build, true);
+    // Default's USB pads as Classic Controllers, but no USB pad can be used
+    // now (no mapping the menu loaded, and no Xbox 360 list: its handle
+    // didn't open; with the adapter Off too, CodeRabbit): the adapter's
+    // stand-in build would make the adapter's own controllers Classic
+    // Controllers (it has no USB-only filter). The plain build instead, the
+    // adapter's controllers as GameCube ones.
+    // Nor where the game's KPAD read or WPADProbe wasn't found (it has a
+    // PADRead, so the search passed): the plain build, said here while the
+    // log is still on the card.
+    const bool no_usb_pad = hook.standin_usb_only && (hook.adapter_only || (hook.map_count == 0 && hook.ven_fd < 0));
+    if (hook.standin_usb_only && (no_usb_pad || !wants_home_build(hook, code_build))) {
+        logf(no_usb_pad ? "USB controllers as Classic Controllers: off: no USB controller other than the adapter can be "
+                          "used at the start; the adapter's controllers play as GameCube controllers\n"
+                        : "USB controllers as Classic Controllers: off: the game's KPAD read or WPADProbe wasn't "
+                          "found; they play as GameCube controllers\n");
+        hook.standin = false;
+        hook.standin_usb_only = false;
+        hook.standin_nunchuk = hook.standin_sideways = hook.standin_pointing = hook.standin_gamecube = false;
+    }
     const int kind =
         kind_of(hook.adapter_only, hook.pads_only, hook.no_special, wants_home_build(hook, code_build), hook.standin,
                 hook.standin_nunchuk, hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
@@ -3531,6 +3551,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->rumble_setting = out.rumble_setting;
         state->pad_control_motor = out.motor;
         state->ports_motor_off = out.gc_rumble_off ? 1u : 0u;
+        // Default's USB pads as Classic Controllers: the stand-in leaves the
+        // other ports to the game (rtgcwii.usb_only).
+        state->usb_only = out.standin_usb_only ? 1u : 0u;
         // A game whose PADRead was found but not its PADControlMotor: the
         // Wii's own ports are the game's to read (no pad code polling there),
         // so nothing can tell their motors; only the adapter's rumble.

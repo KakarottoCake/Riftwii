@@ -263,6 +263,10 @@ struct LaunchExtras {
     bool gc_standin_sideways = false;  // ...as a sideways Wii Remote
     bool gc_standin_pointing = false;  // ...as a pointing Wii Remote
     bool gc_standin_gamecube = false;  // ...the other way round: Classic Controllers as GameCube controllers (#658)
+    // "Controllers act as" on Default with a USB pad seen in the menu: USB
+    // pads as Classic Controllers (gc_standin with the Classic Controller
+    // form), the adapter's and the Wii's own GameCube controllers as they are.
+    bool gc_usb_classic = false;
     bool region_strings = false;  // the Region strings fix (gx_country_strings)
     bool pack_keeps_saves = false;  // a pack's <savegame> decides where the saves go
     // The launch that starts this game again after its own Reset (the HOME

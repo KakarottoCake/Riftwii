@@ -127,6 +127,15 @@ void rthome_pads(struct rthome* h, const uint8_t* status, uint32_t now);
  * such a channel. rthome_pads is this with none. (Not a field of struct
  * rthome: the pad context's layout is the same in every build.) */
 void rthome_pads_own(struct rthome* h, const uint8_t* status, uint32_t now, uint32_t own, uint32_t real);
+/* rthome_pads_own where a port's controller can play another channel than
+ * the port's own (Default's USB pads as Classic Controllers): `map` has, in
+ * port p's four bits (p * 4), the channel that port's controller plays, or
+ * 0xF for none. The combo on a port whose channel is in `own` starts the
+ * stand-in on that channel. RTHOME_PORT_MAP_SAME: each port its own. */
+#define RTHOME_PORT_MAP_SAME 0x3210u
+#define RTHOME_PORT_MAP_NONE 0xFFFFu
+void rthome_pads_map(struct rthome* h, const uint8_t* status, uint32_t now, uint32_t own, uint32_t real,
+                     uint32_t map);
 #endif
 
 #if defined(RT_PAD_FORM_GAMECUBE) || defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || \

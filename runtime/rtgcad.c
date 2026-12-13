@@ -1569,8 +1569,10 @@ void gcad_refresh_hid(gcad* g, uint32_t now) {
     /* An interface the v4 check leaves out gives its link back, and the
      * list is gone through again: a composite controller's gamepad listed
      * after its audio interfaces gets a link in this same change, however
-     * few links the launch reserved (CodeRabbit). Each pass leaves out one
-     * more interface or ends it. */
+     * few links the launch reserved (CodeRabbit). So does a HID interface
+     * whose packets can't carry the mapping's report: the list's
+     * descriptors don't change while it stays plugged in (CodeRabbit).
+     * Each pass leaves out one more interface or ends it. */
     do {
         hid_devices(g, g->devices, g->device_count, now);
         if (g->version != 4) return;
@@ -1581,11 +1583,8 @@ void gcad_refresh_hid(gcad* g, uint32_t now) {
             for (j = 0; j < g->device_count; ++j) {
                 const gcad_descriptor* info = &g->descriptors[j];
                 if (g->devices[j].id != peer->dev_id) continue;
-                if (info->interface_seen && info->interface_class != 3) {
+                if ((info->interface_seen && info->interface_class != 3) || !use_descriptors(peer, info))
                     exclude_interface(peer, info);
-                } else if (!use_descriptors(peer, info)) {
-                    link_failed(peer, now, GCAD_LINK_FAILED);
-                }
             }
         }
     } while (g->excluded_count != excluded);

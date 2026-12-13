@@ -7,6 +7,7 @@
 
 #include "fault_hook.h"
 #include "gcadapter.hpp"
+#include "hidpads.hpp"
 #include "i18n.hpp"
 #include "loadersettings.hpp"
 #include "resident.hpp"
@@ -132,13 +133,27 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
         b.add(tr("SD card for the game"), blob_bytes<vsd_header>(riftwii_vsd_bin), align(vsd_state_bytes(false, 1, vsd_bounce_bytes_for(VSD_BACKEND_SLOT0))));
     GcAdapterView view;
     const bool plugged = GcAdapterMenuLastView(view) && view.open && view.link != GCAD_LINK_NONE;
-    const bool adapter = settings.gc_adapter == "on" || (settings.gc_adapter == "auto" && plugged) ||
-                         (settings.usb_input != "off" && view.hid_pads != 0);
+    // A USB pad as the launch sees one (HidPadsConnected: plugged in with a
+    // layout, or an Xbox 360 pad), not only one that reported lately, so the
+    // estimate follows the launch's choice (PrepareLaunchExtras,
+    // UsbClassicOnDefault) when a pad goes quiet (CodeRabbit).
+    const bool usb_pad = settings.usb_input != "off" && HidPadsConnected();
+    const bool adapter = settings.gc_adapter == "on" || (settings.gc_adapter == "auto" && plugged) || usb_pad;
     // The game's GameCube controllers setting (Classic Controller, Wii
     // Remote + Nunchuk, Sideways or Pointing Wii Remote) puts the hook in for
     // the Wii's own GameCube ports even with no adapter or USB pads, and
     // takes the chosen stand-in's build and its state.
-    const std::string gc_controllers = state.model.effective_gc_controllers();  // a pack's form too
+    // Default with a USB pad seen (and no code build, nor a game that clears
+    // MEM1's top): USB controllers play as Classic Controllers, through the
+    // Classic Controller stand-in (gameextras.cpp's UsbClassicOnDefault, as
+    // the menu's view of the pads tells it).
+    const std::string chosen = state.model.effective_gc_controllers();  // a pack's form too
+    // (Not for a channel the system's loader starts: the Wii's own NAND, a
+    // WFS drive.)
+    const bool direct_channel = ChannelStartsWithoutRiftWii(state);
+    const bool usb_classic = chosen == "off" && usb_pad && !direct_channel && state.model.code_builds().empty() &&
+                             !clears_mem1_top && !game_needs_most_of_mem2(id);
+    const std::string gc_controllers = usb_classic ? std::string("classic") : chosen;
     // A Wii U has no GameCube ports of its own: with no adapter the
     // Classic Controller choice's hook doesn't go in (padhook.cpp). The
     // other choices read real Classic Controllers, which need no adapter,
