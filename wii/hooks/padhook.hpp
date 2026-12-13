@@ -129,6 +129,10 @@ struct PadHook {
     // set-ups, each rewritten by install_pad_hook to map MEM2 for code too
     // (riftwii/padplace.hpp, scan_mem2_code). Empty: nothing to change.
     std::vector<riftwii::Mem2CodeSite> mem2_code_sites;
+    // The launch already checked and rewrote those same set-ups for the
+    // resident runtime at MEM2's top (install_mem2_extra_code), and they're in the
+    // ledger: install_pad_hook neither checks nor rewrites them again.
+    bool mem2_code_done = false;
     std::uint32_t code_base = 0;     // the blob (MEM2, or MEM1 on the fallback)
     std::uint32_t code_bytes = 0;
     std::uint32_t state_base = 0;    // the driver state (MEM2)
@@ -420,6 +424,21 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                    const std::vector<MemoryPatch>& patches, const std::vector<MemoryRegion>& loaded,
                    PadHook& out, std::string& why,
                    std::uint32_t mem1_veneer = 0, std::uint32_t stage_base = 0);
+
+// Whether the game, as the packs' memory patches will leave it, runs code
+// from MEM2 (riftwii/padplace.hpp): its set-ups scanned in the DOL's loaded
+// text, and a pack's patch on one of them, as the patcher goes
+// (plan_pack_writes), named in `reason`. The pad code's place and the
+// resident runtime's both go by it. `incomplete_is_reason`: patches that
+// can't all be followed are a reason too (where something has a MEM1 place
+// to go back to); otherwise they're left to install_mem2_extra_code's check.
+struct Mem2CodePlan {
+    riftwii::Mem2CodeScan scan;
+    bool check_sites = false;  // Runs or DataOnly: scan.sites are every piece of the game's set-ups
+    char reason[160] = "";     // why MEM2 can't be counted on for code, "" none
+};
+Mem2CodePlan plan_mem2_code(const DolHeader& dol, const std::vector<MemoryPatch>& patches,
+                            const std::vector<MemoryRegion>& loaded, bool incomplete_is_reason);
 
 // After the patches and the cheats, just before the handover. Each branch it
 // writes into the game, which hooks need which (install's own rules), and

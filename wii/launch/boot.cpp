@@ -89,6 +89,7 @@
 #include "channel.hpp"
 #include "loadersettings.hpp"
 #include "restart.hpp"
+#include "riftwii/sdhcdriver.hpp"
 #include "riftwii/symsearch.hpp"
 #include "riftwii/vsdparts.hpp"
 #include "riftwii/wpadlog.hpp"
@@ -255,6 +256,39 @@ void install_dol_switch(const std::vector<CodeRange>& text, const std::uint32_t*
         logf("Codes: the jump to another executable at 0x%08x goes through 0x%08x, which hooks it too\n",
              static_cast<unsigned>(at), kDolSwitchStub);
     }
+}
+
+// An SD card over 2 GB passed through to a game (the virtual SD card then
+// presents it as SDHC): whether the game's own SD card driver can take it,
+// a later SDK driver by itself, the old one with riftwii/sdhcdriver.hpp's
+// fix. `why` says what stops it otherwise.
+bool sdhc_driver_fits(const DolHeader& dol, SdhcDriverPlan& plan, std::string& why) {
+    std::vector<CodeRange> text;
+    for (std::size_t i = 0; i < kDolTextSections; ++i) {
+        const DolSection& s = dol.sections[i];
+        if (s.used()) text.push_back({s.address, reinterpret_cast<const std::uint8_t*>(s.address), s.size});
+    }
+    plan = plan_sdhc_driver(text);
+    if (plan.kind != SdhcDriver::Unknown) return true;
+    why = "it is an SDHC card (over 2 GB), and " + plan.why;
+    return false;
+}
+
+// The old driver's fix, once the card is passed through.
+void apply_sdhc_driver(const SdhcDriverPlan& plan) {
+    if (plan.kind == SdhcDriver::HandlesSdhc) {
+        logf("SD card for the game: an SDHC card, which the game's SD card driver reads by itself\n");
+        return;
+    }
+    for (const SdhcWord& w : plan.words) {
+        volatile std::uint32_t* at = reinterpret_cast<volatile std::uint32_t*>(w.address);
+        *at = w.replacement;
+        DCFlushRange(reinterpret_cast<void*>(w.address & ~31u), 32);
+        ICInvalidateRange(reinterpret_cast<void*>(w.address & ~31u), 32);
+    }
+    logf("SD card for the game: an SDHC card; the game's SD card driver, written for cards up to 2 GB, now addresses "
+         "it in blocks (%u words changed, the capacity maths at 0x%08x)\n",
+         static_cast<unsigned>(plan.words.size()), static_cast<unsigned>(plan.words.front().address));
 }
 
 // Which Gecko code handler a launch loads (vendor-gecko/README.md).
@@ -1689,6 +1723,18 @@ struct ExtrasContext {
     bool retail_bca = false;  // the BCA read is to be answered as a retail disc's
 };
 
+// The game's code as the MEM2 set-up rewrites see it (riftwii/codeledger.hpp):
+// each write flushed and the instruction cache dropped over it.
+class GameCodeMemory final : public CodeMemory {
+public:
+    std::uint32_t read(std::uint32_t at) const override { return read32(at); }
+    void write(std::uint32_t at, const std::uint32_t* words, unsigned count) override {
+        for (unsigned i = 0; i < count; ++i) store32(at + 4 * i, words[i]);
+        DCFlushRange(reinterpret_cast<void*>(at), count * 4);
+        ICInvalidateRange(reinterpret_cast<void*>(at), count * 4);
+    }
+};
+
 // The extras' blobs as planned, each below the one before.
 struct GameExtras {
     PadHook pad;
@@ -1696,6 +1742,10 @@ struct GameExtras {
     FaultHook fault;
     WpadLogHook wlog;
     Mem2CodeScan mem2_extra_code;
+    // The launch rewrote the game's MEM2 set-ups for the resident runtime
+    // at MEM2's top (Ghostbusters): their mappings stay needed after the
+    // codes' run whatever the extras do.
+    bool runtime_mem2_code = false;
     // Every branch the hooks above write into the game, and the MEM2 set-up
     // rewrites, for the clean-up after the codes' run (riftwii/codeledger.hpp).
     CodeLedger ledger;
@@ -2059,15 +2109,7 @@ void install_game_extras(GameExtras& extras) {
         if (!install_pad_hook(extras.pad, extras.ledger, why)) logf("GameCube adapter: off: %s\n", why.c_str());
     }
     if (!extras.mem2_extra_code.sites.empty() && extras.has_mem2_extra_code()) {
-        class ExtraCodeMemory final : public CodeMemory {
-        public:
-            std::uint32_t read(std::uint32_t at) const override { return read32(at); }
-            void write(std::uint32_t at, const std::uint32_t* words, unsigned count) override {
-                for (unsigned i = 0; i < count; ++i) store32(at + 4 * i, words[i]);
-                DCFlushRange(reinterpret_cast<void*>(at), count * 4);
-                ICInvalidateRange(reinterpret_cast<void*>(at), count * 4);
-            }
-        } memory;
+        GameCodeMemory memory;
         std::string why;
         if (!install_mem2_extra_code(extras.mem2_extra_code, memory, extras.ledger, why)) {
             if (extras.shot.active) logf("Screenshots: off: %s\n", why.c_str());
@@ -2101,8 +2143,8 @@ void install_wpad_log_last(GameExtras& extras) {
     }
     // Keep shared mappings after the codes only if an extra actually went
     // in; all three installers can still decline their planned hooks.
-    if (!extras.mem2_extra_code.sites.empty())
-        extras.ledger.mappings_needed_by_extras = extras.has_mem2_extra_code();
+    if (!extras.mem2_extra_code.sites.empty() || extras.runtime_mem2_code)
+        extras.ledger.mappings_needed_by_extras = extras.runtime_mem2_code || extras.has_mem2_extra_code();
 }
 
 // Test switch: settings.txt "debug_crash = <hex address>", or "pad" for
@@ -3282,13 +3324,42 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         return false;
     }
     bool file_device = savegame.file_device && options.install_resident;
+    // A game that clears MEM1's top and keeps MEM2 for data only (a 2009 or
+    // later SDK: Ghostbusters) runs the runtime's code from MEM2's top only
+    // with its set-ups rewritten. The launch does that itself before the
+    // game starts (install_mem2_extra_code, the extras' own rewrite), not
+    // only when the pad code goes there too: with the adapter and the
+    // stand-in off nothing else would (CodeRabbit on fork #36). Where they can't be rewritten (a pack's
+    // patch on one, a shape RiftWii doesn't know, or patches that can't all
+    // be followed), the runtime stays below the FST as before. That is
+    // stricter than the pad code and the extras, which check the set-ups
+    // again at install and may still rewrite them: the runtime can't move
+    // once placed, so it doesn't count on that.
+    Mem2CodeScan runtime_mem2;
+    bool runtime_mem2_refused = false;
+    if (options.install_resident && clears_mem1_top && !code_build &&
+        !game_runs_no_mem2_code(probe.header.game_id)) {
+        Mem2CodePlan mem2 = plan_mem2_code(dol, options.memory_patches, loaded, true);
+        const RuntimeMem2 place = runtime_mem2_place(mem2.scan, mem2.reason[0] != '\0');
+        if (place == RuntimeMem2::TopRewrite) {
+            logf("Runtime: the game keeps MEM2 for data only (a 2009 or later SDK); its %u MEM2 mapping(s) will be "
+                 "for code too, for the runtime at MEM2's top\n",
+                 static_cast<unsigned>(mem2.scan.sites.size()));
+            runtime_mem2 = std::move(mem2.scan);
+        } else if (place == RuntimeMem2::Mem1) {
+            logf("Runtime: in MEM1 below the FST, which the game may overwrite later: %s\n",
+                 mem2.reason[0] != '\0' ? mem2.reason : "the game keeps MEM2 for data only");
+            runtime_mem2_refused = true;
+        }
+    }
     // Where the runtime's code goes (set into ro.mem1_veneers below): a code
     // build that moved its code list sizes the game's heaps to all of MEM1,
     // and a game that clears MEM1's top (Resident Evil 4) would wipe it. A
     // game that keeps MEM2's bottom (Twilight Princess) instead keeps code
     // in MEM1 and only moves its data to MEM2's top.
     const bool runtime_code_in_mem2 =
-        code_build || (clears_mem1_top && !game_runs_no_mem2_code(probe.header.game_id));
+        code_build ||
+        (clears_mem1_top && !game_runs_no_mem2_code(probe.header.game_id) && !runtime_mem2_refused);
     // Twilight Princess: said now, while boot.log is open.
     if (keeps_mem2_bottom && !code_build) {
         logf("Game memory: MEM2 below 0x%08x stays the game's; RiftWii reserves from MEM2's top\n", kGameMem2BottomEnd);
@@ -3435,11 +3506,15 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // at the bottom of MEM2 (0x90004000): an RVZ of it, whose reads the
         // runtime serves, stayed black (the runtime's code and data both
         // overwritten). Both go to the top of MEM2 instead.
-        // Not for a game that runs no code from MEM2 (Ghostbusters): there
-        // the runtime stays below the FST, which the game overwrites later
-        // (the menu warns before an RVZ of it).
+        // Not for a game that runs no code from MEM2 (game_runs_no_mem2_code,
+        // none listed now), nor one that keeps MEM2 for data only with
+        // set-ups that can't be rewritten (runtime_mem2_refused, said
+        // above): there the runtime stays below the FST, which the game
+        // may overwrite later.
         if (clears_mem1_top && game_runs_no_mem2_code(probe.header.game_id)) {
             logf("Runtime: in MEM1 below the FST: the game runs no code from MEM2, and may overwrite it later\n");
+        } else if (clears_mem1_top && runtime_mem2_refused) {
+            // Said where it was decided.
         } else if (mem2_top_only) {
             // Twilight Princess too: its MEM2 heap starts at 0x91100000
             // whatever the arena says, over the runtime's data.
@@ -3478,6 +3553,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // (#458) gives the game the same pass-through: it could not open a card
     // held open.
     bool game_uses_sd = false;
+    SdhcDriverPlan sdhc_driver;  // a card over 2 GB: the game's driver for it, kept from packs' writes below
     if (!g_vsd.enabled && (options.install_resident || pad_reset) && card.fd >= 0) {
         std::string why;
         VsdImage whole;
@@ -3515,14 +3591,14 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             why = "the game has no SD card driver";
         } else if (!card_span()) {
             // why says what the card's first sector lacked.
-        } else if (whole.sectors > RTVSD_SDSC_MAX_SECTORS) {
+        } else if (whole.sectors > RTVSD_SDSC_MAX_SECTORS && !sdhc_driver_fits(dol, sdhc_driver, why)) {
             // An SDHC card (over 2 GB) takes block numbers where the SDK's
-            // SD card drivers of 2008 send byte addresses, 512 times as
+            // SD card drivers of 2006-08 send byte addresses, 512 times as
             // far: Brawl's Album copied a snapshot "fine" in Dolphin, its
             // folder entry landing at 512 times its place on a 4 GB card,
-            // over whatever was there (2610-343 to 2610-355). Such a card
-            // is left to the game as before 2610-343: no card.
-            why = "it is an SDHC card (over 2 GB), which older games' SD card drivers write to the wrong places on";
+            // over whatever was there (2610-343 to 2610-355). That driver
+            // is fixed for the card when found whole (sdhc_driver_fits);
+            // a driver RiftWii does not know gets no card, as before.
         } else {
             whole.enabled = true;
             whole.path = "the SD card itself";
@@ -3572,6 +3648,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
                 DCFlushRange(reinterpret_cast<void*>(line), 64);
             }
         }
+        if (vsd.active && whole.sectors > RTVSD_SDSC_MAX_SECTORS) apply_sdhc_driver(sdhc_driver);
         if (!vsd.active) logf("SD card for the game: not passed through: %s\n", why.c_str());
         else logf("SD card for the game: passed through%s (%u sectors)\n",
                   options.install_resident ? " beside the runtime" : " beside the Reset's request", whole.sectors);
@@ -3855,6 +3932,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             exclusions.push_back(MemoryRegion{vsd.code_base, vsd.code_bytes});
             exclusions.push_back(MemoryRegion{vsd.data_base, vsd.data_bytes});
             exclusions.push_back(MemoryRegion{vsd.stage_base, vsd.data_bytes});
+            // A pack's word over the driver's changed ones would send the
+            // card byte addresses again, which it would take as blocks.
+            for (const SdhcWord& w : sdhc_driver.words) exclusions.push_back(MemoryRegion{w.address, 4});
         }
         extras.add_ranges(exclusions, true);
         if (options.install_resident) {
@@ -3977,6 +4057,24 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             sdio::close_card(card);
             card = sdio::Card{};
         }
+    }
+    // The runtime at MEM2's top in a game that keeps MEM2 for data only:
+    // its set-ups rewritten now the patches and the cheats' list are in,
+    // before the pad code's hooks, which then find them done. The runtime
+    // is already there and can't move, so a set-up changed since the plan
+    // stops the launch rather than the game.
+    if (!runtime_mem2.sites.empty()) {
+        GameCodeMemory memory;
+        std::string why;
+        if (!install_mem2_extra_code(runtime_mem2, memory, extras.ledger, why)) {
+            error = "RiftWii's runtime can't run from the top of MEM2: " + why;
+            return false;
+        }
+        unsigned rewritten = 0;
+        for (const Mem2CodeSite& site : runtime_mem2.sites) rewritten += site.rewrites() ? 1u : 0u;
+        logf("Runtime: the game's %u MEM2 mapping(s) now let code run there too\n", rewritten);
+        extras.runtime_mem2_code = true;
+        extras.pad.mem2_code_done = true;
     }
     install_game_extras(extras);
     if (!options.ctgpr) {

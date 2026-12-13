@@ -48,6 +48,14 @@ GcStackTop find_gc_stack_top(const GcCodeReader& read, std::uint32_t entry);
 // 0 when the sequence is not there.
 std::uint32_t find_gc_arena_lo(const GcCodeReader& read, const std::vector<GcTextRange>& text);
 
+// __OSUnhandledException(exception, context, dsisr, dar): the function that
+// references the "Unhandled Exception %d" format string at `text_addr`.
+// Stops each scan at `blr` so an earlier function sharing the same string
+// block (such as OSPanic in the 2001 SDK, Super Monkey Ball) is never
+// mistaken for __OSUnhandledException. 0 when not found.
+std::uint32_t find_gc_unhandled_exception(const GcCodeReader& read, const std::vector<GcTextRange>& text,
+                                          std::uint32_t text_addr);
+
 // The pieces RiftWii keeps in MEM1 around the DI registers' stand-in.
 // Its address must end in 0x6000, as the game adds that to the upper half
 // it loads.

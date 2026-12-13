@@ -202,6 +202,13 @@ enum class GcAdapterMode { Off, On, Auto, Demo };
 struct LaunchExtras {
     std::string game_id;
     bool gc_card_fallback = false;  // this launch uses the game's SD card instead of the missing real card
+    // The memory card the game's page settled on ("own", "shared", "named",
+    // "real", ...; gc_card_effective) and a named card's name. A Home tile
+    // keeps its choices in a file of its own, which the launch does not
+    // read, so the page's card comes this way; empty: the launch reads the
+    // game's choices file as before.
+    std::string gc_card;
+    std::string gc_card_name;
     GcAdapterMode gc_adapter = GcAdapterMode::Off;
     bool gc_adapter_forced = false;     // the setting is On: the adapter is tried where Automatic leaves it off
     VideoSettings video;  // its target is set at boot, from its mode
