@@ -313,7 +313,8 @@ never written out and Bluetooth addresses keep only their last byte.
 It is on when the menu saw a Wii U Pro Controller: a pairing alone is not
 enough, because the log takes 43 KB of the game's MEM2 and the blob 10 KB of
 MEM1 (Newer Super Mario Bros. Wii from an RVZ ran out of MEM2 with them).
-`wpad_log = on` in `settings.txt` keeps it for every launch (Dolphin tests),
+`wpad_log = on` in `settings.txt` keeps it for every launch but code builds
+(Dolphin tests; a code build needs `pro_controller = every`, below),
 `wpad_log = off` never. Not in games that clear MEM1's top. A code build
 (Super Smash Bros. REX, Project+, the Project M mods) has no room for the
 log: it gets the Pro Controller translator alone (`riftwii_wlog_translate`,

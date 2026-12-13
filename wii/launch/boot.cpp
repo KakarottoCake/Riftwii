@@ -1847,6 +1847,11 @@ struct GameExtras {
     }
 };
 
+// A code build gets the Pro Controller translator alone, at MEM2's top
+// (#710); a game that clears MEM1's top keeps the whole log there instead.
+// The early boot.log line and the plan both ask this.
+bool wants_translator_alone(bool code_build, bool clears_mem1_top) { return code_build && !clears_mem1_top; }
+
 // The Wii Remote log's name in boot.log: a code build's translator alone
 // (no recording) is the Pro Controller translation.
 const char* wlog_name(const WpadLogHook& wlog) {
@@ -2103,7 +2108,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     // in Brawl but not in Super Smash Bros. REX).
     std::string why;
     const PadPairings pairings = ReadPadPairings();
-    const bool translator_alone = ctx.code_build && !ctx.clears_mem1_top;
+    const bool translator_alone = wants_translator_alone(ctx.code_build, ctx.clears_mem1_top);
     const char* const what = translator_alone ? "Pro Controller translation" : "Wii Remote log";
     const bool wanted = translator_alone ? pro_translator_alone_wanted(pairings.pro.size(), why)
                                          : wpad_log_wanted(pairings.pro.size(), out.pad.active, why);
@@ -3339,7 +3344,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // (Super Smash Bros. REX in #710): whether it was wanted is said now,
     // while the log is open, and where it went with the extras (or on
     // screen).
-    if (code_build && !clears_mem1_top) {
+    if (wants_translator_alone(code_build, clears_mem1_top)) {
         std::string why;
         if (pro_translator_alone_wanted(ReadPadPairings().pro.size(), why))
             logf("Pro Controller translation: wanted (%s); where it goes is planned with the extras below (on screen "
