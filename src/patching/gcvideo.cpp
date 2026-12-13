@@ -101,6 +101,39 @@ constexpr std::uint32_t kTestReach = 0x80;
 
 }  // namespace
 
+namespace {
+
+// A later SDK's GXGetFifoPtrs (Puyo Pop Fever) with no GXSaveCPUFifo of
+// the shape above to vouch for the PI global: the write pointer is read
+// only here, in the block for the CPU's FIFO, between the two
+// comparisons of the FIFO asked about with the CPU's and the GP's:
+//     lwz r0,cpu(r13); cmplw r3,r0; bne next
+//     lwz r6,pi(r13); lwz r0,20(r6); rlwinm r6,r0,0,6,4
+//     addis r0,r6,0x8000; stw r0,24(r3)
+//     next: lwz r0,gp(r13); cmplw r3,r0; bne ...
+// The game keeps that pointer as each frame's end and waits for the GP's
+// read pointer to reach it: with the Wii's wrap flag left in, it never
+// does once the FIFO has wrapped, and the game stops on a still picture
+// (its memory card screen on a real Wii). Exactly one, or nothing.
+std::vector<GcFifoFix> find_gc_fifo_ptrs_fix(const Words& code) {
+    std::vector<GcFifoFix> fixes;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        if (word != 0x54060188 || address < 20) return;
+        const bool cpu_test = (code.at(address - 20) & 0xFFFF0000) == 0x800D0000 &&
+                              code.at(address - 16) == 0x7C030040 && code.at(address - 12) == 0x40820018;
+        const bool read = (code.at(address - 8) & 0xFFFF0000) == 0x80CD0000 && code.at(address - 4) == 0x80060014 &&
+                          code.at(address + 4) == 0x3C068000 && code.at(address + 8) == 0x90030018;
+        const bool gp_test = (code.at(address + 12) & 0xFFFF0000) == 0x800D0000 &&
+                             code.at(address + 16) == 0x7C030040 &&
+                             (code.at(address + 20) & 0xFFFF0003) == 0x40820000;
+        if (cpu_test && read && gp_test) fixes.push_back({address, 0x540600C2});
+    });
+    if (fixes.size() != 1) return {};
+    return fixes;
+}
+
+}  // namespace
+
 std::vector<GcFifoFix> find_gc_fifo_fixes(const std::vector<CodeRange>& text) {
     const Words code(text);
     std::vector<GcFifoFix> fixes;
@@ -120,6 +153,7 @@ std::vector<GcFifoFix> find_gc_fifo_fixes(const std::vector<CodeRange>& text) {
         pi_load = load;
         fixes.push_back({address, 0x540300C2});
     });
+    if (fixes.empty()) return find_gc_fifo_ptrs_fix(code);
     if (fixes.size() != 1) return {};
 
     // Hollywood's wrap flag is bit 29, not 26. Leaving it in the pointer
