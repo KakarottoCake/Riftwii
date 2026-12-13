@@ -3489,6 +3489,16 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
         if (!ums::Open(why)) {
             logf("USB (d2x): %s\n", why.c_str());
             last_why = why;
+        } else if (ums::SectorBytes() != kUsbSectorBytes) {
+            // d2x reads Wii games in 512-byte sectors, as the GameCube and
+            // RVZ launches already check: checked before the first read,
+            // which would ask for the wrong sector on such a drive.
+            logf("USB (d2x): the drive has %u-byte sectors, and d2x reads only 512-byte ones, so the game is not "
+                 "started\n",
+                 static_cast<unsigned>(ums::SectorBytes()));
+            error = d2x_sector_size_problem(ums::SectorBytes(), "Wii games");
+            g_d2x_usb_drive_failed = true;
+            return false;
         } else {
             logf("USB (d2x): reading drive sector %u, the game's first (try %d)\n",
                  static_cast<unsigned>(first_sector), attempt);
@@ -3525,16 +3535,6 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
         g_d2x_usb_drive_failed = true;
         return false;
     }
-    if (ums::SectorBytes() != kUsbSectorBytes) {
-        // d2x reads Wii games in 512-byte sectors, as the GameCube and RVZ
-        // launches already check: a 4 KiB-sector drive would be misread.
-        logf("USB (d2x): the drive has %u-byte sectors, and d2x reads only 512-byte ones, so the game is not "
-             "started\n",
-             static_cast<unsigned>(ums::SectorBytes()));
-        error = d2x_sector_size_problem(ums::SectorBytes(), "Wii games");
-        g_d2x_usb_drive_failed = true;
-        return false;
-    }
     char id[7];
     for (int i = 0; i < 6; ++i) id[i] = first[i] >= 0x20 && first[i] < 0x7F ? static_cast<char>(first[i]) : '.';
     id[6] = 0;
@@ -3548,20 +3548,22 @@ bool check_d2x_usb_drive(const ImageGame& game, int cios_slot, std::string& erro
         g_d2x_usb_drive_failed = true;
         return false;
     }
-    // The check above reads only the image's first piece. Reading the
-    // start of its last one too shows in boot.log whether the drive
-    // answers as well further into the file (#674: a game that stalled
-    // once it was running, after a normal launch).
-    if (list.entries.size() > 1) {
-        const D2xFragment& last = list.entries.back();
+    // The check above reads only the game's first sector. Reading its
+    // last one too (the end of the piece d2x maps last on the disc) shows
+    // in boot.log whether the drive answers as well at the far end of the
+    // file (#674: a game that stalled once it was running, after a normal
+    // launch). A failed read is only logged; a d2x that stops answering
+    // stops the launch, as the game would hang on that read too.
+    const D2xFragment& end_piece = list.entries.back();
+    const std::uint64_t last_sector = static_cast<std::uint64_t>(end_piece.sector) + end_piece.count - 1;
+    if (end_piece.count > 0 && last_sector != first_sector) {
         const u64 tail_started = gettime();
-        const bool tail_ok = ums::Read(last.sector, 1, first);
-        logf("USB (d2x): The image's last piece (disc sector %u, drive sector %u) %s in %u ms.\n",
-             static_cast<unsigned>(last.offset), static_cast<unsigned>(last.sector),
-             tail_ok ? "read fine" : "could not be read",
+        const bool tail_ok = ums::Read(last_sector, 1, first);
+        logf("USB (d2x): The game's last sector (drive sector %llu) %s in %u ms.\n",
+             static_cast<unsigned long long>(last_sector), tail_ok ? "read fine" : "could not be read",
              static_cast<unsigned>(ticks_to_millisecs(gettime() - tail_started)));
         if (ums::Stuck()) {
-            logf("USB (d2x): d2x stopped answering while reading the image's last piece, so the game is not "
+            logf("USB (d2x): d2x stopped answering while reading the game's last sector, so the game is not "
                  "started\n");
             error = d2x_usb_unreadable_error(kD2xStuckReason);
             g_d2x_usb_drive_failed = true;
