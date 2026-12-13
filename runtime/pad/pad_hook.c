@@ -3244,6 +3244,21 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
 #endif
 
 #if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
+/* The ports (a bit each) whose controller plays as a Wii controller:
+ * rtslot_pad_hidden's numbers, which are the ports themselves but for
+ * Default's USB pads, which play numbers apart from their ports. Every
+ * user of those ports takes them from here (pad_gcwii_hide_ports,
+ * pad_shot_combo, pad_on_si_probe). */
+static uint32_t pad_gcwii_hidden_ports(const struct rtgcwii* w) {
+    uint32_t hidden = rtslot_pad_hidden(&w->slot);
+#if RTGCWII_USB_ONLY
+    if (w->usb_only) hidden = rtgcwii_usb_ports(w, hidden);
+#endif
+    return hidden;
+}
+#endif
+
+#if defined(RT_PAD_STANDIN) && !defined(RT_PAD_NO_HOME) && !defined(RT_PAD_FORM_GAMECUBE)
 /* Once the stand-in has the ports (rtgcwii_pads) and the HOME check has
  * seen them: each port whose GameCube controller plays as a Wii controller
  * is shown to the game's PADRead as empty, so a game that reads both kinds
@@ -3255,11 +3270,7 @@ static void pad_gcwii_tell(struct rt_pad_context* c) {
  * these ports to the game's own answer (pad_on_si_probe), but overlay_mask
  * keeps them, since the stand-in's rumble goes through it (pad_motor_set). */
 static uint32_t pad_gcwii_hide_ports(const struct rtgcwii* w, uint8_t* status, uint32_t motor) {
-    uint32_t hidden = rtslot_pad_hidden(&w->slot);
-#if RTGCWII_USB_ONLY
-    /* Default's USB pads play numbers apart from their ports. */
-    if (w->usb_only) hidden = rtgcwii_usb_ports(w, hidden);
-#endif
+    const uint32_t hidden = pad_gcwii_hidden_ports(w);
     uint32_t i, k;
     for (i = 0; i < GCAD_PORTS && i < RTGCWII_CHANNELS; ++i) {
         uint8_t* const s = status + i * PAD_STATUS_BYTES;
@@ -3283,7 +3294,7 @@ static uint32_t pad_gcwii_hide_ports(const struct rtgcwii* w, uint8_t* status, u
  * is left out while it is held. */
 static void pad_shot_combo(struct rt_pad_context* c, const struct rtgcwii* w, uint8_t* pads, uint32_t classic) {
     if (c->shot_take != 0 &&
-        rtshot_pad_combo(c->shot_down, c->shot_masking, pads, rtslot_pad_hidden(&w->slot) | classic))
+        rtshot_pad_combo(c->shot_down, c->shot_masking, pads, pad_gcwii_hidden_ports(w) | classic))
         ((void (*)(void))(uintptr_t)c->shot_take)();
 }
 #endif
@@ -3709,11 +3720,7 @@ uint32_t pad_on_si_probe(struct rt_pad_context* c, uint32_t chan, uint32_t type)
      * answered as empty too, a Wii's own GameCube port included. */
     if (c->gcwii) {
         const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
-        uint32_t hidden = rtslot_pad_hidden(&w->slot);
-#if RTGCWII_USB_ONLY
-        if (w->usb_only) hidden = rtgcwii_usb_ports(w, hidden);
-#endif
-        return rt_si_probe_hidden(chan, type, c->overlay_mask, hidden);
+        return rt_si_probe_hidden(chan, type, c->overlay_mask, pad_gcwii_hidden_ports(w));
     }
 #endif
     return rt_si_probe(chan, type, c->overlay_mask);

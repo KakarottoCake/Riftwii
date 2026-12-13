@@ -14,6 +14,7 @@ extern "C" {
 #include "rtgcad.h"
 #include "rtgcwii.h"
 #include "rthome.h"
+#include "rtshot.h"
 }
 
 static int g_failures = 0;
@@ -850,6 +851,24 @@ void TestUsbLowestFreeNumber() {
     EXPECT_EQ(rtgcwii_on(&w, 1), 0);
     EXPECT_EQ(rtgcwii_usb_port(&w, 0), 1u);
     EXPECT_EQ(rtgcwii_usb_ports(&w, rtslot_pad_hidden(&w.slot)), 1u << 1);  // port 2 hidden, port 1 the game's
+    {
+        // Its screenshot combo (L and R held, then Down) is in port 2: the
+        // pad code watches the ports, not the numbers, so Wii Remote 1's
+        // bit alone would miss it (CodeRabbit).
+        std::uint8_t down[4] = {}, masking[4] = {}, status[48] = {};
+        const auto combo_on_port2 = [&](std::uint32_t ports) {
+            std::uint8_t d[4] = {}, m[4] = {};
+            std::memcpy(d, down, sizeof d);
+            std::memcpy(m, masking, sizeof m);
+            status[12 + 0] = 0;
+            status[12 + 1] = std::uint8_t(RTSHOT_PAD_L | RTSHOT_PAD_R);
+            rtshot_pad_combo(d, m, status, ports);
+            status[12 + 1] = std::uint8_t(RTSHOT_PAD_L | RTSHOT_PAD_R | RTSHOT_PAD_DOWN);
+            return rtshot_pad_combo(d, m, status, ports);
+        };
+        EXPECT_EQ(combo_on_port2(rtgcwii_usb_ports(&w, rtslot_pad_hidden(&w.slot))), 1);
+        EXPECT_EQ(combo_on_port2(rtslot_pad_hidden(&w.slot)), 0);
+    }
     std::uint32_t hold = 0, trig = 0, release = 0;
     std::int32_t axes[6];
     rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
