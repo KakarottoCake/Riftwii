@@ -473,6 +473,11 @@ void ExtraKeys() {
     report[2] = 0;
     CHECK(Decode(some, report.data(), 7, &pad));
     CHECK((pad.extra & GCAD_EXTRA_HAS_HOME) == 0);
+    // A Home key with no bit (Home=2,00) can never be pressed: no HOME of
+    // its own, so the combo stays on its port.
+    auto no_bit = Parse(Config("Home=2,00\n"));
+    CHECK(Decode(no_bit, report.data(), 7, &pad));
+    CHECK((pad.extra & GCAD_EXTRA_HAS_HOME) == 0);
     // Power=0,40 is one button: it is - without a Minus key.
     report[0] = 0x40;
     CHECK(Decode(some, report.data(), 7, &pad));

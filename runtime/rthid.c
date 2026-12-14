@@ -267,7 +267,8 @@ static uint8_t extras(const rthid_layout* m, const uint8_t* report) {
         uint32_t index = RTHID_CLASSIC_L + k;
         const int given = m->button_offset[index] != RTHID_NONE;
         if (k < 4 && given) ++shoulders;
-        if (k == 5 && given) extra |= GCAD_EXTRA_HAS_HOME;
+        /* A Home key with a bit to press (Home=2,00 never is pressed). */
+        if (k == 5 && given && m->button_mask[index]) extra |= GCAD_EXTRA_HAS_HOME;
         if (k == 4 && !given) {
             const uint32_t power = m->button_mask[RTHID_POWER];
             if (power & (power - 1u)) continue;
