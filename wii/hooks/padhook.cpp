@@ -586,7 +586,7 @@ bool blob_whole(int kind, std::uint32_t dropped = 0) {
 // on a console (29 Nov). The gesture player (#658 step 5, part 4) only
 // where the stand-in gets gestures (`gestures` false: no layout, or one
 // that names none, as every launch but a gesture pack's), in the Wii
-// Remote forms' builds (the others' segment is empty): 1.2 to 1.3 KB. The
+// Remote forms' builds (the others' segment is empty): 1.5 to 1.6 KB. The
 // other builds have none.
 std::uint32_t segments_to_drop(int kind, const PadHook& hook, bool native, bool gestures) {
     if (!standin_kind(kind)) return 0;

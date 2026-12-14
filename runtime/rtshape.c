@@ -478,7 +478,7 @@ static void rtshape_pointer_switch(struct rtshape* sh, uint32_t i, const struct 
 /* The gesture player (part 4) is the pad builds' last droppable segment
  * (.seg.gesture, runtime/pad/pad.ld): a launch whose layout names no gesture
  * leaves it out of the copy the game gets (padhook.cpp's segments_to_drop),
- * which saves its 1.2 to 1.3 KB in every other launch of a Wii Remote form.
+ * which saves its 1.5 to 1.6 KB in every other launch of a Wii Remote form.
  * Its three entries, rtshape_gesture_step, rtshape_gesture_motion and
  * rtshape_gesture_at, are called only where the loader gave the stand-in
  * gestures (rtshape.gesture not 0, which it does only with the segment
