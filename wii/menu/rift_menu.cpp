@@ -23544,14 +23544,20 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				}
 				case kWiiSounds:
 					settings.wii_menu_sounds = !settings.wii_menu_sounds;
-					if (saveOrUndo()) riftwii::wii::LoadWiiMenuSounds();
+					// With MEM2 short they wait for the next start (LoadWiiMenuSounds).
+					if (saveOrUndo() && !riftwii::wii::LoadWiiMenuSounds())
+						note(tr("The Wii Menu sounds start the next time RiftWii starts."));
 					rebuild();
 					break;
 				case kWiiMusic:
 					settings.wii_menu_music = !settings.wii_menu_music;
 					if (saveOrUndo()) {
 						riftwii::wii::MenuMusicStop();
+						riftwii::wii::WiiMenuMusicForgetHeldBack();
 						riftwii::wii::MenuMusicStart();
+						// With MEM2 short it waits for the next start (WiiMenuMusicFound).
+						if (settings.wii_menu_music && riftwii::wii::WiiMenuMusicHeldBack())
+							note(tr("The Wii Menu music starts the next time RiftWii starts."));
 					}
 					rebuild();
 					break;
