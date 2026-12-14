@@ -41,7 +41,7 @@ extern "C" int __wrap_wiiuse_init_cmd_queue(struct wiimote_t* wm) {
     g_remotes[slot] = wm;
     constexpr std::size_t bytes = std::size_t(kCommands) * sizeof(struct cmd_blk_t);
     if (g_buffers[slot] == nullptr) {
-        g_buffers[slot] = riftwii::wii::skin::Mem2Alloc(bytes);
+        g_buffers[slot] = riftwii::wii::skin::Mem2Alloc(bytes, riftwii::wii::skin::Mem2Part::Controllers);
         if (g_buffers[slot] == nullptr) g_buffers[slot] = static_cast<u8*>(std::malloc(bytes));
         if (g_buffers[slot] == nullptr) return __real_wiiuse_init_cmd_queue(wm);
     }

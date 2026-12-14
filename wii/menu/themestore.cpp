@@ -70,7 +70,7 @@ Block g_thumbs, g_listBlock, g_work, g_zip;
 bool Ensure(Block& block, std::size_t need) {
     if (block.data && block.bytes >= need) return true;
     if (block.data && skin::Mem2Release(block.data, block.bytes)) block = Block{};
-    block.data = skin::Mem2Alloc(need);
+    block.data = skin::Mem2Alloc(need, skin::Mem2Part::ThemeBrowser);
     block.bytes = block.data ? need : 0;
     return block.data != nullptr;
 }

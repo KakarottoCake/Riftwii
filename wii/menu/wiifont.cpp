@@ -27,7 +27,7 @@ u8* read_content(const WiiMenuContentReader& reader, const TmdContent& content,
                  std::size_t& size, std::string& why) {
     u8* buffer = nullptr;
     const auto allocate = [&buffer](std::size_t length, std::string& error) {
-        buffer = can_allocate(length) ? skin::Mem2Alloc(length) : nullptr;
+        buffer = can_allocate(length) ? skin::Mem2Alloc(length, skin::Mem2Part::Fonts) : nullptr;
         if (!buffer) error = "no room for " + std::to_string(length) + " bytes";
         return buffer;
     };
@@ -53,7 +53,7 @@ u8* read_cache(const char* path, std::size_t& size) {
         const long length = std::ftell(f);
         if (length > 0 && length <= 16L * 1024 * 1024 && std::fseek(f, 0, SEEK_SET) == 0) {
             size = static_cast<std::size_t>(length);
-            buffer = skin::Mem2Alloc(size);
+            buffer = skin::Mem2Alloc(size, skin::Mem2Part::Fonts);
             if (buffer && std::fread(buffer, 1, size, f) != size) buffer = nullptr;
         }
     }
@@ -107,7 +107,7 @@ bool use_bitmap_app(const u8* app, std::size_t size, const char* path) {
         logf("Menu font: %s holds no wbf1.brfna we can read\n", path);
         return false;
     }
-    u8* slots = skin::Mem2Alloc(sheet * kSheetSlots);
+    u8* slots = skin::Mem2Alloc(sheet * kSheetSlots, skin::Mem2Part::Fonts);
     if (!slots || !g_bitmap.load(app + at, length, slots, sheet, kSheetSlots, why)) {
         logf("Menu font: the bitmap font was not used (%s)\n", slots ? why.c_str() : "no MEM2 for its sheets");
         return false;

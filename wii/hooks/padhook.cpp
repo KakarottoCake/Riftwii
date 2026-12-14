@@ -177,7 +177,7 @@ std::uint32_t g_mem1_probe[8] ATTRIBUTE_ALIGN(32);
 
 bool usb_buffers() {
     if (g_version_out) return true;
-    u8* p = skin::Mem2Alloc(kVersionBytes + kOwnListBytes);
+    u8* p = skin::Mem2Alloc(kVersionBytes + kOwnListBytes, skin::Mem2Part::Controllers);
     if (!p) return false;
     g_version_out = reinterpret_cast<std::uint32_t*>(p);
     g_own_list = reinterpret_cast<std::uint32_t*>(p + kVersionBytes);

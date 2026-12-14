@@ -136,7 +136,7 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
     Mp3PlayerStop();
     if (data == nullptr || bytes <= 0) return false;
     if (g_stream == nullptr) {
-        g_stream = skin::Mem2Alloc(kStreamBytes * 2);
+        g_stream = skin::Mem2Alloc(kStreamBytes * 2, skin::Mem2Part::MenuMusic);
         if (g_stream == nullptr) {
             logf("Menu music: there is no MEM2 for the MP3 audio buffers\n");
             return false;

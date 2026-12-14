@@ -51,8 +51,8 @@ int g_frame_width = 0, g_frame_height = 0;
 std::map<std::string, unsigned> g_next;
 
 bool Buffers() {
-    if (!g_frame) g_frame = skin::Mem2Alloc(kFrameBytes);
-    if (!g_work) g_work = skin::Mem2Alloc(PngWriter::work_bytes());
+    if (!g_frame) g_frame = skin::Mem2Alloc(kFrameBytes, skin::Mem2Part::Screenshots);
+    if (!g_work) g_work = skin::Mem2Alloc(PngWriter::work_bytes(), skin::Mem2Part::Screenshots);
     return g_frame && g_work;
 }
 

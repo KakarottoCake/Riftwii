@@ -118,11 +118,11 @@ bool ReadIntoBlock(const std::string& path, std::size_t reserve, bool quiet = fa
             g_capacity = 0;
         }
         std::size_t wanted = std::max(bytes, reserve);
-        u8* block = skin::Mem2Alloc(wanted);
+        u8* block = skin::Mem2Alloc(wanted, skin::Mem2Part::MenuMusic);
         // Reserving for later songs is optional; this song may still fit.
         if (!block && wanted > bytes) {
             wanted = bytes;
-            block = skin::Mem2Alloc(wanted);
+            block = skin::Mem2Alloc(wanted, skin::Mem2Part::MenuMusic);
         }
         if (!block) {
             logf("Menu music: no room in MEM2 for %s (%u bytes)\n", path.c_str(), static_cast<unsigned>(wanted));

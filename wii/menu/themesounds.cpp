@@ -78,7 +78,7 @@ bool Load(Slot& slot, const std::string& path, std::string& why) {
     // The DSP reads it from memory: 32-byte aligned, a whole number of
     // 32-byte blocks, flushed from the cache.
     const std::size_t bytes = (s.pcm.size() * 2 + 31) & ~std::size_t(31);
-    u8* buf = skin::Mem2Alloc(bytes);
+    u8* buf = skin::Mem2Alloc(bytes, skin::Mem2Part::ThemeSounds);
     if (!buf) {
         why = "no memory for " + std::to_string(bytes) + " bytes";
         return false;

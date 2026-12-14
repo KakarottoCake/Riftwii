@@ -469,7 +469,7 @@ const char* MenuOff() {
 bool GcAdapterStart(std::string& why, bool own_handle) {
     if (g_running) return true;
     if (g_state == nullptr) {
-        g_state = reinterpret_cast<gcad*>(skin::Mem2Alloc(sizeof(gcad_hub)));
+        g_state = reinterpret_cast<gcad*>(skin::Mem2Alloc(sizeof(gcad_hub), skin::Mem2Part::Controllers));
         if (g_state == nullptr) {
             why = "no memory for the adapter's buffers";
             return false;

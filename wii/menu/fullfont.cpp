@@ -66,7 +66,7 @@ bool InPool(const void* block) {
 
 bool PoolReady() {
     if (g_pool_block != nullptr) return true;
-    g_pool_block = skin::Mem2Alloc(kPoolBytes);
+    g_pool_block = skin::Mem2Alloc(kPoolBytes, skin::Mem2Part::Fonts);
     if (g_pool_block == nullptr) return false;
     __lwp_heap_init(&g_pool, g_pool_block, kPoolBytes, 32);
     return true;
@@ -156,7 +156,7 @@ u8* ReadAt(const std::string& path, std::size_t& size, std::string& why) {
             return nullptr;
         }
         size = static_cast<std::size_t>(length);
-        u8* data = can_allocate(size) ? skin::Mem2Alloc(size) : nullptr;
+        u8* data = can_allocate(size) ? skin::Mem2Alloc(size, skin::Mem2Part::Fonts) : nullptr;
         if (data == nullptr) {
             why = "there is no memory for " + path;
             return nullptr;
@@ -177,7 +177,7 @@ u8* ReadAt(const std::string& path, std::size_t& size, std::string& why) {
         return nullptr;
     }
     size = static_cast<std::size_t>(info.st_size);
-    u8* data = can_allocate(size) ? skin::Mem2Alloc(size) : nullptr;
+    u8* data = can_allocate(size) ? skin::Mem2Alloc(size, skin::Mem2Part::Fonts) : nullptr;
     if (data == nullptr) {
         std::fclose(file);
         why = "there is no memory for " + path;

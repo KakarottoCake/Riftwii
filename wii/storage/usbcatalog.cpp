@@ -429,7 +429,7 @@ enum class PickDriveResult { Ready, NotReady, Unsuitable, SetupFailed };
 
 PickDriveResult pick_drive(const usb_device_entry* devices, u8 listed, UsbScanDiagnosis& diagnosis,
                            std::string& error) {
-    if (!g_picked.bounce) g_picked.bounce = skin::Mem2Alloc(kPickedBounce);
+    if (!g_picked.bounce) g_picked.bounce = skin::Mem2Alloc(kPickedBounce, skin::Mem2Part::UsbDrives);
     if (!g_picked.bounce) {
         error = "no MEM2 left for the USB buffer";
         g_usb_read_failure = UsbReadFailure::Memory;

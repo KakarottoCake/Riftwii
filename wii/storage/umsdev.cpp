@@ -240,7 +240,7 @@ bool Open(std::string& error) {
     // (a tester's: init -100 for as long as RiftWii waited). A drive that
     // starts but holds nothing RiftWii reads (a Wii U's own drive, beside
     // the games' in the other port) gives way to one that does.
-    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes);
+    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes, skin::Mem2Part::UsbDrives);
     if (!g_bounce) {
         // Without it no drive's sector 0 can be read, and every drive
         // would look empty.
@@ -389,7 +389,7 @@ bool Open(std::string& error) {
         return false;
     }
     g_sector_bytes = sector_bytes;
-    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes);
+    if (!g_bounce) g_bounce = skin::Mem2Alloc(kBounceBytes, skin::Mem2Part::UsbDrives);
     if (!g_bounce) {
         error = "no MEM2 left for the USB buffer";
         IOS_Close(g_fd);

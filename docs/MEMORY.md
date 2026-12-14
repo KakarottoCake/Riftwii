@@ -8,7 +8,14 @@ start:
 
 ```
 Memory (start): MEM1 <taken> KiB taken, <free> KiB free; MEM2 ...
+Memory (start): MEM2 by part: heap <KiB>, covers <KiB>, ..., not named <KiB>
 ```
+
+The second line says who holds MEM2, biggest first: the heap's share, each
+part of the menu that took blocks with `skin::Mem2Alloc` (the part is its
+second argument, `riftwii/mem2ledger.hpp` lists them), and as "not named"
+the rest (IOS's and libogc's own memory, a block taken without a part). A
+problem report from a menu that ran out names who was holding the memory.
 
 Upstream build 2610-454 ended at `0x811cc000` and had 4 KiB of MEM1 left at
 start (208 KiB of room, 204 of them used before the menu). Stage (b) of

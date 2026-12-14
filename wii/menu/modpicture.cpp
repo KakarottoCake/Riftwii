@@ -129,7 +129,7 @@ const u8* ProfilePicture(const std::string& key, const std::string& art) {
         g_profileNone.insert(key);
         return nullptr;
     }
-    if (!victim->data) victim->data = skin::Mem2Alloc(kProfileSlotBytes);
+    if (!victim->data) victim->data = skin::Mem2Alloc(kProfileSlotBytes, skin::Mem2Part::ModPictures);
     victim->path.clear();
     if (!victim->data || !load_fitted(path, kProfilePicture, kProfilePicture, victim->data, "Home tile")) {
         g_profileNone.insert(key);
@@ -186,7 +186,7 @@ const u8* ModPicture(const LaunchPackage& p) {
         }
         if (s.used < victim->used) victim = &s;
     }
-    if (!victim->data) victim->data = skin::Mem2Alloc(kSlotBytes);
+    if (!victim->data) victim->data = skin::Mem2Alloc(kSlotBytes, skin::Mem2Part::ModPictures);
     victim->path.clear();
     if (!victim->data || !load_fitted(path, kModPictureW, kModPictureH, victim->data, "Mods")) {
         g_none.insert(key);

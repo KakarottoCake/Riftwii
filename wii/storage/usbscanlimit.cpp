@@ -76,7 +76,7 @@ void prepare_scan_pool() {
     // completion object, even when its storage handle has since been closed.
     constexpr std::size_t capacity = 16 * 1024;
     if (g_pool) return;
-    void* const buffers = skin::Mem2Alloc(UsbScanPool::kSlots * capacity);
+    void* const buffers = skin::Mem2Alloc(UsbScanPool::kSlots * capacity, skin::Mem2Part::UsbDrives);
     if (buffers) {
         g_pool.emplace(buffers, capacity);
     } else {

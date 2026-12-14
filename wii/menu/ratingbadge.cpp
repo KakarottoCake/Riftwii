@@ -78,7 +78,7 @@ bool Decode(const Embedded& picture, skin::Tex& out) {
         return false;
     }
     const std::size_t bytes = rgba.size();
-    u8* pixels = skin::Mem2Alloc(bytes);
+    u8* pixels = skin::Mem2Alloc(bytes, skin::Mem2Part::RatingBadges);
     if (!pixels) return false;
     if (!riftwii::to_gx_rgba8(rgba.data(), width, height, pixels)) {
         // Not a multiple of 4 on a side: the block is the last taken, so it goes back.
