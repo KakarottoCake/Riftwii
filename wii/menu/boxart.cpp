@@ -578,7 +578,7 @@ Slot* ClaimSlot(const std::string& key) {
         return nullptr;
     }
     g_allDrawnRun = false;
-    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
+    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes, skin::Mem2Part::ShelfBoxes);
     if (!victim->data) {
         if (!g_noRoomNoted) {
             g_noRoomNoted = true;

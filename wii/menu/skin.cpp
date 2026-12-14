@@ -43,19 +43,53 @@ Tex tile, tileOver, coverTile, coverTileOver, roundBtn, roundBtnOver, pill, pill
 // pick against box art and cover slots), so reading the arena's low end
 // and moving it is one step with interrupts off: two callers could
 // otherwise be handed the same block.
-u8* Mem2Alloc(std::size_t bytes) {
-    u32 level;
-    _CPU_ISR_Disable(level);
+namespace {
+
+// Who holds each Mem2Alloc block, for the memory log. Its table comes from
+// MEM2 itself (the first block taken), not .bss, which is MEM1's.
+Mem2Ledger g_ledger;
+bool g_ledger_table_tried = false;
+// The menu's blocks: about 150 with a large library (cover reserves, box and
+// 3D cover slots, fonts, sounds); past this they still count, but a block
+// given back is not taken off its part.
+constexpr std::size_t kLedgerBlocks = 512;
+
+// Interrupts off. Moves the arena's low end; nullptr when MEM2 is full.
+u8* TakeFromArena(std::size_t bytes) {
     const u32 lo = (reinterpret_cast<u32>(SYS_GetArena2Lo()) + 31) & ~31u;
     const u32 size = (bytes + 31) & ~std::size_t(31);
     const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
-    u8* out = nullptr;
-    if (lo <= hi && size <= hi - lo) {
-        SYS_SetArena2Lo(reinterpret_cast<void*>(lo + size));
-        out = reinterpret_cast<u8*>(lo);
+    if (lo > hi || size > hi - lo) return nullptr;
+    SYS_SetArena2Lo(reinterpret_cast<void*>(lo + size));
+    return reinterpret_cast<u8*>(lo);
+}
+
+}  // namespace
+
+u8* Mem2Alloc(std::size_t bytes, Mem2Part part) {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    if (!g_ledger_table_tried) {
+        g_ledger_table_tried = true;
+        const std::size_t table_bytes = kLedgerBlocks * sizeof(Mem2Block);
+        u8* table = TakeFromArena(table_bytes);
+        if (table) {
+            g_ledger.attach(reinterpret_cast<Mem2Block*>(table), kLedgerBlocks);
+            g_ledger.add(reinterpret_cast<u32>(table), static_cast<u32>(table_bytes), Mem2Part::MemoryLog);
+        }
     }
+    u8* out = TakeFromArena(bytes);
+    if (out) g_ledger.add(reinterpret_cast<u32>(out), static_cast<u32>((bytes + 31) & ~std::size_t(31)), part);
     _CPU_ISR_Restore(level);
     return out;
+}
+
+Mem2PartBytes Mem2Parts() {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    const Mem2PartBytes parts = g_ledger.bytes();
+    _CPU_ISR_Restore(level);
+    return parts;
 }
 
 // Gives back what Mem2Alloc took for `block`, when nothing was taken after
@@ -68,7 +102,10 @@ bool Mem2Release(u8* block, std::size_t bytes) {
     _CPU_ISR_Disable(level);
     const u32 size = (bytes + 31) & ~std::size_t(31);
     const bool on_top = reinterpret_cast<u32>(SYS_GetArena2Lo()) == reinterpret_cast<u32>(block) + size;
-    if (on_top) SYS_SetArena2Lo(block);
+    if (on_top) {
+        SYS_SetArena2Lo(block);
+        g_ledger.remove(reinterpret_cast<u32>(block));
+    }
     _CPU_ISR_Restore(level);
     return on_top;
 }
@@ -183,7 +220,7 @@ void LoadBackdropLoop() {
         return;
     }
 
-    u8* block = Mem2Alloc(total);
+    u8* block = Mem2Alloc(total, Mem2Part::MovingBackdrop);
     if (!block) {
         logf("Theme: the backdrop loop needs %.1f MiB and MEM2 is full; the normal pictures are used\n",
              Mebibytes(total));
@@ -227,7 +264,7 @@ Tex Upload(const Canvas& c) {
     Tex t;
     const std::vector<std::uint8_t> gx = to_gx_rgba8(c);
     if (gx.empty()) return t;
-    t.data = Mem2Alloc(gx.size());
+    t.data = Mem2Alloc(gx.size(), Mem2Part::MenuPictures);
     if (!t.data) return t;
     std::memcpy(t.data, gx.data(), gx.size());
     DCFlushRange(t.data, gx.size());
@@ -288,7 +325,7 @@ Tex Pick(const ThemeImage& im) {
     if (LoadThemeImage(exitFromPower ? "icon_power" : im.name, im.w, im.h, rgba) ||
         (std::strcmp(im.name, "disc_case") == 0 && LoadDiscCase(im, rgba))) {
         Tex t;
-        t.data = Mem2Alloc(rgba.size());
+        t.data = Mem2Alloc(rgba.size(), Mem2Part::MenuPictures);
         if (t.data && to_gx_rgba8(rgba.data(), im.w, im.h, t.data)) {
             DCFlushRange(t.data, rgba.size());
             t.w = im.w;
@@ -558,7 +595,7 @@ const Tex& DiscCase3d() {
             return picture;
         }
     }
-    picture.data = Mem2Alloc(rgba.size());
+    picture.data = Mem2Alloc(rgba.size(), Mem2Part::MenuPictures);
     if (!picture.data || !to_gx_rgba8(rgba.data(), kWidth, kHeight, picture.data)) {
         picture.data = nullptr;
         return picture;

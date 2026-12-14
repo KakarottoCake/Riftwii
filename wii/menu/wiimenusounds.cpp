@@ -103,7 +103,7 @@ bool ReadArchive(std::string& why) {
                 return false;
             }
             if (!checked.load(file.bytes, why)) return false;
-            u8* kept = skin::Mem2Alloc(file.bytes.size);
+            u8* kept = skin::Mem2Alloc(file.bytes.size, skin::Mem2Part::WiiMenuSounds);
             if (!kept) {
                 why = "there is no MEM2 for the System Menu sound archive";
                 return false;
@@ -161,7 +161,7 @@ bool DecodeEffect(Effect& effect, std::size_t& total, std::string& why) {
         why = "the sound exceeds the decoded effect budget";
         return false;
     }
-    u8* data = skin::Mem2Alloc(bytes);
+    u8* data = skin::Mem2Alloc(bytes, skin::Mem2Part::WiiMenuSounds);
     if (!data) {
         why = "there is no MEM2 for the decoded sound";
         return false;
@@ -332,7 +332,7 @@ bool WiiMenuMusicFound() {
         g_music_player = {};
         return false;
     }
-    g_stream = skin::Mem2Alloc(kStreamBytes * 2);
+    g_stream = skin::Mem2Alloc(kStreamBytes * 2, skin::Mem2Part::WiiMenuSounds);
     if (!g_stream) {
         logf("Wii Menu music: there is no MEM2 for the stream buffers; RiftWii's own music is used\n");
         g_music_player = {};

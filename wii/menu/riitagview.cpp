@@ -41,7 +41,7 @@ Block g_texture, g_work;
 bool Ensure(Block& block, std::size_t need) {
     if (block.data && block.bytes >= need) return true;
     if (block.data && skin::Mem2Release(block.data, block.bytes)) block = Block{};
-    block.data = skin::Mem2Alloc(need);
+    block.data = skin::Mem2Alloc(need, skin::Mem2Part::RiiTag);
     block.bytes = block.data ? need : 0;
     return block.data != nullptr;
 }

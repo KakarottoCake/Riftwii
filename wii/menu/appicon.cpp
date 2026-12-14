@@ -97,7 +97,7 @@ void LoadAppIcon(const std::string& folder) {
     std::vector<std::uint8_t>().swap(png);
     const std::vector<std::uint8_t> box = riftwii::fit_art(rgba.data(), w, h, kIconW, kIconH);
     std::vector<std::uint8_t>().swap(rgba);
-    if (!victim->data) victim->data = skin::Mem2Alloc(static_cast<std::size_t>(kIconW) * kIconH * 4);
+    if (!victim->data) victim->data = skin::Mem2Alloc(static_cast<std::size_t>(kIconW) * kIconH * 4, skin::Mem2Part::AppIcons);
     if (victim->data == nullptr || !riftwii::to_gx_rgba8(box.data(), kIconW, kIconH, victim->data)) {
         victim->ready = false;
         return;

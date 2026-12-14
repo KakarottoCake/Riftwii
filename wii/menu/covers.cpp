@@ -453,7 +453,7 @@ void Reserve(int covers) {
         return;
     }
     for (int more = covers - g_slots; more > 0; more /= 2) {
-        u8* block = skin::Mem2Alloc(static_cast<std::size_t>(more) * kCoverPixelBytes);
+        u8* block = skin::Mem2Alloc(static_cast<std::size_t>(more) * kCoverPixelBytes, skin::Mem2Part::Covers);
         if (!block) continue;
         Lock lock;
         for (int i = 0; i < more; ++i) g_pool[g_slots + i].data = block + static_cast<std::size_t>(i) * kCoverPixelBytes;
@@ -829,7 +829,7 @@ const u8* EmulatorBannerTexture(const std::string& game_id) {
     const std::string key = emulator_banner_key(game_id, skin::WideMenu());
     if (key.empty() || !Started()) return nullptr;
     if (g_bannerSlots == 0) {
-        u8* block = skin::Mem2Alloc(kBannerPoolMax * kEmulatorBannerPixelBytes);
+        u8* block = skin::Mem2Alloc(kBannerPoolMax * kEmulatorBannerPixelBytes, skin::Mem2Part::ChannelBanners);
         if (!block) return nullptr;
         Lock lock;
         for (int i = 0; i < kBannerPoolMax; ++i)

@@ -89,7 +89,7 @@ constexpr long kLightPaper = 140;
 bool PoolReady() {
     if (g_poolTried) return g_poolReady;
     g_poolTried = true;
-    u8* block = skin::Mem2Alloc(kCoverBytes * kSlots + kMaskBytes);
+    u8* block = skin::Mem2Alloc(kCoverBytes * kSlots + kMaskBytes, skin::Mem2Part::MadeUpCovers);
     if (!block) {
         logf("Covers: no memory to make up covers for games without one; their tiles show the name instead\n");
         return false;

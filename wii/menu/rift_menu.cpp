@@ -13454,7 +13454,7 @@ static bool ReserveNintendontBuffer(std::size_t bytes)
 		g_nintendontBuffer = nullptr;
 		g_nintendontBufferBytes = 0;
 	}
-	u8* block = skin::Mem2Alloc(bytes);
+	u8* block = skin::Mem2Alloc(bytes, skin::Mem2Part::GameCubeSaveImport);
 	if (!block) return false;
 	g_nintendontBuffer = block;
 	g_nintendontBufferBytes = bytes;

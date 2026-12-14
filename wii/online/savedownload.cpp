@@ -349,7 +349,7 @@ const SaveListing* Listing(std::size_t& count) {
 bool StartList() {
     if (g_pending) return false;
     if (!g_list) {
-        g_list = reinterpret_cast<SaveListing*>(skin::Mem2Alloc(kSaveListMaxEntries * sizeof(SaveListing)));
+        g_list = reinterpret_cast<SaveListing*>(skin::Mem2Alloc(kSaveListMaxEntries * sizeof(SaveListing), skin::Mem2Part::Downloads));
         if (!g_list) return false;
         for (std::size_t i = 0; i < kSaveListMaxEntries; ++i) new (g_list + i) SaveListing{};
     }
