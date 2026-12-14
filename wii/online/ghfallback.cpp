@@ -56,7 +56,7 @@ bool Arrange(std::size_t raw_bytes, Parts& parts) {
     const std::size_t need = TlsBytes() + raw_bytes + kZipZlibBytes + kZipChunkBytes;
     if (!g_block.data || g_block.bytes < need) {
         if (g_block.data && skin::Mem2Release(g_block.data, g_block.bytes)) g_block = Block{};
-        g_block.data = skin::Mem2Alloc(need);
+        g_block.data = skin::Mem2Alloc(need, skin::Mem2Part::Downloads);
         g_block.bytes = g_block.data ? need : 0;
         if (!g_block.data) return false;
     }
@@ -72,7 +72,11 @@ bool Arrange(std::size_t raw_bytes, Parts& parts) {
 }
 
 void GiveBack() {
-    if (g_block.data && skin::Mem2Release(g_block.data, g_block.bytes)) g_block = Block{};
+    if (g_block.data && skin::Mem2Release(g_block.data, g_block.bytes)) {
+        const std::size_t released = g_block.bytes;
+        g_block = Block{};
+        logf("Cheat archive: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
 }
 
 std::string IndexPath() { return std::string(kGameHackingDir) + "/index.txt"; }

@@ -6,6 +6,7 @@
 uint32_t shot_on_ioctlv(struct rt_shot_context* c, uint32_t* args);
 int32_t shot_after_ioctlv(struct rt_shot_context* c, uint32_t slot, int32_t result);
 void shot_on_pad(struct rt_shot_context* c, uint8_t* status);
+void shot_on_take(struct rt_shot_context* c);
 int32_t shot_on_bt(struct rt_shot_context* c, int32_t result, uint32_t tag);
 int32_t shot_on_nand(struct rt_shot_context* c, int32_t result);
 
@@ -374,6 +375,14 @@ void shot_on_pad(struct rt_shot_context* c, uint8_t* status) {
     struct rt_shot_state* st = state_of(c);
     const uint32_t msr = interrupts_off();
     if (rtshot_pads(&st->input, status)) capture(c, st);
+    interrupts_restore(msr);
+}
+
+/* The adapter's stand-in saw the combo (shot_take). */
+void shot_on_take(struct rt_shot_context* c) {
+    struct rt_shot_state* st = state_of(c);
+    const uint32_t msr = interrupts_off();
+    capture(c, st);
     interrupts_restore(msr);
 }
 

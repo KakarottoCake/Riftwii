@@ -1381,8 +1381,16 @@ GcClocks match_game_to_clocks(Code& code, const Dol& dol) {
         logf("GameCube: clock value %u built into the game's code at 0x%08x changed to %u, the speed it runs at\n",
              fix.old_value, fix.high_at, fix.new_value);
     }
+    for (const GcMovieTimerFix& timer : find_gc_movie_timers(read, text_ranges, clocks)) {
+        code.put(timer.address + 4, timer.quotient_low);
+        code.put(timer.address + 20, timer.divisor_low);
+        code.put(timer.address + 28, timer.multiplier_high);
+        code.put(timer.address + 36, timer.multiplier_low);
+        logf("GameCube: the Bink movie timer at 0x%08x now counts 60750 ticks per millisecond instead of 40500.\n",
+             static_cast<unsigned>(timer.address));
+    }
     if (fixes.empty())
-        logf("GameCube: clock values: none found built in place with immediates; a folded or float clock would not be found, so this does not prove the game's timing is right\n");
+        logf("GameCube: no full clock frequencies were found in the game's instructions. Other timers may use calculated values.\n");
     else
         logf("GameCube: clock values: %u built into the game's code moved to the Wii's\n",
              static_cast<unsigned>(fixes.size()));

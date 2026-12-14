@@ -97,7 +97,7 @@ void LoadAppIcon(const std::string& folder) {
     std::vector<std::uint8_t>().swap(png);
     const std::vector<std::uint8_t> box = riftwii::fit_art(rgba.data(), w, h, kIconW, kIconH);
     std::vector<std::uint8_t>().swap(rgba);
-    if (!victim->data) victim->data = skin::Mem2Alloc(static_cast<std::size_t>(kIconW) * kIconH * 4);
+    if (!victim->data) victim->data = skin::Mem2Alloc(static_cast<std::size_t>(kIconW) * kIconH * 4, skin::Mem2Part::AppIcons);
     if (victim->data == nullptr || !riftwii::to_gx_rgba8(box.data(), kIconW, kIconH, victim->data)) {
         victim->ready = false;
         return;
@@ -110,13 +110,24 @@ void LoadAppIcon(const std::string& folder) {
 }
 
 void ForgetAppIcons() {
-    for (Slot& slot : g_slots) {
+    constexpr std::size_t kIconBytes = static_cast<std::size_t>(kIconW) * kIconH * 4;
+    std::size_t released = 0;
+    // Release newest slots first so blocks also come back when nothing followed them.
+    for (int i = kSlots - 1; i >= 0; --i) {
+        Slot& slot = g_slots[i];
         slot.folder.clear();
         slot.used = 0;
         slot.ready = false;
+        if (slot.data && skin::Mem2Release(slot.data, kIconBytes)) {
+            slot.data = nullptr;
+            released += kIconBytes;
+        }
     }
     g_clock = 0;
     g_failed.clear();
+    if (released > 0) {
+        logf("Homebrew icons: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
 }
 
 }

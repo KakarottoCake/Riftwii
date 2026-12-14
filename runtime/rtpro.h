@@ -44,7 +44,9 @@
  *    extension's calibration and its answers come back as the Wii
  *    Remote's would (the accelerometer calibration ours, the rest erased,
  *    error 8 past the end of its memory, as a Wii Remote answers the
- *    probe). Any other report goes out as a status request when the game
+ *    probe; error 7, no device, for the Wii Motion Plus's registers at
+ *    0xA6xxxx, as a Wii Remote without one answers a newer game that
+ *    looks for one). Any other report goes out as a status request when the game
  *    waits for its acknowledgement (the status answer comes back as that
  *    acknowledgement), as the LEDs again when it does not.
  *

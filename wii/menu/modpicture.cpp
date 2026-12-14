@@ -129,7 +129,7 @@ const u8* ProfilePicture(const std::string& key, const std::string& art) {
         g_profileNone.insert(key);
         return nullptr;
     }
-    if (!victim->data) victim->data = skin::Mem2Alloc(kProfileSlotBytes);
+    if (!victim->data) victim->data = skin::Mem2Alloc(kProfileSlotBytes, skin::Mem2Part::ModPictures);
     victim->path.clear();
     if (!victim->data || !load_fitted(path, kProfilePicture, kProfilePicture, victim->data, "Home tile")) {
         g_profileNone.insert(key);
@@ -186,7 +186,7 @@ const u8* ModPicture(const LaunchPackage& p) {
         }
         if (s.used < victim->used) victim = &s;
     }
-    if (!victim->data) victim->data = skin::Mem2Alloc(kSlotBytes);
+    if (!victim->data) victim->data = skin::Mem2Alloc(kSlotBytes, skin::Mem2Part::ModPictures);
     victim->path.clear();
     if (!victim->data || !load_fitted(path, kModPictureW, kModPictureH, victim->data, "Mods")) {
         g_none.insert(key);
@@ -211,6 +211,22 @@ std::string ModPictureName(const LaunchPackage& p) {
     return name;
 }
 
-void ForgetModPictures() { g_none.clear(); }
+void ForgetModPictures() {
+    g_none.clear();
+    std::size_t released = 0;
+    // Release newest slots first so blocks also come back when nothing followed them.
+    for (int i = kSlots - 1; i >= 0; --i) {
+        Slot& s = g_slots[i];
+        s.path.clear();
+        s.used = 0;
+        if (s.data && skin::Mem2Release(s.data, kSlotBytes)) {
+            s.data = nullptr;
+            released += kSlotBytes;
+        }
+    }
+    if (released > 0) {
+        logf("Mod pictures: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
+}
 
 }  // namespace riftwii::wii

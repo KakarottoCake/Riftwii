@@ -8,7 +8,14 @@ start:
 
 ```
 Memory (start): MEM1 <taken> KiB taken, <free> KiB free; MEM2 ...
+Memory (start): MEM2 by part: heap <KiB>, covers <KiB>, ..., not named <KiB>
 ```
+
+The second line says who holds MEM2, biggest first: the heap's share, each
+part of the menu that took blocks with `skin::Mem2Alloc` (the part is its
+second argument, `riftwii/mem2ledger.hpp` lists them), and as "not named"
+the rest (IOS's and libogc's own memory, a block taken without a part). A
+problem report from a menu that ran out names who was holding the memory.
 
 Upstream build 2610-454 ended at `0x811cc000` and had 4 KiB of MEM1 left at
 start (208 KiB of room, 204 of them used before the menu). Stage (b) of
@@ -130,6 +137,7 @@ Japanese with RiftWii's font.
 | The GPL (`LICENSE`, zstd) | 11 | On the credits page | **Start-up stash** (built) | 11 |
 | The credits (`wii/menu/credits.txt`, zstd) | 9 | On the credits page | **Start-up stash** (built) | 9 |
 | The built-in USB controller layouts (`builtinpads.zst`, the same text as `src/data/builtinpads_text.cpp`) | 16 | When a USB controller without a file on the card is plugged in | **Start-up stash** (built); the table of names and offsets stays in the DOL | 16 |
+| Disc drive boxes | 77 | The flat cover at menu start and the 3D one when shown, unless the theme supplies them | **Start-up stash**: `tools/make_disc_case.py --rgba` expands the host painter's checked-in colours and corners before compression; the 3D PNG is stored unchanged | 77 |
 | newlib's time zone parser (`TZ`, with the scanf engine and locale tables it pulls in) | 29 | Never: nothing on a Wii sets `TZ` | **Left out**: `wii/core/notimezone.c` stands in for it, with the same result | 29 |
 | newlib's `strftime` (with the `snprintf` engine only it used) | 19 | Dates in file names, logs and the game details | **Replaced** by `format_time` (`src/data/timetext.cpp`, six fields) | 19 |
 | Menu sounds (`button_click`, `button_over`, `home_open`, `home_close`, raw PCM) | 226 | Played from memory by the DSP whenever the menu makes a sound | Stash next (played straight from the MEM2 copy, as theme sounds already are), not built: `vendor-libgui` names the sounds as linked arrays | 217 (all but the 8 KiB hover tick, which could stay) |
@@ -162,6 +170,35 @@ the stash; they cost no MEM1 after start.
 
 ## The limits
 
+### Sharing MEM2 in the menu
+
+`skin::Mem2Alloc` and malloc's `_sbrk_r` both grow from the low end of
+arena 2, above the restart area and stash. There is no fixed menu pool:
+unused space stays available to malloc, and the cover budget still uses
+the gap between the arena ends for its 12 MiB allowance. Plugins lower the
+high end as before. Menu allocations check that end every time they grow.
+The menu, GUI and cover threads update the free list and arena ends with
+interrupts off, just as heap growth does. No menu reservation carries over
+to the game's arena at handover.
+
+Each menu block has a 32-byte header followed by 32-byte-aligned data.
+`Mem2Release` joins touching free blocks in address order. If the result
+reaches the low end of the arena, it moves that end back so either user
+can take the space. Otherwise the menu reuses the smallest gap that fits
+before growing again. Equal-sized slots fit exactly; larger gaps split
+when enough remains for another block. This keeps large stretches together
+for temporary buffers such as the theme browser. Live buffers and malloc
+segments cannot move, so several gaps may still not fit one large request.
+The update pack uses `TryMem2Alloc` and `free` instead: its space goes back
+to malloc, not the menu list.
+
+In `Memory (label)` the MEM2 free count includes both the shared gap and
+released menu spans (including their headers). A separate line reports the
+menu-only part when present. Space already claimed by malloc still counts
+as taken, even if malloc can reuse it. In test builds `ballast_kib` still
+holds malloc blocks and `heap_pieces` still interleaves small live menu
+blocks with heap growth.
+
 ### `kMem1Ceiling` (`0x81200000`)
 
 `wii/core/memlimits.hpp`, added in 33b9dbcd ("Enforce the Wii's memory
@@ -192,26 +229,24 @@ buffers of `wii/core/mem1tail.o` in a section of their own right after
 `.bss`, but never higher than `0x80FFF000` nor lower than `0x81001000`
 less their size (the linker works it out from the section's size).
 The section starts with the blank buffers, the ones that need no
-starting contents (about 484 KiB, between `__riftwii_blank_start` and
+starting contents (about 420 KiB, between `__riftwii_blank_start` and
 `__riftwii_blank_end`), and `tools/check_mem1_line.py` fails the build
 unless the line is at least 4 KiB inside them: between those two limits
-they always span it with that margin. They are thread stacks, the bounces
+they always span it with that margin. They are thread stacks (including
+Home's 64 KiB scan stack), the 128 KiB graphics queue, the bounces
 reads go through, the shelf's backdrop pictures and a launch's copy of
 low memory: each is written before it is read, long after `SYS_Init`, so
 the DSP code copied over one of them is overwritten by its own use.
 
 After the blank buffers come the ones that must start zeroed: the
-launch's two USB controller snapshots, then the zero-filled buffers of
-the Bluetooth stack (`libbte`, about 290 KiB of packet pools).
-`Makefile.wii` links that library from a copy in `build_wii` whose `.bss`
-sections are renamed `.latebss` (`LATE_BSS_LIBS`), which libogc's script
-doesn't place, so `mem1tail.ld` puts them past the line. crt0 clears everything from
-`.sbss` to `__bss_end` before `SYS_Init`, this section included, so they
-start zeroed as they did in `.bss`. Their small data (`.sbss`) stays where
-it was, since the code reaches it through a register. Until 10 Dec 2026
-those buffers sat in `.bss`, under the line, and the line had to be
-inside the scan stack alone: the release build had 55 KiB left to grow,
-the test build 2 KiB. Now both have more than 340 KiB.
+launch's two USB controller snapshots. With the smaller scan stack and
+graphics queue, the Bluetooth packet pools (`libbte`, about 290 KiB) fit
+back in ordinary `.bss` and fill what would otherwise be a gap. If room
+runs short, `Makefile.wii` can still link a copy of a library with its
+`.bss` sections renamed `.latebss` (`LATE_BSS_LIBS`). `mem1tail.ld` puts
+those sections after the snapshots. crt0 clears everything from `.sbss`
+to `__bss_end` before `SYS_Init`, including these sections. Small data
+(`.sbss`) stays where it was, since the code reaches it through a register.
 
 Moving more of a library's buffers past the line isn't always better.
 Below the section's floor (`0x81001000` less the blank buffers' size) the

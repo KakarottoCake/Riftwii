@@ -3327,20 +3327,23 @@ msgstr "Quién hizo las partes de RiftWii y su licencia."
 msgid "Your SteamGridDB key."
 msgstr "Tu clave de SteamGridDB."
 
-msgid "3D covers turn on a big wheel"
-msgstr "Las portadas 3D giran en una gran rueda"
+msgid "The menu no longer runs out of memory in long sessions"
+msgstr "El menú ya no se queda sin memoria en sesiones largas"
 
-msgid "The disc drive has a 3D case of its own"
-msgstr "El lector de discos tiene su propia caja 3D"
+msgid "Screens give their memory back when you leave them"
+msgstr "Las pantallas liberan su memoria al salir de ellas"
 
-msgid "RiftWii uses less memory, and the download is smaller"
-msgstr "RiftWii usa menos memoria y la descarga es menor"
+msgid "On Default, USB controllers play as Classic Controllers"
+msgstr "En Predeterminado, los mandos USB son Mandos Clásicos"
 
-msgid "Reading the Wii's own files is fixed on a real Wii"
-msgstr "Leer los archivos de la propia Wii, corregido en consola"
+msgid "Screenshots from GameCube and USB controllers in Wii games"
+msgstr "Capturas con mandos de GameCube y USB en juegos de Wii"
 
-msgid "USB controller layouts load again after low memory"
-msgstr "Los perfiles de mandos USB cargan tras falta de memoria"
+msgid "Wii U Pro Controller fix for Pro Evolution Soccer 2013"
+msgstr "Mando Pro de Wii U arreglado en Pro Evolution Soccer 2013"
+
+msgid "Bookshelf boxes stay put with other loaders' covers"
+msgstr "Bookshelf ya no cambia sus cajas por portadas ajenas"
 
 msgid "RVZ note before a game starts"
 msgstr "Aviso de RVZ antes de empezar un juego"
@@ -5847,8 +5850,8 @@ msgstr "Pon un fondo blanco detrás de los banners de canales."
 msgid "Roomy makes Names and Channels tiles smaller and farther apart."
 msgstr "La vista amplia deja más espacio entre los nombres y los canales."
 
-msgid "Point at a page edge and press A to open it in Channels or Covers."
-msgstr "En Canales o Portadas, apunta al borde de otra página y pulsa A para abrirla."
+msgid "Point at a page edge and press A to open that page."
+msgstr "Apunta al borde de otra página y pulsa A para abrirla."
 
 msgid "Match the menu to your TV so pictures keep their shape."
 msgstr "Ajusta el menú a tu tele para que las imágenes no se deformen."
@@ -6182,3 +6185,15 @@ msgstr "El USB {1} no ofrece una conexión de almacenamiento compatible con esta
 
 msgid "USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."
 msgstr "El USB {1} usa sectores no compatibles. Los juegos necesitan sectores de 512 bytes."
+
+msgid "USB: Classic"
+msgstr "USB: Clásico"
+
+msgid "USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers."
+msgstr "Los mandos USB funcionan como Mando Clásico; los mandos del adaptador de GameCube no cambian. En un juego que solo acepta mandos de GameCube, elige Mando de GameCube para que los mandos USB funcionen como mandos de GameCube."
+
+msgid "The Wii Menu sounds start the next time RiftWii starts."
+msgstr "Los sonidos del menú de Wii empezarán la próxima vez que se inicie RiftWii."
+
+msgid "The Wii Menu music starts the next time RiftWii starts."
+msgstr "La música del menú de Wii empezará la próxima vez que se inicie RiftWii."

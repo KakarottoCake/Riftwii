@@ -578,7 +578,7 @@ Slot* ClaimSlot(const std::string& key) {
         return nullptr;
     }
     g_allDrawnRun = false;
-    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes);
+    if (!victim->data) victim->data = skin::Mem2Alloc(kBoxPixelBytes, skin::Mem2Part::ShelfBoxes);
     if (!victim->data) {
         if (!g_noRoomNoted) {
             g_noRoomNoted = true;
@@ -811,6 +811,7 @@ void ForgetBox(const std::string& game_id) {
 }
 
 void ForgetAllBoxes() {
+    if (!g_index.empty()) logf("Shelf: the SD card was remounted, so all boxes will be read again.\n");
     ++g_forgets;  // a read in flight was of the old card
     g_absent.clear();
     g_ownRetry.clear();

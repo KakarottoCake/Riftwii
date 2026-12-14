@@ -546,6 +546,9 @@ static void TestPadMoved() {
     now = before;
     now.wireless = 1;  // not something the player does
     EXPECT_FALSE(gcad_pad_moved(&before, &now));
+    now = before;
+    now.extra = GCAD_EXTRA_L;  // a USB pad's L alone, where the build has them
+    EXPECT_EQ(gcad_pad_moved(&before, &now) != 0, GCAD_EXTRAS != 0);
 }
 
 static void ExpectPort(gcad* g, std::uint32_t port, std::uint16_t buttons, int stick_x, std::uint32_t now) {
@@ -736,19 +739,19 @@ static void TestRumbleFollowsMovedPort() {
     gcad_pad out[GCAD_PORTS];
     EXPECT_EQ(gcad_read_ports(g, 0, out, d.now), 1u);
     gcad_rumble(g, 0, 1);
-    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 1);
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 1);
 
     EXPECT_EQ(gcad_read_ports(g, 1u, out, d.now), 2u);  // the Wii's own port 1 taken
-    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 0);  // moved: stopped
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 0);  // moved: stopped
     gcad_rumble(g, 1, 1);
-    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 1);  // port 2 is this controller now
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 1);  // port 2 is this controller now
     gcad_rumble(g, 0, 0);
-    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 1);  // port 1's stop is the Wii's controller's
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 1);  // port 1's stop is the Wii's controller's
     EXPECT_EQ(gcad_read_ports(g, 1u, out, d.now), 2u);  // still there: still rumbling
-    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 1);
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 1);
 
     EXPECT_EQ(gcad_read_ports(g, 0, out, d.now), 1u);  // the Wii's controller gone: back to port 1
-    EXPECT_EQ(static_cast<int>(g->rumble_want[0]), 0);
+    EXPECT_EQ(static_cast<int>(g->port[0].rumble_want), 0);
     gcad_stop(g, d.now);
     Pump();
 }

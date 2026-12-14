@@ -7,6 +7,7 @@
 // tools/make_plugin.py read back by the C++ reader.
 #include "../plugins/common/rwptrack.hpp"
 #include "riftwii/plugin_api.h"
+#include "riftwii/plugin_mp3.h"
 #include "riftwii/pluginfile.hpp"
 #include "riftwii/sha256.hpp"
 #include "riftwii/update.hpp"
@@ -915,8 +916,37 @@ static void TestRunningDolPath() {
     EXPECT_EQ(riftwii::running_dol_path("sd:/apps/../x.dol", any), std::string("sd:/apps/riftwii/boot.dol"));
 }
 
+static void TestMp3PluginInterface() {
+    EXPECT_TRUE(riftwii::plugin_name_valid("mp3"));
+    EXPECT_EQ(riftwii::plugin_file_name("mp3", "2612-588"), std::string("mp3.2612-588.rwp"));
+
+    // Request layout: size comes first, error buffer matches RWP_MP3_ERROR_BYTES,
+    // and the three operations are distinct non-zero codes.
+    EXPECT_EQ(offsetof(rwp_mp3_request, size), 0u);
+    EXPECT_EQ(offsetof(rwp_mp3_request, op), 4u);
+    EXPECT_EQ(sizeof(((rwp_mp3_request*)nullptr)->error), std::size_t(RWP_MP3_ERROR_BYTES));
+    EXPECT_TRUE(RWP_MP3_OP_OPEN != 0u && RWP_MP3_OP_DECODE != 0u && RWP_MP3_OP_CLOSE != 0u);
+    EXPECT_TRUE(RWP_MP3_OP_OPEN != RWP_MP3_OP_DECODE);
+    EXPECT_TRUE(RWP_MP3_OP_DECODE != RWP_MP3_OP_CLOSE);
+    EXPECT_TRUE(RWP_MP3_OP_OPEN != RWP_MP3_OP_CLOSE);
+
+    // Fixed-point (28 frac bits) to signed 16-bit PCM scaling, rounding and saturation.
+    EXPECT_EQ(rwp_mp3_scale_sample(0), 0);
+    EXPECT_EQ(rwp_mp3_scale_sample(1 << 12), 1);          // +0.5 LSB rounds up
+    EXPECT_EQ(rwp_mp3_scale_sample((1 << 12) - 1), 0);    // just under +0.5 LSB
+    EXPECT_EQ(rwp_mp3_scale_sample(0x08000000), 16384);   // +0.5
+    EXPECT_EQ(rwp_mp3_scale_sample(-0x08000000), -16384); // -0.5
+    EXPECT_EQ(rwp_mp3_scale_sample(0x0FFFFFFF), 32767);   // just below +1.0
+    EXPECT_EQ(rwp_mp3_scale_sample(0x10000000), 32767);   // +1.0 clips to INT16_MAX
+    EXPECT_EQ(rwp_mp3_scale_sample(0x7FFFFFFF), 32767);   // INT32_MAX clips cleanly
+    EXPECT_EQ(rwp_mp3_scale_sample(-0x10000000), -32768); // -1.0 -> INT16_MIN
+    EXPECT_EQ(rwp_mp3_scale_sample(-0x10000001), -32768); // below -1.0 clips
+    EXPECT_EQ(rwp_mp3_scale_sample(static_cast<std::int32_t>(0x80000000u)), -32768); // INT32_MIN clips cleanly
+}
+
 int main(int argc, char** argv) {
     TestRunningDolPath();
+    TestMp3PluginInterface();
     TestSha256();
     TestGoodHeader();
     TestDamagedHeaders();

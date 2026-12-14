@@ -6571,25 +6571,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    '3D covers turn on a big wheel': ('Las portadas 3D giran en una gran rueda', '3Dパッケージが大きなホイールで回る', 'As capas 3D giram numa grande roda', 'Le copertine 3D girano su una grande ruota'),
-    'The disc drive has a 3D case of its own': ('El lector de discos tiene su propia caja 3D', 'ディスクドライブに専用の3Dパッケージ', 'O leitor de discos tem sua própria caixa 3D', 'Il lettore di dischi ha una sua custodia 3D'),
-    'RiftWii uses less memory, and the download is smaller': ('RiftWii usa menos memoria y la descarga es menor', 'RiftWiiのメモリ使用量とダウンロードサイズを削減', 'O RiftWii usa menos memória e o download é menor', 'RiftWii usa meno memoria e il download è più piccolo'),
-    "Reading the Wii's own files is fixed on a real Wii": ('Leer los archivos de la propia Wii, corregido en consola', '本体のWiiでWii内部のファイル読み込みを修正', 'Leitura dos arquivos do próprio Wii corrigida no console', 'Lettura dei file della Wii corretta sulla console'),
-    'USB controller layouts load again after low memory': ('Los perfiles de mandos USB cargan tras falta de memoria', 'メモリ不足の後もUSBコントローラの設定を再読み込み', 'Perfis de controles USB carregam após pouca memória', 'I profili dei controller USB si caricano dopo poca memoria'),
+    "The menu no longer runs out of memory in long sessions": ("El menú ya no se queda sin memoria en sesiones largas", "長く使ってもメニューのメモリが足りなくならない", "O menu não fica mais sem memória em sessões longas", "Il menu non resta più senza memoria nelle sessioni lunghe"),
+    "Screens give their memory back when you leave them": ("Las pantallas liberan su memoria al salir de ellas", "画面を閉じるとメモリを返すように", "As telas liberam a memória quando você sai delas", "Le schermate liberano la memoria quando le chiudi"),
+    "On Default, USB controllers play as Classic Controllers": ("En Predeterminado, los mandos USB son Mandos Clásicos", "標準ではUSBコントローラがクラシックコントローラに", "No Padrão, controles USB jogam como Classic Controller", "Su Predefinito i controller USB fanno da tradizionali"),
+    "Screenshots from GameCube and USB controllers in Wii games": ("Capturas con mandos de GameCube y USB en juegos de Wii", "Wiiのゲームでゲームキューブ・USBコントローラから画面写真", "Capturas com controles de GameCube e USB em jogos de Wii", "Screenshot dai controller GameCube e USB nei giochi Wii"),
+    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": ("Mando Pro de Wii U arreglado en Pro Evolution Soccer 2013", "ウイニングイレブン2013でWii U PROコントローラを修正", "Controle Pro do Wii U corrigido no Pro Evolution Soccer 2013", "Wii U Pro Controller corretto in Pro Evolution Soccer 2013"),
+    "Bookshelf boxes stay put with other loaders' covers": ("Bookshelf ya no cambia sus cajas por portadas ajenas", "他のローダーのパッケージがあってもBookshelfの箱が変わらない", "Caixas do Bookshelf ficam com capas de outros loaders", "Bookshelf tiene le scatole con copertine di altri loader"),
 })
 KO.update({
-    '3D covers turn on a big wheel': '3D 커버가 큰 바퀴 위에서 돌아감',
-    'The disc drive has a 3D case of its own': '디스크 드라이브 전용 3D 케이스',
-    'RiftWii uses less memory, and the download is smaller': 'RiftWii가 메모리를 덜 쓰고 다운로드도 작아짐',
-    "Reading the Wii's own files is fixed on a real Wii": '실제 Wii에서 Wii 내부 파일 읽기 수정',
-    'USB controller layouts load again after low memory': '메모리가 부족했어도 USB 컨트롤러 설정을 다시 읽음',
+    "The menu no longer runs out of memory in long sessions": "오래 써도 메뉴의 메모리가 부족해지지 않음",
+    "Screens give their memory back when you leave them": "화면을 닫으면 메모리를 돌려줌",
+    "On Default, USB controllers play as Classic Controllers": "기본에서 USB 컨트롤러가 클래식 컨트롤러로 작동",
+    "Screenshots from GameCube and USB controllers in Wii games": "Wii 게임에서 게임큐브·USB 컨트롤러로 스크린샷",
+    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": "위닝일레븐 2013에서 Wii U 프로 컨트롤러 수정",
+    "Bookshelf boxes stay put with other loaders' covers": "다른 로더의 커버가 있어도 Bookshelf 케이스 유지",
 })
 FR.update({
-    '3D covers turn on a big wheel': 'Les jaquettes 3D tournent sur une grande roue',
-    'The disc drive has a 3D case of its own': 'Le lecteur de disque a son propre boîtier 3D',
-    'RiftWii uses less memory, and the download is smaller': 'RiftWii utilise moins de mémoire, téléchargement allégé',
-    "Reading the Wii's own files is fixed on a real Wii": 'Lecture des fichiers de la Wii corrigée sur console',
-    'USB controller layouts load again after low memory': 'Profils des manettes USB rechargés après manque de mémoire',
+    "The menu no longer runs out of memory in long sessions": "Le menu ne manque plus de mémoire à la longue",
+    "Screens give their memory back when you leave them": "Les écrans libèrent leur mémoire quand on les quitte",
+    "On Default, USB controllers play as Classic Controllers": "Par défaut, les manettes USB sont des Manettes Classiques",
+    "Screenshots from GameCube and USB controllers in Wii games": "Captures depuis manettes GameCube et USB dans les jeux Wii",
+    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": "Manette Pro Wii U corrigée pour Pro Evolution Soccer 2013",
+    "Bookshelf boxes stay put with other loaders' covers": "Bookshelf garde ses boîtes avec les jaquettes d'autres",
 })
 
 T.update({
@@ -11411,11 +11414,11 @@ T.update({
         "ゆったり表示では名前やチャンネルが小さくなり、間が広がります。",
         "O modo Amplo diminui os blocos de nomes e canais e deixa mais espaço entre eles.",
         "La vista Ampio riduce i riquadri di nomi e canali e lascia più spazio tra loro."),
-    "Point at a page edge and press A to open it in Channels or Covers.": (
-        "En Canales o Portadas, apunta al borde de otra página y pulsa A para abrirla.",
-        "チャンネルやパッケージでは、横のページを指してAで開けます。",
-        "Em Canais ou Capas, aponte para a beira da página e aperte A para abri-la.",
-        "In Canali o Copertine, punta al bordo di una pagina e premi A per aprirla."),
+    "Point at a page edge and press A to open that page.": (
+        "Apunta al borde de otra página y pulsa A para abrirla.",
+        "横のページを指してAで開けます。",
+        "Aponte para a beira de outra página e aperte A para abri-la.",
+        "Punta al bordo di un'altra pagina e premi A per aprirla."),
     "Match the menu to your TV so pictures keep their shape.": (
         "Ajusta el menú a tu tele para que las imágenes no se deformen.",
         "画像が伸びないよう、メニューをテレビに合わせます。",
@@ -11870,8 +11873,8 @@ KO.update({
         "채널 배너 뒤에 흰 배경을 넣어요.",
     "Roomy makes Names and Channels tiles smaller and farther apart.":
         "넓게를 고르면 이름과 채널 타일이 작아지고 간격이 넓어져요.",
-    "Point at a page edge and press A to open it in Channels or Covers.":
-        "채널이나 커버 보기에서 옆 페이지를 가리키고 A를 누르면 열려요.",
+    "Point at a page edge and press A to open that page.":
+        "옆 페이지를 가리키고 A를 누르면 열려요.",
     "Match the menu to your TV so pictures keep their shape.":
         "사진이 찌그러지지 않도록 메뉴를 TV에 맞춰요.",
     "Make the menu smaller if your TV cuts off the edges.":
@@ -12296,8 +12299,8 @@ FR.update({
         "Ajoute un fond blanc derrière les bannières des chaînes.",
     "Roomy makes Names and Channels tiles smaller and farther apart.":
         "Le mode Aéré réduit les cases des noms et des chaînes et les éloigne.",
-    "Point at a page edge and press A to open it in Channels or Covers.":
-        "Dans Chaînes ou Jaquettes, pointez le bord d’une page et appuyez sur A pour l’ouvrir.",
+    "Point at a page edge and press A to open that page.":
+        "Pointez le bord d’une autre page et appuyez sur A pour l’ouvrir.",
     "Match the menu to your TV so pictures keep their shape.":
         "Adapte le menu à votre télé pour ne pas déformer les images.",
     "Make the menu smaller if your TV cuts off the edges.":
@@ -13184,6 +13187,37 @@ T["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = 
     "USB {1} usa settori di dimensioni non supportate. I giochi richiedono settori da 512 byte.")
 KO["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = "USB {1}의 섹터 크기는 지원되지 않습니다. 게임 파일에는 512바이트 섹터가 필요합니다."
 FR["USB {1} uses unsupported sector sizes. Game files need 512-byte sectors."] = "USB {1} utilise des tailles de secteur non prises en charge. Les jeux exigent des secteurs de 512 octets."
+
+# "Controllers act as" on Default: USB controllers as Classic Controllers.
+T["USB: Classic"] = ("USB: Clásico", "USB: クラシック", "USB: Clássico", "USB: Tradizionale")
+KO["USB: Classic"] = "USB: 클래식"
+FR["USB: Classic"] = "USB : Classique"
+_USB_CLASSIC_HELP = "USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers."
+T[_USB_CLASSIC_HELP] = (
+    "Los mandos USB funcionan como Mando Clásico; los mandos del adaptador de GameCube no cambian. En un juego que solo acepta mandos de GameCube, elige Mando de GameCube para que los mandos USB funcionen como mandos de GameCube.",
+    "USBコントローラはクラシックコントローラとして使えます。ゲームキューブアダプターにつないだコントローラは変わりません。ゲームキューブコントローラにしか対応していないゲームでは、「ゲームキューブコントローラ」を選ぶとUSBコントローラがゲームキューブコントローラとして使えます。",
+    "Os controles USB funcionam como Classic Controller; os controles do adaptador de GameCube não mudam. Num jogo que só aceita controles do GameCube, escolha Controle do GameCube para que os controles USB funcionem como controles do GameCube.",
+    "I controller USB funzionano come Controller tradizionale; i controller dell'adattatore GameCube non cambiano. In un gioco che accetta solo controller GameCube, scegli Controller GameCube per usare i controller USB come controller GameCube.")
+KO[_USB_CLASSIC_HELP] = "USB 컨트롤러는 클래식 컨트롤러로 작동하며, 게임큐브 어댑터의 컨트롤러는 그대로입니다. 게임큐브 컨트롤러만 지원하는 게임에서는 게임큐브 컨트롤러를 고르면 USB 컨트롤러를 게임큐브 컨트롤러로 쓸 수 있습니다."
+FR[_USB_CLASSIC_HELP] = "Les manettes USB jouent comme une Manette Classique ; les manettes de l'adaptateur GameCube ne changent pas. Dans un jeu qui n'accepte que les manettes GameCube, choisissez Manette GameCube pour que les manettes USB jouent comme des manettes GameCube."
+
+# Wii Menu sounds or music turned on in Settings when MEM2 is short: they load
+# at the next start instead.
+T["The Wii Menu sounds start the next time RiftWii starts."] = (
+    "Los sonidos del menú de Wii empezarán la próxima vez que se inicie RiftWii.",
+    "Wiiメニューの効果音は、次にRiftWiiを起動したときから使われます。",
+    "Os sons do menu do Wii começam na próxima vez que o RiftWii for iniciado.",
+    "I suoni del menu Wii partiranno al prossimo avvio di RiftWii.")
+KO["The Wii Menu sounds start the next time RiftWii starts."] = "Wii 메뉴 효과음은 다음에 RiftWii를 시작할 때부터 사용됩니다."
+FR["The Wii Menu sounds start the next time RiftWii starts."] = "Les sons du menu Wii seront utilisés au prochain démarrage de RiftWii."
+T["The Wii Menu music starts the next time RiftWii starts."] = (
+    "La música del menú de Wii empezará la próxima vez que se inicie RiftWii.",
+    "Wiiメニューの音楽は、次にRiftWiiを起動したときから流れます。",
+    "A música do menu do Wii começa na próxima vez que o RiftWii for iniciado.",
+    "La musica del menu Wii partirà al prossimo avvio di RiftWii.")
+KO["The Wii Menu music starts the next time RiftWii starts."] = "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩니다."
+FR["The Wii Menu music starts the next time RiftWii starts."] = "La musique du menu Wii sera jouée au prochain démarrage de RiftWii."
+
 
 if __name__ == "__main__":
     main()

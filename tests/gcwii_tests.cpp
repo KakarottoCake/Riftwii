@@ -11,8 +11,10 @@
 #include <iostream>
 
 extern "C" {
+#include "rtgcad.h"
 #include "rtgcwii.h"
 #include "rthome.h"
+#include "rtshot.h"
 }
 
 static int g_failures = 0;
@@ -153,6 +155,78 @@ void TestButtonsAndSticks() {
     EXPECT_EQ(hold | trig | release, 0u);
 }
 
+// A USB pad's buttons beyond a GameCube controller's (rtgcwii.extra, from
+// gcad_pad.extra) by name and position, as a Wii U Pro Controller's: with
+// its shoulders known, L, R, ZL and ZR are its own (the GameCube L, R and Z
+// left out) and the analog L and R follow L and R; - and HOME either way;
+// a dropped report keeps them; the game's padding byte is never read.
+void TestUsbExtraButtons() {
+    constexpr std::uint32_t kGcL = 0x0040, kGcR = 0x0020;
+    rtgcwii w = fresh();
+    Pads pads;
+    std::uint32_t hold = 0, trig = 0, release = 0;
+    std::int32_t axes[6];
+    // A Switch Pro with ZL, ZR and R held: the GameCube status has L, R
+    // and Z (ZL and ZR all the way, R as Z), the extras ZL, ZR and R.
+    pads.plug(0, kGcL | kGcR | kGcZ | kGcA);
+    pads.s[6] = pads.s[7] = 255;  // the GameCube L and R all the way
+    w.extra[0] = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_ZL | GCAD_EXTRA_ZR | GCAD_EXTRA_R;
+    rtgcwii_pads(&w, pads.s, 1000);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_A | RTHOME_CL_ZL | RTHOME_CL_ZR | RTHOME_CL_R);
+    EXPECT_EQ(axes[4], 0);                 // L not held: its analog at rest
+    EXPECT_EQ(axes[5], RTHOME_AXIS_FULL);  // R held: all the way
+    // A dropped report within grace: the same buttons, extras included.
+    pads.unplug(0);
+    w.extra[0] = 0;
+    rtgcwii_pads(&w, pads.s, 1016);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_A | RTHOME_CL_ZL | RTHOME_CL_ZR | RTHOME_CL_R);
+    // - and L.
+    pads.plug(0);
+    pads.s[6] = pads.s[7] = 0;
+    w.extra[0] = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_L | GCAD_EXTRA_MINUS;
+    rtgcwii_pads(&w, pads.s, 1032);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_L | RTHOME_CL_MINUS);
+    EXPECT_EQ(axes[4], RTHOME_AXIS_FULL);
+    // An Xbox 360 pad's Guide: the combo in the GameCube status (for the
+    // way back), HOME alone as a Classic Controller.
+    pads.plug(0, kGcCombo);
+    w.extra[0] = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, pads.s, 1048);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_HOME);
+    // A Switch Pro's HOME adds no combo: + held with it stays +.
+    pads.plug(0, kGcStart);
+    w.extra[0] = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, pads.s, 1052);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_HOME | RTHOME_CL_PLUS);
+    // A pad whose shoulders aren't known (a controller.ini without RiftWii's
+    // keys): the GameCube shape, Z as ZR, and its Power button as -.
+    pads.plug(0, kGcL | kGcZ);
+    w.extra[0] = GCAD_EXTRA_MINUS;
+    rtgcwii_pads(&w, pads.s, 1064);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_L | RTHOME_CL_ZR | RTHOME_CL_MINUS);
+    // A GameCube controller: whatever the game left in the PADStatus' spare
+    // byte, no extras.
+    pads.plug(1, kGcB);
+    pads.s[12 + 11] = 0xFF;
+    rtgcwii_pads(&w, pads.s, 1080);
+    rtgcwii_classic(&w, 1, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_B);
+    // Connected only: no extras either.
+    rtgcwii quiet = fresh();
+    quiet.slot.inputless = 1;
+    quiet.extra[0] = GCAD_EXTRA_HOME | GCAD_EXTRA_MINUS;
+    pads.plug(0);
+    rtgcwii_pads(&quiet, pads.s, 2000);
+    rtgcwii_classic(&quiet, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, 0u);
+}
+
 // "Connected only" (a pack does the controls): the controller still comes
 // and goes and the game is told so, but the stand-in's input stays at rest,
 // and a Wii Remote seen on the channel (the pack's own answers) doesn't
@@ -219,6 +293,77 @@ void TestHomeOnOwnChannel() {
     rthome_pads_own(&h, pads.s, 1000, 1u << 1, 0u);  // port 2's controller stands in on channel 1
     rthome_pads_own(&h, pads.s, 1200, 1u << 1, 0u);
     EXPECT_EQ(rthome_stand_in(&h, 1200), 1u);
+}
+
+// Default's USB pads play numbers apart from their ports
+// (rthome_pads_map): the combo on a USB pad's port starts the HOME Menu on
+// the number that pad plays, even with real Wii Remotes on all the others;
+// on a port with no USB pad (the adapter's controller) never on a player's.
+void TestHomeOnUsbPadsNumber() {
+    const auto fresh_home = [] {
+        rthome h;
+        std::memset(&h, 0, sizeof(h));
+        h.hold = 100;
+        h.press = 50;
+        h.wait = 1000;
+        h.linger = 100;
+        h.channel = RTHOME_NO_CHANNEL;
+        h.selected = RTHOME_NO_SELECTION;
+        // Every channel probed: real Wii Remotes on 0, 2 and 3.
+        for (std::uint32_t c = 0; c < 4; ++c) rthome_probed(&h, c, c == 1 ? -1 : 0);
+        return h;
+    };
+    const std::uint32_t real = (1u << 0) | (1u << 2) | (1u << 3);
+    const std::uint32_t map = 0xFFF1u;  // port 1's USB pad plays number 2
+    rthome h = fresh_home();
+    Pads pads;
+    pads.plug(0, kGcCombo);
+    rthome_pads_map(&h, pads.s, 1000, 1u << 1, real, map);
+    rthome_pads_map(&h, pads.s, 1200, 1u << 1, real, map);
+    EXPECT_EQ(rthome_stand_in(&h, 1200), 1u);
+    // The same combo on the adapter's port 4: no number of its own, and
+    // every other is a player's.
+    rthome a = fresh_home();
+    Pads adapter;
+    adapter.plug(3, kGcCombo);
+    rthome_pads_map(&a, adapter.s, 1000, 1u << 1, real, map);
+    rthome_pads_map(&a, adapter.s, 1200, 1u << 1, real, map);
+    EXPECT_EQ(rthome_stand_in(&a, 1200), RTHOME_NO_CHANNEL);
+}
+
+// A port marked RTHOME_PORT_NO_COMBO (a USB pad whose own HOME opens the
+// HOME Menu, pad_home_check): its combo starts nothing, however long it's
+// held; the same combo on another port still does.
+void TestHomeComboSkipsOwnHome() {
+    const auto fresh_home = [] {
+        rthome h;
+        std::memset(&h, 0, sizeof(h));
+        h.hold = 100;
+        h.press = 50;
+        h.wait = 1000;
+        h.linger = 100;
+        h.channel = RTHOME_NO_CHANNEL;
+        h.selected = RTHOME_NO_SELECTION;
+        for (std::uint32_t c = 0; c < 4; ++c) rthome_probed(&h, c, -1);
+        return h;
+    };
+    // Port 0's USB pad plays number 1 and has its own HOME; port 1 is the
+    // adapter's GameCube controller, with no number of its own.
+    const std::uint32_t map = 0xFFF0u | RTHOME_PORT_NO_COMBO;
+    rthome h = fresh_home();
+    Pads pads;
+    pads.plug(0, kGcCombo);
+    rthome_pads_map(&h, pads.s, 1000, 1u << 0, 0u, map);
+    rthome_pads_map(&h, pads.s, 1200, 1u << 0, 0u, map);
+    rthome_pads_map(&h, pads.s, 5000, 1u << 0, 0u, map);
+    EXPECT_EQ(rthome_stand_in(&h, 5000), RTHOME_NO_CHANNEL);
+    rthome g = fresh_home();
+    Pads adapter;
+    adapter.plug(0, kGcCombo);
+    adapter.plug(1, kGcCombo);
+    rthome_pads_map(&g, adapter.s, 1000, 1u << 0, 0u, map);
+    rthome_pads_map(&g, adapter.s, 1200, 1u << 0, 0u, map);
+    EXPECT_EQ(rthome_stand_in(&g, 1200), 1u);  // port 1's, on the lowest free number
 }
 
 // When the blob calls the game's PADRead itself: only when the game hasn't
@@ -676,6 +821,145 @@ void TestRumble() {
     EXPECT_TRUE(!RTGCWII_MOTOR_IS_REMOTE(RTGCWII_MOTOR_NONE));
 }
 
+// "Controllers act as" on Default (rtgcwii.usb_only): the stand-in plays
+// only the ports a USB pad fills (port_link), placed by rtgcwii_usb_place;
+// the adapter's port stays free for the game, as a GameCube controller, and
+// a USB pad that goes leaves its channel as usual.
+void TestUsbOnlyOnDefault() {
+#if RTGCWII_USB_ONLY
+    rtgcwii w = fresh();
+    w.usb_only = 1;
+    Pads pads;
+    pads.plug(0, kGcA);  // the adapter's controller
+    pads.plug(1, kGcA);  // a USB pad, USB link 1
+    w.port_link[1] = 1;
+    rtgcwii_usb_place(&w);
+    rtgcwii_pads(&w, pads.s, 1000);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 1);  // the USB pad, on the lowest free number
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtgcwii_usb_ports(&w, 0xFu), 1u << 1);  // only its port is hidden from the game
+    // With every port: both play, port N as Wii Remote N (a chosen form or a pack's).
+    rtgcwii all = fresh();
+    rtgcwii_pads(&all, pads.s, 1000);
+    EXPECT_EQ(rtgcwii_on(&all, 0), 1);
+    EXPECT_EQ(rtgcwii_on(&all, 1), 1);
+    // The USB pad unplugged: its channel goes after the grace period; the
+    // adapter's port never took one.
+    pads.unplug(1);
+    w.port_link[1] = 0;
+    rtgcwii_usb_place(&w);
+    rtgcwii_pads(&w, pads.s, 1016);
+    rtgcwii_usb_place(&w);
+    rtgcwii_pads(&w, pads.s, 1016 + kGrace);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+#endif
+}
+
+// Default's USB pads take the lowest free Wii Remote numbers
+// (rtgcwii_usb_place) and keep them: through a move up a port (a USB pad
+// seen before the adapter's controller was ready), a dropped report and
+// another pad's coming and going; one moves when a real controller takes its
+// number, and a number is free again after the grace period.
+void TestUsbLowestFreeNumber() {
+#if RTGCWII_USB_ONLY
+    rtgcwii w = fresh();
+    w.usb_only = 1;
+    Pads pads;
+    std::uint8_t* const link = w.port_link;
+    const auto read = [&](std::uint32_t t) {
+        rtgcwii_usb_place(&w);
+        rtgcwii_pads(&w, pads.s, t);
+    };
+    // A DualSense (USB link 1) seen first, in port 1, then the adapter's
+    // controller ready: the DualSense moves to port 2 and stays Wii Remote 1.
+    pads.plug(0, kGcA);
+    link[0] = 1;
+    read(1000);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    pads.plug(0, kGcB);
+    pads.plug(1, kGcA);
+    link[0] = 0;
+    link[1] = 1;
+    read(1016);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 1);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 0), 1u);
+    EXPECT_EQ(rtgcwii_usb_ports(&w, rtslot_pad_hidden(&w.slot)), 1u << 1);  // port 2 hidden, port 1 the game's
+    {
+        // Its screenshot combo (L and R held, then Down) is in port 2: the
+        // pad code watches the ports, not the numbers, so Wii Remote 1's
+        // bit alone would miss it (CodeRabbit).
+        std::uint8_t down[4] = {}, masking[4] = {}, status[48] = {};
+        const auto combo_on_port2 = [&](std::uint32_t ports) {
+            std::uint8_t d[4] = {}, m[4] = {};
+            std::memcpy(d, down, sizeof d);
+            std::memcpy(m, masking, sizeof m);
+            status[12 + 0] = 0;
+            status[12 + 1] = std::uint8_t(RTSHOT_PAD_L | RTSHOT_PAD_R);
+            rtshot_pad_combo(d, m, status, ports);
+            status[12 + 1] = std::uint8_t(RTSHOT_PAD_L | RTSHOT_PAD_R | RTSHOT_PAD_DOWN);
+            return rtshot_pad_combo(d, m, status, ports);
+        };
+        EXPECT_EQ(combo_on_port2(rtgcwii_usb_ports(&w, rtslot_pad_hidden(&w.slot))), 1);
+        EXPECT_EQ(combo_on_port2(rtslot_pad_hidden(&w.slot)), 0);
+    }
+    std::uint32_t hold = 0, trig = 0, release = 0;
+    std::int32_t axes[6];
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_A);  // its buttons, not the adapter's B
+    // A second USB pad (link 2), port 3: Wii Remote 2.
+    pads.plug(2);
+    link[2] = 2;
+    read(1032);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 1);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 1), 2u);
+    // A dropped report on the first: it keeps Wii Remote 1.
+    pads.unplug(1);
+    link[1] = 0;
+    read(1048);
+    pads.plug(1, kGcA);
+    link[1] = 1;
+    read(1064);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 0), 1u);
+    // A real Wii Remote takes number 1: the first USB pad moves to the
+    // lowest number free (3; 2 is the other pad's).
+    w.slot.real |= 1u;
+    read(1080);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 2), 1u);
+    EXPECT_EQ(rtgcwii_on(&w, 2), 1);
+    w.slot.real &= ~1u;
+    // Number 1's stand-in went with it at once: the real one gone again
+    // within the grace period, the pad's last report doesn't come back on
+    // number 1 while the pad plays number 3.
+    read(1088);
+    EXPECT_EQ(rtgcwii_on(&w, 0), 0);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 0), RTGCWII_CHANNELS);
+    EXPECT_EQ(rtgcwii_on(&w, 2), 1);
+    // The second unplugged for good: number 2 goes after the grace period,
+    // and a new USB pad (link 3) then takes the lowest free number.
+    pads.unplug(2);
+    link[2] = 0;
+    read(1096);
+    read(1096 + kGrace);
+    read(1096 + kGrace + 16);
+    EXPECT_EQ(rtgcwii_on(&w, 1), 0);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 1), RTGCWII_CHANNELS);
+    pads.plug(3);
+    link[3] = 3;
+    read(2000);
+    EXPECT_EQ(rtgcwii_usb_port(&w, 0), 3u);  // number 1 is free again
+    // The adapter's controller alone: never placed.
+    rtgcwii v = fresh();
+    v.usb_only = 1;
+    Pads only;
+    only.plug(0);
+    rtgcwii_usb_place(&v);
+    rtgcwii_pads(&v, only.s, 1000);
+    EXPECT_EQ(rtslot_standin_slots(&v.slot), 0u);
+#endif
+}
+
 int main() {
     TestRumble();
     TestProbeCount();
@@ -684,7 +968,10 @@ int main() {
     TestHomeKeepsShapeAcrossPlug();
     TestRealControllerWins();
     TestButtonsAndSticks();
+    TestUsbExtraButtons();
     TestHomeOnOwnChannel();
+    TestHomeOnUsbPadsNumber();
+    TestHomeComboSkipsOwnHome();
     TestShouldRead();
     TestRealCheckDue();
     TestPressBetweenReadsAndLateCallback();
@@ -693,6 +980,8 @@ int main() {
     TestSkipMissingCallback();
     TestDroppedReportAndHomeKeep();
     TestConnectedOnly();
+    TestUsbOnlyOnDefault();
+    TestUsbLowestFreeNumber();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

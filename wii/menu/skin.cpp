@@ -17,14 +17,17 @@
 #include <vector>
 
 #include "covers.hpp"
-#include "disc_case3d_png.h"
 #include "loadersettings.hpp"
 #include "log.hpp"
 #include "menutheme.hpp"
 #include "riftwii/canvas.hpp"
+#include "riftwii/checkedalloc.hpp"
 #include "riftwii/inputicons.hpp"
+#include "riftwii/menuheap.hpp"
 #include "riftwii/skinpaint.hpp"
 #include "riftwii/theme.hpp"
+#include "stash.hpp"
+#include "zstd.h"
 
 namespace riftwii::wii::skin {
 
@@ -34,41 +37,81 @@ Tex tile, tileOver, coverTile, coverTileOver, roundBtn, roundBtnOver, pill, pill
     scrollUp, scrollUpOver, scrollDown, scrollDownOver,
     iconGear, iconDisc, iconStore, discChannel, discChannelDisc, discCase, blankCover, blankBack, iconSearch, iconStar, iconStarOn, hand[4];
 
-// Textures and the menu font live below the MEM2 arena's low end, taken
-// once and never freed: the menu keeps them until the game replaces all of
-// memory, and the MEM1 heap stays for scans, packs and fragment lists.
-// The menu thread and the GUI thread both take memory here (the USB drive
-// pick against box art and cover slots), so reading the arena's low end
-// and moving it is one step with interrupts off: two callers could
-// otherwise be handed the same block.
-u8* Mem2Alloc(std::size_t bytes) {
-    u32 level;
-    _CPU_ISR_Disable(level);
-    const u32 lo = (reinterpret_cast<u32>(SYS_GetArena2Lo()) + 31) & ~31u;
-    const u32 size = (bytes + 31) & ~std::size_t(31);
-    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
-    u8* out = nullptr;
-    if (lo <= hi && size <= hi - lo) {
-        SYS_SetArena2Lo(reinterpret_cast<void*>(lo + size));
-        out = reinterpret_cast<u8*>(lo);
-    }
-    _CPU_ISR_Restore(level);
-    return out;
+// Share the low end with _sbrk_r instead of fencing off a fixed pool:
+// malloc can grow into any unclaimed room, and plugins still own the high
+// end. Protect both the free list and the arena with the same interrupt
+// lock as heap growth, across the menu, GUI and cover loader threads.
+namespace {
+MenuHeap g_menu_heap;
+
+// Who holds each Mem2Alloc block, for the memory log. Its table comes from
+// MEM2 itself (the first block taken, kept for good), not .bss, which is
+// MEM1's.
+Mem2Ledger g_ledger;
+bool g_ledger_table_tried = false;
+// The menu's blocks: about 150 with a large library (cover reserves, box and
+// 3D cover slots, fonts, sounds); past this they still count, but a block
+// given back is not taken off its part.
+constexpr std::size_t kLedgerBlocks = 512;
+
+// Interrupts off. nullptr when MEM2 is full.
+u8* TakeFromArena(std::size_t bytes) {
+    auto low = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Lo());
+    const auto high = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Hi());
+    u8* block = g_menu_heap.allocate(bytes, low, high);
+    if (block) SYS_SetArena2Lo(reinterpret_cast<void*>(low));
+    return block;
 }
 
-// Gives back what Mem2Alloc took for `block`, when nothing was taken after
-// it (the arena only moves one way): the theme browser's blocks come and go
-// with its page. False when something was (a cover slot, the heap growing
-// into MEM2), so the block stays, and its owner keeps it for the next visit.
-bool Mem2Release(u8* block, std::size_t bytes) {
-    if (!block) return false;
+}  // namespace
+
+std::size_t Mem2Free() {
+    const u32 lo = reinterpret_cast<u32>(SYS_GetArena2Lo());
+    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
+    return hi > lo ? hi - lo : 0;
+}
+
+u8* Mem2Alloc(std::size_t bytes, Mem2Part part) {
     u32 level;
     _CPU_ISR_Disable(level);
-    const u32 size = (bytes + 31) & ~std::size_t(31);
-    const bool on_top = reinterpret_cast<u32>(SYS_GetArena2Lo()) == reinterpret_cast<u32>(block) + size;
-    if (on_top) SYS_SetArena2Lo(block);
+    if (!g_ledger_table_tried) {
+        g_ledger_table_tried = true;
+        const std::size_t table_bytes = kLedgerBlocks * sizeof(Mem2Block);
+        u8* table = TakeFromArena(table_bytes);
+        if (table) {
+            g_ledger.attach(reinterpret_cast<Mem2Block*>(table), kLedgerBlocks);
+            g_ledger.add(reinterpret_cast<u32>(table), static_cast<u32>(table_bytes), Mem2Part::MemoryLog);
+        }
+    }
+    u8* block = TakeFromArena(bytes);
+    if (block) g_ledger.add(reinterpret_cast<u32>(block), static_cast<u32>((bytes + 31) & ~std::size_t(31)), part);
     _CPU_ISR_Restore(level);
-    return on_top;
+    return block;
+}
+
+Mem2PartBytes Mem2Parts() {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    const Mem2PartBytes parts = g_ledger.bytes();
+    _CPU_ISR_Restore(level);
+    return parts;
+}
+
+bool Mem2Release(u8* block, std::size_t bytes) {
+    u32 level;
+    _CPU_ISR_Disable(level);
+    auto low = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Lo());
+    const bool released = g_menu_heap.release(block, bytes, low);
+    if (released) {
+        SYS_SetArena2Lo(reinterpret_cast<void*>(low));
+        g_ledger.remove(reinterpret_cast<u32>(block));
+    }
+    _CPU_ISR_Restore(level);
+    return released;
+}
+
+std::size_t Mem2ReusableBytes() {
+    return g_menu_heap.reusable_bytes();
 }
 
 GXColor kInk = {46, 46, 54, 255};
@@ -181,7 +224,7 @@ void LoadBackdropLoop() {
         return;
     }
 
-    u8* block = Mem2Alloc(total);
+    u8* block = Mem2Alloc(total, Mem2Part::MovingBackdrop);
     if (!block) {
         logf("Theme: the backdrop loop needs %.1f MiB and MEM2 is full; the normal pictures are used\n",
              Mebibytes(total));
@@ -225,7 +268,7 @@ Tex Upload(const Canvas& c) {
     Tex t;
     const std::vector<std::uint8_t> gx = to_gx_rgba8(c);
     if (gx.empty()) return t;
-    t.data = Mem2Alloc(gx.size());
+    t.data = Mem2Alloc(gx.size(), Mem2Part::MenuPictures);
     if (!t.data) return t;
     std::memcpy(t.data, gx.data(), gx.size());
     DCFlushRange(t.data, gx.size());
@@ -263,6 +306,17 @@ void AddSoyjak(Canvas& c) {
     }
 }
 
+// The flat box is already painted by tools/make_disc_case.py. Bound the
+// output by the menu's known dimensions, not the compressed frame header.
+bool LoadDiscCase(const ThemeImage& image, std::vector<std::uint8_t>& rgba) {
+    const u8* packed = nullptr;
+    u32 size = 0;
+    const std::size_t bytes = image.w * image.h * 4;
+    if (!stash::Find("disc_case.zst", packed, size) || !can_allocate(bytes)) return false;
+    rgba.resize(bytes);
+    return ZSTD_decompress(rgba.data(), bytes, packed, size) == bytes;
+}
+
 // The theme's <name>.png, else RiftWii's own picture in the theme's
 // colours (src/art/skinpaint.cpp). The theme's picture must be the painted
 // one's size (riftwii/theme.hpp lists them). The backdrop has no picture
@@ -272,15 +326,20 @@ Tex Pick(const ThemeImage& im) {
     // A theme made before the exit sign has the power icon in its place.
     const bool exitFromPower = std::strcmp(im.name, "icon_exit") == 0 && !ThemeImageExists("icon_exit") &&
                                ThemeImageExists("icon_power");
-    if (LoadThemeImage(exitFromPower ? "icon_power" : im.name, im.w, im.h, rgba)) {
+    if (LoadThemeImage(exitFromPower ? "icon_power" : im.name, im.w, im.h, rgba) ||
+        (std::strcmp(im.name, "disc_case") == 0 && LoadDiscCase(im, rgba))) {
         Tex t;
-        t.data = Mem2Alloc(rgba.size());
+        t.data = Mem2Alloc(rgba.size(), Mem2Part::MenuPictures);
         if (t.data && to_gx_rgba8(rgba.data(), im.w, im.h, t.data)) {
             DCFlushRange(t.data, rgba.size());
             t.w = im.w;
             t.h = im.h;
             return t;
         }
+    }
+    if (std::strcmp(im.name, "disc_case") == 0) {
+        logf("The disc drive's flat case could not be loaded from the theme or the start-up data\n");
+        return Tex();
     }
     // Only a theme's own: without them the menu paints the backdrop
     // (GuiBackdrop) and mirrors the 640 bar outward.
@@ -382,7 +441,7 @@ Tex HintBox(int w, int h) {
         int w, h;
         Tex tex;
     };
-    // A few at most (one per hover name and language): MEM2 is never given back.
+    // Keep one per hover name and language for the life of the menu.
     static std::vector<Kept> kept;
     for (const Kept& k : kept)
         if (k.w == w && k.h == h) return k.tex;
@@ -492,7 +551,7 @@ void Init() {
 }
 
 // A theme's walls are 1.2 MB (640x480) or 1.6 MB (856x480) each, and the
-// menu's MEM2 is never given back: each is read the first time the menu
+// menu keeps them once loaded: each is read the first time the menu
 // can show it. On a widescreen menu a wall's _wide picture when the theme
 // has one, else its 640 one; on a 4:3 menu the 640 one. Switching the
 // menu's shape (Settings) reads the other set then.
@@ -525,7 +584,13 @@ const Tex& DiscCase3d() {
     constexpr int kWidth = 176, kHeight = 248;
     std::vector<std::uint8_t> rgba;
     if (!LoadThemeImage("disc_case3d", kWidth, kHeight, rgba)) {
-        const std::vector<std::uint8_t> png(disc_case3d_png, disc_case3d_png + disc_case3d_png_size);
+        const u8* data = nullptr;
+        u32 size = 0;
+        if (!stash::Find("disc_case3d.png", data, size) || !can_allocate(size)) {
+            logf("The disc drive's 3D case was unavailable at start-up; the 3D covers view shows its flat picture\n");
+            return picture;
+        }
+        const std::vector<std::uint8_t> png(data, data + size);
         int width = 0, height = 0;
         std::string error;
         if (!DecodePngRgba(png, rgba, width, height, error) || width != kWidth || height != kHeight) {
@@ -534,7 +599,7 @@ const Tex& DiscCase3d() {
             return picture;
         }
     }
-    picture.data = Mem2Alloc(rgba.size());
+    picture.data = Mem2Alloc(rgba.size(), Mem2Part::MenuPictures);
     if (!picture.data || !to_gx_rgba8(rgba.data(), kWidth, kHeight, picture.data)) {
         picture.data = nullptr;
         return picture;

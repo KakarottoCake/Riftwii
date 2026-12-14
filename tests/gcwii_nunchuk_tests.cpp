@@ -53,7 +53,7 @@ rtgcwii fresh() {
     return w;
 }
 
-// The buttons, one by one, and the triggers past a third of the way.
+// The buttons, one by one, and the triggers pushed about a fifth of the way.
 void TestMapping() {
     std::uint8_t pad[12] = {};
     const struct {
@@ -67,13 +67,24 @@ void TestMapping() {
         EXPECT_EQ(rtgcwii_map_nunchuk(pad), c.wii);
     }
     pad[0] = pad[1] = 0;
-    pad[6] = 84;  // L just short of a third
+    pad[6] = 47;  // L just short of the point
     EXPECT_EQ(rtgcwii_map_nunchuk(pad), 0u);
-    pad[6] = 85;
+    pad[6] = 48;
     EXPECT_EQ(rtgcwii_map_nunchuk(pad), kNcZ);
     pad[6] = 0;
     pad[7] = 200;
     EXPECT_EQ(rtgcwii_map_nunchuk(pad), kNcC);
+    pad[7] = 0;
+    // A USB pad's - and HOME (rtsrc's copy keeps them in byte 11) as the
+    // Wii Remote's own; with HOME held (an Xbox 360 pad's Guide), the combo
+    // it also holds in the GameCube status is left out.
+    pad[11] = 0x10 | 0x20;  // GCAD_EXTRA_MINUS | GCAD_EXTRA_HOME
+    EXPECT_EQ(rtgcwii_map_nunchuk(pad), kWrMinus | 0x8000u);
+    pad[0] = static_cast<std::uint8_t>((kGcStart | kGcA) >> 8);
+    pad[1] = static_cast<std::uint8_t>(kGcL | kGcR | kGcZ | kGcA);
+    pad[11] = 0x20;
+    EXPECT_EQ(rtgcwii_map_nunchuk(pad), kWrA | 0x8000u);
+    EXPECT_EQ(rtgcwii_map_sideways(pad), kWr2 | 0x8000u);  // held sideways, A is 2
 }
 
 // The words for the game: newly pressed once, then held, then let go.

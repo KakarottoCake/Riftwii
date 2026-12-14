@@ -28,6 +28,7 @@
 #include "pluginhost.hpp"
 #include "pluginscreen.hpp"
 #include "log.hpp"
+#include "menumusic.hpp"
 #include "progress.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/sha256.hpp"
@@ -832,6 +833,11 @@ int32_t Launch(const char* name, const void* request, uint32_t request_bytes, st
 }
 
 void ShutdownAll(const char* why) {
+    // If MP3 menu music is playing when another plugin finishes (e.g. Rift
+    // Store or CTGP-R updater), stop its thread before unloading the arena
+    // and restart it once the arena has been given back. Before a launch or
+    // exit, MenuMusicStop/MenuMusicFadeOut has already stopped it.
+    const bool resume_mp3 = MenuMusicPauseForPluginShutdown();
     bool any = false;
     for (Slot& slot : g_slots) {
         if (!slot.loaded) continue;
@@ -850,6 +856,7 @@ void ShutdownAll(const char* why) {
         g_arena_next = g_arena_lo;
         ReleaseArena();
     }
+    if (resume_mp3) MenuMusicResumeAfterPluginShutdown();
 }
 
 void RemoveOtherVersions() {

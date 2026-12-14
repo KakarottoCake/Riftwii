@@ -575,6 +575,103 @@ void test_slot_b_codes() {
     EXPECT_TRUE(scan.valid);
 }
 
+// Project M EX Remix's table at the top of MEM2, as its list writes it: the
+// base set to 0x92000000, a 16-byte string at +0x015ce558, the base back.
+// plan_pad_hook asks this of the pad code's memory: the full code build
+// with the adapter and a DualSense (code from 0x935ce520) holds it, the
+// lean one (from 0x935cf0e0) doesn't.
+void test_codes_writing_into_mem2_top() {
+    const Bytes table = gct({0x04001000, 0x00000001,  // line 1: low memory
+                             0x42000000, 0x92000000,  // line 2: the base to 0x92000000
+                             0x075CE558, 0x00000010,  // line 3: "0123456789ABCDEF" at the base + 0x015ce558
+                             0x30313233, 0x34353637, 0x38394142, 0x43444546,
+                             0x42000000, 0x80000000});  // line 6: the base back
+    KeptOutScan scan;
+    const std::vector<KeptOutCode> full = codes_writing_into(table.data(), table.size(), 0x935CE520u,
+                                                             0x935CE520u + 23904u, &scan, 1);
+    EXPECT_EQ(full.size(), 1u);
+    if (full.size() == 1) {
+        EXPECT_EQ(full[0].line, 3u);
+        EXPECT_EQ(full[0].address, 0x935CE558u);
+    }
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(codes_writing_into(table.data(), table.size(), 0x935CF0E0u, 0x935CF0E0u + 20896u, &scan, 1).size(), 0u);
+    // Its last byte counts: memory from 0x935CE568 up is clear of it, from one byte lower it isn't.
+    EXPECT_EQ(codes_writing_into(table.data(), table.size(), 0x935CE568u, 0x935D0000u, &scan, 1).size(), 0u);
+    EXPECT_EQ(codes_writing_into(table.data(), table.size(), 0x935CE567u, 0x935D0000u, &scan, 1).size(), 1u);
+    // The window fetch_pad_build looks in for a spare build.
+    EXPECT_EQ(codes_writing_into(table.data(), table.size(), 0x93000000u, 0x94000000u, &scan, 1).size(), 1u);
+
+    // gameconfig.txt's pokes, as install_cheats applies them: two words
+    // turning line 3 into a goto over its two string lines switch the
+    // write off, so nothing is in the pad code's way.
+    const std::uint32_t list_start = 0x80566528;
+    const std::uint32_t line3 = list_start + 8 + 2 * 8;  // after the header and two lines
+    // install_cheats' limits (boot.cpp kPokeLimits).
+    const PokeLimits limits{0x80000000u, 0x80A00000u - 4, 0x81800000u - 4};
+    // The list with the pokes applied, as launch does it: asked first
+    // whether any lands (no copy when none does), then poked in place.
+    bool lands = false;
+    const auto poked_at = [&](std::uint32_t at, const std::vector<GamePoke>& pokes, bool& known) {
+        Bytes list = table;
+        known = poke_code_list(nullptr, list.size(), at, pokes, limits, &lands);
+        if (known) EXPECT_TRUE(poke_code_list(list.data(), list.size(), at, pokes, limits));
+        return list;
+    };
+    bool known = false;
+    std::vector<GamePoke> pokes(2);
+    pokes[0].address = line3;
+    pokes[0].value = 0x66200002;
+    pokes[1].address = line3 + 4;
+    pokes[1].value = 0;
+    Bytes poked = poked_at(list_start, pokes, known);
+    EXPECT_TRUE(known);
+    EXPECT_TRUE(lands);
+    EXPECT_EQ(codes_writing_into(poked.data(), poked.size(), 0x935CE520u, 0x935D0000u, &scan, 1).size(), 0u);
+    // Pokes outside the list leave it as it was, and need no copy.
+    pokes[0].address = list_start - 4;
+    pokes[1].address = list_start + static_cast<std::uint32_t>(table.size());
+    poked = poked_at(list_start, pokes, known);
+    EXPECT_TRUE(known);
+    EXPECT_FALSE(lands);
+    EXPECT_TRUE(poked == table);
+    // Pokes install_cheats skips change nothing: an unaligned one (whose
+    // bytes would turn a harmless write into the table's) and one past its
+    // limit, and a pokeifequal whose check address it won't read.
+    pokes.resize(1);
+    pokes[0].address = line3 + 1;
+    pokes[0].value = 0x66200002;
+    poked = poked_at(list_start, pokes, known);
+    EXPECT_TRUE(known);
+    EXPECT_FALSE(lands);
+    EXPECT_TRUE(poked == table);
+    pokes[0].address = 0x80A00000u;  // the list placed across the loader's start
+    poked = poked_at(0x809FFFE0u, pokes, known);
+    EXPECT_TRUE(known);
+    EXPECT_TRUE(poked == table);
+    pokes[0].address = 0x809FFFF0u;  // and a word below it, which is written
+    poked = poked_at(0x809FFFE0u, pokes, known);
+    EXPECT_TRUE(lands);
+    EXPECT_FALSE(poked == table);
+    pokes[0].address = line3;
+    pokes[0].conditional = true;
+    pokes[0].check_address = 0x81800000u;
+    poked = poked_at(list_start, pokes, known);
+    EXPECT_TRUE(known);
+    EXPECT_TRUE(poked == table);
+    EXPECT_TRUE(poke_target_ok(pokes[0], limits));
+    EXPECT_FALSE(poke_check_ok(pokes[0], limits));
+    // A pokeifequal into the list can't be judged before the install: not
+    // known, and the list is left whole even with a plain poke before it.
+    pokes[0].check_address = 0x80001000u;
+    pokes.insert(pokes.begin(), GamePoke{});
+    pokes[0].address = line3 + 4;
+    pokes[0].value = 0;
+    Bytes list = table;
+    EXPECT_FALSE(poke_code_list(list.data(), list.size(), list_start, pokes, limits));
+    EXPECT_TRUE(list == table);
+}
+
 void test_codes_writing_into() {
     // The loader's range, as run_codes_before_game keeps it.
     const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
@@ -1097,6 +1194,44 @@ void test_codes_writing_into() {
     EXPECT_TRUE(scan.complete);
 }
 
+// The plan for a code build's run before the game holds Project M 3.6's
+// list: 457 codes that write into the loader and 155 whose target the list
+// can't tell. At 512 it couldn't, so the launch gave up the run and the
+// game stopped at a black screen at its scBoot scene.
+void test_left_out_plan_size() {
+    const std::uint32_t lo = 0x80A00000, hi = 0x81800000;
+    Bytes list;
+    put(list, 0x00D0C0DE);
+    put(list, 0x00D0C0DE);
+    std::size_t known = 0, unknown = 0;
+    for (std::size_t i = 0; known + unknown < 612; ++i) {
+        if ((i % 3 == 2 && unknown < 155) || known == 457) {
+            put(list, 0x14000010);  // through the pointer: where can't be told
+            put(list, 0x00000001);
+            ++unknown;
+        } else {
+            put(list, 0x04A10000 + 4 * static_cast<std::uint32_t>(known));  // a word in the loader
+            put(list, 0x60000000);
+            ++known;
+        }
+    }
+    put(list, 0xF0000000);
+    put(list, 0);
+    EXPECT_EQ(known, 457u);
+    EXPECT_EQ(unknown, 155u);
+    KeptOutScan scan;
+    const std::vector<KeptOutCode> found =
+        codes_writing_into(list.data(), list.size(), lo, hi, &scan, kMaxLeftOutCodes, true);
+    EXPECT_EQ(found.size(), 612u);
+    EXPECT_FALSE(scan.more);
+    EXPECT_TRUE(scan.complete);
+    EXPECT_EQ(scan.unknown, 155u);
+    EXPECT_EQ(scan.too_long, 0u);
+    // The old size, for the record: too few.
+    EXPECT_EQ(codes_writing_into(list.data(), list.size(), lo, hi, &scan, 512, true).size(), 512u);
+    EXPECT_TRUE(scan.more);
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "usage: codebuild_tests <source tree>" << std::endl;
@@ -1112,6 +1247,8 @@ int main(int argc, char** argv) {
     test_runs_before_start();
     test_slot_b_codes();
     test_codes_writing_into();
+    test_codes_writing_into_mem2_top();
+    test_left_out_plan_size();
     test_model();
     if (g_failures == 0) std::cout << "codebuild tests passed" << std::endl;
     return g_failures == 0 ? 0 : 1;

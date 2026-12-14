@@ -4,10 +4,11 @@
     .section .text.shot_entry, "ax", @progbits
     .globl _shot_blob_start
 _shot_blob_start:
-    .long 0x52575353, 1, _shot_blob_end - _shot_blob_start, shot_context_data - _shot_blob_start
+    .long 0x52575353, 2, _shot_blob_end - _shot_blob_start, shot_context_data - _shot_blob_start
     .long shot_hook_ioctlv - _shot_blob_start, shot_replay_ioctlv - _shot_blob_start, shot_continue_ioctlv - _shot_blob_start
     .long shot_hook_pad - _shot_blob_start, shot_replay_pad - _shot_blob_start, shot_continue_pad - _shot_blob_start
     .long shot_complete_bt - _shot_blob_start, shot_complete_nand - _shot_blob_start
+    .long shot_take - _shot_blob_start
 
 /* s32 IOS_IoctlvAsync(fd, ioctl, in count, io count, vectors, callback,
  * user data): shot_on_ioctlv(ctx, args) may put this blob's callback in
@@ -97,6 +98,19 @@ shot_complete_nand:
     addi 3, 3, shot_context_data - 5b
     mtlr 0
     b shot_on_nand
+
+/* void shot_take(void): the GameCube controller combo, completed on a port
+ * the adapter's stand-in plays (which the game's PADRead, and so this
+ * blob's hook, never sees): shot_on_take(ctx). Called by the pad code, with
+ * its own frame and interrupts as they are. */
+    .globl shot_take
+shot_take:
+    mflr 0
+    bl 6f
+6:  mflr 3
+    addi 3, 3, shot_context_data - 6b
+    mtlr 0
+    b shot_on_take
 
 /* Loader-filled: the hooked function's first word (or another blob's
  * branch, retargeted) and nops, then the jump to its second word through

@@ -36,6 +36,7 @@
 #include "gui_gamegrid.hpp"
 #include "i18n.hpp"
 #include "loadersettings.hpp"
+#include "log.hpp"
 #include "menutheme.hpp"
 #include "riftwii/coverart.hpp"
 #include "skin.hpp"
@@ -1015,9 +1016,11 @@ void DrawBackdrop(int alpha) {
     }
 }
 
+}  // namespace
+
 // Under the focused game's name: where it is, its region, how often it
 // was played, whether it has mods.
-std::string ShelfInfo(const GridItem& item) {
+std::string GameCaptionInfo(const GridItem& item) {
     using riftwii::wii::tr;
     std::string out;
     const auto add = [&](const std::string& part) {
@@ -1040,7 +1043,9 @@ std::string ShelfInfo(const GridItem& item) {
             default: break;
         }
         // Play history off (Settings): no count, as the game page shows none.
-        const riftwii::PlayRecord* played = riftwii::wii::History().find(item.id);
+        // Launches are recorded under the tile's key (a profile's own, not
+        // its game's), as the Recently played view reads them.
+        const riftwii::PlayRecord* played = riftwii::wii::History().find(item.key);
         const unsigned count = played ? played->count : 0;
         if (riftwii::wii::Settings().play_history != "off")
             add(count == 0   ? std::string(tr("Not played yet"))
@@ -1051,6 +1056,8 @@ std::string ShelfInfo(const GridItem& item) {
     else if (item.mods) add(tr("Mods"));
     return out;
 }
+
+namespace {
 
 // How many boxes the shelf draws each side of the focus: enough to reach
 // past the screen's edges (a widescreen menu's are further out), so they
@@ -1267,6 +1274,21 @@ void GuiGameGrid::DrawShelf(int alpha) {
         ShelfArt& a = g_shelfArt[i - first];
         a.front = riftwii::wii::CoverTexture(CoverName(item));
         a.art = riftwii::wii::TileBoxTexture(CoverName(item), item.id, a.front);
+        // A preferred front can hide a box without evicting it (#595). Only
+        // that is logged: a box that is merely read again (after its
+        // download or a new card) is gone for a frame or two, which says
+        // nothing. A few lines a session, at the change, not every frame.
+        static int takeoversLogged = 0;
+        if (poses[i].hadBox && !a.art && a.front && takeoversLogged < 3) {
+            const std::string& name = CoverName(item);
+            if (riftwii::wii::CoverBeforeBox(name)) {
+                const char* reason = riftwii::wii::CoverIsOwn(name) ? "your own cover comes first"
+                                                                   : "its second-set or mod cover comes first";
+                riftwii::wii::logf("Shelf: %s shows a plain case instead of its box, as %s.\n", name.c_str(), reason);
+                ++takeoversLogged;
+            }
+        }
+        poses[i].hadBox = a.art != nullptr;
         if (!a.art && !a.front) a.front = MadeUpCoverFor(item);
     };
     for (int d = 0; d <= reach; ++d) {
@@ -1538,7 +1560,7 @@ void GuiGameGrid::DrawShelfCaption(int alpha) {
     caption->Draw();
     if (shown != infoFor) {
         infoFor = shown;
-        captionInfo->SetText(shown >= 0 && shown < Count() ? ShelfInfo((*items)[shown]).c_str() : "");
+        captionInfo->SetText(shown >= 0 && shown < Count() ? GameCaptionInfo((*items)[shown]).c_str() : "");
     }
     captionInfo->SetAlpha(alpha);
     captionInfo->Draw();

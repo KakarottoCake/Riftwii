@@ -48,7 +48,7 @@ constexpr int kTitleMinSize = 18;
 constexpr int kTitleLineGap = 27;
 constexpr int kTitleLines = 4;
 constexpr int kTitleMargin = 14;
-constexpr int kTitleTop = 50;
+constexpr int kTitleTop = 58;  // a little under the band, not against it
 constexpr int kTitleBottom = 190;
 constexpr int kIdSize = 20;  // 10 on screen: at 8 a composite cable blurred it away
 constexpr int kIdGap = 30;  // the ID's line under the name, a little apart
@@ -89,7 +89,7 @@ constexpr long kLightPaper = 140;
 bool PoolReady() {
     if (g_poolTried) return g_poolReady;
     g_poolTried = true;
-    u8* block = skin::Mem2Alloc(kCoverBytes * kSlots + kMaskBytes);
+    u8* block = skin::Mem2Alloc(kCoverBytes * kSlots + kMaskBytes, skin::Mem2Part::MadeUpCovers);
     if (!block) {
         logf("Covers: no memory to make up covers for games without one; their tiles show the name instead\n");
         return false;
@@ -150,7 +150,7 @@ void ChooseInk() {
 // Words onto lines while they fit, centred later; a name without spaces
 // (Japanese) is cut by characters; the last line ends in "..." when the
 // name goes on.
-std::vector<std::string> WrapName(const std::string& text, int widthLimit, int lines) {
+std::vector<std::string> WrapName(const std::string& text, int widthLimit, int lines, bool* cut = nullptr) {
     const auto width_of = [](const std::string& s) {
         g_text->SetText(s.c_str());
         return g_text->GetTextWidth();
@@ -187,6 +187,7 @@ std::vector<std::string> WrapName(const std::string& text, int widthLimit, int l
             while (line.size() > 1 && width_of(line + "...") > widthLimit) line.resize(boundary(line, line.size() - 1));
             while (!line.empty() && line.back() == ' ') line.pop_back();
             line += "...";
+            if (cut) *cut = true;
         }
         out.push_back(line);
     }
@@ -269,28 +270,52 @@ int LineHeight(int size) {
 void Make(const Request& request, Slot& slot) {
     skin::Draw(skin::blankCover, 0, 0, 255, 1.0f);
     const int titleWidth = kDrawW - 2 * kTitleMargin;
-    const int titleSize = TitleSizeFor(request.title, titleWidth);
-    const int lineGap = kTitleLineGap * titleSize / kTitleSize;
-    const int titleHeight = LineHeight(titleSize);
+    const int largestSize = TitleSizeFor(request.title, titleWidth);
     const int idHeight = request.id.empty() ? 0 : LineHeight(kIdSize);
     const int bottom = std::min(kTitleBottom, request.textBottom * 2);
     const int availableHeight = bottom - kTitleTop;
     std::vector<std::string> lines;
+    int titleSize = largestSize;
+    int lineGap = 0;
+    int titleHeight = 0;
     int blockHeight = 0;
     int idOffset = 0;
-    // Narrow grid covers have a badge higher up their face. Keep the font
-    // readable and wrap to fewer lines, with the usual ellipsis, when the
-    // full title and ID would run into that reserved row.
-    for (int lineLimit = kTitleLines; lineLimit > 0; --lineLimit) {
-        g_text->SetFontSize(titleSize);
-        lines = WrapName(request.title, titleWidth, lineLimit);
+    bool showId = idHeight > 0;
+    // The name at `size` in up to `lineLimit` lines, with the ID under it or
+    // not. True when all of it fits above the badge with nothing cut.
+    const auto layOut = [&](int size, int lineLimit, bool withId) {
+        titleSize = size;
+        lineGap = kTitleLineGap * size / kTitleSize;
+        titleHeight = LineHeight(size);
+        g_text->SetFontSize(size);
+        bool cut = false;
+        lines = WrapName(request.title, titleWidth, lineLimit, &cut);
         const int lastLineTop = lines.empty() ? 0 : (static_cast<int>(lines.size()) - 1) * lineGap;
         blockHeight = lines.empty() ? 0 : lastLineTop + titleHeight;
         idOffset = lines.empty() ? 0 : lastLineTop + kIdGap;
-        if (idHeight > 0) blockHeight = std::max(blockHeight, idOffset + idHeight);
-        if (blockHeight <= availableHeight) break;
+        showId = withId && idHeight > 0;
+        if (showId) blockHeight = std::max(blockHeight, idOffset + idHeight);
+        return !cut && blockHeight <= availableHeight;
+    };
+    // Narrow grid covers have a badge higher up their face. The whole name
+    // comes first: with its ID, then without it (the name card under the
+    // grid shows the game's details), then a size smaller. Only the ID's
+    // size and the smallest are tried below the largest, so no other font
+    // size is loaded for this. A name that still does not fit wraps to fewer
+    // lines at the largest size, the last ending in "...".
+    bool whole = false;
+    for (const int size : {largestSize, kIdSize, kTitleMinSize}) {
+        if (size > largestSize) continue;  // its words need a smaller size
+        if (layOut(size, kTitleLines, true) || layOut(size, kTitleLines, false)) {
+            whole = true;
+            break;
+        }
     }
-    bool showId = idHeight > 0;
+    if (!whole) {
+        for (int lineLimit = kTitleLines; lineLimit > 0; --lineLimit) {
+            if (layOut(largestSize, lineLimit, true) || blockHeight <= availableHeight) break;
+        }
+    }
     if (blockHeight > availableHeight) {
         // An unusually small text area keeps the shortened title first.
         showId = false;

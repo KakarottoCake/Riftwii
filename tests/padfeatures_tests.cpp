@@ -53,7 +53,7 @@ void hook(CodeLedger& ledger, Memory& memory, std::initializer_list<std::uint32_
 }
 
 CodeSettled settle(const CodeLedger& ledger, Memory& memory) {
-    const bool stays[kCodeOwners] = {true, true, true};
+    const bool stays[kCodeOwners] = {true, true, true, true};
     return settle_after_codes(ledger, memory, stays);
 }
 

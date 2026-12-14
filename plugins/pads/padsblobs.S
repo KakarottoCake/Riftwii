@@ -94,6 +94,11 @@ riftwii_padagc_bin:
 riftwii_padagc_bin_end:
 
     .balign 32
+riftwii_padln_bin:
+    .incbin "riftwii_padln.padz"
+riftwii_padln_bin_end:
+
+    .balign 32
 riftwii_pads_dict:
     .incbin "riftwii_pads.dict.zst"
 riftwii_pads_dict_end:
@@ -121,3 +126,4 @@ pads_builds:
     .long riftwii_padapt_bin, riftwii_padapt_bin_end - riftwii_padapt_bin
     .long riftwii_padgc_bin, riftwii_padgc_bin_end - riftwii_padgc_bin
     .long riftwii_padagc_bin, riftwii_padagc_bin_end - riftwii_padagc_bin
+    .long riftwii_padln_bin, riftwii_padln_bin_end - riftwii_padln_bin

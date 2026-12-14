@@ -256,8 +256,10 @@ int main(int argc, char** argv) {
             CHECK(first != nullptr && first->vid == 0x1234);
             CHECK(first != nullptr && first->pid == 0x5678);
             CHECK(rthid_find(&catalog, 0x12345678) != nullptr);
-            CHECK(catalog.known[0].id == 42);
-            CHECK(catalog.known[0].vid_pid == 0x12345678);
+            // The adapter first in the game's copy, then the mapped pad.
+            CHECK(catalog.known_count == 2 && catalog.known[0].id == 43);
+            CHECK(catalog.known[1].id == 42);
+            CHECK(catalog.known[1].vid_pid == 0x12345678);
         }
         if (switch_pro) {
             const rthid_layout* mapping = rthid_find(&catalog, 0x057E2009);
@@ -304,6 +306,31 @@ int main(int argc, char** argv) {
         CHECK(!riftwii::wii::HidPadsConnected());
         CHECK(!riftwii::wii::wpad_log_wanted(0, true, why));
 
+        // More devices than the game's copy of the list holds: the adapter
+        // first, then the mapped pad, then the others while there is room.
+        {
+            const rthid_layout* mapped = rthid_layout_at(&catalog, 0);
+            rthid_device many[RTHID_KNOWN_MAX + 4];
+            const unsigned many_count = RTHID_KNOWN_MAX + 4;
+            for (unsigned i = 0; i + 2 < many_count; ++i) many[i] = {static_cast<std::int32_t>(100 + i), 0x99990001u + i};
+            many[many_count - 2] = {200, (static_cast<std::uint32_t>(mapped->vid) << 16) | mapped->pid};
+            many[many_count - 1] = {201, 0x057E0337u};
+            riftwii::wii::HidPadsRemember(many, many_count);
+            CHECK(catalog.known_count == RTHID_KNOWN_MAX);
+            CHECK(catalog.known[0].id == 201 && catalog.known[1].id == 200);
+            CHECK(catalog.known[2].id == 100 && catalog.known[RTHID_KNOWN_MAX - 1].id == 100 + RTHID_KNOWN_MAX - 3);
+            // Mapped entries alone filling the copy (a composite pad lists one
+            // per interface) still leave the adapter in it.
+            const std::uint32_t mapped_id = (static_cast<std::uint32_t>(mapped->vid) << 16) | mapped->pid;
+            for (unsigned i = 0; i + 1 < many_count; ++i) many[i] = {static_cast<std::int32_t>(300 + i), mapped_id};
+            many[many_count - 1] = {399, 0x057E0337u};
+            riftwii::wii::HidPadsRemember(many, many_count);
+            CHECK(catalog.known_count == RTHID_KNOWN_MAX);
+            CHECK(catalog.known[0].id == 399 && catalog.known[1].id == 300);
+            riftwii::wii::HidPadsRemember(many, 2);
+            CHECK(catalog.known_count == 2 && catalog.known[0].id == 300 && catalog.known[1].id == 301);
+        }
+
         // Turning USB input off also overrides a previously remembered pad.
         const rthid_layout* first = rthid_layout_at(&catalog, 0);
         const rthid_device device = {45, (static_cast<std::uint32_t>(first->vid) << 16) | first->pid};
@@ -312,8 +339,29 @@ int main(int argc, char** argv) {
         CHECK(!riftwii::wii::HidPadsConnected());
         CHECK(!riftwii::wii::wpad_log_wanted(0, true, why));
     }
+    // A code build's translator alone (#710): never for a USB pad, a pairing
+    // alone or wpad_log = on; for pro_controller = every (Dolphin) or a Pro
+    // seen in the menu, unless pro_controller or wpad_log is off.
+    settings.other["wpad_log"] = "on";
+    CHECK(!riftwii::wii::pro_translator_alone_wanted(1, why));
+    CHECK(why.find("none was connected") != std::string::npos);
+    settings.other.erase("wpad_log");
+    settings.other["pro_controller"] = "every";
+    CHECK(riftwii::wii::pro_translator_alone_wanted(0, why));
+    CHECK(why == "pro_controller = every");
+    settings.other["wpad_log"] = "off";
+    CHECK(!riftwii::wii::pro_translator_alone_wanted(0, why));
+    CHECK(why == "wpad_log = off");
+    settings.other.erase("wpad_log");
+    settings.other.erase("pro_controller");
     riftwii::wii::note_wiiu_pro_seen();
     CHECK(riftwii::wii::wpad_log_wanted(0, false, why));
+    CHECK(riftwii::wii::pro_translator_alone_wanted(0, why));
+    CHECK(why.find("connected in the menu") != std::string::npos);
+    settings.other["pro_controller"] = "off";
+    CHECK(!riftwii::wii::pro_translator_alone_wanted(1, why));
+    CHECK(why == "pro_controller = off");
+    settings.other.erase("pro_controller");
     if (failures == 0) std::printf("hidpads %s: all passed\n", argv[1]);
     return failures == 0 ? 0 : 1;
 }

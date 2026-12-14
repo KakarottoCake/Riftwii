@@ -175,6 +175,11 @@ Now RiftWii has its own channel on the Wii Menu. It also lets games go
   own GameCube ports? Hold **L, R, Z and Start** for two seconds to open
   the game's HOME Menu; **Start** is its HOME button there. In the
   Wii's own ports, plug the controller in before you start the game.
+  A USB controller with a HOME button of its own (an Xbox 360 pad's
+  Guide, a Switch Pro Controller's HOME, or a PlayStation pad's PS button
+  where its layout has a Home key, as RiftWii's own layouts do) playing
+  as a Classic Controller or a Wii Remote opens it with that button, in
+  every game; the combo doesn't on it.
   **Settings > Games > Leaving a game > HOME only** turns the combo off.
   (To land on the Wii Menu instead: **Settings > Games > Quitting a
   game > Wii Menu**.)
@@ -864,8 +869,11 @@ changes at once.
   menu session, and keeps it in memory. Nothing is downloaded or saved to
   the card, and no Nintendo audio comes with RiftWii. A theme's sounds and
   music take priority; missing or unsupported sounds use RiftWii's own
-  instead, with the reason in `session.log`. **Menu sounds** still sets the
-  volume and **Menu music** still switches music off. Saved as
+  instead, with the reason in `session.log`. Turned on when a large library's
+  covers have already filled the menu's memory, they wait for the next start
+  (the setting's note says so) rather than leave the menu short of memory.
+  **Menu sounds** still sets the volume and **Menu music** still switches
+  music off. Saved as
   `wii_menu_sounds = on|off` and `wii_menu_music = on|off`.
   The music uses the console's sequence and instrument samples; RiftWii's
   renderer approximates envelopes and does not reproduce Nintendo's
@@ -1805,6 +1813,21 @@ and product IDs, for example `1234_5678`:
 3. `sd:/controller.ini`, when its VID and PID match the pad.
 4. RiftWii's own layout for the pad, if it has one.
 
+Where **Controllers act as** has a USB pad play as a Classic Controller
+(on Default too, where it reads "Default (USB: Classic)"; see
+[CONTROLLER_OVERRIDE.md](CONTROLLER_OVERRIDE.md)), its buttons go by name and place, as on a Wii U Pro Controller: the top
+shoulder buttons are L and R, the lower ones ZL and ZR, Select, Share,
+Create or Back is −, and the home or PS button is HOME (as a Wii Remote,
+a pad's − and HOME are the Wii Remote's). RiftWii's own layouts for the
+DualShock 3, both DualShock 4 models, the DualSense and DualSense Edge
+know these buttons, as do the Xbox 360 and Switch Pro Controllers below.
+In a `controller.ini` of your own, add RiftWii's keys for them, each a
+byte and a mask like the other buttons: `ClassicL`, `ClassicR`,
+`ClassicZL`, `ClassicZR`, `Minus` and `Home`. Without all four shoulder
+keys the pad keeps its GameCube L, R and Z as a Classic Controller (Z is
+ZR). Without `Minus`, its `Power` button is − when that is one button; a
+`Power` of several buttons together gives no −.
+
 To bring an existing file over, open **Settings > Controllers > Check USB
 controllers > Import from Nintendont**. Choose a file from the list and
 press A. RiftWii checks `controller.ini` in the root and `nintendont` folder
@@ -1845,6 +1868,14 @@ do not install the USB controller driver or turn on its diagnostic log.
 A pad plugged in after the game starts works only if the shared driver
 was already installed for a real GameCube adapter or another connected
 mapped pad. Otherwise, leave the game, plug in the pad, and start it again.
+A game keeps room for the USB pads plugged in when it starts, one more for
+each model the menu saw that is unplugged now, and one spare. That room is
+shared: any model the game has a layout for fits while room and a free
+GameCube port are left, so with one pad plugged in at the start, one more
+pad of that model fits, and a pad past the room does nothing until the
+next start. (A code mod keeps room only for the pads plugged in when it
+starts.) The log's "room for N other USB pad(s)" line says how many. Plug
+every pad in before starting for a game with more players.
 
 The usual button masks, bit or hat D-pads, stick deadzones and radius,
 digital or analog triggers, `Polltype=0/1`, `MultiIn=0/1`, and explicit
@@ -1872,6 +1903,9 @@ plays on, and the game's rumble reaches both motors.
 | D-pad, Start | D-pad, Start |
 | Guide, or Back with Start | L+R+Z+Start, which held goes back to RiftWii where the way back is on |
 
+As a Classic Controller (**Controllers act as**), LB and RB are L and R,
+LT and RT are ZL and ZR, Back is − and Guide is HOME.
+
 As with the other USB pads, plug the controller in before starting a
 game. The session log names it ("an Xbox 360 maker's device, tried as a
 wired Xbox 360 pad") and its port. A maker's device that is not a pad
@@ -1898,7 +1932,10 @@ gamepads above and shares their four slots and ports.
 | Left stick, right stick | Control stick, C-stick |
 | D-pad, + | D-pad, Start |
 
-L, −, HOME and Capture do nothing yet. The sticks' resting point is taken
+As a GameCube controller, L, −, HOME and Capture do nothing. As a
+Classic Controller (**Controllers act as**), every button is the one of
+its name (L, R, ZL, ZR, −, + and HOME), and Capture still does nothing.
+The sticks' resting point is taken
 in the first moments after the controller is read, as for controllers in
 the GameCube adapter, so leave the sticks alone while it starts; holding
 X, Y and + for three seconds takes it again. There is no rumble, and the
@@ -2163,7 +2200,11 @@ a GameCube controller and press **Down**.
   the game, so its HOME Menu does not open. A game keeps at most 32
   pictures per session. The Wii Remote combo works with the Wii Remote
   alone, not with buttons on a Classic Controller. The GameCube combo
-  works in games that support the GameCube controller.
+  works in games that support the GameCube controller, and in any game on
+  a controller that *Controllers act as* turns into a Wii controller: a
+  GameCube controller, a USB controller (its L and R, or ZL and ZR, and
+  Down) or a Classic Controller (L, R and Down). The Down that finishes it
+  never reaches the game.
 - With the Wii set to 16:9 (Wii Settings > Screen > Widescreen), the
   pictures are saved 854 pixels wide rather than 640, as the TV shows
   them; at 4:3 they stay 640.

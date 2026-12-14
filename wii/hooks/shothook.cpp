@@ -188,6 +188,7 @@ bool plan_shot_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t
     ctx->ioctl_async = ipc.ioctl_async;
     ctx->complete_bt = out.code_base + h.complete_bt;
     ctx->complete_nand = out.code_base + h.complete_nand;
+    out.take_entry = out.code_base + h.take;
     // The console's TV setting, not the game's own choice: a Wii U set to
     // 16:9 stretches every vWii picture across the screen, a 4:3 game's too.
     const bool wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9;

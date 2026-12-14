@@ -813,6 +813,22 @@ static void Place(GuiText& t, int x, int y, bool centre = false)
 	t.SetPosition(x, y);
 }
 
+// A text that rolls up when it is longer than its lines (SCROLL::VERTICAL).
+// GuiText::SetText starts the roll over from the top, and pages set their
+// help note on every pass of their loop: given the text it already shows,
+// this one keeps its place, so a long note gets past its first lines. It
+// compares with the text it really holds, so a change made through a
+// GuiText& (WaitForDriveScan) counts too.
+struct RollingText : GuiText {
+	using GuiText::GuiText;
+	bool Shows(const char* t) const { return t && origText && std::strcmp(t, origText) == 0; }
+	void SetText(const char* t)
+	{
+		if (Shows(t)) return;
+		GuiText::SetText(t);
+	}
+};
+
 // Keep the familiar 40-pixel inset at 4:3. Wider pages retain the TV's
 // five-percent margin plus eight pixels for the cards' soft shadows.
 struct PageBounds {
@@ -3493,6 +3509,10 @@ public:
 		// A list (lines of its own) reads better from the left.
 		PlaceBody(body.find('\n') == std::string::npos);
 		bodyTxt.SetWrap(true, 528 + 2 * extra, kBodyLines);
+		// A message longer than its lines rolls up rather than being cut
+		// (USB drive help beside its QR code lost its last two lines);
+		// one that fits stays still.
+		bodyTxt.SetScroll(SCROLL::VERTICAL);
 		w.Append(&dim);
 		w.Append(&panel);
 		w.Append(&titleTxt);
@@ -3690,7 +3710,7 @@ private:
 	Dim dim;
 	Panel panel;
 	GuiText titleTxt;
-	GuiText bodyTxt;
+	RollingText bodyTxt;
 	SkinButton okBtn;
 	SkinButton cancelBtn;
 	PopupDefaultHighlight defaultHighlight;
@@ -5847,11 +5867,12 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"3D covers turn on a big wheel",
-	"The disc drive has a 3D case of its own",
-	"RiftWii uses less memory, and the download is smaller",
-	"Reading the Wii's own files is fixed on a real Wii",
-	"USB controller layouts load again after low memory",
+	"The menu no longer runs out of memory in long sessions",
+	"Screens give their memory back when you leave them",
+	"On Default, USB controllers play as Classic Controllers",
+	"Screenshots from GameCube and USB controllers in Wii games",
+	"Wii U Pro Controller fix for Pro Evolution Soccer 2013",
+	"Bookshelf boxes stay put with other loaders' covers",
 };
 
 static std::string WhatsNewText()
@@ -6779,9 +6800,10 @@ static bool EmulatorRowsPage(const std::string& title, std::vector<FlowRow>& row
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(first);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, page.left + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -7394,9 +7416,10 @@ static void MenuEmulatedNandMiis(const std::string& folder)
 	int active = 0;
 	emulatedList.SetKeysActive(false);
 	NoteCard noteCard(page.left);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, page.left + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	SkinButton leftBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
@@ -8209,12 +8232,14 @@ static int MenuSource(FrontendState& state)
 	// under them; one line, clear of the dip. That leaves 320 - 185 - 10 - 36
 	// = 89 px on a 4:3 menu (about 134 on a widescreen one). "Page 1 of 28"
 	// at 14 px is wider than that, so the old cut ended it in "...".
-	const int sideW = dipLeft - 10 - (36 - wide);  // a widescreen menu's start further out, at its own edge
+	const int sideW = dipLeft - 2 - (36 - wide);  // a widescreen menu's start further out, at its own edge
 	viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-	viewTxt.SetPosition(36 - wide, 354);
+	// About 10 px clear of the bar's line above (y 350) and of the round
+	// buttons' rims below (y 382).
+	viewTxt.SetPosition(36 - wide, 355);
 	viewTxt.SetMaxWidth(sideW);
 	pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	pageTxt.SetPosition(-36 + wide, 354);
+	pageTxt.SetPosition(-36 + wide, 355);
 	// A name while the pointer rests on a round button. Every one of them
 	// (Show, Layout, Search and the gear) shares the bar's status line, so
 	// no name covers a game's tile and none pops up anywhere else.
@@ -8231,17 +8256,17 @@ static int MenuSource(FrontendState& state)
 	// Search and Layout: small, on the bar beside the gear and Show, in
 	// every layout. Channels' icons reach the top corners, and buttons
 	// that moved there when the layout changed felt like a jump.
-	const int searchX = 484 + wide, searchY = 396;
+	const int searchX = 484 + wide, searchY = 394;  // level with the date, clear of the line under them
 	const int layoutX = 120 - wide;
 	const int layoutY = searchY;
 	// The Rift Store: one more small button, left of Search (36 wide and 8
 	// apart, as Search and the gear are). Clear of the date in the dip; the
 	// status line runs under it.
 	const int storeX = searchX - 44;
-	const int statusY = 434;
+	const int statusY = 430;
 	actionHint.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 	actionHint.SetPosition(0, statusY);
-	actionHint.SetMaxWidth(312 + 2 * wide);
+	actionHint.SetMaxWidth(404 + 2 * wide);
 	// The shared hint stays clear of All games, the clock and the date,
 	// and of the hand at either button.
 	int actionHintAlpha = 0;
@@ -8250,30 +8275,49 @@ static int MenuSource(FrontendState& state)
 	std::string clock, date;
 	ClockText(clock, date);
 	// The Wii Menu's way: the clock in the dip, the date under it on the
-	// bar, notices under that.
+	// bar, notices under that, each with room around it.
 	LcdClock lcd(320, 351, 40);
 	lcd.SetClock(clock);
-	GuiText dateTxt(date.c_str(), 22, skin::kInkSoft);
-	Place(dateTxt, 0, 407, true);
-	// Ending by y 456, inside a TV's overscan: one line under the date.
+	GuiText dateTxt(date.c_str(), 20, skin::kInkSoft);
+	// About 9 px under the bottom of the bar's dip (y 401).
+	Place(dateTxt, 0, 406, true);
+	// Ending by y 450, inside a TV's overscan (y 456): one line under the
+	// date, with room between them.
 	// The page's ink: the softer one came to 2:1 on composite.
-	GuiText statusTxt("", 15, skin::kInk);
+	// A long note (the USB drive's, a search that found nothing) steps down
+	// to 13 points; one longer still (a translation of "No games found
+	// (usb:/wbfs, ...)") shows its lines in turn, as a page's long help
+	// does, rather than ending in "...".
+	struct StatusLine : RollingText {
+		using RollingText::RollingText;
+		void SetText(const char* text)
+		{
+			if (Shows(text)) return;  // a note set again keeps its size and its place in the roll
+			GuiText::SetText(text);
+			for (int size = 15; size >= 13; --size) {
+				SetFontSize(size);
+				if (GetTextWidth() <= maxWidth) break;
+			}
+			SetScroll(GetTextWidth() > maxWidth ? SCROLL::VERTICAL : SCROLL::NONE);
+		}
+	};
+	StatusLine statusTxt("", 15, skin::kInk);
 	Place(statusTxt, 0, statusY, true);
-	// The bar's small buttons end at x 156 and start at x 440 (the store's).
-	// The line is below them and keeps x 164..476.
-	statusTxt.SetWrap(true, 312 + 2 * wide, 1);
+	// Under the small buttons, between the round ones (x 110 and 530) with
+	// 8 px to spare on each side.
+	statusTxt.SetWrap(true, 404 + 2 * wide, 1);
 	EmptyHomeNote emptyNote;
 	emptyNote.SetVisible(false);
 	HomeEmptyState emptyState;
 
 	// Inside a TV's overscan: 5% in from the sides and the bottom.
-	SkinButton filterBtn(skin::roundBtn, skin::roundBtnOver, 2, 34 - wide, 376, nullptr,
+	SkinButton filterBtn(skin::roundBtn, skin::roundBtnOver, 2, 34 - wide, 378, nullptr,
 		0, 0, 0, &skin::iconDrives);
 	// Keep the familiar one-press cycle separate from pointing at Show.
 	SkinButton nextFilterBtn(skin::pill, skin::pillOver, 4, 0, 0, nullptr,
 		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X);
 	HideButton(nextFilterBtn);
-	SkinButton settingsBtn(skin::roundBtn, skin::roundBtnOver, 2, 530 + wide, 376, nullptr,
+	SkinButton settingsBtn(skin::roundBtn, skin::roundBtnOver, 2, 530 + wide, 378, nullptr,
 		WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X, PAD_TRIGGER_Z, WIIDRC_BUTTON_Y, &skin::iconGear);
 	// Search: B on a GameCube controller, ZL on a Classic Controller (a
 	// Wii Remote has no button left; point and press A). Small, on the bar
@@ -8379,20 +8423,18 @@ static int MenuSource(FrontendState& state)
 		const bool sourceLimited = g_search.empty() && g_filter != Filter::Homebrew &&
 			riftwii::wii::Settings().home_source != "all";
 		if (sourceLimited) name += std::string(" · ") + HomeSourceName(riftwii::wii::Settings().home_source);
-		if (sourceLimited && wide == 0 && !grid.Channels()) {
+		if (sourceLimited && wide == 0 && !grid.Channels() && !grid.Covers()) {
 			// The corner beside the clock is only 89px in 4:3. A scoped
 			// category gets the full line above the bar, below the tiles.
-			// A widescreen menu's corner has the room, and its covers'
-			// caption needs that line (they are taller); so does the
-			// Channels view's (its grid is taller), where the name is made
-			// smaller to fit the corner, or cut short.
+			// Covers has its focused game card there, and Channels' taller
+			// grid needs that line too, so both keep the name in the corner.
 			Place(viewTxt, 0, 316, true);
 			viewTxt.SetFontSize(14);
 			viewTxt.SetMaxWidth(544 + 2 * wide);
 			viewTxt.SetText(name.c_str());
 		} else {
 			viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-			viewTxt.SetPosition(36 - wide, 354);
+			viewTxt.SetPosition(36 - wide, 355);
 			viewTxt.SetMaxWidth(sideW);
 			setViewText(name);
 		}
@@ -8811,6 +8853,9 @@ static int MenuSource(FrontendState& state)
 		// optional art downloads so those cannot keep the share scan waiting.
 		if (!g_scanning && !g_sdGone && !g_sdRemovalPending && g_networkScanDue &&
 		    !g_networkScanStarted && !riftwii::wii::NetBackgroundBusy()) {
+			// Once per scan: the step after the update check, where a
+			// tester's menu froze with nothing more in the log (2612-629).
+			logf("Home: looking for sd:/riftwii/shares.txt before the network share scan.\n");
 			FILE* shares = fopen("sd:/riftwii/shares.txt", "rb");
 			if (!shares) shares = fopen("sd:/riftwii/shares.txt.bak", "rb");
 			if (shares) {
@@ -8823,6 +8868,9 @@ static int MenuSource(FrontendState& state)
 					logf("Home: the network share scan could not start; network games are not looked for until the next scan.\n");
 				g_networkScanDue = false;
 			} else {
+				// So a card with no list doesn't end its log on the lookup,
+				// which would read like a freeze there.
+				logf("Home: no sd:/riftwii/shares.txt, so there is no network share scan.\n");
 				g_networkScanDue = false;
 				g_networkScanAbsent = !g_networkGames.empty();
 			}
@@ -9504,13 +9552,21 @@ static int MenuSource(FrontendState& state)
 						riftwii::wii::ApplyMenuDisplay();
 						riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
 						riftwii::wii::LoadMenuTheme();
+						if (riftwii::wii::Settings().menu_sounds == "off") riftwii::wii::ReleaseThemeSounds();
+						else riftwii::wii::LoadThemeSounds();
 						// The new card's sound choices, as Settings applies them:
 						// the Wii Menu's effects loaded if now on, and the music
 						// started again from the new theme and settings.
-						riftwii::wii::LoadWiiMenuSounds();
+						if (riftwii::wii::Settings().wii_menu_sounds) riftwii::wii::LoadWiiMenuSounds();
+						else riftwii::wii::ReleaseWiiMenuSounds();
 						riftwii::wii::MenuMusicForgetPick();
-						riftwii::wii::MenuMusicStop();
-						riftwii::wii::MenuMusicStart();
+						if (riftwii::wii::Settings().menu_music == "off") {
+							riftwii::wii::MenuMusicRelease();
+						} else {
+							riftwii::wii::MenuMusicStop();
+							if (!riftwii::wii::Settings().wii_menu_music) riftwii::wii::ReleaseWiiMenuMusic();
+							riftwii::wii::MenuMusicStart();
+						}
 						g_forgetPicturesAfterScan = true;
 						riftwii::wii::SdWriteReset();
 						StartScan();
@@ -9746,6 +9802,9 @@ static int MenuSource(FrontendState& state)
 				logf("Home: all games are now shown\n");
 			}
 			refresh(false);
+			const bool hasApps = std::any_of(entries.begin(), entries.end(),
+				[](const HomeEntry& e) { return e.kind == HomeEntry::Kind::App; });
+			if (!hasApps) riftwii::wii::ForgetAppIcons();
 			matchHomebrewCovers();
 			addCovers();
 			ResumeGui();
@@ -10296,6 +10355,9 @@ static int MenuSource(FrontendState& state)
 			// Shown at once; settings.txt follows a moment later (viewSave).
 			viewSave.ask(false);
 			refresh(false);
+			const bool hasApps = std::any_of(entries.begin(), entries.end(),
+				[](const HomeEntry& e) { return e.kind == HomeEntry::Kind::App; });
+			if (!hasApps) riftwii::wii::ForgetAppIcons();
 			matchHomebrewCovers();
 			addCovers();
 		} else if (rescanBtn.GetState() == STATE::CLICKED) {
@@ -10861,6 +10923,13 @@ static std::string GcFormShortName(const std::string& form)
 	       : form == "gamecube" ? tr("GameCube")
 	                            : tr("Classic");
 }
+// Default's name on the row and in its list: the form an enabled pack asks
+// for (`fromPack`), else USB controllers as Classic Controllers where that
+// applies (`usbClassic`: UsbClassicOnDefault), else Off.
+static std::string GcDefaultName(const std::string& fromPack, bool usbClassic)
+{
+	return tr("Default ({1})", {!fromPack.empty() ? GcFormShortName(fromPack) : usbClassic ? std::string(tr("USB: Classic")) : std::string(tr("Off"))});
+}
 // A "Controllers act as" choice's help (`choice`: one of kGcControllers),
 // on the row for the one in use and in its list for the one the pointer is
 // on (Grant, console 28 Nov). Default names the form an enabled pack asks
@@ -10870,7 +10939,7 @@ static std::string GcFormShortName(const std::string& form)
 // Resident Evil 4 among them): said for that game wherever a form would be
 // used (Classic Controllers as GameCube controllers too), as boot.log says
 // it at launch.
-static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top)
+static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top, bool usbClassic)
 {
 	const std::string notHere = clearsMem1Top ? " " + std::string(tr("Not in this game: it clears the memory RiftWii needs for this.")) : std::string();
 	if (choice == "gamecube")
@@ -10893,7 +10962,8 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 		// Default, with a pack that asks for a form (riftwii-gc-controllers).
 		return tr("Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.",
 		          {GcFormName(fromPack)}) + notHere;
-	return tr("Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.");
+	const std::string usb = usbClassic ? " " + std::string(tr("USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers.")) : std::string();
+	return tr("Default: GameCube controllers work only in games made for them. Pick a Wii controller for them to play as one in this game.") + usb;
 }
 static std::string AspectName(const std::string& v)
 {
@@ -11148,6 +11218,15 @@ static const riftwii::wii::ImageGame* SelectedGcGame(const FrontendState& state)
 // and the rest), without the ones the game page has as tiles. File details
 // are left blank and dimmed until the page has drawn: a slow card must
 // not hold up its first frame.
+// The memory row's value: about how many KB RiftWii's extras take this time
+// (riftwii::wii::EstimateExtras), and whether that's a lot.
+static void SetMemoryRowValue(FlowRow& memory, const riftwii::ExtrasBudget& budget)
+{
+	memory.value = tr("about {1} KB", {std::to_string(riftwii::whole_kb(budget.total()))});
+	if (budget.heavy()) memory.value += std::string(" ") + tr("(a lot)");
+	memory.on = budget.heavy();
+}
+
 static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows, std::vector<RowRef>& refs,
 	bool settingsOnly = false, bool readFiles = true)
 {
@@ -11287,9 +11366,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 	gcControllers.on = gcForm || !gcFromPack.empty();
 	// The row's label says what the choice is for: the choice alone (a long
 	// "As ..." was cut off beside the arrows).
-	gcControllers.value = gcForm                ? GcFormName(game.gc_controllers)
-	                      : !gcFromPack.empty() ? tr("Default ({1})", {GcFormShortName(gcFromPack)})
-	                                            : tr("Default ({1})", {tr("Off")});
+	gcControllers.value = gcForm ? GcFormName(game.gc_controllers) : GcDefaultName(gcFromPack, UsbClassicOnDefault(state));
 	add(gcControllers, {RowRef::What::GcControllers});
 	FlowRow regionStrings;
 	regionStrings.kind = FlowRow::Kind::Toggle;
@@ -11549,9 +11626,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		// A memory estimate is a fact; focus still shows its advice below.
 		memory.kind = FlowRow::Kind::Info;
 		memory.label = tr("Memory for RiftWii's extras");
-		memory.value = tr("about {1} KB", {std::to_string(riftwii::whole_kb(budget.total()))});
-		if (budget.heavy()) memory.value += std::string(" ") + tr("(a lot)");
-		memory.on = budget.heavy();
+		SetMemoryRowValue(memory, budget);
 		rows.push_back(memory);
 		refs.push_back({W::Memory});
 	}
@@ -12567,7 +12642,7 @@ static void RunRowPage(const std::string& title, const std::string& subtitle, st
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(initial);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines (a long translation) rolls up, not cut (CodeRabbit on #651)
@@ -13405,7 +13480,7 @@ static bool ReserveNintendontBuffer(std::size_t bytes)
 		g_nintendontBuffer = nullptr;
 		g_nintendontBufferBytes = 0;
 	}
-	u8* block = skin::Mem2Alloc(bytes);
+	u8* block = skin::Mem2Alloc(bytes, skin::Mem2Part::GameCubeSaveImport);
 	if (!block) return false;
 	g_nintendontBuffer = block;
 	g_nintendontBufferBytes = bytes;
@@ -13415,8 +13490,10 @@ static bool ReserveNintendontBuffer(std::size_t bytes)
 static void ReleaseNintendontBuffer()
 {
 	if (g_nintendontBuffer && skin::Mem2Release(g_nintendontBuffer, g_nintendontBufferBytes)) {
+		const std::size_t released = g_nintendontBufferBytes;
 		g_nintendontBuffer = nullptr;
 		g_nintendontBufferBytes = 0;
+		logf("Nintendont save import: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
 	}
 }
 
@@ -14135,6 +14212,9 @@ static void MenuGetSave(FrontendState& state)
 	riftwii::wii::WaitDriveScan();
 	riftwii::wii::NetWaitForBackground();
 	HaltGui();
+	struct ReleaseSavesOnExit {
+		~ReleaseSavesOnExit() { saves::ReleaseList(); }
+	} releaseSaves;
 	std::string backup, error;
 	if (!saves::HaveList() && !RunSaveDownload(nullptr, "", 0, backup, error)) {
 		logf("Saves: the list could not be downloaded: %s.\n", error.c_str());
@@ -15979,9 +16059,10 @@ static void MenuAbout(const FrontendState& state, riftwii::GameInfo info)
 {
 	while (ShowAbout(state, info)) {
 		riftwii::GameInfo fresh;
-		if (!FetchGameInfo(state, fresh)) return;
+		if (!FetchGameInfo(state, fresh)) break;
 		info = fresh;
 	}
+	riftwii::wii::ReleaseRatingBadges();
 }
 
 // ---------------------------------------------------------------------------
@@ -16309,7 +16390,7 @@ static void MenuCheats(FrontendState& state)
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt(fileNote.c_str(), 15, skin::kInkSoft);
+	RollingText noteTxt(fileNote.c_str(), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a long cheat note rolls up, not cut
@@ -16643,9 +16724,10 @@ static bool MenuPickCodes(const FrontendState& state, std::string& key)
 	// not the way up.
 	const auto firstRow = [&]() { return folder != "sd:" && rows.size() > 1 ? 1 : 0; };
 	list.Select(firstRow());
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	const std::string help = "Open the build's folder and pick its code file (" + state.game_id +
 		".gct). Its gameconfig.txt is read from the same folder, a folder above it or the top of the card.";
 	noteTxt.SetText(help.c_str());
@@ -16804,9 +16886,10 @@ static bool MenuPickMusic(std::string& choice)
 	// In a folder, its first song or folder, not the way up.
 	const auto firstRow = [&]() { return folder.empty() ? 0 : std::min<int>(2, static_cast<int>(rows.size()) - 1); };
 	list.Select(firstRow());
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	const std::string help = tr("Pick a song (.ogg or .mp3) or a playlist (.m3u/.m3u8), or open a folder and pick Shuffle this folder to hear all its songs in a shuffled order.");
 	noteTxt.SetText(help.c_str());
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
@@ -16986,9 +17069,10 @@ static bool MenuPickFolder(std::string& picked, bool packs = false)
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	const std::string help = packs
 		? tr("Open the folder that holds your Riivolution XML files, then pick Use this folder.")
 		: tr("Open the folder that holds your games, then pick Use this folder.");
@@ -17093,9 +17177,10 @@ static bool MenuPackFolder(std::string& folder)
 	};
 	fill();
 	list.Select(0);
-	GuiText noteTxt(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."), 15, skin::kInkSoft);
+	RollingText noteTxt(tr("Choose one more folder on SD or USB to read packs from, after the usual folders. Choices and saves stay on SD."), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -17203,9 +17288,10 @@ static bool MenuGameFolders(std::vector<std::string>& folders)
 	list.SetRows(&rows);
 	// With no folders yet, Add is the only thing to do.
 	list.Select(static_cast<int>(rows.size()) - 1);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	const std::string help = tr("RiftWii always looks for games in wbfs and games. It also looks in these folders, and in the folders inside them. Press a folder to remove it.");
 	noteTxt.SetText(help.c_str());
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
@@ -17410,9 +17496,10 @@ static void MenuMods(FrontendState& state, std::string& scanStatus)
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	int noteWidth = NoteCard::kTextW;  // narrower while the picture is beside it
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
@@ -18068,7 +18155,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	list.SetCards(true);
 	list.SetRows(&rows);
 	list.Select(0);
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, page.left + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, page.Width() - 40, NoteCard::kLines);
 	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines (a long translation) rolls up, not cut
@@ -18098,7 +18185,12 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	// Show the settings already in memory before touching the card.
 	while (FrameTimer == firstFrame) usleep(1000);
 
-	const auto refreshRows = [&] {
+	// `keepFocus` (the automatic refresh): the focus stays on the row it is
+	// on once the new rows are ready (a move made while they were built
+	// counts), found again among them by what it is; and a press made or held while
+	// they were built keeps the old rows, for the press to be handled on the
+	// rows it was made on (false: the next look builds them; CodeRabbit).
+	const auto refreshRows = [&](bool keepFocus = false) -> bool {
 		// Build into separate vectors while the GUI keeps drawing its own.
 		// Read fresh details on each refresh, including a cover that a
 		// download may have finished while this page was open.
@@ -18108,12 +18200,22 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 		BuildGameRows(state, readyRows, readyRefs, true);
 		DecorateGameSettingRows(state, readyRows, readyRefs);
 		HaltGui();
+		if (keepFocus && list.HasPress()) return false;
 		// A press while the GUI ran named a row of the old list.
 		list.GetClicked();
 		list.GetClickedBack();
+		const int selected = keepFocus ? list.Selected() : -1;
+		const bool known = selected >= 0 && static_cast<std::size_t>(selected) < refs.size();
+		const RowRef::What focus = known ? refs[static_cast<std::size_t>(selected)].what : RowRef::What::Memory;
 		rows.swap(readyRows);
 		refs.swap(readyRefs);
 		list.Refresh();
+		for (std::size_t i = 0; known && i < refs.size(); ++i)
+			if (refs[i].what == focus) {
+				list.Select(static_cast<int>(i));
+				break;
+			}
+		return true;
 	};
 	refreshRows();
 	ResumeGui();
@@ -18265,8 +18367,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				// kGcControllers' order: Default first, named as on the row
 				// (what an enabled pack asks for, else Off).
 				const std::string fromPack = state.model.pack_gc_controllers();
-				labels.push_back(!fromPack.empty() ? tr("Default ({1})", {GcFormShortName(fromPack)})
-				                                   : tr("Default ({1})", {tr("Off")}));
+				labels.push_back(GcDefaultName(fromPack, UsbClassicOnDefault(state)));
 				int set = 0;
 				for (std::size_t i = 1; i < sizeof(kGcControllers) / sizeof(kGcControllers[0]); ++i) {
 					if (game.gc_controllers == kGcControllers[i]) set = static_cast<int>(i);
@@ -18280,11 +18381,44 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 	};
 	int shownRow = -1;
 	bool done = false;
+	// "Controllers act as" on Default names USB controllers as Classic
+	// Controllers when one is plugged in: a pad plugged in or pulled out
+	// while this page is open changes the row and its help, as the launch
+	// would see it (CodeRabbit). Looked at about twice a second, against
+	// what the row shows (a rebuilt row may already have it).
+	unsigned usbLook = 0;
 	while (!done)
 	{
 		usleep(10000);
 		HaltGui();
 		ClearStaleButtons({&backBtn.button});
+
+		if (++usbLook >= 50) {
+			usbLook = 0;
+			const riftwii::GameSettings& game = state.model.game;
+			const bool gcForm = game.gc_controllers == "classic" || game.gc_controllers == "nunchuk" ||
+			                    game.gc_controllers == "sideways" || game.gc_controllers == "pointing" ||
+			                    game.gc_controllers == "gamecube";
+			if (!gcForm) {
+				const std::string label = GcDefaultName(state.model.pack_gc_controllers(), UsbClassicOnDefault(state));
+				bool changed = false;
+				for (std::size_t i = 0; i < refs.size() && i < rows.size(); ++i) {
+					// (A dimmed row says "Not applied": left as it is.)
+					if (refs[i].what != RowRef::What::GcControllers || rows[i].dim || rows[i].value == label) continue;
+					changed = true;
+					break;
+				}
+				// The memory row counts the Classic Controller stand-in on
+				// Default too: it changes with the label, and comes or goes
+				// with it where nothing else is counted (BuildGameRows lists
+				// it only with something in it). So the rows are built again,
+				// the focus kept on the row it was on (CodeRabbit). Not with a
+				// press waiting: it is handled below first, and the next look
+				// builds them (CodeRabbit).
+				if (changed && !list.HasPress() && refreshRows(true))
+					shownRow = -1;  // its help again, below
+			}
+		}
 
 		const int row = list.Selected();
 		if (row != shownRow && row >= 0 && static_cast<std::size_t>(row) < refs.size()) {
@@ -18324,7 +18458,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::GcControllers)
 				// The chosen one's help (GcControllersHelp).
 				say(GcControllersHelp(gameSettings.gc_controllers, state.model.pack_gc_controllers(),
-					(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id))));
+					(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)),
+					UsbClassicOnDefault(state)));
 			else if (ref.what == RowRef::What::RegionStrings)
 				say(tr("Lets an imported game use the country names it expects."));
 			else if (ref.what == RowRef::What::Language)
@@ -18470,7 +18605,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 						constexpr int kGcChoices = static_cast<int>(sizeof(kGcControllers) / sizeof(kGcControllers[0]));
 						if (ref.what == RowRef::What::GcControllers && i >= 0 && i < kGcChoices)
 							return GcControllersHelp(kGcControllers[i], state.model.pack_gc_controllers(),
-								(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)));
+								(riftwii::game_clears_mem1_top(state.game_id) && riftwii::game_runs_no_mem2_code(state.game_id)), UsbClassicOnDefault(state));
 						return about;
 					};
 					RunRowPage(actedRow.label, gameName, choiceRows, choiceHelp,
@@ -18980,7 +19115,7 @@ static bool ShowNetShareGame(FrontendState& state, const riftwii::netshare::Game
 	Place(source, contentX, 130);
 	source.SetWrap(true, contentWidth, 1);
 	std::string message = launchable ? reasons : tr(why.c_str());
-	GuiText note(message.c_str(), 18, skin::kInk);
+	RollingText note(message.c_str(), 18, skin::kInk);
 	Place(note, contentX, 160);
 	note.SetWrap(true, contentWidth, 4);
 	note.SetScroll(SCROLL::VERTICAL);
@@ -19281,7 +19416,7 @@ static int MenuHome(FrontendState& state)
 	HideButton(reportBtn);
 	// Both help lines fit above the controls band, even at 4:3. Longer
 	// errors and translated help scroll through this same two-line area.
-	GuiText statusTxt("", 15, skin::kInkSoft);
+	RollingText statusTxt("", 15, skin::kInkSoft);
 	Place(statusTxt, page.left, 366);
 	statusTxt.SetWrap(true, page.Width(), 2);
 	statusTxt.SetScroll(SCROLL::VERTICAL);
@@ -20202,18 +20337,24 @@ static void GcAdapterTestPage()
 	GuiText titleTxt(tr("USB controllers"), 30, skin::kInk);
 	Place(titleTxt, 40, 28);
 	TitleBand titleBand;
-	Panel panel(skin::panelSettings, 34, 76);
+	// A shorter panel than the Settings one, so the buttons fit between it
+	// and the bar's line (they sat on the line, over the Back prompt, and
+	// the note's last line on the panel's edge). Its sheet ends near 340.
+	Panel panel(skin::panelSettings, 34, 76, 0, 272);
 	GuiText statusTxt("", 18, skin::kInk);
 	Place(statusTxt, 56, 96);
 	GuiText hidTxt("", 15, skin::kInkDim);
 	Place(hidTxt, 56, 122);
 	GuiText portTxt[GCAD_PORTS] = {GuiText("", 17, skin::kInkSoft), GuiText("", 17, skin::kInkSoft),
 		GuiText("", 17, skin::kInkSoft), GuiText("", 17, skin::kInkSoft)};
-	for (unsigned p = 0; p < GCAD_PORTS; ++p) Place(portTxt[p], 56, 154 + static_cast<int>(p) * 32);
-	GuiText noteTxt(tr("Press buttons on a controller in the adapter, or on a USB pad, to see them here. In a game that supports the GameCube controller, they fill the ports that have no controller plugged in."),
+	for (unsigned p = 0; p < GCAD_PORTS; ++p) Place(portTxt[p], 56, 150 + static_cast<int>(p) * 26);
+	RollingText noteTxt(tr("Press buttons on a controller in the adapter, or on a USB pad, to see them here. In a game that supports the GameCube controller, they fill the ports that have no controller plugged in."),
 		15, skin::kInkDim);
-	Place(noteTxt, 56, 288);
+	// Three lines end near 318, about as far above the sheet's edge as the
+	// status line is below its top.
+	Place(noteTxt, 56, 258);
 	noteTxt.SetWrap(true, 528, 3);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a longer translation rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 326, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -20221,9 +20362,9 @@ static void GcAdapterTestPage()
 	prompts.Add("B", tr("Back"));
 	// Which IOS reaches the adapter: games run on a d2x cIOS, the menu on
 	// IOS 58 (a Wii U's front ports work in the menu only).
-	SkinButton checkBtn(skin::pill, skin::pillOver, 4, 56, 380, tr("Check each cIOS"),
+	SkinButton checkBtn(skin::pill, skin::pillOver, 4, 56, 348, tr("Check each cIOS"),
 		WPAD_BUTTON_1 | WPAD_CLASSIC_BUTTON_Y, PAD_BUTTON_Y, WIIDRC_BUTTON_X);
-	SkinButton importBtn(skin::pill, skin::pillOver, 4, 328, 380, tr("Import from Nintendont"), 0, 0, 0);
+	SkinButton importBtn(skin::pill, skin::pillOver, 4, 328, 348, tr("Import from Nintendont"), 0, 0, 0);
 	// The French label is the widest of the six translations.
 	importBtn.text.SetFontSize(16);
 
@@ -21260,9 +21401,10 @@ static bool MenuThemeBrowser(const std::string& activeTheme)
 	GuiText factsTxt("", 14, skin::kInkSoft);
 	Place(factsTxt, kPreviewX, kPreviewY + ThemePreview::kHeight + 10);
 	factsTxt.SetWrap(true, ThemePreview::kWidth, 4);
-	GuiText noteTxt(tr("Getting the list of themes..."), 15, skin::kInkSoft);
+	RollingText noteTxt(tr("Getting the list of themes..."), 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -21566,9 +21708,10 @@ static void MenuRiiTag(const std::string& discordId)
 	pictureTxt.SetAlignment(ALIGN_H::CENTRE, ALIGN_V::TOP);
 	pictureTxt.SetPosition(0, RiiTagPicture::kY + riftwii::kRiiTagShownHeight / 2 - 10);
 	NoteCard noteCard;
-	GuiText noteTxt("", 15, skin::kInkSoft);
+	RollingText noteTxt("", 15, skin::kInkSoft);
 	Place(noteTxt, NoteCard::kTextX, NoteCard::kTextY);
 	noteTxt.SetWrap(true, NoteCard::kTextW, NoteCard::kLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
 		WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B, PAD_BUTTON_B, WIIDRC_BUTTON_B);
 	HideButton(backBtn);
@@ -22444,7 +22587,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			option(tr("Channel background"), settings.channel_background == "card" ? tr("White") : tr("Transparent"),
 				settings.channel_background == "card", kChannelBackground);
 		}
-		if (settings.home_tiles == "channels" || settings.home_tiles == "covers") {
+		if (settings.home_tiles == "channels") {  // Covers shows no other pages
 			option(tr("Pages at the sides"), settings.page_peek == "off" ? tr("Off") : tr("On"),
 				settings.page_peek != "off", kPagePeek, FlowRow::Kind::Toggle);
 		}
@@ -22841,9 +22984,10 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	list.Select(twoPane ? pane->rowMemory[static_cast<int>(section)] : 0);
 	if (twoPane) list.SetKeysActive(false);
 	const int noteLines = NoteCard::kLines;  // four lines of 13 points end at y 402 at 4:3, 15 points at y 410 at 16:9
-	GuiText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
+	RollingText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
 	Place(noteTxt, noteX + 36, NoteCard::kTextY);
 	noteTxt.SetWrap(true, noteW, noteLines);
+	noteTxt.SetScroll(SCROLL::VERTICAL);  // a note longer than its lines rolls up, not cut
 	if (searching && rows.empty()) noteTxt.SetText(tr("No settings match \"{1}\".", {query}).c_str());
 
 	SkinButton backBtn(skin::pill, skin::pillOver, 4, 198, 406, "Back",
@@ -22900,7 +23044,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kChannelBackground:
 				return tr("Put a white background behind channel banners.");
 			case kGridSpacing: return tr("Roomy makes Names and Channels tiles smaller and farther apart.");
-			case kPagePeek: return tr("Point at a page edge and press A to open it in Channels or Covers.");
+			case kPagePeek: return tr("Point at a page edge and press A to open that page.");
 			case kWidescreen: return tr("Match the menu to your TV so pictures keep their shape.");
 			case kScreenSize: return tr("Make the menu smaller if your TV cuts off the edges.");
 			case kTheme: return tr("Change the menu's colors and pictures.");
@@ -22930,7 +23074,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kPageBannerSound: return tr("Play the game's music when you open its page.");
 			case kDiscArt: return tr("Show the disc under the box on the game's page.");
 			case kMusicFile: return MusicFileNote(settings.music_file);
-			case kMusic: return (riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii.");
+			case kMusic: return (settings.menu_music != "on" || riftwii::wii::MenuMusicFound()) ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii.");
 			case kServer: return tr("Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.");
 			case kOnline:
 				return tr("Let RiftWii get files and updates online. Your saved files still work when this is off.");
@@ -23432,14 +23576,30 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				}
 				case kWiiSounds:
 					settings.wii_menu_sounds = !settings.wii_menu_sounds;
-					if (saveOrUndo()) riftwii::wii::LoadWiiMenuSounds();
+					if (saveOrUndo()) {
+						if (!settings.wii_menu_sounds) {
+							riftwii::wii::ReleaseWiiMenuSounds();
+							note(help(kWiiSounds));
+						} else {
+							// With MEM2 short they wait for the next start (LoadWiiMenuSounds).
+							// The note is set either way, so turning them off again takes
+							// back the promise of a note left from the last press.
+							const bool loaded = riftwii::wii::LoadWiiMenuSounds();
+							note(loaded ? help(kWiiSounds) : tr("The Wii Menu sounds start the next time RiftWii starts."));
+						}
+					}
 					rebuild();
 					break;
 				case kWiiMusic:
 					settings.wii_menu_music = !settings.wii_menu_music;
 					if (saveOrUndo()) {
 						riftwii::wii::MenuMusicStop();
+						if (!settings.wii_menu_music) riftwii::wii::ReleaseWiiMenuMusic();
+						riftwii::wii::WiiMenuMusicForgetHeldBack();
 						riftwii::wii::MenuMusicStart();
+						// With MEM2 short it waits for the next start (WiiMenuMusicFound).
+						const bool heldBack = settings.wii_menu_music && riftwii::wii::WiiMenuMusicHeldBack();
+						note(heldBack ? tr("The Wii Menu music starts the next time RiftWii starts.") : help(kWiiMusic));
 					}
 					rebuild();
 					break;
@@ -23449,8 +23609,11 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					while (at < 3 && settings.menu_sounds != kSoundChoices[at]) ++at;
 					settings.menu_sounds = kSoundChoices[((at % 3) + 3 + direction) % 3];
 					// Applied only once it is saved, so a failed save leaves the old sound.
-					if (saveAndNote(tr("Quiet makes the pointer click softer.")))
+					if (saveAndNote(tr("Quiet makes the pointer click softer."))) {
 						ApplyMenuSounds();
+						if (settings.menu_sounds == "off") riftwii::wii::ReleaseThemeSounds();
+						else riftwii::wii::LoadThemeSounds();
+					}
 					rebuild();
 					break;
 				}
@@ -23516,10 +23679,18 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kMusic:
 					settings.menu_music = settings.menu_music == "off" ? "on" : "off";
 					if (saveOrUndo()) {
-						if (settings.menu_music == "off") riftwii::wii::MenuMusicStop();
+						riftwii::wii::WiiMenuMusicForgetHeldBack();
+						if (settings.menu_music == "off") riftwii::wii::MenuMusicRelease();
 						else riftwii::wii::MenuMusicStart();
 						// The note depends on whether music was found, so it follows the start.
-						note((riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii."));
+						// Wii Menu music held back for want of MEM2 (WiiMenuMusicFound) plays
+						// RiftWii's own meanwhile, and says it waits for the next start.
+						const bool wiiMusicHeldBack = settings.menu_music == "on" && settings.wii_menu_music &&
+							riftwii::wii::WiiMenuMusicHeldBack();
+						if (wiiMusicHeldBack) note(tr("The Wii Menu music starts the next time RiftWii starts."));
+						// Off is checked first: asking whether music is found could load the
+						// Wii Menu's just given back.
+						else note((settings.menu_music != "on" || riftwii::wii::MenuMusicFound()) ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii."));
 					}
 					rebuild();
 					break;

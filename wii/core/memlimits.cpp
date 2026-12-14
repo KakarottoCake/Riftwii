@@ -64,10 +64,8 @@ void Init() {
 
 void* TryMem2Alloc(std::size_t& bytes) {
     if (g_mem1_floor == 0 || bytes == 0 || bytes > kMaxCheckedBytes) return nullptr;
-    // The early update pack must be freeable after the menu has taken art.
-    // An arena allocation would be trapped below that art. A heap block
-    // larger than all of MEM1's heap can only be handed out in MEM2; its
-    // free list remains usable after later arena allocations split the heap.
+    // Keep the early update pack on malloc's free list so other heap users
+    // can reuse it even if menu art has since grown above it.
     const std::size_t mem1_bytes = kMem1Ceiling > g_mem1_floor ? kMem1Ceiling - g_mem1_floor : 0;
     bytes = std::max(bytes, mem1_bytes + 32);
     // malloc/memalign return null when _sbrk_r refuses growth. Only
@@ -149,7 +147,7 @@ void TestBallast() {
     if (pieces > sizeof(g_pieces) / sizeof(g_pieces[0])) pieces = sizeof(g_pieces) / sizeof(g_pieces[0]);
     for (unsigned i = 0; i < pieces; ++i) {
         g_pieces[i] = std::malloc(256 << 10);
-        skin::Mem2Alloc(64);
+        skin::Mem2Alloc(64, skin::Mem2Part::TestBuild);
     }
     for (unsigned i = 0; i < pieces; i += 2) {
         std::free(g_pieces[i]);
@@ -205,17 +203,48 @@ u32 KernelHeapFree() {
     return free_bytes;
 }
 
+namespace {
+// The heap's bytes past MEM2's floor, kept by _sbrk_r's wrapper (below).
+volatile u32 g_heap_bytes_in_mem2 = 0;
+// The MEM2 by part line, written in place: LogUsage also runs when the
+// heap is out of memory. A second LogUsage at once could mix two lines.
+char g_parts_line[1024];
+}  // namespace
+
 void LogUsage(const char* when) {
+    // Every sample first, with interrupts off, then the lines: writing one
+    // can wait on the SD card while another thread takes MEM2, and the
+    // parts must add up to the MEM2 taken they are set against.
+    u32 level;
+    _CPU_ISR_Disable(level);
     const u32 mem1_lo = Address(SYS_GetArena1Lo());
     const u32 mem1_hi = Address(SYS_GetArena1Hi());
     const u32 mem2_lo = Address(SYS_GetArena2Lo());
     const u32 mem2_hi = Address(SYS_GetArena2Hi());
-    // Taken: by the heap, the menu's textures and font, never given back.
-    // (mallinfo would count the gap between the banks as in use once the
-    // heap has spilled into MEM2.)
+    const u32 reusable = skin::Mem2ReusableBytes();
+    const u32 heap_in_mem2 = g_heap_bytes_in_mem2;
+    const Mem2PartBytes parts = skin::Mem2Parts();
+    _CPU_ISR_Restore(level);
+    // Count menu gaps as free, but distinguish them from room for malloc.
+    const u32 reserved = mem2_lo > kMem2Floor ? mem2_lo - kMem2Floor : 0;
+    const u32 shared = mem2_hi > mem2_lo ? mem2_hi - mem2_lo : 0;
     logf("Memory (%s): MEM1 %u KiB taken, %u KiB free; MEM2 %u KiB taken, %u KiB free\n", when,
          Kib(mem1_lo - g_mem1_floor), Kib(mem1_hi > mem1_lo ? mem1_hi - mem1_lo : 0),
-         Kib(mem2_lo > kMem2Floor ? mem2_lo - kMem2Floor : 0), Kib(mem2_hi > mem2_lo ? mem2_hi - mem2_lo : 0));
+         Kib(reserved - std::min(reserved, reusable)), Kib(shared + reusable));
+    if (reusable) {
+        logf("Memory (%s): %u KiB of free MEM2 is in gaps only the menu can reuse.\n", when, Kib(reusable));
+    }
+    // Who holds MEM2: the heap's pieces there, each part's Mem2Alloc blocks,
+    // and the rest (IOS's and libogc's own, the menu blocks' 32-byte labels)
+    // as not named. The menu's free gaps are not taken. Untagged blocks are
+    // in the ledger too; the summary adds them to the rest, so they are
+    // taken off here like every other part.
+    const u32 mem2_taken = reserved - std::min(reserved, reusable);
+    u32 accounted = heap_in_mem2;
+    for (const u32 part_bytes : parts) accounted += part_bytes;
+    const u32 outside_ledger = mem2_taken > accounted ? mem2_taken - accounted : 0;
+    mem2_parts_summary(parts, heap_in_mem2, outside_ledger, g_parts_line, sizeof(g_parts_line));
+    logf("Memory (%s): MEM2 by part: %s\n", when, g_parts_line);
     logf("Memory (%s): kernel heap %u KiB free of 64\n", when, Kib(KernelHeapFree()));
     if (mem1_hi > kMem1Ceiling || mem2_lo < kMem2Floor) {
         logf("Memory: LIMITS BROKEN: arena 1 ends at 0x%08x, arena 2 starts at 0x%08x\n", mem1_hi, mem2_lo);
@@ -243,7 +272,22 @@ Segment g_segments[64];
 volatile u32 g_segment_count = 0;
 volatile bool g_segments_lost = false;
 
+// The bytes of [low, high) past MEM2's floor.
+u32 BytesInMem2(u32 low, u32 high) {
+    const u32 from = std::max(low, kMem2Floor);
+    return high > from ? high - from : 0;
+}
+
 void NoteGrowth(u32 start, s32 incr) {
+    // Counted apart from the table, so growth past its 64 pieces (the
+    // covers taking MEM2 between growths) still shows as the heap's.
+    if (incr > 0) {
+        g_heap_bytes_in_mem2 += BytesInMem2(start, start + static_cast<u32>(incr));
+    } else if (incr < 0) {
+        const u32 shrunk = BytesInMem2(start - static_cast<u32>(-incr), start);
+        const u32 counted = g_heap_bytes_in_mem2;
+        g_heap_bytes_in_mem2 = counted - std::min(counted, shrunk);
+    }
     const u32 n = g_segment_count;
     if (n > 0 && g_segments[n - 1].end == start) {
         g_segments[n - 1].end = start + static_cast<u32>(incr);

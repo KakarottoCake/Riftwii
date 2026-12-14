@@ -16,6 +16,9 @@ namespace riftwii::wii {
 // trying the theme before the selected Wii Menu source. Call after
 // LoadMenuTheme, before the first GuiSound.
 void LoadThemeSounds();
+// Stops any voice playing a theme sound and releases the theme's PCM buffers
+// when menu sounds are switched off. Call with the GUI halted.
+void ReleaseThemeSounds();
 bool ThemeClickSoundFound();
 
 }  // namespace riftwii::wii

@@ -40,6 +40,13 @@ void MenuMusicUpdate();
 void MenuMusicService();
 // Stops it; before audio is shut down and before any launch.
 void MenuMusicStop();
+// Stops menu music and releases its MEM2 song buffer (and Wii Menu music
+// buffers when Wii Menu music is off or music is off). Call with GUI halted.
+void MenuMusicRelease();
+// Called by plugin::ShutdownAll so an MP3 song stops cleanly before the
+// mp3 plugin is unloaded and restarts afterwards while the menu is open.
+bool MenuMusicPauseForPluginShutdown();
+void MenuMusicResumeAfterPluginShutdown();
 // Before the music is started again for another SD card: forgets the pick's
 // songs and whether it failed, so they are read again.
 void MenuMusicForgetPick();

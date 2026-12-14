@@ -6,6 +6,7 @@
 #include <string>
 
 #include "libwiigui/gui.h"
+#include "riftwii/mem2ledger.hpp"
 
 // The menu's look: a light, Wii-Menu-like theme drawn by RiftWii itself.
 // Every panel, tile, button, icon and the pointer is painted once at start
@@ -14,6 +15,10 @@
 // (wii/menu/menutheme.hpp, docs/THEMES.md) changes the colours below and may
 // replace any painted picture with its own PNG.
 namespace riftwii::wii::skin {
+
+// So callers can write skin::Mem2Part::Covers.
+using riftwii::Mem2Part;
+using riftwii::Mem2PartBytes;
 
 // The theme's colours: RiftWii's own until Init() reads the theme.
 extern GXColor kInk, kInkSoft, kInkDim, kClock, kAccent, kAccentInk, kWarn;
@@ -121,11 +126,23 @@ extern Tex background;                   // 640x480, a theme's (else none: GuiBa
 extern Tex backgroundWide, barWide;
 
 // Takes `bytes` of MEM2, 32-byte aligned, for the rest of the menu phase;
-// nullptr when MEM2 is full.
-u8* Mem2Alloc(std::size_t bytes);
-// Gives `block` (what Mem2Alloc returned for `bytes`) back when it is the
-// last thing taken; false when another was taken after it.
+// nullptr when MEM2 is full. `part` is who holds it, for the memory log's
+// "MEM2 by part" line (riftwii/mem2ledger.hpp).
+u8* Mem2Alloc(std::size_t bytes, Mem2Part part = Mem2Part::NotNamed);
+// Return a live Mem2Alloc block with its original size, in any order.
 bool Mem2Release(u8* block, std::size_t bytes);
+// How much of MEM2 each part holds now (the memory log's "MEM2 by part").
+Mem2PartBytes Mem2Parts();
+// For the memory log, sampled with interrupts off alongside the arena ends.
+std::size_t Mem2ReusableBytes();
+// MEM2 the arena keeps free for the menu's heap, which grows into the same
+// arena from its low end. What a feature takes for the rest of the session
+// late in it has to stop short of this: the covers' slots (covers.cpp) and
+// the Wii Menu's sounds and music turned on in Settings (wiimenusounds.cpp).
+constexpr std::size_t kMem2KeptForHeap = 12u << 20;
+// MEM2 still free at the arena's low end, where the heap can grow (the
+// menu's own reusable gaps not counted).
+std::size_t Mem2Free();
 
 // A hover name's rounded box (riftwii/skinpaint.hpp), `w` x `h` plus
 // its shadow's margin; painted once per size and kept.

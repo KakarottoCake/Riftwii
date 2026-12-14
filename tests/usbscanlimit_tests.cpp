@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "usbscanlimit.hpp"
+#include "riftwii/mem2ledger.hpp"
 #include "riftwii/usbscan.hpp"
 #include <gccore.h>
 
@@ -157,7 +158,7 @@ void logf(const char* format, ...) {
     last_log = message;
 }
 namespace skin {
-unsigned char* Mem2Alloc(std::size_t size) {
+unsigned char* Mem2Alloc(std::size_t size, riftwii::Mem2Part) {
     static std::array<unsigned char, riftwii::UsbScanPool::kSlots * 16 * 1024> buffer;
     ++allocations;
     EXPECT(size <= buffer.size());

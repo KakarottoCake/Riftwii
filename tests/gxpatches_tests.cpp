@@ -114,6 +114,16 @@ void test_protected() {
         EXPECT_TRUE(gc_code_fixes("GEDP01").empty());  // other regions: their addresses are not known
         EXPECT_TRUE(gc_code_fixes("GMSE01").empty());
     }
+    {
+        const auto fixes = gc_code_fixes("GQPE78");
+        EXPECT_EQ(fixes.size(), 1u);
+        if (fixes.size() == 1u) {
+            EXPECT_EQ(fixes[0].address, 0x800D3570u);
+            EXPECT_EQ(fixes[0].expected, 0x3C600006u);
+            EXPECT_EQ(fixes[0].replacement, 0x3C600004u);
+        }
+        EXPECT_TRUE(gc_code_fixes("GQPP78").empty());
+    }
     EXPECT_FALSE(gc_keeps_aram_addresses("GALE01"));
     EXPECT_TRUE(gc_loads_use_queued_heap("GLMP01"));
     EXPECT_TRUE(gc_loads_use_queued_heap("GLME01"));

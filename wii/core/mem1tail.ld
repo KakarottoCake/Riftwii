@@ -12,15 +12,14 @@
  *   __riftwii_blank_end):
  *   thread stacks, read bounces, the shelf's backdrop pictures, a launch's
  *   low-memory copy, the menu's GX FIFO and the crash screen's fallback
- *   stack, about 740 KiB.
+ *   stack, about 420 KiB.
  *   Each is written before it is read, and only once main runs, so the DSP
  *   code libogc's start-up leaves at 0x81000000 can land in any of them.
  *   The line may fall anywhere in this part, at least 4 KiB from either
  *   end (tools/check_mem1_line.py).
  * - .mem1late, right after it: buffers that do need to start zeroed, the
- *   launch's two USB controller snapshots (wii/hooks/padhook.cpp) and the
- *   zero-filled sections of the libraries Makefile.wii links from renamed
- *   copies (.latebss: the Bluetooth stack's packet pools, about 290 KiB).
+ *   launch's two USB controller snapshots (wii/hooks/padhook.cpp) and any
+ *   library pools moved here by Makefile.wii (LATE_BSS_LIBS).
  *   crt0 clears everything from .sbss to __bss_end before anything runs,
  *   these sections included, so they start zeroed as they did in .bss, and
  *   the line is never in them.

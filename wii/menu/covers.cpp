@@ -61,7 +61,7 @@ constexpr int kPoolMin = 49;
 // library of 351 games and 50 channels that had them all (2611-198) ran
 // out of memory at its next download. Its covers take turns instead: the
 // slots longest not drawn are read again when their games come back.
-constexpr std::size_t kKeepFreeForOthers = 12u << 20;
+constexpr std::size_t kKeepFreeForOthers = skin::kMem2KeptForHeap;
 
 std::string CoverPath(const std::string& id) { return std::string(kCoverDir) + "/" + id + ".rwc"; }
 // An empty file: GameTDB had no cover when it was written.
@@ -400,14 +400,17 @@ void* LoaderMain(void*) {
         // shown: the first set's download replaces it (CoverWanted).
         const bool wrong_set = !ok && !app && !emulator && !banner && StoredIsSecond(game) && !CoverSecondSet(game);
         if (!ok && !app && !banner && cache_allowed && !wrong_set) ok = ReadStoredCover(game, slot->data);
-        if (!ok && !app && !emulator && !banner && ReadLoaderCover(game, local)) {
-            std::memcpy(slot->data, local.data() + kCoverHeaderSize, kCoverPixelBytes);
-            ok = own = true;
-        }
-        if (ok) DCFlushRange(slot->data, pixel_bytes);
         // GameTDB's full box art is of the first set only: a second-set
         // cover comes before it, as the player's own does.
         const bool second_set = ok && !own && !mod_cover && !app && !emulator && !banner && StoredIsSecond(game);
+        // Another loader's front is a fallback, not the player's own PNG
+        // or a second-set download. Neither should hide a full box just
+        // because the fallback finished loading (#595).
+        if (!ok && !app && !emulator && !banner && ReadLoaderCover(game, local)) {
+            std::memcpy(slot->data, local.data() + kCoverHeaderSize, kCoverPixelBytes);
+            ok = true;
+        }
+        if (ok) DCFlushRange(slot->data, pixel_bytes);
 
         LWP_MutexLock(g_lock);
         g_reading = false;
@@ -450,7 +453,7 @@ void Reserve(int covers) {
         return;
     }
     for (int more = covers - g_slots; more > 0; more /= 2) {
-        u8* block = skin::Mem2Alloc(static_cast<std::size_t>(more) * kCoverPixelBytes);
+        u8* block = skin::Mem2Alloc(static_cast<std::size_t>(more) * kCoverPixelBytes, skin::Mem2Part::Covers);
         if (!block) continue;
         Lock lock;
         for (int i = 0; i < more; ++i) g_pool[g_slots + i].data = block + static_cast<std::size_t>(i) * kCoverPixelBytes;
@@ -826,7 +829,7 @@ const u8* EmulatorBannerTexture(const std::string& game_id) {
     const std::string key = emulator_banner_key(game_id, skin::WideMenu());
     if (key.empty() || !Started()) return nullptr;
     if (g_bannerSlots == 0) {
-        u8* block = skin::Mem2Alloc(kBannerPoolMax * kEmulatorBannerPixelBytes);
+        u8* block = skin::Mem2Alloc(kBannerPoolMax * kEmulatorBannerPixelBytes, skin::Mem2Part::ChannelBanners);
         if (!block) return nullptr;
         Lock lock;
         for (int i = 0; i < kBannerPoolMax; ++i)

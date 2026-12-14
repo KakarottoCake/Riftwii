@@ -19,8 +19,9 @@ enum class CodeOwner : std::uint8_t {
     Pad,          // the GameCube adapter's and the stand-in's hooks, and the MEM2 set-up rewrites they need
     Screenshots,  // the screenshot hook
     Crashes,      // the crash recorder
+    Translator,   // a code build's Wii U Pro Controller translator alone, on IOS_IoctlvAsync (#710)
 };
-constexpr unsigned kCodeOwners = 3;
+constexpr unsigned kCodeOwners = 4;
 
 // The memory the ledger reads and writes: the Wii's own, or a test's.
 class CodeMemory {
@@ -64,8 +65,9 @@ struct LedgerHook {
 };
 
 struct CodeLedger {
-    // The pad's sites, the screenshots' two, the crash recorder's two, room
-    // for more (static_assert below); a bit each in `needs`.
+    // The pad's sites, the screenshots' two, the crash recorder's two, the
+    // translator's one, room for more (static_assert below); a bit each in
+    // `needs`.
     static constexpr unsigned kMaxHooks = 32;
     // Each MEM2 mapping of the game's set-ups (scan_mem2_code; every scanned
     // game has 5 set-ups, 11 mappings).
@@ -96,7 +98,8 @@ struct CodeLedger {
     int find(CodeOwner owner, std::uint32_t function) const;
 };
 static_assert(CodeLedger::kMaxHooks <= 64, "a bit each in LedgerHook::needs");
-static_assert(CodeLedger::kMaxHooks >= kPadHookSites + 4 + 4, "the pad's sites, the screenshots' and crashes', spare");
+static_assert(CodeLedger::kMaxHooks >= kPadHookSites + 4 + 4 + 1,
+              "the pad's sites, the screenshots' and crashes', the translator's, spare");
 
 // MEM2-top extras have no MEM1 fallback. Require a complete known scan,
 // then check every window after patches before rewriting any mapping.

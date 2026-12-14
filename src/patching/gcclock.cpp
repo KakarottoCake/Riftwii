@@ -112,6 +112,53 @@ std::vector<GcClockFix> find_gc_clock_values(const GcCodeReader& read, const std
     return fixes;
 }
 
+std::vector<GcMovieTimerFix> find_gc_movie_timers(const GcCodeReader& read, const std::vector<GcTextRange>& text,
+                                                 const GcClocks& running) {
+    std::vector<GcMovieTimerFix> fixes;
+    if (running.bus != kWiiClocks.bus) return fixes;
+
+    // Battle for Bikini Bottom's Bink player advances 45 frames a second
+    // instead of 30 in Wii mode. Match the conversion, not the game ID or
+    // a lone 40500, which need not be a clock. The high tick word accounts
+    // for whole milliseconds per wrap; the remainder is multiplied by the
+    // reciprocal and shifted right 47 bits (mulhwu followed by srwi 15).
+    constexpr std::uint32_t conversion[] = {
+        0x3C000001, 0x60009E40, 0x38800000, 0x7FEAF810, 0x7FC9F110,
+        0x60849E34, 0x7FCCF378, 0x3CC0CF20, 0x7D4C01D6, 0x60C649A1,
+        0x7D435378, 0x7D632016, 0x7D8321D6, 0x7FECF810, 0x7FCBF110,
+        0x7C1E31D6, 0x7D3F3016, 0x7D290214, 0x55288BFE, 0x7C681A14,
+    };
+    constexpr std::uint32_t ticks = gc_time_base_hz(kWiiClocks) / 1000;
+    constexpr std::uint32_t quotient = (1ull << 32) / ticks;
+    constexpr std::uint32_t multiplier = ((1ull << 47) + ticks - 1) / ticks;
+    static_assert((quotient >> 16) == 1 && ticks < 65536, "Bink's upper halves must still fit");
+    for (const GcTextRange& range : text) {
+        for (std::uint32_t at = range.start; at < range.end && range.end - at >= sizeof conversion; at += 4) {
+            std::uint32_t cursor = at;
+            for (std::uint32_t expected : conversion) {
+                std::uint32_t word = 0;
+                if (!read(cursor, word)) break;
+                // A game whose hardware addresses are ORed in (gcnative.cpp's
+                // ori_to_addi) has the ori after a lis turned into an addi
+                // before this search. Here that can only be +36's (r6,
+                // 0x49A1): +4's builds r0 with 0x9E40, and ori_to_addi leaves
+                // r0 and low halves of 0x8000 and up alone. Either form
+                // matches; the fix writes ori back, as 0x866B must not be
+                // sign-extended.
+                const bool lis_low_half = cursor - at == 36;
+                const bool same_as_addi = lis_low_half && (word >> 26) == 14 &&
+                                          (word & 0x03FFFFFF) == (expected & 0x03FFFFFF);
+                if (word != expected && !same_as_addi) break;
+                cursor += 4;
+            }
+            if (cursor - at != sizeof conversion) continue;
+            fixes.push_back({at, 0x60000000u | (quotient & 0xFFFF), 0x60840000u | ticks,
+                             0x3CC00000u | (multiplier >> 16), 0x60C60000u | (multiplier & 0xFFFF)});
+        }
+    }
+    return fixes;
+}
+
 std::vector<GcClockConstant> find_gc_clock_constants(const GcCodeReader& read, const std::vector<GcTextRange>& data) {
     const std::uint32_t clocks_hz[] = {kGameCubeClocks.bus, kGameCubeClocks.cpu, gc_time_base_hz(kGameCubeClocks)};
 
