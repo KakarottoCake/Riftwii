@@ -1016,7 +1016,7 @@ RTSHAPE_GESTURE_ENTRY void rtshape_gesture_motion(const struct rtshape* sh, uint
 RTSHAPE_GESTURE_ENTRY uint32_t rtshape_gesture_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago,
                                                   int32_t acc[3], int32_t fs[3]) {
     const struct rtshape_gesture* g;
-    uint32_t since, k, rounds;
+    uint32_t since, rounds;
     if (port >= RTSHAPE_PORTS) return 0;
     /* The one playing, from its start; a sample from before that (or with
      * none playing) gets the one before, where it covers it. */
@@ -1031,16 +1031,12 @@ RTSHAPE_GESTURE_ENTRY uint32_t rtshape_gesture_at(const struct rtshape* sh, uint
             rounds = sh->gesture_ended_rounds[port];
         }
     }
-    if (g == 0) return 0;
-    if (ago <= since && since - ago >= rounds * g->moments * g->ticks)
-        return 0;  /* after its end: the form's own motion */
-    if (ago > since) {
-        /* Before it began: at rest (the Nunchuk's all zeros, as without one). */
-        acc[0] = 0;
-        acc[1] = -RTHOME_AXIS_FULL;
-        acc[2] = 0;
-        for (k = 0; k < 3; ++k) fs[k] = 0;
-    } else {
+    /* Before it began, or after its end: the form's own motion, or the
+     * shake held then (KPAD's raw samples start from the form's own motion
+     * without the gesture, rtgcwii_unified; CodeRabbit CLI: a sample from
+     * before had been put at rest, over a shake held then). */
+    if (g == 0 || ago > since || since - ago >= rounds * g->moments * g->ticks) return 0;
+    {
         const uint32_t m = ((since - ago) % (g->moments * g->ticks)) / g->ticks;
         if (g->flags & RTSHAPE_GESTURE_REMOTE) rtshape_gesture_moment(g, m, 0, acc);
         if (g->flags & RTSHAPE_GESTURE_NUNCHUK)

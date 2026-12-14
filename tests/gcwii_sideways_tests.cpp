@@ -893,9 +893,12 @@ void TestPackContexts() {
     EXPECT_EQ(w.shape.active[0], 0u);
     // No area (a layout without contexts): nothing is picked.
     w.shape.context = nullptr;
+    // (The clock goes on from the unplugging, and the controller is back
+    // first, so nothing picked isn't just the slot still empty; CodeRabbit CLI.)
     p.plug(0, kGcB);
-    rtgcwii_pads(&w, p.s, 400);
-    rtgcwii_pads(&w, p.s, 416);
+    rtgcwii_pads(&w, p.s, 200 + 2 * kGrace);
+    rtgcwii_pads(&w, p.s, 216 + 2 * kGrace);
+    EXPECT_TRUE(rtgcwii_on(&w, 0));
     EXPECT_EQ(w.shape.active[0], 0u);
     rtshape_test_memory = nullptr;
 }
@@ -1045,8 +1048,9 @@ void TestGesturePlayer() {
     std::int32_t acc[3], fs[3];
     EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 12 * F, F, acc, fs), RTSHAPE_GESTURE_REMOTE);
     EXPECT_EQ(acc[0], 0);  // a frame back: still moment 0
-    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 12 * F, 3 * F, acc, fs), RTSHAPE_GESTURE_REMOTE);
-    EXPECT_EQ(acc[1], -RTHOME_AXIS_FULL);  // before it began: at rest
+    // Before it began: none, so the form's own motion (or a shake held
+    // then) stays, not rest over it (CodeRabbit CLI).
+    EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 12 * F, 3 * F, acc, fs), 0u);
     // Held past its end: done, the tilt's rest again, not repeated.
     rtgcwii_pads(&w, p.s, 18 * F);
     EXPECT_EQ(w.shape.gesture_play[0], 0u);

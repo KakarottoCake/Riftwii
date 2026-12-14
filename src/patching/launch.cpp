@@ -444,6 +444,14 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
                                    "\" isn't a path on the card (it climbs above the card's root, or is too long)");
             continue;
         }
+        // One that comes to the card's root itself names a folder, not a
+        // file (CodeRabbit CLI).
+        if (resolved == "/" || resolved.empty()) {
+            if (skipped != nullptr)
+                skipped->push_back(p.path + ": its riftwii-gc-layout \"" + p.package.gc_layout +
+                                   "\" names the card's root, not a file");
+            continue;
+        }
         return device + resolved;
     }
     return "";

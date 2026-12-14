@@ -1158,6 +1158,9 @@ static void test_pack_gc_layout() {
     EXPECT_TRUE(model.set_enabled(3, true));
     model.packages[2].package.gc_layout = "../../../../x.txt";
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
+    // Nor is one that comes to the card's root itself (CodeRabbit CLI).
+    model.packages[2].package.gc_layout = "../..";
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
 }
 
 int main() {
