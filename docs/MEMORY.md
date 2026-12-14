@@ -170,6 +170,35 @@ the stash; they cost no MEM1 after start.
 
 ## The limits
 
+### Sharing MEM2 in the menu
+
+`skin::Mem2Alloc` and malloc's `_sbrk_r` both grow from the low end of
+arena 2, above the restart area and stash. There is no fixed menu pool:
+unused space stays available to malloc, and the cover budget still uses
+the gap between the arena ends for its 12 MiB allowance. Plugins lower the
+high end as before. Menu allocations check that end every time they grow.
+The menu, GUI and cover threads update the free list and arena ends with
+interrupts off, just as heap growth does. No menu reservation carries over
+to the game's arena at handover.
+
+Each menu block has a 32-byte header followed by 32-byte-aligned data.
+`Mem2Release` joins touching free blocks in address order. If the result
+reaches the low end of the arena, it moves that end back so either user
+can take the space. Otherwise the menu reuses the smallest gap that fits
+before growing again. Equal-sized slots fit exactly; larger gaps split
+when enough remains for another block. This keeps large stretches together
+for temporary buffers such as the theme browser. Live buffers and malloc
+segments cannot move, so several gaps may still not fit one large request.
+The update pack uses `TryMem2Alloc` and `free` instead: its space goes back
+to malloc, not the menu list.
+
+In `Memory (label)` the MEM2 free count includes both the shared gap and
+released menu spans (including their headers). A separate line reports the
+menu-only part when present. Space already claimed by malloc still counts
+as taken, even if malloc can reuse it. In test builds `ballast_kib` still
+holds malloc blocks and `heap_pieces` still interleaves small live menu
+blocks with heap growth.
+
 ### `kMem1Ceiling` (`0x81200000`)
 
 `wii/core/memlimits.hpp`, added in 33b9dbcd ("Enforce the Wii's memory

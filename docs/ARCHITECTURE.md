@@ -968,6 +968,11 @@ ID, including this change, consistently.
 
 ## Memory
 
+During the menu, malloc and the menu's buffers share the low end of MEM2
+arena 2. Released buffers can be reused between heap segments; those at the
+arena boundary also return to the shared space. Plugins use the high end.
+The menu reserves no pool in the game's memory map (see [MEMORY.md](MEMORY.md#sharing-mem2-in-the-menu)).
+
 | Where | What |
 | --- | --- |
 | `0x80000000`–`0x80003400` | Low-memory globals; the Gecko code handler at `0x80001800` and its code list to `0x80003000` (in Wii and GameCube games); before a homebrew app starts, the return stub at `0x80001800`–`0x80002400` (`include/riftwii/returnstub.h`) |

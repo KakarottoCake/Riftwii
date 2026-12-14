@@ -23,6 +23,7 @@
 #include "riftwii/canvas.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/inputicons.hpp"
+#include "riftwii/menuheap.hpp"
 #include "riftwii/skinpaint.hpp"
 #include "riftwii/theme.hpp"
 #include "stash.hpp"
@@ -36,17 +37,16 @@ Tex tile, tileOver, coverTile, coverTileOver, roundBtn, roundBtnOver, pill, pill
     scrollUp, scrollUpOver, scrollDown, scrollDownOver,
     iconGear, iconDisc, iconStore, discChannel, discChannelDisc, discCase, blankCover, blankBack, iconSearch, iconStar, iconStarOn, hand[4];
 
-// Textures and the menu font live below the MEM2 arena's low end, taken
-// once and never freed: the menu keeps them until the game replaces all of
-// memory, and the MEM1 heap stays for scans, packs and fragment lists.
-// The menu thread and the GUI thread both take memory here (the USB drive
-// pick against box art and cover slots), so reading the arena's low end
-// and moving it is one step with interrupts off: two callers could
-// otherwise be handed the same block.
+// Share the low end with _sbrk_r instead of fencing off a fixed pool:
+// malloc can grow into any unclaimed room, and plugins still own the high
+// end. Protect both the free list and the arena with the same interrupt
+// lock as heap growth, across the menu, GUI and cover loader threads.
 namespace {
+MenuHeap g_menu_heap;
 
 // Who holds each Mem2Alloc block, for the memory log. Its table comes from
-// MEM2 itself (the first block taken), not .bss, which is MEM1's.
+// MEM2 itself (the first block taken, kept for good), not .bss, which is
+// MEM1's.
 Mem2Ledger g_ledger;
 bool g_ledger_table_tried = false;
 // The menu's blocks: about 150 with a large library (cover reserves, box and
@@ -54,17 +54,22 @@ bool g_ledger_table_tried = false;
 // given back is not taken off its part.
 constexpr std::size_t kLedgerBlocks = 512;
 
-// Interrupts off. Moves the arena's low end; nullptr when MEM2 is full.
+// Interrupts off. nullptr when MEM2 is full.
 u8* TakeFromArena(std::size_t bytes) {
-    const u32 lo = (reinterpret_cast<u32>(SYS_GetArena2Lo()) + 31) & ~31u;
-    const u32 size = (bytes + 31) & ~std::size_t(31);
-    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
-    if (lo > hi || size > hi - lo) return nullptr;
-    SYS_SetArena2Lo(reinterpret_cast<void*>(lo + size));
-    return reinterpret_cast<u8*>(lo);
+    auto low = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Lo());
+    const auto high = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Hi());
+    u8* block = g_menu_heap.allocate(bytes, low, high);
+    if (block) SYS_SetArena2Lo(reinterpret_cast<void*>(low));
+    return block;
 }
 
 }  // namespace
+
+std::size_t Mem2Free() {
+    const u32 lo = reinterpret_cast<u32>(SYS_GetArena2Lo());
+    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
+    return hi > lo ? hi - lo : 0;
+}
 
 u8* Mem2Alloc(std::size_t bytes, Mem2Part part) {
     u32 level;
@@ -78,10 +83,10 @@ u8* Mem2Alloc(std::size_t bytes, Mem2Part part) {
             g_ledger.add(reinterpret_cast<u32>(table), static_cast<u32>(table_bytes), Mem2Part::MemoryLog);
         }
     }
-    u8* out = TakeFromArena(bytes);
-    if (out) g_ledger.add(reinterpret_cast<u32>(out), static_cast<u32>((bytes + 31) & ~std::size_t(31)), part);
+    u8* block = TakeFromArena(bytes);
+    if (block) g_ledger.add(reinterpret_cast<u32>(block), static_cast<u32>((bytes + 31) & ~std::size_t(31)), part);
     _CPU_ISR_Restore(level);
-    return out;
+    return block;
 }
 
 Mem2PartBytes Mem2Parts() {
@@ -92,28 +97,21 @@ Mem2PartBytes Mem2Parts() {
     return parts;
 }
 
-std::size_t Mem2Free() {
-    const u32 lo = reinterpret_cast<u32>(SYS_GetArena2Lo());
-    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
-    return hi > lo ? hi - lo : 0;
-}
-
-// Gives back what Mem2Alloc took for `block`, when nothing was taken after
-// it (the arena only moves one way): the theme browser's blocks come and go
-// with its page. False when something was (a cover slot, the heap growing
-// into MEM2), so the block stays, and its owner keeps it for the next visit.
 bool Mem2Release(u8* block, std::size_t bytes) {
-    if (!block) return false;
     u32 level;
     _CPU_ISR_Disable(level);
-    const u32 size = (bytes + 31) & ~std::size_t(31);
-    const bool on_top = reinterpret_cast<u32>(SYS_GetArena2Lo()) == reinterpret_cast<u32>(block) + size;
-    if (on_top) {
-        SYS_SetArena2Lo(block);
+    auto low = reinterpret_cast<std::uintptr_t>(SYS_GetArena2Lo());
+    const bool released = g_menu_heap.release(block, bytes, low);
+    if (released) {
+        SYS_SetArena2Lo(reinterpret_cast<void*>(low));
         g_ledger.remove(reinterpret_cast<u32>(block));
     }
     _CPU_ISR_Restore(level);
-    return on_top;
+    return released;
+}
+
+std::size_t Mem2ReusableBytes() {
+    return g_menu_heap.reusable_bytes();
 }
 
 GXColor kInk = {46, 46, 54, 255};
@@ -443,7 +441,7 @@ Tex HintBox(int w, int h) {
         int w, h;
         Tex tex;
     };
-    // A few at most (one per hover name and language): MEM2 is never given back.
+    // Keep one per hover name and language for the life of the menu.
     static std::vector<Kept> kept;
     for (const Kept& k : kept)
         if (k.w == w && k.h == h) return k.tex;
@@ -553,7 +551,7 @@ void Init() {
 }
 
 // A theme's walls are 1.2 MB (640x480) or 1.6 MB (856x480) each, and the
-// menu's MEM2 is never given back: each is read the first time the menu
+// menu keeps them once loaded: each is read the first time the menu
 // can show it. On a widescreen menu a wall's _wide picture when the theme
 // has one, else its 640 one; on a 4:3 menu the 640 one. Switching the
 // menu's shape (Settings) reads the other set then.
