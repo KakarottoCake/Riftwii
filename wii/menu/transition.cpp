@@ -322,6 +322,8 @@ void Init() {
     const u32 size = GX_GetTexBufferSize(static_cast<u16>(g_w), static_cast<u16>(g_h), GX_TF_RGBA8, GX_FALSE, 0);
     for (u8*& p : g_pic) p = skin::Mem2Alloc(size, skin::Mem2Part::Transitions);
     if (!g_pic[0] || !g_pic[1]) {
+        if (g_pic[1]) skin::Mem2Release(g_pic[1], size);
+        if (g_pic[0]) skin::Mem2Release(g_pic[0], size);
         g_pic[0] = g_pic[1] = nullptr;
         logf("Transitions: no memory for the frame pictures; screens cut\n");
         return;

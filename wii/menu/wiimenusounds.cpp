@@ -55,6 +55,8 @@ Effect g_effects[] = {
 static_assert(std::size(g_effects) == static_cast<std::size_t>(MenuSoundEvent::Count));
 
 WiiSoundArchive g_archive;
+u8* g_archive_data = nullptr;
+std::size_t g_archive_bytes = 0;
 bool g_archive_tried = false;
 bool g_archive_ready = false;
 bool g_effects_tried = false;
@@ -113,6 +115,8 @@ bool ReadArchive(std::string& why) {
                 skin::Mem2Release(kept, file.bytes.size);
                 return false;
             }
+            g_archive_data = kept;
+            g_archive_bytes = file.bytes.size;
             g_resident_bytes += (file.bytes.size + 31) & ~std::size_t(31);
             logf("Wii Menu sounds: read content index %u/%s (%u bytes) into memory only\n",
                  static_cast<unsigned>(content.index), file.name.c_str(),
@@ -239,22 +243,69 @@ void* MusicThread(void*) {
     return nullptr;
 }
 
+void StopVoicesUsing(const u8* pcm) {
+    if (!pcm) return;
+    for (s32 voice = 0; voice < 16; ++voice) {
+        if (ASND_TestPointer(voice, const_cast<u8*>(pcm)) != 0) ASND_StopVoice(voice);
+    }
+}
+
+void MaybeReleaseArchive(std::size_t& released) {
+    if (Settings().wii_menu_sounds || g_music_ready || !g_archive_data) return;
+    if (!skin::Mem2Release(g_archive_data, g_archive_bytes)) return;
+    const std::size_t aligned = (g_archive_bytes + 31) & ~std::size_t(31);
+    g_resident_bytes -= std::min(g_resident_bytes, aligned);
+    released += g_archive_bytes;
+    g_archive = {};
+    g_archive_data = nullptr;
+    g_archive_bytes = 0;
+    g_archive_ready = false;
+    g_archive_tried = false;
+}
+
 }  // namespace
 
 void LoadWiiMenuSounds() {
     if (!Settings().wii_menu_sounds || g_effects_tried) return;
     g_effects_tried = true;
     if (!ArchiveReady()) return;
-    std::size_t total = 0;
+    std::size_t kept_total = 0;
+    for (const Effect& effect : g_effects) {
+        if (effect.pcm) kept_total += static_cast<std::size_t>(effect.bytes);
+    }
+    std::size_t total = kept_total;
     for (Effect& effect : g_effects) {
+        if (effect.pcm) continue;
         std::string why;
         if (!DecodeEffect(effect, total, why))
             logf("Wii Menu sounds: %s was not loaded because %s; RiftWii's own sound is used\n", effect.name, why.c_str());
     }
-    g_resident_bytes += total;
+    g_resident_bytes += total - kept_total;
     logf("Wii Menu sounds: memory budget has %u resident archive, effect and stream bytes (archive at most 4 MiB, effects 1536 KiB)\n",
          static_cast<unsigned>(g_resident_bytes));
     mem::LogUsage("Wii Menu sounds loaded");
+}
+
+void ReleaseWiiMenuSounds() {
+    std::size_t released = 0;
+    // Release newest first so blocks also come back when nothing followed them.
+    for (std::size_t i = std::size(g_effects); i > 0; --i) {
+        Effect& effect = g_effects[i - 1];
+        if (!effect.pcm) continue;
+        StopVoicesUsing(effect.pcm);
+        const std::size_t bytes = static_cast<std::size_t>(effect.bytes);
+        if (skin::Mem2Release(effect.pcm, bytes)) {
+            g_resident_bytes -= std::min(g_resident_bytes, bytes);
+            released += bytes;
+            effect.pcm = nullptr;
+            effect.bytes = 0;
+        }
+    }
+    g_effects_tried = false;
+    MaybeReleaseArchive(released);
+    if (released > 0) {
+        logf("Wii Menu sounds: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
 }
 
 void SubstituteWiiMenuSound(const u8*& sound, s32& length, s32& rate) {
@@ -332,13 +383,15 @@ bool WiiMenuMusicFound() {
         g_music_player = {};
         return false;
     }
-    g_stream = skin::Mem2Alloc(kStreamBytes * 2, skin::Mem2Part::WiiMenuSounds);
     if (!g_stream) {
-        logf("Wii Menu music: there is no MEM2 for the stream buffers; RiftWii's own music is used\n");
-        g_music_player = {};
-        return false;
+        g_stream = skin::Mem2Alloc(kStreamBytes * 2, skin::Mem2Part::WiiMenuSounds);
+        if (!g_stream) {
+            logf("Wii Menu music: there is no MEM2 for the stream buffers; RiftWii's own music is used\n");
+            g_music_player = {};
+            return false;
+        }
+        g_resident_bytes += kStreamBytes * 2;
     }
-    g_resident_bytes += kStreamBytes * 2;
     g_music_ready = true;
     logf("Wii Menu music: loaded WIPL_BGM_MENU (%u decoded sample bytes, %u stream bytes, %u Hz)\n",
          static_cast<unsigned>(g_music_player.sample_bytes()), static_cast<unsigned>(kStreamBytes * 2), WiiSoundPlayer::kRate);
@@ -384,6 +437,23 @@ void WiiMenuMusicStop() {
         LWP_JoinThread(g_music_thread, nullptr);
         g_music_thread = LWP_THREAD_NULL;
         ASND_StopVoice(0);
+    }
+}
+
+void ReleaseWiiMenuMusic() {
+    WiiMenuMusicStop();
+    g_music_player = {};
+    g_music_ready = false;
+    g_music_tried = false;
+    std::size_t released = 0;
+    if (g_stream && skin::Mem2Release(g_stream, kStreamBytes * 2)) {
+        g_resident_bytes -= std::min(g_resident_bytes, kStreamBytes * 2);
+        released += kStreamBytes * 2;
+        g_stream = nullptr;
+    }
+    MaybeReleaseArchive(released);
+    if (released > 0) {
+        logf("Wii Menu music: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
     }
 }
 

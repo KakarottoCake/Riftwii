@@ -4,6 +4,7 @@
 
 #include <gccore.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <vector>
@@ -93,17 +94,21 @@ bool Decode(const Embedded& picture, skin::Tex& out) {
     return true;
 }
 
+// Decoded once each, a failure too (so it is logged once), and released when
+// the About screen closes.
+std::map<std::string, skin::Tex> g_decoded;
+std::vector<std::string> g_order;
+
 }  // namespace
 
 const skin::Tex& RatingBadge(const std::string& system, const std::string& value) {
     static const skin::Tex none{};
-    // Decoded once each, a failure too (so it is logged once).
-    static std::map<std::string, skin::Tex> decoded;
     const std::string name = riftwii::rating_mark_name(system, value);
     if (name.empty()) return none;
-    const auto found = decoded.find(name);
-    if (found != decoded.end()) return found->second;
-    skin::Tex& tex = decoded[name];
+    const auto found = g_decoded.find(name);
+    if (found != g_decoded.end()) return found->second;
+    skin::Tex& tex = g_decoded[name];
+    g_order.push_back(name);
     for (const Embedded& picture : kPictures) {
         if (name == picture.name) {
             Decode(picture, tex);
@@ -111,6 +116,34 @@ const skin::Tex& RatingBadge(const std::string& system, const std::string& value
         }
     }
     return tex;
+}
+
+void ReleaseRatingBadges() {
+    std::size_t released = 0;
+    std::vector<std::string> kept;
+    // Release newest first so blocks also come back when nothing followed them.
+    for (std::size_t i = g_order.size(); i > 0; --i) {
+        const std::string& name = g_order[i - 1];
+        const auto it = g_decoded.find(name);
+        if (it == g_decoded.end()) continue;
+        skin::Tex& tex = it->second;
+        if (!tex.data) {
+            g_decoded.erase(it);
+            continue;
+        }
+        const std::size_t bytes = static_cast<std::size_t>(tex.w) * tex.h * 4;
+        if (skin::Mem2Release(tex.data, bytes)) {
+            released += bytes;
+            g_decoded.erase(it);
+        } else {
+            kept.push_back(name);
+        }
+    }
+    std::reverse(kept.begin(), kept.end());
+    g_order = std::move(kept);
+    if (released > 0) {
+        logf("Rating badges: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
 }
 
 }  // namespace riftwii::wii

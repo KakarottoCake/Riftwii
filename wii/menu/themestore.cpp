@@ -75,8 +75,11 @@ bool Ensure(Block& block, std::size_t need) {
     return block.data != nullptr;
 }
 
-void Giveback(Block& block) {
-    if (block.data && skin::Mem2Release(block.data, block.bytes)) block = Block{};
+std::size_t Giveback(Block& block) {
+    if (!block.data || !skin::Mem2Release(block.data, block.bytes)) return 0;
+    const std::size_t released = block.bytes;
+    block = Block{};
+    return released;
 }
 
 // ---- State of the page ----
@@ -626,6 +629,9 @@ void FinishJob() {
         if (g_jobOk) logf("Themes: %s is installed\n", g_installFolder.c_str());
         else logf("Themes: %s was not installed: %s\n", g_installFolder.c_str(), g_installError.c_str());
         g_cancel = false;
+        if (const std::size_t released = Giveback(g_zip); released > 0) {
+            logf("Theme browser: gave back %u KiB of MEM2 after installing\n", static_cast<unsigned>(released >> 10));
+        }
         RefreshInstalled();
         break;
     case Job::None: break;
@@ -683,12 +689,18 @@ void Close() {
     for (Slot& s : g_slots) s = Slot{};
     // Last taken, first given back: only a block that is on top of the arena
     // can be. The rest stays held for the next visit.
-    Giveback(g_zip);
-    Giveback(g_work);
-    Giveback(g_listBlock);
-    Giveback(g_thumbs);
-    logf("Themes: the browser's page is closed; MEM2 held on: %u KB\n",
-         static_cast<unsigned>((g_thumbs.bytes + g_listBlock.bytes + g_work.bytes + g_zip.bytes) >> 10));
+    std::size_t released = 0;
+    released += Giveback(g_zip);
+    released += Giveback(g_work);
+    released += Giveback(g_listBlock);
+    released += Giveback(g_thumbs);
+    if (released > 0) {
+        logf("Theme browser: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
+    const std::size_t kept = g_thumbs.bytes + g_listBlock.bytes + g_work.bytes + g_zip.bytes;
+    if (kept > 0) {
+        logf("Themes: the browser's page is closed; MEM2 held on: %u KB\n", static_cast<unsigned>(kept >> 10));
+    }
 }
 
 void Pump() {

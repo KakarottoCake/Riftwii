@@ -208,6 +208,10 @@ void Mp3PlayerStop() {
     CloseDecoder();
     g_ended.store(false, std::memory_order_release);
     g_paused.store(false, std::memory_order_release);
+    if (g_stream != nullptr && skin::Mem2Release(g_stream, kStreamBytes * 2)) {
+        g_stream = nullptr;
+        logf("MP3 music: gave back %u KiB of MEM2\n", static_cast<unsigned>((kStreamBytes * 2) >> 10));
+    }
 }
 
 bool Mp3PlayerIsPlaying() {

@@ -517,6 +517,21 @@ void MenuMusicStop() {
     g_mp3_paused = false;
 }
 
+void MenuMusicRelease() {
+    MenuMusicStop();
+    if (g_music && skin::Mem2Release(g_music, g_capacity)) {
+        const std::size_t released = g_capacity;
+        g_music = nullptr;
+        g_capacity = 0;
+        g_bytes = 0;
+        g_loaded.clear();
+        logf("Menu music: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
+    if (Settings().menu_music == "off" || !Settings().wii_menu_music) {
+        ReleaseWiiMenuMusic();
+    }
+}
+
 bool MenuMusicPauseForPluginShutdown() {
     if (!g_playing || g_using_wii || g_format != MusicFormat::Mp3) return false;
     Mp3PlayerStop();
