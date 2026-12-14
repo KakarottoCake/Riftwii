@@ -8847,6 +8847,9 @@ static int MenuSource(FrontendState& state)
 		// optional art downloads so those cannot keep the share scan waiting.
 		if (!g_scanning && !g_sdGone && !g_sdRemovalPending && g_networkScanDue &&
 		    !g_networkScanStarted && !riftwii::wii::NetBackgroundBusy()) {
+			// Once per scan: the step after the update check, where a
+			// tester's menu froze with nothing more in the log (2612-629).
+			logf("Home: looking for sd:/riftwii/shares.txt before the network share scan.\n");
 			FILE* shares = fopen("sd:/riftwii/shares.txt", "rb");
 			if (!shares) shares = fopen("sd:/riftwii/shares.txt.bak", "rb");
 			if (shares) {
@@ -8859,6 +8862,9 @@ static int MenuSource(FrontendState& state)
 					logf("Home: the network share scan could not start; network games are not looked for until the next scan.\n");
 				g_networkScanDue = false;
 			} else {
+				// So a card with no list doesn't end its log on the lookup,
+				// which would read like a freeze there.
+				logf("Home: no sd:/riftwii/shares.txt, so there is no network share scan.\n");
 				g_networkScanDue = false;
 				g_networkScanAbsent = !g_networkGames.empty();
 			}
