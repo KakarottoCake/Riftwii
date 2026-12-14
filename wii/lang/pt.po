@@ -3885,6 +3885,9 @@ msgstr "Não foi possível preparar o jogo"
 msgid "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log."
 msgstr "O WAD pode estar danificado, ou o cartão SD cheio ou travado. Confira o arquivo e o espaço livre e tente de novo. Detalhes em sd:/riftwii/session.log."
 
+msgid "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied."
+msgstr "Dolphin e libogc // como funciona o Adaptador de banda larga do GameCube, para jogar em LAN; consultados como documentação, nenhum código foi copiado."
+
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Serviço ES do Dolphin (GPL-2.0-or-later) e wiibrew // como ler a chave de título de um WAD pelo IOS sem gravar no console. Consultados como documentação; nenhum código ou chave foi copiado."
 
