@@ -13183,5 +13183,23 @@ T[_USB_CLASSIC_HELP] = (
 KO[_USB_CLASSIC_HELP] = "USB 컨트롤러는 클래식 컨트롤러로 작동하며, 게임큐브 어댑터의 컨트롤러는 그대로입니다. 게임큐브 컨트롤러만 지원하는 게임에서는 게임큐브 컨트롤러를 고르면 USB 컨트롤러를 게임큐브 컨트롤러로 쓸 수 있습니다."
 FR[_USB_CLASSIC_HELP] = "Les manettes USB jouent comme une Manette Classique ; les manettes de l'adaptateur GameCube ne changent pas. Dans un jeu qui n'accepte que les manettes GameCube, choisissez Manette GameCube pour que les manettes USB jouent comme des manettes GameCube."
 
+# Wii Menu sounds or music turned on in Settings when MEM2 is short: they load
+# at the next start instead.
+T["The Wii Menu sounds start the next time RiftWii starts."] = (
+    "Los sonidos del menú de Wii empezarán la próxima vez que se inicie RiftWii.",
+    "Wiiメニューの効果音は、次にRiftWiiを起動したときから使われます。",
+    "Os sons do menu do Wii começam na próxima vez que o RiftWii for iniciado.",
+    "I suoni del menu Wii partiranno al prossimo avvio di RiftWii.")
+KO["The Wii Menu sounds start the next time RiftWii starts."] = "Wii 메뉴 효과음은 다음에 RiftWii를 시작할 때부터 사용됩니다."
+FR["The Wii Menu sounds start the next time RiftWii starts."] = "Les sons du menu Wii seront utilisés au prochain démarrage de RiftWii."
+T["The Wii Menu music starts the next time RiftWii starts."] = (
+    "La música del menú de Wii empezará la próxima vez que se inicie RiftWii.",
+    "Wiiメニューの音楽は、次にRiftWiiを起動したときから流れます。",
+    "A música do menu do Wii começa na próxima vez que o RiftWii for iniciado.",
+    "La musica del menu Wii partirà al prossimo avvio di RiftWii.")
+KO["The Wii Menu music starts the next time RiftWii starts."] = "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩니다."
+FR["The Wii Menu music starts the next time RiftWii starts."] = "La musique du menu Wii sera jouée au prochain démarrage de RiftWii."
+
+
 if __name__ == "__main__":
     main()

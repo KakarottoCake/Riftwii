@@ -65,6 +65,12 @@ u8* TakeFromArena(std::size_t bytes) {
 
 }  // namespace
 
+std::size_t Mem2Free() {
+    const u32 lo = reinterpret_cast<u32>(SYS_GetArena2Lo());
+    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
+    return hi > lo ? hi - lo : 0;
+}
+
 u8* Mem2Alloc(std::size_t bytes, Mem2Part part) {
     u32 level;
     _CPU_ISR_Disable(level);
