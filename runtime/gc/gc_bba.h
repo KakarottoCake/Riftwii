@@ -196,6 +196,20 @@ int gc_bba_interrupt_pending(const struct gc_bba* bba);
 
 /* Returns 1 if an EXI hook call on (chan, arg1) belongs to the adapter
  * rather than the memory card or hardware. */
+/* EXILock(0, 2, callback) for the adapter. Channel 0 has one lock, as on
+ * the console, shared with the memory card in slot A (other_locked): a
+ * second taker is refused, and its callback is kept for when the channel
+ * is free, as the SDK's EXILock does. Returns 1 when the lock was taken. */
+static inline int gc_bba_try_lock(uint32_t* locked, uint32_t other_locked, uint32_t* waiting,
+                                  uint32_t callback) {
+    if (*locked != 0u || other_locked != 0u) {
+        if (callback != 0u) *waiting = callback;
+        return 0;
+    }
+    *locked = 1u;
+    return 1;
+}
+
 static inline int gc_bba_handles_exi(uint32_t fn, uint32_t chan, uint32_t arg1,
                                       uint32_t selected, uint32_t locked) {
     if (chan != GC_BBA_EXI_CHAN) {

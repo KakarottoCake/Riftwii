@@ -188,6 +188,9 @@ typedef struct rwp_gc_launch {
     uint8_t bba_mac[6];
     uint8_t bba_mac_set; /* 1 when bba_mac was filled by the DOL */
     uint8_t bba_pad;
+    /* The UDP port frames are sent to (0: RiftWii's LAN port). Only a test
+     * build's switch file changes it, for two Dolphins on one PC. */
+    uint32_t bba_peer_port;
 
     /* Out: the reason when launch returns RWP_LAUNCH_FAILED. */
     char* error;

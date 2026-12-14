@@ -111,6 +111,7 @@ riftwii::wii::GcLaunchExtras extras_of(const rwp_gc_launch& request) {
     extras.bba_ip = request.bba_ip;
     extras.bba_broadcast_ip = request.bba_broadcast_ip;
     extras.bba_mac_set = request.bba_mac_set != 0;
+    extras.bba_peer_port = request.bba_peer_port;
     if (extras.bba_mac_set) {
         std::copy_n(request.bba_mac, extras.bba_mac.size(), extras.bba_mac.begin());
     }

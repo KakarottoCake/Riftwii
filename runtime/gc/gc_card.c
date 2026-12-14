@@ -430,10 +430,18 @@ static uint32_t bba_on_exi(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
     } else if (fn == GC_EXI_SYNC) {
         result = 1u;
     } else if (fn == GC_EXI_LOCK) {
-        cold->bba_locked = 1u;
-        result = 1u;
+        /* One lock per EXI channel, as on the console, shared with the
+         * memory card in slot A. A second taker is refused and, as the
+         * SDK's EXILock does, called back once the channel is free. Mario
+         * Kart: Double Dash!!'s adapter interrupt handler takes the lock
+         * while its sending code holds it: told yes, both drove the
+         * adapter at once, its interrupt stayed masked and LAN setup
+         * ended in "Linking error" (two Dolphins, 2026-12-14). */
+        result = (uint32_t)gc_bba_try_lock(&cold->bba_locked, card != 0 && card->locked,
+                                           &cold->bba_unlock_callback, a2);
     } else if (fn == GC_EXI_UNLOCK) {
         cold->bba_locked = 0u;
+        if (cold->bba_unlock_callback != 0u) bba_alarm(ctx, cold);
         result = 1u;
     } else if (fn == GC_EXI_GET_ID) {
         if (a2 != 0u) {
@@ -516,6 +524,7 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
     }
     if (fn == GC_EXI_UNLOCK) {
         card->locked = 0;
+        if (cold->bba != 0u && cold->bba_unlock_callback != 0u) bba_alarm(ctx, cold);
         return 1;
     }
     if (fn == GC_EXI_GET_ID) {
@@ -568,6 +577,12 @@ void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
     cold->bba_tc_callback = 0u;
     if (tc != 0u) {
         ((gc_exi_callback_fn)(uintptr_t)tc)(0, os_context);
+    }
+    if (cold->bba_unlock_callback != 0u && cold->bba_locked == 0u && (card == 0 || !card->locked)) {
+        /* The caller EXILock refused: channel 0 is free now. */
+        const uint32_t unlocked = cold->bba_unlock_callback;
+        cold->bba_unlock_callback = 0u;
+        ((gc_exi_callback_fn)(uintptr_t)unlocked)((int32_t)GC_BBA_EXI_CHAN, os_context);
     }
     if (bba != 0 && gc_bba_interrupt_pending(bba)) {
         const uint32_t exi =

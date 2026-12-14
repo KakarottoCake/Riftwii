@@ -589,7 +589,29 @@ static void TestDiscardSentFrame() {
     EXPECT_EQ(gc_bba_discard_sent_frame(&bba), 0u);
 }
 
+// Channel 0 has one lock: a second taker, or the memory card holding it,
+// gets a refusal and its callback is kept for the unlock (Double Dash's
+// interrupt handler racing its own send in LAN setup).
+static void TestChannelLockIsShared() {
+    uint32_t locked = 0;
+    uint32_t waiting = 0;
+    EXPECT_EQ(gc_bba_try_lock(&locked, 0u, &waiting, 0x80401234u), 1);
+    EXPECT_EQ(locked, 1u);
+    EXPECT_EQ(waiting, 0u);
+    EXPECT_EQ(gc_bba_try_lock(&locked, 0u, &waiting, 0x80405678u), 0);
+    EXPECT_EQ(waiting, 0x80405678u);
+    locked = 0;
+    waiting = 0;
+    EXPECT_EQ(gc_bba_try_lock(&locked, 1u, &waiting, 0x80409abcu), 0);
+    EXPECT_EQ(locked, 0u);
+    EXPECT_EQ(waiting, 0x80409abcu);
+    waiting = 0;
+    EXPECT_EQ(gc_bba_try_lock(&locked, 1u, &waiting, 0u), 0);
+    EXPECT_EQ(waiting, 0u);
+}
+
 int main() {
+    TestChannelLockIsShared();
     TestDeviceIdAndSelectGuards();
     TestResetAndMacAddress();
     TestReceiverEnableAndMacFilter();

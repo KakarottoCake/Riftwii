@@ -293,6 +293,29 @@ hardware before adding a TCP/UDP gateway behind the exact same
     the adapter. Dolphin's own adapter answers DHCP itself, so it reaches
     the same screen sooner. Windows keeps the port to Dolphin's socket, so
     `tools/gcnet_peer.py` can't listen on the same PC as Dolphin.
+  - Two consoles on one PC: the switch file may hold test settings, one
+    per line, so two Dolphins can play each other. Windows gives a port to
+    one socket only, and Dolphin gives every copy the same console ID, so
+    the same adapter address (each would drop the other's frames as its
+    own echo):
+
+    ```text
+    port 53781               listen on this UDP port
+    peer 127.0.0.1:53780     send every frame there
+    mac 00:09:bf:00:00:0b    this adapter's address
+    ```
+
+    An empty file keeps the LAN port, subnet broadcasts and the console
+    ID. With A on 53780 sending to 53781 and B the other way round, both
+    copies of Double Dash reached "2 Nintendo GameCube systems are
+    connected." This needed one fix in the adapter model: channel 0's EXI
+    lock is a single lock, shared with the memory card, and a second
+    taker is refused and called back at the unlock, as the SDK's EXILock
+    does. Told yes every time, the game's adapter interrupt handler and
+    its sending code drove the adapter at once (they collided when one
+    console asked for the other's address mid-announcement), the
+    interrupt stayed masked, frames piled up unread and the game showed
+    "Linking error".
   - Needs testing on real Wiis: Mario Kart: Double Dash!!, Kirby Air Ride
     and 1080° Avalanche LAN between two Wiis, that IOS's network keeps
     working once a GameCube game runs, and that disc reads and streamed

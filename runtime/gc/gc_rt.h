@@ -835,7 +835,10 @@ struct gc_rt_cold {
     int32_t bba_net_fd;             /* /dev/net/ip/top fd, -1 when off */
     uint32_t bba_ip;                /* this Wii's IPv4 address */
     uint32_t bba_broadcast_ip;      /* subnet broadcast IPv4 address */
-    uint32_t bba_net_pad[2];
+    /* EXILock's callback from a caller refused because channel 0 was
+     * taken, called when it's free again (0: none waiting). */
+    uint32_t bba_unlock_callback;
+    uint32_t bba_net_pad;
 };
 #define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache

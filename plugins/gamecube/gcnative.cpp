@@ -3604,6 +3604,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         net->net_fd = extras.bba_net_fd;
         net->local_ip = extras.bba_ip;
         net->broadcast_ip = extras.bba_broadcast_ip;
+        net->peer_port = extras.bba_peer_port;
         std::memcpy(net->mac, extras.bba_mac.data(), sizeof(net->mac));
     }
     ctx->io_buffer = io_buffer_addr;
@@ -4322,7 +4323,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                         if (bba_net_addr != 0) {
                             logf("GameCube: Broadband Adapter LAN transport ready "
                                  "(MAC %02x:%02x:%02x:%02x:%02x:%02x, IP %u.%u.%u.%u, broadcast %u.%u.%u.%u, "
-                                 "UDP port %u, state 0x%08x)\n",
+                                 "sending to UDP port %u, state 0x%08x)\n",
                                  cold->bba_mac[0], cold->bba_mac[1], cold->bba_mac[2], cold->bba_mac[3],
                                  cold->bba_mac[4], cold->bba_mac[5],
                                  static_cast<unsigned>((cold->bba_ip >> 24) & 0xFFu),
@@ -4333,7 +4334,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                  static_cast<unsigned>((cold->bba_broadcast_ip >> 16) & 0xFFu),
                                  static_cast<unsigned>((cold->bba_broadcast_ip >> 8) & 0xFFu),
                                  static_cast<unsigned>(cold->bba_broadcast_ip & 0xFFu),
-                                 static_cast<unsigned>(GC_BBA_NET_PORT),
+                                 static_cast<unsigned>(extras.bba_peer_port != 0u ? extras.bba_peer_port
+                                                                                  : GC_BBA_NET_PORT),
                                  bba_net_addr);
                         }
                     }

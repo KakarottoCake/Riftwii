@@ -1728,6 +1728,7 @@ static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* n
 
 static void bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bbanet_state* net) {
     const uint32_t len = net->tx_len;
+    uint32_t peer_port;
     uint32_t dest_ip;
     uint32_t i;
     int32_t result;
@@ -1742,7 +1743,8 @@ static void bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
     net->tx_params[0] = (uint32_t)net->socket;
     net->tx_params[1] = GC_BBA_IOS_NONBLOCK;
     net->tx_params[2] = 1u;
-    net->tx_params[3] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16) | (GC_BBA_NET_PORT & 0xFFFFu);
+    peer_port = net->peer_port != 0u ? net->peer_port : GC_BBA_NET_PORT;
+    net->tx_params[3] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16) | (peer_port & 0xFFFFu);
     net->tx_params[4] = dest_ip;
     for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
     net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->tx_buf);
@@ -2808,6 +2810,7 @@ static void gc_forget_game(struct gc_rt_context* ctx, int restart) {
             cold->bba_irq_pending = 0u;
             cold->bba_tc_callback = 0u;
             cold->bba_locked = 0u;
+            cold->bba_unlock_callback = 0u;
             cold->bba_ready = 0u;
             gc_zero(cold->bba_alarm, sizeof(cold->bba_alarm));
         }

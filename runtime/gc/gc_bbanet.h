@@ -83,6 +83,11 @@ struct gc_bbanet_state {
     uint32_t rx_frames;
     uint32_t rx_refused;
     int32_t last_error;
+
+    /* The UDP port frames go to: RiftWii's LAN port, unless a test build's
+     * switch file named another (two Dolphins on one PC; 0 means the LAN
+     * port). */
+    uint32_t peer_port;
 };
 
 /* Wraps an Ethernet frame into a RWBA datagram in `out` (supports in-place
