@@ -41,6 +41,40 @@ struct Text {
 constexpr std::uint32_t kStart = 0x80005000;
 const std::vector<GcTextRange> kText = {{kStart, kStart + 0x100}};
 
+void adjusts_only_a_complete_bink_timer() {
+    Text text;
+    text.put(kStart, {
+        0x3C000001, 0x60009E40, 0x38800000, 0x7FEAF810, 0x7FC9F110,
+        0x60849E34, 0x7FCCF378, 0x3CC0CF20, 0x7D4C01D6, 0x60C649A1,
+        0x7D435378, 0x7D632016, 0x7D8321D6, 0x7FECF810, 0x7FCBF110,
+        0x7C1E31D6, 0x7D3F3016, 0x7D290214, 0x55288BFE, 0x7C681A14,
+    });
+    const auto fixes = find_gc_movie_timers(text.reader(), {{kStart, kStart + 80}}, kWiiClocks);
+    EXPECT_EQ(fixes.size(), 1u);
+    if (fixes.size() != 1) return;
+    const auto& timer = fixes.front();
+    EXPECT_EQ(timer.address, kStart);
+    EXPECT_EQ(timer.quotient_low, 0x6000142Bu);
+    EXPECT_EQ(timer.divisor_low, 0x6084ED4Eu);
+    EXPECT_EQ(timer.multiplier_high, 0x3CC08A15u);
+    EXPECT_EQ(timer.multiplier_low, 0x60C6866Bu);
+
+    // Check elapsed milliseconds on both sides of a low tick word wrap.
+    const std::uint32_t quotient = 0x10000 | (timer.quotient_low & 0xFFFF);
+    const std::uint32_t divisor = timer.divisor_low & 0xFFFF;
+    const std::uint64_t multiplier = (timer.multiplier_high << 16) | (timer.multiplier_low & 0xFFFF);
+    for (std::uint64_t ms : {1, 60000, 70700, 70800, 180000, 3600000}) {
+        const std::uint64_t ticks = ms * 60750;
+        const std::uint64_t whole = (ticks >> 32) * quotient;
+        const std::uint64_t remainder = ticks - whole * divisor;
+        EXPECT_EQ(whole + ((remainder * multiplier) >> 47), ms);
+    }
+    EXPECT_TRUE(find_gc_movie_timers(text.reader(), kText, kGameCubeClocks).empty());
+    EXPECT_TRUE(find_gc_movie_timers(text.reader(), {{kStart, kStart + 76}}, kWiiClocks).empty());
+    text.words[kStart + 72] = 0x60000000;
+    EXPECT_TRUE(find_gc_movie_timers(text.reader(), kText, kWiiClocks).empty());
+}
+
 void reads_the_speed_bit() {
     EXPECT_EQ(gc_clocks_from_hw_clocks(0).bus, kWiiClocks.bus);
     EXPECT_EQ(gc_clocks_from_hw_clocks(0).cpu, kWiiClocks.cpu);
@@ -147,6 +181,7 @@ void finds_float_and_double_clocks_in_data() {
 }  // namespace
 
 int main() {
+    adjusts_only_a_complete_bink_timer();
     reads_the_speed_bit();
     moves_the_bus_clock_built_with_addi();
     moves_the_cpu_clock_built_with_ori();
