@@ -9,15 +9,15 @@ markdown: at most 2000 characters once filled in (the workflow counts).
 -->
 {{TESTER_ROLE}} RiftWii {{VERSION}} is out. {{RELEASE_URL}}
 
-* **All games has a new look** with bigger covers and a name card under them.
-* **No more cut-off names or text** anywhere in the menus: long names go smaller and onto more lines, long help notes roll.
-* **Twilight Princess** no longer freezes at the wrist-strap screen; **Resident Evil 4** and **Ghostbusters** fixes too.
-* **Brawl, City Folk and a few others see SD cards over 2 GB.**
-* **GameCube:** Super Monkey Ball 2 and Puyo Pop Fever no longer freeze on a Wii, Billy Hatcher saves, real memory cards are easier to use.
-* **USB pads** get L, R, ZL, ZR, - and HOME as a Classic Controller, and the menu has more free memory.
+* **The menu no longer runs out of memory** in long sessions with a big library: freed memory is used again, and screens give theirs back when you leave them.
+* **Wii Menu sounds or music turned on when memory is short** wait for the next start, with a note saying so.
+* **On Default, USB controllers play as Classic Controllers**; the adapter's stay GameCube controllers.
+* **Screenshots work from GameCube, USB and Classic Controllers** playing as Wii controllers.
+* **Wii U Pro Controller** no longer keeps disconnecting in Pro Evolution Soccer 2013.
+* **Bookshelf boxes stay put** with USB Loader GX or WiiFlow covers on the card.
 
-Please test: start RiftWii on a real Wii or Wii U and check the menu comes up (the memory changes were only tried in emulators). Then look through All games and the other Home views for anything cut off or overlapping, and try Twilight Princess, Brawl or City Folk (SD card over 2 GB) or a real GameCube memory card if you have them.
+Please test: leave RiftWii open a while with a big library (scroll, switch views, open the theme browser, turn the Wii Menu sounds on and off) and check it doesn't restart; the memory work was only tried in emulators. Then try a USB controller on Default in Mario Kart Wii, alone and beside an adapter controller, and a screenshot from a GameCube or USB controller (hold L and R, press Down).
 
 Logs (you don't need to take out your SD card): Settings > Help > Send a problem report, then post the QR code's link here.
 
-![The new All games page](docs/screenshots/2612-605-home.png)
+![What's new](docs/screenshots/2612-629-whats-new.png)

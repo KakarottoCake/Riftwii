@@ -3327,23 +3327,23 @@ msgstr "RiftWii 구성 요소의 제작자와 라이선스입니다."
 msgid "Your SteamGridDB key."
 msgstr "내 SteamGridDB 키입니다."
 
-msgid "All games has a new look, with bigger covers"
-msgstr "모든 게임 화면이 새롭게 바뀌고 커버가 커짐"
+msgid "The menu no longer runs out of memory in long sessions"
+msgstr "오래 써도 메뉴의 메모리가 부족해지지 않음"
 
-msgid "No more names or text cut off in the menus"
-msgstr "메뉴의 이름과 글자가 더 이상 잘리지 않음"
+msgid "Screens give their memory back when you leave them"
+msgstr "화면을 닫으면 메모리를 돌려줌"
 
-msgid "Fixes for Twilight Princess, Resident Evil 4 and more"
-msgstr "황혼의 공주, 바이오하자드 4 등 수정"
+msgid "On Default, USB controllers play as Classic Controllers"
+msgstr "기본에서 USB 컨트롤러가 클래식 컨트롤러로 작동"
 
-msgid "Brawl and City Folk see SD cards over 2 GB"
-msgstr "브롤과 놀러오세요 동물의 숲이 2GB 넘는 SD 카드를 인식"
+msgid "Screenshots from GameCube and USB controllers in Wii games"
+msgstr "Wii 게임에서 게임큐브·USB 컨트롤러로 스크린샷"
 
-msgid "Real GameCube memory cards are easier to use"
-msgstr "실제 게임큐브 메모리 카드를 더 쉽게 사용"
+msgid "Wii U Pro Controller fix for Pro Evolution Soccer 2013"
+msgstr "위닝일레븐 2013에서 Wii U 프로 컨트롤러 수정"
 
-msgid "The menu has more free memory"
-msgstr "메뉴의 여유 메모리가 늘어남"
+msgid "Bookshelf boxes stay put with other loaders' covers"
+msgstr "다른 로더의 커버가 있어도 Bookshelf 케이스 유지"
 
 msgid "RVZ note before a game starts"
 msgstr "게임 시작 전 RVZ 안내"

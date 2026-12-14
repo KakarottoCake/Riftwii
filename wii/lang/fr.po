@@ -3327,23 +3327,23 @@ msgstr "Les auteurs des parties de RiftWii et sa licence."
 msgid "Your SteamGridDB key."
 msgstr "Votre clé SteamGridDB."
 
-msgid "All games has a new look, with bigger covers"
-msgstr "Tous les jeux a un nouveau look, jaquettes plus grandes"
+msgid "The menu no longer runs out of memory in long sessions"
+msgstr "Le menu ne manque plus de mémoire à la longue"
 
-msgid "No more names or text cut off in the menus"
-msgstr "Plus de noms ni de textes coupés dans les menus"
+msgid "Screens give their memory back when you leave them"
+msgstr "Les écrans libèrent leur mémoire quand on les quitte"
 
-msgid "Fixes for Twilight Princess, Resident Evil 4 and more"
-msgstr "Corrections pour Twilight Princess, Resident Evil 4, etc."
+msgid "On Default, USB controllers play as Classic Controllers"
+msgstr "Par défaut, les manettes USB sont des Manettes Classiques"
 
-msgid "Brawl and City Folk see SD cards over 2 GB"
-msgstr "Brawl et City Folk voient les cartes SD de plus de 2 Go"
+msgid "Screenshots from GameCube and USB controllers in Wii games"
+msgstr "Captures depuis manettes GameCube et USB dans les jeux Wii"
 
-msgid "Real GameCube memory cards are easier to use"
-msgstr "Les vraies cartes mémoire GameCube sont plus simples"
+msgid "Wii U Pro Controller fix for Pro Evolution Soccer 2013"
+msgstr "Manette Pro Wii U corrigée pour Pro Evolution Soccer 2013"
 
-msgid "The menu has more free memory"
-msgstr "Le menu a plus de mémoire libre"
+msgid "Bookshelf boxes stay put with other loaders' covers"
+msgstr "Bookshelf garde ses boîtes avec les jaquettes d'autres"
 
 msgid "RVZ note before a game starts"
 msgstr "Avis RVZ avant le début d'un jeu"

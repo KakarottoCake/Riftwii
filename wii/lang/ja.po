@@ -3327,23 +3327,23 @@ msgstr "RiftWiiの各部分の作者とライセンスです。"
 msgid "Your SteamGridDB key."
 msgstr "あなたのSteamGridDBのキーです。"
 
-msgid "All games has a new look, with bigger covers"
-msgstr "「すべてのゲーム」が新しいデザインに、パッケージも大きく"
+msgid "The menu no longer runs out of memory in long sessions"
+msgstr "長く使ってもメニューのメモリが足りなくならない"
 
-msgid "No more names or text cut off in the menus"
-msgstr "メニューの名前や文字が途中で切れなくなった"
+msgid "Screens give their memory back when you leave them"
+msgstr "画面を閉じるとメモリを返すように"
 
-msgid "Fixes for Twilight Princess, Resident Evil 4 and more"
-msgstr "トワイライトプリンセス、バイオハザード4などを修正"
+msgid "On Default, USB controllers play as Classic Controllers"
+msgstr "標準ではUSBコントローラがクラシックコントローラに"
 
-msgid "Brawl and City Folk see SD cards over 2 GB"
-msgstr "スマブラXと街へいこうよで2GB超のSDカードが使える"
+msgid "Screenshots from GameCube and USB controllers in Wii games"
+msgstr "Wiiのゲームでゲームキューブ・USBコントローラから画面写真"
 
-msgid "Real GameCube memory cards are easier to use"
-msgstr "本物のゲームキューブのメモリーカードが使いやすく"
+msgid "Wii U Pro Controller fix for Pro Evolution Soccer 2013"
+msgstr "ウイニングイレブン2013でWii U PROコントローラを修正"
 
-msgid "The menu has more free memory"
-msgstr "メニューの空きメモリが増えた"
+msgid "Bookshelf boxes stay put with other loaders' covers"
+msgstr "他のローダーのパッケージがあってもBookshelfの箱が変わらない"
 
 msgid "RVZ note before a game starts"
 msgstr "ゲーム開始前のRVZの注意"

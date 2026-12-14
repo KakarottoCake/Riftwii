@@ -6571,28 +6571,28 @@ FR.update({
 
 # What's new in this release.
 T.update({
-    "All games has a new look, with bigger covers": ("Todos los juegos tiene nuevo diseño y portadas más grandes", "「すべてのゲーム」が新しいデザインに、パッケージも大きく", "Todos os jogos tem novo visual e capas maiores", "Tutti i giochi ha un nuovo aspetto e copertine più grandi"),
-    "No more names or text cut off in the menus": ("Ya no se cortan nombres ni textos en los menús", "メニューの名前や文字が途中で切れなくなった", "Nomes e textos não ficam mais cortados nos menus", "Nomi e testi non sono più tagliati nei menu"),
-    "Fixes for Twilight Princess, Resident Evil 4 and more": ("Arreglos para Twilight Princess, Resident Evil 4 y más", "トワイライトプリンセス、バイオハザード4などを修正", "Correções para Twilight Princess, Resident Evil 4 e mais", "Correzioni per Twilight Princess, Resident Evil 4 e altri"),
-    "Brawl and City Folk see SD cards over 2 GB": ("Brawl y City Folk ven tarjetas SD de más de 2 GB", "スマブラXと街へいこうよで2GB超のSDカードが使える", "Brawl e City Folk veem cartões SD de mais de 2 GB", "Brawl e City Folk vedono le schede SD oltre 2 GB"),
-    "Real GameCube memory cards are easier to use": ("Las tarjetas de memoria de GameCube son más fáciles de usar", "本物のゲームキューブのメモリーカードが使いやすく", "Cartões de memória reais do GameCube mais fáceis de usar", "Le Memory Card del GameCube sono più facili da usare"),
-    "The menu has more free memory": ("El menú tiene más memoria libre", "メニューの空きメモリが増えた", "O menu tem mais memória livre", "Il menu ha più memoria libera"),
+    "The menu no longer runs out of memory in long sessions": ("El menú ya no se queda sin memoria en sesiones largas", "長く使ってもメニューのメモリが足りなくならない", "O menu não fica mais sem memória em sessões longas", "Il menu non resta più senza memoria nelle sessioni lunghe"),
+    "Screens give their memory back when you leave them": ("Las pantallas liberan su memoria al salir de ellas", "画面を閉じるとメモリを返すように", "As telas liberam a memória quando você sai delas", "Le schermate liberano la memoria quando le chiudi"),
+    "On Default, USB controllers play as Classic Controllers": ("En Predeterminado, los mandos USB son Mandos Clásicos", "標準ではUSBコントローラがクラシックコントローラに", "No Padrão, controles USB jogam como Classic Controller", "Su Predefinito i controller USB fanno da tradizionali"),
+    "Screenshots from GameCube and USB controllers in Wii games": ("Capturas con mandos de GameCube y USB en juegos de Wii", "Wiiのゲームでゲームキューブ・USBコントローラから画面写真", "Capturas com controles de GameCube e USB em jogos de Wii", "Screenshot dai controller GameCube e USB nei giochi Wii"),
+    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": ("Mando Pro de Wii U arreglado en Pro Evolution Soccer 2013", "ウイニングイレブン2013でWii U PROコントローラを修正", "Controle Pro do Wii U corrigido no Pro Evolution Soccer 2013", "Wii U Pro Controller corretto in Pro Evolution Soccer 2013"),
+    "Bookshelf boxes stay put with other loaders' covers": ("Bookshelf ya no cambia sus cajas por portadas ajenas", "他のローダーのパッケージがあってもBookshelfの箱が変わらない", "Caixas do Bookshelf ficam com capas de outros loaders", "Bookshelf tiene le scatole con copertine di altri loader"),
 })
 KO.update({
-    "All games has a new look, with bigger covers": "모든 게임 화면이 새롭게 바뀌고 커버가 커짐",
-    "No more names or text cut off in the menus": "메뉴의 이름과 글자가 더 이상 잘리지 않음",
-    "Fixes for Twilight Princess, Resident Evil 4 and more": "황혼의 공주, 바이오하자드 4 등 수정",
-    "Brawl and City Folk see SD cards over 2 GB": "브롤과 놀러오세요 동물의 숲이 2GB 넘는 SD 카드를 인식",
-    "Real GameCube memory cards are easier to use": "실제 게임큐브 메모리 카드를 더 쉽게 사용",
-    "The menu has more free memory": "메뉴의 여유 메모리가 늘어남",
+    "The menu no longer runs out of memory in long sessions": "오래 써도 메뉴의 메모리가 부족해지지 않음",
+    "Screens give their memory back when you leave them": "화면을 닫으면 메모리를 돌려줌",
+    "On Default, USB controllers play as Classic Controllers": "기본에서 USB 컨트롤러가 클래식 컨트롤러로 작동",
+    "Screenshots from GameCube and USB controllers in Wii games": "Wii 게임에서 게임큐브·USB 컨트롤러로 스크린샷",
+    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": "위닝일레븐 2013에서 Wii U 프로 컨트롤러 수정",
+    "Bookshelf boxes stay put with other loaders' covers": "다른 로더의 커버가 있어도 Bookshelf 케이스 유지",
 })
 FR.update({
-    "All games has a new look, with bigger covers": "Tous les jeux a un nouveau look, jaquettes plus grandes",
-    "No more names or text cut off in the menus": "Plus de noms ni de textes coupés dans les menus",
-    "Fixes for Twilight Princess, Resident Evil 4 and more": "Corrections pour Twilight Princess, Resident Evil 4, etc.",
-    "Brawl and City Folk see SD cards over 2 GB": "Brawl et City Folk voient les cartes SD de plus de 2 Go",
-    "Real GameCube memory cards are easier to use": "Les vraies cartes mémoire GameCube sont plus simples",
-    "The menu has more free memory": "Le menu a plus de mémoire libre",
+    "The menu no longer runs out of memory in long sessions": "Le menu ne manque plus de mémoire à la longue",
+    "Screens give their memory back when you leave them": "Les écrans libèrent leur mémoire quand on les quitte",
+    "On Default, USB controllers play as Classic Controllers": "Par défaut, les manettes USB sont des Manettes Classiques",
+    "Screenshots from GameCube and USB controllers in Wii games": "Captures depuis manettes GameCube et USB dans les jeux Wii",
+    "Wii U Pro Controller fix for Pro Evolution Soccer 2013": "Manette Pro Wii U corrigée pour Pro Evolution Soccer 2013",
+    "Bookshelf boxes stay put with other loaders' covers": "Bookshelf garde ses boîtes avec les jaquettes d'autres",
 })
 
 T.update({
