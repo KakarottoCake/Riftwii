@@ -137,7 +137,16 @@ std::vector<GcMovieTimerFix> find_gc_movie_timers(const GcCodeReader& read, cons
             std::uint32_t cursor = at;
             for (std::uint32_t expected : conversion) {
                 std::uint32_t word = 0;
-                if (!read(cursor, word) || word != expected) break;
+                if (!read(cursor, word)) break;
+                // A game whose hardware addresses are ORed in (gcnative.cpp's
+                // ori_to_addi) has each ori after a lis turned into an addi
+                // before this search: the two halves at +4 and +36. Either
+                // form matches; the fix writes ori back, as 0x866B must not
+                // be sign-extended.
+                const bool lis_low_half = cursor - at == 4 || cursor - at == 36;
+                const bool same_as_addi = lis_low_half && (word >> 26) == 14 &&
+                                          (word & 0x03FFFFFF) == (expected & 0x03FFFFFF);
+                if (word != expected && !same_as_addi) break;
                 cursor += 4;
             }
             if (cursor - at != sizeof conversion) continue;

@@ -71,6 +71,18 @@ void adjusts_only_a_complete_bink_timer() {
     }
     EXPECT_TRUE(find_gc_movie_timers(text.reader(), kText, kGameCubeClocks).empty());
     EXPECT_TRUE(find_gc_movie_timers(text.reader(), {{kStart, kStart + 76}}, kWiiClocks).empty());
+
+    // After ori_to_addi: the ori that follow a lis (+4, +36) are addi.
+    Text normalized = text;
+    normalized.words[kStart + 4] = 0x38009E40;
+    normalized.words[kStart + 36] = 0x38C649A1;
+    const auto after_addi = find_gc_movie_timers(normalized.reader(), kText, kWiiClocks);
+    EXPECT_EQ(after_addi.size(), 1u);
+    if (after_addi.size() == 1) EXPECT_EQ(after_addi.front().multiplier_low, 0x60C6866Bu);
+    // An addi anywhere else is still a different calculation.
+    normalized.words[kStart + 20] = 0x38849E34;
+    EXPECT_TRUE(find_gc_movie_timers(normalized.reader(), kText, kWiiClocks).empty());
+
     text.words[kStart + 72] = 0x60000000;
     EXPECT_TRUE(find_gc_movie_timers(text.reader(), kText, kWiiClocks).empty());
 }
