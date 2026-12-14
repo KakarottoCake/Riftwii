@@ -227,6 +227,15 @@ void TestUsbExtraButtons() {
     rtgcwii_pads(&w, pads.s, 1100);
     rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
     EXPECT_EQ(hold, RTHOME_CL_X | RTHOME_CL_MINUS | RTHOME_CL_HOME);
+    // Its shoulders stay its own too: the top L (no GameCube button) and R
+    // (the GameCube Z here) aren't the layout's (CodeRabbit CLI).
+    w.shape.layout[4] = RTHOME_CL_A;  // Z presses A
+    pads.plug(0, kGcA | kGcZ);
+    w.extra[0] = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_L | GCAD_EXTRA_R;
+    rtgcwii_pads(&w, pads.s, 1116);
+    rtgcwii_classic(&w, 0, &hold, &trig, &release, axes);
+    EXPECT_EQ(hold, RTHOME_CL_X | RTHOME_CL_L | RTHOME_CL_R);
+    w.shape.layout[4] = 0;
     w.shape.layout_on = 0;
     w.extra[0] = 0;
     // Connected only: no extras either.

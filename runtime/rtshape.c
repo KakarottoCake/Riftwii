@@ -51,10 +51,8 @@ static uint32_t rtshape_held(const struct rtsrc_sample* p) {
  * by name and position, as a Wii U Pro Controller's: with its shoulders
  * known, L, R, ZL and ZR are its own and the GameCube L, R and Z left out;
  * - and HOME either way. */
-uint32_t rtshape_classic_buttons(const struct rtsrc_sample* p) {
-    const uint32_t e = p->extra;
-    const uint32_t b = rtshape_held(p);
-    uint32_t c = rthome_map_classic(e & GCAD_EXTRA_SHOULDERS ? b & ~(RTSRC_L | RTSRC_R | RTSRC_Z) : b, RTHOME_CL_PLUS);
+static uint32_t rtshape_classic_extras(uint32_t e) {
+    uint32_t c = 0;
     if (e & GCAD_EXTRA_L) c |= RTHOME_CL_L;
     if (e & GCAD_EXTRA_R) c |= RTHOME_CL_R;
     if (e & GCAD_EXTRA_ZL) c |= RTHOME_CL_ZL;
@@ -62,6 +60,17 @@ uint32_t rtshape_classic_buttons(const struct rtsrc_sample* p) {
     if (e & GCAD_EXTRA_MINUS) c |= RTHOME_CL_MINUS;
     if (e & GCAD_EXTRA_HOME) c |= RTHOME_CL_HOME;
     return c;
+}
+
+/* The GameCube shoulders a USB pad's own stand for (L, R and Z: its ZL, ZR
+ * and R) where its four are known, left out of the GameCube buttons read. */
+static uint32_t rtshape_usb_shoulders(const struct rtsrc_sample* p) {
+    return p->extra & GCAD_EXTRA_SHOULDERS ? RTSRC_L | RTSRC_R | RTSRC_Z : 0u;
+}
+
+uint32_t rtshape_classic_buttons(const struct rtsrc_sample* p) {
+    return rthome_map_classic(rtshape_held(p) & ~rtshape_usb_shoulders(p), RTHOME_CL_PLUS) |
+           rtshape_classic_extras(p->extra);
 }
 
 /* The Wii Remote forms: a USB pad's - and HOME as the Wii Remote's own. */
@@ -171,10 +180,12 @@ static uint32_t rtshape_table_sticks(const struct rtshape* sh, uint32_t port) {
 }
 
 /* What the game's layout presses on `port` for sample `p`: each held
- * button's Wii buttons, with RTSHAPE_LAYOUT_SHAKE where one shakes. */
-static uint32_t rtshape_layout_map(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p) {
+ * button's Wii buttons (but those in `skip`), with RTSHAPE_LAYOUT_SHAKE
+ * where one shakes. */
+static uint32_t rtshape_layout_map(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p,
+                                   uint32_t skip) {
     const uint32_t* table = rtshape_table(sh, port);
-    const uint32_t b = rtshape_layout_word(p);
+    const uint32_t b = rtshape_layout_word(p) & ~skip;
     uint32_t h = 0, k;
     for (k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k)
         if ((b >> k) & 1u) h |= table[k];
@@ -279,13 +290,15 @@ uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct r
         /* A layout names GameCube buttons only: a USB pad's - and HOME,
          * which a GameCube controller hasn't got, stay its own, so the
          * HOME Menu still opens with a layout on (CodeRabbit CLI). */
-        const uint32_t mapped = rtshape_layout_map(sh, port, p) & ~(RTSHAPE_LAYOUT_SHAKE | RTSHAPE_LAYOUT_GESTURE);
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
-        return mapped | rtshape_remote_extras(p);
+        return (rtshape_layout_map(sh, port, p, 0) & ~(RTSHAPE_LAYOUT_SHAKE | RTSHAPE_LAYOUT_GESTURE)) |
+               rtshape_remote_extras(p);
 #else
-        const uint32_t extras = (p->extra & GCAD_EXTRA_MINUS ? RTHOME_CL_MINUS : 0u) |
-                                (p->extra & GCAD_EXTRA_HOME ? RTHOME_CL_HOME : 0u);
-        return mapped | extras;
+        /* Its four shoulders, where known, stay its own too, as in the
+         * built-in layout (rtshape_classic_buttons): the GameCube has three,
+         * and its top L none at all, which a layout lost (CodeRabbit CLI). */
+        const uint32_t mapped = rtshape_layout_map(sh, port, p, rtshape_usb_shoulders(p));
+        return (mapped & ~(RTSHAPE_LAYOUT_SHAKE | RTSHAPE_LAYOUT_GESTURE)) | rtshape_classic_extras(p->extra);
 #endif
     }
 #endif
@@ -321,7 +334,7 @@ void rtshape_layout_sticks(const struct rtshape* sh, uint32_t port, struct rtsrc
  * the form's built-in one (X with a Nunchuk; R, also from its analog
  * trigger, sideways and pointing). */
 static uint32_t rtshape_shaking(const struct rtshape* sh, uint32_t port, const struct rtsrc_sample* p) {
-    if (sh->layout_on) return (rtshape_layout_map(sh, port, p) & RTSHAPE_LAYOUT_SHAKE) != 0;
+    if (sh->layout_on) return (rtshape_layout_map(sh, port, p, 0) & RTSHAPE_LAYOUT_SHAKE) != 0;
 #if defined(RT_PAD_FORM_NUNCHUK)
     return (p->buttons & RTSRC_X) != 0;
 #else

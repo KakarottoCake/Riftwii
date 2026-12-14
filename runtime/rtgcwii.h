@@ -229,6 +229,9 @@ void rtgcwii_camera(struct rtgcwii* w, uint32_t channel, uint32_t mode);
  * and both accelerometers read a still controller: 1 g along -Y. */
 #define RTGCWII_TAKE_WORDS 1u
 #define RTGCWII_TAKE_STEP 2u
+/* Not a take: the form's own motion without a gesture playing over it, for
+ * KPAD's raw samples, which put each sample's gesture in at its own time. */
+#define RTGCWII_NO_GESTURE 4u
 void rtgcwii_wii_remote(struct rtgcwii* w, uint32_t channel, uint32_t now, struct rtshape_out* out, uint32_t takes);
 
 /* The same as the game's KPAD read takes them, in the Nunchuk shape

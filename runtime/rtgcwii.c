@@ -231,7 +231,7 @@ static inline __attribute__((always_inline)) void rtgcwii_shape(struct rtgcwii* 
 #endif
     /* A gesture playing (part 4) over the form's own motion; only with
      * gestures, whose code is left out of every other launch (rtshape.c). */
-    if (w->shape.gesture != 0) rtshape_gesture_motion(&w->shape, channel, out);
+    if (w->shape.gesture != 0 && !(takes & RTGCWII_NO_GESTURE)) rtshape_gesture_motion(&w->shape, channel, out);
     if (takes & RTGCWII_TAKE_STEP) rtshape_take_step(&w->shape, channel);
 }
 
@@ -268,14 +268,14 @@ uint32_t rtgcwii_hold(const struct rtgcwii* w, uint32_t channel) {
  * the camera as the game set it (KPAD's switch, `kpad_camera`, or the format
  * the game asked for). */
 static uint32_t rtgcwii_report(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
-                               uint32_t report_format) {
+                               uint32_t report_format, uint32_t takes) {
     struct rtshape_out f;
     if (channel >= RTGCWII_CHANNELS || !rtgcwii_on(w, channel)) return 0;
     rtgcwii_camera(w, channel, kpad_camera || rtdeliver_format_has_camera(w->format[channel]));
     /* A look: the report has only the buttons held, so what the game's KPAD
      * reads were last given (and what is new at its next one) and the
      * shake's step stay for that read, as for the HOME Menu's stand-in. */
-    rtgcwii_wii_remote(w, channel, now, &f, 0);
+    rtgcwii_wii_remote(w, channel, now, &f, takes);
 #ifdef RT_PAD_FORM_NUNCHUK
     return rtdeliver_wpad(&f, report_format, (int)((w->shape.camera >> channel) & 1u), 1, out);
 #else
@@ -287,7 +287,7 @@ uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, 
                              uint32_t format) {
     /* WPADRead copies the format the game's buffer was sized for: exactly
      * that long, whatever the game has asked for since. */
-    return rtgcwii_report(w, channel, out, now, kpad_camera, format);
+    return rtgcwii_report(w, channel, out, now, kpad_camera, format, 0);
 }
 
 uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel) {
@@ -327,7 +327,10 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
         if (report_format < RTDELIVER_FMT_FS_FIRST || report_format > RTDELIVER_FMT_FS_ACC_DPD)
             report_format = RTDELIVER_FMT_FS_ACC_DPD;
 #endif
-        n = rtgcwii_report(w, channel, first, now, kpad_camera, report_format);
+        /* Without the gesture playing now: each sample gets the one
+         * playing at its own time below, so an older sample never carries
+         * a gesture that began after it (CodeRabbit CLI). */
+        n = rtgcwii_report(w, channel, first, now, kpad_camera, report_format, RTGCWII_NO_GESTURE);
     }
     if (n == 0) return 0;
     for (i = 0; i < count; ++i) {

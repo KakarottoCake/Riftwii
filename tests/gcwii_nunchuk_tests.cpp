@@ -771,6 +771,46 @@ void TestGestureKeepsNunchukShake() {
     EXPECT_TRUE(nunchuk_moving > 0);
 }
 
+// KPAD's raw samples between two gestures carry neither: each sample gets
+// the gesture playing at its own time, and one between them the form's own
+// motion (CodeRabbit CLI: the newest one's gesture had been copied there).
+void TestGestureNotBetweenTwo() {
+    static const std::int16_t push[] = {100, 0, 0, 100, 0, 0};
+    rtshape_gesture g = {};
+    g.moments = 2;
+    g.ticks = 100;  // 200 ticks long
+    g.flags = RTSHAPE_GESTURE_REMOTE;
+    g.samples = push;
+    rtgcwii w = fresh();
+    w.shape.layout_on = 1;
+    w.shape.layout[8] = 1u << RTSHAPE_LAYOUT_GESTURE_SHIFT;  // A plays the gesture
+    w.shape.gestures = 1;
+    w.shape.gesture = &g;
+    Pads p;
+    p.plug(0);
+    rtgcwii_pads(&w, p.s, 990);
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 1000);  // the first begins
+    p.plug(0);
+    for (std::uint32_t t = 1050; t <= 1250; t += 50) rtgcwii_pads(&w, p.s, t);  // and ends at 1200
+    p.plug(0, kGcA);
+    rtgcwii_pads(&w, p.s, 1300);  // the second begins
+    constexpr std::uint32_t kBytes = 66, kCount = 16;
+    std::uint8_t out[kBytes * kCount];
+    w.format[0] = 3;
+    // 16 samples 20 ticks apart back from 1350: 1350-1310 the second, 1290-1210 between, 1190-1050 the first.
+    const std::uint32_t got = rtgcwii_unified(&w, 0, out, kBytes, kCount, 1350, 20, 0);
+    EXPECT_EQ(got, kCount);
+    if (got != kCount) return;
+    const auto x_of = [&](std::uint32_t i) {
+        const std::uint8_t* e = out + i * kBytes;
+        return static_cast<std::int16_t>((e[2] << 8) | e[3]);
+    };
+    EXPECT_TRUE(x_of(0) < 0);   // the second's push
+    EXPECT_EQ(x_of(5), 0);      // between: the form's own motion, no push
+    EXPECT_TRUE(x_of(10) < 0);  // the first's push
+}
+
 
 }  // namespace
 
@@ -778,6 +818,7 @@ int main() {
     TestHomeOnlyNoCombo();
     TestUnified();
     TestGestureKeepsNunchukShake();
+    TestGestureNotBetweenTwo();
     TestShakeKeepsTime();
     TestMapping();
     TestWords();
