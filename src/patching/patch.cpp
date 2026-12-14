@@ -769,7 +769,7 @@ bool ParseNetworkNode(pugi::xml_node n, Ctx& ctx, int depth, std::string& error)
     return true;
 }
 bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
-    static const char* const allowed[] = {"id", "root", nullptr};
+    static const char* const allowed[] = {"id", "root", "riftwii-gc-layout", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "patch", error)) return false;
     if (!AttrPresent(n, "id")) { error = "patch missing id"; return false; }
     std::string id = AttrValue(n, "id");
@@ -786,6 +786,15 @@ bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
         std::string r = AttrValue(n, "root");
         if (HasControlChars(r)) { error = "invalid patch root"; return false; }
         p.root = r;
+    }
+    // A layout file for the choices that pick this patch, kept as written
+    // like the <wiidisc> one (see there); one that isn't a path is ignored.
+    if (AttrPresent(n, "riftwii-gc-layout")) {
+        const std::string file = AttrValue(n, "riftwii-gc-layout");
+        if (!file.empty() && !HasBadPathChars(file))
+            p.gc_layout = file;
+        else
+            Warn(ctx, "patch '" + id + "': ignoring riftwii-gc-layout '" + file + "' (not a path)");
     }
     const std::string label = "patch '" + id + "'";
     for (auto c : n.children()) {

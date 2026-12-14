@@ -14586,7 +14586,7 @@ static void BuildModRows(const FrontendState& state, const std::string& scanStat
 		head.label = PackLabel(p);
 		// A pack made for "Controllers act as" (#658 step 5: it asks for a
 		// form or brings a layout) carries a GameCube controller's picture.
-		if (p.valid && (!p.package.gc_controllers.empty() || !p.package.gc_layout.empty())) head.badge = "gamecube";
+		if (p.valid && (!p.package.gc_controllers.empty() || p.package.names_gc_layout())) head.badge = "gamecube";
 		head.value = !p.valid ? tr("Broken") : p.enabled ? tr("On") : tr("Off");
 		head.on = p.enabled;
 		head.dim = !p.valid;

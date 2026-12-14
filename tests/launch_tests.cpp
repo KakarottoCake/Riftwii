@@ -1163,10 +1163,51 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
 }
 
+// A layout per choice: a chosen patch's own riftwii-gc-layout is used over
+// the pack's, the first such patch, options in order; a choice whose patches
+// name none falls back to the pack's.
+static void test_choice_gc_layout() {
+    riftwii::DiscIdentity disc{"SMNE01", 0, 0};
+    riftwii::LaunchModel model;
+    model.add("n.xml", "sd:/riivolution/n.xml",
+              "<wiidisc version=\"1\" riftwii-gc-controllers=\"sideways\" riftwii-gc-layout=\"n/a-jumps.txt\">"
+              "<id game=\"SMN\"/><options><section name=\"GameCube controls\">"
+              "<option name=\"Play on\">"
+              "<choice name=\"GameCube\"><patch id=\"gc\"/></choice>"
+              "<choice name=\"DualSense\"><patch id=\"pics\"/><patch id=\"ds\"/></choice>"
+              "</option>"
+              "<option name=\"Extra\"><choice name=\"On\"><patch id=\"extra\"/></choice></option>"
+              "</section></options>"
+              "<patch id=\"gc\"/><patch id=\"pics\"/><patch id=\"ds\" riftwii-gc-layout=\"n/b-jumps.txt\"/>"
+              "<patch id=\"extra\" riftwii-gc-layout=\"n/extra.txt\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(0, true));
+    std::vector<riftwii::Option>& options = model.packages[0].package.options;
+    options[0].selected = 1;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/a-jumps.txt"));  // the pack's
+    options[0].selected = 2;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/b-jumps.txt"));  // its second patch's
+    options[1].selected = 1;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/b-jumps.txt"));  // the first option's wins
+    options[0].selected = 0;
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/n/extra.txt"));
+    options[1].selected = 0;
+    EXPECT_EQ(model.pack_gc_layout(), std::string(""));  // nothing chosen: the pack doesn't apply
+    // A patch id defined twice is both definitions: the second's layout counts.
+    model.add("d.xml", "sd:/riivolution/d.xml",
+              "<wiidisc version=\"1\"><id game=\"SMN\"/><options><section name=\"S\">"
+              "<option name=\"O\"><choice name=\"On\"><patch id=\"p\"/></choice></option></section></options>"
+              "<patch id=\"p\"/><patch id=\"p\" riftwii-gc-layout=\"d/layout.txt\"/></wiidisc>",
+              &disc);
+    EXPECT_TRUE(model.set_enabled(1, true));
+    EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/d/layout.txt"));
+}
+
 int main() {
     test_save_keeps_unavailable_packs();
     test_cheat_sources();
     test_pack_gc_layout();
+    test_choice_gc_layout();
     test_exclusive_pack_reenabled();
     test_riivolution_config();
     test_model();

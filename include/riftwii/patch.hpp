@@ -114,6 +114,11 @@ struct Patch {
     std::vector<DlcPatch> dlc;
     std::vector<ShiftPatch> shifts;
     std::vector<PatchStep> order;
+    // RiftWii's own `riftwii-gc-layout` on a <patch>: a layout file for
+    // the choices that pick this patch, written like the <wiidisc> one
+    // (Package::gc_layout) and used over it, so one option can pick a
+    // layout per choice (LaunchModel::pack_gc_layout). Empty for none.
+    std::string gc_layout;
 };
 
 struct Choice {
@@ -171,6 +176,14 @@ struct Package {
     // resolves it against the folder the XML was read from, and the player's
     // own layout file is read over it.
     std::string gc_layout;
+    // True when the pack names a layout file anywhere: on <wiidisc>, or on
+    // one of its patches.
+    bool names_gc_layout() const {
+        if (!gc_layout.empty()) return true;
+        for (const auto& entry : patches)
+            if (!entry.second.gc_layout.empty()) return true;
+        return false;
+    }
     // Non-fatal notes: unknown attributes/elements that were ignored, defaults
     // that were clamped. Parsing succeeds; a frontend should surface these.
     std::vector<std::string> warnings;

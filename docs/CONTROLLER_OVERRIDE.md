@@ -161,6 +161,18 @@ Two attributes on the pack's `<wiidisc>` line:
 
 The pack needs no patches of its own: an option that turns it on is enough. In the game's mods list, a pack with either attribute shows a GameCube controller picture after its name.
 
+**A layout per choice.** A `<patch>` can carry `riftwii-gc-layout` too, so one option can offer several layouts, each with the patches that go with it (button pictures for that controller, say). The layout used is the first chosen patch's that names one (options in order), else the one on `<wiidisc>`. The path is read from the pack's own folder, like the one on `<wiidisc>`, not from the patch's `root`.
+
+```xml
+<option name="Play on">
+	<choice name="GameCube controller"><patch id="pictures-gamecube"/></choice>
+	<choice name="DualSense (Cross jumps)"><patch id="pictures-dualsense-b"/></choice>
+</option>
+...
+<patch id="pictures-gamecube" root="/nsmbw-controls/pictures/gamecube">...</patch>
+<patch id="pictures-dualsense-b" root="/nsmbw-controls/pictures/dualsense-b" riftwii-gc-layout="nsmbw-controls/b-jumps.txt">...</patch>
+```
+
 ### The layout file
 
 A plain text file (UTF-8; Notepad's "UTF-8" or "UTF-8 with BOM" both work). The first line says which format it is; `#` starts a comment; upper or lower case doesn't matter.

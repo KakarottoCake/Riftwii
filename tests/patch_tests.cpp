@@ -1016,10 +1016,34 @@ static void test_gc_layout_attribute() {
     riftwii::Package none;
     EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\"><patch id=\"p\"/></wiidisc>", none, err));
     EXPECT_TRUE(none.gc_layout.empty());
+    EXPECT_FALSE(none.names_gc_layout());
+}
+
+// riftwii-gc-layout on a <patch>: a layout file for the choices that pick
+// it, kept as written; one that isn't a path is a warning and dropped.
+static void test_patch_gc_layout_attribute() {
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><patch id=\"a\" riftwii-gc-layout=\"pack/b-jumps.txt\"/>"
+        "<patch id=\"b\" root=\"/pack\"/></wiidisc>",
+        pkg, err));
+    EXPECT_TRUE(pkg.warnings.empty());
+    EXPECT_EQ(pkg.patches["a"].gc_layout, std::string("pack/b-jumps.txt"));
+    EXPECT_TRUE(pkg.patches["b"].gc_layout.empty());
+    EXPECT_TRUE(pkg.gc_layout.empty());
+    EXPECT_TRUE(pkg.names_gc_layout());  // a patch's counts (the mods list's badge)
+    riftwii::Package bad;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><patch id=\"a\" riftwii-gc-layout=\"sd:b.txt\"/></wiidisc>", bad, err));
+    EXPECT_TRUE(bad.patches["a"].gc_layout.empty());
+    EXPECT_EQ(bad.warnings.size(), std::size_t(1));
+    EXPECT_FALSE(bad.names_gc_layout());
 }
 
 int main() {
     test_successful();
+    test_patch_gc_layout_attribute();
     test_gc_controllers_attribute();
     test_gc_layout_attribute();
     test_dolphin_compat();

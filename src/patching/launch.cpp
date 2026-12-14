@@ -414,6 +414,24 @@ bool pack_applies(const LaunchPackage& p) {
         if (o.selected != 0 && o.selected <= o.choices.size()) chosen = true;
     return chosen;
 }
+
+// The layout file a pack names for what is chosen of it: the first chosen
+// patch (options in order) that names one of its own, else the pack's.
+std::string chosen_gc_layout(const LaunchPackage& p) {
+    for (const Option& o : p.package.options) {
+        if (o.selected == 0 || o.selected > o.choices.size()) continue;
+        for (const std::string& id : o.choices[o.selected - 1].patches) {
+            // A patch id defined more than once is every definition
+            // (src/patching/patch.cpp): the first that names a layout.
+            for (std::size_t copy = 0;; ++copy) {
+                const auto found = p.package.patches.find(copy == 0 ? id : id + '\x1f' + std::to_string(copy));
+                if (found == p.package.patches.end()) break;
+                if (!found->second.gc_layout.empty()) return found->second.gc_layout;
+            }
+        }
+    }
+    return p.package.gc_layout;
+}
 }  // namespace
 
 std::string LaunchModel::pack_gc_controllers() const {
@@ -424,7 +442,9 @@ std::string LaunchModel::pack_gc_controllers() const {
 
 std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const {
     for (const LaunchPackage& p : packages) {
-        if (p.package.gc_layout.empty() || !pack_applies(p)) continue;
+        if (!pack_applies(p)) continue;
+        const std::string named = chosen_gc_layout(p);
+        if (named.empty()) continue;
         // From the folder the pack's XML was read from, on its device
         // ("sd:/riivolution/truck/mod.xml": sd: and /riivolution/truck).
         const std::size_t colon = p.path.find(':');
@@ -438,9 +458,9 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         // One that climbs above the card's root from its folder, or is too
         // long a path once joined to it, is no file: the next pack that
         // names a layout gets its turn.
-        if (!resolve_path(folder, p.package.gc_layout, resolved)) {
+        if (!resolve_path(folder, named, resolved)) {
             if (skipped != nullptr)
-                skipped->push_back(p.path + ": its riftwii-gc-layout \"" + p.package.gc_layout +
+                skipped->push_back(p.path + ": its riftwii-gc-layout \"" + named +
                                    "\" isn't a path on the card (it climbs above the card's root, or is too long)");
             continue;
         }
@@ -448,7 +468,7 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         // file (CodeRabbit CLI).
         if (resolved == "/" || resolved.empty()) {
             if (skipped != nullptr)
-                skipped->push_back(p.path + ": its riftwii-gc-layout \"" + p.package.gc_layout +
+                skipped->push_back(p.path + ": its riftwii-gc-layout \"" + named +
                                    "\" names the card's root, not a file");
             continue;
         }
