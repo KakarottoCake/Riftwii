@@ -72,11 +72,22 @@ void test_summary() {
     parts[static_cast<std::size_t>(Mem2Part::ThemeBrowser)] = 4243 * 1024;
     parts[static_cast<std::size_t>(Mem2Part::MemoryLog)] = 100;
     parts[static_cast<std::size_t>(Mem2Part::NotNamed)] = 1024;
-    const std::string line = riftwii::mem2_parts_summary(parts, 9216 * 1024, 467 * 1024);
-    CHECK(line == "heap 9216 KiB, theme browser 4243 KiB, covers 2520 KiB, not named 468 KiB, this memory log 1 KiB");
+    char line[256];
+    const std::size_t length = riftwii::mem2_parts_summary(parts, 9216 * 1024, 467 * 1024, line, sizeof(line));
+    const std::string expected =
+        "heap 9216 KiB, theme browser 4243 KiB, covers 2520 KiB, not named 468 KiB, this memory log 1 KiB";
+    CHECK(line == expected);
+    CHECK(length == expected.size());
 
     const riftwii::Mem2PartBytes none{};
-    CHECK(riftwii::mem2_parts_summary(none, 0, 0) == "nothing taken");
+    riftwii::mem2_parts_summary(none, 0, 0, line, sizeof(line));
+    CHECK(std::string(line) == "nothing taken");
+
+    // A buffer too small is cut short and still ends.
+    char tiny[12];
+    const std::size_t cut = riftwii::mem2_parts_summary(parts, 9216 * 1024, 0, tiny, sizeof(tiny));
+    CHECK(cut == sizeof(tiny) - 1);
+    CHECK(std::string(tiny) == "heap 9216 K");
 }
 
 // Every part has its own name, and none is the fallback's.

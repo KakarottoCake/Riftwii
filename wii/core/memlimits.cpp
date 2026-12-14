@@ -206,14 +206,26 @@ u32 KernelHeapFree() {
 }
 
 namespace {
-u32 HeapBytesInMem2();  // with the heap's pieces, below
+// The heap's bytes past MEM2's floor, kept by _sbrk_r's wrapper (below).
+volatile u32 g_heap_bytes_in_mem2 = 0;
+// The MEM2 by part line, written in place: LogUsage also runs when the
+// heap is out of memory. A second LogUsage at once could mix two lines.
+char g_parts_line[1024];
 }  // namespace
 
 void LogUsage(const char* when) {
+    // Every sample first, with interrupts off, then the lines: writing one
+    // can wait on the SD card while another thread takes MEM2, and the
+    // parts must add up to the MEM2 taken they are set against.
+    u32 level;
+    _CPU_ISR_Disable(level);
     const u32 mem1_lo = Address(SYS_GetArena1Lo());
     const u32 mem1_hi = Address(SYS_GetArena1Hi());
     const u32 mem2_lo = Address(SYS_GetArena2Lo());
     const u32 mem2_hi = Address(SYS_GetArena2Hi());
+    const u32 heap_in_mem2 = g_heap_bytes_in_mem2;
+    const Mem2PartBytes parts = skin::Mem2Parts();
+    _CPU_ISR_Restore(level);
     // Taken: by the heap, the menu's textures and font, never given back.
     // (mallinfo would count the gap between the banks as in use once the
     // heap has spilled into MEM2.)
@@ -221,15 +233,15 @@ void LogUsage(const char* when) {
          Kib(mem1_lo - g_mem1_floor), Kib(mem1_hi > mem1_lo ? mem1_hi - mem1_lo : 0),
          Kib(mem2_lo > kMem2Floor ? mem2_lo - kMem2Floor : 0), Kib(mem2_hi > mem2_lo ? mem2_hi - mem2_lo : 0));
     // Who holds MEM2: the heap's pieces there, each part's Mem2Alloc blocks,
-    // and the rest (IOS's and libogc's own, a block not tagged) as not named.
+    // and the rest (IOS's and libogc's own) as not named. Untagged blocks are
+    // in the ledger too; the summary adds them to the rest, so they are
+    // taken off here like every other part.
     const u32 mem2_taken = mem2_lo > kMem2Floor ? mem2_lo - kMem2Floor : 0;
-    const u32 heap_in_mem2 = HeapBytesInMem2();
-    const Mem2PartBytes parts = skin::Mem2Parts();
-    u32 named = heap_in_mem2;
-    for (std::size_t i = 0; i < parts.size(); ++i)
-        if (static_cast<Mem2Part>(i) != Mem2Part::NotNamed) named += parts[i];
-    const u32 not_named = mem2_taken > named ? mem2_taken - named : 0;
-    logf("Memory (%s): MEM2 by part: %s\n", when, mem2_parts_summary(parts, heap_in_mem2, not_named).c_str());
+    u32 accounted = heap_in_mem2;
+    for (const u32 part_bytes : parts) accounted += part_bytes;
+    const u32 outside_ledger = mem2_taken > accounted ? mem2_taken - accounted : 0;
+    mem2_parts_summary(parts, heap_in_mem2, outside_ledger, g_parts_line, sizeof(g_parts_line));
+    logf("Memory (%s): MEM2 by part: %s\n", when, g_parts_line);
     logf("Memory (%s): kernel heap %u KiB free of 64\n", when, Kib(KernelHeapFree()));
     if (mem1_hi > kMem1Ceiling || mem2_lo < kMem2Floor) {
         logf("Memory: LIMITS BROKEN: arena 1 ends at 0x%08x, arena 2 starts at 0x%08x\n", mem1_hi, mem2_lo);
@@ -257,7 +269,22 @@ Segment g_segments[64];
 volatile u32 g_segment_count = 0;
 volatile bool g_segments_lost = false;
 
+// The bytes of [low, high) past MEM2's floor.
+u32 BytesInMem2(u32 low, u32 high) {
+    const u32 from = std::max(low, kMem2Floor);
+    return high > from ? high - from : 0;
+}
+
 void NoteGrowth(u32 start, s32 incr) {
+    // Counted apart from the table, so growth past its 64 pieces (the
+    // covers taking MEM2 between growths) still shows as the heap's.
+    if (incr > 0) {
+        g_heap_bytes_in_mem2 += BytesInMem2(start, start + static_cast<u32>(incr));
+    } else if (incr < 0) {
+        const u32 shrunk = BytesInMem2(start - static_cast<u32>(-incr), start);
+        const u32 counted = g_heap_bytes_in_mem2;
+        g_heap_bytes_in_mem2 = counted - std::min(counted, shrunk);
+    }
     const u32 n = g_segment_count;
     if (n > 0 && g_segments[n - 1].end == start) {
         g_segments[n - 1].end = start + static_cast<u32>(incr);
@@ -267,20 +294,6 @@ void NoteGrowth(u32 start, s32 incr) {
     } else if (incr > 0) {
         g_segments_lost = true;
     }
-}
-
-// The heap's pieces past MEM2's floor, read with interrupts off as
-// _sbrk_r writes them. The menu's MEM2 blocks sit between these pieces.
-u32 HeapBytesInMem2() {
-    u32 level;
-    _CPU_ISR_Disable(level);
-    u32 bytes = 0;
-    for (u32 i = 0; i < g_segment_count; ++i) {
-        const u32 start = std::max(g_segments[i].start, kMem2Floor);
-        if (g_segments[i].end > start) bytes += g_segments[i].end - start;
-    }
-    _CPU_ISR_Restore(level);
-    return bytes;
 }
 
 bool InHeap(u32 address) {
