@@ -8862,6 +8862,9 @@ static int MenuSource(FrontendState& state)
 					logf("Home: the network share scan could not start; network games are not looked for until the next scan.\n");
 				g_networkScanDue = false;
 			} else {
+				// So a card with no list doesn't end its log on the lookup,
+				// which would read like a freeze there.
+				logf("Home: no sd:/riftwii/shares.txt, so there is no network share scan.\n");
 				g_networkScanDue = false;
 				g_networkScanAbsent = !g_networkGames.empty();
 			}
