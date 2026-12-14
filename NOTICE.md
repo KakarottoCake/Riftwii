@@ -306,6 +306,16 @@ only (how its choices files and macros work), never copied. Behavioural referenc
   state machine, the second disc's checks and its MEM2 tables are
   RiftWii's own. Nintendont is already credited in CREDITS.md
   and `wii/menu/credits.txt`.
+- GameCube Broadband Adapter device model (`runtime/gc/gc_bba.h`,
+  `runtime/gc/gc_bba.c`, `docs/GCNET.md`): the adapter's EXI ID, EXI
+  bridge and MAC registers, command framing, receive ring and descriptor
+  layout, multicast hash filter, transmit FIFO and interrupt behaviour
+  were learned from Dolphin's `Source/Core/Core/HW/EXI/EXI_DeviceEthernet.h`,
+  `EXI_DeviceEthernet.cpp` and `Source/Core/Core/HW/EXI/BBA/`
+  (`BuiltIn.{h,cpp}`, `XLINK_KAI_BBA.cpp`, `TAPServerConnection.cpp`,
+  GPL-2.0-or-later) and devkitPro/libogc's `lwip/arch/gc/netif/gcif.c`
+  (zlib-style). Both were read for behaviour only; no source code or
+  tables were taken, and RiftWii's implementation is its own.
 
 ## Emulator artwork services
 
