@@ -3885,6 +3885,9 @@ msgstr "게임을 준비하지 못했습니다"
 msgid "The WAD may be damaged, or the SD card may be full or locked. Check the file and free space, then try again. Details are in sd:/riftwii/session.log."
 msgstr "WAD가 손상되었거나 SD 카드가 가득 찼거나 잠겨 있을 수 있습니다. 파일과 여유 공간을 확인하고 다시 시도하세요. 자세한 내용은 sd:/riftwii/session.log에 있습니다."
 
+msgid "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied."
+msgstr "Dolphin과 libogc // LAN 플레이를 위해 게임큐브 브로드밴드 어댑터의 동작을 문서로 참고했습니다. 코드는 복사하지 않았습니다."
+
 msgid "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied."
 msgstr "Dolphin의 ES 서비스(GPL-2.0-or-later)와 wiibrew // 본체에 쓰지 않고 IOS로 WAD 타이틀 키를 읽는 방법을 문서로 참고했습니다. 코드나 키 값은 복사하지 않았습니다."
 

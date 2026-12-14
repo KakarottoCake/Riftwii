@@ -1,0 +1,266 @@
+# GameCube Broadband Adapter: LAN and online play on Wii
+
+How RiftWii can let GameCube games that used the Broadband Adapter (BBA)
+play over the Wii's Wi-Fi: first LAN play between Wiis, then online play
+through revival servers. Stage 1 (this document and the host-tested
+`gc_bba` device model) puts the adapter's behaviour in place without
+wiring it into a running game yet.
+
+## Plain overview
+
+A few GameCube games could plug into an Ethernet network through a small
+adapter snapped into the bottom of the console (Serial Port 1, or SP1).
+On the Wii, there is no GameCube Broadband Adapter port or hardware, but
+the Wii does have Wi-Fi, and RiftWii already hooks a GameCube game's
+Expansion Interface (EXI) calls to pretend a virtual memory card is
+plugged into Slot A (`runtime/gc/gc_card.c`).
+
+The idea is the same here: when a game talks to the adapter's EXI slot,
+RiftWii answers as a Broadband Adapter in memory. Frames the game asks
+the adapter to send are handed to the Wii's Wi-Fi through IOS sockets,
+and frames coming back from Wi-Fi are placed into the adapter's receive
+ring and announced with the adapter's interrupt.
+
+For **LAN play** between Wiis (Mario Kart: Double Dash!!, Kirby Air
+Ride, 1080° Avalanche), each Wii simply sends and receives whole
+Ethernet frames wrapped in UDP packets on the local network. For
+**online play** (Phantasy Star Online on revival servers), a small
+built-in router later turns the game's IP packets into normal Wii TCP
+and UDP sockets, because real Wi-Fi routers will not forward arbitrary
+raw Ethernet frames onto the internet.
+
+## Which games and where the adapter sits
+
+- **Broadband Adapter (DOL-015):** Mario Kart: Double Dash!! (LAN),
+  Kirby Air Ride (LAN), 1080° Avalanche (LAN), and Phantasy Star Online
+  (Episode I & II, Episode I & II Plus, Episode III on revival servers).
+- **Modem Adapter (DOL-012):** Phantasy Star Online also supported the
+  dial-up Modem Adapter; the LAN racing and action games use only the
+  Broadband Adapter. Both adapters plug into Serial Port 1.
+- **EXI bus address:** Serial Port 1 is **EXI channel 0, device 2**
+  (channel 0, device 0 is Slot A's memory card; channel 0, device 1 is
+  the internal real-time clock, SRAM and boot ROM).
+- **Adapter EXI ID:** `0x04020200`, returned by `EXIGetID(0, 2, &id)` or
+  by selecting `(0, 2)`, writing `0x00 0x00`, and reading 4 bytes.
+
+## How the adapter works
+
+The GameCube Broadband Adapter is an EXI-to-MAC bridge wired to a
+Macronix-style Ethernet controller ("MX") with 4 KiB of internal packet
+memory (`0x000..0xFFF`, 16 pages of 256 bytes).
+
+### Command framing after `EXISelect(0, 2, freq)`
+
+The first byte written after selecting `(0, 2)` chooses which side of
+the bridge the transfer talks to:
+
+- **EXI bridge registers (2-byte header, bit 7 = `0`):**
+  - Byte 0: bit 6 (`0x40`) = `1` for write, `0` for read; bits 5..0 =
+    6-bit bridge register number (`0x00..0x0F`).
+  - Byte 1: `0x00`.
+  - Data bytes follow immediately in big-endian order (for example,
+    `0x00 0x00` then 4 read bytes returns `0x04020200`).
+- **MX registers and packet memory (4-byte header, bit 7 = `1`):**
+  - Byte 0: `0x80` for read, `0xC0` for write (bit 6 = write).
+  - Bytes 1..2: 16-bit big-endian address inside the 4 KiB space
+    (`0x0000..0x0FFF`).
+  - Byte 3: `0x00`.
+  - Data bytes follow immediately (by `EXIImm` or `EXIDma`). Multi-byte
+    registers and descriptors inside MX memory are **little-endian**.
+
+### Bridge registers (`0x00..0x0F`)
+
+- `0x00` (`EXI_ID`): 4-byte device ID (`0x04020200`).
+- `0x01` (`REVISION_ID`): 1-byte hardware revision (`0x00`).
+- `0x02` (`INTERRUPT_MASK`): 1-byte mask for bridge interrupts (`0x00`
+  masks all; drivers write `0xF8` to enable bits 7..3).
+- `0x03` (`INTERRUPT`): 1-byte status, write-1-to-clear. Bit 7 (`0x80`)
+  is set whenever the MX chip has an unmasked interrupt pending.
+- `0x04` (`DEVICE_ID`, 2 bytes, default `0xD107`), `0x05` (`ACSTART`,
+  1 byte, default `0x4E`), `0x08..0x0B` (challenge/response), `0x0F`
+  (bridge reset read during initialization).
+
+### MX registers (`0x00..0xFF`, page 0)
+
+- `0x00` (`NCRA`): control A. Bit 0 (`0x01`) software reset (resets TX/RX
+  state and defaults while preserving the MAC address and link status),
+  bit 1 (`0x02`) start TX from packet buffer, bit 2 (`0x04`) start TX
+  from the direct FIFO (`WRTXFIFOD`), bit 3 (`0x08`) receiver enable
+  (`SR`).
+- `0x01` (`NCRB`): receive filter and interrupt threshold (`0x01`
+  promiscuous `PR`, `0x02` capture effect `CA`, `0x04` pass all
+  multicast `PM`, `0x08` pass bad frame `PB`, `0x10` accept broadcast
+  `AB`, `0xC0` RX interrupt count). Defaults to `0x01` after reset.
+- `0x04` (`LTPS`) & `0x05` (`LRPS`): last TX and RX status bytes.
+- `0x08` (`IMR`) & `0x09` (`IR`): MAC interrupt mask and status
+  (write-1-to-clear). Key bits: `0x02` RX (`INT_R`), `0x04` TX
+  (`INT_T`), `0x08` RX error, `0x10` TX error, `0x80` RX buffer full
+  (`INT_RBF`).
+- `0x0A..0x1B`: 12-bit little-endian page pointers:
+  - `0x0A` (`BP`): receive ring start page (typically `0x01`).
+  - `0x0C` (`TLBP`), `0x0E` (`TWP`), `0x12` (`TRP`): TX pointers.
+  - `0x14` (`RXINTT`): 16-bit RX interrupt hold-off timer.
+  - `0x16` (`RWP`): receive write page pointer (advanced by adapter).
+  - `0x18` (`RRP`): receive read page pointer (advanced by driver).
+  - `0x1A` (`RHBP`): receive ring high boundary page (typically `0x0F`,
+    or `0x10` in libogc's `gcif.c`).
+- `0x20..0x25` (`NAFR_PAR0..5`): 6-byte unicast MAC address.
+- `0x26..0x2D` (`NAFR_MAR0..7`): 64-bit multicast hash filter (indexed
+  by the top 6 bits of the IEEE 802.3 CRC-32 over the 6-byte
+  destination MAC).
+- `0x30` (`NWAYC`) & `0x31` (`NWAYS`): PHY auto-negotiation config
+  (`0x84`) and link status (`0x1E` = 100BASE-T full duplex link up; bits
+  `0x01` / `0x02` indicate 10/100 link up).
+- `0x32` (`GCA`): GMAC configuration A.
+- `0x3D` (`MISC1`): misc control (`0x3C` on reset); `0x50` (`MISC2`):
+  bit 7 (`0x80`) `AUTORCVR`.
+- `0x3E..0x3F` (`TXFIFOCNT`, read-only) & `0x48` (`WRTXFIFOD`): direct
+  TX FIFO byte count and FIFO write port. Writes to `0x48` append to
+  the 1518-byte TX FIFO without incrementing the transfer address;
+  setting `NCRA_ST1` sends the accumulated frame, clears `ST1` and
+  `TXFIFOCNT`, and sets `INT_T`.
+
+### Receive buffer and ring wrap
+
+Page `0x00` (`0x000..0x0FF`) holds the MX registers; pages `0x01..0x0F`
+(`0x100..0xFFF`, 3840 bytes) hold the receive ring. A driver writes `BP`,
+`RHBP`, `RWP`, and `RRP` (note `gcif.c` writes `RHBP = 0x10`, so
+clamping `RHBP` to `0x0F` keeps every write inside the 4 KiB buffer).
+
+Each received frame begins at page `RWP` with a 4-byte little-endian
+descriptor:
+- bits `0..11`: next packet page pointer (the new `RWP`);
+- bits `12..23`: total byte count (`4 + frame_len`);
+- bits `24..31`: RX status (`0x20` set when multicast/broadcast).
+
+The `frame_len` bytes follow immediately at `(RWP << 8) + 4`, wrapping
+page-by-page from `RHBP` back to `BP` at each 256-byte page boundary.
+`RWP` advances by `ceil((4 + frame_len) / 256)` pages. `RWP == RRP`
+means the ring is empty, so a new frame is accepted only if at least one
+sentinel page remains free (`pages_needed < free_pages`); otherwise the
+frame is dropped and counted, existing unread frames stay untouched, and
+`INT_RBF` is set. Sequential reads from the packet buffer also wrap at
+`RHBP` back to `BP` so a driver can read a wrapped frame in one DMA
+transfer.
+
+### Interrupt line
+
+When `(BBA_IR & BBA_IMR) != 0`, the MAC chip asserts bit `0x80` in EXI
+bridge register `0x03`. When `(exi_int & exi_int_mask) != 0`, the adapter
+raises its EXI interrupt.
+
+On GameCube and Wii hardware, EXI channel 0, device 2 does **not** use
+channel 0's EXI interrupt (which belongs to Slot A's memory card). Its
+interrupt line is routed to **EXI channel 2**: drivers register their
+interrupt callback with `EXISetExiCallback(2, handler)` (as seen in
+libogc's `gcif.c`, which registers `EXI_CHANNEL_2` while talking to
+`EXI_CHANNEL_0, EXI_DEVICE_2`). In stage 2, RiftWii's GameCube blob
+will trigger channel 2's EXI control-block callback (`ecb[2]`) from an
+`OSAlarm`, just as `gc_card.c` triggers `ecb[0]`.
+
+## How RiftWii will carry frames
+
+1. **(a) LAN between Wiis (build first):**
+   Whole Ethernet frames carried inside UDP datagrams on the local
+   Wi-Fi network (for example, UDP broadcast/multicast or peer list on a
+   fixed RiftWii port, with a small magic+length header to ignore stray
+   traffic). Because the games speak raw Ethernet + IP + UDP broadcast
+   on the LAN (such as Mario Kart: Double Dash!! on UDP port 26512 and
+   Kirby Air Ride on UDP port 26502), Wiis on the same Wi-Fi network can
+   play together with no TCP/IP stack in the middle. (Dolphin's adapter
+   doesn't speak this wrapping, so playing against Dolphin would need its
+   own bridge; not planned.)
+2. **(b) Built-in IP router (for online play):**
+   A small freestanding IPv4/ARP/DHCP/DNS/TCP/UDP gateway in C (like
+   Dolphin's `BuiltInBBAInterface`) that answers the game's ARP and DHCP
+   locally and translates its TCP streams and UDP datagrams onto Wii IOS
+   `/dev/net/ip/top` sockets. This is what Phantasy Star Online needs to
+   reach revival servers over the internet.
+3. **(c) XLink Kai (later option):**
+   Framing Ethernet packets as `e;e;<frame>` UDP messages with
+   `connect;` / `keepalive;` handshakes to an XLink Kai client on the
+   LAN (like Dolphin's `XLinkNetworkInterface`).
+
+**Why LAN first:** LAN play covers the three local-multiplayer titles
+(`MKDD`, `Kirby Air Ride`, `1080° Avalanche`) with one UDP socket and no
+in-game TCP/DHCP state machine. It lets us verify EXI hooks, channel-2
+interrupts, and `/dev/net/ip/top` behaviour inside real games on Wii
+hardware before adding a TCP/UDP gateway behind the exact same
+`gc_bba_receive_frame` / `gc_bba_take_sent_frame` interface.
+
+## Where each piece runs and memory budget
+
+- **Device model (`struct gc_bba`):** Platform-free C in `runtime/gc/`,
+  compiled into the GameCube blob's MEM2 body ([docs/GCMEM2.md](GCMEM2.md)).
+  Size is roughly **7.3 KiB** (4 KiB packet memory, two 1518-byte TX
+  buffers, registers, and counters). Zero bytes in MEM1 beyond the
+  existing EXI hook veneers already in the 2.7 KiB front.
+- **Network transport (in-game IOS sockets):** Runs in the GameCube
+  blob's cooperative I/O worker (`gc_io_*` in `runtime/gc/gc_rt.c`),
+  calling IOS `/dev/net/ip/top` (`SO_POLL`, `SO_SENDTO`, `SO_RECVFROM`
+  with nonblocking flag `4` and `EAGAIN = -6`, matching the pattern
+  already used for Wii RVZ network shares in `runtime/rtnet.c` and
+  `runtime/resident/rt_hook.c`). Needs roughly **8–12 KiB** in MEM2 for
+  32-byte-aligned IPC request/vector structs and TX/RX UDP staging
+  buffers.
+
+### What must be measured on a real Wii
+
+1. **IOS `/dev/net/ip/top` survival across GameCube `OSInit()`:** Verify
+   on real Wii and vWii hardware that the Wii Wi-Fi stack in IOS stays
+   active and answers `/dev/net/ip/top` IPC requests after a GameCube
+   game rewrites BATs 0..3 and resets PPC/EXI/PI state.
+2. **IPC and Wi-Fi latency:** Measure round-trip time and jitter when
+   interleaving UDP sends/receives with disc reads and controller
+   polling on the shared PPC-to-IOS doorbell (`gc_ipc_send`).
+3. **EXI interrupt timing and `ecb[2]` layout:** Confirm retail games'
+   channel-2 EXI callback slot in `ecb` (`0x40` stride, `0x38` on 2001
+   SDK) and check whether games have strict expectations on TX/RX
+   interrupt delay.
+4. **Frame pacing:** Confirm 60 fps audio streaming and disc reads stay
+   glitch-free while pumping LAN frames.
+
+## Roadmap after stage 1
+
+- **Stage 2 — EXI wiring and loopback probe:** Route EXI channel 0,
+  device 2 in `gc_on_exi` (`gc_card.c`) to `gc_bba`, extend
+  `src/patching/gcexi.cpp` if needed to record `ecb[2]`, schedule an
+  `OSAlarm` for channel-2 EXI interrupts, and verify with a game or
+  probe that `EXIGetID(0, 2)` returns `0x04020200` and initialization
+  completes in Dolphin.
+- **Stage 3 — Wii-to-Wii LAN over UDP:** Open `/dev/net/ip/top` and a
+  UDP socket, pump `gc_bba_take_sent_frame` / `gc_bba_receive_frame`
+  from the blob worker, add settings/MAC config, and test Mario Kart:
+  Double Dash!!, Kirby Air Ride, and 1080° Avalanche LAN on real Wiis.
+- **Stage 4 — Built-in IP router (PSO online):** Implement a bounded C
+  ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
+  test Phantasy Star Online on a revival server.
+- **Stage 5 — Optional XLink Kai client:** Add XLink Kai UDP framing as
+  a transport option.
+
+## Sources
+
+Behavioural references read (read only; no code, tables, or comments
+copied):
+
+- Dolphin Emulator Project (`GPL-2.0-or-later`):
+  - `Source/Core/Core/HW/EXI/EXI_DeviceEthernet.h` and
+    `EXI_DeviceEthernet.cpp` (EXI ID, EXI/MX command framing, registers,
+    receive ring descriptors and wrap, MAC/multicast hash filter, TX
+    FIFO, interrupt clearing)
+  - `Source/Core/Core/HW/EXI/BBA/BuiltIn.h` and `BuiltIn.cpp`
+    (built-in ARP/DHCP/TCP/UDP gateway design, LAN UDP ports)
+  - `Source/Core/Core/HW/EXI/BBA/XLINK_KAI_BBA.cpp` (XLink Kai UDP
+    framing)
+  - `Source/Core/Core/HW/EXI/BBA/TAPServerConnection.cpp` (tapserver
+    frame-length framing)
+- devkitPro / libogc (`zlib-style`):
+  - `lwip/arch/gc/netif/gcif.c` (driver initialization sequence, EXI
+    channel-2 callback registration, `0x0F`/`0x04`/`0x05` bridge
+    commands, `NCRA`/`NCRB`/`BP`/`RHBP`/`RWP`/`RRP`/`WRTXFIFOD` usage)
+- RiftWii internals:
+  - `runtime/gc/gc_card.h`, `runtime/gc/gc_card.c`,
+    `src/patching/gcexi.cpp` (EXI hooks and control block layout)
+  - `docs/GCMEM2.md` (MEM2 body layout for the GameCube blob)
+  - `runtime/rtnet.c`, `runtime/resident/rt_hook.c` (in-game IOS
+    `/dev/net/ip/top` `SO_POLL`, `SO_SENDTO`, `SO_RECVFROM` pattern)

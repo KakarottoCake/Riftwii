@@ -445,6 +445,14 @@ if(BUILD_TESTING)
         target_compile_options(rtslot_tests PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME rtslot COMMAND rtslot_tests)
+    # The GameCube Broadband Adapter's device model (runtime/gc/gc_bba.h,
+    # docs/GCNET.md stage 1).
+    add_executable(gcbba_tests tests/gcbba_tests.cpp runtime/gc/gc_bba.c)
+    target_include_directories(gcbba_tests PRIVATE runtime runtime/gc)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(gcbba_tests PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME gcbba COMMAND gcbba_tests)
     # Slots RiftWii reads itself (runtime/rtslot.h, #658): each past review
     # finding on the Classic Controller data format rules.
     add_executable(rtslot_wpad_tests tests/rtslot_wpad_tests.cpp runtime/rtslot.c)

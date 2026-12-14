@@ -7757,6 +7757,23 @@ FR.update({
 })
 
 
+# The GameCube Broadband Adapter's behavior reference (docs/GCNET.md),
+# shown with the other credits.
+T.update({
+    "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": (
+        "Dolphin y libogc // cómo funciona el Adaptador de banda ancha de GameCube, para el juego en LAN; consultados como documentación, no se copió código.",
+        "Dolphinとlibogc // ゲームキューブのブロードバンドアダプタの動きを、LAN対戦のために参照しました。資料として読んだだけで、コードはコピーしていません。",
+        "Dolphin e libogc // como funciona o Adaptador de banda larga do GameCube, para jogar em LAN; consultados como documentação, nenhum código foi copiado.",
+        "Dolphin e libogc // come funziona l'Adattatore banda larga del GameCube, per il gioco in LAN; consultati come documentazione, nessun codice copiato.",
+    ),
+})
+KO.update({
+    "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": "Dolphin과 libogc // LAN 플레이를 위해 게임큐브 브로드밴드 어댑터의 동작을 문서로 참고했습니다. 코드는 복사하지 않았습니다.",
+})
+FR.update({
+    "Dolphin and libogc // how the GameCube Broadband Adapter behaves, for LAN play; read as documentation, no code copied.": "Dolphin et libogc // fonctionnement de l'Adaptateur haut débit de la GameCube, pour le jeu en LAN ; consultés comme documentation, aucun code copié.",
+})
+
 # The ES fallback's behavior reference, shown with the other credits.
 T.update({
     "Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.": (
