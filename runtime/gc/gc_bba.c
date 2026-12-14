@@ -407,6 +407,37 @@ static uint8_t bba_give_byte(struct gc_bba* bba) {
     return bba_exi_read_byte(bba);
 }
 
+/* One byte of an EXI transfer. Each byte does one thing, chosen by the
+ * phase it starts in: while the command header is incomplete it is a
+ * header byte (a read-write transfer reads back 0 for it); after that the
+ * command's own direction decides whether the byte is taken or given. A
+ * read-write transfer therefore never reads a data byte on the header's
+ * last byte, and never moves the address twice for one data byte. */
+static void bba_transfer_byte(struct gc_bba* bba, uint8_t* byte, uint32_t type) {
+    const int header_done = bba->cmd_len != 0u && bba->cmd_count >= bba->cmd_len;
+    if (!header_done) {
+        if (type != GC_BBA_EXI_READ) {
+            bba_take_byte(bba, *byte);
+        }
+        if (type != GC_BBA_EXI_WRITE) {
+            *byte = 0u;
+        }
+        return;
+    }
+    if (bba->cmd_is_write != 0u) {
+        if (type != GC_BBA_EXI_READ) {
+            bba_take_byte(bba, *byte);
+        }
+        if (type != GC_BBA_EXI_WRITE) {
+            *byte = 0u;
+        }
+        return;
+    }
+    if (type != GC_BBA_EXI_WRITE) {
+        *byte = bba_give_byte(bba);
+    }
+}
+
 void gc_bba_reset(struct gc_bba* bba, const uint8_t mac[6]) {
     uint32_t i;
     if (bba == 0) {
@@ -464,12 +495,7 @@ int gc_bba_imm(struct gc_bba* bba, uint8_t* buf, uint32_t len, uint32_t type) {
         return 0;
     }
     for (i = 0u; i < len; ++i) {
-        if (type != GC_BBA_EXI_READ) {
-            bba_take_byte(bba, buf[i]);
-        }
-        if (type != GC_BBA_EXI_WRITE) {
-            buf[i] = bba_give_byte(bba);
-        }
+        bba_transfer_byte(bba, &buf[i], type);
     }
     return 1;
 }

@@ -60,7 +60,7 @@ libogc // USB storage request lifetime and interface reference.
 
 libwbfs by Kwiirk and contributors, as in Wiimm's WBFS tools // the layout of a WBFS drive. Friivolution by december: the launch argument other loaders pass. Both read as documentation, nothing copied.
 
-Dolphin, wiibrew and the Riivolution patch format wiki // how the Wii and the patch format behave, read as documentation. Dolphin and libogc also for timed network waits used by the in-game read deadline, and Dolphin for how the Wii Remote extension's encryption key is used (the Wii U Pro Controller translator).
+Dolphin, wiibrew and the Riivolution patch format wiki // how the Wii and the patch format behave, read as documentation. Dolphin and libogc also for timed network waits used by the in-game read deadline, and Dolphin for how the Wii Remote extension's encryption key is used (the Wii U Pro Controller translator). Dolphin and libogc also for how the GameCube Broadband Adapter behaves (LAN play).
 
 Dolphin's ES service (GPL-2.0-or-later) and wiibrew // read-only WAD title-key decryption through IOS, read as documentation; no code or key bytes copied.
 

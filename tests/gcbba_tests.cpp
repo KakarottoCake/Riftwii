@@ -435,6 +435,41 @@ void TestOversizedFramesRefused() {
     EXPECT_EQ(gc_bba_take_sent_frame(&bba, out.data(), static_cast<std::uint32_t>(out.size())), 0u);
 }
 
+// A read-write transfer (EXIImm type 2) moves one byte per step: the
+// header's last byte reads back 0 without starting the data, a data byte
+// of a read moves the address once, and a write's data lands in order
+// (CodeRabbit on #792).
+void TestReadWriteTransfersStepOnce() {
+    gc_bba bba;
+    gc_bba_reset(&bba, kDefaultMac);
+
+    std::uint8_t hdr[4];
+    mx_cmd_header(hdr, GC_BBA_REG_PAR0, false);
+    EXPECT_EQ(gc_bba_select(&bba), 1);
+    EXPECT_EQ(gc_bba_imm(&bba, hdr, 4, GC_BBA_EXI_READ_WRITE), 1);
+    EXPECT_EQ(hdr[3], 0u);
+    std::uint8_t mac[6] = {};
+    EXPECT_EQ(gc_bba_imm(&bba, mac, 4, GC_BBA_EXI_READ_WRITE), 1);
+    EXPECT_EQ(gc_bba_imm(&bba, mac + 4, 2, GC_BBA_EXI_READ_WRITE), 1);
+    EXPECT_EQ(gc_bba_deselect(&bba), 1);
+    EXPECT_TRUE(std::memcmp(mac, kDefaultMac, 6) == 0);
+
+    const std::uint8_t new_mac[6] = {0x00, 0x09, 0xBF, 0xAA, 0xBB, 0xCC};
+    std::uint8_t write_hdr[4];
+    mx_cmd_header(write_hdr, GC_BBA_REG_PAR0, true);
+    std::uint8_t data[6];
+    std::memcpy(data, new_mac, 6);
+    EXPECT_EQ(gc_bba_select(&bba), 1);
+    EXPECT_EQ(gc_bba_imm(&bba, write_hdr, 4, GC_BBA_EXI_READ_WRITE), 1);
+    EXPECT_EQ(gc_bba_imm(&bba, data, 4, GC_BBA_EXI_READ_WRITE), 1);
+    EXPECT_EQ(gc_bba_imm(&bba, data + 4, 2, GC_BBA_EXI_READ_WRITE), 1);
+    EXPECT_EQ(gc_bba_deselect(&bba), 1);
+    for (std::uint16_t i = 0; i < 6; ++i) {
+        EXPECT_EQ(static_cast<unsigned>(mx_read8(bba, static_cast<std::uint16_t>(GC_BBA_REG_PAR0 + i))),
+                  static_cast<unsigned>(new_mac[i]));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -447,6 +482,7 @@ int main() {
     TestTransmitFrameByteForByte();
     TestInterruptSetMaskedAndCleared();
     TestOversizedFramesRefused();
+    TestReadWriteTransfersStepOnce();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;
