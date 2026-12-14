@@ -90,11 +90,26 @@ void interleaved_growth() {
     EXPECT(reinterpret_cast<std::uintptr_t>(large) + 512 == heap_start);
     EXPECT(arena.low == heap_end);
 }
+// The heap below the menu's first block shrinks once that block is given
+// back, so the next block starts lower; it must still be given back.
+void below_first_block() {
+    Arena arena;
+    arena.low += 256;  // The heap holds the bottom of the arena.
+    auto* first = arena.take(64);
+    EXPECT(first != nullptr);
+    EXPECT(arena.give(first, 64));
+    arena.low -= 192;  // free() trims the heap.
+    auto* lower = arena.take(64);
+    EXPECT(lower != nullptr && lower < first);
+    EXPECT(arena.give(lower, 64));
+    EXPECT(arena.low == arena.start + 64);
+}
 }  // namespace
 
 int main() {
     bounds();
     merge_both_neighbors();
     interleaved_growth();
+    below_first_block();
     return failures ? 1 : 0;
 }

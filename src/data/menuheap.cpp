@@ -48,7 +48,9 @@ std::uint8_t* MenuHeap::allocate(std::size_t bytes, std::uintptr_t& low, std::ui
     const auto start = (low + mask) & ~std::uintptr_t(mask);
     if (start > high || needed > high - start) return nullptr;
     auto* header = new (reinterpret_cast<void*>(start)) Header{needed, bytes, nullptr, low};
-    if (!floor_) floor_ = start;
+    // The lowest block ever handed out: the heap below can shrink after the
+    // first one is given back, so a later block may start lower still.
+    if (!floor_ || start < floor_) floor_ = start;
     low = start + needed;
     return reinterpret_cast<std::uint8_t*>(header + 1);
 }
