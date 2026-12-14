@@ -271,8 +271,9 @@ void TestPointerOnDemand() {
     rtgcwii_pads(&w, p.s, 60000);
     rtgcwii_sideways(&w, 0, 60000, &f);
     EXPECT_EQ(f.pointer_shown, 1);
-    // The analog L past a third taps it too: off again.
-    s[6] = 200;
+    // The analog L pulled lightly (a quarter of a GameCube controller's
+    // travel) taps it too: off again.
+    s[6] = 60;
     rtgcwii_pads(&w, p.s, 60100);
     s[6] = 0;
     rtgcwii_pads(&w, p.s, 60200);
@@ -359,7 +360,7 @@ void TestPointerOnDemand() {
     EXPECT_EQ(f.pointer_shown, 0);
 }
 
-// R (or its analog trigger past a third) shakes it; X doesn't.
+// R (or its analog trigger pushed about a fifth of the way) shakes it; X doesn't.
 void TestShake() {
     rtgcwii w = fresh();
     Pads p;
@@ -377,7 +378,7 @@ void TestShake() {
     rtgcwii_pads(&w, p.s, 33);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
-    s[7] = 200;  // the analog R pulled
+    s[7] = 60;  // the analog R pulled about a quarter of a GameCube controller's travel
     rtgcwii_pads(&w, p.s, 49);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);

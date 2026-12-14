@@ -26,7 +26,14 @@ static uint32_t rtshape_elapsed(uint32_t now, uint32_t noted) { return now - (no
 #define RTSHAPE_NC_Z 0x2000u
 #define RTSHAPE_WR_HOME 0x8000u
 #define RTSHAPE_NC_C 0x4000u
-#define RTSHAPE_TRIGGER_ON 85u  /* of 255: an analog L or R past a third of the way */
+/* Of 255: an analog L or R pushed about a fifth of the way counts as
+ * pressed. A GameCube controller's trigger, measured from where it rests,
+ * stops well short of 255 fully down (the click is at the bottom), so the
+ * third of 255 this was took about half its travel ("I have to press it
+ * halfway"). A USB pad's triggers and a Classic Controller's (rtsrc.c)
+ * reach 255; for them it's a fifth. A finger resting on a trigger stays
+ * under it. */
+#define RTSHAPE_TRIGGER_ON 48u
 #define RTSHAPE_STICK_PRESS 128  /* of RTHOME_AXIS_FULL: the control stick past half way is the D-pad */
 
 /* A sample's GameCube buttons as the player's own: while a USB pad's HOME
@@ -204,9 +211,9 @@ static void rtshape_pointing_step(struct rtshape* sh, uint32_t i, const struct r
 
 #ifdef RT_PAD_FORM_SIDEWAYS
 /* The sideways form's pointer switch: L (its click, or the analog trigger
- * past a third) tapped alone turns it on or off as it is let go. Anything
- * else pressed while L is down (the GameCube combo: L, R, Z and Start)
- * leaves it as it was. */
+ * pushed about a fifth of the way) tapped alone turns it on or off as it
+ * is let go. Anything else pressed while L is down (the GameCube combo: L,
+ * R, Z and Start) leaves it as it was. */
 static int rtshape_l_down(const struct rtsrc_sample* s) {
     return (s->buttons & RTSRC_L) || s->trigger[0] >= RTSHAPE_TRIGGER_ON;
 }
