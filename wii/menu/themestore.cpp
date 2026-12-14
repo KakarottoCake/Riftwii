@@ -113,6 +113,8 @@ std::size_t g_jobIndex = 0;   // the theme of a preview or an install
 int g_jobSlot = -1;
 bool g_jobOk = false;
 std::string g_jobError;
+// What the install job gave back of its ZIP's MEM2, for FinishJob's log line.
+std::size_t g_installReleased = 0;
 volatile bool g_cancel = false;
 
 bool g_installAsked = false;
@@ -527,7 +529,8 @@ void RunInstall() {
     if (!ok) RemoveTree(temp);
     g_jobOk = ok;
     g_jobError = error;
-    Giveback(g_zip);
+    // Logged by FinishJob on the menu thread, with what it still gives back.
+    g_installReleased = Giveback(g_zip);
 }
 
 void JobEntry() {
@@ -629,8 +632,13 @@ void FinishJob() {
         if (g_jobOk) logf("Themes: %s is installed\n", g_installFolder.c_str());
         else logf("Themes: %s was not installed: %s\n", g_installFolder.c_str(), g_installError.c_str());
         g_cancel = false;
-        if (const std::size_t released = Giveback(g_zip); released > 0) {
-            logf("Theme browser: gave back %u KiB of MEM2 after installing\n", static_cast<unsigned>(released >> 10));
+        {
+            const std::size_t released = g_installReleased + Giveback(g_zip);
+            g_installReleased = 0;
+            if (released > 0) {
+                logf("Theme browser: gave back %u KiB of MEM2 after installing\n",
+                     static_cast<unsigned>(released >> 10));
+            }
         }
         RefreshInstalled();
         break;

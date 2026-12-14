@@ -23676,7 +23676,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						const bool wiiMusicHeldBack = settings.menu_music == "on" && settings.wii_menu_music &&
 							riftwii::wii::WiiMenuMusicHeldBack();
 						if (wiiMusicHeldBack) note(tr("The Wii Menu music starts the next time RiftWii starts."));
-						else note((riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii."));
+						// Off is checked first: asking whether music is found could load the
+						// Wii Menu's just given back.
+						else note((settings.menu_music != "on" || riftwii::wii::MenuMusicFound()) ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii."));
 					}
 					rebuild();
 					break;
