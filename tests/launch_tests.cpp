@@ -52,14 +52,14 @@ static const char* kModMultiOption =
     "<patch id=\"a\"/><patch id=\"b\"/></wiidisc>";
 
 static const char* kModAsksNunchuk =
-    "<wiidisc version=\"1\" riftwii-gc-controllers=\"nunchuk\"><id game=\"RMCE\"/>"
+    "<wiidisc version=\"1\" riftwii-controllers=\"nunchuk\"><id game=\"RMCE\"/>"
     "<options><section name=\"Solo\"><option name=\"Enable\" default=\"0\">"
     "<choice name=\"Apply\"><patch id=\"p\"/></choice></option></section></options>"
     "<patch id=\"p\"><file disc=\"/a.bin\" external=\"a.bin\"/></patch>"
     "</wiidisc>";
 
 static const char* kModAsksSideways =
-    "<wiidisc version=\"1\" riftwii-gc-controllers=\"sideways\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>";
+    "<wiidisc version=\"1\" riftwii-controllers=\"sideways\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>";
 
 static void test_simple_package_activation() {
     riftwii::DiscIdentity disc{"RMCE01", 0, 0};
@@ -1100,7 +1100,7 @@ static void test_exclusive_pack_reenabled() {
     EXPECT_TRUE(model.packages[1].enabled);
 }
 
-// The form packs ask for (riftwii-gc-controllers) against the game's own
+// The form packs ask for (riftwii-controllers) against the game's own
 // setting: the setting wins when it's on; with it Off, the first enabled
 // pack that asks, with something of it chosen (CodeRabbit, fork #25).
 static void test_pack_gc_controllers() {
@@ -1123,14 +1123,14 @@ static void test_pack_gc_controllers() {
     EXPECT_EQ(model.effective_gc_controllers(), std::string("off"));
 }
 
-// The layout file an enabled pack names (riftwii-gc-layout, #658 step 5),
+// The layout file an enabled pack names (riftwii-layout, #658 step 5),
 // on the device its XML came from; with or without a form of its own.
 static void test_pack_gc_layout() {
     riftwii::DiscIdentity disc{"RMCE01", 0, 0};
     riftwii::LaunchModel model;
     model.add("s.xml", "sd:/riivolution/s.xml", kModAsksSideways, &disc);
     model.add("l.xml", "usb:/riivolution/l.xml",
-              "<wiidisc version=\"1\" riftwii-gc-layout=\"mk/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              "<wiidisc version=\"1\" riftwii-layout=\"mk/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
               &disc);
     EXPECT_EQ(model.pack_gc_layout(), std::string(""));
     EXPECT_TRUE(model.set_enabled(0, true));
@@ -1142,7 +1142,7 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(), std::string(""));
     // An XML in a folder of its own: its layout is found beside it (CodeRabbit CLI).
     model.add("t.xml", "sd:/riivolution/truck/t.xml",
-              "<wiidisc version=\"1\" riftwii-gc-layout=\"layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              "<wiidisc version=\"1\" riftwii-layout=\"layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
               &disc);
     EXPECT_TRUE(model.set_enabled(2, true));
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/truck/layout.txt"));
@@ -1153,7 +1153,7 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/shared/layout.txt"));
     // One that climbs above the root is no file, and the next pack's layout is used.
     model.add("u.xml", "sd:/riivolution/u.xml",
-              "<wiidisc version=\"1\" riftwii-gc-layout=\"u/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
+              "<wiidisc version=\"1\" riftwii-layout=\"u/layout.txt\"><id game=\"RMCE\"/><patch id=\"p\"/></wiidisc>",
               &disc);
     EXPECT_TRUE(model.set_enabled(3, true));
     model.packages[2].package.gc_layout = "../../../../x.txt";
@@ -1163,14 +1163,14 @@ static void test_pack_gc_layout() {
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/u/layout.txt"));
 }
 
-// A layout per choice: a chosen patch's own riftwii-gc-layout is used over
+// A layout per choice: a chosen patch's own riftwii-layout is used over
 // the pack's, the first such patch, options in order; a choice whose patches
 // name none falls back to the pack's.
 static void test_choice_gc_layout() {
     riftwii::DiscIdentity disc{"SMNE01", 0, 0};
     riftwii::LaunchModel model;
     model.add("n.xml", "sd:/riivolution/n.xml",
-              "<wiidisc version=\"1\" riftwii-gc-controllers=\"sideways\" riftwii-gc-layout=\"n/a-jumps.txt\">"
+              "<wiidisc version=\"1\" riftwii-controllers=\"sideways\" riftwii-layout=\"n/a-jumps.txt\">"
               "<id game=\"SMN\"/><options><section name=\"GameCube controls\">"
               "<option name=\"Play on\">"
               "<choice name=\"GameCube\"><patch id=\"gc\"/></choice>"
@@ -1178,8 +1178,8 @@ static void test_choice_gc_layout() {
               "</option>"
               "<option name=\"Extra\"><choice name=\"On\"><patch id=\"extra\"/></choice></option>"
               "</section></options>"
-              "<patch id=\"gc\"/><patch id=\"pics\"/><patch id=\"ds\" riftwii-gc-layout=\"n/b-jumps.txt\"/>"
-              "<patch id=\"extra\" riftwii-gc-layout=\"n/extra.txt\"/></wiidisc>",
+              "<patch id=\"gc\"/><patch id=\"pics\"/><patch id=\"ds\" riftwii-layout=\"n/b-jumps.txt\"/>"
+              "<patch id=\"extra\" riftwii-layout=\"n/extra.txt\"/></wiidisc>",
               &disc);
     EXPECT_TRUE(model.set_enabled(0, true));
     std::vector<riftwii::Option>& options = model.packages[0].package.options;
@@ -1197,7 +1197,7 @@ static void test_choice_gc_layout() {
     model.add("d.xml", "sd:/riivolution/d.xml",
               "<wiidisc version=\"1\"><id game=\"SMN\"/><options><section name=\"S\">"
               "<option name=\"O\"><choice name=\"On\"><patch id=\"p\"/></choice></option></section></options>"
-              "<patch id=\"p\"/><patch id=\"p\" riftwii-gc-layout=\"d/layout.txt\"/></wiidisc>",
+              "<patch id=\"p\"/><patch id=\"p\" riftwii-layout=\"d/layout.txt\"/></wiidisc>",
               &disc);
     EXPECT_TRUE(model.set_enabled(1, true));
     EXPECT_EQ(model.pack_gc_layout(), std::string("sd:/riivolution/d/layout.txt"));

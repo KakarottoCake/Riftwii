@@ -10948,7 +10948,7 @@ static std::string GcControllersHelp(const std::string& choice, const std::strin
 		return form + classic + " " + tr("A code build doesn't use it.") + notHere;
 	}
 	if (!fromPack.empty())
-		// Default, with a pack that asks for a form (riftwii-gc-controllers).
+		// Default, with a pack that asks for a form (riftwii-controllers).
 		return tr("Default: an enabled pack asks for {1}, so the GameCube controllers play that way. Pick another choice to change it.",
 		          {GcFormName(fromPack)}) + notHere;
 	const std::string usb = usbClassic ? " " + std::string(tr("USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers.")) : std::string();

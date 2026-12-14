@@ -355,10 +355,10 @@ public:
     // frontend shows the save setting as the pack's instead of offering it.
     std::string pack_save_owner() const;
     // The GameCube controllers' stand-in form an enabled pack for this disc
-    // asks for (its `riftwii-gc-controllers`, with something of it chosen),
+    // asks for (its `riftwii-controllers`, with something of it chosen),
     // empty for none; the first such pack's when several do.
     std::string pack_gc_controllers() const;
-    // The layout file (riftwii-gc-layout, #658 step 5) of the first enabled
+    // The layout file (riftwii-layout, #658 step 5) of the first enabled
     // pack for this disc that names one, with something of it chosen, empty
     // for none, on the device its XML came from ("sd:/riivolution/x/layout.txt").
     // A chosen patch's own layout (on its <patch>) is used over the one on

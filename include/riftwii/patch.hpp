@@ -114,10 +114,10 @@ struct Patch {
     std::vector<DlcPatch> dlc;
     std::vector<ShiftPatch> shifts;
     std::vector<PatchStep> order;
-    // RiftWii's own `riftwii-gc-layout` on a <patch>: a layout file for
-    // the choices that pick this patch, written like the <wiidisc> one
-    // (Package::gc_layout) and used over it, so one option can pick a
-    // layout per choice (LaunchModel::pack_gc_layout). Empty for none.
+    // RiftWii's own `riftwii-layout` (or the older `riftwii-gc-layout`) on a
+    // <patch>: a layout file for the choices that pick this patch, written
+    // like the <wiidisc> one (Package::gc_layout) and used over it, so one
+    // option can pick a layout per choice (chosen_gc_layout). Empty for none.
     std::string gc_layout;
 };
 
@@ -163,14 +163,16 @@ struct Package {
     std::vector<Option> options;
     std::map<std::string, Patch> patches;
     std::vector<NetworkServer> networks;
-    // RiftWii's own `riftwii-gc-controllers` on <wiidisc>: the GameCube
-    // controllers' stand-in form the pack's code expects ("classic",
-    // "nunchuk", "sideways", "pointing"), empty for none. While the pack is on, a game
-    // whose own setting is Default ("off") takes it (LaunchModel::pack_gc_controllers);
-    // other loaders ignore the attribute.
+    // RiftWii's own `riftwii-controllers` (or the older
+    // `riftwii-gc-controllers`) on <wiidisc>: the stand-in form the pack's
+    // controls expect ("classic", "nunchuk", "sideways", "pointing"), empty
+    // for none. While the pack is on, a game whose own setting is Default
+    // ("off") takes it (LaunchModel::pack_gc_controllers); other loaders
+    // ignore the attribute.
     std::string gc_controllers;
-    // RiftWii's own `riftwii-gc-layout` on <wiidisc> (#658 step 5): the
-    // pack's layout file for the stand-in (riftwii/padlayout.hpp), as the
+    // RiftWii's own `riftwii-layout` (or the older `riftwii-gc-layout`) on
+    // <wiidisc> (#658 step 5): the pack's layout file for the stand-in
+    // (riftwii/padlayout.hpp), as the
     // pack wrote it: a path from the XML's own folder, or from the card's
     // root when it starts with '/'; empty for none. LaunchModel::pack_gc_layout
     // resolves it against the folder the XML was read from, and the player's

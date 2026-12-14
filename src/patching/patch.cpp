@@ -458,6 +458,16 @@ bool AttrPresent(pugi::xml_node node, const char* name) {
     pugi::xml_attribute a = node.attribute(name);
     return a && a.as_string()[0] != '\0';
 }
+// RiftWii's own attributes go by `riftwii-controllers` and `riftwii-layout`;
+// packs written before that said `riftwii-gc-controllers` and
+// `riftwii-gc-layout`, which still work. The name the element uses, the new
+// one when it has both; nullptr when it has neither.
+const char* RiftAttrName(pugi::xml_node node, const char* name, const char* old_name) {
+    if (AttrPresent(node, name)) return name;
+    if (AttrPresent(node, old_name)) return old_name;
+    return nullptr;
+}
+
 std::string AttrValue(pugi::xml_node node, const char* name) {
     return std::string(node.attribute(name).as_string());
 }
@@ -769,7 +779,7 @@ bool ParseNetworkNode(pugi::xml_node n, Ctx& ctx, int depth, std::string& error)
     return true;
 }
 bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
-    static const char* const allowed[] = {"id", "root", "riftwii-gc-layout", nullptr};
+    static const char* const allowed[] = {"id", "root", "riftwii-layout", "riftwii-gc-layout", nullptr};
     if (!EnterElement(n, ctx, depth, allowed, "patch", error)) return false;
     if (!AttrPresent(n, "id")) { error = "patch missing id"; return false; }
     std::string id = AttrValue(n, "id");
@@ -789,12 +799,12 @@ bool ParsePatchDef(pugi::xml_node n, Ctx& ctx, int depth, std::string& error) {
     }
     // A layout file for the choices that pick this patch, kept as written
     // like the <wiidisc> one (see there); one that isn't a path is ignored.
-    if (AttrPresent(n, "riftwii-gc-layout")) {
-        const std::string file = AttrValue(n, "riftwii-gc-layout");
+    if (const char* attr = RiftAttrName(n, "riftwii-layout", "riftwii-gc-layout")) {
+        const std::string file = AttrValue(n, attr);
         if (!file.empty() && !HasBadPathChars(file))
             p.gc_layout = file;
         else
-            Warn(ctx, "patch '" + id + "': ignoring riftwii-gc-layout '" + file + "' (not a path)");
+            Warn(ctx, "patch '" + id + "': ignoring " + attr + " '" + file + "' (not a path)");
     }
     const std::string label = "patch '" + id + "'";
     for (auto c : n.children()) {
@@ -1377,8 +1387,15 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     Ctx ctx{tmp, 1, {}, false, {}};
     if (trimmed) Warn(ctx, "ignoring what follows the last '>'");
     if (!duplicate_attr.empty()) Warn(ctx, duplicate_attr);
-    static const char* const root_allowed[] = {"version", "root", "shiftfiles", "log", "riftwii-gc-controllers",
-                                               "riftwii-gc-layout", nullptr};
+    static const char* const root_allowed[] = {"version",
+                                               "root",
+                                               "shiftfiles",
+                                               "log",
+                                               "riftwii-controllers",
+                                               "riftwii-layout",
+                                               "riftwii-gc-controllers",
+                                               "riftwii-gc-layout",
+                                               nullptr};
     if (!EnterElement(r, ctx, 1, root_allowed, "wiidisc", error)) return false;
     if (!AttrPresent(r, "version")) {
         error = "wiidisc missing version";
@@ -1403,24 +1420,24 @@ bool parse_package(const std::string& input, Package& output, std::string& error
     if (!ReadBool(r, "shiftfiles", "wiidisc", tmp.shift_files, ctx, error)) return false;
     // The stand-in form the pack asks for; an unknown one is ignored, not
     // fatal (a newer form this RiftWii doesn't have).
-    if (AttrPresent(r, "riftwii-gc-controllers")) {
-        const std::string form = AttrValue(r, "riftwii-gc-controllers");
+    if (const char* attr = RiftAttrName(r, "riftwii-controllers", "riftwii-gc-controllers")) {
+        const std::string form = AttrValue(r, attr);
         if (form == "classic" || form == "nunchuk" || form == "sideways" || form == "pointing")
             tmp.gc_controllers = form;
         else
-            Warn(ctx, "wiidisc: ignoring riftwii-gc-controllers '" + form + "' (not a stand-in form this RiftWii has)");
+            Warn(ctx, std::string("wiidisc: ignoring ") + attr + " '" + form + "' (not a stand-in form this RiftWii has)");
     }
     // The pack's layout file, kept as written: the launch model resolves it
     // against the folder the XML was read from (LaunchModel::pack_gc_layout),
     // which the caller may not have passed here, so whether `..` climbs above
     // the card's root is judged there. A path with characters no path can
     // have is ignored here, not fatal.
-    if (AttrPresent(r, "riftwii-gc-layout")) {
-        const std::string file = AttrValue(r, "riftwii-gc-layout");
+    if (const char* attr = RiftAttrName(r, "riftwii-layout", "riftwii-gc-layout")) {
+        const std::string file = AttrValue(r, attr);
         if (!file.empty() && !HasBadPathChars(file))
             tmp.gc_layout = file;
         else
-            Warn(ctx, "wiidisc: ignoring riftwii-gc-layout '" + file + "' (not a path)");
+            Warn(ctx, std::string("wiidisc: ignoring ") + attr + " '" + file + "' (not a path)");
     }
     bool seenId = false;
     bool seenOptions = false;

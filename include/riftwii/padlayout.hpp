@@ -6,7 +6,7 @@
 // format): which Wii button each GameCube button presses, and which job
 // each stick does, when GameCube controllers stand in for Wii controllers.
 // It can come from two files in the same format: a stand-in pack's own (the
-// pack's XML names it with `riftwii-gc-layout`) and the player's own,
+// pack's XML names it with `riftwii-layout`) and the player's own,
 // sd:/riftwii/layouts/<game ID>.txt (or <its first four characters>.txt,
 // for every maker code of that game and region, and for mods that change the
 // last two; the fourth character is the region). The player's

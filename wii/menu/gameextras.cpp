@@ -621,7 +621,7 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     extras.speaker_off = state.model.game.speaker == "off";
     extras.crash_logs = state.model.game.crash_logs != "off";
     // The game's own setting, or with it Off, the form an enabled pack asks
-    // for (riftwii-gc-controllers).
+    // for (riftwii-controllers).
     const std::string gc_controllers = state.model.effective_gc_controllers();
     extras.gc_standin = gc_controllers == "classic" || gc_controllers == "nunchuk" || gc_controllers == "sideways" ||
                         gc_controllers == "pointing" || gc_controllers == "gamecube";

@@ -442,7 +442,7 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         // names a layout gets its turn.
         if (!resolve_path(folder, named, resolved)) {
             if (skipped != nullptr)
-                skipped->push_back(p.path + ": its riftwii-gc-layout \"" + named +
+                skipped->push_back(p.path + ": its riftwii-layout \"" + named +
                                    "\" isn't a path on the card (it climbs above the card's root, or is too long)");
             continue;
         }
@@ -450,7 +450,7 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         // file (CodeRabbit CLI).
         if (resolved == "/" || resolved.empty()) {
             if (skipped != nullptr)
-                skipped->push_back(p.path + ": its riftwii-gc-layout \"" + named +
+                skipped->push_back(p.path + ": its riftwii-layout \"" + named +
                                    "\" names the card's root, not a file");
             continue;
         }

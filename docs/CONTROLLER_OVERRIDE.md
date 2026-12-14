@@ -140,11 +140,13 @@ A controls pack gives one game better GameCube controls on top of the override: 
 
 Two attributes on the pack's `<wiidisc>` line:
 
-- `riftwii-gc-controllers="sideways"` picks the Wii controller: `classic`, `nunchuk`, `sideways` or `pointing` (the choices in **Controllers act as**). With the pack turned on, **Default** follows it.
-- `riftwii-gc-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML).
+- `riftwii-controllers="sideways"` picks the Wii controller: `classic`, `nunchuk`, `sideways` or `pointing` (the choices in **Controllers act as**). With the pack turned on, **Default** follows it.
+- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML).
+
+Packs written before these names said `riftwii-gc-controllers` and `riftwii-gc-layout`; those still work.
 
 ```xml
-<wiidisc version="1" riftwii-gc-controllers="sideways" riftwii-gc-layout="nsmbw-controls/layout.txt">
+<wiidisc version="1" riftwii-controllers="sideways" riftwii-layout="nsmbw-controls/layout.txt">
 	<id game="SMN"/>
 	<options>
 		<section name="GameCube controls">
@@ -161,7 +163,7 @@ Two attributes on the pack's `<wiidisc>` line:
 
 The pack needs no patches of its own: an option that turns it on is enough. In the game's mods list, a pack with either attribute shows a GameCube controller picture after its name.
 
-**A layout per choice.** A `<patch>` can carry `riftwii-gc-layout` too, so one option can offer several layouts, each with the patches that go with it (button pictures for that controller, say). The layout used is the first chosen patch's that names one (options in order), else the one on `<wiidisc>`. The path is read from the pack's own folder, like the one on `<wiidisc>`, not from the patch's `root`.
+**A layout per choice.** A `<patch>` can carry `riftwii-layout` too, so one option can offer several layouts, each with the patches that go with it (button pictures for that controller, say). The layout used is the first chosen patch's that names one (options in order), else the one on `<wiidisc>`. The path is read from the pack's own folder, like the one on `<wiidisc>`, not from the patch's `root`.
 
 ```xml
 <option name="Play on">
@@ -170,7 +172,7 @@ The pack needs no patches of its own: an option that turns it on is enough. In t
 </option>
 ...
 <patch id="pictures-gamecube" root="/nsmbw-controls/pictures/gamecube">...</patch>
-<patch id="pictures-dualsense-b" root="/nsmbw-controls/pictures/dualsense-b" riftwii-gc-layout="nsmbw-controls/b-jumps.txt">...</patch>
+<patch id="pictures-dualsense-b" root="/nsmbw-controls/pictures/dualsense-b" riftwii-layout="nsmbw-controls/b-jumps.txt">...</patch>
 ```
 
 ### The layout file

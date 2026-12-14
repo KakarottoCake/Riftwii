@@ -2372,7 +2372,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
     const bool pack_ports_own = pack_ports && !usb;
     if (pack_reads_pad || program_pad || too_many || pack_wraps || pack_ports_own) {
         // (Its own code wins over the game's setting and over a pack's
-        // riftwii-gc-controllers request alike: one input, never both.)
+        // riftwii-controllers request alike: one input, never both.)
         if (too_many)
             logf("GameCube adapter: a pack's memory patches write more than the checks follow, so they can't vouch "
                  "that it brings no controller code; the GameCube controllers' stand-in stays off for this launch\n");
