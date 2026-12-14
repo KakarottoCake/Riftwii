@@ -132,6 +132,18 @@ void* Mp3Thread(void*) {
 
 }  // namespace
 
+// The audio buffers back to MEM2 once nothing plays from them: after a stop,
+// and after a start that failed (the fallback plays Wii Menu or Ogg music,
+// so no stop would come for them).
+namespace {
+void ReleaseStream() {
+    if (g_stream != nullptr && skin::Mem2Release(g_stream, kStreamBytes * 2)) {
+        g_stream = nullptr;
+        logf("MP3 music: gave back %u KiB of MEM2\n", static_cast<unsigned>((kStreamBytes * 2) >> 10));
+    }
+}
+}  // namespace
+
 bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
     Mp3PlayerStop();
     if (data == nullptr || bytes <= 0) return false;
@@ -147,6 +159,7 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
     if (table == nullptr || table->launch == nullptr) {
         logf("Menu music: MP3 music could not play because the mp3 add-on could not be used (%s)\n",
              message.empty() ? "no reason given" : message.c_str());
+        ReleaseStream();
         return false;
     }
     rwp_mp3_request req{};
@@ -162,6 +175,7 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
         logf("Menu music: the mp3 add-on could not decode this file (%s)\n",
              req.error[0] ? req.error : "no audio frames found");
         CloseDecoder();
+        ReleaseStream();
         return false;
     }
     // A note from the first block (a format change that early): the thread
@@ -191,6 +205,7 @@ bool Mp3PlayerStart(const u8* data, long bytes, int volume) {
         ASND_StopVoice(0);
         CloseDecoder();
         logf("Menu music: the MP3 audio thread could not start\n");
+        ReleaseStream();
         return false;
     }
     return true;
@@ -208,6 +223,7 @@ void Mp3PlayerStop() {
     CloseDecoder();
     g_ended.store(false, std::memory_order_release);
     g_paused.store(false, std::memory_order_release);
+    ReleaseStream();
 }
 
 bool Mp3PlayerIsPlaying() {

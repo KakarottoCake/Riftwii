@@ -385,4 +385,15 @@ bool TakeResult(bool& success, std::string& backup, std::string& error) {
     return true;
 }
 
+void ReleaseList() {
+    if (g_pending || !g_list) return;
+    const std::size_t bytes = kSaveListMaxEntries * sizeof(SaveListing);
+    if (skin::Mem2Release(reinterpret_cast<u8*>(g_list), bytes)) {
+        g_list = nullptr;
+        g_have_list = false;
+        g_count = 0;
+        logf("Save downloads: gave back %u KiB of MEM2\n", static_cast<unsigned>(bytes >> 10));
+    }
+}
+
 }  // namespace riftwii::wii::saves

@@ -25,5 +25,8 @@ Progress CurrentProgress();
 void Cancel();
 // False while working; the completed job's result is consumed once.
 bool TakeResult(bool& success, std::string& backup, std::string& error);
+// Gives back the catalogue's MEM2 when the save download screen closes.
+// Does nothing while a background job is running.
+void ReleaseList();
 
 }  // namespace riftwii::wii::saves

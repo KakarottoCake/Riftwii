@@ -9540,13 +9540,21 @@ static int MenuSource(FrontendState& state)
 						riftwii::wii::ApplyMenuDisplay();
 						riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
 						riftwii::wii::LoadMenuTheme();
+						if (riftwii::wii::Settings().menu_sounds == "off") riftwii::wii::ReleaseThemeSounds();
+						else riftwii::wii::LoadThemeSounds();
 						// The new card's sound choices, as Settings applies them:
 						// the Wii Menu's effects loaded if now on, and the music
 						// started again from the new theme and settings.
-						riftwii::wii::LoadWiiMenuSounds();
+						if (riftwii::wii::Settings().wii_menu_sounds) riftwii::wii::LoadWiiMenuSounds();
+						else riftwii::wii::ReleaseWiiMenuSounds();
 						riftwii::wii::MenuMusicForgetPick();
-						riftwii::wii::MenuMusicStop();
-						riftwii::wii::MenuMusicStart();
+						if (riftwii::wii::Settings().menu_music == "off") {
+							riftwii::wii::MenuMusicRelease();
+						} else {
+							riftwii::wii::MenuMusicStop();
+							if (!riftwii::wii::Settings().wii_menu_music) riftwii::wii::ReleaseWiiMenuMusic();
+							riftwii::wii::MenuMusicStart();
+						}
 						g_forgetPicturesAfterScan = true;
 						riftwii::wii::SdWriteReset();
 						StartScan();
@@ -9782,6 +9790,9 @@ static int MenuSource(FrontendState& state)
 				logf("Home: all games are now shown\n");
 			}
 			refresh(false);
+			const bool hasApps = std::any_of(entries.begin(), entries.end(),
+				[](const HomeEntry& e) { return e.kind == HomeEntry::Kind::App; });
+			if (!hasApps) riftwii::wii::ForgetAppIcons();
 			matchHomebrewCovers();
 			addCovers();
 			ResumeGui();
@@ -10332,6 +10343,9 @@ static int MenuSource(FrontendState& state)
 			// Shown at once; settings.txt follows a moment later (viewSave).
 			viewSave.ask(false);
 			refresh(false);
+			const bool hasApps = std::any_of(entries.begin(), entries.end(),
+				[](const HomeEntry& e) { return e.kind == HomeEntry::Kind::App; });
+			if (!hasApps) riftwii::wii::ForgetAppIcons();
 			matchHomebrewCovers();
 			addCovers();
 		} else if (rescanBtn.GetState() == STATE::CLICKED) {
@@ -13464,8 +13478,10 @@ static bool ReserveNintendontBuffer(std::size_t bytes)
 static void ReleaseNintendontBuffer()
 {
 	if (g_nintendontBuffer && skin::Mem2Release(g_nintendontBuffer, g_nintendontBufferBytes)) {
+		const std::size_t released = g_nintendontBufferBytes;
 		g_nintendontBuffer = nullptr;
 		g_nintendontBufferBytes = 0;
+		logf("Nintendont save import: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
 	}
 }
 
@@ -14184,6 +14200,9 @@ static void MenuGetSave(FrontendState& state)
 	riftwii::wii::WaitDriveScan();
 	riftwii::wii::NetWaitForBackground();
 	HaltGui();
+	struct ReleaseSavesOnExit {
+		~ReleaseSavesOnExit() { saves::ReleaseList(); }
+	} releaseSaves;
 	std::string backup, error;
 	if (!saves::HaveList() && !RunSaveDownload(nullptr, "", 0, backup, error)) {
 		logf("Saves: the list could not be downloaded: %s.\n", error.c_str());
@@ -16028,9 +16047,10 @@ static void MenuAbout(const FrontendState& state, riftwii::GameInfo info)
 {
 	while (ShowAbout(state, info)) {
 		riftwii::GameInfo fresh;
-		if (!FetchGameInfo(state, fresh)) return;
+		if (!FetchGameInfo(state, fresh)) break;
 		info = fresh;
 	}
+	riftwii::wii::ReleaseRatingBadges();
 }
 
 // ---------------------------------------------------------------------------
@@ -23042,7 +23062,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			case kPageBannerSound: return tr("Play the game's music when you open its page.");
 			case kDiscArt: return tr("Show the disc under the box on the game's page.");
 			case kMusicFile: return MusicFileNote(settings.music_file);
-			case kMusic: return (riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii.");
+			case kMusic: return (settings.menu_music != "on" || riftwii::wii::MenuMusicFound()) ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii.");
 			case kServer: return tr("Choose a server to play online. NoSSL keeps the game's own server without https. For Custom, set wfc_domain in settings.txt.");
 			case kOnline:
 				return tr("Let RiftWii get files and updates online. Your saved files still work when this is off.");
@@ -23545,11 +23565,16 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				case kWiiSounds:
 					settings.wii_menu_sounds = !settings.wii_menu_sounds;
 					if (saveOrUndo()) {
-						// With MEM2 short they wait for the next start (LoadWiiMenuSounds).
-						// The note is set either way, so turning them off again takes
-						// back the promise of a note left from the last press.
-						const bool loaded = riftwii::wii::LoadWiiMenuSounds();
-						note(loaded ? help(kWiiSounds) : tr("The Wii Menu sounds start the next time RiftWii starts."));
+						if (!settings.wii_menu_sounds) {
+							riftwii::wii::ReleaseWiiMenuSounds();
+							note(help(kWiiSounds));
+						} else {
+							// With MEM2 short they wait for the next start (LoadWiiMenuSounds).
+							// The note is set either way, so turning them off again takes
+							// back the promise of a note left from the last press.
+							const bool loaded = riftwii::wii::LoadWiiMenuSounds();
+							note(loaded ? help(kWiiSounds) : tr("The Wii Menu sounds start the next time RiftWii starts."));
+						}
 					}
 					rebuild();
 					break;
@@ -23557,6 +23582,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					settings.wii_menu_music = !settings.wii_menu_music;
 					if (saveOrUndo()) {
 						riftwii::wii::MenuMusicStop();
+						if (!settings.wii_menu_music) riftwii::wii::ReleaseWiiMenuMusic();
 						riftwii::wii::WiiMenuMusicForgetHeldBack();
 						riftwii::wii::MenuMusicStart();
 						// With MEM2 short it waits for the next start (WiiMenuMusicFound).
@@ -23571,8 +23597,11 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					while (at < 3 && settings.menu_sounds != kSoundChoices[at]) ++at;
 					settings.menu_sounds = kSoundChoices[((at % 3) + 3 + direction) % 3];
 					// Applied only once it is saved, so a failed save leaves the old sound.
-					if (saveAndNote(tr("Quiet makes the pointer click softer.")))
+					if (saveAndNote(tr("Quiet makes the pointer click softer."))) {
 						ApplyMenuSounds();
+						if (settings.menu_sounds == "off") riftwii::wii::ReleaseThemeSounds();
+						else riftwii::wii::LoadThemeSounds();
+					}
 					rebuild();
 					break;
 				}
@@ -23639,7 +23668,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					settings.menu_music = settings.menu_music == "off" ? "on" : "off";
 					if (saveOrUndo()) {
 						riftwii::wii::WiiMenuMusicForgetHeldBack();
-						if (settings.menu_music == "off") riftwii::wii::MenuMusicStop();
+						if (settings.menu_music == "off") riftwii::wii::MenuMusicRelease();
 						else riftwii::wii::MenuMusicStart();
 						// The note depends on whether music was found, so it follows the start.
 						// Wii Menu music held back for want of MEM2 (WiiMenuMusicFound) plays
@@ -23647,7 +23676,9 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 						const bool wiiMusicHeldBack = settings.menu_music == "on" && settings.wii_menu_music &&
 							riftwii::wii::WiiMenuMusicHeldBack();
 						if (wiiMusicHeldBack) note(tr("The Wii Menu music starts the next time RiftWii starts."));
-						else note((riftwii::wii::MenuMusicFound() || settings.menu_music != "on") ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii."));
+						// Off is checked first: asking whether music is found could load the
+						// Wii Menu's just given back.
+						else note((settings.menu_music != "on" || riftwii::wii::MenuMusicFound()) ? tr("Play music while you use the menu.") : tr("No music found. Pick a theme with music or add music.ogg to sd:/riftwii."));
 					}
 					rebuild();
 					break;

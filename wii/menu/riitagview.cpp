@@ -46,8 +46,11 @@ bool Ensure(Block& block, std::size_t need) {
     return block.data != nullptr;
 }
 
-void Giveback(Block& block) {
-    if (block.data && skin::Mem2Release(block.data, block.bytes)) block = Block{};
+std::size_t Giveback(Block& block) {
+    if (!block.data || !skin::Mem2Release(block.data, block.bytes)) return 0;
+    const std::size_t released = block.bytes;
+    block = Block{};
+    return released;
 }
 
 // The work block's parts.
@@ -156,8 +159,12 @@ void Close() {
     g_open = false;
     g_state = TagState::Idle;
     // Last taken, first given back.
-    Giveback(g_work);
-    Giveback(g_texture);
+    std::size_t released = 0;
+    released += Giveback(g_work);
+    released += Giveback(g_texture);
+    if (released > 0) {
+        logf("RiiTag: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
 }
 
 bool Start(const std::string& id) {

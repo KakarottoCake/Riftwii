@@ -54,7 +54,10 @@ u8* read_cache(const char* path, std::size_t& size) {
         if (length > 0 && length <= 16L * 1024 * 1024 && std::fseek(f, 0, SEEK_SET) == 0) {
             size = static_cast<std::size_t>(length);
             buffer = skin::Mem2Alloc(size, skin::Mem2Part::Fonts);
-            if (buffer && std::fread(buffer, 1, size, f) != size) buffer = nullptr;
+            if (buffer && std::fread(buffer, 1, size, f) != size) {
+                skin::Mem2Release(buffer, size);
+                buffer = nullptr;
+            }
         }
     }
     std::fclose(f);
@@ -109,6 +112,7 @@ bool use_bitmap_app(const u8* app, std::size_t size, const char* path) {
     }
     u8* slots = skin::Mem2Alloc(sheet * kSheetSlots, skin::Mem2Part::Fonts);
     if (!slots || !g_bitmap.load(app + at, length, slots, sheet, kSheetSlots, why)) {
+        if (slots) skin::Mem2Release(slots, sheet * kSheetSlots);
         logf("Menu font: the bitmap font was not used (%s)\n", slots ? why.c_str() : "no MEM2 for its sheets");
         return false;
     }
@@ -136,6 +140,8 @@ void load_bitmap_font(const WiiMenuContentReader& reader) {
     if (use_bitmap_app(app, size, path.c_str())) {
         logf("Menu font: read the Wii Menu's bitmap font\n");
         save_cache(kCacheBitmap, app, size);
+    } else {
+        skin::Mem2Release(app, size);
     }
 }
 
@@ -151,12 +157,17 @@ u8* load_cached(bool korean, std::size_t& size) {
     if (!app) return nullptr;
     if (!u8_find_font(app, app_size, at, size)) {
         logf("Menu font: %s holds no font; read from the NAND again\n", path);
+        skin::Mem2Release(app, app_size);
         drop_cache();
         return nullptr;
     }
     logf("Menu font: the SD card's copy (%s)\n", path);
     std::size_t bitmap_size = 0;
-    if (u8* bitmap = read_cache(kCacheBitmap, bitmap_size)) use_bitmap_app(bitmap, bitmap_size, kCacheBitmap);
+    if (u8* bitmap = read_cache(kCacheBitmap, bitmap_size)) {
+        if (!use_bitmap_app(bitmap, bitmap_size, kCacheBitmap)) {
+            skin::Mem2Release(bitmap, bitmap_size);
+        }
+    }
     return app + at;
 }
 

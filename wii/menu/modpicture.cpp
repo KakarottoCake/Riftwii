@@ -211,6 +211,22 @@ std::string ModPictureName(const LaunchPackage& p) {
     return name;
 }
 
-void ForgetModPictures() { g_none.clear(); }
+void ForgetModPictures() {
+    g_none.clear();
+    std::size_t released = 0;
+    // Release newest slots first so blocks also come back when nothing followed them.
+    for (int i = kSlots - 1; i >= 0; --i) {
+        Slot& s = g_slots[i];
+        s.path.clear();
+        s.used = 0;
+        if (s.data && skin::Mem2Release(s.data, kSlotBytes)) {
+            s.data = nullptr;
+            released += kSlotBytes;
+        }
+    }
+    if (released > 0) {
+        logf("Mod pictures: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
+}
 
 }  // namespace riftwii::wii
