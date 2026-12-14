@@ -38,6 +38,9 @@ namespace {
 constexpr std::size_t kMaxContent = 16 * 1024 * 1024;
 constexpr std::size_t kMaxArchive = 4 * 1024 * 1024;
 constexpr std::size_t kMaxEffects = 1536 * 1024;
+// The music's decoded bank, kept in the heap while the menu runs: WiiSoundPlayer
+// refuses one past two MiB (src/disc/wiisequence.cpp).
+constexpr std::size_t kMaxMusicSamples = 2 * 1024 * 1024;
 constexpr std::size_t kStreamFrames = 2048;
 constexpr std::size_t kStreamBytes = kStreamFrames * 4;
 
@@ -59,6 +62,8 @@ bool g_archive_tried = false;
 bool g_archive_ready = false;
 bool g_effects_tried = false;
 bool g_music_tried = false;
+bool g_music_held_back = false;  // the last look for the music stopped for want of MEM2
+bool g_music_held_back_told = false;
 std::size_t g_resident_bytes = 0;
 WiiSoundPlayer g_music_player;
 bool g_music_ready = false;
@@ -122,6 +127,26 @@ bool ReadArchive(std::string& why) {
     }
     why = "the System Menu has no readable IplSound.brsar";
     return false;
+}
+
+// At start the sounds and music load before the covers, with MEM2 to spare.
+// Turned on later in Settings, the covers may already have taken MEM2 down
+// to the share kept for the heap, and what these take from Mem2Alloc never
+// comes back. A problem report (2612-602): Wii Menu sounds turned on with
+// 138 games on Home left 57 KiB of MEM2, and the next game scan could not
+// grow the heap and ran out of memory. So they load only when the most they
+// can take (`bytes`) still leaves that share; otherwise at the next start.
+bool RoomToLoad(std::size_t bytes) {
+    // An archive already found unreadable takes nothing more: the sounds and
+    // music then fall back to RiftWii's own whatever MEM2 is left.
+    if (g_archive_tried && !g_archive_ready) return true;
+    if (!g_archive_tried) bytes += kMaxArchive;
+    return skin::Mem2Free() >= bytes + skin::kMem2KeptForHeap;
+}
+
+void LogHeldBack(const char* what) {
+    logf("%s: held back until the next start: %u KiB of MEM2 are left and the menu keeps %u KiB of it for its heap\n",
+         what, static_cast<unsigned>(skin::Mem2Free() >> 10), static_cast<unsigned>(skin::kMem2KeptForHeap >> 10));
 }
 
 bool ArchiveReady() {
@@ -241,10 +266,14 @@ void* MusicThread(void*) {
 
 }  // namespace
 
-void LoadWiiMenuSounds() {
-    if (!Settings().wii_menu_sounds || g_effects_tried) return;
+bool LoadWiiMenuSounds() {
+    if (!Settings().wii_menu_sounds || g_effects_tried) return true;
+    if (!RoomToLoad(kMaxEffects)) {
+        LogHeldBack("Wii Menu sounds");
+        return false;
+    }
     g_effects_tried = true;
-    if (!ArchiveReady()) return;
+    if (!ArchiveReady()) return true;
     std::size_t total = 0;
     for (Effect& effect : g_effects) {
         std::string why;
@@ -255,6 +284,7 @@ void LoadWiiMenuSounds() {
     logf("Wii Menu sounds: memory budget has %u resident archive, effect and stream bytes (archive at most 4 MiB, effects 1536 KiB)\n",
          static_cast<unsigned>(g_resident_bytes));
     mem::LogUsage("Wii Menu sounds loaded");
+    return true;
 }
 
 void SubstituteWiiMenuSound(const u8*& sound, s32& length, s32& rate) {
@@ -324,6 +354,14 @@ std::size_t WiiMenuSoundBytes() { return g_resident_bytes + g_music_player.sampl
 
 bool WiiMenuMusicFound() {
     if (g_music_tried) return g_music_ready;
+    // RiftWii's own music plays meanwhile. The menu asks again at each
+    // start of its music, so this is told once.
+    g_music_held_back = !RoomToLoad(kStreamBytes * 2 + kMaxMusicSamples);
+    if (g_music_held_back) {
+        if (!g_music_held_back_told) LogHeldBack("Wii Menu music");
+        g_music_held_back_told = true;
+        return false;
+    }
     g_music_tried = true;
     if (!ArchiveReady()) return false;
     std::string why;
@@ -347,6 +385,10 @@ bool WiiMenuMusicFound() {
     mem::LogUsage("Wii Menu music loaded");
     return true;
 }
+
+bool WiiMenuMusicHeldBack() { return g_music_held_back; }
+
+void WiiMenuMusicForgetHeldBack() { g_music_held_back = false; }
 
 bool WiiMenuMusicStart() {
     if (!WiiMenuMusicFound()) return false;

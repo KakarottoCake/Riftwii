@@ -864,8 +864,11 @@ changes at once.
   menu session, and keeps it in memory. Nothing is downloaded or saved to
   the card, and no Nintendo audio comes with RiftWii. A theme's sounds and
   music take priority; missing or unsupported sounds use RiftWii's own
-  instead, with the reason in `session.log`. **Menu sounds** still sets the
-  volume and **Menu music** still switches music off. Saved as
+  instead, with the reason in `session.log`. Turned on when a large library's
+  covers have already filled the menu's memory, they wait for the next start
+  (the setting's note says so) rather than leave the menu short of memory.
+  **Menu sounds** still sets the volume and **Menu music** still switches
+  music off. Saved as
   `wii_menu_sounds = on|off` and `wii_menu_music = on|off`.
   The music uses the console's sequence and instrument samples; RiftWii's
   renderer approximates envelopes and does not reproduce Nintendo's

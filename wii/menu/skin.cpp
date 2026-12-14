@@ -92,6 +92,12 @@ Mem2PartBytes Mem2Parts() {
     return parts;
 }
 
+std::size_t Mem2Free() {
+    const u32 lo = reinterpret_cast<u32>(SYS_GetArena2Lo());
+    const u32 hi = reinterpret_cast<u32>(SYS_GetArena2Hi());
+    return hi > lo ? hi - lo : 0;
+}
+
 // Gives back what Mem2Alloc took for `block`, when nothing was taken after
 // it (the arena only moves one way): the theme browser's blocks come and go
 // with its page. False when something was (a cover slot, the heap growing
