@@ -47,12 +47,16 @@ constexpr int kScrollColumn = kArrow + 8;
 constexpr int kIconSide = 32;       // a row's picture (FlowRow::icon)
 constexpr int kIconRoom = kIconSide + 10;  // what it and the gap after it take from the label
 // A row's badge (FlowRow::badge): skin::ControlIcon's 40 px picture drawn at
-// 28 px, after the label's text. Kenney's pictures sit low in their square,
-// so it is raised kBadgeLift px to line up with the text (Dolphin, 2 Dec).
+// 28 px, after the label's text. skin::Draw scales about the picture's
+// middle, so its corner lands kBadgeShrink px right of and below where it is
+// drawn; the draw below takes that back, and the room after the label is
+// what the badge covers (GitHub CodeRabbit on fork #30). It sits centred on
+// the row 14 px after the text, as it was drawn in Dolphin on 2 Dec (where a
+// 6 px lift and that shift cancelled out).
 constexpr float kBadgeScale = 0.7f;
 constexpr int kBadgeSide = 28;
-constexpr int kBadgeLift = 6;
-constexpr int kBadgeGap = 8;
+constexpr int kBadgeShrink = 6;  // (40 - kBadgeSide) / 2
+constexpr int kBadgeGap = 14;
 constexpr int kBadgeRoom = kBadgeSide + kBadgeGap;
 constexpr int kCardGap = 3;         // above and below each card, inside its row
 constexpr int kCardShadow = 8;      // skin::tile9's margin
@@ -487,8 +491,8 @@ void GuiFlowList::Draw() {
                 // The badge after the label's text, centred on its line.
                 const skin::Tex& badge = skin::ControlIcon(r.badge);
                 const int labelW = std::min(label[i]->GetTextWidth(), labelMax[i]);
-                skin::Draw(badge, static_cast<float>(textLeft + labelW + kBadgeGap),
-                           static_cast<float>(y + (rowH - kBadgeSide) / 2 - kBadgeLift), r.dim ? alpha / 2 : alpha,
+                skin::Draw(badge, static_cast<float>(textLeft + labelW + kBadgeGap - kBadgeShrink),
+                           static_cast<float>(y + (rowH - kBadgeSide) / 2 - kBadgeShrink), r.dim ? alpha / 2 : alpha,
                            kBadgeScale);
             }
         } else {

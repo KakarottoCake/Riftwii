@@ -388,6 +388,9 @@ static uint32_t rtshape_burst(struct rtshape* sh, uint32_t i, uint32_t held, uin
     }
     if (!(sh->burst_again & bit) && !(sh->burst_up & bit) && since < length + rest) return 0;
     rtshape_burst_begin(sh, i, now);  /* pressed again, or still held after the rest: the next burst */
+    /* A waiting tap's burst begins with the button up already: a press
+     * during it waits in its turn (GitHub CodeRabbit on fork #30). */
+    if (!held) sh->burst_up |= bit;
     return 1;
 }
 

@@ -392,8 +392,10 @@ void rtshape_gesture_motion(const struct rtshape* sh, uint32_t port, struct rtsh
 
 /* The gesture's moment `ago` ticks before `now`, for KPAD's raw samples
  * (each at its own time), into `acc` (the Wii Remote's) and `fs` (the
- * Nunchuk's): its RTSHAPE_GESTURE_* device bits, 0 when none plays
- * (nothing written). A moment before it began is at rest. */
+ * Nunchuk's): its RTSHAPE_GESTURE_* device bits, 0 when none plays then
+ * (before it began, after its end, or none at all). Only the devices in
+ * the bits returned are written: the caller's own motion (the form's, or a
+ * shake held then) stays for the rest (GitHub CodeRabbit on fork #30). */
 uint32_t rtshape_gesture_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3],
                             int32_t fs[3]);
 

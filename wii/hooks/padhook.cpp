@@ -605,11 +605,19 @@ std::uint32_t segments_to_drop(int kind, const PadHook& hook, bool native, bool 
 // The loader puts that many in its state (rtshape.gesture), and the
 // gesture player's segment stays in the copy only for a launch with some:
 // its code runs only where rtshape.gesture isn't 0 (runtime/rtshape.c).
+// None where not one of them loaded (each that didn't keeps its place, so
+// the others keep their numbers): the player's code would play nothing
+// (GitHub CodeRabbit on fork #30).
 std::size_t standin_gesture_count(const PadHook& out) {
     if (!out.standin || !out.home_blob || out.standin_gamecube || out.layout == nullptr ||
         out.layout_gestures == nullptr)
         return 0;
-    return std::min<std::size_t>(out.layout_gestures->size(), RTSHAPE_GESTURES);
+    const std::size_t n = std::min<std::size_t>(out.layout_gestures->size(), RTSHAPE_GESTURES);
+    for (std::size_t k = 0; k < n; ++k) {
+        const GcGesture& g = (*out.layout_gestures)[k];
+        if (g.moments() >= 2 && g.rate != 0) return n;
+    }
+    return 0;
 }
 
 // Closes the fetched build up without those segments, once: the copy can't

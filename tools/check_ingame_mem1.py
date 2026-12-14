@@ -189,7 +189,12 @@ PAD_MAGIC = 0x52575044  # 'RWPD', runtime/pad/pad_entry.S
 
 
 SEG_MAGIC = 0x50534547  # 'PSEG', tools/pad_segments.py
+# The table as src/patching/padseg.cpp's pad_close_up takes it.
+SEG_VERSION = 1
+SEG_HEADER = 16
+SEGMENTS = 5  # riftwii/padseg.hpp's kPadSegments
 GESTURE_SEGMENT = 4  # riftwii/padseg.hpp's kPadSegmentGesture
+SEG_OFFSET_MASK = (1 << 26) - 1
 
 
 def blob_bytes(path):
@@ -209,21 +214,36 @@ def blob_bytes(path):
     table = data[size:]
     if len(table) < 16 or int.from_bytes(table[0:4], "big") != SEG_MAGIC:
         raise SystemExit("check_ingame_mem1: %s has no segments' table after its %d bytes" % (path, size))
+    # The table checked as the launch's loader checks it (pad_close_up), so
+    # a build it would refuse never passes here (GitHub CodeRabbit on fork
+    # #30): its version, five segments, its words all there, each span
+    # 32-byte aligned, in order and inside the build, the last (the gesture
+    # player's) ending at its end, and each entry inside the build. A damaged
+    # or stale table could otherwise take bytes off a build that's over its
+    # cap (CodeRabbit CLI).
+    version = int.from_bytes(table[4:8], "big")
     count = int.from_bytes(table[8:12], "big")
-    if count <= GESTURE_SEGMENT or len(table) < 16 + 8 * count:
-        raise SystemExit("check_ingame_mem1: %s's segments' table has no gesture player (%d segments)" % (path, count))
-    # The spans as pad.ld lays them out: in order, inside the build, the last
-    # (the gesture player's) ending at its end. A damaged or stale table
-    # could otherwise take bytes off a build that's over its cap (CodeRabbit
-    # CLI).
+    entry_count = int.from_bytes(table[12:16], "big")
+    if version != SEG_VERSION or count != SEGMENTS or len(table) < SEG_HEADER + 8 * count + 4 * entry_count:
+        raise SystemExit("check_ingame_mem1: %s's segments' table isn't one the launch takes (version %d, %d "
+                         "segments, %d entries)" % (path, version, count, entry_count))
+    if size % 4 != 0:
+        raise SystemExit("check_ingame_mem1: %s's size (%d bytes) isn't whole words" % (path, size))
     spans = [(int.from_bytes(table[16 + 8 * i:20 + 8 * i], "big"), int.from_bytes(table[20 + 8 * i:24 + 8 * i], "big"))
              for i in range(count)]
-    before = 0
+    before = SEG_HEADER
     for start, end in spans:
-        if not before <= start <= end <= size:
+        if start % 32 or end % 32 or not before <= start <= end <= size:
             raise SystemExit("check_ingame_mem1: %s's segments' table has a span out of place (%d-%d of %d bytes)"
                              % (path, start, end, size))
         before = end
+    entries = SEG_HEADER + 8 * count
+    for i in range(entry_count):
+        entry = int.from_bytes(table[entries + 4 * i:entries + 4 * i + 4], "big")
+        offset = entry & SEG_OFFSET_MASK
+        if entry >> 28 >= count or offset % 4 or offset > size - 4:
+            raise SystemExit("check_ingame_mem1: %s's segments' table has an entry out of place (0x%08x)"
+                             % (path, entry))
     start, end = spans[GESTURE_SEGMENT]
     if end != size:
         raise SystemExit("check_ingame_mem1: %s's gesture player ends at %d, not at the build's end (%d)"
@@ -236,7 +256,8 @@ def main(argv):
     if record:
         argv = argv[:1] + argv[2:]
     if len(argv) < 3:
-        print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+        # The usage line, not the docstring's last (GitHub CodeRabbit on fork #30).
+        print("usage: check_ingame_mem1.py [--record] padplace.hpp name=blob.bin ...", file=sys.stderr)
         return 2
     jumps = veneer_room(argv[1])
     sizes = {}

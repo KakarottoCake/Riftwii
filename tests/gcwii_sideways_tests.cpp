@@ -12,6 +12,7 @@
 #include <iostream>
 
 extern "C" {
+#include "rtdeliver.h"
 #include "rtgcad.h"
 #include "rtgcwii.h"
 #include "rthome.h"
@@ -985,6 +986,22 @@ void TestShakeBurst() {
     rtgcwii_pads(&u, v.s, 23 * F);
     rtgcwii_sideways(&u, 0, 23 * F, &f);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);  // and no third
+    // The waiting tap's burst begins with R up already: a tap during it
+    // waits in its turn, as one during the first did (GitHub CodeRabbit on
+    // fork #30).
+    rtgcwii u2 = fresh();
+    for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) u2.shape.layout[k] = plain[k];
+    u2.shape.layout_on = 1;
+    u2.shape.shake_burst = 10;
+    const std::uint32_t taps2[] = {kGcR, 0, kGcR, 0, 0, kGcR, 0};
+    const std::uint32_t at2[] = {1, 3, 5, 7, 11, 12, 13};
+    for (unsigned k = 0; k < 7; ++k) {
+        v.plug(0, taps2[k]);
+        rtgcwii_pads(&u2, v.s, at2[k] * F);
+    }
+    rtgcwii_pads(&u2, v.s, 22 * F);
+    rtgcwii_sideways(&u2, 0, 22 * F, &f);
+    EXPECT_TRUE(f.acc_value > RTHOME_AXIS_FULL);  // the third tap's burst, after the second's
     // No options: the held wave, as without a layout (shakes as long as R is held, the usual peak).
     rtgcwii h = fresh();
     for (unsigned k = 0; k < RTSHAPE_LAYOUT_BUTTONS; ++k) h.shape.layout[k] = plain[k];
@@ -1042,8 +1059,17 @@ void TestGesturePlayer() {
     EXPECT_EQ(f.vertical[1], -55);
     // KPAD's raw samples: three of them, a frame apart, back from now.
     {
-        std::uint8_t entries[3 * (RTGCWII_WPAD_FS_BYTES + 2)];
-        EXPECT_EQ(rtgcwii_unified(&w, 0, entries, RTGCWII_WPAD_FS_BYTES + 2, 3, 12 * F, F, 0), 3u);
+        constexpr std::uint32_t kEntry = RTGCWII_WPAD_FS_BYTES + 2;
+        std::uint8_t entries[3 * kEntry];
+        EXPECT_EQ(rtgcwii_unified(&w, 0, entries, kEntry, 3, 12 * F, F, 0), 3u);
+        // Each entry's x as WPAD has it (GitHub CodeRabbit on fork #30): the
+        // newest moment 1's 100, a frame back moment 0's 0.
+        const auto x_of = [&](std::uint32_t i) {
+            const std::uint8_t* e = entries + i * kEntry;
+            return static_cast<std::int16_t>((e[2] << 8) | e[3]);
+        };
+        EXPECT_EQ(x_of(0), -100 * RTDELIVER_ACC_G / RTHOME_AXIS_FULL);
+        EXPECT_EQ(x_of(1), 0);
     }
     std::int32_t acc[3], fs[3];
     EXPECT_EQ(rtshape_gesture_at(&w.shape, 0, 12 * F, F, acc, fs), RTSHAPE_GESTURE_REMOTE);

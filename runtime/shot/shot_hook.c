@@ -429,7 +429,9 @@ void shot_on_pad(struct rt_shot_context* c, uint8_t* status) {
 void shot_on_take(struct rt_shot_context* c) {
     struct rt_shot_state* st = state_of(c);
     const uint32_t msr = interrupts_off();
-    capture(c, st);
+    /* As the PAD and Bluetooth reads do: the recording build's motion from
+     * a stand-in port too (GitHub CodeRabbit on fork #30). */
+    (void)capture_combo(c, st);
     interrupts_restore(msr);
 }
 

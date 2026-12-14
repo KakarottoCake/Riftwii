@@ -114,34 +114,49 @@ class PadTableTests(unittest.TestCase):
 
     SIZE = 4096
 
-    def blob_bytes(self, spans):
+    def blob_bytes(self, spans, version=1, entries=()):
         build = bytearray(self.SIZE)
         build[0:4] = check.PAD_MAGIC.to_bytes(4, "big")
         build[8:12] = self.SIZE.to_bytes(4, "big")
         table = bytearray()
-        for word in (check.SEG_MAGIC, 1, len(spans), 0):
+        for word in (check.SEG_MAGIC, version, len(spans), len(entries)):
             table += word.to_bytes(4, "big")
         for start, end in spans:
             table += start.to_bytes(4, "big") + end.to_bytes(4, "big")
+        for entry in entries:
+            table += entry.to_bytes(4, "big")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "pad.bin"
             path.write_bytes(bytes(build + table))
             return check.blob_bytes(str(path))
 
     def test_gesture_player_counted_apart(self):
-        spans = [(3000, 3100), (3100, 3200), (3200, 3300), (3300, 3500), (3500, self.SIZE)]
-        self.assertEqual(self.blob_bytes(spans), (3500, self.SIZE - 3500))
-        # A build without segments: every span empty at its end.
+        spans = [(2976, 3104), (3104, 3200), (3200, 3296), (3296, 3488), (3488, self.SIZE)]
+        self.assertEqual(self.blob_bytes(spans), (3488, self.SIZE - 3488))
+        self.assertEqual(self.blob_bytes(spans, entries=(0x40000100,)), (3488, self.SIZE - 3488))
+        # A build without segments: every span empty at its end (the size a
+        # whole number of 32-byte blocks).
         self.assertEqual(self.blob_bytes([(self.SIZE, self.SIZE)] * 5), (self.SIZE, 0))
 
     def test_damaged_table_refused(self):
         # A gesture span past the build, which would take bytes off it
         # (CodeRabbit CLI); spans out of order; a last span short of the end.
-        for spans in ([(3000, 3100), (3100, 3200), (3200, 3300), (3300, 3500), (self.SIZE, self.SIZE + 2048)],
-                      [(3000, 3100), (2900, 3200), (3200, 3300), (3300, 3500), (3500, self.SIZE)],
-                      [(3000, 3100), (3100, 3200), (3200, 3300), (3300, 3500), (3500, 4000)]):
+        for spans in ([(2976, 3104), (3104, 3200), (3200, 3296), (3296, 3488), (self.SIZE, self.SIZE + 2048)],
+                      [(2976, 3104), (2880, 3200), (3200, 3296), (3296, 3488), (3488, self.SIZE)],
+                      [(2976, 3104), (3104, 3200), (3200, 3296), (3296, 3488), (3488, 4000)]):
             with self.assertRaises(SystemExit):
                 self.blob_bytes(spans)
+        # What the loader refuses too (GitHub CodeRabbit on fork #30): a span
+        # not 32-byte aligned, another version, a sixth segment, an entry
+        # past the build or with no segment.
+        good = [(2976, 3104), (3104, 3200), (3200, 3296), (3296, 3488), (3488, self.SIZE)]
+        for spans, kw in (([(2976, 3104), (3104, 3200), (3200, 3296), (3296, 3500), (3500, self.SIZE)], {}),
+                          (good, {"version": 2}),
+                          (good + [(self.SIZE, self.SIZE)], {}),
+                          (good, {"entries": (0x40000000 | self.SIZE,)}),
+                          (good, {"entries": (0x50000100,)})):
+            with self.assertRaises(SystemExit):
+                self.blob_bytes(spans, **kw)
 
 
 if __name__ == "__main__":
