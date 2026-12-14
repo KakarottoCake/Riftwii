@@ -583,15 +583,33 @@ bool blob_whole(int kind, std::uint32_t dropped = 0) {
 // ports' code where it can't run (`native` false: a Wii U, a game with its
 // own PADRead, a pack that reads the ports). That last one's 2.8 KB more at
 // the top of MEM1 left New Super Mario Bros. Wii no room for its HOME Menu
-// on a console (29 Nov). The other builds have none.
-std::uint32_t segments_to_drop(int kind, const PadHook& hook, bool native) {
+// on a console (29 Nov). The gesture player (#658 step 5, part 4) only
+// where the stand-in gets gestures (`gestures` false: no layout, or one
+// that names none, as every launch but a gesture pack's), in the Wii
+// Remote forms' builds (the others' segment is empty): 1.2 to 1.3 KB. The
+// other builds have none.
+std::uint32_t segments_to_drop(int kind, const PadHook& hook, bool native, bool gestures) {
     if (!standin_kind(kind)) return 0;
     std::uint32_t drop = 0;
     if (hook.wpad_info == 0) drop |= pad_segment_bit(kPadSegmentInfo);
     if (hook.wpad_read == 0) drop |= pad_segment_bit(kPadSegmentWread);
     if (hook.kpad_unified == 0) drop |= pad_segment_bit(kPadSegmentUnified);
     if (!native) drop |= pad_segment_bit(kPadSegmentNative);
+    if (!gestures && kind >= kBlobNunchuk && kind < kBlobGameCube) drop |= pad_segment_bit(kPadSegmentGesture);
     return drop;
+}
+
+// How many of the game's layout's gestures the stand-in gets (at most
+// RTSHAPE_GESTURES): with the HOME Menu's blob (whose KPAD read and
+// WPADProbe hooks the stand-in takes) and a Wii controller form only.
+// The loader puts that many in its state (rtshape.gesture), and the
+// gesture player's segment stays in the copy only for a launch with some:
+// its code runs only where rtshape.gesture isn't 0 (runtime/rtshape.c).
+std::size_t standin_gesture_count(const PadHook& out) {
+    if (!out.standin || !out.home_blob || out.standin_gamecube || out.layout == nullptr ||
+        out.layout_gestures == nullptr)
+        return 0;
+    return std::min<std::size_t>(out.layout_gestures->size(), RTSHAPE_GESTURES);
 }
 
 // Closes the fetched build up without those segments, once: the copy can't
@@ -608,7 +626,8 @@ std::uint32_t close_up_build(int kind, std::uint32_t drop) {
     if (g_build_closed_bytes != 0 && !blob_whole(kind, drop)) g_build_closed_bytes = 0;
     if (g_build_closed_bytes != 0 && drop != 0) {
         const char* const names[kPadSegments] = {"WPADGetInfoAsync's hook", "WPADRead's hook",
-                                                 "KPADGetUnifiedWpadStatus's hook", "the Wii's own ports' code"};
+                                                 "KPADGetUnifiedWpadStatus's hook", "the Wii's own ports' code",
+                                                 "the gesture player"};
         std::string parts;
         for (unsigned i = 0; i < kPadSegments; ++i) {
             if ((drop & (1u << i)) == 0) continue;
@@ -3240,7 +3259,8 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // out of the copy, with the hooks the game has no function for
     // (segments_to_drop).
     const bool native = out.standin && out.read == 0 && !out.pack_reads_ports && !is_wii_u();
-    const std::uint32_t copied = close_up_build(kind, segments_to_drop(kind, out, native));
+    const std::uint32_t copied =
+        close_up_build(kind, segments_to_drop(kind, out, native, standin_gesture_count(out) != 0));
     if (copied == 0) {
         // fetch_pad_build checked the table: only a bug gets here.
         why = "the pad code's build couldn't be closed up without the parts this launch doesn't run";
@@ -3264,11 +3284,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         layout_context_count = std::min<std::size_t>(out.layout_contexts->size(), RTSHAPE_CONTEXTS);
     // Its gestures (part 4) after them: a table, then each one's samples in
     // the stand-in's units, only for a layout that names some.
+    // (standin_gesture_count, as for the segments above: the gesture
+    // player's code is in the copy exactly when these are.)
     std::vector<std::vector<std::int16_t>> gesture_counts;
-    if (gcwii && out.layout != nullptr && out.layout_gestures != nullptr && !out.standin_gamecube) {
-        const std::size_t n = std::min<std::size_t>(out.layout_gestures->size(), RTSHAPE_GESTURES);
-        for (std::size_t k = 0; k < n; ++k) gesture_counts.push_back(gc_gesture_counts((*out.layout_gestures)[k]));
-    }
+    const std::size_t gesture_n = standin_gesture_count(out);
+    for (std::size_t k = 0; k < gesture_n; ++k) gesture_counts.push_back(gc_gesture_counts((*out.layout_gestures)[k]));
     std::uint32_t gesture_bytes = gesture_counts.empty() ? 0u : align_up(gesture_counts.size() * sizeof(rtshape_gesture));
     for (const std::vector<std::int16_t>& c : gesture_counts)
         gesture_bytes += align_up(static_cast<std::uint32_t>(c.size() * sizeof(std::int16_t)));

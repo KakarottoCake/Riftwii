@@ -120,7 +120,7 @@ $(OUT)/riftwii_$(1).bin: $(OUT)/$(1)/riftwii_$(1).elf $(OUT)/$(1)/riftwii_$(1)_a
 	$(OBJCOPY) -O binary $(OUT)/$(1)/riftwii_$(1)_alt.elf $(OUT)/$(1)/riftwii_$(1)_alt.bin
 	@cmp $(OUT)/$(1)/riftwii_$(1).img $(OUT)/$(1)/riftwii_$(1)_alt.bin || { echo "runtime: $(1) pad blob differs between link bases; not position independent"; exit 1; }
 	$(PYTHON) tools/pad_segments.py $(1) $(OUT)/$(1)/riftwii_$(1).img $(OUT)/$(1)/riftwii_$(1).elf $(PREFIX)nm $(OBJCOPY) $$@ \
-		--guarded pad_native_read -- $$(CC) $$(PAD_LINK_FLAGS) -Wl,--defsym,RT_BASE=0x00000000 $(OUT)/$(1)/riftwii_$(1).lto.o -lgcc
+		--guarded pad_native_read rtshape_gesture_step rtshape_gesture_motion rtshape_gesture_at -- $$(CC) $$(PAD_LINK_FLAGS) -Wl,--defsym,RT_BASE=0x00000000 $(OUT)/$(1)/riftwii_$(1).lto.o -lgcc
 	@echo "$(1) pad blob ($(3)): $$$$(stat -c %s $(OUT)/$(1)/riftwii_$(1).img) bytes"
 endef
 
@@ -408,14 +408,15 @@ $(PADSIZES): $(PADBUILDS) Makefile.runtime
 # The cap on how much of a game's memory the in-game code may take
 # (tools/check_ingame_mem1.py): fails the build when a blob, or the MEM1 of
 # the heaviest ordinary launch, passes it. The pad builds by their names in
-# padhook.cpp's order.
+# padhook.cpp's order. The recording build (RECORD=1) has its own allowance
+# for the screenshot blob's recording.
 MEMCAP := $(OUT)/ingame-memory.ok
 MEMCAP_BLOBS := rt=$(BLOB) rt_rvz=$(RVZBLOB) vsd=$(VSDBLOB) fault=$(FAULTBLOB) shot=$(SHOTBLOB) \
                 wlog=$(WLOGBLOB) wlog_trace=$(WLOGTRACEBLOB) wlog_translate=$(WLOGTRANSLATEBLOB) \
                 $(foreach f,$(PADBUILDS),$(patsubst riftwii_%.bin,%,$(notdir $(f)))=$(f))
 $(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) \
-           $(PADBUILDS) tools/check_ingame_mem1.py include/riftwii/padplace.hpp
-	$(PYTHON) tools/check_ingame_mem1.py include/riftwii/padplace.hpp $(MEMCAP_BLOBS)
+           $(PADBUILDS) tools/check_ingame_mem1.py include/riftwii/padplace.hpp $(RT_RECORD_STAMP)
+	$(PYTHON) tools/check_ingame_mem1.py $(if $(filter 1,$(RECORD)),--record) include/riftwii/padplace.hpp $(MEMCAP_BLOBS)
 	@touch $@
 
 # The stack each pad build's hooks take on the game's own stack, measured

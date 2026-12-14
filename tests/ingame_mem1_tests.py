@@ -21,15 +21,20 @@ class IngameMemoryTests(unittest.TestCase):
         # every cap below what the console has run).
         self.sizes.update(rt_rvz=79872, vsd=10496, fault=2560, shot=4544,
                           wlog=11040, padsw=check.CAPS["padsw"])
+        # Each Wii Remote form's gesture player, which only a gesture pack's
+        # launch takes (the check counts it apart).
+        self.gestures = {}
         self.args = ["check_ingame_mem1.py", str(REPO / "include/riftwii/padplace.hpp")]
         self.args.extend(f"{name}={name}" for name in self.sizes)
 
-    def run_check(self):
+    def run_check(self, record=False):
         output = io.StringIO()
-        # Each blob's size as the check reads it (a pad build's from its header).
-        with mock.patch.object(check, "blob_bytes", side_effect=self.sizes.__getitem__):
+        # Each blob's size as the check reads it (a pad build's from its
+        # header, less its gesture player), and its gesture player's.
+        args = self.args[:1] + (["--record"] if record else []) + self.args[1:]
+        with mock.patch.object(check, "blob_bytes", side_effect=lambda n: (self.sizes[n], self.gestures.get(n, 0))):
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                result = check.main(self.args)
+                result = check.main(args)
         return result, output.getvalue()
 
     def test_mem1_pad_replaces_veneers_in_total(self):
@@ -65,6 +70,42 @@ class IngameMemoryTests(unittest.TestCase):
         expected += check.align32(12001) + check.align32(56101)
         self.assertEqual(result, 0, output)
         self.assertIn(f"(Twilight Princess): {expected} bytes", output)
+
+    def test_gesture_player_counts_apart_and_in_twilight_princess(self):
+        # A build at its cap still fits with its gesture player beside it:
+        # only a gesture pack's launch takes that, and it has its own cap.
+        self.gestures["padsw"] = 1504
+        result, output = self.run_check()
+        self.assertEqual(result, 0, output)
+        self.assertIn("with gestures %d (gesture player 1504" % (self.sizes["padsw"] + 1504), output)
+        # Twilight Princess (the pad code always in MEM1, a Wii Remote +
+        # Nunchuk game) is charged the build with its gesture player.
+        ordinary = sum(check.align32(self.sizes[name]) for name in check.TOTAL_PARTS)
+        ordinary += check.align32(self.sizes["wlog"])
+        self.assertIn(f"(Twilight Princess): {ordinary + check.align32(self.sizes['padsw'] + 1504)} bytes", output)
+
+    def test_gesture_player_over_its_cap_fails(self):
+        self.gestures["padaw"] = check.GESTURE_CAP + 32
+        result, output = self.run_check()
+        self.assertEqual(result, 1, output)
+        self.assertIn("its gesture player", output)
+
+    def test_recording_build_has_its_allowance(self):
+        # The heaviest launch just past TOTAL_CAP: the ordinary build fails,
+        # the recording build (development only) passes within its allowance.
+        # (The screenshot blob at its own cap, the rest on the RVZ runtime,
+        # each blob still within its cap.)
+        self.sizes["shot"] = check.CAPS["shot"]
+        ordinary = sum(check.align32(self.sizes[name]) for name in check.TOTAL_PARTS)
+        ordinary += check.align32(self.sizes["wlog"]) + 256
+        self.sizes["rt_rvz"] += check.TOTAL_CAP - ordinary + 64
+        self.assertLessEqual(self.sizes["rt_rvz"], check.CAPS["rt_rvz"])
+        result, output = self.run_check()
+        self.assertEqual(result, 1, output)
+        self.assertIn("MEM1 together", output)
+        result, output = self.run_check(record=True)
+        self.assertEqual(result, 0, output)
+        self.assertIn("the recording build's", output)
 
 
 if __name__ == "__main__":

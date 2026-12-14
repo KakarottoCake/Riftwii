@@ -22,7 +22,14 @@ in this file in the same change and say why in its commit, after checking
 the games that are tight on memory (New Super Mario Bros. Wii's HOME Menu
 from the controller first).
 
-Usage: check_ingame_mem1.py padplace.hpp name=blob.bin ...
+A pad build is measured as a launch without gestures gets it: every
+droppable segment kept but the gesture player's, which only a controls
+pack whose layout names a gesture takes (riftwii/padseg.hpp). That part
+has a cap of its own (GESTURE_CAP).
+
+Usage: check_ingame_mem1.py [--record] padplace.hpp name=blob.bin ...
+  --record: the recording build (make -f Makefile.wii TEST=1 RECORD=1),
+  whose screenshot blob keeps the Wii Remotes' motion (RECORD_ALLOWANCE).
 """
 import os
 import re
@@ -80,20 +87,26 @@ CAPS = {
     # USB pads on Default (above) and the screenshots: padc 39,008 bytes
     # and padac 26,080 (256 bytes of the Default code it shares with
     # padc), both under their family's budget.
+    # Set again by the same rule on 14 Dec for the eight stand-in builds the
+    # controls packs (#658 step 5) grew: a game's own layout, its contexts
+    # and chords and the shake's burst in every Wii controller form (896 to
+    # 1,760 bytes each), all under their family's budget. Measured without
+    # the gesture player, which only a gesture pack's launch takes
+    # (GESTURE_CAP).
     "pad": 28672,     # 28,320 with LTO (31,104 without)
     "pada": 16896,    # 16,416 (19,040)
     "padp": 22272,    # 21,952 (24,224)
     "padn": 24064,    # 23,712 (26,240)
     "padan": 12288,   # 11,840 (14,176)
     "padpn": 17664,   # 17,408 (19,360)
-    "padc": 39168,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots; 39,008 with USB pads on Default
-    "padac": 26112,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons; 25,824 with screenshots; 26,080 with USB pads on Default
-    "padw": 51200,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons; 50,848 with screenshots
-    "padaw": 38912,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots
-    "padsw": 51456,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons; 51,104 with screenshots
-    "padasw": 39168,  # 37,952 (43,552); 38,272 with #721; 38,912 with screenshots
-    "padpt": 51456,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons; 51,008 with screenshots
-    "padapt": 39168,  # 37,888 (43,488); 38,208 with #721; 38,816 with screenshots
+    "padc": 40448,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots; 39,008 with USB pads on Default; 40,096 with packs
+    "padac": 27392,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons; 25,824 with screenshots; 26,080 with USB pads on Default; 27,008 with packs
+    "padw": 53248,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons; 50,848 with screenshots; 52,864 with packs
+    "padaw": 40960,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots; 40,512 with packs
+    "padsw": 53504,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons; 51,104 with screenshots; 53,216 with packs
+    "padasw": 41216,  # 37,952 (43,552); 38,272 with #721; 38,912 with screenshots; 40,864 with packs
+    "padpt": 53248,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons; 51,008 with screenshots; 52,960 with packs
+    "padapt": 40960,  # 37,888 (43,488); 38,208 with #721; 38,816 with screenshots; 40,608 with packs
     "padgc": 44288,   # 43,872 (48,832)
     "padagc": 32512,  # 32,000 (36,736); 32,064 with #721
     # The lean code build (10 Dec 2026), set by the same rule: 20,896, the
@@ -101,6 +114,15 @@ CAPS = {
     # DualShock 3's start-ups.
     "padln": 21248,
 }
+
+# The gesture player (#658 step 5, part 4), the pad builds' last droppable
+# segment: in the Wii Remote forms' builds only, and in a game only with a
+# layout that names a gesture. Its size on 14 Dec 2026 (1,504 to 1,600
+# bytes) rounded up to a whole KiB, plus 512. A gesture pack's launch takes
+# it on top of the build's cap, so in New Super Mario Bros. Wii on the MEM1
+# fallback it is past the size the console has run there (BUDGETS): Grant's
+# call on 14 Dec, as the gesture player stays out of every other launch.
+GESTURE_CAP = 2 * KIB + 512
 
 # Each family of pad builds has a budget: the most its caps may be raised
 # to without a console check in the games that are tightest on memory (New
@@ -119,7 +141,8 @@ BUDGETS = {
     "padw": 54 * KIB, "padsw": 54 * KIB, "padpt": 54 * KIB,
     # The Wii Remote forms with the adapter only: New Super Mario Bros. Wii
     # takes these, and it ran its HOME Menu with 41,536 bytes of pad code on
-    # the MEM1 fallback (4 Dec 2026), its tightest. The budget stays under it.
+    # the MEM1 fallback (4 Dec 2026), its tightest. The budget stays under it,
+    # for a launch without gestures (GESTURE_CAP).
     "padaw": 40 * KIB + 512, "padasw": 40 * KIB + 512, "padapt": 40 * KIB + 512,
     # The Classic Controller form.
     "padc": 40 * KIB, "padac": 28 * KIB,
@@ -141,6 +164,12 @@ TOTAL_PARTS = ("rt_rvz", "vsd", "fault", "shot")
 MEM1_PAD_TOTAL_CAP = 164 * KIB
 # A launch takes one Wii Remote log build: the biggest of them is charged.
 WLOG_BUILDS = ("wlog", "wlog_trace", "wlog_translate")
+# The recording build (development only, never shipped: recording a Wii
+# Remote's motion for a gesture, in games that aren't tight on memory, such
+# as Wii Sports) may pass TOTAL_CAP by this much: its screenshot blob keeps
+# the motion's ring's bookkeeping and saves it (448 bytes past TOTAL_CAP on
+# 13 Dec 2026, after main's RVZ runtime grew).
+RECORD_ALLOWANCE = 1 * KIB
 
 
 def align32(n):
@@ -159,34 +188,52 @@ def veneer_room(header):
 PAD_MAGIC = 0x52575044  # 'RWPD', runtime/pad/pad_entry.S
 
 
+SEG_MAGIC = 0x50534547  # 'PSEG', tools/pad_segments.py
+GESTURE_SEGMENT = 4  # riftwii/padseg.hpp's kPadSegmentGesture
+
+
 def blob_bytes(path):
-    """What a blob takes in a game: the file's size, or for a pad build its header's size word.
+    """What a blob takes in a game, and its gesture player's part (0 for none).
 
     A pad build's file ends with its segments' table (tools/pad_segments.py),
-    which only the DOL reads: the game gets the bytes up to the size word, and
-    fewer when a segment is dropped. Its cap is for the whole build, every
-    segment kept.
+    which only the DOL reads: the game gets the bytes up to the header's size
+    word, and fewer when a segment is dropped. Its cap is for the build as a
+    launch without gestures gets it: every segment kept but the gesture
+    player's, whose size comes back separately.
     """
     with open(path, "rb") as f:
-        head = f.read(12)
-    if len(head) == 12 and int.from_bytes(head[0:4], "big") == PAD_MAGIC:
-        return int.from_bytes(head[8:12], "big")
-    return os.path.getsize(path)
+        data = f.read()
+    if len(data) < 12 or int.from_bytes(data[0:4], "big") != PAD_MAGIC:
+        return len(data), 0
+    size = int.from_bytes(data[8:12], "big")
+    table = data[size:]
+    if len(table) < 16 or int.from_bytes(table[0:4], "big") != SEG_MAGIC:
+        raise SystemExit("check_ingame_mem1: %s has no segments' table after its %d bytes" % (path, size))
+    count = int.from_bytes(table[8:12], "big")
+    if count <= GESTURE_SEGMENT or len(table) < 16 + 8 * count:
+        raise SystemExit("check_ingame_mem1: %s's segments' table has no gesture player (%d segments)" % (path, count))
+    at = 16 + 8 * GESTURE_SEGMENT
+    gesture = int.from_bytes(table[at + 4:at + 8], "big") - int.from_bytes(table[at:at + 4], "big")
+    return size - gesture, gesture
 
 
 def main(argv):
+    record = len(argv) > 1 and argv[1] == "--record"
+    if record:
+        argv = argv[:1] + argv[2:]
     if len(argv) < 3:
         print(__doc__.strip().splitlines()[-1], file=sys.stderr)
         return 2
     jumps = veneer_room(argv[1])
     sizes = {}
+    gestures = {}
     for arg in argv[2:]:
         name, _, path = arg.partition("=")
         if name not in CAPS:
             print("check_ingame_mem1: %s has no cap: give it one in tools/check_ingame_mem1.py" % name,
                   file=sys.stderr)
             return 1
-        sizes[name] = blob_bytes(path)
+        sizes[name], gestures[name] = blob_bytes(path)
     missing = sorted(set(CAPS) - set(sizes))
     if missing:
         print("check_ingame_mem1: not given: %s" % ", ".join(missing), file=sys.stderr)
@@ -206,18 +253,28 @@ def main(argv):
         if sizes[name] > CAPS[name]:
             over.append("  %-15s %6d bytes, cap %6d (%d over)" % (name, sizes[name], CAPS[name],
                                                                     sizes[name] - CAPS[name]))
+    for name in sorted(gestures):
+        if gestures[name] > GESTURE_CAP:
+            over.append("  %-15s %6d bytes, cap %6d (%d over): its gesture player" % (name, gestures[name],
+                                                                                     GESTURE_CAP,
+                                                                                     gestures[name] - GESTURE_CAP))
     wlog = max(WLOG_BUILDS, key=lambda n: align32(sizes[n]))
+    total_cap = TOTAL_CAP + (RECORD_ALLOWANCE if record else 0)
     total = sum(align32(sizes[n]) for n in TOTAL_PARTS) + align32(sizes[wlog]) + jumps
     pads = [name for name in sizes if name.startswith("pad")]
     biggest_pad = max(pads, key=lambda name: align32(sizes[name]))
-    mem1_pad_total = total - jumps + align32(sizes[biggest_pad])
-    if total > TOTAL_CAP:
-        over.append("  %-15s %6d bytes, cap %6d (%d over): %s, %s and the pad code's jumps (%d)"
-                    % ("MEM1 together", total, TOTAL_CAP, total - TOTAL_CAP, ", ".join(TOTAL_PARTS), wlog, jumps))
+    # Twilight Princess plays as a Wii Remote + Nunchuk, so a gesture pack
+    # there would bring the gesture player into MEM1 too: counted.
+    biggest_mem1_pad = max(pads, key=lambda name: align32(sizes[name] + gestures[name]))
+    mem1_pad_total = total - jumps + align32(sizes[biggest_mem1_pad] + gestures[biggest_mem1_pad])
+    if total > total_cap:
+        over.append("  %-15s %6d bytes, cap %6d (%d over): %s, %s and the pad code's jumps (%d)%s"
+                    % ("MEM1 together", total, total_cap, total - total_cap, ", ".join(TOTAL_PARTS), wlog, jumps,
+                       " (the recording build's cap)" if record else ""))
     if mem1_pad_total > MEM1_PAD_TOTAL_CAP:
         over.append("  MEM1 with pad   %6d bytes, cap %6d (%d over): %s, %s and %s"
                     % (mem1_pad_total, MEM1_PAD_TOTAL_CAP, mem1_pad_total - MEM1_PAD_TOTAL_CAP,
-                       ", ".join(TOTAL_PARTS), wlog, biggest_pad))
+                       ", ".join(TOTAL_PARTS), wlog, biggest_mem1_pad + " with its gesture player"))
     if over:
         print("check_ingame_mem1: RiftWii's in-game code takes more of a game's memory than its cap:",
               file=sys.stderr)
@@ -228,15 +285,18 @@ def main(argv):
               "purpose and say why in the commit.", file=sys.stderr)
         return 1
     # The pad builds in the command line's order (padhook.cpp's).
-    print("In-game memory: the heaviest ordinary launch takes %d bytes of MEM1 (cap %d); the biggest pad build, "
-          "%s, %d bytes (cap %d)" % (total, TOTAL_CAP, biggest_pad, sizes[biggest_pad], CAPS[biggest_pad]))
+    print("In-game memory: the heaviest ordinary launch takes %d bytes of MEM1 (cap %d%s); the biggest pad build, "
+          "%s, %d bytes (cap %d)" % (total, total_cap, ", the recording build's" if record else "", biggest_pad,
+                                     sizes[biggest_pad], CAPS[biggest_pad]))
     print("  With the pad code in MEM1 (Twilight Princess): %d bytes, cap %d, %d spare"
           % (mem1_pad_total, MEM1_PAD_TOTAL_CAP, MEM1_PAD_TOTAL_CAP - mem1_pad_total))
     # Every pad build against its cap and its family's budget, so a change
     # that grows them shows what it spent before a cap stops it.
     for name in pads:
-        print("  %-7s %6d bytes, cap %6d, %5d spare; budget %6d" % (name, sizes[name], CAPS[name],
-                                                                   CAPS[name] - sizes[name], BUDGETS[name]))
+        print("  %-7s %6d bytes, cap %6d, %5d spare; budget %6d%s" % (
+            name, sizes[name], CAPS[name], CAPS[name] - sizes[name], BUDGETS[name],
+            "; with gestures %d (gesture player %d, cap %d)" % (sizes[name] + gestures[name], gestures[name],
+                                                                GESTURE_CAP) if gestures[name] else ""))
     return 0
 
 

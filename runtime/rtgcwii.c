@@ -229,8 +229,9 @@ static inline __attribute__((always_inline)) void rtgcwii_shape(struct rtgcwii* 
         rtshape_nunchuk(&w->shape, channel, &p, now, out);
     }
 #endif
-    /* A gesture playing (part 4) over the form's own motion. */
-    rtshape_gesture_motion(&w->shape, channel, out);
+    /* A gesture playing (part 4) over the form's own motion; only with
+     * gestures, whose code is left out of every other launch (rtshape.c). */
+    if (w->shape.gesture != 0) rtshape_gesture_motion(&w->shape, channel, out);
     if (takes & RTGCWII_TAKE_STEP) rtshape_take_step(&w->shape, channel);
 }
 
@@ -341,7 +342,8 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
             /* A gesture playing (part 4) at that sample's time, over the
              * shake on the device it moves only (a Wii Remote gesture keeps
              * the Nunchuk's shake; CodeRabbit CLI). */
-            const uint32_t gesture = rtshape_gesture_at(&w->shape, channel, now, i * sample_ticks, acc, fs);
+            const uint32_t gesture =
+                w->shape.gesture != 0 ? rtshape_gesture_at(&w->shape, channel, now, i * sample_ticks, acc, fs) : 0u;
             const int shaking = rtshape_shake_at(&w->shape, channel, now, i * sample_ticks, shake);
             if (gesture & RTSHAPE_GESTURE_REMOTE) rtdeliver_put_acc(e + 2, acc);
             else if (shaking != 0) rtdeliver_put_acc(e + 2, shake);
