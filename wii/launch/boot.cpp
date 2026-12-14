@@ -1571,8 +1571,9 @@ bool launch_is_code_build() { return g_extras.code_list_start != 0 && !g_extras.
 
 // The GameCube controllers' stand-in (Controllers act as) is left out of a
 // code build or a game that clears MEM1's top and cannot run code
-// from MEM2 (none listed now; Ghostbusters was, until #669 rewrote its
-// MEM2 set-ups): its code would sit where the game wipes or needs it. A game
+// from MEM2 (none listed now; Ghostbusters was, until #734, made possible
+// by #669's MEM2 set-up rewrite): its code would sit where the game wipes
+// or needs it. A game
 // that checks its own code (MetaFortress) gets no pad hook at all, so no
 // stand-in either. The same holds for the other way
 // round, Classic Controllers as GameCube controllers (#658), which is
@@ -3374,7 +3375,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // does a game that clears MEM1's top, as its runtime does: Resident Evil
     // 4 wipes MEM1 up to its FST at New Game and leaves the MEM2 arena's top
     // and the low-memory veneers alone; so does Ghostbusters, its MEM2
-    // set-ups rewritten for code (#669). Not one that runs no code from MEM2
+    // set-ups rewritten for code (#669, #734). Not one that runs no code from MEM2
     // (none listed now): there it stays off, and in any other such game it
     // stays below the MEM1 arena's top, as before the move.
     PadPlaceInput place_input;

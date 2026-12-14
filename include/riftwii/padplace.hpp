@@ -33,7 +33,7 @@ constexpr std::uint32_t kPadVeneerBytes = kPadHookSites * 16;
 constexpr std::uint32_t kPadVeneerRoom = (kPadVeneerBytes + 31u) & ~31u;
 
 enum class PadPlace {
-    Off,      // no pad code: the game clears MEM1's top and runs no code from MEM2 (no game now; Ghostbusters before #669)
+    Off,      // no pad code: the game clears MEM1's top and runs no code from MEM2 (no game now; Ghostbusters before #734)
     Mem2,     // the MEM2 arena's bottom, its state right after; veneers at the MEM1 arena's top
     Mem2Top,  // the MEM2 arena's top with its state; veneers in low memory (code builds, Resident Evil 4, Ghostbusters)
     Mem1,     // below MEM1's arena top; state at MEM2's bottom, or top with state_top_floor

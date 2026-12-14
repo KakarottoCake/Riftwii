@@ -237,7 +237,7 @@ bool gx_patch_allowed(const std::string& game_id, GamePatchKind kind) {
 // alone below its FST did it: without it (debug_off = fault) a tester's
 // Wii played on (2610-350). Its runtime, the adapter's code and the
 // stand-in now go to the top of MEM2, its MEM2 set-ups rewritten for code
-// (runtime_mem2_place, #669).
+// (runtime_mem2_place: #669's rewrite, taken off the list in #734).
 // A game that needs all of MEM1 gets the same: 007 Quantum of Solace
 // (RJ2?52) stopped at "Out of memory: physicalmemory.cpp, line 1303" with
 // the runtime's 108 KiB off MEM1's top (an RVZ, on a tester's Wii and in

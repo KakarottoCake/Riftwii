@@ -218,7 +218,7 @@ ExtrasBudget EstimateExtras(const FrontendState& state) {
         // A code build keeps all of MEM1: the adapter's code and state go
         // to MEM2's top through low-memory veneers (wii/hooks/padhook.cpp).
         // A game that clears MEM1's top and runs no code from MEM2 gets no
-        // adapter at all (no game now: Ghostbusters was, until #669).
+        // adapter at all (no game now: Ghostbusters was, until #734).
         b.add(tr("GameCube adapter"), 0,
               pad_build_bytes(std::string()) + align(sizeof(gcad_hub)));
     }

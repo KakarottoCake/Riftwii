@@ -61,7 +61,7 @@ static void test_choose() {
     EXPECT_TRUE(place_of(false, false, false, false) == PadPlace::Mem2);
     // A code build keeps all of MEM1, whatever the game, but needs code
     // from MEM2: in a game that runs none, nowhere is left (CodeRabbit on
-    // #670; no game is listed so now, Ghostbusters was before #669).
+    // #670; no game is listed so now, Ghostbusters was before #734).
     EXPECT_TRUE(place_of(true, false, false, false) == PadPlace::Mem2Top);
     EXPECT_TRUE(place_of(true, false, false, true) == PadPlace::Mem2Top);
     EXPECT_TRUE(place_of(true, true, true, false) == PadPlace::Off);
@@ -70,7 +70,7 @@ static void test_choose() {
     EXPECT_TRUE(place_of(false, true, false, false) == PadPlace::Mem2Top);
     EXPECT_TRUE(place_of(false, true, false, true) == PadPlace::Mem2Top);  // MEM1 would be wiped
     // A game that clears MEM1's top and runs no code from MEM2 (none listed
-    // now; Ghostbusters was before #669 rewrote its MEM2 set-ups).
+    // now; Ghostbusters was before #734).
     EXPECT_TRUE(place_of(false, true, true, false) == PadPlace::Off);
     // A game that runs no code from MEM2 only, or the test switch: MEM1.
     EXPECT_TRUE(place_of(false, false, true, false) == PadPlace::Mem1);

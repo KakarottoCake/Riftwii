@@ -160,8 +160,9 @@ PadPlace choose_pad_place(const PadPlaceInput& in) {
     // the MEM2 arena's top, as their runtime does, with no room for even the
     // veneers at the MEM1 arena's top. Without code from MEM2 there is
     // nowhere left, for a code build of it too (CodeRabbit on #670); no game
-    // is that way now (Ghostbusters was, until #669 rewrote its MEM2 set-ups
-    // for code: it gets the pad code at MEM2's top like Resident Evil 4).
+    // is that way now (Ghostbusters was, until #734: with #669's rewrite of
+    // its MEM2 set-ups for code it gets the pad code at MEM2's top like
+    // Resident Evil 4).
     // A game that owns MEM2's bottom (Twilight Princess) leaves MEM1
     // alone: keep code there, with state reserved at MEM2's top.
     if (in.code_build || in.clears_mem1_top)
