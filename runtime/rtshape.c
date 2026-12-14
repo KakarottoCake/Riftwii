@@ -316,11 +316,35 @@ void rtshape_reset(struct rtshape* sh, uint32_t i) {
     sh->pointer_on &= ~(1u << i);
     sh->pointer_l &= ~(1u << i);
     sh->pointer_l_spoiled &= ~(1u << i);
+    sh->ab_down &= ~(3u << (i * 2u));
+    sh->ab_menu &= ~(3u << (i * 2u));
 #else
     (void)sh;
     (void)i;
 #endif
 }
+
+#ifdef RT_PAD_FORM_SIDEWAYS
+uint32_t rtshape_sideways_menu(struct rtshape* sh, uint32_t i, uint32_t h) {
+    uint32_t k;
+    if (i >= RTSHAPE_PORTS) return h;
+    for (k = 0; k < 2; ++k) {
+        const uint32_t game = k ? RTSHAPE_WR_1 : RTSHAPE_WR_2;  /* B, A as they play sideways */
+        const uint32_t bit = 1u << (i * 2u + k);
+        if (!(h & game)) {
+            sh->ab_down &= ~bit;
+            sh->ab_menu &= ~bit;
+            continue;
+        }
+        if (!(sh->ab_down & bit)) {
+            sh->ab_down |= bit;
+            if (sh->menu) sh->ab_menu |= bit;
+        }
+        if (sh->ab_menu & bit) h = (h & ~game) | (k ? RTSHAPE_WR_B : RTSHAPE_WR_A);
+    }
+    return h;
+}
+#endif
 
 void rtshape_camera(struct rtshape* sh, uint32_t port, uint32_t mode) {
     if (port >= RTSHAPE_PORTS) return;
