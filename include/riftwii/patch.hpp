@@ -177,7 +177,8 @@ struct Package {
     // own layout file is read over it.
     std::string gc_layout;
     // True when the pack names a layout file anywhere: on <wiidisc>, or on
-    // one of its patches.
+    // one of its patches, chosen or not (the mods list's badge; what a launch
+    // uses is chosen_gc_layout).
     bool names_gc_layout() const {
         if (!gc_layout.empty()) return true;
         for (const auto& entry : patches)
@@ -266,6 +267,12 @@ bool select_choice(Package& package, const std::string& option, const std::strin
 // Resolves the selected choices of `package` for `disc` into a Plan with all
 // paths substituted and resolved. Returns an empty plan when the package's
 // filter does not match the disc. Output is untouched on failure.
+// The layout file a pack names for what is chosen of it, as written: the
+// first chosen patch (options in order) that names one of its own, else the
+// one on <wiidisc>; empty for none. A patch id defined more than once is
+// every definition. LaunchModel::pack_gc_layout resolves it to a path.
+std::string chosen_gc_layout(const Package& package);
+
 bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOptions& options,
                   Plan& output, std::string& error);
 

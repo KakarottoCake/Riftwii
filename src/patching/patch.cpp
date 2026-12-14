@@ -1676,6 +1676,21 @@ bool select_choice(Package& package, const std::string& option, const std::strin
     return true;
 }
 
+std::string chosen_gc_layout(const Package& package) {
+    for (const Option& o : package.options) {
+        if (o.selected == 0 || o.selected > o.choices.size()) continue;
+        for (const std::string& id : o.choices[o.selected - 1].patches) {
+            // Copies after the first are keyed id, '\x1f', 1, 2, ... (ParsePatchDef).
+            for (std::size_t copy = 0;; ++copy) {
+                const auto found = package.patches.find(copy == 0 ? id : id + '\x1f' + std::to_string(copy));
+                if (found == package.patches.end()) break;
+                if (!found->second.gc_layout.empty()) return found->second.gc_layout;
+            }
+        }
+    }
+    return package.gc_layout;
+}
+
 bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOptions& options,
                   Plan& output, std::string& error) {
     if (disc.id.size() != 6 || !IsAlnumUpper(disc.id)) {

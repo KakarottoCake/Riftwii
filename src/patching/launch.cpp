@@ -414,24 +414,6 @@ bool pack_applies(const LaunchPackage& p) {
         if (o.selected != 0 && o.selected <= o.choices.size()) chosen = true;
     return chosen;
 }
-
-// The layout file a pack names for what is chosen of it: the first chosen
-// patch (options in order) that names one of its own, else the pack's.
-std::string chosen_gc_layout(const LaunchPackage& p) {
-    for (const Option& o : p.package.options) {
-        if (o.selected == 0 || o.selected > o.choices.size()) continue;
-        for (const std::string& id : o.choices[o.selected - 1].patches) {
-            // A patch id defined more than once is every definition
-            // (src/patching/patch.cpp): the first that names a layout.
-            for (std::size_t copy = 0;; ++copy) {
-                const auto found = p.package.patches.find(copy == 0 ? id : id + '\x1f' + std::to_string(copy));
-                if (found == p.package.patches.end()) break;
-                if (!found->second.gc_layout.empty()) return found->second.gc_layout;
-            }
-        }
-    }
-    return p.package.gc_layout;
-}
 }  // namespace
 
 std::string LaunchModel::pack_gc_controllers() const {
@@ -443,7 +425,7 @@ std::string LaunchModel::pack_gc_controllers() const {
 std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const {
     for (const LaunchPackage& p : packages) {
         if (!pack_applies(p)) continue;
-        const std::string named = chosen_gc_layout(p);
+        const std::string named = chosen_gc_layout(p.package);
         if (named.empty()) continue;
         // From the folder the pack's XML was read from, on its device
         // ("sd:/riivolution/truck/mod.xml": sd: and /riivolution/truck).

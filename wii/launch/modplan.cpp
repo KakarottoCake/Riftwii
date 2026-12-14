@@ -738,7 +738,9 @@ static bool gather_package(const PackageSelection& selection, const DiscProbe& p
         bool applies = package.options.empty();
         for (const Option& o : package.options)
             if (o.selected != 0 && o.selected <= o.choices.size()) applies = true;
-        const bool stand_in_pack = !package.gc_controllers.empty() || package.names_gc_layout();
+        // Its layout as chosen (CodeRabbit CLI on 98cfea211): a
+        // layout on a choice not picked brings nothing to this launch.
+        const bool stand_in_pack = !package.gc_controllers.empty() || !chosen_gc_layout(package).empty();
         if (stand_in_pack && applies && package.filter.matches(disc) && plan.files.empty() && plan.folders.empty()) {
             logf("Mods: %s: no patches, only its controls (form and layout)\n", xml_sd_path.c_str());
             return true;

@@ -1041,9 +1041,33 @@ static void test_patch_gc_layout_attribute() {
     EXPECT_FALSE(bad.names_gc_layout());
 }
 
+// The layout of what is chosen: a chosen patch's over the pack's; a layout on
+// a choice not picked counts for nothing (CodeRabbit CLI on 98cfea211: the
+// controls-only launch check).
+static void test_chosen_gc_layout() {
+    riftwii::Package pkg;
+    std::string err;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><options><section name=\"S\"><option name=\"O\">"
+        "<choice name=\"Plain\"><patch id=\"plain\"/></choice>"
+        "<choice name=\"B\"><patch id=\"b\"/></choice></option></section></options>"
+        "<patch id=\"plain\"/><patch id=\"b\" riftwii-gc-layout=\"p/b.txt\"/></wiidisc>",
+        pkg, err));
+    EXPECT_TRUE(pkg.names_gc_layout());
+    EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string(""));  // nothing chosen
+    pkg.options[0].selected = 1;
+    EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string(""));  // the plain choice: none
+    pkg.options[0].selected = 2;
+    EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string("p/b.txt"));
+    pkg.gc_layout = "p/a.txt";
+    pkg.options[0].selected = 1;
+    EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string("p/a.txt"));  // the pack's
+}
+
 int main() {
     test_successful();
     test_patch_gc_layout_attribute();
+    test_chosen_gc_layout();
     test_gc_controllers_attribute();
     test_gc_layout_attribute();
     test_dolphin_compat();
