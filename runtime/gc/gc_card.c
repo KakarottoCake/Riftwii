@@ -4,6 +4,7 @@
  * blob: no globals, no constant data, no library calls. */
 #include "gc_card.h"
 #include "gc_bba.h"
+#include "gc_bbanet.h"
 #include "gc_rt.h"
 
 GC_FLAG_CHECK(gc_bba_fn_match,
@@ -350,22 +351,61 @@ static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
     gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks);
 }
 
-/* Until there is a network to send on (docs/GCNET.md, stage 3), a frame
- * the game sends is dropped where it lies and counted. Nothing is copied:
- * this runs on the game's own thread, whose stack may not have room for a
- * 1518-byte frame. */
-static void bba_drop_sent(struct gc_rt_cold* cold, struct gc_bba* bba) {
-    if (gc_bba_discard_sent_frame(bba) != 0u) {
-        cold->bba_tx_dropped++;
+/* Sends a finished outgoing frame into MEM2 for the I/O worker when the
+ * network transport is ready (or drops and counts it when busy or in
+ * stage 2 drop mode). Also starts the receive polling alarm once the
+ * game enables the receiver (NCRA_SR). Runs with interrupts off. */
+static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bba* bba) {
+    struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
+    uint32_t frame_len;
+    if (net == 0 || net->socket < 0 || net->net_fd < 0) {
+        if (gc_bba_discard_sent_frame(bba) != 0u) {
+            cold->bba_tx_dropped++;
+        }
+        return;
+    }
+    if (bba->tx_ready != 0u) {
+        if (net->tx_pending != 0u) {
+            if (gc_bba_discard_sent_frame(bba) != 0u) {
+                net->tx_dropped++;
+                cold->bba_tx_dropped++;
+            }
+        } else {
+            frame_len = gc_bba_take_sent_frame(bba, net->tx_buf + GC_BBA_NET_HEADER_BYTES, GC_BBA_MAX_FRAME);
+            if (frame_len >= GC_BBA_NET_MIN_FRAME &&
+                gc_bbanet_encode(net->tx_buf, GC_BBA_NET_BUF_BYTES,
+                                 net->tx_buf + GC_BBA_NET_HEADER_BYTES, frame_len) != 0u) {
+                net->tx_len = GC_BBA_NET_HEADER_BYTES + frame_len;
+                net->tx_pending = 1u;
+                gc_bbanet_kick_worker(ctx);
+            } else if (frame_len != 0u) {
+                net->tx_dropped++;
+                cold->bba_tx_dropped++;
+            }
+        }
+    }
+    if ((bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) != 0u && net->poll_alarm_set == 0u) {
+        net->poll_alarm_set = 1u;
+        gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS);
+    }
+}
+
+void gc_bba_kick_alarm(struct gc_rt_context* ctx) {
+    struct gc_rt_cold* cold = gc_cold(ctx);
+    if (cold->bba != 0u) {
+        cold->bba_irq_pending = 1u;
+        bba_alarm(ctx, cold);
     }
 }
 
 static uint32_t bba_on_exi(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_card* card,
                            struct gc_bba* bba, uint32_t fn, uint32_t a1, uint32_t a2, uint32_t a3,
                            uint32_t a4) {
+    const uint32_t msr = gc_irq_off();
     uint32_t result = 0u;
     if (fn == GC_EXI_SELECT) {
         if (card != 0 && card->selected) {
+            gc_irq_restore(msr);
             return 0u;
         }
         result = (uint32_t)gc_bba_select(bba);
@@ -401,13 +441,14 @@ static uint32_t bba_on_exi(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         }
         result = 1u;
     }
-    bba_drop_sent(cold, bba);
+    bba_pump_tx(ctx, cold, bba);
     if (gc_bba_interrupt_pending(bba)) {
         cold->bba_irq_pending = 1u;
         bba_alarm(ctx, cold);
     } else {
         cold->bba_irq_pending = 0u;
     }
+    gc_irq_restore(msr);
     return result;
 }
 

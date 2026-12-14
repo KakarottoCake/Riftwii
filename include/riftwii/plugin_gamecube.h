@@ -177,6 +177,18 @@ typedef struct rwp_gc_launch {
      * 480p turns NTSC into RWP_TV_NTSC_480P in the plugin. */
     uint32_t tv_signal;
 
+    /* GameCube Broadband Adapter LAN transport (runtime/gc/gc_bbanet.h,
+     * docs/GCNET.md stage 3). bba_socket and bba_net_fd are -1 when no
+     * LAN socket was opened (adapter off, or network setup failed so
+     * stage 2 drops frames). */
+    int32_t bba_socket;
+    int32_t bba_net_fd;
+    uint32_t bba_ip;
+    uint32_t bba_broadcast_ip;
+    uint8_t bba_mac[6];
+    uint8_t bba_mac_set; /* 1 when bba_mac was filled by the DOL */
+    uint8_t bba_pad;
+
     /* Out: the reason when launch returns RWP_LAUNCH_FAILED. */
     char* error;
     uint32_t error_bytes;

@@ -218,8 +218,11 @@ Two scripts on the card drive a run without hands on a controller:
   itself at the 1500th and 2200th pad reads, so a two-disc game's change
   can be tried in a game that never asks for one; ARCHITECTURE.md, "5.
   GameCube games"), `bba` (answers EXI channel 0, device 2 as a GameCube
-  Broadband Adapter so a game sees one; sent frames are counted and
-  dropped and nothing arrives) and `reset` (the blob presses Reset twice, the
+  Broadband Adapter so a game sees one, and bridges Ethernet frames over
+  UDP port 53780 when Wi-Fi is up—falling back to stage 2 drop-only mode
+  if network setup fails; use `tools/gcnet_peer.py` on a PC on the same LAN,
+  optionally with `--echo-arp`, to inspect frames and test ARP replies) and
+  `reset` (the blob presses Reset twice, the
   restart, `GC_FLAG_RESET_TEST`). The first GameCube
   line of `sd:/riftwii/boot.log` lists the ones that are on. The test
   remote's results take the `projection_callers` words of the trace

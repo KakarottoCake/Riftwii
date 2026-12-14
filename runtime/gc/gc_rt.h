@@ -830,6 +830,12 @@ struct gc_rt_cold {
     uint32_t bba_tx_dropped;
     uint8_t bba_alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
     uint32_t bba_alarm_set;
+    uint32_t bba_net;               /* struct gc_bbanet_state* (gc_bbanet.h), 0: stage 2 drop mode */
+    int32_t bba_socket;             /* UDP socket, -1 when off */
+    int32_t bba_net_fd;             /* /dev/net/ip/top fd, -1 when off */
+    uint32_t bba_ip;                /* this Wii's IPv4 address */
+    uint32_t bba_broadcast_ip;      /* subnet broadcast IPv4 address */
+    uint32_t bba_net_pad[2];
 };
 #define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
@@ -923,6 +929,7 @@ int32_t gc_usb_write(struct gc_rt_context* ctx, uint32_t sector, uint32_t count,
 int32_t gc_sd_write(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, uint32_t buf);
 int gc_sd_read(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, uint32_t target);
 uint32_t gc_ipc_take(void);
+void gc_bbanet_kick_worker(struct gc_rt_context* ctx);
 #endif
 
 #endif

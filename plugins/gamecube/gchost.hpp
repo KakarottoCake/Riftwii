@@ -104,6 +104,13 @@ struct GcLaunchExtras {
     u64 way_back_title = 0;  // 0: none
     const void* way_back_view = nullptr;
     std::size_t way_back_view_bytes = 0;
+    // Broadband Adapter LAN transport (runtime/gc/gc_bbanet.h).
+    std::int32_t bba_socket = -1;
+    std::int32_t bba_net_fd = -1;
+    std::uint32_t bba_ip = 0;
+    std::uint32_t bba_broadcast_ip = 0;
+    std::array<std::uint8_t, 6> bba_mac{0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
+    bool bba_mac_set = false;
 };
 
 // Starts the game (gcnative.cpp). Returns only on failure.

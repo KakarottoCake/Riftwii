@@ -248,10 +248,57 @@ hardware before adding a TCP/UDP gateway behind the exact same
   - Not done yet: no menu setting, and no network transport—frames the
     game transmits are taken, counted in `gc_rt_cold.bba_tx_dropped`, and
     dropped, and nothing arrives on the receive ring.
-- **Stage 3 — Wii-to-Wii LAN over UDP:** Open `/dev/net/ip/top` and a
-  UDP socket, pump `gc_bba_take_sent_frame` / `gc_bba_receive_frame`
-  from the blob worker, add settings/MAC config, and test Mario Kart:
-  Double Dash!!, Kirby Air Ride, and 1080° Avalanche LAN on real Wiis.
+- **Stage 3 — Wii-to-Wii LAN over UDP (built, test switch):**
+  - Still enabled only in test builds (`make -f Makefile.wii TEST=1`) via
+    `sd:/riftwii/gc/test/bba` (no menu setting yet).
+  - After `NetStopForLaunch`, the loader brings Wi-Fi back up, opens a
+    nonblocking UDP socket bound on any address to RiftWii's unassigned
+    LAN port `53780` (above 49152) with `SO_BROADCAST` enabled, computes
+    the subnet broadcast address from the Wii's IP and netmask (falling
+    back to `255.255.255.255` with a log line if the netmask cannot be
+    read), opens an in-game `/dev/net/ip/top` handle, and derives the
+    adapter MAC as `00:09:BF` plus the low 3 bytes of `ES_GetDeviceID()`
+    (falling back to `00:09:BF:52:57:01` with a log line if the device ID
+    cannot be read). If any network step fails, the loader logs one plain
+    line and falls back to stage 2's drop-only mode so the game still
+    boots.
+  - Each UDP datagram carries an 8-byte header (`RWBA`, version `1`,
+    reserved `0`, big-endian 16-bit Ethernet frame length `14..1518`)
+    followed immediately by the whole Ethernet frame (`runtime/gc/gc_bbanet.c`,
+    host-tested in `tests/gcbbanet_tests.cpp`).
+  - An 8-entry peer table in MEM2 (`struct gc_bbanet_state`) learns each
+    sender MAC's source IPv4 address from decoded incoming datagrams
+    (oldest-first replacement). Unicast frames go to the learned IP;
+    broadcast, multicast, and unknown destinations go to the subnet
+    broadcast address. Incoming datagrams whose source MAC matches this
+    Wii's own MAC are dropped so echoed broadcasts do not loop back.
+  - Inside the game, `gc_rt.c` pumps `GC_IO_NET` on the cooperative I/O
+    worker only when no disc read, stream, or memory-card job is active,
+    using MEM2 DMA buffers (`tx_buf`, `rx_buf`), wrapping finished frames
+    from `gc_bba_take_sent_frame` with `SENDTO` and polling `RECVFROM`
+    about every 1.5 ms (`poll_alarm`) and right after a send. Counters
+    (`tx_frames`, `tx_dropped`, `rx_frames`, `rx_refused`, `last_error`)
+    record live status in `struct gc_bbanet_state`.
+  - Use `tools/gcnet_peer.py` on a PC on the same network to inspect
+    frames and optionally answer ARP (`--echo-arp`).
+  - Checked in Dolphin (one console, whose IOS sockets are the PC's) with
+    Mario Kart: Double Dash!! (GM4E01). LAN MODE is picked with **Start**,
+    not A, and asks "Begin LAN setup. OK?". The game asks for an address
+    by DHCP, which nobody answers here (the request travels wrapped, so a
+    home router never sees it), then takes its own link-local address
+    (169.254.x.x), as GameCubes do on a plain switch, and shows "Looking
+    for Nintendo GameCube systems..." with its countdown. 23 frames went
+    out (DHCP, then SSDP announcements) with none dropped and no IOS
+    error, and 10 frames sent to the game's port from the PC all reached
+    the adapter. Dolphin's own adapter answers DHCP itself, so it reaches
+    the same screen sooner. Windows keeps the port to Dolphin's socket, so
+    `tools/gcnet_peer.py` can't listen on the same PC as Dolphin.
+  - Needs testing on real Wiis: Mario Kart: Double Dash!!, Kirby Air Ride
+    and 1080° Avalanche LAN between two Wiis, that IOS's network keeps
+    working once a GameCube game runs, and that disc reads and streamed
+    music don't stutter while frames flow.
+  - Still not done: a player menu setting, and online TCP/UDP play
+    (stage 4).
 - **Stage 4 — Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.
