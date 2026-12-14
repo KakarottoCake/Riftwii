@@ -234,12 +234,15 @@ Two scripts on the card drive a run without hands on a controller:
   runs the EXI hook trampolines and the DVDLow and load hook trampolines
   of `runtime/gc/gc_entry.S` and of its old copy in
   `tests/fixtures/gc-legacy/` with the same game registers (Unicorn); the
-  reset and exception (fatal) hooks are not covered. Both copies must
+  reset and exception (fatal) hooks are not covered. The current blob is
+  entered as a game enters it: its front set up as the loader does, at
+  MEM1's top, and its body run from a copy in MEM2. Both copies must
   make the same calls with the same arguments and
   leave the same stack and the same registers, except the scratch
-  registers the new trampolines use: r12 for the EXI hooks, r11, r12 and
-  CTR for the DVDLow and load hooks (all volatile in the PowerPC EABI, so
-  no caller relies on them). It is a manual check: it needs devkitPPC and
+  registers the new trampolines use: r12 and CTR for the EXI hooks (the
+  far jumps'), r11, r12 and CTR for the DVDLow and load hooks (all
+  volatile in the PowerPC EABI, and each hook is entered at a function's
+  first word, so no caller relies on them). It is a manual check: it needs devkitPPC and
   `pip install unicorn`, and neither ctest nor CI runs it.
 
   `py -3.13 tools/gc_io_emutest.py --devkitppc C:/devkitPro/devkitPPC`
