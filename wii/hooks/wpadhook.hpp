@@ -125,12 +125,11 @@ struct TranslatorKeep {
     std::uint32_t state_base = 0, state_bytes = 0;
     std::uint32_t jump = 0;       // its IOS_IoctlvAsync jump in low memory (16 bytes)
     std::uint32_t sum = 0;        // all three just before the codes
-    std::uint32_t arena2_hi = 0;  // the MEM2 arena's end then
 };
 TranslatorKeep translator_keep_of(const WpadLogHook& hook);
 void note_translator_before_codes(TranslatorKeep& keep);
-// False when a code changed its memory, or moved the MEM2 arena's end above
-// it (the game's heap would then hand it out).
+// False when a code changed its memory, or the MEM2 arena's end is above it
+// (the game's heap would then hand it out).
 bool translator_stays_after_codes(const TranslatorKeep& keep);
 
 }  // namespace riftwii::wii

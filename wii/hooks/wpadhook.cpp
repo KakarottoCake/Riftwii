@@ -12,6 +12,7 @@
 #include "log.hpp"
 #include "hidpads.hpp"
 #include "riftwii/hook.hpp"
+#include "riftwii/mempatch.hpp"
 #include "riftwii/padplace.hpp"
 #include "riftwii/returnto.hpp"
 #include "riftwii/symsearch.hpp"
@@ -57,9 +58,12 @@ void sync_code(std::uint32_t address, std::uint32_t bytes) {
     ICInvalidateRange(reinterpret_cast<void*>(address), bytes);
 }
 
+// At the address the patcher writes (memory_patch_target), so 0x80..., 0xC0...
+// and a short offset for one place are judged the same.
 bool overlaps(const MemoryPatch& p, std::uint32_t start, std::uint32_t bytes) {
     if (!p.has_offset || p.value.empty()) return false;
-    return p.offset < static_cast<std::uint64_t>(start) + bytes && p.offset + p.value.size() > start;
+    const std::uint64_t at = memory_patch_target(p);
+    return at < static_cast<std::uint64_t>(start) + bytes && at + p.value.size() > start;
 }
 
 // "li rZ,0": what __OSLaunchMenu's exit site holds until something else
@@ -455,14 +459,15 @@ TranslatorKeep translator_keep_of(const WpadLogHook& hook) {
 void note_translator_before_codes(TranslatorKeep& keep) {
     if (!keep.active) return;
     keep.sum = translator_memory_sum(keep);
-    keep.arena2_hi = load_word(kMem2ArenaEndField);
 }
 
 bool translator_stays_after_codes(const TranslatorKeep& keep) {
     if (!keep.active) return true;
     const std::uint32_t lowest = std::min(keep.code_base, keep.state_base);
-    const std::uint32_t arena2_hi = load_word(kMem2ArenaEndField);
-    const bool arena_clear = arena2_hi == keep.arena2_hi || arena2_hi <= lowest;
+    // The arena's end at or below the translator, however it got there:
+    // install left it there, so a higher end (a code's, or a <memory>
+    // patch's before the codes) gives the game's heap its memory.
+    const bool arena_clear = load_word(kMem2ArenaEndField) <= lowest;
     return arena_clear && translator_memory_sum(keep) == keep.sum;
 }
 
