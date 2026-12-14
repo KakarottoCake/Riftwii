@@ -618,6 +618,17 @@ uint32_t gc_bba_take_sent_frame(struct gc_bba* bba, uint8_t* out, uint32_t max) 
     return len;
 }
 
+uint32_t gc_bba_discard_sent_frame(struct gc_bba* bba) {
+    uint32_t len;
+    if (bba == 0 || bba->tx_ready == 0u) {
+        return 0u;
+    }
+    len = bba->tx_frame_len;
+    bba->tx_ready = 0u;
+    bba->tx_frame_len = 0u;
+    return len;
+}
+
 int gc_bba_interrupt_pending(const struct gc_bba* bba) {
     if (bba == 0) {
         return 0;

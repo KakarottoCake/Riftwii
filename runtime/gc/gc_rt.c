@@ -1343,6 +1343,10 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         gc_card_on_alarm(ctx, (struct gc_card*)(uintptr_t)ctx->card, os_context);
         return;
     }
+    if (gc_cold(ctx)->bba != 0u && alarm == (uint32_t)(uintptr_t)gc_cold(ctx)->bba_alarm) {
+        gc_bba_on_alarm(ctx, os_context);
+        return;
+    }
     if (alarm == (uint32_t)(uintptr_t)gc_cold(ctx)->ar_alarm) {
         gc_ar_release(ctx);
         return;

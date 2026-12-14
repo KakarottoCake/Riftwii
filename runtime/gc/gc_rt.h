@@ -816,6 +816,20 @@ struct gc_rt_cold {
     uint32_t crash_resident_start;
     uint32_t crash_resident_end;
     uint32_t crash_top_reserved;
+    /* GameCube Broadband Adapter (gc_bba.h, docs/GCNET.md): MEM2 state
+     * placed only when the bba test switch is on and the EXI hooks went
+     * in (0: no adapter). */
+    uint32_t bba;
+    uint32_t bba_block_bytes;       /* EXI control block stride: 0x40, or 0x38 for the 2001 SDK */
+    uint8_t bba_mac[6];
+    uint8_t bba_mac_pad[2];
+    uint32_t bba_irq_pending;
+    uint32_t bba_ready;
+    uint32_t bba_locked;
+    uint32_t bba_tc_callback;
+    uint32_t bba_tx_dropped;
+    uint8_t bba_alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
+    uint32_t bba_alarm_set;
 };
 #define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache

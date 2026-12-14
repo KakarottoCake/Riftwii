@@ -11,6 +11,27 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* EXI channel/device and hook indices matching gc_card.h's enum gc_exi_fn. */
+#define GC_BBA_EXI_CHAN 0u
+#define GC_BBA_EXI_DEV 2u
+#define GC_BBA_IRQ_CHAN 2u
+
+#define GC_BBA_FN_IMM 0u
+#define GC_BBA_FN_DMA 1u
+#define GC_BBA_FN_SYNC 2u
+#define GC_BBA_FN_SELECT 3u
+#define GC_BBA_FN_DESELECT 4u
+#define GC_BBA_FN_LOCK 5u
+#define GC_BBA_FN_UNLOCK 6u
+#define GC_BBA_FN_PROBE 7u
+#define GC_BBA_FN_PROBE_EX 8u
+#define GC_BBA_FN_ATTACH 9u
+#define GC_BBA_FN_GET_ID 10u
+
 /* EXI ID on channel 0, device 2 (Dolphin EXI_DeviceEthernet.h, libogc gcif.c). */
 #define GC_BBA_EXI_ID 0x04020200u
 
@@ -166,7 +187,34 @@ int gc_bba_receive_frame(struct gc_bba* bba, const uint8_t* data, uint32_t len);
  * (returns its byte length, or 0 if none is waiting or `max` is too small). */
 uint32_t gc_bba_take_sent_frame(struct gc_bba* bba, uint8_t* out, uint32_t max);
 
+/* Drops the finished frame without copying it, for a caller with no
+ * network to send it on. Returns its length, or 0 when none was waiting. */
+uint32_t gc_bba_discard_sent_frame(struct gc_bba* bba);
+
 /* Returns 1 when an enabled and unmasked interrupt is asserted on EXI line 2. */
 int gc_bba_interrupt_pending(const struct gc_bba* bba);
+
+/* Returns 1 if an EXI hook call on (chan, arg1) belongs to the adapter
+ * rather than the memory card or hardware. */
+static inline int gc_bba_handles_exi(uint32_t fn, uint32_t chan, uint32_t arg1,
+                                      uint32_t selected, uint32_t locked) {
+    if (chan != GC_BBA_EXI_CHAN) {
+        return 0;
+    }
+    if (fn == GC_BBA_FN_SELECT || fn == GC_BBA_FN_LOCK || fn == GC_BBA_FN_GET_ID) {
+        return arg1 == GC_BBA_EXI_DEV;
+    }
+    if (fn == GC_BBA_FN_IMM || fn == GC_BBA_FN_DMA || fn == GC_BBA_FN_SYNC || fn == GC_BBA_FN_DESELECT) {
+        return selected != 0u;
+    }
+    if (fn == GC_BBA_FN_UNLOCK) {
+        return locked != 0u;
+    }
+    return 0;
+}
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

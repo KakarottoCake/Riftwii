@@ -3,7 +3,22 @@
 /* The memory card in slot A (gc_card.h). Same rules as the rest of the
  * blob: no globals, no constant data, no library calls. */
 #include "gc_card.h"
+#include "gc_bba.h"
 #include "gc_rt.h"
+
+GC_FLAG_CHECK(gc_bba_fn_match,
+              GC_BBA_FN_IMM == GC_EXI_IMM &&
+              GC_BBA_FN_DMA == GC_EXI_DMA &&
+              GC_BBA_FN_SYNC == GC_EXI_SYNC &&
+              GC_BBA_FN_SELECT == GC_EXI_SELECT &&
+              GC_BBA_FN_DESELECT == GC_EXI_DESELECT &&
+              GC_BBA_FN_LOCK == GC_EXI_LOCK &&
+              GC_BBA_FN_UNLOCK == GC_EXI_UNLOCK &&
+              GC_BBA_FN_PROBE == GC_EXI_PROBE &&
+              GC_BBA_FN_PROBE_EX == GC_EXI_PROBE_EX &&
+              GC_BBA_FN_ATTACH == GC_EXI_ATTACH &&
+              GC_BBA_FN_GET_ID == GC_EXI_GET_ID,
+              "gc_bba.h EXI function indices must match gc_card.h");
 
 #define GC_EXI_READ 0u
 #define GC_EXI_WRITE 1u
@@ -327,12 +342,92 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
     return (uint32_t)real_present();  /* probe and attach */
 }
 
+static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
+    if (cold->bba_alarm_set) {
+        return;  /* one in flight runs whatever is pending */
+    }
+    cold->bba_alarm_set = 1u;
+    gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks);
+}
+
+/* Until there is a network to send on (docs/GCNET.md, stage 3), a frame
+ * the game sends is dropped where it lies and counted. Nothing is copied:
+ * this runs on the game's own thread, whose stack may not have room for a
+ * 1518-byte frame. */
+static void bba_drop_sent(struct gc_rt_cold* cold, struct gc_bba* bba) {
+    if (gc_bba_discard_sent_frame(bba) != 0u) {
+        cold->bba_tx_dropped++;
+    }
+}
+
+static uint32_t bba_on_exi(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_card* card,
+                           struct gc_bba* bba, uint32_t fn, uint32_t a1, uint32_t a2, uint32_t a3,
+                           uint32_t a4) {
+    uint32_t result = 0u;
+    if (fn == GC_EXI_SELECT) {
+        if (card != 0 && card->selected) {
+            return 0u;
+        }
+        result = (uint32_t)gc_bba_select(bba);
+    } else if (fn == GC_EXI_DESELECT) {
+        result = (uint32_t)gc_bba_deselect(bba);
+    } else if (fn == GC_EXI_IMM) {
+        result = (uint32_t)gc_bba_imm(bba, (uint8_t*)(uintptr_t)a1, a2, a3);
+        if (result != 0u && a4 != 0u) {
+            cold->bba_tc_callback = a4;
+            bba_alarm(ctx, cold);
+        }
+    } else if (fn == GC_EXI_DMA) {
+        uint8_t* p = (uint8_t*)(uintptr_t)((a1 & 0x3FFFFFFFu) | 0x80000000u);
+        result = (uint32_t)gc_bba_dma(bba, p, a2, a3);
+        if (result != 0u && a3 == GC_EXI_READ) {
+            gc_flush((uint32_t)(uintptr_t)p, a2);
+        }
+        if (result != 0u && a4 != 0u) {
+            cold->bba_tc_callback = a4;
+            bba_alarm(ctx, cold);
+        }
+    } else if (fn == GC_EXI_SYNC) {
+        result = 1u;
+    } else if (fn == GC_EXI_LOCK) {
+        cold->bba_locked = 1u;
+        result = 1u;
+    } else if (fn == GC_EXI_UNLOCK) {
+        cold->bba_locked = 0u;
+        result = 1u;
+    } else if (fn == GC_EXI_GET_ID) {
+        if (a2 != 0u) {
+            *(uint32_t*)(uintptr_t)a2 = gc_bba_get_id();
+        }
+        result = 1u;
+    }
+    bba_drop_sent(cold, bba);
+    if (gc_bba_interrupt_pending(bba)) {
+        cold->bba_irq_pending = 1u;
+        bba_alarm(ctx, cold);
+    } else {
+        cold->bba_irq_pending = 0u;
+    }
+    return result;
+}
+
 uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                    uint32_t a4, uint32_t* pass) {
     struct gc_card* card = card_of(ctx);
+    struct gc_rt_cold* cold = gc_cold(ctx);
     const uint32_t chan = a0;
-    (void)a4;
     *pass = 1;
+    if (cold->bba != 0u) {
+        struct gc_bba* bba = (struct gc_bba*)(uintptr_t)cold->bba;
+        if (cold->bba_ready == 0u) {
+            gc_bba_reset(bba, cold->bba_mac);
+            cold->bba_ready = 1u;
+        }
+        if (gc_bba_handles_exi(fn, chan, a1, bba->selected, cold->bba_locked)) {
+            *pass = 0;
+            return bba_on_exi(ctx, cold, card, bba, fn, a1, a2, a3, a4);
+        }
+    }
     if (card != 0 && card->real_slot_b) return real_on_exi(ctx, card, fn, a0, a1, a2, a3, a4, pass);
     if (card == 0 || chan != 0) return 0;  /* slot B and the serial port: the hardware's */
     if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) {
@@ -421,6 +516,34 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
         if (exi) ((gc_exi_callback_fn)(uintptr_t)exi)(0, os_context);
     }
     (void)ctx;
+}
+
+void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
+    struct gc_rt_cold* cold = gc_cold(ctx);
+    struct gc_card* card = card_of(ctx);
+    struct gc_bba* bba = (struct gc_bba*)(uintptr_t)cold->bba;
+    const uint32_t tc = cold->bba_tc_callback;
+    cold->bba_alarm_set = 0u;
+    cold->bba_tc_callback = 0u;
+    if (tc != 0u) {
+        ((gc_exi_callback_fn)(uintptr_t)tc)(0, os_context);
+    }
+    if (bba != 0 && gc_bba_interrupt_pending(bba)) {
+        const uint32_t exi =
+            (card != 0 && card->ecb != 0u)
+                ? *(const uint32_t*)(uintptr_t)(card->ecb + GC_BBA_IRQ_CHAN * cold->bba_block_bytes)
+                : 0u;
+        cold->bba_irq_pending = 0u;
+        if (exi != 0u) {
+            ((gc_exi_callback_fn)(uintptr_t)exi)((int32_t)GC_BBA_IRQ_CHAN, os_context);
+            if (gc_bba_interrupt_pending(bba)) {
+                cold->bba_irq_pending = 1u;
+                bba_alarm(ctx, cold);
+            }
+        }
+    } else {
+        cold->bba_irq_pending = 0u;
+    }
 }
 
 /* Look up only the first sector of an actual write, even when most of the

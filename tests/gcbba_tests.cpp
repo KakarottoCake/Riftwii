@@ -470,7 +470,124 @@ void TestReadWriteTransfersStepOnce() {
     }
 }
 
+void TestExiRoutingPredicate() {
+    // Channels 1 and 2 never route to the adapter.
+    for (std::uint32_t chan = 1u; chan <= 2u; ++chan) {
+        for (std::uint32_t fn = GC_BBA_FN_IMM; fn <= GC_BBA_FN_GET_ID; ++fn) {
+            EXPECT_EQ(gc_bba_handles_exi(fn, chan, 2u, 1u, 1u), 0);
+        }
+    }
+
+    // Channel 0 device-selection calls route only for device 2.
+    const std::uint32_t dev_fns[] = {GC_BBA_FN_SELECT, GC_BBA_FN_LOCK, GC_BBA_FN_GET_ID};
+    for (std::uint32_t fn : dev_fns) {
+        EXPECT_EQ(gc_bba_handles_exi(fn, 0u, 0u, 1u, 1u), 0);
+        EXPECT_EQ(gc_bba_handles_exi(fn, 0u, 1u, 1u, 1u), 0);
+        EXPECT_EQ(gc_bba_handles_exi(fn, 0u, 2u, 0u, 0u), 1);
+    }
+
+    // Channel 0 transfers and deselect route only while selected.
+    const std::uint32_t xfer_fns[] = {GC_BBA_FN_IMM, GC_BBA_FN_DMA, GC_BBA_FN_SYNC, GC_BBA_FN_DESELECT};
+    for (std::uint32_t fn : xfer_fns) {
+        EXPECT_EQ(gc_bba_handles_exi(fn, 0u, 0u, 0u, 1u), 0);
+        EXPECT_EQ(gc_bba_handles_exi(fn, 0u, 0u, 1u, 0u), 1);
+    }
+
+    // Channel 0 unlock routes only while locked by the adapter.
+    EXPECT_EQ(gc_bba_handles_exi(GC_BBA_FN_UNLOCK, 0u, 0u, 1u, 0u), 0);
+    EXPECT_EQ(gc_bba_handles_exi(GC_BBA_FN_UNLOCK, 0u, 0u, 0u, 1u), 1);
+
+    // Slot A probe/attach calls never route to device 2.
+    const std::uint32_t slot_fns[] = {GC_BBA_FN_PROBE, GC_BBA_FN_PROBE_EX, GC_BBA_FN_ATTACH};
+    for (std::uint32_t fn : slot_fns) {
+        EXPECT_EQ(gc_bba_handles_exi(fn, 0u, 2u, 1u, 1u), 0);
+    }
+}
+
+void TestDriverStartupTransmitAndInterruptClear() {
+    const std::uint8_t runtime_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
+    gc_bba bba;
+    gc_bba_reset(&bba, runtime_mac);
+
+    // 1. Probe device ID via EXIGetID(0, 2) and EXI register 0x00.
+    EXPECT_EQ(gc_bba_get_id(), GC_BBA_EXI_ID);
+    EXPECT_EQ(exi_read_id(bba), GC_BBA_EXI_ID);
+
+    // 2. Full reset through NCRA and bridge setup.
+    exi_write8(bba, GC_BBA_EXI_REG_IMR, 0x00u);
+    mx_write8(bba, 0x60u, 0x00u);
+    (void)exi_read8(bba, GC_BBA_EXI_REG_RESET);
+    mx_write8(bba, GC_BBA_REG_NCRA, GC_BBA_NCRA_RESET);
+    EXPECT_EQ(mx_read8(bba, GC_BBA_REG_NCRA) & GC_BBA_NCRA_RESET, 0u);
+    mx_write8(bba, GC_BBA_REG_NCRA, 0x00u);
+    EXPECT_EQ(exi_read8(bba, GC_BBA_EXI_REG_REV), 0x00u);
+    exi_write16(bba, GC_BBA_EXI_REG_DEVID, 0xD107u);
+    exi_write8(bba, GC_BBA_EXI_REG_ACSTART, 0x4Eu);
+
+    // 3. Read MAC address back from NAFR_PAR0..5.
+    std::uint8_t mac_read[6] = {};
+    mx_read_buf(bba, GC_BBA_REG_PAR0, mac_read, 6u, false);
+    EXPECT_EQ(std::memcmp(mac_read, runtime_mac, 6u), 0);
+
+    // 4. Ring buffer setup, receiver on, and interrupt masks enabled.
+    mx_write8(bba, GC_BBA_REG_NCRB, GC_BBA_NCRB_AB | GC_BBA_NCRB_CA | 0x40u);
+    mx_write8(bba, 0x60u, 0x74u);
+    mx_write8(bba, GC_BBA_REG_RXINTT, 0x00u);
+    mx_write8(bba, GC_BBA_REG_RXINTT + 1u, 0x06u);
+    mx_write8(bba, GC_BBA_REG_MISC2, GC_BBA_MISC2_AUTORCVR);
+    mx_write12(bba, GC_BBA_REG_TLBP, 0x00u);
+    mx_write12(bba, GC_BBA_REG_BP, 0x01u);
+    mx_write12(bba, GC_BBA_REG_RHBP, 0x10u);
+    mx_write12(bba, GC_BBA_REG_RWP, 0x01u);
+    mx_write12(bba, GC_BBA_REG_RRP, 0x01u);
+    mx_write8(bba, GC_BBA_REG_GCA, 0x08u);
+    mx_write8(bba, GC_BBA_REG_NCRA, GC_BBA_NCRA_SR);
+    mx_write8(bba, GC_BBA_REG_IR, 0xFFu);
+    mx_write8(bba, GC_BBA_REG_IMR, static_cast<std::uint8_t>(0xFFu & ~GC_BBA_INT_FIFO_ERR));
+    exi_write8(bba, GC_BBA_EXI_REG_IMR, 0xF8u);
+    EXPECT_EQ(gc_bba_interrupt_pending(&bba), 0);
+
+    // 5. Transmit a frame: stage 2 takes and drops it while raising INT_T.
+    const std::uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const std::vector<std::uint8_t> frame = make_frame(bcast, 128u, 0x3Au);
+    mx_write_buf(bba, GC_BBA_REG_WRTXFIFOD, frame.data(), static_cast<std::uint32_t>(frame.size()), true);
+    mx_write8(bba, GC_BBA_REG_NCRA, GC_BBA_NCRA_SR | GC_BBA_NCRA_ST1);
+
+    std::array<std::uint8_t, GC_BBA_MAX_FRAME> dropped = {};
+    EXPECT_EQ(gc_bba_take_sent_frame(&bba, dropped.data(), static_cast<std::uint32_t>(dropped.size())), 128u);
+    EXPECT_EQ(gc_bba_take_sent_frame(&bba, dropped.data(), static_cast<std::uint32_t>(dropped.size())), 0u);
+
+    // Interrupt line stays asserted until the driver clears it.
+    EXPECT_EQ(gc_bba_interrupt_pending(&bba), 1);
+    EXPECT_EQ(exi_read8(bba, GC_BBA_EXI_REG_IR), GC_BBA_EXI_INT_CHIP);
+
+    // Driver interrupt handler masks EXI, clears MX IR and EXI IR, then unmasks EXI.
+    exi_write8(bba, GC_BBA_EXI_REG_IMR, 0x00u);
+    EXPECT_EQ(gc_bba_interrupt_pending(&bba), 0);
+    const std::uint8_t ir = mx_read8(bba, GC_BBA_REG_IR);
+    EXPECT_TRUE((ir & GC_BBA_INT_T) != 0);
+    mx_write8(bba, GC_BBA_REG_IR, ir);
+    exi_write8(bba, GC_BBA_EXI_REG_IR, GC_BBA_EXI_INT_CHIP);
+    exi_write8(bba, GC_BBA_EXI_REG_IMR, 0xF8u);
+
+    EXPECT_EQ(exi_read8(bba, GC_BBA_EXI_REG_IR), 0x00u);
+    EXPECT_EQ(mx_read8(bba, GC_BBA_REG_IR) & GC_BBA_INT_T, 0u);
+    EXPECT_EQ(gc_bba_interrupt_pending(&bba), 0);
+}
+
 }  // namespace
+
+static void TestDiscardSentFrame() {
+    gc_bba bba{};
+    const std::uint8_t mac[6] = {0x00, 0x09, 0xBF, 0x01, 0x02, 0x03};
+    gc_bba_reset(&bba, mac);
+    EXPECT_EQ(gc_bba_discard_sent_frame(&bba), 0u);
+    bba.tx_frame_len = 60;
+    bba.tx_ready = 1;
+    EXPECT_EQ(gc_bba_discard_sent_frame(&bba), 60u);
+    EXPECT_EQ(bba.tx_ready, 0u);
+    EXPECT_EQ(gc_bba_discard_sent_frame(&bba), 0u);
+}
 
 int main() {
     TestDeviceIdAndSelectGuards();
@@ -483,6 +600,9 @@ int main() {
     TestInterruptSetMaskedAndCleared();
     TestOversizedFramesRefused();
     TestReadWriteTransfersStepOnce();
+    TestExiRoutingPredicate();
+    TestDriverStartupTransmitAndInterruptClear();
+    TestDiscardSentFrame();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;

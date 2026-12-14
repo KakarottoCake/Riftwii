@@ -186,7 +186,7 @@ Two scripts on the card drive a run without hands on a controller:
   `boot.log` and ignores them, so a file left from a test run or dropped by a
   pack's zip cannot press buttons, crash or restart a game. These are
   `press`, `leave`, `crash`, `crashblack`, `streamonly`, `rumbletest`,
-  `reset`, `exec` and `discchange`, beside `fakeremote` and `fakepro`.
+  `reset`, `exec`, `discchange` and `bba`, beside `fakeremote` and `fakepro`.
   The release blob leaves their code out too, so every GameCube game keeps
   those bytes of MEM1 (`GC_TEST_ONLY_FLAGS`, `runtime/gc/gc_rt.h`).
   The rest (`trace`, `sd_slow`, `nowiden`, `keeparam`, `novihook`,
@@ -217,7 +217,9 @@ Two scripts on the card drive a run without hands on a controller:
   `discchange` (with a disc 2 beside the game: the blob stops the motor
   itself at the 1500th and 2200th pad reads, so a two-disc game's change
   can be tried in a game that never asks for one; ARCHITECTURE.md, "5.
-  GameCube games") and `reset` (the blob presses Reset twice, the
+  GameCube games"), `bba` (answers EXI channel 0, device 2 as a GameCube
+  Broadband Adapter so a game sees one; sent frames are counted and
+  dropped and nothing arrives) and `reset` (the blob presses Reset twice, the
   restart, `GC_FLAG_RESET_TEST`). The first GameCube
   line of `sd:/riftwii/boot.log` lists the ones that are on. The test
   remote's results take the `projection_callers` words of the trace
