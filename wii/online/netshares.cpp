@@ -83,13 +83,18 @@ void share_log(const std::string& message, void*) {
     logf("Network shares: %s\n", message.c_str());
 }
 
-bool read_settings(std::string& text, std::string& error) {
+// `source`, when given, names the file that was read, or stays nullptr when
+// neither shares.txt nor its backup is there (true, with no text).
+bool read_settings(std::string& text, std::string& error, const char** source = nullptr) {
     text.clear();
-    FILE* file = std::fopen("sd:/riftwii/shares.txt", "rb");
+    if (source) *source = nullptr;
+    const char* path = "sd:/riftwii/shares.txt";
+    FILE* file = std::fopen(path, "rb");
     if (!file) {
         if (errno == ENOENT) {
             // Recover an interrupted save between the two FAT renames.
-            file = std::fopen("sd:/riftwii/shares.txt.bak", "rb");
+            path = "sd:/riftwii/shares.txt.bak";
+            file = std::fopen(path, "rb");
             if (!file && errno == ENOENT) return true;
         }
         if (!file) {
@@ -97,6 +102,7 @@ bool read_settings(std::string& text, std::string& error) {
             return false;
         }
     }
+    if (source) *source = path;
     char bytes[1024];
     bool ok = true;
     for (;;) {
@@ -125,9 +131,14 @@ void scan_shares() {
     // One line per step before the first server is asked: a menu that
     // froze as the scan began (a tester, 2612-629, after Mario Kart Wii)
     // left no line to say whether the card, the list or the network held it.
-    logf("Network shares: the scan started; reading sd:/riftwii/shares.txt.\n");
-    const bool read = read_settings(text, g_error);
-    if (read) logf("Network shares: shares.txt read (%u bytes).\n", static_cast<unsigned>(text.size()));
+    logf("Network shares: the scan started; reading the share list.\n");
+    const char* source = nullptr;
+    const bool read = read_settings(text, g_error, &source);
+    if (read && source) {
+        logf("Network shares: %s read (%u bytes).\n", source, static_cast<unsigned>(text.size()));
+    } else if (read) {
+        logf("Network shares: neither sd:/riftwii/shares.txt nor its backup is there.\n");
+    }
     if (read && netshare::parse_config(text, addresses, errors, g_error)) {
         // Never log the text, including a malformed line: it can contain
         // a password even when the parser cannot recognize the address.
