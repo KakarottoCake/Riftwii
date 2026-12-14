@@ -757,7 +757,9 @@ void TestGestureKeepsNunchukShake() {
     constexpr std::uint32_t kBytes = 66, kCount = 16;
     std::uint8_t out[kBytes * kCount];
     w.format[0] = 3;
-    EXPECT_EQ(rtgcwii_unified(&w, 0, out, kBytes, kCount, 1100, 5, 0), kCount);
+    const std::uint32_t got = rtgcwii_unified(&w, 0, out, kBytes, kCount, 1100, 5, 0);
+    EXPECT_EQ(got, kCount);
+    if (got != kCount) return;  // nothing written to check (CodeRabbit CLI)
     int nunchuk_moving = 0;
     const std::int16_t first_x = static_cast<std::int16_t>((out[2] << 8) | out[3]);
     for (std::uint32_t i = 0; i < kCount; ++i) {

@@ -75,11 +75,16 @@ def read_text(text):
     lines = text.splitlines()
     if not lines or lines[0].split("#")[0].strip() != "riftwii-motion 1":
         raise ValueError("no `riftwii-motion 1` first line")
-    for line in lines[1:]:
+    for number, line in enumerate(lines[1:], start=2):
         line = line.split("#")[0].strip()
         if not line:
             continue
         parts = line.split()
+        # Each record's fields, all there: a cut-short line is the recording's
+        # fault, said with its line (CodeRabbit CLI).
+        wanted = {"game": 1, "ticks": 2, "calibration": 8}.get(parts[0], 5)
+        if len(parts) < wanted:
+            raise ValueError("line %d: %d values, %d wanted" % (number, len(parts), wanted))
         if parts[0] == "game":
             game = parts[1] if len(parts) > 1 else ""
         elif parts[0] == "ticks":
@@ -168,6 +173,11 @@ def main(argv=None):
     if args.start is not None or args.end is not None:
         start = args.start if args.start is not None else times[0]
         end = args.end if args.end is not None else times[-1]
+        # A window outside the samples would write one sample held still
+        # (CodeRabbit CLI).
+        if not (math.isfinite(start) and math.isfinite(end) and times[0] <= start < end <= times[-1]):
+            sys.exit("%s: --start and --end must lie within the samples, %.2f to %.2f s, start before end" %
+                     (args.recording, times[0], times[-1]))
     elif strays:
         start = max(times[0], times[strays[0]] - args.margin)
         end = min(times[-1], times[strays[-1]] + args.margin)

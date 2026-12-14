@@ -435,12 +435,13 @@ std::string LaunchModel::pack_gc_layout(std::vector<std::string>* skipped) const
         const std::size_t last = rest.rfind('/');
         const std::string folder = last == std::string::npos || last == 0 ? "/" : rest.substr(0, last);
         std::string resolved;
-        // One that climbs above the card's root from its folder is no file:
-        // the next pack that names a layout gets its turn.
+        // One that climbs above the card's root from its folder, or is too
+        // long a path once joined to it, is no file: the next pack that
+        // names a layout gets its turn.
         if (!resolve_path(folder, p.package.gc_layout, resolved)) {
             if (skipped != nullptr)
                 skipped->push_back(p.path + ": its riftwii-gc-layout \"" + p.package.gc_layout +
-                                   "\" climbs above the card's root");
+                                   "\" isn't a path on the card (it climbs above the card's root, or is too long)");
             continue;
         }
         return device + resolved;

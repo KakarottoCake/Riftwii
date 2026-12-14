@@ -223,7 +223,9 @@ static int rtshape_holds(const struct rtshape_context* c, const struct rtsrc_sam
     const uint32_t kind = c->when & RTSHAPE_WHEN_KIND;
     uint32_t v = 0, address = c->address;
     if (kind == RTSHAPE_WHEN_HELD) {
-        uint32_t b = raw->buttons;
+        /* The player's own buttons, as the layout reads them (rtshape_held:
+         * an Xbox 360 pad's Guide holds no context; CodeRabbit CLI). */
+        uint32_t b = rtshape_held(raw);
         if (raw->trigger[0] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_L;
         if (raw->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
         if (raw->axes[0] <= -RTSHAPE_STICK_PRESS) b |= RTSHAPE_HELD_STICK_LEFT;

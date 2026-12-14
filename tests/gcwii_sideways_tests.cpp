@@ -834,6 +834,15 @@ void TestPackContexts() {
     EXPECT_EQ(rtgcwii_hold(&w, 0), kWrDown);
     EXPECT_EQ(f.acc[2], 0);
     s[2] = 0;
+    // An Xbox 360 pad's Guide holds the combo (L, R, Z and Start) in the
+    // GameCube status: a context held on Z doesn't read it (CodeRabbit CLI).
+    contexts[0].value = kGcZ;
+    p.plug(0, kGcStart | kGcL | kGcR | kGcZ);
+    w.extra[0] = GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, p.s, 21);
+    EXPECT_EQ(w.shape.active[0], 0u);
+    w.extra[0] = 0;
+    contexts[0].value = kGcB;
     // The game-mode byte becomes 2: A is the Wii Remote's A there.
     memory[0] = 2;
     p.plug(0, kGcA);
