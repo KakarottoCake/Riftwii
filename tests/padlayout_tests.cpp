@@ -514,6 +514,41 @@ void TestGestureWords() {
         EXPECT_EQ(l.gestures[7], std::string("h8"));
     }
     EXPECT_EQ(l.buttons[12], 8u << riftwii::kGcLayoutGestureShift);  // start: h8
+    // A name a line has since replaced counts as new again: brought back as a
+    // ninth gesture it's skipped, and the eight in use stay (CodeRabbit CLI).
+    const auto count_limit_notes = [](const std::vector<std::string>& ns) {
+        unsigned count = 0;
+        for (const std::string& n : ns)
+            if (n.find("more than 8 gestures") != std::string::npos) ++count;
+        return count;
+    };
+    notes.clear();
+    l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\n[pointing]\na = gesture old\na = none\nup = gesture g1\ndown = gesture g2\n"
+        "left = gesture g3\nright = gesture g4\nx = gesture g5\ny = gesture g6\nz = gesture g7\nstart = gesture g8\n"
+        "b = gesture old\n",
+        riftwii::GcShape::Pointing, notes);
+    EXPECT_EQ(count_limit_notes(notes), 1u);
+    EXPECT_EQ(l.gestures.size(), 8u);
+    if (l.gestures.size() == 8) {
+        EXPECT_EQ(l.gestures[0], std::string("g1"));
+        EXPECT_EQ(l.gestures[7], std::string("g8"));
+    }
+    EXPECT_EQ(l.buttons[9] & riftwii::kGcLayoutGestureMask, 0u);  // b = gesture old skipped
+    // A fifth context, which a launch never plays, holds no gesture's place:
+    // the plain table's eighth still fits (CodeRabbit CLI).
+    notes.clear();
+    l = riftwii::parse_gc_layout(
+        "riftwii-layout 1\ncontext c1 = held b\ncontext c2 = held x\ncontext c3 = held y\ncontext c4 = held z\n"
+        "context c5 = held l\n[pointing when c1]\na = 1\n[pointing when c2]\na = 1\n[pointing when c3]\na = 1\n"
+        "[pointing when c4]\na = 1\n[pointing when c5]\na = gesture skipped\n"
+        "[pointing]\nup = gesture g1\ndown = gesture g2\nleft = gesture g3\nright = gesture g4\nx = gesture g5\n"
+        "y = gesture g6\nz = gesture g7\nstart = gesture g8\n",
+        riftwii::GcShape::Pointing, notes);
+    EXPECT_EQ(count_limit_notes(notes), 0u);
+    EXPECT_EQ(l.gestures.size(), 8u);
+    if (l.gestures.size() == 8) EXPECT_EQ(l.gestures[7], std::string("g8"));
+    EXPECT_EQ(l.buttons[12], 8u << riftwii::kGcLayoutGestureShift);  // start: g8
     // A context section's shake takes no options (they'd hold even for a context not kept).
     notes.clear();
     l = riftwii::parse_gc_layout(

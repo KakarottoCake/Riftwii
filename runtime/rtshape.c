@@ -133,7 +133,10 @@ uint32_t rtshape_sideways_buttons(const struct rtsrc_sample* p) {
  * stick past half way as the D-pad and the analog R; pointing, the analog
  * R), so a layout that names nothing presses what the built-in one does. */
 static uint32_t rtshape_layout_word(const struct rtsrc_sample* p) {
-    uint32_t b = p->buttons;
+    /* The player's own buttons (rtshape_held): an Xbox 360 pad's Guide holds
+     * the whole combo in the GameCube status, which a layout must not read
+     * as L, R, Z and Start pressed (CodeRabbit CLI). */
+    uint32_t b = rtshape_held(p);
 #if defined(RT_PAD_FORM_NUNCHUK)
     if (p->trigger[0] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_L;
     if (p->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
@@ -270,7 +273,19 @@ uint32_t rtshape_buttons(const struct rtshape* sh, uint32_t port, const struct r
     (void)sh;
     (void)port;
 #else
-    if (sh->layout_on) return rtshape_layout_map(sh, port, p) & ~(RTSHAPE_LAYOUT_SHAKE | RTSHAPE_LAYOUT_GESTURE);
+    if (sh->layout_on) {
+        /* A layout names GameCube buttons only: a USB pad's - and HOME,
+         * which a GameCube controller hasn't got, stay its own, so the
+         * HOME Menu still opens with a layout on (CodeRabbit CLI). */
+        const uint32_t mapped = rtshape_layout_map(sh, port, p) & ~(RTSHAPE_LAYOUT_SHAKE | RTSHAPE_LAYOUT_GESTURE);
+#if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
+        return mapped | rtshape_remote_extras(p);
+#else
+        const uint32_t extras = (p->extra & GCAD_EXTRA_MINUS ? RTHOME_CL_MINUS : 0u) |
+                                (p->extra & GCAD_EXTRA_HOME ? RTHOME_CL_HOME : 0u);
+        return mapped | extras;
+#endif
+    }
 #endif
 #if defined(RT_PAD_FORM_NUNCHUK)
     return rtshape_nunchuk_buttons(p);

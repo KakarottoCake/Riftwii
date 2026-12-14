@@ -12,6 +12,7 @@
 #include <iostream>
 
 extern "C" {
+#include "rtgcad.h"
 #include "rtgcwii.h"
 #include "rthome.h"
 }
@@ -728,6 +729,19 @@ void TestPackLayout() {
     std::uint8_t* s = p.plug(0, kGcY | kGcA);
     rtgcwii_pads(&w, p.s, 1);
     EXPECT_EQ(rtgcwii_hold(&w, 0), kWr1 | kWr2);  // Y runs, A jumps
+    // A USB pad's - and HOME stay its own with a layout on, so the HOME Menu
+    // still opens (CodeRabbit CLI)...
+    w.extra[0] = GCAD_EXTRA_MINUS | GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, p.s, 5);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), kWr1 | kWr2 | kWrMinus | 0x8000u);
+    // ...and an Xbox 360 pad's Guide, which also holds the combo in the
+    // GameCube status, is HOME alone: the table's Z (-) and Start (+) aren't
+    // read from it.
+    p.plug(0, kGcStart | kGcL | kGcR | kGcZ);
+    w.extra[0] = GCAD_EXTRA_HOME;
+    rtgcwii_pads(&w, p.s, 9);
+    EXPECT_EQ(rtgcwii_hold(&w, 0), 0x8000u);
+    w.extra[0] = 0;
     // Sticks not swapped yet: the control stick past half way is the D-pad.
     p.plug(0, 0);
     s[2] = static_cast<std::uint8_t>(-72);  // control stick full left

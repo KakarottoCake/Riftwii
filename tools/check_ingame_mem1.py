@@ -212,9 +212,23 @@ def blob_bytes(path):
     count = int.from_bytes(table[8:12], "big")
     if count <= GESTURE_SEGMENT or len(table) < 16 + 8 * count:
         raise SystemExit("check_ingame_mem1: %s's segments' table has no gesture player (%d segments)" % (path, count))
-    at = 16 + 8 * GESTURE_SEGMENT
-    gesture = int.from_bytes(table[at + 4:at + 8], "big") - int.from_bytes(table[at:at + 4], "big")
-    return size - gesture, gesture
+    # The spans as pad.ld lays them out: in order, inside the build, the last
+    # (the gesture player's) ending at its end. A damaged or stale table
+    # could otherwise take bytes off a build that's over its cap (CodeRabbit
+    # CLI).
+    spans = [(int.from_bytes(table[16 + 8 * i:20 + 8 * i], "big"), int.from_bytes(table[20 + 8 * i:24 + 8 * i], "big"))
+             for i in range(count)]
+    before = 0
+    for start, end in spans:
+        if not before <= start <= end <= size:
+            raise SystemExit("check_ingame_mem1: %s's segments' table has a span out of place (%d-%d of %d bytes)"
+                             % (path, start, end, size))
+        before = end
+    start, end = spans[GESTURE_SEGMENT]
+    if end != size:
+        raise SystemExit("check_ingame_mem1: %s's gesture player ends at %d, not at the build's end (%d)"
+                         % (path, end, size))
+    return size - (end - start), end - start
 
 
 def main(argv):

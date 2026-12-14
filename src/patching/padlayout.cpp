@@ -417,10 +417,14 @@ bool parse_condition(const std::string& text, GcContext& c, std::string& why) {
     return true;
 }
 
-// The distinct gestures the layout's tables name, leaving out button `skip_bit`
-// of the table a line is writing (`skip_context`, nullptr: the plain one):
-// what a new gesture on that button counts against.
-unsigned gestures_in_use(const GcLayout& layout, const GcContext* skip_context, std::uint32_t skip_bit) {
+// The distinct gestures the tables that play name (the plain one and the
+// contexts a launch keeps, counted as gc_layout_keep_gestures counts them, so
+// a context past the limit holds no gesture's place; CodeRabbit CLI), leaving
+// out button `skip_bit` of the table a line is writing (`skip_context`,
+// nullptr: the plain one): what a new gesture on that button counts against.
+// `used_out`, if given, gets which numbers they name.
+unsigned gestures_in_use(const GcLayout& layout, const GcContext* skip_context, std::uint32_t skip_bit,
+                         std::vector<bool>* used_out = nullptr) {
     std::vector<bool> used(layout.gestures.size() + 1, false);
     unsigned count = 0;
     const auto mark = [&](const std::uint32_t* buttons, const bool* named, bool skipping) {
@@ -434,7 +438,11 @@ unsigned gestures_in_use(const GcLayout& layout, const GcContext* skip_context, 
         }
     };
     mark(layout.buttons, nullptr, skip_context == nullptr);
-    for (const GcContext& c : layout.contexts) mark(c.buttons, c.named, &c == skip_context);
+    std::vector<const GcContext*> kept;
+    std::vector<std::string> context_notes;  // gc_layout_launch_contexts notes the contexts it skips
+    (void)gc_layout_context_tables(layout, kept, context_notes);
+    for (const GcContext* c : kept) mark(c->buttons, c->named, c == skip_context);
+    if (used_out != nullptr) *used_out = used;
     return count;
 }
 
@@ -645,14 +653,20 @@ GcLayout parse_gc_layout_over(const std::string& file_text, GcShape shape, const
                 const std::string name = trimmed_lower(word.substr(8));
                 std::size_t n = 0;
                 while (n < layout.gestures.size() && layout.gestures[n] != name) ++n;
+                // Whether another table that plays already names it: only
+                // then does the line add no gesture. A name kept from a line
+                // since replaced counts as new (CodeRabbit CLI).
+                std::vector<bool> in_use;
+                const unsigned in_use_count = gestures_in_use(layout, context, bit, &in_use);
+                const bool named_elsewhere = n + 1 < in_use.size() && in_use[n + 1];
                 if (!gc_gesture_name_ok(name)) {
                     notes.push_back(where + "\"" + name + "\" can't name a gesture (letters, digits, - and _)");
                     usable = false;
                 } else if ((pressed & kGcLayoutGestureMask) != 0) {
                     notes.push_back(where + "one gesture per button");
                     usable = false;
-                } else if (n == layout.gestures.size() && gestures_in_use(layout, context, bit) >= kGcLayoutGestures) {
-                    // A new name past the limit, counting what the tables still
+                } else if (!named_elsewhere && in_use_count >= kGcLayoutGestures) {
+                    // A gesture past the limit, counting what the tables still
                     // name besides this button (which the line replaces): the
                     // line is skipped and the button keeps what it had.
                     notes.push_back(where + "more than " + std::to_string(kGcLayoutGestures) + " gestures in the layout");

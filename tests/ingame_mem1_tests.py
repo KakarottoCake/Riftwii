@@ -4,6 +4,7 @@
 import contextlib
 import importlib.util
 import io
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -106,6 +107,41 @@ class IngameMemoryTests(unittest.TestCase):
         result, output = self.run_check(record=True)
         self.assertEqual(result, 0, output)
         self.assertIn("the recording build's", output)
+
+
+class PadTableTests(unittest.TestCase):
+    """blob_bytes on a made-up pad build: its segments' table read and checked."""
+
+    SIZE = 4096
+
+    def blob_bytes(self, spans):
+        build = bytearray(self.SIZE)
+        build[0:4] = check.PAD_MAGIC.to_bytes(4, "big")
+        build[8:12] = self.SIZE.to_bytes(4, "big")
+        table = bytearray()
+        for word in (check.SEG_MAGIC, 1, len(spans), 0):
+            table += word.to_bytes(4, "big")
+        for start, end in spans:
+            table += start.to_bytes(4, "big") + end.to_bytes(4, "big")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "pad.bin"
+            path.write_bytes(bytes(build + table))
+            return check.blob_bytes(str(path))
+
+    def test_gesture_player_counted_apart(self):
+        spans = [(3000, 3100), (3100, 3200), (3200, 3300), (3300, 3500), (3500, self.SIZE)]
+        self.assertEqual(self.blob_bytes(spans), (3500, self.SIZE - 3500))
+        # A build without segments: every span empty at its end.
+        self.assertEqual(self.blob_bytes([(self.SIZE, self.SIZE)] * 5), (self.SIZE, 0))
+
+    def test_damaged_table_refused(self):
+        # A gesture span past the build, which would take bytes off it
+        # (CodeRabbit CLI); spans out of order; a last span short of the end.
+        for spans in ([(3000, 3100), (3100, 3200), (3200, 3300), (3300, 3500), (self.SIZE, self.SIZE + 2048)],
+                      [(3000, 3100), (2900, 3200), (3200, 3300), (3300, 3500), (3500, self.SIZE)],
+                      [(3000, 3100), (3100, 3200), (3200, 3300), (3300, 3500), (3500, 4000)]):
+            with self.assertRaises(SystemExit):
+                self.blob_bytes(spans)
 
 
 if __name__ == "__main__":
