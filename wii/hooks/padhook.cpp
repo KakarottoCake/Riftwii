@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #include "boot.hpp"
 #include "hidsession.hpp"
@@ -32,6 +33,7 @@
 #include "progress.hpp"
 #include "riftwii/byteorder.hpp"
 #include "riftwii/checkedalloc.hpp"
+#include "riftwii/cheats.hpp"
 #include "riftwii/hbmsearch.hpp"
 #include "riftwii/hook.hpp"
 #include "riftwii/mempatch.hpp"
@@ -54,6 +56,13 @@ constexpr std::uint32_t kMem2ArenaEndField = 0x80003128;
 constexpr std::uint32_t kArena1HiField = 0x80000034;
 constexpr std::uint32_t kOsArena1HiField = 0x80003110;
 constexpr std::uint32_t kMem2ArenaStartField = 0x80003124;
+// The top of MEM2 where a code build's pad code goes (under the game's MEM2
+// end, 0x93400000 or 0x935e0000 by IOS, less RiftWii's other blocks: the
+// runtime's and the virtual SD card's data and the pad code itself, a few
+// hundred KB at most, far from the 4 MB below 0x93400000 this leaves): a
+// code writing anywhere here is reason to copy the spare build.
+constexpr std::uint32_t kMem2NearTop = 0x93000000;
+constexpr std::uint32_t kMem2End = 0x94000000;
 // A constant: boot.cpp writes the bus clock to 0x800000F8 only at the handover, after this is planned (read there,
 // a launch from the RiftWii channel got 0, leaving the adapter's timeouts at a few microseconds and its ports empty).
 constexpr std::uint32_t kBusClock = 0x0E7BE2C0;  // the time base runs at a quarter of it
@@ -168,7 +177,7 @@ std::uint32_t g_mem1_probe[8] ATTRIBUTE_ALIGN(32);
 
 bool usb_buffers() {
     if (g_version_out) return true;
-    u8* p = skin::Mem2Alloc(kVersionBytes + kOwnListBytes);
+    u8* p = skin::Mem2Alloc(kVersionBytes + kOwnListBytes, skin::Mem2Part::Controllers);
     if (!p) return false;
     g_version_out = reinterpret_cast<std::uint32_t*>(p);
     g_own_list = reinterpret_cast<std::uint32_t*>(p + kVersionBytes);
@@ -208,7 +217,12 @@ bool own_list(std::int32_t fd, s32& count) {
 // the pointing Wii Remote form (kBlobPointing, RT_PAD_FORM_POINTING;
 // PadHook::standin_pointing). And the other way round, Classic Controllers as
 // GameCube controllers (kBlobGameCube, RT_PAD_FORM_GAMECUBE;
-// PadHook::standin_gamecube, #658).
+// PadHook::standin_gamecube, #658). Last, the lean code build: the full
+// one without the HOME Menu and without the Switch Pro Controller's and
+// DualShock 3's start-ups, for a code build started with the adapter and
+// other USB pads but neither of those two (kBlobLean, GCAD_NO_SPECIAL;
+// PadHook::no_special): about 3 KB less, which a large code build can need
+// to load a match with the adapter and a DualSense or an Xbox 360 pad.
 enum BlobKind {
     kBlobFull = 0,
     kBlobAdapter = 1,
@@ -219,10 +233,11 @@ enum BlobKind {
     kBlobSideways = 10,
     kBlobPointing = 12,
     kBlobGameCube = 14,
-    kBlobKinds = 16
+    kBlobLean = 16,
+    kBlobKinds = 17
 };
-int kind_of(bool adapter_only, bool pads_only, bool home, bool standin, bool nunchuk, bool sideways, bool pointing,
-            bool gamecube) {
+int kind_of(bool adapter_only, bool pads_only, bool no_special, bool home, bool standin, bool nunchuk, bool sideways,
+            bool pointing, bool gamecube) {
     if (home && standin)
         return (nunchuk     ? kBlobNunchuk
                 : sideways ? kBlobSideways
@@ -230,16 +245,17 @@ int kind_of(bool adapter_only, bool pads_only, bool home, bool standin, bool nun
                 : gamecube ? kBlobGameCube
                            : kBlobClassic) +
                (adapter_only ? 1 : 0);
+    if (!home && no_special && !adapter_only && !pads_only) return kBlobLean;
     return (adapter_only ? kBlobAdapter : pads_only ? kBlobPads : kBlobFull) + (home ? 0 : kBlobNoHome);
 }
 int kind_of(const PadHook& hook) {
-    return kind_of(hook.adapter_only, hook.pads_only, hook.home_blob, hook.standin, hook.standin_nunchuk,
-                   hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
+    return kind_of(hook.adapter_only, hook.pads_only, hook.no_special, hook.home_blob, hook.standin,
+                   hook.standin_nunchuk, hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
 }
 // A build without the HOME Menu (its smaller context and header).
-bool no_home(int kind) { return kind >= kBlobNoHome && kind < kBlobClassic; }
+bool no_home(int kind) { return (kind >= kBlobNoHome && kind < kBlobClassic) || kind == kBlobLean; }
 // A build with the stand-ins (its own header after rt_pad_header).
-bool standin_kind(int kind) { return kind >= kBlobClassic; }
+bool standin_kind(int kind) { return kind >= kBlobClassic && kind < kBlobLean; }
 const char* build_name(int kind) {
     static const char* const names[kBlobKinds] = {"full build",
                                                   "adapter's build",
@@ -256,7 +272,8 @@ const char* build_name(int kind) {
                                                   "full build with the stand-ins as a pointing Wii Remote",
                                                   "adapter's build with the stand-ins as a pointing Wii Remote",
                                                   "full build with Classic Controllers as GameCube controllers",
-                                                  "adapter's build with Classic Controllers as GameCube controllers"};
+                                                  "adapter's build with Classic Controllers as GameCube controllers",
+                                                  "lean build (no Switch Pro or DualShock 3) without the HOME Menu"};
     return names[kind];
 }
 // The builds are the pads plugin's (plugins/pads, docs/PLUGINS.md "The
@@ -274,6 +291,14 @@ int g_build_kind = -1;
 bool g_build_closed = false;
 std::uint32_t g_build_dropped = 0;
 std::uint32_t g_build_closed_bytes = 0;
+// A second build, copied beside it only for a code build started with the
+// adapter and other USB pads whose codes write near the top of MEM2: the
+// adapter's own (the smallest with it), which plan_pad_hook takes when a
+// code writes where the first would go (Project M EX Remix writes a table
+// at 0x935ce558, inside the full build there; the check after the codes'
+// first run would otherwise take every hook out, unlogged).
+std::uint8_t* g_spare_build = nullptr;
+int g_spare_kind = -1;
 bool g_pads_refused = false;  // fetch_pad_build (or the check before the adapter's handle) stopped this launch
 std::string g_pads_refusal;   // the sentence for the player when the check before the handle refused
 
@@ -291,6 +316,11 @@ bool pads_plugin_usable() {
                          : tr("A part of RiftWii couldn't be used (the {1} add-on). Update RiftWii again.", {kPadsPlugin});
     return false;
 }
+void drop_spare_build() {
+    std::free(g_spare_build);
+    g_spare_build = nullptr;
+    g_spare_kind = -1;
+}
 void forget_build() {
     std::free(g_build);
     g_build = nullptr;
@@ -298,6 +328,69 @@ void forget_build() {
     g_build_closed = false;
     g_build_dropped = 0;
     g_build_closed_bytes = 0;
+    drop_spare_build();
+}
+// The spare build (g_spare_build) in place of the first, not yet closed up.
+// False when there is none.
+bool use_spare_build() {
+    if (g_spare_build == nullptr) return false;
+    std::free(g_build);
+    g_build = g_spare_build;
+    g_build_kind = g_spare_kind;
+    g_spare_build = nullptr;
+    g_spare_kind = -1;
+    g_build_closed = false;
+    g_build_dropped = 0;
+    g_build_closed_bytes = 0;
+    return true;
+}
+bool blob_whole(int kind, std::uint32_t dropped);
+// The spare as the first copy is checked (fetch_pad_build): its header and
+// segment table whole, read in g_build's place and put back.
+bool spare_whole(int kind) {
+    std::swap(g_build, g_spare_build);
+    std::swap(g_build_kind, kind);
+    const bool whole = blob_whole(g_build_kind, 0) && pad_close_up(g_build, kBuildBytes[g_build_kind], 0) != 0;
+    std::swap(g_build_kind, kind);
+    std::swap(g_build, g_spare_build);
+    return whole;
+}
+// The first code of a code build's list (PadHook::code_list) that may
+// write into [start, start + bytes), by what the list alone says
+// (codes_writing_into: fixed addresses, the base address included, whether
+// or not a condition before it lets it run); false when none may or there
+// is no list. A string too long for codes_writing_into to name counts too,
+// with no line or address (`found` then all 0). Without room for the scan
+// nothing can be told: as with no list, false, and the log says the check
+// after the codes' first run is the only one for this range.
+bool code_writes_into(const PadHook& hook, std::uint32_t start, std::uint32_t bytes, KeptOutCode& found) {
+    if (hook.code_list == nullptr || hook.code_list_bytes == 0 || bytes == 0) return false;
+    KeptOutScan scan;
+    const std::vector<KeptOutCode> codes =
+        codes_writing_into(hook.code_list, hook.code_list_bytes, start, start + bytes, &scan, 1, false);
+    if (scan.out_of_memory) {
+        logf("GameCube adapter: no room to scan the code list for writes into 0x%08x-0x%08x, so they're checked only "
+             "after the codes' first run\n",
+             static_cast<unsigned>(start), static_cast<unsigned>(start + bytes));
+        return false;
+    }
+    if (!codes.empty()) {
+        found = codes.front();
+        return true;
+    }
+    if (scan.too_long == 0) return false;
+    found = KeptOutCode{};
+    return true;
+}
+// Which code that was, for the log.
+std::string code_named(const KeptOutCode& code) {
+    char text[80];
+    if (code.line == 0)
+        std::snprintf(text, sizeof(text), "a long string write in the code list");
+    else
+        std::snprintf(text, sizeof(text), "line %u of the code list (at 0x%08x)", static_cast<unsigned>(code.line),
+                      static_cast<unsigned>(code.address));
+    return text;
 }
 const std::uint8_t* blob(int kind) { return kind == g_build_kind ? g_build : nullptr; }
 std::uint32_t blob_size(int kind) { return kBuildBytes[kind]; }
@@ -2456,6 +2549,7 @@ bool find_pad_functions(const DolHeader& dol, bool demo, const std::vector<Memor
               "handle is taken";
         return false;
     }
+    out.handle_tried = true;
     if (!take_adapter_handle(out.fd, out.version, out.known_dev, why, &out.devices_unknown)) {
         // Classic Controllers need no adapter: with the functions they need,
         // the hook goes in without one, as with no adapter in use (above;
@@ -2617,7 +2711,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
     // A device list that could not be read at the launch is no sign the
     // adapter is out: planned for then, as it may be plugged in.
     bool adapter_in = catalog.adapter_disabled == 0 && (out.known_dev >= 0 || out.devices_unknown);
-    for (unsigned i = 0; i < catalog.known_count && i < RTHID_DEVICE_MAX; ++i) {
+    for (unsigned i = 0; i < catalog.known_count && i < RTHID_KNOWN_MAX; ++i) {
         if (catalog.adapter_disabled == 0 && catalog.known[i].vid_pid == GCAD_VID_PID) adapter_in = true;
     }
     rthid_catalog& kept = g_pad_kept;
@@ -2626,7 +2720,7 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
     kept.layout_bytes = 0;
     unsigned hid_pads = 0, xbox_pads = 0;
     bool special_pad = false;  // a Switch Pro Controller or DualShock 3: their start-ups are in the full blob
-    for (unsigned i = 0; i < catalog.known_count && i < RTHID_DEVICE_MAX; ++i) {
+    for (unsigned i = 0; i < catalog.known_count && i < RTHID_KNOWN_MAX; ++i) {
         const std::uint32_t id = catalog.known[i].vid_pid;
         const rthid_layout* m = id == GCAD_VID_PID ? nullptr : rthid_find(&catalog, id);
         if (m == nullptr) continue;
@@ -2637,14 +2731,25 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         if (!have) rthid_catalog_add(&kept, m);
     }
     if (out.ven_fd >= 0) {
-        for (unsigned i = 0; i < catalog.ven_known_count && i < RTHID_DEVICE_MAX; ++i) {
+        for (unsigned i = 0; i < catalog.ven_known_count && i < RTHID_VEN_KNOWN_MAX; ++i) {
             if (gcad_xbox_vendor(catalog.ven_known[i].vid_pid >> 16)) ++xbox_pads;
         }
     }
     if (code_build) {
         // Only what is plugged in now; an adapter plugged in later is not looked for.
+        out.adapter_in = adapter_in;
+        // The USB pads left out (plan_pad_hook, a code writing where their
+        // build would go): the adapter's build, as if none were plugged in.
+        if (out.usb_left_out && adapter_in) {
+            hid_pads = 0;
+            xbox_pads = 0;
+            special_pad = false;
+            kept.count = 0;
+            kept.layout_bytes = 0;
+        }
         out.adapter_only = adapter_in && hid_pads == 0 && out.ven_fd < 0;
         out.pads_only = !adapter_in && !special_pad;
+        out.no_special = adapter_in && !special_pad;
         out.hid_dormant = !adapter_in && hid_pads == 0 && out.ven_fd >= 0;
         const unsigned links = hid_pads + xbox_pads;
         out.link_count = links == 0 ? 1u : links < GCAD_HID_PADS ? links : GCAD_HID_PADS;
@@ -2653,9 +2758,23 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         if (!adapter_in) kept.adapter_disabled = 1;
     } else {
         // As before (#494): the adapter alone when no other USB pad could be
-        // used; otherwise room for four and every mapping the menu loaded.
+        // used; otherwise every mapping the menu loaded, and links for the
+        // pads plugged in, the models seen but not plugged in now, and one
+        // spare (gcad_links_for_launch). `kept` holds the plugged-in models'.
         out.adapter_only = catalog.count == 0 && out.ven_fd < 0 && catalog.adapter_disabled == 0;
-        out.link_count = GCAD_HID_PADS;
+        out.no_special = false;  // the lean build is a code build's: here a Switch Pro may be plugged in mid-game
+        unsigned models_away = 0;
+        for (unsigned i = 0; i < catalog.count; ++i) {
+            const rthid_layout* m = rthid_layout_at(&catalog, i);
+            if (m == nullptr) continue;
+            const std::uint32_t id = (static_cast<std::uint32_t>(m->vid) << 16) | m->pid;
+            if (rthid_find(&kept, id) == nullptr) ++models_away;
+        }
+        // /dev/usb/ven opens only with an Xbox 360 pad plugged in at the
+        // launch (open_usb_ven_for_game); one its list left out still gets
+        // a link.
+        if (out.ven_fd >= 0 && xbox_pads == 0) ++models_away;
+        out.link_count = gcad_links_for_launch(hid_pads + xbox_pads, models_away);
         out.map_count = catalog.count;
         out.map_bytes = catalog.layout_bytes;
         std::memcpy(&kept, &catalog, sizeof(kept));
@@ -2668,12 +2787,13 @@ void decide_pad_inputs(PadHook& out, bool code_build, bool snapshot) {
         out.map_count = 0;
         out.map_bytes = 0;
         out.pads_only = false;
+        out.no_special = false;
         out.hid_dormant = false;
     }
     if (out.adapter_only && out.known_dev < 0) {
         // The hub would find the adapter in the menu's device list
         // (gcad_links_init); alone, the driver is told it directly.
-        for (unsigned i = 0; i < catalog.known_count && i < RTHID_DEVICE_MAX; ++i) {
+        for (unsigned i = 0; i < catalog.known_count && i < RTHID_KNOWN_MAX; ++i) {
             if (catalog.known[i].vid_pid == GCAD_VID_PID) out.known_dev = catalog.known[i].id;
         }
     }
@@ -2734,9 +2854,28 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     g_pads_refused = false;
     hook.slim_build = code_build;
     decide_pad_inputs(hook, code_build, true);
+    // Default's USB pads as Classic Controllers, but no USB pad can be used
+    // now (no mapping the menu loaded, and no Xbox 360 list: its handle
+    // didn't open; with the adapter Off too, CodeRabbit): the adapter's
+    // stand-in build would make the adapter's own controllers Classic
+    // Controllers (it has no USB-only filter). The plain build instead, the
+    // adapter's controllers as GameCube ones.
+    // Nor where the game's KPAD read or WPADProbe wasn't found (it has a
+    // PADRead, so the search passed): the plain build, said here while the
+    // log is still on the card.
+    const bool no_usb_pad = hook.standin_usb_only && (hook.adapter_only || (hook.map_count == 0 && hook.ven_fd < 0));
+    if (hook.standin_usb_only && (no_usb_pad || !wants_home_build(hook, code_build))) {
+        logf(no_usb_pad ? "USB controllers as Classic Controllers: off: no USB controller other than the adapter can be "
+                          "used at the start; the adapter's controllers play as GameCube controllers\n"
+                        : "USB controllers as Classic Controllers: off: the game's KPAD read or WPADProbe wasn't "
+                          "found; they play as GameCube controllers\n");
+        hook.standin = false;
+        hook.standin_usb_only = false;
+        hook.standin_nunchuk = hook.standin_sideways = hook.standin_pointing = hook.standin_gamecube = false;
+    }
     const int kind =
-        kind_of(hook.adapter_only, hook.pads_only, wants_home_build(hook, code_build), hook.standin, hook.standin_nunchuk,
-                hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
+        kind_of(hook.adapter_only, hook.pads_only, hook.no_special, wants_home_build(hook, code_build), hook.standin,
+                hook.standin_nunchuk, hook.standin_sideways, hook.standin_pointing, hook.standin_gamecube);
     const std::uint32_t bytes = kBuildBytes[kind];
     g_build = static_cast<std::uint8_t*>(memalign(32, (bytes + 31u) & ~31u));
     if (g_build == nullptr) {
@@ -2756,6 +2895,37 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
     // value of the caller's string never does (CodeRabbit on #616).
     message.clear();
     const std::int32_t result = plugin::Launch(kPadsPlugin, &request, sizeof(request), message);
+    // A code build started with the adapter and other USB pads, whose codes
+    // write near the top of MEM2, where its pad code goes: the adapter's own
+    // build as well, while the plugin is here, for plan_pad_hook to take if
+    // one of those writes lands where this build would go. Without it the
+    // launch goes on as before.
+    // The adapter's build without the HOME Menu: a code build never takes
+    // the HOME Menu's (wants_home_build).
+    KeptOutCode near_top;
+    const int spare_kind = kBlobAdapter + kBlobNoHome;
+    if (result == RWP_PADS_COPIED && code_build && hook.adapter_in && !hook.adapter_only && kind != spare_kind &&
+        code_writes_into(hook, kMem2NearTop, kMem2End - kMem2NearTop, near_top)) {
+        const std::uint32_t spare_bytes = kBuildBytes[spare_kind];
+        g_spare_build = static_cast<std::uint8_t*>(memalign(32, (spare_bytes + 31u) & ~31u));
+        rwp_pads_request spare{};
+        spare.size = sizeof(spare);
+        spare.build = static_cast<std::uint32_t>(spare_kind);
+        spare.out = g_spare_build;
+        spare.capacity = spare_bytes;
+        std::string spare_message;
+        if (g_spare_build != nullptr &&
+            plugin::Launch(kPadsPlugin, &spare, sizeof(spare), spare_message) == RWP_PADS_COPIED &&
+            spare.written == spare_bytes && spare_whole(spare_kind)) {
+            g_spare_kind = spare_kind;
+        } else {
+            std::free(g_spare_build);
+            g_spare_build = nullptr;
+            logf("GameCube adapter and USB controllers: the adapter's own build couldn't be copied as a spare (%s may "
+                 "write near the top of MEM2); the launch goes on without one\n",
+                 code_named(near_top).c_str());
+        }
+    }
     // The copy needs none of the plugin's code: its arena goes back to the
     // heap before anything else of the launch is placed.
     plugin::ShutdownAll("the pad code is copied");
@@ -2797,6 +2967,11 @@ bool fetch_pad_build(PadHook& hook, bool code_build, std::string& message) {
                     true);
     logf("GameCube adapter and USB controllers: the pad code's %s (%u bytes) copied from the %s plugin\n", build_name(kind),
          static_cast<unsigned>(header(kind).size), kPadsPlugin);
+    if (g_spare_build != nullptr)
+        logf("GameCube adapter and USB controllers: the %s (%u bytes) copied too, as a spare: %s may write near the "
+             "top of MEM2, and where that is in the pad code's memory the game gets the spare instead, with the "
+             "adapter but without the USB controllers (said on screen)\n",
+             build_name(g_spare_kind), static_cast<unsigned>(kBuildBytes[g_spare_kind]), code_named(near_top).c_str());
     return true;
 }
 
@@ -2901,6 +3076,11 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
                    std::uint32_t ioctl_async, std::uint32_t ioctlv_async,
                    const std::vector<MemoryPatch>& patches, const std::vector<MemoryRegion>& loaded,
                    PadHook& out, std::string& why, std::uint32_t mem1_veneer, std::uint32_t stage_base) {
+    // The spare build (fetch_pad_build) goes with this plan, whatever its
+    // answer: taken, it is the build by then; otherwise it isn't needed.
+    struct DropSpare {
+        ~DropSpare() { drop_spare_build(); }
+    } drop_spare;
     const bool demo = out.demo;
     // Without PADRead only GameCube controllers as Classic Controllers can
     // go on (checked again once their KPAD hooks are known, below).
@@ -3003,7 +3183,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     // Only the adapter's own state when no other USB pad could be used in
     // the game: a pad's mapping is loaded in the menu when it is plugged
     // in there, and an Xbox 360 pad needs /dev/usb/ven opened before the
-    // launch (open_usb_ven_for_game). Without either, the four pad links,
+    // launch (open_usb_ven_for_game). Without either, the pad links,
     // the catalog and the ven list are about 26 KB the game never uses
     // (Project+ with the adapter had 512 bytes to spare).
     const std::uint32_t version = out.version == 4 ? 4u : 5u;
@@ -3018,7 +3198,7 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     decide_pad_inputs(out, code_build, false);  // the catalog fetch_pad_build took
     const rthid_catalog& kept = g_pad_kept;
     gcad_layout layout{};
-    gcad_layout_for(&layout, out.hid_dormant ? GCAD_LINK_BYTES : GCAD_OWNER_BYTES(version), out.link_count,
+    gcad_layout_for(&layout, out.hid_dormant ? GCAD_DORMANT_BYTES : GCAD_OWNER_BYTES(version), out.link_count,
                     out.ven_fd >= 0, out.map_bytes);
     // The HOME Menu by the controller (#387) only in ordinary Wii games,
     // and only where its functions were found: a code build needs every
@@ -3272,6 +3452,41 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
     out.new_arena1_hi = placed.new_arena1_hi;
     out.new_arena2_lo = placed.new_arena2_lo;
 
+    // A code build's codes that may write into the pad code's memory: run
+    // before the game, a write there changes it, and the check after that
+    // run (keep_pad_after_codes) then takes every hook out, after the log
+    // has ended; run later, in the game, nothing checks it at all. With the
+    // adapter plugged in, its own build is taken instead where it is smaller
+    // and clear of them, the USB pads left out (a large code build's table
+    // at MEM2's top, as Project M EX Remix's at 0x935ce558). The list alone
+    // can't say whether a condition lets such a code run, so nothing is
+    // refused here: what still may write there is said, and the check after
+    // the codes' run decides, as before.
+    if (code_build) {
+        KeptOutCode clash;
+        const bool on_code = code_writes_into(out, out.code_base, out.code_bytes, clash);
+        if (on_code || code_writes_into(out, out.state_base, out.state_bytes, clash)) {
+            if (!out.usb_left_out && use_spare_build()) {
+                logf("GameCube adapter: %s may write into the pad code's %s; the adapter's own build instead, "
+                     "without the USB controllers\n",
+                     code_named(clash).c_str(), on_code ? "code" : "state");
+                out.usb_left_out = true;
+                if (out.ven_fd >= 0) IOS_Close(out.ven_fd);
+                out.ven_fd = -1;
+                return plan_pad_hook(dol, arena1_hi, mem1_floor, arena2_lo, ioctl_async, ioctlv_async, patches,
+                                     loaded, out, why, mem1_veneer, stage_base);
+            }
+            logf("GameCube adapter: %s may write into the pad code's %s%s; if it does before the game, the pad "
+                 "code is taken out then\n",
+                 code_named(clash).c_str(), on_code ? "code" : "state",
+                 out.usb_left_out ? ", even in the adapter's own build" : "");
+        }
+        if (code_writes_into(out, out.veneer, kPadVeneerBytes, clash))
+            logf("GameCube adapter: %s may write into the pad code's veneers; if it does before the game, the pad "
+                 "code is taken out then\n",
+                 code_named(clash).c_str());
+    }
+
     // 4. The blob and its context; the hooks come after the patches.
     std::memset(reinterpret_cast<void*>(out.code_base), 0, out.code_bytes);
     std::memcpy(reinterpret_cast<void*>(out.code_base), blob(kind), copied);
@@ -3336,6 +3551,9 @@ bool plan_pad_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
         state->rumble_setting = out.rumble_setting;
         state->pad_control_motor = out.motor;
         state->ports_motor_off = out.gc_rumble_off ? 1u : 0u;
+        // Default's USB pads as Classic Controllers: the stand-in leaves the
+        // other ports to the game (rtgcwii.usb_only).
+        state->usb_only = out.standin_usb_only ? 1u : 0u;
         // A game whose PADRead was found but not its PADControlMotor: the
         // Wii's own ports are the game's to read (no pad code polling there),
         // so nothing can tell their motors; only the adapter's rumble.
@@ -3397,6 +3615,19 @@ void log_pad_diagnostics(std::uint32_t code_base, std::uint32_t print_entry) {
     std::strcpy(ctx->diagnostic_format, "RiftWii USB controller diagnostic");
     ctx->diagnostic_print = print_entry;
     DCFlushRange(ctx, RT_PAD_CONTEXT_BASE_BYTES);  // its words are in either blob's context
+}
+
+bool connect_pad_screenshots(const PadHook& hook, std::uint32_t take_entry) {
+    // shot_take is in the context's HOME Menu part, which only the builds
+    // with stand-ins have whole. The GameCube form's ports stay in the
+    // game's PADRead, where the blob's own hook sees them.
+    if (!hook.active || !hook.standin || hook.standin_gamecube || take_entry == 0 || no_home(kind_of(hook)))
+        return false;
+    const auto* installed = reinterpret_cast<const rt_pad_header*>(hook.code_base);
+    auto* ctx = reinterpret_cast<rt_pad_context*>(hook.code_base + installed->context_offset);
+    ctx->shot_take = take_entry;
+    DCFlushRange(ctx, RT_PAD_CONTEXT_BYTES);
+    return true;
 }
 
 PadKeep pad_keep_of(const PadHook& hook, const riftwii::CodeLedger& ledger) {
@@ -3462,7 +3693,7 @@ public:
 
 }  // namespace
 
-AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger) {
+AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger, bool translator_stays) {
     // Whether the pad's hooks stay, judged against the memory and the bounds
     // just before the codes: a bound only where a code changed it and it now
     // gives the pad code's memory to the game's heap. Decided before anything
@@ -3483,7 +3714,7 @@ AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& 
     // extra recorded are put back only while an installed extra needs them
     // (ledger.mappings_needed_by_extras), not for a pad that isn't there,
     // or a code's own start-up write there would be undone (CodeRabbit on #753).
-    const bool stays[riftwii::kCodeOwners] = {keep.active && pad_stays, true, true};
+    const bool stays[riftwii::kCodeOwners] = {keep.active && pad_stays, true, true, translator_stays};
     WiiCodeMemory memory;
     AfterCodes result;
     result.pad_stays = pad_stays;

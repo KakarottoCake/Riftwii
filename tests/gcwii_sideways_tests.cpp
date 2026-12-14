@@ -183,6 +183,52 @@ void TestPointerInHomeMenu() {
     EXPECT_EQ(f.pointer[0], 2 * RTGCWII_POINTER_STEP);
 }
 
+// While the game's HOME Menu runs, A and B (2 and 1 held sideways) are the
+// Wii Remote's A and B, the buttons that menu takes (console, 13 Dec: a
+// DualSense's Circle picked nothing in Super Paper Mario's). A press keeps
+// what it began as until let go: the one that closes the menu doesn't
+// reach the game as a 2, one held from the game doesn't pick in the menu.
+void TestAbInHomeMenu() {
+    rtgcwii w = fresh();
+    Pads p;
+    rtshape_out f;
+    std::uint32_t t = 1;
+    auto read = [&](std::uint32_t buttons) {
+        p.plug(0, buttons);
+        rtgcwii_pads(&w, p.s, t);
+        rtgcwii_sideways(&w, 0, t, &f);
+        t += 16;
+        return f.hold & (kWr2 | kWr1 | kWrA | kWrB);
+    };
+    w.shape.menu = 1;
+    EXPECT_EQ(read(0), 0u);
+    EXPECT_EQ(read(kGcA), kWrA);
+    EXPECT_EQ(read(0), 0u);
+    EXPECT_EQ(read(kGcB), kWrB);
+    EXPECT_EQ(read(kGcX), kWrA);  // X is A as ever
+    // A pressed in the menu, still held as it closes: A until let go.
+    EXPECT_EQ(read(kGcA), kWrA);
+    w.shape.menu = 0;
+    EXPECT_EQ(read(kGcA), kWrA);
+    EXPECT_EQ(read(0), 0u);
+    EXPECT_EQ(read(kGcA), kWr2);
+    // Held from the game as the menu opens: 2 and 1 until let go.
+    EXPECT_EQ(read(kGcA | kGcB), kWr2 | kWr1);
+    w.shape.menu = 1;
+    EXPECT_EQ(read(kGcA | kGcB), kWr2 | kWr1);
+    EXPECT_EQ(read(kGcB), kWr1);
+    EXPECT_EQ(read(kGcA | kGcB), kWrA | kWr1);
+    EXPECT_EQ(read(0), 0u);
+    EXPECT_EQ(read(kGcB), kWrB);
+    // Unplugged with A held in the menu: plugged in again outside it, 2.
+    EXPECT_EQ(read(kGcA), kWrA);
+    Pads none;
+    for (int i = 0; i < 40; ++i, t += 16) rtgcwii_pads(&w, none.s, t);
+    w.shape.menu = 0;
+    EXPECT_EQ(read(0), 0u);
+    EXPECT_EQ(read(kGcA), kWr2);
+}
+
 // The camera on but the pointer not wanted (Super Paper Mario and Metroid:
 // Other M change their controls whenever the pointer is seen): off screen
 // until the C-stick moves it, then seen for pointer_show ticks after it
@@ -225,8 +271,9 @@ void TestPointerOnDemand() {
     rtgcwii_pads(&w, p.s, 60000);
     rtgcwii_sideways(&w, 0, 60000, &f);
     EXPECT_EQ(f.pointer_shown, 1);
-    // The analog L past a third taps it too: off again.
-    s[6] = 200;
+    // The analog L pulled lightly (a quarter of a GameCube controller's
+    // travel) taps it too: off again.
+    s[6] = 60;
     rtgcwii_pads(&w, p.s, 60100);
     s[6] = 0;
     rtgcwii_pads(&w, p.s, 60200);
@@ -313,7 +360,7 @@ void TestPointerOnDemand() {
     EXPECT_EQ(f.pointer_shown, 0);
 }
 
-// R (or its analog trigger past a third) shakes it; X doesn't.
+// R (or its analog trigger pushed about a fifth of the way) shakes it; X doesn't.
 void TestShake() {
     rtgcwii w = fresh();
     Pads p;
@@ -331,7 +378,7 @@ void TestShake() {
     rtgcwii_pads(&w, p.s, 33);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc_value, RTHOME_AXIS_FULL);
-    s[7] = 200;  // the analog R pulled
+    s[7] = 60;  // the analog R pulled about a quarter of a GameCube controller's travel
     rtgcwii_pads(&w, p.s, 49);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
@@ -663,6 +710,7 @@ int main() {
     TestCamera();
     TestPointerOnDemand();
     TestPointerInHomeMenu();
+    TestAbInHomeMenu();
     TestShake();
     TestWords();
     TestWpadStatus();

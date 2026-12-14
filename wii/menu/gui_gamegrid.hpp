@@ -77,6 +77,10 @@ inline const std::string& CoverName(const GridItem& item) {
 // `textBottom` reserves any overlaid labels, in stored cover pixels.
 const u8* MadeUpCoverFor(const GridItem& item, int textBottom = 95);
 
+// Formatted metadata line under the focused game's title (source, region,
+// play count, mods): shared by the shelf and the covers grid.
+std::string GameCaptionInfo(const GridItem& item);
+
 class GuiGameGrid : public GuiElement {
 public:
     static constexpr int kPerPage = 12;
@@ -86,6 +90,7 @@ public:
     void SetItems(const std::vector<GridItem>* items);  // must outlive the grid
     // Covers (6x2) or names (4x3).
     void SetCovers(bool on);
+    bool Covers() const { return covers && !shelf; }
     // The shelf instead of either (covers drawn on its boxes' fronts).
     void SetShelf(bool on);
     bool Shelf() const { return shelf; }
@@ -128,7 +133,7 @@ public:
     // Roomy spacing: names and channels smaller, with wider gaps and sides
     // (grid_spacing = roomy). Covers and the shelf keep their own sizes.
     void SetRoomy(bool on);
-    // Channels and Covers: the neighbouring pages' nearest columns at the screen's
+    // Channels: the neighbouring pages' nearest columns at the screen's
     // sides (page_peek), read from the settings when Home is built: the
     // GUI thread asks every frame, so not from the settings' string.
     void SetPagePeek(bool on);
@@ -196,11 +201,12 @@ private:
     const int homeBarTop;
 
     struct Slot {
-        GuiText* lines[3];
+        GuiText* lines[4];
         GuiText* id;
         GuiText* badge;
         GuiText* mods;
         float scale = 1.0f;
+        int nameLines = 2;  // a name tile's lines: more, and smaller, for a long name
         riftwii::wii::HoverSwell swell;
     };
     struct Geometry {
@@ -214,6 +220,8 @@ private:
     mutable Geometry coverGeo{};    // Geo()'s for covers (their size follows the menu's width)
     mutable Geometry channelGeo{};  // Geo()'s for channels (in pixels: the icons drawn one texel to a pixel)
     int CoverCaptionY() const;      // the lit game's name, under the covers or channels
+    int CoverCardY(bool hasInfo) const;  // the covers' name card's top (its sheet starts 2 lower)
+    int captionPoints = 0;          // the covers' name card's title size, for the game in captionFor
     int ArrowX(int dir) const;      // a page arrow's left edge (-1 left, +1 right)
     void DrawTilePicture(const riftwii::wii::skin::Tex& t, float x, float y, int alpha, float scale) const;
     int Cols() const { return Geo().cols; }
@@ -223,7 +231,11 @@ private:
     int Count() const { return items ? static_cast<int>(items->size()) : 0; }
     // `text` in at most `lines` lines of `width` at the measure's size; the
     // last one cut with an ellipsis when it is longer still.
+    // wrapCut says whether the last call had to cut it, wrapSplit whether
+    // a word too long for a line was broken inside it.
     std::vector<std::string> Wrap(const std::string& text, int width, int lines);
+    bool wrapCut = false;
+    bool wrapSplit = false;
     std::string Fit(const std::string& text, int width);
     void Layout();  // fits the visible titles
     void TurnPage(int delta);
@@ -289,15 +301,16 @@ private:
     // at (x, y); false when it has neither (its name is drawn instead).
     bool DrawChannelTile(int index, float x, float y, float scale, bool on, int alpha);
     void DrawDiscChannel(const IconBox& box, float cx);
-    // Channels and Covers, page_peek on: the pages either side, their nearest column
+    // Channels, page_peek on: the pages either side, their nearest column
     // showing at the screen's sides, dimmed, carried along by a page turn.
-    bool PagePeek() const;  // SetPagePeek's, in Channels and Covers only
+    bool PagePeek() const;  // SetPagePeek's, in Channels only
     float PageStride() const;  // one page to the next, in menu units
     int PeekAlpha(float x, int alpha) const;  // a tile at x: dimmed the further out of the page's columns
     void DrawNeighbourPages(int alpha);
     // A neighbouring page not laid out yet has no text slot: its cover or
     // blank frame is drawn until the made-up cover is ready.
     void DrawCoverTile(int index, Slot* text, float x, float y, float scale, bool on, int alpha);
+    void DrawCoverCaption(int alpha, int shown);
     // The cover zoom (CoverZoomed). zoomItem is the game zoomed (-1 none),
     // zoomSlot its tile (-1 on the shelf, which zooms from the box's middle
     // and height, zoomFrom*); zoomBack shows the box's back. zoomShown runs
@@ -316,6 +329,7 @@ private:
     struct BoxPose {
         float x = 320.0f, z = 0.0f, turn = 0.0f, lift = 0.0f;
         bool placed = false;
+        bool hadBox = false;  // full art on the last draw of this tile
         riftwii::wii::HoverSwell hover;
     };
     struct SpineRect {

@@ -517,6 +517,32 @@ void test_stand_ins() {
     In(st, fourth);
     EXPECT_EQ(fourth[9], 0x20);
     EXPECT_EQ(fourth[12], 0x06);
+    // A newer game looks for a Wii Motion Plus (Pro Evolution Soccer 2013:
+    // 16 bytes at 0xA600F0). The Pro gets the stand-in read, and the game
+    // gets error 7, no device, at its own address, in one part: 16 zeros
+    // there made the game hang up at every connection.
+    Bytes mplus = Acl(kPro, {0xA2, 0x17, 0x04, 0xA6, 0x00, 0xF0, 0x00, 0x10});
+    EXPECT_TRUE(Out(st, mplus) & RTPRO_CHANGED);
+    EXPECT_EQ(mplus[11], 0xA4);
+    EXPECT_EQ(mplus[13], 0x20);
+    Bytes mplus_answer = Acl(kPro, ReadReply(0x0020, 16, 0, Bytes(16, 0x33)));
+    In(st, mplus_answer);
+    EXPECT_EQ(mplus_answer[12], 0xF7);
+    EXPECT_EQ(mplus_answer[13], 0x00);
+    EXPECT_EQ(mplus_answer[14], 0xF0);
+    EXPECT_EQ(mplus_answer[15], 0x00);
+    for (std::size_t k = 16; k < mplus_answer.size(); ++k) EXPECT_EQ(mplus_answer[k], 0x00);
+    // A longer look (32 bytes at 0xA60000): the Pro is asked for one byte,
+    // so a single answer comes back, the error, and nothing after it.
+    Bytes mplus_long = Acl(kPro, {0xA2, 0x17, 0x04, 0xA6, 0x00, 0x00, 0x00, 0x20});
+    Out(st, mplus_long);
+    EXPECT_EQ(mplus_long[14], 0x00);
+    EXPECT_EQ(mplus_long[15], 0x01);
+    Bytes mplus_long_answer = Acl(kPro, ReadReply(0x0020, 1, 0, Bytes(16, 0x33)));
+    In(st, mplus_long_answer);
+    EXPECT_EQ(mplus_long_answer[12], 0xF7);
+    EXPECT_EQ(mplus_long_answer[13], 0x00);
+    EXPECT_EQ(mplus_long_answer[14], 0x00);
     // Reads and writes of the extension's registers go to the Pro as they are.
     Bytes id = Acl(kPro, {0xA2, 0x17, 0x04, 0xA4, 0x00, 0xFA, 0x00, 0x06});
     EXPECT_EQ(Out(st, id) & RTPRO_CHANGED, 0u);

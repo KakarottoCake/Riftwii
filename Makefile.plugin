@@ -32,8 +32,9 @@ CC      := $(PREFIX)gcc
 CXX     := $(PREFIX)g++
 PYTHON  ?= python3
 LIBOGC_INC ?= $(DEVKITPRO)/libogc/include
+LIBOGC_LIB ?= $(DEVKITPRO)/libogc/lib/wii
 
-PLUGINS := selftest gamecube ctgpr ctgpupd pads appstore
+PLUGINS := selftest gamecube ctgpr ctgpupd pads appstore mp3
 .DEFAULT_GOAL := all
 OUT     := build-plugins
 SDDIR   := $(OUT)/plugins
@@ -76,8 +77,8 @@ ctgpupd_SRC := src/ctgpr/ctgpupdate.cpp src/ctgpr/ctgphashupdate.cpp src/ctgpr/c
                src/data/sha1.cpp
 ctgpupd_CXX := yes
 
-# The in-game pad code's sixteen builds (docs/PLUGINS.md, "The pads plugin":
-# six plain ones and ten with the Wii controller stand-ins):
+# The in-game pad code's seventeen builds (docs/PLUGINS.md, "The pads plugin":
+# six plain ones, ten with the Wii controller stand-ins and the lean code build):
 # plain C and the builds by .incbin (plugins/pads/padsblobs.S), from
 # Makefile.runtime's folder like the gamecube plugin's blobs.
 
@@ -87,6 +88,18 @@ ctgpupd_CXX := yes
 appstore_SRC := src/net/applist.cpp src/net/appcatalog.cpp src/fs/zipread.cpp src/art/themepack.cpp src/art/pngdecode.cpp src/art/canvas.cpp src/art/storeicons.cpp                 src/data/sha256.cpp src/data/textlines.cpp
 appstore_CXX := yes
 appstore_CXXFLAGS := -I$(DEVKITPRO)/portlibs/ppc/include
+
+# The MP3 decoder (docs/PLUGINS.md): libmad's decoder objects extracted from
+# libogc's libmad.a without mp3player.o (threads and ASND stay in the DOL).
+mp3_CFLAGS := -DGEKKO -DHW_RVL -I$(LIBOGC_INC)
+mp3_LIBMAD := bit.o fixed.o frame.o huffman.o layer12.o layer3.o stream.o synth.o timer.o
+
+LIBMAD := $(LIBOGC_LIB)/libmad.a
+$(OUT)/libmad/%.o: $(LIBMAD) tools/patch_mad_sda.py
+	@mkdir -p $(dir $@)
+	@cd $(dir $@) && $(PREFIX)ar x $(LIBMAD) $(notdir $@)
+	@$(PREFIX)objcopy --remove-section=.eh_frame $@
+	@if [ "$(notdir $@)" = "layer3.o" ]; then $(PYTHON) tools/patch_mad_sda.py $@; fi
 
 # What libstdc++'s headers leave out of line for std::map and no plugin
 # source defines: the red-black tree's balancing, libstdc++'s tree.o, taken
@@ -161,7 +174,7 @@ $(shell mkdir -p $(OUT) && [ "$$(cat $(STAMP_FILE) 2>/dev/null)" = "$(RIFTWII_BU
 define plugin_rules
 $(OUT)/$(1)/%.o: plugins/$(1)/%.c include/riftwii/plugin_api.h Makefile.plugin
 	@mkdir -p $$(dir $$@)
-	$$(CC) $$(CFLAGS) -MMD -MP -c -o $$@ $$<
+	$$(CC) $$(CFLAGS) $$($(1)_CFLAGS) -MMD -MP -c -o $$@ $$<
 
 $(OUT)/$(1)/%.o: plugins/$(1)/%.cpp include/riftwii/plugin_api.h
 	@mkdir -p $$(dir $$@)
@@ -191,7 +204,8 @@ $(1)_OBJS := $$(patsubst plugins/$(1)/%.c,$(OUT)/$(1)/%.o,$$(wildcard plugins/$(
              $$(patsubst %.cpp,$(OUT)/$(1)/ext/%.o,$$(filter %.cpp,$$($(1)_SRC))) \
              $$(patsubst %.c,$(OUT)/$(1)/ext/%.o,$$(filter %.c,$$($(1)_SRC))) \
              $$(if $$($(1)_CXX),$(TREE_OBJ)) \
-             $$(addprefix $(OUT)/libstdcxx/,$$($(1)_LIBSTDCXX))
+             $$(addprefix $(OUT)/libstdcxx/,$$($(1)_LIBSTDCXX)) \
+             $$(addprefix $(OUT)/libmad/,$$($(1)_LIBMAD))
 -include $$($(1)_OBJS:.o=.d)
 $$($(1)_OBJS): $(PLUGIN_TEST_STAMP)
 

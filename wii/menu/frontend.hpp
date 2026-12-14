@@ -120,6 +120,16 @@ void InitializeFrontend(FrontendState& state);
 // Physical-disc selection for the menu and headless autorun; reuses its identity
 // until removal or DI invalidation. Launches still perform their own fresh probe.
 void IdentifyDisc(FrontendState& state, void (*progress)(const char*) = nullptr);
+// A channel the system's own loader starts, with none of RiftWii's pad
+// code (main.cpp's StartChannel): one on the Wii's own NAND (Boot from:
+// Real NAND), or one on a WFS drive.
+inline bool ChannelStartsWithoutRiftWii(const FrontendState& state) {
+    if (!state.use_channel) return false;
+    if (state.model.game.nand_source == "real") return true;
+    return state.channel_index < state.channels.size() &&
+           state.channels[state.channel_index].kind.kind == ChannelKind::Wfs;
+}
+
 bool SelectDisc(FrontendState& state, std::string& error, void (*progress)(const char*) = nullptr);
 // A cover check only, called on the menu thread while Home or a page is idle.
 void PollDiscCover();

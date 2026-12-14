@@ -40,7 +40,9 @@ struct Field {
 
 constexpr std::array<std::string_view, RTHID_BUTTONS> kButtons = {
     "A", "B", "X", "Y", "Z", "L", "R", "S", "Power", "ZL", "Left", "Down",
-    "Right", "Up", "RightUp", "DownRight", "DownLeft", "UpLeft"
+    "Right", "Up", "RightUp", "DownRight", "DownLeft", "UpLeft",
+    // RiftWii's own (rthid_button): the buttons beyond a GameCube controller's.
+    "ClassicL", "ClassicR", "ClassicZL", "ClassicZR", "Minus", "Home"
 };
 constexpr std::array<std::string_view, 4> kAxes = {"StickX", "StickY", "CStickX", "CStickY"};
 constexpr std::array<std::string_view, 16> kOther = {

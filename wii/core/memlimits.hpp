@@ -55,8 +55,7 @@ void Init();
 
 // A quiet, freeable heap allocation in MEM2. `bytes` is raised past the
 // entire MEM1 heap's size if necessary, so malloc cannot put it there.
-// Unlike skin::Mem2Alloc, std::free returns this block even after art or
-// another thread has taken more of the arena. nullptr leaves the menu up.
+// Return this block with std::free, not skin::Mem2Release.
 void* TryMem2Alloc(std::size_t& bytes);
 
 // Test builds only (make WII_DEFINES=-DRIFTWII_TEST_LIMITS): once the SD

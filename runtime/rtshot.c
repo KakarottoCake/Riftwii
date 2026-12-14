@@ -56,30 +56,7 @@ int rtshot_acl(struct rtshot_input* in, uint8_t* acl, uint32_t size) {
 }
 
 int rtshot_pads(struct rtshot_input* in, uint8_t* status) {
-    uint32_t i;
-    int fired = 0;
-    for (i = 0; i < RTSHOT_PADS; ++i) {
-        uint8_t* s = status + i * 12u;
-        uint32_t buttons, down, l, r;
-        if (s[10] != 0) {  /* err: no pad there, or no new data */
-            if ((int8_t)s[10] == -1) in->pad_down[i] = in->pad_masking[i] = 0;  /* unplugged */
-            continue;
-        }
-        buttons = ((uint32_t)s[0] << 8) | s[1];
-        down = buttons & RTSHOT_PAD_DOWN;
-        l = (buttons & RTSHOT_PAD_L) || s[6] >= RTSHOT_PAD_TRIGGER;
-        r = (buttons & RTSHOT_PAD_R) || s[7] >= RTSHOT_PAD_TRIGGER;
-        if (in->pad_masking[i]) {
-            if (down) s[1] = (uint8_t)(s[1] & ~RTSHOT_PAD_DOWN);
-            else in->pad_masking[i] = 0;
-        } else if (down && !in->pad_down[i] && l && r) {
-            in->pad_masking[i] = 1;
-            s[1] = (uint8_t)(s[1] & ~RTSHOT_PAD_DOWN);
-            fired = 1;
-        }
-        in->pad_down[i] = down ? 1u : 0u;
-    }
-    return fired;
+    return rtshot_pad_combo(in->pad_down, in->pad_masking, status, (1u << RTSHOT_PADS) - 1u);
 }
 
 int rtshot_frame(uint16_t vtr, uint16_t picture, uint32_t top_base, struct rtshot_frame* out) {

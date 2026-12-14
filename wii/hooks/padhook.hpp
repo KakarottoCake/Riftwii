@@ -139,11 +139,23 @@ struct PadHook {
     std::uint32_t state_bytes = 0;
     bool adapter_only = false;       // the state is the adapter's alone (no other USB pad could be used)
     bool pads_only = false;          // the USB pads blob: no adapter, Switch Pro or DualShock 3 code (a code build)
+    bool no_special = false;         // the lean blob: the adapter and USB pads, no Switch Pro or DualShock 3 code
     bool home_blob = false;          // the blob with the HOME Menu by the controller (#387); else the one without
-    std::uint32_t link_count = 0;    // pad links in the state (4, or a code build's pads plugged in at the launch)
+    std::uint32_t link_count = 0;    // pad links in the state (gcad_links_for_launch, or a code build's pads plugged in at the launch)
     std::uint32_t map_count = 0;     // the catalog's layouts the game keeps
     std::uint32_t map_bytes = 0;     // and their bytes (packed, #506)
     bool hid_dormant = false;        // a code build with only Xbox 360 pads: the /dev/usb/hid list owner lies dormant
+    bool adapter_in = false;         // a code build: the adapter was plugged in at the start (decide_pad_inputs)
+    // A code build's list of codes, as read for the launch (not yet installed
+    // or poked): plan_pad_hook keeps the pad code's memory out of the fixed
+    // addresses its codes write (Project M EX Remix writes a table into
+    // MEM2's top). nullptr: none.
+    const std::uint8_t* code_list = nullptr;
+    std::size_t code_list_bytes = 0;
+    // The USB pads left out of a code build for that (the adapter's build
+    // instead, which is smaller): plan_pad_hook sets it, decide_pad_inputs
+    // follows it.
+    bool usb_left_out = false;
     std::uint32_t new_arena1_hi = 0; // the veneers in MEM2, code_base in MEM1 (unchanged at MEM2's top)
     std::uint32_t new_arena2_lo = 0; // the end of the state (unchanged at MEM2's top)
     std::uint32_t veneer = 0;        // the first veneer: below the MEM1 arena's top (MEM2), in low MEM1 (MEM2's top), 0 in MEM1
@@ -205,6 +217,13 @@ struct PadHook {
     // Controllers as GameCube controllers, through the game's PADRead; the
     // GameCube controllers stay as they are.
     bool standin_gamecube = false;
+    // "Controllers act as" on Default with a USB pad seen in the menu: the
+    // Classic Controller stand-in for USB pads only (rtgcwii.usb_only); the
+    // adapter's and the Wii's own GameCube controllers stay as they are.
+    bool standin_usb_only = false;
+    // find_pad_functions got as far as taking the adapter's handle (its
+    // refusals before that are about the game, not the adapter).
+    bool handle_tried = false;
     // WPADGetInfoAsync, for a 2006 KPAD game with the stand-in (it waits on
     // the info's answer before it uses a Wii Remote), 0: not hooked.
     std::uint32_t wpad_info = 0;
@@ -445,6 +464,12 @@ Mem2CodePlan plan_mem2_code(const DolHeader& dol, const std::vector<MemoryPatch>
 // the MEM2 set-up rewrites go into `ledger` (riftwii/codeledger.hpp).
 bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& why);
 
+// The installed screenshot blob's shot_take, for a pad build with stand-ins:
+// the ports they play are hidden from the game's PADRead (and a game may have
+// none), so the pad code watches the GameCube controller combo on them and
+// calls it. Returns false, changing nothing, for a build without stand-ins.
+bool connect_pad_screenshots(const PadHook& hook, std::uint32_t take_entry);
+
 // After the codes' run before the game starts (run_codes_before_game), which
 // comes after install_pad_hook's checks. A code that changed the pad code's
 // memory (its code, state or veneers) or the game's arena bounds so its heap
@@ -486,7 +511,10 @@ struct AfterCodes {
     bool pad_stays = true;
     riftwii::CodeSettled settled;
 };
-AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger);
+// `translator_stays`: a code build's Pro Controller translator alone kept its
+// memory through the codes (translator_stays_after_codes); its hook comes
+// out with the rest of the walk if not.
+AfterCodes keep_pad_after_codes(const PadKeep& keep, const riftwii::CodeLedger& ledger, bool translator_stays = true);
 
 // After Return to RiftWii has been patched in for the channel (the Reset
 // leaves through the game's OSReturnToMenu, which starts it): turns the

@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -35,9 +36,9 @@ constexpr std::size_t kFrameBytes = kShotHeaderBytes + std::size_t(kShotMaxWidth
 // Worker: one job at a time; the GUI thread hands a frame over only
 // while it is idle.
 lwp_t g_thread = LWP_THREAD_NULL;
-volatile bool g_stop = false;
-volatile bool g_busy = false;       // a frame is being written (or the import runs)
-volatile bool g_frame_ready = false;
+std::atomic<bool> g_stop{false};
+std::atomic<bool> g_busy{false};       // a frame is being written (or the import runs)
+std::atomic<bool> g_frame_ready{false};
 bool g_want = false;                // the combo fired: copy the next frame
 int g_flash = 0;
 
@@ -50,10 +51,29 @@ int g_frame_width = 0, g_frame_height = 0;
 // The next free number per prefix, from the folder at first use.
 std::map<std::string, unsigned> g_next;
 
+void ReleaseBuffers() {
+    std::size_t released = 0;
+    const std::size_t work_bytes = PngWriter::work_bytes();
+    // Release newest first: g_work was taken after g_frame.
+    if (g_work && skin::Mem2Release(static_cast<u8*>(g_work), work_bytes)) {
+        g_work = nullptr;
+        released += work_bytes;
+    }
+    if (g_frame && skin::Mem2Release(g_frame, kFrameBytes)) {
+        g_frame = nullptr;
+        released += kFrameBytes;
+    }
+    if (released > 0) {
+        logf("Screenshot: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
+}
+
 bool Buffers() {
-    if (!g_frame) g_frame = skin::Mem2Alloc(kFrameBytes);
-    if (!g_work) g_work = skin::Mem2Alloc(PngWriter::work_bytes());
-    return g_frame && g_work;
+    if (!g_frame) g_frame = skin::Mem2Alloc(kFrameBytes, skin::Mem2Part::Screenshots);
+    if (!g_work) g_work = skin::Mem2Alloc(PngWriter::work_bytes(), skin::Mem2Part::Screenshots);
+    if (g_frame && g_work) return true;
+    ReleaseBuffers();
+    return false;
 }
 
 unsigned NextNumber(const std::string& prefix) {
@@ -204,15 +224,18 @@ void ImportGameShots() {
 }
 
 void* Worker(void*) {
-    g_busy = true;
+    g_busy.store(true, std::memory_order_release);
     ImportGameShots();
-    g_busy = false;
-    while (!g_stop) {
-        if (g_frame_ready) {
+    ReleaseBuffers();
+    g_busy.store(false, std::memory_order_release);
+    while (!g_stop.load(std::memory_order_acquire)) {
+        if (g_frame_ready.load(std::memory_order_acquire)) {
             SavePng("riftwii", g_frame, static_cast<std::uint32_t>(g_frame_width),
                     static_cast<std::uint32_t>(g_frame_height), false, ConsoleWide());
-            g_frame_ready = false;
-            g_busy = false;
+            g_frame_ready.store(false, std::memory_order_release);
+            // Still under g_busy, so the GUI thread cannot touch g_frame yet.
+            ReleaseBuffers();
+            g_busy.store(false, std::memory_order_release);
         }
         usleep(50000);
     }
@@ -319,9 +342,10 @@ void ScreenshotsStart() {
 
 void ScreenshotsStop() {
     if (g_thread == LWP_THREAD_NULL) return;
-    g_stop = true;
+    g_stop.store(true, std::memory_order_release);
     LWP_JoinThread(g_thread, nullptr);
     g_thread = LWP_THREAD_NULL;
+    ReleaseBuffers();
 }
 
 void ScreenshotPoll() {

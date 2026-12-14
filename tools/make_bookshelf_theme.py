@@ -43,11 +43,12 @@ RNG = np.random.default_rng(1206)
 WALL_STATE = {}
 
 # Home's cover rows (wii/menu/gui_gamegrid.cpp): 80x112 covers, rounded
-# to the nearest pixel after scaling, from y 38 with a 10-pixel gap.
-# Widescreen uses 1.2 instead of 0.925, so its shelves stand lower too.
+# to the nearest pixel after scaling. 4:3 uses 0.95 (106 high) from y 46
+# with a 14-pixel gap; widescreen uses 1.075 (120 high) from y 34 with a
+# 12-pixel gap.
 COVER_ROW_BOTTOMS = {
-    640: (38 + 104, 38 + 104 + 10 + 104),
-    856: (38 + 134, 38 + 134 + 10 + 134),
+    640: (46 + 106, 46 + 106 + 14 + 106),
+    856: (34 + 120, 34 + 120 + 12 + 120),
 }
 # Home's channels: three rows of 88 from y 36, 10 apart (wii/menu/gui_gamegrid.cpp).
 CHANNEL_ROW_BOTTOMS = (36 + 88, 36 + 88 + 10 + 88, 36 + 3 * 88 + 2 * 10)

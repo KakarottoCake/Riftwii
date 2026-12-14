@@ -16,6 +16,10 @@
 #define RTSRC_PORTS 4u
 #define RTSRC_PAD_BYTES 12u  /* a PADStatus */
 #define RTSRC_PAD_ERR 10u    /* PADStatus' error byte: 0, a report */
+/* PADStatus' spare byte 11, in rtsrc's own copy only (never the game's):
+ * a USB pad's buttons beyond a GameCube controller's (GCAD_EXTRA_*), 0
+ * for any other controller. */
+#define RTSRC_PAD_EXTRA 11u
 
 /* A sample's buttons, in the GameCube controller's own bits (PADStatus'
  * word); a source with other buttons maps them onto these. */
@@ -42,6 +46,7 @@ struct rtsrc_sample {
      * rthome_classic_axes has them. */
     int32_t axes[6];
     uint8_t trigger[2];  /* the analog L and R as the controller gave them, 0..255 */
+    uint8_t extra;       /* GCAD_EXTRA_*: a USB pad's buttons beyond these, 0 for others */
 };
 
 /* Each port's controller as the last report had it. */
@@ -62,10 +67,16 @@ enum rtsrc_event {
 };
 
 /* The game's PADRead gave `status` (one PADStatus) for `port` at `now`. A
- * short gap (a wireless pad's dropped report) never unplugs the player. */
+ * short gap (a wireless pad's dropped report) never unplugs the player.
+ * The copy's spare byte (RTSRC_PAD_EXTRA) starts at 0, whatever the
+ * game's held: rtsrc_extra sets it. */
 enum rtsrc_event rtsrc_port(struct rtsrc* s, uint32_t port, const uint8_t* status, uint32_t grace, uint32_t now);
 
-/* A PADStatus as a sample. */
+/* A report's extra buttons (GCAD_EXTRA_*) for `port`, after rtsrc_port
+ * took the report: kept with it, so a dropped report repeats them too. */
+void rtsrc_extra(struct rtsrc* s, uint32_t port, uint8_t extra);
+
+/* A PADStatus as a sample (its spare byte as `extra`). */
 void rtsrc_decode(const uint8_t* status, struct rtsrc_sample* out);
 
 /* `port`'s latest sample: its last report while a controller is there (a
@@ -141,6 +152,17 @@ struct rtsrc_classic {
  * a device WPAD is still working out); -1, no Classic Controller (no
  * controller, or another device). */
 int rtsrc_classic_raw(const uint8_t* status, struct rtsrc_sample* out, uint32_t* hold);
+
+/* rtsrc_classic_raw's sticks and triggers the other way: `axes` (as
+ * rtsrc_sample has them, over RTHOME_AXIS_FULL) put in a raw Classic
+ * Controller report whose buttons are at `cl` (RTSRC_RAW_CL in WPAD's
+ * status), so the game's KPAD read of that report and rtsrc_classic_raw
+ * both read them back: to within one step for a stick inside the circle
+ * a real Classic Controller's stays in; one past it (a USB pad's corner,
+ * (256, 256)) is read back on the circle's edge in the same direction
+ * ((180, 180)), as KPAD keeps any pair in it. The buttons are left as they
+ * are. */
+void rtsrc_classic_put(uint8_t* cl, const int32_t* axes);
 
 /* What the game's KPAD read on `channel` found: `found` 1, a Classic
  * Controller's sample (`sample`); 0, nothing new (no sample this read, or

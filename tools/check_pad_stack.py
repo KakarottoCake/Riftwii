@@ -13,16 +13,25 @@ Calls and jumps through a register go to addresses the loader puts in the
 pad context, and the entry's jumps back into the game. All but one are the
 game's own functions (its IOS calls, its connect callbacks, its
 PADControlMotor), whose frames are the game's, as is the original function a
-replay slot runs; they count as nothing here. The one that isn't is the USB
+replay slot runs; they count as nothing here. Two aren't: the USB
 diagnostic print, the game log's print entry (padhook.cpp's
-log_pad_diagnostics, set while the game log records). Its only caller,
-gcad_env_event, may be inlined into any of its callers, so the print's
-deepest path, measured in the game log's builds given after --print, is
-added at every call or jump through a register in RiftWii's C code. A path
-through RiftWii's own code that calls itself fails the check, and so does a
-hook deeper than LIMIT.
+log_pad_diagnostics, set while the game log records), and the screenshot
+blob's shot_take (padhook.cpp's connect_pad_screenshots, set with In-game
+screenshots on, for the stand-ins' combo). The print's only caller,
+gcad_env_event, may be inlined into any of its callers, and so may the
+take's, pad_on_read, so the deeper of the two, measured in the game log's
+builds given after --print and in the screenshot blob given after --take,
+is added at every call or jump through a register in RiftWii's C code.
+Every IOS request the game's functions make passes the pad's own hook on
+the SDK's IPC submit routine (pad_hook_submit), the pad code's requests
+and the take's NAND job's too, so that hook's depth counts on top of the
+take's, and on top of nothing for the game's own functions; the print
+makes no IOS call (print_depth refuses one through a register). A path
+through RiftWii's own code that calls itself fails the check, and so does
+a hook deeper than LIMIT.
 
-Usage: check_pad_stack.py <name> <elf> <objdump> <pad_entry.S> [extra.su ...] --print <wlog.elf> ...
+Usage: check_pad_stack.py <name> <elf> <objdump> <pad_entry.S> [extra.su ...] --take <shot.elf>
+       --print <wlog.elf> ...
 """
 from pathlib import Path
 import re
@@ -34,8 +43,9 @@ import sys
 # counted as below, was 1,048 bytes: padgc's KPAD read hook through the USB
 # driver to the game log's print, taken only when an IOS call fails while
 # the log records (936 without the print). With LTO and -fconserve-stack it
-# is 848 (padw's, padsw's and padpt's). Raising this needs a console run of
-# the deepest hook's builds first.
+# is 848 (padw's, padsw's and padpt's). Counting the IPC submit hook an IOS
+# request passes on the way (12 Dec, with the screenshot take) makes theirs
+# 904. Raising this needs a console run of the deepest hook's builds first.
 LIMIT = 1024
 
 # The USB driver's functions that call themselves, and how many times at
@@ -60,6 +70,13 @@ REGISTER_EXIT = re.compile(r"\sb[a-z]*(?:ctrl?|lrl)[+-]?(?:\s|$)")
 
 # The game log's print entry, in its build's header (wlog_entry.S).
 PRINT_ENTRY = "wlog_hook_print"
+
+# The screenshot blob's entry for the pad code, in its header (shot_entry.S).
+TAKE_ENTRY = "shot_take"
+
+# The pad's hook on the SDK's IPC submit routine (pad_entry.S), which every
+# IOS request passes, one a register call starts included.
+SUBMIT_HOOK = "pad_hook_submit"
 
 
 def base_name(symbol):
@@ -145,6 +162,24 @@ def print_depth(wlog_elfs, objdump):
     return deepest_seen
 
 
+def take_depth(shot_elf, objdump):
+    """The deepest path from the screenshot blob's shot_take. Its code is built without stack
+    reports, so each function's frame is its first stwu r1,-N(r1), as for the print. Its calls
+    through a register are the game's own IOS functions (the NAND job's IOS_OpenAsync and the
+    rest, from the blob's context), which count as nothing here, as in the pad code."""
+    calls, own_frame, _ = read_code(shot_elf, objdump)
+    if TAKE_ENTRY not in calls:
+        raise ValueError("the screenshot blob %s has no %s" % (shot_elf, TAKE_ENTRY))
+
+    def deepest(symbol, ancestors=()):
+        if symbol in ancestors:
+            raise ValueError("the screenshot blob's take calls itself: %s" % " -> ".join(ancestors + (symbol,)))
+        below = [deepest(child, ancestors + (symbol,)) for child in calls.get(symbol, ())]
+        return own_frame.get(symbol, 0) + max(below, default=0)
+
+    return deepest(TAKE_ENTRY)
+
+
 def entries(entry_source):
     """The functions the build's header names (its hooks and the IPC callback), and every
     label the entry's assembly defines, which has no stack report."""
@@ -161,12 +196,16 @@ def without_report(symbol, labels):
             or re.match(r"_(save|rest)[gf]pr", symbol) is not None)
 
 
-def check(name, elf, objdump, entry_source, extra, wlog_elfs):
+def check(name, elf, objdump, entry_source, extra, wlog_elfs, shot_elf):
     elf = Path(elf)
     # The frames come from the build's LTO pass (riftwii_<name>.lto.o, Makefile.runtime's PAD_LINK).
     frames = read_frames(sorted(elf.parent.glob(elf.stem + ".lto.o*.su")) + [Path(p) for p in extra])
     calls, own_frame, register_exits = read_code(elf, objdump)
     print_used = print_depth(wlog_elfs, objdump)
+    take_used = take_depth(shot_elf, objdump)
+    # Set once the submit hook is measured, below; it has no register call
+    # of its own, which would re-enter it.
+    other_blob = (0, "")
 
     hooks, labels = entries(entry_source)
 
@@ -188,13 +227,22 @@ def check(name, elf, objdump, entry_source, extra, wlog_elfs):
         children = [child for child in calls[symbol]
                     if not (base_name(child) in RECURSION and path.count(child) > RECURSION[base_name(child)])]
         below = [deepest(child, path) for child in children]
-        # The print's one caller can be inlined anywhere, so the print
-        # counts at every call or jump through a register in RiftWii's C
-        # code (the entry's assembly only jumps back into the game).
+        # The print's and the take's callers can be inlined anywhere, so
+        # the deeper of them counts at every call or jump through a
+        # register in RiftWii's C code (the entry's assembly only jumps
+        # back into the game).
         if symbol in register_exits and not without_report(symbol, labels):
-            below.append((print_used, ("(the game log's print)",)))
+            if not other_blob[1]:
+                raise ValueError("%s calls through a register in %s, which the IOS requests it makes "
+                                 "would enter again" % (SUBMIT_HOOK, symbol))
+            below.append((other_blob[0], (other_blob[1],)))
         used, path = max(below, default=(0, ()))
         return frame(symbol) + used, (symbol,) + path
+
+    submit_used = deepest(SUBMIT_HOOK)[0] if SUBMIT_HOOK in calls else 0
+    other_blob = max((print_used, "(the game log's print)"),
+                     (take_used + submit_used, "(the screenshot blob's take, then %s)" % SUBMIT_HOOK),
+                     (submit_used, "(a game IOS function, then %s)" % SUBMIT_HOOK))
 
     results = []
     for hook in hooks:
@@ -217,11 +265,16 @@ def main(argv):
     args = argv[1:]
     split = args.index("--print") if "--print" in args else len(args)
     args, wlog_elfs = args[:split], args[split + 1:]
-    if len(args) < 4 or not wlog_elfs:
-        print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+    shot_elf = None
+    if "--take" in args:
+        at = args.index("--take")
+        shot_elf = args[at + 1] if at + 1 < len(args) else None
+        args = args[:at] + args[at + 2:]
+    if len(args) < 4 or not wlog_elfs or shot_elf is None:
+        print("\n".join(__doc__.strip().splitlines()[-2:]), file=sys.stderr)
         return 2
     try:
-        check(args[0], args[1], args[2], args[3], args[4:], wlog_elfs)
+        check(args[0], args[1], args[2], args[3], args[4:], wlog_elfs, shot_elf)
     except ValueError as e:
         print("check_pad_stack: %s" % e, file=sys.stderr)
         return 1

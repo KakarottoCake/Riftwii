@@ -6,6 +6,7 @@
 #endif
 #include "rtshape.h"
 
+#include "rtgcad.h"
 #include "rthome.h"
 
 /* Ticks since a time noted with its low bit set (so 0 can mean "none"). */
@@ -23,14 +24,53 @@ static uint32_t rtshape_elapsed(uint32_t now, uint32_t noted) { return now - (no
 #define RTSHAPE_WR_A 0x0800u
 #define RTSHAPE_WR_MINUS 0x1000u
 #define RTSHAPE_NC_Z 0x2000u
+#define RTSHAPE_WR_HOME 0x8000u
 #define RTSHAPE_NC_C 0x4000u
-#define RTSHAPE_TRIGGER_ON 85u  /* of 255: an analog L or R past a third of the way */
+/* Of 255: an analog L or R pushed about a fifth of the way counts as
+ * pressed. A GameCube controller's trigger, measured from where it rests,
+ * stops well short of 255 fully down (the click is at the bottom), so the
+ * third of 255 this was took about half its travel ("I have to press it
+ * halfway"). A USB pad's triggers and a Classic Controller's (rtsrc.c)
+ * reach 255; for them it's a fifth. A finger resting on a trigger stays
+ * under it. */
+#define RTSHAPE_TRIGGER_ON 48u
 #define RTSHAPE_STICK_PRESS 128  /* of RTHOME_AXIS_FULL: the control stick past half way is the D-pad */
 
-uint32_t rtshape_classic_buttons(const struct rtsrc_sample* p) { return rthome_map_classic(p->buttons, RTHOME_CL_PLUS); }
+/* A sample's GameCube buttons as the player's own: while a USB pad's HOME
+ * is held with the whole combo, none of the combo's. (An Xbox 360 pad's
+ * Guide also holds the combo in the GameCube status, for the way back and
+ * the GameCube games; in a Wii controller's shape it is HOME alone. A
+ * Switch Pro's HOME adds no combo, so its + held with HOME stays +,
+ * in either shape.) */
+static uint32_t rtshape_held(const struct rtsrc_sample* p) {
+    return (p->extra & GCAD_EXTRA_HOME) && (p->buttons & RTSRC_COMBO) == RTSRC_COMBO ? p->buttons & ~RTSRC_COMBO
+                                                                                     : p->buttons;
+}
+
+/* A USB pad's buttons beyond a GameCube controller's (rtsrc_sample.extra)
+ * by name and position, as a Wii U Pro Controller's: with its shoulders
+ * known, L, R, ZL and ZR are its own and the GameCube L, R and Z left out;
+ * - and HOME either way. */
+uint32_t rtshape_classic_buttons(const struct rtsrc_sample* p) {
+    const uint32_t e = p->extra;
+    const uint32_t b = rtshape_held(p);
+    uint32_t c = rthome_map_classic(e & GCAD_EXTRA_SHOULDERS ? b & ~(RTSRC_L | RTSRC_R | RTSRC_Z) : b, RTHOME_CL_PLUS);
+    if (e & GCAD_EXTRA_L) c |= RTHOME_CL_L;
+    if (e & GCAD_EXTRA_R) c |= RTHOME_CL_R;
+    if (e & GCAD_EXTRA_ZL) c |= RTHOME_CL_ZL;
+    if (e & GCAD_EXTRA_ZR) c |= RTHOME_CL_ZR;
+    if (e & GCAD_EXTRA_MINUS) c |= RTHOME_CL_MINUS;
+    if (e & GCAD_EXTRA_HOME) c |= RTHOME_CL_HOME;
+    return c;
+}
+
+/* The Wii Remote forms: a USB pad's - and HOME as the Wii Remote's own. */
+static uint32_t rtshape_remote_extras(const struct rtsrc_sample* p) {
+    return (p->extra & GCAD_EXTRA_MINUS ? RTSHAPE_WR_MINUS : 0u) | (p->extra & GCAD_EXTRA_HOME ? RTSHAPE_WR_HOME : 0u);
+}
 
 uint32_t rtshape_nunchuk_buttons(const struct rtsrc_sample* p) {
-    uint32_t b = p->buttons, h = 0;
+    uint32_t b = rtshape_held(p), h = 0;
     if (p->trigger[0] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_L;
     if (p->trigger[1] >= RTSHAPE_TRIGGER_ON) b |= RTSRC_R;
     if (b & RTSRC_A) h |= RTSHAPE_WR_A;
@@ -44,11 +84,11 @@ uint32_t rtshape_nunchuk_buttons(const struct rtsrc_sample* p) {
     if (b & RTSRC_RIGHT) h |= RTSHAPE_WR_RIGHT;
     if (b & RTSRC_UP) h |= RTSHAPE_WR_UP;
     if (b & RTSRC_DOWN) h |= RTSHAPE_WR_DOWN;
-    return h;
+    return h | rtshape_remote_extras(p);
 }
 
 uint32_t rtshape_pointing_buttons(const struct rtsrc_sample* p) {
-    const uint32_t b = p->buttons;
+    const uint32_t b = rtshape_held(p);
     uint32_t h = 0;
     if (b & RTSRC_A) h |= RTSHAPE_WR_A;
     if (b & RTSRC_B) h |= RTSHAPE_WR_B;
@@ -60,11 +100,11 @@ uint32_t rtshape_pointing_buttons(const struct rtsrc_sample* p) {
     if (b & RTSRC_RIGHT) h |= RTSHAPE_WR_RIGHT;
     if (b & RTSRC_UP) h |= RTSHAPE_WR_UP;
     if (b & RTSRC_DOWN) h |= RTSHAPE_WR_DOWN;
-    return h;
+    return h | rtshape_remote_extras(p);
 }
 
 uint32_t rtshape_sideways_buttons(const struct rtsrc_sample* p) {
-    uint32_t b = p->buttons, h = 0;
+    uint32_t b = rtshape_held(p), h = 0;
     if (p->axes[0] <= -RTSHAPE_STICK_PRESS) b |= RTSRC_LEFT;
     if (p->axes[0] >= RTSHAPE_STICK_PRESS) b |= RTSRC_RIGHT;
     if (p->axes[1] >= RTSHAPE_STICK_PRESS) b |= RTSRC_UP;
@@ -80,7 +120,7 @@ uint32_t rtshape_sideways_buttons(const struct rtsrc_sample* p) {
     if (b & RTSRC_RIGHT) h |= RTSHAPE_WR_DOWN;
     if (b & RTSRC_UP) h |= RTSHAPE_WR_RIGHT;
     if (b & RTSRC_DOWN) h |= RTSHAPE_WR_LEFT;
-    return h;
+    return h | rtshape_remote_extras(p);
 }
 
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
@@ -171,9 +211,9 @@ static void rtshape_pointing_step(struct rtshape* sh, uint32_t i, const struct r
 
 #ifdef RT_PAD_FORM_SIDEWAYS
 /* The sideways form's pointer switch: L (its click, or the analog trigger
- * past a third) tapped alone turns it on or off as it is let go. Anything
- * else pressed while L is down (the GameCube combo: L, R, Z and Start)
- * leaves it as it was. */
+ * pushed about a fifth of the way) tapped alone turns it on or off as it
+ * is let go. Anything else pressed while L is down (the GameCube combo: L,
+ * R, Z and Start) leaves it as it was. */
 static int rtshape_l_down(const struct rtsrc_sample* s) {
     return (s->buttons & RTSRC_L) || s->trigger[0] >= RTSHAPE_TRIGGER_ON;
 }
@@ -283,11 +323,35 @@ void rtshape_reset(struct rtshape* sh, uint32_t i) {
     sh->pointer_on &= ~(1u << i);
     sh->pointer_l &= ~(1u << i);
     sh->pointer_l_spoiled &= ~(1u << i);
+    sh->ab_down &= ~(3u << (i * 2u));
+    sh->ab_menu &= ~(3u << (i * 2u));
 #else
     (void)sh;
     (void)i;
 #endif
 }
+
+#ifdef RT_PAD_FORM_SIDEWAYS
+uint32_t rtshape_sideways_menu(struct rtshape* sh, uint32_t i, uint32_t h) {
+    uint32_t k;
+    if (i >= RTSHAPE_PORTS) return h;
+    for (k = 0; k < 2; ++k) {
+        const uint32_t game = k ? RTSHAPE_WR_1 : RTSHAPE_WR_2;  /* B, A as they play sideways */
+        const uint32_t bit = 1u << (i * 2u + k);
+        if (!(h & game)) {
+            sh->ab_down &= ~bit;
+            sh->ab_menu &= ~bit;
+            continue;
+        }
+        if (!(sh->ab_down & bit)) {
+            sh->ab_down |= bit;
+            if (sh->menu) sh->ab_menu |= bit;
+        }
+        if (sh->ab_menu & bit) h = (h & ~game) | (k ? RTSHAPE_WR_B : RTSHAPE_WR_A);
+    }
+    return h;
+}
+#endif
 
 void rtshape_camera(struct rtshape* sh, uint32_t port, uint32_t mode) {
     if (port >= RTSHAPE_PORTS) return;

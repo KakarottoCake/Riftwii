@@ -19,6 +19,7 @@ enum rtsrc_event rtsrc_port(struct rtsrc* s, uint32_t port, const uint8_t* statu
     if ((int8_t)status[RTSRC_PAD_ERR] == 0) {
         const int arrived = !(s->present & bit);
         for (k = 0; k < RTSRC_PAD_BYTES; ++k) s->pad[port][k] = status[k];
+        s->pad[port][RTSRC_PAD_EXTRA] = 0;  /* the game's padding, not ours */
         s->seen[port] = now | 1u;
         ++s->samples[port];
         s->present |= bit;
@@ -37,11 +38,16 @@ enum rtsrc_event rtsrc_port(struct rtsrc* s, uint32_t port, const uint8_t* statu
     return RTSRC_REPEAT;
 }
 
+void rtsrc_extra(struct rtsrc* s, uint32_t port, uint8_t extra) {
+    if (port < RTSRC_PORTS) s->pad[port][RTSRC_PAD_EXTRA] = extra;
+}
+
 void rtsrc_decode(const uint8_t* status, struct rtsrc_sample* out) {
     out->buttons = ((uint32_t)status[0] << 8) | status[1];
     rthome_classic_axes(status, out->axes);
     out->trigger[0] = status[6];
     out->trigger[1] = status[7];
+    out->extra = status[RTSRC_PAD_EXTRA];
 }
 
 void rtsrc_latest(const struct rtsrc* s, uint32_t port, struct rtsrc_sample* out) {
@@ -56,6 +62,7 @@ void rtsrc_latest(const struct rtsrc* s, uint32_t port, struct rtsrc_sample* out
     out->buttons = 0;
     for (k = 0; k < 6; ++k) out->axes[k] = 0;
     out->trigger[0] = out->trigger[1] = 0;
+    out->extra = 0;
 }
 
 /* --- A real Classic Controller as a source (the "GameCube controller" choice). */
@@ -226,6 +233,26 @@ static void rtsrc_raw_stick(const uint8_t* p, int32_t* out) {
 static int32_t rtsrc_raw_trigger(uint8_t value) {
     const int32_t numerator = rtsrc_raw_axis(value, RTSRC_CL_TRIGGER_REST, RTSRC_CL_TRIGGER_SPAN);
     return numerator > RTHOME_AXIS_FULL ? RTHOME_AXIS_FULL : numerator;
+}
+
+/* A numerator over RTHOME_AXIS_FULL as the raw reading rtsrc_raw_axis takes
+ * back to it: 0 at rest, else `rest` plus its share of `span`. */
+static int32_t rtsrc_raw_value(int32_t numerator, uint32_t rest, uint32_t span) {
+    uint32_t magnitude = (uint32_t)(numerator < 0 ? -numerator : numerator);
+    if (magnitude == 0) return 0;
+    magnitude = rest + ((magnitude * span + RTHOME_AXIS_FULL / 2) >> 8);  /* over RTHOME_AXIS_FULL, 256 */
+    return numerator < 0 ? -(int32_t)magnitude : (int32_t)magnitude;
+}
+
+void rtsrc_classic_put(uint8_t* cl, const int32_t* axes) {
+    uint32_t k;
+    for (k = 0; k < 4; ++k) {
+        const uint32_t v = (uint32_t)rtsrc_raw_value(axes[k], RTSRC_CL_STICK_DEAD, RTSRC_CL_STICK_SPAN);
+        cl[2u + 2u * k] = (uint8_t)(v >> 8);
+        cl[3u + 2u * k] = (uint8_t)v;
+    }
+    cl[10] = (uint8_t)rtsrc_raw_value(axes[4], RTSRC_CL_TRIGGER_REST, RTSRC_CL_TRIGGER_SPAN);
+    cl[11] = (uint8_t)rtsrc_raw_value(axes[5], RTSRC_CL_TRIGGER_REST, RTSRC_CL_TRIGGER_SPAN);
 }
 
 int rtsrc_classic_raw(const uint8_t* status, struct rtsrc_sample* out, uint32_t* hold) {

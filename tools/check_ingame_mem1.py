@@ -58,22 +58,48 @@ CAPS = {
     # grew (a GameCube controller playing as a Wii controller hidden from the
     # game's own PADRead and SIProbe, 64 to 384 bytes each): the size with
     # it, the most of this branch and the droppable segments' (step 4).
+    # Set again by the same rule on 10 Dec for the five stand-in builds a
+    # USB pad's buttons beyond a GameCube controller's grew (L, R, ZL, ZR,
+    # - and HOME by name and position, read by the stand-in: 192 to 480
+    # bytes each), all under their family's budget.
+    # Set again by the same rule on 11 Dec for the Classic Controller build
+    # with USB (padc): on Default the stand-in plays USB pads only, each on
+    # the lowest Wii Remote number free (a USB pad behind the adapter's
+    # controller is Wii Remote 1, not its port's number): 736 bytes, under
+    # its family's budget. The adapter-only one (padac) has no USB pads and
+    # leaves it out.
+    # Set again by the same rule on 12 Dec for padc: the stand-in's raw
+    # Classic Controller statuses carry its sticks and triggers as well as
+    # its buttons (Mario Kart Wii steers from them: a USB pad's left stick
+    # was dead there on the console): 256 bytes, under its family's budget.
+    # Set again by the same rule on 12 Dec for in-game screenshots on the
+    # ports the stand-ins play (the combo watched in the pad code, which
+    # hides those ports from the game's PADRead): seven of the eight builds
+    # with a stand-in for a Wii controller, all under their budget.
+    # Set again by the same rule on 13 Dec for padc and padac with both the
+    # USB pads on Default (above) and the screenshots: padc 39,008 bytes
+    # and padac 26,080 (256 bytes of the Default code it shares with
+    # padc), both under their family's budget.
     "pad": 28672,     # 28,320 with LTO (31,104 without)
     "pada": 16896,    # 16,416 (19,040)
     "padp": 22272,    # 21,952 (24,224)
     "padn": 24064,    # 23,712 (26,240)
     "padan": 12288,   # 11,840 (14,176)
     "padpn": 17664,   # 17,408 (19,360)
-    "padc": 37376,    # 36,704 (40,864); 36,960 with #721
-    "padac": 25344,   # 24,832 (28,768); 25,088 with #721
-    "padw": 50176,    # 49,440 (55,264); 49,824 with #721
-    "padaw": 38400,   # 37,600 (43,200); 37,952 with #721
-    "padsw": 50432,   # 49,792 (55,648); 50,144 with #721
-    "padasw": 38656,  # 37,952 (43,552); 38,272 with #721
-    "padpt": 50432,   # 49,760 (55,552); 50,080 with #721
-    "padapt": 38656,  # 37,888 (43,488); 38,208 with #721
+    "padc": 39168,    # 36,704 (40,864); 36,960 with #721; 37,632 with the extra buttons; 38,016 with screenshots; 39,008 with USB pads on Default
+    "padac": 26112,   # 24,832 (28,768); 25,088 with #721; 25,440 with the extra buttons; 25,824 with screenshots; 26,080 with USB pads on Default
+    "padw": 51200,    # 49,440 (55,264); 49,824 with #721; 50,368 with the extra buttons; 50,848 with screenshots
+    "padaw": 38912,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots
+    "padsw": 51456,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons; 51,104 with screenshots
+    "padasw": 39168,  # 37,952 (43,552); 38,272 with #721; 38,912 with screenshots
+    "padpt": 51456,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons; 51,008 with screenshots
+    "padapt": 39168,  # 37,888 (43,488); 38,208 with #721; 38,816 with screenshots
     "padgc": 44288,   # 43,872 (48,832)
     "padagc": 32512,  # 32,000 (36,736); 32,064 with #721
+    # The lean code build (10 Dec 2026), set by the same rule: 20,896, the
+    # full one without the HOME Menu less the Switch Pro Controller's and
+    # DualShock 3's start-ups.
+    "padln": 21248,
 }
 
 # Each family of pad builds has a budget: the most its caps may be raised
@@ -85,10 +111,10 @@ CAPS = {
 # above a size the console has run in those games. Raising one needs that
 # console check first.
 BUDGETS = {
-    # The six without the stand-in: no room to grow. The code builds (padn,
-    # padan, padpn) go into mods with almost no memory to spare (Project+
+    # The seven without the stand-in: no room to grow. The code builds (padn,
+    # padan, padpn, padln) go into mods with almost no memory to spare (Project+
     # had 512 bytes of MEM2 before LTO), so what LTO gave back stays theirs.
-    "pad": 28672, "pada": 16896, "padp": 22272, "padn": 24064, "padan": 12288, "padpn": 17664,
+    "pad": 28672, "pada": 16896, "padp": 22272, "padn": 24064, "padan": 12288, "padpn": 17664, "padln": 21248,
     # The Wii Remote forms with every USB controller family: 54 KiB.
     "padw": 54 * KIB, "padsw": 54 * KIB, "padpt": 54 * KIB,
     # The Wii Remote forms with the adapter only: New Super Mario Bros. Wii

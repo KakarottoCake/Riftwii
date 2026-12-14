@@ -349,7 +349,7 @@ const SaveListing* Listing(std::size_t& count) {
 bool StartList() {
     if (g_pending) return false;
     if (!g_list) {
-        g_list = reinterpret_cast<SaveListing*>(skin::Mem2Alloc(kSaveListMaxEntries * sizeof(SaveListing)));
+        g_list = reinterpret_cast<SaveListing*>(skin::Mem2Alloc(kSaveListMaxEntries * sizeof(SaveListing), skin::Mem2Part::Downloads));
         if (!g_list) return false;
         for (std::size_t i = 0; i < kSaveListMaxEntries; ++i) new (g_list + i) SaveListing{};
     }
@@ -383,6 +383,17 @@ bool TakeResult(bool& success, std::string& backup, std::string& error) {
     if (!g_install && success) g_have_list = true;
     g_pending = false;
     return true;
+}
+
+void ReleaseList() {
+    if (g_pending || !g_list) return;
+    const std::size_t bytes = kSaveListMaxEntries * sizeof(SaveListing);
+    if (skin::Mem2Release(reinterpret_cast<u8*>(g_list), bytes)) {
+        g_list = nullptr;
+        g_have_list = false;
+        g_count = 0;
+        logf("Save downloads: gave back %u KiB of MEM2\n", static_cast<unsigned>(bytes >> 10));
+    }
 }
 
 }  // namespace riftwii::wii::saves

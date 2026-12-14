@@ -40,8 +40,17 @@
  * adapter's own code (its reports, start command, rumble and the hunt
  * for it in the device list) and the two pads' start-ups, about 6 KB less
  * of the game's memory than the full blob. */
+/* And the lean blob (GCAD_NO_SPECIAL): for a code build started with the
+ * adapter and other USB pads but no Switch Pro Controller or DualShock 3,
+ * the full blob without those two's start-ups (about 3 KB). A large code
+ * build with the adapter and a DualSense or an Xbox 360 pad can need it to
+ * load a match (in Dolphin, 800 bytes spare and 1,312 short with the full
+ * blob, 3,808 and 1,696 spare with this one). */
 #ifdef GCAD_PADS_ONLY
 #define ADAPTER_CODE 0
+#define SPECIAL_PADS 0
+#elif defined(GCAD_NO_SPECIAL)
+#define ADAPTER_CODE 1
 #define SPECIAL_PADS 0
 #else
 #define ADAPTER_CODE 1
@@ -103,10 +112,13 @@ static int8_t xbox_axis(const uint8_t* p) {
 
 /* Report type 0, at least 0x14 bytes long: buttons at 2 and 3, the
  * triggers at 4 and 5, then the two sticks. LED and rumble status
- * reports (types 1, 3, 8) carry no input. */
+ * reports (types 1, 3, 8) carry no input. Beyond the GameCube shape
+ * (gcad_pad.extra): LB and RB as L and R, the triggers as ZL and ZR, Back
+ * as -, Guide as HOME. */
 int gcad_xbox_decode(const uint8_t* report, uint32_t bytes, gcad_pad* out) {
     uint16_t buttons = 0;
     uint8_t dpad, face;
+    uint32_t extra;
     if (!report || !out || bytes < GCAD_XBOX_REPORT_BYTES || report[0] != 0 || report[1] < 0x14) return 0;
     dpad = report[2];
     face = report[3];
@@ -124,6 +136,11 @@ int gcad_xbox_decode(const uint8_t* report, uint32_t bytes, gcad_pad* out) {
     out->trigger_r = report[5];
     if (report[4] >= XBOX_TRIGGER_CLICK) buttons |= GCAD_PAD_L;
     if (report[5] >= XBOX_TRIGGER_CLICK) buttons |= GCAD_PAD_R;
+    /* As bit moves, not six tests (the bits as gcad_pad.extra has them):
+     * LB 0x01 and RB 0x02 in place, Back 0x20 to 0x10, Guide 0x04 to 0x20;
+     * ZL and ZR from the triggers, as the GameCube L and R above. */
+    extra = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | (face & 0x03u) | ((dpad & 0x20u) >> 1) | ((face & 0x04u) << 3) |
+            ((buttons & GCAD_PAD_L) ? GCAD_EXTRA_ZL : 0u) | ((buttons & GCAD_PAD_R) ? GCAD_EXTRA_ZR : 0u);
     /* The Guide button, or Back with Start, holds the way back's
      * L+R+Z+Start, which no player reaches on this pad otherwise. */
     if ((face & 0x04) || (dpad & 0x30) == 0x30) {
@@ -135,6 +152,11 @@ int gcad_xbox_decode(const uint8_t* report, uint32_t bytes, gcad_pad* out) {
     out->substick_x = xbox_axis(report + 10);
     out->substick_y = xbox_axis(report + 12);
     out->wireless = 0;  /* wired: it has motors */
+#if GCAD_EXTRAS
+    out->extra = (uint8_t)extra;
+#else
+    (void)extra;
+#endif
     return 1;
 }
 
@@ -197,11 +219,13 @@ int gcad_switch_sticks(const uint8_t* report, uint32_t bytes, uint8_t sticks[4])
 
 /* Buttons at 3 (the right side's), 4 (the middle's) and 5 (the left
  * side's). A, B, X and Y keep their names; ZL and ZR are the GameCube's
- * L and R pressed all the way, R is Z and + is Start. L, -, HOME and
- * Capture are left free. */
+ * L and R pressed all the way, R is Z and + is Start. Beyond the GameCube
+ * shape (gcad_pad.extra): L, R, ZL and ZR as themselves, - and HOME;
+ * Capture is left free. */
 int gcad_switch_decode(const uint8_t* report, uint32_t bytes, const uint8_t origin[4], gcad_pad* out) {
     uint16_t buttons = 0;
     uint8_t right, middle, left;
+    uint32_t extra;
     if (!out || !origin || !switch_input(report, bytes)) return 0;
     right = report[3];
     middle = report[4];
@@ -218,6 +242,12 @@ int gcad_switch_decode(const uint8_t* report, uint32_t bytes, const uint8_t orig
     if (left & 0x04) buttons |= GCAD_PAD_RIGHT;
     if (left & 0x08) buttons |= GCAD_PAD_LEFT;
     if (left & 0x80) buttons |= GCAD_PAD_L;       /* ZL */
+    /* As bit moves, not six tests (the bits as gcad_pad.extra has them):
+     * L (left 0x40) to 0x01, R (right 0x40) to 0x02, ZL (left 0x80) to
+     * 0x04, ZR (right 0x80) to 0x08, - (middle 0x01) to 0x10, HOME
+     * (middle 0x10) to 0x20. */
+    extra = GCAD_EXTRA_SHOULDERS | GCAD_EXTRA_HAS_HOME | ((left & 0x40u) >> 6) | ((right & 0x40u) >> 5) | ((left & 0x80u) >> 5) |
+            ((right & 0x80u) >> 4) | ((middle & 0x01u) << 4) | ((middle & 0x10u) << 1);
     out->buttons = buttons;
     out->trigger_l = (left & 0x80) ? 255 : 0;
     out->trigger_r = (right & 0x80) ? 255 : 0;
@@ -226,6 +256,11 @@ int gcad_switch_decode(const uint8_t* report, uint32_t bytes, const uint8_t orig
     out->substick_x = switch_axis(switch_x(report + 9), origin[2]);
     out->substick_y = switch_axis(switch_y(report + 9), origin[3]);
     out->wireless = 1;  /* no motor: rumble isn't sent to it */
+#if GCAD_EXTRAS
+    out->extra = (uint8_t)extra;
+#else
+    (void)extra;
+#endif
     return 1;
 }
 
@@ -313,6 +348,9 @@ int gcad_decode(const uint8_t raw[9], const uint8_t origin[6], gcad_pad* out) {
     out->trigger_l = above(raw[7], origin[4]);
     out->trigger_r = above(raw[8], origin[5]);
     out->wireless = (status & 0x10) == 0;
+#if GCAD_EXTRAS
+    out->extra = 0;  /* a GameCube controller has nothing beyond its own buttons */
+#endif
     return 1;
 }
 
@@ -326,6 +364,10 @@ int gcad_pad_moved(const gcad_pad* before, const gcad_pad* now) {
     const int32_t is[6] = {now->stick_x, now->stick_y, now->substick_x, now->substick_y, now->trigger_l, now->trigger_r};
     uint32_t axis;
     if (now->buttons != before->buttons) return 1;
+#if GCAD_EXTRAS
+    /* A USB pad's L, R, ZL, ZR, - or HOME alone is a press too. */
+    if (now->extra != before->extra) return 1;
+#endif
     for (axis = 0; axis < 6; ++axis) {
         const int32_t distance = is[axis] > was[axis] ? is[axis] - was[axis] : was[axis] - is[axis];
         if (distance >= GCAD_ACTIVE_STEP) return 1;
@@ -383,11 +425,11 @@ static int ioctlv_(gcad* g, uint32_t tag, uint32_t step, uint32_t cmd, void* msg
 static void set_stale(gcad* g) {
     uint32_t i;
     g->stale = 1;
-    for (i = 0; i < GCAD_PORTS; ++i) {
-        g->raw[i][0] = 0;
-        g->origin_valid[i] = 0;
-        g->recal_active[i] = 0;
-        g->rumble_want[i] = 0;
+    for (i = 0; i < g->port_count; ++i) {
+        g->port[i].raw[0] = 0;
+        g->port[i].origin_valid = 0;
+        g->port[i].recal_active = 0;
+        g->port[i].rumble_want = 0;
     }
 }
 
@@ -414,8 +456,8 @@ static int count_steady(gcad* g, uint32_t port, const uint8_t analog[6]) {
     uint32_t axis;
     int all = 1;
     for (axis = 0; axis < 6; ++axis) {
-        uint8_t* reads = &g->steady_reads[port][axis];
-        const int d = (int)analog[axis] - (int)g->steady[port][axis];
+        uint8_t* reads = &g->port[port].steady_reads[axis];
+        const int d = (int)analog[axis] - (int)g->port[port].steady[axis];
         if (!axis_at_rest(axis, analog[axis])) {
             *reads = 0;
         } else if (*reads != 0 && d <= GCAD_ORIGIN_STEADY_STEP && d >= -GCAD_ORIGIN_STEADY_STEP) {
@@ -423,7 +465,7 @@ static int count_steady(gcad* g, uint32_t port, const uint8_t analog[6]) {
         } else {
             *reads = 1;
         }
-        g->steady[port][axis] = analog[axis];
+        g->port[port].steady[axis] = analog[axis];
         if (*reads < GCAD_ORIGIN_STEADY_READS) all = 0;
     }
     return all;
@@ -440,15 +482,15 @@ static void origin_event(gcad* g, uint32_t port, uint32_t how, const uint8_t ana
  * takes the middle (a trigger 0) instead of its reading. */
 static void set_origin(gcad* g, uint32_t port, const uint8_t analog[6], uint32_t how) {
     uint32_t axis;
-    uint8_t* origin = g->origin[port];
+    uint8_t* origin = g->port[port].origin;
     for (axis = 0; axis < 6; ++axis) {
         const uint8_t middle = axis < 4 ? 128 : 0;
         /* At the end of the wait an axis that never settled at rest
          * takes the middle, not whatever it reads at that moment. */
-        const int off = how == GCAD_ORIGIN_MIDDLE && g->steady_reads[port][axis] < GCAD_ORIGIN_STEADY_READS;
+        const int off = how == GCAD_ORIGIN_MIDDLE && g->port[port].steady_reads[axis] < GCAD_ORIGIN_STEADY_READS;
         origin[axis] = off ? middle : analog[axis];
     }
-    g->origin_valid[port] = 1;
+    g->port[port].origin_valid = 1;
     origin_event(g, port, how, origin);
 }
 
@@ -458,14 +500,14 @@ static void set_origin(gcad* g, uint32_t port, const uint8_t analog[6], uint32_t
 static void wait_for_origin(gcad* g, uint32_t port, int appearing, const uint8_t analog[6], uint32_t now) {
     uint32_t axis;
     if (appearing) {
-        g->origin_since[port] = now;
-        for (axis = 0; axis < 6; ++axis) g->steady_reads[port][axis] = 0;
+        g->port[port].origin_since = now;
+        for (axis = 0; axis < 6; ++axis) g->port[port].steady_reads[axis] = 0;
         /* Once per wait, so a log shows what was passed over. */
         if (!pad_at_rest(analog)) origin_event(g, port, GCAD_ORIGIN_PASSED, analog);
     }
     if (count_steady(g, port, analog)) {
         set_origin(g, port, analog, GCAD_ORIGIN_RESTING);
-    } else if (elapsed(now, g->origin_since[port]) >= ms(g, GCAD_ORIGIN_WAIT_MS)) {
+    } else if (elapsed(now, g->port[port].origin_since) >= ms(g, GCAD_ORIGIN_WAIT_MS)) {
         set_origin(g, port, analog, GCAD_ORIGIN_MIDDLE);
     }
 }
@@ -474,13 +516,13 @@ static void wait_for_origin(gcad* g, uint32_t port, int appearing, const uint8_t
  * itself does, once per hold. */
 static void hold_to_recalibrate(gcad* g, uint32_t port, int held, const uint8_t analog[6], uint32_t now) {
     if (!held) {
-        g->recal_active[port] = 0;
-    } else if (!g->recal_active[port]) {
-        g->recal_active[port] = 1;
-        g->recal_since[port] = now;
-    } else if (g->recal_active[port] == 1 && elapsed(now, g->recal_since[port]) >= ms(g, GCAD_RECAL_MS)) {
+        g->port[port].recal_active = 0;
+    } else if (!g->port[port].recal_active) {
+        g->port[port].recal_active = 1;
+        g->port[port].recal_since = now;
+    } else if (g->port[port].recal_active == 1 && elapsed(now, g->port[port].recal_since) >= ms(g, GCAD_RECAL_MS)) {
         set_origin(g, port, analog, GCAD_ORIGIN_RECAL);
-        g->recal_active[port] = 2;
+        g->port[port].recal_active = 2;
     }
 }
 
@@ -639,7 +681,7 @@ static void reports_started(gcad* g, uint32_t now) {
     ++g->links;
     g->data_time = now;
     if (!GCAD_MAPPING(g)) gcad_env_event(g, GCAD_EV_LINKED, (uint32_t)g->dev_id, 0);
-    for (i = 0; i < GCAD_PORTS; ++i) g->rumble_sent[i] = 0xFF;
+    for (i = 0; i < g->port_count; ++i) g->port[i].rumble_sent = 0xFF;
     /* A Switch Pro start-up read can still be out: its reply is the first poll's. */
     if (!(g->busy & BIT(GCAD_TAG_IN))) submit_poll(g);
     if (g->busy & BIT(GCAD_TAG_IN)) hid_diagnostic(g, GCAD_HID_POLL, 0, 0);
@@ -820,11 +862,11 @@ static int switch_report(gcad* g, uint32_t bytes, uint32_t now) {
     analog[4] = 0;  /* no analog triggers: always at rest */
     analog[5] = 0;
     /* raw[0][0]: seen since the link last went stale (set_stale clears it). */
-    appearing = g->raw[0][0] == 0;
-    g->raw[0][0] = 1;
-    if (!g->origin_valid[0]) wait_for_origin(g, 0, appearing, analog, now);
-    if (!g->origin_valid[0]) return 2;
-    gcad_switch_decode(g->in_data, bytes, g->origin[0], &g->hid_pad);
+    appearing = g->port[0].raw[0] == 0;
+    g->port[0].raw[0] = 1;
+    if (!g->port[0].origin_valid) wait_for_origin(g, 0, appearing, analog, now);
+    if (!g->port[0].origin_valid) return 2;
+    gcad_switch_decode(g->in_data, bytes, g->port[0].origin, &g->hid_pad);
     held = g->hid_pad.buttons & (GCAD_PAD_X | GCAD_PAD_Y | GCAD_PAD_START);
     hold_to_recalibrate(g, 0, held == (GCAD_PAD_X | GCAD_PAD_Y | GCAD_PAD_START), analog, now);
     return 1;
@@ -838,7 +880,7 @@ static int ps3_output(gcad* g, uint32_t step) {
     zero(g->out_data, sizeof(g->out_data));
     g->out_data[0] = 1;
     g->out_data[2] = g->out_data[4] = 255;
-    if (g->rumble_flight[0]) g->out_data[3] = 1;
+    if (g->port[0].rumble_flight) g->out_data[3] = 1;
     g->out_data[10] = 2;
     for (led = 11; led < 31; led += 5) {
         g->out_data[led] = 255;
@@ -931,7 +973,7 @@ static void start_link(gcad* g, uint32_t now) {
     g->link_time = now;
     g->ps3_led = 0;
     g->led_port = 255;
-    g->rumble_flight[0] = 0;
+    g->port[0].rumble_flight = 0;
     if (g->version == 5) {
         g->link = GCAD_LINK_SETUP;
         submit_setup(g, GCAD_STEP_RESUME);
@@ -1138,7 +1180,7 @@ static void submit_poll(gcad* g) {
 
 static void hid_rumble_transfer(gcad* g) {
     const rthid_layout* m = GCAD_MAPPING(g);
-    const uint8_t* data = g->rumble_flight[0] ? RTHID_RUMBLE_ON(m) : RTHID_RUMBLE_OFF(m);
+    const uint8_t* data = g->port[0].rumble_flight ? RTHID_RUMBLE_ON(m) : RTHID_RUMBLE_OFF(m);
     uint32_t i;
     /* Interrupt rumble advances through the payload; control rumble
      * repeats its first transfer, matching Nintendont's file semantics. */
@@ -1156,8 +1198,8 @@ static void pump_rumble(gcad* g) {
     uint32_t i, differ = 0;
     if (g->busy & BIT(GCAD_TAG_OUT)) return;
     if (ps3(g)) {
-        if (g->ps3_led != 1 && g->rumble_want[0] == g->rumble_sent[0]) return;
-        g->rumble_flight[0] = g->rumble_want[0];
+        if (g->ps3_led != 1 && g->port[0].rumble_want == g->port[0].rumble_sent) return;
+        g->port[0].rumble_flight = g->port[0].rumble_want;
         if (ps3_output(g, GCAD_HID_LED)) g->ps3_led = 2;
         return;
     }
@@ -1174,20 +1216,20 @@ static void pump_rumble(gcad* g) {
     }
     if (GCAD_MAPPING(g)) {
         if (!GCAD_MAPPING(g)->rumble_bytes || (GCAD_MAPPING(g)->rumble_type && !g->endpoint_out) ||
-            g->rumble_want[0] == g->rumble_sent[0]) return;
-        g->rumble_flight[0] = g->rumble_want[0];
+            g->port[0].rumble_want == g->port[0].rumble_sent) return;
+        g->port[0].rumble_flight = g->port[0].rumble_want;
         g->rumble_index = 0;
         hid_rumble_transfer(g);
         return;
     }
     if (!ADAPTER_CODE) return;
-    for (i = 0; i < GCAD_PORTS; ++i) differ |= (uint32_t)(g->rumble_want[i] != g->rumble_sent[i]);
+    for (i = 0; i < g->port_count; ++i) differ |= (uint32_t)(g->port[i].rumble_want != g->port[i].rumble_sent);
     if (!differ) return;
     zero(g->out_data, sizeof(g->out_data));
     g->out_data[0] = 0x11;
-    for (i = 0; i < GCAD_PORTS; ++i) {
-        g->rumble_flight[i] = g->rumble_want[i];
-        g->out_data[1 + i] = g->rumble_want[i];
+    for (i = 0; i < g->port_count; ++i) {
+        g->port[i].rumble_flight = g->port[i].rumble_want;
+        g->out_data[1 + i] = g->port[i].rumble_want;
     }
     send_out(g, GCAD_STEP_RUMBLE, 5);
 }
@@ -1199,20 +1241,20 @@ static void take_report(gcad* g, uint32_t now) {
         for (i = 0; i < GCAD_PORTS; ++i) ports = (ports << 8) | g->in_data[1 + i * 9];
         gcad_env_event(g, GCAD_EV_FIRST_REPORT, (uint32_t)g->dev_id, (int32_t)ports);
     }
-    for (i = 0; i < GCAD_PORTS; ++i) {
+    for (i = 0; i < g->port_count; ++i) {
         const uint8_t* src = g->in_data + 1 + i * 9;
-        const uint8_t was = g->raw[i][0] & 0x30, is = src[0] & 0x30;
-        for (j = 0; j < 9; ++j) g->raw[i][j] = src[j];
+        const uint8_t was = g->port[i].raw[0] & 0x30, is = src[0] & 0x30;
+        for (j = 0; j < 9; ++j) g->port[i].raw[j] = src[j];
         if (was != is) gcad_env_event(g, GCAD_EV_PORT, i, src[0]);
         if (!is) {
-            g->origin_valid[i] = 0;
-            g->recal_active[i] = 0;
+            g->port[i].origin_valid = 0;
+            g->port[i].recal_active = 0;
             /* The game may never send a stop to an unplugged port. */
-            g->rumble_want[i] = 0;
+            g->port[i].rumble_want = 0;
             continue;
         }
         /* The gray plug pulled while a motor runs: told to stop (#506). */
-        if (!(src[0] & GCAD_STATUS_RUMBLE_POWER)) g->rumble_want[i] = 0;
+        if (!(src[0] & GCAD_STATUS_RUMBLE_POWER)) g->port[i].rumble_want = 0;
         /* The origin comes only from the pad at rest, and steady: a
          * reading far off taken as the origin pinned the stick to a
          * corner until the adapter was replugged (seen at RiftWii's
@@ -1227,7 +1269,7 @@ static void take_report(gcad* g, uint32_t now) {
          * starts as the pad appears: every way an origin is dropped (the
          * port emptied, the link lost) also empties the port, so the next
          * report shows it appearing again. */
-        if (!g->origin_valid[i]) wait_for_origin(g, i, !was, src + 3, now);
+        if (!g->port[i].origin_valid) wait_for_origin(g, i, !was, src + 3, now);
         hold_to_recalibrate(g, i, (src[1] & 0x0C) == 0x0C && (src[2] & 0x01), src + 3, now);
     }
     g->data_time = now;
@@ -1235,8 +1277,9 @@ static void take_report(gcad* g, uint32_t now) {
     ++g->reports;
 }
 
-/* `bytes`: sizeof(gcad), or GCAD_LINK_BYTES for a pad link that stops
- * short of the list owner's fields. */
+/* `bytes`: sizeof(gcad), GCAD_OWNER_BYTES or GCAD_DORMANT_BYTES, or
+ * GCAD_LINK_BYTES for a pad link that stops short of the list owner's
+ * fields and holds one port of the four. */
 static void init_bytes(gcad* g, uint32_t bytes, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms) {
     uint32_t i;
     zero(g, bytes);
@@ -1251,8 +1294,9 @@ static void init_bytes(gcad* g, uint32_t bytes, void* env_ctx, int32_t fd, uint3
     g->endpoint_out = 0x02;
     g->announced_port = 255;
     g->led_port = 255;
+    g->port_count = (uint8_t)(bytes >= GCAD_DORMANT_BYTES ? GCAD_PORTS : 1u);
     for (i = 0; i < GCAD_PORTS; ++i) g->port_source[i] = (uint8_t)i;
-    for (i = 0; i < GCAD_PORTS; ++i) g->rumble_sent[i] = 0xFF;  /* unknown: the first poll turns rumble off */
+    for (i = 0; i < g->port_count; ++i) g->port[i].rumble_sent = 0xFF;  /* unknown: the first poll turns rumble off */
 }
 
 void gcad_init(gcad* g, void* env_ctx, int32_t fd, uint32_t version, uint32_t ticks_per_ms) {
@@ -1519,25 +1563,31 @@ static void on_change(gcad* g, int32_t result, uint32_t now) {
 }
 
 void gcad_refresh_hid(gcad* g, uint32_t now) {
-    uint32_t i, j;
+    uint32_t i, j, excluded;
     if (GCAD_VEN_LIST(g)) gcad_refresh_hid(GCAD_VEN_LIST(g), now);
     if (!GCAD_PEERS(g) || !g->changes || g->stopping) return;
-    hid_devices(g, g->devices, g->device_count, now);
-    if (g->version == 4) {
+    /* An interface the v4 check leaves out gives its link back, and the
+     * list is gone through again: a composite controller's gamepad listed
+     * after its audio interfaces gets a link in this same change, however
+     * few links the launch reserved (CodeRabbit). So does a HID interface
+     * whose packets can't carry the mapping's report: the list's
+     * descriptors don't change while it stays plugged in (CodeRabbit).
+     * Each pass leaves out one more interface or ends it. */
+    do {
+        hid_devices(g, g->devices, g->device_count, now);
+        if (g->version != 4) return;
+        excluded = g->excluded_count;
         for (i = 0; i < GCAD_NPEERS(g); ++i) {
             gcad* peer = GCAD_PEER(g, i);
             if (peer->link != GCAD_LINK_SETTLE || GCAD_VEN(peer)) continue;
             for (j = 0; j < g->device_count; ++j) {
                 const gcad_descriptor* info = &g->descriptors[j];
                 if (g->devices[j].id != peer->dev_id) continue;
-                if (info->interface_seen && info->interface_class != 3) {
+                if ((info->interface_seen && info->interface_class != 3) || !use_descriptors(peer, info))
                     exclude_interface(peer, info);
-                } else if (!use_descriptors(peer, info)) {
-                    link_failed(peer, now, GCAD_LINK_FAILED);
-                }
             }
         }
-    }
+    } while (g->excluded_count != excluded);
 }
 
 static void on_setup(gcad* g, int32_t result, int current, uint32_t now) {
@@ -1615,7 +1665,7 @@ static void on_out(gcad* g, int32_t result, int current, uint32_t now) {
         hid_rumble_transfer(g);
         return;
     }
-    for (i = 0; i < GCAD_PORTS; ++i) g->rumble_sent[i] = g->rumble_flight[i];
+    for (i = 0; i < g->port_count; ++i) g->port[i].rumble_sent = g->port[i].rumble_flight;
 }
 
 /* Whether a configured pad's report is one that should carry input. Some
@@ -1722,8 +1772,8 @@ static int adapter_port(gcad* g, uint32_t port, gcad_pad* out, uint32_t now) {
         set_stale(g);
         return 0;
     }
-    if (!g->origin_valid[port]) return 0;
-    return gcad_decode(g->raw[port], g->origin[port], out);
+    if (!g->port[port].origin_valid) return 0;
+    return gcad_decode(g->port[port].raw, g->port[port].origin, out);
 }
 
 static uint32_t assign_port(gcad* g, gcad_pad out[GCAD_PORTS], uint32_t port,
@@ -1767,9 +1817,9 @@ static void stop_moved_rumble(gcad* g, const uint8_t was[GCAD_PORTS]) {
         const uint32_t source = was[port];
         if (source == 255 || g->port_source[port] == source) continue;
         if (source < GCAD_PORTS) {
-            g->rumble_want[source] = 0;
+            g->port[source].rumble_want = 0;
         } else if (GCAD_PEERS(g) && source - GCAD_PORTS < GCAD_NPEERS(g)) {
-            GCAD_PEER(g, source - GCAD_PORTS)->rumble_want[0] = 0;
+            GCAD_PEER(g, source - GCAD_PORTS)->port[0].rumble_want = 0;
         }
     }
 }
@@ -1832,7 +1882,7 @@ void gcad_rumble(gcad* g, uint32_t port, uint32_t command) {
     source = g->port_source[port];
     if (GCAD_PEERS(g) && source >= GCAD_PORTS && source < GCAD_PORTS + GCAD_NPEERS(g)) {
         gcad* peer = GCAD_PEER(g, source - GCAD_PORTS);
-        peer->rumble_want[0] = (uint8_t)(command == 1 && GCAD_MAPPING(peer) && (GCAD_MAPPING(peer)->rumble_bytes || ps3(peer)));
+        peer->port[0].rumble_want = (uint8_t)(command == 1 && GCAD_MAPPING(peer) && (GCAD_MAPPING(peer)->rumble_bytes || ps3(peer)));
         return;
     }
     if (source >= GCAD_PORTS) return;
@@ -1841,8 +1891,8 @@ void gcad_rumble(gcad* g, uint32_t port, uint32_t command) {
      * the adapter's gray plug, which powers the motors: four running from
      * one USB port's power could make the adapter drop off USB (#506,
      * KakarottoCake's OK; libwup028 does the same). */
-    g->rumble_want[port] = (uint8_t)(command == 1 && (g->raw[port][0] & 0x10) &&
-                                     (g->raw[port][0] & GCAD_STATUS_RUMBLE_POWER) ? 1 : 0);
+    g->port[port].rumble_want = (uint8_t)(command == 1 && (g->port[port].raw[0] & 0x10) &&
+                                     (g->port[port].raw[0] & GCAD_STATUS_RUMBLE_POWER) ? 1 : 0);
 }
 
 /* gcad_stop's cancels, one at a time on the STOP slot. */

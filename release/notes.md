@@ -33,32 +33,39 @@ release, then delete the line below: the workflow refuses notes that still
 have it, or that haven't changed since the last release's tag.
 
 -->
-**RiftWii {{VERSION}}.** The 3D covers view turns your games on a big wheel, and the disc drive gets a 3D case of its own. Under the hood, RiftWii takes less memory and its download is smaller, which leaves room for what comes next. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
+**RiftWii {{VERSION}}.** The menu no longer runs out of memory when it's left open for a long time with a big game library, and USB controllers play as Classic Controllers on Default. Every RiftWii offers this update by itself (Settings > Online > Check for updates).
 
-![The 3D covers wheel on Home]({{SCREENSHOTS}}2612-495-wheel.png)
+![What's new in this release]({{SCREENSHOTS}}2612-629-whats-new.png)
 
 ## What changed
 
-### Home
-- **3D covers turn on a big wheel.** The picked game stands largest at the top and grows a little when you pick it. The others get smaller and lean as they go down the wheel's sides, each with its reflection. A small library (10 games or fewer) lies in one row instead of going round. A game without a 3D cover shows its flat cover in the wheel (#744).
-- **The disc drive has a 3D case of its own** in that view: a plain white case with a disc, drawn for RiftWii. A theme can bring its own (`disc_case3d.png`).
+### Memory
+- **The menu no longer runs out of memory in a long session.** A player with 138 games turned on the Wii Menu sounds, and the next game scan ran the menu out of memory and restarted it. Memory the menu frees can now be used again; before, it only ever filled up.
+- **Screens give their memory back when you leave them**: the theme browser (also right after installing a theme), RiiTag, screenshots once saved, rating badges, homebrew icons, mod pictures and the save list. Menu music, MP3 music, the Wii Menu sounds and music and the theme's sounds give theirs back when you turn them off.
+- **Wii Menu sounds or music turned on when memory is short wait for the next start**, with a note under the setting saying so, instead of taking the memory the menu needs for its game list.
+- **Problem reports say what is using the menu's memory**, biggest first, so the next "ran out of memory" report shows what filled it.
 
-### Memory and download
-- **RiftWii takes less memory.** The translations, the credits and the 40 built-in USB controller layouts are packed tighter and unpacked only when they're needed, and the controller button pictures take less room. That frees memory for the menu now and for new features later (#745, #746).
-- **The download and the update are smaller** (about 140 KB less), because the menu's six translations no longer each carry their own copy of the English text.
-- **Reading the Wii's own files is fixed on a real Wii.** A read whose size wasn't a multiple of 32 bytes could wipe a few bytes right after it in RiftWii's memory. Dolphin doesn't show this, only a console does. (#745)
-- **A USB controller's built-in layout is tried again** if memory ran short the first time, instead of leaving that controller unmapped until you unplug it.
+### Controllers
+- **On Default, USB controllers play as Classic Controllers**, and the GameCube adapter's controllers stay GameCube controllers. A USB pad beside the adapter's controller is Wii Remote 1. Not for New Super Mario Bros. Wii or code builds.
+- **Screenshots work from GameCube, USB and Classic Controllers** playing as Wii controllers (Controllers act as), not only from a real Wii Remote.
+- **A Wii U Pro Controller no longer keeps disconnecting in games that look for a Wii MotionPlus**, such as Pro Evolution Soccer 2013. A tester confirmed it on a Wii U.
+
+### Home and USB drives
+- **Bookshelf boxes stay put** for games with a USB Loader GX or WiiFlow cover on the card, instead of turning into plain cases after a few seconds. The other loader's cover is still used for games with no box.
+- **A game on a USB drive with 4 KB sectors now stops with a clear message** instead of starting and reading wrong. Wii discs in a USB DVD drive aren't affected.
+- **Problem reports for USB games show more**: RiftWii also reads the end of the game file before it starts and logs how long that took.
 
 ## What to test
 
-1. **Start RiftWii on a real Wii or Wii U**, from the Homebrew Channel and from the RiftWii channel, and check the menu comes up. The memory changes have been checked in Dolphin, which doesn't behave exactly like a console at start-up.
-2. **3D covers** (Settings > Home layout): scroll through your library, and check the picked game, the edges of the screen and the disc drive's case look right.
-3. **A USB controller with no file on the SD card** (one of the built-in ones): check it works in a game.
-4. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
+1. **Leave RiftWii open for a while with a big library**: scroll, switch views, open the theme browser and Settings, turn the Wii Menu sounds and music on and off. The menu shouldn't restart. These memory changes have been tried in emulators only.
+2. **A USB controller on Default** (Settings > Controllers > Controllers act as), alone and beside a GameCube controller on the adapter, in Mario Kart Wii or another game with Classic Controller support.
+3. **Screenshots in a Wii game** from a GameCube or USB controller: hold L and R, then press Down.
+4. **The Bookshelf theme** with covers from USB Loader GX or WiiFlow on the card.
+5. **Anything that doesn't work: send a problem report** (Settings > Help > Send a problem report).
 
 ## Known issues
 
-- **The memory changes, the 3D covers wheel and Start at power-on** have been tried in Dolphin only, not on a real Wii or Wii U yet.
+- **The memory changes (this release's and the last two), the All games page, the 3D covers wheel, Start at power-on and USB controllers as Classic Controllers on Default** have been tried in emulators only, not on a real Wii or Wii U yet.
 - **Player numbers** have been tried in Dolphin only: the order a game hands out on a real Wii hasn't been checked yet.
 - **Windows 11 Pro shares need a PowerShell step** until RiftWii supports signed connections: `Set-SmbServerConfiguration -RequireSecuritySignature $false`, once, as administrator.
 - **Network games have only been tried with a Linux share and in Dolphin** so far, not with a Windows PC or on a real Wii.

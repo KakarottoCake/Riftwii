@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "riftwii/blobstate.hpp"
+#include "riftwii/codeledger.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
@@ -74,6 +75,11 @@ void note_wiiu_pro_seen();
 // a mapped USB pad is connected and the shared pad hook is active
 // (the console's `pro_pairings` only go into `why`, for boot.log).
 bool wpad_log_wanted(std::size_t pro_pairings, bool pad_hook_active, std::string& why);
+// A code build's: the Pro Controller translator alone, never the log (a
+// code build has no room for it). Wanted when a Pro Controller was seen in
+// the menu, or with pro_controller = every (a test); not with
+// pro_controller = off or wpad_log = off. `why` says which, for boot.log.
+bool pro_translator_alone_wanted(std::size_t pro_pairings, std::string& why);
 // Whether the translator runs (settings.txt pro_controller, on unless off).
 bool pro_translator_wanted();
 // settings.txt pro_controller = every: every link is taken as a Pro
@@ -101,6 +107,29 @@ bool plan_wpad_log(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_t 
 
 // After the patches, the cheats, the other blobs' hooks and Return to
 // RiftWii, which finds __OSLaunchMenu by the instruction the exit hook takes.
-bool install_wpad_log(WpadLogHook& hook, std::string& why);
+// With `ledger`, a code build's translator alone puts its IOS_IoctlvAsync
+// branch in it (CodeOwner::Translator), for the clean-up after the codes.
+bool install_wpad_log(WpadLogHook& hook, std::string& why, riftwii::CodeLedger* ledger = nullptr);
+
+// A code build's translator alone (#710) around the codes' first run, as
+// keep_pad_after_codes checks the adapter's code: its memory (code, state and
+// its jump in low memory) summed just before the codes, and the MEM2 arena's
+// end then. The list's own check at planning sees only fixed addresses; a
+// code that writes through a pointer, or one that changes where another
+// writes, shows here instead, and the translator's hook comes out. Codes that
+// change it later, while the game runs, aren't seen (nor are they for the
+// adapter's code).
+struct TranslatorKeep {
+    bool active = false;
+    std::uint32_t code_base = 0, code_bytes = 0;
+    std::uint32_t state_base = 0, state_bytes = 0;
+    std::uint32_t jump = 0;       // its IOS_IoctlvAsync jump in low memory (16 bytes)
+    std::uint32_t sum = 0;        // all three just before the codes
+};
+TranslatorKeep translator_keep_of(const WpadLogHook& hook);
+void note_translator_before_codes(TranslatorKeep& keep);
+// False when a code changed its memory, or the MEM2 arena's end is above it
+// (the game's heap would then hand it out).
+bool translator_stays_after_codes(const TranslatorKeep& keep);
 
 }  // namespace riftwii::wii

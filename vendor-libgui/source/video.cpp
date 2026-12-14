@@ -24,7 +24,8 @@
 #include "libwiigui/gui.h"
 #include "mem1tail.h"
 
-// RiftWii: the FIFO is riftwii_gx_fifo, past .bss (wii/core/mem1tail.h).
+// RiftWii: use the aligned 128 KiB FIFO past .bss. Keep GX_Init and the
+// clear tied to the size of the same buffer (wii/core/mem1tail.h).
 #define DEFAULT_FIFO_SIZE RIFTWII_GX_FIFO_BYTES
 static u32 *xfb[2] = { nullptr, nullptr }; // Double buffered
 static int whichfb = 0; // Switch

@@ -3,6 +3,7 @@
 #include "riftwii/skinpaint.hpp"
 
 #include "riftwii/inputicons.hpp"
+#include "disccase_data.hpp"
 
 #include <cmath>
 #include <algorithm>
@@ -587,36 +588,33 @@ struct Painter {
         return c;
     }
 
-    // The disc drive's box: a pale blue case like a drive's front, the
-    // slot across its top, the disc behind the clear sleeve, the sleeve
-    // catching the light from the top left.
+#ifndef GEKKO
+    // The Wii loads the same pixels from the start-up stash in skin.cpp.
+    // The disc drive's box: a disc floating over a light blue stage under
+    // a white band, as a Wii case's cover (tools/art/disc_case.png, stored
+    // as 256 colours by tools/make_disc_case.py). The same picture in every
+    // theme; a theme can still give its own disc_case.png.
     Canvas DiscCase() const {
-        Canvas c(128, 176);
-        c.rounded_gradient(0, 0, 128, 176, 7, rgba(0xEEF4FB), rgba(0xB7CCE6));
-        c.rounded_border(0, 0, 128, 176, 7, 2, rgba(0x8EA8C8));
-        // The drive: a blue band with its slot.
-        c.rounded_gradient(7, 8, 114, 30, 5, rgba(0x4C8FE0), rgba(0x2C63B0));
-        c.rounded_rect(18, 21, 92, 5, 2.5f, rgba(0x163A6E));
-        c.rect(22, 22, 84, 1, rgba(0xFFFFFF, 70));
-        // The disc, half out of the slot's way.
-        const Canvas disc = GlossyDisc(108);
-        const int ox = 10, oy = 56;
-        for (int y = 0; y < disc.height(); ++y)
-            for (int x = 0; x < disc.width(); ++x) {
-                const Rgba s = disc.at(x, y);
-                if (s.a == 0) continue;
-                const Rgba d = c.at(ox + x, oy + y);
-                const int a = s.a;
-                c.put(ox + x, oy + y,
-                      Rgba{static_cast<std::uint8_t>((s.r * a + d.r * (255 - a)) / 255),
-                           static_cast<std::uint8_t>((s.g * a + d.g * (255 - a)) / 255),
-                           static_cast<std::uint8_t>((s.b * a + d.b * (255 - a)) / 255), d.a});
+        Canvas c(kDiscCaseWidth, kDiscCaseHeight);
+        for (int y = 0; y < kDiscCaseHeight; ++y)
+            for (int x = 0; x < kDiscCaseWidth; ++x) {
+                const unsigned index = kDiscCaseIndices[y * kDiscCaseWidth + x];
+                if (index == 0) continue;  // clear, outside the rounded corners
+                const unsigned char* rgb = &kDiscCasePalette[index * 3];
+                c.put(x, y, Rgba{rgb[0], rgb[1], rgb[2], 255});
             }
-        // The sleeve's sheen: a soft band from the top left.
-        c.polygon({{2, 40}, {64, 2}, {104, 2}, {2, 74}}, rgba(0xFFFFFF, 34));
+        // The corners' soft edge.
+        for (unsigned i = 0; i < kDiscCaseEdgeCount; ++i) {
+            const DiscCaseEdge& edge = kDiscCaseEdge[i];
+            const int x = edge.pixel % kDiscCaseWidth, y = edge.pixel / kDiscCaseWidth;
+            Rgba p = c.at(x, y);
+            p.a = edge.alpha;
+            c.put(x, y, p);
+        }
         return c;
     }
 
+#endif
     // A game's cover when there is no art for it: a plain white paper
     // insert, a grey band sweeping across its top and a strip along its
     // foot, as a game case's sleeve has; the menu prints the game's name
@@ -1412,7 +1410,9 @@ bool paint_theme_image(const std::string& name, const Theme& theme, Canvas& out)
         {"icon_exit", [](const Painter& q) { return q.Exit(); }},
         {"icon_wii", [](const Painter& q) { return q.WiiRemote(); }},
         {"icon_gamecube", [](const Painter& q) { return q.GameCubePad(); }},
+#ifndef GEKKO
         {"disc_case", [](const Painter& q) { return q.DiscCase(); }},
+#endif
         {"blank_cover", [](const Painter& q) { return q.BlankCover(); }},
         {"blank_back", [](const Painter& q) { return q.BlankBack(); }},
         {"pointer1", [](const Painter& q) { return Painter::Hand(q.pointer[0]); }},

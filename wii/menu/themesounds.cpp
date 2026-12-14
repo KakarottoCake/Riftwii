@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "themesounds.hpp"
 
+#include <asndlib.h>
 #include <gccore.h>
 
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <vector>
 
 #include "filelist.h"
 #include "libwiigui/gui.h"
+#include "loadersettings.hpp"
 #include "log.hpp"
 #include "menutheme.hpp"
 #include "riftwii/bnrsound.hpp"
@@ -78,7 +81,7 @@ bool Load(Slot& slot, const std::string& path, std::string& why) {
     // The DSP reads it from memory: 32-byte aligned, a whole number of
     // 32-byte blocks, flushed from the cache.
     const std::size_t bytes = (s.pcm.size() * 2 + 31) & ~std::size_t(31);
-    u8* buf = skin::Mem2Alloc(bytes);
+    u8* buf = skin::Mem2Alloc(bytes, skin::Mem2Part::ThemeSounds);
     if (!buf) {
         why = "no memory for " + std::to_string(bytes) + " bytes";
         return false;
@@ -92,17 +95,29 @@ bool Load(Slot& slot, const std::string& path, std::string& why) {
     return true;
 }
 
+bool g_loaded = false;
+
+void StopVoicesUsing(const u8* pcm) {
+    if (!pcm) return;
+    for (s32 voice = 0; voice < 16; ++voice) {
+        if (ASND_TestPointer(voice, const_cast<u8*>(pcm)) != 0) ASND_StopVoice(voice);
+    }
+}
+
 }  // namespace
 
 void LoadThemeSounds() {
-    static bool loaded = false;
-    if (loaded) return;
-    loaded = true;
     GuiSound::substitute = Substitute;
+    if (g_loaded || Settings().menu_sounds == "off") return;
+    g_loaded = true;
     const std::string& dir = MenuThemeDir();
     if (dir.empty()) return;
     unsigned replaced = 0;
     for (Slot& slot : g_slots) {
+        if (slot.data) {
+            ++replaced;
+            continue;
+        }
         std::string why;
         if (Load(slot, dir + slot.file, why)) {
             ++replaced;
@@ -114,6 +129,26 @@ void LoadThemeSounds() {
         }
     }
     if (replaced) GuiSound::substitute = Substitute;
+}
+
+void ReleaseThemeSounds() {
+    std::size_t released = 0;
+    for (std::size_t i = std::size(g_slots); i > 0; --i) {
+        Slot& slot = g_slots[i - 1];
+        if (!slot.data) continue;
+        StopVoicesUsing(slot.data);
+        const std::size_t bytes = static_cast<std::size_t>(slot.bytes);
+        if (skin::Mem2Release(const_cast<u8*>(slot.data), bytes)) {
+            released += bytes;
+            slot.data = nullptr;
+            slot.bytes = 0;
+            slot.rate = 0;
+        }
+    }
+    g_loaded = false;
+    if (released > 0) {
+        logf("Theme sounds: gave back %u KiB of MEM2\n", static_cast<unsigned>(released >> 10));
+    }
 }
 
 bool ThemeClickSoundFound() { return g_slots[1].data != nullptr; }

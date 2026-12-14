@@ -292,9 +292,9 @@ void RiftPanic(unsigned exid, PPCContext* ctx) {
 
 void CrashInstall() {
     g_started = gettime();
-    if (g_save_stack == nullptr) g_save_stack = skin::Mem2Alloc(kSaveStackBytes);
+    if (g_save_stack == nullptr) g_save_stack = skin::Mem2Alloc(kSaveStackBytes, skin::Mem2Part::CrashRecorder);
     if (g_stack == nullptr) {
-        g_stack = skin::Mem2Alloc(kCrashStackBytes);
+        g_stack = skin::Mem2Alloc(kCrashStackBytes, skin::Mem2Part::CrashRecorder);
         g_stack_bytes = g_stack ? kCrashStackBytes : 0;
     }
     PPCExcptCurPanicFn = RiftPanic;

@@ -341,8 +341,12 @@ void GuiFlowList::Draw() {
                 const int compactPoints = r.heading ? 18 : note ? 14 : 16;
                 label[i]->SetFontSize(compactPoints);
                 const int textRoom = room - (end ? end + kPad : 0);
+                // A long name steps down beside its button first: under the
+                // name, a button has only the card's thin bottom strip
+                // ("Bring your Nintendont saves" put Import on the card's edge).
+                labelPoints[i] = FitLabel(label[i], compactPoints, textRoom);
                 stackedButton[i] = onButton && label[i]->GetTextWidth() > textRoom;
-                labelPoints[i] = FitLabel(label[i], compactPoints, stackedButton[i] ? room : textRoom);
+                if (stackedButton[i]) labelPoints[i] = FitLabel(label[i], compactPoints, room);
                 if (!onButton && r.kind != FlowRow::Kind::Info) value[i]->SetMaxWidth(textRoom);
                 detail[i]->SetText(nullptr);
                 continue;
@@ -680,6 +684,7 @@ void GuiFlowList::Update(GuiTrigger* t) {
             fling = 0;
         }
         grabChan = -1;
+        grabRow = -1;  // let go: HasPress() no longer counts it
         dragging = grabTrack = false;
         return;
     }

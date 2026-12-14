@@ -258,7 +258,7 @@ const u8* LoadIntoSlot(const std::string& key, PathOf path_of, bool* could_pass 
         else *could_pass = true;
         return nullptr;
     }
-    if (!victim->data) victim->data = skin::Mem2Alloc(kCover3dPixelBytes);
+    if (!victim->data) victim->data = skin::Mem2Alloc(kCover3dPixelBytes, skin::Mem2Part::Covers3d);
     std::uint8_t header[kCover3dHeaderSize];
     bool ok = false;
     bool damaged = false;

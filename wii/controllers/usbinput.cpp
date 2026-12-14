@@ -91,7 +91,7 @@ int TabletLog(const char* format, ...) {
 }
 
 // The tablet driver's buffers, in MEM2: MEM1 is the heap's.
-void* TabletAlloc(u32 bytes) { return skin::Mem2Alloc(bytes); }
+void* TabletAlloc(u32 bytes) { return skin::Mem2Alloc(bytes, skin::Mem2Part::Controllers); }
 
 // Starts the tablet driver. While an earlier, stuck scan or a read the old
 // tablet was left with has not returned, TB_Init refuses, and each frame

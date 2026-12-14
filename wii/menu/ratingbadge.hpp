@@ -14,5 +14,8 @@ namespace riftwii::wii {
 // has no mark or its picture can't be read: the About page then writes the
 // rating out instead.
 const skin::Tex& RatingBadge(const std::string& system, const std::string& value);
+// Releases decoded rating mark textures when the About screen closes. Call
+// with the GUI halted, after the screen's widgets are gone.
+void ReleaseRatingBadges();
 
 }  // namespace riftwii::wii

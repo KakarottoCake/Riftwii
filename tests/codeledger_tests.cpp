@@ -46,9 +46,9 @@ constexpr std::uint32_t kWpadRead = 0x801E1000u, kWpadReadFirst = 0x7C0802A6u;
 constexpr std::uint32_t kWpadFormat = 0x801E11A0u, kWpadFormatFirst = 0x9421FFE0u;
 constexpr std::uint32_t kCodeHook = 0x80001800u;  // where a cheat code's own hook goes
 
-constexpr bool kAll[kCodeOwners] = {true, true, true};
-constexpr bool kPadOut[kCodeOwners] = {false, true, true};
-constexpr bool kNone[kCodeOwners] = {false, false, false};
+constexpr bool kAll[kCodeOwners] = {true, true, true, true};
+constexpr bool kPadOut[kCodeOwners] = {false, true, true, true};
+constexpr bool kNone[kCodeOwners] = {false, false, false, false};
 
 // The pad's hook on PADRead, then the screenshots' over it, as the launch
 // installs them.
@@ -144,7 +144,7 @@ static void test_chain_three() {
     memory.words[kCrashReplay] = crash_replay;
     memory.words[kPadRead] = crash_branch;
     ledger.add_hook(CodeOwner::Crashes, kPadRead, shot_branch, crash_branch, kCrashReplay, crash_replay);
-    constexpr bool kCrashesOnly[kCodeOwners] = {false, false, true};
+    constexpr bool kCrashesOnly[kCodeOwners] = {false, false, true, false};
     const CodeSettled settled = settle_after_codes(ledger, memory, kCrashesOnly);
     EXPECT_EQ(memory.read(kPadRead), crash_branch);
     EXPECT_EQ(memory.read(kCrashReplay), kPadReadFirst);
@@ -234,6 +234,54 @@ static void test_mappings() {
     settle_after_codes(ledger, gone, kPadOut);
     EXPECT_EQ(gone.read(site.window_at + 4), 0xDEADBEEFu);
     EXPECT_EQ(gone.writes, 0u);
+}
+
+// A code build's Pro Controller translator alone (#710): its one branch on
+// IOS_IoctlvAsync, over the virtual SD card's own hook there. With its owner
+// out (a code changed its memory) the virtual SD card's branch comes back
+// and the adapter's hook stays; with every owner staying nothing moves; a
+// code's own word over it is left where it is.
+static void test_translator_out() {
+    constexpr std::uint32_t kIoctlv = 0x801DA2C0u;
+    constexpr std::uint32_t kVeneer = 0x80002460u;  // its jump in low memory
+    const std::uint32_t vsd_branch = 0x48000000u | 0x7C;  // a plain branch, as the SD card's hook (any target)
+    const std::uint32_t translator_branch = branch(kIoctlv, kVeneer);
+    const std::uint32_t pad_branch = branch(kPadRead, kPadJump);
+    const auto load = [&](CodeLedger& ledger, Memory& memory) {
+        memory.words[kPadRead] = pad_branch;
+        ledger.add_hook(CodeOwner::Pad, kPadRead, kPadReadFirst, pad_branch);
+        memory.words[kIoctlv] = translator_branch;
+        ledger.add_hook(CodeOwner::Translator, kIoctlv, vsd_branch, translator_branch);
+    };
+    constexpr bool kTranslatorOut[kCodeOwners] = {true, true, true, false};
+    {
+        CodeLedger ledger;
+        Memory memory;
+        load(ledger, memory);
+        const CodeSettled settled = settle_after_codes(ledger, memory, kTranslatorOut);
+        EXPECT_EQ(memory.read(kIoctlv), vsd_branch);
+        EXPECT_EQ(memory.read(kPadRead), pad_branch);
+        EXPECT_EQ(settled.reverted, 1u);
+        EXPECT_FALSE(settled.ours(ledger.find(CodeOwner::Translator, kIoctlv)));
+        EXPECT_TRUE(settled.ours(ledger.find(CodeOwner::Pad, kPadRead)));
+    }
+    {
+        CodeLedger ledger;
+        Memory memory;
+        load(ledger, memory);
+        const CodeSettled settled = settle_after_codes(ledger, memory, kAll);
+        EXPECT_EQ(memory.read(kIoctlv), translator_branch);
+        EXPECT_EQ(settled.reverted, 0u);
+    }
+    {
+        CodeLedger ledger;
+        Memory memory;
+        load(ledger, memory);
+        const std::uint32_t code_branch = branch(kIoctlv, kCodeHook);
+        memory.words[kIoctlv] = code_branch;
+        settle_after_codes(ledger, memory, kTranslatorOut);
+        EXPECT_EQ(memory.read(kIoctlv), code_branch);
+    }
 }
 
 static void test_extra_mem2_mappings() {
@@ -451,6 +499,7 @@ int main() {
     test_chain_three();
     test_requires();
     test_mappings();
+    test_translator_out();
     test_extra_mem2_mappings();
     test_relocate();
     test_chain_relative_original();
