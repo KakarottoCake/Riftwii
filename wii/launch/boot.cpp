@@ -340,7 +340,8 @@ CodeHandler choose_code_handler(bool low_veneers) {
 // tell (through the game's pointers, a Gecko register or its own
 // instructions), as one could land on the loader too, its own data and
 // this table included. Project+'s list has 138 + 31 such codes, REX's
-// 189 + 22 and PMEX's 168 + 24; the entry
+// 189 + 22, PMEX's 168 + 24 and Project M 3.6's 457 + 155, which is why it
+// holds kMaxLeftOutCodes (cheats.hpp), 1024; the entry
 // is small, as the loader's data sits below Home's scan stack, which must
 // still cover 0x81000000 (check_mem1_line.py): the code's line in the
 // list, the goto's length and the code's first word as it is just before
@@ -351,7 +352,6 @@ struct LeftOutCode {
     std::uint16_t lines = 0;  // the lines after it, for the goto over them
     std::uint32_t first = 0;
 };
-constexpr std::size_t kMaxLeftOutCodes = 512;
 std::uint32_t g_left_out_list = 0;
 LeftOutCode g_left_out[kMaxLeftOutCodes];
 std::size_t g_left_out_count = 0;
