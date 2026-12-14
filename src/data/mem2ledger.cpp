@@ -3,7 +3,8 @@
 #include "riftwii/mem2ledger.hpp"
 
 #include <algorithm>
-#include <vector>
+#include <array>
+#include <cstdio>
 
 namespace riftwii {
 
@@ -72,37 +73,54 @@ bool Mem2Ledger::remove(std::uint32_t address) {
     return false;
 }
 
-std::string mem2_parts_summary(const Mem2PartBytes& parts, std::uint32_t heap_bytes, std::uint32_t not_named_bytes) {
+std::size_t mem2_parts_summary(const Mem2PartBytes& parts, std::uint32_t heap_bytes, std::uint32_t not_named_bytes,
+                               char* out, std::size_t out_size) {
+    if (out_size == 0) return 0;
     struct Entry {
         const char* name;
         std::uint32_t bytes;
     };
-    std::vector<Entry> entries;
-    entries.reserve(kMem2PartCount + 1);
-    entries.push_back(Entry{"heap", heap_bytes});
+    // The heap, the not-named rest and every other part: a fixed table, so
+    // the line can be written while the menu is out of memory.
+    std::array<Entry, kMem2PartCount + 1> entries{};
+    std::size_t count = 0;
+    entries[count++] = Entry{"heap", heap_bytes};
     // Untagged blocks and what MEM2 took outside the ledger are one entry.
-    std::uint32_t not_named = not_named_bytes + parts[static_cast<std::size_t>(Mem2Part::NotNamed)];
-    entries.push_back(Entry{mem2_part_name(Mem2Part::NotNamed), not_named});
+    const std::uint32_t not_named = not_named_bytes + parts[static_cast<std::size_t>(Mem2Part::NotNamed)];
+    entries[count++] = Entry{mem2_part_name(Mem2Part::NotNamed), not_named};
     for (std::size_t i = 0; i < kMem2PartCount; ++i) {
         const Mem2Part part = static_cast<Mem2Part>(i);
         if (part == Mem2Part::NotNamed) continue;
-        entries.push_back(Entry{mem2_part_name(part), parts[i]});
+        entries[count++] = Entry{mem2_part_name(part), parts[i]};
     }
     // Biggest first; equal sizes keep the list's order, so the line is stable.
-    std::stable_sort(entries.begin(), entries.end(),
-                     [](const Entry& a, const Entry& b) { return a.bytes > b.bytes; });
-
-    std::string line;
-    for (const Entry& entry : entries) {
-        const std::uint32_t kib = (entry.bytes + 1023) / 1024;
-        if (kib == 0) continue;
-        if (!line.empty()) line += ", ";
-        line += entry.name;
-        line += ' ';
-        line += std::to_string(kib);
-        line += " KiB";
+    // (std::stable_sort may take a buffer from the heap; an insertion sort of
+    // 28 entries does not.)
+    for (std::size_t i = 1; i < count; ++i) {
+        const Entry moving = entries[i];
+        std::size_t j = i;
+        while (j > 0 && entries[j - 1].bytes < moving.bytes) {
+            entries[j] = entries[j - 1];
+            --j;
+        }
+        entries[j] = moving;
     }
-    return line.empty() ? std::string("nothing taken") : line;
+
+    std::size_t length = 0;
+    out[0] = '\0';
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint32_t kib = (entries[i].bytes + 1023) / 1024;
+        if (kib == 0) continue;
+        const char* separator = length == 0 ? "" : ", ";
+        const int written = std::snprintf(out + length, out_size - length, "%s%s %u KiB", separator, entries[i].name,
+                                          static_cast<unsigned>(kib));
+        if (written < 0) break;
+        // Cut short at the buffer's end, still ended by its '\0'.
+        length = std::min(length + static_cast<std::size_t>(written), out_size - 1);
+        if (length == out_size - 1) break;
+    }
+    if (length == 0) length = static_cast<std::size_t>(std::snprintf(out, out_size, "nothing taken"));
+    return std::min(length, out_size - 1);
 }
 
 }  // namespace riftwii

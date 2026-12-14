@@ -85,7 +85,10 @@ private:
 // 468 KiB", biggest first, parts holding nothing left out. `heap_bytes` is
 // the heap's share of MEM2 and `not_named_bytes` what MEM2 has taken beyond
 // the heap and the listed parts (IOS's and libogc's own, or a part not
-// tagged); both join the parts in the order.
-std::string mem2_parts_summary(const Mem2PartBytes& parts, std::uint32_t heap_bytes, std::uint32_t not_named_bytes);
+// tagged); both join the parts in the order. Written into `out` (cut short
+// if it doesn't fit) without taking any heap, as the memory log writes it
+// when the menu has run out; returns the line's length.
+std::size_t mem2_parts_summary(const Mem2PartBytes& parts, std::uint32_t heap_bytes, std::uint32_t not_named_bytes,
+                               char* out, std::size_t out_size);
 
 }  // namespace riftwii
