@@ -983,6 +983,8 @@ static void test_dlc() {
     err.clear();
     EXPECT_TRUE(riftwii::parse_package("<wiidisc version=\"1\"><unknown><other/></unknown></wiidisc>",
                                        unknown_only, err));
+}
+
 // RiftWii's riftwii-gc-layout on <wiidisc> (#658 step 5): the pack's
 // layout file, resolved from the XML's folder; a path that can't be one is a
 // warning, not a failure, and is dropped.

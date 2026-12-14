@@ -74,6 +74,7 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
             struct rtsrc_sample p;
             /* The context first, from the controller's own sample (a held
              * button, a memory value), then that layout's sticks and buttons. */
+            if (!w->slot.inputless) rtsrc_extra(&w->src, i, w->extra[port]);
             rtsrc_latest(&w->src, i, &p);
             rtshape_pick(&w->shape, i, &p);
             rtshape_layout_sticks(&w->shape, i, &p);
