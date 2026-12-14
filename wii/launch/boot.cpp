@@ -1786,9 +1786,11 @@ struct GameExtras {
     CodeLedger ledger;
 
     bool any() const { return pad.active || shot.active || fault.active || wlog.active; }
-    bool has_mem2_extra_code() const {
+    // `with_wlog` false: all but the Wii Remote log's blob (a code build's
+    // translator alone can come out after the codes' run, #710).
+    bool has_mem2_extra_code(bool with_wlog = true) const {
         return (shot.active && shot.veneer != 0) || (fault.active && fault.veneer != 0) ||
-               (wlog.active && wlog.veneer != 0);
+               (with_wlog && wlog.active && wlog.veneer != 0);
     }
     // The MEM1 arena's top below the lowest blob planned so far; `none`
     // when there is none.
@@ -1847,6 +1849,76 @@ struct GameExtras {
     }
 };
 
+// A code build gets the Pro Controller translator alone, at MEM2's top
+// (#710); a game that clears MEM1's top keeps the whole log there instead.
+// The early boot.log line and the plan both ask this.
+bool wants_translator_alone(bool code_build, bool clears_mem1_top) { return code_build && !clears_mem1_top; }
+
+// The Wii Remote log's name in boot.log: a code build's translator alone
+// (no recording) is the Pro Controller translation.
+const char* wlog_name(const WpadLogHook& wlog) {
+    return wlog.record ? "Wii Remote log" : "Pro Controller translation";
+}
+
+// The game's MEM2 set-ups, scanned in the DOL's loaded text, for an extra
+// at MEM2's top (riftwii/padplace.hpp): false with no room for the list.
+bool scan_extras_mem2_code(const DolHeader& dol, Mem2CodeScan& scan) {
+    std::vector<CodeRange> text;
+    if (!try_reserve(text, kDolTextSections)) return false;
+    for (std::size_t i = 0; i < kDolTextSections; ++i) {
+        const DolSection& section = dol.sections[i];
+        if (section.used())
+            text.push_back({section.address, reinterpret_cast<const std::uint8_t*>(section.address), section.size});
+    }
+    scan = scan_mem2_code(text);
+    return true;
+}
+
+// A code build's translator alone (#710): a code that may write into its
+// blob, its state or its jumps in low memory, by what the list alone says,
+// keeps it out, as the adapter's plan keeps its own place clear
+// (code_writes_into in padhook.cpp). The check after the codes' run
+// (translator_stays_after_codes) catches the rest, but would leave a code
+// build that always hits it with no translator and no reason given at
+// planning. A list nothing can read (a poke lands on it, or no room for the
+// scan) keeps it out too. True with `why` set when it must stay out.
+bool translator_meets_codes(const PadHook& pad, const WpadLogHook& wlog, std::string& why) {
+    if (pad.code_list == nullptr || pad.code_list_bytes == 0) {
+        why = "where the code list writes can't be told (a poke changes the list), and nothing checks the "
+              "translator's memory after the codes run";
+        return true;
+    }
+    const std::uint32_t blob_start = std::min(wlog.code_base, wlog.state_base);
+    const std::uint32_t blob_end = std::max(wlog.code_base + wlog.code_bytes, wlog.state_base + wlog.state_bytes);
+    const std::uint32_t ranges[2][2] = {{blob_start, blob_end},
+                                        {wlog.veneer, wlog.veneer + kWlogVeneerCount * 16}};
+    for (const auto& range : ranges) {
+        KeptOutScan scan;
+        const std::vector<KeptOutCode> codes =
+            codes_writing_into(pad.code_list, pad.code_list_bytes, range[0], range[1], &scan, 1, false);
+        char text[160];
+        // A scan that stopped early (a code type it can't follow, a goto
+        // that may jump past the list's end) can't vouch for the rest of the
+        // list, as plan_codes_left_out also takes it (CodeRabbit CLI).
+        if (!scan.valid || scan.out_of_memory || !scan.complete || scan.jump_out_line != 0) {
+            std::snprintf(text, sizeof(text), "the code list's writes into 0x%08x-0x%08x can't be checked",
+                          static_cast<unsigned>(range[0]), static_cast<unsigned>(range[1]));
+        } else if (!codes.empty()) {
+            std::snprintf(text, sizeof(text), "line %u of the code list writes at 0x%08x, inside 0x%08x-0x%08x",
+                          static_cast<unsigned>(codes.front().line), static_cast<unsigned>(codes.front().address),
+                          static_cast<unsigned>(range[0]), static_cast<unsigned>(range[1]));
+        } else if (scan.too_long != 0) {
+            std::snprintf(text, sizeof(text), "a long string write in the code list lands in 0x%08x-0x%08x",
+                          static_cast<unsigned>(range[0]), static_cast<unsigned>(range[1]));
+        } else {
+            continue;
+        }
+        why = text;
+        return true;
+    }
+    return false;
+}
+
 // Before the <memory> patches, on the game as loaded: where each extra's
 // blob goes, and whether it can go in at all. `out.pad` holds what
 // prepare_gc_pads found. Says in boot.log what is off and why.
@@ -1864,16 +1936,7 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     if (mem2_top_extras) {
         // The adapter may be absent or fail its own plan. Each other extra
         // still needs a known mapping and the rewrites at install time.
-        std::vector<CodeRange> text;
-        if (try_reserve(text, kDolTextSections)) {
-            for (std::size_t i = 0; i < kDolTextSections; ++i) {
-                const DolSection& section = dol.sections[i];
-                if (section.used())
-                    text.push_back({section.address, reinterpret_cast<const std::uint8_t*>(section.address),
-                                    section.size});
-            }
-            out.mem2_extra_code = scan_mem2_code(text);
-        }
+        scan_extras_mem2_code(dol, out.mem2_extra_code);
         mem2_top_extras = mem2_extra_code_known(out.mem2_extra_code, mem2_why);
         if (!mem2_top_extras) whole_mem1_why = mem2_why.c_str();
     }
@@ -2041,20 +2104,59 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     }
     reserve_top(out.fault.active, out.fault.new_arena2_hi);
     // The Wii Remote log and the Wii U Pro Controller translator: below all
-    // of the above, when the menu saw a Pro Controller.
+    // of the above, when the menu saw a Pro Controller. A code build has no
+    // room for the log (MEM1's top and MEM2's bottom are the mod's), so it
+    // gets the translator alone, at MEM2's top like the adapter's code and
+    // the crash recorder, through jumps in low memory (#710: a Pro worked
+    // in Brawl but not in Super Smash Bros. REX).
     std::string why;
     const PadPairings pairings = ReadPadPairings();
-    const bool wanted = wpad_log_wanted(pairings.pro.size(), out.pad.active, why);
+    const bool translator_alone = wants_translator_alone(ctx.code_build, ctx.clears_mem1_top);
+    const char* const what = translator_alone ? "Pro Controller translation" : "Wii Remote log";
+    const bool wanted = translator_alone ? pro_translator_alone_wanted(pairings.pro.size(), why)
+                                         : wpad_log_wanted(pairings.pro.size(), out.pad.active, why);
     if (!wanted) {
         // Said only when a setting turned it off or a Pro is paired: most
         // launches never want it.
-        if (why == "wpad_log = off" || !pairings.pro.empty()) logf("Wii Remote log: off: %s\n", why.c_str());
+        if (why == "wpad_log = off" || why == "pro_controller = off" || !pairings.pro.empty())
+            logf("%s: off: %s\n", what, why.c_str());
     } else if (ctx.gx_protected) {
-        logf("Wii Remote log: off: the game checks its own code (MetaFortress)\n");
-    } else if (whole_mem1 && !mem2_top_extras) {
+        logf("%s: off: the game checks its own code (MetaFortress)\n", what);
+    } else if (whole_mem1 && !mem2_top_extras && !translator_alone) {
         logf("Wii Remote log: off: %s\n", whole_mem1_why);
     } else if (debug_off("wpadlog")) {
-        logf("Wii Remote log: off: debug_off\n");
+        logf("%s: off: debug_off\n", what);
+    } else if (translator_alone) {
+        logf("Pro Controller translation: on (%s): the translator alone, at MEM2's top (a code build has no room "
+             "for the Wii Remote log)\n",
+             why.c_str());
+        // Its code runs from MEM2, which a game built with a 2009 or later
+        // SDK maps for data only: the set-ups are scanned as for Resident
+        // Evil 4, and rewritten at install (install_game_extras) when the
+        // scan knows them; in a shape it doesn't know, the translator stays
+        // out (CodeRabbit CLI).
+        Mem2CodeScan scan;
+        const std::uint32_t no_ios[4] = {0, 0, 0, 0};
+        const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
+        if (!scan_extras_mem2_code(dol, scan)) {
+            logf("Pro Controller translation: off: no room to scan the game's MEM2 set-ups\n");
+        } else if (!mem2_extra_code_known(scan, why)) {
+            logf("Pro Controller translation: off: %s\n", why.c_str());
+        } else if (!plan_wpad_log(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
+                                  no_ios, known_ioctlv, pairings.pro, true, false, patches, out.wlog, why,
+                                  hook_placement(kWlogVeneers))) {
+            logf("Pro Controller translation: off: %s\n", why.c_str());
+        } else if (translator_meets_codes(out.pad, out.wlog, why)) {
+            logf("Pro Controller translation: off: %s\n", why.c_str());
+            out.wlog = WpadLogHook{};
+        } else {
+            logf("Pro Controller translation: at 0x%08x-0x%08x (MEM2 arena end 0x%08x)\n",
+                 static_cast<unsigned>(std::min(out.wlog.code_base, out.wlog.state_base)),
+                 static_cast<unsigned>(std::max(out.wlog.code_base + out.wlog.code_bytes,
+                                                out.wlog.state_base + out.wlog.state_bytes)),
+                 static_cast<unsigned>(out.wlog.new_arena2_hi));
+            if (out.mem2_extra_code.sites.empty()) out.mem2_extra_code = std::move(scan);
+        }
     } else {
         logf("Wii Remote log: on (%s)\n", why.c_str());
         std::uint32_t known_ios[4] = {0, 0, 0, 0};
@@ -2149,7 +2251,7 @@ void install_game_extras(GameExtras& extras) {
         if (!install_mem2_extra_code(extras.mem2_extra_code, memory, extras.ledger, why)) {
             if (extras.shot.active) logf("Screenshots: off: %s\n", why.c_str());
             if (extras.fault.active) logf("Game crashes: not recorded: %s\n", why.c_str());
-            if (extras.wlog.active) logf("Wii Remote log: off: %s\n", why.c_str());
+            if (extras.wlog.active) logf("%s: off: %s\n", wlog_name(extras.wlog), why.c_str());
             extras.shot.active = false;
             extras.fault.active = false;
             extras.wlog.active = false;
@@ -2180,7 +2282,8 @@ void install_game_extras(GameExtras& extras) {
 void install_wpad_log_last(GameExtras& extras) {
     if (extras.wlog.active) {
         std::string why;
-        if (!install_wpad_log(extras.wlog, why)) logf("Wii Remote log: off: %s\n", why.c_str());
+        if (!install_wpad_log(extras.wlog, why, &extras.ledger))
+            logf("%s: off: %s\n", wlog_name(extras.wlog), why.c_str());
         else if (extras.pad.active && extras.wlog.record) log_pad_diagnostics(extras.pad.code_base, extras.wlog.print_entry);
     }
     // Keep shared mappings after the codes only if an extra actually went
@@ -3240,6 +3343,18 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // blobs there were wiped and the screenshot hook then wrote through a
     // null state (the crash at Start Game on a console; in Dolphin too).
     const bool clears_mem1_top = game_clears_mem1_top(probe.header.game_id);
+    // A code build's Pro Controller translator is planned with the other
+    // extras, after boot.log ends when a virtual SD card is on the SD card
+    // (Super Smash Bros. REX in #710): whether it was wanted is said now,
+    // while the log is open, and where it went with the extras (or on
+    // screen).
+    if (wants_translator_alone(code_build, clears_mem1_top)) {
+        std::string why;
+        if (pro_translator_alone_wanted(ReadPadPairings().pro.size(), why))
+            logf("Pro Controller translation: wanted (%s); where it goes is planned with the extras below (on screen "
+                 "if this log ends first)\n",
+                 why.c_str());
+    }
     // Twilight Princess keeps MEM2's bottom for itself whatever the arena
     // says: its working data goes to MEM2's top instead. MEM1 stays usable
     // for code, the controller stand-in and the return stub.
@@ -4279,7 +4394,13 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // onto the stack before the resident's data goes over this loader's MEM2
     // (note_pad_before_codes and keep_pad_after_codes, around the codes' run).
     PadKeep pad_keep = pad_keep_of(extras.pad, extras.ledger);
-    const CodeLedger code_ledger = extras.ledger;
+    TranslatorKeep translator_keep = translator_keep_of(extras.wlog);
+    CodeLedger code_ledger = extras.ledger;
+    // The MEM2 mappings the extras keep without the translator, for when it
+    // comes out after the codes: with no other blob there, they are left as
+    // the codes made them, as they are when the adapter's code comes out.
+    const bool mappings_without_translator =
+        code_ledger.mappings_needed_by_extras && (extras.runtime_mem2_code || extras.has_mem2_extra_code(false));
     // The last moment for the menu's music: libogc shuts down next, and
     // the game then takes the DSP and the audio interrupt.
     LaunchMusicEnd("the game starts next");
@@ -4299,10 +4420,18 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     if (options.ctgpr) start_ctgp_memory_map(*options.ctgpr);
     if (codes_first && !debug_off("prerun")) {
         note_pad_before_codes(pad_keep);
+        note_translator_before_codes(translator_keep);
         run_codes_before_game();
         // The adapter's hooks need MEM2 mapped for code and their memory as
-        // it was before the codes; out again where a code changed it.
-        keep_pad_after_codes(pad_keep, code_ledger);
+        // it was before the codes; out again where a code changed it. The
+        // translator's hook likewise (#710).
+        const bool translator_stays = translator_stays_after_codes(translator_keep);
+        if (!translator_stays) {
+            logf("Pro Controller translation: off: a code changed its memory, or gave it to the game's heap, in the "
+                 "codes' run before the game; its hook is taken back out\n");
+            code_ledger.mappings_needed_by_extras = mappings_without_translator;
+        }
+        keep_pad_after_codes(pad_keep, code_ledger, translator_stays);
     }
     if (!late.empty()) {
         // The start file's parts over this loader: the stub, its table and
