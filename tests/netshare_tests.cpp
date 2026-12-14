@@ -1113,12 +1113,11 @@ void smb_signing() {
         char data[4] = {};
         EXPECT(client.read("game.iso", 0, data, 4, error) && std::memcmp(data, "data", 4) == 0);
         EXPECT(server.signed_requests >= 6 && server.unsigned_requests == 0);
-        // The game can't sign its reads yet: Play is refused, clearly.
+        // The game goes on signing its reads with the session's key.
         server.socket = 7;
         StreamHandle handle;
-        EXPECT(!client.hand_off("game.iso", handle, error));
-        EXPECT(error.find("signing") != std::string::npos);
-        EXPECT(!handle.signing && handle.socket == -1 && server.socket == 7);
+        EXPECT(client.hand_off("game.iso", handle, error));
+        EXPECT(handle.signing && handle.socket == 7 && handle.signing_key == server.signing_key);
     }
 
     // Not required: nothing is signed, and the game may play.
@@ -1366,20 +1365,6 @@ void smb_signing() {
             Client edge_client(edge);
             EXPECT(edge_client.connect(address, error) == test.second);
         }
-    }
-
-    // Play on a signing server is refused before any CREATE goes out.
-    {
-        Server server;
-        server.challenge = true;
-        server.require_signing = true;
-        server.key_exchange = true;
-        Client client(server);
-        EXPECT(client.connect(address, error));
-        const unsigned before = server.creates;
-        StreamHandle handle;
-        EXPECT(!client.hand_off("game.iso", handle, error));
-        EXPECT(server.creates == before && error.find("signing") != std::string::npos);
     }
 
     // A server with a domain name: the proof and the session key use the

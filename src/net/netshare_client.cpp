@@ -950,13 +950,6 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
     out = StreamHandle{};
     std::string path;
     if (!state_ || !state_->path(relative, path, error)) return false;
-    if (state_->smb && state_->exchange.signing) {
-        // The in-game runtime does not sign its READs yet (#715's second
-        // part), and the server would refuse them in the middle of the
-        // game. Refuse here, at Play, before any further request goes out.
-        error = "this SMB server requires signing, which playing a game from a share does not support yet";
-        return false;
-    }
     Entry entry;
     if (!stat(relative, entry, error)) return false;
     if (entry.is_folder) {
@@ -985,8 +978,6 @@ bool Client::hand_off(const std::string& relative, StreamHandle& out, std::strin
         out.session_id = (std::uint64_t{le32(session + 4)} << 32) | le32(session);
         out.tree_id = state.smb->tree_id;  // made native by rift_smb_tree
         std::memcpy(out.file_id.data(), handle, out.file_id.size());
-        // Signing was refused above, so these stay unsigned for now; the
-        // fields are for the runtime's signing, still to come (#715).
         out.signing = state.exchange.signing;
         if (out.signing) out.signing_key = state.exchange.signing_key;
     } else {
