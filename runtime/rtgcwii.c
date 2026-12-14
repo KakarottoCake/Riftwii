@@ -69,7 +69,7 @@ void rtgcwii_pads(struct rtgcwii* w, const uint8_t* status, uint32_t now) {
 #if defined(RT_PAD_FORM_NUNCHUK)
             w->hold[i] = rtshape_nunchuk_buttons(&p);
 #elif defined(RT_PAD_FORM_SIDEWAYS)
-            w->hold[i] = rtshape_sideways_buttons(&p);
+            w->hold[i] = rtshape_sideways_menu(&w->shape, i, rtshape_sideways_buttons(&p));
 #elif defined(RT_PAD_FORM_POINTING)
             w->hold[i] = rtshape_pointing_buttons(&p);
 #else

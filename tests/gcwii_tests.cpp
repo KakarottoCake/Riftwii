@@ -331,6 +331,41 @@ void TestHomeOnUsbPadsNumber() {
     EXPECT_EQ(rthome_stand_in(&a, 1200), RTHOME_NO_CHANNEL);
 }
 
+// A port marked RTHOME_PORT_NO_COMBO (a USB pad whose own HOME opens the
+// HOME Menu, pad_home_check): its combo starts nothing, however long it's
+// held; the same combo on another port still does.
+void TestHomeComboSkipsOwnHome() {
+    const auto fresh_home = [] {
+        rthome h;
+        std::memset(&h, 0, sizeof(h));
+        h.hold = 100;
+        h.press = 50;
+        h.wait = 1000;
+        h.linger = 100;
+        h.channel = RTHOME_NO_CHANNEL;
+        h.selected = RTHOME_NO_SELECTION;
+        for (std::uint32_t c = 0; c < 4; ++c) rthome_probed(&h, c, -1);
+        return h;
+    };
+    // Port 0's USB pad plays number 1 and has its own HOME; port 1 is the
+    // adapter's GameCube controller, with no number of its own.
+    const std::uint32_t map = 0xFFF0u | RTHOME_PORT_NO_COMBO;
+    rthome h = fresh_home();
+    Pads pads;
+    pads.plug(0, kGcCombo);
+    rthome_pads_map(&h, pads.s, 1000, 1u << 0, 0u, map);
+    rthome_pads_map(&h, pads.s, 1200, 1u << 0, 0u, map);
+    rthome_pads_map(&h, pads.s, 5000, 1u << 0, 0u, map);
+    EXPECT_EQ(rthome_stand_in(&h, 5000), RTHOME_NO_CHANNEL);
+    rthome g = fresh_home();
+    Pads adapter;
+    adapter.plug(0, kGcCombo);
+    adapter.plug(1, kGcCombo);
+    rthome_pads_map(&g, adapter.s, 1000, 1u << 0, 0u, map);
+    rthome_pads_map(&g, adapter.s, 1200, 1u << 0, 0u, map);
+    EXPECT_EQ(rthome_stand_in(&g, 1200), 1u);  // port 1's, on the lowest free number
+}
+
 // When the blob calls the game's PADRead itself: only when the game hasn't
 // within 50 ms, at most every 8 ms, and never fooled by the time base's low
 // word wrapping (a signed difference 35 s after the game's one PADRead
@@ -936,6 +971,7 @@ int main() {
     TestUsbExtraButtons();
     TestHomeOnOwnChannel();
     TestHomeOnUsbPadsNumber();
+    TestHomeComboSkipsOwnHome();
     TestShouldRead();
     TestRealCheckDue();
     TestPressBetweenReadsAndLateCallback();

@@ -212,6 +212,11 @@ typedef struct gcad_pad {
  * Controller's L, R, ZL and ZR come from the bits above, not from the
  * GameCube L, R and Z (a pad without it keeps the GameCube shape). */
 #define GCAD_EXTRA_SHOULDERS 0x40u
+/* The pad has a HOME button of its own (a layout's Home key, an Xbox 360
+ * pad's Guide, a Switch Pro's HOME), held or not. Played by a Wii
+ * controller stand-in, that HOME opens the game's HOME Menu, so the combo
+ * on its port doesn't (pad_home_check). */
+#define GCAD_EXTRA_HAS_HOME 0x80u
 /* Only a Wii controller stand-in reads them (RT_PAD_STANDIN: those pad
  * builds, whose driver is built with it and the form too, and the host
  * tests), and not the one the other way round (RT_PAD_FORM_GAMECUBE,

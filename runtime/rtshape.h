@@ -93,6 +93,12 @@ struct rtshape {
      * it (the HOME Menu's own stand-in has its pointer there; Grant, 5 Dec
      * console run, Mario Kart Wii). In every build, as above. */
     uint32_t menu;
+    /* The sideways form's A and B (its 2 and 1) as the Wii Remote's A and
+     * B while that menu runs (rtshape_sideways_menu): two bits a slot (A,
+     * then B, at slot * 2), ab_down for held, ab_menu for a press that
+     * began while the menu ran. In every build, as above. */
+    uint32_t ab_down;
+    uint32_t ab_menu;
 };
 
 /* A Wii controller at one moment, in the Wii's own terms: the buttons,
@@ -138,6 +144,17 @@ struct rtshape_out {
 uint32_t rtshape_classic_buttons(const struct rtsrc_sample* p);
 uint32_t rtshape_nunchuk_buttons(const struct rtsrc_sample* p);
 uint32_t rtshape_sideways_buttons(const struct rtsrc_sample* p);
+#ifdef RT_PAD_FORM_SIDEWAYS
+/* Slot `port`'s sideways buttons `hold` (rtshape_sideways_buttons) with
+ * the game's HOME Menu in mind: a press of A or B that began while the
+ * menu runs (rtshape.menu) is the Wii Remote's A or B, the buttons that
+ * menu takes, not 2 or 1, until it is let go (Grant, 13 Dec console run:
+ * a DualSense's Circle, the GameCube A, picked nothing in Super Paper
+ * Mario's HOME Menu). A press that began outside it keeps its 2 or 1 until
+ * let go, so the press that closes the menu doesn't reach the game as a 2,
+ * nor one held from the game pick in the menu. */
+uint32_t rtshape_sideways_menu(struct rtshape* sh, uint32_t port, uint32_t hold);
+#endif
 /* Pointing (#587, 22 Nov: a Wii Remote held upright, pointed at the
  * screen, no Nunchuk): A as A, B as B, X as 1, Y as 2, Z as -, Start as +,
  * the D-pad as the D-pad (not turned); the control stick is the pointer,

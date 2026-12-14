@@ -1163,14 +1163,28 @@ static void pad_gcwii_home_status(struct rt_pad_context* c, uint8_t* status, con
     }
 }
 #else
+#if GCAD_EXTRAS
+/* A USB pad's own HOME (the only HOME this stand-in's Classic Controller
+ * gets) as the Wii Remote's HOME too: a game that reads only the Wii Remote
+ * still opens its HOME Menu with it, as a player could press both on real
+ * ones (Grant, 12 Dec). pad_home_check leaves such a pad out of the combo. */
+static uint32_t pad_cl_home_as_remote(uint32_t classic) { return classic & RTHOME_CL_HOME ? RTHOME_WR_HOME : 0u; }
+#endif
 /* The permanent stand-in's status on `chan` (rtgcwii.h): the Classic
- * Controller alone, the Wii Remote's own buttons and pointer at rest. */
+ * Controller alone but for HOME (pad_cl_home_as_remote), the Wii Remote's
+ * other buttons and its pointer at rest. */
 static void pad_gcwii_status(struct rt_pad_context* c, uint32_t chan, uint8_t* status, uint32_t takes) {
     struct pad_classic p;
     uint32_t i;
     (void)takes;  /* the Classic Controller's KPAD read takes its words; it has no shake */
     rtgcwii_classic((struct rtgcwii*)(uintptr_t)c->gcwii, chan, &p.hold, &p.trig, &p.release, p.axes);
+#if GCAD_EXTRAS
+    p.remote_hold = pad_cl_home_as_remote(p.hold);
+    p.remote_trig = pad_cl_home_as_remote(p.trig);
+    p.remote_release = pad_cl_home_as_remote(p.release);
+#else
     p.remote_hold = p.remote_trig = p.remote_release = 0;
+#endif
     for (i = 0; i < 2; ++i) p.pointer[i] = 0;
     p.menu_open = 0;
     pad_classic_status(c, status, &p);
@@ -1270,19 +1284,35 @@ static void pad_home_check(struct rt_pad_context* c, const uint8_t* status, uint
     {
         const uint32_t own = pad_gcwii_own(c), taken = pad_home_taken(c);
         uint32_t map = RTHOME_PORT_MAP_SAME;
+#if RTGCWII_USB_ONLY || (GCAD_EXTRAS && !defined(GCAD_ADAPTER_ONLY))
+        const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
+        uint32_t ch;
+#endif
 #if RTGCWII_USB_ONLY
         /* Default's USB pads play numbers apart from their ports: the combo
          * on a USB pad's port starts the HOME Menu on the number that pad
          * plays, and on any other port (the adapter's controllers) on a free
          * one, never a player's (CodeRabbit). */
-        const struct rtgcwii* w = (const struct rtgcwii*)(uintptr_t)c->gcwii;
-        uint32_t ch;
         if (w && w->usb_only) {
             map = RTHOME_PORT_MAP_NONE;
             for (ch = 0; ch < RTGCWII_CHANNELS; ++ch) {
                 const uint32_t port = rtgcwii_usb_port(w, ch);
                 if (port < RTGCWII_CHANNELS) map = (map & ~(0xFu << (port * 4u))) | (ch << (port * 4u));
             }
+        }
+#endif
+#if GCAD_EXTRAS && !defined(GCAD_ADAPTER_ONLY) /* the adapter-only blob has no USB pads */
+        /* A USB pad with a HOME button of its own, played by a stand-in:
+         * that HOME opens the HOME Menu (as a Classic Controller's, the Wii
+         * Remote's too: pad_cl_home_as_remote, so in a game that reads only
+         * the Wii Remote as well), so the combo on its port doesn't (Grant,
+         * 12 Dec: on a DualSense as a Classic Controller, both did).
+         * A port whose pad plays no stand-in keeps it, as a GameCube
+         * controller's. */
+        for (ch = 0; w && ch < RTGCWII_CHANNELS; ++ch) {
+            const uint32_t plays = (map >> (ch * 4u)) & 0xFu;  /* `ch` is a port here */
+            if (plays < RTGCWII_CHANNELS && ((own >> plays) & 1u) && (w->extra[ch] & GCAD_EXTRA_HAS_HOME))
+                map = (map & ~(0xFu << (ch * 4u))) | (RTHOME_PORT_NO_COMBO << (ch * 4u));
         }
 #endif
         rthome_pads_map(&c->home, status, t, own, taken, map);
@@ -2802,7 +2832,11 @@ PAD_SEGMENT(unified) void pad_on_unified(struct rt_pad_context* c, int32_t chan,
 #endif
             for (i = 0; i < count; ++i) {
                 uint8_t* entry = status + (uint32_t)i * c->kpad_unified_bytes;
+#if GCAD_EXTRAS
+                rthome_wpad_status(entry, pad_cl_home_as_remote(hold), hold);
+#else
                 rthome_wpad_status(entry, 0, hold);
+#endif
 #ifndef RT_PAD_FORM_GAMECUBE
                 rtsrc_classic_put(entry + RTSRC_RAW_CL, axes);
 #endif

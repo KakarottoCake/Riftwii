@@ -175,6 +175,11 @@ Now RiftWii has its own channel on the Wii Menu. It also lets games go
   own GameCube ports? Hold **L, R, Z and Start** for two seconds to open
   the game's HOME Menu; **Start** is its HOME button there. In the
   Wii's own ports, plug the controller in before you start the game.
+  A USB controller with a HOME button of its own (an Xbox 360 pad's
+  Guide, a Switch Pro Controller's HOME, or a PlayStation pad's PS button
+  where its layout has a Home key, as RiftWii's own layouts do) playing
+  as a Classic Controller or a Wii Remote opens it with that button, in
+  every game; the combo doesn't on it.
   **Settings > Games > Leaving a game > HOME only** turns the combo off.
   (To land on the Wii Menu instead: **Settings > Games > Quitting a
   game > Wii Menu**.)
