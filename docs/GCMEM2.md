@@ -1,9 +1,11 @@
 # GameCube games: RiftWii's code out of the game's memory
 
-A design for giving GameCube games back the part of their 24 MB that
-RiftWii's GameCube code takes today, by running that code from the Wii's
-extra memory (MEM2) instead. The split into a small front and a MEM2 body
-is still a proposal.
+How GameCube games got back most of the part of their 24 MB that
+RiftWii's GameCube code took, by running that code from the Wii's extra
+memory (MEM2) instead: a small front stays in MEM1 and the body runs from
+MEM2. Built in December 2026; "What was built" and "Results so far" at the
+end say how it turned out. The sections in between are the design as it
+was written, kept for its reasoning.
 
 ## Why
 
@@ -193,6 +195,42 @@ through a save, the crash screen (`gc/test/crash`) and the way back:
 
 Then a test build for testers on a Wii and a vWii.
 
+## What was built
+
+- **The front** (`gc_entry.S`, subsections 0 to 2): the header and the
+  hook tables, then the replay and continue slots, then one 16-byte
+  record per entry point (`GC_FRONT`). The loader's `install_gc_front`
+  copies the front to MEM1 and turns each record into a far jump to the
+  body (`lis`/`ori r12`, `mtctr`, `bctr`). For a hook with a replay it
+  also writes the opposite far jump into the body's own replay slot, so
+  the body reaches the front's slot, next to the game. 2,700 bytes for
+  every game tested, plus 32 bytes after it for ARAM.
+- **Entry points that are not a function's first word.** The libogc DI
+  start slots (`gc_di_common`) are entered mid-function, where r12 and CTR
+  may be live, and a stray jump into the memory card's landing
+  (`gc_stray_entry`) must show them in the crash report as they were. Their
+  front entries save both on the stack before the far jump, and the body
+  puts them back first. A program the game loads itself
+  starts through `li r0,index` and the front's jump, which already used
+  r12 and CTR. Early exceptions reach the body by their own full-address
+  `rfi`, as before.
+- **ARAM's scratch.** The game's own `ARStartDMA` still runs for its
+  interrupt and needs a MEM1 address for the hardware's 32 bytes, so the
+  context now holds that address (`aram_scratch`) and the 32 bytes sit
+  after the front.
+- **The body** runs from MEM2 after the memory card's image, before the
+  data buffers (`plan_gc_mem2`, host-tested in `tests/gclayout_tests.cpp`).
+  It is staged with the card's image and MEM2's data and moved there in the
+  one copy before the jump, then flushed from the data cache and
+  invalidated in the instruction cache. The context is kept in the loader
+  until that copy (`launch_context`); a program the game loads itself
+  still switches its words in the front and the context.
+- **The crash screen** keeps its MEM1 bounds from the loader
+  (`crash_top_reserved`) rather than from the context's address, and a
+  crash in RiftWii's own code records the instruction from MEM2 too.
+- `tools/gc_hooks_emutest.py` now enters each hook through the front, with
+  the body at a MEM2 address, as a game does.
+
 ## Results so far
 
 - 22 November 2026, Dolphin, SpongeBob SquarePants: The Movie (USA,
@@ -205,3 +243,40 @@ Then a test build for testers on a Wii and a vWii.
     crash. 30 minutes without the squeeze, no crash either. The tester's
     crash (PAL, GGVP78: a DSI reading 0x0C0D0F2C through a pointer that is
     not one) has not been seen here.
+- 14 December 2026, Felk Dolphin, test builds of this change and of main
+  side by side (`riftwii/gc/test/mem2code` on, so every run also checks
+  that MEM2 still runs code after the game's OSInit: `RUN!` in all of
+  them). The front is 2,700 bytes in every game; the body 77,056 bytes
+  from an ISO and 93,600 from an RVZ. The game's arena top before and
+  after:
+  - from an ISO, 75,488 bytes more: Luigi's Mansion, Super Smash Bros.
+    Melee, SpongeBob SquarePants: The Movie and Battle for Bikini Bottom
+    DELUXE (`0x817E1920` to `0x817F4000`), Soulcalibur II (`0x817E38E0` to
+    `0x817F5FC0`), Sonic Riders Tournament Edition (`0x817DB740` to
+    `0x817EDE20`);
+  - from an RVZ, 92,032 bytes more: Melee, Super Mario Sunshine, Mario
+    Golf: Toadstool Tour and 007 Nightfire (`0x817DD880` to `0x817F4000`),
+    The Wind Waker, Paper Mario: The Thousand-Year Door and Pikmin 2
+    (`0x817CD880` to `0x817E4000`), Baten Kaitos (`0x817BD880` to
+    `0x817D4000`);
+  - Sonic Adventure 2 Battle (the lower reservation): its arena now starts
+    74,816 bytes lower (`0x803D8720` to `0x803C62E0`).
+- Every game but Sonic Riders reached the same screen as main's build with
+  the same presses (menus, character select, Luigi in the mansion), with
+  its disc reads, sound and controller reads counting. Battle for Bikini
+  Bottom DELUXE, without #790's smaller graphics cache, played its first
+  cutscene after a new game and reached SpongeBob's house: the crash a
+  tester hit there needed less than the room this gives back.
+- Also as on main: the crash screen's test in Luigi's Mansion (the same
+  registers recorded; the crashed instruction is now recorded from MEM2
+  too), Reset restarting Super Mario Sunshine, a save written to the
+  memory card (Sunshine's new file), 007 Nightfire switching between the
+  programs it loads itself, and the disc change test in Baten Kaitos (it
+  forces the change in the opening movie, which breaks the movie on both
+  builds). `tools/gc_hooks_emutest.py` passes through the front;
+  `tools/gc_io_emutest.py` fails the same 7 of its 29 tests as on main.
+- Not shown in Dolphin: Sonic Riders Tournament Edition (libogc) stops at
+  its first disc read here, and main's build does not get as far as a
+  frame in this setup, so the DI start slots' path through the front is
+  for a Wii. Whether a Wii's MEM2 runs code after the game's OSInit is the
+  first thing for a tester to check.

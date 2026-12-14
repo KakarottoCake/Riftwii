@@ -113,6 +113,12 @@ def symbols(path):
     return result
 
 
+def far_jump(address):
+    """lis r12 / ori r12 / mtctr r12 / bctr, as the loader writes them."""
+    return struct.pack(">4I", 0x3D800000 | (address >> 16), 0x618C0000 | (address & 0xFFFF), 0x7D8903A6,
+                       0x4E800420)
+
+
 def context_layout(devkitppc):
     """Ask the target compiler, so tests never duplicate struct offsets."""
     compiler = devkitppc / "bin/powerpc-eabi-gcc"
@@ -642,14 +648,15 @@ def test_fatal_fp_exception(layout):
     # A floating-point program exception (SRR1 0x00100000) is one the game
     # asked for and handles itself (Call of Duty: Finest Hour's divide by
     # zero): the hook sends it to the game's own __OSUnhandledException
-    # through the replay slot, not to the crash screen. The replay slot's
-    # nops and a continue jump set to RETURN stand in for that function.
+    # through the replay slot, not to the crash screen. As the loader does,
+    # the body's replay slot jumps to the front's (MEM1); that slot's nops
+    # and a continue jump set to RETURN stand in for the game's function.
     machine = Machine(layout)
-    replay = machine.functions["gc_replay_fatal"]
-    resume = machine.functions["gc_continue_fatal"]
+    replay = machine.functions["front_replay_fatal"]
+    resume = machine.functions["front_continue_fatal"]
+    machine.uc.mem_write(machine.functions["gc_replay_fatal"], far_jump(replay))
     machine.uc.mem_write(replay, struct.pack(">4I", *([0x60000000] * 4)))
-    machine.uc.mem_write(resume, struct.pack(">4I", 0x3D800000 | (RETURN >> 16), 0x618C0000 | (RETURN & 0xFFFF),
-                                             0x7D8903A6, 0x4E800420))
+    machine.uc.mem_write(resume, far_jump(RETURN))
     context = 0x80030000
     machine.uc.mem_write(context, bytes(0x200))
     machine.uc.mem_write(context + 0x19C, struct.pack(">I", 0x0010B932))

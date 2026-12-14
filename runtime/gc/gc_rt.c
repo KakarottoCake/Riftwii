@@ -3214,7 +3214,7 @@ uint32_t gc_on_ar_dma(struct gc_rt_context* ctx, uint32_t type, uint32_t main, u
         gc_flush((uint32_t)(uintptr_t)scratch, 32);
     }
     gc_ar_hold(ctx, length);
-    return gc_physical((uint32_t)(uintptr_t)ctx->aram_scratch);
+    return gc_physical(ctx->aram_scratch);
 }
 
 /* After the game's own ARStartDMA has started the hardware's 32 bytes:
@@ -3288,6 +3288,9 @@ void gc_on_trace_now(struct gc_rt_context* ctx, uint32_t where) {
  * frame's back chain at 0, its caller's LR at 4 of the frame above),
  * while the frames stay in MEM1 or the private MEM2 worker stack. */
 static int gc_in_mem1(uint32_t a) { return a >= 0x80000000u && a < 0x81800000u && (a & 3u) == 0; }
+/* RiftWii's own code runs from MEM2 (the body, after the memory card's
+ * image), so a crash in it is there; IOS starts above this range. */
+static int gc_in_mem2_code(uint32_t a) { return a >= GC_CARD_IMAGE && a < 0x92D00000u && (a & 3u) == 0; }
 static int gc_stack_frame(const struct gc_rt_context* ctx, uint32_t frame) {
     if ((frame & 3u) != 0) return 0;
     if (frame >= 0x80000000u && frame <= 0x81800000u - 8u) return 1;
@@ -3328,13 +3331,9 @@ static uint32_t gc_card_at(const uint8_t* card, int32_t x, int32_t y) {
     if (x < 0 || y < 0 || x >= (int32_t)GC_CRASH_CARD_W || y >= (int32_t)GC_CRASH_CARD_H) return 0;
     return gc_crash_level(card, GC_CRASH_CARD_W, (uint32_t)x, (uint32_t)y) * 85u;
 }
-/* With the usual layout, RiftWii's memory starts at most this far below
- * the context. With a lower reservation, a frame can be drawn on either
- * side of it, up to MEM1's end. */
-#define GC_CRASH_KEEP_BELOW_CONTEXT 0x8000u
+/* The context is in MEM2, so use the loader's actual MEM1 bounds. */
 static uint32_t gc_crash_frame_limit(const struct gc_rt_context* ctx, uint32_t base) {
     const struct gc_rt_cold* const cold = gc_cold(ctx);
-    if (cold->crash_resident_end == 0) return gc_physical((uint32_t)(uintptr_t)ctx) - GC_CRASH_KEEP_BELOW_CONTEXT;
     if (base < cold->crash_resident_start) return cold->crash_resident_start;
     if (base < cold->crash_resident_end) return 0;
     return cold->crash_top_reserved;
@@ -3529,6 +3528,8 @@ void gc_on_fatal(struct gc_rt_context* ctx, uint32_t exception, uint32_t os_cont
         gc_crash_stack(ctx, (const uint32_t*)(uintptr_t)os_context);
         if (gc_in_mem1(ctx->beat_pc))
             cold->crash_word = gc_read32(gc_physical(ctx->beat_pc) | 0xC0000000u);
+        else if (gc_in_mem2_code(ctx->beat_pc))
+            cold->crash_word = *(const volatile uint32_t*)(uintptr_t)ctx->beat_pc;
     }
     /* The crashed continuation will never resume, but IOS can still DMA
      * into its buffers. Drain it before the fatal trace reuses them. */

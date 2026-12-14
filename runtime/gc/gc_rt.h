@@ -11,9 +11,8 @@
  * callback runs from a separate alarm once its bytes and drive time are
  * ready, as the DI interrupt would have run it.
  *
- * Layout (gc_entry.S): the header below, the trampolines, the C code,
- * then the context. Position independent (linked at two bases and
- * compared); it sits in MEM1 just below the FST, under the game's arena.
+ * Layout (gc_entry.S): the header and short-branch front are copied to
+ * MEM1. The assembly, context and C code run together in MEM2.
  * Storage IPC buffers are in struct gc_rt_cold (MEM2), 32-byte aligned; controller
  * requests and the way back have their own loader-placed memory. */
 #ifndef RIFTWII_GC_RT_H
@@ -26,7 +25,7 @@
 #include "gc_load.h"
 
 #define GC_RT_MAGIC 0x52574744u          /* "RWGD" */
-#define GC_RT_VERSION 14u                /* also in gc_entry.S's header */
+#define GC_RT_VERSION 15u                /* also in gc_entry.S's header */
 #define GC_RT_CONTEXT_MAGIC 0x52574743u  /* "RWGC" */
 
 /* The way back owns its IPC memory even when storage DMA is quarantined. */
@@ -133,6 +132,11 @@ struct gc_rt_header {
     uint32_t hook_tgc_start;
     uint32_t replay_tgc_start;
     uint32_t continue_tgc_start;
+    /* Hook, replay, continue, DI, stray and table offsets refer to the
+     * MEM1 front. Full-address callbacks and state use the MEM2 base. */
+    uint32_t veneers;
+    uint32_t front_bytes;
+    uint32_t fatal_report;
 };
 
 /* libogc. A game built on libogc (Sonic Riders Tournament Edition, a
@@ -664,7 +668,10 @@ struct gc_rt_context {
     /* Where the disc ID is read from (DVDLowReadDiskID): 0, or the packed
      * disc's header when the game is one from a TGC image. */
     uint32_t disc_id_offset;
-    uint8_t aram_scratch[32] __attribute__((aligned(32)));  /* the hardware's own ARAM DMA goes here */
+    /* The game's ARStartDMA expects a MEM1 address. Keep the context's
+     * remaining offsets stable for trace readers. */
+    uint32_t aram_scratch __attribute__((aligned(32)));
+    uint32_t reserved_scratch[7];
     uint8_t alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
     uint8_t beat_alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
     /* The callback heap policy's four r13 displacements, loader-found:

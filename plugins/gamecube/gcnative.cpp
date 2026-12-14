@@ -73,28 +73,11 @@ constexpr std::uint32_t kGameFloor = 0x80003100;
 constexpr std::uint32_t kGcExecParamsOffset = 0xF00;
 constexpr std::uint32_t kBounceBytes = 0x8000;
 constexpr std::uint32_t kBi2Bytes = 0x2000;
-// The blob's data buffers in MEM2 (the layout in LaunchGcNative): after
-// the memory card's image, which follows the game's 16 MB of ARAM, and far
-// below IOS (0x933E0000).
-constexpr std::uint32_t kGcMem2DataMax = 0x00100000;
-// An RVZ game's group buffers and Zstandard's workspace (gc_rvz.h), right
-// after the data buffers: 2 MB, which holds 512 KiB chunks (two decoded
-// groups, one as stored and the decoder's 48 KB), still far below IOS.
-// Nothing needs to be in them at the jump, so they are not staged.
-constexpr std::uint32_t kGcRvzCacheMax = 0x00200000;
+static_assert(GC_CARD_IMAGE == kGcCardBase, "The runtime and loader must agree where ARAM ends.");
 // The stack gc_on_program_start runs on when a program the game loads
 // itself starts (gc_programs.h), in MEM2's data: it drains the I/O and
 // writes the card back, as the restart does on its 4 KB.
 constexpr std::uint32_t kGcProgramStackBytes = 0x2000;
-// The restart's copy of MEM1 as the game starts (Reset, riftwii/gcreset.hpp),
-// after the RVZ's buffers: 24 MB at most, ending at 0x92D00000, still below
-// IOS. Its last 4 KB are the stack the blob puts MEM1 back on.
-constexpr std::uint32_t kGcRestartStackBytes = 0x1000;
-constexpr std::uint32_t kGcRestartEnd = 0x92D00000;
-static_assert(GC_CARD_IMAGE + GC_CARD_MAX_BYTES + GC_CARD_FILE_SECTORS / 8 +
-                  ((GC_CARD_MAX_RUNS * sizeof(gc_card_run) + 31u) & ~31u) +
-                  kGcMem2DataMax + kGcRvzCacheMax + kGcRestartStackBytes < kGcRestartEnd,
-              "The largest memory card must leave room for the blob and Reset.");
 // Both RVZ readers use the same caller-owned decoder workspace.
 constexpr std::uint32_t kGcRvzDecoderBytes = RTZSTD_WORKSPACE_BYTES;
 // Disc audio read ahead (the ring of runtime/gc's gc_rt_stream): about 0.6 s,
@@ -1562,11 +1545,14 @@ std::uint32_t find_gx_set_projection(const Code& code) {
     return count == 1 ? found : 0;
 }
 
-// A piece of RiftWii's part of MEM1 that a program's patches write: its
-// address and length.
+// A program's patches write MEM1 directly, but the context stays staged
+// until the last move. Record its final address in the ELF switch table.
 struct GcResidentPiece {
     std::uint32_t address;
     std::uint32_t bytes;
+    void* staging = nullptr;
+
+    void* storage() const { return staging ? staging : reinterpret_cast<void*>(address); }
 };
 
 std::vector<GcResidentRegion> read_resident(const std::vector<GcResidentPiece>& pieces) {
@@ -1574,16 +1560,43 @@ std::vector<GcResidentRegion> read_resident(const std::vector<GcResidentPiece>& 
     for (const GcResidentPiece& piece : pieces) {
         GcResidentRegion region;
         region.address = piece.address;
-        const auto* bytes = reinterpret_cast<const std::uint8_t*>(piece.address);
+        const auto* bytes = static_cast<const std::uint8_t*>(piece.storage());
         region.bytes.assign(bytes, bytes + piece.bytes);
         state.push_back(std::move(region));
     }
     return state;
 }
 
-void write_resident(const std::vector<GcResidentRegion>& state) {
-    for (const GcResidentRegion& region : state)
-        std::memcpy(reinterpret_cast<void*>(region.address), region.bytes.data(), region.bytes.size());
+void write_resident(const std::vector<GcResidentPiece>& pieces, const std::vector<GcResidentRegion>& state) {
+    for (std::size_t index = 0; index < pieces.size(); ++index)
+        std::memcpy(pieces[index].storage(), state[index].bytes.data(), pieces[index].bytes);
+}
+
+void gc_far_jump(std::uint32_t* words, std::uint32_t address) {
+    words[0] = 0x3D800000 | (address >> 16);      // lis r12,hi
+    words[1] = 0x618C0000 | (address & 0xFFFF);   // ori r12,r12,lo
+    words[2] = 0x7D8903A6;                        // mtctr r12
+    words[3] = 0x4E800420;                        // bctr
+}
+
+// GC_FRONT in gc_entry.S emits one four-word record per entry. Relative
+// calls within the body still land at the original replay labels.
+bool install_gc_front(const gc_rt_header& header, std::uint32_t front, std::uint32_t body, std::uint8_t* stage) {
+    std::memcpy(reinterpret_cast<void*>(front), stage, header.front_bytes);
+    for (std::uint32_t offset = header.veneers; offset < header.front_bytes; offset += 16) {
+        auto* words = reinterpret_cast<std::uint32_t*>(front + offset);
+        const std::uint32_t target = words[0];
+        const std::uint32_t reverse = words[1];
+        const std::uint32_t replay = words[2];
+        if (target < header.front_bytes || target >= header.size || ((target | reverse | replay) & 3)) return false;
+        if (reverse != 0) {
+            if (reverse < header.front_bytes || reverse > header.size - 16 || replay > header.veneers - 32)
+                return false;
+            gc_far_jump(reinterpret_cast<std::uint32_t*>(stage + reverse), front + replay);
+        }
+        gc_far_jump(words, body + target);
+    }
+    return true;
 }
 
 // A program the game loads itself from its ELF file on the disc (`file`),
@@ -2874,13 +2887,16 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // RVZ blob was decompressed into. Pikmin 2 jumped through a header
     // word read after that move, reaching the read hook before OSInit.
     const gc_rt_header h = *reinterpret_cast<const gc_rt_header*>(blob_bytes);
-    if (h.magic != GC_RT_MAGIC || h.version != GC_RT_VERSION || h.size > blob_size) {
+    if (h.magic != GC_RT_MAGIC || h.version != GC_RT_VERSION || h.size > blob_size ||
+        h.veneers < sizeof(h) || (h.veneers & 3) || h.front_bytes <= h.veneers ||
+        (h.front_bytes - h.veneers) % 16 != 0 || h.front_bytes > h.size || h.context_offset < h.front_bytes ||
+        h.program_saved > h.size - GC_PROGRAM_SAVED_BYTES || h.fatal_report >= h.size) {
         error = "the GameCube blob is damaged";
         return false;
     }
     // The context the blob reserves (gc_entry.S) must hold the whole
     // struct: one that ends past the blob writes into what lies above it.
-    if (h.context_offset + sizeof(gc_rt_context) > h.size) {
+    if (h.context_offset > h.size || sizeof(gc_rt_context) > h.size - h.context_offset) {
         error = "the GameCube blob's context is smaller than gc_rt_context";
         return false;
     }
@@ -3131,14 +3147,21 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     }
 
     // The card's table follows its dirty bitmap, next to the blob's data.
-    // Leave the usual full windows for disc data and RVZ buffers.
+    // Keep the body in the same staged move as the card and disc data.
     const auto card_runs_bytes = static_cast<std::uint32_t>(card_runs.size() * sizeof(gc_card_run));
     const std::uint32_t card_runs_addr = card_runs.empty() ? 0 : dirty_addr + dirty_bytes;
     const std::uint32_t card_reserved = dirty_addr - GC_CARD_IMAGE + dirty_bytes + ((card_runs_bytes + 31u) & ~31u);
-    const std::uint32_t kGcMem2Data = GC_CARD_IMAGE + card_reserved;
-    const std::uint32_t kGcRvzCache = kGcMem2Data + kGcMem2DataMax;
-    const std::uint32_t kGcRestartWindow = kGcRvzCache + kGcRvzCacheMax;
-    const std::uint32_t kGcRestartWindowBytes = kGcRestartEnd - kGcRestartWindow;
+    const GcMem2Plan mem2 = plan_gc_mem2(card_reserved, h.size, rvz);
+    if (mem2.body == 0) {
+        error = "There is not enough extra memory for the GameCube runtime.";
+        return false;
+    }
+    const std::uint32_t kGcMem2Data = mem2.data;
+    const std::uint32_t kGcRvzCache = mem2.cache;
+    const std::uint32_t kGcRestartWindow = mem2.restart;
+    const std::uint32_t kGcRestartWindowBytes = mem2.restart_bytes;
+    const std::uint32_t body_bytes = mem2.data - mem2.body;
+    const std::uint32_t context_addr = mem2.body + h.context_offset;
 
     // MEM2, one after another from kGcMem2Data, each 32-byte aligned.
     const std::uint32_t runs_bytes = static_cast<std::uint32_t>(placed.size() * sizeof(gc_rt_run));
@@ -3351,7 +3374,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 #endif
     enum Mem1Piece { kPieceBlob, kPieceCard, kPieceMoved, kPieceLeave, kPieceStubs, kPieceDiSlots, kMem1Pieces };
     std::vector<GcMem1Piece> mem1_pieces(kMem1Pieces);
-    mem1_pieces[kPieceBlob].bytes = h.size;  // the biggest first: it packs best
+    // ARStartDMA passes a MEM1 bus address to the hardware. Its scratch
+    // line follows the front, out of reach of any instruction fetch.
+    const std::uint32_t scratch_offset = (h.front_bytes + 31u) & ~31u;
+    mem1_pieces[kPieceBlob].bytes = scratch_offset + 32;
     mem1_pieces[kPieceCard].bytes = sizeof(gc_card);
     mem1_pieces[kPieceMoved].bytes = kMovedBytes;
     mem1_pieces[kPieceLeave].bytes = kLeaveBytes;
@@ -3449,9 +3475,13 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     }
     // Built here, zeroed, and moved into MEM2 just before the jump with
     // the card's image: the loader's own heap may be where it goes.
-    std::vector<std::uint8_t> mem2_stage(mem2_bytes, 0);
-    auto staged = [&mem2_stage, kGcMem2Data](std::uint32_t mem2_address) {
-        return static_cast<void*>(mem2_stage.data() + (mem2_address - kGcMem2Data));
+    std::vector<std::uint8_t> mem2_stage;
+    if (!try_resize(mem2_stage, body_bytes + mem2_bytes)) {
+        error = "There is not enough memory to stage the GameCube runtime.";
+        return false;
+    }
+    auto staged = [&mem2_stage, &mem2](std::uint32_t mem2_address) {
+        return static_cast<void*>(mem2_stage.data() + (mem2_address - mem2.body));
     };
 
     // The layout in the log, and a game whose stack or ArenaLo is above
@@ -3468,10 +3498,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             logf("GameCube: %s is on the list of games that use the top of MEM1. RiftWii put its code and data "
                  "at the bottom from 0x%08x, and the game's arena now starts at 0x%08x.\n",
                  game_id.c_str(), mem1.bottom_start, mem1.arena_lo);
-        logf("GameCube: MEM1, arena top 0x%08x: BI2 0x%08x, DI stand-in 0x%08x, blob 0x%08x (%u bytes, "
-             "context 0x%08x), memory card 0x%08x (%u bytes), way back 0x%08x, code at IOS's counter 0x%08x, ARAM stubs "
+        logf("GameCube: The body runs in MEM2 at 0x%08x (%u bytes), with its context at 0x%08x.\n",
+             mem2.body, h.size, context_addr);
+        logf("GameCube: MEM1, arena top 0x%08x: BI2 0x%08x, DI stand-in 0x%08x, front 0x%08x (%u bytes), "
+             "memory card 0x%08x (%u bytes), way back 0x%08x, code at IOS's counter 0x%08x, ARAM stubs "
              "0x%08x, FST 0x%08x (%u bytes)\n",
-             arena_hi, bi2_addr, di_regs, blob_addr, static_cast<unsigned>(h.size), blob_addr + h.context_offset,
+             arena_hi, bi2_addr, di_regs, blob_addr, h.front_bytes,
              card_addr, static_cast<unsigned>(sizeof(gc_card)), leave_addr, moved_addr, stubs_addr, fst_addr,
              static_cast<unsigned>(fst_max));
         if (di_slots_bytes != 0)
@@ -3502,16 +3534,24 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         }
     }
 
-    // The blob straight into place (clear of RiftWii's heap), its table to
-    // MEM2's stage.
-    std::memcpy(reinterpret_cast<void*>(blob_addr), blob_bytes, h.size);
+    // Keep the linker's offsets, including the header, in the staged body.
+    std::memcpy(mem2_stage.data(), blob_bytes, h.size);
     // The RVZ build's references to Zstandard's tables, for where it now is.
-    if (rvz && !apply_resident_relocs(reinterpret_cast<std::uint8_t*>(blob_addr), h.size, riftwii_gc_rvz_rel,
-                                      riftwii_gc_rvz_rel_size, blob_addr, error)) {
+    if (rvz && !apply_resident_relocs(mem2_stage.data(), h.size, riftwii_gc_rvz_rel,
+                                      riftwii_gc_rvz_rel_size, mem2.body, error)) {
         error = "the GameCube RVZ blob: " + error;
         return false;
     }
-    auto* ctx = reinterpret_cast<gc_rt_context*>(blob_addr + h.context_offset);
+    if (!install_gc_front(h, blob_addr, mem2.body, mem2_stage.data())) {
+        error = "The GameCube runtime's jump table is damaged.";
+        return false;
+    }
+    // The stage can grow for ELF programs and move again for the card.
+    // Keep the live context aligned and stable through the last SD calls.
+    gc_rt_context launch_context;
+    std::memcpy(&launch_context, staged(context_addr), sizeof(launch_context));
+    auto* ctx = &launch_context;
+    ctx->aram_scratch = blob_addr + scratch_offset;
     ctx->io_stack = io_stack_addr;
     // The blob reads its cold state through ctx->cold with no check (gc_rt.h's
     // gc_cold): it must be set, and 32-byte aligned for IOS's buffers in it.
@@ -3522,6 +3562,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         return false;
     }
     ctx->cold = cold_addr;
+    static_cast<gc_rt_cold*>(staged(cold_addr))->crash_top_reserved = top_reserved - 0x80000000u;
     if (bottom_mem1) {
         auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
         cold->crash_resident_start = mem1.bottom_start - 0x80000000u;
@@ -3618,7 +3659,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
              runs2_addr, second.on_usb ? ", on the USB drive" : "", disc_change_addr,
              fst_copy_addr ? ", disc 1's packed FST kept in MEM2 too" : "", static_cast<unsigned>(fst_max));
     }
-    ctx->alarm_entry = blob_addr + h.alarm_entry;
+    ctx->alarm_entry = mem2.body + h.alarm_entry;
     ctx->bounce = bounce_addr;
     ctx->bounce_bytes = kBounceBytes;
     ctx->delay_ticks = 2000;  // about 30 microseconds
@@ -3855,7 +3896,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // and LR, gc_di_common, and back.
         if (ogc) {
             ctx->ogc_create_alarm = ogc_create_alarm;
-            ctx->ogc_alarm_entry = blob_addr + h.alarm_entry_ogc;
+            ctx->ogc_alarm_entry = mem2.body + h.alarm_entry_ogc;
             ctx->di_handler = ogc_di_handler;
             for (std::size_t i = 0; i < di_starts.size(); ++i) {
                 const std::uint32_t site = di_starts[i];
@@ -4427,7 +4468,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             store32(blob_addr + h.continue_fatal + 4, 0x618C0000 | ((unhandled + 4) & 0xFFFF));
         } else if (unhandled != 0) {
             // No replay: a floating-point exception is shown as a crash.
-            store32(blob_addr + h.replay_fatal, 0x48000000u | ((h.hook_fatal + 20 - h.replay_fatal) & 0x03FFFFFCu));
+            gc_far_jump(reinterpret_cast<std::uint32_t*>(blob_addr + h.replay_fatal), mem2.body + h.fatal_report);
         }
         hook(unhandled, h.hook_fatal);
         std::vector<std::uint32_t> moved;
@@ -4493,12 +4534,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 
         return true;
     };
-    // RiftWii's part of MEM1 as it is before any program's patches.
-    std::vector<GcResidentPiece> resident_pieces = {{blob_addr, h.size},
-                                                    {card_addr, static_cast<std::uint32_t>(sizeof(gc_card))},
-                                                    {moved_addr, kMovedBytes},
-                                                    {stubs_addr, kStubBytes}};
-    // The DI start slots, as when they were part of the blob.
+    // A program can change the front and context, never the MEM2 code.
+    std::vector<GcResidentPiece> resident_pieces;
+    resident_pieces.reserve(6);
+    resident_pieces.push_back({blob_addr, h.front_bytes});
+    resident_pieces.push_back({context_addr, sizeof(*ctx), ctx});
+    resident_pieces.push_back({card_addr, sizeof(gc_card)});
+    resident_pieces.push_back({moved_addr, kMovedBytes});
+    resident_pieces.push_back({stubs_addr, kStubBytes});
     if (di_slots_bytes != 0) resident_pieces.push_back({di_slots_addr, di_slots_bytes});
     const std::vector<GcResidentRegion> resident_base = read_resident(resident_pieces);
     if (!patch_program(dol, code, low, ogc, ogc_di_handler, ogc_create_alarm, di_starts, true, error)) return false;
@@ -4590,7 +4633,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: an ELF program the game loads itself, at disc offset 0x%08x (%u bytes, entry "
                      "0x%08x): patched as the disc's own, from here to its last line\n",
                      file.offset, file.size, elf.entry);
-                write_resident(resident_base);
+                write_resident(resident_pieces, resident_base);
                 patched = patch_program(program, program_code, program_low, false, 0, 0, {}, false, why);
             }
             // Its start, to the blob: two words, as patched, run from the
@@ -4694,7 +4737,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                          disc_code.at(elf.entry + 12));
                 }
             }
-            write_resident(resident_main);
+            write_resident(resident_pieces, resident_main);
             log_elf_memory("after patching");
         }
     }
@@ -4710,7 +4753,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // The flags are the context's one word the blob also changes as it
         // runs: every program gets them all (each flag only matters where
         // its hook is).
-        const std::uint32_t flags_address = blob_addr + h.context_offset + offsetof(gc_rt_context, flags);
+        const std::uint32_t flags_address = context_addr + offsetof(gc_rt_context, flags);
         // The memory card is the game's, whichever program runs: when any
         // program hooks it, it stays on for all of them (its image, its
         // file's pieces), so saves still waiting to be written back are
@@ -4719,7 +4762,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         std::vector<std::uint32_t> unswitched = {flags_address};
         if (card_hooked) {
             ctx->card = card_addr;
-            unswitched.push_back(blob_addr + h.context_offset + offsetof(gc_rt_context, card));
+            unswitched.push_back(context_addr + offsetof(gc_rt_context, card));
         }
         // The disc's own program's changes count too: a program that does
         // not set a word (Reset's restart, the IOS guard) must start with
@@ -4744,7 +4787,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             mem2_next = mem2_before;
         } else {
             mem2_bytes = mem2_next - kGcMem2Data;
-            mem2_stage.resize(mem2_bytes, 0);
+            if (!try_resize(mem2_stage, body_bytes + mem2_bytes)) {
+                error = "There is not enough memory to stage the game's other programs.";
+                return false;
+            }
             auto* table = static_cast<gc_programs*>(staged(table_addr));
             table->magic = GC_PROGRAMS_MAGIC;
             table->patch_count = static_cast<std::uint32_t>(program_patches.size());
@@ -4764,7 +4810,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                     values[p * word_count + w] = gc_resident_word(resident_programs[p], words[w]);
             }
             // The stack's top, with a frame's back chain and LR above it.
-            store32(blob_addr + h.program_saved + GC_PROGRAM_SAVED_STACK, stack_addr + kGcProgramStackBytes - 16);
+            auto* stack = static_cast<std::uint32_t*>(staged(mem2.body + h.program_saved + GC_PROGRAM_SAVED_STACK));
+            *stack = stack_addr + kGcProgramStackBytes - 16;
             ctx->flags = program_flags;
             ctx->programs = table_addr;
             logf("GameCube: %u ELF program(s) the game loads itself: %u patch(es) put into the reads that bring "
@@ -4810,17 +4857,17 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // A program the game loads itself may hook the card where the disc's
     // own does not (EA's loader has no card functions of its own).
     const std::uint32_t mem2_card_bytes = card_hooked ? card_reserved : 0;
-    const std::uint32_t mem2_from = kGcMem2Data - mem2_card_bytes;
+    const std::uint32_t mem2_from = mem2.body - mem2_card_bytes;
     std::vector<std::uint8_t> mem2_image;
     if (card_hooked) {
-        if (!try_resize(card_image, card_reserved + mem2_bytes)) {
+        if (!try_resize(card_image, card_reserved + mem2_stage.size())) {
             error = "There is not enough memory to stage the memory card.";
             if (error_code) *error_code = RWP_GC_ERROR_CARD_MEMORY;
             return false;
         }
         if (card_runs_bytes != 0)
             std::memcpy(card_image.data() + (card_runs_addr - GC_CARD_IMAGE), card_runs.data(), card_runs_bytes);
-        std::memcpy(card_image.data() + card_reserved, mem2_stage.data(), mem2_bytes);
+        std::memcpy(card_image.data() + card_reserved, mem2_stage.data(), mem2_stage.size());
         mem2_image.swap(card_image);
     } else {
         mem2_image.swap(mem2_stage);
@@ -4865,12 +4912,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     ctx->card_rca = card.rca;
 
     logf("GameCube: entry 0x%08x, FST 0x%08x, blob 0x%08x (%u bytes), %u run(s), arena top 0x%08x, card fd %d %s\n",
-         dol.entry, fst_addr, blob_addr, static_cast<unsigned>(h.size), static_cast<unsigned>(placed.size()),
+         dol.entry, fst_addr, mem2.body, static_cast<unsigned>(h.size), static_cast<unsigned>(placed.size()),
          arena_hi, card.fd, card.sdhc ? "SDHC" : "SDSC");
     DCFlushRange(reinterpret_cast<void*>(top_reserved), kMem1Top - top_reserved);
     if (bottom_mem1)
         DCFlushRange(reinterpret_cast<void*>(mem1.bottom_start), mem1.arena_lo - mem1.bottom_start);
-    ICInvalidateRange(reinterpret_cast<void*>(blob_addr), h.size);
+    ICInvalidateRange(reinterpret_cast<void*>(blob_addr), h.front_bytes);
     if (di_slots_bytes != 0) ICInvalidateRange(reinterpret_cast<void*>(di_slots_addr), di_slots_bytes);
     ICInvalidateRange(memcard->landing, sizeof(memcard->landing));
 
@@ -4882,7 +4929,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const std::uint32_t xfb_bytes = 640 * 480 * 2;
     ctx->xfb = xfb;
     ctx->xfb_bytes = xfb_bytes;
-    DCFlushRange(ctx, sizeof(*ctx));
+    std::memcpy(mem2_image.data() + (context_addr - mem2_from), ctx, sizeof(*ctx));
     // The picture chosen above, then libogc shut down: RiftWii's
     // shut_down_for_game.
     plugin::host().shut_down_for_game(handover);
@@ -4957,17 +5004,20 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // from may be where it goes; memmove copes with one overlapping copy,
     // and nothing reads the heap after.
     std::memmove(reinterpret_cast<void*>(mem2_from), mem2_image.data(), mem2_image.size());
+    ctx = reinterpret_cast<gc_rt_context*>(context_addr);
     DCFlushRange(reinterpret_cast<void*>(mem2_from), mem2_image.size());
+    ICInvalidateRange(reinterpret_cast<void*>(mem2.body), h.size);
+    __asm__ volatile("sync; isync" ::: "memory");
     // MEM2's test code (gc_rt_cold.mem2_code) is fetched as instructions.
     if (test_mem2_code) ICInvalidateRange(reinterpret_cast<void*>(cold_addr), sizeof(gc_rt_cold));
-    reinterpret_cast<void (*)(std::uint32_t)>(blob_addr + h.trace_now)(GC_TRACE_JUMP);
+    reinterpret_cast<void (*)(std::uint32_t)>(mem2.body + h.trace_now)(GC_TRACE_JUMP);
     // Until the game's OS installs its own exception handlers, every
     // vector goes to the blob's crash screen (gc_on_fatal), so a crash in
     // the first moments shows instead of hanging on an empty vector. Each
     // stub saves r3, SRR0, SRR1 and its number in SPRG0-3 and rfi's to
     // dsi_entry with translation on.
     {
-        const std::uint32_t entry = blob_addr + h.dsi_entry;
+        const std::uint32_t entry = mem2.body + h.dsi_entry;
         for (std::uint32_t vector = 0x2; vector <= 0xD; ++vector) {
             const std::uint32_t stub[] = {
                 0x7C7043A6,                    // mtsprg 0,r3
