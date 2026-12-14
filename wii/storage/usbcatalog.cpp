@@ -2586,7 +2586,9 @@ std::string rvz_warning(const ImageGame& game, bool plain_note_off) {
     }
     if (game_clears_mem1_top(game.id) && game_runs_no_mem2_code(game.id)) {
         // The RVZ's reader has nowhere else to go: the game overwrites it
-        // (Ghostbusters froze in the hotel's elevator on a tester's Wii).
+        // (Ghostbusters froze in the hotel's elevator on a tester's Wii,
+        // before #669 let its runtime run from MEM2's top; no game is
+        // listed so now).
         return "This game overwrites the memory RiftWii needs to play it from an RVZ: it will likely freeze partway. "
                "Use a WBFS or ISO copy.";
     }

@@ -33,9 +33,9 @@ constexpr std::uint32_t kPadVeneerBytes = kPadHookSites * 16;
 constexpr std::uint32_t kPadVeneerRoom = (kPadVeneerBytes + 31u) & ~31u;
 
 enum class PadPlace {
-    Off,      // no pad code: the game clears MEM1's top and runs no code from MEM2 (Ghostbusters)
+    Off,      // no pad code: the game clears MEM1's top and runs no code from MEM2 (no game now; Ghostbusters before #669)
     Mem2,     // the MEM2 arena's bottom, its state right after; veneers at the MEM1 arena's top
-    Mem2Top,  // the MEM2 arena's top with its state; veneers in low memory (code builds, Resident Evil 4)
+    Mem2Top,  // the MEM2 arena's top with its state; veneers in low memory (code builds, Resident Evil 4, Ghostbusters)
     Mem1,     // below MEM1's arena top; state at MEM2's bottom, or top with state_top_floor
 };
 
@@ -43,7 +43,7 @@ struct PadPlaceInput {
     bool code_build = false;         // a code build (Project+): the game's heaps take all of MEM1
     bool clears_mem1_top = false;    // game_clears_mem1_top (Resident Evil 4, Ghostbusters, 007)
     bool keeps_mem2_bottom = false;  // game_keeps_mem2_bottom (Twilight Princess)
-    bool runs_no_mem2_code = false;  // game_runs_no_mem2_code (Ghostbusters)
+    bool runs_no_mem2_code = false;  // game_runs_no_mem2_code (no game listed now)
     bool mem1_asked = false;         // settings.txt debug_off = padmem2: the old place, for a test
 };
 

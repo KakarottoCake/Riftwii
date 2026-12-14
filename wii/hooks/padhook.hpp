@@ -123,8 +123,8 @@ struct PadHook {
     bool code_build = false;
     // The slim pad build (no stand-in, no HOME Menu by controller, no Reset
     // block, only what was plugged in at launch): true only for code builds.
-    // RE4/007 run the full build at MEM2's top; Twilight Princess keeps it
-    // in MEM1. Set by fetch_pad_build so plan_pad_hook picks the same build.
+    // RE4/007/Ghostbusters run the full build at MEM2's top; Twilight
+    // Princess keeps it in MEM1. Set by fetch_pad_build so plan_pad_hook picks the same build.
     bool slim_build = false;
     // In MEM2, a game whose SDK keeps MEM2 for data only (2009 on): its MEM2
     // set-ups, each rewritten by install_pad_hook to map MEM2 for code too

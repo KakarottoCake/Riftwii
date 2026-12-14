@@ -10923,10 +10923,11 @@ static std::string GcDefaultName(const std::string& fromPack, bool usbClassic)
 // on (Grant, console 28 Nov). Default names the form an enabled pack asks
 // for (`fromPack`, empty: none). A code build never takes the stand-in (it
 // needs every byte): said with every form (CodeRabbit on #609). Nor does a
-// game that clears MEM1's top (`clearsMem1Top`: riftwii::game_clears_mem1_top,
-// Resident Evil 4 among them): said for that game wherever a form would be
-// used (Classic Controllers as GameCube controllers too), as boot.log says
-// it at launch.
+// game that clears MEM1's top and can't run code from MEM2 (`clearsMem1Top`:
+// riftwii::game_clears_mem1_top and game_runs_no_mem2_code; no game now,
+// as Resident Evil 4, 007 Quantum of Solace and Ghostbusters get it at
+// MEM2's top): said for that game wherever a form would be used (Classic
+// Controllers as GameCube controllers too), as boot.log says it at launch.
 static std::string GcControllersHelp(const std::string& choice, const std::string& fromPack, bool clearsMem1Top, bool usbClassic)
 {
 	const std::string notHere = clearsMem1Top ? " " + std::string(tr("Not in this game: it clears the memory RiftWii needs for this.")) : std::string();
