@@ -122,7 +122,13 @@ void scan_shares() {
     std::string text;
     std::vector<netshare::Address> addresses;
     std::vector<netshare::ConfigError> errors;
-    if (read_settings(text, g_error) && netshare::parse_config(text, addresses, errors, g_error)) {
+    // One line per step before the first server is asked: a menu that
+    // froze as the scan began (a tester, 2612-629, after Mario Kart Wii)
+    // left no line to say whether the card, the list or the network held it.
+    logf("Network shares: the scan started; reading sd:/riftwii/shares.txt.\n");
+    const bool read = read_settings(text, g_error);
+    if (read) logf("Network shares: shares.txt read (%u bytes).\n", static_cast<unsigned>(text.size()));
+    if (read && netshare::parse_config(text, addresses, errors, g_error)) {
         // Never log the text, including a malformed line: it can contain
         // a password even when the parser cannot recognize the address.
         text.clear();
@@ -130,6 +136,8 @@ void scan_shares() {
             logf("Network shares: skipped shares.txt line %u (%s).\n",
                  static_cast<unsigned>(error.line), error.reason.c_str());
         }
+        logf("Network shares: %u share(s) to scan; making sure the network is up.\n",
+             static_cast<unsigned>(addresses.size()));
         if (!addresses.empty() && NetStart(g_error)) {
             ShareSocket transport;
             netshare::Client client(transport);
