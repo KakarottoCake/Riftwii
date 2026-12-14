@@ -6185,3 +6185,9 @@ msgstr "USB: クラシック"
 
 msgid "USB controllers play as Classic Controllers; the GameCube adapter's controllers don't change. In a game that takes only GameCube controllers, pick GameCube controller to play USB controllers as GameCube controllers."
 msgstr "USBコントローラはクラシックコントローラとして使えます。ゲームキューブアダプターにつないだコントローラは変わりません。ゲームキューブコントローラにしか対応していないゲームでは、「ゲームキューブコントローラ」を選ぶとUSBコントローラがゲームキューブコントローラとして使えます。"
+
+msgid "The Wii Menu sounds start the next time RiftWii starts."
+msgstr "Wiiメニューの効果音は、次にRiftWiiを起動したときから使われます。"
+
+msgid "The Wii Menu music starts the next time RiftWii starts."
+msgstr "Wiiメニューの音楽は、次にRiftWiiを起動したときから流れます。"

@@ -126,6 +126,13 @@ u8* Mem2Alloc(std::size_t bytes);
 // Gives `block` (what Mem2Alloc returned for `bytes`) back when it is the
 // last thing taken; false when another was taken after it.
 bool Mem2Release(u8* block, std::size_t bytes);
+// MEM2 the arena keeps free for the menu's heap, which grows into the same
+// arena. Mem2Alloc's blocks never come back, so whatever takes them late in
+// a session has to stop short of this: the covers' slots (covers.cpp) and
+// the Wii Menu's sounds and music turned on in Settings (wiimenusounds.cpp).
+constexpr std::size_t kMem2KeptForHeap = 12u << 20;
+// MEM2 still free in the arena, above everything Mem2Alloc has taken.
+std::size_t Mem2Free();
 
 // A hover name's rounded box (riftwii/skinpaint.hpp), `w` x `h` plus
 // its shadow's margin; painted once per size and kept.

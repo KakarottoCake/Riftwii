@@ -61,7 +61,7 @@ constexpr int kPoolMin = 49;
 // library of 351 games and 50 channels that had them all (2611-198) ran
 // out of memory at its next download. Its covers take turns instead: the
 // slots longest not drawn are read again when their games come back.
-constexpr std::size_t kKeepFreeForOthers = 12u << 20;
+constexpr std::size_t kKeepFreeForOthers = skin::kMem2KeptForHeap;
 
 std::string CoverPath(const std::string& id) { return std::string(kCoverDir) + "/" + id + ".rwc"; }
 // An empty file: GameTDB had no cover when it was written.
