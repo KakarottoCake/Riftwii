@@ -6,6 +6,7 @@
 #include <gccore.h>
 #include <ogc/cache.h>
 #include <ogc/ipc.h>
+#include <ogc/lwp_watchdog.h>
 #include <ogc/mutex.h>
 #include <sdcard/wiisd_io.h>
 #include <unistd.h>
@@ -204,20 +205,24 @@ bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
     // reached the log, which is on that card. Seen on every SD launch in
     // Gecko: IOS249 lost, the game started on IOS250.
     constexpr int kStepMs = 10;
-    waited_ms = 0;
+    // Real time, not the sleeps added up: each try's open and the lock
+    // take time of their own.
+    const u64 started = gettime();
     for (;;) {
         s32 opened = 0;
+        bool open = false;
         {
             // Each try under the card's lock, as libfat's start-up is
             // (Serial::startup): use_d2x_sd is already on, so another
             // thread could be starting the same device.
             Locked lock;
-            if (open_device(error, opened)) return true;
+            open = open_device(error, opened);
         }
+        waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
+        if (open) return true;
         const bool not_there_yet = opened == kNoSuchDevice;
         if (!not_there_yet || waited_ms >= timeout_ms) return false;
         usleep(kStepMs * 1000);
-        waited_ms += kStepMs;
     }
 }
 

@@ -3780,8 +3780,8 @@ bool activate_image_game(const ImageGame& game, int cios_slot, void*& storage, s
     log_release_heap(released);
     logf("%s: reloaded IOS%d rev %d for slot %d (%s)\n", device_name(game.device), running, revision, cios_slot,
          last_reload_detail().c_str());
-    if (d2x_sd_appeared && d2x_sd_wait_ms > 0) {
-        logf("%s: d2x's SD device appeared %d ms after the reload had finished\n", device_name(game.device),
+    if (d2x_sd_appeared) {
+        logf("%s: d2x's SD device was ready %d ms after the reload had finished\n", device_name(game.device),
              d2x_sd_wait_ms);
     }
     {
