@@ -8,11 +8,17 @@ were reused: the current `nsmbw_15_mario_moved_{h,g}.png` and
 `nsmbw_16_luigi_moved_{h,g}.png` show the opening movie, and
 `nsmbw_18_longrun_end_{h,g}.png` shows the map. They do not prove that run.
 
-Super Mario Galaxy 2 (USA, SB4E01) initially disagreed at update 6978:
-`gal_load_h.png` showed the title and `gal_load_g.png` asked for a Nunchuk.
-Both reported 116 matching checkpoints. No random seed was found, so the
-checks cover selected inputs and disc counts, not the game's screen or state.
+Super Mario Galaxy 2 (USA, SB4E01) now recognizes the host's Nunchuk on
+both consoles. `gal_files_{h,g}.png` shows both pointers at file select;
+`gal_run_{h,g}.png` shows Mario leaning over the Luma in the opening book.
 These are isolated Dolphin runs with empty game saves, not real Wii tests.
+
+Keep both remotes active. At update 21463 in a separate run, the guest's
+remote disconnected and the guest missed the host's confirmation click
+(`gal_ten_{h,g}.png`). Reconnecting restored both pointers but did not undo
+the missed click (`gal_eleven_{h,g}.png`, update 24274). All 404 checkpoints
+still matched. Without a detected random seed the checks cover selected
+inputs and disc counts, not the game's screen or state.
 
 ## Design overview
 
@@ -34,7 +40,9 @@ Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii
 - `peer <ip>:<port>`
 - `players <total>` (2..4, default 2)
 - `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
-- `delay <frames>` (default at least 9 frames, adjusted for round-trip time)
+- `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
+- `delay <frames>` sets the host's base delay (default 9; 0 chooses at least 9 based on round-trip time).
+- `slack <frames>` adds extra frames to the host's base delay, up to 16 frames total. The guest uses the host's result.
 - `batch <frames>` (maximum idle frames held before sending, normally 8)
 - Test switches (for determinism/desync verification): `loss <N>`, `outage <MS> <F>`, `lag <MS>`, `fault <TYPE> <F>`
 

@@ -342,6 +342,16 @@ static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_st
         const uint8_t device = st->cur_slot.seats[seat].dev_type;
         const uint8_t kind = (uint8_t)(device + 1u); /* zero means disconnected */
         uint32_t callback;
+        /* Reconnecting the guest's first remote clears the game's record
+         * of player one's attachment. Repeat the host's event after the
+         * physical remote (mapped to a later seat) comes back. */
+        if (seat < c->local_count && c->local_start != 0) {
+            const uint32_t mapped = c->local_start + seat;
+            if (st->prev_seats[mapped].dev_type == WNET_DEV_NONE &&
+                st->cur_slot.seats[mapped].dev_type != WNET_DEV_NONE) {
+                st->announced[seat] = 0;
+            }
+        }
         if (st->announced[seat] == kind) continue;
         if (seat >= c->local_count && c->kpad_connect && (!kind || !st->announced[seat])) {
             callback = *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + seat * c->kpad_stride);

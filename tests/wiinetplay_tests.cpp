@@ -4,13 +4,40 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <sstream>
 #include <vector>
 
 #include "riftwii/hook.hpp"
+#include "riftwii/wiinetconfig.hpp"
 #include "riftwii/wiinetsearch.hpp"
 #include "rtwnet.h"
 
 namespace {
+
+void test_setup_config() {
+    riftwii::WiinetConfig config;
+    std::string error;
+    auto parse = [&](const std::string& text) {
+        std::istringstream input(text);
+        return riftwii::parse_wiinet_config(input, config, error);
+    };
+    assert(parse("role=host\nport=53800\npeer=127.0.0.1:53801\nseats=2\nslack=3\n"));
+    assert(config.enabled && config.local_count == 2 && config.peer_port == 53801);
+    assert(wiinet_seats_match(config, 1, 0));
+    assert(wiinet_seats_match(config, 2, 4));
+    assert(!wiinet_seats_match(config, 3, 0));
+    assert(!wiinet_seats_match(config, 0, 2));
+    assert(wiinet_delay(config, 10) == WNET_DEFAULT_DELAY + 3);
+    assert(parse("role host\nlocal 1\ndelay 5"));
+    assert(config.local_count == 1 && wiinet_delay(config, 150) == 5);
+    assert(!wiinet_seats_match(config, 2, 0));
+    assert(parse("role host\nplayers 3\nlocal_seats 2\nslack 2\ndelay 0"));
+    assert(config.local_count == 2 && wiinet_delay(config, 160) == 14);
+    assert(wiinet_delay(config, 500) == WNET_MAX_DELAY);
+    assert(!parse("role guest\nseats 257"));
+    assert(!parse("role guest\nseats 2\nplayers 2"));
+    assert(!parse("role host\nslack -1"));
+}
 
 uint32_t float_bits(float v) {
     uint32_t b = 0;
@@ -361,6 +388,7 @@ void test_finder_patterns() {
 }  // namespace
 
 int main() {
+    test_setup_config();
     test_quantization();
     test_kpad_roundtrip_symmetry();
     test_seat_map();

@@ -11,28 +11,11 @@
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
+#include "riftwii/wiinetconfig.hpp"
+
 namespace riftwii::wii {
 
-struct WiinetConfig {
-    bool enabled = false;
-    std::uint8_t role = 1;           // 1=host, 2=guest
-    std::uint16_t local_port = 53800;
-    std::uint32_t peer_ip = 0x7F000001u;
-    std::uint16_t peer_port = 53801;
-    std::uint8_t total_players = 2;
-    std::uint8_t local_count = 1;
-    std::uint8_t delay = 9;          // 0 = auto from RTT
-    std::uint8_t max_batch = 8;
-    bool low_bw = true;
-    bool clock_sync = true;
-    bool di_hold = true;
-    std::uint32_t rng_addrs[4] = {};
-    std::uint32_t fault_type = 0;
-    std::uint32_t fault_frame = 0;
-    std::uint32_t loss_mod = 0;
-    std::uint32_t outage_frame = 0;
-    std::uint32_t outage_frames = 0;
-};
+using riftwii::WiinetConfig;
 
 struct WiinetSession {
     bool active = false;

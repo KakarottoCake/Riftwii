@@ -85,7 +85,7 @@ target_sources(riftwii PRIVATE src/data/playerorder.cpp)
 target_sources(riftwii PRIVATE src/data/mem2ledger.cpp)
 target_sources(riftwii PRIVATE src/data/menuheap.cpp)
 target_sources(riftwii PRIVATE src/fs/usbscan.cpp)
-target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp)
+target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp src/net/wiinetconfig.cpp)
 
 target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/netshare_socket.cpp)
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)

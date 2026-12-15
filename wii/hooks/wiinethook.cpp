@@ -10,12 +10,10 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <sstream>
 
 #include "log.hpp"
 #include "netsock.hpp"
@@ -68,34 +66,6 @@ bool is_plain_branch(std::uint32_t word, std::uint32_t at, std::uint32_t& target
     if (delta & 0x02000000) delta -= 0x04000000;
     target = at + static_cast<std::uint32_t>(delta);
     return true;
-}
-
-bool parse_ipv4(const std::string& text, std::uint32_t& out_ip, std::uint16_t& out_port, bool has_default_port) {
-    std::string host = text;
-    const std::size_t colon = text.find(':');
-    if (colon != std::string::npos) {
-        host = text.substr(0, colon);
-        const char* ps = text.c_str() + colon + 1;
-        char* end = nullptr;
-        const unsigned long pv = std::strtoul(ps, &end, 10);
-        if (end == ps || *end != '\0' || pv == 0 || pv > 65535ul) return false;
-        out_port = static_cast<std::uint16_t>(pv);
-    } else if (!has_default_port) {
-        return false;
-    }
-    unsigned a = 0, b = 0, c = 0, d = 0;
-    char extra = '\0';
-    if (std::sscanf(host.c_str(), "%u.%u.%u.%u%c", &a, &b, &c, &d, &extra) != 4 || a > 255 || b > 255 || c > 255 ||
-        d > 255) {
-        return false;
-    }
-    out_ip = (a << 24) | (b << 16) | (c << 8) | d;
-    return true;
-}
-
-std::string lower_ascii(std::string s) {
-    for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return s;
 }
 
 std::uint32_t read_tb32() {
@@ -156,91 +126,7 @@ bool read_wiinet_config(WiinetConfig& out, std::string& error) {
     std::ifstream in("sd:/riftwii/netplay.txt");
     if (!in) return true;  // netplay not configured
 
-    bool role_set = false;
-    bool port_set = false;
-    bool peer_port_set = false;
-    std::string line;
-    int line_no = 0;
-    while (std::getline(in, line)) {
-        ++line_no;
-        const std::size_t hash = line.find('#');
-        if (hash != std::string::npos) line.resize(hash);
-        for (char& ch : line) {
-            if (ch == '=') ch = ' ';
-        }
-        std::istringstream ss(line);
-        std::string key;
-        if (!(ss >> key)) continue;
-        key = lower_ascii(key);
-        std::string val;
-        if (!(ss >> val)) {
-            error = "sd:/riftwii/netplay.txt line " + std::to_string(line_no) + " is missing a value for " + key;
-            return false;
-        }
-        if (key == "role") {
-            const std::string v = lower_ascii(val);
-            if (v == "host") out.role = WNET_ROLE_HOST;
-            else if (v == "guest") out.role = WNET_ROLE_GUEST;
-            else {
-                error = "sd:/riftwii/netplay.txt: role must be host or guest";
-                return false;
-            }
-            role_set = true;
-            if (!port_set) out.local_port = (out.role == WNET_ROLE_HOST) ? 53800 : 53801;
-            if (!peer_port_set) out.peer_port = (out.role == WNET_ROLE_HOST) ? 53801 : 53800;
-        } else if (key == "port") {
-            out.local_port = static_cast<std::uint16_t>(std::strtoul(val.c_str(), nullptr, 10));
-            port_set = true;
-        } else if (key == "peer") {
-            std::uint16_t pp = out.peer_port;
-            if (!parse_ipv4(val, out.peer_ip, pp, true)) {
-                error = "sd:/riftwii/netplay.txt: invalid peer address " + val;
-                return false;
-            }
-            out.peer_port = pp;
-            peer_port_set = true;
-        } else if (key == "players") {
-            out.total_players = static_cast<std::uint8_t>(std::strtoul(val.c_str(), nullptr, 10));
-        } else if (key == "local" || key == "local_seats") {
-            out.local_count = static_cast<std::uint8_t>(std::strtoul(val.c_str(), nullptr, 10));
-        } else if (key == "delay") {
-            out.delay = static_cast<std::uint8_t>(std::strtoul(val.c_str(), nullptr, 10));
-        } else if (key == "batch") {
-            out.max_batch = static_cast<std::uint8_t>(std::strtoul(val.c_str(), nullptr, 10));
-        } else if (key == "low_bw") {
-            out.low_bw = std::strtoul(val.c_str(), nullptr, 10) != 0;
-        } else if (key == "clock") {
-            out.clock_sync = std::strtoul(val.c_str(), nullptr, 10) != 0;
-        } else if (key == "di_hold") {
-            out.di_hold = std::strtoul(val.c_str(), nullptr, 10) != 0;
-        } else if (key == "loss") {
-            out.loss_mod = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
-        } else if (key == "fault") {
-            out.fault_type = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
-            ss >> out.fault_frame;
-        } else if (key == "outage") {
-            out.outage_frame = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
-            ss >> out.outage_frames;
-        } else if (key == "rng") {
-            out.rng_addrs[0] = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 16));
-            for (int r = 1; r < 4; ++r) {
-                std::string extra;
-                if (ss >> extra) out.rng_addrs[r] = static_cast<std::uint32_t>(std::strtoul(extra.c_str(), nullptr, 16));
-            }
-        }
-    }
-
-    if (!role_set) {
-        error = "sd:/riftwii/netplay.txt: missing role (host or guest)";
-        return false;
-    }
-    if (out.total_players < 2 || out.total_players > WNET_MAX_SEATS || out.local_count < 1 ||
-        out.local_count >= out.total_players) {
-        error = "sd:/riftwii/netplay.txt: players must be 2..4 and local 1..players-1";
-        return false;
-    }
-    out.enabled = true;
-    return true;
+    return parse_wiinet_config(in, out, error);
 }
 
 bool open_wiinet_session(const WiinetConfig& cfg, WiinetSession& out, std::string& error) {
@@ -334,7 +220,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, WiinetSession& out, std::strin
             SetupPacket rp{};
             if (got >= 24 && decode_setup(rx, static_cast<std::size_t>(got), rp) && rp.role == WNET_ROLE_GUEST &&
                 rp.phase == 2) {
-                if (rp.total_players != cfg.total_players || cfg.local_count + rp.local_count != cfg.total_players) {
+                if (!wiinet_seats_match(cfg, rp.local_count, rp.total_players)) {
                     IOS_Close(net_fd);
                     net_close(sock);
                     error = "Wii netplay: player counts do not match between consoles";
@@ -343,10 +229,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, WiinetSession& out, std::strin
                 peer_local = rp.local_count;
                 const std::uint32_t rtt_ticks = now_tb - rp.echo_ts;
                 rtt_ms = rtt_ticks / (kTicksPerSec / 1000u);
-                if (cfg.delay == 0) {
-                    const std::uint32_t rtt_frames = (rtt_ms + 15u) / 16u;
-                    agreed_delay = static_cast<std::uint8_t>(std::min<std::uint32_t>(16u, std::max<std::uint32_t>(WNET_DEFAULT_DELAY, rtt_frames + 2u)));
-                }
+                agreed_delay = wiinet_delay(cfg, rtt_ms);
                 if (agreed_delay >= 8u && agreed_batch > agreed_delay - 1u) {
                     agreed_batch = agreed_delay - 1u;
                 } else if (agreed_delay < 8u && agreed_batch > 1u) {
@@ -356,7 +239,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, WiinetSession& out, std::strin
                     SetupPacket go{};
                     go.role = WNET_ROLE_HOST;
                     go.local_count = cfg.local_count;
-                    go.total_players = cfg.total_players;
+                    go.total_players = cfg.local_count + peer_local;
                     go.delay = agreed_delay;
                     go.max_batch = agreed_batch;
                     go.flags = agreed_flags;
@@ -377,7 +260,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, WiinetSession& out, std::strin
             const s32 got = net_recvfrom(sock, rx, sizeof(rx), 0, reinterpret_cast<sockaddr*>(&from), &flen);
             SetupPacket rp{};
             if (got >= 24 && decode_setup(rx, static_cast<std::size_t>(got), rp) && rp.role == WNET_ROLE_HOST) {
-                if (rp.total_players != cfg.total_players || cfg.local_count + rp.local_count != cfg.total_players) {
+                if (!wiinet_seats_match(cfg, rp.local_count, rp.total_players)) {
                     IOS_Close(net_fd);
                     net_close(sock);
                     error = "Wii netplay: player counts do not match between consoles";
@@ -423,7 +306,7 @@ bool open_wiinet_session(const WiinetConfig& cfg, WiinetSession& out, std::strin
     out.socket = sock;
     out.net_fd = net_fd;
     out.role = cfg.role;
-    out.total_players = cfg.total_players;
+    out.total_players = cfg.local_count + peer_local;
     out.local_count = cfg.local_count;
     out.local_start = (cfg.role == WNET_ROLE_HOST) ? 0u : peer_local;
     out.delay = agreed_delay;
