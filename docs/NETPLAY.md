@@ -1,7 +1,84 @@
-# GameCube controller sync (test builds)
+# GameCube controller sync
 
-Each player uses port one locally. The host becomes player one, the guest
-player two. This shares the Broadband Adapter socket, not its Ethernet frames.
+**December 15, 2026 — experimental.** Mario Party 4 matched on four Dolphins
+through update 17,760 (fingerprint 3942580601), and on two with two players
+each through 22,140 (3989385320). A Sunshine spectator matched the host
+through the first movie and update 8,820 (4294717634). Loading is slow.
+Playing in the plaza is not verified. Neither are real Wiis or
+internet connections. Only recognized game loops can start.
+
+## Playing by address
+
+Use matching builds, the same game and revision, a single ISO and equal
+memory card sizes. The host sends its game save to each guest. Only play
+with people you trust: the connection is not encrypted or authenticated.
+Put `sd:/riftwii/netplay.txt` on each console, including in release builds.
+Remove it to play offline. Example host:
+
+```text
+role host
+port 53790
+peer 192.168.1.21:53791
+seats 1
+```
+
+Example guest:
+
+```text
+role guest
+port 53791
+peer 192.168.1.20:53790
+seats 1
+```
+
+Replace the addresses and UDP ports with the other console's. List one
+`peer` per guest on the host (up to three). Guests list just the host.
+The host takes the first seats, then guests in arrival order, four players
+in all. Plug controllers into ports 1 through `seats` on each console.
+Other ports are off. Use `seats 0` to watch; the console still exchanges
+timing and read confirmations. For a remote guest the host asks its router
+to open the port using UPnP, then NAT-PMP if needed. A router that changes
+the guest's source port can prevent a match. Use a manual mapping if needed.
+
+## Traffic and test records
+
+The host relays all players' inputs. Batches encode repeated frames and
+changed controller bytes, with acknowledgments and checks on the same
+packets. The short-link delay is now ten updates, not two. One idle second
+in `.local/t5-22match.log` measured 7 packets / 491 bytes each way including
+28 bytes per packet for UDP and IP. The earlier 30 / 1,949 and 29 / 1,885
+payload samples were 2,789 and 2,697 bytes with headers. During four-console
+play `.local/t5-hub.log` recorded 39 sends / 2,766 bytes and 26 receives /
+1,782 bytes at the host in one second, summed over three guests. These are
+samples, not sustained rates. With two active controllers per machine,
+`.local/t5-newpair.log` at step 200 shows 7 packets each way, 511 and 515
+bytes. In `.local/t5-22ports.log` the two machines saw opposite local and
+remote stick pairs (32/64 and 95/127); neither sent ports three and four.
+
+The loader now searches for the SDK clock and both drive status functions,
+not seven call addresses or module offsets. Repeated status polls and
+simple flag-setting callbacks can finish without another controller update.
+The clock stays live for interrupts and the detected SDK range. Game code
+calling the patched functions, including from loaded modules, sees shared
+time. Inline clock reads and other SDK layouts are not covered.
+
+Sunshine (`GMSE01`) uses a controller manager rather than the sampling
+callback. Its multiply-and-add generator accesses `8040ce30` in this build;
+the loader finds the instruction sequence, not that address. On the first
+attempt the host delivered 16 reads before update one and the guest only
+one (`sun1-*.txt`). The first wait now holds reads as soon as the controller
+thread enters, even though the update number is still zero. Both screens
+show the plane in `.local/sun2l-0.png`. Guest jitter was up to 12 ms.
+
+The PowerPC build puts 557,760 bytes of session data (including 524,288
+bytes for reads) and 3,584 bytes of socket state in MEM2. The release
+runtime is 90,752 bytes, the test runtime 92,416. Only the 2,820-byte front
+of the blob is copied into MEM1, 2,880 with alignment and scratch space;
+`main` at 57999536f places its whole runtime there. Release and test DOLs
+were 2,738,304 and 2,755,584 bytes. Their GameCube plugins used 351,808 and
+354,880 bytes of the 393,216-byte plugin area. All 261 host tests passed.
+
+## Earlier runs (historical, not setup instructions)
 
 ## Baseline (first run)
 

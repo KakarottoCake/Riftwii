@@ -1485,7 +1485,9 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
             ++play->available;
             /* Before the loop and inside a blocking DVD call there is no
              * next gate until the sleeping caller receives its result. */
-            if (play->frame && play->queues[play->issued % 512] != play->dvd_queue &&
+            /* The first wait still has frame zero. Sunshine starts a chain
+             * of reads during that wait, before the first input arrives. */
+            if (play->thread && play->queues[play->issued % 512] != play->dvd_queue &&
                 play->poll_count < 2 && !gc_flag_callback(play)) return;
         }
     }
