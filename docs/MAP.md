@@ -492,7 +492,8 @@ between drive probes; `homeinput.hpp` handles Home's controller paging;
 `homechord.hpp` handles Home's held-back buttons (a tap against a hold, one
 button against a pair, the search button's hold, what each screen change
 leaves behind);
-`startupnote.hpp` records start-up progress. `plugin_api.h` and
+`startupnote.hpp` records start-up progress; `artmath.hpp` is the painted
+art's square root (the CPU's estimate, refined, on the Wii). `plugin_api.h` and
 `plugin_gamecube.h` define the loader/plugin boundary and GameCube request.
 
 ## `runtime/`: code that runs inside the game
