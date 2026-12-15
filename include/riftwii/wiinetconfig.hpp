@@ -3,7 +3,6 @@
 #pragma once
 
 #include <cstdint>
-#include <iosfwd>
 #include <string>
 
 namespace riftwii {
@@ -30,7 +29,10 @@ struct WiinetConfig {
     std::uint32_t outage_frames = 0;
 };
 
-bool parse_wiinet_config(std::istream& in, WiinetConfig& out, std::string& error);
+// `text` is the whole of sd:/riftwii/netplay.txt. Read as plain text, not
+// through C++ streams: those would pull about 400 KB of the C++ library
+// into the menu's program, under the MEM1 line where room is scarce.
+bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string& error);
 std::uint8_t wiinet_delay(const WiinetConfig& config, std::uint32_t rtt_ms);
 bool wiinet_seats_match(const WiinetConfig& config, std::uint8_t peer_count, std::uint8_t peer_total);
 

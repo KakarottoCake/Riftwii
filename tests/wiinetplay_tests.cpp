@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <sstream>
 #include <vector>
 
 #include "riftwii/hook.hpp"
@@ -18,8 +17,7 @@ void test_setup_config() {
     riftwii::WiinetConfig config;
     std::string error;
     auto parse = [&](const std::string& text) {
-        std::istringstream input(text);
-        return riftwii::parse_wiinet_config(input, config, error);
+        return riftwii::parse_wiinet_config(text, config, error);
     };
     assert(parse("role=host\nport=53800\npeer=127.0.0.1:53801\nseats=2\nslack=3\n"));
     assert(config.enabled && config.local_count == 2 && config.peer_port == 53801);
@@ -37,6 +35,10 @@ void test_setup_config() {
     assert(!parse("role guest\nseats 257"));
     assert(!parse("role guest\nseats 2\nplayers 2"));
     assert(!parse("role host\nslack -1"));
+    // Written on Windows: CRLF endings, tabs, a comment, no final newline.
+    assert(parse("role\thost\r\n# a comment\r\nport 53800\r\npeer\t127.0.0.1:53801  \r\nseats 2"));
+    assert(config.enabled && config.local_count == 2 && config.local_port == 53800 && config.peer_port == 53801);
+    assert(!parse("role host\r\nseats\r\n"));  // a key with no value is refused, CR or not
 }
 
 uint32_t float_bits(float v) {

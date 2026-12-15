@@ -6,7 +6,6 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
-#include <sstream>
 
 #include "rtwnet.h"
 
@@ -41,9 +40,24 @@ std::string lower_ascii(std::string s) {
     return s;
 }
 
+// The next word of `line` from `at` on (spaces and tabs between words);
+// empty at the end of the line.
+std::string next_word(const std::string& line, std::size_t& at) {
+    const char* const blanks = " \t\r";
+    const std::size_t start = line.find_first_not_of(blanks, at);
+    if (start == std::string::npos) {
+        at = line.size();
+        return std::string();
+    }
+    std::size_t end = line.find_first_of(blanks, start);
+    if (end == std::string::npos) end = line.size();
+    at = end;
+    return line.substr(start, end - start);
+}
+
 }  // namespace
 
-bool parse_wiinet_config(std::istream& in, WiinetConfig& out, std::string& error) {
+bool parse_wiinet_config(const std::string& text, WiinetConfig& out, std::string& error) {
     out = WiinetConfig{};
     error.clear();
     bool role_set = false;
@@ -51,21 +65,25 @@ bool parse_wiinet_config(std::istream& in, WiinetConfig& out, std::string& error
     bool shared_seats = false;
     bool port_set = false;
     bool peer_port_set = false;
-    std::string line;
     int line_no = 0;
-    while (std::getline(in, line)) {
+    std::size_t line_start = 0;
+    while (line_start < text.size()) {
+        std::size_t line_end = text.find('\n', line_start);
+        if (line_end == std::string::npos) line_end = text.size();
+        std::string line = text.substr(line_start, line_end - line_start);
+        line_start = line_end + 1;
         ++line_no;
         const std::size_t hash = line.find('#');
         if (hash != std::string::npos) line.resize(hash);
         for (char& ch : line) {
             if (ch == '=') ch = ' ';
         }
-        std::istringstream ss(line);
-        std::string key;
-        if (!(ss >> key)) continue;
+        std::size_t word_at = 0;
+        std::string key = next_word(line, word_at);
+        if (key.empty()) continue;
         key = lower_ascii(key);
-        std::string val;
-        if (!(ss >> val)) {
+        const std::string val = next_word(line, word_at);
+        if (val.empty()) {
             error = "sd:/riftwii/netplay.txt line " + std::to_string(line_no) + " is missing a value for " + key;
             return false;
         }
@@ -124,15 +142,17 @@ bool parse_wiinet_config(std::istream& in, WiinetConfig& out, std::string& error
             out.loss_mod = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
         } else if (key == "fault") {
             out.fault_type = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
-            ss >> out.fault_frame;
+            const std::string frame = next_word(line, word_at);
+            if (!frame.empty()) out.fault_frame = static_cast<std::uint32_t>(std::strtoul(frame.c_str(), nullptr, 10));
         } else if (key == "outage") {
             out.outage_frame = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 10));
-            ss >> out.outage_frames;
+            const std::string frames = next_word(line, word_at);
+            if (!frames.empty()) out.outage_frames = static_cast<std::uint32_t>(std::strtoul(frames.c_str(), nullptr, 10));
         } else if (key == "rng") {
             out.rng_addrs[0] = static_cast<std::uint32_t>(std::strtoul(val.c_str(), nullptr, 16));
             for (int r = 1; r < 4; ++r) {
-                std::string extra;
-                if (ss >> extra) out.rng_addrs[r] = static_cast<std::uint32_t>(std::strtoul(extra.c_str(), nullptr, 16));
+                const std::string extra = next_word(line, word_at);
+                if (!extra.empty()) out.rng_addrs[r] = static_cast<std::uint32_t>(std::strtoul(extra.c_str(), nullptr, 16));
             }
         }
     }

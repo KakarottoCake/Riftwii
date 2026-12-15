@@ -13,7 +13,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 
 #include "log.hpp"
 #include "netsock.hpp"
@@ -123,10 +122,23 @@ bool decode_setup(const std::uint8_t* buf, std::size_t len, SetupPacket& p) {
 bool read_wiinet_config(WiinetConfig& out, std::string& error) {
     out = WiinetConfig{};
     error.clear();
-    std::ifstream in("sd:/riftwii/netplay.txt");
-    if (!in) return true;  // netplay not configured
-
-    return parse_wiinet_config(in, out, error);
+    // Plain C file reads: C++ streams would cost the menu about 400 KB
+    // of MEM1 (include/riftwii/wiinetconfig.hpp).
+    FILE* file = std::fopen("sd:/riftwii/netplay.txt", "rb");
+    if (!file) return true;  // netplay not configured
+    // A settings file is a few lines; anything this big is not one.
+    constexpr std::size_t kMaxSettingsBytes = 16 * 1024;
+    std::string text;
+    char chunk[512];
+    std::size_t got = 0;
+    while ((got = std::fread(chunk, 1, sizeof(chunk), file)) > 0 && text.size() <= kMaxSettingsBytes)
+        text.append(chunk, got);
+    std::fclose(file);
+    if (text.size() > kMaxSettingsBytes) {
+        error = "sd:/riftwii/netplay.txt is too big to be a netplay settings file";
+        return false;
+    }
+    return parse_wiinet_config(text, out, error);
 }
 
 bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, WiinetSession& out, std::string& error) {
