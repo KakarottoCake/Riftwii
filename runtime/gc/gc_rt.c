@@ -1708,6 +1708,16 @@ static int bba_doorbell_free(struct gc_rt_context* ctx, uint32_t phys) {
     return ctx->io_pending == 0u && !ctx->ipc_sending;
 }
 
+/* bba_doorbell_free for the network job, which may then write net's request
+ * and buffers. Checked by each send and receive right before it writes any
+ * of them, since the one before it in the same step may have timed out. */
+static int bba_net_idle(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
+    const uint32_t msr = gc_irq_off();
+    const int free = bba_doorbell_free(ctx, gc_physical((uint32_t)(uintptr_t)net->ipc));
+    gc_irq_restore(msr);
+    return free;
+}
+
 static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t ioctl,
                             uint32_t in_count, uint32_t out_count) {
     uint32_t* rq = net->ipc;
@@ -1769,6 +1779,7 @@ static void bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         cold->bba_tx_dropped++;
         return;
     }
+    if (!bba_net_idle(ctx, net)) return;  /* tx_pending stays set: sent at the next poll */
     dest_ip = gc_bbanet_dest_ip(&net->peers, net->tx_buf + GC_BBA_NET_HEADER_BYTES, net->broadcast_ip);
     for (i = 0; i < 16u; ++i) net->tx_params[i] = 0u;
     net->tx_params[0] = (uint32_t)net->socket;
@@ -1803,6 +1814,10 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
     uint32_t frame_len = 0u;
     const uint8_t* from_bytes = (const uint8_t*)net->rx_from;
     if (bba == 0 || (bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) == 0u) return;
+    if (!bba_net_idle(ctx, net)) {
+        net->rx_due = 1u;  /* the send before it timed out: receive at the next poll */
+        return;
+    }
     for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
     net->rx_params[0] = (uint32_t)net->socket;
     net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
@@ -1850,15 +1865,10 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
     int did_tx;
     if (bba == 0 || net == 0 || net->socket < 0 || net->net_fd < 0) return;
     did_tx = net->tx_pending != 0u;
-    {
-        /* Our timed-out request's reply is still out: send and receive
-         * nothing, so the request and buffers IOS can still read stay as
-         * they are. tx_pending and rx_due stay set for the next poll. */
-        const uint32_t msr = gc_irq_off();
-        const int free = bba_doorbell_free(ctx, gc_physical((uint32_t)(uintptr_t)net->ipc));
-        gc_irq_restore(msr);
-        if (!free) return;
-    }
+    /* Our timed-out request's reply is still out: send and receive
+     * nothing, so the request and buffers IOS can still read stay as they
+     * are. tx_pending and rx_due stay set for the next poll. */
+    if (!bba_net_idle(ctx, net)) return;
     if (did_tx) bbanet_do_send(ctx, cold, net);
     if (did_tx || net->rx_due != 0u) {
         net->rx_due = 0u;
