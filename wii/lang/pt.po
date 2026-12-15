@@ -6267,6 +6267,9 @@ msgstr "Entrar: {1}"
 msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
 msgstr "O jogo em LAN precisa de um cartão de memória no cartão SD. Mude Cartão de memória ou desligue o jogo em LAN."
 
+msgid "LAN play couldn't be set up for this game. Turn LAN play off to play it."
+msgstr "Não foi possível preparar o jogo em LAN para este jogo. Desligue o jogo em LAN para jogar."
+
 msgid "LAN play"
 msgstr "Jogo em LAN"
 

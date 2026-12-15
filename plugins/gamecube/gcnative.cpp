@@ -3894,6 +3894,23 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 
     // What holding HOME goes to.
     prepare_leave(ctx, leave_addr, test_leave, extras);
+    // prepare_leave may have opened /dev/es for the game. A launch refused
+    // from here on (a LAN refusal, a hook that can't go in, the SD card's
+    // handover) returns to the menu, which would otherwise keep that fd
+    // open for good, one more for each refused try (CodeRabbit on #797).
+    // Released just before libogc shuts down for the game, which keeps it.
+    struct LeaveFdGuard {
+        gc_rt_context* ctx;
+        bool armed = true;
+        ~LeaveFdGuard() {
+            if (!armed || ctx->leave_fd == 0xFFFFFFFFu) return;
+            const rwp_host& host = plugin::host();
+            if (RWP_HOST_HAS(&host, ios_close) && host.ios_close != nullptr)
+                host.ios_close(static_cast<std::int32_t>(ctx->leave_fd));
+            ctx->leave_fd = 0xFFFFFFFFu;
+            ctx->leave_buf = 0;
+        }
+    } leave_fd_guard{ctx};
     ctx->crash_card = 0;
     // A hint promising that HOME or A goes back is left out (with the
     // dump) when there is no way back after all (/dev/es did not open): a
@@ -4650,6 +4667,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 // a game with no adapter (DeepSeek on #797).
                 if (extras.bba_active && !test_bba) {
                     error = "LAN play needs the memory card's EXI hooks, and this game's could not be installed";
+                    if (error_code != nullptr) *error_code = RWP_GC_ERROR_LAN_HOOKS;
                     return false;
                 }
             }
@@ -4740,6 +4758,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // that never finds the other consoles (CodeRabbit on #797).
             if (extras.bba_active && !test_bba) {
                 error = "LAN play needs the emulated memory card, and this game's card could not be made";
+                if (error_code != nullptr) *error_code = RWP_GC_ERROR_LAN_HOOKS;
                 return false;
             }
         }
@@ -5315,7 +5334,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     ctx->xfb_bytes = xfb_bytes;
     std::memcpy(mem2_image.data() + (context_addr - mem2_from), ctx, sizeof(*ctx));
     // The picture chosen above, then libogc shut down: RiftWii's
-    // shut_down_for_game.
+    // shut_down_for_game. The game keeps the way back's fd from here.
+    leave_fd_guard.armed = false;
     plugin::host().shut_down_for_game(handover);
     u32 level;
     _CPU_ISR_Disable(level);
