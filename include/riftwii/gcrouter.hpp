@@ -26,6 +26,9 @@ bool control(std::string_view xml, std::uint32_t gateway, Endpoint& endpoint);
 bool external(std::string_view xml, std::string& ip);
 std::string request(const Endpoint& endpoint, Action action, std::uint32_t local, std::uint16_t port);
 std::array<std::uint8_t, 12> mapping(std::uint16_t port, bool remove);
+// The outside port a NAT-PMP mapping answer grants for inside `port`, or 0
+// when it isn't a successful answer for that port.
+std::uint16_t granted(const std::uint8_t* data, unsigned size, std::uint16_t port);
 bool mapped(const std::uint8_t* data, unsigned size, std::uint16_t port);
 bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip);
 

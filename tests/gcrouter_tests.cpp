@@ -44,8 +44,18 @@ int main() {
     CHECK(mapped(response, 16, 53790));
     for (unsigned size = 0; size < 16; ++size) CHECK(!mapped(response, size, 53790));
     CHECK(!mapped(response, 16, 53791));
+    CHECK(granted(response, 16, 53790) == 53790);
+    // A grant on another outside port is told apart, so it can be given
+    // back, and isn't taken as the port asked for.
+    std::uint8_t elsewhere[] = {0, 129, 0, 0, 0, 0, 0, 1, 210, 30, 210, 40, 0, 0, 28, 32};
+    CHECK(granted(elsewhere, 16, 53790) == 53800);
+    CHECK(!mapped(elsewhere, 16, 53790));
+    CHECK(granted(elsewhere, 16, 53791) == 0);
+    elsewhere[14] = elsewhere[15] = 0;  // no lease: not a grant
+    CHECK(granted(elsewhere, 16, 53790) == 0);
     response[3] = 1;
     CHECK(!mapped(response, 16, 53790));
+    CHECK(granted(response, 16, 53790) == 0);
     const std::uint8_t address_reply[] = {0, 128, 0, 0, 0, 0, 0, 1, 203, 0, 113, 5};
     CHECK(public_ip(address_reply, 12, ip) && ip == "203.0.113.5");
     return 0;

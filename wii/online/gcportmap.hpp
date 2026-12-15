@@ -20,7 +20,10 @@ private:
     gcrouter::Endpoint endpoint_;
     std::uint32_t gateway_ = 0, local_ = 0;
     std::uint16_t port_ = 0;
-    bool upnp_ = false, pmp_ = false;
+    // Set once a mapping was asked for, whether or not the router's answer
+    // came back: a lost answer may still have opened the port, so close()
+    // removes it either way (CodeRabbit on #798).
+    bool upnp_asked_ = false, pmp_asked_ = false;
 };
 
 }  // namespace riftwii::wii

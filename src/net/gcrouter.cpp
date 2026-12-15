@@ -151,9 +151,14 @@ std::array<std::uint8_t, 12> mapping(std::uint16_t port, bool remove) {
             static_cast<std::uint8_t>(duration)};
 }
 
+std::uint16_t granted(const std::uint8_t* data, unsigned size, std::uint16_t port) {
+    const bool answer = size == 16 && half(data) == 129 && !half(data + 2) && half(data + 8) == port;
+    const bool leased = answer && (half(data + 12) || half(data + 14));
+    return leased ? static_cast<std::uint16_t>(half(data + 10)) : 0;
+}
+
 bool mapped(const std::uint8_t* data, unsigned size, std::uint16_t port) {
-    return size == 16 && half(data) == 129 && !half(data + 2) && half(data + 8) == port &&
-           half(data + 10) == port && (half(data + 12) || half(data + 14));
+    return port && granted(data, size, port) == port;
 }
 
 bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip) {
