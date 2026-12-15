@@ -4299,7 +4299,7 @@ static void gc_net_measure(struct gc_netplay* play) {
     gc_net_record(play, pads);
     if (play->frame == play->fault_frame) {
         volatile uint32_t* random = (volatile uint32_t*)(uintptr_t)play->random_word[0];
-        if (play->fault == 1) *random = *random * 1103515245u + 12345u;
+        if (play->fault == 1 && random) *random = *random * 1103515245u + 12345u;
         if (play->fault == 3 && play->random_word[2]) *(volatile uint8_t*)(uintptr_t)play->random_word[2] ^= 1;
     }
     if (!(play->frame % GC_NET_INTERVAL)) {
@@ -4322,8 +4322,6 @@ static void gc_net_measure(struct gc_netplay* play) {
     if (play->ticks > play->peak_ticks) play->peak_ticks = play->ticks;
 }
 
-/* Only the main thread waits here. Restore interrupts between checks so
- * IOS, disc callbacks, audio and the network worker keep making progress. */
 /* Resolve signed small-data displacements only after the game has set
  * its own r13. No displacement is a license to read outside game RAM. */
 static uint32_t gc_net_small_word(uint32_t offset) {
@@ -4334,17 +4332,17 @@ static uint32_t gc_net_small_word(uint32_t offset) {
     return address;
 }
 
-void gc_net_frame(struct gc_rt_context* ctx) {
-    struct gc_netplay* play = gc_play(ctx);
+/* Only the game thread waits here. Restore interrupts between checks so
+ * IOS, disc callbacks, audio and the network worker keep making progress. */
+static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
     uint32_t start = gc_timebase();
     int sampled = 0, admitted = 0;
-    if (!play) return;
     if (!play->thread) {
         play->dvd_queue = gc_net_small_word(play->dvd_queue);
         play->logic_word = gc_net_small_word(play->logic_word);
         for (unsigned index = 0; index < 3; ++index)
             play->random_word[index] = gc_net_small_word(play->random_word[index]);
-        if (!play->dvd_queue || !play->random_word[0]) play->stopped = 1;
+        if (!play->dvd_queue || (!play->sdk_input && !play->random_word[0])) play->stopped = 1;
     }
     unsigned gate = (play->frame + 1) % 512;
     uint32_t issued = play->issued;
@@ -4407,6 +4405,30 @@ void gc_net_frame(struct gc_rt_context* ctx) {
     if (play->callback) ((void (*)(void))(uintptr_t)play->callback)();
 }
 
+/* Bind the SDK gate to one thread. Other readers can consume the same
+ * admitted input, but must not advance the session while that thread waits. */
+static void gc_net_sdk_gate(struct gc_rt_context* ctx, struct gc_netplay* play, uint32_t video_wait) {
+    uint32_t msr;
+    __asm__ volatile("mfmsr %0" : "=r"(msr));
+    if (!(msr & 0x8000)) {
+        /* Mario Party 5 reads once during startup before handing the
+         * controller to its interrupt callback. Keep the same thread. */
+        if (!video_wait) play->interrupt_sampler = 1;
+        return;
+    }
+    if (video_wait != play->interrupt_sampler) return;
+    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
+    if (!thread || (play->thread && play->thread != thread)) return;
+    gc_net_advance(ctx, play);
+}
+
+void gc_net_frame(struct gc_rt_context* ctx) {
+    struct gc_netplay* play = gc_play(ctx);
+    if (!play) return;
+    if (play->sdk_input) gc_net_sdk_gate(ctx, play, 1);
+    else gc_net_advance(ctx, play);
+}
+
 uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t result) {
     const uint32_t n = ctx->pad_reads++;
     const uint32_t previous_native = ctx->native_ports;
@@ -4461,6 +4483,7 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         struct gc_netplay* play = gc_play(ctx);
         uint8_t* pads = (uint8_t*)(uintptr_t)status;
         gc_net_capture(play, pads);
+        if (play->sdk_input) gc_net_sdk_gate(ctx, play, 0);
         gc_net_pads(play, pads);
         result = 0xffffffffu << (32 - play->total);
     }

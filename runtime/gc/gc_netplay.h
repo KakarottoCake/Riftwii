@@ -99,6 +99,9 @@ struct gc_netplay {
     struct gc_net_sample decoded[GC_NET_BATCH];
     /* For a stall whose console can't be named (GC_NET_SOMEONE). */
     char waiting_all_text[32], timeout_all_text[32];
+    /* SDK fallback: only a thread can wait. Interrupt samplers leave
+     * their input for the thread's next VIWaitForRetrace instead. */
+    uint32_t sdk_input, interrupt_sampler;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 

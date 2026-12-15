@@ -4245,13 +4245,32 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         if (pad_read == 0) pad_read = find_pad_read_gcc(code);
         if (main_program && play_addr) {
             auto* play = static_cast<gc_netplay*>(staged(play_addr));
-            const auto update = find_net_update(code, pad_read, *play);
-            if (!update || !h.hook_net_frame || !hook_net_sdk(code, *play, blob_addr, h)) {
+            auto update = find_net_update(code, pad_read, *play);
+            if (!pad_read || !h.hook_net_frame || !hook_net_sdk(code, *play, blob_addr, h)) {
                 error = "No verified netplay frame hook for this disc.";
                 return false;
             }
+            if (!update) {
+                // A partial manager match is not evidence that any of its
+                // small-data words belong to this game's simulation.
+                for (auto& word : play->random_word) word = 0;
+                play->logic_word = 0;
+                play->direct_stream = 0;
+                play->sdk_input = 1;
+                update = play->retrace;
+                // Wait inside the gate without entering our own hook again.
+                play->retrace = blob_addr + h.replay_net_frame;
+                logf("GameCube: Netplay uses SDK controller reads at %08x or video waits at %08x for interrupt sampling.\n",
+                     pad_read, update);
+            } else if (play->callback) {
+                logf("GameCube: Netplay uses the game's update at %08x and controller callback at %08x.\n",
+                     update, play->callback);
+            } else if (play->direct_stream) {
+                logf("GameCube: Netplay uses the direct controller manager at %08x.\n", update);
+            } else {
+                logf("GameCube: Netplay uses the global controller manager at %08x.\n", update);
+            }
             replay_hook(update, h.hook_net_frame, h.replay_net_frame, h.continue_net_frame);
-            logf("GameCube: Netplay waits at %08x, with controller callback %08x.\n", update, play->callback);
         }
         const std::uint32_t si_types = find_gc_si_type_cache(code.ranges(), pad_read);
         // A structural match must name a complete array in the game's own

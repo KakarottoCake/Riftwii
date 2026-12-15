@@ -5,15 +5,18 @@ through update 17,760 (fingerprint 3942580601), and on two with two players
 each through 22,140 (3989385320). A Sunshine spectator matched the host
 through the intro, the first Shine, Save and Continue, and four minutes of
 host play in Delfino Plaza (1,100 checks through update 66,000, fingerprint
-537303496). Real Wiis and internet connections remain untested. Only
-recognized game loops can start. Mario Kart: Double Dash!! (RVZ) runs its
+537303496). Real Wiis and internet connections remain untested. Games
+without a recognized update loop can now try the standard GameCube
+controller routines. Mario Kart: Double Dash!! (RVZ) runs its
 self-running demo identically on two consoles for 20 minutes with no
 mismatch report; a race with players driving is not checked yet.
 
 ## Playing by address
 
-Use matching builds, the same game and revision, a single ISO and equal
-memory card sizes. The host sends its game save to each guest. Only play
+Use matching builds, the same game and revision, a single ISO or RVZ and
+equal memory card sizes. The host sends its game save to each guest, up to
+eight chunks per request. Setup times out after 90 seconds without progress.
+The host repeats the final settings until every guest confirms. Only play
 with people you trust: the connection is not encrypted or authenticated.
 Put `sd:/riftwii/netplay.txt` on each console, including in release builds.
 Remove it to play offline. Example host:
@@ -54,6 +57,26 @@ timing and read confirmations. For a remote guest the host asks its router
 to open the port using UPnP, then NAT-PMP if needed. A router that changes
 the guest's source port can prevent a match. Use a manual mapping if needed.
 
+## How other games synchronize
+
+The loader prefers the three tested layouts: Mario Party 4's update and
+controller callback and the two controller managers used by Sunshine and
+Double Dash. Otherwise look for `Netplay uses SDK controller reads` in the log.
+This still requires recognizable controller, clock, video and disc routines.
+
+The first game thread to read controllers waits for shared input on each
+read. If an interrupt samples controllers, it cannot wait for the network.
+It collects local input and returns the last agreed input instead. The game
+thread then exchanges input when it waits for the screen to refresh. Other
+threads use the same input without advancing the session. A game that never
+returns to that wait can stall. Several reads per game update can increase
+traffic, and a screen refresh need not correspond to a game update.
+
+Every 60 updates the consoles compare controller and disc histories,
+including completion counts and delivery updates. Without a known game
+loop there are no game-specific random numbers or loop counters to check.
+Equal fingerprints alone cannot prove equal game state.
+
 ## Traffic and test records
 
 One minute of simulated 60 Hz play on the same lossless link, counting
@@ -84,8 +107,11 @@ bytes. In `.local/t5-22ports.log` the two machines saw opposite local and
 remote stick pairs (32/64 and 95/127); neither sent ports three and four.
 
 The loader now searches for the SDK clock and both drive status functions,
-not seven call addresses or module offsets. Repeated status polls and
-simple flag-setting callbacks can finish without another controller update.
+not seven call addresses or module offsets. On a second status check for
+the current read in one update, the game thread waits for that read's
+callback before advancing. A callback that starts a new read doesn't make
+the same check wait for that one too. Simple flag-setting callbacks can
+also finish without another controller update.
 The clock stays live for interrupts and the detected SDK range. Game code
 calling the patched functions, including from loaded modules, sees shared
 time. Inline clock reads and other SDK layouts are not covered.
@@ -212,11 +238,11 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 
 | Source | What the game can see and what remains open |
 | --- | --- |
-| Disc | Each console's per-update input carries how many of the game's reads have finished on it. At update F the gate gives the game the next held completion only when both consoles' inputs for F count it, so both decide the same thing from the same inputs, with no extra message. A read lands in a staging buffer (512 KiB) and is copied to the game's buffer on release; a bigger read goes straight to the game's buffer and only its callback waits. When the main thread sleeps in a blocking read there is no next gate, so the completion is given at once: both consoles are stopped at the same point then. Mario Party 4's loader had seven reads that spin on a flag or the read's status instead of sleeping; they are switched to the SDK's blocking read with the same priority. THP movie prefetch follows audio and is excluded. |
+| Disc | Each console sends its completed read count with its input. Normally both counts must include a read before the game receives it. Reads up to 512 KiB wait in a staging buffer; for larger reads only the callback waits. Blocking reads, repeated status checks and simple flag callbacks can finish between updates. The direct manager also allows consecutive chunks of a stream at the next update. |
 | Audio, DSP, ARAM | Playback positions, interrupts and DMA completion remain local. The runtime models transfer time, not an agreed update. Games that branch on them need more work. |
 | Memory card / EXI | Every player starts from the host's save: the host always sends this game's own card, `sd:/riftwii/gc/cards/<GAME ID>.raw`, even when the Memory card option picks the shared card or a named one (the log says so), and a host without one formats a fresh card first. The guest plays on `sd:/riftwii/gc/test/guest.tmp`; its saves there are thrown away at the next netplay launch and its own card is never opened. The guest's requests carry its card size, and the host stops with a log line when the sizes differ. Card busy time and callbacks are local; saving mid-party needs verification. |
-| Clock | The verified six calls use the shared card seed and update number, and the opening module's three elapsed-time loops read the update clock instead of the time base. Other RTC reads, time-base reads and loaded modules are not virtualized. |
-| VI and pads | Retrace stays live during waits. The registered sampler is replaced with one call per admitted update; only the delayed pair reaches the pad table. Direct retrace counters remain local. |
+| Clock | Patched game calls use the shared card seed and update number. Interrupts, SDK waits and direct hardware clock reads still use local time. |
+| VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. Direct refresh counters remain local. |
 | I/O worker and alarms | Interrupts run between checks. Storage and network delays can lengthen a wait; only counted disc callbacks have a host fence. Other callbacks can still affect logic. |
 
 ## Milestones
@@ -235,16 +261,9 @@ yet shown: a whole party to its results screen. The test driver only
 presses A, Start and the stick, so it wanders into menus rather than
 finishing a party.
 
-- The seven loader reads that spin are switched by address for Mario Party 4
-  only. Another game needs its own list, or a general hook on the SDK's
-  status call (`DVDGetCommandBlockStatus`) that waits for the held read when
-  the main thread asks.
-- The opening's elapsed-time loops are found by their offsets in that one
-  module, also Mario Party 4 only.
+- The shared clock cannot cover games that read the hardware clock directly.
 - A guest whose card differs in size from the host's stops the host with a
-  log line, but the guest only gives up after its 90-second wait.
-- (Earlier) the host served one guest. Setup now waits for every
-  configured guest, sends each the card and its own confirmation.
+  log line, but the guest only gives up after 90 seconds without progress.
 - A timeout at a non-checkpoint can leave the two update numbers apart. The
   wait message is in the in-memory report, not a screen overlay. Return to
   the loader depends on the launch path; a failed return leaves the game
