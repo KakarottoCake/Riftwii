@@ -416,6 +416,11 @@ void TestPointerByTime() {
         EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32 + RTHOME_POINTER_FULL / 64);
         s = Read(h, 2732, 0, 80, 0);
         EXPECT_EQ(s.pointer[0], 2 * (RTHOME_POINTER_FULL / 32));
+        // A second read at the same moment, an odd tick, doesn't (CodeRabbit CLI).
+        s = ReadAgain(h, 2733);
+        const std::int32_t at_2733 = s.pointer[0];
+        s = ReadAgain(h, 2733);
+        EXPECT_EQ(s.pointer[0], at_2733);
         // A read a frame later with no new sample still moves, by the last one.
         s = ReadAgain(h, 2748);
         EXPECT_EQ(s.pointer[0], 3 * (RTHOME_POINTER_FULL / 32));
