@@ -843,6 +843,11 @@ struct gc_rt_cold {
      * EXIUnlock names no device, so this says whose an unlock is. */
     uint32_t chan0_dev1_locked;
     uint32_t bba_dev1_waiting;     /* device 1's EXILock that was refused */
+    /* Alarms in a row that found only the SDK's lock bit set (device 1's
+     * unlock still on its way through the SDK); capped so a bit that stays
+     * set can't keep the alarm going. Device 1's next unlock sets the alarm
+     * again anyway. */
+    uint32_t chan0_sdk_retries;
 };
 #define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
