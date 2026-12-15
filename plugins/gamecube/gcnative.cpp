@@ -18,6 +18,8 @@
 #include <map>
 #include <vector>
 
+#include "gc_bba.h"
+#include "gc_bbanet.h"
 #include "gc_bt.h"
 #include "gc_gcad.h"
 #include "gc_card.h"
@@ -2556,6 +2558,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // And of MEM2 still running code once the game's OS is up
     // (gc_rt_cold.mem2_code, docs/GCMEM2.md).
     const bool test_mem2_code = player_test_switch("mem2code");
+    // And of the GameCube Broadband Adapter on EXI channel 0, device 2
+    // (gc_bba.h, docs/GCNET.md).
+    const bool test_bba = player_test_switch("bba");
     // And of a two-disc game's change, in a game that never asks for one
     // (GC_FLAG_DISC_TEST): on only when there is a second disc.
     const bool test_disc_change = player_test_switch("discchange");
@@ -2632,7 +2637,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                          {test_no_bt, "nobt"},
                          {test_reset, "reset"},
                          {test_exec, "exec"},
-                         {test_disc_change, "discchange"}};
+                         {test_disc_change, "discchange"},
+                         {test_bba, "bba"}};
     for (const auto& test_switch : test_switches) {
         if (!test_switch.on) continue;
         switches += switches.empty() ? " [test switches: " : ", ";
@@ -3184,6 +3190,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const std::uint32_t tri_addr = triforce_on ? mem2_take(sizeof(gc_tri)) : 0;
     // The GameCube adapter's state (gc_gcad.h), when the menu opened it.
     const std::uint32_t gcad_addr = extras.adapter_fd >= 0 ? mem2_take(sizeof(gc_gcad)) : 0;
+    // The GameCube Broadband Adapter's state (gc_bba.h), when the test switch is on.
+    const std::uint32_t bba_addr = test_bba ? mem2_take(sizeof(gc_bba)) : 0;
+    const std::uint32_t bba_net_addr =
+        (bba_addr != 0 && extras.bba_socket >= 0 && extras.bba_net_fd >= 0) ? mem2_take(sizeof(gc_bbanet_state)) : 0;
     // The controllers' calibrations, when any is stored (rtpadcal.h).
     const std::uint32_t pad_cal_addr = extras.pad_calibration != nullptr ? mem2_take(sizeof(rtpadcal_table)) : 0;
     const std::uint32_t crash_addr = mem2_take(GC_CRASH_SCREEN_BYTES);  // the card, then the strip
@@ -3563,6 +3573,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     }
     ctx->cold = cold_addr;
     static_cast<gc_rt_cold*>(staged(cold_addr))->crash_top_reserved = top_reserved - 0x80000000u;
+    static_cast<gc_rt_cold*>(staged(cold_addr))->bba_socket = -1;
+    static_cast<gc_rt_cold*>(staged(cold_addr))->bba_net_fd = -1;
     if (bottom_mem1) {
         auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
         cold->crash_resident_start = mem1.bottom_start - 0x80000000u;
@@ -3582,6 +3594,18 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         logf("GameCube: TEST BUILD: the first pad read runs code in MEM2 at 0x%08x; a crash screen with an ISI "
              "there means MEM2 no longer runs code once the game is up\n",
              static_cast<unsigned>(cold_addr + offsetof(gc_rt_cold, mem2_code)));
+    }
+    if (bba_addr != 0) std::memset(staged(bba_addr), 0, sizeof(gc_bba));
+    if (bba_net_addr != 0) {
+        auto* net = static_cast<gc_bbanet_state*>(staged(bba_net_addr));
+        std::memset(net, 0, sizeof(*net));
+        net->peers.next_seq = 1u;
+        net->socket = extras.bba_socket;
+        net->net_fd = extras.bba_net_fd;
+        net->local_ip = extras.bba_ip;
+        net->broadcast_ip = extras.bba_broadcast_ip;
+        net->peer_port = extras.bba_peer_port;
+        std::memcpy(net->mac, extras.bba_mac.data(), sizeof(net->mac));
     }
     ctx->io_buffer = io_buffer_addr;
     fill_gc_runs(static_cast<gc_rt_run*>(staged(runs_addr)), placed, fst_copy_addr != 0 ? fst_copy_addr : fst_addr);
@@ -4276,7 +4300,50 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                 load32(blob_addr + entry + 8));
                 }
                 memcard->ecb = ecb;
+                memcard->ecb_stride = found_exi.old_sdk ? 0x38u : 0x40u;
                 ctx->card = card_addr;
+                if (bba_addr != 0) {
+                    auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
+                    const std::uint8_t default_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
+                    const bool first_bba = cold->bba == 0;
+                    cold->bba = bba_addr;
+                    std::memcpy(cold->bba_mac, extras.bba_mac_set ? extras.bba_mac.data() : default_mac,
+                                sizeof(cold->bba_mac));
+                    cold->bba_net = bba_net_addr;
+                    cold->bba_socket = bba_net_addr != 0 ? extras.bba_socket : -1;
+                    cold->bba_net_fd = bba_net_addr != 0 ? extras.bba_net_fd : -1;
+                    cold->bba_ip = bba_net_addr != 0 ? extras.bba_ip : 0u;
+                    cold->bba_broadcast_ip = bba_net_addr != 0 ? extras.bba_broadcast_ip : 0u;
+                    if (first_bba) {
+                        logf("GameCube: Broadband Adapter on EXI channel 0, device 2 "
+                             "(MAC %02x:%02x:%02x:%02x:%02x:%02x, state 0x%08x, EXI block 0x%x bytes)\n",
+                             cold->bba_mac[0], cold->bba_mac[1], cold->bba_mac[2], cold->bba_mac[3],
+                             cold->bba_mac[4], cold->bba_mac[5], bba_addr,
+                             static_cast<unsigned>(memcard->ecb_stride));
+                        if (bba_net_addr != 0) {
+                            logf("GameCube: Broadband Adapter LAN transport ready "
+                                 "(MAC %02x:%02x:%02x:%02x:%02x:%02x, IP %u.%u.%u.%u, broadcast %u.%u.%u.%u, "
+                                 "sending to UDP port %u, state 0x%08x)\n",
+                                 cold->bba_mac[0], cold->bba_mac[1], cold->bba_mac[2], cold->bba_mac[3],
+                                 cold->bba_mac[4], cold->bba_mac[5],
+                                 static_cast<unsigned>((cold->bba_ip >> 24) & 0xFFu),
+                                 static_cast<unsigned>((cold->bba_ip >> 16) & 0xFFu),
+                                 static_cast<unsigned>((cold->bba_ip >> 8) & 0xFFu),
+                                 static_cast<unsigned>(cold->bba_ip & 0xFFu),
+                                 static_cast<unsigned>((cold->bba_broadcast_ip >> 24) & 0xFFu),
+                                 static_cast<unsigned>((cold->bba_broadcast_ip >> 16) & 0xFFu),
+                                 static_cast<unsigned>((cold->bba_broadcast_ip >> 8) & 0xFFu),
+                                 static_cast<unsigned>(cold->bba_broadcast_ip & 0xFFu),
+                                 static_cast<unsigned>(extras.bba_peer_port != 0u ? extras.bba_peer_port
+                                                                                  : GC_BBA_NET_PORT),
+                                 bba_net_addr);
+                        }
+                    }
+                }
+            } else if (bba_addr != 0 && main_program) {
+                logf("GameCube: Broadband Adapter off: %s\n",
+                     test_card_off ? "the cardoff test switch left the EXI functions unhooked"
+                                   : "the memory card's EXI hooks did not go in");
             }
             // The names of the hooks a test picks, for the log.
             auto names = [](auto picked) {
@@ -4358,6 +4425,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                      ecb, names([&](unsigned i) { return decision.branching[i]; }).c_str());
                 break;
             }
+        } else if (bba_addr != 0 && main_program) {
+            logf("GameCube: Broadband Adapter off: no emulated memory card is active, so the EXI hooks it shares are "
+                 "not installed\n");
         }
         const std::uint32_t ar_dma = find_dsp_stores(code, {0xCC005020, 0xCC005022, 0xCC005024, 0xCC005026,
                                                              0xCC005028, 0xCC00502A});

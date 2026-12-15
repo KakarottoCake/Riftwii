@@ -201,7 +201,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME smallblob COMMAND smallblob_tests)
     set_tests_properties(smallblob PROPERTIES SKIP_RETURN_CODE 77)
-    add_executable(gccardruntime_tests tests/gccardruntime_tests.cpp)
+    add_executable(gccardruntime_tests tests/gccardruntime_tests.cpp runtime/gc/gc_bba.c runtime/gc/gc_bbanet.c)
     target_include_directories(gccardruntime_tests PRIVATE runtime runtime/gc)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(gccardruntime_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
@@ -453,6 +453,14 @@ if(BUILD_TESTING)
         target_compile_options(gcbba_tests PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME gcbba COMMAND gcbba_tests)
+    # The GameCube Broadband Adapter's LAN wrapping and peer table
+    # (runtime/gc/gc_bbanet.h, docs/GCNET.md stage 3).
+    add_executable(gcbbanet_tests tests/gcbbanet_tests.cpp runtime/gc/gc_bbanet.c)
+    target_include_directories(gcbbanet_tests PRIVATE runtime runtime/gc)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(gcbbanet_tests PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME gcbbanet COMMAND gcbbanet_tests)
     # Slots RiftWii reads itself (runtime/rtslot.h, #658): each past review
     # finding on the Classic Controller data format rules.
     add_executable(rtslot_wpad_tests tests/rtslot_wpad_tests.cpp runtime/rtslot.c)

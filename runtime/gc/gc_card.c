@@ -3,7 +3,23 @@
 /* The memory card in slot A (gc_card.h). Same rules as the rest of the
  * blob: no globals, no constant data, no library calls. */
 #include "gc_card.h"
+#include "gc_bba.h"
+#include "gc_bbanet.h"
 #include "gc_rt.h"
+
+GC_FLAG_CHECK(gc_bba_fn_match,
+              GC_BBA_FN_IMM == GC_EXI_IMM &&
+              GC_BBA_FN_DMA == GC_EXI_DMA &&
+              GC_BBA_FN_SYNC == GC_EXI_SYNC &&
+              GC_BBA_FN_SELECT == GC_EXI_SELECT &&
+              GC_BBA_FN_DESELECT == GC_EXI_DESELECT &&
+              GC_BBA_FN_LOCK == GC_EXI_LOCK &&
+              GC_BBA_FN_UNLOCK == GC_EXI_UNLOCK &&
+              GC_BBA_FN_PROBE == GC_EXI_PROBE &&
+              GC_BBA_FN_PROBE_EX == GC_EXI_PROBE_EX &&
+              GC_BBA_FN_ATTACH == GC_EXI_ATTACH &&
+              GC_BBA_FN_GET_ID == GC_EXI_GET_ID,
+              "gc_bba.h EXI function indices must match gc_card.h");
 
 #define GC_EXI_READ 0u
 #define GC_EXI_WRITE 1u
@@ -268,6 +284,56 @@ static uint32_t real_id(struct gc_card* card) {
     return ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) | ((uint32_t)bytes[2] << 8) | bytes[3];
 }
 
+static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold);
+
+/* The memory card's side of EXI channel 0 while a Broadband Adapter shares
+ * it (device 2), for the emulated card and for a real one standing in as
+ * slot A alike. One device selected and one lock per channel, as on the
+ * console. A refused EXILock is kept per device, as the SDK keeps one per
+ * device, and called once the channel is free (gc_bba_on_alarm). */
+static int chan0_bba_selected(const struct gc_rt_cold* cold) {
+    return cold->bba != 0u && ((const struct gc_bba*)(uintptr_t)cold->bba)->selected;
+}
+
+/* The SDK's own lock on channel 0: bit 0x10 of the flags word at 0x0C in
+ * channel 0's control block (libogc lays out its EXI state the same way).
+ * Only holders on the real hardware set it (device 1, a real card): the
+ * emulated card and adapter never reach the SDK's lock. Device 1's
+ * EXIUnlock reaches the SDK only after gc_on_exi returns, so RiftWii's own
+ * note is cleared first; until the SDK lets go too, the channel still
+ * counts as device 1's (CodeRabbit on #793). */
+static int chan0_sdk_locked(const struct gc_card* card) {
+    if (card == 0 || card->ecb == 0u) return 0;
+    const uint32_t flags = *(const volatile uint32_t*)(uintptr_t)(card->ecb + 0x0Cu);
+    return (flags & 0x10u) != 0u;
+}
+
+static int chan0_dev1_held(const struct gc_rt_cold* cold, const struct gc_card* card) {
+    return cold->chan0_dev1_locked != 0u || chan0_sdk_locked(card);
+}
+
+static int chan0_card_lock(struct gc_rt_cold* cold, struct gc_card* card, uint32_t callback) {
+    /* With interrupts off, so the adapter's handler can't take the lock
+     * between the look and the take (it masks them the same way). */
+    const uint32_t msr = gc_irq_off();
+    int taken = 1;
+    if (cold->bba != 0u && (cold->bba_locked != 0u || chan0_dev1_held(cold, card))) {
+        if (callback != 0u) cold->bba_card_waiting = callback;
+        taken = 0;
+    } else {
+        card->locked = 1;
+    }
+    gc_irq_restore(msr);
+    return taken;
+}
+
+static void chan0_card_unlocked(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
+    if (cold->bba != 0u &&
+        (cold->bba_unlock_callback != 0u || cold->bba_card_waiting != 0u || cold->bba_dev1_waiting != 0u)) {
+        bba_alarm(ctx, cold);
+    }
+}
+
 static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uint32_t fn, uint32_t a0, uint32_t a1,
                             uint32_t a2, uint32_t a3, uint32_t a4, uint32_t* pass) {
     const uint32_t chan = a0;
@@ -292,7 +358,7 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
     }
     *pass = 0;
     if (fn == GC_EXI_SELECT) {
-        if (card->selected) return 0;
+        if (card->selected || chan0_bba_selected(gc_cold(ctx))) return 0;
         real_select(card, a2);
         return 1;
     }
@@ -311,11 +377,11 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
     }
     if (fn == GC_EXI_SYNC) return 1;  /* every transfer has finished already */
     if (fn == GC_EXI_LOCK) {
-        card->locked = 1;
-        return 1;
+        return (uint32_t)chan0_card_lock(gc_cold(ctx), card, a2);
     }
     if (fn == GC_EXI_UNLOCK) {
         card->locked = 0;
+        chan0_card_unlocked(ctx, gc_cold(ctx));
         return 1;
     }
     if (fn == GC_EXI_GET_ID) {
@@ -327,12 +393,198 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
     return (uint32_t)real_present();  /* probe and attach */
 }
 
+static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
+    /* The look and the set with interrupts off: some callers run with them
+     * on (the card's unlock, the I/O worker's kick), and an interrupt
+     * between the two could set the same alarm twice, which breaks the
+     * game's alarm queue (DeepSeek on #793). */
+    const uint32_t msr = gc_irq_off();
+    if (!cold->bba_alarm_set) {
+        cold->bba_alarm_set = 1u;
+        gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks);
+    }
+    /* else one in flight runs whatever is pending */
+    gc_irq_restore(msr);
+}
+
+/* Sends a finished outgoing frame into MEM2 for the I/O worker when the
+ * network transport is ready (or drops and counts it when busy or in
+ * stage 2 drop mode). Also starts the receive polling alarm once the
+ * game enables the receiver (NCRA_SR). Runs with interrupts off. */
+static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bba* bba) {
+    struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
+    uint32_t frame_len;
+    if (net == 0 || net->socket < 0 || net->net_fd < 0) {
+        if (gc_bba_discard_sent_frame(bba) != 0u) {
+            cold->bba_tx_dropped++;
+        }
+        return;
+    }
+    if (bba->tx_ready != 0u) {
+        /* A SENDTO of ours that timed out still owns the request until its
+         * late reply is taken back, and IOS may still read tx_buf: the
+         * frame is dropped as when one is waiting, never written under it. */
+        const int request_out = ctx->io_pending == ((uint32_t)(uintptr_t)net->ipc & 0x3FFFFFFFu);
+        if (net->tx_pending != 0u || request_out) {
+            if (gc_bba_discard_sent_frame(bba) != 0u) {
+                net->tx_dropped++;
+                cold->bba_tx_dropped++;
+            }
+        } else {
+            frame_len = gc_bba_take_sent_frame(bba, net->tx_buf + GC_BBA_NET_HEADER_BYTES, GC_BBA_MAX_FRAME);
+            if (frame_len >= GC_BBA_NET_MIN_FRAME &&
+                gc_bbanet_encode(net->tx_buf, GC_BBA_NET_BUF_BYTES,
+                                 net->tx_buf + GC_BBA_NET_HEADER_BYTES, frame_len) != 0u) {
+                net->tx_len = GC_BBA_NET_HEADER_BYTES + frame_len;
+                net->tx_pending = 1u;
+                gc_bbanet_kick_worker(ctx);
+            } else if (frame_len != 0u) {
+                net->tx_dropped++;
+                cold->bba_tx_dropped++;
+            }
+        }
+    }
+    if ((bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) != 0u && net->poll_alarm_set == 0u) {
+        net->poll_alarm_set = 1u;
+        gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS);
+    }
+}
+
+void gc_bba_kick_alarm(struct gc_rt_context* ctx) {
+    struct gc_rt_cold* cold = gc_cold(ctx);
+    if (cold->bba != 0u) {
+        cold->bba_irq_pending = 1u;
+        bba_alarm(ctx, cold);
+    }
+}
+
+static uint32_t bba_on_exi(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_card* card,
+                           struct gc_bba* bba, uint32_t fn, uint32_t a1, uint32_t a2, uint32_t a3,
+                           uint32_t a4) {
+    const uint32_t msr = gc_irq_off();
+    uint32_t result = 0u;
+    if (fn == GC_EXI_SELECT) {
+        if (card != 0 && card->selected) {
+            gc_irq_restore(msr);
+            return 0u;
+        }
+        result = (uint32_t)gc_bba_select(bba);
+    } else if (fn == GC_EXI_DESELECT) {
+        result = (uint32_t)gc_bba_deselect(bba);
+    } else if (fn == GC_EXI_IMM) {
+        result = (uint32_t)gc_bba_imm(bba, (uint8_t*)(uintptr_t)a1, a2, a3);
+        if (result != 0u && a4 != 0u) {
+            cold->bba_tc_callback = a4;
+            bba_alarm(ctx, cold);
+        }
+    } else if (fn == GC_EXI_DMA) {
+        uint8_t* p = (uint8_t*)(uintptr_t)((a1 & 0x3FFFFFFFu) | 0x80000000u);
+        result = (uint32_t)gc_bba_dma(bba, p, a2, a3);
+        if (result != 0u && a3 == GC_EXI_READ) {
+            gc_flush((uint32_t)(uintptr_t)p, a2);
+        }
+        if (result != 0u && a4 != 0u) {
+            cold->bba_tc_callback = a4;
+            bba_alarm(ctx, cold);
+        }
+    } else if (fn == GC_EXI_SYNC) {
+        result = 1u;
+    } else if (fn == GC_EXI_LOCK) {
+        /* One lock per EXI channel, as on the console, shared with the
+         * memory card in slot A. A second taker is refused and, as the
+         * SDK's EXILock does, called back once the channel is free. Mario
+         * Kart: Double Dash!!'s adapter interrupt handler takes the lock
+         * while its sending code holds it: told yes, both drove the
+         * adapter at once, its interrupt stayed masked and LAN setup
+         * ended in "Linking error" (two Dolphins, 2026-12-14). */
+        result = (uint32_t)gc_bba_try_lock(&cold->bba_locked,
+                                           (card != 0 && card->locked) || chan0_dev1_held(cold, card),
+                                           &cold->bba_unlock_callback, a2);
+    } else if (fn == GC_EXI_UNLOCK) {
+        cold->bba_locked = 0u;
+        if (cold->bba_unlock_callback != 0u || cold->bba_card_waiting != 0u || cold->bba_dev1_waiting != 0u) {
+            bba_alarm(ctx, cold);
+        }
+        result = 1u;
+    } else if (fn == GC_EXI_GET_ID) {
+        if (a2 != 0u) {
+            *(uint32_t*)(uintptr_t)a2 = gc_bba_get_id();
+        }
+        result = 1u;
+    }
+    bba_pump_tx(ctx, cold, bba);
+    if (gc_bba_interrupt_pending(bba)) {
+        cold->bba_irq_pending = 1u;
+        bba_alarm(ctx, cold);
+    } else {
+        cold->bba_irq_pending = 0u;
+    }
+    gc_irq_restore(msr);
+    return result;
+}
+
 uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                    uint32_t a4, uint32_t* pass) {
     struct gc_card* card = card_of(ctx);
+    struct gc_rt_cold* cold = gc_cold(ctx);
     const uint32_t chan = a0;
-    (void)a4;
     *pass = 1;
+    if (cold->bba != 0u) {
+        struct gc_bba* bba = (struct gc_bba*)(uintptr_t)cold->bba;
+        if (cold->bba_ready == 0u) {
+            gc_bba_reset(bba, cold->bba_mac);
+            cold->bba_ready = 1u;
+        }
+        if (cold->bba_irq_pending != 0u && cold->bba_alarm_set == 0u) {
+            bba_alarm(ctx, cold);
+        }
+        if (gc_bba_handles_exi(fn, chan, a1, bba->selected, cold->bba_locked)) {
+            *pass = 0;
+            return bba_on_exi(ctx, cold, card, bba, fn, a1, a2, a3, a4);
+        }
+        if (chan == 0 && fn == GC_EXI_LOCK && a1 == 1) {
+            /* Device 1 (SRAM and the clock) is the game's own SDK's, on
+             * the real channel, but channel 0 has one lock: refused while
+             * the adapter or the card holds it (and they are refused while
+             * it does), and called back once it is free, as the SDK does. Otherwise the SDK takes it, and RiftWii notes
+             * that it did, so the adapter waits and the SDK's unlock goes
+             * to the SDK instead of being taken as the adapter's. */
+            const uint32_t msr = gc_irq_off();
+            if (cold->bba_locked != 0u || (card != 0 && card->locked)) {
+                if (a2 != 0u) cold->bba_dev1_waiting = a2;
+                gc_irq_restore(msr);
+                *pass = 0;
+                return 0;
+            }
+            /* While the SDK still holds the lock (its unlock not done yet)
+             * it refuses this call and queues the callback itself; the
+             * note is set only for a lock the SDK can grant now. */
+            if (!chan0_sdk_locked(card)) cold->chan0_dev1_locked = 1u;
+            gc_irq_restore(msr);
+            return 0;  /* passed on to the SDK */
+        }
+        if (chan == 0 && fn == GC_EXI_UNLOCK) {
+            /* With interrupts off, as the other lock paths: the look and
+             * the change must not be split by an interrupt that takes a
+             * lock or sets the alarm (set twice, it breaks the game's alarm
+             * queue). */
+            const uint32_t msr = gc_irq_off();
+            if (chan0_dev1_held(cold, card) && cold->bba_locked == 0u && (card == 0 || !card->locked)) {
+                /* Device 1's unlock: the three locks exclude one another,
+                 * so with neither the adapter's nor the card's held this
+                 * one is device 1's. The SDK lets go; waiters are called. */
+                cold->chan0_dev1_locked = 0u;
+                cold->chan0_sdk_retries = 0u;
+                /* Set even with nobody waiting: until the SDK has let go
+                 * too, a card or adapter EXILock is refused and kept, and
+                 * only this alarm will call it back (DeepSeek on #793). */
+                bba_alarm(ctx, cold);
+                gc_irq_restore(msr);
+                return 0;  /* passed on to the SDK */
+            }
+            gc_irq_restore(msr);
+        }
+    }
     if (card != 0 && card->real_slot_b) return real_on_exi(ctx, card, fn, a0, a1, a2, a3, a4, pass);
     if (card == 0 || chan != 0) return 0;  /* slot B and the serial port: the hardware's */
     if (fn == GC_EXI_SELECT || fn == GC_EXI_LOCK || fn == GC_EXI_GET_ID) {
@@ -353,7 +605,9 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
      * Wii U, 2612-457; Dolphin trace: activity +15 a heartbeat, 0 reads or
      * writes, no leave in 9,900 pad reads with the combo held). */
     if (fn == GC_EXI_SELECT) {
-        if (card->selected) return 0;
+        /* One device selected per EXI channel: not while the Broadband
+         * Adapter (channel 0, device 2) is. */
+        if (card->selected || chan0_bba_selected(cold)) return 0;
         card->selected = 1;
         card->count = 0;
         card->cmd[0] = 0;
@@ -375,11 +629,11 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
     if (fn == GC_EXI_DMA) return card_dma(ctx, card, a1, a2, a3, a4);
     if (fn == GC_EXI_SYNC) return 1;
     if (fn == GC_EXI_LOCK) {
-        card->locked = 1;
-        return 1;
+        return (uint32_t)chan0_card_lock(cold, card, a2);
     }
     if (fn == GC_EXI_UNLOCK) {
         card->locked = 0;
+        chan0_card_unlocked(ctx, cold);
         return 1;
     }
     if (fn == GC_EXI_GET_ID) {
@@ -421,6 +675,69 @@ void gc_card_on_alarm(struct gc_rt_context* ctx, struct gc_card* card, uint32_t 
         if (exi) ((gc_exi_callback_fn)(uintptr_t)exi)(0, os_context);
     }
     (void)ctx;
+}
+
+void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
+    struct gc_rt_cold* cold = gc_cold(ctx);
+    struct gc_card* card = card_of(ctx);
+    struct gc_bba* bba = (struct gc_bba*)(uintptr_t)cold->bba;
+    const uint32_t tc = cold->bba_tc_callback;
+    cold->bba_alarm_set = 0u;
+    cold->bba_tc_callback = 0u;
+    if (tc != 0u) {
+        ((gc_exi_callback_fn)(uintptr_t)tc)(0, os_context);
+    }
+    const int channel_free = cold->bba_locked == 0u && (card == 0 || !card->locked);
+    if (channel_free && chan0_dev1_held(cold, card)) {
+        /* Only the SDK's lock is set: device 1's unlock is still on its
+         * way through the SDK, or the SDK granted a lock it had queued.
+         * Try again shortly rather than let a waiter in now, also with
+         * nobody waiting yet, since a lock refused meanwhile sets no
+         * alarm. With RiftWii's note set, device 1's unlock sets it. */
+        if (cold->chan0_dev1_locked == 0u && cold->chan0_sdk_retries < 64u) {
+            cold->chan0_sdk_retries++;
+            bba_alarm(ctx, cold);
+        }
+    } else if (channel_free) {
+        cold->chan0_sdk_retries = 0u;
+        /* Callers EXILock refused: channel 0 is free now. Each tries its
+         * lock again; one that loses to the other is refused and kept
+         * again, as the SDK does. */
+        const uint32_t adapter_waiting = cold->bba_unlock_callback;
+        const uint32_t card_waiting = cold->bba_card_waiting;
+        const uint32_t dev1_waiting = cold->bba_dev1_waiting;
+        cold->bba_unlock_callback = 0u;
+        cold->bba_card_waiting = 0u;
+        cold->bba_dev1_waiting = 0u;
+        if (adapter_waiting != 0u) {
+            ((gc_exi_callback_fn)(uintptr_t)adapter_waiting)((int32_t)GC_BBA_EXI_CHAN, os_context);
+        }
+        if (card_waiting != 0u) {
+            ((gc_exi_callback_fn)(uintptr_t)card_waiting)((int32_t)GC_BBA_EXI_CHAN, os_context);
+        }
+        if (dev1_waiting != 0u) {
+            ((gc_exi_callback_fn)(uintptr_t)dev1_waiting)((int32_t)GC_BBA_EXI_CHAN, os_context);
+        }
+    }
+    if (bba != 0 && gc_bba_interrupt_pending(bba)) {
+        const uint32_t exi =
+            (card != 0 && card->ecb != 0u)
+                ? *(const uint32_t*)(uintptr_t)(card->ecb + GC_BBA_IRQ_CHAN * card->ecb_stride)
+                : 0u;
+        /* No handler yet: stays pending, and the next EXI call sets the
+         * alarm again (gc_on_exi). */
+        cold->bba_irq_pending = 1u;
+        if (exi != 0u) {
+            cold->bba_irq_pending = 0u;
+            ((gc_exi_callback_fn)(uintptr_t)exi)((int32_t)GC_BBA_IRQ_CHAN, os_context);
+            if (gc_bba_interrupt_pending(bba)) {
+                cold->bba_irq_pending = 1u;
+                bba_alarm(ctx, cold);
+            }
+        }
+    } else {
+        cold->bba_irq_pending = 0u;
+    }
 }
 
 /* Look up only the first sector of an actual write, even when most of the

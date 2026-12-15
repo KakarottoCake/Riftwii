@@ -39,6 +39,7 @@ void gc_set_alarm(gc_rt_context*, void*, std::uint32_t ticks) {
     alarms_set++;
     last_alarm_ticks = ticks;
 }
+void gc_bbanet_kick_worker(gc_rt_context*) {}
 
 // EXI's registers for the real card in slot B (card->real_slot_b): three
 // channels of five words. A transfer finishes as soon as it starts; an

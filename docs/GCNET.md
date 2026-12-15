@@ -222,16 +222,109 @@ hardware before adding a TCP/UDP gateway behind the exact same
 
 ## Roadmap after stage 1
 
-- **Stage 2 — EXI wiring and loopback probe:** Route EXI channel 0,
-  device 2 in `gc_on_exi` (`gc_card.c`) to `gc_bba`, extend
-  `src/patching/gcexi.cpp` if needed to record `ecb[2]`, schedule an
-  `OSAlarm` for channel-2 EXI interrupts, and verify with a game or
-  probe that `EXIGetID(0, 2)` returns `0x04020200` and initialization
-  completes in Dolphin.
-- **Stage 3 — Wii-to-Wii LAN over UDP:** Open `/dev/net/ip/top` and a
-  UDP socket, pump `gc_bba_take_sent_frame` / `gc_bba_receive_frame`
-  from the blob worker, add settings/MAC config, and test Mario Kart:
-  Double Dash!!, Kirby Air Ride, and 1080° Avalanche LAN on real Wiis.
+- **Stage 2 — EXI wiring and loopback probe (built):**
+  - Enabled in test builds (`make -f Makefile.wii TEST=1`) by creating the
+    empty test switch `sd:/riftwii/gc/test/bba`.
+  - When the memory card's EXI hooks are in place, the loader places
+    `struct gc_bba` in MEM2 (`gc_rt_cold.bba`), records the SDK's EXI
+    control-block stride (`0x40`, or `0x38` for the 2001 SDK), and sets
+    the adapter MAC to `00:09:BF:52:57:01`.
+  - Inside the game, `gc_on_exi` (`runtime/gc/gc_card.c`) routes EXI
+    channel 0, device 2 (`EXISelect`, `EXILock`, `EXIGetID`, and
+    `EXIImm`/`EXIDma`/`EXISync`/`EXIDeselect`/`EXIUnlock` while selected
+    or locked) to `gc_bba`, while `EXIProbe`/`EXIProbeEx`/`EXIAttach`
+    stay with Slot A.
+  - Adapter interrupts schedule `gc_rt_cold.bba_alarm`, which invokes the
+    game's channel-2 EXI callback (`ecb + 2 * bba_block_bytes`) as
+    `callback(2, os_context)` and re-arms while an unmasked interrupt
+    remains pending.
+  - What the game sees: `EXIGetID(0, 2)` returns `0x04020200`, adapter
+    initialization succeeds and link status reports 100BASE-T full duplex
+    up. Checked in Dolphin with Mario Kart: Double Dash!! (GM4E01): with
+    the switch on, its title menu adds LAN MODE (absent with the switch
+    off), the game sets the adapter's interrupt mask and receive pages,
+    and races still play. Gecko shows Double Dash as a green screen with
+    or without the adapter, so it can't check this game.
+  - Not done yet: no menu setting, and no network transport—frames the
+    game transmits are taken, counted in `gc_rt_cold.bba_tx_dropped`, and
+    dropped, and nothing arrives on the receive ring.
+- **Stage 3 — Wii-to-Wii LAN over UDP (built, test switch):**
+  - Still enabled only in test builds (`make -f Makefile.wii TEST=1`) via
+    `sd:/riftwii/gc/test/bba` (no menu setting yet).
+  - After `NetStopForLaunch`, the loader brings Wi-Fi back up, opens a
+    nonblocking UDP socket bound on any address to RiftWii's unassigned
+    LAN port `53780` (above 49152) with `SO_BROADCAST` enabled, computes
+    the subnet broadcast address from the Wii's IP and netmask (falling
+    back to `255.255.255.255` with a log line if the netmask cannot be
+    read), opens an in-game `/dev/net/ip/top` handle, and derives the
+    adapter MAC as `00:09:BF` plus the low 3 bytes of `ES_GetDeviceID()`
+    (falling back to `00:09:BF:52:57:01` with a log line if the device ID
+    cannot be read). If any network step fails, the loader logs one plain
+    line and falls back to stage 2's drop-only mode so the game still
+    boots.
+  - Each UDP datagram carries an 8-byte header (`RWBA`, version `1`,
+    reserved `0`, big-endian 16-bit Ethernet frame length `14..1518`)
+    followed immediately by the whole Ethernet frame (`runtime/gc/gc_bbanet.c`,
+    host-tested in `tests/gcbbanet_tests.cpp`).
+  - An 8-entry peer table in MEM2 (`struct gc_bbanet_state`) learns each
+    sender MAC's source IPv4 address from decoded incoming datagrams
+    (oldest-first replacement). Unicast frames go to the learned IP;
+    broadcast, multicast, and unknown destinations go to the subnet
+    broadcast address. Incoming datagrams whose source MAC matches this
+    Wii's own MAC are dropped so echoed broadcasts do not loop back.
+  - Inside the game, `gc_rt.c` pumps `GC_IO_NET` on the cooperative I/O
+    worker only when no disc read, stream, or memory-card job is active,
+    using MEM2 DMA buffers (`tx_buf`, `rx_buf`), wrapping finished frames
+    from `gc_bba_take_sent_frame` with `SENDTO` and polling `RECVFROM`
+    about every 1.5 ms (`poll_alarm`) and right after a send. Counters
+    (`tx_frames`, `tx_dropped`, `rx_frames`, `rx_refused`, `last_error`)
+    record live status in `struct gc_bbanet_state`.
+  - Use `tools/gcnet_peer.py` on a PC on the same network to inspect
+    frames and optionally answer ARP (`--echo-arp`).
+  - Checked in Dolphin (one console, whose IOS sockets are the PC's) with
+    Mario Kart: Double Dash!! (GM4E01). LAN MODE is picked with **Start**,
+    not A, and asks "Begin LAN setup. OK?". The game asks for an address
+    by DHCP, which nobody answers here (the request travels wrapped, so a
+    home router never sees it), then takes its own link-local address
+    (169.254.x.x), as GameCubes do on a plain switch, and shows "Looking
+    for Nintendo GameCube systems..." with its countdown. 23 frames went
+    out (DHCP, then SSDP announcements) with none dropped and no IOS
+    error, and 10 frames sent to the game's port from the PC all reached
+    the adapter. Dolphin's own adapter answers DHCP itself, so it reaches
+    the same screen sooner. Windows keeps the port to Dolphin's socket, so
+    `tools/gcnet_peer.py` can't listen on the same PC as Dolphin.
+  - Two consoles on one PC: the switch file may hold test settings, one
+    per line, so two Dolphins can play each other. Windows gives a port to
+    one socket only, and Dolphin gives every copy the same console ID, so
+    the same adapter address (each would drop the other's frames as its
+    own echo):
+
+    ```text
+    port 53781               listen on this UDP port
+    peer 127.0.0.1:53780     send every frame there
+    mac 00:09:bf:00:00:0b    this adapter's address
+    ```
+
+    An empty file keeps the LAN port, subnet broadcasts and the console
+    ID. With A on 53780 sending to 53781 and B the other way round, both
+    copies of Double Dash reached "2 Nintendo GameCube systems are
+    connected.", and from there one race together: Start on one console
+    set the mode for both, both entered, and both raced Baby Park (Versus,
+    50cc) with each other's kart on screen and their race clocks within a
+    tenth of a second after 30 seconds. This needed one fix in the adapter model: channel 0's EXI
+    lock is a single lock, shared with the memory card, and a second
+    taker is refused and called back at the unlock, as the SDK's EXILock
+    does. Told yes every time, the game's adapter interrupt handler and
+    its sending code drove the adapter at once (they collided when one
+    console asked for the other's address mid-announcement), the
+    interrupt stayed masked, frames piled up unread and the game showed
+    "Linking error".
+  - Needs testing on real Wiis: Mario Kart: Double Dash!!, Kirby Air Ride
+    and 1080° Avalanche LAN between two Wiis, that IOS's network keeps
+    working once a GameCube game runs, and that disc reads and streamed
+    music don't stutter while frames flow.
+  - Still not done: a player menu setting, and online TCP/UDP play
+    (stage 4).
 - **Stage 4 — Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.

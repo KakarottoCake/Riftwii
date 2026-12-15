@@ -11,8 +11,10 @@
 #include "i18n.hpp"
 #include "gcrealcard.hpp"
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <gccore.h>
+#include <network.h>
 #include <ogc/lwp_watchdog.h>
 
 #include <algorithm>
@@ -25,6 +27,7 @@
 #include "boot.hpp"
 #include "channel.hpp"
 #include "codehandleronly_bin.h"
+#include "gc_bbanet.h"
 #include "gc_crash.h"
 #include "ios_reload.hpp"
 #include "loadersettings.hpp"
@@ -195,6 +198,192 @@ bool recover_card(const GcImage& image, std::string& error) {
     error = why + " The game was not started, so it cannot make a new card in its place.";
     return false;
 }
+
+#ifdef RIFTWII_TEST_BUILD
+// Test settings in the bba switch file, so two Dolphins on one PC can play
+// each other: Windows lets only one socket have a port, and Dolphin gives
+// every copy the same console ID (so the same adapter address, and each
+// would drop the other's frames as its own). One per line:
+//   port 53781               listen on this port
+//   peer 127.0.0.1:53780     send every frame there
+//   mac 00:09:bf:00:00:02    this adapter's address
+// An empty file keeps RiftWii's LAN port, broadcasts and the console ID.
+struct BbaTestSettings {
+    unsigned port = GC_BBA_NET_PORT;
+    u32 peer_ip = 0;
+    unsigned peer_port = 0;
+    bool mac_set = false;
+    uint8_t mac[6] = {};
+};
+
+BbaTestSettings read_bba_test_settings(const char* path) {
+    BbaTestSettings settings;
+    FILE* file = fopen(path, "r");
+    if (file == nullptr) return settings;
+    char line[96];
+    while (fgets(line, sizeof(line), file) != nullptr) {
+        unsigned port = 0;
+        unsigned a = 0, b = 0, c = 0, d = 0;
+        unsigned m[6] = {};
+        if (std::sscanf(line, "port %u", &port) == 1 && port > 0 && port < 65536) {
+            settings.port = port;
+        } else if (std::sscanf(line, "peer %u.%u.%u.%u:%u", &a, &b, &c, &d, &port) == 5 && a < 256 && b < 256 &&
+                   c < 256 && d < 256 && port > 0 && port < 65536) {
+            settings.peer_ip = (a << 24) | (b << 16) | (c << 8) | d;
+            settings.peer_port = port;
+        } else if (std::sscanf(line, "mac %x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6) {
+            bool valid = true;
+            for (unsigned part : m) valid = valid && part < 256;
+            if (!valid) continue;
+            for (int i = 0; i < 6; ++i) settings.mac[i] = static_cast<uint8_t>(m[i]);
+            settings.mac_set = true;
+        }
+    }
+    fclose(file);
+    return settings;
+}
+
+// When the bba test switch is on, brings the Wii's network back up after
+// NetStopForLaunch, opens a nonblocking broadcast-capable UDP socket bound
+// to RiftWii's LAN port and an IOS /dev/net/ip/top handle for the in-game
+// worker, and computes this console's MAC and subnet broadcast address.
+// Any failure logs one plain line why and leaves stage 2's drop mode active.
+void prepare_bba_network(rwp_gc_launch& request, bool& net_started) {
+    struct stat st;
+    if (stat("sd:/riftwii/gc/test/bba", &st) != 0) return;
+    const BbaTestSettings test_settings = read_bba_test_settings("sd:/riftwii/gc/test/bba");
+
+    const uint8_t fallback_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
+    u32 device_id = 0;
+    const s32 id_rc = ES_GetDeviceID(&device_id);
+    if (id_rc >= 0) {
+        request.bba_mac[0] = 0x00;
+        request.bba_mac[1] = 0x09;
+        request.bba_mac[2] = 0xBF;
+        request.bba_mac[3] = static_cast<uint8_t>((device_id >> 16) & 0xFFu);
+        request.bba_mac[4] = static_cast<uint8_t>((device_id >> 8) & 0xFFu);
+        request.bba_mac[5] = static_cast<uint8_t>(device_id & 0xFFu);
+    } else {
+        std::memcpy(request.bba_mac, fallback_mac, sizeof(request.bba_mac));
+        logf("GameCube: Broadband Adapter using fallback MAC 00:09:bf:52:57:01 because the console ID could not be "
+             "read (%d).\n",
+             static_cast<int>(id_rc));
+    }
+    if (test_settings.mac_set) {
+        std::memcpy(request.bba_mac, test_settings.mac, sizeof(request.bba_mac));
+        logf("GameCube: Broadband Adapter address %02x:%02x:%02x:%02x:%02x:%02x from the test switch file.\n",
+             test_settings.mac[0], test_settings.mac[1], test_settings.mac[2], test_settings.mac[3],
+             test_settings.mac[4], test_settings.mac[5]);
+    }
+    request.bba_mac_set = 1;
+
+    std::string net_error;
+    if (!NetStart(net_error, true)) {
+        logf("GameCube: Broadband Adapter network did not start (%s); sent frames will be dropped.\n",
+             net_error.c_str());
+        return;
+    }
+    net_started = true;
+
+    struct in_addr local_ip{};
+    struct in_addr netmask{};
+    const s32 cfg_rc = if_configex(&local_ip, &netmask, nullptr, true, 1);
+    const u32 host_ip = (cfg_rc >= 0 && local_ip.s_addr != 0) ? ntohl(local_ip.s_addr) : net_gethostip();
+    if (host_ip == 0) {
+        logf("GameCube: Broadband Adapter could not read this Wii's IP address; sent frames will be dropped.\n");
+        NetStop();
+        net_started = false;
+        return;
+    }
+
+    u32 broadcast_ip = 0xFFFFFFFFu;
+    if (cfg_rc >= 0 && netmask.s_addr != 0 && netmask.s_addr != 0xFFFFFFFFu) {
+        const u32 mask = ntohl(netmask.s_addr);
+        broadcast_ip = (host_ip & mask) | ~mask;
+        logf("GameCube: Broadband Adapter netmask %u.%u.%u.%u gives broadcast %u.%u.%u.%u.\n",
+             static_cast<unsigned>((mask >> 24) & 0xFFu), static_cast<unsigned>((mask >> 16) & 0xFFu),
+             static_cast<unsigned>((mask >> 8) & 0xFFu), static_cast<unsigned>(mask & 0xFFu),
+             static_cast<unsigned>((broadcast_ip >> 24) & 0xFFu), static_cast<unsigned>((broadcast_ip >> 16) & 0xFFu),
+             static_cast<unsigned>((broadcast_ip >> 8) & 0xFFu), static_cast<unsigned>(broadcast_ip & 0xFFu));
+    } else {
+        logf("GameCube: Broadband Adapter netmask could not be read (%d); using 255.255.255.255 for broadcast.\n",
+             static_cast<int>(cfg_rc));
+    }
+
+    const s32 sock = net_socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+        logf("GameCube: Broadband Adapter UDP socket could not be opened (%d); sent frames will be dropped.\n",
+             static_cast<int>(sock));
+        NetStop();
+        net_started = false;
+        return;
+    }
+
+    int broadcast_on = 1;
+    if (net_setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast_on, sizeof(broadcast_on)) < 0) {
+        logf("GameCube: Broadband Adapter socket could not enable broadcast; sent frames will be dropped.\n");
+        net_close(sock);
+        NetStop();
+        net_started = false;
+        return;
+    }
+
+    sockaddr_in bind_addr{};
+    bind_addr.sin_len = sizeof(bind_addr);
+    bind_addr.sin_family = AF_INET;
+    bind_addr.sin_port = htons(static_cast<u16>(test_settings.port));
+    bind_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    const s32 bind_rc = net_bind(sock, reinterpret_cast<sockaddr*>(&bind_addr), sizeof(bind_addr));
+    if (bind_rc < 0) {
+        logf("GameCube: Broadband Adapter socket could not bind UDP port %u (%d); sent frames will be dropped.\n",
+             test_settings.port, static_cast<int>(bind_rc));
+        net_close(sock);
+        NetStop();
+        net_started = false;
+        return;
+    }
+
+    // IOS /dev/net/ip/top uses bit 4 for nonblocking (netsock.cpp).
+    constexpr u32 kIosNonBlock = 4u;
+    const s32 flags = net_fcntl(sock, F_GETFL, 0);
+    if (flags < 0 || net_fcntl(sock, F_SETFL, static_cast<u32>(flags) | kIosNonBlock) < 0) {
+        logf("GameCube: Broadband Adapter socket could not be made nonblocking; sent frames will be dropped.\n");
+        net_close(sock);
+        NetStop();
+        net_started = false;
+        return;
+    }
+
+    const s32 net_fd = IOS_Open("/dev/net/ip/top", 0);
+    if (net_fd < 0) {
+        logf("GameCube: IOS network device did not open (%d); sent frames will be dropped.\n",
+             static_cast<int>(net_fd));
+        net_close(sock);
+        NetStop();
+        net_started = false;
+        return;
+    }
+
+    request.bba_socket = sock;
+    request.bba_net_fd = net_fd;
+    request.bba_ip = host_ip;
+    request.bba_broadcast_ip = broadcast_ip;
+    request.bba_peer_port = 0;
+    if (test_settings.port != GC_BBA_NET_PORT || test_settings.peer_port != 0) {
+        // Every frame goes to the named peer, which replies from its own port.
+        if (test_settings.peer_port != 0) {
+            request.bba_broadcast_ip = test_settings.peer_ip;
+            request.bba_peer_port = test_settings.peer_port;
+        }
+        logf("GameCube: Broadband Adapter test settings: listening on UDP port %u, sending to %u.%u.%u.%u:%u.\n",
+             test_settings.port, static_cast<unsigned>((request.bba_broadcast_ip >> 24) & 0xFFu),
+             static_cast<unsigned>((request.bba_broadcast_ip >> 16) & 0xFFu),
+             static_cast<unsigned>((request.bba_broadcast_ip >> 8) & 0xFFu),
+             static_cast<unsigned>(request.bba_broadcast_ip & 0xFFu),
+             request.bba_peer_port != 0 ? request.bba_peer_port : static_cast<unsigned>(GC_BBA_NET_PORT));
+    }
+}
+#endif
 
 }  // namespace
 
@@ -428,6 +617,32 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         request.way_back_view = &view;
         request.way_back_view_bytes = sizeof(view);
     }
+
+    request.bba_socket = -1;
+    request.bba_net_fd = -1;
+    request.bba_peer_port = 0;
+    bool bba_net_started = false;
+#ifdef RIFTWII_TEST_BUILD
+    prepare_bba_network(request, bba_net_started);
+#endif
+    struct BbaNetGuard {
+        rwp_gc_launch& req;
+        bool& started;
+        ~BbaNetGuard() {
+            if (req.bba_net_fd >= 0) {
+                IOS_Close(req.bba_net_fd);
+                req.bba_net_fd = -1;
+            }
+            if (req.bba_socket >= 0) {
+                net_close(req.bba_socket);
+                req.bba_socket = -1;
+            }
+            if (started) {
+                NetStop();
+                started = false;
+            }
+        }
+    } bba_net_guard{request, bba_net_started};
 
     char reason[512] = "";
     request.error = reason;

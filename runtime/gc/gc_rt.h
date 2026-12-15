@@ -816,6 +816,38 @@ struct gc_rt_cold {
     uint32_t crash_resident_start;
     uint32_t crash_resident_end;
     uint32_t crash_top_reserved;
+    /* GameCube Broadband Adapter (gc_bba.h, docs/GCNET.md): MEM2 state
+     * placed only when the bba test switch is on and the EXI hooks went
+     * in (0: no adapter). */
+    uint32_t bba;
+    uint8_t bba_mac[6];
+    uint8_t bba_mac_pad[2];
+    uint32_t bba_irq_pending;
+    uint32_t bba_ready;
+    uint32_t bba_locked;
+    uint32_t bba_tc_callback;
+    uint32_t bba_tx_dropped;
+    uint8_t bba_alarm[GC_ALARM_BYTES] __attribute__((aligned(32)));
+    uint32_t bba_alarm_set;
+    uint32_t bba_net;               /* struct gc_bbanet_state* (gc_bbanet.h), 0: stage 2 drop mode */
+    int32_t bba_socket;             /* UDP socket, -1 when off */
+    int32_t bba_net_fd;             /* /dev/net/ip/top fd, -1 when off */
+    uint32_t bba_ip;                /* this Wii's IPv4 address */
+    uint32_t bba_broadcast_ip;      /* subnet broadcast IPv4 address */
+    /* EXILock's callback from a caller refused because channel 0 was
+     * taken, called when it's free again (0: none waiting). */
+    uint32_t bba_unlock_callback;  /* the adapter's EXILock that was refused */
+    uint32_t bba_card_waiting;     /* the memory card's EXILock that was refused */
+    /* The game's own SDK holds channel 0's lock for device 1 (SRAM and
+     * the clock): its EXILock passed through while the channel was free.
+     * EXIUnlock names no device, so this says whose an unlock is. */
+    uint32_t chan0_dev1_locked;
+    uint32_t bba_dev1_waiting;     /* device 1's EXILock that was refused */
+    /* Alarms in a row that found only the SDK's lock bit set (device 1's
+     * unlock still on its way through the SDK); capped so a bit that stays
+     * set can't keep the alarm going. Device 1's next unlock sets the alarm
+     * again anyway. */
+    uint32_t chan0_sdk_retries;
 };
 #define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
@@ -909,6 +941,7 @@ int32_t gc_usb_write(struct gc_rt_context* ctx, uint32_t sector, uint32_t count,
 int32_t gc_sd_write(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, uint32_t buf);
 int gc_sd_read(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, uint32_t target);
 uint32_t gc_ipc_take(void);
+void gc_bbanet_kick_worker(struct gc_rt_context* ctx);
 #endif
 
 #endif
