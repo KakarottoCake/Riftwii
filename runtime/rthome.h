@@ -94,7 +94,10 @@ struct rthome {
      * to the menu as a plain Remote, its buttons and pointer (27 Oct). */
     uint32_t remote_last;   /* its buttons of the sample before */
     uint32_t remote_hold, remote_trig, remote_release;
-    int32_t pointer[2];     /* where it points, x right and y down, over RTHOME_POINTER_FULL (the screen's edge) */
+    /* Where it points, x right and y down, over RTHOME_POINTER_FULL (the
+     * screen's edge) times RTHOME_POINTER_FINE: finer than rthome_remote
+     * gives it, so a move of less than a whole unit isn't lost. */
+    int32_t pointer[2];
     uint32_t refusals;      /* stand-ins in a row the game read but opened no menu for (rthome_keep) */
     /* Ticks the stand-in is there with nothing pressed before its HOME
      * (loader-filled; 0: HOME from the start). A game may take no new press
@@ -235,6 +238,10 @@ void rthome_classic(struct rthome* h, uint32_t now, uint32_t* hold, uint32_t* tr
  * RTHOME_POINTER_FULL, x right and y down, as KPAD reports a Remote's. */
 #define RTHOME_POINTER_FULL 4096
 #define RTHOME_POINTER_GAP_FRAMES 4u
+/* struct rthome's pointer is kept in units this much finer: a stick's
+ * tilt (over RTHOME_AXIS_FULL) times the time in 256ths of a frame, so full
+ * tilt for a frame is RTHOME_POINTER_FULL / 32 of rthome_remote's. */
+#define RTHOME_POINTER_FINE (RTHOME_AXIS_FULL * 256 / (RTHOME_POINTER_FULL / 32))
 void rthome_remote(const struct rthome* h, uint32_t* hold, uint32_t* trig, uint32_t* release, int32_t pointer[2]);
 
 /* After a stand-in has ended (RTHOME_DONE), whether the HOME Menu by the

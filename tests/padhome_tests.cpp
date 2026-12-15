@@ -429,13 +429,24 @@ void TestPointerByTime() {
     }
     {
         // A slight push moves as it did a sample at a time, once a frame: a
-        // tilt of 33 is 16 a frame (rounded toward 0), either way.
+        // tilt of 33 is 16.5 a frame, shown as 16, and back again to 0.
         rthome h = OpenMenu();
         Sample s = Read(h, 2716, 0, 18, 0);
         EXPECT_EQ(s.axes[0], 33);
         EXPECT_EQ(s.pointer[0], 16);
         s = Read(h, 2732, 0, -18, 0);
         EXPECT_EQ(s.pointer[0], 0);
+    }
+    {
+        // Close reads lose nothing either: the smallest tilt past the dead
+        // zone (4, 2 a frame), read after 12 ticks and after 4 more, moves 2
+        // in the frame, as one read after 16 does (CodeRabbit CLI).
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2712, 0, 11, 0);
+        EXPECT_EQ(s.axes[0], 4);
+        EXPECT_EQ(s.pointer[0], 1);
+        s = Read(h, 2716, 0, 11, 0);
+        EXPECT_EQ(s.pointer[0], 2);
     }
     {
         // Reads every 10 ticks (5/8 of a frame): 80 a read, 640 in 5 frames.
