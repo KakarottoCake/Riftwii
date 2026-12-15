@@ -6,8 +6,9 @@ each through 22,140 (3989385320). A Sunshine spectator matched the host
 through the intro, the first Shine, Save and Continue, and four minutes of
 host play in Delfino Plaza (1,100 checks through update 66,000, fingerprint
 537303496). Real Wiis and internet connections remain untested. Only
-recognized game loops can start. Double Dash uses a different layout and
-the supplied RVZ cannot launch in netplay.
+recognized game loops can start. Mario Kart: Double Dash!! (RVZ) runs its
+self-running demo identically on two consoles for 20 minutes with no
+mismatch report; a race with players driving is not checked yet.
 
 ## Playing by address
 
