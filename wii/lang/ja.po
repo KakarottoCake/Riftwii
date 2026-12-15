@@ -9,8 +9,11 @@ msgstr "ゲストにこのアドレスを教えてください：{1}"
 msgid "Watching only. All controller ports are off."
 msgstr "見るだけです。すべてのコントローラーポートはオフです。"
 
-msgid "Players: {1}. Use ports {2} only."
-msgstr "プレイヤー：{1}。ポート{2}だけを使います。"
+msgid "You are player {1}. Use controller port 1. The other ports are off."
+msgstr "あなたはプレイヤー{1}です。コントローラーポート1を使ってください。ほかのポートはオフです。"
+
+msgid "You are players {1}. Use controller ports {2}. The other ports are off."
+msgstr "あなたたちはプレイヤー{1}です。コントローラーポート{2}を使ってください。ほかのポートはオフです。"
 
 msgid "Player numbers"
 msgstr "プレイヤー番号"

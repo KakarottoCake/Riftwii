@@ -33,6 +33,14 @@ peer 192.168.1.20:53790
 seats 1
 ```
 
+The host can add `slack N` (1 to 9, default 4): the frames of controller
+delay added on top of the measured travel time. Each extra frame lets a
+packet carry one more update, so more slack sends fewer packets but the
+controls answer later. On a home network the default gives a delay of
+5 frames (about 83 ms) and about 12 packets a second each way; `slack 2`
+feels quicker, `slack 8` suits a slow or busy Wi-Fi link. Guests take the
+host's value.
+
 Replace the addresses and UDP ports with the other console's. List one
 `peer` per guest on the host (up to three). Guests list just the host.
 The host takes the first seats, then guests in arrival order, four players
@@ -48,8 +56,9 @@ One minute of simulated 60 Hz play on the same lossless link, counting
 28 bytes of UDP/IP headers per packet in both versions. Each cell is
 packets per second / bytes per second, rounded. The moving test changed
 one stick byte every update on both sides (`.local/rates.cpp`, 3,600
-updates with all checkpoints compared). The saving costs eight extra
-updates of input delay on this link.
+updates with all checkpoints compared). That run used nine frames of
+slack; the default is now four (about 12 packets a second), see `slack`
+above.
 
 | Direction | Idle before (39d6dd8de) | Idle now | Moving before | Moving now |
 | --- | ---: | ---: | ---: | ---: |

@@ -3775,7 +3775,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 peer.session = fields[4];
             }
             play->latency = options[GC_NET_TRAVEL];
-            play->delay = gc_net_delay(play->latency);
+            play->delay = gc_net_delay(play->latency, options[GC_NET_SLACK]);
             static_assert(sizeof(gc_net_report) == 4096);
             std::snprintf(play->waiting_text, 32, "waiting for player %u", 3 - play->role);
             std::snprintf(play->timeout_text, 32, "player %u timed out", 3 - play->role);

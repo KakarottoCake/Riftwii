@@ -22,7 +22,7 @@ extern "C" {
 
 enum gc_net_option {
     GC_NET_TRAVEL, GC_NET_FAULT, GC_NET_AT, GC_NET_OUTAGE, GC_NET_LOSS, GC_NET_LAG,
-    GC_NET_FIRST, GC_NET_SEATS, GC_NET_TOTAL, GC_NET_LINKS, GC_NET_PEERS,
+    GC_NET_FIRST, GC_NET_SEATS, GC_NET_TOTAL, GC_NET_LINKS, GC_NET_SLACK, GC_NET_PEERS,
     GC_NET_OPTIONS = GC_NET_PEERS + 3 * 5
 };
 
@@ -102,9 +102,21 @@ static inline uint32_t gc_net_latency(uint32_t minimum, uint32_t maximum) {
     return 1 + (maximum - minimum / 2) / 1012500u;
 }
 
-static inline uint32_t gc_net_delay(uint32_t latency) {
-    /* Leave room for ten updates per datagram on a short link. */
-    return latency <= 3 ? latency + 9 : 12;
+/* Slack: the frames of controller delay added on top of the travel time.
+ * Each one lets a datagram carry one more update, so more slack sends fewer
+ * packets but makes the controls feel later. The host picks it (`slack` in
+ * netplay.txt) and sends it to every guest, so all consoles agree. Four is a
+ * balance: about 12 packets a second and 4 frames (67 ms) more delay. */
+#define GC_NET_SLACK_DEFAULT 4u
+#define GC_NET_SLACK_MAX 9u
+
+static inline uint32_t gc_net_slack(uint32_t slack) {
+    return slack >= 1u && slack <= GC_NET_SLACK_MAX ? slack : GC_NET_SLACK_DEFAULT;
+}
+
+static inline uint32_t gc_net_delay(uint32_t latency, uint32_t slack) {
+    const uint32_t delay = latency + gc_net_slack(slack);
+    return delay < 12u ? delay : 12u;
 }
 
 uint32_t gc_net_period(uint32_t delay, uint32_t latency);

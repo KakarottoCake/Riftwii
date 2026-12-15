@@ -30,11 +30,16 @@ T = {
         "見るだけです。すべてのコントローラーポートはオフです。",
         "Só assistindo. Todas as portas estão desligadas.",
         "Sei spettatore. Tutte le porte sono disattivate."),
-    "Players: {1}. Use ports {2} only.": (
-        "Jugadores: {1}. Usa solo los puertos {2}.",
-        "プレイヤー：{1}。ポート{2}だけを使います。",
-        "Jogadores: {1}. Use apenas as portas {2}.",
-        "Giocatori: {1}. Usa solo le porte {2}."),
+    "You are player {1}. Use controller port 1. The other ports are off.": (
+        "Eres el jugador {1}. Usa el puerto de mando 1. Los demás puertos están desactivados.",
+        "あなたはプレイヤー{1}です。コントローラーポート1を使ってください。ほかのポートはオフです。",
+        "Você é o jogador {1}. Use a porta de controle 1. As outras portas estão desligadas.",
+        "Sei il giocatore {1}. Usa la porta controller 1. Le altre porte sono disattivate."),
+    "You are players {1}. Use controller ports {2}. The other ports are off.": (
+        "Sois los jugadores {1}. Usad los puertos de mando {2}. Los demás puertos están desactivados.",
+        "あなたたちはプレイヤー{1}です。コントローラーポート{2}を使ってください。ほかのポートはオフです。",
+        "Vocês são os jogadores {1}. Usem as portas de controle {2}. As outras portas estão desligadas.",
+        "Siete i giocatori {1}. Usate le porte controller {2}. Le altre porte sono disattivate."),
 
     # HOME Menu player assignment
     "Player numbers": (
@@ -2157,7 +2162,8 @@ T = {
 KO = {
     "Give guests this address: {1}": "게스트에게 이 주소를 알려 주세요: {1}",
     "Watching only. All controller ports are off.": "관전 중입니다. 모든 컨트롤러 포트가 꺼져 있습니다.",
-    "Players: {1}. Use ports {2} only.": "플레이어: {1}. 포트 {2}만 사용하세요.",
+    "You are player {1}. Use controller port 1. The other ports are off.": "당신은 플레이어 {1}입니다. 컨트롤러 포트 1을 사용하세요. 다른 포트는 꺼져 있습니다.",
+    "You are players {1}. Use controller ports {2}. The other ports are off.": "여러분은 플레이어 {1}입니다. 컨트롤러 포트 {2}을(를) 사용하세요. 다른 포트는 꺼져 있습니다.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
         "게임큐브 파일이 변경되었거나 읽을 수 없습니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
     "Player numbers": "플레이어 번호",
@@ -3854,7 +3860,8 @@ KO = {
 FR = {
     "Give guests this address: {1}": "Adresse à donner aux invités : {1}",
     "Watching only. All controller ports are off.": "Spectateur. Tous les ports sont désactivés.",
-    "Players: {1}. Use ports {2} only.": "Joueurs : {1}. Utilisez uniquement les ports {2}.",
+    "You are player {1}. Use controller port 1. The other ports are off.": "Vous êtes le joueur {1}. Utilisez le port manette 1. Les autres ports sont désactivés.",
+    "You are players {1}. Use controller ports {2}. The other ports are off.": "Vous êtes les joueurs {1}. Utilisez les ports manette {2}. Les autres ports sont désactivés.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
         "Le fichier GameCube a changé ou est illisible. Utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
     "Player numbers": "Numéros des joueurs",

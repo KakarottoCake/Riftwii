@@ -24,7 +24,7 @@ static int session(std::initializer_list<unsigned> allocation) {
         auto& console = fresh();
         consoles[count] = &console;
         console.role = count ? GC_NET_GUEST : GC_NET_HOST;
-        console.delay = gc_net_delay(1);
+        console.delay = gc_net_delay(1, GC_NET_SLACK_DEFAULT);
         console.latency = 1;
         console.first = total;
         console.seats = seats;
@@ -101,9 +101,9 @@ int main() {
     for (unsigned latency = 1; latency <= 12; ++latency) {
         gc_netplay& sender = fresh();
         sender.latency = latency;
-        sender.delay = gc_net_delay(latency);
+        sender.delay = gc_net_delay(latency, GC_NET_SLACK_DEFAULT);
         const unsigned period = gc_net_period(sender.delay, latency);
-        CHECK(period == (latency <= 3 ? 10 : 13 - latency));
+        CHECK(period == (latency + GC_NET_SLACK_DEFAULT <= 12 ? GC_NET_SLACK_DEFAULT + 1 : 13 - latency));
         unsigned packets = 0;
         for (unsigned frame = 1; frame <= 121; ++frame) {
             CHECK(gc_net_sample_input(&sender));

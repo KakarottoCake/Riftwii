@@ -211,6 +211,7 @@ bool recover_card(const std::string& id, bool shared, const std::string& path, s
 struct BbaTestSettings {
     unsigned role = 0, players = 2, delay = 4, jitter = 0;
     unsigned seats = 1, links = 0;
+    unsigned slack = GC_NET_SLACK_DEFAULT;  // the host's choice counts
     struct Endpoint {
         unsigned ip, port;
     } peers[3]{};
@@ -235,6 +236,7 @@ BbaTestSettings read_bba_test_settings(const char* path) {
         else if (std::sscanf(line, "players %u", &settings.players) == 1) continue;
         else if (std::sscanf(line, "seats %u", &settings.seats) == 1) continue;
         else if (std::sscanf(line, "delay %u", &settings.delay) == 1) continue;
+        else if (std::sscanf(line, "slack %u", &settings.slack) == 1) continue;
 #ifdef RIFTWII_TEST_BUILD
         else if (std::sscanf(line, "jitter %u", &settings.jitter) == 1) continue;
 #endif
@@ -274,14 +276,21 @@ void show_seats(unsigned first, unsigned count) {
         std::string players, ports;
         for (unsigned index = 0; index < count; ++index) {
             if (index) {
-                players += ",";
-                ports += ",";
+                players += ", ";
+                ports += ", ";
             }
             players += std::to_string(first + index + 1);
             ports += std::to_string(index + 1);
         }
-        english = "Players: " + players + ". Use ports " + ports + " only.";
-        message = tr("Players: {1}. Use ports {2} only.", {players, ports});
+        // This console's controllers always use ports 1 and up; they play
+        // as the seats the host gave it (players 3 and 4, say).
+        if (count == 1) {
+            english = "You are player " + players + ". Use controller port 1. The other ports are off.";
+            message = tr("You are player {1}. Use controller port 1. The other ports are off.", {players});
+        } else {
+            english = "You are players " + players + ". Use controller ports " + ports + ". The other ports are off.";
+            message = tr("You are players {1}. Use controller ports {2}. The other ports are off.", {players, ports});
+        }
     }
     logf("GameCube: %s\n", english.c_str());
     ProgressNote(message.c_str(), english.c_str());
@@ -293,6 +302,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     const auto& launch = *active_launch;
     const bool host = launch.netplay_role == GC_NET_HOST;
     const auto& settings = active_settings;
+    // The host's slack, which the guests take from its confirmation.
+    unsigned slack = gc_net_slack(settings.slack);
     struct Partner {
         sockaddr_in address{};
         uint32_t session = 0, first = 0, seats = 0, travel = 0;
@@ -419,6 +430,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 // of the links was much faster than the others.
                 outgoing.delay = travel;
                 outgoing.total = total;
+                outgoing.reserved[0] = static_cast<uint8_t>(slack);
                 outgoing.offset = bytes;
                 outgoing.span = host_checksum;
                 outgoing.length = header - 8;
@@ -451,6 +463,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 partner.seats = total - settings.seats;
                 partner.session = outgoing.session;
                 outgoing.delay = incoming.delay;
+                slack = gc_net_slack(incoming.reserved[0]);
                 show_seats(incoming.first, settings.seats);
                 confirmed = true;
                 break;
@@ -481,6 +494,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         fields[4] = partners[index].session;
     }
     options[GC_NET_TRAVEL] = outgoing.delay;
+    options[GC_NET_SLACK] = slack;
 #ifdef RIFTWII_TEST_BUILD
     if (auto* settings = std::fopen(netplay_path, "r")) {
         char line[96];
@@ -502,7 +516,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     }
 #endif
     logf("GameCube: netplay allows %u frames for travel and delays input by %u frames (probe ticks %u to %u).\n",
-         outgoing.delay, gc_net_delay(outgoing.delay), host ? 0 : minimum, maximum);
+         outgoing.delay, gc_net_delay(outgoing.delay, slack), host ? 0 : minimum, maximum);
     logf("GameCube: both players have the host's %u-byte card for %.6s revision %u.\n", bytes, disc, disc[7]);
     return outgoing.session;
 }
