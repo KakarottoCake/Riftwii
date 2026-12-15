@@ -489,8 +489,16 @@ std::uint32_t branch(std::uint32_t from, std::uint32_t to) { return 0x48000000 |
 std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
     if (!pad) return 0;
     std::uint32_t manager = 0, callback = 0, generator = 0;
+    std::uint32_t global_manager = 0;
     code.each([&](std::uint32_t site, std::uint32_t word) {
         if (bl_target(site, word) == pad) {
+            // A second JSystem layout reads into a global pad array. Its
+            // utility callers also poll while waiting, so gate the game's
+            // update wrapper rather than every invocation of the manager.
+            if (code.at(site - 24) == 0x9421ffb0 && code.at(site - 20) == 0x7c0802a6 &&
+                code.at(site - 16) == 0x90010054 && code.at(site - 12) == 0xbe810020 &&
+                code.at(site - 8) >> 16 == 0x3c60 && code.at(site - 4) >> 16 == 0x3863 &&
+                code.at(site + 4) >> 16 == 0x906d) global_manager = site - 24;
             if (code.at(site - 28) == 0x7c0802a6 && code.at(site - 16) == 0x9421fea0 &&
                 code.at(site - 12) == 0xbe810130 && code.at(site - 4) == 0x387f0000 &&
                 code.at(site + 4) == 0x7fe3fb78) manager = site - 28;
@@ -505,7 +513,24 @@ std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
             play.random_word[0] = static_cast<std::int16_t>(code.at(site - 4));
         }
     });
+    if (global_manager && !manager && !callback) {
+        std::uint32_t wrapper = 0;
+        code.each([&](std::uint32_t site, std::uint32_t word) {
+            if (bl_target(site, word) == global_manager && code.at(site - 12) == 0x9421fff0 &&
+                code.at(site - 8) == 0x7c0802a6 && code.at(site - 4) == 0x90010014 &&
+                code.at(site + 4) >> 16 == 0x880d && code.at(site + 8) == 0x28000000) wrapper = site - 12;
+            if (word == 0x3c6041c6 && code.at(site + 4) == 0x3be34e6d && code.at(site + 8) >> 16 == 0x800d &&
+                code.at(site + 12) == 0x7c60f9d6 && code.at(site + 16) == 0x38033039 &&
+                code.at(site + 20) == (code.at(site + 8) | 0x10000000))
+                play.random_word[0] = static_cast<std::int16_t>(code.at(site + 8));
+        });
+        return play.random_word[0] ? wrapper : 0;
+    }
     if (manager && !callback) {
+        // Only this direct manager chains reads on the delivery update.
+        // With the wrapper above a worker can request the next chunk one
+        // update later on just one console (Double Dash, opening logo).
+        play.direct_stream = 1;
         code.each([&](std::uint32_t site, std::uint32_t word) {
             if (word == 0x3c6041c6 && code.at(site + 4) >> 16 == 0x808d &&
                 code.at(site + 8) == 0x38034e6d && code.at(site + 12) == 0x7c6401d6 &&
@@ -578,12 +603,14 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
             bl_target(address - 8, code.at(address - 8)) != disable) return;
         const auto sleep = bl_target(address + 8, code.at(address + 8));
         if (!sleep) return;
-        for (auto site = clock; site < status; site += 4) {
-            if (code.at(site) != 0x3be0fffd || code.at(site + 4) != 0x48000010 ||
-                code.at(site + 8) >> 16 != 0x386d || bl_target(site + 12, code.at(site + 12)) != sleep) continue;
+        // SDK libraries can be linked in either order. Search executable
+        // sections, not the interval from the clock to the drive code.
+        code.each([&](std::uint32_t site, std::uint32_t instruction) {
+            if (instruction != 0x3be0fffd || code.at(site + 4) != 0x48000010 ||
+                code.at(site + 8) >> 16 != 0x386d || bl_target(site + 12, code.at(site + 12)) != sleep) return;
             play.retrace = address - 28;
             play.dvd_queue = static_cast<std::int16_t>(code.at(site + 8));
-        }
+        });
     });
     if (!play.retrace || !play.dvd_queue) return false;
     code.put(status, branch(status, front + header.hook_net_poll) | 1);
@@ -3189,7 +3216,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 forget_sd_layout();
             }
             if (extras.netplay_role) {
-                if (!ready || other_size || !extras.sync_card || rvz || !extras.netplay_delay || extras.netplay_delay > 12 ||
+                if (!ready || other_size || !extras.sync_card || !extras.netplay_delay || extras.netplay_delay > 12 ||
                     !(session = extras.sync_card(card_image.data(), GC_CARD_BYTES, boot.data(), options))) {
                     error = "The two copies could not agree on the disc, delay and memory card.";
                     return false;
@@ -3733,14 +3760,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             play->session = session;
             // Derive the starting clock from the host's shared card header.
             play->seed = be32(card_image.data()) ^ be32(card_image.data() + 4);
-            // Movie decoders prefetch against the audio clock. Skipping a
-            // movie can discard a different number of queued frames on each
-            // machine. They must not consume game-data sequence numbers.
-            for (const auto& file : find_gc_fst_files_ending(fst, ".thp", 16)) {
-                auto& range = play->media[play->media_count++];
-                range.start = file.offset;
-                range.bytes = file.size;
-            }
             play->role = extras.netplay_role;
             play->first = options[GC_NET_FIRST];
             play->seats = options[GC_NET_SEATS];

@@ -695,9 +695,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     struct stat netplay_stat;
     const bool playing = stat(netplay_path, &netplay_stat) == 0;
     if (playing) {
-        if (image.real_card || image.real_card_b || image.real_card_b_as_a || !image.external_card.empty() ||
-            GcImageIsRvz(image.path)) {
-            error = "Netplay needs an ISO and an emulated card.";
+        if (image.real_card || image.real_card_b || image.real_card_b_as_a || !image.external_card.empty()) {
+            error = "Netplay needs an emulated card.";
             return false;
         }
         const auto role = read_bba_test_settings(netplay_path).role;

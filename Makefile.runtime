@@ -253,6 +253,8 @@ GCRVZREL  := $(OUT)/riftwii_gc_rvz.rel
 GCRVZOBJS := $(GCRVZOUT)/gc_entry.o $(GCRVZOUT)/gc_rt.o $(GCRVZOUT)/gc_bt.o $(GCRVZOUT)/gc_card.o \
              $(GCRVZOUT)/gc_bba.o $(GCRVZOUT)/gc_bbanet.o $(GCRVZOUT)/gc_gcad.o $(GCRVZOUT)/gc_tri.o $(GCRVZOUT)/rtgcad.o \
              $(GCRVZOUT)/rthid.o $(GCRVZOUT)/gc_rvz.o $(GCRVZOUT)/rtrvz.o $(GCRVZOUT)/rt_zstd.o
+GCRVZOBJS += $(GCOUT)/gc_netplay.o
+$(GCRVZOUT)/gc_rt.o: $(GCSRC)/gc_netplay.h
 
 # The in-game screenshot blob (runtime/shot): IOS_IoctlvAsync and PADRead
 # hooks, installed only when the option is on.

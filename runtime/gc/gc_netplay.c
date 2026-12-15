@@ -132,7 +132,7 @@ int gc_net_sample_input(struct gc_netplay* play) {
  * Interrupt-driven samplers and independently started reads still need
  * the ordinary shared completion count. */
 static int stream_continues(const struct gc_netplay* play) {
-    if (play->callback || !play->frame || play->issued < 2) return 0;
+    if (!play->direct_stream || !play->frame || play->issued < 2) return 0;
     unsigned current = play->issued % 512;
     unsigned previous = (play->issued - 1) % 512;
     if (play->trace[current].delivery != UINT32_MAX || play->trace[current].issue != play->frame ||

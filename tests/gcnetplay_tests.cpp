@@ -154,13 +154,14 @@ int main() {
     // Consecutive chunks have a fixed deadline even if storage on one
     // console takes longer. Never release the same chunk a second time.
     late.issued = 512;
+    late.direct_stream = 1;
     late.finished = 511;
     late.trace[511] = {16, 1024, 4096, 16, 17};
     late.trace[0] = {17, 5120, 4064, UINT32_MAX, UINT32_MAX};
     CHECK(!gc_net_ready(&late) && !gc_net_release_read(&late));
-    late.callback = 1;
+    late.direct_stream = 0;
     CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
-    late.callback = 0;
+    late.direct_stream = 1;
     late.trace[0].offset = 5152;
     CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
     late.trace[0].offset = 5120;

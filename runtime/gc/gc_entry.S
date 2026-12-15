@@ -48,14 +48,10 @@ _gc_blob_start:
     .long front_hook_tgc_start - _gc_blob_start, front_replay_tgc_start - _gc_blob_start
     .long front_continue_tgc_start - _gc_blob_start
     .long gc_veneers - _gc_blob_start, gc_front_end - _gc_blob_start, gc_fatal_report - _gc_blob_start
-#ifdef RT_RVZ
-    .long 0, 0, 0, 0, 0, 0
-#else
     .long front_hook_net_frame - _gc_blob_start, front_replay_net_frame - _gc_blob_start, front_continue_net_frame - _gc_blob_start
     .long front_hook_net_clock - _gc_blob_start
     .long front_hook_net_tick - _gc_blob_start
     .long front_hook_net_poll - _gc_blob_start
-#endif
 
 /* The assembler groups the front's header and tables (0), replay slots
  * (1) and veneers (2) before the body (3). Each veneer starts as four
@@ -96,12 +92,10 @@ front_continue_\name:
     .irp name,ai_dma,pad_read,ar_dma,fatal,vi_configure,projection,pad_motor,reset_system,boot_dol,si_probe,program,tgc_start
     GC_FRONT \name, gc_hook_\name, gc_replay_\name
     .endr
-#ifndef RT_RVZ
     GC_FRONT net_frame, gc_hook_net_frame, gc_replay_net_frame
     GC_FRONT net_clock, gc_hook_net_clock
     GC_FRONT net_tick, gc_hook_net_tick
     GC_FRONT net_poll, gc_hook_net_poll
-#endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
  * and r12 in the crash report. Save both before the far jump, leaving
@@ -257,7 +251,6 @@ gc_hook_ai_dma:
     addi 1, 1, 0x20
     b gc_replay_ai_dma
 
-#ifndef RT_RVZ
 gc_hook_net_tick:
     mflr 4
     bl 1f
@@ -295,7 +288,6 @@ gc_hook_net_frame:
     addi 1, 1, 0x20
 gc_replay_net_frame:
     .space 16
-#endif
 
 /* u32 PADRead(PADStatus status[4]): the original through its replay
  * slot, then gc_on_pad_read(ctx, status, its result). */

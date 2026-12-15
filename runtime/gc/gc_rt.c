@@ -6,14 +6,11 @@
 #include "gc_rt.h"
 #include "gc_bba.h"
 #include "gc_bbanet.h"
-#ifndef RT_RVZ
-#define GC_NETPLAY
 #include "gc_netplay.h"
 static struct gc_netplay* gc_play(struct gc_rt_context* ctx) {
     struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)gc_cold(ctx)->bba_net;
     return net ? (struct gc_netplay*)(uintptr_t)net->netplay : 0;
 }
-#endif
 #include "gc_bt.h"
 #include "gc_card.h"
 #include "gc_gcad.h"
@@ -635,11 +632,9 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
     for (i = 0; i < 5; ++i) w[GC_TR_CRASH_R1 + i] = cold->crash_gpr[i];
     for (i = 0; i < 4; ++i) w[GC_TR_CRASH_CHAIN + i] = cold->crash_chain[i];
     w[GC_TR_CRASH_WORD] = cold->crash_word;
-#ifdef GC_NETPLAY
     if (where == GC_TRACE_BEAT && gc_play(ctx) && gc_play(ctx)->mismatch) {
         w[GC_TR_CRASH_WORD] = gc_play(ctx)->mismatch;
     }
-#endif
     w[GC_TR_GUARD_HITS] = ctx->guard_hits;
     w[GC_TR_GUARD_FIRST_REQUEST] = ctx->guard_first_request;
     w[GC_TR_GUARD_FIRST_OFFSET] = ctx->guard_first_offset;
@@ -821,7 +816,6 @@ static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args)
 static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t length, uint32_t offset,
                               uint32_t cb, int disk_id) {
     gc_command_seen(ctx, disk_id);
-#ifdef GC_NETPLAY
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
         unsigned slot = ++play->issued % 512;
@@ -835,7 +829,6 @@ static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t
         play->staged = length <= sizeof(play->staging);
         if (play->staged) addr = (uint32_t)(uintptr_t)play->staging;
     }
-#endif
     if (!disk_id) {
         ctx->reads++;
         ctx->read_bytes += length;
@@ -944,13 +937,11 @@ static void gc_read_step(struct gc_rt_context* ctx) {
     __asm__ volatile("mftb %0" : "=r"(now));
     spent = now - ctx->read_started;
     wait = ctx->read_drive_ticks > spent ? ctx->read_drive_ticks - spent : 0;
-#ifdef GC_NETPLAY
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
         play->pending_read = 1;
         wait += (now % (play->jitter + 1)) * 60750u;
     }
-#endif
     gc_complete_after(ctx, ctx->read_cb, ctx->read_failed ? GC_DI_DE : GC_DI_TC, wait);
 }
 
@@ -1343,7 +1334,6 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx);
 static void gc_deliver(struct gc_rt_context* ctx) {
     const uint32_t cb = ctx->pending_cb;
     const uint32_t type = ctx->pending_type;
-#ifdef GC_NETPLAY
     struct gc_netplay* play = gc_play(ctx);
     if (play && play->pending_read) {
         unsigned slot = play->issued % 512;
@@ -1357,7 +1347,6 @@ static void gc_deliver(struct gc_rt_context* ctx) {
         ++play->completed;
         play->pending_read = 0;
     }
-#endif
     ctx->alarms++;
     ctx->pending_cb = 0;
     ctx->pending_type = 0;
@@ -1367,7 +1356,6 @@ static void gc_deliver(struct gc_rt_context* ctx) {
     else if (cb != 0) ((gc_callback_fn)(uintptr_t)cb)(type);
 }
 
-#ifdef GC_NETPLAY
 /* Some loaders poll a flag rather than DVD status. Recognize a file
  * callback whose entire body is a store of one to small data. */
 static int gc_flag_callback(const struct gc_netplay* play) {
@@ -1383,7 +1371,6 @@ static int gc_flag_callback(const struct gc_netplay* play) {
     const uint32_t* code = (const uint32_t*)callback;
     return code[0] == 0x38000001 && (code[1] >> 16) == 0x900d && code[2] == 0x4e800020;
 }
-#endif
 
 void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context) {
     if (alarm == (uint32_t)(uintptr_t)ctx->io_alarm) {
@@ -1402,12 +1389,10 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
     }
     if (alarm == (uint32_t)(uintptr_t)ctx->beat_alarm) {
         ctx->beats++;
-#ifdef GC_NETPLAY
         /* Skipping a movie can join a request after its drive alarm. */
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read && play->finished == play->issued && play->thread &&
             (play->poll_count >= 2 || *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue)) gc_deliver(ctx);
-#endif
         if (os_context != 0) {
             ctx->beat_pc = *(const uint32_t*)(uintptr_t)(os_context + GC_OSCONTEXT_SRR0);
             ctx->beat_lr = *(const uint32_t*)(uintptr_t)(os_context + GC_OSCONTEXT_LR);
@@ -1475,7 +1460,6 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         gc_arm(ctx, GC_IO_POLL_TICKS);
         return;
     }
-#ifdef GC_NETPLAY
     {
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read) {
@@ -1491,7 +1475,6 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
                 play->poll_count < 2 && !gc_flag_callback(play)) return;
         }
     }
-#endif
     gc_deliver(ctx);
 }
 
@@ -1825,9 +1808,7 @@ static void bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         return;
     }
     dest_ip = gc_bbanet_dest_ip(&net->peers, net->tx_buf + GC_BBA_NET_HEADER_BYTES, net->broadcast_ip);
-#ifdef GC_NETPLAY
     if (net->netplay) dest_ip = net->broadcast_ip;
-#endif
     for (i = 0; i < 16u; ++i) net->tx_params[i] = 0u;
     net->tx_params[0] = (uint32_t)net->socket;
     net->tx_params[1] = GC_BBA_IOS_NONBLOCK;
@@ -1860,9 +1841,7 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
     const uint8_t* frame = 0;
     uint32_t frame_len = 0u;
     const uint8_t* from_bytes = (const uint8_t*)net->rx_from;
-#ifdef GC_NETPLAY
     if (!net->netplay)
-#endif
     if (bba == 0 || (bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) == 0u) return;
     for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
     net->rx_params[0] = (uint32_t)net->socket;
@@ -1887,7 +1866,6 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         net->last_error = result;
         return;
     }
-#ifdef GC_NETPLAY
     if (net->netplay) {
         struct gc_netplay* play = gc_play(ctx);
         uint32_t port = net->rx_from[0] & 65535u;
@@ -1903,7 +1881,6 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         ++net->rx_refused;
         return;
     }
-#endif
     if ((uint32_t)result > GC_BBA_NET_BUF_BYTES ||
         !gc_bbanet_decode(net->rx_buf, (uint32_t)result, &frame, &frame_len)) {
         net->rx_refused++;
@@ -1926,7 +1903,6 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
     struct gc_bba* bba = (struct gc_bba*)(uintptr_t)cold->bba;
     struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
     int did_tx;
-#ifdef GC_NETPLAY
     if (net && net->netplay) {
         struct gc_netplay* play = gc_play(ctx);
         uint32_t now = gc_timebase();
@@ -1972,7 +1948,6 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
         }
         return;
     }
-#endif
     if (bba == 0 || net == 0 || net->socket < 0 || net->net_fd < 0) return;
     did_tx = net->tx_pending != 0u;
     if (did_tx) bbanet_do_send(ctx, cold, net);
@@ -3323,7 +3298,6 @@ static void gc_calibrate_own_ports(const struct gc_rt_context* ctx, uint8_t* sta
     }
 }
 
-#ifdef GC_NETPLAY
 uint64_t gc_net_clock(struct gc_rt_context* ctx, uint32_t caller) {
     const struct gc_netplay* play = gc_play(ctx);
     uint32_t upper, lower, check, msr;
@@ -3478,7 +3452,6 @@ void gc_net_frame(struct gc_rt_context* ctx) {
     }
     if (play->callback) ((void (*)(void))(uintptr_t)play->callback)();
 }
-#endif
 
 uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t result) {
     const uint32_t n = ctx->pad_reads++;
@@ -3530,7 +3503,6 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
             gc_bt_fill(bt, (uint8_t*)(uintptr_t)status, native, ctx->pad_idle);
         }
     }
-#ifdef GC_NETPLAY
     if (status && gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
         uint8_t* pads = (uint8_t*)(uintptr_t)status;
@@ -3538,7 +3510,6 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         gc_net_pads(play, pads);
         result = 0xffffffffu << (32 - play->total);
     }
-#endif
     ctx->pad_filled_errs = gc_pad_errors((const uint8_t*)(uintptr_t)status);
     /* Before the test presses below: only a real fill makes a port played. */
     ctx->pad_played = gc_ports_played(ctx->pad_raw_errs, ctx->pad_filled_errs, ctx->pad_idle);

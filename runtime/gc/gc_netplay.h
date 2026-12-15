@@ -73,8 +73,7 @@ struct gc_netplay {
     uint32_t callback, random_word[3], seed;
     struct gc_net_pad live;
     struct gc_net_sample local[GC_NET_WINDOW], remote[GC_NET_WINDOW];
-    uint32_t pending_read, media_count, media_reads;
-    struct { uint32_t start, bytes; } media[16];
+    uint32_t pending_read, direct_stream;
     uint32_t latency, urgent, compared, verdict, peer_verdict;
     char waiting_text[32], mismatch_text[32], timeout_text[32];
     uint32_t input_hash, read_hash, ticks, peak_ticks, sector, saved;
