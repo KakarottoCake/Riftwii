@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "riftwii/hook.hpp"
 #include "riftwii/wiinetsearch.hpp"
 #include "rtwnet.h"
 
@@ -292,12 +293,51 @@ void test_finder_patterns() {
     put32(0x004, 0x39AD0000u); /* addi r13, r13, 0 */
     put32(0x008, 0x4E800020u);
 
-    /* OSSleepThread signature (find_os_sleep_thread pattern? Let's just test tick/time + optional retrace). */
+    /* LCG constants at sdata 0x802FFFC0 (r13 - 0x40), function at 0x80100200, caller at 0x80100240. */
+    std::vector<uint8_t> sdata(0x200, 0);
+    auto put_s32 = [&](size_t off, uint32_t w) {
+        sdata[off + 0] = static_cast<uint8_t>(w >> 24);
+        sdata[off + 1] = static_cast<uint8_t>(w >> 16);
+        sdata[off + 2] = static_cast<uint8_t>(w >> 8);
+        sdata[off + 3] = static_cast<uint8_t>(w);
+    };
+    put_s32(0xC0, 0x0019660Du);
+    put_s32(0xC4, 0x3C6EF35Fu);
+    put32(0x200, 0x80030000u); /* lwz r0, 0(r3) */
+    put32(0x204, 0x80ADFFC0u); /* lwz r5, -0x40(r13) */
+    put32(0x208, 0x80CDFFC4u); /* lwz r6, -0x3C(r13) */
+    put32(0x20C, 0x4E800020u);
+    put32(0x240, 0x386D0020u); /* addi r3, r13, 0x20 -> 0x80300020 */
+    put32(0x244, 0x4BFFFFBDu); /* bl 0x80100200 */
+
     std::vector<riftwii::CodeRange> text = {{base, code.data(), code.size()}};
-    const riftwii::WiinetGameSymbols syms = riftwii::find_wiinet_game_symbols(text, text, base);
+    std::vector<riftwii::CodeRange> all = {text[0], {0x802FFF00u, sdata.data(), sdata.size()}};
+    const riftwii::WiinetGameSymbols syms = riftwii::find_wiinet_game_symbols(text, all, base);
     assert(syms.os_get_system_time == 0x80100100u);
     assert(syms.os_get_tick == 0x80100120u);
     assert(syms.os_get_time == 0x80100130u);
+    assert(syms.rng_seed == 0x80300020u);
+
+    /* Verify mftb r3 (0x7C6C42E6, tbr=268 -> ra field 12) is displaceable with scratch r12,
+     * while mftb r12 (0x7D8C42E6) is rejected because rd == 12. */
+    std::string why;
+    assert(riftwii::displaceable(0x7C6C42E6u, 12u, why));
+    assert(!riftwii::displaceable(0x7D8C42E6u, 12u, why));
+
+    /* Low-BW batching holds background read-count changes until max_batch, while flushing on button change. */
+    wnet_sync sync{};
+    wnet_seat_map map{};
+    assert(wnet_seat_map_init(&map, WNET_ROLE_HOST, 2u, 1u, 0u));
+    wnet_sync_init(&sync, &map, 9u, 8u, WNET_FLAG_LOW_BW);
+    wnet_seat_input in[WNET_MAX_SEATS]{};
+    in[0].dev_type = WNET_DEV_CORE;
+    assert(wnet_sync_record_local(&sync, 9u, in, 1u));
+    sync.last_sent_frame = 9u;
+    assert(wnet_sync_record_local(&sync, 10u, in, 2u));
+    assert(wnet_sync_should_send(&sync, 10u, 0) == 0);
+    in[0].hold = 0x0100u;
+    assert(wnet_sync_record_local(&sync, 11u, in, 2u));
+    assert(wnet_sync_should_send(&sync, 11u, 0) == 1);
 }
 
 }  // namespace

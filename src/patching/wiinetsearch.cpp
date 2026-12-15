@@ -121,6 +121,68 @@ std::uint32_t find_retrace_count(const std::vector<CodeRange>& text, std::uint32
     return 0;
 }
 
+std::uint32_t find_lcg_rng_seed(const std::vector<CodeRange>& text,
+                                  const std::vector<CodeRange>& all,
+                                  std::uint32_t r13_base) {
+    if (r13_base == 0) return 0;
+    std::uint32_t const_va = 0;
+    for (const CodeRange& r : all) {
+        for (std::size_t off = 0; off + 8 <= r.size; off += 4) {
+            std::uint32_t w0 = 0, w1 = 0;
+            if (read_u32(r, off, w0) && read_u32(r, off + 4, w1) &&
+                w0 == 0x0019660Du && w1 == 0x3C6EF35Fu) {
+                const_va = r.address + static_cast<std::uint32_t>(off);
+                break;
+            }
+        }
+        if (const_va != 0) break;
+    }
+    if (const_va == 0) return 0;
+
+    const std::int64_t diff = static_cast<std::int64_t>(const_va) - static_cast<std::int64_t>(r13_base);
+    if (diff < -32768 || diff + 4 > 32767) return 0;
+    const std::uint16_t d1 = static_cast<std::uint16_t>(static_cast<std::int16_t>(diff));
+    const std::uint16_t d2 = static_cast<std::uint16_t>(static_cast<std::int16_t>(diff + 4));
+
+    std::vector<std::uint32_t> lcg_fns;
+    for (const CodeRange& r : text) {
+        for (std::size_t off = 4; off + 16 <= r.size; off += 4) {
+            std::uint32_t w_load = 0, w_mul = 0, w_add = 0;
+            if (!read_u32(r, off, w_load) || !read_u32(r, off + 4, w_mul) || !read_u32(r, off + 8, w_add)) {
+                continue;
+            }
+            if (w_load != 0x80030000u && w_load != 0x80830000u) continue;
+            if ((w_mul & 0xFC1FFFFFu) != (0x800D0000u | d1)) continue;
+            if ((w_add & 0xFC1FFFFFu) != (0x800D0000u | d2)) continue;
+            std::uint32_t w_prev = 0;
+            std::uint32_t fn = r.address + static_cast<std::uint32_t>(off);
+            if (read_u32(r, off - 4, w_prev) && (w_prev & 0xFFFF8000u) == 0x94218000u) {
+                fn -= 4u;
+            }
+            lcg_fns.push_back(fn);
+            if (lcg_fns.size() >= 16u) break;
+        }
+        if (lcg_fns.size() >= 16u) break;
+    }
+    if (lcg_fns.empty()) return 0;
+
+    for (const CodeRange& r : text) {
+        for (std::size_t off = 0; off + 8 <= r.size; off += 4) {
+            std::uint32_t w0 = 0, w1 = 0, tgt = 0;
+            if (!read_u32(r, off, w0) || !read_u32(r, off + 4, w1)) continue;
+            if ((w0 & 0xFFFF0000u) != 0x386D0000u) continue;
+            if (!decode_bl(w1, r.address + static_cast<std::uint32_t>(off + 4), tgt)) continue;
+            for (std::uint32_t fn : lcg_fns) {
+                if (tgt == fn) {
+                    return r13_base + static_cast<std::uint32_t>(static_cast<std::int32_t>(
+                                          static_cast<std::int16_t>(w0 & 0xFFFFu)));
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
@@ -133,6 +195,7 @@ WiinetGameSymbols find_wiinet_game_symbols(const std::vector<CodeRange>& text,
     const std::uint32_t sleep_thread = find_os_sleep_thread(text);
     const std::uint32_t r13 = find_small_data_base(all, dol_entry);
     out.retrace_count_addr = find_retrace_count(text, sleep_thread, r13);
+    out.rng_seed = find_lcg_rng_seed(text, all, r13);
     return out;
 }
 

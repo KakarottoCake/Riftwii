@@ -14,6 +14,7 @@ struct WiinetGameSymbols {
     std::uint32_t os_get_system_time = 0;
     std::uint32_t os_get_time = 0;
     std::uint32_t retrace_count_addr = 0;
+    std::uint32_t rng_seed = 0;
 };
 
 // Finds OSGetTick, __OSGetSystemTime, OSGetTime, and VI's sdata retraceCount

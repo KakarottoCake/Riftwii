@@ -527,6 +527,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.ioctlv_async = ioctlv_async;
     out.os_get_time = session.clock_sync ? wsyms.os_get_time : 0u;
     out.os_get_tick = session.clock_sync ? wsyms.os_get_tick : 0u;
+    out.os_get_system_time = session.clock_sync ? wsyms.os_get_system_time : 0u;
     out.retrace_count_addr = wsyms.retrace_count_addr;
 
     out.code_bytes = align_up(h.size);
@@ -595,6 +596,7 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->clock_seed_hi = session.clock_seed_hi;
     ctx->clock_seed_lo = session.clock_seed_lo;
     for (int i = 0; i < 4; ++i) ctx->rng_addrs[i] = session.rng_addrs[i];
+    if (ctx->rng_addrs[0] == 0u && wsyms.rng_seed != 0u) ctx->rng_addrs[0] = wsyms.rng_seed;
     ctx->fault_type = session.fault_type;
     ctx->fault_frame = session.fault_frame;
     ctx->loss_mod = session.loss_mod;
@@ -607,10 +609,11 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;
     const std::uint32_t mem2_bytes = out.veneer != 0 ? (out.code_bytes + out.state_bytes) : out.state_bytes;
     logf("Wii netplay: blob %u bytes at 0x%08x, state %u bytes at 0x%08x (MEM1 %u B, MEM2 %u B); "
-         "KPADRead 0x%08x/%u, WPADProbe 0x%08x, retrace 0x%08x, OSGetTime 0x%08x, OSGetTick 0x%08x\n",
+         "KPADRead 0x%08x/%u, WPADProbe 0x%08x, retrace 0x%08x, OSGetTime 0x%08x, OSGetTick 0x%08x, "
+         "OSGetSysTime 0x%08x, rng 0x%08x\n",
          h.size, out.code_base, out.state_bytes, out.state_base, mem1_bytes, mem2_bytes,
          out.kpad_read, out.kpad_status_bytes, out.wpad_probe, out.retrace_count_addr,
-         out.os_get_time, out.os_get_tick);
+         out.os_get_time, out.os_get_tick, out.os_get_system_time, ctx->rng_addrs[0]);
     return true;
 }
 
@@ -623,13 +626,15 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         bool required;
         std::uint32_t chained_word;
         std::uint8_t chained_words;
-    } sites[6] = {
+    } sites[7] = {
         {hook.kpad_read, h.hook_kpad, h.replay_kpad, h.continue_kpad, "KPADRead", true, 0, 1},
         {hook.wpad_probe, h.hook_probe, h.replay_probe, h.continue_probe, "WPADProbe", true, 0, 1},
         {hook.kpad_unified, h.hook_unified, h.replay_unified, h.continue_unified, "KPADUnified", false, 0, 1},
         {hook.ioctl_async, h.hook_ioctl, h.replay_ioctl, h.continue_ioctl, "IOS_IoctlAsync", false, 0, 1},
         {hook.os_get_time, h.hook_ostime, h.replay_ostime, h.continue_ostime, "OSGetTime", false, 0, 1},
         {hook.os_get_tick, h.hook_ostick, h.replay_ostick, h.continue_ostick, "OSGetTick", false, 0, 1},
+        {hook.os_get_system_time, h.hook_ossystime, h.replay_ossystime, h.continue_ossystime, "__OSGetSystemTime", false,
+         0, 1},
     };
 
     for (Site& s : sites) {

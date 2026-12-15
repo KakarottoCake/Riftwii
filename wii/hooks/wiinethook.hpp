@@ -21,8 +21,8 @@ struct WiinetConfig {
     std::uint16_t peer_port = 53801;
     std::uint8_t total_players = 2;
     std::uint8_t local_count = 1;
-    std::uint8_t delay = 8;          // 0 = auto from RTT
-    std::uint8_t max_batch = 7;
+    std::uint8_t delay = 9;          // 0 = auto from RTT
+    std::uint8_t max_batch = 8;
     bool low_bw = true;
     bool clock_sync = true;
     bool di_hold = true;
@@ -42,8 +42,8 @@ struct WiinetSession {
     std::uint8_t total_players = 2;
     std::uint8_t local_count = 1;
     std::uint8_t local_start = 0;
-    std::uint8_t delay = 8;
-    std::uint8_t max_batch = 7;
+    std::uint8_t delay = 9;
+    std::uint8_t max_batch = 8;
     bool low_bw = true;
     bool clock_sync = true;
     bool di_hold = true;
@@ -72,6 +72,7 @@ struct WiinetHook {
     std::uint32_t ioctlv_async = 0;
     std::uint32_t os_get_time = 0;
     std::uint32_t os_get_tick = 0;
+    std::uint32_t os_get_system_time = 0;
     std::uint32_t retrace_count_addr = 0;
 
     std::uint32_t code_base = 0;
@@ -84,7 +85,7 @@ struct WiinetHook {
     std::uint32_t new_arena2_hi = 0;
 };
 
-constexpr std::uint32_t kWiinetVeneerCount = 6;
+constexpr std::uint32_t kWiinetVeneerCount = 7;
 
 // Reads sd:/riftwii/netplay.txt. Missing file sets config.enabled = false and
 // returns true; malformed file returns false with an explanation in `error`.

@@ -11,6 +11,7 @@ _wnet_blob_start:
     .long wnet_hook_ioctl - _wnet_blob_start, wnet_replay_ioctl - _wnet_blob_start, wnet_continue_ioctl - _wnet_blob_start
     .long wnet_hook_ostime - _wnet_blob_start, wnet_replay_ostime - _wnet_blob_start, wnet_continue_ostime - _wnet_blob_start
     .long wnet_hook_ostick - _wnet_blob_start, wnet_replay_ostick - _wnet_blob_start, wnet_continue_ostick - _wnet_blob_start
+    .long wnet_hook_ossystime - _wnet_blob_start, wnet_replay_ossystime - _wnet_blob_start, wnet_continue_ossystime - _wnet_blob_start
     .long wnet_complete_net - _wnet_blob_start
     .long wnet_complete_di - _wnet_blob_start
 
@@ -140,6 +141,31 @@ wnet_hook_ostime:
     addi 1, 1, 0x20
     b wnet_replay_ostime
 
+/* s64 __OSGetSystemTime(void): shares wnet_on_ostime on the game thread so direct
+ * system-time RNG seeds (e.g. NSMBW dSys) stay synchronized with OSGetTime. */
+    .globl wnet_hook_ossystime
+wnet_hook_ossystime:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    addi 4, 1, 0x08
+    bl 12f
+12: mflr 3
+    addi 3, 3, wnet_context_data - 12b
+    bl wnet_on_ostime
+    cmpwi 3, 0
+    beq 13f
+    lwz 3, 0x08(1)
+    lwz 4, 0x0C(1)
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+13: lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    b wnet_replay_ossystime
+
 /* u32 OSGetTick(void): if wnet_on_ostick(ctx, &out32) returns non-zero,
  * returns out32 in r3; else restores LR and tail-calls wnet_replay_ostick. */
     .globl wnet_hook_ostick
@@ -209,6 +235,7 @@ wnet_continue_\name:
     WNET_REPLAY ioctl
     WNET_REPLAY ostime
     WNET_REPLAY ostick
+    WNET_REPLAY ossystime
 
     .balign 32
     .globl wnet_context_data

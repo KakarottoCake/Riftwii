@@ -496,11 +496,12 @@ int wnet_sync_should_send(const struct wnet_sync* s, uint32_t target_frame, int 
     pending = target_frame - s->last_sent_frame;
     if (pending >= s->max_batch) return 1;
 
-    /* Flush immediately on input change (preserves minimum delay latency on presses). */
+    /* Flush immediately on input change (preserves minimum delay latency on presses).
+     * Background disc read counts ride in the batched packet so audio streaming does
+     * not raise the idle packet rate. */
     cur = wnet_sync_get_slot(s, target_frame);
     prev = wnet_sync_get_slot(s, target_frame - 1u);
     if (cur == 0 || prev == 0) return 1;
-    if (cur->local_reads != prev->local_reads) return 1;
     for (i = 0u; i < s->map.local_count; ++i) {
         const uint32_t seat = s->map.local_start + i;
         if (!wnet_seat_equal(&cur->seats[seat], &prev->seats[seat])) return 1;

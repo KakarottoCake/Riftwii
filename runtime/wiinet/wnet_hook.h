@@ -35,6 +35,7 @@ struct rt_wnet_header {
     uint32_t hook_ioctl, replay_ioctl, continue_ioctl;
     uint32_t hook_ostime, replay_ostime, continue_ostime;
     uint32_t hook_ostick, replay_ostick, continue_ostick;
+    uint32_t hook_ossystime, replay_ossystime, continue_ossystime;
 
     uint32_t complete_net;
     uint32_t complete_di;
@@ -144,6 +145,7 @@ struct rt_wnet_state {
     uint32_t stall_count;
     uint32_t total_tx_attempts;
     uint32_t fault_injected;
+    uint32_t outage_start_tb;
 };
 
 #ifdef __cplusplus

@@ -146,15 +146,20 @@ static int32_t wnet_net_ioctlv(struct rt_wnet_context* c, struct rt_wnet_state* 
     return st->net_res;
 }
 
-static int wnet_in_outage(const struct rt_wnet_context* c, uint32_t frame) {
+static int wnet_in_outage(const struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
     if (c->outage_frames == 0u) return 0;
-    return frame >= c->outage_frame && frame < c->outage_frame + c->outage_frames;
+    if (st->outage_start_tb == 0u) {
+        if (frame < c->outage_frame) return 0;
+        st->outage_start_tb = wnet_tb();
+        if (st->outage_start_tb == 0u) st->outage_start_tb = 1u;
+    }
+    return (uint32_t)(wnet_tb() - st->outage_start_tb) < (c->outage_frames * c->ticks_per_frame);
 }
 
 static void wnet_udp_send(struct rt_wnet_context* c, struct rt_wnet_state* st, size_t len, uint32_t frame) {
     uint32_t i;
     if (len == 0u || len > WNET_MAX_PACKET_BYTES) return;
-    if (wnet_in_outage(c, frame)) return;
+    if (wnet_in_outage(c, st, frame)) return;
     ++st->total_tx_attempts;
     if (c->loss_mod != 0u && (st->total_tx_attempts % c->loss_mod) == 0u) return;
 
@@ -188,7 +193,7 @@ static void wnet_handle_rx_packet(struct rt_wnet_context* c, struct rt_wnet_stat
 
 static void wnet_poll_rx(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
     uint32_t n;
-    if (wnet_in_outage(c, frame)) return;
+    if (wnet_in_outage(c, st, frame)) return;
     for (n = 0u; n < 8u; ++n) {
         int32_t res;
         st->rx_params[0] = (uint32_t)c->socket;
@@ -273,6 +278,7 @@ static void wnet_check_checkpoint(struct rt_wnet_context* c, struct rt_wnet_stat
             st->desync_local[i] = lc->words[i];
             st->desync_peer[i] = pc->words[i];
         }
+        wnet_flush(&st->desynced, 64u);
         /* Notify peer to stop. */
         {
             const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf), lc, 1);
@@ -394,7 +400,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
 
         ++st->stall_count;
         now_tb = wnet_tb();
-        if ((uint32_t)(now_tb - last_tx_tb) >= (c->ticks_per_frame * 2u)) {
+        if ((uint32_t)(now_tb - last_tx_tb) >= (c->ticks_per_frame * 4u)) {
             const struct wnet_ckpt* tx_ck = st->has_pending_local_ckpt ? &st->pending_local_ckpt
                                                                        : (st->has_last_local_ckpt ? &st->last_local_ckpt : 0);
             const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf), tx_ck, 0);
