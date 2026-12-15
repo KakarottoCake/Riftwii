@@ -311,6 +311,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         uint32_t session = 0, first = 0, seats = 0, travel = 0;
         uint32_t acknowledged = 0;
         bool ready = false;
+        bool accepted = false;
     } partners[3];
     unsigned joined = 0, ready = 0, total = settings.seats;
     unsigned travel = 0;
@@ -326,12 +327,12 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     };
     struct Packet {
         uint32_t magic = 0x52574241;
-        uint8_t version = 2, kind = GC_NET_SETUP;
+        uint8_t version = 3, kind = GC_NET_SETUP;
         uint16_t length = 32;
         uint8_t id[8];
         uint32_t session, offset, span, delay;
         uint16_t port;
-        uint8_t seats, first, total, reserved[3];
+        uint8_t seats, first, total, slack, finish, more;
         uint8_t data[448];
     } outgoing{}, incoming{};
     std::memcpy(outgoing.id, disc, 8);
@@ -352,12 +353,36 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     const auto host_checksum = host ? checksum() : 0;
     if (host) show_seats(0, settings.seats);
     constexpr unsigned window = 8;
+    constexpr uint8_t offer = 1, accept = 2;
+    unsigned accepted = 0;
+    auto send_settings = [&](Partner& partner) {
+        outgoing.delay = travel;
+        outgoing.total = total;
+        outgoing.slack = slack;
+        outgoing.offset = bytes;
+        outgoing.span = host_checksum;
+        outgoing.length = header - 8;
+        outgoing.first = partner.first;
+        outgoing.session = partner.session;
+        outgoing.finish = offer;
+        outgoing.more = 0;
+        send(outgoing, header, partner.address);
+    };
     u64 progress = gettime();
     u64 sent = 0;
     uint32_t cursor = 0;
     bool confirmed = false;
     while (diff_msec(progress, gettime()) < 90000) {
-        if (!host && (!sent || diff_msec(sent, gettime()) >= 80)) {
+        // Repeat the offer until every console echoes its own settings.
+        // Guests linger to answer retries if their acknowledgment was lost.
+        if (host && ready == settings.links && (!sent || diff_msec(sent, gettime()) >= 80)) {
+            for (unsigned guest = 0; guest < joined; ++guest) {
+                if (!partners[guest].accepted) send_settings(partners[guest]);
+            }
+            sent = gettime();
+        }
+        if (!host && confirmed && diff_msec(sent, gettime()) >= 1500) break;
+        if (!host && !confirmed && (!sent || diff_msec(sent, gettime()) >= 80)) {
             outgoing.offset = probes < probe_count ? probe_base + probes : cursor;
             // Until the last check the guest's requests carry its card's size.
             if (cursor < bytes) outgoing.span = bytes;
@@ -414,6 +439,21 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         if (!incoming.delay || incoming.delay > 12 || (!host && probes < probe_count)) continue;
         if (host) {
             if (got != header || incoming.offset > bytes) continue;
+            if (ready == settings.links) {
+                if (incoming.offset != bytes || incoming.span != host_checksum) continue;
+                if (!incoming.finish) {
+                    send_settings(partner);
+                    continue;
+                }
+                if (incoming.finish != accept || incoming.delay != travel || incoming.slack != slack ||
+                    incoming.total != total || incoming.first != partner.first || partner.accepted) continue;
+                partner.accepted = true;
+                progress = gettime();
+                if (++accepted != settings.links) continue;
+                confirmed = true;
+                break;
+            }
+            if (incoming.finish) continue;
             if (incoming.offset < bytes && !gc_session_card_fits(incoming.span, bytes)) {
                 logf("GameCube: The guest and host need the same memory card size.\n");
                 return 0;
@@ -432,23 +472,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 if (incoming.span != host_checksum) return 0;
                 if (!partner.ready) ++ready;
                 partner.ready = true;
-                if (ready != settings.links) continue;
-                if (!total) return 0;
-                // Every guest must agree to the same delay, even when one
-                // of the links was much faster than the others.
-                outgoing.delay = travel;
-                outgoing.total = total;
-                outgoing.reserved[0] = static_cast<uint8_t>(slack);
-                outgoing.offset = bytes;
-                outgoing.span = host_checksum;
-                outgoing.length = header - 8;
-                for (unsigned guest = 0; guest < joined; ++guest) {
-                    outgoing.first = partners[guest].first;
-                    outgoing.session = partners[guest].session;
-                    for (int retry = 0; retry < 4; ++retry) send(outgoing, header, partners[guest].address);
-                }
-                confirmed = true;
-                break;
+                if (ready == settings.links && !total) return 0;
+                continue;
             }
             for (unsigned chunk = 0; chunk < window && cursor < bytes; ++chunk) {
                 outgoing.offset = cursor;
@@ -462,23 +487,32 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 }
                 outgoing.span = end - cursor;
                 outgoing.length = header - 8 + payload;
-                outgoing.reserved[2] = end < bytes && chunk + 1 < window;
+                outgoing.more = end < bytes && chunk + 1 < window;
                 send(outgoing, header + payload, partner.address);
                 cursor = end;
             }
         } else {
-            if (cursor == bytes && incoming.offset == bytes && got == header && incoming.span == outgoing.span) {
+            if (cursor == bytes && incoming.offset == bytes && got == header && incoming.span == outgoing.span &&
+                incoming.finish == offer) {
                 if (!incoming.total || incoming.total > 4 || incoming.first + settings.seats > incoming.total ||
-                    incoming.delay < outgoing.delay) return 0;
+                    incoming.delay < outgoing.delay || incoming.slack != gc_net_slack(incoming.slack)) return 0;
+                if (confirmed && (incoming.first != outgoing.first || incoming.total != total ||
+                    incoming.delay != outgoing.delay || incoming.slack != slack)) continue;
                 options[GC_NET_FIRST] = incoming.first;
                 total = incoming.total;
                 partner.seats = total - settings.seats;
                 partner.session = outgoing.session;
                 outgoing.delay = incoming.delay;
-                slack = gc_net_slack(incoming.reserved[0]);
-                show_seats(incoming.first, settings.seats);
+                slack = incoming.slack;
+                outgoing.first = incoming.first;
+                outgoing.total = total;
+                outgoing.slack = slack;
+                outgoing.finish = accept;
+                send(outgoing, header, partner.address);
+                sent = gettime();
+                if (!confirmed) show_seats(incoming.first, settings.seats);
                 confirmed = true;
-                break;
+                continue;
             }
             if (incoming.offset != cursor || !incoming.span || incoming.span > bytes - cursor) continue;
             if (got == header) std::memset(card + cursor, 0xff, incoming.span);
@@ -487,7 +521,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             else continue;
             cursor += incoming.span;
             progress = gettime();
-            sent = incoming.reserved[2] && cursor < bytes ? progress : 0;
+            sent = incoming.more && cursor < bytes ? progress : 0;
             if (cursor == bytes) {
                 outgoing.offset = bytes;
                 outgoing.span = checksum();
