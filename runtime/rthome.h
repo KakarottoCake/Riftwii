@@ -117,8 +117,8 @@ struct rthome {
      * a frame, at random (Dolphin, 14 Dec: the pointer moved one or two
      * steps a frame, jerky and a fifth too fast; awesome found it laggy and
      * buggy on a console). Ticks in a frame (1/60 s; loader-filled, 0: a
-     * frame's move each read), and when the pointer last moved (low bit
-     * set). */
+     * frame's move each read), and when the pointer last moved (the time
+     * as it was: unlike the times above, no low bit marks it). */
     uint32_t frame;
     uint32_t pointer_at;
 };
