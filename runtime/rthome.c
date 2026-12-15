@@ -344,12 +344,16 @@ static void pointer_move(struct rthome* h, uint32_t now, const int32_t axes[6]) 
     const int32_t edge = RTHOME_POINTER_FULL * RTHOME_POINTER_FINE;
     const uint32_t frame = h->frame;
     uint32_t dt = now - h->pointer_at;  /* no low bit to strip: the gap's cap covers a stale time */
-    int32_t part, k;
+    int32_t part = 256, k;              /* no frame's ticks given: a frame's move each read */
     if (dt > RTHOME_POINTER_GAP_FRAMES * frame) dt = RTHOME_POINTER_GAP_FRAMES * frame;
-    h->pointer_at = now;
-    /* The time in 256ths of a frame (no frame's ticks given: a frame's move
-     * each read), so tilt * part is the move in RTHOME_POINTER_FINE's units. */
-    part = frame != 0 ? (int32_t)(dt * 256u / frame) : 256;
+    if (frame != 0) {
+        /* The time in 256ths of a frame, so tilt * part is the move in
+         * RTHOME_POINTER_FINE's units; what isn't a whole 256th is counted
+         * at the next read. */
+        part = (int32_t)(dt * 256u / frame);
+        dt -= (uint32_t)part * frame / 256u;
+    }
+    h->pointer_at = now - dt;
     for (k = 0; k < 2; ++k) {
         const int32_t tilt = k == 0 ? axes[0] : -axes[1];
         int32_t p = h->pointer[k] + tilt * part;
