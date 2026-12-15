@@ -28,6 +28,22 @@ extern "C" {
 int rift_share_read(int fd, void* buffer, unsigned int length);
 int rift_share_write(int fd, const void* buffer, unsigned int length);
 int rift_share_close(int fd);
+// `length` unpredictable bytes for the login's key exchange; 0 on success.
+int rift_share_random(int fd, uint8_t* out, unsigned int length);
+// The NTLM session key of the login in progress ([MS-NLMP] 3.1.5.1.2's
+// ExportedSessionKey), from which the SMB signing key comes (#715).
+void rift_share_session_key(int fd, const uint8_t key[16]);
+// The NTLMSSP flags this login actually offered in NEGOTIATE: the client
+// flags, less KEY_EXCH when signing is optional and there is no random
+// source. What the CHALLENGE agrees to is cut to this, not to all of them.
+uint32_t rift_share_offered_flags(int fd);
+
+// The NTLMSSP flags ([MS-NLMP] 2.2.2.5) RiftWii offers in NEGOTIATE and
+// sends, cut to what the CHALLENGE agreed, in AUTHENTICATE: upstream's
+// UNICODE, OEM, REQUEST_TARGET, SEAL, NTLM, EXTENDED_SESSIONSECURITY and
+// 128, plus SIGN, ALWAYS_SIGN and KEY_EXCH for SMB signing.
+#define RIFT_NTLM_CLIENT_FLAGS 0x60088237u
+#define RIFT_NTLM_KEY_EXCH 0x40000000u
 
 // `max_read` gets the server's MaxReadSize from its NEGOTIATE reply.
 struct usmb2_context* rift_smb_context(int fd, const char* user, const char* password, uint32_t* max_read);

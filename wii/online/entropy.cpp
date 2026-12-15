@@ -4,6 +4,7 @@
 
 #include <gccore.h>
 #include <ogc/conf.h>
+#include <ogc/irq.h>
 #include <ogc/isfs.h>
 #include <ogc/lwp_watchdog.h>
 #include <ogc/mutex.h>
@@ -19,6 +20,7 @@
 #include "log.hpp"
 #include "nanduse.hpp"
 #include "online.hpp"
+#include "riftwii/seedfile.hpp"
 
 namespace riftwii::wii {
 
@@ -32,6 +34,17 @@ constexpr std::size_t kPoolBytes = 32;
 mutex_t g_lock = LWP_MUTEX_NULL;
 unsigned char g_pool[kPoolBytes] = {};
 std::uint64_t g_count = 0;
+// Set once the start has stirred in the clock and the console: before
+// that the pool is still all zeros. Read and written under g_file_lock,
+// which every start and take holds, so the pool starts exactly once.
+bool g_started = false;
+// How many sources the start found that someone outside this Wii can't
+// read or guess: the card's seed file, but only one that a seeded pool
+// made (seedfile.hpp: its mark), and each of the console's settings
+// (StirConsoleSettings). The clock and the console's 32-bit ID go into the
+// pool too but don't count: the time is guessable to within seconds and
+// the ID is no secret. Zero means EntropySeeded says no.
+unsigned g_sources = 0;
 
 // The seed file is written outside g_lock, so the GUI thread's stirring
 // never waits on the card. This one is held across a seeding and its
@@ -39,11 +52,28 @@ std::uint64_t g_count = 0;
 // made, and the newest is the one left on the card.
 mutex_t g_file_lock = LWP_MUTEX_NULL;
 
-// Both made on the main thread at start (EntropyStart), before any other
-// thread takes them.
+// Makes `lock` the first time any thread needs it. The menu's main thread
+// usually gets there first (EntropyStart), but a test build's autorun or a
+// headless start can reach a take first from a download or share thread,
+// so two threads may race here: each makes a mutex outside the interrupt
+// lock (LWP_MutexInit may allocate), and only the first one stored with
+// interrupts off is kept; the loser's is destroyed. With interrupts off no
+// other thread runs on the Wii's one core, so the check and the store are
+// one step.
+void EnsureMutex(mutex_t& lock) {
+    if (lock != LWP_MUTEX_NULL) return;
+    mutex_t made = LWP_MUTEX_NULL;
+    if (LWP_MutexInit(&made, false) < 0) return;
+    const u32 level = IRQ_Disable();
+    const bool won = lock == LWP_MUTEX_NULL;
+    if (won) lock = made;
+    IRQ_Restore(level);
+    if (!won) LWP_MutexDestroy(made);
+}
+
 struct Locked {
     explicit Locked(mutex_t& lock = g_lock) : lock_(lock) {
-        if (lock_ == LWP_MUTEX_NULL) LWP_MutexInit(&lock_, false);
+        EnsureMutex(lock_);
         LWP_MutexLock(lock_);
     }
     ~Locked() { LWP_MutexUnlock(lock_); }
@@ -85,11 +115,13 @@ void Derive(const char* label, unsigned char out[kPoolBytes]) {
 // hold a frame back), with g_file_lock held by the caller, and under a
 // card hold, so the power button waits for it rather than unmounting the
 // card mid-write (NEW-02).
-void WriteSeedFile(unsigned char next[kPoolBytes]) {
+void WriteSeedFile(unsigned char next[kPoolBytes], bool qualifying) {
     {
         CardWriteHold hold;
+        std::uint8_t bytes[seedfile::kMaxFileBytes];
+        const std::size_t count = seedfile::encode(next, qualifying, bytes);
         if (FILE* f = std::fopen(kSeedFile, "wb")) {
-            const bool ok = std::fwrite(next, 1, kPoolBytes, f) == kPoolBytes;
+            const bool ok = std::fwrite(bytes, 1, count, f) == count;
             if (std::fclose(f) != 0 || !ok) std::remove(kSeedFile);
         }
     }
@@ -164,15 +196,24 @@ bool StirStart(unsigned char next[kPoolBytes], unsigned& settings) {
     u32 console = 0;
     if (ES_GetDeviceID(&console) >= 0) Stir("console", &console, sizeof(console));
     settings = StirConsoleSettings();
-    unsigned char saved[kPoolBytes];
+    std::uint8_t file[seedfile::kMaxFileBytes + 1];
+    std::uint8_t saved[kPoolBytes];
     bool had = false;
+    bool qualifying = false;
     if (FILE* f = std::fopen(kSeedFile, "rb")) {
-        had = std::fread(saved, 1, sizeof(saved), f) == sizeof(saved);
+        const std::size_t got = std::fread(file, 1, sizeof(file), f);
         std::fclose(f);
+        // A longer file than this program writes is not one of its own.
+        had = got <= seedfile::kMaxFileBytes && seedfile::decode(file, got, saved, qualifying);
     }
     if (had) Stir("seed file", saved, sizeof(saved));
     std::memset(saved, 0, sizeof(saved));
+    std::memset(file, 0, sizeof(file));
     Derive("seed file", next);
+    // The file is a source only when it was made from one (its mark): a
+    // file written from the clock and the console's ID alone adds nothing
+    // a bystander couldn't guess, however many starts have passed.
+    g_sources = (had && qualifying ? 1u : 0u) + settings;
     return had;
 }
 
@@ -193,21 +234,34 @@ void TakeLocked(unsigned char* to, std::size_t size, unsigned char next[kPoolByt
     Derive("seed file", next);
 }
 
-}  // namespace
-
-void EntropyStart() {
-    if (g_file_lock == LWP_MUTEX_NULL) LWP_MutexInit(&g_file_lock, false);
-    Locked file_lock(g_file_lock);
+// The start itself: called with g_file_lock held, by whichever of
+// EntropyStart and EntropyTake comes first.
+void StartLocked() {
+    if (g_started) return;
     unsigned char next[kPoolBytes];
     unsigned settings = 0;
     const bool had = StirStart(next, settings);
+    g_started = true;
     // Replaced at once: a start that stops before its first connection
     // must not leave the next start the same file.
-    WriteSeedFile(next);
+    WriteSeedFile(next, g_sources != 0);
     logf("TLS: random seed %s (%u of the console's settings)\n",
          had ? "from the card's seed file, the console, its settings and the clock"
              : "from the console, its settings and the clock (no seed file yet; one is made now)",
          settings);
+}
+
+}  // namespace
+
+void EntropyStart() {
+    Locked file_lock(g_file_lock);
+    StartLocked();
+}
+
+bool EntropySeeded() {
+    Locked file_lock(g_file_lock);
+    StartLocked();
+    return g_sources != 0;
 }
 
 void EntropyAdd(const void* data, std::size_t size) {
@@ -216,10 +270,17 @@ void EntropyAdd(const void* data, std::size_t size) {
 }
 
 void EntropyTake(void* out, std::size_t size) {
+    // The menu starts the pool with its session log (main.cpp), but a test
+    // build's autorun and a headless start run without it, and an SMB
+    // login's key exchange or a TLS handshake there still needs seeding
+    // (#715: a share requiring signing failed its login in autorun). So the
+    // first take starts it, under the same lock as EntropyStart, so it
+    // starts once whichever thread gets there first.
     Locked file_lock(g_file_lock);
+    StartLocked();
     unsigned char next[kPoolBytes];
     TakeLocked(static_cast<unsigned char*>(out), size, next);
-    WriteSeedFile(next);
+    WriteSeedFile(next, g_sources != 0);
 }
 
 }  // namespace riftwii::wii
