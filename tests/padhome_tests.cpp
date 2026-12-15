@@ -461,6 +461,21 @@ void TestPointerByTime() {
         EXPECT_EQ(s.pointer[0], 5 * (RTHOME_POINTER_FULL / 32));
     }
     {
+        // With the console's frame (1,012,500 ticks), a frame's time in two
+        // reads (607,500 and 405,000 ticks) moves full tilt the whole 128, as
+        // one read does: what isn't a whole 256th of a frame is counted at
+        // the next read (CodeRabbit CLI).
+        rthome h = OpenMenu();
+        h.frame = 1012500;
+        Sample s = Read(h, 2700 + 607500, 0, 80, 0);
+        s = Read(h, 2700 + 1012500, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+        rthome g = OpenMenu();
+        g.frame = 1012500;
+        s = Read(g, 2700 + 1012500, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+    }
+    {
         // No frame's ticks from the loader: a frame's move each read.
         rthome h = OpenMenu();
         h.frame = 0;
