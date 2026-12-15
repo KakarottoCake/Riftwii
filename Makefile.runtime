@@ -263,6 +263,12 @@ SHOTOUT  := $(OUT)/shot
 SHOTBLOB := $(OUT)/riftwii_shot.bin
 SHOTOBJS := $(SHOTOUT)/shot_entry.o $(SHOTOUT)/shot_hook.o $(SHOTOUT)/rtshot.o
 
+# The Wii netplay blob (runtime/wiinet): KPADRead gate, WPADProbe, UDP sync, clock & DI hold.
+WNETSRC  := runtime/wiinet
+WNETOUT  := $(OUT)/wiinet
+WNETBLOB := $(OUT)/riftwii_wnet.bin
+WNETOBJS := $(WNETOUT)/wnet_entry.o $(WNETOUT)/wnet_hook.o $(WNETOUT)/rtwnet.o
+
 # The game crash blob (runtime/fault): __OSUnhandledException hooked, the
 # crash written to the NAND through the IPC registers.
 FAULTSRC  := runtime/fault
@@ -341,10 +347,11 @@ STUBOBJS := $(STUBOUT)/stub_start.o $(STUBOUT)/stub_main.o
 # decoder stays a separate compilation: its fixed r31 carries the worker
 # through decoder checkpoints and must not leak into other C functions.
 LTO_OBJS := $(filter-out %_entry.o $(GCRVZOUT)/rt_zstd.o,\
-            $(OBJS) $(RVZOBJS) $(SHOTOBJS) $(FAULTOBJS) $(WLOGOBJS) $(WLOGTRACEOBJS) $(WLOGTRANSLATEOBJS) $(GCOBJS) $(GCRVZOBJS))
+            $(OBJS) $(RVZOBJS) $(SHOTOBJS) $(WNETOBJS) $(FAULTOBJS) $(WLOGOBJS) $(WLOGTRACEOBJS) $(WLOGTRANSLATEOBJS) $(GCOBJS) $(GCRVZOBJS))
 LTO_ELFS := $(OUT)/riftwii_rt.elf $(OUT)/riftwii_rt_alt.elf \
             $(RVZOUT)/riftwii_rt_rvz.elf $(RVZOUT)/riftwii_rt_rvz_alt.elf \
             $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf \
+            $(WNETOUT)/riftwii_wnet.elf $(WNETOUT)/riftwii_wnet_alt.elf \
             $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf \
             $(WLOGOUT)/riftwii_wlog.elf $(WLOGOUT)/riftwii_wlog_alt.elf \
             $(WLOGTRACEOUT)/riftwii_wlog_trace.elf $(WLOGTRACEOUT)/riftwii_wlog_trace_alt.elf \
@@ -405,9 +412,9 @@ $(PADSIZES): $(PADBUILDS) Makefile.runtime
 # padhook.cpp's order.
 MEMCAP := $(OUT)/ingame-memory.ok
 MEMCAP_BLOBS := rt=$(BLOB) rt_rvz=$(RVZBLOB) vsd=$(VSDBLOB) fault=$(FAULTBLOB) shot=$(SHOTBLOB) \
-                wlog=$(WLOGBLOB) wlog_trace=$(WLOGTRACEBLOB) wlog_translate=$(WLOGTRANSLATEBLOB) \
+                wnet=$(WNETBLOB) wlog=$(WLOGBLOB) wlog_trace=$(WLOGTRACEBLOB) wlog_translate=$(WLOGTRANSLATEBLOB) \
                 $(foreach f,$(PADBUILDS),$(patsubst riftwii_%.bin,%,$(notdir $(f)))=$(f))
-$(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) \
+$(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WNETBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) \
            $(PADBUILDS) tools/check_ingame_mem1.py include/riftwii/padplace.hpp
 	$(PYTHON) tools/check_ingame_mem1.py include/riftwii/padplace.hpp $(MEMCAP_BLOBS)
 	@touch $@
@@ -444,7 +451,7 @@ PADDICTBUILDS := $(OUT)/riftwii_pada.bin $(OUT)/riftwii_padsw.bin
 PADDICT := $(OUT)/riftwii_pads.dict
 PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
-all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
+all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(WNETBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
      $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP) $(PADSTACK)
 
 $(DPOUT):
@@ -756,6 +763,31 @@ $(SHOTBLOB): $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf
 	$(OBJCOPY) -O binary $(SHOTOUT)/riftwii_shot_alt.elf $(SHOTOUT)/riftwii_shot_alt.bin
 	@cmp $@ $(SHOTOUT)/riftwii_shot_alt.bin || { echo "runtime: shot blob differs between link bases; not position independent"; rm -f $@; exit 1; }
 	@echo "shot blob: $$(stat -c %s $@) bytes"
+
+$(WNETOUT):
+	@mkdir -p $(WNETOUT)
+
+$(WNETOUT)/wnet_entry.o: $(WNETSRC)/wnet_entry.S $(WNETSRC)/wnet_hook.h | $(WNETOUT)
+	$(CC) $(CFLAGS) -I$(WNETSRC) -c -o $@ $<
+
+$(WNETOUT)/wnet_hook.o: $(WNETSRC)/wnet_hook.c $(WNETSRC)/wnet_hook.h runtime/rtwnet.h | $(WNETOUT)
+	$(CC) $(CFLAGS) -I$(WNETSRC) -c -o $@ $<
+
+$(WNETOUT)/rtwnet.o: runtime/rtwnet.c runtime/rtwnet.h | $(WNETOUT)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(WNETOUT)/riftwii_wnet.elf: $(WNETOBJS) $(WNETSRC)/wnet.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WNETSRC)/wnet.ld -Wl,--defsym,RT_BASE=0x00000000 -o $@ $(WNETOBJS) -lgcc
+	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the wiinet blob"; bad = 1 } END { exit bad }'
+
+$(WNETOUT)/riftwii_wnet_alt.elf: $(WNETOBJS) $(WNETSRC)/wnet.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WNETSRC)/wnet.ld -Wl,--defsym,RT_BASE=0x12340000 -o $@ $(WNETOBJS) -lgcc
+
+$(WNETBLOB): $(WNETOUT)/riftwii_wnet.elf $(WNETOUT)/riftwii_wnet_alt.elf
+	$(OBJCOPY) -O binary $(WNETOUT)/riftwii_wnet.elf $@
+	$(OBJCOPY) -O binary $(WNETOUT)/riftwii_wnet_alt.elf $(WNETOUT)/riftwii_wnet_alt.bin
+	@cmp $@ $(WNETOUT)/riftwii_wnet_alt.bin || { echo "runtime: wiinet blob differs between link bases; not position independent"; rm -f $@; exit 1; }
+	@echo "wiinet blob: $$(stat -c %s $@) bytes"
 
 $(FAULTOUT):
 	@mkdir -p $(FAULTOUT)

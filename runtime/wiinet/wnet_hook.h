@@ -1,0 +1,149 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* In-game Wii netplay blob header, context, and state layout. */
+#pragma once
+
+#include <stdint.h>
+#include "rtwnet.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
+#define RT_WNET_VERSION 1u
+#define RT_WNET_CONTEXT_MAGIC 0x52574E58u /* "RWNX" */
+#define RT_WNET_CONTEXT_BYTES 128u
+
+#define RT_WNET_FLAG_ACTIVE 0x01u
+#define RT_WNET_FLAG_LOW_BW 0x02u
+#define RT_WNET_FLAG_CLOCK 0x04u
+#define RT_WNET_FLAG_DI_HOLD 0x08u
+
+#define RT_WNET_DI_SLOTS 16u
+#define RT_WNET_CKPT_INTERVAL 60u
+
+struct rt_wnet_header {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t size;
+    uint32_t context_offset;
+
+    uint32_t hook_kpad, replay_kpad, continue_kpad;
+    uint32_t hook_probe, replay_probe, continue_probe;
+    uint32_t hook_unified, replay_unified, continue_unified;
+    uint32_t hook_ioctl, replay_ioctl, continue_ioctl;
+    uint32_t hook_ostime, replay_ostime, continue_ostime;
+    uint32_t hook_ostick, replay_ostick, continue_ostick;
+
+    uint32_t complete_net;
+    uint32_t complete_di;
+};
+
+struct rt_wnet_context {
+    uint32_t magic;             /* RT_WNET_CONTEXT_MAGIC */
+    uint32_t state;             /* MEM2 state pointer */
+    uint32_t flags;             /* RT_WNET_FLAG_* */
+    uint32_t role;              /* WNET_ROLE_HOST / WNET_ROLE_GUEST */
+    uint32_t total_players;     /* 2..4 */
+    uint32_t local_count;       /* 1..4 */
+    uint32_t local_start;       /* 0 for host, host_count for guest */
+    uint32_t delay;             /* lockstep delay in frames */
+    uint32_t max_batch;         /* max idle frames batched before send */
+    uint32_t peer_ip;           /* IPv4 address (host order, matching Dolphin/libogc) */
+    uint32_t peer_port;         /* UDP port (host order) */
+    int32_t socket;             /* bound nonblocking UDP socket */
+    int32_t net_fd;             /* /dev/net/ip/top fd */
+    uint32_t kpad_status_bytes; /* 132, 176, 192, ... */
+    uint32_t kpad_takes_error;  /* 1 if internal KPADRead takes err+takes_err */
+    uint32_t ioctlv_async;      /* game's IOS_IoctlvAsync for /dev/net/ip/top */
+    uint32_t retrace_count_ptr; /* address of VI retraceCount word, 0 if unavailable */
+    uint32_t ticks_per_frame;   /* timebase ticks per frame (60750000 / 60 = 1012500) */
+    uint32_t clock_seed_hi;     /* agreed 64-bit OSGetTime seed high word */
+    uint32_t clock_seed_lo;     /* agreed 64-bit OSGetTime seed low word */
+    uint32_t rng_addrs[4];      /* optional watched game RNG words for 60-frame checkpoints */
+    uint32_t fault_type;        /* 0 none, 1 RNG bias, 2 hold read extra frame */
+    uint32_t fault_frame;       /* frame to trigger test fault */
+    uint32_t loss_mod;          /* discard every Nth TX packet when != 0 */
+    uint32_t outage_frame;      /* drop TX/RX starting at frame */
+    uint32_t outage_frames;     /* outage duration in frames */
+    uint32_t complete_net;      /* wnet_complete_net code address */
+    uint32_t complete_di;       /* wnet_complete_di code address */
+    uint32_t reserved[1];       /* pad to 128 bytes (32 words) */
+};
+
+struct rt_wnet_di_slot {
+    uint8_t state; /* 0=free, 1=inflight, 2=held */
+    uint8_t pad[3];
+    int32_t result;
+    uint32_t cb;
+    uint32_t arg;
+    uint32_t done_vi;
+};
+
+struct rt_wnet_state {
+    /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
+    uint8_t tx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
+    uint8_t rx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
+    uint32_t tx_params[16];                /* 64 bytes */
+    uint32_t rx_params[8];                 /* 32 bytes */
+    uint32_t rx_from[8];                   /* 32 bytes */
+    uint32_t vec[16];                      /* 64 bytes (IOSIoctlVec pairs) */
+
+    struct wnet_sync sync;
+    struct wnet_frame_slot cur_slot;
+    struct wnet_seat_input prev_seats[WNET_MAX_SEATS];
+
+    uint32_t initialized;
+    uint32_t gate_started;
+    uint32_t stopped;
+    uint32_t desynced;
+    uint32_t cur_frame;
+    uint32_t main_thread;
+    uint32_t chan_seen_mask;
+    uint32_t gate_vi;
+    uint32_t last_gate_tb;
+    uint32_t ticks_per_sec;
+    uint32_t in_sampler;
+    uint32_t in_wnet;
+
+    /* Nonblocking async IOS_IoctlvAsync completion state. */
+    volatile uint32_t net_done;
+    volatile int32_t net_res;
+
+    /* /dev/di completion tracking (count-in-the-input rule). */
+    uint32_t local_reads_completed;
+    uint32_t reads_released;
+    struct rt_wnet_di_slot di_slots[RT_WNET_DI_SLOTS];
+
+    /* Checkpoints and diagnostics (readable live from Dolphin memory). */
+    uint32_t ckpt_checked;
+    uint32_t last_ckpt_frame;
+    uint32_t last_local_digest;
+    uint32_t last_peer_digest;
+    uint32_t desync_frame;
+    uint32_t desync_local[WNET_CKPT_WORDS];
+    uint32_t desync_peer[WNET_CKPT_WORDS];
+    struct wnet_ckpt pending_local_ckpt;
+    uint32_t has_pending_local_ckpt;
+    struct wnet_ckpt pending_peer_ckpt;
+    uint32_t has_pending_peer_ckpt;
+
+    /* Bandwidth & stall counters. */
+    uint32_t bw_window_start_frame;
+    uint32_t bw_tx_pkts_prev;
+    uint32_t bw_tx_bytes_prev;
+    uint32_t bw_rx_pkts_prev;
+    uint32_t bw_rx_bytes_prev;
+    uint32_t last_tx_pps;
+    uint32_t last_tx_bps;
+    uint32_t last_rx_pps;
+    uint32_t last_rx_bps;
+    uint32_t stall_count;
+    uint32_t total_tx_attempts;
+    uint32_t fault_injected;
+};
+
+#ifdef __cplusplus
+}
+#endif

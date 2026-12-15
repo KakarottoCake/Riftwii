@@ -64,7 +64,7 @@ endif()
 # The resident runtime is built with its RVZ code (RT_RVZ): the tests cover
 # both blobs' logic, and without an RVZ state the RVZ code stays out of the
 # way. Its Zstandard is the host library here.
-add_library(riftwii_runtime STATIC runtime/rtable.c runtime/rtfat.c runtime/rtfs.c runtime/rtgcad.c runtime/rthid.c runtime/rtrvz.c runtime/rtnet.c runtime/rtaes.c runtime/rtshot.c runtime/rtfault.c runtime/rtvsd.c runtime/rtvsdra.c runtime/rtpro.c runtime/rtleave.c runtime/rthome.c runtime/rtgcwii.c runtime/rtslot.c runtime/rtsrc.c runtime/rtshape.c runtime/rtdeliver.c runtime/rtrestart.c runtime/rtnative.c
+add_library(riftwii_runtime STATIC runtime/rtable.c runtime/rtfat.c runtime/rtfs.c runtime/rtgcad.c runtime/rthid.c runtime/rtrvz.c runtime/rtnet.c runtime/rtaes.c runtime/rtshot.c runtime/rtfault.c runtime/rtvsd.c runtime/rtvsdra.c runtime/rtpro.c runtime/rtleave.c runtime/rthome.c runtime/rtgcwii.c runtime/rtslot.c runtime/rtsrc.c runtime/rtshape.c runtime/rtdeliver.c runtime/rtrestart.c runtime/rtnative.c runtime/rtwnet.c
     runtime/resident/rt_hook.c runtime/resident/rt_zstd.c runtime/vsd/vsd_hook.c runtime/gc/gc_rvz.c)
 target_include_directories(riftwii_runtime PUBLIC runtime runtime/resident runtime/vsd PRIVATE vendor-zstd runtime/gc)
 target_compile_definitions(riftwii_runtime PRIVATE RT_RVZ)
@@ -85,6 +85,7 @@ target_sources(riftwii PRIVATE src/data/playerorder.cpp)
 target_sources(riftwii PRIVATE src/data/mem2ledger.cpp)
 target_sources(riftwii PRIVATE src/data/menuheap.cpp)
 target_sources(riftwii PRIVATE src/fs/usbscan.cpp)
+target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp)
 
 target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/netshare_socket.cpp)
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)
@@ -467,6 +468,13 @@ if(BUILD_TESTING)
         target_compile_options(gcnetplay_tests PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME gcnetplay COMMAND gcnetplay_tests)
+    add_executable(wiinetplay_tests tests/wiinetplay_tests.cpp)
+    target_include_directories(wiinetplay_tests PRIVATE runtime)
+    target_link_libraries(wiinetplay_tests PRIVATE riftwii)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(wiinetplay_tests PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME wiinetplay COMMAND wiinetplay_tests)
     # Slots RiftWii reads itself (runtime/rtslot.h, #658): each past review
     # finding on the Classic Controller data format rules.
     add_executable(rtslot_wpad_tests tests/rtslot_wpad_tests.cpp runtime/rtslot.c)

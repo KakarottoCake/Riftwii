@@ -2,7 +2,7 @@
 
 ## Current status
 
-> Design and test harness ready (Step 1). Target milestones: NSMBW co-op World 1-1 lockstep -> 5-minute determinism & checkpoints -> bandwidth optimization (< 10 pkt/s and < 1 KB/s idle) -> Mario Kart Wii 2-player VS -> multi-seat local controller mapping.
+> **Step 2 complete:** Freestanding Wii netplay codec + PIC PPC blob (`runtime/wiinet/`, 14,816 B MEM1 / 9,472 B MEM2), generic OS/VI clock finder, and loader wiring built cleanly and verified in two Felk Dolphins (`SMNE01` World 1-1: Mario controlled by Host and Luigi controlled by Guest identically on both screens with 0 desyncs). Moving to Step 3 (clock sync, DI hold, game RNG checkpoints, 5-minute stability run).
 
 ## Design overview
 
@@ -73,3 +73,9 @@ Wii NAND saves live inside each console's `/title/00010000/<GAMEID>/data/` (for 
   - Wii `TEST=1` DOL built cleanly (`riftwii.dol`).
   - Dumped `SMNE01` (NSMBW, 3,491,808 bytes) and `RMCE01` (MKWii, 2,749,248 bytes) `main.dol` via Dolphin `autorun` and verified all generic finders (`find_kpad_read`, `find_wpad_probe`, `find_kpad_unified`, `find_ipc_symbols`, `find_ipc_api`, `OSGetTime`/`OSGetTick`/`__OSGetSystemTime`, `VIWaitForRetrace` `retraceCount`).
   - Discovered MKWii has a secondary same-frame `KPADRead` caller (`0x8000781c` HOME watcher) after `CoreControllerMgr` (`0x802161a4`), motivating the `VI retraceCount` + `chan_seen_mask` gate guard.
+- **2026-12-15 (Step 2)**:
+  - Implemented `runtime/rtwnet.h/.c` (quantized KPAD codec, idle RLE + delta packet framing, seat map, lockstep ring), `runtime/wiinet/` PIC PPC blob (`14,816` B MEM1 code / `9,472` B MEM2 state, PIC verified at bases `0x00000000` and `0x12340000`, zero `.rodata/.data/.bss`), `include/riftwii/wiinetsearch.hpp` + `src/patching/wiinetsearch.cpp`, `wii/hooks/wiinethook.hpp/.cpp`, and `tests/wiinetplay_tests.cpp`.
+  - Verified host build + `ctest` (including `wiinetplay` and `ingame_mem1`), and `make -f Makefile.wii TEST=1`.
+  - Ran two Felk Dolphins on `SMNE01` (UDP `53800`/`53801`, clean isolated NANDs, 1 local Wii Remote each). Connected in ~0.045s (`RTT ~11 ms, delay 8 frames, batch 7`), dynamically hooked `KPADRead 0x801ed3c0/176`, `WPADProbe 0x801e0f40`, and `retraceCount 0x8042a86c`.
+  - Navigated `SMNE01` into 2-player World 1-1 (`frame 4582`/`4607`, `ckpt=76`, `desync=0`) and verified independent control: Host Wiimote moved/jumped Mario onto the `?` block, Guest Wiimote moved/jumped Luigi, and simultaneous opposite inputs hit `?` blocks (`score 00000300, time 586`) with identical renders on both screens (`nsmbw_15_mario_moved`, `nsmbw_16_luigi_moved`, `nsmbw_17_both_moved`). Idle bandwidth observed at `~9 pkt/s`, `~177 B/s` (`< 1 KB/s`).
+  - Also observed a real determinism divergence when testing `clock off` in an earlier Free-for-All entry (`14_h` spawned Luigi-left/Mario-right while `14_g` spawned Mario-left/Luigi-right) and hit a `frame 540` checkpoint stop when `clock 1` + `di_hold 1` were first tried — addressed in Step 3.

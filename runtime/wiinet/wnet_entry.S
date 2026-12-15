@@ -1,0 +1,217 @@
+/* SPDX-FileCopyrightText: 2026 RiftWii contributors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Wii netplay blob header and PowerPC trampolines (wnet_hook.h). */
+    .section .text.wnet_entry, "ax", @progbits
+    .globl _wnet_blob_start
+_wnet_blob_start:
+    .long 0x52574E54, 1, _wnet_blob_end - _wnet_blob_start, wnet_context_data - _wnet_blob_start
+    .long wnet_hook_kpad - _wnet_blob_start, wnet_replay_kpad - _wnet_blob_start, wnet_continue_kpad - _wnet_blob_start
+    .long wnet_hook_probe - _wnet_blob_start, wnet_replay_probe - _wnet_blob_start, wnet_continue_probe - _wnet_blob_start
+    .long wnet_hook_unified - _wnet_blob_start, wnet_replay_unified - _wnet_blob_start, wnet_continue_unified - _wnet_blob_start
+    .long wnet_hook_ioctl - _wnet_blob_start, wnet_replay_ioctl - _wnet_blob_start, wnet_continue_ioctl - _wnet_blob_start
+    .long wnet_hook_ostime - _wnet_blob_start, wnet_replay_ostime - _wnet_blob_start, wnet_continue_ostime - _wnet_blob_start
+    .long wnet_hook_ostick - _wnet_blob_start, wnet_replay_ostick - _wnet_blob_start, wnet_continue_ostick - _wnet_blob_start
+    .long wnet_complete_net - _wnet_blob_start
+    .long wnet_complete_di - _wnet_blob_start
+
+/* s32 KPADRead(chan, status, count, [err, takes_error]):
+ * Calls wnet_on_kpad(ctx, chan, status, count, err, caller_lr) directly. */
+    .globl wnet_hook_kpad
+wnet_hook_kpad:
+    stwu 1, -0x30(1)
+    mflr 0
+    stw 0, 0x34(1)
+    mr 8, 0
+    mr 7, 6
+    mr 6, 5
+    mr 5, 4
+    mr 4, 3
+    bl 1f
+1:  mflr 3
+    addi 3, 3, wnet_context_data - 1b
+    bl wnet_on_kpad
+    lwz 0, 0x34(1)
+    mtlr 0
+    addi 1, 1, 0x30
+    blr
+
+/* s32 WPADProbe(chan, &type):
+ * Calls wnet_on_probe(ctx, chan, type). */
+    .globl wnet_hook_probe
+wnet_hook_probe:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    mr 5, 4
+    mr 4, 3
+    bl 2f
+2:  mflr 3
+    addi 3, 3, wnet_context_data - 2b
+    bl wnet_on_probe
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+/* s32 KPADGetUnifiedWpadStatus(chan, status, count):
+ * Calls wnet_on_unified(ctx, chan, status, count). */
+    .globl wnet_hook_unified
+wnet_hook_unified:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    mr 6, 5
+    mr 5, 4
+    mr 4, 3
+    bl 3f
+3:  mflr 3
+    addi 3, 3, wnet_context_data - 3b
+    bl wnet_on_unified
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+
+/* s32 IOS_IoctlAsync(fd, cmd, in, in_len, out, out_len, cb, arg):
+ * Saves r3..r10 at 0x08..0x24, calls wnet_on_ioctl(ctx, &args) -> slot,
+ * replays original with possibly replaced cb/arg, then calls
+ * wnet_after_ioctl(ctx, slot, result). */
+    .globl wnet_hook_ioctl
+wnet_hook_ioctl:
+    stwu 1, -0x40(1)
+    mflr 0
+    stw 0, 0x44(1)
+    stw 3, 0x08(1)
+    stw 4, 0x0C(1)
+    stw 5, 0x10(1)
+    stw 6, 0x14(1)
+    stw 7, 0x18(1)
+    stw 8, 0x1C(1)
+    stw 9, 0x20(1)
+    stw 10, 0x24(1)
+    addi 4, 1, 0x08
+    bl 4f
+4:  mflr 3
+    addi 3, 3, wnet_context_data - 4b
+    bl wnet_on_ioctl
+    stw 3, 0x28(1)
+    lwz 3, 0x08(1)
+    lwz 4, 0x0C(1)
+    lwz 5, 0x10(1)
+    lwz 6, 0x14(1)
+    lwz 7, 0x18(1)
+    lwz 8, 0x1C(1)
+    lwz 9, 0x20(1)
+    lwz 10, 0x24(1)
+    bl wnet_replay_ioctl
+    mr 5, 3
+    lwz 4, 0x28(1)
+    bl 5f
+5:  mflr 3
+    addi 3, 3, wnet_context_data - 5b
+    bl wnet_after_ioctl
+    lwz 0, 0x44(1)
+    mtlr 0
+    addi 1, 1, 0x40
+    blr
+
+/* s64 OSGetTime(void): if wnet_on_ostime(ctx, &out64) returns non-zero,
+ * returns out64 in r3:r4; else restores LR and tail-calls wnet_replay_ostime. */
+    .globl wnet_hook_ostime
+wnet_hook_ostime:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    addi 4, 1, 0x08
+    bl 6f
+6:  mflr 3
+    addi 3, 3, wnet_context_data - 6b
+    bl wnet_on_ostime
+    cmpwi 3, 0
+    beq 7f
+    lwz 3, 0x08(1)
+    lwz 4, 0x0C(1)
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+7:  lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    b wnet_replay_ostime
+
+/* u32 OSGetTick(void): if wnet_on_ostick(ctx, &out32) returns non-zero,
+ * returns out32 in r3; else restores LR and tail-calls wnet_replay_ostick. */
+    .globl wnet_hook_ostick
+wnet_hook_ostick:
+    stwu 1, -0x20(1)
+    mflr 0
+    stw 0, 0x24(1)
+    addi 4, 1, 0x08
+    bl 8f
+8:  mflr 3
+    addi 3, 3, wnet_context_data - 8b
+    bl wnet_on_ostick
+    cmpwi 3, 0
+    beq 9f
+    lwz 3, 0x08(1)
+    lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    blr
+9:  lwz 0, 0x24(1)
+    mtlr 0
+    addi 1, 1, 0x20
+    b wnet_replay_ostick
+
+/* IPC callbacks (r3 result, r4 user arg). Tail call into C with ctx as r3. */
+    .globl wnet_complete_net
+wnet_complete_net:
+    mr 5, 4
+    mr 4, 3
+    mflr 0
+    bl 10f
+10: mflr 3
+    addi 3, 3, wnet_context_data - 10b
+    mtlr 0
+    b wnet_on_net_done
+
+    .globl wnet_complete_di
+wnet_complete_di:
+    mr 5, 4
+    mr 4, 3
+    mflr 0
+    bl 11f
+11: mflr 3
+    addi 3, 3, wnet_context_data - 11b
+    mtlr 0
+    b wnet_on_di_done
+
+    .macro WNET_REPLAY name
+    .balign 16
+    .globl wnet_replay_\name
+wnet_replay_\name:
+    nop
+    nop
+    nop
+    nop
+    .globl wnet_continue_\name
+wnet_continue_\name:
+    lis 12, 0
+    ori 12, 12, 0
+    mtctr 12
+    bctr
+    .endm
+
+    WNET_REPLAY kpad
+    WNET_REPLAY probe
+    WNET_REPLAY unified
+    WNET_REPLAY ioctl
+    WNET_REPLAY ostime
+    WNET_REPLAY ostick
+
+    .balign 32
+    .globl wnet_context_data
+wnet_context_data:
+    .long 0x52574E58
+    .fill 31, 4, 0
