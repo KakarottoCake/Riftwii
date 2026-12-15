@@ -394,11 +394,17 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
 }
 
 static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
-    if (cold->bba_alarm_set) {
-        return;  /* one in flight runs whatever is pending */
+    /* The look and the set with interrupts off: some callers run with them
+     * on (the card's unlock, the I/O worker's kick), and an interrupt
+     * between the two could set the same alarm twice, which breaks the
+     * game's alarm queue (DeepSeek on #793). */
+    const uint32_t msr = gc_irq_off();
+    if (!cold->bba_alarm_set) {
+        cold->bba_alarm_set = 1u;
+        gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks);
     }
-    cold->bba_alarm_set = 1u;
-    gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks);
+    /* else one in flight runs whatever is pending */
+    gc_irq_restore(msr);
 }
 
 /* Sends a finished outgoing frame into MEM2's TX queue for the I/O worker
@@ -577,18 +583,26 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
             gc_irq_restore(msr);
             return 0;  /* passed on to the SDK */
         }
-        if (chan == 0 && fn == GC_EXI_UNLOCK && chan0_dev1_held(cold, card) && cold->bba_locked == 0u &&
-            (card == 0 || !card->locked)) {
-            /* Device 1's unlock: the three locks exclude one another, so
-             * with neither the adapter's nor the card's held this one is
-             * device 1's. The SDK lets go; waiters are called. */
-            cold->chan0_dev1_locked = 0u;
-            cold->chan0_sdk_retries = 0u;
-            /* Set even with nobody waiting: until the SDK has let go too, a
-             * card or adapter EXILock is refused and kept, and only this
-             * alarm will call it back (DeepSeek on #793). */
-            bba_alarm(ctx, cold);
-            return 0;  /* passed on to the SDK */
+        if (chan == 0 && fn == GC_EXI_UNLOCK) {
+            /* With interrupts off, as the other lock paths: the look and
+             * the change must not be split by an interrupt that takes a
+             * lock or sets the alarm (set twice, it breaks the game's alarm
+             * queue). */
+            const uint32_t msr = gc_irq_off();
+            if (chan0_dev1_held(cold, card) && cold->bba_locked == 0u && (card == 0 || !card->locked)) {
+                /* Device 1's unlock: the three locks exclude one another,
+                 * so with neither the adapter's nor the card's held this
+                 * one is device 1's. The SDK lets go; waiters are called. */
+                cold->chan0_dev1_locked = 0u;
+                cold->chan0_sdk_retries = 0u;
+                /* Set even with nobody waiting: until the SDK has let go
+                 * too, a card or adapter EXILock is refused and kept, and
+                 * only this alarm will call it back (DeepSeek on #793). */
+                bba_alarm(ctx, cold);
+                gc_irq_restore(msr);
+                return 0;  /* passed on to the SDK */
+            }
+            gc_irq_restore(msr);
         }
     }
     if (card != 0 && card->real_slot_b) return real_on_exi(ctx, card, fn, a0, a1, a2, a3, a4, pass);
