@@ -125,14 +125,33 @@ int gc_net_sample_input(struct gc_netplay* play) {
     return 1;
 }
 
+/* A controller manager that reads once per update can give the next
+ * contiguous chunk of a stream a fixed deadline. The previous chunk's
+ * delivery is already synchronized. Wait for local storage at the next
+ * update instead of adding a whole input delay to every 4 KiB chunk.
+ * Interrupt-driven samplers and independently started reads still need
+ * the ordinary shared completion count. */
+static int stream_continues(const struct gc_netplay* play) {
+    if (play->callback || !play->frame || play->issued < 2) return 0;
+    unsigned current = play->issued % 512;
+    unsigned previous = (play->issued - 1) % 512;
+    if (play->trace[current].delivery != UINT32_MAX || play->trace[current].issue != play->frame ||
+        play->trace[previous].delivery != play->frame) return 0;
+    uint32_t start = play->trace[previous].offset;
+    uint32_t next = play->trace[current].offset;
+    return next > start && next - start == play->trace[previous].bytes;
+}
+
 int gc_net_ready(const struct gc_netplay* play) {
     uint32_t next = play->frame + 1;
+    if (stream_continues(play) && play->finished != play->issued) return 0;
     return next <= play->received && next <= play->sampled;
 }
 
 int gc_net_release_read(const struct gc_netplay* play) {
     uint32_t next = play->frame + 1;
     if (play->stopped || !gc_net_ready(play) || play->held_frame == next) return 0;
+    if (stream_continues(play)) return play->pending_read != 0;
     return play->completed < play->local[SLOT(next)].reads &&
            play->completed < play->remote[SLOT(next)].reads;
 }

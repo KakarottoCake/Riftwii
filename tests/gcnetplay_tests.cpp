@@ -151,6 +151,26 @@ int main() {
     late.delay = 2;
     late.frame = 17;
     late.received = late.sampled = 21;
+    // Consecutive chunks have a fixed deadline even if storage on one
+    // console takes longer. Never release the same chunk a second time.
+    late.issued = 512;
+    late.finished = 511;
+    late.trace[511] = {16, 1024, 4096, 16, 17};
+    late.trace[0] = {17, 5120, 4064, UINT32_MAX, UINT32_MAX};
+    CHECK(!gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.callback = 1;
+    CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.callback = 0;
+    late.trace[0].offset = 5152;
+    CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.trace[0].offset = 5120;
+    late.finished = late.issued;
+    late.pending_read = 1;
+    CHECK(gc_net_ready(&late) && gc_net_release_read(&late));
+    late.trace[0].delivery = 17;
+    late.pending_read = 0;
+    CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
+
     // A completion is given to the game at update 18 only once both
     // consoles' inputs for 18 count it as finished.
     late.local[18].reads = 1;

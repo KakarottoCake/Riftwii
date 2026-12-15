@@ -3,7 +3,8 @@
 **December 15, 2026 — experimental.** Mario Party 4 matched on four Dolphins
 through update 17,760 (fingerprint 3942580601), and on two with two players
 each through 22,140 (3989385320). A Sunshine spectator matched the host
-through the first movie and update 8,820 (4294717634). Loading is slow.
+through the intro and over four minutes of host play at Delfino Airstrip
+(346 checks through update 20,760, fingerprint 2649844080).
 Playing in the plaza is not verified. Neither are real Wiis or
 internet connections. Only recognized game loops can start.
 
@@ -69,14 +70,23 @@ attempt the host delivered 16 reads before update one and the guest only
 one (`sun1-*.txt`). The first wait now holds reads as soon as the controller
 thread enters, even though the update number is still zero. Both screens
 show the plane in `.local/sun2l-0.png`. Guest jitter was up to 12 ms.
+That run took eleven updates per consecutive read. In the controller
+manager path, a contiguous read started on the previous chunk's delivery
+update now waits for local storage at the next update. A new stream still
+uses the shared counts. `.local/fastintro-host.txt` shows one update per
+movie chunk; `.local/fastintro-151.png`, `air3-0.png` and `air13-0.png`
+show both screens on the airstrip, swimming and back on the runway. The
+guest had zero seats. During movie loading, one second at update 7,800
+cost the host 7 packets / 1,151 bytes sent, 6 / 977 received; the idle
+target does not describe heavy loading.
 
 The PowerPC build puts 557,760 bytes of session data (including 524,288
 bytes for reads) and 3,584 bytes of socket state in MEM2. The release
-runtime is 90,752 bytes, the test runtime 92,416. Only the 2,820-byte front
+runtime is 91,008 bytes, the test runtime 92,672. Only the 2,820-byte front
 of the blob is copied into MEM1, 2,880 with alignment and scratch space;
 `main` at 57999536f places its whole runtime there. Release and test DOLs
-were 2,738,304 and 2,755,584 bytes. Their GameCube plugins used 351,808 and
-354,880 bytes of the 393,216-byte plugin area. All 261 host tests passed.
+were 2,738,528 and 2,755,712 bytes. Their GameCube plugins used 351,936 and
+355,040 bytes of the 393,216-byte plugin area. All 261 host tests passed.
 
 ## Earlier runs (historical, not setup instructions)
 
