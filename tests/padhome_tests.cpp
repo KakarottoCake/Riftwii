@@ -26,7 +26,8 @@ constexpr std::uint32_t kGcStart = 0x1000;
 constexpr std::uint32_t kGcUp = 0x0008;
 // Ticks, as the loader fills them in at 1 tick a millisecond for the tests.
 constexpr std::uint32_t kHold = 2000, kPress = 600, kWait = 1500, kLinger = 300;
-constexpr std::uint32_t kFrame = 16;  // a frame's ticks, for the pointer's move by time
+// The pointer's move by time: ticks in 1/256 of a frame, and in a frame.
+constexpr std::uint32_t kSlice = 1, kFrame = 256 * kSlice;
 
 struct Pads {
     std::uint8_t s[48];
@@ -53,7 +54,7 @@ rthome Fresh() {
     h.press = kPress;
     h.wait = kWait;
     h.linger = kLinger;
-    h.frame = kFrame;
+    h.slice = kSlice;
     h.channel = RTHOME_NO_CHANNEL;
     return h;
 }
@@ -359,16 +360,16 @@ void TestPointer() {
     EXPECT_EQ(pointer[0], 0);
     EXPECT_EQ(pointer[1], 0);
     Sample s{};
-    std::uint32_t t = 2716;
-    for (int i = 0; i < 16; ++i, t += 16) s = Read(h, t, 0, 80, 0);  // full right
+    std::uint32_t t = 2700 + kFrame;
+    for (int i = 0; i < 16; ++i, t += kFrame) s = Read(h, t, 0, 80, 0);  // full right
     EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 2);
-    for (int i = 0; i < 40; ++i, t += 16) s = Read(h, t, 0, 80, 0);
+    for (int i = 0; i < 40; ++i, t += kFrame) s = Read(h, t, 0, 80, 0);
     EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL);  // the right edge
-    for (int i = 0; i < 8; ++i, t += 16) s = Read(h, t, 0, 0, 80);  // full up
+    for (int i = 0; i < 8; ++i, t += kFrame) s = Read(h, t, 0, 0, 80);  // full up
     EXPECT_EQ(s.pointer[1], -RTHOME_POINTER_FULL / 4);
     // A second read of one sample at the same moment doesn't move it again.
     std::int32_t again[2];
-    rthome_classic(&h, t - 16, &hold, &trig, &release, s.axes);
+    rthome_classic(&h, t - kFrame, &hold, &trig, &release, s.axes);
     rthome_remote(&h, &hold, &trig, &release, again);
     EXPECT_EQ(again[1], s.pointer[1]);
     // At rest it stays.
@@ -400,8 +401,8 @@ void TestPointerByTime() {
         Sample s{};
         std::int32_t was = 0;
         for (int i = 0; i < 12; ++i) {
-            const std::uint32_t t = 2716 + 16 * static_cast<std::uint32_t>(i);
-            if (i % 3 != 0) rthome_pads(&h, Pads().port(1, 0, 80, 0).s, t - 8);  // a second sample between reads
+            const std::uint32_t t = 2700 + kFrame * (1 + static_cast<std::uint32_t>(i));
+            if (i % 3 != 0) rthome_pads(&h, Pads().port(1, 0, 80, 0).s, t - kFrame / 2);  // a second sample between reads
             s = Read(h, t, 0, 80, 0);
             EXPECT_EQ(s.pointer[0] - was, RTHOME_POINTER_FULL / 32);
             was = s.pointer[0];
@@ -410,75 +411,86 @@ void TestPointerByTime() {
     {
         // Two reads a frame, of one sample or of two: half a frame's move each.
         rthome h = OpenMenu();
-        Sample s = Read(h, 2716, 0, 80, 0);
+        Sample s = Read(h, 2700 + kFrame, 0, 80, 0);
         EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
-        s = ReadAgain(h, 2724);
+        s = ReadAgain(h, 2700 + kFrame + kFrame / 2);
         EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32 + RTHOME_POINTER_FULL / 64);
-        s = Read(h, 2732, 0, 80, 0);
+        s = Read(h, 2700 + 2 * kFrame, 0, 80, 0);
         EXPECT_EQ(s.pointer[0], 2 * (RTHOME_POINTER_FULL / 32));
         // A second read at the same moment, an odd tick, doesn't (CodeRabbit CLI).
-        s = ReadAgain(h, 2733);
-        const std::int32_t at_2733 = s.pointer[0];
-        s = ReadAgain(h, 2733);
-        EXPECT_EQ(s.pointer[0], at_2733);
+        const std::uint32_t odd = 2700 + 2 * kFrame + 1;
+        s = ReadAgain(h, odd);
+        const std::int32_t at_odd = s.pointer[0];
+        s = ReadAgain(h, odd);
+        EXPECT_EQ(s.pointer[0], at_odd);
         // A read a frame later with no new sample still moves, by the last one.
-        s = ReadAgain(h, 2748);
+        s = ReadAgain(h, 2700 + 3 * kFrame);
         EXPECT_EQ(s.pointer[0], 3 * (RTHOME_POINTER_FULL / 32));
     }
     {
         // A long gap counts for RTHOME_POINTER_GAP_FRAMES frames, no more.
         rthome h = OpenMenu();
-        Sample s = Read(h, 2716, 0, 80, 0);
-        s = Read(h, 2716 + 200, 0, 80, 0);
+        Sample s = Read(h, 2700 + kFrame, 0, 80, 0);
+        s = Read(h, 2700 + kFrame + 25 * kFrame / 2, 0, 80, 0);
         EXPECT_EQ(s.pointer[0], static_cast<std::int32_t>(1 + RTHOME_POINTER_GAP_FRAMES) * (RTHOME_POINTER_FULL / 32));
     }
     {
         // A slight push moves as it did a sample at a time, once a frame: a
         // tilt of 33 is 16.5 a frame, shown as 16, and back again to 0.
         rthome h = OpenMenu();
-        Sample s = Read(h, 2716, 0, 18, 0);
+        Sample s = Read(h, 2700 + kFrame, 0, 18, 0);
         EXPECT_EQ(s.axes[0], 33);
         EXPECT_EQ(s.pointer[0], 16);
-        s = Read(h, 2732, 0, -18, 0);
+        s = Read(h, 2700 + 2 * kFrame, 0, -18, 0);
         EXPECT_EQ(s.pointer[0], 0);
     }
     {
         // Close reads lose nothing either: the smallest tilt past the dead
-        // zone (4, 2 a frame), read after 12 ticks and after 4 more, moves 2
-        // in the frame, as one read after 16 does (CodeRabbit CLI).
+        // zone (4, 2 a frame), read after 3/4 of a frame and after 1/4 more,
+        // moves 2 in the frame, as one read a frame on does (CodeRabbit CLI).
         rthome h = OpenMenu();
-        Sample s = Read(h, 2712, 0, 11, 0);
+        Sample s = Read(h, 2700 + 3 * kFrame / 4, 0, 11, 0);
         EXPECT_EQ(s.axes[0], 4);
         EXPECT_EQ(s.pointer[0], 1);
-        s = Read(h, 2716, 0, 11, 0);
+        s = Read(h, 2700 + kFrame, 0, 11, 0);
         EXPECT_EQ(s.pointer[0], 2);
     }
     {
-        // Reads every 10 ticks (5/8 of a frame): 80 a read, 640 in 5 frames.
+        // Reads every 5/8 of a frame: 80 a read, 640 in 5 frames.
         rthome h = OpenMenu();
         Sample s{};
-        for (std::uint32_t t = 2710; t <= 2780; t += 10) s = Read(h, t, 0, 80, 0);
+        for (std::uint32_t t = 2700 + 5 * kFrame / 8; t <= 2700 + 5 * kFrame; t += 5 * kFrame / 8) s = Read(h, t, 0, 80, 0);
         EXPECT_EQ(s.pointer[0], 5 * (RTHOME_POINTER_FULL / 32));
     }
     {
-        // With the console's frame (1,012,500 ticks), a frame's time in two
-        // reads (607,500 and 405,000 ticks) moves full tilt the whole 128, as
-        // one read does: what isn't a whole 256th of a frame is counted at
-        // the next read (CodeRabbit CLI).
+        // With the console's 256th of a frame (3,955 ticks, as the loader
+        // gives it), a frame's time (1,012,500 ticks) in two reads (607,500
+        // and 405,000) moves full tilt the whole 128, as one read does: the
+        // ticks short of a whole 256th count at the next read (CodeRabbit CLI).
         rthome h = OpenMenu();
-        h.frame = 1012500;
+        h.slice = 3955;
         Sample s = Read(h, 2700 + 607500, 0, 80, 0);
         s = Read(h, 2700 + 1012500, 0, 80, 0);
         EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
         rthome g = OpenMenu();
-        g.frame = 1012500;
+        g.slice = 3955;
         s = Read(g, 2700 + 1012500, 0, 80, 0);
         EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+        // And no tick counts twice: after 205,664 ticks (52 256ths and 4
+        // ticks) full tilt moves 26, and a second read at that moment moves
+        // nothing (CodeRabbit on GitHub: with a frame's ticks, the time used
+        // was rounded down, and the second read moved again).
+        rthome f = OpenMenu();
+        f.slice = 3955;
+        s = Read(f, 2700 + 205664, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], 26);
+        s = ReadAgain(f, 2700 + 205664);
+        EXPECT_EQ(s.pointer[0], 26);
     }
     {
-        // No frame's ticks from the loader: a frame's move each read.
+        // No slice from the loader: a frame's move each read.
         rthome h = OpenMenu();
-        h.frame = 0;
+        h.slice = 0;
         Sample s = Read(h, 2716, 0, 80, 0);
         EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
         s = ReadAgain(h, 2800);

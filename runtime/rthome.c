@@ -342,16 +342,16 @@ static uint32_t mapped_remote(uint32_t b) {
  * Kept on the screen; the stick's up is the screen's up (y grows down). */
 static void pointer_move(struct rthome* h, uint32_t now, const int32_t axes[6]) {
     const int32_t edge = RTHOME_POINTER_FULL * RTHOME_POINTER_FINE;
-    const uint32_t frame = h->frame;
+    const uint32_t slice = h->slice;
     uint32_t dt = now - h->pointer_at;  /* no low bit to strip: the gap's cap covers a stale time */
-    int32_t part = 256, k;              /* no frame's ticks given: a frame's move each read */
-    if (dt > RTHOME_POINTER_GAP_FRAMES * frame) dt = RTHOME_POINTER_GAP_FRAMES * frame;
-    if (frame != 0) {
+    int32_t part = 256, k;              /* no slice given: a frame's move each read */
+    if (dt > RTHOME_POINTER_GAP_FRAMES * 256u * slice) dt = RTHOME_POINTER_GAP_FRAMES * 256u * slice;
+    if (slice != 0) {
         /* The time in 256ths of a frame, so tilt * part is the move in
-         * RTHOME_POINTER_FINE's units; what isn't a whole 256th is counted
-         * at the next read. */
-        part = (int32_t)(dt * 256u / frame);
-        dt -= (uint32_t)part * frame / 256u;
+         * RTHOME_POINTER_FINE's units; the ticks short of the next 256th
+         * count at the next read, to the tick. */
+        part = (int32_t)(dt / slice);
+        dt -= (uint32_t)part * slice;
     }
     h->pointer_at = now - dt;
     for (k = 0; k < 2; ++k) {
