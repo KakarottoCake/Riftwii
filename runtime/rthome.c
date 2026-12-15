@@ -333,27 +333,28 @@ static uint32_t mapped_remote(uint32_t b) {
 /* The pointer's move for the time since its last one (struct rthome's
  * `frame`), the sticks at `axes[0]` and `axes[1]` (over RTHOME_AXIS_FULL):
  * full tilt goes RTHOME_POINTER_FULL / 32 a frame, so half the screen in
- * 16 frames and edge to edge in about 64, rounded toward 0 as when it moved
- * a frame's step a sample, so a read a frame moves it just as that did. A
- * gap counts for at most RTHOME_POINTER_GAP_FRAMES frames: a game that
- * stopped reading for a while, or the time before this stand-in (its first
- * reads, while it presses HOME, have the sticks at rest anyway). Kept on
- * the screen; the stick's up is the screen's up (y grows down). */
+ * 16 frames and edge to edge in about 64, as when it moved a frame's step a
+ * sample, so a read a frame moves it just as that did. Kept in
+ * RTHOME_POINTER_FINE's finer units, so close reads and a slight push lose
+ * nothing. A gap counts for at most RTHOME_POINTER_GAP_FRAMES frames: a
+ * game that stopped reading for a while, or the time before this stand-in
+ * (its first reads, while it presses HOME, have the sticks at rest anyway).
+ * Kept on the screen; the stick's up is the screen's up (y grows down). */
 static void pointer_move(struct rthome* h, uint32_t now, const int32_t axes[6]) {
+    const int32_t edge = RTHOME_POINTER_FULL * RTHOME_POINTER_FINE;
     const uint32_t frame = h->frame;
     uint32_t dt = elapsed(now, h->pointer_at);
     int32_t part, k;
     if (dt > RTHOME_POINTER_GAP_FRAMES * frame) dt = RTHOME_POINTER_GAP_FRAMES * frame;
     h->pointer_at = now | 1u;
-    /* The time in 256ths of a frame: fine enough that what's left over
-     * needn't be kept. No frame's ticks given: a frame's move each read. */
+    /* The time in 256ths of a frame (no frame's ticks given: a frame's move
+     * each read), so tilt * part is the move in RTHOME_POINTER_FINE's units. */
     part = frame != 0 ? (int32_t)(dt * 256u / frame) : 256;
     for (k = 0; k < 2; ++k) {
-        /* tilt / RTHOME_AXIS_FULL * part / 256 * (RTHOME_POINTER_FULL / 32), in one division */
         const int32_t tilt = k == 0 ? axes[0] : -axes[1];
-        int32_t p = h->pointer[k] + tilt * part / (RTHOME_AXIS_FULL * 256 / (RTHOME_POINTER_FULL / 32));
-        if (p > RTHOME_POINTER_FULL) p = RTHOME_POINTER_FULL;
-        if (p < -RTHOME_POINTER_FULL) p = -RTHOME_POINTER_FULL;
+        int32_t p = h->pointer[k] + tilt * part;
+        if (p > edge) p = edge;
+        if (p < -edge) p = -edge;
         h->pointer[k] = p;
     }
 }
@@ -406,8 +407,8 @@ void rthome_remote(const struct rthome* h, uint32_t* hold, uint32_t* trig, uint3
     *hold = h->remote_hold;
     *trig = h->remote_trig;
     *release = h->remote_release;
-    pointer[0] = h->pointer[0];
-    pointer[1] = h->pointer[1];
+    pointer[0] = h->pointer[0] / RTHOME_POINTER_FINE;
+    pointer[1] = h->pointer[1] / RTHOME_POINTER_FINE;
 }
 
 int rthome_keep(struct rthome* h, int read_by_game) {
