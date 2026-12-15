@@ -4360,6 +4360,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 // a game with no adapter (DeepSeek on #797).
                 if (extras.bba_active && !test_bba) {
                     error = "LAN play needs the memory card's EXI hooks, and this game's could not be installed";
+                    if (error_code != nullptr) *error_code = RWP_GC_ERROR_LAN_HOOKS;
                     return false;
                 }
             }
@@ -4450,6 +4451,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // that never finds the other consoles (CodeRabbit on #797).
             if (extras.bba_active && !test_bba) {
                 error = "LAN play needs the emulated memory card, and this game's card could not be made";
+                if (error_code != nullptr) *error_code = RWP_GC_ERROR_LAN_HOOKS;
                 return false;
             }
         }

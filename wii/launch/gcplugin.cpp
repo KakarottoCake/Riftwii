@@ -774,6 +774,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         error = mem::LaunchOutOfMemoryMessage();
     } else if (error_code == RWP_GC_ERROR_EXTERNAL_CARD) {
         error = tr("The memory card file could not be read. Nothing was changed.");
+    } else if (error_code == RWP_GC_ERROR_LAN_HOOKS) {
+        // The plugin's own reason, which says which part failed, is in the
+        // log; the player gets what to do (CodeRabbit on #797).
+        logf("GameCube: LAN play was refused: %s.\n", reason);
+        error = tr("LAN play couldn't be set up for this game. Turn LAN play off to play it.");
     } else if (error_code == RWP_GC_ERROR_REAL_CARD_SRAM) {
         logf("GameCube: the real card could not be prepared because its ID could not be written to SRAM.\n");
         error = tr("The real card could not be prepared. Check the card and try again.");

@@ -6252,6 +6252,9 @@ msgstr "参加: {1}"
 msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
 msgstr "LANプレイにはSDカード上のメモリーカードが必要です。メモリーカードを変えるか、LANプレイをオフにしてください。"
 
+msgid "LAN play couldn't be set up for this game. Turn LAN play off to play it."
+msgstr "このゲームではLANプレイを準備できませんでした。遊ぶにはLANプレイをオフにしてください。"
+
 msgid "LAN play"
 msgstr "LANプレイ"
 

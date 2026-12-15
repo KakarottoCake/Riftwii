@@ -13370,6 +13370,13 @@ _GC_LAN = {
         "Il gioco in LAN richiede una memory card sulla scheda SD. Cambia Memory card o disattiva il gioco in LAN.",
         "LAN 플레이에는 SD 카드의 메모리 카드가 필요합니다. 메모리 카드를 바꾸거나 LAN 플레이를 끄세요.",
         "Le jeu en LAN a besoin d'une carte mémoire sur la carte SD. Changez Carte mémoire ou désactivez le jeu en LAN."),
+    "LAN play couldn't be set up for this game. Turn LAN play off to play it.": (
+        "No se pudo preparar el juego en LAN para este juego. Desactiva el juego en LAN para jugarlo.",
+        "このゲームではLANプレイを準備できませんでした。遊ぶにはLANプレイをオフにしてください。",
+        "Não foi possível preparar o jogo em LAN para este jogo. Desligue o jogo em LAN para jogar.",
+        "Non è stato possibile preparare il gioco in LAN per questo gioco. Disattiva il gioco in LAN per giocare.",
+        "이 게임에서는 LAN 플레이를 준비할 수 없었습니다. 플레이하려면 LAN 플레이를 끄세요.",
+        "Le jeu en LAN n'a pas pu être préparé pour ce jeu. Désactivez le jeu en LAN pour y jouer."),
     "LAN play": (
         "Juego en LAN",
         "LANプレイ",

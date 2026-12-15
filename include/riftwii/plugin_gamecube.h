@@ -213,6 +213,7 @@ typedef struct rwp_gc_launch {
 
 #define RWP_GC_ERROR_EXTERNAL_CARD 2u
 #define RWP_GC_ERROR_CARD_MEMORY 3u
+#define RWP_GC_ERROR_LAN_HOOKS 4u /* LAN play chosen, but the adapter couldn't be connected to this game */
 #define RWP_GC_ERROR_NONE 0u
 #define RWP_GC_ERROR_REAL_CARD_SRAM 1u /* the real card's ID could not be written to SRAM */
 
