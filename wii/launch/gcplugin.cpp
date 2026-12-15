@@ -297,8 +297,9 @@ void show_seats(unsigned first, unsigned count) {
     ProgressNote(message.c_str(), english.c_str());
 }
 
-// Guest pulls consecutive ranges. Erased spans cost one reply regardless
-// of length. No received offset is ever used to seek into a file.
+// A request names the first missing byte. Send a small burst so a full
+// card doesn't need one round trip per chunk. After loss or reordering
+// the guest retries from the first gap, without buffering later chunks.
 uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options) {
     const auto& launch = *active_launch;
     const bool host = launch.netplay_role == GC_NET_HOST;
@@ -308,6 +309,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     struct Partner {
         sockaddr_in address{};
         uint32_t session = 0, first = 0, seats = 0, travel = 0;
+        uint32_t acknowledged = 0;
         bool ready = false;
     } partners[3];
     unsigned joined = 0, ready = 0, total = settings.seats;
@@ -349,11 +351,12 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     outgoing.seats = settings.seats;
     const auto host_checksum = host ? checksum() : 0;
     if (host) show_seats(0, settings.seats);
-    const u64 start = gettime();
+    constexpr unsigned window = 8;
+    u64 progress = gettime();
     u64 sent = 0;
     uint32_t cursor = 0;
     bool confirmed = false;
-    while (diff_msec(start, gettime()) < 90000) {
+    while (diff_msec(progress, gettime()) < 90000) {
         if (!host && (!sent || diff_msec(sent, gettime()) >= 80)) {
             outgoing.offset = probes < probe_count ? probe_base + probes : cursor;
             // Until the last check the guest's requests carry its card's size.
@@ -421,6 +424,10 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             outgoing.delay = incoming.delay;
             outgoing.session = incoming.session;
             cursor = incoming.offset;
+            if (cursor > partner.acknowledged) {
+                partner.acknowledged = cursor;
+                progress = gettime();
+            }
             if (cursor == bytes) {
                 if (incoming.span != host_checksum) return 0;
                 if (!partner.ready) ++ready;
@@ -443,18 +450,22 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 confirmed = true;
                 break;
             }
-            outgoing.offset = cursor;
-            uint32_t end = cursor;
-            while (end < bytes && card[end] == 0xff) ++end;
-            uint32_t payload = 0;
-            if (end == cursor) {
-                payload = std::min<uint32_t>(sizeof(outgoing.data), bytes - cursor);
-                std::memcpy(outgoing.data, card + cursor, payload);
-                end += payload;
+            for (unsigned chunk = 0; chunk < window && cursor < bytes; ++chunk) {
+                outgoing.offset = cursor;
+                uint32_t end = cursor;
+                while (end < bytes && card[end] == 0xff) ++end;
+                uint32_t payload = 0;
+                if (end == cursor) {
+                    payload = std::min<uint32_t>(sizeof(outgoing.data), bytes - cursor);
+                    std::memcpy(outgoing.data, card + cursor, payload);
+                    end += payload;
+                }
+                outgoing.span = end - cursor;
+                outgoing.length = header - 8 + payload;
+                outgoing.reserved[2] = end < bytes && chunk + 1 < window;
+                send(outgoing, header + payload, partner.address);
+                cursor = end;
             }
-            outgoing.span = end - cursor;
-            outgoing.length = header - 8 + payload;
-            send(outgoing, header + payload, partner.address);
         } else {
             if (cursor == bytes && incoming.offset == bytes && got == header && incoming.span == outgoing.span) {
                 if (!incoming.total || incoming.total > 4 || incoming.first + settings.seats > incoming.total ||
@@ -475,7 +486,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 std::memcpy(card + cursor, incoming.data, incoming.span);
             else continue;
             cursor += incoming.span;
-            sent = 0;
+            progress = gettime();
+            sent = incoming.reserved[2] && cursor < bytes ? progress : 0;
             if (cursor == bytes) {
                 outgoing.offset = bytes;
                 outgoing.span = checksum();
