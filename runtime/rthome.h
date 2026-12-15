@@ -116,11 +116,12 @@ struct rthome {
      * Controller's HOME Menu in New Super Mario Bros. Wii that was one or two
      * a frame, at random (Dolphin, 14 Dec: the pointer moved one or two
      * steps a frame, jerky and a fifth too fast; awesome found it laggy and
-     * buggy on a console). Ticks in a frame (1/60 s; loader-filled, 0: a
-     * frame's move each read), and the time the pointer's move was last
-     * counted up to (as it was: unlike the times above, no low bit marks
-     * it). */
-    uint32_t frame;
+     * buggy on a console). Ticks in 1/256 of a frame (a frame is 1/60 s;
+     * loader-filled, 0: a frame's move each read): whole ticks, so the time
+     * between two 256ths is kept to the tick and none counts twice. And the
+     * time the pointer's move was last counted up to (as it was: unlike the
+     * times above, no low bit marks it). */
+    uint32_t slice;
     uint32_t pointer_at;
 };
 
