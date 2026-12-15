@@ -49,7 +49,12 @@ bool url(View text, std::uint32_t gateway, Endpoint& endpoint, bool absolute) {
     } else if (absolute || text.find(':') != View::npos) return false;
     if (text.substr(0, 2) == "//" || text.find("..") != View::npos) return false;
     if (text.front() == '/') endpoint.path = text;
-    else endpoint.path = endpoint.path.substr(0, endpoint.path.rfind('/') + 1) + std::string(text);
+    else {
+        // Relative to the description's folder, found without its query:
+        // "/root/device.xml?next=/dir" is in "/root/" (CodeRabbit on #798).
+        const auto base = endpoint.path.substr(0, endpoint.path.find('?'));
+        endpoint.path = base.substr(0, base.rfind('/') + 1) + std::string(text);
+    }
     return true;
 }
 
@@ -138,7 +143,11 @@ std::array<std::uint8_t, 12> mapping(std::uint16_t port, bool remove) {
     const auto high = static_cast<std::uint8_t>(port >> 8);
     const auto low = static_cast<std::uint8_t>(port);
     const unsigned duration = remove ? 0 : lease;
-    return {0, 1, 0, 0, high, low, high, low, 0, 0, static_cast<std::uint8_t>(duration >> 8),
+    // A deletion zeroes the suggested outside port as well as the lease
+    // (RFC 6886 section 3.4; CodeRabbit on #798).
+    const std::uint8_t outside_high = remove ? 0 : high;
+    const std::uint8_t outside_low = remove ? 0 : low;
+    return {0, 1, 0, 0, high, low, outside_high, outside_low, 0, 0, static_cast<std::uint8_t>(duration >> 8),
             static_cast<std::uint8_t>(duration)};
 }
 

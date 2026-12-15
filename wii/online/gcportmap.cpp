@@ -130,7 +130,9 @@ void GcPortMap::open(std::uint32_t gateway, std::uint32_t local, std::uint16_t p
     const auto endpoint = ip + ":" + std::to_string(port);
     const auto english = "Give guests this address: " + endpoint;
     const auto message = tr("Give guests this address: {1}", {endpoint});
-    logf("GameCube: %s (%s).\n", english.c_str(), upnp_ ? "UPnP" : "NAT-PMP");
+    // The screen shows the address; the log, which goes into problem
+    // reports, only says it worked (CodeRabbit on #798).
+    logf("GameCube: The router opened UDP port %u for guests (%s).\n", port, upnp_ ? "UPnP" : "NAT-PMP");
     ProgressStage(message.c_str(), 90);
     ProgressNote(message.c_str(), english.c_str());
 }

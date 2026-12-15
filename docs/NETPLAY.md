@@ -35,7 +35,10 @@ seats 1
 ```
 
 The host can add `slack N` (1 to 9, default 4): the frames of controller
-delay added on top of the measured travel time. Each extra frame lets a
+delay added on top of the measured travel time L, with the total capped
+at 12 frames: delay D = min(L + slack, 12), and each packet carries
+D - L + 1 updates. With 10 frames of travel and `slack 8`, D is 12, so only
+two frames of the slack apply. Each extra frame lets a
 packet carry one more update, so more slack sends fewer packets but the
 controls answer later. On a home network the default gives a delay of
 5 frames (about 83 ms) and about 12 packets a second each way; `slack 2`
@@ -68,7 +71,8 @@ above.
 
 The host relays all players' inputs. Batches encode repeated frames and
 changed controller bytes, with acknowledgments and checks on the same
-packets. The short-link delay is now ten updates, not two. One idle second
+packets. That measurement used nine frames of slack (a ten-update delay
+on a short link); the default four gives five. One idle second
 in `.local/t5-22match.log` measured 7 packets / 491 bytes each way including
 28 bytes per packet for UDP and IP. The earlier 30 / 1,949 and 29 / 1,885
 payload samples were 2,789 and 2,697 bytes with headers. During four-console
@@ -147,11 +151,12 @@ update. Leave the generators intact. Loaded modules may have other sources.
 
 ## Transport
 
-RWBA version 1 reserves 1 for LAN greetings, 2 for Ethernet bundles,
-3 for controller data and 4 for setup. After a warm-up echo the guest times eight round trips
+RWBA packet kinds: 1 for LAN greetings, 2 for Ethernet bundles (both
+version 1), 3 for controller data (version 2; version 1 controller packets
+are refused) and 4 for setup. After a warm-up echo the guest times eight round trips
 before copying the host card. Allow half the minimum plus the full spread,
 rounded to the next 60 Hz frame (L). Reject travel above 12 frames. Use
-D = min(L + 1, 12), period k = D - L + 1. The first unsent sample must
+D = min(L + slack, 12), period k = D - L + 1. The first unsent sample must
 leave after at most k - 1 more samples. Send changes immediately with one
 frame or less to spare. Lost packets and missed deadlines stall the game;
 no prediction. Frame numbers start at one. The initial delay is neutral.
@@ -175,15 +180,17 @@ collide. The full comparison also checks the three generator words verbatim,
 the main loop counter (801d3a54, incremented at 800059dc–800059e4),
 separate running 32-bit input and disc digests, the completion count and
 an independent 32-bit digest of both streams in order. This gives each
-history two lanes, not cryptographic authentication. The 64-byte header
-repeats the last checkpoint until replaced. A host stop is verdict 2;
+history two lanes, not cryptographic authentication. The input header is
+32 bytes, plus 32 when it carries a checkpoint digest, which repeats until
+replaced. A host stop is verdict 2;
 the guest also checks locally so a missing verdict cannot allow progress.
 The histories include frame numbers, so swapping two completion times can
 be visible even when the count agrees. This is not proof of identical RAM.
-No scan of stacks, audio, video, IOS buffers or loader memory. A four-player
-host collects one report per seat for that exact frame, ignores duplicates,
-and sends the union of differing fields to all seats before releasing or
-ending the update. Only the comparison logic supports four so far.
+No scan of stacks, audio, video, IOS buffers or loader memory. The host
+compares one digest per console (a watching console sends one too, with no
+seats) for that exact frame and ignores duplicates. It keeps the mask of
+differing fields in its own report and sends every guest only the stop
+verdict before releasing or ending the update.
 
 The test switch accepts `loss N` (discard every Nth send), `outage MS F`
 (stop network service starting at F), `lag MS` (vary the wait before a
@@ -236,8 +243,8 @@ finishing a party.
   module, also Mario Party 4 only.
 - A guest whose card differs in size from the host's stops the host with a
   log line, but the guest only gives up after its 90-second wait.
-- The host serves one guest; serving the same card to more guests (read
-  once) is for the four-player milestone.
+- (Earlier) the host served one guest. Setup now waits for every
+  configured guest, sends each the card and its own confirmation.
 - A timeout at a non-checkpoint can leave the two update numbers apart. The
   wait message is in the in-memory report, not a screen overlay. Return to
   the loader depends on the launch path; a failed return leaves the game

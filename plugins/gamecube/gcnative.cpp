@@ -2682,7 +2682,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 #endif
     // Repeated traces add SD traffic. Enable them only for a diagnostic
     // run, never as part of normal controller polling.
-    const bool test_trace = extras.netplay_role || stat("sd:/riftwii/gc/test/trace", &st_press) == 0;
+    // Netplay doesn't turn it on: its mismatch report has its own file
+    // (CodeRabbit on #798).
+    const bool test_trace = stat("sd:/riftwii/gc/test/trace", &st_press) == 0;
     const bool test_sd_slow = stat("sd:/riftwii/gc/test/sd_slow", &st_press) == 0;
     // A test of the way back (gc_rt.h's GC_FLAG_LEAVE).
     const bool test_leave = player_test_switch("leave");

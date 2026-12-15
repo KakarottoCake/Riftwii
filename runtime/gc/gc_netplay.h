@@ -125,7 +125,7 @@ uint32_t gc_net_targets(uint32_t sample, uint32_t effective, uint32_t old_delay,
 int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
                 uint32_t frame, const struct gc_net_digest* digest);
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
-void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
+void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);
 
 /* Call with zeroed storage and a negotiated delay of 1..12. */

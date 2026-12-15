@@ -220,10 +220,18 @@ int main() {
     }
     gc_netplay& on_time = fresh();
     on_time.frame = 17;
-    gc_net_read(&on_time, 1024, 512);
+    gc_net_read(&on_time, 1024, 512, 1);
     late.frame = 18;  // the same read given to the game one update later
-    gc_net_read(&late, 1024, 512);
+    gc_net_read(&late, 1024, 512, 1);
     CHECK(late.read_hash != on_time.read_hash && late.history != on_time.history);
+    // The same read at the same update, finished on one console and
+    // failed on the other: the games got different data.
+    gc_netplay& worked = fresh();
+    gc_netplay& failed = fresh();
+    worked.frame = failed.frame = 17;
+    gc_net_read(&worked, 1024, 512, 1);
+    gc_net_read(&failed, 1024, 512, 2);
+    CHECK(worked.read_hash != failed.read_hash && worked.history != failed.history);
     gc_netplay& host = fresh();
     gc_netplay& guest = fresh();
     host.role = GC_NET_HOST;

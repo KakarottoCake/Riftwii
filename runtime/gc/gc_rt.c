@@ -1343,7 +1343,7 @@ static void gc_deliver(struct gc_rt_context* ctx) {
             gc_flush(play->destination, bytes);
         }
         play->trace[slot].delivery = play->frame;
-        gc_net_read(play, play->trace[slot].offset, bytes);
+        gc_net_read(play, play->trace[slot].offset, bytes, type);
         ++play->completed;
         play->pending_read = 0;
     }
@@ -1974,6 +1974,11 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
             play->last_send = now;
             for (unsigned index = 0; index < play->links; ++index) {
                 uint32_t before = net->tx_frames;
+                /* A send to an earlier console that timed out still owns
+                 * tx_buf: write nothing more this round. The others get
+                 * their input with the next send, which repeats anything
+                 * not yet acknowledged (CodeRabbit on #798). */
+                if (!bba_net_idle(ctx, net)) break;
                 net->broadcast_ip = play->peers[index].ip;
                 net->peer_port = play->peers[index].port;
                 net->tx_len = gc_net_encode_for(play, index, net->tx_buf);

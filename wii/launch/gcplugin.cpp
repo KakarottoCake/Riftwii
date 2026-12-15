@@ -725,6 +725,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         guest = session.temporary;
         card = session.path;
         shared = false;
+        if (guest) {
+            // The guest's card is the host's copy, made again every
+            // session: start from no file so one cut short last time (a
+            // short guest.tmp the loader would refuse) can't block every
+            // later session (CodeRabbit on #798). The loader formats a
+            // fresh one and the host's save is copied over it.
+            if (std::remove(card.c_str()) == 0) logf("Netplay removed the last session's guest card.\n");
+        }
     }
     // The backup first, as before the loader moved into the plugin: before
     // the game can write to the card.
@@ -899,6 +907,44 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     request.code_handler = codehandleronly_bin;
     request.code_handler_bytes = codehandleronly_bin_size;
 
+    // The network and netplay's checks first: a launch they stop returns
+    // here, before the adapter's handles below are handed over with
+    // nothing to give them back (CodeRabbit on #798).
+    request.bba_socket = -1;
+    request.bba_net_fd = -1;
+    request.bba_peer_port = 0;
+    bool bba_net_started = false;
+    GcPortMap mapping;
+    prepare_bba_network(request, bba_net_started, mapping);
+    struct BbaNetGuard {
+        rwp_gc_launch& req;
+        bool& started;
+        GcPortMap& mapping;
+        ~BbaNetGuard() {
+            mapping.close();
+            if (req.bba_net_fd >= 0) {
+                IOS_Close(req.bba_net_fd);
+                req.bba_net_fd = -1;
+            }
+            if (req.bba_socket >= 0) {
+                net_close(req.bba_socket);
+                req.bba_socket = -1;
+            }
+            if (started) {
+                NetStop();
+                started = false;
+            }
+        }
+    } bba_net_guard{request, bba_net_started, mapping};
+    if (playing && (!request.netplay_role || request.bba_socket < 0 || request.bba_net_fd < 0)) {
+        error = "Netplay settings or network unavailable.";
+        return false;
+    }
+    if (request.netplay_role != (playing ? (guest ? GC_NET_GUEST : GC_NET_HOST) : 0)) {
+        error = "Netplay settings changed during launch.";
+        return false;
+    }
+
     // The GameCube adapter: opened here, on the menu's IOS the game keeps,
     // as a Wii game's launch opens it (gc_gcad.h).
     rthid_catalog hid_catalog{};
@@ -943,40 +989,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         request.way_back_view_bytes = sizeof(view);
     }
 
-    request.bba_socket = -1;
-    request.bba_net_fd = -1;
-    request.bba_peer_port = 0;
-    bool bba_net_started = false;
-    GcPortMap mapping;
-    prepare_bba_network(request, bba_net_started, mapping);
-    struct BbaNetGuard {
-        rwp_gc_launch& req;
-        bool& started;
-        GcPortMap& mapping;
-        ~BbaNetGuard() {
-            mapping.close();
-            if (req.bba_net_fd >= 0) {
-                IOS_Close(req.bba_net_fd);
-                req.bba_net_fd = -1;
-            }
-            if (req.bba_socket >= 0) {
-                net_close(req.bba_socket);
-                req.bba_socket = -1;
-            }
-            if (started) {
-                NetStop();
-                started = false;
-            }
-        }
-    } bba_net_guard{request, bba_net_started, mapping};
-    if (playing && (!request.netplay_role || request.bba_socket < 0 || request.bba_net_fd < 0)) {
-        error = "Netplay settings or network unavailable.";
-        return false;
-    }
-    if (request.netplay_role != (playing ? (guest ? GC_NET_GUEST : GC_NET_HOST) : 0)) {
-        error = "Netplay settings changed during launch.";
-        return false;
-    }
     active_launch = &request;
 
     char reason[512] = "";

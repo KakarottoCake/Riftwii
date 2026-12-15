@@ -22,6 +22,10 @@ int main() {
     CHECK(!control(std::string(32769, 'a'), gateway, endpoint));
     CHECK(control(service + "ctl</controlURL></service>", gateway, endpoint));
     CHECK(endpoint.path == "/root/ctl");
+    Endpoint queried = endpoint;
+    queried.path = "/root/device.xml?next=/dir";
+    CHECK(control(service + "ctl</controlURL></service>", gateway, queried));
+    CHECK(queried.path == "/root/ctl");
     const auto add = request(endpoint, Action::Add, gateway + 1, 53790);
     CHECK(add.find("#AddPortMapping") != std::string::npos);
     CHECK(add.find("<NewInternalClient>192.168.1.2</NewInternalClient>") != std::string::npos);
@@ -34,6 +38,8 @@ int main() {
     const auto packet = mapping(53790, false);
     CHECK(packet[1] == 1 && packet[4] == 210 && packet[5] == 30 && packet[10] == 28 && packet[11] == 32);
     CHECK(mapping(53790, true)[11] == 0);
+    CHECK(mapping(53790, true)[4] == 210 && mapping(53790, true)[5] == 30);
+    CHECK(mapping(53790, true)[6] == 0 && mapping(53790, true)[7] == 0);
     std::uint8_t response[] = {0, 129, 0, 0, 0, 0, 0, 1, 210, 30, 210, 30, 0, 0, 28, 32};
     CHECK(mapped(response, 16, 53790));
     for (unsigned size = 0; size < 16; ++size) CHECK(!mapped(response, size, 53790));
