@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-extern const uint8_t riftwii_gc_zst[];       /* runtime/gc, the build for ISOs */
+extern const uint8_t riftwii_gc_zst[];       /* runtime/gc, the build for ISOs, zstd-compressed */
 extern const uint32_t riftwii_gc_zst_size;
 extern const uint8_t riftwii_gc_rvz_zst[];   /* the RVZ build, zstd-compressed */
 extern const uint32_t riftwii_gc_rvz_zst_size;

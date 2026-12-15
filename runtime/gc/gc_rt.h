@@ -910,7 +910,7 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
 void gc_on_di_start(struct gc_rt_context* ctx);
 /* Sets `alarm` (GC_ALARM_BYTES) to call the blob `ticks` from now, through
  * OSSetAlarm or libogc's alarms. Shared with gc_card.c. */
-void gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks);
+int gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks);
 void gc_on_fatal(struct gc_rt_context* ctx, uint32_t exception, uint32_t os_context, uint32_t dsisr, uint32_t dar);
 void gc_on_stray(struct gc_rt_context* ctx, uint32_t os_context, uint32_t ctr);
 /* Controllers own separate request buffers, so storage ownership only
@@ -944,6 +944,7 @@ int32_t gc_sd_write(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, 
 int gc_sd_read(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, uint32_t target);
 uint32_t gc_ipc_take(void);
 void gc_bbanet_kick_worker(struct gc_rt_context* ctx);
+uint32_t gc_bbanet_now_ms(void);
 #endif
 
 #endif

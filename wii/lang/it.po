@@ -6209,3 +6209,87 @@ msgstr "I suoni del menu Wii partiranno al prossimo avvio di RiftWii."
 
 msgid "The Wii Menu music starts the next time RiftWii starts."
 msgstr "La musica del menu Wii partirà al prossimo avvio di RiftWii."
+
+msgid "Checking your network..."
+msgstr "Controllo della rete..."
+
+msgid "Connect over the internet using your friend's IP address or host name."
+msgstr "Connettiti su internet usando l'indirizzo IP o il nome host del tuo amico."
+
+msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
+msgstr "Impossibile connettersi alla rete domestica. Controlla le impostazioni internet di Wii e riprova."
+
+msgid "Could not find \"{1}\". Check the host address and your internet connection."
+msgstr "Impossibile trovare \"{1}\". Controlla l'indirizzo dell'host e la connessione internet."
+
+msgid "Could not open UDP port {1} for LAN play. Try again."
+msgstr "Impossibile aprire la porta UDP {1} per il gioco in LAN. Riprova."
+
+msgid "Could not open the Wii network service for LAN play. Try again."
+msgstr "Impossibile aprire il servizio di rete Wii per il gioco in LAN. Riprova."
+
+msgid "Could not open the network connection for LAN play. Try again."
+msgstr "Impossibile aprire la connessione di rete per il gioco in LAN. Riprova."
+
+msgid "Could not prepare the network connection for LAN play. Try again."
+msgstr "Impossibile preparare la connessione di rete per il gioco in LAN. Riprova."
+
+msgid "Enter the host's IP address or host name in LAN play before starting."
+msgstr "Inserisci l'indirizzo IP o il nome host in Gioco in LAN prima di iniziare."
+
+msgid "Enter the host's IP address or host name in Options > LAN play before starting."
+msgstr "Inserisci l'indirizzo IP o il nome host in Opzioni > Gioco in LAN prima di iniziare."
+
+msgid "Enter the host's IP address or name."
+msgstr "Inserisci l'indirizzo IP o il nome dell'host."
+
+msgid "Find and play with other Wiis on the same home network."
+msgstr "Trova e gioca con altre Wii sulla stessa rete domestica."
+
+msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
+msgstr "Inoltra la porta UDP 53780 sul router verso {1}. Dai agli amici il tuo indirizzo IP pubblico (cerca \"what is my IP\" su un telefono per trovarlo)."
+
+msgid "Host IP address or name"
+msgstr "Indirizzo IP o nome host"
+
+msgid "Host over the internet"
+msgstr "Ospita su internet"
+
+msgid "Invalid host address. Use an IP address or name, with an optional :port."
+msgstr "Indirizzo non valido. Usa un indirizzo IP o un nome, con :porta opzionale."
+
+msgid "Join over the internet"
+msgstr "Partecipa su internet"
+
+msgid "Join: {1}"
+msgstr "Partecipa: {1}"
+
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "Il gioco in LAN richiede una memory card sulla scheda SD. Cambia Memory card o disattiva il gioco in LAN."
+
+msgid "LAN play"
+msgstr "Gioco in LAN"
+
+msgid "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."
+msgstr "Gioca in LAN su GameCube: Off, sulla rete domestica, oppure Ospita o Partecipa con amici su internet."
+
+msgid "Play by yourself or split-screen without the Broadband Adapter."
+msgstr "Gioca da solo o a schermo condiviso senza l'adattatore a banda larga."
+
+msgid "The Wii could not connect to the network. Check your internet settings and try again."
+msgstr "La Wii non è riuscita a connettersi alla rete. Controlla le impostazioni internet e riprova."
+
+msgid "The Wii did not get an IP address. Check your network connection and try again."
+msgstr "La Wii non ha ricevuto un indirizzo IP. Controlla la connessione di rete e riprova."
+
+msgid "The host address is too long."
+msgstr "L'indirizzo host è troppo lungo."
+
+msgid "The port number must be between 1 and 65535."
+msgstr "Il numero di porta deve essere tra 1 e 65535."
+
+msgid "This network"
+msgstr "Questa rete"
+
+msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
+msgstr "Attendi gli amici su internet (inoltra la porta UDP 53780 sul router verso questa Wii)."

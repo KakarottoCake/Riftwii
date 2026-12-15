@@ -2322,20 +2322,18 @@ void fill_gc_rvz_reader(gc_rvz* reader, const GcRvzSetup& setup, const GcRvzBuff
     std::copy(setup.extents.begin(), setup.extents.end(), reader->extents);
 }
 
-// Compress both variants so the ISO runtime can grow without increasing
-// the plugin arena reserved by every launch.
-bool unpack_gc_blob(bool rvz, std::vector<std::uint8_t>& out, std::string& error) {
-    const auto* packed = rvz ? riftwii_gc_rvz_zst : riftwii_gc_zst;
-    const auto size = rvz ? riftwii_gc_rvz_zst_size : riftwii_gc_zst_size;
-    const auto bytes = ZSTD_getFrameContentSize(packed, size);
-    if (bytes < sizeof(gc_rt_header) || bytes > (1u << 20)) {
-        error = "The GameCube runtime in this build is damaged.";
+// The GameCube runtime blob (plain or RVZ) out of its zstd frame (Makefile.runtime).
+bool unpack_gc_blob(const std::uint8_t* src, std::size_t src_size, std::vector<std::uint8_t>& out, std::string& error,
+                    const char* what) {
+    const unsigned long long bytes = ZSTD_getFrameContentSize(src, src_size);
+    if (bytes == ZSTD_CONTENTSIZE_UNKNOWN || bytes == ZSTD_CONTENTSIZE_ERROR || bytes > (1u << 20)) {
+        error = std::string("the ") + what + " in this build is damaged";
         return false;
     }
     out.resize(static_cast<std::size_t>(bytes));
-    const auto got = ZSTD_decompress(out.data(), out.size(), packed, size);
+    const std::size_t got = ZSTD_decompress(out.data(), out.size(), src, src_size);
     if (ZSTD_isError(got) || got != out.size()) {
-        error = "The GameCube runtime in this build is damaged.";
+        error = std::string("the ") + what + " in this build is damaged";
         return false;
     }
     return true;
@@ -3019,10 +3017,19 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // ArenaHi under their ArenaLo, and OSInit's arena clear ran past MEM1's
     // end. Code and the blob's context stay in MEM1, within reach of the
     // game's own branches.
-    std::vector<std::uint8_t> runtime_blob;
-    if (!unpack_gc_blob(rvz, runtime_blob, error)) return false;
-    const auto* blob_bytes = runtime_blob.data();
-    const auto blob_size = runtime_blob.size();
+    // The blob: the RVZ build for an RVZ (Zstandard and RVZ packing, 50 KB
+    // more of MEM1), the plain one for an ISO, both zstd-compressed in the plugin.
+    std::vector<std::uint8_t> gc_blob;
+    const bool unpacked = rvz ? unpack_gc_blob(riftwii_gc_rvz_zst, riftwii_gc_rvz_zst_size, gc_blob, error,
+                                               "GameCube RVZ blob")
+                              : unpack_gc_blob(riftwii_gc_zst, riftwii_gc_zst_size, gc_blob, error, "GameCube blob");
+    if (!unpacked) return false;
+    const std::uint8_t* blob_bytes = gc_blob.data();
+    const std::size_t blob_size = gc_blob.size();
+    if (blob_size < sizeof(gc_rt_header)) {
+        error = "the GameCube blob is damaged";
+        return false;
+    }
     // Keep the header by value: the MEM2 move may overwrite the heap the
     // RVZ blob was decompressed into. Pikmin 2 jumped through a header
     // word read after that move, reaching the read hook before OSInit.
@@ -3333,8 +3340,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const std::uint32_t tri_addr = triforce_on ? mem2_take(sizeof(gc_tri)) : 0;
     // The GameCube adapter's state (gc_gcad.h), when the menu opened it.
     const std::uint32_t gcad_addr = extras.adapter_fd >= 0 ? mem2_take(sizeof(gc_gcad)) : 0;
-    // The GameCube Broadband Adapter's state (gc_bba.h), when the test switch is on.
-    const std::uint32_t bba_addr = test_bba ? mem2_take(sizeof(gc_bba)) : 0;
+    // The GameCube Broadband Adapter's state (gc_bba.h), when enabled in
+    // the game's settings or by a test build's switch.
+    const std::uint32_t bba_addr = (test_bba || extras.bba_active) ? mem2_take(sizeof(gc_bba)) : 0;
     const std::uint32_t bba_net_addr =
         ((bba_addr || extras.netplay_role) && extras.bba_socket >= 0 && extras.bba_net_fd >= 0)
             ? mem2_take(sizeof(gc_bbanet_state)) : 0;
@@ -3749,8 +3757,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         auto* net = static_cast<gc_bbanet_state*>(staged(bba_net_addr));
         std::memset(net, 0, sizeof(*net));
         net->peers.next_seq = 1u;
+        net->bundle_hold_ms = GC_BBA_NET_BUNDLE_HOLD_MS;
+        net->last_poll_ticks = GC_BBA_NET_POLL_TICKS;
         net->socket = extras.bba_socket;
         net->net_fd = extras.bba_net_fd;
+        net->stale_kd = -1;
         net->local_ip = extras.bba_ip;
         net->broadcast_ip = extras.bba_broadcast_ip;
         net->peer_port = extras.bba_peer_port;
@@ -3808,6 +3819,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             logf("GameCube: controller sync uses state at %08x and socket data at %08x.\n", play_addr, bba_net_addr);
         }
         std::memcpy(net->mac, extras.bba_mac.data(), sizeof(net->mac));
+        net->mode = extras.bba_mode == RWP_GC_LAN_HOST ? GC_BBA_NET_MODE_HOST
+                  : extras.bba_mode == RWP_GC_LAN_JOIN ? GC_BBA_NET_MODE_JOIN
+                                                       : GC_BBA_NET_MODE_LAN;
+        net->host_ip = extras.bba_host_ip;
+        net->local_port = extras.bba_local_port;
+        std::memcpy(net->game_id, boot.data(), sizeof(net->game_id));
+        net->disc_rev = boot[7];
+        net->link_state = GC_BBA_NET_STATE_UP;
     }
     ctx->io_buffer = io_buffer_addr;
     fill_gc_runs(static_cast<gc_rt_run*>(staged(runs_addr)), placed, fst_copy_addr != 0 ? fst_copy_addr : fst_addr);
@@ -4556,6 +4575,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: Broadband Adapter off: %s\n",
                      test_card_off ? "the cardoff test switch left the EXI functions unhooked"
                                    : "the memory card's EXI hooks did not go in");
+                // As below: a player who chose LAN play gets an error, not
+                // a game with no adapter (DeepSeek on #797).
+                if (extras.bba_active && !test_bba) {
+                    error = "LAN play needs the memory card's EXI hooks, and this game's could not be installed";
+                    return false;
+                }
             }
             // The names of the hooks a test picks, for the log.
             auto names = [](auto picked) {
@@ -4640,6 +4665,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         } else if (bba_addr != 0 && main_program) {
             logf("GameCube: Broadband Adapter off: no emulated memory card is active, so the EXI hooks it shares are "
                  "not installed\n");
+            // A player who chose LAN play gets an error instead of a game
+            // that never finds the other consoles (CodeRabbit on #797).
+            if (extras.bba_active && !test_bba) {
+                error = "LAN play needs the emulated memory card, and this game's card could not be made";
+                return false;
+            }
         }
         const std::uint32_t ar_dma = find_dsp_stores(code, {0xCC005020, 0xCC005022, 0xCC005024, 0xCC005026,
                                                              0xCC005028, 0xCC00502A});

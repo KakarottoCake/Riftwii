@@ -325,6 +325,10 @@ bool gc_request_check(const rwp_gc_launch* request, std::uint32_t bytes, std::ui
         why = "the launch request's Broadband Adapter socket and handle do not match";
         return false;
     }
+    if (request->bba_mode > RWP_GC_LAN_JOIN) {
+        why = "the launch request's LAN play mode is not valid";
+        return false;
+    }
     return true;
 }
 
