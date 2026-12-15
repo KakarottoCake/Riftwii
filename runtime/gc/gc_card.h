@@ -116,6 +116,10 @@ struct gc_card {
      * interrupt before the game's EXI callback runs (0: not waiting). */
     uint32_t real_wait;
     uint32_t real_timeouts;  /* waits that ran out, for a memory dump */
+    /* The stride of the game's EXI control blocks (0x40, or 0x38 for the
+     * 2001 SDK), with ecb, so a program switch that restores one restores
+     * the other: a game's programs can use different SDKs. */
+    uint32_t ecb_stride;
 };
 
 /* The real card's channel and the EXI registers (Wii: 0xCD006800, five

@@ -295,10 +295,19 @@ static int chan0_bba_selected(const struct gc_rt_cold* cold) {
     return cold->bba != 0u && ((const struct gc_bba*)(uintptr_t)cold->bba)->selected;
 }
 
-static int chan0_card_lock_refused(struct gc_rt_cold* cold, uint32_t callback) {
-    if (cold->bba == 0u || cold->bba_locked == 0u) return 0;
-    if (callback != 0u) cold->bba_card_waiting = callback;
-    return 1;
+static int chan0_card_lock(struct gc_rt_cold* cold, struct gc_card* card, uint32_t callback) {
+    /* With interrupts off, so the adapter's handler can't take the lock
+     * between the look and the take (it masks them the same way). */
+    const uint32_t msr = gc_irq_off();
+    int taken = 1;
+    if (cold->bba != 0u && cold->bba_locked != 0u) {
+        if (callback != 0u) cold->bba_card_waiting = callback;
+        taken = 0;
+    } else {
+        card->locked = 1;
+    }
+    gc_irq_restore(msr);
+    return taken;
 }
 
 static void chan0_card_unlocked(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
@@ -348,9 +357,7 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
     }
     if (fn == GC_EXI_SYNC) return 1;  /* every transfer has finished already */
     if (fn == GC_EXI_LOCK) {
-        if (chan0_card_lock_refused(gc_cold(ctx), a2)) return 0;
-        card->locked = 1;
-        return 1;
+        return (uint32_t)chan0_card_lock(gc_cold(ctx), card, a2);
     }
     if (fn == GC_EXI_UNLOCK) {
         card->locked = 0;
@@ -388,7 +395,11 @@ static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, stru
         return;
     }
     if (bba->tx_ready != 0u) {
-        if (net->tx_pending != 0u) {
+        /* A SENDTO of ours that timed out still owns the request until its
+         * late reply is taken back, and IOS may still read tx_buf: the
+         * frame is dropped as when one is waiting, never written under it. */
+        const int request_out = ctx->io_pending == ((uint32_t)(uintptr_t)net->ipc & 0x3FFFFFFFu);
+        if (net->tx_pending != 0u || request_out) {
             if (gc_bba_discard_sent_frame(bba) != 0u) {
                 net->tx_dropped++;
                 cold->bba_tx_dropped++;
@@ -547,9 +558,7 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
     if (fn == GC_EXI_DMA) return card_dma(ctx, card, a1, a2, a3, a4);
     if (fn == GC_EXI_SYNC) return 1;
     if (fn == GC_EXI_LOCK) {
-        if (chan0_card_lock_refused(cold, a2)) return 0;
-        card->locked = 1;
-        return 1;
+        return (uint32_t)chan0_card_lock(cold, card, a2);
     }
     if (fn == GC_EXI_UNLOCK) {
         card->locked = 0;
@@ -625,7 +634,7 @@ void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
     if (bba != 0 && gc_bba_interrupt_pending(bba)) {
         const uint32_t exi =
             (card != 0 && card->ecb != 0u)
-                ? *(const uint32_t*)(uintptr_t)(card->ecb + GC_BBA_IRQ_CHAN * cold->bba_block_bytes)
+                ? *(const uint32_t*)(uintptr_t)(card->ecb + GC_BBA_IRQ_CHAN * card->ecb_stride)
                 : 0u;
         /* No handler yet: stays pending, and the next EXI call sets the
          * alarm again (gc_on_exi). */

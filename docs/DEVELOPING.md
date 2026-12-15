@@ -186,7 +186,7 @@ Two scripts on the card drive a run without hands on a controller:
   `boot.log` and ignores them, so a file left from a test run or dropped by a
   pack's zip cannot press buttons, crash or restart a game. These are
   `press`, `leave`, `crash`, `crashblack`, `streamonly`, `rumbletest`,
-  `reset`, `exec`, `discchange` and `bba`, beside `fakeremote` and `fakepro`.
+  `reset`, `exec` and `discchange`, beside `fakeremote` and `fakepro`.
   The release blob leaves their code out too, so every GameCube game keeps
   those bytes of MEM1 (`GC_TEST_ONLY_FLAGS`, `runtime/gc/gc_rt.h`).
   The rest (`trace`, `sd_slow`, `nowiden`, `keeparam`, `novihook`,

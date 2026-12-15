@@ -1688,6 +1688,26 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx) {
 
 /* Issues one /dev/net/ip/top ioctlv through net->ipc/net->vec on the shared
  * IPC doorbell. Replies belonging to BT/GCAD are routed to their owners. */
+/* Whether the IOS doorbell is free for net's request, with interrupts off.
+ * An earlier request of ours that timed out still owns it (only the network
+ * job sends from net->ipc while it runs): take its late reply and Y2 back as
+ * gc_io_start's recovery does. While that reply is still out it stays ours,
+ * and nothing may rewrite the request or its buffers, which IOS can still
+ * read; resetting io_reply under it would leave io_pending set for good and
+ * stop every disc read after it. */
+static int bba_doorbell_free(struct gc_rt_context* ctx, uint32_t phys) {
+    if (ctx->io_pending == phys || ctx->ipc_sending) {
+        uint32_t reply;
+        while ((reply = gc_ipc_take()) != 0) gc_ipc_route(ctx, reply);
+        if (ctx->io_pending == phys && ctx->io_reply) ctx->io_pending = 0u;
+        if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
+            gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
+            ctx->ipc_sending = 0;
+        }
+    }
+    return ctx->io_pending == 0u && !ctx->ipc_sending;
+}
+
 static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t ioctl,
                             uint32_t in_count, uint32_t out_count) {
     uint32_t* rq = net->ipc;
@@ -1695,6 +1715,18 @@ static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* n
     uint32_t i;
     uint32_t polls;
     uint32_t started;
+    {
+        /* The doorbell first, before the request is written: a timed-out
+         * request of ours that IOS may still read stays as it is. */
+        const uint32_t msr = gc_irq_off();
+        if (!bba_doorbell_free(ctx, phys)) {
+            gc_irq_restore(msr);
+            return GC_BBA_IOS_BUSY;
+        }
+        ctx->io_reply = 0u;
+        ctx->io_pending = phys;
+        gc_irq_restore(msr);
+    }
     for (i = 0; i < 16u; ++i) rq[i] = 0u;
     rq[0] = GC_IOS_IOCTLV;
     rq[2] = (uint32_t)net->net_fd;
@@ -1704,31 +1736,6 @@ static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* n
     rq[6] = gc_physical((uint32_t)(uintptr_t)net->vec);
     gc_flush((uint32_t)(uintptr_t)net->vec, sizeof(net->vec));
     gc_flush((uint32_t)(uintptr_t)rq, sizeof(net->ipc));
-    {
-        /* An earlier request of ours that timed out still owns the
-         * doorbell (only this job sends from net->ipc while it runs). Take
-         * its late reply and Y2 back as gc_io_start's recovery does, so the
-         * job goes on; while that reply is still out, report busy rather
-         * than reset io_reply under it, which would leave io_pending set
-         * for good and stop every disc read after it. */
-        const uint32_t msr = gc_irq_off();
-        if (ctx->io_pending == phys || ctx->ipc_sending) {
-            uint32_t reply;
-            while ((reply = gc_ipc_take()) != 0) gc_ipc_route(ctx, reply);
-            if (ctx->io_pending == phys && ctx->io_reply) ctx->io_pending = 0u;
-            if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
-                gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
-                ctx->ipc_sending = 0;
-            }
-        }
-        if (ctx->io_pending != 0u || ctx->ipc_sending) {
-            gc_irq_restore(msr);
-            return GC_BBA_IOS_BUSY;
-        }
-        ctx->io_reply = 0u;
-        ctx->io_pending = phys;
-        gc_irq_restore(msr);
-    }
     started = gc_timebase();
     if (gc_ipc_send(phys, ctx) != 0) return GC_BBA_IOS_BUSY;
     for (;;) {
@@ -1843,6 +1850,15 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
     int did_tx;
     if (bba == 0 || net == 0 || net->socket < 0 || net->net_fd < 0) return;
     did_tx = net->tx_pending != 0u;
+    {
+        /* Our timed-out request's reply is still out: send and receive
+         * nothing, so the request and buffers IOS can still read stay as
+         * they are. tx_pending and rx_due stay set for the next poll. */
+        const uint32_t msr = gc_irq_off();
+        const int free = bba_doorbell_free(ctx, gc_physical((uint32_t)(uintptr_t)net->ipc));
+        gc_irq_restore(msr);
+        if (!free) return;
+    }
     if (did_tx) bbanet_do_send(ctx, cold, net);
     if (did_tx || net->rx_due != 0u) {
         net->rx_due = 0u;
