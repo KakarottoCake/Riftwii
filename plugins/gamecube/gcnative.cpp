@@ -1596,8 +1596,11 @@ std::vector<std::uint32_t> find_dtv_reads(const Code& code) {
 // VIGetNextField: works out from the beam's current position which field
 // the TV shows next. It divides the horizontal count by the line length
 // (`divwu`), doubles the line count (`slwi rN,rN,1`), adds the two and
-// compares (`add`, `cmplw`), and soon after flips the answer with
-// `xori rX,rY,1`. Its start is the `mflr r0` a few words before.
+// compares (`add`, `cmplw`), and before its `blr` flips the answer with
+// `xori rX,rY,1`. Its start follows the previous function's `blr` or
+// branch, and is its prologue (`mflr r0` or `stwu r1,-N(r1)`), at most
+// 0x40 bytes before the `divwu`, with no `blr` in between: the patch
+// written there replaces the whole function, never a part of one.
 // 0 if not exactly one function has that shape.
 std::uint32_t find_vi_next_field(const Code& code) {
     auto is_divwu = [](std::uint32_t w) { return (w & 0xFC0007FE) == 0x7C000396; };
@@ -1605,24 +1608,40 @@ std::uint32_t find_vi_next_field(const Code& code) {
     auto is_add = [](std::uint32_t w) { return (w & 0xFC0007FE) == 0x7C000214; };
     auto is_cmplw = [](std::uint32_t w) { return (w & 0xFC6007FF) == 0x7C000040; };
     auto is_flip = [](std::uint32_t w) { return opcode(w) == 26 && (w & 0xFFFF) == 1; };
+    auto ends_function = [](std::uint32_t w) { return w == 0x4E800020 || (w & 0xFC000003) == 0x48000000; };
+    auto is_prologue = [](std::uint32_t w) { return w == 0x7C0802A6 || (w & 0xFFFF8000) == 0x94218000; };
     std::uint32_t found = 0;
     unsigned count = 0;
     code.each([&](std::uint32_t a, std::uint32_t w) {
-        if (!is_divwu(w) || !code.has(a + 0x50)) return;
+        if (!is_divwu(w)) return;
         std::uint32_t at = a + 4;
-        while (at < a + 16 && !is_double(code.at(at))) at += 4;
-        if (at == a + 16 || !is_add(code.at(at + 4)) || !is_cmplw(code.at(at + 8))) return;
+        while (at < a + 16 && code.has(at) && !is_double(code.at(at))) at += 4;
+        if (at == a + 16 || !code.has(at + 8) || !is_add(code.at(at + 4)) || !is_cmplw(code.at(at + 8))) return;
+        // The flip comes before this function's own blr.
         bool flips = false;
-        for (std::uint32_t later = at + 12; later < at + 0x48; later += 4) flips = flips || is_flip(code.at(later));
-        if (!flips) return;
-        for (std::uint32_t start = a - 4; start + 0x40 > a && code.has(start); start -= 4) {
-            if (code.at(start) != 0x7C0802A6) continue;  // mflr r0
-            if (found != start) {
-                found = start;
-                ++count;
+        for (std::uint32_t later = at + 12; later < at + 0x48 && code.has(later); later += 4) {
+            const std::uint32_t word = code.at(later);
+            if (word == 0x4E800020) break;
+            if (is_flip(word)) {
+                flips = true;
+                break;
             }
-            return;
         }
+        if (!flips) return;
+        // The prologue right after the previous function's end.
+        std::uint32_t start = 0;
+        for (std::uint32_t at_start = a - 4; a - at_start <= 0x40 && code.has(at_start) && code.has(at_start - 4);
+             at_start -= 4) {
+            const std::uint32_t word = code.at(at_start);
+            if (word == 0x4E800020) return;  // the previous function's blr, with no prologue after it
+            if (is_prologue(word) && ends_function(code.at(at_start - 4))) {
+                start = at_start;
+                break;
+            }
+        }
+        if (start == 0 || start == found) return;
+        found = start;
+        ++count;
     });
     return count == 1 ? found : 0;
 }
@@ -4328,7 +4347,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // about every other launch one console stayed an update behind
             // the other and the session stopped at its first check. In
             // netplay the answer is the parity of the shared update count:
-            // the same on every console, and still alternating every frame.
+            // the same on every console, changing once per update. A game
+            // that polled it until it changed, within one update, would
+            // wait forever; the games seen ask once and wait for the TV
+            // with VIWaitForRetrace, which is the update itself.
             if (const std::uint32_t next_field = find_vi_next_field(code)) {
                 const std::uint32_t frame = play_addr + offsetof(gc_netplay, frame);
                 code.put(next_field, 0x3C600000 | ((frame + 0x8000) >> 16));  // lis r3,frame@ha

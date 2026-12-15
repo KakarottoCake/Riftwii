@@ -105,7 +105,7 @@ launch one console waited a frame more and every later read came one
 update later (Mario Party 6: read 10 issued at update 4 on one console, 5
 on the other). In netplay the loader now makes the function return the
 parity of the shared update count (`find_vi_next_field`), the same on
-every console and still alternating each frame.
+every console and changing once per update.
 
 **Streamed sound and movies (open).** Mario Party 5 and Monkey Ball 2 read
 streamed sound from the disc in requests the sound hardware's interrupt
