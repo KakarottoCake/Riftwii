@@ -821,6 +821,20 @@ static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args)
 static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t length, uint32_t offset,
                               uint32_t cb, int disk_id) {
     gc_command_seen(ctx, disk_id);
+#ifdef GC_NETPLAY
+    if (gc_play(ctx)) {
+        struct gc_netplay* play = gc_play(ctx);
+        unsigned slot = ++play->issued % 512;
+        play->trace[slot].issue = play->frame;
+        play->trace[slot].offset = offset;
+        play->trace[slot].bytes = length;
+        play->trace[slot].ready = play->trace[slot].delivery = 0xffffffffu;
+        play->pending_read = 0;
+        play->destination = addr;
+        play->staged = length <= sizeof(play->staging);
+        if (play->staged) addr = (uint32_t)(uintptr_t)play->staging;
+    }
+#endif
     if (!disk_id) {
         ctx->reads++;
         ctx->read_bytes += length;
@@ -932,15 +946,7 @@ static void gc_read_step(struct gc_rt_context* ctx) {
 #ifdef GC_NETPLAY
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
-        unsigned index;
         play->pending_read = 1;
-        for (index = 0; index < play->media_count; ++index) {
-            if (ctx->last_offset - play->media[index].start < play->media[index].bytes) {
-                ++play->media_reads;
-                play->pending_read = 0;
-                break;
-            }
-        }
         wait += (now % (play->jitter + 1)) * 60750u;
     }
 #endif
@@ -1333,8 +1339,34 @@ static void gc_sample_tick(struct gc_rt_context* ctx, uint32_t os_context) {
 static int gc_bbanet_due(const struct gc_rt_context* ctx);
 static void gc_bbanet_on_alarm(struct gc_rt_context* ctx);
 
-void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context) {
+static void gc_deliver(struct gc_rt_context* ctx) {
     const uint32_t cb = ctx->pending_cb;
+    const uint32_t type = ctx->pending_type;
+#ifdef GC_NETPLAY
+    struct gc_netplay* play = gc_play(ctx);
+    if (play && play->pending_read) {
+        unsigned slot = play->issued % 512;
+        uint32_t bytes = play->trace[slot].bytes;
+        if (type == GC_DI_TC && play->staged) {
+            gc_copy((uint8_t*)(uintptr_t)play->destination, play->staging, bytes);
+            gc_flush(play->destination, bytes);
+        }
+        play->trace[slot].delivery = play->frame;
+        gc_net_read(play, play->trace[slot].offset, bytes);
+        ++play->completed;
+        play->pending_read = 0;
+    }
+#endif
+    ctx->alarms++;
+    ctx->pending_cb = 0;
+    ctx->pending_type = 0;
+    /* The SDK subtracts the drive's residual length from its request. */
+    if (type == GC_DI_TC && ctx->di_regs != 0) *(volatile uint32_t*)(uintptr_t)(ctx->di_regs + 0x18) = 0;
+    if (cb == GC_CB_DI_RAISE) gc_di_raise(ctx, type);
+    else if (cb != 0) ((gc_callback_fn)(uintptr_t)cb)(type);
+}
+
+void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context) {
     if (alarm == (uint32_t)(uintptr_t)ctx->io_alarm) {
         ctx->io_queued = 0;
         if (ctx->io_job != 0) gc_io_resume(ctx);
@@ -1351,6 +1383,12 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
     }
     if (alarm == (uint32_t)(uintptr_t)ctx->beat_alarm) {
         ctx->beats++;
+#ifdef GC_NETPLAY
+        /* Skipping a movie can join a request after its drive alarm. */
+        struct gc_netplay* play = gc_play(ctx);
+        if (play && play->pending_read && play->finished == play->issued && play->thread &&
+            *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue) gc_deliver(ctx);
+#endif
         if (os_context != 0) {
             ctx->beat_pc = *(const uint32_t*)(uintptr_t)(os_context + GC_OSCONTEXT_SRR0);
             ctx->beat_lr = *(const uint32_t*)(uintptr_t)(os_context + GC_OSCONTEXT_LR);
@@ -1418,44 +1456,21 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         gc_arm(ctx, GC_IO_POLL_TICKS);
         return;
     }
-    {
-        const uint32_t type = ctx->pending_type;
 #ifdef GC_NETPLAY
+    {
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read) {
-            if (play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
-                play->frame >= play->fault_frame && gc_net_release_read(play)) {
-                /* Let one update run before this callback, not just a
-                 * forged digest. Only inject at a live main-thread gate. */
-                if (play->sampled == play->frame + 1 + play->delay) play->held_frame = play->frame + 1;
-            }
-            if (!gc_net_release_read(play)) {
-                /* A blocking DVD request may have put the main thread to
-                 * sleep. Keep fetching the host's schedule from this alarm. */
-                gc_io_start(ctx, GC_IO_NET);
-                gc_arm(ctx, 303750u);
-                return;
-            }
-            gc_net_read(play, ctx->last_offset, ctx->last_read_end - ctx->last_offset);
-            ++play->completed;
-            play->pending_read = 0;
+            play->finished = play->issued;
+            if (play->thread) play->queues[play->issued % 512] = *(volatile uint32_t*)(play->thread + 0x2dc);
+            play->trace[play->issued % 512].ready = play->frame;
+            ++play->available;
+            /* Before the loop and inside a blocking DVD call there is no
+             * next gate until the sleeping caller receives its result. */
+            if (play->frame && play->queues[play->issued % 512] != play->dvd_queue) return;
         }
-#endif
-        ctx->alarms++;
-        ctx->pending_cb = 0;
-        ctx->pending_type = 0;
-        /* A finished transfer leaves the DI's length register at 0, the
-         * bytes it still had to move; the SDK's callback counts what was
-         * read as the length it asked for minus that register. The hooked
-         * function never writes it, but an SDK whose DVDLowRead writes the
-         * length before calling an inner function (the one found and
-         * hooked) would leave the whole length there, and every read
-         * would look as if nothing came: the SDK reads the same block
-         * forever. */
-        if (type == GC_DI_TC && ctx->di_regs != 0) *(volatile uint32_t*)(uintptr_t)(ctx->di_regs + 0x18) = 0;
-        if (cb == GC_CB_DI_RAISE) gc_di_raise(ctx, type);
-        else if (cb != 0) ((gc_callback_fn)(uintptr_t)cb)(type);
     }
+#endif
+    gc_deliver(ctx);
 }
 
 /* ---- The DI at its registers (libogc) ------------------------------ */
@@ -3284,6 +3299,17 @@ uint64_t gc_net_clock(struct gc_rt_context* ctx) {
     return play->seed + (uint64_t)play->frame * 1012500u;
 }
 
+uint32_t gc_net_tick(struct gc_rt_context* ctx, uint32_t caller) {
+    /* Only the three elapsed-time loops in the opening module. The SDK
+     * and audio driver also call this function while the gate sleeps. */
+    uint32_t module = *(volatile uint32_t*)0x800030c8u;
+    uint32_t offset = caller - module;
+    if (module >= 0x80004000u && module < 0x817ff000u && *(volatile uint32_t*)module == 1 &&
+        (offset == 0x508 || offset == 0x5a4 || offset == 0x698 || offset == 0x6d8 ||
+         offset == 0x768 || offset == 0x7a4)) return (uint32_t)gc_net_clock(ctx);
+    return gc_timebase();
+}
+
 static void gc_net_message(struct gc_netplay* play, const char* text, uint32_t frame) {
     char* dest = play->report.message;
     uint32_t divisor = 1;
@@ -3335,19 +3361,28 @@ void gc_net_frame(struct gc_rt_context* ctx) {
     uint32_t start = gc_timebase();
     int sampled = 0, admitted = 0;
     if (!play) return;
+    unsigned gate = (play->frame + 1) % 512;
+    uint32_t issued = play->issued;
+    play->gates[gate].frame = play->frame + 1;
+    play->gates[gate].thread = *(volatile uint32_t*)0x800000e4u;
+    play->thread = play->gates[gate].thread;
     for (;;) {
         uint32_t msr = gc_irq_off();
         uint32_t now = gc_timebase();
-        int clear = !ctx->read_state && (!ctx->pending_type ||
-                    ((sampled || play->role == GC_NET_GUEST) && play->pending_read));
-        if (clear && !sampled) sampled = gc_net_sample_input(play);
+        play->gates[gate].ticks = now - start;
+        play->gates[gate].progress = play->issued - issued;
+        if (!sampled) sampled = gc_net_sample_input(play);
         if (!ctx->io_job && !play->report.timeout && (gc_net_due(play, now - play->last_send) ||
             ((admitted || !sampled || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
             if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
         }
-        if (!play->stopped && !admitted && clear && sampled && gc_net_ready(play)) {
+        if (!play->stopped && !admitted && sampled && gc_net_ready(play)) {
+            int release = gc_net_release_read(play);
             ++play->frame;
             admitted = 1;
+            if (release && play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
+                play->frame >= play->fault_frame) play->held_frame = play->frame;
+            else if (release) gc_deliver(ctx);
             gc_net_measure(play);
         }
         if (!play->stopped && admitted && !play->mismatch && (play->frame != play->hash_frame ||
@@ -3377,6 +3412,7 @@ void gc_net_frame(struct gc_rt_context* ctx) {
             }
         }
         gc_irq_restore(msr);
+        if (!play->stopped && now - start > 60750u) ((void (*)(void))play->retrace)();
     }
     ((void (*)(void))(uintptr_t)play->callback)();
 }

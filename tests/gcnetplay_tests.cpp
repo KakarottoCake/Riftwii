@@ -2,17 +2,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gc_netplay.h"
 #include <initializer_list>
+#include <memory>
+#include <vector>
 #include <cstdio>
 #include <cstring>
 
 #define CHECK(condition) do { if (!(condition)) return std::printf("Failed at %d\n", __LINE__); } while (0)
+
+// The state carries the read staging buffer (512 KiB), too big for the
+// stack, so each test state is a zeroed heap copy kept until the end.
+static gc_netplay& fresh() {
+    static std::vector<std::unique_ptr<gc_netplay>> states;
+    states.push_back(std::make_unique<gc_netplay>());
+    return *states.back();
+}
 
 int main() {
     static_assert(GC_NET_INPUT != GC_NET_HELLO && GC_NET_INPUT != GC_NET_ETHERNET);
     static_assert(GC_NET_INPUT == 3 && GC_NET_SETUP != GC_NET_INPUT);
     CHECK(gc_net_latency(500000, 1500000) == 2);
     for (unsigned latency = 1; latency <= 12; ++latency) {
-        gc_netplay sender{};
+        gc_netplay& sender = fresh();
         sender.latency = latency;
         sender.delay = gc_net_delay(latency);
         const unsigned period = gc_net_period(sender.delay, latency);
@@ -53,28 +63,70 @@ int main() {
         }
         CHECK(judge.differences == 4);
     }
-    gc_netplay stalled{};
+    gc_netplay& stalled = fresh();
     stalled.role = GC_NET_HOST;
     CHECK(!gc_net_wait(&stalled, GC_NET_SECOND / 2) && stalled.report.waiting == 2);
     CHECK(!gc_net_wait(&stalled, 3 * GC_NET_SECOND));
     CHECK(gc_net_wait(&stalled, GC_NET_TIMEOUT) && stalled.report.timeout == 2);
-    gc_netplay late{};
+    gc_netplay& late = fresh();
     late.role = GC_NET_GUEST;
     late.delay = 2;
     late.frame = 17;
     late.received = late.sampled = 21;
-    late.remote[20].reads = late.remote[21].reads = 1;
-    CHECK(gc_net_release_read(&late) && !gc_net_ready(&late));
+    // A completion is given to the game at update 18 only once both
+    // consoles' inputs for 18 count it as finished.
+    late.local[18].reads = 1;
+    CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.remote[18].reads = 1;
+    CHECK(gc_net_release_read(&late));
     late.held_frame = 18;
     CHECK(!gc_net_release_read(&late) && gc_net_ready(&late));
-    ++late.frame;
-    CHECK(gc_net_release_read(&late));
-    gc_netplay on_time{};
+    late.held_frame = 0;
+    late.completed = 1;
+    CHECK(!gc_net_release_read(&late));
+    late.completed = 0;
+    late.received = 17;
+    CHECK(!gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.received = 21;
+    // Two consoles finishing reads at different times, in either order,
+    // release the same completions on the same updates, never before
+    // both counted them, and one at a time in issue order.
+    for (unsigned order = 0; order < 2; ++order) {
+        gc_netplay& left = fresh();
+        gc_netplay& right = fresh();
+        unsigned fast = 0, slow = 0, released_at[64] = {};
+        for (unsigned update = 1; update < GC_NET_WINDOW && left.completed < 40; ++update) {
+            if (update % 2 == 0) ++fast;
+            if (update % 7 == 0) slow += 3;
+            if (slow > fast) slow = fast;
+            const unsigned left_count = order ? slow : fast;
+            const unsigned right_count = order ? fast : slow;
+            left.local[update].reads = right.remote[update].reads = left_count;
+            left.remote[update].reads = right.local[update].reads = right_count;
+            left.received = left.sampled = right.received = right.sampled = update;
+            const int left_release = gc_net_release_read(&left);
+            const int right_release = gc_net_release_read(&right);
+            CHECK(left_release == right_release);
+            if (left_release) {
+                CHECK(left.completed < left_count && left.completed < right_count);
+                released_at[left.completed % 64] = update;
+                ++left.completed;
+                ++right.completed;
+            }
+            left.frame = right.frame = update;
+        }
+        CHECK(left.completed >= 10);
+        for (unsigned index = 1; index < left.completed && index < 64; ++index)
+            CHECK(released_at[index] > released_at[index - 1]);
+    }
+    gc_netplay& on_time = fresh();
     on_time.frame = 17;
     gc_net_read(&on_time, 1024, 512);
+    late.frame = 18;  // the same read given to the game one update later
     gc_net_read(&late, 1024, 512);
     CHECK(late.read_hash != on_time.read_hash && late.history != on_time.history);
-    gc_netplay host{}, guest{};
+    gc_netplay& host = fresh();
+    gc_netplay& guest = fresh();
     host.role = GC_NET_HOST;
     guest.role = GC_NET_GUEST;
     host.delay = guest.delay = 4;
@@ -90,7 +142,7 @@ int main() {
         packet[field] ^= 0xff;
     }
     CHECK(!guest.received);
-    host.completed = 1;
+    host.available = 1;
     host.live.data[1] = 8;
     guest.live.data[2] = 84;
     CHECK(gc_net_sample_input(&guest));
@@ -116,12 +168,9 @@ int main() {
             CHECK(gc_net_receive(&host, packet, size));
         }
         if (frame == 2) {
-            CHECK(!gc_net_ready(&guest));
+            // A read finished on the host alone is not given to either game.
             guest.pending_read = 1;
-            CHECK(!gc_net_ready(&guest));
-            CHECK(gc_net_release_read(&guest));
-            guest.completed = 1;
-            CHECK(!gc_net_release_read(&guest));
+            CHECK(!gc_net_release_read(&guest) && !gc_net_release_read(&host));
             guest.pending_read = 0;
         }
         CHECK(gc_net_ready(&host) && gc_net_ready(&guest));
@@ -140,13 +189,14 @@ int main() {
     CHECK(gc_net_due(&host, 0));
     CHECK(gc_net_due(&host, 20250000));
     CHECK(gc_net_encode(&host, packet) == 64);
-    gc_netplay full{}, receiver{};
+    gc_netplay& full = fresh();
+    gc_netplay& receiver = fresh();
     full.role = GC_NET_HOST;
     receiver.role = GC_NET_GUEST;
     full.delay = receiver.delay = 1;
     for (unsigned index = 1; index < GC_NET_WINDOW - 1; ++index) {
         std::memset(full.live.data, index, sizeof(full.live.data));
-        full.completed = index;
+        full.available = index;
         CHECK(gc_net_sample_input(&full));
     }
     CHECK(!gc_net_sample_input(&full));

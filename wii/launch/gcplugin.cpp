@@ -120,8 +120,7 @@ std::string card_file(const GcImage& image) {
 // card's copies go in backups/shared, as they hold every game's saves; a
 // named card's in backups/named/<name> (named-jp for Japanese games).
 // Nothing here stops the start: a copy that fails is only logged.
-void back_up_card(const GcImage& image) {
-    const std::string path = card_file(image);
+void back_up_card(const std::string& path) {
     const std::string folder = gc_card_backup_folder(path);
     // The Wii's clock, as the menu's own clock shows it.
     const time_t now = time(nullptr);
@@ -158,13 +157,12 @@ void back_up_card(const GcImage& image) {
 // put back before the game starts, which would otherwise find no card and
 // format a new one (NEW-03). False when it is still only at .old: the game
 // is not started then. A card beside a .old is used, with a log line.
-bool recover_card(const GcImage& image, std::string& error) {
-    const std::string path = card_file(image);
+bool recover_card(const std::string& id, bool shared, const std::string& path, std::string& error) {
     // A card from before an odd ID got a name of its own (MIN-04): copied
     // to the new name once, the old file left for any other ID that shared
     // it. Named cards never had another name.
-    const bool own_or_shared = path == gc_card_path(image.id, image.shared_card);
-    const std::string legacy = own_or_shared ? gc_card_legacy_path(image.id, image.shared_card) : std::string();
+    const bool own_or_shared = path == gc_card_path(id, shared);
+    const std::string legacy = own_or_shared ? gc_card_legacy_path(id, shared) : std::string();
     struct stat card_stat;
     if (!legacy.empty() && stat(path.c_str(), &card_stat) != 0 && stat((path + ".old").c_str(), &card_stat) != 0 &&
         stat(legacy.c_str(), &card_stat) == 0) {
@@ -289,6 +287,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     while (diff_msec(start, gettime()) < 90000) {
         if (!host && (!sent || diff_msec(sent, gettime()) >= 80)) {
             outgoing.offset = probes < probe_count ? probe_base + probes : cursor;
+            // Until the last check the guest's requests carry its card's size.
+            if (cursor < bytes) outgoing.span = bytes;
             net_sendto(launch.bba_socket, &outgoing, 32, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
             sent = gettime();
         }
@@ -320,6 +320,11 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         if (outgoing.delay && incoming.delay != outgoing.delay) continue;
         if (host) {
             if (got != 32 || incoming.offset > bytes) continue;
+            if (incoming.offset < bytes && !gc_session_card_fits(incoming.span, bytes)) {
+                logf("GameCube: netplay can't start: the guest's memory card is %u bytes and the host's is %u, and both players need the same card size.\n",
+                     incoming.span, bytes);
+                return 0;
+            }
             if (incoming.offset == bytes && incoming.span != checksum()) return 0;
             outgoing.delay = incoming.delay;
             outgoing.session = incoming.session;
@@ -555,6 +560,8 @@ void SetGcCrashScreen(std::vector<std::uint8_t> screen, bool way_back) {
 bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string& error) {
     NetStopForLaunch();
     bool guest = false;
+    bool shared = image.shared_card;
+    std::string card = card_file(image);
 #ifdef RIFTWII_TEST_BUILD
     struct stat netplay_stat;
     const bool playing = stat(netplay_path, &netplay_stat) == 0;
@@ -564,7 +571,18 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
             error = "Netplay needs an ISO and an emulated card.";
             return false;
         }
-        guest = read_bba_test_settings(netplay_path).role == GC_NET_GUEST;
+        const auto role = read_bba_test_settings(netplay_path).role;
+        if (role != GC_NET_HOST && role != GC_NET_GUEST) {
+            error = "Netplay needs a host or guest role.";
+            return false;
+        }
+        const auto session = gc_session_card(image.id, card, role == GC_NET_GUEST);
+        if (session.overrides_option)
+            logf("Netplay uses this game's own card, %s, instead of %s from the Memory card option so everyone starts from the same save.\n",
+                 session.path.c_str(), card.c_str());
+        guest = session.temporary;
+        card = session.path;
+        shared = false;
     }
 #endif
     // The backup first, as before the loader moved into the plugin: before
@@ -620,11 +638,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         }
         if (!image.external_card.empty()) {
             logf("GameCube: using the backed-up external memory card %s in place.\n", image.external_card_path.c_str());
-        } else if (!guest && !recover_card(image, error)) return false;
-        if (!guest && image.external_card.empty() && Settings().gc_backups != "off") back_up_card(image);
-        if (guest) logf("GameCube: netplay uses a temporary card instead of this player's saves.\n");
-        else logf("GameCube: the game will save to %s because the Memory card option (the game's, or Settings' when it is Default) selects this file.\n",
-             (image.external_card_path.empty() ? card_file(image) : image.external_card_path).c_str());
+        } else if (!guest && !recover_card(image.id, shared, card, error)) return false;
+        if (!guest && image.external_card.empty() && Settings().gc_backups != "off") back_up_card(card);
+        if (guest) logf("Netplay starts from the host's card. Guest saves stay on a temporary card and are discarded at the next netplay launch. Your own save stays unchanged.\n");
+        else logf("GameCube: the game will save to %s.\n",
+                  (image.external_card_path.empty() ? card : image.external_card_path).c_str());
     }
 
     rwp_gc_launch request{};
@@ -637,8 +655,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
                       : image.real_card_b ? RWP_GC_REAL_CARD_B
                                           : RWP_GC_REAL_CARD_NONE;
     std::copy(physical_id.begin(), physical_id.end(), request.real_card_flash_id);
-    request.shared_card = image.shared_card ? 1 : 0;
-    request.card_path = image.card_path.empty() ? nullptr : image.card_path.c_str();
+    request.shared_card = shared ? 1 : 0;
+    request.card_path = card.c_str();
     std::vector<rwp_fragment> card_fragments;
     if (!image.external_card.empty()) {
         if (!try_reserve(card_fragments, image.card_fragments.size())) {
@@ -814,7 +832,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         error = "Netplay settings or network unavailable.";
         return false;
     }
-    if (guest) request.card_path = "sd:/riftwii/gc/test/guest.tmp";
+    if (request.netplay_role != (playing ? (guest ? GC_NET_GUEST : GC_NET_HOST) : 0)) {
+        error = "Netplay settings changed during launch.";
+        return false;
+    }
     active_launch = &request;
 #endif
 

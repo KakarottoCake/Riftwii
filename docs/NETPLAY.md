@@ -91,10 +91,10 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 
 | Source | What the game can see and what remains open |
 | --- | --- |
-| Disc | The host publishes a cumulative fence at each gate. The guest alarm holds a completed game read until permitted. THP movie prefetch follows audio and is excluded; transitions and blocking reads still need stress testing. |
+| Disc | Each console's per-update input carries how many of the game's reads have finished on it. At update F the gate gives the game the next held completion only when both consoles' inputs for F count it, so both decide the same thing from the same inputs, with no extra message. A read lands in a staging buffer (512 KiB) and is copied to the game's buffer on release; a bigger read goes straight to the game's buffer and only its callback waits. When the main thread sleeps in a blocking read there is no next gate, so the completion is given at once: both consoles are stopped at the same point then. Mario Party 4's loader had seven reads that spin on a flag or the read's status instead of sleeping; they are switched to the SDK's blocking read with the same priority. THP movie prefetch follows audio and is excluded. |
 | Audio, DSP, ARAM | Playback positions, interrupts and DMA completion remain local. The runtime models transfer time, not an agreed update. Games that branch on them need more work. |
-| Memory card / EXI | Both start from the host image, with the guest writing a temporary copy. The host checks the returned checksum. Card busy time and callbacks are local; saving mid-party needs verification. |
-| Clock | The verified six calls use the shared card seed and update number. Other RTC reads, time-base reads and loaded modules are not virtualized. |
+| Memory card / EXI | Every player starts from the host's save: the host always sends this game's own card, `sd:/riftwii/gc/cards/<GAME ID>.raw`, even when the Memory card option picks the shared card or a named one (the log says so), and a host without one formats a fresh card first. The guest plays on `sd:/riftwii/gc/test/guest.tmp`; its saves there are thrown away at the next netplay launch and its own card is never opened. The guest's requests carry its card size, and the host stops with a log line when the sizes differ. Card busy time and callbacks are local; saving mid-party needs verification. |
+| Clock | The verified six calls use the shared card seed and update number, and the opening module's three elapsed-time loops read the update clock instead of the time base. Other RTC reads, time-base reads and loaded modules are not virtualized. |
 | VI and pads | Retrace stays live during waits. The registered sampler is replaced with one call per admitted update; only the delayed pair reaches the pad table. Direct retrace counters remain local. |
 | I/O worker and alarms | Interrupts run between checks. Storage and network delays can lengthen a wait; only counted disc callbacks have a host fence. Other callbacks can still affect logic. |
 
@@ -107,15 +107,75 @@ modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
 
 ## Open problems
 
-**Milestone 1 is not complete.** A guest that has not issued the host's
-next read cannot satisfy the gate. Letting it advance anyway gave different
-completion frames. The strict gate stops instead. The timing of the first
-request, not just its completion, needs investigation. A timeout at a
-non-checkpoint can leave the two update numbers apart. The wait message
-is in the in-memory report, not a screen overlay. Return to the loader
-depends on the launch path; a failed return leaves the game stopped.
-Real Wii timing, Wi-Fi, SD writes, interrupts and controller adapters need
-two consoles. No real Wii measurements were made.
+**Milestone 1 is mostly there.** Two consoles stayed in step through the
+opening, a board, a practice round and a full minigame, and the
+deliberate-difference and outage tests pass on the same build (below). Not
+yet shown: a whole party to its results screen. The test driver only
+presses A, Start and the stick, so it wanders into menus rather than
+finishing a party.
+
+- The seven loader reads that spin are switched by address for Mario Party 4
+  only. Another game needs its own list, or a general hook on the SDK's
+  status call (`DVDGetCommandBlockStatus`) that waits for the held read when
+  the main thread asks.
+- The opening's elapsed-time loops are found by their offsets in that one
+  module, also Mario Party 4 only.
+- A guest whose card differs in size from the host's stops the host with a
+  log line, but the guest only gives up after its 90-second wait.
+- The host serves one guest; serving the same card to more guests (read
+  once) is for the four-player milestone.
+- A timeout at a non-checkpoint can leave the two update numbers apart. The
+  wait message is in the in-memory report, not a screen overlay. Return to
+  the loader depends on the launch path; a failed return leaves the game
+  stopped.
+- Real Wii timing, Wi-Fi, SD writes, interrupts and controller adapters
+  need two consoles. No real Wii measurements were made.
+
+## Third-run evidence
+
+How the opening went wrong, from per-read records on both consoles (when
+the game asked, when the read finished, when the game was given it) and per
+gate records (who waited, how long, how many reads were issued meanwhile):
+
+1. The old rule waited for the host's read count. A guest that had not yet
+   asked for the host's next read could never match it, so the strict gate
+   stalled, and letting it pass gave different completion updates.
+2. With the count-in-the-input rule, both consoles gave the game each read
+   on the same update (272 reads matched, read by read), then the host
+   stopped coming back to the gate after update 1682. Its main thread was
+   running, not sleeping: Mario Party 4's file loader (0x80009080 and
+   0x800091dc) starts a read with no callback and spins on its status. The
+   read had finished but is only given out at a gate, which the spinning
+   thread never reaches. Two Dolphins stopped at update 11840 on read 654
+   (64 bytes), identically. Switching both places to the SDK's blocking read
+   fixed it, as the five flag loops before.
+3. Thread list at a later stop: only the main thread (priority 16) and one
+   priority-8 thread, both sleeping normally, so the gate does not starve a
+   loading thread in this game.
+
+Runs (guest disc delayed by up to 12 ms a read, loopback):
+
+- `advance-6.log`: 89,100 updates, 1,485 fingerprint comparisons, all equal;
+  665 reads each, every one given out on the same update. Ended on the
+  Manta Rings rules screen, which wants Start rather than A.
+- `party2.log`, continuing the same session: practice round, the full
+  Manta Rings round (identical positions and scores on both screens), then
+  the board's settings menu; 136,057 updates, 724 reads, no difference.
+- The largest read was 524,288 bytes, the game's own chunk and exactly the
+  staging buffer. Bigger reads now skip staging instead of failing.
+- `advance-7.log`, final build: 71,927 updates, 1,198 comparisons, all
+  equal, 606 reads (stopped by the time limit).
+- `v3-fault-1-180`, `v3-fault-3-180` (a changed random word, a changed
+  memory word, on the guest at update 180): both consoles stopped at 180
+  and both SD reports say "out of step at frame 180".
+- `v3-outage-3000-120`: both stalled at 120, resumed, and matched at 600;
+  no report. `v3-outage-13000-120`: both timed out at 120 and the reports
+  say "player 2 timed out" (host) and "player 1 timed out" (guest).
+- Saves: the host's card holds `MARIPA4BOX0`, the guest's own card
+  `MARIPA4BOX1`. After a session the guest's temporary card holds
+  `MARIPA4BOX0` and matches the host's card except the first 12 bytes of
+  the header, the serial each console's card is given. The guest's own
+  `GMPE01.raw` is unchanged (SHA-1 94cd1a2e60b9 before and after).
 
 ## Second-run evidence
 

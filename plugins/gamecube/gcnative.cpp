@@ -4113,7 +4113,40 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 bool verified = true;
                 for (auto site : hook.clock_calls)
                     if (bl_target(site, code.at(site)) != 0x800bae5c) verified = false;
-                if (!verified) continue;
+                if (!verified || code.at(0x800c151c) != 0x7c0802a6 || code.at(0x800c1540) != 0x4bff969d) continue;
+                play->retrace = 0x800c151c;
+                play->dvd_queue = 0x801d43c8;
+                // These five calls poll a flag until the callback sets it.
+                // Use the SDK's blocking form with the same priority instead.
+                constexpr unsigned polling[] = {0x800065a8, 0x8000674c, 0x800068cc, 0x80006a38, 0x80006bac};
+                for (auto site : polling) {
+                    if (bl_target(site, code.at(site)) != 0x800bdeec || code.at(site - 4) != 0x39000002 ||
+                        code.at(site - 8) != 0x38e76478 || code.at(site + 12) != 0x800d86c4) verified = false;
+                }
+                // Two more in the file loader start a read with no callback and
+                // spin on its status (0x800bff4c) without sleeping, so the
+                // main thread never reaches the next update to receive it.
+                constexpr unsigned spinning[] = {0x80009080, 0x800091dc};
+                for (auto site : spinning) {
+                    if (bl_target(site, code.at(site)) != 0x800bdeec || code.at(site - 4) != 0x39000002 ||
+                        code.at(site - 8) != 0x38e00000 || bl_target(site + 0x40, code.at(site + 0x40)) != 0x800bff4c)
+                        verified = false;
+                }
+                if (!verified || code.at(0x800bdfdc) != 0x7c0802a6 || code.at(0x800bae74) != 0x7c6c42e6) continue;
+                // The blocking read returns the length read where the
+                // asynchronous one returned 1. The loader only tests the
+                // stored result for zero after its loop, so skip to that test.
+                for (auto site : spinning) {
+                    code.put(site - 4, 0x38e00002);
+                    code.put(site, branch(site, 0x800bdfdc) | 1);
+                    code.put(site + 8, branch(site + 8, site + 0x4c));
+                }
+                code.put(0x800bae74, branch(0x800bae74, blob_addr + h.hook_net_tick));
+                for (auto site : polling) {
+                    code.put(site - 4, 0x38e00002);
+                    code.put(site, branch(site, 0x800bdfdc) | 1);
+                    code.put(site + 4, branch(site + 4, site + 24));
+                }
                 for (auto site : hook.clock_calls) code.put(site, branch(site, blob_addr + h.hook_net_clock) | 1);
                 code.put(hook.registration, 0x38600000); // No periodic sampling callback.
                 replay_hook(hook.update, h.hook_net_frame, h.replay_net_frame, h.continue_net_frame);

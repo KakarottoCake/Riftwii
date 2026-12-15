@@ -73,6 +73,16 @@ struct gc_netplay {
     uint32_t waiting_frame, resumed_frame, waits, lag_ticks;
     uint32_t logic_word, history, held_frame, stopped, lag_start;
     struct gc_net_report report __attribute__((aligned(32)));
+    uint32_t issued, finished;
+    struct { uint32_t issue, offset, bytes, ready, delivery; } trace[512];
+    struct { uint32_t frame, thread, ticks, progress; } gates[512];
+    uint32_t retrace, thread, queues[512];
+    uint32_t dvd_queue, destination, available;
+    /* 1 while the read in flight lands in staging: a read bigger than the
+     * staging buffer goes straight to the game's buffer, and only its
+     * callback waits for release. */
+    uint32_t staged;
+    uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 
 static inline uint32_t gc_net_latency(uint32_t minimum, uint32_t maximum) {

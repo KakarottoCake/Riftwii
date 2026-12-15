@@ -103,7 +103,7 @@ int gc_net_sample_input(struct gc_netplay* play) {
     ++play->sampled;
     sample = &play->local[SLOT(play->sampled)];
     sample->pad = play->live;
-    sample->reads = play->role == GC_NET_HOST ? play->completed : 0;
+    sample->reads = play->available;
     if (play->delay <= play->latency + 1) {
         const struct gc_net_sample* previous = &play->local[SLOT(play->sampled - 1)];
         unsigned index;
@@ -115,27 +115,14 @@ int gc_net_sample_input(struct gc_netplay* play) {
 
 int gc_net_ready(const struct gc_netplay* play) {
     uint32_t next = play->frame + 1;
-    if (next > play->received || next > play->sampled) return 0;
-    if (play->role == GC_NET_HOST) return 1;
-    /* The sample taken at the boundary carries the host's last completed
-     * read there. Its input belongs to a later update, its fence to now. */
-    next += play->delay;
-    if (next > play->received) return 0;
-    /* A chain of reads can have a gap between callbacks. Absence of a
-     * pending request is not proof that the loading thread is finished. */
-    if (play->held_frame == play->frame + 1) return 1;
-    return play->completed == play->remote[SLOT(next)].reads;
+    return next <= play->received && next <= play->sampled;
 }
 
 int gc_net_release_read(const struct gc_netplay* play) {
-    uint32_t fence = play->frame + 1 + play->delay;
-    if (play->stopped) return 0;
-    /* Once the host publishes its fence the next completion must belong
-     * to the next update, even if the host is still waiting for input. */
-    if (play->role == GC_NET_HOST) return play->sampled < fence;
-    if (!play->frame) return 1;
-    if (play->held_frame == play->frame + 1) return 0;
-    return fence <= play->received && play->completed < play->remote[SLOT(fence)].reads;
+    uint32_t next = play->frame + 1;
+    if (play->stopped || !gc_net_ready(play) || play->held_frame == next) return 0;
+    return play->completed < play->local[SLOT(next)].reads &&
+           play->completed < play->remote[SLOT(next)].reads;
 }
 
 void gc_net_pads(const struct gc_netplay* play, uint8_t* status) {
@@ -274,7 +261,7 @@ int gc_net_receive(struct gc_netplay* play, const uint8_t* packet, uint32_t size
             sample.pad.data[field] = packet[offset++];
         }
         if (mask & 1024) {
-            if (play->role != GC_NET_GUEST || size - offset < 4) return 0;
+            if (size - offset < 4 || word(packet + offset) < sample.reads) return 0;
             sample.reads = word(packet + offset);
             offset += 4;
         }

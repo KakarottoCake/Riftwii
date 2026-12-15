@@ -50,10 +50,11 @@ _gc_blob_start:
     .long gc_veneers - _gc_blob_start, gc_front_end - _gc_blob_start, gc_fatal_report - _gc_blob_start
 #ifdef RT_TEST_BUILD
 #ifdef RT_RVZ
-    .long 0, 0, 0, 0
+    .long 0, 0, 0, 0, 0
 #else
     .long front_hook_net_frame - _gc_blob_start, front_replay_net_frame - _gc_blob_start, front_continue_net_frame - _gc_blob_start
     .long front_hook_net_clock - _gc_blob_start
+    .long front_hook_net_tick - _gc_blob_start
 #endif
 #endif
 
@@ -99,6 +100,7 @@ front_continue_\name:
 #if defined(RT_TEST_BUILD) && !defined(RT_RVZ)
     GC_FRONT net_frame, gc_hook_net_frame, gc_replay_net_frame
     GC_FRONT net_clock, gc_hook_net_clock
+    GC_FRONT net_tick, gc_hook_net_tick
 #endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
@@ -256,6 +258,14 @@ gc_hook_ai_dma:
     b gc_replay_ai_dma
 
 #if defined(RT_TEST_BUILD) && !defined(RT_RVZ)
+gc_hook_net_tick:
+    mflr 4
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    mtlr 4
+    b gc_net_tick
+
 gc_hook_net_clock:
     mflr 0
     bl 1f
