@@ -3605,6 +3605,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         net->last_poll_ticks = GC_BBA_NET_POLL_TICKS;
         net->socket = extras.bba_socket;
         net->net_fd = extras.bba_net_fd;
+        net->stale_kd = -1;
         net->local_ip = extras.bba_ip;
         net->broadcast_ip = extras.bba_broadcast_ip;
         net->peer_port = extras.bba_peer_port;
@@ -4439,6 +4440,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         } else if (bba_addr != 0 && main_program) {
             logf("GameCube: Broadband Adapter off: no emulated memory card is active, so the EXI hooks it shares are "
                  "not installed\n");
+            // A player who chose LAN play gets an error instead of a game
+            // that never finds the other consoles (CodeRabbit on #797).
+            if (extras.bba_active && !test_bba) {
+                error = "LAN play needs the emulated memory card, and this game's card could not be made";
+                return false;
+            }
         }
         const std::uint32_t ar_dma = find_dsp_stores(code, {0xCC005020, 0xCC005022, 0xCC005024, 0xCC005026,
                                                              0xCC005028, 0xCC00502A});

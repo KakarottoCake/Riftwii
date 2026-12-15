@@ -714,16 +714,18 @@ typedef int32_t (*gc_ogc_set_alarm_fn)(uint32_t handle, const uint32_t* timespec
  * tv_sec, then tv_nsec, as the game's SYS_SetAlarm reads it) and turns it
  * back into ticks with the clock the loader moved to the Wii's, so the
  * ticks go out as microseconds of that clock (60.75 a microsecond). */
-void gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks) {
+/* 1: the alarm is set. 0: libogc had no alarm left to make one, and
+ * nothing will call back (a caller that marked it set must undo that). */
+int gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks) {
     uint32_t* handle = (uint32_t*)alarm;
     uint32_t timespec[3];
     uint32_t us;
     if (ctx->ogc_create_alarm == 0) {
         ((gc_set_alarm_fn)(uintptr_t)ctx->set_alarm)(alarm, ticks, ctx->alarm_entry);
-        return;
+        return 1;
     }
     if (handle[1] != GC_OGC_ALARM_MADE) {
-        if (((gc_ogc_create_alarm_fn)(uintptr_t)ctx->ogc_create_alarm)(handle) != 0) return;
+        if (((gc_ogc_create_alarm_fn)(uintptr_t)ctx->ogc_create_alarm)(handle) != 0) return 0;
         handle[1] = GC_OGC_ALARM_MADE;
     }
     us = ticks / 243u * 4u + (ticks % 243u) * 4u / 243u;
@@ -732,6 +734,7 @@ void gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks) {
     timespec[1] = us / 1000000u;
     timespec[2] = (us % 1000000u) * 1000u;
     ((gc_ogc_set_alarm_fn)(uintptr_t)ctx->set_alarm)(handle[0], timespec, ctx->ogc_alarm_entry, alarm);
+    return 1;
 }
 
 static void gc_arm(struct gc_rt_context* ctx, uint32_t ticks) {
@@ -1898,8 +1901,20 @@ static void bba_close_socket(struct gc_rt_context* ctx, struct gc_bbanet_state* 
     if (!free) return;
     net->tx_params[0] = (uint32_t)net->socket;
     bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_CLOSE, net->tx_params, 4u, 0, 0u);
-    net->socket = -1;
+    /* Forget the handle only once IOS has answered the close, whatever it
+     * said (closed, or not a socket any more). A close that timed out still
+     * owns the doorbell: the handle stays and the next try closes it again
+     * (CodeRabbit on #797). */
+    if (bba_net_idle(ctx, net)) net->socket = -1;
 }
+
+/* Recovery stops here, without using up a try, when an earlier request that
+ * timed out may still own the shared request buffers: nothing of the next
+ * step may be written until its late reply is in (CodeRabbit on #797). */
+#define BBA_RECOVER_WAIT() \
+    do { \
+        if (!bba_net_idle(ctx, net)) goto later; \
+    } while (0)
 
 static void bbanet_note_io_ok(struct gc_bbanet_state* net) {
     net->consec_errors = 0u;
@@ -1924,8 +1939,8 @@ static int bba_valid_host_ip(int32_t raw) {
     return (uint32_t)raw != 0u && (raw > 0 || raw < -10000);
 }
 
-static void bba_set_sockopt(struct gc_rt_context* ctx, struct gc_bbanet_state* net, int32_t sock,
-                            uint32_t optname, uint32_t val) {
+static int32_t bba_set_sockopt(struct gc_rt_context* ctx, struct gc_bbanet_state* net, int32_t sock,
+                               uint32_t optname, uint32_t val) {
     uint32_t i;
     for (i = 0; i < 9u; ++i) net->tx_params[i] = 0u;
     net->tx_params[0] = (uint32_t)sock;
@@ -1933,7 +1948,21 @@ static void bba_set_sockopt(struct gc_rt_context* ctx, struct gc_bbanet_state* n
     net->tx_params[2] = optname;
     net->tx_params[3] = 4u;
     net->tx_params[4] = val;
-    bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_SETSOCKOPT, net->tx_params, 36u, 0, 0u);
+    return bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_SETSOCKOPT, net->tx_params, 36u, 0, 0u);
+}
+
+/* 1 when bcast is the directed broadcast of a subnet local_ip is in (same
+ * network bits, every host bit set), for a mask from /8 to /24. Smaller
+ * subnets are left out: a test's peer address such as .7 would pass as a
+ * /30's broadcast, and home networks are /24 or larger. */
+static int bba_is_subnet_broadcast(uint32_t local_ip, uint32_t bcast) {
+    uint32_t host_bits;
+    if (bcast == 0xFFFFFFFFu || local_ip == 0u) return 0;
+    for (host_bits = 8u; host_bits <= 24u; ++host_bits) {
+        const uint32_t mask = 0xFFFFFFFFu << host_bits;
+        if ((local_ip & mask) == (bcast & mask) && (bcast | mask) == 0xFFFFFFFFu) return 1;
+    }
+    return 0;
 }
 
 static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t now_ms) {
@@ -1942,10 +1971,17 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
     int32_t flags;
     int32_t res;
     uint32_t i;
+    sock = -1;
     bba_close_socket(ctx, net);  /* one a busy doorbell kept open at the drop */
     if (net->socket >= 0) {
         net->next_retry_ms = now_ms + GC_BBA_NET_RETRY_INTERVAL_MS;
         return 0;
+    }
+    if (net->stale_kd >= 0) {
+        BBA_RECOVER_WAIT();
+        bba_ios_close_fd(ctx, net, net->stale_kd);
+        if (!bba_net_idle(ctx, net)) goto later;
+        net->stale_kd = -1;
     }
     ip_raw = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_GETHOSTID, 0, 0u, 0, 0u);
     if (ip_raw == GC_BBA_IOS_BUSY) {
@@ -1958,49 +1994,84 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
         const int32_t kd_fd = bba_ios_open_kd(ctx, net);
         if (kd_fd >= 0) {
             uint8_t* kd_out = net->rx_buf + 32;
+            net->stale_kd = kd_fd;  /* until its close is answered */
+            BBA_RECOVER_WAIT();
             gc_zero(kd_out, 32u);
             bba_ios_ioctl(ctx, net, kd_fd, GC_BBA_IOS_KD_CLEANUP, 0, 0u, kd_out, 32u);
+            BBA_RECOVER_WAIT();
             gc_zero(kd_out, 32u);
             bba_ios_ioctl(ctx, net, kd_fd, GC_BBA_IOS_KD_STARTUP, 0, 0u, kd_out, 32u);
+            BBA_RECOVER_WAIT();
             bba_ios_close_fd(ctx, net, kd_fd);
+            BBA_RECOVER_WAIT();
+            net->stale_kd = -1;
         }
+        BBA_RECOVER_WAIT();
         bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_STARTUP, 0, 0u, 0, 0u);
+        BBA_RECOVER_WAIT();
         ip_raw = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_GETHOSTID, 0, 0u, 0, 0u);
         if (!bba_valid_host_ip(ip_raw)) {
             net->last_error = ip_raw < 0 ? ip_raw : -118;
             goto fail;
         }
     }
+    if ((uint32_t)ip_raw != net->local_ip && bba_is_subnet_broadcast(net->local_ip, net->broadcast_ip)) {
+        /* A new address can mean a new network, whose subnet broadcast
+         * this one isn't: the limited broadcast reaches the LAN on any
+         * (CodeRabbit on #797). A test's peer address stays as it is. */
+        net->broadcast_ip = 0xFFFFFFFFu;
+    }
     net->local_ip = (uint32_t)ip_raw;
+    BBA_RECOVER_WAIT();
     net->tx_params[0] = GC_BBA_IOS_AF_INET;
     net->tx_params[1] = GC_BBA_IOS_SOCK_DGRAM;
     net->tx_params[2] = 0u;
     sock = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_SOCKET, net->tx_params, 12u, 0, 0u);
+    if (sock == GC_BBA_IOS_BUSY || !bba_net_idle(ctx, net)) {
+        /* No answer yet: if IOS made a socket, it isn't known here, as
+         * on a timed-out open anywhere else. */
+        sock = -1;
+        goto later;
+    }
     if (sock < 0) {
         net->last_error = sock;
         goto fail;
     }
-    bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_BROADCAST, 1u);
-    bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_RCVBUF, 32768u);
+    /* Required, as at launch: broadcast for finding consoles on the LAN,
+     * nonblocking so a receive never stalls the game. A refusal is a
+     * failed try, not a working link (CodeRabbit on #797). */
+    res = bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_BROADCAST, 1u);
+    BBA_RECOVER_WAIT();
+    if (res < 0) {
+        net->last_error = res;
+        goto close_fail;
+    }
+    bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_RCVBUF, 32768u);  /* tuning: best effort */
+    BBA_RECOVER_WAIT();
     for (i = 0; i < 9u; ++i) net->tx_params[i] = 0u;
     net->tx_params[0] = (uint32_t)sock;
     net->tx_params[1] = 1u;
     net->tx_params[2] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16) | (net->local_port & 0xFFFFu);
     res = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_BIND, net->tx_params, 36u, 0, 0u);
+    BBA_RECOVER_WAIT();
     if (res < 0) {
         net->last_error = res;
-        net->tx_params[0] = (uint32_t)sock;
-        bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_CLOSE, net->tx_params, 4u, 0, 0u);
-        goto fail;
+        goto close_fail;
     }
     net->tx_params[0] = (uint32_t)sock;
     net->tx_params[1] = GC_BBA_IOS_F_GETFL;
     net->tx_params[2] = 0u;
     flags = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_FCNTL, net->tx_params, 12u, 0, 0u);
+    BBA_RECOVER_WAIT();
     net->tx_params[0] = (uint32_t)sock;
     net->tx_params[1] = GC_BBA_IOS_F_SETFL;
     net->tx_params[2] = (flags >= 0 ? (uint32_t)flags : 0u) | GC_BBA_IOS_NONBLOCK;
-    bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_FCNTL, net->tx_params, 12u, 0, 0u);
+    res = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_FCNTL, net->tx_params, 12u, 0, 0u);
+    BBA_RECOVER_WAIT();
+    if (res < 0) {
+        net->last_error = res;
+        goto close_fail;
+    }
     net->socket = sock;
     net->link_state = GC_BBA_NET_STATE_UP;
     net->consec_errors = 0u;
@@ -2011,6 +2082,17 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
     net->idle_polls = 0u;
     net->last_activity_ms = now_ms;
     return 1;
+later:
+    /* A late reply still owns the buffers: try again later, this try not
+     * counted. A socket made on the way is kept to be closed first then. */
+    if (sock >= 0) net->socket = sock;
+    net->next_retry_ms = now_ms + GC_BBA_NET_RETRY_INTERVAL_MS;
+    return 0;
+close_fail:
+    /* Closed now if the doorbell is free, else at the next try (it stays in
+     * net->socket until IOS answers the close). */
+    net->socket = sock;
+    bba_close_socket(ctx, net);
 fail:
     net->reconnect_tries++;
     if (net->reconnect_tries >= GC_BBA_NET_MAX_RETRIES) {
@@ -2352,6 +2434,8 @@ static int bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, st
 
 static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bba* bba,
                            struct gc_bbanet_state* net, uint32_t now_ms, int did_tx) {
+    /* The port the joiner sends to the host on, as the sending side uses. */
+    const uint16_t host_port = (uint16_t)(net->peer_port != 0u ? net->peer_port : GC_BBA_NET_PORT);
     uint32_t burst;
     for (burst = 0u; burst < GC_BBA_IOS_RECV_BURST; ++burst) {
         uint32_t i;
@@ -2452,7 +2536,9 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
                     }
                 }
             } else if (net->mode == GC_BBA_NET_MODE_JOIN) {
-                if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
+                /* The host's address and its port: another program on the
+                 * host's machine is not the host (CodeRabbit on #797). */
+                if (!from_inet || (net->host_ip != 0u && (src_ip != net->host_ip || src_port != host_port))) {
                     net->hello_refused++;
                     net->rx_refused++;
                     continue;
@@ -2484,7 +2570,7 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         net->rx_carried_frames += frame_count;
 
         if (net->mode == GC_BBA_NET_MODE_JOIN) {
-            if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
+            if (!from_inet || (net->host_ip != 0u && (src_ip != net->host_ip || src_port != host_port))) {
                 net->rx_refused++;
                 continue;
             }

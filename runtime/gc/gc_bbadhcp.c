@@ -81,9 +81,11 @@ int gc_bbadhcp_handle(const uint8_t* frame, uint32_t frame_len, const uint8_t ow
         uint8_t len;
         if (code == 0u) continue;
         if (code == 255u) break;
-        if (pos >= dhcp_len) break;
+        /* A cut-off option makes the whole request suspect: answer nothing
+         * rather than act on an earlier message type (CodeRabbit on #797). */
+        if (pos >= dhcp_len) return 0;
         len = dhcp[pos++];
-        if ((uint32_t)len > dhcp_len - pos) break;
+        if ((uint32_t)len > dhcp_len - pos) return 0;
         if (code == 53u && len >= 1u) {
             msg_type = dhcp[pos];
         }

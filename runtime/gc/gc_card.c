@@ -454,7 +454,15 @@ static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, stru
                         ticks = GC_BBA_NET_POLL_TICKS;
                     }
                     net->tx_alarm_set = 1u;
-                    gc_set_alarm(ctx, net->tx_alarm, ticks);
+                    if (!gc_set_alarm(ctx, net->tx_alarm, ticks)) {
+                        /* No alarm to hold the bundle with (a libogc game
+                         * out of them): send it now rather than leave the
+                         * flag set with nothing to clear it (CodeRabbit on
+                         * #797). */
+                        net->tx_alarm_set = 0u;
+                        net->tx_flush_due = 1u;
+                        gc_bbanet_kick_worker(ctx);
+                    }
                 }
             } else if (frame_len != 0u) {
                 net->tx_dropped++;

@@ -221,6 +221,11 @@ struct gc_bbanet_state {
     uint8_t peer_tx_seen[GC_BBA_NET_PEERS];
     struct gc_bbanet_arp_table arp;
     struct gc_bbanet_tx_queue tx_q;
+    /* A /dev/net/kd/request handle recovery opened but couldn't close yet
+     * (its close would have had to wait for a late reply): closed at the
+     * next try. -1: none. Last, so the counters the test harness reads at
+     * fixed offsets stay where they are. */
+    int32_t stale_kd;
 };
 
 /* Returns the RWBA packet kind (GC_BBA_NET_KIND_*) if the 8-byte header

@@ -290,6 +290,15 @@ bool prepare_bba_network(const GcImage& image, rwp_gc_launch& request, bool& net
         } else {
             return true;
         }
+        // The adapter shares the emulated memory card's EXI hooks, which a
+        // real card in slot A leaves out: say so rather than start the game
+        // with LAN play silently off (CodeRabbit on #797).
+        if (image.real_card) {
+            logf("GameCube: LAN play needs RiftWii's memory card, and the Memory card option picks the real card in "
+                 "slot A.\n");
+            error = tr("LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off.");
+            return false;
+        }
     }
     request.bba_active = 1;
     request.bba_mode = mode;
@@ -665,6 +674,38 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     request.code_handler = codehandleronly_bin;
     request.code_handler_bytes = codehandleronly_bin_size;
 
+    // LAN play first: a setup that fails returns here, before the adapter's
+    // handles below are given to the launch with nothing to release them
+    // (CodeRabbit on #797).
+    request.bba_socket = -1;
+    request.bba_net_fd = -1;
+    request.bba_active = 0;
+    request.bba_peer_port = 0;
+    request.bba_mode = RWP_GC_LAN_OFF;
+    request.bba_host_ip = 0;
+    request.bba_local_port = 0;
+    bool bba_net_started = false;
+    const bool bba_ok = prepare_bba_network(image, request, bba_net_started, error);
+    struct BbaNetGuard {
+        rwp_gc_launch& req;
+        bool& started;
+        ~BbaNetGuard() {
+            if (req.bba_net_fd >= 0) {
+                IOS_Close(req.bba_net_fd);
+                req.bba_net_fd = -1;
+            }
+            if (req.bba_socket >= 0) {
+                net_close(req.bba_socket);
+                req.bba_socket = -1;
+            }
+            if (started) {
+                NetStop();
+                started = false;
+            }
+        }
+    } bba_net_guard{request, bba_net_started};
+    if (!bba_ok) return false;
+
     // The GameCube adapter: opened here, on the menu's IOS the game keeps,
     // as a Wii game's launch opens it (gc_gcad.h).
     rthid_catalog hid_catalog{};
@@ -709,34 +750,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         request.way_back_view_bytes = sizeof(view);
     }
 
-    request.bba_socket = -1;
-    request.bba_net_fd = -1;
-    request.bba_active = 0;
-    request.bba_peer_port = 0;
-    request.bba_mode = RWP_GC_LAN_OFF;
-    request.bba_host_ip = 0;
-    request.bba_local_port = 0;
-    bool bba_net_started = false;
-    const bool bba_ok = prepare_bba_network(image, request, bba_net_started, error);
-    struct BbaNetGuard {
-        rwp_gc_launch& req;
-        bool& started;
-        ~BbaNetGuard() {
-            if (req.bba_net_fd >= 0) {
-                IOS_Close(req.bba_net_fd);
-                req.bba_net_fd = -1;
-            }
-            if (req.bba_socket >= 0) {
-                net_close(req.bba_socket);
-                req.bba_socket = -1;
-            }
-            if (started) {
-                NetStop();
-                started = false;
-            }
-        }
-    } bba_net_guard{request, bba_net_started};
-    if (!bba_ok) return false;
 
     char reason[512] = "";
     request.error = reason;

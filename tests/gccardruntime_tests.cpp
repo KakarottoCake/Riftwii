@@ -35,9 +35,10 @@ void gc_irq_restore(std::uint32_t saved) { interrupt_state = saved; }
 
 static unsigned alarms_set;
 static std::uint32_t last_alarm_ticks;
-void gc_set_alarm(gc_rt_context*, void*, std::uint32_t ticks) {
+int gc_set_alarm(gc_rt_context*, void*, std::uint32_t ticks) {
     alarms_set++;
     last_alarm_ticks = ticks;
+    return 1;
 }
 void gc_bbanet_kick_worker(gc_rt_context*) {}
 std::uint32_t gc_bbanet_now_ms() { return 0; }

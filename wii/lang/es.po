@@ -6249,6 +6249,9 @@ msgstr "Unirse por internet"
 msgid "Join: {1}"
 msgstr "Unirse: {1}"
 
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "El juego en LAN necesita una tarjeta de memoria en la tarjeta SD. Cambia Tarjeta de memoria o desactiva el juego en LAN."
+
 msgid "LAN play"
 msgstr "Juego en LAN"
 

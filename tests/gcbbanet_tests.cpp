@@ -260,6 +260,9 @@ void TestHubTableExpiryAndRouting() {
     EXPECT_EQ(gc_bbanet_hub_learn(&table, mac8, 0xC6336499u, 49999u, 0xFFFFFF00u, GC_BBA_NET_MAX_JOINERS), 1);
     EXPECT_EQ(gc_bbanet_find_sender(&table, mac8, 0xC6336499u, 49999u, 0xFFFFFF00u), 1);
     EXPECT_EQ(gc_bbanet_expire_peers(&table, 0x00003000u, GC_BBA_NET_PEER_TIMEOUT_MS) >= 1u, true);
+    // mac8 itself must be gone: last seen at 0xFFFFFF00, 12,544 ms before
+    // 0x3000 across the wrap. The count above passes on older joiners alone.
+    EXPECT_EQ(gc_bbanet_find_sender(&table, mac8, 0xC6336499u, 49999u, 0x00003000u), -1);
 
     // Hub routing tests with 3 active joiners (slots 0, 1, 2).
     gc_bbanet_table_reset(&table);

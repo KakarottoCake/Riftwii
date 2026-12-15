@@ -676,6 +676,18 @@ static void bbanet_arp_upsert(struct gc_bbanet_arp_table* table, const uint8_t m
             continue;
         }
         if (bbanet_bytes_eq(e->mac, mac, 6u) || bbanet_bytes_eq(e->ip, ip, 4u)) {
+            /* This console's entry, or the one that had its address. Any
+             * other entry matching the other key is out of date now: drop
+             * it, so a question about its address goes to the network
+             * instead of getting the wrong console (CodeRabbit on #797). */
+            uint32_t j;
+            for (j = i + 1u; j < GC_BBA_NET_PEERS; ++j) {
+                struct gc_bbanet_arp_entry* other = &table->entries[j];
+                if (other->valid != 0u &&
+                    (bbanet_bytes_eq(other->mac, mac, 6u) || bbanet_bytes_eq(other->ip, ip, 4u))) {
+                    other->valid = 0u;
+                }
+            }
             slot = i;
             goto write_slot;
         }

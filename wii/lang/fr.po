@@ -6249,6 +6249,9 @@ msgstr "Rejoindre sur Internet"
 msgid "Join: {1}"
 msgstr "Rejoindre : {1}"
 
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "Le jeu en LAN a besoin d'une carte mémoire sur la carte SD. Changez Carte mémoire ou désactivez le jeu en LAN."
+
 msgid "LAN play"
 msgstr "Jeu en LAN"
 

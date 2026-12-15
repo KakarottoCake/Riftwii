@@ -6249,6 +6249,9 @@ msgstr "インターネットで参加"
 msgid "Join: {1}"
 msgstr "参加: {1}"
 
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "LANプレイにはSDカード上のメモリーカードが必要です。メモリーカードを変えるか、LANプレイをオフにしてください。"
+
 msgid "LAN play"
 msgstr "LANプレイ"
 
