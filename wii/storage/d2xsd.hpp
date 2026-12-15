@@ -23,6 +23,10 @@ namespace riftwii::wii {
 
 // Opens the device (once per IOS) and initialises the card through it.
 bool d2x_sd_open(std::string& error);
+// Right after the reload into the cIOS: as d2x_sd_open, but while the
+// device is not there yet (IOS_Open answers -6) it tries again every 10 ms
+// for up to timeout_ms. waited_ms says how long it took (0: there at once).
+bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms);
 // Before an IOS reload, while the old IOS still runs: closes the handle
 // and goes back to libogc's driver, so the next d2x_sd_open really opens
 // and starts the new IOS's device. reload_ios calls it; libfat must not

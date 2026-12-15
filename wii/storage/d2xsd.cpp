@@ -8,6 +8,7 @@
 #include <ogc/ipc.h>
 #include <ogc/mutex.h>
 #include <sdcard/wiisd_io.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +23,8 @@ constexpr u32 kRead = 0x02;
 constexpr u32 kWrite = 0x03;
 constexpr u32 kIsInserted = 0x04;
 constexpr u32 kSectorBytes = 512;
+// IOS_Open's answer while no module has registered the device yet.
+constexpr s32 kNoSuchDevice = -6;
 constexpr u32 kBounceSectors = 64;
 
 char g_path[] ATTRIBUTE_ALIGN(32) = "/dev/sdio/sdhc";
@@ -162,11 +165,11 @@ const DISC_INTERFACE g_refused = {
     refused_clear,      refused_shutdown,
 };
 
-}  // namespace
-
-bool d2x_sd_open(std::string& error) {
+// One try: opened is IOS_Open's answer (the handle, or a negative error).
+bool open_device(std::string& error, s32& opened) {
     if (g_fd >= 0) return true;
     const s32 fd = IOS_Open(g_path, 1);
+    opened = fd;
     if (fd < 0) {
         error = "cannot open d2x's SD device " + std::string(g_path) + " (" + std::to_string(fd) + ")";
         g_last_error = error;
@@ -184,6 +187,33 @@ bool d2x_sd_open(std::string& error) {
     return true;
 }
 
+}  // namespace
+
+bool d2x_sd_open(std::string& error) {
+    s32 opened = 0;
+    return open_device(error, opened);
+}
+
+bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
+    // d2x registers its SD device a little after the new IOS starts
+    // answering requests. Where IOS acknowledges RiftWii's first request
+    // early (about 150 ms after the reload in the Gecko emulator; a vWii
+    // never raises that bit, so RiftWii waits its full 400 ms there), the
+    // open came too soon: -6, the card was not remounted, d2x turned down
+    // the disc map (-4) or the launch failed a step later, and none of it
+    // reached the log, which is on that card. Seen on every SD launch in
+    // Gecko: IOS249 lost, the game started on IOS250.
+    constexpr int kStepMs = 10;
+    waited_ms = 0;
+    for (;;) {
+        s32 opened = 0;
+        if (open_device(error, opened)) return true;
+        const bool not_there_yet = opened == kNoSuchDevice;
+        if (!not_there_yet || waited_ms >= timeout_ms) return false;
+        usleep(kStepMs * 1000);
+        waited_ms += kStepMs;
+    }
+}
 void d2x_sd_forget() {
     // Under the card's lock, so a transfer from another thread (the
     // screenshot writer) is never halfway through the handle as it goes.
