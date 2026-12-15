@@ -3521,6 +3521,7 @@ static void gc_forget_game(struct gc_rt_context* ctx, int restart) {
             cold->bba_tc_callback = 0u;
             cold->bba_locked = 0u;
             cold->bba_unlock_callback = 0u;
+            cold->bba_card_waiting = 0u;
             cold->bba_ready = 0u;
             gc_zero(cold->bba_alarm, sizeof(cold->bba_alarm));
         }

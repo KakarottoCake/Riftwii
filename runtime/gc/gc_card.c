@@ -284,6 +284,27 @@ static uint32_t real_id(struct gc_card* card) {
     return ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) | ((uint32_t)bytes[2] << 8) | bytes[3];
 }
 
+static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold);
+
+/* The memory card's side of EXI channel 0 while a Broadband Adapter shares
+ * it (device 2), for the emulated card and for a real one standing in as
+ * slot A alike. One device selected and one lock per channel, as on the
+ * console. A refused EXILock is kept per device, as the SDK keeps one per
+ * device, and called once the channel is free (gc_bba_on_alarm). */
+static int chan0_bba_selected(const struct gc_rt_cold* cold) {
+    return cold->bba != 0u && ((const struct gc_bba*)(uintptr_t)cold->bba)->selected;
+}
+
+static int chan0_card_lock_refused(struct gc_rt_cold* cold, uint32_t callback) {
+    if (cold->bba == 0u || cold->bba_locked == 0u) return 0;
+    if (callback != 0u) cold->bba_card_waiting = callback;
+    return 1;
+}
+
+static void chan0_card_unlocked(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
+    if (cold->bba != 0u && (cold->bba_unlock_callback != 0u || cold->bba_card_waiting != 0u)) bba_alarm(ctx, cold);
+}
+
 static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uint32_t fn, uint32_t a0, uint32_t a1,
                             uint32_t a2, uint32_t a3, uint32_t a4, uint32_t* pass) {
     const uint32_t chan = a0;
@@ -308,7 +329,7 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
     }
     *pass = 0;
     if (fn == GC_EXI_SELECT) {
-        if (card->selected) return 0;
+        if (card->selected || chan0_bba_selected(gc_cold(ctx))) return 0;
         real_select(card, a2);
         return 1;
     }
@@ -327,11 +348,13 @@ static uint32_t real_on_exi(struct gc_rt_context* ctx, struct gc_card* card, uin
     }
     if (fn == GC_EXI_SYNC) return 1;  /* every transfer has finished already */
     if (fn == GC_EXI_LOCK) {
+        if (chan0_card_lock_refused(gc_cold(ctx), a2)) return 0;
         card->locked = 1;
         return 1;
     }
     if (fn == GC_EXI_UNLOCK) {
         card->locked = 0;
+        chan0_card_unlocked(ctx, gc_cold(ctx));
         return 1;
     }
     if (fn == GC_EXI_GET_ID) {
@@ -465,7 +488,7 @@ static uint32_t bba_on_exi(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
                                            &cold->bba_unlock_callback, a2);
     } else if (fn == GC_EXI_UNLOCK) {
         cold->bba_locked = 0u;
-        if (cold->bba_unlock_callback != 0u) bba_alarm(ctx, cold);
+        if (cold->bba_unlock_callback != 0u || cold->bba_card_waiting != 0u) bba_alarm(ctx, cold);
         result = 1u;
     } else if (fn == GC_EXI_GET_ID) {
         if (a2 != 0u) {
@@ -526,8 +549,7 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
     if (fn == GC_EXI_SELECT) {
         /* One device selected per EXI channel: not while the Broadband
          * Adapter (channel 0, device 2) is. */
-        if (card->selected) return 0;
-        if (cold->bba != 0u && ((const struct gc_bba*)(uintptr_t)cold->bba)->selected) return 0;
+        if (card->selected || chan0_bba_selected(cold)) return 0;
         card->selected = 1;
         card->count = 0;
         card->cmd[0] = 0;
@@ -549,18 +571,13 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
     if (fn == GC_EXI_DMA) return card_dma(ctx, card, a1, a2, a3, a4);
     if (fn == GC_EXI_SYNC) return 1;
     if (fn == GC_EXI_LOCK) {
-        /* The adapter holds channel 0's one lock: refused, and called back
-         * once it lets go, as the SDK's EXILock does. */
-        if (cold->bba != 0u && cold->bba_locked != 0u) {
-            if (a2 != 0u) cold->bba_unlock_callback = a2;
-            return 0;
-        }
+        if (chan0_card_lock_refused(cold, a2)) return 0;
         card->locked = 1;
         return 1;
     }
     if (fn == GC_EXI_UNLOCK) {
         card->locked = 0;
-        if (cold->bba != 0u && cold->bba_unlock_callback != 0u) bba_alarm(ctx, cold);
+        chan0_card_unlocked(ctx, cold);
         return 1;
     }
     if (fn == GC_EXI_GET_ID) {
@@ -614,11 +631,20 @@ void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
     if (tc != 0u) {
         ((gc_exi_callback_fn)(uintptr_t)tc)(0, os_context);
     }
-    if (cold->bba_unlock_callback != 0u && cold->bba_locked == 0u && (card == 0 || !card->locked)) {
-        /* The caller EXILock refused: channel 0 is free now. */
-        const uint32_t unlocked = cold->bba_unlock_callback;
+    if (cold->bba_locked == 0u && (card == 0 || !card->locked)) {
+        /* Callers EXILock refused: channel 0 is free now. Each tries its
+         * lock again; one that loses to the other is refused and kept
+         * again, as the SDK does. */
+        const uint32_t adapter_waiting = cold->bba_unlock_callback;
+        const uint32_t card_waiting = cold->bba_card_waiting;
         cold->bba_unlock_callback = 0u;
-        ((gc_exi_callback_fn)(uintptr_t)unlocked)((int32_t)GC_BBA_EXI_CHAN, os_context);
+        cold->bba_card_waiting = 0u;
+        if (adapter_waiting != 0u) {
+            ((gc_exi_callback_fn)(uintptr_t)adapter_waiting)((int32_t)GC_BBA_EXI_CHAN, os_context);
+        }
+        if (card_waiting != 0u) {
+            ((gc_exi_callback_fn)(uintptr_t)card_waiting)((int32_t)GC_BBA_EXI_CHAN, os_context);
+        }
     }
     if (bba != 0 && gc_bba_interrupt_pending(bba)) {
         const uint32_t exi =
