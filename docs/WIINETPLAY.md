@@ -8,10 +8,46 @@ were reused: the current `nsmbw_15_mario_moved_{h,g}.png` and
 `nsmbw_16_luigi_moved_{h,g}.png` show the opening movie, and
 `nsmbw_18_longrun_end_{h,g}.png` shows the map. They do not prove that run.
 
-Super Mario Galaxy 2 (USA, SB4E01) now recognizes the host's Nunchuk on
-both consoles. `gal_files_{h,g}.png` shows both pointers at file select;
-`gal_run_{h,g}.png` shows Mario leaning over the Luma in the opening book.
-These are isolated Dolphin runs with empty game saves, not real Wii tests.
+Super Mario Galaxy 2 (USA, SB4E01) reached Sky Station Galaxy in Co-Star
+mode on two Dolphins starting with empty saves. The host moved Mario with
+the Nunchuk and the guest brought him coins. Both screens showed both
+pointers. **The game is not fully in step.** The two consoles sometimes
+showed different animation phases and enemy positions even though none of
+the 1,878 checkpoints reported a mismatch. This was not a real Wii test.
+
+### Galaxy 2 evidence (December 15, 2026)
+
+Each name below refers to the host and guest screenshots in `.local/shots/`
+(`_h.png` and `_g.png`). In the Sky Station run the bridge saved the last
+rendered image when each console reached the requested controller update.
+That is not necessarily the same rendered frame.
+
+- Earlier runs: `gal_files` shows both pointers at file select; `gal_run`
+  shows Mario leaning over the Luma in the opening book.
+- `gal_road27` (34115): different shots of Bowser. Both later reached the
+  Launch Star (`gal_fly26`, 89314) and chose the same mission (`gal_mission26`, 92830).
+- `gal_idle26` (98449): both show the Co-Star instructions. Only the guest
+  pressed A to dismiss them (`gal_costar26`, 99926). Its pointer swept over
+  Star Bits while Mario stood still. `gal_grab26` (101521) shows three on
+  the host versus two on the guest; both reached five in `gal_move26` (101639).
+- `gal_collect26` (106019), `gal_deliver26` (107743) and `gal_carry26`
+  (107880): the guest picked up coins while Mario slept. `gal_finish26`
+  (108092) shows Mario farther along the path with two coins on both screens.
+- `gal_finalSky` (112692): three coins, five Star Bits and matching pointers,
+  but the enemy near the sign is in different places. At update 112695 both
+  reported `ckpt=1878`, `ldig=2888428702`, `lrd=10100`, `stop=0`, `desync=0`.
+  The loader logged `rng 0x00000000`. The separately sampled word at
+  `0x80a55d8c` differed (`0x6acc4b69` vs `0x39f91703`); it is not a verified
+  game-state check. The cause of the timing difference remains open.
+
+The loader logged `MEM1 16192 B, MEM2 9824 B`. At 60 updates per second,
+each console sent 8 packets and 254 payload bytes per second while idle
+(110790). During stick movement, pointer sweeps and guest A presses (110916),
+the host sent 20 packets / 666 bytes and the guest 18 packets / 596 bytes
+per second. These are individual 60-update samples, not averages. Pointer
+sampling stayed at every other update. Stills cannot establish smoothness.
+This run used the reconnect-test DOL and legacy configuration. The shared
+setup keys were checked by host tests, not through the new setup screen.
 
 Keep both remotes active. At update 21463 in a separate run, the guest's
 remote disconnected and the guest missed the host's confirmation click
