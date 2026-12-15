@@ -45,6 +45,8 @@ struct GcImage {
     bool screen_offset_set = false;  // the game is told the Wii's screen position
     int screen_offset = 0;           // that position, -32 to 32 (the Wii's IPL.DH)
     std::uint32_t volume_boost_db = 0;  // its Volume boost: 0, 3 or 6 dB louder
+    std::string lan_mode = "off";       // "off", "lan", "host" or "join" (the game's LAN play option)
+    std::string lan_host{};             // host IPv4 or host name (optional :port) for "join"
     // On the USB drive: the d2x slot picked for the game (0: RiftWii's
     // choice), and, once the launch has found them, the file's pieces in
     // the drive's sectors with its size (the request's usb_fragments).

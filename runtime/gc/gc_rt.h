@@ -137,9 +137,8 @@ struct gc_rt_header {
     uint32_t veneers;
     uint32_t front_bytes;
     uint32_t fatal_report;
-#ifdef RT_TEST_BUILD
     uint32_t hook_net_frame, replay_net_frame, continue_net_frame, hook_net_clock, hook_net_tick;
-#endif
+    uint32_t hook_net_poll;
 };
 
 /* libogc. A game built on libogc (Sonic Riders Tournament Edition, a
@@ -823,7 +822,6 @@ struct gc_rt_cold {
      * placed only when the bba test switch is on and the EXI hooks went
      * in (0: no adapter). */
     uint32_t bba;
-    uint32_t bba_block_bytes;       /* EXI control block stride: 0x40, or 0x38 for the 2001 SDK */
     uint8_t bba_mac[6];
     uint8_t bba_mac_pad[2];
     uint32_t bba_irq_pending;
@@ -840,8 +838,18 @@ struct gc_rt_cold {
     uint32_t bba_broadcast_ip;      /* subnet broadcast IPv4 address */
     /* EXILock's callback from a caller refused because channel 0 was
      * taken, called when it's free again (0: none waiting). */
-    uint32_t bba_unlock_callback;
-    uint32_t bba_net_pad;
+    uint32_t bba_unlock_callback;  /* the adapter's EXILock that was refused */
+    uint32_t bba_card_waiting;     /* the memory card's EXILock that was refused */
+    /* The game's own SDK holds channel 0's lock for device 1 (SRAM and
+     * the clock): its EXILock passed through while the channel was free.
+     * EXIUnlock names no device, so this says whose an unlock is. */
+    uint32_t chan0_dev1_locked;
+    uint32_t bba_dev1_waiting;     /* device 1's EXILock that was refused */
+    /* Alarms in a row that found only the SDK's lock bit set (device 1's
+     * unlock still on its way through the SDK); capped so a bit that stays
+     * set can't keep the alarm going. Device 1's next unlock sets the alarm
+     * again anyway. */
+    uint32_t chan0_sdk_retries;
 };
 #define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
@@ -902,7 +910,7 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
 void gc_on_di_start(struct gc_rt_context* ctx);
 /* Sets `alarm` (GC_ALARM_BYTES) to call the blob `ticks` from now, through
  * OSSetAlarm or libogc's alarms. Shared with gc_card.c. */
-void gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks);
+int gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks);
 void gc_on_fatal(struct gc_rt_context* ctx, uint32_t exception, uint32_t os_context, uint32_t dsisr, uint32_t dar);
 void gc_on_stray(struct gc_rt_context* ctx, uint32_t os_context, uint32_t ctr);
 /* Controllers own separate request buffers, so storage ownership only
@@ -936,6 +944,7 @@ int32_t gc_sd_write(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, 
 int gc_sd_read(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, uint32_t target);
 uint32_t gc_ipc_take(void);
 void gc_bbanet_kick_worker(struct gc_rt_context* ctx);
+uint32_t gc_bbanet_now_ms(void);
 #endif
 
 #endif
