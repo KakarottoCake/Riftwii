@@ -496,6 +496,9 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
             gc_bba_reset(bba, cold->bba_mac);
             cold->bba_ready = 1u;
         }
+        if (cold->bba_irq_pending != 0u && cold->bba_alarm_set == 0u) {
+            bba_alarm(ctx, cold);
+        }
         if (gc_bba_handles_exi(fn, chan, a1, bba->selected, cold->bba_locked)) {
             *pass = 0;
             return bba_on_exi(ctx, cold, card, bba, fn, a1, a2, a3, a4);
@@ -521,7 +524,10 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
      * Wii U, 2612-457; Dolphin trace: activity +15 a heartbeat, 0 reads or
      * writes, no leave in 9,900 pad reads with the combo held). */
     if (fn == GC_EXI_SELECT) {
+        /* One device selected per EXI channel: not while the Broadband
+         * Adapter (channel 0, device 2) is. */
         if (card->selected) return 0;
+        if (cold->bba != 0u && ((const struct gc_bba*)(uintptr_t)cold->bba)->selected) return 0;
         card->selected = 1;
         card->count = 0;
         card->cmd[0] = 0;
@@ -543,6 +549,12 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
     if (fn == GC_EXI_DMA) return card_dma(ctx, card, a1, a2, a3, a4);
     if (fn == GC_EXI_SYNC) return 1;
     if (fn == GC_EXI_LOCK) {
+        /* The adapter holds channel 0's one lock: refused, and called back
+         * once it lets go, as the SDK's EXILock does. */
+        if (cold->bba != 0u && cold->bba_locked != 0u) {
+            if (a2 != 0u) cold->bba_unlock_callback = a2;
+            return 0;
+        }
         card->locked = 1;
         return 1;
     }
@@ -613,8 +625,11 @@ void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
             (card != 0 && card->ecb != 0u)
                 ? *(const uint32_t*)(uintptr_t)(card->ecb + GC_BBA_IRQ_CHAN * cold->bba_block_bytes)
                 : 0u;
-        cold->bba_irq_pending = 0u;
+        /* No handler yet: stays pending, and the next EXI call sets the
+         * alarm again (gc_on_exi). */
+        cold->bba_irq_pending = 1u;
         if (exi != 0u) {
+            cold->bba_irq_pending = 0u;
             ((gc_exi_callback_fn)(uintptr_t)exi)((int32_t)GC_BBA_IRQ_CHAN, os_context);
             if (gc_bba_interrupt_pending(bba)) {
                 cold->bba_irq_pending = 1u;
