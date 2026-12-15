@@ -223,6 +223,10 @@ bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
         const bool not_there_yet = opened == kNoSuchDevice;
         if (!not_there_yet || waited_ms >= timeout_ms) return false;
         usleep(kStepMs * 1000);
+        // No new try once the limit has passed during the pause; a try
+        // already under way may still end a little after it.
+        waited_ms = static_cast<int>(ticks_to_millisecs(gettime() - started));
+        if (waited_ms >= timeout_ms) return false;
     }
 }
 
