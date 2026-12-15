@@ -76,6 +76,7 @@ headers, generated data and assets with the code that uses them.
 | The Wii Remote log, the Bluetooth trace and the Wii U Pro Controller translator | `runtime/wlog/`, `runtime/rtwlog.h`, `runtime/rtpro.c`, `wii/hooks/wpadhook.cpp`, `src/patching/wpadlog.cpp`, `docs/BLUETOOTH.md` |
 | RiftWii's own crash screen | `wii/core/crash.cpp` |
 | Online play (Wiimmfi, WiiLink WFC) | `src/patching/wfcpatch.cpp`, `wii/launch/wfc.cpp`, `vendor-wwfc/` |
+| Netplay: one game on several Wiis, only the players' input sent (test builds; [NETPLAY-DESIGN.md](NETPLAY-DESIGN.md)) | GameCube: `runtime/gc/gc_netplay.c`, `gc_net_advance` in `runtime/gc/gc_rt.c`, the netplay finders in `plugins/gamecube/gcnative.cpp`, [NETPLAY.md](NETPLAY.md); Wii: `runtime/rtwnet.c`, `runtime/wiinet/`, `wii/hooks/wiinethook.cpp`, `src/net/wiinetconfig.cpp`, `src/patching/wiinetsearch.cpp`, `tests/wiinetplay_tests.cpp`, [WIINETPLAY.md](WIINETPLAY.md) |
 | Video mode, borders, deflicker | `src/patching/videopatch.cpp` |
 | Game language | `src/patching/gamelang.cpp` |
 | Fixes for particular games, automatic cIOS choice (from USB Loader GX) | `src/patching/gxpatches.cpp`, `src/patching/gxkirby.inc` (`tools/gx_kirby_table.py`), the GX lines in `wii/launch/boot.cpp`, `image_cios_order` in `wii/storage/usbcatalog.cpp` |
