@@ -3,9 +3,12 @@
 // The actual d2x SD client (wii/storage/d2xsd.cpp) against a mocked IOS
 // that reloads: a handle from before a reload must not be used after it
 // (#270), so the next open really opens and starts the new IOS's device.
+// And right after a reload, d2x's device may not be there yet: the launch
+// waits for it (d2x_sd_open_waiting).
 #include "d2xsd.hpp"
 
 #include <gccore.h>
+#include <ogc/lwp_watchdog.h>
 #include <ogc/mutex.h>
 #include <sdcard/wiisd_io.h>
 
@@ -33,6 +36,10 @@ constexpr s32 kIpcNotFound = -6;  // what IOS answers for a descriptor it does n
 struct MockIos {
     unsigned generation = 1;
     bool has_sdhc = true;  // the IOS has d2x's /dev/sdio/sdhc
+    unsigned opens_before_ready = 0;  // d2x registers the device only after this many opens
+    s32 missing_answer = kIpcNotFound;  // what IOS_Open answers while the device is not there
+    u64 clock_ms = 0;
+    u64 open_ms = 0;  // how long each IOS_Open takes on the test's clock
     s32 init_result = 0;
     s32 live_fd = -1;
     unsigned live_generation = 0;
@@ -204,8 +211,65 @@ void test_held_card_refuses_until_the_reload() {
     }
 }
 
+// Right after the reload, d2x registers its SD device a little later than
+// the new IOS starts answering: the wait tries again while IOS_Open says
+// -6, and counts the time the opens took (Gecko: 22 ms, every SD launch).
+void test_wait_for_the_device_after_reload() {
+    start_over();
+    riftwii::wii::use_d2x_sd(true);
+    ios.opens_before_ready = 3;
+    ios.open_ms = 5;
+    std::string error;
+    int waited_ms = -1;
+    CHECK(riftwii::wii::d2x_sd_open_waiting(error, 2000, waited_ms));
+    CHECK(ios.opens == 4 && ios.inits == 1);
+    CHECK(waited_ms == 20);
+    CHECK(ios.is_live(riftwii::wii::d2x_sd_fd()));
+    CHECK(riftwii::wii::d2x_sd_last_error().empty());
+    CHECK(ios.lock_depth == 0 && ios.deepest_lock >= 1);  // each try under the card's lock
+    // Already open: no new open, no wait.
+    CHECK(riftwii::wii::d2x_sd_open_waiting(error, 2000, waited_ms));
+    CHECK(ios.opens == 4 && waited_ms == 0);
+}
+
+// A device that never appears stops at the limit, with IOS's answer kept.
+void test_wait_gives_up_at_the_limit() {
+    start_over();
+    riftwii::wii::use_d2x_sd(true);
+    ios.has_sdhc = false;
+    ios.open_ms = 10;
+    std::string error;
+    int waited_ms = -1;
+    CHECK(!riftwii::wii::d2x_sd_open_waiting(error, 50, waited_ms));
+    CHECK(ios.opens == 5);
+    CHECK(waited_ms == 50);
+    CHECK(error.find("cannot open d2x's SD device /dev/sdio/sdhc (-6)") != std::string::npos);
+    CHECK(riftwii::wii::d2x_sd_fd() == -1);
+}
+
+// Any other answer is not "not there yet": no second try.
+void test_wait_does_not_retry_other_failures() {
+    start_over();
+    riftwii::wii::use_d2x_sd(true);
+    ios.has_sdhc = false;
+    ios.missing_answer = -1;
+    std::string error;
+    int waited_ms = -1;
+    CHECK(!riftwii::wii::d2x_sd_open_waiting(error, 2000, waited_ms));
+    CHECK(ios.opens == 1);
+
+    start_over();
+    riftwii::wii::use_d2x_sd(true);
+    ios.init_result = -4;
+    CHECK(!riftwii::wii::d2x_sd_open_waiting(error, 2000, waited_ms));
+    CHECK(ios.opens == 1 && ios.inits == 1 && ios.closes == 1);
+    CHECK(error.find("could not start the card (-4)") != std::string::npos);
+}
+
 }  // namespace
 
+u64 gettime() { return ios.clock_ms; }
+u64 ticks_to_millisecs(u64 ticks) { return ticks; }
 const DISC_INTERFACE __io_wiisd = {
     DEVICE_TYPE_WII_SD, FEATURE_MEDIUM_CANREAD | FEATURE_MEDIUM_CANWRITE | FEATURE_WII_SD,
     libogc_startup,     libogc_none,
@@ -217,7 +281,9 @@ s32 IOS_Open(const char* path, u32 mode) {
     CHECK(std::string(path) == "/dev/sdio/sdhc" && mode == 1);
     CHECK(ios.live_fd == -1);  // one handle at a time
     ++ios.opens;
-    if (!ios.has_sdhc) return kIpcNotFound;
+    ios.clock_ms += ios.open_ms;
+    if (!ios.has_sdhc) return ios.missing_answer;
+    if (ios.opens <= ios.opens_before_ready) return kIpcNotFound;
     // Numbers start over in each IOS, so the new handle may well have the
     // old one's number.
     ios.live_fd = 17;
@@ -279,6 +345,9 @@ int main() {
     test_missing_device_after_reload();
     test_forget_without_a_handle();
     test_held_card_refuses_until_the_reload();
+    test_wait_for_the_device_after_reload();
+    test_wait_gives_up_at_the_limit();
+    test_wait_does_not_retry_other_failures();
     if (failures == 0) std::cout << "d2x SD handle is opened and started again after every IOS reload\n";
     return failures == 0 ? 0 : 1;
 }
