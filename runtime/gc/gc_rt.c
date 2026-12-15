@@ -2720,6 +2720,11 @@ static int gc_io_start(struct gc_rt_context* ctx, uint32_t job) {
         }
     }
     if (ctx->io_stack == 0 || ctx->io_job != 0 || ctx->storage_busy || ctx->io_pending != 0 || ctx->ipc_sending) {
+        /* A job whose alarm couldn't be set (a libogc game with none free,
+         * at its start or at a resume) has nothing left to run it: set the
+         * alarm again now, as the game calls through here often, so the
+         * job goes on once the game frees one (DeepSeek on #797). */
+        if (ctx->io_job != 0 && !ctx->io_queued && !ctx->io_running) gc_io_arm(ctx);
         gc_irq_restore(msr);
         return 0;
     }
