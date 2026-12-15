@@ -191,6 +191,9 @@ typedef struct rwp_gc_launch {
     /* The UDP port frames are sent to (0: RiftWii's LAN port). Only a test
      * build's switch file changes it, for two Dolphins on one PC. */
     uint32_t bba_peer_port;
+    /* Test launch only. Exchange the staged card before the SD handoff. */
+    uint32_t netplay_role, netplay_delay, netplay_jitter;
+    uint32_t (*sync_card)(uint8_t* card, uint32_t bytes, const uint8_t* disc);
 
     /* Out: the reason when launch returns RWP_LAUNCH_FAILED. */
     char* error;

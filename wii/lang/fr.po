@@ -6159,6 +6159,9 @@ msgstr "La recherche USB attend les requêtes précédentes. Réessayez plus tar
 msgid "libogc // USB storage request lifetime and interface reference."
 msgstr "libogc // référence pour la gestion des requêtes et les interfaces de stockage USB."
 
+msgid "netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network."
+msgstr "netslug-wii de MrBean35000vr et Chadderz : synchroniser les jeux en réseau."
+
 msgid "# Code in RiftWii"
 msgstr "# Code dans RiftWii"
 

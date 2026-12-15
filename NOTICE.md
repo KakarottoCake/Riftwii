@@ -127,6 +127,12 @@ WOFF2 unpacking (the menu font is a plain TTF).
 
 ## Design provenance
 
+[netslug-wii](https://github.com/MrBean35000vr/netslug-wii) by MrBean35000vr
+and Chadderz (`master`, `d51d48d56ebc6d4ba44c0408b8ba0b23bc9340c9` on
+December 14, 2026; MIT/zlib files in a GPL-2.0 labelled repository): design
+reference for waiting for each frame's inputs, timing disc completions and
+sharing a host random seed. No code copied.
+
 RiftWii is a clean-room implementation. No Riivolution source code was
 copied. For 2.0, Riivolution's source was read for behaviour
 only (how its choices files and macros work), never copied. Behavioural references used, all publicly available:

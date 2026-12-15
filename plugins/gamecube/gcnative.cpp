@@ -20,6 +20,7 @@
 
 #include "gc_bba.h"
 #include "gc_bbanet.h"
+#include "gc_netplay.h"
 #include "gc_bt.h"
 #include "gc_gcad.h"
 #include "gc_card.h"
@@ -2540,7 +2541,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 #endif
     // Repeated traces add SD traffic. Enable them only for a diagnostic
     // run, never as part of normal controller polling.
-    const bool test_trace = stat("sd:/riftwii/gc/test/trace", &st_press) == 0;
+    const bool test_trace = extras.netplay_role || stat("sd:/riftwii/gc/test/trace", &st_press) == 0;
     const bool test_sd_slow = stat("sd:/riftwii/gc/test/sd_slow", &st_press) == 0;
     // A test of the way back (gc_rt.h's GC_FLAG_LEAVE).
     const bool test_leave = player_test_switch("leave");
@@ -2560,7 +2561,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const bool test_mem2_code = player_test_switch("mem2code");
     // And of the GameCube Broadband Adapter on EXI channel 0, device 2
     // (gc_bba.h, docs/GCNET.md).
-    const bool test_bba = player_test_switch("bba");
+    const bool test_bba = !extras.netplay_role && player_test_switch("bba");
     // And of a two-disc game's change, in a game that never asks for one
     // (GC_FLAG_DISC_TEST): on only when there is a second disc.
     const bool test_disc_change = player_test_switch("discchange");
@@ -2948,6 +2949,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // named one (the launch's card_path, else gc_card_path), made and formatted the first time. Its whole image goes to MEM2 at the
     // jump, and the blob writes what the game saves back to its sectors.
     std::vector<std::uint8_t> card_image;
+#ifdef RT_TEST_BUILD
+    std::uint32_t session = 0;
+#endif
     std::vector<gc_card_run> card_runs;
     // (The memory card's backup, sd:/riftwii/gc/backups/, is made by the
     // DOL before the plugin starts: wii/launch/gcplugin.cpp.)
@@ -3081,6 +3085,15 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 if (f) std::fclose(f);
                 forget_sd_layout();
             }
+#ifdef RT_TEST_BUILD
+            if (extras.netplay_role) {
+                if (!ready || other_size || !extras.sync_card || rvz || !extras.netplay_delay || extras.netplay_delay > 12 ||
+                    !(session = extras.sync_card(card_image.data(), GC_CARD_BYTES, boot.data()))) {
+                    error = "The two copies could not agree on the disc, delay and memory card.";
+                    return false;
+                }
+            }
+#endif
             // The unlocked emulated card makes the SDK check SRAM's flash ID
             // and its checksum before VerifyID. Store the card's ID there as
             // a GameCube's mount does, preserving the serial that saves bind
@@ -3193,7 +3206,15 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // The GameCube Broadband Adapter's state (gc_bba.h), when the test switch is on.
     const std::uint32_t bba_addr = test_bba ? mem2_take(sizeof(gc_bba)) : 0;
     const std::uint32_t bba_net_addr =
-        (bba_addr != 0 && extras.bba_socket >= 0 && extras.bba_net_fd >= 0) ? mem2_take(sizeof(gc_bbanet_state)) : 0;
+        ((bba_addr || extras.netplay_role) && extras.bba_socket >= 0 && extras.bba_net_fd >= 0)
+            ? mem2_take(sizeof(gc_bbanet_state)) : 0;
+#ifdef RT_TEST_BUILD
+    const auto play_addr = extras.netplay_role ? mem2_take(sizeof(gc_netplay)) : 0;
+    if (extras.netplay_role && (!play_addr || !bba_net_addr || !session || card_runs.empty())) {
+        error = "Netplay could not set up the card or network.";
+        return false;
+    }
+#endif
     // The controllers' calibrations, when any is stored (rtpadcal.h).
     const std::uint32_t pad_cal_addr = extras.pad_calibration != nullptr ? mem2_take(sizeof(rtpadcal_table)) : 0;
     const std::uint32_t crash_addr = mem2_take(GC_CRASH_SCREEN_BYTES);  // the card, then the strip
@@ -3605,6 +3626,29 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         net->local_ip = extras.bba_ip;
         net->broadcast_ip = extras.bba_broadcast_ip;
         net->peer_port = extras.bba_peer_port;
+#ifdef RT_TEST_BUILD
+        if (play_addr) {
+            net->netplay = play_addr;
+            static_cast<gc_rt_cold*>(staged(cold_addr))->bba_net = bba_net_addr;
+            auto* play = static_cast<gc_netplay*>(staged(play_addr));
+            std::memset(play, 0, sizeof(*play));
+            play->session = session;
+            // Derive the starting clock from the host's shared card header.
+            play->seed = be32(card_image.data()) ^ be32(card_image.data() + 4);
+            // Movie decoders prefetch against the audio clock. Skipping a
+            // movie can discard a different number of queued frames on each
+            // machine. They must not consume game-data sequence numbers.
+            for (const auto& file : find_gc_fst_files_ending(fst, ".thp", 16)) {
+                auto& range = play->media[play->media_count++];
+                range.start = file.offset;
+                range.bytes = file.size;
+            }
+            play->role = extras.netplay_role;
+            play->delay = extras.netplay_delay;
+            play->jitter = extras.netplay_jitter;
+            logf("GameCube: controller sync uses state at %08x and socket data at %08x.\n", play_addr, bba_net_addr);
+        }
+#endif
         std::memcpy(net->mac, extras.bba_mac.data(), sizeof(net->mac));
     }
     ctx->io_buffer = io_buffer_addr;
@@ -4019,6 +4063,43 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // go in there.
         std::uint32_t pad_read = find_pad_read(code);
         if (pad_read == 0) pad_read = find_pad_read_gcc(code);
+#ifdef RT_TEST_BUILD
+        if (main_program && play_addr) {
+            // Only verified loops: sampling from an interrupt would let extra
+            // retraces consume presses while the main thread waits for UDP.
+            struct FrameHook {
+                const char* id;
+                unsigned revision, update, registration, callback;
+                unsigned random_words[3], clock_calls[6];
+            };
+            static const FrameHook hooks[] = {
+                {"GMPE01", 1, 0x8002e910, 0x80005a90, 0x80005cb4,
+                 {0x801d342c, 0x801d3d10, 0x801d3f14},
+                 {0x80032624, 0x800326d0, 0x800327a4, 0x80058be8, 0x80059fa8, 0x8005fb04}},
+            };
+            auto* play = static_cast<gc_netplay*>(staged(play_addr));
+            for (const auto& hook : hooks) {
+                if (std::memcmp(boot.data(), hook.id, 6) || boot[7] != hook.revision || !pad_read ||
+                    code.at(hook.update) != 0x9421fff0 || code.at(hook.registration) != 0x38635cb4 ||
+                    code.at(hook.callback) != 0x9421ffb0 || !h.hook_net_frame) continue;
+                // Three lazy seeds, two save timestamps and a second clock seed.
+                // Never replace the SDK clock used by alarms or busy waits.
+                bool verified = true;
+                for (auto site : hook.clock_calls)
+                    if (bl_target(site, code.at(site)) != 0x800bae5c) verified = false;
+                if (!verified) continue;
+                for (auto site : hook.clock_calls) code.put(site, branch(site, blob_addr + h.hook_net_clock) | 1);
+                code.put(hook.registration, 0x38600000); // No periodic sampling callback.
+                replay_hook(hook.update, h.hook_net_frame, h.replay_net_frame, h.continue_net_frame);
+                play->callback = hook.callback;
+                std::memcpy(play->random_word, hook.random_words, sizeof(play->random_word));
+            }
+            if (!play->callback) {
+                error = "No verified netplay frame hook for this disc.";
+                return false;
+            }
+        }
+#endif
         const std::uint32_t si_types = find_gc_si_type_cache(code.ranges(), pad_read);
         // A structural match must name a complete array in the game's own
         // data/BSS. Never follow an inferred pointer into code or free memory.

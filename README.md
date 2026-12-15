@@ -89,6 +89,9 @@ against USB loading. RiftWii exists to finally get past that.
 
 ## Credits
 
+MrBean35000vr and Chadderz's [netslug-wii](https://github.com/MrBean35000vr/netslug-wii)
+showed how to keep controllers and disc reads in step over a network.
+
 RiftWii stands on a lot of other people's work. [CREDITS.md](CREDITS.md)
 thanks each project and person, and [NOTICE.md](NOTICE.md) lists every
 piece of third-party code with where it came from and its license.

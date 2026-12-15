@@ -6,6 +6,14 @@
 #include "gc_rt.h"
 #include "gc_bba.h"
 #include "gc_bbanet.h"
+#if defined(RT_TEST_BUILD) && !defined(RT_RVZ)
+#define GC_NETPLAY
+#include "gc_netplay.h"
+static struct gc_netplay* gc_play(struct gc_rt_context* ctx) {
+    struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)gc_cold(ctx)->bba_net;
+    return net ? (struct gc_netplay*)(uintptr_t)net->netplay : 0;
+}
+#endif
 #include "gc_bt.h"
 #include "gc_card.h"
 #include "gc_gcad.h"
@@ -627,6 +635,11 @@ static int32_t gc_trace(struct gc_rt_context* ctx, uint32_t where) {
     for (i = 0; i < 5; ++i) w[GC_TR_CRASH_R1 + i] = cold->crash_gpr[i];
     for (i = 0; i < 4; ++i) w[GC_TR_CRASH_CHAIN + i] = cold->crash_chain[i];
     w[GC_TR_CRASH_WORD] = cold->crash_word;
+#ifdef GC_NETPLAY
+    if (where == GC_TRACE_BEAT && gc_play(ctx) && gc_play(ctx)->mismatch) {
+        w[GC_TR_CRASH_WORD] = gc_play(ctx)->mismatch;
+    }
+#endif
     w[GC_TR_GUARD_HITS] = ctx->guard_hits;
     w[GC_TR_GUARD_FIRST_REQUEST] = ctx->guard_first_request;
     w[GC_TR_GUARD_FIRST_OFFSET] = ctx->guard_first_offset;
@@ -916,6 +929,21 @@ static void gc_read_step(struct gc_rt_context* ctx) {
     __asm__ volatile("mftb %0" : "=r"(now));
     spent = now - ctx->read_started;
     wait = ctx->read_drive_ticks > spent ? ctx->read_drive_ticks - spent : 0;
+#ifdef GC_NETPLAY
+    if (gc_play(ctx)) {
+        struct gc_netplay* play = gc_play(ctx);
+        unsigned index;
+        play->pending_read = 1;
+        for (index = 0; index < play->media_count; ++index) {
+            if (ctx->last_offset - play->media[index].start < play->media[index].bytes) {
+                ++play->media_reads;
+                play->pending_read = 0;
+                break;
+            }
+        }
+        wait += (now % (play->jitter + 1)) * 60750u;
+    }
+#endif
     gc_complete_after(ctx, ctx->read_cb, ctx->read_failed ? GC_DI_DE : GC_DI_TC, wait);
 }
 
@@ -1392,6 +1420,20 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
     }
     {
         const uint32_t type = ctx->pending_type;
+#ifdef GC_NETPLAY
+        struct gc_netplay* play = gc_play(ctx);
+        if (play && play->pending_read) {
+            if (!gc_net_release_read(play)) {
+                /* A blocking DVD request may have put the main thread to
+                 * sleep. Keep fetching the host's schedule from this alarm. */
+                gc_io_start(ctx, GC_IO_NET);
+                gc_arm(ctx, 303750u);
+                return;
+            }
+            ++play->completed;
+            play->pending_read = 0;
+        }
+#endif
         ctx->alarms++;
         ctx->pending_cb = 0;
         ctx->pending_type = 0;
@@ -1739,6 +1781,9 @@ static void bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         return;
     }
     dest_ip = gc_bbanet_dest_ip(&net->peers, net->tx_buf + GC_BBA_NET_HEADER_BYTES, net->broadcast_ip);
+#ifdef GC_NETPLAY
+    if (net->netplay) dest_ip = net->broadcast_ip;
+#endif
     for (i = 0; i < 16u; ++i) net->tx_params[i] = 0u;
     net->tx_params[0] = (uint32_t)net->socket;
     net->tx_params[1] = GC_BBA_IOS_NONBLOCK;
@@ -1771,6 +1816,9 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
     const uint8_t* frame = 0;
     uint32_t frame_len = 0u;
     const uint8_t* from_bytes = (const uint8_t*)net->rx_from;
+#ifdef GC_NETPLAY
+    if (!net->netplay)
+#endif
     if (bba == 0 || (bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) == 0u) return;
     for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
     net->rx_params[0] = (uint32_t)net->socket;
@@ -1795,6 +1843,19 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         net->last_error = result;
         return;
     }
+#ifdef GC_NETPLAY
+    if (net->netplay) {
+        struct gc_netplay* play = gc_play(ctx);
+        if (net->rx_from[1] == net->broadcast_ip &&
+            (!(net->rx_from[0] & 65535u) || (net->rx_from[0] & 65535u) == net->peer_port) &&
+            gc_net_receive(play, net->rx_buf, (uint32_t)result)) {
+            ++net->rx_frames;
+            ++play->current.received;
+            play->current.received_bytes += result;
+        } else ++net->rx_refused;
+        return;
+    }
+#endif
     if ((uint32_t)result > GC_BBA_NET_BUF_BYTES ||
         !gc_bbanet_decode(net->rx_buf, (uint32_t)result, &frame, &frame_len)) {
         net->rx_refused++;
@@ -1817,6 +1878,36 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
     struct gc_bba* bba = (struct gc_bba*)(uintptr_t)cold->bba;
     struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
     int did_tx;
+#ifdef GC_NETPLAY
+    if (net && net->netplay) {
+        struct gc_netplay* play = gc_play(ctx);
+        uint32_t now = gc_timebase();
+        unsigned drain;
+        if (now - play->rate_start >= 60750000u) {
+            play->previous = play->current;
+            play->current.sent = play->current.sent_bytes = 0;
+            play->current.received = play->current.received_bytes = 0;
+            play->rate_start = now;
+        }
+        if (gc_net_due(play, now - play->last_send)) {
+            uint32_t before = net->tx_frames;
+            net->tx_len = gc_net_encode(play, net->tx_buf);
+            play->advertised = play->sampled;
+            play->last_send = now;
+            bbanet_do_send(ctx, cold, net);
+            if (net->tx_frames != before) {
+                ++play->current.sent;
+                play->current.sent_bytes += net->tx_len;
+            }
+        }
+        for (drain = 0; drain < 4; ++drain) {
+            uint32_t before = net->rx_frames + net->rx_refused;
+            bbanet_do_recv(ctx, cold, bba, net);
+            if (net->rx_frames + net->rx_refused == before) break;
+        }
+        return;
+    }
+#endif
     if (bba == 0 || net == 0 || net->socket < 0 || net->net_fd < 0) return;
     did_tx = net->tx_pending != 0u;
     if (did_tx) bbanet_do_send(ctx, cold, net);
@@ -3167,6 +3258,49 @@ static void gc_calibrate_own_ports(const struct gc_rt_context* ctx, uint8_t* sta
     }
 }
 
+#ifdef GC_NETPLAY
+uint64_t gc_net_clock(struct gc_rt_context* ctx) {
+    const struct gc_netplay* play = gc_play(ctx);
+    return play->seed + (uint64_t)play->frame * 1012500u;
+}
+
+/* The main thread, never the retrace interrupt. Stay on this update while
+ * a read or its completion is pending. Interrupts run between checks, so
+ * IOS, disc callbacks, audio and the network stack keep making progress. */
+void gc_net_frame(struct gc_rt_context* ctx) {
+    struct gc_netplay* play = gc_play(ctx);
+    int sampled = 0;
+    if (!play) return;
+    for (;;) {
+        uint32_t msr = gc_irq_off();
+        uint32_t now = gc_timebase();
+        int clear = !ctx->read_state && (!ctx->pending_type ||
+                    (play->role == GC_NET_GUEST && play->pending_read));
+        if (clear && !sampled) sampled = gc_net_sample_input(play);
+        if (!ctx->io_job && clear && (gc_net_due(play, now - play->last_send) ||
+            ((!sampled || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
+            if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
+        }
+        if (clear && sampled && gc_net_ready(play)) {
+            ++play->frame;
+            if (!(play->frame % 60)) {
+                uint32_t hash = 2166136261u;
+                unsigned index;
+                for (index = 0; index < 3; ++index) {
+                    hash ^= *(volatile uint32_t*)(uintptr_t)play->random_word[index];
+                    hash *= 16777619u;
+                }
+                gc_net_checkpoint(play, hash);
+            }
+            gc_irq_restore(msr);
+            break;
+        }
+        gc_irq_restore(msr);
+    }
+    ((void (*)(void))(uintptr_t)play->callback)();
+}
+#endif
+
 uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t result) {
     const uint32_t n = ctx->pad_reads++;
     const uint32_t previous_native = ctx->native_ports;
@@ -3217,6 +3351,16 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
             gc_bt_fill(bt, (uint8_t*)(uintptr_t)status, native, ctx->pad_idle);
         }
     }
+#ifdef GC_NETPLAY
+    if (status && gc_play(ctx)) {
+        struct gc_netplay* play = gc_play(ctx);
+        uint8_t* pads = (uint8_t*)(uintptr_t)status;
+        unsigned field;
+        for (field = 0; field < 10; ++field) play->live.data[field] = pads[10] ? 0 : pads[field];
+        gc_net_pads(play, pads);
+        result = 0xc0000000u;
+    }
+#endif
     ctx->pad_filled_errs = gc_pad_errors((const uint8_t*)(uintptr_t)status);
     /* Before the test presses below: only a real fill makes a port played. */
     ctx->pad_played = gc_ports_played(ctx->pad_raw_errs, ctx->pad_filled_errs, ctx->pad_idle);

@@ -38,6 +38,8 @@ RSA Data Security, Inc. MD4 Message-Digest Algorithm; MD5 derived from the RSA D
 
 # Learned from
 
+netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.
+
 dolxz by FIX94 (MIT) // the idea of the packed boot.dol (RiftWii's own stub and format).
 
 libruntimeiospatch by Joseph Jordan, damysteryman, Christopher Bratusek, DarkMatterCore, megazig and FIX94 // how a reloaded IOS keeps hardware access (followed, not copied).

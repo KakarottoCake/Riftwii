@@ -240,6 +240,10 @@ GCOUT   := $(OUT)/gc
 GCBLOB  := $(OUT)/riftwii_gc.bin
 GCOBJS  := $(GCOUT)/gc_entry.o $(GCOUT)/gc_rt.o $(GCOUT)/gc_bt.o $(GCOUT)/gc_card.o $(GCOUT)/gc_bba.o \
            $(GCOUT)/gc_bbanet.o $(GCOUT)/gc_gcad.o $(GCOUT)/gc_tri.o $(GCOUT)/rtgcad.o $(GCOUT)/rthid.o
+ifeq ($(TEST),1)
+GCOBJS += $(GCOUT)/gc_netplay.o
+$(GCOUT)/gc_rt.o: $(GCSRC)/gc_netplay.h
+endif
 
 # The GameCube blob's RVZ build (docs/RVZ.md, "GameCube games"): the same
 # blob built with RT_RVZ, plus RVZ packing and Zstandard, for GameCube
@@ -630,6 +634,9 @@ $(GCOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_bba.h $(GC
 	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
 
 $(GCOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h | $(GCOUT)
+	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
+
+$(GCOUT)/gc_netplay.o: $(GCSRC)/gc_netplay.c $(GCSRC)/gc_netplay.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
 
 $(GCOUT)/gc_bbanet.o: $(GCSRC)/gc_bbanet.c $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bba.h | $(GCOUT)

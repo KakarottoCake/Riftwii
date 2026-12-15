@@ -13153,6 +13153,15 @@ KO["libogc // USB storage request lifetime and interface reference."] = "libogc 
 FR["libogc // USB storage request lifetime and interface reference."] = "libogc // référence pour la gestion des requêtes et les interfaces de stockage USB."
 
 # The credits page's section headings (wii/menu/credits.txt): the "# " marks a heading.
+netplay_credit = 'netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.'
+T[netplay_credit] = (
+    'netslug-wii de MrBean35000vr y Chadderz: cómo sincronizar juegos en red.',
+    'MrBean35000vr と Chadderz の netslug-wii：ネットワークでゲームを同期する方法。',
+    'netslug-wii de MrBean35000vr e Chadderz: como sincronizar jogos em rede.',
+    'netslug-wii di MrBean35000vr e Chadderz: come sincronizzare i giochi in rete.',
+)
+KO[netplay_credit] = 'MrBean35000vr와 Chadderz의 netslug-wii: 네트워크에서 게임을 동기화하는 방법.'
+FR[netplay_credit] = 'netslug-wii de MrBean35000vr et Chadderz : synchroniser les jeux en réseau.'
 T['# Code in RiftWii'] = ('# Código en RiftWii', '# RiftWiiに含まれるコード', '# Código no RiftWii', '# Codice in RiftWii')
 KO['# Code in RiftWii'] = '# RiftWii에 포함된 코드'
 FR['# Code in RiftWii'] = '# Code dans RiftWii'

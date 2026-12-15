@@ -461,6 +461,12 @@ if(BUILD_TESTING)
         target_compile_options(gcbbanet_tests PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME gcbbanet COMMAND gcbbanet_tests)
+    add_executable(gcnetplay_tests tests/gcnetplay_tests.cpp runtime/gc/gc_netplay.c)
+    target_include_directories(gcnetplay_tests PRIVATE runtime/gc)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(gcnetplay_tests PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME gcnetplay COMMAND gcnetplay_tests)
     # Slots RiftWii reads itself (runtime/rtslot.h, #658): each past review
     # finding on the Classic Controller data format rules.
     add_executable(rtslot_wpad_tests tests/rtslot_wpad_tests.cpp runtime/rtslot.c)
