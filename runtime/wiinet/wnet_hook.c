@@ -435,7 +435,11 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
             last_tx_tb = wnet_tb();
         }
         ckpt_ready = !need_ckpt || (st->has_pending_peer_ckpt && st->pending_peer_ckpt.frame == frame);
-        if (inputs_ready && ckpt_ready) break;
+        if (st->test_hold && frame >= st->test_hold) {
+            wait_start_tb = wnet_tb();  /* a harness's hold is not a dead peer */
+        } else if (inputs_ready && ckpt_ready) {
+            break;
+        }
 
         ++st->stall_count;
         now_tb = wnet_tb();

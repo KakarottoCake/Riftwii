@@ -150,6 +150,11 @@ struct rt_wnet_state {
     uint32_t fault_injected;
     uint32_t outage_start_tb;
     uint8_t announced[WNET_MAX_SEATS];
+    /* Test harnesses only (written from outside through Dolphin): non-zero
+     * holds the game at the gate before that frame, past the dead-peer
+     * timeout, so two consoles can be compared at exactly the same frame.
+     * Zero lets it go on. Nothing on a console writes it. */
+    volatile uint32_t test_hold;
 };
 
 #ifdef __cplusplus
