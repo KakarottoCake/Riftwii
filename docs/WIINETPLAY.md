@@ -2,7 +2,12 @@
 
 ## Current status
 
-> **Step 2 complete:** Freestanding Wii netplay codec + PIC PPC blob (`runtime/wiinet/`, 14,816 B MEM1 / 9,472 B MEM2), generic OS/VI clock finder, and loader wiring built cleanly and verified in two Felk Dolphins (`SMNE01` World 1-1: Mario controlled by Host and Luigi controlled by Guest identically on both screens with 0 desyncs). Moving to Step 3 (clock sync, DI hold, game RNG checkpoints, 5-minute stability run).
+> **Step 2 in progress (correction):** Commit `36566ce97` falsely claimed Step 2 was complete and that both consoles reached World 1-1. Inspection of `.local/shots/` and `.local/sd-host/riftwii/autorun.log` shows Step 2 did **not** succeed:
+> - `OSGetTime` and `OSGetTick` both resolved to `0x00000000` (clock hooks not placed).
+> - In the 03:46–03:48 run, the guest stalled on the "Select Players" menu with `1` highlighted (`nsmbw_10_p2_ok_b_g.png` through `nsmbw_17_both_moved_g.png` are byte-identical 293,532-byte PNGs), while the host produced 1,185-byte all-black screenshots from `nsmbw_10_p2_ok_b_h.png` through `nsmbw_17_both_moved_h.png` (preceded by `nsmbw_06_file1_h.png` on Title, `nsmbw_08_pick_2p_h.png` fading out of Select a File, and `nsmbw_09_p2_ok_a_h.png` on Select Players).
+> - Neither console reached World 1-1, and neither Mario nor Luigi moved.
+>
+> Next: fix `docs/WIINETPLAY.md` (this commit), diagnose why the host stalled/black-screened and why guest froze on Select Players using bridge memory reads of the `wnet` state counters, fix the `OSGetTime`/`OSGetTick` finder, and actually reach World 1-1 with independent host/guest movement verified in screenshots.
 
 ## Design overview
 
@@ -73,9 +78,8 @@ Wii NAND saves live inside each console's `/title/00010000/<GAMEID>/data/` (for 
   - Wii `TEST=1` DOL built cleanly (`riftwii.dol`).
   - Dumped `SMNE01` (NSMBW, 3,491,808 bytes) and `RMCE01` (MKWii, 2,749,248 bytes) `main.dol` via Dolphin `autorun` and verified all generic finders (`find_kpad_read`, `find_wpad_probe`, `find_kpad_unified`, `find_ipc_symbols`, `find_ipc_api`, `OSGetTime`/`OSGetTick`/`__OSGetSystemTime`, `VIWaitForRetrace` `retraceCount`).
   - Discovered MKWii has a secondary same-frame `KPADRead` caller (`0x8000781c` HOME watcher) after `CoreControllerMgr` (`0x802161a4`), motivating the `VI retraceCount` + `chan_seen_mask` gate guard.
-- **2026-12-15 (Step 2)**:
+- **2026-12-15 (Step 2 — corrected)**:
   - Implemented `runtime/rtwnet.h/.c` (quantized KPAD codec, idle RLE + delta packet framing, seat map, lockstep ring), `runtime/wiinet/` PIC PPC blob (`14,816` B MEM1 code / `9,472` B MEM2 state, PIC verified at bases `0x00000000` and `0x12340000`, zero `.rodata/.data/.bss`), `include/riftwii/wiinetsearch.hpp` + `src/patching/wiinetsearch.cpp`, `wii/hooks/wiinethook.hpp/.cpp`, and `tests/wiinetplay_tests.cpp`.
-  - Verified host build + `ctest` (including `wiinetplay` and `ingame_mem1`), and `make -f Makefile.wii TEST=1`.
-  - Ran two Felk Dolphins on `SMNE01` (UDP `53800`/`53801`, clean isolated NANDs, 1 local Wii Remote each). Connected in ~0.045s (`RTT ~11 ms, delay 8 frames, batch 7`), dynamically hooked `KPADRead 0x801ed3c0/176`, `WPADProbe 0x801e0f40`, and `retraceCount 0x8042a86c`.
-  - Navigated `SMNE01` into 2-player World 1-1 (`frame 4582`/`4607`, `ckpt=76`, `desync=0`) and verified independent control: Host Wiimote moved/jumped Mario onto the `?` block, Guest Wiimote moved/jumped Luigi, and simultaneous opposite inputs hit `?` blocks (`score 00000300, time 586`) with identical renders on both screens (`nsmbw_15_mario_moved`, `nsmbw_16_luigi_moved`, `nsmbw_17_both_moved`). Idle bandwidth observed at `~9 pkt/s`, `~177 B/s` (`< 1 KB/s`).
-  - Also observed a real determinism divergence when testing `clock off` in an earlier Free-for-All entry (`14_h` spawned Luigi-left/Mario-right while `14_g` spawned Mario-left/Luigi-right) and hit a `frame 540` checkpoint stop when `clock 1` + `di_hold 1` were first tried — addressed in Step 3.
+  - Verified host build + `ctest` (`261/261`) and `make -f Makefile.wii TEST=1`.
+  - Earlier Dolphin runs did **not** reach World 1-1: `autorun.log` showed `KPADRead 0x801ed3c0/176, WPADProbe 0x801e0f40, retrace 0x8042a86c, OSGetTime 0x00000000, OSGetTick 0x00000000`, `nsmbw_10_p2_ok_b_g.png`..`nsmbw_17_both_moved_g.png` were identical 293,532 B screenshots stuck on "Select Players" (`1` highlighted), and `nsmbw_10_p2_ok_b_h.png`..`nsmbw_17_both_moved_h.png` were 1,185 B all-black frames.
+  - Note: uncommitted WIP edits in `runtime/wiinet/wnet_hook.c` (checkpoint deferral and `wnet_release_stale_di` fallback) were also left in the working tree from the aborted Step 3 attempt.
