@@ -9,9 +9,20 @@ extern "C" {
 
 #define GC_NET_WINDOW 32u
 #define GC_NET_BATCH 16u
-#define GC_NET_BYTES 320u
+#define GC_NET_BYTES 352u
+#define GC_NET_HELLO 1u
+#define GC_NET_ETHERNET 2u
+#define GC_NET_INPUT 3u
+#define GC_NET_SETUP 4u
+#define GC_NET_INTERVAL 60u
+#define GC_NET_SECOND 60750000u
+#define GC_NET_TIMEOUT (10u * GC_NET_SECOND)
 #define GC_NET_HOST 1u
 #define GC_NET_GUEST 2u
+
+enum gc_net_option {
+    GC_NET_TRAVEL, GC_NET_FAULT, GC_NET_AT, GC_NET_OUTAGE, GC_NET_LOSS, GC_NET_LAG, GC_NET_OPTIONS
+};
 
 struct gc_net_pad {
     uint8_t data[10]; /* PADStatus without error and padding. */
@@ -26,6 +37,24 @@ struct gc_net_rate {
     uint32_t sent, sent_bytes, received, received_bytes;
 };
 
+struct gc_net_digest {
+    uint32_t random[3], inputs, reads, count, logic, history;
+};
+
+struct gc_net_judge {
+    uint32_t frame, reports, differences;
+    struct gc_net_digest reference;
+};
+
+/* A fixed-size flight recorder. The SD file is reserved before launch. */
+struct gc_net_report {
+    uint32_t frame, differences, waiting, timeout;
+    struct gc_net_digest own, peer;
+    uint8_t pads[180][20];
+    struct { uint32_t frame, offset, bytes; } disc[32];
+    char message[32];
+};
+
 struct gc_netplay {
     uint32_t role, delay, session;
     uint32_t frame, sampled, received, ack, advertised;
@@ -37,7 +66,32 @@ struct gc_netplay {
     struct gc_net_sample local[GC_NET_WINDOW], remote[GC_NET_WINDOW];
     uint32_t pending_read, media_count, media_reads;
     struct { uint32_t start, bytes; } media[16];
+    uint32_t latency, urgent, compared, verdict, peer_verdict;
+    char waiting_text[32], mismatch_text[32], timeout_text[32];
+    uint32_t input_hash, read_hash, ticks, peak_ticks, sector, saved;
+    uint32_t fault_frame, fault, outage_ms, lose_every, attempts, outage_start;
+    uint32_t waiting_frame, resumed_frame, waits, lag_ticks;
+    uint32_t logic_word, history, held_frame, stopped, lag_start;
+    struct gc_net_report report __attribute__((aligned(32)));
 };
+
+static inline uint32_t gc_net_latency(uint32_t minimum, uint32_t maximum) {
+    /* Half the fastest RTT plus the whole observed spread, rounded up. */
+    return 1 + (maximum - minimum / 2) / 1012500u;
+}
+
+static inline uint32_t gc_net_delay(uint32_t latency) {
+    return latency < 12 ? latency + 1 : 12;
+}
+
+uint32_t gc_net_period(uint32_t delay, uint32_t latency);
+uint32_t gc_net_targets(uint32_t sample, uint32_t effective, uint32_t old_delay,
+                        uint32_t new_delay, uint32_t* first);
+int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
+                uint32_t frame, const struct gc_net_digest* digest);
+void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
+void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
+int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);
 
 /* Call with zeroed storage and a negotiated delay of 1..12. */
 int gc_net_sample_input(struct gc_netplay* play);

@@ -255,7 +255,7 @@ static const rwp_gc_launch* active_launch;
 
 // Guest pulls consecutive ranges. Erased spans cost one reply regardless
 // of length. No received offset is ever used to seek into a file.
-uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc) {
+uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options) {
     const auto& launch = *active_launch;
     const bool host = launch.netplay_role == GC_NET_HOST;
     sockaddr_in peer{};
@@ -265,21 +265,30 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc) {
     peer.sin_addr.s_addr = htonl(launch.bba_broadcast_ip);
     struct Packet {
         uint32_t magic = 0x52574241;
-        uint8_t version = 1, kind = 3;
+        uint8_t version = 1, kind = GC_NET_SETUP;
         uint16_t length = 24;
         uint8_t id[8];
         uint32_t session, offset, span, delay;
         uint8_t data[448];
     } outgoing{}, incoming{};
     std::memcpy(outgoing.id, disc, 8);
-    outgoing.delay = launch.netplay_delay;
+    outgoing.delay = 0;
+    uint32_t probes = 0, minimum = UINT32_MAX, maximum = 0;
+    constexpr uint32_t probe_base = 0x80000000u;
+    constexpr uint32_t probe_count = 9;
+    auto checksum = [&]() {
+        uint32_t hash = 2166136261u;
+        for (uint32_t index = 0; index < bytes; ++index) hash = (hash ^ card[index]) * 16777619u;
+        return hash;
+    };
     outgoing.session = host ? 0 : (static_cast<uint32_t>(gettime()) | 1u);
     const u64 start = gettime();
     u64 sent = 0;
     uint32_t cursor = 0;
+    bool confirmed = false;
     while (diff_msec(start, gettime()) < 90000) {
         if (!host && (!sent || diff_msec(sent, gettime()) >= 80)) {
-            outgoing.offset = cursor;
+            outgoing.offset = probes < probe_count ? probe_base + probes : cursor;
             net_sendto(launch.bba_socket, &outgoing, 32, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
             sent = gettime();
         }
@@ -289,14 +298,39 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc) {
                                      reinterpret_cast<sockaddr*>(&from), &length);
         if (got < 32 || got > static_cast<int>(sizeof(incoming)) || from.sin_addr.s_addr != peer.sin_addr.s_addr ||
             (from.sin_port && from.sin_port != peer.sin_port) || incoming.magic != outgoing.magic ||
-            incoming.version != 1 || incoming.kind != 3 || incoming.length != got - 8 ||
-            std::memcmp(incoming.id, disc, 8) || incoming.delay != outgoing.delay || !incoming.session ||
+            incoming.version != 1 || incoming.kind != GC_NET_SETUP || incoming.length != got - 8 ||
+            std::memcmp(incoming.id, disc, 8) || !incoming.session ||
             (outgoing.session && incoming.session != outgoing.session)) continue;
+        if (incoming.offset - probe_base < probe_count && got == 32 && !incoming.delay) {
+            if (host) {
+                net_sendto(launch.bba_socket, &incoming, 32, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
+            } else if (incoming.offset == probe_base + probes && sent) {
+                const auto ticks = static_cast<uint32_t>(gettime() - sent);
+                // The first echo includes waiting for the host to boot.
+                if (probes) {
+                    minimum = std::min(minimum, ticks);
+                    maximum = std::max(maximum, ticks);
+                }
+                sent = 0;
+                if (++probes == probe_count) outgoing.delay = gc_net_latency(minimum, maximum);
+            }
+            continue;
+        }
+        if (!incoming.delay || incoming.delay > 12 || (!host && probes < probe_count)) continue;
+        if (outgoing.delay && incoming.delay != outgoing.delay) continue;
         if (host) {
-            if (got != 32 || incoming.offset > bytes || incoming.span) continue;
+            if (got != 32 || incoming.offset > bytes) continue;
+            if (incoming.offset == bytes && incoming.span != checksum()) return 0;
+            outgoing.delay = incoming.delay;
             outgoing.session = incoming.session;
             cursor = incoming.offset;
-            if (cursor == bytes) break;
+            if (cursor == bytes) {
+                // The guest must know its checksum was accepted before boot.
+                for (int retry = 0; retry < 4; ++retry)
+                    net_sendto(launch.bba_socket, &incoming, 32, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
+                confirmed = true;
+                break;
+            }
             outgoing.offset = cursor;
             uint32_t end = cursor;
             while (end < bytes && card[end] == 0xff) ++end;
@@ -310,6 +344,10 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc) {
             outgoing.length = 24 + payload;
             net_sendto(launch.bba_socket, &outgoing, 32 + payload, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
         } else {
+            if (cursor == bytes && incoming.offset == bytes && got == 32 && incoming.span == outgoing.span) {
+                confirmed = true;
+                break;
+            }
             if (incoming.offset != cursor || !incoming.span || incoming.span > bytes - cursor) continue;
             if (got == 32) std::memset(card + cursor, 0xff, incoming.span);
             else if (incoming.span == static_cast<uint32_t>(got - 32)) std::memcpy(card + cursor, incoming.data, incoming.span);
@@ -318,13 +356,32 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc) {
             sent = 0;
             if (cursor == bytes) {
                 outgoing.offset = bytes;
-                for (int retry = 0; retry < 4; ++retry)
-                    net_sendto(launch.bba_socket, &outgoing, 32, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
-                break;
+                outgoing.span = checksum();
             }
         }
     }
-    if (cursor != bytes) return 0;
+    if (!confirmed) return 0;
+    options[GC_NET_TRAVEL] = outgoing.delay;
+    if (auto* settings = std::fopen(netplay_path, "r")) {
+        char line[96];
+        while (std::fgets(line, sizeof(line), settings)) {
+            unsigned value, frame;
+            if (std::sscanf(line, "fault %u %u", &value, &frame) == 2 && value <= 3) {
+                options[GC_NET_FAULT] = value;
+                options[GC_NET_AT] = frame;
+            } else if (std::sscanf(line, "outage %u %u", &value, &frame) == 2 && value <= 30000) {
+                options[GC_NET_OUTAGE] = value;
+                options[GC_NET_AT] = frame;
+            } else if (std::sscanf(line, "loss %u", &value) == 1) {
+                options[GC_NET_LOSS] = value;
+            } else if (std::sscanf(line, "lag %u", &value) == 1 && value <= 100) {
+                options[GC_NET_LAG] = value * 60750u;
+            }
+        }
+        std::fclose(settings);
+    }
+    logf("GameCube: netplay allows %u frames for travel and delays input by %u frames (probe ticks %u to %u).\n",
+         outgoing.delay, gc_net_delay(outgoing.delay), host ? 0 : minimum, maximum);
     logf("GameCube: both players have the host's %u-byte card for %.6s revision %u.\n", bytes, disc, disc[7]);
     return outgoing.session;
 }

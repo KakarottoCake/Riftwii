@@ -193,7 +193,7 @@ typedef struct rwp_gc_launch {
     uint32_t bba_peer_port;
     /* Test launch only. Exchange the staged card before the SD handoff. */
     uint32_t netplay_role, netplay_delay, netplay_jitter;
-    uint32_t (*sync_card)(uint8_t* card, uint32_t bytes, const uint8_t* disc);
+    uint32_t (*sync_card)(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options);
 
     /* Out: the reason when launch returns RWP_LAUNCH_FAILED. */
     char* error;

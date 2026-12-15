@@ -8,6 +8,72 @@
 #define CHECK(condition) do { if (!(condition)) return std::printf("Failed at %d\n", __LINE__); } while (0)
 
 int main() {
+    static_assert(GC_NET_INPUT != GC_NET_HELLO && GC_NET_INPUT != GC_NET_ETHERNET);
+    static_assert(GC_NET_INPUT == 3 && GC_NET_SETUP != GC_NET_INPUT);
+    CHECK(gc_net_latency(500000, 1500000) == 2);
+    for (unsigned latency = 1; latency <= 12; ++latency) {
+        gc_netplay sender{};
+        sender.latency = latency;
+        sender.delay = gc_net_delay(latency);
+        const unsigned period = gc_net_period(sender.delay, latency);
+        CHECK(period == (latency == 12 ? 1 : 2));
+        unsigned packets = 0;
+        for (unsigned frame = 1; frame <= 121; ++frame) {
+            CHECK(gc_net_sample_input(&sender));
+            if (gc_net_due(&sender, 0)) {
+                ++packets;
+                sender.advertised = sender.ack = sender.sampled;
+            }
+            CHECK(sender.sampled - sender.advertised <= sender.delay - latency);
+        }
+        CHECK(packets == 1 + 120 / period);
+        sender.live.data[0] = 1;
+        CHECK(gc_net_sample_input(&sender) && gc_net_due(&sender, 0));
+    }
+    for (unsigned previous : {4u, 5u}) {
+        unsigned next = previous + 1;
+        for (unsigned sample = 1; sample <= 100; ++sample) {
+            unsigned first;
+            const auto count = gc_net_targets(sample, 50, previous, 9 - previous, &first);
+            CHECK(first == next);
+            if (sample == 50) CHECK(count == (previous == 4 ? 2 : 0));
+            next += count;
+        }
+        CHECK(next == 101 + 9 - previous);
+    }
+    for (unsigned players = 2; players <= 4; ++players) {
+        gc_net_judge judge{};
+        judge.frame = 60;
+        gc_net_digest digest{};
+        CHECK(!gc_net_vote(&judge, players, 1, 120, &digest));
+        for (unsigned player = 1; player <= players; ++player) {
+            if (player == players) digest.random[2] = 1;
+            CHECK(gc_net_vote(&judge, players, player, 60, &digest) == (player == players));
+            CHECK(!gc_net_vote(&judge, players, player, 60, &digest));
+        }
+        CHECK(judge.differences == 4);
+    }
+    gc_netplay stalled{};
+    stalled.role = GC_NET_HOST;
+    CHECK(!gc_net_wait(&stalled, GC_NET_SECOND / 2) && stalled.report.waiting == 2);
+    CHECK(!gc_net_wait(&stalled, 3 * GC_NET_SECOND));
+    CHECK(gc_net_wait(&stalled, GC_NET_TIMEOUT) && stalled.report.timeout == 2);
+    gc_netplay late{};
+    late.role = GC_NET_GUEST;
+    late.delay = 2;
+    late.frame = 17;
+    late.received = late.sampled = 21;
+    late.remote[20].reads = late.remote[21].reads = 1;
+    CHECK(gc_net_release_read(&late) && !gc_net_ready(&late));
+    late.held_frame = 18;
+    CHECK(!gc_net_release_read(&late) && gc_net_ready(&late));
+    ++late.frame;
+    CHECK(gc_net_release_read(&late));
+    gc_netplay on_time{};
+    on_time.frame = 17;
+    gc_net_read(&on_time, 1024, 512);
+    gc_net_read(&late, 1024, 512);
+    CHECK(late.read_hash != on_time.read_hash && late.history != on_time.history);
     gc_netplay host{}, guest{};
     host.role = GC_NET_HOST;
     guest.role = GC_NET_GUEST;
@@ -15,11 +81,12 @@ int main() {
     uint8_t packet[GC_NET_BYTES];
     CHECK(gc_net_sample_input(&host));
     CHECK(!gc_net_ready(&host));
-    CHECK(gc_net_encode(&host, packet) == 33);
-    for (unsigned size = 0; size < 33; ++size) CHECK(!gc_net_receive(&guest, packet, size));
-    for (unsigned field : {0u, 4u, 5u, 7u, 8u, 12u, 16u, 20u, 28u, 29u, 30u, 31u, 32u}) {
+    CHECK(!gc_net_release_read(&host));
+    CHECK(gc_net_encode(&host, packet) == 65);
+    for (unsigned size = 0; size < 65; ++size) CHECK(!gc_net_receive(&guest, packet, size));
+    for (unsigned field : {0u, 4u, 5u, 7u, 8u, 12u, 16u, 20u, 28u, 29u, 30u, 31u, 64u}) {
         packet[field] ^= 0xff;
-        CHECK(!gc_net_receive(&guest, packet, 33));
+        CHECK(!gc_net_receive(&guest, packet, 65));
         packet[field] ^= 0xff;
     }
     CHECK(!guest.received);
@@ -49,6 +116,7 @@ int main() {
             CHECK(gc_net_receive(&host, packet, size));
         }
         if (frame == 2) {
+            CHECK(!gc_net_ready(&guest));
             guest.pending_read = 1;
             CHECK(!gc_net_ready(&guest));
             CHECK(gc_net_release_read(&guest));
@@ -69,9 +137,9 @@ int main() {
         }
     }
     CHECK(host.mismatch == 120 && guest.mismatch == 120 && host.comparisons == 9);
-    CHECK(!gc_net_due(&host, 0));
+    CHECK(gc_net_due(&host, 0));
     CHECK(gc_net_due(&host, 20250000));
-    CHECK(gc_net_encode(&host, packet) == 32);
+    CHECK(gc_net_encode(&host, packet) == 64);
     gc_netplay full{}, receiver{};
     full.role = GC_NET_HOST;
     receiver.role = GC_NET_GUEST;

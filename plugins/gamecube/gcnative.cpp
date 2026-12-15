@@ -2951,6 +2951,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     std::vector<std::uint8_t> card_image;
 #ifdef RT_TEST_BUILD
     std::uint32_t session = 0;
+    std::uint32_t options[GC_NET_OPTIONS]{};
 #endif
     std::vector<gc_card_run> card_runs;
     // (The memory card's backup, sd:/riftwii/gc/backups/, is made by the
@@ -3088,7 +3089,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
 #ifdef RT_TEST_BUILD
             if (extras.netplay_role) {
                 if (!ready || other_size || !extras.sync_card || rvz || !extras.netplay_delay || extras.netplay_delay > 12 ||
-                    !(session = extras.sync_card(card_image.data(), GC_CARD_BYTES, boot.data()))) {
+                    !(session = extras.sync_card(card_image.data(), GC_CARD_BYTES, boot.data(), options))) {
                     error = "The two copies could not agree on the disc, delay and memory card.";
                     return false;
                 }
@@ -3644,7 +3645,32 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 range.bytes = file.size;
             }
             play->role = extras.netplay_role;
-            play->delay = extras.netplay_delay;
+            play->latency = options[GC_NET_TRAVEL];
+            play->delay = gc_net_delay(play->latency);
+            static_assert(sizeof(gc_net_report) == 4096);
+            std::snprintf(play->waiting_text, 32, "waiting for player %u", 3 - play->role);
+            std::snprintf(play->timeout_text, 32, "player %u timed out", 3 - play->role);
+            std::strcpy(play->mismatch_text, "out of step at frame ");
+            mkdir("sd:/riftwii/netplay", 0777);
+            const char* report_path = "sd:/riftwii/netplay/desync.bin";
+            auto* report = std::fopen(report_path, "wb");
+            std::vector<uint8_t> blank(4096);
+            const bool reserved = report && std::fwrite(blank.data(), 1, 4096, report) == 4096;
+            if (report) std::fclose(report);
+            forget_sd_layout();
+            Fat32File layout;
+            std::string why;
+            if (!reserved || !resolve_sd_file(report_path, layout, why) || layout.fragments.empty() ||
+                layout.fragments.front().sector_count < 8) {
+                error = "Could not reserve the netplay report on SD.";
+                return false;
+            }
+            play->sector = layout.fragments.front().sector;
+            play->fault = options[GC_NET_FAULT];
+            play->fault_frame = options[GC_NET_AT];
+            play->outage_ms = options[GC_NET_OUTAGE];
+            play->lose_every = options[GC_NET_LOSS];
+            play->lag_ticks = options[GC_NET_LAG];
             play->jitter = extras.netplay_jitter;
             logf("GameCube: controller sync uses state at %08x and socket data at %08x.\n", play_addr, bba_net_addr);
         }
@@ -4070,12 +4096,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             struct FrameHook {
                 const char* id;
                 unsigned revision, update, registration, callback;
-                unsigned random_words[3], clock_calls[6];
+                unsigned random_words[3], clock_calls[6], logic_word;
             };
             static const FrameHook hooks[] = {
                 {"GMPE01", 1, 0x8002e910, 0x80005a90, 0x80005cb4,
                  {0x801d342c, 0x801d3d10, 0x801d3f14},
-                 {0x80032624, 0x800326d0, 0x800327a4, 0x80058be8, 0x80059fa8, 0x8005fb04}},
+                 {0x80032624, 0x800326d0, 0x800327a4, 0x80058be8, 0x80059fa8, 0x8005fb04}, 0x801d3a54},
             };
             auto* play = static_cast<gc_netplay*>(staged(play_addr));
             for (const auto& hook : hooks) {
@@ -4092,6 +4118,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 code.put(hook.registration, 0x38600000); // No periodic sampling callback.
                 replay_hook(hook.update, h.hook_net_frame, h.replay_net_frame, h.continue_net_frame);
                 play->callback = hook.callback;
+                // The main loop increments this counter at 800059dc–800059e4.
+                play->logic_word = hook.logic_word;
                 std::memcpy(play->random_word, hook.random_words, sizeof(play->random_word));
             }
             if (!play->callback) {

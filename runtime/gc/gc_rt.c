@@ -1423,6 +1423,12 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
 #ifdef GC_NETPLAY
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read) {
+            if (play->role == GC_NET_GUEST && play->fault == 2 && !play->held_frame &&
+                play->frame >= play->fault_frame && gc_net_release_read(play)) {
+                /* Let one update run before this callback, not just a
+                 * forged digest. Only inject at a live main-thread gate. */
+                if (play->sampled == play->frame + 1 + play->delay) play->held_frame = play->frame + 1;
+            }
             if (!gc_net_release_read(play)) {
                 /* A blocking DVD request may have put the main thread to
                  * sleep. Keep fetching the host's schedule from this alarm. */
@@ -1430,6 +1436,7 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
                 gc_arm(ctx, 303750u);
                 return;
             }
+            gc_net_read(play, ctx->last_offset, ctx->last_read_end - ctx->last_offset);
             ++play->completed;
             play->pending_read = 0;
         }
@@ -1889,12 +1896,25 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
             play->current.received = play->current.received_bytes = 0;
             play->rate_start = now;
         }
+        if (play->outage_ms && play->frame >= play->fault_frame) {
+            if (!play->outage_start) play->outage_start = now;
+            if (now - play->outage_start < play->outage_ms * 60750u) return;
+            play->outage_ms = 0;
+        }
         if (gc_net_due(play, now - play->last_send)) {
             uint32_t before = net->tx_frames;
+            if (play->lag_ticks) {
+                if (!play->lag_start) play->lag_start = now;
+                if (now - play->lag_start < play->lag_start % play->lag_ticks) return;
+                play->lag_start = 0;
+            }
             net->tx_len = gc_net_encode(play, net->tx_buf);
-            play->advertised = play->sampled;
+            play->advertised = play->ack + net->tx_buf[30];
+            play->urgent = 0;
+            play->verdict = play->compared;
             play->last_send = now;
-            bbanet_do_send(ctx, cold, net);
+            ++play->attempts;
+            if (!play->lose_every || play->attempts % play->lose_every) bbanet_do_send(ctx, cold, net);
             if (net->tx_frames != before) {
                 ++play->current.sent;
                 play->current.sent_bytes += net->tx_len;
@@ -3264,36 +3284,97 @@ uint64_t gc_net_clock(struct gc_rt_context* ctx) {
     return play->seed + (uint64_t)play->frame * 1012500u;
 }
 
-/* The main thread, never the retrace interrupt. Stay on this update while
- * a read or its completion is pending. Interrupts run between checks, so
- * IOS, disc callbacks, audio and the network stack keep making progress. */
+static void gc_net_message(struct gc_netplay* play, const char* text, uint32_t frame) {
+    char* dest = play->report.message;
+    uint32_t divisor = 1;
+    while (*text) *dest++ = *text++;
+    if (frame) {
+        while (divisor <= frame / 10) divisor *= 10;
+        while (divisor) {
+            *dest++ = '0' + frame / divisor;
+            frame %= divisor;
+            divisor /= 10;
+        }
+    }
+    *dest = 0;
+}
+
+static void gc_net_measure(struct gc_netplay* play) {
+    uint8_t pads[48];
+    uint32_t start = gc_timebase();
+    gc_net_pads(play, pads);
+    gc_net_record(play, pads);
+    if (play->frame == play->fault_frame) {
+        volatile uint32_t* random = (volatile uint32_t*)(uintptr_t)play->random_word[0];
+        if (play->fault == 1) *random = *random * 1103515245u + 12345u;
+        if (play->fault == 3) *(volatile uint8_t*)(uintptr_t)play->random_word[2] ^= 1;
+    }
+    if (!(play->frame % GC_NET_INTERVAL)) {
+        struct gc_net_digest* digest = &play->report.own;
+        uint32_t hash = play->input_hash ^ play->read_hash;
+        unsigned index;
+        for (index = 0; index < 3; ++index) {
+            digest->random[index] = *(volatile uint32_t*)(uintptr_t)play->random_word[index];
+            hash = (hash ^ digest->random[index]) * 16777619u;
+        }
+        digest->inputs = play->input_hash;
+        digest->reads = play->read_hash;
+        digest->count = play->completed;
+        digest->logic = *(volatile uint32_t*)(uintptr_t)play->logic_word;
+        digest->history = play->history;
+        gc_net_checkpoint(play, hash);
+    }
+    play->ticks = gc_timebase() - start;
+    if (play->ticks > play->peak_ticks) play->peak_ticks = play->ticks;
+}
+
+/* Only the main thread waits here. Restore interrupts between checks so
+ * IOS, disc callbacks, audio and the network worker keep making progress. */
 void gc_net_frame(struct gc_rt_context* ctx) {
     struct gc_netplay* play = gc_play(ctx);
-    int sampled = 0;
+    uint32_t start = gc_timebase();
+    int sampled = 0, admitted = 0;
     if (!play) return;
     for (;;) {
         uint32_t msr = gc_irq_off();
         uint32_t now = gc_timebase();
         int clear = !ctx->read_state && (!ctx->pending_type ||
-                    (play->role == GC_NET_GUEST && play->pending_read));
+                    ((sampled || play->role == GC_NET_GUEST) && play->pending_read));
         if (clear && !sampled) sampled = gc_net_sample_input(play);
-        if (!ctx->io_job && clear && (gc_net_due(play, now - play->last_send) ||
-            ((!sampled || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
+        if (!ctx->io_job && !play->report.timeout && (gc_net_due(play, now - play->last_send) ||
+            ((admitted || !sampled || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
             if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
         }
-        if (clear && sampled && gc_net_ready(play)) {
+        if (!play->stopped && !admitted && clear && sampled && gc_net_ready(play)) {
             ++play->frame;
-            if (!(play->frame % 60)) {
-                uint32_t hash = 2166136261u;
-                unsigned index;
-                for (index = 0; index < 3; ++index) {
-                    hash ^= *(volatile uint32_t*)(uintptr_t)play->random_word[index];
-                    hash *= 16777619u;
-                }
-                gc_net_checkpoint(play, hash);
+            admitted = 1;
+            gc_net_measure(play);
+        }
+        if (!play->stopped && admitted && !play->mismatch && (play->frame != play->hash_frame ||
+            (play->verdict == play->frame && play->peer_verdict == play->frame))) {
+            if (play->report.waiting) {
+                play->resumed_frame = play->frame;
+                play->report.waiting = 0;
+                play->report.message[0] = 0;
             }
             gc_irq_restore(msr);
             break;
+        }
+        if (!play->mismatch && !play->report.waiting && now - start >= GC_NET_SECOND / 4)
+            gc_net_message(play, play->waiting_text, 0);
+        if (play->stopped || (!play->mismatch && gc_net_wait(play, now - start)) ||
+            (play->mismatch && (play->verdict == play->frame || now - start >= GC_NET_TIMEOUT))) {
+            play->stopped = 1;
+            play->report.frame = play->frame;
+            if (play->mismatch) gc_net_message(play, play->mismatch_text, play->frame);
+            else gc_net_message(play, play->timeout_text, 0);
+            if (!play->saved && !ctx->io_job && play->sector)
+                play->saved = gc_sd_write(ctx, play->sector, 8, (uint32_t)(uintptr_t)&play->report) >= 0;
+            if (now - start >= GC_NET_TIMEOUT && !ctx->io_job && ctx->leave_buf && ctx->leave_fd != 0xffffffffu) {
+                gc_irq_restore(msr);
+                gc_leave(ctx);
+                continue;
+            }
         }
         gc_irq_restore(msr);
     }
