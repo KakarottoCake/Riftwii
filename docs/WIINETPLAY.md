@@ -1,0 +1,75 @@
+# Wii Netplay by Controller Sync
+
+## Current status
+
+> Design and test harness ready (Step 1). Target milestones: NSMBW co-op World 1-1 lockstep -> 5-minute determinism & checkpoints -> bandwidth optimization (< 10 pkt/s and < 1 KB/s idle) -> Mario Kart Wii 2-player VS -> multi-seat local controller mapping.
+
+## Design overview
+
+Wii netplay mirrors RiftWii's GameCube lockstep architecture (`docs/NETPLAY.md`): both consoles run the exact same game program in lockstep, exchange quantized controller inputs each frame over UDP (`/dev/net/ip/top`), never predict or roll back, stall cleanly on packet loss, hold asynchronous disc completions until the agreed frame, and stop both consoles with a mismatch report if periodic state checkpoints diverge.
+
+### 1. In-game blob (`runtime/wiinet/`, prefix `wnet_`)
+
+- **Freestanding PIC C + entry trampolines**: Built with `-Os -mcpu=750 -msdata=none -ffreestanding -nostdlib -fno-builtin -flto=auto`, linked at two bases (`0x00000000` and `0x12340000`) to verify position independence, and checked for empty `.rodata`/`.data`/`.bss` as well as strict size caps in `tools/check_ingame_mem1.py`.
+- **Small footprint**:
+  - Code blob (`riftwii_wnet.bin`): placed either below `arena1_hi` (target `<= 12 KiB`) or at `arena2_hi` reached via 16-byte low-MEM1 veneers when MEM2 execution is permitted (`mem2_extra_code`).
+  - State block in MEM2 (`struct wnet_state`, target `<= 16 KiB`): ring buffer of 32 synced frame slots (`4` seats each), TX/RX 32-byte-aligned DMA buffers for `/dev/net/ip/top`, 16 small held `/dev/di` reply descriptors (zero disc staging buffer), and recent checkpoint/frame history for desync dumps.
+- **Reported footprint**: Loader logs exact MEM1 and MEM2 byte reservations on every launch.
+
+### 2. Config (`sd:/riftwii/netplay.txt`) and setup handshake
+
+Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii/gc/test/netplay`):
+- `role host` | `role guest`
+- `port <local_udp_port>` (default `53800` for host, `53801` for guest)
+- `peer <ip>:<port>`
+- `players <total>` (2..4, default 2)
+- `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
+- `delay <frames>` (minimum input delay in frames; default adaptive from RTT probe or `8` frames to allow idle batching without stalls)
+- `batch <frames>` (max idle frames held before sending, default `7` when `delay >= 8`, else `max(1, delay - 2)`)
+- Test switches (for determinism/desync verification): `loss <N>`, `outage <MS> <F>`, `lag <MS>`, `fault <TYPE> <F>`
+
+Before handing control to the game (while IOS stays alive via `preserve_current_ios = true`, after `NetStopForLaunch`), the loader runs `NetStart`, binds a nonblocking (`kIosNonBlock = 4`) UDP socket, opens `/dev/net/ip/top` (`net_fd`), exchanges `WNNP` setup packets with the peer to agree on `(total_players, host_seats, guest_seats, delay, batch, clock_seed, ticks_per_frame)`, and measures RTT. It logs plain-English seat instructions (and displays `ProgressNote` on the launch screen when available), e.g.:
+`You are player 2. Use Wii Remote 1; it plays as player 2. Other Wii Remotes are turned off.`
+
+### 3. Frame gate and controller sync
+
+- **Generic hook sites** (found dynamically via `hbmsearch.hpp` / `symsearch.hpp`, never hardcoded per game):
+  - `KPADRead` / `KPADReadEx` (`find_kpad_read`): main frame gate.
+  - `WPADProbe` (`find_wpad_probe`): reports connected state and extension type (`0` = core, `1` = Nunchuk, `2` = Classic, `-1` = none) for every seat `0..3` so remote seats appear connected locally even with no local Wii Remote there, and surplus local Wii Remotes (`phys_chan >= local_count`) appear disconnected (`-1`).
+  - `KPADGetUnifiedWpadStatus` (`find_kpad_unified`) & `WPADRead` (`find_wpad_read`): synced raw statuses when used (e.g., Classic Controller games).
+- **Once-per-frame gate guard**: Games may poll multiple channels (`0..3`) per frame or re-read KPAD within the same VI frame (e.g., MKWii HOME watcher). Tracking both `chan_seen_mask` and `VI` `retraceCount` ensures the lockstep frame advances strictly once per game frame.
+- **Synced & quantized `wnet_seat_input` (24 bytes/seat)**:
+  - Wii Remote buttons (`hold`, `u16` / `u32` low 16 bits + unused upper bits, quantized/masked)
+  - Pointer `pos_x`, `pos_y` (signed 10-bit quantized, step `1/256` covering `[-1.996, +1.996]`), `dpd_valid`
+  - Accelerometer `acc_x`, `acc_y`, `acc_z` (signed 8-bit quantized, step `1/32 g` covering `[-3.97g, +3.97g]`); `acc_value`, `acc_speed`, `horizon`, `acc_vertical` derived identically on both consoles from the quantized vector
+  - Extension type (`dev_type`: none/core/nunchuk/classic) + Nunchuk stick (`s8 x/y`) or Classic Controller buttons (`u16`) + L/R sticks (`s8`) + L/R triggers (`u8`)
+  - Both sender and receiver feed their game ONLY the quantized values so behavior stays bit-identical.
+
+### 4. Wire format and bandwidth optimization
+
+Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame run):
+- **Idle run-length encoding**: consecutive unchanged frames collapse into an idle run tag + count.
+- **Change mask per active frame**: only changed subfields (buttons, pointer, accel, stick/classic) are serialized.
+- **Pointer & accelerometer cadence**: updated at most every 2nd frame (`frame % 2 == 0`), holding the previous quantized value on odd frames on both consoles; buttons every frame.
+- **Batching & redundancy**: up to `batch` idle frames (or `active_batch` active frames, flushing immediately on new button edges when headroom allows) packed per UDP datagram, re-sending unacknowledged recent frames in every packet for instant recovery from single-packet drops without separate ACK packets.
+- **Bandwidth telemetry**: logs `pkt/s` and `B/s` in both TX and RX every 180 frames (~3s). Target: `< 10 pkt/s` and `< 1 KB/s` idle.
+
+### 5. Determinism, disc IPC hold, and checkpoints
+
+- **Shared virtual clock**: `OSGetTime` and `OSGetTick` on game threads (`__OSCurrentThread != 0 && __OSCurrentContext == __OSCurrentThread && !in_wnet`) return `clock_seed + frame * ticks_per_frame`, keeping interrupts/alarms on hardware timebase.
+- **Disc read completion hold**: Hooks `IOS_IoctlAsync` (chained cleanly after `resident` if active). `/dev/di` read (`0x71`) completion callbacks are intercepted in the blob (no large staging copy because IOS DMA writes directly to the game's buffer), incrementing `local_completed_reads`. The callback is delivered at the `KPADRead` gate once `released_reads < min(completed_reads_per_seat)`, and auto-unblocked after 4 VI retraces without a gate if the main thread blocks in a synchronous load wait.
+- **Checkpoints & desync stop**: Every 60 frames (`frame % 60 == 0`), both consoles exchange a 32-bit digest + exact watched words (including game RNG words, input digest, disc completion count, and shared clock low word) piggybacked on normal packets. Any mismatch halts both consoles cleanly (freezing/reporting and writing `desync.bin` on SD if available / logging mismatch details).
+
+### 6. Saves note (real console vs tonight)
+
+Wii NAND saves live inside each console's `/title/00010000/<GAMEID>/data/` (for NSMBW and MKWii, Miis/ghosts/records/unlocks differ per console and are read/written via `/dev/fs` ISFS IPC). For tonight's Dolphin harness, both consoles start from clean/identical NAND (`no save`). A full real-console solution will require packaging/syncing the host's save folder (e.g. shipping the title's save files to guest via a temporary redirected `sd:/riftwii/netplay/save/<GAMEID>` served through the resident runtime's ISFS save redirect, just as GC netplay clones the host's `.raw` memory card).
+
+---
+
+## Progress log
+
+- **2026-12-15 (Step 1)**:
+  - Host test suite built and passed (`260/260` tests).
+  - Wii `TEST=1` DOL built cleanly (`riftwii.dol`).
+  - Dumped `SMNE01` (NSMBW, 3,491,808 bytes) and `RMCE01` (MKWii, 2,749,248 bytes) `main.dol` via Dolphin `autorun` and verified all generic finders (`find_kpad_read`, `find_wpad_probe`, `find_kpad_unified`, `find_ipc_symbols`, `find_ipc_api`, `OSGetTime`/`OSGetTick`/`__OSGetSystemTime`, `VIWaitForRetrace` `retraceCount`).
+  - Discovered MKWii has a secondary same-frame `KPADRead` caller (`0x8000781c` HOME watcher) after `CoreControllerMgr` (`0x802161a4`), motivating the `VI retraceCount` + `chan_seen_mask` gate guard.
