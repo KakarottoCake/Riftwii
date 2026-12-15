@@ -285,25 +285,25 @@ static void wnet_check_checkpoint(struct rt_wnet_context* c, struct rt_wnet_stat
 
 static void wnet_release_di_reads(struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t min_completed) {
     (void)c;
-    while (st->reads_released < min_completed) {
+    for (;;) {
         uint32_t i;
         int released_one = 0;
+        const uint32_t msr = wnet_irq_off();
         for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
             struct rt_wnet_di_slot* ds = &st->di_slots[i];
-            if (ds->state == 2u) {
+            if (ds->state == 2u &&
+                (st->reads_released < min_completed || (uint32_t)(st->cur_frame - ds->done_frame) >= 24u)) {
                 const int32_t res = ds->result;
                 const uint32_t cb = ds->cb;
                 const uint32_t arg = ds->arg;
-                uint32_t msr;
                 ds->state = 0u;
                 ++st->reads_released;
                 released_one = 1;
-                msr = wnet_irq_off();
                 if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(res, arg);
-                wnet_irq_restore(msr);
                 break;
             }
         }
+        wnet_irq_restore(msr);
         if (!released_one) break;
     }
 }
@@ -345,16 +345,27 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     (void)wnet_sync_record_local(&st->sync, target, local_in, st->local_reads_completed);
 
     need_ckpt = (frame > 0u && (frame % RT_WNET_CKPT_INTERVAL) == 0u);
-    if (need_ckpt) {
+    if (need_ckpt && !st->has_pending_local_ckpt && wnet_sync_frame_ready(&st->sync, frame)) {
         const struct wnet_frame_slot* ck_slot = wnet_sync_get_slot(&st->sync, frame);
         wnet_build_checkpoint(c, st, frame, ck_slot, &st->pending_local_ckpt);
         st->has_pending_local_ckpt = 1u;
+        st->last_local_ckpt = st->pending_local_ckpt;
+        st->has_last_local_ckpt = 1u;
     }
 
-    if (wnet_sync_should_send(&st->sync, target, st->has_pending_local_ckpt)) {
-        const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf),
-                                            st->has_pending_local_ckpt ? &st->pending_local_ckpt : 0, 0);
-        if (n > 0u) wnet_udp_send(c, st, n, frame);
+    {
+        const struct wnet_ckpt* send_ck = 0;
+        if (st->has_pending_local_ckpt) {
+            send_ck = &st->pending_local_ckpt;
+        } else if (st->has_last_local_ckpt &&
+                   (st->sync.peer_ack_frame == WNET_NO_FRAME ||
+                    st->sync.peer_ack_frame < st->last_local_ckpt.frame + c->delay)) {
+            send_ck = &st->last_local_ckpt;
+        }
+        if (wnet_sync_should_send(&st->sync, target, st->has_pending_local_ckpt)) {
+            const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf), send_ck, 0);
+            if (n > 0u) wnet_udp_send(c, st, n, frame);
+        }
     }
 
     wnet_poll_rx(c, st, frame);
@@ -363,15 +374,30 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
     last_tx_tb = wait_start_tb;
     while (!st->stopped && !st->desynced) {
         const int inputs_ready = wnet_sync_frame_ready(&st->sync, frame);
-        const int ckpt_ready = !need_ckpt || (st->has_pending_peer_ckpt && st->pending_peer_ckpt.frame == frame);
         uint32_t now_tb;
+        int ckpt_ready;
+        if (inputs_ready && need_ckpt && !st->has_pending_local_ckpt) {
+            const struct wnet_frame_slot* ck_slot = wnet_sync_get_slot(&st->sync, frame);
+            wnet_build_checkpoint(c, st, frame, ck_slot, &st->pending_local_ckpt);
+            st->has_pending_local_ckpt = 1u;
+            st->last_local_ckpt = st->pending_local_ckpt;
+            st->has_last_local_ckpt = 1u;
+            {
+                const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf),
+                                                    &st->pending_local_ckpt, 0);
+                if (n > 0u) wnet_udp_send(c, st, n, frame);
+            }
+            last_tx_tb = wnet_tb();
+        }
+        ckpt_ready = !need_ckpt || (st->has_pending_peer_ckpt && st->pending_peer_ckpt.frame == frame);
         if (inputs_ready && ckpt_ready) break;
 
         ++st->stall_count;
         now_tb = wnet_tb();
         if ((uint32_t)(now_tb - last_tx_tb) >= (c->ticks_per_frame * 2u)) {
-            const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf),
-                                                st->has_pending_local_ckpt ? &st->pending_local_ckpt : 0, 0);
+            const struct wnet_ckpt* tx_ck = st->has_pending_local_ckpt ? &st->pending_local_ckpt
+                                                                       : (st->has_last_local_ckpt ? &st->last_local_ckpt : 0);
+            const size_t n = wnet_encode_packet(&st->sync, st->tx_buf, sizeof(st->tx_buf), tx_ck, 0);
             if (n > 0u) wnet_udp_send(c, st, n, frame);
             last_tx_tb = now_tb;
         }
@@ -537,13 +563,15 @@ int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status
 int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     struct rt_wnet_state* st = wnet_st(c);
     uint32_t i;
-    if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started || st->in_wnet) {
+    uint32_t msr;
+    if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) {
         return -1;
     }
     /* Match /dev/di DVDLowRead (cmd 0x71, in_len 32, non-null out & cb). */
     if (args[1] != WNET_DI_READ_CMD || args[3] != 0x20u || args[4] == 0u || args[5] == 0u || args[6] == 0u) {
         return -1;
     }
+    msr = wnet_irq_off();
     for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
         if (st->di_slots[i].state == 0u) {
             st->di_slots[i].state = 1u;
@@ -552,9 +580,11 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
             st->di_slots[i].result = 0;
             args[6] = c->complete_di;
             args[7] = (uint32_t)(uintptr_t)&st->di_slots[i];
+            wnet_irq_restore(msr);
             return (int32_t)i;
         }
     }
+    wnet_irq_restore(msr);
     return -1;
 }
 
@@ -574,7 +604,7 @@ void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
     vi = wnet_read_vi_retrace(c);
     /* If KPADRead stopped advancing (>= 4 VI frames since last gate), main thread may be
      * sleeping inside a synchronous load read; deliver immediately instead of deadlocking. */
-    if (!st->gate_started || (c->retrace_count_ptr != 0u && (uint32_t)(vi - st->gate_vi) >= 4u)) {
+    if (!st->gate_started || (!st->in_wnet && c->retrace_count_ptr != 0u && (uint32_t)(vi - st->gate_vi) >= 4u)) {
         const uint32_t cb = ds->cb;
         const uint32_t orig_arg = ds->arg;
         ds->state = 0u;
@@ -584,7 +614,7 @@ void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
         return;
     }
     ds->result = result;
-    ds->done_vi = vi;
+    ds->done_frame = st->cur_frame;
     ds->state = 2u;
     ++st->local_reads_completed;
 }
@@ -598,9 +628,31 @@ static int wnet_is_game_thread(const struct rt_wnet_context* c, const struct rt_
     return cur_thread != 0u && cur_thread == st->main_thread && cur_ctx == cur_thread;
 }
 
+static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    uint32_t vi, msr, i;
+    if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) return;
+    if (st->in_wnet || st->in_sampler || c->retrace_count_ptr == 0u) return;
+    vi = wnet_read_vi_retrace(c);
+    if ((uint32_t)(vi - st->gate_vi) < 4u) return;
+    msr = wnet_irq_off();
+    for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
+        struct rt_wnet_di_slot* ds = &st->di_slots[i];
+        if (ds->state == 2u) {
+            const int32_t res = ds->result;
+            const uint32_t cb = ds->cb;
+            const uint32_t orig_arg = ds->arg;
+            ds->state = 0u;
+            ++st->reads_released;
+            if (cb != 0u) ((wnet_di_cb_fn)(uintptr_t)cb)(res, orig_arg);
+        }
+    }
+    wnet_irq_restore(msr);
+}
+
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
     uint64_t seed;
+    wnet_release_stale_di(c, st);
     if (!wnet_is_game_thread(c, st) || out == 0) return 0;
     seed = ((uint64_t)c->clock_seed_hi << 32) | (uint64_t)c->clock_seed_lo;
     *out = seed + (uint64_t)st->cur_frame * (uint64_t)c->ticks_per_frame;
@@ -609,6 +661,7 @@ int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
 
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
+    wnet_release_stale_di(c, st);
     if (!wnet_is_game_thread(c, st) || out == 0) return 0;
     *out = c->clock_seed_lo + st->cur_frame * c->ticks_per_frame;
     return 1;

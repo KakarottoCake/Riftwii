@@ -20,7 +20,7 @@ extern "C" {
 #define RT_WNET_FLAG_CLOCK 0x04u
 #define RT_WNET_FLAG_DI_HOLD 0x08u
 
-#define RT_WNET_DI_SLOTS 16u
+#define RT_WNET_DI_SLOTS 32u
 #define RT_WNET_CKPT_INTERVAL 60u
 
 struct rt_wnet_header {
@@ -78,7 +78,7 @@ struct rt_wnet_di_slot {
     int32_t result;
     uint32_t cb;
     uint32_t arg;
-    uint32_t done_vi;
+    uint32_t done_frame;
 };
 
 struct rt_wnet_state {
@@ -128,6 +128,8 @@ struct rt_wnet_state {
     uint32_t has_pending_local_ckpt;
     struct wnet_ckpt pending_peer_ckpt;
     uint32_t has_pending_peer_ckpt;
+    struct wnet_ckpt last_local_ckpt;
+    uint32_t has_last_local_ckpt;
 
     /* Bandwidth & stall counters. */
     uint32_t bw_window_start_frame;

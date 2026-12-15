@@ -69,7 +69,7 @@ std::uint32_t find_os_get_time(const std::vector<CodeRange>& text, std::uint32_t
             bool called_sys = false;
             bool saw_30d8 = false;
             bool saw_30dc = false;
-            for (std::size_t k = 1; k <= 16 && off + k * 4 < r.size; ++k) {
+            for (std::size_t k = 1; k <= 24 && off + k * 4 < r.size; ++k) {
                 const std::uint32_t at = r.address + static_cast<std::uint32_t>(off + k * 4);
                 std::uint32_t w = 0, tgt = 0;
                 if (!read_u32(r, off + k * 4, w)) break;

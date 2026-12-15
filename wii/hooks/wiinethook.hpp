@@ -24,8 +24,8 @@ struct WiinetConfig {
     std::uint8_t delay = 8;          // 0 = auto from RTT
     std::uint8_t max_batch = 7;
     bool low_bw = true;
-    bool clock_sync = false;
-    bool di_hold = false;
+    bool clock_sync = true;
+    bool di_hold = true;
     std::uint32_t rng_addrs[4] = {};
     std::uint32_t fault_type = 0;
     std::uint32_t fault_frame = 0;
@@ -45,8 +45,8 @@ struct WiinetSession {
     std::uint8_t delay = 8;
     std::uint8_t max_batch = 7;
     bool low_bw = true;
-    bool clock_sync = false;
-    bool di_hold = false;
+    bool clock_sync = true;
+    bool di_hold = true;
     std::uint32_t peer_ip = 0;
     std::uint16_t peer_port = 0;
     std::uint32_t clock_seed_hi = 0;
