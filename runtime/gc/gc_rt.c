@@ -1654,6 +1654,7 @@ static void gc_stream_fetch(struct gc_rt_context* ctx) {
 #define GC_BBA_IOS_SENDTO 13u
 #define GC_BBA_IOS_NONBLOCK 4u
 #define GC_BBA_IOS_EAGAIN (-6)
+#define GC_BBA_IOS_BUSY (-1000)  /* the doorbell is someone else's, or IOS didn't answer in time */
 #define GC_BBA_IOS_AF_INET 2u
 
 static int gc_bbanet_due(const struct gc_rt_context* ctx) {
@@ -1703,13 +1704,36 @@ static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* n
     rq[6] = gc_physical((uint32_t)(uintptr_t)net->vec);
     gc_flush((uint32_t)(uintptr_t)net->vec, sizeof(net->vec));
     gc_flush((uint32_t)(uintptr_t)rq, sizeof(net->ipc));
-    ctx->io_reply = 0u;
-    ctx->io_pending = phys;
+    {
+        /* An earlier request of ours that timed out still owns the
+         * doorbell (only this job sends from net->ipc while it runs). Take
+         * its late reply and Y2 back as gc_io_start's recovery does, so the
+         * job goes on; while that reply is still out, report busy rather
+         * than reset io_reply under it, which would leave io_pending set
+         * for good and stop every disc read after it. */
+        const uint32_t msr = gc_irq_off();
+        if (ctx->io_pending == phys || ctx->ipc_sending) {
+            uint32_t reply;
+            while ((reply = gc_ipc_take()) != 0) gc_ipc_route(ctx, reply);
+            if (ctx->io_pending == phys && ctx->io_reply) ctx->io_pending = 0u;
+            if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
+                gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
+                ctx->ipc_sending = 0;
+            }
+        }
+        if (ctx->io_pending != 0u || ctx->ipc_sending) {
+            gc_irq_restore(msr);
+            return GC_BBA_IOS_BUSY;
+        }
+        ctx->io_reply = 0u;
+        ctx->io_pending = phys;
+        gc_irq_restore(msr);
+    }
     started = gc_timebase();
-    if (gc_ipc_send(phys, ctx) != 0) return -1000;
+    if (gc_ipc_send(phys, ctx) != 0) return GC_BBA_IOS_BUSY;
     for (;;) {
         for (polls = 0; !ctx->io_reply && (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y1) == 0; ++polls) {
-            if (!gc_ipc_wait(ctx, started, polls)) return -1000;
+            if (!gc_ipc_wait(ctx, started, polls)) return GC_BBA_IOS_BUSY;
         }
         if (ctx->io_reply) break;
         {
