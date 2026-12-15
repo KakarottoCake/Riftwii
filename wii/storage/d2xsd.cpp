@@ -207,13 +207,20 @@ bool d2x_sd_open_waiting(std::string& error, int timeout_ms, int& waited_ms) {
     waited_ms = 0;
     for (;;) {
         s32 opened = 0;
-        if (open_device(error, opened)) return true;
+        {
+            // Each try under the card's lock, as libfat's start-up is
+            // (Serial::startup): use_d2x_sd is already on, so another
+            // thread could be starting the same device.
+            Locked lock;
+            if (open_device(error, opened)) return true;
+        }
         const bool not_there_yet = opened == kNoSuchDevice;
         if (!not_there_yet || waited_ms >= timeout_ms) return false;
         usleep(kStepMs * 1000);
         waited_ms += kStepMs;
     }
 }
+
 void d2x_sd_forget() {
     // Under the card's lock, so a transfer from another thread (the
     // screenshot writer) is never halfway through the handle as it goes.
