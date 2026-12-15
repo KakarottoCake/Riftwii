@@ -93,11 +93,11 @@ CAPS = {
     # 1,760 bytes each), all under their family's budget. Measured without
     # the gesture player, which only a gesture pack's launch takes
     # (GESTURE_CAP).
-    # Set again by the same rule on 14 Dec for the four builds the HOME
+    # Set again by the same rule on 14-15 Dec for the two builds the HOME
     # Menu pointer's move by time grew past their caps (it moved a step per
     # pad sample, and samples came one or two a frame at random in New Super
-    # Mario Bros. Wii, so it jerked): 52 bytes of code, 32 to 64 bytes over
-    # after rounding, all under their family's budget.
+    # Mario Bros. Wii, so it jerked): padgc and padpt, 64 bytes over each
+    # after rounding, both under their family's budget.
     "pad": 28672,     # 28,320 with LTO (31,104 without)
     "pada": 16896,    # 16,416 (19,040)
     "padp": 22272,    # 21,952 (24,224)
@@ -110,7 +110,7 @@ CAPS = {
     "padaw": 40960,   # 37,600 (43,200); 37,952 with #721; 38,656 with screenshots; 40,512 with packs
     "padsw": 53504,   # 49,792 (55,648); 50,144 with #721; 50,688 with the extra buttons; 51,104 with screenshots; 53,216 with packs
     "padasw": 41216,  # 37,952 (43,552); 38,272 with #721; 38,912 with screenshots; 40,864 with packs
-    "padpt": 53248,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons; 51,008 with screenshots; 52,960 with packs
+    "padpt": 53760,   # 49,760 (55,552); 50,080 with #721; 50,624 with the extra buttons; 51,008 with screenshots; 52,960 with packs; 53,312 with the pointer by time
     "padapt": 40960,  # 37,888 (43,488); 38,208 with #721; 38,816 with screenshots; 40,608 with packs
     "padgc": 44800,   # 43,872 (48,832); 44,352 with the pointer by time
     "padagc": 32512,  # 32,000 (36,736); 32,064 with #721
