@@ -384,18 +384,95 @@ void TestShake() {
     rtgcwii_pads(&w, p.s, 49);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc_value, RTGCWII_SHAKE_VALUE);
-    // Shaking wins over tilt (the swing's next count, on its ramp).
+    // Shaking wins over tilt (the swing's next count, on its ramp), turned
+    // with it (TestShakeTurnsWithTilt).
     s[4] = 72;
     rtgcwii_pads(&w, p.s, 65);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc_speed, RTGCWII_SHAKE_SPEED);
-    EXPECT_EQ(f.acc[1], f.acc[0]);
-    EXPECT_EQ(f.acc[2], -f.acc[0]);
+    EXPECT_TRUE(f.acc[1] != f.acc[0]);
     // Still held: the swing moves on down its ramp, not stuck at the peak
     // (CodeRabbit on #650).
     rtgcwii_pads(&w, p.s, 81);
     rtgcwii_sideways(&w, 0, 0, &f);
     EXPECT_EQ(f.acc[0], -RTGCWII_SHAKE_G * 5 / 6);
+}
+
+int s16_at(const std::uint8_t* p);  // a raw report's signed 16 bits (below)
+
+// The shake's part along up (the tilt's opposite, over RTHOME_AXIS_FULL).
+int along_up(const std::int32_t acc[3], const std::int32_t tilt[3]) {
+    return -(acc[0] * tilt[0] + acc[1] * tilt[1] + acc[2] * tilt[2]) / RTHOME_AXIS_FULL;
+}
+
+bool near(int a, int b, int slack) { return a - b <= slack && b - a <= slack; }
+
+// Tilted, the shake turns with the Wii Remote: held level it is (v, v, -v),
+// so turned it keeps x at v and v along the tilted up, whichever way it
+// leans. Unturned, tilted right it lay almost across up (about -v/4 along
+// it) and Fluidity took no jump from it, tilted left it jumped (awesome,
+// console 14 Dec; Dolphin, 15 Dec). Its strength stays the same.
+void TestShakeTurnsWithTilt() {
+    for (int way = -1; way <= 1; ++way) {
+        rtgcwii w = fresh();
+        Pads p;
+        std::uint8_t* s = p.plug(0);
+        s[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(72 * way));  // C-stick: left, centre, right
+        rtgcwii_pads(&w, p.s, 1);
+        rtshape_out still;
+        rtgcwii_sideways(&w, 0, 0, &still);
+        p.plug(0, kGcR);
+        s[4] = static_cast<std::uint8_t>(static_cast<std::int8_t>(72 * way));
+        rtgcwii_pads(&w, p.s, 17);
+        rtshape_out f;
+        rtgcwii_sideways(&w, 0, 0, &f);
+        const int v = -static_cast<int>(RTGCWII_SHAKE_G);  // the first count: the negative top
+        EXPECT_EQ(f.vertical[1], still.vertical[1]);  // acc_vertical keeps the tilt under the shake
+        EXPECT_EQ(f.acc[0], v);
+        EXPECT_TRUE(near(along_up(f.acc, still.acc), v, 3));
+        const int len2 = f.acc[0] * f.acc[0] + f.acc[1] * f.acc[1] + f.acc[2] * f.acc[2];
+        EXPECT_TRUE(near(len2, 3 * v * v, 3 * v * v / 100));
+        if (way == 0) {
+            EXPECT_EQ(f.acc[1], v);  // level: as it always was
+            EXPECT_EQ(f.acc[2], -v);
+        } else {
+            EXPECT_TRUE(f.acc[2] != -v);
+        }
+    }
+}
+
+// The raw samples (rtgcwii_unified) turn the same way: a sample from during
+// the shake has it turned with the tilt, one from before it the tilt alone,
+// not the Wii Remote lying level.
+void TestRawShakeTurnsWithTilt() {
+    rtgcwii w = fresh();
+    w.shape.shake_flip = 40;
+    Pads p;
+    std::uint8_t* s = p.plug(0);
+    s[4] = 72;  // tilted right
+    for (std::uint32_t t = 900; t < 1000; t += 10) rtgcwii_pads(&w, p.s, t);
+    p.plug(0, kGcR);
+    s[4] = 72;
+    for (std::uint32_t t = 1000; t <= 1100; t += 10) rtgcwii_pads(&w, p.s, t);
+    constexpr std::uint32_t kBytes = 66, kCount = 16;
+    std::uint8_t out[kBytes * kCount];
+    w.format[0] = 1;
+    EXPECT_EQ(rtgcwii_unified(&w, 0, out, kBytes, kCount, 1100, 40, 0), kCount);
+    // Raw axes are KPAD's (-x, z, -y): back to KPAD's, over RTHOME_AXIS_FULL.
+    auto kpad = [](const std::uint8_t* e, std::int32_t acc[3]) {
+        acc[0] = -s16_at(e + 2) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
+        acc[1] = -s16_at(e + 6) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
+        acc[2] = s16_at(e + 4) * RTHOME_AXIS_FULL / static_cast<int>(RTGCWII_ACC_G);
+    };
+    std::int32_t tilt[3], acc[3];
+    kpad(out + (kCount - 1) * kBytes, tilt);  // 600 ticks back, before the shake
+    EXPECT_TRUE(near(tilt[2], -static_cast<int>(RTGCWII_TILT_SIN), 2));
+    EXPECT_TRUE(tilt[1] < 0 && tilt[1] > -RTHOME_AXIS_FULL);
+    kpad(out, acc);  // now, during it
+    EXPECT_TRUE(acc[0] != 0);
+    // Within a twentieth: a raw report has 104 steps a g (unturned, tilted
+    // right, about -acc[0] / 4).
+    EXPECT_TRUE(near(along_up(acc, tilt), acc[0], (acc[0] < 0 ? -acc[0] : acc[0]) / 20));
 }
 
 // The words, and a channel with no stand-in.
@@ -1166,6 +1243,8 @@ int main() {
     TestPointerInHomeMenu();
     TestAbInHomeMenu();
     TestShake();
+    TestShakeTurnsWithTilt();
+    TestRawShakeTurnsWithTilt();
     TestWords();
     TestWpadStatus();
     TestRetell();

@@ -266,9 +266,12 @@ uint32_t rtgcwii_hold(const struct rtgcwii* w, uint32_t channel) {
 #if defined(RT_PAD_FORM_NUNCHUK) || defined(RT_PAD_FORM_SIDEWAYS) || defined(RT_PAD_FORM_POINTING)
 /* The raw report on `channel` in data format `report_format` (its length),
  * the camera as the game set it (KPAD's switch, `kpad_camera`, or the format
- * the game asked for). */
+ * the game asked for), and the form's tilt in `tilt` for the raw samples'
+ * shake to turn with: the pointing form keeps it; the sideways form tilts
+ * about X alone, so acc_vertical's (|y|, -z) is its tilt (1 g long); the
+ * Nunchuk form never tilts (left as it is). */
 static uint32_t rtgcwii_report(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t now, int kpad_camera,
-                               uint32_t report_format, uint32_t takes) {
+                               uint32_t report_format, uint32_t takes, int32_t tilt[3]) {
     struct rtshape_out f;
     if (channel >= RTGCWII_CHANNELS || !rtgcwii_on(w, channel)) return 0;
     rtgcwii_camera(w, channel, kpad_camera || rtdeliver_format_has_camera(w->format[channel]));
@@ -276,6 +279,17 @@ static uint32_t rtgcwii_report(struct rtgcwii* w, uint32_t channel, uint8_t* out
      * reads were last given (and what is new at its next one) and the
      * shake's step stay for that read, as for the HOME Menu's stand-in. */
     rtgcwii_wii_remote(w, channel, now, &f, takes);
+#if defined(RT_PAD_FORM_POINTING)
+    tilt[0] = f.tilt[0];
+    tilt[1] = f.tilt[1];
+    tilt[2] = f.tilt[2];
+#elif defined(RT_PAD_FORM_SIDEWAYS)
+    tilt[0] = 0;
+    tilt[1] = -f.vertical[0];
+    tilt[2] = -f.vertical[1];
+#else
+    (void)tilt;
+#endif
 #ifdef RT_PAD_FORM_NUNCHUK
     return rtdeliver_wpad(&f, report_format, (int)((w->shape.camera >> channel) & 1u), 1, out);
 #else
@@ -287,7 +301,8 @@ uint32_t rtgcwii_wpad_status(struct rtgcwii* w, uint32_t channel, uint8_t* out, 
                              uint32_t format) {
     /* WPADRead copies the format the game's buffer was sized for: exactly
      * that long, whatever the game has asked for since. */
-    return rtgcwii_report(w, channel, out, now, kpad_camera, format, 0);
+    int32_t tilt[3];
+    return rtgcwii_report(w, channel, out, now, kpad_camera, format, 0, tilt);
 }
 
 uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel) {
@@ -313,6 +328,7 @@ uint32_t rtgcwii_read_format(const struct rtgcwii* w, uint32_t channel) {
 uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint32_t entry_bytes, uint32_t count,
                          uint32_t now, uint32_t sample_ticks, int kpad_camera) {
     uint8_t first[RTGCWII_WPAD_FS_BYTES];
+    int32_t tilt[3];
     uint32_t i, k, n, report_format;
     if (channel >= RTGCWII_CHANNELS || entry_bytes < RTGCWII_WPAD_FS_BYTES + 2u || count == 0) return 0;
     {
@@ -330,7 +346,7 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
         /* Without the gesture playing now: each sample gets the one
          * playing at its own time below, so an older sample never carries
          * a gesture that began after it (CodeRabbit CLI). */
-        n = rtgcwii_report(w, channel, first, now, kpad_camera, report_format, RTGCWII_NO_GESTURE);
+        n = rtgcwii_report(w, channel, first, now, kpad_camera, report_format, RTGCWII_NO_GESTURE, tilt);
     }
     if (n == 0) return 0;
     for (i = 0; i < count; ++i) {
@@ -339,9 +355,15 @@ uint32_t rtgcwii_unified(struct rtgcwii* w, uint32_t channel, uint8_t* out, uint
         for (k = 0; k < n; ++k) e[k] = first[k];
         e[entry_bytes - 2u] = (uint8_t)report_format;  /* the format the entry is in (CodeRabbit CLI) */
         /* The shake at each sample's own time: a step every shake_flip
-         * ticks from when it began; a sample from before it, at rest. */
+         * ticks from when it began, turned with the tilt; a sample from
+         * before it, the tilt alone. */
         {
-            int32_t acc[3], fs[3], shake[3];
+#ifdef RT_PAD_FORM_NUNCHUK
+            int32_t acc[3], fs[3], shake[3] = {0, -RTHOME_AXIS_FULL, 0};  /* never tilted */
+            (void)tilt;
+#else
+            int32_t acc[3], fs[3], shake[3] = {tilt[0], tilt[1], tilt[2]};
+#endif
             /* A gesture playing (part 4) at that sample's time, over the
              * shake on the device it moves only (a Wii Remote gesture keeps
              * the Nunchuk's shake; CodeRabbit CLI). */

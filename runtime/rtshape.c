@@ -789,6 +789,9 @@ void rtshape_rest(struct rtshape_out* out) {
 #ifdef RT_PAD_FORM_POINTING
     out->horizon[0] = RTHOME_AXIS_FULL;  /* level */
     out->horizon[1] = 0;
+    out->tilt[0] = 0;
+    out->tilt[1] = -RTHOME_AXIS_FULL;
+    out->tilt[2] = 0;
 #endif
 }
 
@@ -802,7 +805,15 @@ static int32_t rtshape_shake_speed(const struct rtshape* sh) {
 /* The shake at count `shake` (1 on: rtshape_count_shake) on slot `port`:
  * the trapezoid (rtshape.h), starting on its negative top, or its positive
  * one where the slot's latest burst starts the other way (shake_sign), at
- * the layout's peak (shake_peak) or RTSHAPE_SHAKE_G. */
+ * the layout's peak (shake_peak) or RTSHAPE_SHAKE_G; (v, v, -v) held level,
+ * turned with the tilt `acc` comes in with: the shortest turn that takes
+ * level gravity (-Y) onto the tilt, so tilted, the shake keeps its place
+ * against up (u, the tilt's opposite), as a player's lift does. Unturned,
+ * the sideways form's shake tilted right lay almost across up, and
+ * Fluidity took no jump from it while tilted left it jumped (awesome,
+ * console 14 Dec; Dolphin, 15 Dec). Rodrigues' turn of (1, 1, -1) about
+ * Y x u, worked out once per form so each build carries only its own: the
+ * sideways form tilts about X alone; the Nunchuk form never tilts. */
 static void rtshape_shake(const struct rtshape* sh, uint32_t port, uint32_t shake, int32_t acc[3], int32_t* value,
                           int32_t* speed) {
     const int32_t peak = sh->shake_peak != 0 ? (int32_t)sh->shake_peak : RTSHAPE_SHAKE_G;
@@ -816,9 +827,31 @@ static void rtshape_shake(const struct rtshape* sh, uint32_t port, uint32_t shak
     if (t >= half) level = -level;
     if (port < RTSHAPE_PORTS && ((sh->shake_sign >> port) & 1u) && sh->shake_burst != 0) level = -level;
     v = level * peak / RTSHAPE_SHAKE_RAMP;
+#if defined(RT_PAD_FORM_POINTING)
+    {
+        /* Over F (F + uy), with F = RTHOME_AXIS_FULL: the tilt keeps uy
+         * above 0 (RTSHAPE_TILT_SIN), so it never reaches 0. With F 256 and
+         * the tilt at most RTSHAPE_TILT_SIN (210), each numerator stays
+         * under 327,000 times |v|, and |v| is at most 5 g (1,280): under
+         * 2^31 (CodeRabbit CLI asked). */
+        const int32_t ux = -acc[0], uy = -acc[1], uz = -acc[2];
+        const int32_t d = RTHOME_AXIS_FULL + uy, fd = RTHOME_AXIS_FULL * d;
+        acc[0] = v * (fd + ux * d + ux * (uz - ux)) / fd;
+        acc[1] = v * (uy + uz - ux) / RTHOME_AXIS_FULL;
+        acc[2] = v * (uz * d + uz * (uz - ux) - fd) / fd;
+    }
+#elif defined(RT_PAD_FORM_SIDEWAYS)
+    {
+        const int32_t uy = -acc[1], uz = -acc[2];
+        acc[0] = v;
+        acc[1] = v * (uy + uz) / RTHOME_AXIS_FULL;
+        acc[2] = v * (uz - uy) / RTHOME_AXIS_FULL;
+    }
+#else
     acc[0] = v;
     acc[1] = v;
     acc[2] = -v;
+#endif
     *value = (v < 0 ? -v : v) * RTSHAPE_SHAKE_VALUE / RTSHAPE_SHAKE_G;
     *speed = rtshape_shake_speed(sh);
 }
@@ -844,10 +877,17 @@ static int32_t rtshape_isqrt(int32_t v) {
  * any shake): (sqrt(x^2 + y^2), -z) over acc's length, as the 2007 and later
  * KPAD works it out (Super Mario Galaxy 2's KPAD, 0x805487b0). Without it a
  * game that reads acc_vertical sees a level Wii Remote whatever the tilt
- * (New Super Mario Bros. Wii's tilting platforms; awesome, console 29 Nov). */
+ * (New Super Mario Bros. Wii's tilting platforms; awesome, console 29 Nov).
+ * The pointing form keeps the tilt too (tilt), for the raw samples' shake
+ * to turn with. */
 static void rtshape_vertical(struct rtshape_out* out) {
     const int32_t x = out->acc[0], y = out->acc[1], z = out->acc[2];
     const int32_t len = rtshape_isqrt(x * x + y * y + z * z);
+#ifdef RT_PAD_FORM_POINTING
+    out->tilt[0] = x;
+    out->tilt[1] = y;
+    out->tilt[2] = z;
+#endif
     if (len == 0) return;
     out->vertical[0] = rtshape_isqrt(x * x + y * y) * RTHOME_AXIS_FULL / len;
     out->vertical[1] = -z * RTHOME_AXIS_FULL / len;
@@ -952,13 +992,8 @@ int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint
     int32_t value, speed;
     if (port >= RTSHAPE_PORTS || sh->shake[port] == 0 || sh->shake_flip == 0 || sh->shake_from[port] == 0) return 0;
     since = rtshape_elapsed(now, sh->shake_from[port]);
-    if (ago > since) {
-        /* Before the shake began: at rest. */
-        acc[0] = 0;
-        acc[1] = -RTHOME_AXIS_FULL;
-        acc[2] = 0;
-        return 1;
-    }
+    /* Before the shake began: the tilt `acc` came in with. */
+    if (ago > since) return 1;
     /* The count as rtshape_count_shake keeps it, at that moment. */
     quarter = sh->shake_flip / RTSHAPE_SHAKE_FLIP;
     if (quarter == 0) quarter = 1;

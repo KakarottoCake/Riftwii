@@ -248,6 +248,11 @@ struct rtshape_out {
      * KPAD skips samples far from 1 g. Level: (RTHOME_AXIS_FULL, 0). */
     int32_t vertical[2];
 #ifdef RT_PAD_FORM_POINTING
+    /* The Wii Remote's acc before any shake (its tilt, at rest
+     * (0, -RTHOME_AXIS_FULL, 0)): the raw samples' shake at other moments
+     * turns with it (rtshape_shake_at). The sideways form tilts about X
+     * alone, so vertical holds its tilt; the Nunchuk form never tilts. */
+    int32_t tilt[3];
     /* The pointing form's roll as the camera sees it (KPAD's horizon: the
      * line between the sensor bar's lights), cos and sin over
      * RTHOME_AXIS_FULL: a game with the pointer may read its twist there. */
@@ -378,9 +383,10 @@ void rtshape_take_step(struct rtshape* sh, uint32_t port);
 
 /* The Wii Remote's acceleration on `port` `ago` ticks before `now`, for a
  * delivery that needs past moments (KPAD's raw samples, each at its own
- * time): 0 when no time-kept shake is held (nothing written); 1 when one
- * is but that moment was before it began (`acc` at rest); 2 with `acc` at
- * the shake's step then. */
+ * time). `acc` comes in as the form's tilt (rtgcwii_report): 0 when no
+ * time-kept shake is held (nothing written); 1 when one is but that moment
+ * was before it began (`acc` left at the tilt); 2 with `acc` at the
+ * shake's step then, turned with the tilt. */
 int rtshape_shake_at(const struct rtshape* sh, uint32_t port, uint32_t now, uint32_t ago, int32_t acc[3]);
 
 /* The gesture playing on `port` (part 4) over `out`'s motion, after the
