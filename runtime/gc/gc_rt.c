@@ -733,7 +733,7 @@ int gc_set_alarm(struct gc_rt_context* ctx, void* alarm, uint32_t ticks) {
     timespec[0] = 0;
     timespec[1] = us / 1000000u;
     timespec[2] = (us % 1000000u) * 1000u;
-    ((gc_ogc_set_alarm_fn)(uintptr_t)ctx->set_alarm)(handle[0], timespec, ctx->ogc_alarm_entry, alarm);
+    if (((gc_ogc_set_alarm_fn)(uintptr_t)ctx->set_alarm)(handle[0], timespec, ctx->ogc_alarm_entry, alarm) < 0) return 0;
     return 1;
 }
 
@@ -1728,7 +1728,8 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx) {
     ticks = gc_bbanet_poll_ticks(gc_bbanet_now_ms(), net->last_activity_ms, net->idle_polls);
     net->poll_alarm_set = 1u;
     net->last_poll_ticks = ticks;
-    gc_set_alarm(ctx, net->poll_alarm, ticks);
+    /* No alarm left: the flag clears, so the next send or kick tries again. */
+    if (!gc_set_alarm(ctx, net->poll_alarm, ticks)) net->poll_alarm_set = 0u;
     net->rx_due = 1u;
     gc_bbanet_kick_worker(ctx);
 }
@@ -2042,6 +2043,9 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
      * failed try, not a working link (CodeRabbit on #797). */
     res = bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_BROADCAST, 1u);
     BBA_RECOVER_WAIT();
+    /* Late, not refused: it may have worked. Try again later, uncounted
+     * (DeepSeek on #797). The same below. */
+    if (res == GC_BBA_IOS_BUSY) goto later;
     if (res < 0) {
         net->last_error = res;
         goto close_fail;
@@ -2054,6 +2058,7 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
     net->tx_params[2] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16) | (net->local_port & 0xFFFFu);
     res = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_BIND, net->tx_params, 36u, 0, 0u);
     BBA_RECOVER_WAIT();
+    if (res == GC_BBA_IOS_BUSY) goto later;
     if (res < 0) {
         net->last_error = res;
         goto close_fail;
@@ -2063,11 +2068,13 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
     net->tx_params[2] = 0u;
     flags = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_FCNTL, net->tx_params, 12u, 0, 0u);
     BBA_RECOVER_WAIT();
+    if (flags == GC_BBA_IOS_BUSY) goto later;
     net->tx_params[0] = (uint32_t)sock;
     net->tx_params[1] = GC_BBA_IOS_F_SETFL;
     net->tx_params[2] = (flags >= 0 ? (uint32_t)flags : 0u) | GC_BBA_IOS_NONBLOCK;
     res = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_FCNTL, net->tx_params, 12u, 0, 0u);
     BBA_RECOVER_WAIT();
+    if (res == GC_BBA_IOS_BUSY) goto later;
     if (res < 0) {
         net->last_error = res;
         goto close_fail;
@@ -2416,7 +2423,10 @@ static int bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, st
             net->tx_flush_due = 1u;
         } else if (net->tx_alarm_set == 0u) {
             net->tx_alarm_set = 1u;
-            gc_set_alarm(ctx, net->tx_alarm, net->bundle_hold_ms * GC_BBA_NET_TICKS_PER_MS);
+            if (!gc_set_alarm(ctx, net->tx_alarm, net->bundle_hold_ms * GC_BBA_NET_TICKS_PER_MS)) {
+                net->tx_alarm_set = 0u;  /* no alarm left: send at once */
+                net->tx_flush_due = 1u;
+            }
         }
     }
     gc_irq_restore(msr);
@@ -2426,7 +2436,7 @@ static int bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, st
         net->idle_polls = 0u;
         if (net->last_poll_ticks > GC_BBA_NET_POLL_TICKS && net->tx_alarm_set == 0u) {
             net->tx_alarm_set = 1u;
-            gc_set_alarm(ctx, net->tx_alarm, GC_BBA_NET_POLL_TICKS);
+            if (!gc_set_alarm(ctx, net->tx_alarm, GC_BBA_NET_POLL_TICKS)) net->tx_alarm_set = 0u;
         }
     }
     return sent_net;
@@ -2434,8 +2444,6 @@ static int bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, st
 
 static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bba* bba,
                            struct gc_bbanet_state* net, uint32_t now_ms, int did_tx) {
-    /* The port the joiner sends to the host on, as the sending side uses. */
-    const uint16_t host_port = (uint16_t)(net->peer_port != 0u ? net->peer_port : GC_BBA_NET_PORT);
     uint32_t burst;
     for (burst = 0u; burst < GC_BBA_IOS_RECV_BURST; ++burst) {
         uint32_t i;
@@ -2536,9 +2544,10 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
                     }
                 }
             } else if (net->mode == GC_BBA_NET_MODE_JOIN) {
-                /* The host's address and its port: another program on the
-                 * host's machine is not the host (CodeRabbit on #797). */
-                if (!from_inet || (net->host_ip != 0u && (src_ip != net->host_ip || src_port != host_port))) {
+                /* The host's address only: a router that forwards a port
+                 * or rewrites it sends the host's packets from another
+                 * port than the one the joiner typed (DeepSeek on #797). */
+                if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
                     net->hello_refused++;
                     net->rx_refused++;
                     continue;
@@ -2570,7 +2579,7 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         net->rx_carried_frames += frame_count;
 
         if (net->mode == GC_BBA_NET_MODE_JOIN) {
-            if (!from_inet || (net->host_ip != 0u && (src_ip != net->host_ip || src_port != host_port))) {
+            if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
                 net->rx_refused++;
                 continue;
             }
@@ -2627,6 +2636,11 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
     int did_tx = 0;
     int flush_tx;
     int simulated_down = 0;
+    if (net != 0 && net->link_state == GC_BBA_NET_STATE_FAILED && net->socket >= 0) {
+        /* A socket whose close timed out on the last try: close it once
+         * IOS is free, as nothing else will (DeepSeek on #797). */
+        bba_close_socket(ctx, net);
+    }
     if (bba == 0 || net == 0 || net->net_fd < 0 || net->link_state == GC_BBA_NET_STATE_FAILED) return;
     /* Our timed-out request's reply is still out: send, receive and
      * recover nothing, so the request and the buffers IOS can still read

@@ -4356,6 +4356,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: Broadband Adapter off: %s\n",
                      test_card_off ? "the cardoff test switch left the EXI functions unhooked"
                                    : "the memory card's EXI hooks did not go in");
+                // As below: a player who chose LAN play gets an error, not
+                // a game with no adapter (DeepSeek on #797).
+                if (extras.bba_active && !test_bba) {
+                    error = "LAN play needs the memory card's EXI hooks, and this game's could not be installed";
+                    return false;
+                }
             }
             // The names of the hooks a test picks, for the log.
             auto names = [](auto picked) {

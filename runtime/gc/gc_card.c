@@ -401,7 +401,9 @@ static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
     const uint32_t msr = gc_irq_off();
     if (!cold->bba_alarm_set) {
         cold->bba_alarm_set = 1u;
-        gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks);
+        /* No alarm left: clear the flag so the next unlock or kick tries
+         * again rather than wait for a callback that won't come. */
+        if (!gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks)) cold->bba_alarm_set = 0u;
     }
     /* else one in flight runs whatever is pending */
     gc_irq_restore(msr);
@@ -474,7 +476,7 @@ static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, stru
         net->link_state != GC_BBA_NET_STATE_FAILED && net->poll_alarm_set == 0u) {
         net->poll_alarm_set = 1u;
         net->last_poll_ticks = GC_BBA_NET_POLL_TICKS;
-        gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS);
+        if (!gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS)) net->poll_alarm_set = 0u;
     }
 }
 
