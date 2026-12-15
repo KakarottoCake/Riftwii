@@ -4510,13 +4510,13 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                                 load32(blob_addr + entry + 8));
                 }
                 memcard->ecb = ecb;
+                memcard->ecb_stride = found_exi.old_sdk ? 0x38u : 0x40u;
                 ctx->card = card_addr;
                 if (bba_addr != 0) {
                     auto* cold = static_cast<gc_rt_cold*>(staged(cold_addr));
                     const std::uint8_t default_mac[6] = {0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
                     const bool first_bba = cold->bba == 0;
                     cold->bba = bba_addr;
-                    cold->bba_block_bytes = found_exi.old_sdk ? 0x38u : 0x40u;
                     std::memcpy(cold->bba_mac, extras.bba_mac_set ? extras.bba_mac.data() : default_mac,
                                 sizeof(cold->bba_mac));
                     cold->bba_net = bba_net_addr;
@@ -4529,7 +4529,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                              "(MAC %02x:%02x:%02x:%02x:%02x:%02x, state 0x%08x, EXI block 0x%x bytes)\n",
                              cold->bba_mac[0], cold->bba_mac[1], cold->bba_mac[2], cold->bba_mac[3],
                              cold->bba_mac[4], cold->bba_mac[5], bba_addr,
-                             static_cast<unsigned>(cold->bba_block_bytes));
+                             static_cast<unsigned>(memcard->ecb_stride));
                         if (bba_net_addr != 0) {
                             logf("GameCube: Broadband Adapter LAN transport ready "
                                  "(MAC %02x:%02x:%02x:%02x:%02x:%02x, IP %u.%u.%u.%u, broadcast %u.%u.%u.%u, "

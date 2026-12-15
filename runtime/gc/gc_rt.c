@@ -1723,6 +1723,7 @@ static void gc_stream_fetch(struct gc_rt_context* ctx) {
 #define GC_BBA_IOS_SENDTO 13u
 #define GC_BBA_IOS_NONBLOCK 4u
 #define GC_BBA_IOS_EAGAIN (-6)
+#define GC_BBA_IOS_BUSY (-1000)  /* the doorbell is someone else's, or IOS didn't answer in time */
 #define GC_BBA_IOS_AF_INET 2u
 
 static int gc_bbanet_due(const struct gc_rt_context* ctx) {
@@ -1756,6 +1757,36 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx) {
 
 /* Issues one /dev/net/ip/top ioctlv through net->ipc/net->vec on the shared
  * IPC doorbell. Replies belonging to BT/GCAD are routed to their owners. */
+/* Whether the IOS doorbell is free for net's request, with interrupts off.
+ * An earlier request of ours that timed out still owns it (only the network
+ * job sends from net->ipc while it runs): take its late reply and Y2 back as
+ * gc_io_start's recovery does. While that reply is still out it stays ours,
+ * and nothing may rewrite the request or its buffers, which IOS can still
+ * read; resetting io_reply under it would leave io_pending set for good and
+ * stop every disc read after it. */
+static int bba_doorbell_free(struct gc_rt_context* ctx, uint32_t phys) {
+    if (ctx->io_pending == phys || ctx->ipc_sending) {
+        uint32_t reply;
+        while ((reply = gc_ipc_take()) != 0) gc_ipc_route(ctx, reply);
+        if (ctx->io_pending == phys && ctx->io_reply) ctx->io_pending = 0u;
+        if (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y2) {
+            gc_write32(GC_IPC_PPCCTRL, GC_IPC_Y2);
+            ctx->ipc_sending = 0;
+        }
+    }
+    return ctx->io_pending == 0u && !ctx->ipc_sending;
+}
+
+/* bba_doorbell_free for the network job, which may then write net's request
+ * and buffers. Checked by each send and receive right before it writes any
+ * of them, since the one before it in the same step may have timed out. */
+static int bba_net_idle(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
+    const uint32_t msr = gc_irq_off();
+    const int free = bba_doorbell_free(ctx, gc_physical((uint32_t)(uintptr_t)net->ipc));
+    gc_irq_restore(msr);
+    return free;
+}
+
 static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t ioctl,
                             uint32_t in_count, uint32_t out_count) {
     uint32_t* rq = net->ipc;
@@ -1763,6 +1794,18 @@ static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* n
     uint32_t i;
     uint32_t polls;
     uint32_t started;
+    {
+        /* The doorbell first, before the request is written: a timed-out
+         * request of ours that IOS may still read stays as it is. */
+        const uint32_t msr = gc_irq_off();
+        if (!bba_doorbell_free(ctx, phys)) {
+            gc_irq_restore(msr);
+            return GC_BBA_IOS_BUSY;
+        }
+        ctx->io_reply = 0u;
+        ctx->io_pending = phys;
+        gc_irq_restore(msr);
+    }
     for (i = 0; i < 16u; ++i) rq[i] = 0u;
     rq[0] = GC_IOS_IOCTLV;
     rq[2] = (uint32_t)net->net_fd;
@@ -1772,13 +1815,11 @@ static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* n
     rq[6] = gc_physical((uint32_t)(uintptr_t)net->vec);
     gc_flush((uint32_t)(uintptr_t)net->vec, sizeof(net->vec));
     gc_flush((uint32_t)(uintptr_t)rq, sizeof(net->ipc));
-    ctx->io_reply = 0u;
-    ctx->io_pending = phys;
     started = gc_timebase();
-    if (gc_ipc_send(phys, ctx) != 0) return -1000;
+    if (gc_ipc_send(phys, ctx) != 0) return GC_BBA_IOS_BUSY;
     for (;;) {
         for (polls = 0; !ctx->io_reply && (gc_read32(GC_IPC_PPCCTRL) & GC_IPC_Y1) == 0; ++polls) {
-            if (!gc_ipc_wait(ctx, started, polls)) return -1000;
+            if (!gc_ipc_wait(ctx, started, polls)) return GC_BBA_IOS_BUSY;
         }
         if (ctx->io_reply) break;
         {
@@ -1807,6 +1848,7 @@ static void bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         cold->bba_tx_dropped++;
         return;
     }
+    if (!bba_net_idle(ctx, net)) return;  /* tx_pending stays set: sent at the next poll */
     dest_ip = gc_bbanet_dest_ip(&net->peers, net->tx_buf + GC_BBA_NET_HEADER_BYTES, net->broadcast_ip);
     if (net->netplay) dest_ip = net->broadcast_ip;
     for (i = 0; i < 16u; ++i) net->tx_params[i] = 0u;
@@ -1843,6 +1885,10 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
     const uint8_t* from_bytes = (const uint8_t*)net->rx_from;
     if (!net->netplay)
     if (bba == 0 || (bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) == 0u) return;
+    if (!bba_net_idle(ctx, net)) {
+        net->rx_due = 1u;  /* the send before it timed out: receive at the next poll */
+        return;
+    }
     for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
     net->rx_params[0] = (uint32_t)net->socket;
     net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
@@ -1950,6 +1996,10 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
     }
     if (bba == 0 || net == 0 || net->socket < 0 || net->net_fd < 0) return;
     did_tx = net->tx_pending != 0u;
+    /* Our timed-out request's reply is still out: send and receive
+     * nothing, so the request and buffers IOS can still read stay as they
+     * are. tx_pending and rx_due stay set for the next poll. */
+    if (!bba_net_idle(ctx, net)) return;
     if (did_tx) bbanet_do_send(ctx, cold, net);
     if (did_tx || net->rx_due != 0u) {
         net->rx_due = 0u;
@@ -2942,6 +2992,10 @@ static void gc_forget_game(struct gc_rt_context* ctx, int restart) {
             cold->bba_tc_callback = 0u;
             cold->bba_locked = 0u;
             cold->bba_unlock_callback = 0u;
+            cold->bba_card_waiting = 0u;
+            cold->chan0_dev1_locked = 0u;
+            cold->bba_dev1_waiting = 0u;
+            cold->chan0_sdk_retries = 0u;
             cold->bba_ready = 0u;
             gc_zero(cold->bba_alarm, sizeof(cold->bba_alarm));
         }
