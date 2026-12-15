@@ -26,6 +26,7 @@ constexpr std::uint32_t kGcStart = 0x1000;
 constexpr std::uint32_t kGcUp = 0x0008;
 // Ticks, as the loader fills them in at 1 tick a millisecond for the tests.
 constexpr std::uint32_t kHold = 2000, kPress = 600, kWait = 1500, kLinger = 300;
+constexpr std::uint32_t kFrame = 16;  // a frame's ticks, for the pointer's move by time
 
 struct Pads {
     std::uint8_t s[48];
@@ -52,6 +53,7 @@ rthome Fresh() {
     h.press = kPress;
     h.wait = kWait;
     h.linger = kLinger;
+    h.frame = kFrame;
     h.channel = RTHOME_NO_CHANNEL;
     return h;
 }
@@ -347,7 +349,8 @@ void TestRemoteSide() {
 }
 
 // The pointer: from the screen's centre, full tilt crosses half the screen
-// in 16 samples, and it stays on the screen; stick up points up (y falls).
+// in 16 frames (a read a frame here), and it stays on the screen; stick up
+// points up (y falls).
 void TestPointer() {
     rthome h = OpenMenu();
     std::uint32_t hold, trig, release;
@@ -363,9 +366,9 @@ void TestPointer() {
     EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL);  // the right edge
     for (int i = 0; i < 8; ++i, t += 16) s = Read(h, t, 0, 0, 80);  // full up
     EXPECT_EQ(s.pointer[1], -RTHOME_POINTER_FULL / 4);
-    // A second read of one sample doesn't move it again.
+    // A second read of one sample at the same moment doesn't move it again.
     std::int32_t again[2];
-    rthome_classic(&h, t, &hold, &trig, &release, s.axes);
+    rthome_classic(&h, t - 16, &hold, &trig, &release, s.axes);
     rthome_remote(&h, &hold, &trig, &release, again);
     EXPECT_EQ(again[1], s.pointer[1]);
     // At rest it stays.
@@ -377,6 +380,96 @@ void TestPointer() {
     g.pointer[0] = 1234;
     HoldCombo(g, 0, 2016);
     EXPECT_EQ(g.pointer[0], 0);
+}
+
+// A read of the stand-in, with no new sample since the last.
+Sample ReadAgain(rthome& h, std::uint32_t t) {
+    Sample s;
+    rthome_classic(&h, t, &s.hold, &s.trig, &s.release, s.axes);
+    rthome_remote(&h, &s.remote_hold, &s.remote_trig, &s.remote_release, s.pointer);
+    return s;
+}
+
+// The pointer moves by time, not by sample (awesome, 14 Dec: New Super Mario
+// Bros. Wii, whose HOME Menu got one or two samples a frame at random, the
+// pointer one or two steps a frame).
+void TestPointerByTime() {
+    {
+        // One or two samples a frame: the same move every frame.
+        rthome h = OpenMenu();
+        Sample s{};
+        std::int32_t was = 0;
+        for (int i = 0; i < 12; ++i) {
+            const std::uint32_t t = 2716 + 16 * static_cast<std::uint32_t>(i);
+            if (i % 3 != 0) rthome_pads(&h, Pads().port(1, 0, 80, 0).s, t - 8);  // a second sample between reads
+            s = Read(h, t, 0, 80, 0);
+            EXPECT_EQ(s.pointer[0] - was, RTHOME_POINTER_FULL / 32);
+            was = s.pointer[0];
+        }
+    }
+    {
+        // Two reads a frame, of one sample or of two: half a frame's move each.
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2716, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+        s = ReadAgain(h, 2724);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32 + RTHOME_POINTER_FULL / 64);
+        s = Read(h, 2732, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], 2 * (RTHOME_POINTER_FULL / 32));
+        // A read a frame later with no new sample still moves, by the last one.
+        s = ReadAgain(h, 2748);
+        EXPECT_EQ(s.pointer[0], 3 * (RTHOME_POINTER_FULL / 32));
+    }
+    {
+        // A long gap counts for RTHOME_POINTER_GAP_FRAMES frames, no more.
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2716, 0, 80, 0);
+        s = Read(h, 2716 + 200, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], static_cast<std::int32_t>(1 + RTHOME_POINTER_GAP_FRAMES) * (RTHOME_POINTER_FULL / 32));
+    }
+    {
+        // A slight push moves as it did a sample at a time, once a frame: a
+        // tilt of 33 is 16 a frame (rounded toward 0), either way.
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2716, 0, 18, 0);
+        EXPECT_EQ(s.axes[0], 33);
+        EXPECT_EQ(s.pointer[0], 16);
+        s = Read(h, 2732, 0, -18, 0);
+        EXPECT_EQ(s.pointer[0], 0);
+    }
+    {
+        // Reads every 10 ticks (5/8 of a frame): 80 a read, 640 in 5 frames.
+        rthome h = OpenMenu();
+        Sample s{};
+        for (std::uint32_t t = 2710; t <= 2780; t += 10) s = Read(h, t, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], 5 * (RTHOME_POINTER_FULL / 32));
+    }
+    {
+        // No frame's ticks from the loader: a frame's move each read.
+        rthome h = OpenMenu();
+        h.frame = 0;
+        Sample s = Read(h, 2716, 0, 80, 0);
+        EXPECT_EQ(s.pointer[0], RTHOME_POINTER_FULL / 32);
+        s = ReadAgain(h, 2800);
+        EXPECT_EQ(s.pointer[0], 2 * (RTHOME_POINTER_FULL / 32));
+    }
+    {
+        // The next stand-in starts at the centre, and the time since the
+        // last one's menu doesn't move it: its reads while it presses HOME
+        // have the sticks at rest, the combo's stick held or not.
+        rthome h = OpenMenu();
+        Sample s = Read(h, 2716, 0, 80, 0);
+        rthome g = h;
+        g.phase = RTHOME_DONE;
+        rthome_pads(&g, Pads().port(1, 0).s, 5000);  // let go: armed again
+        HoldCombo(g, 5016, 7100);
+        EXPECT_EQ(g.phase, RTHOME_PRESSING);
+        s = ReadAgain(g, 7100);
+        EXPECT_EQ(s.pointer[0], 0);
+        rthome_pads(&g, Pads().port(1, kGcCombo, 80, 0).s, 7116);
+        s = ReadAgain(g, 7116);
+        EXPECT_EQ(s.pointer[0], 0);
+    }
 }
 
 // After each stand-in, whether part 1 stays on in this game (rthome_keep).
@@ -599,6 +692,7 @@ int main() {
     TestButtonsInTheMenu();
     TestRemoteSide();
     TestPointer();
+    TestPointerByTime();
     TestKeep();
     TestReadsPads();
     TestMenuRuns();

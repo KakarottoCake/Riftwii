@@ -107,6 +107,17 @@ struct rthome {
      * seconds, so without it a menu long closed would look like it had run
      * just now for a moment after each wrap (rthome_menu_runs). */
     uint32_t menu_over;
+    /* The pointer moves by time, not by sample: samples needn't come once a
+     * frame. A game with no PADRead has its pads read by the pad code itself,
+     * at most every 8 ms, whenever one of its hooks runs; with a Classic
+     * Controller's HOME Menu in New Super Mario Bros. Wii that was one or two
+     * a frame, at random (Dolphin, 14 Dec: the pointer moved one or two
+     * steps a frame, jerky and a fifth too fast; awesome found it laggy and
+     * buggy on a console). Ticks in a frame (1/60 s; loader-filled, 0: a
+     * frame's move each read), and when the pointer last moved (low bit
+     * set). */
+    uint32_t frame;
+    uint32_t pointer_at;
 };
 
 /* At each PADRead, the four ports' statuses (12 bytes each) as the game
@@ -217,10 +228,13 @@ void rthome_classic(struct rthome* h, uint32_t now, uint32_t* hold, uint32_t* tr
  * called after it): nothing, then HOME alone, while pressing; then A, B
  * and the D-pad as the Remote's own and Start as its HOME, with the same
  * combo buttons ignored; and the pointer, from the screen's centre at the press, moved
- * by the control stick (full tilt crosses the screen in about a second)
- * and kept on the screen. `pointer` gets numerators over
+ * by the control stick (full tilt crosses the screen in about a second, by
+ * time: rthome_classic moves it for the time since its last move, a gap
+ * counting for at most RTHOME_POINTER_GAP_FRAMES frames) and kept on the
+ * screen. `pointer` gets numerators over
  * RTHOME_POINTER_FULL, x right and y down, as KPAD reports a Remote's. */
 #define RTHOME_POINTER_FULL 4096
+#define RTHOME_POINTER_GAP_FRAMES 4u
 void rthome_remote(const struct rthome* h, uint32_t* hold, uint32_t* trig, uint32_t* release, int32_t pointer[2]);
 
 /* After a stand-in has ended (RTHOME_DONE), whether the HOME Menu by the
