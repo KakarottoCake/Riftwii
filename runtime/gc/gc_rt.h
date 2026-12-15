@@ -838,6 +838,11 @@ struct gc_rt_cold {
      * taken, called when it's free again (0: none waiting). */
     uint32_t bba_unlock_callback;  /* the adapter's EXILock that was refused */
     uint32_t bba_card_waiting;     /* the memory card's EXILock that was refused */
+    /* The game's own SDK holds channel 0's lock for device 1 (SRAM and
+     * the clock): its EXILock passed through while the channel was free.
+     * EXIUnlock names no device, so this says whose an unlock is. */
+    uint32_t chan0_dev1_locked;
+    uint32_t bba_dev1_waiting;     /* device 1's EXILock that was refused */
 };
 #define GC_MEM2_CODE_RAN 0x52554E21u /* "RUN!" */
 /* IOS reads and writes the four request buffers by DMA, whole 32-byte cache
