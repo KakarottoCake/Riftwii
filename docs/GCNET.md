@@ -308,7 +308,10 @@ hardware before adding a TCP/UDP gateway behind the exact same
     An empty file keeps the LAN port, subnet broadcasts and the console
     ID. With A on 53780 sending to 53781 and B the other way round, both
     copies of Double Dash reached "2 Nintendo GameCube systems are
-    connected." This needed one fix in the adapter model: channel 0's EXI
+    connected.", and from there one race together: Start on one console
+    set the mode for both, both entered, and both raced Baby Park (Versus,
+    50cc) with each other's kart on screen and their race clocks within a
+    tenth of a second after 30 seconds. This needed one fix in the adapter model: channel 0's EXI
     lock is a single lock, shared with the memory card, and a second
     taker is refused and called back at the unlock, as the SDK's EXILock
     does. Told yes every time, the game's adapter interrupt handler and
