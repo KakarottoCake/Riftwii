@@ -7,9 +7,10 @@ through the intro, the first Shine, Save and Continue, and four minutes of
 host play in Delfino Plaza (1,100 checks through update 66,000, fingerprint
 537303496). Real Wiis and internet connections remain untested. Games
 without a recognized update loop can now try the standard GameCube
-controller routines. Mario Kart: Double Dash!! (RVZ) runs its
-self-running demo identically on two consoles for 20 minutes with no
-mismatch report; a race with players driving is not checked yet.
+controller routines; the paired tests below list how far each got.
+Mario Kart: Double Dash!! (RVZ) ran its demo for 20 minutes without a
+mismatch report. A race with players driving is not checked at a held
+update yet (see "Comparing two consoles at one update").
 
 ## Playing by address
 
@@ -76,6 +77,57 @@ Every 60 updates the consoles compare controller and disc histories,
 including completion counts and delivery updates. Without a known game
 loop there are no game-specific random numbers or loop counters to check.
 Equal fingerprints alone cannot prove equal game state.
+
+## December 15 paired tests
+
+Two Dolphins on separate cards, one controller each (spectators for Luigi's
+Mansion and The Wind Waker), the guest with up to 12 ms of extra disc delay,
+on the build of this branch. "In step" means the run's 150 seconds ended
+with equal fingerprints and no report.
+
+| Game | Exchange point | Result |
+| --- | --- | --- |
+| Mario Party 7 | Video wait | In step through update 8,220 |
+| Soulcalibur II | Controller read | In step through 8,700 |
+| Luigi's Mansion | Controller read, spectator | In step through 4,980 |
+| The Wind Waker | Controller read, spectator | In step on three launches (4,020 to 5,100) after the field fix below; before it, one launch in two stopped at 60 |
+| Mario Party 6 | Video wait | In step on five launches (2,220 to 2,580) after the field fix; one 150-second run stopped at 7,320 |
+| Mario Party 5 | Video wait | Past start-up on every launch after the field fix; stopped at 1,500, 2,100 or 4,200 on four of five runs |
+| Super Monkey Ball 2 | Controller read | Stops during the opening movie (240, 900 or 1,080) |
+
+An earlier table measured the same seven games on a saved 9:04 AM build
+that predates the last read and status fixes; it no longer applies.
+
+**Start-up split (fixed).** Mario Party 5 and 6 ask `VIGetNextField` once
+at start-up and wait one more frame on one of its two answers. The answer
+comes from the TV beam's position at that moment, so on about every other
+launch one console waited a frame more and every later read came one
+update later (Mario Party 6: read 10 issued at update 4 on one console, 5
+on the other). In netplay the loader now makes the function return the
+parity of the shared update count (`find_vi_next_field`), the same on
+every console and still alternating each frame.
+
+**Streamed sound and movies (open).** Mario Party 5 and Monkey Ball 2 read
+streamed sound from the disc in requests the sound hardware's interrupt
+starts on real time (18,304 and 37,824 bytes). Their deliveries are still
+agreed, but such a request can join the game's disc queue before or after
+a request of the game's own: in Monkey Ball 2's opening movie the host read
+two sound pieces before the next movie piece and the guest after it, and
+the disc histories split. Pacing those interrupts by the update count, not
+real time, is the likely fix; it is not done.
+
+## Comparing two consoles at one update
+
+A still from each console's window is the last frame each drew, often a
+frame or two apart: a race's item roulette or an animation looks different
+in two stills even when the games agree. To compare, the test harness
+writes `test_hold` (in `gc_netplay`) on both consoles; each stops at the
+gate before that update, untimed, and lets go when it is cleared. Nothing
+on a console writes it. A harness script holds two Dolphins at one
+update, saves both stills and compares MEM1 in 4 KiB blocks. Double Dash's
+demo held at update 9,211 drew the same picture on both; the MEM1
+differences were display lists, the two frame buffers, thread stacks,
+clocks and alarms, none of the race's own state.
 
 ## Traffic and test records
 

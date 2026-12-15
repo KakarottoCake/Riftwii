@@ -4353,6 +4353,10 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
     for (;;) {
         uint32_t msr = gc_irq_off();
         uint32_t now = gc_timebase();
+        /* A harness's hold (gc_netplay.h test_hold): wait here without
+         * counting the time as a stall. */
+        const int test_held = play->test_hold && play->frame + 1 >= play->test_hold;
+        if (test_held) start = now;
         play->gates[gate].ticks = now - start;
         play->gates[gate].progress = play->issued - issued;
         if (!sampled) sampled = gc_net_sample_input(play);
@@ -4360,7 +4364,7 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
             ((admitted || !sampled || !gc_net_ready(play)) && now - play->last_poll >= 303750u))) {
             if (gc_io_start(ctx, GC_IO_NET)) play->last_poll = now;
         }
-        if (!play->stopped && !admitted && sampled && gc_net_ready(play)) {
+        if (!play->stopped && !admitted && sampled && !test_held && gc_net_ready(play)) {
             int release = gc_net_release_read(play);
             ++play->frame;
             admitted = 1;

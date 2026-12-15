@@ -1593,6 +1593,40 @@ std::vector<std::uint32_t> find_dtv_reads(const Code& code) {
     return found;
 }
 
+// VIGetNextField: works out from the beam's current position which field
+// the TV shows next. It divides the horizontal count by the line length
+// (`divwu`), doubles the line count (`slwi rN,rN,1`), adds the two and
+// compares (`add`, `cmplw`), and soon after flips the answer with
+// `xori rX,rY,1`. Its start is the `mflr r0` a few words before.
+// 0 if not exactly one function has that shape.
+std::uint32_t find_vi_next_field(const Code& code) {
+    auto is_divwu = [](std::uint32_t w) { return (w & 0xFC0007FE) == 0x7C000396; };
+    auto is_double = [](std::uint32_t w) { return (w & 0xFC00FFFE) == 0x5400083C && reg_d(w) == reg_a(w); };
+    auto is_add = [](std::uint32_t w) { return (w & 0xFC0007FE) == 0x7C000214; };
+    auto is_cmplw = [](std::uint32_t w) { return (w & 0xFC6007FF) == 0x7C000040; };
+    auto is_flip = [](std::uint32_t w) { return opcode(w) == 26 && (w & 0xFFFF) == 1; };
+    std::uint32_t found = 0;
+    unsigned count = 0;
+    code.each([&](std::uint32_t a, std::uint32_t w) {
+        if (!is_divwu(w) || !code.has(a + 0x50)) return;
+        std::uint32_t at = a + 4;
+        while (at < a + 16 && !is_double(code.at(at))) at += 4;
+        if (at == a + 16 || !is_add(code.at(at + 4)) || !is_cmplw(code.at(at + 8))) return;
+        bool flips = false;
+        for (std::uint32_t later = at + 12; later < at + 0x48; later += 4) flips = flips || is_flip(code.at(later));
+        if (!flips) return;
+        for (std::uint32_t start = a - 4; start + 0x40 > a && code.has(start); start -= 4) {
+            if (code.at(start) != 0x7C0802A6) continue;  // mflr r0
+            if (found != start) {
+                found = start;
+                ++count;
+            }
+            return;
+        }
+    });
+    return count == 1 ? found : 0;
+}
+
 // VIConfigure(const GXRenderModeObj* rm): near its start it keeps rm in a
 // register, loads rm->viTVMode (`lwz rX,0(rR)`) and takes its low two
 // bits (interlaced, double-strike or progressive), reads the start-up TV
@@ -4271,6 +4305,21 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 logf("GameCube: Netplay uses the global controller manager at %08x.\n", update);
             }
             replay_hook(update, h.hook_net_frame, h.replay_net_frame, h.continue_net_frame);
+            // VIGetNextField answers from where the TV's beam is at that
+            // moment, which no two consoles share. Mario Party 5 and 6 ask
+            // it once at start-up and wait one more frame on one answer, so
+            // about every other launch one console stayed an update behind
+            // the other and the session stopped at its first check. In
+            // netplay the answer is the parity of the shared update count:
+            // the same on every console, and still alternating every frame.
+            if (const std::uint32_t next_field = find_vi_next_field(code)) {
+                const std::uint32_t frame = play_addr + offsetof(gc_netplay, frame);
+                code.put(next_field, 0x3C600000 | ((frame + 0x8000) >> 16));  // lis r3,frame@ha
+                code.put(next_field + 4, 0x80630000 | (frame & 0xFFFF));      // lwz r3,frame@l(r3)
+                code.put(next_field + 8, 0x546307FE);                          // clrlwi r3,r3,31
+                code.put(next_field + 12, 0x4E800020);                         // blr
+                logf("GameCube: Netplay answers the TV field from the update count at %08x.\n", next_field);
+            }
         }
         const std::uint32_t si_types = find_gc_si_type_cache(code.ranges(), pad_read);
         // A structural match must name a complete array in the game's own

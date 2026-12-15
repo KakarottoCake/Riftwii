@@ -102,6 +102,11 @@ struct gc_netplay {
     /* SDK fallback: only a thread can wait. Interrupt samplers leave
      * their input for the thread's next VIWaitForRetrace instead. */
     uint32_t sdk_input, interrupt_sampler;
+    /* Test harnesses only (written from outside through Dolphin): non-zero
+     * holds the game at the gate before that update, past no time limit,
+     * so every console can be compared at exactly the same point. Zero
+     * lets it go on. Nothing on a console writes it. */
+    volatile uint32_t test_hold;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 
