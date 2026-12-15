@@ -48,14 +48,13 @@ _gc_blob_start:
     .long front_hook_tgc_start - _gc_blob_start, front_replay_tgc_start - _gc_blob_start
     .long front_continue_tgc_start - _gc_blob_start
     .long gc_veneers - _gc_blob_start, gc_front_end - _gc_blob_start, gc_fatal_report - _gc_blob_start
-#ifdef RT_TEST_BUILD
 #ifdef RT_RVZ
-    .long 0, 0, 0, 0, 0
+    .long 0, 0, 0, 0, 0, 0
 #else
     .long front_hook_net_frame - _gc_blob_start, front_replay_net_frame - _gc_blob_start, front_continue_net_frame - _gc_blob_start
     .long front_hook_net_clock - _gc_blob_start
     .long front_hook_net_tick - _gc_blob_start
-#endif
+    .long front_hook_net_poll - _gc_blob_start
 #endif
 
 /* The assembler groups the front's header and tables (0), replay slots
@@ -97,10 +96,11 @@ front_continue_\name:
     .irp name,ai_dma,pad_read,ar_dma,fatal,vi_configure,projection,pad_motor,reset_system,boot_dol,si_probe,program,tgc_start
     GC_FRONT \name, gc_hook_\name, gc_replay_\name
     .endr
-#if defined(RT_TEST_BUILD) && !defined(RT_RVZ)
+#ifndef RT_RVZ
     GC_FRONT net_frame, gc_hook_net_frame, gc_replay_net_frame
     GC_FRONT net_clock, gc_hook_net_clock
     GC_FRONT net_tick, gc_hook_net_tick
+    GC_FRONT net_poll, gc_hook_net_poll
 #endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
@@ -257,7 +257,7 @@ gc_hook_ai_dma:
     addi 1, 1, 0x20
     b gc_replay_ai_dma
 
-#if defined(RT_TEST_BUILD) && !defined(RT_RVZ)
+#ifndef RT_RVZ
 gc_hook_net_tick:
     mflr 4
     bl 1f
@@ -266,12 +266,20 @@ gc_hook_net_tick:
     mtlr 4
     b gc_net_tick
 
-gc_hook_net_clock:
+gc_hook_net_poll:
     mflr 0
     bl 1f
 1:  mflr 3
     addi 3, 3, gc_context_data - 1b
     mtlr 0
+    b gc_net_poll
+
+gc_hook_net_clock:
+    mflr 4
+    bl 1f
+1:  mflr 3
+    addi 3, 3, gc_context_data - 1b
+    mtlr 4
     b gc_net_clock
 
 gc_hook_net_frame:

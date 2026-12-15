@@ -240,10 +240,8 @@ GCOUT   := $(OUT)/gc
 GCBLOB  := $(OUT)/riftwii_gc.bin
 GCOBJS  := $(GCOUT)/gc_entry.o $(GCOUT)/gc_rt.o $(GCOUT)/gc_bt.o $(GCOUT)/gc_card.o $(GCOUT)/gc_bba.o \
            $(GCOUT)/gc_bbanet.o $(GCOUT)/gc_gcad.o $(GCOUT)/gc_tri.o $(GCOUT)/rtgcad.o $(GCOUT)/rthid.o
-ifeq ($(TEST),1)
 GCOBJS += $(GCOUT)/gc_netplay.o
 $(GCOUT)/gc_rt.o: $(GCSRC)/gc_netplay.h
-endif
 
 # The GameCube blob's RVZ build (docs/RVZ.md, "GameCube games"): the same
 # blob built with RT_RVZ, plus RVZ packing and Zstandard, for GameCube
@@ -445,7 +443,7 @@ PADDICT := $(OUT)/riftwii_pads.dict
 PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
 all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
-     $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP) $(PADSTACK)
+     $(GCRVZBLOB) $(GCRVZZST) $(OUT)/riftwii_gc.zst $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP) $(PADSTACK)
 
 $(DPOUT):
 	mkdir -p $@

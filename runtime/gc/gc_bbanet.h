@@ -88,9 +88,7 @@ struct gc_bbanet_state {
      * switch file named another (two Dolphins on one PC; 0 means the LAN
      * port). */
     uint32_t peer_port;
-#ifdef RT_TEST_BUILD
     uint32_t netplay;
-#endif
 };
 
 /* Wraps an Ethernet frame into a RWBA datagram in `out` (supports in-place

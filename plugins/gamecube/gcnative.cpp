@@ -483,6 +483,117 @@ struct DvdLow {
 // The start of the function holding `at`: the word after the previous blr.
 std::uint32_t branch(std::uint32_t from, std::uint32_t to) { return 0x48000000 | ((to - from) & 0x03FFFFFC); }
 
+// A polling pad manager can wait at the start of its thread-side read.
+// A retrace callback cannot: find the main loop that checks the same
+// pause flag, then call the sampler once per admitted update instead.
+std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
+    if (!pad) return 0;
+    std::uint32_t manager = 0, callback = 0, generator = 0;
+    code.each([&](std::uint32_t site, std::uint32_t word) {
+        if (bl_target(site, word) == pad) {
+            if (code.at(site - 28) == 0x7c0802a6 && code.at(site - 16) == 0x9421fea0 &&
+                code.at(site - 12) == 0xbe810130 && code.at(site - 4) == 0x387f0000 &&
+                code.at(site + 4) == 0x7fe3fb78) manager = site - 28;
+            if (code.at(site - 36) == 0x9421ffb0 && code.at(site - 4) == 0x38610008 &&
+                code.at(site - 16) >> 16 == 0x800d && code.at(site - 12) == 0x2c000000) callback = site - 36;
+        }
+        if (word != 0x3c6041c6 || code.at(site + 12) != 0x38033039) return;
+        // Two compiler schedules for state = state * 1103515245 + 12345.
+        if (code.at(site + 4) == 0x38634e6d && code.at(site + 8) == 0x7c6019d6 &&
+            code.at(site - 4) >> 16 == 0x800d && code.at(site + 16) == (code.at(site - 4) | 0x10000000)) {
+            generator = site - 4;
+            play.random_word[0] = static_cast<std::int16_t>(code.at(site - 4));
+        }
+    });
+    if (manager && !callback) {
+        code.each([&](std::uint32_t site, std::uint32_t word) {
+            if (word == 0x3c6041c6 && code.at(site + 4) >> 16 == 0x808d &&
+                code.at(site + 8) == 0x38034e6d && code.at(site + 12) == 0x7c6401d6 &&
+                code.at(site + 16) == 0x38033039 && code.at(site + 20) >> 16 == 0x900d &&
+                (code.at(site + 4) & 0xffff) == (code.at(site + 20) & 0xffff))
+                play.random_word[0] = static_cast<std::int16_t>(code.at(site + 4));
+        });
+        return play.random_word[0] ? manager : 0;
+    }
+    if (!callback || !generator) return 0;
+    std::uint32_t registration = 0, update = 0;
+    code.each([&](std::uint32_t site, std::uint32_t word) {
+        if (word >> 16 == 0x3863 && code.at(site - 4) >> 16 == 0x3c60 &&
+            (code.at(site - 4) << 16) + static_cast<std::int16_t>(word) == callback &&
+            code.at(site - 8) == 0x7c7e1b78 && bl_target(site + 4, code.at(site + 4))) registration = site;
+        if (word == code.at(callback + 20) && code.at(site + 4) == 0x2c000000 && code.at(site + 8) == 0x4082ffe4) {
+            const auto target = bl_target(site + 12, code.at(site + 12));
+            if (code.at(target) == 0x9421fff0 && code.at(target + 12) == code.at(target + 24) &&
+                code.at(target + 12) == code.at(target + 36) && code.at(target + 60) == 0x4e800020) update = target;
+        }
+        if (word >> 16 == 0x806d && code.at(site + 4) == 0x38030001 &&
+            code.at(site + 8) == (0x900d0000 | (word & 0xffff)) && code.at(site + 12) == 0x4bfffed8)
+            play.logic_word = static_cast<std::int16_t>(word);
+        if (word >> 16 == 0x83ed && code.at(site + 4) == 0x281f0000 &&
+            bl_target(site + 12, code.at(site + 12)) == generator && code.at(site + 28) == 0x7fff2278 &&
+            !play.random_word[1]) play.random_word[1] = static_cast<std::int16_t>(word);
+        if (word >> 16 == 0x908d && code.at(site + 20) == (0x800d0000 | (word & 0xffff)) &&
+            code.at(site + 24) == 0x3c600019 && code.at(bl_target(site - 4, code.at(site - 4))) == 0x7c6d42e6)
+            play.random_word[2] = static_cast<std::int16_t>(word);
+    });
+    if (!registration || !update || !play.logic_word || !play.random_word[1] || !play.random_word[2]) return 0;
+    code.put(registration, 0x38600000);
+    play.callback = callback;
+    return update;
+}
+
+bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt_header& header) {
+    std::uint32_t clock = 0, status = 0, drive = 0;
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        play.sdk_end = std::max(play.sdk_end, address + 4);
+        // OSGetTime retries on an upper-word rollover. OSGetTick follows it.
+        if (word == 0x7c6d42e6 && code.at(address + 4) == 0x7c8c42e6 &&
+            code.at(address + 8) == 0x7cad42e6 && code.at(address + 12) == 0x7c032800 &&
+            code.at(address + 16) == 0x4082fff0 && code.at(address + 20) == 0x4e800020 &&
+            code.at(address + 24) == 0x7c6c42e6 && code.at(address + 28) == 0x4e800020) clock = address;
+        // DVDGetCommandBlockStatus maps state 3 to busy. Its neighbour
+        // DVDGetDriveStatus checks the executing command against null.
+        if (word == 0x801f000c && code.at(address + 4) == 0x2c000003 &&
+            code.at(address + 8) == 0x4082000c && code.at(address + 12) == 0x3be00001 &&
+            code.at(address - 8) == 0x7c7f1b78) status = address - 4;
+    });
+    if (!clock || !status) return false;
+    const auto disable = bl_target(status, code.at(status));
+    if (code.at(disable) != 0x7c6000a6 || code.at(disable + 4) != 0x5464045e ||
+        code.at(disable + 8) != 0x7c800124 || code.at(disable + 12) != 0x54638ffe) return false;
+    for (auto site = status + 4; site < status + 256; site += 4) {
+        if (bl_target(site, code.at(site)) != disable || code.at(site + 4) >> 16 != 0x800d ||
+            code.at(site + 48) >> 16 != 0x83ed || code.at(site + 52) != 0x281f0000) continue;
+        drive = site;
+        play.executing_offset = static_cast<std::int16_t>(code.at(site + 48));
+        break;
+    }
+    if (!drive) return false;
+    // VIWaitForRetrace sleeps until the counter changes. Find the same
+    // OSSleepThread call in DVDReadPrio's cancelled/read-again loop.
+    code.each([&](std::uint32_t address, std::uint32_t word) {
+        if (word != 0x7c7f1b78 || code.at(address - 4) >> 16 != 0x83cd ||
+            code.at(address + 4) >> 16 != 0x386d || code.at(address + 16) != 0x7c1e0040 ||
+            code.at(address + 20) != 0x4182fff0 || code.at(address - 28) != 0x7c0802a6 ||
+            bl_target(address - 8, code.at(address - 8)) != disable) return;
+        const auto sleep = bl_target(address + 8, code.at(address + 8));
+        if (!sleep) return;
+        for (auto site = clock; site < status; site += 4) {
+            if (code.at(site) != 0x3be0fffd || code.at(site + 4) != 0x48000010 ||
+                code.at(site + 8) >> 16 != 0x386d || bl_target(site + 12, code.at(site + 12)) != sleep) continue;
+            play.retrace = address - 28;
+            play.dvd_queue = static_cast<std::int16_t>(code.at(site + 8));
+        }
+    });
+    if (!play.retrace || !play.dvd_queue) return false;
+    code.put(status, branch(status, front + header.hook_net_poll) | 1);
+    code.put(drive, branch(drive, front + header.hook_net_poll) | 1);
+    code.put(clock, branch(clock, front + header.hook_net_clock));
+    code.put(clock + 24, branch(clock + 24, front + header.hook_net_tick));
+    logf("GameCube: Shared clock at %08x, disc status checks at %08x and %08x.\n", clock, status, drive);
+    return true;
+}
+
 std::uint32_t function_start(const Code& code, std::uint32_t at) {
     for (std::uint32_t a = at - 4; code.has(a) && at - a < 0x400; a -= 4)
         if (code.at(a) == 0x4E800020) return a + 4;
@@ -2184,17 +2295,20 @@ void fill_gc_rvz_reader(gc_rvz* reader, const GcRvzSetup& setup, const GcRvzBuff
     std::copy(setup.extents.begin(), setup.extents.end(), reader->extents);
 }
 
-// The RVZ build of the blob out of its zstd frame (Makefile.runtime).
-bool unpack_gc_rvz_blob(std::vector<std::uint8_t>& out, std::string& error) {
-    const unsigned long long bytes = ZSTD_getFrameContentSize(riftwii_gc_rvz_zst, riftwii_gc_rvz_zst_size);
-    if (bytes == ZSTD_CONTENTSIZE_UNKNOWN || bytes == ZSTD_CONTENTSIZE_ERROR || bytes > (1u << 20)) {
-        error = "the GameCube RVZ blob in this build is damaged";
+// Compress both variants so the ISO runtime can grow without increasing
+// the plugin arena reserved by every launch.
+bool unpack_gc_blob(bool rvz, std::vector<std::uint8_t>& out, std::string& error) {
+    const auto* packed = rvz ? riftwii_gc_rvz_zst : riftwii_gc_zst;
+    const auto size = rvz ? riftwii_gc_rvz_zst_size : riftwii_gc_zst_size;
+    const auto bytes = ZSTD_getFrameContentSize(packed, size);
+    if (bytes < sizeof(gc_rt_header) || bytes > (1u << 20)) {
+        error = "The GameCube runtime in this build is damaged.";
         return false;
     }
     out.resize(static_cast<std::size_t>(bytes));
-    const std::size_t got = ZSTD_decompress(out.data(), out.size(), riftwii_gc_rvz_zst, riftwii_gc_rvz_zst_size);
+    const auto got = ZSTD_decompress(out.data(), out.size(), packed, size);
     if (ZSTD_isError(got) || got != out.size()) {
-        error = "the GameCube RVZ blob in this build is damaged";
+        error = "The GameCube runtime in this build is damaged.";
         return false;
     }
     return true;
@@ -2876,20 +2990,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // ArenaHi under their ArenaLo, and OSInit's arena clear ran past MEM1's
     // end. Code and the blob's context stay in MEM1, within reach of the
     // game's own branches.
-    // The blob: the RVZ build for an RVZ (Zstandard and RVZ packing, 50 KB
-    // more of MEM1), the plain one for an ISO.
-    std::vector<std::uint8_t> rvz_blob;
-    const std::uint8_t* blob_bytes = riftwii_gc_bin;
-    std::size_t blob_size = riftwii_gc_bin_size;
-    if (rvz) {
-        if (!unpack_gc_rvz_blob(rvz_blob, error)) return false;
-        blob_bytes = rvz_blob.data();
-        blob_size = rvz_blob.size();
-    }
-    if (blob_size < sizeof(gc_rt_header)) {
-        error = "the GameCube blob is damaged";
-        return false;
-    }
+    std::vector<std::uint8_t> runtime_blob;
+    if (!unpack_gc_blob(rvz, runtime_blob, error)) return false;
+    const auto* blob_bytes = runtime_blob.data();
+    const auto blob_size = runtime_blob.size();
     // Keep the header by value: the MEM2 move may overwrite the heap the
     // RVZ blob was decompressed into. Pikmin 2 jumped through a header
     // word read after that move, reaching the read hook before OSInit.
@@ -2949,10 +3053,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // named one (the launch's card_path, else gc_card_path), made and formatted the first time. Its whole image goes to MEM2 at the
     // jump, and the blob writes what the game saves back to its sectors.
     std::vector<std::uint8_t> card_image;
-#ifdef RT_TEST_BUILD
     std::uint32_t session = 0;
     std::uint32_t options[GC_NET_OPTIONS]{};
-#endif
     std::vector<gc_card_run> card_runs;
     // (The memory card's backup, sd:/riftwii/gc/backups/, is made by the
     // DOL before the plugin starts: wii/launch/gcplugin.cpp.)
@@ -3086,7 +3188,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 if (f) std::fclose(f);
                 forget_sd_layout();
             }
-#ifdef RT_TEST_BUILD
             if (extras.netplay_role) {
                 if (!ready || other_size || !extras.sync_card || rvz || !extras.netplay_delay || extras.netplay_delay > 12 ||
                     !(session = extras.sync_card(card_image.data(), GC_CARD_BYTES, boot.data(), options))) {
@@ -3094,7 +3195,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                     return false;
                 }
             }
-#endif
             // The unlocked emulated card makes the SDK check SRAM's flash ID
             // and its checksum before VerifyID. Store the card's ID there as
             // a GameCube's mount does, preserving the serial that saves bind
@@ -3209,13 +3309,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const std::uint32_t bba_net_addr =
         ((bba_addr || extras.netplay_role) && extras.bba_socket >= 0 && extras.bba_net_fd >= 0)
             ? mem2_take(sizeof(gc_bbanet_state)) : 0;
-#ifdef RT_TEST_BUILD
     const auto play_addr = extras.netplay_role ? mem2_take(sizeof(gc_netplay)) : 0;
     if (extras.netplay_role && (!play_addr || !bba_net_addr || !session || card_runs.empty())) {
         error = "Netplay could not set up the card or network.";
         return false;
     }
-#endif
     // The controllers' calibrations, when any is stored (rtpadcal.h).
     const std::uint32_t pad_cal_addr = extras.pad_calibration != nullptr ? mem2_take(sizeof(rtpadcal_table)) : 0;
     const std::uint32_t crash_addr = mem2_take(GC_CRASH_SCREEN_BYTES);  // the card, then the strip
@@ -3627,7 +3725,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         net->local_ip = extras.bba_ip;
         net->broadcast_ip = extras.bba_broadcast_ip;
         net->peer_port = extras.bba_peer_port;
-#ifdef RT_TEST_BUILD
         if (play_addr) {
             net->netplay = play_addr;
             static_cast<gc_rt_cold*>(staged(cold_addr))->bba_net = bba_net_addr;
@@ -3645,6 +3742,19 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 range.bytes = file.size;
             }
             play->role = extras.netplay_role;
+            play->first = options[GC_NET_FIRST];
+            play->seats = options[GC_NET_SEATS];
+            play->total = options[GC_NET_TOTAL];
+            play->links = options[GC_NET_LINKS];
+            for (unsigned index = 0; index < play->links; ++index) {
+                auto& peer = play->peers[index];
+                const auto* fields = options + GC_NET_PEERS + index * 5;
+                peer.ip = fields[0];
+                peer.port = fields[1];
+                peer.first = fields[2];
+                peer.seats = fields[3];
+                peer.session = fields[4];
+            }
             play->latency = options[GC_NET_TRAVEL];
             play->delay = gc_net_delay(play->latency);
             static_assert(sizeof(gc_net_report) == 4096);
@@ -3666,15 +3776,16 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 return false;
             }
             play->sector = layout.fragments.front().sector;
+#ifdef RT_TEST_BUILD
             play->fault = options[GC_NET_FAULT];
             play->fault_frame = options[GC_NET_AT];
             play->outage_ms = options[GC_NET_OUTAGE];
             play->lose_every = options[GC_NET_LOSS];
             play->lag_ticks = options[GC_NET_LAG];
             play->jitter = extras.netplay_jitter;
+#endif
             logf("GameCube: controller sync uses state at %08x and socket data at %08x.\n", play_addr, bba_net_addr);
         }
-#endif
         std::memcpy(net->mac, extras.bba_mac.data(), sizeof(net->mac));
     }
     ctx->io_buffer = io_buffer_addr;
@@ -4089,78 +4200,16 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // go in there.
         std::uint32_t pad_read = find_pad_read(code);
         if (pad_read == 0) pad_read = find_pad_read_gcc(code);
-#ifdef RT_TEST_BUILD
         if (main_program && play_addr) {
-            // Only verified loops: sampling from an interrupt would let extra
-            // retraces consume presses while the main thread waits for UDP.
-            struct FrameHook {
-                const char* id;
-                unsigned revision, update, registration, callback;
-                unsigned random_words[3], clock_calls[6], logic_word;
-            };
-            static const FrameHook hooks[] = {
-                {"GMPE01", 1, 0x8002e910, 0x80005a90, 0x80005cb4,
-                 {0x801d342c, 0x801d3d10, 0x801d3f14},
-                 {0x80032624, 0x800326d0, 0x800327a4, 0x80058be8, 0x80059fa8, 0x8005fb04}, 0x801d3a54},
-            };
             auto* play = static_cast<gc_netplay*>(staged(play_addr));
-            for (const auto& hook : hooks) {
-                if (std::memcmp(boot.data(), hook.id, 6) || boot[7] != hook.revision || !pad_read ||
-                    code.at(hook.update) != 0x9421fff0 || code.at(hook.registration) != 0x38635cb4 ||
-                    code.at(hook.callback) != 0x9421ffb0 || !h.hook_net_frame) continue;
-                // Three lazy seeds, two save timestamps and a second clock seed.
-                // Never replace the SDK clock used by alarms or busy waits.
-                bool verified = true;
-                for (auto site : hook.clock_calls)
-                    if (bl_target(site, code.at(site)) != 0x800bae5c) verified = false;
-                if (!verified || code.at(0x800c151c) != 0x7c0802a6 || code.at(0x800c1540) != 0x4bff969d) continue;
-                play->retrace = 0x800c151c;
-                play->dvd_queue = 0x801d43c8;
-                // These five calls poll a flag until the callback sets it.
-                // Use the SDK's blocking form with the same priority instead.
-                constexpr unsigned polling[] = {0x800065a8, 0x8000674c, 0x800068cc, 0x80006a38, 0x80006bac};
-                for (auto site : polling) {
-                    if (bl_target(site, code.at(site)) != 0x800bdeec || code.at(site - 4) != 0x39000002 ||
-                        code.at(site - 8) != 0x38e76478 || code.at(site + 12) != 0x800d86c4) verified = false;
-                }
-                // Two more in the file loader start a read with no callback and
-                // spin on its status (0x800bff4c) without sleeping, so the
-                // main thread never reaches the next update to receive it.
-                constexpr unsigned spinning[] = {0x80009080, 0x800091dc};
-                for (auto site : spinning) {
-                    if (bl_target(site, code.at(site)) != 0x800bdeec || code.at(site - 4) != 0x39000002 ||
-                        code.at(site - 8) != 0x38e00000 || bl_target(site + 0x40, code.at(site + 0x40)) != 0x800bff4c)
-                        verified = false;
-                }
-                if (!verified || code.at(0x800bdfdc) != 0x7c0802a6 || code.at(0x800bae74) != 0x7c6c42e6) continue;
-                // The blocking read returns the length read where the
-                // asynchronous one returned 1. The loader only tests the
-                // stored result for zero after its loop, so skip to that test.
-                for (auto site : spinning) {
-                    code.put(site - 4, 0x38e00002);
-                    code.put(site, branch(site, 0x800bdfdc) | 1);
-                    code.put(site + 8, branch(site + 8, site + 0x4c));
-                }
-                code.put(0x800bae74, branch(0x800bae74, blob_addr + h.hook_net_tick));
-                for (auto site : polling) {
-                    code.put(site - 4, 0x38e00002);
-                    code.put(site, branch(site, 0x800bdfdc) | 1);
-                    code.put(site + 4, branch(site + 4, site + 24));
-                }
-                for (auto site : hook.clock_calls) code.put(site, branch(site, blob_addr + h.hook_net_clock) | 1);
-                code.put(hook.registration, 0x38600000); // No periodic sampling callback.
-                replay_hook(hook.update, h.hook_net_frame, h.replay_net_frame, h.continue_net_frame);
-                play->callback = hook.callback;
-                // The main loop increments this counter at 800059dc–800059e4.
-                play->logic_word = hook.logic_word;
-                std::memcpy(play->random_word, hook.random_words, sizeof(play->random_word));
-            }
-            if (!play->callback) {
+            const auto update = find_net_update(code, pad_read, *play);
+            if (!update || !h.hook_net_frame || !hook_net_sdk(code, *play, blob_addr, h)) {
                 error = "No verified netplay frame hook for this disc.";
                 return false;
             }
+            replay_hook(update, h.hook_net_frame, h.replay_net_frame, h.continue_net_frame);
+            logf("GameCube: Netplay waits at %08x, with controller callback %08x.\n", update, play->callback);
         }
-#endif
         const std::uint32_t si_types = find_gc_si_type_cache(code.ranges(), pad_read);
         // A structural match must name a complete array in the game's own
         // data/BSS. Never follow an inferred pointer into code or free memory.

@@ -87,6 +87,7 @@ target_sources(riftwii PRIVATE src/data/menuheap.cpp)
 target_sources(riftwii PRIVATE src/fs/usbscan.cpp)
 
 target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/netshare_socket.cpp)
+target_sources(riftwii PRIVATE src/net/gcrouter.cpp)
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)
 target_link_libraries(riftwii PRIVATE netshare_vendor)
 if(WIN32)
@@ -467,6 +468,9 @@ if(BUILD_TESTING)
         target_compile_options(gcnetplay_tests PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME gcnetplay COMMAND gcnetplay_tests)
+    add_executable(gcrouter_tests tests/gcrouter_tests.cpp)
+    target_link_libraries(gcrouter_tests PRIVATE riftwii)
+    add_test(NAME gcrouter COMMAND gcrouter_tests)
     # Slots RiftWii reads itself (runtime/rtslot.h, #658): each past review
     # finding on the Classic Controller data format rules.
     add_executable(rtslot_wpad_tests tests/rtslot_wpad_tests.cpp runtime/rtslot.c)

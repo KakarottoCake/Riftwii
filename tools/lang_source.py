@@ -20,6 +20,21 @@ NAMES = {"es": "Spanish", "ja": "Japanese", "pt": "Portuguese", "it": "Italian"}
 
 # msgid: (es, ja, pt, it)
 T = {
+    "Give guests this address: {1}": (
+        "Da esta dirección a los invitados: {1}",
+        "ゲストにこのアドレスを教えてください：{1}",
+        "Passe este endereço aos convidados: {1}",
+        "Dai questo indirizzo agli ospiti: {1}"),
+    "Watching only. All controller ports are off.": (
+        "Solo miras. Todos los puertos están desactivados.",
+        "見るだけです。すべてのコントローラーポートはオフです。",
+        "Só assistindo. Todas as portas estão desligadas.",
+        "Sei spettatore. Tutte le porte sono disattivate."),
+    "Players: {1}. Use ports {2} only.": (
+        "Jugadores: {1}. Usa solo los puertos {2}.",
+        "プレイヤー：{1}。ポート{2}だけを使います。",
+        "Jogadores: {1}. Use apenas as portas {2}.",
+        "Giocatori: {1}. Usa solo le porte {2}."),
 
     # HOME Menu player assignment
     "Player numbers": (
@@ -2140,6 +2155,9 @@ T = {
 # Korean, a table of its own (msgid: text), from DDinghoya's translation
 # (pull request 20). A msgid missing here shows in English.
 KO = {
+    "Give guests this address: {1}": "게스트에게 이 주소를 알려 주세요: {1}",
+    "Watching only. All controller ports are off.": "관전 중입니다. 모든 컨트롤러 포트가 꺼져 있습니다.",
+    "Players: {1}. Use ports {2} only.": "플레이어: {1}. 포트 {2}만 사용하세요.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
         "게임큐브 파일이 변경되었거나 읽을 수 없습니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
     "Player numbers": "플레이어 번호",
@@ -3834,6 +3852,9 @@ KO = {
 # French, a table of its own (msgid: text), from MidyGamy's translation
 # (pull request 22). A msgid missing here shows in English.
 FR = {
+    "Give guests this address: {1}": "Adresse à donner aux invités : {1}",
+    "Watching only. All controller ports are off.": "Spectateur. Tous les ports sont désactivés.",
+    "Players: {1}. Use ports {2} only.": "Joueurs : {1}. Utilisez uniquement les ports {2}.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
         "Le fichier GameCube a changé ou est illisible. Utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
     "Player numbers": "Numéros des joueurs",
@@ -8196,7 +8217,7 @@ def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
     sources = ["wii/launch/modplan.cpp", "wii/storage/usbcatalog.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
-               "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
+               "wii/online/gcportmap.cpp", "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
                "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp",

@@ -7,6 +7,7 @@
 // card's backup, which the menu's own card tools share. The loader itself
 // is plugins/gamecube/gcnative.cpp.
 #include "gcplugin.hpp"
+#include "gcportmap.hpp"
 #include "hidpads.hpp"
 #include "i18n.hpp"
 #include "gcrealcard.hpp"
@@ -37,6 +38,7 @@
 #include "memlimits.hpp"
 #include "netsock.hpp"
 #include "plugins.hpp"
+#include "progress.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gcbackup.hpp"
 #include "riftwii/gccard.hpp"
@@ -198,7 +200,6 @@ bool recover_card(const std::string& id, bool shared, const std::string& path, s
     return false;
 }
 
-#ifdef RIFTWII_TEST_BUILD
 // Test settings in the bba switch file, so two Dolphins on one PC can play
 // each other: Windows lets only one socket have a port, and Dolphin gives
 // every copy the same console ID (so the same adapter address, and each
@@ -209,6 +210,10 @@ bool recover_card(const std::string& id, bool shared, const std::string& path, s
 // An empty file keeps RiftWii's LAN port, broadcasts and the console ID.
 struct BbaTestSettings {
     unsigned role = 0, players = 2, delay = 4, jitter = 0;
+    unsigned seats = 1, links = 0;
+    struct Endpoint {
+        unsigned ip, port;
+    } peers[3]{};
     unsigned port = GC_BBA_NET_PORT;
     u32 peer_ip = 0;
     unsigned peer_port = 0;
@@ -228,14 +233,22 @@ BbaTestSettings read_bba_test_settings(const char* path) {
         if (std::strncmp(line, "role host", 9) == 0) settings.role = GC_NET_HOST;
         else if (std::strncmp(line, "role guest", 10) == 0) settings.role = GC_NET_GUEST;
         else if (std::sscanf(line, "players %u", &settings.players) == 1) continue;
+        else if (std::sscanf(line, "seats %u", &settings.seats) == 1) continue;
         else if (std::sscanf(line, "delay %u", &settings.delay) == 1) continue;
+#ifdef RIFTWII_TEST_BUILD
         else if (std::sscanf(line, "jitter %u", &settings.jitter) == 1) continue;
+#endif
         else if (std::sscanf(line, "port %u", &port) == 1 && port > 0 && port < 65536) {
             settings.port = port;
         } else if (std::sscanf(line, "peer %u.%u.%u.%u:%u", &a, &b, &c, &d, &port) == 5 && a < 256 && b < 256 &&
                    c < 256 && d < 256 && port > 0 && port < 65536) {
             settings.peer_ip = (a << 24) | (b << 16) | (c << 8) | d;
             settings.peer_port = port;
+            if (settings.links == 3) {
+                settings.role = 0;
+                break;
+            }
+            settings.peers[settings.links++] = {settings.peer_ip, port};
         } else if (std::sscanf(line, "mac %x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6) {
             bool valid = true;
             for (unsigned part : m) valid = valid && part < 256;
@@ -248,25 +261,63 @@ BbaTestSettings read_bba_test_settings(const char* path) {
     return settings;
 }
 
-constexpr char netplay_path[] = "sd:/riftwii/gc/test/netplay";
+constexpr char netplay_path[] = "sd:/riftwii/netplay.txt";
 static const rwp_gc_launch* active_launch;
+static BbaTestSettings active_settings;
+
+void show_seats(unsigned first, unsigned count) {
+    std::string message, english;
+    if (!count) {
+        english = "Watching only. All controller ports are off.";
+        message = tr("Watching only. All controller ports are off.");
+    } else {
+        std::string players, ports;
+        for (unsigned index = 0; index < count; ++index) {
+            if (index) {
+                players += ",";
+                ports += ",";
+            }
+            players += std::to_string(first + index + 1);
+            ports += std::to_string(index + 1);
+        }
+        english = "Players: " + players + ". Use ports " + ports + " only.";
+        message = tr("Players: {1}. Use ports {2} only.", {players, ports});
+    }
+    logf("GameCube: %s\n", english.c_str());
+    ProgressNote(message.c_str(), english.c_str());
+}
 
 // Guest pulls consecutive ranges. Erased spans cost one reply regardless
 // of length. No received offset is ever used to seek into a file.
 uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options) {
     const auto& launch = *active_launch;
     const bool host = launch.netplay_role == GC_NET_HOST;
-    sockaddr_in peer{};
-    peer.sin_family = AF_INET;
-    peer.sin_len = sizeof(peer);
-    peer.sin_port = htons(launch.bba_peer_port);
-    peer.sin_addr.s_addr = htonl(launch.bba_broadcast_ip);
+    const auto& settings = active_settings;
+    struct Partner {
+        sockaddr_in address{};
+        uint32_t session = 0, first = 0, seats = 0, travel = 0;
+        bool ready = false;
+    } partners[3];
+    unsigned joined = 0, ready = 0, total = settings.seats;
+    unsigned travel = 0;
+    for (unsigned index = 0; index < settings.links; ++index) {
+        auto& address = partners[index].address;
+        address.sin_family = AF_INET;
+        address.sin_len = sizeof(address);
+        address.sin_port = htons(settings.peers[index].port);
+        address.sin_addr.s_addr = htonl(settings.peers[index].ip);
+    }
+    auto send = [&](const auto& packet, unsigned size, sockaddr_in& address) {
+        net_sendto(launch.bba_socket, &packet, size, 0, reinterpret_cast<sockaddr*>(&address), sizeof(address));
+    };
     struct Packet {
         uint32_t magic = 0x52574241;
-        uint8_t version = 1, kind = GC_NET_SETUP;
-        uint16_t length = 24;
+        uint8_t version = 2, kind = GC_NET_SETUP;
+        uint16_t length = 32;
         uint8_t id[8];
         uint32_t session, offset, span, delay;
+        uint16_t port;
+        uint8_t seats, first, total, reserved[3];
         uint8_t data[448];
     } outgoing{}, incoming{};
     std::memcpy(outgoing.id, disc, 8);
@@ -279,7 +330,13 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         for (uint32_t index = 0; index < bytes; ++index) hash = (hash ^ card[index]) * 16777619u;
         return hash;
     };
-    outgoing.session = host ? 0 : (static_cast<uint32_t>(gettime()) | 1u);
+    constexpr unsigned header = 40;
+    static_assert(offsetof(Packet, data) == header);
+    outgoing.session = static_cast<uint32_t>(gettime()) | 1u;
+    outgoing.port = settings.port;
+    outgoing.seats = settings.seats;
+    const auto host_checksum = host ? checksum() : 0;
+    if (host) show_seats(0, settings.seats);
     const u64 start = gettime();
     u64 sent = 0;
     uint32_t cursor = 0;
@@ -289,21 +346,44 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             outgoing.offset = probes < probe_count ? probe_base + probes : cursor;
             // Until the last check the guest's requests carry its card's size.
             if (cursor < bytes) outgoing.span = bytes;
-            net_sendto(launch.bba_socket, &outgoing, 32, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
+            send(outgoing, header, partners[0].address);
             sent = gettime();
         }
         sockaddr_in from{};
         socklen_t length = sizeof(from);
         const int got = net_recvfrom(launch.bba_socket, &incoming, sizeof(incoming), 0,
                                      reinterpret_cast<sockaddr*>(&from), &length);
-        if (got < 32 || got > static_cast<int>(sizeof(incoming)) || from.sin_addr.s_addr != peer.sin_addr.s_addr ||
-            (from.sin_port && from.sin_port != peer.sin_port) || incoming.magic != outgoing.magic ||
-            incoming.version != 1 || incoming.kind != GC_NET_SETUP || incoming.length != got - 8 ||
-            std::memcmp(incoming.id, disc, 8) || !incoming.session ||
-            (outgoing.session && incoming.session != outgoing.session)) continue;
-        if (incoming.offset - probe_base < probe_count && got == 32 && !incoming.delay) {
+        if (got < static_cast<int>(header) || got > static_cast<int>(sizeof(incoming)) ||
+            incoming.magic != outgoing.magic || incoming.version != outgoing.version ||
+            incoming.kind != GC_NET_SETUP || incoming.length != got - 8 ||
+            std::memcmp(incoming.id, disc, 8) || !incoming.session || incoming.seats > 4 ||
+            (!host && incoming.session != outgoing.session)) continue;
+        // Some IOS builds omit the source port. Never send a reply to a
+        // packet-supplied address: only the configured endpoints are valid.
+        const unsigned port = from.sin_port ? ntohs(from.sin_port) : incoming.port;
+        unsigned index = 0;
+        while (index < settings.links && (partners[index].address.sin_addr.s_addr != from.sin_addr.s_addr ||
+               ntohs(partners[index].address.sin_port) != port)) ++index;
+        if (index == settings.links) continue;
+        if (host && index >= joined) {
+            if (incoming.offset != probe_base || incoming.delay || got != header) continue;
+            if (total + incoming.seats > 4) {
+                logf("GameCube: The requested seats exceed four players.\n");
+                return 0;
+            }
+            std::swap(partners[index], partners[joined]);
+            index = joined++;
+            partners[index].session = incoming.session;
+            partners[index].first = total;
+            partners[index].seats = incoming.seats;
+            total += incoming.seats;
+        }
+        auto& partner = partners[index];
+        if (host && (partner.session != incoming.session || partner.seats != incoming.seats)) continue;
+        if (incoming.offset - probe_base < probe_count && got == header && !incoming.delay) {
             if (host) {
-                net_sendto(launch.bba_socket, &incoming, 32, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
+                incoming.port = settings.port;
+                send(incoming, header, partner.address);
             } else if (incoming.offset == probe_base + probes && sent) {
                 const auto ticks = static_cast<uint32_t>(gettime() - sent);
                 // The first echo includes waiting for the host to boot.
@@ -317,22 +397,36 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             continue;
         }
         if (!incoming.delay || incoming.delay > 12 || (!host && probes < probe_count)) continue;
-        if (outgoing.delay && incoming.delay != outgoing.delay) continue;
         if (host) {
-            if (got != 32 || incoming.offset > bytes) continue;
+            if (got != header || incoming.offset > bytes) continue;
             if (incoming.offset < bytes && !gc_session_card_fits(incoming.span, bytes)) {
-                logf("GameCube: netplay can't start: the guest's memory card is %u bytes and the host's is %u, and both players need the same card size.\n",
-                     incoming.span, bytes);
+                logf("GameCube: The guest and host need the same memory card size.\n");
                 return 0;
             }
-            if (incoming.offset == bytes && incoming.span != checksum()) return 0;
+            if (partner.travel && partner.travel != incoming.delay) continue;
+            partner.travel = incoming.delay;
+            travel = std::max(travel, incoming.delay);
             outgoing.delay = incoming.delay;
             outgoing.session = incoming.session;
             cursor = incoming.offset;
             if (cursor == bytes) {
-                // The guest must know its checksum was accepted before boot.
-                for (int retry = 0; retry < 4; ++retry)
-                    net_sendto(launch.bba_socket, &incoming, 32, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
+                if (incoming.span != host_checksum) return 0;
+                if (!partner.ready) ++ready;
+                partner.ready = true;
+                if (ready != settings.links) continue;
+                if (!total) return 0;
+                // Every guest must agree to the same delay, even when one
+                // of the links was much faster than the others.
+                outgoing.delay = travel;
+                outgoing.total = total;
+                outgoing.offset = bytes;
+                outgoing.span = host_checksum;
+                outgoing.length = header - 8;
+                for (unsigned guest = 0; guest < joined; ++guest) {
+                    outgoing.first = partners[guest].first;
+                    outgoing.session = partners[guest].session;
+                    for (int retry = 0; retry < 4; ++retry) send(outgoing, header, partners[guest].address);
+                }
                 confirmed = true;
                 break;
             }
@@ -346,16 +440,25 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
                 end += payload;
             }
             outgoing.span = end - cursor;
-            outgoing.length = 24 + payload;
-            net_sendto(launch.bba_socket, &outgoing, 32 + payload, 0, reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
+            outgoing.length = header - 8 + payload;
+            send(outgoing, header + payload, partner.address);
         } else {
-            if (cursor == bytes && incoming.offset == bytes && got == 32 && incoming.span == outgoing.span) {
+            if (cursor == bytes && incoming.offset == bytes && got == header && incoming.span == outgoing.span) {
+                if (!incoming.total || incoming.total > 4 || incoming.first + settings.seats > incoming.total ||
+                    incoming.delay < outgoing.delay) return 0;
+                options[GC_NET_FIRST] = incoming.first;
+                total = incoming.total;
+                partner.seats = total - settings.seats;
+                partner.session = outgoing.session;
+                outgoing.delay = incoming.delay;
+                show_seats(incoming.first, settings.seats);
                 confirmed = true;
                 break;
             }
             if (incoming.offset != cursor || !incoming.span || incoming.span > bytes - cursor) continue;
-            if (got == 32) std::memset(card + cursor, 0xff, incoming.span);
-            else if (incoming.span == static_cast<uint32_t>(got - 32)) std::memcpy(card + cursor, incoming.data, incoming.span);
+            if (got == header) std::memset(card + cursor, 0xff, incoming.span);
+            else if (incoming.span == static_cast<uint32_t>(got) - header)
+                std::memcpy(card + cursor, incoming.data, incoming.span);
             else continue;
             cursor += incoming.span;
             sent = 0;
@@ -366,7 +469,19 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
     }
     if (!confirmed) return 0;
+    options[GC_NET_SEATS] = settings.seats;
+    options[GC_NET_TOTAL] = total;
+    options[GC_NET_LINKS] = settings.links;
+    for (unsigned index = 0; index < settings.links; ++index) {
+        auto* fields = options + GC_NET_PEERS + index * 5;
+        fields[0] = ntohl(partners[index].address.sin_addr.s_addr);
+        fields[1] = ntohs(partners[index].address.sin_port);
+        fields[2] = partners[index].first;
+        fields[3] = partners[index].seats;
+        fields[4] = partners[index].session;
+    }
     options[GC_NET_TRAVEL] = outgoing.delay;
+#ifdef RIFTWII_TEST_BUILD
     if (auto* settings = std::fopen(netplay_path, "r")) {
         char line[96];
         while (std::fgets(line, sizeof(line), settings)) {
@@ -385,6 +500,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
         std::fclose(settings);
     }
+#endif
     logf("GameCube: netplay allows %u frames for travel and delays input by %u frames (probe ticks %u to %u).\n",
          outgoing.delay, gc_net_delay(outgoing.delay), host ? 0 : minimum, maximum);
     logf("GameCube: both players have the host's %u-byte card for %.6s revision %u.\n", bytes, disc, disc[7]);
@@ -396,14 +512,20 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
 // to RiftWii's LAN port and an IOS /dev/net/ip/top handle for the in-game
 // worker, and computes this console's MAC and subnet broadcast address.
 // Any failure logs one plain line why and leaves stage 2's drop mode active.
-void prepare_bba_network(rwp_gc_launch& request, bool& net_started) {
+void prepare_bba_network(rwp_gc_launch& request, bool& net_started, GcPortMap& mapping) {
     struct stat st;
     const bool playing = stat(netplay_path, &st) == 0;
+#ifdef RIFTWII_TEST_BUILD
     if (!playing && stat("sd:/riftwii/gc/test/bba", &st) != 0) return;
+#else
+    if (!playing) return;
+#endif
     const auto test_settings = read_bba_test_settings(playing ? netplay_path : "sd:/riftwii/gc/test/bba");
     if (playing) {
-        if (!test_settings.role || !test_settings.peer_port || !test_settings.peer_ip || test_settings.players != 2 ||
+        if (!test_settings.role || !test_settings.peer_port || !test_settings.peer_ip || test_settings.seats > 4 ||
+            (test_settings.role == GC_NET_GUEST && test_settings.links != 1) ||
             !test_settings.delay || test_settings.delay > 12 || test_settings.jitter > 100) return;
+        active_settings = test_settings;
         request.netplay_role = test_settings.role;
         request.netplay_delay = test_settings.delay;
         request.netplay_jitter = test_settings.jitter;
@@ -444,7 +566,8 @@ void prepare_bba_network(rwp_gc_launch& request, bool& net_started) {
 
     struct in_addr local_ip{};
     struct in_addr netmask{};
-    const s32 cfg_rc = if_configex(&local_ip, &netmask, nullptr, true, 1);
+    struct in_addr gateway{};
+    const s32 cfg_rc = if_configex(&local_ip, &netmask, &gateway, true, 1);
     const u32 host_ip = (cfg_rc >= 0 && local_ip.s_addr != 0) ? ntohl(local_ip.s_addr) : net_gethostip();
     if (host_ip == 0) {
         logf("GameCube: Broadband Adapter could not read this Wii's IP address; sent frames will be dropped.\n");
@@ -526,6 +649,14 @@ void prepare_bba_network(rwp_gc_launch& request, bool& net_started) {
     request.bba_ip = host_ip;
     request.bba_broadcast_ip = broadcast_ip;
     request.bba_peer_port = 0;
+    if (playing && request.netplay_role == GC_NET_HOST && cfg_rc >= 0) {
+        for (unsigned index = 0; index < test_settings.links; ++index) {
+            const auto remote = test_settings.peers[index].ip;
+            if ((remote >> 24) == 127 || !((remote ^ host_ip) & ntohl(netmask.s_addr))) continue;
+            mapping.open(ntohl(gateway.s_addr), host_ip, test_settings.port);
+            break;
+        }
+    }
     if (test_settings.port != GC_BBA_NET_PORT || test_settings.peer_port != 0) {
         // Every frame goes to the named peer, which replies from its own port.
         if (test_settings.peer_port != 0) {
@@ -540,7 +671,6 @@ void prepare_bba_network(rwp_gc_launch& request, bool& net_started) {
              request.bba_peer_port != 0 ? request.bba_peer_port : static_cast<unsigned>(GC_BBA_NET_PORT));
     }
 }
-#endif
 
 }  // namespace
 
@@ -562,7 +692,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     bool guest = false;
     bool shared = image.shared_card;
     std::string card = card_file(image);
-#ifdef RIFTWII_TEST_BUILD
     struct stat netplay_stat;
     const bool playing = stat(netplay_path, &netplay_stat) == 0;
     if (playing) {
@@ -584,7 +713,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         card = session.path;
         shared = false;
     }
-#endif
     // The backup first, as before the loader moved into the plugin: before
     // the game can write to the card.
     std::array<std::uint8_t, 12> physical_id{};
@@ -806,13 +934,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     request.bba_net_fd = -1;
     request.bba_peer_port = 0;
     bool bba_net_started = false;
-#ifdef RIFTWII_TEST_BUILD
-    prepare_bba_network(request, bba_net_started);
-#endif
+    GcPortMap mapping;
+    prepare_bba_network(request, bba_net_started, mapping);
     struct BbaNetGuard {
         rwp_gc_launch& req;
         bool& started;
+        GcPortMap& mapping;
         ~BbaNetGuard() {
+            mapping.close();
             if (req.bba_net_fd >= 0) {
                 IOS_Close(req.bba_net_fd);
                 req.bba_net_fd = -1;
@@ -826,8 +955,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
                 started = false;
             }
         }
-    } bba_net_guard{request, bba_net_started};
-#ifdef RIFTWII_TEST_BUILD
+    } bba_net_guard{request, bba_net_started, mapping};
     if (playing && (!request.netplay_role || request.bba_socket < 0 || request.bba_net_fd < 0)) {
         error = "Netplay settings or network unavailable.";
         return false;
@@ -837,7 +965,6 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         return false;
     }
     active_launch = &request;
-#endif
 
     char reason[512] = "";
     request.error = reason;
@@ -847,9 +974,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
 
     std::string message;
     const int32_t result = plugin::Launch(kPluginName, &request, sizeof(request), message);
-#ifdef RIFTWII_TEST_BUILD
     active_launch = nullptr;
-#endif
     if (result == RWP_LAUNCH_NO_MEMORY) {
         logf("GameCube: the gamecube plugin ran out of memory: %s\n", reason);
         error = mem::LaunchOutOfMemoryMessage();

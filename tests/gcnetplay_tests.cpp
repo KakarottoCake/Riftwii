@@ -17,7 +17,84 @@ static gc_netplay& fresh() {
     return *states.back();
 }
 
+static int session(std::initializer_list<unsigned> allocation) {
+    gc_netplay* consoles[4]{};
+    unsigned total = 0, count = 0;
+    for (unsigned seats : allocation) {
+        auto& console = fresh();
+        consoles[count] = &console;
+        console.role = count ? GC_NET_GUEST : GC_NET_HOST;
+        console.delay = gc_net_delay(1);
+        console.latency = 1;
+        console.first = total;
+        console.seats = seats;
+        console.links = count ? 1 : allocation.size() - 1;
+        if (count) {
+            auto& peer = consoles[0]->peers[count - 1];
+            peer.first = total;
+            peer.seats = seats;
+            peer.session = console.peers[0].session = 100 + count;
+        }
+        total += seats;
+        ++count;
+    }
+    for (unsigned index = 0; index < count; ++index) {
+        auto& console = *consoles[index];
+        console.total = total;
+        if (index) console.peers[0].seats = total - console.seats;
+    }
+    uint8_t packet[GC_NET_BYTES];
+    auto& hub = *consoles[0];
+    for (unsigned frame = 1; frame <= 240; ++frame) {
+        for (unsigned index = 0; index < count; ++index) {
+            auto& console = *consoles[index];
+            uint8_t pads[48]{};
+            for (unsigned port = 0; port < 4; ++port) {
+                pads[12 * port] = port < console.seats ? console.first + port + 1 : 99;
+                pads[12 * port + 9] = frame;
+            }
+            gc_net_capture(&console, pads);
+            CHECK(gc_net_sample_input(&console));
+        }
+        for (unsigned index = 1; index < count; ++index) {
+            unsigned size = gc_net_encode(consoles[index], packet);
+            CHECK(gc_net_receive_from(&hub, index - 1, packet, size));
+            CHECK(gc_net_receive_from(&hub, index - 1, packet, size));
+            if (index + 1 < count) CHECK(hub.received < hub.sampled);
+        }
+        for (unsigned index = 1; index < count; ++index) {
+            unsigned size = gc_net_encode_for(&hub, index - 1, packet);
+            CHECK(size <= sizeof(packet));
+            CHECK(gc_net_receive(consoles[index], packet, size));
+        }
+        for (unsigned index = 0; index < count; ++index) {
+            auto& console = *consoles[index];
+            CHECK(gc_net_ready(&console));
+            console.frame = frame;
+            uint8_t pads[48];
+            gc_net_pads(&console, pads);
+            for (unsigned port = 0; port < 4; ++port) {
+                CHECK(pads[port * 12 + 10] == (port < total ? 0 : 255));
+                if (frame > console.delay && port < total) {
+                    CHECK(pads[port * 12] == port + 1);
+                    CHECK(pads[port * 12 + 9] == frame - console.delay);
+                }
+            }
+            gc_net_record(&console, pads);
+            CHECK(console.input_hash == hub.input_hash);
+            if (frame % GC_NET_INTERVAL == 0) gc_net_checkpoint(&console, console.input_hash);
+            CHECK(!console.mismatch);
+        }
+    }
+    CHECK(hub.comparisons == 3);
+    return 0;
+}
+
 int main() {
+    CHECK(session({1, 0}) == 0);
+    CHECK(session({2, 2}) == 0);
+    CHECK(session({1, 1, 1, 1}) == 0);
+    CHECK(session({0, 2, 0, 2}) == 0);
     static_assert(GC_NET_INPUT != GC_NET_HELLO && GC_NET_INPUT != GC_NET_ETHERNET);
     static_assert(GC_NET_INPUT == 3 && GC_NET_SETUP != GC_NET_INPUT);
     CHECK(gc_net_latency(500000, 1500000) == 2);
@@ -26,7 +103,7 @@ int main() {
         sender.latency = latency;
         sender.delay = gc_net_delay(latency);
         const unsigned period = gc_net_period(sender.delay, latency);
-        CHECK(period == (latency == 12 ? 1 : 2));
+        CHECK(period == (latency <= 3 ? 10 : 13 - latency));
         unsigned packets = 0;
         for (unsigned frame = 1; frame <= 121; ++frame) {
             CHECK(gc_net_sample_input(&sender));
@@ -38,7 +115,8 @@ int main() {
         }
         CHECK(packets == 1 + 120 / period);
         sender.live.data[0] = 1;
-        CHECK(gc_net_sample_input(&sender) && gc_net_due(&sender, 0));
+        CHECK(gc_net_sample_input(&sender));
+        if (period <= 2) CHECK(gc_net_due(&sender, 0));
     }
     for (unsigned previous : {4u, 5u}) {
         unsigned next = previous + 1;
@@ -134,11 +212,11 @@ int main() {
     CHECK(gc_net_sample_input(&host));
     CHECK(!gc_net_ready(&host));
     CHECK(!gc_net_release_read(&host));
-    CHECK(gc_net_encode(&host, packet) == 65);
-    for (unsigned size = 0; size < 65; ++size) CHECK(!gc_net_receive(&guest, packet, size));
-    for (unsigned field : {0u, 4u, 5u, 7u, 8u, 12u, 16u, 20u, 28u, 29u, 30u, 31u, 64u}) {
+    CHECK(gc_net_encode(&host, packet) == 33);
+    for (unsigned size = 0; size < 33; ++size) CHECK(!gc_net_receive(&guest, packet, size));
+    for (unsigned field : {0u, 4u, 5u, 7u, 8u, 12u, 16u, 20u, 28u, 29u, 30u, 31u, 32u}) {
         packet[field] ^= 0xff;
-        CHECK(!gc_net_receive(&guest, packet, 65));
+        CHECK(!gc_net_receive(&guest, packet, 33));
         packet[field] ^= 0xff;
     }
     CHECK(!guest.received);
@@ -195,7 +273,7 @@ int main() {
     receiver.role = GC_NET_GUEST;
     full.delay = receiver.delay = 1;
     for (unsigned index = 1; index < GC_NET_WINDOW - 1; ++index) {
-        std::memset(full.live.data, index, sizeof(full.live.data));
+        std::memset(full.live.data, index, 10);
         full.available = index;
         CHECK(gc_net_sample_input(&full));
     }

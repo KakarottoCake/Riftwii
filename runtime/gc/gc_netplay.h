@@ -8,8 +8,8 @@ extern "C" {
 #endif
 
 #define GC_NET_WINDOW 32u
-#define GC_NET_BATCH 16u
-#define GC_NET_BYTES 352u
+#define GC_NET_BATCH 24u
+#define GC_NET_BYTES (64u + GC_NET_BATCH * 53u)
 #define GC_NET_HELLO 1u
 #define GC_NET_ETHERNET 2u
 #define GC_NET_INPUT 3u
@@ -21,11 +21,13 @@ extern "C" {
 #define GC_NET_GUEST 2u
 
 enum gc_net_option {
-    GC_NET_TRAVEL, GC_NET_FAULT, GC_NET_AT, GC_NET_OUTAGE, GC_NET_LOSS, GC_NET_LAG, GC_NET_OPTIONS
+    GC_NET_TRAVEL, GC_NET_FAULT, GC_NET_AT, GC_NET_OUTAGE, GC_NET_LOSS, GC_NET_LAG,
+    GC_NET_FIRST, GC_NET_SEATS, GC_NET_TOTAL, GC_NET_LINKS, GC_NET_PEERS,
+    GC_NET_OPTIONS = GC_NET_PEERS + 3 * 5
 };
 
 struct gc_net_pad {
-    uint8_t data[10]; /* PADStatus without error and padding. */
+    uint8_t data[40]; /* Four PADStatus records without error and padding. */
 };
 
 struct gc_net_sample {
@@ -55,6 +57,13 @@ struct gc_net_report {
     char message[32];
 };
 
+struct gc_net_link {
+    uint32_t ip, port, first, seats, session;
+    uint32_t received, ack, checkpoint, hash, verdict;
+    struct gc_net_digest digest;
+    struct gc_net_sample samples[GC_NET_WINDOW];
+};
+
 struct gc_netplay {
     uint32_t role, delay, session;
     uint32_t frame, sampled, received, ack, advertised;
@@ -82,6 +91,10 @@ struct gc_netplay {
      * staging buffer goes straight to the game's buffer, and only its
      * callback waits for release. */
     uint32_t staged;
+    uint32_t sdk_end, executing_offset, poll_count;
+    uint32_t first, seats, total, links;
+    struct gc_net_link peers[3];
+    struct gc_net_sample decoded[GC_NET_BATCH];
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 
@@ -91,7 +104,8 @@ static inline uint32_t gc_net_latency(uint32_t minimum, uint32_t maximum) {
 }
 
 static inline uint32_t gc_net_delay(uint32_t latency) {
-    return latency < 12 ? latency + 1 : 12;
+    /* Leave room for ten updates per datagram on a short link. */
+    return latency <= 3 ? latency + 9 : 12;
 }
 
 uint32_t gc_net_period(uint32_t delay, uint32_t latency);
@@ -109,7 +123,11 @@ int gc_net_ready(const struct gc_netplay* play);
 int gc_net_release_read(const struct gc_netplay* play);
 void gc_net_pads(const struct gc_netplay* play, uint8_t* status);
 uint32_t gc_net_encode(const struct gc_netplay* play, uint8_t* packet);
+uint32_t gc_net_encode_for(const struct gc_netplay* play, unsigned link, uint8_t* packet);
 int gc_net_receive(struct gc_netplay* play, const uint8_t* packet, uint32_t size);
+int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* packet, uint32_t size);
+void gc_net_capture(struct gc_netplay* play, const uint8_t* status);
+uint32_t gc_net_send_limit(const struct gc_netplay* play);
 void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash);
 int gc_net_due(const struct gc_netplay* play, uint32_t elapsed);
 

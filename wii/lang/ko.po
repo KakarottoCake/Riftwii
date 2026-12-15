@@ -3,6 +3,15 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Give guests this address: {1}"
+msgstr "게스트에게 이 주소를 알려 주세요: {1}"
+
+msgid "Watching only. All controller ports are off."
+msgstr "관전 중입니다. 모든 컨트롤러 포트가 꺼져 있습니다."
+
+msgid "Players: {1}. Use ports {2} only."
+msgstr "플레이어: {1}. 포트 {2}만 사용하세요."
+
 msgid "Player numbers"
 msgstr "플레이어 번호"
 
