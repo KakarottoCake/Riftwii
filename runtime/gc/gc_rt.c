@@ -4371,14 +4371,18 @@ void gc_net_frame(struct gc_rt_context* ctx) {
             gc_irq_restore(msr);
             break;
         }
-        if (!play->mismatch && !play->report.waiting && now - start >= GC_NET_SECOND / 4)
-            gc_net_message(play, play->waiting_text, 0);
+        if (!play->mismatch && !play->report.waiting && now - start >= GC_NET_SECOND / 4) {
+            const uint32_t missing = gc_net_missing_player(play);
+            if (missing == GC_NET_SOMEONE) gc_net_message(play, play->waiting_all_text, 0);
+            else gc_net_message(play, play->waiting_text, missing);
+        }
         if (play->stopped || (!play->mismatch && gc_net_wait(play, now - start)) ||
             (play->mismatch && (play->verdict == play->frame || now - start >= GC_NET_TIMEOUT))) {
             play->stopped = 1;
             play->report.frame = play->frame;
             if (play->mismatch) gc_net_message(play, play->mismatch_text, play->frame);
-            else gc_net_message(play, play->timeout_text, 0);
+            else if (play->report.timeout == GC_NET_SOMEONE) gc_net_message(play, play->timeout_all_text, 0);
+            else gc_net_message(play, play->timeout_text, play->report.timeout);
             if (!play->saved && !ctx->io_job && play->sector)
                 play->saved = gc_sd_write(ctx, play->sector, 8, (uint32_t)(uintptr_t)&play->report) >= 0;
             if (now - start >= GC_NET_TIMEOUT && !ctx->io_job && ctx->leave_buf && ctx->leave_fd != 0xffffffffu) {

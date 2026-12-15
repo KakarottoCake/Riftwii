@@ -3790,8 +3790,11 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             play->latency = options[GC_NET_TRAVEL];
             play->delay = gc_net_delay(play->latency, options[GC_NET_SLACK]);
             static_assert(sizeof(gc_net_report) == 4096);
-            std::snprintf(play->waiting_text, 32, "waiting for player %u", 3 - play->role);
-            std::snprintf(play->timeout_text, 32, "player %u timed out", 3 - play->role);
+            // The stalled player's number follows these (gc_net_missing_player).
+            std::strcpy(play->waiting_text, "waiting for player ");
+            std::strcpy(play->timeout_text, "timed out waiting for player ");
+            std::strcpy(play->waiting_all_text, "waiting for the other Wiis");
+            std::strcpy(play->timeout_all_text, "no answer from the other Wiis");
             std::strcpy(play->mismatch_text, "out of step at frame ");
             mkdir("sd:/riftwii/netplay", 0777);
             const char* report_path = "sd:/riftwii/netplay/desync.bin";

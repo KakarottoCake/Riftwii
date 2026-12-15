@@ -146,6 +146,29 @@ int main() {
     CHECK(!gc_net_wait(&stalled, GC_NET_SECOND / 2) && stalled.report.waiting == 2);
     CHECK(!gc_net_wait(&stalled, 3 * GC_NET_SECOND));
     CHECK(gc_net_wait(&stalled, GC_NET_TIMEOUT) && stalled.report.timeout == 2);
+    // With three guests, the stall names the console whose input is
+    // missing: its first seat as a player number, not always player 2.
+    gc_netplay& group = fresh();
+    group.role = GC_NET_HOST;
+    group.links = 3;
+    group.frame = 40;
+    group.peers[0].first = 1;
+    group.peers[0].seats = 1;
+    group.peers[0].received = 41;
+    group.peers[1].first = 2;
+    group.peers[1].seats = 2;
+    group.peers[1].received = 40;
+    group.peers[2].seats = 0;
+    group.peers[2].received = 40;
+    CHECK(gc_net_missing_player(&group) == 3);
+    CHECK(!gc_net_wait(&group, GC_NET_SECOND / 2) && group.report.waiting == 3);
+    CHECK(gc_net_wait(&group, GC_NET_TIMEOUT) && group.report.timeout == 3);
+    // A watching console has no player number to give.
+    group.peers[1].received = 41;
+    CHECK(gc_net_missing_player(&group) == GC_NET_SOMEONE);
+    // Every input in: the wait is for a check, so nobody is named.
+    group.peers[2].received = 41;
+    CHECK(gc_net_missing_player(&group) == GC_NET_SOMEONE);
     gc_netplay& late = fresh();
     late.role = GC_NET_GUEST;
     late.delay = 2;

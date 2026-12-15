@@ -92,9 +92,24 @@ void gc_net_record(struct gc_netplay* play, const uint8_t* pads) {
     }
 }
 
+/* The player whose console hasn't sent its input for the next update yet:
+ * that console's first seat, counted from 1, so a stall names the one that
+ * stopped rather than always "player 2" (CodeRabbit on #798). */
+uint32_t gc_net_missing_player(const struct gc_netplay* play) {
+    const uint32_t next = play->frame + 1;
+    unsigned index;
+    if (play->links == 0) return 3 - play->role;  /* the original two-console form */
+    for (index = 0; index < play->links; ++index) {
+        const struct gc_net_link* peer = &play->peers[index];
+        if (peer->received >= next) continue;
+        return peer->seats ? peer->first + 1 : GC_NET_SOMEONE;
+    }
+    return GC_NET_SOMEONE;
+}
+
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed) {
     if (elapsed >= GC_NET_SECOND / 4 && !play->report.waiting) {
-        play->report.waiting = 3 - play->role;
+        play->report.waiting = gc_net_missing_player(play);
         play->waiting_frame = play->frame;
         ++play->waits;
     }

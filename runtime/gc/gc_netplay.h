@@ -17,6 +17,9 @@ extern "C" {
 #define GC_NET_INTERVAL 60u
 #define GC_NET_SECOND 60750000u
 #define GC_NET_TIMEOUT (10u * GC_NET_SECOND)
+/* report.waiting/timeout when the stalled console has no player to name:
+ * one that only watches, or a wait for a check rather than for input. */
+#define GC_NET_SOMEONE 255u
 #define GC_NET_HOST 1u
 #define GC_NET_GUEST 2u
 
@@ -94,6 +97,8 @@ struct gc_netplay {
     uint32_t first, seats, total, links;
     struct gc_net_link peers[3];
     struct gc_net_sample decoded[GC_NET_BATCH];
+    /* For a stall whose console can't be named (GC_NET_SOMEONE). */
+    char waiting_all_text[32], timeout_all_text[32];
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 
@@ -127,6 +132,7 @@ int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);
+uint32_t gc_net_missing_player(const struct gc_netplay* play);
 
 /* Call with zeroed storage and a negotiated delay of 1..12. */
 int gc_net_sample_input(struct gc_netplay* play);
