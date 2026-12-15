@@ -611,6 +611,10 @@ void TestHelloTimingAndHostSuppression() {
     // Once acknowledged, active traffic suppresses idle hellos indefinitely.
     EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 0u, 1u, 5000u, 100u, 4500u, 1000u), 0);
     EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 0u, 1u, 5500u, 100u, 4500u, 1000u), 1);
+    // Frames flowing still send a hello once the refresh has passed, so a
+    // host that forgot this joiner hears from it again.
+    EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 0u, 1u, 5200u, 100u, 5100u, 1000u), 1);
+    EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 0u, 1u, 5000u, 100u, 4950u, 1000u), 0);
 
     // Host: replies on unseen/new endpoint or >= 1s since last TX to that joiner.
     EXPECT_EQ(gc_bbanet_host_needs_hello_reply(0u, 900u, 950u, 1000u), 1);

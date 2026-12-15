@@ -2393,6 +2393,9 @@ static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, s
         gc_invalidate((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
         gc_invalidate((uint32_t)(uintptr_t)net->rx_from, 32u);
         if (result == GC_BBA_IOS_EAGAIN) {
+            /* Nothing waiting is a working socket: errors only close it
+             * when they come one after another (DeepSeek on #797). */
+            bbanet_note_io_ok(net);
             net->ios_recv_eagain++;
             if (burst == 0u && !did_tx) {
                 net->idle_polls++;

@@ -330,7 +330,12 @@ int gc_bbanet_joiner_needs_hello(uint32_t hello_tx, uint32_t force_hello, uint32
     if (join_acked == 0u) {
         return (uint32_t)(now_ms - last_hello_ms) >= interval_ms;
     }
-    /* Suppress idle hellos while frames are flowing to the host. */
+    /* Suppress idle hellos while frames are flowing to the host, but not
+     * for longer than the refresh: frames alone can't tell a host that
+     * forgot this joiner who it is (DeepSeek on #797). */
+    if ((uint32_t)(now_ms - last_hello_ms) >= GC_BBA_NET_JOIN_REFRESH_MS) {
+        return 1;
+    }
     return (uint32_t)(now_ms - last_tx_to_host_ms) >= interval_ms;
 }
 

@@ -66,6 +66,11 @@ extern "C" {
 /* Timing bounds (milliseconds) for hellos, peer expiry and recovery. */
 #define GC_BBA_NET_HELLO_INTERVAL_MS 1000u
 #define GC_BBA_NET_PEER_TIMEOUT_MS 10000u
+/* A joiner whose hello was answered still sends one this often while its
+ * frames flow: if the host forgot it (restarted, or its entry expired), the
+ * host drops those frames and says nothing, so only a hello gets it back in.
+ * Half the host's peer timeout, one small packet every five seconds. */
+#define GC_BBA_NET_JOIN_REFRESH_MS (GC_BBA_NET_PEER_TIMEOUT_MS / 2u)
 #define GC_BBA_NET_DROP_DETECT_MS 1000u
 #define GC_BBA_NET_RETRY_INTERVAL_MS 2000u
 #define GC_BBA_NET_MAX_RETRIES 30u
