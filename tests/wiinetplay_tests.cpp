@@ -109,6 +109,12 @@ void test_kpad_roundtrip_symmetry() {
     assert(cl_out[WNET_KPAD_DATA_FORMAT] == 7u);
     assert(wnet_be32(cl_out + WNET_KPAD_CL_HOLD) == 0x0010u);
 
+    raw[WNET_KPAD_WPAD_ERR] = 0xfe;
+    wnet_seat_input transient{};
+    wnet_kpad_to_input(raw, 132, 1, 0, WNET_DEV_CORE, &transient);
+    assert(transient.dev_type == WNET_DEV_CORE && transient.wpad_err == 0);
+    assert(transient.hold == 0 && transient.acc_y == -32 && transient.dpd_valid == 0);
+
     /* Disconnected remote returns 0 samples and err = -1. */
     wnet_seat_input none{};
     wnet_kpad_to_input(raw, sizeof(raw), 0, -1, WNET_DEV_NONE, &none);
@@ -156,6 +162,16 @@ void test_lockstep_exchange_and_loss() {
     for (uint32_t f = 0; f < 8; ++f) {
         assert(wnet_sync_frame_ready(&host, f));
         assert(wnet_sync_frame_ready(&guest, f));
+        for (const auto* sync : {&host, &guest}) {
+            const auto* slot = wnet_sync_get_slot(sync, f);
+            for (unsigned seat = 0; seat < 2; ++seat) {
+                const auto& input = slot->seats[seat];
+                assert(input.dev_type == WNET_DEV_CORE && input.wpad_err == 0);
+                assert(input.hold == 0 && input.acc_y == -32);
+            }
+            assert(slot->seats[2].dev_type == WNET_DEV_NONE);
+            assert(slot->seats[3].dev_type == WNET_DEV_NONE);
+        }
     }
     assert(!wnet_sync_frame_ready(&host, 8));
 
@@ -331,6 +347,8 @@ void test_finder_patterns() {
     wnet_sync_init(&sync, &map, 9u, 8u, WNET_FLAG_LOW_BW);
     wnet_seat_input in[WNET_MAX_SEATS]{};
     in[0].dev_type = WNET_DEV_CORE;
+    /* Match the startup rest pose so only the disc count changes. */
+    in[0].acc_y = -32;
     assert(wnet_sync_record_local(&sync, 9u, in, 1u));
     sync.last_sent_frame = 9u;
     assert(wnet_sync_record_local(&sync, 10u, in, 2u));

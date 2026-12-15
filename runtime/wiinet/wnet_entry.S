@@ -241,4 +241,4 @@ wnet_continue_\name:
     .globl wnet_context_data
 wnet_context_data:
     .long 0x52574E58
-    .fill 31, 4, 0
+    .fill 34, 4, 0

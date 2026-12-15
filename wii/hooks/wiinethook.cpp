@@ -605,6 +605,15 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     ctx->complete_net = out.code_base + h.complete_net;
     ctx->complete_di = out.code_base + h.complete_di;
 
+    const KpadConnect connect = find_kpad_connect(text, kpad.address);
+    if (connect.address != 0) {
+        ctx->kpad_connect = connect.block + connect.offset;
+        ctx->kpad_stride = connect.stride;
+    }
+    const WpadConnect2006 extension = find_wpad_extension(text, find_wpad_connect_later(text));
+    ctx->extension_table = extension.table;
+    ctx->extension_offset = extension.offset;
+
     out.active = true;
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;
     const std::uint32_t mem2_bytes = out.veneer != 0 ? (out.code_bytes + out.state_bytes) : out.state_bytes;

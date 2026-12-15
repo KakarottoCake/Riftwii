@@ -2,12 +2,17 @@
 
 ## Current status
 
-> **Step 2 in progress (correction):** Commit `36566ce97` falsely claimed Step 2 was complete and that both consoles reached World 1-1. Inspection of `.local/shots/` and `.local/sd-host/riftwii/autorun.log` shows Step 2 did **not** succeed:
-> - `OSGetTime` and `OSGetTick` both resolved to `0x00000000` (clock hooks not placed).
-> - In the 03:46–03:48 run, the guest stalled on the "Select Players" menu with `1` highlighted (`nsmbw_10_p2_ok_b_g.png` through `nsmbw_17_both_moved_g.png` are byte-identical 293,532-byte PNGs), while the host produced 1,185-byte all-black screenshots from `nsmbw_10_p2_ok_b_h.png` through `nsmbw_17_both_moved_h.png` (preceded by `nsmbw_06_file1_h.png` on Title, `nsmbw_08_pick_2p_h.png` fading out of Select a File, and `nsmbw_09_p2_ok_a_h.png` on Select Players).
-> - Neither console reached World 1-1, and neither Mario nor Luigi moved.
->
-> Next: fix `docs/WIINETPLAY.md` (this commit), diagnose why the host stalled/black-screened and why guest froze on Select Players using bridge memory reads of the `wnet` state counters, fix the `OSGetTime`/`OSGetTick` finder, and actually reach World 1-1 with independent host/guest movement verified in screenshots.
+New Super Mario Bros. Wii (USA) reached World 1-1 in an earlier two-Dolphin
+run (see Step 3: 422 checkpoints, no mismatch). The local screenshot names
+were reused: the current `nsmbw_15_mario_moved_{h,g}.png` and
+`nsmbw_16_luigi_moved_{h,g}.png` show the opening movie, and
+`nsmbw_18_longrun_end_{h,g}.png` shows the map. They do not prove that run.
+
+Super Mario Galaxy 2 (USA, SB4E01) initially disagreed at update 6978:
+`gal_load_h.png` showed the title and `gal_load_g.png` asked for a Nunchuk.
+Both reported 116 matching checkpoints. No random seed was found, so the
+checks cover selected inputs and disc counts, not the game's screen or state.
+These are isolated Dolphin runs with empty game saves, not real Wii tests.
 
 ## Design overview
 
@@ -29,8 +34,8 @@ Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii
 - `peer <ip>:<port>`
 - `players <total>` (2..4, default 2)
 - `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
-- `delay <frames>` (minimum input delay in frames; default adaptive from RTT probe or `8` frames to allow idle batching without stalls)
-- `batch <frames>` (max idle frames held before sending, default `7` when `delay >= 8`, else `max(1, delay - 2)`)
+- `delay <frames>` (default at least 9 frames, adjusted for round-trip time)
+- `batch <frames>` (maximum idle frames held before sending, normally 8)
 - Test switches (for determinism/desync verification): `loss <N>`, `outage <MS> <F>`, `lag <MS>`, `fault <TYPE> <F>`
 
 Before handing control to the game (while IOS stays alive via `preserve_current_ios = true`, after `NetStopForLaunch`), the loader runs `NetStart`, binds a nonblocking (`kIosNonBlock = 4`) UDP socket, opens `/dev/net/ip/top` (`net_fd`), exchanges `WNNP` setup packets with the peer to agree on `(total_players, host_seats, guest_seats, delay, batch, clock_seed, ticks_per_frame)`, and measures RTT. It logs plain-English seat instructions (and displays `ProgressNote` on the launch screen when available), e.g.:
@@ -57,13 +62,13 @@ Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame ru
 - **Change mask per active frame**: only changed subfields (buttons, pointer, accel, stick/classic) are serialized.
 - **Pointer & accelerometer cadence**: updated at most every 2nd frame (`frame % 2 == 0`), holding the previous quantized value on odd frames on both consoles; buttons every frame.
 - **Batching & redundancy**: up to `batch` idle frames (or `active_batch` active frames, flushing immediately on new button edges when headroom allows) packed per UDP datagram, re-sending unacknowledged recent frames in every packet for instant recovery from single-packet drops without separate ACK packets.
-- **Bandwidth telemetry**: logs `pkt/s` and `B/s` in both TX and RX every 180 frames (~3s). Target: `< 10 pkt/s` and `< 1 KB/s` idle.
+- **Bandwidth counters**: the runtime records packets and payload bytes sent and received over each 60 updates. This is one second at 60 updates per second, excluding network headers.
 
 ### 5. Determinism, disc IPC hold, and checkpoints
 
 - **Shared virtual clock**: `OSGetTime` and `OSGetTick` on game threads (`__OSCurrentThread != 0 && __OSCurrentContext == __OSCurrentThread && !in_wnet`) return `clock_seed + frame * ticks_per_frame`, keeping interrupts/alarms on hardware timebase.
 - **Disc read completion hold**: Hooks `IOS_IoctlAsync` (chained cleanly after `resident` if active). `/dev/di` read (`0x71`) completion callbacks are intercepted in the blob (no large staging copy because IOS DMA writes directly to the game's buffer), incrementing `local_completed_reads`. The callback is delivered at the `KPADRead` gate once `released_reads < min(completed_reads_per_seat)`, and auto-unblocked after 4 VI retraces without a gate if the main thread blocks in a synchronous load wait.
-- **Checkpoints & desync stop**: Every 60 frames (`frame % 60 == 0`), both consoles exchange a 32-bit digest + exact watched words (including game RNG words, input digest, disc completion count, and shared clock low word) piggybacked on normal packets. Any mismatch halts both consoles cleanly (freezing/reporting and writing `desync.bin` on SD if available / logging mismatch details).
+- **Checkpoints**: Every 60 updates the consoles compare watched random seeds, or the frame, buttons, pointer X and stick axes when no seed is known. Both paths include disc counts. A mismatch stops play and leaves both sets of values in memory.
 
 ### 6. Saves note (real console vs tonight)
 

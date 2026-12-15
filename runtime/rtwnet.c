@@ -220,8 +220,9 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
         return;
     }
     dev = (uint8_t)probe_dev;
-    if (kpad_result <= 0 || kpad_status == 0 || kpad_status_bytes < WNET_KPAD_EX_END) {
-        /* Connected according to WPADProbe, but no KPAD sample this read: rest values. */
+    if (kpad_result <= 0 || kpad_status == 0 || kpad_status_bytes < WNET_KPAD_EX_END ||
+        kpad_status[WNET_KPAD_WPAD_ERR] != 0) {
+        /* Ignore stale device and button fields when only the probe succeeded. */
         out->dev_type = dev;
         out->wpad_err = 0;
         out->acc_y = -32; /* -1.0g pointing rest */
@@ -230,11 +231,7 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
     dev = kpad_status[WNET_KPAD_DEV_TYPE];
     if (dev == WNET_DEV_NONE) dev = (uint8_t)probe_dev;
     out->dev_type = dev;
-    out->wpad_err = (int8_t)kpad_status[WNET_KPAD_WPAD_ERR];
-    if (out->wpad_err != 0) {
-        out->dev_type = WNET_DEV_NONE;
-        return;
-    }
+    out->wpad_err = 0;
     out->hold = (uint16_t)(wnet_be32(kpad_status + WNET_KPAD_HOLD) & 0xFFFFu);
     out->dpd_valid = (int8_t)kpad_status[WNET_KPAD_DPD_VALID];
     if (out->dpd_valid < 0) out->dpd_valid = 0;
@@ -409,7 +406,13 @@ void wnet_sync_init(struct wnet_sync* s, const struct wnet_seat_map* map, uint32
         sl->remote_ready = 1u;
         sl->local_reads = 0u;
         sl->remote_reads = 0u;
-        for (seat = 0u; seat < WNET_MAX_SEATS; ++seat) wnet_init_rest_seat(&sl->seats[seat]);
+        /* Some games stop calling KPADRead when every probe reports disconnected.
+         * Keep assigned seats neutral until their first delayed samples arrive. */
+        for (seat = 0u; seat < map->total_players && seat < WNET_MAX_SEATS; ++seat) {
+            sl->seats[seat].dev_type = WNET_DEV_CORE;
+            sl->seats[seat].wpad_err = 0;
+            sl->seats[seat].acc_y = -32;
+        }
     }
     if (delay > 0u) {
         s->latest_local_frame = delay - 1u;

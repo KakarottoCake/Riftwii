@@ -115,7 +115,6 @@ static void wnet_init_state(const struct rt_wnet_context* c, struct rt_wnet_stat
         st->prev_seats[i].dev_type = WNET_DEV_NONE;
         st->prev_seats[i].wpad_err = -1;
     }
-    st->main_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
     st->ticks_per_sec = WNET_TICKS_PER_SEC;
     st->initialized = 1u;
 }
@@ -333,6 +332,36 @@ static void wnet_sample_local(struct rt_wnet_context* c, struct rt_wnet_state* s
     st->in_sampler = 0u;
 }
 
+/* A remote seat has no physical connection event. Some games register their
+ * extension handler only after connection, and Galaxy 2 waits for that
+ * handler even when both the probe and the sample report a Nunchuk. */
+static void wnet_notify_seats(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    typedef void (*notify_fn)(int32_t, int32_t);
+    uint32_t seat;
+    for (seat = 0; seat < c->total_players; ++seat) {
+        const uint8_t device = st->cur_slot.seats[seat].dev_type;
+        const uint8_t kind = (uint8_t)(device + 1u); /* zero means disconnected */
+        uint32_t callback;
+        if (st->announced[seat] == kind) continue;
+        if (seat >= c->local_count && c->kpad_connect && (!kind || !st->announced[seat])) {
+            callback = *(const volatile uint32_t*)(uintptr_t)(c->kpad_connect + seat * c->kpad_stride);
+            if (!wnet_in_ram(callback)) continue;
+            ((notify_fn)(uintptr_t)callback)(seat, kind ? 0 : -1);
+            st->announced[seat] = kind ? WNET_DEV_CORE + 1u : 0u;
+        }
+        /* The host's physical channels already receive their own events. */
+        if (kind && (c->local_start != 0 || seat >= c->local_count) && c->extension_table &&
+            (device != WNET_DEV_CORE || st->announced[seat] > 1u)) {
+            const uint32_t block = *(const volatile uint32_t*)(uintptr_t)(c->extension_table + seat * 4u);
+            if (!wnet_in_ram(block)) continue;
+            callback = *(const volatile uint32_t*)(uintptr_t)(block + c->extension_offset);
+            if (!wnet_in_ram(callback)) continue;
+            ((notify_fn)(uintptr_t)callback)(seat, device);
+        }
+        st->announced[seat] = kind;
+    }
+}
+
 static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* st) {
     struct wnet_seat_input local_in[WNET_MAX_SEATS];
     const uint32_t frame = st->cur_frame;
@@ -436,6 +465,7 @@ static void wnet_advance_frame(struct rt_wnet_context* c, struct rt_wnet_state* 
         if (ready_slot != 0) {
             uint32_t min_reads;
             st->cur_slot = *ready_slot;
+            wnet_notify_seats(c, st);
             min_reads = st->cur_slot.local_reads < st->cur_slot.remote_reads ? st->cur_slot.local_reads
                                                                              : st->cur_slot.remote_reads;
             if (c->flags & RT_WNET_FLAG_DI_HOLD) wnet_release_di_reads(c, st, min_reads);
@@ -502,6 +532,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         }
 
         if (advance) {
+            st->main_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
             wnet_advance_frame(c, st);
             st->gate_vi = wnet_read_vi_retrace(c);
             st->last_gate_tb = wnet_tb();
@@ -523,7 +554,9 @@ int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type) {
     if (st == 0 || (c->flags & RT_WNET_FLAG_ACTIVE) == 0u || st->in_sampler) {
         return wnet_replay_probe(chan, type);
     }
-    if (!st->gate_started) return -1;
+    /* WPAD's interrupt handlers configure the physical remote, not the
+     * network seat that the game sees on this channel. */
+    if (!st->gate_started || !(wnet_msr() & 0x8000u)) return wnet_replay_probe(chan, type);
     if (chan < 0 || chan >= (int32_t)c->total_players) {
         return -1; /* WPAD_ERR_NO_CONTROLLER */
     }

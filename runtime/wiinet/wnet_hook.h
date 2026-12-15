@@ -13,7 +13,7 @@ extern "C" {
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
 #define RT_WNET_VERSION 1u
 #define RT_WNET_CONTEXT_MAGIC 0x52574E58u /* "RWNX" */
-#define RT_WNET_CONTEXT_BYTES 128u
+#define RT_WNET_CONTEXT_BYTES 140u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -70,7 +70,10 @@ struct rt_wnet_context {
     uint32_t outage_frames;     /* outage duration in frames */
     uint32_t complete_net;      /* wnet_complete_net code address */
     uint32_t complete_di;       /* wnet_complete_di code address */
-    uint32_t reserved[1];       /* pad to 128 bytes (32 words) */
+    uint32_t kpad_connect;
+    uint32_t kpad_stride;
+    uint32_t extension_table;
+    uint32_t extension_offset;
 };
 
 struct rt_wnet_di_slot {
@@ -146,6 +149,7 @@ struct rt_wnet_state {
     uint32_t total_tx_attempts;
     uint32_t fault_injected;
     uint32_t outage_start_tb;
+    uint8_t announced[WNET_MAX_SEATS];
 };
 
 #ifdef __cplusplus
