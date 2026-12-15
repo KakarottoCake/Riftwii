@@ -592,10 +592,11 @@ static void TestTables() {
     EXPECT_EQ(offsetof(rwp_host, list_directory) + sizeof(void*), offsetof(rwp_host, sd_free_kib));
     EXPECT_EQ(offsetof(rwp_host, sd_free_kib) + sizeof(void*), offsetof(rwp_host, ask_risky));
     EXPECT_EQ(offsetof(rwp_host, ask_risky) + sizeof(void*), offsetof(rwp_host, zstd_decompress_dict));
-    EXPECT_EQ(offsetof(rwp_host, zstd_decompress_dict) + sizeof(void*), sizeof(rwp_host));
+    EXPECT_EQ(offsetof(rwp_host, zstd_decompress_dict) + sizeof(void*), offsetof(rwp_host, ios_close));
+    EXPECT_EQ(offsetof(rwp_host, ios_close) + sizeof(void*), sizeof(rwp_host));
     // Every entry is one pointer, none skipped: on the Wii (4-byte
     // pointers) the table is 2 words and 66 functions.
-    EXPECT_EQ(sizeof(rwp_host), 8u + 66u * sizeof(void*));
+    EXPECT_EQ(sizeof(rwp_host), 8u + 67u * sizeof(void*));
     EXPECT_TRUE(offsetof(rwp_plugin, probe) < offsetof(rwp_plugin, shutdown));
     EXPECT_TRUE(offsetof(rwp_plugin, shutdown) < offsetof(rwp_plugin, launch));
     EXPECT_EQ(offsetof(rwp_plugin, launch) + sizeof(void*), sizeof(rwp_plugin));
