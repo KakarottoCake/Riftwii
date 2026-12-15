@@ -36,6 +36,7 @@
 #include "log.hpp"
 #include "menumusic.hpp"
 #include "memlimits.hpp"
+#include "netplaylist.hpp"
 #include "netsock.hpp"
 #include "plugins.hpp"
 #include "progress.hpp"
@@ -267,6 +268,10 @@ BbaTestSettings read_bba_test_settings(const char* path) {
 constexpr char netplay_path[] = "sd:/riftwii/netplay.txt";
 static const rwp_gc_launch* active_launch;
 static BbaTestSettings active_settings;
+// The mod pack check (riftwii/netplaypacks.hpp) for the launch under way,
+// and what it refused, for the message LaunchGcNative shows.
+static const NetPackCheck* active_packs;
+static std::string pack_refusal;
 
 void show_seats(unsigned first, unsigned count) {
     std::string message, english;
@@ -301,6 +306,7 @@ void show_seats(unsigned first, unsigned count) {
 // card doesn't need one round trip per chunk. After loss or reordering
 // the guest retries from the first gap, without buffering later chunks.
 uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, uint32_t* options) {
+    if (!active_launch || !active_packs) return 0;
     const auto& launch = *active_launch;
     const bool host = launch.netplay_role == GC_NET_HOST;
     const auto& settings = active_settings;
@@ -312,6 +318,8 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         uint32_t acknowledged = 0;
         bool ready = false;
         bool accepted = false;
+        // Its pack list matched this console's.
+        bool packs_ok = false;
     } partners[3];
     unsigned joined = 0, ready = 0, total = settings.seats;
     unsigned travel = 0;
@@ -372,10 +380,27 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     u64 sent = 0;
     uint32_t cursor = 0;
     bool confirmed = false;
+    // Every console sends its pack list to the others until its setup ends.
+    // The host offers the final settings, and a guest accepts them, only
+    // after the other side's list matched its own.
+    const auto& packs = *active_packs;
+    u64 packs_sent = 0;
+    unsigned packs_matched = 0;
+    auto send_packs = [&](sockaddr_in& address) {
+        net_sendto(launch.bba_socket, packs.datagram.data(), packs.datagram.size(), 0,
+                   reinterpret_cast<sockaddr*>(&address), sizeof(address));
+    };
+    uint8_t raw[kNetPackBytes];
+    static_assert(sizeof(raw) >= sizeof(incoming));
     while (diff_msec(progress, gettime()) < 90000) {
+        if (!packs_sent || diff_msec(packs_sent, gettime()) >= 250) {
+            for (unsigned index = 0; index < settings.links; ++index) send_packs(partners[index].address);
+            packs_sent = gettime();
+        }
         // Repeat the offer until every console echoes its own settings.
         // Guests linger to answer retries if their acknowledgment was lost.
-        if (host && ready == settings.links && (!sent || diff_msec(sent, gettime()) >= 80)) {
+        if (host && ready == settings.links && packs_matched == settings.links &&
+            (!sent || diff_msec(sent, gettime()) >= 80)) {
             for (unsigned guest = 0; guest < joined; ++guest) {
                 if (!partners[guest].accepted) send_settings(partners[guest]);
             }
@@ -391,20 +416,48 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
         }
         sockaddr_in from{};
         socklen_t length = sizeof(from);
-        const int got = net_recvfrom(launch.bba_socket, &incoming, sizeof(incoming), 0,
-                                     reinterpret_cast<sockaddr*>(&from), &length);
-        if (got < static_cast<int>(header) || got > static_cast<int>(sizeof(incoming)) ||
-            incoming.magic != outgoing.magic || incoming.version != outgoing.version ||
-            incoming.kind != GC_NET_SETUP || incoming.length != got - 8 ||
-            std::memcmp(incoming.id, disc, 8) || !incoming.session || incoming.seats > 4 ||
-            (!host && incoming.session != outgoing.session)) continue;
+        const int got = net_recvfrom(launch.bba_socket, raw, sizeof(raw), 0, reinterpret_cast<sockaddr*>(&from), &length);
+        // A pack list (riftwii/netplaypacks.hpp) or a setup packet; both
+        // carry the sender's port.
+        const bool pack_list = got > 0 && is_net_packs(raw, static_cast<std::size_t>(got));
+        if (!pack_list) {
+            if (got < static_cast<int>(header) || got > static_cast<int>(sizeof(incoming))) continue;
+            std::memcpy(&incoming, raw, got);
+            if (incoming.magic != outgoing.magic || incoming.version != outgoing.version ||
+                incoming.kind != GC_NET_SETUP || incoming.length != got - 8 ||
+                std::memcmp(incoming.id, disc, 8) || !incoming.session || incoming.seats > 4 ||
+                (!host && incoming.session != outgoing.session)) continue;
+        }
         // Some IOS builds omit the source port. Never send a reply to a
         // packet-supplied address: only the configured endpoints are valid.
-        const unsigned port = from.sin_port ? ntohs(from.sin_port) : incoming.port;
+        const unsigned port = from.sin_port ? ntohs(from.sin_port) : pack_list ? net_packs_port(raw, got) : incoming.port;
         unsigned index = 0;
         while (index < settings.links && (partners[index].address.sin_addr.s_addr != from.sin_addr.s_addr ||
                ntohs(partners[index].address.sin_port) != port)) ++index;
         if (index == settings.links) continue;
+        if (pack_list) {
+            auto& partner = partners[index];
+            // The other console, as the pack check's words name it.
+            char who[32] = "The host";
+            const uint32_t ip = ntohl(from.sin_addr.s_addr);
+            if (host)
+                std::snprintf(who, sizeof who, "The guest at %u.%u.%u.%u", static_cast<unsigned>(ip >> 24),
+                              static_cast<unsigned>((ip >> 16) & 255), static_cast<unsigned>((ip >> 8) & 255),
+                              static_cast<unsigned>(ip & 255));
+            const auto result = packs.check(raw, got, who, pack_refusal);
+            if (result == NetPackCheck::Result::Differs) {
+                // The other side learns it too, should its own check not
+                // have run yet.
+                send_packs(partner.address);
+                logf("GameCube: netplay refused: %s\n", pack_refusal.c_str());
+                return 0;
+            }
+            if (result == NetPackCheck::Result::Match && !partner.packs_ok) {
+                partner.packs_ok = true;
+                ++packs_matched;
+            }
+            continue;
+        }
         if (host && index >= joined) {
             if (incoming.offset != probe_base || incoming.delay || got != header) continue;
             if (total + incoming.seats > 4) {
@@ -441,6 +494,9 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             if (got != header || incoming.offset > bytes) continue;
             if (ready == settings.links) {
                 if (incoming.offset != bytes || incoming.span != host_checksum) continue;
+                // Only to a console whose pack list matched: one without the
+                // check (an older build) would accept without it.
+                if (!partner.packs_ok) continue;
                 if (!incoming.finish) {
                     send_settings(partner);
                     continue;
@@ -493,7 +549,7 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
             }
         } else {
             if (cursor == bytes && incoming.offset == bytes && got == header && incoming.span == outgoing.span &&
-                incoming.finish == offer) {
+                incoming.finish == offer && partner.packs_ok) {
                 if (!incoming.total || incoming.total > 4 || incoming.first + settings.seats > incoming.total ||
                     incoming.delay < outgoing.delay || incoming.slack != gc_net_slack(incoming.slack)) return 0;
                 if (confirmed && (incoming.first != outgoing.first || incoming.total != total ||
@@ -1279,6 +1335,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     }
 
 
+    // What the other consoles must apply alike: the packs and choices, the
+    // patched files (paths and sizes) and memory patches, and the codes
+    // (riftwii/netplaypacks.hpp).
+    const std::uint32_t files = NetPackMemoryPrint(image.pack_memory, image.netplay_files);
+    const NetPackCheck packs(LaunchNetPacks(image.netplay_packs, files, CurrentLaunchExtras()),
+                             static_cast<std::uint16_t>(active_settings.port));
+    active_packs = &packs;
+    pack_refusal.clear();
     active_launch = &request;
 
     char reason[512] = "";
@@ -1290,6 +1354,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     std::string message;
     const int32_t result = plugin::Launch(kPluginName, &request, sizeof(request), message);
     active_launch = nullptr;
+    active_packs = nullptr;
     if (result == RWP_LAUNCH_NO_MEMORY) {
         logf("GameCube: the gamecube plugin ran out of memory: %s\n", reason);
         error = mem::LaunchOutOfMemoryMessage();
@@ -1310,6 +1375,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         // log; the player gets what to do (CodeRabbit on #797).
         logf("GameCube: LAN play was refused: %s.\n", reason);
         error = tr("LAN play couldn't be set up for this game. Turn LAN play off to play it.");
+    } else if (!pack_refusal.empty()) {
+        // The pack check's own words: what differs between the consoles.
+        error = pack_refusal;
     } else if (error_code == RWP_GC_ERROR_REAL_CARD_SRAM) {
         logf("GameCube: the real card could not be prepared because its ID could not be written to SRAM.\n");
         error = tr("The real card could not be prepared. Check the card and try again.");
