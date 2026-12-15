@@ -302,6 +302,115 @@ void test_lockstep_exchange_and_loss() {
     }
 }
 
+// Two players a side with Classic Controllers, every button, stick and the
+// pointer changing each frame: about 40 bytes a frame, so 24 unacked frames
+// don't fit in one 512-byte packet. The packet carries what fits, and the
+// rest follows once the peer acks it.
+void test_full_packets() {
+    wnet_seat_map host_map{}, guest_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 4, 2, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 4, 2, 2));
+    wnet_sync host{}, guest{};
+    wnet_sync_init(&host, &host_map, 8, 7, 0);
+    wnet_sync_init(&guest, &guest_map, 8, 7, 0);
+
+    // A hiccup: frames 8..40 recorded with nothing sent.
+    for (uint32_t f = 8; f <= 40; ++f) {
+        wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
+        for (unsigned seat = 0; seat < 2; ++seat) {
+            wnet_seat_input& in = h_in[seat];
+            in.dev_type = WNET_DEV_CLASSIC;
+            in.hold = static_cast<uint16_t>(f * 7 + seat);
+            in.cl_hold = static_cast<uint16_t>(f * 13 + seat);
+            in.pos_x = static_cast<int16_t>(f * 3 - 100);
+            in.pos_y = static_cast<int16_t>(100 - f * 2);
+            in.acc_x = static_cast<int8_t>(f);
+            in.acc_y = static_cast<int8_t>(-static_cast<int>(f));
+            in.acc_z = static_cast<int8_t>(f / 2);
+            in.stick_x = static_cast<int8_t>(f + seat);
+            in.stick_y = static_cast<int8_t>(f - seat);
+            in.rstick_x = static_cast<int8_t>(f * 2);
+            in.rstick_y = static_cast<int8_t>(f * 3);
+            in.l_trig = static_cast<uint8_t>(f * 5);
+            in.r_trig = static_cast<uint8_t>(f * 6);
+            in.dpd_valid = 2;
+            g_in[seat].dev_type = WNET_DEV_CORE;
+            g_in[seat].acc_y = -32;
+        }
+        assert(wnet_sync_record_local(&host, f, h_in, f));
+        assert(wnet_sync_record_local(&guest, f, g_in, 0));
+    }
+
+    uint8_t pkt[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info rx{};
+    bool cut = false;
+    for (int round = 0; round < 8 && guest.remote_recv_frame != 40; ++round) {
+        const size_t n = wnet_encode_packet(&host, pkt, sizeof(pkt), nullptr, 0);
+        assert(n > 16 && n <= sizeof(pkt));
+        if (pkt[15] < WNET_MAX_BATCH + 8u && wnet_be32(pkt + 8) + pkt[15] - 1u < 40u) cut = true;
+        assert(wnet_decode_packet(&guest, pkt, n, &rx));
+        // The guest's packets carry its ack.
+        const size_t back = wnet_encode_packet(&guest, pkt, sizeof(pkt), nullptr, 0);
+        assert(back > 0);
+        assert(wnet_decode_packet(&host, pkt, back, &rx));
+    }
+    assert(cut);
+    assert(guest.remote_recv_frame == 40);
+    for (uint32_t f = 8; f <= 40; ++f) {
+        const wnet_frame_slot* hs = wnet_sync_get_slot(&host, f);
+        const wnet_frame_slot* gs = wnet_sync_get_slot(&guest, f);
+        assert(hs != nullptr && gs != nullptr && gs->remote_ready && gs->remote_reads == f);
+        for (unsigned seat = 0; seat < 2; ++seat) {
+            assert(std::memcmp(&hs->seats[seat], &gs->seats[seat], sizeof(wnet_seat_input)) == 0);
+        }
+    }
+}
+
+// A packet that arrives over a second late, after 64 newer frames: its
+// frames' ring slots now hold newer frames, which it must leave alone.
+void test_late_packet() {
+    wnet_seat_map host_map{}, guest_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+    wnet_sync host{}, guest{};
+    wnet_sync_init(&host, &host_map, 8, 7, 0);
+    wnet_sync_init(&guest, &guest_map, 8, 7, 0);
+
+    uint8_t pkt[WNET_MAX_PACKET_BYTES], late[WNET_MAX_PACKET_BYTES];
+    size_t late_bytes = 0;
+    wnet_rx_info rx{};
+    for (uint32_t f = 8; f <= 90; ++f) {
+        wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
+        h_in[0].dev_type = WNET_DEV_CORE;
+        h_in[0].hold = static_cast<uint16_t>(f);
+        g_in[0].dev_type = WNET_DEV_CORE;
+        g_in[0].hold = static_cast<uint16_t>(f * 2);
+        assert(wnet_sync_record_local(&host, f, h_in, 0));
+        assert(wnet_sync_record_local(&guest, f, g_in, 0));
+        const size_t n = wnet_encode_packet(&host, pkt, sizeof(pkt), nullptr, 0);
+        assert(n > 0);
+        if (f == 12) {
+            std::memcpy(late, pkt, n);
+            late_bytes = n;
+        }
+        assert(wnet_decode_packet(&guest, pkt, n, &rx));
+        const size_t back = wnet_encode_packet(&guest, pkt, sizeof(pkt), nullptr, 0);
+        assert(back > 0);
+        assert(wnet_decode_packet(&host, pkt, back, &rx));
+    }
+    assert(late_bytes > 0 && wnet_be32(late + 8) + late[15] - 1u == 12u);
+
+    wnet_decode_packet(&guest, late, late_bytes, &rx);
+    // Frames 12 + 64 = 76 and around it: still the guest's own and the
+    // host's, as before the late packet.
+    for (uint32_t f = 70; f <= 90; ++f) {
+        const wnet_frame_slot* gs = wnet_sync_get_slot(&guest, f);
+        assert(gs != nullptr && gs->local_ready && gs->remote_ready);
+        assert(gs->seats[0].hold == f && gs->seats[1].hold == f * 2);
+    }
+    assert(guest.remote_recv_frame == 90);
+}
+
 void test_finder_patterns() {
     std::vector<uint8_t> code(0x1000, 0);
     auto put32 = [&](size_t off, uint32_t w) {
@@ -395,6 +504,8 @@ int main() {
     test_kpad_roundtrip_symmetry();
     test_seat_map();
     test_lockstep_exchange_and_loss();
+    test_full_packets();
+    test_late_packet();
     test_finder_patterns();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;
