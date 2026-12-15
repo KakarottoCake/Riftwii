@@ -70,7 +70,10 @@ static int gc_io_start(struct gc_rt_context* ctx, uint32_t job);
 static void gc_io_arm(struct gc_rt_context* ctx) {
     if (ctx->io_queued) return;
     ctx->io_queued = 1;
-    gc_set_alarm(ctx, ctx->io_alarm, GC_IO_POLL_TICKS);
+    /* No alarm left (a libogc game out of them): clear the flag so the next
+     * arm tries again, rather than wait for a callback that won't come
+     * (DeepSeek on #797). */
+    if (!gc_set_alarm(ctx, ctx->io_alarm, GC_IO_POLL_TICKS)) ctx->io_queued = 0;
 }
 
 /* Yield all the way out of the alarm (or ReadDiskID's initial hook turn).
@@ -1707,7 +1710,10 @@ static int gc_bbanet_due(const struct gc_rt_context* ctx) {
     if (ctx->read_state != GC_READ_NONE || ctx->io_stream_restart != 0u ||
         ctx->io_trace_where != 0u || ctx->io_maintenance != 0u) return 0;
     net = (const struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
-    if (net->net_fd < 0 || net->link_state == GC_BBA_NET_STATE_FAILED) return 0;
+    if (net->net_fd < 0) return 0;
+    /* A link that gave up has one job left: closing a socket whose last
+     * close timed out (gc_bbanet_step; DeepSeek on #797). */
+    if (net->link_state == GC_BBA_NET_STATE_FAILED) return net->socket >= 0;
     return net->tx_flush_due != 0u || net->rx_due != 0u ||
            (net->tx_q.count != 0u && net->tx_alarm_set == 0u);
 }
@@ -2011,6 +2017,8 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
         bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_STARTUP, 0, 0u, 0, 0u);
         BBA_RECOVER_WAIT();
         ip_raw = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_GETHOSTID, 0, 0u, 0, 0u);
+        BBA_RECOVER_WAIT();
+        if (ip_raw == GC_BBA_IOS_BUSY) goto later;  /* late, not refused (DeepSeek on #797) */
         if (!bba_valid_host_ip(ip_raw)) {
             net->last_error = ip_raw < 0 ? ip_raw : -118;
             goto fail;
