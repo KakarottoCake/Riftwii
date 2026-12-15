@@ -563,6 +563,7 @@ uint32_t gc_on_exi(struct gc_rt_context* ctx, uint32_t fn, uint32_t a0, uint32_t
              * with neither the adapter's nor the card's held this one is
              * device 1's. The SDK lets go; waiters are called. */
             cold->chan0_dev1_locked = 0u;
+            cold->chan0_sdk_retries = 0u;
             if (cold->bba_unlock_callback != 0u || cold->bba_card_waiting != 0u || cold->bba_dev1_waiting != 0u) {
                 bba_alarm(ctx, cold);
             }
@@ -678,11 +679,13 @@ void gc_bba_on_alarm(struct gc_rt_context* ctx, uint32_t os_context) {
          * No unlock here will set this alarm then, so try again shortly
          * rather than let a waiter in now. With RiftWii's note set, device
          * 1's unlock sets it. */
-        if (cold->chan0_dev1_locked == 0u &&
+        if (cold->chan0_dev1_locked == 0u && cold->chan0_sdk_retries < 64u &&
             (cold->bba_unlock_callback != 0u || cold->bba_card_waiting != 0u || cold->bba_dev1_waiting != 0u)) {
+            cold->chan0_sdk_retries++;
             bba_alarm(ctx, cold);
         }
     } else if (channel_free) {
+        cold->chan0_sdk_retries = 0u;
         /* Callers EXILock refused: channel 0 is free now. Each tries its
          * lock again; one that loses to the other is refused and kept
          * again, as the SDK does. */
