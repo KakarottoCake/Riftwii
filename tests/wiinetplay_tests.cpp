@@ -152,6 +152,50 @@ void test_kpad_roundtrip_symmetry() {
     assert(err_a == -1 && out_a[WNET_KPAD_DEV_TYPE] == WNET_DEV_NONE);
 }
 
+// The 2006 KPAD's 136-byte status (Excite Truck, Marvel: Ultimate Alliance):
+// the device type is a word at 0x5C, the pointer flag at 0x84 and the error
+// at 0x85; the 2007 places (0x5D-0x5F) must stay untouched on the way back.
+void test_kpad_2006_layout() {
+    uint8_t raw[WNET_KPAD_2006_BYTES];
+    std::memset(raw, 0, sizeof(raw));
+    wnet_put_be32(raw + WNET_KPAD_HOLD, 0x0800u);
+    wnet_put_be32(raw + WNET_KPAD_POS_X, float_bits(0.25f));
+    wnet_put_be32(raw + WNET_KPAD_ACC_Y, float_bits(-1.0f));
+    wnet_put_be32(raw + WNET_KPAD_DEV_TYPE, WNET_DEV_FREESTYLE);
+    raw[WNET_KPAD_2006_DPD_VALID] = 2;
+    raw[WNET_KPAD_2006_WPAD_ERR] = 0;
+    wnet_put_be32(raw + WNET_KPAD_FS_STICK_X, float_bits(0.5f));
+    wnet_put_be32(raw + WNET_KPAD_FS_STICK_Y, float_bits(-0.75f));
+
+    wnet_seat_input in{};
+    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_FREESTYLE, &in);
+    assert(in.dev_type == WNET_DEV_FREESTYLE && in.wpad_err == 0);
+    assert(in.hold == 0x0800u && in.dpd_valid == 2);
+    assert(in.stick_x > 0 && in.stick_y < 0);
+
+    uint8_t out[WNET_KPAD_2006_BYTES];
+    int32_t err = 99;
+    assert(wnet_input_to_kpad(&in, nullptr, out, sizeof(out), &err) == 1 && err == 0);
+    assert(wnet_be32(out + WNET_KPAD_DEV_TYPE) == WNET_DEV_FREESTYLE);
+    assert(out[WNET_KPAD_2006_DPD_VALID] == 2 && out[WNET_KPAD_2006_WPAD_ERR] == 0);
+    assert(wnet_be32(out + WNET_KPAD_HOLD) == 0x0800u);
+    wnet_seat_input back{};
+    wnet_kpad_to_input(out, sizeof(out), 1, 0, WNET_DEV_FREESTYLE, &back);
+    assert(std::memcmp(&back, &in, sizeof(in)) == 0);
+
+    // A sample with an error: only the probe's device counts.
+    raw[WNET_KPAD_2006_WPAD_ERR] = 0xfe;
+    wnet_seat_input transient{};
+    wnet_kpad_to_input(raw, sizeof(raw), 1, 0, WNET_DEV_CORE, &transient);
+    assert(transient.dev_type == WNET_DEV_CORE && transient.hold == 0 && transient.dpd_valid == 0);
+
+    // A Wii Remote that's gone: the error goes where a 2006 game looks.
+    wnet_seat_input none{};
+    wnet_kpad_to_input(raw, sizeof(raw), 0, -1, WNET_DEV_NONE, &none);
+    assert(wnet_input_to_kpad(&none, nullptr, out, sizeof(out), &err) == 0 && err == -1);
+    assert(wnet_be32(out + WNET_KPAD_DEV_TYPE) == WNET_DEV_NONE && out[WNET_KPAD_2006_WPAD_ERR] == 0xFFu);
+}
+
 void test_seat_map() {
     wnet_seat_map host{}, guest{};
     assert(wnet_seat_map_init(&host, WNET_ROLE_HOST, 4, 2, 0));
@@ -502,6 +546,7 @@ int main() {
     test_setup_config();
     test_quantization();
     test_kpad_roundtrip_symmetry();
+    test_kpad_2006_layout();
     test_seat_map();
     test_lockstep_exchange_and_loss();
     test_full_packets();

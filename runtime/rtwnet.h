@@ -68,6 +68,13 @@ extern "C" {
 #define WNET_KPAD_CL_RELEASE 0x68u
 #define WNET_KPAD_CL_AXES 0x6Cu
 #define WNET_KPAD_EX_END 0x84u
+/* The 2006 KPAD (a 136-byte status: Excite Truck, Marvel: Ultimate Alliance)
+ * has the device type as a whole word at 0x5C, the pointer flag at 0x84, the
+ * error at 0x85 and no data format; everything else is where the later ones
+ * have it (runtime/pad/pad_hook.c). */
+#define WNET_KPAD_2006_BYTES 136u
+#define WNET_KPAD_2006_DPD_VALID 0x84u
+#define WNET_KPAD_2006_WPAD_ERR 0x85u
 
 /* Synced and quantized controller snapshot for one seat on one frame (24 bytes). */
 struct wnet_seat_input {

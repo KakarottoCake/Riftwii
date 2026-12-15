@@ -213,6 +213,7 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
                         int32_t probe_res, uint32_t probe_dev, struct wnet_seat_input* out) {
     uint8_t dev;
     uint32_t ex;
+    const int old = kpad_status_bytes == WNET_KPAD_2006_BYTES;
     wnet_zero(out, sizeof(*out));
     if (probe_res != 0 || probe_dev == 253u || probe_dev == WNET_DEV_NONE) {
         out->dev_type = WNET_DEV_NONE;
@@ -221,19 +222,19 @@ void wnet_kpad_to_input(const uint8_t* kpad_status, uint32_t kpad_status_bytes, 
     }
     dev = (uint8_t)probe_dev;
     if (kpad_result <= 0 || kpad_status == 0 || kpad_status_bytes < WNET_KPAD_EX_END ||
-        kpad_status[WNET_KPAD_WPAD_ERR] != 0) {
+        kpad_status[old ? WNET_KPAD_2006_WPAD_ERR : WNET_KPAD_WPAD_ERR] != 0) {
         /* Ignore stale device and button fields when only the probe succeeded. */
         out->dev_type = dev;
         out->wpad_err = 0;
         out->acc_y = -32; /* -1.0g pointing rest */
         return;
     }
-    dev = kpad_status[WNET_KPAD_DEV_TYPE];
+    dev = kpad_status[WNET_KPAD_DEV_TYPE + (old ? 3u : 0u)]; /* the word's low byte in 2006 */
     if (dev == WNET_DEV_NONE) dev = (uint8_t)probe_dev;
     out->dev_type = dev;
     out->wpad_err = 0;
     out->hold = (uint16_t)(wnet_be32(kpad_status + WNET_KPAD_HOLD) & 0xFFFFu);
-    out->dpd_valid = (int8_t)kpad_status[WNET_KPAD_DPD_VALID];
+    out->dpd_valid = (int8_t)kpad_status[old ? WNET_KPAD_2006_DPD_VALID : WNET_KPAD_DPD_VALID];
     if (out->dpd_valid < 0) out->dpd_valid = 0;
     if (out->dpd_valid > 2) out->dpd_valid = 2;
     out->pos_x = wnet_quantize_pos(wnet_be32(kpad_status + WNET_KPAD_POS_X));
@@ -263,6 +264,20 @@ static uint8_t wnet_data_format_for(uint8_t dev_type, int8_t dpd_valid) {
     return dpd_valid > 0 ? 2u : 1u;
 }
 
+static void wnet_put_device(uint8_t* kpad_status, uint32_t kpad_status_bytes, uint8_t dev, int8_t err,
+                            int8_t dpd_valid) {
+    if (kpad_status_bytes == WNET_KPAD_2006_BYTES) {
+        wnet_put_be32(kpad_status + WNET_KPAD_DEV_TYPE, dev);
+        kpad_status[WNET_KPAD_2006_WPAD_ERR] = (uint8_t)err;
+        kpad_status[WNET_KPAD_2006_DPD_VALID] = (uint8_t)dpd_valid;
+        return;
+    }
+    kpad_status[WNET_KPAD_DEV_TYPE] = dev;
+    kpad_status[WNET_KPAD_WPAD_ERR] = (uint8_t)err;
+    kpad_status[WNET_KPAD_DPD_VALID] = (uint8_t)dpd_valid;
+    if (err == 0) kpad_status[WNET_KPAD_DATA_FORMAT] = wnet_data_format_for(dev, dpd_valid);
+}
+
 int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_seat_input* prev,
                            uint8_t* kpad_status, uint32_t kpad_status_bytes, int32_t* out_err) {
     uint32_t i;
@@ -282,8 +297,7 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
 
     if (cur == 0 || cur->dev_type == WNET_DEV_NONE || cur->wpad_err != 0) {
         const int8_t err = cur != 0 ? (cur->wpad_err != 0 ? cur->wpad_err : -1) : -1;
-        kpad_status[WNET_KPAD_DEV_TYPE] = WNET_DEV_NONE;
-        kpad_status[WNET_KPAD_WPAD_ERR] = (uint8_t)err;
+        wnet_put_device(kpad_status, kpad_status_bytes, WNET_DEV_NONE, err, 0);
         if (out_err != 0) *out_err = (int32_t)err;
         return 0;
     }
@@ -339,10 +353,7 @@ int32_t wnet_input_to_kpad(const struct wnet_seat_input* cur, const struct wnet_
         wnet_put_be32(kpad_status + WNET_KPAD_VERTICAL_Y, 0u);
     }
 
-    kpad_status[WNET_KPAD_DEV_TYPE] = cur->dev_type;
-    kpad_status[WNET_KPAD_WPAD_ERR] = 0u;
-    kpad_status[WNET_KPAD_DPD_VALID] = (uint8_t)cur->dpd_valid;
-    kpad_status[WNET_KPAD_DATA_FORMAT] = wnet_data_format_for(cur->dev_type, cur->dpd_valid);
+    wnet_put_device(kpad_status, kpad_status_bytes, cur->dev_type, 0, cur->dpd_valid);
 
     ex = wnet_ex_offset(kpad_status_bytes);
     if (cur->dev_type == WNET_DEV_FREESTYLE) {
