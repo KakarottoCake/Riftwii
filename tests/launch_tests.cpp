@@ -604,6 +604,33 @@ static void test_saves() {
         EXPECT_EQ(back.game.gc_volume, std::string("off"));
         EXPECT_EQ(riftwii::gc_volume_boost_db(back.game), 0u);
         gc.game.gc_volume = "off";
+
+        // GameCube LAN play mode and host address: off writes nothing,
+        // modes and validated host address round-trip, invalid values fall back.
+        EXPECT_EQ(gc.game.gc_lan, std::string("off"));
+        EXPECT_TRUE(gc.game.gc_lan_host.empty());
+        EXPECT_TRUE(gc.save().find("\tgclan\t") == std::string::npos);
+        for (const char* mode : {"lan", "host", "join"}) {
+            gc.game.gc_lan = mode;
+            back.restore(gc.save());
+            EXPECT_EQ(back.game.gc_lan, std::string(mode));
+        }
+        gc.game.gc_lan_host = "play.example.net:53781";
+        back.restore(gc.save());
+        EXPECT_EQ(back.game.gc_lan, std::string("join"));
+        EXPECT_EQ(back.game.gc_lan_host, std::string("play.example.net:53781"));
+        gc.game.gc_lan = "off";
+        riftwii::LaunchModel off_lan;
+        off_lan.restore(gc.save());
+        EXPECT_EQ(off_lan.game.gc_lan, std::string("off"));
+        EXPECT_EQ(off_lan.game.gc_lan_host, std::string("play.example.net:53781"));
+        riftwii::LaunchModel bad_lan;
+        bad_lan.game.gc_lan = "host";
+        bad_lan.game.gc_lan_host = "old.example.net";
+        bad_lan.restore("*riftwii*\tgclan\tbadmode\n*riftwii*\tgclanhost\thttp://bad/host\n");
+        EXPECT_EQ(bad_lan.game.gc_lan, std::string("off"));
+        EXPECT_TRUE(bad_lan.game.gc_lan_host.empty());
+        gc.game.gc_lan_host.clear();
         {
             riftwii::GameSettings w;
             riftwii::GcConsoleSettings settings;

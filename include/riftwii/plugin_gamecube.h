@@ -178,7 +178,7 @@ typedef struct rwp_gc_launch {
     uint32_t tv_signal;
 
     /* GameCube Broadband Adapter LAN transport (runtime/gc/gc_bbanet.h,
-     * docs/GCNET.md stage 3). bba_socket and bba_net_fd are -1 when no
+     * docs/GCNET.md stages 3-4). bba_socket and bba_net_fd are -1 when no
      * LAN socket was opened (adapter off, or network setup failed so
      * stage 2 drops frames). */
     int32_t bba_socket;
@@ -187,10 +187,13 @@ typedef struct rwp_gc_launch {
     uint32_t bba_broadcast_ip;
     uint8_t bba_mac[6];
     uint8_t bba_mac_set; /* 1 when bba_mac was filled by the DOL */
-    uint8_t bba_pad;
+    uint8_t bba_active;  /* 1 when Broadband Adapter should be attached */
     /* The UDP port frames are sent to (0: RiftWii's LAN port). Only a test
-     * build's switch file changes it, for two Dolphins on one PC. */
+     * build's switch file changes it, or Join's host :port. */
     uint32_t bba_peer_port;
+    uint32_t bba_mode;       /* RWP_GC_LAN_* */
+    uint32_t bba_host_ip;    /* resolved host IPv4 when joining over internet */
+    uint32_t bba_local_port; /* bound local UDP port (53780 or 0) */
 
     /* Out: the reason when launch returns RWP_LAUNCH_FAILED. */
     char* error;
@@ -202,6 +205,11 @@ typedef struct rwp_gc_launch {
     uint32_t* error_code;
 } rwp_gc_launch;
 
+
+#define RWP_GC_LAN_OFF 0u
+#define RWP_GC_LAN_LOCAL 1u
+#define RWP_GC_LAN_HOST 2u
+#define RWP_GC_LAN_JOIN 3u
 
 #define RWP_GC_ERROR_EXTERNAL_CARD 2u
 #define RWP_GC_ERROR_CARD_MEMORY 3u

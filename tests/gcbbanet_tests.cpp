@@ -152,6 +152,169 @@ void TestEncodeAndDecodeRefusals() {
     // Declared length disagrees with datagram length (shorter or longer).
     EXPECT_EQ(gc_bbanet_decode(buf.data(), dlen - 1u, &out_frame, &out_len), 0);
     EXPECT_EQ(gc_bbanet_decode(buf.data(), dlen + 1u, &out_frame, &out_len), 0);
+
+    // Non-frame packet kind must be rejected by gc_bbanet_decode.
+    {
+        auto hello_kind = buf;
+        hello_kind[5] = GC_BBA_NET_KIND_HELLO;
+        EXPECT_EQ(gc_bbanet_kind(hello_kind.data(), dlen), static_cast<int>(GC_BBA_NET_KIND_HELLO));
+        EXPECT_EQ(gc_bbanet_decode(hello_kind.data(), dlen, &out_frame, &out_len), 0);
+        hello_kind[5] = 2u;
+        EXPECT_EQ(gc_bbanet_decode(hello_kind.data(), dlen, &out_frame, &out_len), 0);
+    }
+}
+
+void TestHelloEncodeDecodeAndAccept() {
+    const std::uint8_t game_id[6] = {'G', 'M', '4', 'E', '0', '1'};
+    const std::uint8_t other_id[6] = {'G', 'M', '4', 'P', '0', '1'};
+    const std::uint8_t joiner_mac[6] = {0x00, 0x09, 0xBF, 0xAA, 0xBB, 0x02};
+    const std::uint8_t mcast_mac[6] = {0x01, 0x09, 0xBF, 0xAA, 0xBB, 0x02};
+    std::array<std::uint8_t, GC_BBA_NET_BUF_BYTES> buf{};
+
+    EXPECT_EQ(gc_bbanet_encode_hello(nullptr, buf.size(), game_id, 0u, joiner_mac), 0u);
+    EXPECT_EQ(gc_bbanet_encode_hello(buf.data(), GC_BBA_NET_HELLO_DGRAM - 1u, game_id, 0u, joiner_mac), 0u);
+    EXPECT_EQ(gc_bbanet_encode_hello(buf.data(), buf.size(), game_id, 0u, mcast_mac), 0u);
+
+    const std::uint32_t hlen = gc_bbanet_encode_hello(buf.data(), buf.size(), game_id, 1u, joiner_mac);
+    EXPECT_EQ(hlen, GC_BBA_NET_HELLO_DGRAM);
+    EXPECT_EQ(gc_bbanet_kind(buf.data(), hlen), static_cast<int>(GC_BBA_NET_KIND_HELLO));
+
+    gc_bbanet_hello hello{};
+    EXPECT_EQ(gc_bbanet_decode_hello(buf.data(), hlen, &hello), 1);
+    EXPECT_EQ(std::memcmp(hello.game_id, game_id, 6u), 0);
+    EXPECT_EQ(hello.disc_rev, 1u);
+    EXPECT_EQ(std::memcmp(hello.mac, joiner_mac, 6u), 0);
+
+    // Refusals: wrong size, wrong kind, wrong payload length, multicast MAC.
+    EXPECT_EQ(gc_bbanet_decode_hello(buf.data(), hlen - 1u, &hello), 0);
+    EXPECT_EQ(gc_bbanet_decode_hello(buf.data(), hlen + 1u, &hello), 0);
+    {
+        auto bad = buf;
+        bad[5] = GC_BBA_NET_KIND_FRAME;
+        EXPECT_EQ(gc_bbanet_decode_hello(bad.data(), hlen, &hello), 0);
+    }
+    {
+        auto bad = buf;
+        bad[7] = GC_BBA_NET_HELLO_BYTES - 1u;
+        EXPECT_EQ(gc_bbanet_decode_hello(bad.data(), hlen, &hello), 0);
+    }
+    {
+        auto bad = buf;
+        bad[16] |= 0x01u;
+        EXPECT_EQ(gc_bbanet_decode_hello(bad.data(), hlen, &hello), 0);
+    }
+
+    // Acceptance: matches game ID and disc revision, rejects mismatches and own MAC.
+    EXPECT_EQ(gc_bbanet_accept_hello(&hello, game_id, 1u, kOwnMac), 1);
+    EXPECT_EQ(gc_bbanet_accept_hello(&hello, other_id, 1u, kOwnMac), 0);
+    EXPECT_EQ(gc_bbanet_accept_hello(&hello, game_id, 0u, kOwnMac), 0);
+    EXPECT_EQ(gc_bbanet_accept_hello(&hello, game_id, 1u, joiner_mac), 0);
+}
+
+void TestHubTableExpiryAndRouting() {
+    gc_bbanet_table table{};
+    gc_bbanet_table_reset(&table);
+
+    std::array<std::array<std::uint8_t, 6>, GC_BBA_NET_MAX_JOINERS> macs{};
+    for (std::uint32_t i = 0; i < GC_BBA_NET_MAX_JOINERS; ++i) {
+        macs[i] = {0x00, 0x09, 0xBF, 0x01, 0x00, static_cast<std::uint8_t>(0x10u + i)};
+        EXPECT_EQ(gc_bbanet_hub_learn(&table, macs[i].data(), 0xC6336410u + i,
+                                      static_cast<std::uint16_t>(40000u + i), 1000u + i * 100u,
+                                      GC_BBA_NET_MAX_JOINERS),
+                  1);
+    }
+    // 8th joiner refused while all 7 slots are active.
+    const std::uint8_t mac8[6] = {0x00, 0x09, 0xBF, 0x01, 0x00, 0x99};
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac8, 0xC6336499u, 49999u, 2000u, GC_BBA_NET_MAX_JOINERS), 0);
+
+    // Invalid inputs refused.
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac8, 0u, 49999u, 2000u, GC_BBA_NET_MAX_JOINERS), 0);
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac8, 0xC6336499u, 0u, 2000u, GC_BBA_NET_MAX_JOINERS), 0);
+
+    // Sender lookup checks MAC + IP + port together and refreshes last_seen_ms.
+    EXPECT_EQ(gc_bbanet_find_sender(&table, macs[0].data(), 0xC6336410u, 40000u, 5000u), 0);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, macs[0].data(), 0xC6336410u, 40099u, 5000u), -1);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, macs[0].data(), 0xC6336499u, 40000u, 5000u), -1);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, macs[1].data(), 0xC6336410u, 40000u, 5000u), -1);
+
+    // Expire joiners silent >= 10 seconds at t=11250:
+    // joiner 0 was refreshed at 5000 (6250ms silent -> kept)
+    // joiner 1 at 1100 (10150ms -> dropped)
+    // joiner 2 at 1200 (10050ms -> dropped)
+    // joiners 3..6 at 1300..1600 (< 10000ms -> kept)
+    EXPECT_EQ(gc_bbanet_expire_peers(&table, 11250u, GC_BBA_NET_PEER_TIMEOUT_MS), 2u);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, macs[1].data(), 0xC6336411u, 40001u, 11250u), -1);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, macs[2].data(), 0xC6336412u, 40002u, 11250u), -1);
+
+    // Freed slot allows mac8 to join, and wraparound expiry works too.
+    EXPECT_EQ(gc_bbanet_hub_learn(&table, mac8, 0xC6336499u, 49999u, 0xFFFFFF00u, GC_BBA_NET_MAX_JOINERS), 1);
+    EXPECT_EQ(gc_bbanet_find_sender(&table, mac8, 0xC6336499u, 49999u, 0xFFFFFF00u), 1);
+    EXPECT_EQ(gc_bbanet_expire_peers(&table, 0x00003000u, GC_BBA_NET_PEER_TIMEOUT_MS) >= 1u, true);
+
+    // Hub routing tests with 3 active joiners (slots 0, 1, 2).
+    gc_bbanet_table_reset(&table);
+    const std::uint8_t j0[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
+    const std::uint8_t j1[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x11};
+    const std::uint8_t j2[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x12};
+    const std::uint8_t unk[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0xFE};
+    const std::uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const std::uint8_t mcast[6] = {0x01, 0x00, 0x5E, 0x00, 0x00, 0x01};
+    gc_bbanet_hub_learn(&table, j0, 0x0A000001u, 10001u, 100u, GC_BBA_NET_MAX_JOINERS);
+    gc_bbanet_hub_learn(&table, j1, 0x0A000002u, 10002u, 100u, GC_BBA_NET_MAX_JOINERS);
+    gc_bbanet_hub_learn(&table, j2, 0x0A000003u, 10003u, 100u, GC_BBA_NET_MAX_JOINERS);
+
+    gc_bbanet_hub_route route{};
+
+    // Broadcast from j0 -> host adapter + j1 + j2 (not j0).
+    auto f = make_eth(bcast, j0, 60u, 1u);
+    gc_bbanet_hub_route_frame(&table, f.data(), static_cast<std::uint32_t>(f.size()), 0, kOwnMac, &route);
+    EXPECT_EQ(route.deliver_local, 1);
+    EXPECT_EQ(route.target_count, 2u);
+    EXPECT_EQ(route.target_ips[0], 0x0A000002u);
+    EXPECT_EQ(route.target_ports[0], 10002u);
+    EXPECT_EQ(route.target_ips[1], 0x0A000003u);
+    EXPECT_EQ(route.target_ports[1], 10003u);
+
+    // Multicast from j1 -> host adapter + j0 + j2.
+    f = make_eth(mcast, j1, 60u, 2u);
+    gc_bbanet_hub_route_frame(&table, f.data(), static_cast<std::uint32_t>(f.size()), 1, kOwnMac, &route);
+    EXPECT_EQ(route.deliver_local, 1);
+    EXPECT_EQ(route.target_count, 2u);
+    EXPECT_EQ(route.target_ips[0], 0x0A000001u);
+    EXPECT_EQ(route.target_ips[1], 0x0A000003u);
+
+    // Unicast from j0 to host -> host adapter only, no forwarding.
+    f = make_eth(kOwnMac, j0, 60u, 3u);
+    gc_bbanet_hub_route_frame(&table, f.data(), static_cast<std::uint32_t>(f.size()), 0, kOwnMac, &route);
+    EXPECT_EQ(route.deliver_local, 1);
+    EXPECT_EQ(route.target_count, 0u);
+
+    // Unicast from j0 to j2 -> only j2, not local.
+    f = make_eth(j2, j0, 60u, 4u);
+    gc_bbanet_hub_route_frame(&table, f.data(), static_cast<std::uint32_t>(f.size()), 0, kOwnMac, &route);
+    EXPECT_EQ(route.deliver_local, 0);
+    EXPECT_EQ(route.target_count, 1u);
+    EXPECT_EQ(route.target_ips[0], 0x0A000003u);
+    EXPECT_EQ(route.target_ports[0], 10003u);
+
+    // Unicast from j0 to unknown MAC -> forwarded to j1 + j2, not local.
+    f = make_eth(unk, j0, 60u, 5u);
+    gc_bbanet_hub_route_frame(&table, f.data(), static_cast<std::uint32_t>(f.size()), 0, kOwnMac, &route);
+    EXPECT_EQ(route.deliver_local, 0);
+    EXPECT_EQ(route.target_count, 2u);
+
+    // Host's own outgoing broadcast (sender_index = -1) -> all 3 joiners, not local.
+    f = make_eth(bcast, kOwnMac, 60u, 6u);
+    gc_bbanet_hub_route_frame(&table, f.data(), static_cast<std::uint32_t>(f.size()), -1, kOwnMac, &route);
+    EXPECT_EQ(route.deliver_local, 0);
+    EXPECT_EQ(route.target_count, 3u);
+
+    // Host's own outgoing unicast to j1 -> only j1, not local.
+    f = make_eth(j1, kOwnMac, 60u, 7u);
+    gc_bbanet_hub_route_frame(&table, f.data(), static_cast<std::uint32_t>(f.size()), -1, kOwnMac, &route);
+    EXPECT_EQ(route.deliver_local, 0);
+    EXPECT_EQ(route.target_count, 1u);
+    EXPECT_EQ(route.target_ips[0], 0x0A000002u);
 }
 
 void TestPeerLearningReplacementAndRouting() {
@@ -221,6 +384,8 @@ int main() {
     TestConstantsAndLayout();
     TestEncodeDecodeRoundTrip();
     TestEncodeAndDecodeRefusals();
+    TestHelloEncodeDecodeAndAccept();
+    TestHubTableExpiryAndRouting();
     TestPeerLearningReplacementAndRouting();
     TestOwnFrameFilter();
     if (g_failures != 0) {

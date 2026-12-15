@@ -3190,8 +3190,9 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     const std::uint32_t tri_addr = triforce_on ? mem2_take(sizeof(gc_tri)) : 0;
     // The GameCube adapter's state (gc_gcad.h), when the menu opened it.
     const std::uint32_t gcad_addr = extras.adapter_fd >= 0 ? mem2_take(sizeof(gc_gcad)) : 0;
-    // The GameCube Broadband Adapter's state (gc_bba.h), when the test switch is on.
-    const std::uint32_t bba_addr = test_bba ? mem2_take(sizeof(gc_bba)) : 0;
+    // The GameCube Broadband Adapter's state (gc_bba.h), when enabled in
+    // the game's settings or by a test build's switch.
+    const std::uint32_t bba_addr = (test_bba || extras.bba_active) ? mem2_take(sizeof(gc_bba)) : 0;
     const std::uint32_t bba_net_addr =
         (bba_addr != 0 && extras.bba_socket >= 0 && extras.bba_net_fd >= 0) ? mem2_take(sizeof(gc_bbanet_state)) : 0;
     // The controllers' calibrations, when any is stored (rtpadcal.h).
@@ -3606,6 +3607,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         net->broadcast_ip = extras.bba_broadcast_ip;
         net->peer_port = extras.bba_peer_port;
         std::memcpy(net->mac, extras.bba_mac.data(), sizeof(net->mac));
+        net->mode = extras.bba_mode == RWP_GC_LAN_HOST ? GC_BBA_NET_MODE_HOST
+                  : extras.bba_mode == RWP_GC_LAN_JOIN ? GC_BBA_NET_MODE_JOIN
+                                                       : GC_BBA_NET_MODE_LAN;
+        net->host_ip = extras.bba_host_ip;
+        net->local_port = extras.bba_local_port;
+        std::memcpy(net->game_id, boot.data(), sizeof(net->game_id));
+        net->disc_rev = boot[7];
+        net->link_state = GC_BBA_NET_STATE_UP;
     }
     ctx->io_buffer = io_buffer_addr;
     fill_gc_runs(static_cast<gc_rt_run*>(staged(runs_addr)), placed, fst_copy_addr != 0 ? fst_copy_addr : fst_addr);

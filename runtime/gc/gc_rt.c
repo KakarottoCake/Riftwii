@@ -5,6 +5,7 @@
  * calls; all state is in the context the trampolines hand over. */
 #include "gc_rt.h"
 #include "gc_bba.h"
+#include "gc_bbadhcp.h"
 #include "gc_bbanet.h"
 #include "gc_bt.h"
 #include "gc_card.h"
@@ -31,6 +32,8 @@
 #define GC_IPC_Y1 0x04u  /* IOS replied (write 1 to clear) */
 #define GC_IPC_X2 0x08u  /* the reply is read: IOS may send the next */
 
+#define GC_IOS_OPEN 1u
+#define GC_IOS_CLOSE 2u
 #define GC_IOS_IOCTL 6u
 #define GC_IOS_IOCTLV 7u
 #define GC_SDIO_SENDCMD 7u
@@ -1650,11 +1653,27 @@ static void gc_stream_fetch(struct gc_rt_context* ctx) {
 
 /* ---- Broadband Adapter LAN transport (gc_bbanet.h) ------------------ */
 
+#define GC_BBA_IOS_BIND 2u
+#define GC_BBA_IOS_CLOSE 3u
+#define GC_BBA_IOS_FCNTL 5u
+#define GC_BBA_IOS_SETSOCKOPT 9u
 #define GC_BBA_IOS_RECVFROM 12u
 #define GC_BBA_IOS_SENDTO 13u
+#define GC_BBA_IOS_SOCKET 15u
+#define GC_BBA_IOS_GETHOSTID 16u
+#define GC_BBA_IOS_STARTUP 31u
+#define GC_BBA_IOS_KD_STARTUP 6u
+#define GC_BBA_IOS_KD_CLEANUP 7u
+#define GC_BBA_IOS_F_GETFL 3u
+#define GC_BBA_IOS_F_SETFL 4u
+#define GC_BBA_IOS_SOL_SOCKET 0xFFFFu
+#define GC_BBA_IOS_SO_BROADCAST 0x0020u
+#define GC_BBA_IOS_SO_RCVBUF 0x1002u
+#define GC_BBA_IOS_SOCK_DGRAM 2u
 #define GC_BBA_IOS_NONBLOCK 4u
 #define GC_BBA_IOS_EAGAIN (-6)
 #define GC_BBA_IOS_AF_INET 2u
+#define GC_BBA_IOS_RECV_BURST 4u
 
 static int gc_bbanet_due(const struct gc_rt_context* ctx) {
     const struct gc_rt_cold* cold = gc_cold(ctx);
@@ -1663,7 +1682,7 @@ static int gc_bbanet_due(const struct gc_rt_context* ctx) {
     if (ctx->read_state != GC_READ_NONE || ctx->io_stream_restart != 0u ||
         ctx->io_trace_where != 0u || ctx->io_maintenance != 0u) return 0;
     net = (const struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
-    if (net->socket < 0 || net->net_fd < 0) return 0;
+    if (net->net_fd < 0 || net->link_state == GC_BBA_NET_STATE_FAILED) return 0;
     return net->tx_pending != 0u || net->rx_due != 0u;
 }
 
@@ -1677,7 +1696,7 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx) {
     struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
     if (net == 0) return;
     net->poll_alarm_set = 0u;
-    if (bba == 0 || net->socket < 0 || net->net_fd < 0) return;
+    if (bba == 0 || net->net_fd < 0 || net->link_state == GC_BBA_NET_STATE_FAILED) return;
     if ((bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) == 0u) return;
     net->poll_alarm_set = 1u;
     gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS);
@@ -1685,23 +1704,25 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx) {
     gc_bbanet_kick_worker(ctx);
 }
 
-/* Issues one /dev/net/ip/top ioctlv through net->ipc/net->vec on the shared
- * IPC doorbell. Replies belonging to BT/GCAD are routed to their owners. */
-static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t ioctl,
-                            uint32_t in_count, uint32_t out_count) {
+static uint32_t bba_now_ms(void) {
+    uint32_t hi, lo, hi2;
+    uint32_t ticks_64k;
+    do {
+        __asm__ volatile("mftbu %0" : "=r"(hi));
+        __asm__ volatile("mftb %0" : "=r"(lo));
+        __asm__ volatile("mftbu %0" : "=r"(hi2));
+    } while (hi != hi2);
+    ticks_64k = (hi << 16) | (lo >> 16);
+    /* 1 tick_64k = 65536 / 60750 ms = 1.07878 ms ~ 1105 / 1024 ms. */
+    return (uint32_t)(((uint64_t)ticks_64k * 1105u) >> 10);
+}
+
+/* Submits net->ipc and waits for its reply, routing BT/GCAD replies aside. */
+static int32_t bba_ios_ipc_wait(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
     uint32_t* rq = net->ipc;
     const uint32_t phys = gc_physical((uint32_t)(uintptr_t)rq);
-    uint32_t i;
     uint32_t polls;
     uint32_t started;
-    for (i = 0; i < 16u; ++i) rq[i] = 0u;
-    rq[0] = GC_IOS_IOCTLV;
-    rq[2] = (uint32_t)net->net_fd;
-    rq[3] = ioctl;
-    rq[4] = in_count;
-    rq[5] = out_count;
-    rq[6] = gc_physical((uint32_t)(uintptr_t)net->vec);
-    gc_flush((uint32_t)(uintptr_t)net->vec, sizeof(net->vec));
     gc_flush((uint32_t)(uintptr_t)rq, sizeof(net->ipc));
     ctx->io_reply = 0u;
     ctx->io_pending = phys;
@@ -1726,89 +1747,425 @@ static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* n
     return (int32_t)rq[1];
 }
 
-static void bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bbanet_state* net) {
-    const uint32_t len = net->tx_len;
-    uint32_t peer_port;
-    uint32_t dest_ip;
+/* Issues one /dev/net/ip/top ioctlv through net->ipc/net->vec on the shared
+ * IPC doorbell. Replies belonging to BT/GCAD are routed to their owners. */
+static int32_t bba_ios_call(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t ioctl,
+                            uint32_t in_count, uint32_t out_count) {
+    uint32_t* rq = net->ipc;
     uint32_t i;
-    int32_t result;
+    for (i = 0; i < 16u; ++i) rq[i] = 0u;
+    rq[0] = GC_IOS_IOCTLV;
+    rq[2] = (uint32_t)net->net_fd;
+    rq[3] = ioctl;
+    rq[4] = in_count;
+    rq[5] = out_count;
+    rq[6] = gc_physical((uint32_t)(uintptr_t)net->vec);
+    gc_flush((uint32_t)(uintptr_t)net->vec, sizeof(net->vec));
+    return bba_ios_ipc_wait(ctx, net);
+}
+
+static int32_t bba_ios_ioctl(struct gc_rt_context* ctx, struct gc_bbanet_state* net, int32_t fd, uint32_t cmd,
+                             void* in_buf, uint32_t in_len, void* out_buf, uint32_t out_len) {
+    uint32_t* rq = net->ipc;
+    uint32_t i;
+    int32_t res;
+    for (i = 0; i < 16u; ++i) rq[i] = 0u;
+    rq[0] = GC_IOS_IOCTL;
+    rq[2] = (uint32_t)fd;
+    rq[3] = cmd;
+    rq[4] = in_buf != 0 ? gc_physical((uint32_t)(uintptr_t)in_buf) : 0u;
+    rq[5] = in_len;
+    rq[6] = out_buf != 0 ? gc_physical((uint32_t)(uintptr_t)out_buf) : 0u;
+    rq[7] = out_len;
+    if (in_buf != 0 && in_len != 0u) gc_flush((uint32_t)(uintptr_t)in_buf, in_len);
+    if (out_buf != 0 && out_len != 0u) gc_flush((uint32_t)(uintptr_t)out_buf, out_len);
+    res = bba_ios_ipc_wait(ctx, net);
+    if (out_buf != 0 && out_len != 0u) gc_invalidate((uint32_t)(uintptr_t)out_buf, out_len);
+    return res;
+}
+
+static int32_t bba_ios_open_kd(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
+    uint32_t* rq = net->ipc;
+    uint32_t* path = (uint32_t*)net->rx_buf;
+    uint32_t i;
+    /* Build "/dev/net/kd/request" with word stores so the blob emits no .rodata. */
+    path[0] = 0x2F646576u; /* "/dev" */
+    path[1] = 0x2F6E6574u; /* "/net" */
+    path[2] = 0x2F6B642Fu; /* "/kd/" */
+    path[3] = 0x72657175u; /* "requ" */
+    path[4] = 0x65737400u; /* "est\0" */
+    gc_flush((uint32_t)(uintptr_t)path, 32u);
+    for (i = 0; i < 16u; ++i) rq[i] = 0u;
+    rq[0] = GC_IOS_OPEN;
+    rq[3] = gc_physical((uint32_t)(uintptr_t)path);
+    return bba_ios_ipc_wait(ctx, net);
+}
+
+static int32_t bba_ios_close_fd(struct gc_rt_context* ctx, struct gc_bbanet_state* net, int32_t fd) {
+    uint32_t* rq = net->ipc;
+    uint32_t i;
+    for (i = 0; i < 16u; ++i) rq[i] = 0u;
+    rq[0] = GC_IOS_CLOSE;
+    rq[2] = (uint32_t)fd;
+    return bba_ios_ipc_wait(ctx, net);
+}
+
+static void bba_close_socket(struct gc_rt_context* ctx, struct gc_bbanet_state* net) {
+    if (net->socket < 0) return;
+    net->tx_params[0] = (uint32_t)net->socket;
+    bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_CLOSE, net->tx_params, 4u, 0, 0u);
+    net->socket = -1;
+}
+
+static void bbanet_note_io_ok(struct gc_bbanet_state* net) {
+    net->consec_errors = 0u;
+}
+
+static void bbanet_note_io_error(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t now_ms) {
+    if (net->link_state != GC_BBA_NET_STATE_UP) return;
+    if (net->consec_errors == 0u) net->down_since_ms = now_ms;
+    net->consec_errors++;
+    if ((uint32_t)(now_ms - net->down_since_ms) < GC_BBA_NET_DROP_DETECT_MS) return;
+    bba_close_socket(ctx, net);
+    net->link_state = GC_BBA_NET_STATE_DOWN;
+    net->reconnect_tries = 0u;
+    net->next_retry_ms = now_ms + GC_BBA_NET_RETRY_INTERVAL_MS;
+}
+
+static int bba_valid_host_ip(int32_t raw) {
+    return (uint32_t)raw != 0u && (raw > 0 || raw < -10000);
+}
+
+static void bba_set_sockopt(struct gc_rt_context* ctx, struct gc_bbanet_state* net, int32_t sock,
+                            uint32_t optname, uint32_t val) {
+    uint32_t i;
+    for (i = 0; i < 9u; ++i) net->tx_params[i] = 0u;
+    net->tx_params[0] = (uint32_t)sock;
+    net->tx_params[1] = GC_BBA_IOS_SOL_SOCKET;
+    net->tx_params[2] = optname;
+    net->tx_params[3] = 4u;
+    net->tx_params[4] = val;
+    bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_SETSOCKOPT, net->tx_params, 36u, 0, 0u);
+}
+
+static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t now_ms) {
+    int32_t ip_raw;
+    int32_t sock;
+    int32_t flags;
+    int32_t res;
+    uint32_t i;
+    ip_raw = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_GETHOSTID, 0, 0u, 0, 0u);
+    if (!bba_valid_host_ip(ip_raw)) {
+        const int32_t kd_fd = bba_ios_open_kd(ctx, net);
+        if (kd_fd >= 0) {
+            uint8_t* kd_out = net->rx_buf + 32;
+            gc_zero(kd_out, 32u);
+            bba_ios_ioctl(ctx, net, kd_fd, GC_BBA_IOS_KD_CLEANUP, 0, 0u, kd_out, 32u);
+            gc_zero(kd_out, 32u);
+            bba_ios_ioctl(ctx, net, kd_fd, GC_BBA_IOS_KD_STARTUP, 0, 0u, kd_out, 32u);
+            bba_ios_close_fd(ctx, net, kd_fd);
+        }
+        bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_STARTUP, 0, 0u, 0, 0u);
+        ip_raw = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_GETHOSTID, 0, 0u, 0, 0u);
+        if (!bba_valid_host_ip(ip_raw)) {
+            net->last_error = ip_raw < 0 ? ip_raw : -118;
+            goto fail;
+        }
+    }
+    net->local_ip = (uint32_t)ip_raw;
+    net->tx_params[0] = GC_BBA_IOS_AF_INET;
+    net->tx_params[1] = GC_BBA_IOS_SOCK_DGRAM;
+    net->tx_params[2] = 0u;
+    sock = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_SOCKET, net->tx_params, 12u, 0, 0u);
+    if (sock < 0) {
+        net->last_error = sock;
+        goto fail;
+    }
+    bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_BROADCAST, 1u);
+    bba_set_sockopt(ctx, net, sock, GC_BBA_IOS_SO_RCVBUF, 32768u);
+    for (i = 0; i < 9u; ++i) net->tx_params[i] = 0u;
+    net->tx_params[0] = (uint32_t)sock;
+    net->tx_params[1] = 1u;
+    net->tx_params[2] = (8u << 24) | (GC_BBA_IOS_AF_INET << 16) | (net->local_port & 0xFFFFu);
+    res = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_BIND, net->tx_params, 36u, 0, 0u);
+    if (res < 0) {
+        net->last_error = res;
+        net->tx_params[0] = (uint32_t)sock;
+        bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_CLOSE, net->tx_params, 4u, 0, 0u);
+        goto fail;
+    }
+    net->tx_params[0] = (uint32_t)sock;
+    net->tx_params[1] = GC_BBA_IOS_F_GETFL;
+    net->tx_params[2] = 0u;
+    flags = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_FCNTL, net->tx_params, 12u, 0, 0u);
+    net->tx_params[0] = (uint32_t)sock;
+    net->tx_params[1] = GC_BBA_IOS_F_SETFL;
+    net->tx_params[2] = (flags >= 0 ? (uint32_t)flags : 0u) | GC_BBA_IOS_NONBLOCK;
+    bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_FCNTL, net->tx_params, 12u, 0, 0u);
+    net->socket = sock;
+    net->link_state = GC_BBA_NET_STATE_UP;
+    net->consec_errors = 0u;
+    net->reconnect_tries = 0u;
+    net->reconnects++;
+    net->link_pad = 1u;
+    return 1;
+fail:
+    net->reconnect_tries++;
+    if (net->reconnect_tries >= GC_BBA_NET_MAX_RETRIES) {
+        net->link_state = GC_BBA_NET_STATE_FAILED;
+    } else {
+        net->next_retry_ms = now_ms + GC_BBA_NET_RETRY_INTERVAL_MS;
+    }
+    return 0;
+}
+
+static int32_t bbanet_sendto_buf(struct gc_rt_context* ctx, struct gc_bbanet_state* net, const uint8_t* buf,
+                               uint32_t len, uint32_t ip, uint16_t port) {
+    uint32_t i;
+    for (i = 0; i < 16u; ++i) net->tx_params[i] = 0u;
+    net->tx_params[0] = (uint32_t)net->socket;
+    net->tx_params[1] = GC_BBA_IOS_NONBLOCK;
+    net->tx_params[2] = 1u;
+    net->tx_params[3] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16) | (uint32_t)port;
+    net->tx_params[4] = ip;
+    for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
+    net->vec[0] = gc_physical((uint32_t)(uintptr_t)buf);
+    net->vec[1] = len;
+    net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->tx_params);
+    net->vec[3] = 40u;
+    gc_flush((uint32_t)(uintptr_t)buf, len);
+    gc_flush((uint32_t)(uintptr_t)net->tx_params, 40u);
+    return bba_ios_call(ctx, net, GC_BBA_IOS_SENDTO, 2u, 0u);
+}
+
+static void bbanet_send_hello(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t dst_ip,
+                              uint16_t dst_port, uint32_t now_ms) {
+    const uint32_t dlen =
+        gc_bbanet_encode_hello(net->rx_buf, GC_BBA_NET_BUF_BYTES, net->game_id, net->disc_rev, net->mac);
+    int32_t res;
+    if (dlen == 0u || dst_ip == 0u || dst_port == 0u) return;
+    res = bbanet_sendto_buf(ctx, net, net->rx_buf, dlen, dst_ip, dst_port);
+    if (res >= 0) {
+        net->hello_tx++;
+        bbanet_note_io_ok(net);
+    } else if (res != GC_BBA_IOS_EAGAIN) {
+        net->last_error = res;
+        bbanet_note_io_error(ctx, net, now_ms);
+    }
+}
+
+static void bbanet_do_send(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bba* bba,
+                           struct gc_bbanet_state* net, uint32_t now_ms) {
+    const uint32_t len = net->tx_len;
+    const uint16_t default_port = (uint16_t)(net->peer_port != 0u ? net->peer_port : GC_BBA_NET_PORT);
+    int32_t result = 0;
+    uint32_t dhcp_reply_len = 0u;
     if (len < GC_BBA_NET_HEADER_BYTES + GC_BBA_NET_MIN_FRAME || len > GC_BBA_NET_MAX_DGRAM) {
         net->tx_pending = 0u;
         net->tx_dropped++;
         cold->bba_tx_dropped++;
         return;
     }
-    dest_ip = gc_bbanet_dest_ip(&net->peers, net->tx_buf + GC_BBA_NET_HEADER_BYTES, net->broadcast_ip);
-    for (i = 0; i < 16u; ++i) net->tx_params[i] = 0u;
-    net->tx_params[0] = (uint32_t)net->socket;
-    net->tx_params[1] = GC_BBA_IOS_NONBLOCK;
-    net->tx_params[2] = 1u;
-    peer_port = net->peer_port != 0u ? net->peer_port : GC_BBA_NET_PORT;
-    net->tx_params[3] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16) | (peer_port & 0xFFFFu);
-    net->tx_params[4] = dest_ip;
-    for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
-    net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->tx_buf);
-    net->vec[1] = len;
-    net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->tx_params);
-    net->vec[3] = 40u;
-    gc_flush((uint32_t)(uintptr_t)net->tx_buf, len);
-    gc_flush((uint32_t)(uintptr_t)net->tx_params, 40u);
-    result = bba_ios_call(ctx, net, GC_BBA_IOS_SENDTO, 2u, 0u);
-    net->tx_pending = 0u;
-    if (result >= 0) {
+    if (gc_bbadhcp_handle(net->tx_buf + GC_BBA_NET_HEADER_BYTES, len - GC_BBA_NET_HEADER_BYTES, cold->bba_mac,
+                          net->rx_buf, GC_BBA_NET_BUF_BYTES, &dhcp_reply_len)) {
+        net->tx_pending = 0u;
         net->tx_frames++;
-    } else {
-        net->tx_dropped++;
-        cold->bba_tx_dropped++;
-        if (result != GC_BBA_IOS_EAGAIN) net->last_error = result;
+        if (gc_bba_receive_frame(bba, net->rx_buf, dhcp_reply_len)) {
+            net->rx_frames++;
+        }
+        if (gc_bba_interrupt_pending(bba)) {
+            gc_bba_kick_alarm(ctx);
+        }
+        return;
+    }
+    if (net->mode == GC_BBA_NET_MODE_HOST) {
+        struct gc_bbanet_hub_route route;
+        uint32_t i;
+        int sent_any = 0;
+        int had_error = 0;
+        gc_bbanet_hub_route_frame(&net->peers, net->tx_buf + GC_BBA_NET_HEADER_BYTES,
+                                  len - GC_BBA_NET_HEADER_BYTES, -1, cold->bba_mac, &route);
+        for (i = 0; i < route.target_count; ++i) {
+            result = bbanet_sendto_buf(ctx, net, net->tx_buf, len, route.target_ips[i], route.target_ports[i]);
+            if (result >= 0) {
+                sent_any = 1;
+            } else if (result != GC_BBA_IOS_EAGAIN) {
+                net->last_error = result;
+                had_error = 1;
+            }
+        }
+        net->tx_pending = 0u;
+        if (route.target_count == 0u || sent_any) {
+            net->tx_frames++;
+            if (sent_any) bbanet_note_io_ok(net);
+        } else {
+            net->tx_dropped++;
+            cold->bba_tx_dropped++;
+            if (had_error) bbanet_note_io_error(ctx, net, now_ms);
+        }
+        return;
+    }
+    {
+        uint32_t dest_ip;
+        if (net->mode == GC_BBA_NET_MODE_JOIN) {
+            dest_ip = net->host_ip;
+        } else {
+            dest_ip = gc_bbanet_dest_ip(&net->peers, net->tx_buf + GC_BBA_NET_HEADER_BYTES, net->broadcast_ip);
+        }
+        if (dest_ip == 0u) {
+            net->tx_pending = 0u;
+            net->tx_dropped++;
+            cold->bba_tx_dropped++;
+            return;
+        }
+        result = bbanet_sendto_buf(ctx, net, net->tx_buf, len, dest_ip, default_port);
+        net->tx_pending = 0u;
+        if (result >= 0) {
+            net->tx_frames++;
+            bbanet_note_io_ok(net);
+        } else {
+            net->tx_dropped++;
+            cold->bba_tx_dropped++;
+            if (result != GC_BBA_IOS_EAGAIN) {
+                net->last_error = result;
+                bbanet_note_io_error(ctx, net, now_ms);
+            }
+        }
     }
 }
 
 static void bbanet_do_recv(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bba* bba,
-                           struct gc_bbanet_state* net) {
-    uint32_t i;
-    int32_t result;
-    const uint8_t* frame = 0;
-    uint32_t frame_len = 0u;
-    const uint8_t* from_bytes = (const uint8_t*)net->rx_from;
-    if (bba == 0 || (bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) == 0u) return;
-    for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
-    net->rx_params[0] = (uint32_t)net->socket;
-    net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
-    for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
-    net->rx_from[0] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16);
-    for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
-    net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->rx_params);
-    net->vec[1] = 8u;
-    net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->rx_buf);
-    net->vec[3] = GC_BBA_NET_BUF_BYTES;
-    net->vec[4] = gc_physical((uint32_t)(uintptr_t)net->rx_from);
-    net->vec[5] = 16u;
-    gc_flush((uint32_t)(uintptr_t)net->rx_params, 8u);
-    gc_flush((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
-    gc_flush((uint32_t)(uintptr_t)net->rx_from, 32u);
-    result = bba_ios_call(ctx, net, GC_BBA_IOS_RECVFROM, 1u, 2u);
-    gc_invalidate((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
-    gc_invalidate((uint32_t)(uintptr_t)net->rx_from, 32u);
-    if (result == GC_BBA_IOS_EAGAIN) return;
-    if (result < 0) {
-        net->last_error = result;
-        return;
-    }
-    if ((uint32_t)result > GC_BBA_NET_BUF_BYTES ||
-        !gc_bbanet_decode(net->rx_buf, (uint32_t)result, &frame, &frame_len)) {
-        net->rx_refused++;
-        return;
-    }
-    if (gc_bbanet_is_own_frame(frame, frame_len, cold->bba_mac)) return;
-    if (from_bytes[1] == GC_BBA_IOS_AF_INET) {
-        gc_bbanet_learn(&net->peers, frame + 6, net->rx_from[1]);
-    }
-    if (gc_bba_receive_frame(bba, frame, frame_len)) {
-        net->rx_frames++;
-    }
-    if (gc_bba_interrupt_pending(bba)) {
-        gc_bba_kick_alarm(ctx);
+                           struct gc_bbanet_state* net, uint32_t now_ms) {
+    uint32_t burst;
+    for (burst = 0u; burst < GC_BBA_IOS_RECV_BURST; ++burst) {
+        uint32_t i;
+        int32_t result;
+        int kind;
+        const uint8_t* frame = 0;
+        uint32_t frame_len = 0u;
+        const uint8_t* from_bytes = (const uint8_t*)net->rx_from;
+        int from_inet;
+        uint32_t src_ip;
+        uint16_t src_port;
+        if (bba == 0 || (bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) == 0u) return;
+        if (net->link_state != GC_BBA_NET_STATE_UP || net->socket < 0) return;
+        for (i = 0; i < 8u; ++i) net->rx_params[i] = 0u;
+        net->rx_params[0] = (uint32_t)net->socket;
+        net->rx_params[1] = GC_BBA_IOS_NONBLOCK;
+        for (i = 0; i < 8u; ++i) net->rx_from[i] = 0u;
+        net->rx_from[0] = (16u << 24) | (GC_BBA_IOS_AF_INET << 16);
+        for (i = 0; i < 8u; ++i) net->vec[i] = 0u;
+        net->vec[0] = gc_physical((uint32_t)(uintptr_t)net->rx_params);
+        net->vec[1] = 8u;
+        net->vec[2] = gc_physical((uint32_t)(uintptr_t)net->rx_buf);
+        net->vec[3] = GC_BBA_NET_BUF_BYTES;
+        net->vec[4] = gc_physical((uint32_t)(uintptr_t)net->rx_from);
+        net->vec[5] = 16u;
+        gc_flush((uint32_t)(uintptr_t)net->rx_params, 8u);
+        gc_flush((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
+        gc_flush((uint32_t)(uintptr_t)net->rx_from, 32u);
+        result = bba_ios_call(ctx, net, GC_BBA_IOS_RECVFROM, 1u, 2u);
+        gc_invalidate((uint32_t)(uintptr_t)net->rx_buf, GC_BBA_NET_BUF_BYTES);
+        gc_invalidate((uint32_t)(uintptr_t)net->rx_from, 32u);
+        if (result == GC_BBA_IOS_EAGAIN) return;
+        if (result < 0) {
+            net->last_error = result;
+            bbanet_note_io_error(ctx, net, now_ms);
+            return;
+        }
+        bbanet_note_io_ok(net);
+        from_inet = from_bytes[1] == GC_BBA_IOS_AF_INET;
+        src_ip = from_inet ? net->rx_from[1] : 0u;
+        src_port = from_inet ? (uint16_t)(net->rx_from[0] & 0xFFFFu) : 0u;
+        if ((uint32_t)result > GC_BBA_NET_BUF_BYTES) {
+            net->rx_refused++;
+            continue;
+        }
+        kind = gc_bbanet_kind(net->rx_buf, (uint32_t)result);
+        if (kind == GC_BBA_NET_KIND_HELLO) {
+            struct gc_bbanet_hello hello;
+            if (!gc_bbanet_decode_hello(net->rx_buf, (uint32_t)result, &hello) ||
+                !gc_bbanet_accept_hello(&hello, net->game_id, net->disc_rev, cold->bba_mac)) {
+                net->hello_refused++;
+                net->rx_refused++;
+                continue;
+            }
+            if (net->mode == GC_BBA_NET_MODE_HOST) {
+                if (!from_inet || src_port == 0u ||
+                    !gc_bbanet_hub_learn(&net->peers, hello.mac, src_ip, src_port, now_ms, GC_BBA_NET_MAX_JOINERS)) {
+                    net->hello_refused++;
+                    net->rx_refused++;
+                    continue;
+                }
+                net->hello_rx++;
+                bbanet_send_hello(ctx, net, src_ip, src_port, now_ms);
+            } else if (net->mode == GC_BBA_NET_MODE_JOIN) {
+                if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
+                    net->hello_refused++;
+                    net->rx_refused++;
+                    continue;
+                }
+                net->hello_rx++;
+                gc_bbanet_learn(&net->peers, hello.mac, src_ip);
+            } else {
+                net->hello_rx++;
+            }
+            continue;
+        }
+        if (kind != GC_BBA_NET_KIND_FRAME ||
+            !gc_bbanet_decode(net->rx_buf, (uint32_t)result, &frame, &frame_len)) {
+            net->rx_refused++;
+            continue;
+        }
+        if (gc_bbanet_is_own_frame(frame, frame_len, cold->bba_mac)) continue;
+        if (net->mode == GC_BBA_NET_MODE_HOST) {
+            struct gc_bbanet_hub_route route;
+            int sender;
+            uint32_t j;
+            if (!from_inet || src_port == 0u) {
+                net->rx_refused++;
+                continue;
+            }
+            sender = gc_bbanet_find_sender(&net->peers, frame + 6, src_ip, src_port, now_ms);
+            if (sender < 0) {
+                net->rx_refused++;
+                continue;
+            }
+            gc_bbanet_hub_route_frame(&net->peers, frame, frame_len, sender, cold->bba_mac, &route);
+            if (route.deliver_local && gc_bba_receive_frame(bba, frame, frame_len)) {
+                net->rx_frames++;
+            }
+            if (gc_bba_interrupt_pending(bba)) {
+                gc_bba_kick_alarm(ctx);
+            }
+            for (j = 0u; j < route.target_count; ++j) {
+                const int32_t fwd = bbanet_sendto_buf(ctx, net, net->rx_buf, (uint32_t)result,
+                                                      route.target_ips[j], route.target_ports[j]);
+                if (fwd >= 0) {
+                    net->forwarded_frames++;
+                    bbanet_note_io_ok(net);
+                } else if (fwd != GC_BBA_IOS_EAGAIN) {
+                    net->last_error = fwd;
+                    bbanet_note_io_error(ctx, net, now_ms);
+                    break;
+                }
+            }
+        } else {
+            if (net->mode == GC_BBA_NET_MODE_JOIN) {
+                if (!from_inet || (net->host_ip != 0u && src_ip != net->host_ip)) {
+                    net->rx_refused++;
+                    continue;
+                }
+            } else if (from_inet) {
+                gc_bbanet_learn(&net->peers, frame + 6, src_ip);
+            }
+            if (gc_bba_receive_frame(bba, frame, frame_len)) {
+                net->rx_frames++;
+            }
+            if (gc_bba_interrupt_pending(bba)) {
+                gc_bba_kick_alarm(ctx);
+            }
+        }
     }
 }
 
@@ -1816,13 +2173,59 @@ static void gc_bbanet_step(struct gc_rt_context* ctx) {
     struct gc_rt_cold* cold = gc_cold(ctx);
     struct gc_bba* bba = (struct gc_bba*)(uintptr_t)cold->bba;
     struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
+    uint32_t now_ms;
     int did_tx;
-    if (bba == 0 || net == 0 || net->socket < 0 || net->net_fd < 0) return;
-    did_tx = net->tx_pending != 0u;
-    if (did_tx) bbanet_do_send(ctx, cold, net);
-    if (did_tx || net->rx_due != 0u) {
+    int simulated_down = 0;
+    if (bba == 0 || net == 0 || net->net_fd < 0 || net->link_state == GC_BBA_NET_STATE_FAILED) return;
+    now_ms = bba_now_ms();
+    if (net->test_down_polls != 0u) {
+        net->test_down_polls--;
+        simulated_down = 1;
+    }
+    if (net->link_state == GC_BBA_NET_STATE_DOWN) {
+        if (net->tx_pending != 0u) {
+            net->tx_pending = 0u;
+            net->down_drops++;
+            net->tx_dropped++;
+            cold->bba_tx_dropped++;
+        }
         net->rx_due = 0u;
-        bbanet_do_recv(ctx, cold, bba, net);
+        if (!simulated_down && (uint32_t)(now_ms - net->next_retry_ms) < 0x80000000u) {
+            bbanet_try_recover(ctx, net, now_ms);
+        }
+        return;
+    }
+    if (simulated_down) {
+        if (net->tx_pending != 0u) {
+            net->tx_pending = 0u;
+            net->tx_dropped++;
+            cold->bba_tx_dropped++;
+        }
+        net->rx_due = 0u;
+        net->last_error = -118;
+        bbanet_note_io_error(ctx, net, now_ms);
+        return;
+    }
+    if (net->mode == GC_BBA_NET_MODE_HOST && (uint32_t)(now_ms - net->last_expire_ms) >= 1000u) {
+        net->last_expire_ms = now_ms;
+        gc_bbanet_expire_peers(&net->peers, now_ms, GC_BBA_NET_PEER_TIMEOUT_MS);
+    }
+    if (net->mode == GC_BBA_NET_MODE_JOIN && net->host_ip != 0u &&
+        (net->hello_tx == 0u || net->link_pad != 0u ||
+         (uint32_t)(now_ms - net->last_hello_ms) >= GC_BBA_NET_HELLO_INTERVAL_MS)) {
+        const uint16_t hport = (uint16_t)(net->peer_port != 0u ? net->peer_port : GC_BBA_NET_PORT);
+        bbanet_send_hello(ctx, net, net->host_ip, hport, now_ms);
+        net->link_pad = 0u;
+        net->last_hello_ms = now_ms;
+        if (net->link_state != GC_BBA_NET_STATE_UP) return;
+    }
+    did_tx = net->tx_pending != 0u;
+    if (did_tx) bbanet_do_send(ctx, cold, bba, net, now_ms);
+    if ((did_tx || net->rx_due != 0u) && net->link_state == GC_BBA_NET_STATE_UP) {
+        net->rx_due = 0u;
+        bbanet_do_recv(ctx, cold, bba, net, now_ms);
+    } else {
+        net->rx_due = 0u;
     }
 }
 

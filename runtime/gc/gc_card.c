@@ -358,9 +358,22 @@ static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
 static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bba* bba) {
     struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
     uint32_t frame_len;
-    if (net == 0 || net->socket < 0 || net->net_fd < 0) {
+    if (net == 0 || net->net_fd < 0) {
         if (gc_bba_discard_sent_frame(bba) != 0u) {
             cold->bba_tx_dropped++;
+        }
+        return;
+    }
+    if (net->link_state != GC_BBA_NET_STATE_UP || net->socket < 0) {
+        if (gc_bba_discard_sent_frame(bba) != 0u) {
+            net->down_drops++;
+            net->tx_dropped++;
+            cold->bba_tx_dropped++;
+        }
+        if ((bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) != 0u &&
+            net->link_state != GC_BBA_NET_STATE_FAILED && net->poll_alarm_set == 0u) {
+            net->poll_alarm_set = 1u;
+            gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS);
         }
         return;
     }
@@ -384,7 +397,8 @@ static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, stru
             }
         }
     }
-    if ((bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) != 0u && net->poll_alarm_set == 0u) {
+    if ((bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) != 0u &&
+        net->link_state != GC_BBA_NET_STATE_FAILED && net->poll_alarm_set == 0u) {
         net->poll_alarm_set = 1u;
         gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS);
     }

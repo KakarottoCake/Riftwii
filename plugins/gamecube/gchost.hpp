@@ -111,7 +111,11 @@ struct GcLaunchExtras {
     std::uint32_t bba_broadcast_ip = 0;
     std::array<std::uint8_t, 6> bba_mac{0x00, 0x09, 0xBF, 0x52, 0x57, 0x01};
     bool bba_mac_set = false;
+    bool bba_active = false;
     std::uint32_t bba_peer_port = 0;  // 0: RiftWii's LAN port
+    std::uint32_t bba_mode = 0;       // RWP_GC_LAN_*
+    std::uint32_t bba_host_ip = 0;
+    std::uint32_t bba_local_port = 0;
 };
 
 // Starts the game (gcnative.cpp). Returns only on failure.

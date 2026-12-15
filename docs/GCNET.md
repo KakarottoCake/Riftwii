@@ -323,12 +323,71 @@ hardware before adding a TCP/UDP gateway behind the exact same
     and 1080° Avalanche LAN between two Wiis, that IOS's network keeps
     working once a GameCube game runs, and that disc reads and streamed
     music don't stutter while frames flow.
-  - Still not done: a player menu setting, and online TCP/UDP play
-    (stage 4).
-- **Stage 4 — Built-in IP router (PSO online):** Implement a bounded C
+- **Stage 4 — Menu setting, internet hub, drop recovery, local DHCP (implemented):**
+  - **Player setting and launch wiring:** Per-game `LAN play` setting
+    (`Off`, `This network`, `Host over the internet`, `Join over the
+    internet`) in `GameSettings` (`gc_lan`, `gc_lan_host`,
+    `include/riftwii/launch.hpp`, `src/patching/launch.cpp`) and the game
+    options page (`wii/menu/rift_menu.cpp`). "Join" accepts an IPv4 address
+    or host name with an optional `:port`, validated and parsed by
+    `src/net/gclan.cpp` (host-tested in `tests/gclan_tests.cpp`) and
+    resolved before launch in `wii/launch/gcplugin.cpp` using
+    `ResolveServer` / `net_gethostbyname` (never inside the game).
+    "Host" shows a pre-launch screen with this Wii's home IP and port
+    `53780` forwarding instructions (never fetches public IP online). Both
+    Wi-Fi and USB Ethernet go through the same IOS `/dev/net/ip/top`
+    driver. In `TEST=1` builds, `sd:/riftwii/gc/test/bba` still
+    overrides the setting (`port`, `peer`, `mac`); release builds ignore
+    that file.
+  - **Internet play with port forwarding (hub):** Host binds UDP port
+    `53780`; Joiners bind UDP port `0` and send everything to the host.
+    Uses byte 5 of the RWBA header as packet kind: `0` = Ethernet frame,
+    `1` = 16-byte Hello payload (`game_id[6]`, `disc_rev`, `flags`,
+    `mac[6]`, 2 reserved bytes). Joiners send a Hello roughly once per
+    second (and immediately upon reconnect); the host replies with its own
+    Hello, refuses mismatched game IDs/revisions (`hello_refused`), expires
+    silent joiners after 10 seconds, accepts frames only from verified
+    `(mac, ip, port)` entries, delivers host-bound/broadcast frames
+    locally, and forwards incoming frames to up to 7 joiners (all except
+    sender for broadcast/multicast/unknown, or owning peer for unicast).
+    All hub/hello/expiry rules live as pure C in `runtime/gc/gc_bbanet.c`
+    with host tests in `tests/gcbbanet_tests.cpp`.
+  - **Drop recovery (IOS Wi-Fi & socket recovery):** Inspection of
+    libogc's `network_wii.c` (`net_init_chain` / `net_wc24cleanup`) shows
+    IOS does not automatically re-associate Wi-Fi or restart its IP stack
+    after a drop; startup issues `/dev/net/kd/request` `ioctl 7`
+    (`NWC24iCleanupSocket`) and `ioctl 6` (`NWC24iStartupSocket`) with a
+    32-byte output buffer, followed by `/dev/net/ip/top` `ioctl 31`
+    (`SOStartup`). In `runtime/gc/gc_rt.c`, all recovery calls stay on
+    the cooperative `GC_IO_NET` worker, one IOS request at a time without
+    blocking the game: when non-`EAGAIN` socket errors persist for 1s,
+    `gc_bbanet_step` closes the socket (`ioctl 3`), moves `link_state` to
+    `GC_BBA_NET_STATE_DOWN`, and retries every 2s (up to 30 tries). If
+    `SO_GETHOSTID` (`ioctl 16`) returns `0` or a small error, it kicks KD
+    cleanup/startup and `SOStartup`; once an IP returns, it opens a fresh
+    UDP socket (`ioctl 15`), enables `SO_BROADCAST` and `SO_RCVBUF`
+    (`ioctl 9`), binds `local_port` (`ioctl 2`), sets nonblocking (`ioctl 5`
+    flag `4`), sets `link_state` back to `UP`, increments `reconnects`,
+    and triggers an immediate Joiner Hello. While down, `gc_card.c`'s
+    `bba_pump_tx` discards and counts sent frames (`down_drops`), and the
+    BBA model keeps `NWAYS` reporting link-up so the game stays in LAN
+    mode. Writing a non-zero count into `gc_bbanet_state.test_down_polls`
+    (via Dolphin memory poke) simulates socket failures for that many
+    worker polls so drop detection and recovery can be exercised directly.
+  - **Local DHCP responder (`runtime/gc/gc_bbadhcp.c/.h`):** To eliminate
+    the ~40-second DHCP timeout while "Establishing LAN link", `bbanet_do_send`
+    inspects outgoing UDP `68 -> 67` BOOTP/DHCP DISCOVER/REQUEST frames
+    and injects a local DHCPOFFER/DHCPACK frame with a deterministic
+    `169.254.x.y` address derived from the BBA MAC (avoiding `.0.` and
+    `.255.`, netmask `255.255.0.0`, no router option). Host-tested in
+    `tests/gcbbadhcp_tests.cpp`.
+- **Stage 5 — Meeting server (NAT traversal):** Optional lobby/rendezvous
+  protocol using new RWBA packet kinds so players behind strict NATs can
+  connect without router port forwarding.
+- **Stage 6 — Built-in IP router (PSO online):** Implement a bounded C
   ARP/DHCP/DNS/UDP/TCP gateway in MEM2 against `/dev/net/ip/top`, and
   test Phantasy Star Online on a revival server.
-- **Stage 5 — Optional XLink Kai client:** Add XLink Kai UDP framing as
+- **Stage 7 — Optional XLink Kai client:** Add XLink Kai UDP framing as
   a transport option.
 
 ## Sources
