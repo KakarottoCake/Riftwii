@@ -9,10 +9,10 @@
     .section .rodata.gcblobs, "a"
 
     .balign 32
-    .global riftwii_gc_bin
-riftwii_gc_bin:
-    .incbin "riftwii_gc.bin"
-riftwii_gc_bin_end:
+    .global riftwii_gc_zst
+riftwii_gc_zst:
+    .incbin "riftwii_gc.zst"
+riftwii_gc_zst_end:
 
     .balign 32
     .global riftwii_gc_rvz_zst
@@ -27,9 +27,9 @@ riftwii_gc_rvz_rel:
 riftwii_gc_rvz_rel_end:
 
     .balign 4
-    .global riftwii_gc_bin_size
-riftwii_gc_bin_size:
-    .long riftwii_gc_bin_end - riftwii_gc_bin
+    .global riftwii_gc_zst_size
+riftwii_gc_zst_size:
+    .long riftwii_gc_zst_end - riftwii_gc_zst
     .global riftwii_gc_rvz_zst_size
 riftwii_gc_rvz_zst_size:
     .long riftwii_gc_rvz_zst_end - riftwii_gc_rvz_zst

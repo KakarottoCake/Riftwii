@@ -422,6 +422,10 @@ typedef struct rwp_host {
      * has no room. */
     size_t (*zstd_decompress_dict)(void* to, size_t to_bytes, const void* from, size_t from_bytes, const void* dict,
                                    size_t dict_bytes);
+    /* Added after zstd_decompress_dict (check RWP_HOST_HAS). IOS_Close of
+     * an fd ios_open gave: 0 or IOS's negative error. For a launch that
+     * fails after opening one, so the menu isn't left holding it. */
+    int32_t (*ios_close)(int32_t fd);
 } rwp_host;
 
 /* What a plugin gives RiftWii: a constant table in its image, found by
