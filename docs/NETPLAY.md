@@ -3,10 +3,11 @@
 **December 15, 2026 — experimental.** Mario Party 4 matched on four Dolphins
 through update 17,760 (fingerprint 3942580601), and on two with two players
 each through 22,140 (3989385320). A Sunshine spectator matched the host
-through the intro and over four minutes of host play at Delfino Airstrip
-(346 checks through update 20,760, fingerprint 2649844080).
-Playing in the plaza is not verified. Neither are real Wiis or
-internet connections. Only recognized game loops can start.
+through the intro, the first Shine, Save and Continue, and four minutes of
+host play in Delfino Plaza (1,100 checks through update 66,000, fingerprint
+537303496). Real Wiis and internet connections remain untested. Only
+recognized game loops can start. Double Dash uses a different layout and
+the supplied RVZ cannot launch in netplay.
 
 ## Playing by address
 
@@ -43,6 +44,18 @@ the guest's source port can prevent a match. Use a manual mapping if needed.
 
 ## Traffic and test records
 
+One minute of simulated 60 Hz play on the same lossless link, counting
+28 bytes of UDP/IP headers per packet in both versions. Each cell is
+packets per second / bytes per second, rounded. The moving test changed
+one stick byte every update on both sides (`.local/rates.cpp`, 3,600
+updates with all checkpoints compared). The saving costs eight extra
+updates of input delay on this link.
+
+| Direction | Idle before (39d6dd8de) | Idle now | Moving before | Moving now |
+| --- | ---: | ---: | ---: | ---: |
+| Host to guest | 32 / 2,974 | 8 / 518 | 62 / 5,884 | 8 / 752 |
+| Guest to host | 31 / 2,882 | 7 / 458 | 61 / 5,792 | 7 / 692 |
+
 The host relays all players' inputs. Batches encode repeated frames and
 changed controller bytes, with acknowledgments and checks on the same
 packets. The short-link delay is now ten updates, not two. One idle second
@@ -78,7 +91,11 @@ movie chunk; `.local/fastintro-151.png`, `air3-0.png` and `air13-0.png`
 show both screens on the airstrip, swimming and back on the runway. The
 guest had zero seats. During movie loading, one second at update 7,800
 cost the host 7 packets / 1,151 bytes sent, 6 / 977 received; the idle
-target does not describe heavy loading.
+target does not describe heavy loading. The guest watched the host clear
+the airstrip (`shine4-0.png`), save on the test card and enter the plaza
+(`trial-240.png`). `.local/plaza.log` sampled both machines every five
+seconds for 245 seconds of host-only stick and button input. At the end
+both had compared update 66,000 with no mismatch (`plaza-245.png`).
 
 The PowerPC build puts 557,760 bytes of session data (including 524,288
 bytes for reads) and 3,584 bytes of socket state in MEM2. The release
