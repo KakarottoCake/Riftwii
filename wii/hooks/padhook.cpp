@@ -4306,9 +4306,11 @@ bool install_pad_hook(PadHook& hook, riftwii::CodeLedger& ledger, std::string& w
     ctx->home.announce = kHomeAnnounceMs * ctx->ticks_per_ms;
     ctx->home.wait = kHomeWaitMs * ctx->ticks_per_ms;
     ctx->home.linger = kHomeLingerMs * ctx->ticks_per_ms;
-    // A frame (1/60 s): the HOME Menu's pointer moves by time, a frame's
-    // move for each frame's worth of it, however the samples come.
-    ctx->home.frame = ctx->ticks_per_ms * 1000u / 60u;
+    // 1/256 of a frame (1/60 s) in whole ticks (3,955 on the console, a
+    // shade under the 3,955.08 there are, so the pointer runs 0.002% fast):
+    // the HOME Menu's pointer moves by time, a frame's move for each frame's
+    // worth of it, however the samples come.
+    ctx->home.slice = ctx->ticks_per_ms * 1000u / (60u * 256u);
     ctx->home.channel = RTHOME_NO_CHANNEL;
     // The permanent stand-in needs the KPAD read's and WPADProbe's hooks,
     // in with the HOME Menu's or, without its functions, alone.
