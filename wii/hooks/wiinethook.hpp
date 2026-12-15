@@ -8,6 +8,7 @@
 
 #include "riftwii/blobstate.hpp"
 #include "riftwii/codeledger.hpp"
+#include "riftwii/netplaypacks.hpp"
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
@@ -15,6 +16,7 @@
 
 namespace riftwii::wii {
 
+using riftwii::NetPackCheck;
 using riftwii::WiinetConfig;
 
 struct WiinetSession {
@@ -76,7 +78,10 @@ bool read_wiinet_config(WiinetConfig& out, std::string& error);
 
 // Starts network, opens UDP socket + /dev/net/ip/top, performs WNS1 handshake
 // and RTT probe with the peer, and fills `session.seat_note`.
-bool open_wiinet_session(const WiinetConfig& cfg, WiinetSession& out, std::string& error);
+// Before agreeing, each console sends the other its mod pack list
+// (riftwii/netplaypacks.hpp) and refuses, with `error` saying what
+// differs, when the two lists don't match.
+bool open_wiinet_session(const WiinetConfig& cfg, const NetPackCheck& packs, WiinetSession& out, std::string& error);
 void close_wiinet_session(WiinetSession& session);
 
 // Plans placement and resolves game hooks for the loaded DOL.

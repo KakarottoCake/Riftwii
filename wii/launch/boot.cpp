@@ -98,6 +98,7 @@
 #include "keepaccess.h"
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
+#include "netplaylist.hpp"
 
 namespace riftwii::wii {
 
@@ -5533,7 +5534,13 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         ~WiinetSessionGuard() { close_wiinet_session(session); }
     } wiinet_guard{wiinet};
     if (wiinet_cfg.enabled) {
-        if (!open_wiinet_session(wiinet_cfg, wiinet, error)) return false;
+        // What every console must apply alike: the packs and choices, the
+        // patched files with the packs' memory patches and executable, and
+        // the codes (riftwii/netplaypacks.hpp).
+        std::uint32_t files = NetPackMemoryPrint(effective.memory_patches, effective.netplay_files);
+        files = net_pack_hash(effective.main_dol.data(), effective.main_dol.size(), files);
+        const NetPackCheck packs(LaunchNetPacks(effective.netplay_packs, files, g_extras), wiinet_cfg.local_port);
+        if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
         if (!effective.preserve_current_ios) {
             effective.preserve_current_ios = true;
             logf("Keeping IOS%d for Wii netplay; reporting IOS%u to the game\n", running_ios, required);
