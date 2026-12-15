@@ -314,6 +314,7 @@ PYTHON  ?= python3
 ZSTD    ?= zstd
 BLOBZST := $(OUT)/riftwii_rt.zst
 RVZZST  := $(OUT)/riftwii_rt_rvz.zst
+GCZST   := $(OUT)/riftwii_gc.zst
 GCRVZZST := $(OUT)/riftwii_gc_rvz.zst
 
 # The packed DOL's stub (runtime/dolpack, tools/pack_dol.py): a small
@@ -442,7 +443,7 @@ PADDICTBUILDS := $(OUT)/riftwii_pada.bin $(OUT)/riftwii_padsw.bin
 PADDICT := $(OUT)/riftwii_pads.dict
 PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
-all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
+all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(GCZST) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
      $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP) $(PADSTACK)
 
 $(DPOUT):

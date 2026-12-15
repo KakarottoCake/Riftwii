@@ -381,6 +381,91 @@ hardware before adding a TCP/UDP gateway behind the exact same
     `169.254.x.y` address derived from the BBA MAC (avoiding `.0.` and
     `.255.`, netmask `255.255.0.0`, no router option). Host-tested in
     `tests/gcbbadhcp_tests.cpp`.
+- **Stage 4b — Packet and IOS IPC call reduction (implemented):**
+  - **Measurement counters (`struct gc_bbanet_state`):** Appended at fixed
+    offsets immediately after `test_down_polls` (`0xE6C`) so Dolphin
+    inspection scripts can sample packets and IOS `/dev/net/ip/top` IPC
+    calls per second without shifting earlier fields:
+    - `+0xE70` (`3696`) `tx_dgrams`: UDP datagrams sent (`SO_SENDTO >= 0`)
+    - `+0xE74` (`3700`) `rx_dgrams`: UDP datagrams received (`SO_RECVFROM >= 0`)
+    - `+0xE78` (`3704`) `ios_send_calls`: IOS `SO_SENDTO` calls made by `GC_IO_NET`
+    - `+0xE7C` (`3708`) `ios_recv_calls`: IOS `SO_RECVFROM` calls made by `GC_IO_NET`
+    - `+0xE80` (`3712`) `ios_recv_eagain`: `SO_RECVFROM` calls returning `EAGAIN` (`-6`)
+    - `+0xE84` (`3716`) `tx_carried_frames`: Ethernet frames carried in sent datagrams
+    - `+0xE88` (`3720`) `rx_carried_frames`: Ethernet frames carried in received datagrams
+    - `+0xE8C` (`3724`) `local_arp_replies`: outgoing ARP requests answered locally
+  - **Frame bundling (RWBA kind `2`):** Packet kind `2` carries 1 or more
+    Ethernet frames in one UDP datagram: after the 8-byte `RWBA` header
+    (whose bytes `6..7` hold the total payload byte length), each frame is
+    prefixed by a 16-bit big-endian length (`14..1518`) followed by its bytes.
+    Single-frame datagrams continue to use kind `0` (`gc_bbanet_pack_frames`)
+    to save 2 bytes and stay compatible with older peers; the receiver
+    (`gc_bbanet_decode_bundle`) accepts both kind `0` and kind `2`, strictly
+    bounds-checking payload length, every frame length, total bytes consumed,
+    and frame count (at most `16` frames per bundle), rejecting malformed
+    input without partial delivery. On transmit, `bba_pump_tx` queues up to
+    4 frames in MEM2 (`tx_q`), holding small frames up to `bundle_hold_ms`
+    (`2 ms` by default, via `tx_alarm`) and flushing at once when 4 frames
+    accumulate, the bundled datagram would pass `~1400` bytes (or no second
+    minimum frame can fit), or `bundle_hold_ms == 0`. `bbanet_do_send` packs
+    the queued frames into one datagram per destination (`dest_ip` in LAN/Join,
+    joiner slot in Host), and Host forwarding also re-bundles incoming frames
+    per target joiner.
+    - *Traffic pattern note (Mario Kart: Double Dash!!):* During lobby
+      discovery bursts, SSDP/ARP exchanges, or disc-read stalls, the 4-frame
+      queue prevents back-to-back frame drops (previously a single `tx_pending`
+      slot dropped a second frame sent before the worker ran) and coalesces
+      bursts into kind-2 datagrams. During steady-state 60 Hz race play,
+      however, Double Dash typically paces one game-state frame every
+      ~16.67 ms (`>> 2 ms`), so a 2 ms hold rarely catches a second frame and
+      only adds up to 2 ms of latency per tick. Dolphin counter runs can
+      compare `tx_carried_frames / tx_dgrams` at `bundle_hold_ms = 2` vs
+      poking `bundle_hold_ms = 0` (immediate flush that still coalesces
+      same-tick bursts or disc-read backlogs without holding single frames);
+      if steady-state races show `tx_carried_frames` near `tx_dgrams`,
+      `GC_BBA_NET_BUNDLE_HOLD_MS` should be set to `0` so no unnecessary
+      delay is added. (Not yet measured in Dolphin in this stage.)
+  - **No idle hellos when traffic flows:** Once a Joiner receives a Hello or
+    frame from the Host (`join_acked = 1` after start or reconnect), it sends
+    a Hello only when `>= 1 s` has elapsed since its last sent datagram to
+    the Host (`gc_bbanet_joiner_needs_hello`). While `join_acked == 0`, it
+    still retries Hellos every `1 s` so a lost initial Hello recovers even if
+    the game sends frames. Any valid frame from a Joiner refreshes its
+    `last_seen_ms` on the Host (`gc_bbanet_find_sender`), keeping the 10 s
+    expiry and game/revision check intact, and the Host answers a Joiner
+    Hello only on a new/changed `(ip, port)` endpoint or when it has not sent
+    that Joiner anything for `>= 1 s` (`gc_bbanet_host_needs_hello_reply`).
+  - **Local answers and own-MAC skip:**
+    - *Local ARP responder (`gc_bbanet_arp_*`):* Learns each peer's virtual
+      `(IPv4 -> MAC)` from accepted incoming ARP packets and IPv4 frames
+      (8-entry table in `gc_bbanet_state`, ignoring `0.0.0.0`, broadcast,
+      multicast, loopback, and own MAC). Normal outgoing ARP requests whose
+      target IP is known and active (`< 10 s` old) are answered locally with
+      a 60-byte ARP reply instead of broadcasting across Wi-Fi/internet.
+      RFC 3927 Duplicate Address Detection probes (`spa == 0.0.0.0`) and
+      gratuitous ARP announcements (`spa == tpa`) are still sent on the
+      network so address-conflict detection and peer learning stay identical
+      to a real LAN.
+    - *Own-MAC destination skip (`gc_bbanet_is_to_own_mac`):* Outgoing frames
+      addressed to `cold->bba_mac` are counted as handled locally without
+      sending a UDP datagram, since an Ethernet switch never reflects unicast
+      frames back to the sender and incoming own-source frames are filtered.
+  - **Adaptive receive poll backoff (without `SO_POLL`):** While `NCRA_SR` is
+    on, `poll_alarm` polls every `1.5 ms` (`91,125` ticks) for `50 ms` after
+    any sent or received traffic (`last_activity_ms`), keeping busy-exchange
+    reply latency unchanged, then backs off across consecutive empty `EAGAIN`
+    polls (`3 ms -> 6 ms -> 9 ms`, cutting idle `RECVFROM` IPC calls by ~6x).
+    Sending a datagram resets the schedule to fast and arms a `1.5 ms`
+    wakeup on `tx_alarm` if `poll_alarm` was backed off. IOS `SO_POLL`
+    (`ioctl 11`) was intentionally not used: a `0 ms` `SO_POLL` takes one
+    IOS IPC call when idle and two (`SO_POLL` + `SO_RECVFROM`) when data is
+    ready, while a blocking timed `SO_POLL` would occupy the single shared
+    `ctx->io_pending` slot and stall disc reads and audio streaming.
+  - **Host as hub routing (`gc_bbanet_hub_route_slots`):** Verified that
+    broadcasts/multicasts from a joiner are delivered locally and forwarded
+    to all other helloed joiners (never echoed back to the sender), and
+    unicast frames are sent only to the joiner (or host) owning the
+    destination MAC.
 - **Stage 5 — Meeting server (NAT traversal):** Optional lobby/rendezvous
   protocol using new RWBA packet kinds so players behind strict NATs can
   connect without router port forwarding.

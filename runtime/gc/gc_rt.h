@@ -933,6 +933,7 @@ int32_t gc_sd_write(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, 
 int gc_sd_read(struct gc_rt_context* ctx, uint32_t sector, uint32_t count, uint32_t target);
 uint32_t gc_ipc_take(void);
 void gc_bbanet_kick_worker(struct gc_rt_context* ctx);
+uint32_t gc_bbanet_now_ms(void);
 #endif
 
 #endif

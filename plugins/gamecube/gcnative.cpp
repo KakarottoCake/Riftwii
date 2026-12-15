@@ -2183,17 +2183,18 @@ void fill_gc_rvz_reader(gc_rvz* reader, const GcRvzSetup& setup, const GcRvzBuff
     std::copy(setup.extents.begin(), setup.extents.end(), reader->extents);
 }
 
-// The RVZ build of the blob out of its zstd frame (Makefile.runtime).
-bool unpack_gc_rvz_blob(std::vector<std::uint8_t>& out, std::string& error) {
-    const unsigned long long bytes = ZSTD_getFrameContentSize(riftwii_gc_rvz_zst, riftwii_gc_rvz_zst_size);
+// The GameCube runtime blob (plain or RVZ) out of its zstd frame (Makefile.runtime).
+bool unpack_gc_blob(const std::uint8_t* src, std::size_t src_size, std::vector<std::uint8_t>& out, std::string& error,
+                    const char* what) {
+    const unsigned long long bytes = ZSTD_getFrameContentSize(src, src_size);
     if (bytes == ZSTD_CONTENTSIZE_UNKNOWN || bytes == ZSTD_CONTENTSIZE_ERROR || bytes > (1u << 20)) {
-        error = "the GameCube RVZ blob in this build is damaged";
+        error = std::string("the ") + what + " in this build is damaged";
         return false;
     }
     out.resize(static_cast<std::size_t>(bytes));
-    const std::size_t got = ZSTD_decompress(out.data(), out.size(), riftwii_gc_rvz_zst, riftwii_gc_rvz_zst_size);
+    const std::size_t got = ZSTD_decompress(out.data(), out.size(), src, src_size);
     if (ZSTD_isError(got) || got != out.size()) {
-        error = "the GameCube RVZ blob in this build is damaged";
+        error = std::string("the ") + what + " in this build is damaged";
         return false;
     }
     return true;
@@ -2876,15 +2877,14 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
     // end. Code and the blob's context stay in MEM1, within reach of the
     // game's own branches.
     // The blob: the RVZ build for an RVZ (Zstandard and RVZ packing, 50 KB
-    // more of MEM1), the plain one for an ISO.
-    std::vector<std::uint8_t> rvz_blob;
-    const std::uint8_t* blob_bytes = riftwii_gc_bin;
-    std::size_t blob_size = riftwii_gc_bin_size;
-    if (rvz) {
-        if (!unpack_gc_rvz_blob(rvz_blob, error)) return false;
-        blob_bytes = rvz_blob.data();
-        blob_size = rvz_blob.size();
-    }
+    // more of MEM1), the plain one for an ISO, both zstd-compressed in the plugin.
+    std::vector<std::uint8_t> gc_blob;
+    const bool unpacked = rvz ? unpack_gc_blob(riftwii_gc_rvz_zst, riftwii_gc_rvz_zst_size, gc_blob, error,
+                                               "GameCube RVZ blob")
+                              : unpack_gc_blob(riftwii_gc_zst, riftwii_gc_zst_size, gc_blob, error, "GameCube blob");
+    if (!unpacked) return false;
+    const std::uint8_t* blob_bytes = gc_blob.data();
+    const std::size_t blob_size = gc_blob.size();
     if (blob_size < sizeof(gc_rt_header)) {
         error = "the GameCube blob is damaged";
         return false;
@@ -3601,6 +3601,8 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         auto* net = static_cast<gc_bbanet_state*>(staged(bba_net_addr));
         std::memset(net, 0, sizeof(*net));
         net->peers.next_seq = 1u;
+        net->bundle_hold_ms = GC_BBA_NET_BUNDLE_HOLD_MS;
+        net->last_poll_ticks = GC_BBA_NET_POLL_TICKS;
         net->socket = extras.bba_socket;
         net->net_fd = extras.bba_net_fd;
         net->local_ip = extras.bba_ip;

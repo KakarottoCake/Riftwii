@@ -28,6 +28,7 @@ extern "C" {
 #define GC_BBA_NET_VERSION 1u
 #define GC_BBA_NET_KIND_FRAME 0u
 #define GC_BBA_NET_KIND_HELLO 1u
+#define GC_BBA_NET_KIND_BUNDLE 2u
 #define GC_BBA_NET_HEADER_BYTES 8u
 #define GC_BBA_NET_MIN_FRAME 14u
 #define GC_BBA_NET_MAX_DGRAM (GC_BBA_NET_HEADER_BYTES + GC_BBA_MAX_FRAME)
@@ -36,7 +37,16 @@ extern "C" {
 #define GC_BBA_NET_HELLO_BYTES 16u
 #define GC_BBA_NET_HELLO_DGRAM (GC_BBA_NET_HEADER_BYTES + GC_BBA_NET_HELLO_BYTES)
 
-/* DMA-aligned buffer size for one wrapped frame (rounded up to 32 bytes). */
+/* Bundled TX queue and kind-2 datagram bounds. */
+#define GC_BBA_NET_TX_QUEUE_CAP 4u
+#define GC_BBA_NET_BUNDLE_MAX_BYTES 1400u
+#define GC_BBA_NET_BUNDLE_HOLD_MS 2u
+#define GC_BBA_NET_BUNDLE_MAX_RX 16u
+
+/* Local ARP reply frame size (Ethernet header + 28-byte ARP, zero-padded to 60). */
+#define GC_BBA_ARP_REPLY_BYTES 60u
+
+/* DMA-aligned buffer size for one wrapped frame or bundle (rounded up to 32 bytes). */
 #define GC_BBA_NET_BUF_BYTES 1536u
 
 /* Number of learned MAC -> IPv4 peer entries kept in MEM2 (1 host + 7 joiners). */
@@ -60,8 +70,11 @@ extern "C" {
 #define GC_BBA_NET_RETRY_INTERVAL_MS 2000u
 #define GC_BBA_NET_MAX_RETRIES 30u
 
-/* Receive poll interval in 60.75 MHz timebase ticks (~1.5 ms). */
+/* Receive poll interval in 60.75 MHz timebase ticks (~1.5 ms), fast window
+ * after traffic, and ticks per millisecond (60.75 MHz = 60,750 ticks/ms). */
 #define GC_BBA_NET_POLL_TICKS 91125u
+#define GC_BBA_NET_POLL_FAST_MS 50u
+#define GC_BBA_NET_TICKS_PER_MS 60750u
 
 struct gc_bbanet_peer {
     uint8_t mac[6];
@@ -77,6 +90,32 @@ struct gc_bbanet_peer {
 struct gc_bbanet_table {
     struct gc_bbanet_peer entries[GC_BBA_NET_PEERS];
     uint32_t next_seq;
+};
+
+struct gc_bbanet_arp_entry {
+    uint8_t mac[6];
+    uint8_t ip[4];
+    uint8_t valid;
+    uint8_t pad;
+    uint32_t last_seen_ms;
+};
+
+struct gc_bbanet_arp_table {
+    struct gc_bbanet_arp_entry entries[GC_BBA_NET_PEERS];
+};
+
+struct gc_bbanet_tx_slot {
+    uint16_t len;
+    uint16_t pad;
+    uint8_t data[GC_BBA_MAX_FRAME];
+};
+
+struct gc_bbanet_tx_queue {
+    struct gc_bbanet_tx_slot slots[GC_BBA_NET_TX_QUEUE_CAP];
+    uint32_t head;
+    uint32_t tail;
+    uint32_t count;
+    uint32_t first_ms;
 };
 
 struct gc_bbanet_hello {
@@ -152,6 +191,31 @@ struct gc_bbanet_state {
     uint32_t last_hello_ms;    /* joiner: last hello sent timestamp */
     uint32_t last_expire_ms;   /* host: last peer expiry check timestamp */
     uint32_t test_down_polls;  /* test hook: simulate socket failure for N polls */
+
+    /* Stage 4b: measurement counters (appended; earlier offsets fixed). */
+    uint32_t tx_dgrams;          /* UDP datagrams sent (SO_SENDTO >= 0) */
+    uint32_t rx_dgrams;          /* UDP datagrams received (SO_RECVFROM >= 0) */
+    uint32_t ios_send_calls;     /* IOS SO_SENDTO calls made by worker */
+    uint32_t ios_recv_calls;     /* IOS SO_RECVFROM calls made by worker */
+    uint32_t ios_recv_eagain;    /* IOS SO_RECVFROM calls returning EAGAIN */
+    uint32_t tx_carried_frames;  /* Ethernet frames carried in sent datagrams */
+    uint32_t rx_carried_frames;  /* Ethernet frames carried in received datagrams */
+    uint32_t local_arp_replies;  /* ARP requests answered locally from peer table */
+
+    /* Stage 4b: bundling queue, hello suppression, local ARP and poll backoff. */
+    uint8_t tx_alarm[64] __attribute__((aligned(32)));
+    uint32_t tx_alarm_set;
+    uint32_t tx_flush_due;
+    uint32_t bundle_hold_ms;     /* 0 disables hold; default GC_BBA_NET_BUNDLE_HOLD_MS */
+    uint32_t join_acked;         /* joiner: 1 after host answered hello/frame since connect */
+    uint32_t last_tx_to_host_ms; /* joiner: last datagram sent to host */
+    uint32_t last_activity_ms;   /* last traffic sent or received (for poll backoff) */
+    uint32_t idle_polls;         /* consecutive empty EAGAIN polls */
+    uint32_t last_poll_ticks;    /* last armed poll interval in ticks */
+    uint32_t peer_last_tx_ms[GC_BBA_NET_PEERS];
+    uint8_t peer_tx_seen[GC_BBA_NET_PEERS];
+    struct gc_bbanet_arp_table arp;
+    struct gc_bbanet_tx_queue tx_q;
 };
 
 /* Returns the RWBA packet kind (GC_BBA_NET_KIND_*) if the 8-byte header
@@ -167,6 +231,29 @@ uint32_t gc_bbanet_encode(uint8_t* out, uint32_t out_max, const uint8_t* frame, 
  * into `dgram` and `*out_len`, returning 1 on success or 0 if malformed. */
 int gc_bbanet_decode(const uint8_t* dgram, uint32_t dgram_len, const uint8_t** out_frame, uint32_t* out_len);
 
+/* Encodes 1..max frames into a kind-2 bundle datagram (16-bit big-endian
+ * frame length + bytes per frame). Returns total byte length or 0 on error. */
+uint32_t gc_bbanet_encode_bundle(uint8_t* out, uint32_t out_max, const uint8_t* const* frames, const uint32_t* lens,
+                                 uint32_t count);
+
+/* Packs `count` frames as kind 0 when `count == 1`, or kind 2 when `count >= 2`. */
+uint32_t gc_bbanet_pack_frames(uint8_t* out, uint32_t out_max, const uint8_t* const* frames, const uint32_t* lens,
+                               uint32_t count);
+
+/* Validates and decodes a kind-2 bundle datagram. Strictly bounds-checks
+ * header, payload length, each frame length (14..1518), total consumed bytes,
+ * and `1 <= count <= max_frames`. Sets `*out_count = 0` and returns 0 if
+ * any check fails. */
+int gc_bbanet_decode_bundle(const uint8_t* dgram, uint32_t dgram_len, const uint8_t** out_frames, uint32_t* out_lens,
+                            uint32_t max_frames, uint32_t* out_count);
+
+/* TX bundle queue helpers (pure C). */
+void gc_bbanet_txq_reset(struct gc_bbanet_tx_queue* q);
+int gc_bbanet_txq_push(struct gc_bbanet_tx_queue* q, const uint8_t* frame, uint32_t frame_len, uint32_t now_ms);
+uint32_t gc_bbanet_txq_bundle_bytes(const struct gc_bbanet_tx_queue* q);
+int gc_bbanet_txq_should_flush(const struct gc_bbanet_tx_queue* q, uint32_t bundle_hold_ms, uint32_t max_bytes,
+                               uint32_t now_ms);
+
 /* Encodes a hello datagram (kind 1) carrying game ID, revision and MAC.
  * Returns GC_BBA_NET_HELLO_DGRAM on success, or 0 on invalid inputs. */
 uint32_t gc_bbanet_encode_hello(uint8_t* out, uint32_t out_max, const uint8_t game_id[6], uint8_t disc_rev,
@@ -179,6 +266,16 @@ int gc_bbanet_decode_hello(const uint8_t* dgram, uint32_t dgram_len, struct gc_b
  * does not claim our own MAC. Returns 1 if valid, 0 if refused. */
 int gc_bbanet_accept_hello(const struct gc_bbanet_hello* hello, const uint8_t game_id[6], uint8_t disc_rev,
                            const uint8_t own_mac[6]);
+
+/* Returns 1 when a joiner should send a hello: on startup/reconnect, every
+ * `interval_ms` while unacknowledged, or after `interval_ms` of no sent traffic. */
+int gc_bbanet_joiner_needs_hello(uint32_t hello_tx, uint32_t force_hello, uint32_t join_acked, uint32_t now_ms,
+                                 uint32_t last_hello_ms, uint32_t last_tx_to_host_ms, uint32_t interval_ms);
+
+/* Returns 1 when the host should answer a joiner hello (first send to that
+ * endpoint, or nothing sent to it for >= `interval_ms`). */
+int gc_bbanet_host_needs_hello_reply(uint8_t peer_tx_seen, uint32_t last_tx_ms, uint32_t now_ms,
+                                     uint32_t interval_ms);
 
 /* Resets the peer table to empty. */
 void gc_bbanet_table_reset(struct gc_bbanet_table* table);
@@ -193,6 +290,12 @@ void gc_bbanet_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], ui
 int gc_bbanet_hub_learn(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                         uint16_t src_port, uint32_t now_ms, uint32_t max_peers);
 
+/* Like gc_bbanet_hub_learn, and optionally reports the slot index and whether
+ * this was a newly learned slot or changed (ip, port) endpoint. */
+int gc_bbanet_hub_learn_ex(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
+                           uint16_t src_port, uint32_t now_ms, uint32_t max_peers, int* out_slot,
+                           int* out_endpoint_changed);
+
 /* Drops helloed peers silent for at least `timeout_ms`. Returns count dropped. */
 uint32_t gc_bbanet_expire_peers(struct gc_bbanet_table* table, uint32_t now_ms, uint32_t timeout_ms);
 
@@ -200,6 +303,12 @@ uint32_t gc_bbanet_expire_peers(struct gc_bbanet_table* table, uint32_t now_ms, 
  * refreshes its `last_seen_ms`. Returns slot index (0..7), or -1 if unknown. */
 int gc_bbanet_find_sender(struct gc_bbanet_table* table, const uint8_t src_mac[6], uint32_t src_ip,
                           uint16_t src_port, uint32_t now_ms);
+
+/* Evaluates hub routing for a frame and returns a bitmask of target joiner
+ * slots (`bits 0..GC_BBA_NET_PEERS-1`) and local delivery flag. */
+void gc_bbanet_hub_route_slots(const struct gc_bbanet_table* table, const uint8_t* frame, uint32_t frame_len,
+                                 int sender_index, const uint8_t own_mac[6], int* out_deliver_local,
+                                 uint32_t* out_slot_mask);
 
 /* Decides local delivery and joiner forwarding targets for a frame in hub mode.
  * `sender_index` is the joiner slot from gc_bbanet_find_sender, or -1 for a
@@ -215,6 +324,24 @@ uint32_t gc_bbanet_dest_ip(const struct gc_bbanet_table* table, const uint8_t ds
 /* Returns 1 when `frame` is large enough for an Ethernet header and its
  * source MAC matches `own_mac` (our own broadcast coming back). */
 int gc_bbanet_is_own_frame(const uint8_t* frame, uint32_t frame_len, const uint8_t own_mac[6]);
+
+/* Returns 1 when `frame` is large enough for an Ethernet header and its
+ * destination MAC matches `own_mac`. */
+int gc_bbanet_is_to_own_mac(const uint8_t* frame, uint32_t frame_len, const uint8_t own_mac[6]);
+
+/* Local ARP table & responder (pure C). Learns peer (MAC, IPv4) from accepted
+ * incoming ARP and IPv4 frames and answers outgoing ARP requests for known
+ * active peers locally so broadcasts stay off Wi-Fi. */
+void gc_bbanet_arp_reset(struct gc_bbanet_arp_table* table);
+void gc_bbanet_arp_learn_frame(struct gc_bbanet_arp_table* table, const uint8_t* frame, uint32_t frame_len,
+                               const uint8_t own_mac[6], uint32_t now_ms);
+int gc_bbanet_arp_answer(const struct gc_bbanet_arp_table* table, const uint8_t* frame, uint32_t frame_len,
+                         const uint8_t own_mac[6], uint32_t now_ms, uint32_t max_age_ms, uint8_t* out_reply,
+                         uint32_t out_max, uint32_t* out_len);
+
+/* Adaptive receive poll interval in 60.75 MHz ticks (1.5 ms during busy
+ * windows, backing off up to 9 ms when idle). */
+uint32_t gc_bbanet_poll_ticks(uint32_t now_ms, uint32_t last_activity_ms, uint32_t idle_polls);
 
 #ifdef __cplusplus
 }

@@ -52,6 +52,16 @@ void TestConstantsAndLayout() {
     EXPECT_EQ(offsetof(gc_bbanet_state, rx_buf) % 32u, 0u);
     EXPECT_EQ(offsetof(gc_bbanet_state, poll_alarm) % 32u, 0u);
     EXPECT_EQ(offsetof(gc_bbanet_state, peers) % 32u, 0u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, test_down_polls), 3692u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, tx_dgrams), offsetof(gc_bbanet_state, test_down_polls) + 4u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, rx_dgrams), offsetof(gc_bbanet_state, tx_dgrams) + 4u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, ios_send_calls), offsetof(gc_bbanet_state, rx_dgrams) + 4u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, ios_recv_calls), offsetof(gc_bbanet_state, ios_send_calls) + 4u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, ios_recv_eagain), offsetof(gc_bbanet_state, ios_recv_calls) + 4u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, tx_carried_frames), offsetof(gc_bbanet_state, ios_recv_eagain) + 4u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, rx_carried_frames), offsetof(gc_bbanet_state, tx_carried_frames) + 4u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, local_arp_replies), offsetof(gc_bbanet_state, rx_carried_frames) + 4u);
+    EXPECT_EQ(offsetof(gc_bbanet_state, tx_alarm) % 32u, 0u);
     EXPECT_TRUE(GC_BBA_NET_BUF_BYTES >= GC_BBA_NET_MAX_DGRAM);
 }
 
@@ -378,6 +388,357 @@ void TestOwnFrameFilter() {
     EXPECT_EQ(gc_bbanet_is_own_frame(own.data(), 60u, nullptr), 0);
 }
 
+std::vector<std::uint8_t> make_arp_frame(const std::uint8_t dst[6], const std::uint8_t src[6], std::uint16_t oper,
+                                         const std::uint8_t sha[6], const std::uint8_t spa[4],
+                                         const std::uint8_t tha[6], const std::uint8_t tpa[4]) {
+    std::vector<std::uint8_t> frame(60u, 0u);
+    std::memcpy(frame.data(), dst, 6u);
+    std::memcpy(frame.data() + 6u, src, 6u);
+    frame[12] = 0x08u;
+    frame[13] = 0x06u;
+    frame[15] = 1u;     // htype = Ethernet
+    frame[16] = 0x08u;  // ptype = IPv4
+    frame[18] = 6u;
+    frame[19] = 4u;
+    frame[20] = static_cast<std::uint8_t>(oper >> 8);
+    frame[21] = static_cast<std::uint8_t>(oper & 0xFFu);
+    std::memcpy(frame.data() + 22u, sha, 6u);
+    std::memcpy(frame.data() + 28u, spa, 4u);
+    std::memcpy(frame.data() + 32u, tha, 6u);
+    std::memcpy(frame.data() + 38u, tpa, 4u);
+    return frame;
+}
+
+std::vector<std::uint8_t> make_ipv4_frame(const std::uint8_t dst[6], const std::uint8_t src[6],
+                                          const std::uint8_t src_ip[4], const std::uint8_t dst_ip[4]) {
+    std::vector<std::uint8_t> frame(60u, 0u);
+    std::memcpy(frame.data(), dst, 6u);
+    std::memcpy(frame.data() + 6u, src, 6u);
+    frame[12] = 0x08u;
+    frame[13] = 0x00u;
+    frame[14] = 0x45u;
+    frame[23] = 17u;
+    std::memcpy(frame.data() + 26u, src_ip, 4u);
+    std::memcpy(frame.data() + 30u, dst_ip, 4u);
+    return frame;
+}
+
+void TestBundleEncodeDecodeAndHostileInputs() {
+    const std::uint8_t dst[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const std::vector<std::uint8_t> f0 = make_eth(dst, kOwnMac, 14u, 0x10u);
+    const std::vector<std::uint8_t> f1 = make_eth(dst, kOwnMac, 60u, 0x20u);
+    const std::vector<std::uint8_t> f2 = make_eth(dst, kOwnMac, 300u, 0x30u);
+    const std::vector<std::uint8_t> f3 = make_eth(dst, kOwnMac, 500u, 0x40u);
+
+    std::array<std::uint8_t, GC_BBA_NET_BUF_BYTES> dgram{};
+    const std::uint8_t* ptrs[4] = {f0.data(), f1.data(), f2.data(), f3.data()};
+    const std::uint32_t lens[4] = {14u, 60u, 300u, 500u};
+
+    // pack_frames uses kind 0 for 1 frame and kind 2 for 2..4 frames.
+    const std::uint32_t single_len =
+        gc_bbanet_pack_frames(dgram.data(), static_cast<std::uint32_t>(dgram.size()), ptrs, lens, 1u);
+    EXPECT_EQ(single_len, GC_BBA_NET_HEADER_BYTES + 14u);
+    EXPECT_EQ(gc_bbanet_kind(dgram.data(), single_len), static_cast<int>(GC_BBA_NET_KIND_FRAME));
+
+    const std::uint32_t bundle_len =
+        gc_bbanet_pack_frames(dgram.data(), static_cast<std::uint32_t>(dgram.size()), ptrs, lens, 4u);
+    EXPECT_EQ(bundle_len, GC_BBA_NET_HEADER_BYTES + 2u + 14u + 2u + 60u + 2u + 300u + 2u + 500u);
+    EXPECT_EQ(gc_bbanet_kind(dgram.data(), bundle_len), static_cast<int>(GC_BBA_NET_KIND_BUNDLE));
+
+    const std::uint8_t* out_frames[GC_BBA_NET_BUNDLE_MAX_RX]{};
+    std::uint32_t out_lens[GC_BBA_NET_BUNDLE_MAX_RX]{};
+    std::uint32_t out_count = 99u;
+    EXPECT_EQ(gc_bbanet_decode_bundle(dgram.data(), bundle_len, out_frames, out_lens, GC_BBA_NET_BUNDLE_MAX_RX,
+                                      &out_count),
+              1);
+    EXPECT_EQ(out_count, 4u);
+    for (std::uint32_t i = 0; i < 4u; ++i) {
+        EXPECT_EQ(out_lens[i], lens[i]);
+        EXPECT_EQ(std::memcmp(out_frames[i], ptrs[i], lens[i]), 0);
+    }
+
+    // Kind 0 decoder must reject kind 2 bundles.
+    const std::uint8_t* single_out = nullptr;
+    std::uint32_t single_out_len = 0u;
+    EXPECT_EQ(gc_bbanet_decode(dgram.data(), bundle_len, &single_out, &single_out_len), 0);
+
+    // Hostile / malformed inputs must all be rejected cleanly with out_count == 0.
+    EXPECT_EQ(gc_bbanet_decode_bundle(nullptr, bundle_len, out_frames, out_lens, 4u, &out_count), 0);
+    EXPECT_EQ(out_count, 0u);
+    EXPECT_EQ(gc_bbanet_decode_bundle(dgram.data(), bundle_len, out_frames, out_lens, 0u, &out_count), 0);
+    EXPECT_EQ(gc_bbanet_decode_bundle(dgram.data(), bundle_len, out_frames, out_lens, 3u, &out_count), 0);
+    EXPECT_EQ(out_count, 0u);
+
+    // Wrong magic / version / kind.
+    {
+        auto bad = dgram;
+        bad[0] ^= 0xFFu;
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), bundle_len, out_frames, out_lens, 16u, &out_count), 0);
+        bad = dgram;
+        bad[4] = 99u;
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), bundle_len, out_frames, out_lens, 16u, &out_count), 0);
+        bad = dgram;
+        bad[5] = GC_BBA_NET_KIND_FRAME;
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), bundle_len, out_frames, out_lens, 16u, &out_count), 0);
+    }
+
+    // Declared payload length disagrees with datagram length (shorter, longer, 0xFFFF).
+    {
+        auto bad = dgram;
+        bad[7] = static_cast<std::uint8_t>(bad[7] - 1u);
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), bundle_len, out_frames, out_lens, 16u, &out_count), 0);
+        bad = dgram;
+        bad[6] = 0xFFu;
+        bad[7] = 0xFFu;
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), bundle_len, out_frames, out_lens, 16u, &out_count), 0);
+    }
+
+    // Trailing 1 byte or truncated 2-byte frame header at end of datagram.
+    EXPECT_EQ(gc_bbanet_decode_bundle(dgram.data(), bundle_len - 1u, out_frames, out_lens, 16u, &out_count), 0);
+    {
+        std::array<std::uint8_t, GC_BBA_NET_BUF_BYTES> bad = dgram;
+        const std::uint32_t trunc_len = GC_BBA_NET_HEADER_BYTES + 2u + 14u + 1u;
+        bad[6] = 0u;
+        bad[7] = static_cast<std::uint8_t>(trunc_len - GC_BBA_NET_HEADER_BYTES);
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), trunc_len, out_frames, out_lens, 16u, &out_count), 0);
+        EXPECT_EQ(out_count, 0u);
+    }
+
+    // Per-frame length < 14, > 1518, or extending 1 byte past end after a valid first frame.
+    {
+        std::array<std::uint8_t, GC_BBA_NET_BUF_BYTES> bad{};
+        const std::uint32_t one = gc_bbanet_encode_bundle(bad.data(), static_cast<std::uint32_t>(bad.size()),
+                                                          ptrs, lens, 2u);
+        EXPECT_TRUE(one > 0u);
+        // Corrupt second frame's length to extend 1 byte past datagram end.
+        const std::uint32_t second_hdr = GC_BBA_NET_HEADER_BYTES + 2u + 14u;
+        bad[second_hdr] = 0u;
+        bad[second_hdr + 1u] = 61u;
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), one, out_frames, out_lens, 16u, &out_count), 0);
+        EXPECT_EQ(out_count, 0u);
+
+        // Second frame length = 0xFFFF.
+        bad[second_hdr] = 0xFFu;
+        bad[second_hdr + 1u] = 0xFFu;
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), one, out_frames, out_lens, 16u, &out_count), 0);
+
+        // First frame length = 13 (< 14).
+        bad[GC_BBA_NET_HEADER_BYTES] = 0u;
+        bad[GC_BBA_NET_HEADER_BYTES + 1u] = 13u;
+        bad[6] = 0u;
+        bad[7] = 15u;
+        EXPECT_EQ(gc_bbanet_decode_bundle(bad.data(), GC_BBA_NET_HEADER_BYTES + 15u, out_frames, out_lens, 16u,
+                                          &out_count),
+                  0);
+    }
+
+    // Reject bundle with 17 frames (> GC_BBA_NET_BUNDLE_MAX_RX).
+    {
+        std::vector<std::uint8_t> big(GC_BBA_NET_HEADER_BYTES + 17u * (2u + 14u), 0u);
+        big[0] = 'R';
+        big[1] = 'W';
+        big[2] = 'B';
+        big[3] = 'A';
+        big[4] = GC_BBA_NET_VERSION;
+        big[5] = GC_BBA_NET_KIND_BUNDLE;
+        const std::uint32_t plen = static_cast<std::uint32_t>(big.size()) - GC_BBA_NET_HEADER_BYTES;
+        big[6] = static_cast<std::uint8_t>(plen >> 8);
+        big[7] = static_cast<std::uint8_t>(plen & 0xFFu);
+        for (std::uint32_t i = 0; i < 17u; ++i) {
+            big[GC_BBA_NET_HEADER_BYTES + i * 16u + 1u] = 14u;
+        }
+        EXPECT_EQ(gc_bbanet_decode_bundle(big.data(), static_cast<std::uint32_t>(big.size()), out_frames, out_lens,
+                                          GC_BBA_NET_BUNDLE_MAX_RX, &out_count),
+                  0);
+        EXPECT_EQ(out_count, 0u);
+    }
+
+    // Encode bundle refusals: null, count 0, > max, bad frame len, short output buffer.
+    EXPECT_EQ(gc_bbanet_encode_bundle(nullptr, 1500u, ptrs, lens, 2u), 0u);
+    EXPECT_EQ(gc_bbanet_encode_bundle(dgram.data(), 1500u, ptrs, lens, 0u), 0u);
+    EXPECT_EQ(gc_bbanet_encode_bundle(dgram.data(), 1500u, ptrs, lens, GC_BBA_NET_BUNDLE_MAX_RX + 1u), 0u);
+    EXPECT_EQ(gc_bbanet_encode_bundle(dgram.data(), bundle_len - 1u, ptrs, lens, 4u), 0u);
+    {
+        const std::uint32_t bad_lens[2] = {13u, 60u};
+        EXPECT_EQ(gc_bbanet_encode_bundle(dgram.data(), 1500u, ptrs, bad_lens, 2u), 0u);
+    }
+}
+
+void TestTxQueueAndFlushTriggers() {
+    gc_bbanet_tx_queue q{};
+    gc_bbanet_txq_reset(&q);
+    const std::uint8_t dst[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const auto small = make_eth(dst, kOwnMac, 60u, 1u);
+
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 100u), 0);
+    EXPECT_EQ(gc_bbanet_txq_push(&q, small.data(), 60u, 100u), 1);
+    EXPECT_EQ(q.count, 1u);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 100u), 0);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 101u), 0);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 102u), 1);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 0u, GC_BBA_NET_BUNDLE_MAX_BYTES, 100u), 1);
+
+    // Filling to 4 frames triggers immediate flush at t=100.
+    EXPECT_EQ(gc_bbanet_txq_push(&q, small.data(), 60u, 100u), 1);
+    EXPECT_EQ(gc_bbanet_txq_push(&q, small.data(), 60u, 100u), 1);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 100u), 0);
+    EXPECT_EQ(gc_bbanet_txq_push(&q, small.data(), 60u, 100u), 1);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 100u), 1);
+    EXPECT_EQ(gc_bbanet_txq_push(&q, small.data(), 60u, 100u), 0);
+
+    // Passing ~1400 bytes triggers immediate flush even with < 4 frames.
+    gc_bbanet_txq_reset(&q);
+    const auto med = make_eth(dst, kOwnMac, 700u, 2u);
+    EXPECT_EQ(gc_bbanet_txq_push(&q, med.data(), 700u, 200u), 1);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 200u), 0);
+    EXPECT_EQ(gc_bbanet_txq_push(&q, med.data(), 700u, 200u), 1);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 200u), 1);
+
+    // A single frame so large that no 14-byte frame could bundle with it flushes immediately.
+    gc_bbanet_txq_reset(&q);
+    const auto big = make_eth(dst, kOwnMac, 1380u, 3u);
+    EXPECT_EQ(gc_bbanet_txq_push(&q, big.data(), 1380u, 300u), 1);
+    EXPECT_EQ(gc_bbanet_txq_should_flush(&q, 2u, GC_BBA_NET_BUNDLE_MAX_BYTES, 300u), 1);
+}
+
+void TestHelloTimingAndHostSuppression() {
+    // Joiner: first hello always needed; retries every 1s until join_acked.
+    EXPECT_EQ(gc_bbanet_joiner_needs_hello(0u, 0u, 0u, 100u, 0u, 0u, 1000u), 1);
+    EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 1u, 1u, 500u, 450u, 450u, 1000u), 1);
+    EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 0u, 0u, 1050u, 100u, 900u, 1000u), 0);
+    EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 0u, 0u, 1100u, 100u, 900u, 1000u), 1);
+
+    // Once acknowledged, active traffic suppresses idle hellos indefinitely.
+    EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 0u, 1u, 5000u, 100u, 4500u, 1000u), 0);
+    EXPECT_EQ(gc_bbanet_joiner_needs_hello(1u, 0u, 1u, 5500u, 100u, 4500u, 1000u), 1);
+
+    // Host: replies on unseen/new endpoint or >= 1s since last TX to that joiner.
+    EXPECT_EQ(gc_bbanet_host_needs_hello_reply(0u, 900u, 950u, 1000u), 1);
+    EXPECT_EQ(gc_bbanet_host_needs_hello_reply(1u, 900u, 1500u, 1000u), 0);
+    EXPECT_EQ(gc_bbanet_host_needs_hello_reply(1u, 900u, 1900u, 1000u), 1);
+
+    // hub_learn_ex reports endpoint changes accurately.
+    gc_bbanet_table table{};
+    gc_bbanet_table_reset(&table);
+    const std::uint8_t j0[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
+    int slot = -1;
+    int changed = 0;
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5000u, 100u, 7u, &slot, &changed), 1);
+    EXPECT_EQ(slot, 0);
+    EXPECT_EQ(changed, 1);
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5000u, 1100u, 7u, &slot, &changed), 1);
+    EXPECT_EQ(slot, 0);
+    EXPECT_EQ(changed, 0);
+    EXPECT_EQ(gc_bbanet_hub_learn_ex(&table, j0, 0x0A000001u, 5001u, 2100u, 7u, &slot, &changed), 1);
+    EXPECT_EQ(slot, 0);
+    EXPECT_EQ(changed, 1);
+}
+
+void TestLocalArpAndOwnMac() {
+    const std::uint8_t peer_mac[6] = {0x00, 0x09, 0xBF, 0xAA, 0xBB, 0x01};
+    const std::uint8_t peer_ip[4] = {169u, 254u, 10u, 20u};
+    const std::uint8_t own_ip[4] = {169u, 254u, 10u, 10u};
+    const std::uint8_t zero_ip[4] = {0u, 0u, 0u, 0u};
+    const std::uint8_t zero_mac[6] = {0u, 0u, 0u, 0u, 0u, 0u};
+    const std::uint8_t bcast[6] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+
+    // Own-MAC destination helper.
+    const auto to_self = make_eth(kOwnMac, peer_mac, 60u, 1u);
+    const auto to_peer = make_eth(peer_mac, kOwnMac, 60u, 1u);
+    EXPECT_EQ(gc_bbanet_is_to_own_mac(to_self.data(), 60u, kOwnMac), 1);
+    EXPECT_EQ(gc_bbanet_is_to_own_mac(to_peer.data(), 60u, kOwnMac), 0);
+    EXPECT_EQ(gc_bbanet_is_to_own_mac(to_self.data(), 13u, kOwnMac), 0);
+
+    gc_bbanet_arp_table arp{};
+    gc_bbanet_arp_reset(&arp);
+
+    // Learn peer IP -> MAC from an incoming IPv4 packet.
+    const auto peer_udp = make_ipv4_frame(bcast, peer_mac, peer_ip, own_ip);
+    gc_bbanet_arp_learn_frame(&arp, peer_udp.data(), static_cast<std::uint32_t>(peer_udp.size()), kOwnMac, 1000u);
+
+    // Outgoing normal ARP request asking for peer_ip should be answered locally.
+    const auto arp_req = make_arp_frame(bcast, kOwnMac, 1u, kOwnMac, own_ip, zero_mac, peer_ip);
+    std::array<std::uint8_t, GC_BBA_ARP_REPLY_BYTES> reply{};
+    std::uint32_t reply_len = 0u;
+    EXPECT_EQ(gc_bbanet_arp_answer(&arp, arp_req.data(), static_cast<std::uint32_t>(arp_req.size()), kOwnMac, 2000u,
+                                   GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
+                                   static_cast<std::uint32_t>(reply.size()), &reply_len),
+              1);
+    EXPECT_EQ(reply_len, GC_BBA_ARP_REPLY_BYTES);
+    EXPECT_EQ(std::memcmp(reply.data(), kOwnMac, 6u), 0);
+    EXPECT_EQ(std::memcmp(reply.data() + 6u, peer_mac, 6u), 0);
+    EXPECT_EQ(reply[21], 2u);  // ARP reply
+    EXPECT_EQ(std::memcmp(reply.data() + 22u, peer_mac, 6u), 0);
+    EXPECT_EQ(std::memcmp(reply.data() + 28u, peer_ip, 4u), 0);
+    EXPECT_EQ(std::memcmp(reply.data() + 32u, kOwnMac, 6u), 0);
+    EXPECT_EQ(std::memcmp(reply.data() + 38u, own_ip, 4u), 0);
+
+    // Link-local DAD probe (spa == 0.0.0.0) and gratuitous ARP (spa == tpa) are NOT answered locally.
+    const auto dad_probe = make_arp_frame(bcast, kOwnMac, 1u, kOwnMac, zero_ip, zero_mac, peer_ip);
+    EXPECT_EQ(gc_bbanet_arp_answer(&arp, dad_probe.data(), static_cast<std::uint32_t>(dad_probe.size()), kOwnMac, 2000u,
+                                   GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
+                                   static_cast<std::uint32_t>(reply.size()), &reply_len),
+              0);
+    const auto grat_arp = make_arp_frame(bcast, kOwnMac, 1u, kOwnMac, peer_ip, zero_mac, peer_ip);
+    EXPECT_EQ(gc_bbanet_arp_answer(&arp, grat_arp.data(), static_cast<std::uint32_t>(grat_arp.size()), kOwnMac, 2000u,
+                                   GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
+                                   static_cast<std::uint32_t>(reply.size()), &reply_len),
+              0);
+
+    // Expired entry (>= 10 s) is NOT answered locally.
+    EXPECT_EQ(gc_bbanet_arp_answer(&arp, arp_req.data(), static_cast<std::uint32_t>(arp_req.size()), kOwnMac, 11000u,
+                                   GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
+                                   static_cast<std::uint32_t>(reply.size()), &reply_len),
+              0);
+
+    // ARP learning from ARP request refreshes entry; spoofed sha != eth_src is ignored.
+    const std::uint8_t other_mac[6] = {0x00, 0x09, 0xBF, 0xAA, 0xBB, 0x99};
+    const auto spoof_arp = make_arp_frame(bcast, peer_mac, 1u, other_mac, peer_ip, zero_mac, own_ip);
+    gc_bbanet_arp_learn_frame(&arp, spoof_arp.data(), static_cast<std::uint32_t>(spoof_arp.size()), kOwnMac, 12000u);
+    EXPECT_EQ(gc_bbanet_arp_answer(&arp, arp_req.data(), static_cast<std::uint32_t>(arp_req.size()), kOwnMac, 12500u,
+                                   GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
+                                   static_cast<std::uint32_t>(reply.size()), &reply_len),
+              0);
+
+    const auto valid_arp = make_arp_frame(bcast, peer_mac, 1u, peer_mac, peer_ip, zero_mac, own_ip);
+    gc_bbanet_arp_learn_frame(&arp, valid_arp.data(), static_cast<std::uint32_t>(valid_arp.size()), kOwnMac, 13000u);
+    EXPECT_EQ(gc_bbanet_arp_answer(&arp, arp_req.data(), static_cast<std::uint32_t>(arp_req.size()), kOwnMac, 13500u,
+                                   GC_BBA_NET_PEER_TIMEOUT_MS, reply.data(),
+                                   static_cast<std::uint32_t>(reply.size()), &reply_len),
+              1);
+}
+
+void TestAdaptivePollBackoffAndHubSlots() {
+    EXPECT_EQ(gc_bbanet_poll_ticks(100u, 80u, 10u), GC_BBA_NET_POLL_TICKS);
+    EXPECT_EQ(gc_bbanet_poll_ticks(149u, 100u, 5u), GC_BBA_NET_POLL_TICKS);
+    EXPECT_EQ(gc_bbanet_poll_ticks(150u, 100u, 0u), GC_BBA_NET_POLL_TICKS * 2u);
+    EXPECT_EQ(gc_bbanet_poll_ticks(160u, 100u, 1u), GC_BBA_NET_POLL_TICKS * 2u);
+    EXPECT_EQ(gc_bbanet_poll_ticks(170u, 100u, 2u), GC_BBA_NET_POLL_TICKS * 4u);
+    EXPECT_EQ(gc_bbanet_poll_ticks(180u, 100u, 3u), GC_BBA_NET_POLL_TICKS * 4u);
+    EXPECT_EQ(gc_bbanet_poll_ticks(190u, 100u, 4u), GC_BBA_NET_POLL_TICKS * 6u);
+    EXPECT_EQ(gc_bbanet_poll_ticks(190u, 190u, 0u), GC_BBA_NET_POLL_TICKS);
+
+    gc_bbanet_table table{};
+    gc_bbanet_table_reset(&table);
+    const std::uint8_t j0[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x10};
+    const std::uint8_t j1[6] = {0x00, 0x09, 0xBF, 0x00, 0x00, 0x11};
+    const std::uint8_t bcast[6] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+    gc_bbanet_hub_learn(&table, j0, 0x0A000001u, 10001u, 100u, 7u);
+    gc_bbanet_hub_learn(&table, j1, 0x0A000002u, 10002u, 100u, 7u);
+
+    int local = 0;
+    std::uint32_t mask = 0u;
+    const auto bcast_from_j0 = make_eth(bcast, j0, 60u, 1u);
+    gc_bbanet_hub_route_slots(&table, bcast_from_j0.data(), 60u, 0, kOwnMac, &local, &mask);
+    EXPECT_EQ(local, 1);
+    EXPECT_EQ(mask, 2u);
+
+    const auto unicast_to_j1 = make_eth(j1, j0, 60u, 2u);
+    gc_bbanet_hub_route_slots(&table, unicast_to_j1.data(), 60u, 0, kOwnMac, &local, &mask);
+    EXPECT_EQ(local, 0);
+    EXPECT_EQ(mask, 2u);
+}
+
 }  // namespace
 
 int main() {
@@ -388,6 +749,11 @@ int main() {
     TestHubTableExpiryAndRouting();
     TestPeerLearningReplacementAndRouting();
     TestOwnFrameFilter();
+    TestBundleEncodeDecodeAndHostileInputs();
+    TestTxQueueAndFlushTriggers();
+    TestHelloTimingAndHostSuppression();
+    TestLocalArpAndOwnMac();
+    TestAdaptivePollBackoffAndHubSlots();
     if (g_failures != 0) {
         std::cerr << g_failures << " failure(s)" << std::endl;
         return 1;
