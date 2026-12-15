@@ -1597,10 +1597,11 @@ std::vector<std::uint32_t> find_dtv_reads(const Code& code) {
 // the TV shows next. It divides the horizontal count by the line length
 // (`divwu`), doubles the line count (`slwi rN,rN,1`), adds the two and
 // compares (`add`, `cmplw`), and before its `blr` flips the answer with
-// `xori rX,rY,1`. Its start follows the previous function's `blr` or
-// branch, and is its prologue (`mflr r0` or `stwu r1,-N(r1)`), at most
-// 0x40 bytes before the `divwu`, with no `blr` in between: the patch
-// written there replaces the whole function, never a part of one.
+// `xori rX,rY,1`. Its start follows the previous function's end (`blr`,
+// `bctr` or a tail-call `b`), and is its prologue (`mflr r0` or
+// `stwu r1,-N(r1)`), at most 0x40 bytes before the `divwu`, with no
+// function end in between: the patch written there replaces the whole
+// function, never a part of one.
 // 0 if not exactly one function has that shape.
 std::uint32_t find_vi_next_field(const Code& code) {
     auto is_divwu = [](std::uint32_t w) { return (w & 0xFC0007FE) == 0x7C000396; };
@@ -1608,7 +1609,16 @@ std::uint32_t find_vi_next_field(const Code& code) {
     auto is_add = [](std::uint32_t w) { return (w & 0xFC0007FE) == 0x7C000214; };
     auto is_cmplw = [](std::uint32_t w) { return (w & 0xFC6007FF) == 0x7C000040; };
     auto is_flip = [](std::uint32_t w) { return opcode(w) == 26 && (w & 0xFFFF) == 1; };
-    auto ends_function = [](std::uint32_t w) { return w == 0x4E800020 || (w & 0xFC000003) == 0x48000000; };
+    // blr, bctr, or a `b` (not bl) that leaves: a tail call or the jump
+    // ending the previous function. A short forward `b` stays inside the
+    // function (an if/else: VIGetNextField itself has one between its
+    // compare and its flip).
+    auto ends_function = [](std::uint32_t w) {
+        if (w == 0x4E800020 || w == 0x4E800420) return true;
+        if ((w & 0xFC000003) != 0x48000000) return false;
+        const std::int32_t offset = (static_cast<std::int32_t>(w << 6) >> 6) & ~3;  // LI, sign-extended
+        return offset <= 0 || offset > 0x80;
+    };
     auto is_prologue = [](std::uint32_t w) { return w == 0x7C0802A6 || (w & 0xFFFF8000) == 0x94218000; };
     std::uint32_t found = 0;
     unsigned count = 0;
@@ -1616,12 +1626,13 @@ std::uint32_t find_vi_next_field(const Code& code) {
         if (!is_divwu(w)) return;
         std::uint32_t at = a + 4;
         while (at < a + 16 && code.has(at) && !is_double(code.at(at))) at += 4;
-        if (at == a + 16 || !code.has(at + 8) || !is_add(code.at(at + 4)) || !is_cmplw(code.at(at + 8))) return;
-        // The flip comes before this function's own blr.
+        if (!code.has(at) || !is_double(code.at(at)) || !code.has(at + 4) || !code.has(at + 8)) return;
+        if (!is_add(code.at(at + 4)) || !is_cmplw(code.at(at + 8))) return;
+        // The flip comes before this function's own end.
         bool flips = false;
         for (std::uint32_t later = at + 12; later < at + 0x48 && code.has(later); later += 4) {
             const std::uint32_t word = code.at(later);
-            if (word == 0x4E800020) break;
+            if (ends_function(word)) break;
             if (is_flip(word)) {
                 flips = true;
                 break;
@@ -1633,7 +1644,7 @@ std::uint32_t find_vi_next_field(const Code& code) {
         for (std::uint32_t at_start = a - 4; a - at_start <= 0x40 && code.has(at_start) && code.has(at_start - 4);
              at_start -= 4) {
             const std::uint32_t word = code.at(at_start);
-            if (word == 0x4E800020) return;  // the previous function's blr, with no prologue after it
+            if (ends_function(word)) return;  // another function's end, with no prologue after it
             if (is_prologue(word) && ends_function(code.at(at_start - 4))) {
                 start = at_start;
                 break;
