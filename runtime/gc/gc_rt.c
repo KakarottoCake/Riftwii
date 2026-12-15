@@ -1874,6 +1874,10 @@ static void bbanet_note_io_ok(struct gc_bbanet_state* net) {
 
 static void bbanet_note_io_error(struct gc_rt_context* ctx, struct gc_bbanet_state* net, uint32_t now_ms) {
     if (net->link_state != GC_BBA_NET_STATE_UP) return;
+    /* Busy is about the IPC doorbell inside this Wii (a late reply still
+     * out), not the network: it says nothing about Wi-Fi, so it must not
+     * count toward closing the socket. */
+    if (net->last_error == GC_BBA_IOS_BUSY) return;
     if (net->consec_errors == 0u) net->down_since_ms = now_ms;
     net->consec_errors++;
     if ((uint32_t)(now_ms - net->down_since_ms) < GC_BBA_NET_DROP_DETECT_MS) return;
@@ -1906,6 +1910,12 @@ static int bbanet_try_recover(struct gc_rt_context* ctx, struct gc_bbanet_state*
     int32_t res;
     uint32_t i;
     ip_raw = bba_ios_ioctl(ctx, net, net->net_fd, GC_BBA_IOS_GETHOSTID, 0, 0u, 0, 0u);
+    if (ip_raw == GC_BBA_IOS_BUSY) {
+        /* The doorbell isn't free yet: try again later without using up
+         * one of the tries, which are for the network itself. */
+        net->next_retry_ms = now_ms + GC_BBA_NET_RETRY_INTERVAL_MS;
+        return 0;
+    }
     if (!bba_valid_host_ip(ip_raw)) {
         const int32_t kd_fd = bba_ios_open_kd(ctx, net);
         if (kd_fd >= 0) {
