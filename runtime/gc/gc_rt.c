@@ -4257,13 +4257,23 @@ uint32_t gc_net_tick(struct gc_rt_context* ctx, uint32_t caller) {
     return (uint32_t)gc_net_clock(ctx, caller);
 }
 
-/* Replaces OSDisableInterrupts inside both status routines. Leave delivery
- * to the drive alarm, and don't treat one query as a blocking wait. */
+/* A second query joins this read in the current update, even if its
+ * alarm hasn't fired yet. Otherwise one console can reach the next gate
+ * while another has already run the callback. Keep the callback in alarm
+ * context and never wait for a replacement command it starts. */
 uint32_t gc_net_poll(struct gc_rt_context* ctx) {
-    uint32_t enabled = (gc_irq_off() >> 15) & 1;
+    const uint32_t msr = gc_irq_off();
+    const uint32_t enabled = (msr >> 15) & 1;
     struct gc_netplay* play = gc_play(ctx);
-    if (enabled && play->thread == *(volatile uint32_t*)0x800000e4u && play->poll_count < 2)
-        ++play->poll_count;
+    if (!enabled || !play->thread || play->thread != *(volatile uint32_t*)0x800000e4u) return enabled;
+    if (play->poll_count < 2) ++play->poll_count;
+    if (play->poll_count == 2) {
+        const uint32_t generation = ctx->read_generation;
+        while (generation == ctx->read_generation && (ctx->read_state || play->pending_read)) {
+            gc_irq_restore(msr);
+            gc_irq_off();
+        }
+    }
     return enabled;
 }
 
