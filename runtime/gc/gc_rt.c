@@ -829,6 +829,11 @@ static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t
     gc_command_seen(ctx, disk_id);
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
+        play->music_read = gc_net_take_music(play, offset, length);
+        if (play->music_read) ++play->music_reads;
+    }
+    if (gc_play(ctx) && !gc_play(ctx)->music_read) {
+        struct gc_netplay* play = gc_play(ctx);
         unsigned slot = ++play->issued % 512;
         play->trace[slot].issue = play->frame;
         play->trace[slot].offset = offset;
@@ -948,7 +953,8 @@ static void gc_read_step(struct gc_rt_context* ctx) {
     __asm__ volatile("mftb %0" : "=r"(now));
     spent = now - ctx->read_started;
     wait = ctx->read_drive_ticks > spent ? ctx->read_drive_ticks - spent : 0;
-    if (gc_play(ctx)) {
+    /* A music read is delivered when it finishes, as without netplay. */
+    if (gc_play(ctx) && !gc_play(ctx)->music_read) {
         struct gc_netplay* play = gc_play(ctx);
         play->pending_read = 1;
         wait += (now % (play->jitter + 1)) * 60750u;
@@ -1347,6 +1353,9 @@ static void gc_deliver(struct gc_rt_context* ctx) {
     const uint32_t cb = ctx->pending_cb;
     const uint32_t type = ctx->pending_type;
     struct gc_netplay* play = gc_play(ctx);
+    /* A game read's callback runs at an agreed point, so what it queues
+     * next belongs to the game, even from an interrupt. */
+    const int game_read = play && play->pending_read;
     if (play && play->pending_read) {
         unsigned slot = play->issued % 512;
         uint32_t bytes = play->trace[slot].bytes;
@@ -1364,8 +1373,31 @@ static void gc_deliver(struct gc_rt_context* ctx) {
     ctx->pending_type = 0;
     /* The SDK subtracts the drive's residual length from its request. */
     if (type == GC_DI_TC && ctx->di_regs != 0) *(volatile uint32_t*)(uintptr_t)(ctx->di_regs + 0x18) = 0;
+    if (game_read) ++play->delivering;
     if (cb == GC_CB_DI_RAISE) gc_di_raise(ctx, type);
     else if (cb != 0) ((gc_callback_fn)(uintptr_t)cb)(type);
+    if (game_read) --play->delivering;
+}
+
+typedef uint32_t (*gc_push_fn)(uint32_t priority, uint32_t block);
+
+/* Every call of the game's __DVDPushWaitingQueue comes here, with
+ * interrupts already off. The game thread's own requests and those a
+ * game read's callback queues stay in the shared count. Anything else
+ * (the sound interrupt refilling a music stream) is noted as music. An
+ * interrupt that lands on the game thread still has its own OSContext:
+ * 0x800000e4 is the current thread, 0x800000d4 the current context. */
+uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ctx) {
+    struct gc_netplay* play = gc_play(ctx);
+    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
+    const uint32_t context = *(volatile uint32_t*)0x800000d4u;
+    const int from_game = !play->thread || play->delivering || (play->thread == thread && thread == context);
+    if (!from_game) {
+        const uint32_t offset = *(volatile uint32_t*)(block + 16);
+        const uint32_t bytes = *(volatile uint32_t*)(block + 20);
+        gc_net_note_music(play, offset, bytes);
+    }
+    return ((gc_push_fn)play->push)(priority, block);
 }
 
 /* Some loaders poll a flag rather than DVD status. Recognize a file

@@ -90,7 +90,29 @@ static int session(std::initializer_list<unsigned> allocation) {
     return 0;
 }
 
+// Music requests noted at the disc queue are taken back once, by the read
+// that matches both offset and length; a game read of other bytes, or of
+// the same bytes after the music read took them, stays in the shared count.
+static int music_lane() {
+    auto& console = fresh();
+    CHECK(!gc_net_take_music(&console, 0, 0));
+    gc_net_note_music(&console, 0x358bbd98u, 18304);
+    gc_net_note_music(&console, 0x358c0518u, 18304);
+    CHECK(!gc_net_take_music(&console, 0x2cf60810u, 131072));
+    CHECK(!gc_net_take_music(&console, 0x358bbd98u, 4096));
+    CHECK(gc_net_take_music(&console, 0x358c0518u, 18304));
+    CHECK(gc_net_take_music(&console, 0x358bbd98u, 18304));
+    CHECK(!gc_net_take_music(&console, 0x358bbd98u, 18304));
+    // Ten notes overwrite the two oldest of eight slots.
+    for (unsigned piece = 0; piece < 10; ++piece) gc_net_note_music(&console, 0x30000000u + piece * 18304u, 18304);
+    CHECK(!gc_net_take_music(&console, 0x30000000u, 18304));
+    CHECK(!gc_net_take_music(&console, 0x30000000u + 18304u, 18304));
+    for (unsigned piece = 2; piece < 10; ++piece) CHECK(gc_net_take_music(&console, 0x30000000u + piece * 18304u, 18304));
+    return 0;
+}
+
 int main() {
+    CHECK(music_lane() == 0);
     CHECK(session({1, 0}) == 0);
     CHECK(session({2, 2}) == 0);
     CHECK(session({1, 1, 1, 1}) == 0);

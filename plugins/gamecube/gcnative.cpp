@@ -567,6 +567,25 @@ std::uint32_t find_net_update(Code& code, std::uint32_t pad, gc_netplay& play) {
     return update;
 }
 
+std::uint32_t find_dvd_queue_push(const Code& code);
+
+// Background music gets its own lane (gc_netplay.h, music). Without the
+// queue every read stays in the shared count, as before.
+void hook_net_music(Code& code, gc_netplay& play, std::uint32_t hook) {
+    play.push = find_dvd_queue_push(code);
+    if (!play.push) {
+        logf("GameCube: Netplay could not find the game's disc queue, so music reads wait for both Wiis like any other read.\n");
+        return;
+    }
+    unsigned callers = 0;
+    code.each([&](std::uint32_t site, std::uint32_t word) {
+        if (bl_target(site, word) != play.push) return;
+        code.put(site, branch(site, hook) | 1);
+        ++callers;
+    });
+    logf("GameCube: Netplay sorts music reads at the disc queue %08x (%u callers).\n", play.push, callers);
+}
+
 bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt_header& header) {
     std::uint32_t clock = 0, status = 0, drive = 0;
     code.each([&](std::uint32_t address, std::uint32_t word) {
@@ -613,6 +632,7 @@ bool hook_net_sdk(Code& code, gc_netplay& play, std::uint32_t front, const gc_rt
         });
     });
     if (!play.retrace || !play.dvd_queue) return false;
+    hook_net_music(code, play, front + header.hook_net_push);
     code.put(status, branch(status, front + header.hook_net_poll) | 1);
     code.put(drive, branch(drive, front + header.hook_net_poll) | 1);
     code.put(clock, branch(clock, front + header.hook_net_clock));
@@ -1652,6 +1672,62 @@ std::uint32_t find_vi_next_field(const Code& code) {
         }
         if (start == 0 || start == found) return;
         found = start;
+        ++count;
+    });
+    return count == 1 ? found : 0;
+}
+
+// __DVDPushWaitingQueue(priority, block): with interrupts off, appends the
+// command to one of the SDK's four circular doubly linked waiting queues
+// at base + priority * 8. `slwi r5,r30,3` scales the priority,
+// `addi r0,r4,lo` and `add r5,r0,r5` select the queue head, and the
+// loads/stores splice the block in behind its old tail
+// (lwz r4,4(r5); stw r31,0(r4); lwz r0,4(r5); stw r0,4(r31);
+//  stw r5,0(r31); stw r31,4(r5)). OSDisableInterrupts and
+// OSRestoreInterrupts bracket it, and it returns 1.
+// 0 if not exactly one function has that shape.
+std::uint32_t find_dvd_queue_push(const Code& code) {
+    auto ends_function = [](std::uint32_t w) {
+        if (w == 0x4E800020 || w == 0x4E800420) return true;
+        if ((w & 0xFC000003) != 0x48000000) return false;
+        const std::int32_t offset = (static_cast<std::int32_t>(w << 6) >> 6) & ~3;  // LI, sign-extended
+        return offset <= 0 || offset > 0x80;
+    };
+    auto is_load_store = [](std::uint32_t w, unsigned op, unsigned reg, unsigned base, std::uint16_t off) {
+        return opcode(w) == op && reg_d(w) == reg && reg_a(w) == base && (w & 0xFFFF) == off;
+    };
+    auto reg_b = [](std::uint32_t w) { return (w >> 11) & 31; };
+    std::uint32_t found = 0;
+    unsigned count = 0;
+    code.each([&](std::uint32_t a, std::uint32_t w) {
+        if (w != 0x7C0802A6 || !code.has(a - 4) || !ends_function(code.at(a - 4))) return;  // mflr r0
+        for (std::uint32_t offset = 4; offset <= 0x64; offset += 4)
+            if (!code.has(a + offset)) return;
+        const auto word = [&](unsigned index) { return code.at(a + index * 4); };
+        // Prologue: saves LR, r31 and r30 in a 0x18-byte frame; r31 = block,
+        // r30 = priority.
+        if (word(1) != 0x90010004 || word(2) != 0x9421FFE8 || word(3) != 0x93E10014 ||
+            word(4) != 0x3BE40000 || word(5) != 0x93C10010 || word(6) != 0x3BC30000) return;
+        const std::uint32_t disable = bl_target(a + 0x1C, word(7));
+        if (!disable) return;
+        // base + (r30 << 3) selects the queue head.
+        if (opcode(word(8)) != 15 || reg_d(word(8)) != 4 || reg_a(word(8)) != 0) return;
+        if (!is_rlwinm_of(word(9), 30, rlwinm_low(3, 0, 28)) || reg_a(word(9)) != 5) return;
+        if (opcode(word(10)) != 14 || reg_d(word(10)) != 0 || reg_a(word(10)) != 4) return;
+        if (opcode(word(11)) != 31 || reg_d(word(11)) != 5 || reg_a(word(11)) != 0 ||
+            reg_b(word(11)) != 5 || ((word(11) >> 1) & 0x3FF) != 266) return;  // add r5,r0,r5
+        // Splice block (r31) in behind the old tail at 4(r5).
+        if (!is_load_store(word(12), 32, 4, 5, 4) || !is_load_store(word(13), 36, 31, 4, 0) ||
+            !is_load_store(word(14), 32, 0, 5, 4) || !is_load_store(word(15), 36, 0, 31, 4) ||
+            !is_load_store(word(16), 36, 5, 31, 0) || !is_load_store(word(17), 36, 31, 5, 4))
+            return;
+        const std::uint32_t enable = bl_target(a + 0x48, word(18));
+        if (!enable || enable == disable) return;
+        if (word(19) != 0x8001001C || word(20) != 0x38600001 || word(21) != 0x83E10014 ||
+            word(22) != 0x83C10010 || word(23) != 0x38210018 || word(24) != 0x7C0803A6 ||
+            word(25) != 0x4E800020)
+            return;
+        found = a;
         ++count;
     });
     return count == 1 ? found : 0;

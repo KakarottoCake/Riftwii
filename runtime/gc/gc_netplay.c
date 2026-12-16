@@ -167,6 +167,28 @@ int gc_net_ready(const struct gc_netplay* play) {
     return next <= play->received && next <= play->sampled;
 }
 
+/* Eight is plenty: the music interrupt queues one piece at a time and
+ * waits for it, and a request is taken back when its read starts. */
+void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
+    struct gc_net_music* slot = &play->music[play->music_next % 8u];
+    slot->offset = offset;
+    slot->bytes = bytes;
+    ++play->music_next;
+}
+
+/* Taking the entry keeps a later game read of the same bytes in the
+ * shared count. A zero length never matches a real read. */
+int gc_net_take_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
+    for (unsigned index = 0; index < 8u; ++index) {
+        struct gc_net_music* slot = &play->music[index];
+        if (slot->bytes != 0 && slot->offset == offset && slot->bytes == bytes) {
+            slot->bytes = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int gc_net_release_read(const struct gc_netplay* play) {
     uint32_t next = play->frame + 1;
     if (play->stopped || !gc_net_ready(play) || play->held_frame == next) return 0;
