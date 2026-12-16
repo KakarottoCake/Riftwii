@@ -6305,3 +6305,6 @@ msgstr "ゲームキューブのゲームは専用のフォルダに、sd:/games
 
 msgid "No games are looked for: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
 msgstr "ゲームを探していません。設定 > ドライブのSDカードのゲームとUSBドライブのゲームが、どちらも探さないになっています。"
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
+msgstr "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > USBドライブのゲームを「探す」にすると、ホームに表示されます。"

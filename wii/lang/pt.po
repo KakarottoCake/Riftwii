@@ -6305,3 +6305,6 @@ msgstr "Um jogo de GameCube vai numa pasta própria, como sd:/games/<seu ID>/gam
 
 msgid "No games are looked for: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
 msgstr "Nenhum jogo é procurado: em Configurações > Unidades, Jogos no cartão SD e Jogos em uma unidade USB estão em Não procurar."
+
+msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
+msgstr "{1} foi copiado para {2} e funciona sem o disco. Ele aparece no Início quando Configurações > Unidades > Jogos em uma unidade USB estiver em Procurar."
