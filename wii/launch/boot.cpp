@@ -4414,6 +4414,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // The resident starts with the game; from here it needs the selected
     // raw-card fd for SD-backed reads and savegame writes.
     card_handed_to_runtime = true;
+    wiinet.port_map.detach();
     wiinet.socket = -1;
     wiinet.net_fd = -1;
     wiinet.active = false;
@@ -5545,7 +5546,10 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             effective.preserve_current_ios = true;
             logf("Keeping IOS%d for Wii netplay; reporting IOS%u to the game\n", running_ios, required);
         }
-        if (!wiinet.seat_note.empty()) ProgressNote(wiinet.seat_note.c_str(), wiinet.seat_note.c_str());
+        if (!wiinet.seat_note.empty()) {
+            const char* note_tr = wiinet.seat_note_tr.empty() ? wiinet.seat_note.c_str() : wiinet.seat_note_tr.c_str();
+            ProgressNote(note_tr, wiinet.seat_note.c_str());
+        }
     }
     if (di::has_partition_resolver()) {
         // An RVZ game: the apploader's reads come from the card, which an

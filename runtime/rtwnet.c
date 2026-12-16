@@ -137,10 +137,14 @@ uint32_t wnet_dequantize_trig(uint8_t q) { return wnet_fixed_to_float_bits((int3
 int wnet_seat_map_init(struct wnet_seat_map* map, uint32_t role, uint32_t total_players,
                        uint32_t local_count, uint32_t local_start) {
     if (map == 0) return 0;
-    if (role != WNET_ROLE_HOST && role != WNET_ROLE_GUEST) return 0;
     if (total_players < 2u || total_players > WNET_MAX_SEATS) return 0;
-    if (local_count < 1u || local_count > total_players) return 0;
-    if (local_start + local_count > total_players) return 0;
+    if (role == WNET_ROLE_WATCH) {
+        if (local_count != 0u || local_start != 0u) return 0;
+    } else {
+        if (role != WNET_ROLE_HOST && role != WNET_ROLE_GUEST) return 0;
+        if (local_count < 1u || local_count > total_players) return 0;
+        if (local_start + local_count > total_players) return 0;
+    }
     map->role = (uint8_t)role;
     map->total_players = (uint8_t)total_players;
     map->local_count = (uint8_t)local_count;
@@ -178,6 +182,9 @@ size_t wnet_format_seat_note(const struct wnet_seat_map* map, char* buf, size_t 
     size_t n = 0u;
     if (map == 0 || buf == 0 || cap == 0u) return 0u;
     buf[0] = '\0';
+    if (map->role == WNET_ROLE_WATCH || map->local_count == 0u) {
+        return wnet_append_str(buf, cap, 0u, "Watching only. All Wii Remotes are turned off.");
+    }
     if (map->local_count == 1u) {
         const char* p = one_player[map->local_start & 3u];
         n = wnet_append_str(buf, cap, n, "You are player ");
@@ -641,35 +648,32 @@ static size_t decode_seat_delta(const uint8_t* in, size_t at, size_t len, struct
     return at;
 }
 
-size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
-                          const struct wnet_ckpt* ckpt, int stop_flag) {
-    uint32_t base, count, f, i;
+static size_t wnet_encode_common(const struct wnet_sync* s, uint32_t base, uint32_t max_frame, uint8_t* out,
+                                 size_t cap, const struct wnet_ckpt* ckpt, uint32_t mode) {
+    const int is_watch = (mode & 2u) != 0u;
+    const int stop_flag = (mode & 1u) != 0u;
+    const uint32_t ack_field = is_watch ? max_frame : s->remote_recv_frame;
+    const uint32_t seat_start = is_watch ? 0u : (uint32_t)s->map.local_start;
+    const uint32_t seat_count = is_watch ? (uint32_t)s->map.total_players : (uint32_t)s->map.local_count;
+    uint32_t count, f, i;
     uint8_t pkt_flags = 0u;
-    size_t at = 0u;
+    size_t at = 16u;
     struct wnet_seat_input prev_seats[WNET_MAX_SEATS];
     uint32_t prev_reads = 0u;
 
-    if (s == 0 || out == 0 || cap < 16u || s->latest_local_frame == WNET_NO_FRAME) return 0u;
-
-    base = (s->peer_ack_frame == WNET_NO_FRAME) ? 0u : (s->peer_ack_frame + 1u);
-    if (base > s->latest_local_frame) base = s->latest_local_frame;
-    if (s->latest_local_frame - base + 1u > WNET_RING_FRAMES - 1u) {
-        base = s->latest_local_frame - (WNET_RING_FRAMES - 2u);
-    }
-    count = s->latest_local_frame - base + 1u;
+    count = (base > max_frame) ? 0u : (max_frame - base + 1u);
     if (count > WNET_MAX_BATCH + 8u) count = WNET_MAX_BATCH + 8u;
 
     if (ckpt != 0) pkt_flags |= WNET_PKT_CKPT;
     if (stop_flag) pkt_flags |= WNET_PKT_STOP;
 
     wnet_put_be32(out + 0u, WNET_MAGIC_INPUT);
-    wnet_put_be32(out + 4u, s->remote_recv_frame); /* piggybacked ACK */
+    wnet_put_be32(out + 4u, ack_field);
     wnet_put_be32(out + 8u, base);
     out[12] = pkt_flags;
-    out[13] = s->map.local_start;
-    out[14] = s->map.local_count;
+    out[13] = (uint8_t)seat_start;
+    out[14] = (uint8_t)seat_count;
     out[15] = (uint8_t)count;
-    at = 16u;
 
     if (pkt_flags & WNET_PKT_CKPT) {
         if (at + 8u + WNET_CKPT_WORDS * 4u > cap) return 0u;
@@ -684,16 +688,23 @@ size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
     }
 
     /* Reference baseline: slot (base - 1), which the peer has already acked, or rest before 0. */
+    if (count == 0u) {
+        out[15] = 0u;
+        return at;
+    }
     if (base > 0u) {
         const struct wnet_frame_slot* ref = wnet_sync_get_slot(s, base - 1u);
-        if (ref != 0 && ref->local_ready != 0u) {
-            prev_reads = ref->local_reads;
-            for (i = 0u; i < s->map.local_count; ++i) prev_seats[i] = ref->seats[s->map.local_start + i];
+        const int ref_ok = ref != 0 && ref->local_ready != 0u && (!is_watch || ref->remote_ready != 0u);
+        if (ref_ok) {
+            prev_reads = is_watch ? (ref->local_reads < ref->remote_reads ? ref->local_reads : ref->remote_reads)
+                                  : ref->local_reads;
+            for (i = 0u; i < seat_count; ++i) prev_seats[i] = ref->seats[seat_start + i];
         } else {
-            for (i = 0u; i < s->map.local_count; ++i) wnet_init_rest_seat(&prev_seats[i]);
+            if (is_watch) return 0u;
+            for (i = 0u; i < seat_count; ++i) wnet_init_rest_seat(&prev_seats[i]);
         }
     } else {
-        for (i = 0u; i < s->map.local_count; ++i) wnet_init_rest_seat(&prev_seats[i]);
+        for (i = 0u; i < seat_count; ++i) wnet_init_rest_seat(&prev_seats[i]);
     }
 
     /* Frames that don't fit wait for the next packet: the peer acks what
@@ -706,21 +717,27 @@ size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
         const size_t frame_at = at; /* where this frame's bytes start */
         int full = 0;
         uint32_t changed_seats = 0u;
+        uint32_t cur_reads;
         int reads_changed;
-        if (sl == 0 || sl->local_ready == 0u) return 0u;
-        reads_changed = sl->local_reads != prev_reads;
-        for (i = 0u; i < s->map.local_count; ++i) {
-            if (!wnet_seat_equal(&sl->seats[s->map.local_start + i], &prev_seats[i])) changed_seats |= 1u << i;
+        if (sl == 0 || sl->local_ready == 0u || (is_watch && sl->remote_ready == 0u)) {
+            if (is_watch) break;
+            return 0u;
+        }
+        cur_reads = is_watch ? (sl->local_reads < sl->remote_reads ? sl->local_reads : sl->remote_reads)
+                             : sl->local_reads;
+        reads_changed = cur_reads != prev_reads;
+        for (i = 0u; i < seat_count; ++i) {
+            if (!wnet_seat_equal(&sl->seats[seat_start + i], &prev_seats[i])) changed_seats |= 1u << i;
         }
 
-        if ((s->flags & WNET_FLAG_LOW_BW) != 0u && changed_seats == 0u && !reads_changed) {
+        if (!is_watch && (s->flags & WNET_FLAG_LOW_BW) != 0u && changed_seats == 0u && !reads_changed) {
             uint32_t run = 1u;
             while (f + run < count && run < 64u) {
                 const struct wnet_frame_slot* nx = wnet_sync_get_slot(s, base + f + run);
                 uint32_t diff = 0u;
                 if (nx == 0 || nx->local_ready == 0u || nx->local_reads != prev_reads) break;
-                for (i = 0u; i < s->map.local_count; ++i) {
-                    if (!wnet_seat_equal(&nx->seats[s->map.local_start + i], &prev_seats[i])) diff = 1u;
+                for (i = 0u; i < seat_count; ++i) {
+                    if (!wnet_seat_equal(&nx->seats[seat_start + i], &prev_seats[i])) diff = 1u;
                 }
                 if (diff) break;
                 ++run;
@@ -734,13 +751,13 @@ size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
             if (at + 1u + (reads_changed ? 4u : 0u) > cap) break;
             out[at++] = hdr;
             if (reads_changed) {
-                wnet_put_be32(out + at, sl->local_reads);
+                wnet_put_be32(out + at, cur_reads);
                 at += 4u;
-                prev_reads = sl->local_reads;
+                prev_reads = cur_reads;
             }
-            for (i = 0u; i < s->map.local_count; ++i) {
+            for (i = 0u; i < seat_count; ++i) {
                 if (changed_seats & (1u << i)) {
-                    const struct wnet_seat_input* c = &sl->seats[s->map.local_start + i];
+                    const struct wnet_seat_input* c = &sl->seats[seat_start + i];
                     const uint8_t m = seat_diff_mask(c, &prev_seats[i]);
                     at = encode_seat_delta(out, at, cap, m, c);
                     if (at > cap) {
@@ -760,7 +777,24 @@ size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
 
     if (f == 0u) return 0u;
     out[15] = (uint8_t)f;
-    s->last_sent_frame = base + f - 1u;
+    return at;
+}
+
+size_t wnet_encode_packet(struct wnet_sync* s, uint8_t* out, size_t cap,
+                          const struct wnet_ckpt* ckpt, int stop_flag) {
+    uint32_t base;
+    size_t at;
+    if (s == 0 || out == 0 || cap < 16u || s->latest_local_frame == WNET_NO_FRAME) return 0u;
+
+    base = (s->peer_ack_frame == WNET_NO_FRAME) ? 0u : (s->peer_ack_frame + 1u);
+    if (base > s->latest_local_frame) base = s->latest_local_frame;
+    if (s->latest_local_frame - base + 1u > WNET_RING_FRAMES - 1u) {
+        base = s->latest_local_frame - (WNET_RING_FRAMES - 2u);
+    }
+
+    at = wnet_encode_common(s, base, s->latest_local_frame, out, cap, ckpt, stop_flag ? 1u : 0u);
+    if (at == 0u) return 0u;
+    s->last_sent_frame = base + out[15] - 1u;
     ++s->tx_packets;
     s->tx_bytes += (uint32_t)at;
     return at;
@@ -782,6 +816,10 @@ static void wnet_store_remote_frame(struct wnet_sync* s, uint32_t frame, uint32_
     }
     sl->remote_ready = 1u;
     sl->remote_reads = reads;
+    if (s->map.role == WNET_ROLE_WATCH) {
+        sl->local_ready = 1u;
+        sl->local_reads = reads;
+    }
     for (i = 0u; i < peer_count; ++i) sl->seats[peer_start + i] = seats[i];
 }
 
@@ -804,7 +842,8 @@ int wnet_decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struc
     count = in[15];
 
     if (peer_count == 0u || (uint32_t)peer_start + peer_count > s->map.total_players) return 0;
-    if (count == 0u || count > WNET_MAX_BATCH + 8u) return 0;
+    if (count > WNET_MAX_BATCH + 8u) return 0;
+    if (count == 0u && (s->map.role != WNET_ROLE_WATCH || (pkt_flags & WNET_PKT_STOP) == 0u)) return 0;
     /* Ignore sender packets from our own seat range. */
     if (wnet_seat_mask_range(peer_start, peer_count) &
         wnet_seat_mask_range(s->map.local_start, s->map.local_count)) {
@@ -827,7 +866,13 @@ int wnet_decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struc
     info->flags = pkt_flags;
     info->ack_frame = ack_frame;
     info->base_frame = base;
-    info->end_frame = base + count - 1u;
+    info->end_frame = count > 0u ? (base + count - 1u) : base;
+
+    if (count == 0u) {
+        ++s->rx_packets;
+        s->rx_bytes += (uint32_t)len;
+        return 1;
+    }
 
     if (ack_frame != WNET_NO_FRAME &&
         (s->peer_ack_frame == WNET_NO_FRAME || ack_frame > s->peer_ack_frame)) {
@@ -889,5 +934,80 @@ int wnet_decode_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struc
     info->remote_reads = cur_reads;
     ++s->rx_packets;
     s->rx_bytes += (uint32_t)len;
+    return 1;
+}
+
+void wnet_watch_peer_init(struct wnet_watch_peer* w, uint32_t ip, uint16_t port, uint32_t delay) {
+    uint32_t seed;
+    if (w == 0) return;
+    wnet_zero(w, sizeof(*w));
+    if (delay > WNET_MAX_DELAY) delay = WNET_MAX_DELAY;
+    seed = (delay > 0u) ? (delay - 1u) : WNET_NO_FRAME;
+    w->ip = ip;
+    w->port = port;
+    w->active = 1u;
+    w->dropped = 0u;
+    w->ack_frame = seed;
+    w->last_sent_frame = seed;
+}
+
+int wnet_watch_should_send(const struct wnet_sync* s, const struct wnet_watch_peer* w, uint32_t agreed_frame,
+                           uint32_t now_tb, uint32_t ticks_per_frame) {
+    if (s == 0 || w == 0 || !w->active || w->dropped || agreed_frame == WNET_NO_FRAME) return 0;
+    if (w->ack_frame != WNET_NO_FRAME && w->ack_frame >= agreed_frame) return 0;
+    return w->last_tx_tb == 0u || (uint32_t)(now_tb - w->last_tx_tb) >= (ticks_per_frame * 4u);
+}
+
+size_t wnet_encode_watch_packet(const struct wnet_sync* s, struct wnet_watch_peer* w, uint32_t agreed_frame,
+                                uint8_t* out, size_t cap, const struct wnet_ckpt* ckpt, int stop_flag) {
+    uint32_t base;
+    size_t at;
+
+    if (s == 0 || w == 0 || !w->active || w->dropped || out == 0 || cap < 16u || agreed_frame == WNET_NO_FRAME) {
+        return 0u;
+    }
+    if (s->map.total_players < 2u || s->map.total_players > WNET_MAX_SEATS) return 0u;
+
+    base = (w->ack_frame == WNET_NO_FRAME) ? 0u : (w->ack_frame + 1u);
+    if (base > agreed_frame && !stop_flag) return 0u;
+
+    at = wnet_encode_common(s, base, agreed_frame, out, cap, ckpt, 2u | (stop_flag ? 1u : 0u));
+    if (at == 0u) {
+        /* If the watcher's oldest unconfirmed frame (or its delta baseline) wrapped out
+         * of the 64-frame ring, drop the watcher without blocking play. */
+        if (base <= agreed_frame && cap >= 128u) w->dropped = 1u;
+        return 0u;
+    }
+    if (base <= agreed_frame && out[15] > 0u) w->last_sent_frame = base + out[15] - 1u;
+    return at;
+}
+
+int wnet_decode_watch_packet(struct wnet_sync* s, const uint8_t* in, size_t len, struct wnet_rx_info* info) {
+    if (s == 0 || in == 0 || len < 16u || info == 0) return 0;
+    if ((in[12] & WNET_PKT_WATCH_ACK) != 0u) return 0;
+    if (in[13] != 0u || in[14] != s->map.total_players) return 0;
+    return wnet_decode_packet(s, in, len, info);
+}
+
+size_t wnet_encode_watch_ack(struct wnet_sync* s, uint16_t local_port, uint8_t* out, size_t cap) {
+    if (s == 0 || out == 0 || cap < 16u) return 0u;
+    wnet_put_be32(out + 0u, WNET_MAGIC_INPUT);
+    wnet_put_be32(out + 4u, s->remote_recv_frame);
+    wnet_put_be32(out + 8u, (uint32_t)local_port);
+    out[12] = WNET_PKT_WATCH_ACK;
+    out[13] = 0u;
+    out[14] = 0u;
+    out[15] = 0u;
+    ++s->tx_packets;
+    s->tx_bytes += 16u;
+    return 16u;
+}
+
+int wnet_decode_watch_ack(const uint8_t* in, size_t len, uint32_t* out_ack_frame, uint16_t* out_port) {
+    if (in == 0 || len < 16u || out_ack_frame == 0) return 0;
+    if (wnet_be32(in + 0u) != WNET_MAGIC_INPUT) return 0;
+    if ((in[12] & WNET_PKT_WATCH_ACK) == 0u || in[14] != 0u || in[15] != 0u) return 0;
+    *out_ack_frame = wnet_be32(in + 4u);
+    if (out_port != 0) *out_port = (uint16_t)wnet_be32(in + 8u);
     return 1;
 }

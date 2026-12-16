@@ -9,6 +9,9 @@ msgstr "Adresse à donner aux invités : {1}"
 msgid "Watching only. All controller ports are off."
 msgstr "Spectateur. Tous les ports sont désactivés."
 
+msgid "Watching only. All Wii Remotes are turned off."
+msgstr "Spectateur. Toutes les télécommandes Wii sont désactivées."
+
 msgid "You are player {1}. Use controller port 1. The other ports are off."
 msgstr "Vous êtes le joueur {1}. Utilisez le port manette 1. Les autres ports sont désactivés."
 

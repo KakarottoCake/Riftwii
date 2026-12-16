@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "gcportmap.hpp"
+#include "portmap.hpp"
 
 #include <cstring>
 #include <fcntl.h>
@@ -8,10 +8,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <unistd.h>
 
-#include "i18n.hpp"
-#include "log.hpp"
 #include "netsock.hpp"
-#include "progress.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/http.hpp"
 
@@ -60,7 +57,7 @@ private:
 
 }  // namespace
 
-bool GcPortMap::http(const std::string& action, std::string& response) {
+bool PortMap::http(const std::string& action, std::string& response) {
     SocketTransport connection;
     std::string error;
     if (!connection.connect({gateway_, endpoint_.port}, 1200, error)) return false;
@@ -103,7 +100,7 @@ bool GcPortMap::http(const std::string& action, std::string& response) {
     return response.find(":Fault") == std::string::npos;
 }
 
-bool GcPortMap::discover() {
+bool PortMap::discover() {
     Datagram socket;
     if (!socket.send(0xeffffffa, 1900, gcrouter::discover, std::strlen(gcrouter::discover))) return false;
     char reply[2049];
@@ -113,7 +110,7 @@ bool GcPortMap::discover() {
            http({}, response) && gcrouter::control(response, gateway_, endpoint_);
 }
 
-bool GcPortMap::pmp(bool remove, std::string& ip) {
+bool PortMap::pmp(bool remove, std::string& ip, std::uint16_t& offered_port) {
     Datagram socket;
     std::uint8_t reply[17];
     if (!remove) {
@@ -132,7 +129,7 @@ bool GcPortMap::pmp(bool remove, std::string& ip) {
         // Guests check that the host's packets come from the port they were
         // given, so another outside port can't be used: give it back
         // (CodeRabbit on #798). A deletion is by the inside port.
-        logf("GameCube: The router offered UDP port %u instead of %u, so RiftWii gave it back.\n", outside, port_);
+        offered_port = outside;
         const auto deletion = gcrouter::mapping(port_, true);
         socket.send(gateway_, 5351, deletion.data(), deletion.size());
         pmp_asked_ = false;
@@ -141,40 +138,35 @@ bool GcPortMap::pmp(bool remove, std::string& ip) {
     return outside == port_;
 }
 
-void GcPortMap::open(std::uint32_t gateway, std::uint32_t local, std::uint16_t port) {
-    if (!gateway || !local || !port) return;
+PortMapResult PortMap::open(std::uint32_t gateway, std::uint32_t local, std::uint16_t port) {
+    PortMapResult result;
+    if (!gateway || !local || !port) return result;
     gateway_ = gateway;
     local_ = local;
     port_ = port;
-    std::string response, ip;
+    std::string response;
     using gcrouter::Action;
     bool upnp = false;
     bool pmp_ok = false;
     if (discover() && http(gcrouter::request(endpoint_, Action::Address, local, port), response) &&
-        gcrouter::external(response, ip)) {
+        gcrouter::external(response, result.external_ip)) {
         upnp_asked_ = true;
         upnp = http(gcrouter::request(endpoint_, Action::Add, local, port), response);
     }
-    if (!upnp) pmp_ok = pmp(false, ip);
-    if (!upnp && !pmp_ok) {
-        logf("GameCube: The router did not confirm a mapping. Forward UDP port %u manually.\n", port);
-        return;
-    }
-    const auto endpoint = ip + ":" + std::to_string(port);
-    const auto english = "Give guests this address: " + endpoint;
-    const auto message = tr("Give guests this address: {1}", {endpoint});
-    // The screen shows the address; the log, which goes into problem
-    // reports, only says it worked (CodeRabbit on #798).
-    logf("GameCube: The router opened UDP port %u for guests (%s).\n", port, upnp ? "UPnP" : "NAT-PMP");
-    ProgressStage(message.c_str(), 90);
-    ProgressNote(message.c_str(), english.c_str());
+    if (!upnp) pmp_ok = pmp(false, result.external_ip, result.offered_port);
+    result.mapped = upnp || pmp_ok;
+    result.used_upnp = upnp;
+    return result;
 }
 
-void GcPortMap::close() {
+void PortMap::close() {
     std::string response;
+    std::uint16_t ignored = 0;
     if (upnp_asked_) http(gcrouter::request(endpoint_, gcrouter::Action::Remove, local_, port_), response);
-    if (pmp_asked_) pmp(true, response);
+    if (pmp_asked_) pmp(true, response, ignored);
     upnp_asked_ = pmp_asked_ = false;
 }
+
+void PortMap::detach() { upnp_asked_ = pmp_asked_ = false; }
 
 }  // namespace riftwii::wii

@@ -30,6 +30,11 @@ T = {
         "見るだけです。すべてのコントローラーポートはオフです。",
         "Só assistindo. Todas as portas estão desligadas.",
         "Sei spettatore. Tutte le porte sono disattivate."),
+    "Watching only. All Wii Remotes are turned off.": (
+        "Solo miras. Todos los mandos de Wii están desactivados.",
+        "見るだけです。すべてのWiiリモコンはオフです。",
+        "Só assistindo. Todos os Wii Remotes estão desligados.",
+        "Sei spettatore. Tutti i Wii Remote sono disattivati."),
     "You are player {1}. Use controller port 1. The other ports are off.": (
         "Eres el jugador {1}. Usa el puerto de mando 1. Los demás puertos están desactivados.",
         "あなたはプレイヤー{1}です。コントローラーポート1を使ってください。ほかのポートはオフです。",
@@ -2162,6 +2167,7 @@ T = {
 KO = {
     "Give guests this address: {1}": "게스트에게 이 주소를 알려 주세요: {1}",
     "Watching only. All controller ports are off.": "관전 중입니다. 모든 컨트롤러 포트가 꺼져 있습니다.",
+    "Watching only. All Wii Remotes are turned off.": "관전 중입니다. 모든 Wii 리모컨이 꺼져 있습니다.",
     "You are player {1}. Use controller port 1. The other ports are off.": "당신은 플레이어 {1}입니다. 컨트롤러 포트 1을 사용하세요. 다른 포트는 꺼져 있습니다.",
     "You are players {1}. Use controller ports {2}. The other ports are off.": "여러분은 플레이어 {1}입니다. 컨트롤러 포트 {2}을(를) 사용하세요. 다른 포트는 꺼져 있습니다.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
@@ -3860,6 +3866,7 @@ KO = {
 FR = {
     "Give guests this address: {1}": "Adresse à donner aux invités : {1}",
     "Watching only. All controller ports are off.": "Spectateur. Tous les ports sont désactivés.",
+    "Watching only. All Wii Remotes are turned off.": "Spectateur. Toutes les télécommandes Wii sont désactivées.",
     "You are player {1}. Use controller port 1. The other ports are off.": "Vous êtes le joueur {1}. Utilisez le port manette 1. Les autres ports sont désactivés.",
     "You are players {1}. Use controller ports {2}. The other ports are off.": "Vous êtes les joueurs {1}. Utilisez les ports manette {2}. Les autres ports sont désactivés.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
@@ -8224,7 +8231,7 @@ def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
     sources = ["wii/launch/modplan.cpp", "wii/storage/usbcatalog.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
-               "wii/online/gcportmap.cpp", "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
+               "wii/online/portmap.cpp", "wii/hooks/wiinethook.cpp", "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
                "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp",

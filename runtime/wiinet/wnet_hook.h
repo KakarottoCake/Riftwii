@@ -13,7 +13,7 @@ extern "C" {
 #define RT_WNET_MAGIC 0x52574E54u         /* "RWNT" */
 #define RT_WNET_VERSION 1u
 #define RT_WNET_CONTEXT_MAGIC 0x52574E58u /* "RWNX" */
-#define RT_WNET_CONTEXT_BYTES 140u
+#define RT_WNET_CONTEXT_BYTES 164u
 
 #define RT_WNET_FLAG_ACTIVE 0x01u
 #define RT_WNET_FLAG_LOW_BW 0x02u
@@ -74,6 +74,10 @@ struct rt_wnet_context {
     uint32_t kpad_stride;
     uint32_t extension_table;
     uint32_t extension_offset;
+    uint32_t local_port;
+    uint32_t watcher_count;
+    uint32_t watcher_ips[WNET_MAX_WATCHERS];
+    uint32_t watcher_ports[WNET_MAX_WATCHERS];
 };
 
 struct rt_wnet_di_slot {
@@ -150,6 +154,8 @@ struct rt_wnet_state {
     uint32_t fault_injected;
     uint32_t outage_start_tb;
     uint8_t announced[WNET_MAX_SEATS];
+    struct wnet_watch_peer watchers[WNET_MAX_WATCHERS];
+    uint32_t watch_last_ack_tb;
     /* Test harnesses only (written from outside through Dolphin): non-zero
      * holds the game at the gate before that frame, past the dead-peer
      * timeout, so two consoles can be compared at exactly the same frame.

@@ -12,6 +12,7 @@
 #include "riftwii/dol.hpp"
 #include "riftwii/patch.hpp"
 
+#include "portmap.hpp"
 #include "riftwii/wiinetconfig.hpp"
 
 namespace riftwii::wii {
@@ -43,7 +44,13 @@ struct WiinetSession {
     std::uint32_t loss_mod = 0;
     std::uint32_t outage_frame = 0;
     std::uint32_t outage_frames = 0;
+    std::uint16_t local_port = 0;
+    std::uint8_t watcher_count = 0;
+    std::uint32_t watcher_ips[2] = {};
+    std::uint16_t watcher_ports[2] = {};
     std::string seat_note;
+    std::string seat_note_tr;
+    PortMap port_map;
 };
 
 struct WiinetHook {

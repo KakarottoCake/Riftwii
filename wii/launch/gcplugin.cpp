@@ -7,7 +7,7 @@
 // card's backup, which the menu's own card tools share. The loader itself
 // is plugins/gamecube/gcnative.cpp.
 #include "gcplugin.hpp"
-#include "gcportmap.hpp"
+#include "portmap.hpp"
 #include "hidpads.hpp"
 #include "i18n.hpp"
 #include "gcrealcard.hpp"
@@ -624,12 +624,33 @@ uint32_t sync_netplay_card(uint8_t* card, uint32_t bytes, const uint8_t* disc, u
     return outgoing.session;
 }
 
+void open_gc_port_map(PortMap& mapping, std::uint32_t gateway, std::uint32_t local, std::uint16_t port) {
+    if (!gateway || !local || !port) return;
+    const PortMapResult res = mapping.open(gateway, local, port);
+    if (res.offered_port != 0) {
+        logf("GameCube: The router offered UDP port %u instead of %u, so RiftWii gave it back.\n",
+             res.offered_port, port);
+    }
+    if (!res.mapped) {
+        logf("GameCube: The router did not confirm a mapping. Forward UDP port %u manually.\n", port);
+        return;
+    }
+    const auto endpoint = res.external_ip + ":" + std::to_string(port);
+    const auto english = "Give guests this address: " + endpoint;
+    const auto message = tr("Give guests this address: {1}", {endpoint});
+    // The screen shows the address; the log, which goes into problem
+    // reports, only says it worked (CodeRabbit on #798).
+    logf("GameCube: The router opened UDP port %u for guests (%s).\n", port, res.used_upnp ? "UPnP" : "NAT-PMP");
+    ProgressStage(message.c_str(), 90);
+    ProgressNote(message.c_str(), english.c_str());
+}
+
 // Netplay (sd:/riftwii/netplay.txt): brings the Wii's network back up after
 // NetStopForLaunch, opens a nonblocking UDP socket on the file's port and an
 // IOS /dev/net/ip/top handle for the in-game worker, and asks the router to
 // open the port for guests from outside the home network. Any failure logs
 // one plain line why and leaves the handles closed, which stops the launch.
-void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, GcPortMap& mapping) {
+void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, PortMap& mapping) {
     const auto test_settings = read_bba_test_settings(netplay_path);
     if (!test_settings.role || !test_settings.peer_port || !test_settings.peer_ip || test_settings.seats > 4 ||
         (test_settings.role == GC_NET_GUEST && test_settings.links != 1) ||
@@ -761,7 +782,7 @@ void prepare_netplay_network(rwp_gc_launch& request, bool& net_started, GcPortMa
         for (unsigned index = 0; index < test_settings.links; ++index) {
             const auto remote = test_settings.peers[index].ip;
             if ((remote >> 24) == 127 || !((remote ^ host_ip) & ntohl(netmask.s_addr))) continue;
-            mapping.open(ntohl(gateway.s_addr), host_ip, test_settings.port);
+            open_gc_port_map(mapping, ntohl(gateway.s_addr), host_ip, test_settings.port);
             break;
         }
     }
@@ -1253,7 +1274,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     request.bba_host_ip = 0;
     request.bba_local_port = 0;
     bool bba_net_started = false;
-    GcPortMap mapping;
+    PortMap mapping;
     bool bba_ok = true;
     if (playing) {
         prepare_netplay_network(request, bba_net_started, mapping);
@@ -1263,7 +1284,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     struct BbaNetGuard {
         rwp_gc_launch& req;
         bool& started;
-        GcPortMap& mapping;
+        PortMap& mapping;
         ~BbaNetGuard() {
             mapping.close();
             if (req.bba_net_fd >= 0) {

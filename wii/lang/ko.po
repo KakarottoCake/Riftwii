@@ -9,6 +9,9 @@ msgstr "게스트에게 이 주소를 알려 주세요: {1}"
 msgid "Watching only. All controller ports are off."
 msgstr "관전 중입니다. 모든 컨트롤러 포트가 꺼져 있습니다."
 
+msgid "Watching only. All Wii Remotes are turned off."
+msgstr "관전 중입니다. 모든 Wii 리모컨이 꺼져 있습니다."
+
 msgid "You are player {1}. Use controller port 1. The other ports are off."
 msgstr "당신은 플레이어 {1}입니다. 컨트롤러 포트 1을 사용하세요. 다른 포트는 꺼져 있습니다."
 
