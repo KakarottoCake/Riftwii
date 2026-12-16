@@ -77,7 +77,14 @@ bool ready_usb_drive(ImageCatalog& catalog, std::string& error) {
 bool select_game(const HeadlessLaunch& h, FrontendState& state, std::string& error) {
     const std::string what = h.path.empty() ? h.game : h.path;
     std::string usb_error;
-    if (h.from.empty() || h.from == "usb") {
+    // Settings > Drives > Games on a USB drive set to Don't look: no wait of
+    // up to 14 s (and an IOS reload) for a drive that isn't meant to be there.
+    const bool usb_looked = Settings().usb_games != "off";
+    if (!usb_looked && h.from == "usb") {
+        error = what + " is on the USB drive, and Settings > Drives > Games on a USB drive is set to Don't look";
+        return false;
+    }
+    if (usb_looked && (h.from.empty() || h.from == "usb")) {
         std::string& scan_error = usb_error;
         if (ready_usb_drive(state.usb_catalog, scan_error)) {
             for (std::size_t i = 0; i < state.usb_catalog.games.size(); ++i) {

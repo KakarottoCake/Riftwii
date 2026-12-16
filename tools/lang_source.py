@@ -13522,6 +13522,14 @@ _USB_GAMES_ROW = {
         "게임을 찾지 않습니다. 설정 > 드라이브에서 SD 카드의 게임과 USB 드라이브의 게임이 모두 찾지 않기로 되어 있습니다.",
         "Aucun jeu n'est recherché : dans Paramètres > Supports, Jeux sur la carte SD et Jeux sur un disque USB sont tous deux sur Ne pas chercher.",
     ),
+    "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them.": (
+        "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio cuando Ajustes > Unidades > Juegos en una unidad USB esté en Buscarlos.",
+        "{1}を{2}にコピーしました。ディスクなしで遊べます。設定 > ドライブ > USBドライブのゲームを「探す」にすると、ホームに表示されます。",
+        "{1} foi copiado para {2} e funciona sem o disco. Ele aparece no Início quando Configurações > Unidades > Jogos em uma unidade USB estiver em Procurar.",
+        "{1} è stato copiato su {2} e si gioca senza il disco. Compare nella Home quando Impostazioni > Unità > Giochi su un'unità USB è su Cercali.",
+        "{1}을(를) {2}에 복사했습니다. 디스크 없이 플레이할 수 있습니다. 설정 > 드라이브 > USB 드라이브의 게임을 찾기로 설정하면 홈에 표시됩니다.",
+        "{1} est copié sur : {2}, et se joue sans le disque. Il apparaît dans l'Accueil quand Paramètres > Supports > Jeux sur un disque USB est sur Les chercher.",
+    ),
 }
 for _msgid, _vals in _USB_GAMES_ROW.items():
     T[_msgid] = _vals[:4]

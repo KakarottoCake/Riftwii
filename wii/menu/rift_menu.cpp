@@ -21366,6 +21366,9 @@ static bool CopyGameDisc()
 	const bool parentalHides = ParentalVerdictFor(job.id, false) == riftwii::ParentalVerdict::Hidden;
 	const std::string& source = riftwii::wii::Settings().home_source;
 	const bool sdLooked = place.usb || riftwii::wii::Settings().sd_games != "off";
+	// The USB drive stays mounted until Settings is left, so a copy can go to
+	// it just after Games on a USB drive was set to Don't look.
+	const bool usbLooked = !place.usb || riftwii::wii::Settings().usb_games != "off";
 	const bool sourceShows = source == "all" || source == (place.usb ? "usb" : "sd");
 	const bool hasMods = g_packs.has_packs(job.id) || riftwii::wii::IsCustomGame(job.id);
 	const bool filterShows = g_filter == Filter::All || g_filter == Filter::Wii || (g_filter == Filter::Mods && hasMods);
@@ -21374,6 +21377,8 @@ static bool CopyGameDisc()
 		done = tr("{1} is copied to the {2}, and plays without the disc. Parental controls hide it on Home: its age rating is above the highest age allowed.", {name, drive});
 	else if (!sdLooked)
 		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on the SD card is set to Look for them.", {name, drive});
+	else if (!usbLooked)
+		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them.", {name, drive});
 	else if (!sourceShows)
 		done = tr("{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Home > Games from is set to All games.", {name, drive});
 	else if (!filterShows)
