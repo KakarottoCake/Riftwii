@@ -6372,6 +6372,9 @@ msgstr "Jouez dans le salon d’un ami."
 msgid "See a friend's game. Your controllers stay off."
 msgstr "Regardez la partie d’un ami. Vos manettes restent éteintes."
 
+msgid "Looking for rooms..."
+msgstr "Recherche de salons..."
+
 msgid "This Wii"
 msgstr "Cette Wii"
 

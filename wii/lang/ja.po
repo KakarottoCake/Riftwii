@@ -6372,6 +6372,9 @@ msgstr "友だちの部屋で遊びます。"
 msgid "See a friend's game. Your controllers stay off."
 msgstr "友だちのゲームを観戦します。コントローラーはオフのままです。"
 
+msgid "Looking for rooms..."
+msgstr "部屋を探しています..."
+
 msgid "This Wii"
 msgstr "このWii"
 

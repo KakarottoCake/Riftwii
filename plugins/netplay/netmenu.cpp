@@ -139,11 +139,15 @@ void Screen::join(uint32_t now) {
     else text(left, 215, half, tr("Watch only"));
     button(Connect, left + half + 10, 206, half, 40, tr("Connect"), true);
     text(left, 253, width, tr("Rooms on your home network"), 17, RWP_COLOR_ACCENT);
+    // Rooms that stopped announcing drop out, and the rest close up the gap.
+    int shown = 0;
     for (unsigned index = 0; index < 3; ++index) {
         const Nearby& item = session.nearby[index];
-        if (item.endpoint.ip && now - item.seen < timeout_ms)
-            button(static_cast<Action>(NearbyOne + index), left, 277 + index * 41, width, 37, item.label);
+        if (!item.endpoint.ip || now - item.seen >= timeout_ms) continue;
+        button(static_cast<Action>(NearbyOne + index), left, 277 + shown * 41, width, 37, item.label);
+        ++shown;
     }
+    if (!shown) text(left, 290, width, tr("Looking for rooms..."), 16, RWP_COLOR_INK_SOFT);
     prompt(RWP_KEY_PLUS, tr("Connect"));
 }
 

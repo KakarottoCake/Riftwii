@@ -6372,6 +6372,9 @@ msgstr "친구의 방에서 플레이합니다."
 msgid "See a friend's game. Your controllers stay off."
 msgstr "친구의 게임을 관전합니다. 컨트롤러는 꺼진 채로 둡니다."
 
+msgid "Looking for rooms..."
+msgstr "방을 찾는 중..."
+
 msgid "This Wii"
 msgstr "이 Wii"
 
