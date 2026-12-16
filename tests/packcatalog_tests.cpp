@@ -13,6 +13,8 @@ std::vector<riftwii::wii::PackFile> files;
 std::map<std::string, std::string> contents;
 std::vector<std::string> reads;
 unsigned enumerations = 0;
+unsigned build_listings = 0;
+bool usb_drive = false;
 // The list an earlier catalog of the same look handed to the listing.
 const std::vector<riftwii::wii::PackFile>* earlier_files_given = nullptr;
 std::vector<riftwii::wii::CodeBuildFile> builds = {
@@ -43,7 +45,12 @@ std::string ReadPackText(const std::string& path) {
 }
 
 std::vector<CodeBuildFile> ListCodeBuilds() {
+    ++build_listings;
     return builds;
+}
+
+bool usb_volume_ready() {
+    return usb_drive;
 }
 }
 
@@ -207,5 +214,39 @@ int main() {
     const PackageCatalog filtered = ReadPackageCatalog();
     expect(filtered.code_builds.size() == 1 && filtered.code_builds[0].picked,
            "folder checks ignore case and retain a code build chosen by hand");
+
+    // The USB drive's part takes the code builds the card's part listed, as
+    // they were before packs left any out, when no USB drive was mounted for
+    // either part: only a drive could add a virtual SD card holding one.
+    files = {{"card.xml", "sd:/riivolution/card.xml", "<wiidisc version=\"1\" root=\"/mod/\">" + options + "</wiidisc>", true}};
+    builds = {{"mod/codes/RMGE01.gct", "mod", "sd:/mod/codes", "sd:/mod/codes/RMGE01.gct", "RMGE01", false},
+              {"rex_/RSBE01.GCT", "rex_", "vsd:/rex_", "vsd:/rex_/RSBE01.GCT", "RSBE01", false}};
+    usb_drive = false;
+    build_listings = 0;
+    const PackageCatalog card_part = ReadPackageCatalog();
+    expect(build_listings == 1 && card_part.code_builds.size() == 1, "the card's part lists the builds and a pack's folder leaves one out");
+    expect(card_part.found_code_builds.size() == 2 && !card_part.found_with_usb,
+           "the card's part keeps the builds as listed, before packs left any out");
+    files.push_back({"other.xml", "sd:/riftwii/riifs/server/other.xml", "<wiidisc><id game=\"RMC\"/></wiidisc>", true});
+    files[0].text = "<wiidisc><id game=\"RMC\"/></wiidisc>";  // the pack no longer reads sd:/mod
+    riftwii::PackIndex reused_index;
+    const PackageCatalog reused = ReadPackageCatalog(&reused_index, &card_part);
+    expect(build_listings == 1, "with no USB drive the second part does not list the builds again");
+    expect(reused.code_builds.size() == 2, "the packs of the second part decide which builds are left out");
+    expect(reused.found_code_builds.empty(), "only a look's first catalog keeps the found builds");
+    expect(reused_index.has_packs("RMGE01") && reused_index.has_packs("RSBE01"), "the reused builds mark their games");
+
+    usb_drive = true;
+    ReadPackageCatalog(nullptr, &card_part);
+    expect(build_listings == 2, "a USB drive mounted since the card's part means a fresh list");
+    const PackageCatalog card_with_drive = ReadPackageCatalog();
+    expect(build_listings == 3 && card_with_drive.found_with_usb, "the card's part notes a USB drive mounted then");
+    usb_drive = false;
+    ReadPackageCatalog(nullptr, &card_with_drive);
+    expect(build_listings == 4, "a USB drive mounted for the card's part means a fresh list");
+    PackageCatalog unfinished = card_part;
+    unfinished.ready = false;
+    ReadPackageCatalog(nullptr, &unfinished);
+    expect(build_listings == 5, "an unfinished earlier catalog is not taken from");
     return failures == 0 ? 0 : 1;
 }
