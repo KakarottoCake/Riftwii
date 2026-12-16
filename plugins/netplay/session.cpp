@@ -201,8 +201,9 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
             packet.members[packet.recipient].token.get() != room.roster.members[index].token.get()) return;
         if (packet.type == Type::Leave && (page == Page::Room || page == Page::Starting)) {
             room.remove(index);
-            if (page == Page::Starting && !playable(room.roster))
-                call_off(now, tr("A player left, so the game did not start."));
+            // Every console already saved the old player list, so even a
+            // room that is still playable starts over from the room.
+            if (page == Page::Starting) call_off(now, tr("A player left, so the game did not start."));
         }
         if (packet.type == Type::Ack && page == Page::Starting) room.acknowledged[index] = true;
         if (packet.type == Type::Pong && now - packet.echo.get() <= timeout_ms) {

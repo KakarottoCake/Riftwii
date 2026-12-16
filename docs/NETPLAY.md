@@ -36,6 +36,13 @@ the card by an earlier session is ignored, with a line in `boot.log`, so a
 later plain Play is never netplay by surprise. The test build's autorun
 still reads a file put there by hand.
 
+GameCube netplay runs through its own `gcnet` add-on (`gcnet.<version>.rwp`,
+next to the other plugins in `apps/riftwii/plugins/`), while normal GameCube
+launches use the `gamecube` add-on. Features netplay cannot use (real or
+external memory cards, Broadband Adapter LAN play, Triforce arcade, and
+multi-program or bonus-disc launches) are omitted from `gcnet` and refused
+cleanly if requested ([PLUGINS.md](PLUGINS.md#the-gcnet-plugin)).
+
 ## Playing by address
 
 Use matching builds, the same game and revision, a single ISO or RVZ and

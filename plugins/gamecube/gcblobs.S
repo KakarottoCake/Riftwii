@@ -11,19 +11,31 @@
     .balign 32
     .global riftwii_gc_zst
 riftwii_gc_zst:
+#if GC_NETPLAY
+    .incbin "riftwii_gc_net.zst"
+#else
     .incbin "riftwii_gc.zst"
+#endif
 riftwii_gc_zst_end:
 
     .balign 32
     .global riftwii_gc_rvz_zst
 riftwii_gc_rvz_zst:
+#if GC_NETPLAY
+    .incbin "riftwii_gc_net_rvz.zst"
+#else
     .incbin "riftwii_gc_rvz.zst"
+#endif
 riftwii_gc_rvz_zst_end:
 
     .balign 32
     .global riftwii_gc_rvz_rel
 riftwii_gc_rvz_rel:
+#if GC_NETPLAY
+    .incbin "riftwii_gc_net_rvz.rel"
+#else
     .incbin "riftwii_gc_rvz.rel"
+#endif
 riftwii_gc_rvz_rel_end:
 
     .balign 4

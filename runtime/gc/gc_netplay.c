@@ -579,3 +579,19 @@ int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, ui
     }
     return 1;
 }
+
+uint32_t gc_net_pad_reset_mask(struct gc_netplay* play, uint32_t enabled, const uint8_t* status) {
+    uint32_t seats, local_mask, mask = 0;
+    if (!play || !play->pad_reset || !status) return 0;
+    seats = play->seats ? play->seats : 1u;
+    if (seats > 4u) seats = 4u;
+    local_mask = 0xffffffffu << (32u - seats);
+    if ((play->pad_reset_done & local_mask) == local_mask) return 0;
+    play->pad_reset_done |= enabled & local_mask;
+    for (uint32_t port = 0; port < seats; ++port) {
+        const uint32_t bit = 0x80000000u >> port;
+        if (!(play->pad_reset_done & bit) && status[port * 12u + 10u] == 0xffu) mask |= bit;
+    }
+    play->pad_reset_done |= mask;
+    return mask;
+}

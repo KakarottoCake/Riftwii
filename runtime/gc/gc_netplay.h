@@ -135,6 +135,10 @@ struct gc_netplay {
      * whichever thread asked. */
     uint32_t pending_music, delivering_music;
     uint32_t music_dest, music_offset, music_bytes;
+    /* One-shot PADReset for local seats whose physical port stayed disabled in
+     * EnabledBits after PADInit (games that only call PADReset when PADRead
+     * reports PAD_ERR_NO_CONTROLLER, which gc_net_pads hides from the game). */
+    uint32_t pad_reset, pad_reset_done;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 
@@ -222,6 +226,7 @@ void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash);
 int gc_net_due(const struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base);
 int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, uint32_t video_wait);
+uint32_t gc_net_pad_reset_mask(struct gc_netplay* play, uint32_t enabled, const uint8_t* status);
 
 #ifdef __cplusplus
 }

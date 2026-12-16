@@ -36,23 +36,47 @@ _gc_blob_start:
     .long front_hook_hot_reset - _gc_blob_start
     /* The word after front_di_common is 0: the DI start slots are the loader's own MEM1 piece (gc_layout.h). */
     .long gc_alarm_ogc - _gc_blob_start, front_di_common - _gc_blob_start, 0
+#if GC_PROGRAMS
     .long front_hook_boot_dol - _gc_blob_start, front_replay_boot_dol - _gc_blob_start
     .long front_continue_boot_dol - _gc_blob_start
+#else
+    .long 0, 0, 0
+#endif
     .long front_hook_stop_motor - _gc_blob_start
     .long front_hook_si_probe - _gc_blob_start, front_replay_si_probe - _gc_blob_start
     .long front_continue_si_probe - _gc_blob_start
+#if GC_PROGRAMS
     .long front_hook_program - _gc_blob_start, front_replay_program - _gc_blob_start
     .long front_continue_program - _gc_blob_start, gc_program_saved - _gc_blob_start
+#else
+    .long 0, 0, 0, 0
+#endif
     .long front_replay_fatal - _gc_blob_start, front_continue_fatal - _gc_blob_start
+#if GC_TRIFORCE
     .long gc_tri_table - _gc_blob_start
+#else
+    .long 0
+#endif
+#if GC_PROGRAMS
     .long front_hook_tgc_start - _gc_blob_start, front_replay_tgc_start - _gc_blob_start
     .long front_continue_tgc_start - _gc_blob_start
+#else
+    .long 0, 0, 0
+#endif
     .long gc_veneers - _gc_blob_start, gc_front_end - _gc_blob_start, gc_fatal_report - _gc_blob_start
+#if GC_NETPLAY
     .long front_hook_net_frame - _gc_blob_start, front_replay_net_frame - _gc_blob_start, front_continue_net_frame - _gc_blob_start
     .long front_hook_net_clock - _gc_blob_start
     .long front_hook_net_tick - _gc_blob_start
     .long front_hook_net_poll - _gc_blob_start
     .long front_hook_net_push - _gc_blob_start
+#else
+    .long 0, 0, 0
+    .long 0
+    .long 0
+    .long 0
+    .long 0
+#endif
 
 /* The assembler groups the front's header and tables (0), replay slots
  * (1) and veneers (2) before the body (3). Each veneer starts as four
@@ -90,14 +114,21 @@ front_continue_\name:
     .irp name,load_queued,load_alloc,load_callbacks,load_callbacks_done
     GC_FRONT \name, gc_hook_\name
     .endr
-    .irp name,ai_dma,pad_read,ar_dma,fatal,vi_configure,projection,pad_motor,reset_system,boot_dol,si_probe,program,tgc_start
+    .irp name,ai_dma,pad_read,ar_dma,fatal,vi_configure,projection,pad_motor,reset_system,si_probe
     GC_FRONT \name, gc_hook_\name, gc_replay_\name
     .endr
+#if GC_PROGRAMS
+    .irp name,boot_dol,program,tgc_start
+    GC_FRONT \name, gc_hook_\name, gc_replay_\name
+    .endr
+#endif
+#if GC_NETPLAY
     GC_FRONT net_frame, gc_hook_net_frame, gc_replay_net_frame
     GC_FRONT net_clock, gc_hook_net_clock
     GC_FRONT net_tick, gc_hook_net_tick
     GC_FRONT net_poll, gc_hook_net_poll
     GC_FRONT net_push, gc_hook_net_push
+#endif
 
 /* A libogc store is mid-function. A stray jump needs the original CTR
  * and r12 in the crash report. Save both before the far jump, leaving
@@ -253,6 +284,7 @@ gc_hook_ai_dma:
     addi 1, 1, 0x20
     b gc_replay_ai_dma
 
+#if GC_NETPLAY
 gc_hook_net_tick:
     mflr 4
     bl 1f
@@ -299,6 +331,7 @@ gc_hook_net_frame:
     addi 1, 1, 0x20
 gc_replay_net_frame:
     .space 16
+#endif
 
 /* u32 PADRead(PADStatus status[4]): the original through its replay
  * slot, then gc_on_pad_read(ctx, status, its result). */
@@ -526,6 +559,7 @@ gc_hook_reset_system:
 gc_replay_reset_system:
     .space 16  /* loader-written jump to the MEM1 replay */
 
+#if GC_PROGRAMS
 /* __OSBootDolSimple(doloffset, restartCode, regionStart, regionEnd,
  * argsUseDefault, argc, argv), where the SDK's OSExec and its restart into
  * another program both end: gc_on_boot_dol(ctx, args) gets the seven (the
@@ -660,6 +694,7 @@ gc_replay_program:
     .globl gc_program_saved
 gc_program_saved:
     .fill GC_PROGRAM_SAVED_BYTES / 4, 4, 0
+#endif
 
 /* The SDK's reset routine(code << 3), in place of the write to PI's reset
  * register: gc_on_hot_reset(ctx, code) restarts the game and never
@@ -970,6 +1005,7 @@ gc_exi_table:
     GC_EXI_ENTRY 10
     .subsection 3
 
+#if GC_TRIFORCE
 /* A Triforce arcade game's replaced SDK functions (gc_tri.h): the same
  * four-word hook as the EXI ones, but gc_tri_common hands gc_on_tri(ctx,
  * fn, args) the game's r3..r10 in args[0..7] (SITransfer has seven
@@ -1071,6 +1107,7 @@ gc_tri_table:
     GC_TRI_ENTRY 13
     GC_TRI_ENTRY 14
     .subsection 3
+#endif
 
 /* Cooperative I/O continuation. The switch is an ordinary ABI call:
  * volatile registers belong to its caller; r14-r31, CR and LR survive.
