@@ -6306,8 +6306,8 @@ msgstr "Muestra solo juegos de GameCube de las carpetas de red porque la búsque
 msgid "A GameCube game goes in a folder of its own, as sd:/games/<its ID>/game.iso."
 msgstr "Un juego de GameCube va en su propia carpeta, como sd:/games/<su ID>/game.iso."
 
-msgid "No games are looked for: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
-msgstr "No se buscan juegos: en Ajustes > Unidades, Juegos en la tarjeta SD y Juegos en una unidad USB están en No buscar."
+msgid "No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look."
+msgstr "No se buscan juegos en la tarjeta SD ni en una unidad USB: en Ajustes > Unidades, Juegos en la tarjeta SD y Juegos en una unidad USB están en No buscar."
 
 msgid "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them."
 msgstr "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio cuando Ajustes > Unidades > Juegos en una unidad USB esté en Buscarlos."

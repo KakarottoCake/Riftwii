@@ -3135,7 +3135,7 @@ private:
 		const bool sdOff = riftwii::wii::Settings().sd_games == "off";
 		const bool usbOff = riftwii::wii::Settings().usb_games == "off";
 		if (sdOff && usbOff)
-			return tr("No games are looked for: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look.");
+			return tr("No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look.");
 		if (sdOff)
 			return std::string(tr("No games found yet. The SD card is not searched (Settings > Drives > Games on the SD card). Put your games (WBFS, ISO or RVZ) in wbfs or games on the USB drive, then use Settings > Drives > Look for games again.")) + " " + tr("A GameCube game goes in a folder of its own, as usb:/games/<its ID>/game.iso.");
 		if (usbOff)
