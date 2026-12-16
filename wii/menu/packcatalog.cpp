@@ -74,7 +74,7 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
     // card swapped mid-scan leaves this whole look out of date, the reused
     // packs too; the menu scans again once it sees the card come back.)
     const bool usb_mounted = usb_volume_ready();
-    const bool same_builds = earlier && earlier->ready && !earlier->found_with_usb && !usb_mounted;
+    const bool same_builds = earlier && earlier->ready && earlier->builds_reusable && !usb_mounted;
     if (same_builds) {
         catalog.code_builds = earlier->found_code_builds;
         logf("Code builds: the list read for the SD card's part (%u build(s)) was used again: no USB drive is mounted\n",
@@ -84,7 +84,7 @@ PackageCatalog ReadPackageCatalog(PackIndex* index, const PackageCatalog* earlie
     }
     if (!earlier) {
         catalog.found_code_builds = catalog.code_builds;
-        catalog.found_with_usb = usb_mounted;
+        catalog.builds_reusable = !usb_mounted;
     }
     if (index) {
         for (const CodeBuildFile& build : catalog.code_builds) index->add_game(build.game_id);
