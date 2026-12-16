@@ -176,6 +176,38 @@ void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes)
     ++play->music_next;
 }
 
+/* A stream of aligned pieces inside one file, up to `chunk` bytes each. */
+static void gc_net_stream_range(struct gc_netplay* play, uint32_t start, uint32_t size, uint32_t chunk) {
+    for (unsigned index = 0; index < 8u; ++index) {
+        if (play->streams[index].start == start) {
+            play->streams[index].size = size;
+            play->streams[index].chunk = chunk;
+            return;
+        }
+    }
+    struct gc_net_idsp* stream = &play->streams[play->next_stream++ % 8u];
+    stream->start = start;
+    stream->size = size;
+    stream->chunk = chunk;
+}
+
+/* Movie (THP) and streamed sound (HAL's HPS) files are paced by the
+ * console's own render and sound hardware, so their reads run in the
+ * music lane. Recognize their headers when a read delivers them; the
+ * whole file's span comes from the FST so a file after it stays out. */
+int gc_net_stream_kind(const uint8_t* data, uint32_t bytes) {
+    if (bytes >= 4u && data[0] == 'M' && data[1] == 'T' && data[2] == 'H' && data[3] == 'P') return 1;
+    if (bytes >= 8u && data[0] == 0x20u && data[1] == 'H' && data[2] == 'A' && data[3] == 'L' &&
+        data[4] == 'P' && data[5] == 'S' && data[6] == 'T' && data[7] == 0)
+        return 1;
+    return 0;
+}
+
+void gc_net_stream_span(struct gc_netplay* play, uint32_t start, uint32_t size) {
+    if (!size || start > UINT32_MAX - size) return;
+    gc_net_stream_range(play, start, size, size);
+}
+
 /* Some games queue stereo IDSP audio chunks from the sound interrupt
  * into their own file queue and issue the follow-up reads from the main
  * loop. The 12-byte IDSP header gives the interleave and one channel's
@@ -194,17 +226,7 @@ void gc_net_idsp_header(struct gc_netplay* play, uint32_t offset, const uint8_t*
     if (chunks > (UINT32_MAX - offset - header) / (2u * chunk)) return;
     uint32_t start = offset + header;
     uint32_t size = 2u * chunks * chunk;
-    for (unsigned index = 0; index < 8u; ++index) {
-        if (play->streams[index].start == start) {
-            play->streams[index].size = size;
-            play->streams[index].chunk = chunk;
-            return;
-        }
-    }
-    struct gc_net_idsp* stream = &play->streams[play->next_stream++ % 8u];
-    stream->start = start;
-    stream->size = size;
-    stream->chunk = chunk;
+    gc_net_stream_range(play, start, size, chunk);
 }
 
 /* Taking the entry keeps a later game read of the same bytes in the
