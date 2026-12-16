@@ -60,13 +60,19 @@ int main() {
     host.watchers = 0;
     assert(room.join(hello, remote, 53832, 101) == Reason::WatchersOff);
     host.watchers = 1;
-    for (unsigned index = 0; index < 8; ++index)
+    for (unsigned index = 0; index < 2; ++index)
         assert(room.join(hello, remote, 53832 + index, 101) == Reason::Ok);
-    assert(room.join(hello, remote, 53840, 101) == Reason::Full);
-    assert(!playable(host));
+    // GameCube links four consoles at most, watchers included.
+    assert(room.join(hello, remote, 53834, 101) == Reason::Full);
+    assert(playable(host));
+    // A console that comes back with a new token replaces its old entry.
+    Packet again = hello;
+    again.members[0].token.set(77);
+    assert(room.join(again, remote, 53833, 102) == Reason::Ok);
+    assert(host.count == 4 && host.members[3].token.get() == 77);
     room.expire(5100);
-    assert(host.count == 9 && host.members[1].port.get() == 53832);
-    room.expire(5101);
+    assert(host.count == 3 && host.members[1].port.get() == 53832);
+    room.expire(5102);
     assert(host.count == 1 && !room.ready());
     host.cube = hello.cube = 0;
     assert(join(hello) == Reason::Ok && !playable(host));
@@ -74,6 +80,11 @@ int main() {
     assert(room.join(hello, remote + 1, 53833, 200) == Reason::Ok);
     assert(room.join(hello, remote + 2, 53834, 200) == Reason::Full);
     assert(config(host, 53830, 0, 0).other_lines[0] == "watcher 192.168.1.2");
+    // Wii takes two watchers at most.
+    hello.members[0].seats = 0;
+    assert(room.join(hello, remote + 3, 53835, 200) == Reason::Ok);
+    assert(room.join(hello, remote + 4, 53836, 200) == Reason::Full);
+    assert(playable(host));
     // Wii: Normal keeps the tuned minimum delay, Smooth adds 4 frames.
     host.slack = 4;
     assert(config(host, 53830, 0, 0).slack == 0);

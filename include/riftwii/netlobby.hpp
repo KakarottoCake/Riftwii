@@ -11,7 +11,9 @@ namespace riftwii::lobby {
 
 constexpr unsigned max_members = 12;
 constexpr unsigned timeout_ms = 5000;
-enum class Type : uint8_t { Announce, Hello, Welcome, Refuse, Roster, Ping, Pong, Leave, Start, Ack };
+// Start asks every console to save its settings and answer Ack; Go, sent
+// only once all have, starts the countdown everywhere.
+enum class Type : uint8_t { Announce, Hello, Welcome, Refuse, Roster, Ping, Pong, Leave, Start, Ack, Go };
 enum class Reason : uint8_t { Ok, Build, Game, Mods, Full, WatchersOff };
 
 // Byte-only wire fields keep the layout identical on PowerPC and the host.

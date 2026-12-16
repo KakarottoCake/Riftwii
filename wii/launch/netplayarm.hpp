@@ -10,7 +10,10 @@
 namespace riftwii::wii {
 
 void ArmNetplay();
+void DisarmNetplay();
 bool NetplayArmed();
+// Whether this launch plays netplay: the file is there and armed. The arm
+// is used up here, so only the launch right after the room can use it.
 // One log line when a launch finds the file but nothing armed it.
 bool NetplayFileUsable(const char* path);
 

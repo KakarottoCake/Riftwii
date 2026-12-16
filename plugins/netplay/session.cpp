@@ -28,6 +28,18 @@ void network(void* arg) {
     auto& session = *static_cast<Session*>(arg);
     char message[160]{};
     session.online = host().net_ready(message, sizeof(message)) != 0;
+    // RiftWii's own reason (wii/core/pluginhost.cpp NetReady): the
+    // Downloads switch is off, which netplay is told apart from.
+    // The plugin runtime has no strstr; NetReady's text starts with it.
+    const char prefix[] = "downloads are off";
+    bool starts = true;
+    for (unsigned index = 0; prefix[index]; ++index) {
+        if (message[index] != prefix[index]) {
+            starts = false;
+            break;
+        }
+    }
+    session.downloads_off = !session.online && starts;
 }
 
 void map_port(void* arg) {
@@ -70,9 +82,13 @@ void Session::init(const rwp_netplay_request& request) {
 }
 
 bool Session::open(bool create, bool watch) {
-    online = false;
+    online = downloads_off = false;
     wait();
     if (host().background_start(network, this) == 0) wait();
+    if (downloads_off) {
+        error = tr("Netplay needs the network. Turn on Settings > Online > Downloads.");
+        return false;
+    }
     if (!online || !host().net_local_ip()) {
         error = tr("Not connected to the network. Check the Wii's Internet settings.");
         return false;
@@ -148,9 +164,22 @@ void Session::start(uint32_t now) {
         error = tr("Could not save netplay.txt. Check that the SD card has room and can be written.");
         return;
     }
+    // Every console saves first and answers Ack; the countdown waits for
+    // the host's Go, sent only once all of them did, so no console starts
+    // the game alone.
+    for (bool& answered : room.acknowledged) answered = false;
     started = now;
     last_send = now - 1000;
-    page = hosting ? Page::Starting : Page::Ready;
+    page = Page::Starting;
+}
+
+void Session::call_off(uint32_t now, const char* why) {
+    // Back to the room on every console: a guest still waiting on Go goes
+    // back when the next roster comes, and the saved files go.
+    host().remove_path(path);
+    page = Page::Room;
+    last_send = now - 1000;
+    notice = why;
 }
 
 void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
@@ -170,7 +199,11 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
         const int index = room.find(sender.ip, sender.port);
         if (index < 0 || packet.session.get() != room.roster.session.get() ||
             packet.members[packet.recipient].token.get() != room.roster.members[index].token.get()) return;
-        if (packet.type == Type::Leave && page == Page::Room) room.remove(index);
+        if (packet.type == Type::Leave && (page == Page::Room || page == Page::Starting)) {
+            room.remove(index);
+            if (page == Page::Starting && !playable(room.roster))
+                call_off(now, tr("A player left, so the game did not start."));
+        }
         if (packet.type == Type::Ack && page == Page::Starting) room.acknowledged[index] = true;
         if (packet.type == Type::Pong && now - packet.echo.get() <= timeout_ms) {
             room.seen[index] = now;
@@ -197,13 +230,24 @@ void Session::receive(Packet& packet, Endpoint sender, uint32_t now) {
     last_host = now;
     if (packet.type == Type::Leave) error = refusal(Reason::Ok);
     if (packet.type == Type::Ping) send(packet, Type::Pong, server);
-    if (page == Page::Room && packet.type == Type::Roster) room.roster = packet;
+    if (packet.type == Type::Roster) {
+        // A roster while waiting on Go: the host called the start off.
+        if (page == Page::Starting) {
+            host().remove_path(path);
+            page = Page::Room;
+        }
+        if (page == Page::Room) room.roster = packet;
+    }
     if (packet.type == Type::Start && playable(packet)) {
         if (page == Page::Room) {
             room.roster = packet;
             start(now);
         }
-        if (page == Page::Ready) send(room.roster, Type::Ack, server);
+        if (page == Page::Starting) send(room.roster, Type::Ack, server);
+    }
+    if (packet.type == Type::Go && page == Page::Starting) {
+        page = Page::Ready;
+        started = now;
     }
 }
 
@@ -230,7 +274,21 @@ void Session::pump(uint32_t now) {
             }
         }
     }
-    if (browse || page == Page::Ready) return;
+    if (browse) return;
+    if (page == Page::Ready) {
+        // The host repeats Go through its countdown, so a guest that
+        // missed one still counts down.
+        if (hosting && now - last_send >= 120) {
+            last_send = now;
+            Packet message = room.roster;
+            for (unsigned index = 1; index < message.count; ++index) {
+                const auto& member = message.members[index];
+                message.recipient = index;
+                send(message, Type::Go, {member.ip.get(), static_cast<uint16_t>(member.port.get())});
+            }
+        }
+        return;
+    }
     if (!hosting) {
         if (now - last_host >= timeout_ms) error = refusal(Reason::Ok);
         if (page == Page::Connecting && now - last_send >= 400) {
@@ -244,9 +302,13 @@ void Session::pump(uint32_t now) {
     if (starting && room.ready()) {
         page = Page::Ready;
         started = now;
+        last_send = now - 1000;
         return;
     }
-    if (starting && now - started >= timeout_ms) error = refusal(Reason::Ok);
+    if (starting && now - started >= timeout_ms) {
+        call_off(now, tr("A player did not answer, so the game did not start. Try again."));
+        return;
+    }
     if (now - last_send < (starting ? 120u : 650u)) return;
     last_send = now;
     Packet message = room.roster;

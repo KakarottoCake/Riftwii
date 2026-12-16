@@ -6378,6 +6378,21 @@ msgstr "部屋を探しています..."
 msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
 msgstr "ネットプレイのポート(53790〜53798)がすべて使用中です。ほかの部屋を閉じてもう一度試してください。"
 
+msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
+msgstr "ネットプレイにはネットワークが必要です。設定 > オンライン > ダウンロードをオンにしてください。"
+
+msgid "A player left, so the game did not start."
+msgstr "プレイヤーが抜けたため、ゲームは始まりませんでした。"
+
+msgid "A player did not answer, so the game did not start. Try again."
+msgstr "応答しないプレイヤーがいたため、ゲームは始まりませんでした。もう一度試してください。"
+
+msgid "Getting everyone ready..."
+msgstr "みんなの準備をしています..."
+
+msgid "Can't look for rooms here. Type the host's address."
+msgstr "ここでは部屋を探せません。ホストのアドレスを入力してください。"
+
 msgid "This Wii"
 msgstr "このWii"
 

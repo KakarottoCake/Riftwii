@@ -39,16 +39,18 @@ struct Session {
     Endpoint server;
     uint16_t port = 0;
     int socket = -1, discovery = -1;
-    bool hosting = false, mapped = false, online = false;
+    bool hosting = false, mapped = false, online = false, downloads_off = false;
     char external[32]{};
     uint32_t last_send = 0, last_host = 0, started = 0;
-    const char* error = nullptr;
+    const char* error = nullptr;   // shown, then the room closes
+    const char* notice = nullptr;  // shown, and the room stays
 
     void init(const rwp_netplay_request& request);
     bool open(bool create, bool watch);
     void connect(Endpoint endpoint);
     void pump(uint32_t now);
     void start(uint32_t now);
+    void call_off(uint32_t now, const char* why);
     void leave(bool launch);
     bool save();
     void send(Packet packet, Type type, Endpoint target);

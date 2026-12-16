@@ -147,7 +147,11 @@ void Screen::join(uint32_t now) {
         button(static_cast<Action>(NearbyOne + index), left, 277 + shown * 41, width, 37, item.label);
         ++shown;
     }
-    if (!shown) text(left, 290, width, tr("Looking for rooms..."), 16, RWP_COLOR_INK_SOFT);
+    // Without the search port (another program holds it) a typed address
+    // still works.
+    const char* empty = session.discovery >= 0 ? tr("Looking for rooms...")
+                                               : tr("Can't look for rooms here. Type the host's address.");
+    if (!shown) text(left, 290, width, empty, 16, RWP_COLOR_INK_SOFT);
     prompt(RWP_KEY_PLUS, tr("Connect"));
 }
 
@@ -223,7 +227,9 @@ void Screen::room(uint32_t now) {
     const bool ready = playable(roster);
     text(right + 4, 307, side - 8, tr("Same game / Same mods"), 15, RWP_COLOR_ACCENT);
     text(right + 4, 326, side - 8, ready ? tr("Connected") : tr("Waiting for players"), 15);
-    if (session.hosting) {
+    if (session.page == Page::Starting) {
+        text(right + 5, 356, side - 10, tr("Getting everyone ready..."), 16, RWP_COLOR_INK, 2);
+    } else if (session.hosting) {
         button(edit && ready ? Start : None, right, 351, side, 46, tr("Start game"), ready);
         if (edit && ready) prompt(RWP_KEY_PLUS, tr("Start game"));
     } else text(right + 5, 356, side - 10, tr("Waiting for the host to start"), 16, RWP_COLOR_INK, 2);
@@ -350,10 +356,18 @@ bool Screen::loop() {
         const uint32_t now = host().milliseconds();
         session.pump(now);
         if (session.error) {
-            host().ask_choice(tr("Netplay"), session.error, tr("OK"), nullptr);
+            // Leave first, so the others hear it before the popup waits
+            // for this player.
+            const char* why = session.error;
             session.error = nullptr;
             session.leave(false);
             focus = 0;
+            host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
+        }
+        if (session.notice) {
+            const char* why = session.notice;
+            session.notice = nullptr;
+            host().ask_choice(tr("Netplay"), why, tr("OK"), nullptr);
         }
         if (session.page == Page::Ready && now - session.started >= 3000) {
             launch = true;

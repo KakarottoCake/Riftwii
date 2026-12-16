@@ -45,7 +45,7 @@ unsigned watching(const Packet& packet) {
 
 bool valid(const Packet& packet, unsigned bytes) {
     static_assert(sizeof(Packet) < 1000 && alignof(Packet) == 1);
-    if (bytes != sizeof(Packet) || std::memcmp(packet.magic, "RWL\1", 4) || packet.type > Type::Ack ||
+    if (bytes != sizeof(Packet) || std::memcmp(packet.magic, "RWL\1", 4) || packet.type > Type::Go ||
         packet.reason > Reason::WatchersOff || packet.count < 1 || packet.count > max_members ||
         packet.recipient >= packet.count || packet.cube > 1 || packet.watchers > 1 || packet.free > 4 ||
         (packet.slack != 2 && packet.slack != 4 && packet.slack != 8) || !printable(packet.game) ||
@@ -85,14 +85,23 @@ Reason Room::join(const Packet& hello, uint32_t ip, unsigned port, uint32_t now)
     const Member& guest = hello.members[0];
     const int previous = find(ip, port);
     if (previous >= 0) {
-        if (guest.token.get() != roster.members[previous].token.get()) return Reason::Full;
-        seen[previous] = now;
-        return Reason::Ok;
+        if (guest.token.get() == roster.members[previous].token.get()) {
+            seen[previous] = now;
+            return Reason::Ok;
+        }
+        // The same console came back (it left and joined again before
+        // its old entry timed out): the new one takes its place.
+        remove(previous);
     }
     if (!guest.seats && !roster.watchers) return Reason::WatchersOff;
     const unsigned observers = watching(roster);
-    if (roster.count >= max_members || players(roster) + guest.seats > 4 || (!guest.seats && observers >= 8) ||
-        (!roster.cube && guest.seats && roster.count - observers >= 2)) return Reason::Full;
+    // The same limits playable() starts with: GameCube links four consoles
+    // at most, watchers included; Wii takes one other player and two
+    // watchers.
+    const bool cube_full = roster.cube && roster.count >= 4;
+    const bool wii_full = !roster.cube && (guest.seats ? roster.count - observers >= 2 : observers >= 2);
+    if (roster.count >= max_members || players(roster) + guest.seats > 4 || cube_full || wii_full)
+        return Reason::Full;
     Member& member = roster.members[roster.count];
     member = guest;
     member.ip.set(ip);

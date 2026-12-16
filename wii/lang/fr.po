@@ -6378,6 +6378,21 @@ msgstr "Recherche de salons..."
 msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
 msgstr "Tous les ports du jeu en réseau (53790 à 53798) sont utilisés. Fermez l’autre salon et réessayez."
 
+msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
+msgstr "Le jeu en réseau a besoin du réseau. Activez Paramètres > En ligne > Téléchargements."
+
+msgid "A player left, so the game did not start."
+msgstr "Un joueur est parti, la partie n’a donc pas commencé."
+
+msgid "A player did not answer, so the game did not start. Try again."
+msgstr "Un joueur n’a pas répondu, la partie n’a donc pas commencé. Réessayez."
+
+msgid "Getting everyone ready..."
+msgstr "Préparation de tout le monde..."
+
+msgid "Can't look for rooms here. Type the host's address."
+msgstr "Impossible de chercher des salons ici. Saisissez l’adresse de l’hôte."
+
 msgid "This Wii"
 msgstr "Cette Wii"
 

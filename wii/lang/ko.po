@@ -6378,6 +6378,21 @@ msgstr "방을 찾는 중..."
 msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
 msgstr "넷플레이 포트(53790~53798)가 모두 사용 중입니다. 다른 방을 닫고 다시 시도하세요."
 
+msgid "Netplay needs the network. Turn on Settings > Online > Downloads."
+msgstr "넷플레이에는 네트워크가 필요합니다. 설정 > 온라인 > 다운로드를 켜세요."
+
+msgid "A player left, so the game did not start."
+msgstr "플레이어가 나가서 게임이 시작되지 않았습니다."
+
+msgid "A player did not answer, so the game did not start. Try again."
+msgstr "응답하지 않은 플레이어가 있어 게임이 시작되지 않았습니다. 다시 시도하세요."
+
+msgid "Getting everyone ready..."
+msgstr "모두 준비하는 중..."
+
+msgid "Can't look for rooms here. Type the host's address."
+msgstr "여기서는 방을 찾을 수 없습니다. 호스트 주소를 입력하세요."
+
 msgid "This Wii"
 msgstr "이 Wii"
 

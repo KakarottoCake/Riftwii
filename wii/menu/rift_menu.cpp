@@ -7139,6 +7139,7 @@ static const char* const kNetplayPath = "sd:/riftwii/netplay.txt";
 
 static bool RemoveNetplayFiles()
 {
+	riftwii::wii::DisarmNetplay();
 	for (const char* suffix : {"", ".bak", ".part", ".bad"}) {
 		const std::string path = std::string(kNetplayPath) + suffix;
 		if (std::remove(path.c_str()) != 0 && errno != ENOENT) return false;
@@ -20343,6 +20344,11 @@ static int MenuHome(FrontendState& state)
 		} else if (dumpBtn.GetState() == STATE::CLICKED) {
 			menu = MENU_DUMP;
 		}
+		// A room that started a launch which was then called off (the mods
+		// could not be prepared, the player went back) leaves nothing armed
+		// for a later launch.
+		if (openRoom && startHandled && menu != MENU_LAUNCH && menu != MENU_BOOT && riftwii::wii::NetplayArmed())
+			RemoveNetplayFiles();
 		if (startHandled && startBtn.button.GetState() != STATE::CLICKED) openRoom = false;
 		if (bannerHeld && startHandled) {
 			// Start handled: staying on the page, it comes in now (the
