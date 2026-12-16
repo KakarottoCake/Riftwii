@@ -93,6 +93,39 @@ bool UnprotectIosCode(u16& was) {
     return false;
 }
 
+// IOS's code, from 0xD3400000 (MEM2's uncached mirror, where the patch is
+// written) to 0xD4000000.
+constexpr u32 kIosCodeFrom = 0xD3400000, kIosCodeTo = 0xD4000000;
+
+// Looks for the check in IOS's code through MEM2's cached mirror (the same
+// memory at 0x93400000). Through the uncached one every byte the search
+// reads is a trip to memory of its own: up to IOS58's check, about 6 MB in,
+// that took 0.59 s at every start on a vWii (13 Dec 2026). Cached, each
+// 32-byte line comes in one burst. The range is flushed from the cache
+// first, so no line cached earlier is read (one from while protection was
+// on would hold the fill pattern), and again afterwards, so no stale copy of
+// IOS's code stays behind for a later read. Flushed, not invalidated: under
+// an IOS that leaves the PowerPC MEM2 up to 0x935E0000, the range's start is
+// RiftWii's own memory, whose unwritten lines a flush writes out and an
+// invalidate would lose. The PowerPC never writes IOS's code through the
+// cache, so no line of it is dirty to be written back over it. It goes a
+// piece at a time, so only what it reads is flushed: the search stops at
+// the check, about halfway through. `at` is the offset from kIosCodeFrom,
+// the same in either mirror.
+bool FindNandCheckCached(std::size_t& at) {
+#if defined(GEKKO)
+    constexpr u32 kUncachedToCached = 0x40000000;
+#else
+    // The host tests map IOS's code once, at its uncached address.
+    constexpr u32 kUncachedToCached = 0;
+#endif
+    constexpr u32 kPiece = 64 * 1024;  // even, so the 2-byte steps stay on Thumb code
+    auto* code = reinterpret_cast<u8*>(kIosCodeFrom - kUncachedToCached);
+    constexpr u32 size = kIosCodeTo - kIosCodeFrom;
+    const auto flush = [code](std::size_t start, std::size_t length) { DCFlushRange(code + start, length); };
+    return find_nand_check_in_pieces(code, size, kPiece, at, flush);
+}
+
 enum class CloseResult {
     closed,       // the check is back as it was
     left,         // the word isn't ours to close, or the close didn't take
@@ -238,7 +271,6 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
             return false;
         }
     }
-    constexpr u32 kFrom = 0xD3400000, kTo = 0xD4000000;
     u16 protection = 0;
     if (!UnprotectIosCode(protection)) {
         messages.Add("%s: IOS%d's memory protection did not turn off; IOS is left as it is.\n", who, IOS_GetVersion());
@@ -251,12 +283,12 @@ bool OpenPermissions(const char* who, PermissionLog& messages) {
     if (!g_check.match) {
         messages.Add("%s: checking IOS%d's NAND permission code before opening it.\n", who, ios);
         std::size_t at = 0;
-        if (!find_nand_check(reinterpret_cast<const u8*>(kFrom), kTo - kFrom, at)) {
+        if (!FindNandCheckCached(at)) {
             write16(kMemProt, protection);
             messages.Add("%s: IOS%d's NAND permission check was not found.\n", who, ios);
             return false;
         }
-        const u32 match = kFrom + static_cast<u32>(at);
+        const u32 match = kIosCodeFrom + static_cast<u32>(at);
         const NandCheckStore store = nand_check_store(match);
         const u32 before = read32(store.word);
         // The search and store are separate reads. Never patch a branch
