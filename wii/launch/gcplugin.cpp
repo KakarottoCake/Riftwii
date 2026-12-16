@@ -56,6 +56,7 @@ namespace riftwii::wii {
 namespace {
 
 constexpr const char* kPluginName = "gamecube";
+constexpr const char* kNetplayPluginName = "gcnet";
 constexpr u64 kWiiMenuTitle = 0x0000000100000002ull;
 
 // The crash screen's card and strip (SetGcCrashScreen), as gc_crash.h
@@ -1059,6 +1060,10 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
             error = "Netplay needs an emulated card.";
             return false;
         }
+        if (image.exec || image.tgc_offset != 0) {
+            error = "Netplay does not support multi-program or bonus-disc launches.";
+            return false;
+        }
         const auto role = read_bba_test_settings(netplay_path).role;
         if (role != GC_NET_HOST && role != GC_NET_GUEST) {
             error = "Netplay needs a host or guest role.";
@@ -1363,18 +1368,25 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
     uint32_t error_code = RWP_GC_ERROR_NONE;
     request.error_code = &error_code;
 
+    const char* const plugin_name = playing ? kNetplayPluginName : kPluginName;
+    if (playing) {
+        logf("GameCube: starting with the gcnet add-on for netplay.\n");
+    } else {
+        logf("GameCube: starting with the gamecube add-on.\n");
+    }
     std::string message;
-    const int32_t result = plugin::Launch(kPluginName, &request, sizeof(request), message);
+    const int32_t result = plugin::Launch(plugin_name, &request, sizeof(request), message);
     active_launch = nullptr;
     active_packs = nullptr;
     if (result == RWP_LAUNCH_NO_MEMORY) {
-        logf("GameCube: the gamecube plugin ran out of memory: %s\n", reason);
+        logf("GameCube: the %s plugin ran out of memory: %s\n", plugin_name, reason);
         error = mem::LaunchOutOfMemoryMessage();
         return false;
     }
     if (result < 0) {
-        logf("GameCube games need RiftWii's gamecube plugin in %s (%s), and it could not be used: %s\n",
-             plugin::Directory().c_str(), plugin_file_name(kPluginName, RIFTWII_VERSION).c_str(), message.c_str());
+        logf("GameCube games need RiftWii's %s plugin in %s (%s), and it could not be used: %s\n",
+             plugin_name, plugin::Directory().c_str(), plugin_file_name(plugin_name, RIFTWII_VERSION).c_str(),
+             message.c_str());
         error = message;
         return false;
     }
@@ -1394,7 +1406,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, std::string
         logf("GameCube: the real card could not be prepared because its ID could not be written to SRAM.\n");
         error = tr("The real card could not be prepared. Check the card and try again.");
     } else {
-        error = reason[0] != '\0' ? reason : "the gamecube plugin did not start the game";
+        error = reason[0] != '\0' ? reason : (playing ? "the gcnet plugin did not start the game" : "the gamecube plugin did not start the game");
     }
     return false;
 }
