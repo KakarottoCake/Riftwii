@@ -1111,6 +1111,9 @@ static std::string HomeSourceNote(const std::string& v)
 {
 	if (v == "gamecube") {
 		// With the SD scan off, only the USB drive's games/ folder is read.
+		// Both off: only GameCube games on network shares are left.
+		if (riftwii::wii::Settings().sd_games == "off" && riftwii::wii::Settings().usb_games == "off")
+			return tr("Show only GameCube games on network shares because SD and USB game search are off.");
 		if (riftwii::wii::Settings().sd_games == "off")
 			return tr("Show only GameCube games from USB because SD game search is off.");
 		// With the USB drive off, only the SD card's games/ folder is read.
@@ -1519,6 +1522,8 @@ static std::vector<HomeRow> HomeRows(const FrontendState& state, bool ordered, b
 		const auto& game = state.emulators.games[i];
 		const bool onUsb = riftwii::is_usb_path(game.path);
 		if (source != "all" && source != (onUsb ? "usb" : "sd")) continue;
+		// Found before the USB drive was turned off: gone with it, before the rescan.
+		if (onUsb && riftwii::wii::Settings().usb_games == "off") continue;
 		add(game.name, HomeEntry::Kind::Emulator, i, game.key, nullptr);
 		rows.back().key = game.key;
 		rows.back().entry.searchName += " " + state.emulators.addons[game.emulator].file.system;
@@ -22440,17 +22445,16 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 		return it != settings.other.end() && it->second == "on";
 	};
 	// The values Games from offers (SD only while the SD card is searched,
-	// USB only while a USB drive is, GameCube while either is) and the
-	// GameCube memory cards this console has: the picker lists these and
-	// the handlers step through or take them, so the two always agree.
+	// USB only while a USB drive is; GameCube always, as network shares can
+	// hold GameCube games) and the GameCube memory cards this console has:
+	// the picker lists these and the handlers step through or take them, so
+	// the two always agree.
 	const auto homeSourceChoices = [&]() {
-		const bool sdOff = settings.sd_games == "off";
-		const bool usbOff = settings.usb_games == "off";
 		std::vector<std::string> sources{"all"};
-		if (!sdOff) sources.push_back("sd");
-		if (!usbOff) sources.push_back("usb");
+		if (settings.sd_games != "off") sources.push_back("sd");
+		if (settings.usb_games != "off") sources.push_back("usb");
 		sources.push_back("wii");
-		if (!sdOff || !usbOff) sources.push_back("gamecube");
+		sources.push_back("gamecube");
 		return sources;
 	};
 	const auto gcCardChoices = []() {
@@ -24383,10 +24387,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					// this setting (a std::string): wait for it before writing.
 					WaitForDriveScan(noteTxt);
 					settings.sd_games = settings.sd_games == "off" ? "on" : "off";
-					// Games from: SD would list nothing now (GameCube still lists USB games,
-					// unless the USB drive is off too).
-					if (settings.sd_games == "off" && (settings.home_source == "sd" ||
-						(settings.home_source == "gamecube" && settings.usb_games == "off")))
+					// Games from: SD would list nothing now (GameCube still lists USB games).
+					if (settings.sd_games == "off" && (settings.home_source == "sd"))
 						settings.home_source = "all";
 					// The note follows the value the row just changed to.
 					if (saveAndNote(settings.sd_games == "off"
@@ -24407,9 +24409,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					// As for the SD card's row: the scan reads this setting on its thread.
 					WaitForDriveScan(noteTxt);
 					settings.usb_games = settings.usb_games == "off" ? "on" : "off";
-					// Games from: USB would list nothing now, nor GameCube with the SD card off too.
-					if (settings.usb_games == "off" && (settings.home_source == "usb" ||
-						(settings.home_source == "gamecube" && settings.sd_games == "off")))
+					// Games from: USB would list nothing now (GameCube still lists SD and network games).
+					if (settings.usb_games == "off" && settings.home_source == "usb")
 						settings.home_source = "all";
 					if (saveAndNote(settings.usb_games == "off"
 						? tr("Skip the USB drive for a faster start: nothing on it is used.")

@@ -3212,6 +3212,13 @@ bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)
     // drive" problem for a drive that was never meant to be there.
     if (Settings().usb_games == "off") {
         release_usb_driver();
+        // What an earlier look found out about a drive (a Wii U's own, an
+        // unreadable one) no longer applies, so Home names none of it.
+        g_usb_partition_failures.clear();
+        g_usb_preferred_known = false;
+        g_usb_wiiu_drive = false;
+        g_usb_unreadable_devices.clear();
+        ForgetWfsDrive();
         logf("USB: not looking for a drive (Settings: Games on a USB drive is off)\n");
         error.clear();
         return true;
