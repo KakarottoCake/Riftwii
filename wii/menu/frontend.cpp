@@ -423,6 +423,7 @@ std::string ScanPackages(FrontendState& state, bool reuse_catalog, void (*step)(
         // Its copy of the code builds as found is only for a drive scan's
         // USB part; the menu keeps this catalog until the next scan.
         std::vector<CodeBuildFile>().swap(state.package_catalog.found_code_builds);
+        state.package_catalog.builds_reusable = false;
     }
     if (step) step("reading the pack snapshot");
     const PackageCatalog& catalog = state.package_catalog;

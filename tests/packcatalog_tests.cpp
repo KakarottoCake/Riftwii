@@ -225,7 +225,7 @@ int main() {
     build_listings = 0;
     const PackageCatalog card_part = ReadPackageCatalog();
     expect(build_listings == 1 && card_part.code_builds.size() == 1, "the card's part lists the builds and a pack's folder leaves one out");
-    expect(card_part.found_code_builds.size() == 2 && !card_part.found_with_usb,
+    expect(card_part.found_code_builds.size() == 2 && card_part.builds_reusable,
            "the card's part keeps the builds as listed, before packs left any out");
     files.push_back({"other.xml", "sd:/riftwii/riifs/server/other.xml", "<wiidisc><id game=\"RMC\"/></wiidisc>", true});
     files[0].text = "<wiidisc><id game=\"RMC\"/></wiidisc>";  // the pack no longer reads sd:/mod
@@ -240,7 +240,7 @@ int main() {
     ReadPackageCatalog(nullptr, &card_part);
     expect(build_listings == 2, "a USB drive mounted since the card's part means a fresh list");
     const PackageCatalog card_with_drive = ReadPackageCatalog();
-    expect(build_listings == 3 && card_with_drive.found_with_usb, "the card's part notes a USB drive mounted then");
+    expect(build_listings == 3 && !card_with_drive.builds_reusable, "the card's part notes a USB drive mounted then");
     usb_drive = false;
     ReadPackageCatalog(nullptr, &card_with_drive);
     expect(build_listings == 4, "a USB drive mounted for the card's part means a fresh list");
@@ -248,5 +248,11 @@ int main() {
     unfinished.ready = false;
     ReadPackageCatalog(nullptr, &unfinished);
     expect(build_listings == 5, "an unfinished earlier catalog is not taken from");
+    PackageCatalog released = card_part;
+    std::vector<CodeBuildFile>().swap(released.found_code_builds);
+    released.builds_reusable = false;
+    const PackageCatalog after_release = ReadPackageCatalog(nullptr, &released);
+    expect(build_listings == 6 && after_release.code_builds.size() == 2,
+           "a catalog that let go of its found builds is listed afresh, not taken as having none");
     return failures == 0 ? 0 : 1;
 }

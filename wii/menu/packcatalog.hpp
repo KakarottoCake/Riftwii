@@ -26,9 +26,10 @@ struct PackageCatalog {
     std::vector<CodeBuildFile> code_builds;
     // Kept only by a look's first catalog (the SD card's part), for the USB
     // drive's part: the code builds as ListCodeBuilds gave them, before packs
-    // left any out, and whether a USB drive was mounted then.
+    // left any out. `builds_reusable`: they are kept and no USB drive was
+    // mounted then, so the USB drive's part may take them over.
     std::vector<CodeBuildFile> found_code_builds;
-    bool found_with_usb = false;
+    bool builds_reusable = false;
     bool limited = false;
     bool ready = false;
 };
