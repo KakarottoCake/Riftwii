@@ -38,7 +38,18 @@ That is not necessarily the same rendered frame.
   reported `ckpt=1878`, `ldig=2888428702`, `lrd=10100`, `stop=0`, `desync=0`.
   The loader logged `rng 0x00000000`. The separately sampled word at
   `0x80a55d8c` differed (`0x6acc4b69` vs `0x39f91703`); it is not a verified
-  game-state check. The cause of the timing difference remains open.
+  game-state check.
+
+In a separate Sky Station run, both consoles waited before updates 92896,
+93016 and 93137 (`held_<update>_{h,g}.png`). The host showed one Star Bit
+and the guest two at all three stops, even though the current and previous
+controller inputs matched. This was not just a difference in picture timing.
+After the loader started clearing netplay memory, a trace still showed two
+full controller sweeps on the host versus one on the guest at update 10.
+Both had finished 11 reads per channel at update 9 and finished 13 versus
+12 at update 10. A network wait had left the next sweep in the same TV
+refresh. The gate now counts that sweep separately. A full Sky Station
+retest is still needed before calling the game synchronized.
 
 The loader logged `MEM1 16192 B, MEM2 9824 B`. At 60 updates per second,
 each console sent 8 packets and 254 payload bytes per second while idle
@@ -91,7 +102,7 @@ Before handing control to the game (while IOS stays alive via `preserve_current_
   - `KPADRead` / `KPADReadEx` (`find_kpad_read`): main frame gate.
   - `WPADProbe` (`find_wpad_probe`): reports connected state and extension type (`0` = core, `1` = Nunchuk, `2` = Classic, `-1` = none) for every seat `0..3` so remote seats appear connected locally even with no local Wii Remote there, and surplus local Wii Remotes (`phys_chan >= local_count`) appear disconnected (`-1`).
   - `KPADGetUnifiedWpadStatus` (`find_kpad_unified`) & `WPADRead` (`find_wpad_read`): synced raw statuses when used (e.g., Classic Controller games).
-- **Once-per-frame gate guard**: Games may poll multiple channels (`0..3`) per frame or re-read KPAD within the same VI frame (e.g., MKWii HOME watcher). Tracking both `chan_seen_mask` and `VI` `retraceCount` ensures the lockstep frame advances strictly once per game frame.
+- **Controller gate**: A repeated channel normally advances only after a TV refresh. After all four channels have been read, another channel-zero read from the caller that started the sweep also advances, even without a refresh. A separate HOME watcher does not trigger this exception.
 - **Synced & quantized `wnet_seat_input` (24 bytes/seat)**:
   - Wii Remote buttons (`hold`, `u16` / `u32` low 16 bits + unused upper bits, quantized/masked)
   - Pointer `pos_x`, `pos_y` (signed 10-bit quantized, step `1/256` covering `[-1.996, +1.996]`), `dpd_valid`

@@ -10,8 +10,26 @@
 #include "riftwii/wiinetconfig.hpp"
 #include "riftwii/wiinetsearch.hpp"
 #include "rtwnet.h"
+#include "wiinet/wnet_hook.h"
 
 namespace {
+
+void test_controller_sweep() {
+    rt_wnet_state state{};
+    constexpr uint32_t controller = 0x804cf884u;
+    constexpr uint32_t watcher = 0x8000781cu;
+    state.sweep_caller = controller;
+    state.chan_seen_mask = 1u;
+    assert(!wnet_starts_sweep(&state, 0, controller));
+    for (uint32_t channel = 1; channel < WNET_MAX_SEATS; ++channel) {
+        assert(!wnet_starts_sweep(&state, channel, controller));
+        state.chan_seen_mask |= 1u << channel;
+    }
+    assert(!wnet_starts_sweep(&state, 0, watcher));
+    assert(wnet_starts_sweep(&state, 0, controller));
+
+    assert(!wnet_starts_sweep(&state, 1, controller));
+}
 
 void test_setup_config() {
     riftwii::WiinetConfig config;
@@ -543,6 +561,7 @@ void test_finder_patterns() {
 }  // namespace
 
 int main() {
+    test_controller_sweep();
     test_setup_config();
     test_quantization();
     test_kpad_roundtrip_symmetry();
