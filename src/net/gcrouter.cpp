@@ -28,6 +28,37 @@ bool number(View text, unsigned maximum, unsigned& value) {
     return result.ec == std::errc{} && result.ptr == end && value <= maximum;
 }
 
+bool equals_ignore_case(View left, View right) {
+    if (left.size() != right.size()) return false;
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        auto lower = [](unsigned char c) -> unsigned char {
+            return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c - 'A' + 'a') : c;
+        };
+        if (lower(static_cast<unsigned char>(left[i])) != lower(static_cast<unsigned char>(right[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void next_line(View& text, View& line) {
+    const auto nl = text.find('\n');
+    if (nl == View::npos) {
+        line = text;
+        text = {};
+    } else {
+        line = text.substr(0, nl);
+        text.remove_prefix(nl + 1);
+    }
+    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+}
+
+View trim_spaces(View text) {
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.remove_suffix(1);
+    return text;
+}
+
 // Never follow a discovery reply to another machine or let a device
 // description inject a second HTTP header or an unbounded request path.
 bool url(View text, std::uint32_t gateway, Endpoint& endpoint, bool absolute) {
@@ -69,19 +100,74 @@ std::string address(std::uint32_t ip) {
            std::to_string((ip >> 8) & 255) + "." + std::to_string(ip & 255);
 }
 
+bool parse_ipv4(View text, std::uint32_t& ip) {
+    std::uint32_t value = 0;
+    for (unsigned index = 0; index < 4; ++index) {
+        const auto dot = text.find('.');
+        unsigned part = 0;
+        if ((index == 3) != (dot == View::npos) || !number(text.substr(0, dot), 255, part)) return false;
+        value = value * 256 + part;
+        if (index != 3) text.remove_prefix(dot + 1);
+    }
+    ip = value;
+    return true;
+}
+
+AddressClass classify_address(std::uint32_t ip) {
+    if (ip == 0) return AddressClass::Zero;
+    const std::uint32_t a = ip >> 24;
+    const std::uint32_t b = (ip >> 16) & 0xFFu;
+    if (a == 10u || (a == 172u && b >= 16u && b <= 31u) || (a == 192u && b == 168u)) {
+        return AddressClass::Private;
+    }
+    if (a == 100u && b >= 64u && b <= 127u) {
+        return AddressClass::CarrierShared;
+    }
+    if (a == 0u || a == 127u || (a == 169u && b == 254u) || a >= 224u) {
+        return AddressClass::OtherReserved;
+    }
+    return AddressClass::Public;
+}
+
+bool is_behind_another_router(AddressClass cls) {
+    return cls == AddressClass::Private || cls == AddressClass::CarrierShared;
+}
+
+std::string masked_address(std::uint32_t ip) {
+    return std::to_string(ip >> 24) + "." + std::to_string((ip >> 16) & 255) + ".x.x";
+}
+
 bool location(View reply, std::uint32_t gateway, Endpoint& endpoint) {
-    if (reply.size() > 2048 || reply.substr(0, 13) != "HTTP/1.1 200 ") return false;
-    for (unsigned line = 0; line < 40; ++line) {
-        const auto end = reply.find("\r\n");
-        if (!end || end == View::npos) break;
-        auto header = reply.substr(0, end);
-        reply.remove_prefix(end + 2);
-        if (header.size() < 10) continue;
-        const auto name = header.substr(0, 9);
-        if (name != "LOCATION:" && name != "Location:" && name != "location:") continue;
-        header.remove_prefix(9);
-        while (!header.empty() && header.front() == ' ') header.remove_prefix(1);
-        return url(header, gateway, endpoint, true);
+    if (reply.size() > 2048 || reply.empty()) return false;
+    View status;
+    next_line(reply, status);
+    const bool ok_prefix =
+        status.size() >= 12 &&
+        (status.substr(0, 12) == "HTTP/1.1 200" || status.substr(0, 12) == "HTTP/1.0 200") &&
+        (status.size() == 12 || status[12] == ' ' || status[12] == '\t');
+    if (!ok_prefix) return false;
+    for (unsigned line = 0; line < 40 && !reply.empty(); ++line) {
+        View header;
+        next_line(reply, header);
+        if (header.empty()) break;
+        const auto colon = header.find(':');
+        if (colon == View::npos) continue;
+        if (!equals_ignore_case(header.substr(0, colon), "location")) continue;
+        const View value = trim_spaces(header.substr(colon + 1));
+        return url(value, gateway, endpoint, true);
+    }
+    return false;
+}
+
+bool pick_ssdp_reply(const SsdpReply* replies, std::size_t count, std::uint32_t gateway, Endpoint& endpoint) {
+    if (!replies) return false;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (replies[i].sender != gateway) continue;
+        Endpoint candidate;
+        if (location(replies[i].data, gateway, candidate)) {
+            endpoint = candidate;
+            return true;
+        }
     }
     return false;
 }
@@ -104,25 +190,25 @@ bool control(View xml, std::uint32_t gateway, Endpoint& endpoint) {
     return false;
 }
 
-bool external(View xml, std::string& ip) {
+bool external_ip(View xml, std::uint32_t& ip) {
     if (xml.size() > 32768) return false;
-    auto text = field(xml, "<NewExternalIPAddress>", "</NewExternalIPAddress>");
+    const auto text = field(xml, "<NewExternalIPAddress>", "</NewExternalIPAddress>");
+    return parse_ipv4(text, ip);
+}
+
+bool external(View xml, std::string& ip) {
     std::uint32_t value = 0;
-    for (unsigned index = 0; index < 4; ++index) {
-        auto dot = text.find('.');
-        unsigned part = 0;
-        if ((index == 3) != (dot == View::npos) || !number(text.substr(0, dot), 255, part)) return false;
-        value = value * 256 + part;
-        if (index != 3) text.remove_prefix(dot + 1);
-    }
-    if (!value) return false;
+    if (!external_ip(xml, value) || !value) return false;
     ip = address(value);
     return true;
 }
 
-std::string request(const Endpoint& endpoint, Action action, std::uint32_t local, std::uint16_t port) {
-    const std::string method = action == Action::Add ? "AddPortMapping" :
-                               action == Action::Remove ? "DeletePortMapping" : "GetExternalIPAddress";
+std::string request(const Endpoint& endpoint, Action action, std::uint32_t local, std::uint16_t port,
+                    unsigned lease_seconds) {
+    const std::string method = action == Action::Add     ? "AddPortMapping" :
+                               action == Action::Lookup  ? "GetSpecificPortMappingEntry" :
+                               action == Action::Remove  ? "DeletePortMapping" :
+                                                           "GetExternalIPAddress";
     const auto number = std::to_string(port);
     std::string body = "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
                        "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:" + method +
@@ -133,10 +219,73 @@ std::string request(const Endpoint& endpoint, Action action, std::uint32_t local
     if (action == Action::Add)
         body += "<NewInternalPort>" + number + "</NewInternalPort><NewInternalClient>" + address(local) +
                 "</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>RiftWii</NewPortMappingDescription>"
-                "<NewLeaseDuration>" + std::to_string(lease) + "</NewLeaseDuration>";
+                "<NewLeaseDuration>" + std::to_string(lease_seconds) + "</NewLeaseDuration>";
     body += "</u:" + method + "></s:Body></s:Envelope>";
     return "Content-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: \"" + endpoint.service + "#" + method +
            "\"\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+SoapReply parse_soap_reply(int http_status, View xml) {
+    SoapReply reply;
+    if (xml.size() > 32768) {
+        reply.fault = true;
+        return reply;
+    }
+    const auto code_text = field(xml, "<errorCode>", "</errorCode>");
+    unsigned code = 0;
+    if (!code_text.empty() && number(code_text, 65535, code) && code > 0) reply.error_code = code;
+    reply.fault = (http_status != 200) || (reply.error_code != 0) || (xml.find(":Fault") != View::npos) ||
+                  (xml.find("<Fault") != View::npos);
+    return reply;
+}
+
+AddOutcome classify_add_reply(int http_status, View xml, unsigned& error_code) {
+    const SoapReply reply = parse_soap_reply(http_status, xml);
+    error_code = reply.error_code;
+    if (!reply.fault) return AddOutcome::Added;
+    switch (reply.error_code) {
+    case 725:
+        return AddOutcome::RetryPermanent;
+    case 718:
+        return AddOutcome::CheckExisting;
+    case 606:
+    case 724:
+    case 727:
+        return AddOutcome::Refused;
+    default:
+        return AddOutcome::Failed;
+    }
+}
+
+bool parse_mapping_entry(View xml, MappingEntry& entry) {
+    if (xml.size() > 32768) return false;
+    std::uint32_t client_ip = 0;
+    if (!parse_ipv4(field(xml, "<NewInternalClient>", "</NewInternalClient>"), client_ip) || !client_ip) return false;
+    unsigned port = 0;
+    if (!number(field(xml, "<NewInternalPort>", "</NewInternalPort>"), 65535, port) || !port) return false;
+    bool enabled = true;
+    const auto enabled_text = field(xml, "<NewEnabled>", "</NewEnabled>");
+    if (!enabled_text.empty()) {
+        if (enabled_text == "0" || equals_ignore_case(enabled_text, "false")) enabled = false;
+        else if (enabled_text == "1" || equals_ignore_case(enabled_text, "true")) enabled = true;
+        else return false;
+    }
+    entry.internal_client = client_ip;
+    entry.internal_port = static_cast<std::uint16_t>(port);
+    entry.enabled = enabled;
+    return true;
+}
+
+MappingOwnership ownership_after_lookup(int http_status, View xml, std::uint32_t local, std::uint16_t port) {
+    if (parse_soap_reply(http_status, xml).fault) return MappingOwnership::None;
+    MappingEntry entry;
+    if (!parse_mapping_entry(xml, entry)) return MappingOwnership::None;
+    if (!entry.enabled || entry.internal_client != local || entry.internal_port != port) return MappingOwnership::None;
+    return MappingOwnership::Reused;
+}
+
+bool should_delete_on_close(MappingOwnership ownership) {
+    return ownership == MappingOwnership::Created || ownership == MappingOwnership::Reused;
 }
 
 std::array<std::uint8_t, 12> mapping(std::uint16_t port, bool remove) {
@@ -161,10 +310,15 @@ bool mapped(const std::uint8_t* data, unsigned size, std::uint16_t port) {
     return port && granted(data, size, port) == port;
 }
 
-bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip) {
+bool public_ipv4(const std::uint8_t* data, unsigned size, std::uint32_t& ip) {
     if (size != 12 || half(data) != 128 || half(data + 2)) return false;
-    const auto value = (half(data + 8) << 16) | half(data + 10);
-    if (!value) return false;
+    ip = (half(data + 8) << 16) | half(data + 10);
+    return true;
+}
+
+bool public_ip(const std::uint8_t* data, unsigned size, std::string& ip) {
+    std::uint32_t value = 0;
+    if (!public_ipv4(data, size, value) || !value) return false;
     ip = address(value);
     return true;
 }

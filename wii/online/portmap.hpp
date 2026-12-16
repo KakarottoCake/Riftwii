@@ -12,9 +12,18 @@ namespace riftwii::wii {
 struct PortMapResult {
     bool mapped = false;
     bool used_upnp = false;
+    bool reused_upnp = false;
+    bool port_taken = false;
+    bool lookup_saw_other = false;
     std::uint16_t offered_port = 0;
     std::string external_ip;
+    std::string masked_external_ip;
+    gcrouter::AddressClass address_class = gcrouter::AddressClass::Zero;
+    gcrouter::AddOutcome upnp_outcome = gcrouter::AddOutcome::Failed;
+    unsigned upnp_error_code = 0;
 };
+
+void log_port_map(const char* scope, const PortMapResult& result, std::uint16_t port);
 
 // A successful game handoff never returns through the loader. Use a
 // finite lease, and explicitly remove it if the launch is abandoned.
@@ -25,16 +34,16 @@ public:
     void detach();
 
 private:
-    bool http(const std::string& action, std::string& response);
+    bool http(const std::string& action, std::string& response, int& status);
     bool discover();
-    bool pmp(bool remove, std::string& ip, std::uint16_t& offered_port);
+    bool try_upnp(PortMapResult& result);
+    bool pmp(bool remove, PortMapResult& result);
     gcrouter::Endpoint endpoint_;
     std::uint32_t gateway_ = 0, local_ = 0;
     std::uint16_t port_ = 0;
-    // Set once a mapping was asked for, whether or not the router's answer
-    // came back: a lost answer may still have opened the port, so close()
-    // removes it either way (CodeRabbit on #798).
-    bool upnp_asked_ = false, pmp_asked_ = false;
+    // Delete on close only when this run created or reused the mapping.
+    gcrouter::MappingOwnership upnp_ownership_ = gcrouter::MappingOwnership::None;
+    gcrouter::MappingOwnership pmp_ownership_ = gcrouter::MappingOwnership::None;
 };
 
 }  // namespace riftwii::wii

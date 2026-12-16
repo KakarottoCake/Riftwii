@@ -139,22 +139,11 @@ void open_wiinet_port_map(const WiinetConfig& cfg, PortMap& mapping) {
     }
     if (!wiinet_needs_port_map(cfg, local, mask)) return;
     const PortMapResult res = mapping.open(gw, local, cfg.local_port);
-    if (res.offered_port != 0) {
-        logf("Wii netplay: The router offered UDP port %u instead of %u, so RiftWii gave it back.\n",
-             res.offered_port, cfg.local_port);
-    }
-    if (!res.mapped) {
-        logf("Wii netplay: The router did not confirm a mapping. Forward UDP port %u manually if playing over the internet.\n",
-             cfg.local_port);
-        return;
-    }
+    log_port_map("Wii netplay", res, cfg.local_port);
+    if (!res.mapped || res.external_ip.empty()) return;
     const std::string endpoint = res.external_ip + ":" + std::to_string(cfg.local_port);
     const std::string english = "Give guests this address: " + endpoint;
     const std::string message = tr("Give guests this address: {1}", {endpoint});
-    // The screen shows the address; the log, which goes into problem
-    // reports, only says it worked (same as open_gc_port_map).
-    logf("Wii netplay: The router opened UDP port %u for guests (%s).\n",
-         cfg.local_port, res.used_upnp ? "UPnP" : "NAT-PMP");
     ProgressNote(message.c_str(), english.c_str());
 }
 
