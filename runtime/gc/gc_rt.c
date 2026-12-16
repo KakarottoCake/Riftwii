@@ -4525,6 +4525,13 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
     if (status && gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
         uint8_t* pads = (uint8_t*)(uintptr_t)status;
+        if (play->pad_reset) {
+            const uint32_t enabled = gc_pad_enabled(ctx);
+            if (enabled != GC_PORTS_ENABLED_UNKNOWN) {
+                const uint32_t mask = gc_net_pad_reset_mask(play, enabled, pads);
+                if (mask) ((void (*)(uint32_t))(uintptr_t)play->pad_reset)(mask);
+            }
+        }
         gc_net_capture(play, pads);
         if (play->sdk_input) gc_net_sdk_gate(ctx, play, 0);
         gc_net_pads(play, pads);

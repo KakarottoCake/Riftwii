@@ -467,6 +467,56 @@ GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text) {
     return {};
 }
 
+std::uint32_t find_gc_pad_reset(const std::vector<CodeRange>& text, std::uint32_t pad_read,
+                                std::int32_t pad_enabled_offset, std::uint32_t disable_irq,
+                                std::uint32_t restore_irq) {
+    const Words code(text);
+    if (!pad_read || !pad_enabled_offset || !disable_irq || !restore_irq) return 0;
+    const std::uint32_t disp = static_cast<std::uint16_t>(pad_enabled_offset & 0xFFFF);
+    const std::uint32_t lo = pad_read > 0x1000u ? pad_read - 0x1000u : 0u;
+    const std::uint32_t hi = pad_read + 0x1000u;
+    std::set<std::uint32_t> found;
+
+    for (std::uint32_t fn = lo; fn < hi; fn += 4) {
+        if (!code.has(fn)) continue;
+        if (code.has(fn - 4) && code.at(fn - 4) != 0x4E800020u) continue;
+        const std::uint32_t end = function_end(code, fn, 0x180);
+        if (!end) continue;
+
+        std::uint32_t first_bl = 0, first_bl_at = 0;
+        std::uint32_t last_bl = 0, last_bl_at = 0;
+        bool loads_enabled = false, stores_enabled = false, has_andc = false;
+        bool has_spec4 = false, has_chan32 = false, reads_30e3 = false;
+
+        for (std::uint32_t a = fn; a <= end; a += 4) {
+            const std::uint32_t w = code.at(a);
+            if (const std::uint32_t callee = bl_target(a, w)) {
+                if (!first_bl) {
+                    first_bl = callee;
+                    first_bl_at = a;
+                }
+                last_bl = callee;
+                last_bl_at = a;
+            }
+            if ((w & 0xFC1FFFFFu) == (0x800D0000u | disp)) loads_enabled = true;
+            if ((w & 0xFC1FFFFFu) == (0x900D0000u | disp)) stores_enabled = true;
+            if (opcode(w) == 31 && ((w >> 1) & 0x3FFu) == 60) has_andc = true;
+            if ((opcode(w) == 10 || opcode(w) == 11) && (w & 0xFFFFu) == 4u) has_spec4 = true;
+            if ((opcode(w) == 10 || opcode(w) == 11) && (w & 0xFFFFu) == 0x20u) has_chan32 = true;
+            if ((w & 0xFC00FFFFu) == 0x880030E3u) reads_30e3 = true;
+        }
+        if (first_bl != disable_irq || first_bl_at - fn > 0x30u || last_bl != restore_irq) continue;
+        if (!loads_enabled || !stores_enabled || !has_andc || !has_spec4 || !has_chan32 || reads_30e3) continue;
+
+        bool returns_one = false;
+        for (std::uint32_t a = last_bl_at + 4; a < end; a += 4) {
+            if (code.at(a) == 0x38600001u) returns_one = true;  // li r3, 1
+        }
+        if (returns_one) found.insert(fn);
+    }
+    return found.size() == 1 ? *found.begin() : 0;
+}
+
 std::uint32_t compute_gc_net_sdk_end(std::uint32_t set_alarm, std::uint32_t text_end,
                                      const std::vector<std::uint32_t>& anchors) {
     // Without OSSetAlarm the range can't be placed; the whole executable

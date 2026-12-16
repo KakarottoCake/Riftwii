@@ -42,6 +42,13 @@ GcNetCallbackMatch find_gc_pad_callback(const std::vector<CodeRange>& text, std:
 // constants (0x9908B0DF or 1812433253 / 0x6C078965).
 GcMersenneTwister find_gc_mersenne_twister(const std::vector<CodeRange>& text);
 
+// Finds the Dolphin SDK's PADReset(u32 mask) near `pad_read` by its
+// EnabledBits update, Spec == 4 check and OSDisableInterrupts/OSRestoreInterrupts
+// framing (distinguished from PADRecalibrate and PADInit). 0 if not unique.
+std::uint32_t find_gc_pad_reset(const std::vector<CodeRange>& text, std::uint32_t pad_read,
+                                std::int32_t pad_enabled_offset, std::uint32_t disable_irq,
+                                std::uint32_t restore_irq);
+
 // Bounds the Dolphin SDK code range `[set_alarm, sdk_end]` that keeps the real
 // hardware clock in `gc_net_clock`. Using the end of the whole `.text` section
 // breaks games that link the Dolphin SDK before their own game code (such as

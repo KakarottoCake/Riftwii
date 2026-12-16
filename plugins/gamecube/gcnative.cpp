@@ -4467,6 +4467,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
         // go in there.
         std::uint32_t pad_read = find_pad_read(code);
         if (pad_read == 0) pad_read = find_pad_read_gcc(code);
+        const std::int32_t pad_enabled_offset = find_gc_pad_enabled_offset(code.ranges(), pad_read);
         std::uint32_t net_text_end = 0;
         std::vector<std::uint32_t> net_sdk_anchors;
         if (main_program && play_addr) {
@@ -4544,6 +4545,12 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
             // that polled it until it changed, within one update, would
             // wait forever; the games seen ask once and wait for the TV
             // with VIWaitForRetrace, which is the update itself.
+            if (const std::uint32_t pad_reset =
+                    find_gc_pad_reset(code.ranges(), pad_read, pad_enabled_offset, disable_irq, restore_irq)) {
+                play->pad_reset = pad_reset;
+                net_sdk_anchors.push_back(pad_reset);
+                logf("GameCube: Netplay can enable local controller ports through PADReset %08x.\n", pad_reset);
+            }
             if (const std::uint32_t next_field = find_vi_next_field(code)) {
                 net_sdk_anchors.push_back(next_field);
                 const std::uint32_t frame = play_addr + offsetof(gc_netplay, frame);
@@ -4564,7 +4571,7 @@ bool LaunchGcNative(const GcImage& image, const GcOverlayPlan* pack, const GcLau
                 si_types - section.address <= section.bytes.size() - 16) si_types_in_data = true;
         }
         ctx->si_type_cache = si_types_in_data ? si_types : 0;
-        ctx->pad_enabled_offset = find_gc_pad_enabled_offset(code.ranges(), pad_read);
+        ctx->pad_enabled_offset = pad_enabled_offset;
         // Each program's own, or none: never the value of the program patched before.
         ctx->pad_sampling = 0;
         std::uint32_t motor = 0;
