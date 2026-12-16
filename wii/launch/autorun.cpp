@@ -674,6 +674,8 @@ void RunAutorun() {
             options.savegame_dir = mods.savegame_dir;
             options.savegame_clone = mods.savegame_clone;
             options.dlc_dir = mods.dlc_dir;
+            options.netplay_packs = mods.netplay_packs;
+            options.netplay_files = mods.files_print;
             // As launch above: a network game takes no pack's files or patches
             // yet, whichever command compiled them.
             // banner_names is a fixed array of one name per language: a pack

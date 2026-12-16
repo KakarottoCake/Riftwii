@@ -1,0 +1,157 @@
+# Wii Netplay by Controller Sync
+
+## Current status
+
+New Super Mario Bros. Wii (USA) reached World 1-1 in an earlier two-Dolphin
+run (see Step 3: 422 checkpoints, no mismatch). The local screenshot names
+were reused: the current `nsmbw_15_mario_moved_{h,g}.png` and
+`nsmbw_16_luigi_moved_{h,g}.png` show the opening movie, and
+`nsmbw_18_longrun_end_{h,g}.png` shows the map. They do not prove that run.
+
+Super Mario Galaxy 2 (USA, SB4E01) reached Sky Station Galaxy in Co-Star
+mode on two Dolphins starting with empty saves. The host moved Mario with
+the Nunchuk and the guest brought him coins. Both screens showed both
+pointers. **The game is not fully in step.** The two consoles sometimes
+showed different animation phases and enemy positions even though none of
+the 1,878 checkpoints reported a mismatch. This was not a real Wii test.
+
+### Galaxy 2 evidence (December 15, 2026)
+
+Each name below refers to the host and guest screenshots in `.local/shots/`
+(`_h.png` and `_g.png`). In the Sky Station run the bridge saved the last
+rendered image when each console reached the requested controller update.
+That is not necessarily the same rendered frame.
+
+- Earlier runs: `gal_files` shows both pointers at file select; `gal_run`
+  shows Mario leaning over the Luma in the opening book.
+- `gal_road27` (34115): different shots of Bowser. Both later reached the
+  Launch Star (`gal_fly26`, 89314) and chose the same mission (`gal_mission26`, 92830).
+- `gal_idle26` (98449): both show the Co-Star instructions. Only the guest
+  pressed A to dismiss them (`gal_costar26`, 99926). Its pointer swept over
+  Star Bits while Mario stood still. `gal_grab26` (101521) shows three on
+  the host versus two on the guest; both reached five in `gal_move26` (101639).
+- `gal_collect26` (106019), `gal_deliver26` (107743) and `gal_carry26`
+  (107880): the guest picked up coins while Mario slept. `gal_finish26`
+  (108092) shows Mario farther along the path with two coins on both screens.
+- `gal_finalSky` (112692): three coins, five Star Bits and matching pointers,
+  but the enemy near the sign is in different places. At update 112695 both
+  reported `ckpt=1878`, `ldig=2888428702`, `lrd=10100`, `stop=0`, `desync=0`.
+  The loader logged `rng 0x00000000`. The separately sampled word at
+  `0x80a55d8c` differed (`0x6acc4b69` vs `0x39f91703`); it is not a verified
+  game-state check.
+
+In a separate Sky Station run, both consoles waited before updates 92896,
+93016 and 93137 (`held_<update>_{h,g}.png`). The host showed one Star Bit
+and the guest two at all three stops, even though the current and previous
+controller inputs matched. This was not just a difference in picture timing.
+After the loader started clearing netplay memory, a trace still showed two
+full controller sweeps on the host versus one on the guest at update 10.
+Both had finished 11 reads per channel at update 9 and finished 13 versus
+12 at update 10. A network wait had left the next sweep in the same TV
+refresh. The gate now counts that sweep separately. A full Sky Station
+retest is still needed before calling the game synchronized.
+
+The loader logged `MEM1 16192 B, MEM2 9824 B`. At 60 updates per second,
+each console sent 8 packets and 254 payload bytes per second while idle
+(110790). During stick movement, pointer sweeps and guest A presses (110916),
+the host sent 20 packets / 666 bytes and the guest 18 packets / 596 bytes
+per second. These are individual 60-update samples, not averages. Pointer
+sampling stayed at every other update. Stills cannot establish smoothness.
+This run used the reconnect-test DOL and legacy configuration. The shared
+setup keys were checked by host tests, not through the new setup screen.
+
+Keep both remotes active. At update 21463 in a separate run, the guest's
+remote disconnected and the guest missed the host's confirmation click
+(`gal_ten_{h,g}.png`). Reconnecting restored both pointers but did not undo
+the missed click (`gal_eleven_{h,g}.png`, update 24274). All 404 checkpoints
+still matched. Without a detected random seed the checks cover selected
+inputs and disc counts, not the game's screen or state.
+
+## Design overview
+
+Wii netplay mirrors RiftWii's GameCube lockstep architecture (`docs/NETPLAY.md`): both consoles run the exact same game program in lockstep, exchange quantized controller inputs each frame over UDP (`/dev/net/ip/top`), never predict or roll back, stall cleanly on packet loss, hold asynchronous disc completions until the agreed frame, and stop both consoles with a mismatch report if periodic state checkpoints diverge.
+
+### 1. In-game blob (`runtime/wiinet/`, prefix `wnet_`)
+
+- **Freestanding PIC C + entry trampolines**: Built with `-Os -mcpu=750 -msdata=none -ffreestanding -nostdlib -fno-builtin -flto=auto`, linked at two bases (`0x00000000` and `0x12340000`) to verify position independence, and checked for empty `.rodata`/`.data`/`.bss` as well as strict size caps in `tools/check_ingame_mem1.py`.
+- **Small footprint**:
+  - Code blob (`riftwii_wnet.bin`): placed either below `arena1_hi` (target `<= 12 KiB`) or at `arena2_hi` reached via 16-byte low-MEM1 veneers when MEM2 execution is permitted (`mem2_extra_code`).
+  - State block in MEM2 (`struct wnet_state`, target `<= 16 KiB`): ring buffer of 32 synced frame slots (`4` seats each), TX/RX 32-byte-aligned DMA buffers for `/dev/net/ip/top`, 16 small held `/dev/di` reply descriptors (zero disc staging buffer), and recent checkpoint/frame history for desync dumps.
+- **Reported footprint**: Loader logs exact MEM1 and MEM2 byte reservations on every launch.
+
+### 2. Config (`sd:/riftwii/netplay.txt`) and setup handshake
+
+Key-value / token lines in `sd:/riftwii/netplay.txt` (same style as `sd:/riftwii/gc/test/netplay`):
+- `role host` | `role guest`
+- `port <local_udp_port>` (default `53800` for host, `53801` for guest)
+- `peer <ip>:<port>`
+- `players <total>` (2..4, default 2)
+- `local <n>` (local physical Wii Remotes owned by this console, 1..4, default 1; seat ranges are assigned host `0..local_host-1`, guest `local_host..total-1`)
+- `seats <n>` is the shared setup screen's name for `local` (also `local_seats`). With `seats` and no `players`, the consoles add their local counts during setup, up to four players in all.
+- `delay <frames>` sets the host's base delay (default 9; 0 chooses at least 9 based on round-trip time).
+- `slack <frames>` adds extra frames to the host's base delay, up to 16 frames total. The guest uses the host's result.
+- `batch <frames>` (maximum idle frames held before sending, normally 8)
+- Test switches (for determinism/desync verification): `loss <N>`, `outage <MS> <F>`, `lag <MS>`, `fault <TYPE> <F>`
+
+Before handing control to the game (while IOS stays alive via `preserve_current_ios = true`, after `NetStopForLaunch`), the loader runs `NetStart`, binds a nonblocking (`kIosNonBlock = 4`) UDP socket, opens `/dev/net/ip/top` (`net_fd`), exchanges `WNNP` setup packets with the peer to agree on `(total_players, host_seats, guest_seats, delay, batch, clock_seed, ticks_per_frame)`, and measures RTT. It logs plain-English seat instructions (and displays `ProgressNote` on the launch screen when available), e.g.:
+`You are player 2. Use Wii Remote 1; it plays as player 2. Other Wii Remotes are turned off.`
+
+### 3. Frame gate and controller sync
+
+- **Generic hook sites** (found dynamically via `hbmsearch.hpp` / `symsearch.hpp`, never hardcoded per game):
+  - `KPADRead` / `KPADReadEx` (`find_kpad_read`): main frame gate.
+  - `WPADProbe` (`find_wpad_probe`): reports connected state and extension type (`0` = core, `1` = Nunchuk, `2` = Classic, `-1` = none) for every seat `0..3` so remote seats appear connected locally even with no local Wii Remote there, and surplus local Wii Remotes (`phys_chan >= local_count`) appear disconnected (`-1`).
+  - `KPADGetUnifiedWpadStatus` (`find_kpad_unified`) & `WPADRead` (`find_wpad_read`): synced raw statuses when used (e.g., Classic Controller games).
+- **Controller gate**: A repeated channel normally advances only after a TV refresh. After all four channels have been read, another channel-zero read from the caller that started the sweep also advances, even without a refresh. A separate HOME watcher does not trigger this exception.
+- **Synced & quantized `wnet_seat_input` (24 bytes/seat)**:
+  - Wii Remote buttons (`hold`, `u16` / `u32` low 16 bits + unused upper bits, quantized/masked)
+  - Pointer `pos_x`, `pos_y` (signed 10-bit quantized, step `1/256` covering `[-1.996, +1.996]`), `dpd_valid`
+  - Accelerometer `acc_x`, `acc_y`, `acc_z` (signed 8-bit quantized, step `1/32 g` covering `[-3.97g, +3.97g]`); `acc_value`, `acc_speed`, `horizon`, `acc_vertical` derived identically on both consoles from the quantized vector
+  - Extension type (`dev_type`: none/core/nunchuk/classic) + Nunchuk stick (`s8 x/y`) or Classic Controller buttons (`u16`) + L/R sticks (`s8`) + L/R triggers (`u8`)
+  - Both sender and receiver feed their game ONLY the quantized values so behavior stays bit-identical.
+
+### 4. Wire format and bandwidth optimization
+
+Packet magic `WNI1` (header + piggybacked peer ack/checkpoint + encoded frame run):
+- **Idle run-length encoding**: consecutive unchanged frames collapse into an idle run tag + count.
+- **Change mask per active frame**: only changed subfields (buttons, pointer, accel, stick/classic) are serialized.
+- **Pointer & accelerometer cadence**: updated at most every 2nd frame (`frame % 2 == 0`), holding the previous quantized value on odd frames on both consoles; buttons every frame.
+- **Batching & redundancy**: up to `batch` idle frames (or `active_batch` active frames, flushing immediately on new button edges when headroom allows) packed per UDP datagram, re-sending unacknowledged recent frames in every packet for instant recovery from single-packet drops without separate ACK packets.
+- **Bandwidth counters**: the runtime records packets and payload bytes sent and received over each 60 updates. This is one second at 60 updates per second, excluding network headers.
+
+### 5. Determinism, disc IPC hold, and checkpoints
+
+- **Shared virtual clock**: `OSGetTime` and `OSGetTick` on game threads (`__OSCurrentThread != 0 && __OSCurrentContext == __OSCurrentThread && !in_wnet`) return `clock_seed + frame * ticks_per_frame`, keeping interrupts/alarms on hardware timebase.
+- **Disc read completion hold**: Hooks `IOS_IoctlAsync` (chained cleanly after `resident` if active). `/dev/di` read (`0x71`) completion callbacks are intercepted in the blob (no large staging copy because IOS DMA writes directly to the game's buffer), incrementing `local_completed_reads`. The callback is delivered at the `KPADRead` gate once `released_reads < min(completed_reads_per_seat)`, and auto-unblocked after 4 VI retraces without a gate if the main thread blocks in a synchronous load wait.
+- **Checkpoints**: Every 60 updates the consoles compare watched random seeds, or the frame, buttons, pointer X and stick axes when no seed is known. Both paths include disc counts. A mismatch stops play and leaves both sets of values in memory.
+
+### 6. Saves note (real console vs tonight)
+
+Wii NAND saves live inside each console's `/title/00010000/<GAMEID>/data/` (for NSMBW and MKWii, Miis/ghosts/records/unlocks differ per console and are read/written via `/dev/fs` ISFS IPC). For tonight's Dolphin harness, both consoles start from clean/identical NAND (`no save`). A full real-console solution will require packaging/syncing the host's save folder (e.g. shipping the title's save files to guest via a temporary redirected `sd:/riftwii/netplay/save/<GAMEID>` served through the resident runtime's ISFS save redirect, just as GC netplay clones the host's `.raw` memory card).
+
+---
+
+## Progress log
+
+- **2026-12-15 (Step 1)**:
+  - Host test suite built and passed (`260/260` tests).
+  - Wii `TEST=1` DOL built cleanly (`riftwii.dol`).
+  - Dumped `SMNE01` (NSMBW, 3,491,808 bytes) and `RMCE01` (MKWii, 2,749,248 bytes) `main.dol` via Dolphin `autorun` and verified all generic finders (`find_kpad_read`, `find_wpad_probe`, `find_kpad_unified`, `find_ipc_symbols`, `find_ipc_api`, `OSGetTime`/`OSGetTick`/`__OSGetSystemTime`, `VIWaitForRetrace` `retraceCount`).
+  - Discovered MKWii has a secondary same-frame `KPADRead` caller (`0x8000781c` HOME watcher) after `CoreControllerMgr` (`0x802161a4`), motivating the `VI retraceCount` + `chan_seen_mask` gate guard.
+- **2026-12-15 (Step 2 — verified in Dolphin)**:
+  - Enabled `clock_sync` (`OSGetTime`/`OSGetTick`) and `di_hold` by default in `WiinetConfig` (`wii/hooks/wiinethook.hpp`), widened `find_os_get_time` scan window (`k <= 24` in `src/patching/wiinetsearch.cpp`), expanded `RT_WNET_DI_SLOTS` to `32` with IRQ-safe slot claim/release and a 24-frame safety cap (`runtime/wiinet/wnet_hook.h/.c`), and deferred same-frame checkpoint emission until `frame` enters the ready window.
+  - Verified host tests (`261/261` passed, `ctest --test-dir build-host -j8 --output-on-failure`) and both `make -f Makefile.wii` and `make -f Makefile.wii TEST=1` builds (`riftwii_wnet.bin` 15,552 B MEM1, `rt_wnet_state` 9,824 B MEM2, zero new warnings).
+  - Re-tested two-Dolphin `SMNE01` (NSMBW) lockstep co-op using frame-timed navigation and single bulk state reads (`task-496`):
+    - Host `autorun.log`: `Wii netplay: connected (RTT ~11 ms, delay 8 frames, batch 7, clock on, di_hold on)`, `You are player 1. Use Wii Remote 1; it plays as player 1. Other Wii Remotes are turned off.`, `blob 15552 bytes at 0x817f0e00, state 9824 bytes at 0x90000ba0 (MEM1 15552 B, MEM2 9824 B); KPADRead 0x801ed3c0/176, WPADProbe 0x801e0f40, retrace 0x8042a86c, OSGetTime 0x801b5fb0, OSGetTick 0x801b5fa0`.
+    - Visually verified PNG screenshots (`nsmbw_14_world_1_1_idle_h/g.png` at `H frame=5812 / G frame=5813`, `lrd=506/505`, clock `597`: Luigi left, Mario right identically on both; `nsmbw_15_mario_moved_h/g.png` at `frame=5967/5968`, clock `593`: host-only input moves Mario onto the `?` block while Luigi stays back on both; `nsmbw_16_luigi_moved_h/g.png` at `frame=6134/6135`, clock `590`: guest-only input moves Luigi under the `?` block while Mario stands right on both; `nsmbw_17_both_moved_h/g.png` at `frame=6236/6237`, clock `587`, `ckpt=103`, `desync=0`, `lrd=537/537`: Luigi hits the `?` block (`100` score, coin `01`) while Mario moves left toward the sign identically on both screens).
+    - Earlier run (`task-390`) showed an intermittent P1/P2 spawn order difference (`16_luigi_moved_h/g.png`) when unhooked `__OSGetSystemTime`/pre-gate `OSGetTick` RNG calls were still possible; Step 3 hooks `__OSGetSystemTime` and adds watched NSMBW RNG words + 5-minute verification.
+- **2026-12-15 (Step 3 — RNG checkpointing, full clock hook, fault & 5-minute NSMBW run)**:
+  - Fixed `displaceable()` in `src/patching/hook.cpp` so PPC XFX instructions (`mftb`, `mfspr`, `mtspr`) do not misinterpret SPR/TBR field `12` (`mftb r3`) as GPR `r12`, enabling the `OSGetTick` (`0x801b5fa0`) hook cleanly.
+  - Added `__OSGetSystemTime` (`hook_ossystime`) trampoline in `runtime/wiinet/wnet_entry.S` / `wnet_hook.h` / `wiinethook.cpp` (`kWiinetVeneerCount = 7`) so direct callers (such as NSMBW `0x800b2e70 -> 0x800d9784`) receive the synced shared clock on the game thread.
+  - Added generic `EGG::Random` / LCG seed discovery (`find_lcg_rng_seed` in `src/patching/wiinetsearch.cpp`), dynamically finding NSMBW's global RNG seed `0x80429f44` (`mRnd`) and placing it in `ctx->rng_addrs[0]`. Also fixed `wnet_in_outage()` in `runtime/wiinet/wnet_hook.c` to measure outage duration by hardware timebase ticks rather than `cur_frame` so simulated outages recover cleanly after stalling.
+  - Fault injection test (`fault 1 240`, `task-621`): host caught mismatch at frame `240` (`desync=1`, `dl[0]=0x09b6753a`, `dp[0]=0x09b7753b`) and stopped both consoles cleanly (`guest stop=1`).
+  - 5-minute NSMBW stability test (`--duration 300`, `outage 8500 30`, `task-672`): reached World 1-1 (`frame 6559`) and stayed in step through `frame 25372`/`25373` (`422` checkpoints, `0` desyncs, `rng=0x19bc4fc4`, `ldig=0x2c0e6815`, survived the 30-frame outage at frame 8500). Visually verified `nsmbw_14_world_1_1_idle_h/g.png`, `nsmbw_17_both_moved_h/g.png` (`Everyone Lost!`), and `nsmbw_18_longrun_end_h/g.png` (`Mario x04` in bubble over `?` block, `Luigi x05` by castle path, clock `390`, score `00000200`) match identically on both screens.
+- **2026-12-15 (Step 4 — bandwidth measurement and tuning)**:
+  - **Before optimization** (`delay 8, batch 7`, immediate flush on background DI read count change, 2-frame stall retransmit, `task-672`): `IDLE_BW` in World 1-1 measured `12 pkt/s, 318 B/s` (`task-629` with `loss 9`: `15 pkt/s, 391 B/s`), active movement `11-35 pkt/s, 201-990 B/s`, cumulative to frame `6555`: `1,431 packets / 37,165 bytes`.
+  - **Optimization**: stopped early packet flushing on background DI read-count increments under `WNET_FLAG_LOW_BW` (`runtime/rtwnet.c`, keeping immediate flush on controller input changes), relaxed stall retransmit backoff to 4 frame-times (`runtime/wiinet/wnet_hook.c`), and raised default cadence to `delay 9, batch 8` (`runtime/rtwnet.h`, `wii/hooks/wiinethook.hpp`).
+  - **After optimization** (`task-720`, with `OSGetTick`, `__OSGetSystemTime`, and `OSGetTime` all hooked `['0x4963afb8', '0x4963afe8', '0x4963af38']`): `IDLE_BW` dropped to **`8 pkt/s, 254 B/s`** TX & RX on both consoles (`8 pkt/s, 184-254 B/s` during light World 1 play, `31-32 pkt/s, 905-913 B/s` during rapid button mashing), cumulative to frame `6555`: **`957 packets / 27,126 bytes`** (`-33%` packets, `-27%` bytes). Unit tests in `tests/wiinetplay_tests.cpp` (`wiinetplay` and `hook` targets) pass after edits.

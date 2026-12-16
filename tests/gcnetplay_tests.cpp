@@ -1,0 +1,367 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "gc_netplay.h"
+#include <initializer_list>
+#include <memory>
+#include <vector>
+#include <cstdio>
+#include <cstring>
+
+#define CHECK(condition) do { if (!(condition)) return std::printf("Failed at %d\n", __LINE__); } while (0)
+
+// The state carries the read staging buffer (512 KiB), too big for the
+// stack, so each test state is a zeroed heap copy kept until the end.
+static gc_netplay& fresh() {
+    static std::vector<std::unique_ptr<gc_netplay>> states;
+    states.push_back(std::make_unique<gc_netplay>());
+    return *states.back();
+}
+
+static int session(std::initializer_list<unsigned> allocation) {
+    gc_netplay* consoles[4]{};
+    unsigned total = 0, count = 0;
+    for (unsigned seats : allocation) {
+        auto& console = fresh();
+        consoles[count] = &console;
+        console.role = count ? GC_NET_GUEST : GC_NET_HOST;
+        console.delay = gc_net_delay(1, GC_NET_SLACK_DEFAULT);
+        console.latency = 1;
+        console.first = total;
+        console.seats = seats;
+        console.links = count ? 1 : allocation.size() - 1;
+        if (count) {
+            auto& peer = consoles[0]->peers[count - 1];
+            peer.first = total;
+            peer.seats = seats;
+            peer.session = console.peers[0].session = 100 + count;
+        }
+        total += seats;
+        ++count;
+    }
+    for (unsigned index = 0; index < count; ++index) {
+        auto& console = *consoles[index];
+        console.total = total;
+        if (index) console.peers[0].seats = total - console.seats;
+    }
+    uint8_t packet[GC_NET_BYTES];
+    auto& hub = *consoles[0];
+    for (unsigned frame = 1; frame <= 240; ++frame) {
+        for (unsigned index = 0; index < count; ++index) {
+            auto& console = *consoles[index];
+            uint8_t pads[48]{};
+            for (unsigned port = 0; port < 4; ++port) {
+                pads[12 * port] = port < console.seats ? console.first + port + 1 : 99;
+                pads[12 * port + 9] = frame;
+            }
+            gc_net_capture(&console, pads);
+            CHECK(gc_net_sample_input(&console));
+        }
+        for (unsigned index = 1; index < count; ++index) {
+            unsigned size = gc_net_encode(consoles[index], packet);
+            CHECK(gc_net_receive_from(&hub, index - 1, packet, size));
+            CHECK(gc_net_receive_from(&hub, index - 1, packet, size));
+            if (index + 1 < count) CHECK(hub.received < hub.sampled);
+        }
+        for (unsigned index = 1; index < count; ++index) {
+            unsigned size = gc_net_encode_for(&hub, index - 1, packet);
+            CHECK(size <= sizeof(packet));
+            CHECK(gc_net_receive(consoles[index], packet, size));
+        }
+        for (unsigned index = 0; index < count; ++index) {
+            auto& console = *consoles[index];
+            CHECK(gc_net_ready(&console));
+            console.frame = frame;
+            uint8_t pads[48];
+            gc_net_pads(&console, pads);
+            for (unsigned port = 0; port < 4; ++port) {
+                CHECK(pads[port * 12 + 10] == (port < total ? 0 : 255));
+                if (frame > console.delay && port < total) {
+                    CHECK(pads[port * 12] == port + 1);
+                    CHECK(pads[port * 12 + 9] == frame - console.delay);
+                }
+            }
+            gc_net_record(&console, pads);
+            CHECK(console.input_hash == hub.input_hash);
+            if (frame % GC_NET_INTERVAL == 0) gc_net_checkpoint(&console, console.input_hash);
+            CHECK(!console.mismatch);
+        }
+    }
+    CHECK(hub.comparisons == 3);
+    return 0;
+}
+
+// Music requests noted at the disc queue are taken back once, by the read
+// that matches both offset and length; a game read of other bytes, or of
+// the same bytes after the music read took them, stays in the shared count.
+static int music_lane() {
+    auto& console = fresh();
+    CHECK(!gc_net_take_music(&console, 0, 0));
+    gc_net_note_music(&console, 0x358bbd98u, 18304);
+    gc_net_note_music(&console, 0x358c0518u, 18304);
+    CHECK(!gc_net_take_music(&console, 0x2cf60810u, 131072));
+    CHECK(!gc_net_take_music(&console, 0x358bbd98u, 4096));
+    CHECK(gc_net_take_music(&console, 0x358c0518u, 18304));
+    CHECK(gc_net_take_music(&console, 0x358bbd98u, 18304));
+    CHECK(!gc_net_take_music(&console, 0x358bbd98u, 18304));
+    // Ten notes overwrite the two oldest of eight slots.
+    for (unsigned piece = 0; piece < 10; ++piece) gc_net_note_music(&console, 0x30000000u + piece * 18304u, 18304);
+    CHECK(!gc_net_take_music(&console, 0x30000000u, 18304));
+    CHECK(!gc_net_take_music(&console, 0x30000000u + 18304u, 18304));
+    for (unsigned piece = 2; piece < 10; ++piece) CHECK(gc_net_take_music(&console, 0x30000000u + piece * 18304u, 18304));
+    return 0;
+}
+
+int main() {
+    CHECK(music_lane() == 0);
+    CHECK(session({1, 0}) == 0);
+    CHECK(session({2, 2}) == 0);
+    CHECK(session({1, 1, 1, 1}) == 0);
+    CHECK(session({0, 2, 0, 2}) == 0);
+    static_assert(GC_NET_INPUT != GC_NET_HELLO && GC_NET_INPUT != GC_NET_ETHERNET);
+    static_assert(GC_NET_INPUT == 3 && GC_NET_SETUP != GC_NET_INPUT);
+    CHECK(gc_net_latency(500000, 1500000) == 2);
+    for (unsigned latency = 1; latency <= 12; ++latency) {
+        gc_netplay& sender = fresh();
+        sender.latency = latency;
+        sender.delay = gc_net_delay(latency, GC_NET_SLACK_DEFAULT);
+        const unsigned period = gc_net_period(sender.delay, latency);
+        CHECK(period == (latency + GC_NET_SLACK_DEFAULT <= 12 ? GC_NET_SLACK_DEFAULT + 1 : 13 - latency));
+        unsigned packets = 0;
+        for (unsigned frame = 1; frame <= 121; ++frame) {
+            CHECK(gc_net_sample_input(&sender));
+            if (gc_net_due(&sender, 0)) {
+                ++packets;
+                sender.advertised = sender.ack = sender.sampled;
+            }
+            CHECK(sender.sampled - sender.advertised <= sender.delay - latency);
+        }
+        CHECK(packets == 1 + 120 / period);
+        sender.live.data[0] = 1;
+        CHECK(gc_net_sample_input(&sender));
+        if (period <= 2) CHECK(gc_net_due(&sender, 0));
+    }
+    for (unsigned previous : {4u, 5u}) {
+        unsigned next = previous + 1;
+        for (unsigned sample = 1; sample <= 100; ++sample) {
+            unsigned first;
+            const auto count = gc_net_targets(sample, 50, previous, 9 - previous, &first);
+            CHECK(first == next);
+            if (sample == 50) CHECK(count == (previous == 4 ? 2 : 0));
+            next += count;
+        }
+        CHECK(next == 101 + 9 - previous);
+    }
+    for (unsigned players = 2; players <= 4; ++players) {
+        gc_net_judge judge{};
+        judge.frame = 60;
+        gc_net_digest digest{};
+        CHECK(!gc_net_vote(&judge, players, 1, 120, &digest));
+        for (unsigned player = 1; player <= players; ++player) {
+            if (player == players) digest.random[2] = 1;
+            CHECK(gc_net_vote(&judge, players, player, 60, &digest) == (player == players));
+            CHECK(!gc_net_vote(&judge, players, player, 60, &digest));
+        }
+        CHECK(judge.differences == 4);
+    }
+    gc_netplay& stalled = fresh();
+    stalled.role = GC_NET_HOST;
+    CHECK(!gc_net_wait(&stalled, GC_NET_SECOND / 2) && stalled.report.waiting == 2);
+    CHECK(!gc_net_wait(&stalled, 3 * GC_NET_SECOND));
+    CHECK(gc_net_wait(&stalled, GC_NET_TIMEOUT) && stalled.report.timeout == 2);
+    // With three guests, the stall names the console whose input is
+    // missing: its first seat as a player number, not always player 2.
+    gc_netplay& group = fresh();
+    group.role = GC_NET_HOST;
+    group.links = 3;
+    group.frame = 40;
+    group.peers[0].first = 1;
+    group.peers[0].seats = 1;
+    group.peers[0].received = 41;
+    group.peers[1].first = 2;
+    group.peers[1].seats = 2;
+    group.peers[1].received = 40;
+    group.peers[2].seats = 0;
+    group.peers[2].received = 40;
+    CHECK(gc_net_missing_player(&group) == 3);
+    CHECK(!gc_net_wait(&group, GC_NET_SECOND / 2) && group.report.waiting == 3);
+    CHECK(gc_net_wait(&group, GC_NET_TIMEOUT) && group.report.timeout == 3);
+    // A watching console has no player number to give.
+    group.peers[1].received = 41;
+    CHECK(gc_net_missing_player(&group) == GC_NET_SOMEONE);
+    // Every input in: the wait is for a check, so nobody is named.
+    group.peers[2].received = 41;
+    CHECK(gc_net_missing_player(&group) == GC_NET_SOMEONE);
+    gc_netplay& late = fresh();
+    late.role = GC_NET_GUEST;
+    late.delay = 2;
+    late.frame = 17;
+    late.received = late.sampled = 21;
+    // Consecutive chunks have a fixed deadline even if storage on one
+    // console takes longer. Never release the same chunk a second time.
+    late.issued = 512;
+    late.direct_stream = 1;
+    late.finished = 511;
+    late.trace[511] = {16, 1024, 4096, 16, 17};
+    late.trace[0] = {17, 5120, 4064, UINT32_MAX, UINT32_MAX};
+    CHECK(!gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.direct_stream = 0;
+    CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.direct_stream = 1;
+    late.trace[0].offset = 5152;
+    CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.trace[0].offset = 5120;
+    late.finished = late.issued;
+    late.pending_read = 1;
+    CHECK(gc_net_ready(&late) && gc_net_release_read(&late));
+    late.trace[0].delivery = 17;
+    late.pending_read = 0;
+    CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
+
+    // A completion is given to the game at update 18 only once both
+    // consoles' inputs for 18 count it as finished.
+    late.local[18].reads = 1;
+    CHECK(gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.remote[18].reads = 1;
+    CHECK(gc_net_release_read(&late));
+    late.held_frame = 18;
+    CHECK(!gc_net_release_read(&late) && gc_net_ready(&late));
+    late.held_frame = 0;
+    late.completed = 1;
+    CHECK(!gc_net_release_read(&late));
+    late.completed = 0;
+    late.received = 17;
+    CHECK(!gc_net_ready(&late) && !gc_net_release_read(&late));
+    late.received = 21;
+    // Two consoles finishing reads at different times, in either order,
+    // release the same completions on the same updates, never before
+    // both counted them, and one at a time in issue order.
+    for (unsigned order = 0; order < 2; ++order) {
+        gc_netplay& left = fresh();
+        gc_netplay& right = fresh();
+        unsigned fast = 0, slow = 0, released_at[64] = {};
+        for (unsigned update = 1; update < GC_NET_WINDOW && left.completed < 40; ++update) {
+            if (update % 2 == 0) ++fast;
+            if (update % 7 == 0) slow += 3;
+            if (slow > fast) slow = fast;
+            const unsigned left_count = order ? slow : fast;
+            const unsigned right_count = order ? fast : slow;
+            left.local[update].reads = right.remote[update].reads = left_count;
+            left.remote[update].reads = right.local[update].reads = right_count;
+            left.received = left.sampled = right.received = right.sampled = update;
+            const int left_release = gc_net_release_read(&left);
+            const int right_release = gc_net_release_read(&right);
+            CHECK(left_release == right_release);
+            if (left_release) {
+                CHECK(left.completed < left_count && left.completed < right_count);
+                released_at[left.completed % 64] = update;
+                ++left.completed;
+                ++right.completed;
+            }
+            left.frame = right.frame = update;
+        }
+        CHECK(left.completed >= 10);
+        for (unsigned index = 1; index < left.completed && index < 64; ++index)
+            CHECK(released_at[index] > released_at[index - 1]);
+    }
+    gc_netplay& on_time = fresh();
+    on_time.frame = 17;
+    gc_net_read(&on_time, 1024, 512, 1);
+    late.frame = 18;  // the same read given to the game one update later
+    gc_net_read(&late, 1024, 512, 1);
+    CHECK(late.read_hash != on_time.read_hash && late.history != on_time.history);
+    // The same read at the same update, finished on one console and
+    // failed on the other: the games got different data.
+    gc_netplay& worked = fresh();
+    gc_netplay& failed = fresh();
+    worked.frame = failed.frame = 17;
+    gc_net_read(&worked, 1024, 512, 1);
+    gc_net_read(&failed, 1024, 512, 2);
+    CHECK(worked.read_hash != failed.read_hash && worked.history != failed.history);
+    gc_netplay& host = fresh();
+    gc_netplay& guest = fresh();
+    host.role = GC_NET_HOST;
+    guest.role = GC_NET_GUEST;
+    host.delay = guest.delay = 4;
+    uint8_t packet[GC_NET_BYTES];
+    CHECK(gc_net_sample_input(&host));
+    CHECK(!gc_net_ready(&host));
+    CHECK(!gc_net_release_read(&host));
+    CHECK(gc_net_encode(&host, packet) == 33);
+    for (unsigned size = 0; size < 33; ++size) CHECK(!gc_net_receive(&guest, packet, size));
+    for (unsigned field : {0u, 4u, 5u, 7u, 8u, 12u, 16u, 20u, 28u, 29u, 30u, 31u, 32u}) {
+        packet[field] ^= 0xff;
+        CHECK(!gc_net_receive(&guest, packet, 33));
+        packet[field] ^= 0xff;
+    }
+    CHECK(!guest.received);
+    host.available = 1;
+    host.live.data[1] = 8;
+    guest.live.data[2] = 84;
+    CHECK(gc_net_sample_input(&guest));
+    for (unsigned frame = 1; frame <= 600; ++frame) {
+        if (frame > 1) {
+            CHECK(gc_net_sample_input(&host));
+            CHECK(gc_net_sample_input(&guest));
+        }
+        if (gc_net_due(&host, 0) || !gc_net_ready(&guest)) {
+            unsigned size = gc_net_encode(&host, packet);
+            CHECK(packet[30] == host.sampled - host.ack);
+            // Drop one batch and retry on the worker's timeout.
+            if (frame == 5) {
+                host.advertised = host.sampled;
+                CHECK(!gc_net_ready(&guest));
+                CHECK(gc_net_due(&host, 4050000));
+                size = gc_net_encode(&host, packet);
+            }
+            CHECK(gc_net_receive(&guest, packet, size));
+            CHECK(gc_net_receive(&guest, packet, size));
+            host.advertised = host.sampled;
+            size = gc_net_encode(&guest, packet);
+            CHECK(gc_net_receive(&host, packet, size));
+        }
+        if (frame == 2) {
+            // A read finished on the host alone is not given to either game.
+            guest.pending_read = 1;
+            CHECK(!gc_net_release_read(&guest) && !gc_net_release_read(&host));
+            guest.pending_read = 0;
+        }
+        CHECK(gc_net_ready(&host) && gc_net_ready(&guest));
+        host.frame = guest.frame = frame;
+        uint8_t left[48], right[48];
+        gc_net_pads(&host, left);
+        gc_net_pads(&guest, right);
+        CHECK(std::memcmp(left, right, 48) == 0);
+        if (frame >= 6) CHECK(left[1] == 8 && left[14] == 84);
+        if (frame % 60 == 0) {
+            gc_net_checkpoint(&host, frame);
+            gc_net_checkpoint(&guest, frame == 120 ? 0 : frame);
+        }
+    }
+    CHECK(host.mismatch == 120 && guest.mismatch == 120 && host.comparisons == 9);
+    CHECK(gc_net_due(&host, 0));
+    CHECK(gc_net_due(&host, 20250000));
+    CHECK(gc_net_encode(&host, packet) == 64);
+    gc_netplay& full = fresh();
+    gc_netplay& receiver = fresh();
+    full.role = GC_NET_HOST;
+    receiver.role = GC_NET_GUEST;
+    full.delay = receiver.delay = 1;
+    for (unsigned index = 1; index < GC_NET_WINDOW - 1; ++index) {
+        std::memset(full.live.data, index, 10);
+        full.available = index;
+        CHECK(gc_net_sample_input(&full));
+    }
+    CHECK(!gc_net_sample_input(&full));
+    const unsigned size = gc_net_encode(&full, packet);
+    CHECK(size < GC_NET_BYTES && packet[30] == GC_NET_BATCH);
+    for (unsigned length = 32; length < size; ++length) {
+        packet[6] = (length - 8) >> 8;
+        packet[7] = length - 8;
+        CHECK(!gc_net_receive(&receiver, packet, length));
+        CHECK(!receiver.received);
+    }
+    CHECK(gc_net_receive(&receiver, packet, gc_net_encode(&full, packet)));
+    CHECK(receiver.received == GC_NET_BATCH);
+    CHECK(receiver.remote[15].reads == 14 && receiver.remote[15].pad.data[9] == 14);
+    return 0;
+}

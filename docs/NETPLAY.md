@@ -1,0 +1,410 @@
+# GameCube controller sync
+
+**December 15, 2026 — experimental.** Mario Party 4 matched on four Dolphins
+through update 17,760 (fingerprint 3942580601), and on two with two players
+each through 22,140 (3989385320). A Sunshine spectator matched the host
+through the intro, the first Shine, Save and Continue, and four minutes of
+host play in Delfino Plaza (1,100 checks through update 66,000, fingerprint
+537303496). Real Wiis and internet connections remain untested. Games
+without a recognized update loop can now try the standard GameCube
+controller routines; the paired tests below list how far each got.
+Mario Kart: Double Dash!! (RVZ) ran its demo for 20 minutes without a
+mismatch report. A race with players driving is not checked at a held
+update yet (see "Comparing two consoles at one update").
+
+## Playing by address
+
+Use matching builds, the same game and revision, a single ISO or RVZ and
+equal memory card sizes. The host sends its game save to each guest, up to
+eight chunks per request. Setup times out after 90 seconds without progress.
+The host repeats the final settings until every guest confirms. Only play
+with people you trust: the connection is not encrypted or authenticated.
+Put `sd:/riftwii/netplay.txt` on each console, including in release builds.
+Remove it to play offline. Example host:
+
+```text
+role host
+port 53790
+peer 192.168.1.21:53791
+seats 1
+```
+
+Example guest:
+
+```text
+role guest
+port 53791
+peer 192.168.1.20:53790
+seats 1
+```
+
+The host can add `slack N` (1 to 9, default 4): the frames of controller
+delay added on top of the measured travel time L, with the total capped
+at 12 frames: delay D = min(L + slack, 12), and each packet carries
+D - L + 1 updates. With 10 frames of travel and `slack 8`, D is 12, so only
+two frames of the slack apply. Each extra frame lets a
+packet carry one more update, so more slack sends fewer packets but the
+controls answer later. On a home network the default gives a delay of
+5 frames (about 83 ms) and about 12 packets a second each way; `slack 2`
+feels quicker, `slack 8` suits a slow or busy Wi-Fi link. Guests take the
+host's value.
+
+Replace the addresses and UDP ports with the other console's. List one
+`peer` per guest on the host (up to three). Guests list just the host.
+The host takes the first seats, then guests in arrival order, four players
+in all. Plug controllers into ports 1 through `seats` on each console.
+Other ports are off. Use `seats 0` to watch; the console still exchanges
+timing and read confirmations. For a remote guest the host asks its router
+to open the port using UPnP, then NAT-PMP if needed. A router that changes
+the guest's source port can prevent a match. Use a manual mapping if needed.
+
+## How other games synchronize
+
+The loader prefers the three tested layouts: Mario Party 4's update and
+controller callback and the two controller managers used by Sunshine and
+Double Dash. Otherwise look for `Netplay uses SDK controller reads` in the log.
+This still requires recognizable controller, clock, video and disc routines.
+
+The first game thread to read controllers waits for shared input on each
+read. If an interrupt samples controllers, it cannot wait for the network.
+It collects local input and returns the last agreed input instead. The game
+thread then exchanges input when it waits for the screen to refresh. Other
+threads use the same input without advancing the session. A game that never
+returns to that wait can stall. Several reads per game update can increase
+traffic, and a screen refresh need not correspond to a game update.
+
+Every 60 updates the consoles compare controller and disc histories,
+including completion counts and delivery updates. Without a known game
+loop there are no game-specific random numbers or loop counters to check.
+Equal fingerprints alone cannot prove equal game state.
+
+## December 15 paired tests
+
+Two Dolphins on separate cards, one controller each (spectators for Luigi's
+Mansion and The Wind Waker), the guest with up to 12 ms of extra disc delay,
+on the build of this branch. "In step" means the run's 150 seconds ended
+with equal fingerprints and no report.
+
+| Game | Exchange point | Result |
+| --- | --- | --- |
+| Mario Party 7 | Video wait | In step through update 8,220 |
+| Soulcalibur II | Controller read | In step through 8,700 |
+| Luigi's Mansion | Controller read, spectator | In step through 4,980 |
+| The Wind Waker | Controller read, spectator | In step on three launches (4,020 to 5,100) after the field fix below; before it, one launch in two stopped at 60 |
+| Mario Party 6 | Video wait | In step on five launches (2,220 to 2,580) after the field fix; one 150-second run stopped at 7,320 |
+| Mario Party 5 | Video wait | Past start-up on every launch after the field fix; stopped at 1,500, 2,100 or 4,200 on four of five runs |
+| Super Monkey Ball 2 | Controller read | Stops during the opening movie (240, 900 or 1,080) |
+
+An earlier table measured the same seven games on a saved 9:04 AM build
+that predates the last read and status fixes; it no longer applies.
+
+**Start-up split (fixed).** Mario Party 5 and 6 ask `VIGetNextField` once
+at start-up and wait one more frame on one of its two answers. The answer
+comes from the TV beam's position at that moment, so on about every other
+launch one console waited a frame more and every later read came one
+update later (Mario Party 6: read 10 issued at update 4 on one console, 5
+on the other). In netplay the loader now makes the function return the
+parity of the shared update count (`find_vi_next_field`), the same on
+every console and changing once per update.
+
+**Streamed sound and movies (open).** Mario Party 5 and Monkey Ball 2 read
+streamed sound from the disc in requests the sound hardware's interrupt
+starts on real time (18,304 and 37,824 bytes). Their deliveries are still
+agreed, but such a request can join the game's disc queue before or after
+a request of the game's own: in Monkey Ball 2's opening movie the host read
+two sound pieces before the next movie piece and the guest after it, and
+the disc histories split. Pacing those interrupts by the update count, not
+real time, is the likely fix; it is not done.
+
+## Comparing two consoles at one update
+
+A still from each console's window is the last frame each drew, often a
+frame or two apart: a race's item roulette or an animation looks different
+in two stills even when the games agree. To compare, the test harness
+writes `test_hold` (in `gc_netplay`) on both consoles; each stops at the
+gate before that update, untimed, and lets go when it is cleared. Nothing
+on a console writes it. A harness script holds two Dolphins at one
+update, saves both stills and compares MEM1 in 4 KiB blocks. Double Dash's
+demo held at update 9,211 drew the same picture on both; the MEM1
+differences were display lists, the two frame buffers, thread stacks,
+clocks and alarms, none of the race's own state.
+
+## Traffic and test records
+
+One minute of simulated 60 Hz play on the same lossless link, counting
+28 bytes of UDP/IP headers per packet in both versions. Each cell is
+packets per second / bytes per second, rounded. The moving test changed
+one stick byte every update on both sides (`.local/rates.cpp`, 3,600
+updates with all checkpoints compared). That run used nine frames of
+slack; the default is now four (about 12 packets a second), see `slack`
+above.
+
+| Direction | Idle before (39d6dd8de) | Idle now | Moving before | Moving now |
+| --- | ---: | ---: | ---: | ---: |
+| Host to guest | 32 / 2,974 | 8 / 518 | 62 / 5,884 | 8 / 752 |
+| Guest to host | 31 / 2,882 | 7 / 458 | 61 / 5,792 | 7 / 692 |
+
+The host relays all players' inputs. Batches encode repeated frames and
+changed controller bytes, with acknowledgments and checks on the same
+packets. That measurement used nine frames of slack (a ten-update delay
+on a short link); the default four gives five. One idle second
+in `.local/t5-22match.log` measured 7 packets / 491 bytes each way including
+28 bytes per packet for UDP and IP. The earlier 30 / 1,949 and 29 / 1,885
+payload samples were 2,789 and 2,697 bytes with headers. During four-console
+play `.local/t5-hub.log` recorded 39 sends / 2,766 bytes and 26 receives /
+1,782 bytes at the host in one second, summed over three guests. These are
+samples, not sustained rates. With two active controllers per machine,
+`.local/t5-newpair.log` at step 200 shows 7 packets each way, 511 and 515
+bytes. In `.local/t5-22ports.log` the two machines saw opposite local and
+remote stick pairs (32/64 and 95/127); neither sent ports three and four.
+
+The loader now searches for the SDK clock and both drive status functions,
+not seven call addresses or module offsets. On a second status check for
+the current read in one update, the game thread waits for that read's
+callback before advancing. A callback that starts a new read doesn't make
+the same check wait for that one too. Simple flag-setting callbacks can
+also finish without another controller update.
+The clock stays live for interrupts and the detected SDK range. Game code
+calling the patched functions, including from loaded modules, sees shared
+time. Inline clock reads and other SDK layouts are not covered.
+
+Sunshine (`GMSE01`) uses a controller manager rather than the sampling
+callback. Its multiply-and-add generator accesses `8040ce30` in this build;
+the loader finds the instruction sequence, not that address. On the first
+attempt the host delivered 16 reads before update one and the guest only
+one (`sun1-*.txt`). The first wait now holds reads as soon as the controller
+thread enters, even though the update number is still zero. Both screens
+show the plane in `.local/sun2l-0.png`. Guest jitter was up to 12 ms.
+That run took eleven updates per consecutive read. In the controller
+manager path, a contiguous read started on the previous chunk's delivery
+update now waits for local storage at the next update. A new stream still
+uses the shared counts. `.local/fastintro-host.txt` shows one update per
+movie chunk; `.local/fastintro-151.png`, `air3-0.png` and `air13-0.png`
+show both screens on the airstrip, swimming and back on the runway. The
+guest had zero seats. During movie loading, one second at update 7,800
+cost the host 7 packets / 1,151 bytes sent, 6 / 977 received; the idle
+target does not describe heavy loading. The guest watched the host clear
+the airstrip (`shine4-0.png`), save on the test card and enter the plaza
+(`trial-240.png`). `.local/plaza.log` sampled both machines every five
+seconds for 245 seconds of host-only stick and button input. At the end
+both had compared update 66,000 with no mismatch (`plaza-245.png`).
+
+The PowerPC build puts 557,760 bytes of session data (including 524,288
+bytes for reads) and 3,584 bytes of socket state in MEM2. The release
+runtime is 91,008 bytes, the test runtime 92,672. Only the 2,820-byte front
+of the blob is copied into MEM1, 2,880 with alignment and scratch space;
+`main` at 57999536f places its whole runtime there. Release and test DOLs
+were 2,738,528 and 2,755,712 bytes. Their GameCube plugins used 351,936 and
+355,040 bytes of the 393,216-byte plugin area. All 261 host tests passed.
+
+## Earlier runs (historical, not setup instructions)
+
+## Baseline (first run)
+
+The paired Dolphin capture `.local/final.txt` shows updates 54,055 and
+54,057, 900 comparisons each, no mismatch, and 260 counted reads each.
+At 54,000 both reported 3094376531. Guest disc jitter was 12 ms. The
+last one-second sample was 12 sends / 396 bytes each; the first run's
+commit notes about 13–15 packets/s. Delay four, period four left only one
+frame for delivery. Test plugin/GC blob/DOL: 412,764 / 87,136 / 2,748,896
+bytes. Release: 403,556 / 81,760 / 2,716,576 bytes.
+
+## Frame boundary
+
+Mario Party 4, US revision 1 (`GMPE01`): the main loop calls 8002e910 once
+on the path to updating game logic, before consuming the pad tables. The
+sampling callback at 80005cb4 calls PADRead from interrupt context. Waiting
+there would prevent alarms, including the disc and network worker, from
+running. Gate the main thread instead and sample once per admitted update.
+Leave the hardware time base running for IOS, audio and alarms.
+
+The disc executable initializes the word at 801d342c to 0000d9ed.
+80005a30 advances it by multiplying by 1103515245 and adding 12345. The
+only direct store to that small-data offset in the main text is in this
+generator. But three other paths mix its result with the low time-base
+word (80032624, 800326d0, 800327a4), and 8005fb04 seeds another generator
+directly from the clock. Those four calls and the two save timestamps use
+a shared clock derived from the host card header plus 1,012,500 ticks per
+update. Leave the generators intact. Loaded modules may have other sources.
+
+## Transport
+
+RWBA packet kinds: 1 for LAN greetings, 2 for Ethernet bundles (both
+version 1), 3 for controller data (version 2; version 1 controller packets
+are refused) and 4 for setup. After a warm-up echo the guest times eight round trips
+before copying the host card. Allow half the minimum plus the full spread,
+rounded to the next 60 Hz frame (L). Reject travel above 12 frames. Use
+D = min(L + slack, 12), period k = D - L + 1. The first unsent sample must
+leave after at most k - 1 more samples. Send changes immediately with one
+frame or less to spare. Lost packets and missed deadlines stall the game;
+no prediction. Frame numbers start at one. The initial delay is neutral.
+Repeat unacknowledged
+samples only. Each batch starts from the last acknowledged state, retained
+in a 32-slot ring. Idle frames still need positive confirmation: silence might
+mean a lost button press.
+
+Delay stays fixed in play. For a future one-frame change the host proposes
+a sampling boundary F at least two windows ahead. Every player must confirm
+the old delay, new delay and F before a commit; pause at F without the
+commit. Through F-1 use the old mapping. For 4 to 5 repeat the last pad at
+F+4 and use sample F at F+5. For 5 to 4 discard sample F (sample F-1
+already owns F+4). From F+1 use the new mapping. Never rewrite sent input.
+
+## Checks and reports
+
+Before running each 60th update, hold it until both sides have compared
+that update and exchanged verdicts. The short 32-bit fingerprint can
+collide. The full comparison also checks the three generator words verbatim,
+the main loop counter (801d3a54, incremented at 800059dc–800059e4),
+separate running 32-bit input and disc digests, the completion count and
+an independent 32-bit digest of both streams in order. This gives each
+history two lanes, not cryptographic authentication. The input header is
+32 bytes, plus 32 when it carries a checkpoint digest, which repeats until
+replaced. A host stop is verdict 2;
+the guest also checks locally so a missing verdict cannot allow progress.
+The histories include frame numbers, so swapping two completion times can
+be visible even when the count agrees. This is not proof of identical RAM.
+No scan of stacks, audio, video, IOS buffers or loader memory. The host
+compares one digest per console (a watching console sends one too, with no
+seats) for that exact frame and ignores duplicates. It keeps the mask of
+differing fields in its own report and sends every guest only the stop
+verdict before releasing or ending the update.
+
+The test switch accepts `loss N` (discard every Nth send), `outage MS F`
+(stop network service starting at F), `lag MS` (vary the wait before a
+send up to that limit) and `fault TYPE F`. Set one fault or outage per run.
+Fault 1 advances the first generator, 2 holds the next eligible guest read
+at a live update gate for one extra update, 3 flips
+a byte in the third generator. A quarter second at a blocked gate records
+the missing player; ten seconds ends the wait. The reserved SD file
+`riftwii/netplay/desync.bin` is 4096 bytes, big endian. Read four words
+(frame, difference mask, waiting seat, timed-out seat), then local and peer
+sets of eight words (three generators, inputs, disc, count, loop counter,
+combined history). Mask bits 0–2 identify exact generator differences,
+3 inputs, 4 disc, 5 loop counter and 6 combined history. Offset 80 holds
+180 pairs of ten-byte pads indexed by frame modulo 180. Offset 3680 holds
+32 triples (frame, disc offset, length) indexed by zero-based completion
+modulo 32. Offset 4064 holds the text reason. Copy it before relaunch.
+
+## Asynchronous work
+
+| Source | What the game can see and what remains open |
+| --- | --- |
+| Disc | Each console sends its completed read count with its input. Normally both counts must include a read before the game receives it. Reads up to 512 KiB wait in a staging buffer; for larger reads only the callback waits. Blocking reads, repeated status checks and simple flag callbacks can finish between updates. The direct manager also allows consecutive chunks of a stream at the next update. |
+| Audio, DSP, ARAM | Playback positions, interrupts and DMA completion remain local. The runtime models transfer time, not an agreed update. Games that branch on them need more work. |
+| Memory card / EXI | Every player starts from the host's save: the host always sends this game's own card, `sd:/riftwii/gc/cards/<GAME ID>.raw`, even when the Memory card option picks the shared card or a named one (the log says so), and a host without one formats a fresh card first. The guest plays on `sd:/riftwii/gc/test/guest.tmp`; its saves there are thrown away at the next netplay launch and its own card is never opened. The guest's requests carry its card size, and the host stops with a log line when the sizes differ. Card busy time and callbacks are local; saving mid-party needs verification. |
+| Clock | Patched game calls use the shared card seed and update number. Interrupts, SDK waits and direct hardware clock reads still use local time. |
+| VI and pads | Screen refreshes continue during waits. The Mario Party 4 layout runs its sampler once per agreed update. The general path leaves interrupt sampling in place. Direct refresh counters remain local. |
+| I/O worker and alarms | Interrupts run between checks. Storage and network delays can lengthen a wait; only counted disc callbacks have a host fence. Other callbacks can still affect logic. |
+
+## Milestones
+
+1. Two consoles through a complete session with deliberate differences detected.
+2. Four consoles with loss and jitter on one link.
+3. Real Wii performance, interrupts, memory use and Wi-Fi.
+4. Internet play, regional latency, adaptive delay, timeouts and long sessions.
+
+## Open problems
+
+**Milestone 1 is mostly there.** Two consoles stayed in step through the
+opening, a board, a practice round and a full minigame, and the
+deliberate-difference and outage tests pass on the same build (below). Not
+yet shown: a whole party to its results screen. The test driver only
+presses A, Start and the stick, so it wanders into menus rather than
+finishing a party.
+
+- The shared clock cannot cover games that read the hardware clock directly.
+- A guest whose card differs in size from the host's stops the host with a
+  log line, but the guest only gives up after 90 seconds without progress.
+- A timeout at a non-checkpoint can leave the two update numbers apart. The
+  wait message is in the in-memory report, not a screen overlay. Return to
+  the loader depends on the launch path; a failed return leaves the game
+  stopped.
+- Real Wii timing, Wi-Fi, SD writes, interrupts and controller adapters
+  need two consoles. No real Wii measurements were made.
+
+## Third-run evidence
+
+How the opening went wrong, from per-read records on both consoles (when
+the game asked, when the read finished, when the game was given it) and per
+gate records (who waited, how long, how many reads were issued meanwhile):
+
+1. The old rule waited for the host's read count. A guest that had not yet
+   asked for the host's next read could never match it, so the strict gate
+   stalled, and letting it pass gave different completion updates.
+2. With the count-in-the-input rule, both consoles gave the game each read
+   on the same update (272 reads matched, read by read), then the host
+   stopped coming back to the gate after update 1682. Its main thread was
+   running, not sleeping: Mario Party 4's file loader (0x80009080 and
+   0x800091dc) starts a read with no callback and spins on its status. The
+   read had finished but is only given out at a gate, which the spinning
+   thread never reaches. Two Dolphins stopped at update 11840 on read 654
+   (64 bytes), identically. Switching both places to the SDK's blocking read
+   fixed it, as the five flag loops before.
+3. Thread list at a later stop: only the main thread (priority 16) and one
+   priority-8 thread, both sleeping normally, so the gate does not starve a
+   loading thread in this game.
+
+Runs (guest disc delayed by up to 12 ms a read, loopback):
+
+- `advance-6.log`: 89,100 updates, 1,485 fingerprint comparisons, all equal;
+  665 reads each, every one given out on the same update. Ended on the
+  Manta Rings rules screen, which wants Start rather than A.
+- `party2.log`, continuing the same session: practice round, the full
+  Manta Rings round (identical positions and scores on both screens), then
+  the board's settings menu; 136,057 updates, 724 reads, no difference.
+- The largest read was 524,288 bytes, the game's own chunk and exactly the
+  staging buffer. Bigger reads now skip staging instead of failing.
+- `advance-7.log`, final build: 71,927 updates, 1,198 comparisons, all
+  equal, 606 reads (stopped by the time limit).
+- `v3-fault-1-180`, `v3-fault-3-180` (a changed random word, a changed
+  memory word, on the guest at update 180): both consoles stopped at 180
+  and both SD reports say "out of step at frame 180".
+- `v3-outage-3000-120`: both stalled at 120, resumed, and matched at 600;
+  no report. `v3-outage-13000-120`: both timed out at 120 and the reports
+  say "player 2 timed out" (host) and "player 1 timed out" (guest).
+- Saves: the host's card holds `MARIPA4BOX0`, the guest's own card
+  `MARIPA4BOX1`. After a session the guest's temporary card holds
+  `MARIPA4BOX0` and matches the host's card except the first 12 bytes of
+  the header, the serial each console's card is given. The guest's own
+  `GMPE01.raw` is unchanged (SHA-1 94cd1a2e60b9 before and after).
+
+## Second-run evidence
+
+Two Felk Dolphins used separate SD images, bridges 55748/55749 and UDP
+53790/53791. The guest added up to 12 ms of disc delay. Local captures
+are under `.local/` (ignored, not release assets).
+
+- `second-party.png` shows Mario and Peach chosen on different machines.
+  This intermediate build matched 211 checks through 12,660, then stopped
+  both at 12,720. The two SD records showed the same 18,304-byte requests
+  at 12,691 versus 12,692. The host now freezes completions after publishing
+  its fence until admission. A full party and multiple minigames remain unverified.
+- `v2-fault-1-180` and `v2-fault-3-180`: both SD files said “out of step at
+  frame 180” on the injected frame, masks 1 and 4. The third word was 0 vs
+  0x01000000. A synthetic disc digest change was detected in an earlier
+  build, but that is **not** a delayed callback. The real late-read switch
+  did not find an eligible gate before the opening stalled. The host test
+  exercises a 17→18 completion and checks both digest lanes.
+- `v2-outage-500-120` and `v2-outage-3000-120`: both resumed update 120;
+  both matched 2045609759 at 240 after 0.5 s and 3002122371 at 180 after
+  3 s. Later load gates still stalled. With 13 s off, the first matrix
+  recorded both at 120 and both SD files named the timed-out peer. These
+  outages deliberately start at a checkpoint, not an arbitrary update.
+- `strict.txt`: dropping every 17th send with an 8 ms lag setting matched
+  through 240, then stalled on the logo. `gate-title.txt` on the later
+  build matched 143 checks through 8,580 (218472469), then timed out at
+  8,620 vs 8,617 with 99 vs 95 reads. Do not treat that as successful play.
+  Four more boots (`advance-1.log` through `advance-4.log`) stopped on the
+  Hudson logo. All four matched through 240, then the host reached 45 reads
+  while the guest still had 25. The last stopped at 285 vs 282. The current
+  build therefore cannot reliably get through the opening, even on loopback.
+- One guest probe range was 81,023–202,523 ticks: L=1, D=2, k=2. The 3 s
+  recovery sample measured 30 sends / 1,949 bytes host and 29 / 1,885 guest
+  in a second. Dolphin reported about 88–89 ticks per ordinary update and
+  peaks of 109 for the measured pad/checkpoint section, excluding callbacks,
+  network and report I/O. These are not hardware costs.
+- Test plugin/GC blob/DOL: 416,324 / 89,760 / 2,750,016 bytes. Release:
+  403,556 / 81,760 / 2,716,576 bytes. The test plugin occupies 390,496 of
+  393,216 arena bytes. Host suite: 260 passed. Both builds and project
+  rules passed; no configured formatter or linter.

@@ -1342,6 +1342,27 @@ compressed, which is how xdelta3 makes them unless it is told not to: such
 a patch is not listed, and `sd:/riftwii/session.log` says why. A patch made
 with `xdelta3 -S none -e -s original.iso modded.iso mod.xdelta` works.
 
+**LAN play (Broadband Adapter):** Games that support the GameCube
+Broadband Adapter LAN mode (such as *Mario Kart: Double Dash!!*, *Kirby
+Air Ride*, and *1080° Avalanche*) can play together over Wi-Fi or a USB
+Ethernet adapter. Open the game's **Options** page and set **LAN play**:
+
+- **This network:** Finds and plays with other Wiis on the same home
+  network (no router setup needed).
+- **Host over the internet:** Lets this Wii act as the host so friends
+  outside your home can connect. Before playing, open your router's
+  settings and forward **UDP port 53780** to the Wii IP address shown
+  before the game starts, then give friends your public IP address (look
+  it up by searching "what is my IP" on a phone or computer). Up to 7
+  friends can join.
+- **Join over the internet:** Type the host's public IP address or host
+  name (with an optional `:port` if different from `53780`). RiftWii
+  remembers the last address per game.
+
+RiftWii gives each Wii its own local LAN address automatically so
+connecting finishes in a couple of seconds, and reconnects in the
+background if Wi-Fi drops briefly during a race.
+
 ### RVZ games
 
 Dolphin's compressed `.rvz` images play straight from `games` on the SD

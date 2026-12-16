@@ -401,52 +401,82 @@ static void bba_alarm(struct gc_rt_context* ctx, struct gc_rt_cold* cold) {
     const uint32_t msr = gc_irq_off();
     if (!cold->bba_alarm_set) {
         cold->bba_alarm_set = 1u;
-        gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks);
+        /* No alarm left: clear the flag so the next unlock or kick tries
+         * again rather than wait for a callback that won't come. */
+        if (!gc_set_alarm(ctx, cold->bba_alarm, ctx->delay_ticks)) cold->bba_alarm_set = 0u;
     }
     /* else one in flight runs whatever is pending */
     gc_irq_restore(msr);
 }
 
-/* Sends a finished outgoing frame into MEM2 for the I/O worker when the
- * network transport is ready (or drops and counts it when busy or in
- * stage 2 drop mode). Also starts the receive polling alarm once the
- * game enables the receiver (NCRA_SR). Runs with interrupts off. */
+/* Sends a finished outgoing frame into MEM2's TX queue for the I/O worker
+ * (or drops and counts it when full, down, or in stage 2 drop mode). Holds
+ * small frames briefly for kind-2 bundling unless full or over ~1400 bytes.
+ * Also starts the receive polling alarm once NCRA_SR is set. Runs with
+ * interrupts off. */
 static void bba_pump_tx(struct gc_rt_context* ctx, struct gc_rt_cold* cold, struct gc_bba* bba) {
     struct gc_bbanet_state* net = (struct gc_bbanet_state*)(uintptr_t)cold->bba_net;
-    uint32_t frame_len;
-    if (net == 0 || net->socket < 0 || net->net_fd < 0) {
+    if (net == 0 || net->net_fd < 0) {
         if (gc_bba_discard_sent_frame(bba) != 0u) {
             cold->bba_tx_dropped++;
         }
         return;
     }
-    if (bba->tx_ready != 0u) {
-        /* A SENDTO of ours that timed out still owns the request until its
-         * late reply is taken back, and IOS may still read tx_buf: the
-         * frame is dropped as when one is waiting, never written under it. */
-        const int request_out = ctx->io_pending == ((uint32_t)(uintptr_t)net->ipc & 0x3FFFFFFFu);
-        if (net->tx_pending != 0u || request_out) {
+    if (net->link_state != GC_BBA_NET_STATE_UP || net->socket < 0) {
+        if (gc_bba_discard_sent_frame(bba) != 0u) {
+            net->down_drops++;
+            net->tx_dropped++;
+            cold->bba_tx_dropped++;
+        }
+    } else if (bba->tx_ready != 0u) {
+        if (net->tx_q.count >= GC_BBA_NET_TX_QUEUE_CAP) {
             if (gc_bba_discard_sent_frame(bba) != 0u) {
                 net->tx_dropped++;
                 cold->bba_tx_dropped++;
             }
         } else {
-            frame_len = gc_bba_take_sent_frame(bba, net->tx_buf + GC_BBA_NET_HEADER_BYTES, GC_BBA_MAX_FRAME);
-            if (frame_len >= GC_BBA_NET_MIN_FRAME &&
-                gc_bbanet_encode(net->tx_buf, GC_BBA_NET_BUF_BYTES,
-                                 net->tx_buf + GC_BBA_NET_HEADER_BYTES, frame_len) != 0u) {
-                net->tx_len = GC_BBA_NET_HEADER_BYTES + frame_len;
-                net->tx_pending = 1u;
-                gc_bbanet_kick_worker(ctx);
+            struct gc_bbanet_tx_slot* slot = &net->tx_q.slots[net->tx_q.tail];
+            const uint32_t frame_len = gc_bba_take_sent_frame(bba, slot->data, GC_BBA_MAX_FRAME);
+            if (frame_len >= GC_BBA_NET_MIN_FRAME) {
+                const uint32_t now_ms = gc_bbanet_now_ms();
+                slot->len = (uint16_t)frame_len;
+                slot->pad = 0u;
+                if (net->tx_q.count == 0u) {
+                    net->tx_q.first_ms = now_ms;
+                }
+                net->tx_q.tail = (net->tx_q.tail + 1u) % GC_BBA_NET_TX_QUEUE_CAP;
+                net->tx_q.count++;
+                if (gc_bbanet_txq_should_flush(&net->tx_q, net->bundle_hold_ms, GC_BBA_NET_BUNDLE_MAX_BYTES,
+                                               now_ms)) {
+                    net->tx_flush_due = 1u;
+                    gc_bbanet_kick_worker(ctx);
+                } else if (net->tx_alarm_set == 0u) {
+                    uint32_t ticks = net->bundle_hold_ms * GC_BBA_NET_TICKS_PER_MS;
+                    if (ticks == 0u) {
+                        ticks = GC_BBA_NET_POLL_TICKS;
+                    }
+                    net->tx_alarm_set = 1u;
+                    if (!gc_set_alarm(ctx, net->tx_alarm, ticks)) {
+                        /* No alarm to hold the bundle with (a libogc game
+                         * out of them): send it now rather than leave the
+                         * flag set with nothing to clear it (CodeRabbit on
+                         * #797). */
+                        net->tx_alarm_set = 0u;
+                        net->tx_flush_due = 1u;
+                        gc_bbanet_kick_worker(ctx);
+                    }
+                }
             } else if (frame_len != 0u) {
                 net->tx_dropped++;
                 cold->bba_tx_dropped++;
             }
         }
     }
-    if ((bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) != 0u && net->poll_alarm_set == 0u) {
+    if ((bba->mem[GC_BBA_REG_NCRA] & GC_BBA_NCRA_SR) != 0u &&
+        net->link_state != GC_BBA_NET_STATE_FAILED && net->poll_alarm_set == 0u) {
         net->poll_alarm_set = 1u;
-        gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS);
+        net->last_poll_ticks = GC_BBA_NET_POLL_TICKS;
+        if (!gc_set_alarm(ctx, net->poll_alarm, GC_BBA_NET_POLL_TICKS)) net->poll_alarm_set = 0u;
     }
 }
 

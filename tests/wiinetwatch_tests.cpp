@@ -1,0 +1,352 @@
+// SPDX-FileCopyrightText: 2026 RiftWii contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+
+#include "riftwii/wiinetconfig.hpp"
+#include "rtwnet.h"
+
+namespace {
+
+void step_players(wnet_sync& host, wnet_sync& guest, uint32_t target, const wnet_seat_input h_in[WNET_MAX_SEATS],
+                  const wnet_seat_input g_in[WNET_MAX_SEATS], uint32_t h_reads, uint32_t g_reads) {
+    uint8_t pkt[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info rx{};
+    assert(wnet_sync_record_local(&host, target, h_in, h_reads));
+    assert(wnet_sync_record_local(&guest, target, g_in, g_reads));
+    const size_t hn = wnet_encode_packet(&host, pkt, sizeof(pkt), nullptr, 0);
+    if (hn > 0) assert(wnet_decode_packet(&guest, pkt, hn, &rx));
+    const size_t gn = wnet_encode_packet(&guest, pkt, sizeof(pkt), nullptr, 0);
+    if (gn > 0) assert(wnet_decode_packet(&host, pkt, gn, &rx));
+    /* Echo back so both sides advance peer_ack_frame cleanly. */
+    const size_t hn2 = wnet_encode_packet(&host, pkt, sizeof(pkt), nullptr, 0);
+    if (hn2 > 0) assert(wnet_decode_packet(&guest, pkt, hn2, &rx));
+    const size_t gn2 = wnet_encode_packet(&guest, pkt, sizeof(pkt), nullptr, 0);
+    if (gn2 > 0) assert(wnet_decode_packet(&host, pkt, gn2, &rx));
+}
+
+void test_watch_config() {
+    riftwii::WiinetConfig config;
+    std::string error;
+    auto parse = [&](const std::string& text) {
+        return riftwii::parse_wiinet_config(text, config, error);
+    };
+
+    assert(parse("role watch\npeer 192.168.1.10\n"));
+    assert(config.enabled);
+    assert(config.role == WNET_ROLE_WATCH);
+    assert(config.local_count == 0);
+    assert(config.total_players == 0);
+    assert(config.local_port == 53802);
+    assert(config.peer_port == 53800);
+    assert(config.peer_ip == ((192u << 24) | (168u << 16) | (1u << 8) | 10u));
+
+    assert(parse("role=watch\nport=53804\npeer=127.0.0.1:53900\nlocal=2\nplayers=4\n"));
+    assert(config.role == WNET_ROLE_WATCH);
+    assert(config.local_count == 0);
+    assert(config.total_players == 0);
+    assert(config.local_port == 53804);
+    assert(config.peer_port == 53900);
+
+    assert(parse("role host\nlocal 1\nwatcher 192.168.1.50\nwatcher 192.168.1.51\n"));
+    assert(config.role == WNET_ROLE_HOST && config.watcher_count == 2);
+    assert(config.watcher_ips[0] == ((192u << 24) | (168u << 16) | (1u << 8) | 50u));
+    assert(config.watcher_ips[1] == ((192u << 24) | (168u << 16) | (1u << 8) | 51u));
+    assert(parse("role host\nlocal 1\nwatcher=127.0.0.1\nwatcher=127.0.0.1\n"));
+    assert(config.watcher_count == 2);
+    assert(!parse("role host\nlocal 1\nwatcher 192.168.1.1\nwatcher 192.168.1.2\nwatcher 192.168.1.3\n"));
+    assert(!parse("role host\nlocal 1\nwatcher 192.168.1.50:53802\n"));
+    assert(!parse("role host\nlocal 1\nwatcher not-an-ip\n"));
+    assert(!parse("role spectator\n"));
+
+    wnet_seat_map wmap{};
+    assert(!wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 1, 0, 0));
+    assert(!wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 3, 1, 0));
+    assert(!wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 3, 0, 1));
+    assert(wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 3, 0, 0));
+    for (uint32_t s = 0; s < WNET_MAX_SEATS; ++s) {
+        assert(!wnet_seat_is_local(&wmap, s));
+        assert(wnet_seat_to_phys(&wmap, s) == 0xFFu);
+        assert(!wnet_phys_is_allowed(&wmap, s));
+    }
+    char note[128];
+    wnet_format_seat_note(&wmap, note, sizeof(note));
+    assert(std::strcmp(note, "Watching only. All Wii Remotes are turned off.") == 0);
+}
+
+void test_watch_packet_codec() {
+    wnet_seat_map hmap{}, gmap{}, wmap{};
+    assert(wnet_seat_map_init(&hmap, WNET_ROLE_HOST, 3, 2, 0));
+    assert(wnet_seat_map_init(&gmap, WNET_ROLE_GUEST, 3, 1, 2));
+    assert(wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 3, 0, 0));
+
+    wnet_sync host{}, guest{}, watch{};
+    wnet_sync_init(&host, &hmap, 8, 7, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&guest, &gmap, 8, 7, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&watch, &wmap, 8, 7, WNET_FLAG_LOW_BW);
+
+    /* Startup frames 0..7 are ready immediately for watchers too. */
+    for (uint32_t f = 0; f < 8; ++f) {
+        assert(wnet_sync_frame_ready(&watch, f));
+    }
+    assert(!wnet_sync_frame_ready(&watch, 8));
+
+    wnet_watch_peer wp{};
+    wnet_watch_peer_init(&wp, 0x7F000001u, 53802u, 8u);
+    assert(wp.active && !wp.dropped && wp.ack_frame == 7u);
+
+    uint8_t pkt[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info rx{};
+    const uint32_t tpf = 1012500u;
+
+    for (uint32_t f = 8; f <= 42; ++f) {
+        wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
+        h_in[0].dev_type = WNET_DEV_FREESTYLE;
+        h_in[0].acc_y = -32;
+        h_in[0].hold = (f >= 20 && f <= 25) ? static_cast<uint16_t>(0x0800u) : 0u;
+        h_in[0].stick_x = (f >= 22) ? static_cast<int8_t>(60) : 0;
+        h_in[1].dev_type = WNET_DEV_CORE;
+        h_in[1].acc_y = -32;
+        g_in[0].dev_type = WNET_DEV_CLASSIC;
+        g_in[0].acc_y = -32;
+        g_in[0].cl_hold = (f == 30) ? static_cast<uint16_t>(0x0010u) : 0u;
+
+        /* Differing DI read counts: watcher must see min(local_reads, remote_reads). */
+        const uint32_t h_reads = f >= 18 ? 5u : 2u;
+        const uint32_t g_reads = f >= 24 ? 5u : 3u;
+        step_players(host, guest, f, h_in, g_in, h_reads, g_reads);
+        assert(wnet_sync_frame_ready(&host, f));
+
+        if (wnet_watch_should_send(&host, &wp, f, f * tpf, tpf)) {
+            const size_t n = wnet_encode_watch_packet(&host, &wp, f, pkt, sizeof(pkt), nullptr, 0);
+            assert(n > 0);
+            wp.last_tx_tb = f * tpf;
+            assert(wnet_decode_watch_packet(&watch, pkt, n, &rx));
+            assert(wnet_sync_frame_ready(&watch, f));
+        }
+
+        if (f == 25 || f == 40) {
+            uint8_t ack_pkt[32];
+            const size_t an = wnet_encode_watch_ack(&watch, 53802u, ack_pkt, sizeof(ack_pkt));
+            assert(an == 16u);
+            /* Player decoder must ignore watcher ACK packets, and watch decoder must ignore them too. */
+            assert(!wnet_decode_packet(&host, ack_pkt, an, &rx));
+            assert(!wnet_decode_watch_packet(&watch, ack_pkt, an, &rx));
+            uint32_t ack_f = 0;
+            uint16_t ack_port = 0;
+            assert(wnet_decode_watch_ack(ack_pkt, an, &ack_f, &ack_port));
+            assert(ack_f == watch.remote_recv_frame && ack_port == 53802u);
+            wp.ack_frame = ack_f;
+        }
+    }
+
+    /* Flush trailing agreed frames (41..42) once the 4-frame batch window opens. */
+    assert(wnet_watch_should_send(&host, &wp, 42u, 44u * tpf, tpf));
+    {
+        const size_t n = wnet_encode_watch_packet(&host, &wp, 42u, pkt, sizeof(pkt), nullptr, 0);
+        assert(n > 0);
+        wp.last_tx_tb = 44u * tpf;
+        assert(wnet_decode_watch_packet(&watch, pkt, n, &rx));
+        wp.ack_frame = watch.remote_recv_frame;
+    }
+
+    assert(watch.remote_recv_frame == 42u);
+    for (uint32_t f = 8; f <= 42; ++f) {
+        const wnet_frame_slot* hs = wnet_sync_get_slot(&host, f);
+        const wnet_frame_slot* ws = wnet_sync_get_slot(&watch, f);
+        assert(hs != nullptr && ws != nullptr);
+        assert(wnet_sync_frame_ready(&watch, f));
+        const uint32_t expected_reads = hs->local_reads < hs->remote_reads ? hs->local_reads : hs->remote_reads;
+        assert(ws->local_reads == expected_reads && ws->remote_reads == expected_reads);
+        for (uint32_t seat = 0; seat < 3; ++seat) {
+            assert(std::memcmp(&hs->seats[seat], &ws->seats[seat], sizeof(wnet_seat_input)) == 0);
+        }
+    }
+
+    /* Checkpoints are forwarded to watchers inside the watch packet. */
+    {
+        wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
+        h_in[0].dev_type = WNET_DEV_CORE;
+        h_in[0].acc_y = -32;
+        h_in[1].dev_type = WNET_DEV_CORE;
+        h_in[1].acc_y = -32;
+        g_in[0].dev_type = WNET_DEV_CORE;
+        g_in[0].acc_y = -32;
+        step_players(host, guest, 43u, h_in, g_in, 5u, 5u);
+        wnet_ckpt ckpt{};
+        ckpt.frame = 43u;
+        ckpt.digest = 0x12345678u;
+        ckpt.words[0] = 0xAABBCCDDu;
+        ckpt.words[1] = 0x11223344u;
+        const size_t cn = wnet_encode_watch_packet(&host, &wp, 43u, pkt, sizeof(pkt), &ckpt, 0);
+        assert(cn > 0);
+        assert(wnet_decode_watch_packet(&watch, pkt, cn, &rx));
+        assert(rx.ckpt_valid == 1u);
+        assert(rx.ckpt.frame == 43u && rx.ckpt.digest == 0x12345678u);
+        assert(rx.ckpt.words[0] == 0xAABBCCDDu && rx.ckpt.words[1] == 0x11223344u);
+        wp.ack_frame = watch.remote_recv_frame;
+    }
+
+    /* Stop packet with no new frames stops the watcher cleanly. */
+    const size_t stop_n = wnet_encode_watch_packet(&host, &wp, 43u, pkt, sizeof(pkt), nullptr, 1);
+    assert(stop_n == 16u);
+    assert(wnet_decode_watch_packet(&watch, pkt, stop_n, &rx));
+    assert(rx.stop_requested == 1u);
+}
+
+void test_watch_loss_resend_and_drop() {
+    wnet_seat_map hmap{}, gmap{}, wmap{};
+    assert(wnet_seat_map_init(&hmap, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&gmap, WNET_ROLE_GUEST, 2, 1, 1));
+    assert(wnet_seat_map_init(&wmap, WNET_ROLE_WATCH, 2, 0, 0));
+
+    wnet_sync host{}, guest{}, w0_sync{}, w1_sync{};
+    wnet_sync_init(&host, &hmap, 8, 7, 0);
+    wnet_sync_init(&guest, &gmap, 8, 7, 0);
+    wnet_sync_init(&w0_sync, &wmap, 8, 7, 0);
+    wnet_sync_init(&w1_sync, &wmap, 8, 7, 0);
+
+    wnet_watch_peer w0{}, w1{};
+    wnet_watch_peer_init(&w0, 0x7F000001u, 53802u, 8u);
+    wnet_watch_peer_init(&w1, 0x7F000001u, 53803u, 8u);
+
+    uint8_t pkt[WNET_MAX_PACKET_BYTES];
+    wnet_rx_info rx{};
+    const uint32_t tpf = 1012500u;
+
+    for (uint32_t f = 8; f <= 110; ++f) {
+        wnet_seat_input h_in[WNET_MAX_SEATS]{}, g_in[WNET_MAX_SEATS]{};
+        h_in[0].dev_type = WNET_DEV_CORE;
+        h_in[0].acc_y = -32;
+        h_in[0].hold = static_cast<uint16_t>(f);
+        g_in[0].dev_type = WNET_DEV_CORE;
+        g_in[0].acc_y = -32;
+        g_in[0].hold = static_cast<uint16_t>(f * 3u);
+
+        step_players(host, guest, f, h_in, g_in, 0u, 0u);
+        assert(wnet_sync_frame_ready(&host, f));
+        assert(wnet_sync_frame_ready(&guest, f));
+
+        const uint32_t now_tb = f * tpf;
+        /* Watcher 0: drop packets around frames 20..27, then recover via ACK resend. */
+        if (wnet_watch_should_send(&host, &w0, f, now_tb, tpf)) {
+            const size_t n = wnet_encode_watch_packet(&host, &w0, f, pkt, sizeof(pkt), nullptr, 0);
+            assert(n > 0);
+            w0.last_tx_tb = now_tb;
+            if (f < 20u || f > 27u) {
+                assert(wnet_decode_watch_packet(&w0_sync, pkt, n, &rx));
+                w0.ack_frame = w0_sync.remote_recv_frame;
+            }
+        }
+
+        /* Watcher 1: stops answering after frame 19; must be dropped once ring wraps, without blocking players. */
+        if (wnet_watch_should_send(&host, &w1, f, now_tb, tpf)) {
+            const size_t n = wnet_encode_watch_packet(&host, &w1, f, pkt, sizeof(pkt), nullptr, 0);
+            if (n > 0) {
+                w1.last_tx_tb = now_tb;
+                if (f < 20u) {
+                    assert(wnet_decode_watch_packet(&w1_sync, pkt, n, &rx));
+                    w1.ack_frame = w1_sync.remote_recv_frame;
+                }
+            }
+        }
+    }
+
+    /* Flush trailing agreed frames (109..110) once the 4-frame batch window opens. */
+    if (wnet_watch_should_send(&host, &w0, 110u, 114u * tpf, tpf)) {
+        const size_t n = wnet_encode_watch_packet(&host, &w0, 110u, pkt, sizeof(pkt), nullptr, 0);
+        assert(n > 0);
+        w0.last_tx_tb = 114u * tpf;
+        assert(wnet_decode_watch_packet(&w0_sync, pkt, n, &rx));
+        w0.ack_frame = w0_sync.remote_recv_frame;
+    }
+
+    /* Watcher 0 recovered from packet loss and stayed synced through frame 110. */
+    assert(!w0.dropped);
+    assert(w0_sync.remote_recv_frame == 110u);
+    for (uint32_t f = 60; f <= 110; ++f) {
+        const wnet_frame_slot* hs = wnet_sync_get_slot(&host, f);
+        const wnet_frame_slot* ws = wnet_sync_get_slot(&w0_sync, f);
+        assert(hs != nullptr && ws != nullptr && wnet_sync_frame_ready(&w0_sync, f));
+        assert(ws->seats[0].hold == f && ws->seats[1].hold == f * 3u);
+    }
+
+    /* Watcher 1 was dropped once its unacked frame fell out of the 64-frame ring. */
+    assert(w1.dropped == 1u);
+    assert(w1.ack_frame == 16u);
+    assert(!wnet_watch_should_send(&host, &w1, 110u, 110u * tpf, tpf));
+    assert(wnet_encode_watch_packet(&host, &w1, 110u, pkt, sizeof(pkt), nullptr, 0) == 0u);
+
+    /* Host and guest players continued completely uninterrupted. */
+    assert(host.remote_recv_frame == 110u && guest.remote_recv_frame == 110u);
+}
+
+void test_watcher_allowlist_timeout_and_port_map() {
+    constexpr uint32_t kTicksPerSec = 60750000u;
+    constexpr uint32_t kLocalIp = (192u << 24) | (168u << 16) | (1u << 8) | 10u;
+    constexpr uint32_t kMask = 0xFFFFFF00u;
+    constexpr uint32_t kLanPeer = (192u << 24) | (168u << 16) | (1u << 8) | 20u;
+    constexpr uint32_t kLanWatch1 = (192u << 24) | (168u << 16) | (1u << 8) | 30u;
+    constexpr uint32_t kLanWatch2 = (192u << 24) | (168u << 16) | (1u << 8) | 31u;
+    constexpr uint32_t kStrayIp = (192u << 24) | (168u << 16) | (1u << 8) | 99u;
+    constexpr uint32_t kWanIp = (203u << 24) | (0u << 16) | (113u << 8) | 5u;
+
+    riftwii::WiinetConfig cfg{};
+    std::string error;
+    assert(riftwii::parse_wiinet_config(
+        "role host\nlocal 1\npeer 192.168.1.20:53801\nwatcher 192.168.1.30\nwatcher 192.168.1.31\n", cfg, error));
+
+    /* Unexpected addresses are ignored; expected addresses take slots; refusing frees only that slot. */
+    riftwii::WiinetWatcherSlot slots[WNET_MAX_WATCHERS]{};
+    assert(riftwii::wiinet_match_watcher_slot(cfg, slots, kStrayIp, 53802u) == -1);
+    const int s0 = riftwii::wiinet_match_watcher_slot(cfg, slots, kLanWatch1, 53802u);
+    assert(s0 == 0);
+    /* A second port on an address listed only once is rejected. */
+    assert(riftwii::wiinet_match_watcher_slot(cfg, slots, kLanWatch1, 53809u) == -1);
+    const int s1 = riftwii::wiinet_match_watcher_slot(cfg, slots, kLanWatch2, 53803u);
+    assert(s1 == 1);
+
+    /* Freeing a refused watcher's slot keeps the other watcher and lets the game start. */
+    slots[s1].packs_ok = true;
+    slots[s1].phase2 = true;
+    riftwii::wiinet_free_watcher_slot(slots[s0]);
+    assert(!slots[s0].active && slots[s1].active);
+    assert(riftwii::wiinet_count_watchers_ready(slots) == 1u);
+
+    /* Host waits up to 5 s after guest is ready for a missing/refused watcher, then starts and reports it. */
+    const uint32_t guest_tb = 10u * kTicksPerSec;
+    assert(!riftwii::wiinet_host_ready_to_start(cfg, slots, false, guest_tb + 10u * kTicksPerSec, guest_tb, kTicksPerSec));
+    assert(!riftwii::wiinet_host_ready_to_start(cfg, slots, true, guest_tb + 4u * kTicksPerSec, guest_tb, kTicksPerSec));
+    assert(riftwii::wiinet_host_ready_to_start(cfg, slots, true, guest_tb + 5u * kTicksPerSec, guest_tb, kTicksPerSec));
+
+    uint32_t missing[WNET_MAX_WATCHERS]{};
+    assert(riftwii::wiinet_missing_watcher_ips(cfg, slots, missing) == 1u);
+    assert(missing[0] == kLanWatch1);
+
+    /* Port map: skipped on LAN/loopback or for guests/watchers; opened when peer or watcher is outside subnet. */
+    assert(!riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
+    cfg.watcher_ips[1] = kWanIp;
+    assert(riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
+    cfg.watcher_ips[1] = kLanWatch2;
+    cfg.peer_ip = kWanIp;
+    assert(riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
+    cfg.peer_ip = (127u << 24) | 1u;
+    cfg.watcher_count = 0;
+    assert(!riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
+    cfg.role = WNET_ROLE_GUEST;
+    cfg.peer_ip = kWanIp;
+    assert(!riftwii::wiinet_needs_port_map(cfg, kLocalIp, kMask));
+    assert(kLanPeer != 0u);
+}
+
+}  // namespace
+
+int main() {
+    test_watch_config();
+    test_watch_packet_codec();
+    test_watch_loss_resend_and_drop();
+    test_watcher_allowlist_timeout_and_port_map();
+    std::printf("wiinetwatch_tests: all checks passed\n");
+    return 0;
+}

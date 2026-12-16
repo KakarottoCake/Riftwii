@@ -3,6 +3,21 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Give guests this address: {1}"
+msgstr "ゲストにこのアドレスを教えてください：{1}"
+
+msgid "Watching only. All controller ports are off."
+msgstr "見るだけです。すべてのコントローラーポートはオフです。"
+
+msgid "Watching only. All Wii Remotes are turned off."
+msgstr "見るだけです。すべてのWiiリモコンはオフです。"
+
+msgid "You are player {1}. Use controller port 1. The other ports are off."
+msgstr "あなたはプレイヤー{1}です。コントローラーポート1を使ってください。ほかのポートはオフです。"
+
+msgid "You are players {1}. Use controller ports {2}. The other ports are off."
+msgstr "あなたたちはプレイヤー{1}です。コントローラーポート{2}を使ってください。ほかのポートはオフです。"
+
 msgid "Player numbers"
 msgstr "プレイヤー番号"
 
@@ -6159,6 +6174,9 @@ msgstr "USBの検索は前のリクエストを待っています。後でもう
 msgid "libogc // USB storage request lifetime and interface reference."
 msgstr "libogc // USBストレージのリクエスト管理とインターフェースの参考。"
 
+msgid "netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network."
+msgstr "MrBean35000vr と Chadderz の netslug-wii：ネットワークでゲームを同期する方法。"
+
 msgid "# Code in RiftWii"
 msgstr "# RiftWiiに含まれるコード"
 
@@ -6194,3 +6212,174 @@ msgstr "Wiiメニューの効果音は、次にRiftWiiを起動したときか�
 
 msgid "The Wii Menu music starts the next time RiftWii starts."
 msgstr "Wiiメニューの音楽は、次にRiftWiiを起動したときから流れます。"
+
+msgid "Checking your network..."
+msgstr "ネットワークを確認中..."
+
+msgid "Connect over the internet using your friend's IP address or host name."
+msgstr "友だちのIPアドレスまたはホスト名を使ってインターネット経由で接続します。"
+
+msgid "Could not connect to your home network. Check the Wii's internet settings, then try again."
+msgstr "家庭内ネットワークに接続できませんでした。Wiiのインターネット設定を確認して、もう一度お試しください。"
+
+msgid "Could not find \"{1}\". Check the host address and your internet connection."
+msgstr "「{1}」が見つかりませんでした。ホストのアドレスとインターネット接続を確認してください。"
+
+msgid "Could not open UDP port {1} for LAN play. Try again."
+msgstr "LANプレイ用のUDPポート{1}を開けませんでした。もう一度お試しください。"
+
+msgid "Could not open the Wii network service for LAN play. Try again."
+msgstr "LANプレイ用のWiiネットワークサービスを開けませんでした。もう一度お試しください。"
+
+msgid "Could not open the network connection for LAN play. Try again."
+msgstr "LANプレイ用のネットワーク接続を開けませんでした。もう一度お試しください。"
+
+msgid "Could not prepare the network connection for LAN play. Try again."
+msgstr "LANプレイ用のネットワーク接続を準備できませんでした。もう一度お試しください。"
+
+msgid "Enter the host's IP address or host name in LAN play before starting."
+msgstr "始める前に、LANプレイでホストのIPアドレスまたはホスト名を入力してください。"
+
+msgid "Enter the host's IP address or host name in Options > LAN play before starting."
+msgstr "始める前に、オプション > LANプレイでホストのIPアドレスまたはホスト名を入力してください。"
+
+msgid "Enter the host's IP address or name."
+msgstr "ホストのIPアドレスまたは名前を入力してください。"
+
+msgid "Find and play with other Wiis on the same home network."
+msgstr "同じ家庭内ネットワーク上のほかのWiiを見つけて一緒に遊びます。"
+
+msgid "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it)."
+msgstr "ルーターのUDPポート53780を {1} に転送してください。友だちにはあなたのグローバルIPアドレスを伝えてください（スマホで「what is my IP」と検索すると確認できます）。"
+
+msgid "Host IP address or name"
+msgstr "ホストのIPアドレスまたは名前"
+
+msgid "Host over the internet"
+msgstr "インターネットでホスト"
+
+msgid "Invalid host address. Use an IP address or name, with an optional :port."
+msgstr "アドレスが無効です。IPアドレスまたは名前（必要なら :ポート）を入力してください。"
+
+msgid "Join over the internet"
+msgstr "インターネットで参加"
+
+msgid "Join: {1}"
+msgstr "参加: {1}"
+
+msgid "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off."
+msgstr "LANプレイにはSDカード上のメモリーカードが必要です。メモリーカードを変えるか、LANプレイをオフにしてください。"
+
+msgid "LAN play couldn't be set up for this game. Turn LAN play off to play it."
+msgstr "このゲームではLANプレイを準備できませんでした。遊ぶにはLANプレイをオフにしてください。"
+
+msgid "LAN play"
+msgstr "LANプレイ"
+
+msgid "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet."
+msgstr "ゲームキューブのLANゲームを遊びます：オフ、家庭内ネットワーク、またはインターネットでホスト・参加。"
+
+msgid "Play by yourself or split-screen without the Broadband Adapter."
+msgstr "ブロードバンドアダプタを使わず、1人または画面分割で遊びます。"
+
+msgid "The Wii could not connect to the network. Check your internet settings and try again."
+msgstr "Wiiをネットワークに接続できませんでした。インターネット設定を確認して、もう一度お試しください。"
+
+msgid "The Wii did not get an IP address. Check your network connection and try again."
+msgstr "WiiがIPアドレスを取得できませんでした。ネットワーク接続を確認して、もう一度お試しください。"
+
+msgid "The host address is too long."
+msgstr "ホストのアドレスが長すぎます。"
+
+msgid "The port number must be between 1 and 65535."
+msgstr "ポート番号は1から65535の間で指定してください。"
+
+msgid "This network"
+msgstr "このネットワーク"
+
+msgid "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii)."
+msgstr "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。"
+
+msgid "Netplay"
+msgstr "ネットプレイ"
+
+msgid "Play a game with other Wiis on your network."
+msgstr "ネットワーク上の他のWiiと一緒にゲームを遊べます。"
+
+msgid "Host"
+msgstr "ホスト"
+
+msgid "Join"
+msgstr "参加"
+
+msgid "Mode"
+msgstr "モード"
+
+msgid "Choose Host on the Wii the game starts on, and Join on the other Wiis. Every Wii needs the same game. Start the game on the host first."
+msgstr "ゲームを始めるWiiではホストを、ほかのWiiでは参加を選びます。すべてのWiiに同じゲームが必要です。先にホストでゲームを始めてください。"
+
+msgid "This Wii's address"
+msgstr "このWiiのアドレス"
+
+msgid "Checking the network..."
+msgstr "ネットワークを確認しています..."
+
+msgid "Not connected to the network. Check the Wii's Internet settings."
+msgstr "ネットワークに接続されていません。Wiiのインターネット設定を確認してください。"
+
+msgid "Give this address and the port to the other player."
+msgstr "このアドレスとポートをもう一方のプレイヤーに伝えてください。"
+
+msgid "Port"
+msgstr "ポート"
+
+msgid "Enter a port from 1 to 65535."
+msgstr "1から65535までのポートを入力してください。"
+
+msgid "Guest {1}"
+msgstr "ゲスト{1}"
+
+msgid "Not set"
+msgstr "未設定"
+
+msgid "Host address"
+msgstr "ホストのアドレス"
+
+msgid "Enter the other Wii's address and port, like 192.168.1.21:53791. You can type just the address."
+msgstr "もう一方のWiiのアドレスとポートを入力します（例: 192.168.1.21:53791）。アドレスだけでも入力できます。"
+
+msgid "Enter the host Wii's address and port, like 192.168.1.20:53790. You can type just the address."
+msgstr "ホストのWiiのアドレスとポートを入力します（例: 192.168.1.20:53790）。アドレスだけでも入力できます。"
+
+msgid "A host needs at least one guest address."
+msgstr "ホストには少なくとも1つのゲストのアドレスが必要です。"
+
+msgid "A guest needs the host's address."
+msgstr "ゲストにはホストのアドレスが必要です。"
+
+msgid "The address or port is not valid. Use an IP address or name, then a port from 1 to 65535."
+msgstr "アドレスまたはポートが正しくありません。IPアドレスか名前と、1から65535までのポートを使ってください。"
+
+msgid "Controllers on this Wii"
+msgstr "このWiiのコントローラー"
+
+msgid "Watch only"
+msgstr "見るだけ"
+
+msgid "How many controllers play on this Wii, in ports 1 and on. The other ports are off. 0 means watch only."
+msgstr "このWiiで何個のコントローラーを使うか（ポート1以降）。ほかのポートはオフになります。0は見るだけです。"
+
+msgid "Extra delay"
+msgstr "追加の遅延"
+
+msgid "Host only. More makes play smoother on slow Wi-Fi, less makes controls quicker. 4 is normal."
+msgstr "ホストのみ。多くすると遅いWi-Fiでも動きが滑らかになり、少なくすると操作が速くなります。通常は4です。"
+
+msgid "Save these settings to netplay.txt. B goes back without saving."
+msgstr "これらの設定をnetplay.txtに保存します。Bで保存せずに戻ります。"
+
+msgid "Could not save netplay.txt. Check that the SD card has room and can be written."
+msgstr "netplay.txtを保存できませんでした。SDカードに空き容量があり、書き込めるか確認してください。"
+
+msgid "Could not remove netplay.txt. Check the SD card."
+msgstr "netplay.txtを削除できませんでした。SDカードを確認してください。"

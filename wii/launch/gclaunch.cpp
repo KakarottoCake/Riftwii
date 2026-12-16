@@ -465,7 +465,9 @@ bool read_gc_memory_patches(const std::string& xml, const std::vector<MemoryPatc
 // The packs' files as overlay files, in the order the Wii path applies
 // them, and their memory patches in `memory`.
 bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t* boot, const Fst& fst,
-                GcProvider& provider, std::vector<GcFile>& out, std::vector<MemoryPatch>& memory, std::string& error) {
+                GcProvider& provider, std::vector<GcFile>& out, std::vector<MemoryPatch>& memory,
+                NetPackList& netplay_packs, std::string& error) {
+    netplay_packs = NetPackList{};
     std::size_t memory_bytes = 0;
     // <shift> patches, applied after every pack's files are laid out.
     std::vector<ShiftPatch> shifts;
@@ -482,6 +484,7 @@ bool plan_packs(const std::vector<PackageChoices>& packages, const std::uint8_t*
             error = "cannot open " + xml;
             return false;
         }
+        net_pack_add(netplay_packs, pack, net_pack_hash(text));
         Package package;
         if (!parse_package(text, package, error, PackFolderOf(xml))) {
             error = xml + ": " + error;
@@ -1054,7 +1057,18 @@ bool plan_gc_packs(GcImage& image, const std::vector<PackageChoices>& packages, 
     }
     GcProvider provider(iso, fst);
     std::vector<GcFile> files;
-    if (!plan_packs(packages, boot.data(), fst, provider, files, image.pack_memory, error)) return false;
+    if (!plan_packs(packages, boot.data(), fst, provider, files, image.pack_memory, image.netplay_packs, error))
+        return false;
+    // Each patched file's path and size, not where the new FST puts it:
+    // the window starts past the image, and a trimmed copy of the same
+    // game is shorter.
+    image.netplay_files = 2166136261u;
+    for (const GcFile& file : files) {
+        std::uint64_t size = 0;
+        for (const GcPiece& piece : file.pieces) size += piece.length;
+        image.netplay_files = net_pack_hash_word(static_cast<std::uint32_t>(size) | (file.create ? 0x80000000u : 0u),
+                                                 net_pack_hash(file.disc_path, image.netplay_files));
+    }
     if (!plan_gc_overlay(boot, fst_bytes, iso_size, files, plan, error)) return false;
     usb_check = provider.usb_check();
     logf("GameCube: the packs change %u file(s); the new FST is %u bytes at 0x%llx\n",
@@ -1273,6 +1287,17 @@ bool LaunchGcGame(const GcImage& wanted,const std::vector<PackageChoices>& packa
              (game.video_mode == "global" ? console.video_mode : game.video_mode).c_str(), console.wii_video.c_str());
         image.vi_width = gc_vi_width(gc_picture_width(game, console));
         image.volume_boost_db = gc_volume_boost_db(game);
+        // The page's choice when it sent one (a profile's), else the game's.
+        const bool lanFromPage = extras.game_id == image.id && !extras.gc_lan.empty();
+        image.lan_mode = lanFromPage ? extras.gc_lan : game.gc_lan;
+        image.lan_host = lanFromPage ? extras.gc_lan_host : game.gc_lan_host;
+        if (image.lan_mode != "off") {
+            if (image.lan_mode == "join") {
+                logf("GameCube: LAN play set to join over the internet (host %s)\n", image.lan_host.c_str());
+            } else {
+                logf("GameCube: LAN play set to %s\n", image.lan_mode.c_str());
+            }
+        }
         // The Wii's screen position (Wii Settings > Screen > Screen
         // Position), as a Wii game gets it. A GameCube game reads its own
         // from the SRAM, which nothing on a Wii sets.

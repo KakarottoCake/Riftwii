@@ -44,6 +44,7 @@ CAPS = {
     "vsd": 12 * KIB,            # the SD card passed through (10,496)
     "fault": 4 * KIB,           # the crash recorder (2,560)
     "shot": 6 * KIB,            # screenshots (4,544)
+    "wnet": 18 * KIB,           # Wii netplay controller sync (16,320 -> 17,760 bytes with watcher support and checkpoints; only installed when netplay is active)
     "wlog": 12 * KIB,           # the Wii Remote log, recording and translating (11,040)
     "wlog_trace": 6 * KIB,      # recording only (4,352)
     "wlog_translate": 9 * KIB,  # translating only (7,936)

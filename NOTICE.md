@@ -127,6 +127,12 @@ WOFF2 unpacking (the menu font is a plain TTF).
 
 ## Design provenance
 
+[netslug-wii](https://github.com/MrBean35000vr/netslug-wii) by MrBean35000vr
+and Chadderz (`master`, `d51d48d56ebc6d4ba44c0408b8ba0b23bc9340c9` on
+December 14, 2026; MIT/zlib files in a GPL-2.0 labelled repository): design
+reference for waiting for each frame's inputs, timing disc completions and
+sharing a host random seed. No code copied.
+
 RiftWii is a clean-room implementation. No Riivolution source code was
 copied. For 2.0, Riivolution's source was read for behaviour
 only (how its choices files and macros work), never copied. Behavioural references used, all publicly available:
@@ -318,6 +324,19 @@ only (how its choices files and macros work), never copied. Behavioural referenc
   (zlib-style), at the commits in the table row "GameCube Broadband
   Adapter". Both were read for behaviour only; no source code or tables
   were taken, and RiftWii's implementation is its own.
+- Router port forwarding (`include/riftwii/gcrouter.hpp`,
+  `src/net/gcrouter.cpp`, `wii/online/portmap.hpp`,
+  `wii/online/portmap.cpp`): the list of router quirks handled here
+  (trying `AddPortMapping` even when `GetExternalIPAddress` fails or
+  says `0.0.0.0`, reading SOAP `<errorCode>` values to retry 725 with a
+  zero lease, check ownership on 718 and refuse cleanly on 606/724/727,
+  deleting on close only mappings made or reused by this run, loose SSDP
+  reply parsing, and classifying private and carrier-shared
+  `100.64.0.0/10` external addresses) came from reading miniupnpc's code
+  and issues (miniupnpc 2.3.5, commit `75ac14e891221a6fa946dffc2f69f401d9ac3b08`,
+  https://github.com/miniupnp/miniupnpc, BSD-3-Clause, Copyright (c)
+  2005-2026 Thomas Bernard). Behaviour ideas only; no code was copied
+  and RiftWii's implementation is its own.
 
 ## Emulator artwork services
 

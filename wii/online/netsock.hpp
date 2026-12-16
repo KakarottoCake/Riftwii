@@ -29,6 +29,9 @@ bool NetFailed();
 // menu compares it with the count it last saw to ask again for what could
 // not be downloaded meanwhile.
 unsigned NetRecoveries();
+// This Wii's IPv4 address (host order, as NetServer::ip) while the network is
+// up; 0 when it is not. Shown on the Netplay screen only, never logged whole.
+std::uint32_t NetLocalIp();
 // The network is down after failing or being lost, and the pause before
 // the next try is over: the menu starts one itself (NetStart on its
 // background thread), so the Wii keeps looking for its Wi-Fi even when no

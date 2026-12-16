@@ -59,6 +59,7 @@
 #include "resident.hpp"
 #include "faulthook.hpp"
 #include "shothook.hpp"
+#include "wiinethook.hpp"
 #include "vsdhook.hpp"
 #include "rtwlog.h"
 #include "wpadhook.hpp"
@@ -97,6 +98,7 @@
 #include "keepaccess.h"
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
+#include "netplaylist.hpp"
 
 namespace riftwii::wii {
 
@@ -1739,6 +1741,7 @@ struct ExtrasContext {
     // The game-time runtime, when it is installed: its unhooked IOS
     // functions are the ones the blobs chain to.
     const ResidentInstall* resident = nullptr;
+    const WiinetSession* wiinet = nullptr;
     // Where the virtual SD card's data is built until the handover copies it
     // down (just below the runtime's stage), 0: none or built in place.
     std::uint32_t vsd_stage = 0;
@@ -1776,6 +1779,7 @@ struct GameExtras {
     ShotHook shot;
     FaultHook fault;
     WpadLogHook wlog;
+    WiinetHook wiinet;
     Mem2CodeScan mem2_extra_code;
     // The launch rewrote the game's MEM2 set-ups for the resident runtime
     // at MEM2's top (Ghostbusters): their mappings stay needed after the
@@ -1785,7 +1789,7 @@ struct GameExtras {
     // rewrites, for the clean-up after the codes' run (riftwii/codeledger.hpp).
     CodeLedger ledger;
 
-    bool any() const { return pad.active || shot.active || fault.active || wlog.active; }
+    bool any() const { return pad.active || shot.active || fault.active || wlog.active || wiinet.active; }
     // `with_wlog` false: all but the Wii Remote log's blob (a code build's
     // translator alone can come out after the codes' run, #710).
     bool has_mem2_extra_code(bool with_wlog = true) const {
@@ -1795,6 +1799,7 @@ struct GameExtras {
     // The MEM1 arena's top below the lowest blob planned so far; `none`
     // when there is none.
     std::uint32_t arena1_hi(std::uint32_t none) const {
+        if (wiinet.active) return wiinet.new_arena1_hi;
         if (wlog.active) return wlog.new_arena1_hi;
         if (fault.active) return fault.new_arena1_hi;
         if (shot.active) return shot.new_arena1_hi;
@@ -1804,6 +1809,7 @@ struct GameExtras {
     // The MEM2 arena's start above the highest blob's state; `none` when
     // there is none.
     std::uint32_t arena2_lo(std::uint32_t none) const {
+        if (wiinet.active) return wiinet.new_arena2_lo;
         if (wlog.active) return wlog.new_arena2_lo;
         if (fault.active) return fault.new_arena2_lo;
         if (shot.active) return shot.new_arena2_lo;
@@ -1813,6 +1819,7 @@ struct GameExtras {
     // The MEM2 arena's end below the lowest MEM2-top blob planned so far;
     // `none` when none was placed at MEM2's top.
     std::uint32_t arena2_hi(std::uint32_t none) const {
+        if (wiinet.active && wiinet.new_arena2_hi != 0) return wiinet.new_arena2_hi;
         if (wlog.active && wlog.new_arena2_hi != 0) return wlog.new_arena2_hi;
         if (fault.active && fault.new_arena2_hi != 0) return fault.new_arena2_hi;
         if (shot.active && shot.new_arena2_hi != 0) return shot.new_arena2_hi;
@@ -1845,6 +1852,11 @@ struct GameExtras {
             out.push_back(MemoryRegion{wlog.code_base, wlog.code_bytes});
             if (with_state) out.push_back(MemoryRegion{wlog.state_base, wlog.state_bytes});
             if (wlog.veneer != 0) out.push_back(MemoryRegion{wlog.veneer, kWlogVeneerCount * 16});
+        }
+        if (wiinet.active) {
+            out.push_back(MemoryRegion{wiinet.code_base, wiinet.code_bytes});
+            if (with_state) out.push_back(MemoryRegion{wiinet.state_base, wiinet.state_bytes});
+            if (wiinet.veneer != 0) out.push_back(MemoryRegion{wiinet.veneer, kWiinetVeneerCount * 16});
         }
     }
 };
@@ -2177,6 +2189,18 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         }
     }
     reserve_top(out.wlog.active, out.wlog.new_arena2_hi);
+    if (ctx.wiinet != nullptr && ctx.wiinet->active) {
+        std::string why;
+        const std::uint32_t known_ioctl =
+            resident != nullptr ? resident->originals[RT_IPC_ASYNC(kIpcIoctlCmd)] : 0;
+        const std::uint32_t known_ioctlv = resident != nullptr ? resident->ioctlv_async : 0;
+        if (!plan_wiinet_hook(dol, out.arena1_hi(ctx.arena1_hi), ctx.mem1_floor, out.arena2_lo(ctx.arena2_lo),
+                              *ctx.wiinet, known_ioctl, known_ioctlv, patches, out.wiinet, why,
+                              hook_placement(0))) {
+            logf("Wii netplay: off: %s\n", why.c_str());
+        }
+    }
+    reserve_top(out.wiinet.active, out.wiinet.new_arena2_hi);
 }
 
 // Wii U Pro Controller test (settings.txt "wpad_probe = valid", off
@@ -2273,6 +2297,10 @@ void install_game_extras(GameExtras& extras) {
     if (extras.fault.active) {
         std::string why;
         if (!install_fault_hook(extras.fault, extras.ledger, why)) logf("Game crashes: not recorded: %s\n", why.c_str());
+    }
+    if (extras.wiinet.active) {
+        std::string why;
+        if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) logf("Wii netplay: off: %s\n", why.c_str());
     }
 }
 
@@ -2772,8 +2800,8 @@ static const char* FileDeviceOffText(FileDeviceOffReason reason) {
 // The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
-                        const DlcOptions& dlc, const RvzResidentOptions& rvz, std::uint32_t required,
-                        FileDeviceOffReason file_device_off, std::string& error) {
+                        const DlcOptions& dlc, const RvzResidentOptions& rvz, WiinetSession& wiinet,
+                        std::uint32_t required, FileDeviceOffReason file_device_off, std::string& error) {
     bool force_ios_fields = options.preserve_current_ios;
     if (!options.preserve_current_ios) ProgressStage("Starting the game's IOS", 62);
     if (options.preserve_current_ios) {
@@ -3903,6 +3931,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.memory_patches = &options.memory_patches;
     extras_context.loaded = &loaded;
     extras_context.resident = options.install_resident ? &resident : nullptr;
+    extras_context.wiinet = wiinet.active ? &wiinet : nullptr;
     extras_context.vsd_stage = vsd.active && vsd.stage_base != vsd.data_base ? vsd.stage_base : 0;
     // In-place pass-through can reserve state at MEM2's top without a
     // stage. Its lowered arena end must still keep the extras below it.
@@ -4385,6 +4414,10 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     // The resident starts with the game; from here it needs the selected
     // raw-card fd for SD-backed reads and savegame writes.
     card_handed_to_runtime = true;
+    wiinet.port_map.detach();
+    wiinet.socket = -1;
+    wiinet.net_fd = -1;
+    wiinet.active = false;
     // libogc's shutdown clears the BI2 pointer (0x800000F4) with its own
     // exception fields. The apploader set it, and a game's start-up code
     // may read it: Other M Redux's finds the top of memory through it and
@@ -5494,6 +5527,30 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         RvzResidentOptions& rvz;
         ~ShareStreamGuard() { release_share_stream(rvz); }
     } share_stream_guard{rvz};
+    WiinetConfig wiinet_cfg;
+    if (!read_wiinet_config(wiinet_cfg, error)) return false;
+    WiinetSession wiinet;
+    struct WiinetSessionGuard {
+        WiinetSession& session;
+        ~WiinetSessionGuard() { close_wiinet_session(session); }
+    } wiinet_guard{wiinet};
+    if (wiinet_cfg.enabled) {
+        // What every console must apply alike: the packs and choices, the
+        // patched files with the packs' memory patches and executable, and
+        // the codes (riftwii/netplaypacks.hpp).
+        std::uint32_t files = NetPackMemoryPrint(effective.memory_patches, effective.netplay_files);
+        files = net_pack_hash(effective.main_dol.data(), effective.main_dol.size(), files);
+        const NetPackCheck packs(LaunchNetPacks(effective.netplay_packs, files, g_extras), wiinet_cfg.local_port);
+        if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
+        if (!effective.preserve_current_ios) {
+            effective.preserve_current_ios = true;
+            logf("Keeping IOS%d for Wii netplay; reporting IOS%u to the game\n", running_ios, required);
+        }
+        if (!wiinet.seat_note.empty()) {
+            const char* note_tr = wiinet.seat_note_tr.empty() ? wiinet.seat_note.c_str() : wiinet.seat_note_tr.c_str();
+            ProgressNote(note_tr, wiinet.seat_note.c_str());
+        }
+    }
     if (di::has_partition_resolver()) {
         // An RVZ game: the apploader's reads come from the card, which an
         // IOS reload would take away, and the game's from the runtime.
@@ -5648,7 +5705,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         sd_interface()->shutdown();
     }
 
-    boot_after_unmount(probe, effective, savegame, dlc, rvz, required, file_device_off, error);
+    boot_after_unmount(probe, effective, savegame, dlc, rvz, wiinet, required, file_device_off, error);
     if (reload_terminal_failure()) return false;
     if (g_card_live_for_log) {
         g_card_live_for_log = false;  // failed before the card was released: it and the log are still up

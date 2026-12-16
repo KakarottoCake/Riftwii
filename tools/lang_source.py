@@ -20,6 +20,31 @@ NAMES = {"es": "Spanish", "ja": "Japanese", "pt": "Portuguese", "it": "Italian"}
 
 # msgid: (es, ja, pt, it)
 T = {
+    "Give guests this address: {1}": (
+        "Da esta dirección a los invitados: {1}",
+        "ゲストにこのアドレスを教えてください：{1}",
+        "Passe este endereço aos convidados: {1}",
+        "Dai questo indirizzo agli ospiti: {1}"),
+    "Watching only. All controller ports are off.": (
+        "Solo miras. Todos los puertos están desactivados.",
+        "見るだけです。すべてのコントローラーポートはオフです。",
+        "Só assistindo. Todas as portas estão desligadas.",
+        "Sei spettatore. Tutte le porte sono disattivate."),
+    "Watching only. All Wii Remotes are turned off.": (
+        "Solo miras. Todos los mandos de Wii están desactivados.",
+        "見るだけです。すべてのWiiリモコンはオフです。",
+        "Só assistindo. Todos os Wii Remotes estão desligados.",
+        "Sei spettatore. Tutti i Wii Remote sono disattivati."),
+    "You are player {1}. Use controller port 1. The other ports are off.": (
+        "Eres el jugador {1}. Usa el puerto de mando 1. Los demás puertos están desactivados.",
+        "あなたはプレイヤー{1}です。コントローラーポート1を使ってください。ほかのポートはオフです。",
+        "Você é o jogador {1}. Use a porta de controle 1. As outras portas estão desligadas.",
+        "Sei il giocatore {1}. Usa la porta controller 1. Le altre porte sono disattivate."),
+    "You are players {1}. Use controller ports {2}. The other ports are off.": (
+        "Sois los jugadores {1}. Usad los puertos de mando {2}. Los demás puertos están desactivados.",
+        "あなたたちはプレイヤー{1}です。コントローラーポート{2}を使ってください。ほかのポートはオフです。",
+        "Vocês são os jogadores {1}. Usem as portas de controle {2}. As outras portas estão desligadas.",
+        "Siete i giocatori {1}. Usate le porte controller {2}. Le altre porte sono disattivate."),
 
     # HOME Menu player assignment
     "Player numbers": (
@@ -2140,6 +2165,11 @@ T = {
 # Korean, a table of its own (msgid: text), from DDinghoya's translation
 # (pull request 20). A msgid missing here shows in English.
 KO = {
+    "Give guests this address: {1}": "게스트에게 이 주소를 알려 주세요: {1}",
+    "Watching only. All controller ports are off.": "관전 중입니다. 모든 컨트롤러 포트가 꺼져 있습니다.",
+    "Watching only. All Wii Remotes are turned off.": "관전 중입니다. 모든 Wii 리모컨이 꺼져 있습니다.",
+    "You are player {1}. Use controller port 1. The other ports are off.": "당신은 플레이어 {1}입니다. 컨트롤러 포트 1을 사용하세요. 다른 포트는 꺼져 있습니다.",
+    "You are players {1}. Use controller ports {2}. The other ports are off.": "여러분은 플레이어 {1}입니다. 컨트롤러 포트 {2}을(를) 사용하세요. 다른 포트는 꺼져 있습니다.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
         "게임큐브 파일이 변경되었거나 읽을 수 없습니다. 설정 > 드라이브 > 다시 게임을 찾아보기를 선택하세요.",
     "Player numbers": "플레이어 번호",
@@ -3834,6 +3864,11 @@ KO = {
 # French, a table of its own (msgid: text), from MidyGamy's translation
 # (pull request 22). A msgid missing here shows in English.
 FR = {
+    "Give guests this address: {1}": "Adresse à donner aux invités : {1}",
+    "Watching only. All controller ports are off.": "Spectateur. Tous les ports sont désactivés.",
+    "Watching only. All Wii Remotes are turned off.": "Spectateur. Toutes les télécommandes Wii sont désactivées.",
+    "You are player {1}. Use controller port 1. The other ports are off.": "Vous êtes le joueur {1}. Utilisez le port manette 1. Les autres ports sont désactivés.",
+    "You are players {1}. Use controller ports {2}. The other ports are off.": "Vous êtes les joueurs {1}. Utilisez les ports manette {2}. Les autres ports sont désactivés.",
     "This GameCube file changed or cannot be read. Use Settings > Drives > Look for games again.":
         "Le fichier GameCube a changé ou est illisible. Utilisez Paramètres > Supports > Rechercher à nouveau les jeux.",
     "Player numbers": "Numéros des joueurs",
@@ -8196,7 +8231,7 @@ def check(repo):
     """Every msgid must appear as a literal in the menu's sources, or it
     would never be looked up."""
     sources = ["wii/launch/modplan.cpp", "wii/storage/usbcatalog.cpp", "wii/launch/gclaunch.cpp", "wii/launch/netlaunch.cpp", "wii/core/i18n.cpp", "wii/menu/rift_menu.cpp", "wii/menu/gameextras.cpp", "wii/launch/gcplugin.cpp", "wii/menu/gui_gamegrid.cpp", "wii/launch/channel.cpp", "wii/menu/frontend.cpp",
-               "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
+               "wii/online/portmap.cpp", "wii/hooks/wiinethook.cpp", "wii/launch/codebuilds.cpp", "wii/menu/gui_searchkeys.cpp", "wii/main.cpp", "wii/menu/vsdmake.cpp",
                "wii/menu/gui_shelf.cpp", "wii/menu/credits.cpp", "wii/menu/memorybudget.cpp", "wii/menu/modtiles.cpp",
                "wii/core/plugins.cpp", "wii/hooks/padhook.cpp", "wii/core/memlimits.cpp", "wii/menu/homescan.cpp", "wii/storage/homebrew.cpp", "wii/online/online.cpp",
                "wii/menu/picturepicker.cpp", "wii/launch/ctgpr.cpp", "wii/launch/launchrun.cpp",
@@ -13153,6 +13188,15 @@ KO["libogc // USB storage request lifetime and interface reference."] = "libogc 
 FR["libogc // USB storage request lifetime and interface reference."] = "libogc // référence pour la gestion des requêtes et les interfaces de stockage USB."
 
 # The credits page's section headings (wii/menu/credits.txt): the "# " marks a heading.
+netplay_credit = 'netslug-wii by MrBean35000vr and Chadderz: keeping games in sync over a network.'
+T[netplay_credit] = (
+    'netslug-wii de MrBean35000vr y Chadderz: cómo sincronizar juegos en red.',
+    'MrBean35000vr と Chadderz の netslug-wii：ネットワークでゲームを同期する方法。',
+    'netslug-wii de MrBean35000vr e Chadderz: como sincronizar jogos em rede.',
+    'netslug-wii di MrBean35000vr e Chadderz: come sincronizzare i giochi in rete.',
+)
+KO[netplay_credit] = 'MrBean35000vr와 Chadderz의 netslug-wii: 네트워크에서 게임을 동기화하는 방법.'
+FR[netplay_credit] = 'netslug-wii de MrBean35000vr et Chadderz : synchroniser les jeux en réseau.'
 T['# Code in RiftWii'] = ('# Código en RiftWii', '# RiftWiiに含まれるコード', '# Código no RiftWii', '# Codice in RiftWii')
 KO['# Code in RiftWii'] = '# RiftWii에 포함된 코드'
 FR['# Code in RiftWii'] = '# Code dans RiftWii'
@@ -13216,6 +13260,337 @@ T["The Wii Menu music starts the next time RiftWii starts."] = (
     "La musica del menu Wii partirà al prossimo avvio di RiftWii.")
 KO["The Wii Menu music starts the next time RiftWii starts."] = "Wii 메뉴 음악은 다음에 RiftWii를 시작할 때부터 재생됩니다."
 FR["The Wii Menu music starts the next time RiftWii starts."] = "La musique du menu Wii sera jouée au prochain démarrage de RiftWii."
+
+# GameCube LAN play (stage 4)
+_GC_LAN = {
+    "Checking your network...": (
+        "Comprobando la red...",
+        "ネットワークを確認中...",
+        "Verificando a rede...",
+        "Controllo della rete...",
+        "네트워크 확인 중...",
+        "Vérification du réseau...",
+    ),
+    "Connect over the internet using your friend's IP address or host name.": (
+        "Conéctate por internet usando la dirección IP o el nombre de servidor de tu amigo.",
+        "友だちのIPアドレスまたはホスト名を使ってインターネット経由で接続します。",
+        "Conecte pela internet usando o endereço IP ou nome de host do seu amigo.",
+        "Connettiti su internet usando l'indirizzo IP o il nome host del tuo amico.",
+        "친구의 IP 주소나 호스트 이름을 사용해 인터넷으로 연결합니다.",
+        "Connectez-vous sur Internet avec l'adresse IP ou le nom d'hôte de votre ami.",
+    ),
+    "Could not connect to your home network. Check the Wii's internet settings, then try again.": (
+        "No se pudo conectar a tu red local. Comprueba los ajustes de internet de Wii e inténtalo de nuevo.",
+        "家庭内ネットワークに接続できませんでした。Wiiのインターネット設定を確認して、もう一度お試しください。",
+        "Não foi possível conectar à sua rede local. Verifique as configurações de internet do Wii e tente novamente.",
+        "Impossibile connettersi alla rete domestica. Controlla le impostazioni internet di Wii e riprova.",
+        "홈 네트워크에 연결할 수 없습니다. Wii 인터넷 설정을 확인한 뒤 다시 시도하세요.",
+        "Connexion au réseau local impossible. Vérifiez les paramètres Internet de la Wii puis réessayez.",
+    ),
+    "Could not find \"{1}\". Check the host address and your internet connection.": (
+        "No se pudo encontrar \"{1}\". Comprueba la dirección del anfitrión y tu conexión a internet.",
+        "「{1}」が見つかりませんでした。ホストのアドレスとインターネット接続を確認してください。",
+        "Não foi possível encontrar \"{1}\". Verifique o endereço do anfitrião e a conexão com a internet.",
+        "Impossibile trovare \"{1}\". Controlla l'indirizzo dell'host e la connessione internet.",
+        "\"{1}\"을(를) 찾을 수 없습니다. 호스트 주소와 인터넷 연결을 확인하세요.",
+        "Impossible de trouver « {1} ». Vérifiez l'adresse de l'hôte et votre connexion Internet.",
+    ),
+    "Could not open UDP port {1} for LAN play. Try again.": (
+        "No se pudo abrir el puerto UDP {1} para jugar en LAN. Inténtalo de nuevo.",
+        "LANプレイ用のUDPポート{1}を開けませんでした。もう一度お試しください。",
+        "Não foi possível abrir a porta UDP {1} para jogar em LAN. Tente novamente.",
+        "Impossibile aprire la porta UDP {1} per il gioco in LAN. Riprova.",
+        "LAN 플레이용 UDP 포트 {1}을(를) 열 수 없습니다. 다시 시도하세요.",
+        "Impossible d'ouvrir le port UDP {1} pour le jeu en LAN. Réessayez.",
+    ),
+    "Could not open the Wii network service for LAN play. Try again.": (
+        "No se pudo abrir el servicio de red de Wii para jugar en LAN. Inténtalo de nuevo.",
+        "LANプレイ用のWiiネットワークサービスを開けませんでした。もう一度お試しください。",
+        "Não foi possível abrir o serviço de rede do Wii para jogar em LAN. Tente novamente.",
+        "Impossibile aprire il servizio di rete Wii per il gioco in LAN. Riprova.",
+        "LAN 플레이용 Wii 네트워크 서비스를 열 수 없습니다. 다시 시도하세요.",
+        "Impossible d'ouvrir le service réseau Wii pour le jeu en LAN. Réessayez.",
+    ),
+    "Could not open the network connection for LAN play. Try again.": (
+        "No se pudo abrir la conexión de red para jugar en LAN. Inténtalo de nuevo.",
+        "LANプレイ用のネットワーク接続を開けませんでした。もう一度お試しください。",
+        "Não foi possível abrir a conexão de rede para jogar em LAN. Tente novamente.",
+        "Impossibile aprire la connessione di rete per il gioco in LAN. Riprova.",
+        "LAN 플레이용 네트워크 연결을 열 수 없습니다. 다시 시도하세요.",
+        "Impossible d'ouvrir la connexion réseau pour le jeu en LAN. Réessayez.",
+    ),
+    "Could not prepare the network connection for LAN play. Try again.": (
+        "No se pudo preparar la conexión de red para jugar en LAN. Inténtalo de nuevo.",
+        "LANプレイ用のネットワーク接続を準備できませんでした。もう一度お試しください。",
+        "Não foi possível preparar a conexão de rede para jogar em LAN. Tente novamente.",
+        "Impossibile preparare la connessione di rete per il gioco in LAN. Riprova.",
+        "LAN 플레이용 네트워크 연결을 준비할 수 없습니다. 다시 시도하세요.",
+        "Impossible de préparer la connexion réseau pour le jeu en LAN. Réessayez.",
+    ),
+    "Enter the host's IP address or host name in LAN play before starting.": (
+        "Introduce la dirección IP o el nombre del anfitrión en Juego en LAN antes de empezar.",
+        "始める前に、LANプレイでホストのIPアドレスまたはホスト名を入力してください。",
+        "Digite o endereço IP ou nome do anfitrião em Jogo em LAN antes de começar.",
+        "Inserisci l'indirizzo IP o il nome host in Gioco in LAN prima di iniziare.",
+        "시작하기 전에 LAN 플레이에서 호스트의 IP 주소나 호스트 이름을 입력하세요.",
+        "Saisissez l'adresse IP ou le nom d'hôte dans Jeu en LAN avant de démarrer.",
+    ),
+    "Enter the host's IP address or host name in Options > LAN play before starting.": (
+        "Introduce la dirección IP o el nombre del anfitrión en Opciones > Juego en LAN antes de empezar.",
+        "始める前に、オプション > LANプレイでホストのIPアドレスまたはホスト名を入力してください。",
+        "Digite o endereço IP ou nome do anfitrião em Opções > Jogo em LAN antes de começar.",
+        "Inserisci l'indirizzo IP o il nome host in Opzioni > Gioco in LAN prima di iniziare.",
+        "시작하기 전에 옵션 > LAN 플레이에서 호스트의 IP 주소나 호스트 이름을 입력하세요.",
+        "Saisissez l'adresse IP ou le nom d'hôte dans Options > Jeu en LAN avant de démarrer.",
+    ),
+    "Enter the host's IP address or name.": (
+        "Introduce la dirección IP o el nombre del anfitrión.",
+        "ホストのIPアドレスまたは名前を入力してください。",
+        "Digite o endereço IP ou nome do anfitrião.",
+        "Inserisci l'indirizzo IP o il nome dell'host.",
+        "호스트의 IP 주소나 이름을 입력하세요.",
+        "Saisissez l'adresse IP ou le nom de l'hôte.",
+    ),
+    "Find and play with other Wiis on the same home network.": (
+        "Encuentra y juega con otras Wiis en la misma red local.",
+        "同じ家庭内ネットワーク上のほかのWiiを見つけて一緒に遊びます。",
+        "Encontre e jogue com outros Wiis na mesma rede local.",
+        "Trova e gioca con altre Wii sulla stessa rete domestica.",
+        "같은 홈 네트워크에 있는 다른 Wii를 찾아 함께 플레이합니다.",
+        "Trouvez et jouez avec d'autres Wii sur le même réseau local.",
+    ),
+    "Forward UDP port 53780 on your router to {1}. Give friends your public IP address (search \"what is my IP\" on a phone to find it).": (
+        "Redirige el puerto UDP 53780 en tu router a {1}. Da a tus amigos tu dirección IP pública (busca \"what is my IP\" en un teléfono para verla).",
+        "ルーターのUDPポート53780を {1} に転送してください。友だちにはあなたのグローバルIPアドレスを伝えてください（スマホで「what is my IP」と検索すると確認できます）。",
+        "Encaminhe a porta UDP 53780 no seu roteador para {1}. Passe aos amigos seu endereço IP público (pesquise \"what is my IP\" no celular para vê-lo).",
+        "Inoltra la porta UDP 53780 sul router verso {1}. Dai agli amici il tuo indirizzo IP pubblico (cerca \"what is my IP\" su un telefono per trovarlo).",
+        "공유기에서 UDP 포트 53780을 {1}(으)로 포트 포워딩하세요. 친구들에게 공인 IP 주소를 알려 주세요(휴대전화에서 \"what is my IP\"를 검색해 확인할 수 있습니다).",
+        "Redirigez le port UDP 53780 sur votre routeur vers {1}. Donnez à vos amis votre adresse IP publique (cherchez « what is my IP » sur un téléphone pour la trouver).",
+    ),
+    "Host IP address or name": (
+        "Dirección IP o nombre del anfitrión",
+        "ホストのIPアドレスまたは名前",
+        "Endereço IP ou nome do anfitrião",
+        "Indirizzo IP o nome host",
+        "호스트 IP 주소 또는 이름",
+        "Adresse IP ou nom d'hôte",
+    ),
+    "Host over the internet": (
+        "Alojar por internet",
+        "インターネットでホスト",
+        "Hospedar pela internet",
+        "Ospita su internet",
+        "인터넷으로 호스트",
+        "Héberger sur Internet",
+    ),
+    "Invalid host address. Use an IP address or name, with an optional :port.": (
+        "Dirección no válida. Usa una dirección IP o un nombre, con :puerto opcional.",
+        "アドレスが無効です。IPアドレスまたは名前（必要なら :ポート）を入力してください。",
+        "Endereço inválido. Use um endereço IP ou nome, com :porta opcional.",
+        "Indirizzo non valido. Usa un indirizzo IP o un nome, con :porta opzionale.",
+        "잘못된 호스트 주소입니다. IP 주소나 이름(필요 시 :포트)을 입력하세요.",
+        "Adresse d'hôte invalide. Utilisez une adresse IP ou un nom, avec :port en option.",
+    ),
+    "Join over the internet": (
+        "Unirse por internet",
+        "インターネットで参加",
+        "Entrar pela internet",
+        "Partecipa su internet",
+        "인터넷으로 참가",
+        "Rejoindre sur Internet",
+    ),
+    "Join: {1}": (
+        "Unirse: {1}",
+        "参加: {1}",
+        "Entrar: {1}",
+        "Partecipa: {1}",
+        "참가: {1}",
+        "Rejoindre : {1}",
+    ),
+    "LAN play needs a memory card on the SD card. Change Memory card or turn LAN play off.": (
+        "El juego en LAN necesita una tarjeta de memoria en la tarjeta SD. Cambia Tarjeta de memoria o desactiva el juego en LAN.",
+        "LANプレイにはSDカード上のメモリーカードが必要です。メモリーカードを変えるか、LANプレイをオフにしてください。",
+        "O jogo em LAN precisa de um cartão de memória no cartão SD. Mude Cartão de memória ou desligue o jogo em LAN.",
+        "Il gioco in LAN richiede una memory card sulla scheda SD. Cambia Memory card o disattiva il gioco in LAN.",
+        "LAN 플레이에는 SD 카드의 메모리 카드가 필요합니다. 메모리 카드를 바꾸거나 LAN 플레이를 끄세요.",
+        "Le jeu en LAN a besoin d'une carte mémoire sur la carte SD. Changez Carte mémoire ou désactivez le jeu en LAN."),
+    "LAN play couldn't be set up for this game. Turn LAN play off to play it.": (
+        "No se pudo preparar el juego en LAN para este juego. Desactiva el juego en LAN para jugarlo.",
+        "このゲームではLANプレイを準備できませんでした。遊ぶにはLANプレイをオフにしてください。",
+        "Não foi possível preparar o jogo em LAN para este jogo. Desligue o jogo em LAN para jogar.",
+        "Non è stato possibile preparare il gioco in LAN per questo gioco. Disattiva il gioco in LAN per giocare.",
+        "이 게임에서는 LAN 플레이를 준비할 수 없었습니다. 플레이하려면 LAN 플레이를 끄세요.",
+        "Le jeu en LAN n'a pas pu être préparé pour ce jeu. Désactivez le jeu en LAN pour y jouer."),
+    "LAN play": (
+        "Juego en LAN",
+        "LANプレイ",
+        "Jogo em LAN",
+        "Gioco in LAN",
+        "LAN 플레이",
+        "Jeu en LAN",
+    ),
+    "Play GameCube LAN games: Off, on your home network, or Host or Join friends over the internet.": (
+        "Juega partidas LAN de GameCube: Desactivado, en tu red local, o Aloja o Únete a amigos por internet.",
+        "ゲームキューブのLANゲームを遊びます：オフ、家庭内ネットワーク、またはインターネットでホスト・参加。",
+        "Jogue partidas LAN de GameCube: Desligado, na rede local, ou Hospede ou Entre com amigos pela internet.",
+        "Gioca in LAN su GameCube: Off, sulla rete domestica, oppure Ospita o Partecipa con amici su internet.",
+        "게임큐브 LAN 게임을 플레이합니다: 끔, 홈 네트워크, 또는 인터넷으로 친구와 호스트/참가.",
+        "Jouez en LAN sur GameCube : Non, sur le réseau local, ou Hébergez ou Rejoignez des amis sur Internet.",
+    ),
+    "Play by yourself or split-screen without the Broadband Adapter.": (
+        "Juega solo o a pantalla dividida sin el adaptador de banda ancha.",
+        "ブロードバンドアダプタを使わず、1人または画面分割で遊びます。",
+        "Jogue sozinho ou com tela dividida sem o Adaptador de Banda Larga.",
+        "Gioca da solo o a schermo condiviso senza l'adattatore a banda larga.",
+        "브로드밴드 어댑터 없이 혼자 또는 화면 분할로 플레이합니다.",
+        "Jouez seul ou en écran partagé sans l'adaptateur haut débit.",
+    ),
+    "The Wii could not connect to the network. Check your internet settings and try again.": (
+        "La Wii no pudo conectarse a la red. Comprueba tus ajustes de internet e inténtalo de nuevo.",
+        "Wiiをネットワークに接続できませんでした。インターネット設定を確認して、もう一度お試しください。",
+        "O Wii não conseguiu se conectar à rede. Verifique suas configurações de internet e tente novamente.",
+        "La Wii non è riuscita a connettersi alla rete. Controlla le impostazioni internet e riprova.",
+        "Wii가 네트워크에 연결할 수 없습니다. 인터넷 설정을 확인하고 다시 시도하세요.",
+        "La Wii n'a pas pu se connecter au réseau. Vérifiez vos paramètres Internet et réessayez.",
+    ),
+    "The Wii did not get an IP address. Check your network connection and try again.": (
+        "La Wii no recibió una dirección IP. Comprueba tu conexión de red e inténtalo de nuevo.",
+        "WiiがIPアドレスを取得できませんでした。ネットワーク接続を確認して、もう一度お試しください。",
+        "O Wii não recebeu um endereço IP. Verifique sua conexão de rede e tente novamente.",
+        "La Wii non ha ricevuto un indirizzo IP. Controlla la connessione di rete e riprova.",
+        "Wii가 IP 주소를 받지 못했습니다. 네트워크 연결을 확인하고 다시 시도하세요.",
+        "La Wii n'a pas obtenu d'adresse IP. Vérifiez votre connexion réseau et réessayez.",
+    ),
+    "The host address is too long.": (
+        "La dirección del anfitrión es demasiado larga.",
+        "ホストのアドレスが長すぎます。",
+        "O endereço do anfitrião é muito longo.",
+        "L'indirizzo host è troppo lungo.",
+        "호스트 주소가 너무 깁니다.",
+        "L'adresse d'hôte est trop longue.",
+    ),
+    "The port number must be between 1 and 65535.": (
+        "El número de puerto debe estar entre 1 y 65535.",
+        "ポート番号は1から65535の間で指定してください。",
+        "O número da porta deve ficar entre 1 e 65535.",
+        "Il numero di porta deve essere tra 1 e 65535.",
+        "포트 번호는 1에서 65535 사이여야 합니다.",
+        "Le numéro de port doit être compris entre 1 et 65535.",
+    ),
+    "This network": (
+        "Esta red",
+        "このネットワーク",
+        "Esta rede",
+        "Questa rete",
+        "이 네트워크",
+        "Ce réseau",
+    ),
+    "Wait for friends over the internet (forward UDP port 53780 on your router to this Wii).": (
+        "Espera a tus amigos por internet (redirige el puerto UDP 53780 en tu router a esta Wii).",
+        "インターネット経由で友だちを待ちます（ルーターのUDPポート53780をこのWiiに転送してください）。",
+        "Aguarde amigos pela internet (encaminhe a porta UDP 53780 no seu roteador para este Wii).",
+        "Attendi gli amici su internet (inoltra la porta UDP 53780 sul router verso questa Wii).",
+        "인터넷을 통해 친구들을 기다립니다(공유기에서 UDP 포트 53780을 이 Wii로 포트 포워딩하세요).",
+        "Attendez vos amis sur Internet (redirigez le port UDP 53780 sur votre routeur vers cette Wii).",
+    ),
+}
+for _msgid, _vals in _GC_LAN.items():
+    T[_msgid] = _vals[:4]
+    KO[_msgid] = _vals[4]
+    FR[_msgid] = _vals[5]
+
+
+# Netplay setup screen.
+T.update({
+    "Netplay": ("Partida en red", "ネットプレイ", "Jogo em rede", "Gioco in rete"),
+    "Play a game with other Wiis on your network.": ("Juega con otras Wii de tu red.", "ネットワーク上の他のWiiと一緒にゲームを遊べます。", "Jogue com outros Wiis na sua rede.", "Gioca con altre Wii sulla tua rete."),
+    "Host": ("Anfitrión", "ホスト", "Anfitrião", "Host"),
+    "Join": ("Unirse", "参加", "Entrar", "Unisciti"),
+    "Mode": ("Modo", "モード", "Modo", "Modalità"),
+    "Choose Host on the Wii the game starts on, and Join on the other Wiis. Every Wii needs the same game. Start the game on the host first.": ("Elige Anfitrión en la Wii donde empieza el juego y Unirse en las demás. Todas las Wii necesitan el mismo juego. Empieza el juego primero en el anfitrión.", "ゲームを始めるWiiではホストを、ほかのWiiでは参加を選びます。すべてのWiiに同じゲームが必要です。先にホストでゲームを始めてください。", "Escolha Anfitrião no Wii onde o jogo começa e Entrar nos outros. Todos os Wiis precisam do mesmo jogo. Comece o jogo primeiro no anfitrião.", "Scegli Host sulla Wii da cui parte il gioco e Unisciti sulle altre. Tutte le Wii devono avere lo stesso gioco. Avvia il gioco prima sull'host."),
+    "This Wii's address": ("Dirección de esta Wii", "このWiiのアドレス", "Endereço deste Wii", "Indirizzo di questa Wii"),
+    "Checking the network...": ("Comprobando la red...", "ネットワークを確認しています...", "Verificando a rede...", "Verifica della rete..."),
+    "Not connected to the network. Check the Wii's Internet settings.": ("Sin conexión a la red. Comprueba los ajustes de Internet de la Wii.", "ネットワークに接続されていません。Wiiのインターネット設定を確認してください。", "Sem conexão à rede. Verifique as configurações de Internet do Wii.", "Non connesso alla rete. Controlla le impostazioni Internet della Wii."),
+    "Give this address and the port to the other player.": ("Dale esta dirección y el puerto al otro jugador.", "このアドレスとポートをもう一方のプレイヤーに伝えてください。", "Informe este endereço e a porta ao outro jogador.", "Comunica questo indirizzo e la porta all'altro giocatore."),
+    "Port": ("Puerto", "ポート", "Porta", "Porta"),
+    "Enter a port from 1 to 65535.": ("Introduce un puerto del 1 al 65535.", "1から65535までのポートを入力してください。", "Digite uma porta de 1 a 65535.", "Inserisci una porta da 1 a 65535."),
+    "Guest {1}": ("Invitado {1}", "ゲスト{1}", "Convidado {1}", "Ospite {1}"),
+    "Not set": ("Sin asignar", "未設定", "Não definido", "Non impostato"),
+    "Host address": ("Dirección del anfitrión", "ホストのアドレス", "Endereço do anfitrião", "Indirizzo dell'host"),
+    "Enter the other Wii's address and port, like 192.168.1.21:53791. You can type just the address.": ("Introduce la dirección y el puerto de la otra Wii, como 192.168.1.21:53791. Puedes escribir solo la dirección.", "もう一方のWiiのアドレスとポートを入力します（例: 192.168.1.21:53791）。アドレスだけでも入力できます。", "Digite o endereço e a porta do outro Wii, como 192.168.1.21:53791. Você pode digitar só o endereço.", "Inserisci l'indirizzo e la porta dell'altra Wii, per esempio 192.168.1.21:53791. Puoi scrivere solo l'indirizzo."),
+    "Enter the host Wii's address and port, like 192.168.1.20:53790. You can type just the address.": ("Introduce la dirección y el puerto de la Wii anfitriona, como 192.168.1.20:53790. Puedes escribir solo la dirección.", "ホストのWiiのアドレスとポートを入力します（例: 192.168.1.20:53790）。アドレスだけでも入力できます。", "Digite o endereço e a porta do Wii anfitrião, como 192.168.1.20:53790. Você pode digitar só o endereço.", "Inserisci l'indirizzo e la porta della Wii host, per esempio 192.168.1.20:53790. Puoi scrivere solo l'indirizzo."),
+    "A host needs at least one guest address.": ("El anfitrión necesita al menos una dirección de invitado.", "ホストには少なくとも1つのゲストのアドレスが必要です。", "O anfitrião precisa de pelo menos um endereço de convidado.", "L'host ha bisogno di almeno un indirizzo di ospite."),
+    "A guest needs the host's address.": ("El invitado necesita la dirección del anfitrión.", "ゲストにはホストのアドレスが必要です。", "O convidado precisa do endereço do anfitrião.", "L'ospite ha bisogno dell'indirizzo dell'host."),
+    "The address or port is not valid. Use an IP address or name, then a port from 1 to 65535.": ("La dirección o el puerto no son válidos. Usa una dirección IP o un nombre y un puerto del 1 al 65535.", "アドレスまたはポートが正しくありません。IPアドレスか名前と、1から65535までのポートを使ってください。", "O endereço ou a porta não é válido. Use um endereço IP ou nome e uma porta de 1 a 65535.", "L'indirizzo o la porta non sono validi. Usa un indirizzo IP o un nome e una porta da 1 a 65535."),
+    "Controllers on this Wii": ("Mandos en esta Wii", "このWiiのコントローラー", "Controles neste Wii", "Controller su questa Wii"),
+    "Watch only": ("Solo ver", "見るだけ", "Só assistir", "Solo guardare"),
+    "How many controllers play on this Wii, in ports 1 and on. The other ports are off. 0 means watch only.": ("Cuántos mandos juegan en esta Wii, en los puertos 1 en adelante. Los demás puertos están apagados. 0 significa solo ver.", "このWiiで何個のコントローラーを使うか（ポート1以降）。ほかのポートはオフになります。0は見るだけです。", "Quantos controles jogam neste Wii, nas portas 1 em diante. As outras portas ficam desligadas. 0 significa só assistir.", "Quanti controller giocano su questa Wii, nelle porte dalla 1 in poi. Le altre porte sono spente. 0 significa solo guardare."),
+    "Extra delay": ("Retraso extra", "追加の遅延", "Atraso extra", "Ritardo extra"),
+    "Host only. More makes play smoother on slow Wi-Fi, less makes controls quicker. 4 is normal.": ("Solo anfitrión. Más hace el juego más fluido en Wi-Fi lenta; menos hace los controles más rápidos. 4 es lo normal.", "ホストのみ。多くすると遅いWi-Fiでも動きが滑らかになり、少なくすると操作が速くなります。通常は4です。", "Só para anfitrião. Mais deixa o jogo mais suave em Wi-Fi lenta; menos deixa os controles mais rápidos. 4 é o normal.", "Solo host. Di più rende il gioco più fluido su Wi-Fi lenta, di meno rende i controlli più rapidi. 4 è normale."),
+    "Save these settings to netplay.txt. B goes back without saving.": ("Guarda estos ajustes en netplay.txt. B vuelve sin guardar.", "これらの設定をnetplay.txtに保存します。Bで保存せずに戻ります。", "Salva estes ajustes em netplay.txt. B volta sem salvar.", "Salva queste impostazioni in netplay.txt. B torna indietro senza salvare."),
+    "Could not save netplay.txt. Check that the SD card has room and can be written.": ("No se pudo guardar netplay.txt. Comprueba que la tarjeta SD tenga espacio y se pueda escribir.", "netplay.txtを保存できませんでした。SDカードに空き容量があり、書き込めるか確認してください。", "Não foi possível salvar netplay.txt. Verifique se o cartão SD tem espaço e pode ser gravado.", "Impossibile salvare netplay.txt. Controlla che la scheda SD abbia spazio e sia scrivibile."),
+    "Could not remove netplay.txt. Check the SD card.": ("No se pudo borrar netplay.txt. Comprueba la tarjeta SD.", "netplay.txtを削除できませんでした。SDカードを確認してください。", "Não foi possível apagar netplay.txt. Verifique o cartão SD.", "Impossibile rimuovere netplay.txt. Controlla la scheda SD."),
+})
+KO.update({
+    "Netplay": "넷플레이",
+    "Play a game with other Wiis on your network.": "네트워크에 연결된 다른 Wii와 함께 게임을 즐깁니다.",
+    "Host": "호스트",
+    "Join": "참가",
+    "Mode": "모드",
+    "Choose Host on the Wii the game starts on, and Join on the other Wiis. Every Wii needs the same game. Start the game on the host first.": "게임을 시작하는 Wii에서는 호스트를, 나머지 Wii에서는 참가를 고릅니다. 모든 Wii에 같은 게임이 필요합니다. 먼저 호스트에서 게임을 시작하세요.",
+    "This Wii's address": "이 Wii의 주소",
+    "Checking the network...": "네트워크 확인 중...",
+    "Not connected to the network. Check the Wii's Internet settings.": "네트워크에 연결되어 있지 않습니다. Wii의 인터넷 설정을 확인하세요.",
+    "Give this address and the port to the other player.": "이 주소와 포트를 다른 플레이어에게 알려 주세요.",
+    "Port": "포트",
+    "Enter a port from 1 to 65535.": "1에서 65535 사이의 포트를 입력하세요.",
+    "Guest {1}": "게스트 {1}",
+    "Not set": "설정 안 됨",
+    "Host address": "호스트 주소",
+    "Enter the other Wii's address and port, like 192.168.1.21:53791. You can type just the address.": "다른 Wii의 주소와 포트를 입력하세요 (예: 192.168.1.21:53791). 주소만 입력해도 됩니다.",
+    "Enter the host Wii's address and port, like 192.168.1.20:53790. You can type just the address.": "호스트 Wii의 주소와 포트를 입력하세요 (예: 192.168.1.20:53790). 주소만 입력해도 됩니다.",
+    "A host needs at least one guest address.": "호스트에는 게스트 주소가 하나 이상 필요합니다.",
+    "A guest needs the host's address.": "게스트에는 호스트 주소가 필요합니다.",
+    "The address or port is not valid. Use an IP address or name, then a port from 1 to 65535.": "주소 또는 포트가 올바르지 않습니다. IP 주소나 이름과 1에서 65535 사이의 포트를 사용하세요.",
+    "Controllers on this Wii": "이 Wii의 컨트롤러",
+    "Watch only": "보기만",
+    "How many controllers play on this Wii, in ports 1 and on. The other ports are off. 0 means watch only.": "이 Wii에서 몇 개의 컨트롤러로 플레이할지 정합니다(포트 1부터). 나머지 포트는 꺼집니다. 0은 보기만 합니다.",
+    "Extra delay": "추가 지연",
+    "Host only. More makes play smoother on slow Wi-Fi, less makes controls quicker. 4 is normal.": "호스트 전용입니다. 늘리면 느린 Wi-Fi에서도 부드럽게 움직이고, 줄이면 조작이 빨라집니다. 보통은 4입니다.",
+    "Save these settings to netplay.txt. B goes back without saving.": "이 설정을 netplay.txt에 저장합니다. B를 누르면 저장하지 않고 돌아갑니다.",
+    "Could not save netplay.txt. Check that the SD card has room and can be written.": "netplay.txt를 저장할 수 없습니다. SD 카드에 공간이 있고 쓸 수 있는지 확인하세요.",
+    "Could not remove netplay.txt. Check the SD card.": "netplay.txt를 삭제할 수 없습니다. SD 카드를 확인하세요.",
+})
+FR.update({
+    "Netplay": "Jeu en réseau",
+    "Play a game with other Wiis on your network.": "Jouez avec d'autres Wii sur votre réseau.",
+    "Host": "Hôte",
+    "Join": "Rejoindre",
+    "Mode": "Mode",
+    "Choose Host on the Wii the game starts on, and Join on the other Wiis. Every Wii needs the same game. Start the game on the host first.": "Choisissez Hôte sur la Wii où le jeu démarre et Rejoindre sur les autres. Chaque Wii doit avoir le même jeu. Lancez le jeu d'abord sur l'hôte.",
+    "This Wii's address": "Adresse de cette Wii",
+    "Checking the network...": "Vérification du réseau...",
+    "Not connected to the network. Check the Wii's Internet settings.": "Non connecté au réseau. Vérifiez les paramètres Internet de la Wii.",
+    "Give this address and the port to the other player.": "Donnez cette adresse et le port à l'autre joueur.",
+    "Port": "Port",
+    "Enter a port from 1 to 65535.": "Saisissez un port entre 1 et 65535.",
+    "Guest {1}": "Invité {1}",
+    "Not set": "Non défini",
+    "Host address": "Adresse de l'hôte",
+    "Enter the other Wii's address and port, like 192.168.1.21:53791. You can type just the address.": "Saisissez l'adresse et le port de l'autre Wii, par exemple 192.168.1.21:53791. Vous pouvez ne saisir que l'adresse.",
+    "Enter the host Wii's address and port, like 192.168.1.20:53790. You can type just the address.": "Saisissez l'adresse et le port de la Wii hôte, par exemple 192.168.1.20:53790. Vous pouvez ne saisir que l'adresse.",
+    "A host needs at least one guest address.": "L'hôte a besoin d'au moins une adresse d'invité.",
+    "A guest needs the host's address.": "L'invité a besoin de l'adresse de l'hôte.",
+    "The address or port is not valid. Use an IP address or name, then a port from 1 to 65535.": "L'adresse ou le port n'est pas valide. Utilisez une adresse IP ou un nom, puis un port entre 1 et 65535.",
+    "Controllers on this Wii": "Manettes sur cette Wii",
+    "Watch only": "Regarder seulement",
+    "How many controllers play on this Wii, in ports 1 and on. The other ports are off. 0 means watch only.": "Combien de manettes jouent sur cette Wii, sur les ports 1 et suivants. Les autres ports sont coupés. 0 signifie regarder seulement.",
+    "Extra delay": "Délai supplémentaire",
+    "Host only. More makes play smoother on slow Wi-Fi, less makes controls quicker. 4 is normal.": "Hôte seulement. Plus rend le jeu plus fluide sur un Wi-Fi lent, moins rend les commandes plus réactives. 4 est normal.",
+    "Save these settings to netplay.txt. B goes back without saving.": "Enregistre ces réglages dans netplay.txt. B revient sans enregistrer.",
+    "Could not save netplay.txt. Check that the SD card has room and can be written.": "Impossible d'enregistrer netplay.txt. Vérifiez que la carte SD a de l'espace et peut être écrite.",
+    "Could not remove netplay.txt. Check the SD card.": "Impossible de supprimer netplay.txt. Vérifiez la carte SD.",
+})
 
 
 if __name__ == "__main__":

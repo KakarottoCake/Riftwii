@@ -239,7 +239,10 @@ GCSRC   := runtime/gc
 GCOUT   := $(OUT)/gc
 GCBLOB  := $(OUT)/riftwii_gc.bin
 GCOBJS  := $(GCOUT)/gc_entry.o $(GCOUT)/gc_rt.o $(GCOUT)/gc_bt.o $(GCOUT)/gc_card.o $(GCOUT)/gc_bba.o \
-           $(GCOUT)/gc_bbanet.o $(GCOUT)/gc_gcad.o $(GCOUT)/gc_tri.o $(GCOUT)/rtgcad.o $(GCOUT)/rthid.o
+           $(GCOUT)/gc_bbanet.o $(GCOUT)/gc_bbadhcp.o $(GCOUT)/gc_gcad.o $(GCOUT)/gc_tri.o $(GCOUT)/rtgcad.o \
+           $(GCOUT)/rthid.o
+GCOBJS += $(GCOUT)/gc_netplay.o
+$(GCOUT)/gc_rt.o: $(GCSRC)/gc_netplay.h
 
 # The GameCube blob's RVZ build (docs/RVZ.md, "GameCube games"): the same
 # blob built with RT_RVZ, plus RVZ packing and Zstandard, for GameCube
@@ -249,8 +252,11 @@ GCRVZOUT  := $(OUT)/gcrvz
 GCRVZBLOB := $(OUT)/riftwii_gc_rvz.bin
 GCRVZREL  := $(OUT)/riftwii_gc_rvz.rel
 GCRVZOBJS := $(GCRVZOUT)/gc_entry.o $(GCRVZOUT)/gc_rt.o $(GCRVZOUT)/gc_bt.o $(GCRVZOUT)/gc_card.o \
-             $(GCRVZOUT)/gc_bba.o $(GCRVZOUT)/gc_bbanet.o $(GCRVZOUT)/gc_gcad.o $(GCRVZOUT)/gc_tri.o $(GCRVZOUT)/rtgcad.o \
-             $(GCRVZOUT)/rthid.o $(GCRVZOUT)/gc_rvz.o $(GCRVZOUT)/rtrvz.o $(GCRVZOUT)/rt_zstd.o
+             $(GCRVZOUT)/gc_bba.o $(GCRVZOUT)/gc_bbanet.o $(GCRVZOUT)/gc_bbadhcp.o $(GCRVZOUT)/gc_gcad.o \
+             $(GCRVZOUT)/gc_tri.o $(GCRVZOUT)/rtgcad.o $(GCRVZOUT)/rthid.o $(GCRVZOUT)/gc_rvz.o $(GCRVZOUT)/rtrvz.o \
+             $(GCRVZOUT)/rt_zstd.o
+GCRVZOBJS += $(GCOUT)/gc_netplay.o
+$(GCRVZOUT)/gc_rt.o: $(GCSRC)/gc_netplay.h
 
 # The in-game screenshot blob (runtime/shot): IOS_IoctlvAsync and PADRead
 # hooks, installed only when the option is on.
@@ -258,6 +264,12 @@ SHOTSRC  := runtime/shot
 SHOTOUT  := $(OUT)/shot
 SHOTBLOB := $(OUT)/riftwii_shot.bin
 SHOTOBJS := $(SHOTOUT)/shot_entry.o $(SHOTOUT)/shot_hook.o $(SHOTOUT)/rtshot.o
+
+# The Wii netplay blob (runtime/wiinet): KPADRead gate, WPADProbe, UDP sync, clock & DI hold.
+WNETSRC  := runtime/wiinet
+WNETOUT  := $(OUT)/wiinet
+WNETBLOB := $(OUT)/riftwii_wnet.bin
+WNETOBJS := $(WNETOUT)/wnet_entry.o $(WNETOUT)/wnet_hook.o $(WNETOUT)/rtwnet.o
 
 # The game crash blob (runtime/fault): __OSUnhandledException hooked, the
 # crash written to the NAND through the IPC registers.
@@ -312,6 +324,7 @@ PYTHON  ?= python3
 ZSTD    ?= zstd
 BLOBZST := $(OUT)/riftwii_rt.zst
 RVZZST  := $(OUT)/riftwii_rt_rvz.zst
+GCZST   := $(OUT)/riftwii_gc.zst
 GCRVZZST := $(OUT)/riftwii_gc_rvz.zst
 
 # The packed DOL's stub (runtime/dolpack, tools/pack_dol.py): a small
@@ -337,10 +350,11 @@ STUBOBJS := $(STUBOUT)/stub_start.o $(STUBOUT)/stub_main.o
 # decoder stays a separate compilation: its fixed r31 carries the worker
 # through decoder checkpoints and must not leak into other C functions.
 LTO_OBJS := $(filter-out %_entry.o $(GCRVZOUT)/rt_zstd.o,\
-            $(OBJS) $(RVZOBJS) $(SHOTOBJS) $(FAULTOBJS) $(WLOGOBJS) $(WLOGTRACEOBJS) $(WLOGTRANSLATEOBJS) $(GCOBJS) $(GCRVZOBJS))
+            $(OBJS) $(RVZOBJS) $(SHOTOBJS) $(WNETOBJS) $(FAULTOBJS) $(WLOGOBJS) $(WLOGTRACEOBJS) $(WLOGTRANSLATEOBJS) $(GCOBJS) $(GCRVZOBJS))
 LTO_ELFS := $(OUT)/riftwii_rt.elf $(OUT)/riftwii_rt_alt.elf \
             $(RVZOUT)/riftwii_rt_rvz.elf $(RVZOUT)/riftwii_rt_rvz_alt.elf \
             $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf \
+            $(WNETOUT)/riftwii_wnet.elf $(WNETOUT)/riftwii_wnet_alt.elf \
             $(FAULTOUT)/riftwii_fault.elf $(FAULTOUT)/riftwii_fault_alt.elf \
             $(WLOGOUT)/riftwii_wlog.elf $(WLOGOUT)/riftwii_wlog_alt.elf \
             $(WLOGTRACEOUT)/riftwii_wlog_trace.elf $(WLOGTRACEOUT)/riftwii_wlog_trace_alt.elf \
@@ -401,9 +415,9 @@ $(PADSIZES): $(PADBUILDS) Makefile.runtime
 # padhook.cpp's order.
 MEMCAP := $(OUT)/ingame-memory.ok
 MEMCAP_BLOBS := rt=$(BLOB) rt_rvz=$(RVZBLOB) vsd=$(VSDBLOB) fault=$(FAULTBLOB) shot=$(SHOTBLOB) \
-                wlog=$(WLOGBLOB) wlog_trace=$(WLOGTRACEBLOB) wlog_translate=$(WLOGTRANSLATEBLOB) \
+                wnet=$(WNETBLOB) wlog=$(WLOGBLOB) wlog_trace=$(WLOGTRACEBLOB) wlog_translate=$(WLOGTRANSLATEBLOB) \
                 $(foreach f,$(PADBUILDS),$(patsubst riftwii_%.bin,%,$(notdir $(f)))=$(f))
-$(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) \
+$(MEMCAP): $(BLOB) $(RVZBLOB) $(VSDBLOB) $(FAULTBLOB) $(SHOTBLOB) $(WNETBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) \
            $(PADBUILDS) tools/check_ingame_mem1.py include/riftwii/padplace.hpp
 	$(PYTHON) tools/check_ingame_mem1.py include/riftwii/padplace.hpp $(MEMCAP_BLOBS)
 	@touch $@
@@ -440,7 +454,7 @@ PADDICTBUILDS := $(OUT)/riftwii_pada.bin $(OUT)/riftwii_padsw.bin
 PADDICT := $(OUT)/riftwii_pads.dict
 PADZST := $(patsubst %.bin,%.padz,$(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN)) $(PADDICT).zst
 
-all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(SHOTBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
+all: $(BLOB) $(PADBLOB) $(PADABLOB) $(PADPBLOB) $(PADNOHOME) $(PADSTANDIN) $(PADSIZES) $(GCBLOB) $(GCZST) $(SHOTBLOB) $(WNETBLOB) $(FAULTBLOB) $(WLOGBLOB) $(WLOGTRACEBLOB) $(WLOGTRANSLATEBLOB) $(VSDBLOB) $(RVZBLOB) $(BLOBZST) $(RVZZST) \
      $(GCRVZBLOB) $(GCRVZZST) $(PADZST) $(DOLPACK) $(STUBBLOB) $(MEMCAP) $(PADSTACK)
 
 $(DPOUT):
@@ -620,7 +634,7 @@ $(GCOUT):
 $(GCOUT)/gc_entry.o: $(GCSRC)/gc_entry.S $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_layout.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
 
-$(GCOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h $(GCSRC)/gc_tri.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
+$(GCOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bbadhcp.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h $(GCSRC)/gc_tri.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
 
 $(GCOUT)/gc_bt.o: $(GCSRC)/gc_bt.c $(GCSRC)/gc_bt.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCOUT)
@@ -632,7 +646,13 @@ $(GCOUT)/gc_card.o: $(GCSRC)/gc_card.c $(GCSRC)/gc_card.h $(GCSRC)/gc_bba.h $(GC
 $(GCOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
 
+$(GCOUT)/gc_netplay.o: $(GCSRC)/gc_netplay.c $(GCSRC)/gc_netplay.h | $(GCOUT)
+	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
+
 $(GCOUT)/gc_bbanet.o: $(GCSRC)/gc_bbanet.c $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bba.h | $(GCOUT)
+	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
+
+$(GCOUT)/gc_bbadhcp.o: $(GCSRC)/gc_bbadhcp.c $(GCSRC)/gc_bbadhcp.h | $(GCOUT)
 	$(CC) $(CFLAGS) -I$(GCSRC) -c -o $@ $<
 
 $(GCOUT)/gc_gcad.o: $(GCSRC)/gc_gcad.c $(GCSRC)/gc_gcad.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCOUT)
@@ -670,7 +690,7 @@ $(GCRVZOUT):
 $(GCRVZOUT)/gc_entry.o: $(GCSRC)/gc_entry.S $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_layout.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) -c -o $@ $<
 
-$(GCRVZOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_rvz.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h $(GCSRC)/gc_tri.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
+$(GCRVZOUT)/gc_rt.o: $(GCSRC)/gc_rt.c $(GCSRC)/gc_rt.h $(GCSRC)/gc_layout.h $(GCSRC)/gc_video.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_load.h $(GCSRC)/gc_crash.h $(GCSRC)/gc_bba.h $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bbadhcp.h $(GCSRC)/gc_bt.h $(GCSRC)/gc_card.h $(GCSRC)/gc_gcad.h $(GCSRC)/gc_rvz.h $(GCSRC)/gc_disc.h $(GCSRC)/gc_storage.h $(GCSRC)/gc_usb_write.h $(GCSRC)/gc_tri.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) -c -o $@ $<
 
 $(GCRVZOUT)/gc_bt.o: $(GCSRC)/gc_bt.c $(GCSRC)/gc_bt.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h $(GCSRC)/gc_crash.h | $(GCRVZOUT)
@@ -683,6 +703,9 @@ $(GCRVZOUT)/gc_bba.o: $(GCSRC)/gc_bba.c $(GCSRC)/gc_bba.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) -c -o $@ $<
 
 $(GCRVZOUT)/gc_bbanet.o: $(GCSRC)/gc_bbanet.c $(GCSRC)/gc_bbanet.h $(GCSRC)/gc_bba.h | $(GCRVZOUT)
+	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) -c -o $@ $<
+
+$(GCRVZOUT)/gc_bbadhcp.o: $(GCSRC)/gc_bbadhcp.c $(GCSRC)/gc_bbadhcp.h | $(GCRVZOUT)
 	$(CC) $(CFLAGS) -DRT_RVZ -I$(GCSRC) -c -o $@ $<
 
 $(GCRVZOUT)/gc_gcad.o: $(GCSRC)/gc_gcad.c $(GCSRC)/gc_gcad.h $(GCSRC)/gc_ports.h $(GCSRC)/gc_rt.h runtime/rtgcad.h runtime/rtpadcal.h runtime/rthid.h | $(GCRVZOUT)
@@ -749,6 +772,31 @@ $(SHOTBLOB): $(SHOTOUT)/riftwii_shot.elf $(SHOTOUT)/riftwii_shot_alt.elf
 	$(OBJCOPY) -O binary $(SHOTOUT)/riftwii_shot_alt.elf $(SHOTOUT)/riftwii_shot_alt.bin
 	@cmp $@ $(SHOTOUT)/riftwii_shot_alt.bin || { echo "runtime: shot blob differs between link bases; not position independent"; rm -f $@; exit 1; }
 	@echo "shot blob: $$(stat -c %s $@) bytes"
+
+$(WNETOUT):
+	@mkdir -p $(WNETOUT)
+
+$(WNETOUT)/wnet_entry.o: $(WNETSRC)/wnet_entry.S $(WNETSRC)/wnet_hook.h | $(WNETOUT)
+	$(CC) $(CFLAGS) -I$(WNETSRC) -c -o $@ $<
+
+$(WNETOUT)/wnet_hook.o: $(WNETSRC)/wnet_hook.c $(WNETSRC)/wnet_hook.h runtime/rtwnet.h | $(WNETOUT)
+	$(CC) $(CFLAGS) -I$(WNETSRC) -c -o $@ $<
+
+$(WNETOUT)/rtwnet.o: runtime/rtwnet.c runtime/rtwnet.h | $(WNETOUT)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(WNETOUT)/riftwii_wnet.elf: $(WNETOBJS) $(WNETSRC)/wnet.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WNETSRC)/wnet.ld -Wl,--defsym,RT_BASE=0x00000000 -o $@ $(WNETOBJS) -lgcc
+	@$(SIZE) -A $@ | awk '$$1 ~ /^\.(rodata|data|bss)$$/ && $$2 != 0 { print "runtime: section " $$1 " is not empty (" $$2 " bytes) in the wiinet blob"; bad = 1 } END { exit bad }'
+
+$(WNETOUT)/riftwii_wnet_alt.elf: $(WNETOBJS) $(WNETSRC)/wnet.ld
+	$(CC) $(CFLAGS) -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--gc-sections -T $(WNETSRC)/wnet.ld -Wl,--defsym,RT_BASE=0x12340000 -o $@ $(WNETOBJS) -lgcc
+
+$(WNETBLOB): $(WNETOUT)/riftwii_wnet.elf $(WNETOUT)/riftwii_wnet_alt.elf
+	$(OBJCOPY) -O binary $(WNETOUT)/riftwii_wnet.elf $@
+	$(OBJCOPY) -O binary $(WNETOUT)/riftwii_wnet_alt.elf $(WNETOUT)/riftwii_wnet_alt.bin
+	@cmp $@ $(WNETOUT)/riftwii_wnet_alt.bin || { echo "runtime: wiinet blob differs between link bases; not position independent"; rm -f $@; exit 1; }
+	@echo "wiinet blob: $$(stat -c %s $@) bytes"
 
 $(FAULTOUT):
 	@mkdir -p $(FAULTOUT)
