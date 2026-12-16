@@ -13522,13 +13522,13 @@ _USB_GAMES_ROW = {
         "게임큐브 게임은 전용 폴더에 sd:/games/<ID>/game.iso로 넣습니다.",
         "Un jeu GameCube se met dans son propre dossier, en sd:/games/<son ID>/game.iso.",
     ),
-    "No games are looked for: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look.": (
-        "No se buscan juegos: en Ajustes > Unidades, Juegos en la tarjeta SD y Juegos en una unidad USB están en No buscar.",
-        "ゲームを探していません。設定 > ドライブのSDカードのゲームとUSBドライブのゲームが、どちらも探さないになっています。",
-        "Nenhum jogo é procurado: em Configurações > Unidades, Jogos no cartão SD e Jogos em uma unidade USB estão em Não procurar.",
-        "Nessun gioco viene cercato: in Impostazioni > Unità, Giochi sulla scheda SD e Giochi su un'unità USB sono entrambi su Non cercare.",
-        "게임을 찾지 않습니다. 설정 > 드라이브에서 SD 카드의 게임과 USB 드라이브의 게임이 모두 찾지 않기로 되어 있습니다.",
-        "Aucun jeu n'est recherché : dans Paramètres > Supports, Jeux sur la carte SD et Jeux sur un disque USB sont tous deux sur Ne pas chercher.",
+    "No games are looked for on the SD card or a USB drive: Settings > Drives has Games on the SD card and Games on a USB drive both set to Don't look.": (
+        "No se buscan juegos en la tarjeta SD ni en una unidad USB: en Ajustes > Unidades, Juegos en la tarjeta SD y Juegos en una unidad USB están en No buscar.",
+        "SDカードとUSBドライブのゲームを探していません。設定 > ドライブのSDカードのゲームとUSBドライブのゲームが、どちらも探さないになっています。",
+        "Nenhum jogo é procurado no cartão SD nem em uma unidade USB: em Configurações > Unidades, Jogos no cartão SD e Jogos em uma unidade USB estão em Não procurar.",
+        "Nessun gioco viene cercato sulla scheda SD o su un'unità USB: in Impostazioni > Unità, Giochi sulla scheda SD e Giochi su un'unità USB sono entrambi su Non cercare.",
+        "SD 카드와 USB 드라이브에서 게임을 찾지 않습니다. 설정 > 드라이브에서 SD 카드의 게임과 USB 드라이브의 게임이 모두 찾지 않기로 되어 있습니다.",
+        "Aucun jeu n'est recherché sur la carte SD ni sur un disque USB : dans Paramètres > Supports, Jeux sur la carte SD et Jeux sur un disque USB sont tous deux sur Ne pas chercher.",
     ),
     "{1} is copied to the {2}, and plays without the disc. It is on Home once Settings > Drives > Games on a USB drive is set to Look for them.": (
         "{1} se ha copiado en {2} y se juega sin el disco. Aparecerá en Inicio cuando Ajustes > Unidades > Juegos en una unidad USB esté en Buscarlos.",
