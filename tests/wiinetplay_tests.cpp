@@ -628,6 +628,67 @@ void test_virtual_clock() {
     assert((uint64_t)calls_first * step < target);
 }
 
+void test_pregate_clock() {
+    constexpr uint32_t ticks_per_frame = 1012500u;
+    constexpr uint32_t step = ticks_per_frame / 256u;
+    const uint64_t seed = 0x0000000023456789ull;
+
+    /* Two consoles' main threads see the same sequence from the agreed seed,
+     * starting with the seed itself and moving forward so a boot-time
+     * busy-wait ends. */
+    rt_wnet_state first{};
+    rt_wnet_state second{};
+    uint64_t a = wnet_clock_read(&first, seed, 0u, ticks_per_frame);
+    uint64_t b = wnet_clock_read(&second, seed, 0u, ticks_per_frame);
+    assert(a == seed && b == seed);
+    for (uint32_t i = 1u; i < 32u; ++i) {
+        a = wnet_clock_read(&first, seed, 0u, ticks_per_frame);
+        b = wnet_clock_read(&second, seed, 0u, ticks_per_frame);
+        assert(a == b);
+        assert(a == seed + (uint64_t)i * step);
+    }
+
+    /* Side threads have their own counters: reads from sound/display in any
+     * interleaving leave the main sequence untouched. */
+    const uint32_t main_thread = 0x80400000u;
+    const uint32_t sound = 0x80500000u;
+    const uint32_t display = 0x80600000u;
+    rt_wnet_state host{};
+    rt_wnet_state guest{};
+    uint64_t host_main = wnet_clock_read(&host, seed, 0u, ticks_per_frame);
+    uint64_t guest_main = wnet_clock_read(&guest, seed, 0u, ticks_per_frame);
+    assert(host_main == guest_main);
+
+    const uint64_t sound_first = wnet_clock_read_side(&host, seed, ticks_per_frame, sound);
+    assert(sound_first == seed);
+    assert(wnet_clock_read_side(&host, seed, ticks_per_frame, sound) == seed + step);
+    /* Many display reads on one console only. */
+    for (uint32_t i = 0u; i < 40u; ++i) wnet_clock_read_side(&host, seed, ticks_per_frame, display);
+
+    for (uint32_t i = 0u; i < 16u; ++i) {
+        host_main = wnet_clock_read(&host, seed, 0u, ticks_per_frame);
+        guest_main = wnet_clock_read(&guest, seed, 0u, ticks_per_frame);
+        assert(host_main == guest_main);
+        if (i % 3u == 0u) wnet_clock_read_side(&guest, seed, ticks_per_frame, sound);
+    }
+
+    /* A side thread's own sequence only depends on its own read count. */
+    rt_wnet_state quiet{};
+    rt_wnet_state noisy{};
+    assert(wnet_clock_read_side(&quiet, seed, ticks_per_frame, display) == seed);
+    assert(wnet_clock_read_side(&quiet, seed, ticks_per_frame, display) == seed + step);
+    for (uint32_t i = 0u; i < 10u; ++i) wnet_clock_read_side(&noisy, seed, ticks_per_frame, sound);
+    assert(wnet_clock_read_side(&noisy, seed, ticks_per_frame, display) == seed);
+    assert(wnet_clock_read_side(&noisy, seed, ticks_per_frame, display) == seed + step);
+    (void)main_thread;
+
+    /* Held reads are stale once four VI frames pass without a gate. */
+    assert(!wnet_stale_di_ready(100u, 100u));
+    assert(!wnet_stale_di_ready(103u, 100u));
+    assert(wnet_stale_di_ready(104u, 100u));
+    assert(wnet_stale_di_ready(100000u, 100u));
+}
+
 }  // namespace
 
 int main() {
@@ -642,6 +703,7 @@ int main() {
     test_late_packet();
     test_finder_patterns();
     test_virtual_clock();
+    test_pregate_clock();
     std::printf("wiinetplay_tests: all checks passed\n");
     return 0;
 }

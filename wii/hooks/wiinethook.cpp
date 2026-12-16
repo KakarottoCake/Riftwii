@@ -745,9 +745,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     out.kpad_unified = unified.address;
     out.ioctl_async = session.di_hold ? ioctl_async : 0u;
     out.ioctlv_async = ioctlv_async;
-    out.os_get_time = session.clock_sync ? wsyms.os_get_time : 0u;
-    out.os_get_tick = session.clock_sync ? wsyms.os_get_tick : 0u;
-    out.os_get_system_time = session.clock_sync ? wsyms.os_get_system_time : 0u;
+    /* Always hooked for netplay: before the first controller gate the clock
+     * hooks give both consoles the agreed start-up seed even when the shared
+     * clock is switched off for play. The flag only gates post-gate sharing. */
+    out.os_get_time = wsyms.os_get_time;
+    out.os_get_tick = wsyms.os_get_tick;
+    out.os_get_system_time = wsyms.os_get_system_time;
     out.retrace_count_addr = wsyms.retrace_count_addr;
 
     out.code_bytes = align_up(h.size);

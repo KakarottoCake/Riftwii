@@ -40,6 +40,7 @@ int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out);
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out);
 void wnet_on_net_done(struct rt_wnet_context* c, int32_t result, void* arg);
 void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg);
+static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wnet_state* st);
 
 #ifdef RT_TARGET_PPC
 __attribute__((used)) void* memcpy(void* dst, const void* src, size_t n) {
@@ -660,6 +661,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         return wnet_replay_kpad(chan, status, count, err, c != 0 ? c->kpad_takes_error : 0u);
     }
     out_err = c->kpad_takes_error ? err : 0;
+    wnet_release_stale_di(c, st);
     if (st->in_wnet || st->in_sampler) {
         return wnet_replay_kpad(chan, status, count, err, c->kpad_takes_error);
     }
@@ -714,6 +716,7 @@ int32_t wnet_on_probe(struct rt_wnet_context* c, int32_t chan, uint32_t* type) {
     if (st == 0 || (c->flags & RT_WNET_FLAG_ACTIVE) == 0u || st->in_sampler) {
         return wnet_replay_probe(chan, type);
     }
+    wnet_release_stale_di(c, st);
     /* WPAD's interrupt handlers configure the physical remote, not the
      * network seat that the game sees on this channel. A main loop that keeps
      * interrupts off still runs in its own context, not an interrupt's. */
@@ -738,6 +741,7 @@ int32_t wnet_on_unified(struct rt_wnet_context* c, int32_t chan, uint8_t* status
     if (st == 0 || (c->flags & RT_WNET_FLAG_ACTIVE) == 0u || st->in_sampler || !st->gate_started) {
         return wnet_replay_unified(chan, status, count);
     }
+    wnet_release_stale_di(c, st);
     if (chan < 0 || chan >= (int32_t)c->total_players || status == 0 || count == 0u) return -1;
     {
         const struct wnet_seat_input* seat = &st->cur_slot.seats[chan];
@@ -770,6 +774,7 @@ int32_t wnet_on_ioctl(struct rt_wnet_context* c, uint32_t* args) {
     if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) {
         return -1;
     }
+    wnet_release_stale_di(c, st);
     /* Match /dev/di DVDLowRead (cmd 0x71, in_len 32, non-null out & cb). */
     if (args[1] != WNET_DI_READ_CMD || args[3] != 0x20u || args[4] == 0u || args[5] == 0u || args[6] == 0u) {
         return -1;
@@ -804,6 +809,7 @@ void wnet_on_di_done(struct rt_wnet_context* c, int32_t result, void* arg) {
     struct rt_wnet_di_slot* ds = (struct rt_wnet_di_slot*)arg;
     uint32_t vi;
     if (st == 0 || ds == 0) return;
+    wnet_release_stale_di(c, st);
     vi = wnet_read_vi_retrace(c);
     /* If KPADRead stopped advancing (>= 4 VI frames since last gate), main thread may be
      * sleeping inside a synchronous load read; deliver immediately instead of deadlocking. */
@@ -836,7 +842,7 @@ static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wne
     if (st == 0 || (c->flags & RT_WNET_FLAG_DI_HOLD) == 0u || !st->initialized || !st->gate_started) return;
     if (st->in_wnet || st->in_sampler || c->retrace_count_ptr == 0u) return;
     vi = wnet_read_vi_retrace(c);
-    if ((uint32_t)(vi - st->gate_vi) < 4u) return;
+    if (!wnet_stale_di_ready(vi, st->gate_vi)) return;
     msr = wnet_irq_off();
     for (i = 0u; i < RT_WNET_DI_SLOTS; ++i) {
         struct rt_wnet_di_slot* ds = &st->di_slots[i];
@@ -856,18 +862,52 @@ static uint64_t wnet_clock_seed(const struct rt_wnet_context* c) {
     return ((uint64_t)c->clock_seed_hi << 32) | (uint64_t)c->clock_seed_lo;
 }
 
-int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
+/* Before the first controller gate, give every console the same clock: the
+ * agreed seed and a fixed step per read. The main thread's reads drive the
+ * shared virtual clock; other threads (sound, display, callbacks) get their
+ * own counters so their scheduling cannot shift the main thread's sequence.
+ * Only the main thread, identified by the running context against the head
+ * of the OS thread list, advances anything the game state depends on. */
+static uint64_t wnet_pregate_clock_value(const struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    const uint32_t cur_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
+    const uint32_t cur_ctx = *(const volatile uint32_t*)(uintptr_t)0x800000D4u;
+    uint32_t main_thread = *(const volatile uint32_t*)(uintptr_t)0x800000DCu;
+    int on_main = 0;
+    /* Interrupt handlers run on the interrupted thread's context with
+     * interrupts masked and may read the clock (the SDK records the
+     * interrupt time); they land at different points on two consoles, so
+     * they must not advance the main thread's clock. */
+    if (cur_thread == 0u) {
+        on_main = (wnet_msr() & 0x8000u) != 0u;
+    } else if ((wnet_msr() & 0x8000u) != 0u) {
+        if (main_thread == 0u) main_thread = st->main_thread;
+        on_main = main_thread == 0u ? (cur_ctx == cur_thread) : (cur_thread == main_thread && cur_ctx == cur_thread);
+    }
+    if (on_main) return wnet_clock_read(st, wnet_clock_seed(c), 0u, c->ticks_per_frame);
+    return wnet_clock_read_side(st, wnet_clock_seed(c), c->ticks_per_frame,
+                               cur_thread != 0u ? cur_thread : 0xFFFFFFFFu);
+}
+
+static int32_t wnet_time_value(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
     wnet_release_stale_di(c, st);
-    if (!wnet_is_game_thread(c, st) || out == 0) return 0;
+    if (st == 0) return 0;
+    if (!st->gate_started) {
+        *out = wnet_pregate_clock_value(c, st);
+        return 1;
+    }
+    if (!wnet_is_game_thread(c, st)) return 0;
     *out = wnet_clock_read(st, wnet_clock_seed(c), st->cur_frame, c->ticks_per_frame);
     return 1;
 }
 
+int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
+    return out != 0 && wnet_time_value(c, out);
+}
+
 int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {
-    struct rt_wnet_state* st = wnet_st(c);
-    wnet_release_stale_di(c, st);
-    if (!wnet_is_game_thread(c, st) || out == 0) return 0;
-    *out = (uint32_t)wnet_clock_read(st, wnet_clock_seed(c), st->cur_frame, c->ticks_per_frame);
+    uint64_t value;
+    if (out == 0 || !wnet_time_value(c, &value)) return 0;
+    *out = (uint32_t)value;
     return 1;
 }

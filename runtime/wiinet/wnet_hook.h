@@ -22,6 +22,7 @@ extern "C" {
 
 #define RT_WNET_DI_SLOTS 32u
 #define RT_WNET_CKPT_INTERVAL 60u
+#define WNET_PRE_CLOCK_SLOTS 4u
 
 struct rt_wnet_header {
     uint32_t magic;
@@ -168,6 +169,15 @@ struct rt_wnet_state {
      * the first live call starts it at the agreed seed. */
     uint32_t virtual_time_lo;
     uint32_t virtual_time_hi;
+    /* Before the first controller gate there is no agreed frame yet, but
+     * games seed their random numbers (and time their start-up) from the
+     * clock. The main thread's reads advance the shared virtual clock above;
+     * each other thread gets its own fixed-step counter so a sound or
+     * display read cannot shift the main thread's sequence, and its own
+     * sequence is a fixed function of how many times that thread read. */
+    uint32_t pre_clock_thread[WNET_PRE_CLOCK_SLOTS];
+    uint32_t pre_clock_lo[WNET_PRE_CLOCK_SLOTS];
+    uint32_t pre_clock_hi[WNET_PRE_CLOCK_SLOTS];
 };
 
 /* The game clock advances only when the game thread reads it, and the game
@@ -189,6 +199,41 @@ static inline uint64_t wnet_clock_read(struct rt_wnet_state* state, uint64_t see
     state->virtual_time_lo = (uint32_t)virtual_time;
     state->virtual_time_hi = (uint32_t)(virtual_time >> 32);
     return virtual_time;
+}
+
+/* A held read whose agreed release never came (the main thread is blocked
+ * inside a load, so no controller gate runs) is let go once four VI frames
+ * have passed since the last gate. Also used by the controller read hooks so
+ * this escape works with the shared clock switched off. */
+static inline int wnet_stale_di_ready(uint32_t vi, uint32_t gate_vi) {
+    return (uint32_t)(vi - gate_vi) >= 4u;
+}
+
+/* A pre-gate read from a thread other than the main one: its own counter,
+ * started at the agreed seed like the main clock and advanced one fixed step
+ * per call. Returns seed on the first read, matching wnet_clock_read. */
+static inline uint64_t wnet_clock_read_side(struct rt_wnet_state* state, uint64_t seed, uint32_t ticks_per_frame,
+                                            uint32_t thread) {
+    uint32_t slot;
+    uint32_t empty = WNET_PRE_CLOCK_SLOTS;
+    for (slot = 0u; slot < WNET_PRE_CLOCK_SLOTS; ++slot) {
+        if (state->pre_clock_thread[slot] == thread) {
+            uint64_t value = ((uint64_t)state->pre_clock_hi[slot] << 32) | (uint64_t)state->pre_clock_lo[slot];
+            value += (uint64_t)wnet_clock_step(ticks_per_frame);
+            state->pre_clock_lo[slot] = (uint32_t)value;
+            state->pre_clock_hi[slot] = (uint32_t)(value >> 32);
+            return value;
+        }
+        if (empty == WNET_PRE_CLOCK_SLOTS && state->pre_clock_thread[slot] == 0u) empty = slot;
+    }
+    if (empty == WNET_PRE_CLOCK_SLOTS) {
+        /* All slots taken: answer the main clock without advancing it. */
+        return ((uint64_t)state->virtual_time_hi << 32) | (uint64_t)state->virtual_time_lo;
+    }
+    state->pre_clock_thread[empty] = thread;
+    state->pre_clock_lo[empty] = (uint32_t)seed;
+    state->pre_clock_hi[empty] = (uint32_t)(seed >> 32);
+    return seed;
 }
 
 /* Galaxy 2 can start another complete controller sweep before the next
