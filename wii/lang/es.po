@@ -6303,6 +6303,12 @@ msgstr "Espera a tus amigos por internet (redirige el puerto UDP 53780 en tu rou
 msgid "Netplay"
 msgstr "Partida en red"
 
+msgid "To play Melee online, use Melee Unlocked."
+msgstr "Para jugar a Melee en línea, usa Melee Unlocked."
+
+msgid "RiftWii's netplay doesn't support Melee."
+msgstr "El juego en red de RiftWii no es compatible con Melee."
+
 msgid "Play a game with other Wiis on your network."
 msgstr "Juega con otras Wii de tu red."
 

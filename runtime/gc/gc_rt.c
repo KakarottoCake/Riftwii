@@ -845,14 +845,23 @@ static void gc_stream_fetch(struct gc_rt_context* ctx);
 static void gc_on_tgc_read(struct gc_rt_context* ctx, uint32_t offset, uint32_t length);
 static void gc_tgc_leave(struct gc_rt_context* ctx, uint32_t tgc, uint32_t args);
 #endif
+#if GC_NETPLAY
+static uint32_t gc_fst_file_size(uint32_t offset);
+#endif
 static uint32_t gc_read_begin(struct gc_rt_context* ctx, uint32_t addr, uint32_t length, uint32_t offset,
                               uint32_t cb, int disk_id) {
     gc_command_seen(ctx, disk_id);
 #if GC_NETPLAY
     if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
+        play->pending_music = 0;
         play->music_read = gc_net_take_music(play, offset, length);
-        if (play->music_read) ++play->music_reads;
+        if (play->music_read) {
+            ++play->music_reads;
+            play->music_dest = addr;
+            play->music_offset = offset;
+            play->music_bytes = length;
+        }
     }
     if (gc_play(ctx) && !gc_play(ctx)->music_read) {
         struct gc_netplay* play = gc_play(ctx);
@@ -984,10 +993,19 @@ static void gc_read_step(struct gc_rt_context* ctx) {
     wait = ctx->read_drive_ticks > spent ? ctx->read_drive_ticks - spent : 0;
 #if GC_NETPLAY
     /* A music read is delivered when it finishes, as without netplay. */
-    if (gc_play(ctx) && !gc_play(ctx)->music_read) {
+    if (gc_play(ctx)) {
         struct gc_netplay* play = gc_play(ctx);
-        play->pending_read = 1;
-        wait += (now % (play->jitter + 1)) * 60750u;
+        if (play->music_read) {
+            play->pending_music = 1;
+            if (!ctx->read_failed && play->music_bytes <= 128u &&
+                gc_net_stream_kind((const uint8_t*)(uintptr_t)play->music_dest, play->music_bytes)) {
+                const uint32_t file_size = gc_fst_file_size(play->music_offset);
+                if (file_size) gc_net_stream_span(play, play->music_offset, file_size);
+            }
+        } else {
+            play->pending_read = 1;
+            wait += (now % (play->jitter + 1)) * 60750u;
+        }
     }
 #endif
     gc_complete_after(ctx, ctx->read_cb, ctx->read_failed ? GC_DI_DE : GC_DI_TC, wait);
@@ -1382,19 +1400,43 @@ static void gc_bbanet_on_alarm(struct gc_rt_context* ctx);
 static void gc_bbanet_on_tx_alarm(struct gc_rt_context* ctx);
 #endif
 
+#if GC_NETPLAY
+/* The FST entry for the file at `offset`: its length, 0 if none. The
+ * loader puts the FST's address where a GameCube's boot has it. */
+static uint32_t gc_fst_file_size(uint32_t offset) {
+    const uint32_t fst = *(volatile uint32_t*)(uintptr_t)0x80000038u;
+    if (fst < 0x80004000u || fst > 0x817ff000u || (fst & 3u)) return 0;
+    const uint32_t count = *(volatile uint32_t*)(uintptr_t)(fst + 8u);
+    if (!count || count > 0x100000u || count > (0x81800000u - fst) / 12u) return 0;
+    for (uint32_t index = 1; index < count; ++index) {
+        const volatile uint32_t* entry = (const volatile uint32_t*)(uintptr_t)(fst + 12u * index);
+        if ((entry[0] & 0xff000000u) == 0 && entry[1] == offset) return entry[2];
+    }
+    return 0;
+}
+#endif
+
 static void gc_deliver(struct gc_rt_context* ctx) {
     const uint32_t cb = ctx->pending_cb;
     const uint32_t type = ctx->pending_type;
 #if GC_NETPLAY
     struct gc_netplay* play = gc_play(ctx);
     /* A game read's callback runs at an agreed point, so what it queues
-     * next belongs to the game, even from an interrupt. */
+     * next belongs to the game, even from an interrupt. A music read's
+     * callback stays in the music lane instead. */
     const int game_read = play && play->pending_read;
+    const int music_read = play && play->pending_music;
+    if (play && play->pending_music) play->pending_music = 0;
     if (play && play->pending_read) {
         unsigned slot = play->issued % 512;
         uint32_t bytes = play->trace[slot].bytes;
         if (type == GC_DI_TC && play->staged) {
-            gc_net_idsp_header(play, play->trace[slot].offset, play->staging, bytes);
+            const uint32_t offset = play->trace[slot].offset;
+            gc_net_idsp_header(play, offset, play->staging, bytes);
+            if (gc_net_stream_kind(play->staging, bytes)) {
+                const uint32_t file_size = gc_fst_file_size(offset);
+                if (file_size) gc_net_stream_span(play, offset, file_size);
+            }
             gc_copy((uint8_t*)(uintptr_t)play->destination, play->staging, bytes);
             gc_flush(play->destination, bytes);
         }
@@ -1411,11 +1453,13 @@ static void gc_deliver(struct gc_rt_context* ctx) {
     if (type == GC_DI_TC && ctx->di_regs != 0) *(volatile uint32_t*)(uintptr_t)(ctx->di_regs + 0x18) = 0;
 #if GC_NETPLAY
     if (game_read) ++play->delivering;
+    if (music_read) ++play->delivering_music;
 #endif
     if (cb == GC_CB_DI_RAISE) gc_di_raise(ctx, type);
     else if (cb != 0) ((gc_callback_fn)(uintptr_t)cb)(type);
 #if GC_NETPLAY
     if (game_read) --play->delivering;
+    if (music_read) --play->delivering_music;
 #endif
 }
 
@@ -1427,35 +1471,17 @@ typedef uint32_t (*gc_push_fn)(uint32_t priority, uint32_t block);
  * game read's callback queues stay in the shared count. Anything else
  * (the sound interrupt refilling a music stream) is noted as music. An
  * interrupt that lands on the game thread still has its own OSContext:
- * 0x800000e4 is the current thread, 0x800000d4 the current context. */
+ * 0x800000e4 is the current thread, 0x800000d4 the current context.
+ * A read's callback may belong to a shared HSD queue that also hands out
+ * game reads, so only a contiguous next piece of the same transfer (its
+ * next chunk or the music stream's next piece) stays in the music lane;
+ * a known stream file's other pieces are matched by their span in
+ * gc_net_take_music. */
 uint32_t gc_net_push(uint32_t priority, uint32_t block, struct gc_rt_context* ctx) {
     struct gc_netplay* play = gc_play(ctx);
-    const uint32_t thread = *(volatile uint32_t*)0x800000e4u;
-    const uint32_t context = *(volatile uint32_t*)0x800000d4u;
-    const int from_game = !play->thread || play->delivering || (play->thread == thread && thread == context);
-    if (!from_game) {
-        const uint32_t offset = *(volatile uint32_t*)(block + 16);
-        const uint32_t bytes = *(volatile uint32_t*)(block + 20);
-        gc_net_note_music(play, offset, bytes);
-    }
     return ((gc_push_fn)play->push)(priority, block);
 }
 
-/* Some loaders poll a flag rather than DVD status. Recognize a file
- * callback whose entire body is a store of one to small data. */
-static int gc_flag_callback(const struct gc_netplay* play) {
-    uint32_t small_data, command, callback;
-    __asm__ volatile("mr %0,13" : "=r"(small_data));
-    uint32_t executing = small_data + play->executing_offset;
-    if (executing < 0x80004000 || executing > 0x817ffffc || (executing & 3)) return 0;
-    command = *(volatile uint32_t*)executing;
-    if (command < 0x80004000 || command > 0x817fffc4 || (command & 3)) return 0;
-    if (*(volatile uint32_t*)(command + 8) != 1) return 0;
-    callback = *(volatile uint32_t*)(command + 0x38);
-    if (callback < 0x80004000 || callback > 0x817ffff4 || (callback & 3)) return 0;
-    const uint32_t* code = (const uint32_t*)callback;
-    return code[0] == 0x38000001 && (code[1] >> 16) == 0x900d && code[2] == 0x4e800020;
-}
 #endif
 
 void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context) {
@@ -1497,7 +1523,7 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         /* Skipping a movie can join a request after its drive alarm. */
         struct gc_netplay* play = gc_play(ctx);
         if (play && play->pending_read && play->finished == play->issued && play->thread &&
-            (play->poll_count >= 2 || *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue)) gc_deliver(ctx);
+            (play->poll_waiting || *(volatile uint32_t*)(play->thread + 0x2dc) == play->dvd_queue)) gc_deliver(ctx);
 #endif
         if (os_context != 0) {
             ctx->beat_pc = *(const uint32_t*)(uintptr_t)(os_context + GC_OSCONTEXT_SRR0);
@@ -1586,7 +1612,7 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
             /* The first wait still has frame zero. Sunshine starts a chain
              * of reads during that wait, before the first input arrives. */
             if (play->thread && play->queues[play->issued % 512] != play->dvd_queue &&
-                play->poll_count < 2 && !gc_flag_callback(play)) return;
+                !play->poll_waiting) return;
         }
     }
 #endif
@@ -4391,11 +4417,17 @@ uint32_t gc_net_poll(struct gc_rt_context* ctx) {
     if (!enabled || !play->thread || play->thread != *(volatile uint32_t*)0x800000e4u) return enabled;
     if (play->poll_count < 2) ++play->poll_count;
     if (play->poll_count == 2) {
-        const uint32_t generation = ctx->read_generation;
-        while (generation == ctx->read_generation && (ctx->read_state || play->pending_read)) {
+        play->poll_waiting = 1;
+        for (;;) {
+            if (play->pending_read && play->finished == play->issued && ctx->read_state == GC_READ_NONE) {
+                gc_deliver(ctx);
+                continue;
+            }
+            if (ctx->read_state == GC_READ_NONE && !play->pending_read) break;
             gc_irq_restore(msr);
             gc_irq_off();
         }
+        play->poll_waiting = 0;
     }
     return enabled;
 }
@@ -4585,6 +4617,7 @@ static void gc_net_advance(struct gc_rt_context* ctx, struct gc_netplay* play) {
     play->gates[gate].thread = *(volatile uint32_t*)0x800000e4u;
     play->thread = play->gates[gate].thread;
     play->poll_count = 0;
+    play->poll_waiting = 0;
     for (;;) {
         uint32_t msr = gc_irq_off();
         uint32_t now = gc_timebase();
