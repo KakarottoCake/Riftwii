@@ -13504,6 +13504,8 @@ for _msgid, _vals in _GC_LAN.items():
 # Netplay rooms.
 T.update({
     "Netplay": ("Partida en red", "ネットプレイ", "Jogo em rede", "Gioco in rete"),
+    "To play Melee online, use Melee Unlocked.": ("Para jugar a Melee en línea, usa Melee Unlocked.", "Meleeをオンラインで遊ぶには、Melee Unlockedを使ってください。", "Para jogar Melee online, use o Melee Unlocked.", "Per giocare a Melee online, usa Melee Unlocked."),
+    "RiftWii's netplay doesn't support Melee.": ("El juego en red de RiftWii no es compatible con Melee.", "RiftWiiのネットプレイはMeleeに対応していません。", "O netplay do RiftWii não é compatível com Melee.", "Il netplay di RiftWii non supporta Melee."),
     "Play a game with other Wiis on your network.": ("Juega con otras Wii de tu red.", "ネットワーク上の他のWiiと一緒にゲームを遊べます。", "Jogue com outros Wiis na sua rede.", "Gioca con altre Wii sulla tua rete."),
     "Host": ("Anfitrión", "ホスト", "Anfitrião", "Host"),
     "This Wii's address": ("Dirección de esta Wii", "このWiiのアドレス", "Endereço deste Wii", "Indirizzo di questa Wii"),
@@ -13561,6 +13563,8 @@ T.update({
 })
 KO.update({
     "Netplay": "넷플레이",
+    "To play Melee online, use Melee Unlocked.": "Melee를 온라인으로 즐기려면 Melee Unlocked를 사용하세요.",
+    "RiftWii's netplay doesn't support Melee.": "RiftWii의 넷플레이는 Melee를 지원하지 않습니다.",
     "Play a game with other Wiis on your network.": "네트워크에 연결된 다른 Wii와 함께 게임을 즐깁니다.",
     "Host": "호스트",
     "This Wii's address": "이 Wii의 주소",
@@ -13618,6 +13622,8 @@ KO.update({
 })
 FR.update({
     "Netplay": "Jeu en réseau",
+    "To play Melee online, use Melee Unlocked.": "Pour jouer à Melee en ligne, utilisez Melee Unlocked.",
+    "RiftWii's netplay doesn't support Melee.": "Le netplay de RiftWii ne prend pas en charge Melee.",
     "Play a game with other Wiis on your network.": "Jouez avec d'autres Wii sur votre réseau.",
     "Host": "Hôte",
     "This Wii's address": "Adresse de cette Wii",

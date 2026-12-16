@@ -6303,6 +6303,12 @@ msgstr "인터넷을 통해 친구들을 기다립니다(공유기에서 UDP 포
 msgid "Netplay"
 msgstr "넷플레이"
 
+msgid "To play Melee online, use Melee Unlocked."
+msgstr "Melee를 온라인으로 즐기려면 Melee Unlocked를 사용하세요."
+
+msgid "RiftWii's netplay doesn't support Melee."
+msgstr "RiftWii의 넷플레이는 Melee를 지원하지 않습니다."
+
 msgid "Play a game with other Wiis on your network."
 msgstr "네트워크에 연결된 다른 Wii와 함께 게임을 즐깁니다."
 

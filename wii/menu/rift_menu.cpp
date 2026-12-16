@@ -18034,6 +18034,16 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	return changed;
 }
 
+// Games whose players already have a better way to play online, so
+// the Netplay tile points there instead of opening a room. Super Smash
+// Bros. Melee (GAL*): its players use Melee Unlocked, and RiftWii's
+// netplay doesn't keep its matches in step (it reads the controllers
+// from a timer of its own).
+static bool NetplayElsewhere(const FrontendState& state)
+{
+	return SelectedGcGame(state) != nullptr && state.game_id.rfind("GAL", 0) == 0;
+}
+
 static bool OpenNetplay(const FrontendState& state)
 {
 	using namespace riftwii;
@@ -20011,7 +20021,10 @@ static int MenuHome(FrontendState& state)
 				case GameTile::Play:
 					say(state.use_channel ? std::string(tr("Play with the cheats and settings shown here.")) : PlayTileNote(state));
 					break;
-				case GameTile::Netplay: say(tr("Play a game with other Wiis on your network.")); break;
+				case GameTile::Netplay:
+					say(NetplayElsewhere(state) ? tr("To play Melee online, use Melee Unlocked.")
+					                              : tr("Play a game with other Wiis on your network."));
+					break;
 				case GameTile::Mods: say(ModsNote(state, scanStatus)); break;
 				case GameTile::Cheats:
 					if (CtgprLocksOthers(state)) say(CtgprCheatsNote());
@@ -20045,7 +20058,12 @@ static int MenuHome(FrontendState& state)
 		const int acted = tileGrid.GetClicked();
 		if (acted >= 0 && static_cast<std::size_t>(acted) < tileWhat.size()) {
 			const GameTile tile = tileWhat[static_cast<std::size_t>(acted)];
-			if (tile == GameTile::Play || tile == GameTile::Netplay) {
+			if (tile == GameTile::Netplay && NetplayElsewhere(state)) {
+				ShowPopup(tr("Netplay"),
+					std::string(tr("RiftWii's netplay doesn't support Melee.")) + " " +
+						tr("To play Melee online, use Melee Unlocked."),
+					tr("OK"));
+			} else if (tile == GameTile::Play || tile == GameTile::Netplay) {
 				openRoom = tile == GameTile::Netplay;
 				startBtn.button.SetState(STATE::CLICKED);
 			} else if (tile == GameTile::Cover) {
