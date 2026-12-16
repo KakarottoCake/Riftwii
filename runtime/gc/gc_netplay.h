@@ -100,8 +100,10 @@ struct gc_netplay {
     /* For a stall whose console can't be named (GC_NET_SOMEONE). */
     char waiting_all_text[32], timeout_all_text[32];
     /* SDK fallback: only a thread can wait. Interrupt samplers leave
-     * their input for the thread's next VIWaitForRetrace instead. */
-    uint32_t sdk_input, interrupt_sampler;
+     * their input for the thread's next VIWaitForRetrace instead.
+     * retrace_gate is set when a callback path gates on VIWaitForRetrace
+     * rather than a game-loop update, keeping secondary threads out. */
+    uint32_t sdk_input, interrupt_sampler, retrace_gate;
     /* Test harnesses only (written from outside through Dolphin): non-zero
      * holds the game at the gate before that update, past no time limit,
      * so every console can be compared at exactly the same point. Zero
@@ -125,6 +127,8 @@ struct gc_netplay {
      * (loads_seen) in its samples, and an update whose samples show a
      * load finished on every console writes 2 on all of them at once. */
     uint32_t load_word, loads_seen, loads_released;
+    struct gc_net_idsp { uint32_t start, size, chunk; } streams[8];
+    uint32_t next_stream;
     uint8_t staging[0x80000] __attribute__((aligned(32)));
 };
 
@@ -189,6 +193,7 @@ int gc_net_vote(struct gc_net_judge* judge, uint32_t players, uint32_t player,
 void gc_net_record(struct gc_netplay* play, const uint8_t* pads);
 void gc_net_read(struct gc_netplay* play, uint32_t offset, uint32_t bytes, uint32_t result);
 void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
+void gc_net_idsp_header(struct gc_netplay* play, uint32_t offset, const uint8_t* data, uint32_t bytes);
 int gc_net_take_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes);
 int gc_net_wait(struct gc_netplay* play, uint32_t elapsed);
 uint32_t gc_net_missing_player(const struct gc_netplay* play);
@@ -207,6 +212,8 @@ void gc_net_capture(struct gc_netplay* play, const uint8_t* status);
 uint32_t gc_net_send_limit(const struct gc_netplay* play);
 void gc_net_checkpoint(struct gc_netplay* play, uint32_t hash);
 int gc_net_due(const struct gc_netplay* play, uint32_t elapsed);
+uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base);
+int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, uint32_t video_wait);
 
 #ifdef __cplusplus
 }

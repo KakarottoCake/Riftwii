@@ -176,6 +176,37 @@ void gc_net_note_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes)
     ++play->music_next;
 }
 
+/* Some games queue stereo IDSP audio chunks from the sound interrupt
+ * into their own file queue and issue the follow-up reads from the main
+ * loop. The 12-byte IDSP header gives the interleave and one channel's
+ * size, followed by two 96-byte DSP headers. Keep header reads
+ * synchronized; interleaved audio blocks run in the music lane at each
+ * console's sound-chip pace. */
+void gc_net_idsp_header(struct gc_netplay* play, uint32_t offset, const uint8_t* data, uint32_t bytes) {
+    const uint32_t header = 12u + 2u * 96u;
+    if (bytes < 24 || gc_net_word(data) != 0x49445350u) return;
+    uint32_t chunk = gc_net_word(data + 4);
+    uint32_t channel = gc_net_word(data + 8);
+    uint32_t rate = gc_net_word(data + 20);
+    if (!chunk || (chunk & 31u) || channel < chunk || rate < 8000 || rate > 48000) return;
+    if (offset > UINT32_MAX - header || channel > UINT32_MAX - chunk + 1u) return;
+    uint32_t chunks = (channel + chunk - 1u) / chunk;
+    if (chunks > (UINT32_MAX - offset - header) / (2u * chunk)) return;
+    uint32_t start = offset + header;
+    uint32_t size = 2u * chunks * chunk;
+    for (unsigned index = 0; index < 8u; ++index) {
+        if (play->streams[index].start == start) {
+            play->streams[index].size = size;
+            play->streams[index].chunk = chunk;
+            return;
+        }
+    }
+    struct gc_net_idsp* stream = &play->streams[play->next_stream++ % 8u];
+    stream->start = start;
+    stream->size = size;
+    stream->chunk = chunk;
+}
+
 /* Taking the entry keeps a later game read of the same bytes in the
  * shared count. A zero length never matches a real read. */
 int gc_net_take_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes) {
@@ -185,6 +216,12 @@ int gc_net_take_music(struct gc_netplay* play, uint32_t offset, uint32_t bytes) 
             slot->bytes = 0;
             return 1;
         }
+    }
+    for (unsigned index = 0; index < 8u; ++index) {
+        const struct gc_net_idsp* stream = &play->streams[index];
+        if (!bytes || !stream->chunk || bytes > stream->chunk || (bytes & 31u) || offset < stream->start) continue;
+        uint32_t position = offset - stream->start;
+        if (position <= stream->size - bytes) return 1;
     }
     return 0;
 }
@@ -491,5 +528,32 @@ int gc_net_receive_from(struct gc_netplay* play, unsigned link, const uint8_t* p
         if (packet[31] == 2 && verdict == play->hash_frame) play->mismatch = verdict;
     }
     gc_net_collect(play);
+    return 1;
+}
+
+uint32_t gc_net_resolve_word(uint32_t value, uint32_t small_data_base) {
+    uint32_t address;
+    if (!value) return 0;
+    if (value >= 0x80004000u && value <= 0x817ffffcu && (value & 3u) == 0u) return value;
+    address = small_data_base + value;
+    if (address < 0x80004000u || address > 0x817ffffcu || (address & 3u) != 0u) return 0;
+    return address;
+}
+
+int gc_net_frame_gate(struct gc_netplay* play, uint32_t msr, uint32_t thread, uint32_t video_wait) {
+    if (!play) return 0;
+    if (play->sdk_input) {
+        if (!(msr & 0x8000u)) {
+            if (!video_wait) play->interrupt_sampler = 1;
+            return 0;
+        }
+        if (video_wait != play->interrupt_sampler) return 0;
+        if (!thread || (play->thread && play->thread != thread)) return 0;
+        return 1;
+    }
+    if (!video_wait) return 0;
+    if (play->retrace_gate) {
+        if (!(msr & 0x8000u) || !thread || (play->thread && play->thread != thread)) return 0;
+    }
     return 1;
 }

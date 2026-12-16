@@ -48,6 +48,45 @@ bool is_r13_word_getter(const Words& code, std::uint32_t f) {
 
 }  // namespace
 
+GcAramHeap find_gc_aram_heap(const std::vector<CodeRange>& text) {
+    const Words code(text);
+    GcAramHeap match;
+    bool ambiguous = false;
+    code.each([&](std::uint32_t site, std::uint32_t word) {
+        // Super Mario Strikers sets up a page cache, maps the whole ARAM
+        // allocation at 0x7e000000, then builds a second heap there.
+        if (word != 0x3C607E00 || !code.has(site - 20)) return;
+        // The one-time initialization flag is stored between argument loads.
+        if (code.at(site - 16) >> 16 != 0x980D) return;
+        const auto cache = code.at(site - 20);
+        const auto backing = code.at(site - 12);
+        const auto size = code.at(site - 8);
+        if (cache >> 16 != 0x3C60 || backing >> 16 != 0x3C80 || size >> 16 != 0x3CA0) return;
+        const auto offset = backing & 0xFFFF;
+        const auto units = size & 0xFFFF;
+        const auto cache_units = cache & 0xFFFF;
+        if (!offset || !units || offset + units > 0x100) return;
+        if (!cache_units || cache_units > units) return;
+        if (code.at(site + 4) != (0x3C800000 | units)) return;
+        const auto init = bl_target(site - 4, code.at(site - 4));
+        const auto map = bl_target(site + 8, code.at(site + 8));
+        if (!code.has(init) || !code.has(map) || init == map) return;
+
+        // Both heaps use the same constructor on adjacent small-data words.
+        for (auto load = site + 24; load <= site + 0x180 && code.has(load + 8); load += 4) {
+            if (code.at(load) == kBlr) break;
+            if (code.at(load) != 0x3C807E00 || code.at(load + 4) != size) continue;
+            const auto first = code.at(load - 12);
+            if (first >> 16 != 0x386D || code.at(load - 4) != first + 4) continue;
+            const auto constructor = bl_target(load + 8, code.at(load + 8));
+            if (!code.has(constructor) || bl_target(load - 8, code.at(load - 8)) != constructor) continue;
+            if (match.init_call) ambiguous = true;
+            match = {site - 4, site + 8, load, offset << 16};
+        }
+    });
+    return ambiguous ? GcAramHeap{} : match;
+}
+
 std::vector<GcAramClamp> find_gc_aram_size_clamps(const std::vector<CodeRange>& text) {
     const Words code(text);
     std::vector<GcAramClamp> found;
