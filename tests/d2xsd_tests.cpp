@@ -286,6 +286,17 @@ void test_wait_starts_no_try_after_a_slow_lock() {
     CHECK(error.find("(-6)") != std::string::npos);
     CHECK(ios.lock_depth == 0);  // the lock is let go on the way out
 
+    // The limit passes during the pause: no wait for the lock at all.
+    start_over();
+    riftwii::wii::use_d2x_sd(true);
+    ios.has_sdhc = false;
+    ios.open_ms = 5;
+    ios.lock_ms = 100;
+    // Lock to 100, open to 105, pause to 115: past the 110 ms limit.
+    CHECK(!riftwii::wii::d2x_sd_open_waiting(error, 110, waited_ms));
+    CHECK(ios.opens == 1 && ios.sleeps == 1);
+    CHECK(waited_ms == 115);
+
     // A limit already past before the first try still gets that one try.
     start_over();
     riftwii::wii::use_d2x_sd(true);
