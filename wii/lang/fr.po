@@ -6375,6 +6375,9 @@ msgstr "Regardez la partie d’un ami. Vos manettes restent éteintes."
 msgid "Looking for rooms..."
 msgstr "Recherche de salons..."
 
+msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
+msgstr "Tous les ports du jeu en réseau (53790 à 53798) sont utilisés. Fermez l’autre salon et réessayez."
+
 msgid "This Wii"
 msgstr "Cette Wii"
 

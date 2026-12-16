@@ -318,8 +318,8 @@ void Screen::act(Action action, uint32_t now) {
     auto& roster = session.room.roster;
     switch (action) {
         case Host: case Join: case Watch:
-            if (!session.open(action == Host, action == Watch))
-                session.error = tr("Not connected to the network. Check the Wii's Internet settings.");
+            // open() says why in session.error when it fails.
+            session.open(action == Host, action == Watch);
             focus = action == Host ? 0 : 2;
             break;
         case Code: case Address:

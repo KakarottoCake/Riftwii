@@ -6375,6 +6375,9 @@ msgstr "友だちのゲームを観戦します。コントローラーはオフ
 msgid "Looking for rooms..."
 msgstr "部屋を探しています..."
 
+msgid "Every netplay port (53790 to 53798) is in use. Close the other room and try again."
+msgstr "ネットプレイのポート(53790〜53798)がすべて使用中です。ほかの部屋を閉じてもう一度試してください。"
+
 msgid "This Wii"
 msgstr "このWii"
 

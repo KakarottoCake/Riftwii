@@ -20249,7 +20249,7 @@ static int MenuHome(FrontendState& state)
 				// stopped or failed: the popup said why; stays on the page
 			} else if (!ReadyGcStart(state)) {
 				// Back: stays on the page (a game just made stays made)
-			} else if (!LaunchNote(state).empty() && !state.warning_shown) {
+			} else if (!openRoom && !LaunchNote(state).empty() && !state.warning_shown) {
 				state.warning_shown = true;
 				// In a popup: the status line holds two rows, which cut
 				// the CTGP warning off before it said what to do.
@@ -20286,6 +20286,13 @@ static int MenuHome(FrontendState& state)
 			} else if (!RemoveNetplayFiles()) {
 				ShowPopup(tr("Netplay"), tr("Could not remove netplay.txt. Check the SD card."), tr("OK"));
 			} else if (openRoom && ![&]() {
+				// The room starts the game on every Wii at once, so a note
+				// before playing (an RVZ image, low memory) is read here, once,
+				// and the room opens on the same press.
+				if (!LaunchNote(state).empty() && !state.warning_shown) {
+					state.warning_shown = true;
+					ShowPopup(tr("Before you play"), LaunchNote(state), tr("OK"));
+				}
 				mainWindow->Remove(&w);
 				ResumeGui();
 				const bool start = OpenNetplay(state);

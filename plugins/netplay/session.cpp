@@ -73,14 +73,25 @@ bool Session::open(bool create, bool watch) {
     online = false;
     wait();
     if (host().background_start(network, this) == 0) wait();
-    if (!online || !host().net_local_ip()) return false;
+    if (!online || !host().net_local_ip()) {
+        error = tr("Not connected to the network. Check the Wii's Internet settings.");
+        return false;
+    }
     hosting = create;
+    // The host takes the room port and guests the ones after it. When a
+    // port is taken (another room, another program on the same network
+    // stack), the next one is used: the room shows its address with the
+    // port, and rooms on the home network announce theirs.
     port = create ? room_port : room_port + 1;
-    do {
+    socket = -1;
+    for (; port < discovery_port; ++port) {
         socket = host().udp_open(port);
-        if (socket >= 0 || create) break;
-    } while (++port < discovery_port);
-    if (socket < 0) return false;
+        if (socket >= 0) break;
+    }
+    if (socket < 0) {
+        error = tr("Every netplay port (53790 to 53798) is in use. Close the other room and try again.");
+        return false;
+    }
     Member& self = identity.members[0];
     self.seats = watch ? 0 : 1;
     self.ip.set(host().net_local_ip());
