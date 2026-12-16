@@ -14,12 +14,12 @@
 // (0x80a00000 up).
 //
 // The SD card and the USB drive are read on a thread of their own, started
-// before the intro so the card is read while it plays (on a vWii reading
-// boot.dol takes a few tenths of a second, the intro about a second). The
-// main thread shows each step under the name once the intro is over and
-// gives up on a step that takes too long (issue #228: on some vWii consoles
-// the channel stopped for good after the intro, with nothing on screen to
-// say where).
+// before the intro so the card is read while it plays (the intro takes
+// about a second; a card that reads boot.dol in less waits for nothing).
+// The main thread shows each step under the name once the intro is over
+// and gives up on a step that takes too long (issue #228: on some vWii
+// consoles the channel stopped for good after the intro, with nothing on
+// screen to say where).
 //
 // For a test build that stops at one step, as such a console does, define
 // CHANNEL_TEST_HANG as that step's number (the Step enum below):
