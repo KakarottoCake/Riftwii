@@ -89,6 +89,22 @@ struct rt_wnet_di_slot {
     uint32_t done_frame;
 };
 
+/* A busy wait on the clock with clock sync on: the game's clock is frame
+ * time and moves only at an update, and Excite Truck's loading screen waits
+ * for it to move without reading the controllers, so it waited forever. Once
+ * the game thread has read the clock this many times since the last update,
+ * the read itself makes the next update (after the next retrace). A normal
+ * frame reads the clock a few dozen times at most; the count, not the
+ * retraces, picks the read, so both consoles make that update at the same
+ * point in the game's code, and the time stays frame time. */
+#define WNET_CLOCK_SPIN_READS 1000u
+
+static inline int wnet_clock_read_updates(uint32_t* reads) {
+    if (++*reads < WNET_CLOCK_SPIN_READS) return 0;
+    *reads = 0u;
+    return 1;
+}
+
 struct rt_wnet_state {
     /* 32-byte aligned DMA buffers FIRST so every DMA buffer starts on a 32-byte line. */
     uint8_t tx_buf[WNET_MAX_PACKET_BYTES]; /* 512 bytes */
@@ -162,14 +178,31 @@ struct rt_wnet_state {
      * Zero lets it go on. Nothing on a console writes it. */
     volatile uint32_t test_hold;
     uint32_t sweep_caller;
+    uint32_t clock_reads;      /* game-thread clock reads since the last update */
+    uint32_t spin_updates;     /* updates made by clock reads (wnet_clock_read_updates) */
+    uint32_t spin_last_frame;  /* the frame of the latest one */
 };
 
 /* Galaxy 2 can start another complete controller sweep before the next
- * retrace after a network wait. A separate HOME watcher (Mario Kart Wii)
- * reading channel zero again is not the start of another sweep. */
+ * retrace after a network wait, and Excite Truck's menus go round their loop
+ * (one controller sweep and one step of the menu each time) two or three
+ * times in some retraces. Each such sweep is a new update, so the game takes
+ * the same steps on both consoles; the gate first waits for the retrace, so
+ * there is at most one update per retrace (wnet_on_kpad). A separate HOME
+ * watcher (Mario Kart Wii) reading channel zero again is not the start of
+ * another sweep. */
 static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t channel, uint32_t caller) {
     const uint32_t all_channels = (1u << WNET_MAX_SEATS) - 1u;
     return channel == 0u && state->chan_seen_mask == all_channels && caller == state->sweep_caller;
+}
+
+/* Frame time, ticks past the seed: a TV refresh is 1001/60000 s (59.94 Hz),
+ * not 1/60, and games that count frames from the clock expect that (Excite
+ * Truck's race asks for one physics step per 16,683 us and runs none on a
+ * frame that comes short, then waits on the clock without reading the
+ * controllers). */
+static inline uint64_t wnet_frame_time(uint32_t frame, uint32_t ticks_per_frame) {
+    return (uint64_t)frame * ticks_per_frame * 1001u / 1000u;
 }
 
 #ifdef __cplusplus

@@ -31,6 +31,26 @@ void test_controller_sweep() {
     assert(!wnet_starts_sweep(&state, 1, controller));
 }
 
+// A busy wait on the clock makes an update after a fixed number of reads
+// (the same read on both consoles); a normal frame's few reads don't.
+void test_clock_spin_and_frame_time() {
+    uint32_t reads = 0;
+    for (uint32_t i = 1; i < WNET_CLOCK_SPIN_READS; ++i) assert(!wnet_clock_read_updates(&reads));
+    assert(wnet_clock_read_updates(&reads));
+    assert(reads == 0u);
+    for (uint32_t i = 1; i < WNET_CLOCK_SPIN_READS; ++i) assert(!wnet_clock_read_updates(&reads));
+    assert(wnet_clock_read_updates(&reads));
+
+    // Frame time runs at the TV's 59.94 Hz: one frame is 16,683 us, never short.
+    assert(wnet_frame_time(0, 1012500u) == 0u);
+    assert(wnet_frame_time(2, 1012500u) == 2027025u);
+    assert(wnet_frame_time(5178816, 1012500u) == 5248794751200ull);  // a day of frames, no overflow
+    for (uint32_t f = 1; f < 100000; f += 997) {
+        const uint64_t us = wnet_frame_time(f, 1012500u) * 1000000u / 60750000u;
+        assert(us >= 16683ull * f);
+    }
+}
+
 void test_setup_config() {
     riftwii::WiinetConfig config;
     std::string error;
@@ -562,6 +582,7 @@ void test_finder_patterns() {
 
 int main() {
     test_controller_sweep();
+    test_clock_spin_and_frame_time();
     test_setup_config();
     test_quantization();
     test_kpad_roundtrip_symmetry();

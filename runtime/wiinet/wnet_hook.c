@@ -600,6 +600,18 @@ static uint32_t wnet_read_vi_retrace(const struct rt_wnet_context* c) {
     return 0u;
 }
 
+/* Wait until the next retrace after the last update (or a frame's time when
+ * the game has no retrace counter). */
+static void wnet_wait_retrace(const struct rt_wnet_context* c, const struct rt_wnet_state* st) {
+    if (c->retrace_count_ptr != 0u) {
+        while (wnet_read_vi_retrace(c) == st->gate_vi) {
+        }
+    } else {
+        while ((uint32_t)(wnet_tb() - st->last_gate_tb) < c->ticks_per_frame / 2u) {
+        }
+    }
+}
+
 int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, uint32_t count, int32_t* err,
                      uint32_t caller_lr) {
     struct rt_wnet_state* st = wnet_st(c);
@@ -626,10 +638,16 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
             st->chan_seen_mask = bit;
             advance = 1;
         } else if ((st->chan_seen_mask & bit) != 0u) {
-            const int vi_changed = (c->retrace_count_ptr != 0u) ? (vi != st->gate_vi)
-                                                                : ((uint32_t)(wnet_tb() - st->last_gate_tb) >=
-                                                                   (c->ticks_per_frame / 2u));
-            if (vi_changed || wnet_starts_sweep(st, (uint32_t)chan, caller_lr)) {
+            int vi_changed = (c->retrace_count_ptr != 0u) ? (vi != st->gate_vi)
+                                                          : ((uint32_t)(wnet_tb() - st->last_gate_tb) >=
+                                                             (c->ticks_per_frame / 2u));
+            /* A new sweep waits for the retrace (wnet_starts_sweep). Not with
+             * interrupts off: the retrace count would never move. */
+            if (!vi_changed && wnet_starts_sweep(st, (uint32_t)chan, caller_lr) && (wnet_msr() & 0x8000u)) {
+                wnet_wait_retrace(c, st);
+                vi_changed = 1;
+            }
+            if (vi_changed) {
                 ++st->cur_frame;
                 st->chan_seen_mask = bit;
                 advance = 1;
@@ -642,6 +660,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
             st->sweep_caller = chan == 0 ? caller_lr : 0u;
             st->main_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
             wnet_advance_frame(c, st);
+            st->clock_reads = 0u;
             st->gate_vi = wnet_read_vi_retrace(c);
             st->last_gate_tb = wnet_tb();
         }
@@ -796,13 +815,35 @@ static void wnet_release_stale_di(const struct rt_wnet_context* c, struct rt_wne
     wnet_irq_restore(msr);
 }
 
+/* An update made by the game thread's clock reads (wnet_clock_read_updates):
+ * after the next retrace, the same step a controller read takes. */
+static void wnet_spin_update(struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    wnet_wait_retrace(c, st);
+    st->in_wnet = 1u;
+    ++st->cur_frame;
+    st->chan_seen_mask = (1u << WNET_MAX_SEATS) - 1u; /* the next read after a retrace is a new update */
+    st->sweep_caller = 0u;
+    wnet_advance_frame(c, st);
+    st->gate_vi = wnet_read_vi_retrace(c);
+    st->last_gate_tb = wnet_tb();
+    ++st->spin_updates;
+    st->spin_last_frame = st->cur_frame;
+    st->in_wnet = 0u;
+}
+
+/* The game's time past the seed: frame time. */
+static uint64_t wnet_game_clock(struct rt_wnet_context* c, struct rt_wnet_state* st) {
+    if (wnet_clock_read_updates(&st->clock_reads)) wnet_spin_update(c, st);
+    return wnet_frame_time(st->cur_frame, c->ticks_per_frame);
+}
+
 int32_t wnet_on_ostime(struct rt_wnet_context* c, uint64_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
     uint64_t seed;
     wnet_release_stale_di(c, st);
     if (!wnet_is_game_thread(c, st) || out == 0) return 0;
     seed = ((uint64_t)c->clock_seed_hi << 32) | (uint64_t)c->clock_seed_lo;
-    *out = seed + (uint64_t)st->cur_frame * (uint64_t)c->ticks_per_frame;
+    *out = seed + wnet_game_clock(c, st);
     return 1;
 }
 
@@ -810,6 +851,6 @@ int32_t wnet_on_ostick(struct rt_wnet_context* c, uint32_t* out) {
     struct rt_wnet_state* st = wnet_st(c);
     wnet_release_stale_di(c, st);
     if (!wnet_is_game_thread(c, st) || out == 0) return 0;
-    *out = c->clock_seed_lo + st->cur_frame * c->ticks_per_frame;
+    *out = c->clock_seed_lo + (uint32_t)wnet_game_clock(c, st);
     return 1;
 }
