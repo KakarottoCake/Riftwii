@@ -510,7 +510,6 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
                      uint32_t caller_lr) {
     struct rt_wnet_state* st = wnet_st(c);
     int32_t* out_err;
-    (void)caller_lr;
     if (st == 0 || (c->flags & RT_WNET_FLAG_ACTIVE) == 0u) {
         return wnet_replay_kpad(chan, status, count, err, c != 0 ? c->kpad_takes_error : 0u);
     }
@@ -536,7 +535,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
             const int vi_changed = (c->retrace_count_ptr != 0u) ? (vi != st->gate_vi)
                                                                 : ((uint32_t)(wnet_tb() - st->last_gate_tb) >=
                                                                    (c->ticks_per_frame / 2u));
-            if (vi_changed) {
+            if (vi_changed || wnet_starts_sweep(st, (uint32_t)chan, caller_lr)) {
                 ++st->cur_frame;
                 st->chan_seen_mask = bit;
                 advance = 1;
@@ -546,6 +545,7 @@ int32_t wnet_on_kpad(struct rt_wnet_context* c, int32_t chan, uint8_t* status, u
         }
 
         if (advance) {
+            st->sweep_caller = chan == 0 ? caller_lr : 0u;
             st->main_thread = *(const volatile uint32_t*)(uintptr_t)0x800000E4u;
             wnet_advance_frame(c, st);
             st->gate_vi = wnet_read_vi_retrace(c);

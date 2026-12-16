@@ -155,7 +155,16 @@ struct rt_wnet_state {
      * timeout, so two consoles can be compared at exactly the same frame.
      * Zero lets it go on. Nothing on a console writes it. */
     volatile uint32_t test_hold;
+    uint32_t sweep_caller;
 };
+
+/* Galaxy 2 can start another complete controller sweep before the next
+ * retrace after a network wait. A separate HOME watcher (Mario Kart Wii)
+ * reading channel zero again is not the start of another sweep. */
+static inline int wnet_starts_sweep(const struct rt_wnet_state* state, uint32_t channel, uint32_t caller) {
+    const uint32_t all_channels = (1u << WNET_MAX_SEATS) - 1u;
+    return channel == 0u && state->chan_seen_mask == all_channels && caller == state->sweep_caller;
+}
 
 #ifdef __cplusplus
 }
