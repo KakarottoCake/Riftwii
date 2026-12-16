@@ -648,15 +648,11 @@ void PrepareLaunchExtras(const FrontendState& state, const HeadlessLaunch* headl
     // pack's layout file, the player's own over it, read while the card is
     // RiftWii's. The GameCube controller choice has none.
     if (extras.gc_standin && !extras.gc_standin_gamecube) {
-        const GcShape shape = extras.gc_standin_nunchuk    ? GcShape::Nunchuk
-                              : extras.gc_standin_sideways ? GcShape::Sideways
-                              : extras.gc_standin_pointing ? GcShape::Pointing
-                                                           : GcShape::Classic;
         std::vector<std::string> skipped;
-        const std::string pack_layout = state.model.pack_gc_layout(&skipped);
+        extras.gc_layout_pack = state.model.pack_gc_layout(&skipped);
         for (const std::string& s : skipped) logf("GameCube controller layout: %s (skipped)\n", s.c_str());
-        extras.gc_layout = LoadPadLayout(extras.game_id, shape, pack_layout, extras.gc_layout_swap,
-                                         extras.gc_layout_contexts, extras.gc_layout_gestures);
+        extras.gc_layout = LoadPadLayout(extras.game_id, extras.gc_standin_shape(), extras.gc_layout_pack,
+                                         extras.gc_layout_swap, extras.gc_layout_contexts, extras.gc_layout_gestures);
     }
     extras.region_strings = state.model.game.region_strings == "on";
     extras.wfc_domain = wfc_domain(extras.server, Settings().wfc_domain);

@@ -6,7 +6,9 @@
 #include <vector>
 
 #include "log.hpp"
+#include "riftwii/imagevolume.hpp"
 #include "textfile.hpp"
+#include "usbcatalog.hpp"
 
 namespace riftwii::wii {
 namespace {
@@ -16,6 +18,16 @@ constexpr std::size_t kGestureFileCap = 32 * 1024;   // 400 moments of six value
 // All of a launch's gestures' samples in the stand-in's memory (MEM2 the
 // game goes without): about 1 KB a gesture, at most kGcLayoutGestures.
 constexpr std::size_t kGestureSampleBytes = 16 * 1024;
+
+// A pack's file (its layout or one of its gestures), read where the pack
+// is: a pack on a USB drive through the menu's own reader, which knows every
+// partition the menu shows packs from ("usb2:/..." too, where the libc mount
+// has only the first); one on the card as the card's files are. Never more
+// than `cap` bytes.
+bool read_pack_file(const std::string& path, std::string& out, std::size_t cap) {
+    if (riftwii::is_usb_path(path)) return read_usb_text(path, out, cap);
+    return ReadReplacedFile(path, out, cap);
+}
 
 const char* shape_name(GcShape shape) {
     switch (shape) {
@@ -80,7 +92,7 @@ std::vector<GcGesture> load_gestures(const GcLayout& layout, GcShape shape, cons
         bool read = false;
         if (!pack_dir.empty()) {
             path = pack_dir + "gestures/" + name + ".txt";
-            read = ReadReplacedFile(path, text, kGestureFileCap);
+            read = read_pack_file(path, text, kGestureFileCap);
         }
         if (!read) {
             path = "sd:/riftwii/gestures/" + name + ".txt";
@@ -133,7 +145,7 @@ GcLayout LoadPadLayout(const std::string& game_id, GcShape shape, const std::str
     std::string pack_text, player_text, player_path;
     bool have_pack = false, have_player = false;
     if (!pack_file.empty()) {
-        have_pack = ReadReplacedFile(pack_file, pack_text, kPadLayoutCap);
+        have_pack = read_pack_file(pack_file, pack_text, kPadLayoutCap);
         if (!have_pack)
             logf("GameCube controller layout: %s (the pack's) can't be read; the built-in layout stays\n",
                  pack_file.c_str());

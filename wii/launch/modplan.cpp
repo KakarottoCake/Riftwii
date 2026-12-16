@@ -15,6 +15,7 @@
 #include "i18n.hpp"
 #include "log.hpp"
 #include "loadersettings.hpp"
+#include "boot.hpp"
 #include "netpacks.hpp"
 #include "progress.hpp"
 #include "riftwii/apply.hpp"
@@ -807,6 +808,7 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
     // Network packs: what the chosen options need comes from the PC first.
     ProgressStage("Reading the mod packs", 8);
     if (!SyncNetworkPackages(packages, probe, mod.warnings, error)) return false;
+    ReloadNetworkPadLayout();  // a network pack's layout came down just now
     // Listings from an earlier compile may predate files libfat wrote since.
     forget_sd_layout();
     WiiProvider provider(fst);

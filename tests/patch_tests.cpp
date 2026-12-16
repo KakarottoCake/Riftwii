@@ -1096,10 +1096,44 @@ static void test_chosen_gc_layout() {
     EXPECT_EQ(riftwii::chosen_gc_layout(pkg), std::string("p/a.txt"));  // the pack's
 }
 
+// What a network pack's copy brings for its layout: the chosen layout from
+// the pack's folder and the gestures folder beside it; nothing when no layout
+// is chosen or it climbs above the root (CodeRabbit on GitHub, 14 Dec: a
+// controls-only network pack's layout was never copied).
+static void test_chosen_gc_layout_files() {
+    riftwii::Package pkg;
+    std::string err, layout, gestures;
+    EXPECT_TRUE(riftwii::parse_package(
+        "<wiidisc version=\"1\"><options><section name=\"S\"><option name=\"O\">"
+        "<choice name=\"Plain\"><patch id=\"plain\"/></choice>"
+        "<choice name=\"B\"><patch id=\"b\"/></choice></option></section></options>"
+        "<patch id=\"plain\"/><patch id=\"b\" riftwii-layout=\"pad/b.txt\"/></wiidisc>",
+        pkg, err));
+    layout = gestures = "stale";
+    EXPECT_FALSE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));  // nothing chosen
+    EXPECT_EQ(layout, std::string(""));
+    EXPECT_EQ(gestures, std::string(""));
+    pkg.options[0].selected = 2;
+    EXPECT_TRUE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
+    EXPECT_EQ(layout, std::string("/riivolution/pad/b.txt"));
+    EXPECT_EQ(gestures, std::string("/riivolution/pad/gestures"));
+    pkg.gc_layout = "/layouts/a.txt";  // from the root, as Riivolution's paths may be
+    pkg.options[0].selected = 1;
+    EXPECT_TRUE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
+    EXPECT_EQ(layout, std::string("/layouts/a.txt"));
+    EXPECT_EQ(gestures, std::string("/layouts/gestures"));
+    pkg.gc_layout = "../../up.txt";  // above the root: no file
+    EXPECT_FALSE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
+    EXPECT_EQ(layout, std::string(""));
+    pkg.gc_layout = "..";  // the root itself: a folder, not a file
+    EXPECT_FALSE(riftwii::chosen_gc_layout_files(pkg, "/riivolution", layout, gestures));
+}
+
 int main() {
     test_successful();
     test_patch_gc_layout_attribute();
     test_chosen_gc_layout();
+    test_chosen_gc_layout_files();
     test_older_attribute_names();
     test_gc_controllers_attribute();
     test_gc_layout_attribute();

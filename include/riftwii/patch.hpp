@@ -266,15 +266,25 @@ bool substitute_params(const std::string& input, const std::vector<Param>& param
 // the option or choice does not exist or the name is ambiguous.
 bool select_choice(Package& package, const std::string& option, const std::string& choice, std::string& error);
 
-// Resolves the selected choices of `package` for `disc` into a Plan with all
-// paths substituted and resolved. Returns an empty plan when the package's
-// filter does not match the disc. Output is untouched on failure.
 // The layout file a pack names for what is chosen of it, as written: the
 // first chosen patch (options in order) that names one of its own, else the
 // one on <wiidisc>; empty for none. A patch id defined more than once is
 // every definition. LaunchModel::pack_gc_layout resolves it to a path.
 std::string chosen_gc_layout(const Package& package);
 
+// The files a pack's chosen layout needs beside its XML, as paths from the
+// same root as `pack_folder` (the folder the XML is in, "/riivolution"):
+// the layout file and the `gestures` folder next to it, where the pack's own
+// gestures are (wii/controllers/padlayoutstore.cpp). A network pack's copy
+// has to bring them, as no patch names them. False, and both left empty,
+// when nothing chosen names a layout or it isn't a file under the root
+// (LaunchModel::pack_gc_layout skips the same).
+bool chosen_gc_layout_files(const Package& package, const std::string& pack_folder, std::string& layout,
+                            std::string& gestures_folder);
+
+// Resolves the selected choices of `package` for `disc` into a Plan with all
+// paths substituted and resolved. Returns an empty plan when the package's
+// filter does not match the disc. Output is untouched on failure.
 bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOptions& options,
                   Plan& output, std::string& error);
 

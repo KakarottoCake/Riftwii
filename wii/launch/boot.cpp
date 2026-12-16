@@ -47,6 +47,8 @@
 #include "memlimits.hpp"
 #include "mem1tail.h"
 #include "nandchannels.hpp"
+#include "netpacks.hpp"
+#include "padlayoutstore.hpp"
 #include "stash.hpp"
 #include "playtimemark.hpp"
 #include "netsock.hpp"
@@ -5034,6 +5036,16 @@ void SetLaunchExtras(LaunchExtras extras) {
 const LaunchExtras& CurrentLaunchExtras() { return g_extras; }
 
 void SetLaunchCrashLogs(bool crash_logs) { g_extras.crash_logs = crash_logs; }
+
+void ReloadNetworkPadLayout() {
+    if (!g_extras.gc_standin || g_extras.gc_standin_gamecube || g_extras.gc_layout_pack.empty() ||
+        NetworkRootOf(g_extras.gc_layout_pack).empty())
+        return;
+    logf("GameCube controller layout: reading it again after the network copy\n");
+    g_extras.gc_layout = LoadPadLayout(g_extras.game_id, g_extras.gc_standin_shape(), g_extras.gc_layout_pack,
+                                       g_extras.gc_layout_swap, g_extras.gc_layout_contexts,
+                                       g_extras.gc_layout_gestures);
+}
 
 bool TakeGcAdapterForGameCube(bool game_on_usb, std::int32_t& fd, std::uint32_t& version, std::int32_t& known_dev,
                               std::int32_t& ven_fd) {

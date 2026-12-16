@@ -484,6 +484,22 @@ bool SyncNetworkPackages(const std::vector<PackageChoices>& packages, const Disc
             item.path = m.valuefile;
             list.push_back(item);
         }
+        // A controls pack's chosen layout and the gestures folder beside it:
+        // no patch names them, and the menu reads them from this copy before
+        // the game starts (LoadPadLayout). A server without the folder is fine
+        // (the gestures named then come from the shared set).
+        std::string layout, gestures;
+        if (chosen_gc_layout_files(package, PackFolderOf(selection.xml_sd_path), layout, gestures)) {
+            riifs::SyncItem file;
+            file.path = layout;
+            list.push_back(file);
+            riifs::SyncItem folder;
+            folder.path = gestures;
+            folder.folder = true;
+            folder.recursive = false;
+            folder.suffix = ".txt";
+            list.push_back(folder);
+        }
         for (const SavegamePatch& s : plan.savegames) {
             // Copied from the PC once, when the card has no save yet.
             keep[root].push_back(s.external);

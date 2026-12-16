@@ -276,6 +276,17 @@ struct LaunchExtras {
     bool gc_layout_swap = false;
     std::vector<GcLaunchContext> gc_layout_contexts;  // its contexts for the form (layouts by situation, chords)
     std::vector<GcGesture> gc_layout_gestures;        // its gestures, by number - 1 (part 4)
+    // The pack's layout file those came from ("" for none), so a network
+    // pack's can be read again once the launch has copied it down
+    // (ReloadNetworkPadLayout).
+    std::string gc_layout_pack;
+    // The stand-in's form, from the flags above.
+    GcShape gc_standin_shape() const {
+        return gc_standin_nunchuk    ? GcShape::Nunchuk
+               : gc_standin_sideways ? GcShape::Sideways
+               : gc_standin_pointing ? GcShape::Pointing
+                                     : GcShape::Classic;
+    }
     bool region_strings = false;  // the Region strings fix (gx_country_strings)
     bool pack_keeps_saves = false;  // a pack's <savegame> decides where the saves go
     // The launch that starts this game again after its own Reset (the HOME
@@ -293,6 +304,11 @@ const LaunchExtras& CurrentLaunchExtras();
 // unlike SetLaunchExtras it leaves USB alone, since those commands may
 // already run under the image's cIOS.
 void SetLaunchCrashLogs(bool crash_logs);
+// A network (RiiFS) pack's layout file and its gestures reach the card with
+// the launch's network copy (SyncNetworkPackages), after PrepareLaunchExtras
+// first looked for them: read them again from the copy, before the game's
+// extras are planned. Nothing for any other pack's layout.
+void ReloadNetworkPadLayout();
 // The GameCube adapter for a GameCube game (runtime/gc/gc_gcad.h), by
 // Settings > GameCube adapter and the rules Wii games follow on the IOS
 // the game keeps (`game_on_usb`: d2x reads the USB drive for it): true

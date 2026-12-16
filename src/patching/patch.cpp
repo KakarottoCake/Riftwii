@@ -1708,6 +1708,19 @@ std::string chosen_gc_layout(const Package& package) {
     return package.gc_layout;
 }
 
+bool chosen_gc_layout_files(const Package& package, const std::string& pack_folder, std::string& layout,
+                            std::string& gestures_folder) {
+    layout.clear();
+    gestures_folder.clear();
+    const std::string named = chosen_gc_layout(package);
+    std::string resolved;
+    if (named.empty() || !resolve_path(pack_folder, named, resolved) || resolved.empty() || resolved == "/")
+        return false;
+    layout = resolved;
+    gestures_folder = resolved.substr(0, resolved.rfind('/') + 1) + "gestures";
+    return true;
+}
+
 bool plan_package(const Package& package, const DiscIdentity& disc, const PlanOptions& options,
                   Plan& output, std::string& error) {
     if (disc.id.size() != 6 || !IsAlnumUpper(disc.id)) {

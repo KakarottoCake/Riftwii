@@ -2178,7 +2178,7 @@ std::vector<std::string> usb_file_names(const std::string& folder, const char* e
 
 std::vector<std::string> usb_xml_names(const std::string& folder) { return usb_file_names(folder, ".xml"); }
 
-bool read_usb_text(const std::string& usb_path, std::string& out) {
+bool read_usb_text(const std::string& usb_path, std::string& out, std::size_t cap) {
     UsbLocked locked;
     out.clear();
     VolumeFile file;
@@ -2186,7 +2186,7 @@ bool read_usb_text(const std::string& usb_path, std::string& out) {
     const ImageVolume* volume = find_image_volume(g_usb_volumes, usb_path);
     if (!volume) return false;
     if (!volume->lookup(image_volume_path(usb_path), file, error) || file.entry.is_directory ||
-        file.entry.size > (1u << 20)) {
+        file.entry.size > cap) {
         return false;
     }
     if (!try_resize(out, static_cast<std::size_t>(file.entry.size))) return false;

@@ -141,7 +141,7 @@ A controls pack gives one game better GameCube controls on top of the override: 
 Two attributes on the pack's `<wiidisc>` line:
 
 - `riftwii-controllers="sideways"` picks the Wii controller: `classic`, `nunchuk`, `sideways` or `pointing` (the choices in **Controllers act as**). With the pack turned on, **Default** follows it.
-- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML).
+- `riftwii-layout="mygame-controls/layout.txt"` names the layout file, from the pack's own folder (beside its XML). A pack on a USB drive (on any of its partitions) or on a PC's RiiFS share finds it the same way; a network pack's layout and its `gestures` folder are copied down with the pack.
 
 Packs written before these names said `riftwii-gc-controllers` and `riftwii-gc-layout`; those still work.
 
@@ -222,6 +222,8 @@ stick = tilt
 - A `[<controller> when <name>]` section changes only the lines it names. At most four contexts are kept; the first that matches plays, otherwise the plain section.
 
 ### Gestures
+
+**Experimental.** Gestures are new: no recorded gestures come with RiftWii yet, and recording one and playing it back hasn't been tried on a real console. Expect to adjust a recording before a game accepts it, and report what you find.
 
 A gesture is a short recording of a real Wii Remote motion (a tennis swing, a bowling throw), which a button plays once per press:
 
