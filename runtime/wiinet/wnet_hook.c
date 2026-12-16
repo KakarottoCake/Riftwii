@@ -272,6 +272,12 @@ static void wnet_build_checkpoint(const struct rt_wnet_context* c, struct rt_wne
                                   const struct wnet_frame_slot* sl, struct wnet_ckpt* out) {
     uint32_t h = 2166136261u;
     uint32_t i;
+    /* Only the read count every console has completed goes in: a
+     * watch-only console is sent that agreed count, never the players'
+     * own counts, so anything else differs there while a load is in
+     * flight and reports a false mismatch. */
+    const uint32_t agreed_reads = sl == 0 ? 0u
+                                : (sl->local_reads < sl->remote_reads ? sl->local_reads : sl->remote_reads);
     out->frame = frame;
     for (i = 0u; i < WNET_CKPT_WORDS; ++i) out->words[i] = 0u;
     for (i = 0u; i < 4u; ++i) {
@@ -289,7 +295,7 @@ static void wnet_build_checkpoint(const struct rt_wnet_context* c, struct rt_wne
     if (c->rng_addrs[0] == 0u) {
         /* Generic deterministic fingerprint fallback when no game RNG address is supplied. */
         out->words[0] = frame;
-        out->words[1] = sl != 0 ? (sl->local_reads ^ sl->remote_reads) : 0u;
+        out->words[1] = agreed_reads;
         if (sl != 0) {
             uint32_t s;
             for (s = 0u; s < c->total_players; ++s) {
@@ -300,7 +306,7 @@ static void wnet_build_checkpoint(const struct rt_wnet_context* c, struct rt_wne
         out->words[2] = h;
         out->words[3] = st->cur_frame;
     }
-    out->digest = wnet_hash_mix(h, sl != 0 ? sl->local_reads + sl->remote_reads : 0u);
+    out->digest = wnet_hash_mix(h, agreed_reads);
 }
 
 static void wnet_capture_checkpoint(const struct rt_wnet_context* c, struct rt_wnet_state* st, uint32_t frame) {
